@@ -38,6 +38,8 @@ function reader(key: string | null, signal: AbortSignal, provider: Provider = 'l
     if (r.status >= 300 && r.status < 400) throw new LookError('the server points to another address; enter that one')
     if (r.status === 401 || r.status === 403) throw key ? new KeyRefused('the server did not accept this key') : new LookError('the server wants a key')
     if (r.status === 404) throw new LookError('a server answers there, but it has no list of models')
+    // Google says so of a wrong key
+    if (r.status === 400 && provider === 'gemini' && key && /API_KEY_INVALID|API key not valid/.test((await r.text()).slice(0, 64 * 1024))) throw new KeyRefused('the server did not accept this key')
     if (!r.ok) throw new LookError('the server answered with an error')
     const chunks: Uint8Array[] = []
     let size = 0

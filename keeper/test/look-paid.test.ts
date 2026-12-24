@@ -5,7 +5,7 @@ import { createServer, type RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { KeyRefused, listed, look } from '../src/look.ts'
+import { KeyRefused, listed, look, LookError } from '../src/look.ts'
 import { INSTALLED, OPENROUTER, TERRA } from './fixtures/prices.ts'
 
 const KEY = 'sk-SENTINEL-key-9876'
@@ -40,6 +40,15 @@ test('look at Gemini reads its own list, with its own header; prices come from t
       { id: 'gemini-new', contextWindow: 5000, price: null }])
     assert.deepEqual([s.asked.length, s.asked[0]!.url, s.asked[0]!.headers['x-goog-api-key'], s.asked[0]!.headers.authorization], [1, '/models?pageSize=1000', KEY, undefined])
   } finally { await s.close() }
+})
+
+test('Google says that a key is wrong with the status of a bad call', async () => {
+  const say = (reason: string) => server((_q, r) => { r.statusCode = 400; r.end(JSON.stringify({ error: { code: 400, status: 'INVALID_ARGUMENT', message: 'x', details: [{ reason }] } })) })
+  const bad = await say('API_KEY_INVALID'), other = await say('OTHER')
+  try {
+    await assert.rejects(look(bad.at, KEY, 5000, 'gemini', dir), KeyRefused)
+    await assert.rejects(look(other.at, KEY, 5000, 'gemini', dir), (e) => e instanceof LookError && !(e instanceof KeyRefused))
+  } finally { await bad.close(); await other.close() }
 })
 
 test('look at OpenAI gives ids, with window and price from the installed list; at Claude the key has its own header', async () => {

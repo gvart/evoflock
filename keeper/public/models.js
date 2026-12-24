@@ -139,8 +139,8 @@ export function fillMinutes(sel, value = START_MINUTES) {
 
 // ---- adding one, a question at a time
 const WHO = [
-  [CLAUDE, 'Claude', 'With your Claude subscription, or a key from Anthropic.'],
-  ...Object.entries(PAID).map(([id, p]) => [id, p.name, p.sub]),
+  [CLAUDE, 'Claude', 'With your Claude subscription. Each creature signs in on its own.'],
+  ...Object.entries(PAID).map(([id, p]) => [id, p.title ?? p.name, p.sub]),
   ['local', 'On my own computer', 'A model you run at home with Ollama or a program like it. It costs nothing per use.'],
   ['other', 'Other', 'Any service that gives you an address and a key.'],
 ]
@@ -221,7 +221,7 @@ function newPrices(m, box, fail) {
 /** The two things few people need: how much text it holds, and another model for deep thinking. */
 function more(m) {
   const d = el('details', 'adv')
-  const [wBox, win] = field('Text it holds at once, in tokens', 'number', m.money ? 'Leave it empty for 64,000 or what the model can hold. The more it holds, the more one answer can cost.' : 'Leave it empty to use what the test finds.')
+  const [wBox, win] = field('Text it holds at once, in tokens', 'number', m.provider === 'anthropic' ? 'Leave it empty for 100,000, the least a creature works with here. The more it holds, the more one answer can cost.' : m.money ? 'Leave it empty for 64,000 or what the model can hold. The more it holds, the more one answer can cost.' : 'Leave it empty to use what the test finds.')
   win.min = '1'; win.value = m.contextWindow ?? ''
   const [dBox, deep] = field('Model for deep thinking', 'text', 'For wakes in which it wants to think harder. Leave it empty for the same model.')
   deep.value = m.deepId ?? ''

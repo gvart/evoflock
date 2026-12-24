@@ -73,3 +73,10 @@ test('of two prices the higher counts, field by field; one that is not known cha
   assert.deepEqual(higher(a, { ...a, over: { above: 100, input: 9, cached: 0.1, write: 1, output: 1 } })!.over, { above: 100, input: 9, cached: 0.5, write: 2, output: 5 })
   assert.equal(higher({ ...a, over: { above: 100, ...a } }, { ...a, over: { above: 50, ...a } })!.over!.above, 50)
 })
+
+test('what Gemini 4 stores is never cheaper than a quarter more than reading, whatever the installed list says', () => {
+  const chat = (id: string, cost: object) => ({ [`chat:${id}`]: { type: 'chat', id, contextWindow: 1_000_000, cost } })
+  const dir = folder({ 'google.json': { a: { ...chat('gemini-4-pro', { input: 2, output: 12, cacheRead: 0.2, cacheWrite: 0, tiers: [{ inputTokensAbove: 200_000, input: 4, output: 18, cacheRead: 0.4, cacheWrite: 0 }] }), ...chat('gemini-3.8-flash', { input: 1, output: 3, cacheRead: 0.1, cacheWrite: 0 }) } } })
+  const [pro, flash] = fromInstalled('gemini', dir)
+  assert.deepEqual([pro!.price!.write, pro!.price!.over!.write, flash!.price!.write], [2.5, 5, 1])
+})

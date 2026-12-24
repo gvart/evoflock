@@ -326,6 +326,8 @@ test('Settings › Its mind: the guided sign-in, an API key, Replace, Disconnect
     await page.fill('#set-claude-secret', 'sk-ant-api-good-key-7')
     await box.locator('.is-sure button[type="submit"]').click()
     await expect(box.locator('.cl-status')).toContainText('Connected to an Anthropic API key')
+    await expect(box).toContainText('Nothing here can hold this creature’s spending. Set a limit at Anthropic.')
+    await expect(box.getByRole('link', { name: 'Models' })).toHaveAttribute('href', /#\/.*settings\/models$/)
     expect(m.posts.find((p) => p.path === '/api/claude/login/code')!.body).toEqual({ loginId: 'L1', code: 'wrong-code-9' })
     expect(m.posts.find((p) => p.path === '/api/claude/token')!.body).toEqual({ kind: 'api-key', secret: 'sk-ant-api-good-key-7' })
     for (const x of ['wrong-code-9', 'good-key-7']) expect(await page.content()).not.toContain(x)

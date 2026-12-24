@@ -5,6 +5,9 @@ import { el, getScope, getZone, dayKey, dayLong, midnight, DAY, MIN } from './ut
 /** Who sells models whose money is counted here: one row each, and the page with the price of a model in web.ts. */
 export const PAID = {
   openrouter: { name: 'OpenRouter', sub: 'One key for the models of many makers. You pay for what is used.', limits: 'https://openrouter.ai/settings/keys' },
+  openai: { name: 'OpenAI', sub: 'The GPT models, with a key from OpenAI. You pay for what is used.', limits: 'https://platform.openai.com/settings/organization/limits' },
+  gemini: { name: 'Google', title: 'Gemini', sub: 'With a key from Google AI Studio. You pay for what is used.', limits: 'https://aistudio.google.com/spend', note: 'If your key is on Google’s free plan, less is charged than we count.' },
+  anthropic: { name: 'Anthropic', title: 'Claude with an API key', sub: 'With a key from Anthropic. You pay for what is used.', limits: 'https://platform.claude.com/spending/spend-limits' },
 }
 const NO_AMOUNT = 'Enter an amount in dollars, such as 2.50.'
 
@@ -194,7 +197,7 @@ export function limitForm({ day, week }, largest, provider) {
     costs,
     get typed() { return d.input.value !== rate(day) || w.input.value !== rate(week) },
     kids: [pairs([d, w]), u, about,
-      alsoThere(p, ' If a price here is wrong, that one still protects you.')],
+      ...(p?.note ? [el('p', 'small t2', p.note)] : []), alsoThere(p, ' If a price here is wrong, that one still protects you.')],
     focus: (k = 'day') => (k === 'week' ? w : d).input.focus(),
     read: () => (sound([d, w]) ? { day: d.read(), week: w.read() } : null),
     refused(t) {

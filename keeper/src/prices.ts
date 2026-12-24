@@ -73,6 +73,13 @@ function installedPrice(v: unknown): Price | null {
   return all.includes(null) ? null : all.reduce(higher, cleanPrice(one(v)))
 }
 
+// Gemini 4 bills what it stores by itself at a quarter more, which the list has as 0
+const storing = (id: string, p: Price | null): Price | null => {
+  if (!p || !id.startsWith('gemini-4')) return p
+  const more = <T extends Rate>(r: T): T => ({ ...r, write: Math.max(r.write, Number((r.input * 1.25).toPrecision(12))) })
+  return { ...more(p), ...(p.over ? { over: more(p.over) } : {}) }
+}
+
 const PI = '/opt/pi/node_modules/@earendil-works'
 const DATA = 'pi-ai/dist/providers/data'
 // the second: where npm nests it
@@ -85,7 +92,7 @@ export function fromInstalled(provider: keyof typeof FILES, dir?: string): Liste
     try {
       const v: unknown = JSON.parse(readFileSync(join(d, FILES[provider]), 'utf8'))
       return Object.values(v as object).filter(isObj).flatMap((api) => Object.values(api)).flatMap((m) => (isObj(m) && m.type === 'chat' && typeof m.id === 'string' && m.id ? [{
-        id: m.id, contextWindow: tokens(m.contextWindow), price: installedPrice(m.cost), ...(typeof m.reasoning === 'boolean' ? { thinks: m.reasoning } : {}),
+        id: m.id, contextWindow: tokens(m.contextWindow), price: provider === 'gemini' ? storing(m.id, installedPrice(m.cost)) : installedPrice(m.cost), ...(typeof m.reasoning === 'boolean' ? { thinks: m.reasoning } : {}),
       }] : []))
     } catch { /* not there, or not a list */ }
   }

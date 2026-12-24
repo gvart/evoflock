@@ -29,7 +29,10 @@ const GOOD_WINDOW = 64_000
 
 /** The program a creature thinks with when it is not Claude, at the same place on a host and in both images. */
 export const PI_BIN = '/opt/pi/node_modules/.bin/pi'
-export const OLD_ENGINE = 'This creature cannot keep to a limit in money yet. It has to be updated, and to finish one wake with the new version first.'
+const UPDATE = 'It has to be updated, and to finish one wake with the new version first.'
+export const OLD_ENGINE = `This creature cannot keep to a limit in money yet. ${UPDATE}`
+/** Said when its engine cannot think with a model that is spoken to in this way. */
+export const oldEngine = (format?: Format) => (format && format !== 'chat' ? `This creature cannot think with a model of this provider yet. ${UPDATE}` : OLD_ENGINE)
 export const NO_PROGRAM = 'this machine lacks the program that a creature needs to think with this model; update it again while it is online'
 
 /** Where a creature's model is kept, and how it reaches it. */
@@ -46,8 +49,9 @@ export type MindHost = MindLink & {
   claude(): { routine: string; deep: string }
   /** when its life ends, by the record it cannot change; null: never. undefined: that cannot be read */
   lifeEnds(): number | null | undefined
-  /** whether its engine, and the older one the guard can put back, rest before the money ends. One from before that takes such a limit for no mind at all, and thinks with Claude */
-  knowsMoney(): boolean
+  /** whether its engine, and the older one the guard can put back, rest before the money ends, and can speak to a model in this way. One from before that takes such a limit for no
+   *  mind at all, and thinks with Claude */
+  knowsMoney(format?: Format): boolean
   running(): boolean
   /** whether it should be running */
   enabled(): boolean
@@ -188,7 +192,7 @@ export function deliver(h: MindHost): void {
   let g = givenTo(h.dir, h.creature)
   if (!g) return
   const mind = mindOf(h, g)
-  if (mind.limit.kind === 'money' && !h.knowsMoney()) throw new Refused(409, OLD_ENGINE)
+  if ((mind.limit.kind === 'money' || mind.format) && !h.knowsMoney(mind.format)) throw new Refused(409, oldEngine(mind.format))
   const ends = h.lifeEnds()
   if (ends !== undefined && ends !== (g.lifeEnds ?? null)) putGiven(h.dir, h.creature, g = { ...g, lifeEnds: ends ?? undefined })
   const old = h.readEnv()
@@ -303,7 +307,8 @@ function checkMoney(v: unknown): MoneySet | null {
 }
 
 const find = (found: Listed[] | null, id: string | null) => found?.find((l) => l.id === id)
-export const KEY_NO = 'OpenRouter does not accept this key. Check it, or enter another one.'
+const SELLERS: Record<keyof typeof BASE, string> = { openrouter: 'OpenRouter', openai: 'OpenAI', gemini: 'Google', anthropic: 'Anthropic' }
+export const keyNo = (provider: keyof typeof BASE) => `${SELLERS[provider]} does not accept this key. Check it, or enter another one.`
 export const LIST_AWAY = 'The price list could not be read. Try again in a moment.'
 
 /** What an entry that is about to be saved holds at once, and whether it thinks, where nobody said so. */
@@ -402,9 +407,7 @@ function checkEntry(v: unknown): Partial<ModelEntry> {
   }
   if ('provider' in v) {
     if (v.provider === CLAUDE) throw new Refused(400, 'Claude is not added here: it is connected for each creature')
-    // the relay cannot speak to the others yet
-    if (isPaid(v.provider) && v.provider !== 'openrouter') throw new Refused(400, 'A model of this provider cannot be added yet. Choose OpenRouter, or a server with its address.')
-    if (v.provider !== 'local' && !isPaid(v.provider)) throw new Refused(400, 'provider must be local or openrouter')
+    if (v.provider !== 'local' && !isPaid(v.provider)) throw new Refused(400, `provider must be local, ${Object.keys(BASE).slice(0, -1).join(', ')} or ${Object.keys(BASE).at(-1)}`)
     out.provider = v.provider
   }
   if ('modelId' in v) {

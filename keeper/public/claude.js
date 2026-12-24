@@ -1,6 +1,6 @@
 // Connecting its mind to Claude from the browser: a guided subscription sign-in, or a pasted token or API key.
 // Nothing needs running on the machine itself. A secret goes out once in a POST body and is never shown, kept or echoed back.
-import { el, getJson, postJson, clock } from './util.js'
+import { el, getJson, hrefFor, postJson, clock } from './util.js'
 
 const KIND_WORDS = { subscription: 'your Claude subscription', 'api-key': 'an Anthropic API key' }
 const LOGIN_TTL = 15 * 60_000
@@ -113,6 +113,12 @@ export function claudeBox(root, { onChange = () => {} } = {}) {
   function draw() {
     const out = [el('p', 'cl-home warn-t', '⚠ Do this on your home network.')]
     if (st.status) out.push(statusRow())
+    if (st.status?.kind === 'api-key') {
+      const all = el('a', '', 'Models'), why = el('p', 'say-box mo-tip')
+      all.href = hrefFor('#/settings/models')
+      why.append('Nothing here can hold this creature’s spending. Set a limit at Anthropic. For a creature on this computer you can have a limit here instead: make a new key at Anthropic, add it under ', all, ' as “Claude with an API key”, and give that model to the creature. Then delete the old key at Anthropic.')
+      out.push(why)
+    }
     const open = !st.status || st.status.state !== 'connected' || st.replacing
     if (open) out.push(el('div', 'cl-ways'))
     if (st.busy) out.push(el('p', 'cl-busy', st.busy))

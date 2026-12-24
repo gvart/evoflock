@@ -61,8 +61,8 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         await expect(page.locator('#mo-sum')).toHaveText('One model is ready. Wren thinks with Claude.')
         await expect(item(page, 'Claude')).toContainText('Wren')
         await button(page, 'Add a model').click()
-        await expect(page.getByRole('radio')).toHaveCount(4)
-        await expect(page.locator('#mo-new')).not.toContainText(/later|soon|OpenAI|Gemini/)
+        await expect(page.getByRole('radio')).toHaveCount(7)
+        await expect(page.locator('#mo-new')).not.toContainText(/later|soon/)
         // for one at home there is no key to ask for, and one line says what Ollama needs
         await page.getByRole('radio', { name: /^On my own computer/ }).check()
         await button(page, 'Next').click()
@@ -493,8 +493,7 @@ test('the whole way by keyboard: a model is added without a mouse, and each step
     await page.keyboard.press('Enter')
     await expect(page.locator('#mo-new h2')).toBeFocused()
     await page.keyboard.press('Tab')
-    await page.keyboard.press('ArrowDown') // from Claude over OpenRouter
-    await page.keyboard.press('ArrowDown')
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown') // from Claude over the four that sell models
     await expect(page.getByRole('radio', { name: /^On my own computer/ })).toBeChecked()
     expect(await page.getByRole('radio', { name: /^On my own computer/ }).evaluate((r) => getComputedStyle(r.closest('label')!).outlineStyle)).toBe('solid')
     await page.keyboard.press('Enter')
@@ -842,6 +841,43 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['375', 
         await expect(label(page, 'Address')).toHaveCount(0)
         expect(await page.evaluate(() => document.documentElement.outerHTML + location.href + JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('SENTINEL')
         expect(answers.join()).not.toContain('SENTINEL')
+        expect(errors).toEqual([])
+      } finally { await x.close() }
+    })
+
+    test('OpenAI, Gemini and Claude with an API key: each with its own page for prices and for limits, and saved', async ({ page }) => {
+      const x = await paidWorld()
+      const errors = errorsOf(page)
+      try {
+        await page.route(/\/api\/models\/look$/, (r) => r.fulfill({ json: { models: [{ id: 'z/plain', contextWindow: 128_000 }] } }))
+        await open(page, x.w, 'settings/models')
+        for (const [who, provider, place, prices, limits] of [
+          [/^OpenAI/, 'openai', 'OpenAI', 'https://developers.openai.com/api/docs/pricing', 'https://platform.openai.com/settings/organization/limits'],
+          [/^Gemini/, 'gemini', 'Google', 'https://aistudio.google.com/docs/pricing', 'https://aistudio.google.com/spend'],
+          [/^Claude with an API key/, 'anthropic', 'Anthropic', 'https://platform.claude.com/docs/en/about-claude/pricing', 'https://platform.claude.com/spending/spend-limits'],
+        ] as const) {
+          await button(page, 'Add a model').click()
+          const box = page.locator('#mo-new')
+          await fits(page)
+          await page.getByRole('radio', { name: who }).check()
+          await button(page, 'Next').click()
+          await expect(box).toContainText(`You get it from ${place}.`)
+          await label(page, 'API key').fill('sk-or-SENTINEL-key-4321')
+          await button(page, 'See its models').click()
+          await button(page, 'z/plain').click()
+          await expect(box.getByRole('link', { name: /provider’s page/ })).toHaveAttribute('href', prices)
+          await button(page, 'This price is right').click()
+          await expect(box.getByRole('link', { name: `limit at ${place}` })).toHaveAttribute('href', limits)
+          await expect(box.getByText('If your key is on Google’s free plan, less is charged than we count.')).toHaveCount(provider === 'gemini' ? 1 : 0)
+          expect(await box.innerText()).not.toMatch(WORDS)
+          await fits(page)
+          await button(page, 'Next').click()
+          await expect(box.locator('h2')).toHaveText('Test and name it')
+          await label(page, 'Name').fill(`My ${place}`)
+          await button(page, 'Save').click()
+          await expect(item(page, `My ${place}`)).toContainText(`z/plain · ${place}`)
+          expect(x.entries().at(-1)).toMatchObject({ provider, modelId: 'z/plain', keyEnd: '4321' })
+        }
         expect(errors).toEqual([])
       } finally { await x.close() }
     })
