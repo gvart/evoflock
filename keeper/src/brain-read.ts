@@ -1,5 +1,5 @@
-import { fork, type ChildProcess } from 'node:child_process'
-import { closeSync, existsSync, openSync, readSync } from 'node:fs'
+import { execFileSync, fork, type ChildProcess } from 'node:child_process'
+import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs'
 import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { MessageChannel, receiveMessageOnPort, Worker, workerData, type MessagePort } from 'node:worker_threads'
@@ -16,6 +16,8 @@ const MINUTE = 60_000
 const MAX_REST = 10 * MINUTE
 const MAX_CHARS = 16 * 1024 * 1024
 const MAX_ROWS = 50_000
+const SQLITE_BYTES = 64 * 1024 * 1024
+const ROOM_BYTES = 384 * 1024 * 1024 // for SQLite and JavaScript together: MAX_CHARS of two bytes each, several times over on their way out
 
 export type BrainDb = {
   prepare(sql: string): { get(...args: SQLInputValue[]): Record<string, SQLOutputValue> | undefined; all(...args: SQLInputValue[]): Record<string, SQLOutputValue>[] }
@@ -103,7 +105,7 @@ function keepTime({ port, flag }: Relay): void {
 function open(path: string): DatabaseSync {
   if (brainState(path) === 'missing') throw new Error('brain.db does not exist')
   const stoppedWal = !existsSync(path + '-wal') && isWalMode(path)
-  return new DatabaseSync(stoppedWal ? pathToFileURL(path).href + '?immutable=1' : path, { readOnly: true, timeout: 300 })
+  return new DatabaseSync(stoppedWal ? pathToFileURL(path).href + '?immutable=1' : path, { readOnly: true, timeout: 300, limits: { length: SQLITE_BYTES } }) // of one value or row; Node before 24.15 has no limits
 }
 
 function isWalMode(path: string): boolean {
@@ -115,8 +117,19 @@ function isWalMode(path: string): boolean {
   } catch { return false } finally { if (fd !== undefined) closeSync(fd) }
 }
 
+/** What this whole process may take. SQLite's own limit does nothing in the builds of nodejs.org, which count no memory
+ *  (SQLITE_DEFAULT_MEMSTATUS=0), so on Linux the kernel keeps one: what the process has by now, and ROOM_BYTES. Past it a
+ *  read is out of memory. If it cannot be set, there is no reader. */
+function limitMemory(): void {
+  new DatabaseSync(':memory:').exec(`PRAGMA hard_heap_limit = ${SQLITE_BYTES}`)
+  if (process.platform !== 'linux') return
+  // Node reserves hundreds of MB that it does not use, and how much differs by machine
+  const has = Number(/^VmData:\s+(\d+) kB$/m.exec(readFileSync('/proc/self/status', 'utf8'))![1]) * 1024
+  execFileSync('prlimit', ['--pid', String(process.pid), `--data=${has + ROOM_BYTES}`], { stdio: 'ignore' })
+}
+
 function read(): void {
-  new DatabaseSync(':memory:').exec('PRAGMA hard_heap_limit = 67108864') // for the whole process
+  limitMemory()
   const dbs = new Map<number, DatabaseSync>()
   const answer = (q: Read): string | undefined => {
     let db = dbs.get(q.id)
