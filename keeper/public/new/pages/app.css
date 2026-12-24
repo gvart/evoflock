@@ -4,3 +4,4 @@
 .apk .asr { min-height: 48px } .apk kbd { font: 600 15px system-ui, sans-serif; color: var(--t2) }
 .app { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; max-width: 520px }
 .m .lnvs { margin: -4px -12px 0 }
+.apw { flex-wrap: wrap } .apw > span:first-child { flex: 1 1 190px } .apw .bad { color: var(--t1); font-weight: 600 }

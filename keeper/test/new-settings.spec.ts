@@ -141,3 +141,82 @@ for (const [width, theme] of [[1440, 'dark'], [1000, 'light'], [390, 'dark'], [3
   }
   expect(wrong).toEqual([])
 })
+
+/** What the desktop app gives its page (desktop/README.md, "For the observatory's page"), made up. */
+const desktopApp = () => {
+  const w = window as unknown as Record<string, unknown>, asked: unknown[] = w.asked = []
+  let state: any = { prefs: { startWithComputer: false, onClose: 'live', onNap: 'wait', edge: false, tellAsks: true, tellDone: true, tellWrote: true, tellNeeds: true, tellDrew: false, key: 'Alt+Space', theme: 'dark', lookForUpdates: false }, canStart: true, keyWorks: true, here: true, version: '0.1.0', platform: 'linux', update: { state: 'never', version: null, url: null, at: null } }
+  let hear: ((s: unknown) => void) | null = null
+  const give = (o: object) => { state = { ...state, ...o }; return state }
+  w.give = (o: object) => hear?.(give(o))
+  w.listens = () => hear !== null
+  w.wrenApp = {
+    read: async () => state,
+    set: async (o: { onClose?: string; key?: string }) => { asked.push(o); if (o.onClose === 'sleep') throw new Error('They can’t be paused now.'); return give({ prefs: { ...state.prefs, ...o } }) },
+    choosingKey: async (on: boolean) => { asked.push(on) },
+    lookForUpdate: async () => { hear?.(give({ update: { state: 'newer', version: '0.2.0', url: 'https://github.com/gvart/wren/releases/tag/v0.2.0', at: Date.now() } })) },
+    onChange: (fn: (s: unknown) => void) => { hear = fn; return () => { hear = null } },
+  }
+}
+const asked = (page: Page) => page.evaluate(() => (window as unknown as { asked: unknown[] }).asked)
+
+test('in a browser nothing of the desktop app is shown', async ({ page }) => {
+  await enter(page, '#/app')
+  await expect(page.getByRole('heading', { name: 'Look', exact: true })).toBeVisible()
+  for (const name of ['On this computer', 'Tell me when', 'New versions']) await expect(page.getByRole('heading', { name })).toHaveCount(0)
+})
+
+test('in the desktop app: what it does on this computer, what it tells, its key and new versions', async ({ page }) => {
+  await page.addInitScript(desktopApp)
+  const wrong = await enter(page, '#/app')
+  const drawn = page.getByRole('switch', { name: 'Something new is drawn' })
+  await expect(drawn).toHaveAttribute('aria-checked', 'false')
+  await drawn.click()
+  await expect(drawn).toHaveAttribute('aria-checked', 'true')
+  // refused: it says why and shows what still counts
+  await choose(page, /When you close the window/, 'All pause')
+  await expect(page.getByRole('alert')).toHaveText('They can’t be paused now.')
+  await expect(page.getByRole('combobox', { name: 'When you close the window: They live on' })).toBeVisible()
+  // the look goes to the app's other windows too
+  await choose(page, 'Light or dark: Dark', 'Light')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  expect(await asked(page)).toEqual([{ tellDrew: true }, { onClose: 'sleep' }, { theme: 'light' }])
+  // a key: Shift alone is not enough, Escape keeps the old one, and the app lets go of it meanwhile
+  const key = page.getByRole('button', { name: /^Key for writing to someone/ })
+  await expect(key).toHaveText('Alt + Space')
+  await key.click()
+  await page.keyboard.press('Shift+KeyK')
+  await expect(page.getByText('Hold Ctrl, Alt or the like with it.')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(key).toHaveText('Alt + Space')
+  await key.click()
+  await page.keyboard.press('Control+Shift+KeyK')
+  await expect(key).toHaveText('Ctrl + Shift + K')
+  await key.click()
+  await page.getByRole('switch', { name: 'A job is done' }).focus()
+  await expect(key).toHaveText('Ctrl + Shift + K')
+  expect((await asked(page) as unknown[]).slice(3)).toEqual([true, false, true, { key: 'Control+Shift+K' }, true, false])
+  // changed somewhere else
+  await page.evaluate(() => (window as unknown as { give(o: object): void }).give({ keyWorks: false, canStart: false, here: false }))
+  await expect(page.getByText('Another program or the system has this key.')).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Start with the computer' })).toBeDisabled()
+  await expect(page.getByRole('combobox', { name: /When the computer would sleep/ })).toHaveCount(0)
+  await press(page, 'Look now')
+  await expect(page.getByText('Version 0.2.0 is there.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Download it' })).toHaveAttribute('href', 'https://github.com/gvart/wren/releases/tag/v0.2.0')
+  await page.goto(`${house.base}/new/#/size`)
+  await expect(page.getByRole('heading', { level: 1, name: 'How much do you want to see?' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { listens(): boolean }).listens())).toBe(false)
+  expect(wrong).toEqual([])
+})
+
+for (const [width, theme] of [[1440, 'light'], [390, 'dark']] as const) test(`the desktop app's part at ${width} px, ${theme}: nothing sideways, everything can be read and pressed`, async ({ page }) => {
+  await page.addInitScript(desktopApp)
+  await enter(page, '#/app', { width, theme })
+  await expect(page.getByRole('heading', { name: 'Tell me when' })).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(await sideways(page)).toBe(false)
+  expect(await weak(page)).toEqual([])
+  if (width < 960) expect(await small(page)).toEqual([])
+  if (process.env.SHOTS) await page.locator('#page').screenshot({ path: `${process.env.SHOTS}/desk-${width}.png` })
+})
