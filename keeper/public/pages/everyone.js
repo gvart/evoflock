@@ -1,7 +1,7 @@
 // Everyone: the crowd, one sentence, and what needs you. All else about one of them is on a card that a press opens.
 import { get, of } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
-import { byId, house, living, nameOf, stateOf } from '../lib/house.js'
+import { byId, house, living, nameOf, reachWords, stateOf } from '../lib/house.js'
 import { hereNow, sky } from '../lib/parts.js'
 import { icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -38,18 +38,33 @@ function card(cx) {
   return html`<section class="ewc" key=${`card${c.id}`} tabindex="-1" aria-label=${name} style=${cx.state.place || null}>
 <button type="button" class="ewx" aria-label="Close" onclick=${() => shut(cx)}>${icon('close', 18)}</button>
 <h2>${name}</h2><p class="ews">${here[0].toUpperCase()}${here.slice(1)}. ${mood ? `Feels ${mood.word}${mood.cause ? `: ${mood.cause}` : ''}. ` : ''}${other ? `${LINE[tie.line]} ${nameOf(other)}.` : ''}</p>
+${reachWords(c) ? html`<p class="ews">${reachWords(c)}</p>` : ''}${foundFor(cx, c.id)?.why.length ? html`<div class="ewz"><h3>Why it is found</h3>${foundFor(cx, c.id).why.map((w) => html`<p>${w.text}</p>`)}</div>` : ''}
 <p class="ewd" role="status">${cx.state.said}</p>
 ${row ? row.items.map((it, i) => html`<div class="ewn" key=${it.key}><p class=${it.tone}>${it.text}</p>${it.why ? html`<p class="sm">Why: ${it.why}</p>` : ''}<div class="ewb">${answerButtons(cx, it, { pri: !i, done: (words) => cx.set({ said: words }) })}</div></div>`) : goal ? html`<p class="eww">Works on: ${goal.text}</p>` : ''}
 <div class="ewg"><a class=${`btn${row ? '' : ' pri'}`} href=${cx.href('jobs', { sub: ['new', c.id] })}>Give ${name} a job</a><a class="btn" href=${cx.href('home', { c: c.id })}>Look in</a><button type="button" class="btn" onclick=${() => cx.talkTo({ creature: c.id })}>Write</button></div></section>`
 }
 
-/** What one can be found by besides its name: what it did last, what it needs, and what its tests say it is good at. */
-const goodAt = (cx, id) => (cx.data?.progress?.progress?.find((p) => String(p.creature) === String(id))?.tests ?? []).filter((t) => t.now && t.now.right / t.now.of >= 0.8)
-const foundBy = (cx, c, q, n) => {
-  if (nameOf(c).toLowerCase().includes(q)) return { }
-  const t = goodAt(cx, c.id).find((x) => x.name.toLowerCase().includes(q))
-  if (t) return { why: `Good at “${t.name}”: ${t.now.right} of ${t.now.of}` }
-  return (c.lastTitle ?? '').toLowerCase().includes(q) || n?.items.some((i) => i.text.toLowerCase().includes(q)) ? { } : null
+/** Who is good at what is looked for, as the server says it: the best first, each with what speaks for it. */
+const foundFor = (cx, id) => { const k = cx.state.skills; return k && k.q === (cx.state.find ?? '').trim() ? k.found.find((f) => String(f.id) === String(id)) : null }
+let asking = null
+function lookFor(cx, v) {
+  const q = v.trim()
+  clearTimeout(asking)
+  if (q.length < 2 || cx.state.skills?.q === q) return
+  // a moment after the last letter
+  asking = setTimeout(async () => {
+    let r
+    // 400: only words like "who is the best" so far
+    try { r = await get(`/skills?q=${encodeURIComponent(q.slice(0, 200))}`, cx.signal) } catch (err) { if (err.status === 401 || err.name === 'AbortError') return; r = { found: [], unread: [], failed: err.status !== 400 } }
+    if ((cx.state.find ?? '').trim() === q) cx.set({ skills: { q, ...r } })
+  }, 350)
+}
+/** Its place among those that were found, and why; null when it was not. By name first, then by skill, then by what it did last or needs. */
+function foundBy(cx, c, q, n) {
+  const at = cx.state.skills?.found.findIndex((f) => String(f.id) === String(c.id)) ?? -1, good = foundFor(cx, c.id), why = good?.why[0]?.text
+  if (nameOf(c).toLowerCase().includes(q)) return { at: -1, why }
+  if (good) return { at, why }
+  return (c.lastTitle ?? '').toLowerCase().includes(q) || n?.items.some((i) => i.text.toLowerCase().includes(q)) ? { at: 1e6 } : null
 }
 /** What is done with all that are ticked. */
 function together(cx, all) {
@@ -63,10 +78,12 @@ const SHOW = [['all', 'Everyone', () => true], ['up', 'Awake', (c) => c.awake], 
 function list(cx, all) {
   const s = cx.state, q = (s.find ?? '').trim().toLowerCase(), show = SHOW.find(([k]) => k === s.show) ?? SHOW[0], needs = new Map(rowsOf(house.needs).filter((r) => r.spent).map((r, i) => [String(r.id), { ...r, at: i }]))
   const by = new Map(q ? all.map((c) => [c.id, foundBy(cx, c, q, needs.get(String(c.id)))]) : []), ticks = (s.ticks ??= new Set())
-  const hit = all.filter((c) => show[2](c) && (!q || by.get(c.id))).sort((a, b) => (needs.get(String(a.id))?.at ?? 1e6) - (needs.get(String(b.id))?.at ?? 1e6))
+  const k = q && s.skills?.q === (s.find ?? '').trim() ? s.skills : null, waits = q.length > 1 && !k, away = k?.unread ?? []
+  const hit = all.filter((c) => show[2](c) && (!q || by.get(c.id))).sort((a, b) => (q ? by.get(a.id).at - by.get(b.id).at : 0) || (needs.get(String(a.id))?.at ?? 1e6) - (needs.get(String(b.id))?.at ?? 1e6))
   return html`<div class="ewl"><div class="ewt"><div class="sg" role="group" aria-label="Who">${SHOW.map(([k, t, is]) => html`<button type="button" class="ch" aria-pressed=${String(show[0] === k)} onclick=${() => cx.set({ show: k })}>${t} ${all.filter(is).length}</button>`)}</div><div class="tg"><a class="tx" href=${cx.href('daymany')}>Plan days</a><a class="tx" href=${cx.href('roles')}>Roles</a><a class="tx" href=${cx.href('birth')}>Wake one more</a></div></div>
-${hit.map((c) => { const n = needs.get(String(c.id)); return html`<div class="ewq" key=${c.id}><label class="ewx1"><input type="checkbox" aria-label=${`Tick ${nameOf(c)}`} ?checked=${ticks.has(c.id)} onchange=${(_e, i) => { if (i.checked) ticks.add(c.id); else ticks.delete(c.id); cx.draw() }}></label><button type="button" class="rw ewr" data-cx="creature" data-id=${c.id} aria-pressed=${String(s.card === String(c.id))} onclick=${(e, b) => open(cx, c.id, null, b)}><span class="ewi">${creature(c, 30)}<b class="el">${nameOf(c)}</b></span><span class="sm ewh">${hereNow(c, stateOf(c))}</span><span class="el ewo">${n ? html`<b>Needs you.</b> ${n.items[0].text}` : by.get(c.id)?.why ?? c.lastTitle ?? ''}</span></button></div>` })}
-${hit.length ? '' : html`<p class="ewp">${q ? 'Nobody has that name, did that lately or is good at it.' : 'Nobody just now.'}</p>`}${together(cx, all)}</div>`
+<p class="sm ewf" role="status">${!q ? '' : waits ? 'Looking at what they can do.' : k?.failed ? 'What they can do can’t be looked at just now.' : `${k?.found.length ? 'Best first, by their jobs, tests and what they know.' : ''}${away.length ? ` ${away.map((x) => x.name ?? 'One').join(', ')} could not be looked at: ${away.length > 1 ? 'their computers don’t' : 'its computer doesn’t'} say what ${away.length > 1 ? 'they know' : 'it knows'}.` : ''}`}</p>
+${hit.map((c) => { const n = needs.get(String(c.id)); return html`<div class="ewq" key=${c.id}><label class="ewx1"><input type="checkbox" aria-label=${`Tick ${nameOf(c)}`} ?checked=${ticks.has(c.id)} onchange=${(_e, i) => { if (i.checked) ticks.add(c.id); else ticks.delete(c.id); cx.draw() }}></label><button type="button" class=${`rw ewr${by.get(c.id)?.why ? ' why' : ''}`} data-cx="creature" data-id=${c.id} aria-pressed=${String(s.card === String(c.id))} onclick=${(e, b) => open(cx, c.id, null, b)}><span class="ewi">${creature(c, 30)}<b class="el">${nameOf(c)}</b></span><span class="sm ewh">${hereNow(c, stateOf(c))}</span><span class="el ewo">${by.get(c.id)?.why ?? (n ? html`<b>Needs you.</b> ${n.items[0].text}` : c.lastTitle ?? '')}</span></button></div>` })}
+${hit.length || waits ? '' : html`<p class="ewp">${q ? 'Nobody has that name, did that lately or is good at it.' : 'Nobody just now.'}</p>`}${together(cx, all)}</div>`
 }
 
 const nobody = (cx) => html`${sky(isPhone() ? 300 : Math.round(Math.max(260, innerHeight * 0.5)), html`<svg class="ewy" viewBox="0 0 200 180" aria-hidden="true"><path d="M100 6c54 0 92 38 92 86s-34 82-92 82S8 140 8 92 46 6 100 6z"></path></svg>`, 'Nobody is here yet')}<div class="mainx ew0"><h1>Nobody lives here yet</h1><p class="sf">Here your agents work, alone or as a team, and you breed better ones from the best of them. Each has a life of its own.</p><div class="tg"><a class="btn pri" href=${cx.href('birth')}>Wake the first one</a><a class="btn" href=${cx.href('models')}>Connect an AI first</a></div></div>`
@@ -74,19 +91,20 @@ const nobody = (cx) => html`${sky(isPhone() ? 300 : Math.round(Math.max(260, inn
 function find(cx, v) {
   const q = v.trim().toLowerCase(), hit = q && (living().find((c) => nameOf(c).toLowerCase().startsWith(q)) ?? living().find((c) => nameOf(c).toLowerCase().includes(q)))
   cx.state.find = v
+  lookFor(cx, v)
   if (hit && cx.sub[0] !== 'list') { if (cx.state.card !== String(hit.id)) open(cx, hit.id, cx.state.heap?.spot(hit.id)); else cx.draw() } else cx.set({ card: null })
   cx.set({ lost: !!q && !hit })
 }
 
 export default {
   css: true, every: 15_000,
-  async load(cx) { const [ties, progress] = await Promise.all([quiet(get('/chat/ties', cx.signal)), quiet(get('/trials/progress', cx.signal))]); return { ties, progress } },
+  async load(cx) { return { ties: await quiet(get('/chat/ties', cx.signal)) } },
   view(cx) {
     const all = living(), needs = house.needs, asList = cx.sub[0] === 'list', rest = needs ? needs.total - needs.creatures.length : 0, dark = unseenLine(needs)
     if (!all.length) return nobody(cx)
     const says = !needs ? '' : dark ? dark : needs.count ? (rest > 1 ? `The other ${rest} are fine.` : rest === 1 ? 'The other one is fine.' : '') : all.length === 1 ? `${nameOf(all[0])} is fine.` : `All ${needs.total} are fine.`
     return html`<div class="ewy_">${sky(0, '', 'The night they live in')}
-<header class="ewh_"><div><h1>${needsHead(needs)}</h1><p>${!asList && cx.state.lost ? html`<span role="status">Nobody has that name. <a href=${cx.href('everyone', { sub: 'list' })} onclick=${() => { cx.state.lost = false }}>Look for it in what they do</a></span>` : says}</p></div><div class="tg">${needs?.count ? html`<a class="btn pri" href=${cx.href('morning')}>${needs.count === 1 ? 'Look at it' : 'Go through them'}</a>` : html`<a class="btn pri" href=${cx.href('jobs', { sub: 'new' })}>Give a job</a>`}<label class="vh" for="ewq">Find one</label><input id="ewq" class="fd" type="search" autocomplete="off" placeholder="Find" value=${cx.state.find ?? ''} oninput=${(e, i) => find(cx, i.value)}><a class="btn ewv" href=${cx.href('everyone', asList ? {} : { sub: 'list' })}>${asList ? 'Picture' : 'List'}</a></div></header>
+<header class="ewh_"><div><h1>${needsHead(needs)}</h1><p>${!asList && cx.state.lost ? html`<span role="status">Nobody has that name. <a href=${cx.href('everyone', { sub: 'list' })} onclick=${() => { cx.state.lost = false }}>Look for who is good at it</a></span>` : says}</p></div><div class="tg">${needs?.count ? html`<a class="btn pri" href=${cx.href('morning')}>${needs.count === 1 ? 'Look at it' : 'Go through them'}</a>` : html`<a class="btn pri" href=${cx.href('jobs', { sub: 'new' })}>Give a job</a>`}<label class="vh" for="ewq">Find one</label><input id="ewq" class="fd" type="search" autocomplete="off" placeholder="Name or skill" value=${cx.state.find ?? ''} oninput=${(e, i) => find(cx, i.value)}><a class="btn ewv" href=${cx.href('everyone', asList ? {} : { sub: 'list' })}>${asList ? 'Picture' : 'List'}</a></div></header>
 ${asList ? list(cx, all) : html`<canvas class="ewk" key="heap" role="img" data-cx="creature" aria-label=${`All ${all.length} of them in one crowd. The list shows the same as text.`}></canvas>`}${cx.state.card ? card(cx) : ''}</div>`
   },
   turn(cx) { cx.state.card = null },
@@ -105,5 +123,5 @@ ${asList ? list(cx, all) : html`<canvas class="ewk" key="heap" role="img" data-c
     const marks = new Map(rowsOf(house.needs).filter((r) => r.spent).map((r) => [String(r.id), r.items[0]]))
     cx.state.heap.feed({ creatures: living().map((c) => ({ ...c, feels: moodOf(cx, c.id) })), nameOf, marks, ties: tiesOf(cx), chosen: cx.state.card, find: cx.state.find ?? '', low: isPhone() ? 20 : 78 })
   },
-  leave(cx) { document.removeEventListener('keydown', cx.state.esc); cx.state.esc = null; cx.state.heap?.stop(); cx.state.heap = cx.state.canvas = null },
+  leave(cx) { clearTimeout(asking); document.removeEventListener('keydown', cx.state.esc); cx.state.esc = null; cx.state.heap?.stop(); cx.state.heap = cx.state.canvas = null },
 }

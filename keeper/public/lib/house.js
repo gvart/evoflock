@@ -1,6 +1,6 @@
 // What every page knows: who lives here and how they are. One poll for the whole app; pages listen with onHouse().
 import { get } from './api.js'
-import { clock, setZone } from './time.js'
+import { elsewhere, myClock, myTime, setZone } from './time.js'
 
 export const house = {
   /** [{id, name, alive, awake, mode, state, lifeId, day, mood, host, body, on call ...}] as GET /api/creatures has them, with `body` from their evolution */
@@ -22,8 +22,24 @@ export const byId = (id) => [...house.creatures, ...house.copies].find((c) => St
 export const chosen = () => byId(house.chosen) ?? house.creatures.find((c) => c.alive) ?? house.creatures[0] ?? null
 export const living = () => house.creatures.filter((c) => c.alive)
 
-/** When one that sleeps hears what is said to it: "at 15:03", or '' when nobody knows. */
-export const hearsAt = (c) => (c?.nextWakeAt > Date.now() + 30_000 ? `at ${clock(c.nextWakeAt)}` : '')
+/** Whether a word wakes it now. Outside of its sleep it does, however long it wanted to rest. */
+export const wakesFor = (c) => !!c?.alive && !c.awake && (c.reach ? c.reach.now : !!c.onCall)
+/** When one that a word does not wake reads it: "at 07:00", or '' when nobody knows. On the owner's clock. */
+export const hearsAt = (c) => { const t = c?.reach ? c.reach.until ?? (c.reach.why === 'alone' ? c.nextWakeAt : null) : c?.paused ? null : c?.nextWakeAt; return t > Date.now() + 30_000 ? myTime(t) : '' }
+/** The hours in which a word of the owner reaches it, on the owner's clock, as a sentence; '' when they are not known. */
+export function reachWords(c) {
+  const r = c?.reach
+  if (!c?.alive || !r) return ''
+  if (r.why === 'alone') return 'It lives on its own, and reads what you write when it likes.'
+  const l = [...r.times], whole = l.length === 1 && l[0].to - l[0].from >= 86_340_000
+  if (whole) return r.onCall ? 'It is on call: you can reach it at any hour.' : 'You can reach it at any hour.'
+  if (!l.length) return 'It sleeps all day, so what you write waits. You can wake it.'
+  // the stretch it is in now goes on tomorrow at the same hour
+  const a = l[0], z = l.at(-1)
+  if (l.length > 1 && z.to - a.from >= 86_340_000) { l.shift(); l[l.length - 1] = { from: z.from, to: a.to } }
+  const s = l.map((x) => `${myClock(x.from)} to ${myClock(x.to)}`)
+  return `You can reach it from ${s.length > 1 ? `${s.slice(0, -1).join(', from ')} and from ${s.at(-1)}` : s[0]}${elsewhere() ? ', your time' : ''}.`
+}
 /** How it is, in a word and a line. `now`: its /now, if there is one. */
 export function stateOf(c, now = String(c?.id) === String(house.chosen) ? house.now : null) {
   if (!c) return { is: 'none', word: 'nobody' }

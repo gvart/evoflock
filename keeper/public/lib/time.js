@@ -30,3 +30,15 @@ export function long(ms) {
 export const ago = (ms, now = Date.now()) => (now - ms < 90_000 ? 'just now' : `${long(now - ms)} ago`)
 /** Seven in the morning, in so many days. */
 export const morning = (days) => midnight(midnight(Date.now()) + days * DAY + 12 * 60 * MIN) + 7 * 60 * MIN
+
+// The owner's own clock, where it matters when they can do something: the clock of this browser.
+const hereAs = (o, ms, z) => new Intl.DateTimeFormat('en-GB', { ...(z ? { timeZone: z } : {}), ...o }).format(new Date(ms))
+const HM = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, YMD = { year: 'numeric', month: '2-digit', day: '2-digit' }
+export const myClock = (ms) => hereAs(HM, ms)
+/** Whether the rest of the app shows another time than the clock here. */
+export const elsewhere = (ms = Date.now()) => !!zone && hereAs({ ...YMD, ...HM }, ms) !== hereAs({ ...YMD, ...HM }, ms, zone)
+/** "at 07:00", "tomorrow at 07:00", "on 3 Jan at 07:00", and "your time" when the app shows another */
+export function myTime(ms, now = Date.now()) {
+  const day = (t) => hereAs(YMD, t), t = new Date(now), next = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1).getTime()
+  return `${day(ms) === day(now) ? '' : day(ms) === day(next) ? 'tomorrow ' : `on ${hereAs({ day: 'numeric', month: 'short' }, ms)} `}at ${myClock(ms)}${elsewhere(ms) ? ' your time' : ''}`
+}
