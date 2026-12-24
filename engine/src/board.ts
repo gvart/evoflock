@@ -124,7 +124,7 @@ export function boardChange(s: State, n: BoardNews | null | undefined, older: bo
 /** The environment the model's own shell gets: everything but the board's address and token, which only its tools need,
  *  and those of a model behind an address (see mind.ts). */
 export function modelEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([k]) => !/^(BOARD|MIND)_/.test(k)));
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !/^(BOARD|MIND|PLACE)_/.test(k)));
 }
 
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;

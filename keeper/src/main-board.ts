@@ -4,7 +4,7 @@ import { Board } from './board.ts'
 import { remoteAuthor, startBoardServer } from './board-server.ts'
 import { Hosts } from './pairing.ts'
 import { boardServerCert } from './tls.ts'
-import { creatureOfToken } from './board-tokens.ts'
+import { creatureOfToken, PLACES_FILE } from './board-tokens.ts'
 import { nameReader, rootsFromEnv } from './names.ts'
 import { systemNow } from './clock.ts'
 import { Chat } from './chat.ts'
@@ -14,6 +14,7 @@ import { howIs, roleForCreature } from './role-serve.ts'
 import { pathsOf } from './creatures.ts'
 import { Projects } from './projects.ts'
 import { lookAfter, projectForCreature } from './project-serve.ts'
+import { placeForCopies } from './place-serve.ts'
 
 // The board the creatures share. Runs as keeper; creatures reach it on their network's gateway, creature 1 on this host.
 const keeperData = process.env.KEEPER_DATA
@@ -45,7 +46,9 @@ setInterval(() => {
   looking = true
   lookAfter(projects, helper).catch((err) => console.error('projects:', (err as Error).message)).finally(() => { looking = false })
 }, 60_000)
-const s = await startBoardServer({ board, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await role(id, req, res) || await project(id, req, res), port: Number(process.env.BOARD_PORT ?? 8090), host: process.env.BOARD_HOST ?? '0.0.0.0', creatureOf: creatureOfToken(keeperData), nameOf })
+// copies in an experiment reach their place here, and nothing else
+const apart = placeForCopies({ creatureOf: creatureOfToken(keeperData, PLACES_FILE), ask: (c) => helper(c) })
+const s = await startBoardServer({ board, apart, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await role(id, req, res) || await project(id, req, res), port: Number(process.env.BOARD_PORT ?? 8090), host: process.env.BOARD_HOST ?? '0.0.0.0', creatureOf: creatureOfToken(keeperData), nameOf })
 console.log(`board listening on ${s.port}`)
 // creatures of paired hosts, through their host over mutual TLS
 const hosts = new Hosts(keeperData, systemNow, { boardPort: FED_PORT })

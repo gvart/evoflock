@@ -1,5 +1,6 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { accessSync, chownSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { availableParallelism, freemem } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { note } from './note.ts'
 import { dirname, join } from 'node:path'
@@ -204,7 +205,9 @@ const containerClaude = (id: number) => {
     spawnLogin: () => terminal('script', ['-qfec', `stty cols 1000 rows 50; exec ${RUNTIME} ${oneOff(['-it', IMAGE, 'claude', 'setup-token']).join(' ')}`, '/dev/null']),
   })
 }
-const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, connections: CONNECTIONS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow, free: { dir: join(keeperData, 'free-model'), runner } } })
+const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, connections: CONNECTIONS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow, free: { dir: join(keeperData, 'free-model'), runner } },
+  // what the engine of a copy that sleeps takes, with something left for those who are awake; not measured on a Pi
+  lab: { room: () => Math.max(0, Math.floor((freemem() - 1024 ** 3) / (200 * 1024 ** 2))), atOnce: (free) => (free ? 2 : Math.max(2, Math.min(6, availableParallelism()))) } })
 // without it no paid model is used, and everything else goes on
 try { steward.openDesk() } catch (err) { console.error('the time zone for paid models could not be saved:', (err as Error).message) }
 
@@ -241,6 +244,7 @@ for (const c of readRegistry(keeperData)) { try { containers.prepare(c.id) } cat
 // each creature with a model of its own has it as it is now; one that was awake when it was given gets it after
 void steward.settleMinds(true)
 setInterval(() => void steward.settleMinds(), 10_000)
+setInterval(() => { steward.stepExperiments().catch((err) => console.error('an experiment:', err)) }, 5_000)
 setInterval(() => { steward.settleRoles().catch((err) => console.error('roles:', err)) }, 60_000)
 // whoever is kept as it is waits for its mind before it begins something new: not for long
 setInterval(() => { steward.keepLocked().catch((err) => console.error('kept as it is:', err)) }, 5_000)

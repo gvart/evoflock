@@ -3,7 +3,7 @@ import { chmodSync, chownSync, copyFileSync, existsSync, readFileSync, mkdirSync
 import { join } from 'node:path'
 import { pathsOf, readRegistry, updateEntry, type CreatureEntry, type CreaturePaths, type Roots } from './creatures.ts'
 import { engineGit, type LifeOps } from './lifecycle.ts'
-import { boardEnv, ensureToken, withoutBoard } from './board-tokens.ts'
+import { boardEnv, ensureToken, placeEnv, PLACES_FILE } from './board-tokens.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { note } from './note.ts'
 import { PI_BIN } from './minds.ts'
@@ -124,7 +124,8 @@ export function containerHost(o: ContainerHostOptions) {
     if (!existsSync(p.envFile)) writeFileSync(p.envFile, '', { mode: 0o600 })
     if (o.boardPort !== undefined) {
       const env = readFileSync(p.envFile, 'utf8')
-      const next = e.copy ? withoutBoard(env) : boardEnv(env, `http://${p.gateway}:${o.boardPort}`, ensureToken(o.roots.keeperData, id))
+      const url = `http://${p.gateway}:${o.boardPort}`
+      const next = e.copy ? placeEnv(env, url, ensureToken(o.roots.keeperData, id, PLACES_FILE)) : boardEnv(env, url, ensureToken(o.roots.keeperData, id))
       if (next !== env) writeFileSync(p.envFile, next, { mode: 0o600 })
     }
     const cfg = join(p.data, 'config.json')
