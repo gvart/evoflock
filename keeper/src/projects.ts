@@ -76,7 +76,8 @@ type Draft = { title: string; about: string; who: Life; after: number[]; minutes
 const OWNER: Life = { creature: PERSON, life: 0 }
 const OPEN: readonly ProjectState[] = ['planning', 'planned', 'running', 'paused']
 export const isObj = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v)
-const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g
+/** What nobody sees, and what could hide words from the owner that somebody else reads. */
+export const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g
 export const line = (v: unknown, what: string, max: number): string => {
   const s = typeof v === 'string' ? v.replace(HIDDEN, ' ').replace(/\s+/g, ' ').trim() : ''
   if (!s || s.length > max) throw new No(`${what} must be 1 to ${max} characters`)

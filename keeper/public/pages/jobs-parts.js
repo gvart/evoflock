@@ -19,6 +19,8 @@ export function soon(ms, now = Date.now()) {
   const d = Math.round((midnight(ms) - midnight(now)) / DAY)
   return `${d < 1 ? 'today' : d === 1 ? 'tomorrow' : d < 7 ? `on ${weekday(ms)}` : `on ${date(ms)}`} at ${clock(ms)}`
 }
+/** What was typed on the page Jobs, taken along to the page where a job is made to begin by itself. */
+export const carry = { text: '', who: null }
 /** The clock that the app shows is the one that counts for what is typed. */
 export const zoneHere = () => house.now?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
 /** Who can take work: lives here, on this machine, and not on its own. The server has the last word. */
