@@ -62,7 +62,9 @@ export function societyRoutes(c: SocietyContext) {
       return { id: x.id, name: x.name, closed: x.closed, members, threads: counts.get(x.id) ?? 0, lastAt: last.get(x.id) ?? null, about: x.about, open: x.open,
         // creature 0: an earlier life, whose place another has now
         founder: x.founder && { creatureId: x.founder.creatureId === 0 ? null : fromBoard(x.founder.creatureId), name: names.get(keyOf(x.founder.creatureId)) ?? x.founder.name, mask: b.maskOf(x.founder.creatureId, x.id) },
-        circle: x.circle === null ? null : { id: x.circle, name: all.find((y) => y.id === x.circle)?.name ?? null } }
+        circle: x.circle === null ? null : { id: x.circle, name: all.find((y) => y.id === x.circle)?.name ?? null },
+        // asked by one who is on it, and not answered yet
+        invites: b.invitations(x.id).map((i) => ({ ...member(i.creatureId), at: i.at, by: { ...member(i.by), mask: b.maskOf(i.by, x.id) } })) }
     })
     const none = [...placed].filter(([, bs]) => bs.length === 0).map(([id]) => member(id))
     return { boards, none }

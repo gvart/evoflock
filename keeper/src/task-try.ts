@@ -27,11 +27,12 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const only = (o: Record<string, unknown>, what: string, ...keys: string[]) => { const x = Object.keys(o).filter((k) => !keys.includes(k)); if (x.length) throw new Refused(400, `unexpected fields in ${what}: ${x.join(', ')}`) }
 const textOf = (v: unknown, what: string, max: number): string => { const t = typeof v === 'string' && v.length <= max ? clean(v, max).trim() : ''; if (!t) throw new Refused(400, `${what} must be 1 to ${max} characters`); return t }
 
-/** Reads what a person chose. Who lives here, and which models there are, is not known here. `seed`: for the characters by chance. */
-export function readTask(v: unknown, seed: number): TaskSetup {
+/** Reads what a person chose. Who lives here, and which models there are, is not known here. `seed`: for the characters by chance. `taken`: names a new one is not given by itself, as somebody has them. */
+export function readTask(v: unknown, seed: number, taken: (string | null)[] = []): TaskSetup {
   if (!isObj(v)) throw new Refused(400, 'set must be an object')
   only(v, 'set', 'task', 'sides', 'better', 'rounds', 'model', 'judge')
   if (!Array.isArray(v.sides) || v.sides.length !== 2) throw new Refused(400, 'sides must be two')
+  const has = new Set(taken.map((n) => n?.toLowerCase())), free = (l: readonly string[]) => { const f = l.filter((n) => !has.has(n.toLowerCase())); return f.length ? f : l }
   const known = new Map<string, Nature>(), side = (x: unknown, i: number): Side => {
     if (!isObj(x)) throw new Refused(400, 'a side has who, and may have a name and a way')
     only(x, 'a side', 'name', 'way', 'who')
@@ -41,7 +42,7 @@ export function readTask(v: unknown, seed: number): TaskSetup {
       if ('new' in w) {
         only(w, 'a new one', 'new', 'name')
         if (typeof w.new !== 'string' || !Object.hasOwn(NEWCOMERS, w.new)) throw new Refused(400, `new must be one of ${Object.keys(NEWCOMERS).join(', ')}`)
-        const kind = w.new as Newcomer, k = seen.get(kind) ?? 0, { called, nature } = NEWCOMERS[kind]
+        const kind = w.new as Newcomer, k = seen.get(kind) ?? 0, { nature } = NEWCOMERS[kind], called = free(NEWCOMERS[kind].called)
         seen.set(kind, k + 1)
         // the first curious one of A and the first of B are the same somebody
         const name = w.name === undefined ? called[k % called.length]! : lineOf(w.name, 'the name of a new one', 34), key = `${kind} ${name.toLowerCase()}`

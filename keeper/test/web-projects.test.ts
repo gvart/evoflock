@@ -41,8 +41,10 @@ test('projects come from what it wrote, newest first, titled from a README, with
   const { w, get } = await world()
   try {
     const { projects } = await (await get('/api/projects')).json() as any
-    assert.deepEqual(projects.map((p: any) => [p.id, p.title, p.files]), [['face', 'face', 1], ['home/poems', 'Night Poems', 5]])
-    const poems = projects[1]
+    // nothing tells of the last but the folder itself
+    assert.deepEqual(projects.map((p: any) => [p.id, p.title, p.files]).sort(), [['face', 'face', 1], ['home/gone-soon', 'gone-soon', 1], ['home/poems', 'Night Poems', 5]])
+    const known = projects.filter((p: any) => p.id !== 'home/gone-soon'), poems = known[1]
+    assert.equal(known[0].id, 'face')
     assert.deepEqual([poems.firstAt, poems.lastAt, poems.wakes.map((x: any) => x.id)], [T0 - 170 * MIN, T0 - 160 * MIN, [1]])
     assert.equal(typeof poems.wakes[0].startedAt, 'number')
   } finally { await w.close() }
@@ -93,7 +95,7 @@ test('many projects are asked of the helper in parts it accepts', async () => {
   const { w, get, sizes } = await world({ many: 300 })
   try {
     const { projects } = await (await get('/api/projects')).json() as any
-    assert.equal(projects.length, 302)
+    assert.equal(projects.length, 303)
     assert.ok(projects.every((p: any) => p.files !== null))
     assert.ok(sizes.length > 1 && sizes.every((n) => n < 16 * 1024), String(sizes))
   } finally { await w.close() }

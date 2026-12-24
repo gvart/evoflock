@@ -154,6 +154,7 @@ test('the page: when a pause ends, its days as they are lived, and being on call
     assert.equal(await order({ do: 'pause', until }), 200)
     assert.deepEqual(w.sent.at(-1), { do: 'pause', until })
     put('pause.json', { lifeId: 1, at: T0, until })
+    writeFileSync(join(w.dir, 'control', 'pause'), '')
     ev('paused')
     const first = await now()
     assert.deepEqual(first.pause, { at: T0, byOwner: true, until })
@@ -161,7 +162,7 @@ test('the page: when a pause ends, its days as they are lived, and being on call
     const later = await now()
     assert.deepEqual([later.creature.day, later.creature.daysLeft], [first.creature.day, first.creature.daysLeft])
     // it ends by itself, and that is no alarm
-    w.now.t = until; writeFileSync(join(w.dir, 'pause.json'), ''); ev('resumed')
+    w.now.t = until; writeFileSync(join(w.dir, 'pause.json'), ''); rmSync(join(w.dir, 'control', 'pause')); ev('resumed')
     assert.deepEqual([(await now()).pause, (await now()).alerts.some((a: any) => a.kind === 'pause-undone')], [null, false])
     // one that is taken away before its time is
     await order({ do: 'pause', until: until + DAY }); ev('paused'); w.now.t += HOUR; ev('resumed')

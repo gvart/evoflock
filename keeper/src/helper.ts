@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { gitAs, readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
 import { birth, checkDeath, checkNewLife, currentLife, DAY_FILE, endCopy, endNow, isOver, OVER, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
-import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
+import { checkProject, checkRel, homeAs, MAX_FILE, MAX_FOLDERS, WORK, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
 import type { FreeView } from './free-model.ts'
 import { CLAUDE, givenTo, isZone, setLab, type Limit, type ModelEntry } from './models.ts'
@@ -45,7 +45,7 @@ export type Command =
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
   | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string } | { do: 'life-check' }
   | { do: 'creature-model'; model: unknown; limit?: unknown } | { do: 'creature-model-get' }
-  | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
+  | { do: 'home-folders' } | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
   | VersionCommand | GenesCommand | BodyCommand | LockCommand
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
   /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
@@ -94,7 +94,7 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
   account?: { id: string; service: string; username: string }; /** whom it was not done for */ who?: number[]; /** whose accounts.json was written */ wrote?: { creature: number; do: 'accounts-add' | 'accounts-remove' }[]
   shared?: { accounts: { id: string; service: string; username: string; note?: string; who: { creature: number; /** its file has another secret, note or name for it */ differs?: true; /** its file has it no more */ missing?: true }[]; /** who has an entry of its name that was not given from here */ others: number[] }[]
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
-  projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
+  projects?: ProjectInfo[]; folders?: string[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
   /** about the connections */ connect?: ConnectionAnswer
   /** about the roles */ role?: RoleAnswer
   /** about the experiments */ experiment?: ExperimentAnswer
@@ -137,6 +137,7 @@ function parse(cmd: unknown): Command {
       return { do: 'creature-mode', mode: o.mode }
     case 'creature-model': only(['model', 'limit']); return { do: 'creature-model', model: o.model, limit: o.limit }
     case 'life-check': only([]); return { do: o.do }
+    case 'home-folders': only([]); return { do: 'home-folders' }
     case 'home-projects':
       only(['projects'])
       if (!Array.isArray(o.projects) || o.projects.length > 500) throw new Invalid('projects must be a list of folders')
@@ -406,6 +407,11 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
       case 'creature-end': return { ok: true, lifeId: await endNow(lifeEnv(env, owner), c.confirmName) }
       case 'life-check': note = await checkDeath(lifeEnv(env, owner)); break
       // read-only, as the creature: its projects, a project's files, one file
+      case 'home-folders': {
+        // the names are the creature's own: only what could be a project goes on
+        const folders = homeAs(owner, { op: 'folders', home: env.creatureHome, work: WORK, max: MAX_FOLDERS }) as string[]
+        return { ok: true, folders: folders.filter((f) => { try { checkProject(f); return true } catch { return false } }) }
+      }
       case 'home-projects': return { ok: true, projects: homeAs(owner, { op: 'info', home: env.creatureHome, projects: c.projects }) as ProjectInfo[] }
       case 'home-tree': {
         const entries = homeAs(owner, { op: 'tree', home: env.creatureHome, project: c.project }) as TreeEntry[] | null
