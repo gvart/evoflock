@@ -11,7 +11,7 @@ import { Gathering, readNeeds, reasonsOf, type Facts, type One } from '../src/ne
 import type { Command, Result } from '../src/helper.ts'
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
-const calm: Facts = { now: T0, alerts: [], paused: false, tried: null, unborn: null, aliveAt: T0, odd: null, spent: { today: 0, usual: null, of: null }, limited: false, wrote: null }
+const calm: Facts = { now: T0, alerts: [], paused: false, tried: null, unborn: null, aliveAt: T0, odd: null, spent: { today: 0, usual: null, of: null }, limited: false, asks: null, wrote: null }
 const kinds = (over: Partial<Facts>) => reasonsOf({ ...calm, ...over }).map((r) => `${r.kind} ${r.what}`)
 const spent = (today: number, usual: number | null, of: number | null = null) => ({ spent: { today, usual, of } })
 const login = { kind: 'login' as const, at: T0 - HOUR, text: 'It cannot think.', level: 'warn' as const }
@@ -56,7 +56,7 @@ test('the most urgent stands first; each is counted under all its reasons; the m
   g.addHost('h1', 'attic', null, { online: false, at: null })
   const v = g.done()
   assert.deepEqual(v.creatures.map((r) => r.id), [4, 3, 1])
-  assert.deepEqual(v.counts, { failed: 1, odd: 1, spends: 0, wrote: 2 })
+  assert.deepEqual(v.counts, { failed: 1, odd: 1, asks: 0, spends: 0, wrote: 2 })
   assert.deepEqual(v.machine.map((m) => [m.kind, m.creatures]), [['gap', [1, 2]]])
   assert.deepEqual(v.unseen, [{ id: 5, name: 'Fern', why: 'unreadable' }, { host: 'h1', name: 'attic', why: 'unreachable' }])
   assert.equal(v.total, 5)
@@ -122,7 +122,7 @@ test('the list over all creatures: who failed and who wrote, and nobody once tha
       [2, 'Fern', 'warn', [['failed', 'A wake ended in error. It may not be able to log in.']]],
       [1, 'Wren', 'info', [['wrote', 'Do you want to hear it?']]],
     ])
-    assert.deepEqual(v.counts, { failed: 1, odd: 0, spends: 0, wrote: 1 })
+    assert.deepEqual(v.counts, { failed: 1, odd: 0, asks: 0, spends: 0, wrote: 1 })
     pause(2)
     await call('POST', '/api/reads', { talk: 1 })
     assert.deepEqual((await call('GET', '/api/needs')).body.creatures, [])

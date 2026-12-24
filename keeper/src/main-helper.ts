@@ -241,6 +241,7 @@ for (const c of readRegistry(keeperData)) { try { containers.prepare(c.id) } cat
 // each creature with a model of its own has it as it is now; one that was awake when it was given gets it after
 void steward.settleMinds(true)
 setInterval(() => void steward.settleMinds(), 10_000)
+setInterval(() => { steward.settleRoles().catch((err) => console.error('roles:', err)) }, 60_000)
 // its end, when it has one: checked every minute
 setInterval(async () => {
   for (const r of await steward.lifeCheckAll()) {

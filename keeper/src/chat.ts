@@ -670,6 +670,24 @@ export class Chat {
       return { n: this.numberOf(me, id)! }
     })
   }
+  /** Words from one creature to another, in the room the two of them have for that. Only for a role that may do it: this
+   *  makes the room, which otherwise only the owner does. */
+  remindAs(me: Life, to: unknown, text: string): void {
+    this.tx(() => {
+      const other = this.living(to)
+      const two = (id: number) => { const l = this.inRoom(id); return l.length === 2 && [me, other].every((x) => l.some((y) => y.creature === x.creature && y.life === x.life)) }
+      let id = this.all("SELECT m.room_id AS id FROM members m JOIN rooms r ON r.id = m.room_id WHERE m.creature = ? AND m.life = ? AND m.left_at IS NULL AND r.closed_at IS NULL ORDER BY r.id", me.creature, me.life).map((r) => r.id as number).find(two)
+      if (id === undefined) {
+        const name = `${this.nameFor(me.creature)} and ${this.nameFor(other.creature)}`.slice(0, MAX_NAME - 5)
+        const taken = (n: string) => this.one("SELECT 1 AS y FROM rooms WHERE kind = 'room' AND closed_at IS NULL AND name = ? COLLATE NOCASE", n) !== undefined
+        let free = name
+        for (let i = 2; taken(free); i++) free = `${name} ${i}`
+        id = this.openRoom(free, [me.creature, other.creature])
+      }
+      const { n } = this.one('SELECT n FROM members WHERE room_id = ? AND creature = ? AND life = ?', id, me.creature, me.life) as { n: number }
+      this.sayAs(me, { room: n, text })
+    })
+  }
   faceAs(me: Life, n: unknown, face: unknown): void {
     this.tx(() => {
       const { w, room } = this.given(me, n)

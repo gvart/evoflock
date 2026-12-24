@@ -1,0 +1,229 @@
+// Roles from end to end: the real web API, steward and helper (the container runtime faked), the real board service with the
+// roles behind it, and the real engine with its own tools and a fake model.
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Client } from '../../engine/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
+import { InMemoryTransport } from '../../engine/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js'
+import { fakeAdapter } from '../../engine/src/adapter/fake.ts'
+import { Brain } from '../../engine/src/brain.ts'
+import { fakeClock } from '../../engine/src/clock.ts'
+import { loadConfig } from '../../engine/src/config.ts'
+import { openBrainDb } from '../../engine/src/db.ts'
+import { openJournal } from '../../engine/src/journal.ts'
+import { Life } from '../../engine/src/life.ts'
+import { rolesFrom } from '../../engine/src/roles.ts'
+import { selfTools } from '../../engine/src/selftools.ts'
+import { Board } from '../src/board.ts'
+import { startBoardServer } from '../src/board-server.ts'
+import { creatureOfToken, ensureToken } from '../src/board-tokens.ts'
+import { Chat } from '../src/chat.ts'
+import { chatForCreature, peopleHere } from '../src/chat-serve.ts'
+import { pathsOf } from '../src/creatures.ts'
+import * as helper from '../src/helper.ts'
+import { localWeb } from '../src/local-web.ts'
+import { howIs, roleForCreature } from '../src/role-serve.ts'
+import { writeSetup } from '../src/setup.ts'
+import { makeSteward } from '../src/steward.ts'
+import { hashPassword, startWeb } from '../src/web.ts'
+import { containerWorld } from './fixtures/container.ts'
+import { lifeWorld } from './fixtures/life.ts'
+
+async function world() {
+  const c = containerWorld()
+  const { e, now } = lifeWorld()
+  const { keeperData } = c.roots
+  writeSetup(keeperData, { setupDone: true, passwordChanged: true, choices: {} })
+  const one: helper.HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock: e.clock, owner: e.owner, life: { keeperData, livesDir: e.livesDir, ops: e.ops } }
+  const steward = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner })
+  for (const runtime of ['bare', 'container', 'container']) {
+    assert.equal((await steward.handle({ do: 'creature-new', runtime, lifespanDays: null, mode: 'with' })).ok, true)
+    await helper.lastBirth
+  }
+  const web = await startWeb({ port: 0, host: '127.0.0.1', passwordHash: hashPassword('pw'), clock: e.clock,
+    ...localWeb({ keeperData, creatureData: e.dataDir, socketPath: '/nonexistent', creatureUid: e.owner.uid, roots: c.roots, send: (cmd, creature) => steward.handle(creature === undefined ? cmd : { ...cmd, creature }) }) })
+  const people = peopleHere(c.roots, e.dataDir, true, e.clock)
+  const board = new Board(join(keeperData, 'board', 'board.db'), e.clock)
+  const chat = new Chat(join(keeperData, 'board', 'chat.db'), e.clock, people)
+  const dataOf = (id: number) => (id === 1 ? e.dataDir : pathsOf(c.roots, id).data)
+  const role = roleForCreature({ people, chat, ask: (x) => steward.handle(x), how: (id) => howIs(join(dataOf(id), 'brain.db'), existsSync(join(dataOf(id), 'control', 'pause')), now.t) })
+  const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(keeperData), nameOf: people.name, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await role(id, req, res) })
+  const base = `http://127.0.0.1:${web.port}`, url = `http://127.0.0.1:${s.port}`
+  const cookie = (await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"pw"}' })).headers.get('set-cookie')!.split(';')[0]!
+  const call = async (method: string, path: string, body?: unknown, more: Record<string, string> = { origin: base }) => {
+    const r = await fetch(`${base}/api${path}`, { method, headers: { cookie, ...more, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
+    return { status: r.status, ...(await r.json() as any) }
+  }
+
+  const brains: Brain[] = []
+  function creature(id: number, name: string) {
+    const dataDir = dataOf(id), home = join(id === 1 ? e.creatureHome : pathsOf(c.roots, id).home, 'home')
+    mkdirSync(home, { recursive: true })
+    const token = ensureToken(keeperData, id)
+    const clock = fakeClock(now.t), journal = openJournal(dataDir, clock), brain = new Brain(openBrainDb(dataDir, clock), clock, journal)
+    brain.setState('name', name)
+    brains.push(brain)
+    const config = () => ({ ...loadConfig(dataDir, {}), homeDir: home, timeZone: 'UTC' })
+    const prompts: string[] = []
+    let act: (() => Promise<void>) | null = null
+    const step = async (req: any) => {
+      prompts.push(req.prompt)
+      if (act) await act()
+      act = null
+      brain.rest(req.wakeId, { note: 'rested', nextWakeAt: clock.now() + 3_600_000, deepNext: false })
+      return [{ type: 'text' as const, text: 'ok' }]
+    }
+    const life = new Life({ brain, roles: rolesFrom(url, token), adapter: fakeAdapter(Array(20).fill(step)), config, clock, journal, body: { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} })
+    const client = async () => {
+      // as main.ts starts its tools: with the address only while it has a role
+      if (brain.state('role') === '1') Object.assign(process.env, { ROLE_URL: url, ROLE_TOKEN: token })
+      const server = selfTools(brain, config(), clock, brain.lastWakes(1)[0]!.id)
+      delete process.env.ROLE_URL; delete process.env.ROLE_TOKEN
+      const [a, b] = InMemoryTransport.createLinkedPair()
+      const cl = new Client({ name: 't', version: '0' })
+      await Promise.all([server.connect(a), cl.connect(b)])
+      return cl
+    }
+    return { brain, token, prompts, life, clock,
+      tools: async () => (await (await client()).listTools()).tools.map((x) => x.name),
+      use: async (tool: string, args: Record<string, unknown>) => { const r = await (await client()).callTool({ name: tool, arguments: args }) as any; return { error: r.isError === true, text: r.content[0].text as string } },
+      /** two hours later it wakes; returns what it was told */
+      async wake(during?: () => Promise<void>): Promise<string> {
+        now.t += 2 * 3_600_000
+        for (const b of brains) b.setState('aliveAt', String(now.t)) // the program of each says so every minute
+        clock.advance(now.t - clock.now())
+        act = during ?? null
+        const n = prompts.length
+        await life.tick(); await life.settled()
+        assert.equal(prompts.length, n + 1, 'it woke')
+        return prompts.at(-1)!
+      } }
+  }
+  const eventsOf = (id: number) => { const { DatabaseSync } = process.getBuiltinModule('node:sqlite'); const db = new DatabaseSync(id === 1 ? join(keeperData, 'events.db') : join(pathsOf(c.roots, id).keeper, 'events.db'), { readOnly: true }); try { return (db.prepare("SELECT payload FROM events WHERE type = 'owner-command'").all() as { payload: string }[]).map((r) => JSON.parse(r.payload)) } finally { db.close() } }
+  return { call, creature, dataOf, url, steward, eventsOf, chat, state: c.state, close: async () => { await web.close(); await s.close() } }
+}
+
+let w: Awaited<ReturnType<typeof world>>, wren: ReturnType<typeof w.creature>, moss: ReturnType<typeof w.creature>, fern: ReturnType<typeof w.creature>, role: string
+before(async () => { w = await world(); wren = w.creature(1, 'Wren'); moss = w.creature(2, 'Moss'); fern = w.creature(3, 'Fern') })
+after(() => w.close())
+
+test('without a role: no word of it, no tools, and the address is not there', async () => {
+  const told = await wren.wake()
+  assert.doesNotMatch(told, /role|look after|team_/i)
+  assert.ok(!(await wren.tools()).some((x) => x.startsWith('team_')))
+  const r = await fetch(`${w.url}/role`, { headers: { authorization: `Bearer ${wren.token}` } })
+  const other = await fetch(`${w.url}/nothing`, { headers: { authorization: `Bearer ${wren.token}` } })
+  assert.deepEqual([r.status, await r.text()], [other.status, await other.text()])
+})
+
+test('the person gives a role; from its next wake on it knows of it, and of those it looks after', async () => {
+  const set = { name: 'Housekeeper', job: 'Keep them on track.', who: 1, over: { creatures: [2] }, tools: { how: 'alone', remind: 'alone', wake: 'alone', pause: 'asks', rest: 'alone', energy: 'asks' }, most: { percent: 20, dollars: 1 } }
+  assert.equal((await w.call('POST', '/roles', set, {})).status, 403, 'not from another page')
+  assert.equal((await w.call('POST', '/command', { do: 'role-add', set })).status, 400)
+  const made = await w.call('POST', '/roles', set)
+  assert.equal(made.status, 200, made.error)
+  role = made.id
+  const v = await w.call('GET', '/roles')
+  assert.deepEqual([v.roles[0].who, v.roles[0].over.creatures, v.roles[0].holder], [{ id: 1, name: 'Wren' }, [{ id: 2, name: 'Moss' }], 'here'])
+  const told = await wren.wake()
+  assert.match(told, /You have a role here, given by your person: "Housekeeper"\. In their words: "Keep them on track\."/)
+  assert.match(told, /You look after "Moss"\./)
+  assert.match(told, /by yourself: see how they are, remind one of something, wake one early, send one to rest\.\nFor this your person has to say yes first, each time: pause one[^.]*, give one more energy for today\./)
+  assert.doesNotMatch(told, /Fern/)
+  assert.deepEqual((await wren.tools()).filter((x) => x.startsWith('team_')), ['team_how', 'team_do', 'team_answers'])
+  await moss.wake(); await fern.wake()
+  assert.doesNotMatch(moss.prompts.at(-1)!, /Wren|role/, 'nobody tells Moss')
+})
+
+test('its tools: how they are, a reminder in the chat, and nothing with one that is not its own', async () => {
+  const how = JSON.parse((await wren.use('team_how', {})).text).creatures
+  assert.deepEqual(how.map((c: any) => [c.id, c.name, c.state, c.lastWakeEnded]), [[2, 'Moss', 'asleep', 'rested']])
+  assert.deepEqual(await wren.use('team_do', { do: 'remind', creature: 'moss', why: 'it forgot', words: 'You wanted to water the plants.' }), { error: false, text: 'Done.' })
+  const room = w.chat.rooms().find((r) => r.kind === 'room')!
+  assert.deepEqual([room.name, w.chat.words(room.id, {}).map((m) => m.text).includes('You wanted to water the plants.')], ['Wren and Moss', true])
+  for (const c of ['Fern', 3, 'Nobody', 1]) assert.deepEqual(await wren.use('team_do', { do: 'wake', creature: c, why: 'x' }), { error: true, text: 'you look after nobody like that' })
+  assert.match((await wren.use('team_do', { do: 'save', creature: 'Moss', why: 'x' })).text, /does not let you/)
+  assert.match((await wren.use('team_do', { do: 'energy', creature: 'Moss', why: 'x', percent: 50 })).text, /at most 20%/)
+  // past its own tools, with the token it has
+  const raw = await fetch(`${w.url}/role/do`, { method: 'POST', headers: { authorization: `Bearer ${wren.token}` }, body: JSON.stringify({ do: 'energy', creature: 3, percent: 10, why: 'x' }) })
+  assert.equal(raw.status, 403)
+})
+
+test('a pause waits for a yes: it is in the list of what needs the person, and the creature is told what came of it', async () => {
+  assert.match((await wren.use('team_do', { do: 'pause', creature: 'Moss', why: 'it goes round in circles' })).text, /waits for a yes/)
+  const { asks } = await w.call('GET', '/asks')
+  assert.deepEqual([asks.length, asks[0].creature.name, asks[0].act.tool, asks[0].act.target.name, asks[0].act.why, asks[0].state], [1, 'Wren', 'pause', 'Moss', 'it goes round in circles', 'waiting'])
+  const needs = await w.call('GET', '/needs')
+  assert.equal(needs.creatures.find((c: any) => c.id === 1).reasons.find((r: any) => r.kind === 'asks').text, 'It wants to pause Moss.')
+  const pause = join(w.dataOf(2), 'control', 'pause')
+  assert.equal(existsSync(pause), false)
+  assert.equal((await w.call('POST', `/asks/${asks[0].id}`, { yes: true })).ask.state, 'done')
+  assert.equal(existsSync(pause), true)
+  assert.match(await wren.wake(), /What became of what you asked your person for:\n- pause "Moss": they said yes, and it is done/)
+  assert.doesNotMatch(await wren.wake(), /What became of/)
+  assert.match((await wren.use('team_answers', {})).text, /pause "Moss": they said yes/)
+  const { log } = await w.call('GET', '/roles/log')
+  assert.deepEqual(log.map((a: any) => [a.tool, a.by.name, a.target.name, a.state, a.canUndo]), [['pause', 'Wren', 'Moss', 'done', true], ['remind', 'Wren', 'Moss', 'done', false]])
+  assert.equal((await w.call('POST', `/roles/log/${log[0].id}/undo`, {})).act.state, 'undone')
+  assert.equal(existsSync(pause), false)
+})
+
+test('one that is awake can be sent to rest: it is told, and has time to finish', async () => {
+  // an engine from before this is refused, not ignored
+  assert.match((await wren.use('team_do', { do: 'rest', creature: 'Moss', why: 'late' })).text, /update it first/)
+  writeFileSync(join(w.dataOf(2), '..', 'home', 'engine', 'src', 'roles.ts'), '')
+  await moss.wake(async () => {
+    assert.equal((await wren.use('team_do', { do: 'rest', creature: 'Moss', why: 'late' })).text, 'Done.')
+    await moss.life.tick()
+    const end = JSON.parse(readFileSync(join(w.dataOf(2), 'wake-end.json'), 'utf8'))
+    assert.deepEqual([end.why, end.endsAt - moss.clock.now()], ['asked', 180_000])
+  })
+  assert.equal(existsSync(join(w.dataOf(2), 'control', 'rest-now')), false)
+})
+
+test('commands of the person: done at once, for one or all, in the log with undo, and no false alarm after', async () => {
+  const say = (text: string) => w.call('POST', '/commands', { text })
+  assert.ok((await w.call('GET', '/commands')).commands.length >= 8)
+  assert.deepEqual((await say('/how')).results.map((r: any) => [r.creature.name, r.how.state]), [['Wren', 'asleep'], ['Moss', 'asleep'], ['Fern', 'asleep']])
+  assert.equal((await say('/dance')).status, 400)
+  const p = await say('/pause fern')
+  assert.deepEqual([p.ok, p.results[0].creature.name, existsSync(join(w.dataOf(3), 'control', 'pause'))], [true, 'Fern', true])
+  // the role cannot end it, and undo by the person can
+  await w.call('PATCH', `/roles/${role}`, { over: { creatures: [2, 3] }, tools: { pause: 'alone' } })
+  assert.match((await wren.use('team_do', { do: 'go', creature: 'Fern', why: 'x' })).text, /your person paused it/)
+  assert.equal((await w.call('POST', `/roles/log/${p.results[0].log}/undo`, {})).status, 200)
+  assert.equal(existsSync(join(w.dataOf(3), 'control', 'pause')), false)
+  assert.deepEqual(w.eventsOf(3).map((x) => [x.do, x.ok]), [['pause', true], ['resume', true]])
+  assert.deepEqual((await w.call('GET', '/needs')).creatures.filter((c: any) => c.reasons.some((r: any) => r.what === 'pause-undone')), [])
+  const all = await say('/pause all')
+  assert.deepEqual([all.ok, all.results.length], [true, 3])
+  assert.equal((await say('/go all')).ok, true)
+  assert.match((await say('/room Moss')).say, /limit/)
+})
+
+test('groups; all helpers stopped; and a role taken away is gone at once, with its tools at the next wake', async () => {
+  const g = await w.call('POST', '/groups', { name: 'Garden', members: [3] })
+  assert.equal((await w.call('PATCH', `/roles/${role}`, { over: { groups: [g.id] } })).status, 200)
+  assert.match(await wren.wake(), /You look after "Fern"\./)
+  await w.call('POST', '/roles/stop', { stop: true })
+  assert.match((await wren.use('team_do', { do: 'wake', creature: 'Fern', why: 'x' })).text, /stopped all helpers/)
+  assert.match(await wren.wake(), /stopped all helpers for now/)
+  await w.call('POST', '/roles/stop', { stop: false })
+  assert.equal((await w.call('DELETE', `/roles/${role}`)).status, 200)
+  assert.equal((await wren.use('team_do', { do: 'wake', creature: 'Fern', why: 'x' })).text, 'not found')
+  assert.doesNotMatch(await wren.wake(), /You have a role|look after/)
+  assert.ok(!(await wren.tools()).some((x) => x.startsWith('team_')))
+})
+
+test('a helper can be made for a role: it is born in a container of its own', async () => {
+  const bad = await w.call('POST', '/roles', { name: 'Housekeeper', who: 'new', over: { creatures: [] }, tools: { how: 'alone' } })
+  assert.equal(bad.status, 400, 'nobody is born for a role that is refused')
+  const before = (await w.call('GET', '/roles')).creatures.length
+  const r = await w.call('POST', '/roles', { name: 'Housekeeper', who: 'new', over: { all: true }, tools: { how: 'alone' } })
+  assert.equal(r.status, 200, r.error)
+  await helper.lastBirth
+  const v = await w.call('GET', '/roles')
+  assert.deepEqual([v.creatures.length, v.roles[0].who.id, v.roles[0].holder, v.roles[0].over.all], [before + 1, 4, 'here', true])
+  assert.equal((await w.steward.handle({ do: 'role-mine', by: 4 })).role!.mine!.over.length, 3)
+})
