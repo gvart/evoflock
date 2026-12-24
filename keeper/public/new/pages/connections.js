@@ -84,8 +84,10 @@ const items = (cx, x) => [!cx.sub[0] && { icon: 'open', text: 'Open it', do: () 
 function asks(cx, x) {
   const l = cx.data.creatures.filter((c) => has(cx, x, c))
   if (x.may !== 'alone' || !l.length) return ''
-  const set = (c, v) => did(() => put(`/connections/creatures/${c.id}`, { asks: v }), v ? `${nameHere(c)} asks you first now.` : `${nameHere(c)} doesn’t ask any more.`).then((r) => { if (r) void cx.reload() })
-  return html`<section><h2 class="lab">Ask me first</h2><p class="asn">Before it sends, pays or changes anything. This is for all its connections.</p><div class="cnw">${l.map((c) => html`<label key=${`a-${c.id}`}>${byId(c.id) ? creature(byId(c.id), 36, { awake: true }) : ''}<span class="el">${nameHere(c)}</span><span class="sm">${c.asks ? 'asks you first' : 'acts alone'}</span><input type="checkbox" aria-label=${`${nameHere(c)} asks me first`} ?checked=${c.asks} onchange=${async (e, el) => { const want = el.checked; await set(c, want); el.checked = cx.data.creatures.find((y) => y.id === c.id)?.asks ?? want }}></label>`)}</div></section>`
+  // shown at once, also while an older answer still comes in, and taken back when it did not work
+  const asking = (c) => cx.state.asking?.[c.id] ?? c.asks, mark = (c, v) => { const { [c.id]: _, ...rest } = cx.state.asking ?? {}; cx.set({ asking: v === undefined ? rest : { ...rest, [c.id]: v } }) }
+  const set = async (c, v) => { mark(c, v); if (await did(() => put(`/connections/creatures/${c.id}`, { asks: v }), v ? `${nameHere(c)} asks you first now.` : `${nameHere(c)} doesn’t ask any more.`)) await cx.reload(); mark(c, undefined) }
+  return html`<section><h2 class="lab">Ask me first</h2><p class="asn">Before it sends, pays or changes anything. This is for all its connections.</p><div class="cnw">${l.map((c) => html`<label key=${`a-${c.id}`}>${byId(c.id) ? creature(byId(c.id), 36, { awake: true }) : ''}<span class="el">${nameHere(c)}</span><span class="sm">${asking(c) ? 'asks you first' : 'acts alone'}</span><input type="checkbox" aria-label=${`${nameHere(c)} asks me first`} ?checked=${asking(c)} onchange=${(e, el) => set(c, el.checked)}></label>`)}</div></section>`
 }
 function detail(cx) {
   const x = cx.data.connections.find((y) => y.id === cx.sub[0])
