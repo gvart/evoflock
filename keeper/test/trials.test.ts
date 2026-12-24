@@ -232,6 +232,14 @@ test('a check-up asks questions, a copy answers them for itself, and is tried be
   assert.deepEqual([alive(w, 1), k.creatureId], [[...was, `question: ${QUESTION}`, `belief: ${DECIDED}`], 1])
 })
 
+test('a check-up that is not wanted stays in the list, and nothing of it can go into the real one any more', async (t) => {
+  const w = await lab(t), r = await w.did(w.start('check', { who: { creature: 1 } }))
+  await w.did({ do: 'trial-try', id: r.id, items: ['f1'], tests: [w.colors] })
+  assert.equal(typeof ((await w.ok({ do: 'trial-throw', id: r.id })).trial!.run as any).thrown, 'number')
+  assert.equal(typeof (await w.ok({ do: 'trial-list' })).trial!.runs!.find((x) => x.id === r.id)!.thrown, 'number')
+  for (const c of [{ do: 'trial-keep' }, { do: 'trial-throw' }, { do: 'trial-more' }, { do: 'trial-try', items: ['f2'] }]) await w.no({ ...c, id: r.id }, 409, /threw this away/)
+})
+
 test('breeding towards a goal: children take the tests, the winner shows it with other tasks too, and can be woken or kept as a file', async (t) => {
   const w = await lab(t)
   const c = w.start('breed', { goal: 'Says blue.', a: { creature: 1 }, b: { creature: w.other }, tests: [w.colors], children: 3, rounds: 4 })

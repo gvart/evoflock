@@ -103,10 +103,12 @@ export function prune(dir: string, ix: Index, now: number): Index {
 /** The versions for a page, newest first. */
 export function listVersions(dir: string): { versions: Version[]; head: string | null; locked: { id: string; how: How; at: number } | null; /** how many deleted memories some copy still has */ owed: number } {
   const ix = readIndex(dir)
+  // one that was deleted can come back for a day, but nobody sees it, and nobody stands on it
+  const seen = relink(ix, (f) => ix.versions[f]?.gone === undefined && Object.hasOwn(ix.versions, f))
   const place = new Map((['night', 'backup', 'grew'] as const).flatMap((w) => newestFirst(ix, w).map(([f], i) => [f, i] as const)))
   const versions = Object.entries(ix.versions).filter(([, e]) => e.gone === undefined).sort(([f, a], [g, b]) => b.at - a.at || (f < g ? 1 : -1)).map(([id, e]): Version => ({
-    id, at: e.at, why: e.why, parent: e.parent, name: e.name ?? null, note: e.note ?? null, star: e.star === true, body: e.grown?.body ?? null,
+    id, at: e.at, why: e.why, parent: seen.versions[id]!.parent, name: e.name ?? null, note: e.note ?? null, star: e.star === true, body: e.grown?.body ?? null,
     goes: e.star || id === ix.locked?.id ? null : place.has(id) ? { nights: Math.max(1, NIGHTS - place.get(id)!) } : { at: e.at + BY_YOU_MS },
   }))
-  return { versions, head: ix.head, locked: ix.locked ?? null, owed: ix.forgotten.length }
+  return { versions, head: seen.head, locked: ix.locked ?? null, owed: ix.forgotten.length }
 }

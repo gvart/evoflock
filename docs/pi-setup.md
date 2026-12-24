@@ -417,7 +417,7 @@ page for it yet.
 | `POST /api/mix/<id>/help` | `{"model":"<id>"}` says what it would cost to ask an AI; with `"start":true` it is asked. `DELETE` stops it |
 | `POST /api/creatures` with `"from":{"mix":"<id>"}` | wakes someone new from it |
 | `POST /api/mix/<id>/into` | `{"side":"a"}` changes that one of the two, in place of making someone new |
-| `GET /api/family` | everyone who lives or lived here, with parents, children, and what was mixed in later |
+| `GET /api/family` | everyone who lives or lived here, with parents, children, what was mixed in later, and `colours` |
 
 **The questions.** Each gene is one: `a`, `b`, `both`, `none`, or single things by their keys (`{"a":["beliefs-0"],"b":[]}`). When
 nobody chooses: look, nature, who it is, beliefs and skills come from both, voice and dreams from `a`, and memories from
@@ -437,7 +437,13 @@ it does in sleep; it is not deleted. To undo it, go back to the version in `kept
 
 A memory deleted for good is also found in whoever was made from a mix or changed by one, in the questions and the sentences
 that were made from it, and in their versions. Drafts are only in the memory of the helper: after a day, or when it starts
-again, a mix has to be begun anew. No creature is told of its family. The family tree knows this host only.
+again, a mix has to be begun anew.
+
+A child keeps the colours of whoever gave it its look: `colours` has two for a child that takes after both, its own first, and one for a child that takes after
+one. It is in `/api/family`, in `/api/lives`, in `/api/creatures`, and in `creature` of `/api/now`. Where there is none (or `null` in the family), a creature has the colour of its number,
+as it always had.
+
+No creature is told of its family. The family tree knows this host only.
 
 ## What today costs, and the lab's own limit
 
@@ -467,7 +473,7 @@ without one of them living. It shows how somebody thinks and answers. It does no
 | `PUT /api/trials/<id>` | `{"off":["l2"]}`: habits from training that are left out |
 | `POST /api/trials/<id>/retest` | training: the same tasks once more, with just the habits that are chosen now |
 | `POST /api/trials/<id>/fresh` | training: 30 new tasks, without the habits and with them. Both of these take `start` and `most` like a start |
-| `POST /api/trials/<id>/keep`, `/throw` | puts what was learned into the real one, or says that nothing of a training is wanted |
+| `POST /api/trials/<id>/keep`, `/throw` | puts what was learned into the real one, or says that nothing of a training or a check-up is wanted: it stays in the list with `thrown`, and cannot be put in any more |
 | `GET /api/trials/<id>/<n>/file?name=Ada` | a bred child as a `.genome` file |
 | `POST /api/creatures` with `"from":{"trial":"<id>","child":7}` | wakes a bred child |
 | `POST /api/trials/tests`, `GET`, `DELETE /api/trials/tests/<id>` | a test of your own |
@@ -763,6 +769,7 @@ folder. Each version of its brain has the body of that moment, and going back br
 |---|---|
 | `{"do":"evolution-rules","who":…,"pace":…}` | for everyone on this machine: `itself` or `ask`; `slow`, `normal` or `fast` |
 | `{"do":"body-keep","at":…}` | "not this one": the old body stays for 14 nights. `at` is the `at` of `last` |
+| `{"do":"body-stay","on":true}` | keeps the body it has for good; a change that waits is answered with no. With `false` it may change again. `/api/evolution` says `stays` |
 | `{"do":"body-take","at":…}` | yes to a change that waits (with `ask`), or to one that was refused |
 | `/api/evolution` | its body, how strongly each side pulls, the newest change, what is next, all its nights and changes |
 | `/api/society/evolution` | the rules, and the body of everyone on this machine |

@@ -8,7 +8,7 @@ import type { LifeEntry } from './lives.ts'
 
 export type Kin = { /** its place in this tree; null for a file that was brought, or one that is not here any more */ id: string | null; name: string | null; /** the version it was then */ version: string | null; /** what of it went along; null: not kept, as only one gave */ gave: Gene[] | null }
 export type Person = {
-  id: string; creature: number; life: number; name: string | null; born: number; died: number | null; generation: number; body: Body | null
+  id: string; creature: number; life: number; name: string | null; born: number; died: number | null; generation: number; body: Body | null; /** the ones it got from its parents; null: that of its number */ colours: string[] | null
   parents: Kin[]; /** what was mixed into it while it lived */ mixed: { at: number; with: Kin[] }[]
   /** who was born from it, and into whom it was mixed */ children: string[]; mixedInto: string[]
 }
@@ -24,7 +24,7 @@ export function familyOf(lives: { creature: number; life: LifeEntry; body: Body 
     return { id: now ? id : null, name: now?.name ?? p.name, version: p.version, gave: p.gave ?? null }
   }
   const people = lives.map(({ creature, life, body }): Person => ({
-    id: idOf(creature, life.lifeId), creature, life: life.lifeId, name: life.name, born: life.bornAt, died: life.diedAt, generation: life.generation ?? 1, body,
+    id: idOf(creature, life.lifeId), creature, life: life.lifeId, name: life.name, born: life.bornAt, died: life.diedAt, generation: life.generation ?? 1, body, colours: life.colours ?? null,
     parents: (life.parents ?? []).map(kin), mixed: (life.mixed ?? []).map((m) => ({ at: m.at, with: m.parents.map(kin) })), children: [], mixedInto: [],
   }))
   const by = new Map(people.map((p) => [p.id, p]))
