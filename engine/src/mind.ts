@@ -17,6 +17,7 @@ export type Mind = {
   // money: how much is not said here, and nothing written here changes it (see purse.ts)
   limit: { kind: "usage" } | { kind: "time"; minutesPerDay: number } | { kind: "money" };
   format?: (typeof FORMATS)[number]; // how its model is spoken to; absent is chat
+  thinks?: true; // it thinks before it answers
 };
 
 const FORMATS = ["chat", "responses", "gemini", "messages"] as const;
@@ -58,7 +59,7 @@ function parseMind(text: string): Mind | string {
   const limit = parseLimit(v.limit, via);
   if (!limit) return "limit";
   if ("format" in v && !format) return "format";
-  return { via, name, model, deep, contextWindow, limit, ...(format ? { format } : {}) };
+  return { via, name, model, deep, contextWindow, limit, ...(format ? { format } : {}), ...(v.thinks === true ? { thinks: true as const } : {}) };
 }
 
 export function checkMind(dataDir: string): { mind: Mind | null; problem: string | null } {
@@ -142,8 +143,9 @@ export const contextWindow = (m: Mind): number => m.contextWindow ?? DEFAULT_WIN
 export const relayEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
   Object.fromEntries(Object.entries(modelEnv(env)).filter(([k]) => !/^(ANTHROPIC|CLAUDE)_/.test(k)));
 
-/** Runs each request with the mind it was given. */
-export function mindAdapter(claude: ModelAdapter, relay: (mind: Mind, url: string, token: string) => ModelAdapter, env: NodeJS.ProcessEnv): ModelAdapter {
+type Reach = (mind: Mind, url: string, token: string) => ModelAdapter;
+/** Runs each request with the mind it was given. `gateway`: for a model that is spoken to as Claude is. */
+export function mindAdapter(claude: ModelAdapter, relay: Reach, gateway: Reach, env: NodeJS.ProcessEnv): ModelAdapter {
   return {
     async *run(req, signal) {
       if (req.mind?.via !== "relay") return yield* claude.run(req, signal);
@@ -151,7 +153,7 @@ export function mindAdapter(claude: ModelAdapter, relay: (mind: Mind, url: strin
         yield { type: "end", reason: "error", costUsd: 0, detail: "the address of its model, or the token for it, is not set" };
         return;
       }
-      yield* relay(req.mind, env.MIND_URL, env.MIND_TOKEN).run(req, signal);
+      yield* (req.mind.format === "messages" ? gateway : relay)(req.mind, env.MIND_URL, env.MIND_TOKEN).run(req, signal);
     },
   };
 }

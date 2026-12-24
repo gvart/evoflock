@@ -25,7 +25,7 @@ const reads = (content: unknown) => {
 
 test("mind.json is taken as a whole or not at all", () => {
   assert.equal(readMind(tmp()), null, "none");
-  for (const m of [mind(), mind({ via: "claude", deep: "opus", limit: { kind: "usage" } }), mind({ via: "claude", contextWindow: 200_000, limit: { kind: "usage" } }), mind({ model: "/models/My Model.gguf" }), mind({ limit: { kind: "money" } }), mind({ limit: { kind: "money" }, format: "gemini" }), mind({ format: "chat" })]) {
+  for (const m of [mind(), mind({ via: "claude", deep: "opus", limit: { kind: "usage" } }), mind({ via: "claude", contextWindow: 200_000, limit: { kind: "usage" } }), mind({ model: "/models/My Model.gguf" }), mind({ limit: { kind: "money" } }), mind({ limit: { kind: "money" }, format: "gemini" }), mind({ limit: { kind: "money" }, format: "messages", thinks: true }), mind({ format: "chat" })]) {
     assert.deepEqual(reads(m), m);
   }
   assert.deepEqual(reads({ ...mind(), more: 1 }), mind(), "a field it does not know is left out");
@@ -88,7 +88,7 @@ const req: WakeRequest = { kind: "wake", wakeId: 1, model: "m", system: "s", pro
 test("the mind of the request says which adapter runs; without its address or token the wake ends as an error", async () => {
   const says = (text: string) => fakeAdapter([() => [{ type: "text", text }]]);
   const run = async (m: Mind | undefined, env: NodeJS.ProcessEnv) => {
-    const a = mindAdapter(says("claude"), (x, url, token) => says(`${x.name} ${url} ${token}`), env);
+    const a = mindAdapter(says("claude"), (x, url, token) => says(`${x.name} ${url} ${token}`), (x, url, token) => says(`gateway ${x.name} ${url} ${token}`), env);
     const out: ModelEvent[] = [];
     for await (const e of a.run(m ? { ...req, mind: m } : req, new AbortController().signal)) out.push(e);
     return out;
@@ -97,6 +97,8 @@ test("the mind of the request says which adapter runs; without its address or to
   assert.deepEqual((await run(undefined, env))[0], { type: "text", text: "claude" });
   assert.deepEqual((await run(mind({ via: "claude" }), env))[0], { type: "text", text: "claude" });
   assert.deepEqual((await run(mind(), env))[0], { type: "text", text: "qwen3:8b u t" });
+  assert.deepEqual((await run(mind({ format: "gemini" }), env))[0], { type: "text", text: "qwen3:8b u t" });
+  assert.deepEqual((await run(mind({ format: "messages" }), env))[0], { type: "text", text: "gateway qwen3:8b u t" });
   for (const e of [{}, { MIND_URL: "u" }, { MIND_TOKEN: "t", MIND_URL: "" }]) {
     assert.deepEqual(await run(mind(), e), [{ type: "end", reason: "error", costUsd: 0, detail: "the address of its model, or the token for it, is not set" }]);
   }

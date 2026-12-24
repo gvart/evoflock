@@ -220,6 +220,7 @@ export async function startFakeProvider(kind, script, price) {
 
   let dated = true;
   let clock = null;
+  let counts = null;
 
   const server = http.createServer(async (req, res) => {
     res.sendDate = dated;
@@ -243,6 +244,7 @@ export async function startFakeProvider(kind, script, price) {
       res.end(JSON.stringify(content));
     };
 
+    if (counts && kind === "messages" && path.split("?")[0].endsWith("/v1/messages/count_tokens")) return json(200, { input_tokens: counts(request) });
     const match = PATHS[kind].exec(path.split("?")[0]);
     if (req.method !== "POST" || !match) return json(404, errorBody(kind, 404, "no such address"));
     const next = replies.shift();
@@ -289,6 +291,9 @@ export async function startFakeProvider(kind, script, price) {
     },
     noDate() {
       dated = false;
+    },
+    counts(of) {
+      counts = of;
     },
     dates(now) {
       clock = now;

@@ -29,6 +29,7 @@ export function startFakeProvider(kind: Kind, script: (Reply | ((request: FakeRe
   requests: FakeRequest[];
   billed(): number; // dollars for all calls so far, each counted when its answer begins; throws without a price
   noDate(): void; // from now on no answer has a Date, unless the script gives one
+  counts(of: (request: FakeRequest) => number): void; // messages: from now on it says how many tokens a call would have; before, that address is not there
   dates(now: () => number): void; // from now on each answer has the time of this clock as its Date
   close(): Promise<void>;
 }>;

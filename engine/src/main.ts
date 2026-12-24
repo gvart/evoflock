@@ -11,6 +11,7 @@ import { accountSecrets } from "./accounts.ts";
 import { Brain } from "./brain.ts";
 import type { Wake } from "./brain.ts";
 import { claudeAdapter } from "./adapter/claude.ts";
+import { gatewayEnv } from "./adapter/gateway.ts";
 import { piAdapter } from "./adapter/pi.ts";
 import { contextWindow, mindAdapter, relayEnv } from "./mind.ts";
 import { purse } from "./purse.ts";
@@ -67,6 +68,10 @@ const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const mcpServers = (wakeId: number) => ({
   self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}) } },
 });
+// after each tool call: a reminder when the wake is near its end
+const hooks = {
+  PostToolUse: [{ matcher: "", hooks: [{ type: "command", command: [process.execPath, nudgePath, path.join(dataDir, WAKE_END_FILE)].map(quote).join(" ") }] }],
+};
 const adapter: ModelAdapter =
   process.env.CREATURE_FAKE === "1"
     ? demoAdapter()
@@ -75,20 +80,23 @@ const adapter: ModelAdapter =
         // its shell never holds the board's address or token: only the tool server needs them
         env: modelEnv(process.env),
         mcpConfig: (wakeId) => ({ mcpServers: mcpServers(wakeId) }),
-        // after each tool call: a reminder when the wake is near its end
-        settings: () => ({
-          hooks: {
-            PostToolUse: [{ matcher: "", hooks: [{ type: "command", command: [process.execPath, nudgePath, path.join(dataDir, WAKE_END_FILE)].map(quote).join(" ") }] }],
-          },
-        }),
+        settings: () => ({ hooks }),
       }), (mind, url, token) => piAdapter({
         bin: process.env.PI_BIN || "pi",
         url,
         token,
+        format: mind.format === "messages" ? undefined : mind.format,
+        thinks: mind.thinks,
         contextWindow: () => contextWindow(mind),
         mcpServers,
         wakeEndFile: path.join(dataDir, WAKE_END_FILE),
         env: relayEnv(process.env),
+      }), (mind, url, token) => claudeAdapter({
+        bin: process.env.CLAUDE_BIN || "claude",
+        env: gatewayEnv(process.env, url, token, mind, path.join(dataDir, "claude")),
+        mcpConfig: (wakeId) => ({ mcpServers: mcpServers(wakeId) }),
+        // its search is paid for apart from the model, and is not to be had here
+        settings: () => ({ hooks, permissions: { deny: ["WebSearch"] } }),
       }), process.env);
 
 // the code running now, before any change it makes to itself
