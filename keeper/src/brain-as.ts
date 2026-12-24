@@ -73,7 +73,20 @@ const forget = (file, list) => {
       db.prepare('UPDATE wakes SET note = NULL WHERE trim(note, char(32, 9, 10, 13)) = trim(?, char(32, 9, 10, 13))').run(t);
       if (has(db, 'sleeps')) db.prepare('UPDATE sleeps SET output = replace(output, ?, ?) WHERE output IS NOT NULL').run(JSON.stringify(t), '""');
     }
+    // a feeling may give it as its reason, word for word
+    if (has(db, 'mood')) for (const t of texts) if (String(t).trim() !== '') db.prepare("UPDATE mood SET note = '' WHERE trim(note, char(32, 9, 10, 13)) = trim(?, char(32, 9, 10, 13))").run(t);
+    const topic = has(db, 'topics') ? db.prepare('SELECT t.id, t.name FROM topics t JOIN nodes n ON n.topic = t.id WHERE n.id = ?').get(id) : undefined;
     db.prepare('DELETE FROM nodes WHERE id = ?').run(id);
+    // so may the name of its topic: one that no other memory in it speaks of is taken away, and they are sorted anew
+    if (topic) {
+      const words = (s) => new Set(String(s).normalize('NFKC').toLowerCase().match(/[\\p{L}\\p{N}]+/gu) ?? []);
+      const its = words([...texts].join(' ')), rest = db.prepare('SELECT text FROM nodes WHERE topic = ?').all(topic.id), others = words(rest.map((r) => r.text).join(' '));
+      if (rest.length === 0 || [...words(topic.name)].some((w) => its.has(w) && !others.has(w))) {
+        db.prepare('UPDATE nodes SET topic = NULL WHERE topic = ?').run(topic.id);
+        db.prepare('DELETE FROM topics WHERE id = ?').run(topic.id);
+        if (has(db, 'sleeps')) db.prepare('UPDATE sleeps SET output = replace(output, ?, ?) WHERE output IS NOT NULL').run(JSON.stringify(topic.name), '""');
+      }
+    }
   }
   // deleting leaves the words in the search table's older parts: it is made anew
   if (has(db, 'nodes_fts')) db.exec("INSERT INTO nodes_fts(nodes_fts) VALUES ('rebuild')");

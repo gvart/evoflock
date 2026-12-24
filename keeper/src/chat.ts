@@ -106,7 +106,8 @@ const TYPES: Record<string, string> = {
 /** By its name alone, and only what a page can show without running anything of it. */
 export const typeOf = (name: string): string => TYPES[/\.([^.]+)$/.exec(name.toLowerCase())?.[1] ?? ''] ?? 'application/octet-stream'
 
-const nameRe = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu')
+/** Finds a name as a whole word. */
+export const nameRe = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu')
 
 export class Chat {
   readonly db: DatabaseSync
