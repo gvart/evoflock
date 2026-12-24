@@ -43,6 +43,22 @@ const Wait = () => html`<div class="wt" role="status"><span class="vh">Loading</
 const Broken = (err, again) => html`<div class="none" role="alert"><h1>This page didn’t load</h1><p>${err.message}</p><button type="button" class="btn pri" onclick=${again}>Try again</button></div>`
 const None = (words, to, go) => html`<div class="none"><h1>${words}</h1><p>It may have been moved or deleted.</p><a class="btn pri" href=${to}>${go}</a></div>`
 const styles = new Map()
+/** A page that is longer than the window gets room after its end, so that the heads of the chat cover nothing of it. Counted
+ *  when it stands as it is drawn: what is in it can reach further than its own box. */
+let measured = 0
+const longer = (el) => {
+  cancelAnimationFrame(measured)
+  measured = requestAnimationFrame(() => {
+    // what still comes in stands elsewhere for a moment
+    const moves = el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime))
+    if (moves.length) { void Promise.allSettled(moves.map((a) => a.finished)).then(() => { if (el.isConnected) longer(el) }); return }
+    const at = el.scrollTop
+    el.classList.remove('long')
+    const end = el.scrollHeight
+    if (end - el.clientHeight > 1) { el.style.setProperty('--end', `${end}px`); el.classList.add('long') }
+    if (el.scrollTop !== at) el.scrollTop = at
+  })
+}
 /** A page's own styles are there before it is drawn. */
 const style = (name) => (styles.has(name) ? null : new Promise((r) => { const l = document.createElement('link'); styles.set(name, l); l.rel = 'stylesheet'; l.href = `pages/${name}.css`; l.onload = l.onerror = r; document.head.append(l) }))
 /** Only the page that is open has its styles on: the short class names of two pages may be the same. */
@@ -65,6 +81,7 @@ function paint(p) {
   const { mod, cx } = p
   keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? Wait() : '') : cx.error && cx.data === null ? Broken(cx.error, () => fetchFor(p)) : html`${cx.error || house.offline ? html`<div class="stale" role="status">The observatory doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
   mod.drawn?.(cx)
+  longer(cx.el)
 }
 async function fetchFor(p) {
   if (!p.mod.load) { p.asked = true; return paint(p) }

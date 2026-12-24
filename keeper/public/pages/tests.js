@@ -44,6 +44,7 @@ export default {
     const at = Math.min(st.page ?? 0, pages.length - 1), shown = pages[at], busy = last?.state === 'running'
     const row = rows.find((r) => r.key === st.row) ?? rows.find((r) => shown.some((t) => r.cells[t.id])) ?? rows[0], test = shown.find((t) => t.id === st.test) ?? shown.find((t) => row?.cells[t.id]) ?? shown[0]
     if (!rows.length) return labPage(cx, 'tests', [head({ over: 'Tests', title: 'Who can do what?' }), empty('Nobody lives here yet', 'As soon as somebody does, you can see here what it is good at.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`)])
+    const fresh = shown.find((t) => t.id === st.fresh && !rows.some((r) => r.cells[t.id]))
     const any = rows.some((r) => Object.keys(r.cells).length)
     const right = html`${rows.filter((r) => Object.keys(r.cells).length).length > 1 ? html`<button type="button" class="btn" onclick=${() => compareTwo(rows, tests)}>Compare two</button>` : ''}<button type="button" class="btn" ?disabled=${!models.length} onclick=${() => newTest(cx, models)}>New test</button><button type="button" class="btn pri" ?disabled=${busy || !models.length} onclick=${() => take(cx, tests, models)}>${busy ? 'They take the tests' : any ? 'Test them again' : 'Test them'}</button>`
     const writing = writes.find((r) => r.state === 'running'), failed = writes[0]?.state === 'failed' && writes[0].at > Date.now() - 3_600_000 ? writes[0] : null
@@ -51,17 +52,24 @@ export default {
     const content = [
       head({ over: 'Tests', title: 'Who can do what?', line: 'Everyone gets the same small tasks. A full ring with a tick means 80 of 100 or more.', right }),
       models.length ? '' : noBrain(),
+      fresh ? note(html`<b>“${fresh.name}” is ready.</b> Here are its tasks. Nobody has taken it yet.`, html`<button type="button" class="btn pri" ?disabled=${busy || !models.length} onclick=${() => take(cx, tests, models, fresh.id)}>Let them take it</button>`) : '',
       busy ? note(html`<b>They take the tests.</b> ${last.step.total ? `${last.step.done} of ${last.step.total} tasks are done.` : ''} Nobody is woken for it: a copy answers.`, html`<button type="button" class="btn" onclick=${() => did(() => post(`/trials/${last.id}/stop`), 'Stopped. What is done stays.').then(() => cx.reload())}>Stop it</button>`)
         : last && last.state !== 'done' ? note(html`<b>${last.state === 'failed' ? 'It could not go on' : 'You stopped it'}.</b> ${last.state === 'failed' ? last.why ?? '' : ''}`, html`<button type="button" class="btn" onclick=${(e, b) => begin(b, `/trials/${last.id}/more`, {}, 'Go on').then((r) => r && cx.reload())}>Go on</button>`, last.state === 'failed') : '',
       writing ? note(html`Ten small tasks are being written for <b>“${writing.title}”</b>.`) : failed ? note(html`The test <b>“${failed.title}”</b> could not be written. ${failed.why ?? ''}`, '', true) : '',
       pages.length > 1 ? html`<div class="sg" role="group" aria-label="Which tests">${pages.map((p, i) => html`<button type="button" class="ch" aria-pressed=${String(i === at)} onclick=${() => cx.set({ page: i, test: null, task: 0 })}>${i === 0 ? 'For everyone' : i === 1 ? 'Your own' : `Your own, older ${i > 2 ? i - 1 : ''}`}</button>`)}</div>` : '',
       isPhone() ? html`${chips({ label: 'Who', items: rows.map((r) => ({ value: r.key, name: r.now ? r.name : `${r.name}, ${r.line}`, pic: r.creature ? creature(r.creature, 28, { awake: false }) : '' })), on: (k) => k === row.key, onpick: (k) => cx.set({ row: k, task: 0 }) })}<div>${shown.map((t) => html`<button type="button" class="rw xt-row" aria-pressed=${String(t === test)} aria-label=${says(row, t)} onclick=${choose(row, t)}>${ring(row.cells[t.id], 30)}<span>${t.name}</span><b>${row.cells[t.id]?.points ?? html`<span class="sm">new</span>`}</b></button>`)}</div>`
-        : html`<div class="xt-tab" style=${`--n:${shown.length}`}><div class="xt-r xt-h" aria-hidden="true"><span></span>${shown.map((t) => html`<span>${t.name}</span>`)}<span></span></div>${rows.map((r) => html`<div class="xt-r" key=${r.key} role="group" aria-label=${`${r.name}, ${r.line}`}><span class="xt-w">${r.creature ? creature(r.creature, 42, { awake: !!r.creature.awake && r.now }) : html`<span class="xt-no" aria-hidden="true" style=${`background:${colourOf(null)}`}></span>`}<span><b class="el">${r.name}</b><span class="sm el">${r.line}</span></span></span>${shown.map((t) => html`<button type="button" class="xt-c" aria-pressed=${String(r.key === row.key && t === test)} aria-label=${says(r, t)} onclick=${choose(r, t)}>${ring(r.cells[t.id], 34)}</button>`)}<span class="sm xt-of">${shown.some((t) => r.cells[t.id]) ? html`<b>${shown.filter((t) => r.cells[t.id]?.points >= GOOD).length}</b> of ${shown.length}` : ''}</span></div>`)}</div>`,
+        : html`<div class="xt-tab" style=${`--n:${shown.length}`}><div class="xt-r xt-h" aria-hidden="true"><span></span>${shown.map((t) => html`<span>${t.name}</span>`)}<span></span></div>${rows.map((r) => html`<div class="xt-r" key=${r.key} role="group" aria-label=${`${r.name}, ${r.line}`}><span class="xt-w">${r.creature ? creature(r.creature, 42, { awake: !!r.creature.awake && r.now }) : html`<span class="xt-no" aria-hidden="true" style=${`background:${colourOf(null)}`}></span>`}<span><b class="el">${r.name}</b><span class="sm el">${r.line}</span></span></span>${shown.map((t) => html`<button type="button" class="xt-c" aria-pressed=${String(r.key === row.key && t === test)} aria-label=${says(r, t)} onclick=${choose(r, t)}>${ring(r.cells[t.id], 34)}</button>`)}<span class="sm xt-of">${shown.some((t) => r.cells[t.id]) ? html`<b>${shown.filter((t) => r.cells[t.id]?.points >= GOOD).length}</b> of ${shown.filter((t) => r.cells[t.id]).length}` : ''}</span></div>`)}</div>`,
     ]
     return labPage(cx, 'tests', content, test ? one(cx, row, test) : null)
   },
   // the tasks of the test that is looked at; they are not in the list
   drawn(cx) {
+    // the test that was just written is opened
+    const wrote = cx.state.wrote && cx.data?.writes.find((r) => r.id === cx.state.wrote)
+    if (wrote && wrote.state !== 'running') {
+      cx.state.wrote = null
+      if (wrote.state === 'done') get(`/trials/${wrote.id}`, cx.signal).then(({ run }) => { const own = cx.data.tests.filter((t) => t.own).reverse(), i = own.findIndex((t) => t.id === run.test); if (i >= 0) cx.set({ page: 1 + Math.floor(i / WIDE), test: run.test, fresh: run.test, task: 0 }) }, () => {})
+    }
     const id = cx.state.shown
     if (!id || cx.state.tasks?.[id]) return
     cx.state.tasks = { ...cx.state.tasks, [id]: [] }
@@ -75,7 +83,7 @@ function one(cx, row, test) {
   const cell = row.cells[test.id], asks = cx.state.tasks?.[test.id] ?? [], at = Math.min(cx.state.task ?? 0, (cell?.scores.length ?? 1) - 1)
   const own = test.own ? html`<button type="button" class="tx" onclick=${async () => { if (await ask({ title: `Remove “${test.name}”?`, text: 'Its results go with it.', yes: 'Remove it', no: 'Keep it', red: true }) && await did(() => del(`/trials/tests/${test.id}`), 'Removed.')) void cx.reload() }}>Remove this test</button>` : ''
   const title = html`<div><p class="sm">${row.name}, ${row.line}</p><h2 class="xt-t">${test.name}</h2><p class="sm">${test.about}</p></div>`
-  if (!cell) return html`<section class="lqs" aria-label="The result">${title}<p>${row.name} has not taken this test yet.</p>${own}</section>`
+  if (!cell) return html`<section class="lqs" aria-label="The result">${title}<p>${row.name} has not taken this test yet.</p>${test.own && asks.length ? html`<h3>Its tasks</h3><ol class="xt-all">${asks.map((a) => html`<li>${a}</li>`)}</ol>` : ''}${own}</section>`
   const right = cell.scores.map((s) => s !== null && s >= 0.7), n = cell.right ?? right.filter(Boolean).length
   return html`<section class="lqs" aria-label="The result" aria-live="polite">${title}<p class="xt-p"><b>${cell.points}</b><span class="sm">of 100</span><span style=${`color:${hue(cell.points)}`}>${word(cell)}</span></p>
     <p class="sm">${n} of ${cell.scores.length} tasks are right. The same number again could come out ${cell.give} higher or lower.${cell.change ? ` Before, it had ${cell.change.was}: ${cell.change.word}.` : ''}</p>
@@ -85,8 +93,8 @@ function one(cx, row, test) {
 }
 
 /** Who takes which tests. */
-async function take(cx, tests, models) {
-  const all = here(), st = { who: new Map(all.slice(0, 8).map((c) => [`${c.id}`, { creature: c.id }])), more: [], tests: new Set(tests.filter((t) => !t.own).map((t) => t.id)), of: null, versions: null }
+async function take(cx, tests, models, only = null) {
+  const all = here(), st = { who: new Map(all.slice(0, 8).map((c) => [`${c.id}`, { creature: c.id }])), more: [], tests: new Set(tests.filter((t) => (only ? t.id === only : !t.own)).map((t) => t.id)), of: null, versions: null }
   const flip = (set, k, v) => { if (set.has(k)) set.delete(k); else if (set instanceof Map) set.set(k, v); else set.add(k) }
   const run = await dialog({ label: 'Who takes which tests?', wide: true, view: (close, redraw) => {
     const n = st.who.size, k = st.tests.size, many = n > 20 || k > 20
@@ -105,7 +113,7 @@ async function take(cx, tests, models) {
 async function newTest(cx, models) {
   let wish = ''
   const run = await dialog({ label: 'What should they be able to do?', view: (close, redraw) => html`<h2 class="dlh">What should they be able to do?</h2><p class="dlt">Say it in your words. Ten small tasks are written for it.</p><form onsubmit=${async (e, f) => { e.preventDefault(); if (!wish.trim()) return; const r = await begin(f.querySelector('.pri'), '/trials', { kind: 'write', model: brainOf(models), wish: wish.trim() }, 'Write the test'); if (r) close(r) }}><label class="vh" for="xtw">The new test</label><input id="xtw" class="fd xt-f" maxlength="300" value=${wish} oninput=${(e, i) => { wish = i.value; redraw() }} placeholder="Plans a week without help">${models.length > 1 ? html`<div class="xt-l">${brainPick(models, redraw)}</div>` : ''}<div class="dlb"><button type="button" class="btn" onclick=${() => close()}>Not now</button><button type="submit" class="btn pri" ?disabled=${!wish.trim()}>Write the test</button></div></form>` })
-  if (run) void cx.reload()
+  if (run) { cx.state.wrote = run.run.id; void cx.reload() }
 }
 
 /** Two beside each other. Closer than chance could make it is said to be about the same. */
@@ -113,8 +121,8 @@ function compareTwo(rows, tests) {
   const who = rows.filter((r) => Object.keys(r.cells).length), at = [who[0].key, who[1].key], full = (r) => (r.now ? r.name : `${r.name}, ${r.line}`)
   void dialog({ label: 'Compare two', wide: true, view: (close, redraw) => {
     const [a, b] = at.map((k) => who.find((r) => r.key === k)), both = tests.filter((t) => a.cells[t.id] && b.cells[t.id])
-    return html`<h2 class="dlh">Compare two</h2><div class="xt-2">${[a, b].map((r, i) => html`<div>${pick({ value: r.key, label: i ? 'The second' : 'The first', options: who.map((x) => ({ value: x.key, label: full(x) })), onchange: (v) => { at[i] = v; redraw() }, style: 'width:100%' })}<p class="sm"><i class=${i ? 'xt-b' : 'xt-a'} aria-hidden="true"></i>${i ? 'Square' : 'Round'}</p></div>`)}</div>
-      ${both.length ? both.map((t) => { const x = a.cells[t.id], y = b.cells[t.id], d = x.points - y.points, far = Math.abs(d) > Math.hypot(x.give, y.give); return html`<div class="xt-3"><span>${t.name}</span><span class="xt-ln" role="img" aria-label=${`${x.points} and ${y.points} of 100`}><u style=${`left:${Math.min(x.points, y.points)}%;width:${Math.abs(d)}%`}></u><i class="xt-b" style=${`left:${y.points}%`}></i><i class="xt-a" style=${`left:${x.points}%`}></i></span><b class=${far ? '' : 'sm'}>${far ? `${d > 0 ? a.name : b.name} is better` : 'About the same'}</b></div>` }) : html`<p class="dlt">They have not taken the same tests yet.</p>`}
+    return html`<h2 class="dlh">Compare two</h2><div class="xt-2">${[a, b].map((r, i) => html`<div>${pick({ value: r.key, label: i ? 'The second' : 'The first', options: who.map((x) => ({ value: x.key, label: full(x) })), onchange: (v) => { at[i] = v; redraw() }, style: 'width:100%' })}<p class="sm"><i class=${i ? 'xt-b' : 'xt-a'} aria-hidden="true"></i>${i ? 'The square' : 'The circle'}</p></div>`)}</div>
+      ${both.length ? both.map((t) => { const x = a.cells[t.id], y = b.cells[t.id], d = x.points - y.points, far = Math.abs(d) > Math.hypot(x.give, y.give); return html`<div class="xt-3"><span>${t.name}</span><span class="xt-ln" role="img" aria-label=${`${x.points} and ${y.points} of 100`}><u style=${`left:${Math.min(x.points, y.points)}%;width:${Math.abs(d)}%`}></u><i class="xt-b" style=${`left:${y.points}%`}></i><i class="xt-a" style=${`left:${x.points}%`}></i></span><span><b class=${far ? '' : 'sm'}>${far ? `${full(d > 0 ? a : b)} is better` : 'About the same'}</b><span class="sm xt-n">${x.points} and ${y.points} of 100</span></span></div>` }) : html`<p class="dlt">They have not taken the same tests yet.</p>`}
       ${both.length ? html`<p class="sm xt-l">A small difference can be chance. Only a clear one is called better.</p>` : ''}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button></div>`
   } })
 }

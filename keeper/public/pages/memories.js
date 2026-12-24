@@ -45,7 +45,11 @@ function near(cx, e, box) {
 const current = (cx) => { const l = cx.data.nodes, p = cx.state.pick; return p != null ? l.find((n) => n.id === p) ?? null : l.reduce((a, n) => (hits(cx, n) && (!a || n.strength > a.strength) ? n : a), null) }
 const tiesOf = (cx, n) => cx.data.links.filter((l) => !l.archived && (l.from === n.id || l.to === n.id)).map((l) => ({ kind: l.kind, node: cx.data.nodes.find((x) => x.id === (l.from === n.id ? l.to : l.from)) })).filter((l, i, all) => l.node && all.findIndex((o) => o.node?.id === l.node.id) === i).slice(0, 6)
 
-function choose(cx, id) { cx.set({ pick: id, gone: null, over: null }) }
+function choose(cx, id) {
+  cx.set({ pick: id, gone: null, over: null })
+  // on a phone it opens under the list: go there
+  if (isPhone()) requestAnimationFrame(() => { const e = cx.el.querySelector('.pop'); if (!e) return; e.tabIndex = -1; e.focus({ preventScroll: true }); e.scrollIntoView({ block: 'start', behavior: 'smooth' }) })
+}
 async function origin(cx, id) {
   const d = await quiet(of(cx.id).get(`/brain/nodes/${id}/origin`, cx.signal)).catch(() => null)
   if (current(cx)?.id !== id) return

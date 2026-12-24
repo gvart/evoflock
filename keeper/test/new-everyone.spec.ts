@@ -86,3 +86,21 @@ for (const theme of ['dark', 'light']) test(`picture and list fit every width, $
   expect(await unreadable(page, '.ewl')).toEqual([])
   await fits(page)
 })
+
+test('several are ticked in the list, and something is done with all of them', async ({ page }) => {
+  await change(page, '/needs', needs)
+  const sent: any[] = []
+  await page.route('**/api/many', async (r) => { sent.push(r.request().postDataJSON()); await r.fulfill({ json: { ok: true, results: r.request().postDataJSON().steps.map((s: any) => ({ creature: s.creature, ok: true })), undo: [] } }) })
+  const wrong = await enter(page, house.base, '#/everyone/list', { size: 'lab' })
+  await page.getByRole('checkbox', { name: 'Tick Moss' }).check()
+  await page.getByRole('checkbox', { name: 'Tick Pip' }).check()
+  const all = page.getByRole('group', { name: 'All that are ticked' })
+  await expect(all).toContainText('2 ticked')
+  await expect(all.getByRole('link', { name: 'Plan their day' })).toHaveAttribute('href', '#/daymany/2%2C3')
+  await all.getByRole('button', { name: 'Pause' }).click()
+  await expect(all).toHaveCount(0)
+  expect(sent).toEqual([{ steps: [{ creature: 2, do: 'pause' }, { creature: 3, do: 'pause' }] }])
+  await page.getByRole('searchbox').or(page.getByPlaceholder('Find')).first().fill('zzz')
+  await expect(page.getByText('Nobody has that name, did that lately or is good at it.')).toBeVisible()
+  expect(wrong).toEqual([])
+})

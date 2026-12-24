@@ -18,8 +18,10 @@ const list = (v: unknown, k: string): Record<string, unknown>[] | null => {
   return Array.isArray(l) ? l.filter((x) => x !== null && typeof x === 'object') : null
 }
 
-function whyNot(err: unknown): string {
+function whyNot(err: unknown, provider: Provider = 'local'): string {
   const code = String(((err as Error).cause as { code?: unknown } | undefined)?.code ?? '')
+  // its address is known to be right: then it is the way there
+  if (isPaid(provider) && /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT)$/.test(code)) return 'it cannot be reached; check the internet of the computer the observatory runs on'
   if (code === 'ECONNREFUSED') return 'nothing answers at that address; is the server running?'
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'no machine with that name was found'
   if (/CERT|TLS|SSL|SIGNED|ALTNAME/.test(code)) return 'a secure connection to that address could not be made'
@@ -138,6 +140,6 @@ export async function look(base: string, key: string | null, ms = 10_000, provid
     })
   } catch (err) {
     if (err instanceof LookError) throw err
-    throw new LookError(late ? `the server did not answer within ${Math.ceil(ms / 1000)} seconds` : whyNot(err))
+    throw new LookError(late ? `the server did not answer within ${Math.ceil(ms / 1000)} seconds` : whyNot(err, provider))
   } finally { clearTimeout(timer); ended.abort() }
 }

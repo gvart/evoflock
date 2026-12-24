@@ -121,7 +121,7 @@ export function dialog({ view, label, wide = false, safe = null }) {
     const from = document.activeElement, veil = document.createElement('div'), box = document.createElement('div')
     veil.className = 'dlv'; box.className = `dlg${wide ? ' wide' : ''}`
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); if (label) box.setAttribute('aria-label', label)
-    const me = { box, close(v = null) {
+    const me = { box, at: location.hash, close(v = null) {
       if (!boxes.includes(me)) return
       boxes = boxes.filter((x) => x !== me)
       veil.remove()
@@ -152,6 +152,8 @@ export function initUi() {
   document.addEventListener('click', (e) => { tip?.remove(); tip = null; if (menu && !menu.box.contains(e.target) && !menu.from.contains(e.target)) closeMenu() }, true)
   document.addEventListener('input', (e) => { if (e.target.type === 'range') fill(e.target) }, true)
   addEventListener('resize', () => closeMenu())
+  // the way back leads out of what stood in front of the page before
+  addEventListener('hashchange', () => { for (const b of [...boxes].reverse()) if (b.at !== location.hash) b.close(null) })
   document.addEventListener('keydown', (e) => {
     const b = boxes.at(-1)
     if (b && e.key === 'Escape' && !menu) { e.preventDefault(); e.stopPropagation(); b.close(null); return }

@@ -39,12 +39,13 @@ export function dayLine({ wakes = [], schedule = [], now = Date.now() }) {
 
 /** What a wake of /today came to, in a few lines: [{at, kind, text}] */
 export function deeds(w) {
-  const out = [], at = w.endedAt ?? w.startedAt + w.lengthMs, file = w.files.at(-1)?.split('/').pop()
+  const out = [], at = w.endedAt ?? w.startedAt + w.lengthMs, now = !w.endedAt, file = w.files.at(-1)?.split('/').pop()
   for (const s of w.said.slice(-2)) out.push({ at, kind: 'Said', text: s })
   if (file) out.push({ at, kind: 'Made', text: w.filesTotal > 1 ? `${file} and ${w.filesTotal - 1} more` : file })
   if (w.web) out.push({ at, kind: 'Did', text: w.web === 1 ? 'one search' : `${w.web} searches` })
   if (!out.length) out.push({ at, kind: w.endedAt ? 'Was awake' : 'Is awake', text: w.title ?? w.note ?? '' })
-  return out.map((d) => ({ ...d, wake: w.id }))
+  // when in a wake that is not over is not known: that it is now, is
+  return out.map((d) => ({ ...d, now, wake: w.id }))
 }
 /** Where a reason of /needs is seen to. */
 export const reasonTo = (r, id, href) => ({ asks: href('morning', { sub: 'asks' }), odd: href('said', { c: id }), wrote: null, failed: r.what === 'login' ? href('models') : href('limits', { c: id }), spends: href('limits', { c: id }) })[r.kind]

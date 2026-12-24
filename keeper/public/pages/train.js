@@ -1,5 +1,5 @@
 // Get better at one thing: what to practise, how it goes while it goes, and what of it may stay.
-import { get, post, put } from '../lib/api.js'
+import { get, of, post, put } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf, refresh } from '../lib/house.js'
 import { empty } from '../lib/parts.js'
@@ -11,6 +11,12 @@ import { anew, begin, brainOf, brainPick, brains, chips, coming, head, here, lab
 const HILLS = raw('<svg aria-hidden="true" class="tr-hl" viewBox="0 0 100 40" preserveAspectRatio="none"><path d="M0 14Q22 2 46 12T100 8V40H0z" fill="rgb(38,34,70)"></path><path d="M0 24Q30 14 58 22T100 20V40H0z" fill="rgb(24,24,48)"></path></svg>')
 /** So often it gets new habits and tries again, when its goal is not reached before. */
 const ROUNDS = 5
+/** The lock of the one that would practise; asked once. */
+function lockOf(cx, me) {
+  const l = (cx.state.locks ??= {})
+  if (!(me.id in l)) { l[me.id] = null; of(me.id).get('/now', cx.signal).then((n) => { if (n.lock) { l[me.id] = n.lock; cx.draw() } }, () => { delete l[me.id] }) }
+  return l[me.id]
+}
 const HELPER = { id: 5, alive: true, lifeId: 1 }
 const helper = (w) => creature(HELPER, w, { awake: true })
 const isRun = (cx) => /^[a-f0-9]{12}$/.test(cx.sub[0] ?? '')
@@ -93,6 +99,7 @@ function choosing(cx, { tests, models, full, trains }) {
     head({ over: 'Train', title: `What should ${name} get better at?`, line: 'It practises with small tasks until it can do it. You watch, and decide what it keeps.' }),
     all.length > 1 ? chips({ label: 'Who practises', items: all.map((c) => ({ value: c.id, name: nameOf(c), pic: creature(c, 32, { awake: true }) })), on: (id) => id === me.id, onpick: (id) => cx.set({ who: id }) }) : '',
     models.length ? '' : noBrain(),
+    lockOf(cx, me) ? note(html`<b>${name} is locked,</b> so it can practise but keep nothing of it until you unlock it.`, html`<a class="btn" href=${cx.href('versions', { c: me.id })}>Unlock it</a>`, true) : '',
     go.map((r) => note(html`<b>${nm(r)}</b> is practising right now: ${r.test}.`, html`<a class="btn" href=${cx.href('train', { sub: r.id })}>Watch</a>`)),
     later.map((r) => note(html`<b>${nm(r)}</b> will practise ${soon(r.when)}: ${r.test}.${r.why ? ` ${r.why}` : ''}`, html`<a class="btn" href=${cx.href('train', { sub: r.id })}>Look at it</a>`)),
     waits.map((r) => note(html`<b>${nm(r)} has practised.</b> You haven’t said yet if it may keep it.`, html`<a class="btn" href=${cx.href('train', { sub: r.id })}>Look at it</a>`)),
@@ -129,7 +136,7 @@ function running(cx, r) {
   const live = on && r.now && !st.pick, at = live ? null : views.find((v) => v.id === st.pick) ?? views.at(-1) ?? null, tasks = live ? r.now.tasks : at?.tasks ?? Array.from({ length: r.tasks }, () => ({ right: null }))
   const n = live ? tasks.findLastIndex((t) => t.said !== null) : -1, k = st.task ?? (live ? n : tasks.findIndex((t) => t.right === false)), t = tasks[k >= 0 && k < tasks.length ? k : on ? -1 : 0]
   const right = tasks.filter((x) => x.right).length, best = res?.right, fresh = on ? null : r.fresh, new1 = live ? r.now.habits : []
-  const picked = r.lessons.filter((l) => !l.off), can = !on && !over, count = on && r.now && r.now.tasks.some((x) => x.right !== null) ? right : best
+  const picked = r.lessons.filter((l) => !l.off), can = !on && !over, count = on && r.now ? right : best
   const title = r.kept ? `${name} has it now` : r.thrown ? `${name} stays as it was` : on ? `${name} practises` : r.state === 'failed' ? 'It could not go on' : res ? `Practice is over: ${res.right} of ${res.of}` : r.state === 'stopped' ? 'You stopped it' : 'Practice is over'
   const line = r.kept ? (res ? `It was ${res.before} of ${res.of} before, and ${res.right} with practice.` : 'It keeps what you chose.') : r.thrown ? 'Nothing was kept.' : on ? (r.doing === 'fresh' ? 'It is checked with tasks that nobody has seen. You can leave, it goes on.' : r.doing === 'retest' ? 'It tries with just the habits that you chose.' : `It practises until ${r.goal} of ${r.tasks} small tasks are right. You can leave, it goes on.`) : r.state === 'failed' ? `${r.why ?? ''} What it learned so far is still here.` : `${before ? `It was ${before.right} before. ` : ''}Until you decide, ${name} stays as it was. This waits for you.`
   const step = (path, body, go) => async (e, b) => { const x = await begin(b, `/trials/${r.id}/${path}`, body, go); if (x) { cx.state.pick = null; cx.state.task = null; void anew(cx) } }
@@ -141,7 +148,7 @@ function running(cx, r) {
     stage,
     on ? html`<p class="tr-ln" role="status">${r.now ? html`${r.now.round && !['retest', 'writing', 'fresh-before', 'fresh-after'].includes(r.now.doing) ? html`<span class="sm">Round ${r.now.round}</span>` : ''}${DOING[r.now.doing] ?? r.step.say}` : 'It begins.'}</p>` : '',
     views.length ? html`<div class="tr-rd" role="group" aria-label="The rounds">${on ? html`<button type="button" aria-pressed=${String(!!live)} onclick=${() => cx.set({ pick: null, task: null })}><b>Now</b><span class="sm">${live ? DOING[r.now.doing] ? 'What it does just now' : '' : 'Go back to it'}</span></button>` : ''}${views.map((v) => html`<button type="button" key=${v.id} aria-pressed=${String(v === at)} onclick=${() => cx.set({ pick: v.id, task: null })}><b>${v.name}</b><span class="sm">${v.right} of ${v.of} right</span></button>`)}</div>` : '',
-    !on && !over && r.state === 'done' && !(best >= r.goal) && /^(Its trainer|It made no)/.test(r.step.say) ? html`<p class="sm">${r.step.say.startsWith('Its') ? 'The helper had no new habit for it.' : r.step.say}</p>` : '',
+    !on && !over && r.state === 'done' && !(best >= r.goal) ? html`<p class="sm">Why it stopped: ${r.step.say.startsWith('Its trainer') ? 'the helper had no new habit for it.' : r.step.say.startsWith('It made no') ? 'all its practice tasks were right, so the helper found nothing to teach. The ten tasks here are harder.' : 'its rounds were over.'}</p>` : '',
     at?.note ? html`<p class="sm">What the helper wrote after it: ${at.note}</p>` : '',
   ]
   const side = html`<section aria-label="What comes of it"><p class="sm">${r.tests[0].name}</p>${count !== undefined && count !== null ? html`<p class="tr-ct"><b>${count}</b><span>of ${on && r.now ? tasks.length : res.of} are right${on ? ' so far' : `, ${res.before} before`}</span></p>` : ''}
@@ -151,7 +158,7 @@ function running(cx, r) {
     ${can && !res && picked.length ? html`<p class="tr-no">${icon('warn', 18)}Nobody has tried it with only these.</p><button type="button" class="btn" onclick=${step('retest', {}, 'Try it')}>Try it</button>` : ''}
     ${can ? html`<div class="tr-dc">${picked.length ? html`<button type="button" class=${`btn lbg ${res ? 'pri' : ''}`} onclick=${() => say('keep', `${name} has it from its next wake.`)}>Let ${name} keep ${picked.length === r.lessons.length ? 'it' : 'these'}</button>` : ''}${!(best >= r.goal) || r.state !== 'done' ? html`<button type="button" class="btn" onclick=${step('more', r.state === 'done' ? { rounds: 3 } : {}, 'Go on')}>${r.state === 'done' ? 'Practise three more rounds' : 'Go on'}</button>` : ''}<button type="button" class="tx" onclick=${async () => { if (await ask({ title: 'Throw it away?', text: `What it learned is gone then, and can’t come back. ${name} stays as it is.`, yes: 'Throw it away', no: 'Not now', red: true })) void say('throw', 'Gone.') }}>Throw it away</button></div>` : ''}
     ${can && picked.length && (!fresh?.change || fresh.old) ? html`<p class="sm">Ten tasks are few, so some of it can be luck.</p><button type="button" class="tx" onclick=${step('fresh', {}, 'Check it')}>Check with 30 new tasks</button>` : ''}
-    ${fresh?.change && !fresh.old ? html`<p class="tr-fr" role="status"><b>${fresh.after.right} of ${fresh.of} new tasks were right, ${fresh.before.right} without the habits.</b> ${fresh.change.word === 'better' ? 'So it was not just luck.' : fresh.change.word === 'worse' ? 'So the habits make it worse.' : 'That is about the same, so it can have been luck.'}</p>` : ''}
+    ${fresh?.change && !fresh.old ? html`<p class="tr-fr" role="status"><b>${fresh.after.right} of ${fresh.of} new tasks were right, ${fresh.before.right} without the habits.</b> ${fresh.change.word === 'better' ? 'So it was not just luck.' : fresh.change.word === 'worse' ? 'So the habits make it worse.' : fresh.after.right > fresh.before.right ? 'That looks better, but it isn’t certain yet.' : 'That is about the same, so it can have been luck.'}</p>` : ''}
     ${r.kept ? html`<div class="tr-bx" role="status"><b>${name} has it now.</b><p>From its next wake it does this in everything it makes. Don’t like it? Go back to how it was before.</p>${c ? html`<a class="tx" href=${cx.href('versions', { c: c.id })}>See its versions</a>` : ''}</div>` : r.thrown ? html`<p role="status">Gone. ${name} is just as it was.</p>` : ''}</section>`
   return labPage(cx, 'train', content, side, { deep: true })
 }

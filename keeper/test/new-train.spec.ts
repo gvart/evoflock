@@ -104,7 +104,7 @@ test('thrown away only after a question; and a difference that can be luck is no
   const l = await lab(page, { runs: [train(6, { fresh: { with: ['a', 'b'], of: 30, before: shown(18, {}, 30), after: shown(20, {}, 30), change: { by: 6, give: 20, word: 'about the same' }, old: false } })] })
   l.answer = (_m, path) => { if (!path.endsWith('/throw')) return null; Object.assign(l.runs[0]!, { thrown: 1, waits: false }); return { ok: true, run: l.runs[0] } }
   await enter(page, house, '#/train/000000000006')
-  await expect(page.getByText('so it can have been luck')).toBeVisible()
+  await expect(page.getByText('it isn’t certain yet')).toBeVisible()
   await page.getByRole('button', { name: 'Throw it away' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Not now' }).click()
   expect(l.sent).toEqual([])

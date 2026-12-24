@@ -1,5 +1,5 @@
 // Story, projects: what it made. Find one of sixty in a few seconds.
-import { of } from '../lib/api.js'
+import { get, of } from '../lib/api.js'
 import { house, nameOf } from '../lib/house.js'
 import { menuFor } from '../lib/menu.js'
 import { DAY } from '../lib/time.js'
@@ -45,7 +45,7 @@ function list(cx, cur) {
   const found = wanted(cx), n = all(cx).length, first = !cx.state.q && !cx.state.only ? nowOn(found) : null, rest = found.filter((p) => p !== first), week = Date.now() - 7 * DAY
   const part = (name, l) => (l.length ? html`<h2 class="lab spg" key=${name}>${name}</h2>${l.map((p) => row(cx, p, p === cur))}` : '')
   return html`<section class="stc"><div class="sq">${icon('find')}<label class="vh" for="sq">Search its projects</label><input id="sq" class="fd" type="search" autocomplete="off" placeholder=${n === 1 ? 'Search its project' : `Search ${n} projects`} value=${cx.state.q ?? ''} oninput=${(_e, i) => { cx.set({ q: i.value, pick: null }); if (!isPhone()) void look(cx, open(cx)?.id) }}><span class="vh" role="status">${cx.state.q || cx.state.only ? some(found.length, 'project') : ''}</span></div>
-<div class="scr sin">${first ? hero(cx, first, first === cur) : ''}${part('This week', rest.filter((p) => p.lastAt >= week))}${part('Before that', rest.filter((p) => p.lastAt < week))}${found.length ? '' : html`<p class="snn">${cx.state.q ? 'Nothing by that name. Try one word of it.' : 'None of its projects.'}</p>`}</div></section>`
+<div class="scr sin">${first ? hero(cx, first, first === cur) : ''}${part('This week', rest.filter((p) => p.lastAt >= week))}${part('Before that', rest.filter((p) => p.lastAt < week))}${found.length ? '' : html`<p class="snn">${cx.state.q ? 'Nothing by that name. Try one word of it.' : 'None of its projects.'}</p>`}${cx.state.q || cx.state.only ? '' : together(cx)}</div></section>`
 }
 function detail(cx, p) {
   if (!p) return html`<section class="stp"></section>`
@@ -57,8 +57,11 @@ ${last?.title ? html`<h3 class="lab">From the last time it worked on it</h3><a c
 <h3 class="lab">What is in it</h3>${tree?.error ? html`<p style="color:var(--t2)">${tree.error}</p>` : tree === null || !tree ? html`<div class="sk" style="height:46px;margin-top:8px"></div>` : files.length ? files.slice(0, 5).map((f) => html`<a key=${f.path} class="rw mn sfl" href=${cx.href('files', { sub: [p.id, f.path] })}><span class="el">${f.path}</span>${icon('next', 16)}</a>`) : html`<p style="color:var(--t2)">It is empty.</p>`}
 ${n ? html`<a class="btn pri sgo" href=${cx.href('files', { sub: p.id })}>${n === 1 ? 'Open it' : `Open all ${n} files`}</a>` : ''}</section>`
 }
+/** What it does with others has a page of its own: from here you get there. */
+const together = (cx) => (cx.data?.team.length ? html`<h2 class="lab spg">With others</h2>${cx.data.team.slice(0, 6).map((p) => html`<a key=${`t${p.id}`} class="rw spj" href=${cx.href('projects', { sub: p.id })}><span class="spi" aria-hidden="true">${icon('people', 16)}</span><span class="el"><b>${p.name}</b><span class="sf el">${p.state === 'done' ? 'done' : p.state === 'ended' ? 'ended early' : p.of ? `${p.done} of ${p.of} steps done` : 'being planned'}</span></span><span class="sm"></span></a>`)}` : '')
 function nothing(cx) {
-  return html`<section class="stc"><div class="std"><h2>No projects yet</h2><p>The first thing ${nameOf(cx.creature)} makes shows up here.</p><a class="btn" href=${cx.href('wake')}>See its days</a></div></section>`
+  const goal = house.now?.goals?.find((g) => g.status === 'active')
+  return html`<section class="stc"><div class="std"><h2>Nothing of its own yet</h2><p>${goal ? html`${nameOf(cx.creature)} works on “${goal.text}”. ` : ''}The first folder it makes for something shows up here.</p><a class="btn" href=${cx.href('wake')}>See its days</a>${together(cx)}</div></section>`
 }
 
 let page = null
@@ -67,8 +70,8 @@ menuFor('project', (el) => { const cx = page, p = cx && all(cx).find((x) => x.id
 export default {
   css: true, every: 30_000,
   async load(cx) {
-    const { projects } = await of(cx.id).get('/projects', cx.signal), was = cx.data
-    cx.data = { projects: projects.sort((a, b) => b.lastAt - a.lastAt) }
+    const [{ projects }, team] = await Promise.all([of(cx.id).get('/projects', cx.signal), get('/team-projects', cx.signal).catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })]), was = cx.data
+    cx.data = { projects: projects.sort((a, b) => b.lastAt - a.lastAt), team: (team?.projects ?? []).filter((p) => p.team.some((x) => String(x.id) === String(cx.id))) }
     // the first picture stands large in the list
     const ids = [...new Set([open(cx)?.id, nowOn(projects)?.id])]
     const files = Promise.all(ids.map((id) => look(cx, id, true)))

@@ -105,3 +105,10 @@ test('the public list is used only when what the key gets is no list, and the lo
   assert.doesNotMatch(err!.message, /SENTINEL/, 'nor what the machine says of a key it cannot send')
   assert.doesNotMatch(said.join(), /SENTINEL/)
 })
+
+test('a provider that can’t be reached is about the internet here, not about its address', async () => {
+  const s = await server(() => undefined), { at } = s
+  await s.close()
+  await assert.rejects(look(at, KEY, 5000, 'openai', dir), (e: Error) => e instanceof LookError && /check the internet/.test(e.message))
+  await assert.rejects(look(at, null, 5000), /is the server running/)
+})
