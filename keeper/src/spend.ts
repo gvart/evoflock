@@ -25,7 +25,7 @@ export interface Spend {
   totals(model: string, creature?: number): { day: number; week: number; broken: number }
   /** what the lab's calls cost today, with every model; `ends`: when that begins anew; `all`: what every call cost, also of a
    *  model that was removed since */
-  lab(): { day: number; open: number; broken: number; ends: number; all: number }
+  lab(): { day: number; /** of it what no copy spent */ alone: number; open: number; broken: number; ends: number; all: number }
   /** everyone with a call for this model that counts today or this week: their totals add up to the model's */
   creatures(model: string): number[]
   /** every model with a call, among those still kept, that cost more than was set aside for it */
@@ -133,7 +133,8 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
       coalesce(sum(cost) FILTER (WHERE broken = 1 AND at >= $day), 0) AS broken
     FROM calls WHERE model = $model AND at >= min($day, $week) AND ($creature IS NULL OR creature = $creature)`)
   const labSums = db.prepare(`
-    SELECT coalesce(sum(coalesce(cost, reserved)), 0) AS day, coalesce(sum(reserved) FILTER (WHERE cost IS NULL), 0) AS open, coalesce(sum(cost) FILTER (WHERE broken = 1), 0) AS broken
+    SELECT coalesce(sum(coalesce(cost, reserved)), 0) AS day, coalesce(sum(coalesce(cost, reserved)) FILTER (WHERE creature = 0), 0) AS alone,
+      coalesce(sum(reserved) FILTER (WHERE cost IS NULL), 0) AS open, coalesce(sum(cost) FILTER (WHERE broken = 1), 0) AS broken
     FROM calls WHERE lab = 1 AND at >= ?`)
   const allSum = db.prepare('SELECT coalesce(sum(coalesce(cost, reserved)), 0) AS n FROM calls WHERE at >= ?')
   const who = db.prepare('SELECT DISTINCT creature FROM calls WHERE model = ? AND at >= ? ORDER BY creature')
@@ -181,7 +182,7 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
   }
   const counting = () => { const { t, zone } = present(); return spans(t, zone) }
 
-  const labSum = (from: number) => labSums.get(from) as { day: number; open: number; broken: number }
+  const labSum = (from: number) => labSums.get(from) as { day: number; alone: number; open: number; broken: number }
 
   type Sums = { day: number; week: number; openDay: number; openWeek: number; broken: number }
   // no upper end: what was written while the clock ran ahead still counts when it is put right

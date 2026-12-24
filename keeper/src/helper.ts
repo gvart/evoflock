@@ -9,7 +9,7 @@ import { birth, checkDeath, checkNewLife, currentLife, DAY_FILE, endNow, isOver,
 import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
 import type { FreeView } from './free-model.ts'
-import { CLAUDE, givenTo, isZone, type Limit, type ModelEntry } from './models.ts'
+import { CLAUDE, givenTo, isZone, setLab, type Limit, type ModelEntry } from './models.ts'
 import type { Listed } from './prices.ts'
 import { readLives, someoneLives } from './lives.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
@@ -59,6 +59,8 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   gone?: () => ReadonlySet<string>
   /** Whom a new creature is born from, for the birth that is asked for. */
   seed?: Seed
+  /** The same for a copy the lab makes: what it spends is the lab's money too. */
+  lab?: true
   /** Takes back every connection that was given to its place. */
   disconnect?: () => void }
 /** The .genome files that were brought, answered by the steward. */
@@ -310,7 +312,7 @@ function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
   const mind = mindHost(env, owner)
   return {
     dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life, ...(env.central ? { central: env.central } : {}), ...(env.disconnect ? { disconnect: env.disconnect } : {}), ...(env.gone ? { gone: env.gone } : {}),
-    ...(mind ? { mind: { born: (n, diesAt) => tell(() => { forget(mind); give({ ...mind, lifeEnds: () => diesAt }, n.model, n.limit) }), died: () => forget(mind), moved: () => deliverMind(env, owner) } } : {}),
+    ...(mind ? { mind: { born: (n, diesAt) => tell(() => { forget(mind); give({ ...mind, lifeEnds: () => diesAt }, n.model, n.limit); if (env.lab) setLab(mind.dir, mind.creature, true) }), died: () => forget(mind), moved: () => deliverMind(env, owner) } } : {}),
   }
 }
 

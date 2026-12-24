@@ -7,6 +7,7 @@ import { creatureOfToken } from '../src/board-tokens.ts'
 import { peopleOf } from '../src/chat-serve.ts'
 import { pathsOf, readRegistry } from '../src/creatures.ts'
 import { lastBirth } from '../src/helper.ts'
+import { byToken, givenTo } from '../src/models.ts'
 import { readLives } from '../src/lives.ts'
 import { localWeb } from '../src/local-web.ts'
 import { EventLog } from '../src/log.ts'
@@ -154,4 +155,17 @@ test('bodies of copies do not grow, and wrong words are refused before a place i
   w.l.now.t += 6 * DAY
   await w.s.growAll()
   assert.equal(existsSync(join(keeper, 'backups', 'evolution.json')), false)
+})
+
+test("what a copy of the lab spends is the lab's until it is kept or over", async () => {
+  const w = world()
+  await w.no({ ...w.NEW, from: { creature: 1, whole: true, lab: 1 } }, undefined, /lab must be true/)
+  const m = await w.add(), limit = { kind: 'time', minutesPerDay: 60 }
+  const id = await w.copy({ model: m.id, limit }, { lab: true }), plain = await w.copy({ model: m.id, limit })
+  const lab = (n: number) => byToken(w.models, givenTo(w.models, n)!.token)?.lab === true
+  assert.deepEqual([lab(id), lab(plain)], [true, false])
+  await w.ok({ do: 'creature-model', creature: id, model: m.id, limit: { ...limit, minutesPerDay: 30 } })
+  assert.equal(lab(id), true)
+  await w.ok({ do: 'copy-keep', creature: id })
+  assert.equal(lab(id), false)
 })
