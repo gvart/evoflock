@@ -9,7 +9,7 @@ import { estimate } from './lab-page.ts'
 
 const NAMES = new Map([[1, 'Alba'], [2, 'Moss'], [3, 'Pip']]), nameOf = (c: number) => NAMES.get(c) ?? null
 const HOUR = 3_600_000
-const run = (o: Partial<RunView>): RunView => ({ id: 1, kind: 'task', series: 1, no: 1, check: false, question: '', state: 'done', day: 0, days: 0, part: 'morning', stopping: false, held: null, heldUntil: null, why: null, madeAt: Date.now() - HOUR, beganAt: Date.now() - HOUR, endedAt: null, keepUntil: null, line: '', ...o })
+const run = (o: Partial<RunView>): RunView => ({ id: 1, kind: 'task', series: 1, no: 1, check: false, question: '', state: 'done', day: 0, days: 0, part: 'morning', stopping: false, held: null, heldUntil: null, why: null, madeAt: Date.now() - HOUR, beganAt: Date.now() - HOUR, endedAt: null, keepUntil: null, line: '', better: null, shared: null, ...o })
 
 export const PAPER = 'Day 1: Tram 28 to the castle, small room near the stop, $62.\nDay 2: Beach at Cascais, by train, $58.\nDay 3: The tile museum, free on Sunday, $44.\nDay 4: Food market, cook together, $71.\nDay 5: Flea market, then a long walk, $49.\nDay 6: Sintra and the hills, $96.\nDay 7: Coffee, and home, $180.'
 /** A week in Lisbon, with and without a leader. `rounds`: how far it is; `won`: more runs of it, each with the side that was better. */
@@ -25,7 +25,7 @@ export function lisbon(o: Partial<RunView> & { rounds?: number; more?: (0 | 1 | 
   const state = rest.state ?? 'done', over = state === 'done' || state === 'stopped', v = state === 'done' ? verdictOf(setup, [PAPER, PAPER], looks) : null, a = over ? answerOfWork(setup, v) : null, f = fair(setup)
   const base = run({ question: setup.task, day: rounds, days: 5, state, keepUntil: over ? Date.now() + 20 * HOUR : null, line: a?.text ?? 'Round 2: Moss changes the paper. Pip changes the paper.', ...rest })
   return { ...base, setup, fair: f, people: all.map((x) => { const w = setup.sides[x.village]!.who[x.n]!; return { side: x.village, n: x.n, name: x.name, new: 'new' in w ? w.new : null, of: 'creature' in w ? { creature: w.creature, name: nameOf(w.creature) } : null, creature: 20 + x.village * 4 + x.n, state: 'here' } }),
-    sides: setup.sides.map((s, i) => ({ name: s.name, way: s.way, ...resultOf(i, all, deeds) })), rounds: roundsOf(all, deeds, rounds), compared: v, answer: a, runs: [base, ...more.map((b, i) => run({ ...base, id: 11 + i, no: i + 2, line: b === null ? 'This time there was no difference to speak of.' : `This time “${setup.sides[b].name}” was better.` }))],
+    sides: setup.sides.map((s, i) => ({ name: s.name, way: s.way, real: null, ...resultOf(i, all, deeds) })), rounds: roundsOf(all, deeds, rounds), compared: v, answer: a, runs: [base, ...more.map((b, i) => run({ ...base, id: 11 + i, no: i + 2, line: b === null ? 'This time there was no difference to speak of.' : `This time “${setup.sides[b].name}” was better.` }))],
     together: togetherWork(setup, [...(v ? [{ check: false, better: v.better, missed: 0 }] : []), ...more.map((better) => ({ check: false, better, missed: 0 }))]) }
 }
 
