@@ -324,6 +324,34 @@ test('what a job cost: nothing known at first, then each time and all together, 
   assert.deepEqual(cost(id)[1], { usd: 0.03, counted: false })
 })
 
+test('a result keeps the mark of the one who did it, and the next time says what of it was different', async () => {
+  const { jobs, act, now, news } = world()
+  const parts = { who: 'a', memory: 'b', model: 'c', reach: 'd', code: 'e' }
+  const made = (id: number) => jobs.get(id).run!.made
+  const { id } = jobs.give({ text: 'New about Kotlin', who: 1, repeat: EVERY })
+  now.t = jobs.get(id).nextAt!; jobs.settle(); news(1)
+  act(1, 'take')
+  assert.equal(made(id), null, 'nobody was asked yet')
+  // nobody can say: it is asked again
+  await jobs.stamp(async () => null)
+  await jobs.stamp(async () => { throw new Error('away') })
+  assert.equal(made(id), null)
+  let asked = 0
+  await jobs.stamp(async (who) => { asked++; assert.equal(who, 1); return { mark: '1111-aaaa', parts } })
+  assert.deepEqual(made(id), { mark: '1111-aaaa', changed: null }, 'the first time has none before it')
+  // what it was when it began stays, whatever it is later
+  await jobs.stamp(async () => { asked++; return { mark: '9999-ffff', parts } })
+  assert.deepEqual([asked, made(id)!.mark], [1, '1111-aaaa'])
+  now.t += 60_000; act(1, 'hand_in', { text: 'one' })
+  now.t = jobs.get(id).nextAt!; jobs.settle(); act(1, 'take')
+  await jobs.stamp(async () => ({ mark: '2222-bbbb', parts: { ...parts, model: 'other', reach: 'open' } }))
+  assert.deepEqual(made(id), { mark: '2222-bbbb', changed: ['model', 'reach'] })
+  now.t += 60_000; act(1, 'hand_in', { text: 'two' })
+  now.t = jobs.get(id).nextAt!; jobs.settle(); act(1, 'take')
+  await jobs.stamp(async () => ({ mark: '2222-bbbb', parts: { ...parts, model: 'other', reach: 'open' } }))
+  assert.deepEqual(made(id), { mark: '2222-bbbb', changed: [] }, 'the same one as the time before')
+})
+
 test('jobs from before are read as they were', () => {
   const { jobs, act } = world()
   const { id } = jobs.give({ text: 'Look', who: 1 })

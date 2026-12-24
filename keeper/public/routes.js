@@ -7,7 +7,7 @@ import { house } from './lib/house.js'
 const page = (name, title, menu, at, more = {}) => ({ name, title, menu, at, css: null, load: () => import(`./pages/${name}.js`), ...more })
 /** `menu`: the entry that is marked while it is open. `at`: how far along it is; a page further on comes in from the right. */
 const own = [
-  page('home', '', 'home', 0), page('life', 'Its life', 'home', 10), page('day', 'Its day', 'home', 20), page('limits', 'Its settings', 'home', 30), page('controls', 'What it may do', 'home', 40),
+  page('home', '', 'home', 0), page('life', 'Its life', 'home', 10), page('day', 'Its day', 'home', 20), page('limits', 'Its settings', 'home', 30), page('controls', 'What it may do', 'home', 40), page('steady', 'How steady it is', 'home', 45),
   page('story', 'Story', 'story', 100), page('wake', 'One wake', 'story', 110), page('files', 'Its files', 'story', 120), page('canvas', 'Its canvas', 'story', 130), page('said', 'Said vs did', 'story', 140),
   page('mind', 'Mind', 'mind', 200), page('beliefs', 'What it believes', 'mind', 210), page('memories', 'Memories', 'mind', 220),
   page('versions', 'Versions', 'versions', 300), page('compare', 'Two versions', 'versions', 310), page('genome', 'Its genome', 'versions', 320), page('body', 'Its body', 'versions', 330), page('checkup', 'Check-up', 'versions', 340),

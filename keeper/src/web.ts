@@ -59,6 +59,7 @@ import { telegramRoutes } from './web-telegram.ts'
 import { Evoflock } from './evoflock.ts'
 import { evoflockRoutes } from './web-evoflock.ts'
 import { Starts } from './starts.ts'
+import { factsOf, steady } from './steady.ts'
 import { startRoutes, type StartRoutes } from './web-starts.ts'
 import { answerNeed, ofAsk, ofJob, ofTrial, ofWork, type Answering } from './web-needs.ts'
 import { howIs } from './role-serve.ts'
@@ -1371,6 +1372,13 @@ function makeSite(o: SiteOptions) {
     if (!r.ok || !r.bounds) return json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
     return json(res, 200, { bounds: r.bounds })
   }
+  /** How steady it is: what of it is fixed, and its mark. See steady.ts. */
+  async function steadyNow() {
+    const r = await ask({ do: 'bounds-get' })
+    // where nothing can be switched off, it has everything
+    const reach = r.ok && r.bounds ? { internet: r.bounds.internet, commands: r.bounds.commands } : r.status === 409 && /switched off/.test(r.error ?? '') ? { internet: true, commands: true } : null
+    return steady(factsOf({ brain: o.brainPath, data: o.creatureData ?? join(o.brainPath, '..'), ...(o.backupDir ? { backups: o.backupDir } : {}), reach }), now())
+  }
   function download(res: ServerResponse, id: number) {
     const l = lifeById(id)
     // only a life that is over, and only the archive lives.json names
@@ -1967,6 +1975,7 @@ function makeSite(o: SiteOptions) {
         return json(res, 200, { brain: rows ? 'ok' : 'unavailable', messages: rows ?? [] })
       }
       if (path === '/api/bounds') return boundsRoute(null, res)
+      if (path === '/api/steady') return json(res, 200, await steadyNow())
       if (path === '/api/settings') {
         let r: Result
         try { r = await o.send({ do: 'settings-get' }) } catch (err) { r = { ok: false, error: err instanceof Error ? err.message : String(err) } }

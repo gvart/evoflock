@@ -5,6 +5,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 
 - [Versions, and deleting a memory](#versions-and-deleting-a-memory)
 - [One that never changes, and copies](#one-that-never-changes-and-copies)
+- [How steady it is](#how-steady-it-is)
 - [Experiments with copies](#experiments-with-copies)
 - [Experiments with any task](#experiments-with-any-task)
 - [Genes, and `.genome` files](#genes-and-genome-files)
@@ -123,6 +124,34 @@ never changes is copied as it is kept, and everybody else as they are now.
 - `{"do":"copy-keep"}`, sent to a copy that sleeps, makes a creature like all others of it: a child of the one it was copied
   from, on the boards, with an end that is archived.
 - A memory that you delete for good is deleted in the copies too, and in copies of copies.
+
+## How steady it is
+
+An agent that is only a prompt and a list of skills starts every job from a text. One here starts from more: who it is, a mind
+that remembers, a model, and what it may reach. The page **How steady** (`#/c/<id>/steady`, among a creature's settings) says which of
+that is fixed, and `GET /api/steady` gives the same:
+
+| Part | Fixed when |
+|---|---|
+| `who`: who it is | it is kept as it is, `self` or `all` (above) |
+| `memory`: what it starts from | its whole mind is kept (`all`) and it is on call: then its mind is put back after every job |
+| `model`: what it thinks with | its model is asked for by a name that its maker does not move, and it has no second, stronger one to choose by itself. `opus`, `sonnet`, `haiku`, and names with `latest` or `auto` in them move |
+| `reach`: what it can reach | it has no internet |
+| `code`: its own program | it runs no programs, so the one that runs it is not its own to change |
+
+Each part has `fixed`, a `line` that says what is so, and, where it is not fixed, `fix` and the `page` where that is done. **Start every
+job the same** on the page does the first two at once: `lock-set` with `all`, and on call.
+
+`mark`, such as `3f9a-c210`, stands for all five together. It stays the same while nothing of them changes, and is `null` while
+something cannot be read. Every stretch of work on a job keeps the mark of the one who does it, asked within a minute of its
+beginning: `made` on each time a job was done has the `mark`, and `changed`, the parts that were different when it last worked
+on this job (`[]` for none, `null` the first time). A creature that is not kept has another mark as soon as it believes something
+else, which is the truth about it.
+
+What a mark does not say: that it will do the same again. A model can answer the same question in other words or choose
+another step, files in its home and what was said between you stay from one job to the next, and the internet changes by
+itself. `open` lists these. How often it comes to the same result is measured, with a test, not set. Nothing here asks a model
+or costs anything.
 
 ## Experiments with copies
 
@@ -943,6 +972,7 @@ You say what should be done, one creature does it, and you get the result back: 
 - **A result** can have a title, a line about it, a text, a list of things (such as three presents with their prices) and up to 20 files of 100 MB each. The files are at `GET /api/chat/files/<id>`.
 - **How it did it** has two parts: `said`, the steps in its own words, and `seen`, what the observatory's record shows for the time it was at the job, with the wakes to open for every step. `seen` also holds what else it did in that time.
 - **What it cost** (`cost`, in dollars) is on each time it was done, and on the job for all its times that are kept. The relay counts it, with everything else the creature did meanwhile, and it is looked at every minute, so `null` means not known yet. `counted: false` means that some of it was done on a plan or by a free model, which have no price: that part is not in `usd`. No job is stopped for its cost.
+- **Who did it** (`made`) is the mark of the creature as it was when it worked on the job, and what of it was different when it last worked on it: see [How steady it is](#how-steady-it-is). `null` until it is known.
 - **One that repeats** is not begun again while the last time is still open: that day is left out. If the machine was off, what was missed is made up for once. What you wanted to be different is told to it again each time, with the last result. The newest 60 results are kept.
 - **Undo** takes back your last answer, change, praise or taking back, until the creature has gone on with it.
 - **When one dies**, its open jobs wait for you to give them to somebody else.

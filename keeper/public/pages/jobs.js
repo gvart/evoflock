@@ -194,6 +194,15 @@ function cost(j, r) {
   const now = one && (say(one) ? `Used ${say(one)}.` : `It ran ${part}.`), sum = all && say(all) && `All times together: ${say(all)}.`
   return html`<p class="sm jco">${[now, sum].filter(Boolean).join(' ')}</p>`
 }
+const PART = { who: 'who it is', memory: 'what it starts from', model: 'what it thinks with', reach: 'what it can reach', code: 'its own program' }
+/** The mark of the one who did it, and whether it was the same one as the time before. Null: not known, so nothing is said. */
+function made(cx, r) {
+  const m = r?.made
+  if (!m) return ''
+  const diff = (m.changed ?? []).map((k) => PART[k]).filter(Boolean), who = nameIn(r.who)
+  const line = m.changed === null ? '' : diff.length ? ` Since it last worked on this, something was changed: ${diff.join(', ')}.` : ` Nothing about ${who} was changed since it last worked on this.`
+  return html`<p class="sm jco jmk">${who}’s mark then: <a href=${cx.href('steady', { c: r.who.id })}>${m.mark}</a>.${line}</p>`
+}
 const KIND = { question: 'asked', answer: 'You answered', change: 'You wanted it different', cannot: 'could not do it', result: 'handed it in' }
 function under(cx, d) {
   const j = d.job, S = cx.state, r = d.runs.find((x) => String(x.id) === String(S.run)) ?? d.runs[0], n = nameIn(r?.who ?? j.who), res = r?.result, over = j.group === 'done', open = ['given', 'working', 'asks', 'cannot', 'gone', 'later'].includes(j.state) || (j.repeat && j.series !== 'stopped')
@@ -204,7 +213,7 @@ ${r?.takenAt ? html`<button type="button" class="tx" aria-expanded=${String(!!h)
 ${turns.length > 1 ? html`<button type="button" class="tx" aria-expanded=${String(!!S.said)} onclick=${() => cx.set({ said: !S.said })}>What was said</button>` : ''}
 ${byId(r?.who.id ?? j.who.id)?.alive ? html`<button type="button" class="tx" onclick=${() => cx.talkTo({ creature: r?.who.id ?? j.who.id, about: short(j.text, 60) })}>Talk about it</button>` : ''}
 ${open ? html`<button type="button" class="tx" aria-expanded=${String(S.edit !== undefined)} onclick=${() => cx.set({ edit: S.edit === undefined ? j.text : undefined })}>Change what you asked</button>` : ''}
-${over || (j.repeat && j.series === 'stopped') ? html`<button type="button" class="tx" onclick=${() => remove(cx, j)}>Take it off the list</button>` : ''}</div>${cost(j, r)}
+${over || (j.repeat && j.series === 'stopped') ? html`<button type="button" class="tx" onclick=${() => remove(cx, j)}>Take it off the list</button>` : ''}</div>${cost(j, r)}${made(cx, r)}
 ${S.edit !== undefined && open ? html`<form class="jed" onsubmit=${async (e) => { e.preventDefault(); if (S.edit.trim() && await change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { text: S.edit.trim() }, words: 'Changed.' })) cx.set({ edit: undefined }) }}><label for="je">What should be done</label><textarea id="je" class="fd" maxlength="4000" value=${S.edit} oninput=${(_e, t) => cx.set({ edit: t.value })}></textarea><div class="tg"><button type="submit" class="btn pri" ?disabled=${!S.edit.trim() || S.edit.trim() === j.text}>Keep it</button><button type="button" class="btn" onclick=${() => cx.set({ edit: undefined })}>Never mind</button></div></form>` : ''}
 ${h ? html`<section class="jhw" aria-label="How it did it">${h.wait ? html`<p class="sm" role="status">Looking it up…</p>` : h.error ? html`<p role="alert">${h.error}</p>` : html`${h.said.length ? html`<ol>${h.said.map((t) => html`<li>${t}</li>`)}</ol>` : ''}${h.seen.length ? html`<h3 class="lab">What the record shows</h3><ul>${h.seen.map((t) => html`<li>${t}</li>`)}</ul>` : ''}${!h.said.length && !h.seen.length ? html`<p>Nothing was noted.</p>` : ''}${h.whole ? '' : html`<p class="sm">A part of the record can’t be read any more.</p>`}${h.wakes.length ? html`<p class="tg">${h.wakes.map((w, i) => html`<a class="sm" href=${cx.href('wake', { c: w.creature, sub: w.wake })}>${h.wakes.length > 1 ? `The full record, part ${i + 1}` : 'The full record, for experts'}</a>`)}</p>` : ''}`}</section>` : ''}
 ${S.said && turns.length > 1 ? html`<section class="jhw" aria-label="What was said"><ul class="jsd">${turns.map((t) => html`<li><small>${t.by === 'you' ? '' : `${n} `}${KIND[t.kind]}, ${when(t.at)}</small>${t.result && t !== turns.findLast((x) => x.result) ? html`<details class="jvo"><summary>${t.result.title}</summary>${outcome(t.result, true)}</details>` : html`${t.result?.title ?? t.text}${files(t.files)}`}</li>`)}</ul></section>` : ''}`
