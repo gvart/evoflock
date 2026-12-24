@@ -298,7 +298,10 @@ test('the page: look, give away, bring in, wake one from it; a creature of anoth
     assert.equal((await call('GET', '/api/genome?with=wings')).status, 400)
     assert.equal((await call('GET', '/api/genome?name=')).status, 400); assert.equal((await call('GET', '/api/genes?life=x')).status, 400)
     // a large one comes in too: more than any other command may be
+    assert.ok(file.signed)
     file.genes.beliefs.push(...Array.from({ length: 400 }, (_, i) => ({ text: `${i} ${'é'.repeat(900)}` })))
+    assert.match((await (await call('POST', '/api/genomes', file)).json() as any).error, /changed after it was signed/)
+    delete file.signed
     const added = await call('POST', '/api/genomes', file), { genome } = await added.json() as any
     assert.deepEqual([added.status, genome.genes.beliefs], [200, 401])
     assert.equal((await call('POST', '/api/genomes', { format: 'x' })).status, 400)

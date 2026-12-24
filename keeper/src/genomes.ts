@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cardOf, parseGenome, without, type Card, type Gene, type Genome } from './genes.ts'
+import { canonical, cardOf, parseGenome, without, type Card, type Gene, type Genome, type Needs, type Tested } from './genes.ts'
+import { oddOf, type OddLine } from './genome-check.ts'
+import { keyWords, ownKey, signerOf } from './genome-sign.ts'
 import { Refused } from './minds.ts'
 import { Invalid } from './settings.ts'
 import type { Words } from './words.ts'
@@ -17,28 +19,55 @@ function write(file: string, v: unknown): void {
   writeFileSync(`${file}.tmp`, JSON.stringify(v), { mode: 0o640, flush: true })
   renameSync(`${file}.tmp`, file)
 }
-type Kept = { at: number; genome: Genome }
-export type Shown = Card & { id: string; /** when it was brought */ at: number }
+type Kept = { at: number; genome: Genome; /** whose key had signed it when it was brought */ key?: string }
+/** Who signed a file. `is`: this house; somebody a file was brought from before; somebody new; or, which should make one
+ *  wonder, somebody new who gives the name that was on files of another. */
+export type Signer = { key: string; is: 'here' | 'before' | 'new' | 'other' }
+export type Shown = Card & { id: string; /** when it was brought */ at: number; signer: Signer | null; /** how many lines should be looked at twice */ odd: number }
+/** What this house finds out about a file: beside it, as the file itself is only what somebody says. */
+export type Checked = { signer: Signer | null; odd: OddLine[]; /** its tests, taken again here */ tests: Tested[]; /** null: not known */ needs: { model?: Needs['model']; connections: { kind: string; name: string; here: boolean }[] } | null }
 
 const idsIn = (keeperData: string) => (existsSync(dirOf(keeperData)) ? readdirSync(dirOf(keeperData)).filter((f) => f.endsWith('.json') && ID.test(f.slice(0, -5))).map((f) => f.slice(0, -5)) : [])
 function read(keeperData: string, id: string): Kept { return JSON.parse(readFileSync(fileOf(keeperData, id), 'utf8')) as Kept }
 
 export function addGenome(keeperData: string, v: unknown, at: number): Shown {
-  const genome = parseGenome(v)
+  const read = parseGenome(v), key = signerOf(v), { signed, ...bare } = read
+  // given on with its signature only while it is, to the letter, what was signed
+  const genome: Genome = signed && canonical(read) === canonical(v) ? read : bare
   if (idsIn(keeperData).length >= MAX_KEPT) throw new Invalid(`${MAX_KEPT} .genome files are kept already; remove one first`)
   mkdirSync(dirOf(keeperData), { recursive: true, mode: 0o750 })
   const id = randomBytes(6).toString('hex')
-  write(fileOf(keeperData, id), { at, genome } satisfies Kept)
-  return { id, at, ...cardOf(genome) }
+  const kept: Kept = { at, genome, ...(key ? { key } : {}) }
+  write(fileOf(keeperData, id), kept)
+  return shown(id, kept, signerIn(keeperData, all(keeperData)))
 }
+const all = (keeperData: string): [id: string, k: Kept][] => idsIn(keeperData).flatMap((id): [string, Kept][] => {
+  try { return [[id, read(keeperData, id)]] } catch (err) { console.error(`genome ${id} could not be read:`, (err as Error).message); return [] }
+})
+const nameIn = (k: Kept) => k.genome.by?.normalize('NFKC').toLowerCase()
+function signerIn(keeperData: string, l: [string, Kept][]): (id: string, k: Kept) => Signer | null {
+  let own: string | null = null
+  try { own = ownKey(keeperData) } catch (err) { console.error('the key of this house could not be read:', (err as Error).message) }
+  return (id, k) => {
+    if (!k.key) return null
+    const before = l.filter(([n, x]) => n !== id && (x.at < k.at || (x.at === k.at && n < id)))
+    const is = k.key === own ? 'here' : before.some(([, x]) => x.key === k.key) ? 'before' : nameIn(k) && before.some(([, x]) => nameIn(x) === nameIn(k)) ? 'other' : 'new'
+    return { key: keyWords(k.key), is }
+  }
+}
+const shown = (id: string, k: Kept, signer: ReturnType<typeof signerIn>): Shown => ({ id, at: k.at, ...cardOf(k.genome), signer: signer(id, k), odd: oddOf(k.genome).length })
 export function listGenomes(keeperData: string): Shown[] {
-  return idsIn(keeperData).flatMap((id) => {
-    try { const k = read(keeperData, id); return [{ id, at: k.at, ...cardOf(k.genome) }] } catch (err) { console.error(`genome ${id} could not be read:`, (err as Error).message); return [] }
-  }).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
+  const l = all(keeperData), signer = signerIn(keeperData, l)
+  return l.map(([id, k]) => shown(id, k, signer)).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
 }
 export function getGenome(keeperData: string, id: unknown): Genome {
   if (typeof id !== 'string' || !ID.test(id) || !existsSync(fileOf(keeperData, id))) throw new Refused(404, 'no such genome')
   return read(keeperData, id).genome
+}
+/** Who signed it, and what in it should be looked at twice. */
+export function checkGenome(keeperData: string, id: string): Pick<Checked, 'signer' | 'odd'> {
+  const l = all(keeperData), k = read(keeperData, id)
+  return { signer: signerIn(keeperData, l)(id, k), odd: oddOf(k.genome) }
 }
 export function removeGenome(keeperData: string, id: unknown): void {
   getGenome(keeperData, id)

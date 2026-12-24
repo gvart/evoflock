@@ -1967,7 +1967,7 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/genes' || path === '/api/genome') {
         const q = url.searchParams, name = q.get('name'), chosen = q.get('with')
         let c: GenesCommand
-        try { c = parseGenesCommand({ ...whichOf(q), ...(path === '/api/genes' ? { do: 'genes-get' } : { do: 'genes-give', ...(name !== null ? { name } : {}), ...(chosen !== null ? { with: chosen.split(',') } : {}) }) })! } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+        try { c = parseGenesCommand({ ...whichOf(q), ...(path === '/api/genes' ? { do: 'genes-get' } : { do: 'genes-give', ...(name !== null ? { name } : {}), ...(chosen !== null ? { with: chosen.split(',') } : {}), ...(q.has('by') ? { by: q.get('by') } : {}), ...(q.has('licence') ? { licence: q.get('licence') } : {}), ...(q.has('edition') ? { edition: Number(q.get('edition')) } : {}) }) })! } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
         return c.do === 'genes-get' ? genesView(res, c) : genomeFile(res, c)
       }
       if (path === '/api/genomes' && !o.scoped) { const r = await ask({ do: 'genome-list' }); return r.ok ? json(res, 200, { genomes: r.genomes ?? [] }) : refusal(res, r) }
@@ -1975,7 +1975,7 @@ function makeSite(o: SiteOptions) {
       if (gf && !o.scoped) {
         if (gf[2]) return genomeFile(res, { do: 'genome-get', id: gf[1]! })
         const r = await ask({ do: 'genome-get', id: gf[1]! })
-        return r.ok ? json(res, 200, { genome: r.genome }) : refusal(res, r)
+        return r.ok ? json(res, 200, { genome: r.genome, check: r.check }) : refusal(res, r)
       }
       if (path === '/api/evolution') try { return json(res, 200, { evolution: body(true) }) } catch (err) { return json(res, 503, { error: (err as Error).message }) }
       if (path === '/api/society/evolution' && o.bodyAll && o.keeperData) return json(res, 200, { rules: readRules(o.keeperData), creatures: o.bodyAll() })
