@@ -10,6 +10,10 @@ enter() { # the cookie of somebody who knows the password
 }
 ask() { curl -fsS -H "cookie: $cookie" -H "origin: $at" -H 'content-type: application/json' "$@"; }
 
+# what is tried below comes from the clone, so the way to the newest release is tried by itself
+# shellcheck disable=SC2016
+{ sed '$d' deploy/get.sh; echo 'from="" version=""; fetch; ls "$work/deploy" "$work/engine" "$work/keeper" >/dev/null; echo "== it finds $version"'; } | bash
+
 if [[ $way == system ]]; then options=''; else options=--docker; fi
 run $options
 cookie=$(enter "$password"); [[ -n $cookie ]] || fails "the password does not open the page"
