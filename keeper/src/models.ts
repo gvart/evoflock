@@ -247,7 +247,7 @@ export function putGiven(dir: string, creature: number, g: Given | null): void {
 
 const digest = (s: string) => createHash('sha256').update(s).digest()
 /** Who a token belongs to and the model it may use, with those a wake that still runs may have; creature 0 is a test run. */
-export function byToken(dir: string, token: string): { creature: number; lab: boolean; model: ModelEntry; before: ModelEntry[] } | null {
+export function byToken(dir: string, token: string): { creature: number; lab?: true; model: ModelEntry; before: ModelEntry[] } | null {
   const all = minds(dir)
   const given = digest(token)
   let found: { creature: number; lab: boolean; may: string[] } | null = null
@@ -258,7 +258,20 @@ export function byToken(dir: string, token: string): { creature: number; lab: bo
   if (!hit) return null
   const saved = models(dir)
   const [model, ...before] = hit.may.flatMap((id) => saved.find((m) => m.id === id) ?? [])
-  return model ? { creature: hit.creature, lab: hit.lab, model, before } : null
+  return model ? { creature: hit.creature, ...(hit.lab ? { lab: true as const } : {}), model, before } : null
+}
+
+// ---- the lab's own limit, over all models: lab.ts sets it, and the relay reads it
+export const LAB_FILE = 'lab.json'
+/** Until somebody chose another: enough to try things, and nobody is surprised. */
+export const FIRST_LAB_LIMIT = 5
+export const isLabLimit = (v: unknown): v is number => v === 0 || isLimit(v)
+/** What the lab may spend in a day, in dollars. Throws when it is there and cannot be read: then nobody knows what is allowed. */
+export function labLimit(dir: string): number {
+  if (!existsSync(join(dir, LAB_FILE))) return FIRST_LAB_LIMIT
+  const v = JSON.parse(readFileSync(join(dir, LAB_FILE), 'utf8'))
+  if (!isLabLimit(v?.day)) throw new Error('lab.json holds no limit')
+  return v.day
 }
 
 /** A token for one test run of a model, or for something the lab does with it. */

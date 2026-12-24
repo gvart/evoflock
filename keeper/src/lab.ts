@@ -1,29 +1,17 @@
-import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { formatOf, isLimit, save, type ModelEntry } from './models.ts'
+import { formatOf, isLabLimit, LAB_FILE, save, type ModelEntry } from './models.ts'
 import { CAP, cost, FLOOR, most, usd, type Price } from './money.ts'
 import { Invalid } from './settings.ts'
 
-/** The money of the lab: what mixing, and later tests, training and experiments, may cost in a day, whatever the model. It
- *  lies beside the models, as the relay holds every call of the lab to it. The limits of the models hold as well. */
+/** The money of the lab: what mixing, and later tests, training and experiments, may cost in a day, whatever the model. The
+ *  limit lies beside the models (labLimit in models.ts), as the relay holds every call of the lab to it. The limits of the models hold as well. */
 
-const FILE = 'lab.json'
-/** Until somebody chose another: enough to try things, and nobody is surprised. */
-export const FIRST_LIMIT = 5
 /** From this part of the lab's day on, a start is asked about first. */
 const BIG = 0.05
-const isDay = (v: unknown): v is number => v === 0 || isLimit(v)
 
-/** In dollars. Throws when it is there and cannot be read: then nobody knows what is allowed. */
-export function labLimit(dir: string): number {
-  if (!existsSync(join(dir, FILE))) return FIRST_LIMIT
-  const v = JSON.parse(readFileSync(join(dir, FILE), 'utf8'))
-  if (!isDay(v?.day)) throw new Error('lab.json holds no limit')
-  return v.day
-}
 export function setLabLimit(dir: string, day: unknown): void {
-  if (!isDay(day)) throw new Invalid('day must be an amount in dollars with whole cents, or 0 for nothing')
-  save(dir, join(dir, FILE), { day })
+  if (!isLabLimit(day)) throw new Invalid('day must be an amount in dollars with whole cents, or 0 for nothing')
+  save(dir, join(dir, LAB_FILE), { day })
 }
 
 /** What the relay says of the lab's day; dollars, and a time. */

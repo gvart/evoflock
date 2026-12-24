@@ -14,7 +14,7 @@ import { childGenes, parseWhich } from './genes-read.ts'
 import { BORN_WITH, only, parseGenes } from './genes.ts'
 import { addGenome, bornFrom, forgetInGenomes, getGenome, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
-import { BASE, brokenModels, CLAUDE, formatOf, givens, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
+import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, formatOf, givens, givenTo, isPaid, isZone, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
 import { KeyRefused, servedWindow } from './look.ts'
 import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
@@ -25,7 +25,7 @@ import { NoAnswer, resolveOwner } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
 import { bodyNow, grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
 import { familyOf, type Family } from './family.ts'
-import { FIRST_LIMIT, labLimit, moneyOf, setLabLimit, type Costs, type LabSpent } from './lab.ts'
+import { moneyOf, setLabLimit, type Costs, type LabSpent } from './lab.ts'
 import { makeMixing } from './mixing.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
 
@@ -377,7 +377,7 @@ export function makeSteward(o: StewardOptions) {
     const cents = (n: number) => Math.round(n * 1e6) / 1e6
     return {
       today: lab?.all ?? 0, midnight: lab?.ends ?? null, tests: cents(Math.max(0, (by.get(0) ?? 0) - (lab?.day ?? 0))),
-      lab: { ...moneyOf(dir === undefined ? FIRST_LIMIT : labLimit(dir), lab), open: lab?.open ?? 0, broken: lab?.broken ?? 0 },
+      lab: { ...moneyOf(dir === undefined ? FIRST_LAB_LIMIT : labLimit(dir), lab), open: lab?.open ?? 0, broken: lab?.broken ?? 0 },
       models: paid.map((m) => ({ id: m.id, name: m.name, today: spent[m.id]?.day ?? 0, week: spent[m.id]?.week ?? 0, day: m.money!.day, weekly: m.money!.week })),
       creatures: ids().filter((n) => by.has(n) || plan.has(n)).map((creature) => ({ creature, today: cents(by.get(creature) ?? 0), ...(plan.has(creature) ? { plan: true as const } : {}) })),
     }
