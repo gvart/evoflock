@@ -38,6 +38,8 @@ export const OWN = [['spark', 'Spark'], ['web', 'World'], ['mail', 'Letter'], ['
 const INK = '#101319', LIGHT = '#FFFFFE'
 /** The sign of a service on its tile: sign('github', 46). One that is not known here gets the plain spark. */
 export function sign(name, size = 46) {
+  // a picture of the person's own, for a kind they made
+  if (/^pic-[0-9a-f]+$/.test(name ?? '')) return html`<img class="sgn" alt="" src=${`/api/connection-pictures/${name}`} width=${size} height=${size} style=${`width:${size}px;height:${size}px;border-radius:${Math.round(size * 0.3)}px;object-fit:cover`}>`
   const [bg, d, how] = SIGNS[name] ?? SIGNS.spark, pic = Math.round(size * 0.52), ink = how === 'light' ? LIGHT : INK
   return html`<span aria-hidden="true" class="sgn" style=${`width:${size}px;height:${size}px;border-radius:${Math.round(size * 0.3)}px;background:${bg}`}><svg width=${pic} height=${pic} viewBox="0 0 24 24" fill=${how === 'line' ? 'none' : ink} stroke=${how === 'line' ? ink : 'none'} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d=${d}></path></svg></span>`
 }

@@ -12,6 +12,7 @@ import { frame } from './app-frame.js'
 import { field, sentence } from './connections-forms.js'
 import { sign } from './connections-brands.js'
 import { back, chooseKind, forget, newForm } from './connections-new.js'
+import { madePart, moneyPart, usesOf } from './connections-uses.js'
 import { forgetKind, kindForm } from './connections-kind.js'
 import { LOCKED, NOT_YET, guideText, mayForm, nameHere, names, valueField, whoForm, wrongOf } from './connections-parts.js'
 
@@ -97,7 +98,7 @@ ${x.usable ? (t && !t.ok ? html`<p class="cnn">${icon('warn', 18)}<span>${t.say}
 <div class="cnc"><form class="bx cnv" novalidate onsubmit=${(e) => { e.preventDefault(); void saveValues(cx, x) }}><h2 class="h2">Values</h2>${x.fields.map((f) => valueField(f, { value: d.values[f.id] ?? (secret(f) ? '' : x.values[f.id] ?? (f.type === 'yesno' ? false : '')), saved: secret(f) && x.values[f.id] ? x.values[f.id] : null, wrong: d.wrong[f.id] ?? '', set: (v) => set({ values: { ...cx.state.d.values, [f.id]: v }, wrong: { ...d.wrong, [f.id]: '' } }) }))}${d.fail ? html`<p class="aiw" role="alert">${d.fail}</p>` : ''}<button type="submit" class="btn pri" ?disabled=${!Object.keys(d.values).length || !!d.busy}>${Object.keys(d.values).length ? 'Save the changes' : 'Nothing changed'}</button><p class="sm">${LOCKED}</p></form>
 <section class="bx cnu"><div class="tg cngd"><h2 class="h2">Guide</h2><div class="sg" role="group" aria-label="Guide"><button type="button" class="ch" aria-pressed=${String(!d.edit)} onclick=${() => set({ edit: false })}>Read</button><button type="button" class="ch" aria-pressed=${String(d.edit)} onclick=${() => set({ edit: true, guide: d.guide ?? x.guide })}>Edit</button></div></div>
 ${d.edit ? html`<label class="vh" for="gd">Guide text</label><textarea id="gd" class="fd mn" maxlength="6000" spellcheck="false" value=${d.guide} oninput=${(e, el) => set({ guide: el.value })}></textarea><button type="button" class="btn pri" ?disabled=${d.guide === x.guide} onclick=${saveGuide}>Save the guide</button>` : html`<div class="cngt">${guideText(d.guide ?? x.guide)}</div>`}<p class="sm">The creature reads this first. It never holds a password or key.</p></section>
-<aside class="cna">${x.usable ? html`<section><h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => has(cx, x, c), (c, on) => give(cx, x, c, on), (c) => word(cx, x, c))}</section><section><h2 class="lab">What may they do with it?</h2>${mayForm(d.may ?? x.may, async (may) => { set({ may }); await did(() => patch(`/connections/${x.id}`, { may }), 'Saved.'); await cx.reload(); set({ may: undefined }) })}</section>${asks(cx, x)}` : html`<p class="asn">When creatures can use ${x.kindName} one day, you tick here who may.</p>`}</aside></div></div>`
+<aside class="cna">${x.usable ? html`<section><h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => has(cx, x, c), (c, on) => give(cx, x, c, on), (c) => word(cx, x, c))}</section><section><h2 class="lab">What may they do with it?</h2>${mayForm(d.may ?? x.may, async (may) => { set({ may }); await did(() => patch(`/connections/${x.id}`, { may }), 'Saved.'); await cx.reload(); set({ may: undefined }) })}</section>${asks(cx, x)}` : html`<p class="asn">When creatures can use ${x.kindName} one day, you tick here who may.</p>`}</aside>${x.usable ? html`<div class="cnex">${moneyPart(cx, x)}${madePart(cx, x)}</div>` : ''}</div></div>`
 }
 
 const isNew = (cx) => cx.sub[0] === 'new' || cx.sub[0] === 'kind'
@@ -105,8 +106,9 @@ export default {
   css: true, every: 30_000,
   async load(cx) {
     menuFor('connection', (el) => { const x = cx.data?.connections?.find((y) => y.id === el.dataset.id); return x ? { title: x.name, items: items(cx, x) } : null })
-    const [l, k] = await Promise.all([get('/connections', cx.signal), get('/connection-kinds', cx.signal)])
-    return { ...l, kinds: k.kinds }
+    const one = cx.sub[0] && !isNew(cx) ? cx.sub[0] : null
+    const [l, k, uses] = await Promise.all([get('/connections', cx.signal), get('/connection-kinds', cx.signal), one ? usesOf(one, cx.signal) : undefined])
+    return { ...l, kinds: k.kinds, uses }
   },
   view(cx) {
     if (cx.sub[0] === 'new') return cx.sub[1] ? newForm(cx) : chooseKind(cx)
