@@ -281,6 +281,7 @@ test('who is good at something: everyone with a word for it, the best first, wit
   assert.deepEqual(goodAt('SQL', [one(1, { knows: ['a sql join'] }), one(2, { knows: ['squalls'] })])!.map((g) => g.id), [1], 'short words count')
   assert.deepEqual(goodAt('HR', [one(1, { knows: ['HR writes the offers'] })])!.map((g) => g.id), [1])
   assert.deepEqual(goodAt('taxes', [one(1, { knows: ['a tax is due'] })])!.map((g) => g.id), [1])
+  assert.equal(goodAt('sea', [one(1, { knows: ['The sea is wide.'] })])![0]!.why[0]!.text, 'On its mind: “The sea is wide.”')
   assert.deepEqual(goodAt('chess', all), [])
   assert.equal(goodAt('who is the best?', all), null)
   assert.equal(goodAt('contracts', [one(1, { knows: ['contracts'], open: 2 }), one(2, { knows: ['contracts'] })])![0]!.id, 2, 'between equals, whoever is free')
