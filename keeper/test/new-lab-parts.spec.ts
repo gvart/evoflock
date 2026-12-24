@@ -7,12 +7,12 @@ test.afterAll(async () => { await house.close() })
 
 for (const width of [1440, 960, 390, 320]) test(`the lab leads to its five parts, ${width} px wide`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 })
-  await page.goto(`${house.base}/new/#/lab`)
+  await page.goto(`${house.base}/#/lab`)
   await page.getByLabel('Password').fill(DEMO_PASSWORD)
   await page.keyboard.press('Enter')
   await page.locator('#page h1').waitFor()
   await page.evaluate(async () => {
-    const at = (p: string) => import(`/new/${p}` as string)
+    const at = (p: string) => import(`/${p}` as string)
     const [{ labPage, glass }, { draw, html }, { house }] = await Promise.all([at('pages/lab-parts.js'), at('lib/view.js'), at('lib/house.js')])
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'pages/lab-parts.css'
     await new Promise((r) => { css.onload = r; document.head.append(css) })

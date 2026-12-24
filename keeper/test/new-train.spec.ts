@@ -126,7 +126,7 @@ test('how long it takes is said before, and it can wait for the night', async ({
   l.answer = () => null
   await page.getByRole('button', { name: 'Begin now' }).click()
   await expect.poll(() => l.sent.at(-1)).toEqual({ method: 'POST', path: '/000000000006/more', body: { start: true } })
-  await page.goto(`${house.base}/new/#/train`)
+  await page.goto(`${house.base}/#/train`)
   await expect(page.getByText(/Alba will practise on/).last()).toBeVisible()
   expect(wrong).toEqual([])
 })

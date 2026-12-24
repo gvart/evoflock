@@ -48,7 +48,7 @@ test('a role is made, changed, stopped and taken away', async ({ page }) => {
 test('what is typed stays when the page asks again', async ({ page }) => {
   await enter(house, page, '#/roles/new')
   await page.getByLabel('What it is there for').fill('Keep the lights on.')
-  await page.evaluate(() => import('/new/lib/house.js' as string).then((m) => m.refresh()))
+  await page.evaluate(() => import('/lib/house.js' as string).then((m) => m.refresh()))
   await expect(page.getByLabel('What it is there for')).toHaveValue('Keep the lights on.')
 })
 
@@ -84,7 +84,7 @@ test('every tool the server has is in the form and has words in the log', async 
   await enter(house, page, '#/roles')
   const { tools } = await api(page, '/roles') as { tools: string[] }
   const words = await page.evaluate(async (l) => {
-    const m = await import('/new/pages/roles-words.js' as string)
+    const m = await import('/pages/roles-words.js' as string)
     return { form: m.PARTS.flat().flatMap((p: [string, string[]]) => p[1]), told: l.flatMap((tool) => ['done', 'waiting'].map((state) => m.sentence({ tool, state, target: ['computer', 'board', 'born'].includes(tool) ? null : { id: 2, name: 'Moss' }, named: 'the attic', percent: -20 }))) }
   }, tools)
   expect([...words.form].sort()).toEqual([...tools].sort())

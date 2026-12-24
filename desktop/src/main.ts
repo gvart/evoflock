@@ -337,7 +337,7 @@ const fromOwnPage = (e: IpcMainInvokeEvent): boolean => { const f = e.senderFram
 /** Only the page itself, in the main window: no frame in it, and nothing else the observatory serves, such as a creature's file. */
 function fromPage(e: IpcMainInvokeEvent): boolean {
   const f = e.senderFrame
-  return !!f && !f.parent && e.sender === main?.webContents && f.origin === settings.now.origin && /^\/(?:new\/)?(?:index\.html)?$/.test(new URL(f.url).pathname)
+  return !!f && !f.parent && e.sender === main?.webContents && f.origin === settings.now.origin && /^\/(?:index\.html)?$/.test(new URL(f.url).pathname)
 }
 function answer(calls: Record<string, (arg: unknown) => unknown>, allowed: boolean, name: unknown, arg: unknown): unknown {
   if (!allowed) throw new Error('refused')

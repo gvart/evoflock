@@ -12,7 +12,7 @@ async function enter(page: Page, hash = '#/talk', o: { theme?: string; width?: n
   const wrong: string[] = []
   await page.setViewportSize({ width: o.width ?? 1440, height: o.height ?? 900 })
   await page.addInitScript(([theme]) => { if (theme) localStorage.setItem('theme', theme) }, [o.theme])
-  await page.goto(`${house.base}/new/${hash}`)
+  await page.goto(`${house.base}/${hash}`)
   await page.getByLabel('Password').waitFor()
   page.on('pageerror', (e) => wrong.push(String(e)))
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) wrong.push(m.text()) })
@@ -26,7 +26,7 @@ const api = <T = { id: number }>(page: Page, method: string, path: string, body?
 async function room(page: Page, texts: string[] = [], name = `Room ${++rooms}`): Promise<{ id: number; name: string; said: number[] }> {
   const { room: r } = await api<{ room: { id: number } }>(page, 'POST', '/chat/rooms', { name, members: [1, 2, 3] }), said: number[] = []
   for (const text of texts) said.push((await api(page, 'POST', `/chat/rooms/${r.id}/messages`, { text })).id)
-  await page.evaluate(() => import('/new/lib/chat.js' as string).then((m) => m.loadChat()))
+  await page.evaluate(() => import('/lib/chat.js' as string).then((m) => m.loadChat()))
   await page.evaluate((id) => { location.hash = `#/talk/${id}` }, r.id)
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
   return { id: r.id, name, said }
@@ -250,7 +250,7 @@ test('the small chat has faces and commands, and shares what you began to write 
   const wrong = await enter(page), r = await room(page)
   v.say(2, r.id, 'I am here.')
   await page.evaluate(() => { location.hash = '#/c/2' })
-  await page.evaluate(() => import('/new/lib/chat.js' as string).then((m) => m.loadChat())) // its head comes with the next look at the rooms, within 6 seconds
+  await page.evaluate(() => import('/lib/chat.js' as string).then((m) => m.loadChat())) // its head comes with the next look at the rooms, within 6 seconds
   await page.getByRole('button', { name: `Talk to ${r.name}` }).click()
   const small = page.getByLabel('Your words')
   await expect(page.getByRole('log')).toContainText('I am here.')
@@ -269,7 +269,7 @@ test('the small chat has faces and commands, and shares what you began to write 
 test('when the words don’t come, it says so and tries again', async ({ page }) => {
   await enter(page)
   const { room: r } = await api<{ room: { id: number } }>(page, 'POST', '/chat/rooms', { name: 'Fog', members: [1, 2] })
-  await page.evaluate(() => import('/new/lib/chat.js' as string).then((m) => m.loadChat()))
+  await page.evaluate(() => import('/lib/chat.js' as string).then((m) => m.loadChat()))
   await page.route(`**/chat/rooms/${r.id}/messages*`, (x) => x.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"It broke."}' }))
   await page.evaluate((id) => { location.hash = `#/talk/${id}` }, r.id)
   await expect(page.getByRole('alert')).toContainText('It broke.')

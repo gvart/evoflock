@@ -71,3 +71,14 @@ test('it fits every window', async ({ page }) => {
   await page.getByText('Its note to itself').waitFor()
   await fits(page)
 })
+
+test('the screen of the last wake is shown with it, where there is one', async ({ page }) => {
+  let ended = 0, id = 0
+  await page.route('**/api/c/1/now', async (r) => { const response = await r.fetch(); await (response.ok() ? r.fulfill({ response, json: { ...await response.json(), shot: { at: ended + 4000 } } }) : r.fulfill({ response })) })
+  await page.route('**/api/c/1/week', async (r) => { const response = await r.fetch(); if (response.ok()) { const last = (await response.json()).wakes.filter((w: { endedAt: number | null }) => w.endedAt).sort((a: { endedAt: number }, b: { endedAt: number }) => b.endedAt - a.endedAt)[0]; ended = last.endedAt; id = last.id } await r.fulfill({ response }) })
+  await page.route('**/shot/latest?**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"/>' }))
+  await enter(page, s.house.base, '#/c/1/wake')
+  await expect.poll(() => id).toBeGreaterThan(0)
+  await go(page, `#/c/1/wake/${id}`)
+  await expect(page.getByRole('img', { name: /^The screen of Alba at/ })).toBeVisible({ timeout: 15_000 })
+})

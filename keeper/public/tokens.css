@@ -1,105 +1,120 @@
-/* Tokens copied verbatim from docs/design/observatory/observatory-tokens.css (token blocks only),
-   except body.dim, which is limited to the dark theme. */
-
-
-:root,
-[data-theme="dark"] {
-  /* Grounds */
-  --bg: #0C0F14;          /* night */
-  --surface: #141921;     /* cards, panels */
-  --raised: #1B222C;      /* speech bubble, selected rows, dial track */
-  --line: #1E2630;        /* hairlines */
-  --nav: #10141A;         /* phone tab bar */
-  --rail: #0F1318;        /* desktop left rail */
-
-  /* Text (all ≥ 4.5:1 on --bg and --surface) */
-  --t1: #F5F2EA;
-  --t2: #C5CACD;
-  --t3: #98A1A8;          /* smallest allowed text colour, ~6:1 */
-
-  /* One brand accent = Wren's activity (wakes, energy, links, focus) */
-  --acc: #7FD8FF;
-  --acc-ink: #0C0F14;     /* text on --acc */
-  --acc-muted: #2F5D73;   /* unselected schedule parts */
-
-  /* Sleep */
-  --sleep: #3F4C82;       /* long-sleep arc */
-  --sleep-hi: #8E8CF0;    /* long sleep in progress */
-  --night: #C4A8FF;       /* night-hours band label */
-
-  /* Status — never reused for mood, always paired with icon + word */
-  --ok: #7BD88F;    --ok-bg: #16301F;
-  --warn: #FFB547;  --warn-bg: #2A2112;
-  --danger: #FF6E6E; --danger-bg: #2A1416;
-
-  /* Dial */
-  --track: #1B222C;
-  --tick: #4A5562;
-  --star: #F5F2EA;
-  --star-op: .45;
-
-  /* Mood tints — creature + its glow ONLY */
-  --mood-pleasant-lively: #FF9ECF;   /* curious, playful */
-  --mood-pleasant-calm:   #C4A8FF;   /* content, asleep */
-  --mood-unpleasant-calm: #8FA0C0;   /* low */
-  --mood-unpleasant-lively: #D6AE9A; /* restless */
-  --mood-unknown: #7C868C;           /* brain unreadable, stopped, paused */
-
-  /* Type — system fonts only, nothing loaded from the network */
-  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-voice: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-
-  --fs-hero: 52px;   /* desktop "Wren is awake" */
-  --fs-title: 30px;  /* verdict, phone headline */
-  --fs-h2: 21px;
-  --fs-body: 17px;
-  --fs-small: 14px;  /* nothing smaller than this for text */
-  --fs-voice: 21px;  /* its words, phone; 28px desktop */
-
-  /* Space, radius, size */
-  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
-  --r-sm: 12px; --r-md: 16px; --r-lg: 22px; --r-xl: 28px; --r-pill: 999px;
-  --tap: 44px;       /* minimum touch target */
-  --btn-h: 48px;
-
-  /* Motion */
-  --breathe: 4s;     /* bob */
-  --wobble: 7s;      /* outline morph */
-  --blink: 5s;
-}
-
-/* While Wren sleeps the whole app dims a little and the stars come out. */
-[data-theme="dark"] body.dim, :root:not([data-theme="light"]) body.dim {
-  --bg: #07090D;
-  --surface: #10141A;
-  --raised: #161C24;
-  --nav: #0A0D11;
-  --star-op: .95;
-}
-
-[data-theme="light"] {
-  --bg: #F4F1EA;  --surface: #FFFFFF;  --raised: #E9E4D8;  --line: #DDD6C8;
-  --nav: #EFEBE2; --rail: #EAE5DA;
-  --t1: #1A1D22;  --t2: #474D55;  --t3: #5F666E;
-  --acc: #076C9A; --acc-ink: #FFFFFF; --acc-muted: #9CC3D6;
-  --sleep: #9AA3D9; --sleep-hi: #5B5FC7; --night: #6B55B8;
-  --ok: #1F7A3A;  --ok-bg: #DDF0E1;
-  --warn: #8A5A00; --warn-bg: #F7E7C6;
-  --danger: #B3261E; --danger-bg: #F8DEDB;
-  --track: #E3DDCF; --tick: #A8A196; --star: #1A1D22; --star-op: 0;
-}
-
-
-/* ---------- Additions for this build (not in the handoff file) ---------- */
+/* The colours, dark and light. Values from the design handoff (Night landscape), section 2. */
 :root, [data-theme="dark"] {
   color-scheme: dark;
-  --raised-2: #222A35; --edge: #2F3945; --acc-hi: #B5E9FF;
-  --ink: #1A1220; --shadow: rgba(0, 0, 0, .35);
-  --mood-gone: #8E8A9E; /* section 0: a creature whose life is over: grey, still, eyes shut */
+  --bg: #0C0F14;
+  --surface: #141921;
+  --raised: #1B222C;
+  --raised-2: #232C37;
+  --press: #2A3340;
+  --line: #1E2630;
+  --edge: #333D49;
+  --edge-hi: #5A6673;
+  --check: #7C8792;
+  --field: #0F1318;
+  --quiet: #10151C;
+  --nav: #10141A;
+  --t1: #F5F2EA;
+  --t2: #C5CACD;
+  --t3: #98A1A8;
+  --t2-hi: #D3D6DA;
+  --sky-t: #E4E1DA;
+  --acc: #7FD8FF;
+  --acc-hi: #A6E4FF;
+  --link-hi: #B5E9FF;
+  --ok: #7BD88F;
+  --warn: #FFB547;
+  --danger: #FF6E6E;
+  --violet: #C4A8FF;
+  --acc-past: #4E8CA8;
+  --liquid: #1D5F78;
+  --react: #1D3A48;
+  --acc-bg: #12394A;
+  --scan-body: #0A2A3A;
+  --scan-glass: #0B1A24;
+  --scan-on: #1B5468;
+  --sleep-hi: #6F7FC8;
+  --sky-1: #0E1330;
+  --sky-1b: #151939;
+  --sky-2: #2B2950;
+  --sky-3: #5A3D5E;
+  --sky-4: #7A4A58;
+  --hill-1: #2A2342;
+  --hill-2: #171629;
+  --star: #F5F2EB;
+  --mood-a: #FF9ED0;
+  --mood-b: #E3B879;
+  --mood-c: #A9B8FE;
+  --danger-bg: #2A1416;
+  --danger-field: #1A0D0E;
+  --danger-line: #5B2F32;
+  --danger-t: #E9C9C9;
+  --warn-bg: #2A2112;
+  /* what an hour of its day is for */
+  --day-sleep: #8B98E0;
+  --day-rest: #8FD9C4;
+  --day-work: #7FD8FE;
+  --day-any: #5A6673;
+  --slept: #4C5A9C;
 }
 [data-theme="light"] {
   color-scheme: light;
-  --raised-2: #E3DDCF; --edge: #C9C1B2; --acc-hi: #05557A; --shadow: rgba(60, 50, 30, .12);
-  --ok: #1A6B32; /* the handoff's #1F7A3A is 4.2:1 on --raised; this keeps 4.5:1 */
+  --bg: #F7F6F2;
+  --surface: #FFFFFF;
+  --raised: #E9E7E0;
+  --raised-2: #E2E0D8;
+  --press: #DAD8CF;
+  --line: #DEDCD4;
+  --edge: #B9B8B0;
+  --edge-hi: #8B8F8E;
+  --check: #767D80;
+  --field: #FFFFFF;
+  --quiet: #F1EFE9;
+  --nav: #FFFFFF;
+  --t1: #14181C;
+  --t2: #3B4349;
+  --t3: #525A61;
+  --t2-hi: #2E363C;
+  --sky-t: #22292E;
+  --acc: #085C82;
+  --acc-hi: #0C557A;
+  --link-hi: #084E70;
+  --ok: #1E7038;
+  --warn: #8A5200;
+  --danger: #B3261E;
+  --violet: #6B46C1;
+  --acc-past: #5B94AE;
+  --liquid: #BFE0EF;
+  --react: #D3E8F1;
+  --acc-bg: #C4E0EB;
+  --scan-body: #DDEEF5;
+  --scan-glass: #EAF3F6;
+  --scan-on: #9CCADB;
+  --sleep-hi: #4C5A9C;
+  --sky-1: #B9D3E8;
+  --sky-1b: #CFE0EC;
+  --sky-2: #DCE4EE;
+  --sky-3: #F2DCD5;
+  --sky-4: #F7D5BE;
+  --hill-1: #C3D1BE;
+  --hill-2: #B2C5AF;
+  --star: #FFFFFF;
+  --mood-a: #A62E6C;
+  --mood-b: #7A5410;
+  --mood-c: #4453A8;
+  --danger-bg: #FBE9E7;
+  --danger-field: #FFFFFF;
+  --danger-line: #D9A29D;
+  --danger-t: #6B2A26;
+  --warn-bg: #FBF0DC;
+  --day-sleep: #5C69B8;
+  --day-rest: #2F8A74;
+  --day-work: #1C7FA8;
+  --day-any: #8B8F8E;
+  --slept: #8C98CF;
 }
+/* a line that was added, in Files */
+:root { --add-bg: #12261A }
+[data-theme="light"] { --add-bg: #E3F2E5 }
+/* an hour that can be painted: the same in dark and light, with dark ink on the bright ones */
+:root { --slot-sleep: #8B98E0; --slot-rest: #8FD9C4; --slot-work: #7FD8FE; --slot-any: #2A3340; --slot-ink: #0C0F13; --slot-any-ink: #F5F2EA }
+[data-theme="light"] { --slot-any: #DAD8CF; --slot-any-ink: #14181C }

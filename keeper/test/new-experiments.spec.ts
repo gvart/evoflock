@@ -92,7 +92,7 @@ test('stopped early, or not compared: it says so and does not guess', async ({ p
   const t = await tries(page, { list: [lisbon({ state: 'stopped', rounds: 1 }), lisbon({ id: 3, state: 'failed', why: 'The two results could not be compared: no answer.' })] }), wrong = await enter(page, house, '#/experiments/1'), p = page.locator('#page')
   await expect(p.getByRole('heading', { level: 2 })).toHaveText('Too early to say')
   await expect(p.getByText('Do it this way for real')).toHaveCount(0)
-  await page.goto(`${house.base}/new/#/experiments/3`)
+  await page.goto(`${house.base}/#/experiments/3`)
   await p.getByRole('button', { name: 'Compare them again' }).click()
   await expect.poll(() => t.sent.at(-1)?.path).toBe('/3/compare')
   expect(wrong).toEqual([])
@@ -101,7 +101,7 @@ test('stopped early, or not compared: it says so and does not guess', async ({ p
 test('the house’s own answers are enough to draw both forms', async ({ page }) => {
   const wrong = await enter(page, house, '#/experiments'), p = page.locator('#page')
   await sees(page, 'Nothing yet. What comes out of an experiment is kept here.')
-  await page.goto(`${house.base}/new/#/village`)
+  await page.goto(`${house.base}/#/village`)
   await expect(p.getByRole('heading', { name: 'Do they share when there isn’t enough?' })).toBeVisible()
   await expect(p.getByRole('button', { name: 'Alba', exact: true })).toHaveAttribute('aria-pressed', 'true')
   expect(wrong).toEqual([])

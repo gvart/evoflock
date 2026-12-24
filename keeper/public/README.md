@@ -1,6 +1,6 @@
-# The new look
+# The pages of the observatory
 
-The app under `/new/`. The old one stays at `/` until every page has moved; the last piece switches the address over. Plain
+Plain
 HTML, CSS and JavaScript modules: no build step, no library, nothing from the internet.
 
 Wren is for orchestrating agents and for breeding better ones. Pages put these two first; that the creatures live lives of their own is how it works.
@@ -8,7 +8,7 @@ Wren is for orchestrating agents and for breeding better ones. Pages put these t
 ## See it
 
 `PORT=8099 SIZE=3 npm run demo` in `keeper/` starts a house of three (up to twelve) with the real addresses behind it; the password is
-`pw`. Open `/new/`. Files are read at every load, so a change needs only a reload.
+`pw`. Files are read at every load, so a change needs only a reload.
 
 ## Build a page
 
