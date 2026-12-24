@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type { Owner } from './creature-fs.ts'
 import { Invalid } from './settings.ts'
+import type { Memory } from './version-list.ts'
 
 /** A creature can write its own brain.db, and put there what never answers. So it is opened only as the creature, in a
  *  process of its own beside the helper, for a time that fits its size. */
@@ -30,12 +31,56 @@ const CLOSE_MS = 5 * 60_000 // an end waits for this one
 // The copy lies beside the brain, where the creature may write; it is unlinked before it is sent.
 const SCRIPT = `
 const fs = require('fs'), { pathToFileURL } = require('url'), { DatabaseSync } = require('node:sqlite');
-const [op, brain] = process.argv.slice(1), copy = brain + '-copy';
+const [op, brain, asked] = process.argv.slice(1), copy = brain + '-copy';
 const checked = () => {
   const db = new DatabaseSync(copy, { readOnly: true });
   const rows = db.prepare('PRAGMA integrity_check').all();
   db.close();
   if (rows.length !== 1 || rows[0].integrity_check !== 'ok') throw new Error('${NOT_WHOLE}');
+};
+const has = (db, t) => db.prepare('SELECT 1 FROM sqlite_schema WHERE name = ?').get(t) !== undefined;
+// Takes memories out of the brain in \`file\`, with all that repeats them or points to them; false when it has none of them.
+const forget = (file, list) => {
+  const db = new DatabaseSync(file, { timeout: 5000, enableForeignKeyConstraints: false });
+  const find = db.prepare('SELECT text FROM nodes WHERE id = ? AND created_at = ?');
+  if (!list.some((m) => find.get(m.id, m.made))) { db.close(); return false }
+  db.exec('PRAGMA journal_mode = MEMORY; PRAGMA secure_delete = ON; BEGIN');
+  for (const { id, made } of list) {
+    const n = find.get(id, made);
+    if (!n) continue;
+    const texts = new Set([n.text]);
+    if (has(db, 'revisions')) {
+      for (const r of db.prepare('SELECT before, after FROM revisions WHERE node_id = ?').all(id)) texts.add(r.before).add(r.after);
+      db.prepare('DELETE FROM revisions WHERE node_id = ?').run(id);
+    }
+    for (const [t, ...cols] of [['links', 'from_node', 'to_node'], ['derived_from', 'node_id', 'from_node'], ['wake_uses', 'node_id']])
+      if (has(db, t)) for (const c of cols) db.prepare('DELETE FROM ' + t + ' WHERE ' + c + ' = ?').run(id);
+    // the next memory may get this number: nothing may say of it what was true of this one
+    if (has(db, 'changes')) {
+      db.prepare("DELETE FROM changes WHERE subject = 'node' AND subject_id = ?").run(String(id));
+      db.prepare("DELETE FROM changes WHERE subject = 'link' AND (subject_id LIKE ? OR subject_id LIKE ?)").run(id + '-%', '%-' + id);
+      for (const c of db.prepare('SELECT id, detail FROM changes WHERE detail IS NOT NULL').all()) {
+        let d; try { d = JSON.parse(c.detail) } catch { continue }
+        if (!d || typeof d !== 'object') continue;
+        const was = JSON.stringify(d);
+        if (d.into === id) delete d.into;
+        if (Array.isArray(d.from)) d.from = d.from.filter((x) => x !== id);
+        if (JSON.stringify(d) !== was) db.prepare('UPDATE changes SET detail = ? WHERE id = ?').run(JSON.stringify(d), c.id);
+      }
+    }
+    // the note at the end of a wake is what the memory of that wake is made from, word for word
+    for (const t of texts) if (String(t).trim() !== '') {
+      db.prepare('UPDATE wakes SET note = NULL WHERE trim(note, char(32, 9, 10, 13)) = trim(?, char(32, 9, 10, 13))').run(t);
+      if (has(db, 'sleeps')) db.prepare('UPDATE sleeps SET output = replace(output, ?, ?) WHERE output IS NOT NULL').run(JSON.stringify(t), '""');
+    }
+    db.prepare('DELETE FROM nodes WHERE id = ?').run(id);
+  }
+  // deleting leaves the words in the search table's older parts: it is made anew
+  if (has(db, 'nodes_fts')) db.exec("INSERT INTO nodes_fts(nodes_fts) VALUES ('rebuild')");
+  db.exec('COMMIT; VACUUM');
+  if (list.some((m) => find.get(m.id, m.made))) throw new Error('the memory is still there');
+  db.close();
+  return true;
 };
 if (op === 'name') {
   const row = new DatabaseSync(brain, { readOnly: true, timeout: 1000 }).prepare("SELECT value FROM state WHERE key = 'name'").get();
@@ -54,6 +99,27 @@ if (op === 'name') {
 } else if (op === 'check') {
   for (const f of [copy, copy + '-journal']) fs.rmSync(f, { force: true });
   process.stdin.pipe(fs.createWriteStream(copy)).on('finish', () => { checked(); fs.unlinkSync(copy) });
+} else if (op === 'has') {
+  const { id, made } = JSON.parse(asked), db = new DatabaseSync(brain, { readOnly: true, timeout: 1000 });
+  const ids = (sql) => (has(db, 'derived_from') ? db.prepare(sql).all(id).map((r) => r.id) : []);
+  const here = db.prepare('SELECT 1 FROM nodes WHERE id = ? AND created_at = ?').get(id, made) !== undefined;
+  process.stdout.write(JSON.stringify({ here, grew: here ? ids('SELECT node_id AS id FROM derived_from WHERE from_node = ? ORDER BY id LIMIT 20') : [], from: here ? ids('SELECT from_node AS id FROM derived_from WHERE node_id = ? ORDER BY id LIMIT 20') : [] }));
+} else if (op === 'forget') {
+  for (const f of [copy, copy + '-journal']) fs.rmSync(f, { force: true });
+  process.stdin.pipe(fs.createWriteStream(copy)).on('finish', () => {
+    const changed = forget(copy, JSON.parse(asked));
+    if (changed) checked();
+    const fd = fs.openSync(copy, 'r');
+    fs.unlinkSync(copy);
+    // nothing is sent when nothing changed
+    if (changed) fs.createReadStream(null, { fd }).pipe(process.stdout);
+  });
+} else if (op === 'forget-old') {
+  const dir = require('path').join(require('path').dirname(brain), 'backups');
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (/^pre-migration-\\d+\\.db$/.test(f)) {
+    fs.copyFileSync(dir + '/' + f, copy);
+    if (forget(copy, JSON.parse(asked))) { checked(); fs.renameSync(copy, dir + '/' + f) } else fs.unlinkSync(copy);
+  }
 } else if (op === 'close') {
   const db = new DatabaseSync(brain, { timeout: 5000 });
   // this fails at once while anyone has it open
@@ -80,16 +146,16 @@ export function brainState(brain: string): 'file' | 'missing' {
 }
 
 /** Runs one op as the creature. What it writes is returned, or saved in the file `to`; `from` is an open file it reads. */
-async function ask(owner: Owner, brain: string, op: 'name' | 'copy' | 'check' | 'close', ms: number, o: { from?: number; to?: string } = {}): Promise<string> {
-  if (op !== 'check' && brainState(brain) === 'missing') throw new Invalid('brain.db does not exist')
+async function ask(owner: Owner, brain: string, op: 'name' | 'copy' | 'check' | 'close' | 'has' | 'forget' | 'forget-old', ms: number, o: { from?: number; to?: string; list?: Memory | Memory[] } = {}): Promise<string> {
+  if (op !== 'check' && op !== 'forget' && brainState(brain) === 'missing') throw new Invalid('brain.db does not exist')
   // what it takes on the disk: the size of a file can be any number
   const size = o.from === undefined ? [brain, `${brain}-wal`].reduce((n, f) => n + (lstatSync(f, { throwIfNoEntry: false })?.blocks ?? 0) * 512, 0) : fstatSync(o.from).size
-  const end = op === 'copy' || op === 'check' ? endSignal(brain) : null
+  const end = op === 'name' || op === 'close' || op === 'has' ? null : endSignal(brain)
   end?.throwIfAborted()
   const late = AbortSignal.timeout(op === 'name' ? ms : timeFor(size, ms, op === 'close' ? CLOSE_MS : undefined))
   const signal = end ? AbortSignal.any([late, end]) : late
   // only SIGKILL ends a process that the creature has paused
-  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '-e', SCRIPT, op, brain], {
+  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '-e', SCRIPT, op, brain, ...(o.list ? [JSON.stringify(o.list)] : [])], {
     uid: owner.uid, gid: owner.gid, cwd: '/', env: { PATH: '/usr/local/bin:/usr/bin:/bin' }, stdio: [o.from ?? 'ignore', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL',
   })
   // a whole copy is never much larger than the brain; one whose pages lead in circles would fill the disk
@@ -112,7 +178,7 @@ async function ask(owner: Owner, brain: string, op: 'name' | 'copy' | 'check' | 
     return said
   } catch (err) {
     p.kill('SIGKILL')
-    if (op !== 'name') for (const f of ['-copy', '-copy-journal']) try { rmSync(brain + f, { force: true }) } catch { /* not a file: not ours */ }
+    if (op !== 'name' && op !== 'has') for (const f of ['-copy', '-copy-journal']) try { rmSync(brain + f, { force: true }) } catch { /* not a file: not ours */ }
     if (o.to !== undefined) rmSync(o.to, { force: true })
     end?.throwIfAborted()
     if (large) throw new Invalid(TOO_LARGE)
@@ -136,6 +202,13 @@ export const cleanName = (v: unknown): string | null => {
 export const copyBrain = async (owner: Owner, brain: string, to: string, ms = 45_000): Promise<void> => { await ask(owner, brain, 'copy', ms, { to }) }
 /** Throws unless the open file `from`, a copy of a brain, is whole. It is checked beside `brain`, which is not touched. */
 export const checkCopy = async (owner: Owner, brain: string, from: number, ms = 45_000): Promise<void> => { await ask(owner, brain, 'check', ms, { from }) }
+/** Whether the brain has this memory, and which others came from it (`grew`) or it came from (`from`): they may say the same. */
+export const hasMemory = async (owner: Owner, brain: string, m: Memory, ms = 10_000): Promise<{ here: boolean; grew: number[]; from: number[] }> => JSON.parse(await ask(owner, brain, 'has', ms, { list: m }))
+/** Saves the open file `from`, a copy of a brain, without these memories at `to`, whole and checked. `to` is empty when it had
+ *  none of them. It is done beside `brain`, which is not touched. */
+export const forgetIn = async (owner: Owner, brain: string, from: number, to: string, list: Memory[], ms = 60_000): Promise<void> => { await ask(owner, brain, 'forget', ms, { from, to, list }) }
+/** Takes them out of the copies that the engine made beside its brain before its tables changed. */
+export const forgetInOld = async (owner: Owner, brain: string, list: Memory[], ms = 60_000): Promise<void> => { await ask(owner, brain, 'forget-old', ms, { list }) }
 /** Makes the brain one file that reads without a write-ahead log beside it. Throws unless all that Lives reads of it answers,
  *  and a StillOpen when somebody has had it open for 10 seconds. */
 export const closeBrain = async (owner: Owner, brain: string, ms = 20_000): Promise<void> => { await ask(owner, brain, 'close', ms) }
