@@ -857,6 +857,8 @@ export function makeSteward(o: StewardOptions) {
     /** Every minute: energy a role gave for a day that is over is taken back. */
     /** Every few seconds: the experiment that runs goes on. */
     stepExperiments: async (): Promise<void> => { if (anyExperiments()) await experiments().tick() },
+    /** Every half minute: a practice that is planned begins when its time has come. */
+    stepTrials: async (): Promise<void> => { if (existsSync(trialsFile)) await trials().tick() },
     settleRoles: async (): Promise<void> => { if (anyRoles()) await roles().settle() },
     /** What waited for the end of a wake or sleep is done for each creature that is asleep now: a token and the restart it
      *  needs, and the end of its earlier model. At the helper's start, every creature gets its mind.json again, and one
