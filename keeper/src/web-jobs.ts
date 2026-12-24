@@ -61,6 +61,18 @@ export function jobRoutes(c: JobContext) {
     return { run: w.run, said: w.said, seen: plainSteps(lines), wakes, whole }
   }
 
+  /** Does it and keeps that in the log. */
+  function logged(word: string, id: number | null, fn: () => JobView | { id: number }): JobView | { id: number } {
+    try {
+      const job = fn()
+      if (word !== 'seen') c.log({ do: `job-${word}`, ok: true, job: job.id, ...('who' in job ? { creature: job.who.id } : {}) })
+      return job
+    } catch (err) {
+      if (err instanceof No) c.log({ do: `job-${word}`, ok: false, ...(id === null ? {} : { job: id }), error: err.message })
+      throw err
+    }
+  }
+
   type Does = [string, (b: Record<string, unknown>) => JobView | { id: number }]
   async function answer(req: IncomingMessage, at: string, q: URLSearchParams): Promise<unknown> {
     const method = req.method ?? 'GET', all = jobs()
@@ -87,14 +99,7 @@ export function jobRoutes(c: JobContext) {
     const d = does()
     if (!d) throw new No('not found', 404)
     const b = method === 'DELETE' ? {} : await body()
-    try {
-      const job = d[1](b)
-      if (d[0] !== 'seen') c.log({ do: `job-${d[0]}`, ok: true, job: job.id, ...('who' in job ? { creature: job.who.id } : {}) })
-      return { ok: true, job }
-    } catch (err) {
-      if (err instanceof No) c.log({ do: `job-${d[0]}`, ok: false, ...(jid ? { job: id } : {}), error: err.message })
-      throw err
-    }
+    return { ok: true, job: logged(d[0], jid ? id : null, () => d[1](b)) }
   }
 
   return {
@@ -107,6 +112,8 @@ export function jobRoutes(c: JobContext) {
     },
     /** What needs the owner, for a list of all such things. */
     waiting: (): JobWaiting[] => jobs().waiting(),
+    /** The owner's words to a question, or to why it can't be done. */
+    answer: (job: number, b: Record<string, unknown>) => logged('answer', job, () => jobs().answer(job, b)),
     /** The best few for something that more than one works on, the best first. */
     fits(text: string, many: number): Fit[] {
       const out: Fit[] = []

@@ -526,19 +526,44 @@ bred with it. The answers of that creature go, and training, check-ups, plans an
 
 These have addresses but no buttons yet.
 
-`GET /api/needs` is one list over all creatures, those of paired hosts too. It has a row for each that needs you, the most
+`GET /api/needs` is the one list of what needs you, over all creatures, those of paired hosts too. It has a row for each that needs you, the most
 urgent first, with the sentence to show, and `counts` for each reason:
 
 | Reason | When | Gone when |
 |---|---|---|
 | `failed` | it could not be born, its program has not run for 20 minutes, or its last wake ended in error | it wakes well, it is paused, or for 10 minutes after you told it to wake |
 | `odd` | something from Said vs did that can go on or run again, done while it slept and never told; or its record was changed | you call it fine. A changed record stays |
-| `asks` | it waits for a yes from you, for a call with a connection or for something its role wants to do | you answer, or after 7 days |
+| `asks` | something waits for your answer; see below. A call or an act of a role waits 7 days | you answer |
 | `spends` | since midnight it used 90% of its limit in money; or at least $1 and twice its usual day; or $5 where it has lived less than three days | it is paused, or gets a limit today |
 | `wrote` | a message you have not read | you read it |
 
+**One number for every page.** `count` says how many need you: the rows, and what is in `others`. `yes` says how many things
+wait for a yes or no. Use these on every page and in the menu, and don't count anew.
+
+**What waits for an answer** is in `waits` of the reason `asks`, the newest first. Each has an `id`, a sentence (`text`), and
+`answer`: how it is answered, at `POST /api/needs/<id>`.
+
+| `answer` | Send | What it is |
+|---|---|---|
+| `yes` | `{yes, why}` | `call`: a call over a connection, with all of it in `call`. `role`: an act of a role. `project`: a `plan` or a `result`; a no needs `why` (`needsWhy`). `training`: whether the real one keeps what its copy learned; without `why`. `body`: a change of its body, also without |
+| `words` | `{text}` | a `question` about a job or a step, with `options` to choose from; a job it can't do (`cannot`), a step it is stuck with (`stuck`) |
+| `done` | `{done: true, text}` | a step of a project that you do yourself (`yours`) |
+| `look` | | there is more to choose than fits here: a job whose creature is dead (`gone`), a project without money (`money`), something that stands still (`still`) |
+
+- `see` is the address with all of it: the plan, the result, the tasks of a training. Show those before a yes.
+- The answer brings `needs`, the whole list as it is after it, so every number falls at once. `null` means that it was
+  answered and the list could not be made: ask for it again.
+- An id says which question it was. If it was answered elsewhere, or the plan changed since you looked, the answer is 409,
+  with the list as it is now, and nothing is done.
+- `onlyNo`: this creature is kept as it is, so a training can only be thrown away.
+- `others` holds what waits for somebody without a row: whoever it was about is dead, or cannot be read.
+- What a creature on a paired host waits for is answered at the same address, with the host in its id.
+- A finished job, a finished part of a project and a finished experiment need no answer, so they are not in this list. The
+  first two are marked `fresh` where they are.
+
 `machine` is about the recording itself (a gap, the sensors, the mirror), said once and not for each creature. `unseen` names
-those that nobody could ask: a brain that cannot be read, a host that is away or has an older version. Say "nobody needs you"
+those that nobody could ask: a brain that cannot be read, a host that is away or has an older version. With `what` (`calls`,
+`asks`, `training`, `projects`, `jobs`) it is a kind of question that could not be asked for just now. Say "nobody needs you"
 only when it is empty too. What creatures on paired hosts wrote is in the list once their host is updated too.
 
 `POST /api/many` with `{"steps":[{"creature":2,"do":"pause"},{"creature":"h1:3","do":"at-most","day":1}]}` does something with

@@ -155,7 +155,17 @@ test('the person makes a project and puts one in charge: it wakes, plans, and th
   assert.deepEqual([asks.length, asks[0].creature.name, asks[0].work.kind], [1, 'Alba', 'plan'])
   const needs = await w.call('GET', '/needs')
   assert.ok(needs.creatures.find((c: any) => c.id === 1).reasons.some((r: any) => r.kind === 'asks' && /bird guide/.test(r.text)))
-  assert.equal((await w.call('POST', `/asks/${asks[0].id}`, { yes: true })).ok, true)
+  const [plan] = needs.creatures.find((c: any) => c.id === 1).reasons.find((r: any) => r.kind === 'asks').waits
+  assert.deepEqual([plan.from, plan.what, plan.answer, plan.needsWhy, plan.project.id, plan.see], ['project', 'plan', 'yes', true, id, `/api/team-projects/${id}`])
+  const step = (await w.call('GET', `/team-projects/${id}`)).project.steps[0]
+  await w.call('PATCH', `/team-projects/${id}/steps/${step.id}`, { about: 'Seven mornings, early' })
+  const old = await w.call('POST', `/needs/${plan.id}`, { yes: true })
+  assert.deepEqual([old.status, old.needs.yes], [409, 1], 'that plan was another one')
+  await w.call('PATCH', `/team-projects/${id}/steps/${step.id}`, { about: 'Seven mornings' })
+  const [now] = (await w.call('GET', '/needs')).creatures.find((c: any) => c.id === 1).reasons.find((r: any) => r.kind === 'asks').waits
+  assert.equal((await w.call('POST', `/needs/${now.id}`, { yes: false })).status, 400, 'a no says why')
+  const yes = await w.call('POST', `/needs/${now.id}`, { yes: true })
+  assert.deepEqual([yes.ok, yes.ask.state, yes.needs.yes], [true, 'done', 0], yes.error)
   const v = await w.call('GET', `/team-projects/${id}`)
   assert.deepEqual([v.project.state, v.project.steps.map((s: any) => [s.n, s.who.name, s.state, s.after])], ['running', [[1, 'Moss', 'ready', []], [2, 'Alba', 'ready', []], [3, 'Alba', 'waits', [1, 2]]]])
 })
@@ -267,7 +277,9 @@ test('a job for a team: the app chooses who, a plan with minutes, changed before
   const needs = await w.call('GET', '/needs')
   assert.ok(needs.creatures.some((c: any) => c.reasons.some((r: any) => /Sad or happy/.test(r.text))), JSON.stringify(needs.creatures))
   assert.ok(!(await w.call('GET', '/asks')).asks.some((a: any) => a.work?.kind === 'question'), 'a yes or no is no answer to it')
-  assert.equal((await w.call('POST', `${at}/steps/${s.id}/answer`, { text: 'Happy' })).ok, true)
+  const need = needs.creatures.flatMap((c: any) => c.reasons).flatMap((r: any) => r.waits ?? []).find((x: any) => x.what === 'question')
+  assert.deepEqual([need.answer, need.options, need.project.step.title], ['words', ['Sad', 'Happy'], 'Words'])
+  assert.equal((await w.call('POST', `/needs/${need.id}`, { text: 'Happy' })).ok, true)
   assert.match(await other.minute(async () => { await other.use('project_step', { do: 'hand_in', step: 1, text: 'Three verses' }) }), /You asked: "Sad or happy\?" Your person answered: "Happy"/)
   const part = (await w.call('GET', at)).project
   assert.deepEqual([part.fresh, part.steps[0].fresh, part.steps[0].result], [1, true, 'Three verses'])

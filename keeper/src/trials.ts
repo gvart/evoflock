@@ -66,7 +66,7 @@ export type Training = Omit<Of<'train'>, 'asked' | 'rounds' | 'tries' | 'fresh' 
   /** it is over, and nobody has said yet what stays */ waits: boolean
   now?: { doing: Doing; round: number; habits: string[]; right: number; tasks: Lamp[] } }
 type Of<K extends Run['kind']> = Extract<Run, { kind: K }>
-export type TrialAnswer = { runs?: { id: string; kind: Run['kind']; at: number; state: State; why?: string; title: string; spent: number; points?: number; /** training: how many of its tasks are right now, and were before */ right?: number; before?: number; of?: number; goal?: number; /** what it learned waits for a yes or no, for this creature */ waits?: true; creature?: number; step: Base['step'] }[]; tests?: (Named & { about: string; own: boolean; tasks: number })[]; test?: Test; run?: Run | Training }
+export type TrialAnswer = { runs?: { id: string; kind: Run['kind']; at: number; state: State; why?: string; title: string; spent: number; points?: number; /** training: how many of its tasks are right now, and were before */ right?: number; before?: number; of?: number; goal?: number; /** what it learned waits for a yes or no, for this creature */ waits?: true; creature?: number; /** training: what it practised */ test?: string; step: Base['step'] }[]; tests?: (Named & { about: string; own: boolean; tasks: number })[]; test?: Test; run?: Run | Training }
 export type TrialCommand = { do: 'trial-list' } | { do: 'trial-start'; kind: unknown } | { do: 'trial-get'; id: string; child?: number } | { do: 'trial-more'; id: string } | { do: 'trial-try'; id: string } | { do: 'trial-stop'; id: string } | { do: 'trial-drop'; id: string }
   | { do: 'trial-set'; id: string; off: unknown } | { do: 'trial-keep'; id: string } | { do: 'trial-throw'; id: string } | { do: 'trial-retest'; id: string } | { do: 'trial-fresh'; id: string } | { do: 'trial-file'; id: string; child: number; name?: unknown }
   | { do: 'trial-test-get'; id: string } | { do: 'trial-test-add'; test: unknown } | { do: 'trial-test-remove'; id: string }
@@ -673,11 +673,11 @@ export function makeTrials(file: string, o: TrialHost) {
     if (v.kind === 'breed') for (const k of v.kids) if (k.n !== n) for (const c of [...k.cells, ...(k.again ?? [])]) if (c) { c.said = []; delete c.why }
     return v
   }
-  function titleOf(r: Run): { title: string } & Partial<Record<'points' | 'right' | 'before' | 'of' | 'goal' | 'creature', number>> {
+  function titleOf(r: Run): { title: string; test?: string } & Partial<Record<'points' | 'right' | 'before' | 'of' | 'goal' | 'creature', number>> {
     const who = 'who' in r ? r.who.map((w) => w.name ?? 'Unnamed').join(', ') : ''
     switch (r.kind) {
       case 'test': return { title: `${who}: ${r.tests.map((t) => t.name).join(', ')}`.slice(0, 200) }
-      case 'train': { const c = measured(r), first = r.rounds[0]; return { title: `${who}: ${r.tests[0]!.name}`, creature: r.of[0]!, goal: r.goal, of: r.asked.length, ...(c ? { points: c.points, right: rightOf(c.scores) } : {}), ...(first ? { before: rightOf(first.scores) } : {}) } }
+      case 'train': { const c = measured(r), first = r.rounds[0]; return { title: `${who}: ${r.tests[0]!.name}`, test: r.tests[0]!.name, creature: r.of[0]!, goal: r.goal, of: r.asked.length, ...(c ? { points: c.points, right: rightOf(c.scores) } : {}), ...(first ? { before: rightOf(first.scores) } : {}) } }
       case 'check': return { title: who }
       case 'write': return { title: r.wish.slice(0, 200) }
       default: { const best = r.kind === 'breed' ? ranked(r)[0]?.points : null; return { title: r.goal.slice(0, 200), ...(best ? { points: best } : {}) } }
