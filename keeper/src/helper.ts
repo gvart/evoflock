@@ -16,11 +16,14 @@ import type { CentralFor } from './central-accounts.ts'
 import { parcel, type Parcel } from './parcel.ts'
 import { answer, parseBody, type BodyCommand } from './evolution.ts'
 import type { ConnectionAnswer } from './connections.ts'
-import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersion, type VersionCommand } from './versions.ts'
+import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersion, TAKES_LONG, type VersionCommand } from './versions.ts'
 
 import { getGenes, giveGenes, parseGenesCommand, type GenesCommand } from './genes-read.ts'
 import type { GenesView, Genome } from './genes.ts'
 import type { Shown } from './genomes.ts'
+import type { Costs, Estimate } from './lab.ts'
+import type { Family } from './family.ts'
+import type { MixAnswer, MixCommand } from './mixing.ts'
 
 export { listBackups } from './version-list.ts'
 
@@ -53,6 +56,8 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   disconnect?: () => void }
 /** The .genome files that were brought, answered by the steward. */
 export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string }
+/** Of more than one creature, answered by the steward: a mix, the family tree, today's costs and the limit of the lab. */
+export type HouseCommand = MixCommand | { do: 'family-get' } | { do: 'costs-get' } | { do: 'lab-set'; day: unknown }
 /** The saved models of this host, answered by the steward. */
 export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string } | { do: 'model-test'; id: string }
   | { do: 'model-prices'; provider: string; modelId: string; id?: string; key?: string | null } | { do: 'model-spend' }
@@ -71,15 +76,17 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
   projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
   /** about the connections */ connect?: ConnectionAnswer
-  /** the version that was saved, or what it was before it went back */ version?: string
+  /** the version that was saved, or what it was before it went back */ version?: string; /** what it was before something was mixed into it */ kept?: string
   /** a deleted memory: the copies that still have it, and the memories that came from it or that it came from */ left?: string[]; grew?: number[]; from?: number[]
   /** the creatures that were born with it, and lost it too; and those that still have it */ kin?: number[]; kinLeft?: number[]
   /** by which its wordings are found; never for a page */ marks?: string[]
+  /** a mix that is being made, and what help with it would cost */ mix?: MixAnswer; estimate?: Estimate
+  family?: Family; costs?: Costs
   genes?: GenesView; genome?: Genome; genomes?: Shown[]; card?: Shown }
 
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
-const BRINGS = '{"do":"genome-add",', MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger
+const BRINGS = ['{"do":"genome-add",', '{"do":"mix-set",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, and a mix of many single things
 const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
 
 
@@ -287,6 +294,9 @@ export function failed(what: string, err: unknown): Result {
   return { ok: false, error: plainReason(err), ...(err instanceof Refused ? { status: err.status } : {}) }
 }
 
+/** The same, for what more than one creature is asked for: a wrong ask says that it is one. */
+export const refused = (what: string, err: unknown): Result => { const r = failed(what, err); return r.status === undefined && err instanceof Invalid ? { ...r, status: 400 } : r }
+
 export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
   let c: Command
   try { c = parse(cmd) } catch (err) { return failed('a command', err) }
@@ -370,7 +380,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         return { ok: true, ...(r.note ? { note: r.note } : {}), ...(r.kept ? { version: r.kept } : {}) }
       }
       case 'memory-forget':
-        if (c.id !== undefined) return { ok: true, ...await forgetMemory(env, owner, { id: c.id, made: c.made! }) }
+        if (c.id !== undefined) return { ok: true, ...await forgetMemory(env, owner, { id: c.id, made: c.made! }, c.mixed) }
         note = await finish(env, owner)
         break
     }
@@ -426,7 +436,7 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
     socket.on('data', (chunk: string) => {
       if (done) return
       buf += chunk
-      const nl = buf.indexOf('\n'), max = buf.startsWith(BRINGS) ? MAX_BROUGHT : MAX_REQUEST
+      const nl = buf.indexOf('\n'), max = BRINGS.some((b) => buf.startsWith(b)) ? MAX_BROUGHT : MAX_REQUEST
       if (nl >= 0 && nl <= max) {
         let cmd: unknown
         try { cmd = JSON.parse(buf.slice(0, nl)) } catch { return reply({ ok: false, error: 'invalid JSON' }) }
@@ -434,7 +444,7 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
         if (opts.dispatch) {
           // stopping a container, or calling Claude, takes longer than a command usually may; the test of a model has 3 minutes;
           // a backup ends by itself, after a time that fits the size of the brain
-          socket.setTimeout(OPENS_BRAIN.has(what) ? 0 : what === 'model-test' ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
+          socket.setTimeout(TAKES_LONG.has(what) ? 0 : what === 'model-test' ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
           return void opts.dispatch(cmd).then(reply, (err) => reply(failed('a command', err)))
         }
         if (typeof what === 'string' && what.startsWith('claude-')) {

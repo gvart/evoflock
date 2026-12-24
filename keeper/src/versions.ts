@@ -1,11 +1,12 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { brainState, checkCopy, closeBrain, copyBrain, endSignal, forgetIn, forgetInOld, GaveWay, hasMemory, StillOpen, timeFor } from './brain-as.ts'
+import { brainState, checkCopy, closeBrain, copyBrain, endSignal, forgetIn, forgetInOld, GaveWay, hasMemory, joinIn, readGenes, StillOpen, timeFor, type Join } from './brain-as.ts'
 import { utcStamp } from './clock.ts'
 import { removeAs, writeLongAs, type Owner } from './creature-fs.ts'
-import { bodyBack, bodyNow } from './evolution.ts'
+import { bodyBack, bodyMixed, bodyNow } from './evolution.ts'
+import type { Body } from './evolve.ts'
 import type { HelperEnv } from './helper.ts'
-import { markOf } from './genes.ts'
+import { markOf, mindFrom, type RawMind } from './genes.ts'
 import { move } from './lifecycle.ts'
 import { Refused } from './minds.ts'
 import { Invalid } from './settings.ts'
@@ -21,10 +22,12 @@ export type VersionCommand =
   | ({ do: 'version-set'; id: string } & VersionPatch)
   | { do: 'version-back'; id: string }
   /** without a memory: goes on with what an earlier one could not finish */
-  | { do: 'memory-forget'; id?: number; made?: number }
+  | { do: 'memory-forget'; id?: number; made?: number; /** it came in a mix: its versions may have it when it does not */ mixed?: true }
 
 /** The commands that open its brain. They come one after the other, and take as long as its size needs. */
 export const OPENS_BRAIN: ReadonlySet<unknown> = new Set(['backup', 'restore', 'version-save', 'version-back', 'memory-forget', 'genes-get', 'genes-give', 'body-take', 'body-keep'])
+/** What takes as long as a brain needs, though the steward does it for more than one creature. */
+export const TAKES_LONG: ReadonlySet<unknown> = new Set([...OPENS_BRAIN, 'mix-start', 'mix-into'])
 const WRITE_MS = 60_000 // a whole brain is written; it is stopped then, so nothing of its own can pause that
 const MAX_NAME = 80, MAX_NOTE = 1000
 
@@ -53,10 +56,10 @@ export function parseVersion(o: Record<string, unknown>): VersionCommand | null 
       return { do: o.do, id: id(), ...said(), ...(o.gone !== undefined ? { gone: o.gone } : {}) }
     case 'version-back': only('id'); return { do: o.do, id: id() }
     case 'memory-forget': {
-      only('id', 'made')
+      only('id', 'made', 'mixed')
       if (o.id === undefined && o.made === undefined) return { do: o.do }
       if (!Number.isSafeInteger(o.id) || !Number.isSafeInteger(o.made)) throw new Invalid('a memory is named by its id and by when it was made')
-      return { do: o.do, id: o.id as number, made: o.made as number }
+      return { do: o.do, id: o.id as number, made: o.made as number, ...(o.mixed === true ? { mixed: true as const } : {}) }
     }
     default: return null
   }
@@ -168,21 +171,56 @@ export async function goBack(env: Env, owner: Owner, id: string, deliver: () => 
   return { ...(note ? { note } : {}), ...(kept ? { kept } : {}) }
 }
 
+/** Mixes something into its brain, and keeps what it was as a version. `make` says what, from how it is once it stopped;
+ *  `first` is the number its first new memory gets. `written` is called just before its brain has any of it. */
+export async function mixInto(env: Env, owner: Owner, name: string, life: number | null, make: (mind: RawMind, first: number, now: number) => { join: Join; look?: Body }, written: (j: Join) => void): Promise<{ note?: string; kept: string; version: string }> {
+  const brain = join(env.dataDir, 'brain.db'), dir = env.backupDir, clean = join(dir, HALVES[1])
+  if (brainState(brain) === 'missing') throw new Refused(409, 'nobody lives here')
+  mkdirSync(dir, { recursive: true })
+  let kept = '', version = ''
+  const reading = async <T>(file: string, fn: (fd: number) => Promise<T>) => { const fd = openSync(file, 'r'); try { return await fn(fd) } finally { closeSync(fd) } }
+  try {
+    const note = await whileStopped(env, async () => {
+      const at = env.clock()
+      kept = free(dir, 'before-restore', at)
+      const was = join(dir, kept)
+      let made: ReturnType<typeof make>
+      try {
+        await copyBrain(owner, brain, was)
+        const raw = await reading(was, (fd) => readGenes(owner, brain, fd))
+        made = make(mindFrom(raw, readIndex(dir).forgotten), Number(JSON.parse(raw).top) + 1, at)
+        await reading(was, (fd) => joinIn(owner, brain, fd, clean, made.join))
+        add(env, kept, at, 'before')
+      } catch (err) { rmSync(was, { force: true }); throw err }
+      written(made.join)
+      await putBrain(env, owner, clean)
+      dropLogs(env, owner)
+      if (made.look) try { bodyMixed(dir, made.look, at, life) } catch (err) { console.error('its body was not changed with it:', (err as Error).message) }
+      version = free(dir, 'brain', at)
+      renameSync(clean, join(dir, version))
+      tidy(env, add(env, version, at, 'mixed', { name: name.slice(0, MAX_NAME) }))
+    })
+    return { ...(note ? { note } : {}), kept, version }
+  } finally { dropHalves(dir) }
+}
+
 /** Deletes a memory for good: from its brain, and from every version. Its text is in neither of them afterwards, nor in
  *  their search tables. What the keeper's log recorded of its days is not touched. `left` names the copies it could not be
  *  taken out of: that is tried again with every nightly version. */
-export async function forgetMemory(env: Env, owner: Owner, m: Memory): Promise<{ note?: string; left: string[]; grew: number[]; from: number[]; marks: string[] }> {
+export async function forgetMemory(env: Env, owner: Owner, m: Memory, mixed = false): Promise<{ note?: string; left: string[]; grew: number[]; from: number[]; marks: string[] }> {
   const brain = join(env.dataDir, 'brain.db')
   mkdirSync(env.backupDir, { recursive: true })
   const same = (o: Memory) => o.id === m.id && o.made === m.made
   const begun = readIndex(env.backupDir).forgotten.some(same)
   const { here, texts, grew, from } = await hasMemory(owner, brain, m)
-  if (!here && !begun) throw new Refused(404, 'no such memory')
+  // it may have gone back to before it had it, and a version still has it
+  const others = mixed && !here && !begun ? versionFiles(env.backupDir) : []
+  if (!here && !begun && !mixed) throw new Refused(404, 'no such memory')
   const ix = readIndex(env.backupDir)
   const marks = [...new Set([...texts.map(markOf), ...(ix.forgotten.find(same)?.marks ?? [])])]
-  if (here) {
+  if (here || others.length) {
     // written down first: whatever cuts this short, it is finished later
-    ix.forgotten = [...ix.forgotten.filter((o) => !same(o)), { ...m, left: [BRAIN, OLD, ...versionFiles(env.backupDir)], marks }]
+    ix.forgotten = [...ix.forgotten.filter((o) => !same(o)), { id: m.id, made: m.made, left: here ? [BRAIN, OLD, ...versionFiles(env.backupDir)] : others, marks }]
     writeIndex(env.backupDir, ix)
   }
   let note: string | undefined

@@ -18,8 +18,8 @@ export const GIVEN: Gene[] = ['look', 'nature', 'voice', 'self', 'beliefs', 'ski
 /** What goes into a new creature when nobody chooses. */
 export const BORN_WITH: Gene[] = [...GIVEN, 'dreams']
 
-type Kind = 'episode' | 'belief' | 'preference' | 'project' | 'skill' | 'question' | 'self' | 'person'
-const KINDS: Record<Kind, Gene> = { preference: 'nature', belief: 'beliefs', skill: 'skills', question: 'dreams', episode: 'memories', project: 'memories', self: 'memories', person: 'memories' }
+export type Kind = 'episode' | 'belief' | 'preference' | 'project' | 'skill' | 'question' | 'self' | 'person'
+export const KINDS: Record<Kind, Gene> = { preference: 'nature', belief: 'beliefs', skill: 'skills', question: 'dreams', episode: 'memories', project: 'memories', self: 'memories', person: 'memories' }
 type Node = { id: number; made: number; kind: Kind; text: string; strength: number; valence: number }
 type Goal = { id: number; made: number; text: string; reason: string }
 /** A mind as it was read: every text is the creature's own, so none of it is trusted to be what it should be. */
@@ -30,7 +30,7 @@ export type GeneItem = { id?: number; made?: number; kind?: Kind | 'goal'; text:
 export type GeneView = { gene: Gene; items: GeneItem[]; /** the look is no text */ body?: Body; /** nothing is kept of it yet */ unknown?: true }
 export type GenesView = { creature: string | null; nature: { now: Nature; /** where it began, when that is known */ born: Nature | null }; genes: GeneView[]; /** what goes along when nobody chooses */ given: Gene[] }
 
-type Item = { text: string; strength: number; valence: number; kind?: 'goal' | 'question' | 'episode' | 'project' | 'self'; reason?: string }
+export type Item = { text: string; strength: number; valence: number; kind?: 'goal' | 'question' | 'episode' | 'project' | 'self'; reason?: string; /** in this house only: the marks of what a mix made it from */ of?: string[] }
 export type Genome = {
   format: 'wren-genome'; v: 1; name: string; /** when it was written */ made: number; /** how old the creature was */ day: number | null; generation: number
   genes: { look?: Body; nature?: Nature; likes?: Item[]; voice?: string[]; self?: string; beliefs?: Item[]; skills?: Item[]; dreams?: Item[]; memories?: Item[] }
@@ -38,7 +38,8 @@ export type Genome = {
 export type Card = { name: string; about: string | null; made: number; day: number | null; generation: number; genes: Partial<Record<Gene, number>> }
 
 export const MAX_GENOME = 1024 * 1024 // bytes
-const MAX_LIST = 1000, MAX_TEXT = 2000, MAX_SELF = 4000, MAX_VOICE = 4, MAX_VOICE_LINE = 120, MAX_NAME = 80
+export const MAX_LIST = 1000, MAX_SELF = 4000, MAX_VOICE = 4
+const MAX_TEXT = 2000, MAX_VOICE_LINE = 120, MAX_NAME = 80
 const LISTS = ['likes', 'beliefs', 'skills', 'dreams', 'memories'] as const
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -131,7 +132,7 @@ export function guard(mind: RawMind, p: Private): (text: string) => Stays | null
 
 const strongest = <T extends { strength: number; id: number }>(l: T[]): T[] => l.sort((a, b) => b.strength - a.strength || a.id - b.id)
 /** Its sentences, each with the space after it. */
-const sentences = (t: string): string[] => t.split(/(?<=[.!?…]["'”’)]?\s)|(?<=\n)/).filter((s) => s.trim())
+export const sentences = (t: string): string[] => t.split(/(?<=[.!?…]["'”’)]?\s)|(?<=\n)/).filter((s) => s.trim())
 
 /** The eight genes for a page: everything that is in them, and what of it never goes along. */
 export function viewGenes(mind: RawMind, p: Private, look: Body | null = null): GenesView {
@@ -235,16 +236,20 @@ export function only(g: Genome, chosen: Gene[]): Genome['genes'] {
   return { ...(chosen.includes('nature') ? { ...(nature ? { nature } : {}), ...(likes ? { likes } : {}) } : {}), ...Object.fromEntries(Object.entries(rest).filter(([k]) => chosen.includes(k as Gene))) }
 }
 
+/** By which marks these are found again, when the first gets the number `first`: by their words, and by the words of what a mix made them from. */
+export const marksOf = (l: Item[], first: number): [id: number, mark: string][] => l.flatMap((n, i) => [...new Set([markOf(n.text), ...(n.of ?? [])])].map((m): [number, string] => [first + i, m]))
+
 /** What the engine reads before the first wake (genes.json, engine/src/genes.ts), and by which marks its memories are found
  *  again: the first has number 1, and all were made at `made`. */
 export function seedOf(genes: Genome['genes'], made: number, o: { name?: string; about?: string; nature?: Partial<Nature> } = {}): { file: Record<string, unknown>; marks: [id: number, mark: string][] } {
   const node = (kind: string) => (i: Item) => ({ kind: i.kind ?? kind, text: i.text, strength: i.strength, valence: i.valence })
   const dreams = genes.dreams ?? []
-  const nodes = [...(genes.likes ?? []).map(node('preference')), ...(genes.beliefs ?? []).map(node('belief')), ...(genes.skills ?? []).map(node('skill')), ...dreams.filter((d) => d.kind !== 'goal').map(node('question')), ...(genes.memories ?? []).map(node('episode'))]
+  const all: [string, Item[]][] = [['preference', genes.likes ?? []], ['belief', genes.beliefs ?? []], ['skill', genes.skills ?? []], ['question', dreams.filter((d) => d.kind !== 'goal')], ['episode', genes.memories ?? []]]
+  const nodes = all.flatMap(([kind, l]) => l.map(node(kind)))
   const self = [o.about, genes.self].filter(Boolean).join('\n')
   const nature = genes.nature || o.nature ? { ...FIRST_NATURE, ...genes.nature, ...o.nature } : null
   return {
     file: { v: 1, made, ...(o.name ? { name: o.name } : {}), ...(nature ? { nature } : {}), ...(genes.voice?.length ? { voice: genes.voice } : {}), ...(self ? { self } : {}), nodes, goals: dreams.filter((d) => d.kind === 'goal').map((d) => ({ text: d.text, reason: d.reason ?? '' })) },
-    marks: nodes.map((n, i) => [i + 1, markOf(n.text)]),
+    marks: marksOf(all.flatMap(([, l]) => l), 1),
   }
 }

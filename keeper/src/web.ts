@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
 import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
-import type { ClaudeCommand, Command, ModelCommand, AccountCommand, GenomeCommand, Result, Spent } from './helper.ts'
+import type { ClaudeCommand, Command, ModelCommand, AccountCommand, GenomeCommand, HouseCommand, Result, Spent } from './helper.ts'
 import { checkKey, checkUrl, keyNo, limitWarning, windowWarning } from './minds.ts'
 import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, cleanPrice, type Limit, type ModelEntry } from './models.ts'
 import { usd } from './money.ts'
@@ -64,7 +64,7 @@ export type WebOptions = {
   brainPath: string
   shotsDir: string
   backupDir?: string
-  send(c: Command | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | ConnectionCommand): Promise<Result>
+  send(c: Command | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | HouseCommand | ConnectionCommand): Promise<Result>
   clock?: Now
   publicDir?: string
   /** KEEPER_DATA/sensors.db, read only for the sensors' last sample time. */
@@ -984,7 +984,7 @@ function makeSite(o: SiteOptions) {
   /** `spent`: what was counted; null when that is not known. */
   const modelView = (m: ModelEntry & { broken?: true }, spent: Spent | null = null) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test,
     money: moneyView(m, spent), priceMark: priceMark(m), ...(m.broken ? { broken: true } : {}) })
-  const ask = (c: Command | ModelCommand | AccountCommand | GenomeCommand | ConnectionCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
+  const ask = (c: Command | ModelCommand | AccountCommand | GenomeCommand | HouseCommand | ConnectionCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
   const refusal = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
   // ---- genes, and the .genome files that were brought
   const whichOf = (q: URLSearchParams) => ({ ...(q.get('version') ? { version: q.get('version')! } : {}), ...(q.get('life') ? { life: Number(q.get('life')) } : {}) })
@@ -1010,6 +1010,30 @@ function makeSite(o: SiteOptions) {
     const r = await ask(c)
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(r.card || id ? { id: r.card?.id ?? id } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
     return r.ok ? json(res, 200, r.card ? { ok: true, genome: r.card } : { ok: true }) : json(res, r.status ?? 400, { ok: false, error: r.error ?? 'the helper failed' })
+  }
+  // ---- mixing two creatures, the family tree, and today's costs
+  const MAX_MIX = 512 * 1024 // a mix of many single things
+  /** Whether it was one of these addresses. */
+  async function houseRoute(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+    const method = req.method ?? 'GET', at = /^\/api\/mix(?:\/([a-f0-9]{16})(\/help|\/into)?)?$/.exec(path)
+    const known = at ? (at[1] === undefined ? ['POST'] : at[2] === '/help' ? ['POST', 'DELETE'] : at[2] ? ['POST'] : ['GET', 'PUT', 'DELETE']) : path === '/api/family' || path === '/api/costs' ? ['GET'] : path === '/api/lab' ? ['PUT'] : []
+    if (!known.includes(method)) return false
+    let b: Record<string, unknown> = {}
+    if (method === 'POST' || method === 'PUT') try { b = obj(await readBody(req, MAX_MIX)) } catch (err) { json(res, 400, { ok: false, error: (err as Error).message }); return true }
+    // `do` is first in the line: by it the helper takes a longer one
+    const { do: _d, id: _i, ...said } = b, id = at?.[1] ?? '', make = (c: object) => c as HouseCommand
+    const c: HouseCommand = path === '/api/family' ? { do: 'family-get' } : path === '/api/costs' ? { do: 'costs-get' } : path === '/api/lab' ? make({ do: 'lab-set', ...said })
+      : !id ? make({ do: 'mix-start', ...said }) : at![2] === '/help' ? (method === 'DELETE' ? { do: 'mix-help-stop', id } : make({ do: 'mix-help', id, ...said })) : at![2] ? make({ do: 'mix-into', id, ...said })
+      : method === 'GET' ? { do: 'mix-get', id } : method === 'PUT' ? make({ do: 'mix-set', id, ...said }) : { do: 'mix-drop', id }
+    const r = await ask(c)
+    // never what was chosen, which is what they think
+    if (c.do === 'lab-set' || c.do === 'mix-into' || (c.do === 'mix-help' && c.start === true)) {
+      const payload = { do: c.do, ok: r.ok, ...(c.do === 'lab-set' && typeof c.day === 'number' ? { day: c.day } : {}), ...(r.version !== undefined ? { version: r.version } : {}), ...(r.error ? { error: r.error } : {}) }
+      try { if (r.creatureId !== undefined && o.noteTo) o.noteTo(r.creatureId, payload); else o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ }
+    }
+    if (!r.ok) { refusal(res, r); return true }
+    json(res, 200, r.family ?? r.costs ?? (c.do === 'mix-help' ? { estimate: r.estimate, ...(r.mix ? { mix: r.mix } : {}) } : r.mix ? { mix: r.mix } : { ok: true, ...(r.creatureId !== undefined ? { creature: r.creatureId, version: r.version, kept: r.kept, ...(r.note ? { note: r.note } : {}) } : {}) }))
+    return true
   }
   async function modelsList(res: ServerResponse) {
     const r = await ask({ do: 'model-list' })
@@ -1494,6 +1518,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('account-')) return json(res, 400, { ok: false, error: 'accounts for all creatures have routes of their own' })
     if (c.do.startsWith('genome-') || c.do.startsWith('genes-')) return json(res, 400, { ok: false, error: 'genes have routes of their own' })
     if (c.do.startsWith('connection-')) return json(res, 400, { ok: false, error: 'connections have routes of their own' })
+    if (c.do.startsWith('mix-') || c.do === 'family-get' || c.do === 'costs-get' || c.do === 'lab-set') return json(res, 400, { ok: false, error: 'mixing, the family and the costs have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
@@ -1602,6 +1627,7 @@ function makeSite(o: SiteOptions) {
     if (o.boards && await o.boards.route(req, res, path, url.searchParams)) return
     if (o.chat && await o.chat.route(req, res, path, url.searchParams)) return
     if (ownModels && await connectionRoute(req, res, path)) return
+    if (ownModels && await houseRoute(req, res, path)) return
 
     if (method === 'GET') {
       if (path === '/api/setup') return json(res, 200, await setupView())

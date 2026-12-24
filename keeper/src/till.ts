@@ -2,6 +2,7 @@ import { request as httpRequest, type IncomingMessage } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { IN_US } from './format-messages.ts'
 import { inputBound, Refused, THEIRS, type Checked, type Last } from './formats.ts'
+import { labLimit } from './lab.ts'
 import { earlier, formatOf, givens, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, sizesOf, type ModelEntry } from './models.ts'
 import { CAP, capFor, FLOOR, most, usd, type Price } from './money.ts'
 import type { RelayOptions } from './relay.ts'
@@ -13,6 +14,7 @@ export const PAID = {
   big: 'One answer from this model costs more than its limit allows.', busy: 'The model is busy. Try again in a few minutes.',
   broken: 'The model does not answer properly at the moment. Try again later.', clock: 'The time on this computer is not right yet. Try again in a few minutes.',
   away: 'The model cannot be used at the moment. Try again in a few minutes.', price: 'The model cannot be used at the moment: its price is not known.',
+  lab: 'The lab has used its money for today. More comes at midnight.',
   dateless: 'The model\'s server does not tell the time, so its cost cannot be counted.', credit: THEIRS.credit, error: THEIRS.error,
 }
 
@@ -95,7 +97,7 @@ export function makeTill(o: RelayOptions) {
   }
 
   /** The limits of a model and what of them is kept for last wakes, as they are for this creature; null for nobody. */
-  function limits(m: ModelEntry, creature: number | null): Omit<Ask, 'need'> {
+  function limits(m: ModelEntry, creature: number | null, lab = false): Omit<Ask, 'need'> {
     const t = now()
     const { timeZone } = readDesk(o.dir)
     const total: Limits = { day: nanoLimit(m.money!.day), week: nanoLimit(m.money!.week) }
@@ -120,9 +122,9 @@ export function makeTill(o: RelayOptions) {
     }
     const more = (n: number | null) => (n === null ? null : n + mine)
     if (share) share = { day: more(share.day), week: more(share.week) }
-    return { model: m.id, creature: creature ?? 0, total, share, held }
+    return { model: m.id, creature: creature ?? 0, total, share, held, ...(lab ? { lab: nanoLimit(labLimit(o.dir)) } : {}) }
   }
-  const whole = (a: Omit<Ask, 'need'>) => Math.min(a.total.day, a.total.week, a.share?.day ?? Infinity, a.share?.week ?? Infinity)
+  const whole = (a: Omit<Ask, 'need'>) => Math.min(a.total.day, a.total.week, a.share?.day ?? Infinity, a.share?.week ?? Infinity, a.lab ?? Infinity)
 
   // what the last call was billed: by creature, entry and model for the bound, by creature and entry for what comes next
   const last = new Map<string, Last>()
@@ -137,7 +139,7 @@ export function makeTill(o: RelayOptions) {
   // creatures and entries of which such a call broke off, and when: nobody knows whether it cost more than was set aside, and
   // a bill that is too low and a break could follow each other all day
   const doubted = new Map<string, number>()
-  const byBytes = (creature: number, m: ModelEntry) => overran().has(m.id) || mono() - (doubted.get(`${creature} ${m.id}`) ?? -Infinity) < DOUBT_MS
+  const byBytes = (creature: number | 'lab', m: ModelEntry) => overran().has(m.id) || mono() - (doubted.get(`${creature} ${m.id}`) ?? -Infinity) < DOUBT_MS
   // the last no for each creature and entry, never a yes. need: what did not fit. says: null when only open calls were in
   // the way. again: a call that needs less was looked at in this second too
   const noes = new Map<string, { at: number; by: string; model: string; need: number; says: string | null; again: boolean }>()
@@ -147,30 +149,31 @@ export function makeTill(o: RelayOptions) {
   const waiting = new Map<string, Set<() => void>>()
 
   /** Writes how a call ended, again and again until it is written: until then its whole reserve counts. */
-  function write(model: string, what: () => void): void {
+  function write(model: string, what: () => void, lab = false): void {
     try { what() } catch (err) {
       console.error('what a call cost could not be written; it is tried again:', (err as Error).message)
-      setTimeout(() => { if (!closed) write(model, what) }, 5000).unref()
+      setTimeout(() => { if (!closed) write(model, what, lab) }, 5000).unref()
       return
     }
     for (const [key, n] of noes) if (n.model === model && n.says === null) noes.delete(key)
-    for (const go of waiting.get(model) ?? []) go()
+    // the lab's money is one for all models
+    for (const all of lab ? [...waiting.values()] : [waiting.get(model) ?? []]) for (const go of all) go()
   }
 
   /** Sets aside what the call can cost at most, or throws a Refused. 'busy' when only calls that still run
    *  are in the way; a number: so many ms until the count is asked again for this creature. */
-  function take(creature: number, m: ModelEntry, model: string, price: Price, c: Checked): Paid | 'busy' | number {
-    const key = `${creature} ${m.id}`
+  function take(creature: number, m: ModelEntry, model: string, price: Price, c: Checked, lab = false): Paid | 'busy' | number {
+    const key = `${lab ? 'lab' : creature} ${m.id}`
     if (mono() < (paused.get(key) ?? -Infinity)) throw new Refused(402, PAID.broken)
-    const a = limits(m, creature)
-    const strict = byBytes(creature, m)
+    const a = limits(m, creature, lab)
+    const strict = byBytes(lab ? 'lab' : creature, m)
     const bytes = inputBound(c, null, strict), low = strict || c.whole ? bytes : inputBound(c, last.get(`${key} ${model}`) ?? null)
     const beside = low < bytes && leaning.has(key), leans = low < bytes && !beside
     const input = beside ? bytes : low
     // beside another one it may fit as soon as that one is over
     const refuse = (says: string) => { if (beside) return 'busy' as const; throw new Refused(402, says) }
     // a body that goes on as it came has its length in it
-    const want = c.whole ? c.asked! : Math.min(c.asked ?? CAP, creature ? CAP : TEST_CAP)
+    const want = c.whole ? c.asked! : Math.min(c.asked ?? CAP, creature || lab ? CAP : TEST_CAP)
     let cap = want
     let need = dearest(price, input, cap, c.whole?.margin)
     const least = c.whole ? need : most(price, input, Math.min(want, FLOOR))
@@ -184,7 +187,8 @@ export function makeTill(o: RelayOptions) {
     }
     const no = (need: number, says: string | null) => noes.set(key, { at: n?.at ?? mono(), by, model: m.id, need, says, again: !!n })
     // a no from the count is dear, as it looks for the day that brings more; after one, the room is asked first
-    const sure = noes.has(key) ? plainNo(spend.room(a), least) : null
+    // for the lab only the count can say which of the limits it is
+    const sure = noes.has(key) && !lab ? plainNo(spend.room(a), least) : null
     if (sure) { no(least, PAID[sure]); return refuse(PAID[sure]) }
     let r = spend.reserve({ ...a, need })
     if (!r.ok && r.why !== 'busy' && want > FLOOR && !c.whole) {
@@ -194,8 +198,9 @@ export function makeTill(o: RelayOptions) {
       r = spend.reserve({ ...a, need })
     }
     if (!r.ok) {
-      no(need, r.why === 'busy' ? null : PAID[r.why])
-      return r.why === 'busy' ? 'busy' : refuse(PAID[r.why])
+      const says = r.why === 'busy' ? null : r.whose === 'lab' ? PAID.lab : PAID[r.why]
+      no(need, says)
+      return says === null ? 'busy' : refuse(says)
     }
     if (!n) noes.delete(key)
     if (leans) leaning.add(key)
@@ -213,19 +218,19 @@ export function makeTill(o: RelayOptions) {
         const doubt = leans && (how === 'cut' || how === 'kept')
         if (doubt) doubted.set(key, mono())
         answers.delete(creature)
-        if (how === 'free') return write(m.id, () => spend.release(id))
+        if (how === 'free') return write(m.id, () => spend.release(id), lab)
         const keep = () => {
           spend.settle(id, null)
           // it counts with its bytes, as far as that fits: a second row has what was not set aside
           const more = doubt ? spend.reserve({ ...a, need: most(price, bytes, cap) - need }) : null
           if (more?.ok) spend.settle(more.id, null)
         }
-        if (how === 'cut') return write(m.id, keep)
+        if (how === 'cut') return write(m.id, keep, lab)
         if (how === 'kept') {
           const n = (failed.get(key) ?? 0) + 1
           failed.set(key, n % 2)
-          if (n === 2) { paused.set(key, mono() + PAUSE_MS); console.log(`${m.id}: two calls of creature ${creature} in a row without a proper end; no more of them for 10 minutes`) }
-          return write(m.id, keep)
+          if (n === 2) { paused.set(key, mono() + PAUSE_MS); console.log(`${m.id}: two calls of ${lab ? 'the lab' : `creature ${creature}`} in a row without a proper end; no more of them for 10 minutes`) }
+          return write(m.id, keep, lab)
         }
         failed.delete(key)
         if (how > need) overran().add(m.id)
@@ -233,7 +238,7 @@ export function makeTill(o: RelayOptions) {
           last.set(`${key} ${model}`, { ...was, ...used })
           latest.set(key, { at, price, bytes: was.bytes, ...used, cost: how })
         }
-        write(m.id, () => spend.settle(id, how))
+        write(m.id, () => spend.settle(id, how), lab)
       },
     }
   }
@@ -309,5 +314,8 @@ export function makeTill(o: RelayOptions) {
     }]
   }))
 
-  return { few, right, askTime, compare, take, settled, left: leftSoon, spent, close: () => { closed = true } }
+  /** What the lab spent today, in dollars, and when it can spend anew. */
+  const spentByLab = () => { const l = spend.lab(); return { day: usd(l.day), open: usd(l.open), broken: usd(l.broken), ends: l.ends, all: usd(l.all) } }
+
+  return { few, right, askTime, compare, take, settled, left: leftSoon, spent, spentByLab, close: () => { closed = true } }
 }

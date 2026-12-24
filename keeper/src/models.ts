@@ -36,7 +36,7 @@ export type Given = { model: string; token: string; limit?: Limit; lifeEnds?: nu
 type Minds = {
   creatures: Record<string, Given>
   /** tokens of test runs; they end by themselves in case the helper dies */
-  tests: { model: string; token: string; until: number }[]
+  tests: { model: string; token: string; until: number; /** a call of the lab, which has a limit of its own */ lab?: true }[]
 }
 
 export const MODELS_DIR = '/etc/creature-models'
@@ -89,7 +89,7 @@ export function makeDir(dir: string): void {
     chmodSync(dir, 0o750)
   } catch (err) { rmSync(dir, { recursive: true, force: true }); throw err }
 }
-function save(dir: string, file: string, v: unknown): void {
+export function save(dir: string, file: string, v: unknown): void {
   makeDir(dir)
   const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`
   try {
@@ -247,27 +247,27 @@ export function putGiven(dir: string, creature: number, g: Given | null): void {
 
 const digest = (s: string) => createHash('sha256').update(s).digest()
 /** Who a token belongs to and the model it may use, with those a wake that still runs may have; creature 0 is a test run. */
-export function byToken(dir: string, token: string): { creature: number; model: ModelEntry; before: ModelEntry[] } | null {
+export function byToken(dir: string, token: string): { creature: number; lab: boolean; model: ModelEntry; before: ModelEntry[] } | null {
   const all = minds(dir)
   const given = digest(token)
-  let found: { creature: number; may: string[] } | null = null
-  const look = (t: unknown, creature: number, ...may: string[]) => { if (typeof t === 'string' && timingSafeEqual(digest(t), given)) found = { creature, may } }
-  for (const [id, c] of Object.entries(all.creatures)) look(c?.token, Number(id), c?.model, ...(c ? earlier(c).map((b) => b.model) : []))
-  for (const t of all.tests) if (t?.until > Date.now()) look(t.token, 0, t.model)
-  const hit = found as { creature: number; may: string[] } | null
+  let found: { creature: number; lab: boolean; may: string[] } | null = null
+  const look = (t: unknown, creature: number, lab: boolean, ...may: string[]) => { if (typeof t === 'string' && timingSafeEqual(digest(t), given)) found = { creature, lab, may } }
+  for (const [id, c] of Object.entries(all.creatures)) look(c?.token, Number(id), false, c?.model, ...(c ? earlier(c).map((b) => b.model) : []))
+  for (const t of all.tests) if (t?.until > Date.now()) look(t.token, 0, t.lab === true, t.model)
+  const hit = found as { creature: number; lab: boolean; may: string[] } | null
   if (!hit) return null
   const saved = models(dir)
   const [model, ...before] = hit.may.flatMap((id) => saved.find((m) => m.id === id) ?? [])
-  return model ? { creature: hit.creature, model, before } : null
+  return model ? { creature: hit.creature, lab: hit.lab, model, before } : null
 }
 
-/** A token for one test run of a model. */
-export function tempToken(dir: string, modelId: string): { token: string; end(): void } {
+/** A token for one test run of a model, or for something the lab does with it. */
+export function tempToken(dir: string, modelId: string, lab = false): { token: string; end(): void } {
   mustExist(dir, modelId)
   const token = newToken()
   const others = (all: Minds) => all.tests.filter((t) => t.token !== token && t.until > Date.now())
   const all = minds(dir, true)
-  save(dir, mindsFile(dir), { ...all, tests: [...others(all), { model: modelId, token, until: Date.now() + TEST_MS }] })
+  save(dir, mindsFile(dir), { ...all, tests: [...others(all), { model: modelId, token, until: Date.now() + TEST_MS, ...(lab ? { lab: true as const } : {}) }] })
   return { token, end: () => { const now = minds(dir, true); save(dir, mindsFile(dir), { ...now, tests: others(now) }) } }
 }
 

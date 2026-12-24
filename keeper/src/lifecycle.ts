@@ -58,11 +58,11 @@ const DAY = 86_400_000
 export const DEATH_GRACE = 3 * 3_600_000 // after the end, a last wake that never came is not waited for longer
 const CLAUDE_KEEP = ['projects', 'file-history', 'sessions', 'session-env', 'shell-snapshots', 'plans', 'todos', 'backups', 'debug']
 
-const livesFile = (e: LifeEnv) => join(e.keeperData, 'lives.json')
+const livesFile = (e: Pick<LifeEnv, 'keeperData'>) => join(e.keeperData, 'lives.json')
 const birthFile = (e: LifeEnv) => join(e.keeperData, 'birth.json')
 const lifeFile = (e: LifeEnv) => join(e.dataDir, 'life.json')
 
-function writeLives(e: LifeEnv, lives: LifeEntry[]): void {
+function writeLives(e: Pick<LifeEnv, 'keeperData'>, lives: LifeEntry[]): void {
   writeFileSync(`${livesFile(e)}.tmp`, JSON.stringify(lives, null, 2) + '\n', { mode: 0o640 })
   renameSync(`${livesFile(e)}.tmp`, livesFile(e))
 }
@@ -238,7 +238,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     if (given) {
       // a memory that was deleted for good since the genes were read is not born again
       const gone = e.gone?.() ?? new Set<string>()
-      const genes = Object.fromEntries(Object.entries(n.seed?.genes ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.filter((i) => typeof i === 'string' || i.kind === 'goal' || !gone.has(markOf(i.text))) : v])) as Genome['genes']
+      const genes = Object.fromEntries(Object.entries(n.seed?.genes ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.filter((i) => typeof i === 'string' || !(i.of ?? []).some((m) => gone.has(m)) && (i.kind === 'goal' || !gone.has(markOf(i.text)))) : v])) as Genome['genes']
       const { file, marks } = seedOf(genes, bornAt, n)
       writeBorn(e.keeperData, { lifeId, made: bornAt, parents: n.seed?.parents ?? [], marks })
       writeAs(e.owner, e.dataDir, join(e.dataDir, 'genes.json'), JSON.stringify(file), 0o640)
@@ -331,7 +331,7 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   const entry: LifeEntry = {
     lifeId: life.lifeId, name, bornAt: life.bornAt, lifespanDays: life.lifespanDays, diesAt: life.diesAt, mode: life.mode,
     diedAt: end?.at ?? now, lastWords: end?.lastWords ?? null, archivePath: dest, ...(byHand ? { endReason: ENDED_BY_YOU } : {}), ...(lost ? { lost } : {}),
-    ...(life.parents ? { parents: life.parents } : {}), ...(life.generation !== undefined ? { generation: life.generation } : {}),
+    ...(life.parents ? { parents: life.parents } : {}), ...(life.generation !== undefined ? { generation: life.generation } : {}), ...(life.mixed ? { mixed: life.mixed } : {}),
   }
   rmSync(join(dest, 'life-entry.json'), { force: true })
   writeFileSync(join(dest, 'life-entry.json'), JSON.stringify(entry, null, 2) + '\n')
@@ -392,6 +392,11 @@ export async function endNow(e: LifeEnv, confirmName: unknown): Promise<number> 
   if (!readEnding(e, life.lifeId)) writeFileSync(endingFile(e), JSON.stringify({ lifeId: life.lifeId, at: e.clock() }))
   await checkDeath(e)
   return life.lifeId
+}
+
+/** Writes down that genes of others were mixed into whoever lives here. */
+export function mixedInto(keeperData: string, lifeId: number, at: number, parents: Parent[]): void {
+  writeLives({ keeperData }, readLives(keeperData).map((l) => (l.lifeId === lifeId ? { ...l, mixed: [...(l.mixed ?? []), { at, parents }] } : l)))
 }
 
 export function setMode(e: LifeEnv, mode: 'alone' | 'with'): void {
