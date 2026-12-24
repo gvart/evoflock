@@ -233,3 +233,43 @@ test('the last yes ends it; then there is no word of it any more, and the room i
   assert.deepEqual(await alba.tools(), [])
   assert.equal((await w.call('DELETE', `/chat/rooms/${v.projects[0].room}`)).ok, true)
 })
+
+test('a job for a team: the app chooses who, a plan with minutes, changed before it starts, a question answered, a part seen before it is done', async () => {
+  const fit = await w.call('POST', '/team-projects/fit', { text: 'A song about rain' })
+  assert.equal(fit.status, 200, fit.error)
+  assert.deepEqual([fit.fit.team.length, fit.fit.team.every((f: any) => typeof f.why.text === 'string'), fit.fit.lead], [3, true, fit.fit.team[0].id])
+  const { project: p } = await w.call('POST', '/team-projects', { about: 'A song about rain', team: 'fit' })
+  assert.deepEqual([p.state, p.team.length, p.lead.id, p.time], ['planning', 3, fit.fit.lead, null])
+  const all = [alba, moss, fern], lead = all[p.lead.id - 1]!, other = all.find((c) => c !== lead)!, name = other.brain.state('name')!
+  await lead.minute(async () => {
+    const r = await lead.use('project_plan', { gives: 'A song', steps: [{ title: 'Words', who: name, minutes: 10 }, { title: 'Hum it', minutes: 5 }, { title: 'Write it down', minutes: 15 }] })
+    assert.equal(r.error, false, r.text)
+  })
+  const at = `/team-projects/${p.id}`, plan = (await w.call('GET', at)).project
+  assert.deepEqual([plan.state, plan.gives, plan.time.minutes, plan.time.waits, plan.time.away], ['planned', 'A song', 30, 3, []])
+  assert.equal(plan.time.ready.about > 0 && plan.time.ready.soonest < plan.time.ready.about, true)
+  const less = await w.call('DELETE', `${at}/steps/${plan.steps[1].id}`)
+  assert.equal(less.project.time.minutes, 25)
+  assert.equal((await w.call('POST', `${at}/start`, { plan: plan.plan })).status, 409)
+  const go = await w.call('POST', `${at}/start`, { plan: less.project.plan, most: 4 })
+  assert.deepEqual([go.project.state, go.project.most], ['running', 4], go.error)
+  await other.minute(async () => {
+    assert.equal((await other.use('project_step', { do: 'take', step: 1 })).error, false)
+    writeFileSync(join(other.home, 'first.txt'), 'drip')
+    const so = await other.use('project_step', { do: 'progress', step: 1, text: 'one verse', done: 1, of: 3, files: ['first.txt'] })
+    assert.equal(so.error, false, so.text)
+    const q = await other.use('project_step', { do: 'ask', step: 1, text: 'Sad or happy?', options: ['Sad', 'Happy'] })
+    assert.equal(q.error, false, q.text)
+  })
+  assert.equal(other.brain.state('atWork'), '')
+  const [q] = (await w.call('GET', at)).waiting, s = (await w.call('GET', at)).project.steps[0]
+  assert.deepEqual([q.kind, q.options, s.question.text, s.progress.done], ['question', ['Sad', 'Happy'], 'Sad or happy?', 1])
+  const needs = await w.call('GET', '/needs')
+  assert.ok(needs.creatures.some((c: any) => c.reasons.some((r: any) => /Sad or happy/.test(r.text))), JSON.stringify(needs.creatures))
+  assert.ok(!(await w.call('GET', '/asks')).asks.some((a: any) => a.work?.kind === 'question'), 'a yes or no is no answer to it')
+  assert.equal((await w.call('POST', `${at}/steps/${s.id}/answer`, { text: 'Happy' })).ok, true)
+  assert.match(await other.minute(async () => { await other.use('project_step', { do: 'hand_in', step: 1, text: 'Three verses' }) }), /You asked: "Sad or happy\?" Your person answered: "Happy"/)
+  const part = (await w.call('GET', at)).project
+  assert.deepEqual([part.fresh, part.steps[0].fresh, part.steps[0].result], [1, true, 'Three verses'])
+  assert.equal((await w.call('POST', `${at}/seen`, {})).project.fresh, 0)
+})

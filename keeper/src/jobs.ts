@@ -3,6 +3,7 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { No, PERSON, type Chat, type FileRef, type Life, type People } from './chat.ts'
 import { DAYS, isZone, nextTime, tonight, type Repeat } from './job-times.ts'
+import type { Pace } from './project-time.ts'
 import { isObj, line, only, text } from './projects.ts'
 
 /** Jobs that one creature does alone for the owner (KEEPER_DATA/board/jobs.db): what should be done, who does it, what came
@@ -190,6 +191,10 @@ export class Jobs {
   /** What tells whom a job fits, of each creature: jobs it has open, and the words of those that were good. */
   record(l: Life): { open: number; did: string[] } {
     return { open: this.openOf(l).length, did: this.all('SELECT DISTINCT j.text FROM runs r JOIN jobs j ON j.id = r.job WHERE r.who = ? AND r.life = ? AND r.state = ? ORDER BY r.id DESC LIMIT 100', l.creature, l.life, 'good').map((r) => r.text as string) }
+  }
+  /** How long jobs took that were handed in. What they cost is not counted. */
+  paces(): Pace[] {
+    return this.all<Life & { ms: number }>("SELECT r.who AS creature, r.life, sum(w.to_at - w.from_at) AS ms FROM runs r JOIN works w ON w.run = r.id AND w.creature = r.who AND w.life = r.life WHERE r.state IN ('ready', 'good') GROUP BY r.id HAVING count(*) = count(w.to_at) AND ms > 0 ORDER BY r.id DESC LIMIT 300").map((x) => ({ ...x, guess: null, usd: null }))
   }
   /** Who can be given a job now. */
   able(): Life[] { return this.people.ids().flatMap((id) => { try { return [this.living(id)] } catch { return [] } }) }

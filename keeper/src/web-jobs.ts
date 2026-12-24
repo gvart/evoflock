@@ -34,9 +34,10 @@ export function jobRoutes(c: JobContext) {
   /** Opened when it is first asked for. */
   const jobs = () => (made ??= new Jobs(c.jobsDb, c.now, c.people, c.chat, () => c.zone))
 
+  const candidates = () => jobs().able().map((l) => ({ id: l.creature, name: c.people.name(l.creature), paused: ['paused', 'stopped'].includes(c.how(l.creature).state), ...jobs().record(l), knows: c.knows(l.creature) }))
   function fit(text: unknown): Fit {
     if (typeof text !== 'string' || !text.trim() || text.length > 4000) throw new No('say what should be done')
-    const found = bestFit(text, jobs().able().map((l) => ({ id: l.creature, name: c.people.name(l.creature), paused: ['paused', 'stopped'].includes(c.how(l.creature).state), ...jobs().record(l), knows: c.knows(l.creature) })))
+    const found = bestFit(text, candidates())
     if (!found) throw new No('nobody here can take a job now', 409)
     return found
   }
@@ -106,6 +107,18 @@ export function jobRoutes(c: JobContext) {
     },
     /** What needs the owner, for a list of all such things. */
     waiting: (): JobWaiting[] => jobs().waiting(),
+    /** The best few for something that more than one works on, the best first. */
+    fits(text: string, many: number): Fit[] {
+      const out: Fit[] = []
+      for (let left = candidates(); out.length < many;) {
+        const f = bestFit(text, left)
+        if (!f) break
+        out.push(f)
+        left = left.filter((x) => x.id !== f.id)
+      }
+      return out
+    },
+    paces: () => jobs().paces(),
     close: () => { made?.close(); made = undefined },
   }
 }
