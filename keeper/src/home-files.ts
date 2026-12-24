@@ -56,8 +56,12 @@ export function projectOf(file: string, home: string): string | null {
 }
 
 export type TreeEntry = { path: string; type: 'f' | 'd'; size: number; mtimeMs: number }
-export type ProjectInfo = { id: string; exists: boolean; title: string | null; files: number }
+export type ProjectInfo = { id: string; exists: boolean; title: string | null; files: number; /** the first sentence of its README, in its own words */ about?: string | null; /** when the oldest and the newest of its files were changed */ from?: number | null; to?: number | null }
+/** Folders looked for in a home at most. */
+export const MAX_FOLDERS = 500
 type Op = { op: 'tree'; home: string; project: string } | { op: 'read'; home: string; project: string; parts: string[]; max: number } | { op: 'info'; home: string; projects: string[] }
+  /** the folders that could be projects */
+  | { op: 'folders'; home: string; work: string; max: number }
   /** what a canvas holds now */
   | { op: 'look'; home: string; project: string; first: string; maxBytes: number }
   /** all of it in one answer: a line that says what is in it, then the files one after another */
@@ -132,6 +136,25 @@ export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:p
     walk(dir, '', out, 0)
     return out
   }
+  if (a.op === 'folders') {
+    const out: string[] = []
+    const look = (parts: string[]) => {
+      const dir = folder(parts)
+      if (!dir) return
+      try {
+        const d = fs.opendirSync(dir)
+        try {
+          for (let e; out.length < a.max && names < 2 * MAX_TREE && (e = d.readSync());) {
+            names++
+            if (excludedName(e.name) || !parts.length && e.name === a.work) continue
+            if (lst(path.join(dir, e.name))?.isDirectory()) out.push([...parts, e.name].join('/'))
+          }
+        } finally { d.closeSync() }
+      } catch { /* not ours to look at */ }
+    }
+    look([a.work]); look([])
+    return out
+  }
   if (a.op === 'info') {
     return a.projects.map((id) => {
       const dir = folder(id.split('/'))
@@ -139,7 +162,7 @@ export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:p
       const out: TreeEntry[] = []
       names = 0
       walk(dir, '', out, 0)
-      let title: string | null = null
+      let title: string | null = null, about: string | null = null
       const readme = out.find((e) => e.type === 'f' && !e.path.includes('/') && /^readme(\.(md|markdown|txt|rst))?$/i.test(e.path))
       if (readme && readme.size <= 65536) {
         let fd = -1
@@ -148,9 +171,18 @@ export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:p
           const text = fs.readFileSync(fd, 'utf8')
           const h = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/m.exec(text)
           title = h ? h[1]!.slice(0, 200) : null
+          // the first plain paragraph: no heading, list, table, picture or code
+          const plain = text.replace(/^\s*(```|~~~)[\s\S]*?^\s*\1/gm, '').split(/\n\s*\n/).map((p) => p.split('\n').filter((l) => !/^\s*#/.test(l)).join(' ').replace(/\s+/g, ' ').trim())
+            .find((p) => p !== '' && !/^([-*+>|<=!`]|\d+[.)]|\[!)/.test(p))
+          if (plain) {
+            const words = plain.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`]{1,3}(\S(?:.*?\S)?)[*_`]{1,3}/g, '$1')
+            const one = (/^.{10,}?[.!?](?=\s|$)/.exec(words)?.[0] ?? words).trim()
+            about = one.length > 200 ? `${one.slice(0, 199).trimEnd()}…` : one || null
+          }
         } finally { fs.closeSync(fd) }
       }
-      return { id, exists: true, title, files: out.filter((e) => e.type === 'f').length }
+      const times = out.filter((e) => e.type === 'f').map((e) => e.mtimeMs)
+      return { id, exists: true, title, files: times.length, about, from: times.length ? times.reduce((x, y) => Math.min(x, y)) : null, to: times.length ? times.reduce((x, y) => Math.max(x, y)) : null }
     })
   }
   if (a.op === 'look' || a.op === 'copy') {

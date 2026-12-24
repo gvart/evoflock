@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createBrain, makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
 import { mindWorld, PRICE } from './fixtures/minds.ts'
@@ -257,4 +257,18 @@ test('one day for many keeps the limits of each, and undo gives each back its ow
     assert.equal((await many({ do: 'pause' })).results[0].same, true)
   } finally { await w.close() }
   for (const bad of [{ do: 'day' }, { do: 'day', schedule: null, onCall: null }, { do: 'day', schedule: [], onCall: null }, { do: 'day', schedule: null, onCall: 'yes' }, { do: 'pause', until: 'x' }]) assert.throws(() => readSteps({ steps: [{ creature: 1, ...bad }] }), Error, JSON.stringify(bad))
+})
+
+test('a pause shows at once, before its engine has said so, and so does its end', async () => {
+  const { w, call, pause, close } = await world()
+  try {
+    const now = async (id: number) => { const { paused, pause: p } = (await call('GET', `/api/c/${id}/now`)).body; return [paused, p] }
+    assert.equal((await now(2))[1], null)
+    pause(2)
+    assert.deepEqual(await now(2), [true, { at: null, byOwner: false }])
+    pause(1); w.log.append({ at: T0, wakeId: null, source: 'creature', type: 'paused', payload: {} })
+    assert.equal((await now(1))[0], true)
+    rmSync(join(w.dir, 'control', 'pause'))
+    assert.deepEqual(await now(1), [false, null])
+  } finally { await close() }
 })

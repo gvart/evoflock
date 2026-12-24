@@ -474,7 +474,7 @@ export function makeExperiments(file: string, h: ExperimentHost) {
           return { ids, estimate: x.estimate }
         }
         if (isObj(c.set) && ('task' in c.set || 'sides' in c.set)) {
-          const s = readTask(c.set, newSeed()), living = await h.living(), names = new Map(living.map((x) => [x.creature, x.name]))
+          const living = await h.living(), s = readTask(c.set, newSeed(), living.map((x) => x.name)), names = new Map(living.map((x) => [x.creature, x.name]))
           const unknown = creaturesOf(s).filter((x) => !names.has(x))
           if (unknown.length) throw new Refused(404, `nobody lives there: ${unknown.join(', ')}`)
           for (const w of s.sides.flatMap((x) => x.who)) if ('creature' in w && w.version !== undefined && !h.version(w.creature, w.version)) throw new Refused(404, `${names.get(w.creature) ?? `number ${w.creature}`} has no such version`)

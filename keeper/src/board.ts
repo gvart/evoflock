@@ -428,6 +428,10 @@ export class Board {
   private invitesTo(creatureId: number): Row[] {
     return this.db.prepare('SELECT * FROM invites WHERE creature_id = ? AND done = 0 ORDER BY id').all(creatureId) as Row[]
   }
+  /** The invitations to a board that wait for an answer, for the person. Who sent one may be gone since: that one waits no more. */
+  invitations(boardId: number): { creatureId: number; by: number; at: number }[] {
+    return this.db.prepare('SELECT creature_id AS creatureId, by_id AS "by", at FROM invites WHERE board_id = ? AND done = 0 AND by_id > 0 ORDER BY id').all(boardId) as { creatureId: number; by: number; at: number }[]
+  }
   /** The founded boards a creature could join now: open, its own, or with an invitation (who sent it, if there is one). */
   joinable(creatureId: number): (BoardInfo & { invited: Author | null })[] {
     const mine = this.boardsOf(creatureId)

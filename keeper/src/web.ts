@@ -55,14 +55,15 @@ import type { Day } from './project-hours.ts'
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
 import { readLives, review, summary, withoutBrain, type LifeEntry, type Life } from './lives.ts'
 import { lifeAt, readPause } from './pause.ts'
-import { readPasswordHash, readSetup, writePasswordHash, writeSetup, type SetupState } from './setup.ts'
+import { readPasswordHash, readSetup, SIZES, writePasswordHash, writeSetup, type SetupState, type Size } from './setup.ts'
+import { stateOf, type StoryGoal } from './story-projects.ts'
 import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { societyRoutes, type CreatureKey } from './web-society.ts'
 import { Reads } from './reads.ts'
 import { CANVAS_COPIES, CANVAS_DIR, readCanvas } from './canvas.ts'
 import { canvasPath, LiveCanvases, plainHost } from './canvas-serve.ts'
-import { checkProject, checkRel, contentType, isText, projectOf } from './home-files.ts'
+import { checkProject, checkRel, contentType, isText, projectOf, type ProjectInfo } from './home-files.ts'
 
 export type WebOptions = {
   /** the observatory's paired hosts: their creatures are listed and reached through them */
@@ -758,7 +759,7 @@ function makeSite(o: SiteOptions) {
     if (!o.creatureData) return null
     const is = (f: string) => readJson(join(o.creatureData!, f), readPlain) ?? {}
     try {
-      const p = watch.pause()
+      const p = pauseNow()
       return { parts: effective(is('config.json'), is('control/limits.json')).schedule, zone: itsZone(), pause: p ? { until: (o.keeperData ? readPause(o.keeperData)?.until : null) ?? null } : null }
     } catch (err) { console.error('web: its hours', err); return null }
   }
@@ -804,6 +805,15 @@ function makeSite(o: SiteOptions) {
     if (o.creatureData) try { statSync(join(o.creatureData, 'control', 'pause')); return true } catch (err) { if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false }
     watch.refresh()
     return watch.paused === true
+  }
+  /** The pause that is on now: since when, and whether the person asked for it. */
+  function pauseNow(): { at: number | null; byOwner: boolean } | null {
+    if (!pausedNow()) return null
+    const told = watch.pause()
+    if (told) return told
+    // its engine has not said so yet
+    const p = o.keeperData ? readPause(o.keeperData) : null
+    return { at: p?.at ?? null, byOwner: p !== null }
   }
   /** When the person last did one of these to it, not longer ago than `since`. */
   const lastDone = (since: number, sql: string) => (o.log.db.prepare(`SELECT max(at) AS at FROM events WHERE type = 'owner-command' AND source = 'keeper' AND at >= ? AND json_extract(payload, '$.ok') = 1 AND (${sql})`).get(since) as { at: number | null }).at
@@ -887,7 +897,7 @@ function makeSite(o: SiteOptions) {
     const tool = latest('model-tool_call')
     const shot = latestShot()
     const alerts = alertsNow(b?.local)
-    const p = watch.pause(), onCall = onCallNow(), until = p && o.keeperData ? readPause(o.keeperData)?.until : null
+    const p = pauseNow(), onCall = onCallNow(), until = p && o.keeperData ? readPause(o.keeperData)?.until : null
     return {
       brain: b ? 'ok' : 'unavailable',
       mood: b?.mood ?? null, wake: b?.wake ? withCost([b.wake])[0] : null, nextWakeAt: onCall && DONE.has(String(b?.wake?.status)) ? null : b?.nextWakeAt ?? null,
@@ -900,7 +910,7 @@ function makeSite(o: SiteOptions) {
         decision: decision ? { at: decision.at, ...obj(decision.payload) } : null,
         tool: tool ? { at: tool.at, name: obj(tool.payload).name ?? null } : null,
       },
-      paused: watch.paused,
+      paused: p ? true : watch.paused === null ? null : false,
       // `until`: when it ends by itself, if it does
       pause: p && { ...p, ...(until ? { until } : {}) },
       // no clock wakes it, only a word from you
@@ -931,7 +941,7 @@ function makeSite(o: SiteOptions) {
   }
   // ---- the life cycle
   const setupData = o.globalData ?? o.keeperData
-  const setupState = (): SetupState => (setupData ? readSetup(setupData) : { setupDone: true, passwordChanged: false, choices: {} })
+  const setupState = (): SetupState => (setupData ? readSetup(setupData) : { setupDone: true, passwordChanged: false, size: null, choices: {} })
   /** `read`: readPlain for a file the creature can put something else in the place of. */
   const readJson = (path: string, read = (p: string) => readFileSync(p, 'utf8')): Record<string, unknown> | null => {
     try { const v = JSON.parse(read(path)); return v && typeof v === 'object' ? v : null } catch { return null }
@@ -996,7 +1006,7 @@ function makeSite(o: SiteOptions) {
   }
   async function setupView() {
     const s = setupState()
-    return { setupDone: s.setupDone, choices: s.choices, passwordChanged: s.passwordChanged, claude: await claudeStatus(), ...bareHost }
+    return { setupDone: s.setupDone, size: s.size, choices: s.choices, passwordChanged: s.passwordChanged, claude: await claudeStatus(), ...bareHost }
   }
   // Claude: a secret or a sign-in code goes to the helper and only a status comes back. Changes are few:
   // at most CLAUDE_MAX in CLAUDE_WINDOW, together.
@@ -1241,9 +1251,12 @@ function makeSite(o: SiteOptions) {
       const keys = ['backups', 'alerts', 'saidVsDid'] as const
       if (Object.keys(d).length !== 3 || !keys.every((k) => typeof d[k] === 'boolean')) return json(res, 400, { ok: false, error: 'safety must give backups, alerts and saidVsDid as true or false' })
       writeSetup(setupData, { ...s, choices: { ...s.choices, safety: { backups: d.backups as boolean, alerts: d.alerts as boolean, saidVsDid: d.saidVsDid as boolean } } })
+    } else if (step === 'size') {
+      if (Object.keys(d).length !== 1 || !SIZES.includes(d.size as Size)) return json(res, 400, { ok: false, error: `size must be ${SIZES.slice(0, -1).join(', ')} or ${SIZES.at(-1)}` })
+      writeSetup(setupData, { ...s, size: d.size as Size })
     } else if (step === 'done') {
       writeSetup(setupData, { ...s, setupDone: true })
-    } else return json(res, 400, { ok: false, error: 'step must be password, mind, limits, day, safety or done' })
+    } else return json(res, 400, { ok: false, error: 'step must be password, size, mind, limits, day, safety or done' })
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-setup', payload: { step } }) } catch { /* the step is kept */ }
     return json(res, 200, { ok: true, setup: await setupView() })
   }
@@ -2049,7 +2062,7 @@ function makeSite(o: SiteOptions) {
   /** This creature in short, for the society on Now. */
   function short() {
     const c = creatureNow()
-    return { name: c?.name ?? null, state: c?.state ?? 'empty', lifeId: c?.lifeId ?? null, day: c?.day ?? null, preparing: birthNow()?.state === 'preparing' }
+    return { name: c?.name ?? null, state: c?.state ?? 'empty', lifeId: c?.lifeId ?? null, day: c?.day ?? null, ...(c?.copyOf ? { copy: true } : {}), preparing: birthNow()?.state === 'preparing' }
   }
 
   // ---- Story's projects: folders in its home it made or wrote to, found from its tool calls and the file sensor
@@ -2077,6 +2090,10 @@ function makeSite(o: SiteOptions) {
     }
     touchedTo = head
   }
+  /** The folders that are there, also those it made with a command, which no record of its files tells of. Its canvas has a page of its own. */
+  async function foldersNow(): Promise<string[]> {
+    try { const r = await o.send({ do: 'home-folders' }); return (r.ok ? r.folders ?? [] : []).filter((f) => f !== CANVAS_DIR) } catch (err) { console.error('web: folders', err); return [] }
+  }
   async function projectsView() {
     const wakes = brain((db) => (db.prepare(`SELECT id, started_at, ended_at, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title FROM wakes ORDER BY id`).all() as Row[])
       .map((r) => ({ id: r.id as number, startedAt: r.started_at as number, endedAt: (r.ended_at as number | null) ?? null, title: titleOf(r.title, r.note) }))) ?? []
@@ -2093,8 +2110,8 @@ function makeSite(o: SiteOptions) {
     }
     readTouches()
     for (const x of touches) touch(x.id, x.at, x.wake === undefined ? wakeAt(x.at) : x.wake)
-    const ids = [...found.keys()]
-    const info = new Map<string, { exists: boolean; title: string | null; files: number }>()
+    const ids = [...new Set([...found.keys(), ...await foldersNow()])]
+    const info = new Map<string, ProjectInfo>()
     // asked in parts: the helper takes a request of at most 16 KB
     const parts: string[][] = []
     let size = 0
@@ -2110,12 +2127,26 @@ function makeSite(o: SiteOptions) {
       } catch (err) { console.error('web: projects', err) }
     }
     const byId = new Map(wakes.map((w) => [w.id, w]))
+    const goals = brain((db) => {
+      const all = db.prepare('SELECT id, text, status, COALESCE(updated_at, created_at) AS at FROM goals ORDER BY id DESC LIMIT 200').all() as Omit<StoryGoal, 'steps'>[]
+      let steps: { goal: number; text: string }[] = []
+      try { steps = db.prepare('SELECT goal_id AS goal, text FROM goal_steps').all() as typeof steps } catch { /* no goal_steps table yet */ }
+      return all.map((g): StoryGoal => ({ ...g, steps: steps.filter((s) => s.goal === g.id).map((s) => s.text) }))
+    }) ?? []
     return ids.flatMap((id) => {
-      const f = found.get(id)!
       const i = info.get(id)
       if (i && !i.exists) return []
+      // what its files themselves say: all there is of a folder made with a command, and the newest change where a wake was then
+      const to = i?.to != null && i.to <= now() ? Math.floor(i.to) : null
+      if (!found.has(id)) {
+        if (!i?.files) return []
+        const at = to ?? now(), first = Math.min(at, Math.floor(i.from ?? at))
+        touch(id, first, wakeAt(first)); touch(id, at, wakeAt(at))
+      } else if (to !== null && to > found.get(id)!.lastAt) { const w = wakeAt(to); if (w !== null) touch(id, to, w) }
+      const f = found.get(id)!
       const ws = [...f.wakes].sort((a, b) => a - b).map((w) => ({ id: w, title: byId.get(w)?.title ?? null, startedAt: byId.get(w)?.startedAt ?? null }))
-      return [{ id, name: id.split('/').pop()!, title: i?.title ?? id.split('/').pop()!, wakes: ws, firstAt: f.firstAt, lastAt: f.lastAt, files: i?.files ?? null }]
+      const name = id.split('/').pop()!, title = i?.title ?? name
+      return [{ id, name, title, about: i?.about ?? null, ...stateOf({ name, title, lastAt: f.lastAt }, goals, now()), wakes: ws, firstAt: f.firstAt, lastAt: f.lastAt, files: i?.files ?? null }]
     }).sort((a, b) => b.lastAt - a.lastAt)
   }
   async function projectTree(res: ServerResponse, q: URLSearchParams) {
@@ -2239,7 +2270,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (cached) return cached
     const so = o.creatures?.options(id)
     if (!so) return null
-    const s = makeSite({ ...so, passwordHash: o.passwordHash, sessions, scoped: true, trusted: !!o.mtls, globalData: o.globalData ?? o.keeperData, society: o.creatures ? society : undefined, boards, siteId: id })
+    const s = makeSite({ ...so, passwordHash: o.passwordHash, sessions, scoped: true, trusted: !!o.mtls, globalData: o.globalData ?? o.keeperData, society: o.creatures ? society : undefined, boards, nameOf: (n) => nameOf(n), siteId: id })
     sites.set(id, s)
     return s
   }
@@ -2395,8 +2426,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
   }) : undefined
   const boards = o.boardDb && o.keeperData ? societyRoutes({
     boardDb: o.boardDb, readsDb: join(o.keeperData, 'reads.db'), now: o.clock ?? systemNow,
+    // a copy made for a test or an experiment is on no board
     known: () => [
-      ...list().flatMap((c) => { const s = siteOf(c.id); if (!s) return []; try { return [{ creatureId: c.id as CreatureKey, name: s.short().name }] } catch { return [] } }),
+      ...list().flatMap((c) => { const s = siteOf(c.id); if (!s) return []; try { const v = s.short(); return v.copy ? [] : [{ creatureId: c.id as CreatureKey, name: v.name }] } catch { return [] } }),
       ...(fed?.fed.creatures() ?? []).map((c) => ({ creatureId: c.id as CreatureKey, name: (c.name as string | null | undefined) ?? null })),
     ],
     talkUnread: (r) => ({ ...Object.fromEntries(list().flatMap((c) => { const s = siteOf(c.id); if (!s) return []; try { return [[String(c.id), s.talkUnread(r, c.id)]] } catch { return [] } })), ...(afar ? chat!.unreadAfar() : {}) }),
