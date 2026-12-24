@@ -24,6 +24,7 @@ import { centralFor, centralNames, handleCentral, sweep } from './central-accoun
 import { handleConnections, letAllIn, takeBack, type Home } from './connections.ts'
 import { NoAnswer, resolveOwner, writeAs } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
+import { lockOf, mayChange } from './lock.ts'
 import { grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
 import { makeAsks } from './asks.ts'
@@ -150,6 +151,7 @@ export function makeSteward(o: StewardOptions) {
   // whose files did not answer: tried again after a pause, each time a longer one
   const pauses = new Map<number, { until: number; ms: number }>()
   const settling = new Set<number>()
+  const keeping = new Set<number>(), keepTrouble = new Map<number, string>()
   /** In its creature's turn: it may stop and start it, and must not in the middle of a restore. */
   async function settle(id: number, start: boolean): Promise<void> {
     if (settling.has(id) || o.clock() < (pauses.get(id)?.until ?? 0)) return
@@ -636,6 +638,21 @@ export function makeSteward(o: StewardOptions) {
         if (!r.ok) console.error(`backup of creature ${id} failed:`, r.error)
       }))
     },
+    /** Whoever is kept as it is gets its mind back once a job, a day or a wake is over. Called every few seconds; one that is
+     *  still at it is not asked again. */
+    keepLocked: async (): Promise<void> => {
+      await Promise.all(ids().map(async (id) => {
+        const env = envFor(id)!
+        if (keeping.has(id)) return
+        try { if (!lockOf(env.backupDir) || inhabited(env) === false || (env.life && isOver({ ...env, ...env.life }))) return } catch { return } // readIndex said why
+        keeping.add(id)
+        try {
+          const r = await run(id, { do: 'lock-keep' }, env)
+          if (!r.ok && keepTrouble.get(id) !== r.error) console.error(`creature ${id} could not be kept as it is:`, r.error)
+          if (r.ok) keepTrouble.delete(id); else keepTrouble.set(id, r.error ?? '')
+        } finally { keeping.delete(id) }
+      }))
+    },
     /** Counts the nights that are over, for everyone who lives here, and lets their bodies grow. A new body is kept as a
      *  version. Called often: it does nothing until a night is over. */
     async growAll(): Promise<void> {
@@ -653,7 +670,7 @@ export function makeSteward(o: StewardOptions) {
           // it may have died meanwhile
           if (!nightOver(was, life.bornAt, zone, o.clock()) || nowLiving(env)?.lifeId !== life.lifeId) return
           mkdirSync(env.backupDir, { recursive: true })
-          if (!grow({ dir: env.backupDir, events: join(keeperData, 'events.db'), bornAt: life.bornAt, life: life.lifespanDays, zone, rules, typical }, o.clock())) return
+          if (!grow({ dir: env.backupDir, events: join(keeperData, 'events.db'), bornAt: life.bornAt, life: life.lifespanDays, zone, rules, typical, kept: !mayChange(env.backupDir) }, o.clock())) return
         } catch (err) { return console.error(`the body of creature ${id} did not grow:`, (err as Error).message) }
         const r = await run(id, { do: 'backup', why: 'grew' }, env)
         if (!r.ok) console.error(`the new body of creature ${id} was not kept as a version:`, r.error)

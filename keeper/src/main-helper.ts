@@ -242,6 +242,8 @@ for (const c of readRegistry(keeperData)) { try { containers.prepare(c.id) } cat
 void steward.settleMinds(true)
 setInterval(() => void steward.settleMinds(), 10_000)
 setInterval(() => { steward.settleRoles().catch((err) => console.error('roles:', err)) }, 60_000)
+// whoever is kept as it is waits for its mind before it begins something new: not for long
+setInterval(() => { steward.keepLocked().catch((err) => console.error('kept as it is:', err)) }, 5_000)
 // its end, when it has one: checked every minute
 setInterval(async () => {
   for (const r of await steward.lifeCheckAll()) {
