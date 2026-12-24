@@ -177,6 +177,8 @@ export function makeMixing(o: Mixing) {
         }
       } catch (err) { return refused(String(c.do), err) }
     },
+    /** The genes of somebody, for whoever compares or breeds them. */
+    side: sideFrom,
     /** For the birth of someone new. The mix stays: a birth can fail. */
     seed(id: unknown): Seed {
       const { mix } = draft(id), { genes, gave } = compose(mix, o.gone)

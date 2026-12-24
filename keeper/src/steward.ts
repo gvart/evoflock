@@ -31,6 +31,7 @@ import { familyOf, type Family } from './family.ts'
 import { estimate, moneyOf, setLabLimit, type Costs, type LabSpent } from './lab.ts'
 import { makeCatchUp } from './catch-up.ts'
 import { makeMixing } from './mixing.ts'
+import { makeTrials, type Trials } from './trials.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
 import { makeAsks } from './asks.ts'
 import type { Stretch } from './projects.ts'
@@ -455,6 +456,10 @@ export function makeSteward(o: StewardOptions) {
   async function seedFrom(v: unknown): Promise<Seed> {
     const { with: chosen, ...from } = isObj(v) ? v : {}
     const genes = chosen === undefined ? BORN_WITH : parseGenes(chosen)
+    if (from.trial !== undefined) {
+      if (chosen !== undefined || Object.keys(from).some((k) => k !== 'trial' && k !== 'child')) throw new Refused(400, 'a child of a breeding is named by trial and child, and nothing else')
+      return trials().seed(from.trial, from.child)
+    }
     if (from.mix !== undefined) {
       if (chosen !== undefined || Object.keys(from).length > 1) throw new Refused(400, 'a mix says by itself what goes along')
       return mixing.seed(from.mix)
@@ -522,15 +527,20 @@ export function makeSteward(o: StewardOptions) {
   })
   // ---- mixing, the lab's money, and the family tree
   const spentByLab = () => askSpent<LabSpent>(o.models!.dir, o.models!.relayPort, '/spend/lab', (v) => sums(v, ['day', 'open', 'broken', 'ends', 'all']))
+  const labModels = o.models && { ...o.models, lab: spentByLab, room: roomOf }
   const mixing = makeMixing({
     keeperData: o.roots.keeperData, clock: o.clock, gone, envFor, inTurn,
-    ...(o.models ? { models: { ...o.models, lab: spentByLab, room: roomOf } } : {}),
+    ...(labModels ? { models: labModels } : {}),
   })
   /** What is left of a model's own money. */
   async function roomOf(m: ModelEntry): Promise<number> {
     const s = (await readSpent(o.models!.dir, o.models!.relayPort))[m.id]
     return Math.max(0, Math.min(...(['day', 'week'] as const).map((k) => m.money![k] - (s ? s[k] + s.held[k] : 0))))
   }
+  const trialsFile = join(o.roots.keeperData, 'trials.db')
+  let tried: Trials | null = null
+  /** Tests, training and breeding. Opened when first asked for. */
+  const trials = (): Trials => (tried ??= makeTrials(trialsFile, { keeperData: o.roots.keeperData, clock: o.clock, gone, ids: () => { const copies = new Set(readRegistry(o.roots.keeperData).filter((c) => c.copy).map((c) => c.id)); return ids().filter((id) => !copies.has(id)) }, envFor, inTurn, side: mixing.side, ...(labModels ? { models: labModels } : {}) }))
   // ---- experiments with copies
   const labFile = join(o.roots.keeperData, 'lab.db')
   let lab: Experiments | null = null
@@ -651,6 +661,7 @@ export function makeSteward(o: StewardOptions) {
     keep()
     for (let k = todo[0]; k; k = todo[0]) {
       forgetInGenomes(dir, new Set(k.marks))
+      if (existsSync(trialsFile)) trials().forget(k.creature, new Set(k.marks))
       const left: number[] = []
       for (const id of k.left) {
         const env = envFor(id), life = env ? lifeOf(env) : null
@@ -700,6 +711,7 @@ export function makeSteward(o: StewardOptions) {
     if (typeof rest?.do === 'string' && rest.do.startsWith('genome-')) return handleGenomes(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('mix-')) return mixing.handle(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('catch-')) return catchUp(rest).catch((err) => refused(String(rest.do), err))
+    if (typeof rest?.do === 'string' && rest.do.startsWith('trial-')) return trials().handle(rest)
     if (rest?.do === 'family-get' || rest?.do === 'costs-get' || rest?.do === 'lab-set') return handleHouse(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('project-')) return handleProjects(rest, id)
     if (rest?.do === 'evolution-rules') try { setRules(o.roots.keeperData, rest); return { ok: true } } catch (err) { return failed('evolution-rules', err) }

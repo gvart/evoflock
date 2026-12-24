@@ -32,6 +32,7 @@ import type { Costs, Estimate } from './lab.ts'
 import type { Family } from './family.ts'
 import type { CatchAnswer } from './catch-up.ts'
 import type { MixAnswer, MixCommand } from './mixing.ts'
+import type { TrialAnswer } from './trials.ts'
 
 export { listBackups } from './version-list.ts'
 
@@ -103,12 +104,13 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
   /** a mix that is being made, and what help with it would cost */ mix?: MixAnswer; estimate?: Estimate
   family?: Family; costs?: Costs
   catch?: CatchAnswer
+  /** about tests, training and breeding */ trial?: TrialAnswer
   genes?: GenesView; genome?: Genome; genomes?: Shown[]; card?: Shown }
 
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
 const OLD_MOST_PARTS = 8 // of a day, for an engine without kinds
-const BRINGS = ['{"do":"genome-add",', '{"do":"mix-set",', '{"do":"catch-up",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, and what was said in a room
+const BRINGS = ['{"do":"genome-add",', '{"do":"mix-set",', '{"do":"trial-test-add",', '{"do":"catch-up",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, a test, and what was said in a room
 const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
 
 
