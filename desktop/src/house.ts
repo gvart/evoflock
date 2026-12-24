@@ -64,7 +64,9 @@ export class House {
     if (!obs) return
     const seen = await obs.look()
     if (obs !== this.obs) return // the address was changed meanwhile
-    const after: Look = seen.status === 'ok' ? { ...seen, creatures: seen.creatures.map((c) => this.asAsked(c)) } : seen
+    const last = this.lastGood.status === 'ok' ? this.lastGood : null
+    // a list that could not be read this time is as it was: nothing in it is new when it can be read again
+    const after: Look = seen.status === 'ok' ? { status: 'ok', creatures: seen.creatures.map((c) => this.asAsked(c)), asks: seen.asks ?? last?.asks ?? null, done: seen.done ?? last?.done ?? null } : seen
     this.look = after
     if (after.status === 'ok') {
       const { away } = this.p.settings.now

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { askCounted } from './ai-help.ts'
 import { resolveOwner } from './creature-fs.ts'
 import { getGenes } from './genes-read.ts'
-import { clean, markOf, parseGenome, type Genome, type Item } from './genes.ts'
+import { clean, hadOf, markOf, parseGenome, type Genome, type Item, type Tested } from './genes.ts'
 import { listGenomes, type Parent } from './genomes.ts'
 import { refused, type HelperEnv, type Result } from './helper.ts'
 import { estimate, moneyOf, type Estimate, type LabMoney, type LabSpent, type Work } from './lab.ts'
@@ -688,6 +688,7 @@ export function makeTrials(file: string, o: TrialHost) {
   const list = (): Result => ({ ok: true, trial: { runs: all().map((r) => ({ id: r.id, kind: r.kind, at: r.at, state: r.state, ...(r.why ? { why: r.why } : {}), ...titleOf(r), ...(waits(r) ? { waits: true as const } : {}), ...('thrown' in r && r.thrown !== undefined ? { thrown: r.thrown } : {}), ...('kept' in r && r.kept ? { kept: r.kept } : {}), spent: r.spent, step: r.step })),
     tests: [...TESTS.map((t) => ({ t, own: false })), ...own().map((t) => ({ t, own: true }))].map(({ t, own }) => ({ id: t.id, name: t.name, about: t.about, own, tasks: t.tasks.length })) } })
 
+  const resultsIn = (tests: Named[], cells: (Cell | null)[], at: number): Tested[] => tests.flatMap((t, i) => { const c = cells[i]; return c && TESTS.some((x) => x.id === t.id) ? [{ id: t.id, name: t.name, points: Math.round(c.points), give: Math.round(c.give), at }] : [] })
   /** The genes of a child, without what was deleted meanwhile. */
   const born = (id: unknown, n: unknown): { r: Of<'breed'>; kid: Kid; genes: Genes } => {
     const { r, kid } = child(id, n)
@@ -734,9 +735,9 @@ export function makeTrials(file: string, o: TrialHost) {
           case 'trial-retest': return await retest(run(c.id), c)
           case 'trial-fresh': return await fresh(run(c.id), c)
           case 'trial-file': {
-            const { r, kid, genes } = born(c.id, c.child), name = c.name === undefined ? `No. ${kid.n}` : line(c.name, 80)
+            const { r, kid, genes } = born(c.id, c.child), name = c.name === undefined ? `No. ${kid.n}` : line(c.name, 80), tests = resultsIn(r.tests, kid.cells, r.at)
             if (!name) throw new Refused(400, 'name must be 1 to 80 characters')
-            return { ok: true, genome: parseGenome({ format: 'wren-genome', v: 1, name, made: o.clock(), day: null, generation: generationOf(r, kid), genes }) }
+            return { ok: true, genome: parseGenome({ format: 'wren-genome', v: 1, name, made: o.clock(), day: null, generation: generationOf(r, kid), genes, ...(tests.length ? { tests } : {}) }) }
           }
           case 'trial-test-get': return { ok: true, trial: { test: test(c.id) } }
           case 'trial-test-add': return { ok: true, trial: { test: addTest(parseTest(c.test)) } }
@@ -753,7 +754,15 @@ export function makeTrials(file: string, o: TrialHost) {
     /** For the birth of a child that was bred. */
     seed(id: unknown, n: unknown): Seed {
       const { r, kid, genes } = born(id, n)
-      return { genes, parents: parentsOf(r), generation: generationOf(r, kid) }
+      // whoever is itself not of one alone is left out: nobody could say from which of them it is
+      const had = new Map(r.who.flatMap((x, i) => (x.parents.length === 1 ? [[JSON.stringify(x.parents[0]), hadOf(mind(r.id, i), genes)] as const] : [])))
+      return { genes, parents: parentsOf(r).map((p) => { const h = had.get(JSON.stringify(p)); return h ? { ...p, had: h } : p }), generation: generationOf(r, kid) }
+    },
+    /** How somebody did in the tests of the app, the newest of each: for the file of their genes. Never a test of your own, whose name can say anything. */
+    resultsOf(creature: number, lifeId: number | null, version: string | null): Tested[] {
+      const key = `c ${creature} ${lifeId} ${version ?? 'now'}`, found = new Map<string, Tested>()
+      for (const r of all()) if (r.kind === 'test') { const i = r.who.findIndex((x) => x.key === key); if (i >= 0) for (const t of resultsIn(r.tests, r.cells[i]!, r.at)) if (!found.has(t.id)) found.set(t.id, t) }
+      return [...found.values()]
     },
     /** A memory was deleted for good: nothing that was made with it stays. What somebody answered may repeat it in other words, so
      *  the answers of that creature go, and what a check-up or a trainer wrote after reading it. Its points stay. */

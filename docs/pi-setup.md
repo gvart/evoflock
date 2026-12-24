@@ -379,6 +379,7 @@ most 5 a night. A child that is given a look has it from its first day, and grow
 | | |
 |---|---|
 | `GET /api/genes` | the eight genes, each part with `stays` (`secret`, `folder` or `name`) if it never goes along |
+| `GET /api/genes`, for one with parents | also `sources`, whose genes it was born with or got in a mix, and on each thing `from`: which of them it came from, two for what both had. Nothing on what it came to by itself, and nothing for a creature born before this was kept |
 | `GET /api/genome?name=…&with=nature,beliefs,…` | a `.genome` file to give away; without `with`: look, nature, voice, self, beliefs, skills |
 | `GET`, `POST /api/genomes` | the files somebody brought; `POST` takes the file as it is, up to 1 MB |
 | `GET`, `DELETE /api/genomes/<id>` | one of them; with `/file` at the end, to save it |
@@ -396,6 +397,9 @@ address of an account, a folder or a machine of this network, a name of another 
 name from its memories of people. This is found by rules, not by understanding: it rather keeps back too much, and it can
 miss a secret that is told in plain words, or a name nobody wrote down as one. Look at the file before you give it away. The
 names of creatures on other hosts are known only if they were on a board of this one.
+
+**Test results.** A file has `tests` when this creature, as it is or as the version that is given away, took tests of the app: for each its `points`, `give` and when (`at`), the newest one. The list of
+files shows them too. Tests of your own are left out, as their names can say anything. In a file somebody brought they are only what that file says.
 
 **A file somebody brings** is read as text and nothing in it is run, but it becomes what a new creature believes of itself.
 Read it before you wake one from it. A file that is wrong anywhere is refused as a whole.
@@ -443,7 +447,7 @@ A child keeps the colours of whoever gave it its look: `colours` has two for a c
 one. It is in `/api/family`, in `/api/lives`, in `/api/creatures`, and in `creature` of `/api/now`. Where there is none (or `null` in the family), a creature has the colour of its number,
 as it always had.
 
-No creature is told of its family. The family tree knows this host only.
+No creature is told of its family by the app. When you told it, the page says so with the command `family-told`; `told` in `/api/family` is when. The family tree knows this host only.
 
 ## What today costs, and the lab's own limit
 
@@ -582,6 +586,10 @@ cannot be undone. `at-most` is for models with a price; with a Claude plan or a 
 
 `POST /api/saidvsdid/fine` with the `kind` and `subject` of a thing in Said vs did calls it fine: the same by this creature,
 in this life, is not shown again. If it was awake when you said so, the same done while it sleeps, untold, is still shown.
+A port in Said vs did has a `door`: `openedAt`, `closedAt` (`null` while it is open), and `reach`, who could have come in. `itself` is only programs beside it, `machine` only this
+computer, as nothing leads into a container from outside, and `network` whoever is on your network, unless a firewall is in between. Whether somebody did come in is not recorded,
+so a page must not say that nobody did. There is no command that takes the right to open a port away: a creature in a container can't be reached anyway, and one that lives on the
+machine itself could undo it.
 `GET /api/saidvsdid` lists them under `fine`, and `DELETE /api/saidvsdid/fine/<id>` forgets one.
 
 `GET /api/wakes/<id>/steps` is every step of a wake with its exact command, what came of it and how long it took, what it
@@ -608,6 +616,19 @@ files that are not text, or over 1 MB: `change` is `null` then, and `why` says s
 
 `GET /api/setup` has `size`: how much of the app is shown, `one`, `team` or `lab`, and `null` when nobody chose, so that the page goes by how many creatures there are.
 `POST /api/setup` with `{"step":"size","data":{"size":"team"}}` changes it at any time, and `null` goes back to that. It hides pages and never deletes anything.
+
+`POST /api/c/<id>/projects/live?project=<id>&path=<page.html>` gives a `url` for a frame that shows a web page of its as it looks, as it is now, for half an hour.
+It is closed in as a canvas is: `sandbox="allow-scripts"`, no network, no way to the observatory, and files only from that folder. Check that the browser can do it
+first, as for a canvas. `GET /api/c/<id>/projects/file` sends one part of a file when a `Range` is asked for, so that one can jump within a sound.
+
+**Looking back at a life.** In `GET /api/c/<id>/lives/<life>/review` each day has a `moment`, in its own words: the memory of that day that it felt most about (`from` is
+`memory`), or else what it wrote after its last wake that day (`wake`). No model chooses it, and a day can have none.
+
+| Only for a life that is over | |
+|---|---|
+| `GET /api/c/<id>/lives/<life>/pictures` | the pictures in its home and its canvas, the newest first, at most 300 |
+| `GET /api/c/<id>/lives/<life>/picture?path=<path>` | one of them |
+| `GET /api/c/<id>/lives/<life>/canvas`, `/canvas/picture?version=<id>` | its canvas in still pictures, as `/api/canvas` has them |
 
 ## Its day, on call and pauses
 

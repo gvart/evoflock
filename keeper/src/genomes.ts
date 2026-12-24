@@ -47,7 +47,7 @@ export function removeGenome(keeperData: string, id: unknown): void {
 
 // ---- who was born with what
 /** Where the genes of a creature came from. A genome that was brought has no creature. */
-export type Parent = { creature: number | null; lifeId: number | null; name: string | null; /** the version it was read from; null: as it was then */ version: string | null; /** what of it went along, where more than one gave */ gave?: Gene[] }
+export type Parent = { creature: number | null; lifeId: number | null; name: string | null; /** the version it was read from; null: as it was then */ version: string | null; /** what of it went along, where more than one gave */ gave?: Gene[]; /** beside its life only: marks of what it had of that */ had?: string[] }
 /** Beside its life, on the keeper's side, as the creature is not told: by these marks a memory it was born with is found. */
 type Given = { made: number; parents: Parent[]; marks: [id: number, mark: string, /** when it was made, where that was not at `made` */ made?: number][] }
 /** later: what was mixed into it while it lived. */
@@ -75,6 +75,24 @@ export function forgetInGenomes(keeperData: string, marks: ReadonlySet<string>):
     if (g) write(fileOf(keeperData, id), { ...k, genome: g })
   }
 }
+/** Whom each thing came from: whose they were, and for a thing which of these. Nothing when it was born from nobody. */
+export function originsOf(b: BornWith | null): { sources: Parent[]; ofNode(id: number, made: number): number[]; ofText(mark: string): number[] } | null {
+  const given = b ? [b, ...(b.later ?? [])] : [], sources = given.flatMap((g) => g.parents)
+  if (!sources.length) return null
+  const starts = given.map((_, i) => given.slice(0, i).reduce((n, g) => n + g.parents.length, 0))
+  return {
+    sources,
+    ofNode(id, made) {
+      return given.flatMap((g, i) => {
+        const marks = g.marks.filter(([n, , at]) => n === id && (at ?? g.made) === made).map(([, m]) => m)
+        return marks.length ? g.parents.flatMap((p, k) => ((p.had ? marks.some((m) => p.had!.includes(m)) : g.parents.length === 1) ? [starts[i]! + k] : [])) : []
+      })
+    },
+    // how it speaks and what it says of itself have no number: only what it was born with is known
+    ofText: (mark) => b!.parents.flatMap((p, k) => (p.had?.includes(mark) ? [k] : [])),
+  }
+}
+
 /** The memories of one that it was born with, or got in a mix (`later`), and that came from there: from this creature, or from a file, which does not say
  *  whose it was. */
 export function bornFrom(b: BornWith, o: OwedKin): { id: number; made: number; later: boolean }[] {
