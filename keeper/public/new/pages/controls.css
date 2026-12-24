@@ -1,0 +1,7 @@
+@import "./app-frame.css";
+.ctl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 30px 44px; align-items: start } .m .ctl { grid-template-columns: minmax(0, 1fr) } @media (max-width: 1160px) { .ctl { grid-template-columns: minmax(0, 1fr) } }
+.ctl > div { display: flex; flex-direction: column; gap: 30px; min-width: 0 }
+.ctp { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px } .ctp > div { flex: 1 1 180px; min-width: 0 } .ctp p { color: var(--t2) }
+.ctu { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: -16px } .ctu .sm { flex: 1 1 200px }
+.ctl .sg .ch { min-height: 44px } .ctl .rw { --c: minmax(0, 1fr) auto; --mc: minmax(0, 1fr) auto; --h: 58px } .ctl .rw > span:first-child { color: var(--t2) }
+.cte { background: var(--danger-bg) } .cte p, .cte label { color: var(--danger-t) } .cte p { margin: 6px 0 14px } .cte label { display: block; margin-bottom: 6px; font-size: 15px } .cte .fd { flex: 1 1 150px; min-width: 0; background: var(--danger-field); border-color: var(--danger-line) }
