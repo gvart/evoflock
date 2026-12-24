@@ -317,6 +317,14 @@ export class Board {
       this.sweep()
     })
   }
+  /** Open again, with all that was posted there, and nobody in it: who was is not kept. */
+  reopenBoard(id: number): BoardInfo {
+    const b = this.boardInfo(id)
+    if (!b) throw new Error('no such board')
+    if (b.circle !== null) throw new Error('a board that a creature founded cannot be opened again')
+    this.db.prepare('UPDATE boards SET closed = 0 WHERE id = ?').run(id)
+    return this.boardInfo(id)!
+  }
   private shut(id: number): void {
     this.db.prepare('UPDATE boards SET closed = 1 WHERE id = ?').run(id)
     this.db.prepare('DELETE FROM members WHERE board_id = ?').run(id)

@@ -169,7 +169,8 @@ export function societyRoutes(c: SocietyContext) {
       const bm = /^\/api\/boards\/(\d{1,9})$/.exec(path)
       if (bm && method === 'PATCH') {
         const b = await body()
-        c.json(res, 200, with_((x) => { x.renameBoard(Number(bm[1]), b.name); return { ok: true, board: boardOut(x, Number(bm[1])) } }))
+        if (b.closed !== undefined && b.closed !== false) throw new Bad('closed can only be set to false; DELETE closes a board')
+        c.json(res, 200, with_((x) => { if (b.name !== undefined || b.closed === undefined) x.renameBoard(Number(bm[1]), b.name); if (b.closed === false) x.reopenBoard(Number(bm[1])); return { ok: true, board: boardOut(x, Number(bm[1])) } }))
         return true
       }
       if (bm && method === 'DELETE') {

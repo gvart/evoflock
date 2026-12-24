@@ -61,6 +61,12 @@ test('boards: made with members, renamed, closed; access set per creature, none 
     assert.equal((await call('DELETE', `/api/boards/${made.body.board.id}`)).status, 200)
     v = await get('/api/boards')
     assert.deepEqual([v.body.boards[1].closed, v.body.boards[1].members], [true, []])
+    // open again: empty, and one can be put on it
+    const back = await call('PATCH', `/api/boards/${made.body.board.id}`, { closed: false })
+    assert.deepEqual([back.status, back.body.board.closed, back.body.board.name, back.body.board.members], [200, false, 'yard', []])
+    assert.deepEqual((await call('PATCH', '/api/board-access', { creatureId: 1, boards: [1, made.body.board.id] })).body.boards, [1, made.body.board.id])
+    assert.equal((await call('PATCH', `/api/boards/${made.body.board.id}`, { closed: true })).status, 400)
+    assert.equal((await call('PATCH', '/api/boards/99', { closed: false })).status, 404)
     assert.equal((await fetch(w.base + '/api/boards')).status, 401)
   } finally { await w.close() }
 })

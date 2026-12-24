@@ -613,6 +613,7 @@ record, so it goes back as far as that does (90 days for long texts), and what a
 files that are not text, or over 1 MB: `change` is `null` then, and `why` says so.
 
 `GET /api/boards` has `invites` on each board: who was asked, when and by whom, as long as there is no answer. Copies made for tests and experiments are on no board.
+`PATCH /api/boards/<id>` with `{"closed":false}` opens a board of yours again, with all that was posted there and nobody in it. `GET /api/board/threads` has the newest post of each thread as `last` (`author`, `text`).
 
 `GET /api/setup` has `size`: how much of the app is shown, `one`, `team` or `lab`, and `null` until somebody chose.
 `POST /api/setup` with `{"step":"size","data":{"size":"team"}}` changes it at any time. It hides pages and never deletes anything.
