@@ -39,7 +39,8 @@ ${row(cx.href('connections'), 'Connections', d.connections?.length ? `${num(d.co
 ${row(cx.href('computers'), 'Computers', away.length ? `${away[0].name} doesn’t answer` : house.hosts.length ? `${num(house.hosts.length + 1)}, all on` : 'Only this one', away.length || house.needs?.machine?.length ? lamp(away.length + (house.needs?.machine?.length ?? 0)) : '')}
 ${row(cx.href('size'), 'Size', `${SIZES.find((s) => s.id === sz)?.name}${chosenSize() ? '' : ', as many live here'}`)}
 ${row(cx.href('app'), 'This app', 'Keys, messages, look')}
-${row(cx.href('safety'), 'Safety and privacy', 'Who reads what, and what it costs')}</nav>
+${row(cx.href('safety'), 'Safety and privacy', 'Who reads what, and limits')}
+${row(cx.href('costs'), 'Costs', 'What was spent, and on what')}</nav>
 <a class="btn pri" href=${cx.href('birth')}>Wake a new creature</a></div>`
   },
 }

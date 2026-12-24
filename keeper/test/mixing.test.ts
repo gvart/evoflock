@@ -7,7 +7,7 @@ import { bodyNow, bornLike } from '../src/evolution.ts'
 import { COLOURS } from '../src/colours.ts'
 import { readBorn } from '../src/genomes.ts'
 import * as helper from '../src/helper.ts'
-import { estimate, moneyOf } from '../src/lab.ts'
+import { estimate, moneyOf, spentDays } from '../src/lab.ts'
 import type { MixAnswer } from '../src/mixing.ts'
 import { BASE, keyReader, saveDesk, saveKey, tempToken, type ModelEntry } from '../src/models.ts'
 import { startRelay } from '../src/relay.ts'
@@ -211,6 +211,10 @@ for (const sold of SOLD) test(`help from an AI, asked in the way of ${sold.provi
   assert.ok(c.lab.today > 0 && c.today === c.lab.today && c.lab.left < 5, JSON.stringify(c))
   assert.deepEqual([c.tests, c.models.map((x) => [x.id, x.today]), c.creatures], [0, [[w.model.id, c.today]], [{ creature: 1, today: 0, plan: true }]])
   assert.ok(c.midnight! > Date.now())
+  const d = (await w.ok({ do: 'costs-days', days: 7 })).spentDays!
+  assert.deepEqual([d.days.length, d.days.map((x) => x.usd), d.lab, d.creatures, d.tests.usd], [7, [0, 0, 0, 0, 0, 0, c.today], { usd: c.today, days: [0, 0, 0, 0, 0, 0, c.today] }, [], 0])
+  assert.deepEqual(d.models, [{ id: w.model.id, name: w.model.name, ...d.lab }])
+  for (const days of [0, 57, 1.5, '7', undefined]) await w.no({ do: 'costs-days', days }, 400, /days must be/)
 })
 
 test('the lab stops at its own limit, whatever is left of the model; creatures go on', async (t) => {
@@ -246,6 +250,17 @@ test('help that fails says why, can be stopped, and a Claude plan is not asked',
   assert.equal((await w.ok({ do: 'mix-get', id })).mix!.clashes[0]!.advice, undefined)
 }))
 
+test('what the last days cost, added up for each life, the lab, the tests and each model', () => {
+  const day = (start: number, of: [string, number, boolean, number][]) => ({ start, end: start + 10, of: of.map(([model, creature, lab, usd]) => ({ model, creature, lab, usd })) })
+  // number 1 is somebody else from the second day on; number 9 is not known any more
+  const life = (n: number, d: { end: number }) => (n === 9 ? null : n === 1 && d.end <= 10 ? { life: 4, name: 'Old', alive: false } : { life: n === 1 ? 5 : 1, name: n === 1 ? 'New' : 'Moss', alive: true })
+  const s = spentDays({ since: 3, days: [day(0, [['a', 1, false, 0.1], ['a', 2, false, 0.2], ['gone', 9, false, 0.05]]), day(10, [['a', 1, false, 0.3], ['a', 2, true, 1], ['b', 0, true, 0.5], ['b', 0, false, 0.01], ['b', 2, false, 0.2]])] }, (id) => (id === 'gone' ? null : id.toUpperCase()), life)
+  assert.deepEqual(s.days.map((d) => d.usd), [0.35, 2.01])
+  assert.deepEqual(s.creatures.map((c) => [c.name, c.life, c.alive, c.usd, c.days]), [['Moss', 1, true, 0.4, [0.2, 0.2]], ['New', 5, true, 0.3, [0, 0.3]], ['Old', 4, false, 0.1, [0.1, 0]], [null, null, false, 0.05, [0.05, 0]]])
+  assert.deepEqual(s.models.map((m) => [m.id, m.name, m.usd]), [['a', 'A', 1.6], ['b', 'B', 0.71], ['gone', null, 0.05]])
+  assert.deepEqual([s.lab, s.tests, s.since], [{ usd: 1.5, days: [0, 1.5] }, { usd: 0.01, days: [0, 0.01] }, 3], 'a copy made for the lab is the lab’s')
+})
+
 test('an estimate: a guess, the most it can be, and whether it can start', () => {
   const m: ModelEntry = { id: 'm', name: 'M', provider: 'openrouter', modelId: 'm', deepId: null, baseUrl: BASE.openrouter, keyEnd: null, contextWindow: null, test: null, money: { price: PRICE, deepPrice: null, day: 100, week: 100, checkedAt: 1 } }
   const lab = moneyOf(20, { day: 3, open: 0, broken: 0, ends: 99, all: 4 })
@@ -279,6 +294,8 @@ test('the page: a mix from beginning to end, the family and the costs', async ()
     assert.equal((await call('PUT', '/api/lab', { day: 7 })).status, 200)
     const costs = (await call('GET', '/api/costs')).v
     assert.deepEqual([costs.lab.limit, costs.today, costs.creatures[0].plan], [7, 0, true])
+    assert.equal((await call('GET', '/api/costs/days?days=57')).status, 400)
+    assert.equal((await call('POST', '/api/command', { do: 'costs-days', days: 7 })).status, 400)
     for (const c of ['mix-start', 'family-get', 'lab-set']) assert.equal((await call('POST', '/api/command', { do: c })).status, 400)
     assert.equal((await call('DELETE', '/api/family')).status, 404)
   } finally { await w.close() }
