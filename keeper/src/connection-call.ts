@@ -165,9 +165,14 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
   const counting = (c: Connection, who: Pick<NewUse, 'creature' | 'life' | 'ask'>, method: string, file: string | null): Count => (looks, path) => {
     if (looks && !file) return () => {}
     const all = uses()
-    if (!all) { if (c.money && !looks) throw new Refused(503, 'what this costs cannot be counted right now, so it was not sent'); return () => {} }
-    const id = all.begin({ ...who, connection: c.id, does: looks ? null : doesOf(c, method), method, path }, c.money)
-    return (status) => { try { if (status === null) all.drop(id); else all.end(id, status, file) } catch (err) { console.error('what was done with a connection could not be kept:', (err as Error).message) } }
+    let id: number | undefined
+    try { id = all?.begin({ ...who, connection: c.id, does: looks ? null : doesOf(c, method), method, path }, c.money) } catch (err) {
+      if (err instanceof Refused) throw err
+      console.error('what is done with a connection cannot be counted:', (err as Error).message)
+    }
+    if (!all || id === undefined) { if (c.money && !looks) throw new Refused(503, 'what this costs cannot be counted right now, so it was not sent'); return () => {} }
+    const use = id
+    return (status) => { try { if (status === null) all.drop(use); else all.end(use, status, file) } catch (err) { console.error('what was done with a connection could not be kept:', (err as Error).message) } }
   }
   const open = new Map<number, number>()
   const askable = () => {

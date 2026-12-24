@@ -583,3 +583,15 @@ test('over the web: what was made, the money, and a picture for a kind of one\'s
   assert.equal((await call('GET', `${at}/..%2fsetup.json`)).status, 404)
   assert.equal((await fetch(site.base + at + '/' + sent.icon)).status, 401)
 })
+
+test('when nothing can be counted, only what has a limit in money waits', async (t) => {
+  const x = await world(t)
+  const free = await x.add({ name: 'Free', may: 'alone' }), paid = await x.add({ name: 'Paid', may: 'alone', money: { each: 1, day: 5 } })
+  for (const id of [free, paid]) await x.give(id)
+  await x.free()
+  rmSync(join(x.w.m.models, 'desk.json'))
+  assert.equal((await x.use(2, free, 'POST', '/a')).status, 200)
+  await assert.rejects(x.use(2, paid, 'POST', '/a'), /cannot be counted right now/)
+  assert.equal((await x.use(2, paid, 'GET', '/a')).status, 200)
+  assert.equal(x.got.length, 2)
+})
