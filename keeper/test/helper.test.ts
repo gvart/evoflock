@@ -351,16 +351,16 @@ const acct = (service: string, username: string, secret = SECRET, note?: string)
 
 test('accounts-add writes accounts.json 0600 as the creature, inside creatureHome', async () => {
   const { creatureHome, dataDir, env } = setup()
-  assert.deepEqual(await handle(acct('github.com', 'wren'), env), { ok: true })
+  assert.deepEqual(await handle(acct('github.com', 'evoflock'), env), { ok: true })
   const file = join(creatureHome, 'accounts.json')
   const st = statSync(file)
   assert.equal(st.mode & 0o777, 0o600)
   assert.equal(st.uid, process.getuid!())
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), [{ service: 'github.com', username: 'wren', secret: SECRET, by: 'maker' }])
-  assert.equal(readFileSync(file, 'utf8'), JSON.stringify([{ service: 'github.com', username: 'wren', secret: SECRET, by: 'maker' }], null, 2) + '\n')
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), [{ service: 'github.com', username: 'evoflock', secret: SECRET, by: 'maker' }])
+  assert.equal(readFileSync(file, 'utf8'), JSON.stringify([{ service: 'github.com', username: 'evoflock', secret: SECRET, by: 'maker' }], null, 2) + '\n')
   assert.equal(existsSync(join(dataDir, 'accounts.json')), false)
   // a bad account is refused without echoing what was sent
-  const bad = await handle(acct('git hub/x', 'wren', SECRET), env)
+  const bad = await handle(acct('git hub/x', 'evoflock', SECRET), env)
   assert.equal(bad.ok, false)
   assert.equal(JSON.stringify(bad).includes(SECRET), false)
   assert.equal(JSON.stringify(bad).includes('git hub/x'), false)
@@ -380,9 +380,9 @@ test('accounts-add writes accounts.json 0600 as the creature, inside creatureHom
 test('accounts-get returns services, usernames and notes but no secret', async () => {
   const { env } = setup()
   assert.deepEqual(await handle({ do: 'accounts-get' }, env), { ok: true, accounts: [] })
-  await handle(acct('github.com', 'wren', SECRET, 'for its code'), env)
+  await handle(acct('github.com', 'evoflock', SECRET, 'for its code'), env)
   const result = await handle({ do: 'accounts-get' }, env)
-  assert.deepEqual(result, { ok: true, accounts: [{ service: 'github.com', username: 'wren', note: 'for its code', by: 'maker' }] })
+  assert.deepEqual(result, { ok: true, accounts: [{ service: 'github.com', username: 'evoflock', note: 'for its code', by: 'maker' }] })
   assert.equal(JSON.stringify(result).includes(SECRET), false)
   assert.equal((await handle({ do: 'accounts-get', x: 1 }, env)).ok, false)
 })
@@ -493,7 +493,7 @@ test('accounts Wren saved itself keep their by: self through the helper, and say
     { service: 'old', username: 'o', secret: 'older-123' },
     { service: 'x', username: 'y', secret: 'z', by: 'someone' },
   ]), { mode: 0o600 })
-  assert.equal((await handle(acct('github.com', 'wren'), env)).ok, true)
+  assert.equal((await handle(acct('github.com', 'evoflock'), env)).ok, true)
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).map((a: any) => [a.service, a.by]), [['forum', 'self'], ['old', undefined], ['x', undefined], ['github.com', 'maker']])
   assert.deepEqual((await handle({ do: 'accounts-get' }, env)).accounts!.map((a) => a.by), ['self', undefined, undefined, 'maker'])
   // the web cannot claim an account is Wren's

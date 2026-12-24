@@ -21,6 +21,9 @@ for d in var/lib/keeper var/lib/creature var/lib/creatures var/lib/creature-live
 done
 rm -f /var/run/docker.pid /run/docker/containerd/containerd.pid
 
+# before the engine is looked at: a house that moves in brings its own
+setpriv --regid=keeper --keep-groups node /opt/keeper/src/main-move-in.ts || echo "a house could not move in" >&2
+
 step runtime
 # creatures get a share of the memory and the processors: with cgroups of the second kind only a group without processes
 # of its own can give shares to those below it (as the docker:dind image does it)
@@ -70,6 +73,7 @@ step engine
 kept=/house/engine-export/engine
 mkdir -p "$(dirname "$kept")"
 head_of() { git -C "$kept" rev-parse HEAD 2>/dev/null || true; }
+[[ $(bash $SRC/deploy/follow-bundle.sh "$kept") != followed ]] || head_of > /house/engine-export/given
 before=$(head_of)
 bash $SRC/deploy/export-engine.sh "$kept" "$([[ -z $before ]] || echo "$WHY")"
 new_engine=''
@@ -93,6 +97,8 @@ done
 step ready
 # after an update those who live here get the new engine, one after the other; what one made of its own is kept
 if [[ -n $new_engine ]]; then
+  # whoever just moved in is made ready first
+  for _ in $(seq 360); do [[ -e /var/lib/keeper/moving/settling ]] || break; sleep 5; done
   if update-engine "$kept.bundle" "$WHY"; then head_of > /house/engine-export/given; else echo "not everybody got the new engine; the next start tries again" >&2; fi
 fi &
 # when either ends, the container ends, and is started again

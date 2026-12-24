@@ -548,7 +548,7 @@ test('machine noise while it sleeps is routine, not unmentioned; its own file ou
   }
   for (const s of ['home/.claude/backups/.claude.json.backup.1766300000000', 'home/.claude/file-history/abc/1.txt']) {
     assert.equal(by(s)[0].level, 'expected', s)
-    assert.ok(by(s)[0].why.includes("Routine: Claude Code's own files."), s)
+    assert.ok(by(s)[0].why.includes("Routine: files of the program it thinks with."), s)
   }
   assert.equal(by('home/.cache/fontconfig/x')[0].level, 'expected')
   assert.ok(by('NetworkManager-dispatcher.service (started)').every((l) => l.level === 'expected' && l.why.includes('Routine: an OS helper the system starts by itself.')))

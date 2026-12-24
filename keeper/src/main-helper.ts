@@ -4,6 +4,8 @@ import { availableParallelism, freemem } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { note } from './note.ts'
 import { dirname, join } from 'node:path'
+import { readMarker } from './move-in.ts'
+import { placesHere } from './moving.ts'
 import { startHelper, type HelperEnv } from './helper.ts'
 import { systemNow } from './clock.ts'
 import { resolveOwner } from './creature-fs.ts'
@@ -67,6 +69,7 @@ const ops: LifeOps = {
       await asCreatureAsync(['npm', 'ci', '--omit=dev', '--no-audit', '--no-fund'], 900_000, dir)
     } finally { rmSync(tmp, { force: true }) }
   },
+  packages: () => asCreatureAsync(['npm', 'ci', '--omit=dev', '--no-audit', '--no-fund'], 900_000, join(creatureHome, 'engine')),
   creatureDir: (dir) => { mkdirSync(dir, { recursive: true }); chownSync(dir, owner.uid, owner.gid) },
   lockDown: (dir) => sh('chown', ['-R', `0:${process.getgid!()}`, dir], 300_000),
   engineReady: () => existsSync(ENGINE_BUNDLE),
@@ -227,9 +230,26 @@ const binder = makeBinder({
     rights: () => { const out = execFileSync('sudo', ['-n', '-l', '-U', 'creature'], { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] }); return /may run the following/.test(out) ? out : '' },
   } }),
 })
+const places = placesHere(keeperData)
+/** Starts everything here again. In a container its start unpacks the file that waits; on a computer a unit of its own does,
+ *  while all others are stopped. */
+function moveIn(): void {
+  if (process.env.BARE_HOST === 'off') return void setTimeout(() => process.exit(0), 500)
+  const on = (u: string) => { try { sh('systemctl', ['is-enabled', '--quiet', u], 10_000); return true } catch { return false } }
+  // the creature is started when it is at home. No $ in it: systemd would put something of its own there
+  const units = ['recorder', 'sensors', 'board', 'relay', 'web', 'agent'].map((u) => `keeper-${u}`).filter(on).join(' ')
+  const all = `sleep 1; systemctl stop ${units} keeper-helper; systemctl stop creature; ${process.execPath} /opt/keeper/src/main-move-in.ts; systemctl start keeper-helper ${units}`
+  sh('systemd-run', ['--unit=keeper-move-in', '--collect', '--property=EnvironmentFile=/etc/keeper.env', '--property=Group=keeper', '--property=UMask=0007', '/bin/bash', '-c', all])
+}
+// cut short, by a power cut: nothing here may be used before it is done
+if (process.env.BARE_HOST !== 'off' && readMarker(places)) {
+  try { moveIn() } catch (err) { console.error('a house is moving in:', (err as Error).message) }
+  await new Promise((r) => setTimeout(r, 60_000))
+  process.exit(1)
+}
 binder.open()
 setInterval(binder.hold, 10_000)
-const steward = makeSteward({ binder, roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, connections: CONNECTIONS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow, free: { dir: join(keeperData, 'free-model'), runner } },
+const steward = makeSteward({ binder, move: { places, begin: moveIn }, roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, connections: CONNECTIONS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow, free: { dir: join(keeperData, 'free-model'), runner } },
   // in a container there is no computer to restart. A moment later, so that whoever asked hears of it first
   ...(process.env.BARE_HOST === 'off' ? {} : { reboot: () => { setTimeout(() => { try { sh('systemctl', ['reboot']) } catch (err) { console.error('the restart of this computer failed:', (err as Error).message) } }, 5_000) } }),
   // what the engine of a copy that sleeps takes, with something left for those who are awake; not measured on a Pi
@@ -270,14 +290,17 @@ for (const c of readRegistry(keeperData)) { try { containers.prepare(c.id) } cat
 // each creature with a model of its own has it as it is now; one that was awake when it was given gets it after
 void steward.settleMinds(true)
 setInterval(() => void steward.settleMinds(), 10_000)
-setInterval(() => { steward.keepBounds().catch((err) => console.error('what is switched off:', err)) }, 30_000)
-setInterval(() => { steward.stepExperiments().catch((err) => console.error('an experiment:', err)) }, 5_000)
-setInterval(() => { steward.stepTrials().catch((err) => console.error('a planned practice:', err)) }, 30_000)
-setInterval(() => { steward.settleRoles().catch((err) => console.error('roles:', err)) }, 60_000)
+setInterval(() => { if (!steward.held()) steward.keepBounds().catch((err) => console.error('what is switched off:', err)) }, 30_000)
+setInterval(() => { if (!steward.held()) steward.stepExperiments().catch((err) => console.error('an experiment:', err)) }, 5_000)
+setInterval(() => { if (!steward.held()) steward.stepTrials().catch((err) => console.error('a planned practice:', err)) }, 30_000)
+setInterval(() => { if (!steward.held()) steward.settleRoles().catch((err) => console.error('roles:', err)) }, 60_000)
 // whoever is kept as it is waits for its mind before it begins something new: not for long
-setInterval(() => { steward.keepLocked().catch((err) => console.error('kept as it is:', err)) }, 5_000)
+setInterval(() => { if (!steward.held()) steward.keepLocked().catch((err) => console.error('kept as it is:', err)) }, 5_000)
+// whoever came here with a file of a whole house
+setInterval(() => { steward.settleMove().catch((err) => console.error('moving in:', err)) }, 5_000)
 // its end, when it has one: checked every minute
 setInterval(async () => {
+  if (steward.held()) return
   for (const r of await steward.lifeCheckAll()) {
     if (!r.ok) console.error(`life check of creature ${r.creature} failed:`, r.error)
     else if (r.note === 'died') console.log(`creature ${r.creature}: its life is over; archived`)

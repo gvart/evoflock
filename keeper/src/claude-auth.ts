@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
  *  The secret lives only in the creature's env file and in the helper's memory while it is checked. */
 export type ClaudeKind = 'subscription' | 'api-key'
 export type ClaudeStatus = { state: 'connected' | 'failed' | 'not-connected'; kind: ClaudeKind | null; checkedAt: number | null }
-export const PROVIDERS = { supported: ['claude'], note: 'More providers later. Only Claude is supported now.' }
+export const PROVIDERS = { supported: ['claude'], note: 'How one creature signs in to Claude for itself. Every other model is under /api/models.' }
 
 const VAR: Record<ClaudeKind, string> = { subscription: 'CLAUDE_CODE_OAUTH_TOKEN', 'api-key': 'ANTHROPIC_API_KEY' }
 const SHAPE: Record<ClaudeKind, RegExp> = { subscription: /^sk-ant-oat\d{2}-[A-Za-z0-9_-]{20,400}$/, 'api-key': /^sk-ant-api\d{2}-[A-Za-z0-9_-]{20,400}$/ }

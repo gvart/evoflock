@@ -206,6 +206,13 @@ export function containerHost(o: ContainerHostOptions) {
           rmSync(copy, { force: true })
         }
       },
+      // as it would do it itself, on its own network
+      packages: async () => {
+        const { uid } = e()
+        ensureNetwork(p)
+        await o.runner.runAsync(['run', '--rm', '--user', `${uid}:${uid}`, ...BARE, '--network', p.network, '-e', `HOME=${HOME}`, '-v', `${p.home}:${HOME}`, o.image,
+          'sh', '-c', `cd ${HOME}/engine && npm ci --omit=dev --no-audit --no-fund`], { timeout: 900_000 })
+      },
       creatureDir: (dir) => {
         mkdirSync(dir, { recursive: true })
         try { chownSync(dir, e().uid, e().uid) } catch { /* only root can */ }

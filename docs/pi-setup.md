@@ -48,7 +48,7 @@ What it sets up:
 | Services | `creature`, `keeper-recorder`, `keeper-helper`, `keeper-web` |
 | Engine updater | `/usr/local/sbin/update-engine` |
 | Desktop autologin as `creature` | `/etc/lightdm/lightdm.conf.d/50-creature-autologin.conf` |
-| Program for models other than Claude | `/opt/pi` |
+| Pi, the program for most models | `/opt/pi` |
 | Those models and their keys | `/etc/creature-models` (`root:keeper-relay`, mode 0750) |
 | Accounts for creatures, set up once, encrypted | `/etc/creature-accounts` (`root:root`, mode 0700) |
 | Connections, encrypted | `/etc/creature-connections` (`root:keeper-relay`, mode 0750) |

@@ -972,16 +972,16 @@ test('adding an account logs only service and username', async () => {
   try {
     const cookie = await login(w)
     const secret = 'S4-hunter2-very-secret'
-    const add = await post(w, '/api/command', { do: 'accounts-add', account: { service: 'github.com', username: 'wren', secret, note: 'private note' } }, { cookie })
+    const add = await post(w, '/api/command', { do: 'accounts-add', account: { service: 'github.com', username: 'evoflock', secret, note: 'private note' } }, { cookie })
     assert.equal(add.status, 200)
     assert.equal((await add.text()).includes(secret), false)
-    await post(w, '/api/command', { do: 'accounts-remove', service: 'github.com', username: 'wren' }, { cookie })
+    await post(w, '/api/command', { do: 'accounts-remove', service: 'github.com', username: 'evoflock' }, { cookie })
     w.reply.next = { ok: false, error: 'secret must be 1 to 8000 characters' }
     await post(w, '/api/command', { do: 'accounts-add', account: { service: 'x', username: 'y', secret: secret + 'x'.repeat(9000) } }, { cookie })
     const owner = w.log.since(0, 1000).filter((e) => e.type === 'owner-command')
     assert.deepEqual(owner.map((e) => e.payload), [
-      { do: 'accounts-add', ok: true, service: 'github.com', username: 'wren' },
-      { do: 'accounts-remove', ok: true, service: 'github.com', username: 'wren' },
+      { do: 'accounts-add', ok: true, service: 'github.com', username: 'evoflock' },
+      { do: 'accounts-remove', ok: true, service: 'github.com', username: 'evoflock' },
       { do: 'accounts-add', ok: false, service: 'x', username: 'y', error: 'secret must be 1 to 8000 characters' },
     ])
     const rows = w.log.db.prepare('SELECT payload FROM events').all() as { payload: string }[]
@@ -996,7 +996,7 @@ test('the helper writing accounts.json after an accounts command is expected in 
     const change = (path: string) => ({ path, change: 'modified', entry: { type: 'f', size: 1, mtimeMs: 0, ctimeMs: 0, mode: 0o600, uid: UID, gid: UID }, before: null })
     const file = (path: string) => w.log.append({ at: w.now.t, wakeId: null, source: 'host', type: 'host-file', payload: { root: 'home', changes: [change(path)], more: 0, capped: [], blind: [] } })
     w.now.t = T0 + 10 * SMIN
-    await post(w, '/api/command', { do: 'accounts-add', account: { service: 'github.com', username: 'wren', secret: 'hunter2-xyz' } }, { cookie })
+    await post(w, '/api/command', { do: 'accounts-add', account: { service: 'github.com', username: 'evoflock', secret: 'hunter2-xyz' } }, { cookie })
     w.now.t = T0 + 14 * SMIN; file('accounts.json')
     w.now.t = T0 + 40 * SMIN; file('accounts.json')
     w.now.t = T0 + 60 * SMIN

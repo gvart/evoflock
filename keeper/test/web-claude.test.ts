@@ -25,7 +25,7 @@ async function world() {
     fetch(w.base + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie, origin, ...headers }, body: JSON.stringify(body) })
   return { w, cookie, post }
 }
-const PROVIDERS = { supported: ['claude'], note: 'More providers later. Only Claude is supported now.' }
+const PROVIDERS = { supported: ['claude'], note: 'How one creature signs in to Claude for itself. Every other model is under /api/models.' }
 
 test('claude status, a pasted token or key, a re-check, the guided sign-in and disconnect', async () => {
   const { w, cookie, post } = await world()

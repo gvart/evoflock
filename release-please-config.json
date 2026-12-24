@@ -18,6 +18,9 @@
       "release-type": "simple",
       "package-name": "wren",
       "extra-files": [
+        { "type": "json", "path": "keeper/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "keeper/package-lock.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "keeper/package-lock.json", "jsonpath": "$.packages[''].version" },
         { "type": "json", "path": "desktop/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "desktop/package-lock.json", "jsonpath": "$.version" },
         { "type": "json", "path": "desktop/package-lock.json", "jsonpath": "$.packages[''].version" }

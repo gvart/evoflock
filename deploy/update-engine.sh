@@ -100,12 +100,14 @@ else
 fi
 echo "== creature $creature"
 
+# whoever was on pause before stays so
+paused=0
+[[ ! -e $data/control/pause ]] || paused=1
 resumed=1
 resume() { (( resumed )) || { helper "{\"do\":\"resume\"$target}" && resumed=1; }; }
 if (( born )); then
   echo "pausing"
-  helper "{\"do\":\"pause\"$target}"
-  resumed=0
+  if (( ! paused )); then helper "{\"do\":\"pause\"$target}"; resumed=0; fi
   trap 'resume || echo "could not resume; resume from the observatory" >&2' EXIT
   echo "backing up the brain"
   if [[ -e $data/brain.db ]]; then helper "{\"do\":\"backup\"$target}"; else echo "no brain yet, nothing to back up"; fi
@@ -187,6 +189,10 @@ printf '%s' "$text" | as_creature node -e '
   let t = ""; process.stdin.on("data", (c) => (t += c)).on("end", () => {
     const f = path.join(process.argv[1], "control", "notice.json")
     fs.mkdirSync(path.dirname(f), { recursive: true })
+    // one that it has not read yet is not lost
+    let before = ""
+    try { before = JSON.parse(fs.readFileSync(f, "utf8")).text ?? "" } catch {}
+    if (before) t = before + "\n\n" + t
     fs.writeFileSync(f + ".tmp", JSON.stringify({ text: t })); fs.renameSync(f + ".tmp", f)
   })' "$data"
 

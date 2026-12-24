@@ -14,6 +14,8 @@ if [[ -z ${TZ:-} || ! -f /usr/share/zoneinfo/$TZ ]] || ! node -e 'new Intl.DateT
   unset TZ
 fi
 nft -f /opt/keeper/deploy/firewall.nft
+# the file of a whole house that waits to be unpacked, if there is one, before anything opens what is here
+setpriv --regid=keeper --keep-groups node /opt/keeper/src/main-move-in.ts || echo "a house could not move in" >&2
 # before anything below gives a top folder its owner of today
 observatory-ids
 install -d -m 0750 -o keeper -g keeper "$KEEPER_DATA" "$KEEPER_DATA/creatures" "$KEEPER_DATA/board" "$KEEPER_DATA/backups"

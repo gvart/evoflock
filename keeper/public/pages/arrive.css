@@ -1,0 +1,11 @@
+@import "./connections-forms.css";
+/* A house that starts from a file (arrive.js) */
+.arv { display: flex; flex-direction: column; gap: 18px; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: 8vh 24px 60px }
+.arv > h1 { font-size: clamp(30px, 3.4vw, 44px); font-weight: 650; letter-spacing: -.035em; line-height: 1.08; outline: none; overflow-wrap: anywhere }
+.arv > .sf { font-size: 19px; line-height: 1.45; color: var(--t2) }
+.arv > .tx { align-self: flex-start }
+.ard { display: grid; justify-items: center; gap: 10px; padding: 34px 20px; border: 2px dashed var(--edge-hi); border-radius: 24px; text-align: center; cursor: pointer }
+.ard:hover, .ard.on { border-color: var(--acc); background: var(--surface) } .ard:focus-within { outline: 2px solid var(--acc); outline-offset: 3px }
+.arw { display: grid; gap: 0 } .arw > li { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 6px 0; border-top: 1px solid var(--line) } .arw > li > span:last-child { flex: 1; min-width: 0 } .arw b { display: block; font-size: 17px; font-weight: 650; overflow: hidden; text-overflow: ellipsis } .arw .sm { display: block }
+.arv form { display: flex; flex-direction: column; align-items: flex-start; gap: 16px }
+.m .arv { padding: 28px var(--side) 40px }
