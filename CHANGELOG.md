@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.0](https://github.com/gvart/evoflock/compare/v0.3.0...v0.4.0) (2026-12-24)
+
+
+### New
+
+* Install Evoflock with one command, and on Linux without Docker, in the app too ([df79280](https://github.com/gvart/evoflock/commit/df792800fc87065941b691277305d8683d1e074f))
+* look through shared agents in the app, and hear of newer versions ([e2b7132](https://github.com/gvart/evoflock/commit/e2b71321e117265193db8a7a253a0f6ca7e29929))
+* sign in to evoflock.com, bring agents in by link and share them ([41aa564](https://github.com/gvart/evoflock/commit/41aa564e22c87d1e43066f0b87578042a8c9b24c))
+
 ## [0.3.0](https://github.com/gvart/wren/compare/v0.2.0...v0.3.0) (2026-12-24)
 
 
