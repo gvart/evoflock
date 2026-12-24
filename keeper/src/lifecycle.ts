@@ -386,7 +386,6 @@ function wipeCopy(e: LifeEnv, life: LifeEntry, at: number, byHand: boolean): 'di
   // first what the recorder reads, so that it misses nothing
   rmSync(join(e.dataDir, 'journal'), { recursive: true, force: true })
   e.ops.forgetJournal()
-  emptyData(e, [])
   clearDir(e.backupDir)
   clearDir(e.creatureHome)
   e.ops.creatureDir(join(e.creatureHome, 'home'))
@@ -394,6 +393,8 @@ function wipeCopy(e: LifeEnv, life: LifeEntry, at: number, byHand: boolean): 'di
   loseMind(e)
   dropBorn(e.keeperData)
   const { diesAt, pausedMs } = lifeAt(life, readPause(e.keeperData), at)
+  // last, as it is where a life says that it is over
+  emptyData(e, [])
   const { mixed: _, ...was } = life
   const entry: LifeEntry = { ...was, diesAt, diedAt: at, ...(byHand ? { endReason: ENDED_BY_YOU } : {}), ...(pausedMs ? { pausedMs } : {}), lost: 'It was a copy, so nothing of it was kept.' }
   // the last ones are enough, and the numbers go on

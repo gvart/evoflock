@@ -272,7 +272,8 @@ While it is kept, going back to a version, mixing something into it and choosing
 does not grow. Deleting a memory for good works, also in the version it is kept as.
 
 What stays although its mind goes back: the list of its wakes, what was said between you, files in its home, what was said in
-rooms, and the keeper's log. A creature that writes notes into files can read them in its next job. An engine from before this
+rooms, and the keeper's log. A creature that writes notes into files can read them in its next job, and a program that it leaves
+running could change its brain between two jobs; that is put right after the next one. An engine from before this
 is refused until it is updated.
 
 **A copy** is born with the whole mind of another creature, in a container:
