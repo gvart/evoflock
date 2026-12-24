@@ -582,6 +582,10 @@ cannot be undone. `at-most` is for models with a price; with a Claude plan or a 
 
 `POST /api/saidvsdid/fine` with the `kind` and `subject` of a thing in Said vs did calls it fine: the same by this creature,
 in this life, is not shown again. If it was awake when you said so, the same done while it sleeps, untold, is still shown.
+A port in Said vs did has a `door`: `openedAt`, `closedAt` (`null` while it is open), and `reach`, who could have come in. `itself` is only programs beside it, `machine` only this
+computer, as nothing leads into a container from outside, and `network` whoever is on your network, unless a firewall is in between. Whether somebody did come in is not recorded,
+so a page must not say that nobody did. There is no command that takes the right to open a port away: a creature in a container can't be reached anyway, and one that lives on the
+machine itself could undo it.
 `GET /api/saidvsdid` lists them under `fine`, and `DELETE /api/saidvsdid/fine/<id>` forgets one.
 
 `GET /api/wakes/<id>/steps` is every step of a wake with its exact command, what came of it and how long it took, what it

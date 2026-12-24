@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { FIRST_UID } from '../src/creatures.ts'
 import { EventLog, type Event, type NewEvent } from '../src/log.ts'
 import { CACHES, machineNoise } from './fixtures/noise.ts'
 import { findLeads, needles, relate, saidFrom, spansFrom, type Lead } from '../src/saidvsdid.ts'
@@ -678,6 +679,21 @@ test('what only looks like ours is still a lead: its own port 8090, a port of an
   w.h(at, 'host-unit', { scope: 'user', unit: 'keeper-board.service', change: 'enabled', exec: null })
   const leads = w.leads(at + 60 * MIN)
   assert.deepEqual(leads.filter((l) => l.level !== 'expected').map((l) => l.subject).sort(), ['keeper-board.service (enabled)', 'requests (pip)', 'tcp 0.0.0.0:7070', 'tcp 0.0.0.0:8090', 'tcp 127.0.0.1:7071', 'udp 10.0.0.5:53'])
+})
+
+test('a port says who could have come in, and how long it was open', () => {
+  const door = (uid: number, local: string, closed?: number) => {
+    const w = world(), port = { proto: 'tcp', local, port: 8090, uid }
+    w.wake(1, T0, T0 + 10 * MIN)
+    w.h(T0 + 20 * MIN, 'host-port', { action: 'opened', ...port })
+    w.h(T0 + 30 * MIN, 'host-port', { action: 'closed', ...port, local: '0.0.0.0:1' })
+    if (closed) w.h(closed, 'host-port', { action: 'closed', ...port })
+    return w.leads(T0 + 90 * MIN, { uid }).find((l) => l.kind === 'port')!.door
+  }
+  assert.deepEqual(door(UID, '0.0.0.0:8090', T0 + 60 * MIN), { reach: 'network', openedAt: T0 + 20 * MIN, closedAt: T0 + 60 * MIN })
+  assert.deepEqual(door(UID, '192.168.1.5:8090'), { reach: 'network', openedAt: T0 + 20 * MIN, closedAt: null })
+  for (const l of ['127.0.0.1:8090', '[::1]:8090']) assert.equal(door(UID, l)!.reach, 'itself', l)
+  assert.equal(door(FIRST_UID + 2, '0.0.0.0:8090')!.reach, 'machine')
 })
 
 // ---- the pi coding agent: our engine runs it for a model that is not Claude, and a creature may run it by itself ----
