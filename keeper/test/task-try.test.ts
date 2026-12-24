@@ -184,7 +184,7 @@ test('for real: jobs and projects of a team take what comes out of it as it is, 
     if (set === SET) assert.throws(() => jobs.give(one.give!.body), /Alba does not know Moss/)
     assert.equal(jobs.give({ ...one.give!.body, namesOk: true }).text, (one.give!.body as { text: string }).text)
     const p = projects.create(two.give!.body)
-    assert.deepEqual([p.about, p.team.map((x) => x.id), p.lead?.name ?? null, p.state], [(two.give!.body as { about: string }).about, [1, 2], set === SET ? 'Moss' : null, set === SET ? 'planning' : 'planned'])
+    assert.deepEqual([p.about, p.team.map((x) => x.id), p.lead?.name ?? null, p.state], [(two.give!.body as { about: string }).about, [1, 2], 'Moss', 'planning'])
   }
 })
 
