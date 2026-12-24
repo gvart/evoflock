@@ -1,10 +1,11 @@
 // What the free model needs beside it: a place to download from, and a container runtime that runs a scripted server.
 import { createHash } from 'node:crypto'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readdirSync, statSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { startFakeOpenai } from '../../../engine/test/fixtures/fake-openai.mjs'
 import type { Runner } from '../../src/container.ts'
 import { OFFERS, type Offer } from '../../src/free-model.ts'
@@ -18,6 +19,11 @@ export async function freeSide(script: Parameters<typeof startFakeOpenai>[0] = [
   const offers: Offer[] = OFFERS.map((x, i) => ({ ...x, sha256: i ? createHash('sha256').update('another').digest('hex') : sha256, bytes: body.length }))
   /** `cut`: a line breaks after so many bytes; `hold`: it stops there and says nothing; `wrong`: other bytes; `status`: an answer that is none */
   const net = { cut: 0, hold: 0, wrong: false, status: 0, ranges: [] as (string | undefined)[], auth: [] as (string | undefined)[] }
+  const dir = join(mkdtempSync(join(tmpdir(), 'free-')), 'free-model')
+  const arrived = async (n: number) => {
+    const has = () => { try { return readdirSync(dir).some((f) => f.endsWith('.part') && statSync(join(dir, f)).size >= n) } catch { return false } }
+    for (let i = 0; i < 1000 && !has(); i++) await sleep(5)
+  }
   const files = createServer((q, r) => {
     if (q.url === '/token') return void r.end(JSON.stringify({ token: 'pass' }))
     net.auth.push(q.headers.authorization)
@@ -26,7 +32,8 @@ export async function freeSide(script: Parameters<typeof startFakeOpenai>[0] = [
     const from = Number(/^bytes=(\d+)-$/.exec(q.headers.range ?? '')?.[1] ?? 0)
     const rest = (net.wrong ? Buffer.alloc(body.length, 'x') : body).subarray(from)
     r.writeHead(from ? 206 : 200, { 'content-length': rest.length })
-    if (net.cut) return void r.write(rest.subarray(0, net.cut), () => setTimeout(() => r.destroy(), 20))
+    // only once all of it is written down there: on a busy machine a line that breaks sooner takes along what was not read yet
+    if (net.cut) return void r.write(rest.subarray(0, net.cut), () => void arrived(from + Math.min(net.cut, rest.length)).then(() => r.destroy()))
     if (net.hold) return void r.write(rest.subarray(0, net.hold))
     r.end(rest)
   })
@@ -66,7 +73,6 @@ export async function freeSide(script: Parameters<typeof startFakeOpenai>[0] = [
     return ''
   }
   const runner: Runner = { kind: 'podman', run: () => { throw new Error('nothing here may hold up the helper') }, runAsync: (args, o) => answer(args, o?.env) }
-  const dir = join(mkdtempSync(join(tmpdir(), 'free-')), 'free-model')
   return {
     net, box, calls, offers, body, port, dir,
     options: { dir, runner, offers, image: 'reg/server@sha256:1', port, memory: 8e9, arch: 'x64', room: () => 1e12, token: `${at}/token`, blobs: `${at}/blobs/`, waitMs: 10, startMs: 2000, silentMs: 300 },
