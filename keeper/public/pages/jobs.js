@@ -188,7 +188,7 @@ ${['given', 'working', 'asks', 'cannot', 'gone', 'later'].includes(st) && !(j.re
 }
 /** What it cost, as far as there is a price. Null: not known yet, so nothing is said. */
 function cost(j, r) {
-  const one = r?.cost, all = j.repeat && j.runs > 1 ? j.cost : null, part = 'on a Claude plan or a free model, which has no price here'
+  const one = r?.cost, all = j.repeat && j.runs > 1 ? j.cost : null, part = 'on a plan or a free model, which has no price here'
   const say = (c) => (c.counted ? (c.usd ? usd(c.usd) : 'nothing yet') : c.usd ? `${usd(c.usd)}, and a part ran ${part}` : null)
   if (!one && !all) return ''
   const now = one && (say(one) ? `Used ${say(one)}.` : `It ran ${part}.`), sum = all && say(all) && `All times together: ${say(all)}.`

@@ -67,11 +67,11 @@ function costs(cx) {
   const me = cx.creature ?? living()[0], byModel = (models ?? []).filter((m) => m.money), n = (x) => `$${Number.isInteger(x) ? x : x.toFixed(2)}`
   const on = [paid.length ? names(paid) : '', c.lab.today > 0 ? 'the lab' : '', c.tests > 0 ? 'testing models' : ''].filter(Boolean)
   return html`<section><h2 class="h2">What it may cost</h2>
-${row('today', c.today === null ? 'Today: not known right now' : `Today so far: ${usd(c.today)}`, `${on.length ? `For ${on.join(', ')}. ` : ''}${plan.length ? `${names(plan)} ${plan.length === 1 ? 'thinks with its' : 'think with their'} Claude plan. You pay for that by the month, so it isn’t counted here.` : ''}`)}
+${row('today', c.today === null ? 'Today: not known right now' : `Today so far: ${usd(c.today)}`, `${on.length ? `For ${on.join(', ')}. ` : ''}${plan.length ? `${names(plan)} ${plan.length === 1 ? 'thinks' : 'think'} with a plan. You pay for that by the month, so it isn’t counted here.` : ''}`)}
 ${row('days', 'The last days and weeks', 'Who spent how much, and on which jobs.', go(cx.href('costs'), 'See', 'The costs'))}
 ${typeof c.lab.limit === 'number' ? row('lab', `The lab’s jar: at most ${n(c.lab.limit)} a day`, `${usd(c.lab.today)} used, ${usd(Math.max(0, c.lab.left ?? 0))} left. Breeding, tests, practice and experiments share it.`, pick({ label: 'The lab’s jar', value: c.lab.limit, options: [...new Set([...JAR, c.lab.limit])].sort((a, b) => a - b).map((v) => ({ value: v, label: `${n(v)} a day` })).concat({ value: 'own', label: 'Another amount' }), onchange: (v) => (v === 'own' ? ownJar(cx, c.lab.limit) : setJar(cx, Number(v))) })) : ''}
 ${byModel.map((m) => row(m.id, `${m.name}: at most ${n(m.money.day)} a day`, m.money.left ? `${usd(m.money.spentDay)} today, ${usd(m.money.spentWeek)} this week.` : 'What it cost is not known right now.', go(cx.href('models'), 'Change', m.name)))}
-${plan.length && me ? row('plan', 'Your Claude plan', 'How much of it each may use. It never buys more by itself.', go(cx.href('limits', { c: me.id }), 'Change', nameOf(me))) : ''}</section>`
+${plan.length && me ? row('plan', 'Your plan', 'How much of it each may use. It never buys more by itself.', go(cx.href('limits', { c: me.id }), 'Change', nameOf(me))) : ''}</section>`
 }
 // ---- what each may use of the computer
 const few = () => { const l = living(); return l.length > SHOWN + 1 ? l.slice(0, SHOWN) : l }

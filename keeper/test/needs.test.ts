@@ -278,7 +278,7 @@ test('at most so much a day only ever lowers a limit; undo gives back what was, 
     const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
     const many = async (step: Record<string, unknown>) => (await fetch(w.base + '/api/many', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ steps: [{ creature: 1, ...step }] }) })).json() as any
     const now = async () => (await m.s.handle({ do: 'creature-model-get' })).mind!
-    assert.match((await many({ do: 'at-most', day: 1 })).results[0].error, /Claude on a plan/)
+    assert.match((await many({ do: 'at-most', day: 1 })).results[0].error, /thinks with a plan/)
 
     m.saved('openrouter', { money: { price: PRICE, deepPrice: null, day: 5, week: 10, checkedAt: 1 } })
     m.listed.now = [{ id: 'z/plain', price: PRICE, contextWindow: 64_000 } as never]

@@ -37,12 +37,12 @@ test('install.sh refuses two modes, and a host agent without its observatory', (
   }
 })
 
-test('install.sh says what a missing utilizationScale means: less for a creature with a Claude login, nothing for any other, and no birth waits for it', () => {
+test('install.sh says what a missing utilizationScale means: less for a creature that signed in with a plan, nothing for any other, and no birth waits for it', () => {
   const block = /^scale=[^]*?^fi$/m.exec(readFileSync(join(deploy, 'install.sh'), 'utf8'))![0]
   const file = join(mkdtempSync(join(tmpdir(), 'scale-')), 'config.json')
   const said = (config: object) => { writeFileSync(file, JSON.stringify(config)); return execFileSync('bash', ['-euo', 'pipefail', '-c', block.replaceAll('/var/lib/creature/config.json', file)], { encoding: 'utf8' }) }
   for (const scale of [1, 100]) assert.equal(said({ utilizationScale: scale }), '')
-  assert.match(said({}), /^NOTE: .*Claude login.*pi-setup\.md step 6.*other models/s)
+  assert.match(said({}), /^NOTE: .*signed in with a plan.*pi-setup\.md step 6.*other models/s)
   assert.doesNotMatch(said({}), /block/i)
 })
 

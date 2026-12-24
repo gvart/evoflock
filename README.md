@@ -57,13 +57,13 @@ No app, or more machines? [Install it yourself](docs/self-hosting.md), with a sc
 
 | | |
 |---|---|
-| **Claude** | a subscription or an Anthropic API key |
 | **ChatGPT** | your Go, Plus, Pro or Business plan |
+| **Claude** | a subscription or an Anthropic API key |
 | **Paid models** | from OpenRouter, OpenAI or Google with your key, and a limit in dollars that you set |
 | **Your own** | Ollama, LM Studio, llama.cpp, vLLM, or any server with an OpenAI-style address |
 | **None of these** | a small free model that Wren downloads and runs for you |
 
-An agent on a second, paired computer can have only Claude for now. [More about models](docs/models.md).
+An agent on a second, paired computer can't use all of them yet. [More about models](docs/models.md).
 
 ## The rules
 

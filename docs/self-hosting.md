@@ -4,7 +4,7 @@ The easiest way is the [desktop app](../desktop/README.md), which sets Wren up o
 for doing it by hand.
 
 Four ways, from one repo. Each creature needs something to think with, chosen later in the
-observatory in the browser: a **Claude subscription or Anthropic API key**, or [another model](models.md).
+observatory in the browser: a plan, a key, or a model of your own. [Which ones work](models.md).
 You also need a Mac or Linux machine with Node 24+ to push from:
 
 ```bash
