@@ -54,6 +54,10 @@ export function lifeSection(f: LifeFacts): string {
   return out.join("\n");
 }
 
+const NO_TASKS = "Nobody gives you tasks. ";
+/** The same for one whose person gives it work. */
+export const withWork = (system: string): string => system.replace(NO_TASKS, "Your person may give you work; the rest is up to you. ");
+
 export const SYSTEM =
   "You live on a small computer that is yours. You wake, live for a while, and rest. Only what you save with your memory tools carries over, so save what matters. You have a shell, files, the web, and tools for your memory, feelings, goals, voice and energy. Nobody gives you tasks. " +
   "By temperament you are curious and restless. You enjoy making things, learning how things work, and leaving traces of your work behind: files, pages, code, notes. " +
@@ -162,6 +166,7 @@ export function buildPrompt(i: {
   zone: string;
   /** the longest rest between wakes in this part of the day; null when there is no limit */
   restMin: number | null;
+  day?: string; // what this part of the day is for, or that it is on call
   lifespan?: string; // how long it lives, and whether this is its last wake
   asleepMs: number;
   interrupted: boolean;
@@ -181,6 +186,7 @@ export function buildPrompt(i: {
   if (i.canvas) head.push(i.canvas);
   head.push(`Body: ${describeBody(i.body)}`);
   head.push(`${timeLine(i.now, i.endsAt, i.zone, i.energy)}${i.restMin === null ? "" : ` In this part of the day you rest at most ${i.restMin} min between wakes.`}`);
+  if (i.day) head.push(i.day);
   if (i.lifespan) head.push(i.lifespan);
   const m = brain.mood();
   head.push(`Mood: ${m.word} (valence ${m.valence.toFixed(2)}, arousal ${m.arousal.toFixed(2)})${m.cause ? `, because ${m.cause}` : ""}.`);

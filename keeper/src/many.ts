@@ -1,10 +1,15 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { Command, ModelCommand, Result } from './helper.ts'
 import type { CreatureKey } from './web-society.ts'
+import { checkPatch, type PartIn, type Patch } from './settings.ts'
 
 /** Doing something with many creatures at once. Each step is for one creature, and what undoes them is a list of steps
  *  again, for the same address. */
 export type Step = { creature: CreatureKey } & (
-  | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' }
+  /** until: when it ends by itself */
+  | { do: 'pause'; until?: number | null } | { do: 'resume' } | { do: 'wake-now' }
+  /** the hours of its day, and whether it is on call; null: that stays as it is. Its limits stay in any case */
+  | { do: 'day'; schedule: PartIn[] | null; onCall: boolean | null }
   /** lowers what it may cost a day, and never raises it */
   | { do: 'at-most'; day: number }
   /** its share of the money of this model, as it was; null: all of it */
@@ -15,6 +20,8 @@ export type Outcome = { ok: boolean; results: Done[]; undo?: Step[] }
 export type Doer = {
   lives(): boolean
   paused(): boolean
+  /** when its pause ends by itself; null: when you say so */
+  pausedUntil(): number | null
   /** sends it a command and keeps that in its log */
   order(c: Command): Promise<Result>
   /** asks without a trace */
@@ -22,7 +29,8 @@ export type Doer = {
 }
 
 const MAX_STEPS = 300
-const FIELDS: Record<Step['do'], string[]> = { pause: [], resume: [], 'wake-now': [], 'at-most': ['day'], limit: ['model', 'day', 'week'] }
+const FIELDS: Record<Step['do'], string[]> = { pause: [], resume: [], 'wake-now': [], day: ['schedule', 'onCall'], 'at-most': ['day'], limit: ['model', 'day', 'week'] }
+const OPTIONAL: Partial<Record<Step['do'], string>> = { pause: 'until' }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isAmount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
 
@@ -34,16 +42,20 @@ export function readSteps(body: unknown): Step[] {
   return body.steps.map((s): Step => {
     if (!isObj(s) || typeof s.do !== 'string' || !Object.hasOwn(FIELDS, s.do)) throw new Error(`a step must be one of ${Object.keys(FIELDS).join(', ')}`)
     const fields = FIELDS[s.do as Step['do']]
-    if (Object.keys(s).some((k) => k !== 'do' && k !== 'creature' && !fields.includes(k)) || !fields.every((k) => k in s)) throw new Error(`${s.do} takes ${['creature', ...fields].join(', ')}`)
+    if (Object.keys(s).some((k) => k !== 'do' && k !== 'creature' && k !== OPTIONAL[s.do as Step['do']] && !fields.includes(k)) || !fields.every((k) => k in s)) throw new Error(`${s.do} takes ${['creature', ...fields].join(', ')}`)
     const c = s.creature
     if (!(typeof c === 'number' && Number.isInteger(c) && c > 0) && !(typeof c === 'string' && /^h\d{1,6}:\d{1,4}$/.test(c))) throw new Error('creature must be a creature id')
     if (seen.has(String(c))) throw new Error(`creature ${c} is there twice`)
     seen.add(String(c))
     if (s.do === 'at-most' && !isAmount(s.day)) throw new Error('day must be an amount in dollars')
     if (s.do === 'limit' && (typeof s.model !== 'string' || ![s.day, s.week].every((v) => v === null || isAmount(v)))) throw new Error('a limit needs its model, and day and week in dollars or null')
+    if (s.do === 'pause' && s.until !== undefined && s.until !== null && !Number.isInteger(s.until)) throw new Error('until must be a time in milliseconds, or null')
+    if (s.do === 'day') checkPatch(daySet(s))
     return s as Step
   })
 }
+
+const daySet = (s: { schedule?: unknown; onCall?: unknown }): Patch => ({ ...(s.schedule === null ? {} : { schedule: s.schedule }), ...(s.onCall === null ? {} : { onCall: s.onCall }) }) as Patch
 
 type Did = { ok: true; same?: true; undo?: Step } | { ok: false; error: string }
 const no = (error: string): Did => ({ ok: false, error })
@@ -71,15 +83,37 @@ async function setLimit(d: Doer, s: Step & { do: 'at-most' | 'limit' }): Promise
   return set.ok ? { ok: true, undo: { creature: s.creature, do: 'limit', model: model.id, day: limit.day, week: limit.week } } : no(set.error ?? 'the helper failed')
 }
 
+async function setDay(d: Doer, s: Step & { do: 'day' }): Promise<Did> {
+  const now = async () => {
+    const { ok, settings, error } = await d.ask({ do: 'settings-get' })
+    if (!ok || !settings) throw new Error(error ?? 'its day cannot be read')
+    // no kind is a word of its own: undone, it must not stay as it was
+    return { schedule: settings.schedule.map((w): PartIn => ({ ...w, kind: w.kind ?? null })), onCall: settings.onCall === true }
+  }
+  const was = await now()
+  const r = await d.order({ do: 'settings', set: daySet(s) })
+  if (!r.ok) return no(r.error ?? 'the helper failed')
+  const is = await now()
+  const same = { schedule: isDeepStrictEqual(is.schedule, was.schedule), onCall: is.onCall === was.onCall }
+  if (same.schedule && same.onCall) return { ok: true, same: true }
+  return { ok: true, undo: { creature: s.creature, do: 'day', schedule: same.schedule ? null : was.schedule, onCall: same.onCall ? null : was.onCall } }
+}
+
 async function doStep(d: Doer, s: Step): Promise<Did> {
   if (!d.lives()) return no('nobody lives there')
   if (s.do === 'at-most' || s.do === 'limit') return setLimit(d, s)
-  const paused = d.paused()
+  if (s.do === 'day') return setDay(d, s)
+  const paused = d.paused(), until = paused ? d.pausedUntil() : null
+  const pauseAgain: Step = { creature: s.creature, do: 'pause', ...(until === null ? {} : { until }) }
+  if (s.do === 'pause' && paused && s.until !== undefined && s.until !== until) {
+    const r = await d.order({ do: 'pause', until: s.until })
+    return r.ok ? { ok: true, undo: { ...pauseAgain, until } } : no(r.error ?? 'the helper failed')
+  }
   if (s.do === 'wake-now' ? paused : paused === (s.do === 'pause')) return s.do === 'wake-now' ? no('it is paused') : { ok: true, same: true }
-  const r = await d.order({ do: s.do })
+  const r = await d.order(s.do === 'pause' && s.until ? { do: 'pause', until: s.until } : { do: s.do })
   if (!r.ok) return no(r.error ?? 'the helper failed')
   // a wake that was asked for cannot be taken back
-  return { ok: true, ...(s.do === 'wake-now' ? {} : { undo: { creature: s.creature, do: s.do === 'pause' ? 'resume' : 'pause' } }) }
+  return { ok: true, ...(s.do === 'wake-now' ? {} : { undo: s.do === 'pause' ? { creature: s.creature, do: 'resume' } : pauseAgain }) }
 }
 
 /** `here`: a creature of this machine, null when there is none. `there`: gives the steps for a paired host to that host. */

@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_SCHEDULE, partsFrom } from "./schedule.ts";
+import { readLife } from "./lifespan.ts";
+import { DEFAULT_SCHEDULE, onCallDay, partsFrom } from "./schedule.ts";
 import type { Part } from "./schedule.ts";
 
 export type Config = {
@@ -37,6 +38,8 @@ export type Config = {
   nightEndHour: number;
   timeZone: string | null;
   schedule: Part[];
+  /** it wakes when its person writes, and by no clock. `schedule` is then one open day */
+  onCall: boolean;
 };
 
 const MIN = 60_000;
@@ -97,6 +100,7 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
     nightEndHour: 6,
     timeZone: null,
     schedule: DEFAULT_SCHEDULE,
+    onCall: false,
   };
   // later layers override earlier ones; each field is validated on its own
   // fiveHourReserve / weeklyReserve are USE thresholds: no wake when total use exceeds them
@@ -134,6 +138,7 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
       c.schedule = parts.schedule;
       if (parts.fiveHourShare !== null) c.fiveHourShare = parts.fiveHourShare;
     }
+    if (typeof l.onCall === "boolean") c.onCall = l.onCall;
     // the quota, the newer form of weeklyShare and the five-hour share
     const q = l.quota;
     if (q && typeof q === "object" && !Array.isArray(q)) {
@@ -148,5 +153,8 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
       if (isStr(mm.deep)) c.models.deep = mm.deep;
     }
   }
+  // nobody writes to one that lives on its own: it keeps its hours
+  c.onCall &&= readLife(dataDir)?.mode !== "alone";
+  if (c.onCall) c.schedule = onCallDay(c.schedule, c.wakeLimitMs / MIN);
   return c;
 }

@@ -13,12 +13,13 @@ import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
 import type { FaceState } from "./face/server.ts";
 import { FIVE_HOURS, energyLevel, fiveDelta, mayWake, parseUsage, restInterval, weekDelta } from "./energy.ts";
-import { activeWindow, restCap, restMinutes } from "./schedule.ts";
+import { activeWindow, kindAt, restCap, restMinutes } from "./schedule.ts";
+import { ON_CALL, kindLine, takeTask, taskLine, workNow } from "./day.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { birthText } from "./birth.ts";
 import { WAKE_INBOX_FILE } from "./nudge.ts";
 import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, quietFrom, readLife } from "./lifespan.ts";
-import { CANVAS, SYSTEM, buildPrompt, localZone, timeLine } from "./context.ts";
+import { CANVAS, SYSTEM, buildPrompt, localZone, timeLine, withWork } from "./context.ts";
 import type { LifeFacts } from "./context.ts";
 import { checkMind, dayEnd, dayLimit, keptMind, mindId, mindLine } from "./mind.ts";
 import type { Mind } from "./mind.ts";
@@ -52,6 +53,7 @@ const CALL_ENDS_MS = 30_000; // one that runs then gets this much more
 const MAX_FAILS = 10; // the same tool call failing this often in a row ends a wake on another model than Claude,
 const FAILS_MS = MIN; // when it took no longer than this: "sleep 10; curl", again and again, is waiting for something
 const AGAIN_MS = MIN; // a last wake that failed before the end of its life is given again after this
+const HARDLY_MS = 5 * MIN; // no clock wakes it for what is left of a part of its day when that is less
 const CONTINUE_MS = MIN; // a wake that ended by itself, did something and did not rest, goes on this soon
 export const WAKE_END_FILE = "wake-end.json"; // in the data folder: when the running wake ends
 export { WAKE_INBOX_FILE };
@@ -130,6 +132,9 @@ function livesAlone(dataDir: string): boolean {
     return false;
   }
 }
+
+// the same energy, with no part of the day closed
+const open = (es: EnergyState): EnergyState => ({ ...es, window: { ...es.window, maxWakeMs: null } });
 
 function readAt(file: string): number | null {
   try {
@@ -320,7 +325,11 @@ export class Life {
     }
     if (now < this.limitUntil) return this.decide("limit", "out of usage", this.limitUntil);
     const win = activeWindow(c.schedule, now, c.timeZone);
-    if (win.maxWakeMs === 0 && !wakeNow) return this.decide("waiting", "window", win.endsAt);
+    const kind = kindAt(c.schedule, now, c.timeZone);
+    if (win.maxWakeMs === 0 && !wakeNow) {
+      if (kind === "sleep" && (await this.nightSleep(now, c))) return;
+      return this.decide("waiting", "window", win.endsAt);
+    }
 
     // ears of its own leave control/called.json when someone says its name: { text, heardFile? }
     const calledFile = path.join(ctl, "called.json");
@@ -338,15 +347,15 @@ export class Life {
     // which the model said nothing they wait their turn, or one that cannot be read would start wake after wake.
     else if ((brain.unread().length > 0 || calledInRoom(brain.db)) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "message";
     else if (called) reason = `someone in the room said your name (${called})`;
-    else if (now >= this.nextAt(last, c)) {
+    else if (now >= this.nextAt(last, c) && (!c.onCall || this.cutShort(last) || this.sleepDue(now, c))) {
       reason = last.status === "interrupted" ? "recovery" : "alarm";
     }
-    if (!reason) return this.decide("asleep", "", last ? this.nextAt(last, c) : null);
+    if (!reason) return c.onCall && !this.cutShort(last!) ? this.decide("asleep", "on call") : this.decide("asleep", "", last ? this.nextAt(last, c) : null);
     const left = money ? await this.asking.ready() : undefined;
     if (this.stopping) return;
     if (reason === "alarm" || reason === "recovery") {
       // a waiting notice is read in a wake first
-      if (!fs.existsSync(path.join(ctl, "notice.json")) && this.sleepDue(now, c)) {
+      if ((c.onCall || !fs.existsSync(path.join(ctl, "notice.json"))) && this.sleepDue(now, c)) {
         // while the window refuses, a due sleep waits for it, unless it is already overdue
         // without money it waits in any case: there is nobody to dream with
         const may = mayWake(this.energyState(now, c, left), c);
@@ -354,6 +363,7 @@ export class Life {
         return this.sleep(c);
       }
       if (last?.kind === "sleep" && last.status !== "interrupted") reason = "after sleep";
+      if (kind && win.endsAt - now < HARDLY_MS) return this.decide("waiting", "the next part of its day", win.endsAt);
     }
 
     const es = this.energyState(now, c, left);
@@ -377,6 +387,26 @@ export class Life {
     if (given !== null) brain.setState(CONNECTIONS_KEY, given?.length ? "1" : "");
     this.connections = given === null && !brain.state(CONNECTIONS_KEY) ? undefined : connectionLines(given);
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
+  }
+
+  // On call no clock wakes it, but it goes on with a wake that was cut off before it was done: somebody waits for that.
+  private cutShort(last: Wake): boolean {
+    const w = last.kind === "wake" ? last : this.d.brain.lastWakes(1, "wake")[0];
+    if (!w) return false;
+    if (w.status === "unfinished") return this.d.brain.state("continueUntil")?.split(":")[0] === String(w.id);
+    return w.status === "interrupted" || w.status === "limit" || w.status === "error";
+  }
+
+  // The hours it was given for sleep hold back every wake, and are the time for its long sleep. Whether one began, or
+  // waits for something else.
+  private async nightSleep(now: number, c: Config): Promise<boolean> {
+    if (!this.sleepDue(now, c)) return false;
+    const left = this.counted() ? await this.asking.ready() : undefined;
+    if (this.stopping) return true;
+    const may = mayWake(open(this.energyState(now, c, left)), c);
+    if (may.ok) this.sleep(c, true);
+    else this.decide("waiting", `sleep: ${may.why}`, may.retryAt);
+    return true;
   }
 
   // when the last wake or sleep said to wake next. A rest set before the max rest came (or under a
@@ -466,6 +496,11 @@ export class Life {
     const told = brain.state("mindTold") || (brain.state("born") === "1" ? "" : null);
     const mindText = this.mind && this.mind.name !== told ? mindLine(this.mind, told) : undefined;
     const canvas = brain.state("canvasTold") === "1" ? undefined : this.makeCanvas();
+    takeTask(brain, life?.task, w.id);
+    const work = workNow(brain);
+    const kind = kindAt(c.schedule, now, c.timeZone);
+    const dayText = c.onCall ? ON_CALL : kind ? (kindLine(kind, activeWindow(c.schedule, now, c.timeZone).endsAt, zone, work) ?? undefined) : undefined;
+    const system = work.length > 0 || c.onCall || kind === "work" ? withWork(SYSTEM) : SYSTEM;
     let prompt: string;
     let unreadIds: number[] = [];
     let given: Running["notice"];
@@ -475,7 +510,7 @@ export class Life {
       unreadIds = unread.map((m) => m.id);
       const said = unread.map((m) => `\n\nA message from the person who made you: ${m.line}`).join("");
       const note = life?.inheritedNote ? `\n\nThe one who lived here before you left this note: ${life.inheritedNote}` : "";
-      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}${this.d.board && this.boardNews?.boards?.length ? `\n\n${boardBirth(this.boardNews)}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${canvas ? `${canvas}\n\n` : ""}${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
+      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0, work.length > 0)}${this.d.board && this.boardNews?.boards?.length ? `\n\n${boardBirth(this.boardNews)}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${canvas ? `${canvas}\n\n` : ""}${timeLine(now, endsAt, zone, energy)}${work.length ? `\n\n${taskLine(work)}` : ""}${dayText ? `\n\n${dayText}` : ""}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
     } else {
       const file = path.join(ctl, "notice.json");
       let notice: string | null = null;
@@ -488,10 +523,10 @@ export class Life {
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       const rooms = this.rooms !== null && !livesAlone(c.dataDir);
       unreadIds = [...brain.unread().map((m) => m.id), ...(rooms ? pending(brain.db).map((h) => -h.id) : [])];
-      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, rooms, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), lifespan: lifeText.trim() || undefined });
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, rooms, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lifespan: lifeText.trim() || undefined });
       this.outMs = null;
     }
-    journal.write("prompt", w.id, { system: SYSTEM, prompt });
+    journal.write("prompt", w.id, { system, prompt });
     this.decide("awake", reason);
     this.face("awake", "waking");
     this.onWakeHook();
@@ -500,7 +535,7 @@ export class Life {
     const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, open: [], readings: [], ending: endsAt === minutesEnd ? "quota" : null, last: isLast, ...(unreadIds.length > 0 ? { given: unreadIds, offered: new Set(unreadIds) } : {}), ...(given ? { notice: given } : {}), canvas };
     this.running = r;
     this.writeEnd(r, c);
-    r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
+    r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system, prompt, cwd: c.homeDir });
   }
 
   // when a wake starting now must end: the window's run time per wake, never past the window's end.
@@ -584,15 +619,18 @@ export class Life {
     const { brain } = this.d;
     const ls = brain.lastSleep();
     const first = brain.firstWakeAt();
+    // where hours were given for sleep, those are its night, whatever hours are called so: it is long overdue before it
+    // sleeps in others
+    const night = kindAt(c.schedule, now, c.timeZone) === "sleep" ? { nightStartHour: 0, nightEndHour: 24 } : c.schedule.some((p) => p.kind === "sleep") ? { nightStartHour: 0, nightEndHour: 0, sleepLatestMs: c.sleepLatestMs + 24 * 60 * MIN } : {};
     return sleepDue(
       { now, lastSleepAt: ls?.startedAt ?? null, firstWakeAt: first, wakesSinceSleep: brain.wakesSince(ls?.startedAt ?? 0, "wake"), energy: energyLevel(this.energyState(now, c), c) },
-      c,
+      { ...c, ...night },
     );
   }
 
   // A sleep is a wake of kind 'sleep': memories fade, then the model, without tools, folds the day into
   // what it knows. It never reads the notice, never marks messages read and never counts as being born.
-  private sleep(c: Config): void {
+  private sleep(c: Config, inItsHours = false): void {
     const { brain, clock, journal } = this.d;
     const db = brain.db;
     const now = clock.now();
@@ -606,7 +644,7 @@ export class Life {
       } catch (e) {
         journal.write("sleep-error", w.id, { error: e instanceof Error ? e.message : String(e) });
       }
-      const es = this.energyState(now, c);
+      const es = inItsHours ? open(this.energyState(now, c)) : this.energyState(now, c);
       const energy = energyLevel(es, c);
       if (!mayWake(es, c).ok) {
         this.closeSleep(w.id, energy, null, { status: "skipped" }, "rested", 0, 0);
@@ -659,7 +697,9 @@ export class Life {
     brain.closeSleep(id, { status: s.status, at: now, error: s.error, output: s.output, applied: s.applied });
     journal.write("sleep-end", id, { status: s.status, error: s.error ?? null, applied: s.applied ?? null });
     const lastAt = lastWakeAt(readLife(c.dataDir), this.counted());
-    const up = Math.max(now + (energy < c.lowEnergy ? c.sleepLowEnergyMs : c.sleepMs), limitAt ?? 0);
+    // hours that were given for sleep say themselves when it is over
+    const long = now + (energy < c.lowEnergy ? c.sleepLowEnergyMs : c.sleepMs);
+    const up = Math.max(kindAt(c.schedule, now, c.timeZone) === "sleep" ? Math.min(long, activeWindow(c.schedule, now, c.timeZone).endsAt) : long, limitAt ?? 0);
     const next = up > quietFrom(lastAt, this.counted()) ? lastAt : up;
     brain.rest(id, { note: SLEPT, nextWakeAt: next, deepNext: false });
     const w = brain.endWake(id, { status, costUsd, weekDelta: delta });
@@ -1189,7 +1229,7 @@ export class Life {
       energy: energyLevel(this.energyState(now, c), c) / 100,
       doing,
       saying,
-      nextWakeAt: activity === "awake" ? null : (brain.lastWakes(1)[0]?.nextWakeAt ?? null),
+      nextWakeAt: activity === "awake" || c.onCall ? null : (brain.lastWakes(1)[0]?.nextWakeAt ?? null),
       dreams,
     });
   }

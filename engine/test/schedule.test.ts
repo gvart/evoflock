@@ -79,9 +79,8 @@ test("gaps, overlaps, bad times and bad shares are refused with their reason", (
   assert.equal(validSchedule([w("00:00", "00:00", 1.05)]), share);
   assert.equal(validSchedule([w("00:00", "00:00", -0.05)]), share);
   assert.equal(validSchedule([w("00:00", "12:00", 0.35), w("12:00", "00:00", 0)]), null);
-  const list = "schedule must be a list of 1 to 8 windows";
-  const nine = Array.from({ length: 9 }, (_, i) => w(`${String(i * 2).padStart(2, "0")}:00`, i === 8 ? "00:00" : `${String(i * 2 + 2).padStart(2, "0")}:00`));
-  assert.equal(validSchedule(nine), list);
+  const list = "schedule must be a list of 1 to 96 windows";
+  assert.equal(validSchedule(Array.from({ length: 97 }, () => w("00:00", "00:15"))), list);
   assert.equal(validSchedule([]), list);
   assert.equal(validSchedule("x"), list);
   assert.equal(validSchedule([null]), times);

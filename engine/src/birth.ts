@@ -5,10 +5,11 @@ const WITH_SCREEN = "You run on a small computer with a screen.";
 const FACE = "Your screen is your face to the world. You may look like whatever you want.\n\n";
 
 // Section 11 of the design spec, word for word; a creature living on its own is not told it can write,
-// and one with no screen is not told it has one.
-export function birthText(alone: boolean, screen = true): string {
+// and one with no screen is not told it has one. One that was given something to do is not told it has no job.
+export function birthText(alone: boolean, screen = true, job = false): string {
   let t = alone ? BIRTH.replace(MADE_WITH, MADE_ALONE) : BIRTH;
   if (!screen) t = t.replace(WITH_SCREEN, "You run on a small computer.").replace(FACE, "");
+  if (job) t = t.replace("You have no name yet, and no job.", "You have no name yet.");
   return t;
 }
 
