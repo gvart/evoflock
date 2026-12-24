@@ -5,6 +5,7 @@ import { setZone } from './time.js'
 export const house = {
   /** [{id, name, alive, awake, mode, state, lifeId, day, mood, host, body, on call ...}] as GET /api/creatures has them, with `body` from their evolution */
   creatures: [], hosts: [],
+  /** copies in a test or an experiment: in no list of who lives here, but they have a name and a face */ copies: [],
   /** the creature whose pages are open; its /now in `now` */
   chosen: null, now: null,
   /** GET /api/needs: what waits for the person */ needs: null,
@@ -17,7 +18,7 @@ export const onHouse = (fn) => { listeners.add(fn); return () => listeners.delet
 const tell = () => { for (const fn of listeners) fn(house) }
 
 export const nameOf = (c) => c?.name ?? (c ? `Creature ${c.id}` : '')
-export const byId = (id) => house.creatures.find((c) => String(c.id) === String(id)) ?? null
+export const byId = (id) => [...house.creatures, ...house.copies].find((c) => String(c.id) === String(id)) ?? null
 export const chosen = () => byId(house.chosen) ?? house.creatures.find((c) => c.alive) ?? house.creatures[0] ?? null
 export const living = () => house.creatures.filter((c) => c.alive)
 
@@ -47,7 +48,8 @@ async function ask() {
     const [bodies, needs, jobs, trials] = await Promise.all([quiet(get('/society/evolution')), quiet(get('/needs')), quiet(get('/jobs')), quiet(get('/trials'))])
     const body = new Map((bodies?.creatures ?? []).map((b) => [String(b.creatureId), b.evolution?.body ?? null]))
     house.hosts = list.hosts ?? []
-    house.creatures = list.creatures.map((c) => ({ ...c, body: body.get(String(c.id)) ?? null }))
+    const all = list.creatures.map((c) => ({ ...c, body: body.get(String(c.id)) ?? null }))
+    house.creatures = all.filter((c) => !c.copy); house.copies = all.filter((c) => c.copy)
     house.needs = needs ?? house.needs
     house.freshJobs = (jobs?.fresh ?? 0) + (jobs?.waiting?.length ?? 0)
     house.labWaits = (trials?.runs ?? []).filter((r) => r.waits === true || r.state === 'waiting').length
