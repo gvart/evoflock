@@ -1,0 +1,85 @@
+name: Release
+
+# From the commits on main, release-please keeps one pull request open with the next version and what is new in it.
+# Merging that one makes a draft of the release here; it is packed, signed and tried on each system, and published when
+# the files for Windows and Mac are signed. Without the keys it stays a draft (docs/releasing.md).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Pack a release that is there as a draft once more, such as v0.1.0 (after adding the keys)
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: The next version
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write # its labels
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.release.outputs.release_created && steps.release.outputs.tag_name || '' }}
+    steps:
+      # v5.0.4. By its commit, because it may write to this repository
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc
+        id: release
+
+  pack:
+    name: Pack
+    needs: version
+    if: ${{ !cancelled() && (inputs.tag || needs.version.outputs.tag) }}
+    uses: ./.github/workflows/desktop.yml
+    permissions:
+      contents: read
+    with:
+      tag: ${{ inputs.tag || needs.version.outputs.tag }}
+    secrets: inherit
+
+  publish:
+    name: Publish
+    needs: [version, pack]
+    if: ${{ !cancelled() && needs.pack.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || needs.version.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wren-*
+          path: packed
+      - name: Add the files, and publish it when they are signed
+        run: |
+          # what is out is never changed: an app may be downloading it
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != true ]; then
+            echo "::error::$TAG is published already"; exit 1
+          fi
+          mapfile -t files < <(find packed -path '*/dist/*' -type f \( -name 'Wren-*' -o -name 'latest*.yml' \))
+          for need in "Wren-${TAG#v}-win*.exe" "Wren-${TAG#v}-mac-arm64.dmg" "Wren-${TAG#v}-mac-arm64.zip" "Wren-${TAG#v}-linux-*.AppImage" latest.yml latest-mac.yml latest-linux.yml; do
+            [ -n "$(find packed -name "$need")" ] || { echo "::error::there is no $need"; exit 1; }
+          done
+          gh release upload "$TAG" "${files[@]}" --clobber
+          missing=()
+          [ -n "$(find packed -name signed-Windows)" ] || missing+=(Windows)
+          [ -n "$(find packed -name signed-macOS)" ] || missing+=(Mac)
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::warning::$TAG stays a draft: not signed for ${missing[*]}. docs/releasing.md says which keys are needed"
+            exit 0
+          fi
+          gh release edit "$TAG" --draft=false --latest
+          echo "$TAG is published: https://github.com/$GH_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
