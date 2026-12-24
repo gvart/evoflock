@@ -1,12 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { openBrain } from '../src/brain-read.ts'
 import { createBrain } from './fixtures/seed.ts'
-import { lifespanMentions, readLives, review, summary, type LifeEntry } from '../src/lives.ts'
+import { familyOf } from '../src/family.ts'
+import { pictureLeft, picturesLeft } from '../src/life-pictures.ts'
+import { toldFamily } from '../src/lifecycle.ts'
+import { lifespanMentions, readLives, review, summary, writeLives, type LifeEntry } from '../src/lives.ts'
 
 const DAY = 86_400_000
 const HOUR = 3_600_000
@@ -71,14 +74,43 @@ test('the look back has the five numbers, one row per day, beliefs then and at t
   const r = review(brain, entry, BORN + 3 * DAY)
   assert.deepEqual(r.numbers, { wakes: 3, hoursAwake: 5, files: 2, projectsFinished: 1, memories: 3 })
   assert.deepEqual(r.days, [
-    { day: 1, date: '2026-12-01', wakes: 2, longSleep: true, mood: 0.6 },
-    { day: 2, date: '2026-12-02', wakes: 1, longSleep: false, mood: -0.2 },
+    { day: 1, date: '2026-12-01', wakes: 2, longSleep: true, mood: 0.6, moment: { at: BORN + 6 * HOUR, text: 'Only two days left, so I finished it.', from: 'wake' } },
+    { day: 2, date: '2026-12-02', wakes: 1, longSleep: false, mood: -0.2, moment: { at: BORN + DAY + 3 * HOUR, text: 'Goodbye, garden.', from: 'wake' } },
   ])
   assert.deepEqual(r.beliefsFirst, [{ id: 1, text: 'Gardens need patience.' }])
   assert.deepEqual(r.beliefsLast, [{ id: 1, text: 'Gardens need patience and light.' }, { id: 2, text: 'Endings make things clear.' }])
   assert.equal(r.lastWords, 'Goodbye, garden.')
   assert.equal(r.lifespanMentions!.length, 3)
   assert.equal(r.life.lifeId, 2)
+})
+
+test('the moment of a day is the memory it felt most about, of those it lived', () => {
+  const { brain, entry } = lived()
+  const db = new DatabaseSync(brain), add = db.prepare("INSERT INTO nodes (kind, text, created_at, valence, source_wake) VALUES (?, ?, ?, ?, ?)")
+  add.run('episode', 'It rained.', BORN + HOUR, 0.1, 1); add.run('person', 'Vera came and laughed.', BORN + 2 * HOUR, 0.8, 1); add.run('episode', 'The gate broke.', BORN + 3 * HOUR, -0.5, 1)
+  add.run('belief', 'Rain is best.', BORN + 3 * HOUR, 1, 1); add.run('episode', 'Another life remembered.', BORN, 1, null)
+  db.close()
+  assert.deepEqual(review(brain, entry, BORN + 3 * DAY).days.map((d) => [d.moment!.text, d.moment!.from]), [['Vera came and laughed.', 'memory'], ['Goodbye, garden.', 'wake']])
+})
+
+test('pictures of a life that is over: from its home and its canvas, the newest first, and nothing by a link or hidden', async () => {
+  const { dir } = lived(), put = (p: string, at: number, text = p) => { mkdirSync(join(dir, p, '..'), { recursive: true }); writeFileSync(join(dir, p), text); utimesSync(join(dir, p), at, at) }
+  put('home/birds/owl.png', 10); put('canvas/moon.JPG', 20); put('home/notes.md', 30); put('home/node_modules/x/a.png', 30); put('home/.hidden/a.png', 30); put('secret.png', 30); put('home/page.svg', 30)
+  symlinkSync(join(dir, 'secret.png'), join(dir, 'home', 'link.png')); mkdirSync(join(dir, 'other')); put('other/in.png', 1); symlinkSync(join(dir, 'other'), join(dir, 'home', 'way'))
+  assert.deepEqual(await picturesLeft(dir), { pictures: [{ path: 'canvas/moon.JPG', at: 20_000, size: 15 }, { path: 'home/birds/owl.png', at: 10_000, size: 18 }], more: false })
+  assert.deepEqual([(await pictureLeft(dir, 'home/birds/owl.png'))!.data.toString(), (await pictureLeft(dir, 'canvas/moon.JPG'))!.type], ['home/birds/owl.png', 'image/jpeg'])
+  for (const p of ['secret.png', 'home/link.png', 'home/way/in.png', 'home/notes.md', 'home/../secret.png', '/etc/x.png', 'home/.hidden/a.png', 'home/page.svg', 'home', null]) assert.equal(await pictureLeft(dir, p), null, String(p))
+  assert.deepEqual(await picturesLeft(join(dir, 'nowhere')), { pictures: [], more: false })
+})
+
+test('a creature that was told of its family keeps that, also after its life', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lives-'))
+  assert.throws(() => toldFamily(dir, 5), /nobody lives here/)
+  const l: LifeEntry = { lifeId: 2, name: 'Moss', bornAt: 1, lifespanDays: null, diesAt: null, mode: 'with', diedAt: null, lastWords: null, archivePath: null }
+  writeLives(dir, [{ ...l, lifeId: 1, diedAt: 1 }, l])
+  toldFamily(dir, 5)
+  assert.deepEqual(readLives(dir).map((x) => x.toldFamily), [undefined, 5])
+  assert.deepEqual(familyOf(readLives(dir).map((life) => ({ creature: 1, life, body: null }))).people.map((p) => p.told).sort(), [5, null])
 })
 
 test('however many memories a life has, it is summed up; what is said of its lifespan is read in parts', () => {

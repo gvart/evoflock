@@ -443,7 +443,7 @@ A child keeps the colours of whoever gave it its look: `colours` has two for a c
 one. It is in `/api/family`, in `/api/lives`, in `/api/creatures`, and in `creature` of `/api/now`. Where there is none (or `null` in the family), a creature has the colour of its number,
 as it always had.
 
-No creature is told of its family. The family tree knows this host only.
+No creature is told of its family by the app. When you told it, the page says so with the command `family-told`; `told` in `/api/family` is when. The family tree knows this host only.
 
 ## What today costs, and the lab's own limit
 
@@ -608,6 +608,19 @@ files that are not text, or over 1 MB: `change` is `null` then, and `why` says s
 
 `GET /api/setup` has `size`: how much of the app is shown, `one`, `team` or `lab`, and `null` until somebody chose.
 `POST /api/setup` with `{"step":"size","data":{"size":"team"}}` changes it at any time. It hides pages and never deletes anything.
+
+`POST /api/c/<id>/projects/live?project=<id>&path=<page.html>` gives a `url` for a frame that shows a web page of its as it looks, as it is now, for half an hour.
+It is closed in as a canvas is: `sandbox="allow-scripts"`, no network, no way to the observatory, and files only from that folder. Check that the browser can do it
+first, as for a canvas. `GET /api/c/<id>/projects/file` sends one part of a file when a `Range` is asked for, so that one can jump within a sound.
+
+**Looking back at a life.** In `GET /api/c/<id>/lives/<life>/review` each day has a `moment`, in its own words: the memory of that day that it felt most about (`from` is
+`memory`), or else what it wrote after its last wake that day (`wake`). No model chooses it, and a day can have none.
+
+| Only for a life that is over | |
+|---|---|
+| `GET /api/c/<id>/lives/<life>/pictures` | the pictures in its home and its canvas, the newest first, at most 300 |
+| `GET /api/c/<id>/lives/<life>/picture?path=<path>` | one of them |
+| `GET /api/c/<id>/lives/<life>/canvas`, `/canvas/picture?version=<id>` | its canvas in still pictures, as `/api/canvas` has them |
 
 ## Its day, on call and pauses
 
