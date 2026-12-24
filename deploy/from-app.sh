@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
-# What the desktop app runs on another computer, over SSH, to put Evoflock there or to bring it up to date. As root, from the
-# folder it copied over (deploy/, engine/ and keeper/):
+# Puts Evoflock on a computer or brings it up to date: what the desktop app runs on another one, over SSH, and get.sh on its
+# own. As root, from a folder with deploy/, engine/ and keeper/:
 #
 #   sudo bash <stage>/deploy/from-app.sh <stage> observatory              # on stdin: the password's hash, the app key's hash
+#        ... observatory local                                           # the same; at first only this computer can open the page
 #   sudo bash <stage>/deploy/from-app.sh <stage> host-agent <observatory> # writes "== code", then on stdin: the pairing code
+#   sudo bash <stage>/deploy/from-app.sh <stage> screen                   # an observatory whose first creature has the screen
+#   sudo bash <stage>/deploy/from-app.sh <stage> update                   # whatever of these is there, as it is
+#
+# No app key (an empty line): one that is there stays.
 #
 # The engine's export is kept here, not on the computer with the app: each later engine must follow the one the creatures
 # were born from. So a machine that was set up with push.sh is brought up to date with push.sh.
 set -euo pipefail
 stage=$(realpath "$1") mode=$2 observatory=${3:-}
 [[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
-secret='' key=''
+cd /   # a home that only its owner may read stops git and npm, which run as other users
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH   # the Node of node.sh before any other
+secret='' key='' kind=--observatory
+if [[ $mode == screen ]]; then mode=observatory kind=--all-in-one; fi
 if [[ $mode == observatory ]]; then IFS= read -r secret; IFS= read -r key; fi
 # nothing below may take what is said to somebody else, or wait for a person
 exec 9<&0 < /dev/null
@@ -25,8 +33,18 @@ if [[ -f /etc/keeper-agent.env ]] && systemctl is-enabled --quiet keeper-agent 2
 elif [[ -f /etc/keeper-web.env ]]; then here=observatory; fi
 # one that broke off half way is begun again from the start: install.sh leaves alone what is there
 [[ ! -d $kept || -e /var/lib/evoflock-export/done ]] || here=
-[[ -z $here || $here == "$mode" ]] || refuse "$([[ $here == observatory ]] && echo "Evoflock already runs there, with a house of its own." || echo "That computer already belongs to another house.")"
-[[ -z $here || -d $kept ]] || refuse "Evoflock was put there without this app. Open it by its address instead, and update it as it was installed."
+if [[ $mode == update ]]; then [[ -n $here ]] || refuse "Evoflock is not there yet."; fi
+[[ -z $here || $mode == update || $here == "$mode" ]] || refuse "$([[ $here == observatory ]] && echo "Evoflock already runs there, with a house of its own." || echo "That computer already belongs to another house.")"
+[[ -z $here || -d $kept ]] || refuse "Evoflock was put there in another way. Open it by its address instead, and update it as it was installed."
+
+# not into somebody else's place. One of ours that broke off half way may hold them already
+if [[ -z $here && ! -f /etc/keeper.env ]] && command -v ss >/dev/null; then
+  # a computer that joins has no page and no boards of its own
+  if [[ $mode == host-agent ]]; then ports=(8090 8091 8444); else ports=(8080 8090 8091 8443); fi
+  for p in "${ports[@]}"; do
+    [[ -z $(ss -Hltn "sport = :$p") ]] || refuse "Another program on that computer uses the port $p, which Evoflock needs. Stop it, or use Evoflock with Docker."
+  done
+fi
 
 say() { printf '\n== %s\n' "$*"; }
 say "tools"
@@ -45,17 +63,19 @@ if [[ -n $here ]]; then
   bash "$stage/deploy/update-engine.sh" "$stage/engine.bundle" "$why"
   bash "$stage/deploy/update-keeper.sh" "$stage"
 elif [[ $mode == observatory ]]; then
-  APP_PASSWORD_HASH=$secret bash "$stage/deploy/install.sh" --observatory
+  [[ $observatory != local ]] || export APP_WEB_HOST=127.0.0.1
+  APP_PASSWORD_HASH=$secret bash "$stage/deploy/install.sh" "$kind"
 fi
-if [[ $mode == observatory ]]; then
+if [[ $mode == observatory && -n $key ]]; then
   # whoever is root there may come in: the app that did this keeps the key
   f=/etc/keeper-web.env
   { grep -v '^WEB_APP_KEY_HASH=' "$f" || true; printf 'WEB_APP_KEY_HASH=%s\n' "$key"; } > "$f.new"
   chown root:keeper "$f.new"; chmod 0640 "$f.new"; mv "$f.new" "$f"
   systemctl restart keeper-web
-else
+elif [[ $mode == host-agent ]]; then
   # no desktop: what a person has on that computer stays as it is. Again also when it was here: it may belong to a new house
   CODE_FD=9 bash "$stage/deploy/install.sh" --host-agent --observatory "$observatory" --headless
 fi
+if [[ $observatory == local ]] && grep -qx 'WEB_HOST=0.0.0.0' /etc/keeper-web.env; then echo "== open to others"; fi
 touch /var/lib/evoflock-export/done
 say "from-app done"

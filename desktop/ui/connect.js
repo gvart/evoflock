@@ -17,19 +17,22 @@ const step = (list, all, now, done) => list.replaceChildren(...all.map(([key, wo
 
 // ---- this computer
 const HERE = [['look', 'Look for Docker, which brings the Linux they need'], ['parts', 'Get the parts of the house'], ['start', 'Start the house'], ['bodies', 'Make the bodies they are born with'], ['engine', 'Pack the program they think with'], ['open', 'Open the door']]
+// without Docker, where the system is one that Evoflock can be installed on
+const SYSTEM = [['look', 'See what is here'], ['parts', 'Lay out the parts'], ['start', 'Install it, which takes 5 to 20 minutes'], ['open', 'Open the door']]
 const SAME = { folders: 'start', runtime: 'start', ready: 'open' }
 const WHAT = { missing: 'Docker is missing', off: 'Docker is not running', denied: 'Docker does not let you in', kind: 'Docker is set up in another way', failed: 'That did not work' }
 function drawHere() {
   const h = s.home, now = SAME[h.step] ?? h.step, t = h.trouble
   $('here-title').textContent = h.open && !['parts', 'bodies'].includes(now) ? 'Opening the house' : h.open ? 'Bringing the house up to date' : 'Making a house on this computer'
-  $('here-lead').textContent = t ? '' : now === 'parts' || now === 'bodies' ? 'This is a download of about 1 GB and takes some minutes. Later starts are quick.' : 'They live in a closed part of this computer, away from your files.'
+  const system = h.way === 'system'
+  $('here-lead').textContent = t ? '' : system ? (now === 'start' ? 'Your computer asks for your password, because this installs programs. The app does not see it.' : 'Each lives in a closed part of this computer, away from your files.') : now === 'parts' || now === 'bodies' ? 'This is a download of about 1 GB and takes some minutes. Later starts are quick.' : 'They live in a closed part of this computer, away from your files.'
   $('here-lead').hidden = !!t
   $('here-steps').hidden = !!t
-  if (!t) step($('here-steps'), HERE, now, h.step === 'ready')
+  if (!t) step($('here-steps'), system ? SYSTEM : HERE, now, h.step === 'ready')
   $('here-line').textContent = t ? '' : h.line.replace(/^#\d+ (?:[\d.]+ )?/, '')
   $('here-trouble').hidden = !t
   if (!t) return
-  $('here-what').textContent = WHAT[t.why]
+  $('here-what').textContent = system && t.why === 'denied' ? 'Your computer did not allow it' : WHAT[t.why]
   $('here-words').textContent = t.why === 'missing' ? `${t.words} ${s.platform === 'linux' ? 'Install it, then press Try again.' : `Install Docker Desktop, open it once, then press Try again.${s.platform === 'darwin' ? ' OrbStack and Colima work too.' : ''}`}` : t.words
   $('here-get').hidden = t.why !== 'missing'
   $('here-again').classList.toggle('main', t.why !== 'missing')

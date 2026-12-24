@@ -177,3 +177,24 @@ test('"On this computer" makes a house here and opens it, or says what is missin
     throw err
   })
 })
+
+// HOUSE=system: without Docker. Installs it on this very machine for real, so only on one for tests, and with a polkit that says yes.
+test('"On this computer" needs no Docker on a Linux it can be installed on', { skip: process.env.HOUSE !== 'system' && 'HOUSE=system on a machine for tests', timeout: 25 * 60_000 }, async () => {
+  await withApp(async ({ data, page, ended }) => {
+    const first = await page('connect.html')
+    await first.click('#to-here')
+    let line = ''
+    for (const from = Date.now(); !first.url().startsWith('http://127.0.0.1:8080'); await wait(1000)) {
+      assert.ok(!ended(), 'the app ended by itself'); assert.ok(Date.now() - from < 20 * 60_000, `no house after 20 minutes, at: ${line}`)
+      const now = await first.evaluate(() => ({ at: document.querySelector('#here-steps [aria-current]')?.textContent, bad: document.querySelector<HTMLElement>('#here-trouble')?.hidden ? '' : document.querySelector('#here-trouble')?.textContent })).catch(() => null)
+      assert.ok(!now?.bad, now?.bad ?? '')
+      if (now?.at && now.at !== line) { line = now.at; console.log(`${Math.round((Date.now() - from) / 1000)} s: ${line}`); await shot(first, `system-${line.split(' ')[0]!.toLowerCase()}`) }
+    }
+    await until('the app comes in by itself', () => first.evaluate(async () => (await fetch('/api/creatures')).status === 200).catch(() => undefined))
+    await shot(first, 'system-house')
+    const here = JSON.parse(readFileSync(join(data, 'houses.json'), 'utf8')).here
+    assert.equal(here.way, 'system'); assert.equal(here.shared, false)
+    assert.match(execFileSync('ss', ['-Hltn', 'sport = :8080'], { encoding: 'utf8' }), /127\.0\.0\.1:8080/, 'only this computer opens it')
+    assert.equal(execFileSync('systemctl', ['is-active', 'keeper-web'], { encoding: 'utf8' }).trim(), 'active')
+  })
+})

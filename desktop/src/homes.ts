@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'n
 import { networkInterfaces } from 'node:os'
 import { dirname } from 'node:path'
 import { hashKey, Here, newKey, type HereOptions, type Kept, type Run } from './here.ts'
+import { fitsSystem, OnSystem } from './system.ts'
 import { nameOf, Other, thereFrom, type OtherStep, type There, type Trust, type Wish } from './other.ts'
 
 type File = { here: Kept | null; /** by origin */ keys: Record<string, string>; /** the keys of other computers, by address */ prints: Record<string, string> }
@@ -21,7 +22,7 @@ export class HouseFile {
       const v: unknown = JSON.parse(readFileSync(path, 'utf8'))
       if (isObj(v)) {
         const h = v.here
-        this.value = { keys: words(v.keys), prints: words(v.prints), here: isObj(h) && typeof h.key === 'string' && port(h.port) && port(h.boardPort) ? { key: h.key, port: h.port, boardPort: h.boardPort, shared: h.shared === true } : null }
+        this.value = { keys: words(v.keys), prints: words(v.prints), here: isObj(h) && typeof h.key === 'string' && port(h.port) && port(h.boardPort) ? { key: h.key, port: h.port, boardPort: h.boardPort, shared: h.shared === true, ...(h.way === 'system' ? { way: 'system' as const } : {}), ...(typeof h.hash === 'string' ? { hash: h.hash } : {}) } : null }
       }
     } catch { /* none was set up yet */ }
   }
@@ -37,11 +38,14 @@ export class HouseFile {
 
 export const run: Run = (cmd, args, o = {}) => new Promise((resolve) => {
   let out = '', err = '', done = false
-  const p = spawn(cmd, args, { env: o.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, ...(o.signal ? { signal: o.signal } : {}), ...(o.timeout ? { timeout: o.timeout } : {}) })
+  const p = spawn(cmd, args, { env: o.env ?? process.env, stdio: [o.send === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true, ...(o.signal ? { signal: o.signal } : {}), ...(o.timeout ? { timeout: o.timeout } : {}) })
   const end = (code: number | null) => { if (!done) { done = true; resolve({ code, out, err }) } }
   const hear = (keep: (t: string) => void) => { let rest = ''; return (b: Buffer) => { const t = b.toString('utf8'); keep(t); if (!o.line) return; const l = (rest + t).split(/\r?\n/); rest = l.pop()!; l.forEach(o.line) } }
-  p.stdout.on('data', hear((t) => { out = (out + t).slice(-1_000_000) }))
-  p.stderr.on('data', hear((t) => { err = (err + t).slice(-200_000) }))
+  // one that ended already does not listen any more; its exit code tells
+  p.stdin?.on('error', () => {})
+  if (o.send !== undefined) p.stdin?.end(o.send)
+  p.stdout!.on('data', hear((t) => { out = (out + t).slice(-1_000_000) }))
+  p.stderr!.on('data', hear((t) => { err = (err + t).slice(-200_000) }))
   p.on('error', (e) => { err += e.message; end(null) })
   p.on('close', end)
 })
@@ -67,14 +71,26 @@ type Parts = Pick<HereOptions, 'source' | 'timeZone' | 'changed' | 'answers'> & 
 }
 export class Homes {
   readonly file: HouseFile
-  readonly here: Here
+  private readonly docker: Here
+  private readonly system: OnSystem
+  /** how a first house here is made; a house that is there keeps its way */
+  private first: 'system' | 'docker' = 'docker'
   other: OtherState = NOTHING
   private readonly p: Parts
   private answer: ((yes: boolean) => void) | null = null
   constructor(p: Parts) {
     this.p = p
     this.file = new HouseFile(p.file)
-    this.here = new Here({ ...p, run, platform: process.platform, env: process.env, kept: { get: () => this.file.now.here, set: (here) => this.file.set({ here }) } })
+    const kept = { get: () => this.file.now.here, set: (here: Kept) => this.file.set({ here }) }
+    this.docker = new Here({ ...p, run, platform: process.platform, env: process.env, kept })
+    this.system = new OnSystem({ ...p, run, kept })
+  }
+  get way(): 'system' | 'docker' { return this.file.now.here ? this.file.now.here.way ?? 'docker' : this.first }
+  get here(): Here | OnSystem { return this.way === 'system' ? this.system : this.docker }
+  /** Makes, updates or starts the house on this computer: without Docker where that is possible and none with it is here. */
+  async hereUp(): Promise<boolean> {
+    if (!this.file.now.here && !this.here.working) this.first = process.env.EVOFLOCK_WAY !== 'docker' && fitsSystem(process.platform, process.arch) && !await this.docker.hasHouse() ? 'system' : 'docker'
+    return this.here.up()
   }
   /** The key to a house that this app set up. */
   keyOf(origin: string): string | null { return origin === this.here.origin ? this.file.now.here!.key : this.file.now.keys[origin] ?? null }

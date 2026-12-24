@@ -2006,7 +2006,7 @@ function makeSite(o: SiteOptions) {
       if (tries.pair.length >= 10) return json(res, 429, { ok: false, error: 'too many codes; wait a while' })
       tries.pair.push(now())
       const c = fed.hosts.newCode()
-      return json(res, 200, { ...c, command: `sudo bash install.sh --pair ${c.code} --observatory http://${req.headers.host ?? 'this-observatory:8080'}` })
+      return json(res, 200, { ...c, command: `curl -fsSL https://evoflock.com/install.sh | bash -s -- --join http://${req.headers.host ?? 'this-observatory:8080'}` })
     }
     const hd = /^\/api\/hosts\/(h\d{1,6})$/.exec(path)
     if (method === 'DELETE' && hd && fed) {

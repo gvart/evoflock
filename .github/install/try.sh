@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Puts Evoflock on this very computer with deploy/get.sh and uses it. ONLY on a machine for tests: GitHub's, see
+# .github/workflows/install.yml. From the root of the repository:  .github/install/try.sh system | docker | join
+set -euo pipefail
+way=$1 password='a password for tests' at=http://127.0.0.1:8080
+fails() { echo "FAILED: $*" >&2; exit 1; }
+run() { OPTIONS="--from . $*" expect .github/install/get.exp "$password"; }
+enter() { # the cookie of somebody who knows the password
+  curl -fsS --retry 10 --retry-connrefused --retry-delay 2 -o /dev/null -D - -H 'content-type: application/json' -d "{\"password\":\"$1\"}" "$at/login" | tr -d '\r' | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p'
+}
+ask() { curl -sS --fail-with-body -H "cookie: $cookie" -H "origin: $at" -H 'content-type: application/json' "$@"; }
+
+# what is tried below comes from the clone, so the way to the newest release is tried by itself
+# shellcheck disable=SC2016
+{ sed '$d' deploy/get.sh; echo 'from="" version=""; fetch; ls "$work/deploy" "$work/engine" "$work/keeper" >/dev/null; echo "== it finds $version"'; } | bash
+
+if [[ $way == system ]]; then options=''; else options=--docker; fi
+run $options
+cookie=$(enter "$password"); [[ -n $cookie ]] || fails "the password does not open the page"
+ask "$at/api/creatures" >/dev/null
+[[ -z $(enter wrong 2>/dev/null || true) ]] || fails "any password opens the page"
+echo "== it opens"
+
+if [[ $way == join ]]; then
+  # the house in the container is the other computer; this one joins it
+  docker rename evoflock other
+  at=http://$(hostname -I | awk '{ print $1 }'):8080; cookie=$(enter "$password")
+  export at cookie
+  # shellcheck disable=SC2016,SC2089,SC2090  # get.exp gives it to a shell
+  export CODE='curl -fsS -X POST -H "cookie: $cookie" -H "origin: $at" -H "content-type: application/json" -d "{}" "$at/api/hosts/pair" | sed "s/.*\"code\":\"\([^\"]*\)\".*/\1/"'
+  run --join "$at"
+  for _ in $(seq 60); do ! ask "$at/api/hosts" | grep '"status":"online"' || { echo "== it joined"; exit 0; }; sleep 2; done
+  ask "$at/api/hosts"; fails "the house does not see it"
+fi
+
+# again: up to date, nothing asked, the same password
+run $options | tee /tmp/again.log
+grep -q 'whoever lives here stays' /tmp/again.log || fails "it did not see that it is here"
+! grep -q 'Choose a password' /tmp/again.log || fails "it asked for a password again"
+cookie=$(enter "$password"); [[ -n $cookie ]] || fails "the password was lost"
+echo "== it was brought up to date"
+
+# somebody is born, so that there is more to take away than an empty house
+ask -d '{"step":"done","data":{}}' "$at/api/setup"; echo
+model=$(ask -d '{"name":"Nobody","provider":"local","baseUrl":"http://localhost:9999","modelId":"none","contextWindow":65536}' "$at/api/models" | sed 's/.*"id":"\([^"]*\)".*/\1/')
+ask -d '{"runtime":"container","lifespanDays":null,"mode":"with","firstMessage":"Hello.","model":"'"$model"'","limit":{"kind":"time","minutesPerDay":60}}' "$at/api/creatures"; echo
+if [[ $way == system ]]; then
+  for i in $(seq 30); do ! sudo podman ps -a --format '{{.Names}}' | grep creature- || break; (( i < 30 )) || fails "nobody was born"; sleep 2; done
+fi
+
+# removed: not without a yes, and then nothing is left of it
+if ANSWER=no run $options --remove; then fails "it was removed without a yes"; fi
+enter "$password" | grep . >/dev/null || fails "a no changed something"
+ANSWER=remove run $options --remove
+! curl -fs -o /dev/null "$at/" || fails "the page is still there"
+if [[ $way == docker ]]; then
+  [[ -z $(docker ps -aq --filter name=evoflock)$(docker volume ls -q --filter name=evoflock)$(docker image ls -q 'evoflock-house') ]] || { docker ps -a; docker volume ls; docker image ls; fails "something of it is left"; }
+else
+  left=$(sudo sh -c "ls -d /etc/keeper* /etc/creature* /opt/keeper* /opt/pi /opt/pi.* /var/lib/creature* /var/lib/keeper* /var/lib/evoflock* /home/creature /etc/sudoers.d/*creature* /etc/systemd/system/keeper* /etc/systemd/system/creature* 2>/dev/null; getent passwd | grep -E '^(creature|keeper)'; getent group | grep -E '^(creature|keeper)'; podman ps -aq; podman network ls --format '{{.Name}}' | grep creature; nft list tables | grep creatures; true")
+  [[ -z $left ]] || { echo "$left"; fails "something of it is left"; }
+fi
+echo "== it was removed"

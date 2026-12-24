@@ -56,7 +56,10 @@ TimeoutStartSec=300
 EOF
 if (( changed )); then systemctl daemon-reload; fi
 # keeper-sensors is enabled by update-keeper.sh, once /opt/keeper holds the code it runs.
-systemctl enable systemd-time-wait-sync
+# Newer Ubuntus keep the time with chrony, which has a unit of its own to wait for it.
+for wait in systemd-time-wait-sync chrony-wait; do
+  if systemctl enable "$wait" 2>/dev/null; then echo "$wait waits for the time"; break; fi
+done
 
 say "keeper env"
 # The helper writes the creature's face and accounts under this folder. Added once, never changed.
@@ -137,8 +140,12 @@ Match User keeper-mirror
   PermitTunnel no
 EOF
 then
-  if ! sshd -t; then rm -f "$conf"; echo "sshd -t failed; removed $conf" >&2; exit 1; fi
-  systemctl reload ssh
+  # a computer that nobody logs in to from elsewhere may have no sshd; the file waits for one
+  if command -v sshd >/dev/null; then
+    install -d -m 0755 /run/sshd   # not there until somebody logged in, where sshd starts only then (Ubuntu)
+    if ! sshd -t; then rm -f "$conf"; echo "sshd -t failed; removed $conf" >&2; exit 1; fi
+    systemctl try-reload-or-restart ssh
+  fi
 fi
 
 say "creatures in containers"

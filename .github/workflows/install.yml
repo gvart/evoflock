@@ -1,0 +1,70 @@
+name: One command
+
+# deploy/get.sh for real, on machines that are thrown away: Evoflock is put on each, opened with its password and brought up to date.
+on:
+  pull_request:
+    paths: [deploy/**, .github/install/**, .github/workflows/install.yml, keeper/src/main-agent.ts, keeper/src/pairing.ts]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  try:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Ubuntu, on: ubuntu-latest, way: system }
+          - { name: 'Ubuntu on ARM, as a Raspberry Pi has', on: ubuntu-24.04-arm, way: system }
+          - { name: 'Debian with nothing on it, as root', on: ubuntu-latest, way: bare }
+          - { name: Linux with Docker, on: ubuntu-latest, way: docker }
+          - { name: A second computer joins, on: ubuntu-latest, way: join }
+          # the only Mac of GitHub's that can run a Linux inside
+          - { name: Mac, on: macos-15-intel, way: docker }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: What the test needs
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            # not from Homebrew: for this Mac it would build them, and Go first
+            mkdir -p ~/bin ~/.docker/cli-plugins
+            curl -fsSL --retry 3 https://github.com/lima-vm/lima/releases/download/v2.3.1/lima-2.3.1-Darwin-x86_64.tar.gz | sudo tar -xz -C /usr/local
+            curl -fsSL --retry 3 -o ~/bin/colima https://github.com/abiosoft/colima/releases/download/v0.10.3/colima-Darwin-x86_64
+            curl -fsSL --retry 3 https://download.docker.com/mac/static/stable/x86_64/docker-29.10.2.tgz | tar -xz -C ~/bin --strip-components 1 docker/docker
+            curl -fsSL --retry 3 -o ~/.docker/cli-plugins/docker-buildx https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.darwin-amd64
+            chmod +x ~/bin/* ~/.docker/cli-plugins/docker-buildx
+            echo "$HOME/bin" >> "$GITHUB_PATH"; export PATH="$HOME/bin:$PATH"
+            colima start --vm-type vz --cpu 3 --memory 6 --disk 40
+          else
+            sudo apt-get update -q && sudo apt-get install -y -q expect
+          fi
+          for f in deploy/get.sh deploy/node.sh .github/install/try.sh; do bash -n "$f"; done
+      - if: ${{ matrix.way != 'bare' }}
+        run: .github/install/try.sh ${{ matrix.way }}
+      # no sudo, no sshd, no Node: a Debian of its own, with its own systemd
+      - if: ${{ matrix.way == 'bare' }}
+        run: |
+          docker build -t debian-systemd - <<'END'
+          FROM debian:trixie
+          RUN apt-get update -q && apt-get install -y -q systemd systemd-sysv dbus curl ca-certificates expect iproute2 procps
+          CMD ["/sbin/init"]
+          END
+          docker run -d --name bare --privileged --cgroupns private --tmpfs /run --tmpfs /tmp:exec -v /var/lib/containers -v "$PWD:/evoflock:ro" debian-systemd
+          for _ in $(seq 30); do docker exec bare systemctl is-system-running 2>/dev/null | grep -E 'running|degraded' && break; sleep 1; done
+          docker exec -t -w /evoflock bare .github/install/try.sh system
+      - name: What it said
+        if: ${{ failure() }}
+        run: |
+          docker logs --tail 100 evoflock || true
+          docker exec bare journalctl --no-pager -n 100 || true
+          journalctl --no-pager -n 100 -u 'keeper-*' || true

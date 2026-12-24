@@ -25,6 +25,8 @@ function draw(next) {
   $('house-row').hidden = !h.there
   $('house-go').textContent = h.working ? 'Starting' : up ? 'Stop it' : 'Start it'
   $('house-go').disabled = h.working
+  // as a service of the system it runs with the computer; Pause all lets them rest
+  $('house-go').hidden = h.way === 'system' && up
   $('house-why').textContent = h.trouble ? h.trouble.words : h.working ? 'It is being started.' : up ? 'It runs also when this app is closed. Stopped, they all sleep until you start it or open this app again.' : h.open ? 'It is stopped, and they sleep.' : 'You are looking at another house now.'
   $('share-row').hidden = !h.open
   $('share').checked = h.shared
