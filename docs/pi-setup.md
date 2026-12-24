@@ -371,6 +371,9 @@ The same work done in two ways, side by side, by copies: which way is better? Th
   every job, a text that names somebody whom they do not know is asked about first (409 with `needs: "names"`; send `namesOk: true` with it). `lead` is the one who
   your own words say leads; it is `null` when they name nobody, and then you are in charge and write the steps. `missing` lists who took part and is not here
   (a new one that was not kept, or one that died), and `notes` says in sentences what is different from the experiment. `give` is `null` when nobody is left.
+- **Who has not woken once** has no mind to copy yet. The answer is then 409 with `needs: "mind"`, their `creatures` (`creature`, `name`), and `leaveOut`: whether the
+  others can go on without them. If so, ask, and send the same again with `"leaveOut":true`, also with `start`; the answer names them in `leftOut`. A test of
+  several (`POST /api/trials`) answers the same way. Training, check-ups and breeding need the one they are about, so there `leaveOut` is `false`.
 - When the results could not be compared the run is `failed`, and both papers are there: `POST .../compare` tries again, with another `judge` if you like.
 - The copies need an engine that knows of such work: push the engine first. Nothing of this has run with a real model yet.
 
@@ -561,7 +564,7 @@ urgent first, with the sentence to show, and `counts` for each reason:
 | `odd` | something from Said vs did that can go on or run again, done while it slept and never told; or its record was changed | you call it fine. A changed record stays |
 | `asks` | something waits for your answer; see below. A call or an act of a role waits 7 days | you answer |
 | `spends` | since midnight it used 90% of its limit in money; or at least $1 and twice its usual day; or $5 where it has lived less than three days | it is paused, or gets a limit today |
-| `wrote` | a message you have not read | you read it |
+| `wrote` | a message you have neither answered nor put aside; to read it is not enough | you write to it, or put it aside |
 
 **One number for every page.** `count` says how many need you: the rows, and what is in `others`. `yes` says how many things
 wait for a yes or no. Use these on every page and in the menu, and don't count anew.
@@ -584,6 +587,8 @@ wait for a yes or no. Use these on every page and in the menu, and don't count a
 - `onlyNo`: this creature is kept as it is, so a training can only be thrown away.
 - `others` holds what waits for somebody without a row: whoever it was about is dead, or cannot be read.
 - What a creature on a paired host waits for is answered at the same address, with the host in its id.
+- The reason `wrote` has an `id` of its own. `POST /api/needs/<id>` with `{"aside":true}` puts aside all that it wrote up to that message; what it writes later
+  is in the list again. Without an `id` (its host has an older version) it can only be answered.
 - A finished job, a finished part of a project and a finished experiment need no answer, so they are not in this list. The
   first two are marked `fresh` where they are.
 
@@ -981,6 +986,7 @@ Several creatures work on one thing: you say what they should make, who is in th
 
 - **Who does what:** a step without a name is done by whoever is in charge. A step without `after` rests on the one before it. Each creature does one step at a time.
 - **Who is in charge** is asked for a plan as soon as you make a project without steps (that is a wake, and costs what a wake costs), shares out, helps one that is stuck and sends a result back. It can't start the project, change the money or the team, or drop a step you wrote. Its plan always waits for your yes.
+- **Out of the team:** give a creature's last step to somebody else, and it leaves the team and the project's room, unless it is in charge. A step it has done counts as one of its own, so then it stays. Before the start it leaves only when the project starts, and only if it had a step to lose: whoever you put in the team without one stays. The log says `let go`. Who is in charge can't send anybody away like this.
 - **Before the start** you see the plan: the steps, who does each, what you get (`gives`), and how long it takes. Change it as you like. The plan as you left it is the one that starts: whoever is in charge can't replace it any more, unless you say no to it. A step left out holds nobody up: what waited for it waits for what came before it.
 - **How long** (`time`) is an estimate, made without a model: the minutes the planner gave each step, corrected by how such guesses turned out before, or else what earlier steps and jobs of the same creature took. It counts who waits for whom, and the hours in which each one works. `ready.about` is when it is done if you answer at once, `soonest` and `latest` are for half and twice the work. `waits` says how often it needs you on the way. There is no `ready` when somebody is on pause without an end (`away`) or it would take more than a week. `cost` is there only when each of them has done at least three steps before.
 - **While it runs** each step shows its result and files as soon as it is handed in (`fresh` until you have seen it), and what there is so far (`progress`) if the creature shows some. The time that is left is worked out anew each time you look.

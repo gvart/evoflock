@@ -49,6 +49,23 @@ test('a question is answered with one of its choices or in your own words; a ref
   expect(sent).toEqual([{ text: 'A book, please' }])
 })
 
+test('what one wrote can be put aside; from a host that knows no such thing it can only be answered', async ({ page }) => {
+  let needs: any = NEEDS()
+  const sent: unknown[] = []
+  await change(page, '/needs', () => needs)
+  await page.route('**/api/needs/w3-7', async (r) => { sent.push(r.request().postDataJSON()); needs = NEEDS(); needs.creatures = needs.creatures.slice(0, 2); needs.count = 2; await r.fulfill({ json: { ok: true, needs } }) })
+  await enter(page, house.base, '#/morning', { size: 'lab' })
+  await expect(page.getByRole('button', { name: 'Answer, Pip' })).toBeVisible()
+  await page.getByRole('button', { name: 'Put aside, Pip' }).click()
+  await expect(page.getByText('You put aside what Pip wrote.').first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: '2 of 3 need you' })).toBeVisible()
+  expect(sent).toEqual([{ aside: true }])
+  needs = NEEDS(); delete needs.creatures[2].reasons[0].id
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Answer, Pip' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Put aside, Pip' })).toHaveCount(0)
+})
+
 test('something real: a step of yours in a project is handed in from here', async ({ page }) => {
   await enter(page, house.base, '#/morning', { size: 'lab' })
   const made = await page.evaluate(async () => {

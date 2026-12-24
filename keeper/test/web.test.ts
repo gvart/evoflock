@@ -1074,7 +1074,7 @@ test('today lists projects and what each wake of the last day did, read-only', a
     assert.equal(two.web, 3)
     assert.deepEqual([two.said, two.saidAt], [[], []])
     // also of a wake that goes on
-    const db = w.brain(); db.exec('UPDATE wakes SET ended_at = NULL WHERE id = 3'); db.close()
+    const its = w.brain(); its.exec('UPDATE wakes SET ended_at = NULL WHERE id = 3'); its.close()
     w.log.append({ at: T0 - 2 * MIN_, wakeId: 3, source: 'creature', type: 'model-tool_call', payload: { type: 'tool_call', name: 'say', input: { text: 'One more thing.' } } })
     const on = (await (await get(w, '/api/today', cookie)).json() as any).wakes[0]
     assert.deepEqual([on.endedAt, on.said.at(-1), on.saidAt.at(-1), on.saidAt.length], [null, 'One more thing.', T0 - 2 * MIN_, on.said.length])
