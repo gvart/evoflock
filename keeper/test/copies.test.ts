@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { creatureOfToken } from '../src/board-tokens.ts'
+import { peopleOf } from '../src/chat-serve.ts'
 import { pathsOf, readRegistry } from '../src/creatures.ts'
 import { lastBirth } from '../src/helper.ts'
 import { byToken, givenTo } from '../src/models.ts'
@@ -57,6 +58,8 @@ test('a copy has the whole mind, and nothing of what the other one lived through
   const life = w.livesOf(id)[0]!
   assert.deepEqual([life.name, life.copyOf, life.parents], ['Wren', { creature: 1, lifeId: 1, name: 'Wren', version: null }, undefined])
   assert.deepEqual(w.staged(), [])
+  const people = peopleOf({ ids: () => [id], clock: () => T, place: (n) => ({ keeper: pathsOf(w.roots, n).keeper, brain: w.at(n) }) })
+  assert.equal(people.life(id)!.copy, true, 'so that nobody gives it a step of a project')
   // it is in no family, and nobody hears of it
   assert.deepEqual((await w.ok({ do: 'family-get' })).family!.people.map((p) => p.creature), [1])
   assert.deepEqual(w.texts(1).length, 3)

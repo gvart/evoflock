@@ -19,6 +19,23 @@ const SEEN = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 const text = (v: unknown): CallToolResult => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v) }] });
 
+/** Sends files of its home to the chat; every one is looked at before the first is sent. */
+export async function sendFiles(chat: ChatClient, config: Config, files: string[]): Promise<ChatFile[]> {
+  const paths = files.map((f) => {
+    const p = path.resolve(config.homeDir, f.replace(/^~(?=\/|$)/, os.homedir()));
+    const st = fs.statSync(p, { throwIfNoEntry: false });
+    if (!st) throw new Error(`there is no file ${f}`);
+    if (!st.isFile()) throw new Error(`${f} is not a file`);
+    if (st.size === 0) throw new Error(`${f} is empty`);
+    if (st.size > MAX_FILE) throw new Error(`${f} is over 100 MB`);
+    if (fs.realpathSync(p) === (fs.existsSync(config.accountsFile) ? fs.realpathSync(config.accountsFile) : null)) throw new Error("your passwords stay with you");
+    return p;
+  });
+  const out: ChatFile[] = [];
+  for (const p of paths) out.push(await chat.upload(p, path.basename(p)));
+  return out;
+}
+
 export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, config: Config, wakeId: number): void {
   const home = config.homeDir;
   const tool = (name: string, description: string, shape: z.ZodRawShape, fn: (a: any) => Promise<CallToolResult>) =>
@@ -31,28 +48,11 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
     });
   const room = z.union([z.string(), z.number().int()]).describe("its name or number");
 
-  // every file is looked at before the first is sent
-  async function send(files: string[]): Promise<ChatFile[]> {
-    const paths = files.map((f) => {
-      const p = path.resolve(home, f.replace(/^~(?=\/|$)/, os.homedir()));
-      const st = fs.statSync(p, { throwIfNoEntry: false });
-      if (!st) throw new Error(`there is no file ${f}`);
-      if (!st.isFile()) throw new Error(`${f} is not a file`);
-      if (st.size === 0) throw new Error(`${f} is empty`);
-      if (st.size > MAX_FILE) throw new Error(`${f} is over 100 MB`);
-      if (fs.realpathSync(p) === (fs.existsSync(config.accountsFile) ? fs.realpathSync(config.accountsFile) : null)) throw new Error("your passwords stay with you");
-      return p;
-    });
-    const out: ChatFile[] = [];
-    for (const p of paths) out.push(await chat.upload(p, path.basename(p)));
-    return out;
-  }
-
   tool("say", "Say something to your person, who reads it when they next look in. Or give room to say it in a room you are in: everyone there hears it. files are files of yours to send along (paths in your home, up to 100 MB each). answers is the number of the message you answer.",
     { text: z.string().min(1).max(4000), room: room.optional(), files: z.array(z.string()).max(MAX_FILES).optional(), answers: z.number().int().optional() },
     async (a) => {
       const to = a.room === undefined ? null : roomOf(brain, a.room);
-      const files = await send(a.files ?? []);
+      const files = await sendFiles(chat, config, a.files ?? []);
       if (!to) {
         brain.say(a.text, wakeId, { files, answers: a.answers });
         return text("said");

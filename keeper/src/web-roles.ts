@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Ask, AskCommand } from './asks.ts'
-import type { Chat, People } from './chat.ts'
+import { No, type Chat, type People } from './chat.ts'
 import type { Result } from './helper.ts'
 import { doYours, type How } from './role-serve.ts'
+import type { TeamProjects } from './web-projects.ts'
 import { HOUSEKEEPER, PRESETS, TOOLS, type ActView, type RoleCommand, type Tool } from './roles.ts'
 
 /** The addresses for roles, for what waits for a yes, and for commands. The helper decides all of it; here it gets names,
@@ -15,7 +16,7 @@ type Needs = {
   log(payload: Record<string, unknown>, creature?: number): void
   house: House
 }
-export type House = { people: People; /** null when there is none here */ chat(): Chat | null; how(id: number): How }
+export type House = { people: People; /** null when there is none here */ chat(): Chat | null; how(id: number): How; /** the projects of teams, which have questions too */ work?: TeamProjects }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 /** What can be typed. `one`: only for one creature at a time, as it costs money or stops what it does. */
@@ -95,7 +96,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     if (req.method === 'GET' && path === '/api/asks') {
       const r = await ask({ do: 'ask-list' })
       if (!r.ok || !r.ask?.asks) failed(res, r)
-      else json(res, 200, { asks: r.ask.asks.map(asked), ...(r.ask.away ? { away: true } : {}) })
+      else json(res, 200, { asks: [...house.work?.asks(true) ?? [], ...r.ask.asks].map(asked), ...(r.ask.away ? { away: true } : {}) })
       return true
     }
     if (!id) return false
@@ -111,6 +112,17 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     if (req.method !== 'POST' || body) return false
     const b = await said(req, res)
     if (!b) return true
+    if (house.work && /^[pq]/.test(id)) {
+      try {
+        const one = house.work.answer(id, b.yes, b.why)
+        log({ do: 'ask-answer', ok: true, yes: b.yes === true, creature: one.creature, ...('work' in one ? { project: one.work.project } : {}) })
+        json(res, 200, { ok: true, ask: asked(one) })
+      } catch (err) {
+        if (!(err instanceof No)) throw err
+        json(res, err.status, { ok: false, error: err.message, ...err.more })
+      }
+      return true
+    }
     let r = await ask({ do: 'ask-answer', id, yes: b.yes, ...(b.why === undefined ? {} : { why: b.why }) })
     let one = r.ask?.one
     if (r.ok && r.ask?.yours && one && 'act' in one) {
@@ -118,7 +130,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
       const a = r.role?.act
       if (a) one = { ...one, state: a.state, say: a.say, act: a }
     }
-    log({ do: 'ask-answer', ok: r.ok, yes: b.yes === true, ...(one ? { creature: one.creature, ...('call' in one ? { connection: one.call.connection.name } : { tool: one.act.tool, target: one.act.target }) } : {}), ...(r.error ? { error: r.error } : {}) })
+    log({ do: 'ask-answer', ok: r.ok, yes: b.yes === true, ...(one ? { creature: one.creature, ...('call' in one ? { connection: one.call.connection.name } : 'act' in one ? { tool: one.act.tool, target: one.act.target } : {}) } : {}), ...(r.error ? { error: r.error } : {}) })
     if (!r.ok || !one) failed(res, r)
     else json(res, 200, { ok: true, ask: asked(one) })
     return true
