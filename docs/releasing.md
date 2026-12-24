@@ -1,9 +1,9 @@
 # Releasing the desktop app
 
-1. **Every commit says what kind of change it is.** Its first line begins with `feat:` (new), `fix:`, `perf:`, `revert:`,
-   `docs:`, `test:`, `refactor:`, `build:`, `ci:` or `chore:`. An `!` before the colon says that something old stops working.
-   Write `feat` and `fix` for the person who uses the app: these lines are the list of what is new. Pull requests are merged
-   with a merge commit, so that their commits stay as they are.
+1. **The title of every pull request says what kind of change it is.** It begins with `feat:` (new), `fix:`, `perf:`,
+   `revert:`, `docs:`, `test:`, `refactor:`, `build:`, `ci:` or `chore:`. An `!` before the colon says that something old stops
+   working. Write `feat` and `fix` for the person who uses the app: these titles are the list of what is new. A commit that
+   begins like this gets a line of its own there, so leave it out of the commits, or the same thing is listed twice.
 2. **release-please keeps one pull request open**, "chore: release 0.2.0", with the next version and what is new. `fix` raises
    the last number, `feat` and, before 1.0, `!` the middle one. The other kinds make no release by themselves.
 3. **Merging that pull request makes the release.** The [Release workflow](../.github/workflows/release.yml) packs the app on
