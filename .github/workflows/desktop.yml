@@ -67,6 +67,7 @@ jobs:
         env:
           # a release is signed with the owner's own certificates, never with one found on a build machine
           CSC_IDENTITY_AUTO_DISCOVERY: false
+          CSC_FOR_PULL_REQUEST: true # else the seal of the Mac app, which needs no certificate, is left out and not tried
       - name: Pack and sign
         if: ${{ inputs.tag }}
         run: |
@@ -93,6 +94,25 @@ jobs:
           AZURE_SIGN_ACCOUNT: ${{ runner.os == 'Windows' && secrets.AZURE_SIGN_ACCOUNT || '' }}
           AZURE_SIGN_PROFILE: ${{ runner.os == 'Windows' && secrets.AZURE_SIGN_PROFILE || '' }}
           AZURE_SIGN_PUBLISHER: ${{ runner.os == 'Windows' && secrets.AZURE_SIGN_PUBLISHER || '' }}
+      # Without a certificate the app still has a seal. A Mac calls an app with a broken one damaged, and then there is no
+      # Open Anyway. Looked at as a person gets it: from the .zip and the .dmg.
+      - name: A Mac does not take it for damaged
+        if: runner.os == 'macOS'
+        run: |
+          mkdir "$RUNNER_TEMP/got"
+          for zip in dist/Wren-*.zip; do ditto -x -k "$zip" "$RUNNER_TEMP/got/$(basename "$zip" .zip)"; done
+          for dmg in dist/Wren-*.dmg; do
+            hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$dmg"
+            ditto "$RUNNER_TEMP/dmg/Wren.app" "$RUNNER_TEMP/got/$(basename "$dmg")/Wren.app"
+            hdiutil detach -quiet "$RUNNER_TEMP/dmg"
+          done
+          for app in "$RUNNER_TEMP"/got/*/Wren.app; do
+            echo "$app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign --display --verbose=2 "$app" 2>&1 | grep -E 'Signature|Identifier|flags'
+            xattr -w com.apple.quarantine '0081;00000000;Safari;' "$app"
+            spctl --assess --type execute --verbose=4 "$app" || true # refused without a certificate; it says why
+          done
       - name: The signatures are good
         if: ${{ inputs.tag }}
         run: |

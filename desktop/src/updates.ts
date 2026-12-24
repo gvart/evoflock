@@ -56,9 +56,10 @@ export async function lookForUpdate(p: { fetch(url: string, init: RequestInit): 
   } catch { return { state: 'failed', version: null, url: null, ...always } }
 }
 
-/** An app that runs from its source, or from a folder it was unpacked to, is not replaced. */
-export function canInstall(p: { packaged: boolean; platform: string; resources: string; env: Record<string, string | undefined> }): boolean {
+/** An app that runs from its source, or from a folder it was unpacked to, is not replaced. A Mac replaces only what is signed. */
+export function canInstall(p: { packaged: boolean; platform: string; signedForMac: boolean; resources: string; env: Record<string, string | undefined> }): boolean {
   if (!p.packaged) return false
+  if (p.platform === 'darwin') return p.signedForMac
   return p.platform !== 'linux' || !!p.env.APPIMAGE || existsSync(join(p.resources, 'package-type'))
 }
 

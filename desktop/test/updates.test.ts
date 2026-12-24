@@ -30,8 +30,8 @@ test('what comes of a look: newer, the newest, none published, or GitHub did not
 })
 
 test('only an installed app is replaced', () => {
-  const at = (o: object) => canInstall({ packaged: true, platform: 'linux', resources: '/nowhere', env: {}, ...o })
-  assert.deepEqual([at({}), at({ env: { APPIMAGE: '/home/a/Wren.AppImage' } }), at({ platform: 'win32' }), at({ platform: 'darwin' }), at({ platform: 'win32', packaged: false })], [false, true, true, true, false])
+  const at = (o: object) => canInstall({ packaged: true, platform: 'linux', signedForMac: false, resources: '/nowhere', env: {}, ...o })
+  assert.deepEqual([at({}), at({ env: { APPIMAGE: '/home/a/Wren.AppImage' } }), at({ platform: 'win32' }), at({ platform: 'darwin' }), at({ platform: 'darwin', signedForMac: true }), at({ platform: 'win32', packaged: false })], [false, true, true, false, true, false])
 })
 
 test('it is fetched only when asked, a .deb never asks for a password at quitting, and what goes wrong later is told too', async () => {

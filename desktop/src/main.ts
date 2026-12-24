@@ -1,6 +1,7 @@
 // The desktop app: a window on the observatory, the picture in the system's bar, the edge of the screen with the one
 // chat, and the key for every program. It holds no data of the creatures: all of it comes from the observatory.
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerSaveBlocker, screen, session, shell, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { forBrowser, onThisComputer, originFrom, sameOrigin } from './address.ts'
@@ -14,6 +15,8 @@ import { allPaused, creaturesOf, heading, heads, waiting, type Notice } from './
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const UI = pathToFileURL(join(ROOT, 'ui')).href + '/'
 const MAC = process.platform === 'darwin'
+/** written into package.json by release.config.mjs */
+const SIGNED_FOR_MAC = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { signedForMac?: boolean }).signedForMac === true
 const PRELOAD = join(ROOT, 'src', 'preload.cjs')
 /** The Mac's has air around it, as all icons there. */
 const ICON = join(ROOT, 'assets', MAC ? 'icon.png' : 'app.png')
@@ -267,7 +270,7 @@ function lookNow(): Promise<Update> {
   if (update.state === 'fetching' || update.state === 'ready') return Promise.resolve(update)
   return (looking ??= (async () => {
     isNow({ state: 'looking' })
-    const installs = canInstall({ packaged: app.isPackaged, platform: process.platform, resources: process.resourcesPath, env: process.env })
+    const installs = canInstall({ packaged: app.isPackaged, platform: process.platform, signedForMac: SIGNED_FOR_MAC, resources: process.resourcesPath, env: process.env })
     isNow(await lookForUpdate({ fetch: (url, init) => internet.fetch(url, init), version: app.getVersion(), platform: process.platform, now: Date.now(), installs }))
     if (settings.now.lookForUpdates) void fetchUpdate()
     return update

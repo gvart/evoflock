@@ -9,6 +9,7 @@ if (env.CSC_LINK && process.platform === 'darwin') {
   const { identity: _adHoc, ...mac } = build.mac
   // Apple looks through the app and vouches for it only with the hardened runtime
   build.mac = { ...mac, hardenedRuntime: true, notarize: true, forceCodeSigning: true }
+  build.extraMetadata = { signedForMac: true } // the app then updates itself there (src/updates.ts)
 }
 if (env.AZURE_CLIENT_ID && process.platform === 'win32') {
   build.win = {

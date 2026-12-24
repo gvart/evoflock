@@ -36,8 +36,9 @@ npm run pack        # installers for the system you are on, in dist/
 You need none of these computers: the **Desktop app** workflow in GitHub Actions packs all three at every change here and
 starts each one. The installers are at the bottom of its run, under Artifacts, for two weeks.
 
-Those are not signed: Windows says "Windows protected your PC" (press More info, then Run anyway), and a Mac that it can't
-check the app (System Settings, Privacy & Security, Open Anyway). Releases are signed for Mac, and for Windows once there is a certificate: [how one is made](../docs/releasing.md).
+Without the keys for it they are not signed: Windows says "Windows protected your PC" (press More info, then Run anyway), and a
+Mac that it can't check the app (System Settings, Privacy & Security, Open Anyway).
+[How a release is made and signed](../docs/releasing.md).
 
 ## Test it
 
@@ -109,6 +110,6 @@ browser.
 - **GNOME** shows no pictures of programs in its bar without an extension. Start the app once more to get its window back.
 - **Updating itself:** once a day it asks GitHub for the list of releases and sends nothing about you or them. It gets a newer
   one, checks it, and puts it in when you quit or press Restart now. That can be turned off. A `.deb` is only put in when you
-  press the button, because the system then asks for your password. A Mac takes only signed versions. An app that was
-  unpacked instead of installed shows a link.
+  press the button, because the system then asks for your password. An unsigned Mac app and one that was unpacked
+  instead of installed show a link.
   A release counts when it has a file named as `npm run pack` names it, such as `Wren-0.2.0-mac-arm64.dmg`.

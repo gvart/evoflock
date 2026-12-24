@@ -1,8 +1,8 @@
 name: Release
 
 # From the commits on main, release-please keeps one pull request open with the next version and what is new in it.
-# Merging that one makes a draft of the release here; it is packed, signed and tried on each system, and published when
-# the files for Mac are signed: a Mac takes no update without that. Else it stays a draft (docs/releasing.md).
+# Merging that one makes a draft of the release here; it is packed, signed and tried on each system, and published.
+# Where there are no keys to sign with, the notes say how to open the app anyway (docs/releasing.md).
 on:
   push:
     branches: [main]
@@ -63,7 +63,7 @@ jobs:
         with:
           pattern: wren-*
           path: packed
-      - name: Add the files, and publish it when those for Mac are signed
+      - name: Add the files and publish it
         run: |
           # what is out is never changed: an app may be downloading it
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != true ]; then
@@ -74,10 +74,10 @@ jobs:
             [ -n "$(find packed -name "$need")" ] || { echo "::error::there is no $need"; exit 1; }
           done
           gh release upload "$TAG" "${files[@]}" --clobber
-          [ -n "$(find packed -name signed-Windows)" ] || echo "::warning::The Windows files are not signed: Windows warns before installing them"
-          if [ -z "$(find packed -name signed-macOS)" ]; then
-            echo "::warning::$TAG stays a draft: not signed for Mac. docs/releasing.md says which keys are needed"
-            exit 0
-          fi
-          gh release edit "$TAG" --draft=false --latest
+          gh release view "$TAG" --json body --jq .body | sed '/^## The first start$/,$d' > notes.md
+          steps=()
+          [ -n "$(find packed -name signed-macOS)" ] || steps+=("- **Mac:** Drag Wren to Applications and open it. macOS stops it, because the app isn't signed with an Apple certificate. Press Done, open System Settings, Privacy & Security, scroll down and press **Open Anyway**. On a Mac the app tells you about a new version, and you download it yourself.")
+          [ -n "$(find packed -name signed-Windows)" ] || steps+=('- **Windows:** At "Windows protected your PC", press More info, then **Run anyway**.')
+          if [ ${#steps[@]} -gt 0 ]; then { printf '\n## The first start\n\n'; printf '%s\n' "${steps[@]}"; } >> notes.md; fi
+          gh release edit "$TAG" --draft=false --latest --notes-file notes.md
           echo "$TAG is published: https://github.com/$GH_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
