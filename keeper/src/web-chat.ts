@@ -4,6 +4,7 @@ import { Board } from './board.ts'
 import { Chat, No, type BrainWord, type Life, type People, type RoomView } from './chat.ts'
 import { sendFile, takeFile } from './chat-serve.ts'
 import type { Command, Result } from './helper.ts'
+import { tiesOf, type Feelings } from './ties.ts'
 
 /** The one chat, for the owner: /api/chat and below. */
 export type ChatContext = {
@@ -15,6 +16,8 @@ export type ChatContext = {
   /** what a creature and its owner said to each other alone, from its brain, up to `count` before the message `before`, in
    *  order; null when that cannot be read */
   talk(id: number, count: number, before: number): BrainWord[] | null
+  /** what it said of how it feels, from its brain; null when that cannot be read */
+  feelings(id: number): Feelings | null
   talkUnread(id: number): number
   markTalk(id: number): void
   /** a command to the helper for one creature, kept in its log */
@@ -91,6 +94,7 @@ export function chatRoutes(c: ChatContext) {
       })
       return { rooms: ch.rooms().map(unread), creatures, known: ch.known() }
     }
+    if (method === 'GET' && at === '/ties') return tiesOf(ch, c.people, c.feelings, c.now())
     if (method === 'GET' && at === '/find') { for (const id of c.people.ids()) if (c.people.life(id)) sync(ch, id); return { messages: ch.find((q.get('q') ?? '').slice(0, 200)) } }
     if (method === 'POST' && at === '/strangers') return { strangers: ch.strangers((await body()).members) }
     if (method === 'POST' && at === '/rooms') {

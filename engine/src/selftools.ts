@@ -1,4 +1,4 @@
-import { chatFrom, type ChatClient } from "./chat.ts";
+import { chatFrom, knownAs, type ChatClient } from "./chat.ts";
 import { chatTools } from "./chat-tools.ts";
 import { boardFrom, OWN_BOARDS_KEY, type BoardClient } from "./board.ts";
 import path from "node:path";
@@ -90,10 +90,10 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       return "linked";
     });
 
-  tool("feel", "Say how you feel right now. Your mood fades back to calm over about half a day.",
-    { valence: z.number().min(-1).max(1).describe("-1 bad to 1 good"), arousal: z.number().min(0).max(1).describe("0 still to 1 stirred up"), word: z.string().min(1), cause: z.string() },
+  tool("feel", `Say how you feel right now. Your mood fades back to calm over about half a day.${chat ? " If it is about another creature you met in a room, say who with towards; the others are not told." : ""}`,
+    { valence: z.number().min(-1).max(1).describe("-1 bad to 1 good"), arousal: z.number().min(0).max(1).describe("0 still to 1 stirred up"), word: z.string().min(1), cause: z.string(), ...(chat ? { towards: z.string().min(1).optional().describe("its name, as you know it from your rooms") } : {}) },
     (a) => {
-      brain.feel(a, wakeId);
+      brain.feel({ ...a, towards: typeof a.towards === "string" ? knownAs(brain, a.towards) : undefined }, wakeId);
       return "noted";
     });
 

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { Config } from "./config.ts";
+import { applySorting, readSorting, sortingText, toSort, type Sorting, type ToSort } from "./topics.ts";
 import { MAX_SHIFT, MAX_VOICE, MAX_VOICE_LINE, NATURE, TRAITS, VOICE, readNature, readVoice, setIn, shiftNature, type Nature as Temper } from "./genes.ts";
 import { addChange, insertNode, insertRevision, upsertLink, type LinkKind, type Memory } from "./brain.ts";
 
@@ -43,7 +44,7 @@ export function sleepDue(
   return night || since >= c.sleepLatestMs;
 }
 
-export type Material = { since: number; episodes: Memory[]; distant: Memory[]; beliefs: Memory[]; self: string | null; nature: Temper; voice: string[] };
+export type Material = { since: number; episodes: Memory[]; distant: Memory[]; beliefs: Memory[]; self: string | null; nature: Temper; voice: string[]; sort?: ToSort };
 
 function memory(r: Row): Memory {
   return {
@@ -120,8 +121,9 @@ export function gatherMaterial(db: DatabaseSync, _c: Config): Material {
   }
 
   const self = (db.prepare("SELECT text FROM identity ORDER BY version DESC LIMIT 1").get() as Row | undefined)?.text ?? null;
+  const sort = toSort(db, [...episodes, ...distant, ...beliefs].map((x) => x.id), memory);
   const state = (key: string) => (db.prepare("SELECT value FROM state WHERE key = ?").get(key) as Row | undefined)?.value as string | undefined;
-  return { since, episodes, distant, beliefs, self, nature: readNature(state(NATURE)), voice: readVoice(state(VOICE)) };
+  return { since, episodes, distant, beliefs, self, nature: readNature(state(NATURE)), voice: readVoice(state(VOICE)), sort };
 }
 
 export const SLEEP_SYSTEM =
@@ -152,12 +154,14 @@ export function sleepPrompt(m: Material): string {
       "Change only what the memories support. Changing nothing is a fine answer.",
     ].join("\n"),
   );
+  const sorting = m.sort ? sortingText(m.sort) : null;
+  if (sorting) parts.push(sorting);
   parts.push(
     `A memory you fold into a merge is replaced by the new one. Give at most ${MAX_ITEMS} merges, ${MAX_ITEMS} beliefs, ${MAX_ITEMS} revisions, ${MAX_LINKS} links and ${MAX_ITEMS} contradictions. Keep each text to at most ${MAX_TEXT} characters, and your description to at most ${MAX_SELF}.`,
   );
   parts.push(
     "Reply with only this JSON, using the ids above:\n" +
-      '{"merges":[{"episodes":[ids],"text":"..."}],"beliefs":[{"text":"...","from":[ids]}],"revisions":[{"id":belief id,"text":"...","why":"...","from":[ids]}],"links":[{"from":id,"to":id,"kind":"associated|caused|supports|contradicts|part-of"}],"contradictions":[{"a":id,"b":id}],"self":null,"nature":null,"voice":null}',
+      '{"merges":[{"episodes":[ids],"text":"..."}],"beliefs":[{"text":"...","from":[ids]}],"revisions":[{"id":belief id,"text":"...","why":"...","from":[ids]}],"links":[{"from":id,"to":id,"kind":"associated|caused|supports|contradicts|part-of"}],"contradictions":[{"a":id,"b":id}],"self":null,"nature":null,"voice":null' + (sorting ? ',"topics":[]}' : "}"),
   );
   return parts.join("\n\n");
 }
@@ -169,6 +173,7 @@ export type SleepChanges = {
   links: { from: number; to: number; kind: LinkKind }[];
   contradictions: { a: number; b: number }[];
   self: string | null;
+  topics?: Sorting;
   nature?: Partial<Temper>; // by how much each side moved
   voice?: string[];
 };
@@ -302,6 +307,8 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
   // when nothing else held up, the self that came with it is not trusted either
   if (kept === 0 && dropped.length > 0) return { ok: false, error: [...few(dropped), ...(self === null ? [] : ["self: nothing else held up"])].join("; ") };
   // what is wrong here says nothing about the memories, so it is judged after them
+  const sorted = m.sort ? readSorting(raw.topics, m.sort) : { sorting: [], dropped: [] };
+  dropped.push(...sorted.dropped);
   let nature: Partial<Temper> | undefined;
   const moved = Moved.safeParse(raw.nature ?? {});
   if (!moved.success) dropped.push(`nature: must say by how much each side moved, from -${MAX_SHIFT} to ${MAX_SHIFT}`);
@@ -310,7 +317,7 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
   const spoken = Voice.safeParse(raw.voice ?? []);
   if (!spoken.success) dropped.push(`voice: must be up to ${MAX_VOICE} lines of at most ${MAX_VOICE_LINE} characters`);
   else if (spoken.data.length) voice = spoken.data;
-  return { ok: true, changes: { merges, beliefs, revisions, links, contradictions, self, ...(nature ? { nature } : {}), ...(voice ? { voice } : {}) }, dropped: few(dropped) };
+  return { ok: true, changes: { merges, beliefs, revisions, links, contradictions, self, ...(nature ? { nature } : {}), ...(voice ? { voice } : {}), ...(sorted.sorting.length ? { topics: sorted.sorting } : {}) }, dropped: few(dropped) };
 }
 
 // one transaction: any throw rolls everything back; writes nothing to the journal
@@ -324,6 +331,7 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
     if (!r || r.archived === 1) throw new Error(`memory ${nid} is missing or archived`);
     return r;
   };
+  let sorted = 0;
   db.exec("BEGIN");
   try {
     // every id must name a live memory before anything is written
@@ -380,6 +388,7 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
       ).run(ch.self, now, wakeId);
       addChange(db, { at: now, wakeId, subject: "identity", subjectId: "self", action: "rewritten" });
     }
+    sorted = applySorting(db, now, ch.topics ?? []);
     if (ch.nature) shiftNature(db, now, wakeId, ch.nature);
     if (ch.voice) setIn(db, VOICE, JSON.stringify(ch.voice));
     db.exec("COMMIT");
@@ -394,6 +403,7 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
     links: ch.links.length,
     contradictions: ch.contradictions.length,
     self: ch.self === null ? 0 : 1,
+    ...(sorted ? { topics: sorted } : {}),
     ...(ch.nature ? { nature: 1 } : {}),
     ...(ch.voice ? { voice: 1 } : {}),
   };
