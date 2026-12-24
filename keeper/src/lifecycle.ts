@@ -8,6 +8,7 @@ import { readLives, someoneLives, type LifeEntry } from './lives.ts'
 import { readSetup, writeSetup } from './setup.ts'
 import { Invalid, plainReason } from './settings.ts'
 import { CANVAS_COPIES, CANVAS_DIR } from './canvas.ts'
+import { dropHalves, isVersionFile } from './version-list.ts'
 
 /** What only root can do, kept apart so tests can fake it. */
 export type LifeOps = {
@@ -192,7 +193,8 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
       if (f === 'control') { for (const c of readdirSync(join(e.dataDir, f))) if (c !== 'limits.json') rmSync(join(e.dataDir, f, c), { recursive: true, force: true }); continue }
       rmSync(join(e.dataDir, f), { recursive: true, force: true })
     }
-    for (const f of existsSync(e.backupDir) ? readdirSync(e.backupDir) : []) if (/^(brain|before-restore)-.*\.db$/.test(f)) rmSync(join(e.backupDir, f), { force: true })
+    dropHalves(e.backupDir)
+    for (const f of existsSync(e.backupDir) ? readdirSync(e.backupDir) : []) if (isVersionFile(f)) rmSync(join(e.backupDir, f), { force: true })
     clearDir(join(e.creatureHome, 'home'))
     rmSync(join(e.creatureHome, 'face'), { recursive: true, force: true })
     for (const d of [e.creatureHome, e.keeperData]) rmSync(join(d, CANVAS_DIR), { recursive: true, force: true })
@@ -290,7 +292,8 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   // of its canvas made. The accounts once more: something of its own may have put them back
   takeAccounts(e)
   for (const f of ['journal', 'ended.json', 'life.json']) move(join(e.dataDir, f), join(dest, f))
-  for (const f of existsSync(e.backupDir) ? readdirSync(e.backupDir) : []) if (/^(brain|before-restore)-.*\.db$/.test(f)) move(join(e.backupDir, f), join(dest, 'backups', f))
+  dropHalves(e.backupDir)
+  for (const f of existsSync(e.backupDir) ? readdirSync(e.backupDir) : []) if (isVersionFile(f)) move(join(e.backupDir, f), join(dest, 'backups', f))
   move(join(e.creatureHome, 'home'), join(dest, 'home'))
   move(join(e.creatureHome, 'face'), join(dest, 'face'))
   move(join(e.creatureHome, CANVAS_DIR), join(dest, CANVAS_DIR))

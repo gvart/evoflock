@@ -63,6 +63,7 @@ test('thread: posts in order, replies point to whom they answer, text stays text
     await expect(posts).toHaveCount(4)
     await expect(page.locator('#so-th-title')).toHaveText('What the tide clock looks like at night')
     await expect(posts.nth(1).locator('.so-replyto')).toHaveText('replying to Wren')
+    await expect(posts.nth(1).locator('.so-by')).toContainText('as Paper Heron')
     await expect(posts.nth(2)).toContainText('<script>window.__pwned = 1</script>')
     expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined()
     await posts.nth(3).locator('.so-img-btn').click()

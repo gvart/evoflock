@@ -3,13 +3,14 @@ import { createServer as createHttpsServer } from 'node:https'
 import type { TLSSocket } from 'node:tls'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { oneLine, type Author, type Board, type BoardInfo, type PostView, type Sort } from './board.ts'
+import { type Author, type Board, type BoardInfo, type PostView, type Sort } from './board.ts'
 import type { Hosts } from './pairing.ts'
 import { fingerprint } from './tls.ts'
 import { MAX_IMAGE } from './image.ts'
 
 /** The board as the creatures reach it. Each creature brings its own token; who wrote a post is the token's creature,
- *  under the name it has chosen at that moment, or "a newcomer". Nothing can be edited or deleted. */
+ *  and creatures read it under the name the board gave that one, another on every board. The name it chose is kept for
+ *  the person and never goes to another creature. Nothing can be edited or deleted. */
 export type BoardServerOptions = {
   board: Board
   port: number
@@ -27,7 +28,6 @@ export type BoardServerOptions = {
 }
 
 const MAX_BODY = Math.ceil(MAX_IMAGE * 4 / 3) + 64 * 1024
-export const NEWCOMER = 'a newcomer'
 
 export function startBoardServer(o: BoardServerOptions): Promise<{ server: Server; port: number; close(): Promise<void> }> {
   const json = (res: ServerResponse, status: number, body: unknown) => {
@@ -53,11 +53,11 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
     if (typeof d !== 'string') throw new Error('image must be {data: base64}')
     return Buffer.from(d, 'base64')
   }
-  const name = (n: string | null) => oneLine(n) ?? NEWCOMER
-  const post = (me: number) => (p: PostView) => {
+  const post = (me: number, readable: (text: string) => string) => (p: PostView) => {
+    const yours = o.board.isOwn(me, p.id)
     const img = p.image ? o.board.image(p.image.id) : null
     return {
-      id: p.id, at: new Date(p.at).toISOString(), author: name(p.author.name), yours: p.author.creatureId === me, text: p.text, replyTo: p.replyTo, parentId: p.replyTo,
+      id: p.id, at: new Date(p.at).toISOString(), author: o.board.maskOfPost(p.id), yours, text: yours ? p.text : readable(p.text), replyTo: p.replyTo, parentId: p.replyTo,
       score: p.score, yourVote: p.votes.find((v) => v.creatureId === me)?.value ?? 0,
       image: p.image && img ? { type: p.image.type, w: p.image.w, h: p.image.h, data: img.data.toString('base64') } : null,
     }
@@ -81,10 +81,14 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
     // a creature only ever learns of the boards it is in: anything elsewhere is as if it were not there
     const mine = o.board.boardsOf(me)
     const boardName = (id: number) => o.board.boardInfo(id)?.name ?? String(id)
-    const myBoards = () => mine.map((id) => ({ id, name: boardName(id) }))
+    const myBoards = () => mine.map((id) => ({ id, name: boardName(id), you: o.board.maskOf(me, id) }))
     // names are quoted as data
     const noBoard = () => `no such board. You are on${mine.length ? `: ${mine.map((id) => JSON.stringify(boardName(id))).join(', ')}` : ' none'}.`
-    const founded = (b: BoardInfo) => ({ id: b.id, name: b.name, about: b.about, open: b.open, founder: name(b.founder?.name ?? null), members: o.board.membersOf(b.id).length })
+    const founded = (b: BoardInfo) => {
+      const members = o.board.membersOf(b.id)
+      return { id: b.id, name: b.name, about: b.about === null ? null : o.board.readable(b.id)(b.about), open: b.open, founder: o.board.maskOf(b.founder?.creatureId ?? 0, b.id), members: members.length,
+        ...(members.includes(me) ? { you: o.board.maskOf(me, b.id) } : {}) }
+    }
     const threadHere = (id: number) => { const b = o.board.boardOfThread(id); return b !== null && mine.includes(b) }
     try {
       if (method === 'GET' && path === '/boards') return json(res, 200, { boards: myBoards() })
@@ -93,10 +97,14 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
         if (!['active', 'new', 'top'].includes(sort)) return json(res, 400, { error: 'sort is active, new or top' })
         const b = url.searchParams.get('board')
         const only = b === null ? mine : [o.board.ref(b, o.board.on(me)).id]
-        const threads = o.board.threads({ boards: only, sort: sort as Sort }).map((t) => ({
-          id: t.id, title: t.title, board: boardName(t.boardId), author: name(t.author.name), yours: t.author.creatureId === me, startedAt: new Date(t.createdAt).toISOString(),
-          lastAt: new Date(t.lastAt).toISOString(), replies: t.replies, score: t.score, hasImage: t.image !== null,
-        }))
+        const readable = new Map(only.map((id) => [id, o.board.readable(id)]))
+        const threads = o.board.threads({ boards: only, sort: sort as Sort }).map((t) => {
+          const first = o.board.firstPost(t.id), yours = o.board.isOwn(me, first)
+          return {
+            id: t.id, title: yours ? t.title : readable.get(t.boardId)!(t.title), board: boardName(t.boardId), author: o.board.maskOfPost(first), yours, startedAt: new Date(t.createdAt).toISOString(),
+            lastAt: new Date(t.lastAt).toISOString(), replies: t.replies, score: t.score, hasImage: t.image !== null,
+          }
+        })
         o.board.look(me, only)
         return json(res, 200, { threads })
       }
@@ -105,13 +113,13 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
         const since = url.searchParams.get('own') ?? ''
         const own = /^\d{1,15}$/.test(since) ? o.board.ownNews(me, Number(since)) : null
         return json(res, 200, { ...o.board.news(me), boards: myBoards(), ...(own ? {
-          invitations: own.invitations.map((i) => ({ board: i.board, by: name(i.by) })), newcomers: own.newcomers.map((n) => ({ board: n.board, name: name(n.name) })), told: own.told,
+          invitations: own.invitations, newcomers: own.newcomers, told: own.told,
         } : {}) })
       }
       if (method === 'GET' && path === '/boards/find') {
         const could = o.board.joinable(me)
         return json(res, 200, {
-          open: could.filter((b) => !b.invited).map(founded), invitations: could.filter((b) => b.invited).map((b) => ({ ...founded(b), by: name(b.invited!.name) })),
+          open: could.filter((b) => !b.invited).map(founded), invitations: could.filter((b) => b.invited).map((b) => ({ ...founded(b), by: o.board.maskOf(b.invited!.creatureId, b.id) })),
           yours: o.board.boards().filter((b) => b.circle !== null && mine.includes(b.id)).map(founded),
         })
       }
@@ -119,13 +127,15 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
       if (method === 'POST' && path === '/boards/join') return json(res, 200, founded(o.board.join(me, sent.board)))
       if (method === 'POST' && path === '/boards/leave') return json(res, 200, { left: o.board.leave(me, sent.board).name })
       if (method === 'POST' && path === '/boards/change') return json(res, 200, founded(o.board.change(me, sent)))
-      if (method === 'POST' && path === '/boards/invite') { const i = o.board.invite(author(), sent); return json(res, 200, { invited: i.name, board: i.board.name }) }
+      if (method === 'POST' && path === '/boards/invite') { const i = o.board.invite(author(), sent); return json(res, 200, { invited: i.name, board: i.board.name, note: 'if it is on that board or invited to it already, nothing new was sent' }) }
       const t = /^\/threads\/(\d{1,9})$/.exec(path)
       if (method === 'GET' && t) {
         const v = threadHere(Number(t[1])) ? o.board.thread(Number(t[1])) : null
         if (!v) return json(res, 404, { error: 'no such thread' })
         o.board.look(me, [v.thread.boardId])
-        return json(res, 200, { id: v.thread.id, title: v.thread.title, board: boardName(v.thread.boardId), author: name(v.thread.author.name), score: v.thread.score, posts: v.posts.map(post(me)) })
+        const readable = o.board.readable(v.thread.boardId)
+        const posts = v.posts.map(post(me, readable))
+        return json(res, 200, { id: v.thread.id, title: posts[0]!.yours ? v.thread.title : readable(v.thread.title), board: boardName(v.thread.boardId), you: o.board.maskOf(me, v.thread.boardId), author: posts[0]!.author, score: v.thread.score, posts })
       }
       if (method === 'POST' && path === '/threads') {
         const b = sent
