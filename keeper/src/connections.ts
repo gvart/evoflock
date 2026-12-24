@@ -2,8 +2,11 @@ import { randomBytes } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { callWith } from './connection-call.ts'
+import { callWith, tryConnection } from './connection-call.ts'
 import { isSecret, kindOf, KINDS, type Field, type Kind, type May, type Use, type Value, type Values } from './connection-kinds.ts'
+import { hasTools } from './connection-tools.ts'
+import { linkOf } from './tool-calendar.ts'
+import { mailServers } from './tool-mail.ts'
 import type { Money, Today, UseView } from './connection-uses.ts'
 import { readDesk } from './models.ts'
 import { kindFor, markOf, readStore, readTokens, saveStore, saveToken, type Connection, type Store } from './connection-store.ts'
@@ -23,6 +26,8 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-test'; id?: string; set?: unknown }
   /** whether this creature asks before it changes something, also where the connection would let it do so alone */
   | { do: 'connection-asks'; creature: number; asks: unknown }
+  /** what is new there, for the owner's own use (starts.ts): it only looks */
+  | { do: 'connection-news'; id: string; repo: unknown }
   /** what was done with it, the newest first */
   | { do: 'connection-uses'; id: string; before?: number }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
@@ -30,11 +35,14 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
 export type Shown = Value | { set: true; end: string | null; kind?: string }
 export type ConnectionView = { id: string; name: string; kind: string; kindName: string; icon: string; fields: Field[]; guide: string; may: May; usable: boolean; values: Record<string, Shown>
   who: number[]; test: { at: number; ok: boolean; say: string } | null; money: Money | null; /** null: the relay does not say */ today: Today | null }
+/** One thing that is new, such as an issue. `n` rises. `belongs`: whoever wrote it is one of the project's own people. */
+export type NewsItem = { n: number; at: number; title: string; text: string; by: string; belongs: boolean; open: boolean; link: string | null }
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
 export type ConnectionAnswer = { connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** `gone`: whoever did it lives no more */ uses?: (Omit<UseView, 'life'> & { gone?: true })[]
+  /** the oldest first */ news?: NewsItem[]
   /** which one a command was about */ about?: { id: string; name: string; kind: string }; test?: { ok: boolean; say: string }; /** by field, what is wrong with it */ wrong?: Record<string, string>; note?: string }
 /** A creature that lives here, its data folder, and where it reaches the relay. */
 export type Home = Place & { data: string; relay: string | null }
@@ -85,6 +93,12 @@ function checkValue(f: Field, v: unknown): { value: Value } | { wrong: string } 
   }
   return s.length <= 500 ? { value: s } : no('this is too long.')
 }
+/** What can only be said of all the values of a form together. */
+function wrongTogether(kind: string, v: Values): Record<string, string> {
+  if (kind === 'mail') { const s = mailServers(v); return 'wrong' in s ? s.wrong : {} }
+  if (kind === 'callink' && !linkOf(v.secret)) return { secret: 'This is not a link. It begins with https:// or webcal:// and often ends with .ics.' }
+  return {}
+}
 /** The values of a form. `old`: what stays when a secret is left empty. */
 function checkValues(kind: Kind, v: unknown, old?: Values): Values {
   if (!isObj(v)) throw new Refused(400, 'values must be an object')
@@ -101,7 +115,8 @@ function checkValues(kind: Kind, v: unknown, old?: Values): Values {
   }
   const { use } = kind
   // as it travels in a header or an address
-  if (use && !wrong[use.secret] && typeof out[use.secret] === 'string' && use.how !== 'basic' && !(use.how === 'path' ? /^[\w:-]+$/ : /^[\x21-\x7e]+$/).test(out[use.secret] as string)) wrong[use.secret] = 'A key has only letters, digits and signs, and no spaces.'
+  if (use && !wrong[use.secret] && typeof out[use.secret] === 'string' && use.how !== 'basic' && use.how !== 'tools' && !(use.how === 'path' ? /^[\w:-]+$/ : /^[\x21-\x7e]+$/).test(out[use.secret] as string)) wrong[use.secret] = 'A key has only letters, digits and signs, and no spaces.'
+  if (!Object.keys(wrong).length) Object.assign(wrong, wrongTogether(kind.id, out))
   if (Object.keys(wrong).length) throw new Wrong(wrong)
   return out
 }
@@ -283,7 +298,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         noSecretIn(kind, x)
         const typed = (f: Field) => isObj(v.values) && typeof v.values[f.id] === 'string' && (v.values[f.id] as string).trim() !== ''
         // whoever has this page could otherwise send the saved secret to a server of their own
-        for (const f of kind.fields.filter((f) => f.type === 'web')) if (x.values[f.id] !== old.values[f.id]) for (const k of kind.fields.filter(isSecret)) if (old.values[k.id] !== undefined && !typed(k)) throw new Wrong({ [k.id]: `${k.name}: the saved one belongs to the old address. Type it again.` })
+        for (const f of kind.fields.filter((f) => f.type === 'web' || f.where)) if (x.values[f.id] !== old.values[f.id]) for (const k of kind.fields.filter(isSecret)) if (old.values[k.id] !== undefined && !typed(k)) throw new Wrong({ [k.id]: `${k.name}: the saved one belongs to the old address. Type it again.` })
         if (v.values !== undefined) delete x.test
         if (v.money === null) delete x.money
         else if (v.money !== undefined) x.money = checkMoney(v.money)
@@ -313,6 +328,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         const here = living(), all = (await ofRelay(relay, `?of=${x.id}${c.before === undefined ? '' : `&before=${c.before}`}`)).uses as UseView[]
         return yes({ about: about(x), uses: all.map(({ life, ...u }) => ({ ...u, ...(here.some((p) => p.id === u.creature && p.life === life) ? {} : { gone: true as const }) })) })
       }
+      case 'connection-news': { const x = known(); return yes({ about: about(x), news: await issuesOf(x, c.repo) }) }
       case 'connection-asks': {
         if (typeof c.asks !== 'boolean') throw new Refused(400, 'asks must be true or false')
         const p = living().find((y) => y.id === creature)
@@ -351,12 +367,29 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
   }
 }
 
+const MAX_NEWS_TEXT = 20_000
+const str = (v: unknown, max: number) => { const s = typeof v === 'string' ? v : ''; return s.length > max ? `${s.slice(0, max)}…` : s }
+/** The newest issues of a project on GitHub, closed ones too. Pull requests are counted among them there, and are left out. */
+async function issuesOf(x: Connection, repo: unknown): Promise<NewsItem[]> {
+  if (x.kind !== 'github') throw new Refused(409, `nothing can wait for news from ${kindFor(x)?.name ?? 'this'} yet`)
+  if (typeof repo !== 'string' || !/^[\w-][\w.-]{0,99}\/[\w-][\w.-]{0,99}$/.test(repo)) throw new Refused(400, 'the project must be like owner/project')
+  let r: Awaited<ReturnType<typeof callWith>>
+  try { r = await callWith(x, { method: 'GET', path: `/repos/${repo}/issues?state=all&sort=created&direction=desc&per_page=50` }, { ms: TEST_MS, may: 'look' }) } catch (err) { if (err instanceof NotCalled) throw new Refused(502, `${x.name}: ${err.message}`); throw err }
+  if (r.status === 401) throw new Refused(409, `${x.name} does not accept its key any more`)
+  if (r.status === 404 || r.status === 410) throw new Refused(409, `there is no ${repo} with issues, or the key of ${x.name} may not see it`)
+  let v: unknown
+  try { v = JSON.parse(r.body.toString('utf8')) } catch { /* said below */ }
+  if (r.status !== 200 || !Array.isArray(v)) throw new Refused(502, r.status === 403 || r.status === 429 ? `${x.name} answers no more for now: it was asked too often, or the key may not see this` : `${x.name} answered with an error (${r.status})`)
+  return v.filter(isObj).filter((i) => i.pull_request === undefined && Number.isSafeInteger(i.number)).map((i): NewsItem => ({ n: i.number as number, at: Date.parse(String(i.created_at)) || 0, title: str(i.title, 300), text: str(i.body, MAX_NEWS_TEXT), by: str(isObj(i.user) ? i.user.login : '', 100),
+    belongs: ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(String(i.author_association)), open: i.state === 'open', link: typeof i.html_url === 'string' && /^https?:\/\/[\x21-\x7e]{1,500}$/.test(i.html_url) ? i.html_url : null })).reverse()
+}
+
 /** One call that changes nothing, and what it says of the address and the secret. */
 async function tryIt(x: Connection, kind: Kind): Promise<{ ok: boolean; say: string }> {
   if (!kind.use) return { ok: false, say: `${kind.name} cannot be tried: nothing can use it yet.` }
+  if (hasTools(x.kind)) return tryConnection(x, TEST_MS)
   try {
-    const rpc = x.kind === 'mcp'
-    const r = await callWith(x, rpc ? { method: 'POST', path: '', body: Buffer.from('{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}') } : { method: 'GET', path: kind.test ?? '' }, { ms: TEST_MS, free: true })
+    const r = await callWith(x, { method: 'GET', path: kind.test ?? '' }, { ms: TEST_MS, free: true })
     if (r.status === 401 || r.status === 403) return { ok: false, say: 'It answers, but it does not accept the password or key.' }
     if (kind.test === undefined) return r.status < 500 ? { ok: true, say: 'It answers. Whether the key is right shows when it is used.' } : { ok: false, say: `It answers with an error (${r.status}).` }
     if (r.status >= 200 && r.status < 300) return { ok: true, say: 'It works.' }

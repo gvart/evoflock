@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, chownSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { kindOf, type Kind, type May, type Values } from './connection-kinds.ts'
+import { guideNow, kindOf, type Kind, type May, type Values } from './connection-kinds.ts'
 import type { Money } from './connection-uses.ts'
 import { makeDir } from './models.ts'
 import { keyFor, readSealed, writeSealed, type Place } from './seal.ts'
@@ -29,7 +29,7 @@ export function readStore(dir: string): Store {
   const v = readSealed(at(dir))
   if (v === undefined) return { v: 1, kinds: [], connections: [] }
   if (!isStore(v)) throw new Error('the connections are not as this version writes them')
-  return { ...v, connections: v.connections.map((c) => { const { asks, ...x } = c as Connection & { asks?: unknown }; return asks === true ? { ...x, may: 'ask' } : x }) }
+  return { ...v, connections: v.connections.map((c) => { const { asks, ...x } = c as Connection & { asks?: unknown }; return { ...x, guide: guideNow(x.kind, x.guide), ...(asks === true ? { may: 'ask' as const } : {}) } }) }
 }
 export function saveStore(dir: string, s: Store): void {
   makeDir(dir)

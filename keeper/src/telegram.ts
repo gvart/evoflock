@@ -1,7 +1,7 @@
 import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import type { JobView } from './jobs.ts'
+import { callIt, type JobView } from './jobs.ts'
 import type { Needs, Reason, Shown } from './needs.ts'
 import type { ProjectView } from './projects.ts'
 import { readSealed, writePlain, writeSealed, type Place } from './seal.ts'
@@ -323,6 +323,8 @@ export class Telegram {
     const see = async () => { const r = await this.o.call('GET', w.see.replace(/^\/api/, '')); if (r.status !== 200) throw new Error(`${w.see} cannot be read`); return r.body }
     if (w.call) {
       const c = w.call, binary = !c.text && c.size > 0
+      // a mail or an event reads as what it is; a file that goes with it can only be looked at in Wren
+      if (c.shown) return { text: [`Through: ${c.connection.name} (${c.to})`, `Does: ${c.shown.tool}`, ...c.shown.lines.map((l) => (l.value.includes('\n') ? `${l.name}:\n${l.value.replace(/^/gm, '  ')}\n` : `${l.name}: ${l.value}`))].join('\n').trim(), all: !c.more && !c.shown.lines.some((l) => l.name === 'File') }
       return { text: [`Through: ${c.connection.name}`, `To: ${c.method} ${c.to}${c.path}`, ...Object.entries(c.headers ?? {}).map(([k, v]) => `${k}: ${v}`), ...(c.text ? ['', c.text] : binary ? [`It sends ${c.size} bytes that are not text.`] : [])].join('\n'), all: !c.more && !binary }
     }
     // only a picture shows it
@@ -341,7 +343,7 @@ export class Telegram {
   private ofJob(j: JobView): Item {
     const r = j.run!, x = r.result
     return { key: `d:${r.id}-${r.since}`, about: { creature: r.who.id, job: { id: j.id, run: r.id } }, make: async () => {
-      const text = [`${r.who.name ?? 'Somebody'} has done “${cut(j.text.replace(/\s+/g, ' '), 200)}”`, x?.title, x?.about, x?.text, x?.items.map((i) => `• ${[i.title, i.about, i.note].filter(Boolean).join(', ')}`).join('\n'), x?.files.length ? `Files, which you find in Wren: ${x.files.map((f) => f.name).join(', ')}` : ''].filter(Boolean).join('\n\n')
+      const text = [`${r.who.name ?? 'Somebody'} has done “${callIt(j, 200)}”`, x?.title, x?.about, x?.text, x?.items.map((i) => `• ${[i.title, i.about, i.note].filter(Boolean).join(', ')}`).join('\n'), x?.files.length ? `Files, which you find in Wren: ${x.files.map((f) => f.name).join(', ')}` : ''].filter(Boolean).join('\n\n')
       return { say: { text: `${cut(text, MAX_SAY - 100)}\n\nIf something should be different, reply to this message.`, buttons: [[button('Good', `g:${j.id}:${r.id}`)]] } }
     } }
   }
@@ -448,7 +450,7 @@ export class Telegram {
     if (!good(r)) throw new Refusal(r.body?.error ?? 'the jobs cannot be read')
     const SAYS: Record<string, string> = { given: 'has it', working: 'works on it', asks: 'asks you something', cannot: 'can’t do it', gone: 'is not there any more', ready: 'is done, and waits for your word' }
     const open = (r.body.jobs as JobView[]).filter((j) => j.run && SAYS[j.run.state])
-    const line = (j: JobView) => `• ${cut(j.text.replace(/\s+/g, ' '), 100)}\n   ${j.run!.who.name ?? 'Somebody'} ${SAYS[j.run!.state]}${j.run!.progress?.text ? `: ${cut(j.run!.progress.text, 100)}` : ''}`
+    const line = (j: JobView) => `• ${callIt(j, 100)}\n   ${j.run!.who.name ?? 'Somebody'} ${SAYS[j.run!.state]}${j.run!.progress?.text ? `: ${cut(j.run!.progress.text, 100)}` : ''}`
     await this.bot!.say(this.state.person!.id, { text: open.length ? cut([...open.slice(0, 15).map(line), ...(open.length > 15 ? [`And ${open.length - 15} more.`] : [])].join('\n\n'), MAX_SAY) : 'No job is open. Write what should be done to give one.' })
   }
 

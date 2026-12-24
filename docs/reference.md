@@ -689,7 +689,7 @@ Creatures can have accounts of their own. Set one up once in Settings → Connec
 - No box is ticked by itself, not for a new account and not for a new creature. When a creature dies, its place loses these accounts.
 - A creature with the password can post in public with it, without asking you. Taking the account back does not make it forget the password: change that at the service.
 - An account of the same name that a creature made itself is never overwritten. A file that cannot be read as a list is left as it is, and the page says so.
-- For mail, use an app password as the secret and put the IMAP and SMTP servers in the note. No service is contacted, so nothing is checked.
+- For mail, use an app password as the secret and put the IMAP and SMTP servers in the note. No service is contacted, so nothing is checked. A creature sees that password. With an **E-mail** connection it uses the mailbox without ever having it, see "Connections" below.
 - The creature on the machine itself (not in a container) has sudo and could read the whole list, not only what it was given. Creatures in containers can't.
 
 What a creature made for itself is listed below them. The helper writes the whole list to `/home/creature/accounts.json` as the creature, mode `600` (for one in a container `/var/lib/creatures/<id>/home/accounts.json`); the creature reads the passwords and keys from there, and each wake's prompt lists only service and username. The timeline's `owner-command` event records only service and username: secrets never enter `events.db`, the engine journal or any observatory response. Never put your own logins there; give creatures accounts made for them.
@@ -709,7 +709,7 @@ In container mode: `docker compose stop observatory`, then `docker compose run -
 
 ## Connections
 
-A connection is something a creature may use without having its password or key: a service, a tool server. It has a kind (18 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The addresses are:
+A connection is something a creature may use without having its password or key: a mailbox, a calendar, a service, a tool server. It has a kind (20 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The addresses are:
 
 | Address | What it does |
 |---|---|
@@ -733,10 +733,29 @@ A connection is something a creature may use without having its password or key:
 - With `alone`, a creature can do whatever that account can, also make a new key there and read it. Give a key with few rights.
 - **A limit in money** is `money: {each, day}` in dollars: what one use costs, as you say it, and the most for a day. Services tell their prices in too many ways to read them, so the relay counts `each` for every call that does more than look, for all creatures together, and refuses the next one when the day has no room for it. It begins again at midnight. A call that the service refused, or that never reached it, costs nothing; when nobody knows, it counts. What the service really takes can be different, so set a limit there too. `null` takes the limit away.
 - **What was made with it** lists calls that did more than look, and every answer that was kept in a file with `save_as`. A creature with an older engine doesn't say the name of the file. What a creature downloads in another way, with its shell for example, is not in the list.
-- **Kept, but not usable yet:** e-mail, Bluesky, Reddit, YouTube, Instagram, Spotify, Suno and private keys for computers. They can't be given to a creature. For those, an account with its password still works as before.
+- **Kept, but not usable yet:** Bluesky, Reddit, YouTube, Instagram, Spotify, Suno and private keys for computers. They can't be given to a creature. For those, an account with its password still works as before.
 - The creature on the machine itself has sudo and could read all of this. Creatures in containers can't.
 - The engine has to be updated too. Until then a creature isn't told of its connections, and the answer to giving says so.
 - An older version of the observatory reads `ask` as `look`, so going back never allows more.
+
+### E-mail, calendars and tool servers
+
+These four kinds offer tools. A creature names a tool and gives its inputs, and `keeper-relay` speaks the protocol. In a creature's engine the tool for it is `connection_tool`; its guide lists the tools with their inputs. With an older engine it uses the same paths with `connection_use`: `GET /tools` lists the tools, `GET /tools/<name>` shows one, and `POST /tools/<name>` with the inputs as JSON uses it.
+
+| Kind | What you enter | What a creature can do |
+|---|---|---|
+| **E-mail** (IMAP and SMTP) | the address and an app password. The servers are found for Gmail, iCloud, Fastmail, GMX, WEB.DE, Yahoo and others, else you enter them | list folders, find and read mail, get attached files, write drafts, send, mark, move, delete |
+| **Calendar** (CalDAV) | the server's address, a user name and an app password, for iCloud, Fastmail, Nextcloud and others | find and read events, add, change and delete them |
+| **Calendar link** (iCal) | the secret link of a calendar, as Google Calendar and Outlook give it | find and read events, nothing else |
+| **Tool server** (MCP) | its web address, and a key if it wants one | whatever tools the server has |
+
+- **Your yes shows the thing itself.** Before a mail goes out you see from, to, subject, text and files. When a creature wants to delete, move or change something, the relay looks up which mail or event it means, so you don't depend on what the creature says of it.
+- **Mail.** The way to the server is always encrypted. Reading leaves a mail unread. Deleting moves it to the bin. If the server refuses one recipient, nothing is sent to anyone. If the connection breaks at the moment of sending, the answer says that nobody knows whether the mail went out, so that it isn't sent twice.
+- **Microsoft mailboxes** (Outlook, Hotmail, Microsoft 365) don't work: Microsoft takes no passwords from mail programs any more, and signing in on its page is not built yet.
+- **Google Calendar** takes no app password either, so it can only be read, by its link: in the calendar's settings, "Secret address in iCal format". Google can take hours to show a change there. Whoever has the link can read the calendar, so it is kept as a secret.
+- **Calendars.** The password goes only to the server you entered, and for iCloud to its other servers. Repeating events are read as single dates. One single date of them can't be changed or deleted, only all of them together, and not their time. New repeating events and invitations are not possible.
+- **Tool servers** are reached over the web (streamable HTTP), with version 2026-07-28 of the protocol or the ones before it. Programs that run on your computer (stdio) and servers with only the old way (HTTP with SSE) are not. A server that wants you to sign in on its page needs a key instead. What a tool says of itself, that it only reads, counts only if you tick **Believe it when it says that a tool only reads**; until then each use waits for your yes. Files in an answer are kept in the creature's folder `received`.
+- An answer of a tool can be up to 5 MB, and files a creature sends up to 3 MB together.
 
 ## Telegram on your phone
 
@@ -765,7 +784,7 @@ page. From then on it tells you what needs you and which jobs are done, takes a 
 
 | Address | What it does |
 |---|---|
-| `GET /api/asks` | what waits, first, and what was answered in the last 7 days: who asks, what for, why, where it goes and what is sent. `away` means the relay did not answer, so calls may wait that are not in the list |
+| `GET /api/asks` | what waits, first, and what was answered in the last 7 days: who asks, what for, why, where it goes and what is sent. `shown` has the lines of a mail, an event or a tool's inputs. `away` means the relay did not answer, so calls may wait that are not in the list |
 | `GET /api/asks/<id>/body` | all of what would be sent, as a file |
 | `POST /api/asks/<id>` `{yes, why}` | a yes does it at once and the answer says what came of it. `why` is told to the creature after a no |
 
@@ -872,6 +891,36 @@ You say what should be done, one creature does it, and you get the result back: 
 - **Undo** takes back your last answer, change, praise or taking back, until the creature has gone on with it.
 - **When one dies**, its open jobs wait for you to give them to somebody else.
 - A creature that lives on its own, a copy, and one on another host can't be given a job, nor can one with an engine from before jobs: update it first.
+
+## Automatic jobs
+
+Under Jobs, Automatic jobs. You say once what should be done and by whom, and each time something happens outside, that is given as a job.
+Three things can start one: a call from another program (`call`), a new issue on GitHub (`issues`), and a new or changed file in a folder (`files`).
+
+| Address | What it does |
+|---|---|
+| `GET /api/starts` | all of them (`starts`), with how many jobs each began in the last 24 hours (`today`), the last five, and `trouble`: why nothing comes of it now, in words. `folders`: which can be chosen, or `null` when none is watched |
+| `POST /api/starts` `{kind, name, text, who, most}` | makes one. `text` is what should be done, `who` a creature's number or `"fit"`, `most` the most jobs in 24 hours, 10 unless you say otherwise. With `call` also `results`; with `issues` also `connection`, `repo` and `anyone`; with `files` also `folder`. For a `call` the answer has its `key`, this one time |
+| `PATCH /api/starts/<id>`, `DELETE /api/starts/<id>` | changes it, also `{on: false}`; deletes it. Its jobs stay |
+| `POST /api/starts/<id>/key` | a new key. The old one opens nothing from then on |
+
+A program calls this address, with the key and no login:
+
+```bash
+curl http://your-wren:8080/api/call/1 \
+  -H "Authorization: Bearer wren_..." -H "Content-Type: application/json" \
+  -d '{"title": "Order 17", "text": "Two lamps, to Hamburg"}'
+```
+
+- **The answer** is `202` with the number of the `job`. Any other JSON, or plain text, is passed on as it is, up to 20,000 characters. With an `Idempotency-Key` the same call starts only one job. `401` is a wrong key, `409` means that it is switched off or that nobody can take the job now, and `429` that it began as many as you allowed.
+- **What came of it** is at `GET /api/call/<id>/<job>` with the same key, if you allowed that: `state`, `done`, and the `result` without the content of its files. A key can start jobs and read results of its own, nothing else.
+- **What comes from outside is not your word.** The creature gets your text, and below it what came, each line marked with `>`, and is told that you did not write it. A model can still be misled by a text, so give such jobs to one that may do little: its connections ask you first unless you changed that, and it can be kept from the internet and from programs.
+- **Issues** are asked for once a minute through a connection to GitHub, with a key that may read the project. Only issues of its owner, members and collaborators count, unless `anyone` is true. Pull requests don't count.
+- **Files** are looked for every 15 seconds, right in the folder that is chosen: at most 20 in one job, each up to 100 MB, as copies. A file counts when it has stopped growing. Hidden files, empty ones, links and folders further down don't.
+- **The folder** that is watched is `WATCH_DIR` in the settings of the web service: `/etc/keeper-web.env` on a bare host, `observatory.env` with Docker, where the folder must also be a volume of the `observatory` service. The user `keeper` must be able to read it. Only this folder and those right in it can be chosen. A house that the desktop app set up has no such folder yet.
+- **The most in 24 hours** also holds for issues and files, but nothing of those is lost: the next ones wait. What happens while one is switched off is left out.
+- The newest 100 jobs of each are kept. Older ones go with their results once they are over.
+- Keys are kept only as hashes, in `KEEPER_DATA/starts.db`. The pages use plain HTTP, so on a network that you don't trust, put something with HTTPS in front.
 
 ## Projects with a team
 

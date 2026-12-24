@@ -59,7 +59,7 @@ test("the tools for connections are there only while it has one", async (t) => {
   const names = async () => (await (await w.client()).listTools()).tools.map((x) => x.name).filter((n) => n.startsWith("connection_"));
   assert.deepEqual(await names(), []);
   w.brain.setState(CONNECTIONS_KEY, "1");
-  assert.deepEqual(await names(), ["connection_guide", "connection_use", "connection_answers"]);
+  assert.deepEqual(await names(), ["connection_guide", "connection_tool", "connection_use", "connection_answers"]);
   fs.rmSync(w.file);
   assert.deepEqual(await names(), []);
 });
@@ -128,4 +128,35 @@ test("where its person has to say yes: it is told so, then what came of it, once
   assert.deepEqual(fs.readFileSync(path.join(w.home, "a.mp3")), SOUND);
   assert.deepEqual([w.seen.at(-1)!.url, w.seen.at(-1)!.body], ["/connections/asks/cabc/kept", { file: "a.mp3" }]);
   assert.match(await call("connection_answers", { id: "cdef" }), /they said no/);
+});
+
+test("connection_tool: a tool by its name, with files, and what comes back; the guide shows the tools", async (t) => {
+  const reply = (type: string, body: string | Buffer, status = 200) => ({ status, headers: { "content-type": type }, body: Buffer.from(body).toString("base64") });
+  const parts = (type = "image/png") => reply("application/vnd.wren.parts+json", JSON.stringify({ text: "Here.", parts: [{ type, data: SOUND.toString("base64") }] }));
+  let next: unknown = reply("application/json", '{"tools":[{"name":"send_mail"}]}');
+  const answers = { "GET /connections/c1": { id: "c1", name: "Post", guide: "A mailbox.", tools: true }, get "POST /connections/c1"() { return next; } };
+  const w = await world(t, true, answers);
+  w.brain.setState(CONNECTIONS_KEY, "1");
+  const c = await w.client();
+  const call = async (name: string, args: object) => ((await c.callTool({ name, arguments: args as any })) as any).content[0].text as string;
+  assert.match(await call("connection_guide", { connection: "c1" }), /A mailbox\.[^]*for connection_tool\n\{"tools":\[\{"name":"send_mail"/);
+  assert.equal(w.seen.at(-1)!.body.path, "/tools");
+  assert.match(connectionLines([{ id: "c1", name: "Post", kind: "E-mail", may: "alone", tools: true }])!, /connection_tool/);
+
+  fs.writeFileSync(path.join(w.home, "a.mp3"), SOUND);
+  next = { ...reply("text/plain", "This waits."), status: 202, waits: "cabc" };
+  assert.equal(await call("connection_tool", { connection: "c1", tool: "send_mail", inputs: { to: ["a@b.org"] }, files: ["a.mp3"], why: "asked" }), "This waits.");
+  const { body } = w.seen.at(-1)!;
+  assert.deepEqual([body.method, body.path, body.why, JSON.parse(Buffer.from(body.body, "base64").toString())], ["POST", "/tools/send_mail", "asked", { to: ["a@b.org"], $files: [{ name: "a.mp3", data: SOUND.toString("base64") }] }]);
+  await call("connection_tool", { connection: "c1", tool: "../x" });
+  assert.equal(w.seen.at(-1)!.body.path, "/tools/..%2Fx");
+
+  // files get a name when none was given, and never the name of one that is there
+  next = parts();
+  for (const n of [1, 2]) assert.match(await call("connection_tool", { connection: "c1", tool: "draw" }), new RegExp(`Here\\.[^]*received/draw-${n}\\.png`));
+  assert.deepEqual(fs.readFileSync(path.join(w.home, "received", "draw-2.png")), SOUND);
+  assert.match(await call("connection_tool", { connection: "c1", tool: "draw", save_as: "made/b.png" }), /made\/b\.png/);
+  assert.deepEqual(fs.readFileSync(path.join(w.home, "made", "b.png")), SOUND);
+  next = reply("text/plain", "no luck", 500);
+  assert.match(await call("connection_tool", { connection: "c1", tool: "draw" }), /^It did not work:\s+no luck/);
 });
