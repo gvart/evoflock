@@ -36,7 +36,7 @@ function threads(cx, D) {
 function invites(cx, D) {
   return D.boards.flatMap((b) => (b.invites ?? []).map((v) => {
     const on = D.boards.find((x) => x.id === b.circle?.id)?.members.find((m) => String(m.creatureId) === String(v.creatureId))
-    return html`<section class="askb" key=${`i${b.id}-${v.creatureId}`}>${mask(v.by.mask, 44)}<p>${who(cx, v.by)} invited ${on ? who(cx, on) : cx.state.who ? html`<b>${v.name}</b>` : 'someone'} to <b>${b.name}</b>.<span class="sm">It decides by itself when it is awake. ${when(v.at)}</span></p></section>`
+    return html`<section class="binv" key=${`i${b.id}-${v.creatureId}`}>${mask(v.by.mask, 44)}<p>${who(cx, v.by)} invited ${on ? who(cx, on) : cx.state.who ? html`<b>${v.name}</b>` : 'someone'} to <b>${b.name}</b>.<span class="sm">It decides by itself when it is awake. ${when(v.at)}</span></p></section>`
   }))
 }
 function whole(cx, D) {
