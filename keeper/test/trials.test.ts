@@ -1,9 +1,10 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { startFakeProvider } from '../../engine/test/fixtures/fake-providers.mjs'
+import { markOf } from '../src/genes.ts'
 import * as helper from '../src/helper.ts'
 import { BASE, keyReader, readModels, saveDesk } from '../src/models.ts'
 import { startRelay } from '../src/relay.ts'
@@ -445,6 +446,28 @@ test('a memory that is deleted for good leaves the lab too: answers, genes, and 
   w.at.hang = 0
   const ada = await w.child({ trial: bred.id, child: 3 })
   assert.equal(w.texts(ada).includes(TIDE), false)
+})
+
+test('what is deleted while it runs cannot be read for one more moment, and a start that was on its way brings nothing back', async (t) => {
+  const w = await lab(t), c = w.start('test', { who: [{ creature: 1 }], tests: [w.colors] })
+  w.at.hang = 200
+  const { id } = (await w.ok({ ...c, start: true })).trial!.run!
+  const [dropped, read] = await Promise.all([w.s.handle({ do: 'trial-drop', id }), w.s.handle({ do: 'trial-get', id })])
+  assert.deepEqual([dropped.ok, read.status, read.trial], [true, 404, undefined])
+  // the genes are read, then the memory is deleted, then the money is counted and it begins
+  const file = join(w.root, 'other-trials.db'), item = { text: TIDE, strength: 0.9, valence: 0 }, gone = new Set<string>(), parent = { creature: 1, lifeId: 1, name: 'Wren', version: null }
+  let counted = () => {}, asks = () => {}
+  const asked = new Promise<void>((x) => { asks = x }), money = new Promise<void>((x) => { counted = x })
+  const other = makeTrials(file, { keeperData: w.roots.keeperData, clock: () => T, gone, ids: () => [], envFor: () => null, inTurn: (_: number, fn: () => unknown) => fn(), side: async () => ({ name: 'Wren', genes: { beliefs: [item] }, parent, generation: 1 }),
+    models: { dir: w.models, relayPort: w.relay.port, room: async () => 50, lab: async () => { asks(); await money; return { day: 0, open: 0, broken: 0, ends: 1, all: 0 } } } } as unknown as TrialHost)
+  const begun = other.handle({ ...w.start('test', { who: [{ creature: 1 }], tests: ['kind-1'] }), start: true })
+  await asked
+  gone.add(markOf(TIDE)); other.forget(1, gone)
+  counted()
+  const r = await begun
+  assert.equal(r.ok, true, r.error)
+  assert.equal(readFileSync(file).includes(TIDE), false)
+  await other.handle({ do: 'trial-drop', id: r.trial!.run!.id })
 })
 
 test('wrong asks are refused in plain words', async (t) => {

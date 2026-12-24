@@ -374,6 +374,8 @@ The same work done in two ways, side by side, by copies: which way is better? Th
 - When the results could not be compared the run is `failed`, and both papers are there: `POST .../compare` tries again, with another `judge` if you like.
 - The copies need an engine that knows of such work: push the engine first. Nothing of this has run with a real model yet.
 
+**A deleted memory.** When a memory is deleted for good, its words are taken out of what copies wrote and said in any experiment, and out of what was found in their results; `[deleted]` stands there. The task as you wrote it stays.
+
 ## Genes, and `.genome` files
 
 A creature is made of eight genes, read from its brain: Look, Nature, Voice, Who it is, Beliefs, What it can do, Dreams and
