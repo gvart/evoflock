@@ -23,7 +23,7 @@ export type StepView = {
 }
 export type Progress = { at: number; text: string; done: number | null; of: number | null; files: FileRef[] }
 export type ProjectView = {
-  id: number; name: string; about: string; state: ProjectState; /** why it is paused */ why: 'person' | 'money' | null; /** null: the owner is in charge */ lead: Who | null; team: Who[]
+  id: number; name: string; about: string; /** what the owner gave with it, for the whole team */ files: FileRef[]; state: ProjectState; /** why it is paused */ why: 'person' | 'money' | null; /** null: the owner is in charge */ lead: Who | null; team: Who[]
   show: 'each' | 'end'; /** the most it may cost, in dollars */ most: number | null; spent: number; /** whose work costs nothing that is counted: a plan, or a model without a price */ uncounted: Who[]
   /** goes up with each change to a plan that has not started, so that nobody starts one they have not seen */ plan: number; /** what they get in the end, in the words of whoever planned it */ gives: string | null
   /** finished parts that the owner has not seen */ fresh: number; /** in charge, was asked for a plan, and a day went by without one */ still: boolean
@@ -39,7 +39,7 @@ const MAX_PROJECTS = 50, MAX_TEAM = 20, MAX_STEPS = 50, MAX_NAME = 60, MAX_TITLE
 /** How often one step can be handed out without the owner, and how often it can be taken up: two creatures must not keep each other busy for ever. */
 const MAX_GIVEN = 6, MAX_TAKEN = 60
 /** A call that was open at the end of a stretch is counted at its most until then. */
-const SETTLE_MS = 15 * 60_000
+export const SETTLE_MS = 15 * 60_000
 const DAY = 86_400_000
 /** Of how many earlier steps it is looked at how long they took. */
 const PACES = 300
@@ -63,11 +63,11 @@ CREATE TABLE IF NOT EXISTS owed (id INTEGER PRIMARY KEY, creature INTEGER NOT NU
 `
 /** What came later. */
 const COLUMNS: [table: string, name: string, type: string][] = [
-  ['projects', 'plan', 'INTEGER NOT NULL DEFAULT 1'], /* the owner changed the plan: it is not made anew over that */ ['projects', 'own', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'gives', 'TEXT'], ['projects', 'seen_at', 'INTEGER NOT NULL DEFAULT 0'],
+  ['projects', 'plan', 'INTEGER NOT NULL DEFAULT 1'], /* the owner changed the plan: it is not made anew over that */ ['projects', 'own', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'gives', 'TEXT'], ['projects', 'files', "TEXT NOT NULL DEFAULT '[]'"], ['projects', 'seen_at', 'INTEGER NOT NULL DEFAULT 0'],
   ['steps', 'minutes', 'INTEGER'], ['steps', 'progress', 'TEXT'], ['steps', 'handed_at', 'INTEGER'],
 ]
 type Row = Record<string, unknown>
-type Project = { id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; seen_at: number }
+type Project = { id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number }
 type Step = { id: number; project: number; n: number; title: string; about: string; who: number; who_life: number; state: StepState; result: string | null; result_by: number | null; files: string; said: string | null; said_by: number | null; up: number; given: number; by: number; since: number; minutes: number | null; progress: string | null; handed_at: number | null }
 type Asked = { id: number; text: string; options: string; answer: string | null; answered_at: number | null }
 type Draft = { title: string; about: string; who: Life; after: number[]; minutes: number | null }
@@ -187,7 +187,7 @@ export class Projects {
     const steps = this.steps(p), here = steps.filter((s) => s.state !== 'dropped')
     const cost = new Map(this.all<{ step: number; usd: number }>('SELECT step, sum(usd) AS usd FROM works WHERE project = ? AND step IS NOT NULL GROUP BY step', p.id).map((r) => [r.step, r.usd]))
     return {
-      id: p.id, name: p.name, about: p.about, state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), show: p.show, most: p.most, spent: cents(this.spent(p)),
+      id: p.id, name: p.name, about: p.about, files: JSON.parse(p.files) as FileRef[], state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), show: p.show, most: p.most, spent: cents(this.spent(p)),
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
       plan: p.plan, gives: p.gives, fresh: steps.filter((s) => this.isNew(p, s)).length, still: this.noPlan(p),
       room: p.room, createdAt: p.created_at, startedAt: p.started_at, endedAt: p.ended_at, done: here.filter((s) => s.state === 'done').length, of: here.length,
@@ -407,9 +407,15 @@ export class Projects {
     this.run('INSERT INTO team (project, creature, life, name, n) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET left_at = NULL, name = excluded.name', p, l.creature, l.life, this.people.name(l.creature), n)
   }
 
+  /** They stay as long as the project is there. */
+  private keepFiles(id: number, files: FileRef[]): void {
+    this.run('UPDATE projects SET files = ? WHERE id = ?', JSON.stringify(files), id)
+    this.chat().letGo(`project ${id}`)
+    this.chat().hold(files, `project ${id}`)
+  }
   create(v: unknown): ProjectView {
     if (!isObj(v)) throw new No('a project must be an object')
-    only(v, ['name', 'about', 'team', 'lead', 'steps', 'most', 'show', 'start', 'namesOk'])
+    only(v, ['name', 'about', 'files', 'team', 'lead', 'steps', 'most', 'show', 'start', 'namesOk'])
     // one text is enough: its first line is the name
     const name = v.name === undefined && typeof v.about === 'string' ? short(line(v.about.trim().split('\n')[0], 'what they should make', MAX_ABOUT), MAX_NAME) : line(v.name, 'what they should make', MAX_NAME), about = text(v.about, 'what it is about', MAX_ABOUT), most = this.mostOf(v.most), show = this.showOf(v.show)
     const lead = v.lead === undefined || v.lead === null ? OWNER : this.living([v.lead])[0]!
@@ -425,7 +431,8 @@ export class Projects {
       return l
     })
     if (v.start === true && !steps.length && !lead.creature) throw new No('a project needs steps before it can start', 409)
-    this.checkNames([name, about, ...steps.flatMap((s) => [s.title, s.about])], team, OWNER, v.namesOk)
+    const files = this.chat().filesBy(v.files ?? undefined, null)
+    this.checkNames([name, about, ...files.map((f) => f.name), ...steps.flatMap((s) => [s.title, s.about])], team, OWNER, v.namesOk)
     const id = this.tx(() => {
       const chat = this.chat()
       chat.meet(team, 'project')
@@ -433,6 +440,7 @@ export class Projects {
       let made: number
       try {
         made = Number(this.run("INSERT INTO projects (name, about, lead, lead_life, most, show, state, room, created_at, changed_at) VALUES (?, ?, ?, ?, ?, ?, 'planned', ?, ?, ?)", name, about, lead.creature, lead.life, most, show, room, this.now(), this.now()).lastInsertRowid)
+        this.keepFiles(made, files)
         for (const l of team) this.join(made, l)
         this.putSteps(this.project(made), steps, OWNER)
       } catch (err) { chat.closeRoom(room); throw err }
@@ -505,7 +513,7 @@ export class Projects {
   }
   change(id: unknown, v: unknown): ProjectView {
     if (!isObj(v)) throw new No('say what to change')
-    only(v, ['name', 'about', 'team', 'lead', 'most', 'show', 'namesOk'])
+    only(v, ['name', 'about', 'files', 'team', 'lead', 'most', 'show', 'namesOk'])
     return this.tx(() => {
       let p = this.openOne(id)
       const name = v.name === undefined ? p.name : line(v.name, 'what they should make', MAX_NAME), about = v.about === undefined ? p.about : text(v.about, 'what it is about', MAX_ABOUT)
@@ -515,8 +523,10 @@ export class Projects {
       const lead = v.lead === undefined ? leadOf(p) : v.lead === null ? OWNER : team.find((l) => l.creature === v.lead)
       if (!lead || (lead.creature && !team.some((l) => same(l, lead)))) throw new No('whoever is in charge must be in the team', 409)
       const fresh = team.filter((l) => !had.some((h) => same(h, l))), gone = had.filter((h) => !team.some((l) => same(h, l)))
-      if (fresh.length || name !== p.name || about !== p.about) this.checkNames([name, about, ...this.steps(p).flatMap((s) => [s.title, s.about])], team, OWNER, v.namesOk)
+      const files = v.files === undefined ? JSON.parse(p.files) as FileRef[] : this.chat().filesBy(v.files, null)
+      if (fresh.length || name !== p.name || about !== p.about || v.files !== undefined) this.checkNames([name, about, ...files.map((f) => f.name), ...this.steps(p).flatMap((s) => [s.title, s.about])], team, OWNER, v.namesOk)
       this.run('UPDATE projects SET name = ?, about = ?, most = ?, show = ?, lead = ?, lead_life = ? WHERE id = ?', name, about, most, show, lead.creature, lead.life, p.id)
+      if (v.files !== undefined) this.keepFiles(p.id, files)
       const was = p
       p = this.project(p.id)
       this.note(p, OWNER, 'changed')
@@ -657,15 +667,15 @@ export class Projects {
       const team = this.team(p)
       const name = (l: Life) => (l.creature === PERSON ? 'your person' : same(l, me) ? 'you' : team.some((t) => same(t, l)) ? this.nameIn(p, l) ?? 'a newcomer' : 'someone')
       const read = (t: string | null, by: number | null) => (t === null || by === PERSON || by === me.creature ? t : chat.readableFor(me, t))
-      return { project: p.mine, name: p.name, about: p.about, state: p.state, ...(p.why === 'money' ? { why: 'the money for it is used up' } : {}), inCharge: name(leadOf(p)), show: p.show, team: team.filter((l) => !same(l, me)).map(name),
+      return { project: p.mine, name: p.name, about: p.about, ...(p.files === '[]' ? {} : { files: (JSON.parse(p.files) as FileRef[]).map((f) => ({ id: f.id, name: chat.readableFor(me, f.name), size: f.size })) }), state: p.state, ...(p.why === 'money' ? { why: 'the money for it is used up' } : {}), inCharge: name(leadOf(p)), show: p.show, team: team.filter((l) => !same(l, me)).map(name),
         steps: this.steps(p).filter((s) => s.state !== 'dropped').map((s) => ({ step: s.n, title: read(s.title, s.by), about: read(s.about, s.by), who: name(doer(s)), state: s.state, after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n),
           ...(s.minutes === null ? {} : { minutes: s.minutes }), ...(() => { const a = this.answers(s); return a.length ? { asked: a.map((x) => ({ question: read(x.text, s.who), answer: x.answer })) } : {} })(),
           ...(s.result === null ? {} : { result: read(s.result, s.result_by) }), ...(s.files === '[]' ? {} : { files: (JSON.parse(s.files) as FileRef[]).map((f) => ({ id: f.id, name: chat.readableFor(me, f.name), size: f.size })) }), ...(s.said === null ? {} : { said: read(s.said, s.said_by) }) })) }
     }) }
   }
-  /** A result of a project it is in, also one from before it came. */
+  /** What the owner gave with a project it is in, or a result of it, also one from before it came. */
   lends(id: string, by: Life): string | null {
-    for (const p of this.mine(by)) for (const s of this.steps(p)) { const f = (JSON.parse(s.files) as FileRef[]).find((x) => x.id === id); if (f) return this.chat().readableFor(by, f.name) }
+    for (const p of this.mine(by)) for (const files of [p.files, ...this.steps(p).map((s) => s.files)]) { const f = (JSON.parse(files) as FileRef[]).find((x) => x.id === id); if (f) return this.chat().readableFor(by, f.name) }
     return null
   }
   private workingOn(me: Life): Step | undefined { return this.one<Step>("SELECT s.* FROM steps s JOIN projects p ON p.id = s.project WHERE s.who = ? AND s.who_life = ? AND s.state = 'working' AND p.state = 'running'", me.creature, me.life) }
