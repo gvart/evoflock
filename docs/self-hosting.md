@@ -118,3 +118,19 @@ deploy/push.sh <user>@<pi-host> keeper   # observatory only
 Updates merge with any changes the creature made to its own engine, and are refused if they
 conflict. More detail, including network separation and throwaway test runs, is in
 [Setting up a Raspberry Pi by hand](pi-setup.md).
+
+## A backup, and another computer
+
+Settings, Backup saves the whole house to one encrypted file, and a new house starts from it with "I have a backup" on its first page:
+[what is in it](reference.md#a-backup-and-moving-house). Install the new house as above, open it, and choose that instead of "Begin".
+
+- **Containers:** an older `compose.yaml` doesn't give the observatory `/var/lib/keeper-relay`. `git pull` brings the line; without
+  it, what the models have cost so far is not carried over.
+- **Updates after a move** must follow the engine that the creatures were born from. Bring the folder with its export along
+  (`~/.cache/creature-export`), or make it anew on the new machine, before the first update there:
+
+```bash
+sudo deploy/follow-bundle.sh ~/.cache/creature-export/engine && sudo chown -R "$USER" ~/.cache/creature-export
+```
+
+The desktop app does this by itself, on this computer and on another one.

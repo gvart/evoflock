@@ -33,6 +33,7 @@ apt-get update -q
 apt-get install -y -q ca-certificates curl git rsync
 say "engine export"
 install -d -m 0700 "$(dirname "$kept")"
+bash "$stage/deploy/follow-bundle.sh" "$kept"
 bash "$stage/deploy/export-engine.sh" "$kept" "$([[ -z $here ]] || echo "$why")"
 install -m 0644 "$kept.bundle" "$stage/engine.bundle"
 

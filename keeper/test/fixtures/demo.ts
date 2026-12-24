@@ -12,7 +12,9 @@ import { localWeb } from '../../src/local-web.ts'
 import { EventLog } from '../../src/log.ts'
 import { saveDesk } from '../../src/models.ts'
 import { writeSetup } from '../../src/setup.ts'
-import { makeSteward, type StewardOptions } from '../../src/steward.ts'
+import { makeSteward, type Steward, type StewardOptions } from '../../src/steward.ts'
+import type { Places } from '../../src/house-parts.ts'
+import { moveIn } from '../../src/move-in.ts'
 import type { Binder, BoundsView } from '../../src/bounds-set.ts'
 import { hashPassword, startWeb, type Web } from '../../src/web.ts'
 import { containerWorld } from './container.ts'
@@ -74,7 +76,7 @@ const MORE = ['Rook', 'Juno', 'Fern', 'Otto', 'Wren', 'Isla', 'Bram', 'Suki', 'N
 /** What its hours are for. */
 const PLAN = [['07:00', '09:00', 'rest'], ['09:00', '17:00', 'work'], ['17:00', '21:00', 'rest'], ['21:00', '23:00', 'anything'], ['23:00', '07:00', 'sleep']].map(([start, end, kind]) => ({ start, end, kind }))
 
-export type Demo = { keeperData: string; base: string; web: Web; dataOf(id: number): string; brain<T>(id: number, fn: (db: DatabaseSync) => T): T; close(): Promise<void> }
+export type Demo = { keeperData: string; base: string; web: Web; places: Places; steward(): Steward; dataOf(id: number): string; brain<T>(id: number, fn: (db: DatabaseSync) => T): T; close(): Promise<void> }
 
 /** What is switched off, as the pages see it: nothing is really kept from anyone here. */
 function switches(): Binder {
@@ -98,7 +100,11 @@ export async function demo(o: { telegram?: { api?: string; every?: number }; out
   mkdirSync(join(c.root, 'models'), { recursive: true }); saveDesk(join(c.root, 'models'), { timeZone: 'UTC', ask: 'demo' })
   const life = { ...e, clock }
   const one: helper.HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock, owner: e.owner, life: { keeperData, livesDir: life.livesDir, ops: life.ops } }
-  const steward = makeSteward({ binder: switches(), roots: c.roots, host: c.host, one, clock, owner: () => e.owner, models: { dir: join(c.root, 'models'), relayPort: 8091, lists: async () => [], ...o.models?.(join(c.root, 'models')) }, accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections') })
+  const places: Places = { roots: c.roots, one: { can: true, home: e.creatureHome, data: e.dataDir, env: join(c.root, 'creature.env') }, models: join(c.root, 'models'), accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections'), keys: join(c.root, 'creature-keys'), relay: join(c.root, 'relay') }
+  // as at a restart of the whole house: what waits is unpacked while nothing here is open
+  const again = async () => { await new Promise((r) => setTimeout(r, 200)); await web.close(); await moveIn(places, clock, () => {}); steward = here(); web = await page(web.port) }
+  const here = () => makeSteward({ move: { places, begin: () => void again(), spare: 1024 ** 2 }, binder: switches(), roots: c.roots, host: c.host, one, clock, owner: () => e.owner, models: { dir: join(c.root, 'models'), relayPort: 8091, lists: async () => [], ...o.models?.(join(c.root, 'models')) }, accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections') })
+  let steward = here()
   const dataOf = (id: number) => (id === 1 ? e.dataDir : pathsOf(c.roots, id).data)
   const now = clock(), lives = [...DEMO, ...MORE].slice(0, o.size ?? 3)
   for (const [i, s] of lives.entries()) {
@@ -112,15 +118,16 @@ export async function demo(o: { telegram?: { api?: string; every?: number }; out
     const home = join(id === 1 ? e.creatureHome : pathsOf(c.roots, id).home, 'home')
     mkdirSync(home, { recursive: true }); writeFileSync(join(home, 'notes.md'), `# ${s.goal}\n\n${s.note}\n`)
   }
-  const web = await startWeb({ port: o.port ?? 0, host: '127.0.0.1', passwordHash: hashPassword(DEMO_PASSWORD), clock, ...(o.telegram ? { telegram: o.telegram } : {}), ...(o.outside ? { outside: o.outside } : {}), ...(o.publicDir ? { publicDir: o.publicDir } : {}),
+  const page = (port: number) => startWeb({ port, host: '127.0.0.1', passwordHash: hashPassword(DEMO_PASSWORD), clock, ...(o.telegram ? { telegram: o.telegram } : {}), ...(o.outside ? { outside: o.outside } : {}), ...(o.publicDir ? { publicDir: o.publicDir } : {}),
     ...localWeb({ keeperData, creatureData: e.dataDir, socketPath: '/nonexistent', creatureUid: e.owner.uid, roots: c.roots, send: (cmd, creature) => steward.handle(creature === undefined ? cmd : { ...cmd, creature }) }) })
+  let web = await page(o.port ?? 0)
   if (lives.length > 1) {
     const chat = new Chat(join(keeperData, 'board', 'chat.db'), clock, peopleHere(c.roots, e.dataDir, true, clock))
     const room = chat.openRoom('Tide clock', lives.slice(0, 3).map((_, i) => i + 1))
     chat.say(room, { text: 'Please work on the tide clock together.' })
     chat.close()
   }
-  const none = { keeperData, base: `http://127.0.0.1:${web.port}`, web, dataOf, brain: () => { throw new Error('nobody lives there') }, close: () => web.close() }
+  const none = { keeperData, base: `http://127.0.0.1:${web.port}`, web, places, steward: () => steward, dataOf, brain: () => { throw new Error('nobody lives there') }, close: () => web.close() }
   if (!lives.length) return none
   const planned = await steward.handle({ do: 'settings', set: { schedule: PLAN }, creature: 1 })
   if (!planned.ok) throw new Error(planned.error)
@@ -131,7 +138,7 @@ export async function demo(o: { telegram?: { api?: string; every?: number }; out
   const db = new DatabaseSync(join(dataOf(lives.length), 'brain.db'))
   db.prepare("INSERT INTO messages (direction, text, at, read_at, source_wake) VALUES ('out', 'May I ask you something later?', ?, NULL, 4)").run(clock())
   db.close()
-  return { keeperData, base, web, dataOf, brain: (id, fn) => { const db = new DatabaseSync(join(dataOf(id), 'brain.db')); try { return fn(db) } finally { db.close() } }, close: () => web.close() }
+  return { keeperData, base, web, places, steward: () => steward, dataOf, brain: (id, fn) => { const db = new DatabaseSync(join(dataOf(id), 'brain.db')); try { return fn(db) } finally { db.close() } }, close: () => web.close() }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

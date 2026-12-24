@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { startRelay } from './relay.ts'
 import { keyReader, MODELS_DIR, readDesk } from './models.ts'
@@ -16,4 +17,8 @@ try { open() } catch (err) { console.error('what was spent cannot be opened, so 
 const spend = new Proxy({} as Spend, { get: (_t, name: keyof Spend) => open()[name] })
 const s = await startRelay({ dir: MODELS_DIR, port: Number(process.env.RELAY_PORT ?? 8091), host: process.env.RELAY_HOST ?? '0.0.0.0', keyOf: keyReader(MODELS_DIR), connections: CONNECTIONS_DIR, asks: join(dirname(FILE), 'asks.db'), uses: join(dirname(FILE), 'uses.db'), spend })
 console.log(`relay listening on ${s.port}`)
+// when a house moves in, its counts take the place of these: they are read by a new start, which whoever runs this sees to
+const which = () => { try { return statSync(FILE).ino } catch { return null } }
+const first = which()
+setInterval(() => { const now = which(); if (first !== null && now !== null && now !== first) { console.log('the counts were replaced; starting again'); process.exit(1) } }, 5_000)
 process.on('SIGTERM', () => { void s.close().then(() => { count?.close(); process.exit(0) }) })
