@@ -16,7 +16,7 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "start": "electron .",
-    "test:app": "node --test test/app.it.ts test/browser.it.ts",
+    "test:app": "node --test --test-concurrency=1 test/app.it.ts test/browser.it.ts",
     "icons": "node scripts/icons.ts",
     "pack": "electron-builder --publish never",
     "test:packed": "node --test test/packed.it.ts",
