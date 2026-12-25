@@ -195,6 +195,44 @@ test('a genome goes away as a file, and comes back in as one', async ({ page }) 
   expect(wrong).toEqual([])
 })
 
+test('a creature goes into another AI tool as a file, without what stays here', async ({ page }) => {
+  const wrong = await enter(page, '#/c/2/genome/give')
+  await page.getByRole('link', { name: 'Other tools' }).click()
+  const file = page.getByRole('region', { name: 'What is in the file' }), tool = (name: string | RegExp) => page.getByRole('button', { name })
+  const saved = async () => { const [d] = await Promise.all([page.waitForEvent('download'), tool(/^Save /).click()]); return { name: d.suggestedFilename(), bytes: readFileSync(await d.path()) } }
+  await expect(page.getByRole('heading', { name: 'Use Moss in another tool' })).toBeVisible()
+  await expect(tool('Save the file')).toBeDisabled()
+  await tool('Claude Code').click()
+  await expect(page.getByText('~/.claude/agents/moss.md')).toBeVisible()
+  await tool('One project').click()
+  await expect(page.getByText('.claude/agents/moss.md', { exact: true })).toBeVisible()
+  await page.getByLabel('What is it for?').fill('Knows the "garden" notes.')
+  await expect(file).toContainText('description: "Knows the \\"garden\\" notes."')
+  await page.getByRole('checkbox', { name: 'Voice' }).focus()
+  await page.keyboard.press('Space')
+  await expect(file.locator('.off')).toContainText('Names what it is not sure of.')
+  const md = await saved(), text = md.bytes.toString()
+  expect(md.name).toBe('moss.md')
+  expect(text).toMatch(/^---\nname: moss\ndescription: "Knows the \\"garden\\" notes\."\n# From Evoflock, \d{4}-\d\d-\d\d\n---\nYou are Moss\./)
+  expect(text).toContain('- Two notes that disagree are both useful.')
+  for (const no of ['not sure of', 'short lists', 'beans from last spring', 'Alba']) expect(text, no).not.toContain(no)
+  // what was typed and the tool stay in this browser
+  await page.reload(); await page.locator('.tl').waitFor()
+  await expect(tool('Claude Code')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByLabel('What is it for?')).toHaveValue('Knows the "garden" notes.')
+  await tool('Codex').click()
+  expect((await saved()).bytes.toString()).toContain('developer_instructions = """\nYou are Moss.')
+  await tool('OpenClaw').click()
+  await expect(tool('One project')).toHaveCount(0)
+  await expect(page.getByText('openclaw agents add moss --workspace ~/.openclaw/workspace-moss')).toBeVisible()
+  const zip = await saved()
+  expect([zip.name, zip.bytes.subarray(0, 2).toString()]).toEqual(['moss.zip', 'PK'])
+  for (const g of ['Who it is', 'Nature', 'Voice', /^Beliefs/, /^Can do/]) await page.getByRole('checkbox', { name: g }).uncheck({ force: true })
+  await expect(page.getByText('Pick at least one.')).toBeVisible()
+  await expect(tool('Save the file')).toBeDisabled()
+  expect(wrong).toEqual([])
+})
+
 test('its body: the days before, what could be, and no to a change', async ({ page }) => {
   const wrong = await enter(page, '#/c/2/body')
   await expect(page.getByText('Like a stone, with two feelers.')).toBeVisible()
@@ -300,7 +338,7 @@ test('on a phone the line stands upright, and a moment opens where it stands', a
   expect(await page.locator('.vs-up > li').count()).toBeGreaterThan(n)
 })
 
-const PAGES = ['versions', 'compare', 'genome', 'genome/memories', 'genome/give', 'genome/bring', 'body', 'checkup']
+const PAGES = ['versions', 'compare', 'genome', 'genome/memories', 'genome/give', 'genome/tools', 'genome/bring', 'body', 'checkup']
 for (const theme of ['dark', 'light']) {
   test(`nothing runs sideways, is too small or too pale: ${theme}`, async ({ page }) => {
     test.setTimeout(120_000)
