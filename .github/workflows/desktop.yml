@@ -200,8 +200,8 @@ jobs:
           APP: dist/mac/Evoflock.app/Contents/MacOS/Evoflock
           SHOTS: shots
           HOUSE: linux
-          # two of them run at the end, and GitHub loses a Mac that has nothing left for itself
-          EVOFLOCK_LINUX: small
+          # a second one beside it, which this Mac often does not survive: only when the workflow is started by hand
+          PLACE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:

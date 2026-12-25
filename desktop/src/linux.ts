@@ -21,14 +21,12 @@ export const fitsLinux = (platform: NodeJS.Platform, arch: string, release: stri
   platform === 'darwin' && arch in LIMA.sha256 && Number.parseInt(release) >= 22 && memory >= 7.5 * GB
 
 /** Its settings, in YAML's JSON. Only the two ports of the house lead out of it, and no folder of the Mac leads in. */
-export function limaYaml(k: Forwarded, pc: { cpus: number; memory: number; env?: Record<string, string | undefined> }): string {
-  // for tests on a small Mac, which two of them would otherwise use up
-  const less = pc.env?.EVOFLOCK_LINUX === 'small'
+export function limaYaml(k: Forwarded, pc: { cpus: number; memory: number }): string {
   return JSON.stringify({
     // the image alone: template:debian-13 also brings the Mac's home folder in, which an empty list here does not undo
-    base: 'template:_images/debian-13', vmType: 'vz', cpus: less ? 1 : Math.max(2, Math.min(4, Math.floor(pc.cpus / 2))),
+    base: 'template:_images/debian-13', vmType: 'vz', cpus: Math.max(2, Math.min(4, Math.floor(pc.cpus / 2))),
     // a quarter of the Mac's, from 3 to 8 GB
-    memory: `${less ? 2 : Math.max(3, Math.min(8, Math.floor(pc.memory / GB / 4)))}GiB`, disk: '60GiB', mounts: [],
+    memory: `${Math.max(3, Math.min(8, Math.floor(pc.memory / GB / 4)))}GiB`, disk: '60GiB', mounts: [],
     containerd: { system: false, user: false }, ssh: { loadDotSSHPubKeys: false, forwardAgent: false }, portForwards: forwards(k),
   }, null, 2)
 }
