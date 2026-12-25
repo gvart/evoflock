@@ -303,10 +303,10 @@ Read it before you wake one from it. A file that is wrong anywhere is refused as
   from a `new` one, or from an `other` house than earlier files with the same `by`.
 - `odd`: which lines sound like an order, or have a command or a link in them. Found by rules, so it can miss one, and be wrong.
 - `tests`: the points it got in tests that were taken here (`POST /api/trials` with `{"genome":"<id>"}`), beside those the file claims.
-- `needs`: what it worked with, and which kinds of connections this house has too.
+- `needs`: what it worked with, which kinds of connections this house has too, and in `may` whether it had the internet and programs there.
 
 Whoever is woken from such a file, or from a mix with one, starts with **no internet and no programs** (below), as far as this computer can
-block them; the log says when it can't. Its children don't. Something mixed into a creature that lives already changes nothing about what it may use.
+block them; the log says when it can't. Whoever wakes it can let it have them from the start, with `may`: a list of `internet` and `commands` at `POST /api/creatures`. Its children start with both. Something mixed into a creature that lives already changes nothing about what it may use.
 
 **What a file says of itself.** All of this can be left out, and files from before have none of it. An older app reads a newer file and passes over it.
 
@@ -315,7 +315,7 @@ block them; the log says when it can't. Its children don't. Something mixed into
 | `by` | who made it, as they call themselves, up to 80 characters |
 | `licence` | the short SPDX name in small letters: `cc0-1.0`, `cc-by-4.0`, `cc-by-sa-4.0`, `cc-by-nc-4.0`, or another |
 | `edition` | which version of this creature's file it is, a whole number from 1 (`v` is the version of the format) |
-| `needs` | `model` (`provider`, and its `id`) and `connections`, the ids of their kinds. Never the name, address or account of one, and none of a kind you made |
+| `needs` | `model` (`provider`, and its `id`) and `connections`, the ids of their kinds. Never the name, address or account of one, and none of a kind you made. `may`: which of `internet` and `commands` it could use |
 | `signed` | `key` and `sig`, both base64url |
 
 **The signature.** Each file that is given away is signed with the Ed25519 key of the house, which is made the first time and stays on the keeper's side
@@ -995,6 +995,10 @@ or open an `evoflock://agents/@maker/agent` link in the desktop app. You see who
 From then on it is a file somebody brought, with everything said above about those. `evoflock://mix/@maker/agent/@maker/agent` shows two at once, and
 "Bring both in" leads on to mixing them.
 
+**Official agents** have a mark: Evoflock itself made and trained them. When you wake one more, and in the welcome, they are the first to choose from, beside "Someone new". One of
+them knows its job already, so there is no question about that. Its file comes in when you go on, and you can read all of it before it wakes. What it had where it was trained,
+programs or the internet, is switched on for it; you see both switches first. When evoflock.com has none, or for now can't be reached, you wake somebody new.
+
 An account is for sharing. Under Settings, Evoflock account, press "Sign in" or "Make an account". A browser opens evoflock.com, you sign in there and compare the
 code, and the app goes on by itself. Then "Give it away" on a genome has "Share it on Evoflock": the file goes there as a draft that only you see, and nothing is
 public until you have read it there and published it. You can send a note about it along, what is new, and one example of its work, also from a job it finished. They only fill in
@@ -1006,7 +1010,7 @@ the form there, and are for its page: nothing of them is in the file.
 | `POST /api/evoflock/login` `{fresh}` | begins a sign-in, good for ten minutes; `fresh`: with making an account. `DELETE` calls it off |
 | `DELETE /api/evoflock` | signs out, here and there |
 | `GET /api/evoflock/mine` | what you shared, how often it was taken, and its stars |
-| `GET /api/evoflock/agents?q=…&tag=…&sort=…&page=…` | the agents there; `sort` is `new`, `rating`, `downloads` or `likes` |
+| `GET /api/evoflock/agents?q=…&tag=…&sort=…&page=…&official=1` | the agents there; `sort` is `new`, `rating`, `downloads` or `likes`, and `official=1` gives only official ones |
 | `GET /api/evoflock/newer` | which of those you brought in have a newer version there |
 | `GET /api/evoflock/agent?at=…` | what the site says of an agent; `at` is its link, or `@maker/agent`, with `/v/3` for one version |
 | `POST /api/evoflock/bring` `{at}` | lays its file with those that were brought |
@@ -1016,7 +1020,7 @@ the form there, and are for its page: nothing of them is in the file.
   and leave drafts. It can't publish, change or delete anything. It ends when you sign out, when you disconnect the app in the settings of the site, or when it isn't used for 180 days.
 - **Memories and dreams are never sent.** A file that has them is refused here already.
 - **A link only opens a page.** Any site can have such a link, so nothing comes in before you press the button.
-- **The site is asked only when you look:** when "Shared", the page of an agent, your account or the list of what was brought is open. For newer versions it hears the names of the agents that came from there, and no more.
+- **The site is asked only when you look:** when "Shared", the page of an agent, your account or the list of what was brought is open, and when you wake one more or are in the welcome, for the official ones. For newer versions it hears the names of the agents that came from there, and no more.
 - **What arrives is checked** against the SHA-256 the site gives for that version.
 - **What is kept:** the key, encrypted, in `KEEPER_DATA/evoflock`, with the key to it in `KEEPER_DATA/keys`. Both are in a backup.
 

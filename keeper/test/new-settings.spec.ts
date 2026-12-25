@@ -328,6 +328,7 @@ test('environments: each has your name for it and a limit, new ones start where 
   const kept = (await read(page, '/environments')).environments[0]
   expect([kept.name, kept.most, kept.lives, kept.full, kept.default]).toEqual(['Desk', 3, 3, true, true])
   // waking one more: the full one can't be chosen and says why
+  await page.route('**/api/evoflock/agents?official=1*', (r) => r.fulfill({ json: { ok: true, agents: [], total: 0, more: false, page: 1, tags: [] } }))
   await page.goto(`${house.base}/#/birth/4`)
   const desk = page.getByRole('radio', { name: /^Desk/ }).first()
   await expect(page.getByText('Full: you set that at most 3 live there.').first()).toBeVisible()

@@ -275,6 +275,23 @@ test('whoever is woken from a file that was brought starts without the internet 
   assert.equal(boundOf(w.models, 2), null)
 })
 
+test('someone from a file may do from the start what the person who wakes it says, and nobody else is asked that', async (t) => {
+  const w = await world(t), birth = { do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' }
+  const file = { format: 'evoflock-genome', v: 1, name: 'Stranger', made: 1, day: 1, generation: 1, needs: { may: ['commands'] }, genes: { beliefs: [{ text: 'Rain is good.', strength: 0.5, valence: 0 }] } }
+  const { card } = await w.s.handle({ do: 'genome-add', genome: file }), from = { genome: card!.id }
+  // what the file says it had changes nothing by itself
+  for (const [may, off] of [[undefined, ['internet', 'commands']], [[], ['internet', 'commands']], [['commands'], ['internet']], [['internet'], ['commands']]] as const) {
+    const r = await w.s.handle({ ...birth, from, ...(may ? { may } : {}) })
+    assert.ok(r.ok, r.error)
+    await helper.lastBirth
+    assert.deepEqual(boundOf(w.models, r.creatureId!)!.off, off)
+  }
+  const free = await w.s.handle({ ...birth, from, may: ['internet', 'commands'] })
+  await helper.lastBirth
+  assert.equal(boundOf(w.models, free.creatureId!), null)
+  for (const bad of [{ from, may: 'internet' }, { from, may: ['root'] }, { may: ['internet'] }]) assert.equal((await w.s.handle({ ...birth, ...bad })).status, 400, JSON.stringify(bad))
+})
+
 test('where a computer can do neither, someone from a file is born all the same', async (t) => {
   const w = await world(t, { canWall: false })
   w.made.broken = true

@@ -7,8 +7,10 @@ let house: Demo
 test.beforeEach(async () => { house = await demo({ size: 1 }) })
 test.afterEach(async () => { await house.close() })
 
-async function enter(page: Page, hash = '#/birth', o: { theme?: string; width?: number; height?: number } = {}): Promise<string[]> {
+async function enter(page: Page, hash = '#/birth', o: { theme?: string; width?: number; height?: number; site?: boolean } = {}): Promise<string[]> {
   const wrong: string[] = []
+  // evoflock.com itself is not asked: it has no official agents here, unless a test says so
+  if (!o.site) await page.route('**/api/evoflock/agents?official=1*', (r) => r.fulfill({ json: { ok: true, agents: [], total: 0, more: false, page: 1, tags: [] } }))
   await page.setViewportSize({ width: o.width ?? 1440, height: o.height ?? 900 })
   await page.addInitScript((t) => { localStorage.setItem('size', 'team'); localStorage.setItem('theme', t) }, o.theme ?? 'dark')
   await page.goto(`${house.base}/${hash}`)

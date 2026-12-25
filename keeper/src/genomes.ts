@@ -26,7 +26,7 @@ type Kept = { at: number; genome: Genome; /** whose key had signed it when it wa
 export type Signer = { key: string; is: 'here' | 'before' | 'new' | 'other' }
 export type Shown = Card & { id: string; /** when it was brought */ at: number; signer: Signer | null; /** how many lines should be looked at twice */ odd: number; from?: Origin }
 /** What this house finds out about a file: beside it, as the file itself is only what somebody says. */
-export type Checked = { signer: Signer | null; odd: OddLine[]; /** its tests, taken again here */ tests: Tested[]; /** null: not known */ needs: { model?: Needs['model']; connections: { kind: string; name: string; here: boolean }[] } | null }
+export type Checked = { signer: Signer | null; odd: OddLine[]; /** its tests, taken again here */ tests: Tested[]; /** null: not known */ needs: { model?: Needs['model']; connections: { kind: string; name: string; here: boolean }[]; may?: Needs['may'] } | null }
 
 const idsIn = (keeperData: string) => (existsSync(dirOf(keeperData)) ? readdirSync(dirOf(keeperData)).filter((f) => f.endsWith('.json') && ID.test(f.slice(0, -5))).map((f) => f.slice(0, -5)) : [])
 function read(keeperData: string, id: string): Kept { return JSON.parse(readFileSync(fileOf(keeperData, id), 'utf8')) as Kept }
