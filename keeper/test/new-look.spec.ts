@@ -21,7 +21,7 @@ async function enter(page: Page, hash = '#/', o: { size?: string; theme?: string
 }
 const settled = (page: Page) => expect(page.locator('#page > .body')).toHaveCount(1)
 const sideways = (page: Page) => page.evaluate(() => [document.documentElement, document.querySelector('#page > .body')!].some((e) => e.scrollWidth > e.clientWidth))
-const entries = (page: Page) => page.getByRole('navigation', { name: 'Main' }).getByRole('link').allInnerTexts().then((t) => t.map((x) => x.replace(/,?\s*(\d+ new|something to check)$/, '').trim()))
+const entries = (page: Page) => page.getByRole('navigation', { name: 'Main' }).getByRole('link').allInnerTexts().then((t) => t.map((x) => x.replace(/[\s,]*(\d+\s+(new|waiting)|something to check)$/, '').trim()))
 
 test('a wrong password says so, the right one opens the creature that lives here', async ({ page }) => {
   await page.goto(`${house.base}/new`)
@@ -49,17 +49,32 @@ for (const colorScheme of ['light', 'dark'] as const) test(`dark until another l
   await expect(look).toHaveAttribute('data-theme', colorScheme)
 })
 
-test('the menu has what each size needs, and no more', async ({ page }) => {
+test('the menu has the same places in every size, and with one it begins with that one', async ({ page }) => {
   await enter(page, '#/c/1', { size: 'one' })
-  expect(await entries(page)).toEqual(['Alba', 'Story', 'Mind', 'Jobs', 'Whiteboards', 'Settings'])
-  for (const [size, want] of [['team', ['Alba', 'Story', 'Mind', 'Versions', 'Jobs', 'Team', 'Train', 'Talk', 'Whiteboards', 'Settings']], ['lab', ['Everyone', 'Alba', 'Story', 'Mind', 'Versions', 'Jobs', 'Lab', 'Talk', 'Whiteboards', 'Settings']]] as const) {
+  const places = ['Inbox', 'Work', 'Talk', 'Whiteboards', 'Lab', 'Settings'], own = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link')
+  expect(await entries(page)).toEqual(['Alba', ...places])
+  for (const size of ['team', 'lab']) {
     await page.evaluate((s) => import('/lib/look.js' as string).then((m) => m.setSize(s)), size)
-    await expect.poll(() => entries(page)).toEqual([...want])
+    await expect.poll(() => entries(page)).toEqual(['Agents', ...places])
   }
-  // with many, one creature's pages are there only while you look at it
-  await page.getByRole('link', { name: 'Lab' }).click()
-  // the lab asks the house first, and the old page stays until its answer is there
-  await expect.poll(() => entries(page)).toEqual(['Everyone', 'Jobs', 'Lab', 'Talk', 'Whiteboards', 'Settings'])
+  // the pages of one agent are under its name, while you look at it
+  expect(await own.allInnerTexts()).toEqual(['Now', 'Story', 'Mind', 'Versions', 'Settings'])
+  await own.filter({ hasText: 'Mind' }).click()
+  await expect(page).toHaveURL(/#\/c\/1\/mind$/)
+  await expect(own.filter({ hasText: 'Mind' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Agents' })).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('link', { name: 'Lab', exact: true }).click()
+  await expect(own).toHaveCount(0)
+})
+
+test('on a phone there are five places, and the rest is under More', async ({ page }) => {
+  await enter(page, '#/c/1/story', { size: 'team', width: 320, height: 700 })
+  expect(await page.getByRole('navigation', { name: 'Main' }).getByRole('link').locator('.el').allInnerTexts()).toEqual(['Agents', 'Inbox', 'Work', 'Talk', 'More'])
+  await expect(page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link', { name: 'Story' })).toHaveAttribute('aria-current', 'page')
+  expect(await sideways(page)).toBe(false)
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'More' }).click()
+  await page.getByRole('link', { name: /^Lab/ }).click()
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'More' })).toHaveAttribute('aria-current', 'page')
 })
 
 test('where nobody lived yet the welcome opens, and after it the birth', async ({ page }) => {
@@ -87,7 +102,7 @@ test('a page opens under its address, back goes back, and an address of nothing 
   await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
   await page.getByRole('link', { name: /^Moss/ }).click()
   await expect(page.getByRole('heading', { name: /^Moss/ })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Moss' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Pages of Moss' })).toBeVisible()
   await page.evaluate(() => { location.hash = '#/nowhere' })
   await expect(page.getByRole('heading', { name: 'There is no such page' })).toBeVisible()
   await page.evaluate(() => { location.hash = '#/c/77' })
@@ -99,7 +114,7 @@ test('addresses of before lead to the page that took their place', async ({ page
   await enter(page, '#/c/2/talk')
   await expect(page).toHaveURL(/#\/talk\/\d+$/)
   await expect(page.getByRole('heading', { name: 'Moss' }).first()).toBeVisible()
-  for (const [was, now] of [['#/all', '#/everyone'], ['#/c/2/now', '#/c/2'], ['#/story/3', '#/c/2/story'], ['#/c/1/settings', '#/c/1/limits'], ['#/settings', '#/app'], ['#/society/boards', '#/everyone'], ['#/nursery', '#/birth']] as const) {
+  for (const [was, now] of [['#/all', '#/agents'], ['#/everyone/list', '#/agents/list'], ['#/morning/asks', '#/inbox/asks'], ['#/c/2/now', '#/c/2'], ['#/story/3', '#/c/2/story'], ['#/c/1/settings', '#/c/1/limits'], ['#/settings', '#/app'], ['#/society/boards', '#/agents'], ['#/nursery', '#/birth']] as const) {
     await page.evaluate((h) => { location.hash = h }, was)
     await expect.poll(() => new URL(page.url()).hash, was).toBe(now)
     await settled(page)

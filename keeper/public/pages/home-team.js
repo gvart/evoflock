@@ -54,7 +54,7 @@ function planned(cx, t) {
 /** What needs you, answered where it stands. `rows`: those to show. */
 export function needsList(cx, rows, { most = 4, name = true } = {}) {
   const all = rows.flatMap((r) => r.items)
-  return html`<ul class="hnl">${all.slice(0, most).map((it) => html`<li key=${it.key}><p>${name ? html`<b>${it.name}</b> ` : ''}<span class=${it.tone}>${it.short}</span></p><p class="hnt">${it.text}</p><div class="tg">${answerButtons(cx, it)}</div></li>`)}</ul>${all.length > most ? html`<a class="tx" href=${cx.href('morning')}>${all.length - most} more</a>` : ''}`
+  return html`<ul class="hnl">${all.slice(0, most).map((it) => html`<li key=${it.key}><p>${name ? html`<b>${it.name}</b> ` : ''}<span class=${it.tone}>${it.short}</span></p><p class="hnt">${it.text}</p><div class="tg">${answerButtons(cx, it)}</div></li>`)}</ul>${all.length > most ? html`<a class="tx" href=${cx.href('inbox')}>${all.length - most} more</a>` : ''}`
 }
 
 /** The columns beside the creature. `rows`: what waits and is not already at the top of the page. */

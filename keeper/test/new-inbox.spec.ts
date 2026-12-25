@@ -8,13 +8,13 @@ test.afterAll(async () => { await house.close() })
 
 test('each thing that waits has its own line and button; the filter shows one kind', async ({ page }) => {
   await change(page, '/needs', NEEDS)
-  const wrong = await enter(page, house.base, '#/morning', { size: 'lab' })
+  const wrong = await enter(page, house.base, '#/inbox', { size: 'lab' })
   await expect(page.getByRole('heading', { name: '3 of 3 need you' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Sign in again, Moss' })).toHaveAttribute('href', '#/models')
   await expect(page.getByRole('link', { name: 'Look, Alba' })).toHaveAttribute('href', '#/c/1/said')
   await expect(page.getByRole('button', { name: 'It’s done, A bird house' })).toBeVisible()
   await page.getByRole('link', { name: /^Your answer/ }).click()
-  await expect(page).toHaveURL(/#\/morning\/asks$/)
+  await expect(page).toHaveURL(/#\/inbox\/asks$/)
   await expect(page.getByRole('button', { name: 'Yes, Moss' })).toBeVisible()
   await expect(page.getByText('A port stayed open')).toBeHidden()
   expect(wrong).toEqual([])
@@ -25,7 +25,7 @@ test('a yes goes to the server once, and the numbers fall with its answer', asyn
   const sent: unknown[] = []
   await change(page, '/needs', () => needs)
   await page.route('**/api/needs/p7', async (r) => { sent.push(r.request().postDataJSON()); needs = NEEDS(); needs.creatures = needs.creatures.slice(1); needs.count = 2; await r.fulfill({ json: { ok: true, needs } }) })
-  await enter(page, house.base, '#/morning', { size: 'lab' })
+  await enter(page, house.base, '#/inbox', { size: 'lab' })
   await page.getByRole('button', { name: 'Yes, Moss' }).click()
   await expect(page.getByRole('heading', { name: '2 of 3 need you' })).toBeVisible()
   await expect(page.getByRole('status').getByText('You said yes to Moss.')).toBeVisible()
@@ -37,7 +37,7 @@ test('a question is answered with one of its choices or in your own words; a ref
   const sent: unknown[] = []
   await change(page, '/needs', NEEDS)
   await page.route('**/api/needs/j9', async (r) => { sent.push(r.request().postDataJSON()); await r.fulfill({ status: 409, json: { ok: false, error: 'It was answered already.', needs: NEEDS() } }) })
-  await enter(page, house.base, '#/morning', { size: 'lab' })
+  await enter(page, house.base, '#/inbox', { size: 'lab' })
   await page.locator('li').filter({ hasText: 'A lamp or a book?' }).getByRole('button', { name: 'Answer, Moss' }).click()
   const box = page.getByRole('dialog')
   await expect(box.getByRole('button', { name: 'A lamp' })).toBeVisible()
@@ -54,7 +54,7 @@ test('what one wrote can be put aside; from a host that knows no such thing it c
   const sent: unknown[] = []
   await change(page, '/needs', () => needs)
   await page.route('**/api/needs/w3-7', async (r) => { sent.push(r.request().postDataJSON()); needs = NEEDS(); needs.creatures = needs.creatures.slice(0, 2); needs.count = 2; await r.fulfill({ json: { ok: true, needs } }) })
-  await enter(page, house.base, '#/morning', { size: 'lab' })
+  await enter(page, house.base, '#/inbox', { size: 'lab' })
   await expect(page.getByRole('button', { name: 'Answer, Pip' })).toBeVisible()
   await page.getByRole('button', { name: 'Put aside, Pip' }).click()
   await expect(page.getByText('You put aside what Pip wrote.').first()).toBeVisible()
@@ -67,7 +67,7 @@ test('what one wrote can be put aside; from a host that knows no such thing it c
 })
 
 test('something real: a step of yours in a project is handed in from here', async ({ page }) => {
-  await enter(page, house.base, '#/morning', { size: 'lab' })
+  await enter(page, house.base, '#/inbox', { size: 'lab' })
   const made = await page.evaluate(async () => {
     const post = (p: string, b: object) => fetch(`/api${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json())
     const p = (await post('/team-projects', { name: 'A bird house', about: 'Build a bird house.', team: [1, 2], steps: [{ title: 'Buy the wood', about: 'Two boards.', who: null }, { title: 'Draw it', about: 'On paper.', who: 1 }] })).project
@@ -84,7 +84,7 @@ test('something real: a step of yours in a project is handed in from here', asyn
 
 test('ticked ones are paused together, with Undo', async ({ page }) => {
   await change(page, '/needs', NEEDS)
-  await enter(page, house.base, '#/morning', { size: 'lab' })
+  await enter(page, house.base, '#/inbox', { size: 'lab' })
   await page.getByLabel('Tick Alba').check()
   await page.getByLabel('Tick Pip').check()
   await expect(page.getByText('2 ticked')).toBeVisible()
@@ -96,7 +96,7 @@ test('ticked ones are paused together, with Undo', async ({ page }) => {
 
 test('nobody is called fine while something could not be looked at', async ({ page }) => {
   await change(page, '/needs', () => ({ ...NEEDS(), creatures: [], others: [], count: 0, unseen: [{ what: 'jobs', why: 'unreadable' }] }))
-  await enter(page, house.base, '#/morning', { size: 'lab' })
+  await enter(page, house.base, '#/inbox', { size: 'lab' })
   await expect(page.getByRole('heading', { name: 'Nobody asked for you' }).first()).toBeVisible()
   await expect(page.getByText('Can’t be asked just now: jobs').first()).toBeVisible()
   await expect(page.getByText(/are fine/)).toHaveCount(0)
@@ -104,7 +104,7 @@ test('nobody is called fine while something could not be looked at', async ({ pa
 
 for (const theme of ['dark', 'light']) test(`it fits every width and can be read, ${theme}`, async ({ page }) => {
   await change(page, '/needs', NEEDS)
-  await enter(page, house.base, '#/morning', { size: 'lab', theme })
+  await enter(page, house.base, '#/inbox', { size: 'lab', theme })
   expect(await unreadable(page)).toEqual([])
   await fits(page)
 })

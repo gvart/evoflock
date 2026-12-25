@@ -40,7 +40,7 @@ function stop(cx) {
 // ---- the four questions
 function knows(cx) {
   const list = cx.data.minds, rest = living().length - list.length
-  return html`<section><h2 class="h2">What they know about you</h2>${list.map(({ c, n }) => row(c.id, html`<span class="sfw">${creature(c, 26, { awake: true })}<span>${nameOf(c)} ${n === null ? 'can’t be asked now' : n === 1 ? 'remembers one thing' : `remembers ${n} things`}</span></span>`, '', go(cx.href('memories', { c: c.id }), 'Read them', nameOf(c))))}${rest > 0 ? row('rest', `And ${rest} more`, 'Each has a mind of its own.', go(cx.href('everyone'), 'See everyone')) : ''}${list.length ? '' : row('none', 'Nobody lives here yet', '')}<p class="asn">What you tell one can be among its memories. You can read each of them, and delete it.</p></section>`
+  return html`<section><h2 class="h2">What they know about you</h2>${list.map(({ c, n }) => row(c.id, html`<span class="sfw">${creature(c, 26, { awake: true })}<span>${nameOf(c)} ${n === null ? 'can’t be asked now' : n === 1 ? 'remembers one thing' : `remembers ${n} things`}</span></span>`, '', go(cx.href('memories', { c: c.id }), 'Read them', nameOf(c))))}${rest > 0 ? row('rest', `And ${rest} more`, 'Each has a mind of its own.', go(cx.href('agents'), 'See everyone')) : ''}${list.length ? '' : row('none', 'Nobody lives here yet', '')}<p class="asn">What you tell one can be among its memories. You can read each of them, and delete it.</p></section>`
 }
 function reads(cx) {
   const { models } = cx.data, used = (models ?? []).filter((m) => m.usedBy.length)

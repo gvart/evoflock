@@ -52,7 +52,7 @@ export function deeds(w) {
   return out.map((d) => ({ now, ...d, wake: w.id }))
 }
 /** Where a reason of /needs is seen to. */
-export const reasonTo = (r, id, href) => ({ asks: href('morning', { sub: 'asks' }), odd: href('said', { c: id }), wrote: null, failed: r.what === 'login' ? href('models') : href('limits', { c: id }), spends: href('limits', { c: id }) })[r.kind]
+export const reasonTo = (r, id, href) => ({ asks: href('inbox', { sub: 'asks' }), odd: href('said', { c: id }), wrote: null, failed: r.what === 'login' ? href('models') : href('limits', { c: id }), spends: href('limits', { c: id }) })[r.kind]
 /** "rests until 18:20" */
 export function hereNow(c, s) {
   if (s.is === 'awake') return c.lastWakeAt ? `awake since ${clock(c.lastWakeAt)}` : 'awake'

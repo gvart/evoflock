@@ -11,7 +11,6 @@
 .szc[aria-pressed=true] .szk { background: rgb(127, 216, 255); box-shadow: none }
 .szi { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 24px 56px; padding-top: 10px }
 .szi .lab { margin-bottom: 8px } .szi li { padding: 3px 0; color: var(--t2) }
-.szm { display: flex; flex-wrap: wrap; gap: 6px } .szm > span { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 12px; background: var(--raised); font-size: 15px; font-weight: 600 } .szm > .zn { background: var(--acc-bg); color: var(--acc) }
 .sze { gap: 10px 18px } .sze p { flex: 1; min-width: 220px }
 .m .szg { grid-template-columns: minmax(0, 1fr); gap: 12px }
 .m .szc { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 14px; align-items: center; padding: 8px 48px 8px 8px } .m .szt { padding: 0 } .m .szt b { font-size: 18px } .m .szk { right: 14px; top: 14px }

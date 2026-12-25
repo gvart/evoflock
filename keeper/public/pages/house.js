@@ -1,4 +1,4 @@
-// The house on the phone: everything that is not one creature's own, with what is known of it now.
+// More, on the phone: every place that has no tab of its own, with what is known of it now.
 import { get } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { chosen, house, living, nameOf } from '../lib/house.js'
@@ -26,11 +26,11 @@ export default {
     const awake = !up.length ? 'Everyone rests' : up.length === 1 ? `${nameOf(up[0])} is awake` : up.length === 2 ? `${nameOf(up[0])} and ${nameOf(up[1])} are awake` : `${up.length} are awake`
     const train = d.runs?.find((r) => r.kind === 'train' && r.state === 'running'), broken = (d.models ?? []).filter((m) => m.warning || m.test?.answered === false).length, wrong = (d.connections ?? []).filter((c) => c.test?.ok === false).length
     const lamp = (n) => html`<span class="hsw">${icon('warn', 16, 2.2)}${n}<span class="vh"> to check</span></span>`
-    return html`${band({ title: 'The house', line })}<div class="mainx hsp"><nav aria-label="The house">
-${row(cx.href('everyone'), 'Everyone', house.needs ? `${all.length} agents. ${needsHead(house.needs)}` : `${all.length} agents`, '', '3')}
+    return html`${band({ title: 'More', line })}<div class="mainx hsp"><nav aria-label="More">
+${row(cx.href('whiteboards'), 'Whiteboards', 'Where you work on something together')}
+${row(cx.href('lab'), 'Lab', 'Breed, test, train, try things out')}
+${row(cx.href('train'), 'Train', train ? `${train.title}, now` : 'Practise, and see who gets better')}
 ${row(cx.href('team'), 'Team', awake, html`<span class="hsf">${all.slice(0, 3).map((c) => creature(c, 26))}</span>`, '23')}
-${row(cx.href('train'), 'Train', train ? `${train.title}, now` : 'Practise, and see who gets better', '', '2')}
-${row(cx.href('lab'), 'Lab', 'Breed, test, train, try things out', '', '3')}
 ${row(cx.href('boards'), 'Boards', 'Where they write to each other', d.posts ? html`<span class="hsn">${d.posts} new</span>` : '', '23')}
 <h2 class="lab">Settings</h2>
 ${me ? row(cx.href('day', { c: me.id }), `${nameOf(me)}’s day`, 'When it sleeps and works') : ''}

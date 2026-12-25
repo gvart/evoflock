@@ -9,14 +9,14 @@ const phone = { width: 390, height: 844 }
 
 test('the house has what its size needs, and each row leads somewhere', async ({ page }) => {
   const wrong = await enter(page, house.base, '#/house', { ...phone, size: 'team' })
-  const rows = page.getByRole('navigation', { name: 'The house' }).getByRole('link')
+  const rows = page.getByRole('navigation', { name: 'More' }).getByRole('link')
   const names = () => rows.locator('b').allInnerTexts()
   await expect(page.getByText(/^Three agents on this computer\./)).toBeVisible()
-  await expect.poll(names).toEqual(['Team', 'Train', 'Boards', 'Alba’s day', 'Models', 'Connections', 'Environments', 'Size', 'This app', 'Safety and privacy', 'Costs'])
+  await expect.poll(names).toEqual(['Whiteboards', 'Lab', 'Train', 'Team', 'Boards', 'Alba’s day', 'Models', 'Connections', 'Environments', 'Size', 'This app', 'Safety and privacy', 'Costs'])
   await page.evaluate(() => import('/lib/look.js' as string).then((m) => m.setSize('lab')))
-  await expect.poll(async () => (await names()).slice(0, 4)).toEqual(['Everyone', 'Team', 'Lab', 'Boards'])
+  await expect.poll(async () => (await names()).slice(0, 4)).toEqual(['Whiteboards', 'Lab', 'Train', 'Team'])
   await page.evaluate(() => import('/lib/look.js' as string).then((m) => m.setSize('one')))
-  await expect.poll(async () => (await names())[0]).toBe('Alba’s day')
+  await expect.poll(async () => (await names()).slice(0, 4)).toEqual(['Whiteboards', 'Lab', 'Train', 'Alba’s day'])
   await rows.filter({ hasText: 'Environments' }).click()
   await expect(page).toHaveURL(/#\/computers$/)
   expect(wrong).toEqual([])

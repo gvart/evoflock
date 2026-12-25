@@ -20,10 +20,10 @@ test('the crowd says who needs you, and a press opens a card with its question',
   await change(page, '/needs', needs)
   const sent: unknown[] = []
   await page.route('**/api/needs/p7', async (r) => { sent.push(r.request().postDataJSON()); const n = needs(); n.creatures = n.creatures.slice(1); n.count = 2; await r.fulfill({ json: { ok: true, needs: n } }) })
-  const wrong = await enter(page, house.base, '#/everyone', { size: 'lab' })
+  const wrong = await enter(page, house.base, '#/agents', { size: 'lab' })
   await expect(page.getByRole('heading', { name: '3 need you' })).toBeVisible()
   await expect(page.getByText('The other 9 are fine.')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Go through them' })).toHaveAttribute('href', '#/morning')
+  await expect(page.getByRole('link', { name: 'Go through them' })).toHaveAttribute('href', '#/inbox')
   await press(page, 2)
   const card = page.getByRole('region', { name: 'Moss' })
   await expect(card.getByText('May I pause Pip for the night?')).toBeVisible()
@@ -38,7 +38,7 @@ test('the crowd says who needs you, and a press opens a card with its question',
 })
 
 test('Find opens the card of whoever is meant; one who needs nothing says what it works on', async ({ page }) => {
-  await enter(page, house.base, '#/everyone', { size: 'lab' })
+  await enter(page, house.base, '#/agents', { size: 'lab' })
   await page.getByLabel('Find one').fill('ju')
   const card = page.getByRole('region', { name: 'Juno' })
   await expect(card.getByText('Works on: Sort the garden notes')).toBeVisible()
@@ -49,9 +49,9 @@ test('Find opens the card of whoever is meant; one who needs nothing says what i
 
 test('the list says the same as text, works with the keyboard alone, and gives the focus back', async ({ page }) => {
   await change(page, '/needs', needs)
-  await enter(page, house.base, '#/everyone', { size: 'lab' })
+  await enter(page, house.base, '#/agents', { size: 'lab' })
   await page.getByRole('link', { name: 'List' }).press('Enter')
-  await expect(page).toHaveURL(/#\/everyone\/list$/)
+  await expect(page).toHaveURL(/#\/agents\/list$/)
   const rows = page.locator('.ewr')
   await expect(rows).toHaveCount(12)
   await expect(rows.first()).toContainText('Moss')
@@ -67,7 +67,7 @@ test('the list says the same as text, works with the keyboard alone, and gives t
 
 test('with nobody here it says what this place is for', async ({ page }) => {
   await change(page, '/creatures', (b) => ({ ...b, creatures: b.creatures.map((c: object) => ({ ...c, alive: false, awake: false })) }))
-  await enter(page, house.base, '#/everyone', { size: 'lab' })
+  await enter(page, house.base, '#/agents', { size: 'lab' })
   await expect(page.getByRole('heading', { name: 'Nobody lives here yet' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Wake the first one' })).toHaveAttribute('href', '#/birth')
   await fits(page)
@@ -75,7 +75,7 @@ test('with nobody here it says what this place is for', async ({ page }) => {
 
 for (const theme of ['dark', 'light']) test(`picture and list fit every width, ${theme}`, async ({ page }) => {
   await change(page, '/needs', needs)
-  await enter(page, house.base, '#/everyone', { size: 'lab', theme })
+  await enter(page, house.base, '#/agents', { size: 'lab', theme })
   await fits(page)
   await page.getByLabel('Find one').fill('moss')
   await expect(page.locator('.ewc')).toBeVisible()
@@ -91,7 +91,7 @@ test('several are ticked in the list, and something is done with all of them', a
   await change(page, '/needs', needs)
   const sent: any[] = []
   await page.route('**/api/many', async (r) => { sent.push(r.request().postDataJSON()); await r.fulfill({ json: { ok: true, results: r.request().postDataJSON().steps.map((s: any) => ({ creature: s.creature, ok: true })), undo: [] } }) })
-  const wrong = await enter(page, house.base, '#/everyone/list', { size: 'lab' })
+  const wrong = await enter(page, house.base, '#/agents/list', { size: 'lab' })
   await page.getByRole('checkbox', { name: 'Tick Moss' }).check()
   await page.getByRole('checkbox', { name: 'Tick Pip' }).check()
   const all = page.getByRole('group', { name: 'All that are ticked' })
@@ -106,7 +106,7 @@ test('several are ticked in the list, and something is done with all of them', a
 })
 
 test('Find looks for a skill in all of them: the best first, each with what speaks for it', async ({ page }) => {
-  const wrong = await enter(page, house.base, '#/everyone', { size: 'lab' })
+  const wrong = await enter(page, house.base, '#/agents', { size: 'lab' })
   await page.getByLabel('Find one').fill('who is best at drawings?')
   await page.getByRole('link', { name: 'Look for who is good at it' }).click()
   const rows = page.locator('.ewr')
@@ -125,7 +125,7 @@ test('Find looks for a skill in all of them: the best first, each with what spea
 
 test('the order is the server’s, and who could not be looked at is said', async ({ page }) => {
   await change(page, '/skills', () => ({ found: [{ id: 3, name: 'Pip', job: true, why: [{ kind: 'did', text: 'It did one like this before.' }, { kind: 'tested', text: '8 of 10 were right.' }] }, { id: 1, name: 'Alba', job: true, why: [{ kind: 'knows', text: 'On its mind: “Contracts bore me”.' }] }], looked: 11, unread: [{ id: 'h1:2', name: 'Fern' }] }))
-  await enter(page, house.base, '#/everyone/list', { size: 'lab' })
+  await enter(page, house.base, '#/agents/list', { size: 'lab' })
   await page.getByLabel('Find one').fill('contracts')
   await expect(page.locator('.ewr')).toHaveCount(2)
   await expect(page.locator('.ewr').first()).toContainText('Pip')
@@ -138,7 +138,7 @@ test.describe('on a clock of another place', () => {
     const at = (h: number) => Date.UTC(2027, 0, 5, h), H = 3_600_000
     await page.clock.setFixedTime(at(12)) // 21:00 in Tokyo
     await change(page, '/creatures', (b) => ({ ...b, creatures: b.creatures.map((c: any) => (c.id === 2 ? { ...c, awake: false, reach: { now: false, why: 'sleep', until: at(22), onCall: false, times: [{ from: at(22), to: at(22) + 5 * H }] } } : c)) }))
-    await enter(page, house.base, '#/everyone', { size: 'lab' })
+    await enter(page, house.base, '#/agents', { size: 'lab' })
     await page.getByLabel('Find one').fill('moss')
     await expect(page.locator('.ewc')).toContainText('You can reach it from 07:00 to 12:00, your time.')
     await page.locator('.ewc').getByRole('button', { name: 'Write' }).click()

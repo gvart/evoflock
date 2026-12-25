@@ -138,5 +138,10 @@ html, body { height: 100%; overflow: hidden }
 .nwf { display: grid; gap: 6px; margin-top: 14px } .nwf .fd { width: 100%; height: auto; padding: 11px 13px; resize: vertical } .nwe { min-height: 21px; font-size: 14px; color: var(--danger) } .nws { margin-top: 14px } .nwo { margin-top: 10px }
 .nwb { display: flex; justify-content: center; gap: 40px; margin: 18px 0 } .nwb figure { display: grid; justify-items: center; gap: 10px; margin: 0 } .nwb figcaption { font-weight: 600 }
 
-/* five entries since there are whiteboards: the long word gets a little more room */
-.tabs { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.35fr) minmax(0, 1fr) }
+/* the five tabs, what waits for you in the menu, and the pages of one agent under its name */
+.tabs { grid-template-columns: repeat(5, minmax(0, 1fr)) } .tabs .dt.w { background: var(--warn) }
+.wtn { min-width: 22px; padding: 0 6px; border-radius: 11px; background: var(--warn); color: var(--bg); font-size: 14px; font-weight: 700; line-height: 22px; text-align: center }
+.own { position: relative; z-index: 2; flex: none; display: flex; align-items: center; gap: 24px; min-height: 52px; padding: 4px 20px; border-bottom: 1px solid var(--line); background: var(--bg) }
+.ownw { display: flex; align-items: center; gap: 14px; min-width: 0 } .ownw .tx { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap } .ownn { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 260px; font-size: 17px; font-weight: 650 }
+.own > nav { display: flex; gap: 2px } .own .ch { min-height: 40px; font-size: 15px }
+.m .own { display: block; padding: 4px var(--side) 6px } .m .own > nav { justify-content: space-between; margin: 0 -8px } .m .own .ch { min-height: 44px; padding: 0 8px; font-size: 14px }
