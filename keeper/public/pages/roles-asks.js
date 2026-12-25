@@ -6,7 +6,7 @@ import { dialog, did } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { youFace } from './team-parts.js'
 
-/** The newest first; the same ones that `yes` of /needs counts. */
+/** The newest first. */
 export const waitingFor = (needs) => [...(needs?.creatures ?? []).flatMap((r) => r.reasons.flatMap((x) => (x.waits ?? []).map((w) => ({ ...w, who: { id: r.id, name: r.name } })))), ...(needs?.others ?? []).map((w) => ({ ...w, who: w.creature }))].filter((w) => w.answer === 'yes').sort((a, b) => b.at - a.at)
 
 async function answer(cx, w, yes) {

@@ -62,7 +62,15 @@ test('without any work the page says what it is for, and an example is given by 
 test('everything is in one list: by project, by agent or by state, and each leads to its page', async ({ page }) => {
   const { asks, ready, plan, run, step } = busy()
   const wrong = await enter(page, '#/projects')
-  await expect(page.getByText('8 things are going on. 3 wait for you.')).toBeVisible()
+  await expect(page.getByText('2 going on. 2 wait for you. 1 ready to look at.')).toBeVisible()
+  // the menu says the same: what waits is in the Inbox, and only the result is new under Work.
+  // the house of this test has one more thing for the Inbox, which is no work
+  await page.goto(page.url().replace(/#.*/, '#/inbox'))
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Work/ })).toContainText('1 new')
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Inbox/ })).toHaveText('Inbox, 3 waiting')
+  await page.goto(page.url().replace(/#.*/, '#/work'))
+  // while one page goes and the other comes, both are there
+  await expect(page.locator('#page > .body')).toHaveCount(1)
   await expect(box(page, 'Single jobs').locator('.wkr')).toHaveCount(4)
   await expect(row(page, 'Review the data model')).toContainText('Your answer')
   await expect(row(page, 'Compare three hotels')).toContainText('Look at the result')
@@ -75,7 +83,9 @@ test('everything is in one list: by project, by agent or by state, and each lead
   // which of them
   const show = page.getByRole('group', { name: 'What to show' })
   await show.getByRole('button', { name: /^Waits for you/ }).click()
-  await expect(page.locator('.wkr')).toHaveCount(3)
+  await expect(page.locator('.wkr')).toHaveCount(2)
+  await show.getByRole('button', { name: /^Ready/ }).click()
+  await expect(page.locator('.wkr')).toHaveText([/Compare three hotels/])
   await show.getByRole('button', { name: /^Done/ }).click()
   await expect(page.getByText('Nothing is done yet.')).toBeVisible()
   await show.getByRole('button', { name: /^All/ }).click()
@@ -83,7 +93,7 @@ test('everything is in one list: by project, by agent or by state, and each lead
   await page.getByRole('button', { name: 'By agent' }).click()
   await expect(box(page, 'Moss').locator('.wkr')).toHaveCount(3)
   await page.getByRole('button', { name: 'By state' }).click()
-  await expect(page.locator('.wkg h2 .el')).toHaveText(['Waits for you', 'Going on', 'Planned'])
+  await expect(page.locator('.wkg h2 .el')).toHaveText(['Waits for you', 'Ready', 'Going on', 'Planned'])
   const fold = page.getByRole('button', { name: /^Planned \d thing/ })
   await fold.click()
   await expect(fold).toHaveAttribute('aria-expanded', 'false')

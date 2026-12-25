@@ -9,7 +9,7 @@ export const house = {
   /** the creature whose pages are open; its /now in `now` */
   chosen: null, now: null,
   /** GET /api/needs: what waits for the person */ needs: null,
-  /** GET /api/jobs, in short: how many came back and were not looked at */ freshJobs: 0,
+  /** GET /api/jobs, in short: how many results were not looked at. What waits for an answer is in the Inbox */ freshJobs: 0,
   /** training or an experiment that waits for a decision */ labWaits: 0,
   loaded: false, offline: false,
 }
@@ -52,6 +52,8 @@ export function stateOf(c, now = String(c?.id) === String(house.chosen) ? house.
   return { is: 'asleep', word: (now ? now.wake?.kind === 'sleep' : c.longSleep) ? 'in its long sleep' : 'rests' }
 }
 
+/** How many things wait in the Inbox. `needs.count` says of how many agents. */
+export const waitsIn = (needs) => (needs?.creatures ?? []).reduce((n, r) => n + r.reasons.reduce((m, x) => m + (x.kind === 'asks' ? x.waits?.length ?? 0 : 1), 0), needs?.others?.length ?? 0)
 const quiet = (p) => p.catch((err) => { if (err.status === 401) throw err; return null })
 let running = null, again = false
 /** Asks for everything now; pages call it after something was changed. */
@@ -69,7 +71,7 @@ async function ask() {
     const all = list.creatures.map((c) => ({ ...c, body: body.get(String(c.id)) ?? null }))
     house.creatures = all.filter((c) => !c.copy); house.copies = all.filter((c) => c.copy)
     house.needs = needs ?? house.needs
-    house.freshJobs = (jobs?.fresh ?? 0) + (jobs?.waiting?.length ?? 0)
+    house.freshJobs = (jobs?.jobs ?? []).filter((j) => j.run?.fresh && j.group !== 'needs').length
     house.labWaits = (trials?.runs ?? []).filter((r) => r.waits === true || r.state === 'waiting').length
     const c = chosen()
     if (c) {

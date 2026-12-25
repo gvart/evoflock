@@ -1,6 +1,6 @@
 // What the page Work lists: jobs, the steps of projects, and what begins by itself, each as a row of the same shape:
 //   {key, s, title, who, how, when, cost, to, at, group, fresh, job}
-// s: w waits for you, g going on, p planned, d done. who: [{id, name}], null for you, FITS for whoever fits best.
+// s: w waits for you, r a result to look at, g going on, p planned, d done. What waits (w) is in the Inbox too. who: [{id, name}], null for you, FITS for whoever fits best.
 import { nameOf, byId } from '../lib/house.js'
 import { usd } from '../lib/jar.js'
 import { clock, date, DAY, HOUR, midnight, MIN, weekday, when } from '../lib/time.js'
@@ -23,7 +23,7 @@ function ofJob(j) {
   const is = (s, how, t = '') => ({ ...base, s, how, when: t })
   if (j.group === 'needs') return is('w', { asks: 'Your answer', cannot: 'Can’t do it', gone: 'Nobody does it now' }[j.state] ?? 'Stands still', age(base.at))
   // of one that comes again, a result that you looked at is settled: the next one comes anyway
-  if (j.state === 'ready' && (!j.repeat || r.fresh)) return is('w', 'Look at the result', age(base.at))
+  if (j.state === 'ready' && (!j.repeat || r.fresh)) return is('r', 'Look at the result', age(base.at))
   if (j.state === 'given') return is('g', r.asked && !r.takenAt ? 'Does it again' : 'On its list', age(base.at))
   if (j.state === 'working') return is('g', part(r.progress, 'Working on it'), age(r.takenAt ?? base.at))
   if (j.state === 'later' && !j.repeat) return is('p', 'Once, later', coming(j.nextAt))
@@ -64,8 +64,8 @@ function ofStart(s) {
 
 export const rowsOf = (d) => [...(d.projects?.projects ?? []).flatMap((p) => ofProject(p, d.projects.waiting)), ...d.jobs.map(ofJob), ...(d.starts ?? []).map(ofStart)]
 
-const ORDER = 'wgpd'
-export const WORDS = { w: 'Waits for you', g: 'Going on', p: 'Planned', d: 'Done' }
+const ORDER = 'wrgpd'
+export const WORDS = { w: 'Waits for you', r: 'Ready', g: 'Going on', p: 'Planned', d: 'Done' }
 const byState = (a, b) => ORDER.indexOf(a.s) - ORDER.indexOf(b.s) || b.at - a.at
 /** Sorted into groups: [{id, name, rows, waits, part, project, who}], those with something for you first. `by`: project, agent or state. */
 export function groupsOf(rows, by, projects = []) {

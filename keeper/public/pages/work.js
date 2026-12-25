@@ -12,8 +12,8 @@ import { chosen, form } from './jobs-form.js'
 import { able, copy, face, remove, short, SPARK } from './jobs-parts.js'
 import { FITS, groupsOf, rowsOf, WORDS } from './work-rows.js'
 
-const WHICH = [['all', 'All'], ['w', WORDS.w], ['g', WORDS.g], ['p', WORDS.p], ['d', WORDS.d]], BY = [['project', 'By project'], ['agent', 'By agent'], ['state', 'By state']]
-const PICS = { w: 'ask', g: 'jobs', p: 'day', d: 'check' }
+const WHICH = [['all', 'All'], ['w', WORDS.w], ['r', WORDS.r], ['g', WORDS.g], ['p', WORDS.p], ['d', WORDS.d]], BY = [['project', 'By project'], ['agent', 'By agent'], ['state', 'By state']]
+const PICS = { w: 'ask', r: 'eye', g: 'jobs', p: 'day', d: 'check' }
 /** So many rows at first where there are very many. */
 const SOME = 60
 
@@ -23,7 +23,7 @@ const kept = (key) => { try { return localStorage.getItem(key) } catch { return 
 const whoIs = (w, size) => (w === FITS ? html`<span class="wku">${icon(SPARK, 20)}</span>` : w ? face(w, size, { awake: true }) : html`<span class="wku">${icon('smile', 22)}</span>`)
 function row(cx, r) {
   const names = r.who.map((w) => (w ? w.name ?? `Agent ${w.id}` : 'You')).join(', ')
-  return html`<li key=${r.key}><a class="wkr" data-cx=${r.job ? 'job' : null} data-id=${r.job?.id} href=${cx.href(...r.to)}><span class=${`wks ${r.s}`}>${icon(PICS[r.s])}<span class="vh">${WORDS[r.s]}: </span></span><span class="wkt"><span class="el">${r.title}</span>${r.fresh ? html`<span class="nwd" role="img" aria-label="new"></span>` : ''}</span><span class="wkf" title=${names}>${r.who.slice(0, 3).map((w) => whoIs(w, 32))}${r.who.length > 3 ? html`<span class="sm">+${r.who.length - 3}</span>` : ''}<span class="vh">${names}</span></span><span class=${`wkh el${r.s === 'w' ? ' w' : ''}`}>${r.how}</span><span class="wkw sm el">${r.when}</span><span class="wkc sm">${r.cost}</span></a></li>`
+  return html`<li key=${r.key}><a class="wkr" data-cx=${r.job ? 'job' : null} data-id=${r.job?.id} href=${cx.href(...r.to)}><span class=${`wks ${r.s}`}>${icon(PICS[r.s])}<span class="vh">${WORDS[r.s]}: </span></span><span class="wkt"><span class="el">${r.title}</span>${r.fresh ? html`<span class="nwd" role="img" aria-label="new"></span>` : ''}</span><span class="wkf" title=${names}>${r.who.slice(0, 3).map((w) => whoIs(w, 32))}${r.who.length > 3 ? html`<span class="sm">+${r.who.length - 3}</span>` : ''}<span class="vh">${names}</span></span><span class=${`wkh el${'wr'.includes(r.s) ? ` ${r.s}` : ''}`}>${r.how}</span><span class="wkw sm el">${r.when}</span><span class="wkc sm">${r.cost}</span></a></li>`
 }
 function group(cx, g, by) {
   const s = cx.state, id = `${by}:${g.id}`, open = !s.shut.has(id), n = g.rows.length, some = s.more ? g.rows : g.rows.slice(0, SOME)
@@ -32,10 +32,10 @@ function group(cx, g, by) {
 ${open ? html`<ul>${some.map((r) => row(cx, r))}</ul>${some.length < n ? html`<button type="button" class="tx wkm" onclick=${() => cx.set({ more: true })}>Show all ${n}</button>` : ''}` : ''}</section>`
 }
 function line(rows, spent) {
-  const on = rows.filter((r) => r.s !== 'd').length, w = rows.filter((r) => r.s === 'w').length
-  return `${!on ? 'Nothing is going on.' : on === 1 ? 'One thing is going on.' : `${on} things are going on.`}${w ? ` ${w === 1 ? 'One waits' : `${w} wait`} for you.` : on ? ' Nothing waits for you.' : ''}${spent ? ` Everyone together used ${usd(Math.round(spent * 100) / 100)} today.` : ''}`
+  const n = (k) => rows.filter((r) => r.s === k).length, w = n('w'), r = n('r'), g = n('g')
+  return [g ? `${g} going on.` : 'Nobody works on anything just now.', w ? `${w} ${w === 1 ? 'waits' : 'wait'} for you.` : r ? '' : 'Nothing waits for you.', r ? `${r} ready to look at.` : '', spent ? `Everyone together used ${usd(Math.round(spent * 100) / 100)} today.` : ''].filter(Boolean).join(' ')
 }
-const NONE = { w: 'Nothing waits for you.', g: 'Nobody works on anything just now.', p: 'Nothing is planned.', d: 'Nothing is done yet.' }
+const NONE = { w: 'Nothing waits for you.', r: 'No result to look at.', g: 'Nobody works on anything just now.', p: 'Nothing is planned.', d: 'Nothing is done yet.' }
 function list(cx, all) {
   const s = cx.state, by = s.by, which = s.which ?? 'all', from = midnight(Date.now()), old = all.filter((r) => r.s === 'd' && r.at < from).length
   // what was done before today is under Done, so that a year of work does not hide what goes on now

@@ -2,7 +2,7 @@
 import { get, onSignedOut } from './lib/api.js'
 import { loadChat, onChat, roomWith, startChat, stopChat, unread } from './lib/chat.js'
 import { creature } from './lib/creature.js'
-import { choose, chosen, house, living, nameOf, onHouse, refresh, start, stop } from './lib/house.js'
+import { choose, chosen, house, living, nameOf, onHouse, refresh, start, stop, waitsIn } from './lib/house.js'
 import { initLook, onLook, size } from './lib/look.js'
 import { initMenu, menuFor } from './lib/menu.js'
 import { arrive, GOO, LAYER, liquid, slide } from './lib/motion.js'
@@ -26,7 +26,7 @@ function ownPages(me, at) {
   return html`<div class="own"><div class="ownw">${n > 1 || !me.alive ? html`<a class="tx" href=${href('agents')}>${icon('back', 18)}<span>All${n > 1 ? ` ${n}` : ''}</span></a>` : ''}<b class="ownn" data-cx="creature" data-id=${me.id}>${creature(me, 28)}<span class="el">${nameOf(me)}</span></b></div><nav aria-label=${`Pages of ${nameOf(me)}`}>${OWN.map(([to, name, m = to]) => html`<a class="ch" href=${href(to, { c: me.id })} aria-current=${at === m ? 'page' : null}>${name}</a>`)}</nav></div>`
 }
 function menu() {
-  const route = here?.route, own = !!route?.creature, at = own ? 'agents' : route?.menu, me = chosen(), warn = house.needs?.machine?.length ?? 0, waits = house.needs?.count ?? 0
+  const route = here?.route, own = !!route?.creature, at = own ? 'agents' : route?.menu, me = chosen(), warn = house.needs?.machine?.length ?? 0, waits = waitsIn(house.needs)
   const one = size() === 'one' && me, on = (m) => (at === m || (m === 'talk' && at === 'boards') ? 'page' : null), strip = own && here.cx.creature ? ownPages(here.cx.creature, route.menu) : ''
   if (isPhone()) {
     const tab = (to, m, pic, name, n, says = 'new') => html`<a href=${to} aria-current=${on(m)}>${pic}<span class="el">${name}</span>${n ? html`<span class="vh">, ${n} ${says}</span><span class=${`dt${says === 'new' ? '' : ' w'}`} aria-hidden="true"></span>` : ''}</a>`
