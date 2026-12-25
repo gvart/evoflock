@@ -54,35 +54,13 @@ const pale = (page: Page) => page.evaluate(() => {
   }
   return out
 })
-const card = (page: Page, name: string | RegExp) => page.getByRole('region', { name: 'All jobs' }).getByRole('link', { name })
-
-test('without a job the page says what it is for, and an example is given by keyboard', async ({ page }) => {
-  const wrong = await enter(page, '#/jobs')
-  await expect(page.getByRole('heading', { name: 'Jobs', level: 1 })).toBeVisible()
-  await page.getByRole('button', { name: 'Find a train to Hamburg on Friday' }).press('Enter')
-  await page.getByRole('group', { name: 'Who does it' }).getByRole('button', { name: 'Moss' }).press('Space')
-  await page.getByLabel('What should be done?').press('Control+Enter')
-  await expect(page).toHaveURL(/#\/jobs\/\d+$/)
-  await expect(card(page, /train to Hamburg/)).toHaveAttribute('aria-current', 'true')
-  await expect(card(page, /train to Hamburg/)).toBeFocused()
-  await expect(page.getByText('Moss has it on its list.')).toBeVisible()
-  await expect(page.getByLabel('What should be done?')).toHaveValue('')
-  expect(work.jobs.list().find((j) => /Hamburg/.test(j.text))!.who.id).toBe(2)
-  expect(wrong).toEqual([])
-})
-
-test('whoever fits best is named before the job is given', async ({ page }) => {
-  await enter(page, '#/jobs')
-  await page.getByLabel('What should be done?').fill('Sort the garden notes')
-  await expect(page.getByText(/^\w+ would take it\./)).toBeVisible()
-})
+const row = (page: Page, name: string | RegExp) => page.locator('.wkr').filter({ hasText: name })
 
 test('a question is answered, the result is looked at, changed and kept', async ({ page }) => {
   const { id } = work.jobs.give({ text: 'Find a present for my sister', who: 1 })
   work.job(1, 'take'); work.job(1, 'ask', { text: 'Does she like plants?', options: ['Yes', 'No'] })
   const wrong = await enter(page, `#/jobs/${id}`)
   await expect(page.getByRole('heading', { name: 'Does she like plants?' })).toBeVisible()
-  await expect(card(page, /present for my sister/)).toContainText('Asks you')
   await page.getByRole('button', { name: 'Yes', exact: true }).click()
   await expect(page.getByText('You answered: “Yes”')).toBeVisible()
   work.job(1, 'take')
@@ -106,22 +84,26 @@ test('a question is answered, the result is looked at, changed and kept', async 
 })
 
 test('a job that comes again has its days and its time, and can be paused and stopped', async ({ page }) => {
-  await enter(page, '#/jobs')
+  await enter(page, '#/work')
   await page.getByLabel('What should be done?').fill('What is new about tides?')
-  await page.getByRole('group', { name: 'Who does it' }).getByRole('button', { name: 'Pip' }).click()
+  await choose(page, 'Who does it', 'Pip')
   await choose(page, 'When', 'Again and again')
   await choose(page, 'On which days', 'On workdays')
   await page.getByLabel('At what time').first().fill('06:45')
   await page.getByRole('button', { name: 'Give it' }).click()
-  await expect(card(page, /new about tides/)).toContainText('On workdays at 06:45')
+  await expect(row(page, /new about tides/)).toContainText('On workdays')
+  await row(page, /new about tides/).click()
+  await expect(page.getByLabel('At what time')).toHaveValue('06:45')
   await page.getByRole('button', { name: 'Pause' }).click()
-  await expect(card(page, /new about tides/)).toContainText('Paused')
+  await expect(page.getByText('On pause')).toBeVisible()
   await page.getByRole('button', { name: 'Go on' }).click()
   await page.getByRole('button', { name: 'Stop it' }).click()
   await expect(page.getByText('It doesn’t come any more.')).toBeVisible()
   await page.getByRole('button', { name: 'Take it off the list' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Take it off' }).click()
-  await expect(card(page, /new about tides/)).toHaveCount(0)
+  await expect(page).toHaveURL(/#\/work$/)
+  await expect(page.getByRole('heading', { name: 'Work', level: 1 })).toBeVisible()
+  await expect(row(page, /new about tides/)).toHaveCount(0)
 })
 
 test('who can’t do it gets help, or somebody else does it', async ({ page }) => {
@@ -148,28 +130,26 @@ test('what a job cost is said as far as there is a price', async ({ page }) => {
   }
 })
 
-test('on a phone a job has the page for itself, and nothing is made up when it is gone', async ({ page }) => {
+test('nothing is made up when a job is gone, and the way back leads to all work', async ({ page }) => {
   const { id } = work.jobs.give({ text: 'Count the boats', who: 3 })
-  await enter(page, '#/jobs', { width: 390, height: 844 })
-  await card(page, /Count the boats/).click()
-  await expect(page).toHaveURL(new RegExp(`#/jobs/${id}$`))
-  await expect(page.getByRole('region', { name: 'All jobs' })).toHaveCount(0)
-  await page.getByRole('link', { name: 'All jobs' }).click()
-  await expect(card(page, /Count the boats/)).toBeVisible()
+  await enter(page, `#/jobs/${id}`, { width: 390, height: 844 })
+  await page.locator('#page').getByRole('link', { name: 'Work', exact: true }).click()
+  await expect(row(page, /Count the boats/)).toBeVisible()
   await page.evaluate(() => { location.hash = '#/jobs/99999' })
   await expect(page.getByRole('heading', { name: 'This job is not there any more' })).toBeVisible()
 })
 
 for (const theme of ['dark', 'light']) test(`everything fits and can be read at each width, ${theme}`, async ({ page }) => {
   if (!work.jobs.list().some((j) => /quiet hotels/.test(j.text))) {
-    work.jobs.give({ text: 'Find five quiet hotels in Porto for the second week of May', who: 2 })
+    work.jobs.give({ text: 'Find five quiet hotels in Porto for the second week of May', who: 2 }); work.job(2, 'take'); work.job(2, 'ask', { text: 'Near the river, or near the sea?', options: ['The river', 'The sea'] })
     work.jobs.give({ text: 'Compare the tide tables', who: 1 }); work.job(1, 'take'); work.job(1, 'hand_in', { text: 'They agree.', files: [work.file(1, 'a-rather-long-name-of-a-table-of-tides-for-the-whole-year.csv')] })
   }
   const done = work.jobs.list().find((j) => /tide tables/.test(j.text))!.id
+  const asks = work.jobs.list().find((j) => /quiet hotels/.test(j.text))!.id
   await enter(page, `#/jobs/${done}`, { theme })
   for (const [width, height] of [[1440, 900], [1000, 760], [959, 640], [390, 844], [320, 640]] as const) {
     await page.setViewportSize({ width, height })
-    for (const hash of [`#/jobs/${done}`, '#/jobs', '#/jobs/new/team']) {
+    for (const hash of [`#/jobs/${done}`, `#/jobs/${asks}`]) {
       await page.evaluate((h) => { location.hash = h }, hash)
       await expect(page.locator('.jbp')).toBeVisible()
       await page.waitForTimeout(350)

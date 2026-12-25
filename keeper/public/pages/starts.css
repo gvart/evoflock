@@ -2,11 +2,7 @@
 @import "./app-frame.css";
 @import "./connections-forms.css";
 /* Jobs that begin by themselves. The styles of jobs.css hold under .jbp; what is only here is under .stp. */
-.stp .sts { display: grid; max-width: 860px }
-.stp .stw { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 82px; padding: 9px 0; border-top: 1px solid var(--line) }
-.stp .stw > a { min-width: 0; min-height: 44px; color: var(--t1) } .stp .stw > a:hover b { text-decoration: underline; text-underline-offset: 3px }
-.stp .stw b { display: block; font-size: 17px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere } .stp .stw .st { overflow-wrap: anywhere }
-.stp form, .stp form > section, .stp .sts, .stp .stl2 { grid-template-columns: minmax(0, 1fr) } .stp form { display: grid; gap: 28px; max-width: 720px } .stp form > section { display: grid; gap: 12px; min-width: 0 } .stp form h2, .stp .stl2 h2 { font-size: 20px; font-weight: 650 }
+.stp form, .stp form > section, .stp .stl2 { grid-template-columns: minmax(0, 1fr) } .stp form { display: grid; gap: 28px; max-width: 720px } .stp form > section { display: grid; gap: 12px; min-width: 0 } .stp form h2, .stp .stl2 h2 { font-size: 20px; font-weight: 650 }
 .stp .aim { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)) } .stp .aim > button { min-height: 104px }
 .stp textarea.fd { width: 100%; height: 112px; padding: 11px 13px; line-height: 1.4; resize: vertical }
 .stp .stk { padding: 22px 24px; border-radius: 20px; background: var(--surface) } .stp .stk > * + * { margin-top: 12px } .stp .stk h2 { font-size: 20px; font-weight: 650 }

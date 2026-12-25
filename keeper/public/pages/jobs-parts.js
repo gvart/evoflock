@@ -1,5 +1,5 @@
-// What the pages Jobs and Projects share: how a change is sent, files, times to come, and who can be asked.
-import { Failed } from '../lib/api.js'
+// What the pages Work, one job, one project and the automatic jobs share: how a change is sent, files, times to come, and who can be asked.
+import { del, Failed } from '../lib/api.js'
 import { bringFile, fileUrl } from '../lib/chat.js'
 import { creature } from '../lib/creature.js'
 import { byId, house, living, nameOf, refresh } from '../lib/house.js'
@@ -19,7 +19,7 @@ export function soon(ms, now = Date.now()) {
   const d = Math.round((midnight(ms) - midnight(now)) / DAY)
   return `${d < 1 ? 'today' : d === 1 ? 'tomorrow' : d < 7 ? `on ${weekday(ms)}` : `on ${date(ms)}`} at ${clock(ms)}`
 }
-/** What was typed on the page Jobs, taken along to the page where a job is made to begin by itself. */
+/** What was typed on the page Work, taken along to the page where a job is made to begin by itself. */
 export const carry = { text: '', who: null }
 /** The clock that the app shows is the one that counts for what is typed. */
 export const zoneHere = () => house.now?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -99,4 +99,19 @@ export function keep(name, text) {
   const a = document.createElement('a'), url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }))
   a.href = url; a.download = `${name.replace(/[^\p{L}\p{N} ,.-]+/gu, '').trim().slice(0, 60) || 'Result'}.md`
   a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+// ---- jobs that come again, and what somebody may use
+export const EACH = 'mon,tue,wed,thu,fri,sat,sun', WORK = 'mon,tue,wed,thu,fri', END = 'sat,sun'
+const DAY_NAMES = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' }
+export const daysSay = (key) => (key === EACH ? 'Every day' : key === WORK ? 'On workdays' : key === END ? 'At weekends' : key.includes(',') ? `On ${and(key.split(',').map((d) => DAY_NAMES[d].slice(0, 3)))}` : `Every ${DAY_NAMES[key]}`)
+export const dayOptions = (now) => [...new Set([EACH, WORK, END, ...Object.keys(DAY_NAMES), now])].map((value) => ({ value, label: daysSay(value) }))
+export const repeatSays = (r) => `${daysSay(r.days.join())} at ${r.time}${r.zone === zoneHere() ? '' : ` (${r.zone.split('/').pop().replace(/_/g, ' ')})`}`
+const MOST = ['2', '4', '10', '20', '50', '']
+export const mostOptions = (now = null, over = 0) => [...new Set([...MOST, ...(now === null ? [] : [String(now)])])].filter((v) => v === '' || Number(v) > over).sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a - b)).map((value) => ({ value, label: value ? `up to $${value}` : 'as much as it takes' }))
+
+export async function remove(cx, j) {
+  if (!await ask({ title: 'Take it off the list?', text: 'Its results and files go with it. This can’t be undone.', yes: 'Take it off', no: 'Keep it', red: true })) return
+  if (await change({ reload: async () => {} }, () => del(`/jobs/${j.id}`), { words: 'It is off the list.' })) cx.go('work')
+  void cx.reload()
 }

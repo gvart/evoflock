@@ -163,7 +163,7 @@ for (const theme of ['dark', 'light']) test(`everything fits and can be read at 
   await enter(page, `#/projects/${run}`, { theme })
   for (const [width, height] of [[1440, 900], [1000, 760], [959, 640], [390, 844], [320, 640]] as const) {
     await page.setViewportSize({ width, height })
-    for (const hash of ['#/projects', `#/projects/${wait}`, `#/projects/${plan}`, `#/projects/${run}`]) {
+    for (const hash of [`#/projects/${wait}`, `#/projects/${plan}`, `#/projects/${run}`]) {
       await page.evaluate((h) => { location.hash = h }, hash)
       await expect(page.locator('.jbp')).toBeVisible()
       await page.waitForTimeout(350)

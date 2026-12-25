@@ -44,7 +44,7 @@ export type Finished = { job: number; text: string; who: Who; at: number; files:
 export type Stretch = { creature: number; life: number; from: number; to: number | null }
 
 const MAX_TEXT = 4000, MAX_SAID = 2000, MAX_RESULT = 60_000, MAX_ITEMS = 50, MAX_HOW = 12, MAX_OPTIONS = 6, MAX_FILES = 20
-const MAX_OPEN = 200, MAX_OPEN_EACH = 20, MAX_ASKED = 20, LIST = 200
+const MAX_OPEN = 200, MAX_EACH = 50, MAX_OPEN_EACH = 20, MAX_ASKED = 20, LIST = 200
 /** The results of one that repeats are kept for this many times. */
 const KEEP_RUNS = 60
 /** What is told of earlier times to whoever does it again. */
@@ -339,6 +339,15 @@ export class Jobs {
       if (came) for (const old of this.all<{ id: number }>("SELECT id FROM jobs WHERE came IS NOT NULL AND json_extract(came, '$.start') = ? ORDER BY id DESC LIMIT -1 OFFSET ?", came.start, KEEP_STARTED)) if (!OPEN.includes(this.last(this.job(old.id))?.state ?? 'back')) this.remove(old.id)
       return this.get(id)
     })
+  }
+  /** The same job for each of several, as a job of its own: all of them get it, or none does. */
+  giveEach(v: unknown): JobView[] {
+    if (!isObj(v)) throw new No('a job must be an object')
+    const { who, ...job } = v
+    if (!Array.isArray(who) || who.length < 1 || who.length > MAX_EACH || new Set(who).size < who.length) throw new No(`choose up to ${MAX_EACH} who do it, each once`)
+    const names = job.namesOk === true || typeof job.text !== 'string' ? [] : [...new Set(who.flatMap((w) => this.chat().strange([job.text as string, ...this.chat().filesBy(job.files ?? undefined, null).map((f) => f.name)], [this.living(w)], null)))]
+    if (names.length) throw new No(`some of them do not know ${names.join(' or ')}. Keep it anyway?`, 409, { needs: 'names', names })
+    return this.tx(() => who.map((w) => this.give({ ...job, who: w })))
   }
   /** Other words or files, somebody else, or other days. What it is at already is told to it; what was handed in stays. */
   change(id: unknown, v: unknown, fit: string | null = null): JobView {

@@ -10,7 +10,7 @@ const field = (page: Page) => page.getByRole('combobox', { name: 'Search everywh
 const row = (page: Page, name: RegExp | string) => box(page).getByRole('option', { name })
 
 test('Ctrl K opens it on any page, the arrows choose, Enter opens, and Esc gives the focus back', async ({ page }) => {
-  const wrong = await enter(page, house.base, '#/jobs', { size: 'lab' })
+  const wrong = await enter(page, house.base, '#/work', { size: 'lab' })
   const from = page.getByRole('button', { name: 'Search everywhere' })
   await from.focus()
   await page.keyboard.press('Control+k')
@@ -26,12 +26,20 @@ test('Ctrl K opens it on any page, the arrows choose, Enter opens, and Esc gives
   await expect(box(page).getByRole('status')).toHaveText(/\d+ found/)
   await page.keyboard.press('ArrowUp')
   await expect(row(page, /Give a job/)).toHaveAttribute('aria-selected', 'true')
-  await expect(row(page, /Give a job/)).toHaveAttribute('href', '#/jobs/new/fit/garden')
+  await expect(row(page, /Give a job/)).toHaveAttribute('href', '#/work/new/fit/garden')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(box(page)).toBeHidden()
   await expect(page).toHaveURL(/#\/c\/2$/)
   expect(wrong).toEqual([])
+})
+
+test('what was typed can be given as a job: the form on Work has the words', async ({ page }) => {
+  await enter(page, house.base, '#/agents', { size: 'lab' })
+  await page.keyboard.press('Control+k')
+  await field(page).fill('Water the 3 beds / roses')
+  await row(page, /Give a job/).click()
+  await expect(page.getByRole('textbox', { name: 'What should be done?' })).toHaveValue('Water the 3 beds / roses')
 })
 
 test('Enter before the answer is there waits for it; the name of a setting goes there at once', async ({ page }) => {

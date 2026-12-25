@@ -13,7 +13,7 @@ const PLUG = 'M7.500 6V3M12.500 6V3M6 6h8v3a4 4 0 0 1-8 0zM10 13v4', MIND = 'M10
 
 // ---- pages and settings: [page, its name when it is not the page's title, what is there, other words for it, picture]
 const PLACES = [
-  ['agents', '', 'Everyone who lives here', 'team everyone creatures list crowd groups'], ['inbox', '', 'What waits for your answer', 'needs approvals questions morning'], ['jobs', 'Jobs', 'What you asked for', 'work tasks', 'jobs'], ['projects', '', 'What a team works on together', 'work team plan', 'jobs'], ['starts', '', 'Begin with a mail, a file or a call', 'work webhook email issue github trigger', 'jobs'],
+  ['agents', '', 'Everyone who lives here', 'team everyone creatures list crowd groups'], ['inbox', '', 'What waits for your answer', 'needs approvals questions morning'], ['work', '', 'Jobs, projects and what begins by itself', 'tasks team plan steps automatic jobs webhook email issue github trigger', 'jobs'],
   ['talk', '', 'Write to them, alone or in rooms', 'chat messages rooms', 'talk'], ['boards', '', 'Where they write to each other', 'posts threads forum', 'talk'], ['whiteboards', '', 'Where you work on something together', 'canvas draw notes', WHITE],
   ['lab', '', 'Breed, test, train, try things out', 'evolution', 'lab'], ['breed', '', 'Children, chosen by tests', 'evolution genes', 'lab'], ['mix', '', 'A child of two agents', 'breed cross merge genes', 'mix'], ['family', '', 'Who comes from whom', 'tree parents children', 'lab'], ['lives', '', 'Everyone who ever lived here', 'ended dead', 'lab'], ['tests', '', 'What they can do, in points', 'grade score', 'lab'], ['benchmarks', '', 'Grades against the model alone', 'score compare', 'lab'], ['train', '', 'Practise, and see who gets better', 'learn practice', 'lab'], ['experiments', '', 'Try something with copies', 'copies social', 'lab'], ['shared', '', 'From evoflock.com', 'download official import', 'lab'], ['birth', 'New agent', 'Wake one more', 'create add birth', 'plus'],
   ['models', '', 'What they think with', 'ai key provider local llm', SPARK, 1], ['connections', '', 'What they can reach', 'accounts mail calendar keys tools', PLUG, 1], ['access', '', 'Who may do what', 'permissions rights policies allow deny', 'lock', 1], ['roles', '', 'Who looks after the others', 'housekeeper helpers admin permissions', 'lock', 1], ['computers', '', 'Where they run', 'computers environments host pair docker', 'gear', 1], ['costs', '', 'What was spent, and on what', 'money dollars bill budget', 'gear', 1], ['safety', '', 'Who reads what, and limits', 'privacy limit', 'lock', 1],
@@ -102,7 +102,7 @@ export function openSearch() {
     if (!words.length) {
       const ask = new Map((house.needs?.creatures ?? []).map((c, i) => [String(c.id), i])), rank = (c) => ask.get(String(c.id)) ?? (c.awake ? 100 : 200)
       const l = [...living()].sort((a, b) => rank(a) - rank(b)).slice(0, 4).map((c) => ({ ...ROWS.agents({ id: c.id, name: c.name, why: null }), line: ask.has(String(c.id)) ? 'Needs you' : '' }))
-      return [{ id: 'agents', name: 'Agents', rows: l }, { id: 'pages', name: 'Pages', rows: places().filter((p) => ['agents', 'inbox', 'jobs', 'talk', 'whiteboards', 'lab'].some((k) => p.to === href(k))) }].filter((p) => p.rows.length)
+      return [{ id: 'agents', name: 'Agents', rows: l }, { id: 'pages', name: 'Pages', rows: places().filter((p) => ['agents', 'inbox', 'work', 'talk', 'whiteboards', 'lab'].some((k) => p.to === href(k))) }].filter((p) => p.rows.length)
     }
     const all = [...places(), ...(S.more ?? [])], named = (p) => has(p.title, words), long = words.some((w) => w.length > 2), found = all.filter((p) => has(long ? `${p.title} ${p.more}` : p.title, words)).sort((a, b) => named(b) - named(a))
     const here = [{ id: 'pages', rows: found.filter((p) => !p.setting).slice(0, 4) }, { id: 'settings', rows: found.filter((p) => p.setting).slice(0, 6) }].filter((p) => p.rows.length)
@@ -111,7 +111,7 @@ export function openSearch() {
     const go = S.a?.parts[0]?.part !== 'agents' && here.some((p) => named(p.rows[0]))
     const l = (go ? [...here.sort((a, b) => named(b.rows[0]) - named(a.rows[0])), ...there] : [...there, ...here]).map((p) => ({ name: NAMES[p.id], ...p, rows: p.found > p.rows.length ? [...p.rows, { key: `all-${p.id}`, all: p.id, pic: 'more', title: p.more ? `Show the first ${p.found}` : `Show all ${p.found}`, line: '', right: '' }] : p.rows }))
     const text = S.q.trim()
-    if (living().length) l.push({ id: 'do', name: 'Do', rows: [{ key: 'do', to: href('jobs', { sub: ['new', 'fit', text] }), pic: 'plus', title: `Give a job: “${text}”`, line: 'To whoever fits best', right: '' }] })
+    if (living().length) l.push({ id: 'do', name: 'Do', rows: [{ key: 'do', to: href('work', { sub: ['new', 'fit', text] }), pic: 'plus', title: `Give a job: “${text}”`, line: 'To whoever fits best', right: '' }] })
     return l
   }
   const rows = () => parts().flatMap((p) => p.rows)
