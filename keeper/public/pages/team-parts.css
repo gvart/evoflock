@@ -1,18 +1,3 @@
-/* The team's pages (team-parts.js). */
-.tm { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 24px 44px; padding: 24px var(--side) 110px }
-.tm.s { grid-template-columns: 230px minmax(0, 1fr) 340px; column-gap: 36px }
-.tml { display: flex; flex-direction: column; align-self: start; position: sticky; top: 24px; min-height: calc(100vh - 118px) }
-.tml h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.1 }
-.tms { margin: 8px 0 14px; min-height: 72px; font-size: 17px; line-height: 1.4; color: var(--t2) }
-.tmt .ch { padding: 0 7px; min-width: 0 } .m .tmt .ch { padding: 0 12px; min-height: 44px; min-width: 44px; justify-content: center }
-.tmp { padding: 16px var(--side) 0 }
-.tmn { margin-top: 22px }
-.vt { display: flex; flex-direction: column; padding: 12px 0 12px 14px; border-top: 1px solid var(--line); border-left: 3px solid transparent; color: var(--t1) }
-.vt:hover { color: var(--t1); background: var(--surface) } .vt[aria-current] { border-left-color: var(--acc) }
-.vt b { font-size: 34px; font-weight: 650; letter-spacing: -.03em; line-height: 1.1 } .vt .w { color: var(--warn) }
-.tmf { margin-top: auto; padding-top: 24px }
-.tmb { display: flex; flex-direction: column; gap: 18px; min-width: 0 }
-.tmr { min-width: 0 }
-@media (max-width: 1239px) { .tm.s { grid-template-columns: 230px minmax(0, 1fr) } .tm.s .tml { grid-row: 1 / 3 } .tmr { grid-column: 2 } }
+/* Faces that the pages about many agents share (team-parts.js). */
 .hof { position: relative; display: block; flex: none } .hof > span:last-child { position: absolute; right: calc(var(--b) * -.18); bottom: calc(var(--b) * -.16); display: grid; place-items: center; width: var(--b); height: var(--b); border-radius: 50%; background: var(--t1); color: var(--bg) }
 .youf { display: grid; place-items: center; flex: none; min-width: 32px; border-radius: 12px; background: var(--press); font-size: 14px; font-weight: 700 }

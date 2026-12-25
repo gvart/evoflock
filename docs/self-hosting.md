@@ -27,7 +27,7 @@ Written after the command, as in `curl -fsSL https://evoflock.com/install.sh | b
 
 | Option | What it does |
 |---|---|
-| `--join http://<house>:8080` | This computer joins a house that runs on another one, and agents can live on both. For Debian, Ubuntu and Raspberry Pi OS. At its end it asks for a code: get it in the house under Settings, Computers |
+| `--join http://<house>:8080` | This computer joins a house that runs on another one, and agents can live on both. For Debian, Ubuntu and Raspberry Pi OS. At its end it asks for a code: get it in the house under Settings, Environments |
 | `--screen` | For a Raspberry Pi 5 with the desktop of Raspberry Pi OS: the first agent gets the screen for itself, and the computer logs in as that agent |
 | `--docker` | One container, also where it could run without |
 | `--remove` | Takes Evoflock off this computer again, with everybody who lives there, after it asked you. Save a [backup](#a-backup-and-another-computer) before. Node, Podman and other packages stay |
@@ -56,7 +56,7 @@ paired computer itself 8093 is the door for that, for that computer alone.
 
 ## A backup, and another computer
 
-Settings, Backup saves the whole house to one encrypted file, and a new house starts from it with "I have a backup" on its first page:
+Settings, Environments, Backup saves the whole house to one encrypted file, and a new house starts from it with "I have a backup" on its first page:
 [what is in it](reference.md#a-backup-and-moving-house). Install the new house as above, open it, and choose that instead of "Begin".
 
 Updates after a move need nothing special with the command above or the app. Two other ways have to be told, see below.

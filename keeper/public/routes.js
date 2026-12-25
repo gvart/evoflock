@@ -15,7 +15,7 @@ const own = [
 const house_ = [
   page('agents', 'Agents', 'agents', -100), page('inbox', 'Inbox', 'inbox', 390),
   page('jobs', 'Jobs', 'jobs', 400), page('projects', 'Projects', 'jobs', 410), page('starts', 'Automatic jobs', 'jobs', 420),
-  page('roles', 'Roles', 'agents', -70), page('daymany', 'One day for many', 'agents', -60), page('evolution', 'How they grow', 'agents', -50),
+  page('daymany', 'One day for many', 'agents', -60), page('evolution', 'How they grow', 'agents', -50),
   page('lab', 'Lab', 'lab', 600), page('breed', 'Breed towards a goal', 'lab', 610), page('mix', 'Mix two', 'lab', 620), page('newborn', 'Newborn', 'lab', 630), page('family', 'Family', 'lab', 640), page('lives', 'Lives', 'lab', 650), page('tests', 'Tests', 'lab', 660), page('benchmarks', 'Benchmarks', 'lab', 665),
   page('train', 'Train', 'lab', 670), page('experiments', 'Experiments', 'lab', 680), page('village', 'Village', 'lab', 690), page('shared', 'Shared agents', 'lab', 694), page('agent', 'An agent from evoflock.com', 'lab', 695), page('pair', 'Two agents from evoflock.com', 'lab', 696),
   page('talk', 'Talk', 'talk', 700), page('boards', 'Boards', 'talk', 710), page('whiteboards', 'Whiteboards', 'whiteboards', 720),
@@ -25,9 +25,12 @@ const house_ = [
 ]
 export const PAGES = new Map([...own, ...house_].map((p) => [p.name, p]))
 
+// the page Roles is a part of Access now: what followed in its address, and what follows there
+const ofRoles = (sub) => (sub[0] === 'log' ? sub : ['helpers', ...sub])
 /** The address of a page: href('story'), href('wake', { sub: 118 }), href('home', { c: 2 }). A page of a creature is of the one
  *  that is looked at when none is named. */
 export function href(name, { c, sub } = {}) {
+  if (name === 'roles') return href('access', { sub: ofRoles([sub ?? []].flat()) })
   const p = PAGES.get(name), tail = sub === undefined || sub === null ? '' : [].concat(sub).map((s) => `/${encodeURIComponent(s)}`).join('')
   if (!p) return '#/'
   if (!p.creature) return `#/${name}${tail}`
@@ -46,6 +49,7 @@ export function moved(hash) {
   const id = own ? part[1] : undefined
   if (own && name === 'talk') return { page: null, id }
   if (INTO.has(part.join('/'))) return { page: 'agents', sub: INTO.get(part.join('/')) }
+  if (!own && name === 'roles') return { page: 'access', id, sub: ofRoles(part.slice(1)) }
   if (!own && BECAME[name]) return { page: BECAME[name], id, sub: part.slice(1) }
   if (WAS[name]) return { page: !own && name === 'settings' ? 'app' : WAS[name], id }
   return !own && PAGES.get(name)?.creature ? { page: name, id } : null

@@ -98,7 +98,7 @@ function form(cx) {
 <div class="nb-mod"><label for="kmo">It thinks with</label>${pick({ id: 'kmo', label: 'It thinks with', value: s.model, options, onchange: (v) => cx.set({ model: v }) })}<span class="sm">${d.mind?.model && s.model === d.mind.model.id ? `As ${d.parents[0].name} does, within the same limit` : s.model === 'claude' ? 'It shares the plan with the others' : 'You can set its limit in its settings'}</span></div></section>
 <section><h2 class="lab">The first words it will read</h2><p class="sf nb-says" aria-live="polite">“You are waking for the first time. ${known ? `Your name is ${known}, and you have no job.` : 'You have no name yet, and no job.'}” <span>…</span> “${life}”</p>${s.tell ? html`<p class="sf nb-says two">And from you: “${tellIt(d)}”</p>` : ''}
 <label class="nb-tell"><input type="checkbox" ?checked=${s.tell} onchange=${(e, el) => cx.set({ tell: el.checked })}>${d.parents.length > 1 ? 'Tell it that it comes from two others' : 'Tell it where it comes from'}</label>
-${d.parents.some((p) => p.id === null) ? html`<p class="sm nb-file">It comes from a file that somebody made. So it starts without the internet and without programs, where this computer can hold it back. You can switch both on under Safety.</p>` : ''}
+${d.parents.some((p) => p.id === null) ? html`<p class="sm nb-file">It comes from a file that somebody made. So it starts without the internet and without programs, where this computer can hold it back. You can switch both on under Settings, Costs and safety.</p>` : ''}
 <button type="button" class="btn pri nb-go" ?disabled=${s.busy} onclick=${() => void wake(cx)}>${s.busy ? 'Making it ready…' : 'Wake it'}</button><a class="tx" href=${d.back}>${d.word}</a></section></div></div>`
 }
 function born(cx) {

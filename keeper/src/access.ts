@@ -394,6 +394,8 @@ export function makeAccess(file: string, h: AccessHost) {
       const names = namesOf(target)
       return rulesOf(by).some((r) => r.effect !== 'deny' && forAgents(r) && !r.do.every((d) => FOR_HOUSE.includes(d)) && r.on.some((p) => names.some((n) => p === '*' || p === n || (p.endsWith(':*') && n.startsWith(p.slice(0, -1))))))
     },
+    /** Whether this one made that one, while both live. */
+    madeBy: (by: number, target: number): boolean => makersOf(target).includes(`maker:${by}`),
     /** The role that its policies make of it; null when none lets it do anything for others. */
     holds(by: number): { name: string; most: Most } | null {
       const k = read(), rs = rulesOf(by).filter((r) => r.effect !== 'deny' && forAgents(r)), all = [...policies(k), FULL, ...(k.levels ?? []).map(ownPolicy)]

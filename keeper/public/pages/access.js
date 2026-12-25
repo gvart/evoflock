@@ -1,4 +1,4 @@
-// Who may do what (#/access): one grid. Everyone, the groups and the agents go down; boards, Talk, connections and the other
+// Access: who may do what (#/access), and beside it the helpers and what they did (helpers.js). Who may do what is one grid. Everyone, the groups and the agents go down; boards, Talk, connections and the other
 // agents go across. A square says yes, ask first or never; one that is not set follows the group or everyone. The panel
 // beside it sets single boards, rooms or connections apart, also when there are very many.
 import { del, get, patch, post, put } from '../lib/api.js'
@@ -6,7 +6,11 @@ import { creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
 import { did } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { views } from '../lib/parts.js'
 import { frame } from './app-frame.js'
+import { editHelper, helperButtons, helperLog, helpers } from './helpers.js'
+import { FIVE } from './roles-words.js'
+import { waiting } from './team-parts.js'
 
 const pic = (d, size = 20, cls = '') => html`<svg class=${`aci ${cls}`} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}/></svg>`
 const RING = 'M12 3a9 9 0 1 0 .01 0'
@@ -31,20 +35,19 @@ const WORD = { yes: 'Yes', ask: 'Asks first', no: 'Never', look: 'Looks', help: 
 const LEVELS = [['no', 'Nothing'], ['look', 'Look'], ['help', 'Help'], ['manage', 'Manage'], ['full', 'Full']]
 // What the ready-made levels come to, in the five parts that a level of one's own has.
 const READY = { no: { see: 'no', help: 'no', run: 'no', make: 'no', end: 'no' }, look: { see: 'yes', help: 'no', run: 'no', make: 'no', end: 'no' }, help: { see: 'yes', help: 'yes', run: 'no', make: 'no', end: 'no' }, manage: { see: 'yes', help: 'yes', run: 'yes', make: 'no', end: 'no' }, full: { see: 'yes', help: 'yes', run: 'yes', make: 'yes', end: 'ask' } }
-const PARTS = [['see', 'See', 'How they are, their story and thoughts.'], ['help', 'Help', 'Wake, remind, pause, give energy.'], ['run', 'Run', 'Limits, model, connections, versions.'], ['make', 'Make new agents', 'New ones, children of two, copies.'], ['end', 'End a life', 'It cannot be undone.']]
 const shortOf = (p) => { const l = [p.see !== 'no' ? 'sees how they are' : '', p.help !== 'no' ? 'helps them' : '', p.run !== 'no' ? 'runs them' : '', p.make !== 'no' ? 'makes new agents' : '', p.end === 'yes' ? 'ends lives' : ''].filter(Boolean); return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] ?? 'may do nothing' }
 const kindOf = (v) => (v in READY ? v : 'own')
 const TRI = ['yes', 'ask', 'no']
 const kindOf2 = (v) => (TRI.includes(v) ? v : kindOf(v))
 const keyOf = (to) => ('group' in to ? `g${to.group}` : `a${to.creature}`)
 
-function rowsOf(d) {
+function rowsOf(d, roles) {
   const groupName = (id) => (id === 'everyone' ? 'Everyone' : d.groups.find((g) => g.id === id)?.name ?? 'A group')
   return d.rows.map((r) => {
     const g = 'group' in r.to ? d.groups.find((x) => x.id === r.to.group) : null
     const c = g ? null : byId(r.creature.id) ?? { id: r.creature.id, name: r.creature.name, alive: false }
     const mine = g ? [] : d.groups.filter((x) => x.id !== 'everyone' && x.members.some((m) => String(m.id) === String(c.id)))
-    return { ...r, key: keyOf(r.to), group: g, c, all: g?.id === 'everyone', name: g ? groupName(g.id) : nameOf(c), sub: g ? (g.id === 'everyone' ? 'The start' : g.members.length === 1 ? 'Group of one' : `Group of ${g.members.length}`) : mine.map((x) => x.name).join(', '),
+    return { ...r, helper: c ? roles.find((x) => x.holder === 'here' && String(x.who.id) === String(c.id)) ?? null : null, key: keyOf(r.to), group: g, c, all: g?.id === 'everyone', name: g ? groupName(g.id) : nameOf(c), sub: g ? (g.id === 'everyone' ? 'The start' : g.members.length === 1 ? 'Group of one' : `Group of ${g.members.length}`) : mine.map((x) => x.name).join(', '),
       from: (col) => { const f = r.cells[col].from; return f === 'own' ? null : groupName(f === 'start' ? 'everyone' : f) } }
   })
 }
@@ -52,14 +55,16 @@ const valueOf = (cell) => cell.level ?? cell.all
 const wordOf = (v, d) => WORD[v] ?? d.levels.find((l) => l.id === v)?.name ?? 'Its own'
 
 function grid(cx, d, rows, sel) {
-  const agents = rows.filter((r) => !r.group), quiet = agents.filter((r) => COLS.every((c) => !r.cells[c.id].own) && r.key !== sel.row.key)
+  const agents = rows.filter((r) => !r.group), quiet = agents.filter((r) => !r.helper && COLS.every((c) => !r.cells[c.id].own) && r.key !== sel.row.key)
   const fold = agents.length > 6 && quiet.length > 3, shown = fold && !cx.state.open ? rows.filter((r) => !quiet.includes(r)) : rows
   const square = (r, col) => {
+    // whoever is a helper has its own page for this, unless something else was set here
+    if (col.id === 'agents' && r.helper && (!r.cells.agents.own || valueOf(r.cells.agents) === 'no')) return html`<a class="acq s-help" key=${col.id} href=${cx.href('access', { sub: ['helpers', r.helper.id] })} aria-label=${`${r.name}, ${col.name}: Helper, ${r.helper.name}`}>${pic(PICS.manage)}<span class="acl">Helper</span></a>`
     const cell = r.cells[col.id], v = valueOf(cell), n = cell.own && cell.items ? Object.keys(cell.items).filter((id) => d.things[col.id].some((t) => t.id === id)).length : 0, on = sel.row.key === r.key && sel.col.id === col.id, from = r.from(col.id)
     return html`<button type="button" class=${`acq s-${kindOf2(v)}${cell.own || r.all ? '' : ' inh'}${on ? ' sel' : ''}`} key=${col.id} aria-pressed=${String(on)} title=${from ? `Follows ${from}` : ''} aria-label=${`${r.name}, ${col.name}: ${wordOf(v, d)}${n ? `, ${n} set apart` : ''}${from ? `, follows ${from}` : ''}`} onclick=${() => cx.set({ sel: `${r.key}:${col.id}`, q: '', all: false })}>${pic(PICS[kindOf2(v)])}<span class="acl">${wordOf(v, d)}</span>${n ? html`<span class="acx">+${n}</span>` : ''}</button>`
   }
   return html`<section class="acg" aria-label="Who may do what"><div class="acr ach" aria-hidden="true"><div></div>${COLS.map((c) => html`<div class="acc" key=${c.id}>${pic(PICS[c.id])}<span>${c.name}</span></div>`)}</div>
-${shown.map((r) => html`<div class="acr" key=${r.key}><div class="acw">${r.group ? html`<span class="aca">${pic(PICS.agents)}</span>` : creature(r.c, 34)}<div><b>${r.name}</b>${r.sub ? html`<small>${r.sub}</small>` : ''}</div></div>${COLS.map((c) => square(r, c))}</div>`)}
+${shown.map((r) => html`<div class="acr" key=${r.key}><div class="acw">${r.group ? html`<span class="aca">${pic(PICS.agents)}</span>` : creature(r.c, 34)}<div><b>${r.name}</b>${r.helper || r.sub ? html`<small>${[r.helper?.name, r.sub].filter(Boolean).join(', ')}</small>` : ''}</div></div>${COLS.map((c) => square(r, c))}</div>`)}
 ${fold ? html`<div class="acr one"><button type="button" class="acf" aria-expanded=${String(!!cx.state.open)} onclick=${() => cx.set({ open: !cx.state.open })}>${pic(PICS.agents, 18)}${cx.state.open ? 'Show fewer' : `${quiet.length} more only follow their group or Everyone`}</button></div>` : ''}
 ${d.policies ? html`<p class="sm acn">${d.policies === 1 ? 'One policy written as text counts' : `${d.policies} policies written as text count`} as well. Where the two differ, the stricter holds.</p>` : ''}</section>`
 }
@@ -88,12 +93,12 @@ function panel(cx, d, { row, col }) {
 <div class="acv" role="group" aria-label="What it may do for the others">${all.map(([k, n]) => html`<button type="button" class=${`acy s-${kindOf(k)}${v === k ? ' on' : ''}`} key=${k} ?disabled=${!!row.alone && k !== 'no'} aria-pressed=${String(v === k)} onclick=${() => pick(k, n)}>${pic(PICS[kindOf(k)], 22)}<b>${n}</b></button>`)}
 <button type="button" class="acz" ?disabled=${!!row.alone || d.levels.length >= 20} onclick=${make}>${pic(PICS.plus, 18)}Make your own level</button></div>
 ${own ? html`<div class="acu" role="group" aria-label=${`The level ${own.name}`}><label class="vh" for="acname">Name of this level</label><input id="acname" class="acnm" maxlength="30" autocomplete="off" value=${own.name} onchange=${(_e, i) => { const name = i.value.trim(); if (name && name !== own.name) void level(own.id, { name }, 'Renamed.') }}>
-<ul class="aco">${PARTS.map(([k, n, t]) => html`<li key=${k}><div class="acpt"><b>${n}</b><small>${t}</small></div><div class="acm" role="group" aria-label=${n}>${TRI.map((x) => html`<button type="button" class=${`s-${x}${own.parts[k] === x ? ' on' : ''}`} key=${x} aria-pressed=${String(own.parts[k] === x)} aria-label=${`${n}: ${WORD[x]}`} onclick=${() => level(own.id, { parts: { ...own.parts, [k]: x } }, 'Saved.')}>${pic(PICS[x], 18)}</button>`)}</div></li>`)}</ul>
+<ul class="aco">${FIVE.map(([k, n, t]) => html`<li key=${k}><div class="acpt"><b>${n}</b><small>${t}.</small></div><div class="acm" role="group" aria-label=${n}>${TRI.map((x) => html`<button type="button" class=${`s-${x}${own.parts[k] === x ? ' on' : ''}`} key=${x} aria-pressed=${String(own.parts[k] === x)} aria-label=${`${n}: ${WORD[x]}`} onclick=${() => level(own.id, { parts: { ...own.parts, [k]: x } }, 'Saved.')}>${pic(PICS[x], 18)}</button>`)}</div></li>`)}</ul>
 <p class="sm">A change counts for everyone who has this level.</p>
 <div class="tg"><button type="button" class="btn" onclick=${async () => { if (await did(() => del(`/access/levels/${own.id}`), `${own.name} is gone. Who had it follows again.`)) await cx.reload() }}>${pic(PICS.bin, 18)}Delete this level</button></div></div>` : ''}
 ${v !== 'no' ? html`<label class="acov"><span>Over whom</span><select onchange=${(_e, i) => save({ level: v, ...(i.value === 'all' ? {} : { over: i.value === 'made' ? 'made' : { group: i.value.slice(2) } }) }, 'Saved.')}><option value="all" ?selected=${over === 'all'}>All others</option><option value="made" ?selected=${over === 'made'}>Only the ones it made itself</option>${groups.map((g) => html`<option key=${g.id} value=${`g:${g.id}`} ?selected=${over?.group === g.id}>Only the group ${g.name}</option>`)}</select></label>` : ''}
 ${parts.end === 'yes' ? html`<p class="acwn" role="note">${pic(PICS.no, 20)}<span>${row.name} can end a life without asking you${over === 'all' ? ', also of an agent you made' : ''}.</span></p>` : ''}
-<p class="sm">${row.alone ? `${row.name} lives on its own, so it cannot look after others.` : 'No agent can give more than it has itself. An ended life is kept, so a new agent can be born from it.'}</p>${foot}</section>`
+<p class="sm">${row.alone ? `${row.name} lives on its own, so it cannot look after others.` : 'No agent can give more than it has itself. An ended life is kept, so a new agent can be born from it.'}</p>${row.group || row.alone ? '' : row.helper ? html`<p class="sm">It is also the helper <a href=${cx.href('access', { sub: ['helpers', row.helper.id] })}>${row.helper.name}</a>. Where the two differ, the stricter holds.</p>` : row.c.host ? '' : html`<a class="btn" href=${cx.href('access', { sub: ['helpers', 'new', row.c.id] })}>Make ${row.name} a helper with a task</a>`}${foot}</section>`
   }
   const things = d.things[col.id], items = cell.items ?? {}, apart = things.filter((t) => items[t.id] && items[t.id] !== v), q = (cx.state.q ?? '').trim().toLowerCase()
   const shown = q ? things.filter((t) => (t.name || 'No name').toLowerCase().includes(q)) : cx.state.all ? things : apart
@@ -111,12 +116,27 @@ ${shown.length ? html`<ul class="aco" aria-label=${q ? 'Found' : cx.state.all ? 
 ${col.id === 'talk' ? html`<p class="sm">Reading can only be closed for all rooms at once. A room set apart is about writing in it.</p>` : ''}${foot}</section>`
 }
 
+const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
+const tabOf = (cx) => (cx.sub[0] === 'helpers' || cx.sub[0] === 'log' ? cx.sub[0] : 'grid')
+const TABS = [['grid', 'Who may do what'], ['helpers', 'Helpers', 'helpers'], ['log', 'What they did', 'log']]
+function theGrid(cx) {
+  const d = cx.data.grid, rows = rowsOf(d, cx.data.roles?.roles ?? []), [rk, ck] = (cx.state.sel ?? '').split(':')
+  const sel = { row: rows.find((r) => r.key === rk) ?? rows[0], col: COLS.find((c) => c.id === ck) ?? COLS[0] }
+  return html`<div class="ac2">${grid(cx, d, rows, sel)}${panel(cx, d, sel)}</div>`
+}
 export default {
-  css: true,
-  load: (cx) => get('/access/grid', cx.signal),
+  css: true, every: 10_000,
+  /** What the open tab needs; what the others showed stays, so that changing the tab shows it at once. */
+  async load(cx) {
+    const tab = tabOf(cx), need = (t, path) => (tab === t ? get(path, cx.signal) : tab === 'log' ? null : quiet(get(path, cx.signal)))
+    const [grid, roles, l] = await Promise.all([need('grid', '/access/grid'), tab === 'log' ? quiet(get('/roles', cx.signal)) : need('helpers', '/roles'), tab === 'log' ? get('/roles/log', cx.signal) : null])
+    const known = new Set(l?.log.map((a) => a.id))
+    return { grid: grid ?? cx.data?.grid ?? null, roles: roles ?? cx.data?.roles ?? null, log: l ? [...l.log, ...(cx.state.older ?? []).filter((a) => !known.has(a.id))] : cx.data?.log ?? null }
+  },
   view(cx) {
-    const d = cx.data, rows = rowsOf(d), [rk, ck] = (cx.state.sel ?? '').split(':')
-    const sel = { row: rows.find((r) => r.key === rk) ?? rows[0], col: COLS.find((c) => c.id === ck) ?? COLS[0] }
-    return frame(cx, { title: 'Access', line: 'Who may do what. Press a square to change it.', right: html`<p class="ackey">${TRI.map((k) => html`<span class=${`s-${k}`} key=${k}>${pic(PICS[k], 18)}${k === 'ask' ? 'Asks you first' : WORD[k]}</span>`)}</p>`, body: html`<div class="ac2">${grid(cx, d, rows, sel)}${panel(cx, d, sel)}</div>` })
+    const tab = tabOf(cx), { grid: g, roles, log } = cx.data, edits = tab === 'helpers' && (cx.sub[1] === 'new' || cx.sub[2] === 'all')
+    const right = tab === 'grid' ? html`<p class="ackey">${TRI.map((k) => html`<span class=${`s-${k}`} key=${k}>${pic(PICS[k], 18)}${k === 'ask' ? 'Asks you first' : WORD[k]}</span>`)}</p>` : tab === 'helpers' && !edits ? helperButtons(cx) : ''
+    const body = tab === 'grid' ? (g ? theGrid(cx) : waiting()) : tab === 'log' ? (log ? helperLog(cx) : waiting()) : !roles ? waiting() : edits ? editHelper(cx) : helpers(cx)
+    return frame(cx, { wide: true, title: 'Access', line: 'Who may do what, and who looks after the others while you are away.', body: html`<div class="act0">${views(TABS.map(([k, name, sub]) => ({ name, to: cx.href('access', { sub }), on: k === tab })), 'Part of Access')}<span class="tg">${right}</span></div>${body}` })
   },
 }
