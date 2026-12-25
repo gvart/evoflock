@@ -14,7 +14,7 @@ test('every file of the page is served, and nothing outside its folder', async (
     assert.ok(files.length > 40)
     for (const f of files) { const r = await get(`/${f}`); assert.equal(r.status, 200, f); assert.equal(await r.text(), readFileSync(join(root, f), 'utf8'), f) }
     for (const p of ['/new', '/new/']) assert.equal((await get(p)).headers.get('location'), '/')
-    assert.match(await (await get('/')).text(), /<title>Observatory/)
+    assert.match(await (await get('/')).text(), /<title>Evoflock/)
     for (const p of ['/README.md', '/none.js', '/lib', '/..%2fpackage.json', '/%252e%252e/package.json', '/lib/..%2f..%2fsrc/web.js', '/lib/../../app.css.js', '/lib/x/view.js']) assert.notEqual((await get(p)).status, 200, p)
   } finally { await web.close() }
 })
