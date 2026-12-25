@@ -175,7 +175,13 @@ fi
 # Restart while still paused, so no wake can take the notice and then be killed by the restart.
 echo "restarting"
 if [[ $creature == 1 ]]; then systemctl try-restart creature.service
-elif [[ $("$runtime" inspect --format '{{.State.Running}}' "creature-$creature" 2>/dev/null) == true ]]; then "$runtime" restart -t 30 "creature-$creature" >/dev/null
+elif [[ $("$runtime" inspect --format '{{.State.Running}}' "creature-$creature" 2>/dev/null) == true ]]; then
+  # after an update of the host the helper may be making its container anew at this very moment: then the new one is restarted
+  for try in 1 2 3 4 5 6; do
+    ! "$runtime" restart -t 30 "creature-$creature" >/dev/null || break
+    (( try < 6 )) || { echo "the container of creature $creature could not be restarted" >&2; exit 1; }
+    sleep "${RESTART_WAIT:-5}"
+  done
 fi
 
 # A commit whose subject is the why would repeat the same text, so it is left out.
