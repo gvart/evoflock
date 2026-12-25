@@ -11,7 +11,7 @@ import type { Quota } from './settings.ts'
 /** Roles: one creature looks after others. What a role may do is kept and checked here, in the helper, at every single act:
  *  what the creature is told of it is only a description. There is no tool to end a life, to see a password, to change a role
  *  or to give one, so no role can. A connection is given without its secret, and what is read goes through `clean`. */
-export const TOOLS = ['how', 'story', 'thoughts', 'talks', 'remind', 'wake', 'pause', 'rest', 'stop', 'limits', 'room', 'energy', 'restart', 'model', 'computer', 'join', 'board', 'connection', 'save', 'back', 'born'] as const
+export const TOOLS = ['how', 'story', 'thoughts', 'talks', 'remind', 'wake', 'pause', 'rest', 'stop', 'limits', 'room', 'energy', 'restart', 'model', 'computer', 'join', 'board', 'connection', 'save', 'back', 'born', 'breed', 'copy', 'end'] as const
 export type Tool = (typeof TOOLS)[number]
 /** What is read of one: allowed once, it may be read for a day. */
 export const READS = ['story', 'thoughts', 'talks'] as const
@@ -70,6 +70,14 @@ export type RoleHost = {
   versions(id: number): (Named & { at: number })[]
   /** wakes somebody new; answers who */
   born(b: { words: string; days: number; model?: string; limit?: Limit }): Promise<Living>
+  /** a child of two who live here, with what goes along when nobody chooses */
+  breed(b: { a: number; b: number; words: string; days: number; model?: string; limit?: Limit }): Promise<Living>
+  /** somebody with the whole mind of that one, as a guest until the person keeps it */
+  copy(of: number): Promise<Living>
+  /** ends that life now. It cannot be undone */
+  end(id: number): Promise<void>
+  /** told who made whom, so that access can speak of "only the ones it made itself" */
+  made?(by: number, who: Living): void
   /** restarts this computer, a moment after it answered. Left out: that cannot be done from here */
   reboot?(): void
   /** every password and key that this one has, or that a connection has */
@@ -89,7 +97,7 @@ const DAY = 86_400_000
 const KEEP = 90 * DAY, WAITS = 7 * DAY
 const MAX_ROLES = 50, MAX_GROUPS = 100, MAX_LOG = 100, MAX_WAITING = 20
 /** How often in 24 hours a role may do this with one creature, whatever else it may; and all it may do together. */
-const OFTEN: Record<Tool, number> = { how: Infinity, story: 4, thoughts: 4, talks: 4, remind: 10, wake: 4, pause: 10, rest: 6, stop: 4, limits: 2, room: 2, energy: 2, restart: 3, model: 2, computer: 1, join: 5, board: 3, connection: 5, save: 3, back: 2, born: 1 }
+const OFTEN: Record<Tool, number> = { how: Infinity, story: 4, thoughts: 4, talks: 4, remind: 10, wake: 4, pause: 10, rest: 6, stop: 4, limits: 2, room: 2, energy: 2, restart: 3, model: 2, computer: 1, join: 5, board: 3, connection: 5, save: 3, back: 2, born: 1, breed: 2, copy: 2, end: 2 }
 const MOST_ACTS = 300
 const NO_REBOOT = 'this computer cannot be restarted from here'
 /** What a command of the person can be. */
@@ -103,11 +111,11 @@ const LONGEST = 200
 const all = (m: Mode) => Object.fromEntries(TOOLS.map((t) => [t, m])) as Record<Tool, Mode>
 const everyTool = all
 /** As the design has them: what cannot be taken back, or reaches far, asks first. */
-const HELP: Record<Tool, Mode> = { ...all('alone'), thoughts: 'no', talks: 'no', connection: 'no', born: 'no', rest: 'asks', stop: 'asks', limits: 'asks', model: 'asks', computer: 'asks', join: 'asks', board: 'asks', back: 'asks' }
+const HELP: Record<Tool, Mode> = { ...all('alone'), thoughts: 'no', talks: 'no', connection: 'no', born: 'no', breed: 'no', copy: 'no', end: 'no', rest: 'asks', stop: 'asks', limits: 'asks', model: 'asks', computer: 'asks', join: 'asks', board: 'asks', back: 'asks' }
 /** What a new role can begin with. */
 export const PRESETS: Record<'watch' | 'help' | 'all', Record<Tool, Mode>> = {
   watch: { ...all('no'), how: 'alone', story: 'alone', remind: 'asks', save: 'alone' }, help: HELP,
-  all: { ...all('alone'), thoughts: 'asks', talks: 'asks', connection: 'asks', born: 'asks' },
+  all: { ...all('alone'), thoughts: 'asks', talks: 'asks', connection: 'asks', born: 'asks', breed: 'no', copy: 'no', end: 'no' },
 }
 export const HOUSEKEEPER = { name: 'Housekeeper', job: 'Look after everyone here. See how they are, remind them of what they meant to do, wake one that is needed, and help one that is stuck. Change as little as you can, and say why.', tools: HELP, most: { percent: 20, dollars: 2 } }
 
@@ -149,13 +157,16 @@ function readAct(v: unknown): Act {
   const said = (what: string, none: string) => { const s = text(v.words ?? '', what, 1000); if (!s) throw new Refused(400, none); return s }
   const args: Args = {
     ...(v.off ? { off: true as const } : {}), ...(['energy', 'room', 'limits'].includes(tool) ? { percent: v.percent as number } : {}),
-    ...(tool === 'remind' ? { words: said('the reminder', 'say what to remind it of') } : tool === 'born' ? { words: said('its first words', 'say what it is told when it wakes'), days: (v.days as number | undefined) ?? NEW_DAYS } : {}),
+    ...(tool === 'remind' ? { words: said('the reminder', 'say what to remind it of') } : tool === 'born' || tool === 'breed' ? { words: said('its first words', 'say what it is told when it wakes'), days: (v.days as number | undefined) ?? NEW_DAYS } : {}),
     ...(PICKS[tool] ? { pick: line(v.pick, `the ${PICKS[tool]}`, LONGEST) } : tool === 'born' && v.pick !== undefined ? { pick: line(v.pick, 'the model', LONGEST) } : {}),
     // rooms and boards are looked up by whoever has them
     ...(tool === 'join' || tool === 'board' ? { named: line(v.named, 'its name', LONGEST) } : {}),
+    // the other parent, by its number
+    ...(tool === 'breed' ? { pick: mate(v.pick), named: line(v.named, 'the name of the other parent', LONGEST) } : {}),
   }
   return { tool, target, why: v.why === undefined || v.why === null || v.why === '' ? null : line(v.why, 'why', 500), args }
 }
+const mate = (v: unknown): string => { if (typeof v !== 'string' || !/^\d{1,9}$/.test(v)) throw new Refused(400, 'say the other parent'); return v }
 /** What has to be chosen for these. */
 const PICKS: Partial<Record<Tool, string>> = { model: 'model', connection: 'connection', back: 'version', join: 'room', board: 'board' }
 /** The target of what is not about one creature, as the log keeps it. */
@@ -201,7 +212,7 @@ export function makeRoles(file: string, h: RoleHost) {
   /** Whether a role may use a tool for one (`NOBODY`: for the house): what the role says and what the policies say, the stricter
    *  of the two where both speak. */
   function modeOf(r: Role, tool: Tool, target: number): Mode {
-    const p = h.policy?.tool(r.who.creature, tool, target === NOBODY ? null : target) ?? null, own = r.tools[tool]
+    const p = h.policy?.tool(r.who.creature, tool, target === NOBODY ? null : target) ?? null, own = r.tools[tool] ?? 'no'
     // seeing how they are cannot wait for a yes
     const said: Mode | null = p === null ? null : p === 'deny' ? 'no' : p === 'ask' && tool !== 'how' ? 'asks' : 'alone'
     return said === null ? own : said === 'no' || own === 'no' ? said : said === 'asks' || own === 'asks' ? 'asks' : 'alone'
@@ -292,6 +303,14 @@ export function makeRoles(file: string, h: RoleHost) {
     if (a.tool === 'computer' && h.ids().some((id) => id !== r.who.creature && h.life(id) && !covers(r, id))) return 'your role does not reach that far'
     if (modeOf(r, a.tool, a.target) === 'no') return 'your role does not let you do that'
     return null
+  }
+  /** The other parent of a child: looked after as well, and not the same one. */
+  function barredMate(r: Role, a: Act): string | null {
+    if (a.tool !== 'breed') return null
+    const m = Number(a.args.pick)
+    if (m === a.target) return 'a child has two different parents'
+    if (!covers(r, m)) return 'you look after nobody like that'
+    return modeOf(r, 'breed', m) === 'no' ? 'your role does not let you do that' : null
   }
   /** Ones that nobody can say yes to any more. */
   function sweep(): void {
@@ -425,7 +444,7 @@ export function makeRoles(file: string, h: RoleHost) {
   /** With the id and the name of what was chosen, which may have been given by either. */
   async function chosen(a: Act): Promise<Act> {
     const { pick } = a.args
-    if (pick === undefined || a.tool === 'join' || a.tool === 'board') return a
+    if (pick === undefined || a.tool === 'join' || a.tool === 'board' || a.tool === 'breed') return a
     const x = a.tool === 'connection' ? byName(await connectionsFor(a.target), pick, 'connection') : a.tool === 'back' ? byName(h.versions(a.target), pick, 'version') : byName(await modelsFor(a.target || 1), pick, 'model')
     return { ...a, args: { ...a.args, pick: x.id, named: x.name } }
   }
@@ -498,8 +517,19 @@ export function makeRoles(file: string, h: RoleHost) {
         affordable(r, a, dollars)
         const { creature, life } = await h.born({ words: args.words!, days: args.days!, ...(args.pick === undefined ? {} : { model: args.pick, limit }) })
         run('UPDATE acts SET target = ?, target_life = ? WHERE id = ?', creature, life, a.id)
+        if (r) h.made?.(r.who.creature, { creature, life })
         return { dollars }
       })
+      case 'breed': return inTurn(async () => {
+        // with the model that whoever asked thinks with itself, as far as its role may spend
+        const own = r ? await limitNow(r.who.creature).then((x) => x.model?.id, () => undefined) : undefined, with_ = own !== undefined && own !== CLAUDE ? await limitForNew(own, r!) : null
+        if (with_) affordable(r, a, with_.dollars)
+        const who = await h.breed({ a: id, b: Number(args.pick), words: args.words!, days: args.days!, ...(with_ ? { model: own!, limit: with_.limit } : {}) })
+        if (r) h.made?.(r.who.creature, who)
+        return { dollars: with_?.dollars ?? 0 }
+      })
+      case 'copy': return inTurn(async () => { const who = await h.copy(id); if (r) h.made?.(r.who.creature, who); return {} })
+      case 'end': await h.end(id); return {}
       case 'computer': {
         if (!h.reboot) throw new Refused(409, NO_REBOOT)
         for (const x of h.ids()) if (h.life(x)) must(await h.run({ do: 'version-save', name: 'Before a restart' }, x))
@@ -512,7 +542,7 @@ export function makeRoles(file: string, h: RoleHost) {
   const PAST: Record<Tool, (a: Args) => string> = { how: () => 'looked after it', remind: () => 'reminded it', wake: () => 'woke it early', pause: (a) => (a.off ? 'let it go on' : 'paused it'), rest: () => 'sent it to rest', energy: (a) => `gave it ${a.percent}% more energy for today`, restart: () => 'started it again', save: () => 'saved a version of it',
     story: () => 'may read its story and files for a day', thoughts: () => 'may read its thoughts for a day', talks: () => 'may read its talks with you for a day', stop: () => 'stopped it at once',
     limits: (a) => `let it use ${Math.abs(a.percent!)}% ${a.percent! > 0 ? 'more' : 'less'}`, room: (a) => `gave it ${a.percent}% more room for its files`, model: (a) => `let it think with ${a.named}`, computer: () => 'restarted this computer',
-    join: (a) => `put it in the room ${a.named}`, board: (a) => `closed the board ${a.named}`, connection: (a) => `gave it the connection ${a.named}`, back: (a) => `took it back to the version ${a.named}`, born: () => 'woke it' }
+    join: (a) => `put it in the room ${a.named}`, board: (a) => `closed the board ${a.named}`, connection: (a) => `gave it the connection ${a.named}`, back: (a) => `took it back to the version ${a.named}`, born: () => 'woke it', breed: (a) => `made a child of it and ${a.named}`, copy: () => 'made a copy of it', end: () => 'ended its life' }
   function finished(a: Row, undo?: Undo, dollars = 0): Row {
     run("UPDATE acts SET state = 'done', undo = ?, dollars = ? WHERE id = ?", undo ? JSON.stringify(undo) : null, dollars, a.id)
     // in its own log, where a change that nobody explained would look odd
@@ -541,6 +571,8 @@ export function makeRoles(file: string, h: RoleHost) {
     sweep()
     const no = barred(r, a)
     if (no) throw new Refused(403, no)
+    const noMate = barredMate(r, a)
+    if (noMate) throw new Refused(403, noMate)
     if (!a.why) throw new Refused(400, 'say why, in a few words: your person reads it')
     if (a.tool === 'energy' && a.args.percent! > r.most.percent) throw new Refused(403, `you may give at most ${r.most.percent}% more`)
     if ((a.tool === 'room' || a.tool === 'limits') && a.args.percent! > r.most.percent) throw new Refused(403, `you may give at most ${r.most.percent}% more`)
@@ -561,7 +593,7 @@ export function makeRoles(file: string, h: RoleHost) {
     if (same.some((x) => x.state === 'no' && about(JSON.parse(x.args) as Args) === about(a.args))) throw new Refused(403, 'your person said no to that. Do not ask for it again today')
     if (same.length >= OFTEN[a.tool] || did.length >= MOST_ACTS) throw new Refused(429, 'you did that often enough today')
     // two that look after each other could otherwise raise each other without end
-    const asks = modeOf(r, a.tool, a.target) === 'asks' || (a.target !== NOBODY && roleOf(a.target) !== undefined) || (a.tool === 'computer' && h.ids().some((id) => id !== by && roleOf(id) !== undefined))
+    const asks = modeOf(r, a.tool, a.target) === 'asks' || (a.tool === 'breed' && modeOf(r, 'breed', Number(a.args.pick)) === 'asks') || (a.target !== NOBODY && roleOf(a.target) !== undefined) || (a.tool === 'computer' && h.ids().some((id) => id !== by && roleOf(id) !== undefined))
     if (!asks) return perform(put(r, a, 'running', false), r)
     if (did.filter((x) => x.state === 'waiting').length >= MAX_WAITING) throw new Refused(429, 'too much waits for a yes from your person already')
     return { act: viewOf(put(r, a, 'waiting', true)) }

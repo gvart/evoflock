@@ -16,7 +16,7 @@ test('a role is made, changed, stopped and taken away', async ({ page }) => {
   await page.getByRole('option', { name: 'Alba' }).click()
   await expect(page.getByText('Alba will learn that Moss and Pip exist.')).toBeVisible()
   await page.getByRole('button', { name: 'Only watch' }).click()
-  await expect(page.getByText('3 alone, 1 after asking, 17 not at all')).toBeVisible()
+  await expect(page.getByText('3 alone, 1 after asking, 20 not at all')).toBeVisible()
   await page.getByRole('group', { name: 'Wake one early' }).getByRole('button', { name: 'Alone' }).click()
   await page.getByRole('button', { name: 'Save this role' }).click()
   await expect(page.getByRole('heading', { name: 'Housekeeper' })).toBeVisible()
@@ -92,7 +92,7 @@ test('every tool the server has is in the form and has words in the log', async 
   expect(words.told).toEqual(expect.arrayContaining(['Let Moss use 20% less each day', 'Wants to restart this computer', 'Woke someone new', 'Closed the board the attic']))
   await open(page, '#/roles/new')
   await page.getByRole('button', { name: 'Run the house' }).click()
-  await expect(page.getByText('17 alone, 4 after asking, 0 not at all')).toBeVisible()
+  await expect(page.getByText('17 alone, 4 after asking, 3 not at all')).toBeVisible()
   await expect(page.getByRole('group', { name: 'Read their thoughts and memories' }).getByRole('button', { name: 'Asks' })).toHaveAttribute('aria-pressed', 'true')
 })
 

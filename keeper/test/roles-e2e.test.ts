@@ -311,3 +311,24 @@ test('a helper can be made for a role: it is born in a container of its own', as
   assert.deepEqual([v.creatures.length, v.roles[0].who.id, v.roles[0].holder, v.roles[0].over.all], [before + 1, 4, 'here', true])
   assert.equal((await w.steward.handle({ do: 'role-mine', by: 4 })).role!.mine!.over.length, 3)
 })
+
+test('lives, by a level of the grid: a child of two is asked for, and a life is ended only where the person lets it', async () => {
+  const lvl = await w.call('POST', '/access/levels', { name: 'Lives', parts: { see: 'yes', help: 'no', run: 'no', make: 'yes', end: 'no' } })
+  assert.equal(lvl.status, 200, lvl.error)
+  assert.equal((await w.call('PUT', '/access/grid', { to: { creature: 1 }, col: 'agents', set: { level: lvl.id } })).status, 200)
+  assert.match(await wren.wake(), /make a child of two/)
+  assert.match((await wren.use('team_do', { do: 'end', creature: 'Fern', why: 'x' })).text, /does not let you/)
+  const child = await wren.use('team_do', { do: 'breed', creature: 'Fern', what: 'Moss', words: 'Welcome', days: 30, why: 'they fit' })
+  assert.equal(child.text, 'Done.')
+  await helper.lastBirth
+  const born = (await w.steward.handle({ do: 'role-log' })).role!.log!.find((x) => x.tool === 'breed')!
+  assert.equal(born.state, 'done')
+  // ending: first it asks, then the person lets it by itself
+  assert.equal((await w.call('PATCH', `/access/levels/${lvl.id}`, { parts: { see: 'yes', help: 'no', run: 'no', make: 'yes', end: 'ask' } })).status, 200)
+  assert.match((await wren.use('team_do', { do: 'end', creature: 'Fern', why: 'its work is done' })).text, /waits for a yes/)
+  assert.equal((await w.steward.handle({ do: 'role-mine', by: 1 })).role!.mine!.over.includes(3), true, 'Fern lives')
+  assert.equal((await w.call('PATCH', `/access/levels/${lvl.id}`, { parts: { see: 'yes', help: 'no', run: 'no', make: 'yes', end: 'yes' } })).status, 200)
+  const ended = await wren.use('team_do', { do: 'end', creature: 'Moss', why: 'its work is done' })
+  assert.match(ended.text, /Done|Its life is over/)
+  assert.equal((await w.steward.handle({ do: 'role-mine', by: 1 })).role!.mine!.over.includes(2), false, 'Moss lives no more')
+})

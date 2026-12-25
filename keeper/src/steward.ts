@@ -512,6 +512,25 @@ export function makeSteward(o: StewardOptions) {
       if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
       return { creature: r.creatureId!, life: r.lifeId! }
     },
+    breed: async (b) => {
+      const m = await mixing.handle({ do: 'mix-start', a: { creature: b.a }, b: { creature: b.b } }), mix = (m.mix as { id?: string } | undefined)?.id
+      if (!m.ok || !mix) throw new Refused(m.status ?? 409, m.error ?? 'the two could not be mixed')
+      try {
+        const r = await handleOne({ do: 'creature-new', runtime: 'container', mode: 'with', lifespanDays: b.days, firstMessage: b.words, from: { mix }, ...(b.model === undefined ? {} : { model: b.model, limit: b.limit }) })
+        if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
+        return { creature: r.creatureId!, life: r.lifeId! }
+      } finally { await mixing.handle({ do: 'mix-drop', id: mix }) }
+    },
+    copy: async (of) => {
+      const r = await handleOne({ do: 'creature-new', runtime: 'container', mode: 'with', lifespanDays: null, from: { whole: true, creature: of } })
+      if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be copied')
+      return { creature: r.creatureId!, life: r.lifeId! }
+    },
+    end: async (id) => {
+      const r = await handleOne({ do: 'creature-end', confirmName: '', sure: true, creature: id })
+      if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'its life could not be ended')
+    },
+    made: (by, who) => access().noteMade(by, who),
     ...(o.reboot ? { reboot: o.reboot } : {}),
     secrets: (id) => {
       const env = envFor(id)

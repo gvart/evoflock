@@ -466,14 +466,14 @@ function readEnding(e: Ending, lifeId: number): { at: number } | null {
 
 /** Ends the living creature's life now, with no last wake, once its name is given back: the same archive as a
  *  natural death. The intent is kept first, so an end cut short is finished by the next life check. */
-export async function endNow(e: LifeEnv, confirmName: unknown): Promise<number> {
+export async function endNow(e: LifeEnv, confirmName: unknown, /** asked for by one whom the person lets end lives: nobody types a name */ sure = false): Promise<number> {
   if (readBirth(e.keeperData)?.state === 'preparing') throw new Invalid('a birth is running')
   const life = readLives(e.keeperData).find((l) => l.diedAt === null)
   // life.json is not asked: the creature can delete it
   if (!life) throw new Invalid('nobody lives here')
   const name = await lastName(e, life)
   const expected = name ?? `life ${life.lifeId}`
-  if (typeof confirmName !== 'string' || confirmName.trim() !== expected) throw new Invalid(name ? 'type its name exactly to end its life' : `type "life ${life.lifeId}" to end its life`)
+  if (!sure && (typeof confirmName !== 'string' || confirmName.trim() !== expected)) throw new Invalid(name ? 'type its name exactly to end its life' : `type "life ${life.lifeId}" to end its life`)
   if (!readEnding(e, life.lifeId)) writeFileSync(endingFile(e), JSON.stringify({ lifeId: life.lifeId, at: e.clock() }))
   await checkDeath(e)
   return life.lifeId
