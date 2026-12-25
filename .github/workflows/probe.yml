@@ -1,0 +1,33 @@
+name: Probe
+on:
+  pull_request:
+    paths: [.github/workflows/probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { what: [plain, full] }
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          WHAT: ${{ matrix.what }}
+        run: |
+          mkdir ~/l; curl -fsSL https://github.com/lima-vm/lima/releases/download/v2.3.1/lima-2.3.1-Darwin-x86_64.tar.gz | tar -xz -C ~/l
+          export LIMA_HOME=$HOME/.p; L() { ~/l/bin/limactl --tty=false "$@"; }
+          echo '{"base":"template:_images/debian-13","vmType":"vz","cpus":2,"memory":"3GiB","mounts":[],"containerd":{"system":false,"user":false},"portForwards":[{"guestPort":8080,"hostPort":8480,"hostIP":"127.0.0.1"}]}' > ~/p.yaml
+          L start --name p ~/p.yaml 2>&1 | tail -2
+          if [[ $WHAT == full ]]; then
+            COPYFILE_DISABLE=1 tar -cf ~/s.tar --exclude node_modules deploy engine keeper; L copy ~/s.tar p:/tmp/s.tar
+            h=$(node -e 'const c=require("crypto"),s=c.randomBytes(16);console.log("scrypt$"+s.toString("hex")+"$"+c.scryptSync("x",s,64).toString("hex"))')
+            printf '%s\n%s\n' "$h" "$h" | L shell --workdir / p sudo bash -c 's=/var/tmp/s; mkdir -m 755 $s; tar -xf /tmp/s.tar --no-same-owner -C $s; exec bash $s/deploy/house/in-linux.sh $s house 8443' 2>&1 | tail -5
+            L shell --workdir / p sudo podman run -d --name c --init docker.io/library/debian:13-slim sleep infinity || true
+          fi
+          date; time L stop p || true; date; L list || true
+          L edit p --set '.portForwards = [{"guestPort":8080,"hostPort":8480,"hostIP":"0.0.0.0"},{"guestIP":"0.0.0.0","guestIPMustBeZero":false,"proto":"any","ignore":true}]' || true
+          L stop --force p || true
+          time L start p 2>&1 | tail -3
+          L shell --workdir / p sudo journalctl -b -1 --no-pager -o short-precise | tail -90 | cut -c1-200
