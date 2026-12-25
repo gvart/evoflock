@@ -263,7 +263,7 @@ function trayMenu(s: State): Menu {
       { label: s.paused ? 'Go on, all' : 'Pause all', click: () => void pauseOrGo().catch((err: Error) => tell('That did not work for everybody', err.message, null)) },
       { label: 'Write to someone', ...(s.prefs.key && keyWorks ? { accelerator: s.prefs.key, registerAccelerator: false } : {}), click: () => openChat(null) },
     ] : []),
-    { label: 'Open Observatory', click: () => showMain() },
+    { label: 'Open Evoflock', click: () => showMain() },
     { label: 'App settings', click: showPrefs },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
@@ -385,7 +385,7 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
     const origin = originFrom(text(arg))
     let there: boolean
     try { there = await new Observatory(origin, fetcher).isThere() } catch { throw new Error(`Nothing answers at ${origin}. Is that computer on, and in the same network?`) }
-    if (!there) throw new Error(`Something answers at ${origin}, but it is not an observatory.`)
+    if (!there) throw new Error(`Something answers at ${origin}, but it is not Evoflock.`)
     if (origin === settings.now.origin) house.open(); else goTo(origin)
     showMain()
   },
@@ -522,7 +522,7 @@ function appMenu(): Menu {
     ...(MAC ? [{ label: 'Evoflock', submenu: [{ role: 'about' as const }, { type: 'separator' as const }, { label: 'App settings', accelerator: 'Command+,', click: showPrefs }, { type: 'separator' as const }, { role: 'hide' as const }, { role: 'hideOthers' as const }, { role: 'unhide' as const }, { type: 'separator' as const }, { role: 'quit' as const }] }] : []),
     {
       label: 'File', submenu: [
-        { label: 'Open Observatory', accelerator: 'CommandOrControl+O', click: () => showMain() },
+        { label: 'Open Evoflock', accelerator: 'CommandOrControl+O', click: () => showMain() },
         { label: 'Write to someone', click: () => openChat(null) },
         ...(MAC ? [] : [{ label: 'App settings', accelerator: 'Control+,', click: showPrefs }]),
         { type: 'separator' }, { role: 'close' }, ...(MAC ? [] : [{ role: 'quit' as const }]),

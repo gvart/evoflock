@@ -129,7 +129,7 @@ test('a tick that did not work is taken back', async ({ page }) => {
 
 test('what nothing can use yet is only kept, and says so', async ({ page }) => {
   await enter(page, '#/connections/new/bluesky')
-  await expect(page.getByText('No creature can use it yet.')).toBeVisible()
+  await expect(page.getByText('No agent can use it yet.')).toBeVisible()
   await expect(page.getByRole('checkbox')).toHaveCount(0)
   await page.getByLabel('User name').fill('robin')
   await page.locator('#cv-secret').fill('SENTINEL-pass')

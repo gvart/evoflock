@@ -18,7 +18,7 @@ test('two ways are set up, read back and started', async ({ page }) => {
   // somebody less on one side is a second difference, and the page can undo it
   await p.getByRole('button', { name: 'Take Pip out of B' }).click()
   await sees(page, 'Two things are different now: how many do it and how they are told to work.')
-  await p.getByRole('button', { name: 'Same creatures on both sides' }).click()
+  await p.getByRole('button', { name: 'Same agents on both sides' }).click()
   await sees(page, 'Only one thing is different')
   await p.getByRole('button', { name: 'A new one' }).click()
   await p.getByRole('button', { name: /Careful/ }).click()

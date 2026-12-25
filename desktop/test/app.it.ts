@@ -93,7 +93,7 @@ test('the first start asks for the address, and says plainly what is wrong with 
   await once(other, 'listening')
   await p.fill('#address', `127.0.0.1:${(other.address() as { port: number }).port}`)
   await p.click('#go')
-  await p.waitForFunction(() => /not an observatory/.test(document.getElementById('said')!.textContent!))
+  await p.waitForFunction(() => /not Evoflock/.test(document.getElementById('said')!.textContent!))
   other.close()
   await p.fill('#address', w.base.slice('http://'.length))
   await p.click('#go')

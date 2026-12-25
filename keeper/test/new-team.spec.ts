@@ -13,7 +13,7 @@ test('everybody is there with what they work on, and breeding two is one press a
   await expect(page.getByText('One of them needs you.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Give Pip a job' })).toHaveAttribute('href', '#/jobs/new/3')
   await expect(page.getByRole('link', { name: 'Breed two' })).toHaveAttribute('href', '#/mix')
-  await expect(page.getByRole('link', { name: 'Wake a new creature' })).toHaveAttribute('href', '#/birth')
+  await expect(page.getByRole('link', { name: 'Wake a new agent' })).toHaveAttribute('href', '#/birth')
   // who wrote is answered in the chat
   await page.getByRole('button', { name: 'May I ask you something later?' }).click()
   await expect(page.getByLabel('Your words')).toBeFocused()

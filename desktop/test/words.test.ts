@@ -24,7 +24,7 @@ test('a creature is read from its two answers, with a time in its own zone', () 
 })
 
 test('the heading says who is awake', () => {
-  assert.equal(heading({ status: 'none' }), 'No observatory yet')
+  assert.equal(heading({ status: 'none' }), 'Not connected yet')
   assert.equal(heading(ok()), 'Nobody lives here yet')
   assert.equal(heading(ok(one('1'))), 'Nobody is awake')
   assert.equal(heading(ok(one('1', { awake: true }), one('2'))), 'One is awake')

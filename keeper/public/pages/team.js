@@ -6,7 +6,7 @@ import { bar, empty, hereNow, reasonTo } from '../lib/parts.js'
 import { icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { dayPaint } from './day-paint.js'
-import { cap, count, listed, numbers, quiet, team, waiting } from './team-parts.js'
+import { cap, count, listed, numbers, quiet, team, waiting, worksOf } from './team-parts.js'
 
 const tabOf = (cx) => (cx.sub[0] === 'day' ? 'day' : 'all')
 
@@ -22,7 +22,7 @@ ${s.is === 'waking' || s.is === 'failed' ? '' : html`<a class="btn gj" href=${cx
 function all(cx) {
   const l = house.creatures.filter((c) => c.alive || c.birth), over = house.creatures.length - l.length, n = house.needs?.count ?? 0
   const line = !l.length ? 'Nobody lives here yet.' : !n ? 'Nobody needs you right now.' : l.length === 1 ? 'It needs you.' : `${cap(count(n))} of them ${n === 1 ? 'needs' : 'need'} you.`
-  return team(cx, { tab: 'all', line, body: html`<div class="tmw">${living().length > 1 ? html`<a class="btn" href=${cx.href('mix')}>${icon('mix')}Breed two</a>` : ''}<a class="btn pri" href=${cx.href('birth')}>Wake a new creature</a></div>
+  return team(cx, { tab: 'all', line, body: html`<div class="tmw">${living().length > 1 ? html`<a class="btn" href=${cx.href('mix')}>${icon('mix')}Breed two</a>` : ''}<a class="btn pri" href=${cx.href('birth')}>Wake a new agent</a></div>
 ${l.length ? html`<div>${l.map((c) => row(cx, c))}</div>` : empty('Nobody lives here yet', 'Wake the first one. It takes a few minutes.')}${over ? html`<p class="sm"><a class="tx" href=${cx.href('lives')}>${over === 1 ? 'One life is over' : `${over} lives are over`}</a></p>` : ''}` })
 }
 function days(cx) {
@@ -36,8 +36,8 @@ export default {
   css: true, every: 20_000,
   async load(cx) {
     const tab = tabOf(cx), l = living(), map = async (which, ask) => new Map(await Promise.all(which.map(async (c) => [c.id, await quiet(ask(of(c.id)))])))
-    if (tab === 'all') return { tab, now: await map(l, (o) => o.get('/now', cx.signal)) }
-    const [settings, roles, now] = await Promise.all([map(l, (o) => o.get('/settings', cx.signal)), quiet(get('/roles', cx.signal)), map(l.filter((c) => c.onCall), (o) => o.get('/now', cx.signal))])
+    if (tab === 'all') return { tab, now: await worksOf(l, cx.signal) }
+    const [settings, roles, now] = await Promise.all([map(l, (o) => o.get('/settings', cx.signal)), quiet(get('/roles', cx.signal)), worksOf(l, cx.signal)])
     return { tab, settings, roles: roles?.roles, now }
   },
   view(cx) {

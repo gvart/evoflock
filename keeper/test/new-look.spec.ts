@@ -32,7 +32,7 @@ test('a wrong password says so, the right one opens the creature that lives here
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
   await expect(page.getByText('Draw a tide clock')).toBeVisible()
-  await expect(page).toHaveTitle('Alba · Observatory')
+  await expect(page).toHaveTitle('Alba · Evoflock')
 })
 
 for (const colorScheme of ['light', 'dark'] as const) test(`dark until another look is chosen, on a computer that is ${colorScheme}`, async ({ page }) => {
@@ -80,7 +80,7 @@ test('a page opens under its address, back goes back, and an address of nothing 
   const wrong = await enter(page)
   await page.getByRole('link', { name: 'Story', exact: true }).click()
   await expect(page).toHaveURL(/#\/c\/1\/story$/)
-  await expect(page).toHaveTitle('Story, Alba · Observatory')
+  await expect(page).toHaveTitle('Story, Alba · Evoflock')
   await settled(page)
   await expect(page.locator('#page h1')).toBeFocused()
   await page.goBack()
@@ -185,6 +185,6 @@ test('when the server is gone the page stays, and says that it is old', async ({
   await enter(page)
   await page.route('**/api/**', (r) => r.abort())
   await page.evaluate(() => import('/lib/house.js' as string).then((m) => m.refresh()))
-  await expect(page.getByText('The observatory doesn’t answer')).toBeVisible()
+  await expect(page.getByText('Evoflock doesn’t answer')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
 })

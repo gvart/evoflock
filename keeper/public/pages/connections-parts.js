@@ -6,7 +6,7 @@ import { html } from '../lib/view.js'
 import { sentence } from './connections-forms.js'
 
 export const names = (l) => (l.length < 2 ? l.join('') : l.length > 4 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
-export const nameHere = (c) => c.name ?? nameOf(byId(c.id)) ?? `Creature ${c.id}`
+export const nameHere = (c) => c.name ?? nameOf(byId(c.id)) ?? `Agent ${c.id}`
 export const TYPES = [['text', 'Text'], ['web', 'Web address'], ['email', 'E-mail address'], ['secret', 'Secret'], ['key', 'Private key'], ['number', 'Number'], ['money', 'Money'], ['choice', 'Choice'], ['yesno', 'Yes or no']]
 const typeName = (t) => (TYPES.find(([k]) => k === t)?.[1] ?? 'Text').toLowerCase()
 export const MAY = [['look', 'Only look', 'Read, never change anything.'], ['ask', 'Ask me before each change', 'You get a question, it waits.'], ['alone', 'Change things alone', 'Post, write and delete without asking.']]
@@ -30,10 +30,10 @@ export const startOf = (kind) => Object.fromEntries(kind.fields.map((f) => [f.id
 /** A guide as it reads: "# " is a heading, "- " a point. Nothing in it is markup. */
 export function guideText(text) {
   const lines = text.split('\n').filter((l) => l.trim())
-  return lines.length ? lines.map((l) => (/^#+ /.test(l) ? html`<h3 class="h2">${l.replace(/^#+ /, '')}</h3>` : /^[-*] /.test(l) ? html`<p class="cnl"><span aria-hidden="true">•</span><span>${l.slice(2)}</span></p>` : html`<p>${l}</p>`)) : html`<p>Nothing is written here yet. Without a guide a creature has to find out by itself how it works.</p>`
+  return lines.length ? lines.map((l) => (/^#+ /.test(l) ? html`<h3 class="h2">${l.replace(/^#+ /, '')}</h3>` : /^[-*] /.test(l) ? html`<p class="cnl"><span aria-hidden="true">•</span><span>${l.slice(2)}</span></p>` : html`<p>${l}</p>`)) : html`<p>Nothing is written here yet. Without a guide an agent has to find out by itself how it works.</p>`
 }
 export const mayForm = (value, set) => html`<div role="radiogroup" aria-label="What may they do with it?" class="cnm">${MAY.map(([k, t, s]) => html`<label><input type="radio" name="may" value=${k} ?checked=${value === k} onchange=${() => set(k)}><span><b>${t}</b><span class="sm">${s}</span></span></label>`)}</div>`
 /** Who may use it, with a tick for each. `word`: what stands beside a name. */
 export const whoForm = (list, on, flip, word = () => '') => html`<div class="cnw">${list.map((c) => html`<label key=${`w-${c.id}`}>${byId(c.id) ? creature(byId(c.id), 36, { awake: true }) : ''}<span class="el">${nameHere(c)}</span><span class="sm">${word(c)}</span><input type="checkbox" ?checked=${on(c)} onchange=${(e, el) => flip(c, el.checked)}></label>`)}${list.length ? '' : html`<p class="asn">Nobody lives here yet.</p>`}</div>`
-export const LOCKED = 'The app keeps the key, locked on this computer, and uses it for whoever has a tick. No creature ever sees it.'
-export const NOT_YET = 'This is only kept here for now. No creature can use it yet.'
+export const LOCKED = 'The app keeps the key, locked on this computer, and uses it for whoever has a tick. No agent ever sees it.'
+export const NOT_YET = 'This is only kept here for now. No agent can use it yet.'

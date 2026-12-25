@@ -16,8 +16,9 @@
 .wbsec { border-radius: 12px; background: var(--quiet); box-shadow: 0 0 0 2px var(--raised-2) } .wbsec.rdy { box-shadow: 0 0 0 3px var(--warn) }
 .wbst { position: absolute; left: 2px; bottom: 100%; display: flex; align-items: center; gap: 14px; min-width: 200px; margin: 0 0 10px; font-size: 26px; font-weight: 650; line-height: 1.2; color: var(--t3); white-space: nowrap }
 .wbst .wbed { width: 420px; height: 1.3em } .wbgood { display: inline-flex; align-items: center; gap: 6px; font-size: 18px; color: var(--ok) }
-.wbrdy { position: absolute; z-index: 3; transform: translateY(-100%); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; width: max-content; max-width: min(520px, calc(100% - 24px)); padding: 8px 10px 8px 12px; border-radius: 16px; background: var(--warn-bg); box-shadow: inset 0 0 0 2px var(--warn), 0 10px 30px rgba(0,0,0,.4); font-size: 15px }
-.wbrdy p { flex: 1 1 160px; margin: 0 } .wbrdy .pri { background: var(--warn); border-color: var(--warn) }
+.wbrdy { position: absolute; z-index: 3; transform: translateY(-100%); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; width: max-content; max-width: min(520px, calc(100% - 16px)); padding: 8px 10px 8px 12px; border-radius: 16px; background: var(--warn-bg); box-shadow: inset 0 0 0 2px var(--warn), 0 10px 30px rgba(0,0,0,.4); font-size: 15px }
+/* under a section that is too small to hold it */
+.wbrdy.un { transform: none } .wbrdy p { flex: 1 1 160px; margin: 0 } .wbrdy .pri { background: var(--warn); border-color: var(--warn) }
 .wbnote { display: flex; flex-direction: column; padding: 16px 16px 12px; color: var(--wb-ink); font-size: 22px; line-height: 1.18; font-weight: 500; box-shadow: 0 2px 2px rgba(0,0,0,.3), 0 14px 22px -8px rgba(0,0,0,.55); cursor: grab; overflow: hidden }
 .wbnote p { flex: 1; min-height: 0; margin: 0; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere } .wbnote small { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; opacity: .7 }
 .c-yellow { background: var(--wb-yellow) } .c-pink { background: var(--wb-pink) } .c-green { background: var(--wb-green) } .c-blue { background: var(--wb-blue) } .c-orange { background: var(--wb-orange) } .c-violet { background: var(--wb-violet) } .c-grey { background: var(--wb-grey) }
@@ -56,7 +57,8 @@ button.wbchip { min-height: 44px; cursor: pointer } .wbchip.warn { color: var(--
 .wbfaces > span { display: grid; border-radius: 50%; padding: 2px; opacity: .6 } .wbfaces > span.on { opacity: 1; box-shadow: 0 0 0 2px var(--k) }
 .wbyou { display: inline-grid; place-items: center; flex: none; border-radius: 50%; background: var(--acc-bg); color: var(--acc) }
 .wbtools { left: 12px; top: 50%; transform: translateY(-50%); flex-direction: column }
-.wbzoom { right: 96px; bottom: 12px } .wbbl { position: absolute; z-index: 6; left: 76px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: calc(100% - 100px) } .wbbl .wbbar { position: static }
+/* beside the heads of the chat, however many they are */
+.wbzoom { right: calc(var(--chat, 60px) + 38px); bottom: 12px } .wbbl { position: absolute; z-index: 6; left: 76px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: calc(100% - 100px) } .wbbl .wbbar { position: static; max-width: 100% }
 .wbhn { position: relative; display: grid } .wbhn .wblive { position: absolute; right: -3px; bottom: -3px; box-shadow: 0 0 0 2px var(--surface) } .wbok { color: var(--ok) !important }
 .wblive { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); animation: wbblink 1.6s ease-in-out infinite } @keyframes wbblink { 50% { opacity: .35 } }
 .wbask { left: 50%; bottom: 12px; transform: translateX(-50%); width: min(460px, calc(100% - 860px)); min-width: 300px; padding-left: 14px; gap: 8px } .wbask input, .wbsay input { flex: 1; min-width: 0; min-height: 44px; border: 0; background: none; outline: 0; font: 500 15px system-ui, sans-serif; color: var(--t1) }

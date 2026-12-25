@@ -1,7 +1,7 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { closeSync, openSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, symlinkSync, renameSync, chmodSync } from 'node:fs'
+import { closeSync, openSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, symlinkSync, utimesSync, renameSync, chmodSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect } from 'node:net'
@@ -323,6 +323,25 @@ test('a symlink planted at limits.json is not followed', async () => {
   symlinkSync(join(root, 'victim'), join(c, 'limits.json'))
   assert.equal((await handle({ do: 'settings', set: { weeklyShare: 0.2 } }, env)).ok, false)
   assert.equal(readFileSync(join(root, 'victim'), 'utf8'), 'keep')
+})
+
+test('settings are read again when a file is another one, and a limit file that comes later counts', async () => {
+  const { env, dataDir } = setup(), limits = join(dataDir, 'control', 'limits.json'), old = new Date(Date.now() - 60_000)
+  const share = async () => ((await handle({ do: 'settings-get' }, env)) as any).settings.quota.week
+  const first = await share()
+  assert.equal(await share(), first)
+  mkdirSync(join(dataDir, 'control'), { recursive: true })
+  writeFileSync(limits, '{"weeklyShare":0.11}')
+  assert.equal(await share(), 0.11)
+  // as long as before, and with an old time on it
+  writeFileSync(limits, '{"weeklyShare":0.12}'); utimesSync(limits, old, old)
+  assert.equal(await share(), 0.12)
+  await new Promise((r) => setTimeout(r, 2100))
+  assert.equal(await share(), 0.12)
+  writeFileSync(limits, '{"weeklyShare":0.13}'); utimesSync(limits, old, old)
+  assert.equal(await share(), 0.13)
+  rmSync(limits)
+  assert.equal(await share(), first)
 })
 
 test('settings-get returns effective settings, the zone and which keys are overridden', async () => {

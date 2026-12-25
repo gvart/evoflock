@@ -28,7 +28,7 @@ const DO = { how: (t) => `see how ${t} is`, remind: (t) => `remind ${t}`, wake: 
   back: (t, a) => `take ${t} back to ${a.named}`, born: () => 'wake someone new',
   breed: (t, a) => `make a child of ${t} and ${a.named}`, copy: (t) => `make a copy of ${t}`, end: (t) => `end the life of ${t}` }
 const up = (s) => s.charAt(0).toUpperCase() + s.slice(1)
-export const targetOf = (a) => a.target?.name ?? (a.target ? `creature ${a.target.id}` : 'somebody')
+export const targetOf = (a) => a.target?.name ?? (a.target ? `agent ${a.target.id}` : 'somebody')
 /** One line of the log. */
 export function sentence(a) {
   const t = targetOf(a), did = DID[a.tool]?.(t, a) ?? a.tool, todo = DO[a.tool]?.(t, a) ?? a.tool

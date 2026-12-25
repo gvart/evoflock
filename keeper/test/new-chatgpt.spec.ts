@@ -43,7 +43,7 @@ test('the plan is signed in to on OpenAI’s page, a model is chosen, tested and
     expect((await added).postDataJSON()).toEqual({ name: 'gpt-6.1-terra', provider: 'chatgpt', modelId: 'gpt-6.1-terra' })
     await expect(page.getByText('It can use tools')).toBeVisible({ timeout: 20_000 })
     await press(page, 'Next')
-    await press(page, 'Give it to a creature')
+    await press(page, 'Give it to an agent')
     const box = page.getByRole('dialog')
     await expect(box.getByText('Awake each day, at most')).toBeVisible()
     await box.getByRole('button', { name: 'Give it' }).click()

@@ -35,7 +35,7 @@ export default {
   async load(cx) { return { costs: await get('/costs', cx.signal).catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null }) } },
   view(cx) {
     const s = cx.state, needs = house.needs, kind = KINDS.some(([k]) => k === cx.sub[0]) ? cx.sub[0] : '', back = html`<a class="tx" href=${cx.href('everyone')}>${icon('back', 18)}${needs ? `All ${needs.total}` : 'Everyone'}</a>`
-    if (!needs) return html`${band({ title: 'This morning', line: '' })}<div class="mainx">${back}${empty('The list isn’t here yet', 'It comes as soon as the observatory answers.', html`<button type="button" class="btn" onclick=${() => cx.reload()}>Try again</button>`)}</div>`
+    if (!needs) return html`${band({ title: 'This morning', line: '' })}<div class="mainx">${back}${empty('The list isn’t here yet', 'It comes as soon as Evoflock answers.', html`<button type="button" class="btn" onclick=${() => cx.reload()}>Try again</button>`)}</div>`
     const all = rowsOf(needs), money = left(cx.data?.costs), rest = needs.total - needs.creatures.length, dark = unseenLine(needs)
     // an answered thing that waits again is no longer done
     const open = new Set(all.flatMap((r) => r.items.map((i) => i.key))), done = (s.done ?? []).filter((d) => !open.has(d.key))

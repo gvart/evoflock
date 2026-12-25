@@ -1,5 +1,5 @@
 import { ClaudeError, type ClaudeConnect, type ClaudeStatus } from './claude-auth.ts'
-import { chmodSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
@@ -216,9 +216,23 @@ function limits(env: HelperEnv, owner: Owner, patch: Record<string, number>): vo
   writeAs(owner, env.dataDir, path, JSON.stringify({ ...readObject(owner, env, path), ...patch }))
 }
 
+// Each reading as the creature starts a program, and a page over many asks for the files of all of them. What was read is
+// kept until the file is another one: nobody but root can set the time a file was changed (ctime).
+const readings = new Map<string, { is: string; text: string }>()
+const SETTLED_MS = 2000 // a file changed this short ago can be changed again within the same tick of its clock
+function textOf(owner: Owner, env: HelperEnv, path: string): string {
+  const look = () => { try { const s = lstatSync(path, { bigint: true }); return { is: `${s.dev} ${s.ino} ${s.size} ${s.ctimeNs}`, at: Number(s.ctimeMs) } } catch (err) { return (err as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : null } }
+  const before = look(), kept = readings.get(path)
+  if (before === undefined) return '' // it isn't there, as it is for one who never set a limit
+  if (before && kept?.is === before.is) return kept.text
+  const text = readAs(owner, env.dataDir, path)
+  if (before && look()?.is === before.is && Math.abs(Date.now() - before.at) > SETTLED_MS) readings.set(path, { is: before.is, text })
+  else readings.delete(path)
+  return text
+}
 function readObject(owner: Owner, env: HelperEnv, path: string): Record<string, unknown> {
   try {
-    const parsed: unknown = JSON.parse(readAs(owner, env.dataDir, path))
+    const parsed: unknown = JSON.parse(textOf(owner, env, path))
     if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) return parsed as Record<string, unknown>
   } catch { /* missing or unreadable */ }
   return {}

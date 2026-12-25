@@ -79,7 +79,7 @@ function contextOf(p) {
 function paint(p) {
   if (p !== here || !p.el.isConnected) return
   const { mod, cx } = p
-  keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? Wait() : '') : cx.error && cx.data === null ? Broken(cx.error, () => fetchFor(p)) : html`${cx.error || house.offline ? html`<div class="stale" role="status">The observatory doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
+  keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? Wait() : '') : cx.error && cx.data === null ? Broken(cx.error, () => fetchFor(p)) : html`${cx.error || house.offline ? html`<div class="stale" role="status">Evoflock doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
   mod.drawn?.(cx)
   longer(cx.el)
 }
@@ -116,7 +116,7 @@ async function open() {
     paint(here); return
   }
   let mod
-  try { mod = (await to.page.load()).default; if (mod.css) await style(to.page.name) } catch (err) { console.error(err); if (n === turn) show(null, Broken(new Error('The observatory can’t be reached.'), () => void open())); return }
+  try { mod = (await to.page.load()).default; if (mod.css) await style(to.page.name) } catch (err) { console.error(err); if (n === turn) show(null, Broken(new Error('Evoflock can’t be reached.'), () => void open())); return }
   if (n !== turn) return
   const p = { route: to.page, id: to.id, sub: to.sub, mod, n: 0, asked: false, slow: false, stop: new AbortController(), el: document.createElement('div') }
   p.cx = contextOf(p)
@@ -139,7 +139,7 @@ async function show(p, instead) {
   $('page').append(el)
   if (p) { paint(p); p.mod.enter?.(p.cx) } else draw(el, instead)
   el.scrollTop = (p && scrolled.get(location.hash)) || 0
-  document.title = `${p ? [p.route.title, p.route.creature ? nameOf(p.cx.creature) : ''].filter(Boolean).join(', ') : 'Not found'} · Observatory`
+  document.title = `${p ? [p.route.title, p.route.creature ? nameOf(p.cx.creature) : ''].filter(Boolean).join(', ') : 'Not found'} · Evoflock`
   const bare = p?.route.bare ?? false
   $('menu').hidden = bare
   drawMenu(); showEdge(!bare && p?.route.menu !== 'talk')
@@ -158,9 +158,9 @@ function signIn(words = '') {
   $('pg').hidden = true; box.hidden = false
   const go = async (f) => {
     const b = f.querySelector('button'); b.disabled = true
-    try { const r = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: f.querySelector('input').value }) }), a = await r.json().catch(() => null); if (!r.ok) throw new Error(a?.error ?? 'It didn’t work.'); box.hidden = true; await enter() } catch (err) { signIn(err instanceof TypeError ? 'The observatory can’t be reached.' : err.message) }
+    try { const r = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: f.querySelector('input').value }) }), a = await r.json().catch(() => null); if (!r.ok) throw new Error(a?.error ?? 'It didn’t work.'); box.hidden = true; await enter() } catch (err) { signIn(err instanceof TypeError ? 'Evoflock can’t be reached.' : err.message) }
   }
-  draw(box, html`<form onsubmit=${(e, f) => { e.preventDefault(); void go(f) }}>${creature({ id: 1, alive: true, lifeId: 1 }, 132, { awake: false })}<h1>Observatory</h1><p>Your agents at work, and what they grow into.</p><label class="vh" for="pw">Password</label><input id="pw" class="fd" type="password" autocomplete="current-password" placeholder="Password" required aria-describedby="pwe"><button type="submit" class="btn pri">Come in</button><p class="bad" id="pwe" role="alert">${words}</p></form>`)
+  draw(box, html`<form onsubmit=${(e, f) => { e.preventDefault(); void go(f) }}>${creature({ id: 1, alive: true, lifeId: 1 }, 132, { awake: false })}<h1>Evoflock</h1><p>Your agents at work, and what they grow into.</p><label class="vh" for="pw">Password</label><input id="pw" class="fd" type="password" autocomplete="current-password" placeholder="Password" required aria-describedby="pwe"><button type="submit" class="btn pri">Come in</button><p class="bad" id="pwe" role="alert">${words}</p></form>`)
   const b = box.querySelector('button'); b.disabled = false
   box.querySelector('input').focus()
 }

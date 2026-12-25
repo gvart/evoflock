@@ -33,7 +33,7 @@ test('a role is made, changed, stopped and taken away', async ({ page }) => {
   expect((await roles(page))[0]).toMatchObject({ name: 'Night watch', over: { all: false, creatures: [{ id: 3 }] } })
 
   await page.getByRole('button', { name: 'Stop all helpers' }).click()
-  await expect(page.getByText('All helpers are stopped. The creatures live on.')).toBeVisible()
+  await expect(page.getByText('All helpers are stopped. The agents live on.')).toBeVisible()
   await page.getByRole('button', { name: 'Let them go on' }).click()
   await expect(page.getByRole('button', { name: 'Stop all helpers' })).toBeVisible()
 

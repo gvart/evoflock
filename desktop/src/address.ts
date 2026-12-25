@@ -1,12 +1,12 @@
 /** Where the observatory is, as an origin ("http://evoflock.local:8080"), from what a person types. */
 export function originFrom(typed: string): string {
   const text = typed.trim()
-  if (!text) throw new Error('Type the address of your observatory.')
+  if (!text) throw new Error('Type the address of your Evoflock.')
   const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text)
   let url: URL
   try { url = new URL(scheme ? text : `http://${text}`) } catch { throw new Error('That is not an address.') }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('The address begins with http:// or https://.')
-  if (url.username || url.password) throw new Error('Leave the password out of the address. The observatory asks for it.')
+  if (url.username || url.password) throw new Error('Leave the password out of the address. Evoflock asks for it.')
   // the observatory's own port, when none was typed
   if (!scheme && !url.port && !/:80(?:\/|$)/.test(text)) url.port = '8080'
   return url.origin

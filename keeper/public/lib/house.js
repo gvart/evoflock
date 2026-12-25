@@ -17,7 +17,7 @@ const listeners = new Set()
 export const onHouse = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
 const tell = () => { for (const fn of listeners) fn(house) }
 
-export const nameOf = (c) => c?.name ?? (c ? `Creature ${c.id}` : '')
+export const nameOf = (c) => c?.name ?? (c ? `Agent ${c.id}` : '')
 export const byId = (id) => [...house.creatures, ...house.copies].find((c) => String(c.id) === String(id)) ?? null
 export const chosen = () => byId(house.chosen) ?? house.creatures.find((c) => c.alive) ?? house.creatures[0] ?? null
 export const living = () => house.creatures.filter((c) => c.alive)
@@ -49,7 +49,7 @@ export function stateOf(c, now = String(c?.id) === String(house.chosen) ? house.
   if (c.host && house.hosts.find((h) => h.id === c.host)?.status === 'unreachable') return { is: 'away', word: 'can’t be reached' }
   if (now?.pause || now?.paused || c.paused) return { is: 'paused', word: 'on pause' }
   if (c.awake) return { is: 'awake', word: 'awake' }
-  return { is: 'asleep', word: now?.wake?.kind === 'sleep' ? 'in its long sleep' : 'rests' }
+  return { is: 'asleep', word: (now ? now.wake?.kind === 'sleep' : c.longSleep) ? 'in its long sleep' : 'rests' }
 }
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401) throw err; return null })

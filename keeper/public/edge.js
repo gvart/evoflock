@@ -104,6 +104,8 @@ function now() {
   draw(root, html`<div class="ldh" role="group" aria-label="Talk to">${heads()}</div><section class="ldp" aria-label="Talk" ?inert=${!S.open}>${S.open ? panel() : ''}</section>`)
   root.classList.toggle('ls', S.open && S.list)
   root.dataset.at = S.at ?? ''
+  // what else stands in this corner keeps clear of the heads
+  if (!S.open && !isPhone()) document.documentElement.style.setProperty('--chat', `${Math.ceil(root.querySelector('.ldh').getBoundingClientRect().width)}px`)
   const k = root.querySelector('.ldl')
   if (k && (low || at !== root.dataset.at)) k.scrollTop = k.scrollHeight
 }

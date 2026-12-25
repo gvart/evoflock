@@ -5,7 +5,7 @@ import { chosen, living, nameOf, refresh } from '../lib/house.js'
 import { band, empty } from '../lib/parts.js'
 import { did, icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { count, quiet, teamTabs } from './team-parts.js'
+import { count, teamTabs, worksOf } from './team-parts.js'
 
 const SIDES = [['explorer', 'Explorer', 'two feelers, a pear', 'Hill'], ['maker', 'Maker', 'busy hands, a block', 'Nut'], ['friend', 'Friend', 'big ears, a cloud', 'Heart'], ['finisher', 'Finisher', 'a sprout, a stone', 'Pillar'], ['nightowl', 'Night owl', 'wide eyes, a swirl', 'Kite'], ['dreamer', 'Dreamer', 'a ring, a ghost', 'Bean'], ['calm', 'Calm', 'ripples, a drop', 'Pillow'], ['daring', 'Daring', 'a flame, a star', 'Tulip']]
 const PATTERNS = [['spots', 'Spots'], ['stripes', 'Stripes'], ['belly', 'Belly'], ['freckles', 'Freckles'], ['dip', 'Dipped'], ['patch', 'Patch'], ['cap', 'Cap'], ['stars', 'Stars']]
@@ -35,7 +35,7 @@ const page = (top, body) => (isPhone() ? html`${top}<div class="mainx">${body}</
 function bodies(cx) {
   const l = living(), me = chosen(), how = html`<a class="tx" href=${cx.href('evolution', { sub: 'rules' })}>How it decides</a>`
   const gal = (w, c, name, words, cls, o) => html`<div class=${cls}>${creature(c, w, { awake: true, face: 'awake', ...o })}<b>${name}</b><span class="sm">${words}</span></div>`
-  return page(head(cx, 'The creatures', 'They grow into what they do.', how, true), html`${l.length ? html`<div class="evs">${l.map((c) => one(cx, c, c === me && l.length <= 5))}</div>` : empty('Nobody lives here yet', 'A body grows with a life. Wake the first one.', html`<a class="btn pri" href=${cx.href('birth')}>Wake a new creature</a>`)}
+  return page(head(cx, 'The agents', 'They grow into what they do.', how, true), html`${l.length ? html`<div class="evs">${l.map((c) => one(cx, c, c === me && l.length <= 5))}</div>` : empty('Nobody lives here yet', 'A body grows with a life. Wake the first one.', html`<a class="btn pri" href=${cx.href('birth')}>Wake a new agent</a>`)}
 ${isPhone() ? html`<div>${how}</div>` : ''}<section><h2 class="h2" style="margin:26px 0 34px">What can grow</h2><div class="gal">${SIDES.map(([k, name, words], i) => gal(58, only(k), name, words, '', { colour: TINTS[i] }))}</div>
 <div class="gal" style="margin-top:46px">${SIDES.map(([k, name, , other], i) => gal(58, { ...plain, body: { sign: k, shape: `${k}2` } }, other, `${name}'s other shape`, '', { colour: TINTS[i] }))}</div>
 <div class="gal" style="margin-top:46px">${GLOWS.map(([k, name, words]) => gal(44, { ...plain, body: { glow: k } }, name, words, 'g', { colour: GREY }))}${gal(50, plain, 'Gold seams', 'went back to an older version, and healed', '', { colour: TINTS[0], mark: 'gold' })}${gal(50, plain, 'Star crown', 'lived 100 days', '', { colour: TINTS[0], mark: 'crown' })}${gal(50, plain, 'Two colours', 'has two parents', '', { colour: TINTS[0], mix: TINTS[1] })}</div></section>
@@ -48,7 +48,7 @@ const bars = (line) => html`<svg viewBox="0 0 120 80" width="120" height="80" ar
 const ring = html`<svg viewBox="0 0 120 80" width="120" height="80" aria-hidden="true" fill="none" stroke-width="9" stroke-linecap="round"><path d="M12 70a48 48 0 1 1 96 0" stroke="var(--check)"></path><path d="M12 70a48 48 0 0 1 72 -41" stroke="var(--acc)"></path></svg>`
 const STEPS = () => { const f = (w, k, colour) => creature(k ? only(k) : plain, w, { awake: true, colour }); return [
   ['Count', 'Every night eight things are counted from its log. After five nights a day counts half.', bars(false)],
-  ['Compare', 'Each is held against an ordinary creature. Only what stands out pulls.', bars(true)],
+  ['Compare', 'Each is held against an ordinary agent. Only what stands out pulls.', bars(true)],
   ['Grow', 'A plain day adds 1 point, a very clear one up to 5. The four changes cost 5, 12, 22 and 34.', ring],
   ['Choose', 'The strongest wins once it has led for three nights. If two stay close, the higher number wins. Each side has two shapes: a quiet side in second place gives the second one.', html`<span>${f(46, 'friend', TINTS[0])}${f(46, 'maker', GREY)}</span>`],
   ['Change', 'First a sign, then a shape, a second sign, a glow. Every version keeps the body of its night.', html`<span>${f(40, null, TINTS[0])}${icon('next')}${f(54, 'friend', TINTS[0])}</span>`],
@@ -66,8 +66,8 @@ function rules(cx) {
 export default {
   css: true, every: 60_000,
   async load(cx) {
-    const [s, ...now] = await Promise.all([get('/society/evolution', cx.signal), ...living().map(async (c) => [String(c.id), (await quiet(of(c.id).get('/now', cx.signal)))?.lock ?? null])])
-    return { rules: s.rules, by: new Map(s.creatures.map((x) => [String(x.creatureId), x.evolution])), locks: new Map(now) }
+    const [s, works] = await Promise.all([get('/society/evolution', cx.signal), worksOf(living(), cx.signal)])
+    return { rules: s.rules, by: new Map(s.creatures.map((x) => [String(x.creatureId), x.evolution])), locks: new Map([...works].map(([id, x]) => [String(id), x.lock])) }
   },
   turn(cx) { cx.el.scrollTop = 0 },
   view: (cx) => (cx.sub[0] === 'rules' ? rules(cx) : bodies(cx)),

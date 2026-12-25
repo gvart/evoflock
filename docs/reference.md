@@ -874,6 +874,7 @@ folder. Each version of its brain has the body of that moment, and going back br
 | `{"do":"body-stay","on":true}` | keeps the body it has for good; a change that waits is answered with no. With `false` it may change again. `/api/evolution` says `stays` |
 | `{"do":"body-take","at":…}` | yes to a change that waits (with `ask`), or to one that was refused |
 | `/api/evolution` | its body, how strongly each side pulls, the newest change, what is next, all its nights and changes |
+| `/api/society/works` | what everyone on this machine works on (`goals`), and whether it is kept as it is (`lock`) |
 | `/api/society/evolution` | the rules, and the body of everyone on this machine |
 
 With `never` no body changes. The nights are still counted, `next` is `null`, and a change that waited for your yes is not asked any more.

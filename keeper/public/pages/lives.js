@@ -27,7 +27,7 @@ function row(cx, p) {
 }
 function all(cx) {
   const people = cx.data.people, living = people.filter((p) => !p.died), ended = people.filter((p) => p.died).sort((a, b) => b.died - a.died)
-  const line = `${cap(inWords(living.length))} ${living.length === 1 ? 'is' : 'are'} living, ${inWords(ended.length)} ${ended.length === 1 ? 'has' : 'have'} ended.`
+  const line = `${cap(inWords(living.length))} ${living.length === 1 ? 'is' : 'are'} living, ${ended.length ? inWords(ended.length) : 'none'} ${ended.length === 1 ? 'has' : 'have'} ended.`
   return labPage(cx, 'family', people.length ? html`${heading(cx, 'lives', line)}${living.length ? html`<section><h3 class="lab">Living</h3>${living.map((p) => row(cx, p))}</section>` : ''}${ended.length ? html`<section><h3 class="lab">Ended</h3>${ended.map((p) => row(cx, p))}</section>` : ''}<p class="sm">A life that has ended can still be looked at, and it can begin again in someone new.</p>` : empty('No lives yet', 'Everybody who lives or lived here is listed on this page.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`))
 }
 

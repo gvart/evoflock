@@ -26,7 +26,7 @@ function standing(m) {
   const no = cannot(m)
   if (isPlan(m) && keyRefused(m)) return { word: 'It needs a new sign-in', is: 'bad', more: sentence(m.test.error) }
   if (keyRefused(m)) return { word: 'The key was refused', is: 'bad', more: `${sentence(m.test.error)} Give it a new key to go on.` }
-  if (no) return { word: m.test && !m.test.answered ? 'It didn’t answer' : 'No creature can use it', is: 'bad', more: no }
+  if (no) return { word: m.test && !m.test.answered ? 'It didn’t answer' : 'No agent can use it', is: 'bad', more: no }
   if (m.money?.confirm) return { word: 'Its price changed', is: 'warn', more: 'The higher price counts until you look at it.' }
   if (m.money?.usedUp) return { word: m.money.usedUp === 'day' ? 'Used up for today. More at midnight.' : 'Used up for this week. More on Monday.', is: 'warn' }
   if (!m.test) return { word: 'Not tested yet', is: '' }
@@ -118,7 +118,7 @@ const hours = (now) => [...new Set([30, 60, 120, 240, 480, 720, 1440, now])].sor
 /** Gives a model to a creature, with its share of the money or its hours. `now`: the limit it has. True when it was given. */
 export async function give(m, to = null, now = null) {
   const all = local()
-  const ok = await formBox(`Who thinks with ${m.name}?`, { id: to ?? all.find((c) => !m.usedBy?.some((u) => String(u.id) === String(c.id)))?.id ?? all[0]?.id, own: now?.kind === 'money' && now.day !== null, day: rate(now?.day), week: rate(now?.week), minutes: now?.minutesPerDay ?? 240 }, (s, set) => html`<div class="aif"><span class="lab">Creature</span>${pick({ label: 'Creature', value: s.id, options: all.map((c) => ({ value: c.id, label: nameOf(c) })), onchange: (v) => set({ id: v }) })}</div>
+  const ok = await formBox(`Who thinks with ${m.name}?`, { id: to ?? all.find((c) => !m.usedBy?.some((u) => String(u.id) === String(c.id)))?.id ?? all[0]?.id, own: now?.kind === 'money' && now.day !== null, day: rate(now?.day), week: rate(now?.week), minutes: now?.minutesPerDay ?? 240 }, (s, set) => html`<div class="aif"><span class="lab">Agent</span>${pick({ label: 'Agent', value: s.id, options: all.map((c) => ({ value: c.id, label: nameOf(c) })), onchange: (v) => set({ id: v }) })}</div>
 ${isClaude(m) ? '' : m.money ? html`<div class="aif"><span class="lab">How much it may spend</span>${pick({ label: 'How much it may spend', value: s.own ? 'own' : 'all', options: [{ value: 'all', label: `Up to all of it, ${usd(m.money.day)} a day` }, { value: 'own', label: 'A part of its own' }], onchange: (v) => set({ own: v === 'own' }) })}</div>${s.own ? twoFields(s, set, 'sh') : ''}`
     : html`<div class="aif"><span class="lab">Awake each day, at most</span>${pick({ label: 'Awake each day, at most', value: s.minutes, options: hours(s.minutes), onchange: (v) => set({ minutes: Number(v) }) })}</div>`}`, 'Give it', async (s, set) => {
     let limit = { kind: 'usage' }
@@ -138,7 +138,7 @@ const itemsOf = (cx, m) => (m.broken ? [{ icon: 'trash', text: 'Remove it', bad:
 ].filter(Boolean))
 
 // ---- the cards
-const userName = (u) => u.name ?? nameOf(byId(u.id)) ?? `Creature ${u.id}`
+const userName = (u) => u.name ?? nameOf(byId(u.id)) ?? `Agent ${u.id}`
 const people = (m) => { const l = m.usedBy, own = l.map((u) => byId(u.id)).filter(Boolean); return l.length ? html`<span class="mdp"><span>${own.slice(0, 3).map((c) => creature(c, 24, { awake: true }))}</span><span class="el">${l.length > 3 ? `${userName(l[0])} and ${l.length - 1} more` : names(l.map(userName))}</span></span>` : html`<span class="sm">Nobody uses it</span>` }
 const amountOf = (word, spent, of_, left) => html`<div class=${left <= 0 ? 'out' : null}><p><span>${word}</span><span><b>${usd(spent)}</b> <span class="sm">of ${usd(of_)}</span></span></p>${bar(spent / of_, `${word}: ${usd(spent)} of ${usd(of_)}`)}<p class="sm">${usd(Math.max(0, left))} left</p></div>`
 function claudeCard(cx, m) {
@@ -157,14 +157,14 @@ function chatCard(cx) {
   const leave = async () => { if (await ask({ title: 'Sign out of ChatGPT?', text: `${uses.length ? `${names(uses.map((m) => m.name))} can’t be used until you sign in again. ` : ''}To end it at OpenAI too, open the settings of ChatGPT, then Security and login.`, yes: 'Sign out', red: true }) && await did(() => del(PLAN), 'You are signed out.')) void cx.reload() }
   return html`<article class="bx mdc" key="chatgpt"><div class="mdh">${sign('chatgpt')}<div><h2 class="h2">ChatGPT</h2><p class="sm el">${p.email ?? 'One sign-in for all of them'}</p></div></div>
 ${mark(inside ? { word: 'Using your ChatGPT plan', is: 'ok' } : { word: p.state === 'ended' ? 'Your sign-in has ended' : 'Not signed in', is: 'warn' })}
-<p class="mdw">What your creatures use counts towards your plan, like everything else you do there. <a class="tx" href=${USAGE} target="_blank" rel="noopener noreferrer">Manage usage</a></p>
+<p class="mdw">What your agents use counts towards your plan, like everything else you do there. <a class="tx" href=${USAGE} target="_blank" rel="noopener noreferrer">Manage usage</a></p>
 <div class="mdf">${again}${inside || p.state === 'ended' ? html`<button type="button" class="tx" onclick=${leave}>Sign out</button>` : ''}</div></article>`
 }
 const SPEED = { fast: 'answers fast', middling: 'takes a moment to answer', slow: 'answers slowly' }
 /** What is known of it: whether it understands pictures, and how fast it answered when it was tested. */
 const knows = (m) => { const t = [m.pictures === true ? 'understands pictures' : m.pictures === false ? 'reads only text' : '', SPEED[m.speed] ?? ''].filter(Boolean).join(', '); return t ? `${t[0].toUpperCase()}${t.slice(1)}.` : '' }
 function card(cx, m) {
-  const st = standing(m), $ = m.money, mk = makerOf(m), at = m.provider === 'local' ? (m.free ? 'free, on the observatory’s computer' : `on ${String(m.baseUrl ?? '').replace(/^https?:\/\//, '').replace(/\/v1$/, '')}`) : isPlan(m) ? 'with your ChatGPT plan' : `${mk.name}, paid by use`
+  const st = standing(m), $ = m.money, mk = makerOf(m), at = m.provider === 'local' ? (m.free ? 'free, on the computer Evoflock runs on' : `on ${String(m.baseUrl ?? '').replace(/^https?:\/\//, '').replace(/\/v1$/, '')}`) : isPlan(m) ? 'with your ChatGPT plan' : `${mk.name}, paid by use`
   const own = !$ && !m.broken ? (isPlan(m) ? 'Uses your ChatGPT plan. Its limit is time.' : m.provider === 'local' && !m.keyEnd ? 'Costs nothing for each use. Its limit is time.' : 'What it costs is not counted. Its limit is time.') + (m.calm ? ' Asked with as little chance as it takes.' : '') : ''
   const act = isPlan(m) && keyRefused(m) ? html`<a class="btn" href=${cx.href('models', { sub: ['new', 'chatgpt'] })}>Sign in again</a>` : keyRefused(m) ? html`<button type="button" class="btn" onclick=${() => newKey(cx, m)}>New key</button>` : $?.confirm ? html`<button type="button" class="btn" onclick=${() => changePrice(cx, m)}>Look at it</button>` : $ ? html`<button type="button" class="tx" onclick=${() => changeLimit(cx, m)}>Change the limit</button>` : !m.usedBy.length && !cannot(m) && local().length ? html`<button type="button" class="tx" onclick=${async () => { if (await give(m)) void cx.reload() }}>Give it to someone</button>` : ''
   return html`<article class="bx mdc" key=${m.id} data-cx="model" data-id=${m.id}><div class="mdh">${sign(mk.id)}<div><h2 class="h2 el">${m.name}</h2><p class="sm el">${m.modelId === m.name ? '' : `${m.modelId}, `}${at}</p></div><button type="button" class="btn mdm" aria-label=${`More for ${m.name}`} aria-haspopup="menu" onclick=${(e, b) => { const r = b.getBoundingClientRect(); openCx(b, r.left, r.bottom + 6) }}>•••</button></div>
@@ -180,12 +180,12 @@ function summary(cx) {
 function coming(cx) {
   const f = cx.data.free
   if (!f || f.phase === 'none' || f.phase === 'ready') return ''
-  return html`<article class="bx mdc" key="free"><div class="mdh">${sign('spark')}<div><h2 class="h2 el">${f.name}</h2><p class="sm">Small and free, on the observatory’s computer</p></div></div>${mark(f.phase === 'failed' ? { word: 'It did not get here', is: 'bad' } : { word: 'It is on its way', is: '' })}${f.phase === 'failed' ? html`<p class="mdw">${sentence(f.error)}</p>` : bar(f.have / f.bytes, 'How much is here')}<div class="mdf"><span></span><a class="tx" href=${cx.href('models', { sub: ['new', 'free'] })}>See how far it is</a></div></article>`
+  return html`<article class="bx mdc" key="free"><div class="mdh">${sign('spark')}<div><h2 class="h2 el">${f.name}</h2><p class="sm">Small and free, on the computer Evoflock runs on</p></div></div>${mark(f.phase === 'failed' ? { word: 'It did not get here', is: 'bad' } : { word: 'It is on its way', is: '' })}${f.phase === 'failed' ? html`<p class="mdw">${sentence(f.error)}</p>` : bar(f.have / f.bytes, 'How much is here')}<div class="mdf"><span></span><a class="tx" href=${cx.href('models', { sub: ['new', 'free'] })}>See how far it is</a></div></article>`
 }
 const list = (cx) => frame(cx, {
   title: 'What they think with', line: summary(cx), right: html`<a class="btn pri" href=${cx.href('models', { sub: 'new' })}>Connect a model</a>`,
   body: html`<div class="mdg">${cx.data.models.map((m) => (isClaude(m) ? claudeCard(cx, m) : card(cx, m)))}${chatCard(cx)}${coming(cx)}<a class="mdn" key="new" href=${cx.href('models', { sub: 'new' })}><span aria-hidden="true">${['claude', 'chatgpt', 'gemini', 'openrouter', 'ollama'].map((x) => sign(x, 34))}</span><b>Connect a model</b><span class="sm">A plan, a key, or one of your own</span></a></div>
-<section class="bx mdx"><h2 class="h2">It stops a little before the limit</h2><p>Before each answer we set aside the most it could cost. If that doesn’t fit into what is left, the creature sleeps until the money is back, at midnight or on Monday. So you never pay more than the limit, and often a few cents less.</p></section>`,
+<section class="bx mdx"><h2 class="h2">It stops a little before the limit</h2><p>Before each answer we set aside the most it could cost. If that doesn’t fit into what is left, the agent sleeps until the money is back, at midnight or on Monday. So you never pay more than the limit, and often a few cents less.</p></section>`,
 })
 
 // ---- connecting one: #/models/new, #/models/new/<maker>, and for a Claude plan the creature that signs in
@@ -193,7 +193,7 @@ let ai = null, asked = ''
 const signer = (cx) => byId(cx.sub[2]) ?? byId(cx.state.signer) ?? cx.creature
 function begin(cx) {
   ai?.leave()
-  ai = connectAI({ redraw: () => cx.draw(), who: () => signer(cx), ending: ({ model, rename: named, busy }) => html`<div class="tg aig">${model.id !== 'claude' && local().length ? html`<button type="button" class="btn pri" ?disabled=${busy} onclick=${async () => { if (await named() && await give({ usedBy: [], ...model, name: ai.model.name })) cx.go('models') }}>Give it to a creature</button>` : ''}<button type="button" class="btn" ?disabled=${busy} onclick=${async () => { if (await named()) cx.go('birth') }}>Wake a new one with it</button><button type="button" class=${`btn${model.id === 'claude' || !local().length ? ' pri' : ''}`} ?disabled=${busy} onclick=${async () => { if (await named()) cx.go('models') }}>To the list</button></div>` })
+  ai = connectAI({ redraw: () => cx.draw(), who: () => signer(cx), ending: ({ model, rename: named, busy }) => html`<div class="tg aig">${model.id !== 'claude' && local().length ? html`<button type="button" class="btn pri" ?disabled=${busy} onclick=${async () => { if (await named() && await give({ usedBy: [], ...model, name: ai.model.name })) cx.go('models') }}>Give it to an agent</button>` : ''}<button type="button" class="btn" ?disabled=${busy} onclick=${async () => { if (await named()) cx.go('birth') }}>Wake a new one with it</button><button type="button" class=${`btn${model.id === 'claude' || !local().length ? ' pri' : ''}`} ?disabled=${busy} onclick=${async () => { if (await named()) cx.go('models') }}>To the list</button></div>` })
   if (cx.sub[1]) ai.pick(cx.sub[1])
 }
 function adding(cx) {
