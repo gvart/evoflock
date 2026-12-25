@@ -14,8 +14,8 @@ import { join, resolve } from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-async function until<T>(what: string, fn: () => T | undefined | Promise<T | undefined>): Promise<T> {
-  for (let i = 0; i < 300; i++) { const v = await fn(); if (v) return v; await wait(200) }
+async function until<T>(what: string, fn: () => T | undefined | Promise<T | undefined>, tries = 300): Promise<T> {
+  for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await wait(200) }
   throw new Error(`never: ${what}`)
 }
 
@@ -221,8 +221,14 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
         assert.equal(born.body.ok, true, JSON.stringify(born.body))
         const name = `creature-${born.body.creatureId}`
         const inside = (...a: string[]) => { try { return lima('shell', '--workdir', '/', 'house', 'sudo', 'podman', ...a) } catch (err) { return `failed: ${(err as Error).message}` } }
+        // this machine is a Mac inside a computer, with a Linux inside: all of it is slow
+        const from = Date.now()
         await until('it runs', () => inside('ps', '--format', '{{.Names}}').split('\n').includes(name) || undefined)
-        await until('it thinks', () => asked > 0 || undefined)
+        try { await until('it thinks', () => asked > 0 || undefined, 2000) } catch (err) {
+          console.error(inside('logs', '--tail', '60', name), lima('shell', '--workdir', '/', 'house', 'sudo', 'journalctl', '--no-pager', '-n', '60', '-u', 'keeper-relay', '-u', 'keeper-helper'), lima('shell', '--workdir', '/', 'house', 'sh', '-c', `curl -sS -m 10 http://host.lima.internal:${port}/v1/models 2>&1 | head -c 300`))
+          throw err
+        }
+        console.log(`it thinks after ${Math.round((Date.now() - from) / 1000)} s`)
         // it reaches the internet, but nothing on the Mac
         const opens = (host: string, p: number) => inside('exec', name, 'node', '-e', `const s=require("net").connect({host:"${host}",port:${p},timeout:4000});const say=(x)=>{console.log(x);process.exit()};s.on("connect",()=>say("open")).on("timeout",()=>say("shut")).on("error",()=>say("shut"))`)
         const mac = /^(\S+)/.exec(lima('shell', '--workdir', '/', 'house', 'getent', 'ahostsv4', 'host.lima.internal'))![1]!

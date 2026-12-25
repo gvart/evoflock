@@ -150,6 +150,8 @@ KEEPER_DATA=/var/lib/keeper
 ENGINE_DIR=/home/creature/engine
 HELPER_SOCKET=/run/keeper/helper.sock
 CREATURE_HOME=/home/creature
+EVOFLOCK_PLACE=${EVOFLOCK_PLACE:-system}
+${APP_BOARD_PORT:+BOARD_FED_PORT=$APP_BOARD_PORT}
 EOF
 put 0640 root:keeper /etc/keeper-recorder.env <<EOF
 SHOT_DROP=/var/lib/keeper-shot-drop
@@ -184,6 +186,7 @@ elif ! grep -qs '^WEB_PASSWORD_HASH=scrypt\$' /etc/keeper-web.env; then
 WEB_PASSWORD_HASH=$hash
 WEB_HOST=${APP_WEB_HOST:-0.0.0.0}
 WEB_PORT=8080
+${APP_AROUND_HOST:+AROUND_HOST=$APP_AROUND_HOST}
 EOF
 fi
 
