@@ -129,7 +129,8 @@ export function roleForCreature(o: RoleServe) {
       } else if (what === 'POST /role/do') {
         const b = await readSmall(req), go = b.do === 'go', alone = b.do === 'computer' || b.do === 'board' || b.do === 'born'
         if (READS.includes(b.do as Read)) throw new No('that is read, not done')
-        const place = b.do === 'join' ? pickOf(roomsOf(o.chat, id, m.over), b.what, 'room') : b.do === 'board' ? pickOf(boardsOf(o.board, id, m.over), b.what, 'board') : null
+        const other = b.do === 'breed' ? whom(m, b.what) : null
+        const place = other !== null ? { id: String(other), name: nameOf(other) } : b.do === 'join' ? pickOf(roomsOf(o.chat, id, m.over), b.what, 'room') : b.do === 'board' ? pickOf(boardsOf(o.board, id, m.over), b.what, 'board') : null
         const act = { tool: go ? 'pause' : b.do, ...(alone ? {} : { target: whom(m, b.creature) }), ...(place ? { pick: place.id, named: place.name } : b.what === undefined ? {} : { pick: b.what }), ...(b.days === undefined ? {} : { days: b.days }), ...(go ? { off: true } : {}), ...(b.why === undefined ? {} : { why: b.why }), ...(b.percent === undefined ? {} : { percent: b.percent }), ...(b.words === undefined ? {} : { words: b.words }) }
         let r = said(await o.ask({ do: 'role-act', by: id, act }))
         if (r.role?.yours) r = said(await doYours(r.role.act!, { chat: o.chat, people: o.people, boards: (fn) => fn(o.board), tell: o.ask }))

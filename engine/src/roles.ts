@@ -11,7 +11,7 @@ const MAX_ANSWERS = 20;
 
 const READ_MS = 60_000;
 
-const DO = ["remind", "wake", "pause", "go", "rest", "stop", "limits", "room", "energy", "restart", "model", "computer", "join", "board", "connection", "save", "back", "born"] as const;
+const DO = ["remind", "wake", "pause", "go", "rest", "stop", "limits", "room", "energy", "restart", "model", "computer", "join", "board", "connection", "save", "back", "born", "breed", "copy", "end"] as const;
 const READ = ["story", "thoughts", "talks"] as const;
 type Mode = "asks" | "alone";
 type Answer = { id: number; do: string; creature: string | null; percent?: number; what?: string; state: string; say: string | null; answered: number | null };
@@ -96,6 +96,9 @@ const WORDS: Record<string, string> = {
   connection: "give one a connection",
   back: "take one back to an earlier version",
   born: "wake someone new",
+  breed: "make a child of two",
+  copy: "make a copy of one, with its whole mind",
+  end: "end the life of one, which cannot be undone",
 };
 const ASKED: Record<string, (who: string, a: Answer) => string> = {
   energy: (w, a) => `${a.percent}% more energy for ${w}`,
@@ -111,6 +114,9 @@ const ASKED: Record<string, (who: string, a: Answer) => string> = {
   board: (_, a) => `close the board ${quoted(a.what ?? "")}`,
   computer: () => "restart this computer",
   born: () => "wake someone new",
+  breed: (w, a) => `a child of ${w} and ${quoted(a.what ?? "")}`,
+  copy: (w) => `a copy of ${w}`,
+  end: (w) => `end the life of ${w}`,
 };
 const did = (a: Answer) => ASKED[a.do]?.(quoted(a.creature ?? ""), a) ?? `${a.do} ${quoted(a.creature ?? "")}`;
 const became = (a: Answer) =>
@@ -151,14 +157,14 @@ export function roleTools(server: McpServer, roles: RoleClient): void {
       }
     });
   reg("team_how", "See how those you look after are: awake, asleep or paused, since when, when they wake next, how their last wake ended, and what today cost.", {}, async () => JSON.stringify(await roles.how()));
-  reg("team_do", "Do something for one of those you look after, as your role allows: remind it of something (give words), wake it early, pause it, let it go on after a pause of yours, send it to rest, give it more energy until midnight (give percent), restart its program when it is stuck, or save a version of it. Also, where your role has it: stop it at once with no time to finish, change its limits for good (percent, below 0 for less), give it more room for the files it sends (percent), let it think with another model, give it a connection, put it in a room, or take it back to a version (what: see team_choices). Without a creature: close a board (what), restart this computer, or wake someone new (words: the first thing it is told; days: how long it lives; what: its model). Where your person has to say yes first, it waits for them and you are told later.",
+  reg("team_do", "Do something for one of those you look after, as your role allows: remind it of something (give words), wake it early, pause it, let it go on after a pause of yours, send it to rest, give it more energy until midnight (give percent), restart its program when it is stuck, or save a version of it. Also, where your role has it: stop it at once with no time to finish, change its limits for good (percent, below 0 for less), give it more room for the files it sends (percent), let it think with another model, give it a connection, put it in a room, or take it back to a version (what: see team_choices). Without a creature: close a board (what), restart this computer, or wake someone new (words: the first thing it is told; days: how long it lives; what: its model). Where your role has it, also: make a child of two (creature and what: the two parents; words and days as for someone new), make a copy of one with its whole mind, or end the life of one, which cannot be undone. Where your person has to say yes first, it waits for them and you are told later.",
     {
       do: z.enum(DO),
       creature: z.union([z.string(), z.number().int()]).optional().describe("its name or number; not for board, computer and born"),
       why: z.string().min(1).describe("why, in a few words; your person reads it"),
-      words: z.string().optional().describe("for remind: what to say to it; for born: what it is told first"),
-      what: z.string().optional().describe("for model, connection, back, join and board: which one, by its name or id"),
-      days: z.number().int().optional().describe("for born: how many days it lives"),
+      words: z.string().optional().describe("for remind: what to say to it; for born and breed: what it is told first"),
+      what: z.string().optional().describe("for model, connection, back, join and board: which one, by its name or id; for breed: the other parent"),
+      days: z.number().int().optional().describe("for born and breed: how many days it lives"),
       percent: z.number().int().optional().describe("for energy, room and limits: how much more, in percent of what it has"),
     },
     async (a) => {

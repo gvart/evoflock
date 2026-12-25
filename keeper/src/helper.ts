@@ -51,7 +51,7 @@ export type Command =
   | { do: 'backup'; why?: 'night' | 'grew' } | { do: 'restore'; name: string }
   | { do: 'settings'; set: Patch } | { do: 'settings-get' }
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
-  | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string } | { do: 'life-check' }
+  | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string; /** only from roles.ts, never from a page */ sure?: true } | { do: 'life-check' }
   | { do: 'creature-model'; model: unknown; limit?: unknown } | { do: 'creature-model-get' }
   | { do: 'home-folders' } | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
   | VersionCommand | GenesCommand | BodyCommand | LockCommand
@@ -148,9 +148,9 @@ function parse(cmd: unknown): Command {
   switch (o.do) {
     case 'creature-new': return { do: 'creature-new', ...checkNewLife(o) }
     case 'creature-end':
-      only(['confirmName'])
-      if (typeof o.confirmName !== 'string' || o.confirmName.length > 200) throw new Invalid('confirmName must be its name')
-      return { do: 'creature-end', confirmName: o.confirmName }
+      only(['confirmName', 'sure'])
+      if (typeof o.confirmName !== 'string' || o.confirmName.length > 200 || (o.sure !== undefined && o.sure !== true)) throw new Invalid('confirmName must be its name')
+      return { do: 'creature-end', confirmName: o.confirmName, ...(o.sure ? { sure: true as const } : {}) }
     case 'creature-mode':
       only(['mode'])
       if (o.mode !== 'alone' && o.mode !== 'with') throw new Invalid('mode must be alone or with')
@@ -428,7 +428,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         return { ok: true, mind: inhabited(env) === false ? { model: null, limit: null, waiting: false, before: null } : tell(() => thinksWith(mind)) }
       }
       case 'creature-mode': setMode(lifeEnv(env, owner), c.mode); break
-      case 'creature-end': return { ok: true, lifeId: await endNow(lifeEnv(env, owner), c.confirmName) }
+      case 'creature-end': return { ok: true, lifeId: await endNow(lifeEnv(env, owner), c.confirmName, c.sure === true) }
       case 'life-check': note = await checkDeath(lifeEnv(env, owner)); break
       // read-only, as the creature: its projects, a project's files, one file
       case 'home-folders': {

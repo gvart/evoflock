@@ -1,7 +1,7 @@
 // Who may do what (#/access): one grid. Everyone, the groups and the agents go down; boards, Talk, connections and the other
 // agents go across. A square says yes, ask first or never; one that is not set follows the group or everyone. The panel
 // beside it sets single boards, rooms or connections apart, also when there are very many.
-import { get, put } from '../lib/api.js'
+import { del, get, patch, post, put } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
 import { did } from '../lib/ui.js'
@@ -11,10 +11,12 @@ import { frame } from './app-frame.js'
 const pic = (d, size = 20, cls = '') => html`<svg class=${`aci ${cls}`} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}/></svg>`
 const RING = 'M12 3a9 9 0 1 0 .01 0'
 const PICS = {
+  own: 'M12 3.500l2.600 5.300 5.900.900-4.300 4.100 1 5.800L12 16.800 6.800 19.600l1-5.800L3.500 9.700l5.900-.900z',
   yes: `${RING}M8 12.5l2.800 2.800L16 9.500`, ask: `${RING}M9.600 9.500a2.500 2.500 0 1 1 3.600 2.300c-.8.4-1.200 1-1.200 1.900M12 17h.01`, no: `${RING}M6 6l12 12`,
   look: 'M2.500 12s3.500-6.500 9.500-6.500 9.500 6.500 9.500 6.500-3.500 6.500-9.500 6.500S2.500 12 2.500 12zM12 9.200a2.800 2.800 0 1 0 .01 0', help: 'M12 21s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 8a4.300 4.300 0 0 1 7.500 2.800C19.500 16.400 12 21 12 21z', manage: 'M12 3l7.500 3v5.500c0 4.600-3.200 8-7.500 9.500-4.300-1.500-7.500-4.900-7.500-9.500V6zM9 12l2.200 2.200 4-4.200',
   boards: 'M6.500 4h11a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM8 9h8M8 13h5', talk: 'M20.500 11.500a8 8 0 0 1-11.800 7L4 20l1.400-4.300a8 8 0 1 1 15.100-4.200z', connections: 'M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5',
   agents: 'M9 5.500a3.500 3.500 0 1 0 .01 0M2.500 19.500c.6-3.300 3.200-5 6.500-5s5.900 1.700 6.500 5M17.500 5.500a2.500 2.500 0 1 0 .01 0M17.500 13.500c2.200.2 3.700 1.500 4.200 3.800',
+  full: 'M12 21v-8M12 13c0-4 2.500-6.500 7-6.500 0 4.500-2.500 6.500-7 6.500zM12 15c0-3-2-5-6.500-5 0 3.500 2 5 6.500 5z', plus: 'M12 5v14M5 12h14', bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
   back: 'M4 9h10a5 5 0 0 1 0 10h-3M8 5L4 9l4 4', code: 'M9 8l-4 4 4 4M15 8l4 4-4 4', find: 'M11 4.500a6.500 6.500 0 1 0 .01 0M16 16l4.500 4.500',
 }
 const COLS = [
@@ -23,9 +25,15 @@ const COLS = [
   { id: 'connections', name: 'Connections', one: 'connection', many: 'connections', may: 'use', asks: 'using' },
   { id: 'agents', name: 'Other agents' },
 ]
-const WORD = { yes: 'Yes', ask: 'Asks first', no: 'Never', look: 'Looks', help: 'Helps', manage: 'Manages' }
-const LEVELS = [['no', 'Nothing', 'It keeps to its own work.'], ['look', 'Look', 'See how the others are and what they do.'], ['help', 'Help', 'Also wake them, remind them and pause them.'], ['manage', 'Manage', 'Also set their limits, their model and what they may reach.']]
+const WORD = { yes: 'Yes', ask: 'Asks first', no: 'Never', look: 'Looks', help: 'Helps', manage: 'Manages', full: 'Full' }
+const LEVELS = [['no', 'Nothing'], ['look', 'Look'], ['help', 'Help'], ['manage', 'Manage'], ['full', 'Full']]
+// What the ready-made levels come to, in the five parts that a level of one's own has.
+const READY = { no: { see: 'no', help: 'no', run: 'no', make: 'no', end: 'no' }, look: { see: 'yes', help: 'no', run: 'no', make: 'no', end: 'no' }, help: { see: 'yes', help: 'yes', run: 'no', make: 'no', end: 'no' }, manage: { see: 'yes', help: 'yes', run: 'yes', make: 'no', end: 'no' }, full: { see: 'yes', help: 'yes', run: 'yes', make: 'yes', end: 'ask' } }
+const PARTS = [['see', 'See', 'How they are, their story and thoughts.'], ['help', 'Help', 'Wake, remind, pause, give energy.'], ['run', 'Run', 'Limits, model, connections, versions.'], ['make', 'Make new agents', 'New ones, children of two, copies.'], ['end', 'End a life', 'It cannot be undone.']]
+const shortOf = (p) => { const l = [p.see !== 'no' ? 'sees how they are' : '', p.help !== 'no' ? 'helps them' : '', p.run !== 'no' ? 'runs them' : '', p.make !== 'no' ? 'makes new agents' : '', p.end === 'yes' ? 'ends lives' : ''].filter(Boolean); return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] ?? 'may do nothing' }
+const kindOf = (v) => (v in READY ? v : 'own')
 const TRI = ['yes', 'ask', 'no']
+const kindOf2 = (v) => (TRI.includes(v) ? v : kindOf(v))
 const keyOf = (to) => ('group' in to ? `g${to.group}` : `a${to.creature}`)
 
 function rowsOf(d) {
@@ -39,13 +47,14 @@ function rowsOf(d) {
   })
 }
 const valueOf = (cell) => cell.level ?? cell.all
+const wordOf = (v, d) => WORD[v] ?? d.levels.find((l) => l.id === v)?.name ?? 'Its own'
 
 function grid(cx, d, rows, sel) {
   const agents = rows.filter((r) => !r.group), quiet = agents.filter((r) => COLS.every((c) => !r.cells[c.id].own) && r.key !== sel.row.key)
   const fold = agents.length > 6 && quiet.length > 3, shown = fold && !cx.state.open ? rows.filter((r) => !quiet.includes(r)) : rows
   const square = (r, col) => {
     const cell = r.cells[col.id], v = valueOf(cell), n = cell.own && cell.items ? Object.keys(cell.items).filter((id) => d.things[col.id].some((t) => t.id === id)).length : 0, on = sel.row.key === r.key && sel.col.id === col.id, from = r.from(col.id)
-    return html`<button type="button" class=${`acq s-${v}${cell.own || r.all ? '' : ' inh'}${on ? ' sel' : ''}`} key=${col.id} aria-pressed=${String(on)} title=${from ? `Follows ${from}` : ''} aria-label=${`${r.name}, ${col.name}: ${WORD[v]}${n ? `, ${n} set apart` : ''}${from ? `, follows ${from}` : ''}`} onclick=${() => cx.set({ sel: `${r.key}:${col.id}`, q: '', all: false })}>${pic(PICS[v])}<span class="acl">${WORD[v]}</span>${n ? html`<span class="acx">+${n}</span>` : ''}</button>`
+    return html`<button type="button" class=${`acq s-${kindOf2(v)}${cell.own || r.all ? '' : ' inh'}${on ? ' sel' : ''}`} key=${col.id} aria-pressed=${String(on)} title=${from ? `Follows ${from}` : ''} aria-label=${`${r.name}, ${col.name}: ${wordOf(v, d)}${n ? `, ${n} set apart` : ''}${from ? `, follows ${from}` : ''}`} onclick=${() => cx.set({ sel: `${r.key}:${col.id}`, q: '', all: false })}>${pic(PICS[kindOf2(v)])}<span class="acl">${wordOf(v, d)}</span>${n ? html`<span class="acx">+${n}</span>` : ''}</button>`
   }
   return html`<section class="acg" aria-label="Who may do what"><div class="acr ach" aria-hidden="true"><div></div>${COLS.map((c) => html`<div class="acc" key=${c.id}>${pic(PICS[c.id])}<span>${c.name}</span></div>`)}</div>
 ${shown.map((r) => html`<div class="acr" key=${r.key}><div class="acw">${r.group ? html`<span class="aca">${pic(PICS.agents)}</span>` : creature(r.c, 34)}<div><b>${r.name}</b>${r.sub ? html`<small>${r.sub}</small>` : ''}</div></div>${COLS.map((c) => square(r, c))}</div>`)}
@@ -60,10 +69,29 @@ function panel(cx, d, { row, col }) {
   const foot = html`${!row.all && cell.own ? html`<div class="tg"><button type="button" class="btn" onclick=${() => save(null, `${row.name} follows again.`)}>${pic(PICS.back, 18)}Follow ${row.group || !row.sub ? 'Everyone' : 'the group'} again</button></div>` : ''}
 <details class="act"><summary>${pic(PICS.code, 18)}As text, for copying</summary><pre class="mn" tabindex="0" aria-label="This square as rules">${JSON.stringify(cell.rules, null, 1)}</pre></details>`
   if (col.id === 'agents') {
-    const say = { no: `${row.name} has no say over other agents.`, look: `${row.name} may see how the others are.`, help: `${row.name} may wake, remind and pause the others.`, manage: `${row.name} may run the others: pause them, set their limits and what they may reach.` }[v]
+    const own = d.levels.find((l) => l.id === v), parts = own ? own.parts : READY[v] ?? READY.no, over = cell.over ?? 'all', groups = d.groups.filter((g) => g.id !== 'everyone')
+    const whom = over === 'made' ? 'For the agents it made itself' : over === 'all' ? 'For the others' : `For the group ${groups.find((g) => g.id === over.group)?.name ?? ''}`
+    const say = v === 'no' ? `${row.name} has no say over other agents.` : `${whom}, ${row.name} ${shortOf(parts)}.${parts.end === 'ask' ? ' Ending a life asks you first.' : ''}`
+    const pick = (k, n) => save({ level: k, ...(over === 'all' ? {} : { over }) }, `${row.name}: ${n}.`)
+    const level = async (id, set, words) => { if (await did(() => patch(`/access/levels/${id}`, set), words)) await cx.reload() }
+    const make = async () => {
+      const taken = new Set(d.levels.map((l) => l.name.toLowerCase()))
+      let n = 1
+      while (taken.has(`my level ${n}`)) n++
+      await did(async () => { const { id } = await post('/access/levels', { name: `My level ${n}`, parts }); await put('/access/grid', { to, col: col.id, set: { level: id, ...(over === 'all' ? {} : { over }) } }) }, 'Made. Give it a name and set its five parts.')
+      await cx.reload()
+    }
+    const all = [...LEVELS, ...d.levels.map((l) => [l.id, l.name])]
     return html`<section class="acp" aria-label=${`${row.name}, ${col.name}`}><div><h2 class="h2">${row.name} · ${col.name}</h2><p class="acs">${say}</p><p class="sm">${why}</p></div>
-<div class="acv" role="group" aria-label="What it may do for the others">${LEVELS.map(([k, n, t]) => html`<button type="button" class=${`acy s-${k}${v === k ? ' on' : ''}`} key=${k} ?disabled=${!!row.alone && k !== 'no'} aria-pressed=${String(v === k)} onclick=${() => save(k, `${row.name}: ${n}.`)}>${pic(PICS[k], 24)}<div><b>${n}</b><span>${t}</span></div></button>`)}</div>
-<p class="sm">${row.alone ? `${row.name} lives on its own, so it cannot look after others.` : 'Big steps still ask you first, and ending a life is yours alone. No agent can give more than it has itself.'}</p>${foot}</section>`
+<div class="acv" role="group" aria-label="What it may do for the others">${all.map(([k, n]) => html`<button type="button" class=${`acy s-${kindOf(k)}${v === k ? ' on' : ''}`} key=${k} ?disabled=${!!row.alone && k !== 'no'} aria-pressed=${String(v === k)} onclick=${() => pick(k, n)}>${pic(PICS[kindOf(k)], 22)}<b>${n}</b></button>`)}
+<button type="button" class="acz" ?disabled=${!!row.alone || d.levels.length >= 20} onclick=${make}>${pic(PICS.plus, 18)}Make your own level</button></div>
+${own ? html`<div class="acu" role="group" aria-label=${`The level ${own.name}`}><label class="vh" for="acname">Name of this level</label><input id="acname" class="acnm" maxlength="30" autocomplete="off" value=${own.name} onchange=${(_e, i) => { const name = i.value.trim(); if (name && name !== own.name) void level(own.id, { name }, 'Renamed.') }}>
+<ul class="aco">${PARTS.map(([k, n, t]) => html`<li key=${k}><div class="acpt"><b>${n}</b><small>${t}</small></div><div class="acm" role="group" aria-label=${n}>${TRI.map((x) => html`<button type="button" class=${`s-${x}${own.parts[k] === x ? ' on' : ''}`} key=${x} aria-pressed=${String(own.parts[k] === x)} aria-label=${`${n}: ${WORD[x]}`} onclick=${() => level(own.id, { parts: { ...own.parts, [k]: x } }, 'Saved.')}>${pic(PICS[x], 18)}</button>`)}</div></li>`)}</ul>
+<p class="sm">A change counts for everyone who has this level.</p>
+<div class="tg"><button type="button" class="btn" onclick=${async () => { if (await did(() => del(`/access/levels/${own.id}`), `${own.name} is gone. Who had it follows again.`)) await cx.reload() }}>${pic(PICS.bin, 18)}Delete this level</button></div></div>` : ''}
+${v !== 'no' ? html`<label class="acov"><span>Over whom</span><select onchange=${(_e, i) => save({ level: v, ...(i.value === 'all' ? {} : { over: i.value === 'made' ? 'made' : { group: i.value.slice(2) } }) }, 'Saved.')}><option value="all" ?selected=${over === 'all'}>All others</option><option value="made" ?selected=${over === 'made'}>Only the ones it made itself</option>${groups.map((g) => html`<option key=${g.id} value=${`g:${g.id}`} ?selected=${over?.group === g.id}>Only the group ${g.name}</option>`)}</select></label>` : ''}
+${parts.end === 'yes' ? html`<p class="acwn" role="note">${pic(PICS.no, 20)}<span>${row.name} can end a life without asking you${over === 'all' ? ', also of an agent you made' : ''}.</span></p>` : ''}
+<p class="sm">${row.alone ? `${row.name} lives on its own, so it cannot look after others.` : 'No agent can give more than it has itself. An ended life is kept, so a new agent can be born from it.'}</p>${foot}</section>`
   }
   const things = d.things[col.id], items = cell.items ?? {}, apart = things.filter((t) => items[t.id] && items[t.id] !== v), q = (cx.state.q ?? '').trim().toLowerCase()
   const shown = q ? things.filter((t) => (t.name || 'No name').toLowerCase().includes(q)) : cx.state.all ? things : apart

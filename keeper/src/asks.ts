@@ -70,6 +70,7 @@ const ACTS: Record<ActView['tool'], (who: string, a: ActView) => string> = {
   limits: (w, a) => `let ${w} use ${Math.abs(a.percent!)}% ${a.percent! > 0 ? 'more' : 'less'} each day, from now on`, room: (w, a) => `give ${w} ${a.percent}% more room for its files`, model: (w, a) => `let ${w} think with ${a.named}`,
   computer: () => 'restart this computer. Everyone is saved first', join: (w, a) => `put ${w} in the room ${a.named}`, board: (_, a) => `close the board ${a.named}`, connection: (w, a) => `give ${w} the connection ${a.named}`,
   back: (w, a) => `take ${w} back to the version ${a.named}`, born: (_, a) => `wake someone new, who lives ${a.days} days${a.named ? ` and thinks with ${a.named}` : ''}. Its first words: “${a.words}”`,
+  breed: (w, a) => `make a child of ${w} and ${a.named}, who lives ${a.days} days. Its first words: “${a.words}”`, copy: (w) => `make a copy of ${w}, with its whole mind`, end: (w) => `end the life of ${w}. This cannot be undone`,
 }
 /** What it asks, in one line. */
 const GRANTS: Record<string, (named: string) => string> = { 'board:found': () => 'found a board', 'board:join': () => 'join a board it is not on', 'board:post': (n) => `write on the board ${n}`, 'board:invite': (n) => `invite others to the board ${n}`, 'board:change': (n) => `change what the board ${n} is called or is about`,
