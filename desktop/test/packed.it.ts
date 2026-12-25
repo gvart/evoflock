@@ -236,6 +236,7 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
         assert.equal((await api('POST', '/api/setup', { step: 'done', data: {} })).status, 200)
         asked = 0
         const born = await api('POST', '/api/creatures', { runtime: 'container', lifespanDays: null, mode: 'with', firstMessage: 'Hello.', model: added.body.id, limit: { kind: 'time', minutesPerDay: 60 } })
+        if (!born.body.ok) console.error(lima('shell', '--workdir', '/', 'house', 'sudo', 'sh', '-c', 'tail -n 40 /root/.npm/_logs/*debug-0.log | cut -c1-200'))
         assert.equal(born.body.ok, true, JSON.stringify(born.body))
         const name = `creature-${born.body.creatureId}`
         const inside = (...a: string[]) => { try { return lima('shell', '--workdir', '/', 'house', 'sudo', 'podman', ...a) } catch (err) { return `failed: ${(err as Error).message}` } }

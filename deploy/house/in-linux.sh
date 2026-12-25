@@ -17,4 +17,6 @@ case $what in
   *) echo "house, join or update" >&2; exit 2 ;;
 esac
 rm -rf "$stage"
+# without it nobody here can think with a model of the person's own; what is there already is not made again
+[[ -x /opt/pi/node_modules/.bin/pi ]] || { echo "REFUSED: One part could not be fetched. Is this Mac on the internet? Press Try again." >&2; exit 3; }
 echo "== in-linux done"

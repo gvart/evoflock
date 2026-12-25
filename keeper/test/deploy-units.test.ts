@@ -207,7 +207,7 @@ test('the observatory container: a time zone from its env file is kept; none, or
 function section(name: string, stubs: Record<string, string>, root = mkdtempSync(join(tmpdir(), 'host-'))) {
   const bin = join(root, 'bin')
   mkdirSync(bin, { recursive: true }); mkdirSync(join(root, 'opt'), { recursive: true })
-  for (const [cmd, body] of Object.entries({ timeout: 'shift; exec "$@"', ...stubs })) writeFileSync(join(bin, cmd), `#!/bin/bash\n${body}\n`, { mode: 0o755 })
+  for (const [cmd, body] of Object.entries({ timeout: 'shift; exec "$@"', sleep: ':', ...stubs })) writeFileSync(join(bin, cmd), `#!/bin/bash\n${body}\n`, { mode: 0o755 })
   const body = text('upgrade-host.sh').split(`say "${name}"\n`)[1]!.split('\nsay "')[0]!.replaceAll('/opt/pi', join(root, 'opt', 'pi'))
   const r = spawnSync('bash', ['-c', `set -euo pipefail\nstage=${join(deploy, '..')}\nmissing=()\n${body}\necho "missing: \${missing[*]-}"`], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, ROOT: root } })
   return { root, ...r }
@@ -236,6 +236,14 @@ test('a failed download of the program is said and does not stop the upgrade; it
   writeFileSync(lock, '{}')
   assert.equal(section(name, { npm }, bad.root).status, 0)
   assert.deepEqual([runs(), readFileSync(lock, 'utf8') === text('container', 'pi', 'package-lock.json')], [2, true])
+})
+
+test('one lost connection does not leave a computer without the program', () => {
+  const npm = 'echo >> "$ROOT/tries"; [[ $(wc -l < "$ROOT/tries") -gt 1 ]] || exit 1; mkdir -p "$3/node_modules/.bin"; echo > "$3/node_modules/.bin/pi"; chmod 755 "$3/node_modules/.bin/pi"'
+  const r = section('program for other models', { npm })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /missing: $/m)
+  assert.deepEqual(readdirSync(join(r.root, 'opt')), ['pi'])
 })
 
 test('the program is replaced without a moment to lose it: an old one stays until the new one is in place, and left-overs go', () => {
