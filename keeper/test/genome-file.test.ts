@@ -20,12 +20,12 @@ test('a file from when the app was called Wren can still be read, and is written
 })
 
 test('a file says whom it is by, under which licence, which one it is and what it worked with; a wrong word refuses it', () => {
-  const g = plain({ by: 'Ada', licence: 'cc-by-4.0', edition: 3, needs: { model: { provider: 'openrouter', id: 'some/model' }, connections: ['github', 'mail'] } })
+  const g = plain({ by: 'Ada', licence: 'cc-by-4.0', edition: 3, needs: { model: { provider: 'openrouter', id: 'some/model' }, connections: ['github', 'mail'], may: ['commands'] } })
   assert.deepEqual(parseGenome(wire(g)), g)
   assert.deepEqual([cardOf(g).by, cardOf(g).licence, cardOf(g).edition], ['Ada', 'cc-by-4.0', 3])
   // one from before all this is still whole
   assert.deepEqual(parseGenome(wire(plain())), plain())
-  for (const bad of [{ by: '' }, { by: 7 }, { licence: 'My own licence!' }, { edition: 0 }, { edition: 1.5 }, { needs: 'mail' }, { needs: { connections: ['../x'] } }, { needs: { model: {} } }, { signed: { key: 'x', sig: 'y' } }]) assert.throws(() => parseGenome({ ...wire(plain()), ...bad }), /no whole \.genome file/, JSON.stringify(bad))
+  for (const bad of [{ by: '' }, { by: 7 }, { licence: 'My own licence!' }, { edition: 0 }, { edition: 1.5 }, { needs: 'mail' }, { needs: { connections: ['../x'] } }, { needs: { model: {} } }, { needs: { may: ['root'] } }, { needs: { may: 'internet' } }, { signed: { key: 'x', sig: 'y' } }]) assert.throws(() => parseGenome({ ...wire(plain()), ...bad }), /no whole \.genome file/, JSON.stringify(bad))
 })
 
 test('the house signs with a key of its own; whatever is changed afterwards is found, in any order of its names', () => {

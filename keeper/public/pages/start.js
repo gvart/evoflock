@@ -9,6 +9,7 @@ import { html, raw } from '../lib/view.js'
 import { answers, box, daysWord, firstWords, hours, tape } from './birth-parts.js'
 import { cannot, connectAI } from './connections-forms.js'
 import { END, film } from './start-film.js'
+import { drawn as pictured, fromFile, keyOf, mayBoxes, nameOfIt, officials, take, withMine, whoCards } from './official-parts.js'
 
 const STEPS = ['Size', 'You', 'Who', 'Life', 'AI'], CARES = ['Code', 'Music', 'Books', 'Cooking', 'Maps', 'Games', 'Birds', 'Weather']
 const LINE = { one: 'One agent that works for you and gets better.', team: 'A few who share your work, and get better every week.', lab: 'Many teams at once. Breed, test and compare.' }
@@ -27,17 +28,20 @@ const SHADES = ['Pink', 'Sand', 'Blue', 'Lime', 'Teal', 'Coral', 'Violet', 'Sky'
 const clocks = Array.from({ length: 24 }, (_, h) => ({ value: `${String(h).padStart(2, '0')}:00`, label: `${h}:00` }))
 const third = (v) => (v > 60 ? 2 : v < 40 ? 0 : 1)
 
-const blank = () => ({ at: 0, size: null, me: '', care: [], hours: false, from: '08:00', until: '22:00', colour: null, pass: '', x: 78, y: 70, name: 'Robin', about: '', days: null, asks: true, backups: true, watch: true, model: null, minutes: 240, other: false, busy: false, wrong: '', born: null, unset: [] })
+// ready: whether it is one of the official agents, null while that was not said; taken: its file, once it is here
+const blank = () => ({ at: 0, ready: null, agent: null, taken: null, prog: false, net: false, size: null, me: '', care: [], hours: false, from: '08:00', until: '22:00', colour: null, pass: '', x: 78, y: 70, name: 'Robin', about: '', days: null, asks: true, backups: true, watch: true, model: null, minutes: 240, other: false, busy: false, wrong: '', born: null, unset: [] })
 // kept while the app is open; the film is shown once
 const KEPT = 'startAnswers'
 /** What was answered is still there after the page is loaded again, in this tab only. A password is never kept. */
 const kept = () => { try { const o = JSON.parse(sessionStorage.getItem(KEPT) ?? 'null'); return o && typeof o === 'object' ? o : {} } catch { return {} } }
 const keep = () => { try { if (s.born !== null) sessionStorage.removeItem(KEPT); else { const { pass: _p, busy: _b, wrong: _w, born: _n, unset: _u, at: _a, other: _o, ...o } = s; sessionStorage.setItem(KEPT, JSON.stringify({ ...o, seen })) } } catch { /* private window */ } }
-let s = { ...blank(), ...kept(), seen: undefined }, seen = kept().seen === true, fresh = false, ai = null, asked = '', reel = null, flower = null, now = null
+let s = { ...blank(), ...kept(), seen: undefined }, seen = kept().seen === true, fresh = false, offer = withMine([], s.agent), ai = null, asked = '', reel = null, flower = null, now = null
 
-const name = () => s.name.trim() || 'Robin'
+/** The official one that is chosen: the first, until somebody says something else. */
+const agent = () => (s.ready === false ? null : s.at === 3 ? s.agent ?? offer[0] ?? null : s.agent && s.taken?.key === keyOf(s.agent) ? s.agent : null)
+const name = () => agent()?.name ?? (s.name.trim() || 'Robin')
 /** Unless one is chosen, its number decides; the first one in a room of its own gets this one. */
-const colour = () => s.colour ?? colourOf({ id: Math.max(1, ...house.creatures.map((c) => c.id)) + 1, lifeId: 1, alive: true })
+const colour = () => agent()?.colour ?? s.colour ?? colourOf({ id: Math.max(1, ...house.creatures.map((c) => c.id)) + 1, lifeId: 1, alive: true })
 const cares = () => { const l = s.care.map((c) => c.toLowerCase()); return l.length ? `Cares about ${l.length === 1 ? l[0] : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`}.` : '' }
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 /** What all of them are told of their person, in every wake. What was left empty is left as it is. */
@@ -50,7 +54,7 @@ const costs = (m) => (m.money ? [m.money.day === null ? '' : `$${m.money.day} a 
 
 /** What the house has to know first, then the birth. What was kept once is not asked of it again. */
 async function wake(cx) {
-  const m = mind(cx.data), me = aboutMe(), start = STARTS.find((p) => p.x === s.x && p.y === s.y), bare = house.setup?.bareHost === false
+  const m = mind(cx.data), me = aboutMe(), a = agent(), start = STARTS.find((p) => p.x === s.x && p.y === s.y), bare = house.setup?.bareHost === false
   s.busy = true; s.wrong = ''; cx.draw()
   try {
     if (s.pass) { await post('/setup', { step: 'password', data: { password: s.pass } }); s.pass = '' }
@@ -58,7 +62,7 @@ async function wake(cx) {
     if (Object.keys(me).length) await put('/chat/me', me)
     await post('/setup', { step: 'done', data: {} })
     house.setup = await get('/setup')
-    const r = await post('/creatures', { lifespanDays: s.days, mode: 'with', runtime: 'container', boards: 'commons', name: name(), nature: { talkative: s.x, careful: 100 - s.y, ...start?.more }, ...(s.about.trim() ? { about: s.about.trim() } : {}), ...(s.colour ? { colour: s.colour } : {}), model: m.id, limit: m.money ? { kind: 'money', day: null, week: null } : { kind: 'time', minutesPerDay: s.minutes } })
+    const r = await post('/creatures', { lifespanDays: s.days, mode: 'with', runtime: 'container', boards: 'commons', name: name(), ...(a ? fromFile(a, s.taken, s) : { nature: { talkative: s.x, careful: 100 - s.y, ...start?.more }, ...(s.about.trim() ? { about: s.about.trim() } : {}), ...(s.colour ? { colour: s.colour } : {}) }), model: m.id, limit: m.money ? { kind: 'money', day: null, week: null } : { kind: 'time', minutesPerDay: s.minutes } })
     s.born = r.creatureId; s.unset = r.boardsError ? [r.boardsError] : []
   } catch (err) { s.busy = false; s.wrong = err.message; return cx.draw() }
   if (!s.asks) await put(`/connections/creatures/${s.born}`, { asks: false }).catch((err) => s.unset.push(err.message))
@@ -76,7 +80,7 @@ function drag(set) {
 }
 const ORB = [[50, 9], [89, 37.3], [74.1, 83.2], [25.9, 83.2], [11, 37.3]]
 const ring = (inside) => html`<div class="sar" key="ring" aria-hidden="true"><i class="rg1"></i><i class="rg2"></i>${STEPS.map((t, i) => html`<span class=${`sob ${s.at > i + 1 || s.born !== null ? 'on' : ''}`} style=${`left:${ORB[i][0]}%;top:${ORB[i][1]}%`}><i></i><b>${t}</b></span>`)}${inside}</div>`
-const one = (awake, w) => creature({ id: 2, lifeId: 1, alive: true }, w, { colour: colour(), awake, body: { shape: 'born' } })
+const one = (awake, w) => creature({ id: 2, lifeId: 1, alive: true }, w, { colour: colour(), awake, body: agent()?.look ?? { shape: 'born' } })
 /** A life as a flower: a dot is a day, a week or a month, every seventh is bright, the last one large. */
 const unit = (d) => (d <= 600 ? ['day', 1] : d <= 4200 ? ['week', 7] : ['month', 30.44])
 function bloom(cv) {
@@ -106,14 +110,15 @@ const QUESTIONS = [
 ${house.setup?.passwordChanged === false ? html`<div class="sfd"><label for="pass">A password of your own for this house, if you want one</label><input id="pass" class="fd" type="password" maxlength="200" autocomplete="new-password" aria-describedby="passh" value=${s.pass} oninput=${(_e, el) => set({ pass: el.value })}><p id="passh" class="sm">At least 8 characters. ${window.wrenApp ? 'You need it to look in from a phone or another browser.' : 'Empty: the one you came in with stays.'}</p></div>` : ''}
 <div class="sck">${box(s.hours, 'They may write to me only at certain hours', 'They are told this as a wish. What one writes at another time still arrives.', (hours) => set({ hours }))}</div>
 ${s.hours ? html`<div class="tg shr"><span>From</span>${pick({ value: s.from, options: clocks, label: 'They may write from', onchange: (from) => set({ from }) })}<span>until</span>${pick({ value: s.until, options: clocks, label: 'They may write until', onchange: (until) => set({ until }) })}</div>` : ''}`],
-  (cx, set) => ['Who is the first?', `${isPhone() ? 'Use' : 'Drag it around on the right, or use'} the lines below. Where it stands is who it is.`, html`<div class="tg" role="group" aria-label="Where to start">${STARTS.map((p) => chip(p.name, p.x === s.x && p.y === s.y, () => set({ x: p.x, y: p.y })))}</div>
+  (cx, set) => { const a = agent(), which = offer.length ? html`<div class="sg" role="group" aria-label="Who is the first?"><button type="button" class="ch" aria-pressed=${String(!!a)} onclick=${() => set({ ready: true })}>Official agents</button><button type="button" class="ch" aria-pressed=${String(!a)} onclick=${() => set({ ready: false })}>Someone new</button></div>` : ''
+    return a ? ['Who is the first?', 'One that knows its job already, or someone new whom you shape yourself.', html`${which}${whoCards({ agents: offer, value: keyOf(a), onpick: (agent) => set({ agent, ready: true }) })}`] : ['Who is the first?', `${isPhone() ? 'Use' : 'Drag it around on the right, or use'} the lines below. Where it stands is who it is.`, html`${which}<div class="tg" role="group" aria-label="Where to start">${STARTS.map((p) => chip(p.name, p.x === s.x && p.y === s.y, () => set({ x: p.x, y: p.y })))}</div>
 <div class="slg">${[['x', 'Quiet', 'Talkative'], ['y', 'Careful', 'Daring']].map(([k, a, b]) => html`<label class="slr"><span><span>${a}</span><span>${b}</span></span>${slider({ value: s[k], min: 4, max: 96, label: `From ${a.toLowerCase()} to ${b.toLowerCase()}`, oninput: (v) => set({ [k]: v }) })}</label>`)}</div>
 <div class="sbx"><p class="sm">You say: “There is a noise in the attic.” It could say:</p><p class="sf" role="status">“${SAYS[third(s.x)][third(s.y)]}”</p><ul><li>${TALKS[third(s.x)]}</li><li>${DARES[third(s.y)]}</li></ul></div>
 <div class="swt" role="radiogroup" aria-label="Its colour">${COLOURS.map((c, i) => html`<label style=${`color:${c}`}><input class="vh" type="radio" name="colour" aria-label=${SHADES[i]} ?checked=${c === colour()} onchange=${() => set({ colour: c })}><i></i></label>`)}</div>
-<div class="s2"><div class="sfd"><label for="nm">Its name</label><input id="nm" class="fd" maxlength="40" autocomplete="off" value=${s.name} placeholder="Robin" oninput=${(_e, el) => set({ name: el.value })}></div><div class="sfd"><label for="ab">Something it should know about itself</label><input id="ab" class="fd" maxlength="1000" autocomplete="off" value=${s.about} placeholder="You love old maps" oninput=${(_e, el) => set({ about: el.value })}></div></div>`],
+<div class="s2"><div class="sfd"><label for="nm">Its name</label><input id="nm" class="fd" maxlength="40" autocomplete="off" value=${s.name} placeholder="Robin" oninput=${(_e, el) => set({ name: el.value })}></div><div class="sfd"><label for="ab">Something it should know about itself</label><input id="ab" class="fd" maxlength="1000" autocomplete="off" value=${s.about} placeholder="You love old maps" oninput=${(_e, el) => set({ about: el.value })}></div></div>`] },
   (cx, set) => [`How long will ${name()} live?`, 'It knows from the first day. It can’t be changed after that.', html`${tape({ days: s.days, set: (days) => set({ days }), big: true })}<div class="tg" role="group" aria-label="Ready lengths">${LIVES.map(([t, d]) => chip(t, s.days === d, () => set({ days: d })))}</div>
 <div class="sbx"><p class="sm">It will read</p><p class="sf" role="status">“${firstWords.life(s.days)}”</p></div>
-<div class="sck">${box(s.asks, 'It asks before it sends, pays or deletes', '', (asks) => set({ asks }))}${box(s.backups, 'It is saved every night', '', (backups) => set({ backups }))}${house.setup?.bareHost === false ? '' : box(s.watch, 'What it says is compared with what it did', '', (watch) => set({ watch }))}</div>`],
+<div class="sck">${agent() ? mayBoxes({ needs: s.taken.needs, prog: s.prog, net: s.net, set }) : ''}${box(s.asks, 'It asks before it sends, pays or deletes', '', (asks) => set({ asks }))}${box(s.backups, 'It is saved every night', '', (backups) => set({ backups }))}${house.setup?.bareHost === false ? '' : box(s.watch, 'What it says is compared with what it did', '', (watch) => set({ watch }))}</div>`],
   (cx, set) => {
     const d = cx.data, l = usable(d), m = mind(d)
     if (!l.length || s.other) return [ai.step === 'maker' ? `What does ${name()} think with?` : ai.title, ai.step === 'maker' ? `${name()} needs one AI to wake up. You can add more later.` : ai.line, html`<div class="sai">${ai.view()}</div>`]
@@ -150,6 +155,8 @@ export default {
     s.size ??= house.setup?.size ?? chosenSize()
     ai ??= connectAI({ redraw: () => now?.draw(), plan: false, done: async (m) => { s.model = m.id; await now?.reload(); s.other = false; ai.reset(); fresh = true; now?.draw() } })
     addEventListener('keydown', skip); addEventListener('resize', again)
+    // whoever is shaping somebody already is not interrupted
+    officials().then((r) => { offer = withMine(r.agents, s.agent); if (s.at >= 3) s.ready ??= !!s.taken; now?.draw() }, () => {})
     cx.draw()
   },
   turn() { fresh = true; s.wrong = '' },
@@ -177,13 +184,23 @@ export default {
       if (s.wrong) return cx.draw()
       if (s.at === 5) return wake(cx)
       if (s.at === 1 && s.size !== house.setup?.size) { s.busy = true; cx.draw(); try { await saveSize(s.size) } catch (err) { s.wrong = err.message } s.busy = false; if (s.wrong) return cx.draw() }
+      if (s.at === 3) {
+        const a = agent()
+        if (!a) Object.assign(s, { ready: s.ready ?? false, taken: null })
+        else if (s.taken?.key !== keyOf(a)) {
+          s.busy = true; cx.draw()
+          try { const t = await take(a); Object.assign(s, { ready: true, agent: a, taken: t, prog: t.prog, net: t.net }) } catch (err) { s.wrong = err.message }
+          s.busy = false
+          if (s.wrong || cx.signal.aborted) return cx.draw()
+        }
+      }
       cx.go('start', { sub: s.at + 1 })
     }
     const back = () => { if (s.other) { ai.reset(); return set({ other: false }) } cx.go('start', s.at > 1 ? { sub: s.at - 1 } : {}) }
-    const pic = s.at === 3 ? (phone ? html`<span class="sme" style=${`color:${colour()}`}>${face(96)}</span>` : drag(set)) : s.at === 4 ? html`<div class="sar" key="life"><canvas class="sfl" data-own role="img" aria-label="Its life as a flower of dots"></canvas><span class="sme">${one(false, phone ? 44 : 88)}</span><p class="sm">${s.days === null ? 'It goes on and on' : `One dot is one ${unit(s.days)[0]}`}</p></div>` : s.at === 1 || phone ? '' : ring(html`<span class="sme">${one(false, 150)}</span>`)
+    const a = agent(), pic = s.at === 3 && a ? html`<div class="sof"><span>${pictured(a, phone ? 96 : 210, true)}</span>${nameOfIt(a, phone ? 24 : 34)}<p class="sf" role="status">${a.tagline}</p></div>` : s.at === 3 ? (phone ? html`<span class="sme" style=${`color:${colour()}`}>${face(96)}</span>` : drag(set)) : s.at === 4 ? html`<div class="sar" key="life"><canvas class="sfl" data-own role="img" aria-label="Its life as a flower of dots"></canvas><span class="sme">${one(false, phone ? 44 : 88)}</span><p class="sm">${s.days === null ? 'It goes on and on' : `One dot is one ${unit(s.days)[0]}`}</p></div>` : s.at === 1 || phone ? '' : ring(html`<span class="sme">${one(false, 150)}</span>`)
     return html`<div class=${`sst q${s.at}`}><i class="spr" style=${`width:${s.at * 20}%`} aria-hidden="true"></i><header class="shd"><b>Observatory</b><span>Step ${s.at} of 5</span></header>
 <div class="sgd"><div class="sq"><div><h1>${title}</h1><p class="sf slin">${line}</p></div>${what}</div>${pic ? html`<div class="spi">${pic}</div>` : ''}</div>
-<div class="snv">${connecting && ai.step !== 'maker' ? '' : html`<button type="button" class="btn" onclick=${back}>Back</button>`}${s.wrong ? html`<p class="btx" role="alert">${icon('warn', 18)}<span>${s.wrong}</span></p>` : ''}${connecting ? '' : html`<button type="button" class="btn pri" ?disabled=${s.busy} onclick=${() => void go()}>${s.at < 5 ? 'Next' : s.busy ? 'It is on its way…' : `Wake ${name()}`}</button>`}</div></div>`
+<div class="snv">${connecting && ai.step !== 'maker' ? '' : html`<button type="button" class="btn" onclick=${back}>Back</button>`}${s.wrong ? html`<p class="btx" role="alert">${icon('warn', 18)}<span>${s.wrong}</span></p>` : ''}${connecting ? '' : html`<button type="button" class="btn pri" ?disabled=${s.busy} onclick=${() => void go()}>${s.busy && s.at > 1 ? 'It is on its way…' : s.at < 5 ? 'Next' : `Wake ${name()}`}</button>`}</div></div>`
   },
 }
 

@@ -53,7 +53,7 @@ import type { Words } from './words.ts'
 import { makeMoving, samePackages, type MoveOptions } from './moving.ts'
 import type { Saved } from './house-save.ts'
 import { copyBrain } from './brain-as.ts'
-import { boundOf, isOff, saveBound } from './bounds.ts'
+import { boundOf, isOff, OFF, saveBound, type Off } from './bounds.ts'
 import { readPause } from './pause.ts'
 
 const SILENT_MS = 60_000, MAX_PAUSE_MS = 5 * 60_000
@@ -132,7 +132,7 @@ export function makeSteward(o: StewardOptions) {
     const lives = ids().flatMap((n) => { const k = envFor(n)?.life?.keeperData; return k === undefined ? [] : readLives(k).filter((l) => n !== id || l.diedAt !== null).map((l) => l.name) })
     return [...now, ...lives, ...(st ? await boardNames({ uid: st.uid, gid: st.gid }, board) : [])].filter((n) => n !== null)
   }
-  const unbound = (id: number, from?: number | 'file', inside?: (number | null)[]) => (o.binder ? { unbound: () => o.binder!.born(id, from, inside) } : {})
+  const unbound = (id: number, from?: number | 'file', inside?: (number | null)[], may?: Off[]) => (o.binder ? { unbound: () => o.binder!.born(id, from, inside, may) } : {})
   function envFor(id: number): HelperEnv | null {
     if (id === 1) return { ...o.one, others: () => othersOf(1), gone: () => gone, ...unbound(1) }
     const e = readRegistry(o.roots.keeperData).find((c) => c.id === id)
@@ -809,6 +809,7 @@ export function makeSteward(o: StewardOptions) {
       else if (!given) needs.model = { provider: CLAUDE }
     } catch (err) { console.error('what a creature thinks with could not be read:', (err as Error).message) }
     if (o.connections) try { const kinds = kindsOf(o.connections, id, lifeOf(env)); if (kinds.length) needs.connections = kinds } catch (err) { console.error('the connections could not be read:', (err as Error).message) }
+    if (o.binder) try { const b = o.binder.view(id, env); needs.may = OFF.filter((x) => b[x]) } catch (err) { console.error('what is switched off could not be read:', (err as Error).message) }
     return needs
   }
   function signed(r: Result, needs: Needs | null = null): Result {
@@ -820,7 +821,7 @@ export function makeSteward(o: StewardOptions) {
     if (existsSync(trialsFile)) try { tests = trials().resultsOfFile(id) } catch (err) { console.error('the tests of a file could not be read:', (err as Error).message) }
     if (o.connections) try { here = kindsHere(o.connections) } catch (err) { console.error('the connections could not be read:', (err as Error).message); here = null }
     const { needs } = g
-    return { ...checkGenome(o.roots.keeperData, id), tests, needs: needs && here ? { ...(needs.model ? { model: needs.model } : {}), connections: (needs.connections ?? []).map((kind) => ({ kind, name: kindOf(kind)?.name ?? kind, here: here!.has(kind) })) } : null }
+    return { ...checkGenome(o.roots.keeperData, id), tests, needs: needs && here ? { ...(needs.model ? { model: needs.model } : {}), connections: (needs.connections ?? []).map((kind) => ({ kind, name: kindOf(kind)?.name ?? kind, here: here!.has(kind) })), ...(needs.may ? { may: needs.may } : {}) } : null }
   }
   function handleGenomes(c: Record<string, unknown>): Result {
     try {
@@ -983,9 +984,10 @@ export function makeSteward(o: StewardOptions) {
     }
     if (rest?.do === 'creature-new') {
       if (o.accounts) sweep(o.accounts)
-      const { runtime, from, ...n } = rest
+      const { runtime, from, may, ...n } = rest
       try {
         const of = parseCopy(from)
+        if (of && may !== undefined) throw new Refused(400, 'a copy may do what the one it is of may')
         if (of) return id === 1 && (cmd as Record<string, unknown>).creature === undefined ? await newCopy(of, runtime, n) : { ok: false, status: 400, error: 'a copy gets a place of its own' }
         if (readRegistry(o.roots.keeperData).some((c) => c.id === id && c.copy)) throw new Refused(409, 'only copies live there')
       } catch (err) { return failed('a copy', err) }
@@ -993,7 +995,9 @@ export function makeSteward(o: StewardOptions) {
       if (from !== undefined) try { seed = inColour(await seedFrom(from)) } catch (err) { return failed('a birth', err) }
       // a parent without a number is from a file, also as one side of a mix
       const brought = seed?.parents.some((p) => p.creature === null) ?? false
-      const born = (env: HelperEnv, at: number): HelperEnv => (seed ? { ...env, seed, ...(brought ? unbound(at, 'file') : {}) } : env)
+      // what the person who wakes it lets it do from the start, though it is from a file
+      if (may !== undefined && !(brought && Array.isArray(may) && may.every((x) => OFF.includes(x)))) return { ok: false, status: 400, error: 'may must be a list of internet and commands, for someone from a file' }
+      const born = (env: HelperEnv, at: number): HelperEnv => (seed ? { ...env, seed, ...(brought ? unbound(at, 'file', undefined, may as Off[] | undefined) : {}) } : env)
       if (runtime !== undefined && runtime !== 'bare' && runtime !== 'container') return { ok: false, error: 'runtime must be bare or container' }
       if (runtime === 'container' && (cmd as Record<string, unknown>).creature === undefined) {
         // before a place is made for it

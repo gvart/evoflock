@@ -205,9 +205,11 @@ function signerWords(x) {
 const and = (l) => l.join(', ').replace(/, ([^,]*)$/, ' and $1')
 const finding = (ok, text) => html`<li class=${ok ? 'ok' : 'odd'}>${icon(ok ? 'check' : 'warn', 18)}<span>${text}</span></li>`
 const MODELS = { claude: 'Claude', chatgpt: 'ChatGPT', local: 'a model on its own computer', openai: 'OpenAI', openrouter: 'OpenRouter', gemini: 'Gemini', anthropic: 'Claude' }
-function needWords({ model, connections }) {
+/** Which of the two it could use where it is from; an older file says nothing of it. */
+const mayWords = (may) => (!may ? '' : may.length === 2 ? 'There it could start programs and use the internet.' : may[0] === 'commands' ? 'There it could start programs, and had no internet.' : may.length ? 'There it had the internet, and could not start programs.' : 'There it had no internet, and could not start programs.')
+export function needWords({ model, connections, may }) {
   const no = connections.filter((c) => !c.here).map((c) => c.name)
-  return [model && `Where it is from it thought with ${MODELS[model.provider] ?? model.provider}${model.id ? ` (${model.id})` : ''}.`, connections.length && `It worked with ${and(connections.map((c) => c.name))}.`, no.length && `This house has no ${no.join(' and no ')} yet.`].filter(Boolean).join(' ')
+  return [model && `Where it is from it thought with ${MODELS[model.provider] ?? model.provider}${model.id ? ` (${model.id})` : ''}.`, connections.length && `It worked with ${and(connections.map((c) => c.name))}.`, mayWords(may), no.length && `This house has no ${no.join(' and no ')} yet.`].filter(Boolean).join(' ')
 }
 function findings(x, check) {
   const n = check.odd.length, need = check.needs && needWords(check.needs)
@@ -216,14 +218,15 @@ function findings(x, check) {
 /** What the file says of its tests, and what came out here. */
 const tested = (says, here) => html`<h3 class="lab gc-h">Tests</h3><ul class="gc-ts">${[...new Map([...says, ...here].map((t) => [t.id, t])).values()].map((t) => { const a = says.find((y) => y.id === t.id), b = here.find((y) => y.id === t.id); return html`<li><span>${t.name}</span><span>${a ? html`The file says <b>${a.points} of 100</b>` : ''}${a && b ? ', ' : ''}${b ? html`${a ? 'here' : 'Here'} <b>${b.points} of 100</b>` : ''}</span></li>` })}</ul>${here.length ? '' : html`<p class="sm">Nobody here has checked them.</p>`}`
 
-export async function read(cx, x) {
+/** All of what is in a file. `only`: to read, without the ways on from there. */
+export async function read(cx, x, only = false) {
   let r
   try { r = await get(`/genomes/${x.id}`) } catch (err) { if (err.status !== 401) say(err.message, { bad: true }); return }
   const g = r.genome.genes, says = r.genome.tests ?? [], here = r.check.tests
   const mark = (k, i) => { const o = r.check.odd.find((y) => y.in === k && y.at === i); return o ? html`<span class="sm gc-od">${icon('warn', 15)}This ${o.odd.map((w) => ODD[w]).join(' and ')}.</span>` : '' }
   const list = (l, k) => html`<ul>${l.map((t, i) => html`<li class="gn-i"><span class="sf">${typeof t === 'string' ? t : t.text}</span>${t.reason ? html` <span class="sm">(${t.reason})</span>` : ''}${mark(k, i)}</li>`)}</ul>`
   const parts = [['look', g.look && html`<p>${bodyWords(g.look)}.</p>`], ['nature', (g.nature || g.likes?.length) && html`${g.nature ? html`<p>${natureWords(g.nature)}.</p>` : ''}${g.likes?.length ? list(g.likes, 'likes') : ''}`], ['voice', g.voice?.length && list(g.voice, 'voice')], ['self', g.self && html`<p class="sf gc-se">${g.self}</p>${mark('self', 0)}`], ...['beliefs', 'skills', 'dreams', 'memories'].map((k) => [k, g[k]?.length && list(g[k], k)])].filter(([, v]) => v)
-  const to = await dialog({ label: `What is in “${x.name}”`, wide: true, view: (close) => html`<h2 class="dlh">${x.name}</h2><p class="dlt">Whoever wakes from it takes all of this for its own. So read it first.</p>${findings(x, r.check)}${parts.map(([k, v]) => html`<h3 class="lab gc-h">${NAMES[k]}</h3>${v}`)}${says.length || here.length ? tested(says, here) : ''}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button><button type="button" class="btn" onclick=${() => close('test')}>Test it here</button><button type="button" class="btn pri" onclick=${() => close('wake')}>Wake someone from it</button></div>` })
+  const to = await dialog({ label: `What is in “${x.name}”`, wide: true, view: (close) => html`<h2 class="dlh">${x.name}</h2><p class="dlt">Whoever wakes from it takes all of this for its own. So read it first.</p>${findings(x, r.check)}${parts.map(([k, v]) => html`<h3 class="lab gc-h">${NAMES[k]}</h3>${v}`)}${says.length || here.length ? tested(says, here) : ''}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button>${only ? '' : html`<button type="button" class="btn" onclick=${() => close('test')}>Test it here</button><button type="button" class="btn pri" onclick=${() => close('wake')}>Wake someone from it</button>`}</div>` })
   if (to === 'test') cx.go('tests', { sub: ['file', x.id] })
   if (to === 'wake') cx.go('mix', { sub: ['new', `genome@${x.id}`] })
 }

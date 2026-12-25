@@ -26,7 +26,7 @@ export function evoflockRoutes(c: { site: Evoflock; ask(cmd: AnyCommand): Promis
     'DELETE ': async () => { await s.out(); return s.view() },
     'GET /mine': async () => ({ agents: await s.mine() }),
     'GET /agent': async (_req, q) => ({ agent: await s.offer(q.get('at')) }),
-    'GET /agents': async (_req, q) => s.find({ q: q.get('q'), tag: q.get('tag'), sort: q.get('sort'), page: q.get('page') }),
+    'GET /agents': async (_req, q) => s.find({ q: q.get('q'), tag: q.get('tag'), sort: q.get('sort'), page: q.get('page'), official: q.get('official') }),
     'GET /newer': async () => ({ agents: await s.newer(((await c.ask({ do: 'genome-list' })).genomes ?? []).flatMap((g) => (g.from ? [g.from] : []))) }),
     'POST /bring': async (req) => bring(obj(await body(req)).at),
     'POST /share': async (req, q) => {

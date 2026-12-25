@@ -129,6 +129,9 @@ test('looking through the shared agents, and hearing of a newer version of one t
   const r = await api('GET', '/evoflock/agents?sort=rating&q=%20maps%20&page=0')
   assert.deepEqual(r.agents.map((a: any) => [a.agent, a.stars?.stars, a.downloads]), [['marlow', 4.5, 31]]); assert.deepEqual([r.total, r.more, r.page], [1, false, 1])
   assert.equal(hub.how.asked.at(-1), '?page=1&sort=rating&q=maps')
+  hub.how.official = ['oslo']
+  assert.deepEqual((await api('GET', '/evoflock/agents?official=1')).agents.map((a: any) => [a.agent, a.official]), [['oslo', true]])
+  assert.deepEqual((await api('GET', '/evoflock/agents')).agents.map((a: any) => a.official), [false, true])
   assert.deepEqual((await api('GET', '/evoflock/agents?sort=__proto__')).agents.map((a: any) => a.agent), ['marlow', 'oslo'], 'a name that is no name is left out')
   hub.how.asked.length = 0
   assert.deepEqual((await api('GET', '/evoflock/newer')).agents, []); assert.deepEqual(hub.how.asked, [], 'with nothing from there, the site is not asked')

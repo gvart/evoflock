@@ -79,6 +79,8 @@ html, body { height: 100%; overflow: hidden }
 .jrg { fill: rgba(127, 216, 255, .12) } .jrh { fill: #FFC45C } .jrc { fill: #FFF0C4 } .jro { fill: none; stroke: var(--check); stroke-width: 3.5 } .jrl { stroke: var(--check); stroke-width: 9; stroke-linecap: round }
 
 /* nothing here yet, something went wrong, still coming */
+/* the sign of an official agent */
+.omk { flex: none; display: inline-block; vertical-align: -.14em } .omk path:first-child { fill: var(--acc) } .omk path:last-child { fill: none; stroke: var(--bg); stroke-width: 2.7; stroke-linecap: round; stroke-linejoin: round }
 .none { margin: auto; padding: 40px 20px; max-width: 460px; text-align: center }
 .none h1, .none h2 { font-size: 24px; font-weight: 650; letter-spacing: -.02em }
 .none p { margin: 10px 0 20px; color: var(--t2) }

@@ -19,8 +19,8 @@ export type Shared = { name: string; slug: string; latest: number; page: string;
 export type AccountView = { state: 'out' | 'waiting' | 'in'; username: string | null; page: string | null; since: number | null
   /** what the person says yes to, and where */ code: string | null; link: string | null; until: number | null
   /** why the last sign-in came to nothing, or ended */ trouble: string | null }
-/** An agent as the list of the site shows it. */
-export type Listed = { maker: string; agent: string; name: string; tagline: string; licence: string; stars: Stars | null; downloads: number; tags: string[]; latest: number; look: Body | null; colour: string | null; /** lines of it to look at twice */ odd: number }
+/** An agent as the list of the site shows it. `official`: the site says that Evoflock itself made and trained it. */
+export type Listed = { maker: string; agent: string; official: boolean; name: string; tagline: string; licence: string; stars: Stars | null; downloads: number; tags: string[]; latest: number; look: Body | null; colour: string | null; /** lines of it to look at twice */ odd: number }
 export type Found = { agents: Listed[]; total: number; more: boolean; page: number; /** the tags that are used most */ tags: string[] }
 export const SORTS = ['new', 'downloads', 'likes', 'rating'] as const
 /** What its maker adds for its page: a note, and one example of its work. Never in the .genome file. */
@@ -28,7 +28,7 @@ export type Story = { about: string; example: { job: string; answer: string; mod
 /** The most letters of each, as on the site. */
 export const MOST = { about: 600, job: 300, answer: 2000, model: 60, notes: 500 }
 /** An agent on the site, as it says itself. */
-export type Offer = { maker: string; agent: string; name: string; tagline: string; licence: string; stars: Stars | null; downloads: number; story: Story; tags: string[]; page: string; latest: number; version: number; made: number; notes: string
+export type Offer = { maker: string; agent: string; official: boolean; name: string; tagline: string; licence: string; stars: Stars | null; downloads: number; story: Story; tags: string[]; page: string; latest: number; version: number; made: number; notes: string
   /** how it is drawn there; null: the site doesn't say */ look: Body | null; colour: string | null }
 /** Which agent, and which version of it; null: the newest. */
 export type Ref = { maker: string; agent: string; version: number | null }
@@ -209,17 +209,18 @@ export class Evoflock {
     const latest = count(v.latest), version = ref.version ?? latest
     const one = (Array.isArray(v.versions) ? v.versions : []).filter(isObj).find((x) => x.number === version)
     if (!one || !/^[0-9a-f]{64}$/.test(String(one.sha256))) throw new NotDone('There is no such version of this agent.', 404)
-    return { sha256: String(one.sha256), offer: { maker: ref.maker, agent: ref.agent, name: line(v.name, 80) || ref.agent, tagline: line(v.tagline, 200), licence: line(v.licence, 40), stars: starsOf(v.rating), downloads: count(v.downloads), story: storyOf(v.story), tags: tagsOf(v.tags, 6), page: `${this.base}/@${ref.maker}/${ref.agent}`, latest, version, made: typeof one.made === 'number' ? one.made : 0, notes: line(one.notes, 500), look: bodyFrom(v.look), colour: colourOf(v.colour) } }
+    return { sha256: String(one.sha256), offer: { maker: ref.maker, agent: ref.agent, official: v.official === true, name: line(v.name, 80) || ref.agent, tagline: line(v.tagline, 200), licence: line(v.licence, 40), stars: starsOf(v.rating), downloads: count(v.downloads), story: storyOf(v.story), tags: tagsOf(v.tags, 6), page: `${this.base}/@${ref.maker}/${ref.agent}`, latest, version, made: typeof one.made === 'number' ? one.made : 0, notes: line(one.notes, 500), look: bodyFrom(v.look), colour: colourOf(v.colour) } }
   }
   /** The agents there, as somebody looks for them. */
-  async find(o: { q: string | null; tag: string | null; sort: string | null; page: string | null }): Promise<Found> {
+  async find(o: { q: string | null; tag: string | null; sort: string | null; page: string | null; /** '1': only official ones */ official: string | null }): Promise<Found> {
     const page = Math.min(400, Math.max(1, Math.trunc(Number(o.page)) || 1)), q = new URLSearchParams({ page: String(page), sort: SORTS.find((s) => s === o.sort) ?? 'new' })
     if (o.q?.trim()) q.set('q', o.q.trim().slice(0, 100))
     if (o.tag) q.set('tag', o.tag.slice(0, 24))
+    if (o.official === '1') q.set('official', '1')
     const v = await this.json(`/api/agents?${q}`)
     const agents = (Array.isArray(v.agents) ? v.agents : []).filter(isObj).flatMap((a): Listed[] => {
       const maker = line(a.maker, 60), agent = line(a.agent, 80)
-      return NAME.test(maker) && NAME.test(agent) ? [{ maker, agent, name: line(a.name, 80) || agent, tagline: line(a.tagline, 200), licence: line(a.licence, 40), stars: starsOf(a.rating), downloads: count(a.downloads), tags: tagsOf(a.tags, 6), latest: count(a.latest) || 1, look: bodyFrom(a.look), colour: colourOf(a.colour), odd: count(a.odd) }] : []
+      return NAME.test(maker) && NAME.test(agent) ? [{ maker, agent, official: a.official === true, name: line(a.name, 80) || agent, tagline: line(a.tagline, 200), licence: line(a.licence, 40), stars: starsOf(a.rating), downloads: count(a.downloads), tags: tagsOf(a.tags, 6), latest: count(a.latest) || 1, look: bodyFrom(a.look), colour: colourOf(a.colour), odd: count(a.odd) }] : []
     }).slice(0, 100)
     return { agents, total: count(v.total), more: v.more === true, page, tags: tagsOf(v.tags, 12) }
   }

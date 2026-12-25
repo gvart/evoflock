@@ -14,6 +14,9 @@ export const sky = (height, inside, label) => html`<section class="sky" aria-lab
 /** The band at the top of a page: who it is about, its title and one line. who: a creature, or null for a page of the house. `right`: buttons. */
 export const band = ({ title, line, who = null, right = '' }) => html`<header class="bd">${LOW}<div>${who ? creature(who, isPhone() ? 48 : 56) : isPhone() || !house.creatures.length ? '' : html`<span class="bdc">${house.creatures.filter((c) => c.alive).slice(0, 3).map((c, i) => creature(c, [30, 44, 28][i]))}</span>`}<div class="bdt"><h1>${title}</h1>${line ? html`<p>${line}</p>` : ''}</div>${isPhone() ? '' : right}</div></header>${isPhone() && right ? html`<div class="bdr">${right}</div>` : ''}`
 
+/** The sign of an agent that Evoflock itself made and trained. `quiet`: the words beside it say so already. */
+export const mark = (size = 18, quiet = false) => html`<svg class="omk" width=${size} height=${size} viewBox="0 0 24 24" role=${quiet ? null : 'img'} aria-label=${quiet ? null : 'Official'} aria-hidden=${quiet ? 'true' : null}><path d="M12 1.200c6.300 0 10.900 4.500 10.900 10.800 0 6.600-4.100 9.900-10.900 9.900S1.100 18.600 1.100 12C1.100 5.700 5.700 1.200 12 1.200z"></path><path d="M7.200 12.200l3.400 3.400 6.300-6.800"></path></svg>`
+
 /** How far something is, 0 to 1. */
 export const bar = (part, label) => html`<span class="tr" role=${label ? 'img' : null} aria-label=${label ?? null} aria-hidden=${label ? null : 'true'}><span style=${`width:${Math.round(Math.max(0, Math.min(1, part)) * 100)}%`}></span></span>`
 /** Which of a few views is open. items: [{name, to, on}] */
