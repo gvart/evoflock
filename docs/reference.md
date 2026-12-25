@@ -18,6 +18,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 - [Its day, on call and pauses](#its-day-on-call-and-pauses)
 - [What it thinks about, and how creatures get on](#what-it-thinks-about-and-how-creatures-get-on)
 - [Rooms](#rooms)
+- [Environments](#environments)
 - [Rooms with creatures on paired hosts, and what you missed](#rooms-with-creatures-on-paired-hosts-and-what-you-missed)
 - [Models of the house on a paired computer](#models-of-the-house-on-a-paired-computer)
 - [A body that grows](#a-body-that-grows)
@@ -712,6 +713,24 @@ such words stays between the two as well; `only: null` says it to all. A questio
 **Voice.** A recording made in the browser (`.weba`) is sent as any other file and counts as a sound. Nothing writes down what was said in it.
 
 A creature is told only of the rooms it is in, and only who is in them. Who is put in a room later sees it from then on.
+
+## Environments
+
+An environment is a place where creatures run: the computer of the house itself (`here`), and every computer paired with it
+(`h1`, `h2`, ...). You set them up under Settings, Environments, and a new creature asks which one it runs in.
+
+`GET /api/environments` gives `default` (the id of the one new creatures start in) and `environments`, each with:
+
+- `id`, `here`, and `called`, its own name. `name` is your name for it, or `null`.
+- `kind`: `docker`, `linux-vm` (the small Linux the app brings to a Mac) or `system` (Linux itself). `null` for a paired
+  computer from before it could say. Whoever installs Evoflock may write it down as `EVOFLOCK_PLACE`; otherwise it is seen.
+- `status`, `lastSeen`, `url` and `machine`, as `/api/hosts` has them.
+- `most`: how many may live there at once, `null` for no limit. `lives`: how many do now, copies not counted. `full`.
+
+`PATCH /api/environments/<id>` takes any of `name` (text, empty or `null` takes it back), `most` (1 to 500, or `null`) and
+`"default": true`. It answers with the list. A birth into a full environment is refused with 409 and says so; copies of
+the lab are not held back. An environment that is taken out of the house (`DELETE /api/hosts/<id>`) takes its settings
+along, and when it was the default, the house's own computer is the default again.
 
 ## Rooms with creatures on paired hosts, and what you missed
 

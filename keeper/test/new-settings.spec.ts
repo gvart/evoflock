@@ -148,12 +148,12 @@ test('computers: how each stands, one taken out after a question, and a code to 
   await page.route('**/api/hosts/h2', (r) => { hosts.pop(); return r.fulfill({ json: { ok: true } }) })
   await page.route('**/api/hosts/pair', (r) => r.fulfill({ json: { code: 'FERN-4418', expiresAt: Date.now() + 9.5 * 60_000, command: 'curl -fsSL https://evoflock.com/install.sh | bash -s -- --join http://here:8080' } }))
   const wrong = await enter(page, '#/computers')
-  await expect(page.getByText('Three computers, one can’t be reached.')).toBeVisible()
+  await expect(page.getByText('Three environments, one can’t be reached.')).toBeVisible()
   await expect(page.locator('article').filter({ hasText: 'garden' })).toContainText('3 h ago')
   await press(page, 'Take garden out of the house')
   await expect(page.getByRole('dialog')).toContainText('Nobody lives there now.')
   await page.getByRole('button', { name: 'Take it out', exact: true }).click()
-  await expect(page.getByText('Two computers, both on.')).toBeVisible()
+  await expect(page.getByText('Two environments, both on.')).toBeVisible()
   await press(page, 'Get a code for it')
   await expect(page.getByText('bash -s -- --join http://here:8080')).toBeVisible()
   await expect(page.getByText('FERN-4418')).toBeVisible()
@@ -201,7 +201,7 @@ test('the limits: its part of the plan, and how long it is awake at a time witho
 
 for (const [width, theme] of [[1440, 'dark'], [1000, 'light'], [390, 'dark'], [360, 'light']] as const) test(`${width} px, ${theme}: nothing sideways, everything can be read and pressed`, async ({ page }) => {
   const wrong = await enter(page, '#/app', { width, theme })
-  if (width < 960) for (const name of ['Models', 'Connections', 'Computers', 'Size', 'Safety', 'Backup']) await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name })).toBeVisible()
+  if (width < 960) for (const name of ['Models', 'Connections', 'Environments', 'Size', 'Safety', 'Backup']) await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name })).toBeVisible()
   for (const at of ['app', 'size', 'safety', 'backup', 'computers', 'c/1/limits']) {
     await page.goto(`${house.base}/#/${at}`); await page.reload()
     await page.locator('#page h1').waitFor(); await page.waitForTimeout(500)
@@ -308,4 +308,31 @@ for (const [width, theme] of [[1440, 'light'], [390, 'dark']] as const) test(`th
   expect(await weak(page)).toEqual([])
   if (width < 960) expect(await small(page)).toEqual([])
   if (process.env.SHOTS) await page.locator('#page').screenshot({ path: `${process.env.SHOTS}/desk-${width}.png` })
+})
+
+test('environments: each has your name for it and a limit, new ones start where you say, and a full one takes no birth', async ({ page }) => {
+  const now = Date.now()
+  await page.route('**/api/creatures', async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const res = await r.fetch(), body = await res.json(); return r.fulfill({ response: res, json: { ...body, hosts: [{ id: 'h1', name: 'attic', url: 'https://attic.local:8444', status: 'online', lastSeen: now, machine: null }] } }) })
+  await page.route('**/api/hosts', (r) => r.fulfill({ json: { here: null, hosts: [{ id: 'h1', name: 'attic', url: 'https://attic.local:8444', status: 'online', lastSeen: now, machine: null }] } }))
+  const wrong = await enter(page, '#/computers'), card = (name: string) => page.locator('article').filter({ has: page.getByRole('heading', { name, exact: true }) })
+  await expect(page.getByRole('heading', { level: 1, name: 'Environments' })).toBeVisible()
+  await expect(page.getByText('Two environments, both on.')).toBeVisible()
+  // this computer is real: what the house keeps of it shows
+  await expect(card('This computer').getByText('New ones start here')).toBeVisible()
+  await card('This computer').getByLabel('Your name for it').fill('Desk')
+  await card('This computer').getByLabel('Your name for it').press('Enter')
+  await expect(card('Desk')).toBeVisible()
+  await choose(page, /^Desk takes at most/, '3')
+  await expect(page.getByRole('combobox', { name: 'Desk takes at most: 3' })).toBeVisible()
+  await expect(card('Desk').getByText('Full')).toBeVisible()
+  const kept = (await read(page, '/environments')).environments[0]
+  expect([kept.name, kept.most, kept.lives, kept.full, kept.default]).toEqual(['Desk', 3, 3, true, true])
+  // waking one more: the full one can't be chosen and says why
+  await page.goto(`${house.base}/#/birth/4`)
+  const desk = page.getByRole('radio', { name: /^Desk/ }).first()
+  await expect(page.getByText('Full: you set that at most 3 live there.').first()).toBeVisible()
+  await expect(desk).toBeDisabled()
+  const born = await page.evaluate(async () => { const r = await fetch('/api/creatures', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runtime: 'container', mode: 'with', lifespanDays: 3 }) }); return [r.status, (await r.json()).error] })
+  expect(born).toEqual([409, 'Desk is full: you set that at most 3 live there. Choose another environment, or raise that number in the settings.'])
+  expect(wrong).toEqual([])
 })
