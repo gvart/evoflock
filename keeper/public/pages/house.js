@@ -22,12 +22,12 @@ export default {
   view(cx) {
     const all = living(), me = chosen(), sz = size(), d = cx.data ?? {}, away = house.hosts.filter((h) => h.status === 'unreachable'), up = all.filter((c) => c.awake), one = sz === 'one'
     const dark = unseenLine(house.needs), all_ = away.length ? `${away[0].name} doesn’t answer.` : !house.needs ? '' : house.needs.count || dark ? `${needsHead(house.needs)}.` : 'All is well.'
-    const line = !all.length ? 'Nobody lives here yet.' : one ? `${nameOf(me)} lives here. ${all_}` : `${all.length === 1 ? 'One creature' : `${num(all.length)} creatures`} on ${house.hosts.length ? `${num(house.hosts.length + 1).toLowerCase()} computers` : 'this computer'}. ${all_}`
+    const line = !all.length ? 'Nobody lives here yet.' : one ? `${nameOf(me)} lives here. ${all_}` : `${all.length === 1 ? 'One agent' : `${num(all.length)} agents`} on ${house.hosts.length ? `${num(house.hosts.length + 1).toLowerCase()} computers` : 'this computer'}. ${all_}`
     const awake = !up.length ? 'Everyone rests' : up.length === 1 ? `${nameOf(up[0])} is awake` : up.length === 2 ? `${nameOf(up[0])} and ${nameOf(up[1])} are awake` : `${up.length} are awake`
     const train = d.runs?.find((r) => r.kind === 'train' && r.state === 'running'), broken = (d.models ?? []).filter((m) => m.warning || m.test?.answered === false).length, wrong = (d.connections ?? []).filter((c) => c.test?.ok === false).length
     const lamp = (n) => html`<span class="hsw">${icon('warn', 16, 2.2)}${n}<span class="vh"> to check</span></span>`
     return html`${band({ title: 'The house', line })}<div class="mainx hsp"><nav aria-label="The house">
-${row(cx.href('everyone'), 'Everyone', house.needs ? `${all.length} creatures. ${needsHead(house.needs)}` : `${all.length} creatures`, '', '3')}
+${row(cx.href('everyone'), 'Everyone', house.needs ? `${all.length} agents. ${needsHead(house.needs)}` : `${all.length} agents`, '', '3')}
 ${row(cx.href('team'), 'Team', awake, html`<span class="hsf">${all.slice(0, 3).map((c) => creature(c, 26))}</span>`, '23')}
 ${row(cx.href('train'), 'Train', train ? `${train.title}, now` : 'Practise, and see who gets better', '', '2')}
 ${row(cx.href('lab'), 'Lab', 'Breed, test, train, try things out', '', '3')}
@@ -41,6 +41,6 @@ ${row(cx.href('size'), 'Size', `${SIZES.find((s) => s.id === sz)?.name}${chosenS
 ${row(cx.href('app'), 'This app', 'Keys, messages, look')}
 ${row(cx.href('safety'), 'Safety and privacy', 'Who reads what, and limits')}
 ${row(cx.href('costs'), 'Costs', 'What was spent, and on what')}</nav>
-<a class="btn pri" href=${cx.href('birth')}>Wake a new creature</a></div>`
+<a class="btn pri" href=${cx.href('birth')}>Wake a new agent</a></div>`
   },
 }

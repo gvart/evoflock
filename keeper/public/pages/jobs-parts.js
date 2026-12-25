@@ -10,7 +10,7 @@ import { html } from '../lib/view.js'
 export const SPARK = 'M10 3l1.800 5.200L17 10l-5.200 1.800L10 17l-1.800-5.200L3 10l5.200-1.800z', CLIP = 'M13 6l-6 6a2 2 0 0 0 3 3l6-6a4 4 0 0 0-6-6l-6 6'
 export const short = (s, n = 90) => { const l = String(s ?? '').replace(/\s+/g, ' ').trim(); return l.length > n ? `${l.slice(0, n - 1).trimEnd()}…` : l }
 export const and = (l) => (l.length < 2 ? l[0] ?? '' : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
-export const nameIn = (who) => who?.name ?? (who ? `Creature ${who.id}` : 'You')
+export const nameIn = (who) => who?.name ?? (who ? `Agent ${who.id}` : 'You')
 /** The face of somebody a job or a step names; also of one that is not there any more. */
 export const face = (who, w, o) => creature(byId(who?.id) ?? { id: who?.id ?? 0 }, w, o)
 /** "today at 18:20", "tomorrow at 07:30", "on Thursday at 07:30", "on 3 Jan at 07:30"; what is over as everywhere else. */

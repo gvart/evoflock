@@ -56,7 +56,7 @@ test('a creature is put on a board and taken off, and that can be undone', async
   const wrong = await enter(page, `#/boards/${club}`), remove = page.getByRole('button', { name: /^Take .* off$/ })
   await expect(page.getByText('Nobody has written here yet')).toBeVisible()
   await expect(remove).toHaveCount(2)
-  await page.getByRole('button', { name: 'Add a creature' }).click()
+  await page.getByRole('button', { name: 'Add an agent' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Pip' }).click()
   await expect(remove).toHaveCount(3)
   await remove.last().click()

@@ -119,7 +119,7 @@ async function take(cx, tests, models, only = null, file = null) {
       <h3 class="lab xt-l">Which tests</h3>${chips({ label: 'Which tests', items: tests.filter((t) => !t.work).map((t) => ({ value: t.id, name: t.name })), on: (v) => st.tests.has(v), onpick })}
       <h3 class="lab xt-l">Real work</h3>${chips({ label: 'Real work', items: tests.filter((t) => t.work).map((t) => ({ value: t.id, name: t.name })), on: (v) => st.tests.has(v), onpick })}<p class="sm xt-v">A copy lives for each of these tasks and does it with its tools. That takes minutes, and costs far more than a question.</p>
       <div class="xt-l">${brainPick(models, redraw)}</div>
-      <p class="sm xt-l" role="status">${many ? 'At most 20 creatures and 20 tests at once.' : n && k ? `${[small ? `${small} small tasks` : '', real ? `${real} pieces of real work` : ''].filter(Boolean).join(' and ')} in all.` : 'Choose at least one of each.'}</p>
+      <p class="sm xt-l" role="status">${many ? 'At most 20 agents and 20 tests at once.' : n && k ? `${[small ? `${small} small tasks` : '', real ? `${real} pieces of real work` : ''].filter(Boolean).join(' and ')} in all.` : 'Choose at least one of each.'}</p>
       <div class="dlb"><button type="button" class="btn" onclick=${() => close()}>Not now</button><button type="button" class="btn pri" ?disabled=${!n || !k || many} onclick=${async (e, b) => { const r = await begin(b, '/trials', { kind: 'test', model: brainOf(models), who: [...st.who.values()], tests: [...st.tests] }, 'Start the tests'); if (r) close(r) }}>Start the tests</button></div>`
   } })
   if (run) void cx.reload()

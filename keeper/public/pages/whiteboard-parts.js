@@ -70,7 +70,7 @@ export async function people(cx, b, done) {
   const on = new Set(b.members.map((m) => m.creature)), was = new Set(on)
   let busy = false
   await dialog({ label: 'Who is on this whiteboard', view: (close, draw) => html`<h2 class="dlh">Who is on this whiteboard</h2><p class="dlt">Those on it see everything here, can put things on it and comment. You are on every whiteboard.</p>
-<ul class="wbwho">${agents.map((a) => html`<li key=${a.id}><label>${creature(byId(a.id) ?? { id: a.id }, 32)}<span>${a.name ?? `Creature ${a.id}`}</span><input type="checkbox" ?checked=${on.has(a.id)} onchange=${(_e, c) => { if (c.checked) on.add(a.id); else on.delete(a.id); draw() }}></label></li>`)}${agents.length ? '' : html`<li class="sm">Nobody lives here yet who could be on it.</li>`}</ul>
+<ul class="wbwho">${agents.map((a) => html`<li key=${a.id}><label>${creature(byId(a.id) ?? { id: a.id }, 32)}<span>${a.name ?? `Agent ${a.id}`}</span><input type="checkbox" ?checked=${on.has(a.id)} onchange=${(_e, c) => { if (c.checked) on.add(a.id); else on.delete(a.id); draw() }}></label></li>`)}${agents.length ? '' : html`<li class="sm">Nobody lives here yet who could be on it.</li>`}</ul>
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button><button type="button" class="btn pri" ?disabled=${busy} onclick=${async () => { busy = true; draw(); try { await patch(`/whiteboards/${b.id}`, { add: [...on].filter((i) => !was.has(i)), remove: [...was].filter((i) => !on.has(i)) }); await done(); close(true) } catch (err) { fail(err); busy = false; draw() } }}>Keep</button></div>` })
 }
 

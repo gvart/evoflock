@@ -11,7 +11,7 @@ import { asked, waitingFor } from './roles-asks.js'
 import { cap, count, holderFace, listed, numbers, team, waiting, youFace } from './team-parts.js'
 import { GIVES, more, NEVER, PARTS, sentence, TOOLS } from './roles-words.js'
 
-const FOOT = 'You are above every role. A creature without one doesn’t know that these tools exist.'
+const FOOT = 'You are above every role. An agent without one doesn’t know that these tools exist.'
 const modeOf = (cx) => (cx.sub[0] === 'log' ? 'log' : cx.sub[0] ? 'edit' : 'roles')
 const same = (a, b) => String(a) === String(b)
 const face = (o) => byId(o.id) ?? { id: o.id, name: o.name, alive: false }
@@ -27,7 +27,7 @@ async function groupBox(cx, g) {
 <div class="rwo" role="group" aria-label="Who is in it">${here.map((c) => html`<label><input type="checkbox" ?checked=${on.has(String(c.id))} onchange=${(_e, b) => { if (b.checked) on.add(String(c.id)); else on.delete(String(c.id)); again() }}>${creature(c, 26)}${nameOf(c)}</label>`)}</div>
 <div class="dlb">${g ? html`<button type="button" class="tx" style="color:var(--danger);margin-right:auto" onclick=${() => close({ gone: true })}>Remove the group</button>` : ''}<button type="button" class="btn" onclick=${() => close()}>Not now</button><button type="button" class="btn pri" ?disabled=${!name.trim() || !on.size} onclick=${() => close({ name: name.trim(), members: here.filter((c) => on.has(String(c.id))).map((c) => c.id) })}>Save</button></div>` })
   if (!v) return
-  const ok = await did(() => (v.gone ? del(`/groups/${g.id}`) : g ? patch(`/groups/${g.id}`, v) : post('/groups', v)), v.gone ? 'The group is gone. Its creatures live on.' : 'Saved.')
+  const ok = await did(() => (v.gone ? del(`/groups/${g.id}`) : g ? patch(`/groups/${g.id}`, v) : post('/groups', v)), v.gone ? 'The group is gone. Its agents live on.' : 'Saved.')
   if (ok) await cx.reload()
 }
 function stage(cx, d, cur) {
@@ -65,7 +65,7 @@ ${part('May do alone', 'check', 'var(--ok)', by('alone'), 'Nothing')}${part('Ask
 function roles(cx) {
   const d = cx.data, cur = d.roles.find((r) => r.id === cx.state.role) ?? d.roles[0], n = d.roles.filter((r) => r.holder !== 'gone').length
   const stop = () => did(() => post('/roles/stop', { stop: !d.stopped }), d.stopped ? 'They go on.' : 'All helpers are stopped.').then((ok) => ok && cx.reload())
-  return team(cx, { tab: 'roles', line: n ? `${cap(count(n))} ${n === 1 ? 'looks' : 'look'} after the others.` : 'Let one look after the others.', nums: nums(cx, 'roles'), foot: FOOT, side: about(cx, d, cur), body: html`${stage(cx, d, cur)}<div class="tg"><a class="btn pri" href=${cx.href('roles', { sub: 'new' })}>${icon('plus')}New role</a><button type="button" class="btn" onclick=${() => groupBox(cx, null)}>New group</button>${d.roles.length ? html`<button type="button" class="btn" style=${d.stopped ? '' : 'border-color:var(--danger);color:var(--danger)'} onclick=${stop}>${d.stopped ? 'Let them go on' : html`${icon('pause')}Stop all helpers`}</button>` : ''}${d.stopped ? html`<span role="status" style="color:var(--warn);font-weight:600">All helpers are stopped. The creatures live on.</span>` : ''}</div>` })
+  return team(cx, { tab: 'roles', line: n ? `${cap(count(n))} ${n === 1 ? 'looks' : 'look'} after the others.` : 'Let one look after the others.', nums: nums(cx, 'roles'), foot: FOOT, side: about(cx, d, cur), body: html`${stage(cx, d, cur)}<div class="tg"><a class="btn pri" href=${cx.href('roles', { sub: 'new' })}>${icon('plus')}New role</a><button type="button" class="btn" onclick=${() => groupBox(cx, null)}>New group</button>${d.roles.length ? html`<button type="button" class="btn" style=${d.stopped ? '' : 'border-color:var(--danger);color:var(--danger)'} onclick=${stop}>${d.stopped ? 'Let them go on' : html`${icon('pause')}Stop all helpers`}</button>` : ''}${d.stopped ? html`<span role="status" style="color:var(--warn);font-weight:600">All helpers are stopped. The agents live on.</span>` : ''}</div>` })
 }
 
 // ---- one is made or changed

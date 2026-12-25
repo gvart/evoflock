@@ -67,6 +67,17 @@ function fit(cx, list = items(cx)) {
   S.z = Math.max(MIN_Z, Math.min(1, (W - pad * 2) / b.w, (H - pad * 2 - 40) / b.h))
   S.x = (W - b.w * S.z) / 2 - b.x * S.z; S.y = (H - b.h * S.z) / 2 - b.y * S.z + 10
 }
+const READABLE = 0.4 // smaller than this, the words on a note can't be read
+/** How it opens. In a small window all of it at once is too small to read: what waits for the person comes first, or else the
+ *  beginning. */
+function first(cx) {
+  fit(cx)
+  const el = surf(cx)
+  if (!el || !isPhone() || S.z >= READABLE) return
+  if (nextWaiting(cx, true)) return
+  const b = bounds(items(cx))
+  S.z = READABLE; S.x = 16 - b.x * S.z; S.y = 130 - b.y * S.z
+}
 function zoom(cx, to, at) {
   const el = surf(cx), z = Math.max(MIN_Z, Math.min(MAX_Z, to)), px = at?.x ?? el.clientWidth / 2, py = at?.y ?? el.clientHeight / 2
   S.x = px - (px - S.x) * (z / S.z); S.y = py - (py - S.y) * (z / S.z); S.z = z
@@ -242,11 +253,13 @@ ${grip}</section>`
 }
 /** What is pressed on a thing keeps its size however small the surface is shown: it lies over it, not in it. */
 function over(cx, i) {
-  const at = `left:${i.x * S.z + S.x + 10}px;top:${(i.y + i.h) * S.z + S.y - 10}px`
+  const x = i.x * S.z + S.x, w = i.w * S.z, at = `left:${x + 10}px;top:${(i.y + i.h) * S.z + S.y - 10}px`
+  // on something this small it would lie over its neighbours; pressed twice it opens too
+  if (i.kind !== 'section' && w < 200) return ''
   if (i.kind === 'doc') return html`<button type="button" data-ui key=${`o${i.id}`} class="wbopen" style=${at} onclick=${() => open(cx, i)}>Open the document</button>`
   if (i.kind === 'page') return html`<a data-ui key=${`o${i.id}`} class="wbopen" style=${at} href=${cx.href('canvas', { c: i.data.creature })}>Open it, with its earlier states</a>`
   const ready = i.data.ready, by = { creature: ready.by, name: nameOf(byId(ready.by)) || null }
-  return html`<div class="wbrdy" data-ui key=${`o${i.id}`} role="group" aria-label=${`${who(by)} says “${i.data.title}” is ready for you`} style=${at}>${face(by, 28)}<p><b>${who(by)}</b> says this is ready for you${ready.note ? html`: ${ready.note}` : '.'}</p><button type="button" class="btn pri" onclick=${() => go(cx, () => post(`/whiteboards/${S.id}/items/${i.id}/answer`, { ok: true })).then((ok) => ok && say(`${who(by)} was told that it looks good.`))}>Looks good</button><button type="button" class="btn" onclick=${() => askChanges(cx, S.id, i, who(by), () => again(cx))}>Ask for changes</button></div>`
+  return html`<div class=${`wbrdy${w < 540 ? ' un' : ''}`} data-ui key=${`o${i.id}`} role="group" aria-label=${`${who(by)} says “${i.data.title}” is ready for you`} style=${`left:${x + w < 0 || x > S.w ? `${x + 10}px` : `clamp(8px,${x + 10}px,max(8px,100% - 528px))`};top:${(i.y + i.h) * S.z + S.y + (w < 540 ? 10 : -10)}px`}>${face(by, 28)}<p><b>${who(by)}</b> says this is ready for you${ready.note ? html`: ${ready.note}` : '.'}</p><button type="button" class="btn pri" onclick=${() => go(cx, () => post(`/whiteboards/${S.id}/items/${i.id}/answer`, { ok: true })).then((ok) => ok && say(`${who(by)} was told that it looks good.`))}>Looks good</button><button type="button" class="btn" onclick=${() => askChanges(cx, S.id, i, who(by), () => again(cx))}>Ask for changes</button></div>`
 }
 function arrows(cx) {
   const all = items(cx), out = [], labels = []
@@ -310,7 +323,7 @@ ${S.tool === 'line' && now ? html`<p data-ui class="wbhint" role="status">${S.fr
 ${S.tool === 'comment' && now ? html`<p data-ui class="wbhint" role="status">Press a thing, or a place, to comment there.</p>` : ''}
 
 ${now ? html`<div data-ui class="wbbl">${S.changes ? html`<ul class="wbpop wbch" aria-label="What changed since you looked">${here.map((h) => html`<li key=${`h${h.creature}`}><span class="wbhn">${face(h, 22)}<i class="wblive"></i></span><span><b>${who(h)}</b> ${h.doing} <small class="wbok">· now</small></span></li>`)}${b.changes.slice(0, 12).map((c) => html`<li key=${c.n}>${face(c.by, 22)}<span><b>${who(c.by)}</b> ${changeWords[c.what] ?? c.what}${c.label && c.what !== 'made' ? ` ${c.what === 'commented' || c.what === 'asked' ? `“${c.label}”` : c.label}` : ''} <small>· ${ago(c.at)}</small></span></li>`)}${b.changes.length ? '' : html`<li><span>Nothing changed since you looked.</span></li>`}</ul>` : ''}
-<div class="wbbar"><button type="button" class="wbtb" aria-expanded=${String(S.changes)} onclick=${() => { S.changes = !S.changes; cx.draw(); if (!S.changes) void post(`/whiteboards/${S.id}/seen`).then(() => again(cx)) }}>${here.length ? html`<i class="wblive"></i>` : ''}${b.fresh ? html`${b.fresh} change${b.fresh === 1 ? '' : 's'} since you looked` : here.length ? `${here.map(who).join(', ')} ${here.length === 1 ? 'is' : 'are'} here` : 'Nothing new'}</button>${waits ? html`<span class="wbsep"></span><button type="button" class="wbtb warn" onclick=${() => nextWaiting(cx)}>${waits} wait${waits === 1 ? 's' : ''} for you</button>` : ''}</div></div>
+<div class="wbbar"><button type="button" class="wbtb" aria-expanded=${String(S.changes)} onclick=${() => { S.changes = !S.changes; cx.draw(); if (!S.changes) void post(`/whiteboards/${S.id}/seen`).then(() => again(cx)) }}>${here.length ? html`<i class="wblive"></i>` : ''}${b.fresh ? html`<span>${b.fresh} change${b.fresh === 1 ? '' : 's'}<span class="dk"> since you looked</span></span>` : here.length ? `${here.map(who).join(', ')} ${here.length === 1 ? 'is' : 'are'} here` : 'Nothing new'}</button>${waits ? html`<span class="wbsep"></span><button type="button" class="wbtb warn" onclick=${() => nextWaiting(cx)}>${waits} wait${waits === 1 ? 's' : ''} for you</button>` : ''}</div></div>
 
 <form data-ui class="wbbar wbask" onsubmit=${(e, el) => { e.preventDefault(); void sendAsk(cx, el) }}>${S.askAbout !== null && itemOf(cx, S.askAbout) ? html`<button type="button" class="wbchip" aria-label="Not about this thing" onclick=${() => { S.askAbout = null; cx.draw() }}>About this ${NAMES[itemOf(cx, S.askAbout).kind].toLowerCase()} ×</button>` : ''}<label class="vh" for="wbask">Ask the agents on this whiteboard</label><input id="wbask" type="text" maxlength="4000" autocomplete="off" placeholder=${b.members.length ? `Ask ${b.members.length === 1 ? b.members[0].name : 'the agents here'} to add or change something` : 'Put agents on this whiteboard to ask them'}><button type="submit" class="wbtool go" aria-label="Ask">${pic('M5 12h14M13 6l6 6-6 6', 20)}</button></form>` : ''}
 
@@ -318,15 +331,15 @@ ${now ? html`<div data-ui class="wbbl">${S.changes ? html`<ul class="wbpop wbch"
 </div>`
 }
 /** Goes to what waits for the person, one after the other. */
-function nextWaiting(cx) {
+function nextWaiting(cx, opening = false) {
   const b = board(cx), el = surf(cx)
   const spots = [...b.items.filter((i) => i.kind === 'section' && i.data.ready).map((i) => ({ x: i.x + i.w / 2, y: i.y + i.h / 2, w: i.w, h: i.h })), ...b.threads.filter((t) => t.asks && !t.done).map((t) => ({ ...threadAt(cx, t), w: 300, h: 200, t: t.id })).filter((s) => s.x !== undefined)]
-  if (!spots.length) return
+  if (!spots.length) return false
   const s = spots[(S.wait = ((S.wait ?? -1) + 1) % spots.length)]
   S.z = Math.max(MIN_Z, Math.min(1, (el.clientWidth - 160) / s.w, (el.clientHeight - 220) / s.h))
   S.x = el.clientWidth / 2 - s.x * S.z; S.y = el.clientHeight / 2 - s.y * S.z
-  S.thread = s.t ?? null
-  cx.draw()
+  if (!opening) { S.thread = s.t ?? null; cx.draw() }
+  return true
 }
 
 export function drawn(cx) {
@@ -334,7 +347,7 @@ export function drawn(cx) {
   if (!el.dataset.wheel) { el.dataset.wheel = '1'; el.addEventListener('wheel', (e) => wheel(cx, e), { passive: false }) }
   S.w = el.clientWidth; S.h = el.clientHeight
   if (!S.fitted && board(cx)) {
-    S.fitted = true; fit(cx)
+    S.fitted = true; first(cx)
     // an address that names one thing: that one is chosen and in the middle
     const t = cx.sub[1] === 't' ? itemOf(cx, Number(cx.sub[2])) : null
     if (t && t.kind !== 'line') { S.sel = t.id; S.z = Math.max(MIN_Z, Math.min(1, (el.clientWidth - 200) / t.w, (el.clientHeight - 260) / t.h)); S.x = el.clientWidth / 2 - (t.x + t.w / 2) * S.z; S.y = el.clientHeight / 2 - (t.y + t.h / 2) * S.z }

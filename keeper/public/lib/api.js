@@ -7,7 +7,7 @@ async function call(method, path, body, signal) {
   let res
   try { res = await fetch(`/api${path}`, { method, signal, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }) } catch (err) {
     if (err.name === 'AbortError') throw err
-    throw new Failed('The observatory can’t be reached.', 0)
+    throw new Failed('Evoflock can’t be reached.', 0)
   }
   if (res.status === 401) { lost(); throw new Failed('Please sign in again.', 401) }
   let data = null

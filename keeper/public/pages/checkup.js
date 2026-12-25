@@ -82,7 +82,7 @@ export default {
     if (!me) return ''
     if (!me.alive) return over(cx)
     const top = head(cx, 'Something feels off? Look inside, and ask the right questions.')
-    if (!isHere(cx.id)) return html`${top}${empty('Not from here', `${nameOf(me)} lives on another computer. Open its own observatory for a check-up.`)}`
+    if (!isHere(cx.id)) return html`${top}${empty('Not from here', `${nameOf(me)} lives on another computer. Open Evoflock on that computer for a check-up.`)}`
     const { run } = d
     return html`${top}<div class="mainx vs-main ck-m">${!run || cx.state.fresh ? html`${cx.sub[0] && !run ? html`<p class="vs-lock">${icon('ask', 18)}<span>That check-up is not there any more.</span></p>` : ''}${intro(cx)}${run ? html`<button type="button" class="tx" onclick=${() => cx.set({ fresh: false })}>Back to the last one</button>` : ''}` : run.found ? report(cx, run) : run.state === 'running' ? busy(cx, run) : html`${halted(cx, run)}${intro(cx)}`}</div>`
   },

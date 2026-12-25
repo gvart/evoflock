@@ -143,6 +143,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   society?: () => unknown
   /** every creature's wildness, for /api/society/wildness */
   wildAll?: () => unknown[]
+  /** what everyone on this machine works on, for a page that shows them all: one answer in place of a /now of each */
+  worksAll?: () => unknown[]
   /** every creature's body, for /api/society/evolution */
   bodyAll?: () => unknown[]
   /** a creature's name, for who uses a model */
@@ -1247,7 +1249,7 @@ function makeSite(o: SiteOptions) {
     // without one it is nobody's, and leaves no line in the log
     const r: Result = state && req.url!.length <= 8000 ? await ask({ do: 'model-plan-finish', address: `http://127.0.0.1${req.url}` }) : { ok: false, error: 'This is not the end of a sign-in.' }
     if (r.ok) try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: 'model-plan-finish', ok: true } }) } catch { /* it ran */ }
-    const [title, line] = r.ok ? ['You are signed in', 'You can close this page and go back to the observatory.'] : ['That did not work', r.error ?? 'Start the sign-in again.']
+    const [title, line] = r.ok ? ['You are signed in', 'You can close this page and go back to Evoflock.'] : ['That did not work', r.error ?? 'Start the sign-in again.']
     const safe = (s: string) => s.replace(/[&<>"']/g, (x) => `&#${x.charCodeAt(0)};`)
     res.writeHead(r.ok ? 200 : 400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
     res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${safe(title)}</title><h1>${safe(title)}</h1><p>${safe(line)}</p></html>`)
@@ -2038,6 +2040,7 @@ function makeSite(o: SiteOptions) {
         return json(res, 200, { accounts })
       }
       if (o.boardDb && path.startsWith('/api/board/')) return boardRoute(res, path)
+      if (path === '/api/society/works' && o.worksAll) return json(res, 200, { creatures: o.worksAll() })
       if (path === '/api/society/wildness' && o.wildAll) return json(res, 200, { creatures: o.wildAll() })
       if (o.backupDir && (path === '/api/versions' || path.startsWith('/api/versions/'))) { const r = versionsView(o.backupDir, o.brainPath, path, url.searchParams); return json(res, r.status, r.body) }
       if (path === '/api/genes' || path === '/api/genome') {
@@ -2316,6 +2319,9 @@ function makeSite(o: SiteOptions) {
     }
   }
 
+  /** What it works on and whether it is kept as it is; no goals when its brain can't be read. */
+  const works = () => ({ goals: brain((db) => goalsWithSteps(db, TODAY_PROJECTS)), lock: lockNow() })
+
   /** This creature in short, for the society on Now. */
   function short() {
     const c = creatureNow()
@@ -2548,7 +2554,7 @@ function makeSite(o: SiteOptions) {
     if (!o.backupDir || !life) return null
     return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0), readRules(o.globalData ?? o.keeperData!).who)
   }
-  return { route, warm, canvasNow, note, needs, answerBody, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, unanswered, putAside, talkRows, knows, cameOfBoards, day, didBetween, send: o.send, canvasFile, homeFile }
+  return { route, warm, canvasNow, note, needs, answerBody, doer, listing, short, works, wildness, feelings, body, streams, authed, talkUnread, markTalk, unanswered, putAside, talkRows, knows, cameOfBoards, day, didBetween, send: o.send, canvasFile, homeFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -2694,6 +2700,11 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (elsewhere) await Promise.race([fed!.fed.poll().catch(() => {}), new Promise((r) => setTimeout(r, 3000).unref())])
     return say(200, out)
   }
+  const worksAll = () => list().flatMap((c) => {
+    const s = siteOf(c.id)
+    if (!s) return []
+    try { return [{ creatureId: c.id, ...s.works() }] } catch (err) { console.error('web: works', c.id, err); return [] }
+  })
   const bodyAll = () => list().flatMap((c) => {
     const s = siteOf(c.id)
     if (!s) return []
@@ -2820,7 +2831,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
   const starts = chat && jobs ? new Starts({ db: join(o.keeperData!, 'starts.db'), now: o.clock ?? systemNow, chat: chat.chat, people, jobs, send: (c) => o.send(c), ...o.outside, log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } }) : undefined
   const ownerLog = (payload: Record<string, unknown>) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } }
   const evoflock = o.keeperData && !mtls ? new Evoflock({ dir: o.keeperData, clock: o.clock ?? systemNow, log: ownerLog, ...o.evoflock }) : undefined
-  const root = makeSite({ ...rest, ...(evoflock ? { hub: evoflockRoutes({ site: evoflock, ask: async (c) => { try { return await o.send(c) } catch (err) { return { ok: false, status: 502, error: err instanceof Error ? err.message : String(err) } } }, json: say, readBody, log: ownerLog }) } : {}), nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf, whiteboards: () => whiteboards?.open() ?? [] } }, chat, work, jobs, whiteboards, ...(starts ? { starts: startRoutes({ starts, json: say, readBody }) } : {}), ...(telegram ? { phone: telegramRoutes({ telegram, json: say, readBody }) } : {}) })
+  const root = makeSite({ ...rest, ...(evoflock ? { hub: evoflockRoutes({ site: evoflock, ask: async (c) => { try { return await o.send(c) } catch (err) { return { ok: false, status: 502, error: err instanceof Error ? err.message : String(err) } } }, json: say, readBody, log: ownerLog }) } : {}), nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, worksAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf, whiteboards: () => whiteboards?.open() ?? [] } }, chat, work, jobs, whiteboards, ...(starts ? { starts: startRoutes({ starts, json: say, readBody }) } : {}), ...(telegram ? { phone: telegramRoutes({ telegram, json: say, readBody }) } : {}) })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {

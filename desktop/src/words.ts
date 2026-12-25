@@ -9,9 +9,9 @@ export const allPaused = (cs: Creature[]): boolean => { const c = cs.filter((x) 
 
 /** The line on top of the panel, and what the picture in the bar is called. */
 export function heading(l: Look): string {
-  if (l.status === 'none') return 'No observatory yet'
-  if (l.status === 'looking') return 'Looking for your observatory'
-  if (l.status === 'offline') return 'Can’t reach the observatory'
+  if (l.status === 'none') return 'Not connected yet'
+  if (l.status === 'looking') return 'Looking for Evoflock'
+  if (l.status === 'offline') return 'Can’t reach Evoflock'
   if (l.status === 'login') return 'You are not logged in'
   if (!l.creatures.length) return 'Nobody lives here yet'
   if (allPaused(l.creatures)) return l.creatures.length === 1 ? `${l.creatures[0]!.name} is paused` : 'Everybody is paused'

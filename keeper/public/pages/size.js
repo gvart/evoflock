@@ -20,7 +20,7 @@ const WHAT = {
   lab: ['Breed new ones for a goal, and keep the best.', 'Experiments: two groups, one rule changed.', 'Open one of them, and its story, mind and versions join the menu.'],
 }
 /** The menu of a size, and what the one before it does not have. */
-const menu = (name) => ({ one: [name, 'Story', 'Mind', 'Jobs', 'Settings'], team: [name, 'Story', 'Mind', 'Versions', 'Jobs', 'Team', 'Train', 'Talk', 'Settings'], lab: ['Everyone', 'Jobs', 'Lab', 'Talk', 'Settings'] })
+const menu = (name) => ({ one: [name, 'Story', 'Mind', 'Jobs', 'Whiteboards', 'Settings'], team: [name, 'Story', 'Mind', 'Versions', 'Jobs', 'Team', 'Train', 'Talk', 'Whiteboards', 'Settings'], lab: ['Everyone', 'Jobs', 'Lab', 'Talk', 'Whiteboards', 'Settings'] })
 const more = (all, s) => { const before = { one: all.one, team: all.one, lab: all.team }[s]; return (t) => !before.includes(t) }
 
 export default {

@@ -49,7 +49,7 @@ test('one’s own server: a wrong key says so, then the model is chosen, tried, 
     await expect(page.getByText('It can use tools')).toBeVisible({ timeout: 20_000 })
     await press(page, 'Next')
     await page.getByLabel('What you call it').fill('<i>Cellar</i>')
-    await press(page, 'Give it to a creature')
+    await press(page, 'Give it to an agent')
     await page.getByRole('dialog').getByRole('button', { name: 'Give it' }).click()
     await expect(card(page, '<i>Cellar</i>')).toContainText('Ready, tested today')
     expect(x.entries()[0]).toMatchObject({ name: '<i>Cellar</i>', keyEnd: '9876', test: { tools: true } })

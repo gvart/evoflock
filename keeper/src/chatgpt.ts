@@ -152,7 +152,7 @@ export function chatGPT(o: ChatGPTOptions) {
       let t: Tokens
       const mine = ++turn
       try { t = await ask({ grant_type: 'authorization_code', client_id: client, code, code_verifier: w.verifier, redirect_uri: w.redirect }) } catch (err) {
-        if (!(err instanceof No)) throw new Refused(502, 'OpenAI cannot be reached from the computer the observatory runs on. Check its internet, and start again.')
+        if (!(err instanceof No)) throw new Refused(502, 'OpenAI cannot be reached from the computer Evoflock runs on. Check its internet, and start again.')
         console.error(`a sign-in with ChatGPT failed: ${err.code}`)
         throw new Refused(409, err.code === 'no plan' ? 'You are signed in, but did not allow the use of your plan. Start again, and allow it on OpenAI’s page.' : `OpenAI did not accept this sign-in. ${AGAIN}`)
       }

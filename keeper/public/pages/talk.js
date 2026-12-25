@@ -257,7 +257,7 @@ const drops = (cx) => {
 export default {
   css: true,
   async load(cx) {
-    if (!chat.loaded) { await loadChat(); if (!chat.loaded) throw new Error('The observatory can’t be reached.') }
+    if (!chat.loaded) { await loadChat(); if (!chat.loaded) throw new Error('Evoflock can’t be reached.') }
     void loadCommands(); cx.state.draw = cx.draw; cx.state.el = cx.el
     seat(cx)
     return {}
