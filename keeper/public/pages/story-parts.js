@@ -6,8 +6,8 @@ import { isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
 export const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-/** The four views of Story. at: 'story', 'wake', 'canvas' or 'said' */
-export const tabs = (cx, at) => html`<div class="stt">${views([['story', 'Projects'], ['wake', 'Days'], ['canvas', 'Canvas'], ['said', 'Said vs did']].map(([name, text]) => ({ name: text, to: cx.href(name), on: name === at })), 'Story')}</div>`
+/** The four views of Story. at: 'story', 'wake' or 'said'; its whiteboard, where the page it once made for itself lies too, is a page of its own. */
+export const tabs = (cx, at) => html`<div class="stt">${views([['story', 'Projects'], ['wake', 'Days'], ['whiteboards', 'Whiteboard'], ['said', 'Said vs did']].map(([name, text]) => ({ name: text, to: name === 'whiteboards' ? cx.href(name, { sub: ['own', cx.id] }) : cx.href(name), on: name === at })), 'Story')}</div>`
 
 /** The last thing it wrote or said, for under the title. */
 const lately = () => house.now?.voice?.text ?? house.now?.wake?.note ?? ''

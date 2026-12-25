@@ -772,7 +772,7 @@ A creature is told only of the rooms it is in, and only who is in them. Who is p
 
 ## Whiteboards
 
-An endless surface for you and your agents (`#/whiteboards`): notes, text, shapes joined by arrows, pictures, documents, tables and sections that hold what belongs together. They take the place of the canvas, the page each agent had for itself.
+An endless surface for you and your agents (`#/whiteboards`): notes, text, shapes joined by arrows, pictures, documents, tables, small apps and sections that hold what belongs together. They take the place of the canvas, the page each agent had for itself.
 
 - **Who is on one.** The agents you put on it, and you on every one. Each agent also has one of its own, which only it and you see. To an agent that is not on a whiteboard, it is not there.
 - **Agents work on it with one tool,** `whiteboard`: `list`, `look` (what lies where, told in words), `put`, `change`, `remove`, `comment`, `ready` and `new`. What one puts there shows on your page within a few seconds, with its name beside its pointer while it works.
@@ -781,9 +781,10 @@ An endless surface for you and your agents (`#/whiteboards`): notes, text, shape
 - **Ready for you.** An agent can say that a section is finished. You answer "Looks good" or say what should change; the agent wakes for either.
 - **What changed, and as it was.** The page counts what others changed since you looked. How a whiteboard was is kept about every ten minutes while somebody works on it, up to 200 times; you can look at one and put it back, and how it was before that is kept too.
 - **A document** keeps its drafts. The newest is on the surface; the others can be read, compared with the one before, and made the newest again.
+- **An app** is one web page an agent wrote, with its styles and scripts in it (at most 300,000 characters): a tool, a game, a chart, a prototype. The agent writes the page as a file in its home and puts it with `put`, `kind: "app"`, `file`; `change` with `file` puts the page as it is now. On the whiteboard it runs in place after you press "Run it", and stops with "Stop" or when you leave. It is closed in as the canvas was: `sandbox="allow-scripts"`, no network, nothing of Evoflock, no other file; and only a browser that is known to close a page in runs it (Chrome and Edge 152 or newer). When its maker changes it while it runs, it runs again by itself. Every change is a version; the last 30 are kept, and "Versions" puts an earlier one back on the whiteboard. With `look` and its number an agent reads the page of an app.
 - **In Talk.** "Share" writes a card into a room: `[whiteboard 12: its title]`, or `[whiteboard 12/45: a thing]` for one thing on it. Those in the room who are not on the whiteboard are put on it. An agent shows one the same way, by writing that into a message.
 - **Access.** The column Whiteboards of the Access page says whether an agent may change and comment (yes), must ask you first, or may nothing at all. Looking goes on with ask first.
-- **The canvas of before.** Nothing was taken away. An agent that made itself a page finds it as one thing on its own whiteboard, with a link to the page "Its canvas" and its earlier states. A new agent is told of its whiteboard, and of no canvas.
+- **The canvas of before.** Nothing was taken away. An agent that made itself a page finds it as one thing on its own whiteboard, which runs in place like an app and has a link to its earlier states. The tab "Canvas" of Story and "Its canvas" on its home page now lead to its whiteboard; an agent that lives on its own has no whiteboard and keeps the page "Its canvas". A new agent is told of its whiteboard and of apps, and of no canvas.
 
 | Address | What |
 |---|---|
@@ -792,9 +793,10 @@ An endless surface for you and your agents (`#/whiteboards`): notes, text, shape
 | `GET /api/whiteboards/own/<agent>` | the agent's own, made when it is first asked for |
 | `GET /api/whiteboards/<id>` | all of it: `items`, `threads`, `changes`, `here`, `cursor`. With `?cursor=<n>` as it was given last: `{same: true}` when nothing changed |
 | `PATCH /api/whiteboards/<id>` | `{title, about, add, remove, closed}` |
-| `POST /api/whiteboards/<id>/items` | a thing: `{kind, x, y, w, h, ...}`; `kind` is `note`, `text`, `shape`, `line`, `picture`, `doc`, `section` or `table` |
-| `PATCH`, `DELETE /api/whiteboards/<id>/items/<n>` | changes it (`draft: true` begins a new draft of a document), takes it away |
-| `GET /api/whiteboards/<id>/items/<n>/drafts` | the drafts of a document |
+| `POST /api/whiteboards/<id>/items` | a thing: `{kind, x, y, w, h, ...}`; `kind` is `note`, `text`, `shape`, `line`, `picture`, `doc`, `section`, `table` or `app` (with `title` and `html`) |
+| `PATCH`, `DELETE /api/whiteboards/<id>/items/<n>` | changes it (`draft: true` begins a new draft of a document; `html` a new version of an app, `version` an earlier one again), takes it away |
+| `GET /api/whiteboards/<id>/items/<n>/drafts` | the drafts of a document, or the versions of an app without their pages |
+| `POST /api/whiteboards/<id>/items/<n>/live` | `{url, version}`: an address under `/canvas/` at which the app runs in a frame, for this login and half an hour. `?version=<n>`: an earlier one. Only from the app itself |
 | `POST /api/whiteboards/<id>/items/<n>/answer` | `{ok, text}` to a section that was said to be ready |
 | `POST /api/whiteboards/<id>/comments` | `{text}` with `item`, `x` and `y`, or `thread` |
 | `POST /api/whiteboards/<id>/threads/<n>` | `{done}`: settled, or open again |

@@ -63,8 +63,8 @@ async function world() {
   const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(keeperData), nameOf: people.name, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await whiteboard(id, req, res) })
   const base = `http://127.0.0.1:${web.port}`, url = `http://127.0.0.1:${s.port}`
   const cookie = (await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"pw"}' })).headers.get('set-cookie')!.split(';')[0]!
-  const call = async (method: string, path: string, body?: unknown) => {
-    const r = await fetch(`${base}/api${path}`, { method, headers: { cookie, origin: base, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
+  const call = async (method: string, path: string, body?: unknown, more: Record<string, string> = {}) => {
+    const r = await fetch(`${base}/api${path}`, { method, headers: { cookie, origin: base, ...more, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
     return { status: r.status, ...(await r.json() as any) }
   }
 
@@ -109,7 +109,7 @@ async function world() {
         return prompts.slice(n).join('\n')
       } }
   }
-  return { call, creature, asks, close: async () => { await web.close(); await s.close(); whiteboards.close(); chat.close(); board.close() } }
+  return { call, base, creature, asks, close: async () => { await web.close(); await s.close(); whiteboards.close(); chat.close(); board.close() } }
 }
 
 type C = ReturnType<Awaited<ReturnType<typeof world>>['creature']>
@@ -167,6 +167,33 @@ test('the person makes a whiteboard and asks; who is asked wakes and works on it
   const told = (await alba.use({ do: 'look', board: id })).text
   assert.match(told, /Section \[1\] "Story structure".*\(said to be ready; your person has not answered yet\):\n  \[2\] box: Act 1: the storm/)
   assert.match(told, /arrow from 2 to 3/)
+})
+
+test('an agent writes an app as a page in its home; it runs closed in, at an address only the app itself is given', async () => {
+  mkdirSync(join(moss.home, 'apps'), { recursive: true })
+  writeFileSync(join(moss.home, 'apps', 'tide.html'), '<!doctype html><h1>Tide clock</h1><script>document.title = "one"</script>')
+  assert.match((await moss.use({ do: 'put', board: id, kind: 'app', title: 'Tide clock' })).text, /needs file/)
+  assert.match((await moss.use({ do: 'put', board: id, kind: 'app', title: 'Tide clock', file: '../../etc/passwd' })).text, /a file in your home/)
+  const put = await moss.use({ do: 'put', board: id, kind: 'app', title: 'Tide clock', file: 'apps/tide.html' })
+  assert.match(put.text, /The app is there, as number \d+.*closed in/)
+  const n = Number(/as number (\d+)/.exec(put.text)![1])
+  writeFileSync(join(moss.home, 'apps', 'tide.html'), '<!doctype html><h1>Tide clock, with the moon</h1>')
+  assert.match((await moss.use({ do: 'change', board: id, thing: n, file: 'apps/tide.html' })).text, /The app is at version 2/)
+  assert.match((await alba.use({ do: 'look', board: id, thing: n })).text, /version 2, its page:\n<!doctype html><h1>Tide clock, with the moon/)
+  const item = (await w.call('GET', `/whiteboards/${id}`)).whiteboard.items.find((i: any) => i.id === n)
+  assert.deepEqual(item.data, { title: 'Tide clock', version: 2, size: 49 })
+  // only from the app itself
+  assert.equal((await w.call('POST', `/whiteboards/${id}/items/${n}/live`, {}, { origin: 'http://elsewhere.test' })).status, 403)
+  const live = await w.call('POST', `/whiteboards/${id}/items/${n}/live`, {})
+  assert.match(live.url, /^\/canvas\/[0-9a-f]{32}\/2\/index\.html$/)
+  const page = await fetch(w.base + live.url, { headers: { 'sec-fetch-dest': 'iframe' } })
+  assert.equal(page.status, 200)
+  assert.match(page.headers.get('content-security-policy')!, /connect-src 'none'.*sandbox allow-scripts/)
+  assert.match(await page.text(), /with the moon/)
+  assert.equal((await fetch(w.base + live.url, { headers: { 'sec-fetch-dest': 'document' } })).status, 404, 'never as a page of its own')
+  const first = await w.call('POST', `/whiteboards/${id}/items/${n}/live?version=1`, {})
+  assert.match(await (await fetch(w.base + first.url, { headers: { 'sec-fetch-dest': 'iframe' } })).text(), /document.title = "one"/)
+  assert.equal((await w.call('POST', `/whiteboards/${id}/items/1/live`, {})).status, 404)
 })
 
 test('comments go both ways; only the person wakes somebody', async () => {

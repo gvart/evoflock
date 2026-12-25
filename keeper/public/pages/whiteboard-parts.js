@@ -44,6 +44,15 @@ export async function openDoc(cx, board, item, done, write = false) {
   } })
 }
 
+/** The versions of an app: who made each and when, and back to an earlier one. */
+export async function versionsOf(cx, board, item, done) {
+  let versions = [], busy = false
+  try { versions = (await get(`/whiteboards/${board}/items/${item.id}/drafts`)).drafts } catch { /* said in it */ }
+  await dialog({ label: `Versions of ${item.data.title}`, view: (close, draw) => html`<h2 class="dlh">Versions of “${item.data.title}”</h2><p class="dlt">Each time its page was changed, the one before was kept. The whiteboard runs the one you choose.</p>
+${versions.length ? html`<ul class="wbvs">${versions.map((v) => html`<li key=${v.n}><span><b>Version ${v.n}</b><span class="sm"> · ${who(v.by)}, ${when(v.at)}</span></span>${v.n === item.data.version ? html`<span class="sm">On the whiteboard now</span>` : html`<button type="button" class="btn" ?disabled=${busy} onclick=${async () => { busy = true; draw(); try { await patch(`/whiteboards/${board}/items/${item.id}`, { version: v.n }); await done(); close(true) } catch (err) { fail(err); busy = false; draw() } }}>Use this one</button>`}</li>`)}</ul>` : html`<p class="wbnone">They can’t be read right now.</p>`}
+<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Close</button></div>` })
+}
+
 /** A table, to change: one row a line, cells parted by | . */
 export async function tableOf(cx, board, item, done) {
   let title = item.data.title, text = [item.data.cols, ...item.data.rows].map((r) => r.join(' | ')).join('\n'), busy = false

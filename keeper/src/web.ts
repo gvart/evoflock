@@ -2783,6 +2783,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
   }) : undefined
   const whiteboards: WhiteboardRoutes | undefined = chat ? whiteboardRoutes({
     whiteboardsDb: join(dirname(o.boardDb!), 'whiteboards.db'), now: o.clock ?? systemNow, people, chat: chat.chat, json: say, readBody, page: (id) => siteOf(id)?.canvasNow() ?? null,
+    live: (req, version, read) => { const origin = fromHere(req); return origin === null ? null : live.give(origin, version, read) },
     log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } },
   }) : undefined
   const howOf = (id: number) => { const p = place(id); return howIs(p?.brain ?? '', p !== null && existsSync(join(dirname(p.brain), 'control', 'pause')), (o.clock ?? systemNow)()) }
@@ -2938,12 +2939,16 @@ export function startWeb(o: WebOptions): Promise<Web> {
   }
 
   const live = new LiveCanvases(o.clock ?? systemNow)
+  /** Where a request says it comes from, when that is this app itself: its own word for where it is, which is what a frame's address is made of. */
+  function fromHere(req: IncomingMessage): string | null {
+    const origin = req.headers.origin ?? ''
+    return /^https?:\/\/[\w.:-]+$/.test(origin) && new URL(origin).host === req.headers.host && plainHost(req.headers.host) ? origin : null
+  }
   /** An address to run one version at, for this login and a short time. */
   async function runLive(req: IncomingMessage, res: ServerResponse, host: string | undefined, id: number, kind: string) {
     const say = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
-    const origin = req.headers.origin ?? ''
-    // from the page itself: its own word for where it is, which is what the frame's address is made of
-    if (!/^https?:\/\/[\w.:-]+$/.test(origin) || new URL(origin).host !== req.headers.host || !plainHost(req.headers.host)) return say(403, { ok: false, error: 'cross-origin request refused' })
+    const origin = fromHere(req)
+    if (origin === null) return say(403, { ok: false, error: 'cross-origin request refused' })
     if (!root.authed(req)) return say(401, { error: 'login required' })
     const q = new URL(req.url!, 'http://keeper').searchParams, version = q.get('version') ?? ''
     if (kind === 'projects') return runPage(host, id, origin, q, say)

@@ -8,7 +8,7 @@ import type { Whiteboards } from './whiteboards.ts'
  *  told in words, for one that cannot see the surface. What the person allowed (the Access page) is asked first. */
 export type WhiteboardServe = { whiteboards: Whiteboards; chat: Chat; access?: (id: number) => Promise<Gate> }
 
-const MAX_BODY = 256 * 1024
+const MAX_BODY = 1024 * 1024
 const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
 
 /** Whiteboards hold the pictures on them, and lend them to those who are on the same one. */
@@ -48,12 +48,12 @@ export function whiteboardForCreature(o: WhiteboardServe) {
         if (rest.kind === 'picture' && rest.file !== undefined) { const [f] = o.chat.filesBy([rest.file], me); rest.name ??= f!.name }
         const i = w.put(at, me, rest)
         if (i.kind === 'picture') o.chat.hold(o.chat.filesBy([i.data.file], null), `whiteboard:${i.id}`)
-        return i.kind === 'line' ? `The arrow is there, as number ${i.id}.` : `It is there, as number ${i.id}, at ${i.x},${i.y}, ${i.w} wide and ${i.h} high.`
+        return i.kind === 'line' ? `The arrow is there, as number ${i.id}.` : i.kind === 'app' ? `The app is there, as number ${i.id}, at ${i.x},${i.y}, ${i.w} wide and ${i.h} high. It runs closed in: it reaches neither the network nor anything outside itself.` : `It is there, as number ${i.id}, at ${i.x},${i.y}, ${i.w} wide and ${i.h} high.`
       }
       case 'change': {
         await need('write', at)
         const i = w.alter(at, me, thing, rest)
-        return i.kind === 'doc' ? `Changed. The document is at draft ${i.data.draft}.` : 'Changed.'
+        return i.kind === 'doc' ? `Changed. The document is at draft ${i.data.draft}.` : i.kind === 'app' ? `Changed. The app is at version ${i.data.version}; your person sees it when they run it again.` : 'Changed.'
       }
       case 'remove': await need('write', at); w.remove(at, me, thing); return 'It is taken away. Your person can bring it back.'
       case 'comment': {
