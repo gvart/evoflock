@@ -19,7 +19,7 @@ let liquids = null
 const newMark = (n, on) => (n && !on ? html`<span class="newn"><span class="vh">, </span>${n} new</span>` : '')
 const waitMark = (n) => (n ? html`<span class="wtn"><span class="vh">, </span>${n}<span class="vh"> waiting</span></span>` : '')
 /** The pages of one agent, under its name. */
-const OWN = [['home', 'Now'], ['story', 'Story'], ['mind', 'Mind'], ['versions', 'Versions'], ['limits', 'Settings', 'own']]
+const OWN = [['home', 'Now'], ['story', 'Story'], ['mind', 'Mind'], ['versions', 'Versions'], ['practice', 'Practice'], ['limits', 'Settings', 'own']]
 function ownPages(me, at) {
   const n = living().length
   return html`<div class="own"><div class="ownw">${n > 1 || !me.alive ? html`<a class="tx" href=${href('agents')}>${icon('back', 18)}<span>All${n > 1 ? ` ${n}` : ''}</span></a>` : ''}<b class="ownn" data-cx="creature" data-id=${me.id}>${creature(me, 28)}<span class="el">${nameOf(me)}</span></b></div><nav aria-label=${`Pages of ${nameOf(me)}`}>${OWN.map(([to, name, m = to]) => html`<a class="ch" href=${href(to, { c: me.id })} aria-current=${at === m ? 'page' : null}>${name}</a>`)}</nav></div>`
@@ -41,6 +41,9 @@ function drawMenu() {
   const nav = $('menu').firstElementChild
   if (liquids?.nav !== nav) liquids = { nav, ...liquid(nav) }
   liquids.settle()
+  // on a narrow phone the pages of one agent are wider than the window: the open one is in sight
+  const at = $('menu').querySelector('.own [aria-current]'), row = at?.parentElement
+  if (row && row.scrollWidth > row.clientWidth) row.scrollLeft = at.offsetLeft - row.offsetLeft - (row.clientWidth - at.offsetWidth) / 2
 }
 
 // ---- pages

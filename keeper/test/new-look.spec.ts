@@ -58,7 +58,7 @@ test('the menu has the same places in every size, and with one it begins with th
     await expect.poll(() => entries(page)).toEqual(['Agents', ...places])
   }
   // the pages of one agent are under its name, while you look at it
-  expect(await own.allInnerTexts()).toEqual(['Now', 'Story', 'Mind', 'Versions', 'Settings'])
+  expect(await own.allInnerTexts()).toEqual(['Now', 'Story', 'Mind', 'Versions', 'Practice', 'Settings'])
   await own.filter({ hasText: 'Mind' }).click()
   await expect(page).toHaveURL(/#\/c\/1\/mind$/)
   await expect(own.filter({ hasText: 'Mind' })).toHaveAttribute('aria-current', 'page')
@@ -71,6 +71,10 @@ test('on a phone there are five places, and the rest is under More', async ({ pa
   await enter(page, '#/c/1/story', { size: 'team', width: 320, height: 700 })
   expect(await page.getByRole('navigation', { name: 'Main' }).getByRole('link').locator('.el').allInnerTexts()).toEqual(['Agents', 'Inbox', 'Work', 'Talk', 'More'])
   await expect(page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link', { name: 'Story' })).toHaveAttribute('aria-current', 'page')
+  const settings = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link', { name: 'Settings' })
+  await settings.click()
+  await expect(settings).toHaveAttribute('aria-current', 'page')
+  await expect(settings).toBeInViewport({ ratio: 0.99 })
   expect(await sideways(page)).toBe(false)
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'More' }).click()
   await page.getByRole('link', { name: /^Lab/ }).click()
