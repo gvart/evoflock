@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.6.0](https://github.com/gvart/evoflock/compare/v0.5.0...v0.6.0) (2026-12-25)
+
+
+### New
+
+* Access as one grid, with groups and single boards or connections set apart ([92d125c](https://github.com/gvart/evoflock/commit/92d125cb4deef8211979e9dc594e91debbbde25b))
+* agents of a house elsewhere can live on this computer ([415081f](https://github.com/gvart/evoflock/commit/415081ffca7f1b820e147d5b08b682af11812518))
+* agents on a paired computer use the models and connections of the house ([1abb2bc](https://github.com/gvart/evoflock/commit/1abb2bcc86aadbfa72676d84c45e2087a556ee05))
+* let agents use programs with a tool server, such as Blender, on your computer ([38c247f](https://github.com/gvart/evoflock/commit/38c247fdc8fcfeee1f8ee7df51db4d4a2f4b3bc9))
+* permissions like AWS IAM, with policies for agents and groups ([d10faeb](https://github.com/gvart/evoflock/commit/d10faeb94740a1bc45fd8b99549252635ee1a2a8))
+* the app is dark until you choose another look ([f45ee6a](https://github.com/gvart/evoflock/commit/f45ee6ac7105362c570366c09c80144e63bf8782))
+* this computer can be added as an environment of a house that lives elsewhere ([9c1dd98](https://github.com/gvart/evoflock/commit/9c1dd98472e6c21bf3e39ca8183f2fea8a747a0d))
+* use a creature as an agent in other AI tools ([02b90da](https://github.com/gvart/evoflock/commit/02b90da6d6aabc745b420222282fbbb6a971bde0))
+
+
+### Fixed
+
+* a house that is already on the other computer can be opened, or kept up to date by the app ([3b65935](https://github.com/gvart/evoflock/commit/3b65935789ff8510633fac6cd690ec09d96e3973))
+* a lost connection during setup no longer leaves agents without most models ([e30e651](https://github.com/gvart/evoflock/commit/e30e651a2811293ab93faa03d75e1d820daab304))
+
 ## [0.5.0](https://github.com/gvart/evoflock/compare/v0.4.0...v0.5.0) (2026-12-25)
 
 
