@@ -150,6 +150,56 @@ test('comments, asking, what is ready, a document with drafts, as it was, and a 
   w.close()
 })
 
+// what the browser says of the policy that closes an app in is as it should be; the last is this test's own script, which runs in every frame
+const closedIn = /ERR_NETWORK_ACCESS_REVOKED|Permissions-Policy|directive 'webrtc'|origin-keyed|Content Security Policy|Failed to load resource|read the 'localStorage' property/
+const APP = (name: string) => `<!doctype html><meta charset="utf-8"><title>${name}</title><h1>${name}</h1><button id="b">Count</button><output id="o">0</output><p id="net">asking</p>
+<script>let n = 0; b.onclick = () => { o.textContent = ++n }; fetch('/api/house').then(() => { net.textContent = 'reached the app' }, () => { net.textContent = 'closed in' })</script>`
+
+test('an app runs in place after a press, closed in; its maker’s change runs by itself; an earlier version can be chosen', async ({ page }) => {
+  const { w, me } = agents(), id = w.create({ title: 'Tools', team: [1] }, null).id
+  const app = w.put(id, me(1), { kind: 'app', title: 'Tide clock', html: APP('one'), x: 0, y: 0, w: 560, h: 420 })
+  const wrong = await enter(house, page, `#/whiteboards/${id}`)
+  await expect(page.locator('.wbs').getByRole('article', { name: 'App: Tide clock, by Alba' })).toBeVisible()
+  await expect(page.getByText('An app Alba made.')).toBeVisible()
+  await expect(page.locator('iframe:not(.probe)')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Run it' }).click()
+  const frame = page.frameLocator('.wbrun iframe')
+  await expect(frame.getByRole('heading', { name: 'one' })).toBeVisible()
+  // a press may come before its script has run: it counts once it has
+  await expect(async () => { await frame.getByRole('button', { name: 'Count' }).click(); await expect(frame.locator('output')).not.toHaveText('0', { timeout: 500 }) }).toPass()
+  const counted = await frame.locator('output').innerText()
+  await expect(frame.locator('#net')).toHaveText('closed in')
+  await expect(page.locator('.wbs').getByText('running')).toBeVisible()
+  // dragged by its head while it runs: the frame stays as it is
+  const head = page.locator('.wbapp h3'), from = (await head.boundingBox())!
+  await page.mouse.move(from.x + 30, from.y + 8); await page.mouse.down(); await page.mouse.move(from.x + 90, from.y + 48, { steps: 6 }); await page.mouse.up()
+  await expect.poll(async () => Math.round((await head.boundingBox())!.x - from.x)).toBe(60)
+  await page.waitForTimeout(3000)
+  await expect(frame.locator('output')).toHaveText(counted)
+  // its maker changes it
+  w.alter(id, me(1), app.id, { html: APP('two') })
+  await expect(frame.getByRole('heading', { name: 'two' })).toBeVisible({ timeout: 12_000 })
+  await expect(page.locator('.wbs').getByText('App · version 2')).toBeVisible()
+  await page.getByRole('button', { name: 'Versions' }).click()
+  const box = page.getByRole('dialog', { name: 'Versions of Tide clock' })
+  await expect(box.getByText('On the whiteboard now')).toBeVisible()
+  await box.getByRole('button', { name: 'Use this one' }).click()
+  await expect(frame.getByRole('heading', { name: 'one' })).toBeVisible({ timeout: 12_000 })
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect(page.locator('iframe:not(.probe)')).toHaveCount(0)
+  await sound(page)
+  expect(wrong.filter((m) => !closedIn.test(m))).toEqual([])
+  w.close()
+})
+
+test('Story and Home lead to an agent’s own whiteboard, where the canvas was', async ({ page }) => {
+  const wrong = await enter(house, page, '#/c/1/story')
+  await page.getByRole('link', { name: 'Whiteboard', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Alba’s own', level: 1 })).toBeVisible()
+  await expect(page).toHaveURL(/#\/whiteboards\/\d+$/)
+  expect(wrong).toEqual([])
+})
+
 test('Access has a column for whiteboards', async ({ page }) => {
   const wrong = await enter(house, page, '#/access')
   const grid = page.getByRole('region', { name: 'Who may do what' })

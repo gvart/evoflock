@@ -74,6 +74,30 @@ test('a document keeps its drafts', () => {
   assert.match(w.all.thingTold(b, w.me(1), d.id), /draft 2:\nSecond ending/)
 })
 
+test('an app is one page; each change is a version, and its page is not handed out with the whiteboard', () => {
+  const w = world(), b = w.all.create({ title: 'Plan', team: [1] }, null).id
+  no(() => w.all.put(b, w.me(1), { kind: 'app', title: 'Tide clock' }), /one HTML page/)
+  no(() => w.all.put(b, w.me(1), { kind: 'app', title: 'Tide clock', html: 'x'.repeat(300_001) }), /at most 300000/)
+  const a = w.all.put(b, w.me(1), { kind: 'app', title: 'Tide clock', html: '<h1>one</h1>' })
+  assert.deepEqual(a.data, { title: 'Tide clock', version: 1, size: 12 })
+  assert.equal(w.all.alter(b, w.me(1), a.id, { x: 10 }).data.version, 1, 'moving it is no new version')
+  assert.equal(w.all.alter(b, w.me(1), a.id, { html: '<h1>two</h1>', title: 'Tide clock 2' }).data.version, 2)
+  assert.equal(JSON.stringify(w.all.get(b, null)).includes('<h1>'), false)
+  assert.deepEqual(w.all.drafts(b, null, a.id).map((x) => [x.n, x.text]), [[2, ''], [1, '']])
+  assert.deepEqual(w.all.appPage(b, null, a.id), { version: 2, html: '<h1>two</h1>' })
+  assert.equal(w.all.appPage(b, null, a.id, 1)!.html, '<h1>one</h1>')
+  assert.equal(w.all.appPage(b, null, a.id, 7), null)
+  assert.match(w.all.thingTold(b, w.me(1), a.id), /version 2, its page:\n<h1>two<\/h1>/)
+  assert.match(w.all.told(b, w.me(1)), /app "Tide clock 2", version 2, 12 characters of HTML/)
+  // back to the first one, and the next change does not write over the second
+  assert.equal(w.all.alter(b, null, a.id, { version: 1 }).data.version, 1)
+  no(() => w.all.alter(b, null, a.id, { version: 9 }), /no such version/, 404)
+  assert.equal(w.all.alter(b, w.me(1), a.id, { html: '<h1>three</h1>' }).data.version, 3)
+  assert.equal(w.all.appPage(b, null, a.id, 2)!.html, '<h1>two</h1>')
+  no(() => w.all.alter(b, w.me(1), w.all.put(b, w.me(1), { kind: 'note', text: 'n' }).id, { html: '<p>' }), /only an app has html/)
+  no(() => w.all.appPage(b, w.me(2), a.id), /no such whiteboard/, 404)
+})
+
 test('comments: the person wakes whom they name, creatures wake nobody', () => {
   const w = world(), b = w.all.create({ title: 'Plan', team: [1, 2, 3] }, null).id
   const n = w.all.put(b, w.me(3), { kind: 'note', text: 'Dark enough?' })
