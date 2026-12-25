@@ -239,7 +239,10 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
         const mac = /^(\S+)/.exec(lima('shell', '--workdir', '/', 'house', 'getent', 'ahostsv4', 'host.lima.internal'))![1]!
         assert.deepEqual({ mac: opens(mac, port), internet: opens('registry.npmjs.org', 443) }, { mac: 'shut', internet: 'open' })
       } finally { open.close(); await model.close() }
-      assert.equal(lima('shell', '--workdir', '/', 'house', 'sh', '-c', 'mount | grep -cE "virtiofs|9p|sshfs" || true'), '0', 'no folder of the Mac is in it')
+      // by the kind of each mount: the names of containers' folders hold any letters
+      const mounts = lima('shell', '--workdir', '/', 'house', 'cat', '/proc/mounts').split('\n')
+      console.log(mounts.filter((l) => /virtiofs|9p|sshfs/.test(l)).join('\n'))
+      assert.deepEqual(mounts.filter((l) => /^(virtiofs|9p|fuse\.sshfs)$/.test(l.split(' ')[2] ?? '')), [], 'no folder of the Mac is in it')
     })
   } catch (err) {
     try { console.error(lima('shell', '--workdir', '/', 'house', 'sudo', 'journalctl', '--no-pager', '-n', '80')) } catch { /* it is not there */ }
