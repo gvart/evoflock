@@ -1,6 +1,7 @@
 // What the five pages of Versions share: their head, the words for versions, bodies, nature and what changed, the line of
 // its life, and going back.
 import { get, of, post } from '../lib/api.js'
+import { sideOf } from '../lib/creature.js'
 import { nameOf, refresh } from '../lib/house.js'
 import { band, empty, views } from '../lib/parts.js'
 import { clock, date, when } from '../lib/time.js'
@@ -51,18 +52,20 @@ export function wayOf(versions, headId) {
 
 // ---- a body and a nature in words
 export const SIDES = {
-  explorer: { name: 'Explorer', does: 'New places on the web and new questions', sign: 'two feelers', shape: 'a pear' },
-  maker: { name: 'Maker', does: 'Files and pictures it made, changes to its canvas', sign: 'busy hands', shape: 'a block' },
-  friend: { name: 'Friend', does: 'Messages to you, words on the boards', sign: 'big ears', shape: 'a cloud' },
-  finisher: { name: 'Finisher', does: 'Steps done, goals reached', sign: 'a sprout', shape: 'a stone' },
-  nightowl: { name: 'Night owl', does: 'Hours awake after dark', sign: 'wide eyes', shape: 'a swirl' },
-  dreamer: { name: 'Dreamer', does: 'Links and beliefs from its long sleep', sign: 'a ring', shape: 'a ghost' },
-  calm: { name: 'Calm', does: 'Days without a swing in its mood', sign: 'ripples', shape: 'a drop' },
-  daring: { name: 'Daring', does: 'Tools and programs it had never used, also when it failed', sign: 'a flame', shape: 'a star' },
+  explorer: { name: 'Explorer', does: 'New places on the web and new questions', sign: 'two feelers', shape: 'a pear', shape2: 'a hill' },
+  maker: { name: 'Maker', does: 'Files and pictures it made, changes to its canvas', sign: 'busy hands', shape: 'a block', shape2: 'a nut' },
+  friend: { name: 'Friend', does: 'Messages to you, words on the boards', sign: 'big ears', shape: 'a cloud', shape2: 'a heart' },
+  finisher: { name: 'Finisher', does: 'Steps done, goals reached', sign: 'a sprout', shape: 'a stone', shape2: 'a pillar' },
+  nightowl: { name: 'Night owl', does: 'Hours awake after dark', sign: 'wide eyes', shape: 'a swirl', shape2: 'a kite' },
+  dreamer: { name: 'Dreamer', does: 'Links and beliefs from its long sleep', sign: 'a ring', shape: 'a ghost', shape2: 'a bean' },
+  calm: { name: 'Calm', does: 'Days without a swing in its mood', sign: 'ripples', shape: 'a drop', shape2: 'a pillow' },
+  daring: { name: 'Daring', does: 'Tools and programs it had never used, also when it failed', sign: 'a flame', shape: 'a star', shape2: 'a tulip' },
 }
 export const GLOWS = { sunrise: ['Sunrise', 'lively and content'], lagoon: ['Lagoon', 'quiet and content'], storm: ['Storm', 'lively and troubled'], ember: ['Ember', 'quiet and low'] }
 const upper = (t) => t && t[0].toUpperCase() + t.slice(1)
-export const bodyWords = (b) => (!b?.sign && !b?.shape ? 'Round, as on its first day' : upper([b.shape ? `like ${SIDES[b.shape].shape.replace(/^an? /, 'a ')}` : 'round', [b.sign, b.second].filter(Boolean).map((k) => SIDES[k].sign).join(' and ')].filter(Boolean).join(', with ') + (b.glow ? `. It glows like a ${GLOWS[b.glow][0].toLowerCase()}` : '')))
+/** A shape in words: each side has two, 'explorer' is a pear and 'explorer2' a hill. */
+export const shapeOf = (shape) => { const s = SIDES[sideOf(shape)]; return s ? (shape === sideOf(shape) ? s.shape : s.shape2) : 'a shape of its own' }
+export const bodyWords = (b) => (!b?.sign && !b?.shape ? 'Round, as on its first day' : upper([b.shape ? `like ${shapeOf(b.shape)}` : 'round', [b.sign, b.second].filter(Boolean).map((k) => SIDES[k].sign).join(' and ')].filter(Boolean).join(', with ') + (b.glow ? `. It glows like a ${GLOWS[b.glow][0].toLowerCase()}` : '')))
 
 export const TRAITS = ['curious', 'careful', 'playful', 'talkative', 'restless']
 export const natureWords = (n) => { const l = TRAITS.filter((t) => n[t] >= 65).sort((a, b) => n[b] - n[a]).slice(0, 2); return l.length ? upper(l.join(' and ')) : 'A bit of everything' }

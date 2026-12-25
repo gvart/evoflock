@@ -9,7 +9,7 @@ import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import { FAR_BASE, farCreatures, farEntry, mirrorOf, setFar, setFarHost } from './far.ts'
 import type { Owner } from './creature-fs.ts'
-import { coloursFrom } from './colours.ts'
+import { coloursFrom, patternFrom } from './colours.ts'
 import { clearCopies, copyFrom, parseCopy, type CopyOf } from './copies.ts'
 import { abandonBirth, checkNewLife, isOver, keepCopy, readBirth, type Seed, type WholeMind } from './lifecycle.ts'
 import { readLives, type LifeEntry } from './lives.ts'
@@ -612,11 +612,12 @@ export function makeSteward(o: StewardOptions) {
     return { genes: r.genes, parents: [{ creature, lifeId: r.life?.lifeId ?? null, name: r.name, version: which.version ?? null, had: marksIn(r.genes) }], generation: (r.life?.generation ?? 1) + 1, takesAfter: genes.includes('look') ? [0] : [] }
   }
   const inColour = (s: Seed): Seed => {
-    const colours = coloursFrom(s.takesAfter ? s.parents.filter((_, i) => s.takesAfter!.includes(i)) : s.parents, (creature, lifeId) => {
+    const from = s.takesAfter ? s.parents.filter((_, i) => s.takesAfter!.includes(i)) : s.parents, lifeOf = (creature: number, lifeId: number) => {
       const data = envFor(creature)?.life?.keeperData
       return data === undefined ? undefined : readLives(data).find((l) => l.lifeId === lifeId)
-    })
-    return colours ? { ...s, colours } : s
+    }
+    const colours = coloursFrom(from, lifeOf), pattern = patternFrom(from, lifeOf)
+    return colours || pattern ? { ...s, ...(colours ? { colours } : {}), ...(pattern ? { pattern } : {}) } : s
   }
   /** Somebody who is born with the whole mind of another. They live where copies live, one after the other. */
   const taken = new Set<number>()
@@ -938,7 +939,7 @@ export function makeSteward(o: StewardOptions) {
       const env = envFor(id)!, life = nowLiving(env), owner = env.owner ?? resolveOwner(env.dataDir)
       return {
         id, owner, name: await chosenName(owner, env.dataDir) ?? life?.name ?? null, uid: id === 1 ? null : owner.uid, bornAt: life?.bornAt ?? 0,
-        awake: !existsSync(join(env.dataDir, 'control', 'pause')), ...(life?.colours ? { colours: life.colours } : {}),
+        awake: !existsSync(join(env.dataDir, 'control', 'pause')), ...(life?.colours ? { colours: life.colours } : {}), ...(life?.pattern ? { pattern: life.pattern } : {}),
         copyMind: (to) => copyBrain(owner, join(env.dataDir, 'brain.db'), to, BRAIN_MS),
         still: (fn) => inTurn(id, async () => {
           if (!move || !env.life?.ops.active()) return fn()

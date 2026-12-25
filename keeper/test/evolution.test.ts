@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ahead, glowOf, night, PULLS, pulls, start, TYPICAL, type Change, type Counts, type Day, type State } from '../src/evolve.ts'
+import { ahead, bodyFrom, glowOf, night, PULLS, pulls, SHAPES, shapeFor, sideOf, start, TYPICAL, type Change, type Counts, type Day, type State } from '../src/evolve.ts'
 import { answer, bodyHistory, bodyView, countNight, grow, nightEnd, ordinary, readGrowth, readRules, setRules, type Grower, type Growth, type Who, type Rules } from '../src/evolution.ts'
 import { EventLog, type NewEvent } from '../src/log.ts'
 import { makeSteward } from '../src/steward.ts'
@@ -51,8 +51,21 @@ test('made-up lives of 90 days change on about day 3, 10, 23 and 38, every shape
     assert.equal(new Set([st.body.sign, st.body.second]).size, 2, 'the second sign is another one')
   }
   assert.deepEqual(at.map((a) => a.sort((x, y) => x - y)[a.length >> 1]), [3, 10, 23, 38])
-  for (const k of PULLS) assert.ok(shapes[k]! / all.length > 0.08, `${k}: ${shapes[k]}`)
+  // each side comes up as before, and both of its shapes do
+  for (const k of PULLS) assert.ok(((shapes[k] ?? 0) + (shapes[`${k}2`] ?? 0)) / all.length > 0.08, `${k}: ${shapes[k]} and ${shapes[`${k}2`]}`)
+  for (const k of SHAPES) assert.ok((shapes[k] ?? 0) / all.length > 0.02, `${k}: ${shapes[k]}`)
   assert.deepEqual(live(all[0]!, { life: 90 }), live(all[0]!, { life: 90 }))
+})
+
+test('each side has two shapes: the side in second place says which, and a body with either is a body', () => {
+  assert.deepEqual([shapeFor('maker', 'friend'), shapeFor('maker', 'calm'), shapeFor('calm', 'daring'), shapeFor('calm', 'dreamer')], ['maker', 'maker2', 'calm', 'calm2'])
+  assert.deepEqual(SHAPES.map(sideOf), [...PULLS, ...PULLS])
+  // a maker with a quiet side behind it grows the second shape, and its second sign still comes from neither
+  const quiet = live(Array.from({ length: 45 }, () => day({ maker: 20, calm: 22, friend: 12 })))
+  assert.deepEqual(quiet.st.body, { sign: 'maker', shape: 'maker2', second: 'calm', glow: quiet.st.body.glow })
+  assert.deepEqual(bodyFrom({ sign: 'maker', shape: 'maker2' }), { sign: 'maker', shape: 'maker2', second: null, glow: null })
+  assert.equal(bodyFrom({ sign: 'maker2' }), null)
+  assert.equal(bodyFrom({ sign: 'maker', shape: 'maker3' }), null)
 })
 
 test('what it does most gives the sign and the shape, the next side the second sign, its mood the glow', () => {
@@ -233,7 +246,7 @@ test('asked each time, a change waits for a yes, and the nights are counted mean
   // now it happens by itself: what waited comes with the next night
   busy(w, 20)
   assert.equal(grow(grower(w), after(21)), true)
-  assert.equal(readGrowth(w.dir)!.st.body.shape, 'maker')
+  assert.equal(sideOf(readGrowth(w.dir)!.st.body.shape!), 'maker')
 })
 
 test('never: no body changes and nothing is asked, but its nights are counted, and later it goes on from there', () => {

@@ -16,7 +16,11 @@ test('each body says how far it is and what comes next', async ({ page }) => {
   await expect(at('Moss')).toContainText('It wants a shape. Yes or no?')
   await expect(at('Moss')).toHaveAttribute('href', '#/roles/log')
   await expect(at('Pip')).toContainText('It grows from its first night on')
-  await expect(page.locator('.gal > div')).toHaveCount(15)
+  // eight sides, the second shape of each, four glows, three marks, and the eight patterns it can be born with
+  await expect(page.locator('.gal > div')).toHaveCount(31)
+  await expect(page.locator('.gal > div').filter({ hasText: 'Tulip' })).toContainText("Daring's other shape")
+  await expect(page.getByRole('heading', { name: 'What it is born with' })).toBeVisible()
+  await expect(page.locator('.gal > div').filter({ hasText: 'Freckles' })).toBeVisible()
   await sound(page)
   expect(wrong).toEqual([])
 })

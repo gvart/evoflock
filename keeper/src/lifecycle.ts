@@ -2,7 +2,7 @@ import { chmodSync, closeSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSy
 import { join } from 'node:path'
 import { brainState, chosenName, cleanName, closeBrain, endSignal, StillOpen, timeFor } from './brain-as.ts'
 import { readAs, readPlain, writeAs, writeLongAs, type Owner } from './creature-fs.ts'
-import { COLOURS } from './colours.ts'
+import { COLOURS, type Pattern } from './colours.ts'
 import { parseAccounts } from './accounts.ts'
 import type { CentralFor } from './central-accounts.ts'
 import { readLives, someoneLives, writeLives as putLives, type LifeEntry } from './lives.ts'
@@ -57,7 +57,7 @@ export type LifeEnv = {
 }
 /** The genes someone is born from, and whose they were. */
 export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number; /** it is a copy of the first of `parents` */ whole?: WholeMind
-  /** which of `parents` gave it its look */ takesAfter?: number[]; colours?: string[]
+  /** which of `parents` gave it its look */ takesAfter?: number[]; colours?: string[]; pattern?: Pattern
   /** nobody's copy, but it lives as one: in their place, and nothing of it is kept */ guest?: true
   /** nothing wakes it until somebody lets it go on */ held?: true }
 /** A whole mind on its way: its file, by what its memories are found, whether one of them was deleted for good meanwhile, and
@@ -287,7 +287,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     if (n.firstMessage) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'inbox', `${bornAt}-first.json`), JSON.stringify({ text: n.firstMessage }))
     // the one its person chose goes before those of whoever it is from
     const colours = n.colour ? [n.colour] : n.seed?.colours
-    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(whole || n.seed.guest ? { copyOf: n.seed.parents[0]!, ...(n.seed.held ? { held: true as const } : {}) } : { parents: n.seed.parents.map(({ had: _h, ...p }) => p) }), generation: n.seed.generation } : {}), ...(colours && !n.seed?.whole && !n.seed?.guest ? { colours } : {}) }])
+    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(whole || n.seed.guest ? { copyOf: n.seed.parents[0]!, ...(n.seed.held ? { held: true as const } : {}) } : { parents: n.seed.parents.map(({ had: _h, ...p }) => p) }), generation: n.seed.generation } : {}), ...(colours && !n.seed?.whole && !n.seed?.guest ? { colours } : {}), ...(n.seed?.pattern && !n.seed.whole && !n.seed.guest ? { pattern: n.seed.pattern } : {}) }])
     if (n.seed?.held) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'pause'), '')
     rmSync(birthFile(e), { force: true })
     ops.enableStart()
@@ -378,7 +378,7 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   const entry: LifeEntry = {
     lifeId: life.lifeId, name, bornAt: life.bornAt, lifespanDays: life.lifespanDays, diesAt, mode: life.mode,
     diedAt: end?.at ?? now, lastWords: end?.lastWords ?? null, archivePath: dest, ...(byHand ? { endReason: ENDED_BY_YOU } : {}), ...(lost ? { lost } : {}), ...(pausedMs ? { pausedMs } : {}),
-    ...(life.parents ? { parents: life.parents } : {}), ...(life.generation !== undefined ? { generation: life.generation } : {}), ...(life.mixed ? { mixed: life.mixed } : {}), ...(life.colours ? { colours: life.colours } : {}), ...(life.toldFamily !== undefined ? { toldFamily: life.toldFamily } : {}),
+    ...(life.parents ? { parents: life.parents } : {}), ...(life.generation !== undefined ? { generation: life.generation } : {}), ...(life.mixed ? { mixed: life.mixed } : {}), ...(life.colours ? { colours: life.colours } : {}), ...(life.pattern ? { pattern: life.pattern } : {}), ...(life.toldFamily !== undefined ? { toldFamily: life.toldFamily } : {}),
   }
   rmSync(join(dest, 'life-entry.json'), { force: true })
   writeFileSync(join(dest, 'life-entry.json'), JSON.stringify(entry, null, 2) + '\n')

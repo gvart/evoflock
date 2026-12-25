@@ -2,14 +2,14 @@
 // towards a goal, and #/newborn/born/<creature> once it is made.
 import { get, of, post } from '../lib/api.js'
 import { chat, loadChat, roomWith, send } from '../lib/chat.js'
-import { coloursOf, creature, GONE } from '../lib/creature.js'
+import { coloursOf, creature, GONE, patternOf } from '../lib/creature.js'
 import { byId, house, nameOf, refresh } from '../lib/house.js'
 import { empty, sky } from '../lib/parts.js'
 import { DAY, when } from '../lib/time.js'
 import { icon, isPhone, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { noteLater, noteWaiting } from './family-parts.js'
-import { childColours, count, list, longDate } from './mix-parts.js'
+import { childColours, childPattern, count, list, longDate } from './mix-parts.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const LONGEST = 36_500, LENGTH = 2300, NO_END = 2430 // px on the tape
@@ -85,15 +85,15 @@ async function reply(cx, form) {
 }
 
 // ---- drawing
-function scene(cx, { title, line, body, colours, from, awake, merge }) {
+function scene(cx, { title, line, body, colours, pattern, from, awake, merge }) {
   const m = isPhone()
-  return sky(m ? 300 : 400, html`<div class="nb-top"><h1>${title}</h1><p class="sf">${line}</p></div>${merge ? html`<div class="nb-two" aria-hidden="true" style=${`--a:${from[0]};--b:${from[1]}`}><span class="n1"></span><span class="n2"></span></div>` : ''}<div class=${`nb-kid${merge ? ' new' : ''}`}>${creature(null, m ? 96 : 150, { colour: colours[0], mix: colours[1], body, awake })}</div>`)
+  return sky(m ? 300 : 400, html`<div class="nb-top"><h1>${title}</h1><p class="sf">${line}</p></div>${merge ? html`<div class="nb-two" aria-hidden="true" style=${`--a:${from[0]};--b:${from[1]}`}><span class="n1"></span><span class="n2"></span></div>` : ''}<div class=${`nb-kid${merge ? ' new' : ''}`}>${creature(null, m ? 96 : 150, { colour: colours[0], mix: colours[1], pattern: pattern ?? 'plain', body, awake })}</div>`)
 }
 function form(cx) {
   const d = cx.data, s = cx.state, name = s.name ?? d.name ?? '', known = name.trim(), names = list(d.parents.map((p) => p.name))
   const kin = d.parents.map((p) => ({ creature: p.id, life: p.life })), c = childColours(d.takes.map((i) => kin[i]), d.people), both = kin.map((k) => childColours([k], d.people)[0] ?? GONE), options = [{ value: 'claude', label: 'Claude' }, ...d.models.filter((x) => x.id !== 'claude').map((x) => ({ value: x.id, label: x.name }))]
   const life = s.life === null ? 'Your life has no set end.' : `You will live ${count(s.life, 'day')}, until ${longDate(Date.now() + s.life * DAY)}.`
-  return html`${scene(cx, { title: 'Someone new', line: `From ${names}. It opens its eyes when you say so.`, body: d.look, colours: [c[0] ?? GONE, c[1]], from: both, merge: d.parents.length > 1 })}
+  return html`${scene(cx, { title: 'Someone new', line: `From ${names}. It opens its eyes when you say so.`, body: d.look, colours: [c[0] ?? GONE, c[1]], pattern: childPattern(d.takes.map((i) => kin[i]), d.people), from: both, merge: d.parents.length > 1 })}
 <div class="mainx nb-pg"><div class="nb-cols"><section><div><label class="lab" for="kn">Its name</label><input id="kn" class="fd nb-name" maxlength="40" autocomplete="off" placeholder="It chooses its own name" value=${name} oninput=${(e, el) => cx.set({ name: el.value })}></div>${lifeTape(cx)}
 <div class="nb-mod"><label for="kmo">It thinks with</label>${pick({ id: 'kmo', label: 'It thinks with', value: s.model, options, onchange: (v) => cx.set({ model: v }) })}<span class="sm">${d.mind?.model && s.model === d.mind.model.id ? `As ${d.parents[0].name} does, within the same limit` : s.model === 'claude' ? 'It shares the plan with the others' : 'You can set its limit in its settings'}</span></div></section>
 <section><h2 class="lab">The first words it will read</h2><p class="sf nb-says" aria-live="polite">“You are waking for the first time. ${known ? `Your name is ${known}, and you have no job.` : 'You have no name yet, and no job.'}” <span>…</span> “${life}”</p>${s.tell ? html`<p class="sf nb-says two">And from you: “${tellIt(d)}”</p>` : ''}
@@ -107,7 +107,7 @@ function born(cx) {
   const making = c.birth?.state === 'preparing', failed = c.birth?.state === 'failed', out = n?.message?.direction === 'out' ? n.message : null, heard = out ?? n?.voice ?? (c.lastTitle ? { text: c.lastTitle, at: c.lastWakeAt } : null), woke = !making && !failed && (c.awake || c.lastWakeAt)
   const title = failed ? 'It could not be born' : making ? 'It is being made ready' : woke ? `${name} ${c.awake ? 'is awake' : 'has opened its eyes'}` : `${name} is about to wake`
   const line = failed ? 'Nothing lived yet, so nothing is lost.' : making ? 'Its home is built and it gets what it takes after. This takes a few minutes.' : parents.length ? `It comes from ${list(parents)}.` : 'Its life has begun.'
-  return html`${scene(cx, { title, line, body: c.body, colours: failed ? [GONE] : coloursOf(c), awake: !!woke && !failed })}
+  return html`${scene(cx, { title, line, body: c.body, colours: failed ? [GONE] : coloursOf(c), pattern: failed ? 'plain' : patternOf(c), awake: !!woke && !failed })}
 <div class="mainx nb-pg"><section class="nb-mid">${failed ? html`<p role="alert">${c.birth.error ?? 'The reason is not known.'}</p><div class="tg"><a class="btn pri" href=${cx.href('mix')}>Mix again</a><a class="btn" href=${cx.href('home', { c: c.id })}>Its page</a></div>`
     : html`${heard ? html`<p class="sf nb-hi">“${heard.text}”</p><p class="sm">${heard === out ? 'It wrote to you' : heard.kind === 'said' ? 'Its first words' : 'Its first thought'}, ${when(heard.at)}</p>` : html`<p class="nb-wait" role="status">${woke ? 'It is looking around. It has not said anything yet.' : making ? 'You can leave this page. It wakes by itself.' : 'It opens its eyes in a moment.'}</p>`}
 ${s.sent ? html`<p class="nb-you">You: ${s.sent.text}</p>${out && out.at > s.sent.at ? '' : html`<p class="sm" role="status">It answers when it is awake.</p>`}` : ''}

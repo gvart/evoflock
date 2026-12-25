@@ -1016,7 +1016,7 @@ function makeSite(o: SiteOptions) {
       ...(last.pausedMs ? { pausedMs: last.pausedMs } : {}),
       daysLeft: last.diesAt === null ? null : Math.max(0, Math.ceil((last.diesAt - t) / DAY_MS)),
       state, lastWords: last.lastWords ?? (typeof ended?.lastWords === 'string' ? ended.lastWords : null),
-      ...(last.copyOf ? { copyOf: last.copyOf } : {}), ...(last.held ? { held: true as const } : {}), parents: last.parents ?? [], generation: last.generation ?? 1, ...(last.colours ? { colours: last.colours } : {}),
+      ...(last.copyOf ? { copyOf: last.copyOf } : {}), ...(last.held ? { held: true as const } : {}), parents: last.parents ?? [], generation: last.generation ?? 1, ...(last.colours ? { colours: last.colours } : {}), ...(last.pattern ? { pattern: last.pattern } : {}),
     }
   }
   const lifeCache = new Map<number, Life>()
@@ -2305,7 +2305,7 @@ function makeSite(o: SiteOptions) {
       awake: last !== undefined && last.endedAt === null && c?.state !== 'dead',
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
       /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}),
-      state: c?.state ?? 'empty', day: c?.day ?? null, ...(c?.colours ? { colours: c.colours } : {}),
+      state: c?.state ?? 'empty', day: c?.day ?? null, ...(c?.colours ? { colours: c.colours } : {}), ...(c?.pattern ? { pattern: c.pattern } : {}),
       /** for a page over many: how it rests, until when, and whether it waits for its person */
       paused: c !== null && c.state !== 'dead' && pausedNow(), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
       /** when a word from its person reaches it */ reach: c === null || c.state === 'dead' ? null : reachOf({ day: day(), onCall: onCallNow(), alone: c.mode === 'alone', aliveAt: b?.aliveAt ?? null }, now()),

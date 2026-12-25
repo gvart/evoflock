@@ -1,6 +1,6 @@
 // Words and small things that the pages about breeding share: what a gene is called, what somebody gives of it, and which
 // side of a mix an address means.
-import { coloursOf } from '../lib/creature.js'
+import { coloursOf, patternOf } from '../lib/creature.js'
 import { house, nameOf } from '../lib/house.js'
 import { dayKey } from '../lib/time.js'
 
@@ -16,7 +16,7 @@ export const GENES = {
   memories: { name: 'Memories', ask: 'What does it remember?', both: 'What both have lived', none: 'It starts with an empty memory' },
 }
 const SIGNS = { explorer: 'feelers', maker: 'busy hands', friend: 'big ears', finisher: 'a sprout', nightowl: 'wide eyes', dreamer: 'a ring', calm: 'ripples', daring: 'a flame' }
-const SHAPES = { explorer: 'a pear', maker: 'a block', friend: 'a cloud', finisher: 'a stone', nightowl: 'a swirl', dreamer: 'a ghost', calm: 'a drop', daring: 'a star' }
+const SHAPES = { explorer: 'a pear', maker: 'a block', friend: 'a cloud', finisher: 'a stone', nightowl: 'a swirl', dreamer: 'a ghost', calm: 'a drop', daring: 'a star', explorer2: 'a hill', maker2: 'a nut', friend2: 'a heart', finisher2: 'a pillar', nightowl2: 'a kite', dreamer2: 'a bean', calm2: 'a pillow', daring2: 'a tulip' }
 const GLOWS = { sunrise: 'a sunrise glow', lagoon: 'a lagoon glow', storm: 'a storm glow', ember: 'an ember glow' }
 const HIGH = { curious: 'curious', careful: 'careful', playful: 'playful', talkative: 'talkative', restless: 'restless' }
 const LOW = { curious: 'content with what it knows', careful: 'daring', playful: 'serious', talkative: 'quiet', restless: 'calm' }
@@ -62,6 +62,15 @@ export function sideOf(text) {
 }
 /** The same for somebody whose life is over: only that life has something to give. */
 export function sideFor(id) { const c = house.creatures.find((x) => String(x.id) === String(id)); return c && !c.alive && !c.birth ? `${id}@life-${c.lifeId}` : String(id) }
+/** The pattern that a child of these gets, by the same rule (keeper/src/colours.ts): that of the first, or of the next one when
+ *  the first is plain. 'plain' when nobody from here gives it its look: then it gets the one of its number, which is not known yet. */
+export function childPattern(kin, people = []) {
+  const of = kin.filter((k) => Number.isInteger(k?.creature)).map(({ creature, life }) => {
+    const c = house.creatures.find((x) => x.id === creature), lifeId = life ?? c?.lifeId ?? 1
+    return patternOf({ id: creature, lifeId, pattern: people.find((p) => p.creature === creature && p.life === lifeId)?.pattern ?? (c?.lifeId === lifeId ? c.pattern : null) })
+  })
+  return of.find((x) => x !== 'plain') ?? of[0] ?? 'plain'
+}
 /** The colours that a child of these gets, by the rule that it is born with (keeper/src/colours.ts): the first one of each.
  *  Each is {creature, life}; none when nobody from here gives it its look. */
 export function childColours(kin, people = []) {

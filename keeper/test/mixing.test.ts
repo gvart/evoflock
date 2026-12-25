@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { startFakeProvider } from '../../engine/test/fixtures/fake-providers.mjs'
 import { bodyNow, bornLike } from '../src/evolution.ts'
-import { COLOURS } from '../src/colours.ts'
+import { COLOURS, PATTERNS, patternFrom, patternOfNumber } from '../src/colours.ts'
 import { readBorn } from '../src/genomes.ts'
 import * as helper from '../src/helper.ts'
 import { estimate, moneyOf, spentDays } from '../src/lab.ts'
@@ -90,8 +90,29 @@ test('the genes of a child say from which parent each thing came', async () => {
   assert.deepEqual([now!.map((s) => s.creature), was[NEVER], was[LATE]], [[w.other], [0], undefined])
 })
 
-test('the colours are those of the pages', () => {
+test('a child has the pattern of whoever it takes after, and one without parents that of its number', async () => {
+  const w = await two()
+  const pattern = async (id: number) => [w.lifeOf(id).pattern, (await w.ok({ do: 'family-get' })).family!.people.find((p) => p.creature === id)!.pattern]
+  // the other one was born from creature 1, with its look
+  assert.deepEqual([await pattern(1), await pattern(w.other)], [[undefined, null], [patternOfNumber(1, 1), patternOfNumber(1, 1)]])
+  // one that got no look has the pattern of its number, as it has its colour
+  const plain = await w.child({ creature: 1, with: ['nature'] }, { name: 'Pip' })
+  assert.deepEqual(await pattern(plain), [undefined, null])
+  // of two, the first one gives it, or the second where the first is plain
+  const life = (p: string | undefined) => () => ({ pattern: p }) as never, kin = [{ creature: 1, lifeId: 1, name: null, version: null }, { creature: 2, lifeId: 1, name: null, version: null }]
+  assert.equal(patternFrom(kin, (c) => life(c === 1 ? 'spots' : 'cap')()), 'spots')
+  assert.equal(patternFrom(kin, (c) => life(c === 1 ? 'plain' : 'cap')()), 'cap')
+  assert.equal(patternFrom(kin, life('plain')), 'plain')
+  assert.equal(patternFrom([], life('spots')), undefined)
+  assert.equal(patternFrom([{ creature: null, lifeId: null, name: null, version: null }], life('spots')), undefined)
+})
+
+test('the colours and the patterns are those of the pages, by the same numbers', async () => {
   const page = readFileSync(join(import.meta.dirname, '..', 'public', 'lib', 'creature.js'), 'utf8')
+  assert.deepEqual(/const PATTERNS = \[(.+)\]/.exec(page)![1]!.match(/[a-z]+/g), PATTERNS)
+  const { patternOf } = await import('../public/lib/creature.js' as string) as { patternOf: (c: object) => string }
+  for (let n = 1; n < 200; n++) assert.equal(patternOf({ id: n, lifeId: 1 + (n % 3) }), patternOfNumber(n, 1 + (n % 3)))
+  assert.equal(new Set(Array.from({ length: 200 }, (_, i) => patternOfNumber(i + 1, 1))).size, PATTERNS.length)
   assert.deepEqual(/const COLOURS = \[(.+)\]/.exec(page)![1]!.match(/#[0-9A-F]{6}/g), COLOURS)
 })
 
