@@ -87,21 +87,23 @@ $('ask-no').addEventListener('click', () => call('trust', false))
 $('other-back').addEventListener('click', () => (!joining ? show('first') : canPlace() ? show('add') : window.close()))
 
 // ---- this computer as one more environment of a house that lives elsewhere
-const PLACE = [...LINUX.slice(0, 4), ['open', 'Join the house']]
+const PLACE = { linux: [...LINUX.slice(0, 4), ['open', 'Join the house']], docker: [...HERE.slice(0, 5), ['open', 'Join the house']] }
+const dockerName = () => (s.platform === 'darwin' ? 'Docker Desktop, OrbStack or Colima' : s.platform === 'win32' ? 'Docker Desktop' : 'Docker')
 /** Whether this computer can be offered: it can run the small Linux, and the house is not on it already. */
 const canPlace = () => !!s?.place?.can && !s.home.open
 function drawPlace() {
   const p = s.place
   if (!p) return
-  const t = p.trouble, done = p.there && !p.working && !t, now = p.step === 'ready' ? 'open' : p.step
+  const docker = p.way === 'docker', t = p.trouble, done = p.there && !p.working && !t, now = p.step === 'ready' ? 'open' : docker ? SAME[p.step] ?? p.step : p.step
+  $('add-here-words').textContent = p.there ? 'It is in the house already. See how it stands.' : docker ? `In a closed part of this computer, away from your files. It needs ${dockerName()}. They sleep when this computer does.` : 'In a small Linux that the app brings, away from your files. No Docker is needed. They sleep when this computer does.'
   $('place-title').textContent = done ? 'This computer is in the house' : 'Adding this computer'
-  $('place-lead').textContent = done ? 'You can start an agent on it now. Its agents sleep when this computer does.' : t ? '' : 'Agents live here in a small Linux of their own, away from your files. The first time needs a large download.'
+  $('place-lead').textContent = done ? 'You can start an agent on it now. Its agents sleep when this computer does.' : t ? '' : docker ? 'Agents live here in a closed part of this computer, away from your files. The first time takes 5 to 20 minutes.' : 'Agents live here in a small Linux of their own, away from your files. The first time needs a large download and takes 5 to 20 minutes.'
   $('place-lead').hidden = !!t
   $('place-steps').hidden = !!t || !(p.working || done)
-  if (p.working || done) step($('place-steps'), PLACE, now, done)
+  if (p.working || done) step($('place-steps'), PLACE[docker ? 'docker' : 'linux'], now, done)
   $('place-line').textContent = t || done ? '' : (p.line ?? '').replace(/^#\d+ (?:[\d.]+ )?/, '')
   $('place-trouble').hidden = !t
-  $('place-words').textContent = t?.words ?? ''
+  $('place-words').textContent = !t ? '' : t.why === 'missing' ? `${t.words} Install ${dockerName()}, open it once, then press Try again.` : t.words
   $('place-more').hidden = !t?.log
   $('place-log').textContent = t?.log ?? ''
   $('place-done').hidden = !done
