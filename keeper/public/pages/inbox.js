@@ -1,57 +1,87 @@
-// Which of them need you, and only those: what is it, what did it cost, and the button that settles it.
-import { get } from '../lib/api.js'
+// The Inbox: all that waits for you, one thing after the other. The list on the left, and what is chosen with all of it and
+// its buttons on the right; on a phone the chosen one stands on top. #/inbox/yes shows one kind (KINDS below).
+import { get, patch } from '../lib/api.js'
+import { loadChat } from '../lib/chat.js'
 import { creature } from '../lib/creature.js'
 import { byId, house } from '../lib/house.js'
-import { jarPic, usd } from '../lib/jar.js'
-import { when } from '../lib/time.js'
-import { icon, isPhone, pick } from '../lib/ui.js'
-import { band, empty } from '../lib/parts.js'
+import { empty } from '../lib/parts.js'
+import { long } from '../lib/time.js'
+import { did, icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { answerButtons, KINDS, many, rowsOf, unseenLine } from './home-needs.js'
+import { needsHead, rowsOf, unseenLine } from './home-needs.js'
+import { aboutOf, bringBack, fetchWhole, one, wordOf } from './inbox-one.js'
 
-/** What is left today for everyone, over the models that have a price. null: none has. */
-function left(costs) {
-  const l = (costs?.models ?? []).filter((m) => m.day > 0)
-  return l.length ? { left: l.reduce((n, m) => n + Math.max(0, m.day - m.today), 0), of: l.reduce((n, m) => n + m.day, 0) } : null
+const KINDS = [['', 'All', () => true], ['questions', 'Questions', (k) => k === 'question'], ['yes', 'Yes or no', (k) => k === 'yes'], ['look', 'To look at', (k) => k === 'look'], ['wrong', 'Went wrong', (k) => k === 'wrong']]
+// the kinds of the page that was here before
+const BEFORE = { failed: 'wrong', odd: 'wrong', spends: 'wrong', wrote: 'questions' }
+const things = () => rowsOf(house.needs).flatMap((r) => r.items.map((i) => ({ ...i, seenAt: r.seenAt })))
+const kindOf = (cx) => { const k = BEFORE[cx.sub[0]] ?? cx.sub[0]; return KINDS.find(([x]) => x === k) ?? KINDS[0] }
+const faceOf = (it, w) => creature(byId(it.id) ?? { id: it.id ?? 0, alive: false }, w, { face: it.kind === 'failed' ? 'asleep' : undefined })
+
+/** Opens one. `far`: it was chosen here, so what is shown of it comes into sight on a phone. */
+function choose(cx, key, far) {
+  cx.set({ at: key, bare: false })
+  if (!far) return
+  const h = cx.el.querySelector('.ibd h2')
+  if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }) }
+  if (isPhone()) cx.el.querySelector('.ibd')?.scrollIntoView({ block: 'nearest' })
 }
-const share = (s) => (s?.of ? Math.min(1, s.today / s.of) : null)
-function spent(r) {
-  if (!r.spent) return html`<span></span>`
-  const k = share(r.spent), says = `${usd(r.spent.today)}${k === null ? '' : ` of ${usd(r.spent.of)}`} since midnight`
-  return k === null ? html`<span class="mspt sm">${r.spent.today ? says : ''}</span>` : html`<span class="mspt" role="img" tabindex="0" data-tip=${says} aria-label=${says}><span class=${`msb${k > 0.8 ? ' full' : ''}`}><span style=${`width:${Math.round(k * 100)}%`}></span></span></span>`
+/** What comes after one that is answered: the next in the list as it stands, or the one before the last. */
+function after(cx, key) {
+  const l = things().filter((i) => kindOf(cx)[2](wordOf(i).part)), at = cx.state.order.indexOf(key), next = cx.state.order.slice(at + 1).find((k) => l.some((i) => i.key === k))
+  return next ?? l.find((i) => i.key !== key)?.key ?? null
 }
 
-const line = (cx, it) => html`<div class="mln" key=${it.key}><span class=${`mkd ${it.tone}`}>${it.short}</span><span class="mtx">${it.text}${it.why ? html` <span class="sm">Why: ${it.why}</span>` : ''}</span><span class="mbt">${answerButtons(cx, it, { done: (words) => cx.set({ said: words, ...settled(cx, it) }) })}</span></div>`
-/** What was answered stays in sight, pale, until you leave the page or it comes up again. */
-const settled = (cx, it) => ({ done: [...(cx.state.done ?? []).filter((d) => d.key !== it.key), { key: it.key, id: it.id, name: it.name, text: it.text }] })
+const row = (cx, it) => {
+  const w = wordOf(it), on = cx.state.at === it.key
+  return html`<li key=${it.key}><button type="button" class="ibi" aria-pressed=${String(on)} onclick=${() => choose(cx, it.key, true)}>${faceOf(it, 40)}<span class="ibt"><b class="el">${it.text}</b><span class="ibk"><span class=${w.tone}>${w.says}</span><span class="el">${[it.name, aboutOf(it)].filter((x, i, l) => x && l.indexOf(x) === i).join(', ')}</span></span></span>${it.at ? html`<span class="sm">${long(Math.max(60_000, Date.now() - it.at))}</span>` : ''}</button></li>`
+}
 
-function row(cx, r, items) {
-  const s = cx.state, c = byId(r.id), id = `mr${r.key}`
-  return html`<li class="mrw" key=${r.key}>${r.spent ? html`<span class="mck"><label class="vh" for=${id}>Tick ${r.name}</label><input id=${id} type="checkbox" ?checked=${s.ticked?.has(r.key)} onchange=${(e, i) => { const t = new Set(s.ticked); if (i.checked) t.add(r.key); else t.delete(r.key); cx.set({ ticked: t }) }}></span>` : html`<span class="mck"></span>`}<a class="mwh" href=${r.id === null || !c ? null : cx.href('home', { c: r.id })} data-cx=${c ? 'creature' : null} data-id=${r.id}>${creature(c ?? { id: r.id ?? 0, alive: false }, 40, { face: items.some((i) => i.kind === 'failed') ? 'asleep' : undefined })}<b class="el">${r.name}</b></a><div class="mls">${items.map((i) => line(cx, i))}${r.seenAt ? html`<p class="sm">As it was at ${when(r.seenAt)}, its computer doesn’t answer now.</p>` : ''}</div>${spent(r)}</li>`
+// ---- when the phone tells of it
+const HOURS = ['08:00', '18:00']
+function tellMe(cx) {
+  const t = cx.data?.phone
+  if (!t) return ''
+  if (!t.person) return html`<a class="btn ibw" href=${cx.href('phone')}>${icon('bell', 18)}Get this on your phone</a>`
+  const on = !!t.at
+  return html`<button type="button" class="btn ibw" aria-pressed=${String(on)} ?disabled=${!!cx.state.telling} onclick=${async () => {
+    cx.set({ telling: true })
+    const r = await did(() => patch('/telegram', { at: on ? null : { times: HOURS, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } }), on ? 'Your phone tells you of each thing at once.' : 'Your phone tells you only at 8:00 and 18:00, of all that is new.')
+    if (r) cx.data.phone = r
+    cx.set({ telling: false })
+  }}>${icon(on ? 'check' : 'bell', 18)}${on ? `Your phone tells you at ${t.at.times.map((x) => x.replace(/^0/, '')).join(' and ')}` : 'Tell me at 8:00 and 18:00'}</button>`
 }
 
 export default {
   css: true, every: 15_000,
-  async load(cx) { return { costs: await get('/costs', cx.signal).catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null }) } },
+  async load(cx) {
+    // to answer what one wrote, its room has to be known
+    void loadChat()
+    return { phone: await get('/telegram', cx.signal).catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null }) }
+  },
   view(cx) {
-    const s = cx.state, needs = house.needs, kind = KINDS.some(([k]) => k === cx.sub[0]) ? cx.sub[0] : '', back = html`<a class="tx" href=${cx.href('agents')}>${icon('back', 18)}${needs ? `All ${needs.total}` : 'Everyone'}</a>`
-    if (!needs) return html`${band({ title: 'Inbox', line: '' })}<div class="mainx">${back}${empty('The list isn’t here yet', 'It comes as soon as Evoflock answers.', html`<button type="button" class="btn" onclick=${() => cx.reload()}>Try again</button>`)}</div>`
-    const all = rowsOf(needs), money = left(cx.data?.costs), rest = needs.total - needs.creatures.length, dark = unseenLine(needs)
-    // an answered thing that waits again is no longer done
-    const open = new Set(all.flatMap((r) => r.items.map((i) => i.key))), done = (s.done ?? []).filter((d) => !open.has(d.key))
-    let rows = all.map((r) => ({ r, items: kind ? r.items.filter((i) => i.kind === kind) : r.items })).filter((x) => x.items.length)
-    if (s.sort === 'cost') rows = rows.sort((a, b) => (b.r.spent?.today ?? 0) - (a.r.spent?.today ?? 0))
-    const n = { '': needs.count, ...needs.counts, asks: all.filter((r) => r.items.some((i) => i.kind === 'asks')).length }
-    const canTick = rows.filter((x) => x.r.spent).map((x) => x.r), ticked = canTick.filter((r) => s.ticked?.has(r.key))
-    const title = needs.count === 1 ? `One of ${needs.total} needs you` : needs.count ? `${needs.count} of ${needs.total} need you` : dark ? 'Nobody asked for you' : 'Nobody needs you'
-    const says = html`${needs.count ? (rest > 0 ? (dark ? 'From the others nothing is known to wait.' : rest === 1 ? 'The other one is fine.' : 'The others are fine.') : 'That is everyone.') : dark ? '' : 'All of them are fine.'}${money ? html` <span class="jmi" aria-hidden="true">${jarPic(money.of ? money.left / money.of : 1, 0, 20)}</span> ${usd(Math.round(money.left * 100) / 100)} is left for everyone today.` : ''}`
-    const all_ = async (step, words) => { const r = await many(ticked.map((t) => ({ creature: t.id, ...step })), words); if (r) cx.set({ said: r.line, ticked: new Set() }) }
-    return html`${isPhone() ? band({ title, line: says }) : ''}<div class="mainx mpg">
-<header>${back}${isPhone() ? '' : html`<h1>${title}</h1><p class="msy">${says}</p>`}${dark ? html`<p class="sm">${dark}</p>` : ''}${needs.machine.map((m) => html`<p class=${`ntc ${m.level === 'danger' ? 'danger' : 'warn'}`}>${icon('warn', 18)}<span>${m.text}</span></p>`)}</header>
-${needs.count ? html`<div class="mfl"><nav class="sg" aria-label="What to show">${[['', 'Everything'], ...KINDS].map(([k, t]) => html`<a class="ch" href=${cx.href('inbox', k ? { sub: k } : {})} aria-current=${kind === k ? 'true' : null}>${t} <span>${n[k]}</span></a>`)}</nav>${isPhone() ? '' : html`<div class="mso"><span class="sm" aria-hidden="true">First</span>${pick({ label: 'What comes first', value: s.sort ?? 'need', options: [{ value: 'need', label: 'what is urgent' }, { value: 'cost', label: 'who spent most' }], onchange: (v) => cx.set({ sort: v }) })}</div>`}</div>` : ''}
-<div>${canTick.length ? html`<div class="mal"><label><input type="checkbox" ?checked=${ticked.length > 0 && ticked.length === canTick.length} onchange=${(e, i) => cx.set({ ticked: new Set(i.checked ? canTick.map((r) => r.key) : []) })}>${ticked.length ? html`<b>${ticked.length} ticked</b>` : html`<span class="sm">Tick all</span>`}</label>${ticked.length ? html`<button type="button" class="btn" onclick=${() => all_({ do: 'wake-now' }, 'Trying again')}>Try again</button><button type="button" class="btn" onclick=${() => all_({ do: 'pause' }, 'Paused')}>Pause</button><button type="button" class="btn" data-tip="$1 a day from now on. Who used more already sleeps until midnight." onclick=${() => all_({ do: 'at-most', day: 1 }, 'At most $1 a day from now on')}>Smaller jar</button><a class="btn" href=${cx.href('daymany', { sub: ticked.map((t) => t.id).join(',') })}>Same day plan</a>` : ''}</div>` : ''}
-<p class="mst" role="status">${s.said ?? ''}</p>
-${rows.length ? html`<ul class="mli">${rows.map((x) => row(cx, x.r, x.items))}</ul>` : needs.count ? html`<p class="mnone">Nothing of this kind. <a href=${cx.href('inbox')}>Show everything</a></p>` : empty(title, dark || 'Whatever fails, asks, looks odd, spends a lot or writes to you comes up here.', html`<a class="btn pri" href=${cx.href('agents')}>See everyone</a>`)}
-${done.length ? html`<h2 class="lab">Done just now</h2><ul class="mli mdone">${done.map((d) => html`<li class="mrw" key=${`d${d.key}`}>${creature(byId(d.id) ?? { id: d.id ?? 0, alive: false }, 32)}<b>${d.name}</b><span>${d.text}</span></li>`)}</ul>` : ''}</div></div>`
+    const s = cx.state, needs = house.needs
+    if (!needs) return html`<div class="ib"><h1>Inbox</h1>${empty('The list isn’t here yet', 'It comes as soon as Evoflock answers.', html`<button type="button" class="btn" onclick=${() => cx.reload()}>Try again</button>`)}</div>`
+    const all = things(), kind = kindOf(cx), shown = all.filter((i) => kind[2](wordOf(i).part)), dark = unseenLine(needs), rest = needs.total - needs.creatures.length
+    // one is chosen at first and when another kind is; when the chosen one goes by itself, nothing else takes its place under the hand
+    if (s.kind !== kind[0] || s.at === undefined || s.at === null) { s.kind = kind[0]; if (!shown.some((i) => i.key === s.at)) s.at = shown[0]?.key ?? null }
+    s.order = shown.map((i) => i.key)
+    const it = all.find((i) => i.key === s.at), list = isPhone() ? shown.filter((i) => i !== it) : shown
+    const says = !needs.count ? (dark ? '' : needs.total === 1 ? 'It gets on without you.' : 'Everyone gets on with their work.') : rest <= 0 ? '' : dark ? 'From the others nothing is known to wait.' : rest === 1 ? 'The other one gets on without you.' : `The other ${rest} get on without you.`
+    const gone = !it && s.at !== null
+    // about the recording, not about one of them: only what is dangerous goes before what waits
+    const notes = (first) => needs.machine.filter((m) => (m.level === 'danger') === first).map((m) => html`<p class=${`ntc ${first ? 'danger' : 'warn'}`}>${icon('warn', 18)}<span>${m.text}</span></p>`)
+    return html`<div class="ib"><header class="ibh"><div><h1>${needsHead(needs)}</h1>${says ? html`<p>${says}</p>` : ''}${dark ? html`<p class="sm">${dark}</p>` : ''}${notes(true)}</div>${isPhone() ? '' : tellMe(cx)}</header>
+${all.length ? html`<nav class="sg ibn" aria-label="What to show">${KINDS.map(([k, t, is]) => html`<a class="ch" href=${cx.href('inbox', k ? { sub: k } : {})} aria-current=${kind[0] === k ? 'true' : null}>${t} <span>${all.filter((i) => is(wordOf(i).part)).length}</span></a>`)}</nav>` : ''}
+<div class="ibb">${it || gone ? html`<section class="ibd" aria-label="What is chosen">${it ? one(cx, it, { face: faceOf(it, isPhone() ? 52 : 60), next: () => choose(cx, after(cx, it.key), true) }) : html`<h2>This was seen to already</h2><p class="sm">It was answered somewhere else, or waits no more.</p><div class="tg"><button type="button" class="btn pri" onclick=${() => choose(cx, shown[0]?.key ?? null, true)}>${shown.length ? 'Show the next one' : 'All right'}</button></div>`}</section>` : ''}
+${list.length ? html`<div class="ibl">${isPhone() && it ? html`<h2 class="lab">Next</h2>` : ''}<ul aria-label="What waits">${list.map((i) => row(cx, i))}</ul></div>` : !all.length && !gone ? html`<div class="ibz">${empty(dark ? 'Nobody asked for you' : 'Nothing needs you', dark || 'Questions, plans to look at, a yes or no, and whatever goes wrong come up here.', html`<a class="btn pri" href=${cx.href('agents')}>See the agents</a>`)}</div>` : !shown.length ? html`<p class="ibz sm">Nothing of this kind. <a href=${cx.href('inbox')}>Show all</a></p>` : ''}</div>
+${needs.later?.length ? html`<p class="ibr">${needs.later.length === 1 ? 'One thing waits' : `${needs.later.length} things wait`} for later. <button type="button" class="tx" onclick=${() => bringBack(needs.later)}>Bring ${needs.later.length === 1 ? 'it' : 'them'} back</button></p>` : ''}${notes(false)}${isPhone() ? tellMe(cx) : ''}</div>`
+  },
+  drawn(cx) {
+    const it = things().find((i) => i.key === cx.state.at), nav = cx.el.querySelector('.ibn'), at = nav?.querySelector('[aria-current]')
+    if (it) void fetchWhole(cx, it)
+    // on a narrow phone the kinds are wider than the window: the open one is in sight
+    if (at && cx.state.saw !== at.textContent && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = at.offsetLeft - nav.offsetLeft - (nav.clientWidth - at.offsetWidth) / 2
+    if (at) cx.state.saw = at.textContent
   },
 }

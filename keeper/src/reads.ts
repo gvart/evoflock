@@ -14,7 +14,8 @@ export class Reads {
     this.db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 2000;
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS threads (thread_id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS talk (creature TEXT PRIMARY KEY, message_id INTEGER NOT NULL);`)
+      CREATE TABLE IF NOT EXISTS talk (creature TEXT PRIMARY KEY, message_id INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS later (need TEXT PRIMARY KEY, until INTEGER NOT NULL);`)
     this.db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('floorAt', ?)").run(String(now()))
     // what was read before anything could be put aside is not asked about anew
     if (!this.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'aside'").get()) this.db.exec('CREATE TABLE IF NOT EXISTS aside (creature TEXT PRIMARY KEY, message_id INTEGER NOT NULL); INSERT OR IGNORE INTO aside SELECT creature, message_id FROM talk')
@@ -38,6 +39,15 @@ export class Reads {
   }
   putAside(creature: string, messageId: number): void {
     this.db.prepare('INSERT INTO aside (creature, message_id) VALUES (?, ?) ON CONFLICT(creature) DO UPDATE SET message_id = max(message_id, excluded.message_id)').run(creature, messageId)
+  }
+  /** What the person put off, and until when. */
+  later(now: number): { id: string; until: number }[] {
+    return this.db.prepare('SELECT need AS id, until FROM later WHERE until > ?').all(now) as { id: string; until: number }[]
+  }
+  /** until null: it is back at once. */
+  putOff(need: string, until: number | null, now: number): void {
+    this.db.prepare('DELETE FROM later WHERE until <= ? OR need = ?').run(now, need)
+    if (until !== null) this.db.prepare('INSERT INTO later (need, until) VALUES (?, ?)').run(need, until)
   }
   close(): void { this.db.close() }
 }

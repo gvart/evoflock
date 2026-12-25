@@ -9,10 +9,10 @@ export type Kind = 'failed' | 'odd' | 'asks' | 'spends' | 'wrote'
 export const KINDS: readonly Kind[] = ['failed', 'odd', 'asks', 'spends', 'wrote']
 /** One thing that waits for an answer. answer: how, at POST /api/needs/<id>: yes: {yes, why}; words: {text}; done: {done, text}; look: not there, only
  *  where `see` leads. */
-export type Wait = { id: string; from: 'call' | 'role' | 'project' | 'job' | 'training' | 'body'; /** which of its kind */ what: string; /** 0: nobody lives who could stand for it */ creature: number; at: number; text: string
+export type Wait = { id: string; from: 'call' | 'role' | 'project' | 'job' | 'training' | 'body' | 'whiteboard'; /** which of its kind */ what: string; /** 0: nobody lives who could stand for it */ creature: number; at: number; text: string
   answer: 'yes' | 'words' | 'done' | 'look'; /** to choose from; other words are an answer too */ options: string[]; /** a no needs a reason */ needsWhy?: true; /** it is kept as it is: a yes would be refused */ onlyNo?: true
   /** where all of it is */ see: string; /** why it asks, in its words */ why?: string | null; call?: AskView; project?: { id: number; name: string; step: { id: number; n: number; title: string } | null }; job?: { id: number; name: string }
-  training?: { id: string; right?: number; before?: number; of?: number; goal?: number } }
+  training?: { id: string; right?: number; before?: number; of?: number; goal?: number }; whiteboard?: { id: number; title: string; /** the thing on it that it is about */ item: number | null } }
 /** The same on a page: whose it is is said by the row, and the id leads to its host. */
 export type Shown = Omit<Wait, 'creature'>
 export type Reason = { kind: Kind; /** which of its kind: an alert's name, or stopped, birth, limit, usual, yes, message */ what: string; level: 'danger' | 'warn' | 'info'; at: number | null; text: string
@@ -42,12 +42,13 @@ export type One = { name: string | null; reasons: Reason[]; spent: Spent; /** ab
 
 type Id = number | string
 export type Row = { id: Id; name: string | null; host: string | null; level: Reason['level']; at: number | null; reasons: Reason[]; spent: Spent; /** from a host that does not answer now: when it last did */ seenAt?: number }
+export type Later = { id: string; until: number }
 type Machine = { kind: string; level: string; at: number | null; text: string; creatures: Id[] }
 /** `what`: not one of them, but one kind of question, of which nobody knows now whether any waits. */
-type Unseen = { id?: Id; host?: string; name: string | null; what?: 'calls' | 'asks' | 'training' | 'projects' | 'jobs'; why: 'unreadable' | 'unreachable' | 'old' }
+type Unseen = { id?: Id; host?: string; name: string | null; what?: 'calls' | 'asks' | 'training' | 'projects' | 'jobs' | 'whiteboards'; why: 'unreadable' | 'unreachable' | 'old' }
 /** What waits and belongs to none of the rows, as whoever it was about is dead or cannot be read. */
 type Loose = Shown & { creature: { id: Id; name: string | null } | null; host: string | null }
-export type Needs = { creatures: Row[]; others: Loose[]; /** how many need you: the one number for every page */ count: number; /** how many things wait for a yes or no */ yes: number; counts: Record<Kind, number>; /** all that live */ total: number; spentToday: number; machine: Machine[]; /** of whom nobody knows whether they need something */ unseen: Unseen[]; at: number }
+export type Needs = { creatures: Row[]; others: Loose[]; /** how many need you: the one number for every page */ count: number; /** how many things wait for a yes or no */ yes: number; counts: Record<Kind, number>; /** all that live */ total: number; spentToday: number; machine: Machine[]; /** of whom nobody knows whether they need something */ unseen: Unseen[]; /** put off by the person, and until when; not in the list */ later: Later[]; at: number }
 
 const MIN = 60_000
 const STOPPED_AFTER = 20 * MIN // as the page has it: its program says once a minute that it runs
@@ -66,13 +67,13 @@ function spending({ today, usual, of }: Spent): Omit<Reason, 'kind' | 'at'> | nu
 
 const shown = ({ creature: _, ...w }: Wait): Shown => w
 
+/** The reason `asks`, for all that waits of one of them. */
+const asking = (waits: Shown[]): Reason => ({ kind: 'asks', what: waits.some((w) => w.answer === 'yes') ? 'yes' : 'answer', level: 'warn', at: waits[0]!.at, text: waits.length === 1 ? waits[0]!.text : `${waits[0]!.text} And ${waits.length - 1} more.`, waits })
+
 export function reasonsOf(f: Facts): Reason[] {
   const out: Reason[] = []
   const add = (kind: Kind, r: Omit<Reason, 'kind'>) => { out.push({ kind, ...r }) }
-  const waiting = () => {
-    const first = f.asks[0]
-    if (first) add('asks', { what: f.asks.some((w) => w.answer === 'yes') ? 'yes' : 'answer', level: 'warn', at: first.at, text: f.asks.length === 1 ? first.text : `${first.text} And ${f.asks.length - 1} more.`, waits: f.asks.map(shown) })
-  }
+  const waiting = () => { if (f.asks.length) out.push(asking(f.asks.map(shown))) }
   if (f.unborn !== null) { add('failed', { what: 'birth', level: 'danger', at: null, text: `It could not be born: ${f.unborn}` }); waiting(); return out }
   // one on pause cannot fail or spend: whoever paused it has seen to it
   if (!f.paused) {
@@ -94,7 +95,7 @@ const byUrgency = (a: Row, b: Row) => RANK[a.level] - RANK[b.level] || KINDS.ind
 
 export class Gathering {
   private readonly v: Needs
-  constructor(at: number) { this.v = { creatures: [], others: [], count: 0, yes: 0, counts: { failed: 0, odd: 0, asks: 0, spends: 0, wrote: 0 }, total: 0, spentToday: 0, machine: [], unseen: [], at } }
+  constructor(at: number) { this.v = { creatures: [], others: [], count: 0, yes: 0, counts: { failed: 0, odd: 0, asks: 0, spends: 0, wrote: 0 }, total: 0, spentToday: 0, machine: [], unseen: [], later: [], at } }
 
   add(id: Id, o: One | 'unreadable', name: string | null = null): void {
     this.v.total++
@@ -134,7 +135,16 @@ export class Gathering {
     else this.v.machine.push(m)
   }
 
-  done(): Needs {
+  /** `later`: what the person put off; it is in no row and no number until then. */
+  done(later: Later[] = []): Needs {
+    if (later.length) {
+      const off = new Map(later.map((l) => [l.id, l])), stays = (id: string | undefined) => { const l = id === undefined ? undefined : off.get(id); if (l) this.v.later.push(l); return !l }
+      this.v.others = this.v.others.filter((w) => stays(w.id))
+      this.v.creatures = this.v.creatures.flatMap((r) => {
+        const reasons = r.reasons.flatMap((x) => { if (!x.waits) return stays(x.id) ? [x] : []; const waits = x.waits.filter((w) => stays(w.id)); return waits.length === x.waits.length ? [x] : waits.length ? [asking(waits)] : [] })
+        return reasons.length ? [{ ...r, reasons, level: reasons[0]!.level, at: reasons[0]!.at }] : []
+      })
+    }
     for (const k of KINDS) this.v.counts[k] = this.v.creatures.filter((r) => r.reasons.some((x) => x.kind === k)).length
     this.v.creatures.sort(byUrgency)
     this.v.others.sort((a, b) => b.at - a.at)

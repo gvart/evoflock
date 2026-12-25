@@ -184,6 +184,31 @@ test('comments go both ways; only the person wakes somebody', async () => {
   assert.equal((await w.call('GET', '/whiteboards')).whiteboards[0].waiting, 0)
 })
 
+test('what waits on a whiteboard is in the one list of what needs the person, and answered there', async () => {
+  await alba.minute(); await moss.minute()
+  const waits = async () => { const n = await w.call('GET', '/needs'); return { n, l: n.creatures.flatMap((c: any) => c.reasons.flatMap((r: any) => (r.waits ?? []).map((x: any) => ({ who: c.id, ...x })))) } }
+  assert.deepEqual((await waits()).l, [])
+  await moss.use({ do: 'ready', board: id, thing: 1, note: 'two ideas' })
+  await alba.use({ do: 'comment', board: id, thing: 3, text: 'Rain or snow?', asks: true })
+  const { n, l } = await waits(), ready = l.find((x: any) => x.who === 2), asked = l.find((x: any) => x.who === 1)
+  assert.deepEqual([ready.text, ready.why, ready.answer, ready.needsWhy, ready.whiteboard], ['“Story structure” is ready for you.', 'two ideas', 'yes', true, { id, title: 'The Lighthouse Keeper', item: 1 }])
+  assert.deepEqual([asked.text, asked.answer, asked.whiteboard.item, n.count, n.yes], ['Rain or snow?', 'words', 3, 2, 1])
+  // put off until tomorrow, and had back
+  for (const later of [1, Date.now() + 9 * 86_400_000, 'x']) assert.equal((await w.call('POST', `/needs/${ready.id}`, { later })).status, 400)
+  assert.equal((await w.call('POST', '/needs/s9-9-9', { later: ready.at + 86_400_000 })).status, 409)
+  const off = await w.call('POST', `/needs/${ready.id}`, { later: ready.at + 86_400_000 })
+  assert.deepEqual([off.status, off.needs.counts.asks, off.needs.later], [200, 1, [{ id: ready.id, until: ready.at + 86_400_000 }]])
+  assert.equal((await w.call('POST', `/needs/${ready.id}`, { later: null })).needs.counts.asks, 2)
+  // answered
+  assert.equal((await w.call('POST', `/needs/${asked.id}`, { text: ' ' })).status, 400)
+  assert.equal((await w.call('POST', `/needs/${asked.id}`, { text: 'Snow' })).needs.counts.asks, 1)
+  assert.match(await alba.minute(), /Snow/)
+  assert.equal((await w.call('POST', `/needs/${ready.id}`, { yes: false })).status, 400)
+  assert.equal((await w.call('POST', `/needs/${ready.id}`, { yes: true })).needs.counts.asks, 0)
+  assert.match(await moss.minute(), /it looks good/)
+  assert.equal((await w.call('POST', `/needs/${ready.id}`, { yes: true })).status, 409)
+})
+
 test('what the person set on the Access page holds, and nobody reaches a whiteboard it is not on', async () => {
   w.asks.add(2)
   const r = await moss.use({ do: 'put', board: id, kind: 'note', text: 'later' })
