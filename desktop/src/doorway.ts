@@ -1,7 +1,7 @@
 // The way through the doors: the app asks the house, again and again, what agents want done on this computer, does it
 // itself and answers. Nothing reaches into this computer from outside: the app dials out, with the page's own login, so it
 // is the same whether the agents live in Docker here, in a small Linux of their own or on another computer.
-import { useDoor, type Door, type DoorCall, type Doors, type Trash } from './doors.ts'
+import { useDoor, type Door, type DoorCall, type Doors, type Hands } from './doors.ts'
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 type Parts = {
@@ -10,7 +10,7 @@ type Parts = {
   origin(): string | null
   /** the name of this computer, as the person reads it in the house */
   computerName: string
-  trash: Trash
+  hands: Hands
   changed(): void
   now?(): number
   sleep?(ms: number): Promise<void>
@@ -42,14 +42,14 @@ export class Doorway {
     return { status: res.status, body: obj(data) }
   }
 
-  private valuesOf(d: Door) { return { where: d.name, on: this.p.computerName, change: d.change, secret: `${this.p.doors.computer}.${d.id}` } }
+  private valuesOf(d: Door) { const secret = `${this.p.doors.computer}.${d.id}`; return d.kind === 'browser' ? { on: this.p.computerName, secret } : { where: d.name, on: this.p.computerName, change: d.change, secret } }
   /** Tells the house of a door it does not know yet. It is given to nobody: the person chooses who may use it. */
   private async announce(d: Door): Promise<void> {
     for (const name of [`${d.name} on ${this.p.computerName}`, `${d.name} on ${this.p.computerName} (${d.id.slice(0, 4)})`]) {
-      const r = await this.call('POST', '/api/connections', { kind: 'folder', name: name.slice(0, 60), values: this.valuesOf(d), may: d.change ? 'ask' : 'look' })
+      const r = await this.call('POST', '/api/connections', { kind: d.kind, name: name.slice(0, 60), values: this.valuesOf(d), may: d.change ? 'ask' : 'look' })
       if (r.status === 200 && typeof r.body.id === 'string') { this.p.doors.set(d.id, { connection: r.body.id }); return }
       if (r.status === 401) throw new Error('Sign in to your house first; then the folder shows up there.')
-      if (r.status === 404 || r.status === 405) throw new Error('This house is older than the app and knows no folders yet. Update it first.')
+      if (r.status === 404 || r.status === 405 || /kind/i.test(String(r.body.error ?? ''))) throw new Error('This house is older than the app and does not know this yet. Update it first.')
       if (!/name/i.test(String(r.body.error ?? ''))) throw new Error(typeof r.body.error === 'string' ? r.body.error : 'The house did not take it.')
     }
     throw new Error('The house has something of that name already.')
@@ -64,7 +64,7 @@ export class Doorway {
       const r = await this.call('GET', '/api/connections')
       if (r.status === 401) throw new Error('Sign in to your house first; then agents can use these folders.')
       if (r.status !== 200 || !Array.isArray(r.body.connections)) throw new Error('The house can’t be asked about its connections right now.')
-      const there = new Set(r.body.connections.map((c) => obj(c)).filter((c) => c.kind === 'folder').map((c) => String(c.id)))
+      const there = new Set(r.body.connections.map((c) => obj(c)).filter((c) => c.kind === 'folder' || c.kind === 'browser').map((c) => String(c.id)))
       for (const d of mine) {
         if (d.connection === null) await this.announce(d)
         else if (!there.has(d.connection)) this.p.doors.close(d.id) // removed in the house: closed here as well
@@ -75,7 +75,7 @@ export class Doorway {
   }
   /** Opened or closed for changes: the house shows the same, and asks before each change again. */
   async level(d: Door): Promise<void> {
-    if (d.connection === null) return this.sync()
+    if (d.connection === null || d.kind !== 'folder') return this.sync()
     try {
       const r = await this.call('PATCH', `/api/connections/${d.connection}`, { values: { change: d.change }, may: d.change ? 'ask' : 'look' })
       if (r.status !== 200) throw new Error(typeof r.body.error === 'string' ? r.body.error : 'The house did not take it.')
@@ -93,7 +93,7 @@ export class Doorway {
     if (r.status !== 200 || !Array.isArray(r.body.calls)) return false
     for (const c of r.body.calls as DoorCall[]) {
       // the house this was fetched from, not one that was chosen meanwhile
-      const a = await useDoor(doors, this.p.origin() === origin ? origin : null, c, this.p.trash, () => this.now())
+      const a = await useDoor(doors, this.p.origin() === origin ? origin : null, c, this.p.hands, () => this.now())
       await this.call('POST', '/api/doors/answer', { computer: doors.computer, id: c.id, answer: a }).catch(() => { /* the agent is told that nobody knows */ })
       this.p.changed()
     }

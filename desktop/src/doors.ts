@@ -1,5 +1,5 @@
-// Doors: what agents may use on this computer. Every door is closed until the person opens it here, in the app, with the
-// system's own folder dialog. The list is kept on this computer alone. The house only ever names a door by an id it was
+// Doors: what agents may use on this computer: folders, and a browser window of their own. Every door is closed until the
+// person opens it here, in the app; a folder with the system's own folder dialog. The list is kept on this computer alone. The house only ever names a door by an id it was
 // given; which folder that is, and whether anything in it may be changed, is decided here, at every single call. So a
 // house that was taken over, or an agent that was talked into something by a web page or a file, gets no further than
 // what the person opened.
@@ -9,9 +9,11 @@ import { basename, dirname, extname, isAbsolute, join, parse, relative, resolve,
 
 export type Door = {
   id: string
+  /** a folder, or the one browser window that is the agents' own; nothing else can be a door yet */
+  kind: 'folder' | 'browser'
   /** the house it was opened for: no other one gets through it */
   origin: string
-  /** the folder, as the system's dialog gave it */
+  /** the folder, as the system's dialog gave it; '' for the browser window */
   path: string
   name: string
   /** false: only reading */
@@ -26,6 +28,8 @@ export type DoorCall = { id: string; door: string; tool: string; inputs: Record<
 export type DoorAnswer = { ok: true; type: string; body: string } | { ok: false; status: number; error: string; unsure?: true }
 /** Puts a file or folder into the system's bin. */
 export type Trash = (path: string) => Promise<void>
+/** What the app does with its own hands: the bin, and the browser window where there is one. */
+export type Hands = { trash: Trash; browser?: { changes(tool: string): boolean; what(tool: string, inputs: Record<string, unknown>): string; use(tool: string, inputs: Record<string, unknown>): Promise<DoorAnswer> } }
 
 /** Refused, in words for whoever asked. */
 export class No extends Error {
@@ -72,7 +76,7 @@ export function whyNot(path: string, home: string, own: string[] = []): string |
 
 // ---------------------------------------------------------------- the list, kept on this computer
 type Kept = { computer: string; doors: Door[]; used: Used[] }
-const isDoor = (d: unknown): d is Door => isObj(d) && typeof d.id === 'string' && ID.test(d.id) && typeof d.origin === 'string' && typeof d.path === 'string' && isAbsolute(d.path) && typeof d.name === 'string' && typeof d.change === 'boolean' && (d.connection === null || typeof d.connection === 'string') && typeof d.openedAt === 'number'
+const isDoor = (d: unknown): d is Door => isObj(d) && typeof d.id === 'string' && ID.test(d.id) && typeof d.origin === 'string' && typeof d.path === 'string' && (d.kind === 'browser' ? d.path === '' : d.kind === 'folder' && isAbsolute(d.path)) && typeof d.name === 'string' && typeof d.change === 'boolean' && (d.connection === null || typeof d.connection === 'string') && typeof d.openedAt === 'number'
 const isUsed = (u: unknown): u is Used => isObj(u) && typeof u.at === 'number' && typeof u.door === 'string' && typeof u.name === 'string' && typeof u.tool === 'string' && typeof u.what === 'string' && typeof u.ok === 'boolean' && typeof u.changed === 'boolean'
 export class Doors {
   private kept: Kept
@@ -81,7 +85,7 @@ export class Doors {
     this.file = file
     let raw: Record<string, unknown> = {}
     try { const v: unknown = JSON.parse(readFileSync(file, 'utf8')); if (isObj(v)) raw = v } catch { /* the first start, or a broken file: no door is open */ }
-    this.kept = { computer: typeof raw.computer === 'string' && ID.test(raw.computer) ? raw.computer : randomBytes(16).toString('hex'), doors: Array.isArray(raw.doors) ? raw.doors.filter(isDoor).slice(0, MAX_DOORS) : [], used: Array.isArray(raw.used) ? raw.used.filter(isUsed).slice(-MAX_USED) : [] }
+    this.kept = { computer: typeof raw.computer === 'string' && ID.test(raw.computer) ? raw.computer : randomBytes(16).toString('hex'), doors: Array.isArray(raw.doors) ? raw.doors.map((d: unknown) => (isObj(d) && d.kind === undefined ? { ...d, kind: 'folder' } : d)).filter(isDoor).slice(0, MAX_DOORS) : [], used: Array.isArray(raw.used) ? raw.used.filter(isUsed).slice(-MAX_USED) : [] }
   }
   private save(): void {
     mkdirSync(dirname(this.file), { recursive: true })
@@ -97,8 +101,19 @@ export class Doors {
   open(origin: string, path: string, change: boolean, now: number): Door {
     if (this.kept.doors.length >= MAX_DOORS) throw new Error(`There can be ${MAX_DOORS} open folders. Close one first.`)
     const real = realpathSync(path)
-    if (this.of(origin).some((d) => { try { return realpathSync(d.path) === real } catch { return false } })) throw new Error('That folder is open already.')
-    const d: Door = { id: randomBytes(16).toString('hex'), origin, path: real, name: (basename(real) || real).replace(/\p{C}+/gu, ' ').trim().slice(0, 40) || 'Folder', change, connection: null, openedAt: now }
+    if (this.of(origin).some((d) => { try { return d.kind === 'folder' && realpathSync(d.path) === real } catch { return false } })) throw new Error('That folder is open already.')
+    const d: Door = { id: randomBytes(16).toString('hex'), kind: 'folder', origin, path: real, name: (basename(real) || real).replace(/\p{C}+/gu, ' ').trim().slice(0, 40) || 'Folder', change, connection: null, openedAt: now }
+    this.kept = { ...this.kept, doors: [...this.kept.doors, d] }
+    this.save()
+    return d
+  }
+  /** The browser window for the agents of one house: there is one, or none. */
+  browser(origin: string | null): Door | null { return this.of(origin).find((d) => d.kind === 'browser') ?? null }
+  openBrowser(origin: string, now: number): Door {
+    const old = this.browser(origin)
+    if (old) return old
+    if (this.kept.doors.length >= MAX_DOORS) throw new Error(`There can be ${MAX_DOORS} open doors. Close one first.`)
+    const d: Door = { id: randomBytes(16).toString('hex'), kind: 'browser', origin, path: '', name: 'Browser window', change: true, connection: null, openedAt: now }
     this.kept = { ...this.kept, doors: [...this.kept.doors, d] }
     this.save()
     return d
@@ -279,18 +294,27 @@ function fileOf(p: Place): Stats {
 }
 
 /** Does what one call asks, if the door for it is open for this house, and keeps a line about it. It never throws. */
-export async function useDoor(doors: Doors, origin: string | null, call: unknown, trash: Trash, now: () => number = Date.now): Promise<DoorAnswer> {
-  const c = isObj(call) ? call : {}, tool = typeof c.tool === 'string' && Object.hasOwn(TOOLS, c.tool) ? TOOLS[c.tool]! : null
+export async function useDoor(doors: Doors, origin: string | null, call: unknown, hands: Hands, now: () => number = Date.now): Promise<DoorAnswer> {
+  const c = isObj(call) ? call : {}, name = String(c.tool).slice(0, 40)
   const d = typeof c.door === 'string' ? doors.get(c.door, origin) : null
   if (!d) return { ok: false, status: 403, error: 'that door is closed: your person closed it on their computer' }
   const a = isObj(c.inputs) ? c.inputs : {}
-  const note = (ok: boolean, what: string) => doors.note({ at: now(), door: d.id, name: d.name, tool: String(c.tool).slice(0, 40), what: what.replace(/\p{C}+/gu, ' ').slice(0, 200), ok, changed: ok && !!tool?.changes })
-  if (!tool) { note(false, 'something this app does not know'); return { ok: false, status: 404, error: `there is no tool ${JSON.stringify(String(c.tool).slice(0, 60))} for a folder` } }
+  let changes = true
+  const note = (ok: boolean, what: string) => doors.note({ at: now(), door: d.id, name: d.name, tool: name, what: what.replace(/\p{C}+/gu, ' ').slice(0, 200), ok, changed: ok && changes })
   let what = ''
   try {
-    what = tool.what(a)
-    const r = await tool.run(d, a, trash)
-    note(true, what)
+    let r: DoorAnswer
+    if (d.kind === 'browser') {
+      if (!hands.browser) throw new No(503, 'the browser window cannot be used on that computer right now')
+      changes = hands.browser.changes(name); what = hands.browser.what(name, a)
+      r = await hands.browser.use(name, a)
+    } else {
+      const tool = Object.hasOwn(TOOLS, name) ? TOOLS[name]! : null
+      if (!tool) { what = 'something this app does not know'; throw new No(404, `there is no tool ${JSON.stringify(name)} for a folder`) }
+      changes = tool.changes; what = tool.what(a)
+      r = await tool.run(d, a, hands.trash)
+    }
+    note(r.ok, what)
     return r
   } catch (err) {
     note(false, what)

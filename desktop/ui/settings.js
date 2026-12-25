@@ -40,7 +40,7 @@ function draw(next) {
   $('get').textContent = s.update.state === 'ready' ? 'Restart now' : s.update.installs ? 'Update' : 'Download it'
 }
 // ---- folders for agents. Names and paths are only ever set as text
-const USED = { list_folder: 'Looked into', read_file: 'Read', get_file: 'Fetched', find_files: 'Searched for', write_file: 'Wrote', make_folder: 'Made the folder', move: 'Moved', delete: 'Put into the bin' }
+const USED = { open_page: 'Opened', read_more: 'Read on', follow_link: 'Followed', back: 'Went back', picture: 'Took a picture', type: 'Typed', press: 'Pressed', list_folder: 'Looked into', read_file: 'Read', get_file: 'Fetched', find_files: 'Searched for', write_file: 'Wrote', make_folder: 'Made the folder', move: 'Moved', delete: 'Put into the bin' }
 const when = (at) => new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 function drawDoors(d, ok) {
   $('door-open').disabled = !ok
@@ -60,6 +60,11 @@ function drawDoors(d, ok) {
     row.append(words, level, who, close)
     return row
   }))
+  $('browser').checked = d.browser.on
+  $('browser').disabled = !ok && !d.browser.on
+  $('browser-row').hidden = !d.browser.on
+  $('browser-said').textContent = !d.browser.known ? 'Your house does not know of it yet.' : d.browser.shown ? 'Agents have a page open. If you sign in to a site in that window yourself, they can act as you there until you switch this off.' : 'No agent has opened a page yet.'
+  $('browser-show').hidden = !d.browser.shown
   $('used-part').hidden = !d.used.length
   $('used').replaceChildren(...d.used.map((u) => {
     const row = el('li'), t = el('time', '', when(u.at))
@@ -68,6 +73,9 @@ function drawDoors(d, ok) {
     return row
   }))
 }
+$('browser').addEventListener('change', () => { say(''); call('browserSet', $('browser').checked).catch(async (err) => { draw(await call('state')); say(err.message) }) })
+$('browser-who').addEventListener('click', () => call('doorWho', 'browser'))
+$('browser-show').addEventListener('click', () => call('browserShow').catch((err) => say(err.message)))
 $('door-open').addEventListener('click', () => { say(''); call('doorOpen', false).catch((err) => say(err.message)) })
 follow(draw)
 

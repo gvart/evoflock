@@ -4,6 +4,7 @@ import type { Does } from './connection-asks.ts'
 import { Refused } from './formats.ts'
 import { CALENDAR, LINK, linkOf, tryCalendar, tryLink } from './tool-calendar.ts'
 import { answerOf, inputsOf, type At, type File, type Line, type Tool } from './tool-kit.ts'
+import { BROWSER, browserPlace, tryBrowser } from './tool-browser.ts'
 import { FOLDER, folderPlace, tryFolder } from './tool-folder.ts'
 import { MAIL, mailPlace, tryMail } from './tool-mail.ts'
 import { mcpSays, mcpTool, mcpTools, useMcp } from './tool-mcp.ts'
@@ -16,6 +17,7 @@ const OWN: Record<string, { tools: Tool[]; place(v: Values): string; test(at: At
   calendar: { tools: CALENDAR, place: (v) => `${v.address}${v.calendar ? `, only ${v.calendar}` : ''}`, test: tryCalendar },
   callink: { tools: LINK, place: (v) => linkOf(v.secret)?.host ?? '', test: tryLink },
   folder: { tools: FOLDER, place: folderPlace, test: tryFolder },
+  browser: { tools: BROWSER, place: browserPlace, test: tryBrowser },
 }
 const MAX_LIST = 30_000, MAX_NAMED = 500
 export const hasTools = (kind: string) => kind === 'mcp' || Object.hasOwn(OWN, kind)
