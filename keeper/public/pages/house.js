@@ -36,7 +36,7 @@ ${row(cx.href('boards'), 'Boards', 'Where they write to each other', d.posts ? h
 ${me ? row(cx.href('day', { c: me.id }), `${nameOf(me)}’s day`, 'When it sleeps and works') : ''}
 ${row(cx.href('models'), 'Models', !d.models ? 'The AI they think with' : d.models.length ? `${num(d.models.length)} connected` : 'None is connected yet', broken ? lamp(broken) : '')}
 ${row(cx.href('connections'), 'Connections', d.connections?.length ? `${num(d.connections.length)} set up` : 'What they may reach outside', wrong ? lamp(wrong) : '')}
-${row(cx.href('computers'), 'Computers', away.length ? `${away[0].name} doesn’t answer` : house.hosts.length ? `${num(house.hosts.length + 1)}, all on` : 'Only this one', away.length || house.needs?.machine?.length ? lamp(away.length + (house.needs?.machine?.length ?? 0)) : '')}
+${row(cx.href('computers'), 'Environments', away.length ? `${away[0].name} doesn’t answer` : house.hosts.length ? `${num(house.hosts.length + 1)}, all on` : 'Only this one', away.length || house.needs?.machine?.length ? lamp(away.length + (house.needs?.machine?.length ?? 0)) : '')}
 ${row(cx.href('size'), 'Size', `${SIZES.find((s) => s.id === sz)?.name}${chosenSize() ? '' : ', as many live here'}`)}
 ${row(cx.href('app'), 'This app', 'Keys, messages, look')}
 ${row(cx.href('safety'), 'Safety and privacy', 'Who reads what, and limits')}
