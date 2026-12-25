@@ -1,4 +1,4 @@
-// The words for what a role may do, and for what was done.
+// The words for what a helper may do, and for what was done.
 export const TOOLS = {
   how: 'See how they are', story: 'Read their story and what they made', thoughts: 'Read their thoughts and memories', talks: 'Read their talks',
   remind: 'Send a reminder', wake: 'Wake one early', pause: 'Pause one, or let it go on', rest: 'Send one to rest', stop: 'Stop one at once', limits: 'Change how much one may use',
@@ -11,10 +11,18 @@ export const PARTS = [
   [['Look', ['how', 'story', 'thoughts', 'talks']], ['Keep on track', ['remind', 'wake', 'pause', 'rest', 'stop', 'limits']]],
   [['Support', ['room', 'energy', 'restart', 'model', 'computer']], ['Together', ['join', 'board', 'connection']], ['Versions', ['save', 'back']], ['Lives', ['born', 'breed', 'copy', 'end']]],
 ]
+/** The same in five parts, as the levels of the Access page have them (access.ts): [key, name, line, tools]. */
+export const FIVE = [
+  ['see', 'See', 'How they are, their story and thoughts', ['how', 'story', 'thoughts', 'talks']],
+  ['help', 'Help', 'Wake, remind, rest, pause, more energy', ['remind', 'wake', 'pause', 'rest', 'stop', 'restart', 'energy', 'save', 'join', 'room']],
+  ['run', 'Run', 'Limits, model, connections, versions', ['limits', 'model', 'connection', 'back', 'board', 'computer']],
+  ['make', 'Make new agents', 'New ones, children of two, copies', ['born', 'breed', 'copy']],
+  ['end', 'End a life', 'It cannot be undone', ['end']],
+]
 /** Those that give something, for which "at most" counts. */
 export const GIVES = ['energy', 'limits', 'room', 'model', 'born']
-/** What no role can do: there is no tool for it. */
-export const NEVER = 'No role can see a password, change its own rights or give a role to others. Only you can.'
+/** What no helper can do: there is no tool for it. */
+export const NEVER = 'No helper can see a password, change its own rights or make another one a helper. Only you can.'
 
 const much = (a) => `${Math.abs(a.percent)}% ${a.percent < 0 ? 'less' : 'more'}`
 const DID = { how: (t) => `looked how ${t} is`, remind: (t) => `reminded ${t}`, wake: (t) => `woke ${t}`, pause: (t, a) => (a.off ? `let ${t} go on` : `paused ${t}`), rest: (t) => `sent ${t} to rest`, energy: (t, a) => `gave ${t} ${a.percent}% more energy`, restart: (t) => `restarted ${t}`, save: (t) => `saved a version of ${t}`,

@@ -48,8 +48,8 @@ async function save(page: Page, why: RegExp): Promise<string> {
 
 for (const [width, theme] of [[1440, 'dark'], [390, 'light']] as const) test(`${width} px, ${theme}: a house is saved, and another one starts from it`, async ({ page }) => {
   test.setTimeout(90_000)
-  const old = await house(3), wrong = await enter(page, old, '#/app', { width, theme })
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Backup' }).click()
+  const old = await house(3), wrong = await enter(page, old, '#/computers', { width, theme })
+  await page.getByRole('link', { name: 'Open: Backup' }).click()
   await heading(page, 'Backup')
   await looks(page, 'save')
   await page.getByLabel('A password for the file').fill('short')

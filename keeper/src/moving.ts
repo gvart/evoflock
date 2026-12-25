@@ -265,6 +265,6 @@ export type Moving = ReturnType<typeof makeMoving>
 export function samePackages(from: string, engine: string, owner: Owner): void {
   const r = spawnSync('sh', ['-c', 'cmp -s "$1/package.json" "$2/package.json" && cmp -s "$1/package-lock.json" "$2/package-lock.json" || exit 9; rm -rf "$2/node_modules" && cp -R "$1/node_modules" "$2/node_modules"', 'sh', from, engine],
     { ...(process.getuid?.() === 0 ? { uid: owner.uid, gid: owner.gid } : {}), cwd: '/', env: { PATH: '/usr/local/bin:/usr/bin:/bin' }, stdio: 'ignore', timeout: 300_000 })
-  if (r.status === 9) throw new Invalid('It may not use the internet or start programs, and it has its own list of packages, so they cannot be fetched for it. Allow it both under Safety for a moment.')
+  if (r.status === 9) throw new Invalid('It may not use the internet or start programs, and it has its own list of packages, so they cannot be fetched for it. Allow it both under Costs and safety for a moment.')
   if (r.status !== 0) throw new Error('its packages could not be copied')
 }

@@ -1,4 +1,5 @@
-/* The house on the phone. */
-.hsp { gap: 0; padding-bottom: 28px } .hsp .lab { margin: 20px 0 6px } .hsp > .btn { margin-top: 22px; min-height: 50px }
-.hsr { --c: minmax(0, 1fr) auto 18px; --mc: minmax(0, 1fr) auto 18px; --h: 62px; padding: 10px 0 } .hsr b { display: block; font-size: 17px; font-weight: 600 } .hsr > svg { color: var(--t3) }
-.hsf { display: flex; gap: 3px } .hsn { font-size: 14px; font-weight: 600; color: var(--acc); white-space: nowrap } .hsw { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--warn) }
+@import "./app-frame.css";
+/* More, on the phone */
+.hsp { display: block; padding-bottom: 28px } .hsp .lab { margin: 24px 0 8px } .hsp .lnvs { margin: 0 -12px } .hsp .lnv { min-height: 62px }
+.hsg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+.hst { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 16px 12px 16px 14px; border-radius: 20px; background: var(--surface); color: var(--t1) } .hst:hover { background: var(--raised); color: var(--t1) } .hst > svg { margin-bottom: 8px; color: var(--acc) } .hst b { font-size: 17px; font-weight: 650; overflow-wrap: anywhere } .hst .w { color: var(--warn); font-weight: 600 }

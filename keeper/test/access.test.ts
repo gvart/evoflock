@@ -31,7 +31,7 @@ function world(t: TestContext) {
     run: async (c, id) => { did.push(`${c.do} ${id}`); return { ok: true, mind: { model: { id: 'claude' }, limit: { kind: 'usage' } } } as never }, restart: async () => {}, rest: async () => {}, stop: async () => {}, versions: () => [], born: async () => { lives.set(9, { life: 1, alone: false }); return { creature: 9, life: 1 } }, secrets: () => [], note: () => {},
     breed: async (b) => { did.push(`breed ${b.a} ${b.b}`); lives.set(8, { life: 1, alone: false }); return { creature: 8, life: 1 } }, copy: async (of) => { did.push(`copy ${of}`); lives.set(7, { life: 1, alone: false }); return { creature: 7, life: 1 } },
     end: async (id) => { did.push(`end ${id}`); lives.set(id, null) }, made: (by, who) => a.noteMade(by, who),
-    policy: { holds: (by) => a.holds(by), tool: (by, tool, target) => a.tool(by, tool, target), reaches: (by, target) => a.reaches(by, target) },
+    policy: { holds: (by) => a.holds(by), tool: (by, tool, target) => a.tool(by, tool, target), reaches: (by, target) => a.reaches(by, target), madeBy: (by, target) => a.madeBy(by, target) },
   })
   t.after(() => roles.close())
   return { get a() { return a }, again: () => { a = makeAccess(file, host) }, file, now, lives, add, give, roles, did, told: () => told }

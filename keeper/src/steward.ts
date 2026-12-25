@@ -494,7 +494,7 @@ export function makeSteward(o: StewardOptions) {
   const roles = (): Roles => (kept ??= makeRoles(join(o.roots.keeperData, 'roles.db'), {
     now: o.clock, ids,
     life: lifeAt,
-    policy: { holds: (by) => access().holds(by), tool: (by, tool, target) => access().tool(by, tool, target), reaches: (by, target) => access().reaches(by, target) },
+    policy: { holds: (by) => access().holds(by), tool: (by, tool, target) => access().tool(by, tool, target), reaches: (by, target) => access().reaches(by, target), madeBy: (by, target) => access().madeBy(by, target) },
     coming: (id) => { const life = envFor(id)?.life, b = life ? readBirth(life.keeperData) : null; return b?.state === 'preparing' ? b.lifeId : null },
     paused: (id) => lstatSync(join(envFor(id)!.dataDir, 'control', 'pause'), { throwIfNoEntry: false }) !== undefined,
     run: (c, id) => handleOne({ ...c, creature: id }),

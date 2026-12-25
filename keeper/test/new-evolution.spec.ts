@@ -14,7 +14,7 @@ test('each body says how far it is and what comes next', async ({ page }) => {
   await expect(at('Alba')).toContainText('Next: a second sign, in about four nights')
   await expect(at('Alba').getByRole('img', { name: '2 of 4 changes' })).toBeVisible()
   await expect(at('Moss')).toContainText('It wants a shape. Yes or no?')
-  await expect(at('Moss')).toHaveAttribute('href', '#/roles/log')
+  await expect(at('Moss')).toHaveAttribute('href', '#/access/log')
   await expect(at('Pip')).toContainText('It grows from its first night on')
   await sound(page)
   await open(page, '#/evolution/rules')

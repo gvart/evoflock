@@ -20,7 +20,7 @@ for (const [width, theme] of [[1440, 'dark'], [390, 'light']] as const) test(`fr
     await page.getByLabel('Password').fill(DEMO_PASSWORD)
     page.on('pageerror', (e) => wrong.push(String(e)))
     await page.keyboard.press('Enter')
-    await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Your phone' }).click()
+    await page.getByRole('link', { name: 'Open: Your phone' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Your phone' })).toBeVisible()
     await looks('bot')
     const press = (name: string) => page.locator('#page').getByRole('button', { name, exact: true }).click(), key = page.getByLabel('The key of your bot')

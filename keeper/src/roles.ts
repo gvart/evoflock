@@ -24,7 +24,7 @@ export type Living = { creature: number; life: number }
 export type Role = {
   id: string; name: string; /** what it is there for, in the person's words */ job: string; who: Living
   /** all: also those that are born later */
-  over: { all: boolean; creatures: Living[]; groups: string[] }
+  over: { all: boolean; /** the ones it made itself, also those it makes later */ made?: true; creatures: Living[]; groups: string[] }
   tools: Record<Tool, Mode>
   /** the most energy it may give: in percent of a creature's own day, and in dollars a day for all of them together */
   most: { percent: number; dollars: number }
@@ -35,7 +35,7 @@ export type ActView = { id: number; at: number; /** null: the person did it */ r
   /** the other way round: it goes on after a pause */ off?: true; /** limits: below 0 is less */ percent?: number; /** a reminder, or the first words to someone new */ words?: string
   /** the model, connection, version, room or board */ pick?: string; /** what that is called */ named?: string; /** how long someone new lives */ days?: number
   why: string | null; asked: boolean; state: ActState; answeredAt: number | null; say: string | null; canUndo: boolean }
-export type RoleView = Omit<Role, 'who' | 'over'> & { who: number; /** coming: it is being born; gone: it lives no more */ holder: 'here' | 'coming' | 'gone'; over: { all: boolean; creatures: number[]; groups: string[] }; today: number; waits: number }
+export type RoleView = Omit<Role, 'who' | 'over'> & { who: number; /** coming: it is being born; gone: it lives no more */ holder: 'here' | 'coming' | 'gone'; over: { all: boolean; made?: true; creatures: number[]; groups: string[] }; today: number; waits: number }
 /** What a creature with a role is told of it. */
 export type MyRole = { name: string; job: string; tools: Partial<Record<Tool, Mode>>; most: Role['most']; over: number[]; stopped: boolean; answers: ActView[] }
 /** What there is to choose from for its tools; without a secret. */
@@ -90,6 +90,8 @@ export type RoleHost = {
     /** null: no rule speaks of it. `target` null: what is not done to one creature */
     tool(by: number, tool: Tool, target: number | null): 'allow' | 'ask' | 'deny' | null
     reaches(by: number, target: number): boolean
+    /** whether that one was made by this one, and both still live */
+    madeBy(by: number, target: number): boolean
   }
 }
 
@@ -224,7 +226,7 @@ export function makeRoles(file: string, h: RoleHost) {
     const l = h.life(creature)
     if (!l || creature === r.who.creature) return false
     const it = (x: Living) => x.creature === creature && x.life === l.life
-    return r.over.all || r.over.creatures.some(it) || gs.some((g) => r.over.groups.includes(g.id) && g.members.some(it)) || (h.policy?.reaches(r.who.creature, creature) ?? false)
+    return r.over.all || (r.over.made === true && (h.policy?.madeBy(r.who.creature, creature) ?? false)) || r.over.creatures.some(it) || gs.some((g) => r.over.groups.includes(g.id) && g.members.some(it)) || (h.policy?.reaches(r.who.creature, creature) ?? false)
   }
   const viewOf = (a: Row): ActView => ({ id: a.id, at: a.at, role: a.role === null ? null : { id: a.role, name: a.role_name! }, by: a.by_creature, tool: a.tool, target: a.target === NOBODY ? null : a.target, ...(JSON.parse(a.args) as Args), why: a.why, asked: a.asked === 1, state: a.state, answeredAt: a.answered_at, say: a.say, canUndo: a.state === 'done' && a.undo !== null && undoable(a) })
   const get = (id: unknown): Row => { const a = typeof id === 'number' && Number.isInteger(id) ? one<Row>('SELECT * FROM acts WHERE id = ?', id) : undefined; if (!a) throw new Refused(404, 'no such thing in the log'); return a }
@@ -259,12 +261,12 @@ export function makeRoles(file: string, h: RoleHost) {
     let { over, tools, most } = base
     if (v.over !== undefined) {
       if (!isObj(v.over)) throw new Refused(400, 'over must say whom it looks after')
-      only(v.over, ['all', 'creatures', 'groups'])
+      only(v.over, ['all', 'made', 'creatures', 'groups'])
       const g = v.over.groups ?? [], known = groups()
       if (!Array.isArray(g) || !g.every((x) => known.some((y) => y.id === x))) throw new Refused(400, 'no such group')
-      over = { all: v.over.all === true, creatures: several(v.over.creatures ?? [], over.creatures).filter((l) => l.creature !== holder.creature), groups: [...new Set(g as string[])] }
+      over = { all: v.over.all === true, ...(v.over.made === true ? { made: true as const } : {}), creatures: several(v.over.creatures ?? [], over.creatures).filter((l) => l.creature !== holder.creature), groups: [...new Set(g as string[])] }
     }
-    if (!over.all && !over.creatures.length && !over.groups.length) throw new Refused(400, 'choose whom it looks after')
+    if (!over.all && !over.made && !over.creatures.length && !over.groups.length) throw new Refused(400, 'choose whom it looks after')
     if (v.tools !== undefined) {
       if (!isObj(v.tools)) throw new Refused(400, 'tools must say for each: no, asks or alone')
       only(v.tools, [...TOOLS])
@@ -289,7 +291,7 @@ export function makeRoles(file: string, h: RoleHost) {
     if (groups().some((g) => g.id !== id && g.name.toLowerCase() === name.toLowerCase())) throw new Refused(409, 'there is a group of this name already')
     return { id, name, members: v.members === undefined && old ? old.members : several(v.members ?? [], old?.members) }
   }
-  const roleView = (r: Role): RoleView => ({ ...r, who: r.who.creature, holder: lives(r.who) ? 'here' : h.coming(r.who.creature) === r.who.life ? 'coming' : 'gone', over: { all: r.over.all, creatures: r.over.creatures.filter(lives).map((l) => l.creature), groups: r.over.groups },
+  const roleView = (r: Role): RoleView => ({ ...r, who: r.who.creature, holder: lives(r.who) ? 'here' : h.coming(r.who.creature) === r.who.life ? 'coming' : 'gone', over: { all: r.over.all, ...(r.over.made ? { made: true as const } : {}), creatures: r.over.creatures.filter(lives).map((l) => l.creature), groups: r.over.groups },
     today: one<{ n: number }>("SELECT count(*) AS n FROM acts WHERE role = ? AND at >= ? AND state IN ('done', 'undone')", r.id, midnight(h.now()))!.n, waits: one<{ n: number }>("SELECT count(*) AS n FROM acts WHERE role = ? AND state = 'waiting'", r.id)!.n })
 
   // ---- acts

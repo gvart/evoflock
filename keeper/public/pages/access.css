@@ -1,4 +1,6 @@
 @import "./app-frame.css";
+@import "./helpers.css";
+.act0{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px}.act0 .ch{min-height:44px;padding:0 16px;font-size:15px}.m .act0 .ch{padding:0 10px;min-width:0;justify-content:center;text-align:center;white-space:normal;line-height:1.15}@media(max-width:380px){.act0>.sg{width:100%}.act0>.sg .ch{flex:1 1 auto;font-size:14px}}.act0>.tg{flex-wrap:wrap;min-width:0}
 .aci{flex:none;display:block}
 .ackey{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;font-size:15px;font-weight:600}.ackey span{display:inline-flex;align-items:center;gap:7px;color:var(--fg)}
 .s-yes{--bg:#13261B;--fg:var(--ok)}.s-ask{--bg:var(--warn-bg);--fg:var(--warn)}.s-no{--bg:var(--danger-bg);--fg:#FF8F8F}.s-look,.s-help{--bg:#12283A;--fg:var(--acc)}.s-manage{--bg:#241D3A;--fg:var(--violet)}.s-own{--bg:#12283A;--fg:var(--acc)}.s-full{--bg:#2E1626;--fg:#FF9ED0}

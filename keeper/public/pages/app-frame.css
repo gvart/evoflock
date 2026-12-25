@@ -1,10 +1,11 @@
 /* The settings: their list on the left, the page on the right (app-frame.js) */
 .stf { display: grid; grid-template-columns: 270px minmax(0, 1fr); width: 100%; max-width: 1600px; margin: 0 auto; min-height: 100% }
+.stf.one { display: block; max-width: 1320px } .stf.one > .stm { padding-left: 40px }
 .stl { padding: 24px 0 32px 40px }
 .stt { margin-bottom: 8px; font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.1 }
 .lnvs { display: flex; flex-direction: column; margin-left: -14px }
 .lnvs > h2 { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px 14px }
-.lnv { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 0 14px 0 12px; border-radius: 16px; color: var(--t1) }
+.lnv { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 7px 10px 7px 12px; border-radius: 16px; color: var(--t1) }
 .lnv > span:first-child { display: grid; color: var(--t3) }
 .lnv b { display: block; font-size: 17px; font-weight: 650; line-height: 1.25 }
 .lnv .sm { display: block; line-height: 1.25 }
@@ -12,6 +13,7 @@
 .lnv[aria-current] { background: var(--acc-bg) }
 .lnv[aria-current] > span:first-child { color: var(--acc) }
 .lnv[aria-current] .sm { color: var(--t2) }
+.lnv + .lnv { margin-top: 4px } .stl .lnvs { margin-top: 14px }
 .stm { display: flex; flex-direction: column; gap: 18px; min-width: 0; padding: 24px 40px 64px 48px }
 .sth { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px }
 .sth > div:first-of-type { flex: 1; min-width: min(280px, 100%) }
@@ -19,12 +21,13 @@
 .sth .sf { margin-top: 3px; font-size: 19px; line-height: 1.35; color: var(--t2) }
 .stb { flex-basis: 100%; gap: 6px; margin-bottom: -10px }
 .m .stf { display: block; min-height: 0 }
-.m .stm { padding: 14px var(--side) 24px }
+.m .stf.one > .stm, .m .stm { padding: 14px var(--side) 24px }
 .m .sth h1 { font-size: 26px } .m .sth .sf { font-size: 17px }
 /* a line of settings: its words, and what there is to do on the right */
 .asr { display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; min-height: 66px; padding: 8px 0; border-top: 1px solid var(--line) }
 .asr > span:first-child { flex: 1; min-width: 0 } .asr b { display: block; font-weight: 600 } .asr .sm { display: block } .asr > .tx, .asr > .btn { flex: none }
 .asg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 28px 56px; align-items: start }
 .asg h2 { margin-bottom: 8px }
+.m .stm > .sg { max-width: none } .m .stm > .sg .ch { min-height: 44px } @media (max-width: 380px) { .m .stm > .sg { width: 100% } .m .stm > .sg .ch { flex: 1 1 auto; justify-content: center; padding: 0 6px } }
 .asn { font-size: 15px; color: var(--t2) }
 .m .asr > .tx { min-width: 44px; justify-content: flex-end }
