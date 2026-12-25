@@ -12,6 +12,9 @@
 
 Evoflock is for two things: **orchestrating AI agents**, and **developing them genetically**.
 
+Most agents are a prompt and a list of skills. An Evoflock agent has genes, a memory and versions you can freeze, so it starts
+every job the same, and tests show how alike its results are.
+
 ![The home page: three agents under a night sky, what they work on together, and what needs you](docs/images/home.webp)
 
 ### Run them as a team

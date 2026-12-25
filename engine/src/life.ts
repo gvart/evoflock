@@ -23,7 +23,7 @@ import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, quietFro
 import { boundsLine, withBounds } from "./bounds.ts";
 import type { Bounds } from "./bounds.ts";
 import { CANVAS, buildPrompt, localZone, systemText, timeLine, withWork } from "./context.ts";
-import { lockLine, mindDue, mindIsBack, withLock } from "./lock.ts";
+import { lockHome, lockLine, mindDue, mindIsBack, withLock } from "./lock.ts";
 import { NATURE, bornWith, readNature } from "./genes.ts";
 import type { LifeFacts } from "./context.ts";
 import { checkMind, dayEnd, dayLimit, keptMind, mindId, mindLine } from "./mind.ts";
@@ -570,7 +570,7 @@ export class Life {
     const bounds = this.d.bounds ?? { internet: true, commands: true };
     const nature = withBounds(systemText(readNature(brain.state(NATURE))), bounds);
     const system = withLock(work.length > 0 || inProject || hasJob || c.onCall || kind === "work" || this.place?.kind === "work" ? withWork(nature) : nature, c.lock ?? null);
-    const lock = c.lock ? lockLine(c.lock, c.onCall) : undefined;
+    const lock = c.lock ? lockLine(c.lock, c.onCall, lockHome(c.dataDir)) : undefined;
     const without = boundsLine(bounds);
     let prompt: string;
     let unreadIds: number[] = [];

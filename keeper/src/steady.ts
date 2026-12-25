@@ -26,6 +26,8 @@ export type Part = {
   mark: string
 }
 export type Steady = {
+  /** its home folder is put back with its mind; null: that cannot be chosen now, as its whole mind is not kept and on call */
+  home: boolean | null
   /** the mark of all of it, such as "3f9a-c210"; null when something of it cannot be read */
   mark: string | null
   parts: Part[]
@@ -38,22 +40,28 @@ export type Steady = {
 export type Facts = {
   /** who it is, in its own words: its description, what it holds to be true, likes and can do, its nature, voice and name. Null: not readable */
   who: string[] | null
-  lock: { how: 'self' | 'all'; version: string } | null
+  lock: { how: 'self' | 'all'; version: string; /** its home folder is put back with its mind */ home?: true } | null
   onCall: boolean
   /** what its engine thinks with, by its own account; null before it woke once */
-  model: { via: string; name: string; model: string; deep: string | null } | null
+  /** `calm`: its calls ask for as little chance as its server takes */
+  model: { via: string; name: string; model: string; deep: string | null; calm?: boolean } | null
   /** null: nobody here can say */
   reach: { internet: boolean; commands: boolean } | null
 }
 
 const short = (v: unknown): string => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 8)
+/** The mark of who took a test: the genes it was told, and the model that answered. A test is taken by a copy on paper, so
+ *  nothing else of a creature plays a part in it. Two grades with the same mark are grades of the same thing. */
+export const gradeMark = (genes: unknown, model: string): string => `${short(genes).slice(0, 4)}-${short(model).slice(0, 4)}`
 /** A name that its maker moves to newer models by itself. */
 export const moves = (model: string): boolean => /^(opus|sonnet|haiku|fable|default|auto|best)$/i.test(model.trim()) || /(^|[-:/@_.])(latest|auto)($|[-:/@_.])/i.test(model)
 
-/** What no setting fixes. */
-export const OPEN = [
-  'A model can answer the same question in other words, or choose another step. How often it comes to the same result is what a test measures.',
-  'Files in its home, and what was said between you before, stay from one job to the next. Only a copy made for a test starts with an empty home.',
+/** What no setting fixes. `home`: its home folder is put back with its mind. */
+export const open = (home: boolean, calm = false): string[] => [
+  calm
+    ? 'Its model is asked for as little chance as its server takes, which makes the same answer likely, not certain. How often it comes to the same result is what a test measures.'
+    : 'A model can answer the same question in other words, or choose another step. How often it comes to the same result is what a test measures.',
+  home ? 'What was said between you before stays from one job to the next, and so do files that it keeps outside its home folder.' : 'Files in its home, and what was said between you before, stay from one job to the next.',
   'The internet, the mail and whatever else it reaches outside change by themselves.',
 ]
 
@@ -63,7 +71,7 @@ export function steady(f: Facts, at: number): Steady {
     : { key: 'who', title: 'Who it is', fixed: false, line: 'It rewrites what it believes and how it describes itself while it lives, most of all in its sleep.', fix: 'Keep it as it is.', page: 'versions', mark: short(f.who) }
   const whole = f.lock?.how === 'all'
   const memory: Part = whole && f.onCall
-    ? { key: 'memory', title: 'What it starts from', fixed: true, line: 'Its whole mind is put back after every job: each one finds the same memories, mood and goals.', mark: short(['all', f.lock!.version, 'job']) }
+    ? { key: 'memory', title: 'What it starts from', fixed: true, line: `Its whole mind is put back after every job: each one finds the same memories, mood and goals${f.lock!.home ? ', and the same files in its home folder' : ''}.`, mark: short(['all', f.lock!.version, 'job', ...(f.lock!.home ? ['home'] : [])]) }
     : whole
       ? { key: 'memory', title: 'What it starts from', fixed: false, line: 'Its whole mind is put back after every night, so a second job on the same day finds what the first one left.', fix: 'Let it wake only for work (on call): then its mind is put back after every job.', page: 'limits', mark: short(['all', f.lock!.version, 'night']) }
       : { key: 'memory', title: 'What it starts from', fixed: false, line: 'It remembers its days, and its mood and goals move: no two jobs find the same mind.', fix: 'Keep its whole mind as it is, and let it wake only for work.', page: 'versions', mark: short(['free', f.lock?.version ?? null, f.onCall]) }
@@ -74,7 +82,7 @@ export function steady(f: Facts, at: number): Steady {
       ? { key: 'model', title: 'What it thinks with', fixed: false, line: `${m.name} is asked for as "${moves(m.model) ? m.model : m.deep}", a name that its maker moves to newer models without a word.`, fix: 'Give it a model by its exact name, with its date or version.', page: 'models', mark: short([m.via, m.model, m.deep]) }
       : two
         ? { key: 'model', title: 'What it thinks with', fixed: false, line: `It thinks with ${m.name}, and decides by itself when to take the stronger model beside it.`, fix: 'Give it a model that has no second, stronger one.', page: 'models', mark: short([m.via, m.model, m.deep]) }
-        : { key: 'model', title: 'What it thinks with', fixed: true, line: `Always ${m.name}, asked for as "${m.model}".`, mark: short([m.via, m.model, m.deep]) }
+        : { key: 'model', title: 'What it thinks with', fixed: true, line: `Always ${m.name}, asked for as "${m.model}"${m.calm ? ', with as little chance as its server takes' : ''}.`, mark: short(m.calm ? [m.via, m.model, m.deep, 'calm'] : [m.via, m.model, m.deep]) }
   const r = f.reach
   const reach: Part = r === null
     ? { key: 'reach', title: 'What it can reach', fixed: false, line: 'Whether it reaches the internet cannot be read here.', mark: short(null) }
@@ -89,7 +97,7 @@ export function steady(f: Facts, at: number): Steady {
   const parts = [who, memory, model, reach, code]
   const known = f.model !== null && f.reach !== null && (f.lock !== null || f.who !== null)
   const [a, b] = [short(parts.map((p) => p.mark)).slice(0, 4), short(parts.map((p) => p.mark)).slice(4)]
-  return { mark: known ? `${a}-${b}` : null, parts, fixed: parts.filter((p) => p.fixed).length, open: OPEN, at }
+  return { mark: known ? `${a}-${b}` : null, parts, fixed: parts.filter((p) => p.fixed).length, home: whole && f.onCall ? f.lock!.home === true : null, open: open(f.lock?.home === true, f.model?.calm === true), at }
 }
 
 /** What changed between two marks of parts: the titles, in the order of the page. Null when one of them is not known. */
@@ -126,7 +134,7 @@ function whoIn(db: BrainDb): string[] {
 
 /** Reads what can be read without asking anyone. `data`: its data folder. `backups`: where its versions are; without it
  *  nothing here can be kept as it is. `reach` comes from the helper, who alone knows it. */
-export function factsOf(o: { brain: string; data: string; backups?: string; reach: Facts['reach'] }): Facts {
+export function factsOf(o: { brain: string; data: string; backups?: string; reach: Facts['reach']; /** from the helper: its model is asked with little chance */ calm?: boolean }): Facts {
   let who: string[] | null = null, model: Facts['model'] = null
   let db: BrainDb | undefined
   try {
@@ -142,8 +150,9 @@ export function factsOf(o: { brain: string; data: string; backups?: string; reac
     }
   } catch { /* missing, locked or put back just now: not known */ } finally { try { db?.close() } catch { /* closed */ } }
   let lock: Facts['lock'] = null
-  if (o.backups) try { const l = readIndex(o.backups).locked; lock = l ? { how: l.how, version: l.id } : null } catch { /* its list says why */ }
+  if (o.backups) try { const l = readIndex(o.backups).locked; lock = l ? { how: l.how, version: l.id, ...(l.home ? { home: true as const } : {}) } : null } catch { /* its list says why */ }
   const is = (f: string) => json(join(o.data, f))
   const onCall = (is('control/limits.json').onCall ?? is('config.json').onCall) === true && is('life.json').mode !== 'alone'
+  if (model && o.calm) model.calm = true
   return { who, lock, onCall, model, reach: o.reach }
 }

@@ -94,6 +94,7 @@ of the whole machine, and the archives of lives that are over.
 | | |
 |---|---|
 | `{"do":"lock-set","how":"self"}` or `"all"` | keeps it as it is now; answers with `version` |
+| `{"do":"lock-set","how":"all","home":true}` | its home folder (`~/home`) is kept too, as it is now, and put back whenever its mind is. `false` lets its files stay again |
 | `{"do":"lock-set","how":null}` | it may change again, from how it was kept |
 | `/api/now` | `lock`: how, since when, and the version; `null` when it may change |
 
@@ -106,7 +107,14 @@ three tries cannot put right is replaced by the version as a whole.
 While it is kept, going back to a version, mixing something into it and choosing its body are refused, and its body
 does not grow. Deleting a memory for good works, also in the version it is kept as.
 
-What stays although its mind goes back: the list of its wakes, what was said between you, files in its home, what was said in
+**Its home folder too.** With `home`, the folder is packed beside its versions, where the creature cannot write, and before its
+mind is put back the folder is emptied and filled from the pack, as the creature's own user: what it wrote there in a job is
+gone, what it deleted is back. It is told so, and that what should last belongs in what it hands in. Files of a job's result are
+copied out when they are handed in, and stay. A folder over 200 MB is refused. Only `~/home` is kept: what it writes elsewhere
+under its own user stays, and a program it leaves running can write again. If the pack is missing or cannot be unpacked, the
+log says so and its mind is put back all the same. `lock` in `/api/now` has `home: true`.
+
+What stays although its mind goes back: the list of its wakes, what was said between you, files in its home (unless it is kept too), what was said in
 rooms, and the keeper's log. A creature that writes notes into files can read them in its next job, and a program that it leaves
 running could change its brain between two jobs; that is put right after the next one. An engine from before this
 is refused until it is updated.
@@ -142,17 +150,19 @@ that is fixed, and `GET /api/steady` gives the same:
 | `code`: its own program | it runs no programs, so the one that runs it is not its own to change |
 
 Each part has `fixed`, a `line` that says what is so, and, where it is not fixed, `fix` and the `page` where that is done. **Start every
-job the same** on the page does the first two at once: `lock-set` with `all`, and on call.
+job the same** on the page does the first two at once: `lock-set` with `all`, and on call. Once that is so, a switch on the page
+keeps its home folder too (`home` in the answer; `null` while it cannot be chosen).
 
 `mark`, such as `3f9a-c210`, stands for all five together. It stays the same while nothing of them changes, and is `null` while
 something cannot be read. Every stretch of work on a job keeps the mark of the one who does it, asked within a minute of its
 beginning: `made` on each time a job was done has the `mark`, and `changed`, the parts that were different when it last worked
-on this job (`[]` for none, `null` the first time). A creature that is not kept has another mark as soon as it believes something
+on this job (`[]` for none, `null` the first time). Each step of a team's project has `made` too, the mark of whoever worked on it last. A test or a benchmark is taken by a copy on paper, so each who took one has a `mark` of just the two things that play a part there, the genes it was told and the model that answered: two grades with the same mark are grades of the same thing. A file of genes carries it with each benchmark. A creature that is not kept has another mark as soon as it believes something
 else, which is the truth about it.
 
 What a mark does not say: that it will do the same again. A model can answer the same question in other words or choose
 another step, files in its home and what was said between you stay from one job to the next, and the internet changes by
-itself. `open` lists these. How often it comes to the same result is measured, with a test, not set. Nothing here asks a model
+itself. `open` lists these. A model on a server of your own can be asked with as little chance as it takes
+([Models](models.md)); the mark then differs and the lines say so, and it is still likely, not certain. How often it comes to the same result is measured, with a test, not set. Nothing here asks a model
 or costs anything.
 
 ## Experiments with copies

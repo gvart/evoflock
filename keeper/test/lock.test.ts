@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -93,6 +93,67 @@ test('on call it goes back after every job, but not in the middle of one', async
   w.run("UPDATE wakes SET status = 'rested'")
   await ok(w, { do: 'lock-keep' })
   assert.deepEqual(w.texts(), WAS)
+})
+
+test('its home folder is kept with its mind when asked, and put back after every job', async () => {
+  const w = setup({ onCall: true }), home = join(w.env.creatureHome, 'home'), at = (f: string) => join(home, f)
+  const files = () => readdirSync(home, { recursive: true }).map(String).sort()
+  mkdirSync(join(home, 'notes'), { recursive: true })
+  writeFileSync(at('plan.md'), 'first'); writeFileSync(at('notes/a.txt'), 'a'); symlinkSync('plan.md', at('link'))
+  // only with its whole mind, and only as yes or no
+  for (const [c, what] of [[{ do: 'lock-set', how: 'self', home: true }, /only be kept with its whole mind/], [{ do: 'lock-set', how: 'all', home: 'yes' }, /true or false/]] as const) {
+    const r = await handle(c, w.env)
+    assert.equal(r.ok, false); assert.match(r.error!, what)
+  }
+  const { version } = await ok(w, { do: 'lock-set', how: 'all', home: true })
+  assert.deepEqual(readIndex(w.backupDir).locked, { id: version, how: 'all', at: T, home: true })
+  assert.equal(readFileSync(w.lockFile, 'utf8'), '{"how":"all","home":true}')
+  const pack = join(w.backupDir, `home-${String(version).replace(/\.db$/, '')}.tar`)
+  assert.ok(existsSync(pack))
+  // a job: it changes a file, makes some and deletes one
+  writeFileSync(at('plan.md'), 'second'); writeFileSync(at('new.txt'), 'x'); mkdirSync(at('deep/er'), { recursive: true }); writeFileSync(at('deep/er/f'), 'y'); rmSync(at('notes/a.txt'))
+  w.lived(SPOILT, { status: 'running' })
+  await ok(w, { do: 'lock-keep' })
+  assert.equal(readFileSync(at('plan.md'), 'utf8'), 'second', 'not while it is awake')
+  w.run("UPDATE wakes SET status = 'rested'")
+  await ok(w, { do: 'lock-keep' })
+  assert.deepEqual(w.texts(), WAS)
+  assert.deepEqual(files(), ['link', 'notes', 'notes/a.txt', 'plan.md'])
+  assert.deepEqual([readFileSync(at('plan.md'), 'utf8'), readlinkSync(at('link'))], ['first', 'plan.md'])
+  // switched off, its files stay from then on, and its mind still goes back
+  await ok(w, { do: 'lock-set', how: 'all', home: false })
+  assert.deepEqual([readIndex(w.backupDir).locked, existsSync(pack), readFileSync(w.lockFile, 'utf8')], [{ id: version, how: 'all', at: T }, false, '{"how":"all"}'])
+  writeFileSync(at('stays.txt'), 'z')
+  w.lived("UPDATE nodes SET text = 'Rain is bad.' WHERE id = 1")
+  await ok(w, { do: 'lock-keep' })
+  assert.deepEqual([w.texts(), existsSync(at('stays.txt'))], [WAS, true])
+  // switched on again it is kept as it is now, and gone when it may change again
+  await ok(w, { do: 'lock-set', how: 'all', home: true })
+  rmSync(at('stays.txt'))
+  w.lived('')
+  await ok(w, { do: 'lock-keep' })
+  assert.ok(existsSync(at('stays.txt')))
+  await ok(w, { do: 'lock-set', how: null })
+  assert.equal(existsSync(pack), false)
+})
+
+test('a pack that is gone, or a home that is too big, changes nothing of its mind', async () => {
+  const w = setup({ onCall: true }), home = join(w.env.creatureHome, 'home')
+  mkdirSync(home, { recursive: true }); writeFileSync(join(home, 'a'), 'a')
+  const { version } = await ok(w, { do: 'lock-set', how: 'all', home: true })
+  rmSync(join(w.backupDir, `home-${String(version).replace(/\.db$/, '')}.tar`))
+  writeFileSync(join(home, 'b'), 'b')
+  w.lived(SPOILT)
+  await ok(w, { do: 'lock-keep' })
+  assert.deepEqual([w.texts(), existsSync(join(home, 'b'))], [WAS, true])
+  const { packHome, TOO_BIG } = await import('../src/home-keep.ts'), { resolveOwner } = await import('../src/creature-fs.ts')
+  writeFileSync(join(home, 'big'), Buffer.alloc(300_000, 1))
+  await assert.rejects(packHome(resolveOwner(w.env.dataDir), w.env.creatureHome, join(w.backupDir, 'x.tar'), 100_000), (err: Error) => err.message === TOO_BIG)
+  assert.equal(existsSync(join(w.backupDir, 'x.tar')) || existsSync(join(w.backupDir, 'x.tar.tmp')), false)
+  // one without a home folder cannot have it kept
+  rmSync(home, { recursive: true })
+  await ok(w, { do: 'lock-set', how: 'all', home: false })
+  await no(w, { do: 'lock-set', how: 'all', home: true }, 409, /no home folder yet/)
 })
 
 test('it cannot get out of it: not by its lock file, nor by what it builds into its brain', async () => {

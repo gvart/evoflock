@@ -29,6 +29,13 @@ its memories.
 - **A key stays in the observatory.** A small helper on its machine adds it to each call; the creature
   is never given it, and the page shows only its last four characters. The one creature that lives
   outside a container has full control of its machine, so it could still find it there.
+- **Less chance in its answers, for a model on your own server.** In the model's menu on the Models page.
+  Every call to it then says temperature 0 and one fixed seed, whatever the call said itself
+  (`{"calm":true}` to `PATCH /api/models/<id>`). That makes the same answer to the same question likely,
+  not certain: a server can still answer differently after an update, on other hardware or when it works
+  on several calls at once. Answers can also get plainer. It is off unless you switch it on, and refused
+  for the models of other makers: they set this themselves, and several refuse a call that names it. It was
+  tried against a stand-in for a server, not with a real model.
 - **A creature on another machine can have only Claude for now.**
 
 Planned, not there yet: signing in with other subscriptions, and models other than Claude for creatures on

@@ -11,7 +11,7 @@ import { begin, brainOf, brainPick, brains, chips, head, here, labPage, noBrain,
 const RUNS = 6, RIGHT = 0.7
 const AGAINST = { better: 'Better than the model alone', worse: 'Worse than the model alone', 'about the same': 'About the same as the model alone' }
 /** The rows of a run: each who took it, and last the model alone. */
-const rowsOf = (r) => [...r.who.map((w, i) => ({ key: `w${i}`, name: w.name ?? 'No name', creature: w.parents[0]?.creature != null ? byId(w.parents[0].creature) : null, grade: r.grades.who[i], cells: r.cells[i] })), ...(r.bare ? [{ key: 'bare', name: 'The model alone', line: 'With nobody’s thoughts', bare: true, grade: r.grades.bare, cells: r.bare }] : [])]
+const rowsOf = (r) => [...r.who.map((w, i) => ({ key: `w${i}`, name: w.name ?? 'No name', creature: w.parents[0]?.creature != null ? byId(w.parents[0].creature) : null, ...(w.mark ? { line: `Mark ${w.mark}` } : {}), grade: r.grades.who[i], cells: r.cells[i] })), ...(r.bare ? [{ key: 'bare', name: 'The model alone', line: 'With nobody’s thoughts', bare: true, grade: r.grades.bare, cells: r.bare }] : [])]
 const when = (at) => `${date(at)}, ${clock(at)}`
 /** What each time came to for one task: true, false, or null when it was not answered. */
 const timesOf = (cells, i) => cells.filter(Boolean).map((c) => (c.scores[i] === null ? null : c.scores[i] >= RIGHT))

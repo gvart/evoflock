@@ -404,6 +404,26 @@ test('a day without anything: the owner is told, for a step and for a plan that 
   assert.equal(all.get(song.id).still, true)
 })
 
+test('each step keeps the mark of the one who worked on it', async () => {
+  const { all, act, now } = world()
+  const { id } = all.create({ ...GUIDE, start: true })
+  const parts = { who: 'a', memory: 'b', model: 'c', reach: 'd', code: 'e' }, made = () => all.get(id).steps.map((s) => s.made)
+  act(2, 'take', { step: 1 })
+  assert.deepEqual(made(), [null, null, null])
+  await all.stamp(async () => { throw new Error('away') })
+  assert.deepEqual(made(), [null, null, null], 'nobody could say: it is asked again')
+  const asked: number[] = []
+  await all.stamp(async (who) => { asked.push(who); return { mark: `${who}${who}${who}${who}-aaaa`, parts } })
+  assert.deepEqual([asked, made()], [[2], ['2222-aaaa', null, null]])
+  // what it was when it began stays
+  await all.stamp(async () => ({ mark: '9999-ffff', parts }))
+  assert.equal(made()[0], '2222-aaaa')
+  now.t += 5 * MIN
+  act(1, 'hand_in', { step: 2, text: 'b' }, now.t - 3 * MIN)
+  await all.stamp(async (who) => ({ mark: `${who}${who}${who}${who}-bbbb`, parts }))
+  assert.deepEqual(made(), ['2222-aaaa', '1111-bbbb', null])
+})
+
 test('how long steps took is kept, for the next plan', () => {
   const { all, act, now, me } = world()
   const { id } = all.create({ ...GUIDE, steps: [{ title: 'Record', who: 2, minutes: 30 }, { title: 'Draw', who: 1 }], show: 'end', start: true })

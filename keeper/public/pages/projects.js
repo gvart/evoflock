@@ -101,7 +101,7 @@ async function leaveOut(cx, p, s) {
 }
 
 // ---- what is there already
-const share = (s) => html`<b>${s.title}</b>${s.result ? html`<p class="jres">${s.result}</p>` : s.progress?.text ? html`<p class="jres">${s.progress.text}</p>` : ''}${files(s.files.length ? s.files : s.progress?.files ?? [])}<small>${nameIn(s.who)}${s.state === 'done' ? '' : ', not finished'}</small>`
+const share = (s) => html`<b>${s.title}</b>${s.result ? html`<p class="jres">${s.result}</p>` : s.progress?.text ? html`<p class="jres">${s.progress.text}</p>` : ''}${files(s.files.length ? s.files : s.progress?.files ?? [])}<small>${nameIn(s.who)}${s.state === 'done' ? '' : ', not finished'}${s.made ? `, mark ${s.made}` : ''}</small>`
 const something = (s) => s.result || s.files.length || s.progress?.text || s.progress?.files?.length
 function look(cx, p, one) {
   const l = one ? [one] : here(p)

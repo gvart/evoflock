@@ -9,3 +9,4 @@
 .sds { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--warn); min-height: 24px } .sds.on { color: var(--ok) }
 .sdk { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 18px 0 0; border-top: 1px solid var(--line) } .sdk p { flex: 1 1 260px; color: var(--t2) }
 .sdo li { padding: 12px 0; border-top: 1px solid var(--line); color: var(--t2) }
+.sdh > div { flex: 1 1 260px; min-width: 0 } .sdh h3 { font-size: 16px; font-weight: 650 } .sdh p { margin-top: 3px }
