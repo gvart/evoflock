@@ -22,6 +22,7 @@ const SYSTEM = [['look', 'See what is here'], ['parts', 'Lay out the parts'], ['
 const SAME = { folders: 'start', runtime: 'start', ready: 'open' }
 const WHAT = { missing: 'Docker is missing', off: 'Docker is not running', denied: 'Docker does not let you in', kind: 'Docker is set up in another way', failed: 'That did not work' }
 function drawHere() {
+  $('here-needs').textContent = s.home.way === 'system' ? 'No Docker needed' : `Needs ${s.platform === 'darwin' ? 'Docker Desktop, OrbStack or Colima' : s.platform === 'win32' ? 'Docker Desktop' : 'Docker'}`
   const h = s.home, now = SAME[h.step] ?? h.step, t = h.trouble
   $('here-title').textContent = h.open && !['parts', 'bodies'].includes(now) ? 'Opening the house' : h.open ? 'Bringing the house up to date' : 'Making a house on this computer'
   const system = h.way === 'system'
@@ -33,7 +34,7 @@ function drawHere() {
   $('here-trouble').hidden = !t
   if (!t) return
   $('here-what').textContent = system && t.why === 'denied' ? 'Your computer did not allow it' : WHAT[t.why]
-  $('here-words').textContent = t.why === 'missing' ? `${t.words} ${s.platform === 'linux' ? 'Install it, then press Try again.' : `Install Docker Desktop, open it once, then press Try again.${s.platform === 'darwin' ? ' OrbStack and Colima work too.' : ''}`}` : t.words
+  $('here-words').textContent = t.why === 'missing' ? `${t.words} ${s.platform === 'linux' ? 'Install it, then press Try again.' : `Install Docker Desktop, open it once, then press Try again.${s.platform === 'darwin' ? ' OrbStack and Colima work too.' : ''}`} Agents on another computer need no Docker here.` : t.words
   $('here-get').hidden = t.why !== 'missing'
   $('here-again').classList.toggle('main', t.why !== 'missing')
   $('here-more').hidden = !t.log

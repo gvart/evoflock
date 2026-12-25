@@ -8,8 +8,9 @@ import { findDocker, fingerprint, freePort, Here, LABEL, OLD, runArgs, unfit, VO
 const source = () => { const d = mkdtempSync(join(tmpdir(), 'house-')); for (const p of ['deploy', 'engine', 'keeper']) { mkdirSync(join(d, p, 'node_modules'), { recursive: true }); writeFileSync(join(d, p, 'a.ts'), p) } return d }
 
 /** A computer with a pretended docker: `is` is what there is, and every command is written down. */
-function world(o: { info?: object | string; kept?: Kept; build?: number; ends?: boolean; platform?: NodeJS.Platform; docker?: boolean; /** a house of the app when it was called Wren */ old?: boolean; volume?: string } = {}) {
+function world(o: { info?: object | string; kept?: Kept; build?: number; ends?: boolean; platform?: NodeJS.Platform; docker?: boolean; /** a house of the app when it was called Wren */ old?: boolean; volume?: string; /** Docker's newer builder is broken or not there */ noBuildx?: boolean; context?: string; says?: string } = {}) {
   const is = { up: false, made: null as string | null, image: new Set<string>(), awake: typeof o.info !== 'string', said: '', old: o.old === true }
+  let env: Record<string, string> = {}
   const calls: string[][] = [], steps: string[] = []
   let kept: Kept | null = o.kept ?? null
   const ok = (out = '') => ({ code: 0, out, err: '' }), no = (err = 'no') => ({ code: 1, out: '', err })
@@ -17,6 +18,9 @@ function world(o: { info?: object | string; kept?: Kept; build?: number; ends?: 
     if (x.signal?.aborted) return { code: null, out: '', err: 'aborted' }
     if (!/docker(\.exe)?$/.test(cmd)) { calls.push([cmd, ...a]); is.awake = true; return ok() }
     if (a[0] === 'info') return is.awake ? ok(JSON.stringify(typeof o.info === 'object' ? o.info : { OSType: 'linux', MemTotal: 8e9 })) : no(String(o.info))
+    if (a[0] === 'buildx') return o.noBuildx ? no('fork/exec docker-buildx: no such file or directory') : ok('v0.30')
+    if (a[0] === 'context') return ok(`${o.context ?? 'default'}\n`)
+    if (a[0] === 'build') env = x.env ?? {}
     if (a[0] !== 'logs' && !(a[1] === 'inspect')) calls.push(a)
     if (a[0] === 'volume') return o.old ? ok('ok') : no(o.volume ?? 'Error response from daemon: get wren-house: no such volume')
     if (a.at(-1) === OLD.name) {
@@ -26,7 +30,7 @@ function world(o: { info?: object | string; kept?: Kept; build?: number; ends?: 
     }
     if (a[0] === 'desktop') { is.awake = true; return ok() }
     if (a[0] === 'image' && a[1] === 'inspect') return is.image.has(a.at(-1)!) ? ok('ok') : no()
-    if (a[0] === 'build') { x.line?.('#1 fetching'); if (o.build) return no('boom'); is.image.add(a[a.indexOf('-t') + 1]!); return ok() }
+    if (a[0] === 'build') { x.line?.('#1 fetching'); if (o.build) return no(o.says ?? 'boom'); is.image.add(a[a.indexOf('-t') + 1]!); return ok() }
     if (a[0] === 'run') { is.made = a.find((v) => v.startsWith(LABEL))!.split('=')[1]!; is.up = !o.ends; return ok() }
     if (a[0] === 'start') { is.up = true; return ok() }
     if (a[0] === 'stop') { is.up = false; return ok() }
@@ -41,10 +45,10 @@ function world(o: { info?: object | string; kept?: Kept; build?: number; ends?: 
   const src = source()
   const here = new Here({
     run, platform: o.platform ?? 'linux', env: { PATH: '/bin', HOME: '/home/me' }, source: src, timeZone: 'Europe/Berlin', kept: { get: () => kept, set: (k) => { kept = k } },
-    changed: () => { const s = here.state.step; if (s && s !== steps.at(-1)) steps.push(s) }, exists: (p) => (o.docker === false ? false : /docker(\.exe)?$|Docker\.app$/.test(p)), freePort: async (n) => n + 1, wait: async () => {},
+    changed: () => { const s = here.state.step; if (s && s !== steps.at(-1)) steps.push(s) }, exists: (p) => (o.docker === false ? false : /docker(\.exe)?$|Docker\.app$|homebrew\/bin\/colima$/.test(p)), freePort: async (n) => n + 1, wait: async () => {},
     answers: async () => { if (!is.up) return false; looks++; is.said = ['== folders\n== runtime', '== bodies\n#5 fetching', '== open'][looks - 1] ?? ''; return looks > 3 },
   })
-  return { here, is, calls, steps, src, kept: () => kept, again: () => { looks = 3; calls.length = 0; steps.length = 0 } }
+  return { here, is, buildEnv: () => env, calls, steps, src, kept: () => kept, again: () => { looks = 3; calls.length = 0; steps.length = 0 } }
 }
 const verbs = (calls: string[][]) => calls.map((c) => c.slice(0, c[0] === 'image' ? 2 : 1).join(' '))
 
@@ -124,6 +128,30 @@ test('on a Mac and on Windows it starts Docker itself', async () => {
   const win = world({ platform: 'win32', info: 'Cannot connect' })
   assert.equal(await win.here.up(), true)
   assert.deepEqual(win.calls[0], ['desktop', 'start', '--detach'])
+})
+
+test('Colima that is in use is started, not a Docker Desktop that is only installed', async () => {
+  for (const [context, args] of [['colima', ['start']], ['colima-work', ['start', 'work']]] as const) {
+    const w = world({ platform: 'darwin', info: 'Cannot connect', context })
+    assert.equal(await w.here.up(), true)
+    assert.deepEqual(w.calls[0], ['/opt/homebrew/bin/colima', ...args])
+  }
+})
+
+test('without the newer builder the older one builds the house', async () => {
+  const w = world({ noBuildx: true })
+  assert.equal(await w.here.up(), true)
+  const old = w.calls.find((c) => c[0] === 'build')!
+  assert.ok(!old.includes('--load') && !old.some((a) => a.startsWith('--progress')))
+  assert.equal(w.buildEnv().DOCKER_BUILDKIT, '0')
+  const n = world()
+  await n.here.up()
+  assert.ok(n.calls.find((c) => c[0] === 'build')!.includes('--load'))
+  assert.equal(n.buildEnv().DOCKER_BUILDKIT, undefined)
+  // the internet is named only where it is the reason
+  const words = async (says: string) => { const b = world({ build: 1, says }); await b.here.up(); return b.here.state.trouble!.words }
+  assert.match(await words('dial tcp: lookup registry-1.docker.io: no such host'), /internet/)
+  assert.doesNotMatch(await words('unknown flag: --load'), /internet/)
 })
 
 test('giving up ends it without a complaint', async () => {

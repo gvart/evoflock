@@ -26,6 +26,7 @@ jobs:
           - { name: 'Ubuntu on ARM, as a Raspberry Pi has', on: ubuntu-24.04-arm, way: system }
           - { name: 'Debian with nothing on it, as root', on: ubuntu-latest, way: bare }
           - { name: Linux with Docker, on: ubuntu-latest, way: docker }
+          - { name: Linux with Docker but without its newer builder, on: ubuntu-latest, way: docker, buildx: broken }
           - { name: A second computer joins, on: ubuntu-latest, way: join }
           # the only Mac of GitHub's that can run a Linux inside
           - { name: Mac, on: macos-15-intel, way: docker }
@@ -49,6 +50,12 @@ jobs:
             sudo apt-get update -q && sudo apt-get install -y -q expect
           fi
           for f in deploy/get.sh deploy/node.sh .github/install/try.sh; do bash -n "$f"; done
+      # as Colima has it on a Mac from which Docker Desktop was removed: an entry that leads nowhere
+      - if: ${{ matrix.buildx == 'broken' }}
+        run: |
+          sudo find / -xdev -name docker-buildx -not -path '/var/lib/docker/*' -delete 2>/dev/null || true
+          mkdir -p ~/.docker/cli-plugins && ln -sf /gone/docker-buildx ~/.docker/cli-plugins/docker-buildx
+          ! docker buildx version
       - if: ${{ matrix.way != 'bare' }}
         run: .github/install/try.sh ${{ matrix.way }}
       # no sudo, no sshd, no Node: a Debian of its own, with its own systemd
