@@ -446,7 +446,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         // its body is another one already, whether or not that can be kept as a version
         if (answer(env.backupDir, c)) try { return { ok: true, version: await save(env, owner, 'grew') } } catch (err) { note = `no version was saved: ${plainReason(err)}` }
         break
-      case 'lock-set': return { ok: true, ...await setLock(env, owner, c.how, onCall(env, owner), { knows: () => engineHas(env, owner, LOCK_FILE) }) }
+      case 'lock-set': return { ok: true, ...await setLock(env, owner, c.how, onCall(env, owner), { knows: () => engineHas(env, owner, LOCK_FILE), ...(c.home !== undefined ? { home: c.home } : {}) }) }
       case 'lock-keep': await keepAsItIs(env, owner, onCall(env, owner)); break
       case 'version-set': setVersion(env, c.id, c); break
       case 'version-back': {

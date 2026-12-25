@@ -17,7 +17,7 @@ type Entry = { at: number; why: Why; /** the one it grew from */ parent: string 
 export type Memory = { id: number; /** its created_at. An id alone is not enough: after going back, the same number is given again */ made: number }
 /** A memory that is being deleted for good, and what still has it: names of versions, BRAIN, OLD, JOURNAL and LOG. */
 export type Owed = Memory & { left: string[]; /** by these its wordings are found in what was made from its genes */ marks?: string[]; /** and by these in what was recorded */ words?: Words[] }
-export type Index = { /** the version it lives on from */ head: string | null; versions: Record<string, Entry>; forgotten: Owed[]; /** it is kept as this version is: see lock.ts */ locked?: { id: string; how: How; at: number } }
+export type Index = { /** the version it lives on from */ head: string | null; versions: Record<string, Entry>; forgotten: Owed[]; /** it is kept as this version is: see lock.ts */ locked?: { id: string; how: How; at: number; /** its home folder is kept with it: see home-keep.ts */ home?: true } }
 export type Version = { id: string; at: number; why: Why; parent: string | null; name: string | null; note: string | null; star: boolean; /** null: from before it had one */ body: Body | null
   /** what takes it away: so many newer nights, or a time; null when it stays for good */
   goes: { nights: number } | { at: number } | null }

@@ -20,6 +20,13 @@ test('one that lives freely has only its model fixed, and one that is kept whole
   // what no setting fixes is said all the same
   assert.equal(s.open.length, 3)
   assert.match(s.open[0]!, /model can answer the same question in other words/)
+  // its home can be kept too only when its whole mind is, on call; then other files are said to stay
+  assert.deepEqual([s.home, steady(free, 5).home, steady({ ...kept, lock: { ...kept.lock!, home: true } }, 5).home], [false, null, true])
+  assert.match(s.open[1]!, /^Files in its home/)
+  const withHome = steady({ ...kept, lock: { ...kept.lock!, home: true } }, 5)
+  assert.match(withHome.open[1]!, /outside its home folder/)
+  assert.match(withHome.parts[1]!.line, /the same files in its home folder/)
+  assert.notEqual(withHome.mark, s.mark)
   // every part that is not fixed says what would fix it, and where
   for (const p of steady(free, 5).parts) assert.equal(p.fixed, p.fix === undefined, p.key)
 })

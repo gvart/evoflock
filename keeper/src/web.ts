@@ -776,9 +776,9 @@ function makeSite(o: SiteOptions) {
     if (!o.timeZone && /^(Etc\/)?UTC$/.test(timeZone)) try { const z = readFileSync('/etc/timezone', 'utf8').trim(); if (valid(z)) return z } catch { /* then it is UTC */ }
     return timeZone
   }
-  function lockNow(): { how: string; at: number; version: string } | null {
+  function lockNow(): { how: string; at: number; version: string; home?: true } | null {
     if (!o.backupDir) return null
-    try { const l = readIndex(o.backupDir).locked; return l ? { how: l.how, at: l.at, version: l.id } : null } catch { return null } // readIndex said why
+    try { const l = readIndex(o.backupDir).locked; return l ? { how: l.how, at: l.at, version: l.id, ...(l.home ? { home: true as const } : {}) } : null } catch { return null } // readIndex said why
   }
   function onCallNow(): boolean {
     if (!o.creatureData) return false
@@ -1759,7 +1759,7 @@ function makeSite(o: SiteOptions) {
     if (c.do === 'restore' && typeof c.name === 'string') payload.name = c.name
     // which version or memory, never what is said of it
     if (c.do.startsWith('version-') || c.do === 'memory-forget') { if (typeof c.id === 'string' || typeof c.id === 'number') payload.id = c.id; if (result.version) payload.version = result.version; if (result.left?.length) payload.left = result.left; if (result.kin?.length) payload.kin = result.kin }
-    if (c.do === 'lock-set' && (c.how === null || c.how === 'self' || c.how === 'all')) payload.how = c.how
+    if (c.do === 'lock-set' && (c.how === null || c.how === 'self' || c.how === 'all')) { payload.how = c.how; if (typeof c.home === 'boolean') payload.home = c.home }
     if (c.do === 'evolution-rules' || c.do === 'body-take' || c.do === 'body-keep' || c.do === 'body-stay') for (const k of ['who', 'pace', 'at', 'on']) if (typeof c[k] === 'string' || typeof c[k] === 'number' || typeof c[k] === 'boolean') payload[k] = c[k]
     if (c.do === 'message' && typeof c.text === 'string') payload.length = c.text.length
     if (c.do === 'pause' && typeof c.until === 'number') payload.until = c.until
