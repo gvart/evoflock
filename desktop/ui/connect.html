@@ -13,9 +13,10 @@ main { min-height: 100%; display: grid; place-items: center; padding: 32px 20px;
 .start { display: grid; gap: 10px; justify-items: center; text-align: center; }
 .start .btn { width: min(360px, 100%); }
 .icon { width: 104px; height: 104px; justify-self: center; }
-#here .icon, #other .icon, #address-pane .icon { width: 76px; height: 76px; }
+#here .icon, #other .icon, #address-pane .icon, #add .icon, #place .icon { width: 76px; height: 76px; }
 .head { text-align: center; display: grid; gap: 8px; }
 .ways { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+.ways.one { grid-template-columns: 1fr; }
 .way { display: grid; gap: 6px; align-content: start; padding: 20px; border: 1px solid var(--edge); border-radius: 22px; background: var(--surface); text-align: left; }
 .way:hover { background: var(--raised); border-color: var(--acc); }
 .way svg { width: 26px; height: 26px; color: var(--acc); }
@@ -63,6 +64,26 @@ summary { cursor: pointer; color: var(--t3); font-size: 14px; }
     <div class="card" id="here-trouble" role="alert" hidden><h2 id="here-what"></h2><p id="here-words"></p><div class="row"><button class="btn main" id="here-get" hidden>Get Docker</button><button class="btn" id="here-again">Try again</button></div><details id="here-more"><summary>What it said</summary><pre id="here-log"></pre></details></div>
     <p class="foot"><button class="text-btn" id="here-docker" hidden>Use Docker instead</button></p>
     <p class="foot"><button class="text-btn" id="here-back">Choose another place</button></p>
+  </section>
+
+  <section class="pane" id="add" hidden>
+    <img class="icon" src="../assets/app.png" alt="">
+    <div class="head"><h1>Add an environment</h1><p class="serif">A place where agents of this house run. Each new agent asks which one it runs in.</p></div>
+    <div class="ways one">
+      <button class="way" id="add-here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 20h20"/></svg><b>This computer</b><span>In a small Linux that the app brings, away from your files. No Docker is needed. They sleep when this computer does.</span></button>
+      <button class="way" id="add-other"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.500h.01M7 16.500h.01"/></svg><b>Another computer</b><span>One with Linux that is always on: a PC, a server, a Raspberry Pi. The app puts Evoflock there.</span></button>
+    </div>
+    <p class="foot"><button class="text-btn" type="button" id="add-close">Close</button></p>
+  </section>
+
+  <section class="pane" id="place" hidden>
+    <img class="icon" src="../assets/app.png" alt="">
+    <div class="head"><h1 id="place-title"></h1><p class="serif" id="place-lead"></p></div>
+    <ol class="steps" id="place-steps"></ol>
+    <p class="line" id="place-line"></p>
+    <div class="card" id="place-trouble" role="alert" hidden><h2>That did not work</h2><p id="place-words"></p><div class="row"><button class="btn main" id="place-again">Try again</button></div><details id="place-more"><summary>What it said</summary><pre id="place-log"></pre></details></div>
+    <div class="row" id="place-done" hidden><button class="btn main" id="place-go">See your environments</button></div>
+    <p class="foot"><button class="text-btn" type="button" id="place-back">Back</button></p>
   </section>
 
   <form class="pane" id="other" hidden>

@@ -1,11 +1,11 @@
 /* The first start: one press begins on this computer; a house that is elsewhere, or another computer, are the other ways. The same page adds a computer to the open house (#join). */
 const why = location.hash.slice(1), joining = why === 'join'
-const PANES = ['first', 'here', 'other', 'address-pane']
+const PANES = ['first', 'here', 'other', 'address-pane', 'add', 'place']
 let touched = false, pane = '', s = null
 function show(name) {
   pane = name
   for (const p of PANES) $(p).hidden = p !== name
-  const first = { first: 'to-here', other: 'host', 'address-pane': why === 'gone' ? 'again' : 'address' }[name]
+  const first = { first: 'to-here', add: 'add-here', other: 'host', 'address-pane': why === 'gone' ? 'again' : 'address' }[name]
   if (first) $(first).focus()
 }
 const step = (list, all, now, done) => list.replaceChildren(...all.map(([key, words], i) => {
@@ -84,7 +84,40 @@ $('other').addEventListener('submit', async (e) => {
 })
 $('ask-yes').addEventListener('click', () => call('trust', true))
 $('ask-no').addEventListener('click', () => call('trust', false))
-$('other-back').addEventListener('click', () => (joining ? window.close() : show('first')))
+$('other-back').addEventListener('click', () => (!joining ? show('first') : canPlace() ? show('add') : window.close()))
+
+// ---- this computer as one more environment of a house that lives elsewhere
+const PLACE = [...LINUX.slice(0, 4), ['open', 'Join the house']]
+/** Whether this computer can be offered: it can run the small Linux, and the house is not on it already. */
+const canPlace = () => !!s?.place?.can && !s.home.open
+function drawPlace() {
+  const p = s.place
+  if (!p) return
+  const t = p.trouble, done = p.there && !p.working && !t, now = p.step === 'ready' ? 'open' : p.step
+  $('place-title').textContent = done ? 'This computer is in the house' : 'Adding this computer'
+  $('place-lead').textContent = done ? 'You can start an agent on it now. Its agents sleep when this computer does.' : t ? '' : 'Agents live here in a small Linux of their own, away from your files. The first time needs a large download.'
+  $('place-lead').hidden = !!t
+  $('place-steps').hidden = !!t || !(p.working || done)
+  if (p.working || done) step($('place-steps'), PLACE, now, done)
+  $('place-line').textContent = t || done ? '' : (p.line ?? '').replace(/^#\d+ (?:[\d.]+ )?/, '')
+  $('place-trouble').hidden = !t
+  $('place-words').textContent = t?.words ?? ''
+  $('place-more').hidden = !t?.log
+  $('place-log').textContent = t?.log ?? ''
+  $('place-done').hidden = !done
+  $('place-back').textContent = p.working ? 'Cancel' : done ? 'Add another' : 'Back'
+}
+const startPlace = () => {
+  show('place')
+  // what is wrong is in the state; a refusal before the work began is shown as one
+  call('placeHere').catch((err) => { if (!s.place?.trouble) { $('place-trouble').hidden = false; $('place-words').textContent = err.message; $('place-lead').hidden = true } })
+}
+$('add-here').addEventListener('click', () => (s.place?.there && !s.place.trouble ? show('place') : startPlace()))
+$('place-again').addEventListener('click', startPlace)
+$('add-other').addEventListener('click', () => show('other'))
+$('add-close').addEventListener('click', () => window.close())
+$('place-go').addEventListener('click', () => call('joined'))
+$('place-back').addEventListener('click', () => { if (s.place?.working) void call('placeCancel'); show('add') })
 
 // ---- an address
 const gone = why === 'gone'
@@ -122,7 +155,8 @@ follow((next) => {
   s = next
   if (!touched && s.origin) $('address').value = s.origin
   // it was closed and opened again while something was at work
-  if (!pane) show(joining || (s.other.working && s.other.mode === 'observatory') ? 'other' : why === 'here' || s.home.working ? 'here' : gone ? 'address-pane' : 'first')
+  if (!pane) show(joining && canPlace() && !s.other.working ? (s.place.working || s.place.there ? 'place' : 'add') : joining || (s.other.working && s.other.mode === 'observatory') ? 'other' : why === 'here' || s.home.working ? 'here' : gone ? 'address-pane' : 'first')
   drawHere()
   drawOther()
+  drawPlace()
 })
