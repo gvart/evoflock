@@ -200,6 +200,8 @@ jobs:
           APP: dist/mac/Evoflock.app/Contents/MacOS/Evoflock
           SHOTS: shots
           HOUSE: linux
+          # two of them run at the end, and GitHub loses a Mac that has nothing left for itself
+          EVOFLOCK_LINUX: small
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
