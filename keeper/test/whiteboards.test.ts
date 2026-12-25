@@ -166,3 +166,25 @@ test('each creature has a whiteboard of its own, and reads one in words', () => 
   assert.match(t, /\[2\] note \(yellow\): A tide clock at 90,230/)
   assert.match(t, /In no section:\n  \[3\] table "Days": Day \| What\n      1 \| Stairs\n      2 \| /)
 })
+
+test('what waits for the person is told with who waits, until it is answered or closed', () => {
+  const w = world(), b = w.all.create({ title: 'Plan', team: [1, 2] }, null).id
+  const s = w.all.put(b, w.me(1), { kind: 'section', title: 'Scenes' }), n = w.all.put(b, w.me(1), { kind: 'note', text: 'x' })
+  assert.deepEqual(w.all.waits(), [])
+  w.all.ready(b, w.me(1), s.id, 'two ideas')
+  w.now.t += MIN
+  const t = w.all.comment(b, w.me(1), { item: n.id, text: 'I am here' })
+  w.all.comment(b, w.me(2), { thread: t.id, text: 'Rain or snow?', asks: true })
+  w.all.comment(b, w.me(1), { thread: t.id, text: 'Good question.' })
+  assert.deepEqual(w.all.waits(), [
+    { board: b, title: 'Plan', item: n.id, thread: t.id, creature: 2, at: T0 + MIN, text: 'Rain or snow?', note: null },
+    { board: b, title: 'Plan', item: s.id, thread: null, creature: 1, at: T0, text: 'Scenes', note: 'two ideas' },
+  ])
+  // somebody else lives in its place now
+  w.who.set(1, { name: 'Bram', life: 2 })
+  assert.deepEqual(w.all.waits().map((x) => x.creature), [2, null])
+  w.all.comment(b, null, { thread: t.id, text: 'Snow' })
+  assert.deepEqual(w.all.waits().map((x) => x.text), ['Scenes'])
+  w.all.change(b, { closed: true })
+  assert.deepEqual(w.all.waits(), [])
+})

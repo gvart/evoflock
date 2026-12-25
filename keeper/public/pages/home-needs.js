@@ -1,4 +1,4 @@
-// What needs you, one thing after the other, and how each is answered where it stands. Home, Everyone, Morning and any other
+// What needs you, one thing after the other, and how each is answered where it stands. Home, Agents, the Inbox and any other
 // page with a yes or no use this, so a question looks and works the same everywhere:
 //
 //   import { answerButtons, itemsOf } from './home-needs.js'
@@ -17,12 +17,12 @@ import { dialog, did, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
 /** In the order of urgency, as the server has them. */
-export const KINDS = [['failed', 'Failed', 'Failed', 'danger'], ['odd', 'Looks odd', 'Odd', 'warn'], ['asks', 'Your answer', 'Asks you', 'warn'], ['spends', 'Spends a lot', 'Spends', 'warn'], ['wrote', 'Wrote to you', 'Wrote', 'acc']]
+const KINDS = [['failed', 'Failed', 'Failed', 'danger'], ['odd', 'Looks odd', 'Odd', 'warn'], ['asks', 'Your answer', 'Asks you', 'warn'], ['spends', 'Spends a lot', 'Spends', 'warn'], ['wrote', 'Wrote to you', 'Wrote', 'acc']]
 const word = Object.fromEntries(KINDS.map(([k, , short, tone]) => [k, { short, tone }]))
 
 const item = (kind, who, more) => ({ kind, short: word[kind].short, tone: word[kind].tone, id: who.id ?? null, name: who.name ?? (who.id != null ? nameOf(byId(who.id) ?? { id: who.id }) : 'Someone who is gone'), wait: null, reason: null, why: null, ...more })
 /** Whose it is; a project whose team is gone, or a step of yours in it, goes by the name of the project. */
-export const waitItem = (w, who) => item('asks', who.id == null && w.project ? { ...who, name: w.project.name } : who, { key: `w${w.id}`, wait: w, text: w.text, why: w.why ?? null, at: w.at })
+export const waitItem = (w, who) => item('asks', who.id == null && (w.project || w.whiteboard) ? { ...who, name: w.project?.name ?? w.whiteboard.title } : who, { key: `w${w.id}`, wait: w, text: w.text, why: w.why ?? null, at: w.at })
 /** A row of `creatures` has reasons; one of `others` is itself something that waits, of somebody who has no row. */
 export function itemsOf(row) {
   if (!row.reasons) return [waitItem(row, row.creature ?? {})]
@@ -31,7 +31,7 @@ export function itemsOf(row) {
 /** Each creature, or what waits without one, as {key, id, name, spent, items, seenAt}. */
 export const rowsOf = (needs) => [...(needs?.creatures ?? []).map((r) => ({ key: `c${r.id}`, id: r.id, name: r.name ?? nameOf(byId(r.id) ?? { id: r.id }), spent: r.spent, items: itemsOf(r), seenAt: r.seenAt ?? null })), ...(needs?.others ?? []).map((w) => { const [i] = itemsOf(w); return { key: `o${w.id}`, id: i.id, name: i.name, spent: null, items: [i], seenAt: null } })]
 
-const ASKED = { calls: 'questions about connections', asks: 'questions of helpers', training: 'results of training', projects: 'projects', jobs: 'jobs' }
+const ASKED = { calls: 'questions about connections', asks: 'questions of helpers', training: 'results of training', projects: 'projects', jobs: 'jobs', whiteboards: 'whiteboards' }
 /** Of whom or what nobody knows now, as one sentence; '' when everything was looked at. */
 export function unseenLine(needs) {
   const l = needs?.unseen ?? []
@@ -45,8 +45,10 @@ export const needsHead = (needs) => (!needs ? 'Everyone' : needs.count === 1 ? '
 // ---- answering
 const busy = new Set()
 const taken = (needs) => { if (needs) house.needs = needs; void refresh() }
+/** Whether an answer to it is on its way. */
+export const answering = (it) => busy.has(it.key)
 /** Sends an answer. Resolves true when it was taken. */
-async function answer(cx, it, body, words, o) {
+export async function answer(cx, it, body, words, o) {
   if (busy.has(it.key)) return false
   busy.add(it.key); cx.draw()
   try {
@@ -75,7 +77,7 @@ export async function many(steps, words) {
 // ---- all of it, before a yes
 const TASK = (t) => html`<li><b>${t.right ? 'Right' : t.right === false ? 'Wrong' : 'Not marked'}</b><span>${t.ask}</span>${t.said ? html`<span class="sf">“${t.said}”</span>` : ''}${t.why ? html`<span class="sm">${t.why}</span>` : ''}</li>`
 const files = (l) => (l?.length ? html`<p class="tg">${l.map((f) => html`<a class="tx" href=${fileUrl(f.id)} target="_blank" rel="noopener">${icon('file', 18)}${f.name}</a>`)}</p>` : '')
-async function wholeOf(it) {
+export async function wholeOf(it) {
   const w = it.wait
   if (w.call) {
     const c = w.call
@@ -104,7 +106,8 @@ async function wholeOf(it) {
   }
   return null
 }
-const wants = (it) => !!it.wait.call || ['project', 'training', 'body'].includes(it.wait.from)
+/** Whether there is more to it than its sentence. */
+export const wants = (it) => !!it.wait?.call || ['project', 'training', 'body'].includes(it.wait?.from)
 const NOES = { training: 'Throw it away', body: 'Not this one' }, YESES = { training: 'Keep them', body: 'Yes, let it' }
 /** Shows all of a question and takes the answer. */
 async function look(cx, it, o) {
@@ -131,14 +134,25 @@ async function words(cx, it, o) {
 }
 
 /** Where it is seen to when it can't be answered in place. */
-const whereOf = (cx, w) => (w.job ? cx.href('jobs', { sub: w.job.id }) : w.project ? cx.href('projects', { sub: w.project.id }) : cx.href('roles', { sub: 'log' }))
+export const whereOf = (cx, w) => (w.whiteboard ? cx.href('whiteboards', { sub: [w.whiteboard.id, ...(w.whiteboard.item === null ? [] : ['t', w.whiteboard.item])] }) : w.job ? cx.href('jobs', { sub: w.job.id }) : w.project ? cx.href('projects', { sub: w.project.id }) : cx.href('roles', { sub: 'log' }))
 const b = (it, text, fn, cls = '', off = false) => html`<button type="button" class=${`btn${cls}`} ?disabled=${off || busy.has(it.key)} aria-label=${`${text}, ${it.name}`} onclick=${fn}>${text}</button>`
 const a = (it, text, to) => html`<a class="btn" href=${to} aria-label=${`${text}, ${it.name}`}>${text}</a>`
+/** Does something with the one it is about, such as a pause. */
+export async function act(cx, it, body, text, o = {}) {
+  if (busy.has(it.key)) return
+  busy.add(it.key); cx.draw()
+  const d = await many([{ creature: it.id, ...body }], text)
+  busy.delete(it.key)
+  if (d?.good.length) o.done?.(`${text}: ${it.name}.`, it)
+  cx.draw()
+}
 /** The buttons of one thing. o.done(words, item): told instead of the short message at the bottom. o.pri: the first one stands out. */
 export function answerButtons(cx, it, o = {}) {
   const w = it.wait, r = it.reason, first = o.pri ? ' pri' : ''
-  const step = async (body, text) => { busy.add(it.key); cx.draw(); const d = await many([{ creature: it.id, ...body }], text); busy.delete(it.key); if (d?.good.length) o.done?.(`${text}: ${it.name}.`, it); cx.draw() }
+  const step = (body, text) => act(cx, it, body, text, o)
   if (w) {
+    // what is ready is looked at on the whiteboard, and answered there or in the Inbox
+    if (w.from === 'whiteboard' && w.answer === 'yes') return html`${b(it, 'Looks good', () => answer(cx, it, { yes: true }, `You told ${it.name} that it looks good.`, o), first)}${a(it, 'Open the whiteboard', whereOf(cx, w))}`
     if (w.answer === 'words') return b(it, 'Answer', () => words(cx, it, o), first)
     if (w.answer === 'done') return b(it, 'It’s done', () => words(cx, it, o), first)
     if (w.answer === 'look') return a(it, 'Look', whereOf(cx, w))

@@ -1,4 +1,6 @@
-import { expect, test } from '@playwright/test'
+import { join } from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+import { Whiteboards } from '../src/whiteboards.ts'
 import { demo, type Demo } from './fixtures/demo.ts'
 import { change, enter, fits, NEEDS, unreadable } from './fixtures/new-house.ts'
 
@@ -6,67 +8,96 @@ let house: Demo
 test.beforeAll(async () => { house = await demo() })
 test.afterAll(async () => { await house.close() })
 
-test('each thing that waits has its own line and button; the filter shows one kind', async ({ page }) => {
+const list = (page: Page) => page.getByRole('list', { name: 'What waits' })
+const chosen = (page: Page) => page.getByRole('region', { name: 'What is chosen' })
+const row = (page: Page, words: string) => list(page).getByRole('button').filter({ hasText: words })
+
+test('everything that waits is one list; what is chosen stands beside it; a kind shows only that', async ({ page }) => {
   await change(page, '/needs', NEEDS)
   const wrong = await enter(page, house.base, '#/inbox', { size: 'lab' })
-  await expect(page.getByRole('heading', { name: '3 of 3 need you' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Sign in again, Moss' })).toHaveAttribute('href', '#/models')
-  await expect(page.getByRole('link', { name: 'Look, Alba' })).toHaveAttribute('href', '#/c/1/said')
-  await expect(page.getByRole('button', { name: 'It’s done, A bird house' })).toBeVisible()
-  await page.getByRole('link', { name: /^Your answer/ }).click()
-  await expect(page).toHaveURL(/#\/inbox\/asks$/)
-  await expect(page.getByRole('button', { name: 'Yes, Moss' })).toBeVisible()
-  await expect(page.getByText('A port stayed open')).toBeHidden()
+  await expect(page.getByRole('heading', { name: '3 need you', level: 1 })).toBeVisible()
+  await expect(list(page).getByRole('button')).toHaveCount(6)
+  // the most urgent is open
+  await expect(chosen(page).getByRole('link', { name: 'Sign in again' })).toHaveAttribute('href', '#/models')
+  await row(page, 'A port stayed open').click()
+  await expect(chosen(page).getByRole('link', { name: 'See what it did' })).toHaveAttribute('href', '#/c/1/said')
+  await page.getByRole('navigation', { name: 'What to show' }).getByRole('link', { name: 'Questions 2' }).click()
+  await expect(page).toHaveURL(/#\/inbox\/questions$/)
+  await expect(list(page).getByRole('button')).toHaveCount(2)
+  await expect(chosen(page).getByRole('heading', { name: 'A lamp or a book?' })).toBeVisible()
+  // addresses of before
+  await page.goto(`${house.base}/#/inbox/asks`)
+  await expect(list(page).getByRole('button')).toHaveCount(6)
+  await page.goto(`${house.base}/#/inbox/failed`)
+  await expect(page.getByRole('link', { name: 'Went wrong 2' })).toHaveAttribute('aria-current', 'true')
   expect(wrong).toEqual([])
 })
 
-test('a yes goes to the server once, and the numbers fall with its answer', async ({ page }) => {
+test('a yes goes to the server once, also with a double click, and the next one opens', async ({ page }) => {
   let needs: any = NEEDS()
   const sent: unknown[] = []
   await change(page, '/needs', () => needs)
-  await page.route('**/api/needs/p7', async (r) => { sent.push(r.request().postDataJSON()); needs = NEEDS(); needs.creatures = needs.creatures.slice(1); needs.count = 2; await r.fulfill({ json: { ok: true, needs } }) })
+  await page.route('**/api/needs/p7', async (r) => { sent.push(r.request().postDataJSON()); needs = NEEDS(); needs.creatures[0].reasons[1].waits.shift(); await r.fulfill({ json: { ok: true, needs } }) })
+  await page.route('**/api/needs/j9', async (r) => { sent.push('the next one'); await r.fulfill({ json: { ok: true, needs } }) })
   await enter(page, house.base, '#/inbox', { size: 'lab' })
-  await page.getByRole('button', { name: 'Yes, Moss' }).click()
-  await expect(page.getByRole('heading', { name: '2 of 3 need you' })).toBeVisible()
+  await row(page, 'May I pause Pip').click()
+  await expect(chosen(page).getByText('It spent a lot today.')).toBeVisible()
+  await chosen(page).getByLabel('Add a word').fill('Until eight')
+  await chosen(page).getByRole('button', { name: 'Yes', exact: true }).dblclick()
   await expect(page.getByRole('status').getByText('You said yes to Moss.')).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Done just now' })).toBeVisible()
-  expect(sent).toEqual([{ yes: true }])
+  await expect(chosen(page).getByRole('heading', { name: 'A lamp or a book?' })).toBeVisible()
+  await expect(chosen(page).getByRole('textbox')).toHaveValue('')
+  await expect(list(page).getByRole('button')).toHaveCount(5)
+  expect(sent).toEqual([{ yes: true, why: 'Until eight' }])
 })
 
-test('a question is answered with one of its choices or in your own words; a refusal is said and changes nothing', async ({ page }) => {
+test('a question is answered with a choice or in your own words; a refusal is said and keeps what you wrote', async ({ page }) => {
   const sent: unknown[] = []
   await change(page, '/needs', NEEDS)
   await page.route('**/api/needs/j9', async (r) => { sent.push(r.request().postDataJSON()); await r.fulfill({ status: 409, json: { ok: false, error: 'It was answered already.', needs: NEEDS() } }) })
   await enter(page, house.base, '#/inbox', { size: 'lab' })
-  await page.locator('li').filter({ hasText: 'A lamp or a book?' }).getByRole('button', { name: 'Answer, Moss' }).click()
-  const box = page.getByRole('dialog')
-  await expect(box.getByRole('button', { name: 'A lamp' })).toBeVisible()
-  await expect(box.getByRole('button', { name: 'Send the answer' })).toBeDisabled()
-  await box.getByRole('textbox').fill('A book, please')
-  await box.getByRole('button', { name: 'Send the answer' }).click()
+  await row(page, 'A lamp or a book?').click()
+  await expect(chosen(page).getByRole('button', { name: 'A lamp' })).toBeVisible()
+  await chosen(page).getByRole('button', { name: 'Send' }).click()
+  await expect(chosen(page).getByRole('alert')).toHaveText('Write your answer first.')
+  await chosen(page).getByRole('textbox').fill('A book, please')
+  await page.keyboard.press('Enter')
   await expect(page.getByRole('alert').getByText('It was answered already.')).toBeVisible()
-  await expect(page.getByRole('heading', { name: '3 of 3 need you' })).toBeVisible()
+  await expect(chosen(page).getByRole('textbox')).toHaveValue('A book, please')
   expect(sent).toEqual([{ text: 'A book, please' }])
 })
 
-test('what one wrote can be put aside; from a host that knows no such thing it can only be answered', async ({ page }) => {
+test('when the chosen one is answered elsewhere, nothing else takes its place under the hand', async ({ page }) => {
   let needs: any = NEEDS()
-  const sent: unknown[] = []
   await change(page, '/needs', () => needs)
-  await page.route('**/api/needs/w3-7', async (r) => { sent.push(r.request().postDataJSON()); needs = NEEDS(); needs.creatures = needs.creatures.slice(0, 2); needs.count = 2; await r.fulfill({ json: { ok: true, needs } }) })
   await enter(page, house.base, '#/inbox', { size: 'lab' })
-  await expect(page.getByRole('button', { name: 'Answer, Pip' })).toBeVisible()
-  await page.getByRole('button', { name: 'Put aside, Pip' }).click()
-  await expect(page.getByText('You put aside what Pip wrote.').first()).toBeVisible()
-  await expect(page.getByRole('heading', { name: '2 of 3 need you' })).toBeVisible()
-  expect(sent).toEqual([{ aside: true }])
-  needs = NEEDS(); delete needs.creatures[2].reasons[0].id
-  await page.reload()
-  await expect(page.getByRole('button', { name: 'Answer, Pip' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Put aside, Pip' })).toHaveCount(0)
+  await row(page, 'May I pause Pip').click()
+  needs = NEEDS(); needs.creatures[0].reasons[1].waits.shift()
+  await expect(chosen(page).getByRole('heading', { name: 'This was seen to already' })).toBeVisible({ timeout: 9000 })
+  await chosen(page).getByRole('button', { name: 'Show the next one' }).click()
+  await expect(chosen(page).getByRole('link', { name: 'Sign in again' })).toBeVisible()
 })
 
-test('something real: a step of yours in a project is handed in from here', async ({ page }) => {
+test('what one wrote is answered here or put aside', async ({ page }) => {
+  let needs: any = NEEDS()
+  const sent: unknown[] = [], said: unknown[] = []
+  await change(page, '/needs', () => needs)
+  await page.route('**/api/needs/w3-7', async (r) => { sent.push(r.request().postDataJSON()); needs = NEEDS(); needs.creatures = needs.creatures.slice(0, 2); needs.count = 2; await r.fulfill({ json: { ok: true, needs } }) })
+  await page.route('**/api/chat/rooms/*/messages', async (r) => { if (r.request().method() !== 'POST') return r.fallback(); said.push(r.request().postDataJSON()); await r.fallback() })
+  await enter(page, house.base, '#/inbox/questions', { size: 'lab' })
+  await row(page, 'May I ask you something later?').click()
+  await chosen(page).getByLabel('Write to Pip').fill('Yes, go on')
+  await chosen(page).getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByRole('status').getByText('Pip has your answer.')).toBeVisible()
+  expect(said).toMatchObject([{ text: 'Yes, go on' }])
+  await row(page, 'May I ask you something later?').click()
+  await chosen(page).getByRole('button', { name: 'Put aside' }).click()
+  await expect(page.getByText('You put aside what Pip wrote.').first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: '2 need you', level: 1 })).toBeVisible()
+  expect(sent).toEqual([{ aside: true }])
+})
+
+test('something real: a step of yours is handed in, and a plan is read before a yes', async ({ page }) => {
   await enter(page, house.base, '#/inbox', { size: 'lab' })
   const made = await page.evaluate(async () => {
     const post = (p: string, b: object) => fetch(`/api${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json())
@@ -75,36 +106,70 @@ test('something real: a step of yours in a project is handed in from here', asyn
   })
   expect(made?.ok ?? made, JSON.stringify(made)).toBeTruthy()
   await page.reload()
-  await page.locator('#page h1').waitFor()
-  await page.locator('li').filter({ hasText: 'Buy the wood' }).getByRole('button', { name: /^It’s done/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'It’s done' }).click()
-  await expect(page.locator('.mli').first().getByText('Buy the wood')).toBeHidden()
-  await expect(page.getByRole('heading', { name: 'Done just now' })).toBeVisible()
+  await row(page, 'Buy the wood').click()
+  await expect(chosen(page).getByRole('link', { name: 'Open the project' })).toBeVisible()
+  await chosen(page).getByRole('button', { name: 'It’s done' }).click()
+  await expect(page.getByText('Marked as done.').first()).toBeVisible()
+  await expect(row(page, 'Buy the wood')).toHaveCount(0)
 })
 
-test('ticked ones are paused together, with Undo', async ({ page }) => {
-  await change(page, '/needs', NEEDS)
+test('something real: what is ready on a whiteboard, put off until tomorrow, had back and answered', async ({ page }) => {
+  const names: Record<number, string> = { 1: 'Alba', 2: 'Moss' }, me = { creature: 2, life: 1 }
+  const w = new Whiteboards(join(house.keeperData, 'board', 'whiteboards.db'), Date.now, { ids: () => [1, 2], name: (id) => names[id] ?? null, life: (id) => (names[id] ? { id: 1, bornAt: 0, alone: false } : undefined) })
+  const id = w.create({ title: 'Release plan', team: [1, 2] }, null).id, s = w.put(id, me, { kind: 'section', title: 'Ideas' })
+  w.ready(id, me, s.id, 'Ship the small one first?')
+  await enter(page, house.base, '#/inbox/look', { size: 'lab' })
+  await row(page, '“Ideas” is ready for you.').click()
+  await expect(chosen(page).getByText('Whiteboard: Release plan')).toBeVisible()
+  await expect(chosen(page).getByRole('link', { name: 'Open the whiteboard' })).toHaveAttribute('href', `#/whiteboards/${id}/t/${s.id}`)
+  await chosen(page).getByRole('button', { name: 'Not now, ask me tomorrow' }).click()
+  await expect(row(page, '“Ideas” is ready')).toHaveCount(0)
+  await expect(page.getByText('One thing waits for later.')).toBeVisible()
+  await page.getByRole('button', { name: 'Bring it back' }).click()
+  await row(page, '“Ideas” is ready for you.').click()
+  // what should change has to be said
+  await chosen(page).getByRole('button', { name: 'Ask for changes' }).click()
+  await expect(chosen(page).getByRole('alert')).toHaveText('Say what should change, so that it can do better.')
+  await chosen(page).getByRole('textbox').fill('Ask two customers first')
+  await chosen(page).getByRole('button', { name: 'Ask for changes' }).click()
+  await expect(page.getByText('Moss was told what should change.').first()).toBeVisible()
+  expect(w.waits()).toEqual([])
+  w.close()
+})
+
+test('the phone tells of it at two hours, or at once', async ({ page }) => {
+  let at: object | null = null
+  const sent: any[] = []
+  await page.route('**/api/telegram', async (r) => { if (r.request().method() === 'PATCH') { const b = r.request().postDataJSON(); sent.push(b); at = b.at } await r.fulfill({ json: { ok: true, bot: { name: 'x', username: 'x' }, person: { name: 'Vera', username: null, since: 1 }, jobs: true, at, trouble: null, code: null } }) })
   await enter(page, house.base, '#/inbox', { size: 'lab' })
-  await page.getByLabel('Tick Alba').check()
-  await page.getByLabel('Tick Pip').check()
-  await expect(page.getByText('2 ticked')).toBeVisible()
-  await page.getByRole('button', { name: 'Pause', exact: true }).click()
-  await expect(page.locator('.cxt')).toContainText('2 of them')
-  await page.getByRole('button', { name: 'Undo' }).click()
-  await expect(page.getByText('Taken back.')).toBeVisible()
+  await page.getByRole('button', { name: 'Tell me at 8:00 and 18:00' }).click()
+  await page.getByRole('button', { name: 'Your phone tells you at 8:00 and 18:00' }).click()
+  await expect(page.getByRole('button', { name: 'Tell me at 8:00 and 18:00' })).toBeVisible()
+  expect(sent.map((b) => b.at && b.at.times)).toEqual([['08:00', '18:00'], null])
 })
 
-test('nobody is called fine while something could not be looked at', async ({ page }) => {
-  await change(page, '/needs', () => ({ ...NEEDS(), creatures: [], others: [], count: 0, unseen: [{ what: 'jobs', why: 'unreadable' }] }))
+test('nobody is called fine while something could not be looked at; with nothing at all it says so', async ({ page }) => {
+  let unseen: object[] = [{ what: 'jobs', why: 'unreadable' }]
+  await change(page, '/needs', () => ({ ...NEEDS(), creatures: [], others: [], count: 0, unseen }))
   await enter(page, house.base, '#/inbox', { size: 'lab' })
   await expect(page.getByRole('heading', { name: 'Nobody asked for you' }).first()).toBeVisible()
   await expect(page.getByText('Can’t be asked just now: jobs').first()).toBeVisible()
-  await expect(page.getByText(/are fine/)).toHaveCount(0)
+  await expect(page.getByText(/without you|get on with/)).toHaveCount(0)
+  unseen = []
+  await expect(page.getByRole('heading', { name: 'Nothing needs you' })).toBeVisible({ timeout: 9000 })
+})
+
+test('on a phone the chosen one stands first, and the others come after it', async ({ page }) => {
+  await change(page, '/needs', NEEDS)
+  await enter(page, house.base, '#/inbox', { size: 'lab', width: 320, height: 640 })
+  await expect(list(page).getByRole('button')).toHaveCount(5)
+  await row(page, 'A lamp or a book?').click()
+  await expect(chosen(page).getByRole('heading', { name: 'A lamp or a book?' })).toBeInViewport()
+  await expect(row(page, 'A lamp or a book?')).toHaveCount(0)
 })
 
 for (const theme of ['dark', 'light']) test(`it fits every width and can be read, ${theme}`, async ({ page }) => {
   await change(page, '/needs', NEEDS)
   await enter(page, house.base, '#/inbox', { size: 'lab', theme })
-  expect(await unreadable(page)).toEqual([])
-  await fits(page)
+  for (const words of ['It is signed out', 'May I pause Pip', 'A lamp or a book?', 'May I ask you something']) { await page.setViewportSize({ width: 1440, height: 900 }); if (await row(page, words).count()) await row(page, words).click(); expect(await unreadable(page)).toEqual([]); await fits(page) }
 })

@@ -2,6 +2,7 @@ import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { callIt, type JobView } from './jobs.ts'
+import { DAYS, isZone, nextTime } from './job-times.ts'
 import type { Needs, Reason, Shown } from './needs.ts'
 import type { ProjectView } from './projects.ts'
 import { readSealed, writePlain, writeSealed, type Place } from './seal.ts'
@@ -25,12 +26,14 @@ type About = { creature?: Id; /** where words to it go; closed with its life */ 
 type Told = { key: string; message: number | null; open: boolean; about: About; /** the last of its words that was passed on */ word?: number }
 /** Something typed that waits for a press. */
 type Draft = { id: string; text: string; at: number; about?: About }
-type State = { v: 1; offset: number; person: Person | null; jobs: boolean; told: Told[]; drafts: Draft[] }
+type State = { v: 1; offset: number; person: Person | null; jobs: boolean; /** null: at once */ at?: Times | null; /** when it last told, with times set */ last?: number; told: Told[]; drafts: Draft[] }
+/** The hours of the day at which it tells all that is new, HH:MM. */
+type Times = { times: string[]; zone: string }
 type Kept = { key: string; bot: { id: number; name: string; username: string } }
 export type TelegramView = {
   bot: { name: string; username: string } | null; person: Omit<Person, 'id'> | null
   /** what connects a person, until then */ code: { code: string; link: string; until: number } | null
-  /** also tells of jobs that are done */ jobs: boolean; trouble: string | null
+  /** also tells of jobs that are done */ jobs: boolean; /** tells only at these hours; null: at once */ at: Times | null; trouble: string | null
 }
 /** One thing to tell. Made only when it is sent: some of it has to be asked for. */
 type Item = { key: string; about: About; make(): Promise<{ say: Say; word?: number }> }
@@ -54,7 +57,7 @@ const good = (r: { status: number; body: any }) => r.status === 200 && r.body?.o
 /** A button's word has to fit in 64 bytes. */
 const fits = (data: string) => Buffer.byteLength(data) <= 64
 /** Whether it may still wait, as nobody could look: by the kind of its id (web-needs.ts), or by whose it is. */
-const KIND_OF = { calls: /^n:c/, asks: /^n:[rc]/, training: /^n:t/, projects: /^n:[pqm]/, jobs: /^n:j/ }
+const KIND_OF = { calls: /^n:c/, asks: /^n:[rc]/, training: /^n:t/, projects: /^n:[pqm]/, jobs: /^n:j/, whiteboards: /^n:[sv]/ }
 const hidden = (u: Needs['unseen'][number], t: Told): boolean => (u.what ? KIND_OF[u.what].test(t.key) : u.id !== undefined ? String(u.id) === String(t.about.creature) : u.host !== undefined && String(t.about.creature).startsWith(`${u.host}:`))
 const usd = (n: number) => `$${n.toFixed(2)}`
 
@@ -90,7 +93,7 @@ export class Telegram {
   // ---- for the page
   view(): TelegramView {
     const b = this.kept?.bot, p = this.state.person, c = this.codeNow()
-    return { bot: b ? { name: b.name, username: b.username } : null, person: p && { name: p.name, username: p.username, since: p.since }, jobs: this.state.jobs, trouble: this.deaf ?? this.mute,
+    return { bot: b ? { name: b.name, username: b.username } : null, person: p && { name: p.name, username: p.username, since: p.since }, jobs: this.state.jobs, at: this.state.at ?? null, trouble: this.deaf ?? this.mute,
       code: b && c ? { code: `${c.code.slice(0, 4)}-${c.code.slice(4)}`, link: `https://t.me/${b.username}?start=${c.code}`, until: c.until } : null }
   }
   private codeNow() { if (this.code && this.code.until <= Date.now()) this.code = null; return this.code }
@@ -123,8 +126,16 @@ export class Telegram {
     this.start()
   }
   set(v: Record<string, unknown>): void {
-    if (Object.keys(v).join() !== 'jobs' || typeof v.jobs !== 'boolean') throw new Refusal('jobs must be true or false')
-    this.state.jobs = v.jobs
+    const what = Object.keys(v).join()
+    if (what === 'at') {
+      const at = v.at as Partial<Times> | null
+      if (at !== null && (typeof at !== 'object' || !Array.isArray(at.times) || !at.times.length || at.times.length > 6 || !at.times.every((t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)) || !isZone(at.zone))) throw new Refusal('at is null, or {times, zone} with up to six times like 08:00')
+      this.state.at = at && { times: [...new Set(at.times)].sort() as string[], zone: at.zone! }
+      this.state.last = Date.now()
+    } else {
+      if (what !== 'jobs' || typeof v.jobs !== 'boolean') throw new Refusal('jobs must be true or false')
+      this.state.jobs = v.jobs
+    }
     this.save()
   }
   async test(): Promise<void> {
@@ -224,30 +235,33 @@ export class Telegram {
     return r.status === 200 ? (r.body.jobs as JobView[]).filter((j) => j.run?.state === 'ready') : []
   }
   /** `open`: the keys of all that still waits, also of what is not to be told. */
-  private async itemsNow(): Promise<{ items: Item[]; open: Set<string>; unseen: Needs['unseen'] }> {
+  private async itemsNow(): Promise<{ items: Item[]; open: Set<string>; unseen: Needs['unseen']; later: Set<string> }> {
     const [n, done] = await Promise.all([this.needs(), this.doneJobs()])
     const items = [
       ...n.creatures.flatMap((r) => r.reasons.flatMap((x) => (x.kind === 'asks' ? (x.waits ?? []).map((w) => this.ofWait(w, r.id, r.name)) : [this.ofReason(x, r.id, r.name)]))),
-      ...n.others.map((w) => this.ofWait(w, w.creature?.id, w.creature?.name ?? w.project?.name ?? 'Someone who is gone')),
+      ...n.others.map((w) => this.ofWait(w, w.creature?.id, w.creature?.name ?? w.project?.name ?? w.whiteboard?.title ?? 'Someone who is gone')),
       // a result that was seen on a page is no news
       ...done.filter((j) => this.state.jobs && j.run!.fresh).map((j) => this.ofJob(j)),
     ]
-    return { items, open: new Set([...items, ...done.map((j) => this.ofJob(j))].map((i) => i.key)), unseen: n.unseen }
+    return { items, open: new Set([...items, ...done.map((j) => this.ofJob(j))].map((i) => i.key)), unseen: n.unseen, later: new Set((n.later ?? []).map((l) => `n:${l.id}`)) }
   }
   /** One look: tells what is new, and takes the buttons from what was seen to elsewhere. */
   private async pass(signal: AbortSignal): Promise<void> {
     const p = this.state.person
     if (!p) return
-    const { items, open, unseen } = await this.itemsNow()
+    const { items, open, unseen, later } = await this.itemsNow()
     if (signal.aborted) return
     for (const t of this.state.told.filter((x) => x.open && !open.has(x.key) && !unseen.some((u) => hidden(u, x)))) {
       t.open = false
-      // a trouble that comes back is told again
-      if (t.key.startsWith('r:')) t.key = ''
+      // a trouble that comes back is told again, and what was put off when its time has come
+      if (t.key.startsWith('r:') || later.has(t.key)) t.key = ''
       if (t.message !== null) await this.bot!.bare(p.id, t.message).catch(() => {})
     }
     const fresh = items.filter((i) => !this.state.told.some((t) => t.key === i.key))
-    if (!fresh.length) return this.save()
+    const { at, last = 0 } = this.state, due = !at || at.times.some((time) => nextTime({ days: [...DAYS], time, zone: at.zone }, last) <= Date.now())
+    // an hour at which there was nothing to tell is over too
+    if (!fresh.length) { if (due) this.state.last = Date.now(); return this.save() }
+    if (!due) return this.save()
     const me = await this.o.call('GET', '/chat/me')
     // told when the quiet hours are over
     if (me.status === 200 && me.body.quiet) return this.save()
@@ -257,8 +271,9 @@ export class Telegram {
     if (more.length && some) {
       await this.bot!.say(p.id, { text: `And ${more.length} more. /needs shows what needs you.` })
       this.count(more)
-      this.save()
     }
+    this.state.last = Date.now()
+    this.save()
   }
   /** They are not told one by one. */
   private count(items: Item[]): void { for (const i of items) this.state.told.push({ key: i.key, message: null, open: true, about: i.about }) }
@@ -309,12 +324,12 @@ export class Telegram {
   private ofWait(w: Shown, id: Id | undefined, name: string | null): Item {
     const who = name ?? (id === undefined ? 'Evoflock' : `Number ${id}`), about: About = { ...(id === undefined ? {} : { creature: id }), need: w.id, how: w.answer }
     return { key: `n:${w.id}`, about, make: async () => {
-      const head = `${who}${w.project && w.project.name !== who ? `, project “${w.project.name}”` : w.job ? `, job “${w.job.name}”` : ''}\n\n${w.text}${w.why ? `\n\nWhy: ${w.why}` : ''}`
+      const head = `${who}${w.project && w.project.name !== who ? `, project “${w.project.name}”` : w.job ? `, job “${w.job.name}”` : w.whiteboard && w.whiteboard.title !== who ? `, whiteboard “${w.whiteboard.title}”` : ''}\n\n${w.text}${w.why ? `\n\nWhy: ${w.why}` : ''}`
       if (w.answer === 'look') return { say: { text: cut(`${head}\n\nSee to it in Evoflock.`, MAX_SAY) } }
       if (w.answer === 'words') return { say: { text: `${cut(head, MAX_SAY - 100)}\n\n${w.options.length ? 'Press one, or reply to this message in your own words.' : 'Reply to this message with your answer.'}`, buttons: rows(w.options.flatMap((x, i) => (fits(`o${i}:${w.id}`) ? [button(x, `o${i}:${w.id}`)] : [])), 1) } }
       if (w.answer === 'done') return { say: { text: `${cut(head, MAX_SAY - 100)}\n\nReply to this message if there is something to say about it.`, buttons: [[button('It’s done', `d:${w.id}`)]] } }
       const { text, all } = await this.wholeOf(w), said = [head, text].filter(Boolean).join('\n\n'), whole = all && said.length <= MAX_SAY - 100
-      const may = whole && !w.onlyNo, [yes, no] = w.from === 'training' ? ['Keep them', 'Throw it away'] : ['Yes', 'No']
+      const may = whole && !w.onlyNo, [yes, no] = w.from === 'training' ? ['Keep them', 'Throw it away'] : w.from === 'whiteboard' ? ['Looks good', 'Ask for changes'] : ['Yes', 'No']
       return { say: { text: `${cut(said, MAX_SAY - 100)}${w.onlyNo ? '\n\nIt is kept as it is, so nothing can be added.' : may ? '' : `\n\n${NO_YES}`}`, buttons: [[...(may ? [button(yes, `y:${w.id}`)] : []), button(no, `n:${w.id}`)]] } }
     } }
   }
@@ -328,7 +343,7 @@ export class Telegram {
       return { text: [`Through: ${c.connection.name}`, `To: ${c.method} ${c.to}${c.path}`, ...Object.entries(c.headers ?? {}).map(([k, v]) => `${k}: ${v}`), ...(c.text ? ['', c.text] : binary ? [`It sends ${c.size} bytes that are not text.`] : [])].join('\n'), all: !c.more && !binary }
     }
     // only a picture shows it
-    if (w.from === 'body') return { text: '', all: false }
+    if (w.from === 'body' || w.from === 'whiteboard') return { text: '', all: false }
     if (w.from === 'project') {
       const p = (await see()).project as ProjectView, step = p.steps.find((s) => s.id === w.project!.step?.id)
       if (w.what === 'result') return { text: `${step?.result || 'It gave no words with it.'}${step?.files?.length ? `\n\nFiles, which you find in Evoflock: ${step.files.map((f) => f.name).join(', ')}` : ''}`, all: !step?.files?.length }
