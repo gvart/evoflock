@@ -25,13 +25,17 @@ const usd = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`
 const amounts = (m) => [m.money.day === null ? '' : `${usd(m.money.day)} a day`, m.money.week === null ? '' : `${usd(m.money.week)} a week`].filter(Boolean).join(' and ')
 const about = (m) => cannot(m) || (m.id === 'claude' ? 'Through your Claude plan. It has to be signed in for itself, in its settings.' : m.money ? `You pay for what it uses, at most ${amounts(m)}${m.usedBy.length ? ', together with the others' : ''}.` : m.provider === 'chatgpt' ? 'Through your ChatGPT plan. When that is used up, it sleeps.' : 'It costs nothing, and may think slowly.')
 
-/** Where it can live: {id, host, runtime, name, line, off} */
+/** Where it can live: {id, host, runtime, name, line, off}. The names and limits are those of the environments in the settings. */
+let envs = null
 function places() {
   const one = house.creatures.find((c) => c.id === 1), free = house.setup?.bareHost !== false && (!one || (one.runtime === 'bare' && !one.alive && !one.birth)), other = s.model && s.model !== 'claude'
-  return [{ id: 'here', runtime: 'container', name: 'This computer', line: 'In a room of its own, walled off from the others.' }, ...(free ? [{ id: 'bare', runtime: 'bare', name: 'This computer, without walls', line: 'It may use the whole computer. Only one can live like that.' }] : []),
-    ...house.hosts.map((h) => { const away = h.status !== 'online'; return { id: h.id, host: h.id, runtime: 'container', name: h.name, line: away ? 'It can’t be reached right now.' : other ? 'There it can only think with Claude.' : 'A computer you paired.', off: away || other } })]
+  const env = (id) => envs?.find((e) => e.id === id), full = (e) => (e?.full ? `Full: you set that at most ${e.most} live there.` : '')
+  const here = env('here'), name = here?.name ?? 'This computer'
+  return [{ id: 'here', runtime: 'container', name, line: full(here) || 'In a room of its own, walled off from the others.', off: !!here?.full }, ...(free ? [{ id: 'bare', runtime: 'bare', name: `${name}, without walls`, line: full(here) || 'It may use the whole computer. Only one can live like that.', off: !!here?.full }] : []),
+    ...house.hosts.map((h) => { const e = env(h.id), away = h.status !== 'online'; return { id: h.id, host: h.id, runtime: 'container', name: e?.name ?? h.name, line: away ? 'It can’t be reached right now.' : full(e) || (other ? 'There it can only think with Claude.' : 'A computer you paired.'), off: away || other || !!e?.full } })]
 }
-const placeNow = () => { const l = places().filter((p) => !p.off); return l.find((p) => p.id === s.place) ?? l[0] }
+// the one you chose, else the one that new ones start in, else the first that is free
+const placeNow = () => { const all = places(), l = all.filter((p) => !p.off); return l.find((p) => p.id === s.place) ?? l.find((p) => p.id === envs?.find((e) => e.default)?.id) ?? l[0] ?? all[0] }
 const task = () => s.own.trim() || JOBS.find((j) => j.id === s.job).task
 const ended = (d) => d.lives.filter((l) => !l.alive && l.lastWords).at(-1) ?? null
 const model = (d) => { const ok = d.models.filter((m) => !cannot(m)); return ok.find((m) => m.id === s.model) ?? (ok.length === 1 ? ok[0] : ok.find((m) => m.id !== 'claude' && m.test) ?? ok[0] ?? null) }
@@ -70,7 +74,7 @@ function question(cx, d, set) {
   }
   if (s.at === 4) {
     const l = places(), boards = d.boards
-    return html`<div class="b2"><fieldset class="bfs"><legend>Computer</legend>${answers({ name: 'place', label: 'Computer', value: placeNow().id, list: l, onpick: (place) => set({ place }) })}</fieldset><fieldset class="bfs"><legend>You</legend>${answers({ name: 'mode', label: 'You', value: s.mode, list: [{ id: 'with', name: 'You can talk to it', line: 'Your messages wake it early.' }, { id: 'alone', name: 'You only watch', line: 'You can change this later.' }], onpick: (mode) => set({ mode }) })}</fieldset></div>
+    return html`<div class="b2"><fieldset class="bfs"><legend>Environment</legend>${answers({ name: 'place', label: 'Environment', value: placeNow().id, list: l, onpick: (place) => set({ place }) })}</fieldset><fieldset class="bfs"><legend>You</legend>${answers({ name: 'mode', label: 'You', value: s.mode, list: [{ id: 'with', name: 'You can talk to it', line: 'Your messages wake it early.' }, { id: 'alone', name: 'You only watch', line: 'You can change this later.' }], onpick: (mode) => set({ mode }) })}</fieldset></div>
       <div class="bch">${boards.length ? html`<div class="brw"><span>Where it meets others<small>On a board nobody knows who is who. Without one, it lives apart.</small></span>${pick({ value: s.board, options: [...boards.map((b) => ({ value: b.id === 1 ? 'commons' : b.id, label: `The board ${b.name}` })), { value: 'none', label: 'No board' }], label: 'Its board', onchange: (v) => set({ board: v === 'commons' || v === 'none' ? v : Number(v) }) })}</div>` : ''}
         ${box(s.asks, 'Ask me before it sends, pays or deletes', 'It writes a draft and waits for your yes.', (asks) => set({ asks }))}
         ${placeNow().host ? '' : d.connections.map((c) => box(s.give.includes(c.id), `Give it ${c.name}`, 'One of your connections.', (on) => set({ give: on ? [...s.give, c.id] : s.give.filter((x) => x !== c.id) })))}</div>`
@@ -84,7 +88,8 @@ const words = () => [firstWords.new, s.name.trim() ? `${firstWords.named(s.name.
 export default {
   css: true,
   async load(cx) {
-    const [models, boards, connections, lives] = await Promise.all([get('/models', cx.signal), quiet(get('/boards', cx.signal)), quiet(get('/connections', cx.signal)), quiet(get('/lives', cx.signal))])
+    const [models, boards, connections, lives, where] = await Promise.all([get('/models', cx.signal), quiet(get('/boards', cx.signal)), quiet(get('/connections', cx.signal)), quiet(get('/lives', cx.signal)), quiet(get('/environments', cx.signal))])
+    envs = where?.environments ?? null
     return { models: models.models, boards: (boards?.boards ?? []).filter((b) => !b.closed && !b.circle).sort((a, b) => a.id - b.id), connections: connections?.connections ?? [], lives: lives?.lives ?? [] }
   },
   turn() { fresh = true },
