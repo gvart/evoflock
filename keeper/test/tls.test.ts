@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { X509Certificate } from 'node:crypto'
-import { mkdtempSync, statSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request, createServer } from 'node:https'
@@ -37,4 +37,14 @@ test('the observatory is its own CA; a CSR made elsewhere is signed by it; peers
       r.on('error', reject); r.end()
     }))
   } finally { s.close() }
+})
+
+test('a CA whose certificate was never made, since its maker was stopped, is made whole', { timeout: 60_000 }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tls-'))
+  const whole = join(dir, 'a'), half = join(dir, 'b')
+  ensureCa(whole)
+  mkdirSync(half)
+  copyFileSync(join(whole, 'ca.key'), join(half, 'ca.key'))
+  assert.match(ensureCa(half).cert, /BEGIN CERTIFICATE/)
+  assert.deepEqual(readdirSync(half).sort(), ['ca.crt', 'ca.key'])
 })

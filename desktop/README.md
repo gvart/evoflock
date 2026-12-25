@@ -2,10 +2,10 @@
 
 The whole of Evoflock as an app, for Windows, Mac and Linux. At its first start it asks where your agents should live:
 
-- **On this computer.** The app sets everything up. On Debian, Ubuntu and systems made from them it needs nothing else; elsewhere it needs Docker, see [below](#on-this-computer).
+- **On this computer.** The app sets everything up. On a Mac, on Debian, Ubuntu and systems made from them it needs nothing else; elsewhere it needs Docker, see [below](#on-this-computer).
 - **On another computer**, such as a Raspberry Pi or a server, that is always on. You type its address, your name and your
   password there, and the app puts Evoflock on it, see [below](#on-another-computer).
-- **They already live somewhere.** You type the address that you open in the browser, and watch and steer them from here. Nothing is
+- **I already have agents somewhere.** You type the address that you open in the browser, and watch and steer them from here. Nothing is
   installed on this computer, and it needs no Docker.
 
 Then it shows that observatory in a window of its own. The agents don't stop when the window is closed.
@@ -26,16 +26,22 @@ Then it shows that observatory in a window of its own. The agents don't stop whe
 | System | What has to be there first |
 |---|---|
 | Windows 10 or 11 | [Docker Desktop](https://www.docker.com/products/docker-desktop/), with Linux containers, which is how it comes. It sets up WSL 2 itself |
-| macOS | [Docker Desktop](https://www.docker.com/products/docker-desktop/), [OrbStack](https://orbstack.dev) or [Colima](https://github.com/abiosoft/colima), also without `docker-buildx` |
+| macOS 13 or later, with 8 GB of memory | nothing. The app brings a small Linux of its own |
+| An older or smaller Mac | [Docker Desktop](https://www.docker.com/products/docker-desktop/), [OrbStack](https://orbstack.dev) or [Colima](https://github.com/abiosoft/colima), also without `docker-buildx` |
 | Debian, Ubuntu and systems made from them, 64-bit | nothing. The computer asks for your password, and Evoflock is installed on it |
 | Another Linux | Docker as a service of the system (not rootless, not Podman), and you in the group `docker` |
 
-**Without Docker** it runs as services of the system, and Podman, which comes along, keeps the agents apart from each other and from your
+**On a Mac** the agents live in a small Linux that the app fetches at the first start ([Lima](https://lima-vm.io) with Debian) and keeps in
+`~/.evoflock`. It sees none of your folders, and only the page of the house leads out of it. It may use a quarter of the memory, from 3 to
+8 GB. "Use Docker instead" at the first start puts the house into Docker. To remove the Linux with everybody in it, quit the app, then:
+`LIMA_HOME=~/.evoflock/linux ~/.evoflock/lima-*/bin/limactl delete --force house && rm -rf ~/.evoflock`.
+
+**Without Docker on Linux** it runs as services of the system, and Podman, which comes along, keeps the agents apart from each other and from your
 files. Only this computer can open the page, until you change that in App settings. A newer app asks for your password again and brings the
 house up to date. A house that was made with Docker stays there. To remove it with everybody in it:
 `curl -fsSL https://evoflock.com/install.sh | bash -s -- --remove`.
 
-Docker needs at least 2 GB of memory, better 4. The agents run on Linux only, and Docker brings that to Windows and Mac. If it
+Docker needs at least 2 GB of memory, better 4. The agents run on Linux only, and Docker brings that to Windows. If it
 is missing, off or set up in another way, the app says so, and it starts Docker Desktop itself. The first start gets about
 1 GB and takes some minutes.
 
@@ -44,7 +50,7 @@ they are not among your other containers and see none of your files. The contain
 Windows and Mac it stays within Docker's own virtual machine, on Linux it is as if the observatory were installed there. Only this
 computer can open the page, until you add another one.
 
-- **It sleeps when the computer does**, and starts again with it. With Docker, App settings can stop and start it.
+- **It sleeps when the computer does**, and starts again with it. On a Mac and with Docker, App settings can stop and start it.
 - **A newer app brings a newer house.** It is built beside the old one, then takes its place. What the agents are and know stays.
 - **To remove one made with Docker, with everybody in it:** `docker rm -f evoflock && docker volume rm evoflock-house`. The only way back is a file you saved before under
   Settings, Backup: a new house can [start from it](../docs/reference.md#a-backup-and-moving-house). That is also how they move to another computer.
@@ -100,6 +106,7 @@ npm run typecheck
 npm run test:app                  # the real app with a real observatory and made-up creatures; needs a display
 APP=dist/linux-unpacked/evoflock-desktop npm run test:packed    # what was packed
 HOUSE=system APP=... npm run test:packed    # the same without Docker
+HOUSE=linux APP=... npm run test:packed    # the same on a Mac, in a Linux of the app's own
 HOUSE=1 EVOFLOCK_WAY=docker APP=... npm run test:packed    # also makes a house on this computer: only on a machine for tests
 APP=dist/Evoflock-0.1.0-linux-x86_64.AppImage NEW=dist-new npm run test:update   # it updates itself; dist-new: packed with a higher version
 ```
@@ -114,6 +121,7 @@ Without a display, put `xvfb-run -a` in front of the last three.
 | `src/house.ts` | looks at the observatory every 20 seconds; "Pause all" and who it paused |
 | `src/observatory.ts` | the observatory's addresses, read with the login of the page |
 | `src/here.ts` | the house on this computer: finds Docker, builds, starts, updates and opens it |
+| `src/linux.ts` | the house on a Mac without Docker, in a Linux of the app's own |
 | `src/system.ts` | the house on this computer without Docker: installs it, updates it and lets others in |
 | `src/other.ts` | puts Evoflock on another computer over SSH |
 | `src/homes.ts` | both of them for the app, and `houses.json` with the keys to the houses it set up |

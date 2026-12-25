@@ -1,9 +1,10 @@
 // The houses this app set up itself: the one on this computer and those it put on others, with the keys by which it comes in.
 import { spawn } from 'node:child_process'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { networkInterfaces } from 'node:os'
+import { cpus, networkInterfaces, release, totalmem } from 'node:os'
 import { dirname } from 'node:path'
 import { hashKey, Here, newKey, type HereOptions, type Kept, type Run } from './here.ts'
+import { fitsLinux, InLinux } from './linux.ts'
 import { fitsSystem, OnSystem } from './system.ts'
 import { nameOf, Other, thereFrom, type OtherStep, type There, type Trust, type Wish } from './other.ts'
 
@@ -22,7 +23,7 @@ export class HouseFile {
       const v: unknown = JSON.parse(readFileSync(path, 'utf8'))
       if (isObj(v)) {
         const h = v.here
-        this.value = { keys: words(v.keys), prints: words(v.prints), here: isObj(h) && typeof h.key === 'string' && port(h.port) && port(h.boardPort) ? { key: h.key, port: h.port, boardPort: h.boardPort, shared: h.shared === true, ...(h.way === 'system' ? { way: 'system' as const } : {}), ...(typeof h.hash === 'string' ? { hash: h.hash } : {}) } : null }
+        this.value = { keys: words(v.keys), prints: words(v.prints), here: isObj(h) && typeof h.key === 'string' && port(h.port) && port(h.boardPort) ? { key: h.key, port: h.port, boardPort: h.boardPort, shared: h.shared === true, ...(h.way === 'system' || h.way === 'linux' ? { way: h.way } : {}), ...(typeof h.hash === 'string' ? { hash: h.hash } : {}) } : null }
       }
     } catch { /* none was set up yet */ }
   }
@@ -69,12 +70,17 @@ type Parts = Pick<HereOptions, 'source' | 'timeZone' | 'changed' | 'answers'> & 
   /** the house that is open */
   origin(): string | null
 }
+export type Way = 'system' | 'linux' | 'docker'
+/** How it can be made here without Docker, if it can. */
+const without = (): 'system' | 'linux' | null => process.env.EVOFLOCK_WAY === 'docker' ? null
+  : fitsSystem(process.platform, process.arch) ? 'system' : fitsLinux(process.platform, process.arch, release(), totalmem()) ? 'linux' : null
 export class Homes {
   readonly file: HouseFile
   private readonly docker: Here
   private readonly system: OnSystem
+  private readonly linux: InLinux
   /** how a first house here is made; a house that is there keeps its way */
-  private first: 'system' | 'docker' = process.env.EVOFLOCK_WAY !== 'docker' && fitsSystem(process.platform, process.arch) ? 'system' : 'docker'
+  private first: Way = without() ?? 'docker'
   other: OtherState = NOTHING
   private readonly p: Parts
   private answer: ((yes: boolean) => void) | null = null
@@ -84,12 +90,21 @@ export class Homes {
     const kept = { get: () => this.file.now.here, set: (here: Kept) => this.file.set({ here }) }
     this.docker = new Here({ ...p, run, platform: process.platform, env: process.env, kept })
     this.system = new OnSystem({ ...p, run, kept })
+    this.linux = new InLinux({ ...p, run, kept, env: process.env, arch: process.arch, cpus: cpus().length, memory: totalmem(), fetch })
   }
-  get way(): 'system' | 'docker' { return this.file.now.here ? this.file.now.here.way ?? 'docker' : this.first }
-  get here(): Here | OnSystem { return this.way === 'system' ? this.system : this.docker }
+  get way(): Way { return this.file.now.here ? this.file.now.here.way ?? 'docker' : this.first }
+  get here(): Here | OnSystem | InLinux { return this[this.way] }
   /** Makes, updates or starts the house on this computer: without Docker where that is possible and none with it is here. */
-  async hereUp(): Promise<boolean> {
-    if (!this.file.now.here && !this.here.working) this.first = process.env.EVOFLOCK_WAY !== 'docker' && fitsSystem(process.platform, process.arch) && !await this.docker.hasHouse() ? 'system' : 'docker'
+  async hereUp(wish?: 'docker'): Promise<boolean> {
+    if (this.here.working) {
+      if (!wish || this.way === wish || this.file.now.here) return this.here.up()
+      this.here.cancel()
+      await this.here.up()
+    }
+    const other = without(), is = this.file.now.here
+    // one with Docker that never came to be, as with 0.4.0 where its builder was missing. In doubt it stays
+    if (is && !is.way && other === 'linux' && await this.docker.look() === null && !await this.docker.hasHouse()) this.file.set({ here: null })
+    if (!this.file.now.here) this.first = wish ?? (other && !await this.docker.hasHouse() ? other : 'docker')
     return this.here.up()
   }
   /** The key to a house that this app set up. */

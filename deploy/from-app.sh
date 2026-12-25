@@ -49,6 +49,7 @@ fi
 say() { printf '\n== %s\n' "$*"; }
 say "tools"
 export DEBIAN_FRONTEND=noninteractive
+dpkg --configure -a   # what broke off half way the last time
 apt-get update -q
 apt-get install -y -q ca-certificates curl git rsync
 say "engine export"

@@ -150,6 +150,9 @@ KEEPER_DATA=/var/lib/keeper
 ENGINE_DIR=/home/creature/engine
 HELPER_SOCKET=/run/keeper/helper.sock
 CREATURE_HOME=/home/creature
+EVOFLOCK_PLACE=${EVOFLOCK_PLACE:-system}
+${APP_BOARD_PORT:+BOARD_FED_PORT=$APP_BOARD_PORT}
+${APP_AROUND_HOST:+AROUND_HOST=$APP_AROUND_HOST}
 EOF
 put 0640 root:keeper /etc/keeper-recorder.env <<EOF
 SHOT_DROP=/var/lib/keeper-shot-drop
