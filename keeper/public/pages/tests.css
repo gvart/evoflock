@@ -3,7 +3,7 @@
 /* Tests: a number for everybody in each test, and those who took none */
 .xt-tab { padding: 14px 18px 18px; border-radius: 26px; background: var(--surface); overflow-x: auto; scrollbar-width: thin }
 .xt-r { display: grid; grid-template-columns: 150px repeat(var(--n), minmax(84px, 1fr)); gap: 8px; align-items: center; margin-top: 8px }
-.xt-h { margin: 0 } .xt-h > button { min-height: 44px; padding: 2px 4px; border: 0; border-radius: 12px; background: none; color: var(--t2); font: 600 14px/1.25 system-ui, sans-serif; letter-spacing: -.01em; overflow-wrap: anywhere; cursor: pointer } .xt-h > button:hover, .xt-h > [aria-pressed=true] { background: var(--raised); color: var(--t1) }
+.xt-h { margin: 0 } .xt-h > button { min-height: 44px; padding: 2px 0; border: 0; border-radius: 12px; background: none; color: var(--t2); font: 600 14px/1.25 system-ui, sans-serif; letter-spacing: -.01em; overflow-wrap: anywhere; cursor: pointer } .xt-h > button:hover, .xt-h > [aria-pressed=true] { background: var(--raised); color: var(--t1) }
 .xt-w { display: flex; align-items: center; gap: 12px; min-width: 0 } .xt-w > span:last-child { min-width: 0 } .xt-w b, .xt-w .sm { display: block } .xt-w b { font-weight: 650 }
 .xt-no { flex: none; width: 42px; height: 39px; border-radius: 52% 48% 46% 54% / 60% 58% 42% 40% }
 .xt-c { display: grid; place-items: center; height: 56px; padding: 0; border: 0; border-radius: 16px; color: var(--t1); font: 650 18px system-ui, sans-serif; cursor: pointer; transition: scale .25s cubic-bezier(.3, 1.7, .5, 1) } .xt-c:hover:enabled { scale: 1.05 }
