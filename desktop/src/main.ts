@@ -62,7 +62,7 @@ function state() {
     // what agents may use on this computer, and what they did there lately
     doors: { browser: { on: !!doors.browser(s.origin), known: !!doors.browser(s.origin)?.connection, shown: agentBrowser.open }, open: doors.of(s.origin).filter((d) => d.kind === 'folder').map((d) => ({ id: d.id, name: d.name, path: d.path, change: d.change, known: d.connection !== null })), used: doors.used(s.origin), trouble: doorway.trouble },
     home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), shared: homes.file.now.here?.shared ?? false, working: homes.here.working, way: homes.way }, other: homes.other,
-    place: { ...homes.place.state, can: homes.canPlace, there: homes.file.now.place?.hash !== undefined, of: homes.file.now.place?.joined ?? null, working: homes.place.working },
+    place: { ...homes.place.state, can: homes.canPlace, way: homes.placeWay, there: homes.file.now.place?.hash !== undefined, of: homes.file.now.place?.joined ?? null, working: homes.place.working },
   }
 }
 const asks = () => (house.look.status === 'ok' ? house.look.asks ?? [] : [])

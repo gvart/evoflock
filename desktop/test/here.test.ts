@@ -8,7 +8,7 @@ import { findDocker, fingerprint, freePort, Here, LABEL, OLD, runArgs, unfit, VO
 const source = () => { const d = mkdtempSync(join(tmpdir(), 'house-')); for (const p of ['deploy', 'engine', 'keeper']) { mkdirSync(join(d, p, 'node_modules'), { recursive: true }); writeFileSync(join(d, p, 'a.ts'), p) } return d }
 
 /** A computer with a pretended docker: `is` is what there is, and every command is written down. */
-function world(o: { info?: object | string; kept?: Kept; build?: number; ends?: boolean; platform?: NodeJS.Platform; docker?: boolean; /** a house of the app when it was called Wren */ old?: boolean; volume?: string; /** Docker's newer builder is broken or not there */ noBuildx?: boolean; context?: string; says?: string } = {}) {
+function world(o: { /** what is told to `exec` */ told?: string[]; as?: 'place'; refuses?: boolean; info?: object | string; kept?: Kept; build?: number; ends?: boolean; platform?: NodeJS.Platform; docker?: boolean; /** a house of the app when it was called Wren */ old?: boolean; volume?: string; /** Docker's newer builder is broken or not there */ noBuildx?: boolean; context?: string; says?: string } = {}) {
   const is = { up: false, made: null as string | null, image: new Set<string>(), awake: typeof o.info !== 'string', said: '', old: o.old === true }
   let env: Record<string, string> = {}
   const calls: string[][] = [], steps: string[] = []
@@ -36,7 +36,9 @@ function world(o: { info?: object | string; kept?: Kept; build?: number; ends?: 
     if (a[0] === 'stop') { is.up = false; return ok() }
     if (a[0] === 'rm') { is.made = null; is.up = false; return ok() }
     if (a[0] === 'container') return is.made === null ? no() : a[3]!.includes('RestartCount') ? ok(`${is.up} ${o.ends ? 3 : 0} 2026-12-24T00:00:00Z`) : ok(`${is.up} ${is.made}\n`)
-    if (a[0] === 'logs') { x.line?.('it broke'); return ok(is.said) }
+    if (a[0] === 'exec') { o.told?.push(x.send!); return o.refuses ? no('that code is not right') : ok('paired') }
+    if (a[0] === 'restart') return ok()
+    if (a[0] === 'logs') { x.line?.('it broke'); return ok(o.as ? '== open\n== ready' : is.said) }
     if (a[0] === 'image' && a[1] === 'ls') return ok([...is.image].join('\n'))
     if (a[0] === 'image' && a[1] === 'rm') { is.image.delete(a[2]!); return ok() }
     throw new Error(a.join(' '))
@@ -44,7 +46,7 @@ function world(o: { info?: object | string; kept?: Kept; build?: number; ends?: 
   let looks = 0
   const src = source()
   const here = new Here({
-    run, platform: o.platform ?? 'linux', env: { PATH: '/bin', HOME: '/home/me' }, source: src, timeZone: 'Europe/Berlin', kept: { get: () => kept, set: (k) => { kept = k } },
+    ...(o.as ? { as: o.as } : {}), run, platform: o.platform ?? 'linux', env: { PATH: '/bin', HOME: '/home/me' }, source: src, timeZone: 'Europe/Berlin', kept: { get: () => kept, set: (k) => { kept = k } },
     changed: () => { const s = here.state.step; if (s && s !== steps.at(-1)) steps.push(s) }, exists: (p) => (o.docker === false ? false : /docker(\.exe)?$|Docker\.app$|homebrew[\\/]bin[\\/]colima$/.test(p)), freePort: async (n) => n + 1, wait: async () => {},
     answers: async () => { if (!is.up) return false; looks++; is.said = ['== folders\n== runtime', '== bodies\n#5 fetching', '== open'][looks - 1] ?? ''; return looks > 3 },
   })
@@ -183,4 +185,28 @@ test('a free port is found, and the house is run as its start script needs it', 
   assert.match(entry, /\/house\/\$d/)
   for (const a of ['--privileged', 'evoflock-house:/house', 'WEB_APP_KEY_HASH=q', 'AROUND_HOST=host.docker.internal']) assert.ok(args.includes(a), a)
   assert.ok(!args.some((a) => a.includes('docker.sock')), 'the computer’s own Docker is not given to it')
+})
+
+test('a place joins a house elsewhere beside whatever house is here, and starts again without it', async () => {
+  const told: string[] = [], w = world({ as: 'place', told }), to = { observatory: 'http://192.168.1.2:8080', url: '192.168.1.5', name: 'My PC', code: async () => 'CODE' }
+  assert.equal(await w.here.up(), false)
+  assert.equal(w.kept(), null, 'without a house nothing is made')
+  assert.equal(await w.here.up(to), true)
+  const args = w.calls.find((c) => c[0] === 'run')!
+  assert.ok(args.includes('0.0.0.0:8445:8444') && args.includes('evoflock-place:/house') && args.includes('EVOFLOCK_AS=place'))
+  assert.equal(args.filter((a) => a === '-p').length, 1, 'only its agent can be reached')
+  assert.deepEqual(w.calls.find((c) => c[0] === 'exec'), ['exec', '-i', 'evoflock-place', 'observatory-entry', 'pair', 'http://192.168.1.2:8080', 'https://192.168.1.5:8445', 'My PC'])
+  assert.deepEqual(told, ['CODE\n'])
+  assert.equal(w.kept()!.joined, 'http://192.168.1.2:8080')
+  assert.ok(!w.calls.some((c) => c.includes(OLD.name) || c.at(-1) === 'evoflock'), 'a house here is left alone')
+  w.again()
+  assert.equal(await w.here.up(), true)
+  assert.deepEqual(verbs(w.calls).filter((v) => v !== 'image ls'), [])
+})
+
+test('a place that the house refuses is none', async () => {
+  const w = world({ as: 'place', refuses: true })
+  assert.equal(await w.here.up({ observatory: 'http://192.168.1.2:8080', url: '192.168.1.5', name: 'My PC', code: async () => 'CODE' }), false)
+  assert.match(w.here.state.trouble!.words, /did not take/)
+  assert.equal(w.kept()!.hash, undefined, 'the next start of the app does not bring it up')
 })

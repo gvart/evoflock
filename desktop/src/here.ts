@@ -16,6 +16,11 @@ export type Kept = { key: string; port: number; /** other computers can reach it
 export type HereState = { step: Step | null; trouble: Trouble | null; line: string; running: boolean }
 
 export const NAME = 'evoflock', VOLUME = 'evoflock-house', LABEL = 'com.evoflock.house'
+/** Another house that this computer joins, as a place where its agents live. `url` is where that house finds this computer; the
+ *  code is good for ten minutes, so it is asked for when it is needed. */
+export type Joining = { observatory: string; url: string; name: string; code: () => Promise<string> }
+/** Where a place's agent listens inside, and the first port tried for it outside. */
+export const AGENT = 8444
 /** The app was called Wren up to 0.2.0. A house from then gets the new names at its next update; only its volume, with all who
  *  live there, keeps the old one, since Docker can't rename a volume. */
 export const OLD = { name: 'wren', volume: 'wren-house', label: 'io.github.gvart.wren.house' }
@@ -67,14 +72,18 @@ export function unfit(info: { OSType?: string; MemTotal?: number; SecurityOption
   if ((info.MemTotal ?? Infinity) < 1.8e9) return { why: 'kind', words: 'Docker may use less than 2 GB of memory here. Give it 4 GB or more in its settings, under Resources.' }
   return null
 }
+/** `house`: with a page of its own. `place`: for agents of a house elsewhere. Beside each other, so neither can harm the other. */
+export type As = 'house' | 'place'
+export const containerOf = (as: As) => (as === 'house' ? NAME : `${NAME}-place`)
 export function runArgs(k: Kept, o: { image: string; volume: string; hash: string; timeZone: string; passwordHash: string; keyHash: string }): string[] {
-  const at = k.shared ? '0.0.0.0' : '127.0.0.1'
+  const at = k.shared ? '0.0.0.0' : '127.0.0.1', name = containerOf(k.joined ? 'place' : 'house')
   return [
-    'run', '-d', '--name', NAME, '--privileged', '--restart', 'unless-stopped', '--stop-timeout', '60', '--tmpfs', '/run', '--hostname', NAME,
+    'run', '-d', '--name', name, '--privileged', '--restart', 'unless-stopped', '--stop-timeout', '60', '--tmpfs', '/run', '--hostname', name,
     '--label', `${LABEL}=${seal(k, o.hash)}`, '--log-opt', 'max-size=10m', '--log-opt', 'max-file=3',
-    '-v', `${o.volume}:/house`, '-p', `${at}:${k.port}:8080`, ...(k.shared ? ['-p', `0.0.0.0:${k.boardPort}:${k.boardPort}`] : []), '-e', `BOARD_FED_PORT=${k.boardPort}`,
+    '-v', `${o.volume}:/house`, ...(k.joined ? ['-p', `0.0.0.0:${k.port}:${AGENT}`, '-e', 'EVOFLOCK_AS=place']
+      : ['-p', `${at}:${k.port}:8080`, ...(k.shared ? ['-p', `0.0.0.0:${k.boardPort}:${k.boardPort}`] : []), '-e', `BOARD_FED_PORT=${k.boardPort}`]),
     '--add-host', 'host.docker.internal:host-gateway', '-e', 'AROUND_HOST=host.docker.internal',
-    '-e', `TZ=${o.timeZone}`, '-e', `WEB_PASSWORD_HASH=${o.passwordHash}`, '-e', `WEB_APP_KEY_HASH=${o.keyHash}`, o.image,
+    '-e', `TZ=${o.timeZone}`, ...(k.joined ? [] : ['-e', `WEB_PASSWORD_HASH=${o.passwordHash}`, '-e', `WEB_APP_KEY_HASH=${o.keyHash}`]), o.image,
   ]
 }
 /** What a container was made with. Another one is made when this changes. */
@@ -104,6 +113,7 @@ export type HereOptions = {
   /** whether the page answers there */
   answers(origin: string): Promise<boolean>
   wait?: (ms: number) => Promise<void>
+  as?: As
 }
 const STEPS: Step[] = ['folders', 'runtime', 'bodies', 'engine', 'open', 'ready']
 const MINUTE = 60_000
@@ -113,13 +123,15 @@ export class Here {
   private readonly o: HereOptions
   private busy: Promise<boolean> | null = null
   private ending: AbortController | null = null
-  constructor(o: HereOptions) { this.o = o }
+  private readonly name: string
+  private readonly isHouse: boolean
+  constructor(o: HereOptions) { this.o = o; this.isHouse = o.as !== 'place'; this.name = containerOf(o.as ?? 'house') }
 
   private say(s: Partial<HereState>): void { this.state = { ...this.state, ...s }; this.o.changed() }
   private wait(ms: number) { return (this.o.wait ?? ((t) => new Promise((r) => setTimeout(r, t))))(ms) }
   get origin(): string | null { const k = this.o.kept.get(); return k && `http://127.0.0.1:${k.port}` }
 
-  private docker(args: string[], { env: more, ...o }: { line?: (t: string) => void; timeout?: number; env?: Record<string, string> } = {}) {
+  private docker(args: string[], { env: more, ...o }: Omit<NonNullable<Parameters<Run>[2]>, 'signal'> = {}) {
     const bin = findDocker(this.o.platform, this.o.env, this.o.exists)
     if (!bin) return Promise.resolve({ code: null, out: '', err: 'missing' })
     // beside it are the helpers it needs, such as the one that keeps its logins
@@ -162,7 +174,7 @@ export class Here {
   }
 
   /** The container, as it is: null when there is none. */
-  private async container(name = NAME, label = LABEL): Promise<{ running: boolean; seal: string } | null> {
+  private async container(name = this.name, label = LABEL): Promise<{ running: boolean; seal: string } | null> {
     const r = await this.docker(['container', 'inspect', '--format', `{{.State.Running}} {{index .Config.Labels "${label}"}}`, name])
     const m = /^(true|false) (\S*)$/m.exec(r.out)
     return r.code === 0 && m ? { running: m[1] === 'true', seal: m[2]! } : null
@@ -177,14 +189,14 @@ export class Here {
 
   /** Builds and starts what is not there yet, and brings an older house up to date. True when its page answers. A second call
    *  while it works waits for the first. */
-  up(): Promise<boolean> {
-    return (this.busy ??= this.work().finally(() => { this.busy = null; this.ending = null }))
+  up(join?: Joining): Promise<boolean> {
+    return (this.busy ??= this.work(join).finally(() => { this.busy = null; this.ending = null }))
   }
   get working(): boolean { return this.busy !== null }
   /** Ends what `up` is doing. Nothing that is there already is lost. */
   cancel(): void { this.ending?.abort() }
 
-  private async work(): Promise<boolean> {
+  private async work(joining?: Joining): Promise<boolean> {
     this.ending = new AbortController()
     this.say({ step: 'look', trouble: null, line: '' })
     const last: string[] = []
@@ -200,7 +212,12 @@ export class Here {
       let kept = this.o.kept.get()
       const hash = fingerprint(this.o.source), image = `${NAME}-house:${hash}`
       const is = await this.container()
-      if (is && !is.seal) return fail({ why: 'failed', words: `There is another container named “${NAME}” here. Rename it or remove it, then press Try again.` })
+      if (is && !is.seal) return fail({ why: 'failed', words: `There is another container named “${this.name}” here. Rename it or remove it, then press Try again.` })
+      if (!kept && !this.isHouse) {
+        if (!joining) return fail({ why: 'failed', words: 'This computer belongs to no house yet.' })
+        kept = { key: '', port: await (this.o.freePort ?? freePort)(AGENT), shared: true, boardPort: 8443, joined: joining.observatory }
+        this.o.kept.set(kept)
+      }
       if (!kept) {
         // the port of its boards is told to other computers when they are paired, so it stays
         const port = await (this.o.freePort ?? freePort)(8480)
@@ -217,27 +234,35 @@ export class Here {
           if (b.code !== 0) return fail({ why: 'failed', words: buildTrouble(b.err) })
         }
         this.say({ step: 'start', line: '' })
-        const v = await this.docker(['volume', 'inspect', '--format', 'ok', OLD.volume])
+        const v = this.isHouse ? await this.docker(['volume', 'inspect', '--format', 'ok', OLD.volume]) : { code: 1, err: 'no such volume' }
         // in doubt nothing is started: an empty house would look as if everybody were gone
         if (v.code !== 0 && !/no such volume/i.test(v.err)) { line(v.err); return fail({ why: 'failed', words: 'Docker does not say where the house is kept.' }) }
-        const volume = v.code === 0 ? OLD.volume : VOLUME
-        for (const [name, c] of [[NAME, is], [OLD.name, await this.container(OLD.name, OLD.label)]] as const) {
+        const volume = v.code === 0 ? OLD.volume : this.isHouse ? VOLUME : this.name
+        for (const [name, c] of [[this.name, is], ...(this.isHouse ? [[OLD.name, await this.container(OLD.name, OLD.label)] as const] : [])] as const) {
           if (!c?.seal) continue
           if (c.running) await this.docker(['stop', name], { timeout: 2 * MINUTE })
           await this.docker(['rm', '-f', name])
         }
         const r = await this.docker(runArgs(kept, { image, volume, hash, timeZone: this.o.timeZone, passwordHash: hashKey(newKey()), keyHash: hashKey(kept.key) }), { timeout: 2 * MINUTE })
         if (r.code !== 0) {
-          await this.docker(['rm', '-f', NAME])
+          await this.docker(['rm', '-f', this.name])
           line(r.err)
           return fail({ why: 'failed', words: /port is already allocated|address already in use/i.test(r.err) ? `Another program uses the port ${kept.port}. Close it, then press Try again.` : 'The house does not start.' })
         }
       } else if (!is.running) {
         this.say({ step: 'start', line: '' })
-        const r = await this.docker(['start', NAME], { timeout: 2 * MINUTE })
+        const r = await this.docker(['start', this.name], { timeout: 2 * MINUTE })
         if (r.code !== 0) { line(r.err); return fail({ why: 'failed', words: 'The house does not start.' }) }
       }
       if (!await this.opens(kept, line)) return fail({ why: 'failed', words: 'The house was started, but something in it does not work.' })
+      if (joining) {
+        const p = await this.docker(['exec', '-i', this.name, 'observatory-entry', 'pair', new URL(joining.observatory).origin, `https://${joining.url}:${kept.port}`, joining.name], { line, timeout: 2 * MINUTE, send: `${await joining.code()}\n` })
+        if (p.code !== 0) return fail({ why: 'failed', words: 'The house did not take this computer in.' })
+        // its agent shows itself to that house from its next start on
+        await this.docker(['restart', this.name], { timeout: 3 * MINUTE })
+        if (!await this.opens(kept, line)) return fail({ why: 'failed', words: 'It was started, but something in it does not work.' })
+        this.o.kept.set({ ...kept, hash, joined: joining.observatory })
+      }
       this.say({ step: 'ready', line: '', running: true })
       void this.tidy(image)
       return true
@@ -249,17 +274,18 @@ export class Here {
     let since = '', restarts = 0
     for (let i = 0; i < 1800; i++) {
       if (this.ending?.signal.aborted) return false
-      if (await this.o.answers(`http://127.0.0.1:${kept.port}`)) return true
-      const c = await this.docker(['container', 'inspect', '--format', '{{.State.Running}} {{.RestartCount}} {{.State.StartedAt}}', NAME])
+      if (this.isHouse && await this.o.answers(`http://127.0.0.1:${kept.port}`)) return true
+      const c = await this.docker(['container', 'inspect', '--format', '{{.State.Running}} {{.RestartCount}} {{.State.StartedAt}}', this.name])
       const [running, count, started] = c.out.trim().split(' ')
       // it is started again by itself; one that ends over and over will not get better
       restarts = Math.max(restarts, Number(count) || 0)
-      if (c.code !== 0 || restarts >= 3 || (running !== 'true' && i > 5)) { await this.docker(['logs', '--tail', '30', NAME], { line }); await this.docker(['stop', NAME], { timeout: 2 * MINUTE }); return false }
+      if (c.code !== 0 || restarts >= 3 || (running !== 'true' && i > 5)) { await this.docker(['logs', '--tail', '30', this.name], { line }); await this.docker(['stop', this.name], { timeout: 2 * MINUTE }); return false }
       if (started) since = started
-      const said = await this.docker(['logs', ...(since ? ['--since', since] : []), '--tail', '400', NAME])
+      const said = await this.docker(['logs', ...(since ? ['--since', since] : []), '--tail', '400', this.name])
       const lines = `${said.out}\n${said.err}`.split('\n').map((x) => x.trim()).filter(Boolean)
-      const step = lines.flatMap((x) => { const m = /^== (\w+)$/.exec(x); return m && STEPS.includes(m[1] as Step) ? [m[1] as Step] : [] }).at(-1)
+      const step: Step | undefined = lines.flatMap((x) => { const m = /^== (\w+)$/.exec(x); return m && STEPS.includes(m[1] as Step) ? [m[1] as Step] : [] }).at(-1)
       const now = lines.filter((x) => !x.startsWith('== ')).at(-1) ?? ''
+      if (!this.isHouse && step === 'ready') return true
       // the step's own line may be cut off by --tail while much is said in it
       if (step && step !== 'ready') this.say({ step, line: now.slice(0, 200) })
       else if (now) this.say({ line: now.slice(0, 200) })
@@ -274,14 +300,14 @@ export class Here {
   }
   /** Stops it until somebody starts it again: those who live there sleep meanwhile. */
   async stop(): Promise<void> {
-    const r = await this.docker(['stop', NAME], { timeout: 2 * MINUTE })
-    if (r.code !== 0) throw new Error('The house could not be stopped.')
+    const r = await this.docker(['stop', this.name], { timeout: 2 * MINUTE })
+    if (r.code !== 0) throw new Error('It could not be stopped.')
     this.say({ step: null, running: false })
   }
   /** Whether other computers of the network can reach it. It is started again for that. */
   async share(shared: boolean): Promise<boolean> {
     const k = this.o.kept.get()
-    if (!k) throw new Error('There is no house on this computer.')
+    if (!k || k.joined) throw new Error('There is no house on this computer.')
     if (k.shared !== shared) this.o.kept.set({ ...k, shared })
     const ok = await this.up()
     if (!ok && k.shared !== shared) this.o.kept.set(k)

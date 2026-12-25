@@ -5,12 +5,9 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fingerprint, freePort, hashKey, newKey, PARTS, type HereOptions, type HereState, type Kept, type Run, type Trouble } from './here.ts'
+import { AGENT, fingerprint, freePort, hashKey, newKey, PARTS, type HereOptions, type HereState, type Kept, type Run, type Trouble, type As, type Joining } from './here.ts'
 
-const MINUTE = 60_000, GB = 1024 ** 3, AGENT = 8444, BOARDS = 8443
-/** Another house that this one joins, as a place where agents live. `url` is where that house finds it; the code is good for
- *  ten minutes, so it is asked for when it is needed. */
-export type Joining = { observatory: string; url: string; name: string; code: () => Promise<string> }
+const MINUTE = 60_000, GB = 1024 ** 3, BOARDS = 8443
 export const LIMA = {
   version: '2.3.1',
   sha256: {
@@ -44,15 +41,14 @@ export const forwards = (k: Forwarded) => [
 export type LinuxOptions = Pick<HereOptions, 'source' | 'kept' | 'changed' | 'answers' | 'wait'> & {
   run: Run; env: Record<string, string | undefined>; arch: string; home: string; cpus: number; memory: number
   fetch: typeof fetch; freePort?: typeof freePort; sha256?: string
-  /** `house`: with a page of its own. `place`: for agents of a house elsewhere. Each is a Linux of its own, so neither can harm the other */
-  as?: 'house' | 'place'
+  as?: As
 }
 
 export class InLinux {
   state: HereState = { step: null, trouble: null, line: '', running: false }
   private readonly o: LinuxOptions
   private readonly dir: string
-  private readonly name: 'house' | 'place'
+  private readonly name: As
   private busy: Promise<boolean> | null = null
   private ending: AbortController | null = null
   constructor(o: LinuxOptions) { this.o = o; this.dir = join(o.home, '.evoflock'); this.name = o.as ?? 'house' }
