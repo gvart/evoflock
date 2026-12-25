@@ -56,13 +56,13 @@ const fromTools = (tools: Record<Tool, Mode>): Rule[] => ([['alone', 'allow'], [
 /** The ones that come with the app. `member` is what everybody could do before there were policies, and everybody has it
  *  until the person takes it away. The other three are the presets of roles, for all agents. */
 export const BUILTIN: readonly Policy[] = [
-  { id: 'member', name: 'Member', about: 'Reads and writes on the boards and in the rooms it is in, and uses the connections it was given.', rules: [{ effect: 'allow', do: ['board:*', 'chat:*', 'connection:*'], on: ['*'] }] },
+  { id: 'member', name: 'Member', about: 'Reads and writes on the boards and in the rooms it is in, and uses the connections it was given.', rules: [{ effect: 'allow', do: ['board:*', 'chat:*', 'whiteboard:*', 'connection:*'], on: ['*'] }] },
   { id: 'watcher', name: 'Watcher', about: 'Sees how the others are and changes nothing.', rules: fromTools(PRESETS.watch), most: { percent: 0, dollars: 0 } },
   { id: 'helper', name: 'Helper', about: 'Wakes, reminds and pauses the others, and asks before a big step.', rules: fromTools(PRESETS.help), most: { percent: 20, dollars: 2 } },
   { id: 'admin', name: 'Admin', about: 'Manages the other agents. Reading thoughts and talks, giving a connection and waking someone new ask first.', rules: fromTools(PRESETS.all), most: { percent: 50, dollars: 5 } },
 ]
 /** Before the person sets anything: as it was before there was any of this. */
-const FIRST: Required<Cells> = { boards: { all: 'yes' }, talk: { all: 'yes' }, connections: { all: 'yes' }, agents: 'no' }
+const FIRST: Required<Cells> = { boards: { all: 'yes' }, talk: { all: 'yes' }, whiteboards: { all: 'yes' }, connections: { all: 'yes' }, agents: 'no' }
 const LEVELS: Record<Exclude<Level, 'no'>, string> = { look: 'watcher', help: 'helper', manage: 'admin' }
 const START: Kept = { v: 1, policies: [], given: [], asks: [] }
 const MAX_APART = 500
@@ -239,7 +239,7 @@ export function makeAccess(file: string, h: AccessHost) {
         case 'access-grid': sweep(); return { grid: gridView() }
         case 'access-grid-set': {
           const to = checkTo(c.to), k = read(), gs = groups(), col = c.col
-          if (col !== 'agents' && !(typeof col === 'string' && col in COLS)) throw new Refused(400, 'col is boards, talk, connections or agents')
+          if (col !== 'agents' && !(typeof col === 'string' && col in COLS)) throw new Refused(400, 'col is boards, talk, whiteboards, connections or agents')
           // null: this row says nothing of it any more, and follows the one above
           const set = c.set === null ? undefined : col === 'agents' ? (['no', 'look', 'help', 'manage'].includes(c.set as string) ? (c.set as Level) : null) : checkCell(c.set)
           if (set === null) throw new Refused(400, 'for other agents say no, look, help or manage')

@@ -6,6 +6,8 @@ export const ACTIONS = {
   board: ['read', 'post', 'found', 'join', 'invite', 'change'],
   /** in a room of Talk it is in */
   chat: ['read', 'write', 'files'],
+  /** on a whiteboard it is on; `found` is making a new one */
+  whiteboard: ['read', 'write', 'comment', 'found'],
   /** with a connection it was given: `act` is all that does more than look */
   connection: ['look', 'act'],
   /** what one does for or to another, as roles.ts has it */
@@ -14,14 +16,14 @@ export const ACTIONS = {
 export type Service = keyof typeof ACTIONS
 export const SERVICES = Object.keys(ACTIONS) as Service[]
 /** What a thing of each service is called in a rule: `board:12`, `room:3`, `connection:c1a2b3c4`, `agent:2`, `group:g1a2b3c4d`. */
-export const THINGS: Record<Service, readonly string[]> = { board: ['board'], chat: ['room'], connection: ['connection'], agent: ['agent', 'group'] }
+export const THINGS: Record<Service, readonly string[]> = { board: ['board'], chat: ['room'], whiteboard: ['whiteboard'], connection: ['connection'], agent: ['agent', 'group'] }
 export type Effect = 'allow' | 'ask' | 'deny'
 export type Rule = { effect: Effect; /** acts, as `board:post`, `chat:*` or `*` */ do: string[]; /** things, as `board:12`, `room:*` or `*` */ on: string[] }
 /** A rule and where it comes from. */
 export type Sourced = Rule & { policy: string; name: string; /** which rule of it, from 1 */ n: number; /** the group it came with */ group?: string }
 export type Decision = { effect: Effect | 'none'; by?: Pick<Sourced, 'policy' | 'name' | 'n' | 'group'> }
 
-const ACT = /^(\*|(board|chat|connection|agent):(\*|[a-z]{1,20}))$/, THING = /^(\*|(board|room|connection|agent|group):(\*|[a-z0-9]{1,40}))$/
+const ACT = /^(\*|(board|chat|whiteboard|connection|agent):(\*|[a-z]{1,20}))$/, THING = /^(\*|(board|room|whiteboard|connection|agent|group):(\*|[a-z0-9]{1,40}))$/
 export const isAct = (v: unknown): v is string => typeof v === 'string' && ACT.test(v) && (v === '*' || v.endsWith(':*') || (ACTIONS[v.split(':')[0] as Service] as readonly string[]).includes(v.split(':')[1]!))
 export const isThing = (v: unknown): v is string => typeof v === 'string' && THING.test(v)
 const fits = (pattern: string, name: string) => pattern === '*' || pattern === name || (pattern.endsWith(':*') && name.startsWith(pattern.slice(0, -1)))
@@ -50,11 +52,11 @@ export function decide(rules: readonly Sourced[], act: string, names: readonly s
 export const rulesAbout = <T extends Rule>(rules: readonly T[], service: Service): T[] => rules.filter((r) => r.do.some((p) => p === '*' || p.startsWith(`${service}:`)))
 
 
-// ---- the grid of the Access page: one square for each of boards, Talk and connections
+// ---- the grid of the Access page: one square for each of boards, Talk, whiteboards and connections
 export type Tri = 'yes' | 'ask' | 'no'
 /** One square: what holds for all, and the ones set apart, by their id. */
 export type Cell = { all: Tri; items?: Record<string, Tri> }
-export const COLS = { boards: { service: 'board', thing: 'board', free: ['read'] }, talk: { service: 'chat', thing: 'room', free: ['read'] }, connections: { service: 'connection', thing: 'connection', free: ['look'] } } as const
+export const COLS = { boards: { service: 'board', thing: 'board', free: ['read'] }, talk: { service: 'chat', thing: 'room', free: ['read'] }, whiteboards: { service: 'whiteboard', thing: 'whiteboard', free: ['read'] }, connections: { service: 'connection', thing: 'connection', free: ['look'] } } as const
 export type Col = keyof typeof COLS
 /** The rules that one square comes to. Asking first is for what changes something: only reading or looking goes on. */
 export function rulesOfCell(col: Col, cell: Cell): Rule[] {

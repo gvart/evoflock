@@ -270,6 +270,11 @@ export class Chat {
     const l = this.me(to.creature)
     if (l?.life === to.life) this.tx(() => this.tell([to], 'job', this.roomWith(to.creature), null, data))
   }
+  /** What a whiteboard (whiteboards.ts) has to tell one who is on it: it is in no room either. */
+  tellBoard(to: Life, data: Record<string, unknown>): void {
+    const l = this.me(to.creature)
+    if (l?.life === to.life) this.tx(() => this.tell([to], 'whiteboard', this.roomWith(to.creature), null, data))
+  }
   /** Files as they were sent, by whoever may give them: a creature only its own. */
   filesBy(ids: unknown, by: Life | null): FileRef[] { return this.filesOf(ids, by) }
   /** From now on these are kept, in a message or not, until what is marked so lets them go. */

@@ -12,7 +12,7 @@ type Needs = {
   json(res: ServerResponse, status: number, v: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
   log(payload: Record<string, unknown>): void
-  house: Pick<House, 'people' | 'chat' | 'boards'>
+  house: Pick<House, 'people' | 'chat' | 'boards' | 'whiteboards'>
 }
 type Thing = { thing: string; name: string }
 /** One thing and what may be done with it. */
@@ -70,7 +70,7 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
       const g = r.access.grid
       json(res, 200, {
         rows: g.rows.map((x) => ('creature' in x.to ? { ...x, creature: named(x.to.creature) } : x)), groups: g.groups.map((x) => ({ id: x.id, name: x.name, members: x.members.map(named) })), policies: g.policies,
-        things: { boards: boards().map(({ id, name }) => ({ id: String(id), name })), talk: rooms().map(({ id, name }) => ({ id: String(id), name })), connections: (await connections()).map(({ id, name }) => ({ id, name })) },
+        things: { boards: boards().map(({ id, name }) => ({ id: String(id), name })), talk: rooms().map(({ id, name }) => ({ id: String(id), name })), whiteboards: (house.whiteboards?.() ?? []).map(({ id, name }) => ({ id: String(id), name })), connections: (await connections()).map(({ id, name }) => ({ id, name })) },
       })
       return true
     }

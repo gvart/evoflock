@@ -22,6 +22,7 @@ import { takeRestNow, type RestNow } from "./rest-now.ts";
 import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, quietFrom, readLife } from "./lifespan.ts";
 import { boundsLine, withBounds } from "./bounds.ts";
 import type { Bounds } from "./bounds.ts";
+import { WHITEBOARD } from "./whiteboards.ts";
 import { CANVAS, buildPrompt, localZone, systemText, timeLine, withWork } from "./context.ts";
 import { lockHome, lockLine, mindDue, mindIsBack, withLock } from "./lock.ts";
 import { NATURE, bornWith, readNature } from "./genes.ts";
@@ -31,7 +32,7 @@ import type { Mind } from "./mind.ts";
 import { Asking, OFTEN_MS, SELDOM_MS } from "./purse.ts";
 import type { Left, Purse } from "./purse.ts";
 import { accountNames } from "./accounts.ts";
-import { calledInRoom, calledToJob, calledToWork, markHeard, pending, readParcel, Rooms } from "./chat.ts";
+import { calledInRoom, calledToBoard, calledToJob, calledToWork, markHeard, pending, readParcel, Rooms } from "./chat.ts";
 import type { ChatClient, Extra } from "./chat.ts";
 import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
 import { ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
@@ -123,6 +124,8 @@ export type LifeDeps = {
   /** the folder of its canvas; without it none is told of */
   bounds?: Bounds; // what its person left it; all without
   canvasDir?: string;
+  /** there are whiteboards on this host: a new one is told of its own, and of no canvas */
+  whiteboards?: boolean;
 };
 
 export type EngineStart = { version: string | null; startedAt: number; cause: "asked" | "other" };
@@ -382,6 +385,8 @@ export class Life {
     else if ((brain.unread().length > 0 || calledInRoom(brain.db)) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "message";
     // so does a job from its person, whatever this part of its day is for
     else if (calledToJob(brain.db) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "job";
+    // and what its person wrote to it on a whiteboard
+    else if (calledToBoard(brain.db) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "what your person wrote to you on a whiteboard";
     // a step of a project that it can begin wakes it too, but not in its free time
     else if (kind !== "rest" && calledToWork(brain.db) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "project";
     else if (called) reason = `someone in the room said your name (${called})`;
@@ -1061,6 +1066,7 @@ export class Life {
 
   // the empty folder of its canvas, and the words that go with it; none where it cannot be made
   private makeCanvas(): string | undefined {
+    if (this.d.whiteboards && !livesAlone(this.d.config().dataDir)) return WHITEBOARD;
     if (!this.d.canvasDir) return undefined;
     try {
       fs.mkdirSync(this.d.canvasDir, { recursive: true });

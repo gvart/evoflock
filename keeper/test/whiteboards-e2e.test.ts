@@ -1,0 +1,203 @@
+// Whiteboards from end to end: the real web API, steward and helper (the container runtime faked), the real board service
+// with the whiteboards behind it, and for each creature the real engine and its own tools, with a fake model.
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Client } from '../../engine/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
+import { InMemoryTransport } from '../../engine/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js'
+import { fakeAdapter } from '../../engine/src/adapter/fake.ts'
+import { Brain } from '../../engine/src/brain.ts'
+import { chatFrom, Rooms } from '../../engine/src/chat.ts'
+import { fakeClock } from '../../engine/src/clock.ts'
+import { loadConfig } from '../../engine/src/config.ts'
+import { openBrainDb } from '../../engine/src/db.ts'
+import { openJournal } from '../../engine/src/journal.ts'
+import { Life } from '../../engine/src/life.ts'
+import { selfTools } from '../../engine/src/selftools.ts'
+import { Barred, type Gate } from '../src/access-gate.ts'
+import { Board } from '../src/board.ts'
+import { startBoardServer } from '../src/board-server.ts'
+import { creatureOfToken, ensureToken } from '../src/board-tokens.ts'
+import { Chat } from '../src/chat.ts'
+import { chatForCreature, peopleHere } from '../src/chat-serve.ts'
+import { pathsOf } from '../src/creatures.ts'
+import * as helper from '../src/helper.ts'
+import { localWeb } from '../src/local-web.ts'
+import { writeSetup } from '../src/setup.ts'
+import { makeSteward } from '../src/steward.ts'
+import { hashPassword, startWeb } from '../src/web.ts'
+import { whiteboardForCreature } from '../src/whiteboard-serve.ts'
+import { Whiteboards } from '../src/whiteboards.ts'
+import { containerWorld } from './fixtures/container.ts'
+import { lifeWorld } from './fixtures/life.ts'
+
+const MINUTE = 60_000
+
+async function world() {
+  const c = containerWorld()
+  const { e, now } = lifeWorld()
+  const { keeperData } = c.roots
+  writeSetup(keeperData, { setupDone: true, passwordChanged: true, choices: {} })
+  const one: helper.HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock: e.clock, owner: e.owner, life: { keeperData, livesDir: e.livesDir, ops: e.ops } }
+  const steward = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner })
+  for (const runtime of ['bare', 'container']) {
+    assert.equal((await steward.handle({ do: 'creature-new', runtime, lifespanDays: null, mode: 'with' })).ok, true)
+    await helper.lastBirth
+  }
+  const web = await startWeb({ port: 0, host: '127.0.0.1', passwordHash: hashPassword('pw'), clock: e.clock,
+    ...localWeb({ keeperData, creatureData: e.dataDir, socketPath: '/nonexistent', creatureUid: e.owner.uid, roots: c.roots, send: (cmd, creature) => steward.handle(creature === undefined ? cmd : { ...cmd, creature }) }) })
+  const people = peopleHere(c.roots, e.dataDir, true, e.clock)
+  const board = new Board(join(keeperData, 'board', 'board.db'), e.clock)
+  const chat = new Chat(join(keeperData, 'board', 'chat.db'), e.clock, people)
+  // two processes, two connections to the same file: the page's own is made by startWeb
+  const whiteboards = new Whiteboards(join(keeperData, 'board', 'whiteboards.db'), e.clock, people, (to, d) => chat.tellBoard(to, d))
+  /** what the person set on the Access page: nothing, or that one must ask before it writes */
+  const asks = new Set<number>()
+  const access = async (id: number): Promise<Gate> => ({
+    need: async (act) => { if (asks.has(id) && act !== 'whiteboard:read') throw new Barred('your person is asked whether you may do that. Nothing was done.') },
+    sees: () => true,
+  })
+  const whiteboard = whiteboardForCreature({ whiteboards, chat, access })
+  const dataOf = (id: number) => (id === 1 ? e.dataDir : pathsOf(c.roots, id).data)
+  const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(keeperData), nameOf: people.name, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await whiteboard(id, req, res) })
+  const base = `http://127.0.0.1:${web.port}`, url = `http://127.0.0.1:${s.port}`
+  const cookie = (await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"pw"}' })).headers.get('set-cookie')!.split(';')[0]!
+  const call = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(`${base}/api${path}`, { method, headers: { cookie, origin: base, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
+    return { status: r.status, ...(await r.json() as any) }
+  }
+
+  function creature(id: number, name: string) {
+    const dataDir = dataOf(id), home = join(id === 1 ? e.creatureHome : pathsOf(c.roots, id).home, 'home')
+    mkdirSync(home, { recursive: true })
+    const inbox = join(dataDir, 'control', 'inbox')
+    mkdirSync(inbox, { recursive: true })
+    const token = ensureToken(keeperData, id)
+    const clock = fakeClock(now.t), journal = openJournal(dataDir, clock), brain = new Brain(openBrainDb(dataDir, clock), clock, journal)
+    brain.setState('name', name)
+    const client = chatFrom(url, token)!, rooms = new Rooms(brain, client, clock, journal)
+    const config = () => ({ ...loadConfig(dataDir, {}), homeDir: home, timeZone: 'UTC' })
+    const prompts: string[] = []
+    const step = async (req: any) => {
+      prompts.push(req.prompt)
+      brain.rest(req.wakeId, { note: 'rested', nextWakeAt: clock.now() + 24 * 60 * MINUTE, deepNext: false })
+      return [{ type: 'text' as const, text: 'ok' }]
+    }
+    const life = new Life({ brain, chat: client, whiteboards: true, adapter: fakeAdapter(Array(30).fill(step)), config, clock, journal, body: { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} })
+    const mcp = async () => {
+      // as main.ts starts its tools
+      Object.assign(process.env, { WHITEBOARD_URL: url, WHITEBOARD_TOKEN: token })
+      const server = selfTools(brain, config(), clock, brain.lastWakes(1)[0]!.id, null, client)
+      delete process.env.WHITEBOARD_URL; delete process.env.WHITEBOARD_TOKEN
+      const [a, b] = InMemoryTransport.createLinkedPair(), cl = new Client({ name: 't', version: '0' })
+      await Promise.all([server.connect(a), cl.connect(b)])
+      return cl
+    }
+    return { brain, home,
+      use: async (args: Record<string, unknown>) => { const r = await (await mcp()).callTool({ name: 'whiteboard', arguments: args }) as any; return { error: r.isError === true, text: r.content[0].text as string } },
+      /** a minute goes by: its engine takes what came, and wakes if there is a reason; returns what it was told */
+      async minute(): Promise<string> {
+        now.t += MINUTE
+        clock.advance(now.t - clock.now())
+        brain.setState('aliveAt', String(now.t))
+        for (const f of readdirSync(inbox)) utimesSync(join(inbox, f), new Date(now.t - 5000), new Date(now.t - 5000))
+        const n = prompts.length
+        if (brain.state('chat') === '1') await rooms.ask(inbox)
+        await life.tick(); await life.settled()
+        await rooms.ask(inbox)
+        return prompts.slice(n).join('\n')
+      } }
+  }
+  return { call, creature, asks, close: async () => { await web.close(); await s.close(); whiteboards.close(); chat.close(); board.close() } }
+}
+
+type C = ReturnType<Awaited<ReturnType<typeof world>>['creature']>
+let w: Awaited<ReturnType<typeof world>>, alba: C, moss: C, id: number
+before(async () => {
+  w = await world()
+  alba = w.creature(1, 'Alba'); moss = w.creature(2, 'Moss')
+})
+after(() => w.close())
+
+test('a new one is told of its whiteboard, once, and not of a canvas', async () => {
+  const first = await alba.minute()
+  assert.match(first, /You have a whiteboard of your own/)
+  assert.doesNotMatch(first, /canvas/)
+  await moss.minute()
+  for (const c of [alba, moss]) c.brain.setState('chat', '1')
+})
+
+test('the person makes a whiteboard and asks; who is asked wakes and works on it', async () => {
+  const made = await w.call('POST', '/whiteboards', { title: 'The Lighthouse Keeper', about: 'a short film', team: [1, 2] })
+  assert.equal(made.status, 200)
+  id = made.whiteboard.id
+  assert.deepEqual(made.whiteboard.members.map((m: any) => m.creature), [1, 2])
+  assert.equal(await alba.minute(), '', 'being put on one wakes nobody')
+  await moss.minute()
+  const asked = await w.call('POST', `/whiteboards/${id}/ask`, { text: '@Moss draw the story as three acts' })
+  assert.deepEqual(asked.told, [2])
+  assert.equal(await alba.minute(), '')
+  const woke = await moss.minute()
+  assert.match(woke, /You woke because of: what your person wrote to you on a whiteboard/)
+  assert.match(woke, /Your person asks you on the whiteboard "The Lighthouse Keeper": @Moss draw the story as three acts/)
+
+  assert.match((await moss.use({ do: 'list' })).text, new RegExp(`${id}: "The Lighthouse Keeper" with Alba, 0 things`))
+  const sec = await moss.use({ do: 'put', board: id, kind: 'section', title: 'Story structure' })
+  const n = Number(/as number (\d+)/.exec(sec.text)![1])
+  const ids: number[] = []
+  for (const act of ['Act 1: the storm', 'Act 2: the stranger', 'Act 3: the light']) ids.push(Number(/as number (\d+)/.exec((await moss.use({ do: 'put', board: id, kind: 'shape', text: act, in: n })).text)![1]))
+  assert.match((await moss.use({ do: 'put', board: id, kind: 'line', from: ids[0], to: ids[1] })).text, /The arrow is there/)
+  await moss.use({ do: 'put', board: id, kind: 'line', from: ids[1], to: ids[2] })
+  writeFileSync(join(moss.home, 'tower.png'), 'not really a picture')
+  const pic = await moss.use({ do: 'put', board: id, kind: 'picture', file: 'tower.png', caption: 'The tower' })
+  assert.equal(pic.error, false, pic.text)
+  assert.match((await moss.use({ do: 'put', board: id, kind: 'line', from: ids[0], to: 999 })).text, /from one thing on this whiteboard to another/)
+  assert.match((await moss.use({ do: 'ready', board: id, thing: n, note: 'three acts' })).text, /ready for them/)
+
+  const v = (await w.call('GET', `/whiteboards/${id}`)).whiteboard
+  assert.deepEqual(v.items.map((i: any) => i.kind), ['section', 'shape', 'shape', 'shape', 'line', 'line', 'picture'])
+  assert.equal(v.waiting, 1)
+  assert.equal(v.fresh, 8)
+  assert.deepEqual(v.here.map((h: any) => h.name), ['Moss'])
+  const file = v.items.at(-1).data.file
+  assert.equal((await w.call('GET', `/whiteboards/${id}?cursor=${v.cursor}`)).whiteboard.cursor, v.cursor, 'somebody is here, so it is given again')
+  assert.match(file, /^[a-f0-9]{24}$/)
+  // Alba reads what lies there in words
+  const told = (await alba.use({ do: 'look', board: id })).text
+  assert.match(told, /Section \[1\] "Story structure".*\(said to be ready; your person has not answered yet\):\n  \[2\] box: Act 1: the storm/)
+  assert.match(told, /arrow from 2 to 3/)
+})
+
+test('comments go both ways; only the person wakes somebody', async () => {
+  await alba.minute(); await moss.minute()
+  const c = await alba.use({ do: 'comment', board: id, thing: 3, text: 'Who is the stranger?', asks: true })
+  assert.match(c.text, /thread (\d+)\. It waits for your person/)
+  const t = Number(/thread (\d+)/.exec(c.text)![1])
+  assert.equal(await moss.minute(), '', 'what another one writes wakes nobody')
+  assert.equal((await w.call('GET', '/whiteboards')).whiteboards[0].waiting, 2)
+  assert.equal((await w.call('POST', `/whiteboards/${id}/comments`, { thread: t, text: 'The keeper’s daughter.' })).status, 200)
+  assert.match(await alba.minute(), /Your person commented on a shape "Act 2: the stranger" \(number 3\) of the whiteboard "The Lighthouse Keeper" \(thread \d+\): The keeper’s daughter\./)
+  // the person answers what is ready: the one who said so wakes
+  assert.equal((await w.call('POST', `/whiteboards/${id}/items/1/answer`, { ok: false, text: 'Act 2 needs a turn' })).status, 200)
+  assert.match(await moss.minute(), /they ask for changes: Act 2 needs a turn/)
+  assert.equal((await w.call('GET', '/whiteboards')).whiteboards[0].waiting, 0)
+})
+
+test('what the person set on the Access page holds, and nobody reaches a whiteboard it is not on', async () => {
+  w.asks.add(2)
+  const r = await moss.use({ do: 'put', board: id, kind: 'note', text: 'later' })
+  assert.equal(r.error, true)
+  assert.match(r.text, /your person is asked/)
+  assert.equal((await moss.use({ do: 'look', board: id })).error, false)
+  w.asks.delete(2)
+  // its own: the other one does not find it
+  const own = (await w.call('GET', '/whiteboards/own/1')).whiteboard
+  assert.equal(own.title, 'Alba’s own')
+  assert.match((await alba.use({ do: 'put', kind: 'note', text: 'only mine' })).text, /It is there, as number/)
+  assert.match((await moss.use({ do: 'look', board: own.id })).text, /no such whiteboard/)
+  assert.match((await moss.use({ do: 'put', board: own.id, kind: 'note', text: 'x' })).text, /no such whiteboard/)
+  assert.equal((await w.call('GET', `/whiteboards/${own.id}`)).whiteboard.items.length, 1)
+  assert.equal((await w.call('PATCH', `/whiteboards/${own.id}`, { add: [2] })).status, 409)
+  assert.equal((await w.call('GET', '/whiteboards/99')).status, 404)
+})

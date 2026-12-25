@@ -19,7 +19,7 @@ type Needs = {
 }
 /** What an address answers. */
 export type Said = { status: number; body: Record<string, unknown> }
-export type House = { people: People; /** null when there is none here */ chat(): Chat | null; /** null when there are none */ boards<T>(fn: (b: Board) => T): T | null; how(id: number): How; /** the projects of teams, which have questions too */ work?: TeamProjects }
+export type House = { people: People; /** null when there is none here */ chat(): Chat | null; /** null when there are none */ boards<T>(fn: (b: Board) => T): T | null; how(id: number): How; /** the projects of teams, which have questions too */ work?: TeamProjects; /** the open whiteboards, for the Access page */ whiteboards?(): { id: number; name: string; on: number[] }[] }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 /** What can be typed. `one`: only for one creature at a time, as it costs money or stops what it does. */

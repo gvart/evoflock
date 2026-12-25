@@ -1,0 +1,82 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+
+// Whiteboards: endless surfaces it shares with its person and with others, and one of its own. They are kept on the host;
+// what lies on one is told in words, since it cannot see the surface.
+const ACT_MS = 30_000;
+
+/** What a new one is told once, where there are whiteboards. */
+export const WHITEBOARD =
+  "You have a whiteboard of your own: an endless surface for notes, diagrams, documents, tables and pictures, which your person sees too and can comment on. Others can share one with you. The whiteboard tool reaches them. It is yours; use it or leave it.";
+
+export type WhiteboardClient = { act(a: Record<string, unknown>): Promise<string> };
+
+export function whiteboardsFrom(url: string | undefined, token: string | undefined): WhiteboardClient | null {
+  if (!url || !token) return null;
+  return {
+    async act(a) {
+      const r = await fetch(`${url}/whiteboard/do`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(a), signal: AbortSignal.timeout(ACT_MS) });
+      const v: any = await r.json().catch(() => ({}));
+      if (!r.ok || typeof v?.say !== "string") throw new Error(typeof v?.error === "string" ? v.error : r.status === 404 ? "there are no whiteboards here" : `no answer (${r.status})`);
+      return v.say;
+    },
+  };
+}
+
+/** What happened on a whiteboard, as it is heard. Null for what cannot be read. */
+export function whiteboardNews(e: Record<string, unknown>): string | null {
+  return typeof e.text === "string" && e.text ? e.text : null;
+}
+
+const KINDS = ["note", "text", "shape", "line", "picture", "doc", "section", "table"] as const;
+
+export function whiteboardTools(server: McpServer, boards: WhiteboardClient, send: (files: string[]) => Promise<string[]>): void {
+  server.registerTool("whiteboard", {
+    description:
+      "Work on a whiteboard: an endless surface you share with your person and others, who see what you put there at once. Without board it is your own, which only you and your person see. " +
+      "list: the ones you are on. look: all that lies on one, in words, with each thing's number, place and size; with thing, that one whole (a document's words). " +
+      "put: a new thing of a kind. note (text, color), text (text, size), shape (text, shape, color), line (an arrow: from and to are numbers of things, label), picture (file: a path in your home, caption), doc (a document: title, text in Markdown), section (a named area: title, w, h), table (title, cols, rows). Without x and y it finds a free place; in: the number of a section to put it into. Group what belongs together in sections, and join shapes with lines for a diagram. " +
+      "change: another place or size (x, y, w, h) or other words for a thing; for a document, draft: true keeps the words before as an earlier draft. remove: takes a thing away. " +
+      "comment: on a thing, or as an answer in a thread; asks: true when it is a question only your person can answer. What you write there wakes nobody; your person's comments to you wake you. " +
+      "ready: tells your person that a section is finished and waits for their look. new: a whiteboard with others (title, about, team: their numbers).",
+    inputSchema: {
+      do: z.enum(["list", "look", "new", "put", "change", "remove", "comment", "ready"]),
+      board: z.number().int().optional().describe("its number; without it, your own"),
+      thing: z.number().int().optional().describe("the number of a thing on it"),
+      kind: z.enum(KINDS).optional().describe("for put"),
+      text: z.string().max(60_000).optional(),
+      title: z.string().max(80).optional(),
+      about: z.string().max(500).optional().describe("for new"),
+      team: z.array(z.number().int()).max(40).optional().describe("for new"),
+      color: z.enum(["yellow", "pink", "green", "blue", "orange", "violet", "grey"]).optional(),
+      shape: z.enum(["box", "pill", "diamond", "oval"]).optional(),
+      size: z.enum(["small", "normal", "large", "title"]).optional().describe("of a text"),
+      from: z.number().int().optional(),
+      to: z.number().int().optional(),
+      label: z.string().max(60).optional(),
+      dashed: z.boolean().optional(),
+      file: z.string().optional().describe("for a picture: a path in your home"),
+      caption: z.string().max(200).optional(),
+      cols: z.array(z.string().max(60)).max(8).optional(),
+      rows: z.array(z.array(z.string().max(300)).max(8)).max(60).optional(),
+      in: z.number().int().optional().describe("for put: the section it goes into"),
+      x: z.number().optional(),
+      y: z.number().optional(),
+      w: z.number().optional(),
+      h: z.number().optional(),
+      draft: z.boolean().optional(),
+      thread: z.number().int().optional().describe("for comment: the thread you answer in"),
+      asks: z.boolean().optional(),
+      note: z.string().max(300).optional().describe("for ready: what your person should look at"),
+    },
+  }, async (a: any): Promise<CallToolResult> => {
+    try {
+      if (a.file !== undefined && !(a.do === "put" && a.kind === "picture")) throw new Error("a file goes with put and kind picture");
+      const say = await boards.act({ ...a, ...(a.file !== undefined ? { file: (await send([a.file]))[0] } : {}) });
+      return { content: [{ type: "text", text: say }] };
+    } catch (e) {
+      return { isError: true, content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }] };
+    }
+  });
+}
