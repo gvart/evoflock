@@ -45,7 +45,7 @@ function world(o: { info?: object | string; kept?: Kept; build?: number; ends?: 
   const src = source()
   const here = new Here({
     run, platform: o.platform ?? 'linux', env: { PATH: '/bin', HOME: '/home/me' }, source: src, timeZone: 'Europe/Berlin', kept: { get: () => kept, set: (k) => { kept = k } },
-    changed: () => { const s = here.state.step; if (s && s !== steps.at(-1)) steps.push(s) }, exists: (p) => (o.docker === false ? false : /docker(\.exe)?$|Docker\.app$|homebrew\/bin\/colima$/.test(p)), freePort: async (n) => n + 1, wait: async () => {},
+    changed: () => { const s = here.state.step; if (s && s !== steps.at(-1)) steps.push(s) }, exists: (p) => (o.docker === false ? false : /docker(\.exe)?$|Docker\.app$|homebrew[\\/]bin[\\/]colima$/.test(p)), freePort: async (n) => n + 1, wait: async () => {},
     answers: async () => { if (!is.up) return false; looks++; is.said = ['== folders\n== runtime', '== bodies\n#5 fetching', '== open'][looks - 1] ?? ''; return looks > 3 },
   })
   return { here, is, buildEnv: () => env, calls, steps, src, kept: () => kept, again: () => { looks = 3; calls.length = 0; steps.length = 0 } }
@@ -134,7 +134,7 @@ test('Colima that is in use is started, not a Docker Desktop that is only instal
   for (const [context, args] of [['colima', ['start']], ['colima-work', ['start', 'work']]] as const) {
     const w = world({ platform: 'darwin', info: 'Cannot connect', context })
     assert.equal(await w.here.up(), true)
-    assert.deepEqual(w.calls[0], ['/opt/homebrew/bin/colima', ...args])
+    assert.deepEqual(w.calls[0], [join('/opt/homebrew/bin', 'colima'), ...args])
   }
 })
 
