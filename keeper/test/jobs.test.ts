@@ -352,6 +352,21 @@ test('a result keeps the mark of the one who did it, and the next time says what
   assert.deepEqual(made(id), { mark: '2222-bbbb', changed: [] }, 'the same one as the time before')
 })
 
+test('one job for several: each gets its own, or none does', () => {
+  const { jobs, news, file } = world(), f = file(null, 'boats.txt')
+  const l = jobs.giveEach({ text: 'Name the boat', who: [1, 3], files: [f] })
+  assert.deepEqual(l.map((j) => [j.who.id, j.state, j.files.length]), [[1, 'given', 1], [3, 'given', 1]])
+  assert.deepEqual([news(1).length, news(2).length, news(3).length], [1, 0, 1])
+  no(() => jobs.giveEach({ text: 'Name it', who: [2, 5] }), /lives on its own/, 409)
+  no(() => jobs.giveEach({ text: 'Name it', who: [2, 2] }), /each once/)
+  no(() => jobs.giveEach({ text: 'Name it', who: [] }), /choose up to/)
+  no(() => jobs.giveEach({ text: '', who: [1, 2] }), /what should be done/)
+  for (let i = 0; i < 19; i++) jobs.give({ text: `Job ${i}`, who: 3 })
+  no(() => jobs.giveEach({ text: 'Name it', who: [2, 3] }), /has 20 jobs already/, 409)
+  assert.equal(jobs.list().filter((j) => j.who.id === 2).length, 0, 'the first of them did not get it either')
+  assert.deepEqual(news(2), [])
+})
+
 test('jobs from before are read as they were', () => {
   const { jobs, act } = world()
   const { id } = jobs.give({ text: 'Look', who: 1 })

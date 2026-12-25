@@ -145,6 +145,12 @@ export function jobRoutes(c: JobContext) {
     const d = does()
     if (!d) throw new No('not found', 404)
     const b = method === 'DELETE' ? {} : await body()
+    if (d[0] === 'given' && Array.isArray(b.who)) {
+      let given: JobView[]
+      try { given = all.giveEach(b) } catch (err) { if (err instanceof No) c.log({ do: 'job-given', ok: false, error: err.message }); throw err }
+      for (const j of given) c.log({ do: 'job-given', ok: true, job: j.id, creature: j.who.id })
+      return { ok: true, jobs: given }
+    }
     const tests: Marks = b.who === FIT ? await c.tests() : new Map()
     return { ok: true, job: logged(d[0], jid ? id : null, () => d[1](b, tests)) }
   }
