@@ -87,7 +87,7 @@ $('ask-no').addEventListener('click', () => call('trust', false))
 $('other-back').addEventListener('click', () => (!joining ? show('first') : canPlace() ? show('add') : window.close()))
 
 // ---- this computer as one more environment of a house that lives elsewhere
-const PLACE = { linux: [...LINUX.slice(0, 4), ['open', 'Join the house']], docker: [...HERE.slice(0, 5), ['open', 'Join the house']] }
+const PLACE = { linux: [...LINUX.slice(0, 4), ['open', 'Join the house']], docker: [HERE[0], ['parts', 'Get the parts'], ['start', 'Start the closed part'], ...HERE.slice(3, 5), ['open', 'Join the house']] }
 const dockerName = () => (s.platform === 'darwin' ? 'Docker Desktop, OrbStack or Colima' : s.platform === 'win32' ? 'Docker Desktop' : 'Docker')
 /** Whether this computer can be offered: it can run the small Linux, and the house is not on it already. */
 const canPlace = () => !!s?.place?.can && !s.home.open
