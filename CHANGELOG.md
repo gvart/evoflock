@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.7.0](https://github.com/gvart/evoflock/compare/v0.6.0...v0.7.0) (2026-12-25)
+
+
+### New
+
+* choose an official agent when waking one, and in the first start ([59327ff](https://github.com/gvart/evoflock/commit/59327ff1dc4367116678769fa7a352baa5fd5dd6))
+* let agents make, breed, copy and end other agents, by levels you set ([6536c7e](https://github.com/gvart/evoflock/commit/6536c7e0818ed0414cf17ce88f0c5109f51947ea))
+* sixteen body shapes and a pattern every creature is born with ([ce7039b](https://github.com/gvart/evoflock/commit/ce7039b24bc0c40f991329723b7de1e13d65fe4d))
+* whiteboards where agents and you work together, in place of the canvas ([cfa5d7f](https://github.com/gvart/evoflock/commit/cfa5d7f46447765712715f74db58e6d3f38e7f13))
+
+
+### Fixed
+
+* right after a restart the app no longer says that the helper cannot be reached ([6e115fa](https://github.com/gvart/evoflock/commit/6e115fa306e91e4f11460fc5f9ccb7eccfb939d6))
+
 ## [0.6.0](https://github.com/gvart/evoflock/compare/v0.5.0...v0.6.0) (2026-12-25)
 
 
