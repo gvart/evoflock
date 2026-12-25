@@ -108,7 +108,7 @@ function pickPicture(cx, p) {
   })
   f.click(); S.tool = 'move'; cx.draw()
 }
-const remove = (cx, id) => { const i = itemOf(cx, id); S.sel = null; return go(cx, () => del(`/whiteboards/${S.id}/items/${id}`)).then((ok) => ok && say(`${NAMES[i?.kind] ?? 'It'} taken away.`, { undo: null })) }
+const remove = (cx, id) => { const i = itemOf(cx, id); S.sel = null; clearTimeout(S.keyT); return go(cx, () => del(`/whiteboards/${S.id}/items/${id}`)).then((ok) => ok && say(`${NAMES[i?.kind] ?? 'It'} taken away.`, { undo: null })) }
 const save = (cx, id, body) => go(cx, () => patch(`/whiteboards/${S.id}/items/${id}`, body))
 async function endEdit(cx, keep) {
   const id = S.edit, i = itemOf(cx, id), el = cx.el.querySelector('.wbed')
@@ -225,20 +225,28 @@ function thing(cx, i) {
   const dbl = () => open(cx, i)
   switch (i.kind) {
     case 'section': {
-      const ready = d.ready, by = ready && { creature: ready.by, name: nameOf(byId(ready.by)) || null }
+      const ready = d.ready
       return html`<section class=${cls(`wbsec${ready ? ' rdy' : ''}`)} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus}>
 <h2 class="wbst" ondblclick=${dbl}>${textOf(cx, i, 'title')}${d.good ? html`<span class="wbgood">${pic('M5 12.500l4.500 4.500L19 7.500', 18)}You said it looks good</span>` : ''}</h2>
-${ready && !S.was ? html`<div class="wbrdy" data-ui>${face(by, 28)}<p><b>${who(by)}</b> says this is ready for you${ready.note ? html`: ${ready.note}` : '.'}</p><button type="button" class="btn pri" onclick=${() => go(cx, () => post(`/whiteboards/${S.id}/items/${i.id}/answer`, { ok: true })).then((ok) => ok && say(`${who(by)} was told that it looks good.`))}>Looks good</button><button type="button" class="btn" onclick=${() => askChanges(cx, S.id, i, who(by), () => again(cx))}>Ask for changes</button></div>` : ''}${grip}</section>`
+${grip}</section>`
     }
     case 'note': return html`<div class=${cls(`wbnote c-${d.color}`)} key=${i.id} data-item=${i.id} tabindex="0" role="group" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}><p>${textOf(cx, i)}</p><small>${face(i.by, 20)}${who(i.by)}</small>${grip}</div>`
     case 'text': return html`<div class=${cls(`wbtext s-${d.size}`)} key=${i.id} data-item=${i.id} tabindex="0" role="group" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}>${textOf(cx, i)}${grip}</div>`
     case 'shape': return html`<div class=${cls(`wbshape h-${d.shape} c-${d.color}`)} key=${i.id} data-item=${i.id} tabindex="0" role="group" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}><i aria-hidden="true"></i><span>${textOf(cx, i)}</span>${grip}</div>`
     case 'picture': return html`<figure class=${cls('wbpic')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus}><img src=${`/api/chat/files/${d.file}`} alt=${d.caption || d.name} draggable="false" loading="lazy">${d.caption ? html`<figcaption>${d.caption}</figcaption>` : ''}${grip}</figure>`
-    case 'doc': return html`<article class=${cls('wbdoc')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}><p class="wbdk">Document · draft ${d.draft}</p><h3>${d.title}</h3>${lines(d.text, 9).map((l) => html`<p>${l.replace(/^#+\s*/, '')}</p>`)}${d.text ? '' : html`<p class="wbnone">Nothing written yet.</p>`}<button type="button" class="wbopen" data-ui onclick=${dbl}>Open the document</button>${grip}</article>`
+    case 'doc': return html`<article class=${cls('wbdoc')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}><p class="wbdk">Document · draft ${d.draft}</p><h3>${d.title}</h3>${lines(d.text, 9).map((l) => html`<p>${l.replace(/^#+\s*/, '')}</p>`)}${d.text ? '' : html`<p class="wbnone">Nothing written yet.</p>`}${grip}</article>`
     case 'table': return html`<div class=${cls('wbtab')} key=${i.id} data-item=${i.id} tabindex="0" role="group" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}>${d.title ? html`<h3>${d.title}</h3>` : ''}<table><thead><tr>${d.cols.map((c) => html`<th scope="col">${c}</th>`)}</tr></thead><tbody>${d.rows.map((r) => html`<tr>${r.map((c) => html`<td>${c}</td>`)}</tr>`)}</tbody></table>${grip}</div>`
-    case 'page': { const c = byId(d.creature); return html`<figure class=${cls('wbpic wbpage')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}>${d.page ? html`<img src=${`/api/c/${d.creature}/canvas/picture?version=${d.page.id}`} alt=${`The page ${nameOf(c)} made for itself`} draggable="false" loading="lazy">` : html`<p class="wbnone">Its page is empty now.</p>`}<figcaption>The page ${nameOf(c) || 'it'} made for itself<a data-ui href=${cx.href('canvas', { c: d.creature })}>Open it, with its earlier states</a></figcaption>${grip}</figure>` }
+    case 'page': { const c = byId(d.creature); return html`<figure class=${cls('wbpic wbpage')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}>${d.page ? html`<img src=${`/api/c/${d.creature}/canvas/picture?version=${d.page.id}`} alt=${`The page ${nameOf(c)} made for itself`} draggable="false" loading="lazy">` : html`<p class="wbnone">Its page is empty now.</p>`}<figcaption>The page ${nameOf(c) || 'it'} made for itself</figcaption>${grip}</figure>` }
     default: return ''
   }
+}
+/** What is pressed on a thing keeps its size however small the surface is shown: it lies over it, not in it. */
+function over(cx, i) {
+  const at = `left:${i.x * S.z + S.x + 10}px;top:${(i.y + i.h) * S.z + S.y - 10}px`
+  if (i.kind === 'doc') return html`<button type="button" data-ui key=${`o${i.id}`} class="wbopen" style=${at} onclick=${() => open(cx, i)}>Open the document</button>`
+  if (i.kind === 'page') return html`<a data-ui key=${`o${i.id}`} class="wbopen" style=${at} href=${cx.href('canvas', { c: i.data.creature })}>Open it, with its earlier states</a>`
+  const ready = i.data.ready, by = { creature: ready.by, name: nameOf(byId(ready.by)) || null }
+  return html`<div class="wbrdy" data-ui key=${`o${i.id}`} role="group" aria-label=${`${who(by)} says “${i.data.title}” is ready for you`} style=${at}>${face(by, 28)}<p><b>${who(by)}</b> says this is ready for you${ready.note ? html`: ${ready.note}` : '.'}</p><button type="button" class="btn pri" onclick=${() => go(cx, () => post(`/whiteboards/${S.id}/items/${i.id}/answer`, { ok: true })).then((ok) => ok && say(`${who(by)} was told that it looks good.`))}>Looks good</button><button type="button" class="btn" onclick=${() => askChanges(cx, S.id, i, who(by), () => again(cx))}>Ask for changes</button></div>`
 }
 function arrows(cx) {
   const all = items(cx), out = [], labels = []
@@ -285,6 +293,7 @@ ${all.filter((i) => i.kind === 'section').map((i) => thing(cx, i))}${arrows(cx)}
 </div>
 ${!all.length && now ? html`<div class="wbempty" data-ui><h2>Nothing lies here yet</h2><p>${b.members.length ? `Ask ${b.members.map((m) => m.name).join(', ')} below, or put a note with the tools on the left.` : 'Put a note with the tools on the left, or put agents on this whiteboard to work with you.'}</p></div>` : ''}
 ${now ? here.filter((h) => h.x !== null).map((h) => html`<div class="wbcur" key=${`c${h.creature}`} style=${`left:${h.x * S.z + S.x}px;top:${h.y * S.z + S.y}px;--k:${tint(h)}`}><svg width="26" height="30" viewBox="0 0 30 34" aria-hidden="true"><path d="M3 2l22 16-11 2-5 11z"/></svg><b>${who(h)}</b></div>`) : ''}
+${now && S.z >= 0.2 ? all.filter((i) => (i.kind === 'section' && i.data.ready) || i.kind === 'doc' || i.kind === 'page').map((i) => over(cx, i)) : ''}
 ${marks.map(({ t, at }) => html`<button type="button" data-ui key=${`m${t.id}`} class=${`wbmk${t.asks ? ' asks' : ''}`} aria-label=${`${t.words.length} comment${t.words.length === 1 ? '' : 's'}, the first by ${who(t.words[0].by)}${t.asks ? ', waits for you' : ''}`} aria-expanded=${String(S.thread === t.id)} style=${`left:${at.x * S.z + S.x - 8}px;top:${at.y * S.z + S.y + 8}px`} onclick=${() => { S.thread = S.thread === t.id ? null : t.id; S.draft = null; cx.draw() }}>${face(t.words[0].by, 28)}${t.words.length}</button>`)}
 ${open_ && threadAt(cx, open_) ? threadBox(cx, open_, threadAt(cx, open_)) : ''}
 ${S.draft && now ? html`<div data-ui class="wbpop wbth" role="group" aria-label="A new comment" style=${`left:${S.draft.x * S.z + S.x + 12}px;top:${S.draft.y * S.z + S.y}px`}><p class="wbon">A comment${S.draft.item ? '' : ' at this place'}<button type="button" class="wbx" aria-label="Close the comments" onclick=${() => { S.draft = null; cx.draw() }}>${pic('M6 6l12 12M18 6L6 18', 16)}</button></p>${field(cx, S.draft.item ? { item: S.draft.item } : { x: S.draft.x, y: S.draft.y }, 'Write, or @ an agent to wake it')}</div>` : ''}

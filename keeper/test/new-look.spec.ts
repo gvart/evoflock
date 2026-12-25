@@ -51,15 +51,15 @@ for (const colorScheme of ['light', 'dark'] as const) test(`dark until another l
 
 test('the menu has what each size needs, and no more', async ({ page }) => {
   await enter(page, '#/c/1', { size: 'one' })
-  expect(await entries(page)).toEqual(['Alba', 'Story', 'Mind', 'Jobs', 'Settings'])
-  for (const [size, want] of [['team', ['Alba', 'Story', 'Mind', 'Versions', 'Jobs', 'Team', 'Train', 'Talk', 'Settings']], ['lab', ['Everyone', 'Alba', 'Story', 'Mind', 'Versions', 'Jobs', 'Lab', 'Talk', 'Settings']]] as const) {
+  expect(await entries(page)).toEqual(['Alba', 'Story', 'Mind', 'Jobs', 'Whiteboards', 'Settings'])
+  for (const [size, want] of [['team', ['Alba', 'Story', 'Mind', 'Versions', 'Jobs', 'Team', 'Train', 'Talk', 'Whiteboards', 'Settings']], ['lab', ['Everyone', 'Alba', 'Story', 'Mind', 'Versions', 'Jobs', 'Lab', 'Talk', 'Whiteboards', 'Settings']]] as const) {
     await page.evaluate((s) => import('/lib/look.js' as string).then((m) => m.setSize(s)), size)
     await expect.poll(() => entries(page)).toEqual([...want])
   }
   // with many, one creature's pages are there only while you look at it
   await page.getByRole('link', { name: 'Lab' }).click()
   // the lab asks the house first, and the old page stays until its answer is there
-  await expect.poll(() => entries(page)).toEqual(['Everyone', 'Jobs', 'Lab', 'Talk', 'Settings'])
+  await expect.poll(() => entries(page)).toEqual(['Everyone', 'Jobs', 'Lab', 'Talk', 'Whiteboards', 'Settings'])
 })
 
 test('where nobody lived yet the welcome opens, and after it the birth', async ({ page }) => {
