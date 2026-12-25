@@ -9,10 +9,10 @@
 .wgh { display: flex; align-items: center; gap: 16px; padding-right: 12px } .wgh h2 { flex: 1; min-width: 0 } .wgh button { display: flex; align-items: center; gap: 4px 12px; width: 100%; min-height: 52px; padding: 4px 12px; border: 0; border-radius: 13px; background: none; color: var(--t1); font: 650 18px/1.3 system-ui, sans-serif; text-align: left; cursor: pointer } .wgh button > .sm { flex: none; font-weight: 400 } .wgh button b { color: var(--warn); font-weight: 600 }
 .wgc { display: grid; color: var(--t3) } .wgb { flex: none; width: 120px }
 .wkr { display: grid; grid-template-columns: 24px minmax(0, 2.4fr) 104px minmax(110px, 1.2fr) 132px 72px; align-items: center; gap: 0 14px; min-height: 50px; padding: 0 12px; border-radius: 13px; color: var(--t1) } .wkr:hover { background: var(--raised); color: var(--t1) }
-.wks { display: grid } .wks.w { color: var(--warn) } .wks.g { color: var(--acc) } .wks.p { color: var(--t3) } .wks.d { color: var(--ok) }
+.wks { display: grid } .wks.w { color: var(--warn) } .wks.r { color: var(--acc) } .wks.g { color: var(--acc) } .wks.p { color: var(--t3) } .wks.d { color: var(--ok) }
 .wkt { display: flex; align-items: center; gap: 10px; min-width: 0; font-weight: 600 } .wkt .nwd { flex: none }
 .wkf { display: flex; align-items: center } .wkf > * + svg, .wkf > * + .wku { margin-left: -9px } .wkf .sm { margin-left: 4px } .wku { display: grid; place-items: center; width: 32px; height: 32px; color: var(--t2) }
-.wkh { font-size: 15px; color: var(--t2) } .wkh.w { color: var(--warn); font-weight: 600 } .wkc { text-align: right }
+.wkh { font-size: 15px; color: var(--t2) } .wkh.w, .wkh.r { color: var(--warn); font-weight: 600 } .wkh.r { color: var(--acc) } .wkc { text-align: right }
 .wkm { margin: 4px 12px } .wko { align-self: flex-start } .wkn { padding: 28px 12px; color: var(--t2) }
 @media (max-width: 1199px) { :root:not(.m) .wkr { grid-template-columns: 24px minmax(0, 2fr) 96px minmax(100px, 1.2fr) 118px } :root:not(.m) .wkc { display: none } }
 .m .wk { gap: 14px } .m .wk .jbw textarea { flex: 1 1 100%; height: auto; min-height: 60px } .m .wk .jbb { width: 100%; padding: 0; gap: 8px } .m .wk .jbb > .cs { flex: 1 1 130px } .m .wk .jbb > .jcl + .cs { flex-basis: 180px } .m .wk .jgv { flex: 1 1 100px; width: auto }

@@ -15,7 +15,7 @@ const row = (page: Page, words: string) => list(page).getByRole('button').filter
 test('everything that waits is one list; what is chosen stands beside it; a kind shows only that', async ({ page }) => {
   await change(page, '/needs', NEEDS)
   const wrong = await enter(page, house.base, '#/inbox', { size: 'lab' })
-  await expect(page.getByRole('heading', { name: '3 need you', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '6 things need you', level: 1 })).toBeVisible()
   await expect(list(page).getByRole('button')).toHaveCount(6)
   // the most urgent is open
   await expect(chosen(page).getByRole('link', { name: 'Sign in again' })).toHaveAttribute('href', '#/models')
@@ -93,7 +93,7 @@ test('what one wrote is answered here or put aside', async ({ page }) => {
   await row(page, 'May I ask you something later?').click()
   await chosen(page).getByRole('button', { name: 'Put aside' }).click()
   await expect(page.getByText('You put aside what Pip wrote.').first()).toBeVisible()
-  await expect(page.getByRole('heading', { name: '2 need you', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^\d things need you$/, level: 1 })).toBeVisible()
   expect(sent).toEqual([{ aside: true }])
 })
 

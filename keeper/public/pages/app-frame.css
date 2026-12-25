@@ -18,11 +18,11 @@
 .sth { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px }
 .sth > div:first-of-type { flex: 1; min-width: min(280px, 100%) }
 .sth h1 { font-size: 28px; font-weight: 650; letter-spacing: -.025em; line-height: 1.2 }
-.sth .sf { margin-top: 3px; font-size: 19px; line-height: 1.35; color: var(--t2) }
+.sth .stw { margin-top: 3px; font-size: 17px; line-height: 1.35; color: var(--t2) }
 .stb { flex-basis: 100%; gap: 6px; margin-bottom: -10px }
 .m .stf { display: block; min-height: 0 }
 .m .stf.one > .stm, .m .stm { padding: 14px var(--side) 24px }
-.m .sth h1 { font-size: 26px } .m .sth .sf { font-size: 17px }
+.m .sth h1 { font-size: 26px } .m .sth .stw { font-size: 16px }
 /* a line of settings: its words, and what there is to do on the right */
 .asr { display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; min-height: 66px; padding: 8px 0; border-top: 1px solid var(--line) }
 .asr > span:first-child { flex: 1; min-width: 0 } .asr b { display: block; font-weight: 600 } .asr .sm { display: block } .asr > .tx, .asr > .btn { flex: none }

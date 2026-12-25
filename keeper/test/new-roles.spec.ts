@@ -103,7 +103,7 @@ test('the log tells what was done, and takes it back', async ({ page }) => {
   await api(page, '/commands', { text: '/pause Moss' })
   await open(page, '#/access/helpers'); await open(page, '#/access/log')
   await expect(page.getByRole('heading', { name: 'Paused Moss' })).toBeVisible()
-  await expect(page.getByText('One thing today. Nothing waits for your yes.')).toBeVisible()
+  await expect(page.getByText('One thing done today. Nothing waits for your yes.')).toBeVisible()
   await page.getByRole('button', { name: 'Undo it' }).click()
   await expect(page.getByRole('heading', { name: 'Paused Moss, taken back' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Undo it' })).toHaveCount(0)
@@ -129,19 +129,21 @@ test('every tool the server has is in the form and has words in the log', async 
 
 test('what waits is answered in place, a no with its reason where one is needed', async ({ page }) => {
   const wait = (id: string, text: string, more = {}) => ({ id, from: 'role', what: 'restart', at: Date.now(), text, answer: 'yes', options: [], see: '/api/asks', why: 'It hangs since noon.', ...more })
-  let waits = [wait('r5', 'Restart Pip?'), wait('p1-7', 'Is this plan right?', { from: 'project', needsWhy: true, project: { id: 1, name: 'Tide clock', step: null } })]
+  let waits = [wait('r5', 'Restart Pip?'), wait('r7', 'Give Pip more a day?', { needsWhy: true }), wait('p1-7', 'Is this plan right?', { from: 'project', needsWhy: true, project: { id: 1, name: 'Tide clock', step: null } })]
   const said: unknown[] = [], list = () => ({ creatures: waits.length ? [{ id: 2, name: 'Moss', host: null, level: 'warn', at: 1, reasons: [{ kind: 'asks', what: 'yes', level: 'warn', at: 1, text: 'Restart Pip?', waits }], spent: { today: 0, usual: null, of: null } }] : [], others: [], count: waits.length ? 1 : 0, yes: waits.length, counts: {}, total: 3, machine: [], unseen: [] })
   await page.route('**/api/needs', (r) => r.fulfill({ json: list() }))
   await page.route('**/api/needs/*', (r) => { const id = r.request().url().split('/').pop(); said.push([id, r.request().postDataJSON()]); waits = waits.filter((w) => w.id !== id); return r.fulfill({ json: { ok: true } }) })
   const wrong = await enter(house, page, '#/access/log')
-  await expect(page.getByText('Two more need your yes.')).toBeVisible()
+  await expect(page.getByText('Two need your yes.')).toBeVisible()
+  // what does not come from a helper is in the Inbox only
+  await expect(page.getByText('Is this plan right?')).toHaveCount(0)
   await page.getByRole('button', { name: 'Yes: Restart Pip?' }).click()
-  await expect(page.getByText('One more needs your yes.')).toBeVisible()
-  await page.getByRole('button', { name: 'No: Is this plan right?' }).click()
+  await expect(page.getByText('One needs your yes.')).toBeVisible()
+  await page.getByRole('button', { name: 'No: Give Pip more a day?' }).click()
   await page.getByLabel('What should be different').fill('Smaller steps.')
   await page.getByRole('button', { name: 'Say no' }).click()
   await expect(page.getByText('Nothing waits for your yes.')).toBeVisible()
-  expect(said).toEqual([['r5', { yes: true }], ['p1-7', { yes: false, why: 'Smaller steps.' }]])
+  expect(said).toEqual([['r5', { yes: true }], ['r7', { yes: false, why: 'Smaller steps.' }]])
   expect(wrong).toEqual([])
 })
 

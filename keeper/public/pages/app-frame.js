@@ -43,5 +43,5 @@ export function frame(cx, { title, line = '', right = '', body, wide = false }) 
   const phone = isPhone(), page = cx.route.name, own = !!cx.route.creature, up = UNDER[page]
   const back = own ? null : up ? [up, SIX.find(([p]) => p === up)[1]] : phone ? ['house', 'More'] : wide ? ['app', 'Settings'] : null
   return html`<div class=${`stf${own || wide ? ' one' : ''}`}>${phone || own || wide ? '' : html`<div class="stl" key="list"><p class="stt">Settings</p>${settingsList(cx)}</div>`}
-<div class="stm" key="page"><header class="sth">${back ? html`<a class="tx stb" href=${cx.href(back[0])}>${icon('back', 16, 2)}${back[1]}</a>` : ''}<div><h1>${title}</h1>${line ? html`<p class="sf">${line}</p>` : ''}</div>${right ? html`<div class="tg str">${right}</div>` : ''}</header>${own ? views(OWN.map(([p, name]) => ({ name, to: cx.href(p, { c: cx.id }), on: p === page })), 'Its settings') : ''}${body}</div></div>`
+<div class="stm" key="page"><header class="sth">${back ? html`<a class="tx stb" href=${cx.href(back[0])}>${icon('back', 16, 2)}${back[1]}</a>` : ''}<div><h1>${title}</h1>${line ? html`<p class="stw">${line}</p>` : ''}</div>${right ? html`<div class="tg str">${right}</div>` : ''}</header>${own ? views(OWN.map(([p, name]) => ({ name, to: cx.href(p, { c: cx.id }), on: p === page })), 'Its settings') : ''}${body}</div></div>`
 }

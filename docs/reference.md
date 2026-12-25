@@ -552,8 +552,10 @@ urgent first, with the sentence to show, and `counts` for each reason:
 | `spends` | since midnight it used 90% of its limit in money; or at least $1 and twice its usual day; or $5 where it has lived less than three days | it is paused, or gets a limit today |
 | `wrote` | a message you have neither answered nor put aside; to read it is not enough | you write to it, or put it aside |
 
-**One number for every page.** `count` says how many need you: the rows, and what is in `others`. `yes` says how many things
-wait for a yes or no. Use these on every page and in the menu, and don't count anew.
+**Two numbers for every page.** `count` says how many need you: the rows, and what is in `others`. Pages about agents show
+this one. The menu and the Inbox say how many *things* wait, as one agent can have several: `waitsIn` in
+`public/lib/house.js` counts them. `yes` says how many things wait for a yes or no. A finished job is in neither: it is new
+under Work, and "Ready" there, until you press "Good, thanks".
 
 **What waits for an answer** is in `waits` of the reason `asks`, the newest first. Each has an `id`, a sentence (`text`), and
 `answer`: how it is answered, at `POST /api/needs/<id>`.
