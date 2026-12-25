@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.0](https://github.com/gvart/evoflock/compare/v0.4.0...v0.5.0) (2026-12-25)
+
+
+### New
+
+* a browser window of their own for agents on your computer ([128d8cd](https://github.com/gvart/evoflock/commit/128d8cd92d86fb52940ee51db05192f9fb5fe8c8))
+* agents can use folders on your own computer, opened one at a time in the app ([692d540](https://github.com/gvart/evoflock/commit/692d5403b77894e3b9919a4150555792d1ede425))
+* agents on a Mac without Docker, in a small Linux that the app brings ([ab98d33](https://github.com/gvart/evoflock/commit/ab98d332f64c46948149c81235b51c992913b160))
+* benchmarks that make new tasks for each run, take them three times, and compare with the model alone ([25504f1](https://github.com/gvart/evoflock/commit/25504f16b220263425e3c70494c0681ec750b6eb))
+* environments where agents run, set up in the settings and chosen for each new agent ([bda2f13](https://github.com/gvart/evoflock/commit/bda2f134297e91fb40ebfc8de099ddb12650610d))
+* see how steady an agent is, and which agent made each job result ([0b792b3](https://github.com/gvart/evoflock/commit/0b792b3c81a751add74601fed35084cceac659ce))
+* the same home folder for every job, less chance in a local model's answers, marks on grades ([da5d822](https://github.com/gvart/evoflock/commit/da5d82212c17b8c98a0660cb3905e7f52abbb8b0))
+
+
+### Fixed
+
+* Colima works without extra parts, and watching agents elsewhere needs no Docker ([24ea315](https://github.com/gvart/evoflock/commit/24ea3151c13bed2a662dda3f6145300cb22910e0))
+
 ## [0.4.0](https://github.com/gvart/evoflock/compare/v0.3.0...v0.4.0) (2026-12-24)
 
 
