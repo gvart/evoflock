@@ -20,6 +20,7 @@ import { parcel, type Parcel } from './parcel.ts'
 import { answer, parseBody, type BodyCommand } from './evolution.ts'
 import type { ConnectionAnswer } from './connections.ts'
 import type { AskAnswer } from './asks.ts'
+import type { DoorAnswer } from './door-ask.ts'
 import type { HouseFile } from './moving.ts'
 import type { BoundsView } from './bounds-set.ts'
 import type { Cost, Stretch } from './projects.ts'
@@ -111,6 +112,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** refused
   /** about the experiments */ experiment?: ExperimentAnswer
   /** what stretches of work cost */ workCosts?: Cost[]
   /** about what waits for a yes */ ask?: AskAnswer
+  /** what waits for the app on a person's computer */ door?: DoorAnswer
   /** the version that was saved, or what it was before it went back */ version?: string; /** what it was before something was mixed into it */ kept?: string
   /** a deleted memory: the copies that still have it, and the memories that came from it or that it came from */ left?: string[]; grew?: number[]; from?: number[]
   /** the creatures that were born with it, and lost it too; and those that still have it */ kin?: number[]; kinLeft?: number[]
@@ -124,7 +126,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** refused
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
 const OLD_MOST_PARTS = 8 // of a day, for an engine without kinds
-const BRINGS = ['{"do":"genome-add",', '{"do":"mix-set",', '{"do":"trial-test-add",', '{"do":"trial-start",', '{"do":"catch-up",', '{"do":"village-act",', '{"do":"role-clean",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, a test, what finished jobs show of all, what was said in a room, the paper of a copy, and what a role is about to read
+const BRINGS = ['{"do":"door-answer",', '{"do":"genome-add",', '{"do":"mix-set",', '{"do":"trial-test-add",', '{"do":"trial-start",', '{"do":"catch-up",', '{"do":"village-act",', '{"do":"role-clean",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, a test, what finished jobs show of all, what was said in a room, the paper of a copy, and what a role is about to read
 const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
 
 

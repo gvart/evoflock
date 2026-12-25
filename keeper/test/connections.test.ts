@@ -279,8 +279,8 @@ test('a kind of one\'s own: its form, its use, and what is connected keeps the k
   for (const set of [{ ...birds, fields: [] }, { ...birds, fields: [{ name: 'A', type: 'odd' }] }, { ...birds, use: { how: 'header', header: 'Host' } }, { ...birds, fields: [{ name: 'P', type: 'secret', start: 'x' }] }]) assert.equal((await x.send({ do: 'connection-kind-add', set })).status, 400)
   assert.equal((await x.send({ do: 'connection-kind-remove', id: 'github' })).status, 404)
   // each built-in one is whole
-  assert.equal(KINDS.length, 20)
-  assert.equal(new Set(KINDS.map((k) => k.id)).size, 20)
+  assert.equal(KINDS.length, 21)
+  assert.equal(new Set(KINDS.map((k) => k.id)).size, 21)
   for (const k of KINDS) if (k.use && k.use.how !== 'tools') assert.ok(k.fields.some((f) => f.id === k.use!.secret) && (k.use.base || k.fields.some((f) => f.id === k.use!.address)), k.id)
 })
 
@@ -334,7 +334,7 @@ test('over the web: no secret in an answer or a log, no other way in, and the er
   assert.equal((await call('GET', at, undefined, { cookie: '' })).status, 401)
   assert.equal((await fetch(site.base + at, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(x.form()) })).status, 403)
   assert.equal((await call('POST', '/api/command', { do: 'connection-list' })).status, 400)
-  assert.equal((await call('GET', '/api/connection-kinds')).body.kinds.length, 20)
+  assert.equal((await call('GET', '/api/connection-kinds')).body.kinds.length, 21)
   assert.deepEqual(Object.keys((await call('POST', at, x.form({ values: { address: x.url } }))).body.wrong), ['secret'])
   assert.equal((await call('POST', `${at}/test`, x.form())).body.test.ok, true)
   const { id } = (await call('POST', at, x.form())).body
