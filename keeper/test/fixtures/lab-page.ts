@@ -92,7 +92,7 @@ export const flaws = (page: Page, phone: boolean) => page.evaluate((phone) => {
     const w = e.clientWidth, far = [...document.querySelectorAll('#page *')].find((x) => x.getBoundingClientRect().right > w + 1 && (x as HTMLElement).offsetParent)
     out.push(`sideways: ${far?.outerHTML.slice(0, 160)}`)
   }
-  const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number), lum = (c: number[]) => c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i]!, 0)
+  const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).map((n, i) => Number(n) * (c.startsWith('color(srgb') && i < 3 ? 255 : 1)), lum = (c: number[]) => c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i]!, 0)
   const under = (e: Element | null): number[] | null => { for (; e; e = e.parentElement) { const s = getComputedStyle(e); if (s.backgroundImage !== 'none') return null; const c = rgb(s.backgroundColor); if (c.length && (c[3] ?? 1) === 1) return c } return [0, 0, 0] }
   const seen = (e: Element) => (e as HTMLElement).offsetParent && getComputedStyle(e).visibility !== 'hidden'
   for (const e of document.querySelectorAll('#page *, .dlg *')) {

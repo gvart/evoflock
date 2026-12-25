@@ -7,6 +7,7 @@ import { clock, date } from '../lib/time.js'
 import { dialog, did, icon, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { begin, brainOf, brainPick, brains, chips, head, here, labPage, noBrain, note } from './lab-parts.js'
+import { whos } from './who-pick.js'
 
 const RUNS = 6, RIGHT = 0.7
 const AGAINST = { better: 'Better than the model alone', worse: 'Worse than the model alone', 'about the same': 'About the same as the model alone' }
@@ -73,7 +74,7 @@ async function take(cx, benches, models) {
   const run = await dialog({ label: 'Run a benchmark', wide: true, view: (close, redraw) => {
     const b = benches.find((x) => x.id === st.bench), n = st.who.size, answers = (n + 1) * b.tasks * st.times
     return html`<h2 class="dlh">Run a benchmark</h2><p class="dlt">Only copies take it. The real ones notice nothing.</p>
-      <h3 class="lab xb-s">Who</h3>${chips({ label: 'Who', items: all.map((c) => ({ value: c.id, name: nameOf(c), pic: creature(c, 28, { awake: false }) })), on: (v) => st.who.has(v), onpick: (v) => { if (st.who.has(v)) st.who.delete(v); else st.who.add(v); redraw() } })}
+      <h3 class="lab xb-s">Who</h3>${whos({ at: st, low: true, label: 'Who', items: all.map((c) => ({ value: c.id, name: nameOf(c), pic: (w) => creature(c, w, { awake: false }) })), on: (v) => st.who.has(v), onpick: (v) => { if (st.who.has(v)) st.who.delete(v); else st.who.add(v) }, redraw })}
       <h3 class="lab xb-s">Which benchmark</h3>${chips({ label: 'Which benchmark', items: benches.map((x) => ({ value: x.id, name: x.name })), on: (v) => v === st.bench, onpick: (v) => { st.bench = v; redraw() } })}<p class="sm xb-v">${b.about}${b.work ? ' That takes minutes for each, and costs far more than a question.' : ''}</p>
       <div class="xb-s lbr"><span class="lab" aria-hidden="true">How often each task is taken</span>${pick({ value: String(st.times), label: 'How often each task is taken', options: [{ value: '1', label: 'Once: a first look' }, { value: '3', label: 'Three times' }, { value: '5', label: 'Five times: the surest' }], onchange: (v) => { st.times = Number(v); redraw() } })}</div>
       <div class="xb-s">${brainPick(models, redraw)}</div>

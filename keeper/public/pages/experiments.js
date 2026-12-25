@@ -8,6 +8,7 @@ import { ask, did, icon, pick, say } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
 import { change } from './jobs-parts.js'
 import { anew, begin, brainOf, brainPick, brains, coming, head, here, labPage, noBrain, note, paced, soon, turned } from './lab-parts.js'
+import { finder } from './who-pick.js'
 
 const GROUND = raw('<svg class="ex-gr" aria-hidden="true" viewBox="0 0 800 400" preserveAspectRatio="none"><path d="M0 230C140 170 260 220 400 196S660 160 800 214V400H0z" fill="rgb(36,62,78)"></path><path d="M0 268C180 230 420 226 800 262V400H0z" fill="rgb(45,84,76)"></path><path d="M0 330C220 290 560 290 800 326V400H0z" fill="rgb(53,98,84)"></path></svg>')
 const letter = (i) => html`<b class=${`ex-l ${i ? 'b' : ''}`} aria-hidden="true">${'AB'[i]}</b>`
@@ -63,7 +64,7 @@ function choosing(cx, { runs, form, models }) {
   const all = here()
   if (!all.length && !cx.state.way) return labPage(cx, 'experiments', [head({ over: 'Experiments', title: 'Try it two ways, and keep the better one' }), empty('Nobody lives here yet', 'As soon as somebody does, copies of it can try things for you.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`)])
   if (!cx.state.way) Object.assign(cx.state, preset(WAYS.some((w) => w.id === cx.sub[1]) ? cx.sub[1] : 'lead'), { times: 1, rounds: 5, more: false, pop: false, word: '' })
-  const st = cx.state, task = st.task.trim(), most = form.task.who, d = differs(st), names = [...new Set([...all.map((c) => c.id), ...st.who.flat()])]
+  const st = cx.state, task = st.task.trim(), most = form.task.who, d = differs(st), names = [...new Set(st.who.flat())]
   const why = !task ? 'Say what they should do.' : st.who.some((w) => !w.length) ? 'Somebody has to be on each side.' : !st.better.length ? 'Say what counts as good.' : ''
   const change = (o) => cx.set({ ...o, plan: null })
   const side = (i, who) => { const w = [...st.who]; w[i] = who; return w }
@@ -89,6 +90,7 @@ function choosing(cx, { runs, form, models }) {
       : html`<p class="sm" role="status">${d.length ? `Only one thing is different: ${d[0]}.` : 'Both sides are the same, so whatever differs in the end is luck. Write in one of them how it should work.'}</p>`}</section>
       <section><h3 class="ex-h">Who takes part</h3><div class="lch">${names.map((k) => { const x = st.who[0].includes(k), y = st.who[1].includes(k); return html`<button type="button" key=${k} aria-pressed=${String(x || y)} onclick=${() => tap(k)}>${pic(k, 32, x || y ? {} : { awake: false })}<span class="ex-wn">${called(k)}<span class="sm">${isNew(k) ? 'new, ' : ''}${x && y ? 'in both' : x ? 'only in A' : y ? 'only in B' : 'not in'}</span></span></button>` })}
         ${form.task.new.some((n) => !names.includes(n.id)) ? html`<button type="button" class="ex-ad" aria-expanded=${String(st.pop)} onclick=${() => cx.set({ pop: !st.pop })}>${icon('plus', 18)}A new one</button>` : ''}</div>
+        ${all.some((c) => !names.includes(c.id)) ? finder({ at: st, label: 'Who takes part', items: all.map((c) => ({ value: c.id, name: nameOf(c), pic: (w) => creature(c, w, { awake: true }) })), on: (id) => names.includes(id), onpick: (id) => { const inn = names.includes(id); change({ who: st.who.map((w) => (inn ? w.filter((v) => v !== id) : w.length < most ? [...w, id] : w)) }) }, redraw: cx.draw }) : ''}
         ${st.pop ? html`<div class="ex-nw" role="group" aria-label="What is the new one like?">${form.task.new.filter((n) => !names.includes(n.id)).map((n) => html`<button type="button" onclick=${() => change({ who: st.who.map((w) => (w.length < most ? [...w, n.id] : w)), pop: false })}>${fresh(n.id, 36)}<span><b>${n.name}</b><span class="sm">${n.about}</span></span></button>`)}</div>` : ''}</section>
       ${st.more ? html`<div class="ex-mo"><div><span class="lab">Turns</span>${pick({ value: String(st.rounds), label: 'Turns', options: form.task.rounds.map((n) => ({ value: String(n), label: `At most ${n} turns each` })), onchange: (v) => change({ rounds: Number(v) }) })}</div>${brainPick(models, () => change({}))}${models.length > 1 ? html`<div><span class="lab">Who compares</span>${pick({ value: st.judge ?? '', label: 'Who compares', options: [{ value: '', label: 'The same model' }, ...models.map((m) => ({ value: m.id, label: m.name }))], onchange: (v) => change({ judge: v || null }) })}</div>` : ''}</div>` : ''}
       ${st.plan ? html`<div class="ex-pl" role="status"><h3>The plan</h3><ol>${st.plan.map((p) => html`<li>${p}</li>`)}</ol></div>` : ''}

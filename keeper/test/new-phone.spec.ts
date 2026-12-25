@@ -45,6 +45,7 @@ for (const [width, theme] of [[1440, 'dark'], [390, 'light']] as const) test(`fr
     await jobs.click()
     await expect(jobs).toHaveAttribute('aria-checked', 'false')
     await page.goto(`${house.base}/#/safety`)
+    await page.getByRole('button', { name: /read|No company|thinks with a model/ }).click()
     await expect(page.locator('#page').getByText('What needs you and what they write to you, as you get it there.')).toBeVisible()
     // the page that goes is still there for a moment
     await expect(jobs).toHaveCount(0)

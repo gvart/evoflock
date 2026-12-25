@@ -1,49 +1,46 @@
-// Work: everything that is going on, on one page. Single jobs, the steps of projects and what begins by itself, by project,
-// by agent or by state; and the form for something new. A press opens it: jobs.js, projects.js, starts.js.
+// Work: what is for you, then who is on the way with what, and folded below it what begins by itself, what comes later and what
+// is done; and the form for something new. A press opens it: jobs.js, projects.js, starts.js.
 import { get } from '../lib/api.js'
 import { menuFor } from '../lib/menu.js'
 import { usd } from '../lib/jar.js'
-import { bar } from '../lib/parts.js'
-import { midnight } from '../lib/time.js'
 import { house } from '../lib/house.js'
-import { icon, isPhone, pick } from '../lib/ui.js'
+import { hill } from '../lib/parts.js'
+import { icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { chosen, form } from './jobs-form.js'
 import { able, copy, face, remove, short, SPARK } from './jobs-parts.js'
-import { FITS, groupsOf, rowsOf, WORDS } from './work-rows.js'
+import { FITS, partsOf, WORDS } from './work-rows.js'
 
-const WHICH = [['all', 'All'], ['w', WORDS.w], ['r', WORDS.r], ['g', WORDS.g], ['p', WORDS.p], ['d', WORDS.d]], BY = [['project', 'By project'], ['agent', 'By agent'], ['state', 'By state']]
 const PICS = { w: 'ask', r: 'eye', g: 'jobs', p: 'day', d: 'check' }
 /** So many rows at first where there are very many. */
 const SOME = 60
 
-const keep = (key, v) => { try { localStorage.setItem(key, v) } catch { /* private window */ } }
-const kept = (key) => { try { return localStorage.getItem(key) } catch { return null } }
-
 const whoIs = (w, size) => (w === FITS ? html`<span class="wku">${icon(SPARK, 20)}</span>` : w ? face(w, size, { awake: true }) : html`<span class="wku">${icon('smile', 22)}</span>`)
+const namesOf = (r) => r.who.map((w) => (w ? w.name ?? `Agent ${w.id}` : 'You')).join(', ')
 function row(cx, r) {
-  const names = r.who.map((w) => (w ? w.name ?? `Agent ${w.id}` : 'You')).join(', ')
+  const names = namesOf(r)
   return html`<li key=${r.key}><a class="wkr" data-cx=${r.job ? 'job' : null} data-id=${r.job?.id} href=${cx.href(...r.to)}><span class=${`wks ${r.s}`}>${icon(PICS[r.s])}<span class="vh">${WORDS[r.s]}: </span></span><span class="wkt"><span class="el">${r.title}</span>${r.fresh ? html`<span class="nwd" role="img" aria-label="new"></span>` : ''}</span><span class="wkf" title=${names}>${r.who.slice(0, 3).map((w) => whoIs(w, 32))}${r.who.length > 3 ? html`<span class="sm">+${r.who.length - 3}</span>` : ''}<span class="vh">${names}</span></span><span class=${`wkh el${'wr'.includes(r.s) ? ` ${r.s}` : ''}`}>${r.how}</span><span class="wkw sm el">${r.when}</span><span class="wkc sm">${r.cost}</span></a></li>`
 }
-function group(cx, g, by) {
-  const s = cx.state, id = `${by}:${g.id}`, open = !s.shut.has(id), n = g.rows.length, some = s.more ? g.rows : g.rows.slice(0, SOME)
-  const flip = () => { if (open) s.shut.add(id); else s.shut.delete(id); keep('work-shut', JSON.stringify([...s.shut].slice(-200))); cx.draw() }
-  return html`<section class="wkg" key=${id}><div class="wgh"><h2><button type="button" aria-expanded=${String(open)} onclick=${flip}>${g.who ? face(g.who, 32, { awake: true }) : ''}<span class="el">${g.name}</span><span class="sm">${n} ${n === 1 ? 'thing' : 'things'}${g.waits && by !== 'state' ? html`, <b>${g.waits} ${g.waits === 1 ? 'waits' : 'wait'} for you</b>` : ''}</span><span class="wgc" aria-hidden="true">${icon(open ? 'M5 8l5 5 5-5' : 'next', 18)}</span></button></h2>${g.part === null || g.part === undefined ? '' : html`<span class="wgb">${bar(g.part, `${g.project.done} of ${g.project.of} steps done`)}</span>`}${g.project ? html`<a class="tx" href=${cx.href('projects', { sub: g.project.id })}>Open<span class="vh"> ${g.name}</span></a>` : ''}</div>
-${open ? html`<ul>${some.map((r) => row(cx, r))}</ul>${some.length < n ? html`<button type="button" class="tx wkm" onclick=${() => cx.set({ more: true })}>Show all ${n}</button>` : ''}` : ''}</section>`
+const menuOf = (r) => ({ 'data-cx': r.job ? 'job' : null, 'data-id': r.job?.id })
+/** One thing that is for you, as a card with the one who waits. */
+function forYou(cx, r) {
+  const m = menuOf(r)
+  return html`<li key=${r.key}><a class=${`wyc ${r.s}`} data-cx=${m['data-cx']} data-id=${m['data-id']} href=${cx.href(...r.to)}><span class="wyf">${whoIs(r.who[0] ?? null, 64)}${icon(r.s === 'w' ? 'ask' : 'eye', 24)}</span><b>${r.how}</b><span class="wyt">${r.title}</span><span class="sm">${[namesOf(r), r.when].filter(Boolean).join(', ')}</span></a></li>`
 }
-function line(rows, spent) {
-  const n = (k) => rows.filter((r) => r.s === k).length, w = n('w'), r = n('r'), g = n('g')
-  return [g ? `${g} going on.` : 'Nobody works on anything just now.', w ? `${w} ${w === 1 ? 'waits' : 'wait'} for you.` : r ? '' : 'Nothing waits for you.', r ? `${r} ready to look at.` : '', spent ? `Everyone together used ${usd(Math.round(spent * 100) / 100)} today.` : ''].filter(Boolean).join(' ')
+/** One thing on its way: whoever does it walks along the line, as far as it is. */
+function track(cx, r) {
+  const m = menuOf(r), at = Math.round(Math.max(0, Math.min(1, r.part ?? 0)) * 100)
+  return html`<li key=${r.key}><a class="wtr" data-cx=${m['data-cx']} data-id=${m['data-id']} href=${cx.href(...r.to)}><span class="wtt"><b class="el">${r.title}</b><span class="sm el">${namesOf(r)}</span></span><span class="wtl"><u style=${`width:${at}%`}></u><span class="wtw" style=${`left:${at}%;--at:-${at}%`}>${r.who.slice(0, 3).map((w) => whoIs(w, 46))}</span>${icon(FLAG, 22)}</span><span class="wth">${r.how}<span class="sm">${r.when}</span></span></a></li>`
 }
-const NONE = { w: 'Nothing waits for you.', r: 'No result to look at.', g: 'Nobody works on anything just now.', p: 'Nothing is planned.', d: 'Nothing is done yet.' }
-function list(cx, all) {
-  const s = cx.state, by = s.by, which = s.which ?? 'all', from = midnight(Date.now()), old = all.filter((r) => r.s === 'd' && r.at < from).length
-  // what was done before today is under Done, so that a year of work does not hide what goes on now
-  const now = all.filter((r) => r.s !== 'd' || r.at >= from), of = (k) => (k === 'all' ? now : all.filter((r) => r.s === k)), rows = of(which)
-  const show = (v) => cx.set({ which: v, more: false }), sort = (v) => { keep('work-by', v); cx.set({ by: v, more: false }) }
-  const seg = (label, l, at, press, n) => html`<div class="sg" role="group" aria-label=${label}>${l.map(([k, name]) => html`<button type="button" class="ch" aria-pressed=${String(k === at)} onclick=${() => press(k)}>${name}${n ? html` <span class="sm">${n(k)}</span>` : ''}</button>`)}</div>`
-  const top = isPhone() ? html`<div class="wkp">${pick({ value: which, label: 'What to show', options: WHICH.map(([value, name]) => ({ value, label: `${name} ${of(value).length}` })), onchange: show })}${pick({ value: by, label: 'Sort into', options: BY.map(([value, label]) => ({ value, label })), onchange: sort })}</div>` : html`<div class="wkp">${seg('What to show', WHICH, which, show, (k) => of(k).length)}${seg('Sort into', BY, by, sort)}</div>`
-  return html`${top}${rows.length ? groupsOf(rows, by, cx.data.projects?.projects).map((g) => group(cx, g, by)) : html`<p class="wkn">${NONE[which] ?? 'Nothing is going on, and nothing was done today.'}</p>`}${which === 'all' && old ? html`<button type="button" class="tx wko" onclick=${() => show('d')}>${old === 1 ? 'One thing' : `${old} things`} done before today</button>` : ''}`
+const FLAG = 'M5 18V3h9l-2 3.500 2 3.500H5'
+const LOOP = 'M4 9a6.500 6.500 0 0 1 11.500-2.500L17 8M17 4v4h-4M16 11a6.500 6.500 0 0 1-11.500 2.500L3 12M3 16v-4h4', SOME_CARDS = 5
+function list(cx, p) {
+  const s = cx.state, cards = s.cards ? p.you : p.you.slice(0, SOME_CARDS)
+  const folds = [['self', 'By themselves', LOOP], ['later', 'Not started', 'day'], ['done', 'Done', 'check']].filter(([k]) => p[k].length), open = folds.find(([k]) => k === s.open), l = open ? p[open[0]] : [], some = s.more ? l : l.slice(0, SOME)
+  return html`${p.you.length ? html`<section><h2>${p.you.length} for you</h2><ul class="wy">${cards.map((r) => forYou(cx, r))}</ul>${cards.length < p.you.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ cards: true })}>Show all ${p.you.length}</button>` : ''}</section>` : ''}
+<section><h2>${p.way.length ? `${p.way.length} on the way` : 'Nobody works on anything just now'}</h2>${p.way.length ? html`<ul class="wt">${p.way.map((r) => track(cx, r))}</ul>` : ''}</section>
+${folds.length ? html`<section class="wf"><div>${folds.map(([k, name, pic]) => html`<button type="button" aria-expanded=${String(s.open === k)} onclick=${() => cx.set({ open: s.open === k ? null : k, more: false })}>${icon(pic, 20)}<span class="el">${name}</span><span class="sm">${p[k].length}</span></button>`)}</div>
+${open ? html`<ul aria-label=${open[1]}>${some.map((r) => row(cx, r))}</ul>${some.length < l.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ more: true })}>Show all ${l.length}</button>` : ''}` : ''}</section>` : ''}`
 }
 
 /** What everyone used today, asked for once a minute: it is counted anew each time. */
@@ -67,10 +64,9 @@ export default {
   },
   turn(cx) { chosen(cx); cx.el.scrollTop = 0; cx.draw(); void cx.reload() },
   view(cx) {
-    const d = cx.data, s = cx.state, rows = rowsOf(d)
-    if (!s.shut) { try { s.shut = new Set(JSON.parse(kept('work-shut') ?? '[]')) } catch { s.shut = new Set() } s.by = BY.some(([k]) => k === kept('work-by')) ? kept('work-by') : 'project' }
-    if (!able().length && !rows.length) return html`<div class="none"><h1>Work</h1><p>${house.creatures.some((c) => c.alive) ? 'Nobody here can take a job now.' : 'Nobody lives here yet who could take a job.'}</p><a class="btn pri" href=${cx.href('birth')}>Wake one</a></div>`
-    return html`<div class="mainx jbp wk"><header class="hdx"><div><h1>Work</h1><p class="ss">${rows.length ? line(rows, d.spent) : 'Say what you need. You get the result here, not a conversation.'}</p></div></header>${able().length ? form(cx, !rows.length) : ''}
-${d.missing.length ? html`<p class="sm" role="status">The ${d.missing.join(' and the ')} can’t be shown just now.</p>` : ''}${rows.length ? list(cx, rows) : ''}</div>`
+    const d = cx.data, p = partsOf(d)
+    if (!able().length && !p.any) return html`<div class="none">${hill(4)}<h1>Work</h1><p>${house.creatures.some((c) => c.alive) ? 'Nobody here can take a job now.' : 'Nobody lives here yet who could take a job.'}</p><a class="btn pri" href=${cx.href('birth')}>Wake one</a></div>`
+    return html`<div class="mainx jbp wk"><header class="hdx"><div><h1>Work</h1>${p.any ? '' : html`<p class="ss">Say what you need. You get the result here, not a conversation.</p>`}</div>${d.spent ? html`<a class="wks_" href=${cx.href('costs')}>${usd(Math.round(d.spent * 100) / 100)} today</a>` : ''}</header>${able().length ? form(cx, !p.any) : ''}
+${d.missing.length ? html`<p class="sm" role="status">The ${d.missing.join(' and the ')} can’t be shown just now.</p>` : ''}${p.any ? list(cx, p) : ''}</div>`
   },
 }

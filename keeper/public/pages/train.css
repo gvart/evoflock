@@ -1,26 +1,27 @@
 @import url("lab-parts.css");
+@import url("who-pick.css");
 /* Train: choosing what to practise, and the night in which it practises. */
 .tr-h { margin-bottom: 10px; font-size: 17px; font-weight: 650 }
-.tr-2 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px 32px } .tr-end { align-items: end } .m .tr-2 { grid-template-columns: minmax(0, 1fr) }
-.tr-sk { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px } .m .tr-sk { grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)) }
-.tr-sk button { display: flex; flex-direction: column; gap: 2px; padding: 15px 16px; border: 0; border-radius: 18px; background: var(--surface); color: var(--t1); font: inherit; text-align: left; cursor: pointer; transition: background .2s } .tr-sk button:hover { background: var(--raised) } .tr-sk button[aria-pressed=true] { background: var(--acc-bg); box-shadow: inset 0 0 0 2px var(--acc) } .tr-sk [aria-pressed=true] .sm { color: var(--t2) }
-.tr-sk b { font-size: 16px; font-weight: 650; line-height: 1.3 } .tr-sk .sm { line-height: 1.3 }
+.tr-2 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px 32px } .m .tr-2 { grid-template-columns: minmax(0, 1fr) }
+.tr-ti { margin-top: 6px; font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15; text-align: center } .m .tr-ti { font-size: 25px }
+.tr-sk { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px } .m .tr-sk { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+.tr-sk button { display: grid; justify-items: center; align-content: start; gap: 8px; min-height: 126px; padding: 18px 14px 14px; border: 0; border-radius: 22px; background: var(--surface); color: var(--t1); font: inherit; text-align: center; cursor: pointer; transition: background .2s } .tr-sk button:hover { background: var(--raised) } .tr-sk button > svg { color: var(--acc); transition: transform .3s cubic-bezier(.3, 1.7, .5, 1) } .tr-sk button:hover > svg { transform: scale(1.2) rotate(-6deg) } .tr-sk button[aria-pressed=true] { background: var(--acc-bg); box-shadow: inset 0 0 0 2px var(--acc) } .tr-sk [aria-pressed=true] .sm { color: var(--t2) }
+.tr-sk b { font-size: 16px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere } .tr-sk .tr-ds { width: 100%; justify-content: center; margin-top: auto; padding-top: 0 }
+.tr-ow { display: grid; gap: 8px; width: 100%; max-width: 640px; margin: 0 auto; text-align: center } .tr-ln_ { text-align: center }
 .tr-ds { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 10px } .tr-ds > span { display: flex; flex: 1; gap: 3px } .tr-ds i { flex: 1; max-width: 18px; height: 8px; border-radius: 4px; background: var(--press); box-shadow: inset 0 0 0 1px var(--edge) } .tr-ds i.y { background: var(--ok); box-shadow: none } .tr-ds > b { font-size: 14px; font-weight: 600; white-space: nowrap }
 .tr-o { width: 100%; height: 50px; margin-top: 10px; padding: 0 18px; border-radius: 18px; font-size: 16px }
 /* the night does not change with the theme */
 .tr-ex { align-self: start; padding: 20px 24px 22px; border-radius: 24px; color: rgb(245, 242, 234); background: rgb(24, 34, 70) }
 .tr-ex h3 { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: rgb(197, 206, 222) }
-.tr-q { margin: 4px 0 22px; font-size: 19px; font-weight: 600; line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; max-height: 210px; overflow: auto }
 .tr-b { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 14px; align-items: center } .tr-b h3 { margin-bottom: 5px }
 .tr-bb { width: fit-content; max-width: 100%; padding: 11px 16px; border-radius: 18px; background: rgb(245, 242, 234); color: rgb(12, 15, 20); line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; max-height: 200px; overflow: auto }
 .tr-w { margin-top: 10px; font-size: 15px; line-height: 1.4; color: rgb(255, 196, 130) } .tr-w svg { vertical-align: -3px; margin-right: 5px } .tr-w.ok { color: rgb(150, 230, 170) }
-.tr-tx { min-height: 44px; margin-top: 8px; padding: 0; border: 0; background: none; color: rgb(160, 224, 255); font: 600 15px system-ui, sans-serif; cursor: pointer }
 .tr-all { display: grid; gap: 10px; margin: 8px 0 0; max-height: 360px; overflow: auto; font-size: 15px; line-height: 1.4 } .tr-ex .tr-all { padding-left: 24px; list-style: decimal } .tr-all li { white-space: pre-line; overflow-wrap: anywhere }
-.tr-gh { display: flex; justify-content: space-between; align-items: baseline; gap: 12px } .tr-gl { display: grid; grid-template-columns: repeat(10, minmax(0, 44px)) } .m .tr-gl { grid-template-columns: repeat(5, 1fr) }
+.tr-gl { display: grid; grid-template-columns: repeat(10, minmax(0, 44px)) } .m .tr-gl { grid-template-columns: repeat(5, 1fr) }
 .tr-gl button { display: grid; place-items: center; height: 44px; padding: 0; border: 0; background: none; color: var(--t2); font: 600 14px system-ui, sans-serif; cursor: pointer } .tr-gl i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--press); font-style: normal; transition: transform .3s cubic-bezier(.3, 1.7, .5, 1) }
 .tr-gl button:hover i { transform: scale(1.1) } .tr-gl .g i { background: var(--bg); box-shadow: inset 0 0 0 2px var(--ok); color: var(--t1) } .tr-gl .y i { background: var(--ok); color: var(--bg) } .tr-gl [aria-pressed=true] i { transform: scale(1.18); box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--acc) }
-.tr-go { display: grid; gap: 12px } .tr-go > .tg { gap: 10px 18px }
-.tr-how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 20px; padding-top: 18px; border-top: 1px solid var(--line) } .tr-how > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center } .tr-how p { font-size: 15px; line-height: 1.35; color: var(--t2) } .tr-how b { color: var(--t1) } .m .tr-how { grid-template-columns: minmax(0, 1fr) }
+.tr-go { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin-top: 6px } .tr-go > .btn:not(.lbg) { min-height: 48px }
+.tr-hw { padding: 20px 24px; border-radius: 22px; background: var(--surface) } .tr-hw .sm { margin-top: 8px }
 
 .tr-st { position: relative; isolation: isolate; flex: none; display: flex; flex-direction: column; min-height: 430px; overflow: hidden; border-radius: 26px; padding: 20px 22px 0; color: rgb(245, 242, 234); background: rgb(20, 28, 62) }
 .tr-hl { position: absolute; z-index: -1; left: 0; bottom: 0; width: 100%; height: 36% } .tr-sr { position: absolute; z-index: -1; inset: 0; background-image: radial-gradient(rgb(200, 208, 240) 1px, transparent 1.4px); background-size: 74px 58px; opacity: .3 }

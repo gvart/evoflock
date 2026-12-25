@@ -1,12 +1,13 @@
 @import "./app-frame.css";
-.sdy { display: flex; flex-direction: column; gap: 34px; max-width: 860px; min-width: 0 }
-.sdt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 36px; align-items: start } .m .sdt { grid-template-columns: minmax(0, 1fr) } @media (max-width: 1160px) { .sdt { grid-template-columns: minmax(0, 1fr) } }
-.sdt p { color: var(--t2) } .sdn { font-size: 20px; margin-bottom: 6px } .sdn b { font-size: 44px; font-weight: 650; letter-spacing: -.03em; color: var(--t1); margin-right: 6px }
-.sdm { display: flex; flex-direction: column; gap: 6px; min-width: 0 } .sdm code { font: 600 24px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; color: var(--t1) }
-.sdl, .sdo { list-style: none; margin: 10px 0 0; padding: 0 }
-.sdr { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 6px 18px; align-items: start; padding: 16px 0; border-top: 1px solid var(--line) } .m .sdr { grid-template-columns: minmax(0, 1fr) }
-.sdr h3 { font-size: 16px; font-weight: 650 } .sdr p { color: var(--t2); margin-top: 3px } .sdr .btn { min-height: 44px; justify-self: start }
-.sds { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--warn); min-height: 24px } .sds.on { color: var(--ok) }
-.sdk { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 18px 0 0; border-top: 1px solid var(--line) } .sdk p { flex: 1 1 260px; color: var(--t2) }
-.sdo li { padding: 12px 0; border-top: 1px solid var(--line); color: var(--t2) }
-.sdh > div { flex: 1 1 260px; min-width: 0 } .sdh h3 { font-size: 16px; font-weight: 650 } .sdh p { margin-top: 3px }
+/* How steady: the five parts hang over the agent as locks, and the words are those of the one that is pressed */
+.sdy { display: flex; flex-direction: column; gap: 24px; min-width: 0 }
+.sdc { height: 390px; border-radius: 28px } .sdf { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%) }
+.sdr { position: absolute; z-index: 1; display: grid; justify-items: center; width: 104px; padding: 0; border: 0; background: none; color: var(--sky-t); font: inherit; line-height: 1.25; cursor: pointer; transform: translate(-50%, -20px) } .sdr b { font-size: 15px; font-weight: 650 }
+.sdr i { display: grid; place-items: center; width: 60px; height: 60px; margin-bottom: 6px; border: 3px dashed var(--warn); border-radius: 50%; background: var(--bg); color: var(--warn); transition: transform .3s cubic-bezier(.3, 1.7, .5, 1), box-shadow .2s } .sdr.on i { border: 3px solid var(--ok); color: var(--ok) } .sdr:hover i { transform: scale(1.1) } .sdr[aria-pressed=true] i { box-shadow: 0 0 0 7px color-mix(in srgb, var(--sky-t) 26%, transparent) }
+.sds { font-size: 14px }
+.sdt { display: grid; justify-items: center; gap: 12px; max-width: 620px; margin: 0 auto; text-align: center } .sdn { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15 } .sdt h3 { font-size: 17px; font-weight: 650 } .sdw p { margin-top: 3px; font-size: 17px; line-height: 1.4; color: var(--t2) } .sdt .lbg { min-height: 56px; padding: 0 28px; border-radius: 18px; font-size: 17px }
+.sdh { display: flex; align-items: center; gap: 12px 24px; width: 100%; max-width: 620px; margin: 0 auto; padding: 16px 20px; border-radius: 20px; background: var(--surface) } .sdh > div { flex: 1; min-width: 0 } .sdh h3 { font-size: 16px; font-weight: 650 } .sdh p { margin-top: 2px; color: var(--t2) }
+.sdx { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 22px } .sdm { font-size: 15px; color: var(--t2) } .sdm code { font: 600 15px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--t1) }
+.sdo { display: grid; gap: 10px; max-width: 620px; margin: 0 auto; padding-left: 20px; list-style: disc; color: var(--t2) }
+.m .sdc { height: 370px; border-radius: 24px } .m .sdr { width: 64px } .m .sdr b { font-size: 14px } .m .sdr i { width: 50px; height: 50px } .m .sdn { font-size: 26px } .m .sdf .cr { width: 120px; height: auto }
+@media (prefers-reduced-motion: no-preference) { .sdw { animation: sdw .25s ease-out } } @keyframes sdw { from { opacity: 0; transform: translateY(6px) } }

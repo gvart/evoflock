@@ -12,7 +12,7 @@ const list = (page: Page) => page.getByRole('list', { name: 'What waits' })
 const chosen = (page: Page) => page.getByRole('region', { name: 'What is chosen' })
 const row = (page: Page, words: string) => list(page).getByRole('button').filter({ hasText: words })
 
-test('everything that waits is one list; what is chosen stands beside it; a kind shows only that', async ({ page }) => {
+test('one thing at a time stands in front, all the others wait below it, and an address can begin with a kind', async ({ page }) => {
   await change(page, '/needs', NEEDS)
   const wrong = await enter(page, house.base, '#/inbox', { size: 'lab' })
   await expect(page.getByRole('heading', { name: '6 things need you', level: 1 })).toBeVisible()
@@ -21,15 +21,14 @@ test('everything that waits is one list; what is chosen stands beside it; a kind
   await expect(chosen(page).getByRole('link', { name: 'Sign in again' })).toHaveAttribute('href', '#/models')
   await row(page, 'A port stayed open').click()
   await expect(chosen(page).getByRole('link', { name: 'See what it did' })).toHaveAttribute('href', '#/c/1/said')
-  await page.getByRole('navigation', { name: 'What to show' }).getByRole('link', { name: 'Questions 2' }).click()
-  await expect(page).toHaveURL(/#\/inbox\/questions$/)
-  await expect(list(page).getByRole('button')).toHaveCount(2)
+  await page.goto(`${house.base}/#/inbox/questions`)
+  await expect(list(page).getByRole('button')).toHaveCount(6)
   await expect(chosen(page).getByRole('heading', { name: 'A lamp or a book?' })).toBeVisible()
   // addresses of before
   await page.goto(`${house.base}/#/inbox/asks`)
   await expect(list(page).getByRole('button')).toHaveCount(6)
   await page.goto(`${house.base}/#/inbox/failed`)
-  await expect(page.getByRole('link', { name: 'Went wrong 2' })).toHaveAttribute('aria-current', 'true')
+  await expect(chosen(page).getByRole('link', { name: 'Sign in again' })).toBeVisible()
   expect(wrong).toEqual([])
 })
 
@@ -42,11 +41,11 @@ test('a yes goes to the server once, also with a double click, and the next one 
   await enter(page, house.base, '#/inbox', { size: 'lab' })
   await row(page, 'May I pause Pip').click()
   await expect(chosen(page).getByText('It spent a lot today.')).toBeVisible()
+  await chosen(page).getByRole('button', { name: 'Add a word' }).click()
   await chosen(page).getByLabel('Add a word').fill('Until eight')
   await chosen(page).getByRole('button', { name: 'Yes', exact: true }).dblclick()
   await expect(page.getByRole('status').getByText('You said yes to Moss.')).toBeVisible()
   await expect(chosen(page).getByRole('heading', { name: 'A lamp or a book?' })).toBeVisible()
-  await expect(chosen(page).getByRole('textbox')).toHaveValue('')
   await expect(list(page).getByRole('button')).toHaveCount(5)
   expect(sent).toEqual([{ yes: true, why: 'Until eight' }])
 })
@@ -58,6 +57,8 @@ test('a question is answered with a choice or in your own words; a refusal is sa
   await enter(page, house.base, '#/inbox', { size: 'lab' })
   await row(page, 'A lamp or a book?').click()
   await expect(chosen(page).getByRole('button', { name: 'A lamp' })).toBeVisible()
+  await chosen(page).getByRole('button', { name: 'In my own words' }).click()
+  await expect(chosen(page).getByRole('textbox')).toBeFocused()
   await chosen(page).getByRole('button', { name: 'Send' }).click()
   await expect(chosen(page).getByRole('alert')).toHaveText('Write your answer first.')
   await chosen(page).getByRole('textbox').fill('A book, please')
@@ -106,11 +107,12 @@ test('something real: a step of yours is handed in, and a plan is read before a 
   })
   expect(made?.ok ?? made, JSON.stringify(made)).toBeTruthy()
   await page.reload()
-  await row(page, 'Buy the wood').click()
+  // the only thing that waits: it is in front, without a list below
+  await expect(chosen(page).getByRole('heading', { name: /Buy the wood/ })).toBeVisible()
   await expect(chosen(page).getByRole('link', { name: 'Open the project' })).toBeVisible()
   await chosen(page).getByRole('button', { name: 'It’s done' }).click()
   await expect(page.getByText('Marked as done.').first()).toBeVisible()
-  await expect(row(page, 'Buy the wood')).toHaveCount(0)
+  await expect(chosen(page).getByText('Buy the wood')).toHaveCount(0)
 })
 
 test('something real: what is ready on a whiteboard, put off until tomorrow, had back and answered', async ({ page }) => {
@@ -119,14 +121,14 @@ test('something real: what is ready on a whiteboard, put off until tomorrow, had
   const id = w.create({ title: 'Release plan', team: [1, 2] }, null).id, s = w.put(id, me, { kind: 'section', title: 'Ideas' })
   w.ready(id, me, s.id, 'Ship the small one first?')
   await enter(page, house.base, '#/inbox/look', { size: 'lab' })
-  await row(page, '“Ideas” is ready for you.').click()
+  await expect(chosen(page).getByRole('heading', { name: '“Ideas” is ready for you.' })).toBeVisible()
   await expect(chosen(page).getByText('Whiteboard: Release plan')).toBeVisible()
   await expect(chosen(page).getByRole('link', { name: 'Open the whiteboard' })).toHaveAttribute('href', `#/whiteboards/${id}/t/${s.id}`)
-  await chosen(page).getByRole('button', { name: 'Not now, ask me tomorrow' }).click()
-  await expect(row(page, '“Ideas” is ready')).toHaveCount(0)
+  await chosen(page).getByRole('button', { name: 'Ask me tomorrow' }).click()
+  await expect(chosen(page).getByText('“Ideas” is ready')).toHaveCount(0)
   await expect(page.getByText('One thing waits for later.')).toBeVisible()
   await page.getByRole('button', { name: 'Bring it back' }).click()
-  await row(page, '“Ideas” is ready for you.').click()
+  await expect(chosen(page).getByRole('heading', { name: '“Ideas” is ready for you.' })).toBeVisible()
   // what should change has to be said
   await chosen(page).getByRole('button', { name: 'Ask for changes' }).click()
   await expect(chosen(page).getByRole('alert')).toHaveText('Say what should change, so that it can do better.')
@@ -159,13 +161,13 @@ test('nobody is called fine while something could not be looked at; with nothing
   await expect(page.getByRole('heading', { name: 'Nothing needs you' })).toBeVisible({ timeout: 9000 })
 })
 
-test('on a phone the chosen one stands first, and the others come after it', async ({ page }) => {
+test('on a phone the chosen one stands first, and all of them in a row below it', async ({ page }) => {
   await change(page, '/needs', NEEDS)
   await enter(page, house.base, '#/inbox', { size: 'lab', width: 320, height: 640 })
-  await expect(list(page).getByRole('button')).toHaveCount(5)
+  await expect(list(page).getByRole('button')).toHaveCount(6)
   await row(page, 'A lamp or a book?').click()
   await expect(chosen(page).getByRole('heading', { name: 'A lamp or a book?' })).toBeInViewport()
-  await expect(row(page, 'A lamp or a book?')).toHaveCount(0)
+  await expect(row(page, 'A lamp or a book?')).toHaveAttribute('aria-pressed', 'true')
 })
 
 for (const theme of ['dark', 'light']) test(`it fits every width and can be read, ${theme}`, async ({ page }) => {

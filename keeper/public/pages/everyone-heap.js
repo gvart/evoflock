@@ -18,14 +18,16 @@ const lookKey = (c) => JSON.stringify([c.lifeId, c.body])
 let seed = 4711
 const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
 
-/** heap(canvas, {press(creature, spot), away()}) then feed() with who lives here, and stop() at the end. */
+/** heap(canvas, {press(creature, spot), away()}) then feed() with who lives here, and stop() at the end.
+ *  feed.homes: Map of id to [where the middle of its group is, how wide its place is], both as parts of the width; without it all are one crowd.
+ *  feed.hit: a Set of the ids that are meant, the others are pale; null for all. */
 export function heap(canvas, on) {
   const g = canvas.getContext('2d'), quiet = still(), bodies = new Map()
-  let all = [], W = 0, H = 0, R = 40, time = 0, last = 0, frame = 0, held = null, over = null, mouse = null, chosen = null, find = '', ties = [], marks = new Map(), acts = new Map(), low = 78
+  let all = [], W = 0, H = 0, R = 40, time = 0, last = 0, frame = 0, held = null, over = null, mouse = null, chosen = null, hit = null, homes = null, ties = [], marks = new Map(), acts = new Map(), low = 78
 
   // ---- who is there
   function feed(o) {
-    marks = o.marks; ties = o.ties; chosen = o.chosen; find = o.find; low = o.low
+    marks = o.marks; ties = o.ties; chosen = o.chosen; hit = o.hit ?? null; homes = o.homes ?? null; low = o.low
     const ids = new Set(o.creatures.map((c) => String(c.id))), fresh = []
     for (const id of bodies.keys()) if (!ids.has(id)) bodies.delete(id)
     for (const c of o.creatures) {
@@ -53,18 +55,25 @@ export function heap(canvas, on) {
     if (W !== w || H !== h || canvas.width !== Math.round(w * dpr)) { const from = W; W = w; H = h; canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); if (from) for (const b of all) b.x *= W / from }
     g.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0)
     // they fill about the same part of the picture, however many they are
-    R = Math.min(narrow ? 58 : 92, Math.sqrt((W * H * (narrow ? (n > 30 ? 0.3 : 0.24) : n > 45 ? 0.4 : n > 30 ? 0.34 : 0.26)) / (n * 3.5)))
+    R = Math.min(narrow ? 58 : 92, H * (n < 6 ? 0.21 : 0.17), Math.sqrt((W * H * (narrow ? (n > 30 ? 0.42 : 0.3) : n > 45 ? 0.4 : n > 30 ? 0.34 : 0.26)) / (n * 3.5)))
+    // in groups the fullest one says how big they can be
+    if (homes) { const full = new Map(); for (const b of all) { const [x, w_] = homeOf(b); full.set(x, [(full.get(x)?.[0] ?? 0) + 1, w_]) } for (const [k, w_] of full.values()) R = Math.min(R, Math.sqrt((W * w_ * (H - low) * 0.62) / (Math.max(k, 3) * 3.5))) }
     for (const b of all) b.r = R * b.size
     return true
   }
-  /** Sleepers first, so they lie at the bottom. */
+  const homeOf = (b) => homes?.get(b.id) ?? [0.5, 1]
+  /** Sleepers first, so they lie at the bottom; each group over its own place. */
   function place(list) {
     if (!W) return
-    const per = Math.max(3, Math.floor(W / (R * 2.3))), base = list.length === all.length ? 0 : Math.ceil(all.length / per)
-    list.sort((a, b) => Number(a.up) - Number(b.up)).forEach((b, k) => {
-      const inRow = Math.min(per, list.length - Math.floor(k / per) * per), x = (k % per) - (inRow - 1) / 2
-      b.x = W / 2 + x * R * 2.3 + (rnd() - 0.5) * 8; b.y = H - 60 - (base + Math.floor(k / per)) * R * 2.2 - rnd() * 20
-    })
+    const parts = new Map()
+    for (const b of list) { const k = homeOf(b)[0]; if (!parts.has(k)) parts.set(k, []); parts.get(k).push(b) }
+    for (const [mid, l] of parts) {
+      const wide = homeOf(l[0])[1] * W, there = all.filter((b) => homeOf(b)[0] === mid).length, per = Math.max(3, Math.floor(wide / (R * 2.3))), base = l.length === there ? 0 : Math.ceil(there / per)
+      l.sort((a, b) => Number(a.up) - Number(b.up)).forEach((b, k) => {
+        const inRow = Math.min(per, l.length - Math.floor(k / per) * per), x = (k % per) - (inRow - 1) / 2
+        b.x = W * mid + x * R * 2.3 + (rnd() - 0.5) * 8; b.y = H - 60 - (base + Math.floor(k / per)) * R * 2.2 - rnd() * 20
+      })
+    }
   }
   const ground = (x) => H - low - Math.sin((x / W) * Math.PI) * 14
 
@@ -74,7 +83,7 @@ export function heap(canvas, on) {
     const h = d / 3
     for (let s = 0; s < 3; s++) {
       for (const b of all) {
-        if (b === held && mouse) { b.vx = (mouse.x - b.x) * 14; b.vy = (mouse.y - b.y) * 14 } else { b.vy += 1500 * h; b.vx += (W / 2 - b.x) * 0.12 * h }
+        if (b === held && mouse) { b.vx = (mouse.x - b.x) * 14; b.vy = (mouse.y - b.y) * 14 } else { b.vy += 1500 * h; b.vx += (homeOf(b)[0] * W - b.x) * (homes ? 2.6 : 0.12) * h }
         b.vx *= 1 - 1.6 * h; b.x += b.vx * h; b.y += b.vy * h; b.load *= 0.9
       }
       for (let it = 0; it < 4; it++) {
@@ -177,7 +186,7 @@ export function heap(canvas, on) {
     if (!W) return
     readColours()
     g.clearRect(0, 0, W, H)
-    const q = find.trim().toLowerCase(), pale = (b) => !!q && !b.name.toLowerCase().includes(q), me = chosen && bodies.get(chosen), lines = mine(), order = [...all].sort((a, b) => b.y - a.y)
+    const pale = (b) => !!hit && !hit.has(b.id), me = chosen && bodies.get(chosen), lines = mine(), order = [...all].sort((a, b) => b.y - a.y)
     for (const b of order) one(b, pale(b))
     if (me) { for (const t of lines) thread(me, t); one(me, false) }
     const friends = lines.map((t) => bodies.get(t.a === chosen ? t.b : t.a)).filter(Boolean)

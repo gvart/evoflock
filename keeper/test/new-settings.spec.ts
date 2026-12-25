@@ -80,9 +80,13 @@ test('light or dark, and a new password that is the only one from then on', asyn
   expect(wrong).toEqual([])
 })
 
+/** Opens one of the four of Costs and safety. */
+const tile = (page: Page, words: string) => page.getByRole('group', { name: 'What you can look at' }).getByRole('button', { name: words }).click()
+
 test('safety: the internet and programs are switched off for one of them, after a question', async ({ page }) => {
   const wrong = await enter(page, '#/safety')
   const all = page.locator('.sfm'), it = all.nth(0)
+  await tile(page, 'computer itself')
   await expect(all).toHaveCount(3)
   const name = (await it.locator('b').textContent())!
   await expect(it).toContainText('Uses the internet, and controls the whole computer it lives on.')
@@ -119,6 +123,7 @@ test('safety: the internet and programs are switched off for one of them, after 
 test('safety: with many of them four are shown, and all when asked', async ({ page }) => {
   await house.close(); house = await demo({ size: 7 })
   await enter(page, '#/safety')
+  await tile(page, 'computer itself')
   await expect(page.locator('.sfm')).toHaveCount(4)
   await page.getByRole('button', { name: 'See all 7' }).click()
   await expect(page.locator('.sfm').getByRole('switch')).toHaveCount(14)
@@ -128,6 +133,7 @@ test('safety: with many of them four are shown, and all when asked', async ({ pa
 
 test('safety: one press pauses everyone, another lets them go on, and the lab’s money is set', async ({ page }) => {
   const wrong = await enter(page, '#/safety')
+  await tile(page, 'They remember')
   await expect(page.getByText('Alba remembers 5 things')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Read them: Moss' })).toHaveAttribute('href', '#/c/2/memories')
   await press(page, 'Pause everyone')
@@ -136,6 +142,7 @@ test('safety: one press pauses everyone, another lets them go on, and the lab’
   await press(page, 'Let them go on')
   await expect(page.getByRole('heading', { name: 'All is running' })).toBeVisible()
   expect((await read(page, '/creatures')).creatures.map((c: { paused: boolean }) => c.paused)).toEqual([false, false, false])
+  await tile(page, 'today')
   await choose(page, /The lab’s jar/, '$20 a day')
   await expect(page.getByText('The lab’s jar: at most $20 a day')).toBeVisible()
   expect((await read(page, '/costs')).lab.limit).toBe(20)

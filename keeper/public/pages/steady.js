@@ -1,7 +1,8 @@
 // How steady one creature is: what decides how it acts, what of that is fixed, and the mark that goes with its results.
 import { of, post } from '../lib/api.js'
+import { creature } from '../lib/creature.js'
 import { nameOf, refresh } from '../lib/house.js'
-import { empty } from '../lib/parts.js'
+import { empty, night } from '../lib/parts.js'
 import { ask, did, icon, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
@@ -33,8 +34,12 @@ async function home(cx, on) {
   cx.set({ busy: false })
 }
 
-const part = (cx, p) => html`<li class="sdr" key=${p.key}><span class=${`sds ${p.fixed ? 'on' : ''}`}>${icon(p.fixed ? 'M5 10.500l3.500 3.500L15 7' : 'M4 12c2-5 4-5 6 0s4 5 6 0', 18, 2)}${p.fixed ? 'Fixed' : 'Moves'}</span>
-<div><h3>${p.title}</h3><p>${p.line}</p>${p.fix ? html`<p class="sm">${p.fix}</p>` : ''}</div>${p.page ? html`<a class="btn" href=${where(cx, p)} aria-label=${`${TO[p.page]}: ${p.title}`}>${TO[p.page]}</a>` : ''}</li>`
+/** Where each of the five hangs in the sky, in hundredths of the width and height. */
+const SPOTS = [[18, 58], [32, 30], [50, 16], [68, 30], [82, 58]]
+const PIC = { who: 'smile', memory: 'file', model: 'M10 2l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', reach: 'M10 3a7 7 0 1 0 .1 0M3 10h14M10 3c-4 4-4 10 0 14c4-4 4-10 0-14', code: 'M7 6l-4 4 4 4M13 6l4 4-4 4' }
+const SHORT = { who: 'Character', memory: 'Memory', model: 'Model', reach: 'Reach', code: 'Program' }
+/** One of the five as a round lock: whole and green when it is fixed, dashed when it moves. */
+const lock = (cx, p, i, now) => html`<button type="button" class=${`sdr ${p.fixed ? 'on' : ''}`} key=${p.key} style=${`left:${SPOTS[i]?.[0] ?? 50}%;top:${SPOTS[i]?.[1] ?? 50}%`} aria-pressed=${String(p === now)} onclick=${() => cx.set({ part: p.key })}><i>${icon(PIC[p.key] ?? 'check', 24)}</i><b>${SHORT[p.key] ?? p.title}</b><span class="sds">${p.fixed ? 'Stays' : 'Moves'}</span></button>`
 
 export default {
   css: true, every: 30_000,
@@ -42,16 +47,17 @@ export default {
   view(cx) {
     const c = cx.creature, s = cx.data
     if (!c) return ''
-    const who = nameOf(c), top = { title: 'How steady it is', line: `What decides how ${who} acts, and how much of it is fixed.` }
+    const who = nameOf(c), top = { title: 'How steady it is' }
     if (!c.alive) return frame(cx, { ...top, body: empty('Its life is over', 'Nothing about it changes any more.', html`<a class="btn pri" href=${cx.href('home', { c: c.id })}>Look back at it</a>`) })
     if (!s?.parts) return frame(cx, { ...top, body: empty('Not known yet', `Once ${who} has woken, this page says what of it is fixed.`) })
-    const all = s.fixed === s.parts.length, start = s.parts.find((p) => p.key === 'memory')
+    const start = s.parts.find((p) => p.key === 'memory'), now = s.parts.find((p) => p.key === cx.state.part) ?? (start?.fixed === false ? start : s.parts.find((p) => !p.fixed)) ?? s.parts[0]
+    const step = !now.fixed && ['who', 'memory'].includes(now.key) && start && !start.fixed
     return frame(cx, { ...top, body: html`<div class="sdy">
-<section class="bx sdt"><div><p class="sdn"><b>${s.fixed}</b> of ${s.parts.length} fixed</p><p>${all ? `Every job finds the same ${who}. What it answers is still its own: a test says how often it comes to the same result.` : `The more of this is fixed, the more one job is like the next. Nothing here makes ${who} better at its work, only more alike from time to time.`}</p></div>
-<div class="sdm">${s.mark ? html`<span class="lab">Its mark now</span><code>${s.mark}</code><span class="sm">Every job result keeps the mark of that moment. Two results with the same mark were made with nothing about ${who} changed in between.</span>` : html`<span class="lab">Its mark now</span><span class="sm">Not known: something of ${who} can’t be read just now.</span>`}</div></section>
-<section><h2 class="h2">What decides how it acts</h2><ul class="sdl">${s.parts.map((p) => part(cx, p))}</ul>
-${start && !start.fixed ? html`<div class="sdk"><p>One step fixes the first two: ${who} is kept as it is now, and wakes only for work.</p><button type="button" class="btn pri" ?disabled=${cx.state.busy} onclick=${() => keep(cx)}>Start every job the same</button></div>` : ''}
-${s.home === null || s.home === undefined ? '' : html`<div class="sdk sdh"><div><h3>The same home folder for every job</h3><p>${s.home ? `${who}’s home folder is put back with its mind. What it writes there in a job is gone after it.` : `Files that ${who} writes in one job are still there in the next. Switch this on to put its home folder back after every job.`}</p></div>${toggle({ on: s.home, label: 'The same home folder for every job', disabled: cx.state.busy, onchange: (on) => home(cx, on) })}</div>`}</section>
-<section><h2 class="h2">What stays open</h2><ul class="sdo">${s.open.map((t, i) => html`<li key=${i}>${t}</li>`)}</ul><a class="tx" data-z="23" href=${cx.href('tests')}>Measure it with a test</a></section></div>` })
+<section class="nsc sdc" aria-label=${`What decides how ${who} acts`}>${night}${s.parts.map((p, i) => lock(cx, p, i, now))}<div class="sdf">${creature(c, 150, { awake: true, face: s.fixed === s.parts.length ? 'happy' : undefined })}</div></section>
+<section class="sdt" aria-live="polite"><h2 class="sdn">${s.fixed} of ${s.parts.length} stay the same</h2><div class="sdw" key=${now.key}><h3>${now.title}</h3><p>${now.line}</p></div>
+${step ? html`<button type="button" class="btn pri lbg" ?disabled=${cx.state.busy} onclick=${() => keep(cx)}>Start every job the same</button><p class="sm">${who} is kept as it is now, and wakes only for work.</p>` : now.fix ? html`<p class="sm">${now.fix}</p>` : ''}${!step && now.page ? html`<a class="btn" href=${where(cx, now)}>Open ${TO[now.page]}</a>` : ''}</section>
+${s.home === null || s.home === undefined ? '' : html`<div class="sdh"><div><h3>The same home folder for every job</h3><p>${s.home ? `What ${who} writes there in a job is gone after it.` : `Files that ${who} writes in one job are still there in the next.`}</p></div>${toggle({ on: s.home, label: 'The same home folder for every job', disabled: cx.state.busy, onchange: (on) => home(cx, on) })}</div>`}
+<div class="sdx"><p class="sdm">${s.mark ? html`Its mark now <code>${s.mark}</code>` : `Its mark is not known: something of ${who} can’t be read just now.`}</p><button type="button" class="tx" aria-expanded=${String(!!cx.state.more)} onclick=${() => cx.set({ more: !cx.state.more })}>What does this not promise?</button><a class="tx" data-z="23" href=${cx.href('tests')}>Measure it with a test</a></div>
+${cx.state.more ? html`<ul class="sdo">${s.open.map((t, i) => html`<li key=${i}>${t}</li>`)}<li>Every job result keeps the mark of that moment. Two results with the same mark were made with nothing about ${who} changed in between.</li></ul>` : ''}</div>` })
   },
 }
