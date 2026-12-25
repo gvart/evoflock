@@ -39,6 +39,17 @@ test('one step keeps it as it is and on call, and its mark is another one after'
   expect(after.parts.slice(0, 2).map((p: any) => p.fixed)).toEqual([true, true])
   expect(after.mark).not.toBe(before.mark)
   await expect(page.locator('.sdr .sds').first()).toHaveText('Fixed')
+  // now its home folder can be kept too: asked first, and taken back with one press
+  const sw = page.getByRole('switch', { name: 'The same home folder for every job' })
+  await expect(sw).toHaveAttribute('aria-checked', 'false')
+  await sw.click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Keep its folder too' }).click()
+  await expect(sw).toHaveAttribute('aria-checked', 'true')
+  expect([(await api(page, '/c/2/now')).lock.home, (await api(page, '/c/2/steady')).home]).toEqual([true, true])
+  await expect(page.getByText(/What was said between you before stays from one job to the next, and so do files that it keeps outside its home folder/)).toBeVisible()
+  await sw.click()
+  await expect(sw).toHaveAttribute('aria-checked', 'false')
+  expect((await api(page, '/c/2/now')).lock.home).toBeUndefined()
 })
 
 test('without the internet one more is fixed', async ({ page }) => {

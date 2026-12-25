@@ -12,7 +12,7 @@ import { fakeAdapter } from "../src/adapter/fake.ts";
 import type { ModelEvent, WakeRequest } from "../src/adapter/types.ts";
 import { Life } from "../src/life.ts";
 import { decay } from "../src/forget.ts";
-import { MIND_BACK, readLock } from "../src/lock.ts";
+import { MIND_BACK, lockHome, lockLine, readLock } from "../src/lock.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { selfTools } from "../src/selftools.ts";
@@ -62,6 +62,23 @@ test("only the two ways of being kept count", () => {
   assert.equal(readLock(w.dir), null);
   w.setLock("self");
   assert.equal(loadConfig(w.dir, {}).lock, "self");
+});
+
+test("it is told when its home folder is put back with its mind, and only then", () => {
+  const w = world(null, {});
+  const file = path.join(w.dir, "control", "lock.json");
+  const put = (v: unknown) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, JSON.stringify(v)));
+  assert.equal(lockHome(w.dir), false);
+  put({ how: "all" });
+  assert.equal(lockHome(w.dir), false);
+  put({ how: "self", home: true });
+  assert.equal(lockHome(w.dir), false, "only its whole mind takes its home along");
+  put({ how: "all", home: true });
+  assert.equal(lockHome(w.dir), true);
+  assert.equal(readLock(w.dir), "all");
+  assert.match(lockLine("all", true, true), /The files in your home folder are put back with it\. What should last belongs in what you hand to your person\.$/);
+  assert.match(lockLine("all", true), /or in a file you tell them about\.$/);
+  assert.doesNotMatch(lockLine("self", false, true), /home folder/);
 });
 
 test("kept whole and on call: the next job waits until its mind is back, and is told nothing of the one before", async () => {

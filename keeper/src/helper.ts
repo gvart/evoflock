@@ -12,6 +12,7 @@ import type { FreeView } from './free-model.ts'
 import type { PlanView } from './chatgpt.ts'
 import type { Offer } from './look.ts'
 import { CLAUDE, givenTo, isZone, setLab, type Limit, type ModelEntry } from './models.ts'
+import type { FarEntry } from './far.ts'
 import type { Listed } from './prices.ts'
 import { readLives, someoneLives } from './lives.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
@@ -100,12 +101,16 @@ export type Spent = Record<string, { day: number; week: number; held: { day: num
 /** Connecting Claude, answered by handleClaude. */
 export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'claude-use'; kind: unknown; secret: unknown }
   | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }
+/** A creature on a paired computer and its model in the house, answered by the steward (far.ts). */
+export type FarCommand = { do: 'far-entry'; model: unknown; limit?: unknown } | { do: 'far-give'; far: number; host: string; model: unknown; limit?: unknown } | { do: 'far-take'; far: number } | { do: 'far-gone'; far: number } | { do: 'far-get'; far: number }
+  | { do: 'far-forget'; host: string } | { do: 'far-set'; creature?: number; entry?: unknown; token?: unknown; connections?: unknown }
 export type Result = { ok: boolean; error?: string; status?: number; /** refused, as these have not woken once. leaveOut: say so, and it goes on without them */ noMind?: { needs: 'mind'; creatures: Lacking[]; leaveOut: boolean }; /** it goes on without these */ leftOut?: Lacking[]; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[]; /** with money: the share of each, and when its life ends */ given?: { creature: number; limit?: Limit; lifeEnds?: number }[]; /** its money cannot be read: it can only be removed */ broken?: true; /** it runs here, and was downloaded by us */ free?: true })[]; free?: FreeView; plan?: PlanView; offers?: Offer[]; listed?: Listed & { /** the list does not have it */ missing?: true; open?: true }; spend?: Spent; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
   account?: { id: string; service: string; username: string }; /** whom it was not done for */ who?: number[]; /** whose accounts.json was written */ wrote?: { creature: number; do: 'accounts-add' | 'accounts-remove' }[]
   shared?: { accounts: { id: string; service: string; username: string; note?: string; who: { creature: number; /** its file has another secret, note or name for it */ differs?: true; /** its file has it no more */ missing?: true }[]; /** who has an entry of its name that was not given from here */ others: number[] }[]
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
   projects?: ProjectInfo[]; folders?: string[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
   /** about the connections */ connect?: ConnectionAnswer
+  /** about a creature on a paired computer and its model in the house */ far?: { entry?: FarEntry; limit?: Limit; token?: string; mind?: ThinksWith | null; /** of the token a creature here uses the connections of the house with */ mark?: string }
   /** what a creature may use */ bounds?: BoundsView
   /** the file of the whole house */ house?: HouseFile
   /** about the roles */ role?: RoleAnswer
@@ -448,7 +453,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         // its body is another one already, whether or not that can be kept as a version
         if (answer(env.backupDir, c)) try { return { ok: true, version: await save(env, owner, 'grew') } } catch (err) { note = `no version was saved: ${plainReason(err)}` }
         break
-      case 'lock-set': return { ok: true, ...await setLock(env, owner, c.how, onCall(env, owner), { knows: () => engineHas(env, owner, LOCK_FILE) }) }
+      case 'lock-set': return { ok: true, ...await setLock(env, owner, c.how, onCall(env, owner), { knows: () => engineHas(env, owner, LOCK_FILE), ...(c.home !== undefined ? { home: c.home } : {}) }) }
       case 'lock-keep': await keepAsItIs(env, owner, onCall(env, owner)); break
       case 'version-set': setVersion(env, c.id, c); break
       case 'version-back': {

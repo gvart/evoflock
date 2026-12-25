@@ -8,14 +8,14 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { connect, createServer as tcp, type AddressInfo } from 'node:net'
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-async function until<T>(what: string, fn: () => T | undefined | Promise<T | undefined>): Promise<T> {
-  for (let i = 0; i < 300; i++) { const v = await fn(); if (v) return v; await wait(200) }
+async function until<T>(what: string, fn: () => T | undefined | Promise<T | undefined>, tries = 300): Promise<T> {
+  for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await wait(200) }
   throw new Error(`never: ${what}`)
 }
 
@@ -42,6 +42,22 @@ async function withApp(work: (a: Started) => Promise<void>): Promise<void> {
     await browser?.close().catch(() => {})
     app.kill()
   }
+}
+type Api = (method: string, path: string, body?: unknown) => Promise<{ status: number; body: Record<string, any> }>
+/** This computer becomes a place of the house on it, as it would of one elsewhere. */
+async function joins({ data, page }: Pick<Started, 'data' | 'page'>, main: Page, api: Api, kind: string): Promise<void> {
+  await main.evaluate(() => (window as unknown as { wrenApp: { addComputer(): Promise<void> } }).wrenApp.addComputer())
+  const own = await page('#join'), from = Date.now()
+  type Desk = { desk: { call(what: string): Promise<{ ok: boolean; error?: string }> } }
+  const placed = await own.evaluate(() => (window as unknown as Desk).desk.call('placeHere'))
+  if (!placed.ok) console.error((await own.evaluate(() => (window as unknown as Desk).desk.call('state')) as { value?: { place?: { trouble?: { log?: string } } } }).value?.place?.trouble?.log)
+  assert.ok(placed.ok, placed.error)
+  console.log(`a place of the house after ${Math.round((Date.now() - from) / 1000)} s`)
+  const { here, place } = JSON.parse(readFileSync(join(data, 'houses.json'), 'utf8'))
+  assert.deepEqual([here.shared, place.joined.endsWith(`:${here.port}`), typeof place.hash], [true, true, 'string'])
+  const quiet: Api = (...a) => api(...a).catch((e: Error) => ({ status: 0, body: { error: e.message } })) // its page is loaded again meanwhile
+  const there = await until('the house sees it', async () => (await quiet('GET', '/api/environments')).body.environments?.find((e: { here: boolean; status: string }) => !e.here && e.status === 'online'), 300)
+  assert.equal(there.kind, kind)
 }
 async function shot(p: Page, name: string) {
   if (!process.env.SHOTS) return
@@ -80,7 +96,7 @@ test('the packed app starts, finds the observatory, and shows who lives there', 
 })
 
 test('"On this computer" makes a house here and opens it, or says what is missing', { skip: process.env.HOUSE !== '1' && 'HOUSE=1 on a machine for tests', timeout: 25 * 60_000 }, async () => {
-  await withApp(async ({ page, ended }) => {
+  await withApp(async ({ data, page, ended }) => {
     const first = await page('connect.html')
     await first.click('#to-here')
     if (process.platform !== 'linux') {
@@ -171,11 +187,90 @@ test('"On this computer" makes a house here and opens it, or says what is missin
       await until('nobody waits', async () => (await file('GET', '')).arrived === null || undefined)
       await fetch(`${base}/api/c/${born.body.creatureId}/command`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: body({ do: 'wake-now' }) })
       await until('it thinks again', () => asked > 0 || undefined)
+
+      await joins({ data, page }, main, api, 'docker')
     } finally { open.close(); await model.close() }
   }).catch((err) => {
-    if (process.platform === 'linux') try { console.error(execFileSync('docker', ['logs', '--tail', '60', 'evoflock'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })) } catch { /* there is none */ }
+    if (process.platform === 'linux') for (const n of ['evoflock', 'evoflock-place']) try { console.error(execFileSync('docker', ['logs', '--tail', '60', n], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })) } catch { /* there is none */ }
     throw err
   })
+})
+
+// HOUSE=linux: on a Mac, in a Linux of the app's own. It makes ~/.evoflock, so only on a machine for tests.
+test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !== 'linux' && 'HOUSE=linux on a Mac for tests', timeout: 80 * 60_000 }, async () => {
+  const at = join(homedir(), '.evoflock')
+  assert.ok(!existsSync(at), 'a house is here already')
+  const bin = () => join(at, readdirSync(at).find((n) => n.startsWith('lima-'))!, 'bin', 'limactl')
+  const lima = (...a: string[]) => execFileSync(bin(), ['--tty=false', ...a], { encoding: 'utf8', env: { ...process.env, LIMA_HOME: join(at, 'linux') }, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  try {
+    await withApp(async ({ data, page, ended }) => {
+      const main = await page('connect.html')
+      await main.waitForFunction(() => /No Docker is needed/.test(document.getElementById('here-needs')!.textContent!))
+      await main.click('#to-here')
+      let line = ''
+      for (const from = Date.now(); !main.url().startsWith('http://127.0.0.1:'); await wait(1000)) {
+        assert.ok(!ended(), 'the app ended by itself'); assert.ok(Date.now() - from < 40 * 60_000, `no house after 40 minutes, at: ${line}`)
+        const now = await main.evaluate(() => ({ at: document.querySelector('#here-steps [aria-current]')?.textContent, bad: document.querySelector<HTMLElement>('#here-trouble')?.hidden ? '' : document.querySelector('#here-trouble')?.textContent })).catch(() => null)
+        assert.ok(!now?.bad, now?.bad ?? '')
+        if (now?.at && now.at !== line) { line = now.at; console.log(`${Math.round((Date.now() - from) / 1000)} s: ${line}`); await shot(main, `linux-${line.split(' ')[0]!.toLowerCase()}`) }
+      }
+      const api = (method: string, path: string, body?: unknown) => main.evaluate(async ([m, p, b]) => {
+        const r = await fetch(p!, { method: m!, ...(b ? { headers: { 'content-type': 'application/json' }, body: b } : {}) })
+        return { status: r.status, body: await r.json() as Record<string, any> }
+      }, [method, path, body === undefined ? undefined : JSON.stringify(body)] as const)
+      await until('the app comes in by itself', async () => (await api('GET', '/api/creatures').catch(() => null))?.status === 200)
+      await shot(main, 'linux-house')
+      const { here } = JSON.parse(readFileSync(join(data, 'houses.json'), 'utf8'))
+      assert.deepEqual([here.way, here.shared], ['linux', false])
+
+      // somebody is born there and thinks with a model on the Mac itself
+      const fixture = '../../engine/test/fixtures/fake-openai.mjs'
+      const { startFakeOpenai } = await import(fixture) as { startFakeOpenai(replies: object[]): Promise<{ url: string; close(): Promise<void> }> }
+      const model = await startFakeOpenai(Array.from({ length: 500 }, () => ({ text: 'I look around.' }))), to = new URL(model.url)
+      let asked = 0
+      const open = tcp((c) => { asked++; const s = connect(Number(to.port), to.hostname); c.pipe(s).pipe(c); s.on('error', () => c.destroy()); c.on('error', () => s.destroy()) }).listen(0, '127.0.0.1')
+      try {
+        const { port } = await until('a port', () => open.address() as AddressInfo | null ?? undefined)
+        const added = await api('POST', '/api/models', { name: 'Local', provider: 'local', baseUrl: `http://localhost:${port}`, modelId: 'qwen3:8b', contextWindow: 65536 })
+        assert.equal(added.status, 200, JSON.stringify(added.body))
+        assert.equal((await api('POST', '/api/setup', { step: 'done', data: {} })).status, 200)
+        asked = 0
+        const born = await api('POST', '/api/creatures', { runtime: 'container', lifespanDays: null, mode: 'with', firstMessage: 'Hello.', model: added.body.id, limit: { kind: 'time', minutesPerDay: 60 } })
+        if (!born.body.ok) console.error(lima('shell', '--workdir', '/', 'house', 'sudo', 'sh', '-c', 'tail -n 40 /root/.npm/_logs/*debug-0.log | cut -c1-200'))
+        assert.equal(born.body.ok, true, JSON.stringify(born.body))
+        const name = `creature-${born.body.creatureId}`
+        const inside = (...a: string[]) => { try { return lima('shell', '--workdir', '/', 'house', 'sudo', 'podman', ...a) } catch (err) { return `failed: ${(err as Error).message}` } }
+        // this machine is a Mac inside a computer, with a Linux inside: all of it is slow
+        const from = Date.now()
+        await until('it runs', () => inside('ps', '--format', '{{.Names}}').split('\n').includes(name) || undefined)
+        try { await until('it thinks', () => asked > 0 || undefined, 2000) } catch (err) {
+          // not with execFileSync: the model answers from this very process
+          const { promisify } = await import('node:util')
+          const { execFile } = await import('node:child_process')
+          const look = `cat /etc/keeper.env; grep baseUrl /etc/creature-models/models.json; getent ahosts host.lima.internal; runuser -u keeper-relay -- node -e 'fetch("http://host.lima.internal:${port}/v1/models").then(async (r) => console.log(r.status, (await r.text()).slice(0, 200)), (e) => console.log(e.message, e.cause))'; podman logs --tail 40 ${name}; journalctl --no-pager -n 20 -u keeper-relay`
+          const r = await promisify(execFile)(bin(), ['--tty=false', 'shell', '--workdir', '/', 'house', 'sudo', 'sh', '-c', `(${look}) 2>&1`], { env: { ...process.env, LIMA_HOME: join(at, 'linux') } }).catch((e: Error) => ({ stdout: e.message }))
+          console.error(r.stdout)
+          throw err
+        }
+        console.log(`it thinks after ${Math.round((Date.now() - from) / 1000)} s`)
+        // it reaches the internet, but nothing on the Mac
+        const opens = (host: string, p: number) => inside('exec', name, 'node', '-e', `const s=require("net").connect({host:"${host}",port:${p},timeout:4000});const say=(x)=>{console.log(x);process.exit()};s.on("connect",()=>say("open")).on("timeout",()=>say("shut")).on("error",()=>say("shut"))`)
+        const mac = /^(\S+)/.exec(lima('shell', '--workdir', '/', 'house', 'getent', 'ahostsv4', 'host.lima.internal'))![1]!
+        assert.deepEqual({ mac: opens(mac, port), internet: opens('registry.npmjs.org', 443) }, { mac: 'shut', internet: 'open' })
+      } finally { open.close(); await model.close() }
+      // by the kind of each mount: the names of containers' folders hold any letters
+      const mounts = lima('shell', '--workdir', '/', 'house', 'cat', '/proc/mounts').split('\n')
+      console.log(mounts.filter((l) => /virtiofs|9p|sshfs/.test(l)).join('\n'))
+      assert.deepEqual(mounts.filter((l) => /^(virtiofs|9p|fuse\.sshfs)$/.test(l.split(' ')[2] ?? '')), [], 'no folder of the Mac is in it')
+
+      // the same Mac as a place of a house: a second small Linux joins it, as it would join one on another computer
+      await joins({ data, page }, main, api, 'linux-vm')
+      assert.equal(lima('list', '--format', '{{.Name}} {{.Status}}').split('\n').sort().join(), 'house Running,place Running')
+    })
+  } catch (err) {
+    try { console.error(lima('shell', '--workdir', '/', 'house', 'sudo', 'journalctl', '--no-pager', '-n', '80')) } catch { /* it is not there */ }
+    throw err
+  } finally { for (const n of ['place', 'house']) try { lima('delete', '--force', n) } catch { /* it is not there */ } }
 })
 
 // HOUSE=system: without Docker. Installs it on this very machine for real, so only on one for tests, and with a polkit that says yes.

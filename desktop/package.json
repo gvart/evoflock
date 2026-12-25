@@ -1,6 +1,6 @@
 {
   "name": "wren-desktop",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "main": "src/main.ts",
@@ -16,7 +16,7 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "start": "electron .",
-    "test:app": "node --test --test-concurrency=1 test/app.it.ts test/browser.it.ts",
+    "test:app": "node node_modules/electron/install.js && node --test test/app.it.ts test/browser.it.ts",
     "icons": "node scripts/icons.ts",
     "pack": "electron-builder --publish never",
     "test:packed": "node --test test/packed.it.ts",

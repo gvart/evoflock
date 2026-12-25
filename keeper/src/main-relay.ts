@@ -4,6 +4,7 @@ import { startRelay } from './relay.ts'
 import { keyReader, MODELS_DIR, readDesk } from './models.ts'
 import { CONNECTIONS_DIR } from './connection-store.ts'
 import { openSpend, type Spend } from './spend.ts'
+import { DOOR } from './far.ts'
 
 // Forwards a creature's model calls to the model it was given, and counts what the paid ones cost. Runs as keeper-relay, in
 // no other group: it reads the models and their keys, and nothing of the keeper's. In the same way it makes the calls of a
@@ -15,7 +16,7 @@ const open = (): Spend => (count ??= openSpend(FILE, { zone: () => readDesk(MODE
 try { open() } catch (err) { console.error('what was spent cannot be opened, so no paid call is made; other models work:', (err as Error).message) }
 // until it can be opened, each paid call tries again, and is refused when that fails
 const spend = new Proxy({} as Spend, { get: (_t, name: keyof Spend) => open()[name] })
-const s = await startRelay({ dir: MODELS_DIR, port: Number(process.env.RELAY_PORT ?? 8091), host: process.env.RELAY_HOST ?? '0.0.0.0', keyOf: keyReader(MODELS_DIR), connections: CONNECTIONS_DIR, asks: join(dirname(FILE), 'asks.db'), uses: join(dirname(FILE), 'uses.db'), spend })
+const s = await startRelay({ dir: MODELS_DIR, port: Number(process.env.RELAY_PORT ?? 8091), host: process.env.RELAY_HOST ?? '0.0.0.0', keyOf: keyReader(MODELS_DIR), connections: CONNECTIONS_DIR, asks: join(dirname(FILE), 'asks.db'), uses: join(dirname(FILE), 'uses.db'), spend, door: process.env.FAR_DOOR ?? DOOR })
 console.log(`relay listening on ${s.port}`)
 // when a house moves in, its counts take the place of these: they are read by a new start, which whoever runs this sees to
 const which = () => { try { return statSync(FILE).ino } catch { return null } }

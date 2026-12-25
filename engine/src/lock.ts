@@ -23,6 +23,16 @@ export function readLock(dataDir: string): Lock | null {
   }
 }
 
+/** Whether its home folder is put back with its whole mind. */
+export function lockHome(dataDir: string): boolean {
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(dataDir, LOCK_FILE), "utf8"));
+    return v?.how === "all" && v?.home === true;
+  } catch {
+    return false;
+  }
+}
+
 /** What a tool answers that would change who it is. */
 export const KEPT = "Who you are is kept as it is: your description, beliefs, likes, skills, nature, voice and name don't change. Nothing was changed.";
 
@@ -31,9 +41,9 @@ export const mindDue = (lock: Lock | null, onCall: boolean, last: Wake | null, g
   lock === "all" && last !== null && (last.kind === "sleep" || (onCall && !goesOn));
 export const mindIsBack = (brain: Brain, last: Wake): boolean => brain.state(MIND_BACK) === String(last.id);
 
-export function lockLine(lock: Lock, onCall: boolean): string {
+export function lockLine(lock: Lock, onCall: boolean, home = false): string {
   if (lock === "self") return `${KEPT.replace(" Nothing was changed.", "")} You still remember your days, and what you do in them is up to you.`;
-  return `You are kept as you are. ${onCall ? "Every job finds you with the same mind, and what you learn, feel or note in one is gone when you rest" : "Every morning finds you with the same mind, and what you learn, feel or note in a day is gone after the night"}. What should last belongs in what you tell your person, or in a file you tell them about.`;
+  return `You are kept as you are. ${onCall ? "Every job finds you with the same mind, and what you learn, feel or note in one is gone when you rest" : "Every morning finds you with the same mind, and what you learn, feel or note in a day is gone after the night"}. ${home ? "The files in your home folder are put back with it. What should last belongs in what you hand to your person" : "What should last belongs in what you tell your person, or in a file you tell them about"}.`;
 }
 
 const SAVES = "Only what you save with your memory tools carries over, so save what matters. ";

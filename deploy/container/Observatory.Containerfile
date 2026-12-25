@@ -48,6 +48,7 @@ COPY deploy/ /opt/evoflock/deploy/
 COPY engine/ /opt/evoflock/engine/
 COPY deploy/house/house-entry.sh /usr/local/sbin/house-entry
 RUN rm -rf /opt/evoflock/engine/node_modules /opt/evoflock/engine/test && chmod 0755 /usr/local/sbin/house-entry
+ENV EVOFLOCK_PLACE=docker
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["tini", "--", "/usr/local/sbin/house-entry"]
 CMD []

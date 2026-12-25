@@ -63,6 +63,7 @@ function state() {
     // what agents may use on this computer, and what they did there lately
     doors: { browser: { on: !!doors.browser(s.origin), known: !!doors.browser(s.origin)?.connection, shown: agentBrowser.open }, programs: doors.of(s.origin).filter((d) => d.kind === 'program').map((d) => ({ id: d.id, name: d.name, command: d.command ?? '', known: d.connection !== null, state: programs.state(d.id) })), open: doors.of(s.origin).filter((d) => d.kind === 'folder').map((d) => ({ id: d.id, name: d.name, path: d.path, change: d.change, known: d.connection !== null })), used: doors.used(s.origin), trouble: doorway.trouble },
     home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), shared: homes.file.now.here?.shared ?? false, working: homes.here.working, way: homes.way }, other: homes.other,
+    place: { ...homes.place.state, can: homes.canPlace, way: homes.placeWay, there: homes.file.now.place?.hash !== undefined, of: homes.file.now.place?.joined ?? null, working: homes.place.working },
   }
 }
 const asks = () => (house.look.status === 'ok' ? house.look.asks ?? [] : [])
@@ -157,8 +158,8 @@ function followLink(link: string | undefined): void {
 }
 const linkIn = (argv: string[]) => argv.find((a) => /^evoflock:/i.test(a))
 /** The house on this computer: starts it, or brings it up to date, and opens it. */
-async function openHere(): Promise<boolean> {
-  const ok = await homes.hereUp(), { origin } = homes.here
+async function openHere(way?: 'docker'): Promise<boolean> {
+  const ok = await homes.hereUp(way), { origin } = homes.here
   if (!ok || !origin) return false
   goTo(origin)
   await house.refresh()
@@ -166,6 +167,7 @@ async function openHere(): Promise<boolean> {
   if (main && isOwn(main)) openPage()
   return true
 }
+const computerName = () => hostname().replace(/\.(local|lan|home)$/i, '').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim().slice(0, 30) || 'this computer'
 function goTo(origin: string): void {
   if (origin === settings.now.origin) return
   settings.set({ origin, away: [], pausedHere: [], pausedByClose: false })
@@ -388,7 +390,7 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
     showMain()
   },
   // a house on this computer. How far it is, and what is wrong, is in the state
-  hereUp: () => { void openHere() },
+  hereUp: (arg) => { void openHere(arg === 'docker' ? arg : undefined) },
   hereCancel: () => homes.here.cancel(),
   hereStop: async () => { await homes.here.stop(); await house.refresh() },
   hereShare: async (arg) => { if (typeof arg !== 'boolean') throw new Error('yes or no'); if (!await homes.here.share(arg)) throw new Error(homes.here.state.trouble?.words ?? 'That did not work.'); await house.refresh() },
@@ -396,6 +398,9 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
   // one on another computer
   build: async (arg) => { goTo(await homes.build(joinOf(arg))); await house.refresh(); showMain() },
   join: async (arg) => { await homes.join(joinOf(arg)); await house.refresh() },
+  placeHere: async () => { await homes.placeHere(computerName()); await house.refresh() },
+  placeCancel: () => homes.place.cancel(),
+  placeStop: async () => { await homes.place.stop() },
   trust: (arg) => homes.trust(arg === true),
   joined: () => { joining?.close(); showMain('#/computers') },
   addComputer: () => showJoin(),
@@ -559,7 +564,7 @@ async function start(): Promise<void> {
   agentBrowser = new AgentBrowser({ icon: ICON })
   programs = new Programs({ dir: join(app.getPath('userData'), 'programs'), home: app.getPath('home'), changed })
   doorway = new Doorway({
-    doors, fetch: fetcher, origin: () => settings.now.origin, computerName: hostname().replace(/\.(local|lan|home)$/i, '').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim().slice(0, 30) || 'this computer',
+    doors, fetch: fetcher, origin: () => settings.now.origin, computerName: computerName(),
     hands: { trash: (path) => shell.trashItem(path), program: programs, browser: { changes: browserChanges, what: browserWhat, use: (tool, a) => agentBrowser.use(tool, a) } }, changed,
   })
   doorway.start()
@@ -572,6 +577,7 @@ async function start(): Promise<void> {
   if (startedByComputer() && settings.now.origin !== null && !wanted) changed(); else showMain()
   // it may have been stopped with the computer, or be older than this app
   if (homes.isHere(settings.now.origin)) void openHere()
+  void homes.placeUp()
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()

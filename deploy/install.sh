@@ -54,7 +54,7 @@ fi
 if (( agent )); then
   # from-app.sh gives it at the end, when it is needed: it is good for ten minutes only
   [[ -n $code || -n ${CODE_FD:-} ]] || { read -rsp "Pairing code (Settings > Computers): " code; echo; }
-  [[ -n $agent_url ]] || agent_url="https://$(hostname -I | awk '{print $1}'):8444"
+  [[ -n $agent_url ]] || agent_url=${APP_AGENT_URL:-"https://$(hostname -I | awk '{print $1}'):8444"}
 fi
 stage=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 [[ -f "$stage/engine.bundle" && -d "$stage/keeper/src" ]] || { echo "missing $stage/engine.bundle or $stage/keeper/src" >&2; exit 1; }
@@ -150,6 +150,9 @@ KEEPER_DATA=/var/lib/keeper
 ENGINE_DIR=/home/creature/engine
 HELPER_SOCKET=/run/keeper/helper.sock
 CREATURE_HOME=/home/creature
+EVOFLOCK_PLACE=${EVOFLOCK_PLACE:-system}
+${APP_BOARD_PORT:+BOARD_FED_PORT=$APP_BOARD_PORT}
+${APP_AROUND_HOST:+AROUND_HOST=$APP_AROUND_HOST}
 EOF
 put 0640 root:keeper /etc/keeper-recorder.env <<EOF
 SHOT_DROP=/var/lib/keeper-shot-drop
@@ -211,7 +214,7 @@ bash "$stage/deploy/upgrade-host.sh" "$stage"
 say "services"
 # the relay cannot read /opt/keeper: it gets a copy of the few files it runs
 install -d -m 0750 -o root -g keeper-relay /opt/keeper-relay
-install -m 0640 -o root -g keeper-relay "$stage/keeper/src/"{main-relay,relay,formats,format-common,format-responses,format-gemini,format-messages,models,money,spend,till,seal,connection-asks,connection-call,connection-kinds,connection-store,connection-uses,connection-tools,doors,tool-folder,tool-browser,tool-kit,tool-mail,tool-calendar,tool-mcp,wire,imap,smtp,mime,ical,bounds,claude-way}.ts "$stage/keeper/package.json" /opt/keeper-relay/
+install -m 0640 -o root -g keeper-relay "$stage/keeper/src/"{main-relay,relay,formats,format-common,format-responses,format-gemini,format-messages,models,money,spend,till,seal,connection-asks,connection-call,connection-kinds,connection-store,connection-uses,connection-tools,doors,tool-folder,tool-browser,tool-kit,tool-mail,tool-calendar,tool-mcp,wire,imap,smtp,mime,ical,bounds,claude-way,far}.ts "$stage/keeper/package.json" /opt/keeper-relay/
 for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-relay keeper-agent; do
   install -m 0644 "$stage/deploy/systemd/$u.service" "/etc/systemd/system/$u.service"
 done
@@ -224,7 +227,7 @@ if (( agent )); then
   [[ -z ${CODE_FD:-} ]] || { say "code"; IFS= read -rp "Code from Settings, Computers in the other house: " code <&"$CODE_FD"; }
   # pair: the code goes on stdin (printf is a builtin), never on a command line
   printf '%s\n' "$code" | runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature \
-    node /opt/keeper/src/main-agent.ts pair --observatory "$observatory" --url "$agent_url" --name "$(hostname)"
+    node /opt/keeper/src/main-agent.ts pair --observatory "$observatory" --url "$agent_url" --name "${APP_AGENT_NAME:-$(hostname)}"
   unset code
 fi
 systemctl disable --now "${disable[@]}" 2>/dev/null || true

@@ -169,3 +169,40 @@ jobs:
             desktop/dist/latest*.yml
             desktop/signed-*
             desktop/shots
+
+  # An Intel one, since GitHub's other Macs can't run a Linux inside. A person with a Mac gets this at the first start.
+  mac-without-docker:
+    name: Mac without Docker
+    if: ${{ !inputs.tag }}
+    runs-on: macos-15-intel
+    timeout-minutes: 95
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run pack -- --mac dir --x64
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+          CSC_FOR_PULL_REQUEST: true
+      - name: It makes a house in a Linux of its own
+        run: npm run test:packed
+        env:
+          APP: dist/mac/Evoflock.app/Contents/MacOS/Evoflock
+          SHOTS: shots
+          HOUSE: linux
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: shots-mac-without-docker
+          retention-days: 14
+          path: desktop/shots
