@@ -135,7 +135,7 @@ export class InLinux {
         } else if (is !== 'Stopped') await this.lima(['stop', '--force', this.name], { timeout: 2 * MINUTE })
         // one with a house in it is there within a minute; the first start takes longer
         const s = await this.lima(['start', ...(kept.hash ? ['--timeout', '4m'] : []), this.name], { line, timeout: 20 * MINUTE })
-        // one from 0.5.0 on a Mac that is offline starts, but too late for Lima, which then opens no port. What this app brings mends it
+        // one from 0.5.0 starts, but a part of it never does (creatures-firewall.service), and Lima then opens no port. What this app brings mends it
         if (s.code !== 0) { halfway = !!kept.hash && kept.hash !== hash && await this.status() === 'Running'; if (!halfway) return fail('The small Linux does not start.') }
         is = 'Running'
       }

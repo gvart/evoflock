@@ -133,7 +133,7 @@ test('a place joins a house elsewhere in a Linux of its own, is brought up to da
   assert.deepEqual([install().at(-3), w.kept()!.joined], ['http://192.168.1.3:8080', 'http://192.168.1.3:8080'])
 })
 
-test('a Linux from 0.5.0, which does not come up again while the Mac is offline, is mended by a newer app', async () => {
+test('a Linux from 0.5.0, which does not come up again after a stop, is mended by a newer app', async () => {
   const w = world({ mute: true })
   assert.equal(await w.l.up(), true)
   await w.l.stop(); w.verbs()

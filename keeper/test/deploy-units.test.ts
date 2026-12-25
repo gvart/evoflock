@@ -284,3 +284,10 @@ test('an image that cannot be built whole: the one that is there stays; without 
   assert.match(without.stdout, /missing: .+/)
   assert.notEqual(run(false, 'exit 1').status, 0, 'no image at all is still an error')
 })
+
+test('the firewall comes before the network without waiting for the basic system, which waits for the network where cloud-init is', () => {
+  const unit = text('systemd', 'creatures-firewall.service')
+  assert.match(unit, /^Before=.*\bnetwork-pre\.target\b/m)
+  assert.match(unit, /^DefaultDependencies=no$/m)
+  assert.match(unit, /^After=.*\bnftables\.service\b/m, 'the rules of nftables.service may begin by clearing all others')
+})
