@@ -1,0 +1,18 @@
+name: Probe
+on:
+  pull_request:
+    paths: [.github/workflows/probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - run: |
+          mkdir l; curl -fsSL https://github.com/lima-vm/lima/releases/download/v2.3.1/lima-2.3.1-Darwin-x86_64.tar.gz | tar -xz -C l
+          export LIMA_HOME=$HOME/.p
+          node -e 'const h=require("http");for(const [a,p] of [["127.0.0.1",5001],["0.0.0.0",5002]])h.createServer((q,r)=>{let n=0;q.on("data",d=>n+=d.length).on("end",()=>r.end(`from ${a} ${q.method} ${n}\n`))}).listen(p,a)' &
+          echo '{"base":"template:debian-13","vmType":"vz","cpus":2,"memory":"3GiB","mounts":[],"containerd":{"system":false,"user":false}}' > p.yaml
+          l/bin/limactl --tty=false start --name p p.yaml 2>&1 | tail -3
+          l/bin/limactl --tty=false shell --workdir / p sh -c 'cat /etc/hosts; getent ahosts host.lima.internal; for p in 5001 5002; do curl -sS -m 10 http://host.lima.internal:$p/; curl -sS -m 10 -d hello http://host.lima.internal:$p/; done; systemd-detect-virt; ip a | grep inet; ip r'
