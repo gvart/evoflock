@@ -169,6 +169,19 @@ The app was called Wren up to 0.2.0. These names stay, because apps and houses t
 - `window.wrenApp`: a page and an app of different versions find each other by it.
 - The volume `wren-house` of a house from then, and `format: "wren-genome"` in `.genome` files from then, which can still be read.
 
+## What agents may use on this computer
+
+Nothing, until the person opens it in "App settings". `src/doors.ts` keeps the list of open folders in `doors.json` beside the other settings and does the folder tools itself; it has no Electron in it. `src/doorway.ts` asks the house every few seconds what agents want done here, and answers. The rules:
+
+- Only the system's folder dialog names a folder, in the main process. No page can, not the app's own and not the observatory's.
+- A door belongs to the house it was opened for. Another house gets "that door is closed".
+- Every path is resolved on this computer and must stay in the folder, also after links are followed. Names that begin with a dot don't exist for an agent.
+- "Only read" and "Read and change" are checked here at every call, whatever the house says.
+- Deleting and writing over go through the system's bin (`shell.trashItem`).
+- Scripts and programs are never written, and nothing is renamed into one.
+
+`docs/reference.md`, "Folders on your own computer", has the rest. `test/doors.test.ts` tries to get out of a folder in every way we know; `keeper/test/doors.test.ts` runs the app's part against a real relay.
+
 ## Limits
 
 - **Wayland (Linux):** a program can't place its own windows there, so the heads may show somewhere else, and the key works

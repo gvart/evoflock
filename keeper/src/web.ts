@@ -49,6 +49,7 @@ import { cutSteps, stepsOf, stepsText, versionBefore, type Span, type Step } fro
 import type { AnyCommand } from './helper-client.ts'
 import type { BoundsCommand } from './bounds-set.ts'
 import { bringsPicture, connectionPages } from './web-connections.ts'
+import { doorPages } from './web-doors.ts'
 import { bringsHouse, housePages } from './web-house.ts'
 import { readMachine } from './machine.ts'
 import { experimentPages } from './web-experiments.ts'
@@ -1281,6 +1282,7 @@ function makeSite(o: SiteOptions) {
   const trialRoutes = trialPages({ ask, json, readBody, file: sendGenome, ...(o.jobs ? { jobs: o.jobs } : {}), log: (payload, creature) => {
     try { if (creature !== undefined && o.noteTo) o.noteTo(creature, payload); else o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ }
   } })
+  const doorRoute = doorPages({ ask, json })
   const connectionRoute = connectionPages({ now, ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   const fileRoute = setupData ? housePages({ dir: join(setupData, 'moving'), ask, json, readBody, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
   const experimentRoute = experimentPages({ ask, json, readBody, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
@@ -1862,6 +1864,7 @@ function makeSite(o: SiteOptions) {
     if (o.starts && await o.starts.route(req, res, path)) return
     if (o.phone && await o.phone(req, res, path)) return
     if (o.hub && await o.hub(req, res, path, url.searchParams)) return
+    if (ownModels && await doorRoute(req, res, path)) return
     if (ownModels && await connectionRoute(req, res, path, url.searchParams)) return
     if (ownModels && await houseRoute(req, res, path)) return
     if (ownModels && fileRoute && await fileRoute(req, res, path, url.searchParams)) return

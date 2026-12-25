@@ -25,6 +25,15 @@ input[type=checkbox]:checked::before { left: auto; right: 3px; background: var(-
 .pick input { position: absolute; inset: 0; appearance: none; border-radius: 11px; cursor: pointer; }
 .pick label:has(:checked) { background: var(--acc); color: var(--acc-ink); font-weight: 600; }
 #key { min-width: 140px; }
+.wide { grid-column: 1 / -1; }
+.doors { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.door { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 66px; padding: 10px 0; border-top: 1px solid var(--line); }
+.door > span:first-child { flex: 1; min-width: 220px; overflow-wrap: anywhere; }
+.door b { display: block; font-weight: 600; }
+.used { margin: 0; padding: 0; list-style: none; }
+.used li { display: flex; gap: 12px; padding: 4px 0; font-size: 14px; color: var(--t2); overflow-wrap: anywhere; }
+.used time { flex: none; width: 150px; white-space: nowrap; color: var(--t3); }
+.used .no { color: var(--t3); }
 @media (max-width: 480px) { main { padding: 20px; } .sections { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -63,6 +72,14 @@ input[type=checkbox]:checked::before { left: auto; right: 3px; background: var(-
       <div class="set" id="house-row" hidden><span><b>The house on this computer</b><span class="small" id="house-why" role="status"></span></span><button class="btn" id="house-go"></button></div>
       <label class="set" id="share-row" hidden><span><b>Other computers may reach it</b><span class="small">Needed when creatures live on more than one, or to look from a phone. The house starts again when you change it.</span></span><input type="checkbox" id="share"></label>
       <div class="set" id="add-row" hidden><span><b>Another computer for them</b><span class="small">A Raspberry Pi or a server with Linux joins this house.</span></span><button class="btn" id="add">Add a computer</button></div>
+    </section>
+    <section aria-labelledby="h-doors" class="wide" id="doors-part">
+      <h2 id="h-doors">What agents may use on this computer</h2>
+      <p class="small" id="doors-why">Nothing, until you open it here. A folder you open can be read by the agents you then choose in your house. Hidden files in it stay closed, and what an agent deletes or writes over goes to the bin.</p>
+      <p class="small bad" id="doors-trouble" role="status"></p>
+      <ul class="doors" id="doors"></ul>
+      <div class="set"><span><b>Open a folder</b><span class="small">Better a folder for this work than one with private papers: an agent that reads a page or a file with bad advice in it may pass on what it can read.</span></span><button class="btn" id="door-open">Choose a folder</button></div>
+      <div id="used-part" hidden><h3 class="small" id="h-used">Lately</h3><ul class="used" id="used" aria-labelledby="h-used"></ul></div>
     </section>
     <section aria-labelledby="h-new">
       <h2 id="h-new">New versions</h2>

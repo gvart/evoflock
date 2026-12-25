@@ -2,10 +2,13 @@
 // chat, and the key for every program. It holds no data of the creatures: all of it comes from the observatory.
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerSaveBlocker, screen, session, shell, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
 import { readFileSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { forBrowser, onThisComputer, originFrom, placeFromLink, sameOrigin } from './address.ts'
 import { canStartWithComputer, startedByComputer, startStill, startWithComputer } from './autostart.ts'
+import { Doors, whyNot } from './doors.ts'
+import { Doorway } from './doorway.ts'
 import { Homes, type Join } from './homes.ts'
 import { House } from './house.ts'
 import { Observatory } from './observatory.ts'
@@ -25,7 +28,7 @@ const ICON = join(ROOT, 'assets', MAC ? 'icon.png' : 'app.png')
 const SOURCE = app.isPackaged ? join(process.resourcesPath, 'house') : join(ROOT, '..')
 const MAX_TEXT = 4000
 
-let settings: Settings, house: House, homes: Homes, net: Session
+let settings: Settings, house: House, homes: Homes, net: Session, doors: Doors, doorway: Doorway
 let main: BrowserWindow | null = null, panel: BrowserWindow | null = null, edge: BrowserWindow | null = null, prefs: BrowserWindow | null = null, joining: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
@@ -55,6 +58,8 @@ function state() {
   return {
     status: look.status, heading: heading(look), paused: allPaused(cs), creatures: cs, waiting: waiting(cs, s.away, asks()), heads: h.shown.map((c) => c.id), more: h.more, chat,
     ...choices(), origin: s.origin,
+    // what agents may use on this computer, and what they did there lately
+    doors: { open: doors.of(s.origin).map((d) => ({ id: d.id, name: d.name, path: d.path, change: d.change, known: d.connection !== null })), used: doors.used(s.origin), trouble: doorway.trouble },
     home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), shared: homes.file.now.here?.shared ?? false, working: homes.here.working, way: homes.way }, other: homes.other,
   }
 }
@@ -413,6 +418,35 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
     if (!words || words.length > MAX_TEXT) throw new Error(`a message has 1 to ${MAX_TEXT} characters`)
     await obs().write(known(id), words)
   },
+  // a folder for agents: only the system's own dialog says which one, never a page
+  async doorOpen(arg) {
+    const { origin } = settings.now
+    if (origin === null || house.look.status !== 'ok') throw new Error('Open your house first; a folder is opened for the agents of one house.')
+    const r = await dialog.showOpenDialog({ title: 'A folder your agents may use', buttonLabel: 'Open for agents', properties: ['openDirectory'] })
+    const path = r.filePaths[0]
+    if (r.canceled || !path) return
+    const no = whyNot(path, app.getPath('home'), [app.getPath('userData')])
+    if (no) throw new Error(no)
+    doors.open(origin, path, arg === true, Date.now())
+    await doorway.sync()
+    changed()
+  },
+  async doorSet(arg) {
+    const { id, change } = (arg ?? {}) as { id?: unknown; change?: unknown }
+    if (typeof change !== 'boolean' || !doors.get(text(id), settings.now.origin)) throw new Error('no such folder')
+    const d = doors.set(text(id), { change })!
+    changed()
+    await doorway.level(d)
+  },
+  async doorClose(arg) {
+    const d = doors.get(text(arg), settings.now.origin)
+    if (!d) return
+    // closed here first: from this moment nothing gets through, whatever the house does
+    doors.close(d.id)
+    changed()
+    await doorway.forget(d)
+  },
+  doorWho: (arg) => { const d = doors.get(text(arg), settings.now.origin); showMain(d?.connection ? `#/connections/${d.connection}` : '#/connections') },
   set: choose,
   choosing,
   lookForUpdate: async () => { await lookNow() },
@@ -493,6 +527,12 @@ async function start(): Promise<void> {
   // after the app has come in, a page that shows the door is loaded again
   const entered = () => { if (main && !isOwn(main) && sameOrigin(main.webContents.getURL(), settings.now.origin)) main.webContents.reload() }
   house = new House({ settings, observatory: (origin) => new Observatory(origin, fetcher), changed, tell: news, key: (origin) => homes.keyOf(origin), entered })
+  doors = new Doors(join(app.getPath('userData'), 'doors.json'))
+  doorway = new Doorway({
+    doors, fetch: fetcher, origin: () => settings.now.origin, computerName: hostname().replace(/\.(local|lan|home)$/i, '').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim().slice(0, 30) || 'this computer',
+    trash: (path) => shell.trashItem(path), changed,
+  })
+  doorway.start()
   setKey()
   screen.on('display-metrics-changed', placeEdge)
   // a login or a logout on the page is one for the app
@@ -525,6 +565,6 @@ else {
     e.preventDefault()
     void Promise.race([house.pauseAll(true).catch((err: Error) => console.error('pause:', err.message)), new Promise((r) => setTimeout(r, 5000))]).then(() => app.quit())
   })
-  app.on('will-quit', () => { homes?.here.cancel(); globalShortcut.unregisterAll(); house?.stop() })
+  app.on('will-quit', () => { homes?.here.cancel(); globalShortcut.unregisterAll(); house?.stop(); doorway?.stop() })
   app.whenReady().then(start).catch((err: Error) => { dialog.showErrorBox('Evoflock can’t start', err.message); app.exit(1) })
 }

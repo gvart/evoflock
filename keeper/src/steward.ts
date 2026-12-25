@@ -40,6 +40,7 @@ import { makeMixing } from './mixing.ts'
 import { makeTrials, type Trials } from './trials.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
 import { makeAsks } from './asks.ts'
+import { makeDoors } from './door-ask.ts'
 import type { Binder } from './bounds-set.ts'
 import type { Stretch } from './projects.ts'
 import { makeExperiments, type Experiments } from './experiments.ts'
@@ -456,6 +457,7 @@ export function makeSteward(o: StewardOptions) {
   }))
   const anyRoles = () => kept !== null || existsSync(join(o.roots.keeperData, 'roles.db'))
   const asks = makeAsks(o.connections && o.models ? { port: o.models.relayPort, models: o.models.dir } : null, roles)
+  const doors = makeDoors(o.connections && o.models ? { port: o.models.relayPort, models: o.models.dir } : null)
 
   /** A role for a helper that is made for it: born in a container of its own, with the first words of its person. */
   async function newHelper(set: unknown, birth: unknown): Promise<RoleAnswer> {
@@ -833,6 +835,7 @@ export function makeSteward(o: StewardOptions) {
   async function handleAny(cmd: unknown): Promise<Result> {
     const c = isObj(cmd) ? cmd : {}
     if (typeof c.do === 'string' && /^(role|group|ask)-/.test(c.do)) return handleRoles(c)
+    if (typeof c.do === 'string' && c.do.startsWith('door-')) try { return { ok: true, door: await doors.handle(c) } } catch (err) { return failed(c.do, err) }
     if (typeof c.do === 'string' && /^(experiment|village)-/.test(c.do)) return handleExperiments(c)
     const r = await handleOne(cmd)
     // whatever a role did before, from now on it is as the person said

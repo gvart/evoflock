@@ -6,6 +6,7 @@ import { explain, FORMATS, Refused, THEIRS, TOO_BIG, type Checked, type FormatRu
 import { byToken, formatOf, keyIdOf, moneyTrouble, PLAN, readDesk, type Format, type ModelEntry } from './models.ts'
 import { cost, type Price } from './money.ts'
 import { connectionRoutes } from './connection-call.ts'
+import { doorRoutes, hub } from './doors.ts'
 import { openAsks, type Asks } from './connection-asks.ts'
 import { openUses, type Uses } from './connection-uses.ts'
 import { MAX_DAYS, type Spend } from './spend.ts'
@@ -315,6 +316,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       return tell(res, () => till.spentIn(Number(creature), Number(from), to === null ? null : Number(to)))
     }
     if (connections && (/^\/asks(\/|$)/.test(address) || (address === '/uses' && req.method === 'GET'))) { fromHelper(); return connections.person(req, res, address, query) }
+    if (connections && /^\/doors\//.test(address)) { fromHelper(); return doorRoutes(hub, req, res, address) }
     if (connections && /^\/connections(\/|$)/.test(address)) return connections.creature(req, res, address, token)
     const who = token ? byToken(o.dir, token) : null
     if (!who) throw new Refused(401, SAYS.token)

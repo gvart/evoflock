@@ -32,12 +32,43 @@ function draw(next) {
   $('share').checked = h.shared
   $('share').disabled = h.working
   $('add-row').hidden = s.status !== 'ok'
+  drawDoors(s.doors, s.status === 'ok')
   $('version').textContent = `Version ${s.version}. ${said(s.update)}`
   $('look').disabled = s.update.state === 'looking'
   $('look').hidden = ['fetching', 'ready'].includes(s.update.state)
   $('get').hidden = !['newer', 'ready'].includes(s.update.state)
   $('get').textContent = s.update.state === 'ready' ? 'Restart now' : s.update.installs ? 'Update' : 'Download it'
 }
+// ---- folders for agents. Names and paths are only ever set as text
+const USED = { list_folder: 'Looked into', read_file: 'Read', get_file: 'Fetched', find_files: 'Searched for', write_file: 'Wrote', make_folder: 'Made the folder', move: 'Moved', delete: 'Put into the bin' }
+const when = (at) => new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+function drawDoors(d, ok) {
+  $('door-open').disabled = !ok
+  $('doors-trouble').textContent = d.trouble ?? (ok || !d.open.length ? '' : 'Your house can’t be reached right now, so nobody gets to these folders.')
+  fill($('doors'), d.open.map((x) => {
+    const row = el('li', 'door'), words = el('span'), level = el('div', 'pick'), who = el('button', 'text-btn', 'Who may use it'), close = el('button', 'text-btn', 'Close it')
+    words.append(el('b', '', x.name), el('span', 'small', x.known ? x.path : `${x.path}. Your house does not know of it yet.`))
+    level.setAttribute('role', 'radiogroup'); level.setAttribute('aria-label', `What agents may do in ${x.name}`)
+    for (const [change, text] of [[false, 'Only read'], [true, 'Read and change']]) {
+      const l = el('label'), i = el('input')
+      i.type = 'radio'; i.name = `door-${x.id}`; i.checked = x.change === change; i.dataset.key = `${x.id}-${change}`
+      i.addEventListener('change', () => { say(''); call('doorSet', { id: x.id, change }).catch(async (err) => { draw(await call('state')); say(err.message) }) })
+      l.append(i, text); level.append(l)
+    }
+    who.dataset.key = `${x.id}-who`; who.addEventListener('click', () => call('doorWho', x.id))
+    close.dataset.key = `${x.id}-close`; close.setAttribute('aria-label', `Close ${x.name} for agents`); close.addEventListener('click', () => { say(''); call('doorClose', x.id).catch((err) => say(err.message)) })
+    row.append(words, level, who, close)
+    return row
+  }))
+  $('used-part').hidden = !d.used.length
+  $('used').replaceChildren(...d.used.map((u) => {
+    const row = el('li'), t = el('time', '', when(u.at))
+    t.dateTime = new Date(u.at).toISOString()
+    row.append(t, el('span', u.ok ? '' : 'no', `${USED[u.tool] ?? u.tool} ${u.what}${u.ok ? '' : ' (refused)'}, in ${u.name}`))
+    return row
+  }))
+}
+$('door-open').addEventListener('click', () => { say(''); call('doorOpen', false).catch((err) => say(err.message)) })
 follow(draw)
 
 for (const i of document.querySelectorAll('[data-pref]')) i.addEventListener('change', () => set({ [i.dataset.pref]: i.checked }))
