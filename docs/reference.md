@@ -857,7 +857,7 @@ In container mode: `docker compose stop observatory`, then `docker compose run -
 
 ## Connections
 
-A connection is something a creature may use without having its password or key: a mailbox, a calendar, a service, a tool server, a folder on your own computer. It has a kind (22 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The addresses are:
+A connection is something a creature may use without having its password or key: a mailbox, a calendar, a service, a tool server, a folder on your own computer. It has a kind (23 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The addresses are:
 
 | Address | What it does |
 |---|---|
@@ -932,6 +932,16 @@ The second door: a browser window that belongs to your creatures. Switch it on i
 - **Nothing a site may ask a computer for is given:** no downloads, camera, microphone, place, notifications or clipboard. A new window that a page opens is loaded in the same one.
 - **You can watch.** The window shows itself when a creature uses it, without taking the keys from you; closing it only puts it away. "Lately" in the app lists every page.
 - **What this does not prevent.** What a creature types into a page is out in the world. A page can tell it to do things; the guide says that a page cannot give orders, but a model can be talked into things, so asking first stays on until you say otherwise. If you sign in to a site in that window yourself, the creatures that have it can act as you there until you switch it off. All creatures that were given the window share the one window. A name that first leads to the internet and a moment later to your network (DNS rebinding) is checked when the request starts, not again when the connection is made.
+
+### A program on your own computer
+
+The third door, for a program that has a tool server of its own, such as Blender with an add-on like [`blender-mcp`](https://github.com/ahujasid/blender-mcp). In the app, under "What agents may use on this computer", "Programs", you give it a name and the command that starts its tool server (for that add-on: `uvx blender-mcp`, with Blender open and the add-on connected). It shows up in the house under Connections as "Blender on your computer", given to nobody.
+
+- **Only you name the command, and only in the app.** It can't be typed, seen or changed in the house's pages, by a creature or by the house itself: the house learns the name you gave, never the command. The app starts exactly those words, without a shell, so `|`, `;`, `>` and the like are refused, and `$HOME` is not filled in.
+- **It is started when a creature first uses it,** in an empty folder of its own in the app's data, and stopped when you remove it or the app ends. The list shows whether it runs, and what it last said when it ended.
+- **A creature sees the tools that server offers and can use one.** Nothing else of the protocol is passed on, and what the server asks in return (a model's answer, a file list) is turned down.
+- **Every use waits for your yes** while the creature asks first, also a tool that says it only reads: nobody here has looked at that server. The yes shows the tool and everything that goes in. With "On their own" there is no yes any more.
+- **What this does not prevent.** The tool server is a program on your computer with your rights, not Evoflock's: what its tools can do, a creature can do through them once you say yes. Blender's add-on has a tool that runs any Python in Blender, which is as much as running any program as you. So read what a yes shows, and think twice before "On their own" for such a program. Only start tool servers that you trust; the app does not check them. And as with every door: a house that someone else has taken over can ask the app for a tool use without asking you, so open programs only to a house you run yourself.
 
 ## Telegram on your phone
 

@@ -30,6 +30,10 @@ input[type=checkbox]:checked::before { left: auto; right: 3px; background: var(-
 .door { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 66px; padding: 10px 0; border-top: 1px solid var(--line); }
 .door > span:first-child { flex: 1; min-width: 220px; overflow-wrap: anywhere; }
 .door b { display: block; font-weight: 600; }
+.prog { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.prog .field { flex: 1; min-width: 180px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+code { font-family: ui-monospace, monospace; font-size: .95em; }
 .used { margin: 0; padding: 0; list-style: none; }
 .used li { display: flex; gap: 12px; padding: 4px 0; font-size: 14px; color: var(--t2); overflow-wrap: anywhere; }
 .used time { flex: none; width: 150px; white-space: nowrap; color: var(--t3); }
@@ -81,6 +85,9 @@ input[type=checkbox]:checked::before { left: auto; right: 3px; background: var(-
       <div class="set"><span><b>Open a folder</b><span class="small">Better a folder for this work than one with private papers: an agent that reads a page or a file with bad advice in it may pass on what it can read.</span></span><button class="btn" id="door-open">Choose a folder</button></div>
       <label class="set"><span><b>A browser window of their own</b><span class="small" id="browser-why">A separate window that agents can open pages in, read them and fill in forms. It is not your browser: it knows none of your logins, forgets everything when it is closed, and opens nothing on this computer or in your home network.</span></span><input type="checkbox" id="browser"></label>
       <div class="set" id="browser-row" hidden><span class="small" id="browser-said" role="status"></span><button class="text-btn" id="browser-who">Who may use it</button><button class="text-btn" id="browser-show">Show the window</button></div>
+      <ul class="doors" id="programs"></ul>
+      <form class="set" id="program-form"><span><b>A program, such as Blender</b><span class="small">It needs a small tool server (MCP) that comes with the program or with an add-on for it. Type the command that starts it; the app runs exactly that, with your rights, when an agent first uses it. With Blender’s MCP add-on the command is <code>uvx blender-mcp</code>. Such tools can do whatever you can on this computer, so every use waits for your yes until you say otherwise in your house.</span>
+        <span class="prog"><label class="vh" for="program-name">Name</label><input class="field" id="program-name" placeholder="Name, such as Blender" maxlength="40" autocomplete="off"><label class="vh" for="program-command">Command</label><input class="field" id="program-command" placeholder="Command, such as uvx blender-mcp" maxlength="1000" autocomplete="off" autocapitalize="off" spellcheck="false"></span></span><button class="btn" id="program-add">Add it</button></form>
       <div id="used-part" hidden><h3 class="small" id="h-used">Lately</h3><ul class="used" id="used" aria-labelledby="h-used"></ul></div>
     </section>
     <section aria-labelledby="h-new">

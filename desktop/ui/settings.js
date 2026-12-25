@@ -40,7 +40,7 @@ function draw(next) {
   $('get').textContent = s.update.state === 'ready' ? 'Restart now' : s.update.installs ? 'Update' : 'Download it'
 }
 // ---- folders for agents. Names and paths are only ever set as text
-const USED = { open_page: 'Opened', read_more: 'Read on', follow_link: 'Followed', back: 'Went back', picture: 'Took a picture', type: 'Typed', press: 'Pressed', list_folder: 'Looked into', read_file: 'Read', get_file: 'Fetched', find_files: 'Searched for', write_file: 'Wrote', make_folder: 'Made the folder', move: 'Moved', delete: 'Put into the bin' }
+const USED = { 'tools/list': 'Asked', 'tools/call': 'Used', open_page: 'Opened', read_more: 'Read on', follow_link: 'Followed', back: 'Went back', picture: 'Took a picture', type: 'Typed', press: 'Pressed', list_folder: 'Looked into', read_file: 'Read', get_file: 'Fetched', find_files: 'Searched for', write_file: 'Wrote', make_folder: 'Made the folder', move: 'Moved', delete: 'Put into the bin' }
 const when = (at) => new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 function drawDoors(d, ok) {
   $('door-open').disabled = !ok
@@ -60,6 +60,16 @@ function drawDoors(d, ok) {
     row.append(words, level, who, close)
     return row
   }))
+  $('program-add').disabled = !ok
+  fill($('programs'), d.programs.map((x) => {
+    const row = el('li', 'door'), words = el('span'), who = el('button', 'text-btn', 'Who may use it'), close = el('button', 'text-btn', 'Remove it')
+    const state = !x.known ? 'Your house does not know of it yet.' : x.state === 'on' ? 'Its tool server runs.' : x.state === 'off' ? 'Started when an agent first uses it.' : x.state
+    words.append(el('b', '', x.name), el('span', 'small', `${x.command}. ${state}`))
+    who.dataset.key = `${x.id}-who`; who.addEventListener('click', () => call('doorWho', x.id))
+    close.dataset.key = `${x.id}-close`; close.setAttribute('aria-label', `Remove ${x.name} for agents`); close.addEventListener('click', () => { say(''); call('doorClose', x.id).catch((err) => say(err.message)) })
+    row.append(words, who, close)
+    return row
+  }))
   $('browser').checked = d.browser.on
   $('browser').disabled = !ok && !d.browser.on
   $('browser-row').hidden = !d.browser.on
@@ -73,6 +83,11 @@ function drawDoors(d, ok) {
     return row
   }))
 }
+$('program-form').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  say('')
+  try { await call('programAdd', { name: $('program-name').value, command: $('program-command').value }); $('program-name').value = ''; $('program-command').value = '' } catch (err) { say(err.message); $('said').scrollIntoView({ block: 'center' }) }
+})
 $('browser').addEventListener('change', () => { say(''); call('browserSet', $('browser').checked).catch(async (err) => { draw(await call('state')); say(err.message) }) })
 $('browser-who').addEventListener('click', () => call('doorWho', 'browser'))
 $('browser-show').addEventListener('click', () => call('browserShow').catch((err) => say(err.message)))

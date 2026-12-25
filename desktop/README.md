@@ -194,7 +194,9 @@ Nothing, until the person opens it in "App settings". `src/doors.ts` keeps the l
 - Scripts and programs are never written, and nothing is renamed into one.
 - The browser window (`src/agent-browser.ts`) has a session of its own in memory, and `src/browser-rules.ts` decides what it loads: only pages out on the internet. Every request passes there, also a page's own and each redirect. It saves no file and grants no permission.
 
-`docs/reference.md`, "Folders on your own computer", has the rest. `test/doors.test.ts` tries to get out of a folder in every way we know; `test/browser-rules.test.ts` and `test/browser.it.ts` (a real Electron, with `npm run test:app`) do the same for the window; `keeper/test/doors.test.ts` runs the app's part against a real relay.
+- A program (`src/programs.ts`) is a tool server that the app starts from a command the person typed on the app's own settings page, without a shell, in a folder of its own. The house never learns the command, and only "which tools" and "use this tool" are passed to it. It runs with the person's rights: the yes before each use is what stands between a creature and what the tools can do.
+
+`docs/reference.md`, "Folders on your own computer", has the rest. `test/programs.test.ts` starts a small tool server (`test/fixtures/tool-server.ts`). `test/doors.test.ts` tries to get out of a folder in every way we know; `test/browser-rules.test.ts` and `test/browser.it.ts` (a real Electron, with `npm run test:app`) do the same for the window; `keeper/test/doors.test.ts` runs the app's part against a real relay.
 
 ## Limits
 

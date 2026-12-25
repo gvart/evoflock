@@ -20,10 +20,12 @@ const OWN: Record<string, { tools: Tool[]; place(v: Values): string; test(at: At
   browser: { tools: BROWSER, place: browserPlace, test: tryBrowser },
 }
 const MAX_LIST = 30_000, MAX_NAMED = 500
-export const hasTools = (kind: string) => kind === 'mcp' || Object.hasOwn(OWN, kind)
+/** Kinds whose tools a server names itself: one on the web, or one that the app on a person's computer started for a program. */
+const served = (kind: string) => kind === 'mcp' || kind === 'program'
+export const hasTools = (kind: string) => served(kind) || Object.hasOwn(OWN, kind)
 export const isToolCall = (kind: string, path: string) => (kind === 'mcp' ? /^\/tools(\/|$)/.test(path) : hasTools(kind))
 /** Where its calls go, in words that hold no secret. null: it has an address like any other. */
-export const toolPlace = (kind: string, v: Values): string | null => (Object.hasOwn(OWN, kind) ? OWN[kind]!.place(v) : null)
+export const toolPlace = (kind: string, v: Values): string | null => (kind === 'program' ? `${String(v.program ?? 'A program')} on ${String(v.on ?? 'a computer')}` : Object.hasOwn(OWN, kind) ? OWN[kind]!.place(v) : null)
 
 export type Ready = { looks: boolean; does: Does; /** the call as it is kept until somebody says yes */ call: Call; path: string; shows(): Promise<AskShown>; run(): Promise<Answer> }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -48,8 +50,8 @@ function linesOf(a: Record<string, unknown>, instead: Record<string, string | Li
 
 /** The list of its tools. Where all of it is too long to read, only names, and each can be looked at by itself. */
 async function list(kind: string, at: At, one?: string): Promise<Answer> {
-  const said = kind === 'mcp' ? await mcpSays(at) : ''
-  const all = kind === 'mcp' ? (await mcpTools(at)).map((t) => ({ name: t.name, about: t.about, ...(at.values.trust === true && t.reads ? { looks: true } : {}), inputs: t.input }))
+  const said = served(kind) ? await mcpSays(at) : ''
+  const all = served(kind) ? (await mcpTools(at)).map((t) => ({ name: t.name, about: t.about, ...(at.values.trust === true && t.reads ? { looks: true } : {}), inputs: t.input }))
     : OWN[kind]!.tools.map((t) => ({ name: t.name, about: t.about, ...(t.looks ? { looks: true } : {}), ...(t.files ? { takes_files: true } : {}), inputs: { type: 'object', properties: t.input, required: t.needs } }))
   const give = (v: unknown): Answer => { const r = answerOf(v); return { status: 200, headers: { 'content-type': r.type }, body: r.body } }
   if (one !== undefined) { const t = all.find((x) => x.name === one); if (!t) throw new Refused(404, `there is no tool ${JSON.stringify(one.slice(0, 100))}`); return give(t) }
@@ -68,7 +70,7 @@ export async function readyTool(kind: string, a: Call, at: At): Promise<Ready> {
   if (a.method !== 'POST' || !name) throw new Refused(400, how)
   const { inputs, files, given } = read(a.body)
   let looks: boolean, does: Does, use: () => Promise<Awaited<ReturnType<Tool['run']>>>, lines: () => Promise<Line[]>, kept: Record<string, unknown>
-  if (kind === 'mcp') {
+  if (served(kind)) {
     if (files.length) throw new Refused(400, 'the tools of this server take no files; give what is in it as an input')
     const t = await mcpTool(at, name)
     name = t.name
@@ -92,7 +94,7 @@ export async function readyTool(kind: string, a: Call, at: At): Promise<Ready> {
 }
 /** Tries it out without changing anything, and says what is there. It throws what is wrong. */
 export async function tryTools(kind: string, at: At): Promise<string> {
-  if (kind !== 'mcp') return OWN[kind]!.test(at)
+  if (!served(kind)) return OWN[kind]!.test(at)
   const n = (await mcpTools(at)).length
   return n ? `It works. It has ${n === 1 ? 'one tool' : `${n} tools`}.` : 'It answers, but it has no tools.'
 }
