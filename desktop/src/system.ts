@@ -57,7 +57,7 @@ export class OnSystem {
         // an update that was not allowed: the one from before goes on, and the next start asks again
         if (kept && (r.code === 126 || r.code === 127) && await this.opens(5)) return ready()
         if (r.code === 126) return fail('denied', 'Installing it needs your password on this computer. Nothing was changed.')
-        if (r.code === 127) return fail('denied', 'This desktop can’t ask for your password. Type this in a terminal instead: curl -fsSL https://evoflock.com/install.sh | bash. Then choose “They already live somewhere” and type localhost:8080.')
+        if (r.code === 127) return fail('denied', 'This desktop can’t ask for your password. Type this in a terminal instead: curl -fsSL https://evoflock.com/install.sh | bash. Then choose “I already have agents somewhere” and type localhost:8080.')
         return fail('failed', /^REFUSED: (.+)$/m.exec(`${r.out}\n${r.err}`)?.[1] ?? 'The installation did not come to its end. Press Try again: it goes on from what is there.')
       }
       this.o.kept.set({ key, port: PORT, boardPort: BOARDS, shared: /^== open to others$/m.test(r.out), way: 'system', hash })
