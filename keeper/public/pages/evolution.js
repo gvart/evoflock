@@ -1,11 +1,11 @@
-// The bodies of everybody here and what can still grow (#/evolution), and how a body is decided (#/evolution/rules).
+// How a body is decided and what can grow (#/evolution/rules). The bodies of all who live here are on the page Agents.
 import { get, of } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
-import { chosen, living, nameOf, refresh } from '../lib/house.js'
-import { band, empty } from '../lib/parts.js'
+import { living, nameOf, refresh } from '../lib/house.js'
+import { band } from '../lib/parts.js'
 import { did, icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { count, teamTabs, worksOf } from './team-parts.js'
+import { count } from './team-parts.js'
 
 const SIDES = [['explorer', 'Explorer', 'two feelers, a pear', 'Hill'], ['maker', 'Maker', 'busy hands, a block', 'Nut'], ['friend', 'Friend', 'big ears, a cloud', 'Heart'], ['finisher', 'Finisher', 'a sprout, a stone', 'Pillar'], ['nightowl', 'Night owl', 'wide eyes, a swirl', 'Kite'], ['dreamer', 'Dreamer', 'a ring, a ghost', 'Bean'], ['calm', 'Calm', 'ripples, a drop', 'Pillow'], ['daring', 'Daring', 'a flame, a star', 'Tulip']]
 const PATTERNS = [['spots', 'Spots'], ['stripes', 'Stripes'], ['belly', 'Belly'], ['freckles', 'Freckles'], ['dip', 'Dipped'], ['patch', 'Patch'], ['cap', 'Cap'], ['stars', 'Stars']]
@@ -25,21 +25,21 @@ function next(e, lock, who) {
   if (e.next) return `Next: ${WHAT[e.next.what]}, ${e.next.nights <= 1 ? 'tonight or tomorrow' : `in about ${count(e.next.nights)} nights`}`
   return 'Grown. It still changes when its life does'
 }
-function one(cx, c, first) {
-  const e = cx.data.by.get(String(c.id)) ?? null, n = e?.stage ?? 0
-  return html`<a class="evc" key=${c.id} data-cx="creature" data-id=${c.id} href=${e?.last?.taken === null ? cx.href('roles', { sub: 'log' }) : cx.href('body', { c: c.id })}>${creature(c, isPhone() ? 72 : first ? 150 : 116, { body: e?.body ?? c.body, mark: e?.marks?.at(-1) })}<b class="el">${nameOf(c)}</b><span class="stg4" role="img" aria-label=${`${n} of 4 changes`}>${[0, 1, 2, 3].map((i) => html`<i class=${i < n ? 'o' : ''}></i>`)}</span><span class="sm">${next(e, cx.data.locks.get(String(c.id)), cx.data.rules.who)}</span></a>`
+/** One body with what comes next. `d`: {rules, by, locks} of all of them, by their number as text. */
+export function bodyOf(cx, c, d) {
+  const e = d.by.get(String(c.id)) ?? null, n = e?.stage ?? 0
+  return html`<a class="evc" key=${c.id} data-cx="creature" data-id=${c.id} href=${e?.last?.taken === null ? cx.href('roles', { sub: 'log' }) : cx.href('body', { c: c.id })}>${creature(c, isPhone() ? 72 : 92, { body: e?.body ?? c.body, mark: e?.marks?.at(-1) })}<b class="el">${nameOf(c)}</b><span class="stg4" role="img" aria-label=${`${n} of 4 changes`}>${[0, 1, 2, 3].map((i) => html`<i class=${i < n ? 'o' : ''}></i>`)}</span><span class="sm">${next(e, d.locks.get(String(c.id)), d.rules.who)}</span></a>`
 }
-const head = (cx, title, line, right, tabs) => (isPhone() ? html`${band({ title, line })}${tabs ? html`<div class="tmp">${teamTabs(cx, 'bodies')}</div>` : ''}` : html`<header class="evh"><div><h1>${title}</h1><p class="sf">${line}</p></div>${right}${teamTabs(cx, 'bodies')}</header>`)
+const head = (title, line, right) => (isPhone() ? band({ title, line }) : html`<header class="evh"><div><h1>${title}</h1><p class="sf">${line}</p></div>${right}</header>`)
 const page = (top, body) => (isPhone() ? html`${top}<div class="mainx">${body}</div>` : html`<div class="evw">${top}${body}</div>`)
 
-function bodies(cx) {
-  const l = living(), me = chosen(), how = html`<a class="tx" href=${cx.href('evolution', { sub: 'rules' })}>How it decides</a>`
+/** Everything a body can have. */
+function gallery() {
   const gal = (w, c, name, words, cls, o) => html`<div class=${cls}>${creature(c, w, { awake: true, face: 'awake', ...o })}<b>${name}</b><span class="sm">${words}</span></div>`
-  return page(head(cx, 'The agents', 'They grow into what they do.', how, true), html`${l.length ? html`<div class="evs">${l.map((c) => one(cx, c, c === me && l.length <= 5))}</div>` : empty('Nobody lives here yet', 'A body grows with a life. Wake the first one.', html`<a class="btn pri" href=${cx.href('birth')}>Wake a new agent</a>`)}
-${isPhone() ? html`<div>${how}</div>` : ''}<section><h2 class="h2" style="margin:26px 0 34px">What can grow</h2><div class="gal">${SIDES.map(([k, name, words], i) => gal(58, only(k), name, words, '', { colour: TINTS[i] }))}</div>
+  return html`<section><h2 class="h2" style="margin:26px 0 34px">What can grow</h2><div class="gal">${SIDES.map(([k, name, words], i) => gal(58, only(k), name, words, '', { colour: TINTS[i] }))}</div>
 <div class="gal" style="margin-top:46px">${SIDES.map(([k, name, , other], i) => gal(58, { ...plain, body: { sign: k, shape: `${k}2` } }, other, `${name}'s other shape`, '', { colour: TINTS[i] }))}</div>
 <div class="gal" style="margin-top:46px">${GLOWS.map(([k, name, words]) => gal(44, { ...plain, body: { glow: k } }, name, words, 'g', { colour: GREY }))}${gal(50, plain, 'Gold seams', 'went back to an older version, and healed', '', { colour: TINTS[0], mark: 'gold' })}${gal(50, plain, 'Star crown', 'lived 100 days', '', { colour: TINTS[0], mark: 'crown' })}${gal(50, plain, 'Two colours', 'has two parents', '', { colour: TINTS[0], mix: TINTS[1] })}</div></section>
-<section><h2 class="h2" style="margin:46px 0 8px">What it is born with</h2><p class="sm" style="margin:0 0 30px">Its colour and its pattern are there from the first day and never change. A child gets them from its parents. One in nine is plain.</p><div class="gal">${PATTERNS.map(([k, name], i) => gal(58, plain, name, '', '', { colour: TINTS[i], pattern: k }))}</div></section>`)
+<section><h2 class="h2" style="margin:46px 0 8px">What it is born with</h2><p class="sm" style="margin:0 0 30px">Its colour and its pattern are there from the first day and never change. A child gets them from its parents. One in nine is plain.</p><div class="gal">${PATTERNS.map(([k, name], i) => gal(58, plain, name, '', '', { colour: TINTS[i], pattern: k }))}</div></section>`
 }
 
 // ---- how it decides
@@ -58,17 +58,13 @@ function rules(cx) {
   const r = { ...cx.data.rules, ...cx.state.rules }, c = living().find((x) => !x.host)
   const put = async (o) => { cx.set({ rules: { ...r, ...o } }); const ok = await did(() => of(c.id).post('/command', { do: 'evolution-rules', ...r, ...o }), 'Saved, for everyone here.'); if (ok) await Promise.all([refresh(), cx.reload()]); cx.set({ rules: null }) }
   const radio = (key, label, l) => html`<div class="evo" role="radiogroup" aria-label=${label}>${l.map(([v, w]) => html`<label><input type="radio" name=${`ev-${key}`} ?checked=${r[key] === v} ?disabled=${!c || !!cx.state.rules} onchange=${() => put({ [key]: v })}>${w}</label>`)}</div>`
-  const back = html`<a class="tx" href=${cx.href('evolution')}>${icon('back')}All bodies</a>`
-  return page(head(cx, 'How a body grows', 'The same life always gives the same body.', isPhone() ? '' : back, false), html`${isPhone() ? html`<div>${back}</div>` : ''}<ol class="alg">${STEPS().map(([name, words, pic]) => html`<li><div class="p" aria-hidden="true">${pic}</div><h2>${name}</h2><p class="sm">${words}</p></li>`)}</ol>
-<div class="evq"><section><h2 class="h2">Who decides</h2>${radio('who', 'Who decides', [['itself', 'It happens by itself'], ['ask', 'Ask me each time'], ['never', 'Never: each keeps its body']])}</section><section><h2 class="h2">How fast</h2>${radio('pace', 'How fast', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']])}<p class="sm" role="status">${DAYS[r.pace] ? `In a life of 90 days, about day ${DAYS[r.pace]}.` : ''}</p></section><section><h2 class="h2">What stays</h2><p style="color:var(--t2)">Only the body changes here. Its nature, its words and its memories stay its own.</p></section></div>`)
+  const back = html`<a class="tx" href=${cx.href('agents', { sub: 'bodies' })}>${icon('back')}All bodies</a>`
+  return page(head('How a body grows', 'The same life always gives the same body.', back), html`${isPhone() ? html`<div>${back}</div>` : ''}<ol class="alg">${STEPS().map(([name, words, pic]) => html`<li><div class="p" aria-hidden="true">${pic}</div><h2>${name}</h2><p class="sm">${words}</p></li>`)}</ol>
+<div class="evq"><section><h2 class="h2">Who decides</h2>${radio('who', 'Who decides', [['itself', 'It happens by itself'], ['ask', 'Ask me each time'], ['never', 'Never: each keeps its body']])}</section><section><h2 class="h2">How fast</h2>${radio('pace', 'How fast', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']])}<p class="sm" role="status">${DAYS[r.pace] ? `In a life of 90 days, about day ${DAYS[r.pace]}.` : ''}</p></section><section><h2 class="h2">What stays</h2><p style="color:var(--t2)">Only the body changes here. Its nature, its words and its memories stay its own.</p></section></div>${gallery()}`)
 }
 
 export default {
   css: true, every: 60_000,
-  async load(cx) {
-    const [s, works] = await Promise.all([get('/society/evolution', cx.signal), worksOf(living(), cx.signal)])
-    return { rules: s.rules, by: new Map(s.creatures.map((x) => [String(x.creatureId), x.evolution])), locks: new Map([...works].map(([id, x]) => [String(id), x.lock])) }
-  },
-  turn(cx) { cx.el.scrollTop = 0 },
-  view: (cx) => (cx.sub[0] === 'rules' ? rules(cx) : bodies(cx)),
+  async load(cx) { return { rules: (await get('/society/evolution', cx.signal)).rules } },
+  view: rules,
 }

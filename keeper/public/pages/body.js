@@ -69,7 +69,7 @@ export default {
     const me = cx.creature, e = cx.data.e
     if (!me) return ''
     if (!me.alive) return over(cx)
-    const top = head(cx, 'It grows into what it does.', { title: `${nameOf(me)}’s body`, more: html`<a class="tx" href=${cx.href('evolution')}>How it decides</a>` })
+    const top = head(cx, 'It grows into what it does.', { title: `${nameOf(me)}’s body`, more: html`<a class="tx" href=${cx.href('evolution', { sub: 'rules' })}>How it decides</a>` })
     if (!e) return html`${top}<div class="mainx vs-main">${html`<div class="bo-em">${creature(me, 150)}</div>`}${empty('Round, as on its first day', 'After its first night it is counted here what it does most. After about three nights the first sign grows.')}</div>`
     const last = e.night, from = Math.min(e.nights[0]?.night ?? last, last), n = Math.min(cx.state.n ?? last, last), old = n < last, side = cx.state.side ?? null, may = side && ifLed(e, side), c = e.changes.filter((x) => x.night <= n).at(-1), night = e.nights.find((x) => x.night === n)
     const body = may ? may.body : old ? bodyAt(e, n) : e.body, now = !old && !side

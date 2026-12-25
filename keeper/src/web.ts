@@ -2320,7 +2320,7 @@ function makeSite(o: SiteOptions) {
   }
 
   /** What it works on and whether it is kept as it is; no goals when its brain can't be read. */
-  const works = () => ({ goals: brain((db) => goalsWithSteps(db, TODAY_PROJECTS)), lock: lockNow() })
+  const works = () => { const d = day(); return { goals: brain((db) => goalsWithSteps(db, TODAY_PROJECTS)), lock: lockNow(), day: d && { parts: d.parts, zone: d.zone, onCall: onCallNow() } } }
 
   /** This creature in short, for the society on Now. */
   function short() {

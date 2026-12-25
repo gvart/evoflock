@@ -1,4 +1,5 @@
 @import "./team-parts.css";
+@import "./group-box.css";
 .rst { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 44px; min-height: min(610px, calc(100vh - 170px)); padding: 26px 24px 30px; border-radius: 26px; overflow: hidden; background: var(--scan-glass) }
 .m .rst { min-height: 0; margin: 0 -8px; padding: 22px 12px; gap: 38px }
 .rst > .grd { position: absolute; inset: 0; background-image: radial-gradient(var(--scan-on) 1.1px, transparent 1.2px); background-size: 24px 24px; opacity: .55 }
@@ -21,7 +22,6 @@
 .ref { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 28px; align-items: end } .m .ref { grid-template-columns: minmax(0, 1fr) }
 .ref label.l, .ref legend { display: block; margin-bottom: 6px; padding: 0; font-size: 15px; color: var(--t2) } .ref .fd, .ref .cs { width: 100% } .ref fieldset, .ref .w { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 0; border: 0 }
 .ref textarea { height: auto; min-height: 72px; padding: 10px 13px; line-height: 1.4; resize: vertical }
-.rwo { display: flex; flex-wrap: wrap; gap: 0 20px } .rwo label { display: flex; align-items: center; gap: 9px; min-height: 44px; min-width: 0; cursor: pointer }
 .rwn { display: flex; gap: 10px; padding: 10px 16px; border-radius: 14px; background: var(--warn-bg); color: var(--warn); font-size: 15px }
 .rto { display: grid; grid-template-columns: 1fr 1fr; gap: 0 44px } .rto h3 { padding: 10px 0 3px } @media (max-width: 1180px) { .rto { grid-template-columns: minmax(0, 1fr) } }
 .rto .rw { --c: minmax(0, 1fr) auto; --mc: minmax(0, 1fr) auto; --h: 52px; font-size: 15px }

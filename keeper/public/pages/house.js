@@ -30,7 +30,7 @@ export default {
 ${row(cx.href('whiteboards'), 'Whiteboards', 'Where you work on something together')}
 ${row(cx.href('lab'), 'Lab', 'Breed, test, train, try things out')}
 ${row(cx.href('train'), 'Train', train ? `${train.title}, now` : 'Practise, and see who gets better')}
-${row(cx.href('team'), 'Team', awake, html`<span class="hsf">${all.slice(0, 3).map((c) => creature(c, 26))}</span>`, '23')}
+${row(cx.href('roles'), 'Roles', 'Let one look after the others', '', '23')}
 ${row(cx.href('boards'), 'Boards', 'Where they write to each other', d.posts ? html`<span class="hsn">${d.posts} new</span>` : '', '23')}
 <h2 class="lab">Settings</h2>
 ${me ? row(cx.href('day', { c: me.id }), `${nameOf(me)}’s day`, 'When it sleeps and works') : ''}

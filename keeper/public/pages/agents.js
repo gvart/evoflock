@@ -1,127 +1,149 @@
-// Agents: the crowd, one sentence, and what needs you. All else about one of them is on a card that a press opens.
-import { get, of } from '../lib/api.js'
+// Agents: everyone who lives here on one page, as a list, a crowd, their bodies or their days; and the lives that are over
+// (#/agents, #/agents/crowd, /bodies, /days, /ended). A press opens a card with all else about one of them.
+import { get, of, patch } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
-import { byId, house, living, nameOf, reachWords, stateOf } from '../lib/house.js'
-import { hereNow, sky } from '../lib/parts.js'
-import { icon, isPhone } from '../lib/ui.js'
+import { house, living, nameOf, stateOf } from '../lib/house.js'
+import { bar, empty, hereNow, sky } from '../lib/parts.js'
+import { dialog, did, icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { card, mendPlace, moodOf, open, shut, tiesOf } from './agents-card.js'
+import { foundBy, lookFor, stopLooking } from './agents-find.js'
+import { dayPaint, dayStrip, dayWords, kindOf, slotsOf } from './day-paint.js'
 import { heap } from './everyone-heap.js'
-import { answerButtons, many, needsHead, rowsOf, unseenLine } from './home-needs.js'
+import { bodyOf } from './evolution.js'
+import { groupBox } from './group-box.js'
+import { many, rowsOf } from './home-needs.js'
+import { lifeRow, moreOf } from './lives.js'
+import { listed, quiet, waiting, worksOf } from './team-parts.js'
 
-const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
-const LINE = { well: 'Gets on with', angry: 'Is angry with', silent: 'Doesn’t talk with' }
-/** The ties as the crowd needs them: ids as text, and who of the two owes an answer. */
-const tiesOf = (cx) => (cx.data?.ties?.ties ?? []).map((t) => ({ a: String(t.a), b: String(t.b), line: t.line, talking: t.talking, silentA: t.ofA?.silentSince != null, silentB: t.ofB?.silentSince != null }))
-const rowOf = (id) => rowsOf(house.needs).find((r) => String(r.id) === String(id) && r.spent) ?? null
-const moodOf = (cx, id) => cx.data?.ties?.creatures?.find((c) => String(c.id) === String(id))?.mood ?? null
+const VIEWS = [['list', 'List', 'M4 5h12M4 10h12M4 15h12'], ['crowd', 'Crowd', 'people'], ['bodies', 'Bodies', 'star'], ['days', 'Days', 'day']]
+const viewOf = (cx) => (['crowd', 'bodies', 'days', 'ended'].includes(cx.sub[0]) ? cx.sub[0] : 'list')
+const to = (cx, v) => cx.href('agents', v === 'list' ? {} : { sub: v })
+const same = (a, b) => String(a) === String(b)
+const all = () => house.creatures.filter((c) => c.alive || c.birth)
+const needing = () => new Map(rowsOf(house.needs).filter((r) => r.spent).map((r, i) => [String(r.id), { ...r, at: i }]))
 
-function open(cx, id, spot, from) {
-  const phone = isPhone(), w = 340
-  const place = phone || !spot ? '' : `left:${Math.round(Math.max(16, Math.min(spot.w - w - 16, spot.x + spot.r + w + 30 > spot.w ? spot.x - spot.r - w - 14 : spot.x + spot.r + 14)))}px;top:${Math.round(Math.max(112, Math.min(cx.el.clientHeight - 400, spot.y + cx.el.clientHeight - spot.h - 160)))}px`
-  cx.state.from = from ?? null
-  cx.set({ card: String(id), place, said: '', now: null })
-  void quiet(of(id).get('/now', cx.signal)).then((now) => { if (cx.state.card === String(id)) cx.set({ now }) }, () => {})
-  if (from) cx.el.querySelector('.ewc')?.focus({ preventScroll: true })
-}
-function shut(cx) {
-  if (!cx.state.card) return
-  const from = cx.state.from, had = cx.el.querySelector('.ewc')?.contains(document.activeElement)
-  cx.set({ card: null, from: null })
-  if (had) (from?.isConnected ? from : cx.el.querySelector('#ewq'))?.focus({ preventScroll: true })
-}
-
-function card(cx) {
-  const c = byId(cx.state.card)
-  if (!c) return ''
-  const s = stateOf(c, cx.state.now), name = nameOf(c), row = rowOf(c.id), mood = moodOf(cx, c.id), tie = tiesOf(cx).find((t) => t.line && (t.a === String(c.id) || t.b === String(c.id))), other = tie && byId(tie.a === String(c.id) ? tie.b : tie.a)
-  const now = cx.state.now, goal = now?.goals?.find((g) => g.status === 'active'), here = hereNow(c, s)
-  return html`<section class="ewc" key=${`card${c.id}`} tabindex="-1" aria-label=${name} style=${cx.state.place || null}>
-<button type="button" class="ewx" aria-label="Close" onclick=${() => shut(cx)}>${icon('close', 18)}</button>
-<h2>${name}</h2><p class="ews">${here[0].toUpperCase()}${here.slice(1)}. ${mood ? `Feels ${mood.word}${mood.cause ? `: ${mood.cause}` : ''}. ` : ''}${other ? `${LINE[tie.line]} ${nameOf(other)}.` : ''}</p>
-${reachWords(c) ? html`<p class="ews">${reachWords(c)}</p>` : ''}${foundFor(cx, c.id)?.why.length ? html`<div class="ewz"><h3>Why it is found</h3>${foundFor(cx, c.id).why.map((w) => html`<p>${w.text}</p>`)}</div>` : ''}
-<p class="ewd" role="status">${cx.state.said}</p>
-${row ? row.items.map((it, i) => html`<div class="ewn" key=${it.key}><p class=${it.tone}>${it.text}</p>${it.why ? html`<p class="sm">Why: ${it.why}</p>` : ''}<div class="ewb">${answerButtons(cx, it, { pri: !i, done: (words) => cx.set({ said: words }) })}</div></div>`) : goal ? html`<p class="eww">Works on: ${goal.text}</p>` : ''}
-<div class="ewg"><a class=${`btn${row ? '' : ' pri'}`} href=${cx.href('jobs', { sub: ['new', c.id] })}>Give ${name} a job</a><a class="btn" href=${cx.href('home', { c: c.id })}>Look in</a><button type="button" class="btn" onclick=${() => cx.talkTo({ creature: c.id })}>Write</button></div></section>`
+// ---- which of them
+const WHICH = [['all', 'All', () => true], ['up', 'Awake', (c) => c.awake], ['need', 'Need you', (c, needs) => needs.has(String(c.id))]]
+const groupsOf = (cx) => cx.data?.groups ?? []
+const isIn = (g, c) => g.members.some((m) => same(m.id, c.id))
+/** Those that are shown now, and what was found about them when something is looked for. */
+function chosen(cx, needs) {
+  const s = cx.state, q = (s.find ?? '').trim().toLowerCase(), which = WHICH.find(([k]) => k === s.which) ?? WHICH[0], g = groupsOf(cx).find((x) => x.id === s.group)
+  const by = new Map(q ? all().map((c) => [c.id, foundBy(cx, c, q, needs.get(String(c.id)))]) : [])
+  const urgent = (c) => needs.get(String(c.id))?.at ?? 1e6
+  const list = all().filter((c) => which[2](c, needs) && (s.group === 'none' ? !groupsOf(cx).some((x) => isIn(x, c)) : !g || isIn(g, c)) && (!q || by.get(c.id)))
+  return { q, by, list: list.sort((a, b) => (q ? by.get(a.id).at - by.get(b.id).at : 0) || urgent(a) - urgent(b)) }
 }
 
-/** Who is good at what is looked for, as the server says it: the best first, each with what speaks for it. */
-const foundFor = (cx, id) => { const k = cx.state.skills; return k && k.q === (cx.state.find ?? '').trim() ? k.found.find((f) => String(f.id) === String(id)) : null }
-let asking = null
-function lookFor(cx, v) {
-  const q = v.trim()
-  clearTimeout(asking)
-  if (q.length < 2 || cx.state.skills?.q === q) return
-  // a moment after the last letter
-  asking = setTimeout(async () => {
-    let r
-    // 400: only words like "who is the best" so far
-    try { r = await get(`/skills?q=${encodeURIComponent(q.slice(0, 200))}`, cx.signal) } catch (err) { if (err.status === 401 || err.name === 'AbortError') return; r = { found: [], unread: [], failed: err.status !== 400 } }
-    if ((cx.state.find ?? '').trim() === q) cx.set({ skills: { q, ...r } })
-  }, 350)
+function top(cx, view, needs) {
+  const l = all(), up = l.filter((c) => c.awake).length, n = house.needs?.count ?? 0, over = house.creatures.length - l.length, s = cx.state
+  const which = (k) => { cx.state.which = k; if (view === 'ended') cx.go('agents'); else cx.set({ card: null }) }
+  return html`<header class="agh"><div><h1>Agents</h1><p>${l.length === 1 ? 'One lives here.' : `${l.length} live here.`} ${up === 0 ? 'All rest' : `${up} ${up === 1 ? 'is' : 'are'} awake`}${n ? html`, <a href=${cx.href('inbox')}>${n === 1 ? 'one needs you' : `${n} need you`}</a>` : ''}.</p></div><div class="tg">${living().length > 1 ? html`<a class="btn" href=${cx.href('mix')}>${icon('mix')}Breed two</a>` : ''}<a class="btn pri" href=${cx.href('birth')}>${icon('plus')}New agent</a></div></header>
+<div class="agt"><label class="vh" for="ewq">Find one</label><input id="ewq" class="fd" type="search" autocomplete="off" placeholder="Name, skill or work" value=${s.find ?? ''} oninput=${(_e, i) => find(cx, i.value)}>
+<div class="sg" role="group" aria-label="Which ones">${WHICH.map(([k, t, is]) => html`<button type="button" class="ch" aria-pressed=${String(view !== 'ended' && (s.which ?? 'all') === k)} onclick=${() => which(k)}>${t} ${l.filter((c) => is(c, needs)).length}</button>`)}${over ? html`<a class="ch" href=${to(cx, 'ended')} aria-current=${view === 'ended' ? 'page' : null}>Ended ${over}</a>` : ''}</div>
+${isPhone() ? pick({ value: view, label: 'Show as', options: [...VIEWS.map(([value, label]) => ({ value, label })), ...(view === 'ended' ? [{ value: 'ended', label: 'Ended' }] : [])], onchange: (v) => cx.go('agents', v === 'list' ? {} : { sub: v }) }) : html`<nav class="sg agv" aria-label="Show as">${VIEWS.map(([k, t, pic]) => html`<a class="ch" href=${to(cx, k)} aria-current=${view === k ? 'page' : null}>${icon(pic, 18)}<span>${t}</span></a>`)}</nav>`}</div>`
 }
-/** Its place among those that were found, and why; null when it was not. By name first, then by skill, then by what it did last or needs. */
-function foundBy(cx, c, q, n) {
-  const at = cx.state.skills?.found.findIndex((f) => String(f.id) === String(c.id)) ?? -1, good = foundFor(cx, c.id), why = good?.why[0]?.text
-  if (nameOf(c).toLowerCase().includes(q)) return { at: -1, why }
-  if (good) return { at, why }
-  return (c.lastTitle ?? '').toLowerCase().includes(q) || n?.items.some((i) => i.text.toLowerCase().includes(q)) ? { at: 1e6 } : null
-}
-/** What is done with all that are ticked. */
-function together(cx, all) {
-  const on = all.filter((c) => cx.state.ticks?.has(c.id)), up = on.filter((c) => c.paused), down = on.filter((c) => !c.paused), rest = down.filter((c) => !c.awake)
-  if (!on.length) return ''
-  const act = async (l, step, words) => { if (cx.state.busy) return; cx.set({ busy: true }); const r = await many(l.map((c) => ({ creature: c.id, ...step })), words); if (r?.good.length) cx.state.ticks.clear(); cx.set({ busy: false }) }
-  const b = (l, text, step, words) => (l.length ? html`<button type="button" class="btn" ?disabled=${!!cx.state.busy} onclick=${() => act(l, step, words)}>${text}${l.length === on.length ? '' : ` ${l.length}`}</button>` : '')
-  return html`<div class="ewa" role="group" aria-label="All that are ticked"><b role="status">${on.length} ticked</b>${b(down, 'Pause', { do: 'pause' }, 'Paused')}${b(up, 'End the pause of', { do: 'resume' }, 'Off pause')}${b(rest, 'Wake', { do: 'wake-now' }, 'Waking up')}<a class="btn" href=${cx.href('daymany', { sub: on.map((c) => c.id).join() })}>Plan their day</a><button type="button" class="tx" onclick=${() => { cx.state.ticks.clear(); cx.draw() }}>Untick</button></div>`
-}
-const SHOW = [['all', 'Everyone', () => true], ['up', 'Awake', (c) => c.awake], ['zz', 'Asleep', (c) => !c.awake]]
-function list(cx, all) {
-  const s = cx.state, q = (s.find ?? '').trim().toLowerCase(), show = SHOW.find(([k]) => k === s.show) ?? SHOW[0], needs = new Map(rowsOf(house.needs).filter((r) => r.spent).map((r, i) => [String(r.id), { ...r, at: i }]))
-  const by = new Map(q ? all.map((c) => [c.id, foundBy(cx, c, q, needs.get(String(c.id)))]) : []), ticks = (s.ticks ??= new Set())
-  const k = q && s.skills?.q === (s.find ?? '').trim() ? s.skills : null, waits = q.length > 1 && !k, away = k?.unread ?? []
-  const hit = all.filter((c) => show[2](c) && (!q || by.get(c.id))).sort((a, b) => (q ? by.get(a.id).at - by.get(b.id).at : 0) || (needs.get(String(a.id))?.at ?? 1e6) - (needs.get(String(b.id))?.at ?? 1e6))
-  return html`<div class="ewl"><div class="ewt"><div class="sg" role="group" aria-label="Who">${SHOW.map(([k, t, is]) => html`<button type="button" class="ch" aria-pressed=${String(show[0] === k)} onclick=${() => cx.set({ show: k })}>${t} ${all.filter(is).length}</button>`)}</div><div class="tg"><a class="tx" href=${cx.href('team')}>Team</a><a class="tx" href=${cx.href('evolution')}>Bodies</a><a class="tx" href=${cx.href('daymany')}>Plan days</a><a class="tx" href=${cx.href('roles')}>Roles</a><a class="tx" href=${cx.href('birth')}>Wake one more</a></div></div>
-<p class="sm ewf" role="status">${!q ? '' : waits ? 'Looking at what they can do.' : k?.failed ? 'What they can do can’t be looked at just now.' : `${k?.found.length ? 'Best first, by their jobs, tests and what they know.' : ''}${away.length ? ` ${away.map((x) => x.name ?? 'One').join(', ')} could not be looked at: ${away.length > 1 ? 'their computers don’t' : 'its computer doesn’t'} say what ${away.length > 1 ? 'they know' : 'it knows'}.` : ''}`}</p>
-${hit.map((c) => { const n = needs.get(String(c.id)); return html`<div class="ewq" key=${c.id}><label class="ewx1"><input type="checkbox" aria-label=${`Tick ${nameOf(c)}`} ?checked=${ticks.has(c.id)} onchange=${(_e, i) => { if (i.checked) ticks.add(c.id); else ticks.delete(c.id); cx.draw() }}></label><button type="button" class=${`rw ewr${by.get(c.id)?.why ? ' why' : ''}`} data-cx="creature" data-id=${c.id} aria-pressed=${String(s.card === String(c.id))} onclick=${(e, b) => open(cx, c.id, null, b)}><span class="ewi">${creature(c, 30)}<b class="el">${nameOf(c)}</b></span><span class="sm ewh">${hereNow(c, stateOf(c))}</span><span class="el ewo">${by.get(c.id)?.why ?? (n ? html`<b>Needs you.</b> ${n.items[0].text}` : c.lastTitle ?? '')}</span></button></div>` })}
-${hit.length || waits ? '' : html`<p class="ewp">${q ? 'Nobody has that name, did that lately or is good at it.' : 'Nobody just now.'}</p>`}${together(cx, all)}</div>`
-}
-
-const nobody = (cx) => html`${sky(isPhone() ? 300 : Math.round(Math.max(260, innerHeight * 0.5)), html`<svg class="ewy" viewBox="0 0 200 180" aria-hidden="true"><path d="M100 6c54 0 92 38 92 86s-34 82-92 82S8 140 8 92 46 6 100 6z"></path></svg>`, 'Nobody is here yet')}<div class="mainx ew0"><h1>Nobody lives here yet</h1><p class="sf">Here your agents work, alone or as a team, and you breed better ones from the best of them. Each has a life of its own.</p><div class="tg"><a class="btn pri" href=${cx.href('birth')}>Wake the first one</a><a class="btn" href=${cx.href('models')}>Connect an AI first</a></div></div>`
-
 function find(cx, v) {
-  const q = v.trim().toLowerCase(), hit = q && (living().find((c) => nameOf(c).toLowerCase().startsWith(q)) ?? living().find((c) => nameOf(c).toLowerCase().includes(q)))
   cx.state.find = v
   lookFor(cx, v)
-  if (hit && cx.sub[0] !== 'list') { if (cx.state.card !== String(hit.id)) open(cx, hit.id, cx.state.heap?.spot(hit.id)); else cx.draw() } else cx.set({ card: null })
-  cx.set({ lost: !!q && !hit })
+  if (viewOf(cx) === 'ended') cx.go('agents'); else cx.set({ card: null })
 }
+
+/** The groups: beside the list, or as one field on a phone. */
+function groups(cx) {
+  const l = groupsOf(cx), s = cx.state, here = all(), none = here.filter((c) => !l.some((g) => isIn(g, c))).length, g = l.find((x) => x.id === s.group)
+  if (!l.length && here.length < 6) return ''
+  const items = [['', 'All', here.length], ...l.map((x) => [x.id, x.name, here.filter((c) => isIn(x, c)).length]), ...(l.length && none ? [['none', 'In no group', none]] : [])]
+  const set = (id) => cx.set({ group: id || null, card: null }), change = g ? html`<button type="button" class="tx" onclick=${() => groupBox(cx, g)}>Change this group</button>` : '', add = html`<button type="button" class="tx" onclick=${() => groupBox(cx, null)}>${icon('plus', 18)}New group</button>`
+  if (isPhone()) return html`<div class="agg">${l.length ? pick({ value: s.group ?? '', label: 'Group', options: items.map(([value, name, n]) => ({ value, label: `${name} ${n}` })), onchange: set }) : ''}${change || add}</div>`
+  return html`<div class="agg" role="group" aria-label="Groups">${items.map(([id, name, n]) => html`<button type="button" key=${`g${id}`} class="agi" aria-pressed=${String((s.group ?? '') === id)} onclick=${() => set(id)}><span class="el">${name}</span><span class="sm">${n}</span></button>`)}${change}${add}</div>`
+}
+
+// ---- the list
+function row(cx, c, needs, why) {
+  const s = cx.state, now = cx.data.works.get(c.id), goal = now?.goals?.find((g) => g.status === 'active'), need = needs.get(String(c.id))?.items[0], state = stateOf(c), day = now?.day, slots = day && slotsOf(day.parts), planned = slots?.some((x) => kindOf(x) !== 'anything')
+  const work = why ?? goal?.text ?? c.lastTitle ?? ''
+  return html`<div class=${`agr${why ? ' why' : ''}`} key=${c.id} data-cx="creature" data-id=${c.id}><label class="agk"><input type="checkbox" aria-label=${`Tick ${nameOf(c)}`} ?checked=${s.ticks.has(c.id)} onchange=${(_e, i) => { if (i.checked) s.ticks.add(c.id); else s.ticks.delete(c.id); cx.draw() }}></label>
+<button type="button" class="ewr" aria-pressed=${String(same(s.card, c.id))} onclick=${(_e, b) => open(cx, c.id, null, b)}>${creature(c, 38, { awake: state.is === 'awake' })}<span class="agn"><b class="el">${nameOf(c)}</b><span class="sm el">${hereNow(c, state)}</span></span><span class="agw"><span class=${why ? '' : 'el'}>${work}</span>${goal?.progress?.total && !why ? bar(goal.progress.done / goal.progress.total, `${goal.progress.done} of ${goal.progress.total} steps done`) : ''}</span><span class="agq">${need ? html`${icon(need.tone === 'acc' ? 'talk' : 'ask', 18)}<span class="el"><span class="vh">Needs you. </span>${need.text}</span>` : ''}</span><span class="dk agd">${!day ? '' : day.onCall ? html`<span class="sm">On call</span>` : planned ? html`${dayStrip(slots)}<span class="vh">Its day: ${dayWords(slots)}</span>` : ''}</span></button></div>`
+}
+const kept = () => { try { return new Set(JSON.parse(localStorage.getItem('agents-shut') ?? '[]')) } catch { return new Set() } }
+function list(cx, needs, { q, by, list: hit }) {
+  const s = cx.state, gs = groupsOf(cx), k = q && s.skills?.q === (s.find ?? '').trim() ? s.skills : null, waits = q.length > 1 && !k, away = k?.unread ?? []
+  const says = !q ? '' : waits ? 'Looking at what they can do.' : k?.failed ? 'What they can do can’t be looked at just now.' : `${k?.found.length ? 'Best first, by their jobs, tests and what they know.' : ''}${away.length ? ` ${listed(away.map((x) => x.name ?? 'One'))} could not be looked at: ${away.length > 1 ? 'their computers don’t' : 'its computer doesn’t'} say what ${away.length > 1 ? 'they know' : 'it knows'}.` : ''}`
+  const one = (c) => row(cx, c, needs, by.get(c.id)?.why)
+  s.shut ??= kept()
+  const flip = (id) => { if (s.shut.has(id)) s.shut.delete(id); else s.shut.add(id); try { localStorage.setItem('agents-shut', JSON.stringify([...s.shut])) } catch { /* private window */ } cx.draw() }
+  const part = (id, name, l) => { const shut = s.shut.has(id), n = l.filter((c) => needs.has(String(c.id))).length; return l.length ? html`<section key=${`p${id}`}><h2><button type="button" class="ags" aria-expanded=${String(!shut)} onclick=${() => flip(id)}>${icon(shut ? 'next' : 'M5 8l5 5 5-5', 16)}${name} <span class="sm">${l.length}</span>${shut && n ? html`<span class="agu">${n === 1 ? 'one needs you' : `${n} need you`}</span>` : ''}</button></h2>${shut ? '' : l.map(one)}</section>` : '' }
+  // one who is in two groups stands in the first
+  const left = new Set(hit), take = (g) => { const l = hit.filter((c) => left.has(c) && isIn(g, c)); for (const c of l) left.delete(c); return l }
+  const body = q || s.group || !gs.length ? hit.map(one) : [...gs.map((g) => part(g.id, g.name, take(g))), part('none', 'In no group', [...left])]
+  return html`<p class="sm agf" role="status">${says}</p>${body}${hit.length || waits ? '' : html`<p class="ewp">${q ? 'Nobody has that name, did that lately or is good at it.' : 'Nobody just now.'}</p>`}${together(cx)}`
+}
+/** What is done with all that are ticked. */
+function together(cx) {
+  const s = cx.state, on = living().filter((c) => s.ticks.has(c.id)), up = on.filter((c) => c.paused), down = on.filter((c) => !c.paused), rest = down.filter((c) => !c.awake)
+  if (!on.length) return ''
+  const act = async (l, step, words) => { if (s.busy) return; cx.set({ busy: true }); const r = await many(l.map((c) => ({ creature: c.id, ...step })), words); if (r?.good.length) s.ticks.clear(); cx.set({ busy: false }) }
+  const b = (l, text, step, words) => (l.length ? html`<button type="button" class="btn" ?disabled=${!!s.busy} onclick=${() => act(l, step, words)}>${text}${l.length === on.length ? '' : ` ${l.length}`}</button>` : '')
+  return html`<div class="ewa" role="group" aria-label="All that are ticked"><b role="status">${on.length} ticked</b>${on.length === 1 ? html`<a class="btn" href=${cx.href('jobs', { sub: ['new', on[0].id] })}>Give a job</a>` : ''}<a class="btn" href=${cx.href('daymany', { sub: on.map((c) => c.id).join() })}>Plan their day</a>${on.some((c) => !c.host) ? html`<button type="button" class="btn" onclick=${() => toGroup(cx, on.filter((c) => !c.host))}>Put in a group</button>` : ''}${b(down, 'Pause', { do: 'pause' }, 'Paused')}${b(up, 'End the pause of', { do: 'resume' }, 'Off pause')}${b(rest, 'Wake', { do: 'wake-now' }, 'Waking up')}<button type="button" class="tx" onclick=${() => { s.ticks.clear(); cx.draw() }}>Untick</button></div>`
+}
+async function toGroup(cx, on) {
+  const l = groupsOf(cx), first = on.map((c) => ({ id: c.id }))
+  const g = l.length ? await dialog({ label: 'Put in a group', view: (close) => html`<h2 class="dlh">Into which group?</h2><div class="agp">${l.map((x) => html`<button type="button" class="btn" onclick=${() => close(x)}>${x.name}</button>`)}<button type="button" class="btn" onclick=${() => close('new')}>${icon('plus', 18)}New group</button></div><div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button></div>` }) : 'new'
+  if (!g) return
+  const ok = g === 'new' ? await groupBox(cx, null, first) : await did(() => patch(`/groups/${g.id}`, { members: [...new Set([...g.members.map((m) => m.id), ...first.map((m) => m.id)])] }), `They are in ${g.name} now.`)
+  if (ok) { cx.state.ticks.clear(); await cx.reload() }
+}
+
+// ---- the other ways to see them
+const crowd = (cx) => html`<div class="agc">${sky(0, '', 'The night they live in')}<canvas class="ewk" key="heap" role="img" data-cx="creature" aria-label=${`All ${living().length} of them in one crowd. The list shows the same as text.`}></canvas>${cx.state.card ? card(cx) : ''}</div>`
+const bodies = (cx, l) => html`<div class="tg agl"><span class="sm">They grow into what they do.</span><a class="tx" href=${cx.href('evolution', { sub: 'rules' })}>How it decides</a></div>${l.length ? html`<div class="evs">${l.map((c) => bodyOf(cx, c, cx.data.bodies))}</div>` : html`<p class="ewp">Nobody just now.</p>`}`
+function days(cx, l) {
+  const read = l.filter((c) => cx.data.settings.get(c.id)), lost = l.filter((c) => c.alive && !cx.data.settings.get(c.id))
+  const items = read.map((c) => ({ c, settings: cx.data.settings.get(c.id).settings, zone: cx.data.settings.get(c.id).timeZone, lock: cx.data.works.get(c.id)?.lock ?? null }))
+  return html`<div class="tg agl"><span class="sm">Draw over the hours, or put one on call. It counts from their next wake.</span>${items.length > 1 ? html`<a class="tx" href=${cx.href('daymany')}>Give one day to many</a>` : ''}</div>
+${items.length ? dayPaint(cx, items) : empty('No days to plan', lost.length ? 'What their hours are for can’t be read now.' : 'Nobody just now.')}${lost.length && items.length ? html`<p class="sm">${`The day of ${listed(lost.map(nameOf))} can’t be read now.`}</p>` : ''}`
+}
+const ended = (cx) => { const l = cx.data.people.filter((p) => p.died).sort((a, b) => b.died - a.died); return html`<p class="sm agf">A life that has ended can still be looked at, and it can begin again in someone new.</p>${l.length ? l.map((p) => lifeRow(cx, p)) : html`<p class="ewp">No life has ended yet.</p>`}` }
+
+const nobody = (cx) => html`${sky(isPhone() ? 300 : Math.round(Math.max(260, innerHeight * 0.5)), html`<svg class="ewy" viewBox="0 0 200 180" aria-hidden="true"><path d="M100 6c54 0 92 38 92 86s-34 82-92 82S8 140 8 92 46 6 100 6z"></path></svg>`, 'Nobody is here yet')}<div class="mainx ew0"><h1>Nobody lives here yet</h1><p class="sf">Here your agents work, alone or as a team, and you breed better ones from the best of them. Each has a life of its own.</p><div class="tg"><a class="btn pri" href=${cx.href('birth')}>Wake the first one</a><a class="btn" href=${cx.href('models')}>Connect an AI first</a></div>${house.creatures.length ? html`<a class="tx" href=${cx.href('lives')}>Look back at the lives that are over</a>` : ''}</div>`
 
 export default {
   css: true, every: 15_000,
-  async load(cx) { return { ties: await quiet(get('/chat/ties', cx.signal)) } },
+  async load(cx) {
+    const view = viewOf(cx), l = living(), g = (path) => quiet(get(path, cx.signal)), was = cx.data ?? {}
+    const [ties, works, roles, more] = await Promise.all([g('/chat/ties'), worksOf(l, cx.signal), g('/roles'),
+      view === 'bodies' ? get('/society/evolution', cx.signal) : view === 'days' ? Promise.all(l.map(async (c) => [c.id, await quiet(of(c.id).get('/settings', cx.signal))])) : view === 'ended' ? get('/family', cx.signal) : null])
+    const d = { view, ties, works, groups: roles?.groups ?? was.groups ?? [], lives: was.lives }
+    if (view === 'bodies') d.bodies = { rules: more.rules, by: new Map(more.creatures.map((x) => [String(x.creatureId), x.evolution])), locks: new Map([...works].map(([id, x]) => [String(id), x.lock])) }
+    if (view === 'days') d.settings = new Map(more)
+    if (view === 'ended') { d.people = more.people; cx.data = d; void moreOf(cx, d.people.filter((p) => p.died)) }
+    return d
+  },
   view(cx) {
-    const all = living(), needs = house.needs, asList = cx.sub[0] === 'list', rest = needs ? needs.total - needs.creatures.length : 0, dark = unseenLine(needs)
-    if (!all.length) return nobody(cx)
-    const says = !needs ? '' : dark ? dark : needs.count ? (rest > 1 ? `The other ${rest} are fine.` : rest === 1 ? 'The other one is fine.' : '') : all.length === 1 ? `${nameOf(all[0])} is fine.` : `All ${needs.total} are fine.`
-    return html`<div class="ewy_">${sky(0, '', 'The night they live in')}
-<header class="ewh_"><div><h1>${needsHead(needs)}</h1><p>${!asList && cx.state.lost ? html`<span role="status">Nobody has that name. <a href=${cx.href('agents', { sub: 'list' })} onclick=${() => { cx.state.lost = false }}>Look for who is good at it</a></span>` : says}</p></div><div class="tg">${needs?.count ? html`<a class="btn pri" href=${cx.href('inbox')}>${needs.count === 1 ? 'Look at it' : 'Go through them'}</a>` : html`<a class="btn pri" href=${cx.href('jobs', { sub: 'new' })}>Give a job</a>`}<label class="vh" for="ewq">Find one</label><input id="ewq" class="fd" type="search" autocomplete="off" placeholder=${isPhone() ? 'Find' : 'Name or skill'} value=${cx.state.find ?? ''} oninput=${(e, i) => find(cx, i.value)}><a class="btn ewv" href=${cx.href('agents', asList ? {} : { sub: 'list' })}>${asList ? 'Picture' : 'List'}</a></div></header>
-${asList ? list(cx, all) : html`<canvas class="ewk" key="heap" role="img" data-cx="creature" aria-label=${`All ${all.length} of them in one crowd. The list shows the same as text.`}></canvas>`}${cx.state.card ? card(cx) : ''}</div>`
+    const s = cx.state, view = viewOf(cx), needs = needing()
+    if (!all().length && view !== 'ended') return nobody(cx)
+    s.ticks ??= new Set()
+    if (s.view !== view) { s.view = view; s.card = null }
+    const head = top(cx, view, needs), ready = cx.data?.view === view
+    if (view === 'crowd') return html`<div class="ag wide">${head}${crowd(cx)}</div>`
+    const now = chosen(cx, needs), body = !ready ? waiting() : view === 'list' ? list(cx, needs, now) : view === 'bodies' ? bodies(cx, now.list) : view === 'days' ? days(cx, now.list) : ended(cx)
+    return html`<div class="ag">${head}<div class=${`agb${s.card ? ' s' : ''}`}>${view === 'ended' ? '' : groups(cx)}<div class="agm">${body}</div>${s.card ? card(cx) : ''}</div></div>`
   },
-  turn(cx) { cx.state.card = null },
   drawn(cx) {
-    if (!cx.state.esc) {
-      // the card opens beside the picture without taking the focus, so Escape closes it from anywhere on the page
-      cx.state.esc = (e) => { if (e.key === 'Escape' && cx.state.card && !e.defaultPrevented && (e.target === document.body || cx.el.contains(e.target))) shut(cx) }
-      document.addEventListener('keydown', cx.state.esc)
+    const s = cx.state
+    if (!s.esc) {
+      // the card opens beside the others without taking the focus, so Escape closes it from anywhere on the page
+      s.esc = (e) => { if (e.key === 'Escape' && s.card && !e.defaultPrevented && (e.target === document.body || cx.el.contains(e.target))) shut(cx) }
+      document.addEventListener('keydown', s.esc)
     }
-    // a card with much on it moves up as far as it has to
-    const box = cx.el.querySelector('.ewc[style*="top"]'), low = box && box.parentElement.clientHeight - box.offsetHeight - 24
-    if (box && box.offsetTop > low) box.style.top = `${Math.max(16, low)}px`
+    mendPlace(cx)
     const at = cx.el.querySelector('.ewk')
-    if (cx.state.canvas !== at) { cx.state.heap?.stop(); cx.state.canvas = at; cx.state.heap = at && heap(at, { press: (id, spot) => open(cx, id, spot), away: () => shut(cx) }) }
+    if (s.canvas !== at) { s.heap?.stop(); s.canvas = at; s.heap = at && heap(at, { press: (id, spot) => open(cx, id, spot), away: () => shut(cx) }) }
     if (!at) return
-    const marks = new Map(rowsOf(house.needs).filter((r) => r.spent).map((r) => [String(r.id), r.items[0]]))
-    cx.state.heap.feed({ creatures: living().map((c) => ({ ...c, feels: moodOf(cx, c.id) })), nameOf, marks, ties: tiesOf(cx), chosen: cx.state.card, find: cx.state.find ?? '', low: isPhone() ? 20 : 78 })
+    const marks = new Map([...needing()].map(([id, r]) => [id, r.items[0]])), hit = new Set(chosen(cx, needing()).list.map((c) => c.id))
+    s.heap.feed({ creatures: living().map((c) => ({ ...c, feels: moodOf(cx, c.id) })), nameOf, marks, ties: tiesOf(cx), chosen: s.card, find: hit.size === 1 ? nameOf(living().find((c) => hit.has(c.id)) ?? {}) : s.find ?? '', low: isPhone() ? 20 : 78 })
   },
-  leave(cx) { clearTimeout(asking); document.removeEventListener('keydown', cx.state.esc); cx.state.esc = null; cx.state.heap?.stop(); cx.state.heap = cx.state.canvas = null },
+  leave(cx) { stopLooking(); document.removeEventListener('keydown', cx.state.esc); cx.state.esc = null; cx.state.heap?.stop(); cx.state.heap = cx.state.canvas = null },
 }
