@@ -37,10 +37,12 @@ export type Saved = Prefs & {
   pausedByClose: boolean
   /** the newer version that was told about: once is enough */
   toldVersion: string | null
+  /** since the app is dark at first: files from before hold 'system' although nobody chose it */
+  darkFirst: boolean
 }
 export const DEFAULTS: Saved = {
-  startWithComputer: false, onClose: 'live', onNap: 'wait', edge: true, tellWrote: true, tellNeeds: true, tellAsks: true, tellDone: true, tellDrew: false, key: 'Alt+Space', theme: 'system', lookForUpdates: true,
-  origin: null, bounds: null, away: [], pausedHere: [], pausedByClose: false, toldVersion: null,
+  startWithComputer: false, onClose: 'live', onNap: 'wait', edge: true, tellWrote: true, tellNeeds: true, tellAsks: true, tellDone: true, tellDrew: false, key: 'Alt+Space', theme: 'dark', lookForUpdates: true,
+  origin: null, bounds: null, away: [], pausedHere: [], pausedByClose: false, toldVersion: null, darkFirst: true,
 }
 
 const MODIFIERS = ['Control', 'Alt', 'Shift', 'Super', 'Command']
@@ -62,7 +64,7 @@ const VALID: { [K in keyof Saved]: (v: unknown) => boolean } = {
   ...PREFS,
   origin: (v) => { try { return v === null || (typeof v === 'string' && originFrom(v) === v) } catch { return false } },
   bounds: (v) => v === null || (typeof v === 'object' && v !== null && ['x', 'y', 'width', 'height'].every((k) => Number.isInteger((v as Record<string, unknown>)[k]))),
-  away: strings, pausedHere: strings, pausedByClose: bool, toldVersion: (v) => v === null || typeof v === 'string',
+  away: strings, pausedHere: strings, pausedByClose: bool, toldVersion: (v) => v === null || typeof v === 'string', darkFirst: bool,
 }
 
 /** Only known choices with a value they can have; throws for anything else. */
@@ -79,6 +81,7 @@ export class Settings {
     this.file = file
     let raw: Record<string, unknown> = {}
     try { const v: unknown = JSON.parse(readFileSync(file, 'utf8')); if (typeof v === 'object' && v !== null) raw = v as Record<string, unknown> } catch { /* the first start, or a broken file: the defaults */ }
+    if (raw.theme === 'system' && raw.darkFirst !== true) delete raw.theme
     const good = Object.entries(VALID).filter(([k, ok]) => k in raw && ok(raw[k])).map(([k]) => [k, raw[k]])
     this.value = { ...DEFAULTS, ...Object.fromEntries(good) }
   }

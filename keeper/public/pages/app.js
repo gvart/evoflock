@@ -29,7 +29,7 @@ export default {
   view(cx) {
     const s = SIZES.find((x) => x.id === size()), phone = isPhone()
     return frame(cx, { title: phone ? 'Settings' : 'This app', line: phone ? '' : 'How it looks and behaves here.', body: html`${phone ? settingsList(cx, 'app') : ''}<div class="asg">
-${desktopFirst(cx)}<section><h2 class="h2">Look</h2><div class="asr"><span><b>Light or dark</b><span class="sm">Only on this device.</span></span>${pick({ label: 'Light or dark', value: theme(), options: [{ value: 'system', label: 'Like the computer' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }], onchange: (t) => { setTheme(t); themeToo(cx, t) } })}</div>
+${desktopFirst(cx)}<section><h2 class="h2">Look</h2><div class="asr"><span><b>Light or dark</b><span class="sm">Only on this device.</span></span>${pick({ label: 'Light or dark', value: theme() === 'system' ? cx.state.desk?.prefs.theme ?? 'system' : theme(), options: [{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Like the computer' }], onchange: (t) => { setTheme(t); themeToo(cx, t) } })}</div>
 <div class="asr"><span><b>Size: ${s.name.toLowerCase()}</b><span class="sm">How much of the app you see, on every device.</span></span><a class="tx" href=${cx.href('size')} aria-label="Change the size">Change</a></div></section>
 ${password(cx)}
 ${phone && !cx.state.desk ? '' : html`<section class="apk"><h2 class="h2">Keys</h2>${desktopKey(cx)}${phone ? '' : keys.map(([k, what]) => html`<div class="asr"><span>${what}</span><kbd>${k}</kbd></div>`)}</section>`}
