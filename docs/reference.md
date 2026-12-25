@@ -160,7 +160,8 @@ else, which is the truth about it.
 
 What a mark does not say: that it will do the same again. A model can answer the same question in other words or choose
 another step, files in its home and what was said between you stay from one job to the next, and the internet changes by
-itself. `open` lists these. How often it comes to the same result is measured, with a test, not set. Nothing here asks a model
+itself. `open` lists these. A model on a server of your own can be asked with as little chance as it takes
+([Models](models.md)); the mark then differs and the lines say so, and it is still likely, not certain. How often it comes to the same result is measured, with a test, not set. Nothing here asks a model
 or costs anything.
 
 ## Experiments with copies

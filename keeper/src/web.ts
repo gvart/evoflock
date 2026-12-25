@@ -1377,7 +1377,8 @@ function makeSite(o: SiteOptions) {
     const r = await ask({ do: 'bounds-get' })
     // where nothing can be switched off, it has everything
     const reach = r.ok && r.bounds ? { internet: r.bounds.internet, commands: r.bounds.commands } : r.status === 409 && /switched off/.test(r.error ?? '') ? { internet: true, commands: true } : null
-    return steady(factsOf({ brain: o.brainPath, data: o.creatureData ?? join(o.brainPath, '..'), ...(o.backupDir ? { backups: o.backupDir } : {}), reach }), now())
+    const m = await ask({ do: 'creature-model-get' })
+    return steady(factsOf({ brain: o.brainPath, data: o.creatureData ?? join(o.brainPath, '..'), ...(o.backupDir ? { backups: o.backupDir } : {}), reach, calm: m.ok && m.mind?.model?.calm === true }), now())
   }
   function download(res: ServerResponse, id: number) {
     const l = lifeById(id)

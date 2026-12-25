@@ -634,3 +634,24 @@ test('lives.json that cannot be read: nobody loses a model', () => quietly(async
   await w.s.settleMinds(true)
   assert.equal(assignmentOf(w.models, 1), m.id)
 }))
+
+test('less chance: only for a model on a server of one’s own, and whoever asks which model a creature has is told', async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  const change = (id: string, set: object) => w.s.handle({ do: 'model-change', id, set })
+  assert.equal((await change(m.id, { calm: 'yes' })).ok, false)
+  assert.equal((await change(m.id, { calm: true })).model!.calm, true)
+  assert.equal(readModels(w.models)[0]!.calm, true)
+  // a new name leaves it as it is
+  assert.equal((await change(m.id, { name: 'Other' })).model!.calm, true)
+  await w.s.handle({ do: 'creature-model', creature: 1, model: m.id, limit: time() })
+  assert.equal((await w.s.handle({ do: 'creature-model-get', creature: 1 })).mind!.model!.calm, true)
+  assert.equal('calm' in (await change(m.id, { calm: false })).model!, false)
+  assert.equal('calm' in (await w.s.handle({ do: 'creature-model-get', creature: 1 })).mind!.model!, false)
+  // another maker sets it itself, and some refuse a call that names it
+  const no = await w.addPaid({ calm: true })
+  assert.deepEqual([no.ok, no.status, /server of your own/.test(no.error ?? '')], [false, 400, true])
+  const paid = (await w.addPaid()).model!
+  assert.equal((await change(paid.id, { calm: true })).ok, false)
+  assert.equal('calm' in readModels(w.models).find((x) => x.id === paid.id)!, false)
+})

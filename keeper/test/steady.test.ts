@@ -138,3 +138,12 @@ test('the page is told how steady its creature is', async () => {
     assert.equal((await ask()).mark, null)
   } finally { await w.close() }
 })
+
+test('a model asked with little chance: the mark and the lines say so, and nothing promises the same answer', () => {
+  const plain: Facts = { who: ['I am Alba.'], lock: null, onCall: false, model: { via: 'relay', name: 'Qwen 3', model: 'qwen3:8b', deep: null }, reach: { internet: false, commands: false } }
+  const a = steady(plain, 5), b = steady({ ...plain, model: { ...plain.model!, calm: true } }, 5)
+  assert.notEqual(a.mark, b.mark)
+  assert.match(b.parts[2]!.line, /as little chance as its server takes/)
+  assert.match(b.open[0]!, /likely, not certain/)
+  assert.doesNotMatch(a.open[0]!, /little chance/)
+})

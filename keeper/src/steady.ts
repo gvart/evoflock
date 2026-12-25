@@ -43,7 +43,8 @@ export type Facts = {
   lock: { how: 'self' | 'all'; version: string; /** its home folder is put back with its mind */ home?: true } | null
   onCall: boolean
   /** what its engine thinks with, by its own account; null before it woke once */
-  model: { via: string; name: string; model: string; deep: string | null } | null
+  /** `calm`: its calls ask for as little chance as its server takes */
+  model: { via: string; name: string; model: string; deep: string | null; calm?: boolean } | null
   /** null: nobody here can say */
   reach: { internet: boolean; commands: boolean } | null
 }
@@ -53,8 +54,10 @@ const short = (v: unknown): string => createHash('sha256').update(JSON.stringify
 export const moves = (model: string): boolean => /^(opus|sonnet|haiku|fable|default|auto|best)$/i.test(model.trim()) || /(^|[-:/@_.])(latest|auto)($|[-:/@_.])/i.test(model)
 
 /** What no setting fixes. `home`: its home folder is put back with its mind. */
-export const open = (home: boolean): string[] => [
-  'A model can answer the same question in other words, or choose another step. How often it comes to the same result is what a test measures.',
+export const open = (home: boolean, calm = false): string[] => [
+  calm
+    ? 'Its model is asked for as little chance as its server takes, which makes the same answer likely, not certain. How often it comes to the same result is what a test measures.'
+    : 'A model can answer the same question in other words, or choose another step. How often it comes to the same result is what a test measures.',
   home ? 'What was said between you before stays from one job to the next, and so do files that it keeps outside its home folder.' : 'Files in its home, and what was said between you before, stay from one job to the next.',
   'The internet, the mail and whatever else it reaches outside change by themselves.',
 ]
@@ -76,7 +79,7 @@ export function steady(f: Facts, at: number): Steady {
       ? { key: 'model', title: 'What it thinks with', fixed: false, line: `${m.name} is asked for as "${moves(m.model) ? m.model : m.deep}", a name that its maker moves to newer models without a word.`, fix: 'Give it a model by its exact name, with its date or version.', page: 'models', mark: short([m.via, m.model, m.deep]) }
       : two
         ? { key: 'model', title: 'What it thinks with', fixed: false, line: `It thinks with ${m.name}, and decides by itself when to take the stronger model beside it.`, fix: 'Give it a model that has no second, stronger one.', page: 'models', mark: short([m.via, m.model, m.deep]) }
-        : { key: 'model', title: 'What it thinks with', fixed: true, line: `Always ${m.name}, asked for as "${m.model}".`, mark: short([m.via, m.model, m.deep]) }
+        : { key: 'model', title: 'What it thinks with', fixed: true, line: `Always ${m.name}, asked for as "${m.model}"${m.calm ? ', with as little chance as its server takes' : ''}.`, mark: short(m.calm ? [m.via, m.model, m.deep, 'calm'] : [m.via, m.model, m.deep]) }
   const r = f.reach
   const reach: Part = r === null
     ? { key: 'reach', title: 'What it can reach', fixed: false, line: 'Whether it reaches the internet cannot be read here.', mark: short(null) }
@@ -91,7 +94,7 @@ export function steady(f: Facts, at: number): Steady {
   const parts = [who, memory, model, reach, code]
   const known = f.model !== null && f.reach !== null && (f.lock !== null || f.who !== null)
   const [a, b] = [short(parts.map((p) => p.mark)).slice(0, 4), short(parts.map((p) => p.mark)).slice(4)]
-  return { mark: known ? `${a}-${b}` : null, parts, fixed: parts.filter((p) => p.fixed).length, home: whole && f.onCall ? f.lock!.home === true : null, open: open(f.lock?.home === true), at }
+  return { mark: known ? `${a}-${b}` : null, parts, fixed: parts.filter((p) => p.fixed).length, home: whole && f.onCall ? f.lock!.home === true : null, open: open(f.lock?.home === true, f.model?.calm === true), at }
 }
 
 /** What changed between two marks of parts: the titles, in the order of the page. Null when one of them is not known. */
@@ -128,7 +131,7 @@ function whoIn(db: BrainDb): string[] {
 
 /** Reads what can be read without asking anyone. `data`: its data folder. `backups`: where its versions are; without it
  *  nothing here can be kept as it is. `reach` comes from the helper, who alone knows it. */
-export function factsOf(o: { brain: string; data: string; backups?: string; reach: Facts['reach'] }): Facts {
+export function factsOf(o: { brain: string; data: string; backups?: string; reach: Facts['reach']; /** from the helper: its model is asked with little chance */ calm?: boolean }): Facts {
   let who: string[] | null = null, model: Facts['model'] = null
   let db: BrainDb | undefined
   try {
@@ -147,5 +150,6 @@ export function factsOf(o: { brain: string; data: string; backups?: string; reac
   if (o.backups) try { const l = readIndex(o.backups).locked; lock = l ? { how: l.how, version: l.id, ...(l.home ? { home: true as const } : {}) } : null } catch { /* its list says why */ }
   const is = (f: string) => json(join(o.data, f))
   const onCall = (is('control/limits.json').onCall ?? is('config.json').onCall) === true && is('life.json').mode !== 'alone'
+  if (model && o.calm) model.calm = true
   return { who, lock, onCall, model, reach: o.reach }
 }

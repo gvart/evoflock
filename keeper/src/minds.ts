@@ -241,14 +241,14 @@ export function finish(h: MindHost): void {
 export const waits = (h: MindLink): boolean => { const g = givenTo(h.dir, h.creature); return g !== null && g.model !== CLAUDE && (g.restart === true || !hasToken(h)) }
 
 /** What it thinks with, for the page. */
-export type ThinksWith = { model: { id: string; name: string } | null; limit: Limit | null; waiting: boolean; before: { id: string; name: string } | null }
+export type ThinksWith = { model: { id: string; name: string; /** its calls ask for as little chance as its server takes */ calm?: true } | null; limit: Limit | null; waiting: boolean; before: { id: string; name: string } | null }
 export function thinksWith(h: MindLink): ThinksWith {
   const named = (id: string) => ({ id, name: id === CLAUDE ? 'Claude' : [...readModels(h.dir), ...brokenModels(h.dir)].find((m) => m.id === id)?.name ?? id })
   const g = givenTo(h.dir, h.creature)
   if (!g) return envSecret(h.readEnv()) ? { model: named(CLAUDE), limit: { kind: 'usage' }, waiting: false, before: null } : { model: null, limit: null, waiting: false, before: null }
   const [was] = earlier(g)
   const m = readModels(h.dir).find((x) => x.id === g.model)
-  return { model: named(g.model), limit: (m ? limitOf(m, g) : g.limit) ?? null, waiting: waits(h), before: was ? named(was.model) : null }
+  return { model: { ...named(g.model), ...(m?.calm ? { calm: true as const } : {}) }, limit: (m ? limitOf(m, g) : g.limit) ?? null, waiting: waits(h), before: was ? named(was.model) : null }
 }
 
 /** Takes its model and token away: when it died, or for a birth without a model. */
@@ -415,7 +415,8 @@ export function relist(m: ModelEntry, found: Listed[]): ModelEntry {
   return { ...next, money }
 }
 
-const FIELDS = ['name', 'provider', 'modelId', 'deepId', 'baseUrl', 'key', 'contextWindow', 'money']
+const FIELDS = ['name', 'provider', 'modelId', 'deepId', 'baseUrl', 'key', 'contextWindow', 'money', 'calm']
+export const ONLY_OWN = 'only a model on a server of your own can be asked for less chance: other makers set that themselves, and some refuse a call that names it'
 /** The given fields, checked, without the key and the money. */
 function checkEntry(v: unknown): Partial<ModelEntry> {
   if (!isObj(v)) throw new Refused(400, 'a model must be an object')
@@ -443,7 +444,14 @@ function checkEntry(v: unknown): Partial<ModelEntry> {
     if (v.contextWindow !== null && !isWhole(v.contextWindow, 100_000_000)) throw new Refused(400, 'the context window must be a whole number of tokens')
     out.contextWindow = v.contextWindow
   }
+  if ('calm' in v && typeof v.calm !== 'boolean') throw new Refused(400, 'calm must be true or false')
   return out
+}
+/** Whether its calls ask for as little chance as its server takes: as it was, unless it is said anew. */
+function settleCalm(m: ModelEntry, set: Record<string, unknown>): void {
+  if (set.calm === true && m.provider !== 'local') throw new Refused(400, ONLY_OWN)
+  if (set.calm === true) m.calm = true
+  else if (set.calm === false || m.provider !== 'local') delete m.calm
 }
 const endOf = (key: string | null) => (key !== null && key.length >= 12 ? key.slice(-4) : null)
 
@@ -468,6 +476,7 @@ export function addModel(dir: string, v: unknown, found: Listed[] | null = []): 
   if (!e.baseUrl) throw new Refused(400, 'this model needs an address')
   const m: ModelEntry = { id: `m${randomBytes(6).toString('hex')}`, name: e.name, provider: e.provider, modelId: e.modelId, deepId: e.deepId ?? null, baseUrl: e.baseUrl, keyEnd: endOf(key), contextWindow: e.contextWindow ?? null, test: null }
   const money = 'money' in set ? checkMoney(set.money) : null
+  settleCalm(m, set)
   settleSize(m, null, money !== null, found)
   if (money) m.money = settleMoney(m, null, null, money, found)
   if (key) saveKey(dir, m.id, key, m.baseUrl)
@@ -526,6 +535,7 @@ function change(dir: string, old: ModelEntry, v: unknown, found: Listed[] | null
     else delete m.money
   }
   if (moved || m.modelId !== old.modelId || key !== oldKey || rebound) m.test = null
+  settleCalm(m, set)
   saveModel(dir, m)
   // Between the two writes the old key is there beside the new address. The relay sends a key only to the address it was
   // saved with, so it then sends none.
@@ -533,7 +543,7 @@ function change(dir: string, old: ModelEntry, v: unknown, found: Listed[] | null
     try { saveModel(dir, old) } catch { /* the first error says why */ }
     throw err
   }
-  return { model: m, told: Object.keys(set).some((k) => k !== 'name' && k !== 'key') }
+  return { model: m, told: Object.keys(set).some((k) => k !== 'name' && k !== 'key' && k !== 'calm') }
 }
 
 /** What is worth knowing about its window before a creature gets it. */
