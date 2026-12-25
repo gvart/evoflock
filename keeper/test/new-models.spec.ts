@@ -53,6 +53,17 @@ test('one’s own server: a wrong key says so, then the model is chosen, tried, 
     await page.getByRole('dialog').getByRole('button', { name: 'Give it' }).click()
     await expect(card(page, '<i>Cellar</i>')).toContainText('Ready, tested today')
     expect(x.entries()[0]).toMatchObject({ name: '<i>Cellar</i>', keyEnd: '9876', test: { tools: true } })
+    // less chance in its answers: asked first, said on its card, and taken back the same way
+    await card(page, '<i>Cellar</i>').getByRole('button', { name: 'More for <i>Cellar</i>' }).click()
+    await page.getByRole('menuitem', { name: 'Less chance in its answers' }).click()
+    await expect(page.getByRole('dialog')).toContainText('likely, not certain')
+    await page.getByRole('dialog').getByRole('button', { name: 'Less chance' }).click()
+    await expect(card(page, '<i>Cellar</i>')).toContainText('Asked with as little chance as it takes.')
+    expect(x.entries()[0]).toMatchObject({ calm: true, test: { tools: true } })
+    await card(page, '<i>Cellar</i>').getByRole('button', { name: 'More for <i>Cellar</i>' }).click()
+    await page.getByRole('menuitem', { name: 'Let it answer freely again' }).click()
+    await expect(card(page, '<i>Cellar</i>')).not.toContainText('little chance')
+    expect('calm' in x.entries()[0]).toBe(false)
     expect(await page.evaluate(() => document.documentElement.outerHTML + location.href + JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('SENTINEL')
     expect(wrong).toEqual([])
   } finally { await x.close(); await s.close() }

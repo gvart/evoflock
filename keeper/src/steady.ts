@@ -50,6 +50,9 @@ export type Facts = {
 }
 
 const short = (v: unknown): string => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 8)
+/** The mark of who took a test: the genes it was told, and the model that answered. A test is taken by a copy on paper, so
+ *  nothing else of a creature plays a part in it. Two grades with the same mark are grades of the same thing. */
+export const gradeMark = (genes: unknown, model: string): string => `${short(genes).slice(0, 4)}-${short(model).slice(0, 4)}`
 /** A name that its maker moves to newer models by itself. */
 export const moves = (model: string): boolean => /^(opus|sonnet|haiku|fable|default|auto|best)$/i.test(model.trim()) || /(^|[-:/@_.])(latest|auto)($|[-:/@_.])/i.test(model)
 

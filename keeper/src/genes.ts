@@ -35,7 +35,7 @@ export type Tested = { id: string; name: string; points: number; give: number; a
 /** What came of a benchmark of the app, with all that it takes to weigh the number and to take it again: the seed its tasks were
  *  made from, how often they were taken, what it thought with, and how that model did alone. `right`: tasks right every time;
  *  `sometimes`: right at one time and wrong at another; `steady`: of 100 tasks, so many came out the same each time. */
-export type Benched = { id: string; name: string; seed: string; times: number; right: number; sometimes: number; of: number; points: number; give: number; steady: number | null; /** the points of the model alone on the same tasks; null: not taken */ bare: number | null; /** against the model alone */ word: 'better' | 'worse' | 'about the same' | null; model: string; at: number }
+export type Benched = { id: string; name: string; seed: string; times: number; right: number; sometimes: number; of: number; points: number; give: number; steady: number | null; /** the points of the model alone on the same tasks; null: not taken */ bare: number | null; /** against the model alone */ word: 'better' | 'worse' | 'about the same' | null; model: string; /** the genes and the model that took it: gradeMark in steady.ts */ mark?: string; at: number }
 
 export type Item = { text: string; strength: number; valence: number; kind?: 'goal' | 'question' | 'episode' | 'project' | 'self'; reason?: string; /** in this house only: the marks of what a mix made it from */ of?: string[] }
 export const FORMAT = 'evoflock-genome'
@@ -271,7 +271,7 @@ export function parseGenome(v: unknown): Genome {
       const whole = (x: unknown, lo: number, hi: number): x is number => Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi, WORDS = ['better', 'worse', 'about the same', null]
       if (!isObj(b) || typeof b.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(b.id) || !line(b.name, MAX_NAME) || typeof b.seed !== 'string' || !/^[0-9a-f]{8}$/.test(b.seed) || !whole(b.times, 1, 5) || !whole(b.of, 1, 1000) || !whole(b.right, 0, b.of) || !whole(b.sometimes, 0, b.of - b.right)
         || !whole(b.points, 0, 100) || !whole(b.give, 0, 100) || !(b.steady === null || whole(b.steady, 0, 100)) || !(b.bare === null || whole(b.bare, 0, 100)) || !WORDS.includes(b.word as string | null) || !line(b.model, MAX_NAME) || !whole(b.at, 0, 8.64e15)) throw no('its benchmarks')
-      return { id: b.id, name: line(b.name, MAX_NAME), seed: b.seed, times: b.times, right: b.right, sometimes: b.sometimes, of: b.of, points: b.points, give: b.give, steady: b.steady, bare: b.bare, word: b.word as Benched['word'], model: line(b.model, MAX_NAME), at: b.at }
+      return { id: b.id, name: line(b.name, MAX_NAME), seed: b.seed, times: b.times, right: b.right, sometimes: b.sometimes, of: b.of, points: b.points, give: b.give, steady: b.steady, bare: b.bare, word: b.word as Benched['word'], model: line(b.model, MAX_NAME), ...(typeof b.mark === 'string' && /^[0-9a-f]{4}-[0-9a-f]{4}$/.test(b.mark) ? { mark: b.mark } : {}), at: b.at }
     })
   }
   let said: Said
