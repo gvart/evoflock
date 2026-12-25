@@ -27,9 +27,9 @@ const about = (m) => cannot(m) || (m.id === 'claude' ? 'Through your Claude plan
 
 /** Where it can live: {id, host, runtime, name, line, off} */
 function places() {
-  const one = house.creatures.find((c) => c.id === 1), free = house.setup?.bareHost !== false && (!one || (one.runtime === 'bare' && !one.alive && !one.birth)), other = s.model && s.model !== 'claude'
+  const one = house.creatures.find((c) => c.id === 1), free = house.setup?.bareHost !== false && (!one || (one.runtime === 'bare' && !one.alive && !one.birth))
   return [{ id: 'here', runtime: 'container', name: 'This computer', line: 'In a room of its own, walled off from the others.' }, ...(free ? [{ id: 'bare', runtime: 'bare', name: 'This computer, without walls', line: 'It may use the whole computer. Only one can live like that.' }] : []),
-    ...house.hosts.map((h) => { const away = h.status !== 'online'; return { id: h.id, host: h.id, runtime: 'container', name: h.name, line: away ? 'It can’t be reached right now.' : other ? 'There it can only think with Claude.' : 'A computer you paired.', off: away || other } })]
+    ...house.hosts.map((h) => { const away = h.status !== 'online'; return { id: h.id, host: h.id, runtime: 'container', name: h.name, line: away ? 'It can’t be reached right now.' : 'A computer you paired. Your models work there too; their keys stay here.', off: away } })]
 }
 const placeNow = () => { const l = places().filter((p) => !p.off); return l.find((p) => p.id === s.place) ?? l[0] }
 const task = () => s.own.trim() || JOBS.find((j) => j.id === s.job).task
@@ -51,7 +51,7 @@ async function wake(cx) {
   s.busy = true; s.wrong = ''; cx.draw()
   let r
   try { r = await post('/creatures', body) } catch (err) { s.busy = false; s.wrong = err.message; return cx.draw() }
-  const id = r.creatureId ?? 1, unset = r.boardsError ? [r.boardsError] : []
+  const id = r.creatureId ?? 1, unset = [r.boardsError, r.modelError].filter(Boolean)
   if (!s.asks) await put(`/connections/creatures/${id}`, { asks: false }).catch((err) => unset.push(err.message))
   for (const c of s.give) await put(`/connections/${c}/creatures/${id}`, { give: true }).catch((err) => unset.push(err.message))
   Object.assign(s, { busy: false, born: id, unset })

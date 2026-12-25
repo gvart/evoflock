@@ -123,6 +123,7 @@ export function checkGive(dir: string, model: unknown, limit: unknown, has = tru
     usable(m, has)
     return { model, limit: share }
   }
+  if (m.far?.money) { usable(m, has); return { model, limit: { kind: 'money', day: null, week: null } } }
   if (l.kind !== 'time') throw new Refused(400, 'this model needs a limit in minutes a day')
   if (!isWhole(l.minutesPerDay, DAY_MIN)) throw new Refused(400, 'the minutes a day must be a whole number from 1 to 1440')
   usable(m, has)

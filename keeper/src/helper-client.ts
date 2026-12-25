@@ -2,14 +2,14 @@ import { connect } from 'node:net'
 import type { AskCommand } from './asks.ts'
 import type { BoundsCommand } from './bounds-set.ts'
 import type { ConnectionCommand } from './connections.ts'
-import type { AccountCommand, CatchCommand, ClaudeCommand, Command, GenomeCommand, HouseCommand, ModelCommand, ProjectCommand, Result } from './helper.ts'
+import type { AccountCommand, CatchCommand, ClaudeCommand, Command, FarCommand, GenomeCommand, HouseCommand, ModelCommand, ProjectCommand, Result } from './helper.ts'
 import type { RoleCommand } from './roles.ts'
 import type { MoveCommand } from './moving.ts'
 import type { TrialCommand } from './trials.ts'
 import type { ExperimentCommand } from './experiments.ts'
 import { TAKES_LONG } from './versions.ts'
 
-export type AnyCommand = Command | CatchCommand | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | HouseCommand | ConnectionCommand | RoleCommand | ExperimentCommand | TrialCommand | AskCommand | ProjectCommand | BoundsCommand | MoveCommand
+export type AnyCommand = Command | CatchCommand | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | HouseCommand | ConnectionCommand | RoleCommand | ExperimentCommand | TrialCommand | AskCommand | ProjectCommand | BoundsCommand | MoveCommand | FarCommand
 
 /** What sends one JSON line to the helper's socket and gives back the one it answers. */
 export function helperClient(socketPath: string) {

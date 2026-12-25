@@ -14,7 +14,7 @@ import { cannot, connectAI, field, keyKind, limitsOf, makerOf, PLAN, priceForm, 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const isClaude = (m) => m.id === 'claude'
 const isPlan = (m) => m.provider === 'chatgpt'
-const local = () => living().filter((c) => !c.host) // a creature on another computer has only Claude
+const local = () => living() // also those on a paired computer: the model stays here, and their calls come to it
 const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
 const names = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
 const tested = (at) => { const d = dayKey(at), now = Date.now(); return d === dayKey(now) ? 'today' : d === dayKey(now - DAY) ? 'yesterday' : `on ${date(at)}` }

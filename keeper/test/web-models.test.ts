@@ -16,6 +16,11 @@ import { call as useTool, fakePi, good } from './fixtures/probe.ts'
 import { startFakeOpenai } from '../../engine/test/fixtures/fake-openai.mjs'
 import { KeyRefused, look, servedPictures } from '../src/look.ts'
 import type { WebOptions } from '../src/web.ts'
+import { remoteId } from '../src/board-server.ts'
+import { request as httpsRequest } from 'node:https'
+import { checkReply, Hosts, pairRequest } from '../src/pairing.ts'
+import { newCsr } from '../src/tls.ts'
+import { farHost, farModel, farOf } from '../src/far.ts'
 
 const KEY = 'sk-local-SENTINEL-key-9876'
 const time = { kind: 'time', minutesPerDay: 60 }
@@ -122,23 +127,114 @@ test('every new route needs the login and the same-origin check the others have'
 })
 const login = async (base: string) => (await fetch(base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
 
-test('a creature on another machine cannot be given a model yet, at birth or later', async () => {
-  const asked: string[] = []
+test('a creature on a paired computer gets a model of the house, at birth or later; the key and the limit stay in the house', async () => {
+  const asked: { method: string; path: string; body: any }[] = []
+  let answer = (_method: string, _path: string): { status: number; body: unknown } => ({ status: 200, body: { ok: true, creatureId: 3 } })
   const fed = {
     hosts: { byId: (id: string) => (id === 'h1' ? { id } : undefined) },
-    fed: { creatures: () => [], hosts: () => [], request: async (_h: string, method: string, path: string, _headers: unknown, body?: Buffer) => { asked.push(`${method} ${path} ${body}`); return { status: 200, headers: {}, body: async () => Buffer.from('{"ok":true,"creatureId":3}') } } },
+    fed: { creatures: () => [], hosts: () => [], request: async (_h: string, method: string, path: string, _headers: unknown, body?: Buffer) => { asked.push({ method, path, body: body ? JSON.parse(body.toString()) : null }); const a = answer(method, path); return { status: a.status, headers: {}, body: async () => Buffer.from(JSON.stringify(a.body)) } } },
   } as unknown as WebOptions['federation']
-  const { call, close } = await world(() => ({ federation: fed }))
+  const { m, w, call, close } = await world(() => ({ federation: fed }))
   const born = { host: 'h1', runtime: 'container', lifespanDays: null, mode: 'with' }
   try {
-    for (const r of [await call('PUT', '/api/c/h1:3/creature/model', { model: 'claude', limit: { kind: 'usage' } }), await call('PUT', '/api/c/h1%3A3/creature/model?x', {}), await call('POST', '/api/creatures', { ...born, model: 'm1', limit: time })]) {
-      assert.equal(r.status, 409)
-      assert.match(r.body.error, /not possible yet for a creature on another machine/)
-    }
+    const e = (await call('POST', '/api/models', { ...local, key: KEY })).body
+    const far = remoteId(w.dir, 'h1', 3), name = farModel(e.id)
+    // at a birth: the computer hears of the model, gives it to the newborn, and then gets the token of the house for it
+    const birth = await call('POST', '/api/creatures', { ...born, model: e.id, limit: time })
+    assert.equal(birth.status, 200)
+    assert.deepEqual(birth.body, { ok: true, creatureId: 'h1:3' })
+    assert.deepEqual(asked.map((a) => `${a.method} ${a.path}`), ['PUT /api/far', 'POST /api/creatures', 'PUT /api/far'])
+    assert.deepEqual(asked[0]!.body, { entry: { id: e.id, name: 'Home server', modelId: 'qwen3:8b', deepId: null, contextWindow: null, format: 'chat', money: false } })
+    assert.deepEqual(asked[1]!.body, { runtime: 'container', lifespanDays: null, mode: 'with', model: name, limit: time })
+    const given = givenTo(m.models, far)!
+    assert.deepEqual(asked[2]!.body, { creature: 3, token: given.token })
+    assert.deepEqual([given.model, given.limit], [e.id, time])
+    assert.equal(farHost(m.models, far), 'h1')
+    // nothing of the key or the address ever goes to that computer
+    assert.ok(!JSON.stringify(asked).includes(KEY) && !JSON.stringify(asked).includes('11434'))
+    // what it thinks with is shown as the model of the house
+    answer = () => ({ status: 200, body: { model: { id: name, name: 'Home server' }, limit: time, waiting: true, before: null } })
+    assert.deepEqual((await call('GET', '/api/c/h1:3/creature/model')).body, { model: { id: e.id, name: 'Home server' }, limit: time, waiting: true, before: null })
+    // later, with another limit: the token stays
+    asked.length = 0
+    answer = () => ({ status: 200, body: { ok: true } })
+    assert.equal((await call('PUT', '/api/c/h1:3/creature/model', { model: e.id, limit: { kind: 'time', minutesPerDay: 30 } })).status, 200)
+    assert.deepEqual(asked, [{ method: 'PUT', path: '/api/far', body: { creature: 3, token: given.token, entry: asked[0]!.body.entry } }, { method: 'PUT', path: '/api/c/3/creature/model', body: { model: name, limit: { kind: 'time', minutesPerDay: 30 } } }])
+    assert.deepEqual(givenTo(m.models, far)!.limit, { kind: 'time', minutesPerDay: 30 })
+    // what the house would refuse for one of its own, it refuses here, and asks the computer nothing
+    asked.length = 0
+    assert.equal((await call('PUT', '/api/c/h1:3/creature/model', { model: 'nope', limit: time })).status, 404)
+    assert.equal((await call('PUT', '/api/c/h1:3/creature/model', { model: e.id })).status, 400)
+    assert.equal((await call('POST', '/api/creatures', { ...born, model: 'nope', limit: time })).status, 404)
     assert.deepEqual(asked, [])
+    assert.deepEqual(givenTo(m.models, far)!.limit, { kind: 'time', minutesPerDay: 30 })
+    // a computer that refuses: the house keeps what it had given before
+    answer = (_m, path) => (path === '/api/far' ? { status: 200, body: { ok: true } } : { status: 409, body: { ok: false, error: 'nobody lives here' } })
+    const no = await call('PUT', '/api/c/h1:3/creature/model', { model: e.id, limit: time })
+    assert.deepEqual([no.status, no.body.error], [409, 'nobody lives here'])
+    assert.deepEqual(givenTo(m.models, far)!.limit, { kind: 'time', minutesPerDay: 30 })
+    // one that is too old to know of it
+    answer = () => ({ status: 404, body: { error: 'not found' } })
+    assert.match((await call('PUT', '/api/c/h1:3/creature/model', { model: e.id, limit: time })).body.error, /has to be updated/)
+    assert.match((await call('POST', '/api/creatures', { ...born, model: e.id, limit: time })).body.error, /has to be updated/)
+    // back to the plan that is connected there: the house takes its token away
+    asked.length = 0
+    answer = () => ({ status: 200, body: { ok: true } })
+    assert.equal((await call('PUT', '/api/c/h1%3A3/creature/model?x', { model: 'claude', limit: { kind: 'usage' } })).status, 200)
+    assert.deepEqual(asked, [{ method: 'PUT', path: '/api/c/3/creature/model', body: { model: 'claude' } }])
+    assert.equal(givenTo(m.models, far), null)
+    // a birth without a model of the house is as it was, and leaves nothing of an earlier life behind
+    m.s.handle({ do: 'far-give', far, host: 'h1', model: e.id, limit: time } as any)
+    asked.length = 0
+    answer = () => ({ status: 200, body: { ok: true, creatureId: 3 } })
     assert.equal((await call('POST', '/api/creatures', { ...born, model: 'claude', limit: { kind: 'usage' } })).status, 200)
-    assert.deepEqual(asked, [`POST /api/creatures ${JSON.stringify({ runtime: 'container', lifespanDays: null, mode: 'with' })}`], 'Claude is what it gets anyway')
+    assert.deepEqual(asked, [{ method: 'POST', path: '/api/creatures', body: { runtime: 'container', lifespanDays: null, mode: 'with' } }], 'Claude is what it gets anyway')
+    assert.equal(givenTo(m.models, far), null)
+    // unpaired: what its creatures had here opens nothing
+    await m.s.handle({ do: 'far-give', far, host: 'h1', model: e.id, limit: time } as any)
+    await m.s.handle({ do: 'far-forget', host: 'h1' } as any)
+    assert.equal(givenTo(m.models, far), null)
+    assert.equal(farHost(m.models, far), null)
+    assert.equal((await call('POST', '/api/command', { do: 'far-give', far, host: 'h1', model: e.id, limit: time })).status, 400)
   } finally { await close() }
+})
+
+test('a paired computer takes a model only from its house, and only as one of the house', async () => {
+  const m = mindWorld()
+  // the computer as its house reaches it: by the house's certificate, with no login and no page
+  const hosts = new Hosts(mkdtempSync(join(tmpdir(), 'obs-')), () => 1, { boardPort: 8443 })
+  const { code } = hosts.newCode(), csr = newCsr('agent'), me = checkReply(code, hosts.accept(pairRequest(code, csr.csr, 'https://127.0.0.1:1', 'x')))
+  const w = await makeWorld({ web: (dir) => ({ keeperData: dir, creatureData: dir, send: (c) => m.s.handle(c), mtls: { key: csr.key, cert: me.cert, ca: me.ca, peer: () => me.clientFingerprint, forget: () => {} } }) })
+  const call = (method: string, path: string, body: unknown) => new Promise<{ status: number; body: any }>((resolve, reject) => {
+    const r = httpsRequest({ host: '127.0.0.1', port: w.web.port, method, path, ...hosts.client(), agent: false, checkServerIdentity: () => undefined, headers: { 'content-type': 'application/json' } }, (res) => {
+      let text = ''
+      res.on('data', (c) => (text += c)).on('end', () => resolve({ status: res.statusCode!, body: JSON.parse(text || '{}') }))
+    })
+    r.on('error', reject); r.end(JSON.stringify(body))
+  })
+  try {
+    const entry = { id: 'm1', name: 'Home server', modelId: 'qwen3:8b', deepId: null, contextWindow: 64_000, format: 'chat', money: true }
+    assert.deepEqual(await call('PUT', '/api/far', { entry }), { status: 200, body: { ok: true } })
+    const [kept] = readModels(m.models)
+    assert.deepEqual(kept, { id: 'farm1', name: 'Home server', provider: 'local', modelId: 'qwen3:8b', deepId: null, baseUrl: null, keyEnd: null, contextWindow: 64_000, far: { format: 'chat', money: true }, test: null })
+    assert.equal((await call('PUT', '/api/far', { creature: 1, token: 'a'.repeat(64) })).status, 200)
+    assert.deepEqual(farOf(m.models, 1), { mind: 'a'.repeat(64) })
+    for (const bad of [{ entry: { ...entry, id: '../x' } }, { entry: { ...entry, format: 'odd' } }, { creature: 1, token: 'short' }, { creature: 0, token: 'a'.repeat(64) }, { token: 'a'.repeat(64) }]) assert.equal((await call('PUT', '/api/far', bad)).status, 400, JSON.stringify(bad))
+    // a model that is not one of the house is not given here
+    assert.equal((await call('PUT', '/api/creature/model', { model: 'm1', limit: time })).status, 409)
+    assert.equal((await call('POST', '/api/creatures', { model: 'm1', limit: time })).status, 409)
+    // the house counts the money: here it has no amount
+    const gave = await call('PUT', '/api/creature/model', { model: 'farm1' })
+    assert.equal(gave.status, 200, JSON.stringify(gave.body))
+    assert.deepEqual(givenTo(m.models, 1)!.limit, { kind: 'money', day: null, week: null })
+    assert.equal((await call('PUT', '/api/far', { creature: 1, token: null })).status, 200)
+    assert.equal(farOf(m.models, 1), null)
+  } finally { await w.close() }
+})
+
+test('the door for a house is on a paired computer only', async () => {
+  const { call, close } = await world()
+  try { assert.equal((await call('PUT', '/api/far', { creature: 1, token: 'a'.repeat(64) })).status, 404) } finally { await close() }
 })
 
 test('look lists what the server has, with the window of a model that runs; the key goes with it', async () => {

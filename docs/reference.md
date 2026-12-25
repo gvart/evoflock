@@ -19,6 +19,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 - [What it thinks about, and how creatures get on](#what-it-thinks-about-and-how-creatures-get-on)
 - [Rooms](#rooms)
 - [Rooms with creatures on paired hosts, and what you missed](#rooms-with-creatures-on-paired-hosts-and-what-you-missed)
+- [Models of the house on a paired computer](#models-of-the-house-on-a-paired-computer)
 - [A body that grows](#a-body-that-grows)
 - [Its own face](#its-own-face)
 - [Restart on request](#restart-on-request)
@@ -731,6 +732,19 @@ range: keep them, since the range is empty once you have read the room.
 A saved model can sum it up: `POST` the same address with `{"model":"<id>","after":…,"upTo":…}` for the estimate, and again with `"start":true` to do it.
 `GET /api/chat/catch-up/<summary id>` says how far it is; `DELETE` stops it. The words in that range go to the model's provider. It is the lab's money, so the lab's
 limit for a day holds as well as the model's. The same range is not paid for twice within a day, unless the helper was restarted. A model that each creature signs in to for itself can't be asked.
+
+## Models of the house on a paired computer
+
+How it works and what stays where: [models.md](models.md#models-for-creatures-on-a-paired-computer).
+
+- `POST /api/creatures` with `host` and `model`, `limit`: the model is one of the house. When the birth worked but the creature has no token
+  of the house yet, the answer has `modelError`; give the model again on its page.
+- `PUT /api/c/h1:2/creature/model` with `{model, limit}` as for a creature of the house; `{"model":"claude"}` goes back to the plan that is
+  signed in on that computer. `GET` names the model as the house knows it.
+- 409 with "that computer has to be updated" from a paired computer with an older version.
+- Between the computers, not for pages: the house sends `PUT /api/far` to the paired computer (`entry`: what there is to know of the model;
+  `creature` and `token`: the token the house knows that creature by, `null` to take it away). A creature's calls come back as
+  `/far/v1/...` on the port of the board for paired hosts. There the model is kept under the house's id with `far` in front.
 
 ## A body that grows
 

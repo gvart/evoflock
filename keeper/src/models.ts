@@ -27,6 +27,9 @@ export type ModelEntry = {
   /** it takes its tools only in the older place; see format-responses.ts */
   plainTools?: true
   money?: Money
+  /** it is a model of the house this computer is paired with: every call goes on there, where its key and money are.
+   *  `format`: how it is spoken to; `money`: whether the house counts money for it */
+  far?: { format: Format; money: boolean }
   /** `ms`: how long its first answer took */
   test: { at: number; answered: boolean; tools: boolean; error: string | null; ms?: number } | null
 }
@@ -60,7 +63,7 @@ const FORMAT: Partial<Record<Provider, Format>> = { openai: 'responses', chatgpt
 export const fixedBase = (p: unknown): string | null => (isPaid(p) ? BASE[p] : p === PLAN ? BASE.openai : null)
 /** Under which name its key is saved: all models of the plan share one. */
 export const keyIdOf = (m: { id: string; provider: Provider }): string => (m.provider === PLAN ? PLAN : m.id)
-export const formatOf = (m: ModelEntry): Format => FORMAT[m.provider] ?? 'chat'
+export const formatOf = (m: ModelEntry): Format => m.far?.format ?? FORMAT[m.provider] ?? 'chat'
 /** The memory of a paid model when nobody chose another: what one call sets aside grows with it. */
 export const PAID_WINDOW = 64_000
 const TEST_MS = 10 * 60_000
@@ -166,6 +169,8 @@ export const moneyTrouble = (m: ModelEntry): string | null => (m.money?.varies ?
 /** The limit of a creature as its model has it now: when money came to be counted, minutes are no limit of it any more, and
  *  a share is never more than the model's own limit. null: it has none that fits. */
 export function limitOf(m: ModelEntry, g: { limit?: Limit }): Limit | null {
+  // the house knows the amounts, and judges them
+  if (m.far?.money) return { kind: 'money', day: null, week: null }
   if (m.money) {
     const { day, week } = g.limit?.kind === 'money' ? g.limit : { day: null, week: null }
     return { kind: 'money', day: day === null ? null : Math.min(day, m.money.day), week: week === null ? null : Math.min(week, m.money.week) }
@@ -183,6 +188,8 @@ function clean(v: unknown): ModelEntry[] {
   if (v.money !== undefined && !money) return []
   if (v.provider === PLAN && money) return []
   const t = isObject(v.test) ? v.test : null
+  const far = isObject(v.far) && v.provider === 'local' && !money && ['chat', 'responses', 'gemini', 'messages'].includes(v.far.format as string) ? { format: v.far.format as Format, money: v.far.money === true } : null
+  if (v.far !== undefined && !far) return []
   return [{
     id, name: str(v.name) ?? modelId, provider: v.provider, modelId, deepId: str(v.deepId), baseUrl: fixedBase(v.provider) ?? str(v.baseUrl), keyEnd: str(v.keyEnd),
     contextWindow: typeof v.contextWindow === 'number' ? v.contextWindow : null,
@@ -191,6 +198,7 @@ function clean(v: unknown): ModelEntry[] {
     ...(typeof v.pictures === 'boolean' ? { pictures: v.pictures } : {}),
     ...(v.plainTools === true ? { plainTools: true as const } : {}),
     ...(money ? { money } : {}),
+    ...(far ? { far } : {}),
     test: t && { at: Number(t.at), answered: t.answered === true, tools: t.tools === true, error: str(t.error), ...(typeof t.ms === 'number' && t.ms >= 0 ? { ms: t.ms } : {}) },
   }]
 }

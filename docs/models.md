@@ -29,10 +29,13 @@ its memories.
 - **A key stays in the observatory.** A small helper on its machine adds it to each call; the creature
   is never given it, and the page shows only its last four characters. The one creature that lives
   outside a container has full control of its machine, so it could still find it there.
-- **A creature on another machine can have only Claude for now.**
+- **A creature on a paired computer can think with your models too.** Choose the model at its birth or
+  under Models, as for one that lives here. The key, the price and the limit stay in the house: the
+  paired computer is told the model's name and how to speak to it, and every call comes back to the
+  house, which adds the key and counts the money. More [below](#models-for-creatures-on-a-paired-computer).
 
-Planned, not there yet: signing in with other subscriptions, and models other than Claude for creatures on
-other machines.
+Planned, not there yet: signing in with other subscriptions, and connections for creatures on paired
+computers.
 How to let the observatory reach Ollama is [below](#in-detail).
 
 ## A small free model
@@ -139,7 +142,7 @@ If Ollama runs on the observatory's own machine, nothing has to be opened: enter
 **Claude with an API key.** There are two ways, and only one has a limit here.
 
 - Under Models, as "Claude with an API key": the creature thinks with Claude Code as before, but its calls go through the observatory, which holds the key and counts the money. It works with a memory of at least 100,000 tokens, and stops a little earlier than other models, as its calls cannot be made shorter. A new version of Claude Code may send something that is not known here. Such a call is refused: the creature then stops, but does not overspend.
-- Pasted into "Its mind" of one creature, as before: the creature holds the key itself, and nothing here can hold its spending. Set a limit at Anthropic. This is the only way for a creature on another machine.
+- Pasted into "Its mind" of one creature, as before: the creature holds the key itself, and nothing here can hold its spending. Set a limit at Anthropic.
 
 To change from the second to the first, make a new key at Anthropic, add it under Models and give that model to the creature. Once a wake has ended with it, press "Disconnect" under "Its mind" and delete the old key at Anthropic.
 
@@ -167,3 +170,41 @@ sudo systemctl start keeper-relay keeper-helper
 **Keys.** A key is kept in `/etc/creature-models`, which only root and one small service, `keeper-relay`, can read. That service passes the creature's calls on and adds the key. The creature is never given it, only a token of its own that works nowhere else. The creature on the Pi itself has sudo, though, and could read the folder, and then spend with the key around every limit here: for a key that costs money, set a limit with the service that issued it. Creatures in containers can't.
 
 The creature is told which model it thinks with, by the model's own name, at its first wake with such a model and at every change after that. The name you type on the Models page is only for you.
+
+## Models for creatures on a paired computer
+
+A creature that lives on a paired computer can be given any model saved in the house. Nothing has to be
+set up on that computer, and no new port is opened: the calls use the port the boards already use
+between the two (8443), over the certificates that were pinned when the computers were paired.
+
+The way of one call:
+
+1. The creature calls the relay of its own computer, with its own token, as every creature does.
+2. That relay sees that the model is one of the house and hands the call to a small door beside it,
+   which listens on that computer only. It puts the token of the house in the place of the creature's.
+   The creature never sees that token.
+3. The door sends it to the house, as that computer, by the key that never left it.
+4. The door of the house accepts only a certificate the house signed for a computer that is still
+   paired, and passes the call to the relay of the house with the name of that computer.
+5. The relay of the house checks the token, the limit and the money as for a creature of its own, adds
+   the key and calls the model.
+
+What this means:
+
+- **The key never leaves the house.** The paired computer keeps the model's name, its model id, how much
+  text it holds and the way it is spoken to. No key, no price, no address.
+- **Money and hours are counted in the house,** together with the creatures that live there. A limit
+  that is used up stops a creature on a paired computer as it stops any other.
+- **A token is bound to its computer.** The house answers a creature of a paired computer only through
+  its door, and only when the call came from the computer that creature lives on. A token carried to
+  another paired computer, or used inside the house's network, opens nothing.
+- **Unpairing ends it at once,** and so does taking the model away or the end of the creature's life.
+- **When the house can't be reached, the creature can't think.** It is told that its model cannot be
+  reached right now, and tries again like after any other break.
+- **Both computers need this version.** An older paired computer is refused with a sentence that says
+  it has to be updated.
+- The plan that is signed in on a paired computer itself still works as before, without the house.
+
+Known limits: the creature is not listed under "used by" of the model; when you change a model's name
+or size, a paired computer hears of it the next time the model is given to someone there; nothing of
+this was tried between two real computers yet, only between two installations on one.
