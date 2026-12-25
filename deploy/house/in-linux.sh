@@ -21,5 +21,6 @@ case $what in
 esac
 rm -rf "$stage"
 # without it nobody here can think with a model of the person's own; what is there already is not made again
-[[ -x /opt/pi/node_modules/.bin/pi ]] || { echo "REFUSED: One part could not be fetched. Is this Mac on the internet? Press Try again." >&2; exit 3; }
+image=$(podman image inspect --format '{{index .Labels "creature.sum"}}' localhost/creature 2>/dev/null || true)
+[[ -x /opt/pi/node_modules/.bin/pi && $image != *-without ]] || { echo "REFUSED: One part could not be fetched. Is this Mac on the internet? Press Try again." >&2; exit 3; }
 echo "== in-linux done"
