@@ -187,7 +187,8 @@ export class InLinux {
       return r.code === 0
     }
     const ok = await change({ ...k, shared }) && await this.up()
-    if (!ok) { await change(k); void this.up() }
+    // what is tried next forgets it
+    if (!ok) { console.error('the house was not opened for others:', this.state.trouble?.words, this.state.trouble?.log); await change(k); void this.up() }
     return ok
   }
 }
