@@ -14,7 +14,7 @@ test('a page looks the same whichever pages were open before it', async ({ page 
   const on = () => page.evaluate(() => [...document.querySelectorAll<HTMLLinkElement>('link[href^="pages/"]')].filter((l) => l.media !== 'not all').map((l) => l.getAttribute('href')))
   const pages = await page.evaluate(() => import('/routes.js' as string).then((m) => [...m.PAGES.values()].filter((x) => !x.bare).map((x) => ({ name: x.name as string, creature: !!x.creature }))))
   expect(pages.length).toBeGreaterThan(40)
-  const inside: Record<string, string> = { evolution: 'evolution/rules' } // its first view is on another page now
+  const inside: Record<string, string> = { evolution: 'evolution/rules', jobs: 'jobs/1', projects: 'projects/1', starts: 'starts/new' } // without that they lead to another page now
   for (const p of pages) {
     await page.evaluate((h) => { location.hash = h }, p.creature ? `#/c/1/${p.name}` : `#/${inside[p.name] ?? p.name}`)
     await expect(page.locator('#page > .body')).toHaveCount(1)

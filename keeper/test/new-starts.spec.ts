@@ -1,4 +1,4 @@
-// Jobs that begin by themselves: one is made for a program, called as that program, and its job is found on the Jobs page.
+// Jobs that begin by themselves: one is made for a program, called as that program, and its job is found on the page Work.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,10 +27,9 @@ for (const [width, theme] of [[1440, 'dark'], [390, 'light']] as const) test(`fr
     await page.getByLabel('Password').fill(DEMO_PASSWORD)
     page.on('pageerror', (e) => wrong.push(String(e)))
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('heading', { name: 'No automatic jobs yet' })).toBeVisible()
+    // the old address leads to all work; from there, with what was typed
+    await expect(page).toHaveURL(/#\/work$/)
     await looks('none')
-    // from the Jobs page, with what was typed there
-    await page.goto(`${house.base}/#/jobs`)
     await page.getByLabel('What should be done?').fill('Check this order.')
     await choose('When', 'When something happens')
     await expect(page.getByRole('heading', { level: 1, name: 'New automatic job' })).toBeVisible()
@@ -85,18 +84,19 @@ for (const [width, theme] of [[1440, 'dark'], [390, 'light']] as const) test(`fr
     await expect(page.getByRole('switch', { name: 'My shop is on' })).toHaveAttribute('aria-checked', 'false')
     expect((await call('off')).status).toBe(409)
     await page.goto(`${house.base}/#/starts`)
-    await expect(page.getByText('Switched off')).toBeVisible()
+    await expect(page.locator('.wkr').filter({ hasText: 'My shop' })).toContainText('Switched off')
+    await looks('list')
+    await page.locator('.wkr').filter({ hasText: 'My shop' }).click()
     await page.getByRole('switch', { name: 'My shop is on' }).click()
     await expect(page.getByText('Moss does it. 1 of 10 today')).toBeVisible()
-    await looks('list')
-    await page.locator('#page').getByRole('link', { name: /My shop/ }).click()
     await button('Make a new key').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Make a new key' }).click()
     await expect(page.getByRole('heading', { name: 'Its key' })).toBeVisible()
     expect((await call('old key')).status).toBe(401)
     await button('Delete it').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Delete it' }).click()
-    await expect(page.getByRole('heading', { name: 'No automatic jobs yet' })).toBeVisible()
+    await expect(page).toHaveURL(/#\/work$/)
+    await expect(page.locator('.wkr').filter({ hasText: 'My shop' })).toHaveCount(0)
     expect(wrong).toEqual([])
   } finally { await house.close(); rmSync(watch, { recursive: true }) }
 })

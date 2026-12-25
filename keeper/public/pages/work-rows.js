@@ -1,0 +1,81 @@
+// What the page Work lists: jobs, the steps of projects, and what begins by itself, each as a row of the same shape:
+//   {key, s, title, who, how, when, cost, to, at, group, fresh, job}
+// s: w waits for you, g going on, p planned, d done. who: [{id, name}], null for you, FITS for whoever fits best.
+import { nameOf, byId } from '../lib/house.js'
+import { usd } from '../lib/jar.js'
+import { clock, date, DAY, HOUR, midnight, MIN, weekday, when } from '../lib/time.js'
+import { daysSay, nameIn, short } from './jobs-parts.js'
+
+export const FITS = { id: 'fit', name: 'Whoever fits best' }
+const OVER = ['done', 'ended']
+/** "4 min", "8 h", "3 days": how long something waits already. */
+const age = (ms) => { const t = Math.max(0, Date.now() - ms); return t < MIN ? 'just now' : t < HOUR ? `${Math.floor(t / MIN)} min` : t < 2 * DAY ? `${Math.floor(t / HOUR)} h` : `${Math.floor(t / DAY)} days` }
+/** "07:00", "tomorrow, 07:00", "Mon, 07:00", "3 Jan": a time to come. */
+function coming(ms, now = Date.now()) {
+  const d = Math.round((midnight(ms) - midnight(now)) / DAY)
+  return d < 1 ? clock(ms) : d === 1 ? `tomorrow, ${clock(ms)}` : d < 7 ? `${weekday(ms).slice(0, 3)}, ${clock(ms)}` : date(ms)
+}
+const cost = (v) => (!v ? '' : v < 0.01 ? 'under 1¢' : usd(Math.round(v * 100) / 100))
+const part = (p, else_) => (p?.of ? `${Math.round((p.done / p.of) * 100)}% done` : p?.text ? short(p.text, 40) : else_)
+
+function ofJob(j) {
+  const r = j.run, base = { key: `j${j.id}`, title: short(j.came?.title ?? j.text, 140), who: [r?.who ?? j.who], cost: cost(j.cost?.usd), to: ['jobs', { sub: j.id }], at: r?.since ?? j.createdAt, group: j.repeat || j.came ? 'self' : 'single', fresh: !!r?.fresh, job: j }
+  const is = (s, how, t = '') => ({ ...base, s, how, when: t })
+  if (j.group === 'needs') return is('w', { asks: 'Your answer', cannot: 'Can’t do it', gone: 'Nobody does it now' }[j.state] ?? 'Stands still', age(base.at))
+  // of one that comes again, a result that you looked at is settled: the next one comes anyway
+  if (j.state === 'ready' && (!j.repeat || r.fresh)) return is('w', 'Look at the result', age(base.at))
+  if (j.state === 'given') return is('g', r.asked && !r.takenAt ? 'Does it again' : 'On its list', age(base.at))
+  if (j.state === 'working') return is('g', part(r.progress, 'Working on it'), age(r.takenAt ?? base.at))
+  if (j.state === 'later' && !j.repeat) return is('p', 'Once, later', coming(j.nextAt))
+  if (j.repeat && j.series !== 'stopped') return is('p', j.series === 'paused' ? 'On pause' : daysSay(j.repeat.days.join()), j.series === 'on' && j.nextAt ? coming(j.nextAt) : '')
+  const at = r?.endedAt ?? base.at
+  return { ...is('d', j.repeat ? 'Stopped' : j.state === 'back' ? 'Taken back' : 'Done', when(at)), at }
+}
+
+const ASKS = { question: 'Your answer', result: 'Look at it', stuck: 'Is stuck', yours: 'Your turn', still: 'Stands still', money: 'Money is used up', plan: 'Your yes' }
+/** The steps of one project. While there is only a plan, that is one thing: the plan. */
+function ofProject(p, waiting) {
+  const group = `p${p.id}`, w = waiting.filter((x) => x.project === p.id), to = ['projects', { sub: p.id }]
+  const one = (key, s, title, who, how, at, o = {}) => ({ key: `${group}${key}`, s, title, who, how, when: s === 'w' || s === 'g' ? age(at) : '', cost: '', to, at, group, fresh: false, ...o })
+  if (OVER.includes(p.state)) return [one('', 'd', p.name, p.team, p.state === 'done' ? 'Done' : 'Ended early', p.endedAt, { when: when(p.endedAt), cost: cost(p.spent), group: 'over', fresh: p.fresh > 0 })]
+  if (p.state === 'planning') { const still = w.find((x) => x.kind === 'still'); return [one('plan', still ? 'w' : 'g', 'Make the plan', [p.lead], still ? ASKS.still : 'Thinks about it', still?.at ?? p.createdAt)] }
+  if (p.state === 'planned') { const plan = w.find((x) => x.kind === 'plan'); return [one('plan', 'w', p.of ? 'Start the plan?' : 'Write the steps', p.of ? p.team : [null], p.of ? `Your yes, ${p.of} ${p.of === 1 ? 'step' : 'steps'}` : ASKS.yours, plan?.at ?? p.createdAt)] }
+  const all = p.steps.filter((s) => s.state !== 'dropped'), out = w.filter((x) => !x.step).map((x) => one(x.kind, 'w', x.kind === 'money' ? 'Give it more, or end it' : p.name, p.team, ASKS[x.kind], x.at))
+  for (const s of all) {
+    const need = w.find((x) => x.step?.id === s.id), ends = p.time?.steps.find((x) => x.step === s.n)?.ends, o = { cost: cost(s.spent), to: ['projects', { sub: [p.id, s.id] }], fresh: s.fresh }
+    const is = (k, how, at, more) => out.push(one(`s${s.id}`, k, s.title, [s.who], how, at, { ...o, ...more }))
+    if (need) is('w', ASKS[need.kind], need.at)
+    else if (s.state === 'done') is('d', 'Done', s.handedAt ?? s.since, { when: when(s.handedAt ?? s.since) })
+    else if (p.state === 'paused') is('p', 'On pause', s.since)
+    else if (s.state === 'working' || s.state === 'stuck') is('g', s.state === 'stuck' ? ASKS.stuck : part(s.progress, 'Working on it'), s.since, ends ? { when: `until ${coming(ends)}` } : {})
+    else {
+      const on = all.filter((x) => s.after.includes(x.n) && x.state !== 'done')
+      is('p', on.length ? `After ${on.length > 1 ? `${on.length} others` : `“${short(on[0].title, 30)}”`}` : 'Begins soon', s.since)
+    }
+  }
+  return out
+}
+
+const COMES = { call: 'When a program calls', mail: 'When an e-mail comes', issues: 'When an issue is opened', files: 'When a file comes' }
+function ofStart(s) {
+  const lost = s.on && (s.gone || s.trouble)
+  return { key: `a${s.id}`, s: lost ? 'w' : 'p', title: s.name, who: s.gone ? [] : [s.who === 'fit' ? FITS : { id: s.who, name: nameOf(byId(s.who)) }], how: !s.on ? 'Switched off' : s.gone ? 'Nobody does it now' : s.trouble ? 'Something is wrong' : COMES[s.kind], when: s.on && s.today ? `${s.today} today` : '', cost: '', to: ['starts', { sub: s.id }], at: s.last[0]?.at ?? s.createdAt, group: 'self', fresh: false }
+}
+
+export const rowsOf = (d) => [...(d.projects?.projects ?? []).flatMap((p) => ofProject(p, d.projects.waiting)), ...d.jobs.map(ofJob), ...(d.starts ?? []).map(ofStart)]
+
+const ORDER = 'wgpd'
+export const WORDS = { w: 'Waits for you', g: 'Going on', p: 'Planned', d: 'Done' }
+const byState = (a, b) => ORDER.indexOf(a.s) - ORDER.indexOf(b.s) || b.at - a.at
+/** Sorted into groups: [{id, name, rows, waits, part, project, who}], those with something for you first. `by`: project, agent or state. */
+export function groupsOf(rows, by, projects = []) {
+  const found = new Map(), into = (id, make, r) => { if (!found.has(id)) found.set(id, { id, ...make(), rows: [] }); found.get(id).rows.push(r) }
+  for (const r of rows) {
+    if (by === 'state') into(r.s, () => ({ name: WORDS[r.s], at: ORDER.indexOf(r.s) }), r)
+    else if (by === 'agent') for (const w of r.who) into(w ? String(w.id) : 'you', () => ({ name: w ? nameIn(w) : 'You', who: w && w !== FITS ? w : null, at: w && w !== FITS ? 1 : 2 }), r)
+    else into(r.group, () => { const p = projects.find((x) => r.group === `p${x.id}`); return p ? { name: p.name, project: p, part: p.of && p.startedAt ? p.done / p.of : null, at: 1 } : { single: { name: 'Single jobs', at: 2 }, self: { name: 'By themselves', at: 3 }, over: { name: 'Finished projects', at: 4 } }[r.group] }, r)
+  }
+  const out = [...found.values()]
+  for (const g of out) { g.waits = g.rows.filter((r) => r.s === 'w').length; g.rows.sort(byState) }
+  return out.sort((a, b) => a.at - b.at || (by === 'state' ? 0 : (b.waits > 0) - (a.waits > 0)) || b.rows[0].at - a.rows[0].at)
+}

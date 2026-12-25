@@ -1,4 +1,4 @@
-// Projects: a job for a team. First the plan, which waits for a yes; then who is at which step, what is there already, and
+// One project, #/projects/3: a job for a team; #/projects/3/<step> with that step chosen. All of them are on the page Work. First the plan, which waits for a yes; then who is at which step, what is there already, and
 // what the team wants to know.
 import { del, get, patch, post } from '../lib/api.js'
 import { byId, nameOf, stateOf } from '../lib/house.js'
@@ -7,8 +7,7 @@ import { spend, usd } from '../lib/jar.js'
 import { date, long, when } from '../lib/time.js'
 import { ask, dialog, icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { able, and, change, copy, face, files, filesOf, nameIn, short, soon } from './jobs-parts.js'
-import { mostOptions, projectSays, trio } from './jobs.js'
+import { able, and, change, copy, face, files, filesOf, mostOptions, nameIn, short, soon } from './jobs-parts.js'
 
 const YOU = 'you', OVER = ['done', 'ended'], BEFORE = ['planning', 'planned']
 const BOOK = 'M4 4h5a3 3 0 0 1 3 3v9a2 2 0 0 0-2-2H4zM16 4h-1a3 3 0 0 0-3 3v9a2 2 0 0 1 2-2h2z'
@@ -147,7 +146,7 @@ const leads = (cx, p) => pick({ value: p.lead?.id ?? YOU, label: 'In charge', op
 function planning(cx, p) {
   const c = byId(p.lead?.id), n = nameIn(p.lead), s = stateOf(c)
   const now = s.is === 'paused' ? `${n} is on pause. It makes the plan when the pause is over.` : s.is === 'awake' ? `${n} is awake. This takes a few minutes.` : `${n} has to wake up for this, so it takes a few minutes. In its hours for sleep it waits.`
-  return html`<section class="jwt" role="status">${creature(c, 132, { awake: true })}<h2>${n} makes the plan</h2><p>${now}</p><p>Nothing else starts before you have seen it. You can leave this page: Jobs shows a line when the plan is there.</p></section>
+  return html`<section class="jwt" role="status">${creature(c, 132, { awake: true })}<h2>${n} makes the plan</h2><p>${now}</p><p>Nothing else starts before you have seen it. You can leave this page: Work shows a line when the plan is there.</p></section>
 <div class="tg jst"><label>In charge ${leads(cx, p)}</label><button type="button" class="btn" onclick=${() => cx.talkTo({ creature: p.lead.id, about: short(p.name, 60) })}>Write to ${n}</button>${cx.state.form ? '' : html`<button type="button" class="tx" onclick=${() => newStep(cx, p)}>Write the steps yourself</button>`}</div>${cx.state.form ? adds(cx, p) : ''}`
 }
 async function start(cx, p, b) {
@@ -194,14 +193,8 @@ async function end(cx, p) {
 function one(cx, p) {
   const w = cx.data.waiting, act = (word, words) => change(cx, (b) => post(at(p, `/${word}`), b), { words }), broke = p.why === 'money'
   const talks = p.startedAt && !OVER.includes(p.state)
-  return html`<div class="mainx jbp" key=${`p${p.id}`}><header class="hdx"><div><a class="tx" href=${cx.href('jobs')}>${icon('back', 18)}Jobs</a><h1>${p.name}</h1><p class="ss">${sub(p)}</p></div><div class="tg">${talks ? html`<a class="btn" href=${cx.href('talk', { sub: p.room })}>Their room</a>` : ''}${p.state === 'running' ? html`<button type="button" class="btn" onclick=${() => act('pause', 'It is on pause.')}>Pause</button>` : p.state === 'paused' && !broke ? html`<button type="button" class="btn pri" onclick=${() => act('go', 'It goes on.')}>Go on</button>` : ''}${OVER.includes(p.state) ? '' : html`<button type="button" class="btn" onclick=${() => end(cx, p)}>End it</button>`}</div></header>
+  return html`<div class="mainx jbp" key=${`p${p.id}`}><header class="hdx"><div><a class="tx" href=${cx.href('work')}>${icon('back', 18)}Work</a><h1>${p.name}</h1><p class="ss">${sub(p)}</p></div><div class="tg">${talks ? html`<a class="btn" href=${cx.href('talk', { sub: p.room })}>Their room</a>` : ''}${p.state === 'running' ? html`<button type="button" class="btn" onclick=${() => act('pause', 'It is on pause.')}>Pause</button>` : p.state === 'paused' && !broke ? html`<button type="button" class="btn pri" onclick=${() => act('go', 'It goes on.')}>Go on</button>` : ''}${OVER.includes(p.state) ? '' : html`<button type="button" class="btn" onclick=${() => end(cx, p)}>End it</button>`}</div></header>
 ${p.about && short(p.about, 60) !== p.name ? html`<p class="jab">You asked: “${p.about}”</p>` : ''}${OVER.includes(p.state) ? files(p.files) : filesOf(p.files, (l) => change(cx, (b) => patch(at(p), b), { body: { files: l.map((f) => f.id) } }))}${p.state === 'planning' ? html`${w.map((x) => wants(cx, p, x))}${planning(cx, p)}` : p.state === 'planned' ? planned(cx, p, w) : running(cx, p, w)}</div>`
-}
-function all(cx, l, waiting) {
-  const row = (p) => html`<a class="jcd" key=${p.id} href=${cx.href('projects', { sub: p.id })}>${trio(p.team)}<span><b class="cl">${p.name}</b><span class=${`st ${p.state === 'planned' || waiting.some((w) => w.project === p.id) ? 'q' : 'w'}`}>${projectSays(p, waiting)}${p.lead ? `, ${nameIn(p.lead)} leads` : ''}</span></span>${p.fresh ? html`<span class="nwd" role="img" aria-label="new"></span>` : icon('next', 18)}</a>`
-  const open = l.filter((p) => !OVER.includes(p.state)), over = l.filter((p) => OVER.includes(p.state)), part = (t, x) => (x.length ? html`<h2 class="lab">${t}</h2><div>${x.map(row)}</div>` : '')
-  return html`<div class="mainx jbp" key="all"><header class="hdx"><div><a class="tx" href=${cx.href('jobs')}>${icon('back', 18)}Jobs</a><h1>Projects</h1><p class="ss">A job for a team. You see who does what before anything starts.</p></div>${able().length > 1 && l.length ? html`<a class="btn pri" href=${cx.href('jobs', { sub: ['new', 'team'] })}>Give a team a job</a>` : ''}</header>
-${l.length ? html`<section class="jls wide">${part('Now', open)}${part('Over', over)}</section>` : html`<div class="none"><h2>No projects yet</h2><p>${able().length > 1 ? 'Give a job to a team: one of them makes the plan, each does a part, and you say yes or no on the way.' : 'A team needs two. Wake one more, and they can share your work.'}</p>${able().length > 1 ? html`<a class="btn pri" href=${cx.href('jobs', { sub: ['new', 'team'] })}>Give a team a job</a>` : html`<a class="btn pri" href=${cx.href('birth')}>Wake one more</a>`}</div>`}</div>`
 }
 
 const idOf = (cx) => (/^\d+$/.test(cx.sub[0] ?? '') ? Number(cx.sub[0]) : null)
@@ -212,18 +205,17 @@ export default {
   css: true, every: 5000,
   async load(cx) {
     const id = idOf(cx)
-    if (id === null) return get('/team-projects', cx.signal)
     try {
       const [d, l] = await Promise.all([get(`/team-projects/${id}`, cx.signal), cx.state.log ? get(`/team-projects/${id}/log`, cx.signal) : null])
       return { id, ...d, log: l?.log ?? null }
     } catch (err) { if (err.status === 404) return { id, project: null }; throw err }
   },
-  turn(cx) { seen(cx); Object.assign(cx.state, { sel: null, form: null, words: {}, no: null, log: false }); cx.el.scrollTop = 0; void cx.reload() },
+  enter(cx) { if (cx.sub[1]) cx.set({ sel: Number(cx.sub[1]) }) },
+  turn(cx) { seen(cx); Object.assign(cx.state, { sel: Number(cx.sub[1]) || null, form: null, words: {}, no: null, log: false }); cx.el.scrollTop = 0; void cx.reload() },
   leave: seen,
   view(cx) {
     const d = cx.data, id = idOf(cx)
-    if (id === null) return d.projects ? all(cx, d.projects, d.waiting) : html`<h1 class="vh">Projects</h1>`
     if (d.id !== id) return html`<h1 class="vh">Projects</h1><div class="wt"><div class="sk" style="height:34px;width:320px"></div><div class="sk" style="height:220px"></div></div>`
-    return d.project ? one(cx, d.project) : html`<div class="none"><h1>There is no such project</h1><p>The address may be from another house.</p><a class="btn pri" href=${cx.href('projects')}>All projects</a></div>`
+    return d.project ? one(cx, d.project) : html`<div class="none"><h1>There is no such project</h1><p>The address may be from another house.</p><a class="btn pri" href=${cx.href('work')}>See all work</a></div>`
   },
 }
