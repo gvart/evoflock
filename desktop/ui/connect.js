@@ -1,4 +1,4 @@
-/* Where the house is: on this computer, on another one, or at an address. The same page adds a computer to the open house (#join). */
+/* The first start: one press begins on this computer; a house that is elsewhere, or another computer, are the other ways. The same page adds a computer to the open house (#join). */
 const why = location.hash.slice(1), joining = why === 'join'
 const PANES = ['first', 'here', 'other', 'address-pane']
 let touched = false, pane = '', s = null
@@ -24,7 +24,7 @@ const LINUX = [['look', 'See what is here'], ['parts', 'Fetch what runs a small 
 const SAME = { folders: 'start', runtime: 'start', ready: 'open' }
 const WHAT = { missing: 'Docker is missing', off: 'Docker is not running', denied: 'Docker does not let you in', kind: 'Docker is set up in another way', failed: 'That did not work' }
 function drawHere() {
-  $('here-needs').textContent = s.home.way !== 'docker' ? 'No Docker needed' : `Needs ${s.platform === 'darwin' ? 'Docker Desktop, OrbStack or Colima' : s.platform === 'win32' ? 'Docker Desktop' : 'Docker'}`
+  $('here-needs').textContent = s.home.way !== 'docker' ? 'The app sets everything up. No Docker is needed.' : `The app sets everything up. It needs ${s.platform === 'darwin' ? 'Docker Desktop, OrbStack or Colima' : s.platform === 'win32' ? 'Docker Desktop' : 'Docker'}.`
   const h = s.home, now = h.way === 'linux' ? h.step === 'ready' ? 'open' : h.step : SAME[h.step] ?? h.step, t = h.trouble
   $('here-title').textContent = h.open && !['parts', 'bodies'].includes(now) ? 'Opening the house' : h.open ? 'Bringing the house up to date' : 'Making a house on this computer'
   const system = h.way === 'system'

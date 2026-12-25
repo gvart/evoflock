@@ -187,7 +187,7 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
   try {
     await withApp(async ({ data, page, ended }) => {
       const main = await page('connect.html')
-      await main.waitForFunction(() => /No Docker needed/.test(document.getElementById('here-needs')!.textContent!))
+      await main.waitForFunction(() => /No Docker is needed/.test(document.getElementById('here-needs')!.textContent!))
       await main.click('#to-here')
       let line = ''
       for (const from = Date.now(); !main.url().startsWith('http://127.0.0.1:'); await wait(1000)) {
