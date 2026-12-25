@@ -243,7 +243,12 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
         const inside = (...a: string[]) => { try { return lima('shell', '--workdir', '/', 'house', 'sudo', 'podman', ...a) } catch (err) { return `failed: ${(err as Error).message}` } }
         // this machine is a Mac inside a computer, with a Linux inside: all of it is slow
         const from = Date.now()
-        await until('it runs', () => inside('ps', '--format', '{{.Names}}').split('\n').includes(name) || undefined)
+        // its engine is installed first, in the background, and with a slow line the app gives that 15 minutes
+        try { await until('it runs', async () => { await wait(1800); return inside('ps', '--format', '{{.Names}}').split('\n').includes(name) || undefined }, 400) } catch (err) {
+          console.error(inside('ps', '-a'), lima('shell', '--workdir', '/', 'house', 'sudo', 'journalctl', '--no-pager', '-n', '40', '-u', 'keeper-helper'))
+          throw err
+        }
+        console.log(`it runs after ${Math.round((Date.now() - from) / 1000)} s`)
         try { await until('it thinks', () => asked > 0 || undefined, 2000) } catch (err) {
           // not with execFileSync: the model answers from this very process
           const { promisify } = await import('node:util')

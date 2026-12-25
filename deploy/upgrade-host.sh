@@ -182,7 +182,8 @@ if [[ $(podman image inspect --format '{{index .Labels "creature.sum"}}' localho
   build_image() { # label value, further options
     podman build -q --label "creature.sum=$1" "${@:2}" -t localhost/creature -f "$stage/deploy/container/Containerfile" "$stage/deploy/container"
   }
-  if ! build_image "$sum"; then
+  # a second time for a connection that was lost for a moment: what was built before that is kept
+  if ! build_image "$sum" && ! { sleep 5; build_image "$sum"; }; then
     missing+=("in the creature image")
     if podman image exists localhost/creature; then
       echo "the creature image could not be built; it stays as it was" >&2
