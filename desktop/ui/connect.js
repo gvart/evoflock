@@ -53,12 +53,18 @@ $('here-back').addEventListener('click', () => { void call('hereCancel'); show('
 // ---- another computer
 const OTHER = [['reach', 'Reach it'], ['check', 'See whether Evoflock fits there'], ['copy', 'Copy Evoflock there'], ['install', 'Install it, which takes 5 to 20 minutes'], ['open', 'Open the door']]
 const JOIN = [['share', 'Open this house for it: the house starts again for a moment'], ...OTHER.slice(0, 4)].sort((a, b) => ['reach', 'share', 'check', 'copy', 'install'].indexOf(a[0]) - ['reach', 'share', 'check', 'copy', 'install'].indexOf(b[0]))
-$('other-title').textContent = joining ? 'Add a computer' : 'Put Evoflock on another computer'
-$('other-lead').textContent = joining ? 'Creatures can live on it, and you see them here with the others.' : 'It should be one that stays on, in the same network as this one.'
+// a house is there that this app did not put there: what it would change is shown before anything is changed
+let taking = false
 $('other-back').textContent = joining ? 'Close' : 'Choose another place'
 function drawOther() {
-  const o = s.other, mine = o.mode === (joining ? 'host-agent' : 'observatory'), busy = o.working && mine, done = mine && o.step === 'done'
-  $('other-fields').hidden = busy || done
+  const o = s.other, mine = o.mode === (joining ? 'host-agent' : 'observatory'), busy = o.working && mine, done = mine && o.step === 'done', there = mine && !busy ? o.already : null
+  $('other-title').textContent = there ? (taking ? `Update ${o.name} from this app?` : 'Evoflock already runs there') : joining ? 'Add a computer' : 'Put Evoflock on another computer'
+  $('other-lead').textContent = there ? (taking ? 'It gets the version of this app now, in 5 to 20 minutes.' : `A house with its agents lives on ${o.name}. Nothing was changed on it.`)
+    : joining ? 'Creatures can live on it, and you see them here with the others.' : 'It should be one that stays on, in the same network as this one.'
+  $('there-open').hidden = !there || taking
+  $('there-take').hidden = !there?.can || taking
+  $('taking').hidden = $('taking-back').hidden = !there || !taking
+  $('other-fields').hidden = busy || done || !!there
   $('ask').hidden = !(busy && o.ask)
   $('ask-at').textContent = o.ask?.at ?? ''
   $('ask-print').textContent = o.ask?.print ?? ''
@@ -69,8 +75,9 @@ function drawOther() {
   $('other-said').textContent = mine && !busy ? o.error : ''
   $('other-more').hidden = !(mine && !busy && o.error && o.log)
   $('other-log').textContent = o.log
-  $('other-go').hidden = busy
-  $('other-go').textContent = done ? 'See your computers' : joining ? 'Add it' : 'Put it there'
+  $('other-go').hidden = busy || (!!there && !taking)
+  $('other-row').hidden = $('other-go').hidden
+  $('other-go').textContent = done ? 'See your computers' : joining ? 'Add it' : there ? 'Update it' : 'Put it there'
   $('other-back').hidden = busy
   if (done && joining) { $('other-title').textContent = `${o.name} is in the house`; $('other-lead').textContent = 'You can wake a creature on it now.' }
 }
@@ -78,13 +85,21 @@ $('to-other').addEventListener('click', () => show('other'))
 $('other').addEventListener('submit', async (e) => {
   e.preventDefault()
   if (s.other.step === 'done' && joining) return call('joined')
-  const password = $('pass').value
+  const password = $('pass').value, take = taking
+  taking = false
   // what is wrong is in the state; before the work began, only here
-  try { await call(joining ? 'join' : 'build', { address: $('host').value, user: $('user').value, password }); $('pass').value = '' } catch (err) { $('other-said').textContent = err.message }
+  try { await call(joining ? 'join' : 'build', { address: $('host').value, user: $('user').value, password, ...(take ? { take } : {}) }); $('pass').value = '' } catch (err) { if (!s.other.already) $('other-said').textContent = err.message }
 })
 $('ask-yes').addEventListener('click', () => call('trust', true))
 $('ask-no').addEventListener('click', () => call('trust', false))
-$('other-back').addEventListener('click', () => (joining ? window.close() : show('first')))
+$('there-more').addEventListener('click', () => { taking = true; drawOther(); $('other-go').focus() })
+$('taking-back').addEventListener('click', () => { taking = false; drawOther(); $('there-more').focus() })
+$('there-go').addEventListener('click', async () => {
+  $('there-go').disabled = true
+  $('other-said').textContent = ''
+  try { await call('connect', s.other.already.origin) } catch (err) { $('other-said').textContent = err.message } finally { $('there-go').disabled = false }
+})
+$('other-back').addEventListener('click', () => { if (joining) return window.close(); taking = false; call('forget').catch(() => {}); show('first') })
 
 // ---- an address
 const gone = why === 'gone'
