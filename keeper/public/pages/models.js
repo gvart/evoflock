@@ -99,6 +99,12 @@ async function rename(cx, m) {
   const ok = await formBox('What do you call it?', { name: m.name }, (s, set) => field({ id: 'rn', label: 'Name', value: s.name, max: 80, oninput: (v) => set({ name: v }), hint: 'Only you see this name.' }), 'Save', async (s) => { if (!s.name.trim()) throw new Error('Give it a name.'); await patch(`/models/${m.id}`, { name: s.name.trim() }); return true })
   if (ok) void cx.reload()
 }
+/** Only a model on a server of one's own: other makers set this themselves, and some refuse a call that names it. */
+async function calm(cx, m) {
+  const on = !m.calm
+  if (on && !await ask({ title: `Ask ${m.name} with as little chance as it takes?`, text: 'Every call then says temperature 0 and the same seed, whatever else it says. That makes the same answer to the same question likely, not certain, and answers can get plainer. Only a test shows how alike they are.', yes: 'Less chance', no: 'Not now' })) return
+  if (await did(() => patch(`/models/${m.id}`, { calm: on }), on ? `${m.name} is asked with as little chance as it takes.` : `${m.name} answers freely again.`)) void cx.reload()
+}
 async function tryIt(cx, m) {
   if (m.money && !await ask({ title: `Test ${m.name}?`, text: 'This is one short call that you pay for.', yes: 'Test it' })) return
   const wait = runTest(m).then((r) => say(cannot({ ...m, ...r }) || `${m.name} answered, and can use tools.`, { bad: !!cannot({ ...m, ...r }) }), (err) => say(err.message, { bad: true }))
@@ -127,6 +133,7 @@ ${isClaude(m) ? '' : m.money ? html`<div class="aif"><span class="lab">How much 
 const itemsOf = (cx, m) => (m.broken ? [{ icon: 'trash', text: 'Remove it', bad: true, do: () => remove(cx, m) }] : [
   local().length && !cannot(m) && { icon: 'people', text: 'Give it to someone', key: 'g', do: async () => { if (await give(m)) void cx.reload() } }, { icon: 'play', text: 'Test it', key: 't', do: () => tryIt(cx, m) }, '-',
   m.money && { icon: 'sliders', text: 'Change the limit', key: 'l', do: () => changeLimit(cx, m) }, m.money && { icon: 'pen', text: 'Look at its price', do: () => changePrice(cx, m) }, !m.money && !isPlan(m) && (m.provider !== 'local' || m.keyEnd) && { icon: 'sliders', text: 'Count its money', do: () => countMoney(cx, m) },
+  m.provider === 'local' && { icon: 'sliders', text: m.calm ? 'Let it answer freely again' : 'Less chance in its answers', do: () => calm(cx, m) },
   { icon: 'pen', text: 'Rename it', do: () => rename(cx, m) }, !m.free && !isPlan(m) && { icon: 'lock', text: m.provider === 'local' ? 'Its address and key' : 'New key', do: () => newKey(cx, m) }, '-', { icon: 'trash', text: 'Remove it', bad: true, do: () => remove(cx, m) },
 ].filter(Boolean))
 
@@ -158,7 +165,7 @@ const SPEED = { fast: 'answers fast', middling: 'takes a moment to answer', slow
 const knows = (m) => { const t = [m.pictures === true ? 'understands pictures' : m.pictures === false ? 'reads only text' : '', SPEED[m.speed] ?? ''].filter(Boolean).join(', '); return t ? `${t[0].toUpperCase()}${t.slice(1)}.` : '' }
 function card(cx, m) {
   const st = standing(m), $ = m.money, mk = makerOf(m), at = m.provider === 'local' ? (m.free ? 'free, on the observatory’s computer' : `on ${String(m.baseUrl ?? '').replace(/^https?:\/\//, '').replace(/\/v1$/, '')}`) : isPlan(m) ? 'with your ChatGPT plan' : `${mk.name}, paid by use`
-  const own = !$ && !m.broken ? (isPlan(m) ? 'Uses your ChatGPT plan. Its limit is time.' : m.provider === 'local' && !m.keyEnd ? 'Costs nothing for each use. Its limit is time.' : 'What it costs is not counted. Its limit is time.') : ''
+  const own = !$ && !m.broken ? (isPlan(m) ? 'Uses your ChatGPT plan. Its limit is time.' : m.provider === 'local' && !m.keyEnd ? 'Costs nothing for each use. Its limit is time.' : 'What it costs is not counted. Its limit is time.') + (m.calm ? ' Asked with as little chance as it takes.' : '') : ''
   const act = isPlan(m) && keyRefused(m) ? html`<a class="btn" href=${cx.href('models', { sub: ['new', 'chatgpt'] })}>Sign in again</a>` : keyRefused(m) ? html`<button type="button" class="btn" onclick=${() => newKey(cx, m)}>New key</button>` : $?.confirm ? html`<button type="button" class="btn" onclick=${() => changePrice(cx, m)}>Look at it</button>` : $ ? html`<button type="button" class="tx" onclick=${() => changeLimit(cx, m)}>Change the limit</button>` : !m.usedBy.length && !cannot(m) && local().length ? html`<button type="button" class="tx" onclick=${async () => { if (await give(m)) void cx.reload() }}>Give it to someone</button>` : ''
   return html`<article class="bx mdc" key=${m.id} data-cx="model" data-id=${m.id}><div class="mdh">${sign(mk.id)}<div><h2 class="h2 el">${m.name}</h2><p class="sm el">${m.modelId === m.name ? '' : `${m.modelId}, `}${at}</p></div><button type="button" class="btn mdm" aria-label=${`More for ${m.name}`} aria-haspopup="menu" onclick=${(e, b) => { const r = b.getBoundingClientRect(); openCx(b, r.left, r.bottom + 6) }}>•••</button></div>
 ${mark(st)}${st.more ? html`<p class="mdw">${st.more}</p>` : ''}${knows(m) && !m.broken ? html`<p class="mdw">${knows(m)}</p>` : ''}${$ && !m.broken ? ($.left ? html`<div class="mdu">${amountOf('Today', $.spentDay, $.day, $.left.day)}${amountOf('Week', $.spentWeek, $.week, $.left.week)}</div>${$.unsure ? html`<p class="sm">${usd($.unsure)} of this is for answers that broke off. The real cost may be lower.</p>` : ''}` : html`<p class="mdw">What it cost is not known right now. Its limit is ${usd($.day)} a day and ${usd($.week)} a week.</p>`) : own ? html`<p class="mdw">${own}</p>` : ''}

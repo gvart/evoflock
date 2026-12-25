@@ -436,7 +436,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
         if (moneyTrouble(x)) throw new Refused(403, PAID.price)
         m = x
         price = x.money ? (model === x.modelId ? x.money.price : x.money.deepPrice!) : null
-        return { money: !!x.money, provider: x.provider, price, ...(x.plainTools ? { plainTools: true as const } : {}) }
+        return { money: !!x.money, provider: x.provider, price, ...(x.plainTools ? { plainTools: true as const } : {}), ...(x.calm ? { calm: true as const } : {}) }
       }
       const use = checked ? of(model) : null
       if (!checked || JSON.stringify(use) !== was) { checked = rules.check(raw, (asked) => { const u = of(asked); was = JSON.stringify(u); return u }) }

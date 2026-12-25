@@ -779,9 +779,9 @@ function makeSite(o: SiteOptions) {
     if (!o.timeZone && /^(Etc\/)?UTC$/.test(timeZone)) try { const z = readFileSync('/etc/timezone', 'utf8').trim(); if (valid(z)) return z } catch { /* then it is UTC */ }
     return timeZone
   }
-  function lockNow(): { how: string; at: number; version: string } | null {
+  function lockNow(): { how: string; at: number; version: string; home?: true } | null {
     if (!o.backupDir) return null
-    try { const l = readIndex(o.backupDir).locked; return l ? { how: l.how, at: l.at, version: l.id } : null } catch { return null } // readIndex said why
+    try { const l = readIndex(o.backupDir).locked; return l ? { how: l.how, at: l.at, version: l.id, ...(l.home ? { home: true as const } : {}) } : null } catch { return null } // readIndex said why
   }
   function onCallNow(): boolean {
     if (!o.creatureData) return false
@@ -1085,7 +1085,7 @@ function makeSite(o: SiteOptions) {
   }
   // ---- models: a key goes to the helper and never comes back; only the fields named here are passed on
   /** `spent`: what was counted; null when that is not known. */
-  const modelView = (m: ModelEntry & { broken?: true; free?: true }, spent: Spent | null = null) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test,
+  const modelView = (m: ModelEntry & { broken?: true; free?: true }, spent: Spent | null = null) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test, ...(m.calm ? { calm: true as const } : {}),
     money: moneyView(m, spent), priceMark: priceMark(m), ...(m.broken ? { broken: true } : {}), ...(m.free ? { free: true } : {}), pictures: m.pictures ?? null, speed: speedOf(m.test) })
   const ask = (c: AnyCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
   const refusal = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
@@ -1405,7 +1405,8 @@ function makeSite(o: SiteOptions) {
     const r = await ask({ do: 'bounds-get' })
     // where nothing can be switched off, it has everything
     const reach = r.ok && r.bounds ? { internet: r.bounds.internet, commands: r.bounds.commands } : r.status === 409 && /switched off/.test(r.error ?? '') ? { internet: true, commands: true } : null
-    return steady(factsOf({ brain: o.brainPath, data: o.creatureData ?? join(o.brainPath, '..'), ...(o.backupDir ? { backups: o.backupDir } : {}), reach }), now())
+    const m = await ask({ do: 'creature-model-get' })
+    return steady(factsOf({ brain: o.brainPath, data: o.creatureData ?? join(o.brainPath, '..'), ...(o.backupDir ? { backups: o.backupDir } : {}), reach, calm: m.ok && m.mind?.model?.calm === true }), now())
   }
   function download(res: ServerResponse, id: number) {
     const l = lifeById(id)
@@ -1787,7 +1788,7 @@ function makeSite(o: SiteOptions) {
     if (c.do === 'restore' && typeof c.name === 'string') payload.name = c.name
     // which version or memory, never what is said of it
     if (c.do.startsWith('version-') || c.do === 'memory-forget') { if (typeof c.id === 'string' || typeof c.id === 'number') payload.id = c.id; if (result.version) payload.version = result.version; if (result.left?.length) payload.left = result.left; if (result.kin?.length) payload.kin = result.kin }
-    if (c.do === 'lock-set' && (c.how === null || c.how === 'self' || c.how === 'all')) payload.how = c.how
+    if (c.do === 'lock-set' && (c.how === null || c.how === 'self' || c.how === 'all')) { payload.how = c.how; if (typeof c.home === 'boolean') payload.home = c.home }
     if (c.do === 'evolution-rules' || c.do === 'body-take' || c.do === 'body-keep' || c.do === 'body-stay') for (const k of ['who', 'pace', 'at', 'on']) if (typeof c[k] === 'string' || typeof c[k] === 'number' || typeof c[k] === 'boolean') payload[k] = c[k]
     if (c.do === 'message' && typeof c.text === 'string') payload.length = c.text.length
     if (c.do === 'pause' && typeof c.until === 'number') payload.until = c.until

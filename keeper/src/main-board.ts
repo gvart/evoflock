@@ -59,7 +59,8 @@ const stampFor = async (id: number): Promise<Stamp | null> => {
   const at = id === 1 ? { data: creatureData, keeper: keeperData } : pathsOf(roots, id)
   const r = await helper({ do: 'bounds-get' }, id)
   const reach = r.ok && r.bounds ? { internet: r.bounds.internet, commands: r.bounds.commands } : r.status === 409 && /switched off/.test(r.error ?? '') ? { internet: true, commands: true } : null
-  return stampOf(steady(factsOf({ brain: join(at.data, 'brain.db'), data: at.data, backups: join(at.keeper, 'backups'), reach }), systemNow()))
+  const m = await helper({ do: 'creature-model-get' }, id)
+  return stampOf(steady(factsOf({ brain: join(at.data, 'brain.db'), data: at.data, backups: join(at.keeper, 'backups'), reach, calm: m.ok && m.mind?.model?.calm === true }), systemNow()))
 }
 setInterval(() => { try { jobs.settle() } catch (err) { console.error('jobs:', (err as Error).message) } }, 15_000)
 let looking = false
@@ -70,6 +71,7 @@ setInterval(() => {
     lookAfter(projects, helper).catch((err) => console.error('projects:', (err as Error).message)),
     jobs.count(costsFrom(helper)).catch((err) => console.error('jobs:', (err as Error).message)),
     jobs.stamp(stampFor).catch((err) => console.error('jobs:', (err as Error).message)),
+    projects.stamp(stampFor).catch((err) => console.error('projects:', (err as Error).message)),
   ]).finally(() => { looking = false })
 }, 60_000)
 // copies in an experiment reach their place here, and nothing else

@@ -26,6 +26,9 @@ export type ModelEntry = {
   pictures?: boolean
   /** it takes its tools only in the older place; see format-responses.ts */
   plainTools?: true
+  /** every call asks for as little chance as its server takes: temperature 0 and one seed. Only for a server of one's own:
+   *  other makers set this themselves, and some refuse a call that names it */
+  calm?: true
   money?: Money
   /** it is a model of the house this computer is paired with: every call goes on there, where its key and money are.
    *  `format`: how it is spoken to; `money`: whether the house counts money for it */
@@ -197,6 +200,7 @@ function clean(v: unknown): ModelEntry[] {
     ...(typeof v.thinks === 'boolean' ? { thinks: v.thinks } : {}),
     ...(typeof v.pictures === 'boolean' ? { pictures: v.pictures } : {}),
     ...(v.plainTools === true ? { plainTools: true as const } : {}),
+    ...(v.calm === true && v.provider === 'local' ? { calm: true as const } : {}),
     ...(money ? { money } : {}),
     ...(far ? { far } : {}),
     test: t && { at: Number(t.at), answered: t.answered === true, tools: t.tools === true, error: str(t.error), ...(typeof t.ms === 'number' && t.ms >= 0 ? { ms: t.ms } : {}) },

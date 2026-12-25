@@ -3,6 +3,7 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Pace, Task } from './project-time.ts'
 import { No, PERSON, type Chat, type FileRef, type Life, type People } from './chat.ts'
+import { readStamp, type Stamp } from './steady.ts'
 
 /** Projects that several creatures work on together (KEEPER_DATA/board/projects.db): steps that rest on each other, who does
  *  each, who is in charge, and what it may cost. The web app and the board service each hold it open, as they do the chat.
@@ -20,6 +21,7 @@ export type StepView = {
   /** how long whoever planned it thinks it takes, in minutes */ minutes: number | null; /** worked on so far, in ms */ worked: number
   /** what there is of it before it is done */ progress: Progress | null; /** what the owner is asked now */ question: { text: string; options: string[] } | null; answers: { question: string; answer: string; at: number }[]
   handedAt: number | null; /** a finished part that the owner has not seen */ fresh: boolean; /** nothing came of it for a day */ still: boolean
+  /** the mark of the one who worked on it, as it was at its last stretch of work (steady.ts); null: not known */ made: string | null
 }
 export type Progress = { at: number; text: string; done: number | null; of: number | null; files: FileRef[] }
 export type ProjectView = {
@@ -66,6 +68,7 @@ const COLUMNS: [table: string, name: string, type: string][] = [
   ['projects', 'plan', 'INTEGER NOT NULL DEFAULT 1'], /* the owner changed the plan: it is not made anew over that */ ['projects', 'own', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'gives', 'TEXT'], ['projects', 'files', "TEXT NOT NULL DEFAULT '[]'"], ['projects', 'seen_at', 'INTEGER NOT NULL DEFAULT 0'],
   /* the owner gave its last step to somebody else, while there was only a plan */ ['team', 'spare', 'INTEGER NOT NULL DEFAULT 0'],
   ['steps', 'minutes', 'INTEGER'], ['steps', 'progress', 'TEXT'], ['steps', 'handed_at', 'INTEGER'],
+  /* what its doer was then: see steady.ts */ ['works', 'made', 'TEXT'],
 ]
 type Row = Record<string, unknown>
 type Project = { id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number }
@@ -193,12 +196,13 @@ export class Projects {
   private view(p: Project): ProjectView {
     const steps = this.steps(p), here = steps.filter((s) => s.state !== 'dropped')
     const cost = new Map(this.all<{ step: number; usd: number }>('SELECT step, sum(usd) AS usd FROM works WHERE project = ? AND step IS NOT NULL GROUP BY step', p.id).map((r) => [r.step, r.usd]))
+    const made = new Map(this.all<{ step: number; made: string }>('SELECT step, made FROM works WHERE project = ? AND step IS NOT NULL AND made IS NOT NULL ORDER BY id', p.id).map((r) => [r.step, readStamp(r.made)?.mark ?? null]))
     return {
       id: p.id, name: p.name, about: p.about, files: JSON.parse(p.files) as FileRef[], state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), show: p.show, most: p.most, spent: cents(this.spent(p)),
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
       plan: p.plan, gives: p.gives, fresh: steps.filter((s) => this.isNew(p, s)).length, still: this.noPlan(p),
       room: p.room, createdAt: p.created_at, startedAt: p.started_at, endedAt: p.ended_at, done: here.filter((s) => s.state === 'done').length, of: here.length,
-      steps: steps.map((s) => ({ id: s.id, n: s.n, title: s.title, about: s.about, who: this.whoIn(p, doer(s)), state: s.state, since: s.since, after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), result: s.result, files: JSON.parse(s.files) as FileRef[], said: s.said, spent: cents(cost.get(s.id) ?? 0),
+      steps: steps.map((s) => ({ id: s.id, n: s.n, title: s.title, about: s.about, who: this.whoIn(p, doer(s)), state: s.state, since: s.since, after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), result: s.result, files: JSON.parse(s.files) as FileRef[], said: s.said, spent: cents(cost.get(s.id) ?? 0), made: made.get(s.id) ?? null,
         minutes: s.minutes, worked: this.worked(s), progress: s.progress === null ? null : JSON.parse(s.progress) as Progress, question: s.state === 'asks' ? this.asks(s) : null, answers: this.answers(s).map((a) => ({ question: a.text, answer: a.answer!, at: a.answered_at! })), handedAt: s.handed_at, fresh: this.isNew(p, s), still: this.still(p, s) })),
     }
   }
@@ -868,6 +872,16 @@ export class Projects {
       })
     }
     this.flush()
+  }
+  /** Keeps with each stretch of work what its doer was then: asked once, soon after it began, and again only while nobody could say. */
+  async stamp(ask: (creature: number) => Promise<Stamp | null>): Promise<void> {
+    const open = this.all<{ id: number; creature: number }>('SELECT id, creature FROM works WHERE made IS NULL AND (to_at IS NULL OR to_at > ?) ORDER BY id LIMIT 500', this.now() - SETTLE_MS)
+    const asked = new Map<number, Stamp | null>()
+    for (const w of open) {
+      if (!asked.has(w.creature)) asked.set(w.creature, await ask(w.creature).catch(() => null))
+      const s = asked.get(w.creature)
+      if (s) this.run('UPDATE works SET made = ? WHERE id = ? AND made IS NULL', JSON.stringify(s), w.id)
+    }
   }
   /** Asks what the work has cost since the last time, and pauses each project whose money is used up. Those who were at it
    *  are given back: they are sent to rest, as what they do now is not paid for. */

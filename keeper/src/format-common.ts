@@ -21,7 +21,7 @@ export type Checked = { bytes: number; rest: string; items: { hash: string; byte
  *  may be higher by, for where it is computed */
 export type Whole = { ask: Buffer; counted?: number | null; pages: boolean; margin: number }
 /** The model that was asked for, as the relay knows it. Throws for one that is not allowed. */
-export type Of = (model: unknown) => { money: boolean; provider: Provider; price: Price | null; plainTools?: true }
+export type Of = (model: unknown) => { money: boolean; provider: Provider; price: Price | null; plainTools?: true; /** asked with as little chance as its server takes */ calm?: true }
 /** Reads an answer on its way, and says what of it may go on: all but the provider's own words about an error. cost:
  *  dollars, if it says. rest: what comes last. */
 export type Meter = { feed(chunk: Buffer): string; end(): { used: Used | null; cost: number | null; rest: string }; kind(): Kind | null }

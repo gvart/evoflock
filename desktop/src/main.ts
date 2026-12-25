@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { forBrowser, onThisComputer, originFrom, placeFromLink, sameOrigin } from './address.ts'
 import { canStartWithComputer, startedByComputer, startStill, startWithComputer } from './autostart.ts'
+import { AgentBrowser, browserChanges, browserWhat } from './agent-browser.ts'
 import { Doors, whyNot } from './doors.ts'
 import { Doorway } from './doorway.ts'
 import { Homes, type Join } from './homes.ts'
@@ -28,7 +29,7 @@ const ICON = join(ROOT, 'assets', MAC ? 'icon.png' : 'app.png')
 const SOURCE = app.isPackaged ? join(process.resourcesPath, 'house') : join(ROOT, '..')
 const MAX_TEXT = 4000
 
-let settings: Settings, house: House, homes: Homes, net: Session, doors: Doors, doorway: Doorway
+let settings: Settings, house: House, homes: Homes, net: Session, doors: Doors, doorway: Doorway, agentBrowser: AgentBrowser
 let main: BrowserWindow | null = null, panel: BrowserWindow | null = null, edge: BrowserWindow | null = null, prefs: BrowserWindow | null = null, joining: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
@@ -59,7 +60,7 @@ function state() {
     status: look.status, heading: heading(look), paused: allPaused(cs), creatures: cs, waiting: waiting(cs, s.away, asks()), heads: h.shown.map((c) => c.id), more: h.more, chat,
     ...choices(), origin: s.origin,
     // what agents may use on this computer, and what they did there lately
-    doors: { open: doors.of(s.origin).map((d) => ({ id: d.id, name: d.name, path: d.path, change: d.change, known: d.connection !== null })), used: doors.used(s.origin), trouble: doorway.trouble },
+    doors: { browser: { on: !!doors.browser(s.origin), known: !!doors.browser(s.origin)?.connection, shown: agentBrowser.open }, open: doors.of(s.origin).filter((d) => d.kind === 'folder').map((d) => ({ id: d.id, name: d.name, path: d.path, change: d.change, known: d.connection !== null })), used: doors.used(s.origin), trouble: doorway.trouble },
     home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), shared: homes.file.now.here?.shared ?? false, working: homes.here.working, way: homes.way }, other: homes.other,
   }
 }
@@ -155,8 +156,8 @@ function followLink(link: string | undefined): void {
 }
 const linkIn = (argv: string[]) => argv.find((a) => /^evoflock:/i.test(a))
 /** The house on this computer: starts it, or brings it up to date, and opens it. */
-async function openHere(): Promise<boolean> {
-  const ok = await homes.hereUp(), { origin } = homes.here
+async function openHere(way?: 'docker'): Promise<boolean> {
+  const ok = await homes.hereUp(way), { origin } = homes.here
   if (!ok || !origin) return false
   goTo(origin)
   await house.refresh()
@@ -386,7 +387,7 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
     showMain()
   },
   // a house on this computer. How far it is, and what is wrong, is in the state
-  hereUp: () => { void openHere() },
+  hereUp: (arg) => { void openHere(arg === 'docker' ? arg : undefined) },
   hereCancel: () => homes.here.cancel(),
   hereStop: async () => { await homes.here.stop(); await house.refresh() },
   hereShare: async (arg) => { if (typeof arg !== 'boolean') throw new Error('yes or no'); if (!await homes.here.share(arg)) throw new Error(homes.here.state.trouble?.words ?? 'That did not work.'); await house.refresh() },
@@ -443,10 +444,25 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
     if (!d) return
     // closed here first: from this moment nothing gets through, whatever the house does
     doors.close(d.id)
+    if (d.kind === 'browser') await agentBrowser.end()
     changed()
     await doorway.forget(d)
   },
-  doorWho: (arg) => { const d = doors.get(text(arg), settings.now.origin); showMain(d?.connection ? `#/connections/${d.connection}` : '#/connections') },
+  // the agents' own browser window: on or off for this house
+  async browserSet(arg) {
+    const { origin } = settings.now
+    if (arg === true) {
+      if (origin === null || house.look.status !== 'ok') throw new Error('Open your house first; the window is for the agents of one house.')
+      doors.openBrowser(origin, Date.now())
+      await doorway.sync()
+    } else {
+      const d = doors.browser(origin)
+      if (d) { doors.close(d.id); await agentBrowser.end(); changed(); await doorway.forget(d) }
+    }
+    changed()
+  },
+  browserShow: () => { if (!agentBrowser.show()) throw new Error('No agent has opened a page yet.') },
+  doorWho: (arg) => { const d = arg === 'browser' ? doors.browser(settings.now.origin) : doors.get(text(arg), settings.now.origin); showMain(d?.connection ? `#/connections/${d.connection}` : '#/connections') },
   set: choose,
   choosing,
   lookForUpdate: async () => { await lookNow() },
@@ -528,9 +544,10 @@ async function start(): Promise<void> {
   const entered = () => { if (main && !isOwn(main) && sameOrigin(main.webContents.getURL(), settings.now.origin)) main.webContents.reload() }
   house = new House({ settings, observatory: (origin) => new Observatory(origin, fetcher), changed, tell: news, key: (origin) => homes.keyOf(origin), entered })
   doors = new Doors(join(app.getPath('userData'), 'doors.json'))
+  agentBrowser = new AgentBrowser({ icon: ICON })
   doorway = new Doorway({
     doors, fetch: fetcher, origin: () => settings.now.origin, computerName: hostname().replace(/\.(local|lan|home)$/i, '').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim().slice(0, 30) || 'this computer',
-    trash: (path) => shell.trashItem(path), changed,
+    hands: { trash: (path) => shell.trashItem(path), browser: { changes: browserChanges, what: browserWhat, use: (tool, a) => agentBrowser.use(tool, a) } }, changed,
   })
   doorway.start()
   setKey()
@@ -565,6 +582,6 @@ else {
     e.preventDefault()
     void Promise.race([house.pauseAll(true).catch((err: Error) => console.error('pause:', err.message)), new Promise((r) => setTimeout(r, 5000))]).then(() => app.quit())
   })
-  app.on('will-quit', () => { homes?.here.cancel(); globalShortcut.unregisterAll(); house?.stop(); doorway?.stop() })
+  app.on('will-quit', () => { homes?.here.cancel(); globalShortcut.unregisterAll(); house?.stop(); doorway?.stop(); void agentBrowser?.end() })
   app.whenReady().then(start).catch((err: Error) => { dialog.showErrorBox('Evoflock can’t start', err.message); app.exit(1) })
 }

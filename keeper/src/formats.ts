@@ -13,6 +13,8 @@ export * from './format-common.ts'
 const FIELDS = ['model', 'messages', 'tools', 'tool_choice', 'parallel_tool_calls', 'stream', 'stream_options', 'max_tokens', 'max_completion_tokens', 'temperature', 'top_p', 'top_k', 'min_p',
   'presence_penalty', 'frequency_penalty', 'repetition_penalty', 'seed', 'stop', 'n', 'response_format', 'reasoning', 'reasoning_effort', 'chat_template_kwargs', 'store', 'user']
 
+/** What a call says of a model that is to answer with as little chance as its server takes. */
+export const CALM = { temperature: 0, seed: 7 }
 /** The body written anew, with the fields a call may have and one of each: of two, or of `model` and `Model`, a server
  *  might take the other one than was checked. */
 function fields(raw: Buffer): Record<string, unknown> {
@@ -132,7 +134,9 @@ export const FORMATS: Record<Format, FormatRules> = {
     path: (url) => (url === '/v1/chat/completions' ? { model: null, to: '/chat/completions' } : null),
     check(raw, of) {
       const v = fields(raw)
-      const { money, provider, price } = of(v.model)
+      const { money, provider, price, calm } = of(v.model)
+      // whatever the call says itself: the least chance, and the same seed every time
+      if (calm) Object.assign(v, CALM)
       if (money) return chatPaid(v, provider, price!)
       const body = Buffer.from(written(v), 'utf8')
       return { bytes: body.length, rest: '', items: [], asked: null, send: () => body }
