@@ -74,7 +74,7 @@ export class Homes {
   private readonly docker: Here
   private readonly system: OnSystem
   /** how a first house here is made; a house that is there keeps its way */
-  private first: 'system' | 'docker' = 'docker'
+  private first: 'system' | 'docker' = process.env.EVOFLOCK_WAY !== 'docker' && fitsSystem(process.platform, process.arch) ? 'system' : 'docker'
   other: OtherState = NOTHING
   private readonly p: Parts
   private answer: ((yes: boolean) => void) | null = null

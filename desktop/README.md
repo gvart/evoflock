@@ -5,7 +5,8 @@ The whole of Evoflock as an app, for Windows, Mac and Linux. At its first start 
 - **On this computer.** The app sets everything up. On Debian, Ubuntu and systems made from them it needs nothing else; elsewhere it needs Docker, see [below](#on-this-computer).
 - **On another computer**, such as a Raspberry Pi or a server, that is always on. You type its address, your name and your
   password there, and the app puts Evoflock on it, see [below](#on-another-computer).
-- **Evoflock already runs somewhere.** You type the address that you open in the browser.
+- **They already live somewhere.** You type the address that you open in the browser, and watch and steer them from here. Nothing is
+  installed on this computer, and it needs no Docker.
 
 Then it shows that observatory in a window of its own. The agents don't stop when the window is closed.
 
@@ -25,7 +26,7 @@ Then it shows that observatory in a window of its own. The agents don't stop whe
 | System | What has to be there first |
 |---|---|
 | Windows 10 or 11 | [Docker Desktop](https://www.docker.com/products/docker-desktop/), with Linux containers, which is how it comes. It sets up WSL 2 itself |
-| macOS | [Docker Desktop](https://www.docker.com/products/docker-desktop/), [OrbStack](https://orbstack.dev) or [Colima](https://github.com/abiosoft/colima) |
+| macOS | [Docker Desktop](https://www.docker.com/products/docker-desktop/), [OrbStack](https://orbstack.dev) or [Colima](https://github.com/abiosoft/colima), also without `docker-buildx` |
 | Debian, Ubuntu and systems made from them, 64-bit | nothing. The computer asks for your password, and Evoflock is installed on it |
 | Another Linux | Docker as a service of the system (not rootless, not Podman), and you in the group `docker` |
 
