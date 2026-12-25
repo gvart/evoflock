@@ -10,7 +10,7 @@ const GROUPS = [['accounts', 'Accounts'], ['make', 'To make things with'], ['too
 export const back = (href, words) => html`<a href=${href} aria-label=${words} class="btn cnb">${icon('back', 20, 2)}</a>`
 
 export function chooseKind(cx) {
-  const q = (cx.state.kq ?? '').trim().toLowerCase(), all = cx.data.kinds.filter((k) => `${k.name} ${k.about}`.toLowerCase().includes(q))
+  const q = (cx.state.kq ?? '').trim().toLowerCase(), all = cx.data.kinds.filter((k) => !k.app && `${k.name} ${k.about}`.toLowerCase().includes(q))
   return html`<div class="cnp"><div class="cnh">${back(cx.href('connections'), 'All connections')}<h1>What do you want to connect?</h1><label class="vh" for="ck">Search</label><input id="ck" class="fd" type="search" placeholder="Search" value=${cx.state.kq ?? ''} oninput=${(e, el) => cx.set({ kq: el.value })}></div>
 ${GROUPS.map(([g, name]) => { const l = all.filter((k) => k.group === g); return l.length ? html`<section key=${g}><h2 class="lab">${name}</h2><div class="cng">${l.map((k) => html`<a class="cnk" key=${k.id} href=${cx.href('connections', { sub: ['new', k.id] })}>${sign(k.icon, 44)}<span><b class="el">${k.name}</b><span class="sm el">${k.about}</span>${k.usable ? '' : html`<span class="sm">Only kept, not used yet</span>`}</span></a>`)}</div></section>` : '' })}
 ${all.length ? '' : html`<p class="asn" role="status">No service like that here. You can make a kind of your own for it.</p>`}

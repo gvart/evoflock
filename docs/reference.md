@@ -847,7 +847,7 @@ In container mode: `docker compose stop observatory`, then `docker compose run -
 
 ## Connections
 
-A connection is something a creature may use without having its password or key: a mailbox, a calendar, a service, a tool server. It has a kind (20 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The addresses are:
+A connection is something a creature may use without having its password or key: a mailbox, a calendar, a service, a tool server, a folder on your own computer. It has a kind (21 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The addresses are:
 
 | Address | What it does |
 |---|---|
@@ -894,6 +894,22 @@ These four kinds offer tools. A creature names a tool and gives its inputs, and 
 - **Calendars.** The password goes only to the server you entered, and for iCloud to its other servers. Repeating events are read as single dates. One single date of them can't be changed or deleted, only all of them together, and not their time. New repeating events and invitations are not possible.
 - **Tool servers** are reached over the web (streamable HTTP), with version 2026-07-28 of the protocol or the ones before it. Programs that run on your computer (stdio) and servers with only the old way (HTTP with SSE) are not. A server that wants you to sign in on its page needs a key instead. What a tool says of itself, that it only reads, counts only if you tick **Believe it when it says that a tool only reads**; until then each use waits for your yes. Files in an answer are kept in the creature's folder `received`.
 - An answer of a tool can be up to 5 MB, and files a creature sends up to 3 MB together.
+
+### Folders on your own computer
+
+A creature lives in its own small Linux, in a container or on another computer, and sees nothing of your laptop. With the desktop app you can open single folders of your laptop for it. Every door is closed until you open it.
+
+- **Opening one.** In the app: App settings, "What agents may use on this computer", "Choose a folder". The system's own dialog asks which one. It starts as "Only read"; "Read and change" is a second step. The folder then shows up in the house under Connections as "Folder on your computer", given to nobody: there you choose which creatures get it, as with every connection.
+- **Who decides.** The list of open folders is kept by the app on that computer, not in the house. The house only knows a door by a key and a short name, not its full path. At every call the app itself checks which folder is meant and whether it may be changed. A house that was taken over therefore gets no further than what you opened in the app. `look`, `ask` and `alone` in the house work on top of that, and every creature asks before a change until you say otherwise.
+- **How it travels.** Nothing reaches into your computer. The app asks the house every few seconds what waits for it (`POST /api/doors/next` `{computer, wait}`), does it and answers (`POST /api/doors/answer` `{computer, id, answer}`), with the login of the page. So it is the same where the creatures live. When the laptop is off or asleep, or the app is closed, a call is refused with "that computer cannot be reached", and nothing is done later behind your back.
+- **What a creature can do:** `list_folder`, `read_file` (text, in parts of 400 lines), `get_file` (any file up to 1 MB), `find_files` (by name or by words in them), and where you allowed changes `write_file` (text up to 1 MB), `make_folder`, `move` and `delete`.
+- **What stays closed, always:** everything outside the folder, also by `..` or through a link; every name that begins with a dot, such as `.ssh`, `.env` and `.git`; your whole home folder, hidden folders, the system's folders and the app's own data can't be opened as a door at all.
+- **Nothing is lost.** A file that is deleted or written over goes to the bin of your computer first. A move never writes over anything.
+- **Nothing that runs is written.** Scripts and programs (`.sh`, `.py`, `.command`, `.exe`, `.app`, files that are marked as programs, and more) can be read but not written, and no file is renamed into one. New files are never marked as programs.
+- **What was done** is listed in the app under "Lately", also what was refused, and in the house under the connection's uses.
+- **What this does not prevent.** A creature that may read a folder can pass on what it reads, to a website for example, if a page or a file talks it into that. Open folders for the work, not ones with private papers; a creature without the internet (see "Without the internet, or without programs") can't pass anything on. With "Read and change", a creature can also change files that you later open or run yourself, such as a project file or a Makefile; with asking first, you see the path and the whole text before it is written.
+- **Closing one** in the app works at once. Removing the connection in the house closes it in the app too.
+- A separate browser window and programs with their own tool server on the laptop (Blender has add-ons for that) are the next two steps, and are not built yet.
 
 ## Telegram on your phone
 

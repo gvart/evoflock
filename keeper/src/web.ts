@@ -50,6 +50,7 @@ import { cutSteps, stepsOf, stepsText, versionBefore, type Span, type Step } fro
 import type { AnyCommand } from './helper-client.ts'
 import type { BoundsCommand } from './bounds-set.ts'
 import { bringsPicture, connectionPages } from './web-connections.ts'
+import { doorPages } from './web-doors.ts'
 import { bringsHouse, housePages } from './web-house.ts'
 import { readMachine } from './machine.ts'
 import { Environments, HERE, placeHere, type Environment } from './environments.ts'
@@ -1286,6 +1287,7 @@ function makeSite(o: SiteOptions) {
   const trialRoutes = trialPages({ ask, json, readBody, file: sendGenome, ...(o.jobs ? { jobs: o.jobs } : {}), log: (payload, creature) => {
     try { if (creature !== undefined && o.noteTo) o.noteTo(creature, payload); else o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ }
   } })
+  const doorRoute = doorPages({ ask, json })
   const farHome = o.boardDb ? dirname(dirname(o.boardDb)) : o.keeperData
   /** A creature of a paired computer by the number the house knows it by, as the pages name it. */
   const farName = (id: number) => { const g = id >= REMOTE_BASE && farHome ? remoteIds(farHome).get(id) : undefined; return g ? { id: g, name: (o.federation?.fed.creatures().find((c) => c.id === g)?.name as string | undefined) ?? null } : null }
@@ -1897,6 +1899,7 @@ function makeSite(o: SiteOptions) {
     if (o.starts && await o.starts.route(req, res, path)) return
     if (o.phone && await o.phone(req, res, path)) return
     if (o.hub && await o.hub(req, res, path, url.searchParams)) return
+    if (ownModels && await doorRoute(req, res, path)) return
     if (ownModels && await connectionRoute(req, res, path, url.searchParams)) return
     if (ownModels && await houseRoute(req, res, path)) return
     if (ownModels && fileRoute && await fileRoute(req, res, path, url.searchParams)) return
