@@ -6,19 +6,21 @@ permissions:
   contents: read
 jobs:
   probe:
-    runs-on: macos-15-intel
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix: { what: [plain, edit] }
+      matrix: { what: [blocked, open] }
     steps:
       - uses: actions/checkout@v7
       - env:
           WHAT: ${{ matrix.what }}
         run: |
-          mkdir ~/l; curl -fsSL https://github.com/lima-vm/lima/releases/download/v2.3.1/lima-2.3.1-Darwin-x86_64.tar.gz | tar -xz -C ~/l
+          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf | tail -1; sudo chmod 666 /dev/kvm
+          if [[ $WHAT == blocked ]]; then sudo iptables -I OUTPUT -p udp --dport 123 -j DROP; fi
+          mkdir ~/l; curl -fsSL https://github.com/lima-vm/lima/releases/download/v2.3.1/lima-2.3.1-Linux-x86_64.tar.gz | tar -xz -C ~/l
           export LIMA_HOME=$HOME/.p; L() { ~/l/bin/limactl --tty=false "$@"; }
-          echo '{"base":"template:_images/debian-13","vmType":"vz","cpus":2,"memory":"3GiB","mounts":[],"containerd":{"system":false,"user":false},"portForwards":[{"guestPort":8080,"hostPort":8480,"hostIP":"127.0.0.1"}]}' > ~/p.yaml
+          echo '{"base":"template:_images/debian-13","vmType":"qemu","cpus":2,"memory":"3GiB","mounts":[],"containerd":{"system":false,"user":false},"portForwards":[{"guestPort":8080,"hostPort":8480,"hostIP":"127.0.0.1"}]}' > ~/p.yaml
           L start --name p ~/p.yaml 2>&1 | tail -2
           if true; then
             COPYFILE_DISABLE=1 tar -cf ~/s.tar --exclude node_modules deploy engine keeper; L copy ~/s.tar p:/tmp/s.tar
@@ -28,12 +30,11 @@ jobs:
           fi
           L shell --workdir / p sudo systemctl is-enabled systemd-time-wait-sync || true
           L stop p 2>&1 | tail -1
-          if [[ $WHAT == edit ]]; then L edit p --set '.portForwards = [{"guestPort":8080,"hostPort":8480,"hostIP":"0.0.0.0"},{"guestPort":8443,"hostPort":8443,"hostIP":"0.0.0.0"},{"guestIP":"0.0.0.0","guestIPMustBeZero":false,"proto":"any","ignore":true}]'; echo "edit: $?"; fi
           (time L start --timeout 5m p 2>&1 | cut -c1-250 | tail -25) &
           S() { ssh -F ~/.p/p/ssh.config -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=20 lima-p "$@"; }
           for i in 1 2 3 4; do
             sleep 50; echo "=== look $i"
-            S 'uptime; systemctl list-jobs --no-pager; systemctl is-system-running; systemctl --failed --no-pager; ls -la /run/lima-ssh-ready /run/lima-boot-done' || true
+            S 'uptime; systemctl list-jobs --no-pager; systemctl is-system-running; systemctl --failed --no-pager; systemctl status systemd-time-wait-sync cloud-final --no-pager; ls -la /run/lima-ssh-ready /run/lima-boot-done' || true
           done
           S 'sudo journalctl -b 0 --no-pager -p notice | cut -c1-200 | tail -60; systemd-analyze blame --no-pager | head -20; ps axf | tail -50 | cut -c1-150; sudo tail -40 /var/log/cloud-init-output.log' || true
           wait
