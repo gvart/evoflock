@@ -5,6 +5,7 @@ import type { Host, Hosts } from './pairing.ts'
 import { cleanMachine, type Machine } from './machine.ts'
 import { fingerprint } from './tls.ts'
 import { readNeeds, type Needs } from './needs.ts'
+import { isPlace, type Place } from './environments.ts'
 
 export type HostStatus = { id: string; name: string; url: string; pairedAt: number; status: 'online' | 'unreachable' | 'unknown'; lastSeen: number | null; /** as it last said; null when it never did */ machine: Machine | null }
 export type RemoteCreature = Record<string, unknown> & { id: string; host: string }
@@ -18,6 +19,7 @@ export class Federation {
   private readonly seen = new Map<string, { at: number; creatures: Record<string, unknown>[] }>()
   private readonly wants = new Map<string, Needs>()
   private readonly machines = new Map<string, Machine>()
+  private readonly places = new Map<string, Place>()
   private readonly failed = new Set<string>()
   /** Takes what a host just said of its creatures, and gives back how many messages of each the owner has not read, by its
    *  number there: a host keeps no such marks itself. */
@@ -83,11 +85,16 @@ export class Federation {
     try {
       const r = await this.request(id, 'GET', '/api/machine', { accept: 'application/json' }, undefined, 10_000)
       if (r.status !== 200) return void r.stream.resume()
-      const m = cleanMachine(JSON.parse((await r.body()).toString('utf8')))
+      const said: unknown = JSON.parse((await r.body()).toString('utf8'))
+      const m = cleanMachine(said)
       if (m) this.machines.set(id, m)
+      const place = (said as { place?: unknown } | null)?.place
+      if (isPlace(place)) this.places.set(id, place)
     } catch { /* it keeps what it last said */ }
   }
   needs(hostId: string): Needs | null { return this.wants.get(hostId) ?? null }
+  /** What kind of place a host said it is; null when it is from before it could. */
+  place(hostId: string): Place | null { return this.places.get(hostId) ?? null }
 
   hosts(): HostStatus[] {
     return this.hostsReg.list().map((h) => {
@@ -110,6 +117,7 @@ export class Federation {
     this.seen.delete(hostId)
     this.wants.delete(hostId)
     this.machines.delete(hostId)
+    this.places.delete(hostId)
     this.failed.delete(hostId)
   }
 }

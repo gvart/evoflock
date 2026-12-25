@@ -51,6 +51,7 @@ import type { BoundsCommand } from './bounds-set.ts'
 import { bringsPicture, connectionPages } from './web-connections.ts'
 import { bringsHouse, housePages } from './web-house.ts'
 import { readMachine } from './machine.ts'
+import { Environments, HERE, placeHere, type Environment } from './environments.ts'
 import { experimentPages } from './web-experiments.ts'
 import { rolePages, type House } from './web-roles.ts'
 import { trialPages } from './web-trials.ts'
@@ -1780,6 +1781,15 @@ function makeSite(o: SiteOptions) {
   // one list for the observatory; a host agent keeps none that can be changed from here yet
   const ownModels = !o.scoped && !o.trusted
   const tries = { pair: [] as number[], accept: [] as number[] }
+  // where creatures run: this computer and the paired ones, each with what the person set for it
+  const envs = ownModels && setupData ? new Environments(setupData) : null
+  function envList(): Environment[] {
+    const lives = new Map<string, number>()
+    const count = (id: string, c: unknown) => { const x = c as { alive?: unknown; copy?: unknown; birth?: { state?: unknown } | null }; if (x?.copy !== true && (x?.alive === true || x?.birth?.state === 'preparing')) lives.set(id, (lives.get(id) ?? 0) + 1) }
+    for (const c of o.all?.() ?? []) { const host = (c as { host?: unknown }).host; count(typeof host === 'string' ? host : HERE, c) }
+    return envs!.list({ kind: placeHere(), machine: readMachine(setupData ?? '/', now()) }, (fed?.fed.hosts() ?? []).map((h) => ({ ...h, kind: fed!.fed.place(h.id) })), lives)
+  }
+  const envView = () => { const environments = envList(); return { default: environments.find((e) => e.default)!.id, environments, ...(fed ? {} : { alone: true }) } }
   async function accept(req: IncomingMessage, res: ServerResponse) {
     tries.accept = tries.accept.filter((t) => t > now() - 10 * 60_000)
     if (tries.accept.length >= 20) return json(res, 429, { ok: false, error: 'too many tries; wait a few minutes' })
@@ -1874,7 +1884,8 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all(), ...bareHost, ...(fed ? { hosts: fed.fed.hosts() } : {}) })
       if (path === '/api/needs' && o.house) return json(res, 200, await o.house.needs(url.searchParams))
       if (path === '/api/hosts' && fed) return json(res, 200, { here: readMachine(setupData ?? '/', now()), hosts: fed.fed.hosts() })
-      if (path === '/api/machine' && !o.scoped) return json(res, 200, readMachine(setupData ?? '/', now()))
+      if (path === '/api/machine' && !o.scoped) return json(res, 200, { ...readMachine(setupData ?? '/', now()), place: placeHere() })
+      if (path === '/api/environments' && envs) return json(res, 200, envView())
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/models' && ownModels) return modelsList(res)
       if (path === '/api/models/free' && ownModels) return freeModel(req, res, 'get')
@@ -2022,7 +2033,13 @@ function makeSite(o: SiteOptions) {
       if (!fed.hosts.byId(hd[1]!)) return json(res, 404, { error: 'no such host' })
       await fed.fed.forget(hd[1]!)
       fed.hosts.remove(hd[1]!)
+      envs?.forget(hd[1]!)
       return json(res, 200, { ok: true })
+    }
+    const ev = /^\/api\/environments\/(here|h\d{1,6})$/.exec(path)
+    if (method === 'PATCH' && ev && envs) {
+      try { envs.change(ev[1]!, obj(await readBody(req)), (id) => id === HERE || !!fed?.hosts.byId(id)) } catch (err) { const m = (err as Error).message; return json(res, m === 'no such environment' ? 404 : 400, { ok: false, error: m }) }
+      return json(res, 200, { ok: true, ...envView() })
     }
     if (method === 'PUT' && path === '/api/bounds') return boundsRoute(req, res)
     if (method === 'POST' && path === '/api/command') return command(req, res)
@@ -2066,6 +2083,11 @@ function makeSite(o: SiteOptions) {
         // Claude is what it gets there anyway, and that host may not know the word
         const { model: _m, limit: _l, ...plain } = body
         body = plain
+      }
+      // a copy is the lab's own, and is not counted
+      if (envs && !('whole' in obj(body.from))) {
+        const at = envList().find((e) => e.id === (typeof body.host === 'string' ? body.host : HERE))
+        if (at?.full) return json(res, 409, { ok: false, error: `${at.name ?? at.called} is full: you set that at most ${at.most} live there. Choose another environment, or raise that number in the settings.` })
       }
       // which boards it starts on is the observatory's to keep, not the birth's
       let boards: number[] | null = null
