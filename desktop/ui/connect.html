@@ -7,13 +7,23 @@
 <link rel="stylesheet" href="ui.css">
 <style>
 body { overflow: auto; }
-main { min-height: 100%; display: grid; place-items: center; padding: 32px 20px; }
-.pane { width: min(520px, 100%); display: grid; gap: 20px; }
+/* the night over the hills, as in the app; the front hill is the page itself */
+.sky { position: relative; height: clamp(130px, 24vh, 260px); overflow: hidden; background: linear-gradient(var(--sky-1), var(--sky-2) 55%, var(--sky-3) 82%, var(--sky-4)); }
+.sky::before { content: ''; position: absolute; left: 50%; bottom: -70px; width: 420px; height: 300px; transform: translateX(-50%); background: radial-gradient(closest-side, rgba(255, 179, 214, .42), rgba(201, 139, 232, .16) 55%, transparent); }
+.sky svg { position: absolute; left: 0; bottom: 0; width: 100%; }
+.sky .far { height: 100%; }
+.sky .far g { fill: var(--star); }
+.sky .far path { fill: var(--hill); }
+.sky .one { left: 50%; bottom: 14px; width: 132px; height: 124px; transform: translateX(-50%); }
+.sky .near { height: 64px; }
+.sky .near path { fill: var(--bg); }
+.sky .near path + path { fill: none; stroke: url(#dawn); stroke-width: 2; vector-effect: non-scaling-stroke; }
+#dawn stop { stop-color: var(--dawn); }
+main { display: grid; justify-items: center; padding: 22px 20px 32px; }
+.pane { width: min(560px, 100%); display: grid; gap: 22px; }
 #first { width: min(680px, 100%); gap: 28px; }
 .start { display: grid; gap: 10px; justify-items: center; text-align: center; }
 .start .btn { width: min(360px, 100%); }
-.icon { width: 104px; height: 104px; justify-self: center; }
-#here .icon, #other .icon, #address-pane .icon, #add .icon, #place .icon { width: 76px; height: 76px; }
 .head { text-align: center; display: grid; gap: 8px; }
 .ways { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
 .ways.one { grid-template-columns: 1fr; }
@@ -26,16 +36,21 @@ main { min-height: 100%; display: grid; place-items: center; padding: 32px 20px;
 .row { display: flex; gap: 12px; flex-wrap: wrap; }
 .row .btn { flex: 1; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.fields { display: grid; gap: 14px; }
-.box { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--edge); border-radius: 20px; background: var(--surface); }
+.fields { display: grid; gap: 16px; }
+.pane label { display: block; margin-bottom: 7px; font-size: 14px; font-weight: 600; color: var(--t2); }
+.pane .field { min-height: 50px; padding: 10px 16px; border-color: var(--edge-hi); border-radius: 14px; }
+.pane .btn { min-height: 50px; border-radius: 15px; }
+.pane .bad:not(:empty) { padding: 14px 18px; border: 1px solid var(--danger-line); border-radius: 18px; background: var(--danger-bg); }
+.pane .bad:empty { margin-top: -22px; }
+.box { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--edge); border-radius: 22px; background: var(--surface); }
 .box p { margin-top: 6px; font-size: 15px; color: var(--t2); }
 #taking { list-style: none; gap: 16px; }
 #taking li { display: grid; grid-template-columns: 20px 1fr; gap: 14px; }
 #taking svg { width: 20px; height: 20px; margin-top: 2px; color: var(--ok); }
 #taking p { margin-top: 2px; }
-.steps { display: grid; gap: 2px; padding: 8px 20px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); list-style: none; }
+.steps { display: grid; gap: 2px; padding: 8px 20px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); list-style: none; }
 .steps li { display: grid; grid-template-columns: 24px 1fr; gap: 12px; align-items: center; min-height: 44px; color: var(--t3); }
-.steps li::before { content: ''; width: 12px; height: 12px; margin-left: 6px; border: 2px solid var(--edge); border-radius: 50%; }
+.steps li::before { content: ''; width: 12px; height: 12px; margin-left: 6px; border: 2px solid var(--edge-hi); border-radius: 50%; }
 .steps .done { color: var(--t2); }
 .steps .done::before { border-color: var(--ok); background: var(--ok); }
 .steps .now { color: var(--t1); font-weight: 600; }
@@ -47,13 +62,17 @@ details pre { max-height: 220px; margin-top: 10px; padding: 12px; overflow: auto
 summary { cursor: pointer; color: var(--t3); font-size: 14px; }
 @media (prefers-reduced-motion: no-preference) { .steps .now::before { animation: turn 1s linear infinite; } @keyframes turn { to { transform: rotate(1turn); } } }
 @media (max-width: 620px) { .ways { grid-template-columns: 1fr; } }
-@media (max-width: 620px) { .two { grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .two { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
+<div class="sky" aria-hidden="true">
+<svg class="far" viewBox="0 0 1440 240" preserveAspectRatio="none"><g><circle cx="0" cy="10" r="1" opacity="0.25"/><circle cx="197" cy="93" r="1.5" opacity="0.39"/><circle cx="394" cy="46" r="2" opacity="0.53"/><circle cx="591" cy="129" r="1" opacity="0.67"/><circle cx="788" cy="82" r="1.5" opacity="0.25"/><circle cx="985" cy="35" r="2" opacity="0.39"/><circle cx="1182" cy="118" r="1" opacity="0.53"/><circle cx="1379" cy="71" r="1.5" opacity="0.67"/><circle cx="136" cy="24" r="2" opacity="0.25"/><circle cx="333" cy="107" r="1" opacity="0.39"/><circle cx="530" cy="60" r="1.5" opacity="0.53"/><circle cx="727" cy="13" r="2" opacity="0.67"/><circle cx="924" cy="96" r="1" opacity="0.25"/><circle cx="1121" cy="49" r="1.5" opacity="0.39"/><circle cx="1318" cy="132" r="2" opacity="0.53"/><circle cx="75" cy="85" r="1" opacity="0.67"/><circle cx="272" cy="38" r="1.5" opacity="0.25"/><circle cx="469" cy="121" r="2" opacity="0.39"/><circle cx="666" cy="74" r="1" opacity="0.53"/><circle cx="863" cy="27" r="1.5" opacity="0.67"/><circle cx="1060" cy="110" r="2" opacity="0.25"/><circle cx="1257" cy="63" r="1" opacity="0.39"/><circle cx="14" cy="16" r="1.5" opacity="0.53"/><circle cx="211" cy="99" r="2" opacity="0.67"/><circle cx="408" cy="52" r="1" opacity="0.25"/><circle cx="605" cy="135" r="1.5" opacity="0.39"/><circle cx="802" cy="88" r="2" opacity="0.53"/><circle cx="999" cy="41" r="1" opacity="0.67"/><circle cx="1196" cy="124" r="1.5" opacity="0.25"/><circle cx="1393" cy="77" r="2" opacity="0.39"/><circle cx="150" cy="30" r="1" opacity="0.53"/><circle cx="347" cy="113" r="1.5" opacity="0.67"/><circle cx="544" cy="66" r="2" opacity="0.25"/><circle cx="741" cy="19" r="1" opacity="0.39"/></g><path d="M0 176Q240 130 520 168T1010 156T1440 166V240H0z"/></svg>
+<svg class="one" viewBox="-100 -97 200 188"><defs><linearGradient id="pink" x1=".15" y1="0" x2=".7" y2="1"><stop stop-color="#FFC1E0"/><stop offset=".55" stop-color="#FF97CB"/><stop offset="1" stop-color="#F27DB8"/></linearGradient><linearGradient id="blue" x1="0" y1="0" x2=".6" y2="1"><stop stop-color="#BFC9FF"/><stop offset="1" stop-color="#8E9BF5"/></linearGradient><path id="born" d="M5.0 -95.0C8.6 -95.0 12.3 -94.8 15.8 -94.5C19.3 -94.2 22.6 -93.6 26.0 -93.0C29.3 -92.3 32.5 -91.5 35.7 -90.5C38.8 -89.5 41.9 -88.3 44.9 -87.0C47.9 -85.7 50.8 -84.2 53.6 -82.6C56.4 -80.9 59.1 -79.2 61.6 -77.3C64.2 -75.3 66.7 -73.3 69.0 -71.1C71.3 -68.9 73.5 -66.6 75.6 -64.2C77.7 -61.8 79.6 -59.2 81.4 -56.6C83.2 -53.9 84.9 -51.2 86.4 -48.3C87.9 -45.5 89.3 -42.5 90.6 -39.5C91.8 -36.5 92.9 -33.4 93.8 -30.2C94.7 -27.0 95.5 -23.8 96.1 -20.5C96.7 -17.2 97.2 -13.9 97.5 -10.5C97.8 -7.1 98.0 -4.1 98.0 0.0C98.0 4.1 97.9 10.2 97.6 14.3C97.3 18.4 96.9 21.5 96.3 24.8C95.7 28.1 95.0 31.1 94.1 34.0C93.3 36.9 92.3 39.7 91.2 42.4C90.0 45.0 88.8 47.6 87.3 50.0C85.9 52.4 84.4 54.7 82.7 56.9C81.0 59.1 79.2 61.1 77.3 63.1C75.3 65.0 73.3 66.9 71.1 68.6C68.9 70.3 66.5 71.9 64.1 73.4C61.6 74.9 59.0 76.3 56.3 77.5C53.6 78.8 50.7 79.9 47.7 80.9C44.7 81.9 41.6 82.8 38.3 83.6C35.0 84.3 31.6 85.0 27.9 85.5C24.2 86.0 20.7 86.4 16.1 86.6C11.4 86.9 5.4 87.0 0.0 87.0C-5.4 87.0 -11.4 86.9 -16.1 86.6C-20.7 86.4 -24.2 86.0 -27.9 85.5C-31.6 85.0 -35.0 84.3 -38.3 83.6C-41.6 82.8 -44.7 81.9 -47.7 80.9C-50.7 79.9 -53.6 78.8 -56.3 77.5C-59.0 76.3 -61.6 74.9 -64.1 73.4C-66.5 71.9 -68.9 70.3 -71.1 68.6C-73.3 66.9 -75.3 65.0 -77.3 63.1C-79.2 61.1 -81.0 59.1 -82.7 56.9C-84.4 54.7 -85.9 52.4 -87.3 50.0C-88.8 47.6 -90.0 45.0 -91.2 42.4C-92.3 39.7 -93.3 36.9 -94.1 34.0C-95.0 31.1 -95.7 28.1 -96.3 24.8C-96.9 21.5 -97.3 18.4 -97.6 14.3C-97.9 10.2 -98.0 4.1 -98.0 0.0C-98.0 -4.1 -97.8 -7.1 -97.4 -10.5C-97.0 -13.9 -96.5 -17.2 -95.7 -20.5C-94.9 -23.8 -94.0 -27.0 -92.8 -30.2C-91.7 -33.4 -90.4 -36.5 -88.9 -39.5C-87.4 -42.5 -85.7 -45.5 -83.9 -48.3C-82.1 -51.2 -80.1 -53.9 -78.0 -56.6C-75.8 -59.2 -73.5 -61.8 -71.1 -64.2C-68.7 -66.6 -66.1 -68.9 -63.5 -71.1C-60.8 -73.3 -58.0 -75.3 -55.1 -77.3C-52.2 -79.2 -49.2 -80.9 -46.1 -82.6C-43.0 -84.2 -39.8 -85.7 -36.6 -87.0C-33.3 -88.3 -30.0 -89.5 -26.6 -90.5C-23.3 -91.5 -19.8 -92.3 -16.4 -93.0C-12.9 -93.6 -9.4 -94.2 -5.9 -94.5C-2.3 -94.8 1.4 -95.0 5.0 -95.0z"/><clipPath id="body"><use href="#born"/></clipPath></defs><use href="#born" fill="url(#pink)"/><path clip-path="url(#body)" d="M14 -140C52 -62 -30 14 18 140H200V-140z" fill="url(#blue)"/><g fill="#1A1220"><ellipse cx="-33" cy="-8" rx="13" ry="19.500"/><ellipse cx="33" cy="-8" rx="13" ry="19.500"/></g><g fill="#fff"><circle cx="-28.500" cy="-15.500" r="4.800"/><circle cx="37.500" cy="-15.500" r="4.800"/></g><path d="M-14 23q14 17 28 0" fill="none" stroke="#1A1220" stroke-width="5.800" stroke-linecap="round"/><g fill="#FF4F95" opacity=".32"><ellipse cx="-59" cy="21" rx="12.500" ry="7"/><ellipse cx="59" cy="21" rx="12.500" ry="7"/></g></svg>
+<svg class="near" viewBox="0 0 1440 64" preserveAspectRatio="none"><defs><linearGradient id="dawn"><stop offset=".2" stop-opacity="0"/><stop offset=".5" stop-opacity=".8"/><stop offset=".8" stop-opacity="0"/></linearGradient></defs><path d="M0 52Q720 -16 1440 52V64H0z"/><path d="M0 52Q720 -16 1440 52"/></svg>
+</div>
 <main>
   <section class="pane" id="first" hidden>
-    <img class="icon" src="../assets/app.png" alt="">
     <div class="head"><h1>Welcome to Evoflock</h1><p class="serif">Your agents need a place to run. Start with one here. More environments are added in the settings, and each new agent asks which one it runs in.</p></div>
     <div class="start"><button class="btn main" id="to-here">Start on this computer</button><p class="small" id="here-needs"></p></div>
     <div class="ways">
@@ -63,7 +82,6 @@ summary { cursor: pointer; color: var(--t3); font-size: 14px; }
   </section>
 
   <section class="pane" id="here" hidden>
-    <img class="icon" src="../assets/app.png" alt="">
     <div class="head"><h1 id="here-title">Making a house on this computer</h1><p class="serif" id="here-lead"></p></div>
     <ol class="steps" id="here-steps"></ol>
     <p class="line" id="here-line"></p>
@@ -73,7 +91,6 @@ summary { cursor: pointer; color: var(--t3); font-size: 14px; }
   </section>
 
   <section class="pane" id="add" hidden>
-    <img class="icon" src="../assets/app.png" alt="">
     <div class="head"><h1>Add an environment</h1><p class="serif">A place where agents of this house run. Each new agent asks which one it runs in.</p></div>
     <div class="ways one">
       <button class="way" id="add-here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 20h20"/></svg><b>This computer</b><span id="add-here-words"></span></button>
@@ -83,7 +100,6 @@ summary { cursor: pointer; color: var(--t3); font-size: 14px; }
   </section>
 
   <section class="pane" id="place" hidden>
-    <img class="icon" src="../assets/app.png" alt="">
     <div class="head"><h1 id="place-title"></h1><p class="serif" id="place-lead"></p></div>
     <ol class="steps" id="place-steps"></ol>
     <p class="line" id="place-line"></p>
@@ -93,7 +109,6 @@ summary { cursor: pointer; color: var(--t3); font-size: 14px; }
   </section>
 
   <form class="pane" id="other" hidden>
-    <img class="icon" src="../assets/app.png" alt="">
     <div class="head"><h1 id="other-title"></h1><p class="serif" id="other-lead"></p></div>
     <div class="fields" id="other-fields">
       <div><label for="host">Its address</label><input class="field" id="host" placeholder="pi.local or 192.168.1.20" autocomplete="off" autocapitalize="off" spellcheck="false" required></div>
@@ -118,7 +133,6 @@ summary { cursor: pointer; color: var(--t3); font-size: 14px; }
   </form>
 
   <form class="pane" id="address-pane" hidden>
-    <img class="icon" src="../assets/app.png" alt="">
     <div class="head"><h1 id="title">Where do they live?</h1><p class="serif" id="lead">Type the address of your observatory, the one you open in the browser.</p></div>
     <div><label for="address">Address</label><input class="field" id="address" name="address" placeholder="evoflock.local:8080" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="said"></div>
     <p id="said" role="status" class="bad"></p>

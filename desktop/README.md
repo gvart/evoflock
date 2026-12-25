@@ -165,7 +165,7 @@ await app.choosingKey(true)                    // lets go of the key while a new
 | `edge` | true, false | they look over the edge of the screen |
 | `tellAsks`, `tellDone`, `tellWrote`, `tellNeeds`, `tellDrew` | true, false | needs a yes or an answer, a job is done, wrote, something is wrong, a new picture |
 | `key` | such as `Alt+Space`, or empty | `ui/settings.js` shows how to read one from the keyboard. `keyWorks` is false when another program has it |
-| `theme` | `system`, `light`, `dark` | of the app's own windows; the page keeps its own choice, so set both |
+| `theme` | `dark`, `light`, `system` | of the app's own windows, dark at first; the page follows it until one is chosen there, so set both |
 | `lookForUpdates` | true, false | once a day, and it gets a newer one by itself |
 
 `update` is `{ state, version, url, at, installs, percent }`. `state`: `never`, `looking`, `none` (nothing is published for

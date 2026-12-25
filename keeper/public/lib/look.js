@@ -9,11 +9,11 @@ const listeners = new Set()
 export const onLook = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
 const tell = () => { for (const fn of listeners) fn() }
 
-/** 'dark', 'light' or 'system' */
-export const theme = () => (/^(dark|light)$/.test(get('theme') ?? '') ? get('theme') : 'system')
+/** 'dark', 'light' or 'system'. Dark until another is chosen; in the desktop app the choice made there, which it gives as the computer's. */
+export const theme = () => (/^(dark|light|system)$/.test(get('theme') ?? '') ? get('theme') : window.wrenApp ? 'system' : 'dark')
 const light = matchMedia('(prefers-color-scheme: light)')
 const paint = () => { const t = theme(); el.dataset.theme = t === 'system' ? (light.matches ? 'light' : 'dark') : t; document.querySelector('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(el).getPropertyValue('--bg').trim()) }
-export function setTheme(t) { keep('theme', t === 'system' ? null : t); paint(); tell() }
+export function setTheme(t) { keep('theme', t); paint(); tell() }
 
 export const SIZES = [{ id: 'one', name: 'Just one' }, { id: 'team', name: 'A small team' }, { id: 'lab', name: 'The whole lab' }]
 /** The size the person chose, or null when it follows the number of creatures. */

@@ -15,9 +15,21 @@ test('settings are kept, and a broken file or value falls back to the default', 
   assert.equal(new Settings(f).now.onClose, 'sleep')
   writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, 'utf8')), theme: 'pink', origin: 'file:///x', key: 'A', edge: false, extra: 1 }))
   const again = new Settings(f).now
-  assert.deepEqual([again.theme, again.origin, again.key, again.edge, again.onClose, 'extra' in again], ['system', null, 'Alt+Space', false, 'sleep', false])
+  assert.deepEqual([again.theme, again.origin, again.key, again.edge, again.onClose, 'extra' in again], ['dark', null, 'Alt+Space', false, 'sleep', false])
   writeFileSync(f, '{"half')
   assert.deepEqual(new Settings(f).now, DEFAULTS)
+})
+
+test('dark at first, also where an older file holds what nobody chose; a choice made since is kept', () => {
+  const f = file(), s = new Settings(f)
+  assert.equal(s.now.theme, 'dark')
+  s.set({ theme: 'system' })
+  assert.equal(new Settings(f).now.theme, 'system')
+  const { darkFirst: _, ...older } = JSON.parse(readFileSync(f, 'utf8'))
+  writeFileSync(f, JSON.stringify(older))
+  assert.equal(new Settings(f).now.theme, 'dark')
+  writeFileSync(f, JSON.stringify({ ...older, theme: 'light' }))
+  assert.equal(new Settings(f).now.theme, 'light')
 })
 
 test('a page can change choices only, and only to what they can be', () => {

@@ -35,6 +35,20 @@ test('a wrong password says so, the right one opens the creature that lives here
   await expect(page).toHaveTitle('Alba · Observatory')
 })
 
+for (const colorScheme of ['light', 'dark'] as const) test(`dark until another look is chosen, on a computer that is ${colorScheme}`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme })
+  const look = page.locator('html')
+  await page.goto(house.base)
+  await expect(look).toHaveAttribute('data-theme', 'dark')
+  await page.evaluate(() => localStorage.setItem('theme', 'system'))
+  await page.reload()
+  await expect(look).toHaveAttribute('data-theme', colorScheme)
+  // nothing chosen on the page of the desktop app: what the app says, which comes as the computer's
+  await page.addInitScript(() => { localStorage.removeItem('theme'); (window as unknown as { wrenApp: object }).wrenApp = {} })
+  await page.reload()
+  await expect(look).toHaveAttribute('data-theme', colorScheme)
+})
+
 test('the menu has what each size needs, and no more', async ({ page }) => {
   await enter(page, '#/c/1', { size: 'one' })
   expect(await entries(page)).toEqual(['Alba', 'Story', 'Mind', 'Jobs', 'Settings'])

@@ -46,7 +46,7 @@ export default {
 | `lib/chat.js`, `edge.js` | the one chat; `talkTo` |
 | `lib/jar.js` | `await spend(button, { about, go })` before anything that costs money. Never a price on a button |
 | `lib/menu.js` | `menuFor('belief', (el) => ({ title, items }))` with `data-cx="belief"`: the right-click menu |
-| `lib/look.js` | dark or light, the size of the app, `size()` |
+| `lib/look.js` | dark (at first) or light, the size of the app, `size()` |
 | `base.css`, `shell.css` | buttons `.btn .pri .red .tx .ch`, fields `.fd`, rows `.rw`, columns `.co`, lists that scroll inside `.scr`, boxes `.bx` |
 
 Something you need in `lib/` or a colour in `tokens.css`: add it at the end of the file in a small change, and don't alter what others use.
