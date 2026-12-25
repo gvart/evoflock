@@ -135,3 +135,6 @@ html, body { height: 100%; overflow: hidden }
 .nwt > summary { min-height: 44px; padding: 10px 0; color: var(--acc); font-weight: 600; cursor: pointer }
 .nwf { display: grid; gap: 6px; margin-top: 14px } .nwf .fd { width: 100%; height: auto; padding: 11px 13px; resize: vertical } .nwe { min-height: 21px; font-size: 14px; color: var(--danger) } .nws { margin-top: 14px } .nwo { margin-top: 10px }
 .nwb { display: flex; justify-content: center; gap: 40px; margin: 18px 0 } .nwb figure { display: grid; justify-items: center; gap: 10px; margin: 0 } .nwb figcaption { font-weight: 600 }
+
+/* five entries since there are whiteboards: the long word gets a little more room */
+.tabs { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.35fr) minmax(0, 1fr) }

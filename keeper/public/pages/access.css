@@ -5,7 +5,7 @@
 [data-theme="light"] .s-yes{--bg:#DDF1E1}[data-theme="light"] .s-ask{--bg:#F6E7C8}[data-theme="light"] .s-no{--bg:#F8DEDB;--fg:var(--danger)}[data-theme="light"] .s-look,[data-theme="light"] .s-help{--bg:#D9ECF4}[data-theme="light"] .s-manage{--bg:#E6DEF7}[data-theme="light"] .acq .acx{background:#fff}
 .ac2{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
 .acg{flex:999 1 560px;min-width:0;padding:6px 10px 10px;border-radius:20px;background:var(--surface)}
-.acr{display:grid;grid-template-columns:minmax(150px,1.25fr) repeat(4,minmax(0,1fr));gap:6px;align-items:center;padding:5px 0}.acr+.acr{border-top:1px solid var(--line)}.acr.ach{padding:8px 0 6px}.acr.one{grid-template-columns:minmax(0,1fr)}
+.acr{display:grid;grid-template-columns:minmax(150px,1.25fr) repeat(5,minmax(0,1fr));gap:6px;align-items:center;padding:5px 0}.acr+.acr{border-top:1px solid var(--line)}.acr.ach{padding:8px 0 6px}.acr.one{grid-template-columns:minmax(0,1fr)}
 .acc{display:flex;align-items:center;gap:6px;padding:0 6px;font-size:15px;line-height:1.2;font-weight:650;color:var(--t2)}
 .acw{display:flex;align-items:center;gap:12px;padding:0 8px 0 10px;min-width:0}.acw b{display:block;font-size:17px;font-weight:650;line-height:1.2;overflow-wrap:anywhere}.acw small{display:block;font-size:14px;color:var(--t3);line-height:1.25}
 .aca{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:12px;background:var(--acc-bg);color:var(--acc)}
@@ -31,4 +31,7 @@
 .acy b{display:block;font-size:16px;font-weight:650;color:var(--t1)}.acy span{display:block;font-size:14px;line-height:1.3}
 .act{border-radius:14px;background:var(--quiet);padding:0 12px}.act summary{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px;font-weight:600;color:var(--t2);cursor:pointer;list-style:none}.act summary::-webkit-details-marker{display:none}
 .act pre{margin:0;padding:0 0 12px;font-size:14px;line-height:20px;color:var(--t2);white-space:pre-wrap;overflow-wrap:anywhere}
-@media (max-width:760px){.acg{padding:4px 6px 6px}.acr{grid-template-columns:minmax(0,1.5fr) repeat(4,48px);gap:4px}.acc{padding:0;justify-content:center}.acc span,.acq .acl,.acq .acx,.acw small{display:none}.acq{justify-content:center;padding:0}.acw{padding:0 4px;gap:8px}.acw b{font-size:16px}.acp{max-width:none;padding:16px}}
+@media (max-width:760px){.acg{padding:4px 6px 6px}.acr{grid-template-columns:minmax(0,1.2fr) repeat(5,44px);gap:4px}.acc{padding:0;justify-content:center}.acc span,.acq .acl,.acq .acx,.acw small{display:none}.acq{justify-content:center;padding:0}.acw{padding:0 4px;gap:8px}.acw b{font-size:16px}.acp{max-width:none;padding:16px}}
+
+/* five columns since there are whiteboards: each head has its picture above its word */
+.ach .acc{flex-direction:column;justify-content:flex-end;gap:4px;padding:0 2px;font-size:14px;text-align:center}
