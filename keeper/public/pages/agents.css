@@ -1,0 +1,44 @@
+@import "./team-parts.css";
+@import "./day-paint.css";
+@import "./evolution.css";
+@import "./lives.css";
+@import "./group-box.css";
+/* Agents: the top, the groups beside them, and the one that is chosen */
+.ag { display: flex; flex-direction: column; flex: 1 0 auto; gap: 18px; padding: 26px var(--side) 110px }
+.agh { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px } .agh h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15 } .agh p { margin-top: 4px; font-size: 17px; color: var(--t2) } .agh p a { color: var(--warn); font-weight: 600 } .agh .tg { gap: 10px }
+.agt { display: flex; flex-wrap: wrap; align-items: center; gap: 10px } .agt > .fd { flex: 0 1 280px; min-width: 160px } .agv { margin-left: auto } .agt svg { flex: none }
+.agb { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px } .agb.s { grid-template-columns: auto minmax(0, 1fr) 320px } .agm { grid-column: 2; min-width: 0; display: flex; flex-direction: column } .agb > .agm:first-child { grid-column: 1 / 3 } .agb.s > .ewc { grid-column: 3 }
+.agg { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 190px } .agg .tx { padding: 0 12px; gap: 8px }
+.agi { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: none; color: var(--t2); font: 600 15px system-ui, sans-serif; text-align: left; cursor: pointer } .agi > .el { flex: 1 } .agi:hover { background: var(--surface) } .agi[aria-pressed=true] { background: var(--acc-bg); color: var(--t1) }
+.ags { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--t2); font: 600 15px system-ui, sans-serif; text-align: left; cursor: pointer } .ags:hover { color: var(--t1) } .ags .sm { font-weight: 400 } .agu { color: var(--warn) }
+.agr { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; border-radius: 14px } .agr:hover { background: var(--surface) } .agr:has(.ewr[aria-pressed=true]) { background: var(--acc-bg) }
+.agk { display: grid; place-items: center; min-height: 44px; cursor: pointer }
+.ewr { display: grid; grid-template-columns: 38px minmax(110px, 1fr) minmax(0, 1.8fr) minmax(0, 1.3fr) 120px; align-items: center; gap: 0 16px; min-height: 56px; padding: 4px 12px 4px 0; border: 0; background: none; color: var(--t1); font: inherit; text-align: left; cursor: pointer }
+.agn { display: grid; min-width: 0 } .agn b { font-weight: 650 } .agw { display: grid; gap: 6px; min-width: 0; font-size: 15px; color: var(--t2) } .agw .tr { max-width: 220px } .agq { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 15px; font-weight: 600; color: var(--warn) } .agq svg { flex: none }
+.agb.s .agd { display: none } .agb.s .ewr { grid-template-columns: 38px minmax(100px, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) }
+.agr.why .ewr { grid-template-columns: 38px minmax(110px, 1fr) minmax(0, 3fr) } .agr.why .agq, .agr.why .agd { display: none } .agr.why .agw { overflow-wrap: anywhere }
+.agf:empty { display: none } .agf { padding: 0 0 10px } .agl { justify-content: space-between; gap: 0 20px; margin-bottom: 8px } .agp { display: grid; gap: 8px; margin-top: 14px }
+@media (max-width: 1239px) { :root:not(.m) .agd { display: none } :root:not(.m) .ewr { grid-template-columns: 38px minmax(100px, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) } :root:not(.m) .agg { width: 150px } :root:not(.m) .agb.s { grid-template-columns: auto minmax(0, 1fr) 280px } :root:not(.m) .agb.s .agq .el, :root:not(.m) .agb.s .agw { display: none } :root:not(.m) .agb.s .ewr { grid-template-columns: 38px minmax(0, 1fr) auto } }
+.agc { position: relative; flex: 1 0 460px; overflow: hidden; border-radius: 26px } .agc > .sky { position: absolute; inset: 0; height: auto !important } .ag.wide { padding-bottom: 24px }
+.ewk { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; touch-action: pan-y }
+.ag .evs { min-height: 0; justify-content: flex-start; padding: 30px 14px 18px } :root:not(.m) .ag .evc { flex: 1 1 150px; max-width: 200px } .ag .evc b { font-size: 17px }
+.m .ag { gap: 14px; padding: 18px var(--side) 24px } .m .agh { flex-wrap: nowrap; align-items: center } .m .agh h1 { font-size: 26px } .m .agh p { font-size: 16px } .m .agh .btn:not(.pri) { display: none }
+.m .agt > .fd { flex: 1 1 0; width: 0; min-width: 120px } .m .agt > .sg { order: 1 } .m .agt > .sg { flex-wrap: wrap } .m .agv { margin-left: 0 } .m .agt .ch { padding: 0 11px }
+.m .agb, .m .agb.s { grid-template-columns: minmax(0, 1fr); gap: 10px } .m .agm, .m .agb > .agm:first-child { grid-column: 1 } .m .agg { flex-direction: row; flex-wrap: wrap; align-items: center; width: auto }
+.m .agr { grid-template-columns: 36px minmax(0, 1fr); border-top: 1px solid var(--line); border-radius: 0 } .m .ewr, .m .agb.s .ewr, .m .agr.why .ewr { grid-template-columns: 44px minmax(0, 1fr); padding: 8px 0; gap: 4px 12px } .m .ewr > :first-child { grid-row: 1 / 3 } .m .agr:not(.why) .agw { display: none } .m .agq { grid-column: 2 } .m .agq:empty { display: none }
+.m .agc { flex-basis: 480px; margin: 0 calc(-1 * var(--side)); border-radius: 0 }
+.ewk { position: absolute; left: 0; bottom: 0; width: 100%; height: calc(100% - 40px); touch-action: pan-y }
+.ewc { align-self: start; position: sticky; top: 20px; min-width: 0; max-height: calc(100vh - 160px); overflow: auto; scrollbar-width: thin; padding: 20px 22px; border-radius: 26px; background: var(--raised); box-shadow: 0 0 0 1.5px var(--edge), 0 30px 70px rgba(0, 0, 0, .45) } .ewc:focus { outline: none } .ewc:focus-visible { outline: 2px solid var(--acc) }
+.agc > .ewc { position: absolute; z-index: 6; right: 20px; top: 20px; width: 340px; max-height: calc(100% - 32px) } .agc > .ewc[style*="left"] { right: auto }
+.ewf_ { display: flex; justify-content: center; padding: 14px 0 10px }
+.ewx { position: absolute; right: 8px; top: 8px; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--t3); cursor: pointer } .ewx:hover { background: var(--press); color: var(--t1) }
+.ewc h2 { padding-right: 40px; font-size: 25px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15 } .ews { color: var(--t2) } .ewd { color: var(--ok); font-weight: 600 } .ewd:not(:empty) { margin-top: 8px }
+.eww, .ewn > p:first-child { margin-top: 10px; font-weight: 600; overflow-wrap: anywhere } .ewn .warn { color: var(--warn) } .ewn .danger { color: var(--danger) } .ewn .acc { color: var(--acc) }
+.ewb { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 12px } .ewg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px } .ewg > :first-child { grid-column: 1 / -1 } .ewg .btn, .ewb .btn { min-width: 0; white-space: normal }
+.sky > .ewy { position: absolute; inset: auto auto 15% 50%; width: 170px; height: auto; transform: translateX(-50%) } .ewy path { fill: none; stroke: var(--sky-t); stroke-width: 4; stroke-dasharray: 9 7 }
+.ew0 { align-items: center; text-align: center; padding-top: 40px } .ew0 h1 { font-size: 44px; font-weight: 650; letter-spacing: -.03em; line-height: 1.12 } .ew0 .sf { max-width: 560px; font-size: 22px; line-height: 1.4; color: var(--t2) } .ew0 .tg { justify-content: center }
+.m .ewc, .m .agc > .ewc { position: fixed; z-index: 21; left: 12px; right: 12px; top: auto; bottom: calc(92px + env(safe-area-inset-bottom)); width: auto; max-height: 62dvh }
+.m .ew0 h1 { font-size: 32px } .m .ew0 .sf { font-size: 19px } .m .sky > .ewy { width: 110px }
+@media (prefers-reduced-motion: no-preference) { .ewc { animation: jrp .28s cubic-bezier(.3, 1.4, .5, 1) } }
+.ewa { position: sticky; bottom: 76px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; width: fit-content; max-width: 100%; margin: 14px 0; padding: 10px 14px; border-radius: 24px; background: var(--raised); box-shadow: 0 0 0 1px var(--edge), 0 14px 40px rgba(0, 0, 0, .3) } .ewa > b { margin-right: 6px } .m .ewa { bottom: calc(96px + env(safe-area-inset-bottom)); width: auto }
+.ewp { padding: 20px 12px; color: var(--t2) }

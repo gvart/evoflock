@@ -5,8 +5,9 @@ import { creature } from '../lib/creature.js'
 import { byId, house, living, nameOf, refresh } from '../lib/house.js'
 import { empty } from '../lib/parts.js'
 import { clock, dayKey, date, weekday } from '../lib/time.js'
-import { ask, dialog, did, icon, isPhone, pick } from '../lib/ui.js'
+import { ask, did, icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { groupBox } from './group-box.js'
 import { asked, waitingFor } from './roles-asks.js'
 import { cap, count, holderFace, listed, numbers, team, waiting, youFace } from './team-parts.js'
 import { GIVES, more, NEVER, PARTS, sentence, TOOLS } from './roles-words.js'
@@ -20,16 +21,6 @@ const nums = (cx, tab) => numbers(cx, tab, cx.data.roles?.filter((r) => r.holder
 const looksAfter = (d, r) => living().filter((c) => !same(c.id, r.who.id) && !c.host && (r.over.all || r.over.creatures.some((x) => same(x.id, c.id)) || d.groups.some((g) => r.over.groups.includes(g.id) && g.members.some((m) => same(m.id, c.id)))))
 
 // ---- who looks after whom
-async function groupBox(cx, g) {
-  const on = new Set((g?.members ?? []).map((m) => String(m.id))), here = living().filter((c) => !c.host)
-  let name = g?.name ?? ''
-  const v = await dialog({ label: g ? `The group ${g.name}` : 'New group', view: (close, again) => html`<h2 class="dlh">${g ? 'Change this group' : 'New group'}</h2><p class="dlt">A helper can look after a whole group. Who joins it later is looked after too.</p><label for="gn" class="vh">Name of the group</label><input id="gn" class="fd" autocomplete="off" maxlength="60" placeholder="Its name" value=${name} style="width:100%" oninput=${(_e, f) => { name = f.value; again() }}>
-<div class="rwo" role="group" aria-label="Who is in it">${here.map((c) => html`<label><input type="checkbox" ?checked=${on.has(String(c.id))} onchange=${(_e, b) => { if (b.checked) on.add(String(c.id)); else on.delete(String(c.id)); again() }}>${creature(c, 26)}${nameOf(c)}</label>`)}</div>
-<div class="dlb">${g ? html`<button type="button" class="tx" style="color:var(--danger);margin-right:auto" onclick=${() => close({ gone: true })}>Remove the group</button>` : ''}<button type="button" class="btn" onclick=${() => close()}>Not now</button><button type="button" class="btn pri" ?disabled=${!name.trim() || !on.size} onclick=${() => close({ name: name.trim(), members: here.filter((c) => on.has(String(c.id))).map((c) => c.id) })}>Save</button></div>` })
-  if (!v) return
-  const ok = await did(() => (v.gone ? del(`/groups/${g.id}`) : g ? patch(`/groups/${g.id}`, v) : post('/groups', v)), v.gone ? 'The group is gone. Its agents live on.' : 'Saved.')
-  if (ok) await cx.reload()
-}
 function stage(cx, d, cur) {
   const w = isPhone() ? 56 : 64, near = new Set(cur ? looksAfter(d, cur).map((c) => String(c.id)) : []), holds = (c) => d.roles.find((r) => same(r.who.id, c.id) && r.holder === 'here')
   // whoever has a role stands above; it is in a box only when somebody looks after it too

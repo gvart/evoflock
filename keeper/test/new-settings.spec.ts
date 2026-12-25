@@ -32,7 +32,7 @@ test('the size is kept by the house: another device has it too, and a refusal ta
   await expect(page.getByRole('button', { name: /^A small team/ })).toHaveAttribute('aria-pressed', 'true')
   await one.click()
   await expect(one).toHaveAttribute('aria-pressed', 'true')
-  await expect(menu.getByRole('link', { name: 'Team' })).toHaveCount(0)
+  await expect(menu.getByRole('link', { name: 'Agents' })).toHaveCount(0)
   await expect.poll(async () => (await read(page, '/setup')).size).toBe('one')
   const other = await browser.newPage()
   await other.goto(`${house.base}/#/size`)

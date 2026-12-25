@@ -7,19 +7,19 @@ import { house } from './lib/house.js'
 const page = (name, title, menu, at, more = {}) => ({ name, title, menu, at, css: null, load: () => import(`./pages/${name}.js`), ...more })
 /** `menu`: the entry that is marked while it is open. `at`: how far along it is; a page further on comes in from the right. */
 const own = [
-  page('home', '', 'home', 0), page('life', 'Its life', 'home', 10), page('day', 'Its day', 'home', 20), page('limits', 'Its settings', 'home', 30), page('controls', 'What it may do', 'home', 40), page('steady', 'How steady it is', 'home', 45),
+  page('home', '', 'home', 0), page('life', 'Its life', 'home', 10), page('day', 'Its day', 'home', 20), page('limits', 'Its settings', 'own', 345), page('controls', 'What it may do', 'own', 346), page('steady', 'How steady it is', 'own', 347),
   page('story', 'Story', 'story', 100), page('wake', 'One wake', 'story', 110), page('files', 'Its files', 'story', 120), page('canvas', 'Its canvas', 'story', 130), page('said', 'Said vs did', 'story', 140),
   page('mind', 'Mind', 'mind', 200), page('beliefs', 'What it believes', 'mind', 210), page('memories', 'Memories', 'mind', 220),
-  page('versions', 'Versions', 'versions', 300), page('compare', 'Two versions', 'versions', 310), page('genome', 'Its genome', 'versions', 320), page('body', 'Its body', 'versions', 330), page('checkup', 'Check-up', 'versions', 340),
+  page('versions', 'Versions', 'versions', 300), page('compare', 'Two versions', 'versions', 310), page('genome', 'Its genome', 'versions', 320), page('body', 'Its body', 'versions', 330), page('checkup', 'Check-up', 'versions', 340), page('practice', 'Practice', 'practice', 342),
 ].map((p) => ({ ...p, creature: true }))
 const house_ = [
-  page('everyone', 'Everyone', 'everyone', -100), page('morning', 'This morning', 'everyone', -90),
+  page('agents', 'Agents', 'agents', -100), page('inbox', 'Inbox', 'inbox', 390),
   page('jobs', 'Jobs', 'jobs', 400), page('projects', 'Projects', 'jobs', 410), page('starts', 'Automatic jobs', 'jobs', 420),
-  page('team', 'Team', 'team', 500), page('roles', 'Roles', 'team', 510), page('daymany', 'One day for many', 'team', 520), page('evolution', 'How they grow', 'team', 530),
+  page('roles', 'Roles', 'agents', -70), page('daymany', 'One day for many', 'agents', -60), page('evolution', 'How they grow', 'agents', -50),
   page('lab', 'Lab', 'lab', 600), page('breed', 'Breed towards a goal', 'lab', 610), page('mix', 'Mix two', 'lab', 620), page('newborn', 'Newborn', 'lab', 630), page('family', 'Family', 'lab', 640), page('lives', 'Lives', 'lab', 650), page('tests', 'Tests', 'lab', 660), page('benchmarks', 'Benchmarks', 'lab', 665),
-  page('train', 'Train', 'train', 670), page('experiments', 'Experiments', 'lab', 680), page('village', 'Village', 'lab', 690), page('shared', 'Shared agents', 'lab', 694), page('agent', 'An agent from evoflock.com', 'lab', 695), page('pair', 'Two agents from evoflock.com', 'lab', 696),
+  page('train', 'Train', 'lab', 670), page('experiments', 'Experiments', 'lab', 680), page('village', 'Village', 'lab', 690), page('shared', 'Shared agents', 'lab', 694), page('agent', 'An agent from evoflock.com', 'lab', 695), page('pair', 'Two agents from evoflock.com', 'lab', 696),
   page('talk', 'Talk', 'talk', 700), page('boards', 'Boards', 'talk', 710), page('whiteboards', 'Whiteboards', 'whiteboards', 720),
-  page('house', 'House', 'house', 790),
+  page('house', 'More', 'more', 790),
   page('models', 'Models', 'settings', 820), page('connections', 'Connections', 'settings', 830), page('access', 'Access', 'settings', 835), page('computers', 'Environments', 'settings', 840), page('app', 'Settings', 'settings', 800), page('account', 'Evoflock account', 'settings', 847), page('phone', 'Your phone', 'settings', 845), page('size', 'How much you see', 'settings', 810), page('safety', 'Safety', 'settings', 850), page('costs', 'Costs', 'settings', 855),
   page('backup', 'Backup', 'settings', 890), page('guide', 'Guide', 'settings', 900), page('arrive', 'Start from a backup', '', 955, { bare: true }), page('start', 'Welcome', '', 950, { bare: true }), page('birth', 'Wake one more', '', 960),
 ]
@@ -34,14 +34,19 @@ export function href(name, { c, sub } = {}) {
   const id = c ?? house.chosen ?? house.creatures.find((x) => x.alive)?.id ?? house.creatures[0]?.id
   return id === undefined || id === null ? '#/' : `#/c/${encodeURIComponent(id)}${name === 'home' && !tail ? '' : `/${name}${tail}`}`
 }
-// addresses of before 2027, in bookmarks and in older desktop apps: the page each one became
-const WAS = { now: 'home', project: 'files', saiddid: 'said', settings: 'limits', all: 'everyone', society: 'everyone', nursery: 'birth', review: 'lives', setup: 'start' }
-/** Where an address of before leads: {page, id}, `page` null for the chat with that creature. Null when it is none of those. */
+// addresses of before 2027, in bookmarks and in older desktop apps: the page each one became. Those of BECAME keep what follows
+const BECAME = { everyone: 'agents', morning: 'inbox' }
+// what is a view of the page Agents now
+const INTO = new Map([['team', []], ['team/day', ['days']], ['evolution', ['bodies']], ['agents/list', []]])
+const WAS = { now: 'home', project: 'files', saiddid: 'said', settings: 'limits', all: 'agents', society: 'agents', nursery: 'birth', review: 'lives', setup: 'start' }
+/** Where an address of before leads: {page, id, sub}, `page` null for the chat with that creature. Null when it is none of those. */
 export function moved(hash) {
   const part = hash.replace(/^#\/?/, '').split(/[/?]/).filter(Boolean), own = part[0] === 'c', name = own ? part[2] : part[0]
   if (!name || (own && !/^[\w-]+$/.test(part[1]))) return null
   const id = own ? part[1] : undefined
   if (own && name === 'talk') return { page: null, id }
+  if (INTO.has(part.join('/'))) return { page: 'agents', sub: INTO.get(part.join('/')) }
+  if (!own && BECAME[name]) return { page: BECAME[name], id, sub: part.slice(1) }
   if (WAS[name]) return { page: !own && name === 'settings' ? 'app' : WAS[name], id }
   return !own && PAGES.get(name)?.creature ? { page: name, id } : null
 }
@@ -50,6 +55,6 @@ export function read(hash) {
   const part = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((s) => { try { return decodeURIComponent(s) } catch { return s } })
   if (part[0] === 'c' && part[1]) { const p = PAGES.get(part[2] ?? 'home'); return p?.creature ? { page: p, id: part[1], sub: part.slice(3) } : null }
   if (!part.length) return { page: null, id: null, sub: [] }
-  const p = PAGES.get(part[0])
+  const p = INTO.has(part.join('/')) ? null : PAGES.get(part[0])
   return p && !p.creature ? { page: p, id: null, sub: part.slice(1) } : null
 }

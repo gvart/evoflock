@@ -377,7 +377,8 @@ test('the page: one body with its nights, everyone\'s with the rules, and an ans
     assert.deepEqual([all.rules, all.creatures[0].evolution.body.sign, all.creatures[0].evolution.nights], [RULES, 'maker', undefined])
     // for the pages that show all of them: one answer, with what each works on
     const works = (await get('/api/society/works')).body.creatures, now = (await get('/api/now')).body
-    assert.deepEqual(works, [{ creatureId: 1, goals: now.goals, lock: now.lock }])
+    assert.deepEqual(works.map(({ day: _, ...x }: any) => x), [{ creatureId: 1, goals: now.goals, lock: now.lock }])
+    assert.ok('day' in works[0])
     setRules(w.dir, { do: 'evolution-rules', who: 'never' })
     assert.deepEqual([(await get('/api/evolution')).body.evolution.next, (await get('/api/society/evolution')).body.rules.who], [null, 'never'])
     await fetch(w.base + '/api/command', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ do: 'body-keep', at: 5 }) })

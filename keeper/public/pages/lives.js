@@ -13,12 +13,13 @@ const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === '
 
 // ---- all of them
 /** What only a creature itself knows of its lives is asked for one by one, a few at a time: the list is there before it. */
-async function details(cx, people) {
+export async function moreOf(cx, people) {
   const left = [...new Set(people.map((p) => p.creature))], got = (cx.data.lives ??= {})
   const next = async () => { for (let id = left.shift(); id !== undefined; id = left.shift()) { const l = (await quiet(of(id).get('/lives', cx.signal)))?.lives ?? []; for (const x of l) got[`${id}-${x.lifeId}`] = x; if (l.length && !cx.signal.aborted) cx.draw() } }
   await Promise.all([1, 2, 3, 4].map(next)).catch(() => {})
 }
-function row(cx, p) {
+/** One life as a row, also one that goes on. */
+export function lifeRow(cx, p) {
   const c = nowOf(p), l = cx.data.lives?.[p.id], over = !!p.died, name = called(p)
   const day = over ? Math.max(1, Math.round((p.died - p.born) / DAY)) : c?.day ?? Math.floor((Date.now() - p.born) / DAY) + 1, long = over ? null : l?.lifespanDays
   const time = over ? count(day, 'day') : long ? `Day ${day} of ${long}` : `Day ${day}${l ? ', no set end' : ''}`, projects = l ? count(l.projectsStarted, 'project') : '', wakes = l?.wakesPerDay ? `Awake ${l.wakesPerDay === 1 ? 'once' : `${l.wakesPerDay} times`} a day` : ''
@@ -28,7 +29,7 @@ function row(cx, p) {
 function all(cx) {
   const people = cx.data.people, living = people.filter((p) => !p.died), ended = people.filter((p) => p.died).sort((a, b) => b.died - a.died)
   const line = `${cap(inWords(living.length))} ${living.length === 1 ? 'is' : 'are'} living, ${ended.length ? inWords(ended.length) : 'none'} ${ended.length === 1 ? 'has' : 'have'} ended.`
-  return labPage(cx, 'family', people.length ? html`${heading(cx, 'lives', line)}${living.length ? html`<section><h3 class="lab">Living</h3>${living.map((p) => row(cx, p))}</section>` : ''}${ended.length ? html`<section><h3 class="lab">Ended</h3>${ended.map((p) => row(cx, p))}</section>` : ''}<p class="sm">A life that has ended can still be looked at, and it can begin again in someone new.</p>` : empty('No lives yet', 'Everybody who lives or lived here is listed on this page.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`))
+  return labPage(cx, 'family', people.length ? html`${heading(cx, 'lives', line)}${living.length ? html`<section><h3 class="lab">Living</h3>${living.map((p) => lifeRow(cx, p))}</section>` : ''}${ended.length ? html`<section><h3 class="lab">Ended</h3>${ended.map((p) => lifeRow(cx, p))}</section>` : ''}<p class="sm">A life that has ended can still be looked at, and it can begin again in someone new.</p>` : empty('No lives yet', 'Everybody who lives or lived here is listed on this page.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`))
 }
 
 // ---- one that is over
@@ -83,7 +84,7 @@ export default {
       return d
     }
     cx.data = { people, lives: cx.data?.lives }
-    void details(cx, people)
+    void moreOf(cx, people)
     return cx.data
   },
   turn(cx) { cx.data = null; cx.state.day = undefined; cx.state.more = false; cx.state.pics = false; cx.el.scrollTop = 0; void cx.reload() },

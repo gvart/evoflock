@@ -2,7 +2,7 @@
 import { get, onSignedOut } from './lib/api.js'
 import { loadChat, onChat, roomWith, startChat, stopChat, unread } from './lib/chat.js'
 import { creature } from './lib/creature.js'
-import { choose, chosen, house, nameOf, onHouse, refresh, start, stop } from './lib/house.js'
+import { choose, chosen, house, living, nameOf, onHouse, refresh, start, stop } from './lib/house.js'
 import { initLook, onLook, size } from './lib/look.js'
 import { initMenu, menuFor } from './lib/menu.js'
 import { arrive, GOO, LAYER, liquid, slide } from './lib/motion.js'
@@ -15,20 +15,25 @@ const $ = (id) => document.getElementById(id)
 let here = null // the page that is open: {route, id, sub, mod, el, cx}
 let liquids = null
 
-// ---- the menu
+// ---- the menu: the same places whether one lives here or forty. With one, the first is that one
 const newMark = (n, on) => (n && !on ? html`<span class="newn"><span class="vh">, </span>${n} new</span>` : '')
+const waitMark = (n) => (n ? html`<span class="wtn"><span class="vh">, </span>${n}<span class="vh"> waiting</span></span>` : '')
+/** The pages of one agent, under its name. */
+const OWN = [['home', 'Now'], ['story', 'Story'], ['mind', 'Mind'], ['versions', 'Versions'], ['practice', 'Practice'], ['limits', 'Settings', 'own']]
+function ownPages(me, at) {
+  const n = living().length
+  return html`<div class="own"><div class="ownw">${n > 1 || !me.alive ? html`<a class="tx" href=${href('agents')}>${icon('back', 18)}<span>All${n > 1 ? ` ${n}` : ''}</span></a>` : ''}<b class="ownn" data-cx="creature" data-id=${me.id}>${creature(me, 28)}<span class="el">${nameOf(me)}</span></b></div><nav aria-label=${`Pages of ${nameOf(me)}`}>${OWN.map(([to, name, m = to]) => html`<a class="ch" href=${href(to, { c: me.id })} aria-current=${at === m ? 'page' : null}>${name}</a>`)}</nav></div>`
+}
 function menu() {
-  const at = here?.route.menu, sz = size(), me = chosen(), own = !!here?.route.creature, warn = house.needs?.machine?.length ?? 0
-  const on = (m) => (at === m || (m === 'talk' && at === 'boards') ? 'page' : null)
+  const route = here?.route, own = !!route?.creature, at = own ? 'agents' : route?.menu, me = chosen(), warn = house.needs?.machine?.length ?? 0, waits = house.needs?.count ?? 0
+  const one = size() === 'one' && me, on = (m) => (at === m || (m === 'talk' && at === 'boards') ? 'page' : null), strip = own && here.cx.creature ? ownPages(here.cx.creature, route.menu) : ''
   if (isPhone()) {
-    const mine = ['home', 'story', 'mind', 'versions'].includes(at), tab = (to, m, pic, name, n) => html`<a href=${to} aria-current=${on(m) ?? (m === 'home' && mine) ? 'page' : null}>${pic}<span class="el">${name}</span>${n ? html`<span class="vh">, ${n} new</span><span class="dt" aria-hidden="true"></span>` : ''}</a>`
-    const inHouse = ['house', 'everyone', 'team', 'lab', 'train', 'settings'].includes(at)
-    return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${tab(href('home'), 'home', me ? creature(me, 24) : icon('people', 22), me ? nameOf(me) : 'Home', 0)}${tab(href('jobs'), 'jobs', icon('jobs', 22), 'Jobs', at === 'jobs' ? 0 : house.freshJobs)}${tab(href('talk'), 'talk', icon('talk', 22), 'Talk', at === 'talk' ? 0 : unread())}${tab(href('whiteboards'), 'whiteboards', icon('pen', 22), 'Whiteboards', 0)}${sz === 'one' ? tab(href('app'), at === 'settings' ? 'settings' : 'house', icon('gear', 22), 'Settings', 0) : html`<a href=${href('house')} aria-current=${inHouse ? 'page' : null}>${icon('house', 22)}<span class="el">House</span></a>`}</nav>`
+    const tab = (to, m, pic, name, n, says = 'new') => html`<a href=${to} aria-current=${on(m)}>${pic}<span class="el">${name}</span>${n ? html`<span class="vh">, ${n} ${says}</span><span class=${`dt${says === 'new' ? '' : ' w'}`} aria-hidden="true"></span>` : ''}</a>`
+    const more = ['more', 'whiteboards', 'lab', 'settings'].includes(at)
+    return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${one ? tab(href('home'), 'agents', creature(me, 24), nameOf(me), 0) : tab(href('agents'), 'agents', icon('people', 22), 'Agents', 0)}${tab(href('inbox'), 'inbox', icon('inbox', 22), 'Inbox', waits, 'waiting')}${tab(href('jobs'), 'jobs', icon('jobs', 22), 'Work', at === 'jobs' ? 0 : house.freshJobs)}${tab(href('talk'), 'talk', icon('talk', 22), 'Talk', at === 'talk' ? 0 : unread())}<a href=${href('house')} aria-current=${more ? 'page' : null}>${icon('more', 22)}<span class="el">More</span>${warn ? html`<span class="vh">, something to check</span><span class="dt w" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
   }
-  const item = (name, to, m, n = 0) => html`<a class="tn" href=${to} aria-current=${on(m)}>${name}${newMark(n, on(m))}</a>`
-  // with many, one creature's pages are in the menu only while you look at it
-  const mine = me && (sz !== 'lab' || own)
-  return html`<nav aria-label="Main" class="lqnav nav">${LAYER}${sz === 'lab' ? html`<a class="tn me" href=${href('everyone')} aria-current=${on('everyone')}>${icon('people', 22)}Everyone</a>` : ''}${mine ? html`<a class="tn me" href=${href('home')} data-cx="creature" data-id=${me.id} aria-current=${on('home')}>${creature(me, 26)}<span class="el">${nameOf(me)}</span></a>${item('Story', href('story'), 'story')}${item('Mind', href('mind'), 'mind')}${sz !== 'one' ? item('Versions', href('versions'), 'versions') : ''}` : ''}<span class="gap"></span>${item('Jobs', href('jobs'), 'jobs', house.freshJobs)}${sz === 'team' ? html`${item('Team', href('team'), 'team')}${item('Train', href('train'), 'train', house.labWaits)}` : ''}${sz === 'lab' ? html`<a class="tn" href=${href('lab')} aria-current=${on('lab') ?? on('train')}>Lab${newMark(house.labWaits, on('lab') ?? on('train'))}</a>` : ''}${sz !== 'one' ? item('Talk', href('talk'), 'talk', unread()) : ''}${item('Whiteboards', href('whiteboards'), 'whiteboards')}<a class="tn" href=${href('app')} aria-current=${on('settings')}>${icon('gear', 20)}Settings${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>`
+  const item = (name, to, m, mark = '') => html`<a class="tn" href=${to} aria-current=${on(m)}>${name}${mark}</a>`
+  return html`<nav aria-label="Main" class="lqnav nav">${LAYER}${one ? html`<a class="tn me" href=${href('home')} data-cx="creature" data-id=${me.id} aria-current=${on('agents')}>${creature(me, 26)}<span class="el">${nameOf(me)}</span></a>` : html`<a class="tn me" href=${href('agents')} aria-current=${on('agents')}>${icon('people', 22)}Agents</a>`}${item('Inbox', href('inbox'), 'inbox', waitMark(waits))}${item('Work', href('jobs'), 'jobs', newMark(house.freshJobs, on('jobs')))}${item('Talk', href('talk'), 'talk', newMark(unread(), on('talk')))}${item('Whiteboards', href('whiteboards'), 'whiteboards')}${item('Lab', href('lab'), 'lab', newMark(house.labWaits, on('lab')))}<span class="gap"></span><a class="tn" href=${href('app')} aria-current=${on('settings')}>${icon('gear', 20)}Settings${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
 }
 function drawMenu() {
   if ($('pg').hidden) return
@@ -36,6 +41,9 @@ function drawMenu() {
   const nav = $('menu').firstElementChild
   if (liquids?.nav !== nav) liquids = { nav, ...liquid(nav) }
   liquids.settle()
+  // on a narrow phone the pages of one agent are wider than the window: the open one is in sight
+  const at = $('menu').querySelector('.own [aria-current]'), row = at?.parentElement
+  if (row && row.scrollWidth > row.clientWidth) row.scrollLeft = at.offsetLeft - row.offsetLeft - (row.clientWidth - at.offsetWidth) / 2
 }
 
 // ---- pages
@@ -96,7 +104,7 @@ async function open() {
   if (!to) {
     const at = moved(location.hash)
     if (!at) return show(null, None('There is no such page', '#/', 'Go home'))
-    if (at.page) return location.replace(href(at.page, { c: at.id }))
+    if (at.page) return location.replace(href(at.page, { c: at.id, sub: at.sub }))
     await loadChat()
     if (n === turn) location.replace(href('talk', { sub: roomWith(at.id)?.id }))
     return
@@ -105,7 +113,7 @@ async function open() {
     const c = chosen()
     if (house.setup && !house.setup.setupDone && !house.creatures.some((x) => x.alive || x.birth)) return location.replace(href('start'))
     // a place where one may live is in the list before anybody does
-    return location.replace(size() === 'lab' ? href('everyone') : c && (c.state !== 'empty' || c.birth) ? href('home', { c: c.id }) : href('birth'))
+    return location.replace(size() === 'lab' ? href('agents') : c && (c.state !== 'empty' || c.birth) ? href('home', { c: c.id }) : href('birth'))
   }
   if (to.id !== null) {
     if (!house.creatures.some((c) => String(c.id) === String(to.id))) return show(null, None('Nobody lives here', '#/', 'Go home'))
