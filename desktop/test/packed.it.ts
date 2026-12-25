@@ -56,7 +56,8 @@ async function joins({ data, page }: Pick<Started, 'data' | 'page'>, main: Page,
   const { here, place } = JSON.parse(readFileSync(join(data, 'houses.json'), 'utf8'))
   assert.deepEqual([here.shared, place.joined.endsWith(`:${here.port}`), typeof place.hash], [true, true, 'string'])
   const quiet: Api = (...a) => api(...a).catch((e: Error) => ({ status: 0, body: { error: e.message } })) // its page is loaded again meanwhile
-  const there = await until('the house sees it', async () => (await quiet('GET', '/api/environments')).body.environments?.find((e: { here: boolean; status: string }) => !e.here && e.status === 'online'), 300)
+  // what kind of place it is comes with a question of its own, a moment after it is seen
+  const there = await until('the house sees it, and what it is', async () => (await quiet('GET', '/api/environments')).body.environments?.find((e: { here: boolean; status: string; kind: string | null }) => !e.here && e.status === 'online' && e.kind !== null), 300)
   assert.equal(there.kind, kind)
 }
 async function shot(p: Page, name: string) {
