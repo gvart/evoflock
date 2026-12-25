@@ -17,13 +17,15 @@ import { FAR_BASE, FAR_HEADER, farEntry, farModel, farOf, mirrorOf, setFar, setF
 import { checkGive } from '../src/minds.ts'
 import { REMOTE_BASE } from '../src/board-server.ts'
 import { markOf, saveToken } from '../src/connection-store.ts'
+import { mindWorld } from './fixtures/minds.ts'
+import { readFileSync } from 'node:fs'
 
 const KEY = 'sk-very-secret-key-9876'
 type Got = { url: string; headers: IncomingMessage['headers']; body: string }
 
 /** A house with a model and its key, and paired computers whose creature 2 was given that model: the model's server, the
  *  relay and the door of the house, and for each computer its own door and relay. */
-async function world(t: TestContext) {
+async function world(t: TestContext, own: { models?: string; connections?: string } = {}) {
   const got: Got[] = []
   const server = createServer((req, res) => {
     const chunks: Buffer[] = []
@@ -36,9 +38,9 @@ async function world(t: TestContext) {
   t.after(async () => { for (const c of closing) await c() })
 
   // the house
-  const house = mkdtempSync(join(tmpdir(), 'far-house-')), keeper = mkdtempSync(join(tmpdir(), 'far-keeper-'))
+  const house = own.models ?? mkdtempSync(join(tmpdir(), 'far-house-')), keeper = mkdtempSync(join(tmpdir(), 'far-keeper-'))
   saveModel(house, { id: 'm1', name: 'Own model', provider: 'local', modelId: 'own:8b', deepId: null, baseUrl: normalUrl(`127.0.0.1:${(server.address() as AddressInfo).port}`), keyEnd: null, contextWindow: 32_000, test: null })
-  const houseConnections = mkdtempSync(join(tmpdir(), 'far-connections-'))
+  const houseConnections = own.connections ?? mkdtempSync(join(tmpdir(), 'far-connections-'))
   const relay = await startRelay({ dir: house, port: 0, host: '127.0.0.1', spend: untouched, keyOf: (id) => (id === 'm1' ? KEY : null), connections: houseConnections })
   const hosts = new Hosts(keeper, Date.now, { boardPort: 0 })
   const door = farDoor({ hosts, relay: `http://127.0.0.1:${relay.port}` })
@@ -48,10 +50,10 @@ async function world(t: TestContext) {
   closing.push(() => relay.close(), () => { listener.closeAllConnections(); listener.close() })
 
   /** A paired computer whose creature 2 has the model; `far`: the number the house knows that creature by. */
-  async function computer(name: string, far: number) {
+  async function computer(name: string, far: number, its: { models?: string; connections?: string } = {}) {
     const { code } = hosts.newCode(), csr = newCsr('agent')
     const reply = checkReply(code, hosts.accept(pairRequest(code, csr.csr, `https://${name}.example:8444`, name)))
-    const dir = mkdtempSync(join(tmpdir(), 'far-agent-')), models = mkdtempSync(join(tmpdir(), 'far-models-'))
+    const dir = mkdtempSync(join(tmpdir(), 'far-agent-')), models = its.models ?? mkdtempSync(join(tmpdir(), 'far-models-'))
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'agent.key'), csr.key)
     writeFileSync(join(dir, 'agent.json'), JSON.stringify({ hostId: reply.hostId, observatory: 'http://house', cert: reply.cert, ca: reply.ca, clientFingerprint: reply.clientFingerprint, board, boardFingerprint: fingerprint(boardServerCert(join(keeper, 'tls')).cert) }))
@@ -62,7 +64,7 @@ async function world(t: TestContext) {
     const own = assign(models, 2, farModel('m1'), checkGive(models, farModel('m1'), { kind: 'time', minutesPerDay: 60 }).limit)
     setFar(models, 2, { mind: given.token })
     const out = await startDoor({ dir, port: 0 })
-    const connections = mkdtempSync(join(tmpdir(), 'far-connections-'))
+    const connections = its.connections ?? mkdtempSync(join(tmpdir(), 'far-connections-'))
     const r = await startRelay({ dir: models, port: 0, host: '127.0.0.1', spend: untouched, keyOf: () => null, door: `http://127.0.0.1:${out.port}`, connections })
     closing.push(() => r.close(), () => out.close())
     return { id: reply.hostId, models, connections, token: own.token, houseToken: given.token, relay: r.port, door: out.port }
@@ -149,4 +151,51 @@ test('its calls to connections go to the house too, under the same rule', async 
   // taken away in the house
   saveToken(w.houseConnections, FAR_BASE, null)
   assert.equal((await list(a.relay)).status, 401)
+})
+
+test('a connection of the house is given to a creature on a paired computer, used there, and taken back', async (t) => {
+  const SECRET = 'ha-secret-token-12345'
+  const asked: { url: string; auth: string | undefined }[] = []
+  const service = createServer((req, res) => { asked.push({ url: req.url!, auth: req.headers.authorization }); res.writeHead(200, { 'content-type': 'application/json' }); res.end(`{"light":"on","echo":"${SECRET}"}`) })
+  await once(service.listen(0, '127.0.0.1'), 'listening')
+  t.after(() => { service.closeAllConnections(); service.close() })
+  // two whole installations: the house and the paired computer, each with its own helper
+  const house = mindWorld(), there = mindWorld()
+  const w = await world(t, { models: house.models, connections: house.connections })
+  const a = await w.computer('one', FAR_BASE, { models: there.models, connections: there.connections })
+  const add = await house.s.handle({ do: 'connection-add', set: { kind: 'homeassistant', name: 'House lights', values: { address: `http://127.0.0.1:${(service.address() as AddressInfo).port}`, secret: SECRET } } } as any)
+  assert.equal(add.ok, true, add.error)
+  const id = add.connect!.about!.id
+  // the paired computer makes the way in for its creature, and tells the house only the mark of its token
+  const way = await there.s.handle({ do: 'far-set', creature: 1, connections: true } as any)
+  assert.equal(way.ok, true, way.error)
+  const { token } = JSON.parse(readFileSync(join(there.e.dataDir, 'control', 'connect.json'), 'utf8'))
+  assert.equal(way.far!.mark, markOf(token))
+  assert.ok(!JSON.stringify(way).includes(token))
+  const far = { host: a.id, life: 1, mark: way.far!.mark }
+  // not given yet: the house answers, and has nothing for it
+  const list = async () => JSON.parse((await w.call(a.relay, token, { method: 'GET', path: '/connections' })).text)
+  assert.equal((await w.call(a.relay, token, { method: 'GET', path: '/connections' })).status, 401, 'the house does not know it yet')
+  const gave = await house.s.handle({ do: 'connection-give', id, creature: FAR_BASE, give: true, far } as any)
+  assert.equal(gave.ok, true, gave.error)
+  assert.deepEqual((await list()).connections.map((c: any) => c.name), ['House lights'])
+  // it uses it: the secret is added in the house, and taken out of the answer
+  const used = await fetch(`http://127.0.0.1:${a.relay}/connections/${id}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ method: 'GET', path: '/api/states' }) })
+  const text = await used.text()
+  assert.equal(used.status, 200, text)
+  assert.deepEqual(asked, [{ url: '/api/states', auth: `Bearer ${SECRET}` }])
+  assert.ok(!text.includes(SECRET))
+  // the house lists it among those who have it, and a creature of the house's own number cannot be passed off as far
+  const all = await house.s.handle({ do: 'connection-list' } as any)
+  assert.deepEqual(all.connect!.connections![0]!.who, [FAR_BASE])
+  assert.equal((await house.s.handle({ do: 'connection-give', id, creature: 1, give: true, far } as any)).status, 400)
+  assert.equal((await house.s.handle({ do: 'connection-give', id, creature: FAR_BASE + 5, give: true, far: { host: a.id, life: 1 } } as any)).status, 409)
+  // taken back in the house: at once nothing is left there
+  assert.equal((await house.s.handle({ do: 'connection-give', id, creature: FAR_BASE, give: false, far: { host: a.id, life: 1 } } as any)).ok, true)
+  assert.deepEqual((await list()).connections, [])
+  // and when its life ends, its token opens nothing
+  await house.s.handle({ do: 'connection-give', id, creature: FAR_BASE, give: true, far } as any)
+  assert.equal((await house.s.handle({ do: 'far-gone', far: FAR_BASE } as any)).ok, true)
+  assert.equal((await w.call(a.relay, token, { method: 'GET', path: '/connections' })).status, 401)
+  assert.equal(asked.length, 1)
 })

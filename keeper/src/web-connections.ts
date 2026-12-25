@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { ConnectionCommand } from './connections.ts'
+import type { ConnectionCommand, FarPlace } from './connections.ts'
 import type { Result } from './helper.ts'
 import { isPicture, readPicture, savePicture } from './kind-pictures.ts'
 
@@ -8,7 +8,11 @@ type Needs = {
   ask(c: ConnectionCommand): Promise<Result>
   json(res: ServerResponse, status: number, v: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
-  withName(id: number): { id: number; name: string | null }
+  withName(id: number): { id: number | string; name: string | null }
+  /** a creature of a paired computer, as the helper is told of it; `way`: its computer makes its way in now. A sentence when that cannot be done. Without it there are none */
+  far?(host: string, n: number, way: boolean): Promise<{ creature: number; far: FarPlace } | string>
+  /** those of paired computers that something can be given to */
+  farCreatures?(): { id: string; name: string | null }[]
   log(payload: Record<string, unknown>): void
   /** where the pictures of one's own kinds are; without it there are none */
   pictures?: string
@@ -24,7 +28,7 @@ export const bringsPicture = (req: IncomingMessage, path: string) => req.method 
 /** Whether it answered: GET and POST /api/connections, PATCH and DELETE of one, PUT .../creatures/<n> {give}, PUT /api/connections/creatures/<n> {asks}, POST .../test
  *  of a saved one and POST /api/connections/test of a form, GET .../uses?before= of what was done with one; the same without the last two for /api/connection-kinds. A
  *  picture for a kind is sent to POST /api/connection-pictures, which gives its name for `icon`. */
-export function connectionPages({ ask, json, readBody, withName, log, pictures, now }: Needs) {
+export function connectionPages({ ask, json, readBody, withName, log, pictures, now, far, farCreatures }: Needs) {
   /** The command an address and its body mean; null when there is none. */
   function commandOf(method: string, path: string, body: Record<string, unknown>): ConnectionCommand | null {
     if (method === 'POST' && path === '/api/connections') return { do: 'connection-add', set: body }
@@ -67,7 +71,10 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
     }
   }
 
-  return async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {
+  return async function route(req: IncomingMessage, res: ServerResponse, at: string, q: URLSearchParams): Promise<boolean> {
+    // one of a paired computer, "h1:2": read as any other, and told to the helper as what it is
+    const afar = /\/creatures\/(h\d{1,6})(?::|%3[aA])(\d{1,4})$/.exec(at)
+    const path = afar ? at.slice(0, afar.index) + '/creatures/1' : at
     if (path === PICTURES || path.startsWith(`${PICTURES}/`)) { await picture(req, res, path); return true }
     if (!/^\/api\/connection(s|-kinds)(\/|$)/.test(path)) return false
     const method = req.method ?? 'GET'
@@ -91,7 +98,7 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
       if (!r.ok || !r.connect?.connections) failed(r)
       else json(res, 200, {
         connections: r.connect.connections.map((c) => ({ id: c.id, name: c.name, kind: c.kind, kindName: c.kindName, icon: c.icon, fields: c.fields, guide: c.guide, may: c.may, usable: c.usable, values: c.values, who: c.who.map(withName), test: c.test, money: c.money, today: c.today })),
-        creatures: (r.connect.creatures ?? []).map((c) => ({ ...withName(c.creature), asks: c.asks, ...(c.old ? { old: true } : {}) })),
+        creatures: [...(r.connect.creatures ?? []).map((c) => ({ ...withName(c.creature), asks: c.asks, ...(c.old ? { old: true } : {}) })), ...(farCreatures?.() ?? []).map((c) => ({ ...c, asks: !r.connect!.farFree?.some((f) => withName(f).id === c.id) }))],
       })
       return true
     }
@@ -100,10 +107,16 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
     let body: Record<string, unknown> = {}
     try { if (method !== 'DELETE' && !path.endsWith('/test') || path === '/api/connections/test') body = obj(await readBody(req)) } catch (err) { json(res, 400, { ok: false, error: (err as Error).message }); return true }
     const c = commandOf(method, path, body)!
+    if (afar) {
+      if (!far || (c.do !== 'connection-give' && c.do !== 'connection-asks')) { json(res, 404, { ok: false, error: 'no such creature' }); return true }
+      const there = await far(afar[1]!, Number(afar[2]), c.do === 'connection-give' && c.give === true)
+      if (typeof there === 'string') { json(res, 409, { ok: false, error: there }); return true }
+      Object.assign(c, there)
+    }
     const r = await ask(c)
     // only which one it is, never what was typed
     const x = r.connect?.about
-    log({ do: c.do, ok: r.ok, ...(x ? { connection: x.name, kind: x.kind } : {}), ...(c.do === 'connection-give' ? { creature: c.creature, give: c.give === true } : c.do === 'connection-asks' ? { creature: c.creature, asks: c.asks === true } : {}), ...(r.error && !r.connect?.wrong ? { error: r.error } : {}) })
+    log({ do: c.do, ok: r.ok, ...(x ? { connection: x.name, kind: x.kind } : {}), ...(c.do === 'connection-give' ? { creature: afar ? `${afar[1]}:${afar[2]}` : c.creature, give: c.give === true } : c.do === 'connection-asks' ? { creature: afar ? `${afar[1]}:${afar[2]}` : c.creature, asks: c.asks === true } : {}), ...(r.error && !r.connect?.wrong ? { error: r.error } : {}) })
     if (!r.ok) failed(r)
     else json(res, 200, { ok: true, ...(x ? { id: x.id } : {}), ...(r.connect?.kind ? { kind: r.connect.kind } : {}), ...(r.connect?.test ? { test: r.connect.test } : {}), ...(r.connect?.note ? { note: r.connect.note } : {}) })
     return true

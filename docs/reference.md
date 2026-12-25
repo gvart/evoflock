@@ -760,9 +760,12 @@ How it works and what stays where: [models.md](models.md#models-for-creatures-on
   of the house yet, the answer has `modelError`; give the model again on its page.
 - `PUT /api/c/h1:2/creature/model` with `{model, limit}` as for a creature of the house; `{"model":"claude"}` goes back to the plan that is
   signed in on that computer. `GET` names the model as the house knows it.
+- `PUT /api/connections/<id>/creatures/h1:2` with `{give}` and `PUT /api/connections/creatures/h1:2` with `{asks}`, as for a creature of the
+  house. In `GET /api/connections` such a creature has its id as a text, `"h1:2"`, in `who` and in `creatures`.
 - 409 with "that computer has to be updated" from a paired computer with an older version.
 - Between the computers, not for pages: the house sends `PUT /api/far` to the paired computer (`entry`: what there is to know of the model;
-  `creature` and `token`: the token the house knows that creature by, `null` to take it away). A creature's calls come back as
+  `creature` and `token`: the token the house knows that creature by, `null` to take it away). With `creature` and `connections: true` the paired
+  computer makes that creature a way to the connections of the house and answers `mark`, by which the house knows its token. A creature's calls come back as
   `/far/v1/...` on the port of the board for paired hosts. There the model is kept under the house's id with `far` in front.
 
 ## A body that grows

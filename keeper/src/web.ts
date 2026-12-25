@@ -1286,7 +1286,28 @@ function makeSite(o: SiteOptions) {
   const trialRoutes = trialPages({ ask, json, readBody, file: sendGenome, ...(o.jobs ? { jobs: o.jobs } : {}), log: (payload, creature) => {
     try { if (creature !== undefined && o.noteTo) o.noteTo(creature, payload); else o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ }
   } })
-  const connectionRoute = connectionPages({ now, ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
+  const farHome = o.boardDb ? dirname(dirname(o.boardDb)) : o.keeperData
+  /** A creature of a paired computer by the number the house knows it by, as the pages name it. */
+  const farName = (id: number) => { const g = id >= REMOTE_BASE && farHome ? remoteIds(farHome).get(id) : undefined; return g ? { id: g, name: (o.federation?.fed.creatures().find((c) => c.id === g)?.name as string | undefined) ?? null } : null }
+  const farWays = o.federation && farHome ? {
+    withName: (id: number) => farName(id) ?? withName(id),
+    farCreatures: () => o.federation!.fed.creatures().filter((c) => c.alive !== false).map((c) => ({ id: c.id, name: typeof c.name === 'string' ? c.name : null })),
+    far: async (host: string, n: number, way: boolean) => {
+      const c = o.federation!.hosts.byId(host) ? o.federation!.fed.creatures().find((x) => x.id === `${host}:${n}`) : undefined
+      const life = Number(c?.lifeId)
+      if (!c || !Number.isSafeInteger(life)) return 'nobody lives there, or that computer cannot be reached right now'
+      let mark: string | undefined
+      if (way) try {
+        const r = await o.federation!.fed.request(host, 'PUT', '/api/far', { 'content-type': 'application/json' }, Buffer.from(JSON.stringify({ creature: n, connections: true })))
+        const said = obj(JSON.parse((await r.body()).toString('utf8') || '{}'))
+        if (r.status === 404) return 'that computer has to be updated before it can use a connection of the house'
+        if (r.status !== 200 || typeof said.mark !== 'string') return String(said.error ?? 'that computer could not make a way in for it')
+        mark = said.mark
+      } catch { return 'that computer cannot be reached right now' }
+      return { creature: remoteId(farHome, host, n), far: { host, life, ...(mark ? { mark } : {}) } }
+    },
+  } : {}
+  const connectionRoute = connectionPages({ now, ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, ...farWays, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   const fileRoute = setupData ? housePages({ dir: join(setupData, 'moving'), ask, json, readBody, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
   const experimentRoute = experimentPages({ ask, json, readBody, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
@@ -2070,8 +2091,9 @@ function makeSite(o: SiteOptions) {
       let b: Record<string, unknown>
       try { b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
       if ('token' in b && typeof b.creature !== 'number') return json(res, 400, { ok: false, error: 'creature must be a creature of this computer' })
-      const r = await ask({ do: 'far-set', ...(typeof b.creature === 'number' ? { creature: b.creature } : {}), ...('entry' in b ? { entry: b.entry } : {}), ...('token' in b ? { token: b.token } : {}) })
-      return r.ok ? json(res, 200, { ok: true }) : refusal(res, r)
+      if ('connections' in b && typeof b.creature !== 'number') return json(res, 400, { ok: false, error: 'creature must be a creature of this computer' })
+      const r = await ask({ do: 'far-set', ...(typeof b.creature === 'number' ? { creature: b.creature } : {}), ...('entry' in b ? { entry: b.entry } : {}), ...('token' in b ? { token: b.token } : {}), ...('connections' in b ? { connections: b.connections } : {}) })
+      return r.ok ? json(res, 200, { ok: true, ...(r.far?.mark ? { mark: r.far.mark } : {}) }) : refusal(res, r)
     }
     if (method === 'POST' && path === '/api/models' && ownModels) return modelChange(req, res, 'add')
     if (method === 'POST' && path === '/api/models/look' && ownModels) return modelChange(req, res, 'look')
@@ -2158,8 +2180,9 @@ function makeSite(o: SiteOptions) {
         const n = out.ok === true && typeof out.creatureId === 'string' ? Number(out.creatureId.split(':')[1]) : NaN, home = o.boardDb ? dirname(dirname(o.boardDb)) : o.keeperData
         if (Number.isInteger(n) && home) try {
           const rid = remoteId(home, host, n)
-          if (!far) await ask({ do: 'far-take', far: rid })
-          else {
+          // whoever lived in that place before has nothing here any more
+          await ask({ do: 'far-gone', far: rid })
+          if (far) {
             const g = await ask({ do: 'far-give', far: rid, host, model: far.model, limit: far.limit })
             const no = g.ok && g.far?.token ? await say('/api/far', { creature: n, token: g.far.token }) : g.error ?? 'the house gave no token'
             if (no) out.modelError = `it was born, but it cannot think with its model yet: ${no}. Give it the model again on its page.`
@@ -2801,7 +2824,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const home = o.boardDb ? dirname(dirname(o.boardDb)) : o.keeperData
     if (r[3] === '/creature/model' && (method === 'PUT' || method === 'GET') && home) return farMind(res, r[1]!, Number(r[2]), home, method === 'PUT' ? Buffer.concat(chunks) : null)
     // its life there is over: so is what it had here
-    if (method === 'POST' && r[3] === '/creature/end' && home) res.on('finish', () => { if (res.statusCode === 200) void o.send({ do: 'far-take', far: remoteId(home, r[1]!, Number(r[2])) }).catch(() => {}) })
+    if (method === 'POST' && r[3] === '/creature/end' && home) res.on('finish', () => { if (res.statusCode === 200) void o.send({ do: 'far-gone', far: remoteId(home, r[1]!, Number(r[2])) }).catch(() => {}) })
     const headers: Record<string, string> = {}
     for (const h of ['content-type', 'accept', 'last-event-id', 'range']) if (typeof req.headers[h] === 'string') headers[h] = req.headers[h] as string
     let up

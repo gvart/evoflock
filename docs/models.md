@@ -34,8 +34,7 @@ its memories.
   paired computer is told the model's name and how to speak to it, and every call comes back to the
   house, which adds the key and counts the money. More [below](#models-for-creatures-on-a-paired-computer).
 
-Planned, not there yet: signing in with other subscriptions, and connections for creatures on paired
-computers.
+Planned, not there yet: signing in with other subscriptions.
 How to let the observatory reach Ollama is [below](#in-detail).
 
 ## A small free model
@@ -204,7 +203,12 @@ What this means:
 - **Both computers need this version.** An older paired computer is refused with a sentence that says
   it has to be updated.
 - The plan that is signed in on a paired computer itself still works as before, without the house.
+- **Connections work the same way.** On the Connections page a creature of a paired computer is in the
+  list of who may use one. Its computer makes it a token and tells the house only a mark the token is
+  known by; its calls go to the house, which adds the secret, asks you first where that is set, and
+  counts the uses. The secret never reaches the paired computer.
 
-Known limits: the creature is not listed under "used by" of the model; when you change a model's name
+Known limits: a connection cannot be ticked on the birth page for a paired computer, only afterwards on the
+Connections page; the creature is not listed under "used by" of the model; when you change a model's name
 or size, a paired computer hears of it the next time the model is given to someone there; nothing of
 this was tried between two real computers yet, only between two installations on one.

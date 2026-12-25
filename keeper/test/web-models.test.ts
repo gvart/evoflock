@@ -21,6 +21,7 @@ import { request as httpsRequest } from 'node:https'
 import { checkReply, Hosts, pairRequest } from '../src/pairing.ts'
 import { newCsr } from '../src/tls.ts'
 import { farHost, farModel, farOf } from '../src/far.ts'
+import { readTokens } from '../src/connection-store.ts'
 
 const KEY = 'sk-local-SENTINEL-key-9876'
 const time = { kind: 'time', minutesPerDay: 60 }
@@ -230,6 +231,42 @@ test('a paired computer takes a model only from its house, and only as one of th
     assert.equal((await call('PUT', '/api/far', { creature: 1, token: null })).status, 200)
     assert.equal(farOf(m.models, 1), null)
   } finally { await w.close() }
+})
+
+test('a connection is given to a creature on a paired computer by its name there, "h1:3"', async () => {
+  const asked: { method: string; path: string; body: any }[] = []
+  let answer: { status: number; body: unknown } = { status: 200, body: { ok: true, mark: 'b'.repeat(64) } }
+  const fed = {
+    hosts: { byId: (id: string) => (id === 'h1' ? { id } : undefined) },
+    fed: { creatures: () => [{ id: 'h1:3', host: 'h1', name: 'Far one', lifeId: 4, alive: true }], hosts: () => [], request: async (_h: string, method: string, path: string, _headers: unknown, body?: Buffer) => { asked.push({ method, path, body: body ? JSON.parse(body.toString()) : null }); return { status: answer.status, headers: {}, body: async () => Buffer.from(JSON.stringify(answer.body)) } } },
+  } as unknown as WebOptions['federation']
+  const { m, w, call, close } = await world(() => ({ federation: fed }))
+  try {
+    const made = await call('POST', '/api/connections', { kind: 'homeassistant', name: 'House lights', values: { address: 'http://lights.example', secret: 'ha-secret-12345' } })
+    assert.equal(made.status, 200, JSON.stringify(made.body))
+    const id = made.body.id, far = remoteId(w.dir, 'h1', 3)
+    const gave = await call('PUT', `/api/connections/${id}/creatures/h1:3`, { give: true })
+    assert.deepEqual([gave.status, gave.body.ok], [200, true], JSON.stringify(gave.body))
+    assert.deepEqual(asked, [{ method: 'PUT', path: '/api/far', body: { creature: 3, connections: true } }])
+    assert.equal(readTokens(m.connections)[far], 'b'.repeat(64))
+    assert.equal(farHost(m.models, far), 'h1')
+    const list = (await call('GET', '/api/connections')).body
+    assert.deepEqual(list.connections[0].who, [{ id: 'h1:3', name: 'Far one' }])
+    assert.deepEqual(list.creatures.find((c: any) => c.id === 'h1:3'), { id: 'h1:3', name: 'Far one', asks: true })
+    // it need not ask first; then it does again
+    assert.equal((await call('PUT', '/api/connections/creatures/h1%3A3', { asks: false })).status, 200)
+    assert.equal((await call('GET', '/api/connections')).body.creatures.find((c: any) => c.id === 'h1:3').asks, false)
+    assert.equal(asked.length, 1, 'its computer is asked only for a way in')
+    // taken back: nothing is asked of its computer
+    assert.equal((await call('PUT', `/api/connections/${id}/creatures/h1:3`, { give: false })).status, 200)
+    assert.deepEqual((await call('GET', '/api/connections')).body.connections[0].who, [])
+    // nobody there, a computer that is not paired, and one that is too old
+    assert.equal((await call('PUT', `/api/connections/${id}/creatures/h1:9`, { give: true })).status, 409)
+    assert.equal((await call('PUT', `/api/connections/${id}/creatures/h7:3`, { give: true })).status, 409)
+    answer = { status: 404, body: { error: 'not found' } }
+    assert.match((await call('PUT', `/api/connections/${id}/creatures/h1:3`, { give: true })).body.error, /has to be updated/)
+    assert.deepEqual((await call('GET', '/api/connections')).body.connections[0].who, [])
+  } finally { await close() }
 })
 
 test('the door for a house is on a paired computer only', async () => {
