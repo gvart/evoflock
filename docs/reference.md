@@ -1202,7 +1202,7 @@ You say what should be done, one creature does it, and you get the result back: 
 | `GET /api/jobs` | all jobs, what waits for you in them (`waiting`), and how many have something you have not seen (`fresh`). Each has a `group`: `needs`, `working`, `done` or `repeating` |
 | `POST /api/jobs/fit` `{text}` | who it fits best, and why. It changes nothing |
 | `GET /api/skills?q=who is best at contracts` | everyone who has something to do with these words, the best first (`found`), see below |
-| `POST /api/jobs` `{text, who, files, when, repeat, zone}` | give a job. `who` is a creature's number or `"fit"`. `files` are ids from `POST /api/chat/files`. `when` is `"now"`, `"tonight"` (20:00) or a time in milliseconds; or instead `repeat`: `{days: ["mon", "sat"], time: "07:30", zone}`. `zone` is a time zone such as `Europe/Berlin`; without it that of the observatory's machine counts |
+| `POST /api/jobs` `{text, who, files, when, repeat, zone}` | give a job. `who` is a creature's number or `"fit"`, or a list of up to 50 numbers: then each gets the same job as one of its own, or none does, and the answer has `jobs`. `files` are ids from `POST /api/chat/files`. `when` is `"now"`, `"tonight"` (20:00) or a time in milliseconds; or instead `repeat`: `{days: ["mon", "sat"], time: "07:30", zone}`. `zone` is a time zone such as `Europe/Berlin`; without it that of the observatory's machine counts |
 | `GET /api/jobs/<id>`, `GET /api/jobs/<id>/how` | the job with each time it was done and all that was said; how it was done, in plain steps (`?run=<id>` for an earlier time) |
 | `PATCH /api/jobs/<id>` | other words, files, days or time, or somebody else (`who`) |
 | `POST /api/jobs/<id>/answer` `{text, files}` | answer its question |
@@ -1228,7 +1228,7 @@ You say what should be done, one creature does it, and you get the result back: 
 
 ## Automatic jobs
 
-Under Jobs, Automatic jobs. You say once what should be done and by whom, and each time something happens outside, that is given as a job.
+On the page Work, choose "When something happens" instead of "Now". You say once what should be done and by whom, and each time something happens outside, that is given as a job.
 Four things can start one: a call from another program (`call`), a new e-mail (`mail`), a new issue on GitHub (`issues`), and a new or changed file in a folder (`files`).
 
 | Address | What it does |

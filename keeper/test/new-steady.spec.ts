@@ -70,7 +70,7 @@ test('it fits every window, and can be read', async ({ page }) => {
 })
 
 test('a job result names the mark of the one who did it, and what changed since the time before', async ({ page }) => {
-  await enter(house, page, '#/jobs')
+  await enter(house, page, '#/work')
   const parts = { who: 'a', memory: 'b', model: 'c', reach: 'd', code: 'e' }
   const { id } = work.jobs.give({ text: 'Count the birds in the garden', who: 3 })
   work.job(3, 'take')
@@ -83,7 +83,7 @@ test('a job result names the mark of the one who did it, and what changed since 
   work.job(3, 'take')
   await work.jobs.stamp(async () => ({ mark: '2222-bbbb', parts: { ...parts, model: 'other' } }))
   work.job(3, 'hand_in', { text: 'Nine.' })
-  await open(page, '#/jobs')
+  await open(page, '#/work')
   await open(page, `#/jobs/${id}`)
   await expect(page.locator('.jmk')).toHaveText('Pip’s mark then: 2222-bbbb. Since it last worked on this, something was changed: what it thinks with.')
 })

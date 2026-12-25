@@ -14,7 +14,7 @@ const own = [
 ].map((p) => ({ ...p, creature: true }))
 const house_ = [
   page('agents', 'Agents', 'agents', -100), page('inbox', 'Inbox', 'inbox', 390),
-  page('jobs', 'Jobs', 'jobs', 400), page('projects', 'Projects', 'jobs', 410), page('starts', 'Automatic jobs', 'jobs', 420),
+  page('work', 'Work', 'jobs', 395), page('jobs', 'A job', 'jobs', 400), page('projects', 'A project', 'jobs', 410), page('starts', 'Automatic job', 'jobs', 420),
   page('roles', 'Roles', 'agents', -70), page('daymany', 'One day for many', 'agents', -60), page('evolution', 'How they grow', 'agents', -50),
   page('lab', 'Lab', 'lab', 600), page('breed', 'Breed towards a goal', 'lab', 610), page('mix', 'Mix two', 'lab', 620), page('newborn', 'Newborn', 'lab', 630), page('family', 'Family', 'lab', 640), page('lives', 'Lives', 'lab', 650), page('tests', 'Tests', 'lab', 660), page('benchmarks', 'Benchmarks', 'lab', 665),
   page('train', 'Train', 'lab', 670), page('experiments', 'Experiments', 'lab', 680), page('village', 'Village', 'lab', 690), page('shared', 'Shared agents', 'lab', 694), page('agent', 'An agent from evoflock.com', 'lab', 695), page('pair', 'Two agents from evoflock.com', 'lab', 696),
@@ -38,6 +38,8 @@ export function href(name, { c, sub } = {}) {
 const BECAME = { everyone: 'agents', morning: 'inbox' }
 // what is a view of the page Agents now
 const INTO = new Map([['team', []], ['team/day', ['days']], ['evolution', ['bodies']], ['agents/list', []]])
+// the three lists of before, and the form for a new job, are on the page Work; one job, one project and one that starts by itself keep their own
+const toWork = (part) => (['jobs', 'projects'].includes(part[0]) && !/^\d+$/.test(part[1] ?? '')) || (part[0] === 'starts' && part.length === 1)
 const WAS = { now: 'home', project: 'files', saiddid: 'said', settings: 'limits', all: 'agents', society: 'agents', nursery: 'birth', review: 'lives', setup: 'start' }
 /** Where an address of before leads: {page, id, sub}, `page` null for the chat with that creature. Null when it is none of those. */
 export function moved(hash) {
@@ -45,6 +47,7 @@ export function moved(hash) {
   if (!name || (own && !/^[\w-]+$/.test(part[1]))) return null
   const id = own ? part[1] : undefined
   if (own && name === 'talk') return { page: null, id }
+  if (toWork(part)) return { page: 'work', sub: part[0] === 'jobs' && part[1] === 'new' ? part.slice(1).map((x) => { try { return decodeURIComponent(x) } catch { return x } }) : [] }
   if (INTO.has(part.join('/'))) return { page: 'agents', sub: INTO.get(part.join('/')) }
   if (!own && BECAME[name]) return { page: BECAME[name], id, sub: part.slice(1) }
   if (WAS[name]) return { page: !own && name === 'settings' ? 'app' : WAS[name], id }
@@ -55,6 +58,6 @@ export function read(hash) {
   const part = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((s) => { try { return decodeURIComponent(s) } catch { return s } })
   if (part[0] === 'c' && part[1]) { const p = PAGES.get(part[2] ?? 'home'); return p?.creature ? { page: p, id: part[1], sub: part.slice(3) } : null }
   if (!part.length) return { page: null, id: null, sub: [] }
-  const p = INTO.has(part.join('/')) ? null : PAGES.get(part[0])
+  const p = INTO.has(part.join('/')) || toWork(part) ? null : PAGES.get(part[0])
   return p && !p.creature ? { page: p, id: null, sub: part.slice(1) } : null
 }

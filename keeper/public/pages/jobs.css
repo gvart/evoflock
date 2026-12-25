@@ -1,4 +1,4 @@
-/* Jobs and Projects. Every rule is under .jbp, as the styles of a page stay when another one opens. */
+/* Work, one job, one project and the automatic jobs. Every rule is under .jbp, as the styles of a page stay when another one opens. */
 .jbp { --paper: #FAF6EC; --ink: #1C1814; --ink2: #584E40; --rule: #E2DAC8; --ruled: #968A74; --leaf: #18603C; gap: 20px; padding-top: 26px; padding-bottom: 110px }
 .jbp .hdx { display: flex; align-items: flex-end; gap: 14px 24px } .jbp .hdx > div:first-child { flex: 1; min-width: 0 }
 .jbp .hdx h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15; overflow-wrap: anywhere } .jbp .ss { margin-top: 5px; font-size: 17px; line-height: 1.4; color: var(--t2) }
@@ -26,14 +26,10 @@
 .jbp .jgo { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 26px; padding-top: 18px; border-top: 1px solid var(--line) } .jbp .jgo > p, .jbp .jgo > div { flex: 1; min-width: 240px } .jbp .jgo > p { max-width: 640px; color: var(--t2) }
 .jbp .jgw { font-size: 20px; font-weight: 650; letter-spacing: -.015em; line-height: 1.3 }
 
-/* the list */
-.jbp .jgr { display: grid; grid-template-columns: minmax(300px, 430px) minmax(0, 1fr); gap: 36px }
-.jbp .jls { min-width: 0; margin-left: -12px } .jbp .jls > div { display: grid; gap: 3px } .jbp .jls > .lab { margin: 18px 12px 6px } .jbp .jls > .lab:first-child { margin-top: 0 } .jbp .jls > .tx { margin-left: 12px } .jbp .jls.wide { max-width: 760px }
-.jbp .jcd { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 76px; padding: 9px 16px 9px 12px; border-radius: 20px; color: var(--t1) } .jbp .jcd:hover { background: var(--surface); color: var(--t1) } .jbp .jcd[aria-current] { background: var(--acc-bg) }
-.jbp .jcd > span { min-width: 0 } .jbp .jcd b { font-size: 16px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere }
-.jbp .st { display: block; font-size: 14px; font-weight: 600; color: var(--ok) } .jbp .st.w { color: var(--t2); font-weight: 500 } .jbp .st.q { color: var(--warn) } .jbp .jcd[aria-current] .st { color: var(--t1) }
+/* how something stands, and what is new */
+.jbp .st { display: block; font-size: 14px; font-weight: 600; color: var(--ok) } .jbp .st.w { color: var(--t2); font-weight: 500 } .jbp .st.q { color: var(--warn) }
 .jbp .nwd { width: 10px; height: 10px; border-radius: 50%; background: var(--acc) }
-.jbp .tri3 { position: relative; display: block; height: 46px } .jbp .tri3 > span { position: absolute } .jbp .tri3 > :nth-child(1) { left: 0; top: 0 } .jbp .tri3 > :nth-child(2) { right: 0; top: 2px } .jbp .tri3 > :nth-child(3) { left: 13px; bottom: -2px }
+.j1 { max-width: 920px }
 
 /* a result, on paper: the same in dark and in light */
 .jbp .jpp { min-width: 0 }
@@ -57,12 +53,11 @@
 .jbp .jhw { padding: 4px 6px 16px } .jbp .jhw ol, .jbp .jhw ul { display: grid; gap: 9px } .jbp .jhw ol { counter-reset: h } .jbp .jhw ol > li { display: flex; gap: 12px; counter-increment: h } .jbp .jhw ol > li::before { content: counter(h); font-weight: 650; color: var(--t3) } .jbp .jhw h3 { margin: 16px 0 8px } .jbp .jhw .sm { margin-top: 6px } .jbp .jhw a.sm { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: 3px }
 .jbp .jsd > li { overflow-wrap: anywhere } .jbp .jsd small { display: block; font-size: 14px; color: var(--t3) }
 .jbp .jed { display: grid; gap: 8px; max-width: 680px; padding: 18px 20px; border-radius: 20px; background: var(--surface) } .jbp .jed > label, .jbp .jed legend, .jbp .jlb { font-size: 15px; font-weight: 650 } .jbp .jlb { display: block; margin-bottom: 6px } .jbp .jed textarea { height: 92px; padding: 11px 13px; line-height: 1.4; resize: vertical } .jbp .jed .tg { margin-top: 8px } .jbp .jed fieldset { min-width: 0; max-height: 240px; margin: 4px 0 0; padding: 0; border: 0; overflow: auto } .jbp .jck { display: flex; align-items: center; gap: 12px; min-height: 44px }
-@media (max-width: 1199px) { :root:not(.m) .jbp .jgr { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 24px } }
 
 .m .jbp { gap: 18px; padding-top: 22px; padding-bottom: 30px }
 .m .jbp .hdx { flex-direction: column; align-items: stretch } .m .jbp .hdx h1 { font-size: 26px } .m .jbp .ss { font-size: 16px } .m .jbp .hdx > .btn { align-self: start }
 .m .jbp .jbw textarea { height: 84px; min-height: 84px; padding: 16px 16px 4px; font-size: 18px } .m .jbp .jbb { padding: 6px 12px 10px } .m .jbp .jbb .who { flex-wrap: nowrap; overflow: auto; scrollbar-width: none; width: calc(100% + 24px); margin: 0 -12px; padding: 4px 12px } .m .jbp .who > * { flex: none } .m .jbp .jbb > .cs { flex: 1 } .m .jbp .jgv { width: 100% } .m .jbp .jhn { margin-left: 4px }
-.m .jbp .jgr { display: block } .m .jbp .ppr { margin-top: 46px; padding: 26px 20px 20px } .m .jbp .big { width: 100% }
+.m .jbp .ppr { margin-top: 46px; padding: 26px 20px 20px } .m .jbp .big { width: 100% }
 @media (prefers-reduced-motion: reduce) { .jbp * { transition: none !important } }
 .jbp .jvo > summary { min-height: 44px; padding: 10px 0; color: inherit; font-weight: 600; cursor: pointer } .jbp .jvo > summary::after { content: " (open)"; font-weight: 500; opacity: .75 } .jbp .jvo[open] > summary::after { content: " (close)" }
 .jbp .by a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-decoration: underline; text-underline-offset: 3px }
