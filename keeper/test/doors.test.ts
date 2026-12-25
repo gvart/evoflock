@@ -46,8 +46,10 @@ async function world(t: TestContext, change: boolean) {
   writeFileSync(join(folder, '.env'), 'KEY=SENTINEL')
   writeFileSync(join(laptop, 'private.txt'), 'SENTINEL outside')
   const doors = new Doors(join(laptop, 'app', 'doors.json'))
+  // a stand-in for the window: it says what it was asked for
+  const browser = { changes: (tool: string) => tool === 'type' || tool === 'press', what: (tool: string) => tool, use: async (tool: string, a: Record<string, unknown>) => ({ ok: true as const, type: 'application/json', body: Buffer.from(JSON.stringify({ did: tool, ...a })).toString('base64') }) }
   let at: string | null = origin
-  const way = new Doorway({ doors, fetch, origin: () => at, computerName: 'MacBook', trash: async (p) => { renameSync(p, join(bin, `${readdirSync(bin).length}-${basename(p)}`)) }, changed: () => {} })
+  const way = new Doorway({ doors, fetch, origin: () => at, computerName: 'MacBook', hands: { trash: async (p) => { renameSync(p, join(bin, `${readdirSync(bin).length}-${basename(p)}`)) }, browser }, changed: () => {} })
   t.after(async () => { way.stop(); page.closeAllConnections(); page.close(); await relay.close() })
   const door = doors.open(origin, folder, change, Date.now())
   await way.sync()
@@ -138,7 +140,7 @@ test('a door belongs to one house, and one that is removed in the house is close
   const calls = (await x.send({ do: 'door-next', computer: x.doors.computer })).door!.calls!
   assert.equal(calls.length, 1)
   const { useDoor } = await import('../../desktop/src/doors.ts')
-  const a = await useDoor(x.doors, 'http://another.house', calls[0], async () => {})
+  const a = await useDoor(x.doors, 'http://another.house', calls[0], { trash: async () => {} })
   assert.deepEqual(a, { ok: false, status: 403, error: 'that door is closed: your person closed it on their computer' })
   assert.equal((await x.send({ do: 'door-answer', computer: x.doors.computer, id: calls[0]!.id, answer: a })).ok, true)
   await assert.rejects(waits, /that door is closed/)
@@ -184,4 +186,33 @@ test('what waits for a computer: given out once, lost when nobody fetches it, an
   await assert.rejects(fourth, /no such folder/)
   now += 31_000
   await assert.rejects(h.ask(key, 'list_folder', {}, false, never), /cannot be reached/)
+})
+
+test('the browser window: reading needs no yes, typing and pressing wait for one that shows the page and the name', async (t) => {
+  const x = await world(t, false)
+  const b = x.doors.openBrowser(x.origin, Date.now())
+  await x.way.sync()
+  const id = x.doors.browser(x.origin)!.connection!
+  assert.ok(id && b.id)
+  assert.equal((await x.send({ do: 'connection-give', id, creature: 2, give: true })).ok, true)
+  const listed = (await x.send({ do: 'connection-list' })).connect!.connections!.find((c) => c.id === id)!
+  assert.deepEqual([listed.kind, listed.name, listed.may], ['browser', 'Browser window on MacBook', 'ask'])
+  x.way.start()
+  await x.way.once(0)
+  const use = async (tool: string, a: object = {}) => {
+    const r = await x.its.use(id, { method: 'POST', path: `/tools/${tool}`, body: Buffer.from(JSON.stringify(a)).toString('base64') }), text = Buffer.from(r.body, 'base64').toString()
+    return r.waits ? { waits: r.waits } : JSON.parse(text)
+  }
+  assert.deepEqual(await use('open_page', { url: 'https://docs.blender.org' }), { did: 'open_page', url: 'https://docs.blender.org' })
+  assert.deepEqual(await use('follow_link', { number: 3 }), { did: 'follow_link', number: 3 })
+  const asked = await use('type', { page: 'https://example.com/search', field: 1, named: 'Search', text: 'bevel', enter: true })
+  assert.ok(asked.waits)
+  const ask = (await x.person('')).asks.find((a) => a.id === asked.waits)!
+  assert.equal(ask.to, 'A browser window on MacBook')
+  assert.deepEqual(ask.shown, { tool: 'Type', lines: [{ name: 'Window', value: 'A browser window on MacBook' }, { name: 'Page', value: 'https://example.com/search' }, { name: 'Named', value: 'Search' }, { name: 'Text', value: 'bevel' }, { name: 'Enter', value: 'yes' }] })
+  assert.equal((await x.person(`/${asked.waits}`, { yes: true })).ask.state, 'done')
+  assert.deepEqual(x.doors.used(x.origin, 1).map((u) => [u.name, u.tool, u.ok, u.changed]), [['Browser window', 'type', true, true]])
+  // switched off on the laptop: closed at once
+  x.doors.close(b.id)
+  await assert.rejects(use('open_page', { url: 'https://example.com' }), /that door is closed/)
 })
