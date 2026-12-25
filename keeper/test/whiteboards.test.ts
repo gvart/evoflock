@@ -1,0 +1,168 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { No, type Life } from '../src/chat.ts'
+import { Whiteboards } from '../src/whiteboards.ts'
+
+const T0 = Date.UTC(2026, 11, 25), MIN = 60_000
+function world() {
+  const dir = mkdtempSync(join(tmpdir(), 'whiteboards-'))
+  const now = { t: T0 }
+  const who = new Map<number, { name: string | null; life: number; alone?: boolean; copy?: true }>([[1, { name: 'Alba', life: 1 }], [2, { name: 'Moss', life: 1 }], [3, { name: 'Pip', life: 1 }], [4, { name: 'Fern', life: 1, alone: true }]])
+  const people = { ids: () => [...who.keys()], name: (id: number) => who.get(id)?.name ?? null, life: (id: number) => { const w = who.get(id); return !w ? undefined : { id: w.life, bornAt: T0, alone: w.alone === true, ...(w.copy ? { copy: true as const } : {}) } } }
+  const told: { to: number; text: string; wakes: boolean }[] = []
+  const all = new Whiteboards(join(dir, 'whiteboards.db'), () => now.t, people, (to, d) => told.push({ to: to.creature, text: d.text, wakes: d.wakes }))
+  const me = (id: number): Life => ({ creature: id, life: who.get(id)!.life })
+  /** what was told since the last look, as [to, woken] */
+  const news = () => told.splice(0).map((t) => [t.to, t.wakes])
+  return { all, now, who, me, told, news, dir, people }
+}
+const no = (fn: () => unknown, m: RegExp, status?: number) => assert.throws(fn, (e) => e instanceof No && m.test(e.message) && (status === undefined || e.status === status), String(m))
+
+test('a whiteboard is there for those on it, and for nobody else', () => {
+  const w = world(), b = w.all.create({ title: 'The Lighthouse Keeper', about: 'a film', team: [1, 2] }, null)
+  assert.deepEqual(b.members.map((m) => m.name), ['Alba', 'Moss'])
+  assert.deepEqual(w.news(), [[1, false], [2, false]])
+  assert.equal(w.all.list(w.me(1)).length, 1)
+  assert.equal(w.all.list(w.me(3)).length, 0)
+  no(() => w.all.get(b.id, w.me(3)), /no such whiteboard/, 404)
+  no(() => w.all.put(b.id, w.me(3), { kind: 'note', text: 'hello' }), /no such whiteboard/, 404)
+  no(() => w.all.create({ title: 'x', team: [4] }, null), /cannot be on a whiteboard/, 409)
+  no(() => w.all.create({ title: '  ' }, null), /title is empty/)
+  w.all.change(b.id, { add: [3], remove: [2], title: 'Lighthouse' })
+  assert.deepEqual(w.all.list(null)[0]!.members.map((m) => m.name), ['Alba', 'Pip'])
+  assert.equal(w.all.list(w.me(2)).length, 0)
+  w.all.change(b.id, { closed: true })
+  assert.equal(w.all.list(null).length, 0)
+  assert.equal(w.all.list(null, { closed: true }).length, 1)
+  no(() => w.all.put(b.id, null, { kind: 'note', text: 'late' }), /closed/, 409)
+})
+
+test('things are put, find a free place, change, and go with their arrows', () => {
+  const w = world(), b = w.all.create({ title: 'Plan', team: [1, 2] }, null).id
+  const s = w.all.put(b, w.me(1), { kind: 'section', title: 'Ideas', x: 0, y: 0, w: 500, h: 300 })
+  const a = w.all.put(b, w.me(1), { kind: 'note', text: 'An old keeper', color: 'pink', in: s.id })
+  const c = w.all.put(b, w.me(2), { kind: 'note', text: 'A storm', in: s.id })
+  assert.deepEqual([a.x, a.y, a.data.color, c.data.color], [30, 30, 'pink', 'yellow'])
+  assert.ok(c.x >= a.x + a.w + 16, 'the second does not lie on the first')
+  no(() => w.all.put(b, w.me(1), { kind: 'note', text: 'three' , in: s.id }), /section is full/, 409)
+  const out = w.all.put(b, w.me(1), { kind: 'shape', text: 'Act 1', shape: 'pill' })
+  assert.ok(out.x >= 560, 'outside a section it goes to the right of everything')
+  const line = w.all.put(b, w.me(2), { kind: 'line', from: a.id, to: out.id, label: 'then' })
+  no(() => w.all.put(b, w.me(2), { kind: 'line', from: a.id, to: 999 }), /from one thing/)
+  no(() => w.all.put(b, w.me(2), { kind: 'note', text: 'x', color: 'mauve' }), /colour is one of/)
+  no(() => w.all.put(b, w.me(2), { kind: 'page', creature: 2 }), /kind is one of/)
+  // a section takes what lies in it along
+  w.all.alter(b, null, s.id, { x: 1000, y: 100 })
+  const now = w.all.get(b, null)!
+  assert.deepEqual(now.items.filter((i) => i.kind === 'note').map((i) => [i.x, i.y]), [[1030, 130], [c.x + 1000, 130]])
+  assert.equal(w.all.alter(b, w.me(2), a.id, { text: 'A very old keeper' }).data.color, 'pink')
+  no(() => w.all.alter(b, w.me(2), a.id, {}), /what should change/)
+  w.all.remove(b, w.me(1), a.id)
+  assert.deepEqual(w.all.get(b, null)!.items.map((i) => i.id), [s.id, c.id, out.id], 'the arrow went with it')
+  no(() => w.all.alter(b, null, line.id, { label: 'x' }), /no such thing/, 404)
+})
+
+test('a document keeps its drafts', () => {
+  const w = world(), b = w.all.create({ title: 'Plan', team: [1] }, null).id
+  const d = w.all.put(b, w.me(1), { kind: 'doc', title: 'Scenario', text: 'EXT. LIGHTHOUSE' })
+  w.all.alter(b, w.me(1), d.id, { text: 'EXT. LIGHTHOUSE. NIGHT' })
+  assert.equal(w.all.alter(b, w.me(1), d.id, { text: 'Second ending', draft: true }).data.draft, 2)
+  assert.deepEqual(w.all.drafts(b, null, d.id).map((x) => [x.n, x.text]), [[2, 'Second ending'], [1, 'EXT. LIGHTHOUSE. NIGHT']])
+  assert.match(w.all.thingTold(b, w.me(1), d.id), /draft 2:\nSecond ending/)
+})
+
+test('comments: the person wakes whom they name, creatures wake nobody', () => {
+  const w = world(), b = w.all.create({ title: 'Plan', team: [1, 2, 3] }, null).id
+  const n = w.all.put(b, w.me(3), { kind: 'note', text: 'Dark enough?' })
+  w.news()
+  const t = w.all.comment(b, w.me(3), { item: n.id, text: 'Is this dark enough?', asks: true })
+  assert.deepEqual(w.news(), [[1, false], [2, false]])
+  assert.equal(w.all.list(null)[0]!.waiting, 1)
+  w.all.comment(b, null, { thread: t.id, text: 'Darker.' })
+  assert.deepEqual(w.news(), [[1, false], [2, false], [3, true]], 'an answer wakes who wrote in the thread')
+  assert.equal(w.all.list(null)[0]!.waiting, 0)
+  w.all.comment(b, null, { x: 10, y: 20, text: '@Moss please draw the structure' })
+  assert.deepEqual(w.news(), [[1, false], [2, true], [3, false]])
+  assert.match(w.told[0]?.text ?? '', /^$/)
+  const v = w.all.get(b, w.me(1))!
+  assert.deepEqual(v.threads.map((x) => x.words.length), [2, 1])
+  w.all.settle(b, null, t.id, true)
+  assert.equal(w.all.get(b, null)!.threads[0]!.done, true)
+  w.all.remove(b, null, n.id)
+  assert.equal(w.all.get(b, null)!.threads.length, 1, 'a thread goes with its thing')
+})
+
+test('the person asks from the whiteboard, and answers what is ready', () => {
+  const w = world(), b = w.all.create({ title: 'Plan', team: [1, 2] }, null).id
+  w.news()
+  assert.deepEqual(w.all.ask(b, { text: 'Plan the shooting days' }).told, [1, 2])
+  assert.deepEqual(w.news(), [[1, true], [2, true]])
+  assert.deepEqual(w.all.ask(b, { text: '@Alba write the ending' }).told, [1])
+  assert.deepEqual(w.news(), [[1, true], [2, false]])
+  no(() => w.all.ask(b, { text: 'x', to: [3] }), /on this whiteboard/)
+  const s = w.all.put(b, w.me(1), { kind: 'section', title: 'Scenes' }), n = w.all.put(b, w.me(1), { kind: 'note', text: 'x' })
+  no(() => w.all.ready(b, w.me(1), n.id), /only a section/)
+  w.all.ready(b, w.me(1), s.id)
+  assert.equal(w.all.list(null)[0]!.waiting, 1)
+  w.news()
+  no(() => w.all.answer(b, s.id, { ok: false }), /must be text/)
+  w.all.answer(b, s.id, { ok: false, text: 'Scene 3 is too long' })
+  assert.deepEqual(w.news(), [[1, true], [2, false]])
+  assert.equal(w.all.list(null)[0]!.waiting, 0)
+  no(() => w.all.answer(b, s.id, { ok: true }), /nothing here waits/, 409)
+  w.all.ready(b, w.me(1), s.id)
+  assert.ok(w.all.answer(b, s.id, { ok: true }).data.good)
+})
+
+test('what changed since one looked, who is here, and nothing new with the same cursor', () => {
+  const w = world(), b = w.all.create({ title: 'Plan', team: [1, 2] }, null).id
+  w.all.see(b, null)
+  const n = w.all.put(b, w.me(1), { kind: 'note', text: 'one' })
+  for (let i = 0; i < 5; i++) w.all.alter(b, w.me(1), n.id, { x: i * 10, y: 0 })
+  w.all.put(b, null, { kind: 'note', text: 'mine' })
+  const v = w.all.get(b, null)!
+  assert.deepEqual(v.changes.map((c) => [c.by.name, c.what]), [['Alba', 'moved'], ['Alba', 'put']], 'my own are not new to me, and five moves are one line')
+  assert.equal(v.fresh, 2)
+  assert.deepEqual(v.here.map((h) => [h.name, h.doing]), [['Alba', 'moves a note']])
+  w.all.see(b, null)
+  assert.equal(w.all.get(b, null)!.fresh, 0)
+  w.now.t += 3 * MIN
+  assert.equal(w.all.get(b, null, v.cursor), null)
+  assert.deepEqual(w.all.get(b, null)!.here, [])
+  w.all.alter(b, w.me(2), n.id, { text: 'two' })
+  assert.equal(w.all.get(b, null, v.cursor)!.items[0]!.data.text, 'two')
+})
+
+test('as it was: an earlier state can be looked at and put back', () => {
+  const w = world(), b = w.all.create({ title: 'Plan', team: [1] }, null).id
+  const a = w.all.put(b, w.me(1), { kind: 'note', text: 'first' })
+  w.now.t += 11 * MIN
+  w.all.put(b, w.me(1), { kind: 'note', text: 'second' })
+  w.now.t += 11 * MIN
+  w.all.remove(b, w.me(1), a.id)
+  const st = w.all.states(b)
+  assert.deepEqual(st.map((s) => s.things), [2, 1])
+  assert.deepEqual(w.all.state(b, st[1]!.id).items.map((i) => i.data.text), ['first'])
+  w.all.back(b, st[0]!.id)
+  assert.deepEqual(w.all.get(b, null)!.items.map((i) => i.data.text), ['first', 'second'])
+  assert.equal(w.all.states(b).length, 3, 'how it was before putting back is kept too')
+})
+
+test('each creature has a whiteboard of its own, and reads one in words', () => {
+  const w = world(), own = w.all.ownOf(1)!
+  assert.equal(own.title, 'Alba’s own')
+  assert.equal(w.all.ownOf(1)!.id, own.id)
+  assert.equal(w.all.ownOf(4), null)
+  no(() => w.all.change(own.id, { add: [2] }), /own/, 409)
+  no(() => w.all.get(own.id, w.me(2)), /no such/, 404)
+  const s = w.all.put(own.id, w.me(1), { kind: 'section', title: 'Ideas' })
+  w.all.put(own.id, w.me(1), { kind: 'note', text: 'A tide clock', in: s.id })
+  w.all.put(own.id, null, { kind: 'table', title: 'Days', cols: ['Day', 'What'], rows: [['1', 'Stairs'], ['2']] })
+  const t = w.all.told(own.id, w.me(1))
+  assert.match(t, /Section \[1\] "Ideas"/)
+  assert.match(t, /\[2\] note \(yellow\): A tide clock at 90,230/)
+  assert.match(t, /In no section:\n  \[3\] table "Days": Day \| What\n      1 \| Stairs\n      2 \| /)
+})

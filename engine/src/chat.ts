@@ -7,6 +7,7 @@ import type { Clock } from "./clock.ts";
 import type { Journal } from "./journal.ts";
 import { jobNews } from "./jobs.ts";
 import { workNews } from "./projects.ts";
+import { whiteboardNews } from "./whiteboards.ts";
 
 const EVERY_MS = 10_000;
 const AFTER_ERROR_MS = 60_000;
@@ -125,11 +126,14 @@ export function pending(db: DatabaseSync): Heard[] {
   return (db.prepare("SELECT * FROM heard WHERE read_at IS NULL ORDER BY n").all() as Row[]).map((r) => ({ id: r.id as number, n: r.n as number, line: lineOf(r) }));
 }
 const JOB = "job"; // the same for a job its person gave it
+const BOARD = "whiteboard"; // and for what its person wrote to it on a whiteboard
 const WORK = "work"; // in `who` of a note: it is about a project, and there is something for it to do
 /** Whether something in a project waits for it that it was not told yet. */
 export const calledToWork = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND kind = 'note' AND who = ? LIMIT 1").get(WORK) !== undefined;
 /** Whether its person has a job for it, or said something about one, that it was not told yet. */
 export const calledToJob = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND kind = 'note' AND who = ? LIMIT 1").get(JOB) !== undefined;
+/** Whether its person asked it something on a whiteboard, or answered it there, that it was not told yet. */
+export const calledToBoard = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND kind = 'note' AND who = ? LIMIT 1").get(BOARD) !== undefined;
 /** Whether its person said something in a room that it has not read: that wakes it, as a message to it alone does. What
  *  another creature says never does, or two of them could keep each other awake for ever. */
 export const calledInRoom = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND kind = 'person' LIMIT 1").get() !== undefined;
@@ -296,6 +300,11 @@ export function take(brain: Brain, now: number, v: Next, inboxEmpty: boolean): n
         case "job": {
           const news = jobNews(e);
           if (news) put(e, "note", news, { who: e.wakes === true ? JOB : undefined });
+          break;
+        }
+        case "whiteboard": {
+          const news = whiteboardNews(e);
+          if (news) put(e, "note", news, { who: e.wakes === true ? BOARD : undefined });
           break;
         }
         // anything else came later than this engine

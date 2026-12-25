@@ -4,11 +4,20 @@ import { of } from './api.js'
 import { commandsLike, draftOf, undoCommand } from './chat.js'
 import { nameOf, refresh } from './house.js'
 import { clock } from './time.js'
-import { did } from './ui.js'
+import { did, icon } from './ui.js'
 import { html } from './view.js'
 
 /** Somebody's words, with addresses that can be opened. */
-export const said = (text) => text.split(/(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]’”])/).map((t, i) => (i % 2 ? html`<a href=${t} target="_blank" rel="noopener noreferrer">${t}</a>` : t))
+const links = (text) => text.split(/(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]’”])/).map((t, i) => (i % 2 ? html`<a href=${t} target="_blank" rel="noopener noreferrer">${t}</a>` : t))
+/** A whiteboard, or one thing on it, that somebody shows in a message: written as [whiteboard 12: its title] or [whiteboard 12/45: the thing]. */
+const SHOWN = /\[whiteboard (\d{1,12})(?:\/(\d{1,12}))?: ([^\]\n]{1,80})\]/
+export const said = (text) => text.split(new RegExp(`(${SHOWN.source})`)).flatMap((t, i, all) => {
+  // each match leaves the whole of it and its three parts in the list
+  if (i % 5 === 0) return links(i ? t.replace(/^\n/, '') : t)
+  if (i % 5 !== 1) return []
+  const [, id, thing, name] = SHOWN.exec(t)
+  return [html`<a class="wbshown" href=${`#/whiteboards/${id}${thing ? `/t/${thing}` : ''}`}><span aria-hidden="true">${icon('pen', 22)}</span><span><b>${name}</b><small>${thing ? 'On a whiteboard' : 'Whiteboard'} · Open it</small></span></a>`]
+})
 
 /** One that sleeps can be woken from where it is written to. */
 export const canWake = (c) => !!c?.alive && !c.awake && !c.paused && !c.onCall && !c.birth

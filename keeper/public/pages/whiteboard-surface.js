@@ -1,0 +1,344 @@
+// One whiteboard, open: an endless surface to move over and zoom, with what the agents and the person put on it. What
+// somebody else changes shows by itself. Everything on it can be reached by keyboard: Tab to a thing, arrows move it,
+// Enter opens its words, Delete takes it away.
+import { del, get, patch, post } from '../lib/api.js'
+import { colourOf, creature } from '../lib/creature.js'
+import { byId, nameOf } from '../lib/house.js'
+import { ago, when } from '../lib/time.js'
+import { ask, icon, isPhone, say } from '../lib/ui.js'
+import { html } from '../lib/view.js'
+import { askChanges, earlier, openDoc, people, share, tableOf } from './whiteboard-parts.js'
+
+export const COLOURS = ['yellow', 'pink', 'green', 'blue', 'orange', 'violet', 'grey']
+const MIN_Z = 0.1, MAX_Z = 3
+const pic = (d, size = 21) => html`<svg class="ic" width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}/></svg>`
+const TOOLS = [
+  { id: 'move', name: 'Move and choose', key: 'v', d: 'M5 3l14 9-6 1.500 4 6-2.500 1.500-4-6L5 19z' },
+  { id: 'note', name: 'Note', key: 'n', d: 'M5 4h14v10l-5 6H5zM14 20v-6h5' },
+  { id: 'text', name: 'Text', key: 't', d: 'M5 6V4h14v2M12 4v16M9 20h6' },
+  { id: 'shape', name: 'Shape', key: 's', d: 'M4 5h10v10H4zM13 21a6 6 0 1 0 0-.01' },
+  { id: 'line', name: 'Arrow from one thing to another', key: 'a', d: 'M5 19L19 5M10 5h9v9' },
+  { id: 'section', name: 'Section', key: 'f', d: 'M4 8h16v12H4zM4 4h7' },
+  { id: 'doc', name: 'Document', key: 'd', d: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7' },
+  { id: 'table', name: 'Table', key: 'b', d: 'M4 5h16v14H4zM4 10h16M4 15h16M10 5v14' },
+  { id: 'picture', name: 'Picture', key: 'p', d: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9.500a1 1 0 1 0 .01 0' },
+  { id: 'comment', name: 'Comment', key: 'c', d: 'M12 3a8 8 0 0 1 8 8 8 8 0 0 1-8 8H4v-8a8 8 0 0 1 8-8z' },
+]
+const NAMES = { note: 'Note', text: 'Text', shape: 'Shape', line: 'Arrow', picture: 'Picture', doc: 'Document', section: 'Section', table: 'Table', page: 'Its own page' }
+
+/** What is only on this screen: where the person looks, what is chosen, what is being dragged. */
+const fresh = () => ({ id: null, x: 0, y: 0, z: 1, fitted: false, tool: 'move', sel: null, edit: null, drag: null, thread: null, draft: null, changes: false, from: null, was: null, ptr: new Map(), sent: 0, cursor: undefined, asking: '', askAbout: null, w: 0, h: 0 })
+let S = fresh()
+const board = (cx) => cx.data?.whiteboard
+const items = (cx) => S.was?.items ?? board(cx)?.items ?? []
+const itemOf = (cx, id) => items(cx).find((i) => i.id === id)
+const who = (by) => (by.creature === null ? 'You' : by.name ?? `Creature ${by.creature}`)
+const face = (by, w = 24) => (by.creature === null ? html`<span class="wbyou" style=${`width:${w}px;height:${w}px`} aria-hidden="true">${icon('people', Math.round(w * 0.7))}</span>` : creature(byId(by.creature) ?? { id: by.creature }, w))
+const tint = (by) => (by.creature === null ? 'var(--acc)' : colourOf(byId(by.creature) ?? { id: by.creature }))
+
+export async function load(cx) {
+  const id = Number(cx.sub[0])
+  if (S.id !== id) { S = fresh(); S.id = id }
+  const r = await get(`/whiteboards/${id}${S.cursor === undefined ? '' : `?cursor=${S.cursor}`}`, cx.signal)
+  if (r.same) return cx.data
+  S.cursor = r.whiteboard.cursor
+  // what is being dragged or typed stays as the person has it
+  if (S.drag?.moved && cx.data?.whiteboard) for (const i of r.whiteboard.items) { const mine = S.drag.ids?.includes(i.id) && itemOf(cx, i.id); if (mine) Object.assign(i, { x: mine.x, y: mine.y, w: mine.w, h: mine.h }) }
+  return r
+}
+const again = async (cx) => { S.cursor = undefined; await cx.reload() }
+/** Does something on the server, says so when it fails, and shows how it is then. */
+async function go(cx, fn) {
+  try { const r = await fn(); await again(cx); return r ?? true } catch (err) { if (err.status !== 401) say(err.message || 'That did not work.', { bad: true }); await again(cx); return null }
+}
+
+// ---- where things are
+const surf = (cx) => cx.el.querySelector('.wbs')
+const toWorld = (cx, e) => { const r = surf(cx).getBoundingClientRect(); return { x: (e.clientX - r.left - S.x) / S.z, y: (e.clientY - r.top - S.y) / S.z } }
+const bounds = (list) => {
+  const l = list.filter((i) => i.kind !== 'line')
+  if (!l.length) return { x: 0, y: 0, w: 1200, h: 700 }
+  const x = Math.min(...l.map((i) => i.x)), y = Math.min(...l.map((i) => i.y))
+  return { x, y, w: Math.max(...l.map((i) => i.x + i.w)) - x, h: Math.max(...l.map((i) => i.y + i.h)) - y }
+}
+function fit(cx, list = items(cx)) {
+  const el = surf(cx); if (!el) return
+  const b = bounds(list), pad = isPhone() ? 24 : 90, W = el.clientWidth, H = el.clientHeight
+  S.z = Math.max(MIN_Z, Math.min(1, (W - pad * 2) / b.w, (H - pad * 2 - 40) / b.h))
+  S.x = (W - b.w * S.z) / 2 - b.x * S.z; S.y = (H - b.h * S.z) / 2 - b.y * S.z + 10
+}
+function zoom(cx, to, at) {
+  const el = surf(cx), z = Math.max(MIN_Z, Math.min(MAX_Z, to)), px = at?.x ?? el.clientWidth / 2, py = at?.y ?? el.clientHeight / 2
+  S.x = px - (px - S.x) * (z / S.z); S.y = py - (py - S.y) * (z / S.z); S.z = z
+  cx.draw()
+}
+/** Where an arrow leaves the edge of a thing, towards a point. */
+const edge = (i, tx, ty) => {
+  const cx_ = i.x + i.w / 2, cy = i.y + i.h / 2, dx = tx - cx_, dy = ty - cy
+  if (!dx && !dy) return { x: cx_, y: cy }
+  const k = 1 / Math.max(Math.abs(dx) / (i.w / 2 + 6), Math.abs(dy) / (i.h / 2 + 6))
+  return { x: cx_ + dx * k, y: cy + dy * k }
+}
+const path = (a, b) => {
+  const p = edge(a, b.x + b.w / 2, b.y + b.h / 2), q = edge(b, a.x + a.w / 2, a.y + a.h / 2)
+  return { d: `M${p.x.toFixed(1)} ${p.y.toFixed(1)}L${q.x.toFixed(1)} ${q.y.toFixed(1)}`, mx: (p.x + q.x) / 2, my: (p.y + q.y) / 2 }
+}
+const inside = (s, i) => i.kind !== 'section' && i.kind !== 'line' && i.x >= s.x && i.y >= s.y && i.x + i.w <= s.x + s.w && i.y + i.h <= s.y + s.h
+
+// ---- what the person does
+const SIZE = { note: [180, 180], text: [360, 60], shape: [250, 90], doc: [560, 590], section: [860, 660], table: [640, 360], picture: [320, 240] }
+async function putAt(cx, kind, p, more = {}) {
+  const [w, h] = SIZE[kind], first = { note: { text: 'New note' }, text: { text: 'Text' }, shape: { text: '' }, section: { title: 'New section' }, doc: { title: 'New document', text: '' }, table: { title: '', cols: ['', ''], rows: [['', ''], ['', '']] } }[kind]
+  const r = await go(cx, () => post(`/whiteboards/${S.id}/items`, { kind, x: Math.round(p.x - w / 2), y: Math.round(p.y - h / 2), ...first, ...more }))
+  S.tool = 'move'
+  if (r?.item) { S.sel = r.item.id; if (['note', 'text', 'shape', 'section'].includes(kind)) S.edit = r.item.id; if (kind === 'doc') void openDoc(cx, S.id, r.item, () => again(cx), true); if (kind === 'table') void tableOf(cx, S.id, r.item, () => again(cx)) }
+  cx.draw()
+  if (S.edit) focusEdit(cx)
+}
+const focusEdit = (cx) => requestAnimationFrame(() => { const t = cx.el.querySelector('.wbed'); if (t) { t.focus(); t.select() } })
+function pickPicture(cx, p) {
+  const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'
+  f.addEventListener('change', async () => {
+    const file = f.files[0]; if (!file) return
+    try {
+      const r = await fetch(`/api/chat/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file })
+      const v = await r.json(); if (!r.ok) throw new Error(v.error || 'The picture could not be sent.')
+      await putAt(cx, 'picture', p, { file: v.file.id })
+    } catch (err) { say(err.message, { bad: true }) }
+  })
+  f.click(); S.tool = 'move'; cx.draw()
+}
+const remove = (cx, id) => { const i = itemOf(cx, id); S.sel = null; clearTimeout(S.keyT); return go(cx, () => del(`/whiteboards/${S.id}/items/${id}`)).then((ok) => ok && say(`${NAMES[i?.kind] ?? 'It'} taken away.`, { undo: null })) }
+const save = (cx, id, body) => go(cx, () => patch(`/whiteboards/${S.id}/items/${id}`, body))
+async function endEdit(cx, keep) {
+  const id = S.edit, i = itemOf(cx, id), el = cx.el.querySelector('.wbed')
+  S.edit = null
+  if (!i || !el || !keep) return cx.draw()
+  const text = el.value.trim(), key = i.kind === 'section' ? 'title' : 'text'
+  if (text === (i.data[key] ?? '') || (!text && i.kind !== 'shape')) return cx.draw()
+  i.data[key] = text; cx.draw()
+  await save(cx, id, { [key]: text })
+}
+function open(cx, i) {
+  if (S.was) return
+  if (i.kind === 'doc') return void openDoc(cx, S.id, i, () => again(cx))
+  if (i.kind === 'table') return void tableOf(cx, S.id, i, () => again(cx))
+  if (i.kind === 'page') { location.hash = cx.href('canvas', { c: i.data.creature }); return }
+  if (i.kind === 'picture' || i.kind === 'line') return
+  S.edit = i.id; S.sel = i.id; cx.draw(); focusEdit(cx)
+}
+
+function down(cx, e) {
+  if (e.target.closest('[data-ui]') || e.target.closest('.wbed')) return
+  const el = surf(cx)
+  S.ptr.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  // two fingers: both move the surface and change its size
+  if (S.ptr.size === 2) { const [a, b] = [...S.ptr.values()]; S.drag = { kind: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), z: S.z }; return }
+  if (S.edit !== null) void endEdit(cx, true)
+  const hit = e.target.closest('[data-item]'), id = hit ? Number(hit.dataset.item) : null, i = id === null ? null : itemOf(cx, id), p = toWorld(cx, e)
+  S.thread = null; S.changes = false
+  if (S.was) { S.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, x: S.x, y: S.y }; el.setPointerCapture(e.pointerId); return }
+  if (S.tool === 'comment') { S.draft = i ? { item: i.id, x: i.x + i.w, y: i.y } : { x: Math.round(p.x), y: Math.round(p.y) }; S.tool = 'move'; cx.draw(); requestAnimationFrame(() => cx.el.querySelector('.wbth input')?.focus()); return }
+  if (S.tool === 'line') {
+    if (!i || i.kind === 'line') { S.from = null; S.tool = 'move'; return cx.draw() }
+    if (S.from === null || S.from === i.id) { S.from = i.id; return cx.draw() }
+    const from = S.from; S.from = null; S.tool = 'move'
+    return void go(cx, () => post(`/whiteboards/${S.id}/items`, { kind: 'line', from, to: i.id }))
+  }
+  if (S.tool === 'picture') return pickPicture(cx, p)
+  if (S.tool !== 'move') return void putAt(cx, S.tool, p)
+  el.setPointerCapture(e.pointerId)
+  if (e.target.closest('[data-size]') && i) { S.drag = { kind: 'size', id, sx: e.clientX, sy: e.clientY, w: i.w, h: i.h }; return }
+  if (i && i.kind !== 'line') {
+    // a section takes what lies in it along
+    const with_ = i.kind === 'section' ? items(cx).filter((o) => inside(i, o)) : []
+    S.sel = id; S.drag = { kind: 'item', id, ids: [id, ...with_.map((o) => o.id)], sx: e.clientX, sy: e.clientY, at: [i, ...with_].map((o) => ({ o, x: o.x, y: o.y })), moved: false }
+  } else { S.sel = i ? id : null; S.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, x: S.x, y: S.y } }
+  cx.draw()
+}
+function move(cx, e) {
+  if (S.ptr.has(e.pointerId)) S.ptr.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  const d = S.drag
+  if (!d) { const t = Date.now(); if (t - S.sent > 1500 && !S.was && surf(cx)) { S.sent = t; const p = toWorld(cx, e); void post(`/whiteboards/${S.id}/pointer`, { x: Math.round(p.x), y: Math.round(p.y) }).catch(() => {}) } return }
+  if (d.kind === 'pinch') { const [a, b] = [...S.ptr.values()]; if (a && b) { const r = surf(cx).getBoundingClientRect(); zoom(cx, d.z * Math.hypot(a.x - b.x, a.y - b.y) / d.d, { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top }) } return }
+  const dx = e.clientX - d.sx, dy = e.clientY - d.sy
+  if (d.kind === 'pan') { S.x = d.x + dx; S.y = d.y + dy }
+  else if (d.kind === 'item') { if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true; if (d.moved) for (const a of d.at) { a.o.x = Math.round(a.x + dx / S.z); a.o.y = Math.round(a.y + dy / S.z) } }
+  else if (d.kind === 'size') { const i = itemOf(cx, d.id); if (i) { i.w = Math.max(60, Math.round(d.w + dx / S.z)); i.h = Math.max(40, Math.round(d.h + dy / S.z)); d.moved = true } }
+  if (!d.raf) d.raf = requestAnimationFrame(() => { d.raf = 0; cx.draw() })
+}
+function up(cx, e) {
+  S.ptr.delete(e.pointerId)
+  const d = S.drag; S.drag = null
+  if (!d) return
+  if (d.kind === 'item' && d.moved) { const i = itemOf(cx, d.id); if (i) void save(cx, d.id, { x: i.x, y: i.y }) }
+  if (d.kind === 'size' && d.moved) { const i = itemOf(cx, d.id); if (i) void save(cx, d.id, { w: i.w, h: i.h }) }
+  cx.draw()
+}
+function wheel(cx, e) {
+  if (e.target.closest('[data-ui]')) return
+  e.preventDefault()
+  const r = surf(cx).getBoundingClientRect()
+  if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) >= 50 || e.deltaMode) zoom(cx, S.z * Math.exp(-Math.sign(e.deltaY) * Math.min(0.25, Math.abs(e.deltaY) / 400 + 0.08)), { x: e.clientX - r.left, y: e.clientY - r.top })
+  else { S.x -= e.deltaX; S.y -= e.deltaY; cx.draw() }
+}
+function key(cx, e) {
+  if (e.target.closest('input, textarea, [data-ui]') || S.was) return
+  const i = S.sel === null ? null : itemOf(cx, S.sel), step = e.shiftKey ? 50 : 10, by = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
+  if (i && by && i.kind !== 'line') { e.preventDefault(); const with_ = i.kind === 'section' ? items(cx).filter((o) => inside(i, o)) : []; for (const o of [i, ...with_]) { o.x += by[0]; o.y += by[1] } cx.draw(); clearTimeout(S.keyT); S.keyT = setTimeout(() => save(cx, i.id, { x: i.x, y: i.y }), 400); return }
+  if (i && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); return void remove(cx, i.id) }
+  if (i && e.key === 'Enter') { e.preventDefault(); return open(cx, i) }
+  if (e.key === 'Escape') { S.sel = null; S.tool = 'move'; S.from = null; S.thread = null; S.draft = null; return cx.draw() }
+  const t = !e.ctrlKey && !e.metaKey && !e.altKey && TOOLS.find((x) => x.key === e.key)
+  if (t) { S.tool = t.id; S.from = null; cx.draw() }
+  if (e.key === '+' || e.key === '=') zoom(cx, S.z * 1.2)
+  if (e.key === '-') zoom(cx, S.z / 1.2)
+  if (e.key === '0') { fit(cx); cx.draw() }
+}
+
+// ---- comments
+const sendComment = async (cx, input, body) => {
+  const text = input.value.trim(); if (!text) return
+  const r = await go(cx, () => post(`/whiteboards/${S.id}/comments`, { ...body, text }))
+  if (r?.thread) { input.value = ''; S.draft = null; S.thread = r.thread.id; cx.draw() }
+}
+const threadAt = (cx, t) => { const i = t.item === null ? null : itemOf(cx, t.item); return i ? (i.kind === 'line' ? null : { x: i.x + i.w, y: i.y }) : { x: t.x, y: t.y } }
+const field = (cx, body, placeholder) => html`<form class="wbsay" onsubmit=${(e, el) => { e.preventDefault(); void sendComment(cx, el.querySelector('input'), body) }}><label class="vh" for="wbrp">Your comment</label><input id="wbrp" type="text" maxlength="2000" autocomplete="off" placeholder=${placeholder} onkeydown=${(e) => { if (e.key === 'Escape') { e.stopPropagation(); S.thread = null; S.draft = null; cx.draw(); surf(cx)?.focus() } }}><button type="submit" class="wbtool go" aria-label="Send">${pic('M5 12h14M13 6l6 6-6 6', 20)}</button></form>`
+function threadBox(cx, t, at) {
+  const i = t.item === null ? null : itemOf(cx, t.item)
+  return html`<div data-ui class="wbpop wbth" role="group" aria-label="Comments" style=${`left:${at.x * S.z + S.x + 12}px;top:${at.y * S.z + S.y}px`}>
+<p class="wbon">${i ? `On ${NAMES[i.kind].toLowerCase()}` : 'On the whiteboard'}${t.asks ? html` · <b class="wbwt">waits for you</b>` : ''}<button type="button" class="wbx" aria-label="Close the comments" onclick=${() => { S.thread = null; cx.draw() }}>${pic('M6 6l12 12M18 6L6 18', 16)}</button></p>
+${t.words.map((w) => html`<div class="wbln" key=${w.id}>${face(w.by)}<p><b>${who(w.by)}</b> <small>${ago(w.at)}</small><br>${w.text}</p></div>`)}
+${field(cx, { thread: t.id }, 'Answer, or @ an agent')}
+<button type="button" class="tx" onclick=${() => go(cx, () => post(`/whiteboards/${S.id}/threads/${t.id}`, { done: !t.done })).then(() => { S.thread = null; cx.draw() })}>${t.done ? 'Open it again' : 'Settled'}</button></div>`
+}
+
+// ---- drawn
+const textOf = (cx, i, k = 'text') => (S.edit === i.id ? html`<textarea class="wbed" aria-label=${`The words of this ${NAMES[i.kind].toLowerCase()}`} maxlength=${k === 'title' ? 80 : 2000} onkeydown=${(e) => { if (e.key === 'Escape') { e.stopPropagation(); void endEdit(cx, false) } if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || k === 'title' || i.kind === 'shape')) { e.preventDefault(); void endEdit(cx, true) } }} onblur=${() => { if (S.edit === i.id) void endEdit(cx, true) }}>${i.data[k]}</textarea>` : i.data[k])
+const lines = (text, n) => text.split('\n').filter((l) => l.trim()).slice(0, n)
+function thing(cx, i) {
+  const d = i.data, sel = S.sel === i.id, box = `left:${i.x}px;top:${i.y}px;width:${i.w}px;height:${i.h}px`
+  const label = `${NAMES[i.kind]}${d.title || d.text || d.caption ? `: ${String(d.title || d.text || d.caption).slice(0, 80)}` : ''}, by ${who(i.by)}`
+  const cls = (c) => `${c}${sel ? ' sel' : ''}${S.from === i.id ? ' from' : ''}`
+  const grip = sel && !S.was ? html`<i class="wbgrip" data-size aria-hidden="true"></i>` : ''
+  const focus = () => { if (S.sel !== i.id && !S.drag) { S.sel = i.id; cx.draw() } }
+  const dbl = () => open(cx, i)
+  switch (i.kind) {
+    case 'section': {
+      const ready = d.ready
+      return html`<section class=${cls(`wbsec${ready ? ' rdy' : ''}`)} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus}>
+<h2 class="wbst" ondblclick=${dbl}>${textOf(cx, i, 'title')}${d.good ? html`<span class="wbgood">${pic('M5 12.500l4.500 4.500L19 7.500', 18)}You said it looks good</span>` : ''}</h2>
+${grip}</section>`
+    }
+    case 'note': return html`<div class=${cls(`wbnote c-${d.color}`)} key=${i.id} data-item=${i.id} tabindex="0" role="group" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}><p>${textOf(cx, i)}</p><small>${face(i.by, 20)}${who(i.by)}</small>${grip}</div>`
+    case 'text': return html`<div class=${cls(`wbtext s-${d.size}`)} key=${i.id} data-item=${i.id} tabindex="0" role="group" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}>${textOf(cx, i)}${grip}</div>`
+    case 'shape': return html`<div class=${cls(`wbshape h-${d.shape} c-${d.color}`)} key=${i.id} data-item=${i.id} tabindex="0" role="group" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}><i aria-hidden="true"></i><span>${textOf(cx, i)}</span>${grip}</div>`
+    case 'picture': return html`<figure class=${cls('wbpic')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus}><img src=${`/api/chat/files/${d.file}`} alt=${d.caption || d.name} draggable="false" loading="lazy">${d.caption ? html`<figcaption>${d.caption}</figcaption>` : ''}${grip}</figure>`
+    case 'doc': return html`<article class=${cls('wbdoc')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}><p class="wbdk">Document · draft ${d.draft}</p><h3>${d.title}</h3>${lines(d.text, 9).map((l) => html`<p>${l.replace(/^#+\s*/, '')}</p>`)}${d.text ? '' : html`<p class="wbnone">Nothing written yet.</p>`}${grip}</article>`
+    case 'table': return html`<div class=${cls('wbtab')} key=${i.id} data-item=${i.id} tabindex="0" role="group" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}>${d.title ? html`<h3>${d.title}</h3>` : ''}<table><thead><tr>${d.cols.map((c) => html`<th scope="col">${c}</th>`)}</tr></thead><tbody>${d.rows.map((r) => html`<tr>${r.map((c) => html`<td>${c}</td>`)}</tr>`)}</tbody></table>${grip}</div>`
+    case 'page': { const c = byId(d.creature); return html`<figure class=${cls('wbpic wbpage')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}>${d.page ? html`<img src=${`/api/c/${d.creature}/canvas/picture?version=${d.page.id}`} alt=${`The page ${nameOf(c)} made for itself`} draggable="false" loading="lazy">` : html`<p class="wbnone">Its page is empty now.</p>`}<figcaption>The page ${nameOf(c) || 'it'} made for itself</figcaption>${grip}</figure>` }
+    default: return ''
+  }
+}
+/** What is pressed on a thing keeps its size however small the surface is shown: it lies over it, not in it. */
+function over(cx, i) {
+  const at = `left:${i.x * S.z + S.x + 10}px;top:${(i.y + i.h) * S.z + S.y - 10}px`
+  if (i.kind === 'doc') return html`<button type="button" data-ui key=${`o${i.id}`} class="wbopen" style=${at} onclick=${() => open(cx, i)}>Open the document</button>`
+  if (i.kind === 'page') return html`<a data-ui key=${`o${i.id}`} class="wbopen" style=${at} href=${cx.href('canvas', { c: i.data.creature })}>Open it, with its earlier states</a>`
+  const ready = i.data.ready, by = { creature: ready.by, name: nameOf(byId(ready.by)) || null }
+  return html`<div class="wbrdy" data-ui key=${`o${i.id}`} role="group" aria-label=${`${who(by)} says “${i.data.title}” is ready for you`} style=${at}>${face(by, 28)}<p><b>${who(by)}</b> says this is ready for you${ready.note ? html`: ${ready.note}` : '.'}</p><button type="button" class="btn pri" onclick=${() => go(cx, () => post(`/whiteboards/${S.id}/items/${i.id}/answer`, { ok: true })).then((ok) => ok && say(`${who(by)} was told that it looks good.`))}>Looks good</button><button type="button" class="btn" onclick=${() => askChanges(cx, S.id, i, who(by), () => again(cx))}>Ask for changes</button></div>`
+}
+function arrows(cx) {
+  const all = items(cx), out = [], labels = []
+  for (const l of all.filter((i) => i.kind === 'line')) {
+    const a = all.find((i) => i.id === l.data.from), b = all.find((i) => i.id === l.data.to); if (!a || !b) continue
+    const p = path(a, b), sel = S.sel === l.id
+    out.push(html`<g key=${l.id}><path d=${p.d} class=${`wbline${l.data.dashed ? ' dash' : ''}${sel ? ' sel' : ''}`} marker-end="url(#wbah)"/><path d=${p.d} class="wbhit" data-item=${l.id}/></g>`)
+    if (l.data.label) labels.push(html`<span class="wbll" key=${`l${l.id}`} style=${`left:${p.mx}px;top:${p.my}px`}>${l.data.label}</span>`)
+  }
+  return html`<svg class="wbsvg" aria-hidden="true"><defs><marker id="wbah" viewBox="0 0 12 12" refX="10" refY="6" markerUnits="userSpaceOnUse" markerWidth="20" markerHeight="20" orient="auto-start-reverse"><path d="M1 1l10 5-10 5z"/></marker></defs>${out}</svg>${labels}`
+}
+function ctxBar(cx, i) {
+  const at = i.kind === 'line' ? (() => { const a = itemOf(cx, i.data.from), b = itemOf(cx, i.data.to); const p = a && b ? path(a, b) : { mx: 0, my: 0 }; return { x: p.mx, y: p.my - 20 } })() : { x: i.x + i.w / 2, y: i.y }
+  const set = (body) => { Object.assign(i.data, body); cx.draw(); void save(cx, i.id, body) }
+  return html`<div data-ui class="wbbar wbctx" role="toolbar" aria-label=${`For this ${NAMES[i.kind].toLowerCase()}`} style=${`left:${Math.max(150, Math.min(S.w - 150, at.x * S.z + S.x))}px;top:${Math.max(70, at.y * S.z + S.y - 12)}px`}>
+${i.kind === 'note' || i.kind === 'shape' ? html`${COLOURS.map((c) => html`<button type="button" class=${`wbsw c-${c}`} aria-label=${c} aria-pressed=${String(i.data.color === c)} onclick=${() => set({ color: c })}></button>`)}<span class="wbsep"></span>` : ''}
+${i.kind === 'shape' ? html`${[['box', 'M4 6h16v12H4z'], ['pill', 'M8 6h8a6 6 0 0 1 0 12H8A6 6 0 0 1 8 6z'], ['diamond', 'M12 3l9 9-9 9-9-9z'], ['oval', 'M12 5c5 0 9 3 9 7s-4 7-9 7-9-3-9-7 4-7 9-7z']].map(([s, d]) => html`<button type="button" class="wbtool" aria-label=${s} aria-pressed=${String(i.data.shape === s)} onclick=${() => set({ shape: s })}>${pic(d, 20)}</button>`)}<span class="wbsep"></span>` : ''}
+${i.kind === 'text' ? html`${[['small', 'S'], ['normal', 'M'], ['large', 'L'], ['title', 'XL']].map(([s, n]) => html`<button type="button" class="wbtool" aria-label=${`Size ${s}`} aria-pressed=${String(i.data.size === s)} onclick=${() => set({ size: s })}><b>${n}</b></button>`)}<span class="wbsep"></span>` : ''}
+${i.kind === 'line' ? html`<button type="button" class="wbtb" aria-pressed=${String(!!i.data.dashed)} onclick=${() => set({ dashed: !i.data.dashed })}>Dashed</button>` : html`<button type="button" class="wbtb" onclick=${() => open(cx, i)}>${i.kind === 'page' || i.kind === 'doc' || i.kind === 'table' ? 'Open' : i.kind === 'picture' ? '' : 'Edit'}</button>`}
+${i.kind === 'line' ? '' : html`<button type="button" class="wbtool" aria-label="Comment on it" data-tip="Comment on it" onclick=${() => { S.draft = { item: i.id, x: i.x + i.w, y: i.y }; S.thread = null; cx.draw(); requestAnimationFrame(() => cx.el.querySelector('.wbth input')?.focus()) }}>${pic(TOOLS[9].d, 20)}</button>
+<span class="wbsep"></span><button type="button" class="wbtb acc" onclick=${() => { S.askAbout = i.id; cx.draw(); cx.el.querySelector('#wbask')?.focus() }}>${pic('M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', 18)}Ask an agent about this</button>`}
+<button type="button" class="wbtool" aria-label="Take it away" data-tip="Take it away" onclick=${() => remove(cx, i.id)}>${pic('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', 20)}</button></div>`
+}
+const changeWords = { made: 'made this whiteboard', put: 'put', changed: 'changed', moved: 'moved', removed: 'took away', commented: 'commented', asked: 'asked', ready: 'says it is ready', good: 'said it looks good', back: 'asked for changes', 'put back': 'put it back' }
+async function sendAsk(cx, el) {
+  const input = el.querySelector('input'), text = input.value.trim(); if (!text) return
+  const b = board(cx)
+  if (!b.members.length) return void people(cx, b, () => again(cx))
+  const r = await go(cx, () => post(`/whiteboards/${S.id}/ask`, { text, ...(S.askAbout === null ? {} : { item: S.askAbout }) }))
+  if (r?.told) { input.value = ''; S.askAbout = null; say(`${r.told.map((id) => nameOf(byId(id))).join(', ')} ${r.told.length === 1 ? 'was' : 'were'} asked, and ${r.told.length === 1 ? 'wakes' : 'wake'} for it.`); cx.draw() }
+}
+
+export function view(cx) {
+  const b = board(cx); if (!b) return ''
+  const all = items(cx), sel = S.sel === null ? null : itemOf(cx, S.sel), now = S.was === null
+  const open_ = S.thread === null ? null : b.threads.find((t) => t.id === S.thread)
+  const marks = now ? b.threads.filter((t) => !t.done || t.id === S.thread).map((t) => ({ t, at: threadAt(cx, t) })).filter((m) => m.at) : []
+  const grid = 28 * S.z * (S.z < 0.5 ? 4 : 1), here = b.here.filter((h) => h.creature !== null)
+  const waits = b.waiting
+  return html`<div class=${`wb${now ? '' : ' was'}`}>
+<div tabindex="-1" class=${`wbs t-${S.tool}${S.drag?.kind === 'pan' ? ' pan' : ''}`} style=${`background-size:${grid}px ${grid}px;background-position:${S.x}px ${S.y}px`} onpointerdown=${(e) => down(cx, e)} onpointermove=${(e) => move(cx, e)} onpointerup=${(e) => up(cx, e)} onpointercancel=${(e) => up(cx, e)} onkeydown=${(e) => key(cx, e)}>
+<div class="wbw" style=${`transform:translate(${S.x}px,${S.y}px) scale(${S.z})`}>
+${all.filter((i) => i.kind === 'section').map((i) => thing(cx, i))}${arrows(cx)}${all.filter((i) => i.kind !== 'section' && i.kind !== 'line').map((i) => thing(cx, i))}
+</div>
+${!all.length && now ? html`<div class="wbempty" data-ui><h2>Nothing lies here yet</h2><p>${b.members.length ? `Ask ${b.members.map((m) => m.name).join(', ')} below, or put a note with the tools on the left.` : 'Put a note with the tools on the left, or put agents on this whiteboard to work with you.'}</p></div>` : ''}
+${now ? here.filter((h) => h.x !== null).map((h) => html`<div class="wbcur" key=${`c${h.creature}`} style=${`left:${h.x * S.z + S.x}px;top:${h.y * S.z + S.y}px;--k:${tint(h)}`}><svg width="26" height="30" viewBox="0 0 30 34" aria-hidden="true"><path d="M3 2l22 16-11 2-5 11z"/></svg><b>${who(h)}</b></div>`) : ''}
+${now && S.z >= 0.2 ? all.filter((i) => (i.kind === 'section' && i.data.ready) || i.kind === 'doc' || i.kind === 'page').map((i) => over(cx, i)) : ''}
+${marks.map(({ t, at }) => html`<button type="button" data-ui key=${`m${t.id}`} class=${`wbmk${t.asks ? ' asks' : ''}`} aria-label=${`${t.words.length} comment${t.words.length === 1 ? '' : 's'}, the first by ${who(t.words[0].by)}${t.asks ? ', waits for you' : ''}`} aria-expanded=${String(S.thread === t.id)} style=${`left:${at.x * S.z + S.x - 8}px;top:${at.y * S.z + S.y + 8}px`} onclick=${() => { S.thread = S.thread === t.id ? null : t.id; S.draft = null; cx.draw() }}>${face(t.words[0].by, 28)}${t.words.length}</button>`)}
+${open_ && threadAt(cx, open_) ? threadBox(cx, open_, threadAt(cx, open_)) : ''}
+${S.draft && now ? html`<div data-ui class="wbpop wbth" role="group" aria-label="A new comment" style=${`left:${S.draft.x * S.z + S.x + 12}px;top:${S.draft.y * S.z + S.y}px`}><p class="wbon">A comment${S.draft.item ? '' : ' at this place'}<button type="button" class="wbx" aria-label="Close the comments" onclick=${() => { S.draft = null; cx.draw() }}>${pic('M6 6l12 12M18 6L6 18', 16)}</button></p>${field(cx, S.draft.item ? { item: S.draft.item } : { x: S.draft.x, y: S.draft.y }, 'Write, or @ an agent to wake it')}</div>` : ''}
+${sel && now && S.edit === null && !S.drag && S.thread === null && !S.draft ? ctxBar(cx, sel) : ''}
+</div>
+
+<div data-ui class="wbbar wbtl"><a class="wbtool" href=${cx.href('whiteboards')} aria-label="All whiteboards" data-tip="All whiteboards">${pic('M15 6l-6 6 6 6', 20)}</a><h1>${b.title}</h1>${b.own !== null ? html`<span class="wbchip">Only ${nameOf(byId(b.own)) || 'it'} and you</span>` : ''}</div>
+<div data-ui class="wbbar wbtr">${b.own === null ? html`<button type="button" class="wbfaces" aria-label=${`On this whiteboard: ${b.members.map((m) => m.name).join(', ') || 'nobody yet'}. Change who.`} data-tip="Who is on it" onclick=${() => people(cx, b, () => again(cx))}>${b.members.slice(0, 5).map((m) => html`<span class=${here.some((h) => h.creature === m.creature) ? 'on' : ''} style=${`--k:${tint(m)}`}>${face(m, 28)}</span>`)}${b.members.length > 5 ? html`<small>+${b.members.length - 5}</small>` : ''}${b.members.length ? '' : html`<small>Put agents on it</small>`}</button><span class="wbsep"></span>` : ''}
+<button type="button" class="wbtb" onclick=${() => earlier(cx, S, () => { fit(cx); cx.draw() }, () => again(cx))}>${pic('M12 3a9 9 0 1 0 .01 0M12 7v5l3 2', 18)}<span class="dk">As it was</span></button>
+<button type="button" class="wbshare" onclick=${() => share(cx, b, sel && sel.kind !== 'line' ? sel : null)}>Share</button></div>
+
+${now ? html`<div data-ui class="wbbar wbtools" role="toolbar" aria-label="Tools" aria-orientation="vertical">${TOOLS.map((t) => html`<button type="button" class="wbtool" aria-label=${t.name} data-tip=${`${t.name} (${t.key.toUpperCase()})`} aria-pressed=${String(S.tool === t.id)} onclick=${() => { S.tool = t.id; S.from = null; cx.draw() }}>${pic(t.d)}</button>`)}</div>` : html`<div data-ui class="wbbar wbwas" role="status"><span>This is how it was ${when(S.was.at)}.</span><button type="button" class="btn pri" onclick=${async () => { if (await ask({ title: 'Put this back?', text: 'The whiteboard becomes as it was then. How it is now is kept under “As it was”, so you can return to it.', yes: 'Put it back' })) { const id = S.was.id; S.was = null; await go(cx, () => post(`/whiteboards/${S.id}/states/${id}/back`)); fit(cx); cx.draw() } }}>Put this back</button><button type="button" class="btn" onclick=${() => { S.was = null; fit(cx); cx.draw() }}>Back to now</button></div>`}
+${S.tool === 'line' && now ? html`<p data-ui class="wbhint" role="status">${S.from === null ? 'Press the thing the arrow starts from.' : 'Now press the thing it goes to.'}</p>` : ''}
+${S.tool === 'comment' && now ? html`<p data-ui class="wbhint" role="status">Press a thing, or a place, to comment there.</p>` : ''}
+
+${now ? html`<div data-ui class="wbbl">${S.changes ? html`<ul class="wbpop wbch" aria-label="What changed since you looked">${here.map((h) => html`<li key=${`h${h.creature}`}><span class="wbhn">${face(h, 22)}<i class="wblive"></i></span><span><b>${who(h)}</b> ${h.doing} <small class="wbok">· now</small></span></li>`)}${b.changes.slice(0, 12).map((c) => html`<li key=${c.n}>${face(c.by, 22)}<span><b>${who(c.by)}</b> ${changeWords[c.what] ?? c.what}${c.label && c.what !== 'made' ? ` ${c.what === 'commented' || c.what === 'asked' ? `“${c.label}”` : c.label}` : ''} <small>· ${ago(c.at)}</small></span></li>`)}${b.changes.length ? '' : html`<li><span>Nothing changed since you looked.</span></li>`}</ul>` : ''}
+<div class="wbbar"><button type="button" class="wbtb" aria-expanded=${String(S.changes)} onclick=${() => { S.changes = !S.changes; cx.draw(); if (!S.changes) void post(`/whiteboards/${S.id}/seen`).then(() => again(cx)) }}>${here.length ? html`<i class="wblive"></i>` : ''}${b.fresh ? html`${b.fresh} change${b.fresh === 1 ? '' : 's'} since you looked` : here.length ? `${here.map(who).join(', ')} ${here.length === 1 ? 'is' : 'are'} here` : 'Nothing new'}</button>${waits ? html`<span class="wbsep"></span><button type="button" class="wbtb warn" onclick=${() => nextWaiting(cx)}>${waits} wait${waits === 1 ? 's' : ''} for you</button>` : ''}</div></div>
+
+<form data-ui class="wbbar wbask" onsubmit=${(e, el) => { e.preventDefault(); void sendAsk(cx, el) }}>${S.askAbout !== null && itemOf(cx, S.askAbout) ? html`<button type="button" class="wbchip" aria-label="Not about this thing" onclick=${() => { S.askAbout = null; cx.draw() }}>About this ${NAMES[itemOf(cx, S.askAbout).kind].toLowerCase()} ×</button>` : ''}<label class="vh" for="wbask">Ask the agents on this whiteboard</label><input id="wbask" type="text" maxlength="4000" autocomplete="off" placeholder=${b.members.length ? `Ask ${b.members.length === 1 ? b.members[0].name : 'the agents here'} to add or change something` : 'Put agents on this whiteboard to ask them'}><button type="submit" class="wbtool go" aria-label="Ask">${pic('M5 12h14M13 6l6 6-6 6', 20)}</button></form>` : ''}
+
+<div data-ui class="wbbar wbzoom"><button type="button" class="wbtool" aria-label="Smaller" onclick=${() => zoom(cx, S.z / 1.25)}>${pic('M6 12h12', 20)}</button><button type="button" class="wbtb" aria-label=${`${Math.round(S.z * 100)} percent. Show at full size`} onclick=${() => zoom(cx, 1)}>${Math.round(S.z * 100)}%</button><button type="button" class="wbtool" aria-label="Larger" onclick=${() => zoom(cx, S.z * 1.25)}>${pic('M6 12h12M12 6v12', 20)}</button><span class="wbsep"></span><button type="button" class="wbtb" onclick=${() => { fit(cx); cx.draw() }}>See all</button></div>
+</div>`
+}
+/** Goes to what waits for the person, one after the other. */
+function nextWaiting(cx) {
+  const b = board(cx), el = surf(cx)
+  const spots = [...b.items.filter((i) => i.kind === 'section' && i.data.ready).map((i) => ({ x: i.x + i.w / 2, y: i.y + i.h / 2, w: i.w, h: i.h })), ...b.threads.filter((t) => t.asks && !t.done).map((t) => ({ ...threadAt(cx, t), w: 300, h: 200, t: t.id })).filter((s) => s.x !== undefined)]
+  if (!spots.length) return
+  const s = spots[(S.wait = ((S.wait ?? -1) + 1) % spots.length)]
+  S.z = Math.max(MIN_Z, Math.min(1, (el.clientWidth - 160) / s.w, (el.clientHeight - 220) / s.h))
+  S.x = el.clientWidth / 2 - s.x * S.z; S.y = el.clientHeight / 2 - s.y * S.z
+  S.thread = s.t ?? null
+  cx.draw()
+}
+
+export function drawn(cx) {
+  const el = surf(cx); if (!el) return
+  if (!el.dataset.wheel) { el.dataset.wheel = '1'; el.addEventListener('wheel', (e) => wheel(cx, e), { passive: false }) }
+  S.w = el.clientWidth; S.h = el.clientHeight
+  if (!S.fitted && board(cx)) {
+    S.fitted = true; fit(cx)
+    // an address that names one thing: that one is chosen and in the middle
+    const t = cx.sub[1] === 't' ? itemOf(cx, Number(cx.sub[2])) : null
+    if (t && t.kind !== 'line') { S.sel = t.id; S.z = Math.max(MIN_Z, Math.min(1, (el.clientWidth - 200) / t.w, (el.clientHeight - 260) / t.h)); S.x = el.clientWidth / 2 - (t.x + t.w / 2) * S.z; S.y = el.clientHeight / 2 - (t.y + t.h / 2) * S.z }
+    void post(`/whiteboards/${S.id}/pointer`, {}).catch(() => {}); cx.draw()
+  }
+}
+export function leave() { clearTimeout(S.keyT); S = fresh() }

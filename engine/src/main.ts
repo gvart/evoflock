@@ -82,11 +82,13 @@ const placeEnv = (): Record<string, string> => (process.env.PLACE_URL && process
 const projectEnv = () => (boardEnv.BOARD_URL && brain.state(PROJECTS_KEY) ? { PROJECT_URL: boardEnv.BOARD_URL, PROJECT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // and its jobs, while it has one
 const jobEnv = () => (boardEnv.BOARD_URL && brain.state(JOBS_KEY) === "1" ? { JOB_URL: boardEnv.BOARD_URL, JOB_TOKEN: boardEnv.BOARD_TOKEN! } : {});
+// and the whiteboards, unless it lives on its own
+const whiteboardEnv = () => (boardEnv.BOARD_URL && readLife(dataDir)?.mode !== "alone" ? { WHITEBOARD_URL: boardEnv.BOARD_URL, WHITEBOARD_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 const bounds = readBounds(process.env);
 const nudgePath = path.join(engineDir, "src", "nudge.ts");
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const mcpServers = (wakeId: number) => ({
-  self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv(), ...roleEnv(), ...placeEnv(), ...projectEnv(), ...jobEnv() } },
+  self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv(), ...roleEnv(), ...placeEnv(), ...projectEnv(), ...jobEnv(), ...whiteboardEnv() } },
 });
 // after each tool call: a reminder when the wake is near its end
 const hooks = {
@@ -143,6 +145,7 @@ const life = new Life({ brain, adapter, config, clock, journal, body: { ...detec
   secrets,
   bounds,
   canvasDir: path.join(os.homedir(), "canvas"),
+  whiteboards: !!boardEnv.BOARD_URL,
   board: boardFrom(process.env),
   chat: chatFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   roles: rolesFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
