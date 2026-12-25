@@ -54,17 +54,78 @@ test('only acts and things that exist can be written into a rule', () => {
   assert.deepEqual([...ACTIONS.agent], [...TOOLS])
 })
 
-test('before anything is set up everybody has Member, and nothing is written', async (t) => {
+test('before anything is set up everybody may what they could before, and nothing is written', async (t) => {
   const w = world(t)
-  const v = (await w.a.handle({ do: 'access-list' })).view!
-  assert.deepEqual(v.policies.map((p) => [p.id, p.builtin]), BUILTIN.map((p) => [p.id, true]))
-  assert.deepEqual(v.agents.map((x) => x.policies), [1, 2, 3, 4].map(() => [{ id: 'member', name: 'Member', group: 'everyone' }]))
+  const g = (await w.a.handle({ do: 'access-grid' })).grid!
+  assert.deepEqual(g.rows.map((r) => r.to), [{ group: 'everyone' }, { group: 'g1' }, { creature: 1 }, { creature: 2 }, { creature: 3 }, { creature: 4 }])
+  assert.deepEqual(g.rows.map((r) => [r.cells.boards.all, r.cells.talk.all, r.cells.connections.all, r.cells.agents.level, r.cells.boards.own, r.cells.boards.from]), g.rows.map(() => ['yes', 'yes', 'yes', 'no', false, 'start']))
   assert.equal(w.a.may(2, 'board:post', ['board:3'])!.effect, 'allow')
   assert.equal(w.a.may(2, 'connection:act', ['connection:c1'])!.effect, 'allow')
   // one of a paired computer, whom nobody here knows, has what everyone has
   assert.equal(w.a.may(1_000_002, 'chat:write', ['room:1'])!.effect, 'allow')
   assert.equal(w.a.holds(2), null)
   assert.equal(existsSync(w.file), false)
+})
+
+test('what names a thing itself counts before what speaks of all, and among equals a never wins', () => {
+  const rules = [rule('deny', ['board:*'], ['*'], 'All'), rule('allow', ['board:*'], ['board:7'], 'One'), rule('ask', ['board:post'], ['board:7'], 'Careful')]
+  assert.equal(decide(rules, 'board:post', ['board:3']).effect, 'deny')
+  assert.equal(decide(rules, 'board:read', ['board:7']).effect, 'allow')
+  assert.equal(decide(rules, 'board:post', ['board:7']).by?.name, 'Careful')
+  assert.equal(decide([rule('allow', ['board:*'], ['board:*']), rule('deny', ['board:*'], ['*'])], 'board:read', ['board:1']).effect, 'allow')
+})
+
+test('the grid: an agent follows its group, a group follows everyone, and its own square counts before both', async (t) => {
+  const w = world(t)
+  const set = (to: object, col: string, v: unknown) => w.a.handle({ do: 'access-grid-set', to, col, set: v })
+  const cell = async (creature: number, col: 'boards' | 'talk' | 'connections' | 'agents') => (await w.a.handle({ do: 'access-grid' })).grid!.rows.find((r) => 'creature' in r.to && r.to.creature === creature)!.cells[col]
+  await set({ group: 'everyone' }, 'connections', { all: 'ask', items: { c1: 'no', c2: 'ask' } })
+  // looking is free, what changes something asks, and the one set apart is closed; what equals the rest is not kept
+  assert.deepEqual([w.a.may(1, 'connection:look', ['connection:c9'])!.effect, w.a.may(1, 'connection:act', ['connection:c9'])!.effect, w.a.may(1, 'connection:look', ['connection:c1'])!.effect], ['allow', 'ask', 'deny'])
+  assert.deepEqual([(await cell(1, 'connections')).items, (await cell(1, 'connections')).from, (await cell(1, 'connections')).own], [{ c1: 'no' }, 'everyone', false])
+  // the group says never: its two follow it, the others still follow everyone
+  await set({ group: 'g1' }, 'connections', { all: 'no', items: { c1: 'yes' } })
+  assert.deepEqual([2, 3, 1].map((id) => w.a.may(id, 'connection:act', ['connection:c9'])!.effect), ['deny', 'deny', 'ask'])
+  assert.deepEqual([w.a.may(2, 'connection:act', ['connection:c1'])!.effect, (await cell(2, 'connections')).from], ['allow', 'g1'])
+  assert.equal(w.a.may(2, 'connection:act', ['connection:c9'])!.by?.name, 'Researchers')
+  // its own square counts before the group's, with all that the group set apart
+  await set({ creature: 2 }, 'connections', { all: 'yes' })
+  assert.deepEqual([w.a.may(2, 'connection:act', ['connection:c9'])!.effect, w.a.may(2, 'connection:act', ['connection:c1'])!.effect, w.a.may(3, 'connection:act', ['connection:c9'])!.effect], ['allow', 'allow', 'deny'])
+  assert.deepEqual([(await cell(2, 'connections')).own, (await cell(2, 'connections')).from], [true, 'own'])
+  // the other squares of the same row still follow
+  await set({ group: 'everyone' }, 'boards', { all: 'no', items: { 12: 'ask' } })
+  assert.deepEqual([w.a.may(2, 'board:read', ['board:3'])!.effect, w.a.may(2, 'board:read', ['board:12'])!.effect, w.a.may(2, 'board:post', ['board:12'])!.effect], ['deny', 'allow', 'ask'])
+  // back to following: null
+  await set({ creature: 2 }, 'connections', null)
+  assert.equal(w.a.may(2, 'connection:act', ['connection:c9'])!.effect, 'deny')
+  // set for a life: whoever lives there next follows again
+  await set({ creature: 1 }, 'talk', { all: 'no' })
+  assert.equal(w.a.may(1, 'chat:write', ['room:1'])!.effect, 'deny')
+  w.lives.set(1, { life: 2, alone: false })
+  assert.equal(w.a.may(1, 'chat:write', ['room:1'])!.effect, 'allow')
+  // kept, and the relay is told
+  w.again()
+  assert.equal(w.a.may(3, 'connection:act', ['connection:c9'])!.effect, 'deny')
+  assert.ok(w.told() >= 6)
+  await assert.rejects(set({ creature: 2 }, 'doors', { all: 'yes' }), no(400))
+  await assert.rejects(set({ creature: 2 }, 'boards', { all: 'maybe' }), no(400))
+  await assert.rejects(set({ creature: 2 }, 'boards', { all: 'yes', items: { '../x': 'no' } }), no(400))
+  await assert.rejects(set({ creature: 9 }, 'boards', { all: 'yes' }), no(409))
+})
+
+test('the grid: who manages the others has a role without one being made, and one that lives on its own cannot', async (t) => {
+  const w = world(t)
+  const set = (to: object, v: unknown) => w.a.handle({ do: 'access-grid-set', to, col: 'agents', set: v })
+  await set({ creature: 2 }, 'manage')
+  assert.deepEqual(w.a.holds(2), { name: 'Admin', most: { percent: 50, dollars: 5 } })
+  assert.deepEqual([w.a.tool(2, 'pause', 3), w.a.tool(2, 'thoughts', 3), w.a.reaches(2, 3), w.a.tool(3, 'pause', 2)], ['allow', 'ask', true, null])
+  await set({ group: 'g1' }, 'look')
+  // 2 keeps its own, 3 follows the group
+  assert.deepEqual([w.a.holds(2)?.name, w.a.holds(3)?.name, w.a.tool(3, 'how', 1), w.a.tool(3, 'pause', 1)], ['Admin', 'Watcher', 'allow', null])
+  await set({ creature: 2 }, 'no')
+  assert.equal(w.a.holds(2), null)
+  await assert.rejects(set({ creature: 4 }, 'help'), no(409, /on its own/))
+  await assert.rejects(set({ creature: 3 }, 'all'), no(400))
 })
 
 test('a policy of one\'s own: made, given to a group, changed, kept, and gone with what it gave', async (t) => {
@@ -86,17 +147,6 @@ test('a policy of one\'s own: made, given to a group, changed, kept, and gone wi
   await assert.rejects(w.add({ name: 'X', rules: [{ effect: 'maybe', do: ['*'], on: ['*'] }] }), no(400, /allow, ask or deny/))
   await assert.rejects(w.a.handle({ do: 'access-policy-change', id: 'admin', set: { rules: [] } }), no(409, /make a copy/))
   await assert.rejects(w.give('member', { group: 'nope' }), no(404))
-})
-
-test('taking Member away from everyone closes boards, rooms and connections until something else allows them', async (t) => {
-  const w = world(t)
-  await w.give('member', { group: 'everyone' }, false)
-  assert.equal(w.a.may(2, 'board:read', ['board:3'])!.effect, 'none')
-  await w.give('member', { creature: 2 })
-  assert.equal(w.a.may(2, 'board:read', ['board:3'])!.effect, 'allow')
-  // given to a life: whoever lives there next does not have it
-  w.lives.set(2, { life: 2, alone: false })
-  assert.equal(w.a.may(2, 'board:read', ['board:3'])!.effect, 'none')
 })
 
 test('ask first: the person is asked once, a yes holds for a day, a no keeps it from asking again that day', async (t) => {

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { ACTIONS, decide, isAct, isThing, rulesAbout, type Decision, type Effect, type Rule, type Sourced } from './access-rules.ts'
+import { ACTIONS, COLS, decide, isAct, isThing, rulesAbout, rulesOfCell, type Cell, type Col, type Decision, type Effect, type Rule, type Sourced, type Tri } from './access-rules.ts'
 import { Refused } from './minds.ts'
 import { PRESETS, TOOLS, type Mode, type Tool } from './roles.ts'
 
@@ -14,15 +14,23 @@ export type Policy = { id: string; name: string; /** what it is for, in the pers
 type To = { creature: number; life: number } | { group: string }
 type Given = { policy: string; to: To }
 export type AccessAsk = { id: string; creature: number; life: number; act: string; /** as a rule names it */ thing: string; /** what the thing is called */ named: string; at: number; state: 'waiting' | 'done' | 'no' | 'gone'; answeredAt: number | null; say: string | null }
-type Kept = { v: 1; policies: Policy[]; given: Given[]; asks: AccessAsk[] }
+/** What one may do for the other agents: nothing, or what the ready-made Watcher, Helper or Admin may. */
+export type Level = 'no' | 'look' | 'help' | 'manage'
+type Cells = Partial<Record<Col, Cell>> & { agents?: Level }
+/** One row of the grid: what the person set for everyone, for a group or for one agent. What is not set follows the row above:
+ *  an agent follows its groups, a group and an agent in no group follow everyone. */
+type GridRow = { to: To; cells: Cells }
+type Kept = { v: 1; policies: Policy[]; given: Given[]; asks: AccessAsk[]; grid?: GridRow[] }
+export type SquareView = { /** set in this row itself */ own: boolean; /** whose setting counts: this row (`own`), a group by its id, `everyone`, or `start` when nobody set anything */ from: string; all?: Tri; items?: Record<string, Tri>; level?: Level; /** the rules it comes to */ rules: Rule[] }
+export type GridView = { rows: { to: { creature: number } | { group: string }; alone?: true; cells: Record<Col | 'agents', SquareView> }[]; groups: GroupView[]; /** policies written as text that count as well */ policies: number }
 export type GroupView = { id: string; name: string; members: number[] }
 export type PolicyView = Policy & { /** it comes with the app and cannot be changed; a copy can */ builtin: boolean; given: { creatures: number[]; groups: string[] } }
 export type AccessView = { policies: PolicyView[]; groups: GroupView[]; agents: { creature: number; policies: { id: string; name: string; group?: string }[] }[]; actions: typeof ACTIONS }
 /** What the board is told about one agent: the rules that speak of boards and rooms, and what the person said yes to today. */
 export type AccessOf = { rules: Sourced[]; yes: { act: string; thing: string }[] }
-export type AccessAnswer = { view?: AccessView; id?: string; decision?: Decision & { /** a yes of the person holds for a day */ yes?: true }; of?: AccessOf; ask?: AccessAsk
+export type AccessAnswer = { grid?: GridView; view?: AccessView; id?: string; decision?: Decision & { /** a yes of the person holds for a day */ yes?: true }; of?: AccessOf; ask?: AccessAsk
   /** every rule that counts for one, a yes of the person that holds, and what each who lives here is called in a rule: the page shows what they come to */ all?: { rules: Sourced[]; yes: { act: string; thing: string }[]; names: Record<number, string[]> } }
-export type AccessCommand = { do: 'access-list' } | { do: 'access-policy-add'; set: unknown } | { do: 'access-policy-change'; id: string; set: unknown } | { do: 'access-policy-remove'; id: string }
+export type AccessCommand = { do: 'access-list' } | { do: 'access-grid' } | { do: 'access-grid-set'; to: unknown; col: unknown; set: unknown } | { do: 'access-policy-add'; set: unknown } | { do: 'access-policy-change'; id: string; set: unknown } | { do: 'access-policy-remove'; id: string }
   | { do: 'access-give'; policy: string; to: unknown; give: unknown } | { do: 'access-check'; creature: number; act: unknown; thing: unknown } | { do: 'access-rules'; creature: number }
   /** from the board, about one that it knows by its token */ | { do: 'access-of'; creature: number } | { do: 'access-ask'; creature: number; act: unknown; thing: unknown; named: unknown }
 /** What this file needs of the house. */
@@ -53,7 +61,11 @@ export const BUILTIN: readonly Policy[] = [
   { id: 'helper', name: 'Helper', about: 'Wakes, reminds and pauses the others, and asks before a big step.', rules: fromTools(PRESETS.help), most: { percent: 20, dollars: 2 } },
   { id: 'admin', name: 'Admin', about: 'Manages the other agents. Reading thoughts and talks, giving a connection and waking someone new ask first.', rules: fromTools(PRESETS.all), most: { percent: 50, dollars: 5 } },
 ]
-const START: Kept = { v: 1, policies: [], given: [{ policy: 'member', to: { group: EVERYONE } }], asks: [] }
+/** Before the person sets anything: as it was before there was any of this. */
+const FIRST: Required<Cells> = { boards: { all: 'yes' }, talk: { all: 'yes' }, connections: { all: 'yes' }, agents: 'no' }
+const LEVELS: Record<Exclude<Level, 'no'>, string> = { look: 'watcher', help: 'helper', manage: 'admin' }
+const START: Kept = { v: 1, policies: [], given: [], asks: [] }
+const MAX_APART = 500
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const only = (o: Record<string, unknown>, keys: string[]) => { const x = Object.keys(o).filter((k) => !keys.includes(k)); if (x.length) throw new Refused(400, `unexpected fields: ${x.join(', ')}`) }
@@ -111,13 +123,31 @@ export function makeAccess(file: string, h: AccessHost) {
 
   /** Every rule that counts for one agent, with where it comes from. One that nobody lives in, or of a paired computer, has
    *  what everyone has. */
+  const rowOf = (k: Kept, to: To) => k.grid?.find((r) => same(r.to, to))
+  /** For one agent and one column: the rows whose setting counts. Its own, else those of its groups, else everyone's. */
+  function counts(creature: number, col: Col | 'agents', k: Kept, gs: GroupView[]): { from: string; cells: Cells }[] {
+    const l = h.life(creature), own = l && rowOf(k, { creature, life: l.life })
+    if (own && own.cells[col] !== undefined) return [{ from: 'own', cells: own.cells }]
+    const mine = gs.filter((g) => g.id !== EVERYONE && g.members.includes(creature)).flatMap((g) => { const r = rowOf(k, { group: g.id }); return r && r.cells[col] !== undefined ? [{ from: g.id, cells: r.cells }] : [] })
+    if (mine.length) return mine
+    const all = rowOf(k, { group: EVERYONE })
+    return all && all.cells[col] !== undefined ? [{ from: EVERYONE, cells: all.cells }] : [{ from: 'start', cells: FIRST }]
+  }
+  const levelRules = (v: Level): { p: Policy; rules: Rule[] } | null => { const p = v === 'no' ? null : BUILTIN.find((x) => x.id === LEVELS[v])!; return p ? { p, rules: p.rules } : null }
+  function gridRules(creature: number, k: Kept, gs: GroupView[]): Sourced[] {
+    const out: Sourced[] = []
+    const named = (from: string) => (from === 'own' ? { name: 'Its own setting' } : from === EVERYONE || from === 'start' ? { name: 'Everyone', group: EVERYONE } : { name: gs.find((g) => g.id === from)?.name ?? 'A group', group: from })
+    for (const col of Object.keys(COLS) as Col[]) for (const c of counts(creature, col, k, gs)) rulesOfCell(col, c.cells[col]!).forEach((r, i) => out.push({ ...r, policy: 'grid', n: i + 1, ...named(c.from) }))
+    for (const c of counts(creature, 'agents', k, gs)) { const l = levelRules(c.cells.agents!); if (l) l.rules.forEach((r, i) => out.push({ ...r, policy: l.p.id, n: i + 1, ...named(c.from), name: l.p.name })) }
+    return out
+  }
   function rulesOf(creature: number, k = read(), gs = groups()): Sourced[] {
     const l = h.life(creature), all = policies(k)
     const from = (g: Given): { group?: string } | null => ('group' in g.to ? (g.to.group === EVERYONE || gs.some((x) => x.id === (g.to as { group: string }).group && x.members.includes(creature)) ? { group: g.to.group } : null) : l && g.to.creature === creature && g.to.life === l.life ? {} : null)
-    return k.given.flatMap((g) => {
+    return [...gridRules(creature, k, gs), ...k.given.flatMap((g) => {
       const p = all.find((x) => x.id === g.policy), f = p && from(g)
       return f ? p.rules.map((r, i) => ({ ...r, policy: p.id, name: p.name, n: i + 1, ...f })) : []
-    })
+    })]
   }
   /** All that an agent is called in a rule. */
   const namesOf = (creature: number, gs = groups()) => [`agent:${creature}`, `group:${EVERYONE}`, ...gs.filter((g) => g.id !== EVERYONE && g.members.includes(creature)).map((g) => `group:${g.id}`)]
@@ -174,6 +204,30 @@ export function makeAccess(file: string, h: AccessHost) {
       actions: ACTIONS,
     }
   }
+  const TRI = ['yes', 'ask', 'no']
+  function checkCell(v: unknown): Cell {
+    if (!isObj(v)) throw new Refused(400, 'a square is {all, items}')
+    only(v, ['all', 'items'])
+    if (!TRI.includes(v.all as string)) throw new Refused(400, 'all is yes, ask or no')
+    const items = v.items === undefined ? {} : v.items
+    if (!isObj(items) || Object.keys(items).length > MAX_APART || !Object.entries(items).every(([id, x]) => /^[a-z0-9]{1,40}$/.test(id) && TRI.includes(x as string))) throw new Refused(400, `items are up to ${MAX_APART} ids, each with yes, ask or no`)
+    const apart = Object.fromEntries(Object.entries(items as Record<string, Tri>).filter(([, x]) => x !== v.all))
+    return { all: v.all as Tri, ...(Object.keys(apart).length ? { items: apart } : {}) }
+  }
+  function gridView(): GridView {
+    const k = read(), gs = groups()
+    const square = (cs: { from: string; cells: Cells }[], col: Col | 'agents', own: boolean): SquareView => {
+      // several groups that say something: the strictest shows; the rules of all of them count
+      const c = cs.length > 1 && col !== 'agents' ? cs.toSorted((a, b) => TRI.indexOf(b.cells[col]!.all) - TRI.indexOf(a.cells[col]!.all))[0]! : cs[0]!
+      return col === 'agents' ? { own, from: c.from, level: c.cells.agents!, rules: levelRules(c.cells.agents!)?.rules ?? [] } : { own, from: c.from, all: c.cells[col]!.all, items: c.cells[col]!.items ?? {}, rules: rulesOfCell(col, c.cells[col]!) }
+    }
+    const cols = [...(Object.keys(COLS) as Col[]), 'agents' as const]
+    const forGroup = (id: string) => Object.fromEntries(cols.map((col) => { const r = rowOf(k, { group: id }), all = rowOf(k, { group: EVERYONE }); return [col, r && r.cells[col] !== undefined ? square([{ from: 'own', cells: r.cells }], col, true) : square([all && all.cells[col] !== undefined ? { from: EVERYONE, cells: all.cells } : { from: 'start', cells: FIRST }], col, false)] })) as GridView['rows'][number]['cells']
+    return {
+      rows: [...gs.map((g) => ({ to: { group: g.id }, cells: forGroup(g.id) })), ...h.ids().flatMap((id) => { const l = h.life(id); return l ? [{ to: { creature: id }, ...(l.alone ? { alone: true as const } : {}), cells: Object.fromEntries(cols.map((col) => { const cs = counts(id, col, k, gs); return [col, square(cs, col, cs[0]!.from === 'own')] })) as GridView['rows'][number]['cells'] }] : [] })],
+      groups: gs, policies: k.given.filter((g) => ('group' in g.to ? gs.some((x) => x.id === (g.to as { group: string }).group) : lives(g.to))).length,
+    }
+  }
   const act = (v: unknown): string => { if (!isAct(v) || v.includes('*')) throw new Refused(400, 'say one act, such as board:post'); return v }
   const thing = (v: unknown): string => { if (!isThing(v) || v === '*') throw new Refused(400, 'say one thing, such as board:12 or agent:2'); return v }
   const newId = (c: string, n = 4) => c + randomBytes(n).toString('hex')
@@ -182,6 +236,21 @@ export function makeAccess(file: string, h: AccessHost) {
     async handle(c: Record<string, unknown>): Promise<AccessAnswer> {
       switch (c.do) {
         case 'access-list': sweep(); return { view: view() }
+        case 'access-grid': sweep(); return { grid: gridView() }
+        case 'access-grid-set': {
+          const to = checkTo(c.to), k = read(), gs = groups(), col = c.col
+          if (col !== 'agents' && !(typeof col === 'string' && col in COLS)) throw new Refused(400, 'col is boards, talk, connections or agents')
+          // null: this row says nothing of it any more, and follows the one above
+          const set = c.set === null ? undefined : col === 'agents' ? (['no', 'look', 'help', 'manage'].includes(c.set as string) ? (c.set as Level) : null) : checkCell(c.set)
+          if (set === null) throw new Refused(400, 'for other agents say no, look, help or manage')
+          if (set !== undefined && col === 'agents' && set !== 'no' && 'creature' in to && h.life(to.creature)?.alone) throw new Refused(409, 'it lives on its own, so it cannot look after others')
+          const live = (k.grid ?? []).filter((r) => ('group' in r.to ? gs.some((x) => x.id === (r.to as { group: string }).group) : lives(r.to)))
+          const cells: Cells = { ...(live.find((r) => same(r.to, to))?.cells ?? {}) }
+          if (set === undefined) delete cells[col as Col]; else (cells as Record<string, unknown>)[col as string] = set
+          const rest = live.filter((r) => !same(r.to, to))
+          save({ ...k, grid: Object.keys(cells).length ? [...rest, { to, cells }] : rest })
+          return {}
+        }
         case 'access-policy-add': {
           const k = read()
           if (k.policies.length >= MAX_POLICIES) throw new Refused(409, `there can be ${MAX_POLICIES} policies of your own`)

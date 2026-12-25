@@ -64,12 +64,23 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
       })
       return true
     }
+    if (method === 'GET' && path === '/api/access/grid') {
+      const r = await ask({ do: 'access-grid' })
+      if (!r.ok || !r.access?.grid) { failed(res, r); return true }
+      const g = r.access.grid
+      json(res, 200, {
+        rows: g.rows.map((x) => ('creature' in x.to ? { ...x, creature: named(x.to.creature) } : x)), groups: g.groups.map((x) => ({ id: x.id, name: x.name, members: x.members.map(named) })), policies: g.policies,
+        things: { boards: boards().map(({ id, name }) => ({ id: String(id), name })), talk: rooms().map(({ id, name }) => ({ id: String(id), name })), connections: (await connections()).map(({ id, name }) => ({ id, name })) },
+      })
+      return true
+    }
     const agent = /^\/api\/access\/agents\/(\d{1,9})$/.exec(path)?.[1]
     if (method === 'GET' && agent) { await one(res, Number(agent)); return true }
     const id = /^\/api\/access\/policies\/(p[0-9a-f]{8})$/.exec(path)?.[1]
     const commandOf = (b: Record<string, unknown>): AccessCommand | null =>
       path === '/api/access/policies' ? (method === 'POST' ? { do: 'access-policy-add', set: b } : null)
         : id ? (method === 'PATCH' ? { do: 'access-policy-change', id, set: b } : method === 'DELETE' ? { do: 'access-policy-remove', id } : null)
+          : path === '/api/access/grid' && method === 'PUT' ? { do: 'access-grid-set', to: b.to, col: b.col, set: b.set === undefined ? null : b.set }
           : path === '/api/access/give' && method === 'POST' ? { do: 'access-give', policy: String(b.policy), to: b.to, give: b.give }
             : path === '/api/access/check' && method === 'POST' ? { do: 'access-check', creature: b.creature as number, act: b.act, thing: b.thing } : null
     if (!commandOf({})) return false
@@ -77,7 +88,7 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
     let b: Record<string, unknown> = {}
     if (method !== 'DELETE') try { b = obj(await readBody(req)) } catch (err) { json(res, 400, { ok: false, error: (err as Error).message }); return true }
     const c = commandOf(b)!, r = await ask(c)
-    if (c.do !== 'access-check') log({ do: c.do, ok: r.ok, ...('id' in c ? { id: c.id } : r.access?.id ? { id: r.access.id } : {}), ...(c.do === 'access-give' ? { give: c.give === true, to: c.to } : {}), ...(r.error ? { error: r.error } : {}) })
+    if (c.do !== 'access-check') log({ do: c.do, ok: r.ok, ...('id' in c ? { id: c.id } : r.access?.id ? { id: r.access.id } : {}), ...(c.do === 'access-give' ? { give: c.give === true, to: c.to } : {}), ...(c.do === 'access-grid-set' ? { to: c.to, col: c.col } : {}), ...(r.error ? { error: r.error } : {}) })
     if (!r.ok) failed(res, r)
     else json(res, 200, { ok: true, ...(r.access?.id ? { id: r.access.id } : {}), ...(r.access?.decision ? { decision: r.access.decision } : {}) })
     return true
