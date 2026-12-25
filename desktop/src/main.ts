@@ -376,7 +376,7 @@ function choose(arg: unknown): void {
 }
 const choosing = (on: unknown): void => { if (on === true) { choosingKey = true; globalShortcut.unregisterAll() } else setKey() }
 const text = (v: unknown): string => { if (typeof v !== 'string') throw new Error('that is not a text'); return v }
-const joinOf = (v: unknown): Join => { const j = (v ?? {}) as Record<string, unknown>; return { address: text(j.address), user: text(j.user), password: text(j.password) } }
+const joinOf = (v: unknown): Join => { const j = (v ?? {}) as Record<string, unknown>; return { address: text(j.address), user: text(j.user), password: text(j.password), take: j.take === true } }
 const known = (v: unknown): string => { const c = creaturesOf(house.look).find((x) => x.id === v); if (!c) throw new Error('no such creature'); return c.id }
 const obs = (): Observatory => { if (!house.observatory) throw new Error('no observatory yet'); return house.observatory }
 const CALLS: Record<string, (arg: unknown) => unknown> = {
@@ -402,6 +402,7 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
   placeCancel: () => homes.place.cancel(),
   placeStop: async () => { await homes.place.stop() },
   trust: (arg) => homes.trust(arg === true),
+  forget: () => homes.clear(),
   joined: () => { joining?.close(); showMain('#/computers') },
   addComputer: () => showJoin(),
   retry: async () => { await house.refresh() },

@@ -4,6 +4,7 @@
 #
 #   sudo bash <stage>/deploy/from-app.sh <stage> observatory              # on stdin: the password's hash, the app key's hash
 #        ... observatory local                                           # the same; at first only this computer can open the page
+#        ... observatory take                                            # the same, also over one that push.sh put there
 #   sudo bash <stage>/deploy/from-app.sh <stage> host-agent <observatory> # writes "== code", then on stdin: the pairing code
 #   sudo bash <stage>/deploy/from-app.sh <stage> screen                   # an observatory whose first creature has the screen
 #   sudo bash <stage>/deploy/from-app.sh <stage> update                   # whatever of these is there, as it is
@@ -11,7 +12,8 @@
 # No app key (an empty line): one that is there stays.
 #
 # The engine's export is kept here, not on the computer with the app: each later engine must follow the one the creatures
-# were born from. So a machine that was set up with push.sh is brought up to date with push.sh.
+# were born from. A machine that was set up with push.sh has that history in its newest bundle. So it can be taken over, when
+# the person says so: from then on push.sh, whose export is on somebody's own computer, no longer fits it.
 set -euo pipefail
 stage=$(realpath "$1") mode=$2 observatory=${3:-}
 [[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
@@ -35,7 +37,26 @@ elif [[ -f /etc/keeper-web.env ]]; then here=observatory; fi
 [[ ! -d $kept || -e /var/lib/evoflock-export/done ]] || here=
 if [[ $mode == update ]]; then [[ -n $here ]] || refuse "Evoflock is not there yet."; fi
 [[ -z $here || $mode == update || $here == "$mode" ]] || refuse "$([[ $here == observatory ]] && echo "Evoflock already runs there, with a house of its own." || echo "That computer already belongs to another house.")"
-[[ -z $here || -d $kept ]] || refuse "Evoflock was put there in another way. Open it by its address instead, and update it as it was installed."
+taken=''
+if [[ -n $here && ! -d $kept ]]; then
+  newest=/var/lib/keeper/engine/engine.bundle
+  if [[ $observatory == take && -f $newest ]]; then
+    install -d -m 0700 "$(dirname "$kept")"
+    new=$(mktemp -d "$(dirname "$kept")/.take.XXXXXX")
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git clone -q -b main "$newest" "$new/engine" || { rm -rf "$new"; refuse "The history of the version there could not be read. Nothing was changed."; }
+    git -C "$new/engine" remote remove origin
+    mv "$new/engine" "$kept"
+    rmdir "$new"
+    taken=yes
+    # it is whole, not one that broke off
+    touch /var/lib/evoflock-export/done
+  else
+    # for the app, which then offers to open it or to take it over: the port of its page, and whether that can be done
+    port=$(sed -n 's/^WEB_PORT=\([0-9]*\)$/\1/p' /etc/keeper-web.env 2>/dev/null || true)
+    [[ $here != observatory ]] || echo "THERE: ${port:-8080} $([[ -f $newest ]] && echo yes || echo no)"
+    refuse "Evoflock was put there in another way. Open it by its address instead, and update it as it was installed."
+  fi
+fi
 
 # not into somebody else's place. One of ours that broke off half way may hold them already
 if [[ -z $here && ! -f /etc/keeper.env ]] && command -v ss >/dev/null; then
@@ -59,7 +80,8 @@ bash "$stage/deploy/export-engine.sh" "$kept" "$([[ -z $here ]] || echo "$why")"
 install -m 0644 "$kept.bundle" "$stage/engine.bundle"
 
 if [[ -n $here ]]; then
-  bash "$stage/deploy/trial-merge.sh" "$stage/engine.bundle" || refuse "A creature there changed its engine in a way that does not fit the new version. Nothing was changed."
+  # one that could not be taken over stays with whoever kept it so far
+  bash "$stage/deploy/trial-merge.sh" "$stage/engine.bundle" || { [[ -z $taken ]] || rm -rf /var/lib/evoflock-export; refuse "A creature there changed its engine in a way that does not fit the new version. Nothing was changed."; }
   bash "$stage/deploy/upgrade-host.sh" "$stage"
   bash "$stage/deploy/update-engine.sh" "$stage/engine.bundle" "$why"
   bash "$stage/deploy/update-keeper.sh" "$stage"

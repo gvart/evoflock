@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ssh2 from 'ssh2'
-import { addressHere, HouseFile, Homes } from '../src/homes.ts'
+import { addressHere, HouseFile, Homes, type OtherState } from '../src/homes.ts'
 import { nameOf, thereFrom, unfitThere } from '../src/other.ts'
 
 const PI = 'system=Linux\nkind=aarch64\nuid=1000\napt=yes\nsystemd=yes\nsudo=yes\nmemory=8000000\ndisk=50000000\n'
@@ -32,7 +32,7 @@ test('the address others can use is not the one for this computer alone', () => 
 })
 
 /** An SSH server that pretends to be a Raspberry Pi. */
-async function pi(password: string, o: { look?: string; refuses?: string; hangs?: boolean } = {}) {
+async function pi(password: string, o: { look?: string; refuses?: string; hangs?: boolean; there?: string } = {}) {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem' }, publicKeyEncoding: { type: 'pkcs1', format: 'pem' } })
   const got = { commands: [] as string[], secrets: '', tar: 0 }
   const s = new ssh2.Server({ hostKeys: [privateKey] }, (c) => {
@@ -49,6 +49,7 @@ async function pi(password: string, o: { look?: string; refuses?: string; hangs?
       ch.on('data', (b: Buffer) => {
         sent += b
         if (command.endsWith('-k true')) { if (sent.includes('\n')) end(sent === `${password}\n` ? 0 : 1); return }
+        if (o.there && !command.endsWith(' take')) return end(3, `THERE: ${o.there}\nREFUSED: Evoflock was put there in another way.\n`)
         if (o.refuses) return end(3, `REFUSED: ${o.refuses}\n`)
         if (!command.includes('host-agent')) { if (sent.split('\n').length === 4) { got.secrets = sent; ch.write('\n== packages\nGet:1 x\n'); end(0) } return }
         if (!asked) { asked = true; ch.write('== packages\n'); setTimeout(() => ch.write('\n== co'), 5); setTimeout(() => ch.write('de\n'), 10) } else { got.secrets = sent; end(0) }
@@ -89,6 +90,20 @@ test('a house is put on another computer: the person says yes to its key once, a
   assert.ok(!JSON.stringify(new HouseFile(w.file).now).includes('pa ss'), 'the password is not kept')
   await w.h.build({ address: p.address, user: 'pi', password: 'pa ss$1' })
   assert.equal(w.asked(), 1, 'known by now')
+})
+
+test('a house that was put there in another way: nothing is changed until the person says so, and then the app keeps it up to date', async () => {
+  const p = await pi('pw', { there: '9000 yes' }), w = homes(), j = { address: p.address, user: 'pi', password: 'pw' }
+  await assert.rejects(w.h.build(j), /already runs there/)
+  assert.deepEqual([w.h.other.already, w.h.other.error, w.h.other.working], [{ origin: 'http://127.0.0.1:9000', can: true }, '', false])
+  const origin = await w.h.build({ ...j, take: true })
+  assert.ok(w.h.keyOf(origin), 'the app has a key of its own now')
+  assert.equal((w.h.other as OtherState).already, null)
+  const old = await pi('pw', { there: '8080 no' })
+  await assert.rejects(w.h.build({ ...j, address: old.address }), /already runs there/)
+  assert.deepEqual(w.h.other.already, { origin: 'http://127.0.0.1:8080', can: false })
+  w.h.clear()
+  assert.equal((w.h.other as OtherState).already, null)
 })
 
 test('a computer joins the open house: its code is made only when it is asked for', async () => {

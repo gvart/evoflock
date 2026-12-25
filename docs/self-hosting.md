@@ -75,6 +75,8 @@ deploy/push.sh <user>@<host> update "what changed, told to the creature as 'you'
 deploy/push.sh <user>@<host> keeper                      # the observatory only
 ```
 
+The desktop app can take such a machine over: "Another computer" there finds the house, and offers to open it or to keep it up to date from then on. After that `push.sh update` no longer fits it, because the history of the engine is kept on the machine itself (`/var/lib/evoflock-export`).
+
 A computer that was set up like this is updated like this, not with the one command. The export in `~/.cache/creature-export` belongs
 to it. Updates are refused if they conflict with what a creature changed in its engine. More detail, including network separation and
 throwaway test runs, is in [Setting up a Raspberry Pi by hand](pi-setup.md).
