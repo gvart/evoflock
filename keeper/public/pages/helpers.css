@@ -1,0 +1,38 @@
+@import "./team-parts.css";
+@import "./group-box.css";
+/* the helpers, and the one that is chosen */
+.hp2 { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start }
+.hpa { flex: 1 1 400px; min-width: 0; display: flex; flex-direction: column; gap: 10px } .hpa > .sm { padding: 4px 18px }
+.hpc { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 14px 18px; border-radius: 20px; background: var(--surface); color: var(--t1) }
+.hpc:hover { background: var(--raised); color: var(--t1) } .hpc[aria-current] { background: var(--acc-bg) } .hpc[aria-current] .sm { color: var(--t2) }
+.hpw { min-width: 0 } .hpw > b { display: block; font-size: 19px; font-weight: 650 } .hpw > .sm { display: block; overflow-wrap: anywhere }
+.hpf { display: flex; align-items: center; margin-top: 8px } .hpf > :not(:first-child) { margin-left: -6px } .hpf > .sm { margin-left: 8px !important }
+.hps { font-size: 14px; font-weight: 600; color: var(--t2); text-align: right } .hps.w { color: var(--warn) }
+.hpd { flex: 1.2 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 18px; padding: 22px; border-radius: 20px; background: var(--surface) }
+.hpd > div:first-child h2 { font-size: 26px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere } .hpd .sf { margin-top: 6px; font-size: 18px; line-height: 1.45; color: var(--t2); overflow-wrap: anywhere }
+.hpo { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px } .hpo > * { display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; padding: 0 14px; border: 0; border-radius: 13px; background: var(--raised); color: var(--t2); font: 600 15px system-ui, sans-serif; overflow-wrap: anywhere; cursor: pointer }
+.hpo > :hover { background: var(--raised-2); color: var(--t1) } .hpo > [aria-pressed=true], .hpo > [aria-current] { background: var(--acc-bg); color: var(--t1) }
+.hpl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 9px 0 } .hpl + .hpl { border-top: 1px solid var(--line) } .hpl b { font-weight: 650 }
+.hpm { display: flex; gap: 4px } .hpm button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--field); color: var(--t3); font: 600 15px system-ui, sans-serif; cursor: pointer } .hpm button:hover { color: var(--t1) }
+.hpm .yes { --g: #13261B; --f: var(--ok) } .hpm .ask { --g: var(--warn-bg); --f: var(--warn) } .hpm .no { --g: var(--press); --f: var(--t1) } [data-theme="light"] .hpm .yes { --g: #DDF1E1 }
+.hpm .on { background: var(--g); color: var(--f) } .hpm .on:hover { color: var(--f) } .hpm .some { color: var(--f); box-shadow: inset 0 0 0 1px var(--edge) }
+.hpx { color: var(--warn); font-weight: 600 } .hpr { margin: 8px 0 6px } .hpe > div > .sg { flex-wrap: wrap } .hpq { align-self: flex-start }
+.hpn { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; max-width: 640px; padding: 22px; border-radius: 20px; background: var(--surface) } .hpn p { color: var(--t2) }
+.hpe { display: flex; flex-direction: column; gap: 18px; max-width: 1000px } .hpg { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr); gap: 24px; align-items: start } .m .hpg { grid-template-columns: minmax(0, 1fr) }
+.m .hpr .ch { min-height: 44px }
+@media (max-width: 700px) { .hpd { padding: 18px 16px } .hpl { grid-template-columns: minmax(0, 1fr) } .hpm > * { flex: 1 } .hpc { padding: 12px 14px; gap: 4px 12px } .hps { grid-column: 2; text-align: left } .hpd > .tg > .btn { flex: 1 1 auto } }
+/* one is made or changed */
+.ref { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 28px; align-items: end } .m .ref { grid-template-columns: minmax(0, 1fr) }
+.ref label.l, .ref legend { display: block; margin-bottom: 6px; padding: 0; font-size: 15px; color: var(--t2) } .ref .fd, .ref .cs { width: 100% } .ref fieldset, .ref .w { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 0; border: 0 }
+.ref textarea { height: auto; min-height: 72px; padding: 10px 13px; line-height: 1.4; resize: vertical }
+.rwn { display: flex; gap: 10px; padding: 10px 16px; border-radius: 14px; background: var(--warn-bg); color: var(--warn); font-size: 15px }
+.rto { display: grid; grid-template-columns: 1fr 1fr; gap: 0 44px } .rto h3 { padding: 10px 0 3px } @media (max-width: 1180px) { .rto { grid-template-columns: minmax(0, 1fr) } }
+.rto .rw { --c: minmax(0, 1fr) auto; --mc: minmax(0, 1fr) auto; --h: 52px; font-size: 15px }
+.tri { display: flex; gap: 2px; padding: 3px; border-radius: 14px; background: var(--surface) } .tri button { min-height: 36px; padding: 0 11px; border: 0; border-radius: 11px; background: none; color: var(--t3); font: 600 14px system-ui, sans-serif; cursor: pointer }
+.m .tri button { min-height: 44px; min-width: 44px } .tri button[aria-pressed=true] { background: var(--react); color: var(--t1) } .tri .y[aria-pressed=true] { color: var(--ok) } .tri .q[aria-pressed=true] { color: var(--warn) }
+.rmo { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 15px } .rmo > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px }
+/* the log */
+.ras { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 14px } .ras .bx { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px }
+.ras .h { display: flex; align-items: center; gap: 12px } .ras .t { margin-top: 6px; font-size: 18px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere } .ras .y { flex: 1; font-size: 15px; color: var(--t2); overflow-wrap: anywhere } .ras .b { display: flex; gap: 10px; margin-top: 8px } .ras .b .btn { flex: 1 }
+.rlg { margin: 0 -12px } .rlg .rw { --c: 52px 44px minmax(0, 1fr); --mc: 46px 40px minmax(0, 1fr); --h: 54px; padding: 0 12px; border-radius: 12px; font-size: 16px } .rlg .rw[aria-pressed=true] { background: var(--surface) } .m .rlg .rw .el { white-space: normal; padding: 8px 0 }
+.rle h2 { margin: 4px 0 10px; font-size: 26px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere } .rle p.y { font-size: 17px; color: var(--t2); overflow-wrap: anywhere }

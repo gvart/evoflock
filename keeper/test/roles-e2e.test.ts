@@ -323,6 +323,14 @@ test('lives, by a level of the grid: a child of two is asked for, and a life is 
   await helper.lastBirth
   const born = (await w.steward.handle({ do: 'role-log' })).role!.log!.find((x) => x.tool === 'breed')!
   assert.equal(born.state, 'done')
+  // a helper that looks after only the ones it made itself: the child, and nobody else
+  assert.equal((await w.call('PUT', '/access/grid', { to: { creature: 1 }, col: 'agents', set: null })).status, 200)
+  const own = await w.call('POST', '/roles', { name: 'Breeder', who: 1, over: { made: true }, tools: { how: 'alone' } })
+  assert.equal(own.status, 200, own.error)
+  assert.deepEqual((await w.steward.handle({ do: 'role-mine', by: 1 })).role!.mine!.over, [(await w.call('GET', '/roles')).creatures.at(-1).id])
+  assert.deepEqual((await w.call('GET', '/roles')).roles.find((r: any) => r.id === own.id).over, { all: false, made: true, creatures: [], groups: [] })
+  assert.equal((await w.call('DELETE', `/roles/${own.id}`)).status, 200)
+  assert.equal((await w.call('PUT', '/access/grid', { to: { creature: 1 }, col: 'agents', set: { level: lvl.id } })).status, 200)
   // ending: first it asks, then the person lets it by itself
   assert.equal((await w.call('PATCH', `/access/levels/${lvl.id}`, { parts: { see: 'yes', help: 'no', run: 'no', make: 'yes', end: 'ask' } })).status, 200)
   assert.match((await wren.use('team_do', { do: 'end', creature: 'Fern', why: 'its work is done' })).text, /waits for a yes/)

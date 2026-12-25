@@ -199,10 +199,30 @@ test('the limits: its part of the plan, and how long it is awake at a time witho
   expect(wrong).toEqual([])
 })
 
+test('six settings, with what belongs to one of them behind it; one agent has its own three', async ({ page }) => {
+  const wrong = await enter(page, '#/app'), list = page.getByRole('navigation', { name: 'Settings', exact: true }), at = page.locator('#page')
+  await expect(list.getByRole('link').locator('b')).toHaveText(['Models', 'Connections', 'Access', 'Environments', 'Costs and safety', 'This app'])
+  for (const [open, title] of [['Change: Size', 'How much do you want to see?'], ['Open: Your phone', 'Your phone'], ['Open: Evoflock account', 'Evoflock account']] as const) {
+    await at.getByRole('link', { name: open }).click()
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
+    await expect(page.locator('#page > .body')).toHaveCount(1)
+    await expect(list.locator('[aria-current]')).toContainText('This app')
+    await at.locator('header').getByRole('link', { name: 'This app' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'This app' })).toBeVisible()
+  }
+  await page.goto(`${house.base}/#/c/1/limits`)
+  const own = page.getByRole('navigation', { name: 'Its settings' })
+  await expect(own.getByRole('link')).toHaveText(['Its day', 'How steady', 'Pause or end'])
+  await expect(list).toHaveCount(0)
+  await own.getByRole('link', { name: 'Pause or end' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Pause or end' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: /^Pages of/ }).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
+  expect(wrong).toEqual([])
+})
+
 for (const [width, theme] of [[1440, 'dark'], [1000, 'light'], [390, 'dark'], [360, 'light']] as const) test(`${width} px, ${theme}: nothing sideways, everything can be read and pressed`, async ({ page }) => {
   const wrong = await enter(page, '#/app', { width, theme })
-  if (width < 960) for (const name of ['Models', 'Connections', 'Environments', 'Size', 'Safety', 'Backup']) await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name })).toBeVisible()
-  for (const at of ['app', 'size', 'safety', 'backup', 'computers', 'c/1/limits']) {
+  for (const at of ['app', 'size', 'safety', 'backup', 'computers', 'c/1/limits', 'c/1/steady', 'c/1/controls']) {
     await page.goto(`${house.base}/#/${at}`); await page.reload()
     await page.locator('#page h1').waitFor(); await page.waitForTimeout(500)
     expect(await sideways(page), at).toBe(false)

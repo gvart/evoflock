@@ -6,7 +6,8 @@ import { sky } from '../lib/parts.js'
 import { MIN, ago, clock, date, dayKey } from '../lib/time.js'
 import { ask, did, icon, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { frame } from './app-frame.js'
+import { frame, leads } from './app-frame.js'
+import { AT, at } from './backup-parts.js'
 
 const names = (l) => (l.length < 2 ? l.join('') : l.length > 4 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
 const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
@@ -74,6 +75,8 @@ function add(cx) {
 export default {
   css: true, every: 5000,
   async load(cx) {
+    // when everyone was saved last: asked once, as the page asks for the rest every few seconds
+    cx.state.saved ??= await get(AT, cx.signal).then((r) => r.last ?? {}, (err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return {} })
     // what you set for each; a house from before there were environments has none, and shows the computers as they are
     const envs = get('/environments', cx.signal).then((r) => r.environments, (err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
     try { const { hosts, here } = await get('/hosts', cx.signal); return { hosts, here, envs: await envs } } catch (err) { if (err.status === 404) return { hosts: [], alone: true, envs: await envs }; throw err }
@@ -81,6 +84,6 @@ export default {
   view(cx) {
     const { hosts, alone } = cx.data, off = hosts.filter((h) => h.status === 'unreachable').length, n = hosts.length + 1
     const line = n === 1 ? 'One environment, this computer.' : `${NUM[n] ?? n} environments, ${off ? `${off === 1 ? 'one' : off} can’t be reached` : hosts.some((h) => h.status !== 'online') ? 'one not heard from yet' : n === 2 ? 'both on' : 'all on'}.`
-    return frame(cx, { title: 'Environments', line, body: html`${(house.needs?.machine ?? []).map((m) => html`<p class="cpw2" role="status">${icon('warn', 18)}<span>${m.text}</span></p>`)}<div class="cpg">${card(cx, null)}${hosts.map((h) => card(cx, h))}${alone ? html`<section class="cpa" key="add"><h2 class="h2">Add an environment</h2><p class="asn">This house keeps to one computer. Others can join a house that was set up with Evoflock’s own installation.</p></section>` : add(cx)}</div>` })
+    return frame(cx, { title: 'Environments', line, body: html`${(house.needs?.machine ?? []).map((m) => html`<p class="cpw2" role="status">${icon('warn', 18)}<span>${m.text}</span></p>`)}<div class="cpg">${card(cx, null)}${hosts.map((h) => card(cx, h))}${alone ? html`<section class="cpa" key="add"><h2 class="h2">Add an environment</h2><p class="asn">This house keeps to one computer. Others can join a house that was set up with Evoflock’s own installation.</p></section>` : add(cx)}</div><section>${leads(cx, 'backup', 'Backup', cx.state.saved?.at ? `Everyone in one encrypted file. Last saved ${at(cx.state.saved.at)}.` : 'Everyone in one encrypted file, to keep or to move.')}</section>` })
   },
 }

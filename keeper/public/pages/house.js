@@ -1,47 +1,36 @@
-// More, on the phone: every place that has no tab of its own, with what is known of it now.
+// More, on the phone: the places that have no tab of their own, and the six settings, with what is known of them now.
 import { get } from '../lib/api.js'
-import { creature } from '../lib/creature.js'
 import { chosen, house, living, nameOf } from '../lib/house.js'
-import { chosenSize, size, SIZES } from '../lib/look.js'
+import { size } from '../lib/look.js'
 import { band } from '../lib/parts.js'
 import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { needsHead, unseenLine } from './home-needs.js'
 import { searchButton } from '../search.js'
+import { settingsList } from './app-frame.js'
+import { usd } from './connections-forms.js'
+import { needsHead, unseenLine } from './home-needs.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const N = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve']
 const num = (n) => N[n] ?? String(n)
-const row = (to, name, line, right = '', z = null) => html`<a class="rw hsr" key=${name} data-z=${z} href=${to}><span><b>${name}</b><span class="sm">${line}</span></span><span>${right}</span>${icon('next', 18)}</a>`
+const tile = (to, pic, name, line, warn = false) => html`<a class="hst" href=${to}>${icon(pic, 26)}<b>${name}</b><span class=${`sm${warn ? ' w' : ''}`}>${line}</span></a>`
+/** "4 connected", or that one of them needs a look. */
+const known = (l, bad, words) => (!l ? '' : bad ? { line: bad === 1 ? 'One needs a look' : `${bad} need a look`, warn: true } : l.length ? `${l.length} ${words}` : 'None yet')
 
 export default {
   css: true, every: 30_000,
   async load(cx) {
-    const [models, connections, unread, trials] = await Promise.all(['/models', '/connections', '/unread', '/trials'].map((p) => quiet(get(p, cx.signal))))
-    return { models: models?.models ?? null, connections: connections?.connections ?? null, posts: unread?.society ?? 0, runs: trials?.runs ?? [] }
+    const [models, connections, costs, boards] = await Promise.all(['/models', '/connections', '/costs', '/whiteboards'].map((p) => quiet(get(p, cx.signal))))
+    return { models: models?.models ?? null, connections: connections?.connections ?? null, today: costs?.today ?? null, drawn: (boards?.whiteboards ?? []).filter((b) => b.waiting > 0).length }
   },
   view(cx) {
-    const all = living(), me = chosen(), sz = size(), d = cx.data ?? {}, away = house.hosts.filter((h) => h.status === 'unreachable'), up = all.filter((c) => c.awake), one = sz === 'one'
-    const dark = unseenLine(house.needs), all_ = away.length ? `${away[0].name} doesn’t answer.` : !house.needs ? '' : house.needs.count || dark ? `${needsHead(house.needs)}.` : 'All is well.'
-    const line = !all.length ? 'Nobody lives here yet.' : one ? `${nameOf(me)} lives here. ${all_}` : `${all.length === 1 ? 'One agent' : `${num(all.length)} agents`} on ${house.hosts.length ? `${num(house.hosts.length + 1).toLowerCase()} computers` : 'this computer'}. ${all_}`
-    const awake = !up.length ? 'Everyone rests' : up.length === 1 ? `${nameOf(up[0])} is awake` : up.length === 2 ? `${nameOf(up[0])} and ${nameOf(up[1])} are awake` : `${up.length} are awake`
-    const train = d.runs?.find((r) => r.kind === 'train' && r.state === 'running'), broken = (d.models ?? []).filter((m) => m.warning || m.test?.answered === false).length, wrong = (d.connections ?? []).filter((c) => c.test?.ok === false).length
-    const lamp = (n) => html`<span class="hsw">${icon('warn', 16, 2.2)}${n}<span class="vh"> to check</span></span>`
-    return html`${band({ title: 'More', line })}<div class="mainx hsp">${searchButton('Search everywhere')}<nav aria-label="More">
-${row(cx.href('whiteboards'), 'Whiteboards', 'Where you work on something together')}
-${row(cx.href('lab'), 'Lab', 'Breed, test, train, try things out')}
-${row(cx.href('train'), 'Train', train ? `${train.title}, now` : 'Practise, and see who gets better')}
-${row(cx.href('roles'), 'Roles', 'Let one look after the others', '', '23')}
-${row(cx.href('boards'), 'Boards', 'Where they write to each other', d.posts ? html`<span class="hsn">${d.posts} new</span>` : '', '23')}
+    const all = living(), me = chosen(), { models, connections, today, drawn = 0 } = cx.data ?? {}, away = house.hosts.filter((h) => h.status === 'unreachable')
+    const all_ = away.length ? `${away[0].name} doesn’t answer.` : !house.needs ? '' : house.needs.count || unseenLine(house.needs) ? `${needsHead(house.needs)}.` : 'All is well.'
+    const line = !all.length ? 'Nobody lives here yet.' : size() === 'one' ? `${nameOf(me)} lives here. ${all_}` : `${all.length === 1 ? 'One agent' : `${num(all.length)} agents`} on ${house.hosts.length ? `${num(house.hosts.length + 1).toLowerCase()} computers` : 'this computer'}. ${all_}`
+    const lab = house.labWaits
+    return html`${band({ title: 'More', line })}<div class="mainx hsp">${searchButton('Search everywhere')}<nav aria-label="More" class="hsg">
+${tile(cx.href('whiteboards'), 'pen', 'Whiteboards', drawn ? `${drawn} ${drawn === 1 ? 'waits' : 'wait'} for you` : 'Work on one together', drawn > 0)}${tile(cx.href('lab'), 'mix', 'Lab', lab ? `${lab} ${lab === 1 ? 'waits' : 'wait'} for you` : 'Breed, test, train', lab > 0)}</nav>
 <h2 class="lab">Settings</h2>
-${me ? row(cx.href('day', { c: me.id }), `${nameOf(me)}’s day`, 'When it sleeps and works') : ''}
-${row(cx.href('models'), 'Models', !d.models ? 'The AI they think with' : d.models.length ? `${num(d.models.length)} connected` : 'None is connected yet', broken ? lamp(broken) : '')}
-${row(cx.href('connections'), 'Connections', d.connections?.length ? `${num(d.connections.length)} set up` : 'What they may reach outside', wrong ? lamp(wrong) : '')}
-${row(cx.href('computers'), 'Environments', away.length ? `${away[0].name} doesn’t answer` : house.hosts.length ? `${num(house.hosts.length + 1)}, all on` : 'Only this one', away.length || house.needs?.machine?.length ? lamp(away.length + (house.needs?.machine?.length ?? 0)) : '')}
-${row(cx.href('size'), 'Size', `${SIZES.find((s) => s.id === sz)?.name}${chosenSize() ? '' : ', as many live here'}`)}
-${row(cx.href('app'), 'This app', 'Keys, messages, look')}
-${row(cx.href('safety'), 'Safety and privacy', 'Who reads what, and limits')}
-${row(cx.href('costs'), 'Costs', 'What was spent, and on what')}</nav>
-<a class="btn pri" href=${cx.href('birth')}>Wake a new agent</a></div>`
+${settingsList(cx, { models: known(models, (models ?? []).filter((m) => m.warning || m.test?.answered === false).length, 'connected'), connections: known(connections, (connections ?? []).filter((c) => c.test?.ok === false).length, 'set up'), safety: today === null || today === undefined ? '' : `${usd(today)} today` })}</div>`
   },
 }

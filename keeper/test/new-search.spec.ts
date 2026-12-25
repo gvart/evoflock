@@ -107,7 +107,7 @@ for (const theme of ['dark', 'light']) test(`on a phone it opens from More, fill
 test('every page that it can lead to is there', async ({ page }) => {
   await enter(page, house.base, '#/agents', { size: 'lab' })
   await page.keyboard.press('Control+k')
-  for (const [q, to] of [['costs', 'costs'], ['access', 'access'], ['telegram', 'phone'], ['permissions', 'access'], ['breed', 'breed'], ['docker', 'computers'], ['help', 'guide']]) {
+  for (const [q, to] of [['costs', 'costs'], ['access', 'access'], ['telegram', 'phone'], ['permissions', 'access'], ['breed', 'breed'], ['docker', 'computers'], ['help', 'guide'], ['roles', 'access/helpers'], ['jobs', 'work'], ['safety', 'safety']]) {
     await field(page).fill(q!)
     await expect(box(page).locator(`a[href="#/${to}"]`).first()).toBeVisible()
   }

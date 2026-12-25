@@ -6,7 +6,7 @@ import { ask, did, icon, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
 
-const TO = { versions: 'Versions', limits: 'Its day', controls: 'Safety', models: 'Models' }
+const TO = { versions: 'Versions', limits: 'Its day', controls: 'Costs and safety', models: 'Models' }
 /** Where each thing is changed. What a creature may reach is on the page of the whole house. */
 const where = (cx, p) => (p.page === 'controls' ? cx.href('safety') : cx.href(p.page, p.page === 'models' ? {} : { c: cx.id }))
 
