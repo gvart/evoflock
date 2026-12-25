@@ -365,6 +365,10 @@ A child keeps the colours of whoever gave it its look: `colours` has two for a c
 one. It is in `/api/family`, in `/api/lives`, in `/api/creatures`, and in `creature` of `/api/now`. Where there is none (or `null` in the family), a creature has the colour of its number,
 as it always had.
 
+A creature also has a **pattern** from its first day: `spots`, `stripes`, `belly`, `freckles`, `dip`, `patch`, `cap`, `stars` or `plain`. It never
+changes. A child gets the `pattern` of the first one who gave it its look, or of the second where the first is plain. It is in the same
+places as `colours`. Where there is none, a creature has the pattern of its number, so those who lived before patterns have one too.
+
 No creature is told of its family by the app. When you told it, the page says so with the command `family-told`; `told` in `/api/family` is when. The family tree knows this host only.
 
 ## What it costs, and the lab's own limit
@@ -857,7 +861,10 @@ In its first three nights everything is new to it, so new addresses, tools and p
 ordinary days in one night. What is ordinary is a fixed table, and from five creatures with five nights on the middle of all here.
 
 First comes a sign, then a shape, a second sign from another side, and a glow from its mood; after that the glow and the shape can still
-change. In a life of 90 days that is about day 3, 10, 23 and 38, in a shorter one sooner. It is kept in `evolution.json` in the `backups`
+change. Each of the eight sides has two shapes, so there are sixteen: the name of the side (`maker`) and that name with a 2 (`maker2`). The side
+in second place on the night the shape comes says which: explorer, maker, friend or daring behind it give the first, finisher, night owl,
+dreamer or calm the second. An app before 0.7 does not know the second shapes and refuses a `.genome` file whose look has one.
+In a life of 90 days that is about day 3, 10, 23 and 38, in a shorter one sooner. It is kept in `evolution.json` in the `backups`
 folder. Each version of its brain has the body of that moment, and going back brings that body back.
 
 | | |

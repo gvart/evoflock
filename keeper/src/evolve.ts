@@ -8,13 +8,22 @@ export const GLOWS = ['sunrise', 'lagoon', 'storm', 'ember'] as const
 export type Glow = typeof GLOWS[number]
 /** v: how good it feels, -1 to 1. a: how stirred up it is, 0 to 1. */
 export type Mood = { v: number; a: number }
-export type Body = { sign: Pull | null; shape: Pull | null; second: Pull | null; glow: Glow | null }
+/** Each side has two shapes: its own name, and that name with a 2. Which of the two a creature gets, `shapeFor` says. */
+export const SHAPES = [...PULLS, ...PULLS.map((k) => `${k}2` as const)] as const
+export type Shape = typeof SHAPES[number]
+/** The side a shape belongs to. */
+export const sideOf = (shape: Shape): Pull => (shape.endsWith('2') ? shape.slice(0, -1) : shape) as Pull
+/** The sides that turn inwards. With one of them in second place a creature grows the second shape of its leading side. */
+const QUIET: readonly Pull[] = ['finisher', 'nightowl', 'dreamer', 'calm']
+/** The shape of the side that leads: the first one when the side behind it turns outwards, the second one when that side is quiet. */
+export const shapeFor = (lead: Pull, behind: Pull): Shape => (QUIET.includes(behind) ? `${lead}2` : lead)
+export type Body = { sign: Pull | null; shape: Shape | null; second: Pull | null; glow: Glow | null }
 export type What = keyof Body
 /** A body that somebody could have grown: each part comes after the one before it. Null for anything else, and for none at all. */
 export function bodyFrom(v: unknown): Body | null {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return null
   const o = v as Record<string, unknown>, all = STEPS.map((k) => o[k] ?? null), grown = all.filter((x) => x !== null).length
-  if (!grown || Object.keys(o).some((k) => !(STEPS as readonly string[]).includes(k)) || !all.every((x, i) => (i < grown ? (STEPS[i] === 'glow' ? GLOWS : PULLS as readonly unknown[]).includes(x) : x === null))) return null
+  if (!grown || Object.keys(o).some((k) => !(STEPS as readonly string[]).includes(k)) || !all.every((x, i) => (i < grown ? (STEPS[i] === 'glow' ? GLOWS : STEPS[i] === 'shape' ? SHAPES : PULLS as readonly unknown[]).includes(x) : x === null))) return null
   return Object.fromEntries(STEPS.map((k, i) => [k, all[i]])) as Body
 }
 /** clear: one side led. close: two were so close that it waited longer, and the higher one won. turn: it lives in another way
@@ -25,7 +34,7 @@ export type State = {
   /** the night of the last change */ last: number; lead: Pull | null; /** nights that side has led */ held: number; /** nights that another side was far ahead of its shape */ against: number
   mood: Mood; body: Body
 }
-export type Change = { what: What; to: Pull | Glow; why: Why }
+export type Change = { what: What; to: Pull | Shape | Glow; why: Why }
 export type Day = { counts: Counts; mood: Mood }
 
 const each = <T>(fn: (k: Pull) => T) => Object.fromEntries(PULLS.map((k) => [k, fn(k)])) as Record<Pull, T>
@@ -62,7 +71,7 @@ export function night(s: State, day: Day, o: { life?: number | null; typical?: C
     mood: { v: s.mood.v * FADE + day.mood.v * (1 - FADE), a: s.mood.a * FADE + day.mood.a * (1 - FADE) } }
   const p = pulls(st, typical)
   // the second sign comes from another side than the first and the shape
-  const [first, next] = PULLS.filter((k) => st.stage !== 2 || (k !== st.body.sign && k !== st.body.shape)).sort((a, b) => p[b] - p[a]) as [Pull, Pull]
+  const [first, next] = PULLS.filter((k) => st.stage !== 2 || (k !== st.body.sign && k !== sideOf(st.body.shape!))).sort((a, b) => p[b] - p[a]) as [Pull, Pull]
   st.held = first === s.lead ? s.held + 1 : 1
   st.lead = first
   st.ready = s.ready + gain(p[first])
@@ -73,17 +82,17 @@ export function night(s: State, day: Day, o: { life?: number | null; typical?: C
     const close = p[first] - p[next] < CLOSE
     if (st.stage < 3 && st.held < (life && life < 30 ? 1 : HOLD) && !(close && st.ready > cost * 1.5)) return { st, change: null }
     const what = STEPS[st.stage]!
-    const to = what === 'glow' ? glowOf(st.mood) : first
+    const to = what === 'glow' ? glowOf(st.mood) : what === 'shape' ? shapeFor(first, next) : first
     st.body = { ...st.body, [what]: to }
     st.stage++
     st.ready = 0
     return change({ what, to, why: what === 'glow' ? 'mood' : close ? 'close' : 'clear' })
   }
   // never finished: the shape follows a new way of living, the glow follows the mood
-  const shape = st.body.shape!, glow = glowOf(st.mood)
+  const shape = sideOf(st.body.shape!), glow = glowOf(st.mood)
   st.against = first !== shape && p[first] - p[shape] > TURN_LEAD ? s.against + 1 : 0
   if (still) return { st, change: null }
-  if (st.against >= TURN_NIGHTS) { st.body.shape = first; st.against = 0; return change({ what: 'shape', to: first, why: 'turn' }) }
+  if (st.against >= TURN_NIGHTS) { const to = shapeFor(first, next); st.body.shape = to; st.against = 0; return change({ what: 'shape', to, why: 'turn' }) }
   if (glow !== st.body.glow && st.night - s.last >= GLOW_NIGHTS) { st.body.glow = glow; return change({ what: 'glow', to: glow, why: 'mood' }) }
   return { st, change: null }
 }

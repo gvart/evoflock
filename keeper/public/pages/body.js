@@ -1,24 +1,24 @@
 // Its body: how it grew into what it does, night by night, what pulls at it now, and a yes or no to the newest change.
 import { of, post } from '../lib/api.js'
-import { creature } from '../lib/creature.js'
+import { creature, sideOf } from '../lib/creature.js'
 import { nameOf } from '../lib/house.js'
 import { empty } from '../lib/parts.js'
 import { date } from '../lib/time.js'
 import { dialog, icon, isPhone, slider } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { change, timeField, zoneHere } from './jobs-parts.js'
-import { bodyWords, command, GLOWS, head, isHere, over, quiet, SIDES } from './versions-parts.js'
+import { bodyWords, command, GLOWS, head, isHere, over, quiet, shapeOf, SIDES } from './versions-parts.js'
 
 const PART = { sign: 'first sign', shape: 'shape', second: 'second sign', glow: 'glow' }, NONE = { sign: null, shape: null, second: null, glow: null }
-const what = (c) => (c.what === 'back' ? 'It went back to the body of an older version.' : c.what === 'mixed' ? 'It got this look in a mix.' : c.what === 'glow' ? `It began to glow like a ${GLOWS[c.to][0].toLowerCase()}.` : c.what === 'shape' ? `It grew like ${SIDES[c.to].shape}.` : `It grew ${SIDES[c.to].sign}.`)
-const why = (c) => (c.what === 'back' || c.what === 'mixed' ? '' : c.why === 'mood' ? `It was ${GLOWS[c.to][1]} for many days.` : c.why === 'turn' ? `It lives in another way now: more as a ${SIDES[c.to].name.toLowerCase()}.` : c.why === 'close' ? `Two sides were close. ${SIDES[c.to].name} won: ${SIDES[c.to].does.toLowerCase()}.` : `${SIDES[c.to].name} led: ${SIDES[c.to].does.toLowerCase()}.`)
+const what = (c) => (c.what === 'back' ? 'It went back to the body of an older version.' : c.what === 'mixed' ? 'It got this look in a mix.' : c.what === 'glow' ? `It began to glow like a ${GLOWS[c.to][0].toLowerCase()}.` : c.what === 'shape' ? `It grew like ${shapeOf(c.to)}.` : `It grew ${SIDES[c.to].sign}.`)
+const why = (c) => { const s = SIDES[sideOf(c.to)]; return c.what === 'back' || c.what === 'mixed' ? '' : c.why === 'mood' ? `It was ${GLOWS[c.to][1]} for many days.` : c.why === 'turn' ? `It lives in another way now: more as a ${s.name.toLowerCase()}.` : c.why === 'close' ? `Two sides were close. ${s.name} won: ${s.does.toLowerCase()}.` : `${s.name} led: ${s.does.toLowerCase()}.` }
 /** The body before the first change that is still known. */
 const first = (l, now) => (!l.length ? now : l[0].what in NONE ? { ...l[0].body, [l[0].what]: null } : NONE)
 const bodyAt = (e, n) => e.changes.filter((c) => c.night <= n).at(-1)?.body ?? first(e.changes, e.body)
 /** What it would grow next if this side led; null when this side can't. */
 function ifLed(e, k) {
   const w = e.next?.what ?? (e.stage >= 4 ? 'shape' : null)
-  if (!w || w === 'glow' || (w === 'second' && (k === e.body.sign || k === e.body.shape)) || e.body[w] === k) return null
+  if (!w || w === 'glow' || (w === 'second' && (k === e.body.sign || k === sideOf(e.body.shape))) || (w === 'shape' ? sideOf(e.body[w]) : e.body[w]) === k) return null
   return { what: w, to: k, body: { ...e.body, [w]: k } }
 }
 const nights = (n) => `${n} ${n === 1 ? 'night' : 'nights'}`
@@ -73,7 +73,7 @@ export default {
     if (!e) return html`${top}<div class="mainx vs-main">${html`<div class="bo-em">${creature(me, 150)}</div>`}${empty('Round, as on its first day', 'After its first night it is counted here what it does most. After about three nights the first sign grows.')}</div>`
     const last = e.night, from = Math.min(e.nights[0]?.night ?? last, last), n = Math.min(cx.state.n ?? last, last), old = n < last, side = cx.state.side ?? null, may = side && ifLed(e, side), c = e.changes.filter((x) => x.night <= n).at(-1), night = e.nights.find((x) => x.night === n)
     const body = may ? may.body : old ? bodyAt(e, n) : e.body, now = !old && !side
-    const big = side ? (may ? `If its ${SIDES[side].name.toLowerCase()} side leads, it grows ${may.what === 'shape' ? `like ${SIDES[side].shape}` : SIDES[side].sign}.` : `${SIDES[side].name} stands for ${SIDES[side].sign} and the shape of ${SIDES[side].shape}.`) : `${bodyWords(body)}.`
+    const big = side ? (may ? `If its ${SIDES[side].name.toLowerCase()} side leads, it grows ${may.what === 'shape' ? `like ${SIDES[side].shape} or ${SIDES[side].shape2}` : SIDES[side].sign}.` : `${SIDES[side].name} stands for ${SIDES[side].sign} and the shapes of ${SIDES[side].shape} and ${SIDES[side].shape2}.`) : `${bodyWords(body)}.`
     const line = side ? `${SIDES[side].does}.${may ? e.next ? '' : ' It has to lead for two weeks.' : ''}` : c && c.night === n ? `${what(c)} ${why(c)}` : c ? why(c) : 'It is still as on its first day.'
     const pos = (x) => `${last === from ? 100 : ((x - from) / (last - from)) * 100}%`, order = Object.keys(SIDES).sort((a, b) => e.pulls[b] - e.pulls[a]), marks = e.changes.filter((x) => x.night >= from)
     return html`${top}<div class="mainx vs-main">${cx.data.lock ? html`<p class="vs-lock">${icon('lock', 18)}<span>It is locked, so its body stays as it is. Its nights still pass.</span><a class="tx" href=${cx.href('versions')}>See the lock</a></p>` : ''}<div class="bo-main"><div class="bo-left"><section class="bo-st" aria-label="Its body"><div class="bo-hl" aria-hidden="true"></div><div class="bo-c">${creature({ ...me, body }, isPhone() ? 180 : 230, { awake: !!me.awake || !!side, mark: now || side ? e.marks[0] : undefined })}</div>

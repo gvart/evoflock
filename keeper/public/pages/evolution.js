@@ -7,7 +7,8 @@ import { did, icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { count, quiet, teamTabs } from './team-parts.js'
 
-const SIDES = [['explorer', 'Explorer', 'two feelers, a pear'], ['maker', 'Maker', 'busy hands, a block'], ['friend', 'Friend', 'big ears, a cloud'], ['finisher', 'Finisher', 'a sprout, a stone'], ['nightowl', 'Night owl', 'wide eyes, a swirl'], ['dreamer', 'Dreamer', 'a ring, a ghost'], ['calm', 'Calm', 'ripples, a drop'], ['daring', 'Daring', 'a flame, a star']]
+const SIDES = [['explorer', 'Explorer', 'two feelers, a pear', 'Hill'], ['maker', 'Maker', 'busy hands, a block', 'Nut'], ['friend', 'Friend', 'big ears, a cloud', 'Heart'], ['finisher', 'Finisher', 'a sprout, a stone', 'Pillar'], ['nightowl', 'Night owl', 'wide eyes, a swirl', 'Kite'], ['dreamer', 'Dreamer', 'a ring, a ghost', 'Bean'], ['calm', 'Calm', 'ripples, a drop', 'Pillow'], ['daring', 'Daring', 'a flame, a star', 'Tulip']]
+const PATTERNS = [['spots', 'Spots'], ['stripes', 'Stripes'], ['belly', 'Belly'], ['freckles', 'Freckles'], ['dip', 'Dipped'], ['patch', 'Patch'], ['cap', 'Cap'], ['stars', 'Stars']]
 const GLOWS = [['sunrise', 'Sunrise', 'lively and content'], ['lagoon', 'Lagoon', 'quiet and content'], ['storm', 'Storm', 'lively and troubled'], ['ember', 'Ember', 'quiet and low']]
 const TINTS = ['#FF9ECF', '#E3B878', '#A9B8FF', '#8FCB8B', '#7FD0C2', '#F0A07A', '#C9A6F5', '#F1D36B'], GREY = '#CBD0D6'
 const WHAT = { sign: 'its first sign', shape: 'a shape', second: 'a second sign', glow: 'a glow' }
@@ -36,7 +37,9 @@ function bodies(cx) {
   const gal = (w, c, name, words, cls, o) => html`<div class=${cls}>${creature(c, w, { awake: true, face: 'awake', ...o })}<b>${name}</b><span class="sm">${words}</span></div>`
   return page(head(cx, 'The creatures', 'They grow into what they do.', how, true), html`${l.length ? html`<div class="evs">${l.map((c) => one(cx, c, c === me && l.length <= 5))}</div>` : empty('Nobody lives here yet', 'A body grows with a life. Wake the first one.', html`<a class="btn pri" href=${cx.href('birth')}>Wake a new creature</a>`)}
 ${isPhone() ? html`<div>${how}</div>` : ''}<section><h2 class="h2" style="margin:26px 0 34px">What can grow</h2><div class="gal">${SIDES.map(([k, name, words], i) => gal(58, only(k), name, words, '', { colour: TINTS[i] }))}</div>
-<div class="gal" style="margin-top:46px">${GLOWS.map(([k, name, words]) => gal(44, { ...plain, body: { glow: k } }, name, words, 'g', { colour: GREY }))}${gal(50, plain, 'Gold seams', 'went back to an older version, and healed', '', { colour: TINTS[0], mark: 'gold' })}${gal(50, plain, 'Star crown', 'lived 100 days', '', { colour: TINTS[0], mark: 'crown' })}${gal(50, plain, 'Two colours', 'has two parents', '', { colour: TINTS[0], mix: TINTS[1] })}</div></section>`)
+<div class="gal" style="margin-top:46px">${SIDES.map(([k, name, , other], i) => gal(58, { ...plain, body: { sign: k, shape: `${k}2` } }, other, `${name}'s other shape`, '', { colour: TINTS[i] }))}</div>
+<div class="gal" style="margin-top:46px">${GLOWS.map(([k, name, words]) => gal(44, { ...plain, body: { glow: k } }, name, words, 'g', { colour: GREY }))}${gal(50, plain, 'Gold seams', 'went back to an older version, and healed', '', { colour: TINTS[0], mark: 'gold' })}${gal(50, plain, 'Star crown', 'lived 100 days', '', { colour: TINTS[0], mark: 'crown' })}${gal(50, plain, 'Two colours', 'has two parents', '', { colour: TINTS[0], mix: TINTS[1] })}</div></section>
+<section><h2 class="h2" style="margin:46px 0 8px">What it is born with</h2><p class="sm" style="margin:0 0 30px">Its colour and its pattern are there from the first day and never change. A child gets them from its parents. One in nine is plain.</p><div class="gal">${PATTERNS.map(([k, name], i) => gal(58, plain, name, '', '', { colour: TINTS[i], pattern: k }))}</div></section>`)
 }
 
 // ---- how it decides
@@ -47,7 +50,7 @@ const STEPS = () => { const f = (w, k, colour) => creature(k ? only(k) : plain, 
   ['Count', 'Every night eight things are counted from its log. After five nights a day counts half.', bars(false)],
   ['Compare', 'Each is held against an ordinary creature. Only what stands out pulls.', bars(true)],
   ['Grow', 'A plain day adds 1 point, a very clear one up to 5. The four changes cost 5, 12, 22 and 34.', ring],
-  ['Choose', 'The strongest wins once it has led for three nights. If two stay close, the higher number wins.', html`<span>${f(46, 'friend', TINTS[0])}${f(46, 'maker', GREY)}</span>`],
+  ['Choose', 'The strongest wins once it has led for three nights. If two stay close, the higher number wins. Each side has two shapes: a quiet side in second place gives the second one.', html`<span>${f(46, 'friend', TINTS[0])}${f(46, 'maker', GREY)}</span>`],
   ['Change', 'First a sign, then a shape, a second sign, a glow. Every version keeps the body of its night.', html`<span>${f(40, null, TINTS[0])}${icon('next')}${f(54, 'friend', TINTS[0])}</span>`],
 ] }
 const DAYS = { slow: '6, 17, 43 and 69', normal: '3, 10, 23 and 38', fast: '3, 6, 14 and 22' }

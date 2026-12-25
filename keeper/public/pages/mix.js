@@ -8,7 +8,7 @@ import { band, empty } from '../lib/parts.js'
 import { clock, date } from '../lib/time.js'
 import { dialog, icon, isPhone, pick, say, still } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { cap, childColours, count, GENES, giftOf, givers, list, natureOf, sideFor, sideOf, thingOf, topicOf } from './mix-parts.js'
+import { cap, childColours, childPattern, count, GENES, giftOf, givers, list, natureOf, sideFor, sideOf, thingOf, topicOf } from './mix-parts.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const isDraft = (s) => /^[0-9a-f]{16}$/.test(s ?? '')
@@ -171,8 +171,8 @@ function parent(cx, i) {
 }
 function child(cx, w) {
   const m = cx.data.mix, c = colours(cx), v = from(m.questions.find((q) => q.gene === 'look').answer), [a, b] = cx.state.sides.map((x) => (x ? sideOf(x) : null))
-  const [first, second] = childColours(v === 'none' ? [] : v === 'a' || !m.b ? [a] : v === 'b' ? [b] : [a, b], cx.data.people)
-  return creature(null, w, { colour: first ?? GONE, mix: second, body: m.child.look, awake: false })
+  const kin = v === 'none' ? [] : v === 'a' || !m.b ? [a] : v === 'b' ? [b] : [a, b], [first, second] = childColours(kin, cx.data.people)
+  return creature(null, w, { colour: first ?? GONE, mix: second, pattern: childPattern(kin, cx.data.people), body: m.child.look, awake: false })
 }
 const saysOf = (m, q) => { const v = from(q.answer); return v === 'none' ? (q.clash ? 'neither' : 'its own') : v === 'both' ? 'both' : v === 'new' ? 'in new words' : m[v].name }
 function stage(cx, Q) {

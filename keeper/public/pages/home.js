@@ -1,6 +1,6 @@
 // The first page of one creature: how it is, what it did today, what it works on, what waits for you.
 import { of, get } from '../lib/api.js'
-import { creature } from '../lib/creature.js'
+import { creature, sideOf } from '../lib/creature.js'
 import { byId, house, living, nameOf, refresh, stateOf } from '../lib/house.js'
 import { bar, dayLine, deeds, hereNow, sky } from '../lib/parts.js'
 import { ago, clock, date, DAY, long, morning, when } from '../lib/time.js'
@@ -27,7 +27,7 @@ function scene(cx, me, s) {
 
 // ---- its body changed in the night: one small card in the sky, until you have seen it
 const PULL = { explorer: 'an explorer', maker: 'a maker', friend: 'a friend', finisher: 'a finisher', nightowl: 'a night owl', dreamer: 'a dreamer', calm: 'a calm one', daring: 'a daring one' }
-const GREW = { sign: (t) => `the sign of ${PULL[t]}`, shape: (t) => `the shape of ${PULL[t]}`, second: (t) => `a second sign, of ${PULL[t]}`, glow: (t) => `a ${t} glow` }
+const GREW = { sign: (t) => `the sign of ${PULL[t]}`, shape: (t) => `the shape of ${PULL[sideOf(t)]}`, second: (t) => `a second sign, of ${PULL[t]}`, glow: (t) => `a ${t} glow` }
 const WHY = { clear: 'It comes from what it did most.', close: 'Two sides of it were close, and this one won.', turn: 'It lives in another way now.', mood: 'Its mood has changed.' }
 const seenKey = (me) => `grew-${me.id}-${me.lifeId}`
 const seenAt = (me) => { try { return Number(localStorage.getItem(seenKey(me))) } catch { return 0 } }
