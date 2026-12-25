@@ -1,3 +1,4 @@
+import { hub } from './doors.ts'
 import { Refused } from './formats.ts'
 import { answerOf, forgotten, remembered, sizeOf, Unsure, type At, type Result } from './tool-kit.ts'
 
@@ -67,7 +68,17 @@ const greet = (at: At): Promise<Server> => remembered(at, 'mcp', async () => {
   return s
 }, 30 * 60_000)
 /** One request. A session that it does not know any more is begun anew, once; nothing was done then. */
+/** A program on a person's own computer: the Evoflock app there started its tool server and speaks to it. Only its tools are
+ *  asked for and used. */
+const onComputer = (at: At) => at.values.program !== undefined
 async function request(at: At, method: string, params: Record<string, unknown>, more?: Record<string, string>): Promise<Record<string, unknown>> {
+  if (onComputer(at)) {
+    const r = await hub.ask(at.values.secret, method, params, method === 'tools/call', at.signal)
+    let v: unknown
+    try { v = JSON.parse(r.body.toString('utf8')) } catch { v = null }
+    if (!isObj(v)) throw new Refused(502, 'that computer answered in a form that cannot be read')
+    return v
+  }
   for (let again = false; ; again = true) {
     const s = await greet(at), r = await send(at, s, method, params, more), e = errorOf(r)
     if (!again && s.era === 'old' && s.session && r.status === 404) { forgotten(at, 'mcp'); continue }
@@ -104,7 +115,7 @@ export const mcpTools = (at: At): Promise<McpTool[]> => remembered(at, 'tools', 
   }
   return all
 })
-export const mcpSays = async (at: At): Promise<string> => (await greet(at)).says
+export const mcpSays = async (at: At): Promise<string> => (onComputer(at) ? '' : (await greet(at)).says)
 export async function mcpTool(at: At, name: string): Promise<McpTool> {
   const all = await mcpTools(at), one = all.find((t) => t.name === name) ?? all.find((t) => t.name.toLowerCase() === name.toLowerCase())
   if (one) return one

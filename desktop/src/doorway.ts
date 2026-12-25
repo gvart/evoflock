@@ -42,7 +42,7 @@ export class Doorway {
     return { status: res.status, body: obj(data) }
   }
 
-  private valuesOf(d: Door) { const secret = `${this.p.doors.computer}.${d.id}`; return d.kind === 'browser' ? { on: this.p.computerName, secret } : { where: d.name, on: this.p.computerName, change: d.change, secret } }
+  private valuesOf(d: Door) { const secret = `${this.p.doors.computer}.${d.id}`; return d.kind === 'browser' ? { on: this.p.computerName, secret } : d.kind === 'program' ? { program: d.name, on: this.p.computerName, secret } : { where: d.name, on: this.p.computerName, change: d.change, secret } }
   /** Tells the house of a door it does not know yet. It is given to nobody: the person chooses who may use it. */
   private async announce(d: Door): Promise<void> {
     for (const name of [`${d.name} on ${this.p.computerName}`, `${d.name} on ${this.p.computerName} (${d.id.slice(0, 4)})`]) {
@@ -64,7 +64,7 @@ export class Doorway {
       const r = await this.call('GET', '/api/connections')
       if (r.status === 401) throw new Error('Sign in to your house first; then agents can use these folders.')
       if (r.status !== 200 || !Array.isArray(r.body.connections)) throw new Error('The house can’t be asked about its connections right now.')
-      const there = new Set(r.body.connections.map((c) => obj(c)).filter((c) => c.kind === 'folder' || c.kind === 'browser').map((c) => String(c.id)))
+      const there = new Set(r.body.connections.map((c) => obj(c)).filter((c) => c.kind === 'folder' || c.kind === 'browser' || c.kind === 'program').map((c) => String(c.id)))
       for (const d of mine) {
         if (d.connection === null) await this.announce(d)
         else if (!there.has(d.connection)) this.p.doors.close(d.id) // removed in the house: closed here as well

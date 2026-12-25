@@ -13,6 +13,7 @@ import { Doorway } from './doorway.ts'
 import { Homes, type Join } from './homes.ts'
 import { House } from './house.ts'
 import { Observatory } from './observatory.ts'
+import { Programs, whyNotCommand } from './programs.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
 import { canInstall, compare, Installer, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
 import { allPaused, creaturesOf, heading, heads, waiting, type Notice } from './words.ts'
@@ -29,7 +30,7 @@ const ICON = join(ROOT, 'assets', MAC ? 'icon.png' : 'app.png')
 const SOURCE = app.isPackaged ? join(process.resourcesPath, 'house') : join(ROOT, '..')
 const MAX_TEXT = 4000
 
-let settings: Settings, house: House, homes: Homes, net: Session, doors: Doors, doorway: Doorway, agentBrowser: AgentBrowser
+let settings: Settings, house: House, homes: Homes, net: Session, doors: Doors, doorway: Doorway, agentBrowser: AgentBrowser, programs: Programs
 let main: BrowserWindow | null = null, panel: BrowserWindow | null = null, edge: BrowserWindow | null = null, prefs: BrowserWindow | null = null, joining: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
@@ -60,7 +61,7 @@ function state() {
     status: look.status, heading: heading(look), paused: allPaused(cs), creatures: cs, waiting: waiting(cs, s.away, asks()), heads: h.shown.map((c) => c.id), more: h.more, chat,
     ...choices(), origin: s.origin,
     // what agents may use on this computer, and what they did there lately
-    doors: { browser: { on: !!doors.browser(s.origin), known: !!doors.browser(s.origin)?.connection, shown: agentBrowser.open }, open: doors.of(s.origin).filter((d) => d.kind === 'folder').map((d) => ({ id: d.id, name: d.name, path: d.path, change: d.change, known: d.connection !== null })), used: doors.used(s.origin), trouble: doorway.trouble },
+    doors: { browser: { on: !!doors.browser(s.origin), known: !!doors.browser(s.origin)?.connection, shown: agentBrowser.open }, programs: doors.of(s.origin).filter((d) => d.kind === 'program').map((d) => ({ id: d.id, name: d.name, command: d.command ?? '', known: d.connection !== null, state: programs.state(d.id) })), open: doors.of(s.origin).filter((d) => d.kind === 'folder').map((d) => ({ id: d.id, name: d.name, path: d.path, change: d.change, known: d.connection !== null })), used: doors.used(s.origin), trouble: doorway.trouble },
     home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), shared: homes.file.now.here?.shared ?? false, working: homes.here.working, way: homes.way }, other: homes.other,
   }
 }
@@ -445,8 +446,19 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
     // closed here first: from this moment nothing gets through, whatever the house does
     doors.close(d.id)
     if (d.kind === 'browser') await agentBrowser.end()
+    if (d.kind === 'program') programs.stop(d.id)
     changed()
     await doorway.forget(d)
+  },
+  // a program by the command that starts its tool server. Only this page, which is the app's own, can name a command
+  async programAdd(arg) {
+    const { origin } = settings.now, { name, command } = (arg ?? {}) as { name?: unknown; command?: unknown }
+    if (origin === null || house.look.status !== 'ok') throw new Error('Open your house first; a program is added for the agents of one house.')
+    const no = whyNotCommand(command)
+    if (no) throw new Error(no)
+    doors.openProgram(origin, text(name), text(command), Date.now())
+    await doorway.sync()
+    changed()
   },
   // the agents' own browser window: on or off for this house
   async browserSet(arg) {
@@ -545,9 +557,10 @@ async function start(): Promise<void> {
   house = new House({ settings, observatory: (origin) => new Observatory(origin, fetcher), changed, tell: news, key: (origin) => homes.keyOf(origin), entered })
   doors = new Doors(join(app.getPath('userData'), 'doors.json'))
   agentBrowser = new AgentBrowser({ icon: ICON })
+  programs = new Programs({ dir: join(app.getPath('userData'), 'programs'), home: app.getPath('home'), changed })
   doorway = new Doorway({
     doors, fetch: fetcher, origin: () => settings.now.origin, computerName: hostname().replace(/\.(local|lan|home)$/i, '').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim().slice(0, 30) || 'this computer',
-    hands: { trash: (path) => shell.trashItem(path), browser: { changes: browserChanges, what: browserWhat, use: (tool, a) => agentBrowser.use(tool, a) } }, changed,
+    hands: { trash: (path) => shell.trashItem(path), program: programs, browser: { changes: browserChanges, what: browserWhat, use: (tool, a) => agentBrowser.use(tool, a) } }, changed,
   })
   doorway.start()
   setKey()
@@ -582,6 +595,6 @@ else {
     e.preventDefault()
     void Promise.race([house.pauseAll(true).catch((err: Error) => console.error('pause:', err.message)), new Promise((r) => setTimeout(r, 5000))]).then(() => app.quit())
   })
-  app.on('will-quit', () => { homes?.here.cancel(); globalShortcut.unregisterAll(); house?.stop(); doorway?.stop(); void agentBrowser?.end() })
+  app.on('will-quit', () => { homes?.here.cancel(); globalShortcut.unregisterAll(); house?.stop(); doorway?.stop(); programs?.stopAll(); void agentBrowser?.end() })
   app.whenReady().then(start).catch((err: Error) => { dialog.showErrorBox('Evoflock can’t start', err.message); app.exit(1) })
 }

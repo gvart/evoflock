@@ -6,8 +6,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Doors } from '../../desktop/src/doors.ts'
 import { Doorway } from '../../desktop/src/doorway.ts'
+import { Programs } from '../../desktop/src/programs.ts'
 import { connectionsFrom } from '../../engine/src/connections.ts'
 import type { AskView } from '../src/connection-asks.ts'
 import { pathsOf } from '../src/creatures.ts'
@@ -48,9 +50,10 @@ async function world(t: TestContext, change: boolean) {
   const doors = new Doors(join(laptop, 'app', 'doors.json'))
   // a stand-in for the window: it says what it was asked for
   const browser = { changes: (tool: string) => tool === 'type' || tool === 'press', what: (tool: string) => tool, use: async (tool: string, a: Record<string, unknown>) => ({ ok: true as const, type: 'application/json', body: Buffer.from(JSON.stringify({ did: tool, ...a })).toString('base64') }) }
+  const program = new Programs({ dir: join(laptop, 'app', 'programs'), home: laptop })
   let at: string | null = origin
-  const way = new Doorway({ doors, fetch, origin: () => at, computerName: 'MacBook', hands: { trash: async (p) => { renameSync(p, join(bin, `${readdirSync(bin).length}-${basename(p)}`)) }, browser }, changed: () => {} })
-  t.after(async () => { way.stop(); page.closeAllConnections(); page.close(); await relay.close() })
+  const way = new Doorway({ doors, fetch, origin: () => at, computerName: 'MacBook', hands: { trash: async (p) => { renameSync(p, join(bin, `${readdirSync(bin).length}-${basename(p)}`)) }, browser, program }, changed: () => {} })
+  t.after(async () => { program.stopAll(); way.stop(); page.closeAllConnections(); page.close(); await relay.close() })
   const door = doors.open(origin, folder, change, Date.now())
   await way.sync()
   assert.equal(way.trouble, null)
@@ -68,7 +71,7 @@ async function world(t: TestContext, change: boolean) {
     return r.waits ? { waits: r.waits } : r.headers['content-type'] === 'application/json' ? JSON.parse(text) : { status: r.status, text }
   }
   const person = async (path: string, body?: object) => (await (await fetch(`http://127.0.0.1:${relay.port}/asks${path}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${WORD}` }, ...(body ? { body: JSON.stringify(body) } : {}) })).json()) as { asks: AskView[]; ask: AskView }
-  return { w, send, way, doors, door, id, its, use, person, folder, bin, laptop, origin, leave: () => { at = 'http://another.house' } }
+  return { w, send, way, doors, program, door, id, its, use, person, folder, bin, laptop, origin, leave: () => { at = 'http://another.house' } }
 }
 
 test('a folder that is open for reading: an agent lists, reads and searches it, and gets no further', async (t) => {
@@ -215,4 +218,44 @@ test('the browser window: reading needs no yes, typing and pressing wait for one
   // switched off on the laptop: closed at once
   x.doors.close(b.id)
   await assert.rejects(use('open_page', { url: 'https://example.com' }), /that door is closed/)
+})
+
+test('a program with a tool server: the app starts it, an agent sees its tools, and each use waits for a yes that shows what goes in', async (t) => {
+  const x = await world(t, false)
+  const p = x.doors.openProgram(x.origin, 'Blender', `"${process.execPath}" "${fileURLToPath(new URL('../../desktop/test/fixtures/tool-server.ts', import.meta.url))}"`, Date.now())
+  await x.way.sync()
+  const id = x.doors.get(p.id, x.origin)!.connection!
+  assert.ok(id)
+  assert.equal((await x.send({ do: 'connection-give', id, creature: 2, give: true })).ok, true)
+  const listed = (await x.send({ do: 'connection-list' })).connect!.connections!.find((c) => c.id === id)!
+  assert.deepEqual([listed.kind, listed.name, listed.may], ['program', 'Blender on MacBook', 'ask'])
+  assert.doesNotMatch(JSON.stringify(listed), /tool-server/, 'the house never learns the command')
+  x.way.start()
+  await x.way.once(0)
+  const ask = async (method: string, path: string, a?: object) => {
+    const r = await x.its.use(id, { method, path, ...(a ? { body: Buffer.from(JSON.stringify(a)).toString('base64') } : {}) }), text = Buffer.from(r.body, 'base64').toString()
+    return r.waits ? { waits: r.waits } : JSON.parse(text)
+  }
+  assert.equal(x.program.state(p.id), 'off', 'not started before somebody uses it')
+  const tools = await ask('GET', '/tools')
+  assert.deepEqual(tools.tools.map((tool: { name: string }) => tool.name), ['get_scene_info', 'execute_code', 'leave'])
+  assert.equal(x.program.state(p.id), 'on')
+  // every use asks first, also of a tool that says it only reads: nobody here has looked at that server
+  const look = await ask('POST', '/tools/get_scene_info', {})
+  assert.ok(look.waits)
+  const run = await ask('POST', '/tools/execute_code', { code: 'bpy.ops.mesh.primitive_cube_add()' })
+  assert.ok(run.waits)
+  const shown = (await x.person('')).asks.find((a) => a.id === run.waits)!
+  assert.equal(shown.to, 'Blender on MacBook')
+  assert.equal(shown.shown!.tool, 'Execute code')
+  assert.match(JSON.stringify(shown.shown!.lines), /bpy\.ops\.mesh\.primitive_cube_add\(\)/)
+  const done = (await x.person(`/${run.waits}`, { yes: true })).ask
+  assert.equal(done.state, 'done')
+  assert.equal((await x.person(`/${look.waits}`, { yes: false })).ask.state, 'no')
+  assert.deepEqual(x.doors.used(x.origin, 1).map((u) => [u.name, u.tool, u.what, u.ok]), [['Blender', 'tools/call', 'the tool execute_code', true]])
+  // removed on the laptop: closed at once, also for a use that got a yes
+  x.doors.close(p.id)
+  const late = await ask('POST', '/tools/execute_code', { code: 'import os' })
+  const closed = (await x.person(`/${late.waits}`, { yes: true })).ask
+  assert.deepEqual([closed.state, closed.say], ['failed', 'that door is closed: your person closed it on their computer'])
 })

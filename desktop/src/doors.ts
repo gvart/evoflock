@@ -10,11 +10,13 @@ import { basename, dirname, extname, isAbsolute, join, parse, relative, resolve,
 export type Door = {
   id: string
   /** a folder, or the one browser window that is the agents' own; nothing else can be a door yet */
-  kind: 'folder' | 'browser'
+  kind: 'folder' | 'browser' | 'program'
   /** the house it was opened for: no other one gets through it */
   origin: string
-  /** the folder, as the system's dialog gave it; '' for the browser window */
+  /** the folder, as the system's dialog gave it; '' for the browser window and for a program */
   path: string
+  /** of a program: what starts its tool server, as the person typed it here */
+  command?: string
   name: string
   /** false: only reading */
   change: boolean
@@ -29,7 +31,7 @@ export type DoorAnswer = { ok: true; type: string; body: string } | { ok: false;
 /** Puts a file or folder into the system's bin. */
 export type Trash = (path: string) => Promise<void>
 /** What the app does with its own hands: the bin, and the browser window where there is one. */
-export type Hands = { trash: Trash; browser?: { changes(tool: string): boolean; what(tool: string, inputs: Record<string, unknown>): string; use(tool: string, inputs: Record<string, unknown>): Promise<DoorAnswer> } }
+export type Hands = { trash: Trash; program?: { changes(tool: string): boolean; what(tool: string, inputs: Record<string, unknown>): string; use(door: Door, tool: string, inputs: Record<string, unknown>): Promise<DoorAnswer> }; browser?: { changes(tool: string): boolean; what(tool: string, inputs: Record<string, unknown>): string; use(tool: string, inputs: Record<string, unknown>): Promise<DoorAnswer> } }
 
 /** Refused, in words for whoever asked. */
 export class No extends Error {
@@ -76,7 +78,7 @@ export function whyNot(path: string, home: string, own: string[] = []): string |
 
 // ---------------------------------------------------------------- the list, kept on this computer
 type Kept = { computer: string; doors: Door[]; used: Used[] }
-const isDoor = (d: unknown): d is Door => isObj(d) && typeof d.id === 'string' && ID.test(d.id) && typeof d.origin === 'string' && typeof d.path === 'string' && (d.kind === 'browser' ? d.path === '' : d.kind === 'folder' && isAbsolute(d.path)) && typeof d.name === 'string' && typeof d.change === 'boolean' && (d.connection === null || typeof d.connection === 'string') && typeof d.openedAt === 'number'
+const isDoor = (d: unknown): d is Door => isObj(d) && typeof d.id === 'string' && ID.test(d.id) && typeof d.origin === 'string' && typeof d.path === 'string' && (d.kind === 'browser' ? d.path === '' && d.command === undefined : d.kind === 'program' ? d.path === '' && typeof d.command === 'string' : d.kind === 'folder' && isAbsolute(d.path) && d.command === undefined) && typeof d.name === 'string' && typeof d.change === 'boolean' && (d.connection === null || typeof d.connection === 'string') && typeof d.openedAt === 'number'
 const isUsed = (u: unknown): u is Used => isObj(u) && typeof u.at === 'number' && typeof u.door === 'string' && typeof u.name === 'string' && typeof u.tool === 'string' && typeof u.what === 'string' && typeof u.ok === 'boolean' && typeof u.changed === 'boolean'
 export class Doors {
   private kept: Kept
@@ -114,6 +116,17 @@ export class Doors {
     if (old) return old
     if (this.kept.doors.length >= MAX_DOORS) throw new Error(`There can be ${MAX_DOORS} open doors. Close one first.`)
     const d: Door = { id: randomBytes(16).toString('hex'), kind: 'browser', origin, path: '', name: 'Browser window', change: true, connection: null, openedAt: now }
+    this.kept = { ...this.kept, doors: [...this.kept.doors, d] }
+    this.save()
+    return d
+  }
+  /** A program, by the command that starts its tool server. Only the app's own page brings one here. */
+  openProgram(origin: string, name: string, command: string, now: number): Door {
+    if (this.kept.doors.length >= MAX_DOORS) throw new Error(`There can be ${MAX_DOORS} open doors. Close one first.`)
+    const shown = name.replace(/\p{C}+/gu, ' ').trim().slice(0, 40)
+    if (!shown) throw new Error('Give the program a name.')
+    if (this.of(origin).some((d) => d.kind === 'program' && d.name.toLowerCase() === shown.toLowerCase())) throw new Error('There is a program of that name already.')
+    const d: Door = { id: randomBytes(16).toString('hex'), kind: 'program', origin, path: '', command: command.trim(), name: shown, change: true, connection: null, openedAt: now }
     this.kept = { ...this.kept, doors: [...this.kept.doors, d] }
     this.save()
     return d
@@ -308,6 +321,10 @@ export async function useDoor(doors: Doors, origin: string | null, call: unknown
       if (!hands.browser) throw new No(503, 'the browser window cannot be used on that computer right now')
       changes = hands.browser.changes(name); what = hands.browser.what(name, a)
       r = await hands.browser.use(name, a)
+    } else if (d.kind === 'program') {
+      if (!hands.program) throw new No(503, 'programs cannot be used on that computer right now')
+      changes = hands.program.changes(name); what = hands.program.what(name, a)
+      r = await hands.program.use(d, name, a)
     } else {
       const tool = Object.hasOwn(TOOLS, name) ? TOOLS[name]! : null
       if (!tool) { what = 'something this app does not know'; throw new No(404, `there is no tool ${JSON.stringify(name)} for a folder`) }
