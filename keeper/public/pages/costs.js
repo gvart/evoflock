@@ -44,7 +44,7 @@ const listOf = (cx, title, l, all) => html`<section><h2 class="h2">${title}</h2>
 function jobs(cx) {
   const { jobs: j, projects: p } = cx.data
   if (!j || !p) return html`<section><h2 class="h2">On which jobs</h2><p class="sm">The jobs can’t be read now.</p></section>`
-  const l = [...j.map((x) => ({ key: `j${x.id}`, name: x.text, line: x.runs > 1 ? `Done ${x.runs} times` : 'A job', usd: x.usd, to: cx.href('jobs') })), ...p.map((x) => ({ key: `p${x.id}`, name: x.name, line: 'A project of a team', usd: x.usd, to: cx.href('projects', { sub: x.id }) }))].sort((a, b) => b.usd - a.usd)
+  const l = [...j.map((x) => ({ key: `j${x.id}`, name: x.text, line: x.runs > 1 ? `Done ${x.runs} times` : 'A job', usd: x.usd, to: cx.href('jobs', { sub: x.id }) })), ...p.map((x) => ({ key: `p${x.id}`, name: x.name, line: 'A project of a team', usd: x.usd, to: cx.href('projects', { sub: x.id }) }))].sort((a, b) => b.usd - a.usd)
   const shown = cx.state.all ? l : l.slice(0, 6)
   return html`<section class="coj"><h2 class="h2">On which jobs</h2>${l.length ? html`<p class="sm">With all else somebody did while it worked on it. The rest went into their own time and the lab.</p>${shown.map((x) => html`<a class="cor" key=${x.key} href=${x.to}><span class="con"><span><span class="col">${x.name}</span><span class="sm">${x.line}</span></span></span><b>${usd(x.usd)}</b></a>`)}${l.length > 6 ? html`<button type="button" class="tx" aria-expanded=${String(!!cx.state.all)} onclick=${() => cx.set({ all: !cx.state.all })}>${cx.state.all ? 'Show fewer' : `See all ${l.length}`}</button>` : ''}` : html`<p class="sm">No job has cost money in this time.</p>`}</section>`
 }

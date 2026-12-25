@@ -1,12 +1,12 @@
 // Automatic jobs, which begin by themselves: when another program calls, an e-mail comes, an issue is opened on GitHub, or a file is put into a folder.
-// #/starts lists them, #/starts/new makes one, #/starts/<number> is one of them. A key is shown once, when it was made.
+// #/starts/new makes one, #/starts/<number> is one of them; the page Work has them all. A key is shown once, when it was made.
 import { del, get, patch, post } from '../lib/api.js'
 import { byId, nameOf, refresh } from '../lib/house.js'
 import { when } from '../lib/time.js'
 import { ask, icon, pick, say, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { field, sentence } from './connections-forms.js'
-import { able, carry, change, copy, face, short, SPARK } from './jobs-parts.js'
+import { able, carry, change, copy, short } from './jobs-parts.js'
 
 const KINDS = [['call', 'A program calls', 'Your shop, a script, another app'], ['mail', 'A new e-mail', 'In a mailbox of yours'], ['issues', 'A new issue on GitHub', 'In a project of yours'], ['files', 'A new or changed file', 'In a folder on Evoflock’s computer']]
 const MOST = [1, 5, 10, 25, 50, 100, 200, 500]
@@ -15,7 +15,6 @@ const whoOf = (s) => (s.who === 'fit' ? 'whoever fits best' : s.gone ? 'nobody' 
 const address = (id) => `${location.origin}/api/call/${id}`
 const row = (key, title, line, right = '') => html`<div class="asr" key=${key}><span><b>${title}</b>${line ? html`<span class="sm">${line}</span>` : ''}</span>${right}</div>`
 
-// ---- all of them
 /** How it stands, and its weight: q needs you, w quiet. */
 function stands(s) {
   if (!s.on) return ['w', 'Switched off']
@@ -24,12 +23,6 @@ function stands(s) {
   return ['w', `${whatOf(s)}, ${whoOf(s)} does it. ${s.today ? `${s.today} of ${s.most} today` : s.last.length ? `Last ${when(s.last[0].at)}` : 'Nothing came yet'}`]
 }
 const flip = (cx, s, on) => change(cx, (b) => patch(`/starts/${s.id}`, b), { body: { on }, words: on ? 'It is on. What comes from now on starts a job.' : 'It is off.' })
-function list(cx) {
-  const l = cx.data.starts
-  return html`<div class="mainx jbp stp" key="all"><header class="hdx"><div><a class="tx" href=${cx.href('jobs')}>${icon('back', 18)}Jobs</a><h1>Automatic jobs</h1><p class="ss">Say once what to do. It starts whenever something happens.</p></div>${l.length ? html`<a class="btn pri" href=${cx.href('starts', { sub: 'new' })}>Add one</a>` : ''}</header>
-${l.length ? html`<div class="sts">${l.map((s) => { const [k, words] = stands(s); return html`<div class="stw" key=${s.id}>${s.who === 'fit' || s.gone ? html`<span class="wic">${icon(SPARK, 26)}</span>` : face({ id: s.who }, 48, { awake: s.on })}<a href=${cx.href('starts', { sub: s.id })}><b>${s.name}</b><span class=${`st ${k}`}>${words}</span></a>${toggle({ on: s.on, label: `${s.name} is on`, onchange: (on) => void flip(cx, s, on) })}</div>` })}</div>`
-    : html`<div class="none"><h2>No automatic jobs yet</h2><p>A new e-mail, a new issue, a file in a folder or a call from another program can start a job.</p><a class="btn pri" href=${cx.href('starts', { sub: 'new' })}>Add the first one</a></div>`}</div>`
-}
 
 // ---- one of them, new or to be changed
 const fresh = () => ({ kind: 'call', name: '', text: carry.text, who: carry.who ?? 'fit', most: 10, results: false, connection: null, repo: '', anyone: false, from: '', subject: '', folder: '' })
@@ -98,7 +91,7 @@ async function rekey(cx, s) {
 }
 async function remove(cx, s) {
   if (!await ask({ title: `Delete “${short(s.name, 40)}”?`, text: s.kind === 'call' ? 'Its key opens nothing any more. The jobs it started stay.' : 'The jobs it started stay.', yes: 'Delete it', red: true })) return
-  if (await change({ reload: async () => {} }, () => del(`/starts/${s.id}`), { words: 'Deleted.' })) cx.go('starts')
+  if (await change({ reload: async () => {} }, () => del(`/starts/${s.id}`), { words: 'Deleted.' })) cx.go('work')
 }
 /** How a program calls it. Without a key that was just made, its place is shown. */
 function how(cx, s) {
@@ -108,7 +101,7 @@ function how(cx, s) {
 }
 function one(cx, s) {
   const [k, words] = stands(s)
-  return html`<div class="mainx jbp stp" key=${`s${s?.id ?? 'new'}`}><header class="hdx"><div><a class="tx" href=${cx.href('starts')}>${icon('back', 18)}Automatic jobs</a><h1>${s.name}</h1><p class=${`st ${k}`} role="status">${words}</p></div>${toggle({ on: s.on, label: `${s.name} is on`, onchange: (on) => void flip(cx, s, on) })}</header>
+  return html`<div class="mainx jbp stp" key=${`s${s?.id ?? 'new'}`}><header class="hdx"><div><a class="tx" href=${cx.href('work')}>${icon('back', 18)}Work</a><h1>${s.name}</h1><p class=${`st ${k}`} role="status">${words}</p></div>${toggle({ on: s.on, label: `${s.name} is on`, onchange: (on) => void flip(cx, s, on) })}</header>
 ${s.kind === 'call' ? how(cx, s) : ''}${s.last.length ? html`<section class="stl2"><h2>What came last</h2><ul>${s.last.map((e) => html`<li key=${e.job}><a href=${cx.href('jobs', { sub: e.job })}>${short(e.title, 120)}</a><span class="sm">${when(e.at)}</span></li>`)}</ul></section>` : ''}
 ${form(cx, s)}<div class="tg"><button type="button" class="tx" onclick=${() => remove(cx, s)}>Delete it</button></div></div>`
 }
@@ -122,10 +115,9 @@ export default {
   turn(cx) { if (String(cx.state.key?.id) !== String(cx.sub[0])) cx.state.key = null; cx.state.form = null; cx.el.scrollTop = 0; void refresh(); void cx.reload() },
   view(cx) {
     const at = cx.sub[0]
-    if (at === undefined) return list(cx)
-    if (at === 'new') return html`<div class="mainx jbp stp" key="new"><header class="hdx"><div><a class="tx" href=${cx.href('starts')}>${icon('back', 18)}Automatic jobs</a><h1>New automatic job</h1></div></header>${able().length ? form(cx, null) : html`<p class="ain">Nobody here can take a job now.</p>`}</div>`
+    if (at === 'new') return html`<div class="mainx jbp stp" key="new"><header class="hdx"><div><a class="tx" href=${cx.href('work')}>${icon('back', 18)}Work</a><h1>New automatic job</h1></div></header>${able().length ? form(cx, null) : html`<p class="ain">Nobody here can take a job now.</p>`}</div>`
     const s = cx.data.starts.find((x) => String(x.id) === at)
     // just made: it is there with the next answer
-    return s ? one(cx, s) : html`<div class="none"><h1>This one is not there any more</h1><p>It was deleted.</p><a class="btn" href=${cx.href('starts')}>See all</a></div>`
+    return s ? one(cx, s) : html`<div class="none"><h1>This one is not there any more</h1><p>It was deleted.</p><a class="btn" href=${cx.href('work')}>See all work</a></div>`
   },
 }
