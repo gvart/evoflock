@@ -69,6 +69,7 @@ test('the first start makes the Linux and installs the house in it; the next one
 
 test('no folder of the Mac is in it, and only the port of its page leads out', () => {
   const y = JSON.parse(limaYaml({ port: 8480, boardPort: 8443, shared: false }, { cpus: 8, memory: 16 * GB }))
+  assert.equal(y.base, 'template:_images/debian-13', 'the whole template mounts the home folder')
   assert.deepEqual([y.mounts, y.ssh.forwardAgent, y.memory, y.cpus], [[], false, '4GiB', 4])
   assert.deepEqual(y.portForwards.map((f: { hostIP?: string; ignore?: boolean }) => f.hostIP ?? f.ignore), ['127.0.0.1', true])
 })

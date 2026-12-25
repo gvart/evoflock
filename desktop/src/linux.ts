@@ -23,7 +23,8 @@ export const fitsLinux = (platform: NodeJS.Platform, arch: string, release: stri
 /** Its settings, in YAML's JSON. Only the two ports of the house lead out of it, and no folder of the Mac leads in. */
 export function limaYaml(k: Pick<Kept, 'port' | 'boardPort' | 'shared'>, pc: { cpus: number; memory: number }): string {
   return JSON.stringify({
-    base: 'template:debian-13', vmType: 'vz', cpus: Math.max(2, Math.min(4, Math.floor(pc.cpus / 2))),
+    // the image alone: template:debian-13 also brings the Mac's home folder in, which an empty list here does not undo
+    base: 'template:_images/debian-13', vmType: 'vz', cpus: Math.max(2, Math.min(4, Math.floor(pc.cpus / 2))),
     // a quarter of the Mac's, from 3 to 8 GB
     memory: `${Math.max(3, Math.min(8, Math.floor(pc.memory / GB / 4)))}GiB`, disk: '60GiB', mounts: [],
     containerd: { system: false, user: false }, ssh: { loadDotSSHPubKeys: false, forwardAgent: false }, portForwards: forwards(k),
