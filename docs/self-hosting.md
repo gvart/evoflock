@@ -50,7 +50,9 @@ itself is made by Podman.
 the creatures' networks only, and 8091 passes their calls on to the models they were given. 8092 is the
 small free model, if you took one, for the observatory's machine alone. 8443 is
 the board for paired hosts, and 8444 a host agent's API; both use mutual TLS with certificates the
-observatory issues at pairing.
+observatory issues at pairing. Through 8443 the creatures of a paired computer also reach the models
+of the house that they were given ([how](models.md#models-for-creatures-on-a-paired-computer)); on the
+paired computer itself 8093 is the door for that, for that computer alone.
 
 ## A backup, and another computer
 
