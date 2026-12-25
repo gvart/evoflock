@@ -12,3 +12,5 @@
 .ofa { display: grid }
 .m .of2 { grid-template-columns: minmax(0, 1fr) }
 @media (max-width: 1240px) { .of2 { grid-template-columns: minmax(0, 1fr) } }
+/* a long link on a narrow phone */
+.m .btr .tx { white-space: normal; text-align: left }
