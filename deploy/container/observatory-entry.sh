@@ -40,6 +40,8 @@ for f in /etc/creature-connections/* /etc/creature-keys/connections.key; do [[ !
 # the helper once ran in root's group here, and left files (the board's tokens) the keeper could not read
 find "$KEEPER_DATA" "$LIVES_DIR" -xdev -user root -group root -exec chgrp -h keeper {} +
 keeper() { runuser -u keeper -- "$@"; }
+# one from before the container was stopped answers nobody
+rm -f /run/keeper/helper.sock
 # in the keeper's group, as its unit has it: the others use its socket and read what it writes through that group
 setpriv --regid=keeper --keep-groups node /opt/keeper/src/main-helper.ts &
 keeper node /opt/keeper/src/main-recorder.ts &
@@ -47,6 +49,8 @@ if [[ -n $agent ]]; then
   keeper node /opt/keeper/src/main-agent.ts &
 else
   keeper node /opt/keeper/src/main-board.ts &
+  # a page that is there before the helper could not do what it is asked. Without a helper for a minute it comes all the same, and says so
+  for _ in $(seq 200); do [[ ! -S /run/keeper/helper.sock ]] || break; sleep 0.3; done
   keeper node /opt/keeper/src/main-web.ts &
 fi
 wait -n
