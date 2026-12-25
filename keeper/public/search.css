@@ -25,4 +25,4 @@
 .fnd:hover { border-color: var(--edge-hi); color: var(--t2) } .fnd > span { flex: 1 } .fnd > kbd { font: inherit; font-size: 14px; white-space: nowrap }
 .nav .fnd { width: 210px; margin-right: 6px }
 @media (max-width: 1240px) { .nav .fnd { width: auto } .nav .fnd > kbd { display: none } }
-.m .fnd { width: 100%; min-height: 50px; font-size: 16px } .m .fnd > kbd { display: none }
+.m .fnd { width: 100%; margin-bottom: 14px; min-height: 50px; font-size: 16px } .m .fnd > kbd { display: none }
