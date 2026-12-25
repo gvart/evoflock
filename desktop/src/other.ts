@@ -10,9 +10,16 @@ import { Client, type ClientChannel, type ConnectConfig } from 'ssh2'
 import { PARTS } from './here.ts'
 
 export type There = { host: string; port: number; user: string }
+/** A house runs there that this app did not put there. Nothing was changed. */
+export class AlreadyThere extends Error {
+  readonly port: number
+  /** whether the app can bring it up to date from now on */
+  readonly can: boolean
+  constructor(port: number, can: boolean) { super('Evoflock already runs there.'); this.port = port; this.can = can }
+}
 /** Asks the person whether the computer that answers is the one they mean, by the fingerprint of its key. */
 export type Trust = { known(at: string): string | null; keep(at: string, print: string): void; ask(at: string, print: string): Promise<boolean> }
-export type Wish = { mode: 'observatory'; passwordHash: string; keyHash: string } | { mode: 'host-agent'; observatory: string; code: () => Promise<string> }
+export type Wish = { mode: 'observatory'; passwordHash: string; keyHash: string; /** also one that was put there in another way */ take?: boolean } | { mode: 'host-agent'; observatory: string; code: () => Promise<string> }
 export type OtherStep = 'reach' | 'check' | 'copy' | 'install'
 export type Told = { step(s: OtherStep): void; line(text: string): void }
 
@@ -153,10 +160,12 @@ export class Other {
       const hashes = wish.mode === 'observatory' ? `${wish.passwordHash}\n${wish.keyHash}\n` : ''
       // a code is good for ten minutes, and all before it may take longer: it is made when it is asked for
       const later = wish.mode === 'host-agent' ? { at: '== code', text: async () => `${await wish.code()}\n` } : undefined
-      const args = wish.mode === 'observatory' ? 'observatory' : `host-agent '${new URL(wish.observatory).origin}'`
+      const args = wish.mode === 'observatory' ? `observatory${wish.take ? ' take' : ''}` : `host-agent '${new URL(wish.observatory).origin}'`
       const script = `bash ${stage}/deploy/from-app.sh ${stage} ${args}`
       // sudo reads the first line of what it is sent, and the script the ones after it
       const r = await this.run(root ? script : free ? `sudo -n ${script}` : `sudo -S -p '' -k ${script}`, { send: `${free ? '' : `${this.password}\n`}${hashes}`, line: told.line, ...(later ? { later } : {}) })
+      const there = /^THERE: (\d{1,5}) (yes|no)$/m.exec(r.out)
+      if (r.code !== 0 && there) throw new AlreadyThere(Number(there[1]), there[2] === 'yes')
       if (r.code !== 0) throw new Error(/^REFUSED: (.+)$/m.exec(r.out)?.[1] ?? 'It did not work on that computer. The last lines say why.')
     } finally { await this.run(`rm -rf ${stage}`).catch(() => { /* /tmp is emptied at its next start */ }) }
   }

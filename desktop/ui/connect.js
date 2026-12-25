@@ -1,11 +1,11 @@
 /* The first start: one press begins on this computer; a house that is elsewhere, or another computer, are the other ways. The same page adds a computer to the open house (#join). */
 const why = location.hash.slice(1), joining = why === 'join'
-const PANES = ['first', 'here', 'other', 'address-pane']
+const PANES = ['first', 'here', 'other', 'address-pane', 'add', 'place']
 let touched = false, pane = '', s = null
 function show(name) {
   pane = name
   for (const p of PANES) $(p).hidden = p !== name
-  const first = { first: 'to-here', other: 'host', 'address-pane': why === 'gone' ? 'again' : 'address' }[name]
+  const first = { first: 'to-here', add: 'add-here', other: 'host', 'address-pane': why === 'gone' ? 'again' : 'address' }[name]
   if (first) $(first).focus()
 }
 const step = (list, all, now, done) => list.replaceChildren(...all.map(([key, words], i) => {
@@ -53,12 +53,18 @@ $('here-back').addEventListener('click', () => { void call('hereCancel'); show('
 // ---- another computer
 const OTHER = [['reach', 'Reach it'], ['check', 'See whether Evoflock fits there'], ['copy', 'Copy Evoflock there'], ['install', 'Install it, which takes 5 to 20 minutes'], ['open', 'Open the door']]
 const JOIN = [['share', 'Open this house for it: the house starts again for a moment'], ...OTHER.slice(0, 4)].sort((a, b) => ['reach', 'share', 'check', 'copy', 'install'].indexOf(a[0]) - ['reach', 'share', 'check', 'copy', 'install'].indexOf(b[0]))
-$('other-title').textContent = joining ? 'Add a computer' : 'Put Evoflock on another computer'
-$('other-lead').textContent = joining ? 'Creatures can live on it, and you see them here with the others.' : 'It should be one that stays on, in the same network as this one.'
+// a house is there that this app did not put there: what it would change is shown before anything is changed
+let taking = false
 $('other-back').textContent = joining ? 'Close' : 'Choose another place'
 function drawOther() {
-  const o = s.other, mine = o.mode === (joining ? 'host-agent' : 'observatory'), busy = o.working && mine, done = mine && o.step === 'done'
-  $('other-fields').hidden = busy || done
+  const o = s.other, mine = o.mode === (joining ? 'host-agent' : 'observatory'), busy = o.working && mine, done = mine && o.step === 'done', there = mine && !busy ? o.already : null
+  $('other-title').textContent = there ? (taking ? `Update ${o.name} from this app?` : 'Evoflock already runs there') : joining ? 'Add a computer' : 'Put Evoflock on another computer'
+  $('other-lead').textContent = there ? (taking ? 'It gets the version of this app now, in 5 to 20 minutes.' : `A house with its agents lives on ${o.name}. Nothing was changed on it.`)
+    : joining ? 'Creatures can live on it, and you see them here with the others.' : 'It should be one that stays on, in the same network as this one.'
+  $('there-open').hidden = !there || taking
+  $('there-take').hidden = !there?.can || taking
+  $('taking').hidden = $('taking-back').hidden = !there || !taking
+  $('other-fields').hidden = busy || done || !!there
   $('ask').hidden = !(busy && o.ask)
   $('ask-at').textContent = o.ask?.at ?? ''
   $('ask-print').textContent = o.ask?.print ?? ''
@@ -69,8 +75,9 @@ function drawOther() {
   $('other-said').textContent = mine && !busy ? o.error : ''
   $('other-more').hidden = !(mine && !busy && o.error && o.log)
   $('other-log').textContent = o.log
-  $('other-go').hidden = busy
-  $('other-go').textContent = done ? 'See your computers' : joining ? 'Add it' : 'Put it there'
+  $('other-go').hidden = busy || (!!there && !taking)
+  $('other-row').hidden = $('other-go').hidden
+  $('other-go').textContent = done ? 'See your computers' : joining ? 'Add it' : there ? 'Update it' : 'Put it there'
   $('other-back').hidden = busy
   if (done && joining) { $('other-title').textContent = `${o.name} is in the house`; $('other-lead').textContent = 'You can wake a creature on it now.' }
 }
@@ -78,13 +85,56 @@ $('to-other').addEventListener('click', () => show('other'))
 $('other').addEventListener('submit', async (e) => {
   e.preventDefault()
   if (s.other.step === 'done' && joining) return call('joined')
-  const password = $('pass').value
+  const password = $('pass').value, take = taking
+  taking = false
   // what is wrong is in the state; before the work began, only here
-  try { await call(joining ? 'join' : 'build', { address: $('host').value, user: $('user').value, password }); $('pass').value = '' } catch (err) { $('other-said').textContent = err.message }
+  try { await call(joining ? 'join' : 'build', { address: $('host').value, user: $('user').value, password, ...(take ? { take } : {}) }); $('pass').value = '' } catch (err) { if (!s.other.already) $('other-said').textContent = err.message }
 })
 $('ask-yes').addEventListener('click', () => call('trust', true))
 $('ask-no').addEventListener('click', () => call('trust', false))
-$('other-back').addEventListener('click', () => (joining ? window.close() : show('first')))
+$('there-more').addEventListener('click', () => { taking = true; drawOther(); $('other-go').focus() })
+$('taking-back').addEventListener('click', () => { taking = false; drawOther(); $('there-more').focus() })
+$('there-go').addEventListener('click', async () => {
+  $('there-go').disabled = true
+  $('other-said').textContent = ''
+  try { await call('connect', s.other.already.origin) } catch (err) { $('other-said').textContent = err.message } finally { $('there-go').disabled = false }
+})
+$('other-back').addEventListener('click', () => { if (joining) return canPlace() ? show('add') : window.close(); taking = false; call('forget').catch(() => {}); show('first') })
+
+// ---- this computer as one more environment of a house that lives elsewhere
+const PLACE = { linux: [...LINUX.slice(0, 4), ['open', 'Join the house']], docker: [HERE[0], ['parts', 'Get the parts'], ['start', 'Start the closed part'], ...HERE.slice(3, 5), ['open', 'Join the house']] }
+const dockerName = () => (s.platform === 'darwin' ? 'Docker Desktop, OrbStack or Colima' : s.platform === 'win32' ? 'Docker Desktop' : 'Docker')
+/** Whether this computer can be offered: it can run the small Linux, and the house is not on it already. */
+const canPlace = () => !!s?.place?.can && !s.home.open
+function drawPlace() {
+  const p = s.place
+  if (!p) return
+  const docker = p.way === 'docker', t = p.trouble, done = p.there && !p.working && !t, now = p.step === 'ready' ? 'open' : docker ? SAME[p.step] ?? p.step : p.step
+  $('add-here-words').textContent = p.there ? 'It is in the house already. See how it stands.' : docker ? `In a closed part of this computer, away from your files. It needs ${dockerName()}. They sleep when this computer does.` : 'In a small Linux that the app brings, away from your files. No Docker is needed. They sleep when this computer does.'
+  $('place-title').textContent = done ? 'This computer is in the house' : 'Adding this computer'
+  $('place-lead').textContent = done ? 'You can start an agent on it now. Its agents sleep when this computer does.' : t ? '' : docker ? 'Agents live here in a closed part of this computer, away from your files. The first time takes 5 to 20 minutes.' : 'Agents live here in a small Linux of their own, away from your files. The first time needs a large download and takes 5 to 20 minutes.'
+  $('place-lead').hidden = !!t
+  $('place-steps').hidden = !!t || !(p.working || done)
+  if (p.working || done) step($('place-steps'), PLACE[docker ? 'docker' : 'linux'], now, done)
+  $('place-line').textContent = t || done ? '' : (p.line ?? '').replace(/^#\d+ (?:[\d.]+ )?/, '')
+  $('place-trouble').hidden = !t
+  $('place-words').textContent = !t ? '' : t.why === 'missing' ? `${t.words} Install ${dockerName()}, open it once, then press Try again.` : t.words
+  $('place-more').hidden = !t?.log
+  $('place-log').textContent = t?.log ?? ''
+  $('place-done').hidden = !done
+  $('place-back').textContent = p.working ? 'Cancel' : done ? 'Add another' : 'Back'
+}
+const startPlace = () => {
+  show('place')
+  // what is wrong is in the state; a refusal before the work began is shown as one
+  call('placeHere').catch((err) => { if (!s.place?.trouble) { $('place-trouble').hidden = false; $('place-words').textContent = err.message; $('place-lead').hidden = true } })
+}
+$('add-here').addEventListener('click', () => (s.place?.there && !s.place.trouble ? show('place') : startPlace()))
+$('place-again').addEventListener('click', startPlace)
+$('add-other').addEventListener('click', () => show('other'))
+$('add-close').addEventListener('click', () => window.close())
+$('place-go').addEventListener('click', () => call('joined'))
+$('place-back').addEventListener('click', () => { if (s.place?.working) void call('placeCancel'); show('add') })
 
 // ---- an address
 const gone = why === 'gone'
@@ -122,7 +172,8 @@ follow((next) => {
   s = next
   if (!touched && s.origin) $('address').value = s.origin
   // it was closed and opened again while something was at work
-  if (!pane) show(joining || (s.other.working && s.other.mode === 'observatory') ? 'other' : why === 'here' || s.home.working ? 'here' : gone ? 'address-pane' : 'first')
+  if (!pane) show(joining && canPlace() && !s.other.working ? (s.place.working || s.place.there ? 'place' : 'add') : joining || (s.other.working && s.other.mode === 'observatory') ? 'other' : why === 'here' || s.home.working ? 'here' : gone ? 'address-pane' : 'first')
   drawHere()
   drawOther()
+  drawPlace()
 })
