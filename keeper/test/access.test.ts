@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { ACTIONS, decide, isAct, isThing, type Sourced } from '../src/access-rules.ts'
 import { accessGate, Barred } from '../src/access-gate.ts'
 import { BUILTIN, makeAccess } from '../src/access.ts'
+import { Board } from '../src/board.ts'
+import { startBoardServer } from '../src/board-server.ts'
 import { closedFor, mayNow, type Connection, type Store } from '../src/connection-store.ts'
 import { Refused } from '../src/minds.ts'
 import { makeRoles, TOOLS } from '../src/roles.ts'
@@ -184,4 +186,36 @@ test('connections: a policy can close one, or make what changes something wait f
   assert.deepEqual([closedFor(store(), c('alone'), 2), closedFor(store(), c('alone'), 3), mayNow(store(), c('alone'), 3)], [true, true, 'look'])
   // without policies written there: as before there were any
   assert.deepEqual([mayNow({ v: 1, kinds: [], connections: [] }, c('alone'), 2), closedFor({ v: 1, kinds: [], connections: [] }, c('alone'), 2)], ['ask', false])
+})
+
+test('on the board itself: a closed board is as one it is not on, a never refuses a post, and founding waits for a yes', async (t) => {
+  const w = world(t)
+  const board = new Board(join(mkdtempSync(join(tmpdir(), 'access-board-')), 'board.db'), () => w.now.t)
+  const gate = accessGate(async (c, creature) => { try { return { ok: true, access: await w.a.handle({ ...c, creature }) } } catch (err) { return { ok: false, status: (err as Refused).status, error: (err as Error).message } } }, () => w.now.t)
+  const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', access: gate, creatureOf: (tok) => ({ 'tok-2': 2, 'tok-3': 3 } as Record<string, number>)[tok] ?? null, nameOf: () => null })
+  t.after(() => s.close())
+  const as = (tok: string) => async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(`http://127.0.0.1:${s.port}${path}`, { method, headers: { authorization: `Bearer ${tok}`, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined })
+    return { status: r.status, body: await r.json() as any }
+  }
+  const two = as('tok-2'), three = as('tok-3')
+  // with Member alone everything is as before
+  const first = await two('POST', '/threads', { title: 'Moths', text: 'one' })
+  assert.equal(first.status, 200)
+  assert.equal((await three('GET', '/threads')).body.threads.length, 1)
+  const home = (await two('GET', '/boards')).body.boards[0].id as number
+  await w.give(await w.add({ name: 'Quiet', rules: [{ effect: 'deny', do: ['board:post'], on: [`board:${home}`] }, { effect: 'ask', do: ['board:found'], on: ['*'] }] }), { creature: 2 })
+  await w.give(await w.add({ name: 'Shut out', rules: [{ effect: 'deny', do: ['board:read'], on: [`board:${home}`] }] }), { creature: 3 })
+  w.now.t += 4000
+  const no = await two('POST', `/threads/${first.body.threadId}/posts`, { text: 'two' })
+  assert.deepEqual([no.status, /not allowed/.test(no.body.error)], [403, true])
+  assert.equal((await two('GET', '/threads')).body.threads.length, 1)
+  const found = await two('POST', '/boards/found', { name: 'Night owls', about: 'What flies after dark', open: true })
+  assert.deepEqual([found.status, /is asked/.test(found.body.error), w.a.asks().map((a) => [a.creature, a.act, a.state])], [403, true, [[2, 'board:found', 'waiting']]])
+  // three does not see the board any more, nor what is on it
+  assert.deepEqual([(await three('GET', '/boards')).body.boards, (await three('GET', '/threads')).body.threads, (await three('GET', `/threads/${first.body.threadId}`)).status], [[], [], 404])
+  w.a.answer(w.a.asks()[0]!.id, true, undefined)
+  w.now.t += 4000
+  const now = await two('POST', '/boards/found', { name: 'Night owls', about: 'What flies after dark', open: true })
+  assert.deepEqual([now.status, now.body.error], [200, undefined])
 })
