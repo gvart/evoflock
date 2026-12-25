@@ -7,12 +7,12 @@ import { createServer } from 'node:net'
 import { delimiter, dirname, join } from 'node:path'
 
 /** Runs a program to its end. `line` is told each line it says. Never throws for an exit code; code null: it was not found or was stopped. */
-export type Run = (cmd: string, args: string[], o?: { env?: Record<string, string>; line?: (text: string) => void; timeout?: number; signal?: AbortSignal; /** what it is told on stdin */ send?: string }) => Promise<{ code: number | null; out: string; err: string }>
+export type Run = (cmd: string, args: string[], o?: { env?: Record<string, string>; line?: (text: string) => void; timeout?: number; signal?: AbortSignal; /** what it is told on stdin */ send?: string; /** and what once it says `at` on a line */ later?: { at: string; text: () => Promise<string> } }) => Promise<{ code: number | null; out: string; err: string }>
 /** Why it can't run here, in one word: `missing` nothing that runs containers, `off` it does not run, `denied` this account may not
  *  use it, `kind` it can't hold a house, `failed` something else, in `words`. */
 export type Trouble = { why: 'missing' | 'off' | 'denied' | 'kind' | 'failed'; words: string; /** the last lines that were said, for a person who wants to look */ log?: string }
 export type Step = 'look' | 'parts' | 'start' | 'folders' | 'runtime' | 'bodies' | 'engine' | 'open' | 'ready'
-export type Kept = { key: string; port: number; /** other computers can reach it */ shared: boolean; /** where paired computers reach its boards */ boardPort: number; /** without Docker: on the system itself (system.ts) or in a Linux of the app's own (linux.ts), and from what */ way?: 'system' | 'linux'; hash?: string }
+export type Kept = { key: string; port: number; /** other computers can reach it */ shared: boolean; /** where paired computers reach its boards */ boardPort: number; /** without Docker: on the system itself (system.ts) or in a Linux of the app's own (linux.ts), and from what */ way?: 'system' | 'linux'; hash?: string; /** no house of its own, but a place of this one */ joined?: string }
 export type HereState = { step: Step | null; trouble: Trouble | null; line: string; running: boolean }
 
 export const NAME = 'evoflock', VOLUME = 'evoflock-house', LABEL = 'com.evoflock.house'

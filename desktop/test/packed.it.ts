@@ -179,7 +179,7 @@ test('"On this computer" makes a house here and opens it, or says what is missin
 })
 
 // HOUSE=linux: on a Mac, in a Linux of the app's own. It makes ~/.evoflock, so only on a machine for tests.
-test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !== 'linux' && 'HOUSE=linux on a Mac for tests', timeout: 50 * 60_000 }, async () => {
+test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !== 'linux' && 'HOUSE=linux on a Mac for tests', timeout: 80 * 60_000 }, async () => {
   const at = join(homedir(), '.evoflock')
   assert.ok(!existsSync(at), 'a house is here already')
   const bin = () => join(at, readdirSync(at).find((n) => n.startsWith('lima-'))!, 'bin', 'limactl')
@@ -243,11 +243,25 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
       const mounts = lima('shell', '--workdir', '/', 'house', 'cat', '/proc/mounts').split('\n')
       console.log(mounts.filter((l) => /virtiofs|9p|sshfs/.test(l)).join('\n'))
       assert.deepEqual(mounts.filter((l) => /^(virtiofs|9p|fuse\.sshfs)$/.test(l.split(' ')[2] ?? '')), [], 'no folder of the Mac is in it')
+
+      // the same Mac as a place of a house: a second small Linux joins it, as it would join one on another computer
+      await main.evaluate(() => (window as unknown as { wrenApp: { addComputer(): Promise<void> } }).wrenApp.addComputer())
+      const own = await page('#join'), from = Date.now()
+      type Desk = { desk: { call(what: string): Promise<{ ok: boolean; error?: string }> } }
+      const placed = await own.evaluate(() => (window as unknown as Desk).desk.call('placeHere'))
+      if (!placed.ok) console.error((await own.evaluate(() => (window as unknown as Desk).desk.call('state')) as { value?: { place?: { trouble?: { log?: string } } } }).value?.place?.trouble?.log)
+      assert.ok(placed.ok, placed.error)
+      console.log(`a place of the house after ${Math.round((Date.now() - from) / 1000)} s`)
+      const { here: home, place } = JSON.parse(readFileSync(join(data, 'houses.json'), 'utf8'))
+      assert.deepEqual([home.shared, place.way, place.joined.endsWith(`:${home.port}`)], [true, 'linux', true])
+      const there = await until('the house sees it', async () => (await api('GET', '/api/environments').catch(() => null))?.body.environments?.find((e: { here: boolean; status: string }) => !e.here && e.status === 'online'), 120)
+      assert.equal(there.kind, 'linux-vm')
+      assert.equal(lima('list', '--format', '{{.Name}} {{.Status}}').split('\n').sort().join(), 'house Running,place Running')
     })
   } catch (err) {
     try { console.error(lima('shell', '--workdir', '/', 'house', 'sudo', 'journalctl', '--no-pager', '-n', '80')) } catch { /* it is not there */ }
     throw err
-  } finally { try { lima('delete', '--force', 'house') } catch { /* it is not there */ } }
+  } finally { for (const n of ['place', 'house']) try { lima('delete', '--force', n) } catch { /* it is not there */ } }
 })
 
 // HOUSE=system: without Docker. Installs it on this very machine for real, so only on one for tests, and with a polkit that says yes.

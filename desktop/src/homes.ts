@@ -1,6 +1,7 @@
 // The houses this app set up itself: the one on this computer and those it put on others, with the keys by which it comes in.
 import { spawn } from 'node:child_process'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { cpus, networkInterfaces, release, totalmem } from 'node:os'
 import { dirname } from 'node:path'
 import { hashKey, Here, newKey, type HereOptions, type Kept, type Run } from './here.ts'
@@ -8,22 +9,22 @@ import { fitsLinux, InLinux } from './linux.ts'
 import { fitsSystem, OnSystem } from './system.ts'
 import { nameOf, Other, thereFrom, type OtherStep, type There, type Trust, type Wish } from './other.ts'
 
-type File = { here: Kept | null; /** by origin */ keys: Record<string, string>; /** the keys of other computers, by address */ prints: Record<string, string> }
+type File = { here: Kept | null; /** the small Linux here whose agents belong to a house elsewhere */ place: Kept | null; /** by origin */ keys: Record<string, string>; /** the keys of other computers, by address */ prints: Record<string, string> }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const words = (v: unknown) => (isObj(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string')) : {})
 const port = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) < 65_536
 
 /** `houses.json` beside the app's settings. Only this account of the computer can read it, as the logins of a browser. */
 export class HouseFile {
-  private value: File = { here: null, keys: {}, prints: {} }
+  private value: File = { here: null, place: null, keys: {}, prints: {} }
   private readonly path: string
   constructor(path: string) {
     this.path = path
     try {
       const v: unknown = JSON.parse(readFileSync(path, 'utf8'))
       if (isObj(v)) {
-        const h = v.here
-        this.value = { keys: words(v.keys), prints: words(v.prints), here: isObj(h) && typeof h.key === 'string' && port(h.port) && port(h.boardPort) ? { key: h.key, port: h.port, boardPort: h.boardPort, shared: h.shared === true, ...(h.way === 'system' || h.way === 'linux' ? { way: h.way } : {}), ...(typeof h.hash === 'string' ? { hash: h.hash } : {}) } : null }
+        const kept = (h: unknown): Kept | null => (isObj(h) && typeof h.key === 'string' && port(h.port) && port(h.boardPort) ? { key: h.key, port: h.port, boardPort: h.boardPort, shared: h.shared === true, ...(h.way === 'system' || h.way === 'linux' ? { way: h.way } : {}), ...(typeof h.hash === 'string' ? { hash: h.hash } : {}), ...(typeof h.joined === 'string' ? { joined: h.joined } : {}) } : null)
+        this.value = { keys: words(v.keys), prints: words(v.prints), here: kept(v.here), place: kept(v.place) }
       }
     } catch { /* none was set up yet */ }
   }
@@ -39,12 +40,15 @@ export class HouseFile {
 
 export const run: Run = (cmd, args, o = {}) => new Promise((resolve) => {
   let out = '', err = '', done = false
-  const p = spawn(cmd, args, { env: o.env ?? process.env, stdio: [o.send === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true, ...(o.signal ? { signal: o.signal } : {}), ...(o.timeout ? { timeout: o.timeout } : {}) })
+  const p = spawn(cmd, args, { env: o.env ?? process.env, stdio: [o.send === undefined && !o.later ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true, ...(o.signal ? { signal: o.signal } : {}), ...(o.timeout ? { timeout: o.timeout } : {}) })
   const end = (code: number | null) => { if (!done) { done = true; resolve({ code, out, err }) } }
-  const hear = (keep: (t: string) => void) => { let rest = ''; return (b: Buffer) => { const t = b.toString('utf8'); keep(t); if (!o.line) return; const l = (rest + t).split(/\r?\n/); rest = l.pop()!; l.forEach(o.line) } }
+  const hear = (keep: (t: string) => void) => { let rest = ''; return (b: Buffer) => { const t = b.toString('utf8'); keep(t); if (!o.line && !later) return; const l = (rest + t).split(/\r?\n/); rest = l.pop()!; l.forEach((x) => { o.line?.(x); told(x) }) } }
+  let later = o.later
+  const told = (x: string) => { if (x.trim() !== later?.at) return; const { text } = later; later = undefined; text().then((w) => p.stdin?.end(w), (e: Error) => { err += e.message; p.stdin?.end() }) }
   // one that ended already does not listen any more; its exit code tells
   p.stdin?.on('error', () => {})
-  if (o.send !== undefined) p.stdin?.end(o.send)
+  if (o.later) p.stdin?.write(o.send ?? '')
+  else if (o.send !== undefined) p.stdin?.end(o.send)
   p.stdout!.on('data', hear((t) => { out = (out + t).slice(-1_000_000) }))
   p.stderr!.on('data', hear((t) => { err = (err + t).slice(-200_000) }))
   p.on('error', (e) => { err += e.message; end(null) })
@@ -56,6 +60,20 @@ export function addressHere(by: string | undefined, all: ReturnType<typeof netwo
   const v4 = by?.replace(/^::ffff:/, '')
   if (v4 && /^\d+(\.\d+){3}$/.test(v4) && !v4.startsWith('127.')) return v4
   return Object.values(all).flat().find((a) => a && a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.'))?.address ?? null
+}
+
+/** The address of this computer by which it reaches the house, and so the one by which the house can reach it. */
+export function addressTo(origin: string): Promise<string> {
+  const u = new URL(origin)
+  return new Promise((resolve, reject) => {
+    const s = connect({ host: u.hostname.replace(/^\[|\]$/g, ''), port: Number(u.port) || (u.protocol === 'https:' ? 443 : 80), timeout: 10_000 })
+    const no = () => { s.destroy(); reject(new Error('The house does not answer. Is it on, and in the same network?')) }
+    s.once('connect', () => {
+      const a = s.localAddress!.replace(/^::ffff:/, '')
+      s.destroy()
+      resolve(a.includes(':') ? `[${a.replace(/%.*/, '')}]` : a)
+    }).once('error', no).once('timeout', no)
+  })
 }
 
 export type OtherState = { working: boolean; mode: Wish['mode'] | null; name: string; step: OtherStep | 'share' | 'open' | 'done' | null; line: string; error: string; log: string; /** the person is asked whether this is the right computer */ ask: { at: string; print: string } | null }
@@ -79,6 +97,8 @@ export class Homes {
   private readonly docker: Here
   private readonly system: OnSystem
   private readonly linux: InLinux
+  /** the small Linux whose agents belong to the house that is open, wherever that is */
+  readonly place: InLinux
   /** how a first house here is made; a house that is there keeps its way */
   private first: Way = without() ?? 'docker'
   other: OtherState = NOTHING
@@ -90,7 +110,9 @@ export class Homes {
     const kept = { get: () => this.file.now.here, set: (here: Kept) => this.file.set({ here }) }
     this.docker = new Here({ ...p, run, platform: process.platform, env: process.env, kept })
     this.system = new OnSystem({ ...p, run, kept })
-    this.linux = new InLinux({ ...p, run, kept, env: process.env, arch: process.arch, cpus: cpus().length, memory: totalmem(), fetch })
+    const mac = { ...p, run, env: process.env, arch: process.arch, cpus: cpus().length, memory: totalmem(), fetch }
+    this.linux = new InLinux({ ...mac, kept })
+    this.place = new InLinux({ ...mac, as: 'place', kept: { get: () => this.file.now.place, set: (place: Kept) => this.file.set({ place }) } })
   }
   get way(): Way { return this.file.now.here ? this.file.now.here.way ?? 'docker' : this.first }
   get here(): Here | OnSystem | InLinux { return this[this.way] }
@@ -129,22 +151,37 @@ export class Homes {
       throw new Error(`Evoflock was put on ${there.host}, but its page does not answer at ${origin}. A firewall there may be in the way.`)
     })
   }
+  /** The address of the house that is open as other computers know it. One on this computer is opened to them first. */
+  private async openFor(by: string | undefined, sharing: () => void): Promise<string> {
+    const origin = this.p.origin()
+    if (!origin) throw new Error('No house is open yet.')
+    const url = new URL(origin)
+    if (!/^(localhost|127\.|\[::1\])/.test(url.hostname)) return origin
+    const address = addressHere(by)
+    if (!address) throw new Error('This computer is in no network.')
+    if (this.isHere(origin) && !this.file.now.here!.shared) {
+      sharing()
+      if (!await this.here.share(true)) throw new Error(this.here.state.trouble?.words ?? 'The house on this computer could not be opened for the other one.')
+    }
+    url.hostname = address
+    return url.origin
+  }
+  /** Whether agents of a house elsewhere can live on this computer in a small Linux of the app's own. */
+  get canPlace(): boolean { return without() === 'linux' }
+  /** Makes this computer a place of the house that is open: its agents live here in a small Linux, and the house stays where it is. */
+  async placeHere(name: string): Promise<void> {
+    if (!this.canPlace) throw new Error('This computer can’t do that yet. It needs a Mac with macOS 13 or later and 8 GB of memory.')
+    if (this.place.working) throw new Error('It is being set up already.')
+    const observatory = await this.openFor(undefined, () => {}), url = await addressTo(observatory)
+    if (!await this.place.up({ observatory, url, name, code: () => this.p.code() })) throw new Error(this.place.state.trouble?.words ?? 'That did not work.')
+  }
+  /** Starts it again or brings it up to date, when there is one. */
+  async placeUp(): Promise<void> { if (this.file.now.place?.hash) await this.place.up() }
+
   /** Adds another computer to the house that is open: creatures can live on it. */
   join(j: Join): Promise<void> {
     return this.go(j, 'host-agent', async (o) => {
-      let origin = this.p.origin()
-      if (!origin) throw new Error('No house is open yet.')
-      const url = new URL(origin)
-      if (/^(localhost|127\.|\[::1\])/.test(url.hostname)) {
-        const address = addressHere(o.from)
-        if (!address) throw new Error('This computer is in no network.')
-        if (this.isHere(origin) && !this.file.now.here!.shared) {
-          this.tell({ step: 'share', line: '' })
-          if (!await this.here.share(true)) throw new Error(this.here.state.trouble?.words ?? 'The house on this computer could not be opened for the other one.')
-        }
-        url.hostname = address
-        origin = url.origin
-      }
+      const origin = await this.openFor(o.from, () => this.tell({ step: 'share', line: '' }))
       await o.install(this.p.source, { mode: 'host-agent', observatory: origin, code: () => this.p.code() }, this.told())
     })
   }
