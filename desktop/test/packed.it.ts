@@ -228,7 +228,7 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
           // not with execFileSync: the model answers from this very process
           const { promisify } = await import('node:util')
           const { execFile } = await import('node:child_process')
-          const look = `cat /etc/keeper-web.env | grep -v HASH; grep -rhoE '"baseUrl":"[^"]*"' /var/lib/keeper --include='*.json' | sort | uniq -c; getent ahosts host.lima.internal; runuser -u keeper-relay -- node -e 'fetch("http://host.lima.internal:${port}/v1/models").then(async (r) => console.log(r.status, (await r.text()).slice(0, 200)), (e) => console.log(e.message, e.cause))'; podman logs --tail 40 ${name}; journalctl --no-pager -n 20 -u keeper-relay`
+          const look = `cat /etc/keeper.env; grep baseUrl /etc/creature-models/models.json; getent ahosts host.lima.internal; runuser -u keeper-relay -- node -e 'fetch("http://host.lima.internal:${port}/v1/models").then(async (r) => console.log(r.status, (await r.text()).slice(0, 200)), (e) => console.log(e.message, e.cause))'; podman logs --tail 40 ${name}; journalctl --no-pager -n 20 -u keeper-relay`
           const r = await promisify(execFile)(bin(), ['--tty=false', 'shell', '--workdir', '/', 'house', 'sudo', 'sh', '-c', `(${look}) 2>&1`], { env: { ...process.env, LIMA_HOME: join(at, 'linux') } }).catch((e: Error) => ({ stdout: e.message }))
           console.error(r.stdout)
           throw err

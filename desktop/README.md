@@ -5,7 +5,7 @@ The whole of Evoflock as an app, for Windows, Mac and Linux. At its first start 
 - **On this computer.** The app sets everything up. On a Mac, on Debian, Ubuntu and systems made from them it needs nothing else; elsewhere it needs Docker, see [below](#on-this-computer).
 - **On another computer**, such as a Raspberry Pi or a server, that is always on. You type its address, your name and your
   password there, and the app puts Evoflock on it, see [below](#on-another-computer).
-- **They already live somewhere.** You type the address that you open in the browser, and watch and steer them from here. Nothing is
+- **I already have agents somewhere.** You type the address that you open in the browser, and watch and steer them from here. Nothing is
   installed on this computer, and it needs no Docker.
 
 Then it shows that observatory in a window of its own. The agents don't stop when the window is closed.
