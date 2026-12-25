@@ -26,6 +26,7 @@ import type { Proof } from './jobs.ts'
 import { isWork, TESTS, type Task, type Test } from './trial-tasks.ts'
 import { readIndex } from './version-list.ts'
 import { mixInto } from './versions.ts'
+import { gradeMark } from './steady.ts'
 import { makeBench, NoMoney, type BenchHost } from './work-bench.ts'
 
 /** Tests that compare creatures, training, a check-up, and breeding towards a goal. Whoever takes a test is not woken for
@@ -41,7 +42,7 @@ type State = 'planned' | 'running' | 'done' | 'stopped' | 'failed'
 export type Cell = { points: number; give: number; /** how many answers were right; older ones do not have it */ right?: number; scores: Score; said: (string | null)[]; /** why each got its points, for the person */ why?: (string | null)[]; /** against the last time that the same one took it with the same model */ change?: Change & { was: number; at: number } }
 type Named = { id: string; name: string }
 /** `key`: by it the same one is found again in another run. */
-type Taker = { name: string | null; key: string; parents: Parent[]; generation: number }
+type Taker = { name: string | null; key: string; parents: Parent[]; generation: number; /** the genes and the model that took it, as a mark: see gradeMark in steady.ts. Older ones have none */ mark?: string }
 type Lesson = { id: string; text: string; round: number; /** so many more tasks were right in that round than before it */ up: number; off?: true }
 /** `with`: the habits that it had when it was tried, as ids; without it nobody knows any more. */
 type Tried = Cell & { with?: string[] }
@@ -225,7 +226,7 @@ export function makeTrials(file: string, o: TrialHost) {
     const s = await o.side(v), { creature, lifeId, version } = s.parent
     return { name: s.name, key: creature === null ? `g ${(v as { genome: string }).genome}` : `c ${creature} ${lifeId} ${version ?? 'now'}`, parents: [s.parent], generation: s.generation, genes: s.genes, of: creature === null ? [] : [creature], side: s }
   }
-  const taker = ({ name, key, parents, generation }: Mind): Taker => ({ name, key, parents, generation })
+  const taker = ({ name, key, parents, generation, genes }: Mind, m?: ModelEntry): Taker => ({ name, key, parents, generation, ...(m ? { mark: gradeMark(genes, `${m.provider}/${m.modelId}`) } : {}) })
   const parentsOf = (r: Of<'breed'>): Parent[] => [...new Map(r.who.flatMap((w) => w.parents).map((p) => [JSON.stringify([p.creature, p.lifeId, p.version, p.creature === null ? p.name : 0]), p])).values()]
   const generationOf = (r: Of<'breed'>, k: Kid) => (k.round === 0 ? r.who[k.n]!.generation : Math.max(...r.who.map((w) => w.generation)) + k.round)
   function child(id: unknown, n: unknown): { r: Of<'breed'>; kid: Kid } {
@@ -492,7 +493,7 @@ export function makeTrials(file: string, o: TrialHost) {
     const found = new Map<string, Benched>()
     for (const r of all()) if (r.kind === 'bench' && r.state === 'done' && !found.has(r.bench.id)) {
       const i = r.who.findIndex((x) => x.key === key), g = i < 0 ? null : graded(r), a = g?.who[i]!.all
-      if (g && a) found.set(r.bench.id, { id: r.bench.id, name: r.bench.name, seed: r.seed, times: a.times, right: a.right, sometimes: a.sometimes, of: a.of, points: a.points, give: a.give, steady: a.steady, bare: g.bare?.all?.points ?? null, word: g.who[i]!.change?.word ?? null, model: r.with, at: r.at })
+      if (g && a) found.set(r.bench.id, { id: r.bench.id, name: r.bench.name, seed: r.seed, times: a.times, right: a.right, sometimes: a.sometimes, of: a.of, points: a.points, give: a.give, steady: a.steady, bare: g.bare?.all?.points ?? null, word: g.who[i]!.change?.word ?? null, model: r.with, ...(r.who[i]!.mark ? { mark: r.who[i]!.mark } : {}), at: r.at })
     }
     return [...found.values()]
   }
@@ -673,7 +674,7 @@ export function makeTrials(file: string, o: TrialHost) {
         const who: Mind[] = []
         for (const v of c.who) who.push(await whom(v))
         if (new Set(who.map((w) => w.key)).size < who.length) throw new Refused(400, 'who names the same one twice')
-        return answer(who.flatMap((w) => taking(m, judge, w.genes, tests, 1)), () => begin({ ...base(who.flatMap((w) => w.of)), kind, tests: named(tests), who: who.map(taker), cells: who.map(() => tests.map(() => null)) }, who.map((w) => w.genes), doTest))
+        return answer(who.flatMap((w) => taking(m, judge, w.genes, tests, 1)), () => begin({ ...base(who.flatMap((w) => w.of)), kind, tests: named(tests), who: who.map((w) => taker(w, m)), cells: who.map(() => tests.map(() => null)) }, who.map((w) => w.genes), doTest))
       }
       case 'train': {
         const t = test(c.test)
@@ -716,7 +717,7 @@ export function makeTrials(file: string, o: TrialHost) {
         for (const v of c.who) who.push(await whom(v))
         if (new Set(who.map((w) => w.key)).size < who.length) throw new Refused(400, 'who names the same one twice')
         const row = () => tests.map(() => Array.from({ length: times }, () => null))
-        return answer([...who.flatMap((w) => taking(m, m, w.genes, tests, times)), ...(bare ? taking(m, m, {}, tests, times) : [])], () => begin({ ...base(who.flatMap((w) => w.of)), kind, bench: { id: b.id, name: b.name }, seed, times, parts: named(tests), with: clean(`${m.provider}/${m.modelId}`, 80).replace(/\s+/g, ' ') || m.id, who: who.map(taker), bare: bare ? row() : null, cells: who.map(row) }, who.map((w) => w.genes), doBench))
+        return answer([...who.flatMap((w) => taking(m, m, w.genes, tests, times)), ...(bare ? taking(m, m, {}, tests, times) : [])], () => begin({ ...base(who.flatMap((w) => w.of)), kind, bench: { id: b.id, name: b.name }, seed, times, parts: named(tests), with: clean(`${m.provider}/${m.modelId}`, 80).replace(/\s+/g, ' ') || m.id, who: who.map((w) => taker(w, m)), bare: bare ? row() : null, cells: who.map(row) }, who.map((w) => w.genes), doBench))
       }
       case 'write': { const wish = text(c.wish, 'wish'); return answer([helping(m, 1, bytesOf(writing(wish)), WRITE)], () => begin({ ...base([]), kind, wish, test: null }, [], doWrite)) }
       default: {

@@ -43,8 +43,11 @@ test('a benchmark: new tasks from a seed, taken three times by each and by the m
   assert.equal(alone.length, 120); assert.ok(alone.every((s: string) => !s.includes('Sings low') && !s.includes('tide')))
   assert.deepEqual((await w.ok({ do: 'trial-list' })).trial!.runs![0], { id: r.id, kind: 'bench', at: r.at, state: 'done', title: 'Wren, Moss: Core', points: 100, spent: r.spent, step: r.step })
   // the file says what the number rests on
+  // each grade keeps the mark of what took it: the genes and the model. Two with other genes have other marks
+  assert.match(r.who[0].mark, /^[0-9a-f]{4}-[0-9a-f]{4}$/)
+  assert.notEqual(r.who[0].mark, r.who[1].mark); assert.equal(r.who[0].mark.slice(5), r.who[1].mark.slice(5))
   const file = (await w.ok({ do: 'genes-give' })).genome!
-  assert.deepEqual(file.benchmarks, [{ id: 'core-1', name: 'Core', seed: SEED, times: 3, right: 40, sometimes: 0, of: 40, points: 100, give: wren.all.give, steady: 100, bare: 9, word: 'better', model: 'openrouter/z/plain', at: r.at }])
+  assert.deepEqual(file.benchmarks, [{ id: 'core-1', name: 'Core', seed: SEED, times: 3, right: 40, sometimes: 0, of: 40, points: 100, give: wren.all.give, steady: 100, bare: 9, word: 'better', model: 'openrouter/z/plain', mark: r.who[0].mark, at: r.at }])
   assert.ok(file.signed)
   // it comes back in with them
   assert.equal((await w.s.handle({ do: 'genome-add', genome: file })).ok, true)

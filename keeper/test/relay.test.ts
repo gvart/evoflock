@@ -499,3 +499,14 @@ test('each thing the relay says of itself is known where a wake\'s end is told',
   const all = ([['away', 502], ['strange', 502], ['token', 401], ['other', 403], ['open', 429], ['plan', 503]] as [keyof typeof SAYS, number][]).map(why)
   assert.ok(all.every((x) => x !== null) && new Set(all).size === Object.keys(SAYS).length, String(all))
 })
+
+test('a model that is to answer with little chance: every call says so, whatever it said itself', async (t) => {
+  const w = await world(t, (_q, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}') }, { calm: true })
+  await w.call({ body: JSON.stringify({ model: 'a:8b', messages: [], temperature: 1.3, seed: 99, top_p: 0.9 }) })
+  await w.call()
+  assert.deepEqual(w.got.map((g) => { const b = JSON.parse(g.body); return [b.temperature, b.seed, b.top_p] }), [[0, 7, 0.9], [0, 7, undefined]])
+  // one that is not: as it was
+  w.model('a')
+  await w.call({ body: JSON.stringify({ model: 'a:8b', messages: [], temperature: 1.3 }) })
+  assert.deepEqual([JSON.parse(w.got[2]!.body).temperature, 'seed' in JSON.parse(w.got[2]!.body)], [1.3, false])
+})

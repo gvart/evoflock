@@ -75,10 +75,12 @@ input[type=checkbox]:checked::before { left: auto; right: 3px; background: var(-
     </section>
     <section aria-labelledby="h-doors" class="wide" id="doors-part">
       <h2 id="h-doors">What agents may use on this computer</h2>
-      <p class="small" id="doors-why">Nothing, until you open it here. A folder you open can be read by the agents you then choose in your house. Hidden files in it stay closed, and what an agent deletes or writes over goes to the bin.</p>
+      <p class="small" id="doors-why">Nothing, until you open it here. What you open can be used by the agents you then choose in your house. Hidden files in it stay closed, and what an agent deletes or writes over goes to the bin.</p>
       <p class="small bad" id="doors-trouble" role="status"></p>
       <ul class="doors" id="doors"></ul>
       <div class="set"><span><b>Open a folder</b><span class="small">Better a folder for this work than one with private papers: an agent that reads a page or a file with bad advice in it may pass on what it can read.</span></span><button class="btn" id="door-open">Choose a folder</button></div>
+      <label class="set"><span><b>A browser window of their own</b><span class="small" id="browser-why">A separate window that agents can open pages in, read them and fill in forms. It is not your browser: it knows none of your logins, forgets everything when it is closed, and opens nothing on this computer or in your home network.</span></span><input type="checkbox" id="browser"></label>
+      <div class="set" id="browser-row" hidden><span class="small" id="browser-said" role="status"></span><button class="text-btn" id="browser-who">Who may use it</button><button class="text-btn" id="browser-show">Show the window</button></div>
       <div id="used-part" hidden><h3 class="small" id="h-used">Lately</h3><ul class="used" id="used" aria-labelledby="h-used"></ul></div>
     </section>
     <section aria-labelledby="h-new">

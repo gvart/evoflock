@@ -20,6 +20,13 @@ test('one that lives freely has only its model fixed, and one that is kept whole
   // what no setting fixes is said all the same
   assert.equal(s.open.length, 3)
   assert.match(s.open[0]!, /model can answer the same question in other words/)
+  // its home can be kept too only when its whole mind is, on call; then other files are said to stay
+  assert.deepEqual([s.home, steady(free, 5).home, steady({ ...kept, lock: { ...kept.lock!, home: true } }, 5).home], [false, null, true])
+  assert.match(s.open[1]!, /^Files in its home/)
+  const withHome = steady({ ...kept, lock: { ...kept.lock!, home: true } }, 5)
+  assert.match(withHome.open[1]!, /outside its home folder/)
+  assert.match(withHome.parts[1]!.line, /the same files in its home folder/)
+  assert.notEqual(withHome.mark, s.mark)
   // every part that is not fixed says what would fix it, and where
   for (const p of steady(free, 5).parts) assert.equal(p.fixed, p.fix === undefined, p.key)
 })
@@ -130,4 +137,13 @@ test('the page is told how steady its creature is', async () => {
     w.reply.next = { ok: false, error: 'helper down' } as any
     assert.equal((await ask()).mark, null)
   } finally { await w.close() }
+})
+
+test('a model asked with little chance: the mark and the lines say so, and nothing promises the same answer', () => {
+  const plain: Facts = { who: ['I am Alba.'], lock: null, onCall: false, model: { via: 'relay', name: 'Qwen 3', model: 'qwen3:8b', deep: null }, reach: { internet: false, commands: false } }
+  const a = steady(plain, 5), b = steady({ ...plain, model: { ...plain.model!, calm: true } }, 5)
+  assert.notEqual(a.mark, b.mark)
+  assert.match(b.parts[2]!.line, /as little chance as its server takes/)
+  assert.match(b.open[0]!, /likely, not certain/)
+  assert.doesNotMatch(a.open[0]!, /little chance/)
 })

@@ -19,7 +19,7 @@ function laptop(change: boolean) {
   const doors = new Doors(join(home, 'app', 'doors.json')), d = doors.open(HOUSE, open, change, 1)
   const trash = async (p: string) => { renameSync(p, join(bin, basename(p))) }
   const use = async (tool: string, inputs: object = {}, origin: string | null = HOUSE) => {
-    const a = await useDoor(doors, origin, { id: 'x', door: d.id, tool, inputs }, trash, () => 2)
+    const a = await useDoor(doors, origin, { id: 'x', door: d.id, tool, inputs }, { trash }, () => 2)
     assert.doesNotMatch(JSON.stringify(a), /SECRET/)
     assert.doesNotMatch(a.ok ? '' : a.error, new RegExp(home.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')), 'the full path stays on this computer')
     return a
