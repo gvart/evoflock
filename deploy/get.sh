@@ -205,7 +205,10 @@ in_docker() {
   fetch
   image=$NAME-house:script-$(date +%Y%m%d%H%M%S)
   echo "Putting the parts together"
-  d build --load --target house -f "$work/deploy/container/Observatory.Containerfile" -t "$image" "$work" || stop "The parts could not be fetched or put together. Is this computer online, and is there room on its disk? It needs about 5 GB."
+  # without Docker's newer builder, which Colima does not bring, the older one does it
+  local newer=--load
+  d buildx version >/dev/null 2>&1 || { newer=''; export DOCKER_BUILDKIT=0; }
+  d build $newer --target house -f "$work/deploy/container/Observatory.Containerfile" -t "$image" "$work" || stop "The parts could not be fetched or put together. Is this computer online, and is there room on its disk? It needs about 5 GB."
   if [[ -n $password ]]; then
     hash=$(printf '%s' "$password" | d run --rm -i --network none --entrypoint node "$image" --input-type=module -e "$HASH" /opt/keeper/src/web.ts)
     password=''

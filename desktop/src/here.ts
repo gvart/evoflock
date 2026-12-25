@@ -57,6 +57,9 @@ export function troubleFrom(err: string, platform: NodeJS.Platform): Trouble {
   if (/permission denied/i.test(err)) return { why: 'denied', words: platform === 'linux' ? 'Your account may not use Docker yet. Run “sudo usermod -aG docker $USER” in a terminal, then log out and in again.' : 'Docker refuses this account.', log: err }
   return { why: 'off', words: 'Docker is here, but it is not running.', log: err }
 }
+const buildTrouble = (err: string): string => /no space left/i.test(err) ? 'The disk is full. The house needs about 5 GB.'
+  : /no such host|name resolution|resolve host|i\/o timeout|network is unreachable|EAI_AGAIN|connection (refused|reset)|TLS handshake/i.test(err) ? 'The parts could not be fetched. Is this computer on the internet?'
+    : 'Docker could not put the parts together. What it said is below.'
 /** What `docker info` says of itself: null when a house can live there. */
 export function unfit(info: { OSType?: string; MemTotal?: number; SecurityOptions?: string[] }): Trouble | null {
   if (info.OSType && info.OSType !== 'linux') return { why: 'kind', words: 'Docker is set to Windows containers. Press its picture in the bar and choose “Switch to Linux containers”.' }
@@ -116,11 +119,11 @@ export class Here {
   private wait(ms: number) { return (this.o.wait ?? ((t) => new Promise((r) => setTimeout(r, t))))(ms) }
   get origin(): string | null { const k = this.o.kept.get(); return k && `http://127.0.0.1:${k.port}` }
 
-  private docker(args: string[], o: { line?: (t: string) => void; timeout?: number } = {}) {
+  private docker(args: string[], { env: more, ...o }: { line?: (t: string) => void; timeout?: number; env?: Record<string, string> } = {}) {
     const bin = findDocker(this.o.platform, this.o.env, this.o.exists)
     if (!bin) return Promise.resolve({ code: null, out: '', err: 'missing' })
     // beside it are the helpers it needs, such as the one that keeps its logins
-    const env = { ...this.o.env, PATH: [dirname(bin), ...places(this.o.platform, this.o.env)].join(delimiter) } as Record<string, string>
+    const env = { ...this.o.env, ...more, PATH: [dirname(bin), ...places(this.o.platform, this.o.env)].join(delimiter) } as Record<string, string>
     return this.o.run(bin, args, { env, timeout: MINUTE, ...o, ...(this.ending ? { signal: this.ending.signal } : {}) })
   }
   /** Whether a house can live here now. */
@@ -138,12 +141,15 @@ export class Here {
     const there = this.o.exists ?? existsSync
     const app = (name: string) => [`/Applications/${name}.app`, `${this.o.env.HOME}/Applications/${name}.app`].some(there)
     if (this.o.platform === 'darwin') {
-      const name = ['OrbStack', 'Docker', 'Rancher Desktop'].find(app)
+      const used = (await this.docker(['context', 'show'], { timeout: 30_000 })).out.trim()
+      const profile = /^colima(?:-([\w.-]+))?$/.exec(used)
+      // Colima that is in use comes before a Docker Desktop that is only installed
+      const name = profile ? undefined : ['OrbStack', 'Docker', 'Rancher Desktop'].find(app)
       if (name) await this.o.run('/usr/bin/open', ['-g', '-a', name], { timeout: MINUTE })
       else {
         const colima = places('darwin', this.o.env).map((d) => join(d, 'colima')).find(there)
         if (!colima) return { why: 'off', words: 'Docker does not answer. Start the program that you use for it, then press Try again.' }
-        await this.o.run(colima, ['start'], { timeout: 5 * MINUTE, env: { ...this.o.env, PATH: places('darwin', this.o.env).join(delimiter) } as Record<string, string> })
+        await this.o.run(colima, ['start', ...(profile?.[1] ? [profile[1]] : [])], { timeout: 5 * MINUTE, env: { ...this.o.env, PATH: places('darwin', this.o.env).join(delimiter) } as Record<string, string> })
       }
     } else if (this.o.platform === 'win32') await this.docker(['desktop', 'start', '--detach'], { timeout: MINUTE })
     else return { why: 'off', words: 'Docker is here, but it is not running. Run “sudo systemctl start docker” in a terminal, then press Try again.' }
@@ -205,8 +211,10 @@ export class Here {
         this.say({ step: 'parts', line: '' })
         if ((await this.docker(['image', 'inspect', '--format', 'ok', image])).code !== 0) {
           // the one that lives here goes on meanwhile
-          const b = await this.docker(['build', '--load', '--progress=plain', '--target', 'house', '-f', join(this.o.source, 'deploy', 'container', 'Observatory.Containerfile'), '-t', image, this.o.source], { line, timeout: 60 * MINUTE })
-          if (b.code !== 0) return fail({ why: 'failed', words: /no space left/i.test(b.err) ? 'The disk is full. The house needs about 5 GB.' : 'The parts could not be fetched or put together. Is this computer on the internet?' })
+          // Docker's newer builder is a part of its own, which Colima does not bring and a removed Docker Desktop leaves broken
+          const newer = (await this.docker(['buildx', 'version'], { timeout: 30_000 })).code === 0
+          const b = await this.docker(['build', ...(newer ? ['--load', '--progress=plain'] : []), '--target', 'house', '-f', join(this.o.source, 'deploy', 'container', 'Observatory.Containerfile'), '-t', image, this.o.source], { line, timeout: 60 * MINUTE, ...(newer ? {} : { env: { DOCKER_BUILDKIT: '0' } }) })
+          if (b.code !== 0) return fail({ why: 'failed', words: buildTrouble(b.err) })
         }
         this.say({ step: 'start', line: '' })
         const v = await this.docker(['volume', 'inspect', '--format', 'ok', OLD.volume])
