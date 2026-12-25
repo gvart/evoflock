@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix: { what: [plain, full] }
+      matrix: { what: [apt, full] }
     steps:
       - uses: actions/checkout@v7
       - env:
@@ -26,8 +26,11 @@ jobs:
             printf '%s\n%s\n' "$h" "$h" | L shell --workdir / p sudo bash -c 's=/var/tmp/s; mkdir -m 755 $s; tar -xf /tmp/s.tar --no-same-owner -C $s; exec bash $s/deploy/house/in-linux.sh $s house 8443' 2>&1 | tail -5
             L shell --workdir / p sudo podman run -d --name c --init docker.io/library/debian:13-slim sleep infinity || true
           fi
-          date; time L stop p || true; date; L list || true
-          L edit p --set '.portForwards = [{"guestPort":8080,"hostPort":8480,"hostIP":"0.0.0.0"},{"guestIP":"0.0.0.0","guestIPMustBeZero":false,"proto":"any","ignore":true}]' || true
-          L stop --force p || true
-          time L start p 2>&1 | tail -3
-          L shell --workdir / p sudo journalctl -b -1 --no-pager -o short-precise | tail -90 | cut -c1-200
+          if [[ $WHAT == apt ]]; then L shell --workdir / p sudo sh -c 'apt-get update -q >/dev/null; DEBIAN_FRONTEND=noninteractive apt-get install -y -q podman nftables rsync git sqlite3 dbus-user-session uidmap' | tail -2; fi
+          L stop p 2>&1 | tail -1
+          (time L start --timeout 3m p 2>&1 | cut -c1-200 | tail -12) &
+          sleep 100
+          S() { ssh -F ~/.p/p/ssh.config -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=20 lima-p "$@"; }
+          S 'date; systemctl list-jobs --no-pager; systemctl is-system-running; systemctl --failed --no-pager; systemctl status cloud-final cloud-config cloud-init-main --no-pager -n 5; cat /run/lima-ssh-ready; cat /mnt/lima-cidata/meta-data; ps axf | tail -60 | cut -c1-150' || true
+          S 'sudo journalctl -b 0 --no-pager | grep -iE "cycle|cloud|lima|time-sync|timed out|fail|deleted" | cut -c1-220 | head -80; sudo tail -30 /var/log/cloud-init-output.log' || true
+          wait
