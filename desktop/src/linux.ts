@@ -105,7 +105,7 @@ export class InLinux {
       this.say({ trouble: this.ending?.signal.aborted ? null : { why, words, ...(last.length ? { log: last.join('\n') } : {}) }, step: null, line: '', running: false })
       return false
     }
-    let stage = ''
+    let stage = '', halfway = false
     const house = this.name === 'house'
     try {
       this.say({ step: 'look', trouble: null, line: '' })
@@ -133,8 +133,10 @@ export class InLinux {
           if (c.code !== 0) { await this.lima(['delete', '--force', this.name]); return fail(/no space left/i.test(c.err) ? 'The disk is full. It needs about 5 GB.' : 'The small Linux could not be made.') }
           this.o.kept.set(kept)
         } else if (is !== 'Stopped') await this.lima(['stop', '--force', this.name], { timeout: 2 * MINUTE })
-        const s = await this.lima(['start', this.name], { line, timeout: 20 * MINUTE })
-        if (s.code !== 0) return fail('The small Linux does not start.')
+        // one with a house in it is there within a minute; the first start takes longer
+        const s = await this.lima(['start', ...(kept.hash ? ['--timeout', '4m'] : []), this.name], { line, timeout: 20 * MINUTE })
+        // one from 0.5.0 on a Mac that is offline starts, but too late for Lima, which then opens no port. What this app brings mends it
+        if (s.code !== 0) { halfway = !!kept.hash && kept.hash !== hash && await this.status() === 'Running'; if (!halfway) return fail('The small Linux does not start.') }
         is = 'Running'
       }
       if (kept.hash !== hash || joining) {
@@ -154,6 +156,10 @@ export class InLinux {
         if (r.code !== 0) return fail(/^REFUSED: (.+)$/m.exec(`${r.out}\n${r.err}`)?.[1] ?? 'The installation did not come to its end. Press Try again: it goes on from what is there.')
         kept = { ...kept, hash, ...(joining ? { joined: joining.observatory } : {}) }
         this.o.kept.set(kept)
+        if (halfway) {
+          await this.lima(['stop', this.name], { timeout: 3 * MINUTE })
+          if ((await this.lima(['start', '--timeout', '4m', this.name], { line, timeout: 10 * MINUTE })).code !== 0) return fail('The small Linux does not start.')
+        }
       }
       this.say({ step: 'open', line: '' })
       for (let i = 0; i < 80; i++) {

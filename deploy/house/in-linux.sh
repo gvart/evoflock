@@ -9,6 +9,9 @@ stage=$1 what=$2
 export EVOFLOCK_PLACE=linux-vm APP_AROUND_HOST=host.lima.internal
 # nothing is connected to its serial line, and a login that waits there would be started again every ten seconds
 systemctl mask --now --quiet serial-getty@ttyS0.service || true
+# its clock is the Mac's from the first moment. Waiting for a time server would hold up its start for five minutes on a Mac that
+# is offline, and Lima gives up before that
+systemctl mask --now --quiet systemd-time-wait-sync.service || true
 case $what in
   # where paired computers reach the boards
   house) APP_BOARD_PORT=$3 bash "$stage/deploy/from-app.sh" "$stage" observatory local ;;
