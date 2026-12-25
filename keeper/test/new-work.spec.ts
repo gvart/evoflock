@@ -69,6 +69,8 @@ test('everything is in one list: by project, by agent or by state, and each lead
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Work/ })).toContainText('1 new')
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Inbox/ })).toHaveText('Inbox, 3 waiting')
   await page.goto(page.url().replace(/#.*/, '#/work'))
+  // while one page goes and the other comes, both are there
+  await expect(page.locator('#page > .body')).toHaveCount(1)
   await expect(box(page, 'Single jobs').locator('.wkr')).toHaveCount(4)
   await expect(row(page, 'Review the data model')).toContainText('Your answer')
   await expect(row(page, 'Compare three hotels')).toContainText('Look at the result')
