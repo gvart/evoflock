@@ -175,7 +175,7 @@ jobs:
     name: Mac without Docker
     if: ${{ !inputs.tag }}
     runs-on: macos-15-intel
-    timeout-minutes: 75
+    timeout-minutes: 95
     defaults:
       run:
         shell: bash

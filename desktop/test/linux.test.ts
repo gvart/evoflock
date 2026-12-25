@@ -9,11 +9,11 @@ import { fitsLinux, InLinux, LIMA, limaUrl, limaYaml } from '../src/linux.ts'
 
 const GB = 1024 ** 3
 /** A Mac with a pretended Lima, whose Linux is `is`. */
-function world(o: { kept?: Kept; sha?: string; create?: number; install?: number } = {}) {
+function world(o: { kept?: Kept; sha?: string; create?: number; install?: number; as?: 'place'; /** it starts, but does not say so, until what is in it was brought up to date */ mute?: boolean } = {}) {
   const source = mkdtempSync(join(tmpdir(), 'linux-')), home = mkdtempSync(join(tmpdir(), 'home-'))
   for (const p of ['deploy', 'engine', 'keeper']) { mkdirSync(join(source, p)); writeFileSync(join(source, p, 'a'), p) }
-  const is = { linux: null as string | null, up: false, install: o.install ?? 0, fetched: 0 }
-  const calls: string[][] = [], sent: string[] = [], yamls: string[] = []
+  const is = { linux: null as string | null, up: false, install: o.install ?? 0, fetched: 0, mended: false }
+  const calls: string[][] = [], sent: string[] = [], yamls: string[] = [], name = o.as ?? 'house'
   let kept: Kept | null = o.kept ?? null
   const ok = (out = '') => ({ code: 0, out, err: '' }), no = (code = 1) => ({ code, out: '', err: 'no' })
   const run: Run = async (cmd, a, x = {}) => {
@@ -24,17 +24,19 @@ function world(o: { kept?: Kept; sha?: string; create?: number; install?: number
     }
     assert.equal(x.env?.LIMA_HOME, join(home, '.evoflock', 'linux'))
     const [verb] = a.slice(1)
-    if (verb === 'list') return ok(is.linux ? `house ${is.linux}\n` : '')
+    if (verb === 'list') return ok(is.linux ? `house Broken\nplace Broken\n`.replace(`${name} Broken`, `${name} ${is.linux}`) : '')
     calls.push(a.slice(1))
     if (verb === 'create') { yamls.push(readFileSync(a.at(-1)!, 'utf8')); if (o.create) return no(o.create); is.linux = 'Stopped' }
+    if (verb === 'start' && o.mute && kept?.hash && !is.mended) { is.linux = 'Running'; return no() }
     if (verb === 'start') { is.linux = 'Running'; is.up = kept?.hash !== undefined }
     if (verb === 'stop') { is.linux = 'Stopped'; is.up = false }
-    if (verb === 'shell') { sent.push(x.send!); if (is.install) return no(is.install); is.up = true }
+    if (a.includes('is-active')) return is.up ? ok('active') : no(3)
+    if (verb === 'shell') { sent.push(x.send ?? await x.later?.text() ?? ''); if (is.install) return no(is.install); is.up = true; is.mended = sent.length > 1 }
     return ok()
   }
   const file = Buffer.from('lima')
   const l = new InLinux({
-    run, source, home, env: {}, arch: 'arm64', cpus: 10, memory: 16 * GB, sha256: o.sha ?? createHash('sha256').update(file).digest('hex'),
+    ...(o.as ? { as: o.as } : {}), run, source, home, env: {}, arch: 'arm64', cpus: 10, memory: 16 * GB, sha256: o.sha ?? createHash('sha256').update(file).digest('hex'),
     fetch: async () => { is.fetched++; return new Response(file) }, freePort: async (n) => n + 1,
     kept: { get: () => kept, set: (k) => { kept = k } }, changed: () => {}, answers: async () => is.up, wait: async () => {},
   })
@@ -108,4 +110,36 @@ test('it is opened to other computers, and closed again', async () => {
   assert.deepEqual(w.verbs(), ['stop', 'edit', 'start'])
   assert.equal(await w.l.share(false), true)
   assert.equal(w.kept()!.shared, false)
+})
+
+test('a place joins a house elsewhere in a Linux of its own, is brought up to date without it, and can go to another house', async () => {
+  const w = world({ as: 'place' }), to = (n: number) => ({ observatory: `http://192.168.1.${n}:8080`, url: '192.168.1.5', name: 'My Mac', code: async () => `CODE-${n}` })
+  const install = () => w.calls.filter((c) => c.includes('sudo')).at(-1)!
+  assert.equal(await w.l.up(), false)
+  assert.deepEqual([w.verbs(), w.kept()], [[], null], 'without a house nothing is made')
+  assert.equal(await w.l.up(to(2)), true)
+  assert.deepEqual(install().slice(-4), ['join', 'http://192.168.1.2:8080', 'https://192.168.1.5:8445', 'My Mac'])
+  assert.equal(w.sent[0], 'CODE-2\n')
+  assert.deepEqual(JSON.parse(w.yamls[0]!).portForwards.map((f: { guestPort?: number; hostPort?: number }) => [f.guestPort, f.hostPort]), [[8444, 8445], [undefined, undefined]], 'only its agent can be reached')
+  assert.deepEqual([w.kept()!.joined, w.kept()!.port], ['http://192.168.1.2:8080', 8445])
+  await assert.rejects(w.l.share(false))
+  w.verbs()
+  assert.equal(await w.l.up(), true)
+  assert.ok(!w.calls.some((c) => c.includes('sudo')))
+  writeFileSync(join(w.source, 'keeper', 'a'), 'newer')
+  assert.equal(await w.l.up(), true)
+  assert.equal(install().at(-1), 'update')
+  assert.equal(await w.l.up(to(3)), true)
+  assert.deepEqual([install().at(-3), w.kept()!.joined], ['http://192.168.1.3:8080', 'http://192.168.1.3:8080'])
+})
+
+test('a Linux from 0.5.0, which does not come up again after a stop, is mended by a newer app', async () => {
+  const w = world({ mute: true })
+  assert.equal(await w.l.up(), true)
+  await w.l.stop(); w.verbs()
+  assert.equal(await w.l.up(), false, 'the same app has nothing to mend it with')
+  await w.l.stop(); w.verbs()
+  writeFileSync(join(w.source, 'keeper', 'a'), 'newer')
+  assert.equal(await w.l.up(), true)
+  assert.deepEqual(w.verbs(), ['start', 'copy', 'shell', 'stop', 'start'])
 })

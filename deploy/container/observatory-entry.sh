@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
 # Starts the observatory's four processes; when any one stops, the container stops and compose restarts it.
-# With "relay" it is the container of the relay: that one process, alone in its group.
+# With "relay" it is the container of the relay: that one process, alone in its group. With "agent" its creatures belong to a
+# house elsewhere, and "pair <house> <address of this one> <name>" joins that, with the code on stdin.
 set -euo pipefail
 if [[ ${1:-} == relay ]]; then
   install -d -m 0700 -o keeper-relay -g keeper-relay /var/lib/keeper-relay
   umask 0077
   exec setpriv --reuid=keeper-relay --regid=keeper-relay --clear-groups --no-new-privs env -i PATH="$PATH" RELAY_HOST="$RELAY_HOST" RELAY_PORT="$RELAY_PORT" node /opt/keeper/src/main-relay.ts
 fi
-[[ -n ${WEB_PASSWORD_HASH:-} ]] || { echo "WEB_PASSWORD_HASH is not set (see compose.yaml)" >&2; exit 1; }
+agent=''; case ${1:-} in agent|pair) agent=1 ;; esac
+[[ -n $agent || -n ${WEB_PASSWORD_HASH:-} ]] || { echo "WEB_PASSWORD_HASH is not set (see compose.yaml)" >&2; exit 1; }
 # a file of the system's, and a zone to node, which tells every time here
 if [[ -z ${TZ:-} || ! -f /usr/share/zoneinfo/$TZ ]] || ! node -e 'new Intl.DateTimeFormat("en", { timeZone: process.argv[1] })' -- "$TZ" 2>/dev/null; then
   echo "TZ in observatory.env is \"${TZ:-}\", which is no time zone: every time shown is UTC, and creatures are born with it" >&2
   unset TZ
+fi
+if [[ ${1:-} == pair ]]; then
+  exec runuser -u keeper -- node /opt/keeper/src/main-agent.ts pair --observatory "$2" --url "$3" --name "$4"
 fi
 nft -f /opt/keeper/deploy/firewall.nft
 # the file of a whole house that waits to be unpacked, if there is one, before anything opens what is here
@@ -38,6 +43,10 @@ keeper() { runuser -u keeper -- "$@"; }
 # in the keeper's group, as its unit has it: the others use its socket and read what it writes through that group
 setpriv --regid=keeper --keep-groups node /opt/keeper/src/main-helper.ts &
 keeper node /opt/keeper/src/main-recorder.ts &
-keeper node /opt/keeper/src/main-board.ts &
-keeper node /opt/keeper/src/main-web.ts &
+if [[ -n $agent ]]; then
+  keeper node /opt/keeper/src/main-agent.ts &
+else
+  keeper node /opt/keeper/src/main-board.ts &
+  keeper node /opt/keeper/src/main-web.ts &
+fi
 wait -n

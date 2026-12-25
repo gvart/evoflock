@@ -5,9 +5,9 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fingerprint, freePort, hashKey, newKey, PARTS, type HereOptions, type HereState, type Kept, type Run, type Trouble } from './here.ts'
+import { AGENT, fingerprint, freePort, hashKey, newKey, PARTS, type HereOptions, type HereState, type Kept, type Run, type Trouble, type As, type Joining } from './here.ts'
 
-const MINUTE = 60_000, GB = 1024 ** 3, NAME = 'house'
+const MINUTE = 60_000, GB = 1024 ** 3, BOARDS = 8443
 export const LIMA = {
   version: '2.3.1',
   sha256: {
@@ -21,7 +21,7 @@ export const fitsLinux = (platform: NodeJS.Platform, arch: string, release: stri
   platform === 'darwin' && arch in LIMA.sha256 && Number.parseInt(release) >= 22 && memory >= 7.5 * GB
 
 /** Its settings, in YAML's JSON. Only the two ports of the house lead out of it, and no folder of the Mac leads in. */
-export function limaYaml(k: Pick<Kept, 'port' | 'boardPort' | 'shared'>, pc: { cpus: number; memory: number }): string {
+export function limaYaml(k: Forwarded, pc: { cpus: number; memory: number }): string {
   return JSON.stringify({
     // the image alone: template:debian-13 also brings the Mac's home folder in, which an empty list here does not undo
     base: 'template:_images/debian-13', vmType: 'vz', cpus: Math.max(2, Math.min(4, Math.floor(pc.cpus / 2))),
@@ -30,33 +30,38 @@ export function limaYaml(k: Pick<Kept, 'port' | 'boardPort' | 'shared'>, pc: { c
     containerd: { system: false, user: false }, ssh: { loadDotSSHPubKeys: false, forwardAgent: false }, portForwards: forwards(k),
   }, null, 2)
 }
-export const forwards = (k: Pick<Kept, 'port' | 'boardPort' | 'shared'>) => [
-  { guestPort: 8080, hostPort: k.port, hostIP: k.shared ? '0.0.0.0' : '127.0.0.1' },
-  ...(k.shared ? [{ guestPort: k.boardPort, hostPort: k.boardPort, hostIP: '0.0.0.0' }] : []),
+type Forwarded = Pick<Kept, 'port' | 'boardPort' | 'shared' | 'joined'>
+export const forwards = (k: Forwarded) => [
+  // a place of another house has no page: that house comes to its agent, over TLS and known by its certificate
+  { guestPort: k.joined ? AGENT : 8080, hostPort: k.port, hostIP: k.shared ? '0.0.0.0' : '127.0.0.1' },
+  ...(k.shared && !k.joined ? [{ guestPort: k.boardPort, hostPort: k.boardPort, hostIP: '0.0.0.0' }] : []),
   { guestIP: '0.0.0.0', guestIPMustBeZero: false, proto: 'any', ignore: true },
 ]
 
 export type LinuxOptions = Pick<HereOptions, 'source' | 'kept' | 'changed' | 'answers' | 'wait'> & {
   run: Run; env: Record<string, string | undefined>; arch: string; home: string; cpus: number; memory: number
   fetch: typeof fetch; freePort?: typeof freePort; sha256?: string
+  as?: As
 }
 
 export class InLinux {
   state: HereState = { step: null, trouble: null, line: '', running: false }
   private readonly o: LinuxOptions
   private readonly dir: string
+  private readonly name: As
   private busy: Promise<boolean> | null = null
   private ending: AbortController | null = null
-  constructor(o: LinuxOptions) { this.o = o; this.dir = join(o.home, '.evoflock') }
+  constructor(o: LinuxOptions) { this.o = o; this.dir = join(o.home, '.evoflock'); this.name = o.as ?? 'house' }
   private say(s: Partial<HereState>): void { this.state = { ...this.state, ...s }; this.o.changed() }
   private wait(ms: number) { return (this.o.wait ?? ((t) => new Promise((r) => setTimeout(r, t))))(ms) }
   get origin(): string | null { const k = this.o.kept.get(); return k && `http://127.0.0.1:${k.port}` }
   get working(): boolean { return this.busy !== null }
-  up(): Promise<boolean> { return (this.busy ??= this.work().finally(() => { this.busy = null; this.ending = null })) }
+  /** `join` is needed for a place that is new, or that goes to another house. */
+  up(join?: Joining): Promise<boolean> { return (this.busy ??= this.work(join).finally(() => { this.busy = null; this.ending = null })) }
   cancel(): void { this.ending?.abort() }
 
   private get bin(): string { return join(this.dir, `lima-${LIMA.version}`, 'bin', 'limactl') }
-  private lima(args: string[], o: { line?: (t: string) => void; timeout?: number; send?: string } = {}) {
+  private lima(args: string[], o: Omit<NonNullable<Parameters<Run>[2]>, 'env' | 'signal'> = {}) {
     const env = { ...this.o.env, LIMA_HOME: join(this.dir, 'linux') } as Record<string, string>
     return this.o.run(this.bin, ['--tty=false', ...args], { env, timeout: MINUTE, ...o, ...(this.ending ? { signal: this.ending.signal } : {}) })
   }
@@ -64,7 +69,7 @@ export class InLinux {
   private async status(): Promise<string | null> {
     if (!existsSync(this.bin)) return null
     const r = await this.lima(['list', '--format', '{{.Name}} {{.Status}}'])
-    return /^house (\S+)$/m.exec(r.out)?.[1] ?? null
+    return new RegExp(`^${this.name} (\\S+)$`, 'm').exec(r.out)?.[1] ?? null
   }
 
   /** Fetches Lima once. Only the very file that is named here is ever run. */
@@ -92,7 +97,7 @@ export class InLinux {
     } finally { rmSync(at, { recursive: true, force: true }) }
   }
 
-  private async work(): Promise<boolean> {
+  private async work(joining?: Joining): Promise<boolean> {
     this.ending = new AbortController()
     const last: string[] = []
     const line = (t: string) => { const x = t.trim(); if (!x) return; last.push(x); if (last.length > 40) last.shift(); this.say({ line: (/msg="((?:[^"\\]|\\.)*)"/.exec(x)?.[1] ?? x).replace(/^== /, '').slice(0, 200) }) }
@@ -100,7 +105,8 @@ export class InLinux {
       this.say({ trouble: this.ending?.signal.aborted ? null : { why, words, ...(last.length ? { log: last.join('\n') } : {}) }, step: null, line: '', running: false })
       return false
     }
-    let stage = ''
+    let stage = '', halfway = false
+    const house = this.name === 'house'
     try {
       this.say({ step: 'look', trouble: null, line: '' })
       let kept = this.o.kept.get()
@@ -109,68 +115,80 @@ export class InLinux {
       if (kept && !existsSync(this.dir)) kept = null
       try { this.say({ step: 'parts' }); await this.fetchLima() } catch (err) { if (last.length === 0) last.push((err as Error).message); return fail('The small Linux could not be fetched. Is this Mac on the internet?') }
       let is = await this.status()
-      if (!is && kept?.hash) return fail('The Linux with the house in it is gone from ~/.evoflock. Nothing new was made in its place.')
+      if (!is && kept?.hash && !joining) return fail(`The Linux with ${house ? 'the house' : 'your agents'} in it is gone from ~/.evoflock. Nothing new was made in its place.`)
+      if (!is && kept && joining) kept = null
+      if (!house && !kept && !joining) return fail('This computer belongs to no house yet.')
       if (!kept) {
         const free = this.o.freePort ?? freePort
         // not in houses.json before the house is there: what broke off half way may still become one with Docker
-        kept = { key: newKey(), port: await free(8480), boardPort: await free(8443), shared: false, way: 'linux' }
+        kept = house ? { key: newKey(), port: await free(8480), boardPort: await free(8443), shared: false, way: 'linux' }
+          : { key: '', port: await free(AGENT), boardPort: BOARDS, shared: true, way: 'linux', joined: joining!.observatory }
       }
       if (is !== 'Running') {
         this.say({ step: 'folders', line: '' })
         if (!is) {
           stage = mkdtempSync(join(tmpdir(), 'evoflock-'))
-          writeFileSync(join(stage, 'house.yaml'), limaYaml(kept, this.o))
-          const c = await this.lima(['create', '--name', NAME, join(stage, 'house.yaml')], { line, timeout: 30 * MINUTE })
-          if (c.code !== 0) { await this.lima(['delete', '--force', NAME]); return fail(/no space left/i.test(c.err) ? 'The disk is full. The house needs about 5 GB.' : 'The small Linux could not be made.') }
+          writeFileSync(join(stage, 'linux.yaml'), limaYaml(kept, this.o))
+          const c = await this.lima(['create', '--name', this.name, join(stage, 'linux.yaml')], { line, timeout: 30 * MINUTE })
+          if (c.code !== 0) { await this.lima(['delete', '--force', this.name]); return fail(/no space left/i.test(c.err) ? 'The disk is full. It needs about 5 GB.' : 'The small Linux could not be made.') }
           this.o.kept.set(kept)
-        } else if (is !== 'Stopped') await this.lima(['stop', '--force', NAME], { timeout: 2 * MINUTE })
-        const s = await this.lima(['start', NAME], { line, timeout: 20 * MINUTE })
-        if (s.code !== 0) return fail('The small Linux does not start.')
+        } else if (is !== 'Stopped') await this.lima(['stop', '--force', this.name], { timeout: 2 * MINUTE })
+        // one with a house in it is there within a minute; the first start takes longer
+        const s = await this.lima(['start', ...(kept.hash ? ['--timeout', '4m'] : []), this.name], { line, timeout: 20 * MINUTE })
+        // one from 0.5.0 starts, but a part of it never does (creatures-firewall.service), and Lima then opens no port. What this app brings mends it
+        if (s.code !== 0) { halfway = !!kept.hash && kept.hash !== hash && await this.status() === 'Running'; if (!halfway) return fail('The small Linux does not start.') }
         is = 'Running'
       }
-      if (kept.hash !== hash) {
+      if (kept.hash !== hash || joining) {
         this.say({ step: 'start', line: '' })
         stage ||= mkdtempSync(join(tmpdir(), 'evoflock-'))
         const tar = join(stage, 'evoflock.tar')
         // without the Mac's own notes on files, which would come out as files beside them
         const t = await this.o.run('/usr/bin/tar', ['-cf', tar, '--exclude', 'node_modules', '--exclude', 'test-results', '-C', this.o.source, ...PARTS], { env: { ...this.o.env, COPYFILE_DISABLE: '1' } as Record<string, string>, timeout: 5 * MINUTE })
         if (t.code !== 0) { line(t.err); return fail('The parts could not be laid out.') }
-        const c = await this.lima(['copy', tar, `${NAME}:/tmp/evoflock.tar`], { line, timeout: 10 * MINUTE })
+        const c = await this.lima(['copy', tar, `${this.name}:/tmp/evoflock.tar`], { line, timeout: 10 * MINUTE })
         if (c.code !== 0) return fail('The parts could not be brought into the small Linux.')
-        const all = 'set -e; s=/var/tmp/evoflock-stage; rm -rf $s; mkdir -m 755 $s; tar -xf /tmp/evoflock.tar --no-same-owner -C $s; rm /tmp/evoflock.tar; exec bash $s/deploy/house/in-linux.sh $s "$1"'
+        const all = 'set -e; s=/var/tmp/evoflock-stage; rm -rf $s; mkdir -m 755 $s; tar -xf /tmp/evoflock.tar --no-same-owner -C $s; rm /tmp/evoflock.tar; exec bash $s/deploy/house/in-linux.sh $s "$@"'
         // the password is one that nobody knows: the person may choose their own in the first setup
-        const r = await this.lima(['shell', '--workdir', '/', NAME, 'sudo', 'bash', '-c', all, 'sh', String(kept.boardPort)], { line, timeout: 60 * MINUTE, send: `${hashKey(newKey())}\n${hashKey(kept.key)}\n` })
+        const args = house ? ['house', String(kept.boardPort)] : joining ? ['join', new URL(joining.observatory).origin, `https://${joining.url}:${kept.port}`, joining.name] : ['update']
+        const say = house ? { send: `${hashKey(newKey())}\n${hashKey(kept.key)}\n` } : joining ? { later: { at: '== code', text: async () => `${await joining.code()}\n` } } : {}
+        const r = await this.lima(['shell', '--workdir', '/', this.name, 'sudo', 'bash', '-c', all, 'sh', ...args], { line, timeout: 60 * MINUTE, ...say })
         if (r.code !== 0) return fail(/^REFUSED: (.+)$/m.exec(`${r.out}\n${r.err}`)?.[1] ?? 'The installation did not come to its end. Press Try again: it goes on from what is there.')
-        kept = { ...kept, hash }
+        kept = { ...kept, hash, ...(joining ? { joined: joining.observatory } : {}) }
         this.o.kept.set(kept)
+        if (halfway) {
+          await this.lima(['stop', this.name], { timeout: 3 * MINUTE })
+          if ((await this.lima(['start', '--timeout', '4m', this.name], { line, timeout: 10 * MINUTE })).code !== 0) return fail('The small Linux does not start.')
+        }
       }
       this.say({ step: 'open', line: '' })
       for (let i = 0; i < 80; i++) {
         if (this.ending.signal.aborted) return fail('')
-        if (await this.o.answers(`http://127.0.0.1:${kept.port}`)) { this.say({ step: 'ready', line: '', running: true }); return true }
+        if (house ? await this.o.answers(`http://127.0.0.1:${kept.port}`) : (await this.lima(['shell', '--workdir', '/', this.name, 'systemctl', 'is-active', 'keeper-agent'])).code === 0) { this.say({ step: 'ready', line: '', running: true }); return true }
         await this.wait(1500)
       }
-      return fail('It was installed, but its page does not answer.')
+      return fail(house ? 'It was installed, but its page does not answer.' : 'It was installed, but it does not start.')
     } catch (err) { return fail((err as Error).message) } finally { if (stage) rmSync(stage, { recursive: true, force: true }) }
   }
   async stop(): Promise<void> {
-    const r = await this.lima(['stop', NAME], { timeout: 3 * MINUTE })
-    if (r.code !== 0) throw new Error('The house could not be stopped.')
+    const r = await this.lima(['stop', this.name], { timeout: 3 * MINUTE })
+    if (r.code !== 0) throw new Error('It could not be stopped.')
     this.say({ step: null, running: false })
   }
   /** Whether other computers of the network can reach it. Its Linux is started again for that. */
   async share(shared: boolean): Promise<boolean> {
     const k = this.o.kept.get()
-    if (!k) throw new Error('There is no house on this computer.')
+    if (!k || k.joined) throw new Error('There is no house on this computer.')
     if (k.shared === shared) return this.up()
     const change = async (to: Kept) => {
-      if (await this.status() === 'Running') await this.lima(['stop', NAME], { timeout: 3 * MINUTE })
-      const r = await this.lima(['edit', NAME, '--set', `.portForwards = ${JSON.stringify(forwards(to))}`])
+      if (await this.status() === 'Running') await this.lima(['stop', this.name], { timeout: 3 * MINUTE })
+      const r = await this.lima(['edit', this.name, '--set', `.portForwards = ${JSON.stringify(forwards(to))}`])
       if (r.code === 0) this.o.kept.set(to)
       return r.code === 0
     }
     const ok = await change({ ...k, shared }) && await this.up()
-    if (!ok) { await change(k); void this.up() }
+    // what is tried next forgets it
+    if (!ok) { console.error('the house was not opened for others:', this.state.trouble?.words, this.state.trouble?.log); await change(k); void this.up() }
     return ok
   }
 }

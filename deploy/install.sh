@@ -54,7 +54,7 @@ fi
 if (( agent )); then
   # from-app.sh gives it at the end, when it is needed: it is good for ten minutes only
   [[ -n $code || -n ${CODE_FD:-} ]] || { read -rsp "Pairing code (Settings > Computers): " code; echo; }
-  [[ -n $agent_url ]] || agent_url="https://$(hostname -I | awk '{print $1}'):8444"
+  [[ -n $agent_url ]] || agent_url=${APP_AGENT_URL:-"https://$(hostname -I | awk '{print $1}'):8444"}
 fi
 stage=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 [[ -f "$stage/engine.bundle" && -d "$stage/keeper/src" ]] || { echo "missing $stage/engine.bundle or $stage/keeper/src" >&2; exit 1; }
@@ -227,7 +227,7 @@ if (( agent )); then
   [[ -z ${CODE_FD:-} ]] || { say "code"; IFS= read -rp "Code from Settings, Computers in the other house: " code <&"$CODE_FD"; }
   # pair: the code goes on stdin (printf is a builtin), never on a command line
   printf '%s\n' "$code" | runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature \
-    node /opt/keeper/src/main-agent.ts pair --observatory "$observatory" --url "$agent_url" --name "$(hostname)"
+    node /opt/keeper/src/main-agent.ts pair --observatory "$observatory" --url "$agent_url" --name "${APP_AGENT_NAME:-$(hostname)}"
   unset code
 fi
 systemctl disable --now "${disable[@]}" 2>/dev/null || true

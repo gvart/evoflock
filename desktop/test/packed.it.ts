@@ -43,6 +43,22 @@ async function withApp(work: (a: Started) => Promise<void>): Promise<void> {
     app.kill()
   }
 }
+type Api = (method: string, path: string, body?: unknown) => Promise<{ status: number; body: Record<string, any> }>
+/** This computer becomes a place of the house on it, as it would of one elsewhere. */
+async function joins({ data, page }: Pick<Started, 'data' | 'page'>, main: Page, api: Api, kind: string): Promise<void> {
+  await main.evaluate(() => (window as unknown as { wrenApp: { addComputer(): Promise<void> } }).wrenApp.addComputer())
+  const own = await page('#join'), from = Date.now()
+  type Desk = { desk: { call(what: string): Promise<{ ok: boolean; error?: string }> } }
+  const placed = await own.evaluate(() => (window as unknown as Desk).desk.call('placeHere'))
+  if (!placed.ok) console.error((await own.evaluate(() => (window as unknown as Desk).desk.call('state')) as { value?: { place?: { trouble?: { log?: string } } } }).value?.place?.trouble?.log)
+  assert.ok(placed.ok, placed.error)
+  console.log(`a place of the house after ${Math.round((Date.now() - from) / 1000)} s`)
+  const { here, place } = JSON.parse(readFileSync(join(data, 'houses.json'), 'utf8'))
+  assert.deepEqual([here.shared, place.joined.endsWith(`:${here.port}`), typeof place.hash], [true, true, 'string'])
+  const quiet: Api = (...a) => api(...a).catch((e: Error) => ({ status: 0, body: { error: e.message } })) // its page is loaded again meanwhile
+  const there = await until('the house sees it', async () => (await quiet('GET', '/api/environments')).body.environments?.find((e: { here: boolean; status: string }) => !e.here && e.status === 'online'), 300)
+  assert.equal(there.kind, kind)
+}
 async function shot(p: Page, name: string) {
   if (!process.env.SHOTS) return
   mkdirSync(process.env.SHOTS, { recursive: true })
@@ -80,7 +96,7 @@ test('the packed app starts, finds the observatory, and shows who lives there', 
 })
 
 test('"On this computer" makes a house here and opens it, or says what is missing', { skip: process.env.HOUSE !== '1' && 'HOUSE=1 on a machine for tests', timeout: 25 * 60_000 }, async () => {
-  await withApp(async ({ page, ended }) => {
+  await withApp(async ({ data, page, ended }) => {
     const first = await page('connect.html')
     await first.click('#to-here')
     if (process.platform !== 'linux') {
@@ -171,15 +187,17 @@ test('"On this computer" makes a house here and opens it, or says what is missin
       await until('nobody waits', async () => (await file('GET', '')).arrived === null || undefined)
       await fetch(`${base}/api/c/${born.body.creatureId}/command`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: body({ do: 'wake-now' }) })
       await until('it thinks again', () => asked > 0 || undefined)
+
+      await joins({ data, page }, main, api, 'docker')
     } finally { open.close(); await model.close() }
   }).catch((err) => {
-    if (process.platform === 'linux') try { console.error(execFileSync('docker', ['logs', '--tail', '60', 'evoflock'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })) } catch { /* there is none */ }
+    if (process.platform === 'linux') for (const n of ['evoflock', 'evoflock-place']) try { console.error(execFileSync('docker', ['logs', '--tail', '60', n], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })) } catch { /* there is none */ }
     throw err
   })
 })
 
 // HOUSE=linux: on a Mac, in a Linux of the app's own. It makes ~/.evoflock, so only on a machine for tests.
-test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !== 'linux' && 'HOUSE=linux on a Mac for tests', timeout: 50 * 60_000 }, async () => {
+test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !== 'linux' && 'HOUSE=linux on a Mac for tests', timeout: 80 * 60_000 }, async () => {
   const at = join(homedir(), '.evoflock')
   assert.ok(!existsSync(at), 'a house is here already')
   const bin = () => join(at, readdirSync(at).find((n) => n.startsWith('lima-'))!, 'bin', 'limactl')
@@ -218,6 +236,7 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
         assert.equal((await api('POST', '/api/setup', { step: 'done', data: {} })).status, 200)
         asked = 0
         const born = await api('POST', '/api/creatures', { runtime: 'container', lifespanDays: null, mode: 'with', firstMessage: 'Hello.', model: added.body.id, limit: { kind: 'time', minutesPerDay: 60 } })
+        if (!born.body.ok) console.error(lima('shell', '--workdir', '/', 'house', 'sudo', 'sh', '-c', 'tail -n 40 /root/.npm/_logs/*debug-0.log | cut -c1-200'))
         assert.equal(born.body.ok, true, JSON.stringify(born.body))
         const name = `creature-${born.body.creatureId}`
         const inside = (...a: string[]) => { try { return lima('shell', '--workdir', '/', 'house', 'sudo', 'podman', ...a) } catch (err) { return `failed: ${(err as Error).message}` } }
@@ -243,11 +262,15 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
       const mounts = lima('shell', '--workdir', '/', 'house', 'cat', '/proc/mounts').split('\n')
       console.log(mounts.filter((l) => /virtiofs|9p|sshfs/.test(l)).join('\n'))
       assert.deepEqual(mounts.filter((l) => /^(virtiofs|9p|fuse\.sshfs)$/.test(l.split(' ')[2] ?? '')), [], 'no folder of the Mac is in it')
+
+      // the same Mac as a place of a house: a second small Linux joins it, as it would join one on another computer
+      await joins({ data, page }, main, api, 'linux-vm')
+      assert.equal(lima('list', '--format', '{{.Name}} {{.Status}}').split('\n').sort().join(), 'house Running,place Running')
     })
   } catch (err) {
     try { console.error(lima('shell', '--workdir', '/', 'house', 'sudo', 'journalctl', '--no-pager', '-n', '80')) } catch { /* it is not there */ }
     throw err
-  } finally { try { lima('delete', '--force', 'house') } catch { /* it is not there */ } }
+  } finally { for (const n of ['place', 'house']) try { lima('delete', '--force', n) } catch { /* it is not there */ } }
 })
 
 // HOUSE=system: without Docker. Installs it on this very machine for real, so only on one for tests, and with a polkit that says yes.
