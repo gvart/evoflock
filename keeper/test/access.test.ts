@@ -1,0 +1,221 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ACTIONS, decide, isAct, isThing, type Sourced } from '../src/access-rules.ts'
+import { accessGate, Barred } from '../src/access-gate.ts'
+import { BUILTIN, makeAccess } from '../src/access.ts'
+import { Board } from '../src/board.ts'
+import { startBoardServer } from '../src/board-server.ts'
+import { closedFor, mayNow, type Connection, type Store } from '../src/connection-store.ts'
+import { Refused } from '../src/minds.ts'
+import { makeRoles, TOOLS } from '../src/roles.ts'
+
+const DAY = 86_400_000
+const rule = (effect: 'allow' | 'ask' | 'deny', d: string[], on: string[], name = 'P'): Sourced => ({ effect, do: d, on, policy: name.toLowerCase(), name, n: 1 })
+const no = (status: number, say?: RegExp) => (err: unknown) => { assert.ok(err instanceof Refused, String(err)); assert.equal(err.status, status, err.message); if (say) assert.match(err.message, say); return true }
+
+/** Policies over creatures 1 to 4; 4 lives on its own. 2 and 3 are in the group g1. */
+function world(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'access-')), file = join(dir, 'access.json'), now = { t: 1_800_000_000_000 }
+  const lives = new Map<number, { life: number; alone: boolean } | null>([1, 2, 3, 4].map((id) => [id, { life: 1, alone: id === 4 }]))
+  let told = 0
+  const host = { now: () => now.t, ids: () => [...lives.keys()], life: (id: number) => lives.get(id) ?? null, groups: () => [{ id: 'g1', name: 'Researchers', members: [2, 3].filter((id) => lives.get(id)) }], changed: () => { told++ } }
+  let a = makeAccess(file, host)
+  const add = async (set: object) => (await a.handle({ do: 'access-policy-add', set })).id!
+  const give = (policy: string, to: object, on = true) => a.handle({ do: 'access-give', policy, to, give: on })
+  const did: string[] = []
+  const roles = makeRoles(join(dir, 'roles.db'), {
+    now: () => now.t, ids: () => [...lives.keys()], life: (id) => lives.get(id) ?? null, coming: () => null, paused: () => false,
+    run: async (c, id) => { did.push(`${c.do} ${id}`); return { ok: true } }, restart: async () => {}, rest: async () => {}, stop: async () => {}, versions: () => [], born: async () => ({ creature: 9, life: 1 }), secrets: () => [], note: () => {},
+    policy: { holds: (by) => a.holds(by), tool: (by, tool, target) => a.tool(by, tool, target), reaches: (by, target) => a.reaches(by, target) },
+  })
+  t.after(() => roles.close())
+  return { get a() { return a }, again: () => { a = makeAccess(file, host) }, file, now, lives, add, give, roles, did, told: () => told }
+}
+
+test('a never wins over ask first, ask first over a yes, and what no rule speaks of is not allowed', () => {
+  const rules = [rule('allow', ['board:*'], ['*'], 'Member'), rule('ask', ['board:found'], ['board:*'], 'Careful'), rule('deny', ['*'], ['board:7'], 'Closed')]
+  assert.deepEqual(decide(rules, 'board:post', ['board:3']), { effect: 'allow', by: { policy: 'member', name: 'Member', n: 1 } })
+  assert.equal(decide(rules, 'board:found', ['board:new']).by?.name, 'Careful')
+  assert.equal(decide(rules, 'board:post', ['board:7']).effect, 'deny')
+  assert.deepEqual(decide(rules, 'chat:write', ['room:1']), { effect: 'none' })
+  // an agent is also its groups
+  assert.equal(decide([rule('allow', ['agent:wake'], ['group:g1'])], 'agent:wake', ['agent:2', 'group:g1']).effect, 'allow')
+  assert.equal(decide([rule('allow', ['agent:wake'], ['group:g1'])], 'agent:wake', ['agent:4']).effect, 'none')
+})
+
+test('only acts and things that exist can be written into a rule', () => {
+  assert.deepEqual(['board:post', 'chat:*', '*', 'agent:wake'].map(isAct), [true, true, true, true])
+  assert.deepEqual(['board:delete', 'life:end', 'agent:password', 'access:give', 'board', ''].map(isAct), [false, false, false, false, false, false])
+  assert.deepEqual(['board:12', 'room:*', '*', 'group:g1a2b3c4d', 'house:1', 'board:../x'].map(isThing), [true, true, true, true, false, false])
+  // the acts for other agents are the tools of roles
+  assert.deepEqual([...ACTIONS.agent], [...TOOLS])
+})
+
+test('before anything is set up everybody has Member, and nothing is written', async (t) => {
+  const w = world(t)
+  const v = (await w.a.handle({ do: 'access-list' })).view!
+  assert.deepEqual(v.policies.map((p) => [p.id, p.builtin]), BUILTIN.map((p) => [p.id, true]))
+  assert.deepEqual(v.agents.map((x) => x.policies), [1, 2, 3, 4].map(() => [{ id: 'member', name: 'Member', group: 'everyone' }]))
+  assert.equal(w.a.may(2, 'board:post', ['board:3'])!.effect, 'allow')
+  assert.equal(w.a.may(2, 'connection:act', ['connection:c1'])!.effect, 'allow')
+  // one of a paired computer, whom nobody here knows, has what everyone has
+  assert.equal(w.a.may(1_000_002, 'chat:write', ['room:1'])!.effect, 'allow')
+  assert.equal(w.a.holds(2), null)
+  assert.equal(existsSync(w.file), false)
+})
+
+test('a policy of one\'s own: made, given to a group, changed, kept, and gone with what it gave', async (t) => {
+  const w = world(t)
+  const id = await w.add({ name: 'No money talk', about: 'Keeps them off one board.', rules: [{ effect: 'deny', do: ['board:*'], on: ['board:7'] }] })
+  await w.give(id, { group: 'g1' })
+  assert.equal(w.a.may(2, 'board:read', ['board:7'])!.effect, 'deny')
+  assert.deepEqual(w.a.may(3, 'board:post', ['board:7'])!.by, { policy: id, name: 'No money talk', n: 1, group: 'g1' })
+  assert.equal(w.a.may(1, 'board:read', ['board:7'])!.effect, 'allow')
+  await w.a.handle({ do: 'access-policy-change', id, set: { rules: [{ effect: 'ask', do: ['board:post'], on: ['board:7'] }] } })
+  w.again()
+  assert.equal(w.a.may(2, 'board:post', ['board:7'])!.effect, 'ask')
+  assert.equal((await w.a.handle({ do: 'access-list' })).view!.policies.find((p) => p.id === id)!.given.groups[0], 'g1')
+  await w.a.handle({ do: 'access-policy-remove', id })
+  assert.equal(w.a.may(2, 'board:post', ['board:7'])!.effect, 'allow')
+  assert.ok(w.told() >= 4)
+  await assert.rejects(w.add({ name: 'member', rules: [] }), no(409, /this name already/))
+  await assert.rejects(w.add({ name: 'X', rules: [{ effect: 'allow', do: ['life:end'], on: ['*'] }] }), no(400, /do must list acts/))
+  await assert.rejects(w.add({ name: 'X', rules: [{ effect: 'maybe', do: ['*'], on: ['*'] }] }), no(400, /allow, ask or deny/))
+  await assert.rejects(w.a.handle({ do: 'access-policy-change', id: 'admin', set: { rules: [] } }), no(409, /make a copy/))
+  await assert.rejects(w.give('member', { group: 'nope' }), no(404))
+})
+
+test('taking Member away from everyone closes boards, rooms and connections until something else allows them', async (t) => {
+  const w = world(t)
+  await w.give('member', { group: 'everyone' }, false)
+  assert.equal(w.a.may(2, 'board:read', ['board:3'])!.effect, 'none')
+  await w.give('member', { creature: 2 })
+  assert.equal(w.a.may(2, 'board:read', ['board:3'])!.effect, 'allow')
+  // given to a life: whoever lives there next does not have it
+  w.lives.set(2, { life: 2, alone: false })
+  assert.equal(w.a.may(2, 'board:read', ['board:3'])!.effect, 'none')
+})
+
+test('ask first: the person is asked once, a yes holds for a day, a no keeps it from asking again that day', async (t) => {
+  const w = world(t)
+  await w.give(await w.add({ name: 'Careful', rules: [{ effect: 'ask', do: ['board:found'], on: ['*'] }] }), { creature: 2 })
+  assert.equal(w.a.may(2, 'board:found', ['board:new'])!.effect, 'ask')
+  const ask = (await w.a.handle({ do: 'access-ask', creature: 2, act: 'board:found', thing: 'board:new', named: '' })).ask!
+  assert.equal((await w.a.handle({ do: 'access-ask', creature: 2, act: 'board:found', thing: 'board:new', named: '' })).ask!.id, ask.id)
+  assert.deepEqual(w.a.asks().map((x) => x.state), ['waiting'])
+  assert.equal(w.a.answer(ask.id, true, undefined).state, 'done')
+  assert.deepEqual(w.a.may(2, 'board:found', ['board:new'])!.effect, 'allow')
+  assert.deepEqual((await w.a.handle({ do: 'access-of', creature: 2 })).of!.yes, [{ act: 'board:found', thing: 'board:new' }])
+  assert.throws(() => w.a.answer(ask.id, false, undefined), no(409))
+  w.now.t += DAY + 1
+  assert.equal(w.a.may(2, 'board:found', ['board:new'])!.effect, 'ask')
+  const again = (await w.a.handle({ do: 'access-ask', creature: 2, act: 'board:found', thing: 'board:new', named: '' })).ask!
+  assert.equal(w.a.answer(again.id, false, 'not now').say, 'not now')
+  await assert.rejects(w.a.handle({ do: 'access-ask', creature: 2, act: 'board:found', thing: 'board:new', named: '' }), no(403, /said no/))
+})
+
+test('the gate of the board: lets through, refuses, and asks the person where a policy says ask first', async (t) => {
+  const w = world(t)
+  await w.give(await w.add({ name: 'Careful', rules: [{ effect: 'ask', do: ['board:found'], on: ['*'] }, { effect: 'deny', do: ['board:*'], on: ['board:7'] }] }), { creature: 2 })
+  let calls = 0
+  const gate = accessGate(async (c, creature) => { calls++; try { return { ok: true, access: await w.a.handle({ ...c, creature }) } } catch (err) { return { ok: false, status: (err as Refused).status, error: (err as Error).message } } }, () => w.now.t)
+  const g = await gate(2)
+  await g.need('board:post', 'board:3')
+  assert.deepEqual([g.sees('board:read', 'board:3'), g.sees('board:read', 'board:7')], [true, false])
+  await assert.rejects(g.need('board:post', 'board:7'), (err: unknown) => err instanceof Barred && err.status === 403 && /not allowed/.test(err.message))
+  await assert.rejects(g.need('board:found', 'board:new'), (err: unknown) => err instanceof Barred && /is asked/.test(err.message))
+  w.a.answer(w.a.asks()[0]!.id, true, undefined)
+  // what the helper said is used for a few seconds
+  await assert.rejects((await gate(2)).need('board:found', 'board:new'), Barred)
+  w.now.t += 4000
+  await (await gate(2)).need('board:found', 'board:new')
+  assert.equal(calls, 4)
+  // the helper is away: as it said last, and never without anything it said
+  const away = accessGate(async () => ({ ok: false, error: 'cannot reach the helper' }))
+  await assert.rejects(away(2), (err: unknown) => err instanceof Barred && err.status === 503)
+})
+
+test('an admin by policy alone: it has a role without one being made, bounded by what the policy says', async (t) => {
+  const w = world(t)
+  assert.equal((await w.roles.handle({ do: 'role-mine', by: 1 })).mine, null)
+  await w.give('admin', { creature: 1 })
+  const mine = (await w.roles.handle({ do: 'role-mine', by: 1 })).mine!
+  assert.deepEqual([mine.name, mine.over, mine.tools.pause, mine.tools.thoughts, mine.most], ['Admin', [2, 3, 4], 'alone', 'asks', { percent: 50, dollars: 5 }])
+  const act = async (tool: string, target: number, by = 1) => (await w.roles.handle({ do: 'role-act', by, act: { tool, target, why: 'a reason' } })).act!
+  assert.equal((await act('pause', 2)).state, 'done')
+  assert.deepEqual(w.did, ['pause 2'])
+  const asked = await act('thoughts', 3)
+  assert.deepEqual([asked.state, asked.role], ['waiting', { id: 'p1', name: 'Admin' }])
+  assert.equal((await w.roles.answer(asked.id, true, undefined)).act!.state, 'done')
+  // never itself, and nobody without the policy
+  await assert.rejects(act('pause', 1), no(403))
+  await assert.rejects(act('pause', 1, 2), no(404))
+  // a never of another policy counts over it
+  await w.give(await w.add({ name: 'Hands off Pip', rules: [{ effect: 'deny', do: ['agent:pause', 'agent:stop'], on: ['agent:3'] }] }), { creature: 1 })
+  await assert.rejects(act('pause', 3), no(403, /does not let you/))
+  assert.equal((await act('wake', 3)).state, 'done')
+  // taken away: it is nobody again, and what waited goes
+  await w.give('admin', { creature: 1 }, false)
+  assert.equal((await w.roles.handle({ do: 'role-mine', by: 1 })).mine, null)
+  await assert.rejects(act('wake', 2), no(404))
+})
+
+test('a policy for a group of agents reaches only them, and one that lives on its own cannot get it', async (t) => {
+  const w = world(t)
+  const mentor = await w.add({ name: 'Mentor', rules: [{ effect: 'allow', do: ['agent:how', 'agent:wake'], on: ['group:g1'] }, { effect: 'ask', do: ['agent:pause'], on: ['agent:3'] }], most: { percent: 10, dollars: 1 } })
+  await w.give(mentor, { creature: 2 })
+  const mine = (await w.roles.handle({ do: 'role-mine', by: 2 })).mine!
+  assert.deepEqual([mine.over, mine.tools], [[3], { how: 'alone', wake: 'alone', pause: 'asks' }])
+  await assert.rejects(w.roles.handle({ do: 'role-act', by: 2, act: { tool: 'wake', target: 1, why: 'x' } }), no(403, /look after nobody/))
+  await assert.rejects(w.give(mentor, { creature: 4 }), no(409, /on its own/))
+  assert.deepEqual((await w.a.handle({ do: 'access-check', creature: 2, act: 'agent:pause', thing: 'agent:3' })).decision, { effect: 'ask', by: { policy: mentor, name: 'Mentor', n: 2 } })
+  assert.equal((await w.a.handle({ do: 'access-check', creature: 2, act: 'agent:wake', thing: 'agent:1' })).decision!.effect, 'none')
+})
+
+test('connections: a policy can close one, or make what changes something wait for a yes, and never gives more', async (t) => {
+  const w = world(t)
+  const c = (may: 'look' | 'alone'): Connection => ({ id: 'c1', name: 'Mail', kind: 'x', guide: '', values: {}, may, given: [{ creature: 2, life: 1 }, { creature: 3, life: 1 }] })
+  const store = (): Store => ({ v: 1, kinds: [], connections: [], free: [{ creature: 2, life: 1 }, { creature: 3, life: 1 }], access: w.a.forRelay() })
+  assert.deepEqual([mayNow(store(), c('alone'), 2), closedFor(store(), c('alone'), 2)], ['alone', false])
+  await w.give(await w.add({ name: 'Mail with a yes', rules: [{ effect: 'ask', do: ['connection:act'], on: ['connection:c1'] }] }), { creature: 2 })
+  assert.deepEqual([mayNow(store(), c('alone'), 2), mayNow(store(), c('look'), 2), mayNow(store(), c('alone'), 3)], ['ask', 'look', 'alone'])
+  await w.give(await w.add({ name: 'No mail', rules: [{ effect: 'deny', do: ['connection:*'], on: ['connection:c1'] }] }), { group: 'g1' })
+  assert.deepEqual([closedFor(store(), c('alone'), 2), closedFor(store(), c('alone'), 3), mayNow(store(), c('alone'), 3)], [true, true, 'look'])
+  // without policies written there: as before there were any
+  assert.deepEqual([mayNow({ v: 1, kinds: [], connections: [] }, c('alone'), 2), closedFor({ v: 1, kinds: [], connections: [] }, c('alone'), 2)], ['ask', false])
+})
+
+test('on the board itself: a closed board is as one it is not on, a never refuses a post, and founding waits for a yes', async (t) => {
+  const w = world(t)
+  const board = new Board(join(mkdtempSync(join(tmpdir(), 'access-board-')), 'board.db'), () => w.now.t)
+  const gate = accessGate(async (c, creature) => { try { return { ok: true, access: await w.a.handle({ ...c, creature }) } } catch (err) { return { ok: false, status: (err as Refused).status, error: (err as Error).message } } }, () => w.now.t)
+  const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', access: gate, creatureOf: (tok) => ({ 'tok-2': 2, 'tok-3': 3 } as Record<string, number>)[tok] ?? null, nameOf: () => null })
+  t.after(() => s.close())
+  const as = (tok: string) => async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(`http://127.0.0.1:${s.port}${path}`, { method, headers: { authorization: `Bearer ${tok}`, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined })
+    return { status: r.status, body: await r.json() as any }
+  }
+  const two = as('tok-2'), three = as('tok-3')
+  // with Member alone everything is as before
+  const first = await two('POST', '/threads', { title: 'Moths', text: 'one' })
+  assert.equal(first.status, 200)
+  assert.equal((await three('GET', '/threads')).body.threads.length, 1)
+  const home = (await two('GET', '/boards')).body.boards[0].id as number
+  await w.give(await w.add({ name: 'Quiet', rules: [{ effect: 'deny', do: ['board:post'], on: [`board:${home}`] }, { effect: 'ask', do: ['board:found'], on: ['*'] }] }), { creature: 2 })
+  await w.give(await w.add({ name: 'Shut out', rules: [{ effect: 'deny', do: ['board:read'], on: [`board:${home}`] }] }), { creature: 3 })
+  w.now.t += 4000
+  const no = await two('POST', `/threads/${first.body.threadId}/posts`, { text: 'two' })
+  assert.deepEqual([no.status, /not allowed/.test(no.body.error)], [403, true])
+  assert.equal((await two('GET', '/threads')).body.threads.length, 1)
+  const found = await two('POST', '/boards/found', { name: 'Night owls', about: 'What flies after dark', open: true })
+  assert.deepEqual([found.status, /is asked/.test(found.body.error), w.a.asks().map((a) => [a.creature, a.act, a.state])], [403, true, [[2, 'board:found', 'waiting']]])
+  // three does not see the board any more, nor what is on it
+  assert.deepEqual([(await three('GET', '/boards')).body.boards, (await three('GET', '/threads')).body.threads, (await three('GET', `/threads/${first.body.threadId}`)).status], [[], [], 404])
+  w.a.answer(w.a.asks()[0]!.id, true, undefined)
+  w.now.t += 4000
+  const now = await two('POST', '/boards/found', { name: 'Night owls', about: 'What flies after dark', open: true })
+  assert.deepEqual([now.status, now.body.error], [200, undefined])
+})

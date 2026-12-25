@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, chownSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { guideNow, kindOf, type Kind, type May, type Values } from './connection-kinds.ts'
+import { decide, type Rule } from './access-rules.ts'
 import type { Money } from './connection-uses.ts'
 import { makeDir } from './models.ts'
 import { keyFor, readSealed, writeSealed, type Place } from './seal.ts'
@@ -17,7 +18,10 @@ export type Connection = {
   test?: { at: number; ok: boolean; say: string }
 }
 /** `free`: whom nobody needs to ask before they change something with a connection that may do so alone. Everybody else asks. */
-export type Store = { v: 1; kinds: Kind[]; connections: Connection[]; free?: { creature: number; life: number }[] }
+export type Store = { v: 1; kinds: Kind[]; connections: Connection[]; free?: { creature: number; life: number }[]
+  /** what the policies say about connections (access.ts), written by the helper at every change of them: for everyone, and for
+   *  each who lived here then. Left out: as before there were policies */
+  access?: { all: Rule[]; of: { creature: number; life: number; rules: Rule[] }[] } }
 
 const at = (dir: string): Place => ({ file: join(dir, 'connections.sealed'), key: keyFor(dir, 'connections'), what: 'connections', relay: true })
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -39,7 +43,21 @@ export function saveStore(dir: string, s: Store): void {
 /** What a creature may do with it now: the stricter of what the connection says and what it says of the creature. */
 export function mayNow(s: Store, c: Connection, creature: number): May {
   const life = c.given.find((g) => g.creature === creature)?.life
-  return c.may === 'alone' && !s.free?.some((f) => f.creature === creature && f.life === life) ? 'ask' : c.may
+  const own: May = c.may === 'alone' && !s.free?.some((f) => f.creature === creature && f.life === life) ? 'ask' : c.may
+  const act = policyOf(s, c, creature, life, 'act')
+  // a policy never gives more than the connection does
+  return act === null || act === 'allow' ? own : act === 'ask' ? (own === 'look' ? 'look' : 'ask') : 'look'
+}
+/** What the policies say of one act with a connection; null where there are none. */
+function policyOf(s: Store, c: Connection, creature: number, life: number | undefined, act: 'look' | 'act'): 'allow' | 'ask' | 'deny' | 'none' | null {
+  if (!s.access) return null
+  const rules = (s.access.of.find((a) => a.creature === creature && a.life === life)?.rules ?? s.access.all).map((r) => ({ ...r, policy: '', name: '', n: 0 }))
+  return decide(rules, `connection:${act}`, [`connection:${c.id}`]).effect
+}
+/** Whether the policies close a connection to one that was given it. Looking cannot wait for a yes, so ask first lets it look. */
+export function closedFor(s: Store, c: Connection, creature: number): boolean {
+  const look = policyOf(s, c, creature, c.given.find((g) => g.creature === creature)?.life, 'look')
+  return look === 'deny' || look === 'none'
 }
 /** Its kind; a built-in one as this version has it. */
 export const kindFor = (c: Pick<Connection, 'kind' | 'own'>): Kind | undefined => c.own ?? kindOf(c.kind)

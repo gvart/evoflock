@@ -75,6 +75,14 @@ export type RoleHost = {
   /** every password and key that this one has, or that a connection has */
   secrets(id: number): string[]
   note(id: number, text: string): void
+  /** What the policies say (access.ts). One whom they let do something for others has a role by that alone, without one that
+   *  was made for it; a never of theirs counts over what a role says, and so does an ask first. */
+  policy?: {
+    holds(by: number): { name: string; most: Role['most'] } | null
+    /** null: no rule speaks of it. `target` null: what is not done to one creature */
+    tool(by: number, tool: Tool, target: number | null): 'allow' | 'ask' | 'deny' | null
+    reaches(by: number, target: number): boolean
+  }
 }
 
 const DAY = 86_400_000
@@ -93,6 +101,7 @@ const NEW_DAYS = 90
 const LONGEST = 200
 
 const all = (m: Mode) => Object.fromEntries(TOOLS.map((t) => [t, m])) as Record<Tool, Mode>
+const everyTool = all
 /** As the design has them: what cannot be taken back, or reaches far, asks first. */
 const HELP: Record<Tool, Mode> = { ...all('alone'), thoughts: 'no', talks: 'no', connection: 'no', born: 'no', rest: 'asks', stop: 'asks', limits: 'asks', model: 'asks', computer: 'asks', join: 'asks', board: 'asks', back: 'asks' }
 /** What a new role can begin with. */
@@ -182,13 +191,29 @@ export function makeRoles(file: string, h: RoleHost) {
   const stopped = () => one("SELECT 1 AS y FROM meta WHERE key = 'stopped'") !== undefined
   const lives = (l: Living) => h.life(l.creature)?.life === l.life
   /** The role of whoever lives there; none while it lives on its own. */
-  const roleOf = (creature: number): Role | undefined => roles().find((r) => r.who.creature === creature && lives(r.who) && !h.life(creature)!.alone)
+  const roleOf = (creature: number): Role | undefined => roles().find((r) => r.who.creature === creature && lives(r.who) && !h.life(creature)!.alone) ?? byPolicy(creature)
+  /** The role that policies alone make of one. Its id says whose it is, so that the log and a yes find it again. */
+  function byPolicy(creature: number): Role | undefined {
+    const l = h.life(creature), p = l && !l.alone ? h.policy?.holds(creature) : null
+    return p ? { id: `p${creature}`, name: p.name, job: '', who: { creature, life: l!.life }, over: { all: false, creatures: [], groups: [] }, tools: everyTool('no'), most: p.most } : undefined
+  }
+  const roleById = (id: string | null): Role | undefined => roles().find((r) => r.id === id) ?? (id && /^p\d{1,9}$/.test(id) ? byPolicy(Number(id.slice(1))) : undefined)
+  /** Whether a role may use a tool for one (`NOBODY`: for the house): what the role says and what the policies say, the stricter
+   *  of the two where both speak. */
+  function modeOf(r: Role, tool: Tool, target: number): Mode {
+    const p = h.policy?.tool(r.who.creature, tool, target === NOBODY ? null : target) ?? null, own = r.tools[tool]
+    // seeing how they are cannot wait for a yes
+    const said: Mode | null = p === null ? null : p === 'deny' ? 'no' : p === 'ask' && tool !== 'how' ? 'asks' : 'alone'
+    return said === null ? own : said === 'no' || own === 'no' ? said : said === 'asks' || own === 'asks' ? 'asks' : 'alone'
+  }
+  /** The most it may do with a tool for anyone it looks after: what it is told of its role. */
+  const bestOf = (r: Role, tool: Tool, over: number[]): Mode => { const ms = (FOR_ALL.includes(tool) ? [NOBODY] : over).map((t) => modeOf(r, tool, t)); return ms.includes('alone') ? 'alone' : ms.includes('asks') ? 'asks' : 'no' }
   /** Whether a role looks after whoever lives there now. Never itself. */
   function covers(r: Role, creature: number, gs = groups()): boolean {
     const l = h.life(creature)
     if (!l || creature === r.who.creature) return false
     const it = (x: Living) => x.creature === creature && x.life === l.life
-    return r.over.all || r.over.creatures.some(it) || gs.some((g) => r.over.groups.includes(g.id) && g.members.some(it))
+    return r.over.all || r.over.creatures.some(it) || gs.some((g) => r.over.groups.includes(g.id) && g.members.some(it)) || (h.policy?.reaches(r.who.creature, creature) ?? false)
   }
   const viewOf = (a: Row): ActView => ({ id: a.id, at: a.at, role: a.role === null ? null : { id: a.role, name: a.role_name! }, by: a.by_creature, tool: a.tool, target: a.target === NOBODY ? null : a.target, ...(JSON.parse(a.args) as Args), why: a.why, asked: a.asked === 1, state: a.state, answeredAt: a.answered_at, say: a.say, canUndo: a.state === 'done' && a.undo !== null && undoable(a) })
   const get = (id: unknown): Row => { const a = typeof id === 'number' && Number.isInteger(id) ? one<Row>('SELECT * FROM acts WHERE id = ?', id) : undefined; if (!a) throw new Refused(404, 'no such thing in the log'); return a }
@@ -265,15 +290,14 @@ export function makeRoles(file: string, h: RoleHost) {
     if (a.target !== NOBODY && !covers(r, a.target)) return 'you look after nobody like that'
     // it stops everyone who lives on it
     if (a.tool === 'computer' && h.ids().some((id) => id !== r.who.creature && h.life(id) && !covers(r, id))) return 'your role does not reach that far'
-    if (r.tools[a.tool] === 'no') return 'your role does not let you do that'
+    if (modeOf(r, a.tool, a.target) === 'no') return 'your role does not let you do that'
     return null
   }
   /** Ones that nobody can say yes to any more. */
   function sweep(): void {
     run('DELETE FROM acts WHERE at < ? AND state NOT IN (\'waiting\', \'running\')', h.now() - KEEP)
-    const rs = roles()
     for (const a of all<Row>("SELECT * FROM acts WHERE state = 'waiting'")) {
-      const why = a.at < h.now() - WAITS ? 'nobody answered for 7 days' : !stopped() && ((a.target !== NOBODY && h.life(a.target)?.life !== a.target_life) || barred(rs.find((r) => r.id === a.role), a)) ? 'it is not possible any more' : null
+      const why = a.at < h.now() - WAITS ? 'nobody answered for 7 days' : !stopped() && ((a.target !== NOBODY && h.life(a.target)?.life !== a.target_life) || barred(roleById(a.role), a)) ? 'it is not possible any more' : null
       if (why) run("UPDATE acts SET state = 'gone', answered_at = ?, say = ? WHERE id = ?", h.now(), why, a.id)
     }
   }
@@ -532,12 +556,12 @@ export function makeRoles(file: string, h: RoleHost) {
     const same = did.filter((x) => x.tool === a.tool && (FOR_ALL.includes(a.tool) || x.target === a.target) && x.by_life === r.who.life)
     const waits = same.find((x) => x.state === 'waiting' && x.args === args)
     if (waits) return { act: viewOf(waits) }
-    const open = READS.includes(a.tool as Read) ? same.find((x) => x.state === 'done' && readable(x) && (x.asked === 1 || r.tools[a.tool] === 'alone')) : undefined
+    const open = READS.includes(a.tool as Read) ? same.find((x) => x.state === 'done' && readable(x) && (x.asked === 1 || modeOf(r, a.tool, a.target) === 'alone')) : undefined
     if (open) return { act: viewOf(open) }
     if (same.some((x) => x.state === 'no' && about(JSON.parse(x.args) as Args) === about(a.args))) throw new Refused(403, 'your person said no to that. Do not ask for it again today')
     if (same.length >= OFTEN[a.tool] || did.length >= MOST_ACTS) throw new Refused(429, 'you did that often enough today')
     // two that look after each other could otherwise raise each other without end
-    const asks = r.tools[a.tool] === 'asks' || (a.target !== NOBODY && roleOf(a.target) !== undefined) || (a.tool === 'computer' && h.ids().some((id) => id !== by && roleOf(id) !== undefined))
+    const asks = modeOf(r, a.tool, a.target) === 'asks' || (a.target !== NOBODY && roleOf(a.target) !== undefined) || (a.tool === 'computer' && h.ids().some((id) => id !== by && roleOf(id) !== undefined))
     if (!asks) return perform(put(r, a, 'running', false), r)
     if (did.filter((x) => x.state === 'waiting').length >= MAX_WAITING) throw new Refused(429, 'too much waits for a yes from your person already')
     return { act: viewOf(put(r, a, 'waiting', true)) }
@@ -555,7 +579,7 @@ export function makeRoles(file: string, h: RoleHost) {
       if (run("UPDATE acts SET state = 'no', answered_at = ?, say = ? WHERE id = ? AND state = 'waiting'", h.now(), why ? line(why, 'why', 500) : null, a.id).changes !== 1) throw late()
       return { act: viewOf(get(a.id)) }
     }
-    const r = roles().find((x) => x.id === a.role)
+    const r = roleById(a.role)
     if (stopped()) throw new Refused(409, 'all helpers are stopped; let them go on first')
     if (barred(r, a)) throw late()
     if (run("UPDATE acts SET state = 'running', answered_at = ? WHERE id = ? AND state = 'waiting'", h.now(), a.id).changes !== 1) throw late()
@@ -637,16 +661,16 @@ export function makeRoles(file: string, h: RoleHost) {
           const r = roleOf(c.by as number)
           if (!r) return { mine: null }
           sweep()
-          const gs = groups()
-          return { mine: { name: r.name, job: r.job, tools: Object.fromEntries(TOOLS.filter((t) => r.tools[t] !== 'no').map((t) => [t, r.tools[t]])), most: r.most, over: h.ids().filter((id) => covers(r, id, gs)), stopped: stopped(),
+          const gs = groups(), over = h.ids().filter((id) => covers(r, id, gs))
+          return { mine: { name: r.name, job: r.job, tools: Object.fromEntries(TOOLS.map((t) => [t, bestOf(r, t, over)] as const).filter(([, m]) => m !== 'no')), most: r.most, over, stopped: stopped(),
             answers: all<Row>("SELECT * FROM acts WHERE role = ? AND by_creature = ? AND by_life = ? AND asked = 1 ORDER BY id DESC LIMIT 30", r.id, r.who.creature, r.who.life).map(viewOf) } }
         }
         case 'role-act': return act(c.by as number, c.act)
         case 'role-choices': {
           const r = roleOf(c.by as number), t = c.target
           if (!r) throw new Refused(404, 'not found')
-          const may = (tool: Tool) => r.tools[tool] !== 'no'
           if (t !== undefined && !covers(r, t as number)) throw new Refused(403, 'you look after nobody like that')
+          const over = t === undefined ? h.ids().filter((id) => covers(r, id)) : [t as number], may = (tool: Tool) => bestOf(r, tool, over) !== 'no'
           return { choices: {
             ...(may('model') || may('born') ? { models: await modelsFor(r.who.creature) } : {}), ...(may('connection') ? { connections: (await connectionsFor(r.who.creature)).map(({ id, name }) => ({ id, name })) } : {}),
             ...(t !== undefined && may('back') ? { versions: h.versions(t as number) } : {}),
@@ -670,6 +694,8 @@ export function makeRoles(file: string, h: RoleHost) {
     },
     answer,
     /** What waits, and what was answered in the last 7 days. */
+    /** The groups, with who lives in them now: policies can be given to them. */
+    groupsNow: () => groups().map((g) => ({ id: g.id, name: g.name, members: g.members.filter(lives).map((l) => l.creature) })),
     asks(): ActView[] { sweep(); return all<Row>("SELECT * FROM acts WHERE asked = 1 AND (state = 'waiting' OR answered_at > ?) ORDER BY id DESC LIMIT 300", h.now() - WAITS).map(viewOf) },
     /** The person paused it or let it go on: from now on that is theirs. */
     touched(creature: number): void { run('DELETE FROM pauses WHERE creature = ?', creature) },

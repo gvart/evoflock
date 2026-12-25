@@ -1,3 +1,4 @@
+import type { Access, AccessAsk } from './access.ts'
 import type { AskView } from './connection-asks.ts'
 import { Refused } from './minds.ts'
 import { readDesk } from './models.ts'
@@ -6,16 +7,17 @@ import type { ActView, Roles } from './roles.ts'
 
 /** What waits for a person's yes, in one list: calls over a connection, which the relay keeps and makes, and what a role
  *  asks for, which the helper does. */
-export type Ask = { id: string; creature: number; at: number; state: AskView['state'] | ActView['state']; answeredAt: number | null; say: string | null } & ({ call: AskView } | { act: ActView } | /** about a project of a team; web-projects.ts has them */ { work: Waiting })
+export type Ask = { id: string; creature: number; at: number; state: AskView['state'] | ActView['state']; answeredAt: number | null; say: string | null } & ({ call: AskView } | { act: ActView } | /** something a policy lets it do after a yes; whoever asked tries again */ { grant: AccessAsk } | /** about a project of a team; web-projects.ts has them */ { work: Waiting })
 export type AskAnswer = { asks?: Ask[]; /** the relay does not answer: calls may wait that are not in the list */ away?: true; one?: Ask; body?: string; /** as RoleAnswer has it */ yours?: true }
 export type AskCommand = { do: 'ask-list' } | { do: 'ask-answer'; id: string; yes: unknown; why?: unknown } | { do: 'ask-body'; id: string }
 
 const LIST_MS = 3000, YES_MS = 60_000
 const ofCall = (v: AskView): Ask => ({ id: v.id, creature: v.creature, at: v.at, state: v.state, answeredAt: v.answeredAt, say: v.say, call: v })
+const ofGrant = (v: AccessAsk): Ask => ({ id: v.id, creature: v.creature, at: v.at, state: v.state, answeredAt: v.answeredAt, say: v.say, grant: v })
 const ofAct = (v: ActView): Ask => ({ id: `r${v.id}`, creature: v.by!, at: v.at, state: v.state, answeredAt: v.answeredAt, say: v.say, act: v })
 
 /** `relay`: where it is reached and where the word for it is kept; null where there are no connections. */
-export function makeAsks(relay: { port: number; models: string } | null, roles: () => Roles) {
+export function makeAsks(relay: { port: number; models: string } | null, roles: () => Roles, access?: () => Access) {
   async function ofRelay(path: string, ms: number, body?: unknown): Promise<Record<string, unknown>> {
     if (!relay) throw new Refused(404, 'no such question')
     let r: Response, v: { error?: { message?: unknown } } & Record<string, unknown>
@@ -36,7 +38,7 @@ export function makeAsks(relay: { port: number; models: string } | null, roles: 
       const call = /^c[0-9a-f]{12}$/.test(id)
       switch (c.do) {
         case 'ask-list': {
-          const acts = roles().asks().map(ofAct)
+          const acts = [...roles().asks().map(ofAct), ...access?.().asks().map(ofGrant) ?? []].sort((a, b) => Number(b.state === 'waiting') - Number(a.state === 'waiting') || b.at - a.at)
           if (!relay) return { asks: acts }
           let calls: Ask[] = [], away = false
           try { calls = ((await ofRelay('', LIST_MS)).asks as AskView[]).map(ofCall) } catch { away = true }
@@ -46,6 +48,7 @@ export function makeAsks(relay: { port: number; models: string } | null, roles: 
           if (typeof c.yes !== 'boolean') throw new Refused(400, 'yes must be true or false')
           if (c.why !== undefined && (typeof c.why !== 'string' || c.why.length > 500)) throw new Refused(400, 'why must be up to 500 characters')
           if (act) { const a = await roles().answer(Number(act), c.yes, c.why); return { one: ofAct(a.act!), ...(a.yours ? { yours: true as const } : {}) } }
+          if (access && /^g[0-9a-f]{12}$/.test(id)) return { one: ofGrant(access().answer(id, c.yes, c.why)) }
           if (call) return { one: ofCall((await ofRelay(`/${id}`, YES_MS, { yes: c.yes, ...(c.why ? { why: c.why } : {}) })).ask as AskView) }
           throw new Refused(404, 'no such question')
         }
@@ -69,5 +72,7 @@ const ACTS: Record<ActView['tool'], (who: string, a: ActView) => string> = {
   back: (w, a) => `take ${w} back to the version ${a.named}`, born: (_, a) => `wake someone new, who lives ${a.days} days${a.named ? ` and thinks with ${a.named}` : ''}. Its first words: “${a.words}”`,
 }
 /** What it asks, in one line. */
+const GRANTS: Record<string, (named: string) => string> = { 'board:found': () => 'found a board', 'board:join': () => 'join a board it is not on', 'board:post': (n) => `write on the board ${n}`, 'board:invite': (n) => `invite others to the board ${n}`, 'board:change': (n) => `change what the board ${n} is called or is about`,
+  'chat:write': (n) => `write in the room ${n}`, 'chat:files': () => 'send files in Talk' }
 export const askText = (a: Ask, nameOf: (id: number) => string | null): string =>
-  'work' in a ? a.work.text : 'call' in a ? `It wants to ${DOES[a.call.does]} with ${a.call.connection.name}.` : `It wants to ${ACTS[a.act.tool](a.act.target === null ? 'nobody' : nameOf(a.act.target) ?? `number ${a.act.target}`, a.act)}.`
+  'work' in a ? a.work.text : 'grant' in a ? `It wants to ${GRANTS[a.grant.act]?.(a.grant.named || 'it is on') ?? `do ${a.grant.act} with ${a.grant.named || a.grant.thing}`}. A yes holds for a day.` : 'call' in a ? `It wants to ${DOES[a.call.does]} with ${a.call.connection.name}.` : `It wants to ${ACTS[a.act.tool](a.act.target === null ? 'nobody' : nameOf(a.act.target) ?? `number ${a.act.target}`, a.act)}.`

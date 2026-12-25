@@ -17,7 +17,7 @@ type Row = NonNullable<TrialAnswer['runs']>[number]
 
 // ---- in one shape. An id also says which question it was: a page left open does not answer the next one
 export const ofAsk = (a: Ask, nameOf: (id: number) => string | null): Wait => ({
-  id: a.id, from: 'call' in a ? 'call' : 'role', what: 'call' in a ? a.call.does : 'act' in a ? a.act.tool : 'ask', creature: a.creature, at: a.at, text: askText(a, nameOf), answer: 'yes', options: [],
+  id: a.id, from: 'call' in a ? 'call' : 'role', what: 'call' in a ? a.call.does : 'act' in a ? a.act.tool : 'grant' in a ? a.grant.act : 'ask', creature: a.creature, at: a.at, text: askText(a, nameOf), answer: 'yes', options: [],
   why: 'call' in a ? a.call.why : 'act' in a ? a.act.why : null, see: '/api/asks', ...('call' in a ? { call: a.call } : {}),
 })
 const workId = (w: Waiting) => `${w.id}-${w.plan ?? w.at}`

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { oneLine, type AskRow, type Asks, type AskShown, type Does } from './connection-asks.ts'
 import { baseOf, HEADERS, isSecret, onlyLooks, shownBase, type May } from './connection-kinds.ts'
-import { creatureWith, kindFor, markOf, mayNow, readStore, readTokens, type Connection } from './connection-store.ts'
+import { closedFor, creatureWith, kindFor, markOf, mayNow, readStore, readTokens, type Connection } from './connection-store.ts'
 import type { NewUse, Uses } from './connection-uses.ts'
 import { hasTools, isToolCall, readyTool, toolPlace, tryTools } from './connection-tools.ts'
 import { Refused } from './formats.ts'
@@ -233,14 +233,14 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
   const readable = () => { try { return readStore(dir) } catch (err) { console.error('connections:', (err as Error).message); throw new Refused(503, 'your connections cannot be read right now') } }
   /** The connection of a question, if whoever asked still has it. */
   const stillHas = (r: AskRow, s = readable(), tokens = readTokens(dir)) =>
-    (tokens[r.creature] === r.mark ? s.connections.find((c) => c.id === r.connection && c.given.some((g) => g.creature === r.creature && g.life === r.life) && kindFor(c)?.use) : undefined)
+    (tokens[r.creature] === r.mark ? s.connections.find((c) => c.id === r.connection && c.given.some((g) => g.creature === r.creature && g.life === r.life) && kindFor(c)?.use && !closedFor(s, c, r.creature)) : undefined)
   const own = (r: AskRow) => ({ id: r.id, connection: r.connection, name: r.name, method: r.call.method, path: r.call.path, at: r.at, state: r.state, answeredAt: r.answeredAt, status: r.status, say: r.say })
 
   async function creature(req: IncomingMessage, res: ServerResponse, address: string, token: string | undefined): Promise<void> {
     const me = token ? creatureWith(dir, token) : null
     if (me === null) throw new Refused(401, 'this needs your token')
     const store = readable
-    const mine = (s = store()) => s.connections.filter((c) => c.given.some((g) => g.creature === me) && kindFor(c)?.use)
+    const mine = (s = store()) => s.connections.filter((c) => c.given.some((g) => g.creature === me) && kindFor(c)?.use && !closedFor(s, c, me))
     // an engine from before there were questions knows only look and alone, and leaves out what says anything else
     const about = (c: Connection, s = store()) => { const may = mayNow(s, c, me); return { id: c.id, name: c.name, kind: kindFor(c)!.name, ...(hasTools(c.kind) ? { tools: true } : {}), ...(may === 'ask' ? { may: 'alone', asks: true } : { may }) } }
     if (address === '/connections' && req.method === 'GET') { const s = store(); return json(res, { connections: mine(s).map((c) => about(c, s)) }) }

@@ -838,6 +838,11 @@ export class Chat {
     if (room.closed_at !== null || (room.kind === 'room' && !this.inRoom(room.id as number).some((l) => l.creature === me.creature && l.life === me.life))) throw new No('you are not in that room any more', 409)
     return { w, room }
   }
+  /** The room a creature knows by its own number for it; null when it is in none like that. */
+  roomOfN(me: Life, n: unknown): { id: number; name: string } | null {
+    const m = typeof n === 'number' && Number.isInteger(n) ? this.one('SELECT m.room_id AS id, r.name FROM members m JOIN rooms r ON r.id = m.room_id WHERE m.creature = ? AND m.life = ? AND m.n = ? AND m.left_at IS NULL', me.creature, me.life, n) : undefined
+    return m ? { id: m.id as number, name: (m.name as string | null) ?? '' } : null
+  }
   sayAs(me: Life, d: { room?: unknown; text?: unknown; files?: unknown; answers?: unknown }): { n: number; /** only the owner hears it, as it answers words that only this one heard */ only?: true } {
     return this.tx(() => {
       const m = typeof d.room === 'number' && Number.isInteger(d.room) ? this.one('SELECT room_id FROM members WHERE creature = ? AND life = ? AND n = ? AND left_at IS NULL', me.creature, me.life, d.room) : undefined
