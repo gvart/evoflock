@@ -29,11 +29,43 @@ const fits = (pattern: string, name: string) => pattern === '*' || pattern === n
 export const speaksOf = (r: Rule, act: string, names: readonly string[]) => r.do.some((p) => fits(p, act)) && r.on.some((p) => names.some((n) => fits(p, n)))
 const RANK: Record<Effect, number> = { deny: 3, ask: 2, allow: 1 }
 
-/** What the rules say of one act with one thing. */
+/** How closely a rule names the thing: itself (2), all of its kind (1), everything (0); -1 when it does not speak of it. */
+function closeness(r: Rule, act: string, names: readonly string[]): number {
+  if (!r.do.some((p) => fits(p, act))) return -1
+  let best = -1
+  for (const p of r.on) if (names.some((n) => fits(p, n))) best = Math.max(best, p === '*' ? 0 : p.endsWith(':*') ? 1 : 2)
+  return best
+}
+/** What the rules say of one act with one thing. What names the thing itself counts before what speaks of all of its kind,
+ *  so one board can be set apart from "every board"; among rules that name it equally closely a never wins, then ask first. */
 export function decide(rules: readonly Sourced[], act: string, names: readonly string[]): Decision {
-  let best: Sourced | undefined
-  for (const r of rules) if (speaksOf(r, act, names) && (!best || RANK[r.effect] > RANK[best.effect])) best = r
+  let best: Sourced | undefined, at = -1
+  for (const r of rules) {
+    const c = closeness(r, act, names)
+    if (c >= 0 && (c > at || (c === at && RANK[r.effect] > RANK[best!.effect]))) { best = r; at = c }
+  }
   return best ? { effect: best.effect, by: { policy: best.policy, name: best.name, n: best.n, ...(best.group === undefined ? {} : { group: best.group }) } } : { effect: 'none' }
 }
 /** Only the rules that can speak of a service: what the board or the relay needs of them. */
 export const rulesAbout = <T extends Rule>(rules: readonly T[], service: Service): T[] => rules.filter((r) => r.do.some((p) => p === '*' || p.startsWith(`${service}:`)))
+
+
+// ---- the grid of the Access page: one square for each of boards, Talk and connections
+export type Tri = 'yes' | 'ask' | 'no'
+/** One square: what holds for all, and the ones set apart, by their id. */
+export type Cell = { all: Tri; items?: Record<string, Tri> }
+export const COLS = { boards: { service: 'board', thing: 'board', free: ['read'] }, talk: { service: 'chat', thing: 'room', free: ['read'] }, connections: { service: 'connection', thing: 'connection', free: ['look'] } } as const
+export type Col = keyof typeof COLS
+/** The rules that one square comes to. Asking first is for what changes something: only reading or looking goes on. */
+export function rulesOfCell(col: Col, cell: Cell): Rule[] {
+  const { service, thing, free } = COLS[col]
+  const of = (v: Tri, on: string[]): Rule[] => (v === 'yes' ? [{ effect: 'allow', do: [`${service}:*`], on }] : v === 'no' ? [{ effect: 'deny', do: [`${service}:*`], on }]
+    : [{ effect: 'allow', do: free.map((a) => `${service}:${a}`), on }, { effect: 'ask', do: (ACTIONS[service] as readonly string[]).filter((a) => !(free as readonly string[]).includes(a)).map((a) => `${service}:${a}`), on }])
+  // for all: as wide as a rule can speak, so that a policy written as text counts beside it and the stricter of the two holds
+  const out = of(cell.all, ['*'])
+  for (const v of ['yes', 'ask', 'no'] as const) {
+    const ids = Object.keys(cell.items ?? {}).filter((id) => cell.items![id] === v && v !== cell.all).sort()
+    for (let i = 0; i < ids.length; i += 40) out.push(...of(v, ids.slice(i, i + 40).map((id) => `${thing}:${id}`)))
+  }
+  return out
+}

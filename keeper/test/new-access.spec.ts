@@ -1,84 +1,70 @@
 import { expect, test } from '@playwright/test'
 import { demo, type Demo } from './fixtures/demo.ts'
-import { api, enter, open, sound } from './fixtures/team-pages.ts'
+import { api, enter, sound } from './fixtures/team-pages.ts'
 
 let house: Demo
 test.beforeAll(async () => { house = await demo() })
 test.afterAll(async () => { await house.close() })
 
-test('what an agent may reach is shown, checked before it happens, and changed by a policy of one\'s own', async ({ page }) => {
+test('one grid: a square is pressed and set, one thing is set apart, and following comes back', async ({ page }) => {
   const wrong = await enter(house, page, '#/access')
   await expect(page.getByRole('heading', { name: 'Access', level: 1 })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'What Alba may reach' })).toBeVisible()
-  // before anything is set up everybody has Member, from Everyone
-  await expect(page.getByRole('region', { name: 'What Alba may reach' }).getByRole('link', { name: 'Member' })).toBeVisible()
-  await expect(page.getByRole('row', { name: /A board it is not on yet.*Yes.*Member, from Everyone/ })).toBeVisible()
+  const grid = page.getByRole('region', { name: 'Who may do what' })
+  // before anything is set, everybody follows Everyone, who may what they could before
+  await expect(grid.getByRole('button', { name: 'Everyone, Boards: Yes' })).toBeVisible()
+  await expect(grid.getByRole('button', { name: 'Alba, Connections: Yes, follows Everyone' })).toBeVisible()
+  await expect(grid.getByRole('button', { name: 'Alba, Other agents: Never, follows Everyone' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Check' }).click()
-  await expect(page.getByText('Yes, it may')).toBeVisible()
-  await expect(page.getByText('Rule 1 of Member, from Everyone says so.')).toBeVisible()
+  // Alba asks before she uses a connection
+  await grid.getByRole('button', { name: /^Alba, Connections/ }).click()
+  const panel = page.getByRole('region', { name: 'Alba, Connections' })
+  await expect(panel.getByText('Follows Everyone. Change it here to set Alba apart.')).toBeVisible()
+  await panel.getByRole('group', { name: 'For every connection' }).getByRole('button', { name: 'Ask first' }).click()
+  await expect(grid.getByRole('button', { name: 'Alba, Connections: Asks first' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(panel.getByText('Set for Alba alone.')).toBeVisible()
+  await expect(panel.getByLabel('This square as rules')).toContainText('"connection:act"')
 
-  // a policy that makes founding a board wait for a yes
-  await page.getByRole('link', { name: 'Policies' }).click()
-  await expect(page.getByRole('heading', { name: 'Ready-made' })).toBeVisible()
-  await page.getByRole('link', { name: 'New policy' }).click()
-  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
-  await page.getByLabel('Name', { exact: true }).fill('Careful')
-  await page.getByRole('group', { name: 'What rule 1 says' }).getByRole('button', { name: 'Ask first' }).click()
-  await page.getByRole('combobox', { name: /^Add to rule 1: May it do this/ }).click()
-  await page.getByRole('option', { name: 'Boards: Found a board' }).click()
-  await page.getByRole('combobox', { name: /^Add to rule 1: With this/ }).click()
-  await page.getByRole('option', { name: 'Every board' }).click()
-  await expect(page.getByLabel('The rules as text')).toContainText('"board:found"')
-  await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('heading', { name: 'Careful', level: 1 })).toBeVisible()
-  await page.getByRole('combobox', { name: /^Give it to an agent or a group/ }).click()
-  await page.getByRole('option', { name: 'Alba' }).click()
-  await expect(page.getByRole('button', { name: 'Take away' })).toBeVisible()
-  const made = (await api(page, '/access')).policies.find((p: { name: string }) => p.name === 'Careful')
-  expect(made).toMatchObject({ builtin: false, rules: [{ effect: 'ask', do: ['board:found'], on: ['board:*'] }], given: { creatures: [{ id: 1 }] } })
+  // Everyone: one board is set apart, found by its name
+  await grid.getByRole('button', { name: /^Everyone, Boards/ }).click()
+  const boards = page.getByRole('region', { name: 'Everyone, Boards' })
+  const all = (await api(page, '/access/grid')).things.boards as { id: string; name: string }[]
+  expect(all.length).toBeGreaterThan(0)
+  await expect(boards.getByText(`Nothing is set apart: all ${all.length} boards follow the rule above.`)).toBeVisible()
+  await boards.getByRole('searchbox').fill(all[0]!.name.slice(0, 4))
+  await boards.getByRole('button', { name: `${all[0]!.name}: Never` }).click()
+  await expect(grid.getByRole('button', { name: 'Everyone, Boards: Yes, 1 set apart' })).toBeVisible()
+  await expect(boards.getByRole('button', { name: 'Set apart · 1' })).toBeVisible()
+  const kept = await api(page, '/access/grid')
+  expect(kept.rows.find((r: { to: { group?: string } }) => r.to.group === 'everyone').cells.boards).toMatchObject({ own: true, all: 'yes', items: { [all[0]!.id]: 'no' } })
+  expect(kept.rows.find((r: { creature?: { id: number } }) => r.creature?.id === 1).cells.connections).toMatchObject({ own: true, from: 'own', all: 'ask' })
 
-  await open(page, '#/access')
-  await expect(page.getByRole('row', { name: /A board it is not on yet.*Found a board.*Asks you first.*Careful/ })).toBeVisible()
-  await expect(page.getByRole('row', { name: /A board it is not on yet.*Join a board.*Yes.*Member/ })).toBeVisible()
-  await page.getByRole('combobox', { name: /^Wants to/ }).click()
-  await page.getByRole('option', { name: 'Boards: Found a board' }).click()
-  await page.getByRole('button', { name: 'Check' }).click()
-  await expect(page.getByText('It asks you first')).toBeVisible()
-
-  // taken away again from where it is shown
-  await page.getByRole('button', { name: 'Take Careful away from Alba' }).click()
-  await expect(page.getByRole('row', { name: /A board it is not on yet.*Found a board, Join a board.*Yes/ })).toBeVisible()
+  // and Alba follows again
+  await grid.getByRole('button', { name: /^Alba, Connections/ }).click()
+  await panel.getByRole('button', { name: 'Follow Everyone again' }).click()
+  await expect(grid.getByRole('button', { name: 'Alba, Connections: Yes, follows Everyone' })).toBeVisible()
+  await sound(page)
   expect(wrong).toEqual([])
 })
 
-test('an admin is an agent with the policy Admin: it may manage the others, and a ready-made policy stays as it is', async ({ page }) => {
+test('who manages the others is one press, and has the role at once', async ({ page }) => {
   const wrong = await enter(house, page, '#/access')
-  await page.getByRole('button', { name: /^Moss/ }).click()
-  await expect(page.getByRole('heading', { name: 'What Moss may reach' })).toBeVisible()
-  await expect(page.getByRole('row', { name: /Alba.*Anything.*No.*Nothing says it may/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Give a policy' }).click()
-  await page.getByRole('combobox', { name: /^Policy/ }).click()
-  await page.getByRole('option', { name: 'Admin' }).click()
-  await page.getByRole('button', { name: 'Give it' }).click()
-  await expect(page.getByRole('row', { name: /Alba.*See how they are.*Yes.*Admin/ })).toBeVisible()
-  await expect(page.getByRole('row', { name: /Alba.*Read their thoughts.*Asks you first.*Admin/ })).toBeVisible()
-  expect((await api(page, '/access/check', { creature: 2, act: 'agent:pause', thing: 'agent:1' })).decision).toMatchObject({ effect: 'allow', by: { name: 'Admin' } })
-
-  await page.getByRole('region', { name: 'What Moss may reach' }).getByRole('link', { name: 'Admin' }).click()
-  await expect(page.getByRole('heading', { name: 'Admin', level: 1 })).toBeVisible()
-  await expect(page.getByLabel('Name', { exact: true })).toBeDisabled()
-  await page.getByRole('button', { name: 'Make a copy to change' }).click()
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Copy of Admin')
-  await api(page, '/access/give', { policy: 'admin', to: { creature: 2 }, give: false })
+  await page.getByRole('button', { name: /^Alba, Other agents/ }).click()
+  const panel = page.getByRole('region', { name: 'Alba, Other agents' })
+  await panel.getByRole('button', { name: /^Manage/ }).click()
+  await expect(page.getByRole('button', { name: 'Alba, Other agents: Manages' })).toBeVisible()
+  await expect(panel.getByText('Alba may run the others')).toBeVisible()
+  expect((await api(page, '/access/check', { creature: 1, act: 'agent:pause', thing: 'agent:2' })).decision).toMatchObject({ effect: 'allow', by: { name: 'Admin' } })
+  await panel.getByRole('button', { name: /^Nothing/ }).click()
+  await expect(page.getByRole('button', { name: 'Alba, Other agents: Never', exact: true })).toBeVisible()
+  expect((await api(page, '/access/check', { creature: 1, act: 'agent:pause', thing: 'agent:2' })).decision).toMatchObject({ effect: 'none' })
+  await panel.getByRole('button', { name: 'Follow Everyone again' }).click()
   expect(wrong).toEqual([])
 })
 
-test('the Access page fits every window and can be read in dark and light', async ({ page }) => {
-  await enter(house, page, '#/access')
-  await expect(page.getByRole('heading', { name: 'What Alba may reach' })).toBeVisible()
+test('the grid fits a phone, and Access is in the menu of Settings', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const wrong = await enter(house, page, '#/access')
+  await expect(page.getByRole('button', { name: /^Everyone, Boards/ })).toBeVisible()
   await sound(page)
-  await open(page, '#/access/policies/member')
-  await expect(page.getByRole('heading', { name: 'Member', level: 1 })).toBeVisible()
-  await sound(page)
+  expect(wrong).toEqual([])
 })
