@@ -260,6 +260,27 @@ most 5 a night. A child that is given a look has it from its first day, and grow
 
 The first two take `version=<id>` or `life=<number>` for how it was then, and are under `/api/c/<id>/` for each creature.
 
+### In another AI tool
+
+"Other tools" on its genes makes a file with which another AI tool can use the creature as an agent. Pick the tool, press a gene to leave it at home,
+say what the agent is for, and save the file where the page says. The file is made in the browser from what a `.genome` file would hold, by plain rules and no model.
+
+| Tool | In all projects | In one project |
+|---|---|---|
+| Antigravity | `~/.gemini/config/agents/alba.md` | `.agents/agents/alba.md` |
+| Claude Code | `~/.claude/agents/alba.md` | `.claude/agents/alba.md` |
+| Codex | `~/.codex/agents/alba.toml` | `.codex/agents/alba.toml` |
+| GitHub Copilot | `~/.copilot/agents/alba.agent.md` | `.github/agents/alba.agent.md` |
+| Grok Build, which was Cursor | `~/.cursor/agents/alba.md` | `.cursor/agents/alba.md` |
+| OpenClaw | `SOUL.md` and `IDENTITY.md` in `~/.openclaw/workspace-alba/` | |
+| OpenCode | `~/.config/opencode/agents/alba.md` | `.opencode/agents/alba.md` |
+| Another tool, as a skill | `~/.agents/skills/alba/SKILL.md` | `.agents/skills/alba/SKILL.md` |
+
+- Who it is, nature, voice, beliefs and skills can go along. Look, likes, dreams, memories, and everything that never goes into a `.genome` file cannot.
+- It is a copy that doesn't learn, and what it may do is up to the other tool: limits and permissions set here don't go with it.
+- At most 18,000 letters go in, as tools cut long files. The beliefs and skills it is least sure of are left out first, and the page says how many.
+- Claude Code 2.1, Codex 0.180, OpenCode 1.19 and OpenClaw 2026.12 were seen to find such a file. For the others the places are from their documentation (December 2026).
+
 **Waking one from genes.** `POST /api/creatures` takes, beside what it took before, `name`, `about` (a line about itself), `colour` (one of the twelve of the pages; not for a copy),
 `nature` (some of the five sides) and `from`: `{"genome":"<id>"}` or `{"creature":<id>,"version":…,"life":…}`, with `with` for
 the genes that are meant. Without `with`, a creature gives all but its memories, and a file gives all that is in it. The new

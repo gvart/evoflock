@@ -1,4 +1,5 @@
 @import url('versions-parts.css');
+@import url('genome-tools.css');
 .gn-two { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px 48px; padding-bottom: 90px } .gn-two > section { min-width: 0 }
 .vs-stage.gn-stage { height: 552px; display: grid; place-items: center } .gn-in { position: relative; width: 82%; height: 512px }
 .gn-hx { position: absolute; left: 0; top: 0; width: 150px; height: 100%; overflow: visible } .gn-hx path { fill: none; stroke-width: 4; stroke-linecap: round } .gn-hx .r, .gn-hx .s { stroke: var(--acc-past); stroke-width: 3 } .gn-hx .s { stroke-width: 1.6; opacity: .6 } .gn-hx .a { stroke: var(--acc) }
