@@ -5,6 +5,7 @@ import { size } from '../lib/look.js'
 import { band } from '../lib/parts.js'
 import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { searchButton } from '../search.js'
 import { settingsList } from './app-frame.js'
 import { usd } from './connections-forms.js'
 import { needsHead, unseenLine } from './home-needs.js'
@@ -27,7 +28,7 @@ export default {
     const all_ = away.length ? `${away[0].name} doesn’t answer.` : !house.needs ? '' : house.needs.count || unseenLine(house.needs) ? `${needsHead(house.needs)}.` : 'All is well.'
     const line = !all.length ? 'Nobody lives here yet.' : size() === 'one' ? `${nameOf(me)} lives here. ${all_}` : `${all.length === 1 ? 'One agent' : `${num(all.length)} agents`} on ${house.hosts.length ? `${num(house.hosts.length + 1).toLowerCase()} computers` : 'this computer'}. ${all_}`
     const lab = house.labWaits
-    return html`${band({ title: 'More', line })}<div class="mainx hsp"><nav aria-label="More" class="hsg">
+    return html`${band({ title: 'More', line })}<div class="mainx hsp">${searchButton('Search everywhere')}<nav aria-label="More" class="hsg">
 ${tile(cx.href('whiteboards'), 'pen', 'Whiteboards', drawn ? `${drawn} ${drawn === 1 ? 'waits' : 'wait'} for you` : 'Work on one together', drawn > 0)}${tile(cx.href('lab'), 'mix', 'Lab', lab ? `${lab} ${lab === 1 ? 'waits' : 'wait'} for you` : 'Breed, test, train', lab > 0)}</nav>
 <h2 class="lab">Settings</h2>
 ${settingsList(cx, { models: known(models, (models ?? []).filter((m) => m.warning || m.test?.answered === false).length, 'connected'), connections: known(connections, (connections ?? []).filter((c) => c.test?.ok === false).length, 'set up'), safety: today === null || today === undefined ? '' : `${usd(today)} today` })}</div>`

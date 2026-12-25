@@ -772,6 +772,12 @@ export class Chat {
     return this.all(`SELECT w.* FROM words w WHERE ${where.join(' AND ')} ORDER BY w.id DESC LIMIT ?`, ...args, o.limit ?? 50).map((w) => this.view(w))
   }
 
+  /** Files that were sent, by name, the newest first. */
+  findFiles(like: string[], most: number): { word: number; room: number; name: string; at: number; creature: number | null; by: string | null }[] {
+    return this.all(`SELECT f.name, w.id, w.room_id, w.at, w.creature, w.name AS by FROM word_files f JOIN words w ON w.id = f.word_id WHERE w.gone_at IS NULL ${like.map(() => 'AND f.name LIKE ?').join(' ')} ORDER BY w.id DESC LIMIT ?`, ...like, most)
+      .map((r) => ({ word: r.id as number, room: r.room_id as number, name: r.name as string, at: r.at as number, creature: r.creature === PERSON ? null : r.creature as number, by: r.by as string | null }))
+  }
+
   // ---- commands to the house that the owner types in a room: no creature hears of them
   /** Whether one can be kept there; throws when not. */
   mayCommand(roomId: unknown): void { this.open(roomId) }

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { No, type Life, type People } from './chat.ts'
+import type { Fits, Looked } from './search.ts'
 
 /** Whiteboards: endless surfaces where creatures and their person put notes, shapes with arrows, pictures, documents,
  *  tables and sections, comment on them, and where a creature can say that something is ready to be looked at. One belongs
@@ -43,6 +44,8 @@ export type BoardView = {
   /** changes since the person last looked */ fresh: number; changedAt: number; here: Here[]
 }
 export type Whole = BoardView & { items: Item[]; threads: Thread[]; /** grows with every change: ask again with it to hear of nothing when nothing changed */ cursor: number; changes: Change[] }
+/** One in which something was found. `text`: the thing on it that has the words, when its title does not. */
+export type BoardFound = { id: number; title: string; closed: boolean; members: { id: number; name: string | null }[]; text: string | null; fits: Fits; changedAt: number }
 export type StateView = { id: number; at: number; things: number }
 /** One thing on a whiteboard that waits for the person: a section said to be ready (`thread` null), or a question in a thread. */
 export type Waits = { board: number; title: string; item: number | null; thread: number | null; /** who waits; null: whoever it was is not there any more */ creature: number | null; at: number; /** the name of the section, or the question */ text: string; note: string | null }
@@ -169,6 +172,21 @@ export class Whiteboards {
     const rows = who === null ? this.all(`SELECT * FROM boards ${o.closed ? '' : 'WHERE closed_at IS NULL'} ORDER BY changed_at DESC, id DESC`)
       : this.all('SELECT b.* FROM boards b JOIN members m ON m.board_id = b.id WHERE m.creature = ? AND m.life = ? AND b.closed_at IS NULL ORDER BY b.changed_at DESC, b.id DESC', who.creature, who.life)
     return rows.map((r) => this.view(r, who))
+  }
+  /** For the person: those with these words in the title, in what they are about or on them, also the closed ones. */
+  find(l: Looked): BoardFound[] {
+    const on = new Map<number, string>()
+    // of what a thing holds only what can be read on it, not the names it is kept under
+    const read = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(read) : [])
+    for (const r of this.all(`SELECT board_id, kind, data FROM items WHERE gone_at IS NULL AND kind <> 'line' ${l.like.map(() => 'AND data LIKE ?').join(' ')} ORDER BY changed_at DESC LIMIT 2000`, ...l.like)) {
+      if (on.has(r.board_id as number)) continue
+      const d = obj(JSON.parse(r.data as string)), t = [d.title, d.text, d.name, d.cols, d.rows].flatMap(read).join('\n')
+      if (l.in(t)) on.set(r.board_id as number, l.part(t))
+    }
+    return this.list(null, { closed: true }).flatMap((b) => {
+      const text = on.get(b.id) ?? null, f = l.fits(b.title, b.about) ?? (text === null ? null : 3 as const)
+      return f === null ? [] : [{ id: b.id, title: b.title, closed: b.closed, members: b.members.map((m) => ({ id: m.creature, name: m.name })), text: f < 3 ? null : text ?? l.part(b.about), fits: f, changedAt: b.changedAt }]
+    })
   }
   /** What waits for the person on those that are open, the newest first. */
   waits(): Waits[] {

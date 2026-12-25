@@ -1,0 +1,114 @@
+import { expect, test, type Page } from '@playwright/test'
+import { demo, type Demo } from './fixtures/demo.ts'
+import { change, enter, unreadable } from './fixtures/new-house.ts'
+
+let house: Demo
+test.beforeAll(async () => { house = await demo({ size: 12 }) })
+test.afterAll(async () => { await house.close() })
+const box = (page: Page) => page.getByRole('dialog', { name: 'Search everywhere' })
+const field = (page: Page) => page.getByRole('combobox', { name: 'Search everywhere' })
+const row = (page: Page, name: RegExp | string) => box(page).getByRole('option', { name })
+
+test('Ctrl K opens it on any page, the arrows choose, Enter opens, and Esc gives the focus back', async ({ page }) => {
+  const wrong = await enter(page, house.base, '#/work', { size: 'lab' })
+  const from = page.getByRole('button', { name: 'Search everywhere' })
+  await from.focus()
+  await page.keyboard.press('Control+k')
+  await expect(field(page)).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(box(page)).toBeHidden()
+  await expect(from).toBeFocused()
+  await from.click()
+  await field(page).fill('garden')
+  await expect(row(page, /^Moss/)).toContainText('Works on “Sort the garden notes”')
+  await expect(row(page, /^Moss/)).toHaveAttribute('aria-selected', 'true')
+  await expect(box(page).getByRole('group', { name: 'What they remember' })).toBeVisible()
+  await expect(box(page).getByRole('status')).toHaveText(/\d+ found/)
+  await page.keyboard.press('ArrowUp')
+  await expect(row(page, /Give a job/)).toHaveAttribute('aria-selected', 'true')
+  await expect(row(page, /Give a job/)).toHaveAttribute('href', '#/work/new/fit/garden')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(box(page)).toBeHidden()
+  await expect(page).toHaveURL(/#\/c\/2$/)
+  expect(wrong).toEqual([])
+})
+
+test('what was typed can be given as a job: the form on Work has the words', async ({ page }) => {
+  await enter(page, house.base, '#/agents', { size: 'lab' })
+  await page.keyboard.press('Control+k')
+  await field(page).fill('Water the 3 beds / roses')
+  await row(page, /Give a job/).click()
+  await expect(page.getByRole('textbox', { name: 'What should be done?' })).toHaveValue('Water the 3 beds / roses')
+})
+
+test('Enter before the answer is there waits for it; the name of a setting goes there at once', async ({ page }) => {
+  await enter(page, house.base, '#/agents', { size: 'lab' })
+  await page.route('**/api/search?**', async (r) => { await new Promise((x) => setTimeout(x, 500)); await r.fallback() })
+  await page.keyboard.press('Control+k')
+  await field(page).fill('moss')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/#\/c\/2$/)
+  await page.keyboard.press('Control+k')
+  await field(page).fill('password')
+  await expect(row(page, /^Password/)).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/#\/app$/)
+})
+
+test('a connection is found, a part can be shown whole, and a memory opens where it is', async ({ page }) => {
+  house.brain(1, (db) => { const p = db.prepare("INSERT INTO nodes (kind, text, created_at, strength, valence, source_wake, archived) VALUES ('belief', ?, ?, 0.9, 0, 3, 0)"); for (let i = 0; i < 9; i++) p.run(`Seagull number ${i}`, Date.now()) })
+  await change(page, '/connections', () => ({ connections: [{ id: 'c1', name: 'Seaside weather', kindName: 'Weather', who: [2], fields: [], values: {}, icon: 'spark' }] }))
+  await enter(page, house.base, '#/agents', { size: 'lab' })
+  await page.keyboard.press('Control+k')
+  await field(page).fill('seaside')
+  await expect(row(page, /^Seaside weather/)).toContainText('Connection, used by Moss')
+  await expect(row(page, /^Seaside weather/)).toHaveAttribute('href', '#/connections/c1')
+  await field(page).fill('seagull')
+  await expect(row(page, /^Seagull/)).toHaveCount(4)
+  await row(page, 'Show all 9').click()
+  await expect(row(page, /^Seagull/)).toHaveCount(9)
+  await expect(row(page, /^Seagull/).nth(4)).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/#\/c\/1\/beliefs\/\d+$/)
+})
+
+test('it says so when nothing is found, when it can’t be reached, and when somebody’s mind was not looked through', async ({ page }) => {
+  await enter(page, house.base, '#/agents', { size: 'lab' })
+  await page.keyboard.press('Control+k')
+  await field(page).fill('qqqq')
+  await expect(box(page).getByText('Nothing has this word.')).toBeVisible()
+  await change(page, '/search', () => ({ q: 'a', parts: [], missing: ['talk'], unread: [{ id: 'h1:2', name: 'Nils' }] }))
+  await field(page).fill('qqqq rr')
+  await expect(box(page).getByText('Couldn’t be searched now: Talk.')).toBeVisible()
+  await expect(box(page).getByText('Not looked through: what Nils remembers.')).toBeVisible()
+  await page.route('**/api/search?**', (r) => r.abort())
+  await field(page).fill('models')
+  await expect(box(page).getByRole('alert')).toHaveText('Evoflock can’t be reached.')
+  await expect(row(page, /^Models/)).toBeVisible()
+})
+
+for (const theme of ['dark', 'light']) test(`on a phone it opens from More, fills a window of 320 px, and is readable (${theme})`, async ({ page }) => {
+  const wrong = await enter(page, house.base, '#/house', { size: 'lab', theme, width: 320, height: 640 })
+  await page.locator('#page').getByRole('button', { name: 'Search everywhere' }).click()
+  await field(page).fill('tide')
+  await expect(box(page).getByRole('status')).toHaveText(/\d+.* found/)
+  const bad = await page.evaluate(() => {
+    const d = document.querySelector<HTMLElement>('.srx')!, l = document.querySelector<HTMLElement>('.srl')!
+    return [...(d.scrollWidth > d.clientWidth || l.scrollWidth > l.clientWidth || d.offsetWidth !== innerWidth ? ['too wide or too narrow'] : []), ...[...d.querySelectorAll<HTMLElement>('a, button')].filter((e) => e.offsetHeight < 44).map((e) => e.textContent)]
+  })
+  expect(bad).toEqual([])
+  expect(await unreadable(page, '.srx')).toEqual([])
+  await box(page).getByRole('button', { name: 'Close' }).click()
+  await expect(box(page)).toBeHidden()
+  expect(wrong).toEqual([])
+})
+
+test('every page that it can lead to is there', async ({ page }) => {
+  await enter(page, house.base, '#/agents', { size: 'lab' })
+  await page.keyboard.press('Control+k')
+  for (const [q, to] of [['costs', 'costs'], ['access', 'access'], ['telegram', 'phone'], ['permissions', 'access'], ['breed', 'breed'], ['docker', 'computers'], ['help', 'guide'], ['roles', 'access/helpers'], ['jobs', 'work'], ['safety', 'safety']]) {
+    await field(page).fill(q!)
+    await expect(box(page).locator(`a[href="#/${to}"]`).first()).toBeVisible()
+  }
+})

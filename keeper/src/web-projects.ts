@@ -120,6 +120,7 @@ export function projectRoutes(c: ProjectContext) {
       return { ...asAsk(w), state, answeredAt: c.now(), say: state === 'no' ? String(why) : null }
     },
     waiting: (): Waiting[] => projects().waiting(),
+    list: (): ProjectView[] => projects().list(),
     /** The owner's words about a step: to a question, to one that is stuck, or what came of a step of the owner's own. */
     say(w: Waiting, b: Record<string, unknown>): Whole {
       const p = projects(), step = w.step!.id

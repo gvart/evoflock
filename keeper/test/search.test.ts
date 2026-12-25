@@ -1,0 +1,84 @@
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Board } from '../src/board.ts'
+import { Chat } from '../src/chat.ts'
+import { lookFor } from '../src/search.ts'
+import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
+
+test('every word has to be there, at the beginning of a word, whatever its case and accents', () => {
+  const l = lookFor('Tide clo')!
+  assert.ok(l.in('The CLOCK shows the tides'))
+  assert.ok(!l.in('A clock'), 'one word is missing')
+  assert.ok(!lookFor('art')!.in('to start'), 'not in the middle of a word')
+  assert.ok(lookFor('uber')!.in('Über uns') && lookFor('ÜBER')!.in('uber'))
+  assert.ok(lookFor('模型')!.in('选择模型'), 'no spaces between words there')
+  assert.equal(lookFor('  ?! %_ '), null)
+  assert.deepEqual(lookFor('50% über')!.like, ['%50%', '%%ber%'])
+})
+test('what is called that comes before what only says it', () => {
+  const l = lookFor('checkout')!
+  assert.deepEqual(['Checkout!', 'Checkout rewrite', 'The new checkout', 'Moss'].map((n) => l.fits(n, 'about the checkout')), [0, 1, 2, 3])
+  assert.equal(l.fits('Moss', 'about birds'), null)
+})
+test('of a long text the part with the word is shown', () => {
+  const t = `${'before it '.repeat(30)}the marzipan ${'after it '.repeat(30)}`, p = lookFor('marzi')!.part(t)
+  assert.match(p, /^….{0,40}the marzipan .*…$/)
+  assert.ok(p.length <= 140)
+  assert.equal(lookFor('x')!.part('short'), 'short')
+})
+
+let house: Demo, cookie = ''
+type Found = { parts: { part: string; found: number; more: boolean; items: any[] }[]; missing: string[]; unread: unknown[]; error?: string }
+const api = async (path: string, body?: object) => { const r = await fetch(`${house.base}/api${path}`, { method: body ? 'POST' : 'GET', headers: { cookie, origin: house.base, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, body: await r.json() as any } }
+const search = async (q: string, part = ''): Promise<Record<string, any[]>> => { const r = await api(`/search?q=${encodeURIComponent(q)}${part ? `&part=${part}` : ''}`); assert.equal(r.status, 200); const f = r.body as Found; assert.deepEqual(f.missing, []); return Object.fromEntries(f.parts.map((p) => [p.part, p.items])) }
+before(async () => {
+  house = await demo({ size: 3 })
+  cookie = (await fetch(`${house.base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: DEMO_PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+})
+after(() => house.close())
+
+test('it needs the login, and says what is wrong with a question', async () => {
+  assert.equal((await fetch(`${house.base}/api/search?q=tide`)).status, 401)
+  assert.equal((await api('/search?q=x&part=secrets')).status, 400)
+  assert.equal((await api(`/search?q=${'x'.repeat(201)}`)).status, 400)
+  assert.deepEqual((await api('/search?q=')).body.parts, [])
+})
+test('an agent is found by its name and by what it works on', async () => {
+  assert.deepEqual((await search('moss')).agents, [{ id: 2, name: 'Moss', alive: true, why: null }])
+  assert.deepEqual((await search('garden')).agents, [{ id: 2, name: 'Moss', alive: true, why: { kind: 'goal', text: 'Sort the garden notes' } }])
+})
+test('work, whiteboards, files, rooms, posts and memories are found, and nothing from a closed room', async () => {
+  const job = await api('/jobs', { text: 'Buy marzipan for Friday', who: 1 })
+  assert.equal(job.status, 200)
+  await api('/team-projects', { name: 'Marzipan shop', about: 'Sell it', team: [1, 2], lead: 1, most: 5 })
+  const wb = (await api('/whiteboards', { title: 'Sweets', about: '', team: [1] })).body.whiteboard
+  await api(`/whiteboards/${wb.id}/items`, { kind: 'note', text: 'More marzipan here', x: 0, y: 0 })
+  const chat = new Chat(join(house.keeperData, 'board', 'chat.db'), Date.now, { ids: () => [1, 2, 3], name: (i) => ['Alba', 'Moss', 'Pip'][i - 1] ?? null, life: () => ({ id: 1, bornAt: 0, alone: false }) })
+  const id = chat.newFileId(); writeFileSync(chat.fileAt(id), 'x'); chat.keep(id, null, 'marzipan-prices.txt', 1)
+  chat.close()
+  const room = (await api('/chat/rooms', { name: 'Marzipan talk', members: [1, 2] })).body.room.id, shut = (await api('/chat/rooms', { name: 'Marzipan secrets', members: [1, 2] })).body.room.id
+  const said = await api(`/chat/rooms/${room}/messages`, { text: 'Is the marzipan good?', files: [id] })
+  assert.equal(said.status, 200)
+  await api(`/chat/rooms/${shut}/messages`, { text: 'marzipan, but nobody can open this' })
+  assert.equal((await fetch(`${house.base}/api/chat/rooms/${shut}`, { method: 'DELETE', headers: { cookie, origin: house.base } })).status, 200)
+  const b = new Board(join(house.keeperData, 'board', 'board.db'), Date.now)
+  const thread = b.start({ creatureId: 2, name: 'Moss' }, 'Sweet things', 'Marzipan at dawn', null, 1).threadId
+  b.close()
+  house.brain(3, (db) => { db.prepare("INSERT INTO nodes (id, kind, text, created_at, strength, valence, source_wake, archived) VALUES (901, 'belief', 'Marzipan is made of almonds', 5, 0.9, 0, 3, 0), (902, 'episode', 'I put the marzipan away', 5, 0.9, 0, 3, 1)").run() })
+  const f = await search('marzipan')
+  assert.deepEqual(f.work!.map((x) => [x.kind, x.title]), [['project', 'Marzipan shop'], ['job', 'Buy marzipan for Friday']])
+  assert.deepEqual(f.boards!.map((x) => [x.kind, x.title, x.text]), [['file', 'marzipan-prices.txt', undefined], ['whiteboard', 'Sweets', 'More marzipan here']])
+  assert.deepEqual([f.boards![0].id, f.boards![0].room], [said.body.id, room])
+  assert.deepEqual(f.talk!.map((x) => [x.kind, x.kind === 'room' ? x.title : x.id]), [['room', 'Marzipan shop'], ['room', 'Marzipan talk'], ['post', thread], ['said', said.body.id]])
+  assert.deepEqual(f.memories!.map((x) => [x.id, x.kind, x.who]), [[901, 'belief', { id: 3, name: 'Pip' }]])
+  // its plan is being made, and Alba is in charge of it
+  assert.deepEqual(f.agents, [{ id: 1, name: 'Alba', alive: true, why: { kind: 'leads', text: 'Marzipan shop' } }])
+})
+test('one part alone has more of it, up to fifty', async () => {
+  house.brain(1, (db) => { const p = db.prepare("INSERT INTO nodes (kind, text, created_at, strength, valence, source_wake, archived) VALUES ('episode', ?, 5, 0.5, 0, 3, 0)"); for (let i = 0; i < 60; i++) p.run(`Seagull number ${i}`) })
+  assert.equal((await search('seagull')).memories!.length, 4)
+  const p = (await api('/search?q=seagull&part=memories')).body.parts
+  assert.deepEqual([p.length, p[0].part, p[0].items.length, p[0].found, p[0].more], [1, 'memories', 50, 50, true])
+})

@@ -145,7 +145,7 @@ export function dialog({ view, label, wide = false, safe = null }) {
 /** await ask({ title: 'End Moss’s life?', text: '...', yes: 'End it', no: 'Keep it', red: true }) gives true or false. */
 export const ask = ({ title, text, yes, no = 'Not now', red = false }) => dialog({ label: title, safe: false, view: (close) => html`<h2 class="dlh">${title}</h2>${text ? html`<p class="dlt">${text}</p>` : ''}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(false)}>${no}</button><button type="button" class=${`btn ${red ? 'red' : 'pri'}`} onclick=${() => close(true)}>${yes}</button></div>` }).then(Boolean)
 
-const KEYS = [['Alt F', 'Find someone'], ['Alt N', 'Open the next one who wrote'], ['Alt Space', 'Open and close the chat'], ['Shift F10', 'What you can do with this'], ['Esc', 'Close, go back']]
+const KEYS = [['Ctrl K', 'Search everywhere'], ['Alt F', 'Find someone'], ['Alt N', 'Open the next one who wrote'], ['Alt Space', 'Open and close the chat'], ['Shift F10', 'What you can do with this'], ['Esc', 'Close, go back']]
 const help = () => dialog({ label: 'Keys', view: (close) => html`<h2 class="dlh">Keys</h2><dl class="kyl">${KEYS.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl><div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button></div>` })
 
 export function initUi() {

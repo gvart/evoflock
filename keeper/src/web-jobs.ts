@@ -180,6 +180,9 @@ export function jobRoutes(c: JobContext) {
       return logged('started', null, () => jobs().give({ text: v.text, who: f ? f.id : v.who, ...(v.files.length ? { files: v.files.map((x) => x.id) } : {}) }, f?.why.text ?? null, came)) as JobView
     },
     get: (id: number): JobView => jobs().get(id),
+    list: (): JobView[] => jobs().list(),
+    /** Everyone who lives here and is no copy, also who takes no jobs, with what tells how good they are at something. */
+    everyone: (tests: Marks): Candidate[] => c.people.ids().flatMap((id) => { const life = c.people.life(id); return !life || life.copy ? [] : [candidate({ creature: id, life: life.id }, tests)] }),
     /** The best few for something that more than one works on, the best first. */
     async fits(text: string, many: number): Promise<Fit[]> {
       const out: Fit[] = []

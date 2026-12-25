@@ -257,6 +257,9 @@ export function chatRoutes(c: ChatContext) {
 
   return {
     chat,
+    /** What was said in private since, from the brains of those who live here. */
+    fresh(): void { const ch = chat(); ch.settle(); for (const id of c.people.ids()) if (!isAfar(id) && c.people.life(id)) sync(ch, id) },
+    key: id_,
     /** For Federation: called with what a paired host has. */
     fromHost,
     /** What the owner has not read of those on paired hosts, by their ids on the page. */

@@ -10,6 +10,7 @@ import { icon, initUi, isPhone, keepFocus, say } from './lib/ui.js'
 import { draw, html } from './lib/view.js'
 import { initEdge, showEdge, talkTo } from './edge.js'
 import { href, moved, read } from './routes.js'
+import { initSearch, searchButton } from './search.js'
 
 const $ = (id) => document.getElementById(id)
 let here = null // the page that is open: {route, id, sub, mod, el, cx}
@@ -33,7 +34,7 @@ function menu() {
     return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${one ? tab(href('home'), 'agents', creature(me, 24), nameOf(me), 0) : tab(href('agents'), 'agents', icon('people', 22), 'Agents', 0)}${tab(href('inbox'), 'inbox', icon('inbox', 22), 'Inbox', waits, 'waiting')}${tab(href('work'), 'jobs', icon('jobs', 22), 'Work', at === 'jobs' ? 0 : house.freshJobs)}${tab(href('talk'), 'talk', icon('talk', 22), 'Talk', at === 'talk' ? 0 : unread())}<a href=${href('house')} aria-current=${more ? 'page' : null}>${icon('more', 22)}<span class="el">More</span>${warn ? html`<span class="vh">, something to check</span><span class="dt w" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
   }
   const item = (name, to, m, mark = '') => html`<a class="tn" href=${to} aria-current=${on(m)}>${name}${mark}</a>`
-  return html`<nav aria-label="Main" class="lqnav nav">${LAYER}${one ? html`<a class="tn me" href=${href('home')} data-cx="creature" data-id=${me.id} aria-current=${on('agents')}>${creature(me, 26)}<span class="el">${nameOf(me)}</span></a>` : html`<a class="tn me" href=${href('agents')} aria-current=${on('agents')}>${icon('people', 22)}Agents</a>`}${item('Inbox', href('inbox'), 'inbox', waitMark(waits))}${item('Work', href('work'), 'jobs', newMark(house.freshJobs, on('jobs')))}${item('Talk', href('talk'), 'talk', newMark(unread(), on('talk')))}${item('Whiteboards', href('whiteboards'), 'whiteboards')}${item('Lab', href('lab'), 'lab', newMark(house.labWaits, on('lab')))}<span class="gap"></span><a class="tn" href=${href('app')} aria-current=${on('settings')}>${icon('gear', 20)}Settings${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
+  return html`<nav aria-label="Main" class="lqnav nav">${LAYER}${one ? html`<a class="tn me" href=${href('home')} data-cx="creature" data-id=${me.id} aria-current=${on('agents')}>${creature(me, 26)}<span class="el">${nameOf(me)}</span></a>` : html`<a class="tn me" href=${href('agents')} aria-current=${on('agents')}>${icon('people', 22)}Agents</a>`}${item('Inbox', href('inbox'), 'inbox', waitMark(waits))}${item('Work', href('work'), 'jobs', newMark(house.freshJobs, on('jobs')))}${item('Talk', href('talk'), 'talk', newMark(unread(), on('talk')))}${item('Whiteboards', href('whiteboards'), 'whiteboards')}${item('Lab', href('lab'), 'lab', newMark(house.labWaits, on('lab')))}<span class="gap"></span>${searchButton()}<a class="tn" href=${href('app')} aria-current=${on('settings')}>${icon('gear', 20)}Settings${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
 }
 function drawMenu() {
   if ($('pg').hidden) return
@@ -193,6 +194,7 @@ function begin() {
   onLook(() => { drawMenu(); showEdge(here?.route.menu !== 'talk' && !here?.route.bare); if (here) paint(here) })
   let sized = 0; addEventListener('resize', () => { clearTimeout(sized); sized = setTimeout(() => here && paint(here), 120) })
   addEventListener('hashchange', () => { if (signedIn) void open() })
+  initSearch(() => signedIn && !here?.route.bare)
   onSignedOut(() => { if (signedIn || $('in').hidden) signIn(signedIn ? 'Please sign in again.' : '') })
   setInterval(() => { if (signedIn && Math.random() < 0.5) liquids?.drop() }, 25_000)
   enter().catch((err) => { if (err.status !== 401) { $('in').hidden = false; draw($('in'), Broken(err, () => location.reload())) } })

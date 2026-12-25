@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { No, type Chat, type People } from './chat.ts'
+import type { Looked } from './search.ts'
 import { withPictures } from './whiteboard-serve.ts'
 import { Whiteboards, type Waits } from './whiteboards.ts'
 
@@ -107,6 +108,7 @@ export function whiteboardRoutes(c: WhiteboardContext) {
     route,
     /** Those that are open, for the Access page. */
     open: () => all().list(null).map((v) => ({ id: v.id, name: v.title, on: v.members.map((m) => m.creature) })),
+    find: (l: Looked) => all().find(l),
     /** What waits for the person on all of them. Before there is a whiteboard, none is made for this. */
     waits: (): Waits[] => (made || existsSync(c.whiteboardsDb) ? all().waits() : []),
     /** The person's answer to one of these: words to a question, or whether a section is good and what should change. */

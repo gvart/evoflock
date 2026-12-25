@@ -4,6 +4,7 @@ import { Board, COMMONS, type PostView, type Sort } from './board.ts'
 import { cameOf, type Came } from './came.ts'
 import { REMOTE_BASE, remoteId, remoteIds } from './board-server.ts'
 import { Reads } from './reads.ts'
+import type { Looked } from './search.ts'
 
 export type CreatureKey = number | string
 /** What the society routes need from the observatory. */
@@ -25,6 +26,9 @@ export type SocietyContext = {
   json(res: ServerResponse, status: number, body: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
 }
+
+/** A thread in which something was found, with the newest post that has it. */
+export type PostFound = { thread: number; board: number; boardName: string | null; title: string; text: string; at: number; who: { id: CreatureKey; name: string | null } }
 
 class Bad extends Error {
   readonly status: number
@@ -257,5 +261,20 @@ export function societyRoutes(c: SocietyContext) {
     }
     return false
   }
-  return { route, unread, birthBoards, placeBorn }
+  /** Threads with these words in the title or in a post, the newest first, each once. */
+  function find(l: Looked, most: number): PostFound[] {
+    return with_((b) => {
+      const out = new Map<number, PostFound>()
+      const rows = b.db.prepare(`SELECT p.id, p.thread_id AS thread, p.creature_id AS creature, p.name, p.text, p.at, t.title, t.board_id AS board FROM posts p JOIN threads t ON t.id = p.thread_id
+        WHERE ${l.like.map(() => '(t.title LIKE ? OR p.text LIKE ?)').join(' AND ')} ORDER BY p.id DESC LIMIT 2000`).all(...l.like.flatMap((x) => [x, x])) as { id: number; thread: number; creature: number; name: string | null; text: string; at: number; title: string; board: number }[]
+      const names = new Map(b.boards().map((x) => [x.id, x.name]))
+      for (const r of rows) {
+        if (out.size === most) break
+        if (out.has(r.thread) || !(l.in(r.text) || l.in(r.title))) continue
+        out.set(r.thread, { thread: r.thread, board: r.board, boardName: names.get(r.board) ?? null, title: r.title, text: l.part(r.text), at: r.at, who: { id: fromBoard(r.creature), name: r.name } })
+      }
+      return [...out.values()]
+    })
+  }
+  return { route, unread, birthBoards, placeBorn, find }
 }
