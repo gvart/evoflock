@@ -235,7 +235,6 @@ const typing = (e) => /^(INPUT|TEXTAREA)$/.test(e.target.tagName)
 function keys(cx) {
   return (e) => {
     const S = cx.state
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('#top .dlv')) { e.preventDefault(); void find(cx) }
     if (e.key === 'Escape' && (S.menu || S.poll || S.cat) && !document.querySelector('#top .dlv')) { const k = S.menu; Object.assign(S, k ? { menu: '' } : S.poll ? { poll: null } : { cat: null }); cx.draw() }
   }
 }

@@ -7,6 +7,7 @@ import { band } from '../lib/parts.js'
 import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { needsHead, unseenLine } from './home-needs.js'
+import { searchButton } from '../search.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const N = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve']
@@ -26,7 +27,7 @@ export default {
     const awake = !up.length ? 'Everyone rests' : up.length === 1 ? `${nameOf(up[0])} is awake` : up.length === 2 ? `${nameOf(up[0])} and ${nameOf(up[1])} are awake` : `${up.length} are awake`
     const train = d.runs?.find((r) => r.kind === 'train' && r.state === 'running'), broken = (d.models ?? []).filter((m) => m.warning || m.test?.answered === false).length, wrong = (d.connections ?? []).filter((c) => c.test?.ok === false).length
     const lamp = (n) => html`<span class="hsw">${icon('warn', 16, 2.2)}${n}<span class="vh"> to check</span></span>`
-    return html`${band({ title: 'More', line })}<div class="mainx hsp"><nav aria-label="More">
+    return html`${band({ title: 'More', line })}<div class="mainx hsp">${searchButton('Search everywhere')}<nav aria-label="More">
 ${row(cx.href('whiteboards'), 'Whiteboards', 'Where you work on something together')}
 ${row(cx.href('lab'), 'Lab', 'Breed, test, train, try things out')}
 ${row(cx.href('train'), 'Train', train ? `${train.title}, now` : 'Practise, and see who gets better')}

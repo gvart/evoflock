@@ -35,6 +35,7 @@ export function startRoutes({ starts, json, readBody }: Needs) {
     }
   }
   return {
+    list: () => starts.list(),
     /** Before any login: the key is asked for here. */
     async outside(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
       if (!path.startsWith('/api/call/')) return false

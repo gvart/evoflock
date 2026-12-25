@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { No, type Chat, type People } from './chat.ts'
+import type { Looked } from './search.ts'
 import { withPictures } from './whiteboard-serve.ts'
 import { Whiteboards } from './whiteboards.ts'
 
@@ -106,6 +107,7 @@ export function whiteboardRoutes(c: WhiteboardContext) {
     route,
     /** Those that are open, for the Access page. */
     open: () => all().list(null).map((v) => ({ id: v.id, name: v.title, on: v.members.map((m) => m.creature) })),
+    find: (l: Looked) => all().find(l),
     /** What waits for the person on all of them together. */
     waiting: () => all().list(null).reduce((n, v) => n + v.waiting, 0),
     close: () => { made?.close(); made = undefined },

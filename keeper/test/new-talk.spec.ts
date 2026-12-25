@@ -233,7 +233,7 @@ test('a room is opened, changed and closed; its words can still be found', async
   await box.getByLabel('Name of the room').fill('High water')
   await box.getByRole('button', { name: 'Keep it so' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'High water' })).toBeVisible()
-  await page.keyboard.press('Control+k')
+  await page.getByRole('button', { name: 'Find', exact: true }).click()
   await page.getByLabel('Find something somebody said').fill('marzipan')
   await expect(box.getByText('Marzipan at dawn')).toBeVisible()
   await page.keyboard.press('Escape')

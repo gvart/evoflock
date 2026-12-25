@@ -691,6 +691,22 @@ moments, so show them on your own clock, wherever its day is. `reach` is `null` 
 An engine from before this is asked for nothing it does not know: being on call and more than 8 parts are refused until it is
 updated, and it gets its first task as a message.
 
+## Search
+
+Press Search in the menu, or `Ctrl K` (`Cmd K` on a Mac) on any page; on a phone it is at the top of More. It finds agents, work, whiteboards and files, what was said in Talk and on the boards, what
+they remember, and pages, settings, connections and models. Up and down choose, Enter opens. The last row gives what you typed as a job to whoever fits best.
+
+| | |
+|---|---|
+| `GET /api/search?q=` | `parts`, each with its `part` (`agents`, `work`, `boards`, `talk` or `memories`), the best four `items`, how many were `found` (at most 50) and whether there are `more`. A part with nothing is left out |
+| `GET /api/search?q=&part=talk` | up to 50 of that one part |
+
+- **Every word has to be there**, at the beginning of a word, whatever its case. It compares words, not meanings: "contracts" does not find "agreements". No AI is asked, so it costs nothing. With accents, type them too: in memories, on boards and on whiteboards "uber" does not find "über".
+- **What fits best** comes first: what is called that, then what has the words in its name, then what has them in its text; between equals the newest, for memories the strongest.
+- **An agent** is found by its name, what it works on, a project it leads, and jobs or tests about it that it did (the rule of `/api/skills`). What it knows counts only when nobody has more to do with it.
+- **Not found**: what agents on paired computers remember (they are in `unread`; their names and what they said in Talk are found), files in an agent's own folders that were never sent, memories that were put away, closed rooms, and jobs older than the 200 newest that are done. A part that couldn't be read is in `missing`.
+- Pages, settings, connections and models are found by the page itself, not by this address.
+
 ## What it thinks about, and how creatures get on
 
 **Topics.** A creature's memories lie in at most seven topics. Its long sleep sorts them, in the same call to its model as the rest of the
