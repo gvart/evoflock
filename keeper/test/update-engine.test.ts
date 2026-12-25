@@ -28,13 +28,16 @@ test('in container mode the engine is kept for the next births, and each creatur
   const s = createServer((c) => c.once('data', (d) => { asked.push(JSON.parse(String(d))); c.end('{"ok":true}') }))
   await new Promise<void>((r) => s.listen(at('run/keeper/helper.sock'), r))
   const stub = (name: string, body: string) => writeFileSync(at(`bin/${name}`), `#!/bin/bash\n${body}\n`, { mode: 0o755 })
-  stub('docker', `echo "$*" >> "${at('docker.log')}"; [[ $1 != inspect ]] || echo true`)
+  // the restart fails, because the helper made its container anew meanwhile
+  stub('docker', `echo "$*" >> "${at('docker.log')}"
+if [[ $1 == inspect ]]; then echo "true $(cat "${at('started')}" 2>/dev/null)"; fi
+if [[ $1 == restart ]]; then echo "$RANDOM$RANDOM" > "${at('started')}"; echo "container has already been removed" >&2; exit 1; fi`)
   stub('setpriv', 'while [[ $1 != -- ]]; do shift; done; shift; exec "$@"')
   stub('runuser', `echo "$*" >> "${at('notes.log')}"`)
   stub('install', 'mkdir -p "$(dirname "${!#}")"; cp "${@: -2}"')
   // nothing of this machine's own but what the script needs, so a podman here is not found
   const own = (n: string) => execFileSync('/bin/sh', ['-c', `command -v ${n}`], { encoding: 'utf8', env: process.env }).trim()
-  for (const n of ['node', 'git', 'bash', 'sh', 'env', 'realpath', 'dirname', 'cat', 'grep', 'head', 'sed', 'mkdir', 'cp', 'chmod', 'rm', 'stat']) symlinkSync(own(n), at(`bin/${n}`))
+  for (const n of ['node', 'git', 'bash', 'sh', 'env', 'realpath', 'dirname', 'cat', 'grep', 'head', 'sed', 'mkdir', 'cp', 'chmod', 'rm', 'sleep', 'stat']) symlinkSync(own(n), at(`bin/${n}`))
   const here = at('update-engine')
   writeFileSync(here, readFileSync(script, 'utf8').replace(/^\[\[ \$EUID -eq 0 \]\].*$/m, '').replaceAll('PATH=/usr/local/bin:/usr/bin:/bin', 'PATH="$PATH"')
     .replaceAll('/run/keeper', at('run/keeper')).replaceAll('/var/lib/', `${at('var/lib')}/`).replaceAll('/opt/keeper', join(import.meta.dirname, '..')).replaceAll('/tmp/engine-update', at('engine-update')).replaceAll('/etc/creature-models/bounds.json', at('bounds.json')))
@@ -50,7 +53,7 @@ test('in container mode the engine is kept for the next births, and each creatur
     assert.equal(readFileSync(at('var/lib/creatures/2/home/engine/a.ts'), 'utf8'), 'two')
     assert.deepEqual(readFileSync(at('var/lib/keeper/engine/engine.bundle')), readFileSync(at('new.bundle')))
     assert.deepEqual(asked, [{ do: 'pause', creature: 2 }, { do: 'resume', creature: 2 }])
-    assert.deepEqual(readFileSync(at('docker.log'), 'utf8').trim().split('\n'), ['inspect --format {{.State.Running}} creature-2', 'restart -t 30 creature-2'])
+    assert.deepEqual(readFileSync(at('docker.log'), 'utf8').trim().split('\n'), ['inspect --format {{.State.Running}} {{.State.StartedAt}} creature-2', 'restart -t 30 creature-2', 'inspect --format {{.State.Running}} {{.State.StartedAt}} creature-2'])
     assert.equal(JSON.parse(readFileSync(at('var/lib/creatures/2/data/control/notice.json'), 'utf8')).text, 'Your code was updated by the person who made you. Why: you can count to two\nWhat changed:\n- it is two')
     assert.match(r.out, /creature 3 has no living engine: skipped/)
     assert.ok(!existsSync(at('home/creature')))

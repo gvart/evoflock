@@ -263,7 +263,16 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
       console.log(mounts.filter((l) => /virtiofs|9p|sshfs/.test(l)).join('\n'))
       assert.deepEqual(mounts.filter((l) => /^(virtiofs|9p|fuse\.sshfs)$/.test(l.split(' ')[2] ?? '')), [], 'no folder of the Mac is in it')
 
-      // the same Mac as a place of a house: a second small Linux joins it, as it would join one on another computer
+      // the Mac was switched off and on
+      const again = Date.now()
+      lima('stop', 'house')
+      lima('start', '--timeout', '4m', 'house')
+      await until('its page answers again', async () => (await fetch(`http://127.0.0.1:${here.port}/`).catch(() => null))?.ok || undefined)
+      console.log(`it is back after ${Math.round((Date.now() - again) / 1000)} s`)
+
+      // the same Mac as a place of a house: a second small Linux joins it, as it would join one on another computer. GitHub
+      // loses most of its Macs that run two, so this is tried only when somebody asks for it
+      if (process.env.PLACE !== '1') return
       await joins({ data, page }, main, api, 'linux-vm')
       assert.equal(lima('list', '--format', '{{.Name}} {{.Status}}').split('\n').sort().join(), 'house Running,place Running')
     })

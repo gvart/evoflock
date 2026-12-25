@@ -7,7 +7,7 @@ import { dirname } from 'node:path'
 import { findDocker, hashKey, Here, newKey, type HereOptions, type Kept, type Run } from './here.ts'
 import { fitsLinux, InLinux } from './linux.ts'
 import { fitsSystem, OnSystem } from './system.ts'
-import { nameOf, Other, thereFrom, type OtherStep, type There, type Trust, type Wish } from './other.ts'
+import { AlreadyThere, nameOf, Other, thereFrom, type OtherStep, type There, type Trust, type Wish } from './other.ts'
 
 type File = { here: Kept | null; /** what is here for agents of a house elsewhere */ place: Kept | null; /** by origin */ keys: Record<string, string>; /** the keys of other computers, by address */ prints: Record<string, string> }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -76,9 +76,10 @@ export function addressTo(origin: string): Promise<string> {
   })
 }
 
-export type OtherState = { working: boolean; mode: Wish['mode'] | null; name: string; step: OtherStep | 'share' | 'open' | 'done' | null; line: string; error: string; log: string; /** the person is asked whether this is the right computer */ ask: { at: string; print: string } | null }
-const NOTHING: OtherState = { working: false, mode: null, name: '', step: null, line: '', error: '', log: '', ask: null }
-export type Join = { address: string; user: string; password: string }
+export type OtherState = { working: boolean; mode: Wish['mode'] | null; name: string; step: OtherStep | 'share' | 'open' | 'done' | null; line: string; error: string; log: string; /** the person is asked whether this is the right computer */ ask: { at: string; print: string } | null; /** a house is there already: the address of its page, and whether the app can keep it up to date from now on */ already: { origin: string; can: boolean } | null }
+const NOTHING: OtherState = { working: false, mode: null, name: '', step: null, line: '', error: '', log: '', ask: null, already: null }
+export type Join = { address: string; user: string; password: string; take?: boolean }
+const pageAt = (t: There, port: number) => new URL(`http://${t.host.includes(':') ? `[${t.host}]` : t.host}:${port}`).origin
 
 type Parts = Pick<HereOptions, 'source' | 'timeZone' | 'changed' | 'answers'> & {
   file: string
@@ -144,9 +145,9 @@ export class Homes {
   build(j: Join): Promise<string> {
     return this.go(j, 'observatory', async (o, there) => {
       const key = newKey()
-      const origin = new URL(`http://${there.host.includes(':') ? `[${there.host}]` : there.host}:8080`).origin
+      const origin = pageAt(there, 8080)
       // the password is one that nobody knows: the person may choose their own in the first setup
-      await o.install(this.p.source, { mode: 'observatory', passwordHash: hashKey(newKey()), keyHash: hashKey(key) }, this.told())
+      await o.install(this.p.source, { mode: 'observatory', passwordHash: hashKey(newKey()), keyHash: hashKey(key), ...(j.take ? { take: true } : {}) }, this.told())
       this.file.set({ keys: { ...this.file.now.keys, [origin]: key } })
       this.tell({ step: 'open', line: '' })
       for (let i = 0; i < 40; i++) { if (await this.p.answers(origin)) return origin; await new Promise((r) => setTimeout(r, 1500)) }
@@ -211,7 +212,8 @@ export class Homes {
       return r
     } catch (err) {
       this.answer = null
-      this.tell({ working: false, step: null, error: (err as Error).message, ask: null })
+      if (err instanceof AlreadyThere) this.tell({ working: false, step: null, line: '', log: '', ask: null, already: { origin: pageAt(there, err.port), can: err.can } })
+      else this.tell({ working: false, step: null, error: (err as Error).message, ask: null })
       throw err
     } finally { o?.end() }
   }

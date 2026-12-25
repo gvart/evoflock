@@ -48,6 +48,26 @@ if [[ $way == system ]]; then
   for i in $(seq 30); do ! sudo podman ps -a --format '{{.Names}}' | grep creature- || break; (( i < 30 )) || fails "nobody was born"; sleep 2; done
 fi
 
+if [[ $way == system ]]; then
+  # one that push.sh put there has no export of its own. The app may open it, and take it over when the person says so
+  stage=$(mktemp -d); chmod 755 "$stage"; cp -R deploy engine keeper "$stage/"; echo >> "$stage/engine/README.md"
+  sudo rm -rf /var/lib/evoflock-export
+  before=$(sudo cat /etc/keeper-web.env)
+  take() { printf '%s\n%s\n' "$(printf 'x')" "$1" | sudo bash "$stage/deploy/from-app.sh" "$stage" observatory "${@:2}"; }
+  if take '' > /tmp/there.log 2>&1; then fails "it was changed without a yes"; fi
+  grep -qx 'THERE: 8080 yes' /tmp/there.log || { cat /tmp/there.log; fails "it does not say what is there"; }
+  [[ $(sudo cat /etc/keeper-web.env) == "$before" && ! -e /var/lib/evoflock-export ]] || fails "it changed something without a yes"
+  # shellcheck disable=SC2016
+  take 'scrypt$00$00' take || fails "it could not be taken over"
+  cookie=$(enter "$password"); [[ -n $cookie ]] || fails "the password was lost"
+  sudo grep -qxF 'WEB_APP_KEY_HASH=scrypt$00$00' /etc/keeper-web.env || fails "the app has no key"
+  sudo git -C /var/lib/evoflock-export/engine log --oneline | awk 'END { exit NR < 2 }' || fails "the history does not go on"
+  sudo sh -c 'ls /var/lib/creatures/*/home/engine/README.md' || fails "whoever lives there did not get the new version"
+  ask "$at/api/creatures" | grep '"id"' >/dev/null || fails "whoever lived there is gone"
+  take '' || fails "it is not brought up to date after that"
+  echo "== it was taken over"
+fi
+
 # removed: not without a yes, and then nothing is left of it
 if ANSWER=no run $options --remove; then fails "it was removed without a yes"; fi
 enter "$password" | grep . >/dev/null || fails "a no changed something"
