@@ -20,6 +20,7 @@ import type { CentralFor } from './central-accounts.ts'
 import { parcel, type Parcel } from './parcel.ts'
 import { answer, parseBody, type BodyCommand } from './evolution.ts'
 import type { ConnectionAnswer } from './connections.ts'
+import type { AccessAnswer } from './access.ts'
 import type { AskAnswer } from './asks.ts'
 import type { DoorAnswer } from './door-ask.ts'
 import type { HouseFile } from './moving.ts'
@@ -114,6 +115,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** refused
   /** what a creature may use */ bounds?: BoundsView
   /** the file of the whole house */ house?: HouseFile
   /** about the roles */ role?: RoleAnswer
+  /** about who may reach what */ access?: AccessAnswer
   /** about the experiments */ experiment?: ExperimentAnswer
   /** what stretches of work cost */ workCosts?: Cost[]
   /** about what waits for a yes */ ask?: AskAnswer

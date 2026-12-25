@@ -55,6 +55,7 @@ import { bringsHouse, housePages } from './web-house.ts'
 import { readMachine } from './machine.ts'
 import { Environments, HERE, placeHere, type Environment } from './environments.ts'
 import { experimentPages } from './web-experiments.ts'
+import { accessPages } from './web-access.ts'
 import { rolePages, type House } from './web-roles.ts'
 import { trialPages } from './web-trials.ts'
 import { Telegram, type HouseCall } from './telegram.ts'
@@ -1284,6 +1285,7 @@ function makeSite(o: SiteOptions) {
   const roleRoutes = o.house ? rolePages({ ask, json, readBody, house: o.house.roles, log: (payload, creature) => {
     try { if (creature === undefined) o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }); else o.noteTo?.(creature, payload) } catch { /* it ran */ }
   } }) : undefined
+  const accessRoutes = o.house ? accessPages({ ask, json, readBody, house: o.house.roles, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } }) : undefined
   const trialRoutes = trialPages({ ask, json, readBody, file: sendGenome, ...(o.jobs ? { jobs: o.jobs } : {}), log: (payload, creature) => {
     try { if (creature !== undefined && o.noteTo) o.noteTo(creature, payload); else o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ }
   } })
@@ -1907,6 +1909,7 @@ function makeSite(o: SiteOptions) {
     if (ownModels && await trialRoutes.route(req, res, path, url.searchParams)) return
     if (ownModels && await experimentRoute(req, res, path)) return
     if (ownModels && roleRoutes && await roleRoutes.route(req, res, path, url.searchParams)) return
+    if (ownModels && accessRoutes && await accessRoutes.route(req, res, path)) return
 
     if (method === 'GET') {
       if (path === '/api/setup') return json(res, 200, await setupView())

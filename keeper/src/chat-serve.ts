@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { Barred, type Gate } from './access-gate.ts'
 import { openBrain, type BrainDb } from './brain-read.ts'
 import { Chat, MAX_FILE, No, type BrainWord, type FileRef, type Life, type People } from './chat.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
@@ -88,7 +89,7 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
 }
 
 /** The chat for the creature `id`, known by its token. False when the address is none of the chat's. */
-export async function chatForCreature(chat: Chat, id: number, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+export async function chatForCreature(chat: Chat, id: number, req: IncomingMessage, res: ServerResponse, access?: (id: number) => Promise<Gate>): Promise<boolean> {
   const url = new URL(req.url ?? '/', 'http://board'), path = url.pathname
   if (!path.startsWith('/chat/')) return false
   try {
@@ -96,23 +97,27 @@ export async function chatForCreature(chat: Chat, id: number, req: IncomingMessa
     const me = chat.me(id)
     if (!me) throw new No('Talk is closed for you now', 409)
     const what = `${req.method} ${path.slice('/chat'.length)}`
+    // what the policies say (access.ts). Reading is for Talk as a whole; writing is asked for the room it is written in
+    const gate = access ? await access(id) : null
+    if (gate && req.method === 'GET' && !gate.sees('chat:read', 'room:any')) throw new No('your person has not allowed you to read in Talk', 403)
+    const need = async (act: string, n?: unknown) => { const room = n === undefined ? null : chat.roomOfN(me, n); await gate?.need(`chat:${act}`, `room:${room?.id ?? 'any'}`, room?.name ?? '') }
     if (what === 'GET /next') {
       const num = (k: string) => { const v = url.searchParams.get(k) ?? '0'; return /^\d{1,15}$/.test(v) ? Number(v) : 0 }
       chat.knows(me, (url.searchParams.get('can') ?? '').split(' ').filter((w) => /^[a-z]{1,20}$/.test(w)).slice(0, 20).join(' '))
       send(res, 200, chat.next(me, num('after'), num('read')))
-    } else if (what === 'POST /files') send(res, 200, await takeFile(chat, req, me, url.searchParams.get('name')))
+    } else if (what === 'POST /files') { await need('files'); send(res, 200, await takeFile(chat, req, me, url.searchParams.get('name'))) }
     else if (what.startsWith('GET /files/')) {
       const f = chat.file(path.slice('/chat/files/'.length), me)
       if (!f) throw new No('no such file', 404)
       sendFile(chat, req, res, f)
-    } else if (what === 'POST /say') send(res, 200, chat.sayAs(me, await readBody(req)))
-    else if (what === 'POST /face') { const b = await readBody(req); chat.faceAs(me, b.message, b.face); send(res, 200, { ok: true }) }
-    else if (what === 'POST /answer') { const b = await readBody(req); send(res, 200, { answers: chat.standAs(me, b.message, b.answer) }) }
+    } else if (what === 'POST /say') { const b = await readBody(req); await need('write', b.room); send(res, 200, chat.sayAs(me, b)) }
+    else if (what === 'POST /face') { const b = await readBody(req); await need('write'); chat.faceAs(me, b.message, b.face); send(res, 200, { ok: true }) }
+    else if (what === 'POST /answer') { const b = await readBody(req); await need('write'); send(res, 200, { answers: chat.standAs(me, b.message, b.answer) }) }
     else throw new No('not found', 404)
   } catch (err) {
     if (res.headersSent) { res.destroy(); return true }
-    if (!(err instanceof No)) console.error('chat:', err)
-    send(res, err instanceof No ? err.status : 500, { error: err instanceof No ? err.message : 'the chat failed' })
+    if (!(err instanceof No) && !(err instanceof Barred)) console.error('chat:', err)
+    send(res, err instanceof No || err instanceof Barred ? err.status : 500, { error: err instanceof No || err instanceof Barred ? err.message : 'the chat failed' })
   }
   return true
 }

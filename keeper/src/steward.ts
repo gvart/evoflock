@@ -40,7 +40,9 @@ import { makeCatchUp } from './catch-up.ts'
 import { makeMixing } from './mixing.ts'
 import { makeTrials, type Trials } from './trials.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
+import { makeAccess, type Access } from './access.ts'
 import { makeAsks } from './asks.ts'
+import { readStore, saveStore } from './connection-store.ts'
 import { makeDoors } from './door-ask.ts'
 import type { Binder } from './bounds-set.ts'
 import type { Stretch } from './projects.ts'
@@ -482,11 +484,17 @@ export function makeSteward(o: StewardOptions) {
     writeAs(env.owner ?? resolveOwner(env.dataDir), env.dataDir, join(env.dataDir, 'control', 'rest-now'), JSON.stringify({ at: o.clock(), ...(now ? { now } : {}) }))
   }
   function noteTo(id: number, text: string): void { try { envFor(id)?.life?.ops.note(text) } catch (err) { console.error('note failed:', err) } }
-  let kept: Roles | null = null
+  let kept: Roles | null = null, keptAccess: Access | null = null
+  const lifeAt = (id: number) => { const env = envFor(id), l = env && !inExperiment(id) && nowLiving(env); return l && !isOver({ ...env, ...env.life! }) ? { life: l.lifeId, alone: l.mode === 'alone' } : null }
+  /** Who may reach what. What it says about connections is written where the relay reads it, at every change. */
+  const access = (): Access => (keptAccess ??= makeAccess(join(o.roots.keeperData, 'access.json'), { now: o.clock, ids, life: lifeAt, groups: () => (anyRoles() ? roles().groupsNow() : []), changed: tellRelay }))
+  const anyAccess = () => keptAccess !== null || existsSync(join(o.roots.keeperData, 'access.json'))
+  function tellRelay(): void { if (o.connections) saveStore(o.connections, { ...readStore(o.connections), access: access().forRelay() }) }
   /** Opened when first asked for. */
   const roles = (): Roles => (kept ??= makeRoles(join(o.roots.keeperData, 'roles.db'), {
     now: o.clock, ids,
-    life: (id) => { const env = envFor(id), l = env && !inExperiment(id) && nowLiving(env); return l && !isOver({ ...env, ...env.life! }) ? { life: l.lifeId, alone: l.mode === 'alone' } : null },
+    life: lifeAt,
+    policy: { holds: (by) => access().holds(by), tool: (by, tool, target) => access().tool(by, tool, target), reaches: (by, target) => access().reaches(by, target) },
     coming: (id) => { const life = envFor(id)?.life, b = life ? readBirth(life.keeperData) : null; return b?.state === 'preparing' ? b.lifeId : null },
     paused: (id) => lstatSync(join(envFor(id)!.dataDir, 'control', 'pause'), { throwIfNoEntry: false }) !== undefined,
     run: (c, id) => handleOne({ ...c, creature: id }),
@@ -512,7 +520,7 @@ export function makeSteward(o: StewardOptions) {
     note: noteTo,
   }))
   const anyRoles = () => kept !== null || existsSync(join(o.roots.keeperData, 'roles.db'))
-  const asks = makeAsks(o.connections && o.models ? { port: o.models.relayPort, models: o.models.dir } : null, roles)
+  const asks = makeAsks(o.connections && o.models ? { port: o.models.relayPort, models: o.models.dir } : null, roles, access)
   const doors = makeDoors(o.connections && o.models ? { port: o.models.relayPort, models: o.models.dir } : null)
 
   /** A role for a helper that is made for it: born in a container of its own, with the first words of its person. */
@@ -529,7 +537,11 @@ export function makeSteward(o: StewardOptions) {
     try {
       if (String(c.do).startsWith('ask-')) return { ok: true, ask: await asks.handle(c) }
       if (c.do === 'role-add' && isObj(c.set) && c.set.who === 'new') { const { who: _, ...set } = c.set; return { ok: true, role: await newHelper(set, c.birth ?? {}) } }
-      return { ok: true, role: await roles().handle(c) }
+      if (String(c.do).startsWith('access-')) return { ok: true, access: await access().handle(c) }
+      const role = await roles().handle(c)
+      // who is in a group counts for the policies given to it
+      if (String(c.do).startsWith('group-') && anyAccess()) try { tellRelay() } catch (err) { console.error('access:', (err as Error).message) }
+      return { ok: true, role }
     } catch (err) { return failed(String(c.do), err) }
   }
   // ---- projects: the board service keeps them; what they cost and who has to stop is asked here
@@ -890,7 +902,7 @@ export function makeSteward(o: StewardOptions) {
 
   async function handleAny(cmd: unknown): Promise<Result> {
     const c = isObj(cmd) ? cmd : {}
-    if (typeof c.do === 'string' && /^(role|group|ask)-/.test(c.do)) return handleRoles(c)
+    if (typeof c.do === 'string' && /^(role|group|ask|access)-/.test(c.do)) return handleRoles(c)
     if (typeof c.do === 'string' && c.do.startsWith('door-')) try { return { ok: true, door: await doors.handle(c) } } catch (err) { return failed(c.do, err) }
     if (typeof c.do === 'string' && /^(experiment|village)-/.test(c.do)) return handleExperiments(c)
     const r = await handleOne(cmd)
