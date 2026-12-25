@@ -36,7 +36,8 @@ Then it shows that observatory in a window of its own. The agents don't stop whe
 8 GB. "Use Docker instead" at the first start puts the house into Docker. To remove the Linux with everybody in it, quit the app, then:
 `LIMA_HOME=~/.evoflock/linux ~/.evoflock/lima-*/bin/limactl delete --force house && rm -rf ~/.evoflock`.
 
-When the house runs on another computer, a second small Linux called `place` can hold agents of that house on this Mac.
+When the house runs on another computer, a second small Linux called `place` can hold agents of that house on this Mac. On Windows
+and older Macs that is a second container, `evoflock-place`, with a volume of the same name.
 The house reaches it on port 8444 of this Mac, over TLS and with the certificate from pairing; it has no page of its own.
 
 **Without Docker on Linux** it runs as services of the system, and Podman, which comes along, keeps the agents apart from each other and from your

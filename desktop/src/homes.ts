@@ -4,12 +4,12 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'n
 import { connect } from 'node:net'
 import { cpus, networkInterfaces, release, totalmem } from 'node:os'
 import { dirname } from 'node:path'
-import { hashKey, Here, newKey, type HereOptions, type Kept, type Run } from './here.ts'
+import { findDocker, hashKey, Here, newKey, type HereOptions, type Kept, type Run } from './here.ts'
 import { fitsLinux, InLinux } from './linux.ts'
 import { fitsSystem, OnSystem } from './system.ts'
 import { nameOf, Other, thereFrom, type OtherStep, type There, type Trust, type Wish } from './other.ts'
 
-type File = { here: Kept | null; /** the small Linux here whose agents belong to a house elsewhere */ place: Kept | null; /** by origin */ keys: Record<string, string>; /** the keys of other computers, by address */ prints: Record<string, string> }
+type File = { here: Kept | null; /** what is here for agents of a house elsewhere */ place: Kept | null; /** by origin */ keys: Record<string, string>; /** the keys of other computers, by address */ prints: Record<string, string> }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const words = (v: unknown) => (isObj(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string')) : {})
 const port = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) < 65_536
@@ -97,8 +97,8 @@ export class Homes {
   private readonly docker: Here
   private readonly system: OnSystem
   private readonly linux: InLinux
-  /** the small Linux whose agents belong to the house that is open, wherever that is */
-  readonly place: InLinux
+  /** what holds the agents of a house elsewhere on this computer */
+  readonly place: InLinux | Here
   /** how a first house here is made; a house that is there keeps its way */
   private first: Way = without() ?? 'docker'
   other: OtherState = NOTHING
@@ -112,7 +112,9 @@ export class Homes {
     this.system = new OnSystem({ ...p, run, kept })
     const mac = { ...p, run, env: process.env, arch: process.arch, cpus: cpus().length, memory: totalmem(), fetch }
     this.linux = new InLinux({ ...mac, kept })
-    this.place = new InLinux({ ...mac, as: 'place', kept: { get: () => this.file.now.place, set: (place: Kept) => this.file.set({ place }) } })
+    const placed = { as: 'place' as const, kept: { get: () => this.file.now.place, set: (place: Kept) => this.file.set({ place }) } }
+    const way = this.file.now.place ? this.file.now.place.way ?? 'docker' : without() === 'linux' ? 'linux' : 'docker'
+    this.place = way === 'linux' ? new InLinux({ ...mac, ...placed }) : new Here({ ...p, run, platform: process.platform, env: process.env, ...placed })
   }
   get way(): Way { return this.file.now.here ? this.file.now.here.way ?? 'docker' : this.first }
   get here(): Here | OnSystem | InLinux { return this[this.way] }
@@ -166,11 +168,12 @@ export class Homes {
     url.hostname = address
     return url.origin
   }
-  /** Whether agents of a house elsewhere can live on this computer in a small Linux of the app's own. */
-  get canPlace(): boolean { return without() === 'linux' }
-  /** Makes this computer a place of the house that is open: its agents live here in a small Linux, and the house stays where it is. */
+  get placeWay(): 'linux' | 'docker' { return this.place instanceof InLinux ? 'linux' : 'docker' }
+  /** Whether to offer that at all. On Windows and Mac somebody without Docker is told what is missing; on Linux one command
+   *  (install.sh --join) does the same without it. */
+  get canPlace(): boolean { return this.placeWay === 'linux' || process.platform !== 'linux' || findDocker(process.platform, process.env) !== null }
+  /** Makes this computer a place of the house that is open: its agents live here, in the app's small Linux or in Docker, and the house stays where it is. */
   async placeHere(name: string): Promise<void> {
-    if (!this.canPlace) throw new Error('This computer can’t do that yet. It needs a Mac with macOS 13 or later and 8 GB of memory.')
     if (this.place.working) throw new Error('It is being set up already.')
     const observatory = await this.openFor(undefined, () => {}), url = await addressTo(observatory)
     if (!await this.place.up({ observatory, url, name, code: () => this.p.code() })) throw new Error(this.place.state.trouble?.words ?? 'That did not work.')

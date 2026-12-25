@@ -7,6 +7,8 @@
 #
 # "== <word>" on a line of its own is read by the desktop app, which shows it as a step: folders, runtime, bodies, engine,
 # open. "== ready" comes when the page answers.
+# EVOFLOCK_AS=place: no house, but a place for agents of one elsewhere, which comes to them on port 8444 once `observatory-entry
+# pair` was run in here.
 set -euo pipefail
 step() { echo "== $1"; }
 SRC=/opt/evoflock
@@ -82,7 +84,9 @@ elif [[ $(head_of) != "$(cat /house/engine-export/given 2>/dev/null)" ]]; then n
 [[ -n $new_engine ]] || head_of > /house/engine-export/given
 
 step open
-observatory-entry & observatory=$!
+as=${EVOFLOCK_AS:-house}
+if [[ $as == place ]]; then observatory-entry agent & else observatory-entry & fi
+observatory=$!
 # with a limit of its own to its memory where that can be had, as in compose.yaml
 (
   if mkdir -p /sys/fs/cgroup/relay 2>/dev/null && echo 512M > /sys/fs/cgroup/relay/memory.max 2>/dev/null; then echo "$BASHPID" > /sys/fs/cgroup/relay/cgroup.procs || true; fi
@@ -90,7 +94,12 @@ observatory-entry & observatory=$!
   until [[ -S /run/keeper/helper.sock ]]; do sleep 0.3; done
   exec observatory-entry relay
 ) & relay=$!
-until node -e 'fetch(`http://127.0.0.1:${process.env.WEB_PORT}/`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))'; do
+up() {
+  # an agent listens only once a house has it
+  if [[ $as == place ]]; then [[ -S /run/keeper/helper.sock ]]; return; fi
+  node -e 'fetch(`http://127.0.0.1:${process.env.WEB_PORT}/`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))'
+}
+until up; do
   kill -0 "$observatory" 2>/dev/null || { echo "the observatory does not start" >&2; exit 1; }
   sleep 0.5
 done
