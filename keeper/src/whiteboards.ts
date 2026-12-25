@@ -11,7 +11,7 @@ import type { Fits, Looked } from './search.ts'
  *
  *  Not to be mixed up with the boards of board.ts, where creatures write to each other under made-up names. */
 
-export const KINDS = ['note', 'text', 'shape', 'line', 'picture', 'doc', 'section', 'table', 'page'] as const
+export const KINDS = ['note', 'text', 'shape', 'line', 'picture', 'doc', 'section', 'table', 'page', 'app'] as const
 export type ItemKind = typeof KINDS[number]
 export const COLORS = ['yellow', 'pink', 'green', 'blue', 'orange', 'violet', 'grey'] as const
 export const SHAPES = ['box', 'pill', 'diamond', 'oval'] as const
@@ -23,6 +23,13 @@ const FAR = 100_000
 /** An older state is kept when the last one is older than this. */
 const STATE_EVERY = 10 * 60_000
 const MAX_STATES = 200
+/** The page of an app: one HTML file with its styles and scripts in it. */
+const MAX_APP = 300_000, MAX_VERSIONS = 30
+const pageOf = (v: unknown): string => {
+  if (typeof v !== 'string' || !v.trim()) throw new No('an app is one HTML page with its styles and scripts in it: give it as html')
+  if (v.length > MAX_APP) throw new No(`the page of an app is at most ${MAX_APP} characters; this one has ${v.length}`)
+  return v
+}
 /** One who did something this short a while ago is "here now". */
 export const HERE_MS = 2 * 60_000
 /** The person, where a number says who. */
@@ -91,8 +98,8 @@ const oneOf = <T extends string>(v: unknown, all: readonly T[], what: string, or
 const first = (t: string, n = 60) => { const l = t.split('\n')[0]!.trim(); return l.length > n ? `${l.slice(0, n - 1)}…` : l }
 
 /** The size a thing has when none is given. */
-const SIZE: Record<ItemKind, [number, number]> = { note: [180, 180], text: [360, 60], shape: [250, 90], line: [0, 0], picture: [320, 240], doc: [560, 590], section: [860, 660], table: [640, 360], page: [560, 400] }
-const NAMES: Record<ItemKind, string> = { note: 'a note', text: 'a text', shape: 'a shape', line: 'an arrow', picture: 'a picture', doc: 'a document', section: 'a section', table: 'a table', page: 'a page' }
+const SIZE: Record<ItemKind, [number, number]> = { note: [180, 180], text: [360, 60], shape: [250, 90], line: [0, 0], picture: [320, 240], doc: [560, 590], section: [860, 660], table: [640, 360], page: [560, 400], app: [560, 420] }
+const NAMES: Record<ItemKind, string> = { note: 'a note', text: 'a text', shape: 'a shape', line: 'an arrow', picture: 'a picture', doc: 'a document', section: 'a section', table: 'a table', page: 'a page', app: 'an app' }
 
 export class Whiteboards {
   private db: DatabaseSync
@@ -351,6 +358,7 @@ export class Whiteboards {
           return cols.map((_, i) => (r[i] === undefined || r[i] === null ? '' : words(String(r[i]), MAX_CELL, 'a cell', true)))
         }) }
       }
+      case 'app': return { title: words(v.title ?? 'App', MAX_TITLE, 'the title'), version: typeof v.version === 'number' ? v.version : 1, size: typeof v.size === 'number' ? v.size : 0 }
       case 'page': {
         if (typeof v.creature !== 'number') throw new No('a page is the page a creature made for itself')
         return { creature: v.creature }
@@ -358,7 +366,7 @@ export class Whiteboards {
     }
   }
   private label(kind: ItemKind, data: Record<string, unknown>): string {
-    const t = kind === 'doc' || kind === 'section' || kind === 'table' ? data.title : kind === 'picture' ? data.caption || data.name : kind === 'line' ? data.label : data.text
+    const t = kind === 'doc' || kind === 'section' || kind === 'table' || kind === 'app' ? data.title : kind === 'picture' ? data.caption || data.name : kind === 'line' ? data.label : data.text
     return typeof t === 'string' && t ? first(t) : ''
   }
   /** A free place for a new thing: in a section, row by row; otherwise to the right of everything. */
@@ -382,13 +390,15 @@ export class Whiteboards {
       const b = this.mine(id, who), bid = b.id as number
       const kind = oneOf(d.kind, KINDS.filter((k) => k !== 'page' || who === null), 'kind')
       if ((this.one('SELECT count(*) AS c FROM items WHERE board_id = ? AND gone_at IS NULL', bid)!.c as number) >= MAX_ITEMS) throw new No(`a whiteboard holds up to ${MAX_ITEMS} things; take some away first`, 409)
-      const data = this.dataOf(kind, d, bid)
+      const html = kind === 'app' ? pageOf(d.html) : ''
+      const data = this.dataOf(kind, kind === 'app' ? { title: d.title, size: html.length } : d, bid)
       const w = kind === 'line' ? 0 : d.w === undefined ? SIZE[kind][0] : num(d.w, 'w', 40, 8000), h = kind === 'line' ? 0 : d.h === undefined ? SIZE[kind][1] : num(d.h, 'h', 30, 8000)
       const at = kind === 'line' ? { x: 0, y: 0 } : d.x !== undefined && d.y !== undefined ? { x: num(d.x, 'x', -FAR, FAR), y: num(d.y, 'y', -FAR, FAR) } : this.place(bid, w, h, d.in)
       this.keepState(bid)
       const now = this.now(), me = who?.creature ?? YOU
       const iid = Number(this.run('INSERT INTO items (board_id, kind, x, y, w, h, data, by, life, at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', bid, kind, at.x, at.y, w, h, JSON.stringify(data), me, who?.life ?? 0, now, now, me))
       if (kind === 'doc') this.run('INSERT INTO drafts VALUES (?, 1, ?, ?, ?, ?)', iid, data.title as string, data.text as string, me, now)
+      if (kind === 'app') this.run('INSERT INTO drafts VALUES (?, 1, ?, ?, ?, ?)', iid, data.title as string, html, me, now)
       this.note(bid, who, 'put', iid, `${NAMES[kind]}${this.label(kind, data) ? `: ${this.label(kind, data)}` : ''}`)
       this.isHere(bid, who, `puts ${NAMES[kind]}`, kind === 'line' ? undefined : { x: at.x + w / 2, y: at.y + h / 2 })
       return this.item(this.one('SELECT * FROM items WHERE id = ?', iid)!)
@@ -404,14 +414,25 @@ export class Whiteboards {
   alter(id: unknown, who: Who, item: unknown, d: Record<string, unknown>): Item {
     return this.tx(() => {
       const b = this.mine(id, who), bid = b.id as number, r = this.thing(bid, item), kind = r.kind as ItemKind, iid = r.id as number
-      const { x, y, w, h, draft, kind: _k, in: _in, ...rest } = d
-      const moved = x !== undefined || y !== undefined || w !== undefined || h !== undefined, told = Object.keys(rest).length > 0
+      const { x, y, w, h, draft, kind: _k, in: _in, html, ...rest } = d
+      const moved = x !== undefined || y !== undefined || w !== undefined || h !== undefined, told = Object.keys(rest).length > 0 || html !== undefined
       if (!moved && !told) throw new No('say what should change')
       if (kind === 'page' && told) throw new No('this page is as its creature left it; it can only be moved')
       this.keepState(bid)
       const was = JSON.parse(r.data as string) as Record<string, unknown>, now = this.now(), me = who?.creature ?? YOU
       let data = was
-      if (told) {
+      if (html !== undefined && kind !== 'app') throw new No('only an app has html')
+      if (told && kind === 'app') {
+        // every change of the page is a version of its own, and the earlier ones are kept
+        const page = html === undefined ? null : pageOf(html), old = page === null && rest.version !== undefined ? this.one('SELECT n, length(text) AS size FROM drafts WHERE item_id = ? AND n = ?', iid, typeof rest.version === 'number' ? rest.version : -1) : undefined
+        if (page === null && rest.version !== undefined && !old) throw new No('there is no such version of this app', 404)
+        const n = page === null ? (old?.n as number | undefined) ?? was.version as number : (this.one('SELECT max(n) AS n FROM drafts WHERE item_id = ?', iid)!.n as number) + 1
+        data = this.dataOf(kind, { title: rest.title ?? was.title, version: n, size: page === null ? (old?.size as number | undefined) ?? was.size : page.length }, bid)
+        if (page !== null) {
+          this.run('INSERT INTO drafts VALUES (?, ?, ?, ?, ?, ?)', iid, n, data.title as string, page, me, now)
+          this.run('DELETE FROM drafts WHERE item_id = ? AND n <= ?', iid, n - MAX_VERSIONS)
+        }
+      } else if (told) {
         data = this.dataOf(kind, kind === 'section' ? { ...rest, ready: was.ready } : rest, bid, was)
         if (kind === 'doc' && (data.text !== was.text || data.title !== was.title)) {
           const n = draft === true ? (was.draft as number) + 1 : was.draft as number
@@ -453,8 +474,17 @@ export class Whiteboards {
   /** The drafts of a document, the newest first. */
   drafts(id: unknown, who: Who, item: unknown): { n: number; title: string; text: string; by: By; at: number }[] {
     const b = who === null ? this.board(id) : this.mine(id, who), r = this.thing(b.id as number, item)
-    if (r.kind !== 'doc') throw new No('only a document has drafts')
-    return this.all('SELECT * FROM drafts WHERE item_id = ? ORDER BY n DESC', r.id as number).map((d) => ({ n: d.n as number, title: d.title as string, text: d.text as string, by: this.by(d.by), at: d.at as number }))
+    if (r.kind !== 'doc' && r.kind !== 'app') throw new No('only a document has drafts, and an app its versions')
+    // the page of an app is never handed out as words to show: it is run, closed in
+    return this.all('SELECT * FROM drafts WHERE item_id = ? ORDER BY n DESC', r.id as number).map((d) => ({ n: d.n as number, title: d.title as string, text: r.kind === 'app' ? '' : d.text as string, by: this.by(d.by), at: d.at as number }))
+  }
+  /** The page of an app as it was at one version; without one, as it is now. Null when there is none. */
+  appPage(id: unknown, who: Who, item: unknown, version?: number): { version: number; html: string } | null {
+    const b = who === null ? this.board(id) : this.mine(id, who), r = this.thing(b.id as number, item)
+    if (r.kind !== 'app') return null
+    const n = version ?? ((JSON.parse(r.data as string) as { version: number }).version)
+    const d = this.one('SELECT n, text FROM drafts WHERE item_id = ? AND n = ?', r.id as number, n) ?? (version === undefined ? this.one('SELECT n, text FROM drafts WHERE item_id = ? ORDER BY n DESC LIMIT 1', r.id as number) : undefined)
+    return d ? { version: d.n as number, html: d.text as string } : null
   }
 
   // ---- comments, and what is ready
@@ -602,7 +632,7 @@ export class Whiteboards {
       const d = i.data, who = i.by.creature === null ? 'your person' : i.by.name ?? 'another one', at = i.kind === 'line' ? '' : ` at ${Math.round(i.x)},${Math.round(i.y)} size ${Math.round(i.w)}x${Math.round(i.h)}`
       const body = i.kind === 'note' ? `note (${d.color}): ${d.text}` : i.kind === 'text' ? `text: ${d.text}` : i.kind === 'shape' ? `${d.shape}: ${d.text}` : i.kind === 'line' ? `arrow from ${d.from} to ${d.to}${d.label ? ` (${d.label})` : ''}`
         : i.kind === 'picture' ? `picture ${JSON.stringify(d.name)}${d.caption ? `: ${d.caption}` : ''} (file ${d.file})` : i.kind === 'doc' ? `document ${JSON.stringify(d.title)}, draft ${d.draft}, ${(d.text as string).length} characters (read it with whiteboard_look and thing)`
-        : i.kind === 'table' ? `table ${JSON.stringify(d.title)}: ${(d.cols as string[]).join(' | ')}${(d.rows as string[][]).map((r) => `\n      ${r.join(' | ')}`).join('')}` : i.kind === 'page' ? 'a page its creature made for itself' : ''
+        : i.kind === 'table' ? `table ${JSON.stringify(d.title)}: ${(d.cols as string[]).join(' | ')}${(d.rows as string[][]).map((r) => `\n      ${r.join(' | ')}`).join('')}` : i.kind === 'page' ? 'a page its creature made for itself' : i.kind === 'app' ? `app ${JSON.stringify(d.title)}, version ${d.version}, ${d.size} characters of HTML (read it with look and thing)` : ''
       return `  [${i.id}] ${body}${at}, by ${who}`
     }
     lines.push(`Whiteboard ${v.id}: ${JSON.stringify(v.title)}${v.about ? ` (${v.about})` : ''}. On it: ${v.members.map((m) => m.name ?? `number ${m.creature}`).join(', ') || 'nobody'} and your person.`)
@@ -622,6 +652,7 @@ export class Whiteboards {
   /** One thing whole, as a document's words. */
   thingTold(id: unknown, who: Life, item: unknown): string {
     const b = this.mine(id, who), i = this.item(this.thing(b.id as number, item))
+    if (i.kind === 'app') return `App [${i.id}] ${JSON.stringify(i.data.title)}, version ${i.data.version}, its page:\n${this.appPage(id, who, item)?.html ?? ''}`
     return i.kind === 'doc' ? `Document [${i.id}] ${JSON.stringify(i.data.title)}, draft ${i.data.draft}:\n${i.data.text}` : JSON.stringify({ id: i.id, kind: i.kind, x: i.x, y: i.y, w: i.w, h: i.h, ...i.data })
   }
 }

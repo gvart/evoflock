@@ -15,6 +15,8 @@ export type WhiteboardContext = {
   page(creature: number): { id: string; at: number } | null
   json(res: ServerResponse, status: number, body: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
+  /** an address at which a page runs closed in, for the login that asks; null when it was not asked from the app itself */
+  live(req: IncomingMessage, version: string, read: (rel: string) => Promise<Buffer | null>): string | null
   /** in the log of the page */
   log(payload: Record<string, unknown>): void
 }
@@ -55,7 +57,7 @@ export function whiteboardRoutes(c: WhiteboardContext) {
       }
       const o = /^\/own\/(\d{1,9})$/.exec(at)
       if (o && method === 'GET') return done({ whiteboard: own(int(o[1])) })
-      const m = /^\/(\d{1,12})(?:\/(seen|pointer|items|comments|ask|states|threads)(?:\/(\d{1,12})(?:\/(drafts|answer|back))?)?)?$/.exec(at)
+      const m = /^\/(\d{1,12})(?:\/(seen|pointer|items|comments|ask|states|threads)(?:\/(\d{1,12})(?:\/(drafts|answer|back|live))?)?)?$/.exec(at)
       if (!m) throw new No('not found', 404)
       const id = int(m[1]), part = m[2], n = m[3] === undefined ? undefined : int(m[3]), last = m[4], what = `${method} ${part ?? ''}${n === undefined ? '' : '/n'}${last ? `/${last}` : ''}`
       switch (what) {
@@ -81,6 +83,14 @@ export function whiteboardRoutes(c: WhiteboardContext) {
         case 'PATCH items/n': return done({ item: w.alter(id, null, n, await body()) })
         case 'DELETE items/n': w.remove(id, null, n); return done()
         case 'GET items/n/drafts': return done({ drafts: w.drafts(id, null, n) })
+        case 'POST items/n/live': {
+          // an address to run it at, for this login and a short time: a stranger's program, closed in like a canvas
+          const want = q.get('version'), page = w.appPage(id, null, n, want === null ? undefined : Number(want))
+          if (!page) throw new No('there is no such app', 404)
+          const data = Buffer.from(page.html), url = c.live(req, String(page.version), async (rel) => (rel === 'index.html' ? data : null))
+          if (!url) throw new No('cross-origin request refused', 403)
+          return done({ url, version: page.version })
+        }
         case 'POST items/n/answer': {
           const b = await body(), i = w.answer(id, n, b)
           c.log({ do: 'whiteboard-answer', whiteboard: id, section: n, ok: b.ok === true })

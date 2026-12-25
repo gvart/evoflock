@@ -303,7 +303,14 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   const jobs = brain.state(JOBS_KEY) === "1" ? jobsFrom(process.env.JOB_URL, process.env.JOB_TOKEN) : null;
   if (jobs) jobTools(server, brain, jobs, sendThem);
   const whiteboards = whiteboardsFrom(process.env.WHITEBOARD_URL, process.env.WHITEBOARD_TOKEN);
-  if (whiteboards) whiteboardTools(server, whiteboards, sendThem);
+  if (whiteboards) whiteboardTools(server, whiteboards, sendThem, (file) => {
+    const at = path.resolve(config.homeDir, file), home = path.resolve(config.homeDir);
+    if (at !== home && !at.startsWith(home + path.sep)) throw new Error("the page of an app is a file in your home");
+    let st: fs.Stats;
+    try { st = fs.statSync(at); } catch { throw new Error(`there is no file ${file} in your home`); }
+    if (!st.isFile() || st.size > 400_000) throw new Error("the page of an app is one HTML file of at most 300000 characters, with its styles and scripts in it");
+    return fs.readFileSync(at, "utf8");
+  });
   if (board) boardTools(server, board, config.homeDir, !!brain.state(OWN_BOARDS_KEY));
   return server;
 }

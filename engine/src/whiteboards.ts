@@ -8,7 +8,7 @@ const ACT_MS = 30_000;
 
 /** What a new one is told once, where there are whiteboards. */
 export const WHITEBOARD =
-  "You have a whiteboard of your own: an endless surface for notes, diagrams, documents, tables and pictures, which your person sees too and can comment on. Others can share one with you. The whiteboard tool reaches them. It is yours; use it or leave it.";
+  "You have a whiteboard of your own: an endless surface for notes, diagrams, documents, tables, pictures and small apps you write as a web page, which your person sees too and can comment on. Others can share one with you. The whiteboard tool reaches them. It is yours; use it or leave it.";
 
 export type WhiteboardClient = { act(a: Record<string, unknown>): Promise<string> };
 
@@ -29,15 +29,15 @@ export function whiteboardNews(e: Record<string, unknown>): string | null {
   return typeof e.text === "string" && e.text ? e.text : null;
 }
 
-const KINDS = ["note", "text", "shape", "line", "picture", "doc", "section", "table"] as const;
+const KINDS = ["note", "text", "shape", "line", "picture", "doc", "section", "table", "app"] as const;
 
-export function whiteboardTools(server: McpServer, boards: WhiteboardClient, send: (files: string[]) => Promise<string[]>): void {
+export function whiteboardTools(server: McpServer, boards: WhiteboardClient, send: (files: string[]) => Promise<string[]>, page: (file: string) => string): void {
   server.registerTool("whiteboard", {
     description:
       "Work on a whiteboard: an endless surface you share with your person and others, who see what you put there at once. Without board it is your own, which only you and your person see. " +
       "list: the ones you are on. look: all that lies on one, in words, with each thing's number, place and size; with thing, that one whole (a document's words). " +
-      "put: a new thing of a kind. note (text, color), text (text, size), shape (text, shape, color), line (an arrow: from and to are numbers of things, label), picture (file: a path in your home, caption), doc (a document: title, text in Markdown), section (a named area: title, w, h), table (title, cols, rows). Without x and y it finds a free place; in: the number of a section to put it into. Group what belongs together in sections, and join shapes with lines for a diagram. " +
-      "change: another place or size (x, y, w, h) or other words for a thing; for a document, draft: true keeps the words before as an earlier draft. remove: takes a thing away. " +
+      "put: a new thing of a kind. note (text, color), text (text, size), shape (text, shape, color), line (an arrow: from and to are numbers of things, label), picture (file: a path in your home, caption), doc (a document: title, text in Markdown), section (a named area: title, w, h), table (title, cols, rows), app (title, file: a path in your home to one HTML page with its styles and scripts in it; it runs live on the whiteboard, closed in, so it reaches no network and no other file: a tool, a game, a chart, a prototype, anything a page can be). Without x and y it finds a free place; in: the number of a section to put it into. Group what belongs together in sections, and join shapes with lines for a diagram. " +
+      "change: another place or size (x, y, w, h) or other words for a thing; for a document, draft: true keeps the words before as an earlier draft; for an app, file again puts the page as it is now, and its earlier versions are kept. remove: takes a thing away. " +
       "comment: on a thing, or as an answer in a thread; asks: true when it is a question only your person can answer. What you write there wakes nobody; your person's comments to you wake you. " +
       "ready: tells your person that a section is finished and waits for their look. new: a whiteboard with others (title, about, team: their numbers).",
     inputSchema: {
@@ -56,7 +56,7 @@ export function whiteboardTools(server: McpServer, boards: WhiteboardClient, sen
       to: z.number().int().optional(),
       label: z.string().max(60).optional(),
       dashed: z.boolean().optional(),
-      file: z.string().optional().describe("for a picture: a path in your home"),
+      file: z.string().optional().describe("for a picture or an app: a path in your home"),
       caption: z.string().max(200).optional(),
       cols: z.array(z.string().max(60)).max(8).optional(),
       rows: z.array(z.array(z.string().max(300)).max(8)).max(60).optional(),
@@ -72,8 +72,12 @@ export function whiteboardTools(server: McpServer, boards: WhiteboardClient, sen
     },
   }, async (a: any): Promise<CallToolResult> => {
     try {
-      if (a.file !== undefined && !(a.do === "put" && a.kind === "picture")) throw new Error("a file goes with put and kind picture");
-      const say = await boards.act({ ...a, ...(a.file !== undefined ? { file: (await send([a.file]))[0] } : {}) });
+      const { file, ...rest } = a;
+      // an app's page is read here and goes as its words; a picture goes as a file that was sent
+      const app = file !== undefined && (a.do === "put" ? a.kind === "app" : a.do === "change" && /\.html?$/i.test(file));
+      if (file !== undefined && !app && !(a.do === "put" && a.kind === "picture")) throw new Error("a file goes with put and kind picture or app, or with change for an app");
+      if (a.do === "put" && a.kind === "app" && file === undefined) throw new Error("an app needs file: the path of its HTML page in your home");
+      const say = await boards.act({ ...rest, ...(file === undefined ? {} : app ? { html: page(file) } : { file: (await send([file]))[0] }) });
       return { content: [{ type: "text", text: say }] };
     } catch (e) {
       return { isError: true, content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }] };

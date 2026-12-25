@@ -45,8 +45,15 @@ ${own.length || without.length ? html`<h2 class="h2">Each agent’s own</h2><p c
 export default {
   css: true,
   every: 2500,
-  load(cx) { return cx.sub[0] ? one.load(cx) : get(`/whiteboards${cx.state.closed ? '?closed=1' : ''}`, cx.signal) },
-  view(cx) { return cx.sub[0] ? (cx.data.whiteboard ? one.view(cx) : '') : (cx.data.whiteboards ? list(cx) : '') },
-  drawn(cx) { if (cx.sub[0]) one.drawn(cx) },
+  async load(cx) {
+    // an agent's own, by the agent's number: its address is found and taken. One that lives on its own has none, only the page it made
+    if (cx.sub[0] === 'own') {
+      try { location.replace(cx.href('whiteboards', { sub: (await get(`/whiteboards/own/${Number(cx.sub[1])}`, cx.signal)).whiteboard.id })) }
+      catch (err) { if (err.status !== 404) throw err; location.replace(cx.href('canvas', { c: Number(cx.sub[1]) })) }
+      return {}
+    }
+    return cx.sub[0] ? one.load(cx) : get(`/whiteboards${cx.state.closed ? '?closed=1' : ''}`, cx.signal) },
+  view(cx) { return cx.sub[0] ? (cx.data.whiteboard && cx.sub[0] !== 'own' ? one.view(cx) : '') : (cx.data.whiteboards ? list(cx) : '') },
+  drawn(cx) { if (cx.sub[0] && cx.sub[0] !== 'own') one.drawn(cx) },
   leave() { one.leave() },
 }

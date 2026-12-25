@@ -1,13 +1,14 @@
 // One whiteboard, open: an endless surface to move over and zoom, with what the agents and the person put on it. What
 // somebody else changes shows by itself. Everything on it can be reached by keyboard: Tab to a thing, arrows move it,
 // Enter opens its words, Delete takes it away.
-import { del, get, patch, post } from '../lib/api.js'
+import { del, get, of, patch, post } from '../lib/api.js'
 import { colourOf, creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
 import { ago, when } from '../lib/time.js'
 import { ask, icon, isPhone, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { askChanges, earlier, openDoc, people, share, tableOf } from './whiteboard-parts.js'
+import { closes, load as frameIn } from './canvas-live.js'
+import { askChanges, earlier, openDoc, people, share, tableOf, versionsOf } from './whiteboard-parts.js'
 
 export const COLOURS = ['yellow', 'pink', 'green', 'blue', 'orange', 'violet', 'grey']
 const MIN_Z = 0.1, MAX_Z = 3
@@ -24,10 +25,10 @@ const TOOLS = [
   { id: 'picture', name: 'Picture', key: 'p', d: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9.500a1 1 0 1 0 .01 0' },
   { id: 'comment', name: 'Comment', key: 'c', d: 'M12 3a8 8 0 0 1 8 8 8 8 0 0 1-8 8H4v-8a8 8 0 0 1 8-8z' },
 ]
-const NAMES = { note: 'Note', text: 'Text', shape: 'Shape', line: 'Arrow', picture: 'Picture', doc: 'Document', section: 'Section', table: 'Table', page: 'Its own page' }
+const NAMES = { note: 'Note', text: 'Text', shape: 'Shape', line: 'Arrow', picture: 'Picture', doc: 'Document', section: 'Section', table: 'Table', page: 'Its own page', app: 'App' }
 
 /** What is only on this screen: where the person looks, what is chosen, what is being dragged. */
-const fresh = () => ({ id: null, x: 0, y: 0, z: 1, fitted: false, tool: 'move', sel: null, edit: null, drag: null, thread: null, draft: null, changes: false, from: null, was: null, ptr: new Map(), sent: 0, cursor: undefined, asking: '', askAbout: null, w: 0, h: 0 })
+const fresh = () => ({ id: null, x: 0, y: 0, z: 1, fitted: false, tool: 'move', sel: null, edit: null, drag: null, thread: null, draft: null, changes: false, from: null, was: null, ptr: new Map(), sent: 0, cursor: undefined, asking: '', askAbout: null, w: 0, h: 0, run: new Map() })
 let S = fresh()
 const board = (cx) => cx.data?.whiteboard
 const items = (cx) => S.was?.items ?? board(cx)?.items ?? []
@@ -130,8 +131,25 @@ async function endEdit(cx, keep) {
   i.data[key] = text; cx.draw()
   await save(cx, id, { [key]: text })
 }
+/** What of a thing can run: the version of an app, or the newest kept copy of a page. */
+const runKey = (i) => (i.kind === 'app' ? i.data.version : i.data.page?.id ?? null)
+let runs = 0
+/** Runs an app, or the page a creature made for itself, in place: in a frame it cannot leave, only after a press and only in
+ *  a browser that is known to close it in. */
+async function run(cx, i) {
+  const key = runKey(i), id = S.id; if (key === null) return
+  await closes.ask()
+  if (!closes.in) { say('This browser can’t close an app in, so it isn’t run here. Chrome and Edge 152 or newer can.', { bad: true }); return }
+  let r = null
+  try { r = i.kind === 'app' ? await post(`/whiteboards/${id}/items/${i.id}/live`) : await of(i.data.creature).post(`/canvas/live?version=${key}`) } catch { /* said below */ }
+  if (S.id !== id) return
+  if (!r?.url) { say('It can’t be run right now.', { bad: true }); return }
+  S.run.set(i.id, { url: r.url, key, n: ++runs }); cx.draw()
+}
+const stop = (cx, id) => { S.run.delete(id); cx.draw() }
 function open(cx, i) {
   if (S.was) return
+  if (i.kind === 'app') return void (S.run.has(i.id) ? stop(cx, i.id) : run(cx, i))
   if (i.kind === 'doc') return void openDoc(cx, S.id, i, () => again(cx))
   if (i.kind === 'table') return void tableOf(cx, S.id, i, () => again(cx))
   if (i.kind === 'page') { location.hash = cx.href('canvas', { c: i.data.creature }); return }
@@ -247,17 +265,22 @@ ${grip}</section>`
     case 'picture': return html`<figure class=${cls('wbpic')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus}><img src=${`/api/chat/files/${d.file}`} alt=${d.caption || d.name} draggable="false" loading="lazy">${d.caption ? html`<figcaption>${d.caption}</figcaption>` : ''}${grip}</figure>`
     case 'doc': return html`<article class=${cls('wbdoc')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}><p class="wbdk">Document · draft ${d.draft}</p><h3>${d.title}</h3>${lines(d.text, 9).map((l) => html`<p>${l.replace(/^#+\s*/, '')}</p>`)}${d.text ? '' : html`<p class="wbnone">Nothing written yet.</p>`}${grip}</article>`
     case 'table': return html`<div class=${cls('wbtab')} key=${i.id} data-item=${i.id} tabindex="0" role="group" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}>${d.title ? html`<h3>${d.title}</h3>` : ''}<table><thead><tr>${d.cols.map((c) => html`<th scope="col">${c}</th>`)}</tr></thead><tbody>${d.rows.map((r) => html`<tr>${r.map((c) => html`<td>${c}</td>`)}</tr>`)}</tbody></table>${grip}</div>`
-    case 'page': { const c = byId(d.creature); return html`<figure class=${cls('wbpic wbpage')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}>${d.page ? html`<img src=${`/api/c/${d.creature}/canvas/picture?version=${d.page.id}`} alt=${`The page ${nameOf(c)} made for itself`} draggable="false" loading="lazy">` : html`<p class="wbnone">Its page is empty now.</p>`}<figcaption>The page ${nameOf(c) || 'it'} made for itself</figcaption>${grip}</figure>` }
+    case 'app': { const r = S.was ? null : S.run.get(i.id); return html`<article class=${cls('wbapp')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}><p class="wbdk">App · version ${d.version}${r ? html` · <b>running</b>` : ''}</p><h3>${d.title}</h3>${r ? html`<div data-own class="wbrun" key=${`r${r.n}`} data-run=${i.id}></div>` : html`<div class="wbidle">${pic('M8 6l-5 6 5 6M16 6l5 6-5 6M13.500 4l-3 16', 44)}<p>An app ${i.by.creature === null ? 'you put here' : `${who(i.by)} made`}. It runs closed in: it can’t reach the network or this app.</p></div>`}${grip}</article>` }
+    case 'page': { const c = byId(d.creature), r = S.was ? null : S.run.get(i.id); return html`<figure class=${cls('wbpic wbpage')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}>${r ? html`<div data-own class="wbrun" key=${`r${r.n}`} data-run=${i.id}></div>` : d.page ? html`<img src=${`/api/c/${d.creature}/canvas/picture?version=${d.page.id}`} alt=${`The page ${nameOf(c)} made for itself`} draggable="false" loading="lazy">` : html`<p class="wbnone">Its page is empty now.</p>`}<figcaption>The page ${nameOf(c) || 'it'} made for itself</figcaption>${grip}</figure>` }
     default: return ''
   }
 }
 /** What is pressed on a thing keeps its size however small the surface is shown: it lies over it, not in it. */
 function over(cx, i) {
-  const x = i.x * S.z + S.x, w = i.w * S.z, at = `left:${x + 10}px;top:${(i.y + i.h) * S.z + S.y - 10}px`
+  const x = i.x * S.z + S.x, w = i.w * S.z, at = `left:${x + 10}px;top:${Math.min((i.y + i.h) * S.z + S.y - 10, S.h - 84)}px`
   // on something this small it would lie over its neighbours; pressed twice it opens too
   if (i.kind !== 'section' && w < 200) return ''
   if (i.kind === 'doc') return html`<button type="button" data-ui key=${`o${i.id}`} class="wbopen" style=${at} onclick=${() => open(cx, i)}>Open the document</button>`
-  if (i.kind === 'page') return html`<a data-ui key=${`o${i.id}`} class="wbopen" style=${at} href=${cx.href('canvas', { c: i.data.creature })}>Open it, with its earlier states</a>`
+  if (i.kind === 'app' || i.kind === 'page') {
+    const r = S.run.get(i.id), can = runKey(i) !== null
+    // in its head, at the right: what runs below stays free
+    return html`<div data-ui key=${`o${i.id}`} class="wbops" style=${`left:${x + w - 12 * S.z}px;top:${i.y * S.z + S.y + 10 * S.z}px`}>${r ? html`<button type="button" class="wbopen" onclick=${() => stop(cx, i.id)}>Stop</button>` : can ? html`<button type="button" class="wbopen" onclick=${() => run(cx, i)}>Run it</button>` : ''}${i.kind === 'page' ? html`<a class="wbopen" href=${cx.href('canvas', { c: i.data.creature })}>Its earlier states</a>` : i.data.version > 1 ? html`<button type="button" class="wbopen" onclick=${() => versionsOf(cx, S.id, i, () => again(cx))}>Versions</button>` : ''}</div>`
+  }
   const ready = i.data.ready, by = { creature: ready.by, name: nameOf(byId(ready.by)) || null }
   return html`<div class=${`wbrdy${w < 540 ? ' un' : ''}`} data-ui key=${`o${i.id}`} role="group" aria-label=${`${who(by)} says “${i.data.title}” is ready for you`} style=${`left:${x + w < 0 || x > S.w ? `${x + 10}px` : `clamp(8px,${x + 10}px,max(8px,100% - 528px))`};top:${(i.y + i.h) * S.z + S.y + (w < 540 ? 10 : -10)}px`}>${face(by, 28)}<p><b>${who(by)}</b> says this is ready for you${ready.note ? html`: ${ready.note}` : '.'}</p><button type="button" class="btn pri" onclick=${() => go(cx, () => post(`/whiteboards/${S.id}/items/${i.id}/answer`, { ok: true })).then((ok) => ok && say(`${who(by)} was told that it looks good.`))}>Looks good</button><button type="button" class="btn" onclick=${() => askChanges(cx, S.id, i, who(by), () => again(cx))}>Ask for changes</button></div>`
 }
@@ -299,14 +322,14 @@ export function view(cx) {
   const marks = now ? b.threads.filter((t) => !t.done || t.id === S.thread).map((t) => ({ t, at: threadAt(cx, t) })).filter((m) => m.at) : []
   const grid = 28 * S.z * (S.z < 0.5 ? 4 : 1), here = b.here.filter((h) => h.creature !== null)
   const waits = b.waiting
-  return html`<div class=${`wb${now ? '' : ' was'}`}>
+  return html`<div class=${`wb${now ? '' : ' was'}${S.drag ? ' drg' : ''}`}>
 <div tabindex="-1" class=${`wbs t-${S.tool}${S.drag?.kind === 'pan' ? ' pan' : ''}`} style=${`background-size:${grid}px ${grid}px;background-position:${S.x}px ${S.y}px`} onpointerdown=${(e) => down(cx, e)} onpointermove=${(e) => move(cx, e)} onpointerup=${(e) => up(cx, e)} onpointercancel=${(e) => up(cx, e)} onkeydown=${(e) => key(cx, e)}>
 <div class="wbw" style=${`transform:translate(${S.x}px,${S.y}px) scale(${S.z})`}>
 ${all.filter((i) => i.kind === 'section').map((i) => thing(cx, i))}${arrows(cx)}${all.filter((i) => i.kind !== 'section' && i.kind !== 'line').map((i) => thing(cx, i))}
 </div>
 ${!all.length && now ? html`<div class="wbempty" data-ui><h2>Nothing lies here yet</h2><p>${b.members.length ? `Ask ${b.members.map((m) => m.name).join(', ')} below, or put a note with the tools on the left.` : 'Put a note with the tools on the left, or put agents on this whiteboard to work with you.'}</p></div>` : ''}
 ${now ? here.filter((h) => h.x !== null).map((h) => html`<div class="wbcur" key=${`c${h.creature}`} style=${`left:${h.x * S.z + S.x}px;top:${h.y * S.z + S.y}px;--k:${tint(h)}`}><svg width="26" height="30" viewBox="0 0 30 34" aria-hidden="true"><path d="M3 2l22 16-11 2-5 11z"/></svg><b>${who(h)}</b></div>`) : ''}
-${now && S.z >= 0.2 ? all.filter((i) => (i.kind === 'section' && i.data.ready) || i.kind === 'doc' || i.kind === 'page').map((i) => over(cx, i)) : ''}
+${now && S.z >= 0.2 ? all.filter((i) => (i.kind === 'section' && i.data.ready) || i.kind === 'doc' || i.kind === 'page' || i.kind === 'app').map((i) => over(cx, i)) : ''}
 ${marks.map(({ t, at }) => html`<button type="button" data-ui key=${`m${t.id}`} class=${`wbmk${t.asks ? ' asks' : ''}`} aria-label=${`${t.words.length} comment${t.words.length === 1 ? '' : 's'}, the first by ${who(t.words[0].by)}${t.asks ? ', waits for you' : ''}`} aria-expanded=${String(S.thread === t.id)} style=${`left:${at.x * S.z + S.x - 8}px;top:${at.y * S.z + S.y + 8}px`} onclick=${() => { S.thread = S.thread === t.id ? null : t.id; S.draft = null; cx.draw() }}>${face(t.words[0].by, 28)}${t.words.length}</button>`)}
 ${open_ && threadAt(cx, open_) ? threadBox(cx, open_, threadAt(cx, open_)) : ''}
 ${S.draft && now ? html`<div data-ui class="wbpop wbth" role="group" aria-label="A new comment" style=${`left:${S.draft.x * S.z + S.x + 12}px;top:${S.draft.y * S.z + S.y}px`}><p class="wbon">A comment${S.draft.item ? '' : ' at this place'}<button type="button" class="wbx" aria-label="Close the comments" onclick=${() => { S.draft = null; cx.draw() }}>${pic('M6 6l12 12M18 6L6 18', 16)}</button></p>${field(cx, S.draft.item ? { item: S.draft.item } : { x: S.draft.x, y: S.draft.y }, 'Write, or @ an agent to wake it')}</div>` : ''}
@@ -346,6 +369,16 @@ export function drawn(cx) {
   const el = surf(cx); if (!el) return
   if (!el.dataset.wheel) { el.dataset.wheel = '1'; el.addEventListener('wheel', (e) => wheel(cx, e), { passive: false }) }
   S.w = el.clientWidth; S.h = el.clientHeight
+  // what runs: gone with its thing; started again when its maker changed it; put into its frame once
+  for (const [id, r] of S.run) {
+    const i = board(cx)?.items.find((x) => x.id === id)
+    if (!i || runKey(i) === null) { S.run.delete(id); continue }
+    if (runKey(i) !== r.key && !r.again) { r.again = true; void run(cx, i) }
+  }
+  for (const box of cx.el.querySelectorAll('.wbrun')) {
+    const id = Number(box.dataset.run), r = S.run.get(id)
+    if (r && !box.firstChild) frameIn(box, r.url, `${itemOf(cx, id)?.data.title ?? 'Its page'}, running`, () => S.run.get(id) === r)
+  }
   if (!S.fitted && board(cx)) {
     S.fitted = true; first(cx)
     // an address that names one thing: that one is chosen and in the middle
