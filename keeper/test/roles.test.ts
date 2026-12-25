@@ -37,7 +37,8 @@ function world(t: TestContext, o: { noReboot?: true } = {}) {
     },
     restart: async (id) => { did.push(`restart ${id}`) }, rest: async (id) => { did.push(`rest ${id}`) }, stop: async (id) => { did.push(`stop ${id}`) },
     versions: () => [{ id: 'v9', name: 'Before the move', at: 9 }, { id: 'v8', name: 'Tuesday', at: 8 }], secrets: () => ['hunter2', 'hunter2-long', 'ab', 'line one\nline two'],
-    born: async (b) => { did.push(`born ${JSON.stringify(b)}`); lives.set(9, { life: 1, alone: false }); return { creature: 9, life: 1 } }, ...(o.noReboot ? {} : { reboot: () => { did.push('reboot') } }),
+    born: async (b) => { did.push(`born ${JSON.stringify(b)}`); lives.set(9, { life: 1, alone: false }); return { creature: 9, life: 1 } },
+    breed: async (b) => { did.push(`breed ${b.a} ${b.b}`); return { creature: 9, life: 1 } }, copy: async (of) => { did.push(`copy ${of}`); return { creature: 9, life: 1 } }, end: async (id) => { did.push(`end ${id}`) }, ...(o.noReboot ? {} : { reboot: () => { did.push('reboot') } }),
     note: (id, text) => { notes.push(`${id}: ${text}`) },
   })
   let r = open()
@@ -57,11 +58,11 @@ test('one without a role is told nothing, and can do nothing', async (t) => {
   assert.deepEqual([w.did, await w.log()], [[], []])
 })
 
-test('no role ends a life, sees a password, changes itself or gives a role: there is no such thing to ask for', async (t) => {
+test('no role sees a password, changes itself or gives a role: there is no such thing to ask for; ending a life must be given', async (t) => {
   const w = world(t)
   await w.role()
-  for (const tool of ['end', 'creature-end', 'accounts', 'connection-give', 'role-add', 'role-change', 'group-change', 'how', '__proto__']) await assert.rejects(w.act(tool, 2), no(400))
-  assert.ok(!TOOLS.some((x) => /end|password|account|role|memory/.test(x)))
+  for (const tool of ['creature-end', 'accounts', 'connection-give', 'role-add', 'role-change', 'group-change', 'how', '__proto__']) await assert.rejects(w.act(tool, 2), no(400))
+  assert.ok(!TOOLS.some((x) => /password|account|role|memory/.test(x)))
   // nor a field that would carry one
   await assert.rejects(w.act('pause', 2, { tools: every('alone') }), no(400, /unexpected/))
   // never itself, whatever the role says, also by a group or all
@@ -238,7 +239,7 @@ test('a role is checked whole: who, over whom, what and how much', async (t) => 
   const w = world(t)
   const bad = async (over: object, status = 400) => assert.rejects(w.role(over), no(status))
   await bad({ name: ' ' }); await bad({ over: {} }); await bad({ over: { creatures: [1] } }); await bad({ over: { groups: ['g1'] } })
-  await bad({ tools: { end: 'alone' } }); await bad({ tools: { pause: 'yes' } }); await bad({ tools: { how: 'asks' } }); await bad({ most: { percent: 101 } }); await bad({ most: { dollars: -1 } }); await bad({ may: 1 })
+  await bad({ tools: { die: 'alone' } }); await bad({ tools: { pause: 'yes' } }); await bad({ tools: { how: 'asks' } }); await bad({ most: { percent: 101 } }); await bad({ most: { dollars: -1 } }); await bad({ may: 1 })
   await bad({ who: 9 }, 409); await bad({ who: 5 }, 409); await bad({ over: { creatures: [9] } }, 409)
   await w.role()
   await bad({}, 409)
@@ -264,7 +265,7 @@ test('commands as they are typed', () => {
 
 test('what a new role begins with is what the design says', () => {
   const by = (p: Record<string, string>, m: string) => TOOLS.filter((x) => p[x] === m)
-  assert.deepEqual(by(PRESETS.help, 'no'), ['thoughts', 'talks', 'connection', 'born'])
+  assert.deepEqual(by(PRESETS.help, 'no'), ['thoughts', 'talks', 'connection', 'born', 'breed', 'copy', 'end'])
   assert.deepEqual(by(PRESETS.help, 'asks'), ['rest', 'stop', 'limits', 'model', 'computer', 'join', 'board', 'back'])
   assert.deepEqual(by(PRESETS.all, 'asks'), ['thoughts', 'talks', 'connection', 'born'])
   assert.deepEqual(TOOLS.filter((x) => PRESETS.watch[x] !== 'no'), ['how', 'story', 'remind', 'save'])

@@ -69,7 +69,7 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
       if (!r.ok || !r.access?.grid) { failed(res, r); return true }
       const g = r.access.grid
       json(res, 200, {
-        rows: g.rows.map((x) => ('creature' in x.to ? { ...x, creature: named(x.to.creature) } : x)), groups: g.groups.map((x) => ({ id: x.id, name: x.name, members: x.members.map(named) })), policies: g.policies,
+        rows: g.rows.map((x) => ('creature' in x.to ? { ...x, creature: named(x.to.creature) } : x)), groups: g.groups.map((x) => ({ id: x.id, name: x.name, members: x.members.map(named) })), policies: g.policies, levels: g.levels,
         things: { boards: boards().map(({ id, name }) => ({ id: String(id), name })), talk: rooms().map(({ id, name }) => ({ id: String(id), name })), whiteboards: (house.whiteboards?.() ?? []).map(({ id, name }) => ({ id: String(id), name })), connections: (await connections()).map(({ id, name }) => ({ id, name })) },
       })
       return true
@@ -77,8 +77,11 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
     const agent = /^\/api\/access\/agents\/(\d{1,9})$/.exec(path)?.[1]
     if (method === 'GET' && agent) { await one(res, Number(agent)); return true }
     const id = /^\/api\/access\/policies\/(p[0-9a-f]{8})$/.exec(path)?.[1]
+    const level = /^\/api\/access\/levels\/(l[0-9a-f]{8})$/.exec(path)?.[1]
     const commandOf = (b: Record<string, unknown>): AccessCommand | null =>
-      path === '/api/access/policies' ? (method === 'POST' ? { do: 'access-policy-add', set: b } : null)
+      path === '/api/access/levels' ? (method === 'POST' ? { do: 'access-level-set', set: b } : null)
+        : level ? (method === 'PATCH' ? { do: 'access-level-set', id: level, set: b } : method === 'DELETE' ? { do: 'access-level-remove', id: level } : null)
+        : path === '/api/access/policies' ? (method === 'POST' ? { do: 'access-policy-add', set: b } : null)
         : id ? (method === 'PATCH' ? { do: 'access-policy-change', id, set: b } : method === 'DELETE' ? { do: 'access-policy-remove', id } : null)
           : path === '/api/access/grid' && method === 'PUT' ? { do: 'access-grid-set', to: b.to, col: b.col, set: b.set === undefined ? null : b.set }
           : path === '/api/access/give' && method === 'POST' ? { do: 'access-give', policy: String(b.policy), to: b.to, give: b.give }

@@ -28,7 +28,9 @@ function world(t: TestContext) {
   const did: string[] = []
   const roles = makeRoles(join(dir, 'roles.db'), {
     now: () => now.t, ids: () => [...lives.keys()], life: (id) => lives.get(id) ?? null, coming: () => null, paused: () => false,
-    run: async (c, id) => { did.push(`${c.do} ${id}`); return { ok: true } }, restart: async () => {}, rest: async () => {}, stop: async () => {}, versions: () => [], born: async () => ({ creature: 9, life: 1 }), secrets: () => [], note: () => {},
+    run: async (c, id) => { did.push(`${c.do} ${id}`); return { ok: true, mind: { model: { id: 'claude' }, limit: { kind: 'usage' } } } as never }, restart: async () => {}, rest: async () => {}, stop: async () => {}, versions: () => [], born: async () => { lives.set(9, { life: 1, alone: false }); return { creature: 9, life: 1 } }, secrets: () => [], note: () => {},
+    breed: async (b) => { did.push(`breed ${b.a} ${b.b}`); lives.set(8, { life: 1, alone: false }); return { creature: 8, life: 1 } }, copy: async (of) => { did.push(`copy ${of}`); lives.set(7, { life: 1, alone: false }); return { creature: 7, life: 1 } },
+    end: async (id) => { did.push(`end ${id}`); lives.set(id, null) }, made: (by, who) => a.noteMade(by, who),
     policy: { holds: (by) => a.holds(by), tool: (by, tool, target) => a.tool(by, tool, target), reaches: (by, target) => a.reaches(by, target) },
   })
   t.after(() => roles.close())
@@ -268,4 +270,59 @@ test('on the board itself: a closed board is as one it is not on, a never refuse
   w.now.t += 4000
   const now = await two('POST', '/boards/found', { name: 'Night owls', about: 'What flies after dark', open: true })
   assert.deepEqual([now.status, now.body.error], [200, undefined])
+})
+
+test('the grid: Full makes, breeds and copies by itself and asks before it ends a life; Manage does none of it', async (t) => {
+  const w = world(t), set = (to: object, s: unknown) => w.a.handle({ do: 'access-grid-set', to, col: 'agents', set: s })
+  const act = async (a: object, by = 1) => (await w.roles.handle({ do: 'role-act', by, act: { why: 'a reason', ...a } })).act!
+  await set({ creature: 1 }, 'manage')
+  for (const tool of ['breed', 'copy', 'end']) await assert.rejects(act({ tool, target: 2, ...(tool === 'breed' ? { pick: '3', named: 'Three', words: 'Hello' } : {}) }), no(403, /does not let you/))
+  await set({ creature: 1 }, 'full')
+  assert.equal((await act({ tool: 'copy', target: 2 })).state, 'done')
+  assert.equal((await act({ tool: 'breed', target: 2, pick: '3', named: 'Three', words: 'Hello' })).state, 'done')
+  await assert.rejects(act({ tool: 'breed', target: 2, pick: '2', named: 'Two', words: 'Hello' }), no(403, /two different parents/))
+  assert.deepEqual(w.did.filter((d) => /^(breed|copy|end)/.test(d)), ['copy 2', 'breed 2 3'])
+  // ending a life waits for the person, and is done after their yes
+  const end = await act({ tool: 'end', target: 3 })
+  assert.equal(end.state, 'waiting')
+  assert.ok(!w.did.includes('end 3'))
+  await w.roles.answer(end.id, true, undefined)
+  assert.ok(w.did.includes('end 3'))
+  const g = (await w.a.handle({ do: 'access-grid' })).grid!
+  assert.equal(g.rows.find((r) => 'creature' in r.to && r.to.creature === 1)!.cells.agents.level, 'full')
+})
+
+test('the grid: a level of one\'s own, over only the ones it made itself or over one group', async (t) => {
+  const w = world(t), set = (to: object, s: unknown) => w.a.handle({ do: 'access-grid-set', to, col: 'agents', set: s })
+  const act = async (a: object, by = 1) => (await w.roles.handle({ do: 'role-act', by, act: { why: 'a reason', ...a } })).act!
+  const parts = { see: 'yes', help: 'no', run: 'no', make: 'yes', end: 'yes' }
+  await assert.rejects(w.a.handle({ do: 'access-level-set', set: { name: 'Full', parts } }), no(409, /this name already/))
+  await assert.rejects(w.a.handle({ do: 'access-level-set', set: { name: 'Breeder', parts: { ...parts, end: 'often' } } }), no(400, /each yes, ask or no/))
+  const id = (await w.a.handle({ do: 'access-level-set', set: { name: 'Breeder', parts } })).id!
+  await assert.rejects(set({ creature: 1 }, { level: 'l00000000' }), no(400, /a level of your own/))
+  await assert.rejects(set({ creature: 1 }, { level: id, over: { group: 'nope' } }), no(400, /over is/))
+  // over only what it made itself: nobody yet, so it can make someone new and nothing else
+  await set({ creature: 1 }, { level: id, over: 'made' })
+  await assert.rejects(act({ tool: 'end', target: 2 }), no(403, /look after nobody/))
+  const born = await act({ tool: 'born', words: 'Hello' })
+  assert.equal(born.state, 'done')
+  assert.deepEqual(w.a.tool(1, 'end', 9), 'allow')
+  assert.equal(w.a.tool(1, 'end', 2), null)
+  assert.equal(w.a.tool(1, 'wake', 9), null, 'helping is not in this level')
+  assert.equal((await act({ tool: 'end', target: 9 })).state, 'done')
+  // over one group
+  await set({ creature: 1 }, { level: id, over: { group: 'g1' } })
+  assert.equal(w.a.tool(1, 'copy', 2), 'allow')
+  assert.equal(w.a.tool(1, 'copy', 4), null)
+  const v = (await w.a.handle({ do: 'access-grid' })).grid!
+  assert.deepEqual(v.levels, [{ id, name: 'Breeder', parts }])
+  assert.deepEqual(v.rows.find((r) => 'creature' in r.to && r.to.creature === 1)!.cells.agents.over, { group: 'g1' })
+  // changed: ending asks now; removed: who had it follows again
+  await w.a.handle({ do: 'access-level-set', id, set: { parts: { ...parts, end: 'ask' } } })
+  assert.equal(w.a.tool(1, 'end', 2), 'ask')
+  w.again()
+  assert.equal(w.a.tool(1, 'end', 2), 'ask', 'kept')
+  await w.a.handle({ do: 'access-level-remove', id })
+  assert.equal(w.a.tool(1, 'end', 2), null)
+  assert.equal((await w.a.handle({ do: 'access-grid' })).grid!.rows.find((r) => 'creature' in r.to && r.to.creature === 1)!.cells.agents.level, 'no')
 })

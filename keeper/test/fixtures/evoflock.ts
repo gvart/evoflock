@@ -3,14 +3,14 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-/** A second one, by another maker. */
-const OSLO = { name: 'Oslo', beliefs: [{ text: 'A job is done when it is checked.', strength: 0.9, valence: 0.1 }] }
+/** A second one, by another maker. Its file says what it worked with. */
+const OSLO = { name: 'Oslo', needs: { may: ['commands'], connections: ['github'] }, beliefs: [{ text: 'A job is done when it is checked.', strength: 0.9, valence: 0.1 }] }
 export const FILE = { format: 'evoflock-genome', v: 1, name: 'Marlow', about: 'Reads maps.', made: Date.UTC(2026, 11, 20), day: 40, generation: 2, genes: { nature: { curious: 90, careful: 20, playful: 60, talkative: 40, restless: 70 }, beliefs: [{ text: 'A map is a promise.', strength: 0.9, valence: 0.2 }], skills: [{ text: 'I find the short way.', strength: 0.8, valence: 0.3 }] } }
 type Upload = { genome: any; agent: string | null; story?: any; notes?: string }
 
 export async function evoflock() {
-  const file = JSON.stringify(FILE), oslo = JSON.stringify({ ...FILE, name: OSLO.name, genes: { ...FILE.genes, beliefs: OSLO.beliefs } }), uploads: Upload[] = [], names: string[] = [], keys = new Map<string, string>(), codes = new Map<string, { code: string; answer: 'yes' | 'no' | null }>()
-  const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }], marlow: 2, asked: [] as string[] }
+  const file = JSON.stringify(FILE), oslo = JSON.stringify({ ...FILE, name: OSLO.name, needs: OSLO.needs, genes: { ...FILE.genes, beliefs: OSLO.beliefs } }), uploads: Upload[] = [], names: string[] = [], keys = new Map<string, string>(), codes = new Map<string, { code: string; answer: 'yes' | 'no' | null }>()
+  const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }], marlow: 2, asked: [] as string[], /** the ones by Evoflock itself: none, unless a test says so */ official: [] as string[] }
   let n = 0
   const s = createServer(async (req, res) => {
     const chunks: Buffer[] = []
@@ -31,15 +31,15 @@ export async function evoflock() {
     if (at === 'GET /api/latest') { how.asked.push(u.searchParams.get('of')!); return json(200, { agents: u.searchParams.get('of')!.split(',').map((x) => ({ at: x, latest: x === '@ada-l/marlow' ? how.marlow : 1 })) }) }
     if (at === 'GET /api/agents') {
       how.asked.push(u.search)
-      const all = [{ name: 'Marlow', maker: 'ada-l', agent: 'marlow', tagline: 'Reads maps and finds the short way', licence: 'cc-by-4.0', rating: { stars: 4.5, from: 12 }, downloads: 31, likes: 4, tags: ['maps', 'travel'], look: { sign: 'explorer', shape: 'calm', second: null, glow: null }, colour: '#7FD0C2', latest: how.marlow, odd: 0 }, { name: OSLO.name, maker: 'bo', agent: 'oslo', tagline: 'Finishes what others begin', licence: 'cc0-1.0', rating: null, downloads: 1, likes: 0, tags: [], look: null, colour: '#F2A07B', latest: 1, odd: 2 }, { name: 'x', maker: '../evil', agent: 'x' }]
-      const l = all.filter((a) => (!u.searchParams.get('q') || a.tagline?.includes(u.searchParams.get('q')!)) && (!u.searchParams.get('tag') || (a.tags as string[] | undefined)?.includes(u.searchParams.get('tag')!)))
+      const all = [{ name: 'Marlow', maker: 'ada-l', agent: 'marlow', tagline: 'Reads maps and finds the short way', official: how.official.includes('marlow'), licence: 'cc-by-4.0', rating: { stars: 4.5, from: 12 }, downloads: 31, likes: 4, tags: ['maps', 'travel'], look: { sign: 'explorer', shape: 'calm', second: null, glow: null }, colour: '#7FD0C2', latest: how.marlow, odd: 0 }, { name: OSLO.name, maker: 'bo', agent: 'oslo', official: how.official.includes('oslo'), tagline: 'Finishes what others begin', licence: 'cc0-1.0', rating: null, downloads: 1, likes: 0, tags: [], look: null, colour: '#F2A07B', latest: 1, odd: 2 }, { name: 'x', maker: '../evil', agent: 'x' }]
+      const l = all.filter((a) => (u.searchParams.get('official') !== '1' || a.official) && (!u.searchParams.get('q') || a.tagline?.includes(u.searchParams.get('q')!)) && (!u.searchParams.get('tag') || (a.tags as string[] | undefined)?.includes(u.searchParams.get('tag')!)))
       return json(200, { total: l.length, more: false, page: 1, tags: ['maps', 'travel'], agents: l })
     }
-    if (u.pathname === '/api/agents/@bo/oslo') return json(200, { name: OSLO.name, maker: 'bo', tagline: 'Finishes what others begin', licence: 'cc0-1.0', rating: null, tags: [], look: null, colour: '#F2A07B', latest: 1, versions: [{ number: 1, made: FILE.made, notes: '', sha256: createHash('sha256').update(oslo).digest('hex'), bytes: oslo.length }] })
+    if (u.pathname === '/api/agents/@bo/oslo') return json(200, { name: OSLO.name, maker: 'bo', official: how.official.includes('oslo'), tagline: 'Finishes what others begin', licence: 'cc0-1.0', rating: null, tags: [], look: null, colour: '#F2A07B', latest: 1, versions: [{ number: 1, made: FILE.made, notes: '', sha256: createHash('sha256').update(oslo).digest('hex'), bytes: oslo.length }] })
     if (u.pathname === '/@bo/oslo/v/1/file') { res.writeHead(200); return res.end(oslo) }
     if (u.pathname.startsWith('/api/agents/')) {
       if (u.pathname !== '/api/agents/@ada-l/marlow') return json(404, { error: 'There is no such agent.' })
-      return json(200, { name: 'Marlow', maker: 'ada-l', tagline: 'Reads maps and finds the short way', licence: 'cc-by-4.0', rating: { stars: 4.5, from: 12 }, tags: ['maps', 'travel'], downloads: 31, story: { about: 'Ask it before you book.\n\nWeak at timetables.', example: { job: 'Three days in Lisbon', answer: 'Day 1: the tram.\nDay 2: the river.', model: 'Qwen3.5 4B' } }, look: { sign: 'explorer', shape: 'calm', second: null, glow: null }, colour: '#7FD0C2', latest: how.marlow, versions: Array.from({ length: how.marlow }, (_, i) => how.marlow - i).map((number) => ({ number, made: FILE.made, notes: number === 2 ? 'Knows the sea too' : '', sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length })) })
+      return json(200, { name: 'Marlow', maker: 'ada-l', official: how.official.includes('marlow'), tagline: 'Reads maps and finds the short way', licence: 'cc-by-4.0', rating: { stars: 4.5, from: 12 }, tags: ['maps', 'travel'], downloads: 31, story: { about: 'Ask it before you book.\n\nWeak at timetables.', example: { job: 'Three days in Lisbon', answer: 'Day 1: the tram.\nDay 2: the river.', model: 'Qwen3.5 4B' } }, look: { sign: 'explorer', shape: 'calm', second: null, glow: null }, colour: '#7FD0C2', latest: how.marlow, versions: Array.from({ length: how.marlow }, (_, i) => how.marlow - i).map((number) => ({ number, made: FILE.made, notes: number === 2 ? 'Knows the sea too' : '', sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length })) })
     }
     if (/^\/@ada-l\/marlow\/v\/\d\/file$/.test(u.pathname)) { res.writeHead(200); return res.end(how.broken ? file.replace('promise', 'command') : file) }
     const key = req.headers.authorization?.replace('Bearer ', '') ?? ''

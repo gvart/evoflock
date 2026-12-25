@@ -1,8 +1,10 @@
 @import "./birth-parts.css";
+@import "./official-parts.css";
 /* Waking one more. */
 .bth { display: grid; grid-template-columns: minmax(300px, 560fr) minmax(0, 880fr); min-height: 100% }
 .btl { position: relative; overflow: hidden } .btl > .sky { position: absolute; inset: 0; height: 100% !important }
 .btw { position: absolute; left: 48px; right: 40px; top: 72px; color: var(--sky-t) } .btw > p:first-child { font-size: 15px } .btw .sf { margin-top: 6px; font-size: clamp(20px, 1.9vw, 27px); line-height: 1.4; color: var(--t1); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 11; overflow: hidden; overflow-wrap: anywhere }
+.btw .bma { margin-top: 18px; font-size: 16px; line-height: 1.45; color: var(--t1); white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 9; overflow: hidden } .btw .ofn { color: var(--t1) } .btw .tx { margin-top: 12px }
 .bte { position: absolute; left: 50%; bottom: 110px; transform: translateX(-50%) } .egg { display: block; width: 190px; height: 175px; border: 3px dashed var(--sky-t); border-radius: 52% 48% 46% 54% / 60% 58% 42% 40% }
 .btr { display: flex; flex-direction: column; gap: 18px; width: 100%; max-width: 900px; padding: 24px clamp(32px, 5vw, 72px) 28px; min-width: 0 }
 .btt { display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: var(--t2) } .btb { display: flex; gap: 6px; max-width: 280px } .btb i { flex: 1; height: 4px; border-radius: 2px; background: var(--press) } .btb .on { background: var(--acc) }

@@ -158,17 +158,19 @@ export function makeBinder(o: BinderOptions) {
      *  Whoever comes from a file that was brought starts without the internet and without commands, as far as this computer
      *  can do that: what is in such a file is a stranger's.
      *  `inside`: it lives for a test, with the genes of these, null for a file. It may do no more than any of them, and has no
-     *  internet where that can be, so that all who take a test have the same. */
-    async born(id: number, from?: number | 'file', inside?: (number | null)[]): Promise<void> {
+     *  internet where that can be, so that all who take a test have the same.
+     *  `may`: what the person who wakes it from a file lets it do all the same. */
+    async born(id: number, from?: number | 'file', inside?: (number | null)[], may: Off[] = []): Promise<void> {
       if (from === 'file' || inside?.includes(null)) {
+        const walled = !may.includes('internet')
         let engine: string | undefined
-        try { engine = await o.host.fixed() } catch (err) {
+        if (!may.includes('commands')) try { engine = await o.host.fixed() } catch (err) {
           // a test can wait until that is right again
           if (inside) throw err
           console.error('someone from a file can run commands, as an engine that cannot be changed could not be made:', (err as Error).message)
         }
-        if (!canWall()) console.error('someone from a file can reach the internet, as this computer has no firewall that could keep it from there')
-        const off: Off[] = [...(canWall() ? ['internet' as const] : []), ...(engine ? ['commands' as const] : [])]
+        if (walled && !canWall()) console.error('someone from a file can reach the internet, as this computer has no firewall that could keep it from there')
+        const off: Off[] = [...(walled && canWall() ? ['internet' as const] : []), ...(engine ? ['commands' as const] : [])]
         return put(id, off.length ? { off, at: o.clock(), ...(engine ? { engine } : {}) } : null)
       }
       const off = inside && OFF.filter((x) => (x === 'internet' && canWall()) || inside.some((n) => isOff(boundOf(o.dir, n!), x)))

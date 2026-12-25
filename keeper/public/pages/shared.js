@@ -4,7 +4,7 @@
 // The site is asked when this page is open, and at no other time.
 import { get } from '../lib/api.js'
 import { creature, GONE } from '../lib/creature.js'
-import { empty } from '../lib/parts.js'
+import { empty, mark } from '../lib/parts.js'
 import { icon, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { head, labPage } from './lab-parts.js'
@@ -25,7 +25,7 @@ async function more(cx) {
 }
 const people = (n) => (n === 1 ? 'taken once' : `taken ${n} times`)
 const one = (cx, a, here) => { const id = `@${a.maker}/${a.agent}`, had = here.get(id)
-  return html`<li key=${id}><a class="shc" href=${cx.href('agent', { sub: [`@${a.maker}`, a.agent] })}><span class="shp" style=${`--c:${a.colour ?? GONE}`}>${creature(null, 84, { colour: a.colour ?? GONE, body: a.look, awake: !!had })}</span><span class="sht"><b>${a.name}</b><span class="shl">${a.tagline}</span><span class="sm">${[`By @${a.maker}`, a.stars && `${a.stars.stars.toFixed(1)} of 5 stars`, a.downloads && people(a.downloads)].filter(Boolean).join(', ')}</span>${a.odd ? html`<span class="sm shw">${icon('warn', 15)}${a.odd === 1 ? 'One line' : `${a.odd} lines`} to look at twice</span>` : ''}${had ? html`<span class="sm shh">${icon('check', 15)}${had < a.latest ? 'In your lab, and there is a newer one' : 'In your lab'}</span>` : ''}</span></a></li>` }
+  return html`<li key=${id}><a class="shc" href=${cx.href('agent', { sub: [`@${a.maker}`, a.agent] })}><span class="shp" style=${`--c:${a.colour ?? GONE}`}>${creature(null, 84, { colour: a.colour ?? GONE, body: a.look, awake: !!had })}</span><span class="sht"><b>${a.name}${a.official ? html` ${mark(18)}` : ''}</b><span class="shl">${a.tagline}</span><span class="sm">${[a.official ? 'By Evoflock' : `By @${a.maker}`, a.stars && `${a.stars.stars.toFixed(1)} of 5 stars`, a.downloads && people(a.downloads)].filter(Boolean).join(', ')}</span>${a.odd ? html`<span class="sm shw">${icon('warn', 15)}${a.odd === 1 ? 'One line' : `${a.odd} lines`} to look at twice</span>` : ''}${had ? html`<span class="sm shh">${icon('check', 15)}${had < a.latest ? 'In your lab, and there is a newer one' : 'In your lab'}</span>` : ''}</span></a></li>` }
 
 export default {
   css: true,
