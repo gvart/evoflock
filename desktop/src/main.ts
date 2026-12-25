@@ -150,8 +150,8 @@ function followLink(link: string | undefined): void {
 }
 const linkIn = (argv: string[]) => argv.find((a) => /^evoflock:/i.test(a))
 /** The house on this computer: starts it, or brings it up to date, and opens it. */
-async function openHere(): Promise<boolean> {
-  const ok = await homes.hereUp(), { origin } = homes.here
+async function openHere(way?: 'docker'): Promise<boolean> {
+  const ok = await homes.hereUp(way), { origin } = homes.here
   if (!ok || !origin) return false
   goTo(origin)
   await house.refresh()
@@ -381,7 +381,7 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
     showMain()
   },
   // a house on this computer. How far it is, and what is wrong, is in the state
-  hereUp: () => { void openHere() },
+  hereUp: (arg) => { void openHere(arg === 'docker' ? arg : undefined) },
   hereCancel: () => homes.here.cancel(),
   hereStop: async () => { await homes.here.stop(); await house.refresh() },
   hereShare: async (arg) => { if (typeof arg !== 'boolean') throw new Error('yes or no'); if (!await homes.here.share(arg)) throw new Error(homes.here.state.trouble?.words ?? 'That did not work.'); await house.refresh() },

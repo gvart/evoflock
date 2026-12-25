@@ -1,0 +1,110 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Kept, Run } from '../src/here.ts'
+import { fitsLinux, InLinux, LIMA, limaUrl, limaYaml } from '../src/linux.ts'
+
+const GB = 1024 ** 3
+/** A Mac with a pretended Lima, whose Linux is `is`. */
+function world(o: { kept?: Kept; sha?: string; create?: number; install?: number } = {}) {
+  const source = mkdtempSync(join(tmpdir(), 'linux-')), home = mkdtempSync(join(tmpdir(), 'home-'))
+  for (const p of ['deploy', 'engine', 'keeper']) { mkdirSync(join(source, p)); writeFileSync(join(source, p, 'a'), p) }
+  const is = { linux: null as string | null, up: false, install: o.install ?? 0, fetched: 0 }
+  const calls: string[][] = [], sent: string[] = [], yamls: string[] = []
+  let kept: Kept | null = o.kept ?? null
+  const ok = (out = '') => ({ code: 0, out, err: '' }), no = (code = 1) => ({ code, out: '', err: 'no' })
+  const run: Run = async (cmd, a, x = {}) => {
+    if (cmd === '/usr/bin/tar') {
+      if (a[0] === '-xzf') { mkdirSync(join(a[3]!, 'bin')); writeFileSync(join(a[3]!, 'bin', 'limactl'), '') }
+      else assert.equal(x.env?.COPYFILE_DISABLE, '1')
+      return ok()
+    }
+    assert.equal(x.env?.LIMA_HOME, join(home, '.evoflock', 'linux'))
+    const [verb] = a.slice(1)
+    if (verb === 'list') return ok(is.linux ? `house ${is.linux}\n` : '')
+    calls.push(a.slice(1))
+    if (verb === 'create') { yamls.push(readFileSync(a.at(-1)!, 'utf8')); if (o.create) return no(o.create); is.linux = 'Stopped' }
+    if (verb === 'start') { is.linux = 'Running'; is.up = kept?.hash !== undefined }
+    if (verb === 'stop') { is.linux = 'Stopped'; is.up = false }
+    if (verb === 'shell') { sent.push(x.send!); if (is.install) return no(is.install); is.up = true }
+    return ok()
+  }
+  const file = Buffer.from('lima')
+  const l = new InLinux({
+    run, source, home, env: {}, arch: 'arm64', cpus: 10, memory: 16 * GB, sha256: o.sha ?? createHash('sha256').update(file).digest('hex'),
+    fetch: async () => { is.fetched++; return new Response(file) }, freePort: async (n) => n + 1,
+    kept: { get: () => kept, set: (k) => { kept = k } }, changed: () => {}, answers: async () => is.up, wait: async () => {},
+  })
+  return { l, is, calls, sent, yamls, source, home, kept: () => kept, verbs: () => calls.splice(0).map((c) => c[0]) }
+}
+
+test('it fits a Mac with macOS 13 or later and 8 GB of memory', () => {
+  assert.ok(fitsLinux('darwin', 'arm64', '25.1.0', 8 * GB) && fitsLinux('darwin', 'x64', '22.0.0', 16 * GB))
+  assert.ok(!fitsLinux('darwin', 'arm64', '21.6.0', 16 * GB) && !fitsLinux('darwin', 'arm64', '25.0.0', 4 * GB) && !fitsLinux('linux', 'x64', '25.0.0', 16 * GB))
+  assert.match(limaUrl('x64'), new RegExp(`v${LIMA.version}/lima-${LIMA.version}-Darwin-x86_64`))
+})
+
+test('the first start makes the Linux and installs the house in it; the next one only starts it; a newer app brings it up to date', async () => {
+  const w = world()
+  assert.equal(await w.l.up(), true)
+  assert.deepEqual(w.verbs(), ['create', 'start', 'copy', 'shell'])
+  const k = w.kept()!
+  assert.deepEqual([k.way, k.port, k.boardPort, k.shared], ['linux', 8481, 8444, false])
+  assert.equal(w.sent[0]!.split('\n').filter((x) => x.startsWith('scrypt$')).length, 2)
+  assert.ok(!w.sent[0]!.includes(k.key), 'only hashes go in')
+  assert.equal(await w.l.up(), true)
+  assert.deepEqual(w.verbs(), [])
+  await w.l.stop()
+  assert.equal(await w.l.up(), true)
+  assert.deepEqual(w.verbs(), ['stop', 'start'])
+  writeFileSync(join(w.source, 'keeper', 'a'), 'newer')
+  assert.equal(await w.l.up(), true)
+  assert.deepEqual(w.verbs(), ['copy', 'shell'])
+  assert.equal(w.is.fetched, 1)
+  assert.equal(w.kept()!.key, k.key)
+})
+
+test('no folder of the Mac is in it, and only the port of its page leads out', () => {
+  const y = JSON.parse(limaYaml({ port: 8480, boardPort: 8443, shared: false }, { cpus: 8, memory: 16 * GB }))
+  assert.deepEqual([y.mounts, y.ssh.forwardAgent, y.memory, y.cpus], [[], false, '4GiB', 4])
+  assert.deepEqual(y.portForwards.map((f: { hostIP?: string; ignore?: boolean }) => f.hostIP ?? f.ignore), ['127.0.0.1', true])
+})
+
+test('what broke off goes on, and what is not the right file is never run', async () => {
+  const bad = world({ sha: 'x' })
+  assert.equal(await bad.l.up(), false)
+  assert.ok(!existsSync(join(bad.home, '.evoflock', `lima-${LIMA.version}`)))
+  assert.match(bad.l.state.trouble!.log!, /not what it should be/)
+  const none = world({ create: 1 })
+  assert.equal(await none.l.up(), false)
+  assert.equal(none.kept(), null, 'Docker can still be chosen')
+  const w = world({ install: 1 })
+  assert.equal(await w.l.up(), false)
+  w.verbs(); w.is.install = 0
+  assert.equal(await w.l.up(), true)
+  assert.deepEqual(w.verbs(), ['copy', 'shell'])
+})
+
+test('a house that is gone is not replaced by an empty one, unless all of it was taken away', async () => {
+  const w = world()
+  await w.l.up()
+  w.is.linux = null; w.is.up = false
+  assert.equal(await w.l.up(), false)
+  assert.match(w.l.state.trouble!.words, /gone/)
+  rmSync(join(w.home, '.evoflock'), { recursive: true })
+  assert.equal(await w.l.up(), true)
+})
+
+test('it is opened to other computers, and closed again', async () => {
+  const w = world()
+  await w.l.up(); w.verbs()
+  assert.equal(await w.l.share(true), true)
+  const edit = w.calls.find((c) => c[0] === 'edit')!.at(-1)!
+  assert.match(edit, /"hostPort":8481,"hostIP":"0\.0\.0\.0"/); assert.match(edit, /"guestPort":8444/)
+  assert.deepEqual(w.verbs(), ['stop', 'edit', 'start'])
+  assert.equal(await w.l.share(false), true)
+  assert.equal(w.kept()!.shared, false)
+})

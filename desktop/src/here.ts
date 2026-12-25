@@ -12,7 +12,7 @@ export type Run = (cmd: string, args: string[], o?: { env?: Record<string, strin
  *  use it, `kind` it can't hold a house, `failed` something else, in `words`. */
 export type Trouble = { why: 'missing' | 'off' | 'denied' | 'kind' | 'failed'; words: string; /** the last lines that were said, for a person who wants to look */ log?: string }
 export type Step = 'look' | 'parts' | 'start' | 'folders' | 'runtime' | 'bodies' | 'engine' | 'open' | 'ready'
-export type Kept = { key: string; port: number; /** other computers can reach it */ shared: boolean; /** where paired computers reach its boards */ boardPort: number; /** installed on the system itself (system.ts), and from what */ way?: 'system'; hash?: string }
+export type Kept = { key: string; port: number; /** other computers can reach it */ shared: boolean; /** where paired computers reach its boards */ boardPort: number; /** without Docker: on the system itself (system.ts) or in a Linux of the app's own (linux.ts), and from what */ way?: 'system' | 'linux'; hash?: string }
 export type HereState = { step: Step | null; trouble: Trouble | null; line: string; running: boolean }
 
 export const NAME = 'evoflock', VOLUME = 'evoflock-house', LABEL = 'com.evoflock.house'

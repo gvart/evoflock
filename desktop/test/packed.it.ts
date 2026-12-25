@@ -8,8 +8,8 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { connect, createServer as tcp, type AddressInfo } from 'node:net'
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 
@@ -176,6 +176,64 @@ test('"On this computer" makes a house here and opens it, or says what is missin
     if (process.platform === 'linux') try { console.error(execFileSync('docker', ['logs', '--tail', '60', 'evoflock'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })) } catch { /* there is none */ }
     throw err
   })
+})
+
+// HOUSE=linux: on a Mac, in a Linux of the app's own. It makes ~/.evoflock, so only on a machine for tests.
+test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !== 'linux' && 'HOUSE=linux on a Mac for tests', timeout: 50 * 60_000 }, async () => {
+  const at = join(homedir(), '.evoflock')
+  assert.ok(!existsSync(at), 'a house is here already')
+  const bin = () => join(at, readdirSync(at).find((n) => n.startsWith('lima-'))!, 'bin', 'limactl')
+  const lima = (...a: string[]) => execFileSync(bin(), ['--tty=false', ...a], { encoding: 'utf8', env: { ...process.env, LIMA_HOME: join(at, 'linux') }, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  try {
+    await withApp(async ({ data, page, ended }) => {
+      const main = await page('connect.html')
+      await main.waitForFunction(() => /No Docker needed/.test(document.getElementById('here-needs')!.textContent!))
+      await main.click('#to-here')
+      let line = ''
+      for (const from = Date.now(); !main.url().startsWith('http://127.0.0.1:'); await wait(1000)) {
+        assert.ok(!ended(), 'the app ended by itself'); assert.ok(Date.now() - from < 40 * 60_000, `no house after 40 minutes, at: ${line}`)
+        const now = await main.evaluate(() => ({ at: document.querySelector('#here-steps [aria-current]')?.textContent, bad: document.querySelector<HTMLElement>('#here-trouble')?.hidden ? '' : document.querySelector('#here-trouble')?.textContent })).catch(() => null)
+        assert.ok(!now?.bad, now?.bad ?? '')
+        if (now?.at && now.at !== line) { line = now.at; console.log(`${Math.round((Date.now() - from) / 1000)} s: ${line}`); await shot(main, `linux-${line.split(' ')[0]!.toLowerCase()}`) }
+      }
+      const api = (method: string, path: string, body?: unknown) => main.evaluate(async ([m, p, b]) => {
+        const r = await fetch(p!, { method: m!, ...(b ? { headers: { 'content-type': 'application/json' }, body: b } : {}) })
+        return { status: r.status, body: await r.json() as Record<string, any> }
+      }, [method, path, body === undefined ? undefined : JSON.stringify(body)] as const)
+      await until('the app comes in by itself', async () => (await api('GET', '/api/creatures').catch(() => null))?.status === 200)
+      await shot(main, 'linux-house')
+      const { here } = JSON.parse(readFileSync(join(data, 'houses.json'), 'utf8'))
+      assert.deepEqual([here.way, here.shared], ['linux', false])
+
+      // somebody is born there and thinks with a model on the Mac itself
+      const fixture = '../../engine/test/fixtures/fake-openai.mjs'
+      const { startFakeOpenai } = await import(fixture) as { startFakeOpenai(replies: object[]): Promise<{ url: string; close(): Promise<void> }> }
+      const model = await startFakeOpenai(Array.from({ length: 500 }, () => ({ text: 'I look around.' }))), to = new URL(model.url)
+      let asked = 0
+      const open = tcp((c) => { asked++; const s = connect(Number(to.port), to.hostname); c.pipe(s).pipe(c); s.on('error', () => c.destroy()); c.on('error', () => s.destroy()) }).listen(0, '127.0.0.1')
+      try {
+        const { port } = await until('a port', () => open.address() as AddressInfo | null ?? undefined)
+        const added = await api('POST', '/api/models', { name: 'Local', provider: 'local', baseUrl: `http://localhost:${port}`, modelId: 'qwen3:8b', contextWindow: 65536 })
+        assert.equal(added.status, 200, JSON.stringify(added.body))
+        assert.equal((await api('POST', '/api/setup', { step: 'done', data: {} })).status, 200)
+        asked = 0
+        const born = await api('POST', '/api/creatures', { runtime: 'container', lifespanDays: null, mode: 'with', firstMessage: 'Hello.', model: added.body.id, limit: { kind: 'time', minutesPerDay: 60 } })
+        assert.equal(born.body.ok, true, JSON.stringify(born.body))
+        const name = `creature-${born.body.creatureId}`
+        const inside = (...a: string[]) => { try { return lima('shell', '--workdir', '/', 'house', 'sudo', 'podman', ...a) } catch (err) { return `failed: ${(err as Error).message}` } }
+        await until('it runs', () => inside('ps', '--format', '{{.Names}}').split('\n').includes(name) || undefined)
+        await until('it thinks', () => asked > 0 || undefined)
+        // it reaches the internet, but nothing on the Mac
+        const opens = (host: string, p: number) => inside('exec', name, 'node', '-e', `const s=require("net").connect({host:"${host}",port:${p},timeout:4000});const say=(x)=>{console.log(x);process.exit()};s.on("connect",()=>say("open")).on("timeout",()=>say("shut")).on("error",()=>say("shut"))`)
+        const mac = /^(\S+)/.exec(lima('shell', '--workdir', '/', 'house', 'getent', 'ahostsv4', 'host.lima.internal'))![1]!
+        assert.deepEqual({ mac: opens(mac, port), internet: opens('registry.npmjs.org', 443) }, { mac: 'shut', internet: 'open' })
+      } finally { open.close(); await model.close() }
+      assert.equal(lima('shell', '--workdir', '/', 'house', 'sh', '-c', 'mount | grep -cE "virtiofs|9p|sshfs" || true'), '0', 'no folder of the Mac is in it')
+    })
+  } catch (err) {
+    try { console.error(lima('shell', '--workdir', '/', 'house', 'sudo', 'journalctl', '--no-pager', '-n', '80')) } catch { /* it is not there */ }
+    throw err
+  } finally { try { lima('delete', '--force', 'house') } catch { /* it is not there */ } }
 })
 
 // HOUSE=system: without Docker. Installs it on this very machine for real, so only on one for tests, and with a polkit that says yes.

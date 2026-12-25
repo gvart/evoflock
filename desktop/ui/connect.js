@@ -19,19 +19,22 @@ const step = (list, all, now, done) => list.replaceChildren(...all.map(([key, wo
 const HERE = [['look', 'Look for Docker, which brings the Linux they need'], ['parts', 'Get the parts of the house'], ['start', 'Start the house'], ['bodies', 'Make the bodies they are born with'], ['engine', 'Pack the program they think with'], ['open', 'Open the door']]
 // without Docker, where the system is one that Evoflock can be installed on
 const SYSTEM = [['look', 'See what is here'], ['parts', 'Lay out the parts'], ['start', 'Install it, which takes 5 to 20 minutes'], ['open', 'Open the door']]
+// on a Mac: a small Linux that the app brings
+const LINUX = [['look', 'See what is here'], ['parts', 'Fetch what runs a small Linux'], ['folders', 'Start the small Linux'], ['start', 'Install Evoflock in it, which takes 5 to 20 minutes'], ['open', 'Open the door']]
 const SAME = { folders: 'start', runtime: 'start', ready: 'open' }
 const WHAT = { missing: 'Docker is missing', off: 'Docker is not running', denied: 'Docker does not let you in', kind: 'Docker is set up in another way', failed: 'That did not work' }
 function drawHere() {
-  $('here-needs').textContent = s.home.way === 'system' ? 'No Docker needed' : `Needs ${s.platform === 'darwin' ? 'Docker Desktop, OrbStack or Colima' : s.platform === 'win32' ? 'Docker Desktop' : 'Docker'}`
-  const h = s.home, now = SAME[h.step] ?? h.step, t = h.trouble
+  $('here-needs').textContent = s.home.way !== 'docker' ? 'No Docker needed' : `Needs ${s.platform === 'darwin' ? 'Docker Desktop, OrbStack or Colima' : s.platform === 'win32' ? 'Docker Desktop' : 'Docker'}`
+  const h = s.home, now = h.way === 'linux' ? h.step === 'ready' ? 'open' : h.step : SAME[h.step] ?? h.step, t = h.trouble
   $('here-title').textContent = h.open && !['parts', 'bodies'].includes(now) ? 'Opening the house' : h.open ? 'Bringing the house up to date' : 'Making a house on this computer'
   const system = h.way === 'system'
-  $('here-lead').textContent = t ? '' : system ? (now === 'start' ? 'Your computer asks for your password, because this installs programs. The app does not see it.' : 'Each lives in a closed part of this computer, away from your files.') : now === 'parts' || now === 'bodies' ? 'This is a download of about 1 GB and takes some minutes. Later starts are quick.' : 'They live in a closed part of this computer, away from your files.'
+  $('here-lead').textContent = t ? '' : system ? (now === 'start' ? 'Your computer asks for your password, because this installs programs. The app does not see it.' : 'Each lives in a closed part of this computer, away from your files.') : h.way === 'linux' ? 'They live in a small Linux of their own, away from your files. The first time needs a large download.' : now === 'parts' || now === 'bodies' ? 'This is a download of about 1 GB and takes some minutes. Later starts are quick.' : 'They live in a closed part of this computer, away from your files.'
   $('here-lead').hidden = !!t
   $('here-steps').hidden = !!t
-  if (!t) step($('here-steps'), system ? SYSTEM : HERE, now, h.step === 'ready')
+  if (!t) step($('here-steps'), system ? SYSTEM : h.way === 'linux' ? LINUX : HERE, now, h.step === 'ready')
   $('here-line').textContent = t ? '' : h.line.replace(/^#\d+ (?:[\d.]+ )?/, '')
   $('here-trouble').hidden = !t
+  $('here-docker').hidden = h.way !== 'linux' || h.there
   if (!t) return
   $('here-what').textContent = system && t.why === 'denied' ? 'Your computer did not allow it' : WHAT[t.why]
   $('here-words').textContent = t.why === 'missing' ? `${t.words} ${s.platform === 'linux' ? 'Install it, then press Try again.' : `Install Docker Desktop, open it once, then press Try again.${s.platform === 'darwin' ? ' OrbStack and Colima work too.' : ''}`} Agents on another computer need no Docker here.` : t.words
@@ -43,6 +46,7 @@ function drawHere() {
 const startHere = () => { show('here'); void call('hereUp') }
 $('to-here').addEventListener('click', startHere)
 $('here-again').addEventListener('click', startHere)
+$('here-docker').addEventListener('click', () => call('hereUp', 'docker'))
 $('here-get').addEventListener('click', () => call('getDocker'))
 $('here-back').addEventListener('click', () => { void call('hereCancel'); show('first') })
 
