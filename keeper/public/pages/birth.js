@@ -28,11 +28,11 @@ const about = (m) => cannot(m) || (m.id === 'claude' ? 'Through your Claude plan
 /** Where it can live: {id, host, runtime, name, line, off}. The names and limits are those of the environments in the settings. */
 let envs = null
 function places() {
-  const one = house.creatures.find((c) => c.id === 1), free = house.setup?.bareHost !== false && (!one || (one.runtime === 'bare' && !one.alive && !one.birth)), other = s.model && s.model !== 'claude'
+  const one = house.creatures.find((c) => c.id === 1), free = house.setup?.bareHost !== false && (!one || (one.runtime === 'bare' && !one.alive && !one.birth))
   const env = (id) => envs?.find((e) => e.id === id), full = (e) => (e?.full ? `Full: you set that at most ${e.most} live there.` : '')
   const here = env('here'), name = here?.name ?? 'This computer'
   return [{ id: 'here', runtime: 'container', name, line: full(here) || 'In a room of its own, walled off from the others.', off: !!here?.full }, ...(free ? [{ id: 'bare', runtime: 'bare', name: `${name}, without walls`, line: full(here) || 'It may use the whole computer. Only one can live like that.', off: !!here?.full }] : []),
-    ...house.hosts.map((h) => { const e = env(h.id), away = h.status !== 'online'; return { id: h.id, host: h.id, runtime: 'container', name: e?.name ?? h.name, line: away ? 'It can’t be reached right now.' : full(e) || (other ? 'There it can only think with Claude.' : 'A computer you paired.'), off: away || other || !!e?.full } })]
+    ...house.hosts.map((h) => { const e = env(h.id), away = h.status !== 'online'; return { id: h.id, host: h.id, runtime: 'container', name: e?.name ?? h.name, line: away ? 'It can’t be reached right now.' : full(e) || 'A computer you paired. Your models work there too; their keys stay here.', off: away || !!e?.full } })]
 }
 // the one you chose, else the one that new ones start in, else the first that is free
 const placeNow = () => { const all = places(), l = all.filter((p) => !p.off); return l.find((p) => p.id === s.place) ?? l.find((p) => p.id === envs?.find((e) => e.default)?.id) ?? l[0] ?? all[0] }
@@ -55,7 +55,7 @@ async function wake(cx) {
   s.busy = true; s.wrong = ''; cx.draw()
   let r
   try { r = await post('/creatures', body) } catch (err) { s.busy = false; s.wrong = err.message; return cx.draw() }
-  const id = r.creatureId ?? 1, unset = r.boardsError ? [r.boardsError] : []
+  const id = r.creatureId ?? 1, unset = [r.boardsError, r.modelError].filter(Boolean)
   if (!s.asks) await put(`/connections/creatures/${id}`, { asks: false }).catch((err) => unset.push(err.message))
   for (const c of s.give) await put(`/connections/${c}/creatures/${id}`, { give: true }).catch((err) => unset.push(err.message))
   Object.assign(s, { busy: false, born: id, unset })

@@ -110,7 +110,13 @@ rm -rf /opt/pi.?????? /opt/pi.old
 if ! cmp -s "$stage/deploy/container/pi/package-lock.json" /opt/pi/package-lock.json || [[ ! -x /opt/pi/node_modules/.bin/pi ]]; then
   new=$(mktemp -d /opt/pi.XXXXXX)
   cp "$stage/deploy/container/pi/"{package,package-lock}.json "$new"
-  if timeout 900 npm ci --prefix "$new" --ignore-scripts --omit=dev --no-audit --no-fund && [[ -x $new/node_modules/.bin/pi ]]; then
+  # one lost connection among some hundred ends npm, so it gets three tries
+  got=''
+  for i in 1 2 3; do
+    timeout 900 npm ci --prefix "$new" --ignore-scripts --omit=dev --no-audit --no-fund && { got=1; break; }
+    [[ $i == 3 ]] || sleep $((i * 5))
+  done
+  if [[ -n $got && -x $new/node_modules/.bin/pi ]]; then
     chmod -R a+rX "$new"
     [[ ! -e /opt/pi ]] || mv /opt/pi /opt/pi.old
     mv "$new" /opt/pi || true

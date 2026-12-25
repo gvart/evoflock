@@ -1,3 +1,4 @@
+import { FAR_BASE } from './far.ts'
 import { randomBytes } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -23,10 +24,10 @@ import { Invalid } from './settings.ts'
  *  uses them for it. What is saved here is encrypted, and no answer of this file holds a secret. */
 export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-kinds' }
   | { do: 'connection-add'; set: unknown } | { do: 'connection-change'; id: string; set: unknown } | { do: 'connection-remove'; id: string }
-  | { do: 'connection-give'; id: string; creature: number; give: unknown }
+  | { do: 'connection-give'; id: string; creature: number; give: unknown; far?: FarPlace }
   | { do: 'connection-test'; id?: string; set?: unknown }
   /** whether this creature asks before it changes something, also where the connection would let it do so alone */
-  | { do: 'connection-asks'; creature: number; asks: unknown }
+  | { do: 'connection-asks'; creature: number; asks: unknown; far?: FarPlace }
   /** what is new there, for the owner's own use (starts.ts): it only looks */
   | { do: 'connection-news'; id: string; repo: unknown }
   /** `mark`: up to where it was looked before; null: only where it is now */
@@ -46,11 +47,14 @@ export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: bool
 export type ConnectionAnswer = { connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
+  /** those of paired computers that do not ask first */ farFree?: number[]
   /** `gone`: whoever did it lives no more */ uses?: (Omit<UseView, 'life'> & { gone?: true })[]
   /** the oldest first */ news?: NewsItem[]; mails?: MailNews; mail?: MailText; /** in base64 */ file?: string
   /** which one a command was about */ about?: { id: string; name: string; kind: string }; test?: { ok: boolean; say: string }; /** by field, what is wrong with it */ wrong?: Record<string, string>; note?: string }
 /** A creature that lives here, its data folder, and where it reaches the relay. */
-export type Home = Place & { data: string; relay: string | null }
+export type Home = Place & { data: string; relay: string | null; /** it lives on a paired computer, which keeps its way in: here only the mark of its token is known, when one was made now */ far?: { mark?: string } }
+/** A creature of a paired computer, as the house is told of it for one command: which life it is in, and the mark of the token its computer made for it. */
+export type FarPlace = { host: string; life: number; mark?: string }
 
 const TYPES = ['text', 'web', 'email', 'secret', 'key', 'money', 'number', 'yesno', 'choice']
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
@@ -221,6 +225,14 @@ function letIn(dir: string, p: Home): void {
 /** Whether its engine has what it takes. */
 const knows = (p: Place) => statSync(join(p.home, 'engine', 'src', 'connections.ts'), { throwIfNoEntry: false })?.isFile() === true
 
+/** On a paired computer: the way in of a creature here whose connections are in the house. What comes back is the mark the
+ *  house will know its token by; the token itself stays with the creature. */
+export function letInFar(dir: string, p: Home): string {
+  letIn(dir, p)
+  const mark = readTokens(dir)[p.id]
+  if (!mark) throw new Error('its token could not be kept')
+  return mark
+}
 /** At a birth and a death: nothing is given to its place any more, and its token opens nothing. */
 export function takeBack(dir: string, creature: number): void {
   const s = readStore(dir)
@@ -281,9 +293,10 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           connections: s.connections.map((x) => {
             const k = kindFor(x)
             return { ...about(x), kindName: k?.name ?? x.kind, icon: k?.icon ?? 'spark', fields: k?.fields ?? [], guide: x.guide, may: x.may, usable: !!k?.use,
-              values: Object.fromEntries((k?.fields ?? []).flatMap((f) => (x.values[f.id] === undefined ? [] : [[f.id, shown(f, x.values[f.id]!)]]))), who: here.filter((p) => givenTo(x, p)).map((p) => p.id), test: x.test ?? null, money: x.money ?? null, today: today && (today[x.id] ?? { uses: 0, cost: 0 }) }
+              values: Object.fromEntries((k?.fields ?? []).flatMap((f) => (x.values[f.id] === undefined ? [] : [[f.id, shown(f, x.values[f.id]!)]]))), who: [...here.filter((p) => givenTo(x, p)).map((p) => p.id), ...x.given.filter((g) => g.creature >= FAR_BASE).map((g) => g.creature)], test: x.test ?? null, money: x.money ?? null, today: today && (today[x.id] ?? { uses: 0, cost: 0 }) }
           }),
           creatures: here.map((p) => ({ creature: p.id, asks: !s.free?.some((f) => f.creature === p.id && (p.life === null || f.life === p.life)), ...(knows(p) ? {} : { old: true as const }) })),
+          farFree: (s.free ?? []).filter((f) => f.creature >= FAR_BASE).map((f) => f.creature),
         })
       }
       case 'connection-add': {
@@ -322,16 +335,18 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         if (p.life === null) throw new Refused(500, 'the record of who lives here cannot be read, so nothing is given')
         if (!itsKind(x).use) throw new Refused(409, `${itsKind(x).name} can be kept here, but nothing can use it for a creature yet`)
         // its way in first: without it the tick would say what is not so
-        letIn(dir, p)
+        if (!p.far) letIn(dir, p)
+        else if (p.far.mark) saveToken(dir, p.id, p.far.mark)
+        else throw new Refused(409, 'its computer made no way in for it')
         put({ ...x, given: [...rest, { creature, life: p.life }] })
-        return yes({ about: about(x), ...(knows(p) ? {} : { note: 'It can use this once its engine is updated.' }) })
+        return yes({ about: about(x), ...(p.far || knows(p) ? {} : { note: 'It can use this once its engine is updated.' }) })
       }
       case 'connection-uses': {
         const x = known()
         if (c.before !== undefined && !Number.isSafeInteger(c.before)) throw new Refused(400, 'before must be the id of a use')
         if (!relay) throw new Refused(503, 'what was made with it cannot be read right now')
         const here = living(), all = (await ofRelay(relay, `?of=${x.id}${c.before === undefined ? '' : `&before=${c.before}`}`)).uses as UseView[]
-        return yes({ about: about(x), uses: all.map(({ life, ...u }) => ({ ...u, ...(here.some((p) => p.id === u.creature && p.life === life) ? {} : { gone: true as const }) })) })
+        return yes({ about: about(x), uses: all.map(({ life, ...u }) => ({ ...u, ...(here.some((p) => p.id === u.creature && p.life === life) || (u.creature >= FAR_BASE && x.given.some((g) => g.creature === u.creature && g.life === life)) ? {} : { gone: true as const }) })) })
       }
       case 'connection-news': { const x = known(); return yes({ about: about(x), news: await issuesOf(x, c.repo) }) }
       case 'connection-mails': { const x = known(); return yes({ about: about(x), mails: await newMails(x, c.mark) }) }

@@ -13,6 +13,8 @@ import { MAX_DAYS, type Spend } from './spend.ts'
 import { boundOf, isOff } from './bounds.ts'
 import { checkOther, claudeRoute } from './claude-way.ts'
 import { makeTill, PAID, type End, type Paid } from './till.ts'
+import { FAR_BASE, FAR_HEADER, farHost, farOf } from './far.ts'
+import { creatureWith } from './connection-store.ts'
 
 export { LAST_WAKE_MS, PAID } from './till.ts'
 
@@ -37,6 +39,8 @@ export type RelayOptions = {
   clock?: { now(): number; mono(): number }
   /** where an address really is: only for tests, which put a server of their own there */
   reach?(url: string): string
+  /** on a paired computer: where the door to the house stands (far-door.ts). Without it nothing goes on to a house */
+  door?: string
 }
 
 /** What it says of itself: whoever reads why a call failed knows it by these words. */
@@ -251,6 +255,33 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     up.end(body)
   }
 
+  /** A call of a creature here that is the house's to answer: it goes to the door as it came, with `token` for the house,
+   *  and the answer comes back as the house gave it. Nothing is judged or counted here. */
+  function passOn(req: IncomingMessage, res: ServerResponse, token: string | undefined, body: Buffer | null, rules?: FormatRules) {
+    if (!o.door || !token) return refuse(res, rules, 503, SAYS.away)
+    const headers: OutgoingHttpHeaders = { authorization: `Bearer ${token}`, 'accept-encoding': 'identity' }
+    for (const h of ['content-type', 'accept', ...(body ? [] : ['content-length']), ...(rules?.pass ?? [])]) { const v = req.headers[h]; if (typeof v === 'string' && /^[\x20-\x7e]{1,2000}$/.test(v)) headers[h] = v }
+    if (body) headers['content-length'] = body.length
+    const up = httpRequest(new URL(`/far${req.url}`, o.door), { method: req.method, agent: false, headers })
+    let answered = false
+    const away = () => { if (!answered) { answered = true; refuse(res, rules, 502, SAYS.away) } else if (!res.writableEnded) res.destroy() }
+    up.on('socket', (s) => s.setKeepAlive(true, 60_000))
+    up.on('error', away)
+    up.on('response', (r) => {
+      answered = true
+      const pass: OutgoingHttpHeaders = {}
+      for (const h of ['content-type', 'retry-after', 'etag', 'link', 'location', 'mcp-session-id', 'mcp-protocol-version']) if (r.headers[h]) pass[h] = r.headers[h]
+      res.writeHead(r.statusCode ?? 502, pass)
+      // broken off in the middle: the client must not take it for a whole answer
+      r.on('error', () => res.destroy())
+      r.on('aborted', () => res.destroy())
+      r.pipe(res)
+    })
+    atEnd(req, res, () => { if (!res.writableFinished) up.destroy() })
+    if (body) up.end(body)
+    else { req.on('error', () => up.destroy()); req.pipe(up) }
+  }
+
   // calls open now, and the last body being read, by creature
   const open = new Map<number, number>()
   const turn = new Map<number, Promise<unknown>>()
@@ -297,6 +328,15 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     const other = found?.rules.word && req.headers[found.rules.word]
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? (typeof other === 'string' && /^\S+$/.test(other) ? other : undefined)
     const [address, query] = (req.url ?? '').split('?', 2) as [string, string | undefined]
+    // what comes through the door of the house is a creature of a paired computer, and nothing else
+    const via = req.headers[FAR_HEADER]
+    if (via !== undefined && !/^\/(v1|v1beta|connections)(\/|$)/.test(address)) throw new Refused(401, SAYS.token)
+    /** A creature of a paired computer is heard only through the door, and only from the computer it lives on; one of this
+     *  house never through the door. A token alone, carried elsewhere, opens nothing. */
+    const fromWhere = (creature: number) => {
+      const inside = /^(::ffff:)?127\.\d+\.\d+\.\d+$|^::1$/.test(req.socket.remoteAddress ?? '')
+      if (creature >= FAR_BASE ? !(inside && typeof via === 'string' && farHost(o.dir, creature) === via) : via !== undefined) throw new Refused(401, SAYS.token)
+    }
     const fromHelper = () => {
       let ask: string | null = null
       try { ask = readDesk(o.dir).ask } catch { /* nobody has the word */ }
@@ -317,9 +357,17 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     }
     if (connections && (/^\/asks(\/|$)/.test(address) || (address === '/uses' && req.method === 'GET'))) { fromHelper(); return connections.person(req, res, address, query) }
     if (connections && /^\/doors\//.test(address)) { fromHelper(); return doorRoutes(hub, req, res, address) }
-    if (connections && /^\/connections(\/|$)/.test(address)) return connections.creature(req, res, address, token)
+    if (connections && /^\/connections(\/|$)/.test(address)) {
+      const me = token ? creatureWith(o.connections!, token) : null
+      if (me !== null) fromWhere(me)
+      // one that lives here and has its connections in the house
+      if (me !== null && me < FAR_BASE && farOf(o.dir, me)?.connections) return passOn(req, res, token, null)
+      return connections.creature(req, res, address, token)
+    }
     const who = token ? byToken(o.dir, token) : null
     if (!who) throw new Refused(401, SAYS.token)
+    fromWhere(who.creature)
+    if (req.method === 'GET' && address === '/v1/left' && who.creature && who.model.far?.money) return passOn(req, res, farOf(o.dir, who.creature)?.mind, null)
     // asked every few seconds, so it leaves no line in the log
     if (req.method === 'GET' && address === '/v1/left' && who.creature && who.model.money) {
       const since = new URLSearchParams(query).get('since')
@@ -364,6 +412,12 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     if (holds) { hold(who.creature, raw.length - body); body = raw.length }
     const { rules } = found
     if (who.creature && isOff(boundOf(o.dir, who.creature), 'internet')) checkOther(found.format, raw)
+    // a model of the house: the call goes there as it is, with the token the house knows this creature by
+    const now = byToken(o.dir, token!)
+    if (now?.creature !== who.creature || now.lab !== who.lab) throw new Refused(401, SAYS.token)
+    let wanted: unknown = found.model
+    if (wanted === null || wanted === undefined) try { wanted = (JSON.parse(raw.toString('utf8')) as { model?: unknown } | null)?.model } catch { /* judged below */ }
+    if ([now.model, ...now.before].find((x) => wanted === x.modelId || wanted === x.deepId)?.far) return passOn(req, res, farOf(o.dir, who.creature)?.mind, raw, rules)
     // what of its headers goes on; one with odd signs in it does not
     const pass = Object.fromEntries((rules.pass ?? []).flatMap((h) => { const v = req.headers[h]; return typeof v === 'string' && /^[\w.,: -]{1,2000}$/.test(v) ? [[h, v]] : [] }))
     let checked: Checked | null = null

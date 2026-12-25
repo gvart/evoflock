@@ -8,15 +8,15 @@ if [[ ${1:-} == relay ]]; then
   umask 0077
   exec setpriv --reuid=keeper-relay --regid=keeper-relay --clear-groups --no-new-privs env -i PATH="$PATH" RELAY_HOST="$RELAY_HOST" RELAY_PORT="$RELAY_PORT" node /opt/keeper/src/main-relay.ts
 fi
-if [[ ${1:-} == pair ]]; then
-  exec runuser -u keeper -- node /opt/keeper/src/main-agent.ts pair --observatory "$2" --url "$3" --name "$4"
-fi
-agent=''; [[ ${1:-} != agent ]] || agent=1
+agent=''; case ${1:-} in agent|pair) agent=1 ;; esac
 [[ -n $agent || -n ${WEB_PASSWORD_HASH:-} ]] || { echo "WEB_PASSWORD_HASH is not set (see compose.yaml)" >&2; exit 1; }
 # a file of the system's, and a zone to node, which tells every time here
 if [[ -z ${TZ:-} || ! -f /usr/share/zoneinfo/$TZ ]] || ! node -e 'new Intl.DateTimeFormat("en", { timeZone: process.argv[1] })' -- "$TZ" 2>/dev/null; then
   echo "TZ in observatory.env is \"${TZ:-}\", which is no time zone: every time shown is UTC, and creatures are born with it" >&2
   unset TZ
+fi
+if [[ ${1:-} == pair ]]; then
+  exec runuser -u keeper -- node /opt/keeper/src/main-agent.ts pair --observatory "$2" --url "$3" --name "$4"
 fi
 nft -f /opt/keeper/deploy/firewall.nft
 # the file of a whole house that waits to be unpacked, if there is one, before anything opens what is here

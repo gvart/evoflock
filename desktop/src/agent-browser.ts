@@ -201,10 +201,13 @@ export class AgentBrowser {
       }
       case 'picture': {
         if (!this.open || !this.last) throw new No(409, 'no page is open; open_page opens one')
-        let img = await this.win!.webContents.capturePage()
+        const wc = this.win!.webContents
+        let img = await wc.capturePage().catch(() => null)
+        // right after a page was opened the window has not drawn it yet
+        for (let i = 0; i < 10 && (!img || img.isEmpty()) && !wc.isDestroyed(); i++) { await new Promise((r) => setTimeout(r, 200)); img = await wc.capturePage().catch(() => null) }
+        if (!img || img.isEmpty()) throw new No(503, 'the window is put away, so there is no picture of it right now')
         let out = img.toJPEG(80)
         for (let i = 0; i < 4 && out.length > MAX_PICTURE; i++) { const s = img.getSize(); img = img.resize({ width: Math.round(s.width * 0.7) }); out = img.toJPEG(70) }
-        if (!out.length) throw new No(503, 'the window is put away, so there is no picture of it right now')
         return { ok: true, type: 'image/jpeg', body: out.toString('base64') }
       }
       case 'type': case 'press': {
