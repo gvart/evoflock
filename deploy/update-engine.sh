@@ -175,13 +175,20 @@ fi
 # Restart while still paused, so no wake can take the notice and then be killed by the restart.
 echo "restarting"
 if [[ $creature == 1 ]]; then systemctl try-restart creature.service
-elif [[ $("$runtime" inspect --format '{{.State.Running}}' "creature-$creature" 2>/dev/null) == true ]]; then
-  # after an update of the host the helper may be making its container anew at this very moment: then the new one is restarted
-  for try in 1 2 3 4 5 6; do
-    ! "$runtime" restart -t 30 "creature-$creature" >/dev/null || break
-    (( try < 6 )) || { echo "the container of creature $creature could not be restarted" >&2; exit 1; }
-    sleep "${RESTART_WAIT:-5}"
-  done
+else
+  # Restarted by this, or made anew by the helper: it does that as soon as it sees one that is not running, and that may come
+  # first. Either way it then has the new engine. Not a second time: whoever starts too often gets its last good engine back.
+  runs() { "$runtime" inspect --format '{{.State.Running}} {{.State.StartedAt}}' "creature-$creature" 2>/dev/null || true; }
+  was=$(runs)
+  if [[ $was == true* ]]; then
+    said=$("$runtime" restart -t 30 "creature-$creature" 2>&1) || true
+    for (( i = 0; ; i++ )); do
+      now=$(runs)
+      [[ $now != true* || $now == "$was" ]] || break
+      (( i < 60 )) || { echo "$said" >&2; echo "the container of creature $creature does not start again" >&2; exit 1; }
+      sleep 1
+    done
+  fi
 fi
 
 # A commit whose subject is the why would repeat the same text, so it is left out.
