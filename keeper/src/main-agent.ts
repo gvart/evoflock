@@ -5,6 +5,8 @@ import { userEntry } from './main-sensors.ts'
 import { localWeb } from './local-web.ts'
 import { agentTls, forgetAgent, pairAgent, readAgent, startBoardProxy } from './agent.ts'
 import { creatureOfToken } from './board-tokens.ts'
+import { startDoor } from './far-door.ts'
+import { DOOR } from './far.ts'
 import { nameReader, rootsFromEnv } from './names.ts'
 import { peopleHere } from './chat-serve.ts'
 import { systemNow } from './clock.ts'
@@ -67,5 +69,7 @@ const board = await startBoardProxy({
   dir, port: Number(process.env.BOARD_PORT ?? 8090), host: process.env.BOARD_HOST ?? '0.0.0.0',
   creatureOf: creatureOfToken(keeperData), nameOf: nameReader(rootsFromEnv(keeperData), creatureData), lifeOf: peopleHere(rootsFromEnv(keeperData), creatureData, true, systemNow).life,
 })
-console.log(`agent ${readAgent(dir)!.hostId} listening on ${web.port}, the board for its creatures on ${board.port}`)
-process.on('SIGTERM', () => { void Promise.all([web.close(), board.close()]).then(() => process.exit(0)) })
+// what its creatures have in the house: their models and connections there (far.ts)
+const door = await startDoor({ dir, port: Number(process.env.FAR_DOOR_PORT ?? new URL(DOOR).port) })
+console.log(`agent ${readAgent(dir)!.hostId} listening on ${web.port}, the board for its creatures on ${board.port}, the door to the house on ${door.port}`)
+process.on('SIGTERM', () => { void Promise.all([web.close(), board.close(), door.close()]).then(() => process.exit(0)) })

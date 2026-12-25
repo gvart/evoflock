@@ -7,6 +7,7 @@ import { accountSecrets, failed, handle, overCopy, refused, handleClaude, inhabi
 import { addCreature, pathsOf, readRegistry, removeCreature, updateEntry, type Roots } from './creatures.ts'
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
+import { FAR_BASE, farCreatures, farEntry, mirrorOf, setFar, setFarHost } from './far.ts'
 import type { Owner } from './creature-fs.ts'
 import { coloursFrom } from './colours.ts'
 import { clearCopies, copyFrom, parseCopy, type CopyOf } from './copies.ts'
@@ -19,7 +20,7 @@ import { BORN_WITH, clean, marksIn, only, parseGenes, type Genome, type Needs } 
 import { signGenome } from './genome-sign.ts'
 import { addGenome, bornFrom, checkGenome, forgetInGenomes, getGenome, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
-import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, formatOf, givens, givenTo, isPaid, isZone, PLAN, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, type ModelEntry } from './models.ts'
+import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, assign, formatOf, givens, givenTo, isPaid, isZone, PLAN, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, unassign, type ModelEntry } from './models.ts'
 import { KeyRefused, servedPictures, servedWindow } from './look.ts'
 import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
@@ -28,7 +29,7 @@ import { freeModel, type FreeOptions } from './free-model.ts'
 import { envSecret } from './claude-auth.ts'
 import { centralFor, centralNames, handleCentral, sweep } from './central-accounts.ts'
 import { kindOf } from './connection-kinds.ts'
-import { connectionSecrets, handleConnections, kindsHere, kindsOf, letAllIn, takeBack, type Home } from './connections.ts'
+import { connectionSecrets, handleConnections, kindsHere, kindsOf, letAllIn, letInFar, takeBack, type Home } from './connections.ts'
 import { NoAnswer, readAs, removeAs, resolveOwner, writeAs } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
 import { lockOf, mayChange, noMind } from './lock.ts'
@@ -317,6 +318,61 @@ export function makeSteward(o: StewardOptions) {
   }) : null
   const plan = o.models ? chatGPT({ dir: o.models.dir, clock: Date.now, ...(o.models.plan ? { at: o.models.plan } : {}) }) : null
   const zone = (dir: string) => { try { return { timeZone: readDesk(dir).timeZone } } catch { return {} } }
+  /** A creature on a paired computer that thinks with a model of the house (far.ts). The first four are asked in the
+   *  house, the last on the paired computer, by its house alone. */
+  function handleFar(dir: string, c: Record<string, unknown>, creature: number): Result {
+    try {
+      const rid = () => { if (typeof c.far !== 'number' || !Number.isSafeInteger(c.far) || c.far < FAR_BASE) throw new Refused(400, 'far must be a creature of a paired computer'); return c.far }
+      const want = () => {
+        if (c.model === CLAUDE) throw new Refused(400, 'Claude is connected on the computer where a creature lives')
+        const w = checkGive(dir, c.model, c.limit), m = readModels(dir).find((x) => x.id === w.model)!
+        if (m.far) throw new Refused(400, 'this model is of another house')
+        return { w, answer: { entry: farEntry(m), ...(w.limit.kind === 'time' ? { limit: w.limit } : {}) } }
+      }
+      switch (c.do) {
+        case 'far-entry': return { ok: true, far: want().answer }
+        case 'far-give': {
+          const id = rid()
+          if (typeof c.host !== 'string' || !/^h\d{1,6}$/.test(c.host)) throw new Refused(400, 'host must be a paired computer')
+          const { w, answer } = want()
+          const { token } = assign(dir, id, w.model, w.limit)
+          setFarHost(dir, id, c.host)
+          return { ok: true, far: { ...answer, token } }
+        }
+        case 'far-take': unassign(dir, rid()); return { ok: true }
+        // its life is over, or another began in its place: nothing it had here is left
+        case 'far-gone': { const id = rid(); unassign(dir, id); if (o.connections) takeBack(o.connections, id); setFarHost(dir, id, null); return { ok: true } }
+        case 'far-get': {
+          const g = givenTo(dir, rid()), m = g && readModels(dir).find((x) => x.id === g.model)
+          return { ok: true, far: { mind: g && m ? { model: { id: m.id, name: m.name }, limit: limitOf(m, g), waiting: false, before: null } : null } }
+        }
+        case 'far-forget': {
+          if (typeof c.host !== 'string') throw new Refused(400, 'host must be a paired computer')
+          for (const id of farCreatures(dir, c.host)) { unassign(dir, id); if (o.connections) takeBack(o.connections, id); setFarHost(dir, id, null) }
+          return { ok: true }
+        }
+        case 'far-set': {
+          if (c.entry !== undefined) { let m: ModelEntry; try { m = mirrorOf(c.entry) } catch (err) { throw new Refused(400, (err as Error).message) }; saveModel(dir, m) }
+          if (c.token !== undefined) {
+            if (creature < 1 || creature > 9999) throw new Refused(400, 'creature must be a creature of this computer')
+            if (c.token !== null && (typeof c.token !== 'string' || !/^[0-9a-f]{64}$/.test(c.token))) throw new Refused(400, 'that is not a token')
+            setFar(dir, creature, { mind: c.token })
+          }
+          if (c.connections !== undefined) {
+            if (typeof c.connections !== 'boolean') throw new Refused(400, 'connections must be true or false')
+            if (!o.connections) throw new Refused(409, 'connections are not kept on this host')
+            const p = living().find((y) => y.id === creature)
+            if (c.connections && (!p || p.over)) throw new Refused(409, 'nobody lives here')
+            const mark = c.connections ? letInFar(o.connections, p!) : undefined
+            setFar(dir, creature, { connections: c.connections })
+            return { ok: true, ...(mark ? { far: { mark } } : {}) }
+          }
+          return { ok: true }
+        }
+        default: return { ok: false, error: `unknown command: ${String(c.do)}` }
+      }
+    } catch (err) { return failed(String(c.do), err) }
+  }
   /** The models every creature here can be given. A key goes in; what comes out holds none. */
   async function handleModels(dir: string, c: Record<string, unknown>): Promise<Result> {
     try {
@@ -886,6 +942,7 @@ export function makeSteward(o: StewardOptions) {
     const s = split(cmd)
     if ('error' in s) return { ok: false, error: s.error }
     const { id, rest } = s
+    if (typeof rest?.do === 'string' && rest.do.startsWith('far-')) return o.models ? handleFar(o.models.dir, rest, id) : { ok: false, error: 'models are not kept on this host' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('model-')) return o.models ? handleModels(o.models.dir, rest) : { ok: false, error: 'models are not kept on this host' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('account-')) return !o.accounts ? { ok: false, error: 'accounts are not kept on this host' } : ids().includes(id) ? handleCentral(o.accounts, living, rest, id) : { ok: false, status: 404, error: 'no such creature' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('house-')) {
@@ -899,7 +956,19 @@ export function makeSteward(o: StewardOptions) {
     if (rest?.do === 'family-get' || rest?.do === 'costs-get' || rest?.do === 'costs-days' || rest?.do === 'lab-set') return handleHouse(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('project-')) return handleProjects(rest, id)
     if (rest?.do === 'evolution-rules') try { setRules(o.roots.keeperData, rest); return { ok: true } } catch (err) { return failed('evolution-rules', err) }
-    if (typeof rest?.do === 'string' && rest.do.startsWith('connection-')) return !o.connections ? { ok: false, error: 'connections are not kept on this host' } : ids().includes(id) ? handleConnections(o.connections, living, rest, id, o.clock, o.models && { port: o.models.relayPort, models: o.models.dir }) : { ok: false, status: 404, error: 'no such creature' }
+    if (typeof rest?.do === 'string' && rest.do.startsWith('connection-')) {
+      if (!o.connections) return { ok: false, error: 'connections are not kept on this host' }
+      // one of a paired computer, as the web app of the house says it is: it lives there, and its way in is kept there
+      const { far, ...plain } = rest
+      if (far !== undefined) {
+        if (!o.models || id < FAR_BASE || !isObj(far) || typeof far.host !== 'string' || !/^h\d{1,6}$/.test(far.host) || typeof far.life !== 'number' || !Number.isSafeInteger(far.life) || !(far.mark === undefined || (typeof far.mark === 'string' && /^[0-9a-f]{64}$/.test(far.mark)))) return { ok: false, status: 400, error: 'that is not a creature of a paired computer' }
+        const there: Home = { id, life: far.life, over: false, home: '', owner: { uid: -1, gid: -1 }, data: '', relay: null, far: { ...(far.mark ? { mark: far.mark } : {}) } }
+        const r = await handleConnections(o.connections, () => [...living(), there], plain, id, o.clock, { port: o.models.relayPort, models: o.models.dir })
+        if (r.ok && plain.do === 'connection-give' && plain.give === true) setFarHost(o.models.dir, id, far.host)
+        return r
+      }
+      return ids().includes(id) ? handleConnections(o.connections, living, rest, id, o.clock, o.models && { port: o.models.relayPort, models: o.models.dir }) : { ok: false, status: 404, error: 'no such creature' }
+    }
     if (rest?.do === 'creature-new') {
       if (o.accounts) sweep(o.accounts)
       const { runtime, from, ...n } = rest

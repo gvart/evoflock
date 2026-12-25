@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { Board } from './board.ts'
 import { remoteAuthor, remoteName, startBoardServer } from './board-server.ts'
 import { Hosts } from './pairing.ts'
+import { farDoor } from './far-door.ts'
 import { boardServerCert } from './tls.ts'
 import { creatureOfToken, PLACES_FILE } from './board-tokens.ts'
 import { nameReader, rootsFromEnv } from './names.ts'
@@ -78,7 +79,7 @@ const apart = placeForCopies({ creatureOf: creatureOfToken(keeperData, PLACES_FI
 const s = await startBoardServer({ board, apart, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await role(id, req, res) || await project(id, req, res) || await job(id, req, res), port: Number(process.env.BOARD_PORT ?? 8090), host: process.env.BOARD_HOST ?? '0.0.0.0', creatureOf: creatureOfToken(keeperData), nameOf })
 console.log(`board listening on ${s.port}`)
 // creatures of paired hosts, through their host over mutual TLS
-const fed = await startBoardServer({ board, also: chatFromAfar(chat, afar, remoteName), port: FED_PORT, host: '0.0.0.0', creatureOf: () => null, nameOf: () => null,
+const fed = await startBoardServer({ board, apart: farDoor({ hosts, relay: `http://127.0.0.1:${Number(process.env.RELAY_PORT ?? 8091)}` }), also: chatFromAfar(chat, afar, remoteName), port: FED_PORT, host: '0.0.0.0', creatureOf: () => null, nameOf: () => null,
   tls: boardServerCert(join(keeperData, 'tls')), who: (req) => remoteAuthor(keeperData, hosts, req) })
 console.log(`board for paired hosts listening on ${fed.port}`)
 process.on('SIGTERM', () => { void Promise.all([s.close(), fed.close()]).then(() => process.exit(0)) })
