@@ -357,3 +357,20 @@ test('a copy in an experiment is nobody who needs you: it stops when its turn or
     assert.deepEqual([await rows(), await mark()], [[false, 1], [true, true]])
   } finally { await close() }
 })
+
+test('what is put off is in no row and no number, and is named so that it can be had back', () => {
+  const wait = (id: string, answer: Wait['answer'] = 'yes'): Wait => ({ id, from: 'job', what: 'question', creature: 1, at: T0, text: `${id}?`, answer, options: [], see: '' })
+  const all = (later: { id: string; until: number }[]) => {
+    const g = new Gathering(T0), one = (over: Partial<Facts>): One => ({ name: null, reasons: reasonsOf({ ...calm, ...over }), spent: calm.spent, machine: [] })
+    g.add(1, one({ asks: [wait('j1-1'), wait('j2-1', 'words')], wrote: { count: 1, at: T0, text: 'Hi', id: 'w1-5' } }))
+    g.add(2, one({ asks: [wait('j3-1')] }))
+    g.loose(wait('p4-1'), null)
+    return g.done(later)
+  }
+  const off = (...ids: string[]) => all(ids.map((id) => ({ id, until: T0 + DAY })))
+  assert.deepEqual([all([]).count, all([]).yes, all([]).later], [3, 3, []])
+  const v = off('j1-1', 'j3-1', 'p4-1', 'w1-5', 'j9-9')
+  assert.deepEqual(v.creatures.map((r) => [r.id, r.reasons.map((x) => [x.kind, x.what, x.text])]), [[1, [['asks', 'answer', 'j2-1?']]]])
+  assert.deepEqual([v.count, v.yes, v.counts.asks, v.others], [1, 0, 1, []])
+  assert.deepEqual(v.later.map((l) => l.id).sort(), ['j1-1', 'j3-1', 'p4-1', 'w1-5'], 'what waits no more is not named')
+})

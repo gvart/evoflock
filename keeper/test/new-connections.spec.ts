@@ -311,11 +311,12 @@ test('a mailbox is connected with its app password, and a mail that waits for a 
     await page.route('**/api/needs', (r) => r.fulfill({ json: { creatures: [{ id: 2, name: 'Moss', host: null, level: 'warn', at: 1, reasons: [{ kind: 'asks', what: 'yes', level: 'warn', at: 1, text: wait.text, waits: [wait] }], spent: { today: 0, usual: null, of: null } }], others: [], count: 1, yes: 1, counts: {}, total: 3, machine: [], unseen: [] } }))
     await page.goto(`${house.base}/#/inbox/asks`)
     await page.reload()
-    await page.getByRole('button', { name: /See|Read|Look|all of it/i }).first().click()
-    const box = page.getByRole('dialog')
+    // all of it stands there before a yes
+    const box = page.getByRole('region', { name: 'What is chosen' })
     await expect(box.getByText('Ann <ann@example.net>')).toBeVisible()
     await expect(box.getByText('is Friday at ten good?')).toBeVisible()
     await expect(box.getByText('/tools/send_mail')).toHaveCount(0)
+    await expect(box.getByRole('button', { name: 'Yes', exact: true })).toBeEnabled()
     expect(wrong).toEqual([])
   } finally { for (const f of ends) await f() }
 })

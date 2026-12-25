@@ -1,8 +1,9 @@
+import { existsSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { No, type Chat, type People } from './chat.ts'
 import type { Looked } from './search.ts'
 import { withPictures } from './whiteboard-serve.ts'
-import { Whiteboards } from './whiteboards.ts'
+import { Whiteboards, type Waits } from './whiteboards.ts'
 
 /** The whiteboards for the owner: /api/whiteboards and below. */
 export type WhiteboardContext = {
@@ -108,8 +109,14 @@ export function whiteboardRoutes(c: WhiteboardContext) {
     /** Those that are open, for the Access page. */
     open: () => all().list(null).map((v) => ({ id: v.id, name: v.title, on: v.members.map((m) => m.creature) })),
     find: (l: Looked) => all().find(l),
-    /** What waits for the person on all of them together. */
-    waiting: () => all().list(null).reduce((n, v) => n + v.waiting, 0),
+    /** What waits for the person on all of them. Before there is a whiteboard, none is made for this. */
+    waits: (): Waits[] => (made || existsSync(c.whiteboardsDb) ? all().waits() : []),
+    /** The person's answer to one of these: words to a question, or whether a section is good and what should change. */
+    answer(w: Waits, d: { ok?: boolean; text?: string }): void {
+      if (w.thread !== null) all().comment(w.board, null, { thread: w.thread, text: d.text })
+      else all().answer(w.board, w.item, d)
+      c.log({ do: 'whiteboard-answer', whiteboard: w.board, ...(w.thread === null ? { section: w.item, ok: d.ok === true } : { thread: w.thread }) })
+    },
     close: () => { made?.close(); made = undefined },
   }
 }

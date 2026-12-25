@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Whiteboards } from '../src/whiteboards.ts'
 import { Telegram, type HouseCall } from '../src/telegram.ts'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { BOT_KEY, telegram } from './fixtures/telegram.ts'
@@ -172,6 +173,31 @@ test('in quiet hours nothing is told; after them it is', async () => {
   assert.ok(!tg.said.some((m) => /It is late/.test(m.text)))
   await api('PUT', '/chat/me', { hours: null })
   await tg.sees('It is late.')
+})
+
+test('with hours set it tells only then, and all that is new at once', async () => {
+  const zone = 'UTC', at = (min: number) => new Date(Date.now() + min * 60_000).toISOString().slice(11, 16)
+  for (const bad of [{ times: [], zone }, { times: ['8:00'], zone }, { times: ['08:00'], zone: 'Mars' }, 'x']) assert.equal((await api('PATCH', '/telegram', { at: bad })).status, 400)
+  assert.deepEqual((await api('PATCH', '/telegram', { at: { times: [at(120), at(60)], zone } })).at.times.length, 2)
+  house.brain(1, (db) => { db.prepare("INSERT INTO messages (direction, text, at, read_at, source_wake) VALUES ('out', 'The tide is in.', ?, NULL, 4)").run(Date.now()) })
+  await looks()
+  assert.ok(!tg.said.some((m) => /The tide is in/.test(m.text)))
+  assert.equal((await api('PATCH', '/telegram', { at: null })).at, null)
+  await tg.sees('The tide is in.')
+})
+
+test('what is ready on a whiteboard has no yes here, as it can’t be seen here; what should change is a reply', async () => {
+  const w = new Whiteboards(join(house.keeperData, 'board', 'whiteboards.db'), Date.now, { ids: () => [1], name: () => 'Alba', life: () => ({ id: 1, bornAt: 0, alone: false }) }), me = { creature: 1, life: 1 }
+  const b = w.create({ title: 'Release plan', team: [1] }, null).id, s = w.put(b, me, { kind: 'section', title: 'Ideas' })
+  w.ready(b, me, s.id, 'two ideas')
+  const m = await tg.sees('“Ideas” is ready for you.')
+  assert.match(m.text, /whiteboard “Release plan”[^]*Why: two ideas[^]*look at it in Evoflock/)
+  assert.deepEqual(m.buttons.map((x) => x.text), ['Ask for changes'])
+  tg.press(m, 'Ask for changes')
+  const q = await tg.sees('What should change?')
+  tg.write('Ask two customers first', { to: q.id })
+  await until(() => !w.waits().length, 'the answer did not arrive')
+  w.close()
 })
 
 test('trouble is said without the key, and it goes on after it', async () => {

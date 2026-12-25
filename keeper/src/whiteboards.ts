@@ -47,6 +47,8 @@ export type Whole = BoardView & { items: Item[]; threads: Thread[]; /** grows wi
 /** One in which something was found. `text`: the thing on it that has the words, when its title does not. */
 export type BoardFound = { id: number; title: string; closed: boolean; members: { id: number; name: string | null }[]; text: string | null; fits: Fits; changedAt: number }
 export type StateView = { id: number; at: number; things: number }
+/** One thing on a whiteboard that waits for the person: a section said to be ready (`thread` null), or a question in a thread. */
+export type Waits = { board: number; title: string; item: number | null; thread: number | null; /** who waits; null: whoever it was is not there any more */ creature: number | null; at: number; /** the name of the section, or the question */ text: string; note: string | null }
 /** What a creature is told of a whiteboard it works on. `wakes`: it is woken for it. */
 export type Tell = (to: Life, data: { board: number; title: string; text: string; wakes: boolean }) => void
 
@@ -185,6 +187,18 @@ export class Whiteboards {
       const text = on.get(b.id) ?? null, f = l.fits(b.title, b.about) ?? (text === null ? null : 3 as const)
       return f === null ? [] : [{ id: b.id, title: b.title, closed: b.closed, members: b.members.map((m) => ({ id: m.creature, name: m.name })), text: f < 3 ? null : text ?? l.part(b.about), fits: f, changedAt: b.changedAt }]
     })
+  }
+  /** What waits for the person on those that are open, the newest first. */
+  waits(): Waits[] {
+    const alive = (creature: number, life: number | undefined) => { const now = this.me(creature)?.life; return now !== undefined && (life === undefined || life === now) ? creature : null }
+    const ready = this.all("SELECT i.id, i.board_id, i.data, b.title FROM items i JOIN boards b ON b.id = i.board_id WHERE b.closed_at IS NULL AND i.gone_at IS NULL AND i.kind = 'section' AND json_extract(i.data, '$.ready') IS NOT NULL").map((r): Waits => {
+      const d = JSON.parse(r.data as string) as { title: string; ready: { by: number; life?: number; at: number; note?: string } }
+      return { board: r.board_id as number, title: r.title as string, item: r.id as number, thread: null, creature: alive(d.ready.by, d.ready.life), at: d.ready.at, text: d.title, note: d.ready.note || null }
+    })
+    // what was asked last: others may have written there since
+    const asked = this.all('SELECT c.root, c.board_id, c.item_id, c.by, c.life, c.text, c.at, b.title FROM comments r JOIN boards b ON b.id = r.board_id JOIN comments c ON c.id = (SELECT max(id) FROM comments WHERE root = r.id AND asks = 1) WHERE b.closed_at IS NULL AND r.id = r.root AND r.asks = 1 AND r.done_at IS NULL').map((r): Waits => (
+      { board: r.board_id as number, title: r.title as string, item: r.item_id as number | null, thread: r.root as number, creature: alive(r.by as number, r.life as number), at: r.at as number, text: r.text as string, note: null }))
+    return [...ready, ...asked].sort((a, b) => b.at - a.at)
   }
   /** A new one. `team`: the creatures on it; the person is on every one. */
   create(d: { title?: unknown; about?: unknown; team?: unknown; room?: unknown }, by: Who): BoardView {
@@ -468,7 +482,7 @@ export class Whiteboards {
         const t = typeof d.thread === 'number' ? this.one('SELECT * FROM comments WHERE id = ? AND board_id = ? AND id = root', d.thread, bid) : undefined
         if (!t) throw new No('there is no such thread of comments here', 404)
         root = t.id as number
-        this.run('INSERT INTO comments (board_id, root, item_id, x, y, by, life, text, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', bid, root, t.item_id as number | null, t.x as number, t.y as number, me, who?.life ?? 0, text, now)
+        this.run('INSERT INTO comments (board_id, root, item_id, x, y, by, life, text, at, asks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', bid, root, t.item_id as number | null, t.x as number, t.y as number, me, who?.life ?? 0, text, now, who !== null && d.asks === true ? 1 : 0)
         // the person's answer is what a question waited for
         if (who === null) { this.run('UPDATE comments SET asks = 0 WHERE id = ?', root); for (const c of this.all('SELECT DISTINCT by FROM comments WHERE root = ? AND by <> 0', root)) wake.add(c.by as number) }
         else if (d.asks === true) this.run('UPDATE comments SET asks = 1, done_at = NULL WHERE id = ?', root)
@@ -518,7 +532,7 @@ export class Whiteboards {
       const b = this.mine(id, who), bid = b.id as number, r = this.thing(bid, item)
       if (r.kind !== 'section') throw new No('only a section can be said to be ready: put what is ready into one')
       const data = JSON.parse(r.data as string) as Record<string, unknown>
-      data.ready = { by: who.creature, at: this.now(), ...(note === undefined ? {} : { note: words(note, 300, 'the note', true) }) }
+      data.ready = { by: who.creature, life: who.life, at: this.now(), ...(note === undefined ? {} : { note: words(note, 300, 'the note', true) }) }
       this.run('UPDATE items SET data = ?, changed_at = ?, changed_by = ? WHERE id = ?', JSON.stringify(data), this.now(), who.creature, r.id as number)
       this.note(bid, who, 'ready', r.id as number, data.title as string)
       this.isHere(bid, who, 'says a section is ready')

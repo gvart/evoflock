@@ -9,6 +9,8 @@ import type { TrialAnswer } from './trials.ts'
 import type { JobRoutes } from './web-jobs.ts'
 import type { TeamProjects } from './web-projects.ts'
 import type { Said } from './web-roles.ts'
+import type { WhiteboardRoutes } from './web-whiteboards.ts'
+import type { Waits } from './whiteboards.ts'
 
 /** What waits for an answer of the person, from everywhere it can come from, in one shape; and the one address where any of
  *  it is answered. Whoever keeps the question decides about the answer: here it is only passed on. */
@@ -38,17 +40,25 @@ export function ofTrial(r: Row): Wait {
     see: `/api/trials/${r.id}`, training: { id: r.id, ...(right === undefined ? {} : { right }), ...(before === undefined ? {} : { before }), ...(of === undefined ? {} : { of }), ...(goal === undefined ? {} : { goal }) } }
 }
 
+const boardId = (w: Waits) => `${w.thread === null ? 's' : 'v'}${w.board}-${w.thread ?? w.item}-${w.at}`
+export const ofWhiteboard = (w: Waits): Wait => ({
+  id: boardId(w), from: 'whiteboard', creature: w.creature ?? 0, at: w.at, options: [], see: `/api/whiteboards/${w.board}`, whiteboard: { id: w.board, title: w.title, item: w.item },
+  ...(w.thread === null ? { what: 'ready', text: `“${w.text}” is ready for you.`, answer: 'yes' as const, needsWhy: true as const, why: w.note } : { what: 'question', text: w.text, answer: 'words' as const }),
+})
+
 // ---- answering
-const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|c[0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15}))$/
+const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|c[0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/
 export type Answering = {
   /** the whole list as it is now */ list(): Promise<Needs>
   asks: ((id: string, b: Record<string, unknown>) => Promise<Said>) | undefined
   training: ((id: string, yes: boolean) => Promise<Said>) | undefined
   /** null: nobody of this number is here */ body(creature: number, at: number, yes: boolean): Promise<Result> | null
   /** puts aside what one wrote, up to a message. False: nobody of this id is here */ aside(creature: string, message: number): boolean
-  jobs?: JobRoutes; work?: TeamProjects
+  jobs?: JobRoutes; work?: TeamProjects; whiteboards?: WhiteboardRoutes
+  /** puts off until then, or takes that back */ later(need: string, until: number | null): void; /** now, in ms */ now(): number
   /** what the host of one answers; null where no such host is paired */ host(id: string, need: string, b: Record<string, unknown>): Promise<Said> | null
 }
+const LATER_MS = 7 * 86_400_000
 const over = () => new No('this was answered already, or waits no more', 409)
 const only = (b: Record<string, unknown>, keys: string[]) => { const x = Object.keys(b).filter((k) => !keys.includes(k)); if (x.length) throw new No(`unexpected fields: ${x.join(', ')}`) }
 function yesOf(b: Record<string, unknown>, more: string[] = []): boolean {
@@ -58,9 +68,18 @@ function yesOf(b: Record<string, unknown>, more: string[] = []): boolean {
 }
 
 async function answer(a: Answering, need: string, b: Record<string, unknown>): Promise<Said> {
-  const [, host, ask, trial, job, work, creature, at, writer, message] = ID.exec(need) ?? []
+  const [, host, ask, trial, job, work, creature, at, writer, message, onBoard] = ID.exec(need) ?? []
   const said = (r: Record<string, unknown>): Said => ({ status: 200, body: { ok: true, ...r } })
   const none = () => new No('no such question', 404)
+  if ('later' in b) {
+    only(b, ['later'])
+    const until = b.later, now = a.now()
+    if (until !== null && (typeof until !== 'number' || !Number.isInteger(until) || until <= now || until > now + LATER_MS)) throw new No('later is a time within the next week, in milliseconds, or null to have it back')
+    if (!ID.test(need)) throw none()
+    if (until !== null) { const n = await a.list(); if (![...n.others.map((w) => w.id), ...n.creatures.flatMap((r) => r.reasons.flatMap((x) => (x.waits ? x.waits.map((w) => w.id) : [x.id])))].includes(need)) throw over() }
+    a.later(need, until)
+    return said({})
+  }
   // what one wrote is kept here, also of those on a paired host
   if (writer) {
     only(b, ['aside'])
@@ -93,6 +112,15 @@ async function answer(a: Answering, need: string, b: Record<string, unknown>): P
       case 'done': { const { done, ...more } = b; if (done !== true) throw new No('say done: true, and in text what came of it'); return said({ project: a.work.say(w, more) }) }
       default: throw new No('this has no answer in words: open the project', 409)
     }
+  }
+  if (onBoard && a.whiteboards) {
+    const w = a.whiteboards.waits().find((x) => boardId(x) === onBoard)
+    if (!w) throw over()
+    if (w.thread !== null) { only(b, ['text']); a.whiteboards.answer(w, { text: b.text as string }); return said({}) }
+    const ok = yesOf(b, ['why'])
+    if (!ok && (typeof b.why !== 'string' || !b.why.trim())) throw new No('say in why what should change')
+    a.whiteboards.answer(w, { ok, ...(b.why === undefined ? {} : { text: b.why as string }) })
+    return said({})
   }
   throw none()
 }

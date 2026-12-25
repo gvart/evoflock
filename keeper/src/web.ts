@@ -67,7 +67,7 @@ import { evoflockRoutes } from './web-evoflock.ts'
 import { Starts } from './starts.ts'
 import { factsOf, steady } from './steady.ts'
 import { startRoutes, type StartRoutes } from './web-starts.ts'
-import { answerNeed, ofAsk, ofJob, ofTrial, ofWork, type Answering } from './web-needs.ts'
+import { answerNeed, ofAsk, ofJob, ofTrial, ofWhiteboard, ofWork, type Answering } from './web-needs.ts'
 import { howIs } from './role-serve.ts'
 import type { Day } from './project-hours.ts'
 import { addReads, cameIn, type Came, type Reads as BoardReads } from './came.ts'
@@ -171,7 +171,7 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   /** the owner's account on evoflock.com, and agents from and for there */
   hub?: ReturnType<typeof evoflockRoutes>
   /** what needs the person, over every creature, and doing something with many of them at once */
-  house?: { needs(q?: URLSearchParams): Promise<Needs>; /** where an answer goes that is not for this page's own machine or helper */ answers: Pick<Answering, 'body' | 'host' | 'aside'>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
+  house?: { needs(q?: URLSearchParams): Promise<Needs>; /** where an answer goes that is not for this page's own machine or helper */ answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'now'>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
   /** which creature this site is, when it is one of many */
   siteId?: number
 }
@@ -2096,7 +2096,7 @@ function makeSite(o: SiteOptions) {
     if (method === 'POST' && need && o.house) {
       // the observatory asks its hosts without a page
       if (!o.trusted && req.headers.origin === undefined) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
-      return answerNeed({ ...o.house.answers, list: o.house.needs, asks: ownModels ? roleRoutes?.answer : undefined, training: ownModels ? trialRoutes.answer : undefined, jobs: o.jobs, work: o.work }, req, res, need, { json, readBody })
+      return answerNeed({ ...o.house.answers, list: o.house.needs, asks: ownModels ? roleRoutes?.answer : undefined, training: ownModels ? trialRoutes.answer : undefined, jobs: o.jobs, work: o.work, whiteboards: o.whiteboards }, req, res, need, { json, readBody })
     }
     if (method === 'POST' && path === '/api/saidvsdid/fine') return callFine(req, res)
     const fd = /^\/api\/saidvsdid\/fine\/(\d{1,15})$/.exec(path)
@@ -2646,6 +2646,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     from('training', trials === undefined || trials?.ok === true, () => trials?.trial?.runs?.filter((r) => r.waits && r.creature !== undefined).map(ofTrial) ?? [])
     from('projects', true, () => work?.waiting().map(ofWork) ?? [])
     from('jobs', true, () => jobs?.waiting().map(ofJob) ?? [])
+    from('whiteboards', true, () => whiteboards?.waits().map(ofWhiteboard) ?? [])
     // what they wrote that still waits for an answer
     let open: Record<string, number> = {}
     // a host agent does not know: the observatory says with its question how many of whom
@@ -2668,9 +2669,17 @@ export function startWeb(o: WebOptions): Promise<Web> {
     }
     for (const w of waits) if (isGone(w) || !shown.has(w.creature)) g.loose(isGone(w) ? { ...w, creature: 0 } : w, w.creature ? nameOf(w.creature) : null)
     if (fed) addHosts(g, fed.fed, afar && ((id) => open[id] ?? 0))
-    return g.done()
+    let later: Needs['later'] = []
+    // a host agent has no page of its own on which anything was put off
+    if (o.keeperData && !o.mtls) try { withReads((r) => { later = r.later((o.clock ?? systemNow)()) }) } catch (err) { console.error('web: what was put off', err) }
+    return g.done(later)
   }
-  const answers: Pick<Answering, 'body' | 'host' | 'aside'> = {
+  const answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'now'> = {
+    now: () => (o.clock ?? systemNow)(),
+    later: (need, until) => {
+      if (!o.keeperData || o.mtls) throw new Error('nothing can be put off here')
+      withReads((r) => r.putOff(need, until, (o.clock ?? systemNow)()))
+    },
     aside: (creature, message) => {
       if (creature.includes(':')) return chat?.putAsideAfar(creature, message) ?? false
       const id = Number(creature), s = o.mtls ? null : siteOf(id)

@@ -560,8 +560,8 @@ wait for a yes or no. Use these on every page and in the menu, and don't count a
 
 | `answer` | Send | What it is |
 |---|---|---|
-| `yes` | `{yes, why}` | `call`: a call over a connection, with all of it in `call`. `role`: an act of a role. `project`: a `plan` or a `result`; a no needs `why` (`needsWhy`). `training`: whether the real one keeps what its copy learned; without `why`. `body`: a change of its body, also without |
-| `words` | `{text}` | a `question` about a job or a step, with `options` to choose from; a job it can't do (`cannot`), a step it is stuck with (`stuck`) |
+| `yes` | `{yes, why}` | `call`: a call over a connection, with all of it in `call`. `role`: an act of a role. `project`: a `plan` or a `result`; a no needs `why` (`needsWhy`). `training`: whether the real one keeps what its copy learned; without `why`. `body`: a change of its body, also without. `whiteboard`: a section said to be `ready`; a no needs `why`, which is what should change |
+| `words` | `{text}` | a `question` about a job or a step, with `options` to choose from; a job it can't do (`cannot`), a step it is stuck with (`stuck`); a question on a whiteboard |
 | `done` | `{done: true, text}` | a step of a project that you do yourself (`yours`) |
 | `look` | | there is more to choose than fits here: a job whose creature is dead (`gone`), a project without money (`money`), something that stands still (`still`) |
 
@@ -570,6 +570,9 @@ wait for a yes or no. Use these on every page and in the menu, and don't count a
   answered and the list could not be made: ask for it again.
 - An id says which question it was. If it was answered elsewhere, or the plan changed since you looked, the answer is 409,
   with the list as it is now, and nothing is done.
+- **Later:** `{"later": 1798017180000}` puts one off until then, a week at most: it is in no row and no number until its time has come. `null` has it
+  back at once. What is put off is in `later`, with `id` and `until`. This goes for all that has an `id`: what waits, and what one wrote.
+- `whiteboard` says on which whiteboard it is, and `item` which thing there. Answered here or on the whiteboard is the same.
 - `onlyNo`: this creature is kept as it is, so a training can only be thrown away.
 - `others` holds what waits for somebody without a row: whoever it was about is dead, or cannot be read.
 - What a creature on a paired host waits for is answered at the same address, with the host in its id.
@@ -1029,10 +1032,11 @@ page. From then on it tells you what needs you and which jobs are done, takes a 
 
 | Address | What it does |
 |---|---|
-| `GET /api/telegram` | `bot`, `person`, the `code` that connects a person, `jobs`, and `trouble`: what is wrong now, in words. Never the key |
+| `GET /api/telegram` | `bot`, `person`, the `code` that connects a person, `jobs`, `at`, and `trouble`: what is wrong now, in words. Never the key |
 | `PUT /api/telegram` `{key}` | asks Telegram whose key it is, and keeps it. Another bot begins without a person |
 | `POST /api/telegram/code` | a code for ten minutes, for one use. Whoever sends it takes the place of who was connected |
 | `PATCH /api/telegram` `{jobs}` | whether it tells of jobs that are done |
+| `PATCH /api/telegram` `{at}` | `{times: ["08:00", "18:00"], zone}`: it tells of all that is new only at these hours, up to six; `null`: at once. `/needs` still answers at any hour |
 | `POST /api/telegram/test` | sends you a message |
 | `DELETE /api/telegram/person`, `DELETE /api/telegram` | forgets who you are; forgets the bot too |
 

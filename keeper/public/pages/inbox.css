@@ -1,22 +1,17 @@
-/* This morning: one row for each that needs you. */
-.mpg { flex: 1 0 auto; min-height: 0; padding-bottom: 110px }
-.mpg h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15 }
-.mpg header > .tx { margin-left: -6px; gap: 2px }
-.msy { margin-top: 4px; font-size: 17px; color: var(--t2) } .jmi > svg { margin: -4px 2px }
-.mfl { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between }
-.mfl .sg { overflow: auto; scrollbar-width: none } .mfl .ch { flex: none }
-.mso { display: flex; align-items: center; gap: 10px }
-.mal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 48px } .mal label { display: flex; align-items: center; gap: 14px; min-height: 44px; margin-right: 8px; cursor: pointer }
-.mst { color: var(--t2) } .mst:not(:empty) { padding: 4px 0 12px; font-weight: 600 }
-.mrw { display: grid; grid-template-columns: 28px 136px minmax(0, 1fr) 132px; gap: 0 16px; align-items: start; min-height: 52px; border-top: 1px solid var(--line) }
-.mck, .mwh, .mspt { display: flex; align-items: center; min-height: 52px }
-.mwh, .mwh:hover { gap: 14px; min-width: 0; color: var(--t1) } a.mwh[href]:hover b { text-decoration: underline; text-underline-offset: 3px }
-.mln { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; gap: 0 16px; align-items: center; min-height: 52px }
-.mkd { font-size: 14px; font-weight: 650 } .mkd.danger { color: var(--danger) } .mkd.warn { color: var(--warn) } .mkd.acc { color: var(--acc) }
-.mtx { padding: 6px 0; overflow-wrap: anywhere } .mbt { display: flex; gap: 8px; justify-content: flex-end } .mbt .btn { min-height: 40px; padding: 0 16px }
-.mspt { justify-content: flex-end; text-align: right } .msb { flex: 1; height: 6px; border-radius: 3px; background: var(--press); overflow: hidden } .msb > span { display: block; height: 6px; border-radius: 3px; background: var(--acc) } .msb.full > span { background: var(--warn) }
-.mnone { padding: 18px 0 }
-.mli + .lab { margin-top: 26px } .mdone .mrw { grid-template-columns: 32px 120px minmax(0, 1fr); align-items: center; color: var(--t3) }
-.m .mpg { padding-bottom: 24px } .m .mrw { grid-template-columns: 24px minmax(0, 1fr); padding: 10px 0 14px } .m .mls { grid-column: 2 } .m .mspt { grid-column: 2; min-height: 0; justify-content: flex-start; text-align: left } .m .mspt .msb { max-width: 160px; margin: 8px 0 }
-.m .mln { grid-template-columns: minmax(0, 1fr); padding: 4px 0 } .m .mbt { justify-content: flex-start; margin-top: 4px } .m .mbt .btn { min-height: 44px }
-.m .mdone .mrw { grid-template-columns: 32px minmax(0, 1fr); gap: 2px 12px } .m .mdone .mrw > span:last-child { grid-column: 2 }
+/* The Inbox: what waits on the left, the chosen one with all of it on the right. On a phone the chosen one stands first. */
+.ib { display: flex; flex-direction: column; flex: 1 0 auto; gap: 18px; width: 100%; max-width: 1304px; margin: 0 auto; padding: 26px var(--side) 110px }
+.ibh { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px } .ib h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15 } .ibh > div { flex: 1 1 320px; min-width: 0 } .ibh p { margin-top: 4px } .ib > .ntc { min-height: 0 } .ibh p:not(.sm, .ntc) { font-size: 17px; color: var(--t2) }
+.ibn { overflow-x: auto; scrollbar-width: none } .ibn .ch { flex: none } .ibn .ch > span { color: var(--t3); font-weight: 500 }
+.ibb { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 20px; align-items: start } .ibl { grid-column: 1; grid-row: 1; min-width: 0 } .ibl ul { display: grid; gap: 2px } .ibz { grid-column: 1 / -1 } p.ibz { grid-column: 1; grid-row: 1; padding: 20px 12px }
+.ibi { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; min-height: 64px; padding: 8px 14px 8px 10px; border: 0; border-radius: 16px; background: none; color: var(--t1); font: inherit; text-align: left; cursor: pointer } .ibi:hover { background: var(--surface) } .ibi[aria-pressed=true] { background: var(--acc-bg) } .ibi[aria-pressed=true] .sm, .ibi[aria-pressed=true] .ibk { color: var(--t2) }
+.ibt { min-width: 0 } .ibt > b { display: block; font-weight: 650 } .ibk { display: flex; gap: 6px; font-size: 14px; color: var(--t3) } .ibk > :first-child { flex: none; font-weight: 600 }
+.ib .warn:not(.ntc) { color: var(--warn) } .ib .danger:not(.ntc) { color: var(--danger) } .ib .acc { color: var(--acc) }
+.ibd { grid-column: 2; grid-row: 1; position: sticky; top: 20px; min-width: 0; max-height: calc(100vh - 170px); min-height: 380px; padding: 26px; overflow: auto; scrollbar-width: thin; border-radius: 20px; background: var(--surface) } .ibd h2 { font-size: 26px; font-weight: 650; letter-spacing: -.02em; line-height: 1.25; overflow-wrap: anywhere } .ibd h2:focus { outline: none } .ibd > * + * { margin-top: 14px }
+.ibo { display: flex; flex-direction: column; gap: 18px } .ibf { display: flex; align-items: center; gap: 14px } .ibf > div { min-width: 0; overflow-wrap: anywhere } .ibf b { font-size: 18px } .ibo > .sf { font-size: 18px; line-height: 1.5; color: var(--t2); overflow-wrap: anywhere }
+.ibv { padding: 14px 18px; border-radius: 16px; background: var(--field) } .ibv .nwl, .ibv .nwp { max-height: none } .ibv .nwd { margin: 0 } .ibv .nwl > li:first-child { border-top: 0 } .ibv .nwp { padding: 0 }
+.ibg .btn { white-space: normal } .ibg:empty { display: none }
+.iby { display: flex; align-items: flex-end; gap: 8px; padding: 6px; border: 1px solid var(--edge); border-radius: 18px; background: var(--field) } .iby:focus-within { border-color: var(--acc) } .iby textarea { flex: 1; min-width: 0; height: 44px; min-height: 44px; max-height: 160px; field-sizing: content; padding: 11px 10px; border: 0; outline: 0; resize: none; background: none; color: var(--t1); font: 400 16px/22px system-ui, sans-serif } .iby textarea::placeholder { color: var(--t3); opacity: 1 } .ibo .nwe:empty { min-height: 0 } .ibo .nwe:not(:empty) { margin-top: 6px }
+.ibm { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: -8px } .ibr { color: var(--t2) } .ibw[aria-pressed=true] { background: var(--acc-bg); border-color: transparent }
+.m .ib { gap: 14px; padding: 18px var(--side) 24px } .m .ib h1 { font-size: 26px } .m .ibh p:not(.sm, .ntc) { font-size: 16px } .m .ibn { width: auto; margin: 0 calc(-1 * var(--side)); max-width: none; padding: 0 var(--side); border-radius: 0; background: none } .m .ibn .ch { background: var(--raised) } .m .ibn .ch[aria-current] { background: var(--acc-bg) } .m .ibn { gap: 8px }
+.m .ibb { grid-template-columns: minmax(0, 1fr); gap: 14px } .m .ibd, .m .ibl, .m p.ibz { grid-column: 1; grid-row: auto } .m .ibd { position: static; max-height: none; min-height: 0; padding: 20px; border-radius: 24px } .m .ibd h2 { font-size: 23px } .m .ibo { gap: 14px }
+.m .ibg { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)) } .m .ibg .btn { min-height: 52px } .m .ibi { padding: 6px } .m .ibl > .lab { padding: 2px 6px 6px } .m .ibw { width: 100%; white-space: normal }
