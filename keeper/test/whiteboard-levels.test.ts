@@ -83,7 +83,13 @@ test('who makes a whiteboard manages it and brings one it knows, with no more th
   assert.equal((await w.a.handle({ do: 'access-check', creature: 3, act: 'whiteboard:write', thing: `whiteboard:${b}` })).decision!.effect, 'deny')
   assert.equal((await w.a.handle({ do: 'access-check', creature: 3, act: 'whiteboard:read', thing: `whiteboard:${b}` })).decision!.effect, 'allow')
   assert.deepEqual((await w.a.handle({ do: 'access-grid' })).grid!.wb, [{ creature: 3, board: b, level: 0 }])
-  assert.deepEqual((await w.a.handle({ do: 'access-wb-on', board: b, creatures: [1, 3] })).on, [{ creature: 1, level: null, write: 'allow' }, { creature: 3, level: 0, write: 'deny' }])
+  assert.deepEqual((await w.a.handle({ do: 'access-wb-on', board: b, creatures: [1, 3] })).on, [{ creature: 1, level: null, write: 'allow' }, { creature: 3, level: 0, write: 'allow' }])
+  // only what the person said for whiteboards closes them: a level that does not write is no "never"
+  await w.a.handle({ do: 'access-grid-set', to: { creature: 3 }, col: 'whiteboards', set: { all: 'no' } })
+  assert.deepEqual((await w.a.handle({ do: 'access-wb-on', board: b, creatures: [3] })).on, [{ creature: 3, level: 0, write: 'deny' }])
+  await w.a.handle({ do: 'access-grid-set', to: { creature: 3 }, col: 'whiteboards', set: { all: 'ask' } })
+  assert.deepEqual((await w.a.handle({ do: 'access-wb-on', board: b, creatures: [3] })).on, [{ creature: 3, level: 0, write: 'ask' }])
+  await w.a.handle({ do: 'access-grid-set', to: { creature: 3 }, col: 'whiteboards', set: null })
   // more for Pip: comment, then edit
   assert.equal((await w.act(1, { do: 'level', board: b, who: 3, as: 'comment' })).status, 200)
   assert.equal((await w.act(3, { do: 'comment', board: b, text: 'the 9:41 is faster' })).status, 200)
