@@ -13,7 +13,8 @@ export type Most = { /** the most energy it may give, in percent of one's own da
 export type Policy = { id: string; name: string; /** what it is for, in the person's words */ about: string; rules: Rule[]; /** for what it gives to other agents */ most?: Most }
 type To = { creature: number; life: number } | { group: string }
 type Given = { policy: string; to: To }
-export type AccessAsk = { id: string; creature: number; life: number; act: string; /** as a rule names it */ thing: string; /** what the thing is called */ named: string; at: number; state: 'waiting' | 'done' | 'no' | 'gone'; answeredAt: number | null; say: string | null }
+export type AccessAsk = { id: string; creature: number; life: number; act: string; /** as a rule names it */ thing: string; /** what the thing is called */ named: string; at: number; state: 'waiting' | 'done' | 'no' | 'gone'; answeredAt: number | null; say: string | null
+  /** it asked to bring somebody onto a whiteboard: the person can also bring that one themselves, only to look */ bring?: { who: number; board: number }; /** a no to this one question alone: it may ask for the like again */ part?: true }
 /** What one may do for the other agents: nothing, what the ready-made Watcher, Helper or Admin may, `full` (an admin that
  *  also makes, breeds and copies agents, and asks before it ends a life), or a level of the person's own, by its id. */
 export type Level = string
@@ -39,11 +40,12 @@ export type AccessView = { policies: PolicyView[]; groups: GroupView[]; agents: 
 /** What the board is told about one agent: the rules that speak of boards and rooms, and what the person said yes to today. */
 export type AccessOf = { rules: Sourced[]; yes: { act: string; thing: string }[]; /** its level on each whiteboard that has one, by the whiteboard's number */ levels?: Record<string, WbLevel> }
 export type AccessAnswer = { grid?: GridView; view?: AccessView; id?: string; decision?: Decision & { /** a yes of the person holds for a day */ yes?: true }; of?: AccessOf; ask?: AccessAsk
+  /** what one's level on a whiteboard was before it was set: null when it had none */ was?: WbLevel | null
   /** for one whiteboard: each one's level there, when it has one, and whether changing it is allowed, asks first or is never done */ on?: { creature: number; level: WbLevel | null; write: Effect | 'none' }[]
   /** every rule that counts for one, a yes of the person that holds, and what each who lives here is called in a rule: the page shows what they come to */ all?: { rules: Sourced[]; yes: { act: string; thing: string }[]; names: Record<number, string[]> } }
 export type AccessCommand = { do: 'access-list' } | { do: 'access-grid' } | { do: 'access-grid-set'; to: unknown; col: unknown; set: unknown } | { do: 'access-level-set'; id?: string; set: unknown } | { do: 'access-level-remove'; id: string } | { do: 'access-policy-add'; set: unknown } | { do: 'access-policy-change'; id: string; set: unknown } | { do: 'access-policy-remove'; id: string }
   | { do: 'access-give'; policy: string; to: unknown; give: unknown } | { do: 'access-check'; creature: number; act: unknown; thing: unknown } | { do: 'access-rules'; creature: number }
-  /** from the board, about one that it knows by its token */ | { do: 'access-of'; creature: number } | { do: 'access-ask'; creature: number; act: unknown; thing: unknown; named: unknown }
+  /** from the board, about one that it knows by its token */ | { do: 'access-of'; creature: number } | { do: 'access-ask'; creature: number; act: unknown; thing: unknown; named: unknown; bring?: unknown }
   /** a level on one whiteboard; null: none any more. The whiteboards say who may give what */ | { do: 'access-wb-set'; creature: number; board: unknown; level: unknown } | { do: 'access-wb-on'; board: unknown; creatures: unknown }
 /** What this file needs of the house. */
 export type AccessHost = {
@@ -57,6 +59,7 @@ export type AccessHost = {
   changed?(): void
 }
 
+const bringOf = (v: unknown): { who: number; board: number } | null => { const b = v as { who?: unknown; board?: unknown } | null; return b && typeof b === 'object' && Number.isInteger(b.who) && Number.isInteger(b.board) && (b.who as number) > 0 && (b.board as number) > 0 ? { who: b.who as number, board: b.board as number } : null }
 /** The group everybody here is in, also the newborn and those of paired computers. */
 export const EVERYONE = 'everyone'
 const DAY = 86_400_000, WAITS = 7 * DAY
@@ -361,9 +364,9 @@ export function makeAccess(file: string, h: AccessHost) {
           const k = read(), mine = k.asks.filter((x) => x.creature === id && x.life === l.life), like = mine.filter((x) => x.act === a && x.thing === t)
           const waits = like.find((x) => x.state === 'waiting')
           if (waits) return { ask: waits }
-          if (like.some((x) => x.state === 'no' && h.now() < (x.answeredAt ?? 0) + DAY)) throw new Refused(403, 'your person said no to that. Do not ask for it again today')
+          if (like.some((x) => x.state === 'no' && !x.part && h.now() < (x.answeredAt ?? 0) + DAY)) throw new Refused(403, 'your person said no to that. Do not ask for it again today')
           if (mine.filter((x) => x.state === 'waiting').length >= MAX_WAITING || k.asks.length >= MAX_ASKS) throw new Refused(429, 'too much waits for a yes from your person already')
-          const ask: AccessAsk = { id: newId('g', 6), creature: id, life: l.life, act: a, thing: t, named: line(c.named, 'its name', 200, true), at: h.now(), state: 'waiting', answeredAt: null, say: null }
+          const ask: AccessAsk = { id: newId('g', 6), creature: id, life: l.life, act: a, thing: t, named: line(c.named, 'its name', 200, true), at: h.now(), state: 'waiting', answeredAt: null, say: null, ...(bringOf(c.bring) ? { bring: bringOf(c.bring)! } : {}) }
           save({ ...k, asks: [...k.asks, ask] }, true)
           return { ask }
         }
@@ -373,7 +376,7 @@ export function makeAccess(file: string, h: AccessHost) {
           if (c.level !== null && !isWbLevel(c.level)) throw new Refused(400, 'the level is 0 (look), 1 (comment), 2 (edit), 3 (manage) or null')
           const k = read(), rest = (k.wb ?? []).filter((w) => h.life(w.creature)?.life === w.life && !(w.creature === id && w.board === board))
           save({ ...k, wb: c.level === null ? rest : [...rest, { creature: id, life: l.life, board, level: c.level }].slice(-MAX_ON) }, true)
-          return {}
+          return { was: (k.wb ?? []).find((w) => w.creature === id && w.board === board && h.life(w.creature)?.life === w.life)?.level ?? null }
         }
         case 'access-wb-on': {
           const board = boardOf(c.board), k = read()
@@ -388,12 +391,12 @@ export function makeAccess(file: string, h: AccessHost) {
     /** What waits, and what was answered in the last 7 days. */
     asks(): AccessAsk[] { sweep(); return read().asks.toReversed() },
     /** The person's yes holds for a day; whoever asked tries again. */
-    answer(id: string, yes: boolean, why: unknown): AccessAsk {
+    answer(id: string, yes: boolean, why: unknown, part = false): AccessAsk {
       sweep()
       const k = read(), a = k.asks.find((x) => x.id === id)
       if (!a) throw new Refused(404, 'no such question')
       if (a.state !== 'waiting') throw new Refused(409, 'this was answered already, or waits no more')
-      const next: AccessAsk = { ...a, state: yes ? 'done' : 'no', answeredAt: h.now(), say: !yes && why ? line(why, 'why', 500) : null }
+      const next: AccessAsk = { ...a, state: yes ? 'done' : 'no', answeredAt: h.now(), say: !yes && why ? line(why, 'why', 500) : null, ...(!yes && part ? { part: true as const } : {}) }
       save({ ...k, asks: k.asks.map((x) => (x === a ? next : x)) }, true)
       return next
     },

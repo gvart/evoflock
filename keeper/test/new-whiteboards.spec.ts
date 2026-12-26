@@ -305,3 +305,66 @@ test('who is on it: bring someone, say what it may do, take it off; Access has t
   w.close()
   expect(wrong).toEqual([])
 })
+
+test('a room of Talk is one row; a changed level has a way back; an agent that asks to bring one can be answered "Only to look"', async ({ page }) => {
+  const wrong = await enter(house, page, '#/whiteboards')
+  const id = (await send(page, 'POST', '/whiteboards', { title: 'Harbour map', team: [1] })).whiteboard.id as number
+  const room = (await send(page, 'POST', '/chat/rooms', { name: 'Trip', members: [2, 3] })).room.id as number
+  // shared in Talk: the room is on it as one row, to look
+  await open(page, `#/whiteboards/${id}`)
+  await page.getByRole('button', { name: 'Share' }).click()
+  const share = page.getByRole('dialog', { name: 'Share in Talk' })
+  await share.getByLabel('Where').selectOption(String(room))
+  await expect(share).toContainText('The room stands as one row')
+  await share.getByRole('button', { name: 'Share' }).click()
+  await expect(page.getByText('Shared in Trip.')).toBeVisible()
+  await page.getByRole('button', { name: /On this whiteboard: Alba, Moss, Pip\. Change who/ }).click()
+  const box = page.getByRole('dialog', { name: 'Who is on this whiteboard' }), list = box.getByRole('list', { name: 'On this whiteboard' })
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(list).toContainText('A room in Talk · Moss, Pip')
+  await sound(page)
+  await box.getByRole('button', { name: 'The room Trip may look. Change it.' }).click()
+  await box.getByRole('group', { name: 'What The room Trip may do' }).getByRole('button', { name: /^Comment/ }).click()
+  await expect(page.getByText('Everyone in Trip may comment now.')).toBeVisible()
+  let now = (await send(page, 'GET', `/whiteboards/${id}`)).whiteboard
+  expect(now.members.map((m: { name: string; level: number; room?: number }) => [m.name, m.level, m.room])).toEqual([['Alba', 2, undefined], ['Moss', 1, room], ['Pip', 1, room]])
+  expect(now.roomOn).toEqual({ id: room, name: 'Trip', level: 1 })
+  // the room off: all who came with it are off
+  await box.getByRole('button', { name: 'The room Trip may comment. Change it.' }).click()
+  await box.getByRole('button', { name: 'Take the room off this whiteboard' }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await box.getByRole('button', { name: 'Done' }).click()
+  now = (await send(page, 'GET', `/whiteboards/${id}`)).whiteboard
+  expect([now.room, now.members.map((m: { name: string }) => m.name)]).toEqual([null, ['Alba']])
+  expect((await send(page, 'GET', '/access/grid')).wb.filter((x: { board: number }) => x.board === id)).toEqual([])
+
+  // an agent lowered Moss: under what changed it can be put back
+  await send(page, 'PATCH', `/whiteboards/${id}`, { add: [2], level: 2 })
+  const { w, me } = agents()
+  await house.steward().handle({ do: 'access-wb-set', creature: 2, board: id, level: 0 })
+  w.levelSet(id, me(1), 2, 0, 2)
+  await open(page, `#/whiteboards/${id}`)
+  await page.getByRole('button', { name: /^\d+ changes?|Nothing new/ }).first().click()
+  const changes = page.getByRole('list', { name: 'What changed since you looked' })
+  await expect(changes).toContainText('Alba let Moss only look')
+  await changes.getByRole('button', { name: 'Back to edit' }).click()
+  await expect(page.getByText('Back to edit.')).toBeVisible()
+  now = (await send(page, 'GET', `/whiteboards/${id}`)).whiteboard
+  expect(now.members.find((m: { name: string }) => m.name === 'Moss').level).toBe(2)
+  w.close()
+
+  // Alba must ask first, and asks to bring Pip: you bring Pip yourself, only to look
+  await house.steward().handle({ do: 'access-ask', creature: 1, act: 'whiteboard:manage', thing: `whiteboard:${id}`, named: 'bring Pip onto the whiteboard "Harbour map", to edit', bring: { who: 3, board: id } })
+  await open(page, '#/inbox')
+  const chosen = page.getByRole('region', { name: 'What is chosen' }), waits = page.getByRole('list', { name: 'What waits' })
+  // it stands in front by itself, or in the list of what waits, once the list has heard of it
+  const inList = waits.getByRole('button').filter({ hasText: 'bring Pip onto the whiteboard "Harbour map"' })
+  await expect(chosen.getByText(/bring Pip onto the whiteboard "Harbour map"/).or(inList).first()).toBeVisible({ timeout: 15_000 })
+  if (await inList.count()) await inList.click()
+  await expect(chosen).toContainText('bring Pip onto the whiteboard "Harbour map"')
+  await chosen.getByRole('button', { name: 'Only to look' }).click()
+  await expect(page.getByText('Pip is on the whiteboard now, only to look.')).toBeVisible()
+  now = (await send(page, 'GET', `/whiteboards/${id}`)).whiteboard
+  expect(now.members.find((m: { name: string }) => m.name === 'Pip').level).toBe(0)
+  expect(wrong).toEqual([])
+})

@@ -20,7 +20,7 @@ type Row = NonNullable<TrialAnswer['runs']>[number]
 // ---- in one shape. An id also says which question it was: a page left open does not answer the next one
 export const ofAsk = (a: Ask, nameOf: (id: number) => string | null): Wait => ({
   id: a.id, from: 'call' in a ? 'call' : 'role', what: 'call' in a ? a.call.does : 'act' in a ? a.act.tool : 'grant' in a ? a.grant.act : 'ask', creature: a.creature, at: a.at, text: askText(a, nameOf), answer: 'yes', options: [],
-  why: 'call' in a ? a.call.why : 'act' in a ? a.act.why : null, see: '/api/asks', ...('call' in a ? { call: a.call } : {}),
+  why: 'call' in a ? a.call.why : 'act' in a ? a.act.why : null, see: '/api/asks', ...('call' in a ? { call: a.call } : {}), ...('grant' in a && a.grant.bring ? { bring: { ...a.grant.bring, name: nameOf(a.grant.bring.who) } } : {}),
 })
 const workId = (w: Waiting) => `${w.id}-${w.plan ?? w.at}`
 const WORK: Record<Waiting['kind'], Wait['answer']> = { plan: 'yes', result: 'yes', question: 'words', stuck: 'words', yours: 'done', money: 'look', still: 'look' }
@@ -88,7 +88,7 @@ async function answer(a: Answering, need: string, b: Record<string, unknown>): P
     return said({})
   }
   if (host) { const r = a.host(host, need.slice(host.length + 1), b); if (!r) throw none(); return r }
-  if (ask && a.asks) { yesOf(b, ['why']); return a.asks(ask, b) }
+  if (ask && a.asks) { yesOf(b, ['why', 'part']); return a.asks(ask, b) }
   if (trial && a.training) return a.training(trial, yesOf(b))
   if (creature) {
     const r = a.body(Number(creature), Number(at), yesOf(b))

@@ -60,6 +60,7 @@ const whiteboard = whiteboardForCreature({ whiteboards, chat, access: (id) => ac
   const r = await helper({ do: 'access-wb-set', creature, board, level })
   if (!r.ok) throw new Error(r.error ?? 'what it may do there could not be kept')
   access.forget(creature)
+  return r.access?.was ?? null
 } })
 // and the jobs it does alone; what is due begins here
 const jobs = new Jobs(join(keeperData, 'board', 'jobs.db'), systemNow, people, () => chat)

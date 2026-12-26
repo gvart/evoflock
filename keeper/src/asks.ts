@@ -9,7 +9,7 @@ import type { ActView, Roles } from './roles.ts'
  *  asks for, which the helper does. */
 export type Ask = { id: string; creature: number; at: number; state: AskView['state'] | ActView['state']; answeredAt: number | null; say: string | null } & ({ call: AskView } | { act: ActView } | /** something a policy lets it do after a yes; whoever asked tries again */ { grant: AccessAsk } | /** about a project of a team; web-projects.ts has them */ { work: Waiting })
 export type AskAnswer = { asks?: Ask[]; /** the relay does not answer: calls may wait that are not in the list */ away?: true; one?: Ask; body?: string; /** as RoleAnswer has it */ yours?: true }
-export type AskCommand = { do: 'ask-list' } | { do: 'ask-answer'; id: string; yes: unknown; why?: unknown } | { do: 'ask-body'; id: string }
+export type AskCommand = { do: 'ask-list' } | { do: 'ask-answer'; id: string; yes: unknown; why?: unknown; /** a no to this one question only */ part?: unknown } | { do: 'ask-body'; id: string }
 
 const LIST_MS = 3000, YES_MS = 60_000
 const ofCall = (v: AskView): Ask => ({ id: v.id, creature: v.creature, at: v.at, state: v.state, answeredAt: v.answeredAt, say: v.say, call: v })
@@ -48,7 +48,7 @@ export function makeAsks(relay: { port: number; models: string } | null, roles: 
           if (typeof c.yes !== 'boolean') throw new Refused(400, 'yes must be true or false')
           if (c.why !== undefined && (typeof c.why !== 'string' || c.why.length > 500)) throw new Refused(400, 'why must be up to 500 characters')
           if (act) { const a = await roles().answer(Number(act), c.yes, c.why); return { one: ofAct(a.act!), ...(a.yours ? { yours: true as const } : {}) } }
-          if (access && /^g[0-9a-f]{12}$/.test(id)) return { one: ofGrant(access().answer(id, c.yes, c.why)) }
+          if (access && /^g[0-9a-f]{12}$/.test(id)) return { one: ofGrant(access().answer(id, c.yes, c.why, c.part === true)) }
           if (call) return { one: ofCall((await ofRelay(`/${id}`, YES_MS, { yes: c.yes, ...(c.why ? { why: c.why } : {}) })).ask as AskView) }
           throw new Refused(404, 'no such question')
         }

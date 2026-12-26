@@ -25,7 +25,7 @@ async function world(t: { after(fn: () => unknown): void }) {
   const a = makeAccess(join(dir, 'access.json'), { now: () => now.t, ids: () => [...names.keys()], life: (id) => (names.has(id) ? { life: 1, alone: false } : null), groups: () => [] })
   const helper = async (c: Record<string, unknown>) => { try { return { ok: true as const, access: await a.handle(c) } } catch (err) { return { ok: false as const, error: (err as Error).message, status: (err as { status?: number }).status } } }
   const access = accessGate((c, id) => helper({ ...c, creature: id }) as never, () => now.t)
-  const route = whiteboardForCreature({ whiteboards: all, chat, access: (id) => access(id), level: async (creature, board, level) => { const r = await helper({ do: 'access-wb-set', creature, board, level }); if (!r.ok) throw new Error(r.error); access.forget(creature) } })
+  const route = whiteboardForCreature({ whiteboards: all, chat, access: (id) => access(id), level: async (creature, board, level) => { const r = await helper({ do: 'access-wb-set', creature, board, level }); if (!r.ok) throw new Error(r.error); access.forget(creature); return r.access?.was ?? null } })
   const server = createServer((req, res) => { void route(Number(req.headers['x-me']), req, res) })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   t.after(() => { server.close(); all.close() })
@@ -128,6 +128,8 @@ test('where Access says ask first, bringing waits for the person, in words they 
   const ask = w.a.asks()[0]!
   assert.deepEqual([ask.creature, ask.act, ask.thing, ask.state], [1, 'whiteboard:manage', `whiteboard:${b}`, 'waiting'])
   assert.equal(askText({ id: ask.id, creature: 1, at: ask.at, state: ask.state, answeredAt: null, say: null, grant: ask } as Ask, () => 'Alba'), 'It wants to bring Juno onto the whiteboard "Lisbon plan", to edit. A yes holds for a day.')
+  // the question says whom it is about, so the person can bring that one themselves, only to look
+  assert.deepEqual(ask.bring, { who: 4, board: b })
   // looking goes on meanwhile; changing asks as well
   assert.equal((await w.act(1, { do: 'look', board: b })).status, 200)
   assert.equal((await w.act(1, { do: 'put', board: b, kind: 'note', text: 'x' })).status, 403)
@@ -141,4 +143,62 @@ test('where Access says ask first, bringing waits for the person, in words they 
   w.now.t += 5000
   assert.match((await w.act(4, { do: 'list' })).say, /^The whiteboards you are on:$/)
   assert.equal((await w.act(4, { do: 'look', board: b })).status, 404)
+})
+
+test('a no to one question alone lets it ask again; a changed level remembers what was before', async (t) => {
+  const w = await world(t)
+  await w.act(1, { do: 'new', title: 'Lisbon plan' })
+  const b = w.all.list(null).find((v) => v.own === null)!.id
+  w.chat.meet([w.life(1), w.life(3), w.life(4)], 'room')
+  // an agent lowers one: under what changed it stands with what was before
+  assert.equal((await w.act(1, { do: 'bring', board: b, who: 3, as: 'edit' })).status, 200)
+  assert.equal((await w.act(1, { do: 'level', board: b, who: 3, as: 'look' })).status, 200)
+  const c = w.all.get(b, null)!.changes.find((x) => x.what === 'level')!
+  assert.deepEqual([c.about, c.was], [3, 2])
+  // the person brings Juno themselves, only to look, and says no to this one question: Alba may ask for another
+  await w.a.handle({ do: 'access-grid-set', to: { creature: 1 }, col: 'whiteboards', set: { all: 'ask' } })
+  w.now.t += 5000
+  assert.equal((await w.act(1, { do: 'bring', board: b, who: 4 })).status, 403)
+  const ask = w.a.asks()[0]!
+  const no = w.a.answer(ask.id, false, 'Your person put Juno on the whiteboard themselves, only to look.', true)
+  assert.deepEqual([no.state, no.part], ['no', true])
+  w.all.change(b, { add: [4], level: 0 })
+  w.now.t += 5000
+  // who is on it already is not asked for again
+  assert.equal((await w.act(1, { do: 'bring', board: b, who: 4 })).status, 409)
+  const next = await w.act(1, { do: 'off', board: b, who: 3 })
+  assert.match(next.say, /your person is asked/)
+  // a plain no holds for the day
+  w.a.answer(w.a.asks()[0]!.id, false, undefined)
+  w.now.t += 5000
+  assert.match((await w.act(1, { do: 'off', board: b, who: 3 })).say, /said no/)
+})
+
+test('a room of Talk on a whiteboard: who is in the room is on it, with what the room may do', async (t) => {
+  const w = await world(t)
+  await w.act(1, { do: 'new', title: 'Lisbon plan' })
+  const b = w.all.list(null).find((v) => v.own === null)!.id
+  const room = w.chat.openRoom('Trip', [3, 4])
+  w.all.roomOn(b, room, 'Trip')
+  assert.equal(w.one(b).room, room)
+  // Pip is in the room: at its next act it is on the whiteboard, to look, and stands there with the room
+  assert.match((await w.act(3, { do: 'list' })).say, /"Lisbon plan".*you may only look/s)
+  assert.deepEqual(w.one(b).members.map((m) => [m.name, m.room]), [['Alba', undefined], ['Pip', room]])
+  assert.equal((await w.act(3, { do: 'put', board: b, kind: 'note', text: 'x' })).status, 403)
+  // the room may comment now: who comes with it later may the same
+  await w.a.handle({ do: 'access-wb-set', creature: 3, board: b, level: 1 })
+  w.now.t += 5000
+  await w.act(4, { do: 'list' })
+  assert.deepEqual(w.all.withRoom(b), [3, 4])
+  assert.equal((await w.act(4, { do: 'comment', board: b, text: 'Hello', x: 10, y: 10 })).status, 200)
+  // something said for one alone takes it out of the row; one taken off alone does not come back with the room
+  assert.equal((await w.act(1, { do: 'level', board: b, who: 4, as: 'edit' })).status, 200)
+  assert.deepEqual(w.all.withRoom(b), [3])
+  w.all.change(b, { remove: [3] })
+  await w.act(3, { do: 'list' })
+  assert.deepEqual(w.one(b).members.map((m) => m.name), ['Alba', 'Juno'])
+  // the room off, and on again: Pip is back
+  w.all.roomOn(b, null, 'Trip'); w.all.roomOn(b, room, 'Trip')
+  await w.act(3, { do: 'list' })
+  assert.deepEqual(w.one(b).members.map((m) => m.name), ['Alba', 'Pip', 'Juno'])
 })

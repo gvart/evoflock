@@ -10,7 +10,7 @@ export class Barred extends Error {
 }
 export type Gate = {
   /** Goes on when the policies allow it. With ask first the person is asked, and it is refused until they said yes. */
-  need(act: string, thing: string, named?: string): Promise<void>
+  need(act: string, thing: string, named?: string, bring?: { who: number; board: number }): Promise<void>
   /** For what only reads: it cannot wait for a yes, so ask first lets it read. */
   sees(act: string, thing: string): boolean
   /** Its level on one whiteboard (0 look to 3 manage); undefined when none was set for it there. */
@@ -18,7 +18,7 @@ export type Gate = {
 }
 const FRESH = 3000
 
-export function accessGate(ask: (c: { do: 'access-of' } | { do: 'access-ask'; act: string; thing: string; named: string }, creature: number) => Promise<Result>, now: () => number = Date.now) {
+export function accessGate(ask: (c: { do: 'access-of' } | { do: 'access-ask'; act: string; thing: string; named: string; bring?: { who: number; board: number } }, creature: number) => Promise<Result>, now: () => number = Date.now) {
   const kept = new Map<number, { at: number; of: AccessOf }>()
   async function gateOf(creature: number): Promise<Gate> {
     let k = kept.get(creature)
@@ -30,11 +30,11 @@ export function accessGate(ask: (c: { do: 'access-of' } | { do: 'access-ask'; ac
     }
     const { rules, yes, levels } = k.of
     return {
-      async need(act, thing, named = '') {
+      async need(act, thing, named = '', bring) {
         const { effect } = decide(rules, act, [thing])
         if (effect === 'allow' || (effect === 'ask' && yes.some((y) => y.act === act && y.thing === thing))) return
         if (effect !== 'ask') throw new Barred('your person has not allowed you to do that here')
-        const r = await ask({ do: 'access-ask', act, thing, named }, creature)
+        const r = await ask({ do: 'access-ask', act, thing, named, ...(bring ? { bring } : {}) }, creature)
         if (!r.ok) throw new Barred(r.error ?? 'your person could not be asked', r.status ?? 503)
         throw new Barred('your person is asked whether you may do that. Nothing was done. Try again later: a yes holds for a day, and you are not told of it')
       },
