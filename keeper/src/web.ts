@@ -2786,6 +2786,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     whiteboardsDb: join(dirname(o.boardDb!), 'whiteboards.db'), now: o.clock ?? systemNow, people, chat: chat.chat, json: say, readBody, page: (id) => siteOf(id)?.canvasNow() ?? null,
     live: (req, version, read) => { const origin = fromHere(req); return origin === null ? null : live.give(origin, version, read) },
     log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } },
+    ask: (c) => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message })),
   }) : undefined
   const howOf = (id: number) => { const p = place(id); return howIs(p?.brain ?? '', p !== null && existsSync(join(dirname(p.brain), 'control', 'pause')), (o.clock ?? systemNow)()) }
   /** How each did in its tests, last. The helper keeps them; without its answer nobody was tested. */

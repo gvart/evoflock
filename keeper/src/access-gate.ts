@@ -13,12 +13,14 @@ export type Gate = {
   need(act: string, thing: string, named?: string): Promise<void>
   /** For what only reads: it cannot wait for a yes, so ask first lets it read. */
   sees(act: string, thing: string): boolean
+  /** Its level on one whiteboard (0 look to 3 manage); undefined when none was set for it there. */
+  level?(board: number): number | undefined
 }
 const FRESH = 3000
 
 export function accessGate(ask: (c: { do: 'access-of' } | { do: 'access-ask'; act: string; thing: string; named: string }, creature: number) => Promise<Result>, now: () => number = Date.now) {
   const kept = new Map<number, { at: number; of: AccessOf }>()
-  return async function gateOf(creature: number): Promise<Gate> {
+  async function gateOf(creature: number): Promise<Gate> {
     let k = kept.get(creature)
     if (!k || now() - k.at > FRESH) {
       const r = await ask({ do: 'access-of' }, creature)
@@ -26,7 +28,7 @@ export function accessGate(ask: (c: { do: 'access-of' } | { do: 'access-ask'; ac
       // the helper is away for a moment: as it said last. Never without anything it said
       else if (!k) throw new Barred('what you may do cannot be looked up right now; try again in a moment', 503)
     }
-    const { rules, yes } = k.of
+    const { rules, yes, levels } = k.of
     return {
       async need(act, thing, named = '') {
         const { effect } = decide(rules, act, [thing])
@@ -37,7 +39,10 @@ export function accessGate(ask: (c: { do: 'access-of' } | { do: 'access-ask'; ac
         throw new Barred('your person is asked whether you may do that. Nothing was done. Try again later: a yes holds for a day, and you are not told of it')
       },
       sees: (act, thing) => { const { effect } = decide(rules, act, [thing]); return effect === 'allow' || effect === 'ask' },
+      level: (board) => levels?.[String(board)],
     }
   }
+  /** What was said of one is asked again at its next act: its level on a whiteboard changed. */
+  return Object.assign(gateOf, { forget: (creature: number) => { kept.delete(creature) } })
 }
 export type GateOf = ReturnType<typeof accessGate>

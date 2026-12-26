@@ -74,6 +74,7 @@ const ACTS: Record<ActView['tool'], (who: string, a: ActView) => string> = {
 }
 /** What it asks, in one line. */
 const GRANTS: Record<string, (named: string) => string> = { 'board:found': () => 'found a board', 'board:join': () => 'join a board it is not on', 'board:post': (n) => `write on the board ${n}`, 'board:invite': (n) => `invite others to the board ${n}`, 'board:change': (n) => `change what the board ${n} is called or is about`,
-  'chat:write': (n) => `write in the room ${n}`, 'chat:files': () => 'send files in Talk' }
+  'chat:write': (n) => `write in the room ${n}`, 'chat:files': () => 'send files in Talk',
+  'whiteboard:found': (n) => `make a new whiteboard: ${n}`, 'whiteboard:write': (n) => `change the whiteboard ${n}`, 'whiteboard:comment': (n) => `comment on the whiteboard ${n}`, /** it says itself what: bring someone, or what one may do */ 'whiteboard:manage': (n) => n }
 export const askText = (a: Ask, nameOf: (id: number) => string | null): string =>
   'work' in a ? a.work.text : 'grant' in a ? `It wants to ${GRANTS[a.grant.act]?.(a.grant.named || 'it is on') ?? `do ${a.grant.act} with ${a.grant.named || a.grant.thing}`}. A yes holds for a day.` : 'call' in a ? `It wants to ${DOES[a.call.does]} with ${a.call.connection.name}.` : `It wants to ${ACTS[a.act.tool](a.act.target === null ? 'nobody' : nameOf(a.act.target) ?? `number ${a.act.target}`, a.act)}.`

@@ -6,8 +6,8 @@ export const ACTIONS = {
   board: ['read', 'post', 'found', 'join', 'invite', 'change'],
   /** in a room of Talk it is in */
   chat: ['read', 'write', 'files'],
-  /** on a whiteboard it is on; `found` is making a new one */
-  whiteboard: ['read', 'write', 'comment', 'found'],
+  /** on a whiteboard it is on; `found` is making a new one, `manage` is bringing others, saying what they may do, renaming and closing it */
+  whiteboard: ['read', 'write', 'comment', 'found', 'manage'],
   /** with a connection it was given: `act` is all that does more than look */
   connection: ['look', 'act'],
   /** what one does for or to another, as roles.ts has it */
@@ -52,6 +52,19 @@ export function decide(rules: readonly Sourced[], act: string, names: readonly s
 /** Only the rules that can speak of a service: what the board or the relay needs of them. */
 export const rulesAbout = <T extends Rule>(rules: readonly T[], service: Service): T[] => rules.filter((r) => r.do.some((p) => p === '*' || p.startsWith(`${service}:`)))
 
+
+// ---- what one may do on a single whiteboard: each level holds the ones before it
+export const WB_LEVELS = ['look', 'comment', 'edit', 'manage'] as const
+/** 0 look, 1 comment, 2 edit, 3 manage */
+export type WbLevel = 0 | 1 | 2 | 3
+export const isWbLevel = (v: unknown): v is WbLevel => v === 0 || v === 1 || v === 2 || v === 3
+/** The level an act on a whiteboard needs. Making a new one needs none. */
+export const WB_NEEDS: Readonly<Record<string, WbLevel>> = { read: 0, comment: 1, write: 2, manage: 3 }
+/** A level as rules: what lies above it is never done on that whiteboard. What lies within it stays as the square says. */
+export function rulesOfLevel(board: number, level: WbLevel): Rule[] {
+  const above = Object.keys(WB_NEEDS).filter((a) => WB_NEEDS[a]! > level)
+  return above.length ? [{ effect: 'deny', do: above.map((a) => `whiteboard:${a}`), on: [`whiteboard:${board}`] }] : []
+}
 
 // ---- the grid of the Access page: one square for each of boards, Talk, whiteboards and connections
 export type Tri = 'yes' | 'ask' | 'no'

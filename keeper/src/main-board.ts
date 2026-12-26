@@ -56,7 +56,11 @@ const projects = new Projects(join(keeperData, 'board', 'projects.db'), systemNo
 const project = projectForCreature({ projects, chat, how })
 // and the whiteboards it works on
 const whiteboards = new Whiteboards(join(keeperData, 'board', 'whiteboards.db'), systemNow, people, (to, d) => chat.tellBoard(to, d))
-const whiteboard = whiteboardForCreature({ whiteboards, chat, access: (id) => access(id) })
+const whiteboard = whiteboardForCreature({ whiteboards, chat, access: (id) => access(id), level: async (creature, board, level) => {
+  const r = await helper({ do: 'access-wb-set', creature, board, level })
+  if (!r.ok) throw new Error(r.error ?? 'what it may do there could not be kept')
+  access.forget(creature)
+} })
 // and the jobs it does alone; what is due begins here
 const jobs = new Jobs(join(keeperData, 'board', 'jobs.db'), systemNow, people, () => chat)
 const job = jobForCreature({ jobs, chat, how })

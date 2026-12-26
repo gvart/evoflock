@@ -43,3 +43,4 @@
 
 /* five columns since there are whiteboards: each head has its picture above its word */
 .ach .acc{flex-direction:column;justify-content:flex-end;gap:4px;padding:0 2px;font-size:14px;text-align:center}
+.acwl li{padding-right:6px}.acwb{flex:1;min-width:44px;min-height:44px;display:flex;flex-direction:column;justify-content:center;color:inherit;text-decoration:none}.acwb b{flex:none}.acwb small{font-size:14px;color:var(--t3)}.acwb:hover b{text-decoration:underline}.acsl{flex:none;min-height:44px;padding:0 10px;border:1px solid var(--edge);border-radius:13px;background:var(--field);color:var(--t1);font:inherit;font-size:15px;font-weight:600}
