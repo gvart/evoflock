@@ -7,6 +7,7 @@ import { copyCanvas, readCanvas } from '../../src/canvas.ts'
 import { EventLog } from '../../src/log.ts'
 import { demo, type Demo } from './demo.ts'
 import { fakePng } from './seed.ts'
+import { NOON } from './till.ts'
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
 export const NOTE = `# 24 December
@@ -45,7 +46,8 @@ function wav(): Buffer {
 
 export type Told = { house: Demo; home: string; keeper: string; log<T>(fn: (l: EventLog) => T): T; /** the wake of this morning, the last long sleep */ wake: number; sleep: number; now: number; put(files: Record<string, string>, picture?: Buffer | false): Promise<string> }
 export async function told(o: { port?: number; projects?: number; canvas?: boolean } = {}): Promise<Told> {
-  const house = await demo({ size: 3, ...(o.port ? { port: o.port } : {}) }), root = dirname(house.dataOf(1)), home = join(root, 'creature', 'home'), keeper = join(dirname(dirname(dirname(house.dataOf(2)))), 'keeper'), now = Date.now()
+  // about noon where they live, so that “today” has wakes in it also when the tests run just after midnight
+  const house = await demo({ size: 3, timeZone: NOON, ...(o.port ? { port: o.port } : {}) }), root = dirname(house.dataOf(1)), home = join(root, 'creature', 'home'), keeper = join(dirname(dirname(dirname(house.dataOf(2)))), 'keeper'), now = Date.now()
   const log = <T>(fn: (l: EventLog) => T): T => { const l = new EventLog(join(keeper, 'events.db')); try { return fn(l) } finally { l.close() } }
   // it was not born when the house was made, but two weeks ago
   const lives = join(keeper, 'lives.json'), born = JSON.parse(readFileSync(lives, 'utf8')) as { bornAt: number }[]
