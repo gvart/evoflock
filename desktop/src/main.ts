@@ -13,6 +13,7 @@ import { Doorway } from './doorway.ts'
 import { Homes, type Join } from './homes.ts'
 import { House } from './house.ts'
 import { Observatory } from './observatory.ts'
+import { isOlder, serveOwnPages, versionOf } from './pages.ts'
 import { Programs, whyNotCommand } from './programs.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
 import { canInstall, compare, Installer, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
@@ -28,6 +29,8 @@ const PRELOAD = join(ROOT, 'src', 'preload.cjs')
 const ICON = join(ROOT, 'assets', MAC ? 'icon.png' : 'app.png')
 /** What a house is made from: packed beside the app, or the repository itself. */
 const SOURCE = app.isPackaged ? join(process.resourcesPath, 'house') : join(ROOT, '..')
+/** the page of the window: the app's own, whatever version the house is */
+const PAGES = join(SOURCE, 'keeper', 'public')
 const MAX_TEXT = 4000
 
 let settings: Settings, house: House, homes: Homes, net: Session, doors: Doors, doorway: Doorway, agentBrowser: AgentBrowser, programs: Programs
@@ -62,7 +65,7 @@ function state() {
     ...choices(), origin: s.origin,
     // what agents may use on this computer, and what they did there lately
     doors: { browser: { on: !!doors.browser(s.origin), known: !!doors.browser(s.origin)?.connection, shown: agentBrowser.open }, programs: doors.of(s.origin).filter((d) => d.kind === 'program').map((d) => ({ id: d.id, name: d.name, command: d.command ?? '', known: d.connection !== null, state: programs.state(d.id) })), open: doors.of(s.origin).filter((d) => d.kind === 'folder').map((d) => ({ id: d.id, name: d.name, path: d.path, change: d.change, known: d.connection !== null })), used: doors.used(s.origin), trouble: doorway.trouble },
-    home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), old: outdated, shared: homes.file.now.here?.shared ?? false, working: homes.here.working, way: homes.way }, other: homes.other,
+    old, home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), old: outdated, shared: homes.file.now.here?.shared ?? false, working: homes.here.working, way: homes.way }, other: homes.other,
     place: { ...homes.place.state, can: homes.canPlace, way: homes.placeWay, there: homes.file.now.place?.hash !== undefined, of: homes.file.now.place?.joined ?? null, working: homes.place.working },
   }
 }
@@ -150,7 +153,30 @@ function openPage(place = wanted): void {
   if (origin === null) void main.loadFile(join(ROOT, 'ui', 'connect.html'))
   // the pages of a house that is being brought up to date are those of its old version
   else if (outdated && !meanwhile && homes.isHere(origin)) { if (!isOwn(main)) void main.loadFile(join(ROOT, 'ui', 'connect.html'), { hash: 'here' }) }
-  else if (place || !sameOrigin(main.webContents.getURL(), origin)) main.loadURL(`${origin}/${place}`).catch(() => { /* did-fail-load shows why */ })
+  else if (place || !sameOrigin(main.webContents.getURL(), origin)) void openHouse(origin, place)
+}
+/** A house elsewhere that is older than this app: which one, and its version (null: older than 0.12.0, which says none). */
+let old: { origin: string; version: string | null } | null = null
+/** Opens the house. The page is the app's and may ask for what an older house does not know, so that is said first, until the person goes on. */
+async function openHouse(origin: string, place: string): Promise<void> {
+  const mine = app.getVersion(), version = homes.isHere(origin) ? mine : await versionOf(origin, fetcher)
+  if (!main || origin !== settings.now.origin) return
+  old = version !== undefined && isOlder(version, mine) ? { origin, version } : null
+  if (old && settings.now.oldFine !== fineKey(old)) return showOld()
+  main.loadURL(`${origin}/${place}`).catch(() => { /* did-fail-load shows why */ })
+}
+const fineKey = (o: { origin: string; version: string | null }) => [o.origin, o.version ?? '', app.getVersion()].join(' ')
+function showOld(): void { if (main && !main.webContents.getURL().endsWith('connect.html#old')) void main.loadFile(join(ROOT, 'ui', 'connect.html'), { hash: 'old' }) }
+/** The page's way to it: a house on this computer is brought up to date by itself when the app starts. */
+async function updateHouse(): Promise<void> {
+  const { origin } = settings.now
+  if (origin === null) return
+  if (homes.isHere(origin)) return void openHere()
+  const version = await versionOf(origin, fetcher)
+  if (version === undefined) throw new Error('The house does not answer.')
+  if (!isOlder(version, app.getVersion())) throw new Error('It has the version of this app already.')
+  old = { origin, version }
+  showOld()
 }
 function showMain(place = wanted): void {
   main ??= makeMain()
@@ -426,6 +452,8 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
   joined: () => { joining?.close(); showMain('#/computers') },
   addComputer: () => showJoin(),
   retry: async () => { await house.refresh() },
+  // an older house elsewhere, used as it is until it or this app is another version
+  oldFine: () => { if (old) settings.set({ oldFine: fineKey(old) }); openPage() },
   open: (arg) => showMain(arg === undefined ? '' : placeOf(known(arg))),
   look: (arg) => look(text(arg)),
   prefs: () => showPrefs(),
@@ -516,6 +544,8 @@ const PAGE_CALLS: Record<string, (arg: unknown) => unknown> = {
   // only opens the app's own window, where the person types where it is
   addComputer: () => showJoin(),
   getUpdate: () => getUpdate(),
+  // only shows the app's own page about it, where the person decides
+  updateHouse: () => updateHouse(),
 }
 const fromOwnPage = (e: IpcMainInvokeEvent): boolean => { const f = e.senderFrame; return !!f && !f.parent && f.url.startsWith(UI) }
 /** Only the page itself, in the main window: no frame in it, and nothing else the observatory serves, such as a creature's file. */
@@ -535,7 +565,8 @@ const plainly = (calls: Record<string, (arg: unknown) => unknown>, allowed: (e: 
 ipcMain.handle('desk', plainly(CALLS, fromOwnPage))
 ipcMain.handle('evoflock-app', plainly(PAGE_CALLS, fromPage))
 
-const fetcher = (url: string, init?: RequestInit) => net.fetch(url, init)
+/** Asks the house itself, not the pages of this app. */
+const fetcher = (url: string, init?: RequestInit) => net.fetch(url, { ...init, bypassCustomProtocolHandlers: true } as RequestInit)
 
 function appMenu(): Menu {
   return Menu.buildFromTemplate([
@@ -565,6 +596,7 @@ async function start(): Promise<void> {
   nativeTheme.themeSource = settings.now.theme
   try { startStill(settings.now.startWithComputer) } catch (err) { console.error('start with the computer:', (err as Error).message) }
   net = session.fromPartition('persist:observatory')
+  serveOwnPages(net, { dir: PAGES, origin: () => settings.now.origin })
   // the page needs none of what a site can ask for, except to put a text on the clipboard
   net.setPermissionRequestHandler((_w, what, done) => done(what === 'clipboard-sanitized-write'))
   net.setPermissionCheckHandler((_w, what) => what === 'clipboard-sanitized-write')

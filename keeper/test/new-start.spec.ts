@@ -272,7 +272,12 @@ test('until it is finished every address leads back to the welcome, and nothing 
 
 test('an agent that was opened from evoflock.com before the welcome is offered after it', async ({ page }) => {
   await page.route('**/api/models', (r) => r.fulfill({ json: { models: [{ id: 'a1', name: 'Home server', provider: 'local', modelId: 'x', test: { at: 1, answered: true, tools: true }, money: null, usedBy: [] }] } }))
-  await page.route('**/api/creatures', (r) => (r.request().method() === 'POST' ? r.fulfill({ json: { ok: true, creatureId: 2 } }) : r.continue()))
+  let born = false
+  await page.route('**/api/creatures', async (r) => {
+    if (r.request().method() === 'POST') { born = true; return r.fulfill({ json: { ok: true, creatureId: 2 } }) }
+    const response = await r.fetch(), list = response.ok() ? await response.json() : null
+    await r.fulfill(list && born ? { response, json: { ...list, creatures: [...list.creatures, { id: 2, name: 'Robin', state: 'empty', alive: false, lifeId: null, birth: { state: 'preparing' } }] } } : { response })
+  })
   await enter(page, '#/agent/@ada-l/marlow')
   await expect(page).toHaveURL(/#\/start$/)
   await to(page, '#/start/5')

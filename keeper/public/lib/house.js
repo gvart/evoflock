@@ -13,7 +13,7 @@ export const house = {
   /** training or an experiment that waits for a decision */ labWaits: 0,
   /** GET /api/setup */ setup: null,
   /** the address of an agent on evoflock.com that was opened before the welcome was finished */ meant: null,
-  loaded: false, offline: false,
+  loaded: false, offline: false, /** the list of who lives here was read at least once */ known: false,
 }
 const listeners = new Set()
 export const onHouse = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
@@ -22,8 +22,11 @@ const tell = () => { for (const fn of listeners) fn(house) }
 export const nameOf = (c) => c?.name ?? (c ? `Agent ${c.id}` : '')
 export const byId = (id) => [...house.creatures, ...house.copies].find((c) => String(c.id) === String(id)) ?? null
 export const chosen = () => byId(house.chosen) ?? house.creatures.find((c) => c.alive) ?? house.creatures[0] ?? null
-/** The welcome was never finished and nobody lives here: until then the server wakes nobody, so no other page is of use. */
-export const unset = () => house.setup?.setupDone === false && !house.creatures.some((c) => c.alive || c.birth)
+/** Somebody lives here, is being born, or did live here. A place where the birth failed is in the list too. */
+const settled = (c) => c.alive || c.host || (c.lifeId ?? null) !== null || c.birth?.state === 'preparing'
+/** Nobody ever woke here, so the welcome is not over, also when its last press failed: no other page is of use until then.
+ *  While the list could not be read, only a setup that was never finished says so. */
+export const unset = () => (house.setup?.setupDone === false || house.known) && !house.creatures.some(settled)
 export const living = () => house.creatures.filter((c) => c.alive)
 
 /** Whether a word wakes it now. Outside of its sleep it does, however long it wanted to rest. */
@@ -74,6 +77,7 @@ async function ask() {
     house.hosts = list.hosts ?? []
     const all = list.creatures.map((c) => ({ ...c, body: body.get(String(c.id)) ?? null }))
     house.creatures = all.filter((c) => !c.copy); house.copies = all.filter((c) => c.copy)
+    house.known = true
     house.needs = needs ?? house.needs
     house.freshJobs = (jobs?.jobs ?? []).filter((j) => j.run?.fresh && j.group !== 'needs').length
     house.labWaits = (trials?.runs ?? []).filter((r) => r.waits === true || r.state === 'waiting').length

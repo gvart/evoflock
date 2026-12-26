@@ -21,6 +21,7 @@ if (location.protocol === 'file:') {
     lookForUpdate: () => ask('lookForUpdate'),
     addComputer: () => ask('addComputer'),
     getUpdate: () => ask('getUpdate'),
+    updateHouse: () => ask('updateHouse'),
     onChange: (fn) => {
       const heard = (_e, state) => fn(state)
       ipcRenderer.on('evoflock-app', heard)

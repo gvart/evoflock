@@ -133,6 +133,12 @@ summary { cursor: pointer; color: var(--t3); font-size: 14px; }
     <p class="foot"><button class="text-btn" type="button" id="other-back">Choose another place</button></p>
   </form>
 
+  <section class="pane" id="old" hidden>
+    <div class="head"><h1 id="old-title">Your house needs an update</h1><p class="serif" id="old-lead"></p></div>
+    <div class="row"><button class="btn main go" id="old-update">Update it</button><button class="btn" id="old-go">Go on without</button></div>
+    <p class="small foot">Whoever lives there stays, with all they know. If you go on without the update, some things may not work.</p>
+  </section>
+
   <form class="pane" id="address-pane" hidden>
     <div class="head"><h1 id="title">Where do they live?</h1><p class="serif" id="lead">Type the address of your Evoflock, the one you open in the browser.</p></div>
     <div><label for="address">Address</label><input class="field" id="address" name="address" placeholder="evoflock.local:8080" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="said"></div>
