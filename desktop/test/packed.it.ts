@@ -38,7 +38,7 @@ async function withApp(work: (a: Started) => Promise<void>): Promise<void> {
     })
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${debug}`)
     await work({ data, ended: () => ended, page: (part) => until(`a window with ${part}`, () => browser!.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes(part))) })
-  } catch (err) { console.error(said.join('')); throw err } finally {
+  } catch (err) { console.error(said.join('')); console.error('what failed:', err); throw err } finally {
     await browser?.close().catch(() => {})
     app.kill()
   }
