@@ -7,7 +7,7 @@
 //   waitItem(wait, { id, name })      the same for a single wait, wherever it comes from
 //
 // After an answer house.needs is the list that the server gave back, so every number falls at once.
-import { Failed, get, post } from '../lib/api.js'
+import { Failed, get, patch, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, house, nameOf, refresh } from '../lib/house.js'
 import { fileUrl } from '../lib/chat.js'
@@ -147,6 +147,12 @@ export async function act(cx, it, body, text, o = {}) {
   cx.draw()
 }
 /** The buttons of one thing. o.done(words, item): told instead of the short message at the bottom. o.pri: the first one stands out. */
+/** It asked to bring somebody onto a whiteboard: you bring that one yourself, only to look, and say no to this one question. */
+export async function bringToLook(cx, it, o) {
+  const g = it.wait.bring
+  try { await patch(`/whiteboards/${g.board}`, { add: [g.who], level: 0 }) } catch (err) { say(err.message || 'That did not work.', { bad: true }); return false }
+  return answer(cx, it, { yes: false, part: true, why: `Your person put ${g.name ?? 'it'} on the whiteboard themselves, only to look.` }, `${g.name ?? 'It'} is on the whiteboard now, only to look.`, o)
+}
 export function answerButtons(cx, it, o = {}) {
   const w = it.wait, r = it.reason, first = o.pri ? ' pri' : ''
   const step = (body, text) => act(cx, it, body, text, o)
@@ -158,7 +164,9 @@ export function answerButtons(cx, it, o = {}) {
     if (w.answer === 'look') return a(it, 'Look', whereOf(cx, w))
     // whatever has more to it than its sentence is shown whole before a yes
     if (wants(it)) return b(it, 'Look and answer', () => look(cx, it, o), first)
-    return html`${w.onlyNo ? '' : b(it, 'Yes', () => answer(cx, it, { yes: true }, `You said yes to ${it.name}.`, o), first)}${b(it, 'No', () => (w.needsWhy ? look(cx, it, o) : answer(cx, it, { yes: false }, `You said no to ${it.name}.`, o)))}`
+    // it asks to bring somebody onto a whiteboard: you can bring that one yourself, only to look
+    const look1 = w.bring ? b(it, 'Only to look', () => bringToLook(cx, it, o)) : ''
+    return html`${w.onlyNo ? '' : b(it, 'Yes', () => answer(cx, it, { yes: true }, `You said yes to ${it.name}.`, o), first)}${look1}${b(it, 'No', () => (w.needsWhy ? look(cx, it, o) : answer(cx, it, { yes: false }, `You said no to ${it.name}.`, o)))}`
   }
   if (r.kind === 'failed') return r.what === 'login' ? a(it, 'Sign in again', cx.href('models')) : r.what === 'birth' ? a(it, 'Look', cx.href('home', { c: it.id })) : b(it, 'Try again', () => step({ do: 'wake-now' }, 'Trying again'), first)
   if (r.kind === 'odd') return a(it, 'Look', cx.href('said', { c: it.id }))

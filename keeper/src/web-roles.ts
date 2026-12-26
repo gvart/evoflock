@@ -145,7 +145,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
         return { status: err.status, body: { ok: false, error: err.message, ...err.more } }
       }
     }
-    let r = await ask({ do: 'ask-answer', id, yes: b.yes, ...(b.why === undefined ? {} : { why: b.why }) })
+    let r = await ask({ do: 'ask-answer', id, yes: b.yes, ...(b.why === undefined ? {} : { why: b.why }), ...(b.part === true ? { part: true } : {}) })
     let one = r.ask?.one
     if (r.ok && r.ask?.yours && one && 'act' in one) {
       r = await yours(r, one.act)

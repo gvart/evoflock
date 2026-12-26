@@ -51,12 +51,39 @@ export function whiteboardRoutes(c: WhiteboardContext) {
     if (v.own !== null) return v
     const r = c.ask && v.members.length ? await c.ask({ do: 'access-wb-on', board: v.id, creatures: v.members.map((m) => m.creature) }).catch((): Result => ({ ok: false })) : null
     const on = new Map((r?.ok ? r.access?.on ?? [] : []).map((x) => [x.creature, x]))
-    return { ...v, members: v.members.map((m) => { const x = on.get(m.creature); return { ...m, level: levelOr(x?.level, v.maker.creature === m.creature), ...(x?.write === 'ask' ? { asks: true } : {}), ...(x && (x.write === 'deny' || x.write === 'none') ? { never: true } : {}) } }) }
+    const members = v.members.map((m) => { const x = on.get(m.creature); return { ...m, level: levelOr(x?.level, v.maker.creature === m.creature), ...(x?.write === 'ask' ? { asks: true } : {}), ...(x && (x.write === 'deny' || x.write === 'none') ? { never: true } : {}) } })
+    // a room of Talk is one row: all who are on it with the room may do the same
+    const room = v.room === null ? undefined : roomOf(v.room)
+    return { ...v, members, ...(room ? { roomOn: { id: room.id, name: room.name, level: members.find((m) => m.room !== undefined)?.level ?? 0 } } : {}) }
   }
-  async function setLevel(creature: number, board: number, level: number | null): Promise<void> {
+  /** A room of Talk that is open, with what it is called and who is in it. */
+  function roomOf(id: number): { id: number; name: string; ids: number[] } | undefined {
+    const r = c.chat().rooms().find((x) => x.id === id && !x.closed)
+    if (!r) return undefined
+    const ids = [...new Set([...r.members.map((m) => m.creature), ...(r.creature === null ? [] : [r.creature])])]
+    return { id, name: r.name || ids.map((i) => c.people.name(i) ?? `number ${i}`).join(', ') || 'A room', ids }
+  }
+  /** What those may do who are on it with its room: as the first of them, or look. */
+  async function roomLevelOf(board: number): Promise<number> {
+    const first = all().withRoom(board)[0]
+    if (first === undefined || !c.ask) return 0
+    const r = await c.ask({ do: 'access-wb-on', board, creatures: [first] }).catch((): Result => ({ ok: false }))
+    return (r.ok ? r.access?.on?.[0]?.level : null) ?? 0
+  }
+  /** Who came into its room since is put on it, with what the room may do there. */
+  async function withRoom(v: BoardView): Promise<BoardView> {
+    const room = v.room === null || v.closed ? undefined : roomOf(v.room), w = all()
+    const missing = room ? room.ids.filter((i) => w.joins(i) && !w.keptOut(v.id, i) && !v.members.some((m) => m.creature === i)) : []
+    if (!room || !missing.length) return v
+    const level = await roomLevelOf(v.id)
+    for (const i of missing) await setLevel(i, v.id, level)
+    return w.change(v.id, { add: missing, level, via: room.id })
+  }
+  async function setLevel(creature: number, board: number, level: number | null): Promise<number | null> {
     if (!c.ask) throw new No('what one may do on a whiteboard is kept by Access, which is not here', 409)
     const r = await c.ask({ do: 'access-wb-set', creature, board, level })
     if (!r.ok) throw new No(r.error ?? 'what it may do there could not be kept', r.status ?? 502)
+    return r.access?.was ?? null
   }
 
   async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {
@@ -82,19 +109,36 @@ export function whiteboardRoutes(c: WhiteboardContext) {
         case 'GET ': {
           const cursor = q.get('cursor'), v = w.get(id, null, cursor === null ? undefined : Number(cursor))
           if (v) for (const i of v.items) if (i.kind === 'page') i.data.page = c.page(i.data.creature as number)
+          if (v && v.room !== null && v.own === null) { const now = await withRoom(v).catch(() => v); if (now !== v) Object.assign(v, { members: now.members }) }
           return done(v ? { whiteboard: await withLevels(v), agents: agents() } : { same: true })
         }
         case 'PATCH ': {
           // `level`: what those who are added may do; `levels`: what those on it may do from now on, by their numbers
-          const { level, levels, ...b } = await body(), ids = (l: unknown) => (Array.isArray(l) ? l.filter((i): i is number => typeof i === 'number' && Number.isInteger(i)) : [])
+          const { level, levels, room, roomLevel, ...b } = await body(), ids = (l: unknown) => (Array.isArray(l) ? l.filter((i): i is number => typeof i === 'number' && Number.isInteger(i)) : [])
           if (level !== undefined && !isWbLevel(level)) throw new No('level is 0 (look), 1 (comment), 2 (edit) or 3 (manage)')
           const set = Object.entries(obj(levels)).map(([k, n]) => { if (!/^\d{1,9}$/.test(k) || !isWbLevel(n)) throw new No('levels are numbers of agents, each with 0 (look), 1 (comment), 2 (edit) or 3 (manage)'); return [Number(k), n] as const })
           const before = w.list(null, { closed: true }).find((x) => x.id === id)
           if (level !== undefined) for (const i of ids(b.add)) if (w.me(i) && !before?.members.some((m) => m.creature === i)) await setLevel(i, id, level)
           let v = w.change(id, { ...b, ...(level === undefined ? {} : { level }) })
           for (const i of ids(b.remove)) if (c.ask && w.me(i)) await setLevel(i, id, null).catch(() => {})
-          for (const [i, n] of set) { if (!v.members.some((m) => m.creature === i)) throw new No('it is not on this whiteboard', 404); await setLevel(i, id, n); w.levelSet(id, null, i, n) }
-          if (set.length) v = w.list(null, { closed: true }).find((x) => x.id === id)!
+          for (const [i, n] of set) { if (!v.members.some((m) => m.creature === i)) throw new No('it is not on this whiteboard', 404); const was = await setLevel(i, id, n); w.apart(id, i); w.levelSet(id, null, i, n, levelOr(was ?? undefined, before?.maker.creature === i)) }
+          // `room`: a room of Talk is on it as one row, with `level` for all in it (look when left out); null takes it off with all who came with it
+          if (room !== undefined) {
+            const r = room === null ? null : typeof room === 'number' ? roomOf(room) : undefined
+            if (r === undefined) throw new No('there is no such room in Talk, or it is closed', 404)
+            const old = v.room === null || v.room === r?.id ? [] : w.withRoom(id), gone = v.room === null ? undefined : roomOf(v.room)
+            if (old.length || (r === null && v.room !== null)) { const off = r === null ? w.withRoom(id) : old; if (off.length) w.change(id, { remove: off }); for (const i of off) await setLevel(i, id, null).catch(() => {}) }
+            w.roomOn(id, r?.id ?? null, r?.name ?? gone?.name ?? '')
+            if (r) { const lv = level ?? 0, missing = r.ids.filter((i) => w.joins(i) && !w.list(null, { closed: true }).find((x) => x.id === id)!.members.some((m) => m.creature === i)); for (const i of missing) await setLevel(i, id, lv); if (missing.length) w.change(id, { add: missing, level: lv, via: r.id }) }
+          }
+          if (roomLevel !== undefined) {
+            if (!isWbLevel(roomLevel)) throw new No('roomLevel is 0 (look), 1 (comment), 2 (edit) or 3 (manage)')
+            const now = w.list(null, { closed: true }).find((x) => x.id === id)!
+            if (now.room === null) throw new No('no room of Talk is on this whiteboard', 409)
+            for (const i of w.withRoom(id)) await setLevel(i, id, roomLevel)
+            w.roomLevel(id, roomLevel, roomOf(now.room)?.name ?? '')
+          }
+          if (set.length || room !== undefined || roomLevel !== undefined) v = w.list(null, { closed: true }).find((x) => x.id === id)!
           c.log({ do: 'whiteboard-change', whiteboard: id, ...(b.closed === undefined ? {} : { closed: b.closed }), ...(ids(b.add).length ? { add: ids(b.add), ...(level === undefined ? {} : { level }) } : {}), ...(ids(b.remove).length ? { remove: ids(b.remove) } : {}), ...(set.length ? { levels: Object.fromEntries(set) } : {}) })
           return done({ whiteboard: await withLevels(v) })
         }

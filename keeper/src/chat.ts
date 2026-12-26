@@ -812,6 +812,8 @@ export class Chat {
     const events = rows.flatMap((f) => { const e = this.event(me, f); return e ? [e] : [] })
     return { events, seen: (rows.at(-1)?.n as number | undefined) ?? after, more: rows.length === FEED_PAGE, rooms: this.roomsOf(me), person: this.aboutMe() }
   }
+  /** The open rooms it is in, by their own numbers: for what goes by a room and not by its place in one's list. */
+  roomIdsOf(me: Life): number[] { return this.all('SELECT m.room_id FROM members m JOIN rooms r ON r.id = m.room_id WHERE m.creature = ? AND m.life = ? AND m.left_at IS NULL AND r.closed_at IS NULL', me.creature, me.life).map((r) => r.room_id as number) }
   roomsOf(me: Life): { room: number; name: string; with: string[] }[] {
     return this.all('SELECT m.room_id, m.n, r.name FROM members m JOIN rooms r ON r.id = m.room_id WHERE m.creature = ? AND m.life = ? AND m.left_at IS NULL ORDER BY m.n', me.creature, me.life)
       .map((r) => ({ room: r.n as number, name: r.name as string, with: this.inRoom(r.room_id as number).filter((l) => l.creature !== me.creature).map((l) => this.nameFor(l.creature)) }))

@@ -5,7 +5,7 @@ import { house, refresh } from '../lib/house.js'
 import { ago, when } from '../lib/time.js'
 import { did, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { act, answer, answering, wants, whereOf, wholeOf } from './home-needs.js'
+import { act, answer, answering, bringToLook, wants, whereOf, wholeOf } from './home-needs.js'
 
 /** Under which of the kinds it stands, and the word for it. */
 export function wordOf(it) {
@@ -67,7 +67,7 @@ export function one(cx, it, o) {
   } else if (w?.answer === 'yes') {
     const plain = w.from === 'training' || w.from === 'body', board = w.from === 'whiteboard', text = words.trim(), why = text && !plain ? { why: text } : {}
     const [yes, no] = board ? ['Looks good', 'Ask for changes'] : w.from === 'training' ? ['Keep it', 'Throw it away'] : w.from === 'body' ? ['Yes, let it', 'Stay as it is'] : w.what === 'plan' ? ['Start', 'Change the plan'] : w.what === 'result' ? ['Take it', 'Send it back'] : ['Yes', 'No']
-    acts = html`${w.onlyNo ? '' : b(yes, () => tell({ yes: true, ...why }, board ? `You told ${it.name} that it looks good.` : `You said yes to ${it.name}.`), ' pri', !seen)}${b(no, () => (w.needsWhy && !text ? need() : tell({ yes: false, ...why }, w.needsWhy ? `${it.name} was told what should change.` : `You said no to ${it.name}.`)))}${board ? html`<a class="btn" href=${place[1]}>Open the whiteboard</a>` : ''}`
+    acts = html`${w.onlyNo ? '' : b(yes, () => tell({ yes: true, ...why }, board ? `You told ${it.name} that it looks good.` : `You said yes to ${it.name}.`), ' pri', !seen)}${w.bring ? b('Only to look', () => bringToLook(cx, it, { done: past })) : ''}${b(no, () => (w.needsWhy && !text ? need() : tell({ yes: false, ...why }, w.needsWhy ? `${it.name} was told what should change.` : `You said no to ${it.name}.`)))}${board ? html`<a class="btn" href=${place[1]}>Open the whiteboard</a>` : ''}`
     if (!plain) field = { label: w.needsWhy ? 'What should change' : 'Add a word', wrong: 'Say what should change, so that it can do better.' }
   } else if (w) acts = html`<a class="btn pri" href=${place?.[1] ?? whereOf(cx, w)}>See to it</a>`
   else if (it.kind === 'wrote') {

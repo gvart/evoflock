@@ -116,3 +116,5 @@ button.wbchip { min-height: 44px; cursor: pointer } .wbchip.warn { color: var(--
 .wbop { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 10px; border: 0; border-radius: 11px; background: none; color: var(--acc); font: inherit; text-align: left; cursor: pointer } .wbop:hover { background: var(--raised) } .wbop.on { background: var(--acc-bg) } .wbop:disabled { opacity: .6; cursor: default }
 .wbop > span { flex: 1; display: flex; flex-direction: column } .wbop b { font-weight: 600; font-size: 15px; color: var(--t1) } .wbop small { font-size: 14px; color: var(--t3) } .wbop.off { border-top: 1px solid var(--edge); border-radius: 0 0 11px 11px } .wbop.off b { color: var(--danger) }
 .wbpf { align-items: center; justify-content: space-between } .wbpf > p { flex: 1 1 200px; margin: 0 } .wbch .wbchip { margin-left: auto }
+
+.wbrm{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--bg-3,rgba(127,127,127,.16));color:var(--fg-2,inherit)}

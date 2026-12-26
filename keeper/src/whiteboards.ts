@@ -44,7 +44,7 @@ export type By = { creature: number | null; name: string | null }
 export type Item = { id: number; kind: ItemKind; x: number; y: number; w: number; h: number; data: Record<string, unknown>; by: By; at: number; changedAt: number; changedBy: By }
 export type Comment = { id: number; by: By; text: string; at: number }
 export type Thread = { id: number; item: number | null; x: number; y: number; /** it waits for the person's answer */ asks: boolean; done: boolean; words: Comment[] }
-export type Change = { n: number; at: number; by: By; what: string; item: number | null; label: string; /** whom it is about, when somebody was brought, taken off or may do something else now */ about?: number }
+export type Change = { n: number; at: number; by: By; what: string; item: number | null; label: string; /** whom it is about, when somebody was brought, taken off or may do something else now */ about?: number; /** what it could do before its level was changed, 0 look to 3 manage */ was?: number }
 export type Here = By & { at: number; x: number | null; y: number | null; doing: string }
 export type BoardView = {
   id: number; title: string; about: string; /** the one creature whose own it is */ own: number | null; /** a room of Talk it belongs to */ room: number | null
@@ -54,7 +54,7 @@ export type BoardView = {
   /** in the person's list: where its things lie, for a small picture of it */ look?: Look[]
 }
 /** One who is on a whiteboard. `by`: who brought it (`creature` null: the person); null when that is not known. `level` is kept by Access and laid on by who asks for it. */
-export type Member = { creature: number; name: string | null; since: number; by: By | null; level?: number; /** the person must say yes before it changes anything */ asks?: boolean; /** the person closed whiteboards to it */ never?: boolean }
+export type Member = { creature: number; name: string | null; since: number; by: By | null; /** on it with this room of Talk, not for itself */ room?: number; level?: number; /** the person must say yes before it changes anything */ asks?: boolean; /** the person closed whiteboards to it */ never?: boolean }
 /** A thing as a patch of colour: its kind, its place and size, and the colour of a note or a shape. */
 export type Look = { kind: ItemKind; x: number; y: number; w: number; h: number; color?: string }
 export type Whole = BoardView & { items: Item[]; threads: Thread[]; /** grows with every change: ask again with it to hear of nothing when nothing changed */ cursor: number; changes: Change[] }
@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY, board_id INTEGER NO
 CREATE INDEX IF NOT EXISTS comments_board ON comments(board_id, root);
 CREATE TABLE IF NOT EXISTS changes (n INTEGER PRIMARY KEY, board_id INTEGER NOT NULL REFERENCES boards(id), at INTEGER NOT NULL, by INTEGER NOT NULL, what TEXT NOT NULL, item_id INTEGER, label TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS changes_board ON changes(board_id, n);
+CREATE TABLE IF NOT EXISTS room_out (board_id INTEGER NOT NULL, creature INTEGER NOT NULL, PRIMARY KEY (board_id, creature));
 CREATE TABLE IF NOT EXISTS seen (board_id INTEGER NOT NULL, who INTEGER NOT NULL, life INTEGER NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (board_id, who, life));
 CREATE TABLE IF NOT EXISTS here (board_id INTEGER NOT NULL, who INTEGER NOT NULL, life INTEGER NOT NULL, at INTEGER NOT NULL, x REAL, y REAL, doing TEXT NOT NULL, PRIMARY KEY (board_id, who, life));
 CREATE TABLE IF NOT EXISTS states (id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL REFERENCES boards(id), at INTEGER NOT NULL, things INTEGER NOT NULL, items TEXT NOT NULL);
@@ -121,7 +122,7 @@ export class Whiteboards {
     this.db.exec(SCHEMA)
     // from before somebody could bring another: who brought whom, and whom a change is about
     const has = (table: string, col: string) => (this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === col)
-    try { if (!has('members', 'by')) this.db.exec('ALTER TABLE members ADD COLUMN by INTEGER'); if (!has('changes', 'about')) this.db.exec('ALTER TABLE changes ADD COLUMN about INTEGER') } catch (err) { if (!/duplicate column/i.test((err as Error).message)) throw err }
+    try { if (!has('members', 'by')) this.db.exec('ALTER TABLE members ADD COLUMN by INTEGER'); if (!has('changes', 'about')) this.db.exec('ALTER TABLE changes ADD COLUMN about INTEGER'); if (!has('changes', 'was')) this.db.exec('ALTER TABLE changes ADD COLUMN was INTEGER'); if (!has('members', 'room')) this.db.exec('ALTER TABLE members ADD COLUMN room INTEGER') } catch (err) { if (!/duplicate column/i.test((err as Error).message)) throw err }
     this.now = now; this.people = people; this.tell = tell
   }
   close(): void { this.db.close() }
@@ -182,7 +183,7 @@ export class Whiteboards {
     const me = who?.creature ?? YOU
     return {
       id, title: r.title as string, about: r.about as string, own: r.own as number | null, room: r.room as number | null,
-      members: this.all('SELECT creature, life, since, by FROM members WHERE board_id = ? ORDER BY creature', id).filter((m) => this.me(m.creature as number)?.life === m.life && (this.joins(m.creature as number) || r.own === m.creature)).map((m) => ({ creature: m.creature as number, name: this.people.name(m.creature as number), since: m.since as number, by: m.by === null ? null : this.by(m.by) })), maker: this.by(r.by), createdAt: r.created_at as number, closed: r.closed_at !== null, ...(this.watched(r) ? { watched: true as const } : {}),
+      members: this.all('SELECT creature, life, since, by, room FROM members WHERE board_id = ? ORDER BY creature', id).filter((m) => this.me(m.creature as number)?.life === m.life && (this.joins(m.creature as number) || r.own === m.creature)).map((m) => ({ creature: m.creature as number, name: this.people.name(m.creature as number), since: m.since as number, by: m.by === null ? null : this.by(m.by), ...(typeof m.room === 'number' ? { room: m.room } : {}) })), maker: this.by(r.by), createdAt: r.created_at as number, closed: r.closed_at !== null, ...(this.watched(r) ? { watched: true as const } : {}),
       things: this.one('SELECT count(*) AS c FROM items WHERE board_id = ? AND gone_at IS NULL', id)!.c as number,
       waiting: (this.one("SELECT count(*) AS c FROM items WHERE board_id = ? AND gone_at IS NULL AND kind = 'section' AND json_extract(data, '$.ready') IS NOT NULL", id)!.c as number)
         + (this.one('SELECT count(*) AS c FROM comments WHERE board_id = ? AND id = root AND asks = 1 AND done_at IS NULL', id)!.c as number),
@@ -265,7 +266,7 @@ export class Whiteboards {
   }
   /** Its title, what it is about, who is on it, whether it is closed. `by`: the creature that does it; null is the person.
    *  `level`: what those who are added may do, for the words they are told; Access keeps it. */
-  change(id: unknown, set: { title?: unknown; about?: unknown; add?: unknown; remove?: unknown; closed?: unknown; level?: number }, by: Who = null): BoardView {
+  change(id: unknown, set: { title?: unknown; about?: unknown; add?: unknown; remove?: unknown; closed?: unknown; level?: number; /** those added are on it with this room of Talk, as one row */ via?: number }, by: Who = null): BoardView {
     const who = by ? this.people.name(by.creature) ?? 'Another one' : 'Your person', may = set.level === undefined ? '' : ` You may ${MAY[set.level]} there.`
     return this.tx(() => {
       const r = set.closed === false ? this.board(id) : this.open(id), bid = r.id as number, now = this.now()
@@ -280,12 +281,15 @@ export class Whiteboards {
           if (add) {
             const l = this.lifeOf(i)
             if (this.on(bid, l)) continue
-            this.run('INSERT INTO members (board_id, creature, life, since, by) VALUES (?, ?, ?, ?, ?)', bid, l.creature, l.life, now, by?.creature ?? YOU)
+            if (set.via === undefined) this.run('DELETE FROM room_out WHERE board_id = ? AND creature = ?', bid, l.creature)
+            this.run('INSERT INTO members (board_id, creature, life, since, by, room) VALUES (?, ?, ?, ?, ?, ?)', bid, l.creature, l.life, now, by?.creature ?? YOU, set.via ?? null)
             this.tell(l, { board: bid, title, text: `${who} put you on the whiteboard ${JSON.stringify(title)}.${may} Look at it with whiteboard_look.`, wakes: false })
-            this.note(bid, by, 'brought', null, `${this.people.name(l.creature) ?? `number ${l.creature}`}${set.level === undefined ? '' : `, who may ${MAY[set.level]}`}`, l.creature)
+            if (set.via === undefined) this.note(bid, by, 'brought', null, `${this.people.name(l.creature) ?? `number ${l.creature}`}${set.level === undefined ? '' : `, who may ${MAY[set.level]}`}`, l.creature)
           } else if (typeof i === 'number') {
             const there = this.membersOf(bid).filter((m) => m.creature === i)
             for (const l of there) if (l.creature !== by?.creature) this.tell(l, { board: bid, title, text: `You are not on the whiteboard ${JSON.stringify(title)} any more.`, wakes: false })
+            // taken off alone, it does not come back with its room
+            if (this.one('SELECT 1 AS y FROM members WHERE board_id = ? AND creature = ? AND room IS NOT NULL', bid, i)) this.run('INSERT OR IGNORE INTO room_out (board_id, creature) VALUES (?, ?)', bid, i)
             this.run('DELETE FROM members WHERE board_id = ? AND creature = ?', bid, i)
             if (there.length) this.note(bid, by, i === by?.creature ? 'left' : 'took off', null, i === by?.creature ? '' : this.people.name(i) ?? `number ${i}`, i)
           }
@@ -301,14 +305,43 @@ export class Whiteboards {
     })
   }
 
+  /** A room of Talk is on it as one row, or none any more (null). Who is in the room is put on it by whoever knows the room. */
+  roomOn(id: unknown, room: number | null, called = ''): void {
+    this.tx(() => {
+      const r = this.open(id), bid = r.id as number
+      if (r.own !== null) throw new No('this one is a creature’s own: no room can be put on it', 409)
+      if ((r.room as number | null) === room) return
+      this.run('UPDATE boards SET room = ? WHERE id = ?', room, bid)
+      this.run('DELETE FROM room_out WHERE board_id = ?', bid)
+      this.note(bid, null, room === null ? 'took off' : 'brought', null, `the room ${called}`.trim())
+    })
+  }
+  /** Those who are on it with its room. */
+  withRoom(id: number): number[] { return this.all('SELECT creature FROM members WHERE board_id = ? AND room IS NOT NULL ORDER BY creature', id).map((m) => m.creature as number).filter((i) => this.me(i) !== null) }
+  /** Whether one was taken off it alone, so that its room does not bring it back. */
+  keptOut(id: number, creature: number): boolean { return this.one('SELECT 1 AS y FROM room_out WHERE board_id = ? AND creature = ?', id, creature) !== undefined }
+  /** One is on it for itself from now on, not with the room: something else was said for it alone. */
+  apart(id: number, creature: number): void { this.run('UPDATE members SET room = NULL WHERE board_id = ? AND creature = ?', id, creature) }
+  /** The open whiteboards that these rooms are on, with the room of each. */
+  ofRooms(rooms: number[]): { board: number; room: number }[] {
+    return rooms.length ? this.all(`SELECT id, room FROM boards WHERE closed_at IS NULL AND room IN (${rooms.map(() => '?').join(',')})`, ...rooms).map((r) => ({ board: r.id as number, room: r.room as number })) : []
+  }
+  /** All in its room may do something else now. */
+  roomLevel(id: unknown, level: number, called = ''): void {
+    this.tx(() => {
+      const r = this.open(id), bid = r.id as number, title = r.title as string
+      for (const l of this.membersOf(bid)) if (this.one('SELECT 1 AS y FROM members WHERE board_id = ? AND creature = ? AND room IS NOT NULL', bid, l.creature)) this.tell(l, { board: bid, title, text: `Your person changed what your room may do on the whiteboard ${JSON.stringify(title)}: you may ${MAY[level]} there now.`, wakes: false })
+      this.note(bid, null, 'level', null, `the room ${called} ${MAY[level]}`.replace(/  +/g, ' '))
+    })
+  }
   /** Somebody may do something else on it now: it is told, and it stands under what changed. Access keeps the level itself. */
-  levelSet(id: unknown, by: Who, creature: number, level: number): void {
+  levelSet(id: unknown, by: Who, creature: number, level: number, was?: number): void {
     this.tx(() => {
       const r = this.open(id), bid = r.id as number, title = r.title as string
       const l = this.membersOf(bid).find((m) => m.creature === creature)
       if (!l) throw new No(`${this.people.name(creature) ?? `number ${creature}`} is not on this whiteboard`, 404)
       if (l.creature !== by?.creature) this.tell(l, { board: bid, title, text: `${by ? this.people.name(by.creature) ?? 'Another one' : 'Your person'} changed what you may do on the whiteboard ${JSON.stringify(title)}: you may ${MAY[level]} there now.`, wakes: false })
-      this.note(bid, by, 'level', null, `${this.people.name(creature) ?? `number ${creature}`} ${MAY[level]}`, creature)
+      this.note(bid, by, 'level', null, `${this.people.name(creature) ?? `number ${creature}`} ${MAY[level]}`, creature, was === undefined || was === level ? null : was)
     })
   }
   /** Who made it: a creature's number, or null for the person and for one that lives no more. */
@@ -355,7 +388,7 @@ export class Whiteboards {
     return {
       ...this.view(r, who), items: this.items(bid), threads: this.threads(bid), cursor: r.cursor as number,
       changes: this.all('SELECT * FROM changes WHERE board_id = ? AND n > ? AND by <> ? ORDER BY n DESC LIMIT 60', bid, seen ?? 0, who?.creature ?? YOU)
-        .map((c) => ({ n: c.n as number, at: c.at as number, by: this.by(c.by), what: c.what as string, item: c.item_id as number | null, label: c.label as string, ...(typeof c.about === 'number' ? { about: c.about } : {}) })),
+        .map((c) => ({ n: c.n as number, at: c.at as number, by: this.by(c.by), what: c.what as string, item: c.item_id as number | null, label: c.label as string, ...(typeof c.about === 'number' ? { about: c.about } : {}), ...(typeof c.was === 'number' ? { was: c.was } : {}) })),
     }
   }
   /** It has looked: what changed before now is not new to it any more. */
@@ -365,8 +398,8 @@ export class Whiteboards {
     this.run('INSERT INTO seen VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET n = excluded.n, at = excluded.at', r.id as number, who?.creature ?? YOU, who?.life ?? 0, n, this.now())
   }
   private touch(id: number): void { this.run('UPDATE boards SET cursor = cursor + 1, changed_at = ? WHERE id = ?', this.now(), id) }
-  private note(id: number, who: Who, what: string, item: number | null, label: string, about: number | null = null): void {
-    this.run('INSERT INTO changes (board_id, at, by, what, item_id, label, about) VALUES (?, ?, ?, ?, ?, ?, ?)', id, this.now(), who?.creature ?? YOU, what, item, label.slice(0, 120), about)
+  private note(id: number, who: Who, what: string, item: number | null, label: string, about: number | null = null, was: number | null = null): void {
+    this.run('INSERT INTO changes (board_id, at, by, what, item_id, label, about, was) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, this.now(), who?.creature ?? YOU, what, item, label.slice(0, 120), about, was)
     this.touch(id)
   }
   private isHere(id: number, who: Who, doing: string, at?: { x: number; y: number }): void {

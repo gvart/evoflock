@@ -12,7 +12,8 @@ export const KINDS: readonly Kind[] = ['failed', 'odd', 'asks', 'spends', 'wrote
 export type Wait = { id: string; from: 'call' | 'role' | 'project' | 'job' | 'training' | 'body' | 'whiteboard'; /** which of its kind */ what: string; /** 0: nobody lives who could stand for it */ creature: number; at: number; text: string
   answer: 'yes' | 'words' | 'done' | 'look'; /** to choose from; other words are an answer too */ options: string[]; /** a no needs a reason */ needsWhy?: true; /** it is kept as it is: a yes would be refused */ onlyNo?: true
   /** where all of it is */ see: string; /** why it asks, in its words */ why?: string | null; call?: AskView; project?: { id: number; name: string; step: { id: number; n: number; title: string } | null }; job?: { id: number; name: string }
-  training?: { id: string; right?: number; before?: number; of?: number; goal?: number }; whiteboard?: { id: number; title: string; /** the thing on it that it is about */ item: number | null } }
+  training?: { id: string; right?: number; before?: number; of?: number; goal?: number }; whiteboard?: { id: number; title: string; /** the thing on it that it is about */ item: number | null }
+  /** it asks to bring this one onto this whiteboard: the person can bring it themselves, only to look */ bring?: { who: number; board: number; name: string | null } }
 /** The same on a page: whose it is is said by the row, and the id leads to its host. */
 export type Shown = Omit<Wait, 'creature'>
 export type Reason = { kind: Kind; /** which of its kind: an alert's name, or stopped, birth, limit, usual, yes, message */ what: string; level: 'danger' | 'warn' | 'info'; at: number | null; text: string
