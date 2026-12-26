@@ -485,3 +485,57 @@ test('a setting that is slow or doesn’t come leaves the list where it is', asy
   await expect(page.getByRole('heading', { name: 'This page didn’t load' })).toBeFocused()
   await expect(page.locator('.stl').getByRole('link')).toHaveCount(6)
 })
+
+test('environments say their version: an older one is upgraded after a question, and a very old one shows the command', async ({ page }) => {
+  const now = Date.now()
+  const one = (id: string, called: string, more: Record<string, unknown>) => ({ id, here: id === 'here', kind: 'system', called, own: true, name: null, status: 'online', lastSeen: id === 'here' ? null : now, url: id === 'here' ? null : `https://${called}.local:8444`, machine: null, most: null, lives: 0, full: false, default: id === 'here', version: null as string | null, upgrades: false, upgrade: null as Record<string, unknown> | null, ...more })
+  let environments = [one('here', 'studio', { version: '0.12.0', upgrades: true }), one('h1', 'attic', { version: '0.11.0', upgrades: true, lives: 2 }), one('h2', 'cellar', {})]
+  const asked: unknown[] = []
+  await page.route('**/api/environments', (r) => r.fulfill({ json: { default: 'here', environments, newest: '0.12.0' } }))
+  await page.route('**/api/hosts', (r) => r.fulfill({ json: { here: null, hosts: environments.slice(1).map((e) => ({ id: e.id, name: e.called, url: e.url, status: e.status, lastSeen: now, machine: null })) } }))
+  await page.route('**/api/environments/*/upgrade', (r) => {
+    asked.push([new URL(r.request().url()).pathname, r.request().postDataJSON()])
+    environments = environments.map((e) => (r.request().url().includes(`/${e.id}/`) ? { ...e, upgrade: { to: '0.12.0', state: 'running', at: now } } : e))
+    return r.fulfill({ json: { ok: true } })
+  })
+  const wrong = await enter(page, '#/computers'), card = (name: string) => page.locator('article').filter({ has: page.getByRole('heading', { name, exact: true }) })
+  // each says what it runs, and nothing happens by itself
+  await expect(page.getByText('2 of 3 environments run an older version.')).toBeVisible()
+  await expect(page.getByText('Evoflock 0.12.0 is the newest. Nothing is upgraded until you say so.')).toBeVisible()
+  await expect(card('studio')).toContainText('Version0.12.0Newest')
+  await expect(card('attic')).toContainText('Version0.11.00.12.0 is there')
+  await expect(card('cellar')).toContainText('VersionOlder than 0.12.00.12.0 is there')
+  await expect(card('studio').getByRole('button', { name: /pgrade/ })).toHaveCount(0)
+  // a question first; "Not now" changes nothing
+  await card('attic').getByRole('button', { name: 'Upgrade attic to 0.12.0' }).click()
+  const box = page.getByRole('dialog')
+  await expect(box).toContainText('Upgrade attic to 0.12.0?')
+  await expect(box).toContainText('It runs 0.11.0 now. Their 2 agents pause'.replace('Their', 'Its'))
+  await box.getByRole('button', { name: 'Not now' }).click()
+  expect(asked).toEqual([])
+  await card('attic').getByRole('button', { name: 'Upgrade attic to 0.12.0' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Upgrade', exact: true }).click()
+  await expect(card('attic').getByText('Upgrading to 0.12.0…')).toBeVisible()
+  expect(asked).toEqual([['/api/environments/h1/upgrade', { version: '0.12.0' }]])
+  // one from before it could say its version: the command to run there
+  await card('cellar').getByRole('button', { name: 'How to upgrade cellar' }).click()
+  await expect(card('cellar')).toContainText('cellar is from before an upgrade could be started here.')
+  await expect(card('cellar').locator('code')).toHaveText('curl -fsSL https://evoflock.com/install.sh | bash')
+  // one that failed says why
+  environments = environments.map((e) => (e.id === 'h1' ? { ...e, upgrade: { to: '0.12.0', state: 'failed', at: now, error: 'GitHub could not be reached from that computer.' } } : e))
+  await expect(card('attic')).toContainText('The upgrade to 0.12.0 did not work. GitHub could not be reached from that computer.', { timeout: 9000 })
+  // many of them: a column, a filter, and all at once after one question
+  environments = [environments[0]!, ...Array.from({ length: 6 }, (_, i) => one(`h${i + 1}`, `rack-${i + 1}`, { version: i < 3 ? '0.11.0' : '0.12.0', upgrades: true, lives: 1 }))]
+  await expect(page.getByRole('columnheader', { name: 'Version' })).toBeVisible({ timeout: 9000 })
+  await expect(page.getByText('3 of 7 environments run an older version.')).toBeVisible()
+  await page.getByRole('button', { name: 'Older version 3' }).click()
+  await expect(page.getByRole('row')).toHaveCount(4)
+  await expect(page.getByRole('row').nth(1)).toContainText('0.11.0Older')
+  asked.length = 0
+  await press(page, 'Upgrade all that can')
+  await expect(page.getByRole('dialog')).toContainText('Upgrade 3 environments to 0.12.0?')
+  await page.getByRole('dialog').getByRole('button', { name: 'Upgrade', exact: true }).click()
+  await expect(page.getByText('Upgrading to 0.12.0…')).toHaveCount(3)
+  expect(asked.map((a) => (a as [string])[0])).toEqual(['/api/environments/h1/upgrade', '/api/environments/h2/upgrade', '/api/environments/h3/upgrade'])
+  expect(wrong).toEqual([])
+})

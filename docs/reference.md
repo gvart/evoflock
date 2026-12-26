@@ -846,6 +846,15 @@ computer does not call, the house goes to its address as before.
 **A code for several computers.** `POST /api/hosts/pair` with `{"many": true}` gives a code that pairs every computer that
 has it, for an hour. Without it the code works once, for ten minutes.
 
+**Versions and upgrades.** Every environment in `GET /api/environments` has `version` (null for a computer older than
+0.12.0, which can't say it), `upgrades` (whether it brings itself to a newer version when asked) and `upgrade` (one that
+runs there, or the last that failed, with `error`). `newest` beside the list is the newest release the house heard of from
+GitHub. Nothing is upgraded by itself: `POST /api/environments/<id>/upgrade` with `{"version":"0.12.0"}` starts it, for
+this computer through the helper and for a paired one by asking it (`POST /api/upgrade` there, from the house alone). The
+computer then fetches that release's `deploy/get.sh` from GitHub and runs it (`keeper/src/main-upgrade.ts`), as the one
+install command does; only to a later version, one at a time, and only where Evoflock runs on the system itself. A
+container is made anew by what made it, and a computer too old for this is upgraded with the install command.
+
 ## Rooms with creatures on paired hosts, and what you missed
 
 **Paired hosts.** A creature on a paired host can be in a room with yours, by its id there: `{"name":"kitchen","members":[1,"h1:2"]}` to

@@ -4,6 +4,7 @@ import { localWeb } from './local-web.ts'
 import { Hosts } from './pairing.ts'
 import { Federation } from './federation.ts'
 import { systemNow } from './clock.ts'
+import { Newest } from './upgrade.ts'
 
 const keeperData = process.env.KEEPER_DATA
 const creatureData = process.env.CREATURE_DATA
@@ -34,6 +35,7 @@ const web = await startWeb({
   ...(process.env.WEB_APP_KEY_HASH ? { appKeyHash: process.env.WEB_APP_KEY_HASH } : {}),
   ...localWeb({ keeperData, creatureData, socketPath, creatureUid, bareHost: process.env.BARE_HOST !== 'off' }),
   federation: { hosts, fed },
+  newest: new Newest(),
   ...(process.env.WATCH_DIR ? { outside: { watch: process.env.WATCH_DIR } } : {}),
 })
 console.log(`observatory listening on ${process.env.WEB_HOST ?? '0.0.0.0'}:${web.port}`)

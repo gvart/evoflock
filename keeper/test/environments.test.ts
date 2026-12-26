@@ -126,3 +126,9 @@ test('this computer goes by its own name: what was written down, else what the s
   e.change('here', { called: null }, known)
   assert.equal(here(null).own, false)
 })
+
+test('environments carry the version each runs, whether it upgrades itself, and an upgrade that runs there', () => {
+  const e = new Environments(dir())
+  const l = e.list({ kind: 'system', machine: null, version: '0.12.0', upgrades: true, upgrade: null }, [{ ...host('h1', 'attic'), version: '0.11.0', upgrades: true, upgrade: { to: '0.12.0', state: 'running', at: 7 } }, host('h2', 'shed')], new Map())
+  assert.deepEqual(l.map((x) => [x.id, x.version, x.upgrades, x.upgrade]), [['here', '0.12.0', true, null], ['h1', '0.11.0', true, { to: '0.12.0', state: 'running', at: 7 }], ['h2', null, false, null]])
+})
