@@ -13,7 +13,7 @@ test('two villages are set up and started', async ({ page }) => {
   const t = await tries(page, { list: [water()] }), wrong = await enter(page, house, '#/village'), p = page.locator('#page')
   await looksRight(page, 'village-new')
   await page.setViewportSize({ width: 1440, height: 900 })
-  await p.getByRole('button', { name: 'Pip', exact: true }).click()
+  await p.getByRole('button', { name: 'Take Pip out' }).click()
   await p.getByRole('combobox', { name: 'How many' }).click()
   await page.getByRole('option', { name: '4 in each' }).click()
   await p.getByRole('switch', { name: 'Tell them that it is an experiment' }).click()

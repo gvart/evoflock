@@ -10,7 +10,7 @@ test('a benchmark shows for each, and for the model alone, how many tasks were r
   await lab(page, { runs: [benchRun(1)] })
   const wrong = await enter(page, house, '#/benchmarks')
   await expect(page.getByRole('heading', { name: 'How good, and how sure?' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Tests', exact: true })).toHaveAttribute('href', '#/tests')
+  await expect(page.locator('.lct').getByRole('link', { name: 'Tests', exact: true })).toHaveAttribute('href', '#/tests')
   const alba = page.getByRole('group', { name: 'Alba' }), alone = page.getByRole('group', { name: 'The model alone' })
   await expect(alba.getByRole('button')).toHaveCount(4)
   await expect(alba.getByRole('button', { name: 'Alba, Remembers what it was told: 8 of 10 right every time' })).toBeVisible()
@@ -56,6 +56,7 @@ test('a run is started with who, which benchmark and how often; the price comes 
 test('the page of the tests leads to the benchmarks', async ({ page }) => {
   await lab(page, { runs: [] })
   await enter(page, house, '#/tests')
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('link', { name: 'Benchmarks' }).click()
   await expect(page.getByRole('heading', { name: 'How good, and how sure?' })).toBeVisible()
 })

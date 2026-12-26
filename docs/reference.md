@@ -150,8 +150,8 @@ that is fixed, and `GET /api/steady` gives the same:
 | `reach`: what it can reach | it has no internet |
 | `code`: its own program | it runs no programs, so the one that runs it is not its own to change |
 
-Each part has `fixed`, a `line` that says what is so, and, where it is not fixed, `fix` and the `page` where that is done. **Start every
-job the same** on the page does the first two at once: `lock-set` with `all`, and on call. Once that is so, a switch on the page
+Each part has `fixed`, a `line` that says what is so, and, where it is not fixed, `fix` and the `page` where that is done. The page shows the five as locks
+over the creature: a green one stays, a dashed one moves, and a press says why. **Start every job the same** on the page does the first two at once: `lock-set` with `all`, and on call. Once that is so, a switch on the page
 keeps its home folder too (`home` in the answer; `null` while it cannot be chosen).
 
 `mark`, such as `3f9a-c210`, stands for all five together. It stays the same while nothing of them changes, and is `null` while
@@ -789,7 +789,7 @@ An endless surface for you and your agents (`#/whiteboards`): notes, text, shape
 
 | Address | What |
 |---|---|
-| `GET /api/whiteboards` | `whiteboards` (each with `members`, `things`, `waiting`, `fresh`, `here`), `agents` that can be put on one. `?closed=1`: closed ones too |
+| `GET /api/whiteboards` | `whiteboards` (each with `members`, `things`, `waiting`, `fresh`, `here`, and `look`: where its things lie, for a small picture), `agents` that can be put on one. `?closed=1`: closed ones too |
 | `POST /api/whiteboards` | `{title, about, team}` |
 | `GET /api/whiteboards/own/<agent>` | the agent's own, made when it is first asked for |
 | `GET /api/whiteboards/<id>` | all of it: `items`, `threads`, `changes`, `here`, `cursor`. With `?cursor=<n>` as it was given last: `{same: true}` when nothing changed |
@@ -1104,7 +1104,7 @@ A question waits for 7 days. The creature goes on meanwhile, and is told what ca
 
 ## Without the internet, or without programs
 
-Under **Settings, Costs and safety, What they may touch** each creature has two switches: **Internet** and **Programs**. Both are on
+Under **Settings, Costs and safety**, behind the tile with the shield, each creature has two switches: **Internet** and **Programs**. Both are on
 until you change them, except for one that was woken from a `.genome` file somebody brought: it starts with both off where this computer can do that. A change starts the creature again right away, which cuts short what it is doing. `GET` and
 `PUT /api/c/<id>/bounds` do the same. Nothing the creature does can turn a switch, and no role can.
 
@@ -1257,7 +1257,7 @@ You say what should be done, one creature does it, and you get the result back: 
 
 ## Automatic jobs
 
-On the page Work, choose "When something happens" instead of "Now". You say once what should be done and by whom, and each time something happens outside, that is given as a job.
+On the page Work, choose "When something happens" instead of "Now". Three tiles say it as a sentence: when, who, does what. Those there are stand on Work under "By themselves". You say once what should be done and by whom, and each time something happens outside, that is given as a job.
 Four things can start one: a call from another program (`call`), a new e-mail (`mail`), a new issue on GitHub (`issues`), and a new or changed file in a folder (`files`).
 
 | Address | What it does |

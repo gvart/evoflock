@@ -27,6 +27,11 @@ test('a whiteboard is there for those on it, and for nobody else', () => {
   assert.deepEqual(w.news(), [[1, false], [2, false]])
   assert.equal(w.all.list(w.me(1)).length, 1)
   assert.equal(w.all.list(w.me(3)).length, 0)
+  // the person's list has a small picture of it: where things lie, and their colour
+  w.all.put(b.id, null, { kind: 'note', text: 'a lamp', color: 'pink', x: 10, y: 20 })
+  w.all.put(b.id, null, { kind: 'section', title: 'Ideas', x: 0, y: 0 })
+  assert.deepEqual(w.all.list(null)[0]!.look!.map((l) => [l.kind, l.x, l.y, l.color]), [['section', 0, 0, undefined], ['note', 10, 20, 'pink']])
+  assert.equal(w.all.list(w.me(1))[0]!.look, undefined)
   no(() => w.all.get(b.id, w.me(3)), /no such whiteboard/, 404)
   no(() => w.all.put(b.id, w.me(3), { kind: 'note', text: 'hello' }), /no such whiteboard/, 404)
   no(() => w.all.create({ title: 'x', team: [4] }, null), /cannot be on a whiteboard/, 409)

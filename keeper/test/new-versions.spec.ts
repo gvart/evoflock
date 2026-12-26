@@ -141,8 +141,8 @@ test('a file from a stranger: what this house found out about it, the lines to l
   await page.route('**/api/models', async (r) => { const j = await (await r.fetch()).json(); await r.fulfill({ json: { ...j, models: [...j.models, { id: 'lab', name: 'Lab model', provider: 'local', usedBy: [] }] } }) })
   await box.getByRole('button', { name: 'Test it here' }).click()
   const who = page.getByRole('dialog', { name: 'Who takes which tests?' })
-  await expect(who.getByRole('button', { name: 'Visitor, from a file' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(who.getByRole('button', { name: 'Moss', exact: true }).first()).toHaveAttribute('aria-pressed', 'false')
+  await expect(who.getByRole('button', { name: 'Take Visitor, from a file out' })).toBeVisible()
+  await expect(who.getByRole('button', { name: 'Take Moss out' })).toHaveCount(0)
   expect(wrong).toEqual([])
 })
 

@@ -1,10 +1,10 @@
-// What the page Work lists: jobs, the steps of projects, and what begins by itself, each as a row of the same shape:
-//   {key, s, title, who, how, when, cost, to, at, group, fresh, job}
+// What the page Work shows: jobs, projects with their steps, and what begins by itself, each as a row of the same shape:
+//   {key, s, title, who, how, when, cost, to, at, group, fresh, job, part}   part: how far it is, 0 to 1, where that is known
 // s: w waits for you, r a result to look at, g going on, p planned, d done. What waits (w) is in the Inbox too. who: [{id, name}], null for you, FITS for whoever fits best.
 import { nameOf, byId } from '../lib/house.js'
 import { usd } from '../lib/jar.js'
 import { clock, date, DAY, HOUR, midnight, MIN, weekday, when } from '../lib/time.js'
-import { daysSay, nameIn, short } from './jobs-parts.js'
+import { daysSay, short } from './jobs-parts.js'
 
 export const FITS = { id: 'fit', name: 'Whoever fits best' }
 const OVER = ['done', 'ended']
@@ -25,7 +25,7 @@ function ofJob(j) {
   // of one that comes again, a result that you looked at is settled: the next one comes anyway
   if (j.state === 'ready' && (!j.repeat || r.fresh)) return is('r', 'Look at the result', age(base.at))
   if (j.state === 'given') return is('g', r.asked && !r.takenAt ? 'Does it again' : 'On its list', age(base.at))
-  if (j.state === 'working') return is('g', part(r.progress, 'Working on it'), age(r.takenAt ?? base.at))
+  if (j.state === 'working') return { ...is('g', part(r.progress, 'Working on it'), age(r.takenAt ?? base.at)), part: r.progress?.of ? r.progress.done / r.progress.of : null }
   if (j.state === 'later' && !j.repeat) return is('p', 'Once, later', coming(j.nextAt))
   if (j.repeat && j.series !== 'stopped') return is('p', j.series === 'paused' ? 'On pause' : daysSay(j.repeat.days.join()), j.series === 'on' && j.nextAt ? coming(j.nextAt) : '')
   const at = r?.endedAt ?? base.at
@@ -64,18 +64,20 @@ function ofStart(s) {
 
 export const rowsOf = (d) => [...(d.projects?.projects ?? []).flatMap((p) => ofProject(p, d.projects.waiting)), ...d.jobs.map(ofJob), ...(d.starts ?? []).map(ofStart)]
 
-const ORDER = 'wrgpd'
 export const WORDS = { w: 'Waits for you', r: 'Ready', g: 'Going on', p: 'Planned', d: 'Done' }
-const byState = (a, b) => ORDER.indexOf(a.s) - ORDER.indexOf(b.s) || b.at - a.at
-/** Sorted into groups: [{id, name, rows, waits, part, project, who}], those with something for you first. `by`: project, agent or state. */
-export function groupsOf(rows, by, projects = []) {
-  const found = new Map(), into = (id, make, r) => { if (!found.has(id)) found.set(id, { id, ...make(), rows: [] }); found.get(id).rows.push(r) }
-  for (const r of rows) {
-    if (by === 'state') into(r.s, () => ({ name: WORDS[r.s], at: ORDER.indexOf(r.s) }), r)
-    else if (by === 'agent') for (const w of r.who) into(w ? String(w.id) : 'you', () => ({ name: w ? nameIn(w) : 'You', who: w && w !== FITS ? w : null, at: w && w !== FITS ? 1 : 2 }), r)
-    else into(r.group, () => { const p = projects.find((x) => r.group === `p${x.id}`); return p ? { name: p.name, project: p, part: p.of && p.startedAt ? p.done / p.of : null, at: 1 } : { single: { name: 'Single jobs', at: 2 }, self: { name: 'By themselves', at: 3 }, over: { name: 'Finished projects', at: 4 } }[r.group] }, r)
+const late = (a, b) => b.at - a.at
+/** The page in its parts: {you: what is for you, way: what goes on, self: what begins by itself, later, done}. A project is one thing
+ *  on its way, however many steps it has; only a step that is for you stands for itself. */
+export function partsOf(d) {
+  const rows = rowsOf(d), step = (r) => /^p\d/.test(r.group), names = new Map((d.projects?.projects ?? []).map((p) => [`p${p.id}`, p]))
+  const way = rows.filter((r) => r.s === 'g' && !step(r)), later = rows.filter((r) => r.s === 'p' && !step(r) && r.group !== 'self')
+  for (const p of names.values()) {
+    if (OVER.includes(p.state) || p.state === 'planned') continue
+    const waits = rows.some((r) => r.group === `p${p.id}` && r.s === 'w'), one = { key: `whole${p.id}`, title: p.name, who: p.state === 'planning' ? [p.lead] : p.team, when: '', cost: cost(p.spent), to: ['projects', { sub: p.id }], at: p.startedAt ?? p.createdAt, fresh: p.fresh > 0 }
+    if (p.state === 'planning') { if (!waits) way.push({ ...one, s: 'g', how: 'Makes the plan', part: null }) }
+    else if (p.state === 'paused') later.push({ ...one, s: 'p', how: 'On pause' })
+    else way.push({ ...one, s: 'g', how: `${p.done} of ${p.of} steps`, part: p.of ? p.done / p.of : null })
   }
-  const out = [...found.values()]
-  for (const g of out) { g.waits = g.rows.filter((r) => r.s === 'w').length; g.rows.sort(byState) }
-  return out.sort((a, b) => a.at - b.at || (by === 'state' ? 0 : (b.waits > 0) - (a.waits > 0)) || b.rows[0].at - a.rows[0].at)
+  const you = rows.filter((r) => 'wr'.includes(r.s)).map((r) => { const p = names.get(r.group); return p && p.name !== r.title ? { ...r, title: `${p.name}: ${r.title}` } : r })
+  return { you: you.sort((a, b) => (a.s === b.s ? late(a, b) : a.s === 'w' ? -1 : 1)), way: way.sort((a, b) => (b.part ?? 0) - (a.part ?? 0) || late(a, b)), self: rows.filter((r) => r.s === 'p' && r.group === 'self'), later, done: rows.filter((r) => r.s === 'd' && !step(r)).sort(late), any: rows.length > 0 }
 }

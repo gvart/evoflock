@@ -19,9 +19,15 @@ test('what to practise: how good it is today is only said where it was tried', a
   await expect(page.getByRole('heading', { name: 'What should Moss get better at?' })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Names its source/ })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: /^Names its source/ })).toContainText('7 of 10')
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   await expect(page.getByText('Today 7 of 10')).toBeVisible()
+  await page.getByRole('button', { name: 'See the tasks' }).click()
   await expect(page.getByText('Answer 8.')).toBeVisible()
+  // somebody else: found by name
+  await page.getByRole('button', { name: 'Somebody else' }).click()
+  await page.getByLabel('Find one').fill('pi')
   await page.getByRole('button', { name: 'Pip', exact: true }).click()
+  await expect(page.getByLabel('Find one')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'What should Pip get better at?' })).toBeVisible()
   await expect(page.getByText('Pip has not tried this yet.')).toBeVisible()
   await expect(page.getByText('Alba has practised.')).toBeVisible()
@@ -40,9 +46,9 @@ test('real work is practised with as many tasks as it has, and what was asked fo
   const l = await lab(page, { progress: [{ creature: 1, tests: [], jobs: { good: 2, once: 1, changed: ['Shorter, and in a table.'], cannot: [] } }], own: [{ id: 'own-2', name: 'Too few', about: 'Jobs.', own: true, tasks: 3, more: 0, work: true, jobs: true }] })
   const wrong = await enter(page, house, '#/train/new/1/files-1')
   await expect(page.getByRole('button', { name: /^Works with files/ })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Stop when 5 of 5 are right' })).toBeVisible()
   await expect(page.getByText('In its jobs you asked for: “Shorter, and in a table.”')).toBeVisible()
-  await expect(page.getByText('five tasks with files and tools')).toBeVisible()
   // nobody can practise with a test that has no tasks for it
   await expect(page.getByRole('button', { name: /^Too few/ })).toHaveCount(0)
   expect(wrong).toEqual([])
@@ -57,7 +63,8 @@ test('own words: first ten tasks are written and shown, then it may start', asyn
   const l = await lab(page)
   l.answer = (_m, path, b) => { if (path || !b.start) return null; l.runs = [{ ...base(7, { state: 'running' }), kind: 'write', wish: String(b.wish), test: null } as Any]; return { ok: true, run: l.runs[0] } }
   await enter(page, house, '#/train')
-  await page.getByLabel('Or say it in your words').fill('write shorter mails')
+  await page.getByRole('button', { name: /^Something else/ }).click()
+  await page.getByLabel('Say it in your words').fill('write shorter mails')
   await expect(page.getByText('First ten small tasks are written for “write shorter mails”')).toBeVisible()
   await page.getByRole('button', { name: 'Write the ten tasks' }).click()
   await expect(page.getByRole('button', { name: 'Writing ten tasks' })).toBeDisabled()
@@ -134,8 +141,9 @@ test('thrown away only after a question; and a difference that can be luck is no
 test('how long it takes is said before, and it can wait for the night', async ({ page }) => {
   const l = await lab(page, { estimate: estimate({ time: { least: 9.4, most: 41, from: 'before' } }) }), at = Date.now() + 5 * 86_400_000
   const wrong = await enter(page, house, '#/train')
-  await expect(page.getByText('About 9 to 41 minutes. At most five rounds.')).toBeVisible()
+  await expect(page.getByText('About 9 to 41 minutes.')).toBeVisible()
   l.answer = (_m, path, b) => { if (path || !b.start) return null; l.runs = [train(6, { state: 'planned', when: at, result: null, waits: false, rounds: [], lessons: [] })]; return { ok: true, run: l.runs[0] } }
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('button', { name: 'Tonight, while you sleep' }).click()
   await expect(page.getByRole('heading', { name: /^Alba will practise on \d+ \w+ at \d\d:\d\d$/ })).toBeVisible()
   expect(l.sent.at(-1)!.body).toMatchObject({ kind: 'train', when: 'tonight', start: true })

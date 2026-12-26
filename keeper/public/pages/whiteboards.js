@@ -26,10 +26,17 @@ async function ownOf(cx, c) {
   try { cx.go('whiteboards', { sub: (await get(`/whiteboards/own/${c.id}`)).whiteboard.id }) } catch (err) { fail(err) }
 }
 const faces = (b) => html`<span class="wbfc">${b.members.slice(0, 6).map((m) => creature(byId(m.creature) ?? { id: m.creature }, 26))}${b.members.length > 6 ? html`<small>+${b.members.length - 6}</small>` : ''}</span>`
-const card = (cx, b) => html`<li key=${b.id}><a class=${`wbcd${b.closed ? ' cl' : ''}`} href=${cx.href('whiteboards', { sub: b.id })}><span class="wbcp" aria-hidden="true">${icon('pen', 26)}</span><b>${b.title}</b>${b.about ? html`<span class="wbca">${b.about}</span>` : ''}
+/** What lies on it, very small: every thing a patch of its colour. */
+function small(b) {
+  const l = b.look ?? []
+  if (!l.length) return html`<span class="wbcp none" aria-hidden="true">${icon('pen', 30)}</span>`
+  const x = Math.min(...l.map((i) => i.x)), y = Math.min(...l.map((i) => i.y)), w = Math.max(...l.map((i) => i.x + i.w)) - x, h = Math.max(...l.map((i) => i.y + i.h)) - y, pad = Math.max(w, h) * 0.06
+  return html`<span class="wbcp" aria-hidden="true"><svg viewBox=${`${x - pad} ${y - pad} ${w + 2 * pad} ${h + 2 * pad}`} preserveAspectRatio="xMidYMid meet">${l.map((i) => html`<rect class=${`wbm-${i.kind}${i.color ? ` wbm-${i.color}` : ''}`} x=${i.x} y=${i.y} width=${i.w} height=${i.h} rx=${Math.min(i.w, i.h) * 0.06}></rect>`)}</svg></span>`
+}
+const card = (cx, b) => html`<li key=${b.id}><a class=${`wbcd${b.closed ? ' cl' : ''}`} href=${cx.href('whiteboards', { sub: b.id })}>${small(b)}<b>${b.title}</b>${b.about ? html`<span class="wbca">${b.about}</span>` : ''}
 <span class="wbcm">${b.own !== null ? html`<span class="wbchip">Only ${nameOf(byId(b.own)) || 'it'} and you</span>` : b.members.length ? faces(b) : html`<span class="sm">Only you so far</span>`}<span class="sm">${b.things} thing${b.things === 1 ? '' : 's'} · ${when(b.changedAt)}</span></span>
 <span class="wbcs">${b.closed ? html`<span class="wbchip">Closed</span>` : ''}${b.here.length ? html`<span class="wbchip live"><i class="wblive"></i>${b.here.map((h) => h.name).join(', ')} ${b.here.length === 1 ? 'is' : 'are'} working</span>` : ''}${b.waiting ? html`<span class="wbchip warn">${b.waiting} wait${b.waiting === 1 ? 's' : ''} for you</span>` : ''}${b.fresh ? html`<span class="wbchip acc">${b.fresh} new</span>` : ''}</span></a>
-${b.own === null ? html`<button type="button" class="tx wbcl" onclick=${async () => { try { await patch(`/whiteboards/${b.id}`, { closed: !b.closed }); say(b.closed ? 'Open again.' : 'Closed. It is kept, and can be opened again.'); void cx.reload() } catch (err) { fail(err) } }}>${b.closed ? 'Open again' : 'Close'}</button>` : ''}</li>`
+${b.own === null ? html`<button type="button" class="wbmo" aria-label=${`More: ${b.title}`} aria-expanded=${String(cx.state.more === b.id)} onclick=${() => cx.set({ more: cx.state.more === b.id ? null : b.id })}>${icon('more', 22, 3)}</button>${cx.state.more === b.id ? html`<button type="button" class="btn wbcl" onclick=${async () => { try { await patch(`/whiteboards/${b.id}`, { closed: !b.closed }); cx.state.more = null; say(b.closed ? 'Open again.' : 'Closed. It is kept, and can be opened again.'); void cx.reload() } catch (err) { fail(err) } }}>${b.closed ? 'Open again' : 'Close it'}</button>` : ''}` : ''}</li>`
 
 function list(cx) {
   const all = cx.data.whiteboards ?? [], shared = all.filter((b) => b.own === null), own = all.filter((b) => b.own !== null), closed = cx.state.closed === true

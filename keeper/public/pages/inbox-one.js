@@ -46,20 +46,20 @@ const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.set
 const putOff = async (id, until) => { const r = await post(`/needs/${id}`, { later: until }); if (r.needs) house.needs = r.needs; void refresh() }
 export const bringBack = (list) => did(async () => { for (const l of list) await putOff(l.id, null) }, 'They are back in the list.')
 
-/** o.face: whose it is, drawn. o.next(): goes on to the next one. */
+/** What it says, in a bubble. o.next(): goes on to the next one. */
 export function one(cx, it, o) {
   const s = cx.state, w = it.wait, busy = answering(it) || s.sending === it.key, words = (s.words ??= {})[it.key] ?? '', place = placeOf(cx, it), id = w?.id ?? it.reason?.id
   const more = wants(it), whole = s.whole?.key === it.key ? s.whole : null, seen = !more || (whole && whole.is !== null)
   const past = (told) => { delete s.words[it.key]; say(told); o.next() }
   const tell = (body, told) => answer(cx, it, body, told, { done: past })
-  const need = () => { cx.set({ bare: true }); cx.el.querySelector('#ibw')?.focus() }
+  const need = () => { cx.set({ bare: true, own: it.key }); cx.el.querySelector('#ibw')?.focus() }
   // a second press of a double click would answer the next one, which stands in the same place
   const b = (text, fn, cls = '', off = false) => html`<button type="button" class=${`btn${cls}`} ?disabled=${busy || off} onclick=${(e) => { if (e.detail < 2) fn() }}>${text}</button>`
   let acts = '', field = null
   if (w?.answer === 'words') {
     const give = (text) => (text ? tell({ text }, `${it.name} has your answer.`) : need())
     acts = w.options.map((x, i) => b(x, () => give(x), i ? '' : ' pri'))
-    field = { label: w.options.length ? 'In your own words' : 'Your answer', send: () => give(words.trim()), wrong: 'Write your answer first.' }
+    field = { label: w.options.length ? 'In my own words' : 'Your answer', send: () => give(words.trim()), wrong: 'Write your answer first.' }
   } else if (w?.answer === 'done') {
     const text = words.trim()
     acts = b('It’s done', () => tell({ done: true, ...(text ? { text } : {}) }, 'Marked as done.'), ' pri')
@@ -89,10 +89,12 @@ export function one(cx, it, o) {
       : it.kind === 'spends' ? html`${b('Pause it', () => step({ do: 'pause' }, 'Paused'), ' pri')}${b('At most $1 a day', () => step({ do: 'at-most', day: 1 }, 'At most $1 a day from now on'))}` : html`<a class="btn pri" href=${place[1]}>See what it did</a>`
   }
   const shown = place && !(w?.whiteboard && w.answer === 'yes') && w?.answer !== 'look' && it.kind !== 'odd'
-  return html`<div class="ibo" key=${it.key}><div class="ibf">${o.face}<div><b>${it.name}</b><p class="sm">${[aboutOf(it), it.at ? ago(it.at) : ''].filter(Boolean).join(', ')}</p></div></div>
+  // the field comes with a press where a button is an answer too, so that one question is one look
+  const wide = field && (field.send && !(w?.options?.length) || s.own === it.key || words || s.bare), about = [aboutOf(it), it.at ? ago(it.at) : ''].filter(Boolean).join(', ')
+  return html`<div class="ibo" key=${it.key} data-theme="light"><p class="ibf"><b>${it.name}</b>${about ? `, ${about}` : ''}</p>
 <h2>${it.text}</h2>${it.why ? html`<p class="sf">${it.why}</p>` : ''}${it.seenAt ? html`<p class="sm">As it was at ${when(it.seenAt)}, its computer doesn’t answer now.</p>` : ''}
 ${more ? html`<div class="ibv">${whole?.wrong ? html`<p role="alert">${whole.wrong}</p><button type="button" class="tx" onclick=${() => fetchWhole(cx, it, true)}>Try again</button>` : seen ? whole?.is ?? '' : html`<div class="sk" role="status" style="height:120px"><span class="vh">Loading</span></div>`}</div>` : ''}
-<div class="tg ibg">${acts}</div>${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
-${field ? html`<form onsubmit=${(e) => { e.preventDefault(); field.send?.() }}><label class="vh" for="ibw">${field.label}</label><div class="iby"><textarea id="ibw" rows="1" maxlength="1000" placeholder=${field.label} aria-describedby="ibe" value=${words} oninput=${(_e, t) => { s.words[it.key] = t.value; if (s.bare && t.value.trim()) s.bare = false; cx.draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && field.send) { e.preventDefault(); if (!busy && !e.repeat) field.send() } }}></textarea>${field.send ? html`<button type="submit" class="btn pri" ?disabled=${busy}>Send</button>` : ''}</div><p id="ibe" class="nwe" role="alert">${s.bare ? field.wrong : ''}</p></form>` : ''}
-${shown || id ? html`<p class="ibm">${shown ? html`<a class="tx" href=${place[1]}>${place[0]}</a>` : ''}${id ? html`<button type="button" class="tx" ?disabled=${busy} onclick=${async () => { cx.set({ sending: it.key }); const r = await did(async () => { await putOff(id, tomorrow()); return true }, 'It is back tomorrow at 8:00.', { undo: () => putOff(id, null) }); cx.state.sending = null; if (r) o.next(); else cx.draw() }}>Not now, ask me tomorrow</button>` : ''}</p>` : ''}</div>`
+<div class="tg ibg">${acts}${field && !wide && !w?.needsWhy ? html`<button type="button" class="btn" onclick=${() => { cx.set({ own: it.key }); cx.el.querySelector('#ibw')?.focus() }}>${field.label}</button>` : ''}</div>${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
+${wide ? html`<form onsubmit=${(e) => { e.preventDefault(); field.send?.() }}><label class="vh" for="ibw">${field.label}</label><div class="iby"><textarea id="ibw" rows="1" maxlength="1000" placeholder=${field.label} aria-describedby="ibe" value=${words} oninput=${(_e, t) => { s.words[it.key] = t.value; if (s.bare && t.value.trim()) s.bare = false; cx.draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && field.send) { e.preventDefault(); if (!busy && !e.repeat) field.send() } }}></textarea>${field.send ? html`<button type="submit" class="btn pri" ?disabled=${busy}>Send</button>` : ''}</div><p id="ibe" class="nwe" role="alert">${s.bare ? field.wrong : ''}</p></form>` : ''}</div>
+${shown || id ? html`<p class="ibm">${id ? html`<button type="button" class="btn" ?disabled=${busy} onclick=${async () => { cx.set({ sending: it.key }); const r = await did(async () => { await putOff(id, tomorrow()); return true }, 'It is back tomorrow at 8:00.', { undo: () => putOff(id, null) }); cx.state.sending = null; if (r) o.next(); else cx.draw() }}>Ask me tomorrow</button>` : ''}${shown ? html`<a class="btn" href=${place[1]}>${place[0]}</a>` : ''}</p>` : ''}`
 }

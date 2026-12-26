@@ -1,0 +1,13 @@
+/* Whom something is done with (who-pick.js) */
+.wh { position: relative; min-width: 0 }
+.whs { display: grid; align-items: end; min-height: 290px; padding: 24px 20px 20px; border-radius: 28px } .whs.low { min-height: 170px; padding: 16px 12px 12px; border-radius: 22px } .m .whs { min-height: 230px } .m .whs.low { min-height: 160px }
+.whf { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 10px 18px }
+.who1 { display: grid; justify-items: center; gap: 8px; min-width: 44px; min-height: 44px; max-width: 150px; padding: 0; border: 0; background: none; color: var(--sky-t); font: inherit } .who1 > b { max-width: 100%; font-size: 15px; font-weight: 650 } button.who1 { cursor: pointer } button.who1 > .cr { transition: transform .3s cubic-bezier(.3, 1.7, .5, 1) } button.who1:hover > .cr { transform: translateY(-6px) }
+.whp { display: grid; place-items: center; width: var(--w); height: var(--w); border: 2px dashed currentColor; border-radius: 50%; background: color-mix(in srgb, var(--sky-2) 60%, transparent) } .wha:hover .whp { border-style: solid }
+.whl { display: grid; gap: 8px; margin-top: 10px; padding: 10px; border-radius: 20px; background: var(--raised); box-shadow: 0 0 0 1px var(--edge), 0 20px 50px rgba(0, 0, 0, .35) } .whl > .fd { width: 100% } .whl p { padding: 10px }
+.whr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); max-height: 248px; overflow: auto; scrollbar-width: thin }
+.whr button { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 4px 10px; border: 0; border-radius: 14px; background: none; color: var(--t1); font: 600 15px system-ui, sans-serif; text-align: left; cursor: pointer } .whr button:hover { background: var(--press) } .whr button > .el { flex: 1 } .whr button > .cr, .whr button > svg { flex: none } .whr button > svg:last-child { color: var(--acc) }
+.whr [aria-pressed=true] { background: var(--acc-bg) }
+@media (min-width: 900px) { :root:not(.m) .whs:not(.low) + .whl { position: absolute; z-index: 5; right: 16px; top: 6px; width: 290px } :root:not(.m) .whs:not(.low) + .whl .whr { max-height: 214px; grid-template-columns: minmax(0, 1fr) } }
+.wh > .wha { gap: 6px }
+@media (prefers-reduced-motion: no-preference) { .whl { animation: whl .2s ease-out } } @keyframes whl { from { opacity: 0; translate: 0 -6px } }

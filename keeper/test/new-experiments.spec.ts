@@ -103,7 +103,7 @@ test('the house’s own answers are enough to draw both forms', async ({ page })
   await sees(page, 'Nothing yet. What comes out of an experiment is kept here.')
   await page.goto(`${house.base}/#/village`)
   await expect(p.getByRole('heading', { name: 'Do they share when there isn’t enough?' })).toBeVisible()
-  await expect(p.getByRole('button', { name: 'Alba', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(p.getByRole('button', { name: 'Take Alba out', exact: true })).toBeVisible()
   expect(wrong).toEqual([])
 })
 
