@@ -95,10 +95,12 @@ jobs:
           AZURE_SIGN_PROFILE: ${{ runner.os == 'Windows' && secrets.AZURE_SIGN_PROFILE || '' }}
           AZURE_SIGN_PUBLISHER: ${{ runner.os == 'Windows' && secrets.AZURE_SIGN_PUBLISHER || '' }}
       # Without a certificate the app still has a seal. A Mac calls an app with a broken one damaged, and then there is no
-      # Open Anyway. Looked at as a person gets it: from the .zip and the .dmg.
+      # Open Anyway. Looked at as a person gets it: from the .dmg, and from the
+      # .zip that a signed one updates itself from.
       - name: A Mac does not take it for damaged
         if: runner.os == 'macOS'
         run: |
+          shopt -s nullglob
           mkdir "$RUNNER_TEMP/got"
           for zip in dist/Evoflock-*.zip; do ditto -x -k "$zip" "$RUNNER_TEMP/got/$(basename "$zip" .zip)"; done
           for dmg in dist/Evoflock-*.dmg; do
@@ -106,7 +108,9 @@ jobs:
             ditto "$RUNNER_TEMP/dmg/Evoflock.app" "$RUNNER_TEMP/got/$(basename "$dmg")/Evoflock.app"
             hdiutil detach -quiet "$RUNNER_TEMP/dmg"
           done
-          for app in "$RUNNER_TEMP"/got/*/Evoflock.app; do
+          apps=("$RUNNER_TEMP"/got/*/Evoflock.app)
+          [ ${#apps[@]} -ge 2 ] || { echo "::error::there is not an app for each kind of Mac"; exit 1; }
+          for app in "${apps[@]}"; do
             echo "$app"
             codesign --verify --deep --strict --verbose=2 "$app"
             codesign --display --verbose=2 "$app" 2>&1 | grep -E 'Signature|Identifier|flags'

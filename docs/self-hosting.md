@@ -33,6 +33,24 @@ Written after the command, as in `curl -fsSL https://evoflock.com/install.sh | b
 | `--remove` | Takes Evoflock off this computer again, with everybody who lives there, after it asked you. Save a [backup](#a-backup-and-another-computer) before. Node, Podman and other packages stay |
 | `--version v0.3.0` | That version and not the newest |
 
+## The container image
+
+Each release from 0.11.0 on is also an image, `ghcr.io/gvart/evoflock`, for Intel/AMD and ARM, with the version (`0.11.0`) or `latest`
+as its tag. The command above makes the same one on your computer and looks after it, so take the image only if you want to run the
+container yourself, on a Linux server with Docker:
+
+```bash
+image=ghcr.io/gvart/evoflock:latest
+read -rsp 'A password for its page: ' password; echo
+hash=$(printf '%s' "$password" | docker run --rm -i --entrypoint node "$image" --input-type=module -e 'import { hashPassword } from "/opt/keeper/src/web.ts"; let p = ""; for await (const c of process.stdin) p += c; console.log(hashPassword(p))')
+docker run -d --name evoflock --privileged --restart unless-stopped --stop-timeout 60 --tmpfs /run -v evoflock-house:/house \
+  -p 8080:8080 -p 8443:8443 --add-host host.docker.internal:host-gateway -e AROUND_HOST=host.docker.internal \
+  -e TZ=Europe/Berlin -e "WEB_PASSWORD_HASH=$hash" "$image"
+```
+
+The first start takes some minutes, because the agents' own image is made there. Everybody who lives there is in the volume
+`evoflock-house`. To update it, `docker pull` the image, `docker rm -f evoflock`, and run the last command again with a password.
+
 ## With Docker or without
 
 Agents are kept apart from each other and from the computer in both cases. Each lives in a container of its own, which on the system

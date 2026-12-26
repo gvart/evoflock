@@ -61,7 +61,8 @@ stop() {
 trap stop TERM INT
 
 step bodies
-# built here, as nobody publishes it. A new version of its recipe makes a new one; one that is there is kept
+# built here, as nobody may publish it: it has programs in it that are not ours to pass on.
+# A new version of its recipe makes a new one; one that is there is kept
 recipe=$(cat $SRC/deploy/container/Containerfile $SRC/deploy/container/pi/* | sha256sum | cut -c1-16)
 if ! docker image inspect "localhost/creature:$recipe" >/dev/null 2>&1; then
   docker build ${BUILD_ARGS:-} --progress=plain -f $SRC/deploy/container/Containerfile -t "localhost/creature:$recipe" $SRC/deploy/container &
