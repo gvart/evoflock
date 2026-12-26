@@ -19,7 +19,7 @@
     "test:app": "node node_modules/electron/install.js && node --test test/app.it.ts test/browser.it.ts",
     "icons": "node scripts/icons.ts",
     "pack": "electron-builder --publish never",
-    "test:packed": "node --test test/packed.it.ts",
+    "test:packed": "node --test --test-force-exit test/packed.it.ts",
     "test:update": "node --test test/update.it.ts"
   },
   "engines": {
