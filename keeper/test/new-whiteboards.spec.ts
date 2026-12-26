@@ -243,3 +243,62 @@ test('Access has a column for whiteboards', async ({ page }) => {
   await send(page, 'PUT', '/access/grid', { to: { creature: 1 }, col: 'whiteboards', set: null })
   expect(wrong).toEqual([])
 })
+
+test('who is on it: bring someone, say what it may do, take it off; Access has the same', async ({ page }) => {
+  const wrong = await enter(house, page, '#/whiteboards')
+  const id = (await send(page, 'POST', '/whiteboards', { title: 'Lisbon plan', team: [1] })).whiteboard.id as number
+  await open(page, `#/whiteboards/${id}`)
+  await page.getByRole('button', { name: /On this whiteboard: Alba\. Change who/ }).click()
+  const box = page.getByRole('dialog', { name: 'Who is on this whiteboard' })
+  await expect(box).toContainText('Lisbon plan · made by you')
+  // who is on it without a level changes it, as before there were levels
+  await expect(box.getByRole('button', { name: 'Alba may edit. Change it.' })).toBeVisible()
+  // someone new may comment at first
+  await box.getByRole('button', { name: 'Bring Pip' }).click()
+  await expect(box.getByRole('button', { name: 'Pip may comment. Change it.' })).toBeVisible()
+  await expect(box.getByRole('list', { name: 'On this whiteboard' })).toContainText('Brought by you')
+  await expect(box.getByRole('button', { name: 'Bring Pip' })).toHaveCount(0)
+  // each level says what it holds
+  await box.getByRole('button', { name: 'Pip may comment. Change it.' }).click()
+  const menu = box.getByRole('group', { name: 'What Pip may do' })
+  await expect(menu.getByRole('button', { name: /^Comment/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(menu).toContainText('Also brings others, says what they may do, renames and closes it')
+  await menu.getByRole('button', { name: /^Look/ }).click()
+  await expect(box.getByRole('button', { name: 'Pip may look. Change it.' })).toBeVisible()
+  await sound(page)
+  await box.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByRole('button', { name: /On this whiteboard: Alba, Pip/ })).toBeVisible()
+  let now = (await send(page, 'GET', `/whiteboards/${id}`)).whiteboard
+  expect(now.members.map((m: { name: string; level: number }) => [m.name, m.level])).toEqual([['Alba', 2], ['Pip', 0]])
+  // Access keeps it: the square of Pip lists the whiteboards it is on, each with its level
+  await open(page, '#/access')
+  await page.getByRole('button', { name: /^Pip, Whiteboards:/ }).click()
+  const side = page.getByRole('region', { name: 'Pip, Whiteboards' })
+  await expect(side.getByRole('button', { name: /^It is on · \d+$/ })).toHaveAttribute('aria-pressed', 'true')
+  const level = side.getByLabel('What Pip may do on Lisbon plan')
+  await expect(level).toHaveValue('0')
+  await level.selectOption('3')
+  await expect(page.getByText('Pip may manage there.')).toBeVisible()
+  now = (await send(page, 'GET', `/whiteboards/${id}`)).whiteboard
+  expect(now.members.find((m: { name: string }) => m.name === 'Pip').level).toBe(3)
+  expect(JSON.stringify((await send(page, 'GET', '/access/grid')).wb)).toContain(`{"creature":3,"board":${id},"level":3}`)
+  // and puts it on another one from there, or takes it off
+  await side.getByRole('button', { name: /^All \d+$/ }).click()
+  await sound(page)
+  await side.getByLabel('What Pip may do on Lisbon plan').selectOption('off')
+  await expect(page.getByText('Pip is not on it any more.')).toBeVisible()
+  now = (await send(page, 'GET', `/whiteboards/${id}`)).whiteboard
+  expect(now.members.map((m: { name: string }) => m.name)).toEqual(['Alba'])
+  expect((await send(page, 'GET', '/access/grid')).wb.filter((x: { board: number }) => x.board === id)).toEqual([])
+  // when an agent brought someone, it stands under what changed, with a way back
+  const { w, me } = agents()
+  w.change(id, { add: [2], level: 2 }, me(1))
+  await open(page, `#/whiteboards/${id}`)
+  await page.getByRole('button', { name: /^\d+ changes?|Nothing new/ }).first().click()
+  const changes = page.getByRole('list', { name: 'What changed since you looked' })
+  await expect(changes).toContainText('Alba brought Moss, who may change it and comment')
+  await changes.getByRole('button', { name: 'Take off' }).click()
+  await expect(page.getByRole('button', { name: /On this whiteboard: Alba\. Change who/ })).toBeVisible()
+  w.close()
+  expect(wrong).toEqual([])
+})

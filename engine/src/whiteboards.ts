@@ -39,9 +39,10 @@ export function whiteboardTools(server: McpServer, boards: WhiteboardClient, sen
       "put: a new thing of a kind. note (text, color), text (text, size), shape (text, shape, color), line (an arrow: from and to are numbers of things, label), picture (file: a path in your home, caption), doc (a document: title, text in Markdown), section (a named area: title, w, h), table (title, cols, rows), app (title, file: a path in your home to one HTML page with its styles and scripts in it; it runs live on the whiteboard, closed in, so it reaches no network and no other file: a tool, a game, a chart, a prototype, anything a page can be. So that what your person makes in it is not lost, and you can read it, the page keeps its state on the whiteboard: it sends parent.postMessage({evoflock: 'save', state: anyJSON}, '*') whenever something changed, and asks once at its start with parent.postMessage({evoflock: 'load'}, '*'); the answer, and every change by another hand, comes as a message event whose data is {evoflock: 'state', state}, with state null when nothing was kept yet. look with thing shows you the kept state). Without x and y it finds a free place; in: the number of a section to put it into. Group what belongs together in sections, and join shapes with lines for a diagram. " +
       "change: another place or size (x, y, w, h) or other words for a thing; for a document, draft: true keeps the words before as an earlier draft; for an app, file again puts the page as it is now, and its earlier versions are kept; state: JSON text that becomes the kept state of an app, which the running app gets at once. remove: takes a thing away. " +
       "comment: on a thing, or as an answer in a thread; asks: true when it is a question only your person can answer. What you write there wakes nobody; your person's comments to you wake you. " +
-      "ready: tells your person that a section is finished and waits for their look. new: a whiteboard with others (title, about, team: their numbers).",
+      "ready: tells your person that a section is finished and waits for their look. new: a whiteboard with others (title, about, team: their numbers); you manage the ones you make. " +
+      "On each whiteboard you may look, comment, edit or manage; list and look say which. If you manage one: bring puts another one you know on it (who: its number, as: look, comment, edit or manage; comment when left out), level changes what one on it may do (who, as), off takes one off it (who). leave takes yourself off one. Your person sees all of this, can undo it, and may have to say yes first.",
     inputSchema: {
-      do: z.enum(["list", "look", "new", "put", "change", "remove", "comment", "ready"]),
+      do: z.enum(["list", "look", "new", "put", "change", "remove", "comment", "ready", "bring", "level", "off", "leave"]),
       board: z.number().int().optional().describe("its number; without it, your own"),
       thing: z.number().int().optional().describe("the number of a thing on it"),
       kind: z.enum(KINDS).optional().describe("for put"),
@@ -49,6 +50,8 @@ export function whiteboardTools(server: McpServer, boards: WhiteboardClient, sen
       title: z.string().max(80).optional(),
       about: z.string().max(500).optional().describe("for new"),
       team: z.array(z.number().int()).max(40).optional().describe("for new"),
+      who: z.number().int().optional().describe("for bring, level and off: the number of the other one"),
+      as: z.enum(["look", "comment", "edit", "manage"]).optional().describe("for bring and level: what it may do there"),
       color: z.enum(["yellow", "pink", "green", "blue", "orange", "violet", "grey"]).optional(),
       shape: z.enum(["box", "pill", "diamond", "oval"]).optional(),
       size: z.enum(["small", "normal", "large", "title"]).optional().describe("of a text"),

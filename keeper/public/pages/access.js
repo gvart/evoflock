@@ -51,6 +51,8 @@ function rowsOf(d, roles) {
       from: (col) => { const f = r.cells[col].from; return f === 'own' ? null : groupName(f === 'start' ? 'everyone' : f) } }
   })
 }
+/** What one may do on a single whiteboard: each holds the ones before it. */
+const ON_ONE = ['Look', 'Comment', 'Edit', 'Manage']
 const valueOf = (cell) => cell.level ?? cell.all
 const wordOf = (v, d) => WORD[v] ?? d.levels.find((l) => l.id === v)?.name ?? 'Its own'
 
@@ -99,6 +101,20 @@ ${own ? html`<div class="acu" role="group" aria-label=${`The level ${own.name}`}
 ${v !== 'no' ? html`<label class="acov"><span>Over whom</span><select onchange=${(_e, i) => save({ level: v, ...(i.value === 'all' ? {} : { over: i.value === 'made' ? 'made' : { group: i.value.slice(2) } }) }, 'Saved.')}><option value="all" ?selected=${over === 'all'}>All others</option><option value="made" ?selected=${over === 'made'}>Only the ones it made itself</option>${groups.map((g) => html`<option key=${g.id} value=${`g:${g.id}`} ?selected=${over?.group === g.id}>Only the group ${g.name}</option>`)}</select></label>` : ''}
 ${parts.end === 'yes' ? html`<p class="acwn" role="note">${pic(PICS.no, 20)}<span>${row.name} can end a life without asking you${over === 'all' ? ', also of an agent you made' : ''}.</span></p>` : ''}
 <p class="sm">${row.alone ? `${row.name} lives on its own, so it cannot look after others.` : 'No agent can give more than it has itself. An ended life is kept, so a new agent can be born from it.'}</p>${row.group || row.alone ? '' : row.helper ? html`<p class="sm">It is also the helper <a href=${cx.href('access', { sub: ['helpers', row.helper.id] })}>${row.helper.name}</a>. Where the two differ, the stricter holds.</p>` : row.c.host ? '' : html`<a class="btn" href=${cx.href('access', { sub: ['helpers', 'new', row.c.id] })}>Make ${row.name} a helper with a task</a>`}${foot}</section>`
+  }
+  if (col.id === 'whiteboards' && row.c) {
+    // one agent: the whiteboards it is on, each with what it may do there. The same as "Who is on it" on a whiteboard
+    const me = Number(row.c.id), all = d.things.whiteboards.filter((t) => !t.own), on = all.filter((t) => t.on.includes(me)), q = (cx.state.q ?? '').trim().toLowerCase()
+    const levelAt = (t) => (d.wb ?? []).find((w) => w.creature === me && String(w.board) === t.id)?.level ?? (t.maker === me ? 3 : 2)
+    const shown = q ? all.filter((t) => (t.name || 'No name').toLowerCase().includes(q)) : cx.state.all ? all : on
+    const move = async (t, to) => { const there = t.on.includes(me), body = to === 'off' ? { remove: [me] } : there ? { levels: { [me]: Number(to) } } : { add: [me], level: Number(to) }; if (await did(() => patch(`/whiteboards/${t.id}`, body), to === 'off' ? `${row.name} is not on it any more.` : `${row.name} may ${ON_ONE[Number(to)].toLowerCase()} there.`)) await cx.reload() }
+    const say = { yes: `${row.name} does what its level lets it on every whiteboard it is on.`, ask: `${row.name} asks you before it changes a whiteboard or brings someone. Looking goes on.`, no: `${row.name} may not open any whiteboard.` }[v]
+    return html`<section class="acp" aria-label=${`${row.name}, ${col.name}`}><div><h2 class="h2">${row.name} · ${col.name}</h2><p class="acs">${say}</p><p class="sm">${why}</p></div>
+<div class="act3" role="group" aria-label="For every whiteboard">${TRI.map((k) => html`<button type="button" class=${`s-${k}${v === k ? ' on' : ''}`} key=${k} aria-pressed=${String(v === k)} onclick=${() => save({ all: k, items: cell.items ?? {} }, 'Saved.')}>${pic(PICS[k])}${k === 'ask' ? 'Ask first' : WORD[k]}</button>`)}</div>
+${all.length ? html`${all.length > 6 ? html`<label class="acd">${pic(PICS.find, 18)}<span class="vh">Find among ${all.length} whiteboards</span><input type="search" autocomplete="off" placeholder=${`Find among ${all.length} whiteboards`} value=${cx.state.q ?? ''} oninput=${(_e, i) => cx.set({ q: i.value })}></label>` : ''}
+<div class="ack" role="group" aria-label="Which to show"><button type="button" aria-pressed=${String(!q && !cx.state.all)} onclick=${() => cx.set({ all: false, q: '' })}>It is on · ${on.length}</button><button type="button" aria-pressed=${String(!q && !!cx.state.all)} onclick=${() => cx.set({ all: true, q: '' })}>All ${all.length}</button></div>
+${shown.length ? html`<ul class="aco acwl" aria-label=${q ? 'Found' : cx.state.all ? 'All whiteboards' : 'The whiteboards it is on'}>${shown.map((t) => { const there = t.on.includes(me); return html`<li key=${t.id}><a class="acwb" href=${cx.href('whiteboards', { sub: [t.id] })}><b>${t.name || 'No name'}</b><small>${there ? (t.maker === me ? 'Made it' : 'On it') : 'Not on it'}</small></a><label class="vh" for=${`acw${t.id}`}>What ${row.name} may do on ${t.name || 'it'}</label><select id=${`acw${t.id}`} class="acsl" onchange=${(_e, i) => move(t, i.value)}>${there ? '' : html`<option value="" selected disabled>Not on it</option>`}${ON_ONE.map((n, i) => html`<option key=${n} value=${i} ?selected=${there && levelAt(t) === i}>${n}</option>`)}${there ? html`<option value="off">Take off</option>` : ''}</select></li>` })}</ul>` : html`<p class="ace" role="status">${q ? 'Nothing found.' : `${row.name} is on no whiteboard yet. Choose “All” to put it on one.`}</p>`}` : html`<p class="ace">There is no whiteboard yet.</p>`}
+<p class="sm">The same as “Who is on it” on each whiteboard. No agent can give more than it has.</p>${foot}</section>`
   }
   const things = d.things[col.id], items = cell.items ?? {}, apart = things.filter((t) => items[t.id] && items[t.id] !== v), q = (cx.state.q ?? '').trim().toLowerCase()
   const shown = q ? things.filter((t) => (t.name || 'No name').toLowerCase().includes(q)) : cx.state.all ? things : apart

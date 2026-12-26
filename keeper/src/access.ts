@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { ACTIONS, COLS, decide, isAct, isThing, rulesAbout, rulesOfCell, type Cell, type Col, type Decision, type Effect, type Rule, type Sourced, type Tri } from './access-rules.ts'
+import { ACTIONS, COLS, decide, isAct, isThing, isWbLevel, rulesAbout, rulesOfCell, rulesOfLevel, type Cell, type Col, type Decision, type Effect, type Rule, type Sourced, type Tri, type WbLevel } from './access-rules.ts'
 import { Refused } from './minds.ts'
 import { PRESETS, TOOLS, type Mode, type Tool } from './roles.ts'
 
@@ -28,19 +28,23 @@ type Cells = Partial<Record<Col, Cell>> & { agents?: Level; over?: Over }
 /** One row of the grid: what the person set for everyone, for a group or for one agent. What is not set follows the row above:
  *  an agent follows its groups, a group and an agent in no group follow everyone. */
 type GridRow = { to: To; cells: Cells }
-type Kept = { v: 1; policies: Policy[]; given: Given[]; asks: AccessAsk[]; grid?: GridRow[]; levels?: OwnLevel[]; made?: Made[] }
+/** What one may do on one whiteboard: look, comment, edit or manage. Whoever is on one without this is as before there were levels. */
+export type OnBoard = { creature: number; life: number; board: number; level: WbLevel }
+type Kept = { v: 1; policies: Policy[]; given: Given[]; asks: AccessAsk[]; grid?: GridRow[]; levels?: OwnLevel[]; made?: Made[]; wb?: OnBoard[] }
 export type SquareView = { /** set in this row itself */ own: boolean; /** whose setting counts: this row (`own`), a group by its id, `everyone`, or `start` when nobody set anything */ from: string; all?: Tri; items?: Record<string, Tri>; level?: Level; over?: Over; /** the rules it comes to */ rules: Rule[] }
-export type GridView = { rows: { to: { creature: number } | { group: string }; alone?: true; cells: Record<Col | 'agents', SquareView> }[]; groups: GroupView[]; /** policies written as text that count as well */ policies: number; /** the person's own levels */ levels: OwnLevel[] }
+export type GridView = { rows: { to: { creature: number } | { group: string }; alone?: true; cells: Record<Col | 'agents', SquareView> }[]; groups: GroupView[]; /** policies written as text that count as well */ policies: number; /** the person's own levels */ levels: OwnLevel[]; /** the levels on single whiteboards, of those who live now */ wb: { creature: number; board: number; level: WbLevel }[] }
 export type GroupView = { id: string; name: string; members: number[] }
 export type PolicyView = Policy & { /** it comes with the app and cannot be changed; a copy can */ builtin: boolean; given: { creatures: number[]; groups: string[] } }
 export type AccessView = { policies: PolicyView[]; groups: GroupView[]; agents: { creature: number; policies: { id: string; name: string; group?: string }[] }[]; actions: typeof ACTIONS }
 /** What the board is told about one agent: the rules that speak of boards and rooms, and what the person said yes to today. */
-export type AccessOf = { rules: Sourced[]; yes: { act: string; thing: string }[] }
+export type AccessOf = { rules: Sourced[]; yes: { act: string; thing: string }[]; /** its level on each whiteboard that has one, by the whiteboard's number */ levels?: Record<string, WbLevel> }
 export type AccessAnswer = { grid?: GridView; view?: AccessView; id?: string; decision?: Decision & { /** a yes of the person holds for a day */ yes?: true }; of?: AccessOf; ask?: AccessAsk
+  /** for one whiteboard: each one's level there, when it has one, and whether changing it is allowed, asks first or is never done */ on?: { creature: number; level: WbLevel | null; write: Effect | 'none' }[]
   /** every rule that counts for one, a yes of the person that holds, and what each who lives here is called in a rule: the page shows what they come to */ all?: { rules: Sourced[]; yes: { act: string; thing: string }[]; names: Record<number, string[]> } }
 export type AccessCommand = { do: 'access-list' } | { do: 'access-grid' } | { do: 'access-grid-set'; to: unknown; col: unknown; set: unknown } | { do: 'access-level-set'; id?: string; set: unknown } | { do: 'access-level-remove'; id: string } | { do: 'access-policy-add'; set: unknown } | { do: 'access-policy-change'; id: string; set: unknown } | { do: 'access-policy-remove'; id: string }
   | { do: 'access-give'; policy: string; to: unknown; give: unknown } | { do: 'access-check'; creature: number; act: unknown; thing: unknown } | { do: 'access-rules'; creature: number }
   /** from the board, about one that it knows by its token */ | { do: 'access-of'; creature: number } | { do: 'access-ask'; creature: number; act: unknown; thing: unknown; named: unknown }
+  /** a level on one whiteboard; null: none any more. The whiteboards say who may give what */ | { do: 'access-wb-set'; creature: number; board: unknown; level: unknown } | { do: 'access-wb-on'; board: unknown; creatures: unknown }
 /** What this file needs of the house. */
 export type AccessHost = {
   now(): number
@@ -88,7 +92,7 @@ function scoped(rules: Rule[], over: Over | undefined, by: number): Rule[] {
   return rules.flatMap((r) => { const house = r.do.filter((d) => FOR_HOUSE.includes(d)), rest = r.do.filter((d) => !FOR_HOUSE.includes(d)); return [...(house.length ? [{ ...r, do: house }] : []), ...(rest.length ? [{ ...r, do: rest, on }] : [])] })
 }
 const START: Kept = { v: 1, policies: [], given: [], asks: [] }
-const MAX_APART = 500
+const MAX_APART = 500, MAX_ON = 5000
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const only = (o: Record<string, unknown>, keys: string[]) => { const x = Object.keys(o).filter((k) => !keys.includes(k)); if (x.length) throw new Refused(400, `unexpected fields: ${x.join(', ')}`) }
@@ -165,10 +169,12 @@ export function makeAccess(file: string, h: AccessHost) {
     for (const c of counts(creature, 'agents', k, gs)) { const l = levelRules(c.cells.agents!, k, c.cells.over, creature); if (l) l.rules.forEach((r, i) => out.push({ ...r, policy: l.p.id, n: i + 1, ...named(c.from), name: l.p.name })) }
     return out
   }
+  const onBoards = (creature: number, k = read()): OnBoard[] => { const l = h.life(creature)?.life; return l === undefined ? [] : (k.wb ?? []).filter((w) => w.creature === creature && w.life === l) }
+  const boardOf = (v: unknown): number => { if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) throw new Refused(400, 'say which whiteboard, by its number'); return v }
   function rulesOf(creature: number, k = read(), gs = groups()): Sourced[] {
     const l = h.life(creature), all = policies(k)
     const from = (g: Given): { group?: string } | null => ('group' in g.to ? (g.to.group === EVERYONE || gs.some((x) => x.id === (g.to as { group: string }).group && x.members.includes(creature)) ? { group: g.to.group } : null) : l && g.to.creature === creature && g.to.life === l.life ? {} : null)
-    return [...gridRules(creature, k, gs), ...k.given.flatMap((g) => {
+    return [...gridRules(creature, k, gs), ...onBoards(creature, k).flatMap((w) => rulesOfLevel(w.board, w.level).map((r, i) => ({ ...r, policy: 'whiteboard', name: 'What it may do on this whiteboard', n: i + 1 }))), ...k.given.flatMap((g) => {
       const p = all.find((x) => x.id === g.policy), f = p && from(g)
       return f ? p.rules.map((r, i) => ({ ...r, policy: p.id, name: p.name, n: i + 1, ...f })) : []
     })]
@@ -251,7 +257,7 @@ export function makeAccess(file: string, h: AccessHost) {
     const forGroup = (id: string) => Object.fromEntries(cols.map((col) => { const r = rowOf(k, { group: id }), all = rowOf(k, { group: EVERYONE }); return [col, r && r.cells[col] !== undefined ? square([{ from: 'own', cells: r.cells }], col, true) : square([all && all.cells[col] !== undefined ? { from: EVERYONE, cells: all.cells } : { from: 'start', cells: FIRST }], col, false)] })) as GridView['rows'][number]['cells']
     return {
       rows: [...gs.map((g) => ({ to: { group: g.id }, cells: forGroup(g.id) })), ...h.ids().flatMap((id) => { const l = h.life(id); return l ? [{ to: { creature: id }, ...(l.alone ? { alone: true as const } : {}), cells: Object.fromEntries(cols.map((col) => { const cs = counts(id, col, k, gs); return [col, square(cs, col, cs[0]!.from === 'own')] })) as GridView['rows'][number]['cells'] }] : [] })],
-      levels: k.levels ?? [], groups: gs, policies: k.given.filter((g) => ('group' in g.to ? gs.some((x) => x.id === (g.to as { group: string }).group) : lives(g.to))).length,
+      levels: k.levels ?? [], wb: (k.wb ?? []).filter((w) => h.life(w.creature)?.life === w.life).map(({ creature, board, level }) => ({ creature, board, level })), groups: gs, policies: k.given.filter((g) => ('group' in g.to ? gs.some((x) => x.id === (g.to as { group: string }).group) : lives(g.to))).length,
     }
   }
   function checkOver(v: unknown, gs: GroupView[]): Over {
@@ -346,7 +352,7 @@ export function makeAccess(file: string, h: AccessHost) {
         case 'access-of': {
           const id = c.creature as number
           sweep()
-          return { of: { rules: rulesOf(id).filter((r) => rulesAbout([r], 'board').length || rulesAbout([r], 'chat').length), yes: yesOf(id).map((a) => ({ act: a.act, thing: a.thing })) } }
+          return { of: { rules: rulesOf(id).filter((r) => rulesAbout([r], 'board').length || rulesAbout([r], 'chat').length || rulesAbout([r], 'whiteboard').length), yes: yesOf(id).map((a) => ({ act: a.act, thing: a.thing })), levels: Object.fromEntries(onBoards(id).map((w) => [String(w.board), w.level])) } }
         }
         case 'access-ask': {
           const id = c.creature as number, l = h.life(id), a = act(c.act), t = thing(c.thing)
@@ -360,6 +366,19 @@ export function makeAccess(file: string, h: AccessHost) {
           const ask: AccessAsk = { id: newId('g', 6), creature: id, life: l.life, act: a, thing: t, named: line(c.named, 'its name', 200, true), at: h.now(), state: 'waiting', answeredAt: null, say: null }
           save({ ...k, asks: [...k.asks, ask] }, true)
           return { ask }
+        }
+        case 'access-wb-set': {
+          const id = c.creature as number, l = h.life(id), board = boardOf(c.board)
+          if (!l) throw new Refused(409, 'nobody lives there')
+          if (c.level !== null && !isWbLevel(c.level)) throw new Refused(400, 'the level is 0 (look), 1 (comment), 2 (edit), 3 (manage) or null')
+          const k = read(), rest = (k.wb ?? []).filter((w) => h.life(w.creature)?.life === w.life && !(w.creature === id && w.board === board))
+          save({ ...k, wb: c.level === null ? rest : [...rest, { creature: id, life: l.life, board, level: c.level }].slice(-MAX_ON) }, true)
+          return {}
+        }
+        case 'access-wb-on': {
+          const board = boardOf(c.board), k = read()
+          if (!Array.isArray(c.creatures) || c.creatures.length > 500) throw new Refused(400, 'say who, by their numbers')
+          return { on: c.creatures.filter((id): id is number => typeof id === 'number' && !!h.life(id)).map((id) => ({ creature: id, level: onBoards(id, k).find((w) => w.board === board)?.level ?? null, write: may(id, 'whiteboard:write', [`whiteboard:${board}`])!.effect })) }
         }
         default: throw new Refused(400, 'unknown command')
       }

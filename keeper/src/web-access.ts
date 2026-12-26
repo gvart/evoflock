@@ -69,8 +69,8 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
       if (!r.ok || !r.access?.grid) { failed(res, r); return true }
       const g = r.access.grid
       json(res, 200, {
-        rows: g.rows.map((x) => ('creature' in x.to ? { ...x, creature: named(x.to.creature) } : x)), groups: g.groups.map((x) => ({ id: x.id, name: x.name, members: x.members.map(named) })), policies: g.policies, levels: g.levels,
-        things: { boards: boards().map(({ id, name }) => ({ id: String(id), name })), talk: rooms().map(({ id, name }) => ({ id: String(id), name })), whiteboards: (house.whiteboards?.() ?? []).map(({ id, name }) => ({ id: String(id), name })), connections: (await connections()).map(({ id, name }) => ({ id, name })) },
+        rows: g.rows.map((x) => ('creature' in x.to ? { ...x, creature: named(x.to.creature) } : x)), groups: g.groups.map((x) => ({ id: x.id, name: x.name, members: x.members.map(named) })), policies: g.policies, levels: g.levels, wb: g.wb,
+        things: { boards: boards().map(({ id, name }) => ({ id: String(id), name })), talk: rooms().map(({ id, name }) => ({ id: String(id), name })), whiteboards: (house.whiteboards?.() ?? []).map(({ id, name, on, maker, own }) => ({ id: String(id), name, on, maker: maker ?? null, own: own === true })), connections: (await connections()).map(({ id, name }) => ({ id, name })) },
       })
       return true
     }

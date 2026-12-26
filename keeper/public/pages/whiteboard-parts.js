@@ -72,15 +72,29 @@ export async function askChanges(cx, board, item, name, done) {
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button><button type="button" class="btn pri" ?disabled=${busy || !text.trim()} onclick=${async () => { busy = true; draw(); try { await post(`/whiteboards/${board}/items/${item.id}/answer`, { ok: false, text }); await done(); say(`${name} was told what should change.`); close(true) } catch (err) { fail(err); busy = false; draw() } }}>Ask for it</button></div>` })
 }
 
-/** Who is on a whiteboard: put agents on it, or take them off. */
+/** What one may do on a whiteboard: each level holds the ones before it. Access keeps them; this only shows and sets them. */
+export const LEVELS = [['Look', 'Sees everything, changes nothing'], ['Comment', 'Also comments and asks questions'], ['Edit', 'Also adds, changes and removes things'], ['Manage', 'Also brings others, says what they may do, renames and closes it']]
+const DOWN = 'M6 9l6 6 6-6', TICK = 'M5 12.500l4.500 4.500L19 7.500', PLUS = 'M12 5v14M5 12h14', LOCK = 'M7.500 10.500h9A2.500 2.500 0 0 1 19 13v5a2.500 2.500 0 0 1-2.500 2.500h-9A2.500 2.500 0 0 1 5 18v-5a2.500 2.500 0 0 1 2.500-2.500zM8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500'
+const pic = (d, size = 16) => html`<svg class="ic" width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}/></svg>`
+
+/** Who is on a whiteboard and what each may do there: bring someone, choose a level, take one off. Every press is kept at once. */
 export async function people(cx, b, done) {
   let agents = []
   try { agents = (await get('/whiteboards')).agents } catch (err) { return fail(err) }
-  const on = new Set(b.members.map((m) => m.creature)), was = new Set(on)
-  let busy = false
-  await dialog({ label: 'Who is on this whiteboard', view: (close, draw) => html`<h2 class="dlh">Who is on this whiteboard</h2><p class="dlt">Those on it see everything here, can put things on it and comment. You are on every whiteboard.</p>
-<ul class="wbwho">${agents.map((a) => html`<li key=${a.id}><label>${creature(byId(a.id) ?? { id: a.id }, 32)}<span>${a.name ?? `Agent ${a.id}`}</span><input type="checkbox" ?checked=${on.has(a.id)} onchange=${(_e, c) => { if (c.checked) on.add(a.id); else on.delete(a.id); draw() }}></label></li>`)}${agents.length ? '' : html`<li class="sm">Nobody lives here yet who could be on it.</li>`}</ul>
-<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button><button type="button" class="btn pri" ?disabled=${busy} onclick=${async () => { busy = true; draw(); try { await patch(`/whiteboards/${b.id}`, { add: [...on].filter((i) => !was.has(i)), remove: [...was].filter((i) => !on.has(i)) }); await done(); close(true) } catch (err) { fail(err); busy = false; draw() } }}>Keep</button></div>` })
+  let cur = b, open = null, busy = false, changed = false
+  await dialog({ label: 'Who is on this whiteboard', view: (close, draw) => {
+    const send = async (body, said) => { if (busy) return; busy = true; draw(); try { cur = (await patch(`/whiteboards/${cur.id}`, body)).whiteboard; open = null; changed = true; if (said) say(said) } catch (err) { fail(err) } busy = false; draw() }
+    const nameOfAgent = (id) => nameOf(byId(id)) || agents.find((a) => a.id === id)?.name || `Agent ${id}`
+    const more = agents.filter((a) => !cur.members.some((m) => m.creature === a.id))
+    const sub = (m) => (cur.maker.creature === m.creature ? 'Made it' : m.by ? `Brought by ${m.by.creature === null ? 'you' : m.by.creature === m.creature ? 'itself' : m.by.name ?? 'another agent'}` : '')
+    return html`<h2 class="dlh">Who is on this whiteboard</h2><p class="dlt">${cur.title} · made by ${cur.maker.creature === null ? 'you' : cur.maker.name ?? 'an agent'} · you see and change every whiteboard.</p>
+<p class="lab wbdl" id="wbbr">Bring someone</p>${more.length ? html`<div class="wbbr" role="group" aria-labelledby="wbbr">${more.map((a) => html`<button type="button" class="wbadd" key=${a.id} ?disabled=${busy} aria-label=${`Bring ${a.name ?? `Agent ${a.id}`}`} onclick=${() => send({ add: [a.id], level: 1 }, `${a.name ?? `Agent ${a.id}`} is on it and may comment.`)}>${creature(byId(a.id) ?? { id: a.id }, 28)}<span>${a.name ?? `Agent ${a.id}`}</span>${pic(PLUS)}</button>`)}</div><p class="sm">Someone new may comment at first. Change it below.</p>` : html`<p class="sm">${agents.length ? 'Everyone who could be on it is.' : 'Nobody lives here yet who could be on it.'}</p>`}
+<ul class="wbpl" aria-label="On this whiteboard">${cur.members.map((m) => { const lv = m.level ?? 2, name = nameOfAgent(m.creature); return html`<li key=${m.creature}><div class="wbpr">${creature(byId(m.creature) ?? { id: m.creature }, 36)}<span class="wbpn"><b>${name}</b><small>${sub(m)}</small>${m.never ? html`<small class="wbcap">${pic(LOCK, 14)}Access closes whiteboards to it</small>` : m.asks ? html`<small class="wbcap">${pic(LOCK, 14)}Asks you before it changes anything</small>` : ''}</span>
+<button type="button" class="wblv" aria-expanded=${String(open === m.creature)} aria-label=${`${name} may ${LEVELS[lv][0].toLowerCase()}. Change it.`} onclick=${() => { open = open === m.creature ? null : m.creature; draw() }}>${LEVELS[lv][0]}${pic(DOWN)}</button></div>
+${open === m.creature ? html`<div class="wbmn" role="group" aria-label=${`What ${name} may do`}>${LEVELS.map(([n, about], i) => html`<button type="button" class=${`wbop${i === lv ? ' on' : ''}`} key=${n} aria-pressed=${String(i === lv)} ?disabled=${busy} onclick=${() => (i === lv ? (open = null, draw()) : send({ levels: { [m.creature]: i } }, `${name} may ${n.toLowerCase()} now.`))}><span><b>${n}</b><small>${about}</small></span>${i === lv ? pic(TICK, 18) : ''}</button>`)}
+<button type="button" class="wbop off" ?disabled=${busy} onclick=${() => send({ remove: [m.creature] }, `${name} is not on it any more.`)}><span><b>Take off this whiteboard</b></span></button></div>` : ''}</li>` })}${cur.members.length ? '' : html`<li class="sm">Only you so far.</li>`}</ul>
+<div class="dlb wbpf"><p class="sm">Nobody can give more than they have. <a href=${cx.href('access')} onclick=${() => close(null)}>Access</a> sets the most each agent may do anywhere.</p><button type="button" class="btn pri" data-safe onclick=${() => close(null)}>Done</button></div>` } })
+  if (changed) await done()
 }
 
 /** How it was earlier: choose a time to look at. */
@@ -105,11 +119,11 @@ export async function share(cx, b, item) {
     return html`<h2 class="dlh">Share in Talk</h2>${rooms.length ? html`<label class="lab wbdl" for="wbsr">Where</label><select id="wbsr" class="fd wbdf" onchange=${(_e, s) => { room = Number(s.value); draw() }}>${rooms.map((x) => html`<option value=${x.id} ?selected=${x.id === room}>${name(x)}</option>`)}</select>
 ${item ? html`<fieldset class="wbfs"><legend class="lab">What</legend><label><input type="radio" name="wbwhat" ?checked=${whole} onchange=${() => { whole = true; draw() }}>The whole whiteboard</label><label><input type="radio" name="wbwhat" ?checked=${!whole} onchange=${() => { whole = false; draw() }}>Only “${label}”</label></fieldset>` : ''}
 <label class="lab wbdl" for="wbsx">Your words with it</label><input id="wbsx" class="fd wbdf" maxlength="500" value=${text} oninput=${(_e, t) => { text = t.value }}>
-${b.own !== null ? html`<p class="sm">This one is ${nameOf(byId(b.own)) || 'an agent'}’s own: others in the room see the card, but cannot open it.</p>` : missing.length ? html`<p class="sm">${missing.map((m) => nameOf(byId(m.creature)) || `Creature ${m.creature}`).join(', ')} ${missing.length === 1 ? 'is' : 'are'} put on the whiteboard too, so that everyone in the room can open it.</p>` : ''}` : html`<p class="dlt">There is no room in Talk yet to share it in.</p>`}
+${b.own !== null ? html`<p class="sm">This one is ${nameOf(byId(b.own)) || 'an agent'}’s own: others in the room see the card, but cannot open it.</p>` : missing.length ? html`<p class="sm">${missing.map((m) => nameOf(byId(m.creature)) || `Creature ${m.creature}`).join(', ')} ${missing.length === 1 ? 'is' : 'are'} put on the whiteboard too, to look. Who is on it says who may do more.</p>` : ''}` : html`<p class="dlt">There is no room in Talk yet to share it in.</p>`}
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button><button type="button" class="btn pri" ?disabled=${busy || room === null} onclick=${async () => {
       busy = true; draw()
       try {
-        if (missing.length) await patch(`/whiteboards/${b.id}`, { add: missing.map((m) => m.creature) })
+        if (missing.length) await patch(`/whiteboards/${b.id}`, { add: missing.map((m) => m.creature), level: 0 })
         const card = whole ? `[whiteboard ${b.id}: ${b.title.replace(/[\]\n]/g, ' ')}]` : `[whiteboard ${b.id}/${item.id}: ${label}]`
         await post(`/chat/rooms/${room}/messages`, { text: `${text.trim() ? `${text.trim()}\n` : ''}${card}` })
         say(`Shared in ${name(r)}.`); close(true)
