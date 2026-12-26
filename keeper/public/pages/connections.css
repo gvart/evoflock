@@ -13,7 +13,7 @@
 /* choosing, filling in, one of them */
 .cnp { display: flex; flex-direction: column; gap: 18px; padding: 20px var(--side) 64px }
 .cnh { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px } .cnh h1 { font-size: 30px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15; overflow-wrap: anywhere } .cnh > h1, .cnh > div { flex: 1; min-width: min(220px, 60%) } .cnh > .fd { width: 260px }
-.cnb { flex: none; width: 44px; padding: 0 } .cnr .cnb, .cnh > button.cnb { border-color: transparent }
+.cnb { flex: none; width: 44px; padding: 0 } .cnr .cnb, .cnh > button.cnb { background: none }
 .cng { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; margin-top: 10px }
 .cnk { display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 76px; padding: 14px 16px; border-radius: 18px; background: var(--surface); color: var(--t1) } .cnk:hover { background: var(--raised); color: var(--t1) } .cnk > span:last-child { min-width: 0 } .cnk b, .cnk .sm { display: block } .cnk b { font-weight: 600 } .cnk .sm { color: var(--t2) }
 .cno { border: 2px dashed var(--edge); background: none }

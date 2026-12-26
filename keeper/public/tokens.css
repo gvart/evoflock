@@ -26,7 +26,7 @@
   --danger: #FF6E6E;
   --violet: #C4A8FF;
   --acc-past: #4E8CA8;
-  --liquid: #1D5F78;
+  --liquid: #2A313B;
   --react: #1D3A48;
   --acc-bg: #12394A;
   --scan-body: #0A2A3A;
@@ -49,6 +49,18 @@
   --danger-line: #5B2F32;
   --danger-t: #E9C9C9;
   --warn-bg: #2A2112;
+  /* buttons: what you press is ivory at night and ink by day; blue only says that something is on */
+  --key: #F5F2EA;
+  --key-hi: #FFFFFF;
+  --key-t: #0C0F14;
+  --key-sh: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 30px -8px rgba(245, 242, 234, .28);
+  --key-sh-hi: 0 1px 2px rgba(0, 0, 0, .4), 0 14px 40px -6px rgba(245, 242, 234, .5);
+  --tone: rgba(245, 242, 234, .1);
+  --tone-hi: rgba(245, 242, 234, .17);
+  --stop: rgba(255, 110, 110, .15);
+  --stop-t: #FF9C9C;
+  --stop-hi: #FF7F7F;
+  --stop-hi-t: #1D0808;
   /* what an hour of its day is for */
   --day-sleep: #8B98E0;
   --day-rest: #8FD9C4;
@@ -83,7 +95,7 @@
   --danger: #B3261E;
   --violet: #6B46C1;
   --acc-past: #5B94AE;
-  --liquid: #BFE0EF;
+  --liquid: #DEDBD1;
   --react: #D3E8F1;
   --acc-bg: #C4E0EB;
   --scan-body: #DDEEF5;
@@ -106,6 +118,17 @@
   --danger-line: #D9A29D;
   --danger-t: #6B2A26;
   --warn-bg: #FBF0DC;
+  --key: #14181C;
+  --key-hi: #2B323A;
+  --key-t: #FFFFFF;
+  --key-sh: 0 8px 20px -8px rgba(12, 15, 20, .45);
+  --key-sh-hi: 0 12px 26px -8px rgba(12, 15, 20, .55);
+  --tone: rgba(20, 24, 28, .08);
+  --tone-hi: rgba(20, 24, 28, .14);
+  --stop: rgba(179, 38, 30, .1);
+  --stop-t: #A3211A;
+  --stop-hi: #B3261E;
+  --stop-hi-t: #FFFFFF;
   --day-sleep: #5C69B8;
   --day-rest: #2F8A74;
   --day-work: #1C7FA8;

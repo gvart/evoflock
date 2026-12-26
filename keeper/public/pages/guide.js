@@ -29,7 +29,7 @@ export default {
     const says = html`<p role="status" class=${`gsy ${phone && !did ? 'todo' : ''}`}>${phone && !did ? c.todo : c.says(t)}</p>`
     return html`<div class="gd tall">${sky(phone ? 300 : 520, '')}<header class="gh"><b>How it works</b><nav aria-label="Chapters" class="gdt">${CHAPTERS.map((x) => html`<a href=${to(x)} aria-current=${x === c ? 'step' : null} data-tip=${x.name}><span class="gtk" aria-hidden="true">${tried.has(x.id) ? icon('check', 13, 3.2) : ''}</span><span class="gdn">${x.name}</span>${tried.has(x.id) ? html`<span class="vh">, tried</span>` : ''}</a>`)}</nav><a class="tx" href="#/">Close</a></header>
       <div class="gg"><div class="gl"><div><p class="gno">${i + 1} of ${CHAPTERS.length}</p><h1>${c.title}</h1><p class="sf">${c.line}</p>${phone ? says : html`<p class="todo">${c.todo}</p>`}</div>
-        <div class="gnv">${i ? html`<a class="btn" href=${to(CHAPTERS[i - 1])}>Back</a>` : ''}<span>${unset() ? '' : html`<a class="tx" href=${cx.href(c.link[0])}>${c.link[1]}</a>`}</span>${next ? html`<a class="btn pri" href=${to(next)}>Next</a>` : html`<a class="btn pri" href="#/">Done</a>`}</div></div>
+        <div class="gnv">${i ? html`<a key="back" class="btn qt bk" href=${to(CHAPTERS[i - 1])}>Back</a>` : ''}<span>${unset() ? '' : html`<a class="tx" href=${cx.href(c.link[0])}>${c.link[1]}</a>`}</span>${next ? html`<a key="next" class="btn pri" href=${to(next)}>Next</a>` : html`<a key="done" class="btn pri end" href="#/">Done</a>`}</div></div>
         <div class=${`gr ${t.small ? 'sl' : ''} ${c.below ? 'below' : ''}`} key=${c.id}>${c.view(t)}${phone ? '' : says}</div></div></div>`
   },
 }

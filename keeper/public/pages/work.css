@@ -2,7 +2,7 @@
 /* Work: the form for something new in one line, then what is for you, what goes on, and three folds. What the form is made of is in jobs.css, under .jbp. */
 .wk { gap: 18px }
 .wk .jbw { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 8px; padding: 8px; border-radius: 20px; background: var(--field) } .wk .jbw textarea { flex: 1 1 300px; width: auto; min-width: 0; height: 44px; min-height: 44px; padding: 10px 6px 8px 12px; font-size: 17px; line-height: 1.4 }
-.wk .jbb { flex: 0 1 auto; padding: 0 } .wk .jbb .csb { border-color: transparent; background: var(--raised); font-weight: 600 } .wk .jbb .csb:hover { border-color: var(--edge-hi) } .wk .jgv { min-height: 44px; border-radius: 13px } .wk .jch { flex: 1 0 100%; padding: 8px 4px 0 }
+.wk .jbb { flex: 0 1 auto; padding: 0 } .wk .jbb .csb { font-weight: 600 } .wk .jgv { min-height: 44px } .wk .jch { flex: 1 0 100%; padding: 8px 4px 0 }
 .wk .jhn:not(:has(.cs)):has(p:empty) { display: none } .wk .jtb { margin-top: 8px }
 .wk { gap: 26px } .wk > section { display: grid; gap: 12px; min-width: 0 } .wk > section > h2 { font-size: 22px; font-weight: 650; letter-spacing: -.015em } .wk > section > .tx { justify-self: start } .wks_ { color: var(--t2) } .wks_:hover { color: var(--t1) }
 .wy { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px }

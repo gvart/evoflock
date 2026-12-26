@@ -174,7 +174,7 @@ ${withFree ? html`<button type="button" class="aifr" onclick=${() => choose('fre
   }
   const Wrong = () => (s.wrong ? html`<p class="aiw" role="alert">${s.wrong.text}${s.wrong.move ? html` <button type="button" class="tx" onclick=${s.wrong.move[1]}>${s.wrong.move[0]}</button>` : ''}</p>` : '')
   const Busy = () => html`<p class="aib" role="status">${s.busy ? html`<i class="spn" aria-hidden="true"></i>${s.busy}` : ''}</p>`
-  const Row = (word, { back = true, extra = '', off = false } = {}) => html`<div class="tg aig">${back ? html`<button type="button" class="btn" onclick=${goBack}>Back</button>` : ''}${extra}${word ? html`<button type="submit" class="btn pri" ?disabled=${!!s.busy || off}>${word}</button>` : ''}</div>`
+  const Row = (word, { back = true, extra = '', off = false } = {}) => html`<div class="tg aig">${back ? html`<button type="button" key="back" class="btn qt bk" onclick=${goBack}>Back</button>` : ''}${extra}${word ? html`<button type="submit" class=${`btn pri${word === 'Next' && !s.busy ? ' go' : ''}`} ?disabled=${!!s.busy || off}>${word}</button>` : ''}</div>`
   const form = (go, inside) => html`<form class="aiq" key=${`${s.step}-${s.maker}-${s.way}`} novalidate onsubmit=${(e) => { e.preventDefault(); if (!s.busy) void go() }}>${inside}</form>`
   function connectView() {
     const m = maker()

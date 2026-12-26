@@ -207,3 +207,18 @@ test('when the server is gone the page stays, and says that it is old', async ({
   await expect(page.getByText('Evoflock doesn’t answer')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
 })
+
+for (const [theme, ivory] of [['dark', 'rgb(245, 242, 234)'], ['light', 'rgb(20, 24, 28)']] as const) {
+  test(`buttons are pills of one look on every page, and the main one leads on with an arrow: ${theme}`, async ({ page }) => {
+    await enter(page, '#/', { theme })
+    const main = page.getByRole('link', { name: 'Give Alba a job' })
+    await expect(main).toHaveCSS('background-color', ivory)
+    expect(await main.evaluate((e) => getComputedStyle(e, '::after').width)).toBe('32px')
+    for (const hash of ['#/models', '#/connections', '#/lab', '#/family', '#/agents', '#/c/1/controls', '#/account', '#/guide/team', '#/birth/2']) {
+      await page.evaluate((h) => { location.hash = h }, hash)
+      await settled(page)
+      await expect(page.locator('#page .btn').first(), hash).toBeVisible()
+      expect(await page.locator('#page .btn').evaluateAll((l) => l.filter((e) => (e as HTMLElement).offsetParent && parseFloat(getComputedStyle(e).borderTopLeftRadius) * 2 < e.clientHeight).map((e) => e.textContent)), hash).toEqual([])
+    }
+  })
+}

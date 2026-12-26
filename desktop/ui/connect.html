@@ -39,7 +39,7 @@ main { display: grid; justify-items: center; padding: 22px 20px 32px; }
 .fields { display: grid; gap: 16px; }
 .pane label { display: block; margin-bottom: 7px; font-size: 14px; font-weight: 600; color: var(--t2); }
 .pane .field { min-height: 50px; padding: 10px 16px; border-color: var(--edge-hi); border-radius: 14px; }
-.pane .btn { min-height: 50px; border-radius: 15px; }
+.pane .btn { min-height: 50px; }
 .pane .bad:not(:empty) { padding: 14px 18px; border: 1px solid var(--danger-line); border-radius: 18px; background: var(--danger-bg); }
 .pane .bad:empty { margin-top: -22px; }
 .box { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--edge); border-radius: 22px; background: var(--surface); }
@@ -74,7 +74,7 @@ summary { cursor: pointer; color: var(--t3); font-size: 14px; }
 <main>
   <section class="pane" id="first" hidden>
     <div class="head"><h1>Welcome to Evoflock</h1><p class="serif">Your agents need a place to run. Start with one here. More environments are added in the settings, and each new agent asks which one it runs in.</p></div>
-    <div class="start"><button class="btn main" id="to-here">Start on this computer</button><p class="small" id="here-needs"></p></div>
+    <div class="start"><button class="btn main go" id="to-here">Start on this computer</button><p class="small" id="here-needs"></p></div>
     <div class="ways">
       <button class="way" id="to-address"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg><b>I already have agents somewhere</b><span>Watch them and talk to them from here, with the address of their house. Nothing is installed here.</span></button>
       <button class="way" id="to-other"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.500h.01M7 16.500h.01"/></svg><b>Start on another computer</b><span>One with Linux that is always on: a PC, a server, a Raspberry Pi. The app puts Evoflock there. Nothing is installed here.</span></button>
@@ -104,7 +104,7 @@ summary { cursor: pointer; color: var(--t3); font-size: 14px; }
     <ol class="steps" id="place-steps"></ol>
     <p class="line" id="place-line"></p>
     <div class="card" id="place-trouble" role="alert" hidden><h2>That did not work</h2><p id="place-words"></p><div class="row"><button class="btn main" id="place-again">Try again</button></div><details id="place-more"><summary>What it said</summary><pre id="place-log"></pre></details></div>
-    <div class="row" id="place-done" hidden><button class="btn main" id="place-go">See your environments</button></div>
+    <div class="row" id="place-done" hidden><button class="btn main go" id="place-go">See your environments</button></div>
     <p class="foot"><button class="text-btn" type="button" id="place-back">Back</button></p>
   </section>
 
@@ -116,19 +116,19 @@ summary { cursor: pointer; color: var(--t3); font-size: 14px; }
       <div><label for="pass">Your password there</label><input class="field" id="pass" type="password" autocomplete="off"></div></div>
       <p class="small">What you would log in with over SSH. The password is used once and is not kept. It needs Debian, Ubuntu or Raspberry Pi OS, 64-bit.</p>
     </div>
-    <div class="card" id="ask" role="alertdialog" aria-labelledby="ask-title" hidden><h2 id="ask-title">Is this the right computer?</h2><p>The app has not been to <b id="ask-at"></b> before. It shows this key:</p><code id="ask-print"></code><p class="small">In your own network you can go on. Elsewhere, compare it with what “ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub” says there.</p><div class="row"><button class="btn main" type="button" id="ask-yes">Yes, go on</button><button class="btn" type="button" id="ask-no">No</button></div></div>
+    <div class="card" id="ask" role="alertdialog" aria-labelledby="ask-title" hidden><h2 id="ask-title">Is this the right computer?</h2><p>The app has not been to <b id="ask-at"></b> before. It shows this key:</p><code id="ask-print"></code><p class="small">In your own network you can go on. Elsewhere, compare it with what “ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub” says there.</p><div class="row"><button class="btn main go" type="button" id="ask-yes">Yes, go on</button><button class="btn" type="button" id="ask-no">No</button></div></div>
     <ol class="steps" id="other-steps" hidden></ol>
     <p class="line" id="other-line" hidden></p>
     <p id="other-said" role="alert" class="bad"></p>
     <details id="other-more" hidden><summary>What it said</summary><pre id="other-log"></pre></details>
-    <div class="box" id="there-open" hidden><div><h2>Open that house</h2><p>You sign in with the password of that house.</p></div><button class="btn main" type="button" id="there-go">Open it</button></div>
+    <div class="box" id="there-open" hidden><div><h2>Open that house</h2><p>You sign in with the password of that house.</p></div><button class="btn main go" type="button" id="there-go">Open it</button></div>
     <div class="box" id="there-take" hidden><div><h2>Let this app update it</h2><p>It was installed in another way, so this app has not kept it up to date so far.</p></div><button class="btn" type="button" id="there-more">See what that changes</button></div>
     <ul class="box" id="taking" hidden>
       <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg><div><b>Your agents keep everything</b><p>Their memories are saved first. They pause while each one is updated.</p></div></li>
       <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg><div><b>An agent that changed its own code is checked first</b><p>If its changes do not fit the new version, nothing is changed.</p></div></li>
       <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg><div><b>From then on, updates come from here</b><p>The way it was updated before, such as deploy/push.sh, no longer works for it.</p></div></li>
     </ul>
-    <div class="row" id="other-row"><button class="btn main" id="other-go"></button><button class="btn" type="button" id="taking-back" hidden>Go back</button></div>
+    <div class="row" id="other-row"><button class="btn main go" id="other-go"></button><button class="btn" type="button" id="taking-back" hidden>Go back</button></div>
     <p class="foot"><button class="text-btn" type="button" id="other-back">Choose another place</button></p>
   </form>
 
@@ -136,7 +136,7 @@ summary { cursor: pointer; color: var(--t3); font-size: 14px; }
     <div class="head"><h1 id="title">Where do they live?</h1><p class="serif" id="lead">Type the address of your Evoflock, the one you open in the browser.</p></div>
     <div><label for="address">Address</label><input class="field" id="address" name="address" placeholder="evoflock.local:8080" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="said"></div>
     <p id="said" role="status" class="bad"></p>
-    <div class="row"><button class="btn main" id="go">Open it</button><button class="btn" id="again" type="button" hidden>Try again</button></div>
+    <div class="row"><button class="btn main go" id="go">Open it</button><button class="btn" id="again" type="button" hidden>Try again</button></div>
     <p class="foot"><button class="text-btn" type="button" id="address-back">Choose another place</button></p>
   </form>
 </main>

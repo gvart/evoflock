@@ -6,6 +6,7 @@
   --acc: #7FD8FF; --acc-ink: #0C0F14; --acc-hi: #A6E4FF; --ok: #7BD88F; --warn: #FFB547; --warn-bg: #2A2112; --danger: #FF6E6E; --danger-bg: #2A1416;
   --ink: #1A1220; --edge-hi: #5A6673; --danger-line: #5B2F32;
   --sky-1: #0E1330; --sky-2: #2B2950; --sky-3: #5A3D5E; --sky-4: #7A4A58; --hill: #2A2342; --star: #F5F2EB; --dawn: #FFD3AE;
+  --key: #F5F2EA; --key-hi: #FFFFFF; --key-t: #0C0F14; --arrow: url(arrow-ivory.svg); --key-sh: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 30px -8px rgba(245, 242, 234, .28); --tone: rgba(245, 242, 234, .1); --tone-hi: rgba(245, 242, 234, .17);
   --mood-pleasant-lively: #FF9ECF; --mood-pleasant-calm: #C4A8FF; --mood-unpleasant-calm: #8FA0C0; --mood-unpleasant-lively: #D6AE9A; --mood-unknown: #7C868C;
 }
 @media (prefers-color-scheme: light) {
@@ -16,6 +17,7 @@
     --acc: #085C82; --acc-ink: #F7F6F2; --acc-hi: #0C557A; --ok: #1E7038; --warn: #8A5200; --warn-bg: #FBF0DC; --danger: #B3261E; --danger-bg: #FBE9E7;
     --edge-hi: #8B8F8E; --danger-line: #D9A29D;
     --sky-1: #B9D3E8; --sky-2: #DCE4EE; --sky-3: #F2DCD5; --sky-4: #F7D5BE; --hill: #C3D1BE; --star: #FFFFFF; --dawn: #FFFFFF;
+    --key: #14181C; --key-hi: #2B323A; --key-t: #FFFFFF; --arrow: url(arrow-ink.svg); --key-sh: 0 8px 20px -8px rgba(12, 15, 20, .45); --tone: rgba(20, 24, 28, .08); --tone-hi: rgba(20, 24, 28, .14);
   }
 }
 * { box-sizing: border-box; margin: 0; }
@@ -29,13 +31,19 @@ h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.
 h2 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
 .small { font-size: 14px; color: var(--t3); }
 .serif { font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif; font-size: 19px; color: var(--t2); }
-.btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--edge); border-radius: 13px; background: none; font-weight: 600; }
-.btn:hover { background: var(--raised); }
-.btn.main { border-color: var(--acc); background: var(--acc); color: var(--acc-ink); }
-.btn.main:hover { background: var(--acc-hi); }
-.btn:disabled { opacity: .55; cursor: default; }
-.text-btn { min-height: 32px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--acc); font-weight: 600; }
-.text-btn:hover { background: var(--raised); }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border: 1px solid transparent; border-radius: 29px; background: var(--tone); font-weight: 600; transition: background .18s, transform .18s; }
+.btn:hover { background: var(--tone-hi); }
+.btn:active { transform: scale(.97); }
+.btn.main { background: var(--key); color: var(--key-t); box-shadow: var(--key-sh); }
+.btn.main:hover { background: var(--key-hi); }
+.btn:disabled { opacity: .55; cursor: default; transform: none; }
+/* it leads on to the next step. Two pictures, because a page opened from a file may not use one as a mask */
+.btn.go { gap: 14px; padding-right: 8px; }
+.btn.go::after { content: ''; flex: none; width: 32px; height: 32px; margin-left: auto; border-radius: 50%; background: var(--key-t) var(--arrow) center / contain no-repeat; transition: transform .18s; }
+.btn.go:hover::after { transform: translateX(2px); }
+.text-btn { min-height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: none; color: var(--t1); font-weight: 600; text-decoration: underline; text-decoration-color: var(--edge-hi); text-underline-offset: 4px; }
+.text-btn:hover { background: var(--tone); }
+@media (prefers-reduced-motion: reduce) { .btn, .btn::after { transition: none; } .btn:active { transform: none; } }
 .field { width: 100%; min-height: 44px; padding: 10px 14px; border: 1px solid var(--edge); border-radius: 12px; background: var(--field); }
 .bad { color: var(--danger); }
 

@@ -18,14 +18,14 @@
 .gl h1 { margin-top: 6px; font-size: clamp(34px, 3.4vw, 46px); font-weight: 650; letter-spacing: -.035em; line-height: 1.08 }
 .gl .sf { margin-top: 18px; font-size: 21px; line-height: 1.42; color: var(--t2-hi) }
 .gl .todo { margin-top: 22px; font-size: 18px; font-weight: 650; line-height: 1.35; color: var(--acc) }
-.gnv { display: flex; align-items: center; gap: 14px } .gnv > span { flex: 1; min-width: 0 } .gnv .tx { white-space: normal; line-height: 1.2 } .gnv .btn { flex: none; min-height: 52px; min-width: 96px; border-radius: 18px } .gnv .pri { min-width: 132px }
+.gnv { display: flex; align-items: center; gap: 14px } .gnv > span { flex: 1; min-width: 0 } .gnv .tx { white-space: normal; line-height: 1.2 } .gnv .btn { flex: none; min-height: 52px; min-width: 96px } .gnv .pri { min-width: 132px }
 .gsy { min-height: 54px; margin-top: 14px; padding-right: 170px; font-size: 19px; font-weight: 600; line-height: 1.35 }
 @media (max-width: 1420px) { :root:not(.m) .gdn { display: none } :root:not(.m) .gdt a[aria-current] .gdn { display: inline } :root:not(.m) .gdt a { min-width: 44px; justify-content: center; padding: 0 12px } }
 
 .gr { --h: clamp(480px, calc(100dvh - 268px), 588px) }
 .gr.below { --h: clamp(410px, calc(100dvh - 336px), 520px) }
 .gtoy { position: relative; height: var(--h); overflow: hidden; border-radius: 32px; border: 1px solid var(--edge); color: #F5F2EA; touch-action: manipulation; user-select: none; transition: background .6s }
-.gtoy button { font-family: inherit; color: inherit } .gtoy .btn { color: var(--t1); background: var(--bg) } .gtoy .btn.pri { color: var(--bg); background: var(--acc) }
+.gtoy button { font-family: inherit; color: inherit } .gtoy .btn { color: var(--t1); background: var(--bg) } .gtoy .btn.pri { color: var(--key-t); background: var(--key) }
 .gtoy button:focus-visible { outline: 3px solid #FFFAEB; outline-offset: 2px }
 .gtoy.work { background: linear-gradient(#3F5F9E, #B4739A) } .gtoy.day { background: linear-gradient(#5EA0D6, #C4E2F0) } .gtoy.dawn { background: linear-gradient(#425CAA, #ECA480) } .gtoy.night { background: linear-gradient(#0E1330, #342C5C) }
 .gtoy.dusk { background: linear-gradient(#1E1C48, #54386E) } .gtoy.lab { background: linear-gradient(#162C4A, #345C70) } .gtoy.dark { background: #070916 } .gtoy.glass { background: #0B1A24 }
@@ -49,7 +49,7 @@
 .gwk { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: #F5F2EA; color: #0C0F14; box-shadow: 0 0 0 5px rgba(127, 216, 255, .55) } .gwk.ok { background: #7BD88F; box-shadow: none }
 .gbs1 { position: absolute; left: 50%; top: 26px; z-index: 3; transform: translateX(-50%) }
 .sl .gcw { bottom: 84px } .sl .gcw b { margin-top: 4px; font-size: 16px } .sl .gcw small { max-width: 104px; line-height: 1.2 } .sl .gov { height: 62px } .sl .gwk { width: 48px; height: 48px } .sl .gbs1 { top: 12px }
-.team .gov { display: none } .team .gcw { bottom: 88px } .gbt { position: absolute; left: 0; right: 0; bottom: 20px; z-index: 4; display: flex; justify-content: center } .gbt .btn { min-height: 52px; padding: 0 24px; border-radius: 18px }
+.team .gov { display: none } .team .gcw { bottom: 88px } .gbt { position: absolute; left: 0; right: 0; bottom: 20px; z-index: 4; display: flex; justify-content: center } .gbt .btn { min-height: 52px; padding: 0 24px }
 .gpl { position: absolute; left: 0; right: 0; top: 16px; height: calc(100% - 340px) } .gpl > svg { position: absolute; inset: 0; width: 100%; height: 100% } .gpl > svg path { fill: none; stroke: rgba(245, 242, 234, .5); stroke-width: 3; stroke-dasharray: 2 9; stroke-linecap: round; vector-effect: non-scaling-stroke } .gpl > svg .on { stroke: #7FD8FF; stroke-dasharray: 10 8 } .gpl > svg .ok { stroke: #7BD88F; stroke-dasharray: none }
 .gpl > svg path { transition: stroke .4s }
 .gpt { position: absolute; z-index: 2; display: flex; align-items: center; gap: 10px; min-height: 60px; margin: 0; padding: 6px 18px 6px 14px; transform: translate(-50%, -50%); border: 2px solid transparent; border-radius: 22px; background: #14162E; font-size: 16px; text-align: left; white-space: nowrap; cursor: pointer } .gpt svg { flex: none }

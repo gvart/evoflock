@@ -21,7 +21,7 @@
 .nb-file { margin: 14px 0 } .nb-go { width: 100%; min-height: 54px } .nb-go + .tx { margin-top: 6px }
 .nb-mid { width: 100%; max-width: 760px; margin: 20px auto 0; text-align: center } .nb-hi { font-size: 34px; line-height: 1.35; overflow-wrap: anywhere } .nb-hi + .sm { margin: 10px 0 24px } .nb-wait { margin-bottom: 22px; font-size: 20px; color: var(--t2) } .nb-mid [role=alert] { margin-bottom: 20px; font-size: 18px }
 .nb-you { font-size: 18px; font-weight: 600; color: var(--acc); overflow-wrap: anywhere } .nb-you + .sm { margin-top: 6px }
-.nb-mid form { display: flex; gap: 10px; max-width: 560px; margin: 18px auto } .nb-mid form .fd { flex: 1; min-width: 0; height: 54px; padding: 0 22px; border-radius: 27px; font-size: 18px } .nb-mid form .btn { min-height: 54px; border-radius: 27px } .nb-mid .tg { justify-content: center; gap: 4px 10px }
+.nb-mid form { display: flex; gap: 10px; max-width: 560px; margin: 18px auto } .nb-mid form .fd { flex: 1; min-width: 0; height: 54px; padding: 0 22px; border-radius: 27px; font-size: 18px } .nb-mid form .btn { min-height: 54px } .nb-mid .tg { justify-content: center; gap: 4px 10px }
 .m .nb-top { top: 24px } .m .nb-top h1 { font-size: 28px } .m .nb-top p { font-size: 17px }
 .m .nb-kid, .m .nb-two { bottom: 24px } .m .nb-two { width: 340px; margin-left: -170px } .m .nb-two span { left: 122px; width: 96px; height: 88px }
 .m .nb-pg { padding-bottom: 24px } .m .nb-cols { grid-template-columns: minmax(0, 1fr); gap: 30px } .m .nb-hi { font-size: 26px } .m .nb-mid { margin-top: 0 }

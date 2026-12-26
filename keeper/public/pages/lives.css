@@ -2,7 +2,7 @@
 /* All lives as a list, and one that is over. */
 .lv-row { --c: 52px 130px 170px 170px minmax(0, 1fr) 80px; --mc: 48px minmax(0, 1fr) 18px; --h: 84px; padding: 8px 0 } .lv-row:hover { background: var(--surface); color: var(--t1) }
 .lv-name { min-width: 0 } .lv-name b { display: block; overflow: hidden; font-size: 18px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap } .lv-time > span:first-child { display: block; margin-bottom: 7px; font-size: 15px } .lv-time .over .tr > span { background: var(--edge-hi) }
-.lv-did { font-size: 15px; color: var(--t2) } .lv-say { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 18px; line-height: 1.35 } .lv-go { font-size: 15px; font-weight: 600; text-align: right; color: var(--acc) } .lv-row > .mo { color: var(--t3) }
+.lv-did { font-size: 15px; color: var(--t2) } .lv-say { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 18px; line-height: 1.35 } .lv-go { font-size: 15px; font-weight: 600; text-align: right; color: var(--t1) } .lv-row > .mo { color: var(--t3) }
 .fm-top ~ section > .lab { margin-bottom: 8px }
 .lv-top { position: absolute; left: var(--side); right: var(--side); bottom: 34px; display: flex; align-items: flex-end; gap: 32px } .lv-top h1 { font-size: 42px; font-weight: 650; letter-spacing: -.03em; line-height: 1.1; overflow-wrap: anywhere } .lv-top p { margin-top: 4px; color: var(--sky-t) } .lv-top .cr { flex: none }
 .lv-pg { padding-bottom: 90px } .lv-cols { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 64px } .lv-cols > * { min-width: 0 } .lv-cols aside { display: flex; flex-direction: column; gap: 24px }

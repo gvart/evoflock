@@ -13,7 +13,7 @@
 .lb-b { margin: 18px 0 } .lb-b > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 10px; padding: 9px 0; font-size: 15px } .lb-b b { font-weight: 650 } .lb-b .tr { grid-column: 1 / -1 }
 .lb-w { width: 100%; margin-top: 8px } .lb-m { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px }
 
-.lb-q h2 { font-size: 26px; font-weight: 650; letter-spacing: -.02em } .lb-q > div:not(.tg) { display: flex; gap: 12px; margin-top: 12px } .lb-q .fd { flex: 1; min-width: 0; height: 58px; padding: 0 20px; border-radius: 18px; font-size: 20px } .lb-q .btn { min-height: 58px; padding: 0 24px; border-radius: 18px } .lb-q > .tg { gap: 6px 8px; margin-top: 12px } .lb-e { border: 1px solid var(--edge); white-space: normal; text-align: left }
+.lb-q h2 { font-size: 26px; font-weight: 650; letter-spacing: -.02em } .lb-q > div:not(.tg) { display: flex; gap: 12px; margin-top: 12px } .lb-q .fd { flex: 1; min-width: 0; height: 58px; padding: 0 20px; border-radius: 18px; font-size: 20px } .lb-q .btn { min-height: 58px; padding: 0 24px } .lb-q > .tg { gap: 6px 8px; margin-top: 12px } .lb-e { border: 1px solid var(--edge); white-space: normal; text-align: left }
 .m .lb-q > div:not(.tg) { flex-direction: column } .m .lb-q .fd { flex: none; width: 100%; font-size: 17px } 
 .lb-tk { display: grid; justify-items: center; align-content: center; gap: 16px; min-height: 340px; font-size: 20px; color: var(--t2) }
 .lb-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px } .m .lb-2 { grid-template-columns: minmax(0, 1fr) }
