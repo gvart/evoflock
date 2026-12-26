@@ -9,6 +9,7 @@ import { sky } from '../lib/parts.js'
 import { icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { answers, box, firstWords, hours, tape } from './birth-parts.js'
+import { signedEarly } from './connections-forms.js'
 import { read } from './genome-card.js'
 import { drawn, fromFile, keyOf, mayBoxes, nameOfIt, officials, story, take, whoCards, withMine } from './official-parts.js'
 
@@ -36,7 +37,7 @@ const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === '
 const cannot = (m) => (m.broken ? 'Its settings can’t be read.' : m.money?.varies ? 'It has no fixed price.' : m.money?.low ? 'Its limit is too low.' : m.test && !m.test.answered ? 'It didn’t answer when it was tested.' : m.test && !m.test.tools ? 'It can’t use tools.' : '')
 const usd = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`
 const amounts = (m) => [m.money.day === null ? '' : `${usd(m.money.day)} a day`, m.money.week === null ? '' : `${usd(m.money.week)} a week`].filter(Boolean).join(' and ')
-const about = (m) => cannot(m) || (m.id === 'claude' ? 'Through your Claude plan. You sign it in right after it wakes.' : m.money ? `You pay for what it uses, at most ${amounts(m)}${m.usedBy.length ? ', together with the others' : ''}.` : m.provider === 'chatgpt' ? 'Through your ChatGPT plan. When that is used up, it sleeps.' : 'It costs nothing, and may think slowly.')
+const about = (m, signed) => cannot(m) || (m.id === 'claude' ? `Through your Claude plan. ${signed ? 'You are signed in.' : 'You sign it in right after it wakes.'}` : m.money ? `You pay for what it uses, at most ${amounts(m)}${m.usedBy.length ? ', together with the others' : ''}.` : m.provider === 'chatgpt' ? 'Through your ChatGPT plan. When that is used up, it sleeps.' : 'It costs nothing, and may think slowly.')
 
 /** The environments it can run in: {id, host, name, line, count, why, off, def}. Names and limits are those of the settings. */
 let envs = null
@@ -87,7 +88,7 @@ async function wake(cx) {
   const id = r.creatureId ?? 1, unset = [r.boardsError, r.modelError].filter(Boolean)
   if (!s.asks) await put(`/connections/creatures/${id}`, { asks: false }).catch((err) => unset.push(err.message))
   for (const c of s.give) await put(`/connections/${c}/creatures/${id}`, { give: true }).catch((err) => unset.push(err.message))
-  Object.assign(s, { busy: false, born: id, signs: m.id === 'claude' && !p.host, unset })
+  Object.assign(s, { busy: false, born: id, signs: m.id === 'claude' && !p.host && !r.signedIn && !(p.runtime === 'bare' && d.signed), unset })
   fresh = true
   await refresh()
   cx.draw()
@@ -134,7 +135,7 @@ function question(cx, d, set) {
   if (s.at === 'life') return tape({ days: s.days, set: (days) => set({ days }) })
   if (s.at === 'mind') {
     const m = model(d)
-    return html`${d.models.length ? answers({ name: 'mind', label: Q.mind[0], value: m?.id, list: d.models.map((x) => ({ id: x.id, name: x.name, line: about(x), off: !!cannot(x) })), onpick: (id) => set({ model: id }) }) : ''}<a class="tx" href=${cx.href('models', { sub: 'new' })}>${icon('plus', 18)}&nbsp;Connect another one</a>
+    return html`${d.models.length ? answers({ name: 'mind', label: Q.mind[0], value: m?.id, list: d.models.map((x) => ({ id: x.id, name: x.name, line: about(x, d.signed), off: !!cannot(x) })), onpick: (id) => set({ model: id }) }) : ''}<a class="tx" href=${cx.href('models', { sub: 'new' })}>${icon('plus', 18)}&nbsp;Connect another one</a>
       ${m?.money ? html`<fieldset class="bfs"><legend>How much of it may it use?</legend>${answers({ name: 'share', label: 'How much of it may it use?', value: s.share ? 'own' : 'all', list: [{ id: 'all', name: 'All of it', line: `${amounts(m)}, shared with everyone who has it.` }, { id: 'own', name: 'At most a part of it' }], onpick: (v) => set({ share: v === 'own' }) })}${s.share ? html`<div class="bfd"><label for="shr">Dollars a day</label><input id="shr" class="fd" inputmode="decimal" value=${s.day} oninput=${(_e, el) => set({ day: el.value })}></div>` : ''}</fieldset>` : m && m.id !== 'claude' ? hours({ minutes: s.minutes, set: (minutes) => set({ minutes }) }) : ''}`
   }
   if (s.at === 'place') {
@@ -156,10 +157,10 @@ const words = () => [firstWords.new, s.name.trim() ? `${firstWords.named(s.name.
 export default {
   css: true,
   async load(cx) {
-    const [models, boards, connections, lives, where, found] = await Promise.all([get('/models', cx.signal), quiet(get('/boards', cx.signal)), quiet(get('/connections', cx.signal)), quiet(get('/lives', cx.signal)), quiet(environments(cx.signal)), officials()])
+    const [models, boards, connections, lives, where, found, signed] = await Promise.all([get('/models', cx.signal), quiet(get('/boards', cx.signal)), quiet(get('/connections', cx.signal)), quiet(get('/lives', cx.signal)), quiet(environments(cx.signal)), officials(), signedEarly(cx.signal)])
     offer = { ...found, agents: withMine(found.agents, s.agent) }
     envs = where?.environments ?? null
-    return { models: models.models, boards: (boards?.boards ?? []).filter((b) => !b.closed && !b.circle).sort((a, b) => a.id - b.id), connections: connections?.connections ?? [], lives: lives?.lives ?? [] }
+    return { signed, models: models.models, boards: (boards?.boards ?? []).filter((b) => !b.closed && !b.circle).sort((a, b) => a.id - b.id), connections: connections?.connections ?? [], lives: lives?.lives ?? [] }
   },
   turn() { fresh = true },
   leave() { if (s.born !== null) s = blank() },

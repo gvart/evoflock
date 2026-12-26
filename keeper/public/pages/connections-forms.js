@@ -12,13 +12,20 @@
 // - `who`: the creature that signs in with a Claude plan, as every one does for itself; null before there is one
 // - ChatGPT is signed in to once for the whole house; its models have no price and get a limit in hours
 // - `plan: false`: Claude asks only for a key, and nothing speaks of signing in with its plan; `free: false`: no small free one
-// - `later`: the name of one that is not awake yet. Its Claude plan is only chosen here, as it signs in for itself once it is there
+// - `later`: the name of one that is not awake yet. Where `early()` says so, the house signs in now, and whoever wakes next gets
+//   that; else the plan is only chosen here (`ai.model.later`), and it signs in once it is there
 // - `done` is called once the AI answered and can be used. Without `ending` the last step has only what was found
 // A key goes out once in the body of a request. It is not kept, and nothing the server says of it is shown as markup.
 import { del, get, patch, post } from '../lib/api.js'
+import { house } from '../lib/house.js'
 import { icon, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { sign } from './connections-brands.js'
+
+/** Whether a Claude plan can be signed in to before anybody is awake: the house keeps it in the place of agent 1, if nobody has that. */
+export const canEarly = () => house.setup?.bareHost !== false && !house.creatures.some((c) => c.id === 1 && (c.alive || c.birth))
+/** Whether that was done, so that the next one who wakes gets it. */
+export const signedEarly = async (signal) => canEarly() && (await get('/claude', signal).catch(() => null))?.state === 'connected'
 
 /** Who makes a model. `keys`: where a key is made; `starts`: how it begins; `limits`: where a limit is set at the maker. */
 export const MAKERS = [
@@ -128,7 +135,7 @@ export function limitsOf(day, week, largest = 0) {
   return wrong.day || wrong.week ? { wrong } : { day: d, week: w }
 }
 
-export function connectAI({ redraw, who = () => null, done = () => {}, ending = null, free: withFree = true, plan: withPlan = true, later = null }) {
+export function connectAI({ redraw, who = () => null, done = () => {}, ending = null, free: withFree = true, plan: withPlan = true, later = null, early = () => false }) {
   const fresh = () => ({ step: 'maker', maker: null, way: withPlan ? 'plan' : 'key', key: '', address: '', wrong: null, busy: '', models: [], note: '', find: '', thinks: false, pictures: false, modelId: '', deepId: '', all: false, more: false, info: null, deepInfo: null, prices: null, showPrice: false, day: '', week: '', largest: null, wrongs: {}, hours: false, model: null, fail: '', name: '', login: null, code: '', chat: null, chatUrl: '', direct: false, stuck: false, free: null, freePick: null })
   let s = fresh(), turn = 0, timer = 0
   const set = (o) => { Object.assign(s, o); redraw() }
@@ -159,7 +166,7 @@ ${withFree ? html`<button type="button" class="aifr" onclick=${() => choose('fre
     const m = maker(), of = keyKind(key)
     if (!key) return { text: 'Paste the key first.' }
     if (/\s/.test(key)) return { text: 'There is a space or a line break in this key. Copy it again, without them.' }
-    if (of === 'plan') return { text: 'This is the token of a Claude plan, not a key.', move: withPlan && !later && ['Use it for the plan', () => { goto('connect', { maker: 'claude', way: 'plan', key: '', code: key }) }] }
+    if (of === 'plan') return { text: 'This is the token of a Claude plan, not a key.', move: withPlan && (!later || early()) && ['Use it for the plan', () => { goto('connect', { maker: 'claude', way: 'plan', key: '', code: key }) }] }
     // a server of one's own may want any key; the others know theirs
     if (m.provider && of && of !== m.id) { const to = MAKERS.find((x) => x.id === of); return { text: `This key is from ${to.name}, not from ${m.name}.`, move: [`Use it for ${to.name}`, () => { goto('connect', { maker: of, way: 'key', key }); void sendKey() }] } }
     if (key.length < 12 && m.provider) return { text: `This key is too short. Copy all of it${m.starts ? `; it starts with ${m.starts}` : ''}.` }
@@ -181,7 +188,7 @@ ${withFree ? html`<button type="button" class="aifr" onclick=${() => choose('fre
     if (s.maker === 'free') return freeView()
     if (isChat()) return chatView()
     const ways = m.plan && withPlan ? html`<div class="sg" role="group" aria-label="How to connect">${[['plan', 'My Claude plan'], ['key', 'A key']].map(([w, t]) => html`<button type="button" class="ch" aria-pressed=${String(s.way === w)} onclick=${() => goto('connect', { way: w })}>${t}</button>`)}</div>` : ''
-    if (isPlan()) return html`${ways}${later ? laterView() : planView()}`
+    if (isPlan()) return html`${ways}${later && !early() ? laterView() : planView()}`
     if (m.local) return form(sendKey, html`${field({ id: 'ai-address', label: 'Its address', value: s.address, oninput: (v) => set({ address: v, wrong: null }), holder: m.keyed ? 'https://models.example.com/v1' : 'http://192.168.1.20:11434', mode: 'url', hint: m.keyed ? 'The address that its maker gives for programs.' : 'If Ollama runs on another computer, it must listen to others: set OLLAMA_HOST=0.0.0.0 there. Then everybody in your network can use it, so do this only at home.' })}
 ${m.keyed ? field({ id: 'ai-key', label: 'Its key, if it has one', type: 'password', value: s.key, oninput: (v) => set({ key: v, wrong: null }), hint: 'You will only see its last four characters again.' }) : ''}${Wrong()}${s.wrong?.status === 502 ? html`<button type="button" class="tx" onclick=${() => goto('model', { models: [], note: 'Type the name of the model.' })}>Go on and type the model’s name</button>` : ''}${Busy()}${Row('Look for it')}`)
     return html`${ways}${form(sendKey, html`<ol class="ais"><li><span aria-hidden="true">1</span><div><p>Make a key at ${m.maker}. ${out(m.keys, 'Open their page')}</p></div></li>
@@ -193,7 +200,8 @@ ${m.keyed ? field({ id: 'ai-key', label: 'Its key, if it has one', type: 'passwo
     const r = await ask('Asking Claude for its page. This can take half a minute.', () => post(`${claude()}/login`))
     if (r) set(/^https:\/\//.test(r.url ?? '') ? { login: { id: r.loginId, url: r.url } } : { wrong: { text: 'Claude gave no page to sign in on. Please try again.' } })
   }
-  const laterView = () => form(() => finish({ id: 'claude', name: 'Claude' }), html`<p class="ain">Use the Claude subscription you already have, with no key. ${later()} wakes first, and then you sign it in on Claude’s own page.</p>${Row('Use my Claude plan')}`)
+  const signLater = () => finish({ id: 'claude', name: 'Claude', later: true })
+  const laterView = () => form(signLater, html`<p class="ain">Use the Claude subscription you already have, with no key. ${later()} wakes first, and then you sign it in on Claude’s own page.</p>${Row('Use my Claude plan')}`)
   async function sendCode() {
     const v = s.code.trim(), token = /^sk-ant-oat/.test(v)
     if (/^sk-ant-api/.test(v)) return set({ wrong: { text: 'This is a key, not the code of a plan.', move: ['Use it as a key', () => { goto('connect', { way: 'key', key: v, code: '' }); void sendKey() }] } })
@@ -206,7 +214,7 @@ ${m.keyed ? field({ id: 'ai-key', label: 'Its key, if it has one', type: 'passwo
     finish({ id: 'claude', name: 'Claude' })
   }
   const planView = () => form(sendCode, html`<ol class="ais"><li><span aria-hidden="true">1</span><div><p>Sign in there and say yes.</p>${s.login ? html`<a class="btn pri" key="open" href=${s.login.url} target="_blank" rel="noopener noreferrer">Open Claude’s page${icon('open', 16)}</a>` : html`<button type="button" class="btn pri" key="ask" ?disabled=${!!s.busy} onclick=${openLogin}>Sign in with Claude</button>`}</div></li>
-<li><span aria-hidden="true">2</span><div>${field({ id: 'ai-code', label: 'Paste the code that Claude shows you', type: 'password', value: s.code, oninput: (v) => set({ code: v, wrong: null }), hint: 'You can also paste a token from “claude setup-token”; it starts with sk-ant-oat.' })}${Wrong()}</div></li></ol>${Busy()}${Row('Connect')}`)
+<li><span aria-hidden="true">2</span><div>${field({ id: 'ai-code', label: 'Paste the code that Claude shows you', type: 'password', value: s.code, oninput: (v) => set({ code: v, wrong: null }), hint: 'You can also paste a token from “claude setup-token”; it starts with sk-ant-oat.' })}${Wrong()}</div></li></ol>${Busy()}${Row('Connect', { extra: later ? html`<button type="button" class="btn" ?disabled=${!!s.busy} onclick=${signLater}>Sign in after it wakes</button>` : '' })}`)
 
   // ---- a ChatGPT plan: OpenAI's page opens, and says itself that it is done where it can reach the observatory
   async function lookChat() {
@@ -397,11 +405,11 @@ ${paid && s.models.length ? html`<div class="aimo"><button type="button" class="
   return {
     get step() { return s.step }, get maker() { return s.maker }, get model() { return s.model }, get busy() { return !!s.busy },
     get steps() { const l = order(), at = l.indexOf(s.step), names = { maker: 'Maker', connect: s.maker === 'free' ? 'Download' : isPlan() || isChat() ? 'Sign in' : maker()?.local ? 'Address' : 'Key', model: 'Model', limits: 'Limits', test: 'Test', done: 'Done' }; return l.map((id, i) => ({ id, name: names[id], on: i === at, past: i < at })) },
-    get title() { const m = maker(); return { maker: 'Who makes it?', connect: s.maker === 'free' ? 'A small one, for nothing' : isPlan() ? (later ? 'Use your Claude plan' : 'Sign in with your plan') : isChat() ? 'Use your ChatGPT plan' : m?.local ? 'Where does it run?' : 'What is your key?', model: 'Which model?', limits: 'How much may it spend?', test: 'Does it work?', done: 'Done' }[s.step] },
+    get title() { const m = maker(); return { maker: 'Who makes it?', connect: s.maker === 'free' ? 'A small one, for nothing' : isPlan() ? (later && !early() ? 'Use your Claude plan' : 'Sign in with your plan') : isChat() ? 'Use your ChatGPT plan' : m?.local ? 'Where does it run?' : 'What is your key?', model: 'Which model?', limits: 'How much may it spend?', test: 'Does it work?', done: 'Done' }[s.step] },
     get line() {
       const m = maker()
-      return { maker: 'You can connect the same one twice, with another key.', connect: s.maker === 'free' ? 'It runs at home. What your agent thinks stays there.' : isPlan() ? later ? 'What it uses counts towards your plan, like everything else you do with Claude.' : `${who() ? `${who().name ?? 'Your agent'} signs in for itself. ` : ''}Claude opens in your browser, and gives you a code to paste here.` : isChat() ? 'You sign in once, on OpenAI’s own page. All your agents can then use it.' : m?.local ? 'It answers from your own network and costs nothing for each use.' : `${m?.maker} gives it to you.`,
-        model: isChat() ? 'These come with your plan.' : m?.provider ? 'These work with your key.' : 'These are on this server.', limits: 'It stops a little before the limit, so you never pay more.', test: 'We ask it one short question and let it use one tool.', done: s.model?.id === 'claude' ? `Claude is connected${who()?.name ? ` for ${who().name}` : ''}.` : `${s.model?.name} is ready.` }[s.step]
+      return { maker: 'You can connect the same one twice, with another key.', connect: s.maker === 'free' ? 'It runs at home. What your agent thinks stays there.' : isPlan() ? later && !early() ? 'What it uses counts towards your plan, like everything else you do with Claude.' : `${who() ? `${who().name ?? 'Your agent'} signs in for itself. ` : 'The next agent you wake gets this sign-in. '}Claude opens in your browser, and gives you a code to paste here.` : isChat() ? 'You sign in once, on OpenAI’s own page. All your agents can then use it.' : m?.local ? 'It answers from your own network and costs nothing for each use.' : `${m?.maker} gives it to you.`,
+        model: isChat() ? 'These come with your plan.' : m?.provider ? 'These work with your key.' : 'These are on this server.', limits: 'It stops a little before the limit, so you never pay more.', test: 'We ask it one short question and let it use one tool.', done: s.model?.later ? 'Wake an agent with it, and then sign it in.' : s.model?.id === 'claude' ? (who() ? `Claude is connected${who().name ? ` for ${who().name}` : ''}.` : 'Claude is connected. The next agent you wake gets this sign-in.') : `${s.model?.name} is ready.` }[s.step]
     },
     view: () => VIEWS[s.step](),
     pick: (id, way) => { choose(id); if (way) set({ way }) }, back: goBack, reset: () => goto('maker', fresh()),

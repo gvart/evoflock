@@ -4,8 +4,9 @@ A creature thinks with one model at a time. What works now:
 
 - **Your ChatGPT plan** (Go, Plus, Pro or Business). You sign in once on OpenAI's page, for all creatures. What they
   use counts towards your plan.
-- **Claude**, with a subscription or an Anthropic API key. Each creature signs in on its own:
-  choose your Claude plan in the welcome or for a new creature, and sign it in on Claude's page right after it wakes.
+- **Claude**, with a subscription or an Anthropic API key. Each creature signs in on its own.
+  You can sign in before the first one is awake, in the welcome or in Models: the next creature you wake gets that sign-in.
+  For any other, choose your Claude plan and sign it in on Claude's page right after it wakes.
 - **Paid models from [OpenRouter](https://openrouter.ai)**, with one key for hundreds of models from many
   makers, and a [limit in money](#models-that-cost-money).
 - **A model on your own computer**, with [Ollama](https://ollama.com) or a similar program that offers

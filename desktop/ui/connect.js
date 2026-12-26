@@ -26,15 +26,17 @@ const WHAT = { missing: 'Docker is missing', off: 'Docker is not running', denie
 function drawHere() {
   $('here-needs').textContent = s.home.way !== 'docker' ? 'The app sets everything up. No Docker is needed.' : `The app sets everything up. It needs ${s.platform === 'darwin' ? 'Docker Desktop, OrbStack or Colima' : s.platform === 'win32' ? 'Docker Desktop' : 'Docker'}.`
   const h = s.home, now = h.way === 'linux' ? h.step === 'ready' ? 'open' : h.step : SAME[h.step] ?? h.step, t = h.trouble
-  $('here-title').textContent = h.open && !['parts', 'bodies'].includes(now) ? 'Opening the house' : h.open ? 'Bringing the house up to date' : 'Making a house on this computer'
+  $('here-title').textContent = h.old ? t ? 'The house is still the old version' : 'Bringing the house up to date' : h.open && !['parts', 'bodies'].includes(now) ? 'Opening the house' : h.open ? 'Bringing the house up to date' : 'Making a house on this computer'
   const system = h.way === 'system'
-  $('here-lead').textContent = t ? '' : system ? (now === 'start' ? 'Your computer asks for your password, because this installs programs. The app does not see it.' : 'Each lives in a closed part of this computer, away from your files.') : h.way === 'linux' ? 'They live in a small Linux of their own, away from your files. The first time needs a large download.' : now === 'parts' || now === 'bodies' ? 'This is a download of about 1 GB and takes some minutes. Later starts are quick.' : 'They live in a closed part of this computer, away from your files.'
+  $('here-lead').textContent = t ? '' : h.old && !(system && now === 'start') ? 'The app is newer than your house. This takes 5 to 20 minutes, and your agents and what they know stay. The new pages then open by themselves.' : system ? (now === 'start' ? 'Your computer asks for your password, because this installs programs. The app does not see it.' : 'Each lives in a closed part of this computer, away from your files.') : h.way === 'linux' ? 'They live in a small Linux of their own, away from your files. The first time needs a large download.' : now === 'parts' || now === 'bodies' ? 'This is a download of about 1 GB and takes some minutes. Later starts are quick.' : 'They live in a closed part of this computer, away from your files.'
   $('here-lead').hidden = !!t
   $('here-steps').hidden = !!t
   if (!t) step($('here-steps'), system ? SYSTEM : h.way === 'linux' ? LINUX : HERE, now, h.step === 'ready')
   $('here-line').textContent = t ? '' : h.line.replace(/^#\d+ (?:[\d.]+ )?/, '')
   $('here-trouble').hidden = !t
   $('here-docker').hidden = h.way !== 'linux' || h.there
+  $('here-old').hidden = !h.old
+  $('here-back').hidden = h.old // it would break off half way
   if (!t) return
   $('here-what').textContent = system && t.why === 'denied' ? 'Your computer did not allow it' : WHAT[t.why]
   $('here-words').textContent = t.why === 'missing' ? `${t.words} ${s.platform === 'linux' ? 'Install it, then press Try again.' : `Install Docker Desktop, open it once, then press Try again.${s.platform === 'darwin' ? ' OrbStack and Colima work too.' : ''}`} Agents on another computer need no Docker here.` : t.words
@@ -48,6 +50,7 @@ $('to-here').addEventListener('click', startHere)
 $('here-again').addEventListener('click', startHere)
 $('here-docker').addEventListener('click', () => call('hereUp', 'docker'))
 $('here-get').addEventListener('click', () => call('getDocker'))
+$('here-old').addEventListener('click', () => call('hereMeanwhile'))
 $('here-back').addEventListener('click', () => { void call('hereCancel'); show('first') })
 
 // ---- another computer

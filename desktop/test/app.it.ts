@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -284,6 +284,56 @@ test('"all pause" on closing: quitting pauses them, and the next start lets them
   const p = await page(w.base)
   await p.waitForSelector('#page h1')
   await until('they go on', () => sent2.at(-1)?.do === 'resume')
+})
+
+test('a house here that is older than the app: that is said, the old one can be used meanwhile, and the new pages come by themselves', { skip: process.platform !== 'linux' }, async () => {
+  await app.close()
+  // a pretended Docker: its house is from an older version, and the new one is built once `go` is there. The first time that fails
+  const bin = join(data, 'bin'), go = join(data, 'go'), broken = join(data, 'broken'), made = join(data, 'made'), before = readFileSync(join(data, 'app.json'), 'utf8')
+  mkdirSync(bin)
+  writeFileSync(broken, '')
+  writeFileSync(join(bin, 'docker'), `#!/bin/sh
+case "$1 $2" in
+  info*) echo '{"OSType":"linux","MemTotal":8000000000}';;
+  "container inspect") case "$4" in *RestartCount*) echo "true 0 2026-12-24T00:00:00Z";; *) if [ -f ${made} ]; then cat ${made}; else echo "true old.1.alone.k"; fi;; esac;;
+  build*) while [ ! -f ${go} ]; do sleep 0.1; done; if [ -f ${broken} ]; then echo boom >&2; exit 1; fi;;
+  run*) for a in "$@"; do case "$a" in com.evoflock.house=*) echo "true \${a#*=}" > ${made};; esac; done;;
+  "volume inspect") echo "no such volume" >&2; exit 1;;
+  "image inspect") exit 1;;
+esac
+`)
+  chmodSync(join(bin, 'docker'), 0o755)
+  writeFileSync(join(data, 'houses.json'), JSON.stringify({ here: { key: 'k'.repeat(32), port: Number(new URL(w.base).port), shared: false, boardPort: 8443 }, prints: {}, keys: {} }))
+  writeFileSync(join(data, 'app.json'), JSON.stringify({ ...JSON.parse(before), origin: w.base }))
+  const was = { ...process.env }
+  Object.assign(process.env, { PATH: `${bin}:${process.env.PATH}`, EVOFLOCK_WAY: 'docker' })
+  try {
+    await launch()
+    const p = await page('connect.html#here')
+    await p.waitForFunction(() => document.getElementById('here-title')!.textContent === 'Bringing the house up to date')
+    assert.equal(await p.locator('#here-back').isVisible(), false)
+    await shot(p, 'house-old')
+    // it fails: that is said, and can be tried again
+    writeFileSync(go, '')
+    await p.waitForFunction(() => document.getElementById('here-title')!.textContent === 'The house is still the old version')
+    await shot(p, 'house-old-failed')
+    rmSync(go); rmSync(broken)
+    await p.click('#here-again')
+    await p.waitForFunction(() => document.getElementById('here-title')!.textContent === 'Bringing the house up to date')
+    await p.click('#here-old')
+    const old = await page(w.base)
+    await old.waitForLoadState()
+    await old.evaluate(() => { (window as unknown as { old: boolean }).old = true })
+    writeFileSync(go, '')
+    await until('the new house was started', () => existsSync(made))
+    await until('the page was loaded again', () => old.evaluate(() => !(window as unknown as { old?: boolean }).old).catch(() => false))
+  } finally {
+    process.env = was
+    await app.close()
+    writeFileSync(join(data, 'houses.json'), '{}')
+    writeFileSync(join(data, 'app.json'), before)
+    await launch()
+  }
 })
 
 test('started by the computer it shows no window; an observatory that is gone is said, and it comes back by itself', async () => {

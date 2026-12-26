@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { connect, createServer as tcp, type AddressInfo } from 'node:net'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
@@ -20,10 +20,10 @@ async function until<T>(what: string, fn: () => T | undefined | Promise<T | unde
 }
 
 type Started = { data: string; page: (part: string) => Promise<Page>; ended: () => boolean }
-/** Starts the packed app with nothing kept, and ends it after `work`. */
-async function withApp(work: (a: Started) => Promise<void>): Promise<void> {
+/** Starts the packed app, with nothing kept unless `data` has it, and ends it after `work`. */
+async function withApp(work: (a: Started) => Promise<void>, data = mkdtempSync(join(tmpdir(), 'desk-packed-'))): Promise<void> {
   assert.ok(process.env.APP, 'APP names the packed program')
-  const data = mkdtempSync(join(tmpdir(), 'desk-packed-'))
+  rmSync(join(data, 'DevToolsActivePort'), { force: true }) // of the start before
   const said: string[] = []
   const app = spawn(resolve(process.env.APP), [`--user-data-dir=${data}`, '--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { stdio: 'pipe' })
   app.stdout.on('data', (d) => said.push(String(d)))
@@ -41,6 +41,8 @@ async function withApp(work: (a: Started) => Promise<void>): Promise<void> {
   } catch (err) { console.error(said.join('')); console.error('what failed:', err); throw err } finally {
     await browser?.close().catch(() => {})
     app.kill()
+    for (let i = 0; i < 100 && !ended; i++) await wait(100)
+    if (!ended) app.kill('SIGKILL')
   }
 }
 type Api = (method: string, path: string, body?: unknown) => Promise<{ status: number; body: Record<string, any> }>
@@ -203,8 +205,10 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
   assert.ok(!existsSync(at), 'a house is here already')
   const bin = () => join(at, readdirSync(at).find((n) => n.startsWith('lima-'))!, 'bin', 'limactl')
   const lima = (...a: string[]) => execFileSync(bin(), ['--tty=false', ...a], { encoding: 'utf8', env: { ...process.env, LIMA_HOME: join(at, 'linux') }, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  let kept = ''
   try {
     await withApp(async ({ data, page, ended }) => {
+      kept = data
       const main = await page('connect.html')
       await main.waitForFunction(() => /No Docker is needed/.test(document.getElementById('here-needs')!.textContent!))
       await main.click('#to-here')
@@ -282,6 +286,31 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
       await joins({ data, page }, main, api, 'linux-vm')
       assert.equal(lima('list', '--format', '{{.Name}} {{.Status}}').split('\n').sort().join(), 'house Running,place Running')
     })
+    if (process.env.PLACE === '1') return
+
+    // the app is a newer one than the house: 0.9.1 had no Claude plan in the first setup, and its page stayed after the update
+    const START = '/opt/keeper/public/pages/start.js', file = join(kept, 'houses.json')
+    lima('shell', '--workdir', '/', 'house', 'sudo', 'sed', '-i', 's/later: name/plan: false/', START)
+    const houses = JSON.parse(readFileSync(file, 'utf8'))
+    writeFileSync(file, JSON.stringify({ ...houses, here: { ...houses.here, hash: 'of an older one' } }))
+    await withApp(async ({ page, ended }) => {
+      const from = Date.now(), main = await page('connect.html#here')
+      await main.waitForFunction(() => document.getElementById('here-old')?.checkVisibility())
+      await shot(main, 'linux-update')
+      await main.click('#here-old')
+      await until('the old version', () => main.url().startsWith(`http://127.0.0.1:${houses.here.port}`) || undefined)
+      const plan = () => main.evaluate(async () => ({ same: 'stayed' in window, offers: (await (await fetch('/pages/start.js')).text()).includes('later: name') })).catch(() => null)
+      assert.equal((await until('its pages', plan))?.offers, false)
+      await main.evaluate(() => { Object.assign(window, { stayed: true }) })
+      await until('the new pages, loaded by themselves', async () => {
+        assert.ok(!ended(), 'the app ended by itself')
+        await wait(1800)
+        const now = await plan()
+        return (now?.offers && !now.same) || undefined
+      }, 900)
+      console.log(`the house is up to date after ${Math.round((Date.now() - from) / 1000)} s`)
+      await shot(main, 'linux-updated')
+    }, kept)
   } catch (err) {
     try { console.error(lima('shell', '--workdir', '/', 'house', 'sudo', 'journalctl', '--no-pager', '-n', '80')) } catch { /* it is not there */ }
     throw err

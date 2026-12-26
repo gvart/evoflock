@@ -91,7 +91,7 @@ test('from the film to the first one: everything that was answered is kept or se
   await expect(page.getByRole('button', { name: /^Wake/ })).toHaveCount(0)
   // a plan or a key: both ways are there
   await press(page, /^Claude/)
-  await title(page, 'Use your Claude plan')
+  await title(page, 'Sign in with your plan')
   await press(page, 'A key')
   await expect(page.locator('#page h1')).toHaveText('What is your key?')
   await press(page, 'Back')
@@ -128,7 +128,34 @@ test('from the film to the first one: everything that was answered is kept or se
   expect(wrong).toEqual([])
 })
 
-test('with a Claude plan: the first one wakes without a key, and is then signed in', async ({ page }) => {
+test('with a Claude plan: the sign-in is made before the first one wakes, which then needs none', async ({ page }) => {
+  await page.route('**/api/claude/token', (r) => r.fulfill({ json: { state: 'connected', kind: 'subscription', checkedAt: 1 } }))
+  const wrong = await enter(page, '#/start/5')
+  await page.route('**/api/connections/creatures/2', (r) => r.fulfill({ json: { ok: true } }))
+  await press(page, /^Claude/)
+  await title(page, 'Sign in with your plan')
+  await expect(page.locator('#page')).toContainText('The next agent you wake gets this sign-in.')
+  expect(await sideways(page)).toBe(false)
+  expect(await weak(page)).toEqual([])
+  await page.route('**/api/claude', (r) => r.fulfill({ json: { state: 'connected', kind: 'subscription', checkedAt: 1 } }))
+  await page.getByLabel('Paste the code that Claude shows you').fill('sk-ant-oat01-aaaaaaaaaaaaaaaaaaaaaaaaaaaa')
+  await press(page, 'Connect')
+  await title(page, 'What does Robin think with?')
+  await expect(page.getByRole('radio', { name: /^Claude/ })).toBeChecked()
+  await expect(page.locator('#page')).toContainText('You are signed in.')
+  await page.route('**/api/creatures', async (r) => { if (r.request().method() !== 'POST') return r.fallback(); const res = await r.fetch(); await r.fulfill({ response: res, json: { ...await res.json(), signedIn: true } }) })
+  await press(page, 'Wake Robin')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Robin is (waking up|awake|here)$/)
+  // from here on it would be asked for its sign-in
+  await expect.poll(async () => (await (await page.request.get(`${house.base}/api/creatures`)).json()).creatures.find((c: { id: number }) => c.id === 2)?.alive, { timeout: 20_000 }).toBe(true)
+  await expect(page.locator('#page [role=status]')).toHaveText(/You can already look around|first words/)
+  await page.waitForTimeout(3000)
+  await expect(page.getByRole('link', { name: 'Sign it in with Claude' })).toHaveCount(0)
+  expect(wrong).toEqual([])
+})
+
+test('with a Claude plan where nobody can sign in before: the first one wakes without a key, and is then signed in', async ({ page }) => {
+  await page.route('**/api/setup', async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const res = await r.fetch(); await r.fulfill({ response: res, json: { ...await res.json(), bareHost: false } }) })
   const wrong = await enter(page, '#/start/5')
   await page.route('**/api/connections/creatures/2', (r) => r.fulfill({ json: { ok: true } }))
   await press(page, /^Claude/)

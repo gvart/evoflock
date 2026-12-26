@@ -284,3 +284,39 @@ test('while an end waits, nothing is told to it, saved of it or given back to it
   }
   assert.equal(existsSync(join(w.one.dataDir, 'control', 'inbox')), false)
 }))
+
+test('a Claude login made before anybody was there goes to the next one who thinks with Claude, and to no other', async () => {
+  const w = world()
+  const TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-SENTINELtokenAAAAAAAAAAAAAAAAAAAA\n'
+  let first = `OTHER=1\n${TOKEN}`
+  const dir = join(w.roots.keeperData, 'models')
+  mkdirSync(dir, { recursive: true })
+  const mind = { dir, creature: 1, url: 'http://127.0.0.1:1/v1', readEnv: () => first, writeEnv: (v: string) => { first = v }, ready: () => true }
+  const s = makeSteward({ roots: w.roots, host: w.host, one: { ...w.one, mind }, clock: () => T, owner: () => w.e.owner, models: { dir, relayPort: 1, lists: async () => [] } })
+  const env = (id: number) => readFileSync(pathsOf(w.roots, id).envFile, 'utf8')
+  // refused before it began: the login still waits
+  assert.equal((await s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: -1, mode: 'with' })).ok, false)
+  assert.ok(first.includes(TOKEN))
+  const r = await s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: 3, mode: 'with' })
+  await helper.lastBirth
+  assert.deepEqual([r.ok, r.signedIn], [true, true])
+  assert.ok(env(r.creatureId!).includes(TOKEN.trim()))
+  assert.equal(first, 'OTHER=1\n')
+  const next = await s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: 3, mode: 'with' })
+  await helper.lastBirth
+  assert.deepEqual([next.ok, next.signedIn, env(next.creatureId!).includes('sk-ant')], [true, undefined, false])
+})
+
+test('the Claude login of creature 1 stays its own while it lives', async () => {
+  const w = world(), TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-SENTINELtokenAAAAAAAAAAAAAAAAAAAA\n'
+  let first = TOKEN
+  const dir = join(w.roots.keeperData, 'models')
+  mkdirSync(dir, { recursive: true })
+  const mind = { dir, creature: 1, url: 'http://127.0.0.1:1/v1', readEnv: () => first, writeEnv: (v: string) => { first = v }, ready: () => true }
+  const s = makeSteward({ roots: w.roots, host: w.host, one: { ...w.one, mind }, clock: () => T, owner: () => w.e.owner, models: { dir, relayPort: 1, lists: async () => [] } })
+  assert.equal((await s.handle({ do: 'creature-new', runtime: 'bare', lifespanDays: null, mode: 'with' })).ok, true)
+  await helper.lastBirth
+  const r = await s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: 3, mode: 'with' })
+  await helper.lastBirth
+  assert.deepEqual([r.ok, r.signedIn, first], [true, undefined, TOKEN])
+})

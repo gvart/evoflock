@@ -62,7 +62,7 @@ function state() {
     ...choices(), origin: s.origin,
     // what agents may use on this computer, and what they did there lately
     doors: { browser: { on: !!doors.browser(s.origin), known: !!doors.browser(s.origin)?.connection, shown: agentBrowser.open }, programs: doors.of(s.origin).filter((d) => d.kind === 'program').map((d) => ({ id: d.id, name: d.name, command: d.command ?? '', known: d.connection !== null, state: programs.state(d.id) })), open: doors.of(s.origin).filter((d) => d.kind === 'folder').map((d) => ({ id: d.id, name: d.name, path: d.path, change: d.change, known: d.connection !== null })), used: doors.used(s.origin), trouble: doorway.trouble },
-    home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), shared: homes.file.now.here?.shared ?? false, working: homes.here.working, way: homes.way }, other: homes.other,
+    home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), old: outdated, shared: homes.file.now.here?.shared ?? false, working: homes.here.working, way: homes.way }, other: homes.other,
     place: { ...homes.place.state, can: homes.canPlace, way: homes.placeWay, there: homes.file.now.place?.hash !== undefined, of: homes.file.now.place?.joined ?? null, working: homes.place.working },
   }
 }
@@ -148,6 +148,8 @@ function openPage(place = wanted): void {
   if (!main) return
   const { origin } = settings.now
   if (origin === null) void main.loadFile(join(ROOT, 'ui', 'connect.html'))
+  // the pages of a house that is being brought up to date are those of its old version
+  else if (outdated && !meanwhile && homes.isHere(origin)) { if (!isOwn(main)) void main.loadFile(join(ROOT, 'ui', 'connect.html'), { hash: 'here' }) }
   else if (place || !sameOrigin(main.webContents.getURL(), origin)) main.loadURL(`${origin}/${place}`).catch(() => { /* did-fail-load shows why */ })
 }
 function showMain(place = wanted): void {
@@ -166,14 +168,22 @@ function followLink(link: string | undefined): void {
   if (house) showMain()
 }
 const linkIn = (argv: string[]) => argv.find((a) => /^evoflock:/i.test(a))
+/** The house on this computer is from an older version than this app, and is not up to date yet. */
+let outdated = false
+/** The person goes on in the old one until then. */
+let meanwhile = false
 /** The house on this computer: starts it, or brings it up to date, and opens it. */
 async function openHere(way?: 'docker'): Promise<boolean> {
+  if (!outdated && homes.isHere(settings.now.origin) && await homes.here.isOld().catch(() => false)) { outdated = true; meanwhile = false; openPage() }
   const ok = await homes.hereUp(way), { origin } = homes.here
   if (!ok || !origin) return false
+  const was = outdated
+  outdated = meanwhile = false
   goTo(origin)
   await house.refresh()
-  // a page that is open is loaded again once the app has come in: see `entered`
+  // a page that is open is loaded again once the app has come in: see `entered`. One of the old version is, also without that
   if (main && isOwn(main)) openPage()
+  else if (main && was && sameOrigin(main.webContents.getURL(), origin)) main.webContents.reload()
   return true
 }
 function computerName(): string { return hostname().replace(/\.(local|lan|home)$/i, '').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim().slice(0, 30) || 'this computer' }
@@ -401,6 +411,7 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
   // a house on this computer. How far it is, and what is wrong, is in the state
   hereUp: (arg) => { void openHere(arg === 'docker' ? arg : undefined) },
   hereCancel: () => homes.here.cancel(),
+  hereMeanwhile: () => { meanwhile = true; openPage() },
   hereStop: async () => { await homes.here.stop(); await house.refresh() },
   hereShare: async (arg) => { if (typeof arg !== 'boolean') throw new Error('yes or no'); if (!await homes.here.share(arg)) throw new Error(homes.here.state.trouble?.words ?? 'That did not work.'); await house.refresh() },
   getDocker: () => toBrowser(process.platform === 'linux' ? 'https://docs.docker.com/engine/install/' : 'https://www.docker.com/products/docker-desktop/'),

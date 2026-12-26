@@ -54,6 +54,18 @@ function world(o: { /** what is told to `exec` */ told?: string[]; as?: 'place';
 }
 const verbs = (calls: string[][]) => calls.map((c) => c.slice(0, c[0] === 'image' ? 2 : 1).join(' '))
 
+test('a house made from other parts than the app has is old, until it was brought up to date', async () => {
+  const w = world()
+  assert.equal(await w.here.isOld(), false, 'there is none')
+  await w.here.up()
+  assert.equal(await w.here.isOld(), false)
+  writeFileSync(join(w.src, 'keeper', 'a.ts'), 'newer')
+  assert.equal(await w.here.isOld(), true)
+  w.again()
+  await w.here.up()
+  assert.equal(await w.here.isOld(), false)
+})
+
 test('the first start builds the house, starts it, and follows it until its page answers', async () => {
   const w = world()
   assert.equal(await w.here.up(), true)

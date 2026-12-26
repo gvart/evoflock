@@ -28,6 +28,8 @@ export class OnSystem {
   up(): Promise<boolean> { return (this.busy ??= this.work().finally(() => { this.busy = null })) }
   /** What runs as root can't be ended from here; it can be begun again at any time. */
   cancel(): void { /* it goes on */ }
+  /** Whether it was installed from other parts than this app has: up() then brings it up to date. */
+  async isOld(): Promise<boolean> { const hash = this.o.kept.get()?.hash; return hash !== undefined && hash !== fingerprint(this.o.source) }
 
   private async opens(tries: number): Promise<boolean> {
     for (let i = 0; i < tries; i++) { if (await this.o.answers(`http://127.0.0.1:${PORT}`)) return true; await this.wait(1500) }

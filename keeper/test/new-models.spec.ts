@@ -178,6 +178,24 @@ test('a Claude plan: Claude’s page opens, its code connects, and a refused one
   } finally { await x.close() }
 })
 
+test('a plan signed in to before anybody is awake is shown, and can be signed out of', async ({ page }) => {
+  const x = await modelsWorld({ alive: false })
+  try {
+    let state = 'connected'
+    await page.route('**/api/claude', (r) => r.fulfill({ json: { state, kind: state === 'connected' ? 'subscription' : null, checkedAt: 1 } }))
+    await page.route('**/api/claude/disconnect', (r) => { state = 'not-connected'; return r.fulfill({ json: { state, kind: null, checkedAt: 1 } }) })
+    const wrong = await enter(page, x.w.base, '#/models')
+    await expect(card(page, 'Claude')).toContainText('Your next agent Signed in')
+    await expect(card(page, 'Claude')).toContainText('The next agent you wake gets this sign-in.')
+    expect(await sideways(page)).toBe(false)
+    expect(await weak(page)).toEqual([])
+    await card(page, 'Claude').getByRole('button', { name: 'Sign out' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click()
+    await expect(card(page, 'Claude')).toContainText('Not connected yet')
+    expect(wrong).toEqual([])
+  } finally { await x.close() }
+})
+
 test('a small free one shows how far it is, and can be stopped', async ({ page }) => {
   const x = await modelsWorld()
   const offers = [{ id: 'a', name: 'Small 4B', maker: 'Someone', licence: 'Apache 2.0', licenceUrl: 'https://example.com/l', bytes: 2.7e9, program: 3e8, needs: 7e9, note: 'The better one.', no: null, best: true }, { id: 'b', name: 'Tiny 2B', maker: 'Someone', licence: 'Apache 2.0', licenceUrl: 'https://example.com/l', bytes: 1.3e9, program: 3e8, needs: 4e9, note: 'Faster.', no: 'It needs more memory.', best: false }]

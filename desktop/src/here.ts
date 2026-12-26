@@ -185,6 +185,8 @@ export class Here {
     for (const v of [VOLUME, OLD.volume]) if ((await this.docker(['volume', 'inspect', '--format', 'ok', v])).code === 0) return true
     return false
   }
+  /** Whether a house is here that was made from other parts than this app has: up() then brings it up to date. */
+  async isOld(): Promise<boolean> { const is = await this.container(); return !!is?.seal && is.seal.split('.')[0] !== fingerprint(this.o.source) }
   async isRunning(): Promise<boolean> { return (await this.container())?.running === true }
 
   /** Builds and starts what is not there yet, and brings an older house up to date. True when its page answers. A second call

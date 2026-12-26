@@ -9,7 +9,7 @@ import { icon, isPhone, pick, slider, still } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
 import { siteOf } from './account.js'
 import { answers, box, daysWord, firstWords, hours, tape } from './birth-parts.js'
-import { cannot, connectAI } from './connections-forms.js'
+import { canEarly, cannot, connectAI, signedEarly } from './connections-forms.js'
 import { END, film } from './start-film.js'
 import { drawn as pictured, fromFile, keyOf, mayBoxes, nameOfIt, officials, take, withMine, whoCards } from './official-parts.js'
 
@@ -50,7 +50,7 @@ const aboutMe = () => ({ ...(s.me.trim() ? { name: s.me.trim() } : {}), ...(care
 /** Somebody is here already. A place where nobody was born yet is in the list too. */
 const lived = () => house.creatures.some((c) => c.alive || (c.birth && c.birth.state !== 'failed'))
 // a Claude plan is there once it was chosen: whoever wakes signs in for itself afterwards
-const usable = (d) => d.models.filter((m) => (m.id === 'claude' ? s.model === 'claude' : !cannot(m)))
+const usable = (d) => d.models.filter((m) => (m.id === 'claude' ? s.model === 'claude' || d.signed : !cannot(m)))
 const mind = (d) => { const l = usable(d); return l.find((m) => m.id === s.model) ?? (s.other ? null : l.find((m) => m.test) ?? l[0] ?? null) }
 const costs = (m) => (m.money ? [m.money.day === null ? '' : `$${m.money.day} a day`, m.money.week === null ? '' : `$${m.money.week} a week`].filter(Boolean).join(', ') : '')
 
@@ -65,7 +65,7 @@ async function wake(cx) {
     await post('/setup', { step: 'done', data: {} })
     house.setup = await get('/setup')
     const r = await post('/creatures', { lifespanDays: s.days, mode: 'with', runtime: 'container', boards: 'commons', name: name(), ...(a ? fromFile(a, s.taken, s) : { nature: { talkative: s.x, careful: 100 - s.y, ...start?.more }, ...(s.about.trim() ? { about: s.about.trim() } : {}), ...(s.colour ? { colour: s.colour } : {}) }), ...(m.id === 'claude' ? {} : { model: m.id, limit: m.money ? { kind: 'money', day: null, week: null } : { kind: 'time', minutesPerDay: s.minutes } }) })
-    s.born = r.creatureId; s.signs = m.id === 'claude'; s.unset = r.boardsError ? [r.boardsError] : []
+    s.born = r.creatureId; s.signs = m.id === 'claude' && !r.signedIn; s.unset = r.boardsError ? [r.boardsError] : []
   } catch (err) { s.busy = false; s.wrong = err.message; return cx.draw() }
   if (!s.asks) await put(`/connections/creatures/${s.born}`, { asks: false }).catch((err) => s.unset.push(err.message))
   s.busy = false; fresh = true
@@ -127,7 +127,7 @@ ${s.hours ? html`<div class="tg shr"><span>From</span>${pick({ value: s.from, op
   (cx, set) => {
     const d = cx.data, l = usable(d), m = mind(d)
     if (!l.length || s.other) return [ai.step === 'maker' ? `What does ${name()} think with?` : ai.title, ai.step === 'maker' ? `${name()} needs one AI to wake up. You can add more later.` : ai.line, html`<div class="sai">${ai.view()}</div>`]
-    return [`What does ${name()} think with?`, l.length > 1 ? 'You can change this later. It keeps its memories.' : 'This one works. You can change it later.', html`${answers({ name: 'mind', label: 'What it thinks with', value: m?.id, list: l.map((x) => ({ id: x.id, name: x.name, line: x.id === 'claude' ? `Through your Claude plan. You sign ${name()} in right after it wakes.` : x.money ? `You pay for what it uses, at most ${costs(x)}.` : x.provider === 'chatgpt' ? 'Through your ChatGPT plan. When that is used up, it sleeps.' : 'It costs nothing for each use, and may think slowly.' })), onpick: (model) => set({ model }) })}${m && !m.money && m.id !== 'claude' ? hours({ minutes: s.minutes, set: (minutes) => set({ minutes }) }) : ''}<button type="button" class="tx" onclick=${() => { ai.reset(); set({ other: true }) }}>${icon('plus', 18)} Connect another one</button>`]
+    return [`What does ${name()} think with?`, l.length > 1 ? 'You can change this later. It keeps its memories.' : 'This one works. You can change it later.', html`${answers({ name: 'mind', label: 'What it thinks with', value: m?.id, list: l.map((x) => ({ id: x.id, name: x.name, line: x.id === 'claude' ? `Through your Claude plan. ${d.signed ? 'You are signed in.' : `You sign ${name()} in right after it wakes.`}` : x.money ? `You pay for what it uses, at most ${costs(x)}.` : x.provider === 'chatgpt' ? 'Through your ChatGPT plan. When that is used up, it sleeps.' : 'It costs nothing for each use, and may think slowly.' })), onpick: (model) => set({ model }) })}${m && !m.money && m.id !== 'claude' ? hours({ minutes: s.minutes, set: (minutes) => set({ minutes }) }) : ''}<button type="button" class="tx" onclick=${() => { ai.reset(); set({ other: true }) }}>${icon('plus', 18)} Connect another one</button>`]
   },
 ]
 /** What is not answered yet. */
@@ -195,11 +195,11 @@ ${failed ? html`<div class="tg"><button type="button" class="btn pri" onclick=${
 
 export default {
   css: true,
-  load: async (cx) => ({ models: (await get('/models', cx.signal)).models }),
+  async load(cx) { const [{ models }, signed] = await Promise.all([get('/models', cx.signal), signedEarly(cx.signal)]); return { models, signed } },
   enter(cx) {
     now = cx
     s.feats ??= [...(house.setup?.features ?? SETS[0].has)]
-    ai ??= connectAI({ redraw: () => now?.draw(), later: name, done: async (m) => { s.model = m.id; await now?.reload(); s.other = false; ai.reset(); fresh = true; now?.draw() } })
+    ai ??= connectAI({ redraw: () => now?.draw(), later: name, early: canEarly, done: async (m) => { s.model = m.id; await now?.reload(); s.other = false; ai.reset(); fresh = true; now?.draw() } })
     addEventListener('keydown', skip); addEventListener('resize', again)
     // whoever is shaping somebody already is not interrupted
     officials().then((r) => { offer = withMine(r.agents, s.agent); if (s.at >= 3) s.ready ??= !!s.taken; now?.draw() }, () => {})

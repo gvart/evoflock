@@ -9,7 +9,7 @@ import { ask, dialog, did, icon, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
 import { sign } from './connections-brands.js'
-import { cannot, connectAI, field, keyKind, limitsOf, makerOf, PLAN, priceForm, rate, runTest, sentence, testing, usd, USAGE } from './connections-forms.js'
+import { canEarly, cannot, connectAI, field, keyKind, limitsOf, makerOf, PLAN, priceForm, rate, runTest, sentence, testing, usd, USAGE } from './connections-forms.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const isClaude = (m) => m.id === 'claude'
@@ -142,12 +142,14 @@ const userName = (u) => u.name ?? nameOf(byId(u.id)) ?? `Agent ${u.id}`
 const people = (m) => { const l = m.usedBy, own = l.map((u) => byId(u.id)).filter(Boolean); return l.length ? html`<span class="mdp"><span>${own.slice(0, 3).map((c) => creature(c, 24, { awake: true }))}</span><span class="el">${l.length > 3 ? `${userName(l[0])} and ${l.length - 1} more` : names(l.map(userName))}</span></span>` : html`<span class="sm">Nobody uses it</span>` }
 const amountOf = (word, spent, of_, left) => html`<div class=${left <= 0 ? 'out' : null}><p><span>${word}</span><span><b>${usd(spent)}</b> <span class="sm">of ${usd(of_)}</span></span></p>${bar(spent / of_, `${word}: ${usd(spent)} of ${usd(of_)}`)}<p class="sm">${usd(Math.max(0, left))} left</p></div>`
 function claudeCard(cx, m) {
+  // signed in to before anybody was awake to have it
+  const early = ['connected', 'failed'].includes(cx.data.early?.state) ? cx.data.early : null, kept = early?.state === 'connected'
   const on = cx.data.claude, users = m.usedBy.length ? m.usedBy : living().slice(0, 1).map((c) => ({ id: c.id, name: nameOf(c) })), ready = users.filter((u) => on[u.id]?.state === 'connected').length
   const state = (u) => ({ connected: 'Signed in', failed: 'Claude refused it' })[on[u.id]?.state] ?? (on[u.id] ? 'Not signed in' : 'Not known')
   return html`<article class="bx mdc" key="claude"><div class="mdh">${sign('claude')}<div><h2 class="h2">Claude</h2><p class="sm">Each one signs in for itself</p></div></div>
-${users.length ? mark(ready === users.length ? { word: 'Ready', is: 'ok' } : { word: ready ? `${users.length - ready} of ${users.length} can’t think with it yet` : 'Not signed in yet', is: 'warn' }) : mark({ word: 'Not connected yet', is: '' })}
-<div class="mdl">${users.slice(0, 6).map((u) => html`<div key=${u.id}>${byId(u.id) ? creature(byId(u.id), 24, { awake: true }) : ''}<span class="el"><span>${userName(u)}</span> <span class="sm">${state(u)}${on[u.id]?.kind === 'api-key' ? ', with a key' : ''}</span></span>${on[u.id]?.state === 'connected' ? html`<button type="button" class="tx" aria-label=${`Sign out ${userName(u)}`} onclick=${async () => { if (await ask({ title: `Sign ${userName(u)} out?`, text: 'It can’t wake up until you sign it in again or give it another model.', yes: 'Sign it out', red: true }) && await did(() => of(u.id).post('/claude/disconnect'), 'It is signed out.')) void cx.reload() }}>Sign out</button>` : html`<a class="tx" href=${cx.href('models', { sub: ['new', 'claude', u.id] })} aria-label=${`Sign in ${userName(u)}`}>Sign in</a>`}</div>`)}</div>
-<div class="mdf">${users.length > 6 ? html`<span class="sm">And ${users.length - 6} more</span>` : html`<span class="sm">${m.usedBy.length ? 'How much of the plan each may use is in its day.' : 'Nobody uses it'}</span>`}</div></article>`
+${users.length ? mark(ready === users.length ? { word: 'Ready', is: 'ok' } : { word: ready ? `${users.length - ready} of ${users.length} can’t think with it yet` : 'Not signed in yet', is: 'warn' }) : mark(kept ? { word: 'Signed in', is: 'ok' } : { word: early ? 'Claude refused it' : 'Not connected yet', is: early ? 'warn' : '' })}
+<div class="mdl">${early ? html`<div key="early"><span class="el"><span>Your next agent</span> <span class="sm">${kept ? 'Signed in' : 'Claude refused it'}${early.kind === 'api-key' ? ', with a key' : ''}</span></span><button type="button" class="tx" onclick=${async () => { if (await ask({ title: 'Sign out?', text: 'The next agent you wake then has to sign in for itself.', yes: 'Sign out', red: true }) && await did(() => post('/claude/disconnect'), 'It is signed out.')) void cx.reload() }}>Sign out</button></div>` : ''}${users.slice(0, 6).map((u) => html`<div key=${u.id}>${byId(u.id) ? creature(byId(u.id), 24, { awake: true }) : ''}<span class="el"><span>${userName(u)}</span> <span class="sm">${state(u)}${on[u.id]?.kind === 'api-key' ? ', with a key' : ''}</span></span>${on[u.id]?.state === 'connected' ? html`<button type="button" class="tx" aria-label=${`Sign out ${userName(u)}`} onclick=${async () => { if (await ask({ title: `Sign ${userName(u)} out?`, text: 'It can’t wake up until you sign it in again or give it another model.', yes: 'Sign it out', red: true }) && await did(() => of(u.id).post('/claude/disconnect'), 'It is signed out.')) void cx.reload() }}>Sign out</button>` : html`<a class="tx" href=${cx.href('models', { sub: ['new', 'claude', u.id] })} aria-label=${`Sign in ${userName(u)}`}>Sign in</a>`}</div>`)}</div>
+<div class="mdf">${users.length > 6 ? html`<span class="sm">And ${users.length - 6} more</span>` : html`<span class="sm">${m.usedBy.length ? 'How much of the plan each may use is in its day.' : kept ? 'The next agent you wake gets this sign-in.' : 'Nobody uses it'}</span>`}</div></article>`
 }
 /** The sign-in with ChatGPT, one for the house: shown while there is one, or while a model needs it. */
 function chatCard(cx) {
@@ -193,7 +195,7 @@ let ai = null, asked = ''
 const signer = (cx) => byId(cx.sub[2]) ?? byId(cx.state.signer) ?? cx.creature
 function begin(cx) {
   ai?.leave()
-  ai = connectAI({ redraw: () => cx.draw(), who: () => signer(cx), ending: ({ model, rename: named, busy }) => html`<div class="tg aig">${model.id !== 'claude' && local().length ? html`<button type="button" class="btn pri" ?disabled=${busy} onclick=${async () => { if (await named() && await give({ usedBy: [], ...model, name: ai.model.name })) cx.go('models') }}>Give it to an agent</button>` : ''}<button type="button" class="btn" ?disabled=${busy} onclick=${async () => { if (await named()) cx.go('birth') }}>Wake a new one with it</button><button type="button" class=${`btn${model.id === 'claude' || !local().length ? ' pri' : ''}`} ?disabled=${busy} onclick=${async () => { if (await named()) cx.go('models') }}>To the list</button></div>` })
+  ai = connectAI({ redraw: () => cx.draw(), who: () => signer(cx), ...(!signer(cx) && !canEarly() ? { later: () => 'Your agent' } : {}), ending: ({ model, rename: named, busy }) => html`<div class="tg aig">${model.id !== 'claude' && local().length ? html`<button type="button" class="btn pri" ?disabled=${busy} onclick=${async () => { if (await named() && await give({ usedBy: [], ...model, name: ai.model.name })) cx.go('models') }}>Give it to an agent</button>` : ''}<button type="button" class="btn" ?disabled=${busy} onclick=${async () => { if (await named()) cx.go('birth') }}>Wake a new one with it</button><button type="button" class=${`btn${model.id === 'claude' || !local().length ? ' pri' : ''}`} ?disabled=${busy} onclick=${async () => { if (await named()) cx.go('models') }}>To the list</button></div>` })
   if (cx.sub[1]) ai.pick(cx.sub[1])
 }
 function adding(cx) {
@@ -214,7 +216,8 @@ export default {
     const { models, free = null } = await get('/models', cx.signal), plan = models.find(isClaude)
     const ids = (plan?.usedBy.length ? plan.usedBy.map((u) => u.id) : living().slice(0, 1).map((c) => c.id)).slice(0, 12)
     const claude = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await quiet(of(id).get('/claude', cx.signal))])))
-    return { models, free, claude, chat: await quiet(get(PLAN, cx.signal)) }
+    const early = canEarly() ? await quiet(get('/claude', cx.signal)) : null
+    return { models, free, claude, early, chat: await quiet(get(PLAN, cx.signal)) }
   },
   view(cx) {
     if (cx.sub[0] === 'new') return ai ? adding(cx) : ''

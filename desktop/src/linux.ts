@@ -59,6 +59,8 @@ export class InLinux {
   /** `join` is needed for a place that is new, or that goes to another house. */
   up(join?: Joining): Promise<boolean> { return (this.busy ??= this.work(join).finally(() => { this.busy = null; this.ending = null })) }
   cancel(): void { this.ending?.abort() }
+  /** Whether what is here was installed from other parts than this app has: up() then brings it up to date. */
+  async isOld(): Promise<boolean> { const hash = this.o.kept.get()?.hash; return hash !== undefined && hash !== fingerprint(this.o.source) }
 
   private get bin(): string { return join(this.dir, `lima-${LIMA.version}`, 'bin', 'limactl') }
   private lima(args: string[], o: Omit<NonNullable<Parameters<Run>[2]>, 'env' | 'signal'> = {}) {

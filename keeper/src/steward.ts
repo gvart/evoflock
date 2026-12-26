@@ -26,7 +26,7 @@ import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
 import { chatGPT, type ChatGPTOptions } from './chatgpt.ts'
 import { freeModel, type FreeOptions } from './free-model.ts'
-import { envSecret } from './claude-auth.ts'
+import { envSecret, envWith, envWithout } from './claude-auth.ts'
 import { centralFor, centralNames, handleCentral, sweep } from './central-accounts.ts'
 import { kindOf } from './connection-kinds.ts'
 import { connectionSecrets, handleConnections, kindsHere, kindsOf, letAllIn, letInFar, takeBack, type Home } from './connections.ts'
@@ -971,6 +971,12 @@ export function makeSteward(o: StewardOptions) {
     }),
   }) : null
 
+  /** A Claude login that was made before anybody was there to have it: it waits in the place of creature 1. */
+  function earlyLogin() {
+    const { mind, life } = o.one
+    if (!mind || !life || inhabited(o.one) !== false || readBirth(life.keeperData)?.state === 'preparing') return null
+    try { return envSecret(mind.readEnv()) } catch (err) { console.error('the login that waits for somebody:', (err as Error).message); return null }
+  }
   async function handleOne(cmd: unknown): Promise<Result> {
     const s = split(cmd)
     if ('error' in s) return { ok: false, error: s.error }
@@ -1032,10 +1038,14 @@ export function makeSteward(o: StewardOptions) {
           created = addCreature(o.roots.keeperData, o.clock()).id
           o.host.prepare(created)
         } catch (err) { return failed('a birth', err) }
+        const early = n.model === undefined ? earlyLogin() : null, mine = envFor(created)!.mind
+        if (early) mine?.writeEnv(envWith(mine.readEnv(), early.kind, early.secret))
         const r = await run(created, n, born(envFor(created)!, created))
         // refused before anything began: it was never born
-        if (!r.ok) removeCreature(o.roots.keeperData, created)
-        return r.ok ? { ...r, creatureId: created } : r
+        if (!r.ok) { if (early) mine?.writeEnv(envWithout(mine.readEnv())); removeCreature(o.roots.keeperData, created); return r }
+        // it is this one's alone from now on
+        if (early && mine) o.one.mind!.writeEnv(envWithout(o.one.mind!.readEnv()))
+        return { ...r, creatureId: created, ...(early && mine ? { signedIn: true as const } : {}) }
       }
       if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : run(1, n, born(await asked(n.model, n.limit, envFor(1)!), 1))
       // a new life where a container creature lived before
