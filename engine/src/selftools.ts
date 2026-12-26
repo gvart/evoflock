@@ -310,7 +310,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     try { st = fs.statSync(at); } catch { throw new Error(`there is no file ${file} in your home`); }
     if (!st.isFile() || st.size > 400_000) throw new Error("the page of an app is one HTML file of at most 300000 characters, with its styles and scripts in it");
     return fs.readFileSync(at, "utf8");
-  });
+  }, process.env.WHITEBOARD_ALONE === "1");
   if (board) boardTools(server, board, config.homeDir, !!brain.state(OWN_BOARDS_KEY));
   return server;
 }
