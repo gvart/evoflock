@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9.0](https://github.com/gvart/evoflock/compare/v0.8.0...v0.9.0) (2026-12-26)
+
+
+### New
+
+* agents bring others onto whiteboards, with look, comment, edit and manage kept in Access ([219e363](https://github.com/gvart/evoflock/commit/219e3635495f3907a0b2fdf6b73f33c6e94d8109))
+* agents that live on their own get a whiteboard, and the canvas goes for agents in the house ([0aa79fe](https://github.com/gvart/evoflock/commit/0aa79fea365ee6a1352cea3463e0af6ef6eff121))
+* apps on a whiteboard keep what you make in them, and the agent sees it ([9fdf8a0](https://github.com/gvart/evoflock/commit/9fdf8a05b759aa9d8c5be6786beb1bc9fec219ea))
+* features you choose, in place of the three sizes ([c1c7a3e](https://github.com/gvart/evoflock/commit/c1c7a3ebeac7d47a7c2cd36396780c98379e5561))
+
+
+### Fixed
+
+* no false "Access closes whiteboards to it" for agents that may look or comment ([41a2ac3](https://github.com/gvart/evoflock/commit/41a2ac395ddccce5d12807278077cfe793166225))
+
 ## [0.8.0](https://github.com/gvart/evoflock/compare/v0.7.0...v0.8.0) (2026-12-26)
 
 
