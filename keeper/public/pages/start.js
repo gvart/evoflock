@@ -3,7 +3,7 @@
 import { get, post, put } from '../lib/api.js'
 import { COLOURS, colourOf, creature, outline } from '../lib/creature.js'
 import { byId, choose, house, nameOf, refresh, stateOf } from '../lib/house.js'
-import { chosenSize, saveSize, SIZES } from '../lib/look.js'
+import { FEATURES, has, saveFeatures, setOf, SETS } from '../lib/features.js'
 import { icon, isPhone, pick, slider, still } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
 import { answers, box, daysWord, firstWords, hours, tape } from './birth-parts.js'
@@ -11,11 +11,10 @@ import { cannot, connectAI } from './connections-forms.js'
 import { END, film } from './start-film.js'
 import { drawn as pictured, fromFile, keyOf, mayBoxes, nameOfIt, officials, take, withMine, whoCards } from './official-parts.js'
 
-const STEPS = ['Size', 'You', 'Who', 'Life', 'AI'], CARES = ['Code', 'Music', 'Books', 'Cooking', 'Maps', 'Games', 'Birds', 'Weather']
-const LINE = { one: 'One agent that works for you and gets better.', team: 'A few who share your work, and get better every week.', lab: 'Many teams at once. Breed, test and compare.' }
-// who stands in the picture of a size: colour, shape, sign, from the left in %, from the bottom in px, turned, width
+const STEPS = ['Features', 'You', 'Who', 'Life', 'AI'], CARES = ['Code', 'Music', 'Books', 'Cooking', 'Maps', 'Games', 'Birds', 'Weather']
+// who stands in the picture of a start (work, team, lab): colour, shape, sign, from the left in %, from the bottom in px, turned, width
 const WHO = {
-  one: [['#FF9ECF', 'maker', 'explorer', 50, 40, 0, 72]],
+  work: [['#FF9ECF', 'maker', 'explorer', 50, 40, 0, 72]],
   team: [['#EBB878', 'finisher', 'finisher', 22, 31, -8, 50], ['#FF9ECF', 'maker', 'explorer', 50, 40, 0, 58], ['#A9B8FE', 'born', 'friend', 78, 31, 8, 50]],
   lab: [['#F0B09A', 'dreamer', '', 50, 102, 5, 38], ['#8FD9C4', 'explorer', '', 30, 72, -9, 38], ['#F7D35E', 'maker', '', 50, 70, 3, 38], ['#7FB8F0', 'friend', '', 70, 72, 10, 38], ['#7FD0C2', 'friend', '', 9, 15, -14, 38], ['#F0A07A', 'dreamer', '', 26, 32, -9, 38], ['#C6A4FF', 'daring', '', 42, 38, 0, 38], ['#FF9ECF', 'maker', 'explorer', 59, 38, 4, 38], ['#EBB878', 'finisher', 'finisher', 76, 32, 9, 38], ['#A9B8FE', 'born', '', 92, 15, 14, 38]],
 }
@@ -29,7 +28,7 @@ const clocks = Array.from({ length: 24 }, (_, h) => ({ value: `${String(h).padSt
 const third = (v) => (v > 60 ? 2 : v < 40 ? 0 : 1)
 
 // ready: whether it is one of the official agents, null while that was not said; taken: its file, once it is here
-const blank = () => ({ at: 0, ready: null, agent: null, taken: null, prog: false, net: false, size: null, me: '', care: [], hours: false, from: '08:00', until: '22:00', colour: null, pass: '', x: 78, y: 70, name: 'Robin', about: '', days: null, asks: true, backups: true, watch: true, model: null, minutes: 240, other: false, busy: false, wrong: '', born: null, unset: [] })
+const blank = () => ({ at: 0, ready: null, agent: null, taken: null, prog: false, net: false, feats: null, me: '', care: [], hours: false, from: '08:00', until: '22:00', colour: null, pass: '', x: 78, y: 70, name: 'Robin', about: '', days: null, asks: true, backups: true, watch: true, model: null, minutes: 240, other: false, busy: false, wrong: '', born: null, unset: [] })
 // kept while the app is open; the film is shown once
 const KEPT = 'startAnswers'
 /** What was answered is still there after the page is loaded again, in this tab only. A password is never kept. */
@@ -104,7 +103,10 @@ function bloom(cv) {
 // ---- the five questions: [title, line, what is asked]
 const chip = (words, on, onclick) => html`<button type="button" class="ch sch" aria-pressed=${String(on)} onclick=${onclick}>${words}</button>`
 const QUESTIONS = [
-  (cx, set) => ['How many do you want?', 'Start small. You can change it at any time.', html`<div class="szg" role="radiogroup" aria-label="Size of the app">${SIZES.map((z) => html`<label class="szc"><input class="vh" type="radio" name="size" ?checked=${s.size === z.id} onchange=${() => set({ size: z.id })}><span class="szp" aria-hidden="true">${WHO[z.id].map(([c, shape, sign, x, y, turn, w]) => html`<i style=${`left:${x}%;bottom:${y}px;transform:translateX(-50%) rotate(${turn}deg)`}>${creature(null, w, { colour: c, awake: true, body: { shape, sign } })}</i>`)}</span><span class="szt"><b>${z.name}</b><small>${LINE[z.id]}</small></span><span class="stk" aria-hidden="true">${s.size === z.id ? icon('check', 18, 2.6) : ''}</span></label>`)}</div>`],
+  (cx, set) => { const at = setOf(s.feats), menu = ['Agents', 'Inbox', 'Work', s.feats.includes('talk') && 'Talk', s.feats.includes('white') && 'Whiteboards', (s.feats.includes('lab') || s.feats.includes('breed')) && 'Lab'].filter(Boolean)
+    return ['What do you want to do?', 'Pick a start. Everything can be switched on or off later.', html`<div class="szg" role="radiogroup" aria-label="A start">${SETS.map((z) => html`<label class="szc"><input class="vh" type="radio" name="start" ?checked=${at === z} onchange=${() => set({ feats: [...z.has] })}><span class="szp" aria-hidden="true">${WHO[z.id].map(([c, shape, sign, x, y, turn, w]) => html`<i style=${`left:${x}%;bottom:${y}px;transform:translateX(-50%) rotate(${turn}deg)`}>${creature(null, w, { colour: c, awake: true, body: { shape, sign } })}</i>`)}</span><span class="szt"><b>${z.name}</b><small>${z.line}</small></span><span class="stk" aria-hidden="true">${at === z ? icon('check', 18, 2.6) : ''}</span></label>`)}</div>
+<fieldset class="sft"><legend>What you get${at ? '' : html`<span>Your own choice</span>`}</legend><div>${FEATURES.map((f) => html`<label class="bck" key=${f.id}><input type="checkbox" ?checked=${s.feats.includes(f.id)} onchange=${(_e, el) => set({ feats: el.checked ? [...s.feats, f.id] : s.feats.filter((x) => x !== f.id) })}><span>${f.name}${f.id === 'breed' ? html`<em>Only in Evoflock</em>` : ''}<small>${f.line}</small></span></label>`)}</div>
+<p class="sm" role="status">Your menu: ${menu.join(', ')}. Versions and Search are always there.</p></fieldset>`] },
   (cx, set) => ['Who are you?', 'All of them will know this. Leave out what you like.', html`<div class="sfd"><label for="me">What should they call you?</label><input id="me" class="fd" maxlength="80" autocomplete="off" value=${s.me} oninput=${(_e, el) => set({ me: el.value })}></div>
 <fieldset class="sfs"><legend>What do you care about?</legend><div class="tg">${CARES.map((c) => chip(c, s.care.includes(c), () => set({ care: s.care.includes(c) ? s.care.filter((x) => x !== c) : [...s.care, c] })))}</div></fieldset>
 ${house.setup?.passwordChanged === false ? html`<div class="sfd"><label for="pass">A password of your own for this house, if you want one</label><input id="pass" class="fd" type="password" maxlength="200" autocomplete="new-password" aria-describedby="passh" value=${s.pass} oninput=${(_e, el) => set({ pass: el.value })}><p id="passh" class="sm">At least 8 characters. ${window.wrenApp ? 'You need it to look in from a phone or another browser.' : 'Empty: the one you came in with stays.'}</p></div>` : ''}
@@ -127,7 +129,6 @@ ${s.hours ? html`<div class="tg shr"><span>From</span>${pick({ value: s.from, op
 ]
 /** What is not answered yet. */
 function missing() {
-  if (s.at === 1 && !s.size) return 'Choose one of the three.'
   if (s.at === 2 && s.hours && s.from === s.until) return 'Choose two different hours.'
   if (s.at === 2 && s.pass && s.pass.length < 8) return 'The password needs at least 8 characters.'
   return ''
@@ -139,8 +140,8 @@ const intro = (cx) => { const lives = lived()
 <header class="shd"><b>Evoflock</b>${seen ? '' : html`<button type="button" class="tx" onclick=${skip}>Skip</button>`}</header><div class=${`flt ${seen ? 'on' : ''}`}><h1>Evoflock runs your agents as a team, and breeds better ones.</h1><p class="sf">Give a job to one agent or a whole team, and see who does what. Mix the best ones, test their children, keep what works, and go back when it doesn’t.</p>
 <div class="tg" ?inert=${!seen}>${lives ? html`<a class="btn pri" href="#/">Go home</a>` : html`<a class="btn pri" href=${cx.href('start', { sub: 1 })}>Begin</a>`}<a class="btn" href=${cx.href('guide')}>See how it works</a>${lives ? '' : html`<a class="btn" href=${cx.href('arrive')}>I have a backup</a>`}</div>${lives ? '' : html`<p class="sm">You have an Evoflock account? <a href=${cx.href('account', { sub: ['then', '#/'] })}>Sign in</a>. You can also do it later, or never.</p><p class="sm">Five short steps. You can change almost everything later.${isPhone() ? ' They live on a computer that stays on. The phone is your window to it.' : ''}</p>`}</div></div>` }
 function born(cx) {
-  const c = byId(s.born), is = c ? stateOf(c).is : 'waking', failed = is === 'failed', there = !!c?.alive && !failed && is !== 'waking' && c.state !== 'waking', z = chosenSize() ?? 'one', again = () => { s.born = null; fresh = true; cx.draw() }
-  const goes = [['jobs', 'Give it a job', 'Say what you need. It comes back with the result.', cx.href('work')], z === 'one' ? ['home', 'See its first hours', 'What it does and thinks, as it happens.', cx.href('home', { c: s.born })] : ['birth', 'Wake a second one', 'Two can share a job, and can be mixed.', cx.href('birth')], z === 'lab' ? ['genome', 'Look at its genes', 'What a child would get from it.', cx.href('genome', { c: s.born })] : null].filter(Boolean)
+  const c = byId(s.born), is = c ? stateOf(c).is : 'waking', failed = is === 'failed', there = !!c?.alive && !failed && is !== 'waking' && c.state !== 'waking', z = has('lab') ? 'lab' : has('team') || has('talk') ? 'team' : 'work', again = () => { s.born = null; fresh = true; cx.draw() }
+  const goes = [['jobs', 'Give it a job', 'Say what you need. It comes back with the result.', cx.href('work')], z === 'work' ? ['home', 'See its first hours', 'What it does and thinks, as it happens.', cx.href('home', { c: s.born })] : ['birth', 'Wake a second one', 'Two can share a job, and can be mixed.', cx.href('birth')], z === 'lab' ? ['genome', 'Look at its genes', 'What a child would get from it.', cx.href('genome', { c: s.born })] : null].filter(Boolean)
   return html`<div class="sst"><header class="shd"><b>Evoflock</b></header><div class="sgd"><div class="sq"><div><h1>${failed ? `${name()} could not be born` : there ? `${name()} is ${is === 'awake' ? 'awake' : 'here'}` : `${name()} is waking up`}</h1><p class="sf slin" role="status">${failed ? c.birth?.error ?? 'Its log has the details.' : there ? 'You will read its first words on its page.' : 'This takes about a minute. You can already look around.'}</p></div>
 ${s.unset.length ? html`<p class="btx" role="alert">${icon('warn', 18)}<span>One thing could not be set: ${s.unset[0]} You can do it on its settings page.</span></p>` : ''}
 ${failed ? html`<div class="tg"><button type="button" class="btn pri" onclick=${again}>Try again</button></div>` : html`<div class="tg"><a class="btn pri" href=${cx.href('guide')} onclick=${() => choose(s.born)}>Show me how it works</a><a class="btn" href=${cx.href('home', { c: s.born })} onclick=${() => choose(s.born)}>Go to ${c ? nameOf(c) : name()}</a></div><div class="sgs">${goes.map(([id, t, line, to]) => html`<a class="sgo" key=${id} href=${to} onclick=${() => choose(s.born)}><span><b>${t}</b><small>${line}</small></span>${icon('next', 20)}</a>`)}</div>`}</div>
@@ -152,7 +153,7 @@ export default {
   load: async (cx) => ({ models: (await get('/models', cx.signal)).models }),
   enter(cx) {
     now = cx
-    s.size ??= house.setup?.size ?? chosenSize()
+    s.feats ??= [...(house.setup?.features ?? SETS[0].has)]
     ai ??= connectAI({ redraw: () => now?.draw(), plan: false, done: async (m) => { s.model = m.id; await now?.reload(); s.other = false; ai.reset(); fresh = true; now?.draw() } })
     addEventListener('keydown', skip); addEventListener('resize', again)
     // whoever is shaping somebody already is not interrupted
@@ -183,7 +184,7 @@ export default {
       s.wrong = missing()
       if (s.wrong) return cx.draw()
       if (s.at === 5) return wake(cx)
-      if (s.at === 1 && s.size !== house.setup?.size) { s.busy = true; cx.draw(); try { await saveSize(s.size) } catch (err) { s.wrong = err.message } s.busy = false; if (s.wrong) return cx.draw() }
+      if (s.at === 1 && s.feats.join() !== (house.setup?.features ?? []).join()) { s.busy = true; cx.draw(); try { await saveFeatures(s.feats) } catch (err) { s.wrong = err.message } s.busy = false; if (s.wrong) return cx.draw() }
       if (s.at === 3) {
         const a = agent()
         if (!a) Object.assign(s, { ready: s.ready ?? false, taken: null })

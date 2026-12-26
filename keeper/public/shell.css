@@ -147,3 +147,4 @@ html, body { height: 100%; overflow: hidden }
 .ownw { display: flex; align-items: center; gap: 14px; min-width: 0 } .ownw .tx { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap } .ownn { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 260px; font-size: 17px; font-weight: 650 }
 .own > nav { display: flex; gap: 2px } .own .ch { min-height: 40px; font-size: 15px }
 .m .own { display: block; padding: 4px var(--side) 6px } .m .own > nav { justify-content: space-between; margin: 0 -8px } .m .own > nav { overflow-x: auto; scrollbar-width: none } .m .own .ch { flex: none; min-height: 44px; padding: 0 8px; font-size: 14px }
+.none .tg { justify-content: center } .offp { display: grid; place-items: center; width: 72px; height: 72px; margin: 0 auto 18px; border-radius: 22px; background: var(--surface); color: var(--acc) }

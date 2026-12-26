@@ -1,0 +1,10 @@
+@import "./app-frame.css";
+/* Features: a switch for each */
+.ftb { display: grid; gap: 16px; max-width: 860px }
+.fth { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px } .fth .tg { gap: 8px }
+.ftl { border-radius: 20px; background: var(--surface) } .ftl li { display: flex; align-items: center; gap: 16px; min-height: 76px; padding: 12px 20px } .ftl li + li { border-top: 1px solid var(--line) }
+.fti { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 14px; background: var(--bg); color: var(--acc) }
+.ftt { flex: 1; min-width: 0 } .ftt b { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 17px; font-weight: 600 } .ftt .sm { display: block }
+.ftg { padding: 2px 10px; border-radius: 10px; background: var(--warn-bg, rgba(255, 181, 71, .16)); color: var(--warn); font-size: 14px; font-weight: 600; white-space: nowrap }
+.ftw { flex: none; width: 150px } .ftl .off .fti, .ftl .off b { color: var(--t2) }
+.m .ftl li { gap: 12px; padding: 12px 14px } .m .ftw { display: none }

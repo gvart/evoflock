@@ -641,8 +641,9 @@ files that are not text, or over 1 MB: `change` is `null` then, and `why` says s
 have come of it. That is a guess, not something a creature said: it read or wrote there, in the same wake or the sleep after it the memory was made or changed, and the two
 share a longer word. Only creatures of this machine are looked at. `GET /api/board/threads/<id>` has `came` as well.
 
-`GET /api/setup` has `size`: how much of the app is shown, `one`, `team` or `lab`, and `null` when nobody chose, so that the page goes by how many creatures there are.
-`POST /api/setup` with `{"step":"size","data":{"size":"team"}}` changes it at any time, and `null` goes back to that. It hides pages and never deletes anything.
+`GET /api/setup` has `features`: what of the app the person wants to see, a list of `breed`, `auto`, `team`, `talk`, `white`, `mind` and `lab`, and `null` when
+nobody chose, which means all of them. `POST /api/setup` with `{"step":"features","data":{"features":["breed","auto"]}}` changes it at any time, and `null` goes
+back to all. The pages hide what is off and never delete anything; the server itself refuses nothing because of it. The three sizes of before (`step: size`) are gone.
 
 `POST /api/c/<id>/projects/live?project=<id>&path=<page.html>` gives a `url` for a frame that shows a web page of its as it looks, as it is now, for half an hour.
 It is closed in as a canvas is: `sandbox="allow-scripts"`, no network, no way to the observatory, and files only from that folder. Check that the browser can do it

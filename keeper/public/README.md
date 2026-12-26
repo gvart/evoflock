@@ -46,7 +46,8 @@ export default {
 | `lib/chat.js`, `edge.js` | the one chat; `talkTo` |
 | `lib/jar.js` | `await spend(button, { about, go })` before anything that costs money. Never a price on a button |
 | `lib/menu.js` | `menuFor('belief', (el) => ({ title, items }))` with `data-cx="belief"`: the right-click menu |
-| `lib/look.js` | dark (at first) or light, the size of the app, `size()` |
+| `lib/look.js` | dark (at first) or light, `size()`: how many live here |
+| `lib/features.js` | the seven features a person can switch off: `has('lab')`, `hiddenBy(page)` |
 | `base.css`, `shell.css` | buttons `.btn .pri .red .tx .ch`, fields `.fd`, rows `.rw`, columns `.co`, lists that scroll inside `.scr`, boxes `.bx` |
 
 Something you need in `lib/` or a colour in `tokens.css`: add it at the end of the file in a small change, and don't alter what others use.
@@ -55,7 +56,8 @@ Something you need in `lib/` or a colour in `tokens.css`: add it at the end of t
 
 - One look on every width. `<html class="m">` is the phone's look, below 960 px, which is also a wide window at 150% zoom. `isPhone()` in code;
   `.mo` shows only there, `.dk` only on a wide window. The window may be 320 px wide; nothing scrolls sideways.
-- `data-z="23"` shows something only in those sizes of the app: 1 just one, 2 a small team, 3 the whole lab.
+- `data-z="23"` shows something only with so many agents: 1 just one, 2 up to eight, 3 more.
+- A page of a feature that is switched off (Settings, Features) is not opened: `PAGES` in `lib/features.js` says which page is whose. Links to it may stay; hide what only offers it with `has()`.
 - Text 14 px or more, contrast 4.5 to 1 in dark and in light, 44 px to press on a phone, everything by keyboard. A state is never told by colour alone.
 - Short plain words. Not: token, relay, daemon, harness. No price beside a button.
 - Every page has its first `h1`, and shows four states: loading (done for you), nothing yet (`empty`), went wrong, and there.

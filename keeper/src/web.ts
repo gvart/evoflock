@@ -74,7 +74,7 @@ import { addReads, cameIn, type Came, type Reads as BoardReads } from './came.ts
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
 import { readLives, review, summary, withoutBrain, type LifeEntry, type Life } from './lives.ts'
 import { lifeAt, readPause } from './pause.ts'
-import { readPasswordHash, readSetup, SIZES, writePasswordHash, writeSetup, type SetupState, type Size } from './setup.ts'
+import { FEATURES, readPasswordHash, readSetup, writePasswordHash, writeSetup, type Feature, type SetupState } from './setup.ts'
 import { between, MAX_VERSIONS, versionsOf, withNow } from './file-changes.ts'
 import { stateOf, type StoryGoal } from './story-projects.ts'
 import { spawn } from 'node:child_process'
@@ -994,7 +994,7 @@ function makeSite(o: SiteOptions) {
   }
   // ---- the life cycle
   const setupData = o.globalData ?? o.keeperData
-  const setupState = (): SetupState => (setupData ? readSetup(setupData) : { setupDone: true, passwordChanged: false, size: null, choices: {} })
+  const setupState = (): SetupState => (setupData ? readSetup(setupData) : { setupDone: true, passwordChanged: false, features: null, choices: {} })
   /** `read`: readPlain for a file the creature can put something else in the place of. */
   const readJson = (path: string, read = (p: string) => readFileSync(p, 'utf8')): Record<string, unknown> | null => {
     try { const v = JSON.parse(read(path)); return v && typeof v === 'object' ? v : null } catch { return null }
@@ -1059,7 +1059,7 @@ function makeSite(o: SiteOptions) {
   }
   async function setupView() {
     const s = setupState()
-    return { setupDone: s.setupDone, size: s.size, choices: s.choices, passwordChanged: s.passwordChanged, claude: await claudeStatus(), ...bareHost }
+    return { setupDone: s.setupDone, features: s.features, choices: s.choices, passwordChanged: s.passwordChanged, claude: await claudeStatus(), ...bareHost }
   }
   // Claude: a secret or a sign-in code goes to the helper and only a status comes back. Changes are few:
   // at most CLAUDE_MAX in CLAUDE_WINDOW, together.
@@ -1374,12 +1374,13 @@ function makeSite(o: SiteOptions) {
       const keys = ['backups', 'alerts', 'saidVsDid'] as const
       if (Object.keys(d).length !== 3 || !keys.every((k) => typeof d[k] === 'boolean')) return json(res, 400, { ok: false, error: 'safety must give backups, alerts and saidVsDid as true or false' })
       writeSetup(setupData, { ...s, choices: { ...s.choices, safety: { backups: d.backups as boolean, alerts: d.alerts as boolean, saidVsDid: d.saidVsDid as boolean } } })
-    } else if (step === 'size') {
-      if (Object.keys(d).length !== 1 || (d.size !== null && !SIZES.includes(d.size as Size))) return json(res, 400, { ok: false, error: `size must be ${SIZES.join(', ')}, or null to follow how many creatures there are` })
-      writeSetup(setupData, { ...s, size: d.size as Size | null })
+    } else if (step === 'features') {
+      const f = d.features
+      if (Object.keys(d).length !== 1 || (f !== null && !(Array.isArray(f) && f.every((x) => FEATURES.includes(x as Feature))))) return json(res, 400, { ok: false, error: `features must be a list of ${FEATURES.join(', ')}, or null for all of them` })
+      writeSetup(setupData, { ...s, features: f === null ? null : FEATURES.filter((x) => (f as unknown[]).includes(x)) })
     } else if (step === 'done') {
       writeSetup(setupData, { ...s, setupDone: true })
-    } else return json(res, 400, { ok: false, error: 'step must be password, size, mind, limits, day, safety or done' })
+    } else return json(res, 400, { ok: false, error: 'step must be password, features, mind, limits, day, safety or done' })
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-setup', payload: { step } }) } catch { /* the step is kept */ }
     return json(res, 200, { ok: true, setup: await setupView() })
   }

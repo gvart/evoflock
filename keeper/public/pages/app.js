@@ -1,7 +1,8 @@
-// This app: how it looks here, its keys, the password. What is only for the person stands here too: the size, the phone, the account.
+// This app: how it looks here, its keys, the password. What is only for the person stands here too: the features, the phone, the account.
 import { get, post } from '../lib/api.js'
 import { house } from '../lib/house.js'
-import { SIZES, setTheme, size, theme } from '../lib/look.js'
+import { features, FEATURES, setOf } from '../lib/features.js'
+import { setTheme, theme } from '../lib/look.js'
 import { did, isPhone, keys, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { beginDesktop, desktopFirst, desktopKey, desktopVersions, endDesktop, themeToo } from './app-desktop.js'
@@ -28,10 +29,10 @@ export default {
   async load(cx) { if (cx.state.open === undefined) Object.assign(cx.state, fresh(), { open: false }); const [tg, site] = await Promise.all([quiet(get('/telegram', cx.signal)), quiet(get('/evoflock', cx.signal)), beginDesktop(cx)]); return { tg, site } },
   leave: endDesktop,
   view(cx) {
-    const s = SIZES.find((x) => x.id === size()), phone = isPhone(), { tg, site } = cx.data
+    const n = features().length, phone = isPhone(), { tg, site } = cx.data
     return frame(cx, { title: 'This app', line: 'How it looks, and what is only for you.', body: html`<div class="asg">
 ${desktopFirst(cx)}<section><h2 class="h2">Look</h2><div class="asr"><span><b>Light or dark</b><span class="sm">Only on this device.</span></span>${pick({ label: 'Light or dark', value: theme() === 'system' ? cx.state.desk?.prefs.theme ?? 'system' : theme(), options: [{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Like the computer' }], onchange: (t) => { setTheme(t); themeToo(cx, t) } })}</div>
-${leads(cx, 'size', `Size: ${s.name.toLowerCase()}`, 'How much of the app you see, on every device.', 'Change')}</section>
+${leads(cx, 'features', 'Features', `${n === FEATURES.length ? 'All' : n} of ${FEATURES.length} switched on${setOf() ? `: ${setOf().name.toLowerCase()}` : ''}. On every device.`, 'Change')}</section>
 <section><h2 class="h2">You</h2>${leads(cx, 'phone', 'Your phone', tg?.person ? 'Connected through Telegram.' : 'Reach them from Telegram.')}${leads(cx, 'account', 'Evoflock account', site?.state === 'in' ? 'Signed in. You can share agents.' : 'For sharing agents with others.')}</section>
 ${password(cx)}
 ${phone && !cx.state.desk ? '' : html`<section class="apk"><h2 class="h2">Keys</h2>${desktopKey(cx)}${phone ? '' : keys.map(([k, what]) => html`<div class="asr"><span>${what}</span><kbd>${k}</kbd></div>`)}</section>`}

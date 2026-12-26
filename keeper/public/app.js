@@ -3,16 +3,18 @@ import { get, onSignedOut } from './lib/api.js'
 import { loadChat, onChat, roomWith, startChat, stopChat, unread } from './lib/chat.js'
 import { creature } from './lib/creature.js'
 import { choose, chosen, house, living, nameOf, onHouse, refresh, start, stop, waitsIn } from './lib/house.js'
+import { has, hiddenBy, onFeatures, saveFeatures, features } from './lib/features.js'
 import { initLook, onLook, size } from './lib/look.js'
 import { initMenu, menuFor } from './lib/menu.js'
 import { arrive, GOO, LAYER, liquid, slide } from './lib/motion.js'
-import { icon, initUi, isPhone, keepFocus, say } from './lib/ui.js'
+import { did, icon, initUi, isPhone, keepFocus, say } from './lib/ui.js'
 import { draw, html } from './lib/view.js'
 import { initEdge, showEdge, talkTo } from './edge.js'
 import { href, moved, read } from './routes.js'
 import { initSearch, searchButton } from './search.js'
 
 const $ = (id) => document.getElementById(id)
+let offAt = '' // the address, when it is of a page whose feature is switched off
 let here = null // the page that is open: {route, id, sub, mod, el, cx}
 let liquids = null
 
@@ -23,18 +25,19 @@ const waitMark = (n) => (n ? html`<span class="wtn"><span class="vh">, </span>${
 const OWN = [['home', 'Now'], ['story', 'Story'], ['mind', 'Mind'], ['versions', 'Versions'], ['practice', 'Practice'], ['limits', 'Settings', 'own']]
 function ownPages(me, at) {
   const n = living().length
-  return html`<div class="own"><div class="ownw">${n > 1 || !me.alive ? html`<a class="tx" href=${href('agents')}>${icon('back', 18)}<span>All${n > 1 ? ` ${n}` : ''}</span></a>` : ''}<b class="ownn" data-cx="creature" data-id=${me.id}>${creature(me, 28)}<span class="el">${nameOf(me)}</span></b></div><nav aria-label=${`Pages of ${nameOf(me)}`}>${OWN.map(([to, name, m = to]) => html`<a class="ch" href=${href(to, { c: me.id })} aria-current=${at === m ? 'page' : null}>${name}</a>`)}</nav></div>`
+  const tabs = OWN.filter(([to]) => !hiddenBy(to))
+  return html`<div class="own"><div class="ownw">${n > 1 || !me.alive ? html`<a class="tx" href=${href('agents')}>${icon('back', 18)}<span>All${n > 1 ? ` ${n}` : ''}</span></a>` : ''}<b class="ownn" data-cx="creature" data-id=${me.id}>${creature(me, 28)}<span class="el">${nameOf(me)}</span></b></div><nav aria-label=${`Pages of ${nameOf(me)}`}>${tabs.map(([to, name, m = to]) => html`<a class="ch" href=${href(to, { c: me.id })} aria-current=${at === m ? 'page' : null}>${name}</a>`)}</nav></div>`
 }
 function menu() {
   const route = here?.route, own = !!route?.creature, at = own ? 'agents' : route?.menu, me = chosen(), warn = house.needs?.machine?.length ?? 0, waits = waitsIn(house.needs)
   const one = size() === 'one' && me, on = (m) => (at === m || (m === 'talk' && at === 'boards') ? 'page' : null), strip = own && here.cx.creature ? ownPages(here.cx.creature, route.menu) : ''
   if (isPhone()) {
     const tab = (to, m, pic, name, n, says = 'new') => html`<a href=${to} aria-current=${on(m)}>${pic}<span class="el">${name}</span>${n ? html`<span class="vh">, ${n} ${says}</span><span class=${`dt${says === 'new' ? '' : ' w'}`} aria-hidden="true"></span>` : ''}</a>`
-    const more = ['more', 'whiteboards', 'lab', 'settings'].includes(at)
-    return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${one ? tab(href('home'), 'agents', creature(me, 24), nameOf(me), 0) : tab(href('agents'), 'agents', icon('people', 22), 'Agents', 0)}${tab(href('inbox'), 'inbox', icon('inbox', 22), 'Inbox', waits, 'waiting')}${tab(href('work'), 'jobs', icon('jobs', 22), 'Work', at === 'jobs' ? 0 : house.freshJobs)}${tab(href('talk'), 'talk', icon('talk', 22), 'Talk', at === 'talk' ? 0 : unread())}<a href=${href('house')} aria-current=${more ? 'page' : null}>${icon('more', 22)}<span class="el">More</span>${warn ? html`<span class="vh">, something to check</span><span class="dt w" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
+    const more = ['more', 'whiteboards', 'lab', 'settings'].includes(at) || (at === 'talk' && !has('talk'))
+    return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${one ? tab(href('home'), 'agents', creature(me, 24), nameOf(me), 0) : tab(href('agents'), 'agents', icon('people', 22), 'Agents', 0)}${tab(href('inbox'), 'inbox', icon('inbox', 22), 'Inbox', waits, 'waiting')}${tab(href('work'), 'jobs', icon('jobs', 22), 'Work', at === 'jobs' ? 0 : house.freshJobs)}${has('talk') ? tab(href('talk'), 'talk', icon('talk', 22), 'Talk', at === 'talk' ? 0 : unread()) : ''}<a href=${href('house')} aria-current=${more ? 'page' : null}>${icon('more', 22)}<span class="el">More</span>${warn ? html`<span class="vh">, something to check</span><span class="dt w" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
   }
   const item = (name, to, m, mark = '') => html`<a class="tn" href=${to} aria-current=${on(m)}>${name}${mark}</a>`
-  return html`<nav aria-label="Main" class="lqnav nav">${LAYER}${one ? html`<a class="tn me" href=${href('home')} data-cx="creature" data-id=${me.id} aria-current=${on('agents')}>${creature(me, 26)}<span class="el">${nameOf(me)}</span></a>` : html`<a class="tn me" href=${href('agents')} aria-current=${on('agents')}>${icon('people', 22)}Agents</a>`}${item('Inbox', href('inbox'), 'inbox', waitMark(waits))}${item('Work', href('work'), 'jobs', newMark(house.freshJobs, on('jobs')))}${item('Talk', href('talk'), 'talk', newMark(unread(), on('talk')))}${item('Whiteboards', href('whiteboards'), 'whiteboards')}${item('Lab', href('lab'), 'lab', newMark(house.labWaits, on('lab')))}<span class="gap"></span>${searchButton()}<a class="tn" href=${href('app')} aria-current=${on('settings')}>${icon('gear', 20)}Settings${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
+  return html`<nav aria-label="Main" class="lqnav nav">${LAYER}${one ? html`<a class="tn me" href=${href('home')} data-cx="creature" data-id=${me.id} aria-current=${on('agents')}>${creature(me, 26)}<span class="el">${nameOf(me)}</span></a>` : html`<a class="tn me" href=${href('agents')} aria-current=${on('agents')}>${icon('people', 22)}Agents</a>`}${item('Inbox', href('inbox'), 'inbox', waitMark(waits))}${item('Work', href('work'), 'jobs', newMark(house.freshJobs, on('jobs')))}${has('talk') ? item('Talk', href('talk'), 'talk', newMark(unread(), on('talk'))) : ''}${has('white') ? item('Whiteboards', href('whiteboards'), 'whiteboards') : ''}${hiddenBy('lab') ? '' : item('Lab', href('lab'), 'lab', newMark(house.labWaits, on('lab')))}<span class="gap"></span>${searchButton()}<a class="tn" href=${href('app')} aria-current=${on('settings')}>${icon('gear', 20)}Settings${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
 }
 function drawMenu() {
   if ($('pg').hidden) return
@@ -51,6 +54,8 @@ function drawMenu() {
 const Wait = () => html`<div class="wt" role="status"><span class="vh">Loading</span><div class="sk" style="height:34px;width:min(320px,70%)"></div><div class="sk" style="height:18px;width:min(520px,90%)"></div><div class="sk" style="height:220px"></div></div>`
 const Broken = (err, again) => html`<div class="none" role="alert"><h1>This page didn’t load</h1><p>${err.message}</p><button type="button" class="btn pri" onclick=${again}>Try again</button></div>`
 const None = (words, to, go) => html`<div class="none"><h1>${words}</h1><p>It may have been moved or deleted.</p><a class="btn pri" href=${to}>${go}</a></div>`
+/** A page of a feature that is switched off: what it is, and the switch. */
+const Off = (f) => html`<div class="none"><span class="offp">${icon(f.icon, 34)}</span><h1>${f.name} is switched off</h1><p>${f.line} Everything in it is still there.</p><div class="tg"><button type="button" class="btn pri" onclick=${() => did(() => saveFeatures([...features(), f.id]))}>Switch it on</button><button type="button" class="btn" onclick=${() => history.back()}>Go back</button></div></div>`
 const styles = new Map()
 /** A page that is longer than the window gets room after its end, so that the heads of the chat cover nothing of it. Counted
  *  when it stands as it is drawn: what is in it can reach further than its own box. */
@@ -101,7 +106,8 @@ async function fetchFor(p) {
 function close(p) { p.stop.abort(); clearInterval(p.timer); p.mod?.leave?.(p.cx) }
 
 async function open() {
-  const to = read(location.hash), n = ++turn
+  const to = read(location.hash), n = ++turn, wasOff = offAt
+  offAt = ''
   if (!to) {
     const at = moved(location.hash)
     if (!at) return show(null, None('There is no such page', '#/', 'Go home'))
@@ -124,6 +130,8 @@ async function open() {
     if (here.sub.join('/') !== to.sub.join('/')) { here.sub = to.sub; if (here.mod.turn) here.mod.turn(here.cx); else { here.el.scrollTop = 0; void fetchFor(here) } }
     paint(here); return
   }
+  const off = hiddenBy(to.page.name)
+  if (off) { offAt = location.hash; return wasOff === offAt ? undefined : show(null, Off(off)) }
   let mod
   try { mod = (await to.page.load()).default; if (mod.css) await style(to.page.name) } catch (err) { console.error(err); if (n === turn) show(null, Broken(new Error('Evoflock can’t be reached.'), () => void open())); return }
   if (n !== turn) return
@@ -191,6 +199,8 @@ function begin() {
   menuFor('page', () => ({ title: '', items: [{ icon: 'back', text: 'Back', key: 'b', do: () => history.back() }, { icon: 'talk', text: 'Write to someone', key: 'w', do: () => talkTo() }, { icon: 'copy', text: 'Copy the address', key: 'c', do: () => navigator.clipboard?.writeText(location.href).then(() => say('Copied.')) }] }))
   onHouse(() => { drawMenu(); if (here) paint(here) })
   onChat(drawMenu)
+  // a page that was hidden opens when its feature is switched on, and one that is open closes when it is switched off
+  onFeatures(() => { drawMenu(); if (here ? hiddenBy(here.route.name) : offAt) void open(); else if (here) paint(here) })
   onLook(() => { drawMenu(); showEdge(here?.route.menu !== 'talk' && !here?.route.bare); if (here) paint(here) })
   let sized = 0; addEventListener('resize', () => { clearTimeout(sized); sized = setTimeout(() => here && paint(here), 120) })
   addEventListener('hashchange', () => { if (signedIn) void open() })

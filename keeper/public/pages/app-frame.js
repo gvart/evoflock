@@ -1,6 +1,6 @@
 // What every page of the settings stands in: the column on the left with the six of them, the title, the line under it.
 //
-//   view: (cx) => frame(cx, { title: 'Size', line: 'The same app in three sizes.', right: html`a button`, body: html`...` })
+//   view: (cx) => frame(cx, { title: 'Features', line: 'Switch off what you don’t use.', right: html`a button`, body: html`...` })
 //
 // The page's own css begins with  @import "./app-frame.css";  A page that belongs to one of the six (Backup to Environments)
 // has a way back to it over its title. On a phone there is no column: the list is on More (`house`). A page of one agent has
@@ -20,7 +20,7 @@ const SIX = [
   ['computers', 'Environments', 'Where they run, and backup'], ['safety', 'Costs and safety', 'What it costs, who reads what'], ['app', 'This app', 'Look, phone, account, password'],
 ]
 /** The pages behind one of the six. */
-const UNDER = { backup: 'computers', costs: 'safety', size: 'app', phone: 'app', account: 'app' }
+const UNDER = { backup: 'computers', costs: 'safety', features: 'app', phone: 'app', account: 'app' }
 const OWN = [['limits', 'Its day'], ['steady', 'How steady'], ['controls', 'Pause or end']]
 
 /** Something about the computers that needs a look, or nothing. */
