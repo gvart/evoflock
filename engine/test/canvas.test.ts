@@ -12,13 +12,15 @@ import { fakeAdapter } from "../src/adapter/fake.ts";
 import type { ModelEvent, WakeRequest } from "../src/adapter/types.ts";
 import { Life } from "../src/life.ts";
 
+import { WHITEBOARD, WHITEBOARD_ALONE, WHITEBOARD_NOW } from "../src/whiteboards.ts";
 const FACT = "You have a canvas: ~/canvas/index.html, a page of your own made of HTML, CSS and JavaScript, with anything beside it. It has no network. It is yours; use it or leave it.";
 const MIN = 60_000;
 
-function setup(o: { born?: boolean } = {}) {
+function setup(o: { born?: boolean; whiteboards?: boolean; alone?: boolean } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "canvas-"));
   fs.mkdirSync(path.join(dir, "control", "inbox"), { recursive: true });
   fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ homeDir: path.join(dir, "home"), timeZone: "UTC" }));
+  if (o.alone) fs.writeFileSync(path.join(dir, "life.json"), JSON.stringify({ mode: "alone" }));
   const canvasDir = path.join(dir, "canvas");
   const clock = fakeClock(Date.UTC(2026, 0, 1, 8));
   const journal = openJournal(dir, clock);
@@ -39,7 +41,7 @@ function setup(o: { born?: boolean } = {}) {
   }]);
   const life = new Life({
     brain, adapter: { run: (r, s) => (requests.push(r), inner.run(r, s)) }, config: () => loadConfig(dir, {}), clock, journal,
-    body: { memoryMb: 1, diskFreeMb: 1, cpus: 1, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {}, canvasDir,
+    body: { memoryMb: 1, diskFreeMb: 1, cpus: 1, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {}, canvasDir, ...(o.whiteboards ? { whiteboards: true } : {}),
   });
   const wake = async () => {
     const n = requests.length;
@@ -51,7 +53,7 @@ function setup(o: { born?: boolean } = {}) {
     assert.equal(requests.length, n + 1);
     return requests.at(-1)!.prompt;
   };
-  return { canvasDir, wake, failing };
+  return { canvasDir, wake, failing, brain };
 }
 
 test("a new creature is told of its canvas once, and finds the empty folder", async () => {
@@ -83,4 +85,28 @@ test("where the folder cannot be made it is not told of one, and wakes all the s
   assert.ok(!/canvas/i.test(await s.wake()));
   fs.rmSync(s.canvasDir);
   assert.ok((await s.wake()).includes(FACT));
+});
+
+test("where there are whiteboards a new creature is told of its whiteboard and of no canvas, also one that lives alone", async () => {
+  const s = setup({ whiteboards: true });
+  const first = await s.wake();
+  assert.ok(first.includes(WHITEBOARD));
+  assert.ok(!/canvas/i.test(first));
+  assert.ok(!fs.existsSync(s.canvasDir));
+  assert.ok(!/whiteboard/i.test(await s.wake()));
+
+  const a = setup({ whiteboards: true, alone: true });
+  const alone = await a.wake();
+  assert.ok(alone.includes(WHITEBOARD_ALONE));
+  assert.ok(!/canvas|others|share/i.test(WHITEBOARD_ALONE));
+  assert.ok(!alone.includes(WHITEBOARD));
+  assert.ok(!/whiteboard/i.test(await a.wake()));
+});
+
+test("one that was told of a canvas hears once that the whiteboard takes its place", async () => {
+  const s = setup({ born: true, whiteboards: true });
+  s.brain.setState("canvasTold", "1");
+  const first = await s.wake();
+  assert.ok(first.includes(`${WHITEBOARD} ${WHITEBOARD_NOW}`));
+  assert.ok(!/whiteboard/i.test(await s.wake()));
 });

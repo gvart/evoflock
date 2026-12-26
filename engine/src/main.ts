@@ -83,7 +83,8 @@ const projectEnv = () => (boardEnv.BOARD_URL && brain.state(PROJECTS_KEY) ? { PR
 // and its jobs, while it has one
 const jobEnv = () => (boardEnv.BOARD_URL && brain.state(JOBS_KEY) === "1" ? { JOB_URL: boardEnv.BOARD_URL, JOB_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // and the whiteboards, unless it lives on its own
-const whiteboardEnv = () => (boardEnv.BOARD_URL && readLife(dataDir)?.mode !== "alone" ? { WHITEBOARD_URL: boardEnv.BOARD_URL, WHITEBOARD_TOKEN: boardEnv.BOARD_TOKEN! } : {});
+// one that lives on its own has only its own, and is told of nobody else
+const whiteboardEnv = () => (boardEnv.BOARD_URL ? { WHITEBOARD_URL: boardEnv.BOARD_URL, WHITEBOARD_TOKEN: boardEnv.BOARD_TOKEN!, ...(readLife(dataDir)?.mode === "alone" ? { WHITEBOARD_ALONE: "1" } : {}) } : {});
 const bounds = readBounds(process.env);
 const nudgePath = path.join(engineDir, "src", "nudge.ts");
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;

@@ -37,7 +37,7 @@ export function whiteboardRoutes(c: WhiteboardContext) {
     return made
   }
   /** Those who can be put on one. */
-  const agents = () => c.people.ids().filter((id) => all().me(id)).map((id) => ({ id, name: c.people.name(id) }))
+  const agents = () => c.people.ids().filter((id) => all().joins(id)).map((id) => ({ id, name: c.people.name(id) }))
   /** A creature's own, with the page it made for itself before there were whiteboards laid on it once. */
   function own(creature: number) {
     const w = all(), v = w.ownOf(creature)

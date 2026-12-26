@@ -53,7 +53,7 @@ export function wayOf(versions, headId) {
 // ---- a body and a nature in words
 export const SIDES = {
   explorer: { name: 'Explorer', does: 'New places on the web and new questions', sign: 'two feelers', shape: 'a pear', shape2: 'a hill' },
-  maker: { name: 'Maker', does: 'Files and pictures it made, changes to its canvas', sign: 'busy hands', shape: 'a block', shape2: 'a nut' },
+  maker: { name: 'Maker', does: 'Files, pictures and pages it made', sign: 'busy hands', shape: 'a block', shape2: 'a nut' },
   friend: { name: 'Friend', does: 'Messages to you, words on the boards', sign: 'big ears', shape: 'a cloud', shape2: 'a heart' },
   finisher: { name: 'Finisher', does: 'Steps done, goals reached', sign: 'a sprout', shape: 'a stone', shape2: 'a pillar' },
   nightowl: { name: 'Night owl', does: 'Hours awake after dark', sign: 'wide eyes', shape: 'a swirl', shape2: 'a kite' },

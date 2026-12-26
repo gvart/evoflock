@@ -68,6 +68,7 @@ async function world() {
     return { status: r.status, ...(await r.json() as any) }
   }
 
+  const alone = new Set<number>()
   function creature(id: number, name: string) {
     const dataDir = dataOf(id), home = join(id === 1 ? e.creatureHome : pathsOf(c.roots, id).home, 'home')
     mkdirSync(home, { recursive: true })
@@ -87,14 +88,15 @@ async function world() {
     const life = new Life({ brain, chat: client, whiteboards: true, adapter: fakeAdapter(Array(30).fill(step)), config, clock, journal, body: { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} })
     const mcp = async () => {
       // as main.ts starts its tools
-      Object.assign(process.env, { WHITEBOARD_URL: url, WHITEBOARD_TOKEN: token })
+      Object.assign(process.env, { WHITEBOARD_URL: url, WHITEBOARD_TOKEN: token, ...(alone.has(id) ? { WHITEBOARD_ALONE: '1' } : {}) })
       const server = selfTools(brain, config(), clock, brain.lastWakes(1)[0]!.id, null, client)
-      delete process.env.WHITEBOARD_URL; delete process.env.WHITEBOARD_TOKEN
+      delete process.env.WHITEBOARD_URL; delete process.env.WHITEBOARD_TOKEN; delete process.env.WHITEBOARD_ALONE
       const [a, b] = InMemoryTransport.createLinkedPair(), cl = new Client({ name: 't', version: '0' })
       await Promise.all([server.connect(a), cl.connect(b)])
       return cl
     }
     return { brain, home,
+      tool: async () => (await (await mcp()).listTools()).tools.find((t) => t.name === 'whiteboard'),
       use: async (args: Record<string, unknown>) => { const r = await (await mcp()).callTool({ name: 'whiteboard', arguments: args }) as any; return { error: r.isError === true, text: r.content[0].text as string } },
       /** a minute goes by: its engine takes what came, and wakes if there is a reason; returns what it was told */
       async minute(): Promise<string> {
@@ -109,7 +111,7 @@ async function world() {
         return prompts.slice(n).join('\n')
       } }
   }
-  return { call, base, creature, asks, close: async () => { await web.close(); await s.close(); whiteboards.close(); chat.close(); board.close() } }
+  return { call, base, creature, asks, alone: async (id: number) => { alone.add(id); assert.equal((await steward.handle({ do: 'creature-mode', mode: 'alone', creature: id })).ok, true) }, close: async () => { await web.close(); await s.close(); whiteboards.close(); chat.close(); board.close() } }
 }
 
 type C = ReturnType<Awaited<ReturnType<typeof world>>['creature']>
@@ -261,4 +263,24 @@ test('what the person set on the Access page holds, and nobody reaches a whitebo
   assert.equal((await w.call('GET', `/whiteboards/${own.id}`)).whiteboard.items.length, 1)
   assert.equal((await w.call('PATCH', `/whiteboards/${own.id}`, { add: [2] })).status, 409)
   assert.equal((await w.call('GET', '/whiteboards/99')).status, 404)
+})
+
+test('one that lives on its own keeps a whiteboard of its own; it knows of no other, and its person only looks', async () => {
+  await w.alone(2)
+  const tools = await moss.tool()
+  assert.doesNotMatch(JSON.stringify(tools), /others|team|"board"/)
+  assert.match((await moss.use({ do: 'put', kind: 'note', text: 'by myself' })).text, /It is there, as number/)
+  assert.match((await moss.use({ do: 'look' })).text, /by myself/)
+  assert.match((await moss.use({ do: 'list' })).text, /^Your whiteboard:/)
+  assert.match((await moss.use({ do: 'new', title: 'With Alba', team: [1] })).text, /you have one whiteboard, your own/)
+  // the one it was on with Alba is not there for it any more, whatever it sends
+  assert.doesNotMatch((await moss.use({ do: 'list' })).text, /\n.*\n/)
+  assert.ok(!(await w.call('GET', `/whiteboards/${id}`)).whiteboard.members.some((m: any) => m.creature === 2))
+  const own = (await w.call('GET', '/whiteboards/own/2')).whiteboard
+  assert.equal(own.watched, true)
+  assert.ok((await w.call('GET', `/whiteboards/${own.id}`)).whiteboard.items.some((i: any) => i.data.text === 'by myself'))
+  assert.equal((await w.call('POST', `/whiteboards/${own.id}/items`, { kind: 'note', text: 'hello' })).status, 409)
+  assert.equal((await w.call('POST', `/whiteboards/${own.id}/ask`, { text: 'draw more' })).status, 409)
+  // and it is offered for no whiteboard with others
+  assert.equal((await w.call('POST', '/whiteboards', { title: 'Two', team: [1, 2] })).status, 409)
 })

@@ -46,7 +46,7 @@ export function kindLine(kind: Kind, until: number, zone: string, work: Goal[], 
       : projects ? `This is your time for work, ${end}. If a step of a project is yours to do now, go on with that before anything else. If your person asked you for something, do that too. If there is nothing to do, do what you like, or rest.`
       : `This is your time for work, ${end}. If your person asked you for something, in a message or a room, do that. If there is nothing to do, do what you like, or rest.`;
   }
-  if (kind === "rest") return `This is your free time, ${end}. No work is asked of you now${work.length || projects ? ", and what your person gave you can wait" : ""}. Talk with others, look at the boards, draw on your canvas, or go on with something of your own.`;
+  if (kind === "rest") return `This is your free time, ${end}. No work is asked of you now${work.length || projects ? ", and what your person gave you can wait" : ""}. Talk with others, look at the boards, draw or build something, or go on with something of your own.`;
   if (kind === "anything") return `This time is yours to fill, ${end}: ${work.length || projects ? "work, " : ""}something of your own, others, or rest.`;
   return null;
 }

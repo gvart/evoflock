@@ -53,7 +53,7 @@ export function whiteboardForCreature(o: WhiteboardServe) {
     switch (what) {
       case 'list': {
         const mine = own(), all = w.list(me).filter((v) => sees(v.id))
-        return ['The whiteboards you are on:', ...all.map((v) => `  ${v.id}: ${JSON.stringify(v.title)}${v.id === mine ? ' (your own: only you and your person see it)' : ` with ${v.members.filter((m) => m.creature !== me.creature).map((m) => m.name ?? `number ${m.creature}`).join(', ') || 'your person'}`}, ${v.things} thing${v.things === 1 ? '' : 's'}${v.fresh ? `, ${v.fresh} change${v.fresh === 1 ? '' : 's'} since you looked` : ''}${v.id === mine ? '' : `; you may ${MAY[levelOn(v.id)]}`}`)].join('\n')
+        return [w.joins(me.creature) ? 'The whiteboards you are on:' : 'Your whiteboard:', ...all.map((v) => `  ${v.id}: ${JSON.stringify(v.title)}${v.id === mine ? ' (your own: only you and your person see it)' : ` with ${v.members.filter((m) => m.creature !== me.creature).map((m) => m.name ?? `number ${m.creature}`).join(', ') || 'your person'}`}, ${v.things} thing${v.things === 1 ? '' : 's'}${v.fresh ? `, ${v.fresh} change${v.fresh === 1 ? '' : 's'} since you looked` : ''}${v.id === mine ? '' : `; you may ${MAY[levelOn(v.id)]}`}`)].join('\n')
       }
       case 'look': {
         if (typeof at !== 'number' || !sees(at)) throw new No('there is no such whiteboard', 404)
@@ -62,6 +62,7 @@ export function whiteboardForCreature(o: WhiteboardServe) {
         return thing === undefined && !w.isOwn(at) ? `${text}\nHere you may ${MAY[levelOn(at)]}.` : text
       }
       case 'new': {
+        if (!w.joins(me.creature)) throw new No('you have one whiteboard, your own', 409)
         await need('found', undefined, typeof rest.title === 'string' ? rest.title.slice(0, 80) : '')
         const v = w.create({ title: rest.title, about: rest.about, team: rest.team }, me)
         return `The whiteboard ${JSON.stringify(v.title)} is there, with the number ${v.id}. On it: ${v.members.map((m) => m.name ?? `number ${m.creature}`).join(', ')} and your person. You made it, so you manage it: bring others with bring, and say what each may do with level.`
@@ -88,12 +89,13 @@ export function whiteboardForCreature(o: WhiteboardServe) {
       case 'comment': {
         await need('comment', at)
         const t = w.comment(at, me, { item: thing, thread: rest.thread, text: rest.text, asks: rest.asks, x: rest.x, y: rest.y })
-        return `Your comment is there, in thread ${t.id}.${t.asks ? ' It waits for your person.' : ' The others on the whiteboard read it when they are next awake.'}`
+        return `Your comment is there, in thread ${t.id}.${!w.joins(me.creature) ? ' Your person can read it there.' : t.asks ? ' It waits for your person.' : at === own() ? ' Your person reads it there.' : ' The others on the whiteboard read it when they are next awake.'}`
       }
-      case 'ready': await need('write', at); w.ready(at, me, thing, rest.note); return 'Your person is shown that this section is ready for them. You are told what they say.'
+      case 'ready': if (!w.joins(me.creature)) throw new No('your person looks at your whiteboard as it is; nothing has to be handed over', 409); await need('write', at); w.ready(at, me, thing, rest.note); return 'Your person is shown that this section is ready for them. You are told what they say.'
       case 'bring': {
         const as = asLevel(rest.as, 1)
         const { board: b, other, title } = await managed(at, rest.who, (t, n) => `bring ${n} onto the whiteboard ${JSON.stringify(t)}, to ${WB_LEVELS[as]}`)
+        if (!w.joins(other.creature)) throw new No(`${called(other.creature)} lives on its own for now and is on no whiteboard but its own`, 409)
         if (w.isOn(b, other)) throw new No(`${called(other.creature)} is on it already; say what it may do with level`, 409)
         // only one it has met: in a room of Talk, or on another whiteboard
         if (!w.together(me, other) && !o.chat.known().some((k) => (k.a === me.creature && k.b === other.creature) || (k.b === me.creature && k.a === other.creature))) throw new No('you can only bring one you know: from a room of Talk or from another whiteboard', 403)

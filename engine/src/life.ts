@@ -22,7 +22,7 @@ import { takeRestNow, type RestNow } from "./rest-now.ts";
 import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, quietFrom, readLife } from "./lifespan.ts";
 import { boundsLine, withBounds } from "./bounds.ts";
 import type { Bounds } from "./bounds.ts";
-import { WHITEBOARD } from "./whiteboards.ts";
+import { WHITEBOARD, WHITEBOARD_ALONE, WHITEBOARD_NOW } from "./whiteboards.ts";
 import { CANVAS, buildPrompt, localZone, systemText, timeLine, withWork } from "./context.ts";
 import { lockHome, lockLine, mindDue, mindIsBack, withLock } from "./lock.ts";
 import { NATURE, bornWith, readNature } from "./genes.ts";
@@ -565,7 +565,8 @@ export class Life {
     // what it thinks with, when that is new to it; what a creature had before its first mind.json is not known
     const told = brain.state("mindTold") || (brain.state("born") === "1" ? "" : null);
     const mindText = this.mind && this.mind.name !== told ? mindLine(this.mind, told) : undefined;
-    const canvas = brain.state("canvasTold") === "1" ? undefined : this.makeCanvas();
+    // one that was told of a canvas before there were whiteboards hears once what takes its place
+    const canvas = brain.state("canvasTold") !== "1" ? this.makeCanvas() : this.d.whiteboards && brain.state("whiteboardTold") !== "1" ? `${livesAlone(c.dataDir) ? WHITEBOARD_ALONE : WHITEBOARD} ${WHITEBOARD_NOW}` : undefined;
     takeTask(brain, life?.task, w.id);
     const work = workNow(brain);
     const kind = kindAt(c.schedule, now, c.timeZone);
@@ -1061,12 +1062,12 @@ export class Life {
     }
     const told = this.mind?.name ?? "";
     if (told !== (brain.state("mindTold") ?? "")) brain.setState("mindTold", told);
-    if (r.canvas) brain.setState("canvasTold", "1");
+    if (r.canvas) { brain.setState("canvasTold", "1"); if (this.d.whiteboards) brain.setState("whiteboardTold", "1"); }
   }
 
   // the empty folder of its canvas, and the words that go with it; none where it cannot be made
   private makeCanvas(): string | undefined {
-    if (this.d.whiteboards && !livesAlone(this.d.config().dataDir)) return WHITEBOARD;
+    if (this.d.whiteboards) return livesAlone(this.d.config().dataDir) ? WHITEBOARD_ALONE : WHITEBOARD;
     if (!this.d.canvasDir) return undefined;
     try {
       fs.mkdirSync(this.d.canvasDir, { recursive: true });
