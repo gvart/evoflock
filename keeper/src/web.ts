@@ -55,7 +55,7 @@ import { bringsPicture, connectionPages } from './web-connections.ts'
 import { doorPages } from './web-doors.ts'
 import { bringsHouse, housePages } from './web-house.ts'
 import { readMachine } from './machine.ts'
-import { Environments, HERE, placeHere, type Environment } from './environments.ts'
+import { Environments, HERE, nameHere, placeHere, type Environment } from './environments.ts'
 import { experimentPages } from './web-experiments.ts'
 import { accessPages } from './web-access.ts'
 import { rolePages, type House } from './web-roles.ts'
@@ -1834,7 +1834,7 @@ function makeSite(o: SiteOptions) {
     const lives = new Map<string, number>()
     const count = (id: string, c: unknown) => { const x = c as { alive?: unknown; copy?: unknown; birth?: { state?: unknown } | null }; if (x?.copy !== true && (x?.alive === true || x?.birth?.state === 'preparing')) lives.set(id, (lives.get(id) ?? 0) + 1) }
     for (const c of o.all?.() ?? []) { const host = (c as { host?: unknown }).host; count(typeof host === 'string' ? host : HERE, c) }
-    return envs!.list({ kind: placeHere(), machine: readMachine(setupData ?? '/', now()) }, (fed?.fed.hosts() ?? []).map((h) => ({ ...h, kind: fed!.fed.place(h.id) })), lives)
+    return envs!.list({ kind: placeHere(), machine: readMachine(setupData ?? '/', now()), called: nameHere() }, (fed?.fed.hosts() ?? []).map((h) => ({ ...h, kind: fed!.fed.place(h.id) })), lives)
   }
   const envView = () => { const environments = envList(); return { default: environments.find((e) => e.default)!.id, environments, ...(fed ? {} : { alone: true }) } }
   async function accept(req: IncomingMessage, res: ServerResponse) {

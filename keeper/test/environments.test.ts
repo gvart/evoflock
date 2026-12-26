@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
 import { agent } from './fixtures/agents.ts'
-import { Environments, placeHere } from '../src/environments.ts'
+import { Environments, nameHere, placeHere } from '../src/environments.ts'
 import { Federation } from '../src/federation.ts'
 import { Hosts } from '../src/pairing.ts'
 import { writeSetup } from '../src/setup.ts'
@@ -77,7 +77,7 @@ test('Settings › Environments: the list, a change, a full one takes no birth, 
     const first = await call('GET', '/api/environments')
     assert.equal(first.status, 200)
     assert.equal(first.body.default, 'here')
-    assert.deepEqual(first.body.environments.map((e: any) => [e.id, e.here, e.called, e.status, e.most, e.default]), [['here', true, 'This computer', 'online', null, true], ['h1', false, 'attic', 'online', null, false]])
+    assert.deepEqual(first.body.environments.map((e: any) => [e.id, e.here, e.called, e.status, e.most, e.default]), [['here', true, nameHere() ?? 'This computer', 'online', null, true], ['h1', false, 'attic', 'online', null, false]])
     assert.ok(['docker', 'linux-vm', 'system'].includes(first.body.environments[0].kind))
     assert.equal(first.body.environments[0].machine.room.total > 0, true)
     assert.equal((await fetch(w.base + '/api/environments')).status, 401)
@@ -105,4 +105,24 @@ test('Settings › Environments: the list, a change, a full one takes no birth, 
     assert.deepEqual(after.body.environments.map((e: any) => [e.id, e.default]), [['here', true]])
     assert.equal(after.body.default, 'here')
   } finally { await a.close(); await w.close() }
+})
+
+test('this computer goes by its own name: what was written down, else what the system says, else what the app around it told', () => {
+  assert.equal(nameHere({ EVOFLOCK_NAME: '  Studio\tMac ' }, 'x'), 'Studio Mac')
+  assert.equal(nameHere({}, 'nuc-attic.local'), 'nuc-attic')
+  assert.equal(nameHere({}, 'office.fritz.box'), 'office')
+  // a container, the small Linux of the app and a machine without a name say nothing
+  for (const h of ['3f9c2ab41d07', 'localhost', 'evoflock', 'evoflock-place', 'lima-evoflock', '']) assert.equal(nameHere({}, h), null, h)
+  const d = dir(), e = new Environments(d), known = (id: string) => ['here', 'h1'].includes(id)
+  const here = (called: string | null) => e.list({ kind: 'docker', machine: null, called }, [host('h1', 'attic')], new Map())[0]!
+  assert.deepEqual([here(null).called, here(null).own], ['This computer', false])
+  e.change('here', { called: ' Vladlens\nMacBook Pro ' }, known)
+  assert.deepEqual([here(null).called, here(null).own, here(null).name], ['Vladlens MacBook Pro', true, null])
+  assert.equal(here('nuc').called, 'nuc', 'what the computer says of itself comes first')
+  e.change('here', { name: 'Desk' }, known)
+  assert.deepEqual([here(null).called, here(null).name], ['Vladlens MacBook Pro', 'Desk'])
+  assert.throws(() => e.change('h1', { called: 'x' }, known), /only this computer/)
+  assert.throws(() => e.change('here', { called: 7 }, known), /must be text/)
+  e.change('here', { called: null }, known)
+  assert.equal(here(null).own, false)
 })

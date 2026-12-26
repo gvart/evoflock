@@ -2,6 +2,7 @@
 // third question. Who is asked when evoflock.com has official agents; one of them knows its job already. On the left is what it
 // will read first, from your answers.
 import { get, post, put } from '../lib/api.js'
+import { environments, inOrder, titleOf, whatOf } from '../lib/environments.js'
 import { creature } from '../lib/creature.js'
 import { byId, choose, house, nameOf, refresh, stateOf } from '../lib/house.js'
 import { sky } from '../lib/parts.js'
@@ -28,7 +29,7 @@ const Q = {
 }
 const SIGN = 'It can’t think until you sign it in with Claude.'
 // agent: one of the official ones, or null for somebody new; chosen: that was answered; taken: its file, once it is here
-const blank = () => ({ at: 'job', agent: null, chosen: false, taken: null, prog: false, net: false, job: 'none', own: '', days: 30, model: null, minutes: 240, share: false, day: '', place: null, mode: 'with', board: 'commons', asks: true, give: [], first: '', name: '', note: false, busy: false, wrong: '', born: null, signs: false, unset: [] })
+const blank = () => ({ at: 'job', agent: null, chosen: false, taken: null, prog: false, net: false, job: 'none', own: '', days: 30, model: null, minutes: 240, share: false, day: '', place: null, bare: false, open: false, q: '', mode: 'with', board: 'commons', asks: true, give: [], first: '', name: '', note: false, busy: false, wrong: '', born: null, signs: false, unset: [] })
 // kept while the app is open, so that connecting another model on the way loses nothing
 let s = blank(), fresh = false, offer = { agents: [], away: false }
 
@@ -38,19 +39,25 @@ const usd = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`
 const amounts = (m) => [m.money.day === null ? '' : `${usd(m.money.day)} a day`, m.money.week === null ? '' : `${usd(m.money.week)} a week`].filter(Boolean).join(' and ')
 const about = (m, signed) => cannot(m) || (m.id === 'claude' ? `Through your Claude plan. ${signed ? 'You are signed in.' : 'You sign it in right after it wakes.'}` : m.money ? `You pay for what it uses, at most ${amounts(m)}${m.usedBy.length ? ', together with the others' : ''}.` : m.provider === 'chatgpt' ? 'Through your ChatGPT plan. When that is used up, it sleeps.' : 'It costs nothing, and may think slowly.')
 
-/** Where it can live: {id, host, runtime, name, line, off}. The names and limits are those of the environments in the settings. */
+/** The environments it can run in: {id, host, name, line, count, why, off, def}. Names and limits are those of the settings. */
 let envs = null
 function places() {
+  // the file of one that knows its job lies in this house, and what it may use can be kept from it only here
+  const known = s.agent !== null
+  // a house from before there were environments shows its computers as they are
+  const all = envs ?? [{ id: 'here', here: true, called: 'This computer', status: 'online', lives: null, default: true }, ...house.hosts.map((h) => ({ id: h.id, here: false, called: h.name, status: h.status, machine: h.machine, lives: null }))]
+  return inOrder(all).map((e) => {
+    const why = !e.here && known ? 'Only someone new can wake there.' : !e.here && e.status !== 'online' ? 'It can’t be reached right now.' : e.full ? `Full: you set that at most ${e.most} live there.` : ''
+    return { id: e.id, host: e.here ? null : e.id, name: titleOf(e), line: whatOf(e) || (e.here ? 'Evoflock runs here' : 'A computer you paired'), count: e.lives == null ? '' : e.most ? `${e.lives} of ${e.most} agents` : `${e.lives} ${e.lives === 1 ? 'agent' : 'agents'}`, why, off: !!why, def: !!e.default }
+  })
+}
+/** Without walls: only on the house's own computer, only one, and only someone new. */
+function mayBare(p) {
   const one = house.creatures.find((c) => c.id === 1), free = house.setup?.bareHost !== false && (!one || (one.runtime === 'bare' && !one.alive && !one.birth))
-  const env = (id) => envs?.find((e) => e.id === id), full = (e) => (e?.full ? `Full: you set that at most ${e.most} live there.` : '')
-  // the file lies in this house, and what it may use can be kept from it only in a room of its own
-  const known = s.agent !== null, only = 'Only someone new can wake there.'
-  const here = env('here'), name = here?.name ?? 'This computer'
-  return [{ id: 'here', runtime: 'container', name, line: full(here) || 'In a room of its own, walled off from the others.', off: !!here?.full }, ...(free ? [{ id: 'bare', runtime: 'bare', name: `${name}, without walls`, line: known ? only : full(here) || 'It may use the whole computer. Only one can live like that.', off: known || !!here?.full }] : []),
-    ...house.hosts.map((h) => { const e = env(h.id), away = h.status !== 'online'; return { id: h.id, host: h.id, runtime: 'container', name: e?.name ?? h.name, line: known ? only : away ? 'It can’t be reached right now.' : full(e) || 'A computer you paired. Your models work there too; their keys stay here.', off: known || away || !!e?.full } })]
+  return free && !p.host && !p.off && s.agent === null
 }
 // the one you chose, else the one that new ones start in, else the first that is free
-const placeNow = () => { const all = places(), l = all.filter((p) => !p.off); return l.find((p) => p.id === s.place) ?? l.find((p) => p.id === envs?.find((e) => e.default)?.id) ?? l[0] ?? all[0] }
+const placeNow = () => { const all = places(), l = all.filter((p) => !p.off), p = l.find((x) => x.id === s.place) ?? l.find((x) => x.def) ?? l[0] ?? all[0]; return { ...p, runtime: s.bare && mayBare(p) ? 'bare' : 'container' } }
 /** Who is chosen in the first question before anything was pressed: the first official one. */
 const who = () => (s.chosen || s.at !== 'who' ? s.agent : offer.agents[0] ?? null)
 const steps = () => [...(offer.agents.length || offer.away || s.agent ? ['who'] : []), ...(who() ? [] : ['job']), 'life', 'mind', 'place', 'first']
@@ -81,7 +88,7 @@ async function wake(cx) {
   const id = r.creatureId ?? 1, unset = [r.boardsError, r.modelError].filter(Boolean)
   if (!s.asks) await put(`/connections/creatures/${id}`, { asks: false }).catch((err) => unset.push(err.message))
   for (const c of s.give) await put(`/connections/${c}/creatures/${id}`, { give: true }).catch((err) => unset.push(err.message))
-  Object.assign(s, { busy: false, born: id, signs: m.id === 'claude' && !p.host && !r.signedIn, unset })
+  Object.assign(s, { busy: false, born: id, signs: m.id === 'claude' && !p.host && !r.signedIn && !(p.runtime === 'bare' && d.signed), unset })
   fresh = true
   await refresh()
   cx.draw()
@@ -103,6 +110,22 @@ const readIt = (cx, a) => html`<button type="button" class="tx" ?disabled=${s.bu
 const told = (cx, a, phone) => { const more = phone ? '' : story(a, () => cx.draw())
   return html`${nameOfIt(a, phone ? 26 : 34)}<p class="sf" aria-live="polite">${a.tagline}</p>${more ? html`<p class="bma">${more}</p>` : ''}${phone ? '' : readIt(cx, a)}` }
 
+/** One row of an environment: whether it can be reached, its name, what it is, and how many live there or why it can't be taken. */
+const envRow = (p, mark) => html`<span class=${`bed ${p.off ? 'no' : ''}`} aria-hidden="true"></span><span class="ben"><b>${p.name}</b><small>${p.line}</small></span>${mark && p.def ? html`<span class="bet">New ones start here</span>` : ''}<span class="bec">${p.why || p.count}</span>`
+/** Where it runs: the chosen environment, and behind it the list of all. From eight on, the list can be searched. */
+function runsIn(cx, now, set) {
+  const all = places()
+  if (all.length === 1) return html`<div class="bfs"><span class="blg">Runs in</span><div class="bef one">${envRow(now, false)}</div><p class="sm bem">Your only environment so far. <a href=${cx.href('computers')}>Add another computer</a></p></div>`
+  const q = s.q.trim().toLowerCase(), hit = all.filter((p) => !q || `${p.name} ${p.line}`.toLowerCase().includes(q))
+  const shut = (e) => { if (e.key !== 'Escape' || !s.open) return; e.stopPropagation(); set({ open: false, q: '' }); cx.el.querySelector('.bef')?.focus() }
+  return html`<div class="bfs bew" onkeydown=${shut}><span class="blg" id="envl">Runs in</span>
+    <button type="button" class="bef" aria-haspopup="listbox" aria-expanded=${String(s.open)} aria-label=${`Runs in: ${now.name}`} onclick=${() => set({ open: !s.open, q: '' })}>${envRow(now, false)}${icon('M5 7.5l5 5 5-5', 20, 2)}</button>
+    ${now.host && !s.open ? html`<p class="sm bem">Your models work there too. Their keys stay here.</p>` : ''}
+    ${s.open ? html`<div class="bel">${all.length > 7 ? html`<input class="fd bes" type="search" autocomplete="off" aria-label="Find an environment" placeholder="Find by name, kind or machine" value=${s.q} oninput=${(_e, el) => set({ q: el.value })} onkeydown=${(e) => { if (e.key !== 'Enter') return; e.preventDefault(); const first = hit.find((p) => !p.off); if (first) set({ place: first.id, open: false, q: '' }) }}>` : ''}
+      <div class="beo" role="listbox" aria-labelledby="envl">${hit.map((p) => html`<button type="button" key=${p.id} role="option" class=${`beb ${p.off ? 'off' : ''}`} aria-selected=${String(p.id === now.id)} aria-disabled=${p.off ? 'true' : null} onclick=${() => { if (!p.off) set({ place: p.id, open: false, q: '' }) }}>${envRow(p, true)}</button>`)}${hit.length ? '' : html`<p class="sm bem">No environment has that in its name.</p>`}</div>
+      <div class="bex"><span class="sm" role="status">${q ? `${hit.length} of ${all.length} environments` : `${all.length} environments`}</span><a class="tx" href=${cx.href('computers')}>Add an environment</a></div></div>` : ''}</div>`
+}
+
 function question(cx, d, set) {
   if (s.at === 'who') {
     const a = who()
@@ -116,8 +139,9 @@ function question(cx, d, set) {
       ${m?.money ? html`<fieldset class="bfs"><legend>How much of it may it use?</legend>${answers({ name: 'share', label: 'How much of it may it use?', value: s.share ? 'own' : 'all', list: [{ id: 'all', name: 'All of it', line: `${amounts(m)}, shared with everyone who has it.` }, { id: 'own', name: 'At most a part of it' }], onpick: (v) => set({ share: v === 'own' }) })}${s.share ? html`<div class="bfd"><label for="shr">Dollars a day</label><input id="shr" class="fd" inputmode="decimal" value=${s.day} oninput=${(_e, el) => set({ day: el.value })}></div>` : ''}</fieldset>` : m && m.id !== 'claude' ? hours({ minutes: s.minutes, set: (minutes) => set({ minutes }) }) : ''}`
   }
   if (s.at === 'place') {
-    const l = places(), boards = d.boards
-    return html`<div class="b2"><fieldset class="bfs"><legend>Environment</legend>${answers({ name: 'place', label: 'Environment', value: placeNow().id, list: l, onpick: (place) => set({ place }) })}</fieldset><fieldset class="bfs"><legend>You</legend>${answers({ name: 'mode', label: 'You', value: s.mode, list: [{ id: 'with', name: 'You can talk to it', line: 'Your messages wake it early.' }, { id: 'alone', name: 'You only watch', line: 'You can change this later.' }], onpick: (mode) => set({ mode }) })}</fieldset></div>
+    const boards = d.boards, now = placeNow()
+    return html`${runsIn(cx, now, set)}
+      <div class="b2"><fieldset class="bfs"><legend>How it lives there</legend>${mayBare(now) ? answers({ name: 'walls', label: 'How it lives there', value: now.runtime === 'bare' ? 'bare' : 'room', list: [{ id: 'room', name: 'In a room of its own', line: 'Walled off from the others there.' }, { id: 'bare', name: 'Without walls', line: 'It may use that whole computer. Only one there can.' }], onpick: (v) => set({ bare: v === 'bare' }) }) : html`<p class="bwl"><b>In a room of its own</b><small>Walled off from the others there.</small></p>`}</fieldset><fieldset class="bfs"><legend>You</legend>${answers({ name: 'mode', label: 'You', value: s.mode, list: [{ id: 'with', name: 'You can talk to it', line: 'Your messages wake it early.' }, { id: 'alone', name: 'You only watch', line: 'You can change this later.' }], onpick: (mode) => set({ mode }) })}</fieldset></div>
       ${s.agent ? html`<fieldset class="bfs ofa"><legend>What ${s.agent.name} may use</legend>${mayBoxes({ needs: s.taken?.needs, prog: s.prog, net: s.net, set })}</fieldset>` : ''}
       <div class="bch">${boards.length ? html`<div class="brw"><span>Where it meets others<small>On a board nobody knows who is who. Without one, it lives apart.</small></span>${pick({ value: s.board, options: [...boards.map((b) => ({ value: b.id === 1 ? 'commons' : b.id, label: `The board ${b.name}` })), { value: 'none', label: 'No board' }], label: 'Its board', onchange: (v) => set({ board: v === 'commons' || v === 'none' ? v : Number(v) }) })}</div>` : ''}
         ${box(s.asks, 'Ask me before it sends, pays or deletes', 'It writes a draft and waits for your yes.', (asks) => set({ asks }))}
@@ -133,7 +157,7 @@ const words = () => [firstWords.new, s.name.trim() ? `${firstWords.named(s.name.
 export default {
   css: true,
   async load(cx) {
-    const [models, boards, connections, lives, where, found, signed] = await Promise.all([get('/models', cx.signal), quiet(get('/boards', cx.signal)), quiet(get('/connections', cx.signal)), quiet(get('/lives', cx.signal)), quiet(get('/environments', cx.signal)), officials(), signedEarly(cx.signal)])
+    const [models, boards, connections, lives, where, found, signed] = await Promise.all([get('/models', cx.signal), quiet(get('/boards', cx.signal)), quiet(get('/connections', cx.signal)), quiet(get('/lives', cx.signal)), quiet(environments(cx.signal)), officials(), signedEarly(cx.signal)])
     offer = { ...found, agents: withMine(found.agents, s.agent) }
     envs = where?.environments ?? null
     return { signed, models: models.models, boards: (boards?.boards ?? []).filter((b) => !b.closed && !b.circle).sort((a, b) => a.id - b.id), connections: connections?.connections ?? [], lives: lives?.lives ?? [] }

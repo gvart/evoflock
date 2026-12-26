@@ -51,7 +51,7 @@ let chat: { open: boolean; id: string | null } = { open: false, id: null }
 /** The choices about the app, for its own pages and for the observatory's. */
 function choices() {
   const s = settings.now
-  return { prefs: prefsOf(s), here: onThisComputer(s.origin), keyWorks, canStart: canStartWithComputer(), version: app.getVersion(), platform: process.platform, update }
+  return { prefs: prefsOf(s), here: onThisComputer(s.origin), computer: computerName(), keyWorks, canStart: canStartWithComputer(), version: app.getVersion(), platform: process.platform, update }
 }
 function state() {
   const { look } = house
@@ -186,7 +186,7 @@ async function openHere(way?: 'docker'): Promise<boolean> {
   else if (main && was && sameOrigin(main.webContents.getURL(), origin)) main.webContents.reload()
   return true
 }
-const computerName = () => hostname().replace(/\.(local|lan|home)$/i, '').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim().slice(0, 30) || 'this computer'
+function computerName(): string { return hostname().replace(/\.(local|lan|home)$/i, '').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim().slice(0, 30) || 'this computer' }
 function goTo(origin: string): void {
   if (origin === settings.now.origin) return
   settings.set({ origin, away: [], pausedHere: [], pausedByClose: false })

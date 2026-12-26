@@ -822,7 +822,10 @@ An environment is a place where creatures run: the computer of the house itself 
 
 `GET /api/environments` gives `default` (the id of the one new creatures start in) and `environments`, each with:
 
-- `id`, `here`, and `called`, its own name. `name` is your name for it, or `null`.
+- `id`, `here`, and `called`, its own name: that of the computer. `name` is your name for it, or `null`.
+- `own` is `false` while this computer can't say what it is called (inside Docker or the small Linux of the app) and
+  nobody told it; `called` is then "This computer". The desktop app tells it with `PATCH`, `{"called": "…"}`, which
+  only `here` takes. `EVOFLOCK_NAME` in the keeper's settings says it too.
 - `kind`: `docker`, `linux-vm` (the small Linux the app brings to a Mac) or `system` (Linux itself). `null` for a paired
   computer from before it could say. Whoever installs Evoflock may write it down as `EVOFLOCK_PLACE`; otherwise it is seen.
 - `status`, `lastSeen`, `url` and `machine`, as `/api/hosts` has them.

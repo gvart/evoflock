@@ -1,4 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { HostStatus } from './federation.ts'
 import type { Machine } from './machine.ts'
@@ -18,6 +19,16 @@ export function placeHere(env: NodeJS.ProcessEnv = process.env, root = '/'): Pla
   return 'system'
 }
 
+const tidy = (v: string, max: number) => v.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
+/** The name this computer has by itself: as whoever installed it wrote down (EVOFLOCK_NAME), else what the system calls
+ *  itself. Null where that says nothing: inside a container, or in the small Linux that the app keeps. */
+export function nameHere(env: NodeJS.ProcessEnv = process.env, host = hostname()): string | null {
+  const said = tidy(env.EVOFLOCK_NAME ?? '', 40)
+  if (said) return said
+  const h = tidy(host.replace(/\.(local|lan|home|fritz\.box)$/i, ''), 40)
+  return !h || /^[0-9a-f]{12}$|^localhost$|^evoflock(-place)?$|^lima-/i.test(h) ? null : h
+}
+
 /** What the person set for one environment. `most`: how many may live there at once; null is no limit. */
 export type EnvSettings = { name: string | null; most: number | null }
 export type Environment = EnvSettings & {
@@ -28,6 +39,8 @@ export type Environment = EnvSettings & {
   kind: Place | null
   /** its own name: that of the computer */
   called: string
+  /** whether that name is the computer's own; false while this computer could not say and nobody told */
+  own: boolean
   status: HostStatus['status']
   lastSeen: number | null
   url: string | null
@@ -39,7 +52,7 @@ export type Environment = EnvSettings & {
 }
 export const HERE = 'here'
 export const MOST = 500
-type File = { default: string; of: Record<string, Partial<EnvSettings>> }
+type File = { default: string; of: Record<string, Partial<EnvSettings> & { called?: string }> }
 
 /** The environments of a house: its own computer and the paired ones, each with what the person set for it, and the one
  *  a new creature is put in when nothing else is said. Kept in KEEPER_DATA/environments.json. */
@@ -54,7 +67,7 @@ export class Environments {
       for (const [id, s] of Object.entries(v?.of ?? {})) {
         const x = s as Record<string, unknown>
         if (!/^(here|h\d{1,6})$/.test(id) || typeof x !== 'object' || x === null) continue
-        of[id] = { ...(typeof x.name === 'string' ? { name: x.name } : {}), ...(Number.isInteger(x.most) ? { most: x.most as number } : {}) }
+        of[id] = { ...(typeof x.name === 'string' ? { name: x.name } : {}), ...(id === HERE && typeof x.called === 'string' && x.called ? { called: x.called } : {}), ...(Number.isInteger(x.most) ? { most: x.most as number } : {}) }
       }
       return { default: typeof v?.default === 'string' ? v.default : HERE, of }
     } catch { return { default: HERE, of: {} } }
@@ -68,16 +81,18 @@ export class Environments {
   }
 
   /** `lives`: how many live in each, by id. */
-  list(here: { kind: Place; machine: Machine | null }, hosts: (HostStatus & { kind?: Place | null })[], lives: Map<string, number>): Environment[] {
+  list(here: { kind: Place; machine: Machine | null; called?: string | null }, hosts: (HostStatus & { kind?: Place | null })[], lives: Map<string, number>): Environment[] {
     const f = this.read()
     const def = f.default !== HERE && hosts.some((h) => h.id === f.default) ? f.default : HERE
-    const one = (id: string, o: Pick<Environment, 'here' | 'kind' | 'called' | 'status' | 'lastSeen' | 'url' | 'machine'>): Environment => {
+    // what the computer says of itself comes first; what the app around it told is for where it can say nothing
+    const own = here.called || f.of[HERE]?.called || null
+    const one = (id: string, o: Pick<Environment, 'here' | 'kind' | 'called' | 'own' | 'status' | 'lastSeen' | 'url' | 'machine'>): Environment => {
       const s = f.of[id] ?? {}, n = lives.get(id) ?? 0, most = s.most ?? null
       return { id, ...o, name: s.name ?? null, most, lives: n, full: most !== null && n >= most, default: id === def }
     }
     return [
-      one(HERE, { here: true, kind: here.kind, called: 'This computer', status: 'online', lastSeen: null, url: null, machine: here.machine }),
-      ...hosts.map((h) => one(h.id, { here: false, kind: h.kind ?? null, called: h.name, status: h.status, lastSeen: h.lastSeen, url: h.url, machine: h.machine })),
+      one(HERE, { here: true, kind: here.kind, called: own ?? 'This computer', own: own !== null, status: 'online', lastSeen: null, url: null, machine: here.machine }),
+      ...hosts.map((h) => one(h.id, { here: false, kind: h.kind ?? null, called: h.name, own: true, status: h.status, lastSeen: h.lastSeen, url: h.url, machine: h.machine })),
     ]
   }
 
@@ -88,9 +103,17 @@ export class Environments {
     const f = this.read(), s = { ...(f.of[id] ?? {}) }
     if ('name' in b) {
       if (b.name !== null && typeof b.name !== 'string') throw new Error('name must be text')
-      const name = typeof b.name === 'string' ? b.name.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) : ''
+      const name = typeof b.name === 'string' ? tidy(b.name, 60) : ''
       if (name) s.name = name
       else delete s.name
+    }
+    // the app that keeps this house in a container or a small Linux tells what the computer around it is called
+    if ('called' in b) {
+      if (id !== HERE) throw new Error('only this computer can be told its own name')
+      if (b.called !== null && typeof b.called !== 'string') throw new Error('called must be text')
+      const called = typeof b.called === 'string' ? tidy(b.called, 40) : ''
+      if (called) s.called = called
+      else delete s.called
     }
     if ('most' in b) {
       if (b.most === null) delete s.most

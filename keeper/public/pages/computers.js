@@ -1,5 +1,6 @@
 // The environments they run in: this computer and those that were paired with it, what you set for each, and how another one joins.
 import { del, get, patch, post } from '../lib/api.js'
+import { KIND as WHAT, environments, inOrder, titleOf } from '../lib/environments.js'
 import { creature } from '../lib/creature.js'
 import { house, living, nameOf, refresh } from '../lib/house.js'
 import { sky } from '../lib/parts.js'
@@ -37,7 +38,7 @@ function settings(cx, e, title) {
 
 function card(cx, h) {
   const who = mine(h?.id ?? null), [is, pic, word] = STATE[h?.status ?? 'online'] ?? STATE.unknown, m = h ? h.machine : cx.data.here
-  const e = cx.data.envs?.find((x) => x.id === (h?.id ?? 'here')), title = e?.name ?? (h ? h.name : 'This computer')
+  const e = cx.data.envs?.find((x) => x.id === (h?.id ?? 'here')), title = e ? titleOf(e) : h ? h.name : 'This computer'
   return html`<article class="cpc" key=${h?.id ?? 'here'}>${sky(130, html`<div class="cpw">${who.slice(0, 4).map((c) => creature(c, who.length > 2 ? 46 : 60))}</div>`)}
 <div class="cpb"><div class="cph"><h2 class="h2">${title}</h2><span class=${`cps ${is}`}>${icon(pic, 16, 2.2)}${word}</span></div><p class="sm">${[KIND[e?.kind], m?.model ?? (h ? h.url : 'Evoflock runs here, with this app')].filter(Boolean).join(', ')}</p>${e?.default && cx.data.hosts.length ? html`<p class="cpd">${icon('check', 14, 2.2)}New ones start here</p>` : ''}
 <dl><div><dt>Lives here</dt><dd>${names(who.map(nameOf)) || 'Nobody'}${e?.full ? html`<small class="cpf">Full</small>` : ''}</dd></div>${e ? settings(cx, e, title) : ''}${h ? html`<div><dt>Last seen</dt><dd>${h.lastSeen ? ago(h.lastSeen) : 'never'}</dd></div>` : ''}${h && m?.model ? html`<div><dt>Address</dt><dd>${h.url}</dd></div>` : ''}${h?.status === 'unreachable' ? '' : about(m).map(([k, v]) => html`<div key=${k}><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>
@@ -58,6 +59,20 @@ async function code(cx) {
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); say('Copied.') } catch { say('Copying isn’t allowed here. Mark the text and copy it yourself.', { bad: true }) }
 }
+// ---- many of them: a list to search, and the one that was opened under it
+const MANY = 4, STEP = 50
+const FILTER = { all: ['All', () => true], full: ['Full', (e) => e.full], away: ['Not reachable', (e) => e.status === 'unreachable'], empty: ['Empty', (e) => e.lives === 0] }
+function list(cx) {
+  const all = cx.data.envs, st = cx.state, q = (st.q ?? '').trim().toLowerCase(), f = FILTER[st.f] ? st.f : 'all', n = st.n ?? STEP, at = st.at ?? 'here'
+  const hit = inOrder(all.filter((e) => FILTER[f][1](e) && (!q || `${titleOf(e)} ${e.called} ${WHAT[e.kind] ?? ''} ${e.machine?.model ?? ''}`.toLowerCase().includes(q))))
+  const open = (id) => { cx.set({ at: id }); requestAnimationFrame(() => cx.el.querySelector('.cpc')?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })) }
+  const state = (e) => { const [is, pic, word] = STATE[e.status] ?? STATE.unknown; return html`<span class=${`cps ${is}`}>${icon(pic, 16, 2.2)}${word}</span>${e.full ? html`<small class="cpf">Full</small>` : ''}` }
+  return html`<section class="cpl" key="list"><div class="cpq"><input class="fd" type="search" autocomplete="off" aria-label="Find an environment" placeholder="Find by name, kind or machine" value=${st.q ?? ''} oninput=${(_e, el) => cx.set({ q: el.value, n: STEP })}>${Object.entries(FILTER).map(([id, [word, is]]) => html`<button type="button" class=${`btn cpx ${f === id ? 'on' : ''}`} aria-pressed=${String(f === id)} onclick=${() => cx.set({ f: id, n: STEP })}>${word} ${all.filter(is).length}</button>`)}</div>
+<div class="cpo"><table class="cpt"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Machine</th><th scope="col">Agents</th><th scope="col">Takes at most</th><th scope="col">State</th></tr></thead>
+<tbody>${hit.slice(0, n).map((e) => html`<tr key=${e.id} class=${e.id === at ? 'on' : ''}><th scope="row"><button type="button" class="tx" aria-expanded=${String(e.id === at)} onclick=${() => open(e.id)}>${titleOf(e)}</button>${e.default ? html`<span class="cpd">New ones start here</span>` : ''}</th><td>${WHAT[e.kind] ?? ''}</td><td class="t2">${e.machine?.model ?? (e.url ? new URL(e.url).hostname : '')}</td><td>${e.lives}</td><td>${e.most ?? 'As many as you like'}</td><td><span class="cpv">${state(e)}</span></td></tr>`)}</tbody></table></div>
+<div class="cpm"><span class="sm" role="status">${hit.length ? `Showing ${Math.min(n, hit.length)} of ${hit.length}${hit.length < all.length ? `, out of ${all.length}` : ''}. Press a name for its settings.` : 'No environment fits that.'}</span>${hit.length > n ? html`<button type="button" class="btn" onclick=${() => cx.set({ n: n + STEP })}>Show more</button>` : ''}</div></section>`
+}
+
 function add(cx) {
   const p = cx.state.pair, left = p ? Math.ceil((p.expiresAt - Date.now()) / MIN) : 0, come = p && cx.data.hosts.find((h) => !p.had.includes(h.id))
   if (come) return html`<section class="cpa" key="add"><div role="status"><h2 class="h2">${come.name} is here</h2></div><p>You can wake an agent on it now.</p><div class="tg"><a class="btn pri" href=${cx.href('birth')}>Wake one there</a><button type="button" class="btn" onclick=${() => cx.set({ pair: null })}>Add another</button></div></section>`
@@ -78,12 +93,13 @@ export default {
     // when everyone was saved last: asked once, as the page asks for the rest every few seconds
     cx.state.saved ??= await get(AT, cx.signal).then((r) => r.last ?? {}, (err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return {} })
     // what you set for each; a house from before there were environments has none, and shows the computers as they are
-    const envs = get('/environments', cx.signal).then((r) => r.environments, (err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
+    const envs = environments(cx.signal).then((r) => r.environments, (err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
     try { const { hosts, here } = await get('/hosts', cx.signal); return { hosts, here, envs: await envs } } catch (err) { if (err.status === 404) return { hosts: [], alone: true, envs: await envs }; throw err }
   },
   view(cx) {
     const { hosts, alone } = cx.data, off = hosts.filter((h) => h.status === 'unreachable').length, n = hosts.length + 1
+    const many = (cx.data.envs?.length ?? 0) > MANY, open = many ? hosts.find((h) => h.id === cx.state.at) ?? null : null
     const line = n === 1 ? 'One environment, this computer.' : `${NUM[n] ?? n} environments, ${off ? `${off === 1 ? 'one' : off} can’t be reached` : hosts.some((h) => h.status !== 'online') ? 'one not heard from yet' : n === 2 ? 'both on' : 'all on'}.`
-    return frame(cx, { title: 'Environments', line, body: html`${(house.needs?.machine ?? []).map((m) => html`<p class="cpw2" role="status">${icon('warn', 18)}<span>${m.text}</span></p>`)}<div class="cpg">${card(cx, null)}${hosts.map((h) => card(cx, h))}${alone ? html`<section class="cpa" key="add"><h2 class="h2">Add an environment</h2><p class="asn">This house keeps to one computer. Others can join a house that was set up with Evoflock’s own installation.</p></section>` : add(cx)}</div><section>${leads(cx, 'backup', 'Backup', cx.state.saved?.at ? `Everyone in one encrypted file. Last saved ${at(cx.state.saved.at)}.` : 'Everyone in one encrypted file, to keep or to move.')}</section>` })
+    return frame(cx, { title: 'Environments', line, body: html`${(house.needs?.machine ?? []).map((m) => html`<p class="cpw2" role="status">${icon('warn', 18)}<span>${m.text}</span></p>`)}${many ? list(cx) : ''}<div class="cpg">${many ? card(cx, open) : html`${card(cx, null)}${hosts.map((h) => card(cx, h))}`}${alone ? html`<section class="cpa" key="add"><h2 class="h2">Add an environment</h2><p class="asn">This house keeps to one computer. Others can join a house that was set up with Evoflock’s own installation.</p></section>` : add(cx)}</div><section>${leads(cx, 'backup', 'Backup', cx.state.saved?.at ? `Everyone in one encrypted file. Last saved ${at(cx.state.saved.at)}.` : 'Everyone in one encrypted file, to keep or to move.')}</section>` })
   },
 }
