@@ -94,6 +94,16 @@ jobs:
           AZURE_SIGN_ACCOUNT: ${{ runner.os == 'Windows' && secrets.AZURE_SIGN_ACCOUNT || '' }}
           AZURE_SIGN_PROFILE: ${{ runner.os == 'Windows' && secrets.AZURE_SIGN_PROFILE || '' }}
           AZURE_SIGN_PUBLISHER: ${{ runner.os == 'Windows' && secrets.AZURE_SIGN_PUBLISHER || '' }}
+      # installed apps and evoflock.com find a new version by these
+      - name: The lists of what was packed are there and name only that
+        run: |
+          case "$RUNNER_OS" in macOS) lists=latest-mac.yml ;; Windows) lists=latest.yml ;; *) lists='latest-linux.yml latest-linux-arm64.yml' ;; esac
+          for list in $lists; do
+            cat "dist/$list"
+            names=$(tr -d '\r' < "dist/$list" | sed -n 's/^ *- url: //p')
+            [ "$(wc -w <<< "$names")" -ge 2 ] || { echo "::error::$list does not name a file for each kind of processor"; exit 1; }
+            for name in $names; do [ -f "dist/$name" ] || { echo "::error::$list names $name, which is not there"; exit 1; }; done
+          done
       # Without a certificate the app still has a seal. A Mac calls an app with a broken one damaged, and then there is no
       # Open Anyway. Looked at as a person gets it: from the .dmg, and from the
       # .zip that a signed one updates itself from.
