@@ -24,7 +24,7 @@ const FAR = 100_000
 const STATE_EVERY = 10 * 60_000
 const MAX_STATES = 200
 /** The page of an app: one HTML file with its styles and scripts in it. */
-const MAX_APP = 300_000, MAX_VERSIONS = 30
+const MAX_APP = 300_000, MAX_VERSIONS = 30, MAX_KEPT = 200_000
 const pageOf = (v: unknown): string => {
   if (typeof v !== 'string' || !v.trim()) throw new No('an app is one HTML page with its styles and scripts in it: give it as html')
   if (v.length > MAX_APP) throw new No(`the page of an app is at most ${MAX_APP} characters; this one has ${v.length}`)
@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS members (board_id INTEGER NOT NULL REFERENCES boards(
 CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL REFERENCES boards(id), kind TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, w REAL NOT NULL, h REAL NOT NULL,
   data TEXT NOT NULL, by INTEGER NOT NULL, life INTEGER NOT NULL, at INTEGER NOT NULL, changed_at INTEGER NOT NULL, changed_by INTEGER NOT NULL, gone_at INTEGER);
 CREATE INDEX IF NOT EXISTS items_board ON items(board_id);
+CREATE TABLE IF NOT EXISTS app_states (item_id INTEGER PRIMARY KEY REFERENCES items(id), state TEXT NOT NULL, rev INTEGER NOT NULL, by INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS drafts (item_id INTEGER NOT NULL REFERENCES items(id), n INTEGER NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, by INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (item_id, n));
 CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL REFERENCES boards(id), root INTEGER NOT NULL, item_id INTEGER, x REAL NOT NULL DEFAULT 0, y REAL NOT NULL DEFAULT 0,
   by INTEGER NOT NULL, life INTEGER NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, asks INTEGER NOT NULL DEFAULT 0, done_at INTEGER);
@@ -284,7 +285,11 @@ export class Whiteboards {
   private item(r: Row): Item {
     return { id: r.id as number, kind: r.kind as ItemKind, x: r.x as number, y: r.y as number, w: r.w as number, h: r.h as number, data: JSON.parse(r.data as string) as Record<string, unknown>, by: this.by(r.by), at: r.at as number, changedAt: r.changed_at as number, changedBy: this.by(r.changed_by) }
   }
-  private items(id: number): Item[] { return this.all('SELECT * FROM items WHERE board_id = ? AND gone_at IS NULL ORDER BY id', id).map((r) => this.item(r)) }
+  private items(id: number): Item[] {
+    // an app also says how often what was made in it was kept, so that who runs it sees when another hand changed it
+    const kept = new Map(this.all('SELECT s.item_id, s.rev FROM app_states s JOIN items i ON i.id = s.item_id WHERE i.board_id = ?', id).map((r) => [r.item_id as number, r.rev as number]))
+    return this.all('SELECT * FROM items WHERE board_id = ? AND gone_at IS NULL ORDER BY id', id).map((r) => { const i = this.item(r); if (i.kind === 'app') i.data.kept = kept.get(i.id) ?? 0; return i })
+  }
   private threads(id: number): Thread[] {
     const out = new Map<number, Thread>()
     for (const c of this.all('SELECT * FROM comments WHERE board_id = ? ORDER BY id', id)) {
@@ -486,6 +491,29 @@ export class Whiteboards {
     // the page of an app is never handed out as words to show: it is run, closed in
     return this.all('SELECT * FROM drafts WHERE item_id = ? ORDER BY n DESC', r.id as number).map((d) => ({ n: d.n as number, title: d.title as string, text: r.kind === 'app' ? '' : d.text as string, by: this.by(d.by), at: d.at as number }))
   }
+  /** What was made in an app and kept by it: any JSON, as text, and how often it was kept. It belongs to the app, whichever version runs. */
+  appState(id: unknown, who: Who, item: unknown): { state: string | null; rev: number } {
+    const b = who === null ? this.board(id) : this.mine(id, who), r = this.thing(b.id as number, item)
+    if (r.kind !== 'app') throw new No('only an app keeps a state')
+    const s = this.one('SELECT state, rev FROM app_states WHERE item_id = ?', r.id as number)
+    return { state: (s?.state as string | undefined) ?? null, rev: (s?.rev as number | undefined) ?? 0 }
+  }
+  /** Keeps it. The person's app keeps as they work, which is no news; when a creature sets it, those who look see it change. */
+  setAppState(id: unknown, who: Who, item: unknown, state: unknown): number {
+    return this.tx(() => {
+      const b = this.mine(id, who), bid = b.id as number, r = this.thing(bid, item)
+      if (r.kind !== 'app') throw new No('only an app keeps a state')
+      let text: string | undefined
+      if (who === null) text = JSON.stringify(state)
+      else { if (typeof state !== 'string') throw new No('give the state as JSON text'); try { text = JSON.stringify(JSON.parse(state)) } catch { throw new No('the state of an app is JSON: this could not be read as JSON') } }
+      if (text === undefined) throw new No('the state of an app is JSON')
+      if (text.length > MAX_KEPT) throw new No(`an app keeps at most ${MAX_KEPT} characters; this is ${text.length}`)
+      const rev = ((this.one('SELECT rev FROM app_states WHERE item_id = ?', r.id as number)?.rev as number | undefined) ?? 0) + 1
+      this.run('INSERT INTO app_states VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET state = excluded.state, rev = excluded.rev, by = excluded.by, at = excluded.at', r.id as number, text, rev, who?.creature ?? YOU, this.now())
+      if (who !== null) { this.note(bid, who, 'changed', r.id as number, `what is in the app: ${(JSON.parse(r.data as string) as { title: string }).title}`); this.isHere(bid, who, 'changes what is in an app') }
+      return rev
+    })
+  }
   /** The page of an app as it was at one version; without one, as it is now. Null when there is none. */
   appPage(id: unknown, who: Who, item: unknown, version?: number): { version: number; html: string } | null {
     const b = who === null ? this.board(id) : this.mine(id, who), r = this.thing(b.id as number, item)
@@ -660,7 +688,10 @@ export class Whiteboards {
   /** One thing whole, as a document's words. */
   thingTold(id: unknown, who: Life, item: unknown): string {
     const b = this.mine(id, who), i = this.item(this.thing(b.id as number, item))
-    if (i.kind === 'app') return `App [${i.id}] ${JSON.stringify(i.data.title)}, version ${i.data.version}, its page:\n${this.appPage(id, who, item)?.html ?? ''}`
+    if (i.kind === 'app') {
+      const kept = this.appState(id, who, item).state
+      return `App [${i.id}] ${JSON.stringify(i.data.title)}, version ${i.data.version}.${kept === null ? ' Nothing was kept in it yet.' : `\nWhat was made in it and kept (its state, as JSON${kept.length > 30_000 ? `; the first 30000 of ${kept.length} characters` : ''}):\n${kept.slice(0, 30_000)}`}\nIts page:\n${this.appPage(id, who, item)?.html ?? ''}`
+    }
     return i.kind === 'doc' ? `Document [${i.id}] ${JSON.stringify(i.data.title)}, draft ${i.data.draft}:\n${i.data.text}` : JSON.stringify({ id: i.id, kind: i.kind, x: i.x, y: i.y, w: i.w, h: i.h, ...i.data })
   }
 }

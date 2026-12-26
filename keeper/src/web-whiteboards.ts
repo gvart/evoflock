@@ -57,7 +57,7 @@ export function whiteboardRoutes(c: WhiteboardContext) {
       }
       const o = /^\/own\/(\d{1,9})$/.exec(at)
       if (o && method === 'GET') return done({ whiteboard: own(int(o[1])) })
-      const m = /^\/(\d{1,12})(?:\/(seen|pointer|items|comments|ask|states|threads)(?:\/(\d{1,12})(?:\/(drafts|answer|back|live))?)?)?$/.exec(at)
+      const m = /^\/(\d{1,12})(?:\/(seen|pointer|items|comments|ask|states|threads)(?:\/(\d{1,12})(?:\/(drafts|answer|back|live|state))?)?)?$/.exec(at)
       if (!m) throw new No('not found', 404)
       const id = int(m[1]), part = m[2], n = m[3] === undefined ? undefined : int(m[3]), last = m[4], what = `${method} ${part ?? ''}${n === undefined ? '' : '/n'}${last ? `/${last}` : ''}`
       switch (what) {
@@ -91,6 +91,8 @@ export function whiteboardRoutes(c: WhiteboardContext) {
           if (!url) throw new No('cross-origin request refused', 403)
           return done({ url, version: page.version })
         }
+        case 'GET items/n/state': { const k = w.appState(id, null, n); return done({ state: k.state === null ? null : JSON.parse(k.state), rev: k.rev }) }
+        case 'PUT items/n/state': return done({ rev: w.setAppState(id, null, n, (await body()).state ?? null) })
         case 'POST items/n/answer': {
           const b = await body(), i = w.answer(id, n, b)
           c.log({ do: 'whiteboard-answer', whiteboard: id, section: n, ok: b.ok === true })

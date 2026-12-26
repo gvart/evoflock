@@ -92,7 +92,7 @@ test('an app is one page; each change is a version, and its page is not handed o
   assert.deepEqual(w.all.appPage(b, null, a.id), { version: 2, html: '<h1>two</h1>' })
   assert.equal(w.all.appPage(b, null, a.id, 1)!.html, '<h1>one</h1>')
   assert.equal(w.all.appPage(b, null, a.id, 7), null)
-  assert.match(w.all.thingTold(b, w.me(1), a.id), /version 2, its page:\n<h1>two<\/h1>/)
+  assert.match(w.all.thingTold(b, w.me(1), a.id), /version 2\. Nothing was kept in it yet\.\nIts page:\n<h1>two<\/h1>/)
   assert.match(w.all.told(b, w.me(1)), /app "Tide clock 2", version 2, 12 characters of HTML/)
   // back to the first one, and the next change does not write over the second
   assert.equal(w.all.alter(b, null, a.id, { version: 1 }).data.version, 1)
@@ -101,6 +101,30 @@ test('an app is one page; each change is a version, and its page is not handed o
   assert.equal(w.all.appPage(b, null, a.id, 2)!.html, '<h1>two</h1>')
   no(() => w.all.alter(b, w.me(1), w.all.put(b, w.me(1), { kind: 'note', text: 'n' }).id, { html: '<p>' }), /only an app has html/)
   no(() => w.all.appPage(b, w.me(2), a.id), /no such whiteboard/, 404)
+})
+
+test('what is made in an app is kept with it, read by its maker, and changed by either', () => {
+  const w = world(), b = w.all.create({ title: 'Plan', team: [1] }, null).id
+  const a = w.all.put(b, w.me(1), { kind: 'app', title: 'Shapes', html: '<p>shapes</p>' })
+  assert.deepEqual(w.all.appState(b, null, a.id), { state: null, rev: 0 })
+  assert.match(w.all.thingTold(b, w.me(1), a.id), /Nothing was kept in it yet\.\nIts page:/)
+  const before = w.all.get(b, null)!.cursor
+  assert.equal(w.all.setAppState(b, null, a.id, { boxes: [{ id: 1, x: 10 }] }), 1)
+  assert.equal(w.all.get(b, null)!.cursor, before, 'what the person keeps as they work is no news')
+  assert.match(w.all.thingTold(b, w.me(1), a.id), /kept \(its state, as JSON\):\n\{"boxes":\[\{"id":1,"x":10\}\]\}\nIts page:\n<p>shapes/)
+  assert.equal(w.all.setAppState(b, w.me(1), a.id, '{"boxes": []}'), 2)
+  const now = w.all.get(b, null)!
+  assert.notEqual(now.cursor, before)
+  assert.equal(now.items.find((i) => i.id === a.id)!.data.kept, 2)
+  assert.match(now.changes[0]!.label, /what is in the app: Shapes/)
+  assert.deepEqual(w.all.appState(b, null, a.id), { state: '{"boxes":[]}', rev: 2 })
+  // it stays with the app through its versions
+  w.all.alter(b, w.me(1), a.id, { html: '<p>better shapes</p>' })
+  assert.equal(w.all.appState(b, w.me(1), a.id).rev, 2)
+  no(() => w.all.setAppState(b, w.me(1), a.id, 'not json'), /could not be read as JSON/)
+  no(() => w.all.setAppState(b, null, a.id, 'x'.repeat(200_001)), /at most 200000/)
+  no(() => w.all.setAppState(b, w.me(2), a.id, '{}'), /no such whiteboard/, 404)
+  no(() => w.all.setAppState(b, null, w.all.put(b, null, { kind: 'note', text: 'n' }).id, {}), /only an app keeps a state/)
 })
 
 test('comments: the person wakes whom they name, creatures wake nobody', () => {
