@@ -1,5 +1,6 @@
 // More, on the phone: the places that have no tab of their own, and the six settings, with what is known of them now.
 import { get } from '../lib/api.js'
+import { has, hiddenBy } from '../lib/features.js'
 import { chosen, house, living, nameOf } from '../lib/house.js'
 import { size } from '../lib/look.js'
 import { band } from '../lib/parts.js'
@@ -29,7 +30,7 @@ export default {
     const line = !all.length ? 'Nobody lives here yet.' : size() === 'one' ? `${nameOf(me)} lives here. ${all_}` : `${all.length === 1 ? 'One agent' : `${num(all.length)} agents`} on ${house.hosts.length ? `${num(house.hosts.length + 1).toLowerCase()} computers` : 'this computer'}. ${all_}`
     const lab = house.labWaits
     return html`${band({ title: 'More', line })}<div class="mainx hsp">${searchButton('Search everywhere')}<nav aria-label="More" class="hsg">
-${tile(cx.href('whiteboards'), 'pen', 'Whiteboards', drawn ? `${drawn} ${drawn === 1 ? 'waits' : 'wait'} for you` : 'Work on one together', drawn > 0)}${tile(cx.href('lab'), 'mix', 'Lab', lab ? `${lab} ${lab === 1 ? 'waits' : 'wait'} for you` : 'Breed, test, train', lab > 0)}</nav>
+${has('white') ? tile(cx.href('whiteboards'), 'pen', 'Whiteboards', drawn ? `${drawn} ${drawn === 1 ? 'waits' : 'wait'} for you` : 'Work on one together', drawn > 0) : ''}${hiddenBy('lab') ? '' : tile(cx.href('lab'), 'mix', 'Lab', lab ? `${lab} ${lab === 1 ? 'waits' : 'wait'} for you` : has('lab') ? 'Breed, test, train' : 'Mix two, and the family', lab > 0)}</nav>
 <h2 class="lab">Settings</h2>
 ${settingsList(cx, { models: known(models, (models ?? []).filter((m) => m.warning || m.test?.answered === false).length, 'connected'), connections: known(connections, (connections ?? []).filter((c) => c.test?.ok === false).length, 'set up'), safety: today === null || today === undefined ? '' : `${usd(today)} today` })}</div>`
   },

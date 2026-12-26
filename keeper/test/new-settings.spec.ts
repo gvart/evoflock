@@ -1,4 +1,4 @@
-// The settings of the new look: size, this app, safety, computers and the limits of one creature, over a real house.
+// The settings of the new look: features, this app, safety, computers and the limits of one creature, over a real house.
 import { expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { sideways, small, weak } from './fixtures/look-checks.ts'
@@ -26,32 +26,44 @@ const press = (page: Page, name: string | RegExp) => page.locator('#page').getBy
 const read = (page: Page, path: string) => page.evaluate(async (p) => (await fetch(`/api${p}`)).json(), path)
 const choose = async (page: Page, list: string | RegExp, option: string) => { await page.getByRole('combobox', { name: list }).click(); await page.getByRole('option', { name: option, exact: true }).click() }
 
-test('the size is kept by the house: another device has it too, and a refusal takes it back', async ({ page, browser }) => {
-  const wrong = await enter(page, '#/size')
-  const one = page.getByRole('button', { name: /^Just one/ }), menu = page.getByRole('navigation', { name: 'Main' })
-  await expect(page.getByRole('button', { name: /^A small team/ })).toHaveAttribute('aria-pressed', 'true')
-  await one.click()
-  await expect(one).toHaveAttribute('aria-pressed', 'true')
-  await expect(menu.getByRole('link', { name: 'Agents' })).toHaveCount(0)
-  await expect.poll(async () => (await read(page, '/setup')).size).toBe('one')
+test('features are kept by the house: one that is off is hidden on every device, its pages offer to switch it on, a refusal takes it back', async ({ page, browser }) => {
+  const wrong = await enter(page, '#/features')
+  const menu = page.getByRole('navigation', { name: 'Main' }), lab = page.getByRole('switch', { name: 'Lab', exact: true }), talk = page.getByRole('switch', { name: 'Talk', exact: true })
+  await expect(page.getByRole('heading', { level: 1, name: 'Features' })).toBeVisible()
+  await expect(page.getByText('7 of 7 switched on')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Breed and test' })).toHaveAttribute('aria-pressed', 'true')
+  await talk.click()
+  await expect(talk).toHaveAttribute('aria-checked', 'false')
+  await expect(menu.getByRole('link', { name: 'Talk' })).toHaveCount(0)
+  await expect(menu.getByRole('link', { name: 'Lab' })).toHaveCount(1)
+  await expect.poll(async () => (await read(page, '/setup')).features).toEqual(['breed', 'auto', 'team', 'white', 'mind', 'lab'])
+  // a start switches on its own set; breeding is in each, and keeps the Lab's page for mixing
+  await page.getByRole('button', { name: 'Get work done' }).click()
+  await expect(page.getByText('2 of 7 switched on')).toBeVisible()
+  await expect(lab).toHaveAttribute('aria-checked', 'false')
+  await expect(menu.getByRole('link', { name: 'Whiteboards' })).toHaveCount(0)
+  await expect(menu.getByRole('link', { name: 'Lab' })).toHaveCount(1)
+  await expect.poll(async () => (await read(page, '/setup')).features).toEqual(['breed', 'auto'])
   const other = await browser.newPage()
-  await other.goto(`${house.base}/#/size`)
+  await other.goto(`${house.base}/#/tests`)
   await signIn(other)
-  await expect(other.getByRole('button', { name: /^Just one/ })).toHaveAttribute('aria-pressed', 'true')
-  // and it can follow how many live there again, also where the old size was seen before
-  await page.getByRole('button', { name: 'Let it follow how many live here' }).click()
-  await expect(page.getByText('Right now it follows how many live here.')).toBeVisible()
-  await expect(page.getByRole('button', { name: /^A small team/ })).toHaveAttribute('aria-pressed', 'true')
-  expect((await read(page, '/setup')).size).toBe(null)
-  await other.reload()
-  await expect(other.getByRole('button', { name: /^A small team/ })).toHaveAttribute('aria-pressed', 'true')
-  await one.click()
-  await expect.poll(async () => (await read(page, '/setup')).size).toBe('one')
+  await expect(other.getByRole('heading', { level: 1, name: 'Lab is switched off' })).toBeVisible()
+  await expect(other.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Talk' })).toHaveCount(0)
+  await other.goto(`${house.base}/#/c/1`)
+  await expect(other.getByRole('navigation', { name: /^Pages of/ }).getByRole('link')).toHaveText(['Now', 'Versions', 'Settings'])
+  await other.goto(`${house.base}/#/tests`)
+  await other.locator('#page > .body').last().getByRole('button', { name: 'Switch it on' }).click() // the page of before may still be on its way out
+  await expect(other.getByRole('heading', { level: 1, name: 'Lab is switched off' })).toHaveCount(0)
+  await expect(other.locator('#page h1')).toBeVisible()
+  expect((await read(other, '/setup')).features).toEqual(['breed', 'auto', 'lab'])
   await other.close()
+  // the address of before leads here
+  await page.goto(`${house.base}/#/size`)
+  await expect(page).toHaveURL(/#\/features$/)
   await page.route('**/api/setup', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"the disk is full"}' }) : r.continue()))
-  await page.getByRole('button', { name: /^The whole lab/ }).click()
+  await page.getByRole('switch', { name: 'Whiteboards' }).click()
   await expect(page.getByRole('alert')).toHaveText('the disk is full')
-  await expect(one).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('switch', { name: 'Whiteboards' })).toHaveAttribute('aria-checked', 'false')
   expect(wrong).toEqual([])
 })
 
@@ -209,7 +221,7 @@ test('the limits: its part of the plan, and how long it is awake at a time witho
 test('six settings, with what belongs to one of them behind it; one agent has its own three', async ({ page }) => {
   const wrong = await enter(page, '#/app'), list = page.getByRole('navigation', { name: 'Settings', exact: true }), at = page.locator('#page')
   await expect(list.getByRole('link').locator('b')).toHaveText(['Models', 'Connections', 'Access', 'Environments', 'Costs and safety', 'This app'])
-  for (const [open, title] of [['Change: Size', 'How much do you want to see?'], ['Open: Your phone', 'Your phone'], ['Open: Evoflock account', 'Evoflock account']] as const) {
+  for (const [open, title] of [['Change: Features', 'Features'], ['Open: Your phone', 'Your phone'], ['Open: Evoflock account', 'Evoflock account']] as const) {
     await at.getByRole('link', { name: open }).click()
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
     await expect(page.locator('#page > .body')).toHaveCount(1)
@@ -229,7 +241,7 @@ test('six settings, with what belongs to one of them behind it; one agent has it
 
 for (const [width, theme] of [[1440, 'dark'], [1000, 'light'], [390, 'dark'], [360, 'light']] as const) test(`${width} px, ${theme}: nothing sideways, everything can be read and pressed`, async ({ page }) => {
   const wrong = await enter(page, '#/app', { width, theme })
-  for (const at of ['app', 'size', 'safety', 'backup', 'computers', 'c/1/limits', 'c/1/steady', 'c/1/controls']) {
+  for (const at of ['app', 'features', 'safety', 'backup', 'computers', 'c/1/limits', 'c/1/steady', 'c/1/controls']) {
     await page.goto(`${house.base}/#/${at}`); await page.reload()
     await page.locator('#page h1').waitFor(); await page.waitForTimeout(500)
     expect(await sideways(page), at).toBe(false)
@@ -320,8 +332,8 @@ test('in the desktop app: what it does on this computer, what it tells, its key 
   await expect(page.getByText('Version 0.2.0 is ready. Restart the app to use it.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Restart now' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Look now' })).toHaveCount(0)
-  await page.goto(`${house.base}/#/size`)
-  await expect(page.getByRole('heading', { level: 1, name: 'How much do you want to see?' })).toBeVisible()
+  await page.goto(`${house.base}/#/features`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Features' })).toBeVisible()
   await expect.poll(() => page.evaluate(() => (window as unknown as { listens(): boolean }).listens())).toBe(false)
   expect(wrong).toEqual([])
 })

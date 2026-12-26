@@ -3,10 +3,10 @@ import { join } from 'node:path'
 
 /** Onboarding, kept in the keeper's data folder. Until setupDone, no creature is woken. */
 export type Safety = { backups: boolean; alerts: boolean; saidVsDid: boolean }
-/** How much of the app is shown: for one creature, a small team, or the whole lab. It never deletes anything. */
-export const SIZES = ['one', 'team', 'lab'] as const
-export type Size = (typeof SIZES)[number]
-export type SetupState = { setupDone: boolean; passwordChanged: boolean; /** null: nobody chose one, so it follows how many creatures there are */ size: Size | null; choices: Record<string, unknown> & { safety?: Safety } }
+/** What of the app the person wants to see. One that is off is only hidden: nothing of it is deleted, and what runs goes on. */
+export const FEATURES = ['breed', 'auto', 'team', 'talk', 'white', 'mind', 'lab'] as const
+export type Feature = (typeof FEATURES)[number]
+export type SetupState = { setupDone: boolean; passwordChanged: boolean; /** null: nobody chose, so all of them are on */ features: Feature[] | null; choices: Record<string, unknown> & { safety?: Safety } }
 
 const FILE = 'setup.json'
 
@@ -14,13 +14,13 @@ export function readSetup(keeperData: string): SetupState {
   try {
     const v = JSON.parse(readFileSync(join(keeperData, FILE), 'utf8')) as Partial<SetupState>
     return {
-      setupDone: v.setupDone === true, passwordChanged: v.passwordChanged === true, size: SIZES.find((x) => x === v.size) ?? null,
+      setupDone: v.setupDone === true, passwordChanged: v.passwordChanged === true, features: Array.isArray(v.features) ? FEATURES.filter((x) => (v.features as unknown[]).includes(x)) : null,
       choices: v.choices && typeof v.choices === 'object' && !Array.isArray(v.choices) ? v.choices : {},
     }
-  } catch { return { setupDone: false, passwordChanged: false, size: null, choices: {} } }
+  } catch { return { setupDone: false, passwordChanged: false, features: null, choices: {} } }
 }
 
-export function writeSetup(keeperData: string, s: Omit<SetupState, 'size'> & Partial<SetupState>): void {
+export function writeSetup(keeperData: string, s: Omit<SetupState, 'features'> & Partial<SetupState>): void {
   const f = join(keeperData, FILE)
   writeFileSync(`${f}.tmp`, JSON.stringify(s, null, 2) + '\n', { mode: 0o640 })
   renameSync(`${f}.tmp`, f)

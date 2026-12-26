@@ -1,4 +1,4 @@
-// Before anything is drawn: the colours, the size of the app and the phone's look, so that nothing jumps.
+// Before anything is drawn: the colours, how many live here and the phone's look, so that nothing jumps.
 (() => {
   const el = document.documentElement, get = (k) => { try { return localStorage.getItem(k) } catch { return null } }
   // dark until another is chosen; in the desktop app, what is chosen there, which it gives as the computer's (lib/look.js)
