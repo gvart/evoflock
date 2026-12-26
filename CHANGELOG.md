@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.8.0](https://github.com/gvart/evoflock/compare/v0.7.0...v0.8.0) (2026-12-26)
+
+
+### New
+
+* agents put apps on a whiteboard, where the canvas was ([b99a05a](https://github.com/gvart/evoflock/commit/b99a05a9a983a195d3c7d7dd67c3c93a3a05fa74))
+* one Inbox for everything that waits for you, whiteboards too ([50cf52d](https://github.com/gvart/evoflock/commit/50cf52de99efc5e82156e122daf583778f4fc977))
+* one page for all agents, and one menu for one agent or forty ([867937a](https://github.com/gvart/evoflock/commit/867937a2f8adace50d8a95a393b9fa55d108321a))
+* one page for all work, and one job for several agents ([0ac8c73](https://github.com/gvart/evoflock/commit/0ac8c73bf0802f2b75a8ab61c3f21a4a643f50e9))
+* search everything with Ctrl K ([79ae142](https://github.com/gvart/evoflock/commit/79ae14276f3ee389027f44e914eb1cb77c38197d))
+* settings with six entries, and helpers inside Access ([e7532ef](https://github.com/gvart/evoflock/commit/e7532efb754453adde528e18b7244d4270dffe11))
+* ten simpler, livelier screens ([5071dc5](https://github.com/gvart/evoflock/commit/5071dc5bc258f83d328ba8d772e62d500ee6907a))
+
+
+### Fixed
+
+* one name everywhere, faster pages with many agents, and whiteboards and Access that fit a phone ([617f72d](https://github.com/gvart/evoflock/commit/617f72db613e9bcf677b8bc1609546e58f576e8c))
+* the menu, the Inbox and Work say the same numbers ([140ab38](https://github.com/gvart/evoflock/commit/140ab385cb116f9f7512af38dbf5e5869c21e3ad))
+
 ## [0.7.0](https://github.com/gvart/evoflock/compare/v0.6.0...v0.7.0) (2026-12-25)
 
 
