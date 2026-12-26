@@ -356,8 +356,13 @@ test('a room of Talk is one row; a changed level has a way back; an agent that a
   // Alba must ask first, and asks to bring Pip: you bring Pip yourself, only to look
   await house.steward().handle({ do: 'access-ask', creature: 1, act: 'whiteboard:manage', thing: `whiteboard:${id}`, named: 'bring Pip onto the whiteboard "Harbour map", to edit', bring: { who: 3, board: id } })
   await open(page, '#/inbox')
-  await page.getByTitle('It wants to bring Pip onto the whiteboard "Harbour map", to edit. A yes holds for a day.').first().click()
-  await page.getByRole('button', { name: /Only to look/ }).first().click()
+  const chosen = page.getByRole('region', { name: 'What is chosen' }), waits = page.getByRole('list', { name: 'What waits' })
+  // it stands in front by itself, or in the list of what waits, once the list has heard of it
+  const inList = waits.getByRole('button').filter({ hasText: 'bring Pip onto the whiteboard "Harbour map"' })
+  await expect(chosen.getByText(/bring Pip onto the whiteboard "Harbour map"/).or(inList).first()).toBeVisible({ timeout: 15_000 })
+  if (await inList.count()) await inList.click()
+  await expect(chosen).toContainText('bring Pip onto the whiteboard "Harbour map"')
+  await chosen.getByRole('button', { name: 'Only to look' }).click()
   await expect(page.getByText('Pip is on the whiteboard now, only to look.')).toBeVisible()
   now = (await send(page, 'GET', `/whiteboards/${id}`)).whiteboard
   expect(now.members.find((m: { name: string }) => m.name === 'Pip').level).toBe(0)
