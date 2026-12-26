@@ -46,7 +46,7 @@ export type Change = { n: number; at: number; by: By; what: string; item: number
 export type Here = By & { at: number; x: number | null; y: number | null; doing: string }
 export type BoardView = {
   id: number; title: string; about: string; /** the one creature whose own it is */ own: number | null; /** a room of Talk it belongs to */ room: number | null
-  members: { creature: number; name: string | null }[]; createdAt: number; closed: boolean
+  members: { creature: number; name: string | null }[]; createdAt: number; closed: boolean; /** its person only looks */ watched?: true
   things: number; /** what waits for the person: sections said to be ready, and questions to them */ waiting: number
   /** changes since the person last looked */ fresh: number; changedAt: number; here: Here[]
   /** in the person's list: where its things lie, for a small picture of it */ look?: Look[]
@@ -126,14 +126,16 @@ export class Whiteboards {
     try { const v = fn(); this.db.exec('COMMIT'); return v } catch (err) { this.db.exec('ROLLBACK'); throw err }
   }
   private by(creature: unknown): By { return creature === YOU ? { creature: null, name: null } : { creature: creature as number, name: this.people.name(creature as number) } }
-  /** A creature as it lives now; one that lives alone or is a copy is on no whiteboard. */
+  /** A creature as it lives now; a copy is on no whiteboard. One that lives alone has only its own. */
   me(id: number): Life | null {
     const l = this.people.life(id)
-    return l && !l.alone && !l.copy ? { creature: id, life: l.id } : null
+    return l && !l.copy ? { creature: id, life: l.id } : null
   }
+  /** Whether it can be put on a whiteboard with others: one that lives alone knows of nobody. */
+  joins(id: number): boolean { return this.me(id) !== null && this.people.life(id)?.alone !== true }
   private lifeOf(id: unknown): Life {
     if (typeof id !== 'number' || !Number.isInteger(id)) throw new No('name them by their numbers')
-    const l = this.me(id)
+    const l = this.joins(id) ? this.me(id) : null
     if (!l) throw new No(`${this.people.name(id) ?? `number ${id}`} cannot be on a whiteboard`, 409)
     return l
   }
@@ -150,11 +152,16 @@ export class Whiteboards {
     return r
   }
   private membersOf(id: number): Life[] {
-    return this.all('SELECT creature, life FROM members WHERE board_id = ? ORDER BY creature', id).map((r) => ({ creature: r.creature as number, life: r.life as number })).filter((l) => this.me(l.creature)?.life === l.life)
+    return this.all('SELECT creature, life FROM members WHERE board_id = ? ORDER BY creature', id).map((r) => ({ creature: r.creature as number, life: r.life as number })).filter((l) => this.me(l.creature)?.life === l.life && (this.joins(l.creature) || this.ownOne(id) === l.creature))
   }
+  private ownOne(id: number): number | null { return (this.one('SELECT own FROM boards WHERE id = ?', id)?.own as number | null | undefined) ?? null }
+  /** Whether its person only looks at it: the own one of a creature that lives alone, to whom nobody writes. */
+  private watched(r: Row): boolean { return r.own !== null && this.people.life(r.own as number)?.alone === true }
+  private hands(r: Row, who: Who): void { if (who === null && this.watched(r)) throw new No('it lives on its own, and nobody writes to it: you can look at its whiteboard', 409) }
   /** Whether this one is on it. */
   private on(id: number, who: Who): boolean {
-    return who === null || this.one('SELECT 1 AS y FROM members WHERE board_id = ? AND creature = ? AND life = ?', id, who.creature, who.life) !== undefined
+    // one that went to live alone is on no whiteboard with others any more, and is again when it comes back
+    return who === null || ((this.joins(who.creature) || this.ownOne(id) === who.creature) && this.one('SELECT 1 AS y FROM members WHERE board_id = ? AND creature = ? AND life = ?', id, who.creature, who.life) !== undefined)
   }
   /** The board for one who may work on it; to a creature that is not on it, it is not there. */
   private mine(id: unknown, who: Who): Row {
@@ -168,7 +175,7 @@ export class Whiteboards {
     const me = who?.creature ?? YOU
     return {
       id, title: r.title as string, about: r.about as string, own: r.own as number | null, room: r.room as number | null,
-      members: this.membersOf(id).map((l) => ({ creature: l.creature, name: this.people.name(l.creature) })), createdAt: r.created_at as number, closed: r.closed_at !== null,
+      members: this.membersOf(id).map((l) => ({ creature: l.creature, name: this.people.name(l.creature) })), createdAt: r.created_at as number, closed: r.closed_at !== null, ...(this.watched(r) ? { watched: true as const } : {}),
       things: this.one('SELECT count(*) AS c FROM items WHERE board_id = ? AND gone_at IS NULL', id)!.c as number,
       waiting: (this.one("SELECT count(*) AS c FROM items WHERE board_id = ? AND gone_at IS NULL AND kind = 'section' AND json_extract(data, '$.ready') IS NOT NULL", id)!.c as number)
         + (this.one('SELECT count(*) AS c FROM comments WHERE board_id = ? AND id = root AND asks = 1 AND done_at IS NULL', id)!.c as number),
@@ -182,7 +189,7 @@ export class Whiteboards {
   list(who: Who, o: { closed?: boolean } = {}): BoardView[] {
     const rows = who === null ? this.all(`SELECT * FROM boards ${o.closed ? '' : 'WHERE closed_at IS NULL'} ORDER BY changed_at DESC, id DESC`)
       : this.all('SELECT b.* FROM boards b JOIN members m ON m.board_id = b.id WHERE m.creature = ? AND m.life = ? AND b.closed_at IS NULL ORDER BY b.changed_at DESC, b.id DESC', who.creature, who.life)
-    return rows.map((r) => ({ ...this.view(r, who), ...(who === null ? { look: this.look(r.id as number) } : {}) }))
+    return rows.filter((r) => who === null || this.joins(who.creature) || r.own === who.creature).map((r) => ({ ...this.view(r, who), ...(who === null ? { look: this.look(r.id as number) } : {}) }))
   }
   /** Where the things of one lie, the sections first, as they are under the others; at most so many as can be told apart in a small picture. */
   private look(id: number): Look[] {
@@ -402,6 +409,7 @@ export class Whiteboards {
     return this.tx(() => {
       const b = this.mine(id, who), bid = b.id as number
       const kind = oneOf(d.kind, KINDS.filter((k) => k !== 'page' || who === null), 'kind')
+      if (kind !== 'page') this.hands(b, who)
       if ((this.one('SELECT count(*) AS c FROM items WHERE board_id = ? AND gone_at IS NULL', bid)!.c as number) >= MAX_ITEMS) throw new No(`a whiteboard holds up to ${MAX_ITEMS} things; take some away first`, 409)
       const html = kind === 'app' ? pageOf(d.html) : ''
       const data = this.dataOf(kind, kind === 'app' ? { title: d.title, size: html.length } : d, bid)
@@ -427,6 +435,7 @@ export class Whiteboards {
   alter(id: unknown, who: Who, item: unknown, d: Record<string, unknown>): Item {
     return this.tx(() => {
       const b = this.mine(id, who), bid = b.id as number, r = this.thing(bid, item), kind = r.kind as ItemKind, iid = r.id as number
+      this.hands(b, who)
       const { x, y, w, h, draft, kind: _k, in: _in, html, ...rest } = d
       const moved = x !== undefined || y !== undefined || w !== undefined || h !== undefined, told = Object.keys(rest).length > 0 || html !== undefined
       if (!moved && !told) throw new No('say what should change')
@@ -474,6 +483,7 @@ export class Whiteboards {
   remove(id: unknown, who: Who, item: unknown): void {
     this.tx(() => {
       const b = this.mine(id, who), bid = b.id as number, r = this.thing(bid, item), kind = r.kind as ItemKind, iid = r.id as number
+      this.hands(b, who)
       if (kind === 'page' && who !== null) throw new No('only your person can take this page away')
       this.keepState(bid)
       const now = this.now()
@@ -542,6 +552,7 @@ export class Whiteboards {
   comment(id: unknown, who: Who, d: { item?: unknown; x?: unknown; y?: unknown; thread?: unknown; text?: unknown; asks?: unknown }): Thread {
     return this.tx(() => {
       const b = this.mine(id, who), bid = b.id as number, text = words(d.text, MAX_COMMENT, 'the comment'), now = this.now(), me = who?.creature ?? YOU
+      this.hands(b, who)
       let root: number, on: Row | undefined
       const wake = this.named(bid, text)
       if (d.thread !== undefined) {
@@ -579,6 +590,7 @@ export class Whiteboards {
   ask(id: unknown, d: { text?: unknown; to?: unknown; item?: unknown }): { told: number[] } {
     return this.tx(() => {
       const b = this.open(id), bid = b.id as number, text = words(d.text, MAX_ASK, 'what you ask'), on = this.membersOf(bid)
+      this.hands(b, null)
       if (!on.length) throw new No('nobody is on this whiteboard; put somebody on it first', 409)
       if (d.to !== undefined && (!Array.isArray(d.to) || d.to.some((i) => !on.some((l) => l.creature === i)))) throw new No('to names creatures that are on this whiteboard')
       const named = this.named(bid, text), to = d.to !== undefined ? on.filter((l) => (d.to as number[]).includes(l.creature)) : named.size ? on.filter((l) => named.has(l.creature)) : on
@@ -609,6 +621,7 @@ export class Whiteboards {
   answer(id: unknown, item: unknown, d: { ok?: unknown; text?: unknown }): Item {
     return this.tx(() => {
       const b = this.open(id), bid = b.id as number, r = this.thing(bid, item), data = JSON.parse(r.data as string) as Record<string, unknown>, ready = obj(data.ready)
+      this.hands(b, null)
       if (r.kind !== 'section' || typeof ready.by !== 'number') throw new No('nothing here waits for your answer', 409)
       if (typeof d.ok !== 'boolean') throw new No('ok is true or false')
       const text = d.ok ? (d.text === undefined ? '' : words(d.text, MAX_ASK, 'your words', true)) : words(d.text, MAX_ASK, 'what should change')
@@ -637,6 +650,7 @@ export class Whiteboards {
   back(id: unknown, state: unknown): void {
     this.tx(() => {
       const b = this.open(id), bid = b.id as number, s = typeof state === 'number' ? this.one('SELECT * FROM states WHERE id = ? AND board_id = ?', state, bid) : undefined
+      this.hands(b, null)
       if (!s) throw new No('there is no such earlier state', 404)
       const now = this.now(), rows = this.all('SELECT id, kind, x, y, w, h, data, by, life, at, changed_at, changed_by FROM items WHERE board_id = ? AND gone_at IS NULL ORDER BY id', bid)
       if (rows.length) this.run('INSERT INTO states (board_id, at, things, items) VALUES (?, ?, ?, ?)', bid, now, rows.length, JSON.stringify(rows))

@@ -30,7 +30,7 @@ export function whiteboardForCreature(o: WhiteboardServe) {
     switch (what) {
       case 'list': {
         const mine = own(), all = w.list(me).filter((v) => sees(v.id))
-        return ['The whiteboards you are on:', ...all.map((v) => `  ${v.id}: ${JSON.stringify(v.title)}${v.id === mine ? ' (your own: only you and your person see it)' : ` with ${v.members.filter((m) => m.creature !== me.creature).map((m) => m.name ?? `number ${m.creature}`).join(', ') || 'your person'}`}, ${v.things} thing${v.things === 1 ? '' : 's'}${v.fresh ? `, ${v.fresh} change${v.fresh === 1 ? '' : 's'} since you looked` : ''}`)].join('\n')
+        return [w.joins(me.creature) ? 'The whiteboards you are on:' : 'Your whiteboard:', ...all.map((v) => `  ${v.id}: ${JSON.stringify(v.title)}${v.id === mine ? ' (your own: only you and your person see it)' : ` with ${v.members.filter((m) => m.creature !== me.creature).map((m) => m.name ?? `number ${m.creature}`).join(', ') || 'your person'}`}, ${v.things} thing${v.things === 1 ? '' : 's'}${v.fresh ? `, ${v.fresh} change${v.fresh === 1 ? '' : 's'} since you looked` : ''}`)].join('\n')
       }
       case 'look': {
         if (typeof at !== 'number' || !sees(at)) throw new No('there is no such whiteboard', 404)
@@ -39,6 +39,7 @@ export function whiteboardForCreature(o: WhiteboardServe) {
         return text
       }
       case 'new': {
+        if (!w.joins(me.creature)) throw new No('you have one whiteboard, your own', 409)
         await need('found', undefined, typeof rest.title === 'string' ? rest.title.slice(0, 80) : '')
         const v = w.create({ title: rest.title, about: rest.about, team: rest.team }, me)
         return `The whiteboard ${JSON.stringify(v.title)} is there, with the number ${v.id}. On it: ${v.members.map((m) => m.name ?? `number ${m.creature}`).join(', ')} and your person.`
@@ -65,9 +66,9 @@ export function whiteboardForCreature(o: WhiteboardServe) {
       case 'comment': {
         await need('comment', at)
         const t = w.comment(at, me, { item: thing, thread: rest.thread, text: rest.text, asks: rest.asks, x: rest.x, y: rest.y })
-        return `Your comment is there, in thread ${t.id}.${t.asks ? ' It waits for your person.' : ' The others on the whiteboard read it when they are next awake.'}`
+        return `Your comment is there, in thread ${t.id}.${!w.joins(me.creature) ? ' Your person can read it there.' : t.asks ? ' It waits for your person.' : at === own() ? ' Your person reads it there.' : ' The others on the whiteboard read it when they are next awake.'}`
       }
-      case 'ready': await need('write', at); w.ready(at, me, thing, rest.note); return 'Your person is shown that this section is ready for them. You are told what they say.'
+      case 'ready': if (!w.joins(me.creature)) throw new No('your person looks at your whiteboard as it is; nothing has to be handed over', 409); await need('write', at); w.ready(at, me, thing, rest.note); return 'Your person is shown that this section is ready for them. You are told what they say.'
       default: throw new No('do is one of: list, look, new, put, change, remove, comment, ready')
     }
   }

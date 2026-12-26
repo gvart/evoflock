@@ -208,7 +208,6 @@ test('each creature has a whiteboard of its own, and reads one in words', () => 
   const w = world(), own = w.all.ownOf(1)!
   assert.equal(own.title, 'Alba’s own')
   assert.equal(w.all.ownOf(1)!.id, own.id)
-  assert.equal(w.all.ownOf(4), null)
   no(() => w.all.change(own.id, { add: [2] }), /own/, 409)
   no(() => w.all.get(own.id, w.me(2)), /no such/, 404)
   const s = w.all.put(own.id, w.me(1), { kind: 'section', title: 'Ideas' })
@@ -218,6 +217,44 @@ test('each creature has a whiteboard of its own, and reads one in words', () => 
   assert.match(t, /Section \[1\] "Ideas"/)
   assert.match(t, /\[2\] note \(yellow\): A tide clock at 90,230/)
   assert.match(t, /In no section:\n  \[3\] table "Days": Day \| What\n      1 \| Stairs\n      2 \| /)
+})
+
+test('one that lives alone has its own whiteboard and no other, and its person only looks', () => {
+  const w = world(), own = w.all.ownOf(4)!
+  assert.equal(own.title, 'Fern’s own')
+  assert.equal(own.watched, true)
+  assert.equal(w.all.ownOf(1)!.watched, undefined)
+  assert.equal(w.all.joins(4), false)
+  assert.equal(w.all.joins(1), true)
+  // it works on its own
+  const n = w.all.put(own.id, w.me(4), { kind: 'note', text: 'A tide clock' })
+  const app = w.all.put(own.id, w.me(4), { kind: 'app', title: 'Counter', html: '<p>1</p>' })
+  w.all.comment(own.id, w.me(4), { item: n.id, text: 'for later' })
+  assert.match(w.all.told(own.id, w.me(4)), /A tide clock/)
+  // nobody puts it on a whiteboard with others
+  no(() => w.all.create({ title: 'Plan', team: [1, 4] }, null), /Fern cannot be on a whiteboard/, 409)
+  const shared = w.all.create({ title: 'Plan', team: [1, 2] }, null)
+  no(() => w.all.change(shared.id, { add: [4] }), /cannot be on a whiteboard/, 409)
+  no(() => w.all.get(shared.id, w.me(4)), /no such/, 404)
+  // one that goes to live alone leaves those it was on, and is back on them when it lives with others again
+  w.who.get(2)!.alone = true
+  no(() => w.all.get(shared.id, w.me(2)), /no such/, 404)
+  assert.deepEqual(w.all.list(null).find((b) => b.id === shared.id)!.members.map((m) => m.creature), [1])
+  w.who.get(2)!.alone = false
+  assert.deepEqual(w.all.list(null).find((b) => b.id === shared.id)!.members.map((m) => m.creature), [1, 2])
+  // its person looks, and runs what is there, and writes nothing
+  assert.equal(w.all.get(own.id, null)!.items.length, 2)
+  assert.equal(w.all.appPage(own.id, null, app.id)!.html, '<p>1</p>')
+  for (const write of [
+    () => w.all.put(own.id, null, { kind: 'note', text: 'hello' }), () => w.all.alter(own.id, null, n.id, { x: 5 }), () => w.all.remove(own.id, null, n.id),
+    () => w.all.comment(own.id, null, { item: n.id, text: 'nice' }), () => w.all.ask(own.id, { text: 'draw more' }),
+  ]) no(write, /nobody writes to it/, 409)
+  // the page it had as a canvas is still laid there
+  assert.equal(w.all.put(own.id, null, { kind: 'page', creature: 4 }).kind, 'page')
+  assert.deepEqual(w.news().filter(([to]) => to === 4), [])
+  // a copy has none
+  w.who.set(5, { name: 'Twin', life: 1, copy: true })
+  assert.equal(w.all.ownOf(5), null)
 })
 
 test('what waits for the person is told with who waits, until it is answered or closed', () => {
