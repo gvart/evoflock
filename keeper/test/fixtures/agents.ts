@@ -5,7 +5,7 @@ import { Hosts, checkReply, pairRequest } from '../../src/pairing.ts'
 import { fingerprint, newCsr } from '../../src/tls.ts'
 
 /** A paired agent: answers /api/creatures, and echoes anything else; only the observatory's client cert gets in. */
-export async function agent(hosts: Hosts, name: string) {
+export async function agent(hosts: Hosts, name: string, o: { /** the house can't reach its address: it has to call the house itself */ away?: boolean } = {}) {
   const { code } = hosts.newCode()
   const csr = newCsr('agent')
   let port = 0
@@ -35,7 +35,7 @@ export async function agent(hosts: Hosts, name: string) {
   port = (server.address() as any).port
   // the host's address as it will be known
   const all = JSON.parse(readFileSync(join((hosts as any).dir, 'hosts.json'), 'utf8'))
-  all.hosts.find((h: any) => h.id === reply.hostId).url = `https://127.0.0.1:${port}`
-  writeFileSync(join((hosts as any).dir, 'hosts.json'), JSON.stringify(all))
-  return { id: reply.hostId, seen, close: () => new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections() }) }
+  if (!o.away) all.hosts.find((h: any) => h.id === reply.hostId).url = `https://127.0.0.1:${port}`
+  if (!o.away) writeFileSync(join((hosts as any).dir, 'hosts.json'), JSON.stringify(all))
+  return { id: reply.hostId, seen, server, key: csr.key, cert: reply.cert, close: () => new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections() }) }
 }

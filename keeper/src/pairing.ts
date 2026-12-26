@@ -9,6 +9,8 @@ export type PairRequest = { csr: string; url: string; name: string; mac: string 
 export type PairReply = { hostId: string; cert: string; ca: string; clientFingerprint: string; boardPort: number; boardFingerprint: string; mac: string }
 
 export const CODE_MS = 10 * 60_000
+/** a code for several computers: long enough to go round a room of them */
+export const MANY_MS = 60 * 60_000
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ' // Crockford: no I, L, O, U
 const norm = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, '')
 const mac = (code: string, parts: (string | number)[]) => createHmac('sha256', norm(code)).update(parts.map(String).join('\n')).digest('hex')
@@ -29,7 +31,7 @@ export function checkReply(code: string, r: PairReply): Omit<PairReply, 'mac'> {
 
 /** The observatory's side: one-time codes, the paired hosts (KEEPER_DATA/hosts.json) and its own CA and client certificate. */
 export class Hosts {
-  private readonly pending = new Map<string, number>()
+  private readonly pending = new Map<string, { until: number; many: boolean }>()
   private readonly dir: string
   private readonly tlsDir: string
   private readonly now: () => number
@@ -67,25 +69,26 @@ export class Hosts {
     return { key: readFileSync(key, 'utf8'), cert: readFileSync(crt, 'utf8'), ca }
   }
 
-  newCode(): { code: string; expiresAt: number } {
-    const t = this.now()
-    for (const [c, exp] of this.pending) if (exp <= t) this.pending.delete(c)
+  /** `many`: one code for several computers, good for an hour; else it works once, for ten minutes. */
+  newCode(o: { many?: boolean } = {}): { code: string; expiresAt: number; many: boolean } {
+    const t = this.now(), many = o.many === true
+    for (const [c, p] of this.pending) if (p.until <= t) this.pending.delete(c)
     const raw = Array.from({ length: 10 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('')
-    const expiresAt = t + CODE_MS
-    this.pending.set(raw, expiresAt)
-    return { code: `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8)}`, expiresAt }
+    const expiresAt = t + (many ? MANY_MS : CODE_MS)
+    this.pending.set(raw, { until: expiresAt, many })
+    return { code: `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8)}`, expiresAt, many }
   }
 
   /** A host asks to pair: the code it proves it holds is used up, its request is signed, and it is pinned. */
   accept(b: PairRequest): PairReply {
     const t = this.now()
-    const code = [...this.pending].find(([c, exp]) => exp > t && typeof b?.mac === 'string' && typeof b.csr === 'string' && typeof b.url === 'string' && typeof b.name === 'string' && same(b.mac, mac(c, [b.csr, b.url, b.name])))?.[0]
+    const code = [...this.pending].find(([c, p]) => p.until > t && typeof b?.mac === 'string' && typeof b.csr === 'string' && typeof b.url === 'string' && typeof b.name === 'string' && same(b.mac, mac(c, [b.csr, b.url, b.name])))?.[0]
     if (!code) throw new Error('that code is wrong, used or too old')
     let url: URL
     try { url = new URL(b.url) } catch { throw new Error('url must be https://host:port') }
     if (url.protocol !== 'https:' || url.pathname !== '/' || url.search || url.username) throw new Error('url must be https://host:port')
     const name = b.name.trim().slice(0, 60) || url.hostname
-    this.pending.delete(code)
+    if (!this.pending.get(code)!.many) this.pending.delete(code)
     const cert = (ensureCa(this.tlsDir), signCsr(this.tlsDir, b.csr))
     const all = this.read()
     // the same computer once more, as when it was installed again: it stays who it was, and so do those who live there

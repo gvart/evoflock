@@ -1,13 +1,14 @@
 import { request, type RequestOptions } from 'node:https'
 import type { IncomingMessage } from 'node:http'
-import type { PeerCertificate } from 'node:tls'
+import { connect, type PeerCertificate } from 'node:tls'
 import type { Host, Hosts } from './pairing.ts'
 import { cleanMachine, type Machine } from './machine.ts'
 import { fingerprint } from './tls.ts'
 import { readNeeds, type Needs } from './needs.ts'
 import { isPlace, type Place } from './environments.ts'
+import { Links } from './link.ts'
 
-export type HostStatus = { id: string; name: string; url: string; pairedAt: number; status: 'online' | 'unreachable' | 'unknown'; lastSeen: number | null; /** as it last said; null when it never did */ machine: Machine | null }
+export type HostStatus = { id: string; name: string; url: string; pairedAt: number; status: 'online' | 'unreachable' | 'unknown'; lastSeen: number | null; /** it calls the house itself, so the house need not reach its address */ linked: boolean; /** as it last said; null when it never did */ machine: Machine | null }
 export type RemoteCreature = Record<string, unknown> & { id: string; host: string }
 export type AgentResponse = { status: number; headers: IncomingMessage['headers']; stream: IncomingMessage; body(): Promise<Buffer> }
 
@@ -26,22 +27,28 @@ export class Federation {
   told: ((hostId: string, creatures: Record<string, unknown>[]) => Promise<Map<number, number>>) | null = null
   /** how long a host may be silent: a stream beats every 25 s; a command waits on the host's helper (up to 130 s) */
   timeouts = { get: 60_000, other: 140_000 }
-  constructor(hosts: Hosts, now: () => number) { this.hostsReg = hosts; this.now = now }
+  /** the connections that hosts opened to the house themselves: used before a host's address is tried */
+  readonly links: Links
+  constructor(hosts: Hosts, now: () => number) { this.hostsReg = hosts; this.now = now; this.links = new Links({ pinOf: (id) => hosts.byId(id)?.fingerprint ?? null, now }) }
 
   /** One request to a host's API. Only what the caller passes goes: never the browser's cookie or address. */
-  request(hostId: string, method: string, path: string, headers: Record<string, string>, body?: Buffer, timeoutMs = method === 'GET' || method === 'HEAD' ? this.timeouts.get : this.timeouts.other): Promise<AgentResponse> {
+  async request(hostId: string, method: string, path: string, headers: Record<string, string>, body?: Buffer, timeoutMs = method === 'GET' || method === 'HEAD' ? this.timeouts.get : this.timeouts.other): Promise<AgentResponse> {
     const h = this.hostsReg.byId(hostId)
-    if (!h) return Promise.reject(new Error('no such host'))
+    if (!h) throw new Error('no such host')
+    // a connection the host opened itself, if it keeps any: the same TLS goes over it, so it is checked just the same
+    const link = await this.links.take(hostId)
     const c = this.hostsReg.client()
     const u = new URL(h.url)
+    const isHost = (_name: string, cert: PeerCertificate) => (cert.raw && fingerprint(cert.raw) === h.fingerprint ? undefined : new Error('not the paired host'))
     const o: RequestOptions = {
       host: u.hostname, port: Number(u.port) || 443, method, path, headers: { ...headers, ...(body ? { 'content-length': String(body.length) } : {}) },
       key: c.key, cert: c.cert, ca: c.ca,
-      // a new connection each time, so every one is checked against the pin (a pooled one would not be)
-      agent: false,
       // the host is who it was when it paired: its certificate's fingerprint, not its name or address
-      checkServerIdentity: (_name: string, cert: PeerCertificate) => (cert.raw && fingerprint(cert.raw) === h.fingerprint ? undefined : new Error('not the paired host')),
+      checkServerIdentity: isHost,
     }
+    // a new connection each time, so every one is checked against the pin (a pooled one would not be)
+    if (link) o.createConnection = () => connect({ socket: link, key: c.key, cert: c.cert, ca: c.ca, checkServerIdentity: isHost })
+    else o.agent = false
     return new Promise((resolve, reject) => {
       const r = request(o, (res) => resolve({
         status: res.statusCode ?? 502, headers: res.headers, stream: res,
@@ -99,7 +106,7 @@ export class Federation {
   hosts(): HostStatus[] {
     return this.hostsReg.list().map((h) => {
       const s = this.seen.get(h.id)
-      return { id: h.id, name: h.name, url: h.url, pairedAt: h.pairedAt, status: this.failed.has(h.id) ? 'unreachable' : s ? 'online' : 'unknown', lastSeen: s?.at ?? null, machine: this.machines.get(h.id) ?? null }
+      return { id: h.id, name: h.name, url: h.url, pairedAt: h.pairedAt, status: this.failed.has(h.id) ? 'unreachable' : s ? 'online' : 'unknown', lastSeen: s?.at ?? null, linked: this.links.linked(h.id), machine: this.machines.get(h.id) ?? null }
     })
   }
 
@@ -114,6 +121,7 @@ export class Federation {
   /** A host was removed: tell it, if it listens, and forget what it said. */
   async forget(hostId: string): Promise<void> {
     try { await this.request(hostId, 'POST', '/api/agent/forget', { 'content-type': 'application/json' }, Buffer.from('{}'), 5000) } catch { /* it is forgotten here either way */ }
+    this.links.forget(hostId)
     this.seen.delete(hostId)
     this.wants.delete(hostId)
     this.machines.delete(hostId)

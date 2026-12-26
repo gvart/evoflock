@@ -6,6 +6,7 @@ import { localWeb } from './local-web.ts'
 import { agentTls, forgetAgent, pairAgent, readAgent, startBoardProxy } from './agent.ts'
 import { creatureOfToken } from './board-tokens.ts'
 import { startDoor } from './far-door.ts'
+import { keepLinks } from './link.ts'
 import { DOOR } from './far.ts'
 import { nameReader, rootsFromEnv } from './names.ts'
 import { peopleHere } from './chat-serve.ts'
@@ -71,5 +72,7 @@ const board = await startBoardProxy({
 })
 // what its creatures have in the house: their models and connections there (far.ts)
 const door = await startDoor({ dir, port: Number(process.env.FAR_DOOR_PORT ?? new URL(DOOR).port) })
+// where the house can't reach this computer, it uses connections that are opened from here: each is taken as if it had come in
+const links = keepLinks({ state: () => readAgent(dir), tls: () => agentTls(dir), give: (s) => web.server.emit('connection', s), log: (line) => console.log(`agent: ${line}`) })
 console.log(`agent ${readAgent(dir)!.hostId} listening on ${web.port}, the board for its creatures on ${board.port}, the door to the house on ${door.port}`)
-process.on('SIGTERM', () => { void Promise.all([web.close(), board.close(), door.close()]).then(() => process.exit(0)) })
+process.on('SIGTERM', () => { links.close(); void Promise.all([web.close(), board.close(), door.close()]).then(() => process.exit(0)) })

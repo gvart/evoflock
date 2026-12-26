@@ -2077,7 +2077,7 @@ function makeSite(o: SiteOptions) {
       tries.pair = tries.pair.filter((t) => t > now() - HOUR)
       if (tries.pair.length >= 10) return json(res, 429, { ok: false, error: 'too many codes; wait a while' })
       tries.pair.push(now())
-      const c = fed.hosts.newCode()
+      const c = fed.hosts.newCode({ many: obj(await readBody(req).catch(() => null)).many === true })
       return json(res, 200, { ...c, command: `curl -fsSL https://evoflock.com/install.sh | bash -s -- --join http://${req.headers.host ?? 'this-observatory:8080'}` })
     }
     const hd = /^\/api\/hosts\/(h\d{1,6})$/.exec(path)
@@ -3032,6 +3032,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
     })
   }
   const server = mtls ? createHttpsServer({ key: mtls.key, cert: mtls.cert, ca: mtls.ca, requestCert: true, rejectUnauthorized: true }, handler) : createServer(handler)
+  // a paired computer behind a router calls the house and keeps the connection open for it (link.ts)
+  if (fed?.fed.links && !mtls) server.on('upgrade', (req, socket, head) => fed.fed.links.upgrade(req, socket, head))
 
   return new Promise((resolve, reject) => {
     server.once('error', reject)
@@ -3048,7 +3050,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
         close: () => Promise.all([telegram?.close(), starts?.close(), evoflock?.close()]).then(() => new Promise<void>((done) => {
           for (const s of [root, ...sites.values()]) for (const r of s.streams) r.end()
           chat?.close()
-          if (fed) fed.fed.told = null
+          if (fed) { fed.fed.told = null; fed.fed.links?.close() }
           afar?.close()
           work?.close()
           whiteboards?.close()

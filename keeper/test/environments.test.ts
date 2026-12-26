@@ -11,7 +11,7 @@ import { Hosts } from '../src/pairing.ts'
 import { writeSetup } from '../src/setup.ts'
 
 const dir = () => mkdtempSync(join(tmpdir(), 'envs-'))
-const host = (id: string, name: string) => ({ id, name, url: `https://${name}:8444`, pairedAt: 1, status: 'online' as const, lastSeen: 5, machine: null })
+const host = (id: string, name: string) => ({ id, name, url: `https://${name}:8444`, pairedAt: 1, status: 'online' as const, lastSeen: 5, linked: false, machine: null })
 
 test('what kind of place this is: as it was written down, else by what is to be seen', () => {
   const root = dir()

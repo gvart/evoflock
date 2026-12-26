@@ -836,6 +836,16 @@ An environment is a place where creatures run: the computer of the house itself 
 the lab are not held back. An environment that is taken out of the house (`DELETE /api/hosts/<id>`) takes its settings
 along, and when it was the default, the house's own computer is the default again.
 
+**A computer the house can't reach.** A paired computer calls the house itself and keeps a few connections open
+(`GET /api/hosts/link` on the house's own port, with `Upgrade: evoflock-link` and its key's word for who it is). When the
+house has something to ask, it takes one of them and speaks over it as it would over a connection of its own making: TLS
+inside, the house with its certificate, the computer answering with the one it was paired with. So the computer may stand
+behind a home router, as long as it can reach the house. Its row in `GET /api/hosts` has `linked: true` then. Where the
+computer does not call, the house goes to its address as before.
+
+**A code for several computers.** `POST /api/hosts/pair` with `{"many": true}` gives a code that pairs every computer that
+has it, for an hour. Without it the code works once, for ten minutes.
+
 ## Rooms with creatures on paired hosts, and what you missed
 
 **Paired hosts.** A creature on a paired host can be in a room with yours, by its id there: `{"name":"kitchen","members":[1,"h1:2"]}` to

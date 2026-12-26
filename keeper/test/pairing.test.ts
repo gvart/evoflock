@@ -70,3 +70,16 @@ test('the same computer paired again, as after it was installed anew, stays who 
   assert.equal(hosts.byFingerprint(fingerprint(a.cert)), null, 'the old certificate opens nothing any more')
   assert.equal(hosts.byFingerprint(fingerprint(b.cert))?.id, 'h1')
 })
+
+test('a code for several computers pairs each of them, for an hour and no longer', () => {
+  const { now, hosts } = world()
+  const { code, expiresAt, many } = hosts.newCode({ many: true })
+  assert.deepEqual([many, expiresAt, hosts.newCode().many], [true, 1_000_000 + 60 * 60_000, false])
+  const join = (name: string, n: number) => checkReply(code, hosts.accept(pairRequest(code, newCsr('agent').csr, `https://10.0.0.${n}:8444`, name))).hostId
+  assert.deepEqual([join('rack-01', 1), join('rack-02', 2)], ['h1', 'h2'])
+  now.t += 59 * 60_000
+  assert.equal(join('rack-03', 3), 'h3')
+  now.t += 2 * 60_000
+  assert.throws(() => join('rack-04', 4), /wrong, used or too old/)
+  assert.deepEqual(hosts.list().map((h) => h.name), ['rack-01', 'rack-02', 'rack-03'])
+})
