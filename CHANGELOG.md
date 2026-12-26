@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.11.0](https://github.com/gvart/evoflock/compare/v0.10.0...v0.11.0) (2026-12-26)
+
+
+### New
+
+* a paired computer calls the house itself, so it works behind a home router ([1c7c185](https://github.com/gvart/evoflock/commit/1c7c185a96d85cf3e031bda2758c5a6effacfdfa))
+* environments go by the computer's name and are chosen from a searchable list ([81fb079](https://github.com/gvart/evoflock/commit/81fb0793867bda85bf94b65f24efa83d2a37c03a))
+* new buttons, ivory pills instead of light blue boxes ([8f6afa5](https://github.com/gvart/evoflock/commit/8f6afa54c8329facbfeb4677c887eb6511c86756))
+
+
+### Fixed
+
+* a Claude sign-in made before the first agent reaches it, and the app shows when it updates your house ([e34670d](https://github.com/gvart/evoflock/commit/e34670d664c3a7580d3348d8efe6b628284ea06c))
+* no zoom in the desktop app, and settings change only the page beside their list ([697f832](https://github.com/gvart/evoflock/commit/697f8324aecea1e99ab6f651c91fc36d3292742b))
+* the tabs of Story, Versions and Family and the Lab's list stand still when you move between them ([5b642be](https://github.com/gvart/evoflock/commit/5b642be60e2718c6bdc4f2b047697025468c5ce6))
+* the welcome can't be left half done, and you sign in to your account there ([6efefeb](https://github.com/gvart/evoflock/commit/6efefebfe51732690458abc3a4820bc0bdf84692))
+
 ## [0.10.0](https://github.com/gvart/evoflock/compare/v0.9.1...v0.10.0) (2026-12-26)
 
 
