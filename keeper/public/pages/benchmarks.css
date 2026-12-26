@@ -1,4 +1,5 @@
 @import url("lab-parts.css");
+@import url("who-pick.css");
 /* Benchmarks: for each who took it, and for the model alone, how many tasks of each part were right every time. */
 .xb-r { display: grid; grid-template-columns: 170px repeat(var(--n), minmax(0, 1fr)) 84px; gap: 4px; align-items: center; border-top: 1px solid var(--line) }
 .xb-h { border: 0; padding-bottom: 8px; font-size: 14px; font-weight: 600; line-height: 1.25; text-align: center; color: var(--t2) } .xb-h > span { overflow-wrap: anywhere } .xb-h > span:last-child { text-align: right }

@@ -33,7 +33,7 @@ export function settingsList(cx, now = {}) {
   const at = UNDER[cx.route.name] ?? cx.route.name, bad = trouble()
   return html`<nav aria-label="Settings" class="lnvs">${SIX.map(([p, name, what]) => {
     const n = p === 'computers' && bad ? { line: bad, warn: true } : typeof now[p] === 'string' ? { line: now[p] } : now[p] ?? {}
-    return html`<a class="lnv" key=${p} href=${cx.href(p)} aria-current=${p === cx.route.name ? 'page' : p === at ? 'true' : null}><span>${icon(PIC[p], 21)}</span><span><b>${name}</b><span class="sm" style=${n.warn ? 'color:var(--warn)' : ''}>${n.line || what}</span></span></a>`
+    return html`<a class="lnv" key=${p} href=${cx.href(p)} aria-current=${p === cx.route.name ? 'page' : p === at ? 'true' : null}><span>${icon(PIC[p], 21)}</span><span><b>${name}</b>${isPhone() || n.warn ? html`<span class="sm" style=${n.warn ? 'color:var(--warn)' : ''}>${n.line || what}</span>` : ''}</span></a>`
   })}</nav>`
 }
 /** A row that leads to a page behind this one. */

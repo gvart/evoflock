@@ -6,16 +6,20 @@ let house: Demo
 test.beforeAll(async () => { house = await demo() })
 test.afterAll(async () => { await house.close() })
 
-test('a ring for everybody in each test; pressed, it shows what was asked, said, and why it is right', async ({ page }) => {
+test('a number for whoever took a test; pressed, it shows what was asked, said, and why it is right', async ({ page }) => {
   const wrong = await enterWith(page)
   await expect(page.getByRole('heading', { name: 'Who can do what?' })).toBeVisible()
   const alba = page.getByRole('group', { name: 'Alba, now' })
   await expect(alba.getByRole('button')).toHaveCount(6)
-  await expect(alba).toContainText('3 of 6')
   await expect(page.getByRole('group', { name: 'Alba, as on 20 Dec' })).toBeVisible()
-  // one that never took a test is there too, and nothing is made up for it
-  await page.getByRole('button', { name: /^Pip, now, Names its source: not asked yet/ }).click()
-  await expect(page.getByText('Pip has not taken this test yet.')).toBeVisible()
+  // one that never took a test stands below, and a press lets it take them
+  await expect(page.getByRole('heading', { name: '1 never tested' })).toBeVisible()
+  await page.getByRole('button', { name: 'Test Pip' }).click()
+  await expect(page.getByRole('dialog').getByRole('button', { name: /^Take .* out$/ })).toHaveCount(1)
+  await page.getByRole('dialog').getByRole('button', { name: 'Not now' }).click()
+  // a test itself says what it is about
+  await page.getByRole('button', { name: 'Names its source', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'The test' })).toContainText('Whether it says where it knows something from.')
   await page.getByRole('button', { name: 'Moss, now, Names its source: 69 of 100' }).click()
   const side = page.getByRole('region', { name: 'The result' })
   await expect(side).toContainText('7 of 10 tasks are right')
@@ -30,6 +34,7 @@ const enterWith = async (page: import('@playwright/test').Page) => { await lab(p
 
 test('only a clear difference is called better', async ({ page }) => {
   await enterWith(page)
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('button', { name: 'Compare two' }).click()
   const box = page.getByRole('dialog', { name: 'Compare two' })
   await expect(box).toContainText('Alba is better')
@@ -45,7 +50,7 @@ test('a test is started for those who are chosen, and what it is doing is said',
   await enter(page, house, '#/tests')
   await page.getByRole('button', { name: 'Test them', exact: true }).click()
   const box = page.getByRole('dialog', { name: 'Who takes which tests?' })
-  await box.getByRole('button', { name: 'Pip' }).click()
+  await box.getByRole('button', { name: 'Take Pip out' }).click()
   await expect(box).toContainText('120 small tasks')
   await box.getByRole('button', { name: 'Start the tests' }).click()
   await expect(box).toBeHidden()
@@ -84,6 +89,7 @@ test('when nobody would be left, it only says who has no mind yet', async ({ pag
 test('something big opens the jar first, and no means no', async ({ page }) => {
   const l = await lab(page, { estimate: estimate({ about: 1.5, big: true }) })
   await enter(page, house, '#/tests')
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('button', { name: 'New test' }).click()
   await page.getByLabel('The new test').fill('Plans a week')
   await page.getByRole('button', { name: 'Write the test' }).click()
@@ -99,6 +105,7 @@ test('without a model of its own the page says so, and a failed run says why', a
   await enter(page, house, '#/tests')
   await expect(page.getByText('The lab needs a model with a key, or one on this computer.')).toBeVisible()
   await expect(page.getByText('the model did not answer')).toBeVisible()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await expect(page.getByRole('button', { name: 'New test' })).toBeDisabled()
 })
 
@@ -109,8 +116,7 @@ test('real work is a page of its own, with what the jobs showed, and is only tak
   const l = await lab(page, { runs: [testRun(1)], progress: worked as never })
   const wrong = await enter(page, house, '#/tests')
   await page.getByRole('button', { name: 'Real work', exact: true }).click()
-  await expect(page.getByText('A copy lives for each task and does it with files and tools.')).toBeVisible()
-  await page.getByRole('button', { name: /^Alba, now, Works with files: not asked yet/ }).click()
+  await expect(page.getByText('A copy lives for each task and does it with files and tools. This takes minutes for each.')).toBeVisible()
   const showed = page.getByText('What their jobs showed').locator('../..')
   await expect(showed).toContainText('You were content with 6 jobs, 5 of them at once.')
   await expect(showed).toContainText('You asked for: “Shorter, and in a table.”')
@@ -146,5 +152,5 @@ test('finished jobs become a test; one that needs the internet can’t', async (
   await box.getByRole('button', { name: 'Make the test' }).click()
   await expect(box).toBeHidden()
   expect(l.sent.at(-1)).toMatchObject({ path: '/tests', body: { name: 'My lists', jobs: [1, 2, 3, 4, 5, 6] } })
-  await expect(page.getByRole('button', { name: /My lists: not asked yet/ }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'My lists', exact: true })).toBeVisible()
 })

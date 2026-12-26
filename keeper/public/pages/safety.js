@@ -2,7 +2,8 @@
 import { get, of, post, put } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, house, living, nameOf, refresh, stateOf } from '../lib/house.js'
-import { ask, dialog, did, pick, say, toggle } from '../lib/ui.js'
+import { ask, dialog, did, icon, isPhone, pick, say, toggle } from '../lib/ui.js'
+import { night } from '../lib/parts.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
 import { makerOf, usd } from './connections-forms.js'
@@ -33,11 +34,23 @@ function stop(cx) {
   const here = living(), still = here.filter(resting).length, away = here.length - reached().length, lab = cx.data.costs?.lab?.open > 0
   if (!here.length) return ''
   const every = still === here.length, some = still > 0 && !every
-  return html`<section class="bx sft"><div role="status"><h2 class="h2">${every ? (still === 1 ? `${nameOf(here[0])} is paused` : 'Everyone is paused') : some ? `${still} of ${here.length} are paused` : 'All is running'}</h2><p>${every ? 'Nobody thinks, writes or spends until you say so.' : `One press stops ${here.length === 1 ? nameOf(here[0]) : 'every agent'}, and every program it started. Nothing is lost.`}</p>${away ? html`<p>${away === 1 ? 'One of them can’t' : `${away} of them can’t`} be reached now, so this does nothing to ${away === 1 ? 'it' : 'them'}.</p>` : ''}${lab ? html`<p>What runs in the lab goes on until it is done. <a href=${cx.href('lab')}>Look at it</a></p>` : ''}</div>
-<div class="tg">${still ? html`<button type="button" class=${`btn${every ? ' pri' : ''}`} ?disabled=${cx.state.busy} onclick=${() => all(cx, 'resume')}>Let ${still === 1 ? 'it' : 'them'} go on</button>` : ''}${every ? '' : html`<button type="button" class="btn pri" ?disabled=${cx.state.busy} onclick=${() => all(cx, 'pause')}>${here.length === 1 ? 'Pause it' : some ? 'Pause the others too' : 'Pause everyone'}</button>`}</div></section>`
+  const crowd = here.slice(0, isPhone() ? 7 : 18)
+  return html`<section class="nsc sft">${night}<div role="status"><h2 class="h2">${every ? (still === 1 ? `${nameOf(here[0])} is paused` : 'Everyone is paused') : some ? `${still} of ${here.length} are paused` : 'All is running'}</h2><p>${every ? 'Nobody thinks, writes or spends until you say so.' : 'One press stops them and every program they started. Nothing is lost.'}</p>${away ? html`<p>${away === 1 ? 'One of them can’t' : `${away} of them can’t`} be reached now, so this does nothing to ${away === 1 ? 'it' : 'them'}.</p>` : ''}${lab ? html`<p>What runs in the lab goes on until it is done. <a href=${cx.href('lab')}>Look at it</a></p>` : ''}</div>
+<div class="tg">${still ? html`<button type="button" class=${`btn${every ? ' pri' : ''}`} ?disabled=${cx.state.busy} onclick=${() => all(cx, 'resume')}>Let ${still === 1 ? 'it' : 'them'} go on</button>` : ''}${every ? '' : html`<button type="button" class="btn pri" ?disabled=${cx.state.busy} onclick=${() => all(cx, 'pause')}>${here.length === 1 ? 'Pause it' : some ? 'Pause the others too' : 'Pause everyone'}</button>`}</div><div class="sfc" aria-hidden="true">${crowd.map((c, i) => creature(c, 40 + ((i * 7) % 4) * 9, { awake: !resting(c) && !!c.awake }))}</div></section>`
 }
 
-// ---- the four questions
+// ---- the four questions, each a tile; the pressed one is open below them
+const jar = (part) => html`<span class="sfj" aria-hidden="true"><i style=${`height:${Math.round(Math.max(0, Math.min(1, part)) * 100)}%`}></i></span>`
+function tiles(cx) {
+  const { costs: c, models, connections: l } = cx.data, used = [...new Set((models ?? []).filter((m) => m.usedBy.length && m.provider !== 'local').map((m) => m.provider))], bare = living().filter((x) => x.runtime === 'bare').length, yes = house.needs?.counts?.asks ?? 0, given = l?.connections.filter((x) => x.who.length).length ?? 0
+  const all = [
+    ['costs', jar(typeof c?.lab?.limit === 'number' && c.lab.limit > 0 ? 1 - c.lab.today / c.lab.limit : 1), !c || c.today === null ? 'Costs not known' : `${usd(c.today)} today`, typeof c?.lab?.limit === 'number' ? `The lab stops at ${usd(c.lab.limit)}` : ''],
+    ['reads', icon('eye', 44, 1.4), !models ? 'Not known now' : !models.some((m) => m.usedBy.length) ? 'Nobody thinks with a model yet' : used.length ? `${used.length === 1 ? 'One company reads' : `${used.length} companies read`} your words` : 'No company reads your words', used.length ? 'Those whose models you use' : given || cx.data.phone?.person ? 'Only services you connected get something' : 'All stays on your computers'],
+    ['touches', icon('M10 3l6 2v5c0 4-3 6-6 7c-3-1-6-3-6-7V5zM7.500 10l2 2 3.500-4', 44, 1.4), bare ? `${bare === 1 ? 'One lives' : `${bare} live`} on the computer itself` : 'Each has a room of its own', yes ? `${yes} wait for your yes` : given ? `${given} ${given === 1 ? 'account' : 'accounts'} in their hands` : 'No accounts in their hands'],
+    ['knows', icon('M10 17c-4 0-6-2-6-5 0-1.500.5-2 .5-3.500C4.500 5 7 3 10 3s5.500 2 5.500 5.500c0 1.500.5 2 .5 3.500 0 3-2 5-6 5zM8 8.500c0-3 4-3 4-.5 0 1.500-2 1.500-2 3M10 13.500v.1', 44, 1.4), 'They remember what you say', 'Read or delete any of it'],
+  ]
+  return html`<div class="sfq" role="group" aria-label="What you can look at">${all.map(([k, pic, title, line]) => html`<button type="button" key=${k} aria-expanded=${String(cx.state.part === k)} onclick=${() => cx.set({ part: cx.state.part === k ? null : k })}><span class=${`sfp ${k}`}>${pic}</span><b>${title}</b><span class="sm">${line}</span></button>`)}</div>`
+}
 function knows(cx) {
   const list = cx.data.minds, rest = living().length - list.length
   return html`<section><h2 class="h2">What they know about you</h2>${list.map(({ c, n }) => row(c.id, html`<span class="sfw">${creature(c, 26, { awake: true })}<span>${nameOf(c)} ${n === null ? 'can’t be asked now' : n === 1 ? 'remembers one thing' : `remembers ${n} things`}</span></span>`, '', go(cx.href('memories', { c: c.id }), 'Read them', nameOf(c))))}${rest > 0 ? row('rest', `And ${rest} more`, 'Each has a mind of its own.', go(cx.href('agents'), 'See everyone')) : ''}${list.length ? '' : row('none', 'Nobody lives here yet', '')}<p class="asn">What you tell one can be among its memories. You can read each of them, and delete it.</p></section>`
@@ -124,5 +137,5 @@ export default {
     const [c, m, l, phone, site, minds, bounds] = await Promise.all([quiet(get('/costs', cx.signal)), quiet(get('/models', cx.signal)), quiet(get('/connections', cx.signal)), quiet(get('/telegram', cx.signal)), quiet(get('/evoflock', cx.signal)), Promise.all(first.map(async (x) => { const t = await quiet(of(x.id).get('/brain/topics', cx.signal)); return { c: x, n: t?.brain === 'ok' ? t.believes + t.remembers : null } })), Promise.all(shownOf(cx).map((x) => boundsOf(x, cx.signal)))])
     return { costs: c, models: m?.models ?? null, connections: l, phone, site, minds, bounds: Object.fromEntries(bounds) }
   },
-  view: (cx) => frame(cx, { title: 'Costs and safety', line: 'What it costs, who can read what, and how to stop it.', body: html`${stop(cx)}<div class="asg">${costs(cx)}${reads(cx)}${touches(cx)}${knows(cx)}</div>` }),
+  view: (cx) => frame(cx, { title: 'Costs and safety', body: html`${stop(cx)}${tiles(cx)}${{ costs, reads, touches, knows }[cx.state.part]?.(cx) ?? ''}` }),
 }

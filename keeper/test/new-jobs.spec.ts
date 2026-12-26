@@ -91,6 +91,7 @@ test('a job that comes again has its days and its time, and can be paused and st
   await choose(page, 'On which days', 'On workdays')
   await page.getByLabel('At what time').first().fill('06:45')
   await page.getByRole('button', { name: 'Give it' }).click()
+  await page.getByRole('button', { name: /^By themselves/ }).click()
   await expect(row(page, /new about tides/)).toContainText('On workdays')
   await row(page, /new about tides/).click()
   await expect(page.getByLabel('At what time')).toHaveValue('06:45')
@@ -103,7 +104,7 @@ test('a job that comes again has its days and its time, and can be paused and st
   await page.getByRole('dialog').getByRole('button', { name: 'Take it off' }).click()
   await expect(page).toHaveURL(/#\/work$/)
   await expect(page.getByRole('heading', { name: 'Work', level: 1 })).toBeVisible()
-  await expect(row(page, /new about tides/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^By themselves/ })).toHaveCount(0)
 })
 
 test('who can’t do it gets help, or somebody else does it', async ({ page }) => {
@@ -134,7 +135,7 @@ test('nothing is made up when a job is gone, and the way back leads to all work'
   const { id } = work.jobs.give({ text: 'Count the boats', who: 3 })
   await enter(page, `#/jobs/${id}`, { width: 390, height: 844 })
   await page.locator('#page').getByRole('link', { name: 'Work', exact: true }).click()
-  await expect(row(page, /Count the boats/)).toBeVisible()
+  await expect(page.locator('.wtr').filter({ hasText: /Count the boats/ })).toBeVisible()
   await page.evaluate(() => { location.hash = '#/jobs/99999' })
   await expect(page.getByRole('heading', { name: 'This job is not there any more' })).toBeVisible()
 })

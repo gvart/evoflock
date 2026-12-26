@@ -149,6 +149,7 @@ test('what is done shows what came of it, and an address of nothing says so', as
   const p = work.projects.create({ name: 'A party', about: 'A party for 20', team: [1, 2], lead: null, steps: [{ title: 'Write the invitation', who: 1, after: [] }], start: true })
   work.step(1, 'hand_in', { project: p.id, step: 1, text: 'Dear all, come on Friday.' }); yes(p.id)
   await enter(page, '#/projects')
+  await page.getByRole('button', { name: /^Done/ }).click()
   await page.getByRole('link', { name: /A party/ }).click()
   await expect(page.getByText('Dear all, come on Friday.')).toBeVisible()
   await expect(page.getByText('Made by Alba')).toBeVisible()

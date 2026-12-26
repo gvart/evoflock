@@ -1,14 +1,16 @@
 // Automatic jobs, which begin by themselves: when another program calls, an e-mail comes, an issue is opened on GitHub, or a file is put into a folder.
 // #/starts/new makes one, #/starts/<number> is one of them; the page Work has them all. A key is shown once, when it was made.
 import { del, get, patch, post } from '../lib/api.js'
+import { creature } from '../lib/creature.js'
 import { byId, nameOf, refresh } from '../lib/house.js'
 import { when } from '../lib/time.js'
 import { ask, icon, pick, say, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { field, sentence } from './connections-forms.js'
-import { able, carry, change, copy, short } from './jobs-parts.js'
+import { able, carry, change, copy, short, SPARK } from './jobs-parts.js'
 
-const KINDS = [['call', 'A program calls', 'Your shop, a script, another app'], ['mail', 'A new e-mail', 'In a mailbox of yours'], ['issues', 'A new issue on GitHub', 'In a project of yours'], ['files', 'A new or changed file', 'In a folder on Evoflock’s computer']]
+/** What can begin a job: its key, the sentence under its picture, the word on its button, the picture. */
+const KINDS = [['call', 'When a program calls', 'A program', 'M7 6l-4 4 4 4M13 6l4 4-4 4'], ['mail', 'When an e-mail comes', 'An e-mail', 'M3 5h14v11H3zM3 6l7 6 7-6'], ['issues', 'When an issue is opened', 'GitHub', 'M10 3a7 7 0 1 0 .1 0M10 6.500v4M10 13.500v.1'], ['files', 'When a file is new', 'A file', 'M5 3h7l3 3v11H5zM12 3v3h3M10 9v5M8 12l2 2 2-2']]
 const MOST = [1, 5, 10, 25, 50, 100, 200, 500]
 const whatOf = (s) => (s.kind === 'call' ? 'When a program calls' : s.kind === 'mail' ? `When an e-mail comes from ${s.anyone ? 'anybody' : s.from.length === 1 ? s.from[0] : `one of ${s.from.length} senders`}` : s.kind === 'issues' ? `When an issue is opened in ${s.repo}` : `When a file is new or changed${s.folder ? ` in ${s.folder}` : ''}`)
 const whoOf = (s) => (s.who === 'fit' ? 'whoever fits best' : s.gone ? 'nobody' : nameOf(byId(s.who)))
@@ -56,7 +58,7 @@ async function save(cx, s) {
 }
 /** What is asked for each kind. */
 function where(cx, f, set) {
-  if (f.kind === 'call') return row('res', 'It may read the result', 'With its key the program can ask what came of the jobs it started.', toggle({ on: f.results, label: 'The program may read the result', onchange: (v) => set({ results: v }) }))
+  if (f.kind === 'call') return ''
   const l = through(cx, f.kind), by = l.length > 1 ? row('hub', 'Through', '', pick({ value: f.connection ?? l[0].id, label: 'Through', options: l.map((c) => ({ value: c.id, label: c.name })), onchange: (v) => set({ connection: v }) })) : ''
   if (f.kind === 'mail') {
     if (!l.length) return html`<p class="ain">Connect a mailbox first. <a class="tx" href=${cx.href('connections')}>Open Connections</a></p>`
@@ -75,14 +77,17 @@ ${row('any', 'From everybody', f.anyone ? 'Whoever opens an issue there starts a
 }
 const cannot = (cx, f) => (['mail', 'issues'].includes(f.kind) && !through(cx, f.kind).length) || (f.kind === 'files' && !cx.data.folders)
 function form(cx, s) {
-  const f = formOf(cx, s), set = (o) => { Object.assign(f, o); cx.draw() }, l = able()
+  const f = formOf(cx, s), set = (o) => { Object.assign(f, o); cx.draw() }, l = able(), kind = KINDS.find(([k]) => k === f.kind), does = l.find((c) => String(c.id) === String(f.who)), then = html`<span class="stv" aria-hidden="true">${icon('next', 24)}</span>`, needs = where(cx, f, set)
   return html`<form key=${`f${f.key}`} novalidate onsubmit=${(e) => { e.preventDefault(); if (!cx.state.busy) void save(cx, s) }}>
-<section key="when"><h2>${s ? whatOf(s) : 'When does it start?'}</h2>${s ? '' : html`<div class="aim" role="radiogroup" aria-label="When does it start?">${KINDS.map(([k, name, line]) => html`<button type="button" role="radio" key=${k} aria-checked=${String(f.kind === k)} onclick=${() => set({ kind: k, wrong: {}, connection: null })}><span><b>${name}</b><span class="sm">${line}</span></span></button>`)}</div>`}${where(cx, f, set)}</section>
-<section key="what"><h2><label for="st">What should be done?</label></h2><textarea id="st" class="fd" maxlength="4000" placeholder=${{ call: 'For example: check this order, and tell me if something looks odd', mail: 'For example: read the e-mail and write down what I should answer', issues: 'For example: read the issue, find out what is wrong and write down how to fix it', files: 'For example: read the invoice and add it to the list' }[f.kind]} aria-invalid=${f.wrong.text ? 'true' : null} aria-describedby=${f.wrong.text ? 'st-w' : null} value=${f.text} oninput=${(_e, t) => { f.wrong.text = ''; set({ text: t.value }) }}></textarea>${f.wrong.text ? html`<p id="st-w" class="aiw" role="alert">${f.wrong.text}</p>` : ''}<p class="sm">What came goes along with it, marked as coming from outside. They are told to follow only these words of yours. A text from a stranger can still mislead a model, so choose one that can’t do much harm.</p></section>
-<section key="who">${row('who', 'Who does it', f.wrong.who ?? '', pick({ value: f.who, id: 'sw', label: 'Who does it', options: [{ value: 'fit', label: 'Whoever fits best' }, ...l.map((c) => ({ value: c.id, label: nameOf(c) }))], onchange: (v) => { f.wrong.who = ''; set({ who: v === 'fit' ? v : Number(v) }) } }))}
-${row('most', 'At most in 24 hours', f.kind === 'call' ? 'Every job costs something. Calls beyond that are refused.' : 'Every job costs something. What comes beyond that waits.', pick({ value: f.most, label: 'At most in 24 hours', options: [...new Set([...MOST, f.most])].sort((a, b) => a - b).map((v) => ({ value: v, label: v === 1 ? '1 job' : `${v} jobs` })), onchange: (v) => set({ most: Number(v) }) }))}
-${field({ id: 'sn', label: 'What you call it', value: f.name, max: 60, holder: f.kind === 'call' ? 'My shop' : f.kind === 'mail' ? 'E-mails from Ann' : f.kind === 'issues' ? 'New issues' : 'New invoices', oninput: (v) => set({ name: v }) })}</section>
-<div class="tg"><button type="submit" class="btn pri big" ?disabled=${cx.state.busy || cannot(cx, f)}>${cx.state.busy ? 'One moment…' : s ? 'Keep it' : 'Switch it on'}</button></div></form>`
+<div class="st3"><section class="stt_ on"><span class="stp_" key=${f.kind}>${icon(kind[3], 54, 1.3)}</span><h2>${kind[1]}</h2>${s ? '' : html`<div class="stk_" role="radiogroup" aria-label="When does it start?">${KINDS.map(([k, , name]) => html`<button type="button" role="radio" key=${k} aria-checked=${String(f.kind === k)} onclick=${() => set({ kind: k, wrong: {}, connection: null })}>${name}</button>`)}</div>`}</section>${then}
+<section class="stt_">${does ? creature(does, 104, { awake: true }) : html`<span class="stp_">${icon(SPARK, 54, 1.3)}</span>`}${pick({ value: f.who, id: 'sw', label: 'Who does it', options: [{ value: 'fit', label: 'Whoever fits best' }, ...l.map((c) => ({ value: c.id, label: nameOf(c) }))], onchange: (v) => { f.wrong.who = ''; set({ who: v === 'fit' ? v : Number(v) }) } })}${f.wrong.who ? html`<p class="aiw" role="alert">${f.wrong.who}</p>` : ''}</section>${then}
+<section class="stt_ stw_"><h2><label for="st">does this</label></h2><textarea id="st" maxlength="4000" placeholder=${{ call: 'Check this order, and tell me if something looks odd', mail: 'Read the e-mail and write down what I should answer', issues: 'Find out what is wrong and write down how to fix it', files: 'Read the invoice and add it to the list' }[f.kind]} aria-invalid=${f.wrong.text ? 'true' : null} aria-describedby=${f.wrong.text ? 'st-w' : null} value=${f.text} oninput=${(_e, t) => { f.wrong.text = ''; set({ text: t.value }) }}></textarea>${f.wrong.text ? html`<p id="st-w" class="aiw" role="alert">${f.wrong.text}</p>` : ''}</section></div>
+${needs ? html`<section class="stn">${needs}</section>` : ''}
+<div class="ste"><p class="sm">At most ${f.most === 1 ? '1 job' : `${f.most} jobs`} in 24 hours. A text from a stranger can mislead a model, so choose one that can’t do much harm.</p><button type="button" class="btn" aria-expanded=${String(!!f.open)} onclick=${() => set({ open: !f.open })}>More</button><button type="submit" class="btn pri big" ?disabled=${cx.state.busy || cannot(cx, f)}>${cx.state.busy ? 'One moment…' : s ? 'Keep it' : 'Switch it on'}</button></div>
+${f.open ? html`<section class="stn">${field({ id: 'sn', label: 'What you call it', value: f.name, max: 60, holder: f.kind === 'call' ? 'My shop' : f.kind === 'mail' ? 'E-mails from Ann' : f.kind === 'issues' ? 'New issues' : 'New invoices', oninput: (v) => set({ name: v }) })}
+${row('most', 'At most in 24 hours', f.kind === 'call' ? 'Calls beyond that are refused.' : 'What comes beyond that waits.', pick({ value: f.most, label: 'At most in 24 hours', options: [...new Set([...MOST, f.most])].sort((a, b) => a - b).map((v) => ({ value: v, label: v === 1 ? '1 job' : `${v} jobs` })), onchange: (v) => set({ most: Number(v) }) }))}
+${f.kind === 'call' ? row('res', 'It may read the result', 'With its key the program can ask what came of the jobs it started.', toggle({ on: f.results, label: 'The program may read the result', onchange: (v) => set({ results: v }) })) : ''}
+<p class="sm">What came goes along with the job, marked as coming from outside. They are told to follow only your own words.</p></section>` : ''}</form>`
 }
 async function rekey(cx, s) {
   if (!await ask({ title: 'Make a new key?', text: 'The old one opens nothing from then on. Whatever program uses it needs the new one.', yes: 'Make a new key' })) return
@@ -102,8 +107,7 @@ function how(cx, s) {
 function one(cx, s) {
   const [k, words] = stands(s)
   return html`<div class="mainx jbp stp" key=${`s${s?.id ?? 'new'}`}><header class="hdx"><div><a class="tx" href=${cx.href('work')}>${icon('back', 18)}Work</a><h1>${s.name}</h1><p class=${`st ${k}`} role="status">${words}</p></div>${toggle({ on: s.on, label: `${s.name} is on`, onchange: (on) => void flip(cx, s, on) })}</header>
-${s.kind === 'call' ? how(cx, s) : ''}${s.last.length ? html`<section class="stl2"><h2>What came last</h2><ul>${s.last.map((e) => html`<li key=${e.job}><a href=${cx.href('jobs', { sub: e.job })}>${short(e.title, 120)}</a><span class="sm">${when(e.at)}</span></li>`)}</ul></section>` : ''}
-${form(cx, s)}<div class="tg"><button type="button" class="tx" onclick=${() => remove(cx, s)}>Delete it</button></div></div>`
+${cx.state.key?.id === s.id ? how(cx, s) : ''}${form(cx, s)}${s.last.length ? html`<section class="stl2"><h2>What came last</h2><ul>${s.last.map((e) => html`<li key=${e.job}><a href=${cx.href('jobs', { sub: e.job })}>${short(e.title, 120)}</a><span class="sm">${when(e.at)}</span></li>`)}</ul></section>` : ''}${s.kind === 'call' && cx.state.key?.id !== s.id ? how(cx, s) : ''}<div class="tg"><button type="button" class="tx" onclick=${() => remove(cx, s)}>Delete it</button></div></div>`
 }
 
 export default {

@@ -1,5 +1,11 @@
 @import "./app-frame.css";
 /* Costs and safety */
-.sft { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px } .sft > div:first-child { flex: 1; min-width: min(220px, 100%) } .sft p { color: var(--t2) }
+.sft { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 20px; padding: 24px 28px 0; border-radius: 28px } .sft > div { position: relative } .sft .h2 { font-size: 28px; letter-spacing: -.025em } .sft p { color: var(--sky-t) }
+.sfc { grid-column: 1 / -1; display: flex; align-items: flex-end; justify-content: center; gap: 1.2%; min-height: 104px; padding: 22px 0 20px } .sfc .cr { flex: 0 1 auto; min-width: 0; height: auto }
+.sfq { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px } @media (max-width: 1240px) { .sfq { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+.sfq button { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 20px; border: 0; border-radius: 24px; background: var(--surface); color: var(--t1); font: inherit; text-align: left; cursor: pointer } .sfq button:hover { background: var(--raised) } .sfq [aria-expanded=true] { background: var(--acc-bg) } .sfq [aria-expanded=true] .sm { color: var(--t2) } .sfq b { font-size: 18px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere }
+.sfp { display: grid; align-content: center; height: 62px; margin-bottom: 8px; color: var(--acc) } .sfp.touches { color: var(--ok) } .sfp.knows { color: var(--warn) } .sfp svg { transition: transform .3s cubic-bezier(.3, 1.7, .5, 1); transform-origin: 20% 60% } button:hover > .sfp svg { transform: scale(1.12) }
+.sfj { position: relative; display: block; width: 52px; height: 56px; overflow: hidden; border: 3px solid var(--edge-hi); border-top-width: 5px; border-radius: 10px 10px 16px 16px } .sfj i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--warn); transition: height .8s }
+.m .sft { grid-template-columns: minmax(0, 1fr); padding: 18px 16px 0; border-radius: 24px } .m .sfq { gap: 8px } .m .sfq button { padding: 14px } .m .sfq b { font-size: 16px }
 .sfw { display: flex; align-items: center; gap: 10px } .sfw > span:last-child { min-width: 0 }
 .sfm { flex-wrap: wrap } .asr.sfm > .sfw:first-child { flex: 1; min-width: min(240px, 100%); align-items: flex-start } .sfb { display: flex; flex-wrap: wrap; gap: 8px 16px } .sfs { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--t2) }

@@ -22,7 +22,15 @@ export const bar = (part, label) => html`<span class="tr" role=${label ? 'img' :
 /** Which of a few views is open. items: [{name, to, on}] */
 export const views = (items, label = 'View') => html`<nav aria-label=${label} class="sg">${items.map((i) => html`<a class="ch" href=${i.to} aria-current=${i.on ? 'page' : null}>${i.name}</a>`)}</nav>`
 /** Nothing here yet: says why, and what to do. */
-export const empty = (title, line, action = '') => html`<div class="none"><h2>${title}</h2><p>${line}</p>${action}</div>`
+export const empty = (title, line, action = '') => html`<div class="none">${hill(title.length)}<h2>${title}</h2><p>${line}</p>${action}</div>`
+const HILL = raw(`<svg aria-hidden="true" class="skyp" width="100%" height="100%" viewBox="0 0 380 150" preserveAspectRatio="xMidYMax slice"><g class="st">${Array.from({ length: 16 }, (_, i) => `<circle cx="${(i * 97) % 380}" cy="${((i * 37) % 70) + 10}" r="${1 + (i % 3) * 0.4}" opacity="${(0.3 + (i % 4) * 0.14).toFixed(2)}"></circle>`).join('')}</g><path class="h1" d="M0 104Q90 66 190 96T380 88V150H0z"></path><path class="h2" d="M0 128Q190 104 380 128V150H0z"></path></svg>`)
+/** One of those who live here on a hill at night, so that an empty place is not a dead one. `n` says which; an outline while nobody is here. */
+export function hill(n) {
+  const l = house.creatures.filter((c) => c.alive), up = l.filter((c) => c.awake), from = up.length ? up : l
+  return html`<div class="nhl" aria-hidden="true">${HILL}${from.length ? creature(from[n % from.length], 84, { awake: true }) : html`<svg class="nho" viewBox="0 0 200 180"><path d="M100 6c54 0 92 38 92 86s-34 82-92 82S8 140 8 92 46 6 100 6z"></path></svg>`}</div>`
+}
+/** The night over the hills, as wide and as high as what it lies in; `class="nsc"` on that gives it its colours. */
+export const night = NIGHT
 /** Something to look at, in the colour of its weight, never by colour alone. */
 export const notice = (text, { to, level = 'warn', pic = level === 'info' ? 'talk' : 'warn', onclick } = {}) => html`<a class=${`ntc ${level}`} href=${to ?? '#'} onclick=${onclick ?? null}>${icon(pic, 18)}<span>${text}</span></a>`
 

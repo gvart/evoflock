@@ -49,7 +49,10 @@ export type BoardView = {
   members: { creature: number; name: string | null }[]; createdAt: number; closed: boolean
   things: number; /** what waits for the person: sections said to be ready, and questions to them */ waiting: number
   /** changes since the person last looked */ fresh: number; changedAt: number; here: Here[]
+  /** in the person's list: where its things lie, for a small picture of it */ look?: Look[]
 }
+/** A thing as a patch of colour: its kind, its place and size, and the colour of a note or a shape. */
+export type Look = { kind: ItemKind; x: number; y: number; w: number; h: number; color?: string }
 export type Whole = BoardView & { items: Item[]; threads: Thread[]; /** grows with every change: ask again with it to hear of nothing when nothing changed */ cursor: number; changes: Change[] }
 /** One in which something was found. `text`: the thing on it that has the words, when its title does not. */
 export type BoardFound = { id: number; title: string; closed: boolean; members: { id: number; name: string | null }[]; text: string | null; fits: Fits; changedAt: number }
@@ -178,7 +181,12 @@ export class Whiteboards {
   list(who: Who, o: { closed?: boolean } = {}): BoardView[] {
     const rows = who === null ? this.all(`SELECT * FROM boards ${o.closed ? '' : 'WHERE closed_at IS NULL'} ORDER BY changed_at DESC, id DESC`)
       : this.all('SELECT b.* FROM boards b JOIN members m ON m.board_id = b.id WHERE m.creature = ? AND m.life = ? AND b.closed_at IS NULL ORDER BY b.changed_at DESC, b.id DESC', who.creature, who.life)
-    return rows.map((r) => this.view(r, who))
+    return rows.map((r) => ({ ...this.view(r, who), ...(who === null ? { look: this.look(r.id as number) } : {}) }))
+  }
+  /** Where the things of one lie, the sections first, as they are under the others; at most so many as can be told apart in a small picture. */
+  private look(id: number): Look[] {
+    return this.all("SELECT kind, x, y, w, h, json_extract(data, '$.color') AS color FROM items WHERE board_id = ? AND gone_at IS NULL AND kind <> 'line' ORDER BY kind <> 'section', id DESC LIMIT 80", id)
+      .map((r) => ({ kind: r.kind as ItemKind, x: r.x as number, y: r.y as number, w: r.w as number, h: r.h as number, ...(r.color ? { color: r.color as string } : {}) }))
   }
   /** For the person: those with these words in the title, in what they are about or on them, also the closed ones. */
   find(l: Looked): BoardFound[] {
