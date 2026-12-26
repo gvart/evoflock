@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/gvart/evoflock/compare/v0.9.0...v0.9.1) (2026-12-26)
+
+
+### Fixed
+
+* questions from "ask first" in Access can be answered in the Inbox ([41d48d5](https://github.com/gvart/evoflock/commit/41d48d51bcafb097af1bfe170249b785915ed4da))
+
 ## [0.9.0](https://github.com/gvart/evoflock/compare/v0.8.0...v0.9.0) (2026-12-26)
 
 
