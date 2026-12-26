@@ -1,9 +1,12 @@
 # Releasing the desktop app
 
-1. **The title of every pull request says what kind of change it is.** It begins with `feat:` (new), `fix:`, `perf:`,
-   `revert:`, `docs:`, `test:`, `refactor:`, `build:`, `ci:` or `chore:`. An `!` before the colon says that something old stops
-   working. Write `feat` and `fix` for the person who uses the app: these titles are the list of what is new. A commit that
-   begins like this gets a line of its own there, so leave it out of the commits, or the same thing is listed twice.
+1. **Pull requests are squashed and merged, never merged another way,** so that `main` has one commit for each. That commit is
+   named like the pull request, with its number: `feat: agents can sing (#163)`.
+   **The title says what kind of change it is.** It begins with `feat:` (new), `fix:`, `perf:`, `revert:`, `docs:`, `test:`,
+   `refactor:`, `build:`, `ci:` or `chore:`. An `!` before the colon says that something old stops working. Write `feat` and `fix`
+   for the person who uses the app: these titles are the list of what is new. Who merges through GitHub's API gives the title
+   along (`commit_title`) and leaves the message empty, or a pull request with one commit takes the name of that commit and
+   is missing from the list.
 2. **release-please keeps one pull request open**, "chore: release 0.2.0", with the next version and what is new. `fix` raises
    the last number, `feat` and, before 1.0, `!` the middle one. The other kinds make no release by themselves.
 3. **Merging that pull request makes the release.** The [Release workflow](../.github/workflows/release.yml) packs the app on
@@ -17,8 +20,25 @@ If packing failed, the release stays a draft: run the Release workflow by hand w
 
 ## Once, before the first release
 
-In the repository's settings, Actions, General, Workflow permissions: turn on **Allow GitHub Actions to create and approve
-pull requests**.
+In the repository's settings:
+
+- Actions, General, Workflow permissions: turn on **Allow GitHub Actions to create and approve pull requests**.
+- General, Pull Requests: only **Allow squash merging**, with **Pull request title** as its default message.
+
+## What a release has
+
+| File | Who needs it |
+|---|---|
+| `.dmg`, `.exe`, `.AppImage`, `.deb`, each for two kinds of processor | people |
+| `latest.yml`, `latest-linux.yml`, `latest-linux-arm64.yml` | installed apps: what is new, and its checksum. evoflock.com also reads them for its download page |
+| `latest-mac.yml` | evoflock.com, and an app on a Mac once it is signed |
+| `.exe.blockmap` | installed apps on Windows, so that an update gets only what changed |
+| `install.sh` | [evoflock.com/install.sh](self-hosting.md) leads to it |
+| `.zip` and `.zip.blockmap` for the Mac | only in a signed release: the app updates itself from them |
+
+GitHub adds the source code twice by itself. The house as a container image is a
+[package](https://github.com/gvart/evoflock/pkgs/container/evoflock) beside it, `ghcr.io/gvart/evoflock`, made by the
+[Image workflow](../.github/workflows/image.yml) once the release is out. If only that failed, run it by hand with the release's tag.
 
 ## Signing, when you want it
 
@@ -54,5 +74,5 @@ single persons only in the USA and Canada
 Keep the same publisher from then on: an installed app takes only updates signed with that name, on a Mac with the same team.
 Linux has no such signature; there the app checks the file's checksum from the release.
 
-Every release from 0.4.0 on has a file `SHA256SUMS.txt` with the checksum of each download. To check one, put both into the same folder and run
-`sha256sum --ignore-missing -c SHA256SUMS.txt` (on a Mac `shasum -a 256 --ignore-missing -c SHA256SUMS.txt`).
+GitHub shows the SHA-256 checksum of each file next to it on the release's page. To check a download, compare it with what
+`sha256sum <file>` prints (on a Mac `shasum -a 256 <file>`).

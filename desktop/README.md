@@ -91,8 +91,8 @@ npm run pack        # installers for the system you are on, in dist/
 
 | System | You get | Must be packed on |
 |---|---|---|
-| Windows 10 or later | `.exe` installer, for Intel/AMD and ARM in one | Windows |
-| macOS | `.dmg` and `.zip`, one each for Apple chips and Intel | a Mac |
+| Windows 10 or later | `.exe` installer, one each for Intel/AMD and ARM | Windows |
+| macOS | `.dmg`, one each for Apple chips and Intel. A signed release also has a `.zip`, from which the app updates itself | a Mac |
 | Linux | `.deb` and `.AppImage`, for x64 and arm64 | Linux |
 
 You need none of these computers: the **Desktop app** workflow in GitHub Actions packs all three at every change here and

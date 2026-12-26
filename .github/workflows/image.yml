@@ -1,0 +1,124 @@
+name: Image
+
+# The house in one container, as a package beside each release: ghcr.io/gvart/evoflock. It is the same as deploy/get.sh and the
+# desktop app make on a computer. The agents' own image is not published: the house makes it at its first start, because it
+# has programs in it that are not ours to pass on.
+on:
+  pull_request:
+    paths: [deploy/container/**, deploy/house/**, .dockerignore, .github/workflows/image.yml]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Publish the image of a release that is out, such as v0.11.0
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: image-${{ inputs.tag || github.event.pull_request.number }}
+  cancel-in-progress: ${{ !inputs.tag }}
+
+env:
+  TAG: ${{ inputs.tag }}
+  IMAGE: ghcr.io/gvart/evoflock
+
+jobs:
+  build:
+    name: Image for ${{ matrix.arch }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, on: ubuntu-latest }
+          - { arch: arm64, on: ubuntu-24.04-arm }
+    steps:
+      - name: The release is out
+        if: ${{ inputs.tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG is not the tag of a release"; exit 1; }
+          [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = false ] || { echo "::error::$TAG is not out"; exit 1; }
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          persist-credentials: false
+      - name: Build it
+        run: |
+          docker buildx create --use
+          build=(docker buildx build --target house -f deploy/container/Observatory.Containerfile --provenance=false
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.version=${TAG#v}"
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" --label org.opencontainers.image.licenses=MIT)
+          declare -p build > "$RUNNER_TEMP/build"
+          "${build[@]}" --load -t evoflock:try .
+      - name: It opens with its password
+        run: |
+          hash=$(printf 'a password for tests' | docker run --rm -i --entrypoint node evoflock:try --input-type=module -e 'import { hashPassword } from "/opt/keeper/src/web.ts"; let p = ""; for await (const c of process.stdin) p += c; console.log(hashPassword(p))')
+          docker run -d --name evoflock --privileged --tmpfs /run -v evoflock-house:/house -p 8080:8080 -e "WEB_PASSWORD_HASH=$hash" evoflock:try
+          for _ in $(seq 300); do
+            ! curl -fs -o /dev/null http://127.0.0.1:8080/ || break
+            [ "$(docker container inspect --format '{{.State.Running}}' evoflock)" = true ] || break
+            sleep 3
+          done
+          enter() { curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-connrefused -H 'content-type: application/json' -d "{\"password\":\"$1\"}" http://127.0.0.1:8080/login; }
+          right=$(enter 'a password for tests') || true
+          wrong=$(enter wrong) || true
+          echo "with its password: $right, with another: $wrong"
+          [[ $right == 2* && $wrong == 4* ]] || { docker logs --tail 60 evoflock; exit 1; }
+      - name: Send it, without a name yet
+        if: ${{ inputs.tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source "$RUNNER_TEMP/build"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          mkdir digest
+          "${build[@]}" --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" --metadata-file "$RUNNER_TEMP/sent.json" .
+          jq -er '."containerimage.digest"' "$RUNNER_TEMP/sent.json" > "digest/${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v7
+        if: ${{ inputs.tag }}
+        with:
+          name: image-${{ matrix.arch }}
+          path: digest
+          retention-days: 1
+
+  name:
+    name: Publish the image
+    needs: build
+    if: ${{ inputs.tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: image-*
+          path: digests
+          merge-multiple: true
+      - name: One name for both kinds of processor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          names=(-t "$IMAGE:${TAG#v}")
+          # an older release that is published once more does not become the newest
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG" ]; then names+=(-t "$IMAGE:latest"); fi
+          docker buildx imagetools create "${names[@]}" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --annotation "index:org.opencontainers.image.description=The whole Evoflock house in one container" \
+            --annotation "index:org.opencontainers.image.licenses=MIT" \
+            "$IMAGE@$(cat digests/amd64)" "$IMAGE@$(cat digests/arm64)"
+          docker logout ghcr.io
+          if docker buildx imagetools inspect "$IMAGE:${TAG#v}"; then echo "$IMAGE:${TAG#v} is published" >> "$GITHUB_STEP_SUMMARY"
+          else echo "::warning::$IMAGE is published, but only its owner can get it. Make it public: https://github.com/users/$GITHUB_REPOSITORY_OWNER/packages/container/evoflock/settings"; fi

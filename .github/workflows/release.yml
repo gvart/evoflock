@@ -69,20 +69,28 @@ jobs:
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != true ]; then
             echo "::error::$TAG is published already"; exit 1
           fi
-          mapfile -t files < <(find packed -path '*/dist/*' -type f \( -name 'Evoflock-*' -o -name 'latest*.yml' \))
-          for need in "Evoflock-${TAG#v}-win*.exe" "Evoflock-${TAG#v}-mac-arm64.dmg" "Evoflock-${TAG#v}-mac-arm64.zip" "Evoflock-${TAG#v}-linux-*.AppImage" latest.yml latest-mac.yml latest-linux.yml; do
-            [ -n "$(find packed -name "$need")" ] || { echo "::error::there is no $need"; exit 1; }
+          # only what somebody reads: people the installers, the installed apps and evoflock.com the lists (docs/releasing.md)
+          v=${TAG#v}
+          names=("Evoflock-$v-"{mac-arm64.dmg,mac-x64.dmg,win-x64.exe,win-arm64.exe,linux-x86_64.AppImage,linux-arm64.AppImage,linux-amd64.deb,linux-arm64.deb})
+          names+=(latest.yml latest-mac.yml latest-linux.yml latest-linux-arm64.yml)
+          # with these an update on Windows gets only what changed, a few MB. An .AppImage has its own inside
+          names+=("Evoflock-$v-win-"{x64,arm64}.exe.blockmap)
+          # a Mac app that is signed updates itself, from the .zip
+          if [ -n "$(find packed -name signed-macOS)" ]; then names+=("Evoflock-$v-mac-"{arm64,x64}.zip{,.blockmap}); fi
+          files=()
+          for name in "${names[@]}"; do
+            file=$(find packed -path '*/dist/*' -name "$name")
+            [ -f "$file" ] || { echo "::error::there is no $name"; exit 1; }
+            files+=("$file")
+          done
+          # an app would look in vain for a file that a list names and the release lacks
+          for name in $(find packed -path '*/dist/*' -name 'latest*.yml' -exec sed -n 's/^ *- url: //p' {} +); do
+            [[ " ${names[*]} " == *" $name "* ]] || { echo "::error::a list names $name, which is not published"; exit 1; }
           done
           # the one command of docs/self-hosting.md: https://evoflock.com/install.sh leads to this file of the newest release
           gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/deploy/get.sh?ref=${{ github.sha }}" > install.sh
           bash -n install.sh && grep -q '^main "\$@"$' install.sh
           files+=(install.sh)
-          # so that a person can check a download: the app isn't signed everywhere (docs/releasing.md)
-          for file in "${files[@]}"; do
-            case "$file" in *.exe|*.dmg|*.zip|*.AppImage|*.deb|install.sh) printf '%s  %s\n' "$(sha256sum < "$file" | cut -d' ' -f1)" "$(basename "$file")" ;; esac
-          done | sort -k2 > SHA256SUMS.txt
-          [ -s SHA256SUMS.txt ] || { echo "::error::no checksums were made"; exit 1; }
-          files+=(SHA256SUMS.txt)
           gh release upload "$TAG" "${files[@]}" --clobber
           gh release view "$TAG" --json body --jq .body | sed '/^## The first start$/,$d' > notes.md
           steps=()
@@ -91,3 +99,14 @@ jobs:
           if [ ${#steps[@]} -gt 0 ]; then { printf '\n## The first start\n\n'; printf '%s\n' "${steps[@]}"; } >> notes.md; fi
           gh release edit "$TAG" --draft=false --latest --notes-file notes.md
           echo "$TAG is published: https://github.com/$GH_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+  image:
+    name: Container image
+    needs: [version, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tag: ${{ inputs.tag || needs.version.outputs.tag }}
