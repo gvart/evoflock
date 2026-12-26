@@ -175,3 +175,33 @@ for (const theme of ['dark', 'light']) test(`it fits every width and can be read
   await enter(page, house.base, '#/inbox', { size: 'lab', theme })
   for (const words of ['It is signed out', 'May I pause Pip', 'A lamp or a book?', 'May I ask you something']) { await page.setViewportSize({ width: 1440, height: 900 }); if (await row(page, words).count()) await row(page, words).click(); expect(await unreadable(page)).toEqual([]); await fits(page) }
 })
+
+test('every kind of question that "ask first" in Access brings is answered from the Inbox, with yes and with no', async ({ page }) => {
+  const wrong = await enter(page, house.base, '#/inbox', { size: 'lab' })
+  const send = (method: string, path: string, body?: unknown) => page.evaluate(async ([m, p, b]) => { const r = await fetch(`/api${p}`, { method: m as string, headers: { 'content-type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) }); return { status: r.status, ...(await r.json()) } }, [method, path, body] as const)
+  const ask = async (act: string, thing: string, named: string) => ((await house.steward().handle({ do: 'access-ask', creature: 1, act, thing, named })) as { access: { ask: { id: string } } }).access.ask.id
+  const stateOf = async (id: string) => ((await house.steward().handle({ do: 'ask-list' })) as { ask: { asks: { id: string; state: string; say: string | null }[] } }).ask.asks.find((a) => a.id === id)!
+  const kinds: [string, string, string][] = [['board:found', 'board:*', ''], ['board:join', 'board:*', ''], ['board:post', 'board:1', 'Ideas'], ['board:invite', 'board:1', 'Ideas'], ['board:change', 'board:1', 'Ideas'],
+    ['chat:write', 'room:1', 'Trip'], ['chat:files', 'room:*', ''], ['whiteboard:found', 'whiteboard:*', 'Lisbon plan'], ['whiteboard:write', 'whiteboard:1', '"Lisbon plan"'], ['whiteboard:comment', 'whiteboard:1', '"Lisbon plan"'],
+    ['whiteboard:manage', 'whiteboard:1', 'bring Pip onto the whiteboard "Lisbon plan", to comment']]
+  for (const [act, thing, named] of kinds) {
+    // it is in the list of what waits, under the id that answers it
+    const yes = await ask(act, thing, named), needs = await send('GET', '/needs')
+    expect(JSON.stringify(needs), act).toContain(`"id":"${yes}"`)
+    expect((await send('POST', `/needs/${yes}`, { yes: true })).status, `yes to ${act}`).toBe(200)
+    expect((await stateOf(yes)).state, act).toBe('done')
+    const no = await ask(act, thing, named)
+    expect(no).not.toBe(yes)
+    expect((await send('POST', `/needs/${no}`, { yes: false, why: 'Not today' })).status, `no to ${act}`).toBe(200)
+    expect(await stateOf(no), act).toMatchObject({ state: 'no', say: 'Not today' })
+  }
+  // and with the buttons
+  await ask('chat:write', 'room:2', 'Harbour')
+  await page.goto(`${house.base}/#/inbox`)
+  await page.reload()
+  await row(page, 'write in the room Harbour').click()
+  await chosen(page).getByRole('button', { name: 'Yes', exact: true }).click()
+  await expect(page.getByText('You said yes to Alba.')).toBeVisible()
+  expect((await send('GET', '/needs')).yes ?? 0).toBe(0)
+  expect(wrong).toEqual([])
+})
