@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/gvart/evoflock/compare/v0.9.1...v0.10.0) (2026-12-26)
+
+
+### New
+
+* a Talk room as one row on a whiteboard, a way back for a changed level, and "Only to look" in the Inbox ([d5880d9](https://github.com/gvart/evoflock/commit/d5880d977f6081a28a8047f89d5d2c6a2bc6bab6))
+
 ## [0.9.1](https://github.com/gvart/evoflock/compare/v0.9.0...v0.9.1) (2026-12-26)
 
 
