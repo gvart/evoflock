@@ -256,6 +256,9 @@ test('who is on it: bring someone, say what it may do, take it off; Access has t
   // someone new may comment at first
   await box.getByRole('button', { name: 'Bring Pip' }).click()
   await expect(box.getByRole('button', { name: 'Pip may comment. Change it.' })).toBeVisible()
+  // a level below edit is no word of Access: nothing says that whiteboards are closed to it
+  await expect(box).not.toContainText('Access closes whiteboards')
+  await expect(box).not.toContainText('Asks you before')
   await expect(box.getByRole('list', { name: 'On this whiteboard' })).toContainText('Brought by you')
   await expect(box.getByRole('button', { name: 'Bring Pip' })).toHaveCount(0)
   // each level says what it holds

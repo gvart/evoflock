@@ -378,7 +378,9 @@ export function makeAccess(file: string, h: AccessHost) {
         case 'access-wb-on': {
           const board = boardOf(c.board), k = read()
           if (!Array.isArray(c.creatures) || c.creatures.length > 500) throw new Refused(400, 'say who, by their numbers')
-          return { on: c.creatures.filter((id): id is number => typeof id === 'number' && !!h.life(id)).map((id) => ({ creature: id, level: onBoards(id, k).find((w) => w.board === board)?.level ?? null, write: may(id, 'whiteboard:write', [`whiteboard:${board}`])!.effect })) }
+          return { on: c.creatures.filter((id): id is number => typeof id === 'number' && !!h.life(id)).map((id) => ({ creature: id, level: onBoards(id, k).find((w) => w.board === board)?.level ?? null, 
+            // what the person said for whiteboards, without the level here: a level below edit refuses writing by itself, and that is no "never"
+            write: decide(rulesOf(id).filter((r) => r.policy !== 'whiteboard'), 'whiteboard:write', [`whiteboard:${board}`]).effect })) }
         }
         default: throw new Refused(400, 'unknown command')
       }
