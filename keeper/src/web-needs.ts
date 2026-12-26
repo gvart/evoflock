@@ -47,7 +47,7 @@ export const ofWhiteboard = (w: Waits): Wait => ({
 })
 
 // ---- answering
-const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|c[0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/
+const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|[cg][0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/
 export type Answering = {
   /** the whole list as it is now */ list(): Promise<Needs>
   asks: ((id: string, b: Record<string, unknown>) => Promise<Said>) | undefined
