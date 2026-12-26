@@ -341,9 +341,12 @@ test('an older house elsewhere: the page is the app’s own, its version is said
   // what stands in for it has the address of another computer, a page of its own that must not be seen, and the rest of the real house
   const real = new URL(w.base)
   let says: Record<string, string> = {}
-  const asked: string[] = []
+  const asked: string[] = [], who: Record<string, string | undefined> = {}
   const elsewhere = createServer((q, r) => {
     asked.push(q.url!)
+    // a page that an agent made, in its closed frame
+    if (q.url === '/canvas/made/') { r.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': 'sandbox allow-scripts' }); return r.end('<script>fetch("/from-frame", { method: "POST", mode: "no-cors", body: "x" })</script>') }
+    if (q.url === '/from-page' || q.url === '/from-frame') { who[q.url] = `${q.headers.origin} ${q.headers.cookie ? 'signed in' : 'nobody'}`; return r.end('{}') }
     if (q.url === '/' || q.url === '/app.js') { r.writeHead(200, { 'content-type': 'text/html', ...says }); return r.end('<title>the old page</title>') }
     const on = request({ host: real.hostname, port: real.port, path: q.url, method: q.method, headers: q.headers }, (a) => { r.writeHead(a.statusCode!, a.headers); a.pipe(r) })
     q.pipe(on)
@@ -375,6 +378,10 @@ test('an older house elsewhere: the page is the app’s own, its version is said
     assert.deepEqual(got.part, [206, 10])
     assert.equal(got.status, 400)
     assert.equal(asked.includes('/app.js'), false)
+    // the house can tell its person from a page that an agent made: who asks is as in a browser
+    await own.evaluate(async () => { await fetch('/from-page', { method: 'POST' }); const f = document.createElement('iframe'); f.src = '/canvas/made/'; document.body.append(f) })
+    await until('the frame asked', () => who['/from-frame'])
+    assert.deepEqual(who, { '/from-page': `${base} signed in`, '/from-frame': 'null nobody' })
     // it is not asked again after a start, until one of the two is another version
     await app.close()
     await launch()

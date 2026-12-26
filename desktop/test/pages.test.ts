@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { answerPage, isOlder, pageFile, versionOf } from '../src/pages.ts'
+import { answerFor, isOlder, pageFile, versionOf } from '../src/pages.ts'
 
 const dir = join(import.meta.dirname, '..', '..', 'keeper', 'public'), origin = 'http://pi.local:8080'
 
@@ -14,19 +14,18 @@ test('the files of the page are the app’s, everything else is the house’s', 
   assert.equal(pageFile('GET', `${origin}/app.js`, null), null)
 })
 
-test('the house is asked for its first page only, and one that is gone or has a door before it is seen as that', async () => {
-  const asked: string[] = []
-  const get = (path: string, house: () => Response) => answerPage(new Request(origin + path), { dir, origin, house: async (r) => { asked.push(new URL(r.url).pathname); return house() } })
-  const old = () => new Response('<title>the old page</title>', { headers: { 'content-type': 'text/html' } })
-  const first = await get('/', old)
-  assert.match(await first.text(), /src="app\.js"/)
-  assert.match(first.headers.get('content-security-policy')!, /frame-src http:\/\/pi\.local:8080\/canvas\//)
-  assert.equal((await get('/pages/start.js', old)).headers.get('content-type'), 'text/javascript; charset=utf-8')
-  assert.equal((await get('/pages/not-there.js', old)).status, 404)
-  assert.deepEqual(asked, ['/'])
-  assert.equal(await (await get('/', () => new Response('who are you', { status: 403 }))).text(), 'who are you')
-  await assert.rejects(get('/', () => { throw new Error('gone') }))
-  assert.equal(await (await get('/api/setup', () => new Response('{}'))).text(), '{}')
+test('the first page waits for the house, and one that is gone or has a door before it is seen as that', async () => {
+  const get = (path: string, more = {}) => answerFor({ requestId: '1', request: { method: 'GET', url: origin + path }, ...more }, dir, origin)
+  assert.deepEqual(await get('/'), { how: 'go on' })
+  assert.deepEqual(await get('/', { responseStatusCode: 403 }), { how: 'go on' })
+  assert.deepEqual(await get('/', { responseErrorReason: 'Failed' }), { how: 'go on' })
+  assert.deepEqual(await get('/api/setup'), { how: 'go on' })
+  const first = await get('/', { responseStatusCode: 200 }), file = await get('/pages/start.js'), none = await get('/pages/not-there.js')
+  assert.ok(first.how === 'answer' && file.how === 'answer' && none.how === 'answer')
+  assert.match(String(first.body), /src="app\.js"/)
+  assert.match(first.headers['content-security-policy']!, /frame-src http:\/\/pi\.local:8080\/canvas\//)
+  assert.equal(file.headers['content-type'], 'text/javascript; charset=utf-8')
+  assert.equal(none.status, 404)
 })
 
 test('which version a house is, and whether it is older than the app', async () => {

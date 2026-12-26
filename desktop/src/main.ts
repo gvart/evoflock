@@ -116,6 +116,7 @@ function makeMain(): BrowserWindow {
     webPreferences: { ...own, session: net },
   })
   oneSize(w)
+  ownPages = serveOwnPages(w.webContents, { dir: PAGES, origin: () => settings.now.origin })
   w.webContents.on('will-navigate', (e) => {
     if (sameOrigin(e.url, settings.now.origin)) return
     e.preventDefault()
@@ -146,6 +147,8 @@ function makeMain(): BrowserWindow {
   w.on('show', changed)
   return w
 }
+/** resolves once the window has the app's own page to show */
+let ownPages: () => Promise<void> = async () => {}
 /** Loads the observatory, at a place in it when one is given; without an address, the page that asks for it. */
 function openPage(place = wanted): void {
   if (!main) return
@@ -159,7 +162,7 @@ function openPage(place = wanted): void {
 let old: { origin: string; version: string | null } | null = null
 /** Opens the house. The page is the app's and may ask for what an older house does not know, so that is said first, until the person goes on. */
 async function openHouse(origin: string, place: string): Promise<void> {
-  const mine = app.getVersion(), version = homes.isHere(origin) ? mine : await versionOf(origin, fetcher)
+  const mine = app.getVersion(), [version] = await Promise.all([homes.isHere(origin) ? mine : versionOf(origin, fetcher), ownPages()])
   if (!main || origin !== settings.now.origin) return
   old = version !== undefined && isOlder(version, mine) ? { origin, version } : null
   if (old && settings.now.oldFine !== fineKey(old)) return showOld()
@@ -565,8 +568,7 @@ const plainly = (calls: Record<string, (arg: unknown) => unknown>, allowed: (e: 
 ipcMain.handle('desk', plainly(CALLS, fromOwnPage))
 ipcMain.handle('evoflock-app', plainly(PAGE_CALLS, fromPage))
 
-/** Asks the house itself, not the pages of this app. */
-const fetcher = (url: string, init?: RequestInit) => net.fetch(url, { ...init, bypassCustomProtocolHandlers: true } as RequestInit)
+const fetcher = (url: string, init?: RequestInit) => net.fetch(url, init)
 
 function appMenu(): Menu {
   return Menu.buildFromTemplate([
@@ -596,7 +598,6 @@ async function start(): Promise<void> {
   nativeTheme.themeSource = settings.now.theme
   try { startStill(settings.now.startWithComputer) } catch (err) { console.error('start with the computer:', (err as Error).message) }
   net = session.fromPartition('persist:observatory')
-  serveOwnPages(net, { dir: PAGES, origin: () => settings.now.origin })
   // the page needs none of what a site can ask for, except to put a text on the clipboard
   net.setPermissionRequestHandler((_w, what, done) => done(what === 'clipboard-sanitized-write'))
   net.setPermissionCheckHandler((_w, what) => what === 'clipboard-sanitized-write')

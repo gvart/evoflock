@@ -3,7 +3,7 @@
 // they are in a browser. Of a house only the answer of its first page counts: whether it is there, and which version it is.
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Session } from 'electron'
+import type { WebContents } from 'electron'
 import { sameOrigin } from './address.ts'
 import { compare } from './updates.ts'
 
@@ -22,24 +22,41 @@ export function pageFile(method: string, url: string, origin: string | null): { 
 /** What the page may load, as keeper/src/web.ts says it of its own. */
 const rules = (url: string) => `default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; frame-src ${new URL(url).origin}/canvas/`
 
-/** Answers for the house's address: `dir` holds the page, `house` asks the house itself. */
-export async function answerPage(req: Request, p: { dir: string; origin: string | null; house(req: Request): Promise<Response> }): Promise<Response> {
-  const page = pageFile(req.method, req.url, p.origin)
-  if (!page) return p.house(req)
-  if (page.file === 'index.html') {
-    // a house that is gone fails here, as any page would. What stands before a house, a login of a proxy for example, is shown
-    const theirs = await p.house(req)
-    if (theirs.status !== 200 && theirs.status !== 304) return theirs
-    await theirs.body?.cancel()
-  }
-  let data: Buffer
-  try { data = await readFile(join(p.dir, page.file)) } catch { return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain' } }) }
-  return new Response(new Uint8Array(data), { headers: { 'content-type': page.type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': rules(req.url) } })
+type Paused = { requestId: string; request: { method: string; url: string }; responseStatusCode?: number; responseErrorReason?: string }
+export type Answer = { how: 'go on' } | { how: 'answer'; status: number; headers: Record<string, string>; body: Buffer }
+/** What becomes of a request that Chromium holds: a file of the page is answered here, all else goes on as if nobody had looked. */
+export async function answerFor(r: Paused, dir: string, origin: string | null): Promise<Answer> {
+  const page = pageFile(r.request.method, r.request.url, origin)
+  // of the first page the house's own answer is waited for: a house that is gone fails as any page would, and what stands
+  // before a house, a login of a proxy for example, is shown
+  if (!page || (page.file === 'index.html' && r.responseStatusCode !== 200 && r.responseStatusCode !== 304)) return { how: 'go on' }
+  try {
+    const body = await readFile(join(dir, page.file))
+    return { how: 'answer', status: 200, headers: { 'content-type': page.type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': rules(r.request.url) }, body }
+  } catch { return { how: 'answer', status: 404, headers: { 'content-type': 'text/plain' }, body: Buffer.from('not found') } }
 }
 
-export function serveOwnPages(net: Session, p: { dir: string; origin(): string | null }): void {
-  const house = (req: Request) => net.fetch(req, { bypassCustomProtocolHandlers: true })
-  for (const scheme of ['http', 'https']) net.protocol.handle(scheme, (req) => answerPage(req, { dir: p.dir, origin: p.origin(), house }))
+/** Gives a window the page of the app. Only its files are held, by Chromium's own debugger, and nothing else is touched. A handler
+ *  for the whole of http (`protocol.handle`) must not do this: it loses who asks, so the house would take a page that
+ *  an agent made, in its closed frame, for the person. Returns what to wait for before a house is opened. */
+export function serveOwnPages(wc: WebContents, p: { dir: string; origin(): string | null }): () => Promise<void> {
+  const d = wc.debugger
+  let ready: Promise<void> | null = null
+  const begin = async () => {
+    if (!d.isAttached()) d.attach('1.3')
+    await d.sendCommand('Fetch.enable', { patterns: [...['js', 'css', 'svg'].map((x) => ({ urlPattern: `http*://*.${x}*` })), { urlPattern: 'http*://*', resourceType: 'Document', requestStage: 'Response' }] })
+  }
+  const start = () => (ready ??= begin().catch((err: Error) => { ready = null; throw err }))
+  d.on('message', (_e, method, params) => {
+    if (method !== 'Fetch.requestPaused') return
+    const r = params as Paused, { requestId } = r
+    void answerFor(r, p.dir, p.origin()).then((a) => a.how === 'go on' ? d.sendCommand('Fetch.continueRequest', { requestId })
+      : d.sendCommand('Fetch.fulfillRequest', { requestId, responseCode: a.status, responseHeaders: Object.entries(a.headers).map(([name, value]) => ({ name, value })), body: a.body.toString('base64') }))
+      .catch(() => { /* the page has gone on to another one meanwhile */ })
+  })
+  // a window that closes takes it along; begun again then, it would never close
+  d.on('detach', (_e, why) => { ready = null; if (why !== 'target closed' && !wc.isDestroyed()) start().catch((err: Error) => console.error('the page of the app:', err.message)) })
+  return start
 }
 
 /** The version a house says it has. null: it says none, which those before 0.12.0 don't; undefined: it does not answer. */
