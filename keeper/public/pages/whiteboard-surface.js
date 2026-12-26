@@ -1,7 +1,7 @@
 // One whiteboard, open: an endless surface to move over and zoom, with what the agents and the person put on it. What
 // somebody else changes shows by itself. Everything on it can be reached by keyboard: Tab to a thing, arrows move it,
 // Enter opens its words, Delete takes it away.
-import { del, get, of, patch, post } from '../lib/api.js'
+import { del, get, of, patch, post, put } from '../lib/api.js'
 import { colourOf, creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
 import { ago, when } from '../lib/time.js'
@@ -146,7 +146,35 @@ async function run(cx, i) {
   if (!r?.url) { say('It can’t be run right now.', { bad: true }); return }
   S.run.set(i.id, { url: r.url, key, n: ++runs }); cx.draw()
 }
-const stop = (cx, id) => { S.run.delete(id); cx.draw() }
+const stop = (cx, id) => { const r = S.run.get(id); if (r?.t) keep(S.id, id, r); S.run.delete(id); cx.draw() }
+
+// ---- what is made in an app is kept on the whiteboard: the app says it with messages, since it reaches nothing else
+const MAX_KEPT = 200_000
+let hearing = null
+/** Keeps what an app last said should be kept. */
+async function keep(board, id, r) {
+  clearTimeout(r.t); r.t = null
+  let text
+  try { text = JSON.stringify(r.state) } catch { return }
+  if (text === undefined) return
+  if (text.length > MAX_KEPT) { if (!r.large) { r.large = true; say('This app wants to keep more than a whiteboard holds for it, so what you do in it now is not kept.', { bad: true }) } return }
+  r.saving = (r.saving ?? 0) + 1
+  try { r.rev = Math.max(r.rev ?? 0, (await put(`/whiteboards/${board}/items/${id}/state`, { state: r.state })).rev) } catch { /* the next one tries again */ }
+  r.saving--
+}
+/** Gives a running app what was kept for it. */
+async function give(board, id, r, to) {
+  try { const k = await get(`/whiteboards/${board}/items/${id}/state`); r.rev = Math.max(r.rev ?? 0, k.rev); to.postMessage({ evoflock: 'state', state: k.state }, '*') } catch { /* it asks again when it runs again */ }
+}
+function bridge(cx, e) {
+  const d = e.data
+  if (!d || typeof d !== 'object' || typeof d.evoflock !== 'string' || !cx.el.isConnected) return
+  const box = [...cx.el.querySelectorAll('.wbrun')].find((b) => b.firstChild?.contentWindow === e.source)
+  const id = Number(box?.dataset.run), r = S.run.get(id), i = itemOf(cx, id)
+  if (!r || i?.kind !== 'app' || S.was) return
+  if (d.evoflock === 'load') { r.asked = true; void give(S.id, id, r, e.source) }
+  else if (d.evoflock === 'save') { const board = S.id; r.state = d.state; clearTimeout(r.t); r.t = setTimeout(() => keep(board, id, r), 600) }
+}
 function open(cx, i) {
   if (S.was) return
   if (i.kind === 'app') return void (S.run.has(i.id) ? stop(cx, i.id) : run(cx, i))
@@ -374,7 +402,14 @@ export function drawn(cx) {
     const i = board(cx)?.items.find((x) => x.id === id)
     if (!i || runKey(i) === null) { S.run.delete(id); continue }
     if (runKey(i) !== r.key && !r.again) { r.again = true; void run(cx, i) }
+    // another hand, its maker's too, changed what is kept in it: the running app is given it
+    else if (i.kind === 'app' && r.asked && !r.t && !r.saving && i.data.kept > (r.rev ?? 0)) {
+      r.rev = i.data.kept
+      const to = cx.el.querySelector(`.wbrun[data-run="${id}"]`)?.firstChild?.contentWindow
+      if (to) void give(S.id, id, r, to)
+    }
   }
+  if (!hearing) { hearing = (e) => bridge(cx, e); addEventListener('message', hearing) }
   for (const box of cx.el.querySelectorAll('.wbrun')) {
     const id = Number(box.dataset.run), r = S.run.get(id)
     if (r && !box.firstChild) frameIn(box, r.url, `${itemOf(cx, id)?.data.title ?? 'Its page'}, running`, () => S.run.get(id) === r)
@@ -387,4 +422,9 @@ export function drawn(cx) {
     void post(`/whiteboards/${S.id}/pointer`, {}).catch(() => {}); cx.draw()
   }
 }
-export function leave() { clearTimeout(S.keyT); S = fresh() }
+export function leave() {
+  clearTimeout(S.keyT)
+  for (const [id, r] of S.run) if (r.t) void keep(S.id, id, r)
+  if (hearing) { removeEventListener('message', hearing); hearing = null }
+  S = fresh()
+}

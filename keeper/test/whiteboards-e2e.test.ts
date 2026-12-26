@@ -179,9 +179,9 @@ test('an agent writes an app as a page in its home; it runs closed in, at an add
   const n = Number(/as number (\d+)/.exec(put.text)![1])
   writeFileSync(join(moss.home, 'apps', 'tide.html'), '<!doctype html><h1>Tide clock, with the moon</h1>')
   assert.match((await moss.use({ do: 'change', board: id, thing: n, file: 'apps/tide.html' })).text, /The app is at version 2/)
-  assert.match((await alba.use({ do: 'look', board: id, thing: n })).text, /version 2, its page:\n<!doctype html><h1>Tide clock, with the moon/)
+  assert.match((await alba.use({ do: 'look', board: id, thing: n })).text, /version 2\. Nothing was kept in it yet\.\nIts page:\n<!doctype html><h1>Tide clock, with the moon/)
   const item = (await w.call('GET', `/whiteboards/${id}`)).whiteboard.items.find((i: any) => i.id === n)
-  assert.deepEqual(item.data, { title: 'Tide clock', version: 2, size: 49 })
+  assert.deepEqual(item.data, { title: 'Tide clock', version: 2, size: 49, kept: 0 })
   // only from the app itself
   assert.equal((await w.call('POST', `/whiteboards/${id}/items/${n}/live`, {}, { origin: 'http://elsewhere.test' })).status, 403)
   const live = await w.call('POST', `/whiteboards/${id}/items/${n}/live`, {})
@@ -194,6 +194,15 @@ test('an agent writes an app as a page in its home; it runs closed in, at an add
   const first = await w.call('POST', `/whiteboards/${id}/items/${n}/live?version=1`, {})
   assert.match(await (await fetch(w.base + first.url, { headers: { 'sec-fetch-dest': 'iframe' } })).text(), /document.title = "one"/)
   assert.equal((await w.call('POST', `/whiteboards/${id}/items/1/live`, {})).status, 404)
+  // what the person makes in it is kept, and its maker reads it and changes it
+  assert.deepEqual((await w.call('GET', `/whiteboards/${id}/items/${n}/state`)).state, null)
+  assert.equal((await w.call('PUT', `/whiteboards/${id}/items/${n}/state`, { state: { hand: 3.5 } })).rev, 1)
+  assert.match((await moss.use({ do: 'look', board: id, thing: n })).text, /kept \(its state, as JSON\):\n\{"hand":3.5\}/)
+  assert.match((await moss.use({ do: 'change', board: id, thing: n, state: '{"hand": 6}' })).text, /Kept\. An app that runs gets it at once/)
+  assert.match((await moss.use({ do: 'change', board: id, thing: n, state: '{hand' })).text, /could not be read as JSON/)
+  const kept = await w.call('GET', `/whiteboards/${id}/items/${n}/state`)
+  assert.deepEqual([kept.state, kept.rev], [{ hand: 6 }, 2])
+  assert.equal((await w.call('GET', `/whiteboards/${id}`)).whiteboard.items.find((i: any) => i.id === n).data.kept, 2)
 })
 
 test('comments go both ways; only the person wakes somebody', async () => {

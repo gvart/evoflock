@@ -52,6 +52,12 @@ export function whiteboardForCreature(o: WhiteboardServe) {
       }
       case 'change': {
         await need('write', at)
+        if (rest.state !== undefined) {
+          const { state, ...other } = rest
+          w.setAppState(at, me, thing, state)
+          if (!Object.keys(other).length) return 'Kept. An app that runs gets it at once, as a message {evoflock: "state", state}.'
+          return `Kept, and ${(w.alter(at, me, thing, other), 'changed')}.`
+        }
         const i = w.alter(at, me, thing, rest)
         return i.kind === 'doc' ? `Changed. The document is at draft ${i.data.draft}.` : i.kind === 'app' ? `Changed. The app is at version ${i.data.version}; your person sees it when they run it again.` : 'Changed.'
       }

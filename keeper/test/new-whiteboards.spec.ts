@@ -192,6 +192,37 @@ test('an app runs in place after a press, closed in; its maker’s change runs b
   w.close()
 })
 
+const KEEPS = `<!doctype html><meta charset="utf-8"><title>Marks</title><button id="b">Mark</button><output id="o">asking</output>
+<script>let marks = []; const show = () => { o.textContent = marks.join(' ') || 'none' }
+b.onclick = () => { marks.push('m' + (marks.length + 1)); show(); parent.postMessage({ evoflock: 'save', state: { marks } }, '*') }
+addEventListener('message', (e) => { if (e.data && e.data.evoflock === 'state') { marks = (e.data.state && e.data.state.marks) || []; show() } })
+parent.postMessage({ evoflock: 'load' }, '*')</script>`
+
+test('what is made in an app is kept: it is there again after Stop, and what its maker changes shows while it runs', async ({ page }) => {
+  const { w, me } = agents(), id = w.create({ title: 'Marks', team: [1] }, null).id
+  const app = w.put(id, me(1), { kind: 'app', title: 'Marks', html: KEEPS, x: 0, y: 0, w: 560, h: 420 })
+  const wrong = await enter(house, page, `#/whiteboards/${id}`)
+  await page.getByRole('button', { name: 'Run it' }).click()
+  const frame = page.frameLocator('.wbrun iframe')
+  await expect(frame.locator('output')).toHaveText('none')
+  await frame.getByRole('button', { name: 'Mark' }).click()
+  await frame.getByRole('button', { name: 'Mark' }).click()
+  await expect(frame.locator('output')).toHaveText('m1 m2')
+  await expect.poll(() => w.appState(id, null, app.id).state).toBe('{"marks":["m1","m2"]}')
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await page.getByRole('button', { name: 'Run it' }).click()
+  await expect(frame.locator('output')).toHaveText('m1 m2')
+  // its maker changes what is in it
+  w.setAppState(id, me(1), app.id, '{"marks":["m1","m2","from Alba"]}')
+  await expect(frame.locator('output')).toHaveText('m1 m2 from Alba', { timeout: 12_000 })
+  // stopped right after a press: that press is kept too
+  await frame.getByRole('button', { name: 'Mark' }).click()
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect.poll(() => w.appState(id, null, app.id).state).toBe('{"marks":["m1","m2","from Alba","m4"]}')
+  expect(wrong.filter((m) => !closedIn.test(m))).toEqual([])
+  w.close()
+})
+
 test('Story and Home lead to an agent’s own whiteboard, where the canvas was', async ({ page }) => {
   const wrong = await enter(house, page, '#/c/1/story')
   await page.getByRole('link', { name: 'Whiteboard', exact: true }).click()
