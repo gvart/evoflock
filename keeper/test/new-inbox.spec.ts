@@ -199,7 +199,10 @@ test('every kind of question that "ask first" in Access brings is answered from 
   await ask('chat:write', 'room:2', 'Harbour')
   await page.goto(`${house.base}/#/inbox`)
   await page.reload()
-  await row(page, 'write in the room Harbour').click()
+  // with nothing else waiting it stands in front by itself
+  await expect(chosen(page)).toBeVisible()
+  if (await list(page).count()) await row(page, 'write in the room Harbour').click()
+  await expect(chosen(page)).toContainText('write in the room Harbour')
   await chosen(page).getByRole('button', { name: 'Yes', exact: true }).click()
   await expect(page.getByText('You said yes to Alba.')).toBeVisible()
   expect((await send('GET', '/needs')).yes ?? 0).toBe(0)
