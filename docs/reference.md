@@ -613,6 +613,12 @@ kind `did` with `answered`, written by `keepAnswer` in `src/web-chat.ts`. Only y
 way it did before. "Needs you", the first of the rooms (`#/needs`), has all of them in one list, also those that belong to
 no agent. It took the place of the page Inbox, whose addresses still lead there.
 
+**What you answer.** An answer to one message tells the agent which: how that message begins (200 characters) and the names of its
+files, `answering "Here is number 1 … [with voice-b.mp3]"`. You see the same over the box while you write, and in the answer.
+
+**Files an agent writes about** stand in the same message. `say` tells it to attach them; if its words to you name a sound, a
+picture, a document or the like from its home and it is not attached, it is attached for it. In a room with others it is only told.
+
 **An agent asks in the chat.** With `ask_person` it asks its person one thing: a `question`, and up to six `choices` to press,
 each with a file of its own if it likes, such as two sounds to pick between. Its brain keeps it as a message with `ask`, and
 it waits like everything else, as `from: "talk"` with an id `k<message>`; `files` has the file of each option. The answer goes

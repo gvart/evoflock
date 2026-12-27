@@ -49,7 +49,7 @@ test('who comes later is told nothing from before; who is put out hears no more,
   assert.deepEqual(all(1).events.at(-1), { n: 3, kind: 'came', at: T0, room: 1, roomName: 'kitchen', who: 'Pip' })
   chat.say(r, { text: 'about that', answers: old })
   assert.equal(all(3).events.at(-1)!.answers, null, 'what it answers was before its time')
-  assert.equal(all(1).events.at(-1)!.answers, 'a secret about tea')
+  assert.equal(all(1).events.at(-1)!.answers, 'a secret about tea [words of their own]')
   chat.edit(old, 'a secret about coffee', undefined)
   assert.doesNotMatch(JSON.stringify(all(3)), /coffee|secret/)
 
@@ -235,6 +235,17 @@ test('the words with one alone are those of its brain, once each, whoever sent t
   assert.deepEqual([p.text, p.files.map((x) => x.name), p.answers], ['with a file', ['a.txt'], 'hello'])
   assert.deepEqual(all(1).events, [], 'it comes through its inbox')
   const own = upload(me(1), 'mine.png'), other = upload(me(2), 'other.png')
+  // which message is answered: how it begins, and what came with it; a helper takes 300 characters
+  const w2 = world(), r2 = w2.chat.roomWith(1)
+  w2.all(1)
+  const own2 = [w2.upload(w2.me(1), 'voice-a.mp3'), w2.upload(w2.me(1), 'voice-b.mp3')]
+  w2.chat.sync(1, [{ id: 1, direction: 'out', text: `Here is number 1. ${'word '.repeat(200)}`, at: T0 + 1, readAt: null, files: JSON.stringify(own2) }])
+  const long = w2.chat.words(r2)[0]!, back = w2.chat.say(r2, { text: 'the first one', answers: long.id }).id, a2 = w2.chat.parcel(back).answers!
+  assert.match(a2, /^Here is number 1\. .*… \[with voice-a\.mp3, voice-b\.mp3\]$/)
+  assert.ok(a2.length <= 300)
+  assert.deepEqual(w2.chat.words(r2).at(-1)!.answers!.files, ['voice-a.mp3', 'voice-b.mp3'])
+  const again = w2.chat.say(r2, { text: 'I mean B', answers: back }).id
+  assert.equal(w2.chat.parcel(again).answers, 'the first one [words of their own]')
   // a brain put back to an older one uses its numbers again
   now.t += 100
   chat.sync(1, [{ id: 2, direction: 'in', text: 'with a file', at: T0 + 50, readAt: null, n: p.n }, { id: 3, direction: 'out', text: 'thanks', at: T0 + 60, readAt: null, files: JSON.stringify([own]), answers: p.n },
