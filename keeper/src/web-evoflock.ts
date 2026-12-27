@@ -22,6 +22,21 @@ export function evoflockRoutes(c: { site: Evoflock; ask(cmd: AnyCommand): Promis
     if (!r.ok || !r.card) throw new NotDone(r.error ?? 'the helper failed', r.status ?? 400)
     return { genome: r.card }
   }
+  /** Sends what a finished benchmark of a brought agent came to, when it was taken on the tasks and the model its maker names. */
+  async function confirm(run: unknown, genome: unknown) {
+    if (typeof run !== 'string' || typeof genome !== 'string') throw new NotDone('run and genome must be named')
+    const r = (await c.ask({ do: 'trial-get', id: run } as AnyCommand)).trial?.run as { kind?: string; state?: string; method?: number; bench: { id: string }; seed: string; times: number; on?: { id: string }; who: { key: string }[]; grades: { who: { adds: { adds: number; low: number; high: number } | null }[] } } | undefined
+    const g = (await c.ask({ do: 'genome-list' })).genomes?.find((x) => x.id === genome), i = r?.who?.findIndex((w) => w.key === `g ${genome}`) ?? -1
+    if (!r || r.kind !== 'bench' || !g?.from || i < 0) throw new NotDone('This is no benchmark of an agent from evoflock.com.', 404)
+    const adds = r.grades.who[i]?.adds, model = r.on?.id.trim().toLowerCase().slice(0, 80)
+    if (r.state !== 'done' || r.method !== 2 || !adds || !model) throw new NotDone('This benchmark is not finished, or the model did not take it alone. Only a finished one with the model alone says what the agent adds.', 409)
+    const theirs = (g.benchmarks ?? []).find((b) => b.method === 2 && b.id === r.bench.id && b.on?.id.trim().toLowerCase() === model)
+    if (!theirs || theirs.seed !== r.seed || r.times < 3) throw new NotDone(`Its maker measured it on other tasks or another model${theirs && r.times < 3 ? ', or more often' : ''}. Only the same tasks with the same model, each three times or more, confirm anything.`, 409)
+    const said = await s.confirm({ maker: g.from.maker, agent: g.from.agent, version: g.from.version, bench: r.bench.id, model, seed: r.seed, times: r.times, adds: adds.adds, low: adds.low, high: adds.high })
+    s.keepSent(run, said)
+    c.log({ do: 'evoflock-confirm', ok: true, from: `@${g.from.maker}/${g.from.agent}`, fits: said.fits })
+    return { ...said, theirs: { adds: theirs.adds, low: theirs.low, high: theirs.high } }
+  }
   const DOES: Record<string, (req: IncomingMessage, q: URLSearchParams) => unknown> = {
     'GET ': () => s.view(),
     'POST /login': async (req) => { await s.begin(obj(await body(req)).fresh === true); return s.view() },
@@ -32,6 +47,8 @@ export function evoflockRoutes(c: { site: Evoflock; ask(cmd: AnyCommand): Promis
     'GET /agents': async (_req, q) => s.find({ q: q.get('q'), tag: q.get('tag'), sort: q.get('sort'), page: q.get('page'), official: q.get('official') }),
     'GET /newer': async () => ({ agents: await s.newer(((await c.ask({ do: 'genome-list' })).genomes ?? []).flatMap((g) => (g.from ? [g.from] : []))) }),
     'POST /bring': async (req) => bring(obj(await body(req)).at),
+    'GET /confirms': () => ({ sent: s.sent() }),
+    'POST /confirm': async (req) => { const o = obj(await body(req)); return confirm(o.run, o.genome) },
     'POST /share': async (req, q) => {
       const v = await body(req, MAX_GENOME + 64 * 1024), o = obj(v)
       return { review: 'genome' in o ? await s.share(o.genome, q.get('agent'), parseSaid(o)) : await s.share(v, q.get('agent')) }

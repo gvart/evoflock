@@ -224,3 +224,35 @@ test('the page of the tests leads to the benchmarks', async ({ page }) => {
   await page.getByRole('link', { name: 'Benchmarks' }).click()
   await expect(page.getByRole('heading', { name: 'What does each agent add?' })).toBeVisible()
 })
+
+test('an agent from evoflock.com takes its maker’s tasks again here, and the site is told what came of it only when its person says so', async ({ page }) => {
+  const mine = benchRun(1), id = 'g7', theirs = { id: mine.bench.id, name: mine.bench.name, seed: mine.seed, times: 3, method: 2, on: { id: mine.on!.id, provider: 'local' }, adds: 12, low: 7, high: 17 }
+  mine.who[0]!.key = `g ${id}`; mine.who[0]!.name = 'Marlow'
+  const l = await lab(page, { runs: [mine], estimate: estimate({ free: true }) }), sent: Record<string, object> = {}, asked: unknown[] = []
+  l.answer = (method, path, body) => (method === 'POST' && path === '' && body.start ? { ok: true, estimate: l.estimate, run: mine } : null)
+  const json = (v: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(v) })
+  await page.route('**/api/genomes', (r) => r.fulfill(json({ ok: true, genomes: [{ id, name: 'Marlow', from: { maker: 'ada-l', agent: 'marlow', version: 2 }, benchmarks: [theirs] }, { id: 'g8', name: 'Loose', benchmarks: [theirs] }] })))
+  await page.route('**/api/evoflock/confirms', (r) => r.fulfill(json({ ok: true, sent })))
+  await page.route('**/api/evoflock/confirm', (r) => { asked.push(r.request().postDataJSON()); sent[mine.id] = { fits: true, confirmed: 2, differed: 1, at: 1 }; return r.fulfill(json({ ok: true, fits: true, confirmed: 2, differed: 1 })) })
+  const wrong = await enter(page, house, '#/benchmarks')
+  // what its maker measured is offered to be taken again; a file that is not from the site is not
+  const check = page.getByRole('region', { name: 'Check what others measured' })
+  await expect(check.getByRole('listitem')).toHaveCount(1)
+  await expect(check.getByRole('listitem')).toContainText(`Marlow by @ada-l · ${mine.bench.name} with ${mine.on!.id} · its maker measured +12, between +7 and +17`)
+  await check.getByRole('button', { name: 'Take it again' }).click()
+  const box = page.getByRole('dialog', { name: 'Take it again' })
+  await expect(box).toContainText('Nothing is sent to evoflock.com until you say so.')
+  await box.getByRole('button', { name: 'Take it again' }).click()
+  await expect.poll(() => l.sent.find((x) => x.method === 'POST' && x.path === '' && x.body.start)?.body).toMatchObject({ kind: 'bench', bench: mine.bench.id, who: [{ genome: id }], seed: mine.seed, times: 3 })
+  await expect(box).toHaveCount(0)
+  // the run that took them: what it came to beside the maker's, and one press tells the site
+  const adds = mine.grades.who[0]!.adds!, signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0')
+  await expect(page.locator('#page')).toContainText(`You got ${signed(adds.adds)}, between ${signed(adds.low)} and ${signed(adds.high)} with Marlow by @ada-l. Its maker measured +12, between +7 and +17.`)
+  expect(asked).toEqual([])
+  await page.getByRole('button', { name: 'Send it to evoflock.com' }).click()
+  await expect(page.locator('#page')).toContainText('That fits what its maker measured.')
+  await expect(page.locator('#page')).toContainText('evoflock.com has it: 2 others confirm it, 1 got something else.')
+  expect(asked).toEqual([{ run: mine.id, genome: id }])
+  await expect(page.getByRole('button', { name: 'Send it to evoflock.com' })).toHaveCount(0)
+  expect(await flaws(page, false)).toEqual([]); expect(wrong).toEqual([])
+})

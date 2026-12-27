@@ -49,6 +49,34 @@ const olds = (runs, r, pick) => { const l = runs.filter((x) => x.method !== 2 &&
 /** The rows of a run: each who took it, and last the model alone. */
 const rowsOf = (r) => [...r.who.map((w, i) => ({ key: `w${i}`, name: w.name ?? 'No name', creature: w.parents[0]?.creature != null ? byId(w.parents[0].creature) : null, ...(w.mark ? { line: `Mark ${w.mark}` } : {}), n: i, grade: r.grades.who[i], cells: r.cells[i] })), ...(r.bare ? [{ key: 'bare', name: 'The model alone', line: 'With nobody’s thoughts', bare: true, grade: r.grades.bare, cells: r.bare }] : [])]
 const when = (at) => `${date(at)}, ${clock(at)}`
+
+// ---- confirmed by others: an agent from evoflock.com takes the tasks its maker took, here, and the site hears what came of it
+const range = (a) => `${signed(a.adds)}, between ${signed(a.low)} and ${signed(a.high)}`
+/** What the makers of brought agents measured, in a way that can be taken again: one line for each agent, benchmark and model. */
+const theirsOf = (brought) => brought.flatMap((g) => (g.from ? (g.benchmarks ?? []).filter((b) => b.method === 2 && b.on && b.adds !== undefined && b.times >= 3).map((b) => ({ g, b })) : []))
+/** The brought agent and its maker's result that this run took again; nothing when it is no such run. */
+const repeatOf = (r, brought) => theirsOf(brought).find(({ g, b }) => r.who.some((w) => w.key === `g ${g.id}`) && b.id === r.bench.id && b.seed === r.seed) ?? null
+const checks = (cx, brought, models, busy) => { const l = theirsOf(brought)
+  return l.length ? html`<section class="xb-o" aria-label="Check what others measured"><h2>Check what others measured</h2><p class="sm">An agent from evoflock.com comes with what its maker measured. Take the same tasks with it here, and the site counts you as one who got about the same, or as one who got something else.</p>
+    <ul>${l.map(({ g, b }) => html`<li key=${`${g.id} ${b.id} ${b.on.id}`}><span><b>${g.name}</b> by @${g.from.maker} · ${b.name} with ${b.on.id} · its maker measured ${range(b)}</span><button type="button" class="btn" ?disabled=${busy || !models.length} onclick=${() => again(cx, g, b, models)}>Take it again</button></li>`)}</ul></section>` : '' }
+/** What a run that took a maker's tasks again came to, and the way to tell the site. */
+function repeated(cx, r, brought, sent) {
+  const x = repeatOf(r, brought), i = x ? r.who.findIndex((w) => w.key === `g ${x.g.id}`) : -1, mine = x && r.grades.who[i]?.adds, said = sent[r.id]
+  if (!x || r.state !== 'done') return ''
+  const who = `${x.g.name} by @${x.g.from.maker}`, others = (s) => `${s.confirmed} ${s.confirmed === 1 ? 'other confirms' : 'others confirm'} it${s.differed ? `, ${s.differed} got something else` : ''}.`
+  if (said) return note(html`<b>${said.fits ? 'That fits what its maker measured.' : 'That does not fit what its maker measured.'}</b> You got ${mine ? range(mine) : 'another result'} with ${who}; its maker ${range(x.b)}. evoflock.com has it: ${others(said)}`)
+  if (!mine || r.times < 3 || modelOf(r).trim().toLowerCase() !== x.b.on.id.trim().toLowerCase()) return note(html`<b>This run confirms nothing.</b> Only the same tasks with the same model (${x.b.on.id}), each three times and with the model alone, can be compared with what the maker of ${who} measured.`)
+  return note(html`<b>You got ${range(mine)} with ${who}.</b> Its maker measured ${range(x.b)}. Tell evoflock.com, and it counts you with the others who took it again. Only these numbers are sent.`, html`<button type="button" class="btn pri" onclick=${() => did(() => post('/evoflock/confirm', { run: r.id, genome: x.g.id }), (v) => (v.fits ? 'Sent. It fits what its maker measured.' : 'Sent. It does not fit what its maker measured.')).then(() => cx.reload())}>Send it to evoflock.com</button>`)
+}
+/** The same tasks, as often, with the model alone: what it takes is said before it starts. */
+async function again(cx, g, b, models) {
+  const run = await dialog({ label: 'Take it again', wide: true, view: (close, redraw) => html`<h2 class="dlh">Take the same tasks with ${g.name}</h2>
+    <p class="dlt">Your computer asks the tasks that @${g.from.maker} took, ${b.times} times each, with ${g.name} and with the model alone. Its maker measured ${range(b)} with ${b.on.id}.</p>
+    <div class="xb-s">${brainPick(models, redraw, 'Which model answers')}</div>
+    <p class="sm xb-s" role="status">Only a run with ${b.on.id} can confirm it: with another model the points are other points. Your model is asked by you and paid by you; what it costs is said before it starts. Nothing is sent to evoflock.com until you say so.</p>
+    <div class="dlb"><button type="button" class="btn" onclick=${() => close()}>Not now</button><button type="button" class="btn pri" onclick=${async (e, btn) => { const r = await begin(btn, '/trials', { kind: 'bench', bench: b.id, model: brainOf(models), who: [{ genome: g.id }], seed: b.seed, times: b.times }, 'Start it'); if (r) close(r) }}>Take it again</button></div>` })
+  if (run) { cx.state.run = null; void cx.reload() }
+}
 /** What each time came to for one task: true, false, or null when it was not answered. */
 const timesOf = (cells, i) => cells.filter(Boolean).map((c) => (c.scores[i] === null ? null : c.scores[i] >= RIGHT))
 const stateOf = (l) => (!l.length || l.every((x) => x === null) ? 'open' : l.every((x) => x === true) ? 'right' : l.some((x) => x === true) ? 'sometimes' : 'wrong')
@@ -57,18 +85,18 @@ const SAYS = { open: 'still open', right: 'right every time', sometimes: 'right 
 export default {
   css: true, around: around('tests'), every: 4000,
   async load(cx) {
-    const had = cx.data?.full ?? new Map(), [{ runs, benches }, models] = await Promise.all([get('/trials', cx.signal), cx.data?.models ?? brains(cx.signal)])
+    const had = cx.data?.full ?? new Map(), [{ runs, benches }, models, brought, sent] = await Promise.all([get('/trials', cx.signal), cx.data?.models ?? brains(cx.signal), get('/genomes', cx.signal).then((v) => v.genomes ?? [], () => []), get('/evoflock/confirms', cx.signal).then((v) => v.sent ?? {}, () => ({}))])
     const mine = runs.filter((r) => r.kind === 'bench').sort((a, b) => b.at - a.at).slice(0, RUNS)
     const full = new Map(await Promise.all(mine.map(async (r) => [r.id, had.get(r.id)?.state === r.state && r.state !== 'running' ? had.get(r.id) : (await get(`/trials/${r.id}`, cx.signal)).run])))
-    return { benches: benches ?? [], models, full, list: mine }
+    return { benches: benches ?? [], models, full, list: mine, brought, sent }
   },
   view(cx) {
-    const { benches, models, full, list } = cx.data, st = cx.state, last = list[0], busy = last?.state === 'running'
+    const { benches, models, full, list, brought, sent } = cx.data, st = cx.state, last = list[0], busy = last?.state === 'running'
     const back = { to: cx.href('tests'), name: 'Tests' }, title = 'What does each agent add?'
     const right = html`<button type="button" class="btn pri" ?disabled=${busy || !models.length || !benches.length} onclick=${() => take(cx, benches, models)}>${busy ? 'It is running' : 'Run a benchmark'}</button>`
     if (!here().length) return labPage(cx, 'tests', [head({ back, title }), empty('Nobody lives here yet', 'As soon as somebody does, a benchmark says how good it is.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`)])
     const line = 'A strong model has many points by itself. So the grade is what somebody adds to its model alone, on the same new tasks, taken three times and marked by rules.'
-    if (!list.length) return labPage(cx, 'tests', [head({ back, title, line, right }), models.length ? '' : noBrain(), empty('No benchmark was run yet', 'A run shows how many tasks somebody gets right every time, and what it adds to the model it thinks with.')])
+    if (!list.length) return labPage(cx, 'tests', [head({ back, title, line, right }), models.length ? '' : noBrain(), empty('No benchmark was run yet', 'A run shows how many tasks somebody gets right every time, and what it adds to the model it thinks with.'), checks(cx, brought, models, false)])
     const r = full.get(st.run) ?? full.get(last.id), rows = rowsOf(r), row = rows.find((x) => x.key === st.row) ?? rows[0], part = Math.min(st.part ?? 0, r.parts.length - 1)
     const choose = (x, k) => () => cx.set({ row: x.key, part: k, task: 0 }), pick = (v) => cx.set({ run: v, row: null, part: 0, task: 0 })
     const fair = r.method === 2, runs = list.map((x) => full.get(x.id)), sames = [...new Map(runs.filter((x) => x.method === 2 && x.bench.id === r.bench.id).map((x) => [modelOf(x), x]).reverse()).values()].reverse()
@@ -80,6 +108,7 @@ export default {
         : last.state !== 'done' ? note(html`<b>${last.state === 'failed' ? 'It could not go on' : 'It stopped'}.</b> ${last.why ?? ''} It goes on with the same tasks.`, html`<button type="button" class="btn" onclick=${(e, b) => begin(b, `/trials/${last.id}/more`, {}, 'Go on').then((x) => x && cx.reload())}>Go on</button>`, last.state === 'failed') : '',
       list.length > 1 ? chips({ label: 'Which run', items: list.map((x) => ({ value: x.id, name: `${full.get(x.id).bench.name}, ${when(x.at)}` })), on: (v) => v === r.id, onpick: pick }) : '',
       fair && sames.length > 1 ? html`<div class="xb-m">${seg(sames.map((x) => ({ name: modelOf(x), on: modelOf(x) === modelOf(r), onclick: () => pick(x.id) })), 'Model')}</div>` : '',
+      repeated(cx, r, brought, sent),
       fair ? html`<div class="xb-k">${chip(`${r.bench.name} · ${r.asks.reduce((n, l) => n + l.length, 0)} tasks`)}${chip(r.times === 1 ? 'each taken once' : `each taken ${r.times} times`)}${r.via ? chip(VIA[r.via]) : ''}${chip(when(r.at))}</div>` : '',
       r.judging?.open ? note(html`<b>${r.judging.open === 1 ? 'One look waits' : `${r.judging.open} looks wait`} for your judgement.</b> Each brief was done by ${r.who.length === 1 ? rows[0].name : 'each of them'} and by the model alone. You see the two results without names, and say which is better.`, html`<button type="button" class="btn pri" onclick=${() => judge(cx, r)}>Judge them</button>`) : '',
       fair ? chart(r) : '',
@@ -90,7 +119,7 @@ export default {
           ${r.parts.map((p, k) => html`<button type="button" class="xb-c" aria-pressed=${String(x.key === row.key && k === part)} aria-label=${`${x.name}, ${p.name}: ${x.grade.parts[k] ? `${x.grade.parts[k].right} of ${x.grade.parts[k].of} right every time` : 'still open'}`} onclick=${choose(x, k)}><span class="xb-pn">${p.name}</span><span>${cellOf(x, k)}</span></button>`)}
           <span class="xb-a">${x.grade.all ? html`<b>${x.grade.all.points}</b><span class="sm">±${x.grade.all.give}</span>` : html`<span class="sm">open</span>`}</span></div>`)}</div>`,
       html`<p class="sm xb-f">A number under a part is how many of its tasks were right every time. “All” is points of 100, and how far another run could be off. The tasks were made from the number <b>${r.seed}</b>, taken ${r.times === 1 ? 'once' : `${r.times} times`} on ${when(r.at)}, and thought with ${r.with}${r.on && !r.with.endsWith(r.on.id) ? ` (it answered as ${r.on.id})` : ''}${r.via === 'plan' ? ', asked through a plan' : ''}. With that number anybody can take the same tasks again.</p>`,
-      fair ? others(r, runs, pick) : '', olds(runs, r, pick),
+      fair ? others(r, runs, pick) : '', checks(cx, brought, models, busy), olds(runs, r, pick),
       r.method === 2 ? html`<p class="sm xb-f">Compare grades only when the benchmark and the model are the same. With another model the points are other points.</p>` : html`<p class="sm xb-f"><b>Old method.</b> This run is from before grades said what somebody adds to its model. Its points depend mostly on the model, so do not compare them with newer runs.</p>`,
     ]
     return labPage(cx, 'tests', content, one(cx, r, row, part))

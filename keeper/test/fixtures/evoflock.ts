@@ -9,7 +9,7 @@ export const FILE = { format: 'evoflock-genome', v: 1, name: 'Marlow', about: 'R
 type Upload = { genome: any; agent: string | null; story?: any; notes?: string }
 
 export async function evoflock() {
-  const file = JSON.stringify(FILE), oslo = JSON.stringify({ ...FILE, name: OSLO.name, needs: OSLO.needs, genes: { ...FILE.genes, beliefs: OSLO.beliefs } }), uploads: Upload[] = [], names: string[] = [], keys = new Map<string, string>(), houses: string[] = [], codes = new Map<string, { code: string; answer: 'yes' | 'no' | null }>()
+  const file = JSON.stringify(FILE), oslo = JSON.stringify({ ...FILE, name: OSLO.name, needs: OSLO.needs, genes: { ...FILE.genes, beliefs: OSLO.beliefs } }), uploads: Upload[] = [], names: string[] = [], keys = new Map<string, string>(), houses: unknown[] = [], confirms: Record<string, unknown>[] = [], codes = new Map<string, { code: string; answer: 'yes' | 'no' | null }>()
   const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }], marlow: 2, asked: [] as string[], /** the ones by Evoflock itself: none, unless a test says so */ official: [] as string[], /** the house was removed on the site */ removed: false, /** a site from before it knew houses and tickets */ old: false, /** the tasks it chooses for a benchmark, and how many times it did */ seed: '5eed0001', tries: 0, /** it signs a receipt for each version */ receipts: true, /** what a receipt says that is not so */ lie: {} as Record<string, unknown> }
   /** its official benchmarks; `sends`: another file than the one it signed; `signedAs`: the signature is for another name */
   const benches: { text: string; sends?: string; signedAs?: string }[] = []
@@ -56,6 +56,14 @@ export async function evoflock() {
     if (!keys.has(key)) return json(401, { error: 'This app is not signed in any more.' })
     if (at === 'GET /api/me') return json(200, { username: 'vera-v', agents: how.shared })
     if (at === 'DELETE /api/apps/token') { keys.delete(key); return json(200, { ok: true }) }
+    // as src/confirms.ts of the site: signed by a house it knows, and compared with what the maker measured (+12, from +7 to +17)
+    if (at === 'POST /api/confirms' && !how.old) {
+      const { key: k, sig, ...c } = body as Record<string, unknown>, words = `evoflock-confirm\n${canon({ by: 'vera-v', ...c })}`
+      if (!houses.includes(k) || !verify(null, Buffer.from(words), createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: String(k) }, format: 'jwk' }), Buffer.from(String(sig), 'base64url'))) return json(400, { error: 'This result was not signed by a computer of your account.' })
+      if (c.version !== how.marlow) return json(409, { error: 'There is a newer version of this agent. Take its benchmark again with that one.' })
+      const fits = (c.low as number) <= 17 && (c.high as number) >= 7
+      confirms.push(c); return json(200, { fits, confirmed: fits ? 1 : 0, differed: fits ? 0 : 1 })
+    }
     // as src/tickets.ts of the site: it chooses the tasks and counts the try
     if (at === 'POST /api/tickets' && !how.old) {
       const words = Buffer.from(JSON.stringify({ u: 'vera-v', b: body.bench, s: how.seed, t: Date.now(), n: ++how.tries })).toString('base64url')
@@ -71,7 +79,7 @@ export async function evoflock() {
   })
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${(s.address() as AddressInfo).port}`
-  return { base, uploads, names, keys, houses, how, benches, /** the public key its receipts are signed with */ key: (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x,
+  return { base, uploads, names, keys, houses, confirms, how, benches, /** the public key its receipts are signed with */ key: (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x,
     answer(code: string, answer: 'yes' | 'no') { const c = [...codes.values()].find((x) => x.code === code); if (!c) throw new Error('no such code'); c.answer = answer },
     close: async () => { s.closeAllConnections(); await new Promise((r) => s.close(r)) } }
 }

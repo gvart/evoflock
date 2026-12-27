@@ -698,6 +698,15 @@ a connection, or when you name the tasks yourself (`seed`), the benchmark is tak
 says. A ticket does not show that the answers came from the agent or from the model named: that only somebody else can show,
 who takes the same tasks again.
 
+**Confirmed by others.** An agent you brought from evoflock.com comes with what its maker measured. Under Tests, Benchmarks,
+"Check what others measured" lists these results, and "Take it again" takes the same tasks with that agent on your computer, as
+often as its maker did and with the model alone. What it costs is said before it starts, and your own model answers. When the run
+is done, the page shows what you got beside what the maker measured, and "Send it to evoflock.com" tells the site: only the
+numbers, signed by your computer. The site counts you as one who got about the same when your range and the maker's overlap, and
+as one who got something else when they don't. From two who got about the same, and more of them than of the others, the result
+counts as confirmed. Only a run with the same model, the same tasks, each three times or more, can be sent, and never for your
+own agent. A new version starts without confirmations.
+
 ## A new version of an agent
 
 An agent that you shared can be trained further and given away again as its next version: one who lives here, one whose life is over, or one
