@@ -17,6 +17,8 @@ const PARTS = [
   { name: 'family', title: 'Family', line: 'Who comes from whom', pic: 'M10 4v5M5 16v-3.500h10V16M10 9v3.500' },
   { name: 'shared', title: 'Shared', line: 'Made by others', pic: 'M10 3a7 7 0 1 0 .1 0M3.500 8h13M3.500 12h13M10 3c-4.500 4-4.500 10 0 14c4.500-4 4.500-10 0-14' },
 ]
+/** These two belong to Breed: while one is open, Breed is marked too. */
+const INSIDE = ['family', 'shared']
 const waits = (p) => (p.name === 'train' && house.labWaits ? html`<span class="lwt">${house.labWaits} to decide</span>` : '')
 
 /** A page of the lab: labPage(cx, 'family', content, side). `now` is the entry that is marked: lab, tests, train, experiments
@@ -26,7 +28,7 @@ export function labPage(cx, now, content, side = null, { deep = false } = {}) {
   const at = PARTS.find((p) => p.name === now), title = html`The lab<span class="vh">: ${at.title}</span>`
   if (isPhone() && deep) return html`<div class="mainx"><h1 class="vh">${title}</h1>${content}${side ?? ''}</div>`
   if (isPhone()) return html`${band({ title, line: at.line })}<div class="mainx"><nav aria-label="The lab" class="lnm">${PARTS.map((p) => html`<a href=${href(p.name)} aria-current=${p === at ? 'page' : null}>${icon(p.pic, 21)}<span>${p.title}</span>${waits(p)}</a>`)}</nav>${content}${side ?? ''}</div>`
-  return html`<div class=${`lpg${side ? ' lsd' : ''}`}><div class="lcl" data-still><h1>${title}</h1><nav aria-label="The lab">${PARTS.map((p) => html`<a class="lnv" href=${href(p.name)} aria-current=${p === at ? 'page' : null}>${icon(p.pic, 21)}<span><b>${p.title}</b>${waits(p)}</span></a>`)}</nav><a class="tx lhw" href=${href('guide')}>${icon('ask', 18)}Show me how it works</a></div><div class="lct">${content}</div>${side ? html`<div class="lct lsc">${side}</div>` : ''}</div>`
+  return html`<div class=${`lpg${side ? ' lsd' : ''}`}><div class="lcl" data-still><h1>${title}</h1><nav aria-label="The lab">${PARTS.map((p) => html`<a class="lnv" href=${href(p.name)} aria-current=${p === at ? 'page' : p.name === 'lab' && INSIDE.includes(at.name) ? 'true' : null}>${icon(p.pic, 21)}<span><b>${p.title}</b>${waits(p)}</span></a>`)}</nav><a class="tx lhw" href=${href('guide')}>${icon('ask', 18)}Show me how it works</a></div><div class="lct">${content}</div>${side ? html`<div class="lct lsc">${side}</div>` : ''}</div>`
 }
 
 /** What stands around one of them that is on its way (see app.js). */
