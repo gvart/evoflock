@@ -65,6 +65,7 @@ test('a permission is allowed with one press, one line says what is allowed now,
   const s = house.steward(), wrong = await enter(page, house.base, '#/needs', { size: 'lab' })
   await s.handle({ do: 'access-right-ask', creature: 1, act: 'agent:born', on: ['agent:*'], named: '', times: 5, why: 'Five are ready as files.' })
   await s.handle({ do: 'access-right-ask', creature: 1, act: 'agent:thoughts', on: ['agent:2'], named: '', why: 'It asked me to look.' })
+  await page.reload()
   const here = await talkWith(page, '1'), born = here.getByRole('article').filter({ hasText: 'wake 5 new agents' }), read = here.getByRole('article').filter({ hasText: 'read the thoughts' })
   await expect(born.getByRole('heading', { name: 'Alba wants to wake 5 new agents' })).toBeVisible()
   await expect(born.getByText('Five are ready as files.')).toBeVisible()
