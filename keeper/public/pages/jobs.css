@@ -1,18 +1,18 @@
 /* Work, one job, one project and the automatic jobs. Every rule is under .jbp, as the styles of a page stay when another one opens. */
 .jbp { --paper: #FAF6EC; --ink: #1C1814; --ink2: #584E40; --rule: #E2DAC8; --ruled: #968A74; --leaf: #18603C; gap: 20px; padding-top: 26px; padding-bottom: 110px }
 .jbp .hdx { display: flex; align-items: flex-end; gap: 14px 24px } .jbp .hdx > div:first-child { flex: 1; min-width: 0 }
-.jbp .hdx h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15; overflow-wrap: anywhere } .jbp .ss { margin-top: 5px; font-size: 17px; line-height: 1.4; color: var(--t2) }
+.jbp .hdx h1 { font-size: var(--fs-6); font-weight: 700; line-height: 1.15; overflow-wrap: anywhere } .jbp .ss { margin-top: var(--sp-1); font-size: var(--fs-2); line-height: 1.4; color: var(--t2) }
 .jbp .hdx .tx { gap: 4px; margin-left: -5px }
 .jbp .tx { min-width: 44px }
 
 /* what should be done, and who does it */
 .jbp .jnw { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px }
-.jbp .jbw { padding-bottom: 6px; border-radius: 26px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--edge); transition: box-shadow .2s } .jbp .jbw:focus-within { box-shadow: inset 0 0 0 2px var(--acc) }
+.jbp .jbw { padding-bottom: 6px; border-radius: 26px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--edge); transition: box-shadow var(--t-settle) } .jbp .jbw:focus-within { box-shadow: inset 0 0 0 2px var(--acc) }
 .jbp .jbw textarea { display: block; width: 100%; height: 64px; min-height: 64px; max-height: 40vh; field-sizing: content; padding: 18px 22px 6px; border: 0; background: none; color: var(--t1); font: 600 20px/1.35 var(--f-text); resize: none; outline: none } .jbp .jbw textarea::placeholder { color: var(--t3); font-weight: 500; opacity: 1 }
 .jbp .jbb { display: flex; justify-content: flex-end; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 14px 8px }
 .jbp .jbb > .who { flex: 1 1 auto }
 .jbp .who { display: flex; flex-wrap: wrap; gap: 6px }
-.jbp .who > button { display: flex; align-items: center; gap: 9px; min-height: 48px; max-width: 240px; padding: 0 16px 0 9px; border: 0; border-radius: 24px; background: var(--raised); color: var(--t2); font: 600 15px var(--f-text); cursor: pointer; white-space: nowrap; transition: background .2s, transform .3s cubic-bezier(.3, 1.6, .5, 1) } .jbp .who > button:hover { background: var(--press) } .jbp .who > button:active { transform: scale(.95) } .jbp .who > button[aria-pressed=true] { background: var(--acc-bg); color: var(--t1) }
+.jbp .who > button { display: flex; align-items: center; gap: 9px; min-height: 48px; max-width: 240px; padding: 0 16px 0 9px; border: 0; border-radius: 24px; background: var(--raised); color: var(--t2); font: 600 15px var(--f-text); cursor: pointer; white-space: nowrap; transition: background var(--t-settle), transform var(--t-hop) cubic-bezier(.3, 1.6, .5, 1) } .jbp .who > button:hover { background: var(--press) } .jbp .who > button:active { transform: scale(.95) } .jbp .who > button[aria-pressed=true] { background: var(--acc-bg); color: var(--t1) }
 .jbp .who .csb { height: 48px; border-radius: 24px }
 .jbp .wic { display: grid; place-items: center; width: 30px; height: 30px; color: var(--acc) } .jbp .wtm { display: flex } .jbp .wtm > * + * { margin-left: -7px }
 .jbp .jcl { position: relative; width: 46px; padding: 0; background: none } .jbp .jcl:focus-within { outline: 2px solid var(--acc); outline-offset: 2px }
@@ -55,7 +55,7 @@
 .jbp .jed { display: grid; gap: 8px; max-width: 680px; padding: 18px 20px; border-radius: 20px; background: var(--surface) } .jbp .jed > label, .jbp .jed legend, .jbp .jlb { font-size: 15px; font-weight: 650 } .jbp .jlb { display: block; margin-bottom: 6px } .jbp .jed textarea { height: 92px; padding: 11px 13px; line-height: 1.4; resize: vertical } .jbp .jed .tg { margin-top: 8px } .jbp .jed fieldset { min-width: 0; max-height: 240px; margin: 4px 0 0; padding: 0; border: 0; overflow: auto } .jbp .jck { display: flex; align-items: center; gap: 12px; min-height: 44px }
 
 .m .jbp { gap: 18px; padding-top: 22px; padding-bottom: 30px }
-.m .jbp .hdx { flex-direction: column; align-items: stretch } .m .jbp .hdx h1 { font-size: 26px } .m .jbp .ss { font-size: 16px } .m .jbp .hdx > .btn { align-self: start }
+.m .jbp .hdx { flex-direction: column; align-items: stretch } .m .jbp .hdx h1 { font-size: var(--fs-5) } .m .jbp .hdx > .btn { align-self: start }
 .m .jbp .jbw textarea { height: 84px; min-height: 84px; padding: 16px 16px 4px; font-size: 18px } .m .jbp .jbb { padding: 6px 12px 10px } .m .jbp .jbb .who { flex-wrap: nowrap; overflow: auto; scrollbar-width: none; width: calc(100% + 24px); margin: 0 -12px; padding: 4px 12px } .m .jbp .who > * { flex: none } .m .jbp .jbb > .cs { flex: 1 } .m .jbp .jgv { width: 100% } .m .jbp .jhn { margin-left: 4px }
 .m .jbp .ppr { margin-top: 46px; padding: 26px 20px 20px } .m .jbp .big { width: 100% }
 @media (prefers-reduced-motion: reduce) { .jbp * { transition: none !important } }

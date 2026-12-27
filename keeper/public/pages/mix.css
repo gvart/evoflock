@@ -11,16 +11,16 @@
 .mx-mxw .csb:disabled { opacity: 1 } .mx-mxw .csb:disabled .csc { display: none }
 .mx-mxn { flex: none; width: 66px; height: 60px; border: 2px dashed var(--edge-hi); border-radius: 52% 48% 46% 54% / 60% 58% 42% 40% }
 .mx-stg > .mx-ch { position: absolute; left: 92.5%; top: 50%; transform: translate(-50%, -50%) }
-.mx-vnd { position: absolute; top: 50%; display: grid; place-items: center; width: 42px; height: 44px; margin: -22px 0 0 -21px; padding: 0; border: 0; background: none; color: var(--t1); font: inherit; cursor: pointer; transition: left .5s cubic-bezier(.3, 1.2, .4, 1) }
+.mx-vnd { position: absolute; top: 50%; display: grid; place-items: center; width: 42px; height: 44px; margin: -22px 0 0 -21px; padding: 0; border: 0; background: none; color: var(--t1); font: inherit; cursor: pointer; transition: left var(--t-hop) cubic-bezier(.3, 1.2, .4, 1) }
 .mx-vnd[aria-current] { z-index: 2 } .mx-vnd:hover .mx-dt { scale: 1.25 }
 .mx-vlb { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); padding: 1px 8px; border-radius: 9px; background: var(--scan-body); font-size: 14px; font-weight: 600; white-space: nowrap } .mx-vlb.dn { bottom: auto; top: 46px }
-.mx-dt { flex: none; display: block; box-sizing: border-box; border-radius: 50%; transition: width .3s cubic-bezier(.3, 1.6, .5, 1), height .3s cubic-bezier(.3, 1.6, .5, 1), scale .2s }
+.mx-dt { flex: none; display: block; box-sizing: border-box; border-radius: 50%; transition: width var(--t-hop) cubic-bezier(.3, 1.6, .5, 1), height var(--t-hop) cubic-bezier(.3, 1.6, .5, 1), scale var(--t-settle) }
 .mx-dt.no { border: 2px dashed var(--t3); background: var(--scan-glass) !important } .mx-dt.now { box-shadow: 0 0 0 3px var(--scan-glass), 0 0 0 6px var(--t1) }
 
 .mx-cl { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 64px; padding-top: 6px } .mx-cl > section { min-width: 0 }
 .mx-qt { display: flex; align-items: center; gap: 10px; margin-bottom: 18px } .mx-qt > div { flex: 1; min-width: 0 } .mx-qt h2 { font-size: 30px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15; overflow-wrap: anywhere } .mx-qt .btn { flex: none; width: 46px; padding: 0 }
 .mx-cs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 14px }
-.mx-cd { display: flex; flex-direction: column; min-height: 158px; padding: 20px; border: 2px solid transparent; border-radius: 22px; background: var(--surface); color: var(--t1); font: inherit; text-align: left; cursor: pointer; transition: background .2s, scale .3s cubic-bezier(.3, 1.7, .5, 1) }
+.mx-cd { display: flex; flex-direction: column; min-height: 158px; padding: 20px; border: 2px solid transparent; border-radius: 22px; background: var(--surface); color: var(--t1); font: inherit; text-align: left; cursor: pointer; transition: background var(--t-settle), scale var(--t-hop) cubic-bezier(.3, 1.7, .5, 1) }
 .mx-cd:hover { background: var(--raised) } .mx-cd:active { scale: .97 } .mx-cd[aria-pressed=true] { border-color: var(--acc) }
 .mx-cd > span:first-child { display: flex; align-items: center; gap: 11px } .mx-cd b { flex: 1; min-width: 0; font-size: 18px; font-weight: 650; overflow-wrap: anywhere } .mx-cd .ic { flex: none; color: var(--acc) }
 .mx-cd .sf { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; margin-top: 10px; font-size: 19px; line-height: 1.35; overflow-wrap: anywhere } .mx-cd .sm { margin-top: 6px }

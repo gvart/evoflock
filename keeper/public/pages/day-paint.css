@@ -13,7 +13,7 @@
 .solo .dhr, .solo .dro { grid-template-columns: minmax(0, 1fr) } .solo .dhr .dcs { grid-column: 1 }
 .dcs { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 4px }
 .dro .dcs { cursor: pointer; touch-action: none }
-.dcl { position: relative; display: grid; place-items: center; align-content: center; gap: 2px; height: 76px; min-width: 0; padding: 0; border: 0; border-radius: 12px; cursor: inherit; transition: scale .25s cubic-bezier(.3, 1.7, .5, 1) }
+.dcl { position: relative; display: grid; place-items: center; align-content: center; gap: 2px; height: 76px; min-width: 0; padding: 0; border: 0; border-radius: 12px; cursor: inherit; transition: scale var(--t-hop) cubic-bezier(.3, 1.7, .5, 1) }
 .dcl:hover { scale: 1.06 } .dcl:active { scale: .94 } .dcl:focus-visible { z-index: 1 }
 .dcl svg { opacity: .78 } .dcl i { display: none; font: 600 14px/1 var(--f-text) }
 .dwh { display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 56px; color: var(--t1); font: 650 18px var(--f-text) }

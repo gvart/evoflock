@@ -32,7 +32,8 @@ async function room(page: Page, texts: string[] = [], name = `Room ${++rooms}`):
   return { id: r.id, name, said }
 }
 const front = (page: Page) => page.locator('.fc8')
-const words = (page: Page) => page.locator('#tw')
+// the page of before is still there, inert, while it slides away
+const words = (page: Page) => page.locator('.body:not([inert]) #tw')
 const more = async (page: Page, what: string) => { await front(page).getByRole('button', { name: 'More' }).click(); await page.getByRole('group', { name: 'More' }).getByRole('button', { name: what }).click() }
 
 test('what you write is sent once, stands in front, and stays text', async ({ page }) => {

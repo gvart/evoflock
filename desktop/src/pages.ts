@@ -44,7 +44,7 @@ export function serveOwnPages(wc: WebContents, p: { dir: string; origin(): strin
   let ready: Promise<void> | null = null
   const begin = async () => {
     if (!d.isAttached()) d.attach('1.3')
-    await d.sendCommand('Fetch.enable', { patterns: [...['js', 'css', 'svg'].map((x) => ({ urlPattern: `http*://*.${x}*` })), { urlPattern: 'http*://*', resourceType: 'Document', requestStage: 'Response' }] })
+    await d.sendCommand('Fetch.enable', { patterns: [...['js', 'css', 'svg', 'woff2'].map((x) => ({ urlPattern: `http*://*.${x}*` })), { urlPattern: 'http*://*', resourceType: 'Document', requestStage: 'Response' }] })
   }
   const start = () => (ready ??= begin().catch((err: Error) => { ready = null; throw err }))
   d.on('message', (_e, method, params) => {

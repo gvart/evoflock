@@ -12,7 +12,7 @@
 .nb-num { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-height: 56px; margin-top: 4px } .nb-num > span { font-size: 15px; color: var(--t3) } .nb-day { font-size: 20px; font-weight: 600 }
 .nb-big { padding: 0; border: 0; border-bottom: 2px solid var(--edge-hi); border-radius: 0; background: none; color: var(--t1); font: 650 44px/1.1 var(--f-text); letter-spacing: -.04em; font-variant-numeric: tabular-nums } b.nb-big { border-color: transparent }
 .nb-tape { position: relative; height: 74px; margin-top: 12px; overflow: hidden; border: 1px solid var(--edge); border-radius: 18px; background: var(--quiet); cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none } .nb-tape:active { cursor: grabbing }
-.nb-in { position: absolute; left: 50%; top: 0; height: 100%; transition: transform .16s ease-out } .nb-tape:active .nb-in { transition: none }
+.nb-in { position: absolute; left: 50%; top: 0; height: 100%; transition: transform var(--t-settle) ease-out } .nb-tape:active .nb-in { transition: none }
 .nb-in > span { position: absolute; top: 0; width: 0 } .nb-in i { position: absolute; left: -1px; top: 0; width: 2px; height: 12px; border-radius: 0 0 2px 2px; background: var(--check) } .nb-in .big i { height: 26px } .nb-in .on i { background: var(--acc) } .nb-in b { position: absolute; top: 38px; transform: translateX(-50%); font-size: 14px; font-weight: 600; white-space: nowrap }
 .nb-now { position: absolute; left: 50%; top: 0; width: 4px; height: 34px; margin-left: -2px; border-radius: 2px; background: var(--t1) }
 .nb-mod { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px } .nb-mod > label { font-size: 15px; color: var(--t2) } .nb-mod .cs { min-width: 190px }

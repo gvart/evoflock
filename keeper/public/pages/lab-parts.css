@@ -49,7 +49,7 @@
 :root:not(.m) .lcl h1 { margin-bottom: 6px } :root:not(.m) .lcl .lhw { grid-column: 2; grid-row: 1; margin: 0; padding-bottom: 10px }
 :root:not(.m) .lcl nav { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 0 28px; margin: 0 }
 :root:not(.m) .lcl .lnv { gap: 8px; min-height: 44px; margin-bottom: -1px; padding: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--t2) } :root:not(.m) .lcl .lnv > svg { display: none }
-:root:not(.m) .lcl .lnv > span { display: flex; align-items: center; gap: 8px } :root:not(.m) .lcl .lnv b { font-size: 16px; font-weight: 600 }
+:root:not(.m) .lcl .lnv > span { display: flex; align-items: center; gap: 8px } :root:not(.m) .lcl .lnv b { font-size: var(--fs-2); font-weight: 600 }
 :root:not(.m) .lcl .lnv:hover { color: var(--t1) } :root:not(.m) .lcl .lnv[aria-current] { border-bottom-color: var(--t1); color: var(--t1) }
 :root:not(.m) .lcl .lnv:nth-child(5) { margin-left: auto } :root:not(.m) .lcl .lnv:nth-child(n+5) b { font-size: 15px }
 @media (max-width: 1180px) { :root:not(.m) .lpg.lsd { grid-template-columns: minmax(0, 1fr) } :root:not(.m) .lsc { grid-column: 1 } :root:not(.m) .lsd > .lcl { grid-row: auto } }
