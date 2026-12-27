@@ -1,0 +1,75 @@
+docs/reference.md
+  s_4de75ecc589763::t_cace9a37f29580 153,160-164
+engine/src/calls.ts
+  s_4de75ecc589763::t_99030211812420 1-99
+engine/src/jobs.ts
+  s_4de75ecc589763::t_089ad3159ec86c 127-128
+engine/src/life.ts
+  s_4de75ecc589763::t_36cb13874ba0b4 41,123-124,464-466
+engine/src/main.ts
+  s_4de75ecc589763::t_40e0580e6690c0 5,84-85,167
+engine/src/selftools.ts
+  s_4de75ecc589763::t_60b16d9e3ca781 31,322-323
+engine/test/jobs.test.ts
+  s_4de75ecc589763::t_257d11e527d24d 5,57-67
+keeper/public/pages/birth.js
+  s_4de75ecc589763::t_dc2df4505bd617 14,27,84,132
+keeper/public/pages/jobs-form.js
+  s_4de75ecc589763::t_0b06f906196632 43-44,84-86,101
+keeper/public/pages/jobs.js
+  s_4de75ecc589763::t_7dba09f592025c 41,49,54
+keeper/public/pages/on-task.css
+  s_4de75ecc589763::t_24f70c2320a9e5 5,8
+keeper/public/pages/on-task.js
+  s_4de75ecc589763::t_b29bd93bb04fb1 19-20,23-24,63,67,71-72
+keeper/public/pages/projects.js
+  s_4de75ecc589763::t_29da8b93b21893 62
+keeper/public/pages/work-rows.js
+  s_4de75ecc589763::t_0ea5112cbe5ce5 26-27
+keeper/src/afar.ts
+  s_4de75ecc589763::t_c91a701ef5ec47 77
+keeper/src/chat-serve.ts
+  s_4de75ecc589763::t_70426055d02c98 12,152-155
+keeper/src/chat.ts
+  s_4de75ecc589763::t_19606e532d9155 39
+keeper/src/job-serve.ts
+  s_4de75ecc589763::t_468d4b133309ea 8,21-27
+keeper/src/jobs.ts
+  s_4de75ecc589763::t_0b1b9c4b5352bd 33,54-55,75,87,93-95,97,123,190,247,286-288,292-293,295,510,516,544-548,551-588,626,686-687
+keeper/src/main-board.ts
+  s_4de75ecc589763::t_eaf34c9786f197 27,74-77
+keeper/src/on-task.ts
+  s_4de75ecc589763::t_66aa96196c09fc 14,16
+keeper/src/projects.ts
+  s_4de75ecc589763::t_b12c15edc0fe76 412,970,972
+keeper/src/steward.ts
+  s_4de75ecc589763::t_fdafc32619e0ce 790,793,803-804
+keeper/src/web-jobs.ts
+  s_4de75ecc589763::t_d56c0aecfdc8fb 189-190
+keeper/src/web.ts
+  s_4de75ecc589763::t_5cd11097d85fff 1434,2427
+keeper/test/jobs.test.ts
+  s_4de75ecc589763::t_377a68a5e6aed4 17-18,21,32,406-457
+keeper/test/new-on-task.spec.ts
+  s_4de75ecc589763::t_c10bd92cd04698 32-34,62,95,100-113
+keeper/test/on-task.test.ts
+  s_4de75ecc589763::t_b801beae7ebd81 126-131
+keeper/test/projects.test.ts
+  s_4de75ecc589763::t_81acaceafc33c6 537-546
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b9ffadc0349d81fb7fd3e05b551fedce13636399",
+  "prompts": {},
+  "sessions": {
+    "s_4de75ecc589763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6039bac0-1d33-4b7b-adae-e69f34eec1a9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
