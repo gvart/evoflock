@@ -243,7 +243,7 @@ test('what one may cost in a day, and what was made with it', async ({ page }) =
   await expect(page.getByText('counts as 12 cents')).toBeVisible()
   expect((await call(page, 'GET', '/connections')).connections[0].money).toEqual({ each: 0.12, day: 2 })
   const made = page.locator('.cnms > li')
-  for (const width of [390, 1100, 1440]) { await page.setViewportSize({ width, height: 900 }); expect(await sideways(page), String(width)).toBe(false); expect(await weak(page)).toEqual([]); if (width < 960) await expect.poll(() => small(page)).toEqual([]) }
+  for (const width of [390, 1100, 1440]) { await page.setViewportSize({ width, height: 900 }); await expect.poll(() => sideways(page), String(width)).toBe(false); expect(await weak(page)).toEqual([]); if (width < 960) await expect.poll(() => small(page)).toEqual([]) }
   await expect(made).toHaveCount(5)
   await expect(page.getByRole('link', { name: 'dusk-fan.mp4' })).toHaveAttribute('href', '#/c/3/files/home%2Ffilms/dusk-fan.mp4')
   await expect(made.nth(0)).toContainText(/Pip, (today|yesterday) at \d\d:\d\d, 12 cents/)
