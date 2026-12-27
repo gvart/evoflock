@@ -88,7 +88,7 @@ test('copies of a real one live three days in two villages; it is told as a stor
 
   const set = { size: 4, days: 3, model: model.id }
   assert.equal((await call('POST', '/experiments', { set, start: true }, {})).status, 403)
-  assert.match((await call('POST', '/experiments', { set: { ...set, model: 'claude' }, start: true })).text, /no sign-in of their own/)
+  assert.match((await call('POST', '/experiments', { set: { ...set, model: 'claude' }, start: true })).text, /cannot be asked for the lab on this computer/)
   assert.match((await call('POST', '/command', { do: 'experiment-list' })).text, /routes of their own/)
   assert.deepEqual(JSON.parse((await call('POST', '/experiments', { set })).text).estimate.free, true)
   const id = JSON.parse((await call('POST', '/experiments', { set, start: true })).text).ids[0] as number

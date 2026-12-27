@@ -4,7 +4,8 @@
 //   if (await spend(button, { about: 1.2, go: 'Start training' })) post(...)
 import { get } from './api.js'
 import { draw, html } from './view.js'
-import { canFocus, still, top } from './ui.js'
+import { ask, canFocus, still, top } from './ui.js'
+import { clock } from './time.js'
 
 const SHAPE = 'M20 14h60v8c12 5 16 14 16 26v52c0 14-8 20-20 20H24C12 120 4 114 4 100V48c0-12 4-21 16-26z'
 export const usd = (v) => (v > 0 && v < 0.01 ? 'less than a cent' : `$${v % 1 ? v.toFixed(2) : v}`)
@@ -16,8 +17,20 @@ export async function jar() { const c = await get('/costs'), l = c.lab ?? {}; re
 
 export const jarPic = (left, part = 0, width = 104) => html`<svg aria-hidden="true" width=${width} height=${width * 1.25} viewBox="0 0 100 124"><clipPath id="jrq"><path d=${SHAPE}></path></clipPath><path d=${SHAPE} class="jrg"></path><g clip-path="url(#jrq)"><g class="jrw" style=${`transform:translateY(${y(left)}px)`}><path d="M-10 0q12.500-7 25 0t25 0t25 0t25 0t25 0t25 0t25 0V130H-10z" class="jrh"></path></g>${part ? html`<rect class="jrc" x="0" y=${y(left)} width="100" height=${Math.max(5, 98 * part)}></rect>` : ''}</g><path d=${SHAPE} class="jro"></path><path d="M16 9h68" class="jrl"></path></svg>`
 
-/** Asks before a big thing is started. `about`: dollars; `upTo`: it is the most it can take. True: start it. */
-export async function spend(from, { about, upTo = false, go = 'Start', jar: known } = {}) {
+/** The models that the lab can ask, from the list of all: Claude is there once for each kind of it, when somebody signed in with a plan. */
+export const askable = (models) => models.flatMap((m) => (m.provider === 'claude' ? (m.lab ?? []).map((x) => ({ ...x, provider: 'claude', plan: true, money: null })) : [m]))
+/** Why nothing can start now, by whose money, or which plan, is used up. */
+export const tooLittle = (e) => (e.short === 'plan' ? `The lab has used its part of your Claude plan${e.plan?.until ? `. It can go on ${e.plan.until - Date.now() > 72e6 ? `on ${new Date(e.plan.until).toLocaleDateString('en-GB', { weekday: 'long' })} at` : 'from'} ${clock(e.plan.until)}` : ' for now'}. The rest is kept for your agents. You can take another model.`
+  : e.short === 'lab' ? 'The lab has too little money left for today. More comes at midnight.' : 'This model has too little money left. Raise its limit under Models, or take another one.')
+const part = (v) => `${Math.round(v * 100)}%`
+/** A plan has no price, so it says how much is asked and how much is left. A handful of questions just starts. */
+const mayUse = ({ questions: n, used, stops }, go) => n <= 5 || ask({ title: `This asks Claude about ${n} questions`, yes: go, no: 'Not now',
+  text: `It costs no money, but it uses the same limits of your plan as your agents. ${used ? `At ${clock(used.at)}, ${part(used.five)} of the five hours and ${part(used.week)} of the week were used.` : 'How much is used already shows with the first answer.'} The lab stops when ${part(stops.five)} of the five hours or ${part(stops.week)} of the week are used, so that your agents can still answer you.` })
+
+/** Asks before a big thing is started. `plan`: what the estimate says of the Claude plan, if that is asked. `about`: dollars; `upTo`: it is the most it can take. True: start it. */
+export async function spend(from, { about, upTo = false, go = 'Start', jar: known, plan } = {}) {
+  if (plan && !await mayUse(plan, go)) return false
+  if (plan && !about) return true
   const day = known ?? await jar().catch(() => ({ limit: null, left: null }))
   if (!about || (day.limit !== null && about < day.limit * 0.05) || (day.limit === null && about < 0.25)) { if (about) sip(from, about); return true }
   const k = day.left === null ? null : day.left > 0 ? about / day.left : 2, over = k !== null && k > 1, level = day.limit ? day.left / day.limit : 1

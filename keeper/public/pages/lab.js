@@ -109,6 +109,6 @@ function asking(cx, { tests, models, run }) {
     <div class="lb-f"><div class="tg"><span>In each generation</span>${pick({ value: st.children ?? 5, label: 'In each generation', options: [3, 5, 8].map((n) => ({ value: n, label: `${n} children` })), onchange: (v) => cx.set({ children: Number(v) }) })}</div>
       ${free ? '' : html`<div class="tg"><span>Spend at most</span><span class="jpk" role="group" aria-label="How much it may use">${JARS.map((j) => html`<button type="button" data-jv=${j.v} aria-pressed=${String(j.v === most)} aria-label=${`${j.name}, at most ${usd(j.v)}`} onclick=${() => cx.set({ most: j.v })}>${jarPic(j.v / 11, 0, 26 + j.v)}${j.name}</button>`)}</span><span class="lb-m2" role="status">at most ${usd(most)}</span></div>`}
       <button type="button" class="btn pri lbg" ?disabled=${!ready} onclick=${start}>Start breeding</button></div>
-    <p class="sm">${brain?.provider === 'chatgpt' ? 'It uses your ChatGPT plan. ' : free ? 'It thinks on this computer, so it costs nothing. ' : ''}It stops when one reaches ${WANT} of 100, ${free ? `or after ${FREE} generations` : 'or when the money is used'}. The parents stay as they are.</p>` : '',
+    <p class="sm">${brain?.plan ? 'It uses your Claude plan. ' : brain?.provider === 'chatgpt' ? 'It uses your ChatGPT plan. ' : free ? 'It thinks on this computer, so it costs nothing. ' : ''}It stops when one reaches ${WANT} of 100, ${free ? `or after ${FREE} generations` : 'or when the money is used'}. The parents stay as they are.</p>` : '',
   ]
 }

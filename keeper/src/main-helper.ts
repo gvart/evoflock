@@ -12,6 +12,7 @@ import { systemNow } from './clock.ts'
 import { resolveOwner } from './creature-fs.ts'
 import { ClaudeConnect, ClaudeError, envVar, type LoginProc } from './claude-auth.ts'
 import { BARE, containerHost, type Runner } from './container.ts'
+import { claudeAway } from './claude-lab.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { makeSteward } from './steward.ts'
 import { boardEnv, ensureToken } from './board-tokens.ts'
@@ -250,7 +251,7 @@ if (process.env.BARE_HOST !== 'off' && readMarker(places)) {
 }
 binder.open()
 setInterval(binder.hold, 10_000)
-const steward = makeSteward({ binder, move: { places, begin: moveIn }, roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, connections: CONNECTIONS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow, free: { dir: join(keeperData, 'free-model'), runner } },
+const steward = makeSteward({ binder, move: { places, begin: moveIn }, roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, connections: CONNECTIONS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow, claude: claudeAway({ runtime: RUNTIME, image: IMAGE, memoryLimit, env: runtimeEnv(), prepare: containers.open }), free: { dir: join(keeperData, 'free-model'), runner } },
   // in a container there is no computer to restart. A moment later, so that whoever asked hears of it first
   ...(process.env.BARE_HOST === 'off' ? {} : { reboot: () => { setTimeout(() => { try { sh('systemctl', ['reboot']) } catch (err) { console.error('the restart of this computer failed:', (err as Error).message) } }, 5_000) } }),
   // what the engine of a copy that sleeps takes, with something left for those who are awake; not measured on a Pi

@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { formatOf, isLabLimit, LAB_FILE, save, type ModelEntry } from './models.ts'
 import { CAP, cost, FLOOR, most, usd, type Price } from './money.ts'
+import type { PlanUse } from './claude-lab.ts'
 import { Invalid } from './settings.ts'
 
 /** The money of the lab: what mixing, and later tests, training and experiments, may cost in a day, whatever the model. The
@@ -67,7 +68,8 @@ export type Estimate = {
   /** the model has no price: nothing is counted */ free: boolean
   /** a guess, and what it cannot go over; dollars */ about: number; most: number
   /** a part of the lab's day worth asking about before it starts */ big: boolean
-  /** whether it can start now, and if not, whose money is too little */ fits: boolean; short?: 'lab' | 'model'
+  /** whether it can start now, and if not, whose money is too little */ fits: boolean; short?: 'lab' | 'model' | 'plan'
+  /** it is asked with the Claude plan, which has limits and no price */ plan?: PlanUse
   /** how long it takes, in minutes: `most` with all its rounds, `least` when one is enough. from: how long that model took before, or only a usual time */ time?: { least: number; most: number; from: 'before' | 'usual' }
   lab: LabMoney
 }

@@ -282,6 +282,8 @@ export function containerHost(o: ContainerHostOptions) {
       }
     },
     ops,
+    /** makes the network of containers in which nobody lives, when it is missing */
+    open: (): void => ensureNetwork(OPEN_NET),
     /** the network for a container that does something for it and in which nothing of it runs, made when missing: its own, unless that has no internet */
     network: (id: number): string => { const net = netFor(id); ensureNetwork(net); return net.network },
     service: (id: number, action: 'stop' | 'start') => (action === 'stop' ? stop(id) : start(id)),

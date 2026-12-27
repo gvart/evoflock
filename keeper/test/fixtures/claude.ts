@@ -39,3 +39,11 @@ export function deps(over: Partial<ClaudeDeps> = {}) {
   }
   return d
 }
+
+/** What Claude Code prints for one question: `five` and `week` are the used parts of the plan. */
+export const planSays = (text: string, five: number, week: number, now: number): string => [
+  { type: 'system', subtype: 'init' },
+  { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows: { five_hour: { utilization: five, resetsAt: Math.floor(now / 1000) + 3600 }, seven_day: { utilization: week, resetsAt: Math.floor(now / 1000) + 86_400 } } } },
+  { type: 'result', subtype: 'success', is_error: false, api_error_status: null, result: text },
+].map((l) => JSON.stringify(l)).join('\n')
+export const planRefuses = (status: number, text: string): string => JSON.stringify({ type: 'result', subtype: 'success', is_error: true, api_error_status: status, result: text })

@@ -3,7 +3,7 @@
 import { del, get, of, post, put } from '../lib/api.js'
 import { creature, GONE } from '../lib/creature.js'
 import { house, living } from '../lib/house.js'
-import { spend } from '../lib/jar.js'
+import { askable, spend } from '../lib/jar.js'
 import { band, empty } from '../lib/parts.js'
 import { clock, date } from '../lib/time.js'
 import { dialog, icon, isPhone, pick, say, still } from '../lib/ui.js'
@@ -123,13 +123,13 @@ async function join(cx, side) {
 
 // ---- an AI that reads both and says where they don't agree
 async function help(cx, button) {
-  const models = ((await quiet(get('/models')))?.models ?? []).filter((x) => x.id !== 'claude')
-  if (!models.length) { if (await dialog({ label: 'No AI for this yet', view: (close) => html`<h2 class="dlh">No AI for this yet</h2><p class="dlt">This needs a model with a key, or one that runs on your own computer.</p><div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(false)}>Not now</button><button type="button" class="btn pri" onclick=${() => close(true)}>Add a model</button></div>` })) cx.go('models'); return }
+  const models = askable((await quiet(get('/models')))?.models ?? [])
+  if (!models.length) { if (await dialog({ label: 'No AI for this yet', view: (close) => html`<h2 class="dlh">No AI for this yet</h2><p class="dlt">This needs a model: sign in to Claude with your plan, add one with a key, or use one on your own computer.</p><div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(false)}>Not now</button><button type="button" class="btn pri" onclick=${() => close(true)}>Connect a model</button></div>` })) cx.go('models'); return }
   let model = models[0].id
   if (models.length > 1 && !(await dialog({ label: 'Which one should read them?', safe: false, view: (close, draw) => html`<h2 class="dlh">Which one should read them?</h2>${pick({ value: model, label: 'Model', style: 'width:100%', options: models.map((x) => ({ value: x.id, label: x.name })), onchange: (v) => { model = v; draw() } })}<div class="dlb"><button type="button" class="btn" onclick=${() => close(false)}>Not now</button><button type="button" class="btn pri" onclick=${() => close(true)}>Go on</button></div>` }))) return
   try {
     const { estimate } = await post(`/mix/${cx.state.id}/help`, { model })
-    if (!(await spend(button, { about: estimate.free ? 0 : estimate.about, go: 'Ask it' }))) return
+    if (!(await spend(button, { about: estimate.free ? 0 : estimate.about, plan: estimate.plan, go: 'Ask it' }))) return
     cx.data.mix = (await post(`/mix/${cx.state.id}/help`, { model, start: true })).mix
     cx.draw(); watch(cx)
   } catch (err) { if (err.status !== 401) say(err.message, { bad: true }) }
