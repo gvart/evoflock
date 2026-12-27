@@ -6,7 +6,6 @@
 // has a way back to it over its title. On a phone there is no column: the list is on More (`house`). A page of one agent has
 // no column either: its four stand as small tabs under the title.
 import { house } from '../lib/house.js'
-import { views } from '../lib/parts.js'
 import { icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
@@ -21,7 +20,6 @@ const SIX = [
 ]
 /** The pages behind one of the six. */
 const UNDER = { backup: 'computers', costs: 'safety', features: 'app', phone: 'app', account: 'app' }
-const OWN = [['model', 'Model'], ['limits', 'Its day'], ['steady', 'How steady'], ['controls', 'Pause or end']]
 
 /** Something about the computers that needs a look, or nothing. */
 export function trouble() {
@@ -41,10 +39,10 @@ export const leads = (cx, to, name, line, word = 'Open') => html`<div class="asr
 
 /** What stands around a page that is on its way, or that didn't come: the list stays in its place. */
 export const around = (cx, body) => html`<div class=${`stf${cx.route.creature ? ' one' : ''}`}>${isPhone() || cx.route.creature ? '' : list(cx)}<div class="stm" key="page">${body}</div></div>`
-const list = (cx) => html`<div class="stl" key="list" data-still><p class="stt">Settings</p>${settingsList(cx)}</div>`
+const list = (cx) => html`<div class="stl" key="list" data-still><p class="stt">App settings</p>${settingsList(cx)}</div>`
 export function frame(cx, { title, line = '', right = '', body }) {
   const phone = isPhone(), page = cx.route.name, own = !!cx.route.creature, up = UNDER[page]
-  const back = own ? null : up ? [up, SIX.find(([p]) => p === up)[1]] : phone ? ['house', 'More'] : null
+  const back = own ? (page === 'own' ? null : ['own', 'Settings']) : up ? [up, SIX.find(([p]) => p === up)[1]] : phone ? ['house', 'More'] : null
   return html`<div class=${`stf${own ? ' one' : ''}`}>${phone || own ? '' : list(cx)}
-<div class="stm" key="page"><header class="sth">${back ? html`<a class="tx stb" href=${cx.href(back[0])}>${icon('back', 16, 2)}${back[1]}</a>` : ''}<div><h1>${title}</h1>${line ? html`<p class="stw">${line}</p>` : ''}</div>${right ? html`<div class="tg str">${right}</div>` : ''}</header>${own ? views(OWN.map(([p, name]) => ({ name, to: cx.href(p, { c: cx.id }), on: p === page })), 'Its settings', true) : ''}${body}</div></div>`
+<div class="stm" key="page"><header class="sth">${back ? html`<a class="tx stb" href=${cx.href(back[0], own ? { c: cx.id } : {})}>${icon('back', 16, 2)}${back[1]}</a>` : ''}<div><h1>${title}</h1>${line ? html`<p class="stw">${line}</p>` : ''}</div>${right ? html`<div class="tg str">${right}</div>` : ''}</header>${body}</div></div>`
 }

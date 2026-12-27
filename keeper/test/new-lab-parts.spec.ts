@@ -23,7 +23,9 @@ for (const width of [1440, 960, 390, 320]) test(`the lab leads to its six parts,
   await expect(page.locator('#page h1')).toHaveText('The lab: Family')
   const nav = page.getByRole('navigation', { name: 'The lab' })
   await expect(nav.getByRole('link')).toHaveCount(6)
-  await expect(nav.locator('[aria-current]')).toContainText('Family')
+  await expect(nav.locator('[aria-current=page]')).toContainText('Family')
+  // the family belongs to Breed, which is marked with it in a wide window
+  if (width >= 960) await expect(nav.locator('[aria-current=true]')).toContainText('Breed')
   await expect(nav.getByRole('link', { name: /^Train/ })).toContainText('2 to decide')
   await expect(page.getByRole('group', { name: 'The family' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Beside it' })).toBeVisible()

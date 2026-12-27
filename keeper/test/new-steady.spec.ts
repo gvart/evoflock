@@ -20,8 +20,8 @@ test('what of it is fixed is said part by part, with its mark and what stays ope
   await expect(page.locator('.sdr .sds').first()).toHaveText('Moves')
   await page.getByRole('button', { name: 'What does this not promise?' }).click()
   await expect(page.getByText(/A model can answer the same question in other words/)).toBeVisible()
-  // it is in the list of its settings
-  await expect(page.getByRole('link', { name: /^How steady/ })).toHaveAttribute('aria-current', 'page')
+  // it is one of its settings, with a way back to all four
+  await expect(page.locator('#page header').getByRole('link', { name: 'Settings' })).toHaveAttribute('href', /^#\/c\/\d+\/own$/)
   expect(wrong).toEqual([])
 })
 

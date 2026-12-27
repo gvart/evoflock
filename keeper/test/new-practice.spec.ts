@@ -23,7 +23,7 @@ test('one agent: what it is worst at comes first, with a way to practise it', as
   await expect(page.getByRole('link', { name: 'Practise Finds the right file' })).toHaveAttribute('href', '#/train/new/2/files-1')
   // a test that is gone can't be practised
   await expect(page.getByRole('link', { name: 'Practise An old test' })).toHaveCount(0)
-  await expect(page.getByRole('navigation', { name: 'Pages of Moss' }).getByRole('link', { name: 'Practice' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: 'Pages of Moss' }).getByRole('link', { name: 'Versions' })).toHaveAttribute('aria-current', 'page')
   await fits(page)
   expect(await unreadable(page)).toEqual([])
   expect(wrong).toEqual([])

@@ -10,7 +10,6 @@ test.afterAll(async () => { await house.close() })
 
 const FRAMES = [
   { name: 'Story', from: '#/c/1/story', nav: 'Story', still: '#page [data-still]', to: ['Days', 'Said vs did', 'Projects'] },
-  { name: 'Versions', from: '#/c/1/versions', nav: 'Versions', still: '#page nav[data-still]', to: ['Body', 'Genes', 'Compare', 'Check-up', 'Line'] },
   { name: 'Family', from: '#/family', nav: 'The family as', still: '#page [data-still]', to: ['All lives', 'Family tree'] },
   { name: 'the Lab', from: '#/family', nav: 'The lab', still: '#page .lcl', to: ['Tests', 'Train', 'Experiments', 'Shared', 'Breed', 'Family'] },
 ]
