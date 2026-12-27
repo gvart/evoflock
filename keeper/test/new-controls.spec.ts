@@ -64,3 +64,18 @@ test('a life ends only with its name typed, and a second yes', async ({ page }) 
   await expect(page).toHaveURL(/#\/c\/3$/)
   await expect.poll(async () => (await api(page, '/creatures')).creatures.find((c: any) => c.id === 3).alive).toBe(false)
 })
+
+test('a new agent takes over, after a yes that says what changes', async ({ page }) => {
+  const wrong = await enter(house, page, '#/c/1/controls'), part = page.locator('.cth')
+  await part.getByLabel('Its name, if you like').fill('Fern')
+  await part.getByRole('switch', { name: 'Copy its files too' }).click()
+  await part.getByRole('button', { name: 'Hand over' }).click()
+  const box = page.getByRole('dialog')
+  await expect(box).toContainText('It lives in a room of its own, so it may not manage')
+  let sent: unknown = null
+  await page.route('**/api/hand-over', (r) => { sent = r.request().postDataJSON(); return r.fulfill({ json: { ok: true, creatureId: 2 } }) })
+  await box.getByRole('button', { name: 'Hand over' }).click()
+  await expect(page).toHaveURL(/#\/c\/2$/)
+  expect(sent).toEqual({ creature: 1, files: false, name: 'Fern' })
+  expect(wrong).toEqual([])
+})

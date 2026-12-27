@@ -1,10 +1,10 @@
 // Pausing one creature, when its long sleep starts, whether you may talk to it, and the end of its life.
-import { of } from '../lib/api.js'
+import { of, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { house, nameOf, refresh, stateOf } from '../lib/house.js'
 import { empty } from '../lib/parts.js'
 import { clock, morning, when } from '../lib/time.js'
-import { ask, did, pick } from '../lib/ui.js'
+import { ask, did, pick, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
 import { kindOf, slotsOf } from './day-paint.js'
@@ -38,6 +38,20 @@ function longSleep(cx) {
 }
 /** What is left of it. One on another computer can only be looked back at. */
 const KEPT = (c) => (c.host ? 'You can still look back at it. This can’t be undone.' : 'What it knew and its files are kept: under Agents, “Past agents”, you can look back at it or bring it back in a new life.')
+/** A new one takes over: it starts with a clean mind and what this one leaves it. */
+async function handOver(cx, c, files) {
+  const name = nameOf(c), on = house.here?.name ?? 'the computer'
+  if (!await ask({ title: `Hand over from ${name} to a new agent?`, text: `${name} goes on pause and keeps everything. The new one starts with a clean mind.${c.runtime === 'bare' ? ` It lives in a room of its own, so it may not manage ${on} as ${name} may.` : ''} It gets no sign-ins and no permissions from ${name}.`, yes: 'Hand over', no: 'Not now' })) return
+  cx.set({ busy: true })
+  const r = await did(() => post('/hand-over', { creature: c.id, files, ...((cx.state.heir ?? '').trim() ? { name: cx.state.heir.trim() } : {}) }), 'The new one is being born. This takes a few minutes.')
+  cx.set({ busy: false })
+  if (r) { await refresh(); cx.go('home', { c: r.creatureId }) }
+}
+function heir(cx, c) {
+  const st = cx.state, files = st.files ?? true, name = nameOf(c)
+  if (typeof c.id !== 'number' || c.copy || c.onTask || c.mode === 'alone') return ''
+  return html`<section class="bx cth"><h2 class="h2">Hand over to a new agent</h2><p>For a fresh start without telling everything again. The new one gets what you two said, the open goals, projects and whiteboards of ${name}. ${name} goes on pause.</p><label for="heir">Its name, if you like</label><input id="heir" class="fd" autocomplete="off" maxlength="40" value=${st.heir ?? ''} oninput=${(_e, f) => cx.set({ heir: f.value })}><div class="rw"><span>Copy its files too</span>${toggle({ on: files, label: 'Copy its files too', disabled: st.busy, onchange: (v) => cx.set({ files: v }) })}</div><p class="sm">Files that look like passwords or keys stay with ${name}.</p><button type="button" class="btn pri" ?disabled=${st.busy} onclick=${() => handOver(cx, c, files)}>Hand over</button></section>`
+}
 /** Whether it lives here all the time or comes for a task, and the way to the other one. */
 function living(cx, c) {
   if (!c.onTask && !mayCome(c)) return ''
@@ -61,13 +75,13 @@ export default {
   view(cx) {
     const c = cx.creature
     if (!c) return ''
-    const top = { title: 'Pause or end', line: 'Pause it, choose your part in it, or end its life.' }, st = cx.state
+    const top = { title: 'Pause, hand over or end', line: 'Pause it, choose your part in it, hand over to a new agent, or end its life.' }, st = cx.state
     if (!c.alive) return frame(cx, { ...top, body: empty('Its life is over', 'There is nothing left to pause or to change.', html`<a class="btn pri" href=${cx.href('home', { c: c.id })}>Look back at it</a>`) })
     const s = stateOf(c), me = house.now?.creature, left = me?.lifespanDays ? Math.max(0, me.lifespanDays - me.day) : null, word = c.name ?? `life ${c.lifeId}`, alone = c.mode === 'alone'
     const part = (v, label) => html`<button type="button" class="ch" role="radio" aria-checked=${String(alone === v)} aria-pressed=${String(alone === v)} ?disabled=${st.busy} onclick=${() => alone !== v && change(cx, () => of(cx.id).patch('/creature', { mode: v ? 'alone' : 'with' }), v ? 'You only watch now.' : 'You can talk to it now.')}>${label}</button>`
     return frame(cx, { ...top, body: html`<div class="ctl"><div>${pause(cx, c, s)}${living(cx, c)}${c.onTask ? '' : html`
 <section><h2 class="h2" style="margin-bottom:10px">Your part in it</h2><div role="radiogroup" aria-label="Your part in it" class="sg">${part(false, 'You can talk to it')}${part(true, 'You only watch')}</div><p class="sm" style="margin-top:10px">${alone ? 'It lives on its own: it gets no messages and no jobs from you.' : 'Your messages wake it early, within its limits.'}</p></section>${longSleep(cx)}`}</div>
 <div><section class="bx ctp" data-z="23"><div><h2 class="h2">Versions</h2><p>Every night is kept. Go back, lock it, or grow someone new.</p></div><a class="btn" href=${cx.href('versions')}>Open</a></section>
-<section class="bx cte"><h2 class="h2">End this life</h2><p>It ends at once${left ? `, ${left === 1 ? 'a day' : `${left} days`} early` : ''}, without last words. ${KEPT(c)}</p><label for="end">Type ${word} to confirm</label><div class="tg"><input id="end" class="fd" autocomplete="off" spellcheck="false" value=${st.typed ?? ''} oninput=${(_e, f) => cx.set({ typed: f.value })}><button type="button" class="btn red" ?disabled=${(st.typed ?? '').trim() !== word || st.busy} onclick=${() => end(cx, c, word)}>End this life</button></div></section></div></div>` })
+${heir(cx, c)}<section class="bx cte"><h2 class="h2">End this life</h2><p>It ends at once${left ? `, ${left === 1 ? 'a day' : `${left} days`} early` : ''}, without last words. ${KEPT(c)}</p><label for="end">Type ${word} to confirm</label><div class="tg"><input id="end" class="fd" autocomplete="off" spellcheck="false" value=${st.typed ?? ''} oninput=${(_e, f) => cx.set({ typed: f.value })}><button type="button" class="btn red" ?disabled=${(st.typed ?? '').trim() !== word || st.busy} onclick=${() => end(cx, c, word)}>End this life</button></div></section></div></div>` })
   },
 }

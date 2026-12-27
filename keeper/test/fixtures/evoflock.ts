@@ -1,5 +1,5 @@
 // A stand-in for evoflock.com, as far as the app asks it: codes, keys, one agent, uploads. Its own tests are in its repository.
-import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
+import { createHash, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
@@ -10,8 +10,11 @@ type Upload = { genome: any; agent: string | null; story?: any; notes?: string }
 
 export async function evoflock() {
   const file = JSON.stringify(FILE), oslo = JSON.stringify({ ...FILE, name: OSLO.name, needs: OSLO.needs, genes: { ...FILE.genes, beliefs: OSLO.beliefs } }), uploads: Upload[] = [], names: string[] = [], keys = new Map<string, string>(), houses: string[] = [], codes = new Map<string, { code: string; answer: 'yes' | 'no' | null }>()
-  const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }], marlow: 2, asked: [] as string[], /** the ones by Evoflock itself: none, unless a test says so */ official: [] as string[], /** the house was removed on the site */ removed: false, /** a site from before it knew houses */ old: false }
+  const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }], marlow: 2, asked: [] as string[], /** the ones by Evoflock itself: none, unless a test says so */ official: [] as string[], /** the house was removed on the site */ removed: false, /** a site from before it knew houses and tickets */ old: false, /** the tasks it chooses for a benchmark, and how many times it did */ seed: '5eed0001', tries: 0, /** it signs a receipt for each version */ receipts: true, /** what a receipt says that is not so */ lie: {} as Record<string, unknown> }
   let n = 0
+  // as src/receipts.ts of the site signs them
+  const pair = generateKeyPairSync('ed25519'), canon = (v: Record<string, unknown>) => `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${JSON.stringify(v[k])}`).join(',')}}`
+  const receipt = (r: { maker: string; agent: string; version: number; sha256: string; made: number; house: boolean }) => (how.receipts ? { house: r.house, receipt: sign(null, Buffer.from(`evoflock-receipt\n${canon({ ...r, ...how.lie })}`), pair.privateKey).toString('base64url') } : {})
   const s = createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const c of req) chunks.push(c as Buffer)
@@ -37,15 +40,21 @@ export async function evoflock() {
     }
     if (u.pathname === '/api/agents/@bo/oslo') return json(200, { name: OSLO.name, maker: 'bo', official: how.official.includes('oslo'), tagline: 'Finishes what others begin', licence: 'cc0-1.0', rating: null, tags: [], look: null, colour: '#F2A07B', latest: 1, versions: [{ number: 1, made: FILE.made, notes: '', sha256: createHash('sha256').update(oslo).digest('hex'), bytes: oslo.length }] })
     if (u.pathname === '/@bo/oslo/v/1/file') { res.writeHead(200); return res.end(oslo) }
+    if (u.pathname === '/api/agents/@vera-v/old-moss') return json(200, { name: 'Old Moss', maker: 'vera-v', tagline: 'Old', licence: 'cc0-1.0', rating: null, tags: [], look: null, colour: '#F2A07B', latest: 2, versions: [2, 1].map((number) => ({ number, made: FILE.made, notes: '', sha256: createHash('sha256').update(`old moss ${number}`).digest('hex'), bytes: 10, ...receipt({ maker: 'vera-v', agent: 'old-moss', version: number, sha256: createHash('sha256').update(`old moss ${number}`).digest('hex'), made: FILE.made, house: true }) })) })
     if (u.pathname.startsWith('/api/agents/')) {
       if (u.pathname !== '/api/agents/@ada-l/marlow') return json(404, { error: 'There is no such agent.' })
-      return json(200, { name: 'Marlow', maker: 'ada-l', official: how.official.includes('marlow'), tagline: 'Reads maps and finds the short way', licence: 'cc-by-4.0', rating: { stars: 4.5, from: 12 }, tags: ['maps', 'travel'], downloads: 31, story: { about: 'Ask it before you book.\n\nWeak at timetables.', example: { job: 'Three days in Lisbon', answer: 'Day 1: the tram.\nDay 2: the river.', model: 'Qwen3.5 4B' } }, look: { sign: 'explorer', shape: 'calm', second: null, glow: null }, colour: '#7FD0C2', latest: how.marlow, versions: Array.from({ length: how.marlow }, (_, i) => how.marlow - i).map((number) => ({ number, made: FILE.made, notes: number === 2 ? 'Knows the sea too' : '', sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length })) })
+      return json(200, { name: 'Marlow', maker: 'ada-l', official: how.official.includes('marlow'), tagline: 'Reads maps and finds the short way', licence: 'cc-by-4.0', rating: { stars: 4.5, from: 12 }, tags: ['maps', 'travel'], downloads: 31, story: { about: 'Ask it before you book.\n\nWeak at timetables.', example: { job: 'Three days in Lisbon', answer: 'Day 1: the tram.\nDay 2: the river.', model: 'Qwen3.5 4B' } }, look: { sign: 'explorer', shape: 'calm', second: null, glow: null }, colour: '#7FD0C2', latest: how.marlow, versions: Array.from({ length: how.marlow }, (_, i) => how.marlow - i).map((number) => ({ number, made: FILE.made, notes: number === 2 ? 'Knows the sea too' : '', sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length, ...receipt({ maker: 'ada-l', agent: 'marlow', version: number, sha256: createHash('sha256').update(file).digest('hex'), made: FILE.made, house: false }) })) })
     }
     if (/^\/@ada-l\/marlow\/v\/\d\/file$/.test(u.pathname)) { res.writeHead(200); return res.end(how.broken ? file.replace('promise', 'command') : file) }
     const key = req.headers.authorization?.replace('Bearer ', '') ?? ''
     if (!keys.has(key)) return json(401, { error: 'This app is not signed in any more.' })
     if (at === 'GET /api/me') return json(200, { username: 'vera-v', agents: how.shared })
     if (at === 'DELETE /api/apps/token') { keys.delete(key); return json(200, { ok: true }) }
+    // as src/tickets.ts of the site: it chooses the tasks and counts the try
+    if (at === 'POST /api/tickets' && !how.old) {
+      const words = Buffer.from(JSON.stringify({ u: 'vera-v', b: body.bench, s: how.seed, t: Date.now(), n: ++how.tries })).toString('base64url')
+      return json(200, { ticket: `${words}.${sign(null, Buffer.from(`evoflock-ticket\n${words}`), pair.privateKey).toString('base64url')}`, seed: how.broken ? 'nope' : how.seed })
+    }
     if (at === 'POST /api/house' && !how.old) {
       if (how.removed) return json(403, { error: 'This computer was removed from your account. Add it again in your settings on the site.' })
       if (!verify(null, Buffer.from('evoflock-house\nvera-v'), createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: String(body.key) }, format: 'jwk' }), Buffer.from(String(body.sig), 'base64url'))) return json(400, { error: 'This is not the key of the house that asks.' })
@@ -56,7 +65,7 @@ export async function evoflock() {
   })
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${(s.address() as AddressInfo).port}`
-  return { base, uploads, names, keys, houses, how,
+  return { base, uploads, names, keys, houses, how, /** the public key its receipts are signed with */ key: (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x,
     answer(code: string, answer: 'yes' | 'no') { const c = [...codes.values()].find((x) => x.code === code); if (!c) throw new Error('no such code'); c.answer = answer },
     close: async () => { s.closeAllConnections(); await new Promise((r) => s.close(r)) } }
 }

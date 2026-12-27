@@ -121,6 +121,7 @@ export function projectRoutes(c: ProjectContext) {
     },
     /** One that an agent asked to start and to lead, after the person's yes. */
     startFor: (lead: number, p: { name: string; about: string; team: number[]; most: number }): Whole => logged('made', null, () => projects().create({ ...p, lead, namesOk: true })),
+    all: projects,
     waiting: (): Waiting[] => projects().waiting(),
     list: (): ProjectView[] => projects().list(),
     /** The owner's words about a step: to a question, to one that is stuck, or what came of a step of the owner's own. */

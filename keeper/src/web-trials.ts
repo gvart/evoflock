@@ -17,11 +17,13 @@ type Needs = {
   jobs?: { proofs(): Record<number, Proof>; finished(): Again[]; asTest(ids: unknown, name: string): object }
   /** sends a .genome file */
   file(res: ServerResponse, r: Result): void
+  /** asks the site where agents are shared to choose the seed of a benchmark; null when it does not */
+  ticket?: (bench: string) => Promise<{ ticket: string; seed: string } | null>
 }
 const MAX_TEST = 512 * 1024
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 
-export function trialPages({ ask, json, readBody, log, file, jobs }: Needs) {
+export function trialPages({ ask, json, readBody, log, file, jobs, ticket }: Needs) {
   /** What jobs show; the lab goes on without it. */
   const proofs = (): Record<number, Proof> => { try { return jobs?.proofs() ?? {} } catch (err) { console.error('what finished jobs show could not be read:', (err as Error).message); return {} } }
   /** What is asked for at this address; null when there is nothing. */
@@ -29,6 +31,8 @@ export function trialPages({ ask, json, readBody, log, file, jobs }: Needs) {
     const { do: _, id: __, ...said } = b, make = (c: object) => c as TrialCommand
     if (path === '/api/trials') return method === 'GET' ? { do: 'trial-list' } : method === 'POST' ? make({ do: 'trial-start', ...said, ...(b.kind === 'train' || b.kind === 'plan' ? { jobs: proofs() } : {}) }) : null
     if (path === '/api/trials/progress') return method === 'GET' ? { do: 'trial-progress' } : null
+    const by = /^\/api\/trials\/of\/(\d{1,9})$/.exec(path)?.[1]
+    if (by) return method === 'GET' ? { do: 'trial-own', by: Number(by) } : null
     if (path === '/api/trials/tests') return method === 'POST' ? { do: 'trial-test-add', test: jobs && Array.isArray(b.jobs) ? jobs.asTest(b.jobs, typeof b.name === 'string' && b.name.trim() ? b.name : 'Your finished jobs') : b } : null
     if (path === '/api/trials/packs') return method === 'POST' ? { do: 'trial-pack-add', text: b.text } : null
     const pk = /^\/api\/trials\/packs\/([a-z0-9-]{1,40})$/.exec(path)?.[1]
@@ -61,6 +65,8 @@ export function trialPages({ ask, json, readBody, log, file, jobs }: Needs) {
     if (method === 'POST' || method === 'PUT') try { b = obj(await readBody(req, MAX_TEST)) } catch (err) { json(res, 400, { ok: false, error: (err as Error).message }); return true }
     let c: TrialCommand
     try { c = commandOf(method, path, q, b)! } catch (err) { if (!(err instanceof No)) throw err; json(res, err.status, { ok: false, error: err.message }); return true }
+    // a benchmark that really begins, with tasks nobody named: the site chooses them, when somebody is signed in there
+    if (ticket && c.do === 'trial-start' && b.kind === 'bench' && b.start === true && b.seed === undefined && b.ticket === undefined && typeof b.bench === 'string') { const t = await ticket(b.bench); if (t) Object.assign(c, t) }
     const { r, said } = await run(c, method === 'GET')
     if (c.do === 'trial-progress' && r.trial?.progress) { const by = proofs(); for (const p of r.trial.progress) if (by[p.creature]) p.jobs = by[p.creature] }
     if (r.ok && c.do === 'trial-file') file(res, r)

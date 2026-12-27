@@ -1,7 +1,9 @@
 // The first page of one creature: how it is, what it did today, what it works on, what waits for you.
+import { addsLine } from '../lib/adds.js'
 import { of, get } from '../lib/api.js'
 import { creature, sideOf } from '../lib/creature.js'
-import { byId, house, living, livesWords, nameOf, refresh, stateOf, tooHot } from '../lib/house.js'
+import { hiddenBy } from '../lib/features.js'
+import { byId, handedWords, house, living, livesWords, nameOf, refresh, stateOf, tooHot } from '../lib/house.js'
 import { bar, dayLine, deeds, hereNow, sky } from '../lib/parts.js'
 import { ago, clock, date, DAY, long, morning, when } from '../lib/time.js'
 import { dialog, did, icon, isPhone, say } from '../lib/ui.js'
@@ -81,15 +83,23 @@ function alive(cx, me, s, rows) {
   const team = isTeam(), mine = rows.filter((r) => r.items.length)
   const paused = s.is === 'paused', heading = HEAD[s.is] ?? (me.longSleep ? 'is in its long sleep' : 'is resting')
   return html`<div class=${`hcols${team ? ' hteam' : ''}`}>
-<section><h1>${name} ${heading}</h1><p class="hsub">${saying(me, s, n)}<br>${n?.mood ? html`Feeling <em class="sf" style=${`color:${TINT(n.mood.valence)}`}>${n.mood.label}</em>${life ? ' · ' : ''}` : ''}${life ? html`<a href=${cx.href('life')}>${life}</a>` : ''}${model ? html`<br>Thinks with <a href=${cx.href('model')} aria-label=${`Thinks with ${model}, change it`}>${model}</a>` : ''}${livesWords(me) ? html`<br>${livesWords(me)}` : ''}</p>
+<section><h1>${name} ${heading}</h1><p class="hsub">${saying(me, s, n)}<br>${n?.mood ? html`Feeling <em class="sf" style=${`color:${TINT(n.mood.valence)}`}>${n.mood.label}</em>${life ? ' · ' : ''}` : ''}${life ? html`<a href=${cx.href('life')}>${life}</a>` : ''}${model ? html`<br>Thinks with <a href=${cx.href('model')} aria-label=${`Thinks with ${model}, change it`}>${model}</a>` : ''}${handedWords(me) ? html`<br>${handedWords(me)}` : ''}${livesWords(me) ? html`<br>${livesWords(me)}` : ''}</p>
 ${note ? html`<p id="nt" class=${`sf hnote${all ? '' : ' cl'}`}>“${note}”</p>${note.length > 180 ? html`<button type="button" class="tx" aria-expanded=${String(!!all)} aria-controls="nt" onclick=${() => cx.set({ all: !all })}>${all ? 'Show less' : 'Read all'}</button>` : ''}` : ''}
 <div class="tg hbtn">${paused ? html`<button type="button" class="btn pri" onclick=${() => act(cx, me, { do: 'resume' }, `${name} is off pause.`)}>End the pause</button>` : html`<a class="btn pri" href=${cx.href('jobs', { sub: ['new', me.id] })}>Give ${name} a job</a>`}<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: me.id })}>Write to ${name}</button></div>
 ${paused ? '' : html`<div class="tg">${s.is === 'awake' ? '' : html`<button type="button" class="tx" onclick=${() => act(cx, me, { do: 'wake-now' }, `${name} wakes up in a moment.`)}>Wake it now</button>`}<button type="button" class="tx" onclick=${() => pauseIt(cx, me)}>Pause it for a while</button></div>`}</section>
 ${team ? html`${teamPart(cx, mine)}</div><div class="hcols hlow">` : ''}<section><h2 class="lab">What it did today</h2>${done.length ? html`<ol>${done.map((x) => html`<li><a class="hdid" href=${cx.href('wake', { sub: x.wake })}><span class="sm">${x.now ? 'now' : clock(x.at)}</span><b>${x.kind}</b><span class="el">${x.text}</span></a></li>`)}</ol>` : html`<p class="hno">Nothing yet. ${n?.nextWakeAt ? `It wakes at ${clock(n.nextWakeAt)}.` : ''}</p>`}</section>
 <section><h2 class="lab">Working on</h2>${goal ? html`<a class="hgoal" href=${cx.href('story')}><p class="sf">${goal.text}</p>${goal.progress?.total ? bar(goal.progress.done / goal.progress.total) : ''}<p>${next ? `Next: ${next.text}` : ''}</p>${goal.progress?.total ? html`<p class="sm">${goal.progress.done} of ${goal.progress.total} steps done</p>` : ''}</a>` : html`<p class="hno">Nothing right now.</p>`}
-${ready.length ? html`<h2 class="lab">Ready for you</h2>${ready.map((j) => html`<a class="ntc info" href=${cx.href('jobs', { sub: j.id })}>${icon('jobs', 18)}<span>${j.result?.title ?? j.text}</span></a>`)}` : ''}</section>
+${ready.length ? html`<h2 class="lab">Ready for you</h2>${ready.map((j) => html`<a class="ntc info" href=${cx.href('jobs', { sub: j.id })}>${icon('jobs', 18)}<span>${j.result?.title ?? j.text}</span></a>`)}` : ''}${graded(cx)}</section>
 <section><h2 class="lab">Its whiteboard</h2>${n?.canvas ? html`<a class="pic hpic" href=${cx.href('whiteboards', { sub: ['own', me.id] })} aria-label="Open its whiteboard"><img alt="The page it made last" src=${of(me.id).url(`/canvas/picture?version=${n.canvas.id}`)}></a><p class="sm">Changed at ${when(n.canvas.at)}</p>` : html`<p class="hno"><a href=${cx.href('whiteboards', { sub: ['own', me.id] })}>Open its whiteboard</a>, where it keeps what it works out and the apps it makes.</p>`}
 ${!team && mine.length ? html`<h2 class="lab">Needs you</h2>${needsList(cx, mine, { most: 3, name: mine.some((r) => String(r.id) !== String(me.id)) })}` : ''}</section></div>`
+}
+/** How it did in the lab: what it adds to its model, and the tests it took. Nothing before the first. */
+function graded(cx) {
+  const l = cx.data?.lab, bench = (l?.benched ?? []).filter((b) => b.method === 2), rows = [
+    ...bench.map((b) => ['benchmarks', b.name, `${addsLine(b.adds === undefined ? null : b)}, with ${b.on?.id ?? b.model}`, b.at]),
+    ...(l?.tested ?? []).map((t) => ['tests', t.name, `${t.now.right} of ${t.now.of} right${t.before && t.change && t.change.word !== 'about the same' ? `, ${t.change.word} than ${t.before.right} before` : ''}`, t.now.at])].sort((a, b) => b[3] - a[3]).slice(0, 4)
+  if (!l || !(rows.length || l.now || l.waits.length)) return ''
+  return html`<h2 class="lab">How it does in tests</h2>${l.now ? html`<p class="hno">In the lab now: ${l.now.title}${l.now.total ? `, ${l.now.done} of ${l.now.total}` : ''}</p>` : ''}${l.waits.map((w) => html`<a class="ntc info" href=${cx.href('train')}>${icon('lab', 18)}<span>What it learned in practice waits for your yes</span></a>`)}${rows.map(([to, name, says, at]) => html`<a class="hgr" href=${cx.href(to)}><b>${name}</b><span>${says}</span><span class="sm">${date(at)}</span></a>`)}`
 }
 function forTasks(cx, me, s, rows, isBad) {
   const mine = rows.filter((r) => String(r.id) === String(me.id)).map((r) => ({ ...r, items: r.items.filter((it) => !isBad(it)) })).filter((r) => r.items.length)
@@ -105,8 +115,8 @@ export default {
   css: true, every: 15_000,
   async load(cx) {
     const c = of(cx.id), dead = cx.creature && !cx.creature.alive
-    const [today, settings, jobs, lives, grown, team, mind] = await Promise.all([dead ? null : quiet(c.get('/today', cx.signal)), dead ? null : quiet(c.get('/settings', cx.signal)), quiet(get('/jobs', cx.signal)), dead ? quiet(c.get('/lives', cx.signal)) : null, dead ? null : quiet(c.get('/evolution', cx.signal)), isTeam() ? loadTeam(cx) : null, dead ? null : quiet(c.get('/creature/model', cx.signal))])
-    return { today, settings, jobs, lives, grown, team, mind }
+    const [today, settings, jobs, lives, grown, team, mind, lab] = await Promise.all([dead ? null : quiet(c.get('/today', cx.signal)), dead ? null : quiet(c.get('/settings', cx.signal)), quiet(get('/jobs', cx.signal)), dead ? quiet(c.get('/lives', cx.signal)) : null, dead ? null : quiet(c.get('/evolution', cx.signal)), isTeam() ? loadTeam(cx) : null, dead ? null : quiet(c.get('/creature/model', cx.signal)), dead || typeof cx.creature?.id !== 'number' || hiddenBy('tests') ? null : quiet(get(`/trials/of/${cx.creature.id}`, cx.signal))])
+    return { today, settings, jobs, lives, grown, team, mind, lab: lab?.own }
   },
   view(cx) {
     const me = cx.creature

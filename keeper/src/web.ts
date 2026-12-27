@@ -30,6 +30,7 @@ import { holdsOf, reachOf } from './reach.ts'
 import { searchRoutes, type Memory } from './web-search.ts'
 import { projectRoutes, type TeamProjects } from './web-projects.ts'
 import { whiteboardRoutes, type WhiteboardRoutes } from './web-whiteboards.ts'
+import { handOverRoute } from './hand-over.ts'
 import { hasTopics, scanOf, USED_AT, goesAt } from './scan.ts'
 import type { Feelings, Felt } from './ties.ts'
 import { peopleOf, talkIn } from './chat-serve.ts'
@@ -122,7 +123,7 @@ export type WebOptions = {
   /** For tests: another address in the place of Telegram's, and how often it looks for something to tell. */
   telegram?: { api?: string; every?: number }
   /** For tests: another address in the place of evoflock.com, and how often it is asked whether somebody said yes. */
-  evoflock?: { base?: string; every?: number }
+  evoflock?: { base?: string; every?: number; keys?: string[] }
   /** The folder whose new and changed files can start a job (WATCH_DIR); for tests also how often it is looked at. */
   outside?: { watch?: string; every?: number; askEvery?: number }
   /** The zone habits count days in; the Pi's system zone by default. */
@@ -168,6 +169,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   jobs?: JobRoutes
   /** the surfaces creatures and the owner work on together */
   whiteboards?: WhiteboardRoutes
+  /** one agent hands over to a new one */
+  handOver?: ReturnType<typeof handOverRoute>
   /** finds something in the whole house */
   search?: ReturnType<typeof searchRoutes>
   /** what gives jobs by itself */
@@ -176,6 +179,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   phone?: ReturnType<typeof telegramRoutes>
   /** the owner's account on evoflock.com, and agents from and for there */
   hub?: ReturnType<typeof evoflockRoutes>
+  /** the site where agents are shared chooses the tasks of a benchmark, when the owner is signed in there */
+  ticket?: (bench: string) => Promise<{ ticket: string; seed: string } | null>
   /** what needs the person, over every creature, and doing something with many of them at once */
   house?: { needs(q?: URLSearchParams): Promise<Needs>; /** where an answer goes that is not for this page's own machine or helper */ answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'keeps' | 'talk' | 'now'>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
   /** which creature this site is, when it is one of many */
@@ -1322,7 +1327,7 @@ function makeSite(o: SiteOptions) {
     try { if (creature === undefined) o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }); else o.noteTo?.(creature, payload) } catch { /* it ran */ }
   } }) : undefined
   const accessRoutes = o.house ? accessPages({ ask, json, readBody, house: o.house.roles, settle: () => roleRoutes?.settle() ?? Promise.resolve(), log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } }) : undefined
-  const trialRoutes = trialPages({ ask, json, readBody, file: sendGenome, ...(o.jobs ? { jobs: o.jobs } : {}), log: (payload, creature) => {
+  const trialRoutes = trialPages({ ask, json, readBody, file: sendGenome, ...(o.ticket ? { ticket: o.ticket } : {}), ...(o.jobs ? { jobs: o.jobs } : {}), log: (payload, creature) => {
     try { if (creature !== undefined && o.noteTo) o.noteTo(creature, payload); else o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ }
   } })
   const doorRoute = doorPages({ ask, json })
@@ -1982,6 +1987,7 @@ function makeSite(o: SiteOptions) {
     if (o.chat && await o.chat.route(req, res, path, url.searchParams)) return
     if (o.work && await o.work.route(req, res, path)) return
     if (o.whiteboards && await o.whiteboards.route(req, res, path, url.searchParams)) return
+    if (o.handOver && await o.handOver(req, res, path)) return
     if (o.jobs && await o.jobs.route(req, res, path, url.searchParams)) return
     if (o.search && await o.search(req, res, path, url.searchParams)) return
     if (o.starts && await o.starts.route(req, res, path)) return
@@ -2636,6 +2642,8 @@ function makeSite(o: SiteOptions) {
   /** What is still on its mind and may have these words, the strongest first; null when it can't be read. */
   const memoriesLike = (like: string[], most: number): Memory[] | null => brain((db) => db.prepare(`SELECT id, kind, substr(text, 1, ${TEXT_CAP}) AS text, created_at AS at FROM nodes WHERE archived = 0 ${like.map(() => 'AND text LIKE ?').join(' ')} ORDER BY strength DESC, id DESC LIMIT ?`).all(...like, most) as Memory[])
   /** What it works on now, in its own words. */
+  /** Its goals that are not reached, each with what is left to do; null when its brain can't be read. */
+  const openGoals = () => brain((db) => goalsWithSteps(db, 200).filter((g) => g.status === 'active').map((g) => ({ text: g.text, steps: g.steps.filter((s) => s.status === 'pending').map((s) => s.text) })))
   const goalsNow = (): string[] => brain((db) => (db.prepare(`SELECT substr(text, 1, ${VOICE_CAP}) AS text FROM goals WHERE status = 'active' ORDER BY COALESCE(updated_at, created_at) DESC LIMIT ?`).all(TODAY_PROJECTS) as { text: string }[]).map((r) => r.text)) ?? []
   /** What changed on its mind in wakes in which it read on the boards; `since`: when this life began. The log is read once. */
   const boardReads = { since: -1, to: 0, at: 0, seq: -1, reads: new Map() as BoardReads, came: [] as Came[] }
@@ -2671,7 +2679,7 @@ function makeSite(o: SiteOptions) {
     if (!o.backupDir || !life) return null
     return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0), readRules(o.globalData ?? o.keeperData!).who)
   }
-  return { route, warm, canvasNow, note, needs, answerBody, doer, listing, short, works, wildness, feelings, body, streams, authed, talkUnread, markTalk, unanswered, putAside, lastQuestion, talkRows, knows, memoriesLike, goalsNow, cameOfBoards, day, didBetween, send: o.send, canvasFile, homeFile }
+  return { route, warm, canvasNow, note, needs, answerBody, doer, listing, short, works, wildness, feelings, body, streams, authed, talkUnread, markTalk, unanswered, putAside, lastQuestion, talkRows, knows, memoriesLike, goalsNow, openGoals, cameOfBoards, day, didBetween, send: o.send, canvasFile, homeFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -2698,11 +2706,22 @@ export function startWeb(o: WebOptions): Promise<Web> {
     return s
   }
   const fed = o.federation
-  const all = () => [...list().flatMap((c) => {
+  /** Who took over from whom, by the number of each: only those who live now. */
+  const handed = (): Map<number, { from?: number; to?: number; trouble?: string }> => {
+    const by = new Map<number, { from?: number; to?: number; trouble?: string }>(), lives = (l: { creature: number; life: number }) => people.life(l.creature)?.id === l.life
+    // nobody has a project or a handover before the file is there
+    if (!work || !existsSync(join(dirname(o.boardDb!), 'projects.db'))) return by
+    for (const h of work.all().handOvers()) if (h.doneAt !== null) {
+      if (lives(h.heir)) by.set(h.heir.creature, { ...by.get(h.heir.creature), from: h.of.creature, ...(h.trouble ? { trouble: h.trouble } : {}) })
+      if (lives(h.of)) by.set(h.of.creature, { ...by.get(h.of.creature), to: h.heir.creature })
+    }
+    return by
+  }
+  const all = () => { const by = handed(); return [...list().flatMap((c) => {
     const s = siteOf(c.id)
     if (!s) return []
-    try { return [{ id: c.id, runtime: c.runtime, ...s.listing(), ...(fed ? { host: null } : {}) }] } catch (err) { console.error('web: creature', c.id, err); return [] }
-  }), ...(fed?.fed.creatures() ?? [])]
+    try { return [{ id: c.id, runtime: c.runtime, ...s.listing(), ...(by.has(c.id) ? { handed: by.get(c.id) } : {}), ...(fed ? { host: null } : {}) }] } catch (err) { console.error('web: creature', c.id, err); return [] }
+  }), ...(fed?.fed.creatures() ?? [])] }
   const society = () => {
     const creatures = list().flatMap((c) => {
       const s = siteOf(c.id)
@@ -2990,7 +3009,12 @@ export function startWeb(o: WebOptions): Promise<Web> {
     said: (words, most) => chat.chat().find(words, { limit: most }), files: (like, most) => chat.chat().findFiles(like, most).map((x) => ({ ...x, creature: x.creature === null ? null : chat.key(x.creature) })), key: chat.key,
     posts: boards.find, whiteboards: whiteboards.find, now: o.clock ?? systemNow, json: say,
   }) : undefined
-  const root = makeSite({ ...rest, ...(evoflock ? { hub: evoflockRoutes({ site: evoflock, ask: async (c) => { try { return await o.send(c) } catch (err) { return { ok: false, status: 502, error: err instanceof Error ? err.message : String(err) } } }, json: say, readBody, log: ownerLog }) } : {}), nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, worksAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf, whiteboards: () => whiteboards?.open() ?? [] } }, chat, work, jobs, whiteboards, ...(search ? { search } : {}), ...(starts ? { starts: startRoutes({ starts, json: say, readBody }) } : {}), ...(telegram ? { phone: telegramRoutes({ telegram, json: say, readBody }) } : {}) })
+  const handOver = chat && work && whiteboards ? handOverRoute({
+    send: (c, creature) => o.send(creature === undefined ? c : { ...c, creature } as AnyCommand).catch((err): Result => ({ ok: false, error: (err as Error).message })),
+    people, chat: () => { chat.fresh(); return chat.chat() }, projects: work.all, whiteboards: whiteboards.all, json: say, readBody, log: ownerLog,
+    goals: (id) => siteOf(id)?.openGoals() ?? null,
+  }) : undefined
+  const root = makeSite({ ...rest, ...(handOver ? { handOver } : {}), ...(evoflock ? { ticket: (bench: string) => evoflock.ticket(bench), hub: evoflockRoutes({ site: evoflock, ask: async (c) => { try { return await o.send(c) } catch (err) { return { ok: false, status: 502, error: err instanceof Error ? err.message : String(err) } } }, json: say, readBody, log: ownerLog }) } : {}), nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, worksAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf, whiteboards: () => whiteboards?.open() ?? [] } }, chat, work, jobs, whiteboards, ...(search ? { search } : {}), ...(starts ? { starts: startRoutes({ starts, json: say, readBody }) } : {}), ...(telegram ? { phone: telegramRoutes({ telegram, json: say, readBody }) } : {}) })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {

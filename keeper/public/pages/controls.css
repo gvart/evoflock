@@ -5,3 +5,5 @@
 .ctu { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-top: -16px } .ctu .sm { flex: 1 1 200px }
 .ctl .sg .ch { min-height: 44px } .m .ctl .sg { flex-wrap: wrap } .ctl .rw { --c: minmax(0, 1fr) auto; --mc: minmax(0, 1fr) auto; --h: 58px } .ctl .rw > span:first-child { color: var(--t2) }
 .cte { background: var(--danger-bg) } .cte p, .cte label { color: var(--danger-t) } .cte p { margin: var(--sp-1) 0 var(--sp-3) } .cte label { display: block; margin-bottom: var(--sp-1); font-size: 15px } .cte .fd { flex: 1 1 150px; min-width: 0; background: var(--danger-field); border-color: var(--danger-line) }
+.cth p { color: var(--t2); margin: var(--sp-1) 0 var(--sp-3) } .cth label { display: block; margin-bottom: var(--sp-1); font-size: 15px } .cth .fd { width: 100% } .cth .btn { margin-top: var(--sp-1) }
+.cth .rw { border-top: 0 }

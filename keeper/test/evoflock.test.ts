@@ -1,6 +1,7 @@
 // An account on evoflock.com, and agents from and for there: over the real addresses of the pages, with a stand-in for the site.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { refFrom, SITE } from '../src/evoflock.ts'
@@ -110,6 +111,11 @@ test('sharing: the file goes to the site as it is, and the answer is the page to
   assert.equal(r.status, 200, r.error); assert.equal(r.review, `${hub.base}/new/draft1`)
   assert.deepEqual(hub.uploads[0], { genome: g, agent: null })
   assert.equal((await api('POST', '/evoflock/share?agent=old-moss', g)).review, `${hub.base}/new/draft2`)
+  // as the next version of an agent there, it names the file of the one before it, and is signed again with that
+  const next = hub.uploads[1]!.genome
+  assert.equal(next.prev, createHash('sha256').update('old moss 2').digest('hex')); assert.notEqual(next.signed.sig, g.signed.sig); assert.equal(next.signed.key, g.signed.key)
+  assert.deepEqual({ ...next, prev: undefined, signed: undefined }, { ...g, prev: undefined, signed: undefined })
+  assert.equal((await api('POST', '/genomes', next)).status, 200, 'and it is still a file that can be read')
   assert.equal(hub.uploads[1]!.agent, 'old-moss')
   const m = await (await fetch(`${house.base}/api/c/1/genome?name=Alba&with=nature,memories`, { headers: { cookie } })).json()
   assert.match((await api('POST', '/evoflock/share', m)).error, /never shared/)

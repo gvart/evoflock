@@ -24,16 +24,15 @@ test('one grid: a square is pressed and set, one thing is set apart, and followi
   await expect(panel.getByText('Set for Alba alone.')).toBeVisible()
   await expect(panel.getByLabel('This square as rules')).toContainText('"connection:act"')
 
-  // Everyone: one board is set apart, found by its name
+  // Everyone: one board is set apart. So few are listed, and nobody has to search for them
   await grid.getByRole('button', { name: /^Everyone, Boards/ }).click()
   const boards = page.getByRole('region', { name: 'Everyone, Boards' })
   const all = (await api(page, '/access/grid')).things.boards as { id: string; name: string }[]
   expect(all.length).toBeGreaterThan(0)
-  await expect(boards.getByText(`Nothing is set apart: all ${all.length} boards follow the rule above.`)).toBeVisible()
-  await boards.getByRole('searchbox').fill(all[0]!.name.slice(0, 4))
+  await expect(boards.getByRole('searchbox')).toHaveCount(0)
   await boards.getByRole('button', { name: `${all[0]!.name}: Never` }).click()
   await expect(grid.getByRole('button', { name: 'Everyone, Boards: Yes, 1 set apart' })).toBeVisible()
-  await expect(boards.getByRole('button', { name: 'Set apart · 1' })).toBeVisible()
+  await expect(boards.getByRole('button', { name: `${all[0]!.name}: Never` })).toHaveAttribute('aria-pressed', 'true')
   const kept = await api(page, '/access/grid')
   expect(kept.rows.find((r: { to: { group?: string } }) => r.to.group === 'everyone').cells.boards).toMatchObject({ own: true, all: 'yes', items: { [all[0]!.id]: 'no' } })
   expect(kept.rows.find((r: { creature?: { id: number } }) => r.creature?.id === 1).cells.connections).toMatchObject({ own: true, from: 'own', all: 'ask' })
@@ -44,6 +43,17 @@ test('one grid: a square is pressed and set, one thing is set apart, and followi
   await expect(grid.getByRole('button', { name: 'Alba, Connections: Yes, follows Everyone' })).toBeVisible()
   await sound(page)
   expect(wrong).toEqual([])
+})
+
+test('with many boards only those set apart are listed, and one is found by its name', async ({ page }) => {
+  await page.route('**/api/access/grid', async (r) => { const j = await (await r.fetch()).json(); j.things.boards = Array.from({ length: 9 }, (_, i) => ({ id: `board:${i + 1}`, name: `Board ${i + 1}` })); await r.fulfill({ json: j }) })
+  await enter(house, page, '#/access')
+  await page.getByRole('button', { name: /^Everyone, Boards/ }).click()
+  const boards = page.getByRole('region', { name: 'Everyone, Boards' })
+  await expect(boards.getByText('Nothing is set apart: all 9 boards follow the rule above.')).toBeVisible()
+  await boards.getByRole('searchbox').fill('board 7')
+  await expect(boards.getByRole('button', { name: 'Board 7: Never' })).toBeVisible()
+  await expect(boards.getByRole('button', { name: 'Board 8: Never' })).toHaveCount(0)
 })
 
 test('who manages the others is one press, and has the role at once', async ({ page }) => {
@@ -114,7 +124,6 @@ test('an agent may choose its own model once it is allowed to, and one model is 
   await panel.getByRole('group', { name: 'For every model' }).getByRole('button', { name: 'Yes' }).click()
   await expect(grid.getByRole('button', { name: 'Alba, Its own model: Yes' })).toBeVisible()
   await expect(panel.getByText('it goes back to the last one that did')).toBeVisible()
-  await panel.getByRole('searchbox').fill('opus')
   await panel.getByRole('button', { name: 'Claude Opus: Never' }).click()
   await expect(grid.getByRole('button', { name: 'Alba, Its own model: Yes, 1 set apart' })).toBeVisible()
   expect((await api(page, '/access/check', { creature: 1, act: 'self:model', thing: 'model:opus' })).decision.effect).toBe('deny')

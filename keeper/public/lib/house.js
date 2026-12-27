@@ -55,6 +55,12 @@ export function livesWords(c) {
   if (c.runtime !== 'bare') return `It lives in a room of its own on ${on}, and can’t manage that computer.`
   return `It lives on ${on} itself${c.manages === true ? ' and may manage it' : c.manages === false ? ', but may not manage it' : ''}.`
 }
+/** Who it took over from, or who took over from it, in a sentence. */
+export function handedWords(c) {
+  const h = c?.handed, name = (id) => { const x = byId(id); return x?.alive ? nameOf(x) : 'one whose life is over' }
+  if (!h) return ''
+  return [h.from !== undefined ? `It took over from ${name(h.from)}${h.trouble ? `, but ${h.trouble} did not come along` : ''}.` : '', h.to !== undefined ? `It handed over to ${name(h.to)}.` : ''].filter(Boolean).join(' ')
+}
 /** The computers that are too hot now: {name, warmth}. */
 export const tooHot = () => [house.here && { ...house.here, name: house.here.name ?? 'This computer' }, ...house.hosts.filter((h) => h.status === 'online').map((h) => ({ ...h.machine, name: h.name }))].filter((m) => m?.feels === 'hot')
 /** One that comes for a task is here only for that; before that it gets ready once. */

@@ -32,7 +32,7 @@ export default {
 ${part(cx, 'model', 'Model', 'Change', html`<p class="owb">${with_ || 'Not known just now'}</p>${plan ? html`<dl class="owd"><div><dt>Everyday wakes</dt><dd>${PLANS[plan.routine] ?? plan.routine}</dd></div><div><dt>Long sleep</dt><dd>${PLANS[plan.deep] ?? plan.deep}</dd></div></dl>` : html`<p class="sm">What ${who} thinks with. All memories stay when it changes.</p>`}`)}
 ${part(cx, 'limits', 'Its day', 'Change', c.onTask ? html`<p class="owb">Comes for a task</p><p class="sm">It has no day of its own. How much it may use counts all the same.</p>` : settings?.onCall ? html`<p class="owb">On call</p><p class="sm">It sleeps until somebody writes to it.</p>` : slots ? html`<p class="owb">${dayWords(slots)}</p>${dayStrip(slots)}<p class="sm owk" aria-hidden="true"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></p>` : html`<p class="sm">When it sleeps and works, and how much it may use.</p>`)}
 ${part(cx, 'steady', 'How steady', 'Open', steady?.parts ? html`<p class="owb">${steady.fixed} of ${steady.parts.length} stay the same</p><p class="sm">What decides how ${who} acts, and what of that is fixed.</p>` : html`<p class="sm">Once ${who} has woken, this says what of it is fixed.</p>`)}
-${part(cx, 'controls', 'Pause or end', 'Open', html`<p class="owb">${st.is === 'paused' ? 'On pause' : 'Not paused'}</p><p class="sm">A pause keeps everything. An end can’t be undone.</p>`)}
+${part(cx, 'controls', 'Pause, hand over or end', 'Open', html`<p class="owb">${st.is === 'paused' ? 'On pause' : 'Not paused'}</p><p class="sm">A new agent can take over from it. An end can’t be undone.</p>`)}
 </div>` })
   },
 }

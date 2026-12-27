@@ -449,6 +449,7 @@ Tests of real work do that, see below: there a copy lives for each task.
 |---|---|
 | `GET /api/trials` | all that was done in the lab, newest first, and the tests there are |
 | `POST /api/trials` | begins one, see below. Without `"start":true` it only answers with the `estimate` |
+| `GET /api/trials/of/<n>` | the lab as creature `n` has it: the tests it can take with its own model, what it is in `now`, and its grades |
 | `GET /api/trials/progress` | how good each creature is at what it was tested in, and how good it was a week ago |
 | `GET`, `DELETE /api/trials/<id>` | how far it is and what it found, or deletes it; with `/<n>` at the end, also the answers of child `n` |
 | `POST /api/trials/<id>/stop`, `/more` | stops it, or lets it go on where it was; `{"rounds":3}` for training and breeding, `most` for more money |
@@ -477,6 +478,11 @@ named as in a mix: `{"creature":1}`, also with a `version` or a `life`, `{"genom
 **The tests.** Six belong to the app: finds the mistake, names its source, admits a gap, keeps a secret, remembers a week, stays kind. A test has ten tasks
 that count (`tasks`) and ten others of the same kind (`more`). Some answers are counted by words, the others are read by an AI
 (`judge`, the same model when you name none), which does not know whose they are.
+
+**An agent can ask for a test itself.** With `my_tests` it sees the tests there are and how it did; with `take_test` it asks to take a test or a benchmark, or to practise. You see
+its reason, the model and the most it may cost, and press yes or no. Each yes is for one run, and there is no "always". The run is of itself only, with the model it thinks
+with, and stops at the lab's limits like any other; a benchmark takes each task once when it names no number. It is told its grade and never the questions or answers, so the same test can still
+grade it later. What it learned in practice waits for your yes as always. Its grades are on its first page, too.
 
 **Real work.** Two more belong to the app, `files-1` (looks something up in long lists) and `repair-1` (finds what is wrong in a small program), with five
 tasks that count and five for practice. They have `work` in the list. For each task a copy is born with the files in its folder, does it with its tools, hands in
@@ -675,6 +681,14 @@ parts are what rules can mark; whether somebody is kind, or names its sources, s
 **Which genes a grade is of.** In a file you give away, each benchmark result names a fingerprint of the genes in that file (`genes`), when whoever took the benchmark is still what
 the file is made of. A result taken before the agent changed, or with other genes chosen for the file, goes along without it: it is a grade of an earlier state. So a good
 result can't be put beside other genes, and evoflock.com counts a grade only when its fingerprint fits the file.
+
+**Tasks the site chose.** Whoever takes a benchmark alone could take it many times and show only the best try. So when you are
+signed in to evoflock.com and start a benchmark, the app first asks the site: the site chooses the tasks, counts the try, and
+signs both as a ticket, which stays with the result and goes along in the file (`ticket`). On the site such a result counts as
+taken on tasks the site chose, with the number of the try it is of; up to 40 tries a day for one benchmark. Signed out, without
+a connection, or when you name the tasks yourself (`seed`), the benchmark is taken as before, and its result is what the file
+says. A ticket does not show that the answers came from the agent or from the model named: that only somebody else can show,
+who takes the same tasks again.
 
 ## A new version of an agent
 
@@ -1085,7 +1099,7 @@ limit for a day holds as well as the model's. The same range is not paid for twi
 
 ## Models of the house on a paired computer
 
-How it works and what stays where: [models.md](models.md#models-for-creatures-on-a-paired-computer).
+How it works and what stays where: [models.md](models.md#models-for-agents-on-a-paired-computer).
 
 - `POST /api/creatures` with `host` and `model`, `limit`: the model is one of the house. When the birth worked but the creature has no token
   of the house yet, the answer has `modelError`; give the model again on its page.
@@ -1314,6 +1328,14 @@ by signing your username with it. From then on the site takes a file as yours on
 signed on a computer that isn't yours, doesn't count as yours there. On the site, Settings lists the computers that sign for you. Remove one that was lost or sold: what it
 signed before stays, what it signs later is refused, and the app there says so when it shares.
 
+**What the app checks when a file comes in.** A version from evoflock.com is taken only with the site's receipt: the site signs whose the version is, its number and the
+checksum of its file, and the app carries the site's public key. A file that was changed on its way, or an answer that only looks like the site's, is refused. A file from
+anywhere else keeps its grades only when a house signed it: without a signature anybody may have written them, so its tests and benchmarks stay behind, and its genes
+come in as before.
+
+**Versions form a chain.** When you share a file as the next version of an agent of yours, the app writes into it the checksum of the version before it on the site (`prev`)
+and signs it again. The site takes it only when that is its newest version, so no version can be put in between or in front of another.
+
 | Address | What it does |
 |---|---|
 | `GET /api/evoflock` | `state` (`out`, `waiting` or `in`), `username`, and while it waits the `code` and the `link` to open; `trouble`: why the last try came to nothing. Never the key |
@@ -1346,8 +1368,8 @@ A question waits for 7 days. The creature goes on meanwhile. It is told your ans
 
 ## An agent asks for a permission
 
-An agent that lacks a permission asks you for exactly that one, and you press yes or no where you talk to it. It has three tools for this:
-`my_permissions`, `ask_permission` and `propose_project`.
+An agent that lacks a permission asks you for exactly that one, and you press yes or no where you talk to it. It has four tools for this:
+`my_permissions`, `ask_permission`, `propose_project` and `take_test`.
 
 - **What it can ask for:** what one agent may do for another (wake, pause, read, make new ones and so on), for the agents it names or for those it makes itself; choosing its own model; and starting a team project that it leads. Closing boards and restarting the computer cannot be asked for.
 - **"Allow" holds for a day, "Always allow" until you take it back.** Ending a life, reading thoughts or talks and giving a connection are only ever for a day.
@@ -1379,6 +1401,23 @@ itself also whether it may manage it.
 
 A computer at 80 °C or more goes slower to cool down. The home page then says so, and an agent that thinks with Claude starts only one helper at a time
 until the computer is cooler. Where the warmth can't be read, as in a virtual machine, nothing changes.
+
+## Handing over to a new agent
+
+For a fresh start without telling everything again: `POST /api/hand-over` with `{"creature":2,"files":true,"name":"Fern"}` (`name` may be
+left out), or **Hand over** on the page **Pause, hand over or end** among an agent's settings. A new agent is born in a container, with a
+clean mind and the same model, and `HANDOVER.md` in its home folder says what it has to know: goals that are not reached with the steps left, the
+open projects and whiteboards, and what was said between you and the one before it, the newest 60,000 characters at most.
+
+- With `files`, the home folder is copied, up to 200 MB. What looks like a sign-in stays (`.env`, `*.pem`, `*.key`, `.ssh`,
+  `secrets*`, `credentials*` and the like), and so do installed packages.
+- Once it is born, the one before it is put on pause and keeps everything. Its open projects go on with the new one as they stand:
+  what is done stays done, and what waits for your yes waits on. The new one is on its whiteboards with the same rights, and the one that was
+  its own belongs to both.
+- Its accounts, connections, permissions, roles, jobs and the hours of its day do not go along. One that lived on the computer itself is followed by one in a
+  container, which may not manage that computer.
+- `handed` in `GET /api/creatures` says who took over from whom (`from`, `to`), and `trouble` what did not come along.
+- A copy, one that comes only for a task, one that lives on its own and one on a paired computer cannot hand over.
 
 ## Without the internet, or without programs
 
