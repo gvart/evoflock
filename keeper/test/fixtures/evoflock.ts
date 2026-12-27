@@ -10,7 +10,7 @@ type Upload = { genome: any; agent: string | null; story?: any; notes?: string }
 
 export async function evoflock() {
   const file = JSON.stringify(FILE), oslo = JSON.stringify({ ...FILE, name: OSLO.name, needs: OSLO.needs, genes: { ...FILE.genes, beliefs: OSLO.beliefs } }), uploads: Upload[] = [], names: string[] = [], keys = new Map<string, string>(), houses: string[] = [], codes = new Map<string, { code: string; answer: 'yes' | 'no' | null }>()
-  const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }], marlow: 2, asked: [] as string[], /** the ones by Evoflock itself: none, unless a test says so */ official: [] as string[], /** the house was removed on the site */ removed: false, /** a site from before it knew houses */ old: false, /** it signs a receipt for each version */ receipts: true, /** what a receipt says that is not so */ lie: {} as Record<string, unknown> }
+  const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }], marlow: 2, asked: [] as string[], /** the ones by Evoflock itself: none, unless a test says so */ official: [] as string[], /** the house was removed on the site */ removed: false, /** a site from before it knew houses and tickets */ old: false, /** the tasks it chooses for a benchmark, and how many times it did */ seed: '5eed0001', tries: 0, /** it signs a receipt for each version */ receipts: true, /** what a receipt says that is not so */ lie: {} as Record<string, unknown> }
   let n = 0
   // as src/receipts.ts of the site signs them
   const pair = generateKeyPairSync('ed25519'), canon = (v: Record<string, unknown>) => `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${JSON.stringify(v[k])}`).join(',')}}`
@@ -50,6 +50,11 @@ export async function evoflock() {
     if (!keys.has(key)) return json(401, { error: 'This app is not signed in any more.' })
     if (at === 'GET /api/me') return json(200, { username: 'vera-v', agents: how.shared })
     if (at === 'DELETE /api/apps/token') { keys.delete(key); return json(200, { ok: true }) }
+    // as src/tickets.ts of the site: it chooses the tasks and counts the try
+    if (at === 'POST /api/tickets' && !how.old) {
+      const words = Buffer.from(JSON.stringify({ u: 'vera-v', b: body.bench, s: how.seed, t: Date.now(), n: ++how.tries })).toString('base64url')
+      return json(200, { ticket: `${words}.${sign(null, Buffer.from(`evoflock-ticket\n${words}`), pair.privateKey).toString('base64url')}`, seed: how.broken ? 'nope' : how.seed })
+    }
     if (at === 'POST /api/house' && !how.old) {
       if (how.removed) return json(403, { error: 'This computer was removed from your account. Add it again in your settings on the site.' })
       if (!verify(null, Buffer.from('evoflock-house\nvera-v'), createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: String(body.key) }, format: 'jwk' }), Buffer.from(String(body.sig), 'base64url'))) return json(400, { error: 'This is not the key of the house that asks.' })

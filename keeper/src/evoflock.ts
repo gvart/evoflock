@@ -4,7 +4,7 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { COLOURS } from './colours.ts'
 import { bodyFrom, type Body } from './evolve.ts'
-import { canonical, MAX_GENOME, type Genome } from './genes.ts'
+import { canonical, MAX_GENOME, TICKET, type Genome } from './genes.ts'
 import { houseProof, ownKey, signGenome } from './genome-sign.ts'
 import { readSealed, writeSealed, type Place } from './seal.ts'
 
@@ -219,6 +219,19 @@ export class Evoflock {
     if (this.kept !== k) return
     this.kept = { ...k, house: proof.key }
     try { writeSealed(this.place, this.kept) } catch (err) { console.error('evoflock:', (err as Error).message) }
+  }
+
+  /** Asks the site to choose the tasks of a benchmark that is about to be taken, and to count the try. With its ticket the
+   *  result counts for more there: nobody can take a benchmark many times, unseen, and keep the best. Null when nobody is
+   *  signed in, or the site can't be reached or gives none: the benchmark is then taken with tasks this house chose, as ever. */
+  async ticket(bench: string): Promise<{ ticket: string; seed: string } | null> {
+    const k = this.kept
+    if (!k || !/^[a-z0-9-]{1,40}$/.test(bench)) return null
+    try {
+      const r = await this.ask('/api/tickets', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k.token}` }, body: JSON.stringify({ bench }) })
+      const v: unknown = r.status === 200 ? JSON.parse(r.body.toString('utf8')) : null
+      return isObj(v) && typeof v.ticket === 'string' && TICKET.test(v.ticket) && typeof v.seed === 'string' && /^[0-9a-f]{8}$/.test(v.seed) ? { ticket: v.ticket, seed: v.seed } : null
+    } catch { return null }
   }
 
   // ---- agents

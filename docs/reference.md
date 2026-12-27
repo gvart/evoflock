@@ -623,6 +623,14 @@ parts are what rules can mark; whether somebody is kind, or names its sources, s
 the file is made of. A result taken before the agent changed, or with other genes chosen for the file, goes along without it: it is a grade of an earlier state. So a good
 result can't be put beside other genes, and evoflock.com counts a grade only when its fingerprint fits the file.
 
+**Tasks the site chose.** Whoever takes a benchmark alone could take it many times and show only the best try. So when you are
+signed in to evoflock.com and start a benchmark, the app first asks the site: the site chooses the tasks, counts the try, and
+signs both as a ticket, which stays with the result and goes along in the file (`ticket`). On the site such a result counts as
+taken on tasks the site chose, with the number of the try it is of; up to 40 tries a day for one benchmark. Signed out, without
+a connection, or when you name the tasks yourself (`seed`), the benchmark is taken as before, and its result is what the file
+says. A ticket does not show that the answers came from the agent or from the model named: that only somebody else can show,
+who takes the same tasks again.
+
 ## A new version of an agent
 
 An agent that you shared can be trained further and given away again as its next version: one who lives here, one whose life is over, or one
