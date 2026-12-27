@@ -34,17 +34,25 @@ async function raise(cx, list) {
   const to = want(cx), one = list.length === 1 ? list[0] : null, n = list.reduce((a, e) => a + e.lives, 0)
   const pause = n ? `${one ? 'Its' : 'Their'} ${n === 1 ? 'agent pauses' : `${n} agents pause`} for a few minutes and then ${n === 1 ? 'goes' : 'go'} on as ${n === 1 ? 'it was' : 'they were'}. Nothing of theirs is changed.` : 'Nobody lives there now.'
   if (!await ask({ title: one ? `Upgrade ${titleOf(one)} to ${to}?` : `Upgrade ${list.length} environments to ${to}?`, text: `${one ? `It runs ${one.version ?? 'an older version'} now. ` : ''}${pause} ${one ? 'That computer fetches' : 'Each computer fetches'} ${to} from GitHub itself. If that fails it stays as it is, and this page says why.`, yes: 'Upgrade' })) return
-  cx.set({ raising: true })
+  // said at once, so that the press is seen: the answer can take a while on a small computer
+  cx.set({ raising: true, asked: Object.fromEntries(list.map((e) => [e.id, to])) })
   let ok = 0
   for (const e of list) if (await did(() => upgrade(e, to))) ok++
-  cx.set({ raising: false })
   if (ok) say(one ? `${titleOf(one)} is being upgraded. That takes a few minutes.` : `${ok} are being upgraded. That takes a few minutes.`)
   await cx.reload()
+  cx.set({ raising: false, asked: {} })
+}
+/** Where a running upgrade stands, as far as it is seen from here, and for how long. */
+function running(e) {
+  const min = Math.max(0, Math.floor((Date.now() - e.upgrade.at) / 60_000)), time = min < 1 ? 'just started' : `${min} min`
+  const what = e.status === 'online' || e.here ? 'Fetching and installing' : 'Starting anew'
+  return min >= 25 ? `${time}, longer than usual. It gives up after 45 minutes and says why.` : `${what} · ${time}`
 }
 /** The button, or the words, for how one gets the newer version. `open`: shows the command for it. */
 function upgradeOf(cx, e, open, small = false) {
   const to = want(cx), way = wayUp(e, to, cx.state.app), title = titleOf(e)
-  if (way === 'running') return html`<span class="cpr" role="status"><span>Upgrading to ${e.upgrade.to}…</span><i></i></span>`
+  if (way === 'running') return html`<span class="cpr" role="status"><span>Upgrading to ${e.upgrade.to}…</span><i></i><small>${running(e)}</small></span>`
+  if (cx.state.asked?.[e.id]) return html`<span class="cpr" role="status"><span>Upgrading to ${cx.state.asked[e.id]}…</span><i></i><small>Asking ${title}</small></span>`
   if (way === 'self') return html`<button type="button" class=${`btn ${small ? 'cpu' : 'pri'}`} ?disabled=${cx.state.raising} aria-label=${`Upgrade ${title} to ${to}`} onclick=${() => raise(cx, [e])}>${small ? 'Upgrade' : `Upgrade to ${to}`}</button>`
   if (way === 'app') return html`<button type="button" class=${`btn ${small ? 'cpu' : 'pri'}`} aria-label=${`Upgrade ${title} to ${to}`} onclick=${() => void did(() => window.wrenApp.updateHouse())}>${small ? 'Upgrade' : `Upgrade to ${to}`}</button>`
   if (way === 'command') return html`<button type="button" class=${`btn ${small ? 'cpu' : ''}`} aria-label=${`How to upgrade ${title}`} aria-expanded=${String(cx.state.how === e.id)} onclick=${() => open(e.id)}>How to upgrade</button>`
