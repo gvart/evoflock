@@ -23,6 +23,9 @@ import { chatForCreature, peopleHere } from '../src/chat-serve.ts'
 import { pathsOf } from '../src/creatures.ts'
 import * as helper from '../src/helper.ts'
 import { localWeb } from '../src/local-web.ts'
+import { projectForCreature } from '../src/project-serve.ts'
+import { Projects } from '../src/projects.ts'
+import { rightsForCreature } from '../src/rights-serve.ts'
 import { howIs, roleForCreature } from '../src/role-serve.ts'
 import { writeSetup } from '../src/setup.ts'
 import { makeSteward } from '../src/steward.ts'
@@ -51,7 +54,9 @@ async function world() {
   const chat = new Chat(join(keeperData, 'board', 'chat.db'), e.clock, people)
   const dataOf = (id: number) => (id === 1 ? e.dataDir : pathsOf(c.roots, id).data)
   const role = roleForCreature({ people, chat, board, mind: (id) => ({ brain: join(dataOf(id), 'brain.db'), hidden: [] }), ask: (x) => steward.handle(x), how: (id) => howIs(join(dataOf(id), 'brain.db'), existsSync(join(dataOf(id), 'control', 'pause')), now.t) })
-  const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(keeperData), nameOf: people.name, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await role(id, req, res) })
+  const projects = new Projects(join(keeperData, 'board', 'projects.db'), e.clock, people, () => chat)
+  const rights = rightsForCreature({ people, chat, projects, ask: (x) => steward.handle(x) }), project = projectForCreature({ projects, chat, how: (id) => howIs(join(dataOf(id), 'brain.db'), false, e.clock()) })
+  const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(keeperData), nameOf: people.name, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await role(id, req, res) || await rights(id, req, res) || await project(id, req, res) })
   const base = `http://127.0.0.1:${web.port}`, url = `http://127.0.0.1:${s.port}`
   const cookie = (await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"pw"}' })).headers.get('set-cookie')!.split(';')[0]!
   const call = async (method: string, path: string, body?: unknown, more: Record<string, string> = { origin: base }) => {
@@ -78,11 +83,12 @@ async function world() {
       return [{ type: 'text' as const, text: 'ok' }]
     }
     const life = new Life({ brain, roles: rolesFrom(url, token), adapter: fakeAdapter(Array(20).fill(step)), config, clock, journal, body: { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} })
-    const client = async () => {
+    const client = async (roomy = false) => {
       // as main.ts starts its tools: with the address only while it has a role
       if (brain.state('role') === '1' || brain.state('ownModel') === '1') Object.assign(process.env, { ROLE_URL: url, ROLE_TOKEN: token })
+      if (roomy) Object.assign(process.env, { ROLE_URL: url, ROLE_TOKEN: token, PROJECT_URL: url, PROJECT_TOKEN: token, RIGHTS_URL: url, RIGHTS_TOKEN: token, RIGHTS_ALL: '1' })
       const server = selfTools(brain, config(), clock, brain.lastWakes(1)[0]!.id)
-      delete process.env.ROLE_URL; delete process.env.ROLE_TOKEN
+      for (const k of ['ROLE_URL', 'ROLE_TOKEN', 'PROJECT_URL', 'PROJECT_TOKEN', 'RIGHTS_URL', 'RIGHTS_TOKEN', 'RIGHTS_ALL']) delete process.env[k]
       const [a, b] = InMemoryTransport.createLinkedPair()
       const cl = new Client({ name: 't', version: '0' })
       await Promise.all([server.connect(a), cl.connect(b)])
@@ -90,6 +96,8 @@ async function world() {
     }
     return { brain, token, prompts, life, clock,
       tools: async () => (await (await client()).listTools()).tools.map((x) => x.name),
+      /** with every tool there from the start, as with a model that has room for them */
+      roomy: () => client(true),
       use: async (tool: string, args: Record<string, unknown>) => { const r = await (await client()).callTool({ name: tool, arguments: args }) as any; return { error: r.isError === true, text: r.content[0].text as string } },
       /** two hours later it wakes; returns what it was told */
       async wake(during?: () => Promise<void>): Promise<string> {
@@ -145,7 +153,7 @@ test('its tools: how they are, a reminder in the chat, and nothing with one that
   assert.deepEqual(await wren.use('team_do', { do: 'remind', creature: 'moss', why: 'it forgot', words: 'You wanted to water the plants.' }), { error: false, text: 'Done.' })
   const room = w.chat.rooms().find((r) => r.kind === 'room')!
   assert.deepEqual([room.name, w.chat.words(room.id, {}).map((m) => m.text).includes('You wanted to water the plants.')], ['Wren and Moss', true])
-  for (const c of ['Fern', 3, 'Nobody', 1]) assert.deepEqual(await wren.use('team_do', { do: 'wake', creature: c, why: 'x' }), { error: true, text: 'you look after nobody like that' })
+  for (const c of ['Fern', 3, 'Nobody', 1]) assert.deepEqual(await wren.use('team_do', { do: 'wake', creature: c, why: 'x' }), { error: true, text: 'you look after nobody like that. You can ask for that with ask_permission' })
   assert.match((await wren.use('team_do', { do: 'save', creature: 'Moss', why: 'x' })).text, /does not let you/)
   assert.match((await wren.use('team_do', { do: 'energy', creature: 'Moss', why: 'x', percent: 50 })).text, /at most 20%/)
   // past its own tools, with the token it has
@@ -298,7 +306,7 @@ test('groups; all helpers stopped; and a role taken away is gone at once, with i
   assert.match(await wren.wake(), /stopped all helpers for now/)
   await w.call('POST', '/roles/stop', { stop: false })
   assert.equal((await w.call('DELETE', `/roles/${role}`)).status, 200)
-  assert.equal((await wren.use('team_do', { do: 'wake', creature: 'Fern', why: 'x' })).text, 'not found')
+  assert.equal((await wren.use('team_do', { do: 'wake', creature: 'Fern', why: 'x' })).text, 'your person has not allowed you that yet. You can ask for it with ask_permission')
   assert.doesNotMatch(await wren.wake(), /You have a role|look after/)
   assert.ok(!(await wren.tools()).some((x) => x.startsWith('team_')))
 })
@@ -375,4 +383,64 @@ test('its own model: once the person lets it, it sees what there is, changes, an
   assert.equal((await set(null)).status, 200)
   assert.equal((await fern.use('my_model', { to: 'At home', why: 'x' })).error, true)
   assert.doesNotMatch(await fern.wake(), /my_model/)
+})
+
+test('it asks for one permission, the person presses yes, and it goes on in the same wake; nobody answers for itself', async () => {
+  const kit = await wren.roomy(), use = async (name: string, args: object = {}) => { const r = await kit.callTool({ name, arguments: args as Record<string, unknown> }) as any; return { error: r.isError === true, text: r.content[0].text as string } }
+  const news = (id: number) => { const me = w.chat.me(id)!; return (w.chat.next(me, 0, 0) as any).events.filter((e: any) => e.kind === 'answer') }
+  await w.call('PUT', '/access/grid', { to: { creature: 1 }, col: 'agents', set: null })
+  const before = news(1).length
+  // one it has never met is as one that is not there; those of its rooms it knows
+  const mossNow = (await w.call('GET', '/access/grid')).rows.map((r: any) => r.creature).filter(Boolean)
+  const other = mossNow.find((c: any) => c.id !== 1)
+  assert.match((await use('ask_permission', { do: 'pause', creature: 'Nobody', why: 'x' })).text, /you know nobody like that/)
+  w.chat.meet([w.chat.me(1)!, w.chat.me(other.id)!], 'room')
+  assert.match((await use('team_do', { do: 'pause', creature: other.id, why: 'x' })).text, /ask_permission/)
+  assert.match((await use('ask_permission', { do: 'pause', creature: other.id, why: 'It waits for me.' })).text, /only has to press a button/)
+  assert.match((await use('ask_permission', { do: 'pause', creature: other.id, why: 'Again.' })).text, /only has to press/)
+  const waits = () => w.call('GET', '/needs').then((n) => [...n.creatures.flatMap((c: any) => c.reasons.flatMap((x: any) => x.waits ?? [])), ...n.others].filter((x: any) => x.permit))
+  const [card, ...rest] = await waits()
+  assert.equal(rest.length, 0)
+  assert.equal(card.permit.title, `pause ${other.name}, and let it go on`)
+  assert.deepEqual([card.why, card.permit.always, card.answer], ['It waits for me.', true, 'yes'])
+  // it has no way to say yes itself: its token opens no page, and the address for asking knows no answers
+  assert.equal((await fetch(`${w.url}/rights/answer`, { method: 'POST', headers: { authorization: `Bearer ${wren.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ id: card.id, yes: true }) })).status, 404)
+  assert.equal((await w.call('POST', `/needs/${card.id}`, { yes: true, for: 'ever' })).status, 400)
+  const said = await w.call('POST', `/needs/${card.id}`, { yes: true, why: 'Be quick.' })
+  assert.equal(said.status, 200)
+  const told = news(1).slice(before).at(-1)
+  assert.match(told.text, /You asked to pause .*Your person said yes, for a day from now\. In their words: "Be quick\."/)
+  assert.equal(told.wakes, true)
+  assert.deepEqual(await use('team_do', { do: 'pause', creature: other.id, why: 'It waits for me.' }), { error: false, text: 'Done.' })
+  assert.deepEqual(await use('team_do', { do: 'go', creature: other.id, why: 'Now it can.' }), { error: false, text: 'Done.' })
+  // exactly that, and nothing else
+  assert.match((await use('team_do', { do: 'wake', creature: other.id, why: 'x' })).text, /your role does not let you do that\. You can ask/)
+  assert.match((await use('ask_permission', { do: 'pause', creature: other.id, why: 'x' })).text, /do that already/)
+  const mine = JSON.parse((await use('my_permissions')).text)
+  assert.equal(mine.allowed.length, 1)
+  assert.equal(mine.asked[0].state, 'yes')
+  // taken back, it is gone at once
+  const grant = (await w.call('GET', '/access/grid')).grants[0]
+  assert.equal((await w.call('DELETE', `/access/grants/${grant.id}`)).status, 200)
+  assert.match((await use('team_do', { do: 'pause', creature: other.id, why: 'x' })).text, /ask_permission/)
+  assert.match(news(1).at(-1).text, /took back/)
+})
+
+test('it proposes a project: a yes starts it with the agent in charge, and the plan still waits for the person', async () => {
+  const kit = await wren.roomy(), use = async (name: string, args: object = {}) => { const r = await kit.callTool({ name, arguments: args as Record<string, unknown> }) as any; return { error: r.isError === true, text: r.content[0].text as string } }
+  const other = (await w.call('GET', '/access/grid')).rows.map((r: any) => r.creature).find((c: any) => c && c.id !== 1)
+  assert.match((await use('project_look')).text, /not found|in no project/)
+  assert.match((await use('propose_project', { name: 'Voices', team: [other.id], why: 'So that they do the work.' })).text, /only has to press/)
+  const needs = await w.call('GET', '/needs'), card = needs.creatures.flatMap((c: any) => c.reasons.flatMap((x: any) => x.waits ?? [])).find((x: any) => x.permit)
+  assert.equal(card.permit.title, 'start the team project “Voices”')
+  assert.match(card.permit.can.join(' '), /At most \$5\./)
+  assert.equal((await w.call('POST', `/needs/${card.id}`, { yes: true })).status, 200)
+  const p = (await w.call('GET', '/team-projects')).projects.find((x: any) => x.name === 'Voices')
+  assert.deepEqual([p.state, p.lead.id ?? p.lead, p.most], ['planning', 1, 5])
+  assert.equal((await use('project_plan', { steps: [{ title: 'Try one voice' }] })).error, false)
+  // a yes to one project is none to the next
+  assert.match((await use('propose_project', { name: 'Covers', team: [], why: 'Next.' })).text, /only has to press/)
+  const again = (await w.call('GET', '/needs')).creatures.flatMap((c: any) => c.reasons.flatMap((x: any) => x.waits ?? [])).find((x: any) => x.permit)
+  assert.equal((await w.call('POST', `/needs/${again.id}`, { yes: true, for: 'always' })).status, 200)
+  assert.match((await use('propose_project', { name: 'Music', team: [], why: 'Next.' })).text, /Your person lets you start projects: this is project \d+/)
 })

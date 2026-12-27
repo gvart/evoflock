@@ -26,6 +26,7 @@ import type { Usage } from "./energy.ts";
 import { openJournal } from "./journal.ts";
 import { accountSecrets, removeOwnAccount, saveAccount } from "./accounts.ts";
 import { CONNECTIONS_KEY, connectionsFrom, connectionTools } from "./connections.ts";
+import { rightsFrom, rightsTools } from "./rights.ts";
 import { OWN_MODEL_KEY, ownModelTool, ROLE_KEY, rolesFrom, roleTools } from "./roles.ts";
 import { JOBS_KEY, jobsFrom, jobTools } from "./jobs.ts";
 import { whiteboardsFrom, whiteboardTools } from "./whiteboards.ts";
@@ -290,17 +291,22 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
 
   const connections = brain.state(CONNECTIONS_KEY) ? connectionsFrom(config.dataDir) : null;
   if (connections) connectionTools(server, connections, config.homeDir);
-  const roles = brain.state(ROLE_KEY) || brain.state(OWN_MODEL_KEY) ? rolesFrom(process.env.ROLE_URL, process.env.ROLE_TOKEN) : null;
-  if (roles && brain.state(ROLE_KEY)) roleTools(server, roles);
-  if (roles && brain.state(OWN_MODEL_KEY)) ownModelTool(server, roles);
+  const rights = rightsFrom(process.env.RIGHTS_URL, process.env.RIGHTS_TOKEN);
+  if (rights) rightsTools(server, rights);
+  // its person can allow it something in the middle of a wake, and its tools are only read when one begins: so they are all
+  // there from the start, and the host says each time whether it may. Not for a model with little room in its context
+  const every = rights !== null && process.env.RIGHTS_ALL === "1";
+  const roles = every || brain.state(ROLE_KEY) || brain.state(OWN_MODEL_KEY) ? rolesFrom(process.env.ROLE_URL, process.env.ROLE_TOKEN) : null;
+  if (roles && (every || brain.state(ROLE_KEY))) roleTools(server, roles);
+  if (roles && (every || brain.state(OWN_MODEL_KEY))) ownModelTool(server, roles);
   const place = brain.state(PLACE_KEY) ? placeFrom(process.env.PLACE_URL, process.env.PLACE_TOKEN) : null;
   if (place) (brain.state(PLACE_KEY) === "work" ? workTools : placeTools)(server, place);
-  const projects = brain.state(PROJECTS_KEY) ? projectsFrom(process.env.PROJECT_URL, process.env.PROJECT_TOKEN) : null;
+  const projects = every || brain.state(PROJECTS_KEY) ? projectsFrom(process.env.PROJECT_URL, process.env.PROJECT_TOKEN) : null;
   const sendThem = async (files: string[]): Promise<string[]> => {
     if (files.length && !chat) throw new Error("files cannot be sent just now; hand it in without them");
     return files.length ? (await sendFiles(chat!, config, files)).map((f) => f.id) : [];
   };
-  if (projects) projectTools(server, brain, projects, sendThem);
+  if (projects) projectTools(server, brain, projects, sendThem, every);
   const jobs = brain.state(JOBS_KEY) === "1" ? jobsFrom(process.env.JOB_URL, process.env.JOB_TOKEN) : null;
   if (jobs) jobTools(server, brain, jobs, sendThem);
   const whiteboards = whiteboardsFrom(process.env.WHITEBOARD_URL, process.env.WHITEBOARD_TOKEN);

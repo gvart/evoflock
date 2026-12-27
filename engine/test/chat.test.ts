@@ -208,3 +208,12 @@ test("a feeling towards another: only by a name from its rooms; told again while
   const alone = (await (await open(null)).listTools()).tools.find((t) => t.name === "feel")!;
   assert.doesNotMatch(JSON.stringify(alone), /towards/);
 });
+
+test("its person's answer to something it asked for is told, and only one it can go on with wakes it", () => {
+  const { brain } = world();
+  take(brain, START, next([inRoom(1, "answer", { text: "You asked to pause Moss. Your person said no.", wakes: false })]), true);
+  assert.equal(calledInRoom(brain.db), false);
+  take(brain, START, next([inRoom(2, "answer", { text: "You asked to wake Moss early. Your person said yes.", wakes: true })]), true);
+  assert.equal(calledInRoom(brain.db), true);
+  assert.deepEqual(pending(brain.db).map((h) => h.line), ["You asked to pause Moss. Your person said no.", "You asked to wake Moss early. Your person said yes."]);
+});

@@ -20,7 +20,7 @@ export function pageFile(method: string, url: string, origin: string | null): { 
 }
 
 /** What the page may load, as keeper/src/web.ts says it of its own. */
-const rules = (url: string) => `default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; frame-src ${new URL(url).origin}/canvas/`
+const rules = (url: string) => `default-src 'self'; img-src 'self'; media-src 'self' blob:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; frame-src ${new URL(url).origin}/canvas/`
 
 type Paused = { requestId: string; request: { method: string; url: string }; responseStatusCode?: number; responseErrorReason?: string }
 export type Answer = { how: 'go on' } | { how: 'answer'; status: number; headers: Record<string, string>; body: Buffer }

@@ -1,4 +1,6 @@
 // The files of one project: a list on the left, the file on the right. To look at, never to change.
+import { aloud } from '../lib/playing.js'
+import { whole } from '../lib/sounds.js'
 import { Failed, of } from '../lib/api.js'
 import { nameOf } from '../lib/house.js'
 import { empty } from '../lib/parts.js'
@@ -54,11 +56,9 @@ function unlook(cx) { cx.state.live = null; cx.el.querySelector('.flv')?.replace
 let page = null
 const hide = () => { if (page?.state.live) { unlook(page); page.draw() } }
 /** How loud a sound is along its length, 0 to 1, in 90 parts. Null when it can't be read. */
-async function shapeOf(src, signal) {
+async function shapeOf(bytes) {
   try {
-    const res = await fetch(src, { signal })
-    if (!res.ok) return null
-    const d = (await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await res.arrayBuffer())).getChannelData(0), n = 90, out = []
+    const d = (await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await bytes.arrayBuffer())).getChannelData(0), n = 90, out = []
     for (let i = 0; i < n; i++) { let top = 0; for (let j = Math.floor((i * d.length) / n), to = Math.floor(((i + 1) * d.length) / n); j < to; j++) top = Math.max(top, Math.abs(d[j])); out.push(top) }
     const most = Math.max(...out)
     return most ? out.map((x) => x / most) : null
@@ -104,19 +104,26 @@ function handle(cx) {
 // ---- the file
 function sound(cx, f, src) {
   let a = cx.state.sound
-  if (a?.path !== f.path) {
+  if (a?.src !== src) {
     a?.el.pause()
-    const el = new Audio()
-    el.preload = 'metadata'; el.src = src
-    a = cx.state.sound = { path: f.path, el, bad: false, shape: null }
-    const me = a
-    if (f.size < 10 * 1024 * 1024) void shapeOf(src, cx.signal).then((shape) => { me.shape = shape; if (cx.state.sound === me) cx.draw() })
-    for (const on of ['timeupdate', 'play', 'pause', 'ended', 'loadedmetadata']) el.addEventListener(on, () => cx.state.sound === a && cx.draw())
-    el.addEventListener('error', () => { a.bad = true; if (cx.state.sound === a) cx.draw() })
+    const el = aloud(new Audio()), me = a = cx.state.sound = { src, el, bad: false, shape: null, wants: false }, draw = () => { if (cx.state.sound === me) cx.draw() }
+    for (const on of ['timeupdate', 'play', 'pause', 'ended', 'loadedmetadata']) el.addEventListener(on, draw)
+    el.addEventListener('error', () => { me.bad = true; draw() })
+    me.go = async () => {
+      me.got = whole(src, { size: f.size, draw })
+      await me.got.done
+      if (cx.state.sound !== me || me.got.state !== 'ready') return
+      el.src = me.got.url
+      if (me.wants) { me.wants = false; void el.play().catch(() => {}) }
+      if (f.size < 10 * 1024 * 1024) { me.shape = await shapeOf(me.got.bytes); draw() }
+    }
+    void me.go()
   }
+  if (a.got.state === 'failed') return html`<div class="bx fsn"><p role="alert">${a.got.why}</p><div class="tg"><button type="button" class="btn" onclick=${() => { void a.go(); cx.draw() }}>Try again</button></div></div>`
+  const comes = a.got.state === 'loading', press = () => { if (comes) { a.wants = !a.wants; cx.draw() } else if (a.el.paused) void a.el.play().catch(() => {}); else a.el.pause() }
   const t = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, all = Number.isFinite(a.el.duration) ? a.el.duration : 0
-  if (a.bad) return html`<p class="big">This sound can’t be played here. You can download it.</p>`
-  return html`<div class="bx fsn">${a.shape ? html`<div class="fsh" aria-hidden="true">${a.shape.map((x, i) => html`<i class=${all && i / a.shape.length < a.el.currentTime / all ? 'on' : ''} style=${`height:${Math.round(3 + x * 87)}px`}></i>`)}</div>` : ''}${all ? slider({ value: a.el.currentTime, max: all, step: 0.05, label: 'Where it is', says: `${t(a.el.currentTime)} of ${t(all)}`, oninput: (v) => { a.el.currentTime = v } }) : ''}<div class="tg"><button type="button" class="btn pri" onclick=${() => { if (a.el.paused) void a.el.play().catch(() => {}); else a.el.pause() }}>${a.el.paused ? 'Play' : 'Pause'}</button><span class="mn sm">${t(a.el.currentTime)}${all ? ` of ${t(all)}` : ''}</span></div></div>`
+  if (a.bad) return html`<p class="big">This app can’t play this kind of sound. You can download it.</p>`
+  return html`<div class="bx fsn">${a.shape ? html`<div class="fsh" aria-hidden="true">${a.shape.map((x, i) => html`<i class=${all && i / a.shape.length < a.el.currentTime / all ? 'on' : ''} style=${`height:${Math.round(3 + x * 87)}px`}></i>`)}</div>` : ''}${all ? slider({ value: a.el.currentTime, max: all, step: 0.05, label: 'Where it is', says: `${t(a.el.currentTime)} of ${t(all)}`, oninput: (v) => { a.el.currentTime = v } }) : ''}<div class="tg"><button type="button" class="btn pri" onclick=${press}>${a.el.paused && !a.wants ? 'Play' : 'Pause'}</button><span class="mn sm">${comes ? `Loading ${Math.round(a.got.part * 100)}%` : t(a.el.currentTime)}${all ? ` of ${t(all)}` : ''}</span></div></div>`
 }
 function changed(cx, f) {
   const c = cx.state.cmp

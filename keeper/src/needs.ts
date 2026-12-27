@@ -1,6 +1,7 @@
 import type { Federation } from './federation.ts'
 import type { Alert } from './web.ts'
 import type { AskView } from './connection-asks.ts'
+import type { Permit } from './permits.ts'
 
 /** What needs the person, over all creatures: one row for each that does, and only those. */
 
@@ -13,7 +14,8 @@ export type Wait = { id: string; from: 'call' | 'role' | 'project' | 'job' | 'tr
   answer: 'yes' | 'words' | 'done' | 'look'; /** to choose from; other words are an answer too */ options: string[]; /** a no needs a reason */ needsWhy?: true; /** it is kept as it is: a yes would be refused */ onlyNo?: true
   /** where all of it is */ see: string; /** why it asks, in its words */ why?: string | null; call?: AskView; project?: { id: number; name: string; step: { id: number; n: number; title: string } | null }; job?: { id: number; name: string }
   training?: { id: string; right?: number; before?: number; of?: number; goal?: number }; whiteboard?: { id: number; title: string; /** the thing on it that it is about */ item: number | null }
-  /** it asks to bring this one onto this whiteboard: the person can bring it themselves, only to look */ bring?: { who: number; board: number; name: string | null } }
+  /** it asks to bring this one onto this whiteboard: the person can bring it themselves, only to look */ bring?: { who: number; board: number; name: string | null }
+  /** it asks for a permission: what that is. The answer can say `for`: day or always */ permit?: Permit }
 /** The same on a page: whose it is is said by the row, and the id leads to its host. */
 export type Shown = Omit<Wait, 'creature'>
 export type Reason = { kind: Kind; /** which of its kind: an alert's name, or stopped, birth, limit, usual, yes, message */ what: string; level: 'danger' | 'warn' | 'info'; at: number | null; text: string
