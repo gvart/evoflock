@@ -217,7 +217,7 @@ export function buildPrompt(i: {
   const person = i.rooms ? personLine(brain) : null;
   if (person) head.push(person);
   const unread = brain.unread();
-  if (unread.length > 0) head.push(`Unread messages from your person:\n${unread.map((u) => `- ${u.line}`).join("\n")}`);
+  if (unread.length > 0) head.push(`Unread messages from your person. Answer them first, with say, before anything else; then do what they ask:\n${unread.map((u) => `- ${u.line}`).join("\n")}`);
   const rooms = i.rooms ? roomsSection(brain) : null;
   if (rooms) head.push(rooms);
   const self = brain.self();

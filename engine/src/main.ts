@@ -95,8 +95,10 @@ const rightsEnv = (all: boolean): Record<string, string> => (mayAsk() ? { RIGHTS
 const mcpServers = (wakeId: number, roomy = false) => ({
   self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv(), ...rightsEnv(roomy), ...roleEnv(roomy && mayAsk()), ...placeEnv(), ...projectEnv(roomy && mayAsk()), ...jobEnv(), ...whiteboardEnv() } },
 });
-// after each tool call: a reminder when the wake is near its end
+// after each tool call: what its person wrote meanwhile, and a reminder when the wake is near its end.
+// Before a subagent: it runs beside the one who starts it
 const hooks = {
+  PreToolUse: [{ matcher: "Agent|Task", hooks: [{ type: "command", command: [process.execPath, nudgePath, "--apart"].map(quote).join(" ") }] }],
   PostToolUse: [{ matcher: "", hooks: [{ type: "command", command: [process.execPath, nudgePath, path.join(dataDir, WAKE_END_FILE)].map(quote).join(" ") }] }],
 };
 const adapter: ModelAdapter =

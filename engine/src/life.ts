@@ -17,7 +17,7 @@ import { activeWindow, kindAt, restCap, restMinutes } from "./schedule.ts";
 import { ON_CALL, ON_CALL_JOB, ON_CALL_PROJECT, kindLine, takeTask, taskLine, workNow } from "./day.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { birthText } from "./birth.ts";
-import { WAKE_INBOX_FILE } from "./nudge.ts";
+import { WAKE_INBOX_FILE, deliver } from "./nudge.ts";
 import { takeRestNow, type RestNow } from "./rest-now.ts";
 import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, quietFrom, readLife } from "./lifespan.ts";
 import { boundsLine, withBounds } from "./bounds.ts";
@@ -32,7 +32,8 @@ import type { Mind } from "./mind.ts";
 import { Asking, OFTEN_MS, SELDOM_MS } from "./purse.ts";
 import type { Left, Purse } from "./purse.ts";
 import { accountNames } from "./accounts.ts";
-import { calledInRoom, calledToAnswer, calledToBoard, calledToJob, calledToWork, markHeard, pending, readParcel, Rooms } from "./chat.ts";
+import { ANSWERS_KEY, briefLine, HOLDS_KEY, retryAfter, STUMBLES_KEY, type Hold } from "./answer.ts";
+import { calledInRoom, calledToBoard, calledToJob, calledToWork, markHeard, pending, readParcel, Rooms } from "./chat.ts";
 import type { ChatClient, Extra } from "./chat.ts";
 import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
 import { OWN_MODEL_KEY, ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
@@ -63,6 +64,7 @@ const CALL_ENDS_MS = 30_000; // one that runs then gets this much more
 const MAX_FAILS = 10; // the same tool call failing this often in a row ends a wake on another model than Claude,
 const FAILS_MS = MIN; // when it took no longer than this: "sleep 10; curl", again and again, is waiting for something
 const AGAIN_MS = MIN; // a last wake that failed before the end of its life is given again after this
+const BRIEF_MS = 10 * MIN; // a wake that only answers its person, where no other wake may begin
 const HARDLY_MS = 5 * MIN; // no clock wakes it for what is left of a part of its day when that is less
 const CONTINUE_MS = MIN; // a wake that ended by itself, did something and did not rest, goes on this soon
 export const WAKE_END_FILE = "wake-end.json"; // in the data folder: when the running wake ends
@@ -79,6 +81,7 @@ type Running = {
   forced: boolean; // a wake-now that energy would have refused: energy does not stop it, and the fallback limit does
   readings: Usage[];
   ending: string | null; // why it was told to end early
+  handed?: boolean; // what was put out was taken, and its next words show that it has it
   offered?: Set<number>; // messages put out for the running wake to read with its next tool call
   last?: boolean; // the last wake of its life
   given?: number[]; // messages in its prompt: read only once the wake has really happened. Below 0: heard in a room (see read)
@@ -129,6 +132,8 @@ export type LifeDeps = {
 };
 
 export type EngineStart = { version: string | null; startedAt: number; cause: "asked" | "other" };
+
+const personFirst = (a: { person?: boolean }, b: { person?: boolean }) => Number(b.person ?? false) - Number(a.person ?? false);
 
 const num = (raw: string | null) => {
   const n = Number(raw);
@@ -186,6 +191,7 @@ export class Life {
   private cantThink: boolean;
   private limitUntil = 0;
   private limitStep = 0;
+  private limitSure = false; // the usage is known to be used up until limitUntil; else that is a guess
   private outMs: number | null = null;
   private boardNews: BoardNews | null | undefined = undefined;
   private connections: string | undefined = undefined;
@@ -206,6 +212,8 @@ export class Life {
     this.cantThink = d.brain.state("cantThink") === "1";
     this.limitUntil = num(d.brain.state("limitUntil"));
     this.limitStep = num(d.brain.state("limitStep"));
+    this.limitSure = d.brain.state("limitSure") === "1";
+    d.brain.setState(ANSWERS_KEY, "1");
     this.mind = keptMind(d.brain.state("mind"));
     this.rooms = d.chat ? new Rooms(d.brain, d.chat, d.clock, d.journal) : null;
     this.asking = new Asking(d.purse ?? null, d.clock, (left) => {
@@ -335,7 +343,7 @@ export class Life {
     // a life that has ended stays ended; one whose end has come gets its last wake, whatever its energy
     if (brain.state("lifeEnded") === "1") return this.decide("ended");
     // Claude too is a mind it had, for one that has lived with no other kept
-    if (this.mindProblem && !this.mind && (brain.state("mind") || !brain.lastWakes(1)[0])) return this.decide("no-mind", this.mindProblem);
+    if (this.mindProblem && !this.mind && (brain.state("mind") || !brain.lastWakes(1)[0])) return this.decide("no-mind", this.mindProblem, null, "model");
     const money = this.counted();
     if (money) this.asking.poll(SELDOM_MS);
     const life = readLife(c.dataDir);
@@ -356,14 +364,21 @@ export class Life {
     const wakeNow = fs.existsSync(wakeNowFile);
     if (this.cantThink && !wakeNow) {
       this.face("cant-think", "");
-      return this.decide("cant-think");
+      return this.decide("cant-think", "", null, "signin");
     }
-    if (now < this.limitUntil) return this.decide("limit", "out of usage", this.limitUntil);
+    const last = brain.lastWakes(1)[0];
+    // what its person wrote comes before everything else, at any hour. After a wake that came to nothing it is tried
+    // again soon, and then less and less often
+    const written = last !== undefined && !livesAlone(c.dataDir) && (brain.unread().length > 0 || calledInRoom(brain.db));
+    const tryAt = last ? retryAfter(last.endedAt ?? last.startedAt, num(brain.state(STUMBLES_KEY))) : 0;
+    const wrote = written && now >= tryAt;
+    // only a limit that is known holds back its person's words; a guess is tried
+    if (now < this.limitUntil && (this.limitSure || !wrote)) return this.decide("limit", "out of usage", this.limitUntil, this.limitSure ? "usage" : "busy", this.limitSure ? this.limitUntil : Math.min(tryAt, this.limitUntil));
     const win = activeWindow(c.schedule, now, c.timeZone);
     const kind = kindAt(c.schedule, now, c.timeZone);
-    if (win.maxWakeMs === 0 && !wakeNow) {
+    if (win.maxWakeMs === 0 && !wakeNow && !wrote) {
       if (kind === "sleep" && (await this.nightSleep(now, c))) return;
-      return this.decide("waiting", "window", win.endsAt);
+      return written ? this.decide("waiting", "window", win.endsAt, "busy", tryAt) : this.decide("waiting", "window", win.endsAt);
     }
 
     // ears of its own leave control/called.json when someone says its name: { text, heardFile? }
@@ -374,15 +389,13 @@ export class Life {
       called = `your ears heard: "${typeof j.text === "string" ? j.text.slice(0, 300) : ""}"`;
       if (typeof j.heardFile === "string" && fs.existsSync(j.heardFile)) called += `; what they heard lately is in ${j.heardFile.slice(0, 300)}`;
     } catch {}
-    const last = brain.lastWakes(1)[0];
     // nothing new begins on a mind that a job or a day has changed: it is put back from outside in a few seconds
     if (last && this.mindDue(last, c) && !mindIsBack(brain, last)) return this.decide("waiting", "its mind is put back");
     let reason: string | null = null;
     if (!last) reason = "birth";
     else if (wakeNow) reason = "wake-now";
-    // unread messages wake it early, wherever they came from, unless it lives on its own. After a wake in
-    // which the model said nothing they wait their turn, or one that cannot be read would start wake after wake.
-    else if ((brain.unread().length > 0 || calledInRoom(brain.db) || calledToAnswer(brain.db)) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "message";
+    // unread messages wake it early, wherever they came from, unless it lives on its own
+    else if (wrote) reason = "message";
     // so does a job from its person, whatever this part of its day is for
     else if (calledToJob(brain.db) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "job";
     // and what its person wrote to it on a whiteboard
@@ -393,6 +406,7 @@ export class Life {
     else if (now >= this.nextAt(last, c) && (!c.onCall || this.cutShort(last) || this.atWork() || this.sleepDue(now, c))) {
       reason = last.status === "interrupted" ? "recovery" : "alarm";
     }
+    if (!reason && written) return this.decide("waiting", "message: tried in vain", tryAt, "busy", tryAt);
     if (!reason) return c.onCall && !this.cutShort(last!) && !this.atWork() ? this.decide("asleep", "on call") : this.decide("asleep", "", last ? this.nextAt(last, c) : null);
     const left = money ? await this.asking.ready() : undefined;
     if (this.stopping) return;
@@ -411,8 +425,11 @@ export class Life {
 
     const es = this.energyState(now, c, left);
     const may = mayWake(es, c, { force: reason === "wake-now" });
-    if (!may.ok) return this.decide("waiting", `${reason}: ${may.why}`, may.retryAt);
-    const overrode = reason === "wake-now" && !mayWake(es, c).ok;
+    // its hours, its share and the reserves are for its own life: its person's words get a short wake all the same.
+    // What is used up is used up, and so are minutes and money that were given for a day
+    const brief = !may.ok && reason === "message" && !(es.day && may.why === "quota") && mayWake(es, c, { force: true }).ok;
+    if (!may.ok && !brief) return this.decide("waiting", `${reason}: ${may.why}`, may.retryAt, may.why === "money" ? "money" : es.day ? "minutes" : may.why === "exhausted" ? "usage" : undefined);
+    const overrode = brief || (reason === "wake-now" && !mayWake(es, c).ok);
 
     if (wakeNow) fs.rmSync(wakeNowFile, { force: true });
     if (called !== null) fs.rmSync(calledFile, { force: true });
@@ -447,7 +464,7 @@ export class Life {
     const place = await this.d.place?.mine();
     if (place !== undefined || !this.d.place) brain.setState(PLACE_KEY, place ? (place.kind ?? "1") : "");
     this.place = place ?? null;
-    this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
+    this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode, brief);
   }
 
   // One that took up a step, or has a job, goes on with it until it is handed in, also on call.
@@ -511,6 +528,7 @@ export class Life {
       this.limitUntil = this.limitStep = 0;
       brain.setState("limitUntil", "0");
       brain.setState("limitStep", "0");
+      brain.setState(STUMBLES_KEY, "0");
       if (brain.state("silentWake")) brain.setState("silentWake", ""); // a waiting message is for the new one, now
       if (this.cantThink) {
         this.cantThink = false;
@@ -541,7 +559,7 @@ export class Life {
     await this.settled();
   }
 
-  private start(reason: string, last: Wake | null, energy: number | null, c: Config, ctl: string, overrode: boolean): void {
+  private start(reason: string, last: Wake | null, energy: number | null, c: Config, ctl: string, overrode: boolean, brief = false): void {
     const { brain, clock, journal, body } = this.d;
     const now = clock.now();
     // deep_next is asked for by a wake; a sleep in between does not drop it
@@ -551,9 +569,9 @@ export class Life {
     const w = brain.startWake(reason, model);
     if (this.mind?.via === "relay") brain.noteOther(w.id);
     // today's minutes end it too, unless it was woken by hand or is its last
-    const day = overrode || reason === "wake-now" ? undefined : dayLimit(this.mind, brain, now, c.timeZone);
+    const day = (overrode && !brief) || reason === "wake-now" ? undefined : dayLimit(this.mind, brain, now, c.timeZone);
     const minutesEnd = day ? dayEnd(day, now) : Infinity;
-    let endsAt = Math.min(this.wakeEnd(now, c, overrode, last), minutesEnd);
+    let endsAt = Math.min(this.wakeEnd(now, c, overrode, last), minutesEnd, brief ? now + BRIEF_MS : Infinity);
     // its turn in a place where others wait for theirs
     if (this.place?.until != null) endsAt = Math.min(endsAt, Math.max(this.place.until, now + ENDING_GRACE_MS));
     const zone = localZone(c.timeZone);
@@ -575,7 +593,7 @@ export class Life {
     const kind = kindAt(c.schedule, now, c.timeZone);
     const inProject = !!brain.state(PROJECTS_KEY);
     const hasJob = brain.state(JOBS_KEY) === "1";
-    const dayText = this.place ? this.place.text : c.onCall ? `${ON_CALL}${inProject ? ON_CALL_PROJECT : ""}${hasJob ? ON_CALL_JOB : ""}` : kind ? (kindLine(kind, activeWindow(c.schedule, now, c.timeZone).endsAt, zone, work, inProject, hasJob) ?? undefined) : undefined;
+    const dayText = this.place ? this.place.text : brief ? briefLine(activeWindow(c.schedule, now, c.timeZone).maxWakeMs === 0) : c.onCall ? `${ON_CALL}${inProject ? ON_CALL_PROJECT : ""}${hasJob ? ON_CALL_JOB : ""}` : kind ? (kindLine(kind, activeWindow(c.schedule, now, c.timeZone).endsAt, zone, work, inProject, hasJob) ?? undefined) : undefined;
     const bounds = this.d.bounds ?? { internet: true, commands: true };
     const nature = withBounds(systemText(readNature(brain.state(NATURE))), bounds);
     const system = withLock(work.length > 0 || inProject || hasJob || c.onCall || kind === "work" || this.place?.kind === "work" ? withWork(nature) : nature, c.lock ?? null);
@@ -616,8 +634,14 @@ export class Life {
     const ctrl = new AbortController();
     const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, open: [], readings: [], ending: endsAt === minutesEnd ? "quota" : null, last: isLast, ...(unreadIds.length > 0 ? { given: unreadIds, offered: new Set(unreadIds) } : {}), ...(given ? { notice: given } : {}), canvas };
     this.running = r;
+    // left by an end that nobody saw: what was not marked read is in its prompt
+    for (const f of ["", ".given"]) fs.rmSync(path.join(c.dataDir, WAKE_INBOX_FILE + f), { force: true });
     this.writeEnd(r, c);
-    r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system, prompt, cwd: c.homeDir });
+    r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system, prompt, cwd: c.homeDir, words: () => {
+      const said = deliver(path.join(c.dataDir, WAKE_INBOX_FILE));
+      if (said !== null) this.taken(r);
+      return said;
+    } });
   }
 
   // when a wake starting now must end: the window's run time per wake, never past the window's end.
@@ -853,6 +877,10 @@ export class Life {
           r.spoke = true;
           if (!r.sleep) this.happened(r); // now and not at its end: a power cut in between loses nothing
         }
+        // in what it says or does after a tool call, it has what was handed over with it
+        const own = !ev.helper && (ev.type === "text" || ev.type === "thinking" || ev.type === "tool_call");
+        if (r.handed && own) this.bookGiven(r, this.d.config());
+        if (!ev.helper && ev.type === "tool_result") this.taken(r);
         if (r.answered && (ev.type === "text" || ev.type === "thinking" || ev.type === "tool_call")) {
           r.answered = false;
           r.open = [];
@@ -893,8 +921,8 @@ export class Life {
       if (!r.sleep) {
         const c = this.d.config();
         fs.rmSync(this.endFile(c), { force: true });
-        // what the wake read is read; what it never took waits for the next wake's prompt
-        this.bookGiven(c);
+        // what the wake read is read; what it never took, or was given and never came to, waits for the next wake's prompt
+        fs.rmSync(path.join(c.dataDir, `${WAKE_INBOX_FILE}.given`), { force: true });
         fs.rmSync(path.join(c.dataDir, WAKE_INBOX_FILE), { force: true });
       }
     }
@@ -945,7 +973,9 @@ export class Life {
       // kept first, so it also holds when closing the wake fails
       // where there was no money each start is asked about first, so a message need not wait for its turn
       const noMoney = this.counted() && end.reason === "limit" && r.left?.opens === false;
-      if (!r.spoke && end.costUsd <= 0 && !noMoney && !brain.wakeById(r.id)?.note) brain.setState("silentWake", String(r.id));
+      const silent = !r.spoke && end.costUsd <= 0 && !noMoney && !brain.wakeById(r.id)?.note;
+      if (silent) brain.setState("silentWake", String(r.id));
+      brain.setState(STUMBLES_KEY, silent || (end.reason === "limit" && !noMoney) ? String(num(brain.state(STUMBLES_KEY)) + 1) : "0");
       this.finish(r, end, readings);
     } catch (e) {
       this.d.journal.write("wake-error", r.id, { error: e instanceof Error ? e.message : String(e) });
@@ -1123,17 +1153,20 @@ export class Life {
     if (status === "limit" && r.left?.more && r.left.more > now) {
       next = r.left.more;
       this.limitUntil = now;
+      this.limitSure = false;
     } else if (status === "limit") {
       const exhausted = latest ? [latest.fiveHour, latest.week].filter((w) => w.used >= 1 && w.resetsAt > now) : [];
       if (exhausted.length > 0) next = Math.min(...exhausted.map((w) => w.resetsAt));
       else if (latest && latest.fiveHour.resetsAt > now) next = latest.fiveHour.resetsAt;
       else next = now + LIMIT_BACKOFF[Math.min(this.limitStep++, LIMIT_BACKOFF.length - 1)]!;
       this.limitUntil = next;
+      this.limitSure = exhausted.length > 0;
     } else {
       this.limitStep = 0;
     }
     brain.setState("limitUntil", String(this.limitUntil));
     brain.setState("limitStep", String(this.limitStep));
+    brain.setState("limitSure", this.limitSure ? "1" : "");
     if (end.reason === "auth") {
       this.cantThink = true;
       brain.setState("cantThink", "1");
@@ -1174,21 +1207,38 @@ export class Life {
   }
 
   // New messages reach a running wake through its tool-call hook: they are put out in WAKE_INBOX_FILE,
-  // the hook moves that file to `.given` as it hands them over, and they are marked read here.
+  // the hook moves that file to `.given` as it hands them over, and they are marked read once the model goes on after that.
   private handOver(r: Running, c: Config): void {
-    this.bookGiven(c);
     const file = path.join(c.dataDir, WAKE_INBOX_FILE);
-    if (fs.existsSync(file) || fs.existsSync(`${file}.given`)) return;
+    if (fs.existsSync(`${file}.given`)) return; // it is told with the next answer of its model, and marked read then
     r.offered ??= new Set();
-    const heard = this.rooms && !livesAlone(c.dataDir) ? pending(this.d.brain.db).filter((h) => !r.offered!.has(-h.id)).slice(0, MAX_HEARD) : [];
-    const fresh = [...this.d.brain.unread().map((m) => ({ id: m.id, text: m.line })), ...heard.map((h) => ({ id: -h.id, text: h.line, room: true }))].filter((m) => !r.offered!.has(m.id));
+    const heard = this.rooms && !livesAlone(c.dataDir) ? pending(this.d.brain.db).filter((h) => !r.offered!.has(-h.id)).sort(personFirst).slice(0, MAX_HEARD) : [];
+    const fresh = [...this.d.brain.unread().map((m) => ({ id: m.id, text: m.line, person: true })), ...heard.map((h) => ({ id: -h.id, text: h.line, room: true, person: h.person }))].filter((m) => !r.offered!.has(m.id));
     if (fresh.length === 0) return;
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(fresh));
+    let before: typeof fresh = [];
+    if (fs.existsSync(file)) {
+      // something still lies there, not taken yet: only its person's words are put on top of it
+      if (!fresh.some((m) => m.person)) return;
+      try {
+        // taken back first, so nothing is handed over twice
+        fs.renameSync(file, `${file}.back`);
+        before = JSON.parse(fs.readFileSync(`${file}.back`, "utf8"));
+      } catch {
+        return; // taken just now
+      }
+    }
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify([...before, ...fresh].sort(personFirst)));
     fs.renameSync(`${file}.tmp`, file);
+    fs.rmSync(`${file}.back`, { force: true });
     for (const m of fresh) r.offered.add(m.id);
   }
 
-  private bookGiven(c: Config): void {
+  private taken(r: Running): void {
+    r.handed ||= fs.existsSync(path.join(this.d.config().dataDir, `${WAKE_INBOX_FILE}.given`));
+  }
+
+  private bookGiven(r: Running, c: Config): void {
+    r.handed = false;
     const given = path.join(c.dataDir, `${WAKE_INBOX_FILE}.given`);
     let ids: number[] = [];
     try {
@@ -1312,7 +1362,10 @@ export class Life {
     };
   }
 
-  private decide(decision: string, reason = "", until: number | null = null): void {
+  // `hold`: why what its person writes has to wait, and until when, for them to see
+  private decide(decision: string, reason = "", until: number | null = null, hold?: Hold, holdUntil = until): void {
+    const holds = hold ? JSON.stringify({ why: hold, until: holdUntil }) : "";
+    if (holds !== (this.d.brain.state(HOLDS_KEY) ?? "")) this.d.brain.setState(HOLDS_KEY, holds);
     const key = `${decision}|${reason}`; // a moving retry time alone is not a new decision
     if (key === this.lastDecision) return;
     this.lastDecision = key;

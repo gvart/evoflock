@@ -44,6 +44,7 @@ export default {
 | `lib/ui.js` | `pick` (list to choose from), `slider`, `toggle`, `icon`, `ask` (before a big step), `dialog`, `say` (with Undo), `did`; `data-tip` |
 | `lib/creature.js` | `creature(c, width)` |
 | `lib/chat.js`, `edge.js` | the one chat; `talkTo` |
+| `lib/chat-state.js` | the line above the message box: what becomes of your last words |
 | `lib/jar.js` | `await spend(button, { about, go })` before anything that costs money. Never a price on a button |
 | `lib/menu.js` | `menuFor('belief', (el) => ({ title, items }))` with `data-cx="belief"`: the right-click menu |
 | `lib/look.js` | dark (at first) or light, `size()`: how many live here |

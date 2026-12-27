@@ -11,9 +11,9 @@ import type { TrialCommand } from './trials.ts'
 import type { ExperimentCommand } from './experiments.ts'
 import { TAKES_LONG } from './versions.ts'
 
-import type { UpgradeCommand } from './upgrade.ts'
+import type { EraseCommand, UpgradeCommand } from './upgrade.ts'
 
-export type AnyCommand = UpgradeCommand | AccessCommand | Command | CatchCommand | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | HouseCommand | ConnectionCommand | RoleCommand | ExperimentCommand | TrialCommand | AskCommand | DoorCommand | ProjectCommand | BoundsCommand | MoveCommand | FarCommand
+export type AnyCommand = UpgradeCommand | EraseCommand | AccessCommand | Command | CatchCommand | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | HouseCommand | ConnectionCommand | RoleCommand | ExperimentCommand | TrialCommand | AskCommand | DoorCommand | ProjectCommand | BoundsCommand | MoveCommand | FarCommand
 
 /** What sends one JSON line to the helper's socket and gives back the one it answers. */
 export function helperClient(socketPath: string) {

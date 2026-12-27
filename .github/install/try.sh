@@ -68,6 +68,40 @@ if [[ $way == system ]]; then
   echo "== it was taken over"
 fi
 
+# what of Evoflock is on the system: nothing, once it was taken away
+left() { sudo sh -c "ls -d /etc/keeper* /etc/creature* /opt/keeper* /opt/pi /opt/pi.* /var/lib/creature* /var/lib/keeper* /var/lib/evoflock* /home/creature /etc/sudoers.d/*creature* /etc/systemd/system/keeper* /etc/systemd/system/creature* 2>/dev/null; getent passwd | grep -E '^(creature|keeper)'; getent group | grep -E '^(creature|keeper)'; podman ps -aq; podman network ls --format '{{.Name}}' | grep creature; nft list tables | grep creatures; true"; }
+
+if [[ $way == system ]]; then
+  # erased from the page: the house takes itself off its computer, with whoever lives there, and nothing else goes
+  sudo sh -c 'echo "not of Evoflock" > /etc/not-evoflock; mkdir -p /var/lib/not-evoflock; echo kept > /var/lib/not-evoflock/file'
+  # the house was started anew just before, and keeps who is signed in only while it runs
+  cookie=$(enter "$password"); [[ -n $cookie ]] || fails "the password was lost"
+  packages=$(dpkg -l | wc -l); units=$(systemctl list-unit-files --state=enabled --no-legend | grep -Ev 'keeper|creature' | sort)
+  ask "$at/api/environments" | grep -q '"erases":true' || fails "the house does not say that it can erase itself"
+  name=$(ask "$at/api/environments" | sed 's/.*"called":"\([^"]*\)".*/\1/')
+  if ask -d '{"name":"not its name"}' "$at/api/house/erase"; then fails "it was erased without its name"; fi
+  # nor by the route for plain commands, with the name or without
+  if ask -d '{"do":"erase"}' "$at/api/command"; then fails "it took an erase as a plain command"; fi
+  if ask -d "{\"do\":\"erase\",\"name\":\"$name\"}" "$at/api/command"; then fails "it took an erase as a plain command"; fi
+  sleep 5
+  enter "$password" | grep . >/dev/null || fails "a wrong name changed something"
+  ask -d "{\"name\":\"$name\"}" "$at/api/house/erase"; echo
+  for i in $(seq 90); do [[ -n $(left) ]] || break; sleep 2; done
+  [[ -z $(left) ]] || { left; sudo journalctl --no-pager -n 60 -u 'evoflock-erase-*' || true; fails "something of it is left after erasing from the page"; }
+  ! curl -fs -o /dev/null "$at/" || fails "the page is still there"
+  [[ $(sudo cat /etc/not-evoflock) == 'not of Evoflock' && $(sudo cat /var/lib/not-evoflock/file) == kept ]] || fails "it took away what was not its own"
+  [[ $(dpkg -l | wc -l) == "$packages" ]] || fails "packages changed by erasing"
+  [[ $(systemctl list-unit-files --state=enabled --no-legend | grep -Ev 'keeper|creature' | sort) == "$units" ]] || fails "other services changed by erasing"
+  echo "== it erased itself from the page, and nothing else"
+  # and the computer takes a new house afterwards
+  run $options
+  cookie=$(enter "$password"); [[ -n $cookie ]] || fails "a new house does not open after erasing"
+  # what the erased house had is not in it: the model that was added there for the one who was born
+  models=$(ask --retry 10 --retry-connrefused --retry-delay 2 "$at/api/models") || fails "the new house does not answer"
+  [[ $models != *'"Nobody"'* ]] || fails "something of the erased house is still there"
+  echo "== a new house was put there afterwards"
+fi
+
 # removed: not without a yes, and then nothing is left of it
 if ANSWER=no run $options --remove; then fails "it was removed without a yes"; fi
 enter "$password" | grep . >/dev/null || fails "a no changed something"
@@ -76,7 +110,7 @@ ANSWER=remove run $options --remove
 if [[ $way == docker ]]; then
   [[ -z $(docker ps -aq --filter name=evoflock)$(docker volume ls -q --filter name=evoflock)$(docker image ls -q 'evoflock-house') ]] || { docker ps -a; docker volume ls; docker image ls; fails "something of it is left"; }
 else
-  left=$(sudo sh -c "ls -d /etc/keeper* /etc/creature* /opt/keeper* /opt/pi /opt/pi.* /var/lib/creature* /var/lib/keeper* /var/lib/evoflock* /home/creature /etc/sudoers.d/*creature* /etc/systemd/system/keeper* /etc/systemd/system/creature* 2>/dev/null; getent passwd | grep -E '^(creature|keeper)'; getent group | grep -E '^(creature|keeper)'; podman ps -aq; podman network ls --format '{{.Name}}' | grep creature; nft list tables | grep creatures; true")
+  left=$(left)
   [[ -z $left ]] || { echo "$left"; fails "something of it is left"; }
 fi
 echo "== it was removed"

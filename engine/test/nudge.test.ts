@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { nudge } from "../src/nudge.ts";
+import { ANSWER_NOW, nudge } from "../src/nudge.ts";
 
 const MIN = 60_000;
 const END = Date.UTC(2026, 0, 1, 16);
@@ -49,7 +49,7 @@ test("deliver hands over waiting messages once, in the words Wren reads", async 
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "inbox-")), "wake-inbox.json");
   assert.equal(deliver(f), null);
   fs.writeFileSync(f, JSON.stringify([{ id: 3, text: "hi" }, { id: 4, text: "and hello" }]));
-  assert.equal(deliver(f), "A message from the person who made you: hi\n\nA message from the person who made you: and hello");
+  assert.equal(deliver(f), `A message from the person who made you: hi\n\nA message from the person who made you: and hello\n\n${ANSWER_NOW}`);
   assert.equal(deliver(f), null);
   assert.deepEqual(JSON.parse(fs.readFileSync(`${f}.given`, "utf8")).map((m: { id: number }) => m.id), [3, 4]);
   // while the last hand-over is not yet booked, nothing new is handed over
@@ -63,11 +63,28 @@ test("run as a hook it hands over a waiting message mid-wake, before any reminde
   fs.writeFileSync(f, JSON.stringify({ wakeId: 1, endsAt: Date.now() + 60 * MIN, why: null }));
   fs.writeFileSync(path.join(dir, "wake-inbox.json"), JSON.stringify([{ id: 1, text: "there is no speaker" }]));
   const r = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "src", "nudge.ts"), f], { input: "{}", encoding: "utf8" });
-  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, "A message from the person who made you: there is no speaker");
+  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, `A message from the person who made you: there is no speaker\n\n${ANSWER_NOW}`);
+});
+
+test("a tool of a subagent gets neither: both are for the one who started it", () => {
+  const f = file(), inbox = path.join(path.dirname(f), "wake-inbox.json");
+  fs.writeFileSync(f, JSON.stringify({ wakeId: 1, endsAt: Date.now() + MIN, why: null }));
+  fs.writeFileSync(inbox, JSON.stringify([{ id: 1, text: "hi" }]));
+  const run = (input: string) => spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "src", "nudge.ts"), f], { input, encoding: "utf8" }).stdout;
+  assert.equal(run(JSON.stringify({ agent_id: "a1", agent_type: "Explore" })), "");
+  assert.ok(fs.existsSync(inbox));
+  assert.match(run("{}"), /hi.*About 1 minute/s);
 });
 
 test("one that was asked to rest is told so, and not that its energy is gone", () => {
   const text = nudge(file("asked"), END - 3 * MIN)!;
   assert.match(text, /because you were asked to rest now\. Finish what you are doing/);
   assert.doesNotMatch(text, /energy/);
+});
+
+test("a subagent is started beside the one who starts it; what a subagent starts is left as it is", () => {
+  const run = (input: object) => spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "src", "nudge.ts"), "--apart"], { input: JSON.stringify(input), encoding: "utf8" }).stdout;
+  assert.deepEqual(JSON.parse(run({ tool_name: "Agent", tool_input: { prompt: "look" } })).hookSpecificOutput.updatedInput, { prompt: "look", run_in_background: true });
+  assert.equal(run({ tool_name: "Agent", tool_input: { prompt: "look", run_in_background: true } }), "");
+  assert.equal(run({ agent_id: "a1", tool_name: "Agent", tool_input: { prompt: "look" } }), "");
 });

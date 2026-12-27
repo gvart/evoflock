@@ -835,14 +835,14 @@ test("a message that met no money wakes it when the limit was raised", async () 
   w.money.left = LEFT;
   await w.pass(2 * MIN);
   assert.deepEqual([w.requests.length, w.wake().reason], [2, "message"]);
-  // a refusal while there is money is no such thing: it waits its turn
+  // a refusal while there is money is no such thing: it is tried again less and less often
   const odd = world(async function* () { yield spent402; });
   odd.lived(5000);
   odd.brain.receive("hello");
   await odd.pass(MIN);
   odd.money.left = { ...LEFT, more: MIDNIGHT };
   await odd.pass(10 * MIN);
-  assert.equal(odd.requests.length, 1);
+  assert.equal(odd.requests.length, 4);
 });
 
 test("a stop while it asks what an abandoned wake cost waits for the answer, and the wake is closed", async () => {

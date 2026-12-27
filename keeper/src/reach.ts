@@ -1,6 +1,7 @@
 import { openTimes, type Day } from './project-hours.ts'
 
-/** When a word from the owner reaches a creature: at any hour but those for sleep, on call at every hour, never on pause.
+/** When a word from the owner reaches a creature: at every hour, never on pause. One whose engine is from before
+ *  (`night` is false) is not reached in its hours for sleep, unless it is on call.
  *  In moments, not in hours of a clock, so that a page can show them on the owner's own. */
 export type Reach = {
   /** a word wakes it now, or is read in the wake it is in */ now: boolean
@@ -9,13 +10,23 @@ export type Reach = {
   /** the coming 24 hours as its day is planned, whatever pause it is on. All of them: one stretch from now on */ times: { from: number; to: number }[]
   onCall: boolean
 }
+/** What holds back the owner's words, as the engine writes it (engine/src/answer.ts). */
+export type Holds = { why: 'usage' | 'busy' | 'signin' | 'model' | 'minutes' | 'money'; until: number | null }
+const HOLDS = new Set(['usage', 'busy', 'signin', 'model', 'minutes', 'money'])
+/** The creature can write its own brain, so anything may stand there. */
+export function holdsOf(text: string): Holds | null {
+  try {
+    const h = JSON.parse(text || 'null') as { why?: unknown; until?: unknown } | null
+    return h && HOLDS.has(String(h.why)) ? { why: String(h.why) as Holds['why'], until: Number.isFinite(h.until) ? h.until as number : null } : null
+  } catch { return null }
+}
 const DAY = 24 * 3_600_000, STOPPED_AFTER = 20 * 60_000
 const awake = (p: Day['parts'][number]) => p.profile !== 'asleep'
 
-export function reachOf(c: { /** null: its hours can't be read */ day: Day | null; onCall: boolean; alone: boolean; /** its program last said that it runs */ aliveAt: number | null }, now: number): Reach | null {
+export function reachOf(c: { /** null: its hours can't be read */ day: Day | null; onCall: boolean; /** its engine wakes for its owner's words in its hours for sleep too */ night?: boolean; alone: boolean; /** its program last said that it runs */ aliveAt: number | null }, now: number): Reach | null {
   if (!c.day) return null
   if (c.alone) return { now: false, why: 'alone', until: null, times: [], onCall: false }
-  const plan: Day = c.onCall ? { ...c.day, parts: [], pause: null } : { ...c.day, pause: null }, pause = c.day.pause
+  const plan: Day = c.onCall || c.night ? { ...c.day, parts: [], pause: null } : { ...c.day, pause: null }, pause = c.day.pause
   const from = (t: number) => openTimes(plan, t, awake, DAY), times = from(now), first = times[0], open = first?.from === now
   const is = (why: Reach['why'], until: number | null): Reach => ({ now: why === null, why, until, times, onCall: c.onCall })
   if (c.aliveAt !== null && now - c.aliveAt > STOPPED_AFTER) return is('stopped', null)

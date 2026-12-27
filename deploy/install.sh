@@ -142,6 +142,8 @@ install -d -m 0750 -o root -g keeper /opt/keeper
 rsync -a --delete --chown=root:keeper --chmod=D0750,F0640 \
   --exclude node_modules/ --exclude test/ --exclude test-results/ \
   "$stage/keeper/" /opt/keeper/
+# what takes Evoflock off this computer again, for the page's "Erase this house" (the helper runs it as root)
+[[ ! -f "$stage/deploy/remove.sh" ]] || install -m 0700 -o root -g root "$stage/deploy/remove.sh" /opt/keeper/remove.sh
 
 say "settings"
 put 0640 root:keeper /etc/keeper.env <<EOF

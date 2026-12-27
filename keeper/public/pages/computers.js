@@ -5,7 +5,7 @@ import { creature } from '../lib/creature.js'
 import { house, living, nameOf, refresh } from '../lib/house.js'
 import { chip } from '../lib/parts.js'
 import { MIN, ago, clock, date, dayKey } from '../lib/time.js'
-import { ask, did, icon, pick, say, toggle } from '../lib/ui.js'
+import { ask, dialog, did, icon, pick, say, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame, leads } from './app-frame.js'
 import { AT, at } from './backup-parts.js'
@@ -113,6 +113,7 @@ ${how ? html`<div><p class="sm">${e.version ? `${titleOf(e)} can’t fetch a new
 /** The last line of an opened one: removing it, or why the house's own can't be. */
 function parting(cx, e, title) {
   const who = whoIn(e), n = who.length
+  if (e.here && cx.data.erases) return html`<div class="evx"><div><b>The house itself runs here</b><p class="sm">Your agents, what they know and these pages are kept on this computer. Move the house to another computer with a backup, or erase it from this one for good.</p></div><a class="btn end" href=${cx.href('backup')}>Move the house</a><button type="button" class="btn red" onclick=${() => erase(cx, e, title, who)}>Erase this house</button></div>`
   if (e.here) return html`<div class="evx"><div><b>The house itself runs here, so it can’t be removed</b><p class="sm">Your agents, what they know and these pages are kept on this computer. To let the house live on another one, move it with a backup.</p></div><a class="btn end" href=${cx.href('backup')}>Move the house</a></div>`
   return html`<div class="evx"><div><b>Remove ${title} from the house</b><p class="sm">${n ? `${n === 1 ? 'Its agent stays' : `Its ${n} agents stay`} on that computer, and you no longer see ${n === 1 ? 'it' : 'them'} here.` : 'Nobody lives there.'} You can add it again at any time.</p></div><button type="button" class="btn red" aria-label=${`Remove ${title} from the house`} onclick=${() => leave(cx, e, title, who)}>Remove</button></div>`
 }
@@ -127,6 +128,26 @@ function row(cx, e) {
 <div class="evv">${e.plain ? '' : html`<span class="sm">Version</span><b>${versionOf(e)}</b>${old ? chip(`${to} is there`, 'need') : ''}`}</div>
 <div class="eva">${e.plain ? '' : upgradeOf(cx, e, (id) => cx.set({ at: id, how: id }), true)}<button type="button" class="btn evm" aria-expanded=${String(open)} aria-label=${`${open ? 'Close' : 'Manage'} ${title}`} onclick=${() => toggleOpen(cx, e.id)}>${open ? 'Close' : 'Manage'}<span class="evi">${icon('up', 16, 2)}</span></button></div></div>
 ${open ? html`<div class="evp"><div class="evg">${e.plain ? '' : settings(cx, e, title)}${facts(cx, e, h)}</div>${e.plain ? '' : upgradeNotes(cx, e)}${parting(cx, e, title)}</div>` : ''}</article>`
+}
+/** The end of the house on its computer: what goes and what stays, and the computer's name typed before the button works. */
+async function erase(cx, e, title, who) {
+  const all = who, others = cx.data.hosts.length
+  let typed = '', busy = false, why = ''
+  const gone = all.length ? `${names(all.map(nameOf))} ${all.length === 1 ? 'is' : 'are'} gone for good, with all ${all.length === 1 ? 'it knows' : 'they know'}.` : 'Nobody lives here now.'
+  const yes = await dialog({ label: `Erase this house from ${title}?`, safe: false, view: (close, draw) => html`<h2 class="dlh">Erase this house from ${title}?</h2>
+<p class="evq">${all.length ? html`<span class="evc">${all.slice(0, 4).map((c) => creature(c, 30))}</span>` : ''}<span><b>${gone}</b> This can’t be undone.</span></p>
+<div class="eve"><small>Also erased</small><ul><li>Work, talk, whiteboards and every setting of this house</li><li>Evoflock itself on that computer: its services, accounts and files</li></ul></div>
+<div class="eve"><small>Stays</small><ul><li>Everything else on that computer</li>${others ? html`<li>${others === 1 ? 'The other computer keeps its agents, but belongs' : `The ${others} other computers keep their agents, but belong`} to no house until ${others === 1 ? 'it joins' : 'they join'} one</li>` : ''}<li>A backup file you saved before</li></ul></div>
+<div class="evf"><label for="ev-name">Type the name of the computer to go on</label><input id="ev-name" class="fd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder=${title} value=${typed} oninput=${(_e, el) => { typed = el.value; why = ''; draw() }}></div>
+${why ? html`<p class="sm cpz" role="alert">${icon('warn', 16)}<span>${why}</span></p>` : ''}
+<div class="dlb"><a class="tx evb" href=${cx.href('backup')} onclick=${() => close(false)}>Save a backup first</a><button type="button" class="btn" data-safe onclick=${() => close(false)}>Keep it</button><button type="button" class="btn red" ?disabled=${busy || typed.trim() !== title} onclick=${async () => {
+    busy = true; draw()
+    try { await post('/house/erase', { name: typed.trim() }); close(true) } catch (err) { busy = false; why = err.message; draw() }
+  }}>Erase everything</button></div>
+<p class="sm">Afterwards ${window.wrenApp?.houseErased ? 'the app opens its first page, where you can start a new house or open another one' : 'this page stops working'}.</p>` })
+  if (!yes) return
+  if (window.wrenApp?.houseErased) void window.wrenApp.houseErased().catch(() => {})
+  await dialog({ label: 'This house is erased', safe: null, view: () => html`<h2 class="dlh">Evoflock is being erased from ${title}</h2><p class="dlt">That takes a minute. This page stops working now, and you can close it.</p>` })
 }
 async function leave(cx, e, title, who) {
   const one = who.length === 1
@@ -169,8 +190,9 @@ export default {
     let newest = null
     // what you set for each; a house from before there were environments has none, and shows the computers as they are
     cx.state.app ??= await Promise.resolve(window.wrenApp?.read?.()).then((a) => (a?.version ? { version: a.version, here: !!a.here } : null), () => null)
-    const envs = environments(cx.signal).then((r) => { newest = r.newest ?? null; return r.environments }, (err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
-    try { const { hosts, here } = await get('/hosts', cx.signal); const e = await envs; return { hosts, here, envs: e, newest } } catch (err) { if (err.status === 404) return { hosts: [], alone: true, envs: await envs, newest }; throw err }
+    let erases = false
+    const envs = environments(cx.signal).then((r) => { newest = r.newest ?? null; erases = r.erases === true; return r.environments }, (err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
+    try { const { hosts, here } = await get('/hosts', cx.signal); const e = await envs; return { hosts, here, envs: e, newest, erases } } catch (err) { if (err.status === 404) return { hosts: [], alone: true, envs: await envs, newest, erases }; throw err }
   },
   view(cx) {
     const { hosts, alone } = cx.data, off = hosts.filter((h) => h.status === 'unreachable').length, n = hosts.length + 1

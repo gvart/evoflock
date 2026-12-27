@@ -12,7 +12,7 @@ import { fakeAdapter } from "../src/adapter/fake.ts";
 import type { WakeRequest } from "../src/adapter/types.ts";
 import { Life, WAKE_INBOX_FILE } from "../src/life.ts";
 import { deliver } from "../src/nudge.ts";
-import { calledInRoom, calledToAnswer, heardIn, pending, personLine, roomOf, roomsSection, take } from "../src/chat.ts";
+import { calledInRoom, heardIn, pending, personLine, roomOf, roomsSection, take } from "../src/chat.ts";
 import type { ChatClient, ChatEvent, Next } from "../src/chat.ts";
 
 const START = Date.UTC(2026, 0, 1, 8);
@@ -117,7 +117,7 @@ test("in a life: its person in a room wakes it, another creature does not; awake
     reasons.push(brain.wakeById(req.wakeId)!.reason);
     if (during) await during();
     brain.rest(req.wakeId, { note: "rested", nextWakeAt: clock.now() + 600 * MIN, deepNext: false });
-    return [{ type: "text" as const, text: "ok" }];
+    return [{ type: "tool_result" as const, id: "1", output: "", isError: false }, { type: "text" as const, text: "ok" }];
   };
   const life = new Life({ brain, chat, adapter: fakeAdapter([script, script, script, script]), config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: () => {} });
   const tick = async () => {
@@ -212,8 +212,8 @@ test("a feeling towards another: only by a name from its rooms; told again while
 test("its person's answer to something it asked for is told, and only one it can go on with wakes it", () => {
   const { brain } = world();
   take(brain, START, next([inRoom(1, "answer", { text: "You asked to pause Moss. Your person said no.", wakes: false })]), true);
-  assert.equal(calledToAnswer(brain.db), false);
+  assert.equal(calledInRoom(brain.db), false);
   take(brain, START, next([inRoom(2, "answer", { text: "You asked to wake Moss early. Your person said yes.", wakes: true })]), true);
-  assert.equal(calledToAnswer(brain.db), true);
+  assert.equal(calledInRoom(brain.db), true);
   assert.deepEqual(pending(brain.db).map((h) => h.line), ["You asked to pause Moss. Your person said no.", "You asked to wake Moss early. Your person said yes."]);
 });

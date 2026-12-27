@@ -26,7 +26,7 @@ import { chatRoutes } from './web-chat.ts'
 import { Afar, readTalk, withAfar } from './afar.ts'
 import { jobRoutes, type JobRoutes } from './web-jobs.ts'
 import type { Tested } from './job-fit.ts'
-import { reachOf } from './reach.ts'
+import { holdsOf, reachOf } from './reach.ts'
 import { searchRoutes, type Memory } from './web-search.ts'
 import { projectRoutes, type TeamProjects } from './web-projects.ts'
 import { whiteboardRoutes, type WhiteboardRoutes } from './web-whiteboards.ts'
@@ -57,7 +57,7 @@ import { doorPages } from './web-doors.ts'
 import { bringsHouse, housePages } from './web-house.ts'
 import { readMachine } from './machine.ts'
 import { Environments, HERE, nameHere, placeHere, type Environment } from './environments.ts'
-import { isVersion, versioned, type Newest } from './upgrade.ts'
+import { erasesHere, isNameHere, isVersion, versioned, type Newest } from './upgrade.ts'
 import { experimentPages } from './web-experiments.ts'
 import { accessPages } from './web-access.ts'
 import { rolePages, type House } from './web-roles.ts'
@@ -1795,6 +1795,8 @@ function makeSite(o: SiteOptions) {
     if (/^(role|group|ask)-/.test(c.do)) return json(res, 400, { ok: false, error: 'roles and what waits for a yes have routes of their own' })
     if (/^(experiment|village)-/.test(c.do)) return json(res, 400, { ok: false, error: 'experiments have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
+    // what changes the whole computer is asked for on its own routes, which check more: never by a bare command
+    if (c.do === 'erase' || c.do === 'upgrade') return json(res, 400, { ok: false, error: 'upgrading and erasing the house have routes of their own' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
     if (c.do === 'message' && c.n === undefined && prev && prev.text === c.text && now() - prev.at < DUPE_MS) {
@@ -1844,7 +1846,16 @@ function makeSite(o: SiteOptions) {
   }
   // the newest release there is, for a page that has no app around it to say which version it wants
   const newest = envs ? o.newest ?? null : null
-  const envView = () => { const environments = envList(); return { default: environments.find((e) => e.default)!.id, environments, newest: newest?.get() ?? null, ...(fed ? {} : { alone: true }) } }
+  const envView = () => { const environments = envList(); return { default: environments.find((e) => e.default)!.id, environments, newest: newest?.get() ?? null, erases: erasesHere(), ...(fed ? {} : { alone: true }) } }
+  /** Takes this house off its computer for good. Only after the name of that computer was typed, so that no slip does it. */
+  async function eraseHouse(req: IncomingMessage, res: ServerResponse) {
+    let name: unknown
+    try { name = obj(await readBody(req)).name } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    if (!isNameHere(name, setupData ?? '/')) return json(res, 400, { ok: false, error: 'Type the name of the computer as it stands on the page.' })
+    if (!erasesHere()) return json(res, 409, { ok: false, error: 'This house can’t take itself off its computer. Run the install command there with --remove.' })
+    const r = await o.send({ do: 'erase', name: String(name).trim() }).catch((err): Result => ({ ok: false, error: (err as Error).message }))
+    return json(res, r.ok ? 200 : r.status ?? 502, r.ok ? { ok: true } : { ok: false, error: r.error ?? 'That did not work.' })
+  }
   /** Brings one environment to a newer version: this computer through its helper, a paired one by asking it. Never by itself. */
   async function upgradeEnv(req: IncomingMessage, res: ServerResponse, id: string) {
     let version: unknown
@@ -2125,6 +2136,7 @@ function makeSite(o: SiteOptions) {
     }
     const up = /^\/api\/environments\/(here|h\d{1,6})\/upgrade$/.exec(path)
     if (method === 'POST' && up && envs) return upgradeEnv(req, res, up[1]!)
+    if (method === 'POST' && path === '/api/house/erase' && envs && !o.scoped) return eraseHouse(req, res)
     // from the house alone: this paired computer brings itself to a newer version
     if (method === 'POST' && path === '/api/upgrade' && o.trusted && !o.scoped) {
       let version: unknown
@@ -2347,6 +2359,11 @@ function makeSite(o: SiteOptions) {
     return { ...seen, hosts: hosts.size, leads }
   }
 
+  function doingSince(from: number): { tool: string; at: number } | null {
+    const e = eventsWhere("type = 'model-tool_call' AND at >= ? ORDER BY at DESC, seq DESC LIMIT 1", from)[0], tool = e && obj(e.payload).name
+    return typeof tool === 'string' ? { tool: tool.slice(0, 80), at: e!.at } : null
+  }
+
   /** What the list of creatures shows of this one. */
   function listing() {
     const c = creatureNow()
@@ -2355,17 +2372,20 @@ function makeSite(o: SiteOptions) {
       mood: (db.prepare('SELECT label FROM mood ORDER BY at DESC, id DESC LIMIT 1').get() as { label: string } | undefined)?.label ?? null,
       aliveAt: Number(db.prepare("SELECT value FROM state WHERE key = 'aliveAt'").get()?.value) || null,
       said: (db.prepare("SELECT max(id) AS id FROM messages WHERE direction = 'out'").get() as { id: number | null }).id ?? 0,
+      night: db.prepare("SELECT value FROM state WHERE key = 'answersAlways'").get()?.value === '1',
+      holds: String(db.prepare("SELECT value FROM state WHERE key = 'holds'").get()?.value ?? ''),
     }))
-    const last = b?.last
+    const last = b?.last, awake = last !== undefined && last.endedAt === null && c?.state !== 'dead'
     return {
       name: c?.name ?? null, lifeId: c?.lifeId ?? null, alive: c !== null && c.state !== 'dead', birth: birthNow(), mode: c?.mode ?? null,
-      awake: last !== undefined && last.endedAt === null && c?.state !== 'dead',
+      awake, /** awake: the tool it used last in this wake, and since when */ doing: awake ? doingSince(last.startedAt as number) : null,
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
       /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}),
       state: c?.state ?? 'empty', day: c?.day ?? null, ...(c?.colours ? { colours: c.colours } : {}), ...(c?.pattern ? { pattern: c.pattern } : {}),
       /** for a page over many: how it rests, until when, and whether it waits for its person */
       paused: c !== null && c.state !== 'dead' && pausedNow(), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
-      /** when a word from its person reaches it */ reach: c === null || c.state === 'dead' ? null : reachOf({ day: day(), onCall: onCallNow(), alone: c.mode === 'alone', aliveAt: b?.aliveAt ?? null }, now()),
+      /** when a word from its person reaches it */ reach: c === null || c.state === 'dead' ? null : reachOf({ day: day(), onCall: onCallNow(), night: b?.night ?? false, alone: c.mode === 'alone', aliveAt: b?.aliveAt ?? null }, now()),
+      /** why its person's words don't wake it now although they reach it, and until when */ holds: awake ? null : holdsOf(b?.holds ?? ''),
     }
   }
 
