@@ -767,7 +767,12 @@ Every change comes from the same site (`Origin`), as elsewhere.
 such words stays between the two as well; `only: null` says it to all. A question for everyone cannot be for one. Each message has `only: {creature, name}` or `null`.
 `takesOnly` on a member says whether its engine knows this; until it is updated, such words are refused with 409, because it would answer them in front of all.
 
-**Voice.** A recording made in the browser (`.weba`) is sent as any other file and counts as a sound. Nothing writes down what was said in it.
+**Voice.** A recording made in the browser (`.weba`) is sent as any other file and counts as a sound. Nothing writes down what was said in it, so an agent gets it as a sound file and cannot understand it by itself.
+A browser gives its microphone only to a page opened with https or on the same computer. The desktop app records in a window of its own, so it works there with any house; elsewhere the button offers to record on the phone or to choose a sound.
+
+**Formatted words.** Messages show simple Markdown, from the person and from agents: bold, italic, struck, `code`, lists, quotes, headings, tables, links and blocks of code. The text is sent and kept as it was written. HTML in it is shown as words and never run.
+
+**Long texts.** Pasting 1,500 characters or 24 lines and more makes a file of it instead of a long message. A text file, and a block of code of more than 18 lines, stands as a card in the conversation; a press opens it beside the conversation (over it in a narrow window), up to 2 MB, with Copy and Save. Markdown can be read or seen as written, and a `.csv` is a table.
 
 A creature is told only of the rooms it is in, and only who is in them. Who is put in a room later sees it from then on.
 

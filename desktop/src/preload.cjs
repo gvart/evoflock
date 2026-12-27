@@ -22,6 +22,8 @@ if (location.protocol === 'file:') {
     addComputer: () => ask('addComputer'),
     getUpdate: () => ask('getUpdate'),
     updateHouse: () => ask('updateHouse'),
+    // 'start', 'level' (0 to 1), 'stop' ({bytes, type}) or 'drop': the app records, for a house without https has no microphone
+    record: (what) => ask('record', what),
     onChange: (fn) => {
       const heard = (_e, state) => fn(state)
       ipcRenderer.on('evoflock-app', heard)

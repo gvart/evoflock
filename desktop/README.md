@@ -158,7 +158,13 @@ await app.lookForUpdate()                      // asks GitHub; onChange tells of
 await app.addComputer()                        // opens the window that adds a computer to this house
 await app.getUpdate()                          // the next step: gets the newer one, or starts the app again with it
 await app.choosingKey(true)                    // lets go of the key while a new one is pressed; then set({ key }) or choosingKey(false)
+await app.record('start')                      // records a voice in a hidden window of the app's own; also 'level', 'stop' and 'drop'
 ```
+
+`record` is there because a page opened with http from another computer gets no microphone from any browser, and most houses
+are such pages. The hidden window (`src/recorder.ts`, `ui/record.html`) may use the microphone and nothing else; the page only
+gets the finished recording. It ends by itself after 30 minutes, and is thrown away when the page changes. macOS asks the person
+the first time.
 
 | In `prefs` | Can be | |
 |---|---|---|

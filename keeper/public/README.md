@@ -44,6 +44,12 @@ export default {
 | `lib/ui.js` | `pick` (list to choose from), `slider`, `toggle`, `icon`, `ask` (before a big step), `dialog`, `say` (with Undo), `did`; `data-tip` |
 | `lib/creature.js` | `creature(c, width)` |
 | `lib/chat.js`, `edge.js` | the one chat; `talkTo` |
+| `lib/compose.js` | the box to write in: the form row, `tools` (what can be added), `tray` (what waits to be sent) |
+| `lib/rich.js` | `rich(text)` for words with form, `inline` for one line of them. Everything is escaped |
+| `lib/media.js` | `media(files)`: pictures, films, sounds and files of a message; `look` opens one large |
+| `lib/artifact.js` | `openText`: a long text or code beside the conversation, or over the page |
+| `lib/voice.js` | records a voice, through the app where there is one |
+| `lib/copy.js` | `copyText`, also on a page without https |
 | `lib/jar.js` | `await spend(button, { about, go })` before anything that costs money. Never a price on a button |
 | `lib/menu.js` | `menuFor('belief', (el) => ({ title, items }))` with `data-cx="belief"`: the right-click menu |
 | `lib/look.js` | dark (at first) or light, `size()`: how many live here |

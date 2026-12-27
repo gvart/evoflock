@@ -1,0 +1,83 @@
+// Words with their form: **bold**, lists, quotes, tables, code. Written by a person or an agent, so all of it goes in as text;
+// only the tags below are ever made of it.
+import { openText } from './artifact.js'
+import { icon } from './ui.js'
+import { html } from './view.js'
+
+const LINK = String.raw`https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]’”*_~]`
+/** A whiteboard, or one thing on it, that somebody shows in a message: written as [whiteboard 12: its title] or [whiteboard 12/45: the thing]. */
+const SHOWN = String.raw`\[whiteboard (?<board>\d{1,12})(?:\/(?<thing>\d{1,12}))?: (?<name>[^\]\n]{1,80})\]`
+const INLINE = new RegExp([
+  SHOWN, '(?<tick>`+)(?<code>[^`]|[^`][^]*?[^`])\\k<tick>(?!`)', String.raw`\[(?<label>[^\]\n]+)\]\((?<to>https?:\/\/[^()\s]+(?:\([^()\s]*\)[^()\s]*)*)\)`, `(?<url>${LINK})`,
+  String.raw`\*\*(?<bold>[^\s*](?:[^]*?[^\s])?)\*\*`, String.raw`~~(?<gone>[^\s~](?:[^\n]*?[^\s])?)~~`, String.raw`(?<![\w*\\])\*(?<it>[^\s*](?:[^*\n]*?[^\s*])?)\*(?![\w*])`, String.raw`(?<![\w\\])_(?<it2>[^\s_](?:[^_\n]*?[^\s_])?)_(?!\w)`,
+].join('|'), 'g')
+const out = (to, what) => html`<a href=${to} target="_blank" rel="noopener noreferrer">${what}</a>`
+/** One run of words, without paragraphs or lists. */
+export function inline(text) {
+  const l = []
+  let at = 0
+  for (const m of text.matchAll(INLINE)) {
+    const g = m.groups
+    l.push(text.slice(at, m.index)); at = m.index + m[0].length
+    if (g.board) l.push(html`<a class="wbshown" href=${`#/whiteboards/${g.board}${g.thing ? `/t/${g.thing}` : ''}`}><span aria-hidden="true">${icon('pen', 22)}</span><span><b>${g.name}</b><small>${g.thing ? 'On a whiteboard' : 'Whiteboard'} · Open it</small></span></a>`)
+    else if (g.code !== undefined) l.push(html`<code>${g.code.trim() || g.code}</code>`)
+    else if (g.to) l.push(out(g.to, inline(g.label)))
+    else if (g.url) l.push(out(g.url, g.url))
+    else if (g.bold) l.push(html`<strong>${inline(g.bold)}</strong>`)
+    else if (g.gone) l.push(html`<s>${inline(g.gone)}</s>`)
+    else l.push(html`<em>${inline(g.it ?? g.it2)}</em>`)
+  }
+  l.push(text.slice(at))
+  return l
+}
+
+const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/, FENCE = /^\s*(```+|~~~+)\s*([\w+#.-]*)/, RULE = /^\s*([-*_]\s*){3,}$/, ROW = /^\s*\|.*\|\s*$/, SPLIT = /^\s*\|?(\s*:?-+:?\s*\|)+\s*(:?-+:?)?\s*$/
+const cells = (l) => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'))
+/** More lines than this are a card to open beside the chat. */
+const LONG = 18
+const ENDS = { javascript: 'js', typescript: 'ts', kotlin: 'kt', python: 'py', bash: 'sh', shell: 'sh', markdown: 'md', yaml: 'yml', rust: 'rs', ruby: 'rb', golang: 'go', csharp: 'cs', 'c++': 'cpp', text: 'txt', dockerfile: 'txt' }
+function code(lines, lang) {
+  const text = lines.join('\n'), name = `code.${ENDS[lang.toLowerCase()] ?? (/^\w{1,8}$/.test(lang) ? lang.toLowerCase() : 'txt')}`
+  return lines.length > LONG ? textCard({ name, text }) : html`<pre tabindex="0"><code>${text}</code></pre>`
+}
+const NAMES = { py: 'Python', js: 'JavaScript', ts: 'TypeScript', kt: 'Kotlin', java: 'Java', go: 'Go', rs: 'Rust', rb: 'Ruby', sh: 'Shell script', yml: 'YAML', md: 'Document', txt: 'Text', csv: 'Table', tsv: 'Table', log: 'Log' }
+const kindOf = (name) => { const e = /\.(\w+)$/.exec(name)?.[1]?.toLowerCase(); return NAMES[e] ?? e?.toUpperCase() ?? 'Text' }
+/** Something long that opens beside the chat. `text`: what is in it, else `url` to ask for it. */
+export const textCard = ({ name, text, url, line = '', title = name }) => html`<button type="button" class="mcd" aria-label=${`Open ${title}`} onclick=${() => openText({ name, text, url })}><span class="mci" aria-hidden="true">${icon('file', 22)}</span><span><b class="el">${title}</b><small>${kindOf(name)}${line ? ` · ${line}` : text === undefined ? '' : ` · ${text.split('\n').length} lines`}</small></span></button>`
+
+/** The items of a list, and the lists in them. */
+function list(items) {
+  const first = items[0], l = []
+  for (const it of items) { if (it.in > first.in && l.length) l.at(-1).kids.push(it); else l.push({ ...it, kids: [] }) }
+  const rows = l.map((x) => { const box = /^\[([ xX])\]\s+/.exec(x.text); return html`<li class=${box ? 'bxd' : null}>${box ? html`<span role="img" aria-label=${box[1] === ' ' ? 'to do' : 'done'}>${box[1] === ' ' ? '☐' : '☑'}</span> ` : ''}${inline(box ? x.text.slice(box[0].length) : x.text)}${x.kids.length ? list(x.kids) : ''}</li>` })
+  return /\d/.test(first.mark) ? html`<ol start=${parseInt(first.mark, 10)}>${rows}</ol>` : html`<ul>${rows}</ul>`
+}
+/** All of what somebody wrote. A line of its own stays one, as it was typed. */
+export function rich(text) {
+  const lines = text.replace(/\r/g, '').split('\n'), l = []
+  const ends = (i) => !lines[i].trim() || /^#{1,6}\s/.test(lines[i]) || FENCE.test(lines[i]) || /^>/.test(lines[i]) || RULE.test(lines[i]) || ITEM.test(lines[i]) || (ROW.test(lines[i]) && SPLIT.test(lines[i + 1] ?? ''))
+  for (let i = 0; i < lines.length;) {
+    const x = lines[i], h = /^(#{1,6})\s+(.*?)\s*#*$/.exec(x), f = FENCE.exec(x)
+    if (!x.trim()) { i++; continue }
+    if (h) { l.push(html`<p class=${`rh r${Math.min(3, h[1].length)}`} role="heading" aria-level=${Math.min(6, h[1].length + 2)}>${inline(h[2])}</p>`); i++; continue }
+    if (f) { const s = []; for (i++; i < lines.length && !lines[i].trim().startsWith(f[1]); i++) s.push(lines[i]); i++; l.push(code(s, f[2])); continue }
+    if (RULE.test(x)) { l.push(html`<hr>`); i++; continue }
+    if (x.startsWith('>')) { const s = []; for (; i < lines.length && lines[i].startsWith('>'); i++) s.push(lines[i].replace(/^>\s?/, '')); l.push(html`<blockquote>${rich(s.join('\n'))}</blockquote>`); continue }
+    if (ROW.test(x) && SPLIT.test(lines[i + 1] ?? '')) { const head = cells(x), s = []; for (i += 2; i < lines.length && ROW.test(lines[i]); i++) s.push(cells(lines[i])); l.push(table(head.map(inline), s.map((r) => r.map(inline)))); continue }
+    if (ITEM.test(x)) {
+      const s = []
+      for (; i < lines.length; i++) {
+        const m = ITEM.exec(lines[i])
+        if (m) s.push({ in: m[1].length, mark: m[2], text: m[3] }); else if (/^\s+\S/.test(lines[i])) s.at(-1).text += `\n${lines[i].trim()}`; else break
+      }
+      l.push(list(s)); continue
+    }
+    const s = [x]
+    for (i++; i < lines.length && !ends(i); i++) s.push(lines[i])
+    l.push(html`<p>${inline(s.join('\n'))}</p>`)
+  }
+  return html`<div class="rch">${l}</div>`
+}
+export const table = (head, rows) => html`<div class="rtb" tabindex="0"><table><thead><tr>${head.map((c) => html`<th>${c}</th>`)}</tr></thead><tbody>${rows.map((r) => html`<tr>${head.map((_, i) => html`<td>${r[i] ?? ''}</td>`)}</tr>`)}</tbody></table></div>`
+/** The same without its marks, for a line that only tells of it. */
+export const bare = (text) => text.replace(/```\w*|\*\*|~~|`/g, '').replace(/^\s*(#{1,6}|>|[-*+])\s+/gm, '').replace(/\[([^\]\n]+)\]\(https?:[^)\s]+\)/g, '$1')

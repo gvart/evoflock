@@ -1,41 +1,21 @@
-// Beside what is in front: its pictures, its sound, its files, the places to stand, who has heard it, what was said aside.
+// Beside what is in front: the places to stand, who has heard it, what was said aside.
 // Or, when you were away, what you missed.
 import { del, get, post } from '../lib/api.js'
-import { fileUrl, send, words } from '../lib/chat.js'
-import { canWake, said, wakeNow } from '../lib/chat-parts.js'
+import { send, words } from '../lib/chat.js'
+import { canWake, wakeNow } from '../lib/chat-parts.js'
 import { colourOf } from '../lib/creature.js'
 import { byId, hearsAt, nameOf, wakesFor } from '../lib/house.js'
 import { spend } from '../lib/jar.js'
+import { media } from '../lib/media.js'
+import { rich } from '../lib/rich.js'
 import { clock, when } from '../lib/time.js'
-import { did, icon, pick, say, slider } from '../lib/ui.js'
+import { did, icon, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { all, who } from './talk-parts.js'
 
 export const SPARK = 'M10 2.500l1.700 5.300 5.300 1.700-5.300 1.700L10 16.500l-1.700-5.300L3 9.500l5.300-1.700z'
-const sort = (f) => (f.type.startsWith('image/') ? 'pic' : f.type.startsWith('audio/') ? 'snd' : f.type.startsWith('video/') ? 'film' : 'file')
-const some = (n, one, many) => (n === 1 ? one : `${n} ${many}`)
-/** "a picture", "3 files", "a question for all" */
-export function holds(m, asides = 0) {
-  const n = (k) => m.files.filter((f) => sort(f) === k).length, out = []
-  if (n('pic')) out.push(some(n('pic'), 'a picture', 'pictures'))
-  if (n('snd')) out.push(some(n('snd'), 'a sound', 'sounds'))
-  if (n('film')) out.push(some(n('film'), 'a film', 'films'))
-  if (n('file')) out.push(some(n('file'), 'a file', 'files'))
-  if (m.ask) out.push('a question for all')
-  if (asides) out.push(`${asides} aside`)
-  return out.join(', ')
-}
-const weight = (b) => (b < 1000 ? `${b} bytes` : b < 1e6 ? `${Math.round(b / 1000)} kB` : `${(b / 1e6).toFixed(1)} MB`)
-
-function pictures(S, m, l) {
-  const top = Math.min(S.top, l.length - 1), next = () => { S.top = (top + 1) % l.length; S.draw() }
-  return html`<div class="lps" key="pic">${l.map((f, i) => html`<button type="button" class="lpc" key=${f.id} aria-label=${i === top ? `${f.name}, open it large` : `Look at ${f.name}`} aria-current=${i === top ? 'true' : null} style=${`transform:rotate(${(i - top) * 5}deg) translateX(${Math.max(-2, Math.min(2, i - top)) * 22}px) scale(${i === top ? 1 : 0.9});z-index:${i === top ? 5 : 4 - Math.min(4, Math.abs(i - top))};visibility:${Math.abs(i - top) > 2 ? 'hidden' : 'visible'}`} onclick=${() => { if (i === top) open(fileUrl(f.id), '_blank', 'noopener'); else { S.top = i; S.draw() } }}><img src=${fileUrl(f.id)} alt=${f.name} loading="lazy"></button>`)}</div><div class="lpn"><span class="sm">${l.length > 1 ? `${top + 1} of ${l.length}` : ''}</span><span>${l.length > 1 ? html`<button type="button" class="tx" onclick=${next}>Next picture</button>` : ''}<a class="tx" href=${fileUrl(l[top].id)} download=${l[top].name}>Save it</a></span></div>`
-}
-const long = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '')
-function sound(S, f) {
-  const p = S.sounds[f.id] ??= { on: false, at: 0, long: NaN }, el = () => S.el.querySelector(`audio[data-id="${f.id}"]`)
-  return html`<div class="lsn" key=${f.id}><audio data-id=${f.id} src=${fileUrl(f.id)} preload="metadata" onplay=${() => { p.on = true; S.draw() }} onpause=${() => { p.on = false; S.draw() }} onloadedmetadata=${(e, a) => { p.long = a.duration; S.draw() }} onended=${(e, a) => { p.long = a.currentTime; S.draw() }} ontimeupdate=${(e, a) => { p.at = a.currentTime; S.draw() }}></audio><button type="button" class="pbt" aria-label=${`${p.on ? 'Stop' : 'Play'} ${f.name}`} onclick=${() => { const a = el(); if (a.paused) a.play().catch(() => say('This sound can’t be played here.', { bad: true })); else a.pause() }}>${icon(p.on ? 'pause' : 'play', 26, 2)}</button><span><b class="el">${f.name}</b>${Number.isFinite(p.long) ? slider({ value: Math.round(p.at * 10) / 10, max: Math.max(0.1, p.long), step: 0.1, label: 'Where in the sound', says: long(p.at), oninput: (v) => { el().currentTime = v } }) : ''}<span class="sm">${p.at ? `${long(p.at)}${Number.isFinite(p.long) ? ` of ${long(p.long)}` : ''}` : long(p.long)}</span></span></div>`
-}
+/** What a message has besides its words and what came with it: "a question for all, 2 aside" */
+export const holds = (m, asides = 0) => [m.ask ? 'a question for all' : '', asides ? `${asides} aside` : ''].filter(Boolean).join(', ')
 function places(S, m) {
   return html`<div key="ask"><h2 class="lab">Stand where you agree</h2>${m.ask.map((o, i) => {
     const me = o.who.includes(0), n = o.who.length
@@ -59,14 +39,13 @@ function heard(m, room) {
 }
 function aside(S, m, l) {
   const send_ = async (e) => { e.preventDefault(); const text = S.side.trim(); if (!text || S.sideBusy) return; S.sideBusy = true; S.draw(); const ok = await send(m.room, { text, answers: m.id, aside: true }); S.sideBusy = false; if (ok) S.side = ''; S.draw() }
-  return html`<section class="lth" key="th"><h2 class="lab">Said aside</h2>${l.map((x) => html`<div key=${x.id}>${who(x.creature, 30)}<p><b>${x.creature === null ? 'You' : x.name}</b> <span class="sm">${when(x.at)}</span><span class="sf">${x.gone ? 'taken back' : said(x.text)}</span>${x.files.map((f) => html`<a href=${fileUrl(f.id)} target="_blank" rel="noopener">${f.name}</a> `)}</p></div>`)}<form onsubmit=${send_}><label class="vh" for="tas">Say something aside</label><input id="tas" class="fd" autocomplete="off" maxlength="4000" placeholder="Say something aside" value=${S.side} oninput=${(e, i) => { S.side = i.value; S.draw() }}><button type="submit" class="btn" ?disabled=${!S.side.trim() || S.sideBusy}>Say</button></form></section>`
+  return html`<section class="lth" key="th"><h2 class="lab">Said aside</h2>${l.map((x) => html`<div key=${x.id}>${who(x.creature, 30)}<div><b>${x.creature === null ? 'You' : x.name}</b> <span class="sm">${when(x.at)}</span>${x.gone ? html`<p>taken back</p>` : html`${rich(x.text)}${media(x.files)}`}</div></div>`)}<form onsubmit=${send_}><label class="vh" for="tas">Say something aside</label><input id="tas" class="fd" autocomplete="off" maxlength="4000" placeholder="Say something aside" value=${S.side} oninput=${(e, i) => { S.side = i.value; S.draw() }}><button type="submit" class="btn" ?disabled=${!S.side.trim() || S.sideBusy}>Say</button></form></section>`
 }
 
 /** What is beside a message; '' when there is nothing. `asides`: what was said aside about it. */
 export function lens(S, m, room, asides) {
   if (!m || m.gone) return ''
-  const by = (k) => m.files.filter((f) => sort(f) === k), pics = by('pic')
-  return html`${pics.length ? pictures(S, m, pics) : ''}${by('film').map((f) => html`<video key=${f.id} class="lvd" src=${fileUrl(f.id)} controls preload="metadata" aria-label=${f.name}></video>`)}${by('snd').map((f) => sound(S, f))}${m.ask ? places(S, m) : ''}${by('file').map((f) => html`<div class="lfl" key=${f.id}>${icon('file', 24)}<b class="el">${f.name}</b><span class="sm">${weight(f.size)}</span><a class="tx" href=${fileUrl(f.id)} download=${f.name} aria-label=${`Save ${f.name}`}>Save</a></div>`)}${room.closed ? '' : heard(m, room)}${asides.length || S.asideOf === m.id ? aside(S, m, asides) : ''}`
+  return html`${m.ask ? places(S, m) : ''}${room.closed ? '' : heard(m, room)}${asides.length || S.asideOf === m.id ? aside(S, m, asides) : ''}`
 }
 
 // ---- what you missed
