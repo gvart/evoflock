@@ -129,7 +129,7 @@ for (const [width, height, theme] of [[1440, 900, 'dark'], [390, 844, 'light'], 
   await page.route('**/api/models', (r) => r.fulfill({ json: { models: [{ id: 'a1', name: 'Home server', provider: 'local', modelId: 'x', test: { at: 1, answered: true, tools: true }, money: null, usedBy: [] }] } }))
   await page.route('**/api/creatures', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 409, json: { ok: false, error: 'No.' } }) : r.continue()))
   const wrong = await enter(page, '#/start/2', { width, height, theme }), go = () => page.locator('.snv .pri').click()
-  await go(); await title(page, 'Who is the first?')
+  await go(); await title(page, 'Who is your first agent?')
   await expect(page.getByRole('radio', { name: /^Marlow Official/ })).toBeChecked()
   await fits(page, 'start-3', width)
   await page.getByRole('button', { name: 'Someone new' }).click()

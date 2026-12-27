@@ -32,6 +32,14 @@ export function tape({ days, set, big = false }) {
 /** What it reads when it wakes for the first time, in the engine's own words (engine/src/birth.ts, lifespan.ts). */
 export const firstWords = { new: 'You are waking for the first time.', noName: 'You have no name yet', named: (n) => `Your name is ${n}`, life: (d) => (d === null ? 'Your life has no set end.' : `You will live ${d} day${d === 1 ? '' : 's'}, until ${dayAfter(d)}.`), with: 'The person who made you may write to you.', alone: 'You live on your own: nobody will write to you.', task: (t) => `Your person has something for you to do: ${t.replace(/[.\s]+$/, '')}.` }
 
+/** The jobs to choose from when somebody new wakes. */
+export const JOBS = [
+  { id: 'mail', name: 'Answer my mail', line: 'It writes answers. You say yes before one is sent.', task: 'Answer my mail: write the answers, and ask me before one is sent' },
+  { id: 'watch', name: 'Watch orders and numbers', line: 'It tells you when something looks wrong.', task: 'Watch my orders and numbers, and tell me when something looks wrong' },
+  { id: 'write', name: 'Write posts and texts', line: 'Drafts in your voice, for you to read first.', task: 'Write posts and texts in my voice, as drafts for me to read first' },
+  { id: 'none', name: 'Nothing special', line: 'It finds out by itself what it likes.', task: '' },
+]
+
 /** A few answers, one of which is right. list: [{id, name, line, off}] */
 export const answers = ({ name, label, value, list, onpick }) => html`<div class="ans" role="radiogroup" aria-label=${label}>${list.map((o) => html`<label class=${`an ${o.off ? 'off' : ''}`}><input type="radio" name=${name} ?checked=${o.id === value} ?disabled=${o.off} onchange=${() => onpick(o.id)}><span><b>${o.name}</b>${o.line ? html`<small>${o.line}</small>` : ''}</span></label>`)}</div>`
 /** Something to tick, with a line under it. */
