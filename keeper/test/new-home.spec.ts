@@ -118,3 +118,18 @@ test('it says where an agent lives and what it may do there, and that a computer
   await expect(page.getByText('It lives in a room of its own on this computer, and can’t manage that computer.')).toBeVisible()
   await fits(page)
 })
+
+test('what one did in the lab stands on its first page: what it adds to its model, never bare points', async ({ page }) => {
+  const at = Date.now() - 3_600_000, bench = { id: 'core-2', seed: '00000000', times: 1, right: 30, sometimes: 0, of: 40, points: 75, give: 9, steady: null, bare: 74, model: 'claude/sonnet', on: { id: 'claude-sonnet', provider: 'claude' }, at, method: 2 }
+  await page.route('**/api/trials/of/2', (r) => r.fulfill({ json: { ok: true, own: { model: { id: 'sonnet', name: 'Claude Sonnet' }, tests: [], now: { id: 'a', kind: 'test', title: 'Moss: Admits a gap', done: 3, total: 10 }, waits: ['Moss: Keeps a secret'],
+    benched: [{ ...bench, name: 'Core, harder', word: 'about the same', adds: 1, low: -8, high: 10 }, { ...bench, name: 'Core', method: undefined, word: null }],
+    tested: [{ test: 'gap-1', name: 'Names its source', about: '', now: { right: 7, of: 10, at }, before: { right: 4, of: 10, at: at - 9 }, change: { word: 'better' } }] } } }))
+  await enter(page, house.base, '#/c/2/home')
+  const lab = page.getByRole('heading', { name: 'How it does in tests' }).locator('..')
+  await expect(lab.getByText('In the lab now: Moss: Admits a gap, 3 of 10')).toBeVisible()
+  await expect(lab.getByRole('link', { name: /Core, harder/ })).toContainText('No clear difference to the model alone, with claude-sonnet')
+  await expect(lab.getByRole('link', { name: /Names its source/ })).toContainText('7 of 10 right, better than 4 before')
+  await expect(lab.getByRole('link', { name: /waits for your yes/ })).toBeVisible()
+  await expect(lab).not.toContainText('75')
+  if (process.env.SHOT) { await page.screenshot({ path: process.env.SHOT, fullPage: true }); await page.setViewportSize({ width: 390, height: 844 }); await lab.scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.SHOT.replace('.png', '-m.png') }) }
+})

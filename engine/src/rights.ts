@@ -12,6 +12,8 @@ export type RightsClient = {
   mine(): Promise<unknown>;
   ask(a: Record<string, unknown>): Promise<Record<string, unknown>>;
   project(a: Record<string, unknown>): Promise<Record<string, unknown>>;
+  tests(): Promise<unknown>;
+  test(a: Record<string, unknown>): Promise<Record<string, unknown>>;
 };
 
 export function rightsFrom(url: string | undefined, token: string | undefined): RightsClient | null {
@@ -28,7 +30,7 @@ export function rightsFrom(url: string | undefined, token: string | undefined): 
     if (!r.ok) throw new Error(r.status === 404 && v?.error === "not found" ? "this cannot be asked for here. Say it to your person" : typeof v?.error === "string" ? v.error : `no answer (${r.status})`);
     return v;
   };
-  return { mine: () => ask(""), ask: (a) => ask("/ask", a), project: (a) => ask("/project", a) };
+  return { mine: () => ask(""), ask: (a) => ask("/ask", a), project: (a) => ask("/project", a), tests: () => ask("/tests"), test: (a) => ask("/test", a) };
 }
 
 const WAITS = "Your person was asked and only has to press a button. You are told what they say, also while you work, and you need not tell them where to press or ask again. Go on with something else until then, or rest: a yes wakes you.";
@@ -55,6 +57,15 @@ export function rightsTools(server: McpServer, rights: RightsClient): void {
       const r = await rights.ask(a);
       return r.state === "already" ? "You may do that already: go on." : WAITS;
     });
+  reg("my_tests", "See the tests, benchmarks and practice of the lab of this house, how you did, and what runs now. Use these when you or your person want to know how good you are, or whether you got better. Do not make up a test or a score of your own instead: a grade only counts when the lab gave it.", {}, async () => JSON.stringify(await rights.tests()));
+  reg("take_test", "Ask your person to let you take one test or benchmark of the lab, or practise with it. They see your reason and what it costs, and press yes or no; a yes begins it. The lab asks a copy of you on paper, so you need not wait: my_tests shows the result later. One at a time.",
+    {
+      test: z.string().min(1).max(120).describe("its id or name, from my_tests"),
+      practise: z.boolean().optional().describe("true to practise with it: you are tested, get habits that may help, and are tested again. Your person decides whether you keep them"),
+      times: z.number().int().min(1).max(3).optional().describe("for a benchmark: how often each task is taken. More is surer and costs more; 1 when you do not say"),
+      why: z.string().min(1).max(500).describe("why, in a sentence or two; your person reads it on the card"),
+    },
+    async (a) => `${WAITS.replace("a yes wakes you", "a yes begins it")} They were asked whether you may ${String((await rights.test(a)).what)}.`);
   reg("propose_project", "Propose a project that you lead and do together with others. Your person sees it on a card and presses yes or no. After a yes you make the plan with project_plan, and they look at that before anyone begins.",
     {
       name: z.string().min(1).max(120),

@@ -44,6 +44,7 @@ type What = { act: string; on: string[]; times: number | null; named: string }
 export function doing(w: What, nameOf: NameOf): string {
   if (w.act === 'self:model') return `think with ${w.named || 'any model you connected'}`
   if (w.act === 'work:start') return w.named ? `start the team project “${w.named}”` : 'start team projects'
+  if (w.act === 'lab:take') return w.named || 'take a test in the lab'
   const tool = w.act.slice('agent:'.length)
   if (!isTool(tool)) return w.act
   const counted = ['born', 'breed', 'copy', 'end'].includes(tool), more = w.on.length > 1 || w.on[0]?.startsWith('maker:') === true
@@ -58,6 +59,7 @@ export function permitOf(a: AccessAsk, nameOf: NameOf): Permit {
     const { team, most, about } = r.project, others = team.filter((id) => id !== a.creature)
     return { title, always, once: true, can: [...(about ? [about] : []), `${others.length ? `Team: ${list(others.map((id) => nameIn(nameOf, id)))}. ` : ''}It leads and makes the plan.`, `At most $${most}. You can change that when you see the plan.`], not: 'Nothing begins before you say yes to the plan.' }
   }
+  if (r.lab) return { title, always, once: true, can: [r.lab.cost, r.lab.kind === 'train' ? 'It practises on paper, and what it learned waits for your yes in the lab.' : 'It answers on paper; nothing in its mind changes.'], not: 'It can’t start another one with this.' }
   if (a.act === 'self:model') return { title, always, can: ['From its next wake on. It gets no more money a day than you gave it.'], not: 'It can’t choose for others with this.' }
   const tool = a.act.slice('agent:'.length), t = isTool(tool) ? TOOLS[tool] : null
   return { title, always, can: t?.can ? [t.can] : [], not: t?.not ?? '' }

@@ -19,7 +19,7 @@ import { readLives, type LifeEntry } from './lives.ts'
 import { mayChange, NEVER, noMind } from './lock.ts'
 import { NoMind, Refused, type Lacking } from './minds.ts'
 import { clashesOf, isGone, type Side } from './mix.ts'
-import { formatOf, labLimit, readDesk, tempToken, type ModelEntry } from './models.ts'
+import { CLAUDE, formatOf, givenTo, labLimit, readDesk, tempToken, type ModelEntry } from './models.ts'
 import { most } from './money.ts'
 import { plainReason } from './settings.ts'
 import { added as addedTasks, alike, bear, checked, checking, compare, deciding, invented, inventing, isRight, judged, judging, line, mustBe, nameless, parseTest, planned, planning, pointsOf, proofFrom, rightOf, sheet, taught, teaching, whyOf, worth, writing, written, type Asked, type Change, type Finding, type Score } from './trial-marks.ts'
@@ -92,8 +92,11 @@ export type Benchmark = Of<'bench'> & { /** what was asked, part by part: made a
 export type Mark = { right: number; of: number; at: number }
 /** How good somebody is at each thing it was tested in, and how good it was a week ago, or first if nobody tested it then. */
 export type Progress = { creature: number; tests: { test: string; name: string; /** what it is about; empty when it was removed */ about: string; now: Mark; before: Mark | null; change: Change | null }[]; /** how its jobs went; from the web app, which keeps them */ jobs?: Proof }
-export type TrialAnswer = { progress?: Progress[]; runs?: { /** planned: when it begins */ when?: number; id: string; kind: Run['kind']; at: number; state: State; why?: string; title: string; spent: number; points?: number; /** training: how many of its tasks are right now, and were before */ right?: number; before?: number; of?: number; goal?: number; /** what it learned waits for a yes or no, for this creature */ waits?: true; /** nothing of it was wanted, since */ thrown?: number; /** the version that has what it learned; `genome@<id>` for a file that a practice apart made */ kept?: string; /** training: apart from anyone living. It is on the page of a new version, and never in what needs you */ apart?: true; /** training and benchmarks: who took it. `c <creature> <life> <version or now>`, or `g <id>` for a file */ takers?: string[]; creature?: number; /** training: what it practised */ test?: string; step: Base['step'] }[]; benches?: (Bench & { /** how many tasks one run has */ tasks: number })[]; tests?: (Named & { about: string; own: boolean; tasks: number; /** how many there are for practice */ more: number; /** real work, not questions */ work?: true; /** made of finished jobs */ jobs?: true })[]; test?: Test; run?: Run | Training | Benchmark }
-export type TrialCommand = { do: 'trial-list' } | { do: 'trial-progress' } | { do: 'trial-start'; kind: unknown } | { do: 'trial-get'; id: string; child?: number } | { do: 'trial-more'; id: string } | { do: 'trial-try'; id: string } | { do: 'trial-stop'; id: string } | { do: 'trial-drop'; id: string }
+/** The lab as one agent has it: what it can take with the model it thinks with, what it is in now, and how it did. Never a question or an answer. */
+export type OwnTrials = { model: { id: string; name: string } | null; /** why nothing can begin with that model */ lacks?: string; tests: { id: string; name: string; about: string; tasks: number; kind: 'test' | 'bench'; /** it can practise with it */ practice?: true }[]
+  now: { id: string; kind: Run['kind']; title: string; done: number; total: number } | null; /** what it practised and its person has not put into it */ waits: string[]; benched: Benched[]; tested: Progress['tests'] }
+export type TrialAnswer = { own?: OwnTrials; progress?: Progress[]; runs?: { /** planned: when it begins */ when?: number; id: string; kind: Run['kind']; at: number; state: State; why?: string; title: string; spent: number; points?: number; /** training: how many of its tasks are right now, and were before */ right?: number; before?: number; of?: number; goal?: number; /** what it learned waits for a yes or no, for this creature */ waits?: true; /** nothing of it was wanted, since */ thrown?: number; /** the version that has what it learned; `genome@<id>` for a file that a practice apart made */ kept?: string; /** training: apart from anyone living. It is on the page of a new version, and never in what needs you */ apart?: true; /** training and benchmarks: who took it. `c <creature> <life> <version or now>`, or `g <id>` for a file */ takers?: string[]; creature?: number; /** training: what it practised */ test?: string; step: Base['step'] }[]; benches?: (Bench & { /** how many tasks one run has */ tasks: number })[]; tests?: (Named & { about: string; own: boolean; tasks: number; /** how many there are for practice */ more: number; /** real work, not questions */ work?: true; /** made of finished jobs */ jobs?: true })[]; test?: Test; run?: Run | Training | Benchmark }
+export type TrialCommand = { do: 'trial-list' } | { do: 'trial-own'; by: number } | { do: 'trial-progress' } | { do: 'trial-start'; kind: unknown } | { do: 'trial-get'; id: string; child?: number } | { do: 'trial-more'; id: string } | { do: 'trial-try'; id: string } | { do: 'trial-stop'; id: string } | { do: 'trial-drop'; id: string }
   | { do: 'trial-set'; id: string; off?: unknown; when?: unknown } | { do: 'trial-keep'; id: string } | { do: 'trial-throw'; id: string } | { do: 'trial-retest'; id: string } | { do: 'trial-fresh'; id: string } | { do: 'trial-file'; id: string; child: number; name?: unknown }
   | { do: 'trial-test-get'; id: string } | { do: 'trial-test-add'; test: unknown } | { do: 'trial-test-remove'; id: string }
 
@@ -141,7 +144,7 @@ const newId = () => randomBytes(6).toString('hex')
 const text = (v: unknown, what: string): string => { const t = typeof v === 'string' && v.length <= 1000 ? clean(v, 1000) : ''; if (!t) throw new Refused(400, `${what} must be 1 to 1000 characters`); return t }
 const dollars = (v: unknown): number | null => { if (v === undefined || v === null) return null; if (typeof v !== 'number' || !(v >= 0.01 && v <= 1000) || Math.round(v * 100) / 100 !== v) throw new Refused(400, 'most must be an amount in dollars with whole cents, from 0.01 to 1000'); return v }
 const KINDS: Record<Run['kind'], string[]> = { test: ['who', 'tests', 'judge', 'leaveOut'], train: ['who', 'test', 'judge', 'trainer', 'goal', 'rounds', 'when', 'jobs', 'apart'], check: ['who', 'judge'], bench: ['who', 'bench', 'times', 'seed', 'bare', 'leaveOut'], breed: ['goal', 'a', 'b', 'tests', 'judge', 'helper', 'want', 'children', 'rounds'], write: ['wish'], plan: ['goal', 'jobs'] }
-const FIELDS: Record<TrialCommand['do'], string[]> = { 'trial-list': [], 'trial-progress': [], 'trial-start': [], 'trial-get': ['id', 'child'], 'trial-more': ['id', 'rounds', 'most', 'start'], 'trial-try': ['id', 'items', 'tests', 'most', 'start'], 'trial-stop': ['id'], 'trial-drop': ['id'], 'trial-set': ['id', 'off', 'when'], 'trial-keep': ['id'], 'trial-throw': ['id'], 'trial-retest': ['id', 'most', 'start'], 'trial-fresh': ['id', 'most', 'start'], 'trial-file': ['id', 'child', 'name'], 'trial-test-get': ['id'], 'trial-test-add': ['test'], 'trial-test-remove': ['id'] }
+const FIELDS: Record<TrialCommand['do'], string[]> = { 'trial-list': [], 'trial-own': ['by'], 'trial-progress': [], 'trial-start': [], 'trial-get': ['id', 'child'], 'trial-more': ['id', 'rounds', 'most', 'start'], 'trial-try': ['id', 'items', 'tests', 'most', 'start'], 'trial-stop': ['id'], 'trial-drop': ['id'], 'trial-set': ['id', 'off', 'when'], 'trial-keep': ['id'], 'trial-throw': ['id'], 'trial-retest': ['id', 'most', 'start'], 'trial-fresh': ['id', 'most', 'start'], 'trial-file': ['id', 'child', 'name'], 'trial-test-get': ['id'], 'trial-test-add': ['test'], 'trial-test-remove': ['id'] }
 
 /** How the calls of one run are made: its money, its tokens, and how to stop it. */
 type Job = { run: Run; stop: AbortController; /** it was deleted, or a memory in it was: nothing of it is written any more */ dead: boolean; held: number; open: Set<Promise<unknown>>; tokens: Map<string, { token: string; at: number; ends: (() => void)[] }> }
@@ -1002,6 +1005,20 @@ export function makeTrials(file: string, o: TrialHost) {
     } finally { ticking = false }
   }
   const only = (c: Record<string, unknown>, keys: string[]) => { const x = Object.keys(c).filter((k) => k !== 'do' && !keys.includes(k)); if (x.length) throw new Refused(400, `unexpected fields: ${x.join(', ')}`) }
+  function ownOf(creature: number): OwnTrials {
+    const life = lifeNow(creature)
+    if (!life) throw new Refused(404, 'no such creature')
+    const id = (o.models && givenTo(o.models.dir, creature)?.model) ?? CLAUDE, mine = all().filter((r) => r.of.includes(creature) && r.at >= life.bornAt), on = mine.find((r) => live.has(r.id))
+    let can: ModelEntry | null = null, lacks: string | undefined
+    try { can = model(id) } catch (err) { if (!(err instanceof Refused)) throw err; lacks = err.message }
+    return {
+      model: can && { id: can.id, name: can.name }, ...(lacks ? { lacks } : {}),
+      tests: [...BENCHES.filter((b) => !b.before).map((b) => ({ id: b.id, name: b.name, about: b.about, tasks: benchTasks(b.id, '00000000').reduce((n, x) => n + x.tasks.length, 0), kind: 'bench' as const })),
+        ...[...TESTS, ...own()].map((t) => ({ id: t.id, name: t.name, about: t.about, tasks: t.tasks.length, kind: 'test' as const, ...(t.more.length ? { practice: true as const } : {}) }))],
+      now: on ? { id: on.id, kind: on.kind, title: titleOf(on).title, done: on.step.done, total: on.step.total } : null,
+      waits: mine.filter(waits).map((r) => titleOf(r).title), benched: benchedFor(`c ${creature} ${life.lifeId} now`), tested: progress().find((p) => p.creature === creature)?.tests ?? [],
+    }
+  }
   const list = (): Result => ({ ok: true, trial: { runs: all().map((r) => ({ id: r.id, kind: r.kind, at: r.at, state: r.state, ...(r.why ? { why: r.why } : {}), ...(r.state === 'planned' ? { when: plans.get(r.id)! } : {}), ...titleOf(r), ...(waits(r) ? { waits: true as const } : {}), ...('thrown' in r && r.thrown !== undefined ? { thrown: r.thrown } : {}), ...('kept' in r && r.kept ? { kept: r.kept } : {}), ...(r.kind === 'train' && r.apart ? { apart: true as const } : {}), ...(r.kind === 'train' || r.kind === 'bench' ? { takers: r.who.map((w) => w.key) } : {}), spent: r.spent, step: r.step })),
     benches: BENCHES.map((b) => ({ ...b, tasks: benchTasks(b.id, '00000000').reduce((n, x) => n + x.tasks.length, 0) })),
     tests: [...TESTS.map((t) => ({ t, own: false })), ...own().map((t) => ({ t, own: true }))].map(({ t, own }) => ({ id: t.id, name: t.name, about: t.about, own, tasks: t.tasks.length, more: t.more.length, ...(isWork(t) ? { work: true as const } : {}), ...(t.jobs ? { jobs: true as const } : {}) })) } })
@@ -1021,6 +1038,7 @@ export function makeTrials(file: string, o: TrialHost) {
         if (name !== 'trial-start') only(c, FIELDS[name as TrialCommand['do']])
         switch (name as TrialCommand['do']) {
           case 'trial-list': return list()
+          case 'trial-own': return { ok: true, trial: { own: ownOf(c.by as number) } }
           case 'trial-progress': return { ok: true, trial: { progress: progress() } }
           case 'trial-start': return await start(c)
           case 'trial-get': return { ok: true, trial: { run: view(run(c.id), c.child === undefined ? undefined : child(c.id, c.child).kid.n) } }

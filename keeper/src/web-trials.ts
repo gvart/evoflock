@@ -29,6 +29,8 @@ export function trialPages({ ask, json, readBody, log, file, jobs }: Needs) {
     const { do: _, id: __, ...said } = b, make = (c: object) => c as TrialCommand
     if (path === '/api/trials') return method === 'GET' ? { do: 'trial-list' } : method === 'POST' ? make({ do: 'trial-start', ...said, ...(b.kind === 'train' || b.kind === 'plan' ? { jobs: proofs() } : {}) }) : null
     if (path === '/api/trials/progress') return method === 'GET' ? { do: 'trial-progress' } : null
+    const by = /^\/api\/trials\/of\/(\d{1,9})$/.exec(path)?.[1]
+    if (by) return method === 'GET' ? { do: 'trial-own', by: Number(by) } : null
     if (path === '/api/trials/tests') return method === 'POST' ? { do: 'trial-test-add', test: jobs && Array.isArray(b.jobs) ? jobs.asTest(b.jobs, typeof b.name === 'string' && b.name.trim() ? b.name : 'Your finished jobs') : b } : null
     const t = /^\/api\/trials\/tests\/([a-z0-9-]{1,40})$/.exec(path)?.[1]
     if (t) return method === 'GET' ? { do: 'trial-test-get', id: t } : method === 'DELETE' ? { do: 'trial-test-remove', id: t } : null

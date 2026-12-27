@@ -3,10 +3,13 @@ import type { AccessAnswer, AccessAsk, AccessCommand } from './access.ts'
 import { No, type Chat, type People } from './chat.ts'
 import type { Result } from './helper.ts'
 import type { AnyCommand } from './helper-client.ts'
+import { costOf, mostOf, startOf } from './lab-own.ts'
+import { tooLittle } from './lab-ask.ts'
 import { grantText, wantsTo } from './permits.ts'
 import type { Projects } from './projects.ts'
 import { readSmall } from './role-serve.ts'
 import type { MyRole } from './roles.ts'
+import type { OwnTrials } from './trials.ts'
 
 /** How an agent asks for a permission it does not have: under /rights on the board's address, with the same token. It can only
  *  ask. The helper keeps the question, and a yes comes from the person's pages, which no agent has a token for. */
@@ -33,6 +36,14 @@ export function rightsForCreature(o: RightsServe) {
     if (!found.length) throw new No('you know nobody like that. If it is only a file so far, nobody lives there yet: ask to wake someone new, with do born', 403)
     return found[0]!
   }
+  const lab = async (id: number): Promise<OwnTrials> => said(await o.ask({ do: 'trial-own', by: id })).trial!.own!
+  /** The lab, for whoever is tested there. A benchmark is told as what it adds to its model alone: the points by themselves say most about the model. */
+  const grades = (l: OwnTrials) => ({
+    tests: l.tests, now: l.now && { what: l.now.title, done: l.now.done, of: l.now.total }, ...(l.model ? { with: l.model.name } : { cannot: l.lacks }),
+    benchmarks: l.benched.filter((b) => b.method === 2).map((b) => ({ name: b.name, model: b.on?.id ?? b.model, at: new Date(b.at).toISOString(), ...(b.adds === undefined ? {} : { adds: b.adds, from: b.low, to: b.high, means: b.word === 'about the same' ? 'no clear difference to the model alone' : `${b.word} than the model alone` }) })),
+    results: l.tested.map((t) => ({ name: t.name, right: t.now.right, of: t.now.of, at: new Date(t.now.at).toISOString(), ...(t.before ? { before: t.before.right, change: t.change?.word } : {}) })),
+    ...(l.waits.length ? { practised: `Your person decides in the lab whether you keep what you learned: ${l.waits.join('; ')}` } : {}),
+  })
   /** What became of a question, for whoever asked. */
   const told = (a: AccessAsk) => ({ what: wantsTo(a, nameOf), state: a.state === 'done' ? 'yes' : a.state === 'gone' ? 'over' : a.state, say: a.say, askedAt: new Date(a.at).toISOString() })
   const asked = (a: AccessAnswer) => (a.already ? { state: 'already' } : told(a.ask!))
@@ -73,6 +84,20 @@ export function rightsForCreature(o: RightsServe) {
           }
         }
         send(res, 200, asked(await access({ do: 'access-right-ask', creature: id, act, on, named, why: b.why, ...(b.times === undefined || act === 'self:model' ? {} : { times: b.times }) })))
+      } else if (what === 'GET /rights/tests') {
+        send(res, 200, grades(await lab(id)))
+      } else if (what === 'POST /rights/test') {
+        const b = await readSmall(req), l = await lab(id), word = String(b.test ?? '').trim().toLowerCase()
+        const t = l.tests.find((x) => x.id === word) ?? l.tests.find((x) => x.name.toLowerCase() === word)
+        if (!t) throw new No('there is no such test. my_tests lists them', 404)
+        if (!l.model) throw new No(l.lacks ?? 'the lab cannot ask the model you think with', 409)
+        if (l.now) throw new No(`the lab is busy with you already: ${l.now.title}, ${l.now.done} of ${l.now.total}. Wait until it is done`, 409)
+        if (b.practise === true && !t.practice) throw new No('nobody can practise with this one', 409)
+        const kind = b.practise === true ? 'train' as const : t.kind, times = b.times === undefined ? 1 : Number(b.times)
+        const take = { kind, test: t.id, times, model: l.model.id, most: null, cost: '' }, e = said(await o.ask(startOf(id, take, false))).estimate!
+        if (!e.fits) throw new No(tooLittle(e.short), 409)
+        const named = `${kind === 'train' ? 'practise with' : kind === 'bench' ? 'take the benchmark' : 'take the test'} “${t.name}”${kind === 'bench' && times > 1 ? `, ${times} times` : ''}`
+        send(res, 200, asked(await access({ do: 'access-right-ask', creature: id, act: 'lab:take', on: ['lab:own'], named, why: b.why, lab: { ...take, most: mostOf(e), cost: costOf(e, l.model.name) } })))
       } else if (what === 'POST /rights/project') {
         const b = await readSmall(req, 16 * 1024)
         const team = (Array.isArray(b.team) ? b.team : []).map((w) => whom(known, w)), most = b.most === undefined ? MOST : b.most

@@ -1,5 +1,6 @@
 // Benchmarks: grades to count on. New tasks for each run, taken several times, and by the model alone; marked by rules.
 import { get, post } from '../lib/api.js'
+import { addsLine } from '../lib/adds.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
 import { chip, empty, seg } from '../lib/parts.js'
@@ -12,8 +13,6 @@ import { whos } from './who-pick.js'
 const RUNS = 6, RIGHT = 0.7
 const AGAINST = { better: 'Better than the model alone', worse: 'Worse than the model alone', 'about the same': 'About the same as the model alone' }
 const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0')
-/** The grade that is fair to say: what it adds to its model alone, and from where to where that may lie. */
-const addsLine = (a) => (!a ? 'The model did not take it alone' : a.word === 'about the same' ? 'No clear difference to the model alone' : `${a.word === 'better' ? 'Adds' : 'Takes'} ${Math.abs(a.adds)} ${Math.abs(a.adds) === 1 ? 'point' : 'points'}, give or take ${Math.max(a.high - a.adds, a.adds - a.low)}`)
 const addsMore = (a, model) => (a.word === 'about the same' ? `With ${model}, what it adds lies between ${signed(a.low)} and ${signed(a.high)} points. Zero is inside that, so nobody can tell a difference.${a.full ? ' The model alone had nearly all of it right, so there was little room to add anything.' : ''}`
   : `With ${model}, it ${a.word === 'better' ? 'adds' : 'takes away'} between ${Math.min(Math.abs(a.low), Math.abs(a.high))} and ${Math.max(Math.abs(a.low), Math.abs(a.high))} points of 100 on the same tasks.`)
 /** By what grades are kept apart: the model that answered. Two of them never stand in one list. */

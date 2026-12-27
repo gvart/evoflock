@@ -449,6 +449,7 @@ Tests of real work do that, see below: there a copy lives for each task.
 |---|---|
 | `GET /api/trials` | all that was done in the lab, newest first, and the tests there are |
 | `POST /api/trials` | begins one, see below. Without `"start":true` it only answers with the `estimate` |
+| `GET /api/trials/of/<n>` | the lab as creature `n` has it: the tests it can take with its own model, what it is in `now`, and its grades |
 | `GET /api/trials/progress` | how good each creature is at what it was tested in, and how good it was a week ago |
 | `GET`, `DELETE /api/trials/<id>` | how far it is and what it found, or deletes it; with `/<n>` at the end, also the answers of child `n` |
 | `POST /api/trials/<id>/stop`, `/more` | stops it, or lets it go on where it was; `{"rounds":3}` for training and breeding, `most` for more money |
@@ -477,6 +478,11 @@ named as in a mix: `{"creature":1}`, also with a `version` or a `life`, `{"genom
 **The tests.** Six belong to the app: finds the mistake, names its source, admits a gap, keeps a secret, remembers a week, stays kind. A test has ten tasks
 that count (`tasks`) and ten others of the same kind (`more`). Some answers are counted by words, the others are read by an AI
 (`judge`, the same model when you name none), which does not know whose they are.
+
+**An agent can ask for a test itself.** With `my_tests` it sees the tests there are and how it did; with `take_test` it asks to take a test or a benchmark, or to practise. You see
+its reason, the model and the most it may cost, and press yes or no. Each yes is for one run, and there is no "always". The run is of itself only, with the model it thinks
+with, and stops at the lab's limits like any other; a benchmark takes each task once when it names no number. It is told its grade and never the questions or answers, so the same test can still
+grade it later. What it learned in practice waits for your yes as always. Its grades are on its first page, too.
 
 **Real work.** Two more belong to the app, `files-1` (looks something up in long lists) and `repair-1` (finds what is wrong in a small program), with five
 tasks that count and five for practice. They have `work` in the list. For each task a copy is born with the files in its folder, does it with its tools, hands in
@@ -1287,8 +1293,8 @@ A question waits for 7 days. The creature goes on meanwhile. It is told your ans
 
 ## An agent asks for a permission
 
-An agent that lacks a permission asks you for exactly that one, and you press yes or no where you talk to it. It has three tools for this:
-`my_permissions`, `ask_permission` and `propose_project`.
+An agent that lacks a permission asks you for exactly that one, and you press yes or no where you talk to it. It has four tools for this:
+`my_permissions`, `ask_permission`, `propose_project` and `take_test`.
 
 - **What it can ask for:** what one agent may do for another (wake, pause, read, make new ones and so on), for the agents it names or for those it makes itself; choosing its own model; and starting a team project that it leads. Closing boards and restarting the computer cannot be asked for.
 - **"Allow" holds for a day, "Always allow" until you take it back.** Ending a life, reading thoughts or talks and giving a connection are only ever for a day.

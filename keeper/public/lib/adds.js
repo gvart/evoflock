@@ -1,0 +1,2 @@
+/** The grade that is fair to say: what it adds to its model alone, and from where to where that may lie. */
+export const addsLine = (a) => (!a ? 'The model did not take it alone' : a.word === 'about the same' ? 'No clear difference to the model alone' : `${a.word === 'better' ? 'Adds' : 'Takes'} ${Math.abs(a.adds)} ${Math.abs(a.adds) === 1 ? 'point' : 'points'}, give or take ${Math.max(a.high - a.adds, a.adds - a.low)}`)
