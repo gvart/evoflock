@@ -21,7 +21,7 @@ Then it shows that observatory in a window of its own. The agents don't stop whe
 - **A key for every program:** Alt and Space (Option and Space on a Mac) opens the chat. You can choose another one.
 - **Links from [evoflock.com](https://evoflock.com):** "Open in Evoflock" on an agent's page (`evoflock://agents/@maker/agent`, or with `/v/3`), and two
   from its mixing table (`evoflock://mix/@maker/agent/@maker/agent`), open the app and show them. Nothing is brought in before you press the button.
-- **App settings:** start with the computer, what happens when you close the window, what to be told about, light or dark,
+- **This computer** (the desktop app's own settings, Ctrl , or ⌘ ,): start with the computer, what happens when you close the window, what to be told about, light or dark,
   and new versions, which it gets by itself. The observatory's own settings page can show and change them too.
 
 ## On this computer
@@ -44,7 +44,7 @@ and older Macs that is a second container, `evoflock-place`, with a volume of th
 The house reaches it on port 8444 of this Mac, over TLS and with the certificate from pairing; it has no page of its own.
 
 **Without Docker on Linux** it runs as services of the system, and Podman, which comes along, keeps the agents apart from each other and from your
-files. Only this computer can open the page, until you change that in App settings. A newer app asks for your password again and brings the
+files. Only this computer can open the page, until you change that under "This computer". A newer app asks for your password again and brings the
 house up to date. A house that was made with Docker stays there. To remove it with everybody in it:
 `curl -fsSL https://evoflock.com/install.sh | bash -s -- --remove`.
 
@@ -57,7 +57,7 @@ they are not among your other containers and see none of your files. The contain
 Windows and Mac it stays within Docker's own virtual machine, on Linux it is as if the observatory were installed there. Only this
 computer can open the page, until you add another one.
 
-- **It sleeps when the computer does**, and starts again with it. On a Mac and with Docker, App settings can stop and start it.
+- **It sleeps when the computer does**, and starts again with it. On a Mac and with Docker, "This computer" can stop and start it.
 - **A newer app brings a newer house.** It is built beside the old one, then takes its place. What the agents are and know stays.
 - **To remove one made with Docker, with everybody in it:** `docker rm -f evoflock && docker volume rm evoflock-house`. The only way back is a file you saved before under
   Settings, Backup: a new house can [start from it](../docs/reference.md#a-backup-and-moving-house). That is also how they move to another computer.
@@ -72,7 +72,7 @@ runs [`deploy/from-app.sh`](../deploy/from-app.sh). The password is used once an
 computer's key and asks whether that is the right one, and it stops if the key is another one later. A key from your SSH agent or
 `~/.ssh` works too, if it has no password of its own. To bring that Evoflock up to date, put it there again: who lives there stays.
 
-**Add a computer** (App settings, or Settings > Computers) puts only a part of Evoflock there, which joins the open house: then agents
+**Add a computer** ("This computer", or App settings > Environments) puts only a part of Evoflock there, which joins the open house: then agents
 can live on it and you see all of them in one place. A house on this computer is opened to your network for it, on ports 8480 and
 8443 or the next free ones. The other computer finds it by its address, so give this one a fixed address in your router.
 
@@ -187,7 +187,7 @@ The app was called Wren up to 0.2.0. These names stay, because apps and houses t
 
 ## What agents may use on this computer
 
-Nothing, until the person opens it in "App settings". `src/doors.ts` keeps the list of open folders in `doors.json` beside the other settings and does the folder tools itself; it has no Electron in it. `src/doorway.ts` asks the house every few seconds what agents want done here, and answers. The rules:
+Nothing, until the person opens it in "This computer". `src/doors.ts` keeps the list of open folders in `doors.json` beside the other settings and does the folder tools itself; it has no Electron in it. `src/doorway.ts` asks the house every few seconds what agents want done here, and answers. The rules:
 
 - Only the system's folder dialog names a folder, in the main process. No page can, not the app's own and not the observatory's.
 - A door belongs to the house it was opened for. Another house gets "that door is closed".
