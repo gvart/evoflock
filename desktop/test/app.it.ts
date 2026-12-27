@@ -212,7 +212,7 @@ test('the observatory’s page can read and change the choices about the app, an
       await a.set({ tellDrew: false, onClose: 'sleep' })
       return { has: Object.keys(a).sort(), first, set, refused, heard }
     })
-    assert.deepEqual(r.has, ['addComputer', 'choosingKey', 'getUpdate', 'houseErased', 'lookForUpdate', 'onChange', 'read', 'record', 'set', 'updateHouse'])
+    assert.deepEqual(r.has, ['addComputer', 'choosingKey', 'getUpdate', 'houseErased', 'lookForUpdate', 'onChange', 'read', 'record', 'set', 'speech', 'updateHouse'])
     assert.deepEqual([r.first.prefs.onClose, r.first.prefs.key, r.first.prefs.tellDrew, r.first.canStart, r.first.update.state], ['sleep', 'Control+Alt+K', false, Boolean(process.env.ELECTRON), 'never'])
     assert.ok(!JSON.stringify(r.first).includes(w.base))
     assert.deepEqual([r.set.prefs.onClose, r.set.prefs.tellDrew], ['live', true])
@@ -245,6 +245,15 @@ test('what is said aloud is recorded by the app, also for a house without a safe
   assert.equal(await windows(), 1)
   await p.reload()
   await until('the microphone is closed', async () => await windows() === 0)
+})
+
+test('nothing that writes down speech is there until it is asked for, and the page can only ask for that', async () => {
+  const p = await page(w.base), r = await p.evaluate(async () => {
+    const { speech } = (window as unknown as { wrenApp: { speech(what: unknown): Promise<any> } }).wrenApp, no = (what: unknown) => speech(what).then(() => 'done', (e: Error) => e.message)
+    return { state: await speech('state'), early: await no(new Float32Array(1600)), other: await no('remove') }
+  })
+  assert.deepEqual([r.state.state, r.state.trouble, r.early, r.other], ['none', null, 'Nothing here writes down speech yet.', 'no such call'])
+  assert.ok(r.state.fetches > 400 && r.state.takes > r.state.fetches)
 })
 
 test('no frame in the page and no other address of the observatory gets to the app', async () => {

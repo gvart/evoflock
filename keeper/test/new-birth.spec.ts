@@ -30,7 +30,7 @@ test('five questions, and it is born with what was answered', async ({ page }) =
   await page.getByLabel('Or in your words').fill('Remind me of <b>birthdays</b>.')
   await expect(words).toContainText('Your person has something for you to do: Remind me of <b>birthdays</b>.')
   await next(page)
-  await title(page, 'How long will it live?')
+  await title(page, 'How should it live?')
   const life = page.getByRole('slider', { name: 'How long it lives' })
   await life.focus()
   await page.keyboard.press('ArrowRight'); await expect(life).toHaveAttribute('aria-valuenow', '31')

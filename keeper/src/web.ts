@@ -69,6 +69,7 @@ import { Evoflock } from './evoflock.ts'
 import { evoflockRoutes } from './web-evoflock.ts'
 import { Starts } from './starts.ts'
 import { factsOf, steady } from './steady.ts'
+import { readOnTask } from './on-task.ts'
 import { startRoutes, type StartRoutes } from './web-starts.ts'
 import { calm } from './calm.ts'
 import { answerNeed, gaveBy, saidTo, ofAsk, ofJob, ofQuestion, ofTrial, ofWhiteboard, ofWork, type Answering } from './web-needs.ts'
@@ -1425,6 +1426,14 @@ function makeSite(o: SiteOptions) {
     const { status: _s, ...out } = r
     return json(res, r.ok ? 200 : 409, out)
   }
+  /** One that lives here comes for tasks from now on, or the other way round. */
+  async function onTaskRoute(req: IncomingMessage, res: ServerResponse) {
+    let b: Record<string, unknown>
+    try { b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    const r = await ask({ ...b, do: 'task-set' })
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: 'task-set', ok: r.ok, ...(typeof b.minutes === 'number' || b.minutes === null ? { minutes: b.minutes } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    return r.ok ? json(res, 200, { ok: true }) : json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
+  }
   /** What a creature may use of the computer. */
   async function boundsRoute(req: IncomingMessage | null, res: ServerResponse) {
     let c: BoundsCommand = { do: 'bounds-get' }
@@ -2167,6 +2176,7 @@ function makeSite(o: SiteOptions) {
       return json(res, r.ok ? 200 : r.status ?? 502, r.ok ? { ok: true } : { ok: false, error: r.error ?? 'That did not work.' })
     }
     if (method === 'PUT' && path === '/api/bounds') return boundsRoute(req, res)
+    if (method === 'PUT' && path === '/api/creature/on-task') return onTaskRoute(req, res)
     if (method === 'POST' && path === '/api/command') return command(req, res)
     if (method === 'POST' && path === '/api/genomes' && !o.scoped) return genomeChange(req, res)
     const gd = /^\/api\/genomes\/([a-z0-9]{12})$/.exec(path)
@@ -2402,16 +2412,17 @@ function makeSite(o: SiteOptions) {
       holds: String(db.prepare("SELECT value FROM state WHERE key = 'holds'").get()?.value ?? ''),
       manages: db.prepare("SELECT value FROM state WHERE key = 'manages'").get()?.value,
     }))
-    const last = b?.last, awake = last !== undefined && last.endedAt === null && c?.state !== 'dead'
+    const last = b?.last, task = o.keeperData ? readOnTask(o.keeperData, c?.state && c.state !== 'dead' ? c.lifeId : (obj(readJson(join(o.keeperData, 'birth.json'))).lifeId as number | undefined)) : null, awake = last !== undefined && last.endedAt === null && c?.state !== 'dead' && !task?.gone
     return {
       name: c?.name ?? null, lifeId: c?.lifeId ?? null, alive: c !== null && c.state !== 'dead', birth: birthNow(), mode: c?.mode ?? null,
       awake, /** awake: the tool it used last in this wake, and since when */ doing: awake ? doingSince(last.startedAt as number) : null, /** temporary helpers it started in this wake */ helpers: awake ? helpersSince(last.startedAt as number) : 0,
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
       /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}),
       state: c?.state ?? 'empty', day: c?.day ?? null, ...(c?.colours ? { colours: c.colours } : {}), ...(c?.pattern ? { pattern: c.pattern } : {}),
+      /** it comes for tasks: whether it is made ready for that yet, and is here now */ ...(task ? { onTask: { minutes: task.minutes, ready: task.ready, here: !task.gone } } : {}),
       /** for a page over many: how it rests, until when, and whether it waits for its person */
-      paused: c !== null && c.state !== 'dead' && pausedNow(), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
-      /** when a word from its person reaches it */ reach: c === null || c.state === 'dead' ? null : reachOf({ day: day(), onCall: onCallNow(), night: b?.night ?? false, alone: c.mode === 'alone', aliveAt: b?.aliveAt ?? null }, now()),
+      paused: c !== null && c.state !== 'dead' && (task ? task.held === true : pausedNow()), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
+      /** when a word from its person reaches it */ reach: c === null || c.state === 'dead' ? null : task?.ready ? { now: !task.gone, why: task.gone ? 'task' : null, until: null, times: [], onCall: true } : reachOf({ day: day(), onCall: onCallNow(), night: b?.night ?? false, alone: c.mode === 'alone', aliveAt: b?.aliveAt ?? null }, now()),
       /** why its person's words don't wake it now although they reach it, and until when */ holds: awake ? null : holdsOf(b?.holds ?? ''),
       /** whether it may manage the computer it lives on, as its engine found out; null: from before it could say */ manages: b?.manages === '1' ? true : b?.manages === '0' ? false : null,
     }
@@ -2912,7 +2923,11 @@ export function startWeb(o: WebOptions): Promise<Web> {
     log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } },
     ask: (c) => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message })),
   }) : undefined
-  const howOf = (id: number) => { const p = place(id); return howIs(p?.brain ?? '', p !== null && existsSync(join(dirname(p.brain), 'control', 'pause')), (o.clock ?? systemNow)()) }
+  const howOf = (id: number) => {
+    const p = place(id), t = p ? readOnTask(p.keeper, people.life(id)?.id) : null
+    // one that comes for tasks is stopped between them, and takes jobs all the same
+    return howIs(p?.brain ?? '', p !== null && (t ? t.held === true : existsSync(join(dirname(p.brain), 'control', 'pause'))), (o.clock ?? systemNow)(), t?.ready)
+  }
   /** How each did in its tests, last. The helper keeps them; without its answer nobody was tested. */
   const testMarks = async (): Promise<Map<number, Tested[]>> => {
     const r = await o.send({ do: 'trial-progress' }).catch(() => null)

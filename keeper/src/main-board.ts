@@ -1,3 +1,4 @@
+import { readOnTask } from './on-task.ts'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { Board } from './board.ts'
@@ -46,8 +47,9 @@ const chat = new Chat(join(keeperData, 'board', 'chat.db'), systemNow, withAfar(
 // what a creature with a role can do, on the same address again: the helper says each time whether it has one
 const helper = helperClient(process.env.HELPER_SOCKET ?? '/run/keeper/helper.sock')
 const how = (id: number) => {
-  const dir = id === 1 ? creatureData : pathsOf(roots, id).data
-  return howIs(join(dir, 'brain.db'), existsSync(join(dir, 'control', 'pause')), systemNow())
+  const dir = id === 1 ? creatureData : pathsOf(roots, id).data, t = id === 1 ? null : readOnTask(pathsOf(roots, id).keeper, people.life(id)?.id)
+  // one that comes for tasks is stopped between them, and takes jobs all the same
+  return howIs(join(dir, 'brain.db'), t ? t.held === true : existsSync(join(dir, 'control', 'pause')), systemNow(), t?.ready)
 }
 const role = roleForCreature({ people, chat, board, ask: (c) => helper(c), how, mind: (id) => {
   const at = id === 1 ? { data: creatureData, keeper: keeperData } : pathsOf(roots, id)
@@ -84,6 +86,31 @@ setInterval(() => {
   handing = true
   finishHandOvers({ projects, whiteboards, people, ask: helper, now: systemNow, forget: (id) => access.forget(id) }).catch((err) => console.error('handing over:', (err as Error).message)).finally(() => { handing = false })
 }, 5000)
+// who comes for tasks is called when a job waits for it, and goes when none does (on-task.ts)
+const OVER_MS = 2 * 60_000, hurried = new Set<number>()
+let calling = false, ticks = 0
+async function callForTasks(): Promise<void> {
+  const all = ticks++ % 20 === 0
+  await Promise.all(people.ids().map(async (id) => {
+    const life = people.life(id), t = life && id !== 1 ? readOnTask(pathsOf(roots, id).keeper, life.id) : null
+    if (!life || !t || t.held) return
+    const me = { creature: id, life: life.id }, c = jobs.calls(me), longest = t.minutes * 60_000
+    const cut = c.run !== null && c.ms > longest + OVER_MS
+    if (cut) jobs.cut(c.run!, t.minutes)
+    const hurry = !cut && c.run !== null && c.ms > longest && !hurried.has(c.run)
+    if (hurry) hurried.add(c.run!)
+    const { work } = cut ? jobs.calls(me) : c
+    // nothing to do for one that is gone; looked at now and then all the same
+    if (t.ready && t.gone && !work && !all) return
+    const r = await helper({ do: 'task-step', work, ...(hurry ? { hurry } : {}), ...(cut ? { cut } : {}) }, id)
+    if (!r.ok) console.error(`creature ${id} could not come or go:`, r.error)
+  }))
+}
+setInterval(() => {
+  if (calling) return
+  calling = true
+  callForTasks().catch((err) => console.error('tasks:', (err as Error).message)).finally(() => { calling = false })
+}, 3_000)
 let looking = false
 setInterval(() => {
   if (looking) return

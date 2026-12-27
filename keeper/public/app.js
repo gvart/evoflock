@@ -57,8 +57,10 @@ const WHITE = FEATURES.find((f) => f.id === 'white').icon, MOST = 8, RAIL = matc
 const opened = () => { try { const l = JSON.parse(localStorage.getItem('opened')); return Array.isArray(l) ? l.map(String) : [] } catch { return [] } }
 const noteOpened = (id) => { try { localStorage.setItem('opened', JSON.stringify([String(id), ...opened().filter((x) => x !== String(id))].slice(0, 24))) } catch { /* a browser that keeps nothing */ } }
 /** Who stands in the menu: everyone, as long as they fit; of more, the one that is open and those opened last, in their own order. */
+/** Who comes only for a task is in the menu while it is here, or open. */
+const inside = (c, cur) => !c.onTask || (c.onTask.ready && c.onTask.here) || String(c.id) === String(cur)
 function inMenu(cur) {
-  const all = living()
+  const all = living().filter((c) => inside(c, cur))
   if (all.length <= MOST) return { list: all, rest: 0 }
   const last = opened(), rank = (c) => (String(c.id) === String(cur) ? -1 : last.includes(String(c.id)) ? last.indexOf(String(c.id)) : 99)
   const keep = new Set([...all].sort((a, b) => rank(a) - rank(b)).slice(0, MOST - 1))
@@ -69,7 +71,7 @@ function side(at, cur, waits, warn, talks) {
   const item = (name, to, m, pic, mark = '') => html`<a class="tn" href=${to} aria-current=${on(m)} data-tip=${tip(name)}>${icon(pic, 20)}<span class="sdtx">${name}</span>${mark}</a>`
   // in the narrow menu a count of new things is a dot; who listens still hears the count
   const fresh = (n, at) => (rail && n && !at ? html`<span class="vh">, ${n} new</span><span class="dotw nw" aria-hidden="true"></span>` : newMark(n, at))
-  const needy = new Set((house.needs?.creatures ?? []).map((r) => String(r.id))), { list, rest } = inMenu(cur), n = living().length
+  const needy = new Set((house.needs?.creatures ?? []).map((r) => String(r.id))), { list, rest } = inMenu(cur), n = living().filter((c) => !c.onTask).length
   const who = (c) => { const st = stateOf(c), asks = needy.has(String(c.id)); return html`<a class="tn" href=${href('home', { c: c.id })} data-cx="creature" data-id=${c.id} aria-current=${String(cur) === String(c.id) ? 'page' : null} data-tip=${tip(nameOf(c))}>${creature(c, 26)}<span class="el">${nameOf(c)}</span><span class=${`sddt ${asks ? 'w' : st.is}`} aria-hidden="true"></span><span class="vh">, ${asks ? 'needs you' : st.word}</span></a>` }
   const together = (has('white') ? 1 : 0) + (hiddenBy('lab') ? 0 : 1)
   return html`<nav aria-label="Main" class="lqnav side">${LAYER}<div class="sdwm"><img src="icon.svg" alt="" width="28" height="28"><span class="sdtx">evoflock</span></div>${searchButton()}${item(has('talk') ? 'Talk' : 'Needs you', href(talks), 'talk', has('talk') ? 'talk' : 'inbox', waits ? waitMark(waits) : has('talk') ? fresh(unread(), on('talk')) : '')}${item('Work', href('work'), 'jobs', 'jobs', fresh(house.freshJobs, on('jobs')))}<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">Agents</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('birth')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${list.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${together ? html`<div class="sdlb"><p>Together</p></div>` : ''}${has('white') ? item('Whiteboards', href('whiteboards'), 'whiteboards', WHITE) : ''}${hiddenBy('lab') ? '' : item('Lab', href('lab'), 'lab', 'lab', fresh(house.labWaits, on('lab')))}<span class="gap"></span><a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>`
