@@ -84,16 +84,20 @@ async function world() {
       return [{ type: 'text' as const, text: 'ok' }]
     }
     const life = new Life({ brain, chat: client, projects: projectsFrom(url, token), adapter: fakeAdapter(Array(30).fill(step)), config, clock, journal, body: { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} })
+    let asks = false
     const mcp = async () => {
       // as main.ts starts its tools: with the address only while it is in a project
       if (brain.state('projects')) Object.assign(process.env, { PROJECT_URL: url, PROJECT_TOKEN: token })
+      if (asks) Object.assign(process.env, { PROJECT_URL: url, PROJECT_TOKEN: token, RIGHTS_URL: url, RIGHTS_TOKEN: token })
       const server = selfTools(brain, config(), clock, brain.lastWakes(1)[0]!.id, null, client)
-      delete process.env.PROJECT_URL; delete process.env.PROJECT_TOKEN
+      for (const k of ['PROJECT_URL', 'PROJECT_TOKEN', 'RIGHTS_URL', 'RIGHTS_TOKEN']) delete process.env[k]
       const [a, b] = InMemoryTransport.createLinkedPair(), cl = new Client({ name: 't', version: '0' })
       await Promise.all([server.connect(a), cl.connect(b)])
       return cl
     }
     return { brain, token, home, dataDir,
+      /** from now on it can start projects, as every one with a chat can */
+      canStart() { asks = true },
       tools: async () => (await (await mcp()).listTools()).tools.map((x) => x.name).filter((x) => x.startsWith('project_')),
       use: async (tool: string, args: Record<string, unknown>) => { const r = await (await mcp()).callTool({ name: tool, arguments: args }) as any; return { error: r.isError === true, text: r.content[0].text as string } },
       last: () => prompts.at(-1)!,
@@ -290,4 +294,29 @@ test('a job for a team: the app chooses who, a plan with minutes, changed before
   const part = (await w.call('GET', at)).project
   assert.deepEqual([part.fresh, part.steps[0].fresh, part.steps[0].result], [1, true, 'Three verses'])
   assert.equal((await w.call('POST', `${at}/seen`, {})).project.fresh, 0)
+})
+
+test('something big its person asked of one alone: a project at once, seen under Work and in their talk, and it goes on until it is done', async () => {
+  moss.canStart()
+  assert.equal((await w.call('POST', '/chat/rooms/' + w.chat.roomWith(2) + '/messages', { text: 'Make a calendar of our garden' })).ok, true)
+  const steps = ['Collect the dates', 'Draw it', 'Print it']
+  const told = await moss.minute(async () => {
+    const goal = await moss.use('set_goal', { text: 'the calendar', reason: 'asked', asked: true, steps })
+    assert.deepEqual([goal.error, /start_project/.test(goal.text)], [true, true], goal.text)
+    assert.equal((await moss.use('set_goal', { text: 'learn owls', reason: 'mine', steps })).error, false, 'a wish of its own stays a goal')
+    const r = await moss.use('start_project', { name: 'Garden calendar', about: 'Make a calendar of our garden', steps: steps.map((title) => ({ title })) })
+    assert.equal(r.error, false, r.text)
+    assert.match(r.text, /You are at step 1 now/)
+  })
+  assert.match(told, /make it a project with start_project before you begin/)
+  const p = (await w.call('GET', '/team-projects')).projects.find((x: any) => x.name === 'Garden calendar')
+  assert.deepEqual([p.state, p.steps.map((s: any) => s.state), p.lead.name], ['running', ['working', 'waits', 'waits'], 'Moss'])
+  assert.deepEqual(w.chat.words(w.chat.roomWith(2)).filter((x) => x.did?.project).map((x) => x.did), [{ project: p.id }])
+  assert.equal(moss.brain.state('atWork'), '1')
+  // it rested for a day, and goes on within minutes all the same
+  const woke: string[] = []
+  for (let i = 0; i < 6; i++) woke.push(await moss.minute(async () => { assert.equal((await moss.use('project_step', { do: 'hand_in', step: 1, text: 'All dates' })).error, false) }))
+  assert.equal(woke.filter(Boolean).length, 1)
+  assert.match(woke.find(Boolean)!, /You are at: step 1, "Collect the dates"/)
+  assert.deepEqual((await w.call('GET', `/team-projects/${p.id}`)).project.steps.map((s: any) => s.state), ['done', 'working', 'waits'])
 })

@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { Brain } from "./brain.ts";
+import { moved } from "./projects.ts";
 
 // Jobs its person gave it to do alone. What was said about each is kept on the host, so a job goes on with nothing lost
 // also when it remembers none of it. One that has none is told nothing of this and has no tool for it.
@@ -153,6 +154,7 @@ export function jobTools(server: McpServer, brain: Brain, jobs: JobClient, send:
         return { content: [{ type: "text", text: wholeJob(j) }] };
       }
       const r = await jobs.act({ ...a, ...(a.files ? { files: await send(a.files) } : {}) });
+      moved(brain);
       if ((brain.state(AT_JOB_KEY) === "1") !== r.working) brain.setState(AT_JOB_KEY, r.working ? "1" : "");
       return { content: [{ type: "text", text: r.say }] };
     } catch (e) {

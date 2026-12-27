@@ -464,3 +464,57 @@ test('files the owner gives with a project are for the whole team, also for one 
   assert.equal(chat.file(f, me(1)), null)
   assert.deepEqual(all.change(p.id, { name: 'Birds' }).files.map((x) => x.id), [g], 'left as they are')
 })
+
+test('what the owner asked of one alone it starts by itself, does step by step, and shows at the end', () => {
+  const { all, chat, me, act, news, states, now, file } = world()
+  const song = { name: 'A song for Mia', about: 'Write a song for Mia', gives: 'A song', steps: [{ title: 'Ask what she likes', done: true }, { title: 'Words', minutes: 20 }, { title: 'Tune' }] }
+  now.t += 30 * 24 * 60 * MIN
+  no(() => all.startOwn(me(1), song, null), /has not asked you/, 403)
+  chat.say(chat.roomWith(1), { text: 'Write a song for Mia, please' })
+  no(() => all.startOwn(me(1), { ...song, steps: song.steps.slice(0, 1) }, null), /two steps/)
+  no(() => all.startOwn(me(1), { ...song, steps: song.steps.map((s, i) => ({ ...s, done: i === 1 })) }, null), /done already first/)
+  no(() => all.startOwn(me(1), { ...song, team: [2] }, null), /unexpected/)
+  no(() => all.startOwn(me(5), song, null), /on its own/, 409)
+  news(1)
+  const r = all.startOwn(me(1), song, null), id = r.id as number, p = all.get(id)
+  assert.match(r.say as string, /project 1.*You are at step 2 now: "Words"/)
+  assert.deepEqual([p.state, p.show, p.most, p.lead!.id, p.team.length, p.done, r.working], ['running', 'end', 5, 1, 1, 1, true])
+  assert.equal(p.room, chat.roomWith(1), 'no room of its own')
+  assert.deepEqual([states(id), all.waiting(), news(1)], [['done', 'working', 'waits'], [], []], 'nothing waits for the owner, and nothing has to be told')
+  no(() => all.startOwn(me(1), song, null), /of this name/, 409)
+  act(1, 'progress', { step: 2, text: 'one verse', done: 1, of: 3 })
+  const f = file(1, 'words.txt')
+  assert.match(act(1, 'hand_in', { step: 2, text: 'Three verses', files: [f] }).say as string, /You are at step 3 now/)
+  assert.deepEqual([states(id), all.get(id).fresh, all.get(id).steps[1]!.files.length], [['done', 'done', 'working'], 1, 1])
+  assert.ok(!chat.words(p.room).some((w) => /Step 2/.test(w.text)), 'the talk is not filled with steps')
+  act(1, 'hand_in', { step: 3, text: 'The song' })
+  const [w] = all.waiting()
+  assert.deepEqual([w!.kind, w!.creature], ['result', 1])
+  all.answer(w!.id, false, 'Slower')
+  assert.deepEqual(news(1), [['back', 3, true]])
+  act(1, 'hand_in', { step: 3, text: 'The song, slower' })
+  all.answer(all.waiting()[0]!.id, true, undefined)
+  assert.deepEqual([all.get(id).state, news(1)], ['done', [['done', null, false]]])
+})
+
+test('one alone gets help: from then on they have a room, and the steps are told', () => {
+  const { all, chat, me, act, news, states } = world()
+  const { id } = all.startOwn(me(1), { name: 'A map', steps: [{ title: 'Walk' }, { title: 'Draw' }] }, null) as { id: number }
+  const p = all.change(id, { team: [1, 2] }), room = chat.rooms().find((r) => r.id === p.room)!
+  assert.deepEqual([room.kind, room.members.map((m) => m.creature)], ['room', [1, 2]])
+  all.stepChange(id, p.steps[1]!.id, { who: 2 })
+  act(1, 'hand_in', { step: 1, text: 'Walked' })
+  assert.deepEqual([states(id), news(2)], [['done', 'ready'], [['step', 2, true]]])
+  act(2, 'hand_in', { step: 2, text: 'Drawn' })
+  assert.equal(all.waiting()[0]!.kind, 'result')
+})
+
+test('two of its own: one step at a time, and the other goes on by itself; not without end', () => {
+  const { all, me, act, states } = world(), steps = [{ title: 'a' }, { title: 'b' }]
+  const one = all.startOwn(me(1), { name: 'One', steps }, null).id as number, two = all.startOwn(me(1), { name: 'Two', steps }, null).id as number
+  assert.deepEqual([states(one), states(two)], [['working', 'waits'], ['ready', 'waits']])
+  act(1, 'hand_in', { project: 1, step: 1, text: 'x' }); act(1, 'hand_in', { project: 1, step: 2, text: 'x' })
+  assert.deepEqual([states(one), states(two)], [['done', 'shown'], ['working', 'waits']])
+  for (const n of ['3', '4', '5']) all.startOwn(me(1), { name: n, steps }, null)
+  no(() => all.startOwn(me(1), { name: '6', steps }, null), /5 open/, 409)
+})

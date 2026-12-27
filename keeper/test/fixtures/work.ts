@@ -19,6 +19,14 @@ export function workIn(house: Demo) {
     jobs, projects,
     job: (id: number, what: string, x: object = {}) => jobs.act(me(id), { do: what, ...x }, null),
     step: (id: number, what: string, x: object = {}) => projects.act(me(id), { do: what, ...x }, null),
+    /** What it makes of a big request by itself, with the card in its talk, as the keeper does. */
+    alone(id: number, v: Record<string, unknown>): { id: number; room: number; project: number } {
+      const room = chat.roomWith(id)
+      chat.say(room, { text: 'Build a website for our garden club, and put it online.' })
+      const r = projects.startOwn(me(id), v, null)
+      chat.keepCommand(room, r.name as string, { project: r.id })
+      return { id: r.id as number, room, project: r.project as number }
+    },
     /** What the last piece of work on a job has cost; `counted` false: a part of it has no price. */
     cost(job: number, usd: number, counted: boolean) { const db = new DatabaseSync(board('jobs.db')); try { db.prepare('UPDATE works SET usd = ?, counted = ?, settled = 1 WHERE run = (SELECT max(id) FROM runs WHERE job = ?)').run(usd, counted ? 1 : 0, job) } finally { db.close() } },
     file(by: number | null, name: string, text = 'x') { const id = chat.newFileId(); writeFileSync(chat.fileAt(id), text); return chat.keep(id, by === null ? null : me(by), name, text.length).id },

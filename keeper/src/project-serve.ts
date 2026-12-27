@@ -18,8 +18,17 @@ export function projectForCreature(o: ProjectServe) {
     const path = new URL(req.url ?? '/', 'http://board').pathname
     if (path !== '/project' && !path.startsWith('/project/')) return false
     try {
-      const me = o.chat.me(id), seen = me && o.projects.seenBy(me)
-      if (me && !seen && path === '/project/do') throw new No('you are in no project. Propose one with propose_project', 409)
+      const me = o.chat.me(id)
+      if (me && req.method === 'POST' && path === '/project/begin') {
+        const b = await readSmall(req, MAX_BODY), h = o.how(id)
+        const { id: project, room, name, ...r } = o.projects.startOwn(me, b, h.state === 'awake' && h.since ? Date.parse(h.since) : null)
+        // it stands in their talk from then on, at the time it began
+        o.chat.keepCommand(room, name as string, { project })
+        send(res, 200, r)
+        return true
+      }
+      const seen = me && o.projects.seenBy(me)
+      if (me && !seen && path === '/project/do') throw new No('you are in no project. For what your person asked of you alone use start_project; with others, propose_project', 409)
       if (!me || !seen) throw new No('not found', 404)
       const what = `${req.method} ${path}`
       if (what === 'GET /project') send(res, 200, seen)

@@ -13,9 +13,9 @@ import type { Config } from "./config.ts";
 import { loadConfig } from "./config.ts";
 import { openBrainDb } from "./db.ts";
 import { FIVE_HOURS, energyLevel, opensAt, restInterval } from "./energy.ts";
-import { markWork } from "./day.ts";
+import { goesOnIn, markWork } from "./day.ts";
 import { KEPT, SELF_KINDS } from "./lock.ts";
-import { activeWindow, restCap } from "./schedule.ts";
+import { activeWindow, kindAt, restCap } from "./schedule.ts";
 import { energyBand, localZone, span } from "./context.ts";
 import { clockAt, lastWakeAt, quietFrom, readLife } from "./lifespan.ts";
 import { dayLimit, keptMind } from "./mind.ts";
@@ -30,7 +30,7 @@ import { rightsFrom, rightsTools } from "./rights.ts";
 import { OWN_MODEL_KEY, ownModelTool, ROLE_KEY, rolesFrom, roleTools } from "./roles.ts";
 import { JOBS_KEY, jobsFrom, jobTools } from "./jobs.ts";
 import { whiteboardsFrom, whiteboardTools } from "./whiteboards.ts";
-import { PROJECTS_KEY, projectsFrom, projectTools } from "./projects.ts";
+import { BIG, NO_START_KEY, PROJECTS_KEY, projectsFrom, projectTools, startTool } from "./projects.ts";
 import { PLACE_KEY, placeFrom, placeTools } from "./place.ts";
 import { workTools } from "./place-work.ts";
 
@@ -113,9 +113,14 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       return "noted";
     });
 
+  const rights = rightsFrom(process.env.RIGHTS_URL, process.env.RIGHTS_TOKEN);
+  const allProjects = projectsFrom(process.env.PROJECT_URL, process.env.PROJECT_TOKEN);
+  // for its person; one that lives on its own, or is in a place for a test, has nobody to show it to
+  const canStart = rights !== null && allProjects !== null && !brain.state(PLACE_KEY);
   tool("set_goal", "Give yourself something to work toward, with the reason you want it, and if you like the steps that get you there.",
     { text: z.string().min(1), reason: z.string(), steps: z.array(z.string().min(1)).optional(), asked: z.boolean().optional().describe("true when your person asked you for it: then it is work") },
     (a) => {
+      if (a.asked === true && (a.steps?.length ?? 0) >= BIG && canStart && brain.state(NO_START_KEY) !== String(wakeId)) throw new Error("Your person cannot see your goals. As they asked for this, make it a project with start_project, with these steps: then they can follow it under Work");
       const g = brain.setGoal(a.text, a.reason, wakeId, a.steps ?? []);
       if (a.asked === true) markWork(brain, g.id);
       return { id: g.id, steps: brain.steps(g.id).map((s) => ({ id: s.id, text: s.text })) };
@@ -269,7 +274,8 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       const now = clock.now();
       const restMs = a.minutes === undefined ? restInterval(config, brain.mood().arousal) : Math.round(Math.min(1440, Math.max(5, a.minutes)) * MIN);
       // never longer than the window allows, so the time told back is the true one
-      const nextWakeAt = Math.min(now + restMs, restCap(config.schedule, now, config.timeZone));
+      const goesOn = wakeEndNow().why === "asked" ? null : goesOnIn(brain, kindAt(config.schedule, now, config.timeZone));
+      const nextWakeAt = Math.min(now + restMs, restCap(config.schedule, now, config.timeZone), now + (goesOn ?? Infinity));
       brain.rest(wakeId, { note: a.note, nextWakeAt, deepNext: a.deep_next === true, title: a.title });
       // when no minutes were chosen, the engine counts the interval from the end of the wake
       brain.setState("restChoseMinutes", `${wakeId}:${a.minutes === undefined ? 0 : 1}`);
@@ -285,13 +291,13 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       if (config.onCall && later) return `Your note is kept. You are on call: you sleep until your person writes to you.${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
       if (brain.state(PLACE_KEY) && later) return `Your note is kept. You are woken when it is your turn again. ${done}`;
       const sooner = life?.mode !== "alone" && opensAt(now, config, today, moneyAt) < at;
+      const still = goesOn !== null && goesOn < restMs ? ` You are at work for your person, so you go on with it then. If it waits for something, put it down with leave, or ask.` : "";
       const but = later ? ` A long sleep or little energy can make it later${sooner ? ", a message sooner" : ""}.` : sooner ? " A message can make it sooner." : "";
-      return `Your note is kept. You will wake again at ${clockAt(at, localZone(config.timeZone))}${later ? " at the earliest" : ""}, in ${span(at - now)}.${but}${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
+      return `Your note is kept. You will wake again at ${clockAt(at, localZone(config.timeZone))}${later ? " at the earliest" : ""}, in ${span(at - now)}.${still}${but}${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
     });
 
   const connections = brain.state(CONNECTIONS_KEY) ? connectionsFrom(config.dataDir) : null;
   if (connections) connectionTools(server, connections, config.homeDir);
-  const rights = rightsFrom(process.env.RIGHTS_URL, process.env.RIGHTS_TOKEN);
   if (rights) rightsTools(server, rights);
   // its person can allow it something in the middle of a wake, and its tools are only read when one begins: so they are all
   // there from the start, and the host says each time whether it may. Not for a model with little room in its context
@@ -301,12 +307,13 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   if (roles && (every || brain.state(OWN_MODEL_KEY))) ownModelTool(server, roles);
   const place = brain.state(PLACE_KEY) ? placeFrom(process.env.PLACE_URL, process.env.PLACE_TOKEN) : null;
   if (place) (brain.state(PLACE_KEY) === "work" ? workTools : placeTools)(server, place);
-  const projects = every || brain.state(PROJECTS_KEY) ? projectsFrom(process.env.PROJECT_URL, process.env.PROJECT_TOKEN) : null;
+  const projects = every || brain.state(PROJECTS_KEY) ? allProjects : null;
   const sendThem = async (files: string[]): Promise<string[]> => {
     if (files.length && !chat) throw new Error("files cannot be sent just now; hand it in without them");
     return files.length ? (await sendFiles(chat!, config, files)).map((f) => f.id) : [];
   };
   if (projects) projectTools(server, brain, projects, sendThem, every);
+  if (canStart) startTool(server, brain, allProjects, wakeId, () => { if (!projects) projectTools(server, brain, allProjects, sendThem, true); });
   const jobs = brain.state(JOBS_KEY) === "1" ? jobsFrom(process.env.JOB_URL, process.env.JOB_TOKEN) : null;
   if (jobs) jobTools(server, brain, jobs, sendThem);
   const whiteboards = whiteboardsFrom(process.env.WHITEBOARD_URL, process.env.WHITEBOARD_TOKEN);
