@@ -35,7 +35,7 @@ import { accountNames } from "./accounts.ts";
 import { calledInRoom, calledToBoard, calledToJob, calledToWork, markHeard, pending, readParcel, Rooms } from "./chat.ts";
 import type { ChatClient, Extra } from "./chat.ts";
 import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
-import { ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
+import { OWN_MODEL_KEY, ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
 import { AT_JOB_KEY, jobLines, JOBS_KEY, keepJobs, type JobClient } from "./jobs.ts";
 import { AT_WORK_KEY, keepProjects, projectLines, PROJECTS_KEY, type ProjectClient } from "./projects.ts";
 import { PLACE_KEY, type Place, type PlaceClient } from "./place.ts";
@@ -433,7 +433,10 @@ export class Life {
     const told = brain.lastWakes(20, "wake").find((w) => w.status !== "limit" && w.status !== "error")?.startedAt ?? 0;
     this.connections = given === null && !brain.state(CONNECTIONS_KEY) ? undefined : [connectionLines(given), given?.length ? askedLines(await connections!.asked(), told) : undefined].filter(Boolean).join("\n") || undefined;
     const role = await this.d.roles?.mine();
-    if (role !== undefined || !this.d.roles) brain.setState(ROLE_KEY, role ? "1" : "");
+    if (role !== undefined || !this.d.roles) {
+      brain.setState(ROLE_KEY, role && !role.just ? "1" : "");
+      brain.setState(OWN_MODEL_KEY, role?.may.own ? "1" : "");
+    }
     this.role = roleLines(role, told);
     const jobs = await this.d.jobs?.mine();
     if (jobs !== undefined || !this.d.jobs) keepJobs(brain, jobs ?? null);

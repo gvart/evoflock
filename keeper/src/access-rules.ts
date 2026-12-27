@@ -10,6 +10,8 @@ export const ACTIONS = {
   whiteboard: ['read', 'write', 'comment', 'found', 'manage'],
   /** with a connection it was given: `act` is all that does more than look */
   connection: ['look', 'act'],
+  /** for itself: the model it thinks with. An agent that `agent:*` names is also the one that has the rule, so this is no act of `agent` */
+  self: ['model'],
   /** what one does for or to another, as roles.ts has it */
   agent: ['how', 'story', 'thoughts', 'talks', 'remind', 'wake', 'pause', 'rest', 'stop', 'limits', 'room', 'energy', 'restart', 'model', 'computer', 'join', 'board', 'connection', 'save', 'back', 'born', 'breed', 'copy', 'end'],
 } as const
@@ -17,14 +19,14 @@ export type Service = keyof typeof ACTIONS
 export const SERVICES = Object.keys(ACTIONS) as Service[]
 /** What a thing of each service is called in a rule: `board:12`, `room:3`, `connection:c1a2b3c4`, `agent:2`, `group:g1a2b3c4d`,
  *  and `maker:2` for every agent that agent 2 made. */
-export const THINGS: Record<Service, readonly string[]> = { board: ['board'], chat: ['room'], whiteboard: ['whiteboard'], connection: ['connection'], agent: ['agent', 'group', 'maker'] }
+export const THINGS: Record<Service, readonly string[]> = { board: ['board'], chat: ['room'], whiteboard: ['whiteboard'], connection: ['connection'], self: ['model'], agent: ['agent', 'group', 'maker'] }
 export type Effect = 'allow' | 'ask' | 'deny'
 export type Rule = { effect: Effect; /** acts, as `board:post`, `chat:*` or `*` */ do: string[]; /** things, as `board:12`, `room:*` or `*` */ on: string[] }
 /** A rule and where it comes from. */
 export type Sourced = Rule & { policy: string; name: string; /** which rule of it, from 1 */ n: number; /** the group it came with */ group?: string }
 export type Decision = { effect: Effect | 'none'; by?: Pick<Sourced, 'policy' | 'name' | 'n' | 'group'> }
 
-const ACT = /^(\*|(board|chat|whiteboard|connection|agent):(\*|[a-z]{1,20}))$/, THING = /^(\*|(board|room|whiteboard|connection|agent|group|maker):(\*|[a-z0-9]{1,40}))$/
+const ACT = /^(\*|(board|chat|whiteboard|connection|self|agent):(\*|[a-z]{1,20}))$/, THING = /^(\*|(board|room|whiteboard|connection|model|agent|group|maker):(\*|[a-z0-9]{1,40}))$/
 export const isAct = (v: unknown): v is string => typeof v === 'string' && ACT.test(v) && (v === '*' || v.endsWith(':*') || (ACTIONS[v.split(':')[0] as Service] as readonly string[]).includes(v.split(':')[1]!))
 export const isThing = (v: unknown): v is string => typeof v === 'string' && THING.test(v)
 const fits = (pattern: string, name: string) => pattern === '*' || pattern === name || (pattern.endsWith(':*') && name.startsWith(pattern.slice(0, -1)))
@@ -66,17 +68,17 @@ export function rulesOfLevel(board: number, level: WbLevel): Rule[] {
   return above.length ? [{ effect: 'deny', do: above.map((a) => `whiteboard:${a}`), on: [`whiteboard:${board}`] }] : []
 }
 
-// ---- the grid of the Access page: one square for each of boards, Talk, whiteboards and connections
+// ---- the grid of the Access page: one square for each of boards, Talk, whiteboards, connections and its own model
 export type Tri = 'yes' | 'ask' | 'no'
 /** One square: what holds for all, and the ones set apart, by their id. */
 export type Cell = { all: Tri; items?: Record<string, Tri> }
-export const COLS = { boards: { service: 'board', thing: 'board', free: ['read'] }, talk: { service: 'chat', thing: 'room', free: ['read'] }, whiteboards: { service: 'whiteboard', thing: 'whiteboard', free: ['read'] }, connections: { service: 'connection', thing: 'connection', free: ['look'] } } as const
+export const COLS = { boards: { service: 'board', thing: 'board', free: ['read'] }, talk: { service: 'chat', thing: 'room', free: ['read'] }, whiteboards: { service: 'whiteboard', thing: 'whiteboard', free: ['read'] }, connections: { service: 'connection', thing: 'connection', free: ['look'] }, model: { service: 'self', thing: 'model', free: [] } } as const
 export type Col = keyof typeof COLS
 /** The rules that one square comes to. Asking first is for what changes something: only reading or looking goes on. */
 export function rulesOfCell(col: Col, cell: Cell): Rule[] {
   const { service, thing, free } = COLS[col]
   const of = (v: Tri, on: string[]): Rule[] => (v === 'yes' ? [{ effect: 'allow', do: [`${service}:*`], on }] : v === 'no' ? [{ effect: 'deny', do: [`${service}:*`], on }]
-    : [{ effect: 'allow', do: free.map((a) => `${service}:${a}`), on }, { effect: 'ask', do: (ACTIONS[service] as readonly string[]).filter((a) => !(free as readonly string[]).includes(a)).map((a) => `${service}:${a}`), on }])
+    : [...(free.length ? [{ effect: 'allow' as const, do: free.map((a) => `${service}:${a}`), on }] : []), { effect: 'ask', do: (ACTIONS[service] as readonly string[]).filter((a) => !(free as readonly string[]).includes(a)).map((a) => `${service}:${a}`), on }])
   // for all: as wide as a rule can speak, so that a policy written as text counts beside it and the stricter of the two holds
   const out = of(cell.all, ['*'])
   for (const v of ['yes', 'ask', 'no'] as const) {

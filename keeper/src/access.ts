@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { ACTIONS, COLS, decide, isAct, isThing, isWbLevel, rulesAbout, rulesOfCell, rulesOfLevel, type Cell, type Col, type Decision, type Effect, type Rule, type Sourced, type Tri, type WbLevel } from './access-rules.ts'
 import { Refused } from './minds.ts'
-import { PRESETS, TOOLS, type Mode, type Tool } from './roles.ts'
+import { PRESETS, TOOLS, type Mode, type RoleTool, type Tool } from './roles.ts'
 
 /** Who may reach what, as AWS IAM has it: policies are lists of rules, and a policy is given to an agent or to a group.
  *  Kept by the helper in one file; only the person changes it, so no agent can give itself anything. Being on a board, in a
@@ -64,7 +64,7 @@ const bringOf = (v: unknown): { who: number; board: number } | null => { const b
 export const EVERYONE = 'everyone'
 const DAY = 86_400_000, WAITS = 7 * DAY
 const MAX_POLICIES = 100, MAX_RULES = 50, MAX_LIST = 40, MAX_WAITING = 20, MAX_ASKS = 500
-const fromTools = (tools: Record<Tool, Mode>): Rule[] => ([['alone', 'allow'], ['asks', 'ask']] as const).flatMap(([m, effect]) => {
+const fromTools = (tools: Record<RoleTool, Mode>): Rule[] => ([['alone', 'allow'], ['asks', 'ask']] as const).flatMap(([m, effect]) => {
   const l = TOOLS.filter((t) => tools[t] === m)
   return l.length ? [{ effect, do: l.map((t) => `agent:${t}`), on: ['agent:*'] }] : []
 })
@@ -76,13 +76,13 @@ export const BUILTIN: readonly Policy[] = [
   { id: 'helper', name: 'Helper', about: 'Wakes, reminds and pauses the others, and asks before a big step.', rules: fromTools(PRESETS.help), most: { percent: 20, dollars: 2 } },
   { id: 'admin', name: 'Admin', about: 'Manages the other agents. Reading thoughts and talks, giving a connection and waking someone new ask first.', rules: fromTools(PRESETS.all), most: { percent: 50, dollars: 5 } },
 ]
-/** Before the person sets anything: as it was before there was any of this. */
-const FIRST: Cells = { boards: { all: 'yes' }, talk: { all: 'yes' }, whiteboards: { all: 'yes' }, connections: { all: 'yes' }, agents: 'no' }
+/** Before the person sets anything: as it was before there was any of this. Its own model is for the person to choose. */
+const FIRST: Cells = { boards: { all: 'yes' }, talk: { all: 'yes' }, whiteboards: { all: 'yes' }, connections: { all: 'yes' }, model: { all: 'no' }, agents: 'no' }
 const LEVELS: Record<string, string> = { look: 'watcher', help: 'helper', manage: 'admin' }
 /** An admin that also makes, breeds and copies agents by itself, and asks before it ends a life. */
 const FULL: Policy = { id: 'full', name: 'Full', about: 'Manages the other agents, and makes, breeds and copies agents. Ending a life asks first.', rules: fromTools({ ...PRESETS.all, born: 'alone', breed: 'alone', copy: 'alone', end: 'asks' }), most: { percent: 50, dollars: 5 } }
 /** What each part of a level of one's own is made of. */
-const PART_TOOLS: Record<Part, readonly Tool[]> = { see: ['how', 'story', 'thoughts', 'talks'], help: ['remind', 'wake', 'pause', 'rest', 'stop', 'restart', 'energy', 'save', 'join', 'room'], run: ['limits', 'model', 'connection', 'back', 'board', 'computer'], make: ['born', 'breed', 'copy'], end: ['end'] }
+const PART_TOOLS: Record<Part, readonly RoleTool[]> = { see: ['how', 'story', 'thoughts', 'talks'], help: ['remind', 'wake', 'pause', 'rest', 'stop', 'restart', 'energy', 'save', 'join', 'room'], run: ['limits', 'model', 'connection', 'back', 'board', 'computer'], make: ['born', 'breed', 'copy'], end: ['end'] }
 /** What is not done to one agent, so that "over whom" cannot speak of it. */
 const FOR_HOUSE = ['agent:computer', 'agent:board', 'agent:born']
 const MAX_LEVELS = 20
@@ -279,7 +279,7 @@ export function makeAccess(file: string, h: AccessHost) {
         case 'access-grid': sweep(); return { grid: gridView() }
         case 'access-grid-set': {
           const to = checkTo(c.to), k = read(), gs = groups(), col = c.col
-          if (col !== 'agents' && !(typeof col === 'string' && col in COLS)) throw new Refused(400, 'col is boards, talk, whiteboards, connections or agents')
+          if (col !== 'agents' && !(typeof col === 'string' && col in COLS)) throw new Refused(400, 'col is boards, talk, whiteboards, connections, model or agents')
           // null: this row says nothing of it any more, and follows the one above
           const said = isObj(c.set) && col === 'agents' ? c.set : { level: c.set }
           const level = col === 'agents' && typeof said.level === 'string' && (said.level === 'no' || levelOf(said.level, k)) ? said.level : null
@@ -417,6 +417,14 @@ export function makeAccess(file: string, h: AccessHost) {
     reaches(by: number, target: number): boolean {
       const names = namesOf(target)
       return rulesOf(by).some((r) => r.effect !== 'deny' && forAgents(r) && !r.do.every((d) => FOR_HOUSE.includes(d)) && r.on.some((p) => names.some((n) => p === '*' || p === n || (p.endsWith(':*') && n.startsWith(p.slice(0, -1))))))
+    },
+    /** For roles.ts: whether it may choose this model for itself; without one: whether there can be any that it may. */
+    own(by: number, model?: string): Effect | null {
+      const rules = rulesOf(by)
+      if (model !== undefined) { const d = decide(rules, 'self:model', [`model:${model}`]); return d.effect === 'none' ? null : d.effect }
+      // each model that a rule names, and any other
+      const all = [...new Set(['model:other', ...rulesAbout(rules, 'self').flatMap((r) => r.on.filter((t) => t.startsWith('model:') && !t.endsWith('*')))])].map((t) => decide(rules, 'self:model', [t]).effect)
+      return all.includes('allow') ? 'allow' : all.includes('ask') ? 'ask' : 'deny'
     },
     /** Whether this one made that one, while both live. */
     madeBy: (by: number, target: number): boolean => makersOf(target).includes(`maker:${by}`),

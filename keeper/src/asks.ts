@@ -64,7 +64,7 @@ export function makeAsks(relay: { port: number; models: string } | null, roles: 
 
 const DOES: Record<AskView['does'], string> = { sends: 'send something', pays: 'pay or order something', deletes: 'delete something', changes: 'change something' }
 const ACTS: Record<ActView['tool'], (who: string, a: ActView) => string> = {
-  how: (w) => `look after ${w}`, remind: (w) => `remind ${w} of something`, wake: (w) => `wake ${w} now`, pause: (w, a) => (a.off ? `let ${w} go on` : `pause ${w}`),
+  own: (_, a) => `think with ${a.named} from its next wake on`, how: (w) => `look after ${w}`, remind: (w) => `remind ${w} of something`, wake: (w) => `wake ${w} now`, pause: (w, a) => (a.off ? `let ${w} go on` : `pause ${w}`),
   rest: (w) => `send ${w} to rest`, energy: (w, a) => `give ${w} ${a.percent}% more energy for today`, restart: (w) => `start ${w} again`, save: (w) => `save a version of ${w}`,
   story: (w) => `read the story and files of ${w} for a day`, thoughts: (w) => `read the thoughts of ${w} for a day`, talks: (w) => `read what you and ${w} said to each other, for a day`, stop: (w) => `stop ${w} at once`,
   limits: (w, a) => `let ${w} use ${Math.abs(a.percent!)}% ${a.percent! > 0 ? 'more' : 'less'} each day, from now on`, room: (w, a) => `give ${w} ${a.percent}% more room for its files`, model: (w, a) => `let ${w} think with ${a.named}`,

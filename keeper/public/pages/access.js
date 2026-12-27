@@ -21,6 +21,7 @@ const PICS = {
   whiteboards: 'M4 5h16v11H4zM8 20l4-4 4 4M8 9h5M8 12h8',
   boards: 'M6.500 4h11a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM8 9h8M8 13h5', talk: 'M20.500 11.500a8 8 0 0 1-11.800 7L4 20l1.400-4.300a8 8 0 1 1 15.100-4.200z', connections: 'M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5',
   agents: 'M9 5.500a3.500 3.500 0 1 0 .01 0M2.500 19.500c.6-3.300 3.200-5 6.500-5s5.900 1.700 6.500 5M17.500 5.500a2.500 2.500 0 1 0 .01 0M17.500 13.500c2.200.2 3.700 1.500 4.200 3.800',
+  model: 'M9 6h6a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3zM10 3v3M14 3v3M10 18v3M14 18v3M3 10h3M3 14h3M18 10h3M18 14h3',
   full: 'M12 21v-8M12 13c0-4 2.500-6.500 7-6.500 0 4.500-2.500 6.500-7 6.500zM12 15c0-3-2-5-6.500-5 0 3.500 2 5 6.500 5z', plus: 'M12 5v14M5 12h14', bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
   back: 'M4 9h10a5 5 0 0 1 0 10h-3M8 5L4 9l4 4', code: 'M9 8l-4 4 4 4M15 8l4 4-4 4', find: 'M11 4.500a6.500 6.500 0 1 0 .01 0M16 16l4.500 4.500',
 }
@@ -30,6 +31,7 @@ const COLS = [
   { id: 'whiteboards', name: 'Whiteboards', one: 'whiteboard', many: 'whiteboards', may: 'put things on and comment on', asks: 'changing, commenting on or making' },
   { id: 'connections', name: 'Connections', one: 'connection', many: 'connections', may: 'use', asks: 'using' },
   { id: 'agents', name: 'Other agents' },
+  { id: 'model', name: 'Its own model', one: 'model', many: 'models' },
 ]
 const WORD = { yes: 'Yes', ask: 'Asks first', no: 'Never', look: 'Looks', help: 'Helps', manage: 'Manages', full: 'Full' }
 const LEVELS = [['no', 'Nothing'], ['look', 'Look'], ['help', 'Help'], ['manage', 'Manage'], ['full', 'Full']]
@@ -122,13 +124,14 @@ ${shown.length ? html`<ul class="aco acwl" aria-label=${q ? 'Found' : cx.state.a
   const set = (all, next) => save({ all, items: next }, 'Saved.')
   const putAll = (ts, k) => { const next = { ...items }; for (const t of ts) { if (k === v) delete next[t.id]; else next[t.id] = k } return set(v, next) }
   const minis = (label, ts, at) => html`<div class="acm" role="group" aria-label=${label}>${TRI.map((k) => html`<button type="button" class=${`s-${k}${at === k ? ' on' : ''}`} key=${k} aria-pressed=${at === undefined ? null : String(at === k)} aria-label=${`${label}: ${WORD[k]}`} onclick=${() => putAll(ts, k)}>${pic(PICS[k], 18)}</button>`)}</div>`
-  const say = { yes: `${row.name} may ${col.may} every ${col.one}${col.id === 'talk' ? ' it is in' : col.id === 'boards' || col.id === 'whiteboards' ? ' it is on' : ' it was given'}.`, ask: `${row.name} asks you before ${col.asks} any ${col.one}. Only looking never asks.`, no: `${row.name} may not ${col.may} any ${col.one}.` }[v]
+  const own = col.id === 'model', say = own ? { yes: `${row.name} may change the model it thinks with, among those you connected.`, ask: `${row.name} asks you before it changes the model it thinks with.`, no: row.group ? 'Only you choose the model of each agent.' : `Only you choose the model of ${row.name}.` }[v] : { yes: `${row.name} may ${col.may} every ${col.one}${col.id === 'talk' ? ' it is in' : col.id === 'boards' || col.id === 'whiteboards' ? ' it is on' : ' it was given'}.`, ask: `${row.name} asks you before ${col.asks} any ${col.one}. Only looking never asks.`, no: `${row.name} may not ${col.may} any ${col.one}.` }[v]
   return html`<section class="acp" aria-label=${`${row.name}, ${col.name}`}><div><h2 class="h2">${row.name} · ${col.name}</h2><p class="acs">${say}</p><p class="sm">${why}</p></div>
 <div class="act3" role="group" aria-label=${`For every ${col.one}`}>${TRI.map((k) => html`<button type="button" class=${`s-${k}${v === k ? ' on' : ''}`} key=${k} aria-pressed=${String(v === k)} onclick=${() => set(k, items)}>${pic(PICS[k])}${k === 'ask' ? 'Ask first' : WORD[k]}</button>`)}</div>
 ${things.length ? html`<label class="acd">${pic(PICS.find, 18)}<span class="vh">Find among ${things.length} ${col.many}</span><input type="search" autocomplete="off" placeholder=${`Find among ${things.length} ${col.many}`} value=${cx.state.q ?? ''} oninput=${(_e, i) => cx.set({ q: i.value })}></label>
 <div class="ack" role="group" aria-label="Which to show"><button type="button" aria-pressed=${String(!q && !cx.state.all)} onclick=${() => cx.set({ all: false, q: '' })}>Set apart · ${apart.length}</button><button type="button" aria-pressed=${String(!q && !!cx.state.all)} onclick=${() => cx.set({ all: true, q: '' })}>All ${things.length}</button></div>
 ${q && shown.length > 1 ? html`<div class="acb"><span>All ${shown.length} found</span>${minis(`All ${shown.length} found`, shown)}</div>` : ''}
-${shown.length ? html`<ul class="aco" aria-label=${q ? 'Found' : cx.state.all ? `All ${col.many}` : 'Set apart'}>${shown.map((t) => html`<li key=${t.id} class=${items[t.id] && items[t.id] !== v ? 'ap' : ''}><b>${t.name || 'No name'}</b>${minis(t.name || 'No name', [t], items[t.id] ?? v)}</li>`)}</ul>` : html`<p class="ace" role="status">${q ? 'Nothing found.' : `Nothing is set apart: all ${things.length} ${col.many} follow the rule above. Search for one to set it apart.`}</p>`}` : html`<p class="ace">There ${col.id === 'connections' ? 'is no connection' : col.id === 'talk' ? 'is no room' : 'is no board'} yet. What is made later follows the rule above.</p>`}
+${shown.length ? html`<ul class="aco" aria-label=${q ? 'Found' : cx.state.all ? `All ${col.many}` : 'Set apart'}>${shown.map((t) => html`<li key=${t.id} class=${items[t.id] && items[t.id] !== v ? 'ap' : ''}><b>${t.name || 'No name'}</b>${minis(t.name || 'No name', [t], items[t.id] ?? v)}</li>`)}</ul>` : html`<p class="ace" role="status">${q ? 'Nothing found.' : `Nothing is set apart: all ${things.length} ${col.many} follow the rule above. Search for one to set it apart.`}</p>`}` : html`<p class="ace">There ${col.id === 'connections' ? 'is no connection' : own ? 'is no model' : col.id === 'talk' ? 'is no room' : 'is no board'} yet. What is made later follows the rule above.</p>`}
+${own && row.alone ? html`<p class="sm">${row.name} lives on its own, so this does not count for it.</p>` : own && (v !== 'no' || apart.length) ? html`<ul class="acl3"><li>If the new model does not work, it goes back to the last one that did.</li><li>Up to 6 changes a day. You see each one with its reason, and can undo it.</li><li>A paid model gets no more money a day than it has now, or $2 when it had none.</li></ul>` : ''}
 ${col.id === 'talk' ? html`<p class="sm">Reading can only be closed for all rooms at once. A room set apart is about writing in it.</p>` : ''}${foot}</section>`
 }
 

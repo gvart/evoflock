@@ -26,7 +26,7 @@ import type { Usage } from "./energy.ts";
 import { openJournal } from "./journal.ts";
 import { accountSecrets, removeOwnAccount, saveAccount } from "./accounts.ts";
 import { CONNECTIONS_KEY, connectionsFrom, connectionTools } from "./connections.ts";
-import { ROLE_KEY, rolesFrom, roleTools } from "./roles.ts";
+import { OWN_MODEL_KEY, ownModelTool, ROLE_KEY, rolesFrom, roleTools } from "./roles.ts";
 import { JOBS_KEY, jobsFrom, jobTools } from "./jobs.ts";
 import { whiteboardsFrom, whiteboardTools } from "./whiteboards.ts";
 import { PROJECTS_KEY, projectsFrom, projectTools } from "./projects.ts";
@@ -290,8 +290,9 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
 
   const connections = brain.state(CONNECTIONS_KEY) ? connectionsFrom(config.dataDir) : null;
   if (connections) connectionTools(server, connections, config.homeDir);
-  const roles = brain.state(ROLE_KEY) ? rolesFrom(process.env.ROLE_URL, process.env.ROLE_TOKEN) : null;
-  if (roles) roleTools(server, roles);
+  const roles = brain.state(ROLE_KEY) || brain.state(OWN_MODEL_KEY) ? rolesFrom(process.env.ROLE_URL, process.env.ROLE_TOKEN) : null;
+  if (roles && brain.state(ROLE_KEY)) roleTools(server, roles);
+  if (roles && brain.state(OWN_MODEL_KEY)) ownModelTool(server, roles);
   const place = brain.state(PLACE_KEY) ? placeFrom(process.env.PLACE_URL, process.env.PLACE_TOKEN) : null;
   if (place) (brain.state(PLACE_KEY) === "work" ? workTools : placeTools)(server, place);
   const projects = brain.state(PROJECTS_KEY) ? projectsFrom(process.env.PROJECT_URL, process.env.PROJECT_TOKEN) : null;

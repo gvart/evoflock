@@ -25,6 +25,8 @@ its memories.
 - **Without a price its limit is awake time per day,** wakes and sleeps together, from midnight to midnight
   where the creature is. "Wake now", the last wake of a life and a long sleep that has begun may go over
   it. No money is counted then: for a service that costs money, set a limit there too.
+- **A creature can try other models itself,** once you let it: Settings > Access, "Its own model". When the new one
+  does not work, it gets the one before back. More in the [reference](reference.md#access-who-may-do-what).
 - **The creature is told which model it thinks with,** by the model's own name, not the one you gave
   it: at its first wake with a model that is not Claude, and at every change after that. One that has
   only ever had Claude is told nothing about it.
