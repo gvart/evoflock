@@ -99,7 +99,10 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "To record what you say aloud to your agents in the chat."
+      }
     },
     "linux": {
       "icon": "assets/app.png",

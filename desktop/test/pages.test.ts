@@ -44,5 +44,6 @@ test('the setup windows have the same letters as the pages, byte for byte', () =
   assert.ok(fonts.some((f) => f.endsWith('.woff2')))
   assert.deepEqual(readdirSync(join(ui, 'fonts')), fonts)
   for (const f of ['fonts.css', ...fonts.map((x) => join('fonts', x))]) assert.ok(readFileSync(join(ui, f)).equals(readFileSync(join(pages, f))), f)
-  for (const page of readdirSync(ui).filter((f) => f.endsWith('.html'))) assert.match(readFileSync(join(ui, page), 'utf8'), /href="fonts\.css"[^]*font-src 'self'|font-src 'self'[^]*href="fonts\.css"/, page)
+  // the one that records is never seen
+  for (const page of readdirSync(ui).filter((f) => f.endsWith('.html') && f !== 'record.html')) assert.match(readFileSync(join(ui, page), 'utf8'), /href="fonts\.css"[^]*font-src 'self'|font-src 'self'[^]*href="fonts\.css"/, page)
 })

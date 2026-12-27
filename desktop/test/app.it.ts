@@ -24,7 +24,7 @@ const life = (dir: string, mode: string) => {
 }
 async function launch(...args: string[]) {
   const packed = process.env.ELECTRON
-  app = await _electron.launch({ ...(packed ? { executablePath: packed } : {}), args: ['--no-sandbox', `--user-data-dir=${data}`, ...(packed ? [] : [ROOT]), ...args] })
+  app = await _electron.launch({ ...(packed ? { executablePath: packed } : {}), args: ['--no-sandbox', '--use-fake-device-for-media-stream', `--user-data-dir=${data}`, ...(packed ? [] : [ROOT]), ...args] })
 }
 /** One of the app's windows, by the file or address it shows. */
 async function page(part: string): Promise<Page> {
@@ -212,7 +212,7 @@ test('the observatory’s page can read and change the choices about the app, an
       await a.set({ tellDrew: false, onClose: 'sleep' })
       return { has: Object.keys(a).sort(), first, set, refused, heard }
     })
-    assert.deepEqual(r.has, ['addComputer', 'choosingKey', 'getUpdate', 'houseErased', 'lookForUpdate', 'onChange', 'read', 'set', 'updateHouse'])
+    assert.deepEqual(r.has, ['addComputer', 'choosingKey', 'getUpdate', 'houseErased', 'lookForUpdate', 'onChange', 'read', 'record', 'set', 'updateHouse'])
     assert.deepEqual([r.first.prefs.onClose, r.first.prefs.key, r.first.prefs.tellDrew, r.first.canStart, r.first.update.state], ['sleep', 'Control+Alt+K', false, Boolean(process.env.ELECTRON), 'never'])
     assert.ok(!JSON.stringify(r.first).includes(w.base))
     assert.deepEqual([r.set.prefs.onClose, r.set.prefs.tellDrew], ['live', true])
@@ -225,6 +225,26 @@ test('the observatory’s page can read and change the choices about the app, an
   assert.equal(await has(), false)
   await p.evaluate(() => (window as unknown as { wrenApp: Bridge }).wrenApp.choosingKey(false))
   assert.equal(await has(), true)
+})
+
+test('what is said aloud is recorded by the app, also for a house without a safe address, and then nothing listens', async () => {
+  const p = await page(w.base), windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((b) => b.webContents.getURL().endsWith('/record.html')).length)
+  const r = await p.evaluate(async () => {
+    const { record } = (window as unknown as { wrenApp: { record(what: string): Promise<any> } }).wrenApp
+    await record('start')
+    let loud = 0
+    for (let i = 0; i < 25; i++) { loud = Math.max(loud, await record('level')); await new Promise((done) => setTimeout(done, 100)) }
+    const { bytes, type } = await record('stop')
+    return { loud, type, size: bytes.length as number, head: [...bytes.slice(0, 4)] as number[], after: await record('stop').then(() => 'more', (e: Error) => e.message), other: await record('open').then(() => 'done', (e: Error) => e.message) }
+  })
+  assert.ok(r.loud > 0.05 && r.size > 2000, JSON.stringify(r))
+  assert.deepEqual([r.type, r.head, r.after, r.other], ['audio/webm', [0x1a, 0x45, 0xdf, 0xa3], 'The recording has ended.', 'no such call'])
+  assert.equal(await windows(), 0)
+  // a page that goes away takes the microphone along
+  await p.evaluate(() => (window as unknown as { wrenApp: { record(what: string): Promise<any> } }).wrenApp.record('start'))
+  assert.equal(await windows(), 1)
+  await p.reload()
+  await until('the microphone is closed', async () => await windows() === 0)
 })
 
 test('no frame in the page and no other address of the observatory gets to the app', async () => {
