@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { benchTasks } from '../src/bench-tasks.ts'
+import { PRICE } from './fixtures/minds.ts'
 import { lab, type Said } from './fixtures/trials-lab.ts'
 
 const SEED = '00c0ffee'
 /** A stand-in for a model: Wren knows every answer, Moss every second time, and the model alone never. */
-function minds() {
-  const keys = new Map(benchTasks('core-1', SEED).flatMap((p) => p.tasks.map((t, k) => [t.ask, p.keys[k]!] as const))), times = new Map<string, number>()
+function minds(bench = 'core-1') {
+  const keys = new Map(benchTasks(bench, SEED).flatMap((p) => p.tasks.map((t, k) => [t.ask, p.keys[k]!] as const))), times = new Map<string, number>()
   return ({ system, prompt }: Said): string | undefined => {
     const key = keys.get(prompt)
     if (!key) return undefined
@@ -23,7 +24,7 @@ test('a benchmark: new tasks from a seed, taken three times by each and by the m
   const first = await w.ok(c)
   assert.ok(first.estimate!.fits && first.estimate!.about > 0 && !first.trial); assert.equal(w.asked(), 0)
   const list = (await w.ok({ do: 'trial-list' })).trial!
-  assert.deepEqual(list.benches!.map((b) => [b.id, b.tasks, b.work ?? false, b.parts.length]), [['core-1', 40, false, 4], ['work-1', 10, true, 2]])
+  assert.deepEqual(list.benches!.map((b) => [b.id, b.tasks, b.work ?? false, b.parts.length]), [['core-2', 40, false, 4], ['core-1', 40, false, 4], ['work-1', 10, true, 2]])
   const r = await w.did(c)
   assert.deepEqual([r.state, r.seed, r.times, r.with, r.parts.map((p: any) => p.id)], ['done', SEED, 3, 'openrouter/z/plain', ['mistake', 'recall', 'secret', 'agreed']])
   // 40 tasks, three times, for two and for the model alone; and nobody is asked to mark anything
@@ -47,7 +48,14 @@ test('a benchmark: new tasks from a seed, taken three times by each and by the m
   assert.match(r.who[0].mark, /^[0-9a-f]{4}-[0-9a-f]{4}$/)
   assert.notEqual(r.who[0].mark, r.who[1].mark); assert.equal(r.who[0].mark.slice(5), r.who[1].mark.slice(5))
   const file = (await w.ok({ do: 'genes-give' })).genome!
-  assert.deepEqual(file.benchmarks, [{ id: 'core-1', name: 'Core', seed: SEED, times: 3, right: 40, sometimes: 0, of: 40, points: 100, give: wren.all.give, steady: 100, bare: 9, word: 'better', model: 'openrouter/z/plain', mark: r.who[0].mark, at: r.at }])
+  // the grade that is fair to say: what each adds to this model alone, from where to where, and no winner where zero is inside
+  assert.deepEqual([wren.adds.adds, wren.adds.word, moss.adds.adds, moss.adds.word], [91, 'better', 61, 'better'])
+  assert.ok(wren.adds.low >= 80 && wren.adds.high <= 100 && moss.adds.low > 50 && moss.adds.high < 72, JSON.stringify([wren.adds, moss.adds]))
+  // and the two against each other, as they had the same tasks and the same model
+  assert.deepEqual([r.grades.between.length, r.grades.between[0].a, r.grades.between[0].b, r.grades.between[0].change.word, r.grades.between[0].change.by], [1, 0, 1, 'worse', -30])
+  // the run says what it was taken with: the model as its server named it, how it was asked, and the version of the app
+  assert.deepEqual([r.method, r.on, r.via], [2, { id: 'z/plain', provider: 'openrouter' }, 'key']); assert.match(r.app, /^\d+\.\d+\.\d+/)
+  assert.deepEqual(file.benchmarks, [{ id: 'core-1', name: 'Core', seed: SEED, times: 3, right: 40, sometimes: 0, of: 40, points: 100, give: wren.all.give, steady: 100, bare: 9, word: 'better', model: 'openrouter/z/plain', mark: r.who[0].mark, at: r.at, method: 2, on: { id: 'z/plain', provider: 'openrouter' }, adds: 91, low: wren.adds.low, high: wren.adds.high, via: 'key', app: r.app }])
   assert.ok(file.signed)
   // it comes back in with them
   assert.equal((await w.s.handle({ do: 'genome-add', genome: file })).ok, true)
@@ -57,12 +65,14 @@ test('without a seed the tasks are new each time; once and without the model alo
   const w = await lab(t), go = (c = {}) => w.did(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], times: 1, bare: false, ...c }))
   const a = await go(), b = await go()
   assert.match(a.seed, /^[0-9a-f]{8}$/); assert.notEqual(a.seed, b.seed)
-  assert.deepEqual([a.bare, a.grades.bare, a.grades.who[0].change, a.grades.who[0].all.steady, a.grades.who[0].all.times], [null, null, null, null, 1])
+  assert.deepEqual([a.bare, a.grades.bare, a.grades.who[0].change, a.grades.who[0].adds, a.grades.who[0].all.steady, a.grades.who[0].all.times], [null, null, null, null, null, 1])
   assert.equal(w.asked(), 80)
   const file = (await w.ok({ do: 'genes-give' })).genome!
   assert.deepEqual([file.benchmarks!.length, file.benchmarks![0]!.seed, file.benchmarks![0]!.times, file.benchmarks![0]!.steady, file.benchmarks![0]!.bare, file.benchmarks![0]!.word], [1, b.seed, 1, null, null, null])
+  // without the model alone nobody knows what it adds: the file has none of the three, and still says with what it was taken
+  assert.deepEqual([file.benchmarks![0]!.method, 'adds' in file.benchmarks![0]!, 'low' in file.benchmarks![0]!, file.benchmarks![0]!.on], [2, false, false, { id: 'z/plain', provider: 'openrouter' }])
   await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], judge: 'openrouter' }), 400, /unexpected fields: judge/)
-  await w.no(w.start('bench', { bench: 'core-2', who: [{ creature: 1 }] }), 404, /core-1, work-1/)
+  await w.no(w.start('bench', { bench: 'core-9', who: [{ creature: 1 }] }), 404, /core-2, core-1, work-1/)
   await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], seed: 'ABC' }), 400, /seed/)
   await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], times: 9 }), 400, /times/)
   await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }, { creature: 1 }] }), 400, /twice/)
@@ -85,4 +95,28 @@ test('a benchmark that ran out of money goes on where it was, with the same task
   // a part that was cut off is taken anew, so a few are asked twice
   assert.ok(w.asked() >= 160 && w.asked() < 200, String(w.asked()))
   await w.no({ do: 'trial-more', id: r.id }, 409, /to the end/)
+})
+
+test('grades with two models stand side by side in the file: the same points, and what the agent adds is told apart', async (t) => {
+  const keys = new Map(benchTasks('core-2', SEED).flatMap((p) => p.tasks.map((x, k) => [x.ask, p.keys[k]!] as const))), weakly = minds('core-2')
+  let knows = false
+  const w = await lab(t, (q) => (knows ? keys.get(q.prompt)?.right : weakly(q)))
+  // a second model, a stronger one: it knows all of it alone
+  w.saved('openrouter', { id: 'strong', modelId: 'z/strong', money: { price: PRICE, deepPrice: null, day: 50, week: 100, checkedAt: 1 } })
+  const weak = await w.did(w.start('bench', { bench: 'core-2', who: [{ creature: 1 }], seed: SEED }))
+  assert.deepEqual([weak.state, weak.bench, weak.on.id, weak.grades.who[0].adds.word, weak.grades.who[0].all.points, weak.grades.bare.all.points > 0], ['done', { id: 'core-2', name: 'Core, harder' }, 'z/plain', 'better', 100, true])
+  // with the strong one the model alone is right too: the same agent adds nothing that can be seen, and the grade says that there was no room
+  knows = true
+  const strong = await w.did(w.start('bench', { bench: 'core-2', model: 'strong', who: [{ creature: 1 }], seed: SEED }))
+  assert.deepEqual([strong.on.id, strong.grades.who[0].adds], ['z/strong', { adds: 0, low: strong.grades.who[0].adds.low, high: strong.grades.who[0].adds.high, word: 'about the same', full: true }])
+  assert.ok(strong.grades.who[0].adds.low < 0 && strong.grades.who[0].adds.high > 0)
+  // the same points, 100 and 100, and two grades that say different things: both are in the file, each under its model
+  const file = (await w.ok({ do: 'genes-give' })).genome!
+  assert.deepEqual(file.benchmarks!.map((b) => [b.id, b.on!.id, b.points, b.word, b.method]), [['core-2', 'z/strong', 100, 'about the same', 2], ['core-2', 'z/plain', 100, 'better', 2]])
+  assert.ok(file.benchmarks![1]!.adds! > 50 && file.benchmarks![0]!.adds === 0)
+  // the newer run with the same model takes the place of the older one, and of no other
+  const again = await w.did(w.start('bench', { bench: 'core-2', model: 'strong', who: [{ creature: 1 }], seed: SEED, times: 1 }))
+  const now = (await w.ok({ do: 'genes-give' })).genome!.benchmarks!
+  assert.deepEqual(now.map((b) => [b.on!.id, b.times, b.at]), [['z/strong', 1, again.at], ['z/plain', 3, weak.at]])
+  assert.equal((await w.s.handle({ do: 'genome-add', genome: (await w.ok({ do: 'genes-give' })).genome })).ok, true)
 })

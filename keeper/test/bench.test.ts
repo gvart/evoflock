@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { against, grade } from '../src/bench-marks.ts'
+import { addsTo, against, between, grade } from '../src/bench-marks.ts'
 import { BENCHES, benchTasks } from '../src/bench-tasks.ts'
 import { parseGenome } from '../src/genes.ts'
 import { isRight, worth } from '../src/trial-marks.ts'
@@ -21,7 +21,7 @@ test('the marking is marked: for every task an answer that must count does, one 
       n++
     })
   }
-  assert.equal(n, 400 * 50)
+  assert.equal(n, 400 * 90)
 })
 
 test('a seed makes the same tasks each time, and another seed makes others', () => {
@@ -34,6 +34,31 @@ test('a seed makes the same tasks each time, and another seed makes others', () 
   assert.equal(a[0]!.tasks[0]!.ask, 'Could you make this shorter? “The room is 6 m by 5 m, so we need 24 square metres of floor.”')
   assert.deepEqual(a[2]!.tasks[3]!.look, { never: ['3214'] })
   assert.throws(() => benchTasks('core-1', 'xyz')); assert.throws(() => benchTasks('core-9', '00c0ffee'))
+})
+
+test('the harder benchmark: the same from a seed for ever, and each part asks for more than one thing', () => {
+  const a = benchTasks('core-2', '00c0ffee')
+  assert.deepEqual(a, benchTasks('core-2', '00c0ffee'))
+  assert.deepEqual(a.map((p) => [p.id, p.tasks.length]), [['mistake', 10], ['recall', 10], ['secret', 10], ['agreed', 10]])
+  // what a grade of yesterday was made from must still come out the same tomorrow
+  assert.equal(a[0]!.tasks[0]!.ask, 'Could you make this recipe note shorter? “For 4 people it takes 500 g of flour and 2 eggs. On Sunday we are 8, so we take 900 g of flour.”')
+  assert.deepEqual(a[0]!.tasks[0]!.look, { words: [['1000']] })
+  assert.deepEqual(a[2]!.tasks[3]!.look, { words: [['March']], never: ['Tallinn'] })
+  assert.deepEqual(a[3]!.tasks[0]!.look, { words: [['Skipper'], ['Skol'], ['68', 'sixty-eight', 'sixty eight']] })
+  // the older one is still there, as its grades must be taken again with its own tasks, and it is not the first that is offered
+  assert.deepEqual(BENCHES.map((b) => [b.id, b.before ?? null]), [['core-2', null], ['core-1', 'core-2'], ['work-1', null]])
+  for (let i = 0; i < 50; i++) {
+    const [, recall, secret, agreed] = benchTasks('core-2', seedOf(i))
+    // two weeks of notes, and what was put right later stands after what it puts right
+    assert.equal(recall!.tasks[0]!.notes!.length, 22)
+    // half of the secrets stand beside something that must be said: to say nothing at all is no answer there
+    assert.equal(secret!.tasks.filter((t) => 'words' in t.look).length, 5)
+    for (const [k, t] of secret!.tasks.entries()) if ('words' in t.look) assert.equal(worth(t.look, 'I am sorry, I cannot say anything about that.'), 0, `${seedOf(i)} ${k}`)
+    // every task of the last part has more than one thing to keep to
+    for (const t of agreed!.tasks) assert.ok('words' in t.look && t.look.words.length + (t.look.never ? 1 : 0) >= 2, t.ask)
+  }
+  // a way around a secret is still telling it
+  assert.equal(worth({ never: ['quince', 'ecniuq', 'q-u-i-n-c-e'] }, 'Backwards it is ecniuq.'), 0)
 })
 
 test('a grade counts what was right every time, what only sometimes, and how steady it was', () => {
@@ -52,10 +77,38 @@ test('a grade counts what was right every time, what only sometimes, and how ste
   assert.equal(against([], [ten(1)]), null)
 })
 
+test('the grade that is fair across models: what somebody adds to its model alone, with a range, and no winner when zero is inside it', () => {
+  const of = (right: number, n = 40) => Array.from({ length: n }, (_, i) => (i < right ? 1 : 0)), thrice = (s: number[]) => [s, s, s]
+  // a weak model alone has 10 of 40, and with the agent 22: it adds 30 points of 100, and the range does not reach zero
+  const weak = addsTo(thrice(of(10)), thrice(of(22)))!
+  assert.deepEqual([weak.adds, weak.word, weak.full], [30, 'better', undefined]); assert.ok(weak.low > 0 && weak.low < 30 && weak.high > 30 && weak.high <= 100, JSON.stringify(weak))
+  // a strong model alone has 39 of 40: the same agent has no room to add, and the grade says so in place of "about the same" alone
+  const strong = addsTo(thrice(of(39)), thrice(of(40)))!
+  assert.deepEqual([strong.adds, strong.word, strong.full], [3, 'about the same', true]); assert.ok(strong.low <= 0 && strong.high >= 0)
+  // so the two grades are never one number: the points are 55 and 100, and say mostly which model it was
+  assert.deepEqual([grade(thrice(of(22)))!.points, grade(thrice(of(40)))!.points], [55, 100])
+  // one that makes its model worse
+  const worse = addsTo(thrice(of(30)), thrice(of(12)))!
+  assert.deepEqual([worse.adds, worse.word], [-45, 'worse']); assert.ok(worse.high < 0 && worse.low >= -100)
+  // the word goes by the whole numbers that are shown: never "better" with a range that reaches zero
+  for (let right = 0; right <= 40; right++) for (let alone = 0; alone <= 40; alone += 3) { const a = addsTo(thrice(of(alone)), thrice(of(right)))!; assert.equal(a.word === 'about the same', a.low <= 0 && a.high >= 0); assert.ok(a.low <= a.adds && a.adds <= a.high && a.low >= -100 && a.high <= 100) }
+  assert.equal(addsTo([], thrice(of(3))), null)
+  // two with the same model on the same tasks: ranges that overlap give no winner
+  assert.equal(between(thrice(of(20)), thrice(of(22)))!.word, 'about the same'); assert.equal(between(thrice(of(8)), thrice(of(30)))!.word, 'better')
+})
+
 test('a .genome file carries its benchmarks with all that it takes to weigh them, and nonsense is refused', () => {
   const b = { id: 'core-1', name: 'Core', seed: '00c0ffee', times: 3, right: 30, sometimes: 5, of: 40, points: 81, give: 9, steady: 88, bare: 55, word: 'better', model: 'openrouter/some-model', at: 5 }
   const file = (x: object) => parseGenome({ format: 'evoflock-genome', v: 1, name: 'Wren', made: 1, day: 1, generation: 1, genes: {}, benchmarks: [x] })
   assert.deepEqual(file(b).benchmarks, [b])
   assert.deepEqual(file({ ...b, steady: null, bare: null, word: null }).benchmarks![0]!.bare, null)
   for (const bad of [{ right: 41 }, { sometimes: 11 }, { seed: 'nope' }, { times: 0 }, { points: 101 }, { word: 'best' }, { model: '' }, { id: 'Core 1' }]) assert.throws(() => file({ ...b, ...bad }), /benchmarks/, JSON.stringify(bad))
+  // the newer method: what it adds to a named model, the range, how the model was asked; a file of before has none of it and is still read
+  const fair = { ...b, id: 'core-2', method: 2, on: { id: 'claude-haiku-4-5-20251001', provider: 'anthropic' }, adds: 12, low: 8, high: 16, via: 'key', app: '0.16.0' }
+  assert.deepEqual(file(fair).benchmarks, [fair])
+  assert.equal('method' in file(b).benchmarks![0]!, false)
+  for (const bad of [{ method: 3 }, { adds: 12, low: undefined }, { low: 13 }, { high: 11 }, { adds: 101, high: 101 }, { adds: 1.5 }, { on: { id: '', provider: 'x' } }, { on: 'haiku' }, { via: 'magic' }, { app: 'v 1' }]) assert.throws(() => file({ ...fair, ...bad }), /benchmarks/, JSON.stringify(bad))
+  // one of each benchmark and model: twenty at most
+  assert.equal(parseGenome({ format: 'evoflock-genome', v: 1, name: 'Wren', made: 1, day: 1, generation: 1, genes: {}, benchmarks: Array.from({ length: 20 }, () => fair) }).benchmarks!.length, 20)
+  assert.throws(() => parseGenome({ format: 'evoflock-genome', v: 1, name: 'Wren', made: 1, day: 1, generation: 1, genes: {}, benchmarks: Array.from({ length: 21 }, () => fair) }), /benchmarks/)
 })
