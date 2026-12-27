@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { readMarker } from './move-in.ts'
 import { placesHere } from './moving.ts'
 import { startHelper, type HelperEnv, type Result } from './helper.ts'
-import { NoUpgrade, startUpgrade } from './upgrade.ts'
+import { ERASER, NoUpgrade, erasesHere, isNameHere, startUpgrade } from './upgrade.ts'
 import { systemNow } from './clock.ts'
 import { resolveOwner } from './creature-fs.ts'
 import { ClaudeConnect, ClaudeError, envVar, type LoginProc } from './claude-auth.ts'
@@ -336,5 +336,17 @@ const upgrade = (version: unknown): Result => {
     return { ok: true }
   } catch (err) { return { ok: false, error: (err as Error).message, ...(err instanceof NoUpgrade ? { status: err.status } : {}) } }
 }
-await startHelper({ socketPath, env, dispatch: async (cmd) => (cmd as { do?: unknown } | null)?.do === 'upgrade' ? upgrade((cmd as { version?: unknown }).version) : steward.handle(cmd) })
+// the end of this house, when the person asked for it in the page and typed its name: in a unit of its own, which lives on
+// while everything here is stopped and deleted. The script is copied first, since its own folder goes too; a moment is
+// left for the answer to reach the page.
+const erase = (name: unknown): Result => {
+  if (!isNameHere(name, keeperData)) return { ok: false, status: 400, error: 'Type the name of the computer as it stands on the page.' }
+  if (!erasesHere()) return { ok: false, status: 409, error: 'This house can’t take itself off its computer. Run the install command there with --remove.' }
+  try {
+    sh('systemd-run', ['--unit', `evoflock-erase-${systemNow()}`, '--collect', '--quiet', '/bin/bash', '-c', `install -m 0700 /${ERASER} /run/evoflock-remove.sh && sleep 3 && exec /bin/bash /run/evoflock-remove.sh`])
+    console.log('erasing this house: started')
+    return { ok: true }
+  } catch (err) { return { ok: false, error: (err as Error).message } }
+}
+await startHelper({ socketPath, env, dispatch: async (cmd) => { const what = (cmd as { do?: unknown } | null)?.do; return what === 'upgrade' ? upgrade((cmd as { version?: unknown }).version) : what === 'erase' ? erase((cmd as { name?: unknown }).name) : steward.handle(cmd) } })
 console.log(`helper listening on ${socketPath}`)

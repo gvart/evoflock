@@ -71,6 +71,88 @@ test('a question is answered with a choice or in your own words; a refusal is sa
   expect(sent).toEqual([{ text: 'A book, please' }])
 })
 
+test('with a slow server it leaves with the press, a list from before does not bring it back, and a refusal does', async ({ page }) => {
+  let refuse = false, held: (() => void)[] = []
+  const go = () => { for (const f of held) f(); held = [] }
+  await change(page, '/needs', NEEDS)
+  for (const id of ['j9', 'w3-7', 'p3']) await page.route(`**/api/needs/${id}`, async (r) => {
+    await new Promise<void>((ok) => { held.push(ok) })
+    await r.fulfill(refuse ? { status: 502, json: { ok: false, error: 'The helper does not answer.' } } : { json: { ok: true } })
+  })
+  await enter(page, house.base, '#/inbox', { size: 'lab' })
+  await row(page, 'A lamp or a book?').click()
+  await chosen(page).getByRole('button', { name: 'A lamp' }).click()
+  // at once: neither in front nor in the row, and the next one is open
+  await expect(list(page).getByRole('button')).toHaveCount(5, { timeout: 500 })
+  await expect(row(page, 'A lamp or a book?')).toHaveCount(0)
+  await expect(page.getByText('5 things need you')).toBeVisible()
+  // nothing says that it is done, and the lists that come meanwhile still have it
+  await expect(page.getByText('Moss has your answer.')).toHaveCount(0)
+  await page.waitForResponse((r) => r.url().endsWith('/api/needs'), { timeout: 9000 })
+  await expect(row(page, 'A lamp or a book?')).toHaveCount(0)
+  refuse = true
+  go()
+  await expect(page.getByRole('alert').getByText('Moss: The helper does not answer.')).toBeVisible()
+  await expect(list(page).getByRole('button')).toHaveCount(6)
+  await expect(chosen(page).getByRole('heading', { name: 'A lamp or a book?' })).toBeVisible()
+  // the same for what one wrote, for a step of yours, and for putting off
+  for (const [words, press] of [['May I ask you something later?', 'Put aside'], ['Buy the wood', 'It’s done'], ['A lamp or a book?', 'Ask me tomorrow']] as const) {
+    await row(page, words).click()
+    await page.getByRole('button', { name: press }).click()
+    await expect(list(page).getByRole('button')).toHaveCount(5, { timeout: 500 })
+    go()
+    await expect(list(page).getByRole('button')).toHaveCount(6)
+  }
+})
+
+test('trying again, pausing and calling it fine react at once too', async ({ page }) => {
+  let go = () => {}
+  const wait = () => new Promise<void>((ok) => { go = ok }), sent: unknown[] = []
+  await change(page, '/needs', () => {
+    const n: any = NEEDS()
+    n.creatures[0].reasons[0].what = 'stopped'
+    Object.assign(n.creatures[1].reasons[0], { what: 'unmentioned', acts: 1, act: { kind: 'port', subject: 'tcp 0.0.0.0:8099', seq: 4, wakeId: null } })
+    n.creatures[2].reasons[0] = { kind: 'spends', what: 'usual', level: 'warn', at: null, text: '$3.00 since midnight.' }
+    return n
+  })
+  await page.route('**/api/many', async (r) => { const [s] = r.request().postDataJSON().steps; sent.push(s); await wait(); await r.fulfill({ json: { ok: false, results: [{ creature: s.creature, ok: false, error: 'the helper failed' }] } }) })
+  await page.route('**/api/c/1/saidvsdid/fine', async (r) => { sent.push(r.request().postDataJSON()); await wait(); await r.fulfill({ json: { ok: true, id: 12 } }) })
+  await enter(page, house.base, '#/inbox', { size: 'lab' })
+  for (const [words, press] of [['signed out', 'Try again'], ['since midnight', 'Pause it']] as const) {
+    await row(page, words).click()
+    await chosen(page).getByRole('button', { name: press }).click()
+    await expect(list(page).getByRole('button')).toHaveCount(5, { timeout: 500 })
+    go()
+    await expect(list(page).getByRole('button')).toHaveCount(6)
+    await expect(page.getByRole('alert').getByText('the helper failed')).toBeVisible()
+  }
+  await row(page, 'A port stayed open').click()
+  await expect(chosen(page).getByText('tcp 0.0.0.0:8099')).toBeVisible()
+  await chosen(page).getByRole('button', { name: 'It was fine' }).click()
+  await expect(row(page, 'A port stayed open')).toHaveCount(0, { timeout: 500 })
+  go()
+  await expect(page.getByRole('status').getByText('You won’t be told of it again.')).toBeVisible()
+  expect(sent).toEqual([{ creature: 2, do: 'wake-now' }, { creature: 3, do: 'pause' }, { kind: 'port', subject: 'tcp 0.0.0.0:8099' }])
+})
+
+test('a yes that acts in the world stays until it is done, and says so', async ({ page }) => {
+  let go = () => {}, needs: any = NEEDS()
+  await change(page, '/needs', () => needs)
+  await page.route('**/api/needs/p7', async (r) => { await new Promise<void>((ok) => { go = ok }); needs = NEEDS(); needs.creatures[0].reasons[1].waits.shift(); await r.fulfill({ json: { ok: true, needs } }) })
+  await enter(page, house.base, '#/inbox', { size: 'lab' })
+  await row(page, 'May I pause Pip').click()
+  await chosen(page).getByRole('button', { name: 'Yes', exact: true }).click()
+  await expect(chosen(page).getByRole('status')).toHaveText('Working on it. It stays here until it is done.', { timeout: 500 })
+  await expect(chosen(page).getByRole('button', { name: 'Yes', exact: true })).toBeDisabled()
+  await expect(row(page, 'May I pause Pip')).toHaveCount(1)
+  // meanwhile you go on, and are not pulled away when it is done
+  await row(page, 'A port stayed open').click()
+  go()
+  await expect(page.getByRole('status').getByText('You said yes to Moss.')).toBeVisible()
+  await expect(row(page, 'May I pause Pip')).toHaveCount(0)
+  await expect(chosen(page).getByRole('heading', { name: /A port stayed open/ })).toBeVisible()
+})
+
 test('when the chosen one is answered elsewhere, nothing else takes its place under the hand', async ({ page }) => {
   let needs: any = NEEDS()
   await change(page, '/needs', () => needs)

@@ -588,7 +588,10 @@ under Work, and "Ready" there, until you press "Good, thanks".
 - `whiteboard` says on which whiteboard it is, and `item` which thing there. Answered here or on the whiteboard is the same.
 - `onlyNo`: this creature is kept as it is, so a training can only be thrown away.
 - `others` holds what waits for somebody without a row: whoever it was about is dead, or cannot be read.
-- What a creature on a paired host waits for is answered at the same address, with the host in its id.
+- What a creature on a paired host waits for is answered at the same address, with the host in its id. It is off the list with the answer, and what else
+  changed on that host is asked for at once.
+- The reason `odd` says in `acts` how many such things there are, and in `act` the newest of them. What needs a long look at the log (odd acts, whether the
+  record adds up) is as it was at the last look, at most minutes ago; a new look is made afterwards, so that the list never waits for it.
 - The reason `wrote` has an `id` of its own. `POST /api/needs/<id>` with `{"aside":true}` puts aside all that it wrote up to that message; what it writes later
   is in the list again. Without an `id` (its host has an older version) it can only be answered.
 - A finished job, a finished part of a project and a finished experiment need no answer, so they are not in this list. The
@@ -680,7 +683,7 @@ Leave out `profile` and it stays as long awake as it was at these hours; leave o
 
 | Kind | What it means to the creature |
 |---|---|
-| `sleep` | it does not wake by itself; its long sleep falls into these hours, and what you write waits. "Wake it now" still works |
+| `sleep` | it does not wake by itself; its long sleep falls into these hours. What you write still wakes it, for a short wake of up to 10 minutes; jobs wait |
 | `rest` | to talk, read boards or do something of its own |
 | `work` | what you asked it to do comes first; with nothing to do, the time is its own |
 | `anything` | as it likes |
@@ -701,9 +704,20 @@ pause took. `/api/now` has `pause.until` and `onCall`. The record is `pause.json
 **One day for many**: in `/api/many`, the step `{"creature":2,"do":"day","schedule":[…],"onCall":null}`. `null` leaves that as it
 is; its limits stay in any case, and `undo` gives each its own day back. `pause` takes `until` there too.
 
+**Your words come first.** What you write in Talk comes before everything else an agent has to do:
+
+- It rests or is in its hours for sleep: it wakes within seconds. In its hours for sleep, or when its share of energy for now is used up, that wake is short: up to 10 minutes, to answer and do what is quick.
+- It is awake and busy: it gets your words at its next step and is told to answer first. A command that takes longer than 30 seconds goes on in the background, and helpers it starts work beside it, so neither keeps your words waiting.
+- It is in its long sleep: that is not cut short; it reads your words right after.
+- Its model gave no answer: your words try it again after 1, 2, 4, 8 and then every 15 minutes.
+- Only these hold your words back: a pause, a plan that is used up, no sign-in, no model that works, and the minutes or the money you gave it for the day.
+
+The chat says which of these it is, above the place where you write. `GET /api/creatures` has it too: `holds` is `{why, until}` with `why` one of `usage`, `busy`, `signin`, `model`, `minutes` or `money`, or `null`; `doing`
+is `{tool, at}`, the tool it used last while it is awake, or `null`.
+
 **When it can be reached**: `reach` of each creature in `GET /api/creatures`. `now` says whether a word from you wakes it now, and `why` it doesn't: `sleep`, `pause`, `stopped` (its program does not run) or
 `alone` (it lives on its own and reads when it likes). `until` is when that changes, `null` if nobody knows or it doesn't. `times` are the coming 24 hours as its day is planned, also when it is on pause. All are
-moments, so show them on your own clock, wherever its day is. `reach` is `null` when its hours can't be read. When its limit is used up it can't be woken either; that is not in here.
+moments, so show them on your own clock, wherever its day is. `reach` is `null` when its hours can't be read. `sleep` comes only from an engine from before it answered at any hour. What else can hold your words back is in `holds`.
 
 An engine from before this is asked for nothing it does not know: being on call and more than 8 parts are refused until it is
 updated, and it gets its first task as a message.
@@ -865,6 +879,9 @@ this computer through the helper and for a paired one by asking it (`POST /api/u
 computer then fetches that release's `deploy/get.sh` from GitHub and runs it (`keeper/src/main-upgrade.ts`), as the one
 install command does; only to a later version, one at a time, and only where Evoflock runs on the system itself. A
 container is made anew by what made it, and a computer too old for this is upgraded with the install command.
+
+
+**Erasing the house.** Where the house runs on Linux itself, the row of its computer under Settings, Environments has "Erase this house" beside "Move the house". It lists what goes (every agent with all it knows, work, talk, whiteboards, settings, and Evoflock's services, accounts and files on that computer) and what stays (everything else there, a backup file saved before), and the button works only after the computer's name was typed. The page sends `POST /api/house/erase` with `{name}`; the helper then runs the same script as `install.sh --remove` in a unit of its own. A house in a container is taken away by what made it (the app, or `install.sh --remove`).
 
 ## Rooms with creatures on paired hosts, and what you missed
 

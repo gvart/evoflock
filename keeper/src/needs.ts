@@ -17,7 +17,7 @@ export type Wait = { id: string; from: 'call' | 'role' | 'project' | 'job' | 'tr
 /** The same on a page: whose it is is said by the row, and the id leads to its host. */
 export type Shown = Omit<Wait, 'creature'>
 export type Reason = { kind: Kind; /** which of its kind: an alert's name, or stopped, birth, limit, usual, yes, message */ what: string; level: 'danger' | 'warn' | 'info'; at: number | null; text: string
-  /** the act it is about, as Said vs did lists it */ act?: { kind: string; subject: string; seq: number; wakeId: number | null }
+  /** the act it is about, as Said vs did lists it */ act?: { kind: string; subject: string; seq: number; wakeId: number | null }; /** how many such acts there are, it being the newest */ acts?: number
   /** of `wrote`: to put it aside, at POST /api/needs/<id> */ id?: string
   /** of `asks`: each thing that waits, the newest first */ waits?: Shown[] }
 export type Spent = { /** since midnight, in dollars */ today: number; /** an earlier day of it; null before it has lived three */ usual: number | null; /** the most it may cost a day, where it has such a limit */ of: number | null }
@@ -83,7 +83,7 @@ export function reasonsOf(f: Facts): Reason[] {
     else if (login && !(f.tried !== null && f.tried >= (login.at ?? 0) && f.now - f.tried < TRY_MS)) add('failed', { what: 'login', level: 'warn', at: login.at, text: login.text })
   }
   for (const a of f.alerts) if (a.kind !== 'login' && a.kind !== 'unmentioned' && !MACHINE.has(a.kind)) add('odd', { what: a.kind, level: a.level, at: a.at, text: a.text })
-  if (f.odd) add('odd', { what: 'unmentioned', level: 'warn', at: f.odd.at, text: `${f.odd.count === 1 ? 'One thing' : `${f.odd.count} things`} it did while asleep and never told.`, act: f.odd.act })
+  if (f.odd) add('odd', { what: 'unmentioned', level: 'warn', at: f.odd.at, text: `${f.odd.count === 1 ? 'One thing' : `${f.odd.count} things`} it did while asleep and never told.`, act: f.odd.act, acts: f.odd.count })
   waiting()
   const s = f.paused || f.limited ? null : spending(f.spent)
   if (s) add('spends', { ...s, at: null })
@@ -94,9 +94,19 @@ export const machineOf = (alerts: Facts['alerts']) => alerts.filter((a) => MACHI
 
 const byUrgency = (a: Row, b: Row) => RANK[a.level] - RANK[b.level] || KINDS.indexOf(a.reasons[0]!.kind) - KINDS.indexOf(b.reasons[0]!.kind) || (b.at ?? 0) - (a.at ?? 0)
 
+/** The list without those that were just answered. */
+export function without(v: Needs, ids: ReadonlySet<string>): Needs {
+  const g = new Gathering(v.at)
+  g.take(v)
+  return { ...g.done([...ids].map((id) => ({ id, until: 0 }))), later: v.later }
+}
+
 export class Gathering {
   private readonly v: Needs
   constructor(at: number) { this.v = { creatures: [], others: [], count: 0, yes: 0, counts: { failed: 0, odd: 0, asks: 0, spends: 0, wrote: 0 }, total: 0, spentToday: 0, machine: [], unseen: [], later: [], at } }
+
+  /** Begins with a list that is there already. */
+  take(v: Needs): void { Object.assign(this.v, { ...v, counts: { ...v.counts }, later: [] }) }
 
   add(id: Id, o: One | 'unreadable', name: string | null = null): void {
     this.v.total++

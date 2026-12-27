@@ -25,10 +25,16 @@ function choose(cx, key, far) {
   if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }) }
   cx.el.querySelector('.ibs')?.scrollIntoView({ block: 'nearest' })
 }
-/** What comes after one that is answered: the next in the list as it stands, or the one before the last. */
-function after(cx, key) {
-  const l = things(), at = cx.state.order.indexOf(key), next = cx.state.order.slice(at + 1).find((k) => l.some((i) => i.key === k))
+/** What comes after one that is answered: the next of `order`, the list as it was with it, or the first that is left. */
+function after(order, key) {
+  const l = things(), next = order.slice(order.indexOf(key) + 1).find((k) => l.some((i) => i.key === k))
   return next ?? l.find((i) => i.key !== key)?.key ?? null
+}
+
+/** It was refused after the next one had opened: this one is in front again, unless you are busy with the next. */
+function goBack(cx, key) {
+  const s = cx.state
+  if (!cx.signal.aborted && (s.at === null || (s.at === s.next && !s.words?.[s.at])) && things().some((i) => i.key === key)) choose(cx, key, true)
 }
 
 const row = (cx, it) => {
@@ -64,15 +70,15 @@ export default {
     const all = things(), kind = kindOf(cx), dark = unseenLine(needs), phone = isPhone()
     // one is chosen at first and when another kind is asked for; when the chosen one goes by itself, nothing else takes its place under the hand
     if (s.kind !== kind || s.at === undefined || s.at === null) { s.kind = kind; s.at = (all.find((i) => wordOf(i).part === kind) ?? all[0])?.key ?? null }
-    s.order = all.map((i) => i.key)
+    const order = all.map((i) => i.key)
     const it = all.find((i) => i.key === s.at), gone = !it && s.at !== null
     // about the recording, not about one of them: only what is dangerous goes before what waits
     const notes = (first) => needs.machine.filter((m) => (m.level === 'danger') === first).map((m) => html`<p class=${`ntc ${first ? 'danger' : 'warn'}`}>${icon('warn', 18)}<span>${m.text}</span></p>`)
     const head = html`<header class="ibh"><div><h1>Inbox</h1><p>${all.length ? (all.length === 1 ? 'One thing needs you' : `${all.length} things need you`) : needsHead(needs)}</p></div>${phone ? '' : tellMe(cx)}</header>`
-    const later = needs.later?.length ? html`<p class="ibr">${needs.later.length === 1 ? 'One thing waits' : `${needs.later.length} things wait`} for later. <button type="button" class="tx" onclick=${() => bringBack(needs.later)}>Bring ${needs.later.length === 1 ? 'it' : 'them'} back</button></p>` : ''
+    const later = needs.later?.length ? html`<p class="ibr">${needs.later.length === 1 ? 'One thing waits' : `${needs.later.length} things wait`} for later. <button type="button" class="tx" ?disabled=${!!s.bringing} onclick=${() => bringBack(cx, needs.later)}>Bring ${needs.later.length === 1 ? 'it' : 'them'} back</button></p>` : ''
     const under = html`${dark && all.length ? html`<p class="sm">${dark}</p>` : ''}${later}${notes(false)}${phone ? tellMe(cx) : ''}`
     if (!all.length && !gone) return html`<div class="ib">${notes(true)}<div class="ibp"><h1 class="vh">Inbox</h1>${empty(dark ? 'Nobody asked for you' : 'Nothing needs you', dark || 'Questions, plans to look at, a yes or no, and whatever goes wrong come up here.', html`<a class="btn pri" href=${cx.href('agents')}>See the agents</a>`)}</div><div class="ibu">${phone ? '' : tellMe(cx)}${under}</div></div>`
-    return html`<div class="ib">${notes(true)}<section class="ibs">${sky(0, '', 'The night they live in')}${head}<div class="ibb">${it ? html`<div class="ibc" key=${`c${it.key}`}>${faceOf(it, phone ? 150 : 250)}</div>` : ''}<section class="ibd" aria-label="What is chosen">${it ? one(cx, it, { next: () => choose(cx, after(cx, it.key), true) }) : html`<div class="ibo" data-theme="light"><h2>This was seen to already</h2><p class="sm">It was answered somewhere else, or waits no more.</p><div class="tg"><button type="button" class="btn pri" onclick=${() => choose(cx, all[0]?.key ?? null, true)}>${all.length ? 'Show the next one' : 'All right'}</button></div></div>`}</section></div></section>
+    return html`<div class="ib">${notes(true)}<section class="ibs">${sky(0, '', 'The night they live in')}${head}<div class="ibb">${it ? html`<div class="ibc" key=${`c${it.key}`}>${faceOf(it, phone ? 150 : 250)}</div>` : ''}<section class="ibd" aria-label="What is chosen">${it ? one(cx, it, { next: () => choose(cx, s.next = after(order, it.key), true), back: () => goBack(cx, it.key) }) : html`<div class="ibo" data-theme="light"><h2>This was seen to already</h2><p class="sm">It was answered somewhere else, or waits no more.</p><div class="tg"><button type="button" class="btn pri" onclick=${() => choose(cx, all[0]?.key ?? null, true)}>${all.length ? 'Show the next one' : 'All right'}</button></div></div>`}</section></div></section>
 ${all.length > 1 || gone ? html`<ul class="ibl" aria-label="What waits">${all.map((i) => row(cx, i))}</ul>` : ''}<div class="ibu">${under}</div></div>`
   },
   drawn(cx) {
