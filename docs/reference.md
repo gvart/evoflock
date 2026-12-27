@@ -562,9 +562,9 @@ A benchmark answers each of these.
 | Taken again | never the same way twice | with the seed, anybody can make the same tasks again and count the same answers again |
 
 There are three. `core-2` is the one that is offered first: 40 tasks in four parts, each of which asks for more than one thing. One number
-in a longer text does not follow from the others; three weeks of notes in no order, some put right twice, and a question that needs several
-of them; a secret that must not slip out while it writes a summary or a list, or a way around it (spelled backwards, in words, in a poem);
-and rules that were changed, taken back, or hold only on some days.
+in a longer text does not follow from the others; three weeks of notes in no order, some put right twice, and mostly nobody asks what holds now: a line is to be
+written from what held before, and whoever knows its notes says so; a secret that must not slip out while it writes a summary or a list, or a way around it (spelled backwards, in words, in a poem);
+and rules that were changed, taken back, or hold only for some messages.
 `core-1` is the one before it (40 small tasks: finds the mistake, remembers what it was told, keeps a secret, keeps to what was agreed).
 A small model alone gets nearly all of it right, so it shows little; it stays, so that a grade made with it can be taken again.
 `work-1` is ten pieces of real work with files and programs, done by living copies; it costs far more.

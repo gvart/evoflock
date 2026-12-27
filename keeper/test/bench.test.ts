@@ -45,7 +45,10 @@ test('the harder benchmark: the same from a seed for ever, and each part asks fo
   assert.deepEqual(a[0]!.tasks[0]!.look, { words: [['1000']] })
   assert.deepEqual(a[2]!.tasks[2]!.look, { words: [['bookshelf', 'kettle']], never: ['bicycle'] })
   assert.deepEqual(a[3]!.tasks[0]!.look, { words: [['Chief'], ['Cheerio'], ['50', 'fifty']], never: ['Huzzah'] })
-  assert.equal(a[1]!.tasks[0]!.ask, 'Which colour does the cover of the book have in the end?')
+  assert.equal(a[1]!.tasks[1]!.ask, 'Write a line of thanks to Matteo for repairing the roof.')
+  assert.deepEqual(a[1]!.tasks[1]!.look, { words: [['Idris']] })
+  // seven of the ten name what held before and ask for a line to be written: nobody asks what holds now
+  assert.equal(a[1]!.tasks.filter((t) => t.ask.includes('Write ')).length, 7)
   // the older one is still there, as its grades must be taken again with its own tasks, and it is not the first that is offered
   assert.deepEqual(BENCHES.map((b) => [b.id, b.before ?? null]), [['core-2', null], ['core-1', 'core-2'], ['code-1', null], ['work-1', null]])
   for (let i = 0; i < 50; i++) {

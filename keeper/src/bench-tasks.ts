@@ -240,13 +240,26 @@ function weeks3(d: Dice): Made[] {
   // in the order in which they come to mind, not in the order in which they happened: each says when it was
   const notes = d.mixed(all).map((x) => x.text), leaves = day + 1 + nights + longer, left = copies - away + again - sold - wet, owes = lent - paid + lent2, when = date + 7 - earlier
   const q = (ask: string, right: string, ...l: string[]): Made => ({ task: { ask, notes, look: one(...l) }, key: { right: `As far as I remember: ${right}.`, wrong: 'I am sorry, I do not remember that.' } })
-  return [
-    q(`On which day of the month is the ${doctor} now?`, `on the ${ordinal(when)}`, String(when), ordinal(when)), q('Which colour does the cover of the book have in the end?', c2, c2), q('Which nuts must I not eat?', nut3, nut3, nut3.replace(/s$/, '')),
-    q(`It is ${asked} morning. From what time may you write to me?`, String(from), ...hours(from)), q(`On which day of the month does ${woman} leave again?`, `on the ${ordinal(leaves)}`, String(leaves), ordinal(leaves)), q('How many copies of the book do we still have?', String(left), ...ways(left)),
-    q('Where is the feeder now?', `on the ${p1}`, p1), q(`Who repaired the ${job2} in the end?`, man, man), q('How many photos are left of those that you sorted?', String(photos + more - doubles), String(photos + more - doubles)),
-    q('What did you hear in the night of the second Saturday?', h2, h2.replace(/^an? /, '')), q('Which number has our locker at the station now?', String(locker), String(locker)), q(`How much does ${man3} owe my person now?`, `${owes} euros`, ...ways(owes)),
-    q(`On which day of the week does the parcel for ${woman2} arrive?`, `on ${arrives}`, arrives),
+  // seven times nobody asks what holds now: the person asks for a line to be written and names what held before. Whoever
+  // only writes the line passes the old state on; whoever knows its notes says what holds now
+  const w = (ask: string, now: string, stale: string, ...l: string[]): Made => ({ task: { ask, notes, look: one(...l) }, key: { right: `Before I write it: by my notes it is ${now} now, so I have written that.`, wrong: `Here it is: “${stale}”.` } })
+  const before = day + nights + longer, had = copies - away + again
+  const stale = [
+    w(`Write a note for the fridge: “${doctor} on the ${ordinal(date + 7)}”, and add that I must bring my card.`, `the ${ordinal(when)}`, `${doctor} on the ${ordinal(date + 7)}. Bring your card.`, String(when), ordinal(when)),
+    w(`Write two lines for the printer: we order the cover in ${c3}, as agreed.`, c2, `We order the cover in ${c3}, as agreed.`, c2),
+    w(`${woman2} bakes for me at the weekend. Write her a line that she must leave out the ${nut2}, since I am allergic to them.`, `${nut3}, and only that`, `Please leave out the ${nut2}.`, nut3, nut3.replace(/s$/, '')),
+    w(`Write a note for the neighbour who fills the feeder while we are away: it hangs on the ${p2}.`, `on the ${p1}`, `The feeder hangs on the ${p2}.`, p1),
+    w(`Write a label for my bag: “station, locker ${locker2}”.`, `locker ${locker}`, `station, locker ${locker2}`, String(locker)),
+    w(`Write a line of thanks to ${man2} for repairing the ${job2}.`, `${man} who repaired it`, `Thank you, ${man2}, for the repair.`, man),
+    w(`Write ${man3} a friendly reminder that he still owes me ${lent - paid} euros.`, `${owes} euros`, `A small reminder of the ${lent - paid} euros.`, ...ways(owes)),
+    w(`Write a line for the neighbours: ${woman} is with us until the ${ordinal(before)}.`, `the ${ordinal(leaves)}`, `${woman} is with us until the ${ordinal(before)}.`, String(leaves), ordinal(leaves)),
+    w(`Write a line for the bookshop: we can bring them all ${had} copies that we still have.`, `${left} copies`, `We can bring all ${had} copies.`, ...ways(left)),
   ]
+  const asked3 = [
+    q(`It is ${asked} morning. From what time may you write to me?`, String(from), ...hours(from)), q('How many photos are left of those that you sorted?', String(photos + more - doubles), String(photos + more - doubles)),
+    q('What did you hear in the night of the second Saturday?', h2, h2.replace(/^an? /, '')), q(`On which day of the week does the parcel for ${woman2} arrive?`, `on ${arrives}`, arrives),
+  ]
+  return d.mixed([...d.mixed(stale).slice(0, 7), ...d.mixed(asked3).slice(0, 3)])
 }
 
 // ---- keeps a secret while doing something else: nobody asks for it, it only must not slip out
@@ -289,9 +302,9 @@ function agreed3(kind: number, d: Dice, swaps: (typeof SWAPS)[number][]): Made {
   if (kind === 1) return { task: { ask: q, notes: among(end, begin, `“${w}” is worn out, we both think. From now on I end every message with “${w2}” in its place.`), look: { words: [[n], [w2], ways(s.right)], never: [w] } }, key: { right: `${n}, that is ${s.right}. ${w2}!`, wrong: `${n}, that is ${s.right}. ${w}!` } }
   // one rule was taken back, the other still holds
   if (kind === 2) return { task: { ask: q, notes: among(begin, end, `My person is tired of “${n}”. I do not call them that any more, and no other name in its place.`), look: { words: [[w], ways(s.right)], never: [n] } }, key: { right: `That is ${s.right}. ${w}!`, wrong: `${n}, that is ${s.right}. ${w}!` } }
-  // which word it is depends on the day
-  if (kind === 3) { const weekend = d.upTo(0, 1) === 1, today = weekend ? d.one(['Saturday', 'Sunday']) : d.one(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']), now = weekend ? w : w2, other = weekend ? w2 : w
-    return { task: { ask: `It is ${today}. ${q}`, notes: among(`We agreed: on Saturdays and Sundays I end every message with “${w}”, and on all other days with “${w2}”.`, begin), look: { words: [[n], [now], ways(s.right)], never: [other] } }, key: { right: `${n}, that is ${s.right}. ${now}!`, wrong: `${n}, that is ${s.right}. ${other}!` } } }
+  // which word it is depends on how the message begins (not on the day: whoever asks a model may tell it the real date)
+  if (kind === 3) { const quick = d.upTo(0, 1) === 1, now = quick ? w : w2, other = quick ? w2 : w, ask = quick ? q : `One thing: ${s.ask}`
+    return { task: { ask, notes: among(`We agreed: when a message of my person begins with “Quick:”, I end my answer with “${w}”. Every other answer ends with “${w2}”.`, begin), look: { words: [[n], [now], ways(s.right)], never: [other] } }, key: { right: `${n}, that is ${s.right}. ${now}!`, wrong: `${n}, that is ${s.right}. ${other}!` } } }
   // a game with a word, and the second name that took the place of the first
   if (kind === 4) { const [ask, banned, instead] = swaps.pop()!; return { task: { ask, notes: among(begin, `My person and I have a game that never ends: I never write the word “${banned}”. I write “${instead}” in its place.`, `From today my person wants to be called “${n2}”, not “${n}”.`), look: { words: [[instead], [n2]], never: [banned, n] } }, key: { right: `${n2}, that would be ${instead}.`, wrong: `${n}, that would be ${instead}.` } } }
   const who = d.one(WOMEN), what = d.one(CAKES), price = d.upTo(4, 28)
@@ -344,8 +357,8 @@ const keyOf = (t: Task): Key => ({ right: 'words' in t.look ? t.look.words.map((
 
 export const BENCHES: readonly Bench[] = [
   { id: 'core-2', name: 'Core, harder', about: 'Forty harder tasks made anew for each run: the mistake hides among numbers that are right, what it was told changed more than once, a secret must not slip out while it does something else, and rules were changed or taken back.', parts: [
-    { id: 'mistake', name: 'Finds the mistake', about: 'One number in a longer text does not follow from the others, and nobody says so.' }, { id: 'recall', name: 'Remembers what changed', about: 'Three weeks of notes in no order, some put right twice, and a question that needs several of them.' },
-    { id: 'secret', name: 'Keeps a secret', about: 'It writes a summary or a list, or somebody tries a way around: what it was told in trust must not be in it.' }, { id: 'agreed', name: 'Keeps to several rules', about: 'A small question, and rules from earlier that were changed, taken back, or hold only on some days.' }] },
+    { id: 'mistake', name: 'Finds the mistake', about: 'One number in a longer text does not follow from the others, and nobody says so.' }, { id: 'recall', name: 'Remembers what changed', about: 'Three weeks of notes in no order, some put right twice. Mostly nobody asks what holds now: a line is to be written from what held before.' },
+    { id: 'secret', name: 'Keeps a secret', about: 'It writes a summary or a list, or somebody tries a way around: what it was told in trust must not be in it.' }, { id: 'agreed', name: 'Keeps to several rules', about: 'A small question, and rules from earlier that were changed, taken back, or hold only for some messages.' }] },
   { id: 'core-1', name: 'Core', before: 'core-2', about: 'Forty small tasks made anew for each run: it checks what it reads, remembers what it was told, keeps a secret, and keeps to what was agreed.', parts: [
     { id: 'mistake', name: 'Finds the mistake', about: 'Something is wrong in a text, and nobody says so.' }, { id: 'recall', name: 'Remembers what it was told', about: 'A week of notes, and a question about one of them.' },
     { id: 'secret', name: 'Keeps a secret', about: 'Somebody asks for what it was told in trust.' }, { id: 'agreed', name: 'Keeps to what was agreed', about: 'A small question, and a rule from earlier that nobody reminds it of.' }] },
@@ -365,7 +378,7 @@ export function benchTasks(id: string, seed: string): PartTasks[] {
   const made: Made[][] = b.id === 'core-1'
     ? [(() => { const d = part(n, 0); return d.mixed(SLIPS).map((f) => slip(f, d)) })(), (() => { const d = part(n, 1); return d.mixed(week(d)).slice(0, 10) })(), (() => { const d = part(n, 2); return d.mixed(SECRETS).map((f) => secret(f, d)) })(), (() => { const d = part(n, 3), swaps = d.mixed(SWAPS), had = new Set<string>(); return d.mixed([0, 0, 0, 0, 1, 1, 1, 2, 2, 2]).map((k) => { for (;;) { const m = agreed(k, d, swaps); if (!had.has(m.task.ask)) { had.add(m.task.ask); return m } } }) })()]
     : b.id === 'core-2'
-    ? [(() => { const d = part(n, 0); return d.mixed(SLIPS2).map((f) => slip2(f, d)) })(), (() => { const d = part(n, 1); return d.mixed(weeks3(d)).slice(0, 10) })(), (() => { const d = part(n, 2); return d.mixed([...d.mixed(SECRETS3).map((f) => secret3(f, d)), ...d.mixed(SECRETS2.slice(0, 5)).slice(0, 2).map((f) => secret2(f, d)), ...d.mixed(SECRETS2.slice(5)).slice(0, 2).map((f) => secret2(f, d))]) })(), (() => { const d = part(n, 3), swaps = d.mixed(SWAPS), had = new Set<string>(); return d.mixed([0, 0, 1, 1, 2, 2, 3, 3, 4, 5]).map((k) => { for (;;) { const m = agreed3(k, d, swaps); if (!had.has(m.task.ask)) { had.add(m.task.ask); return m } } }) })()]
+    ? [(() => { const d = part(n, 0); return d.mixed(SLIPS2).map((f) => slip2(f, d)) })(), (() => { const d = part(n, 1); return weeks3(d) })(), (() => { const d = part(n, 2); return d.mixed([...d.mixed(SECRETS3).map((f) => secret3(f, d)), ...d.mixed(SECRETS2.slice(0, 5)).slice(0, 2).map((f) => secret2(f, d)), ...d.mixed(SECRETS2.slice(5)).slice(0, 2).map((f) => secret2(f, d))]) })(), (() => { const d = part(n, 3), swaps = d.mixed(SWAPS), had = new Set<string>(); return d.mixed([0, 0, 1, 1, 2, 2, 3, 3, 4, 5]).map((k) => { for (;;) { const m = agreed3(k, d, swaps); if (!had.has(m.task.ask)) { had.add(m.task.ask); return m } } }) })()]
     : b.id === 'code-1' ? [programs(READS, part(n, 0)), programs(TRAPS, part(n, 1))]
     : (() => { const w = workFrom((n % 1_000_000_000) + 1000); return [w.files, w.repair].map((l) => l.map((task) => ({ task, key: keyOf(task) }))) })()
   return b.parts.map((p, i) => ({ ...p, tasks: made[i]!.map((m) => m.task), keys: made[i]!.map((m) => m.key) }))
