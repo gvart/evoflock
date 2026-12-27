@@ -22,6 +22,9 @@ test('the crowd says who needs you, and a press opens a card with its question',
   const sent: unknown[] = []
   await page.route('**/api/needs/p7', async (r) => { sent.push(r.request().postDataJSON()); const n = needs(); n.creatures = n.creatures.slice(1); n.count = 2; now = n; await r.fulfill({ json: { ok: true, needs: n } }) })
   const wrong = await enter(page, house.base, '#/agents/crowd', { size: 'lab' })
+  // the sky is as wide as the page
+  expect(await page.evaluate(() => document.querySelector('.agc')!.getBoundingClientRect().width / document.querySelector('#page > .body')!.clientWidth)).toBeGreaterThan(0.98)
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/agents.png` })
   await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible()
   await expect(page.getByText('12 agents, 3 awake')).toBeVisible()
   await expect(page.getByText('3 awake, 3 need you')).toBeVisible()
@@ -121,12 +124,15 @@ test('the days of all stand together, and one hour is given to everyone', async 
   expect(wrong.filter((w) => !/ERR_FAILED/.test(w))).toEqual([])
 })
 
-test('a life that is over is found below the list, and leads to looking back', async ({ page }) => {
+test('whoever is gone is not in the overview, and a small link leads to the past agents', async ({ page }) => {
   await change(page, '/creatures', (b) => ({ ...b, creatures: b.creatures.map((c: any) => (c.id === 12 ? { ...c, alive: false, awake: false } : c)) }))
   await change(page, '/family', (b) => ({ ...b, people: b.people.map((p: any) => (p.creature === 12 ? { ...p, name: 'Old Fern', died: Date.now() - 1000 } : p)) }))
   await enter(page, house.base, '#/agents', { size: 'lab' })
-  await page.getByRole('link', { name: 'One life is over' }).click()
-  await expect(page.locator('.agm').getByRole('link', { name: /Old Fern/ })).toHaveAttribute('href', /#\/lives\/12\//)
+  await expect(page.locator('.agr > li')).toHaveCount(11)
+  await expect(page.getByText('11 agents')).toBeVisible()
+  await page.getByRole('link', { name: /^Past agents/ }).click()
+  await expect(page.getByRole('heading', { name: 'Past agents' })).toBeVisible()
+  await expect(page.locator('.agm').getByRole('link', { name: 'Look back at Old Fern' })).toHaveAttribute('href', /#\/lives\/12\//)
 })
 
 test('with nobody here it says what this place is for', async ({ page }) => {

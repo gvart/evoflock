@@ -84,7 +84,7 @@ function switches(): Binder {
   const off = new Map<number, Set<string>>()
   const view = (id: number): BoundsView => ({ internet: !off.get(id)?.has('internet'), commands: !off.get(id)?.has('commands'), bare: id === 1, unable: id === 3 && !off.get(3)?.has('commands') ? { commands: 'engine' } : {}, doubts: id === 1 ? ['before'] : [] })
   return {
-    view, born: async (id) => { off.delete(id) }, open: () => {}, hold: () => {}, keep: async () => {},
+    view, offOf: () => [], born: async (id) => { off.delete(id) }, open: () => {}, hold: () => {}, keep: async () => {},
     set: async (id, _env, c) => {
       const s = new Set(off.get(id))
       for (const k of ['internet', 'commands']) if (typeof c[k] === 'boolean') { if (c[k]) s.delete(k); else s.add(k) }

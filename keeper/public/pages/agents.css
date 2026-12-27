@@ -2,6 +2,7 @@
 @import "./day-paint.css";
 @import "./evolution.css";
 @import "./lives.css";
+@import "./past.css";
 @import "./group-box.css";
 /* Agents: the crowd on top, each group in its place, and the same ones below it */
 .ag { display: flex; flex-direction: column; flex: 1 0 auto; padding-bottom: 110px }

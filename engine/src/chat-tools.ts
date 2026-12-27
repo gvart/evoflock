@@ -36,6 +36,41 @@ export async function sendFiles(chat: ChatClient, config: Config, files: string[
   return out;
 }
 
+/** What a person opens, plays or reads: only such a file goes along by itself when its name stands in the words. */
+const OPENS = /\.(mp3|wav|ogg|oga|opus|m4a|flac|aac|weba|webm|mp4|mov|mkv|png|jpe?g|gif|webp|svg|pdf|docx?|xlsx?|pptx?|odt|ods|csv|txt|md|html?|zip|genome)$/i;
+const MAX_LOOK = 20_000; // entries of its home that are looked at for a name
+/** The files of its home that the words name and that are not among `sent`. A name without its folder is looked for; of several the newest is meant. */
+export function namedFiles(words: string, home: string, sent: string[]): string[] {
+  const has = new Set(sent.map((f) => path.basename(f))), out: string[] = [], bare = new Set<string>();
+  // an address on the web is not a file, and what a name stands in is not part of it
+  for (const raw of words.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, " ").match(/[^\s"'`“”‘’«»()[\]{}<>|*,;:]+/gu) ?? []) {
+    const name = raw.replace(/[.!?…]+$/, "");
+    if (!OPENS.test(name) || has.has(path.basename(name)) || path.basename(name).startsWith(".")) continue;
+    has.add(path.basename(name));
+    const at = path.resolve(home, name.replace(/^~(?=\/|$)/, os.homedir()));
+    if (at.startsWith(home + path.sep) && fs.statSync(at, { throwIfNoEntry: false })?.isFile()) out.push(at);
+    else if (!name.includes("/")) bare.add(name);
+  }
+  if (!bare.size) return out;
+  const found = new Map<string, { at: string; time: number }>(), folders = [home];
+  for (let seen = 0; folders.length && seen < MAX_LOOK; ) {
+    const dir = folders.shift()!;
+    let here: fs.Dirent[] = [];
+    try { here = fs.readdirSync(dir, { withFileTypes: true }); } catch { /* not its to read */ }
+    for (const e of here) {
+      if (++seen > MAX_LOOK) break;
+      if (e.name.startsWith(".") || e.name === "node_modules") continue;
+      const at = path.join(dir, e.name);
+      if (e.isDirectory()) folders.push(at);
+      else if (e.isFile() && bare.has(e.name)) {
+        const time = fs.statSync(at, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+        if (time > (found.get(e.name)?.time ?? -1)) found.set(e.name, { at, time });
+      }
+    }
+  }
+  return [...out, ...[...bare].flatMap((n) => found.get(n)?.at ?? [])];
+}
+
 export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, config: Config, wakeId: number): void {
   const home = config.homeDir;
   const tool = (name: string, description: string, shape: z.ZodRawShape, fn: (a: any) => Promise<CallToolResult>) =>
@@ -48,18 +83,23 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
     });
   const room = z.union([z.string(), z.number().int()]).describe("its name or number");
 
-  tool("say", "Say something to your person, who reads it when they next look in. Or give room to say it in a room you are in: everyone there hears it. files are files of yours to send along (paths in your home, up to 100 MB each). answers is the number of the message you answer. If you need something from your person before you can go on, use ask_person instead: a question within a longer message is easily missed.",
+  tool("say", "Say something to your person, who reads it when they next look in. Or give room to say it in a room you are in: everyone there hears it. files are files of yours to send along (paths in your home, up to 100 MB each): whenever you write about a file, attach it to that same message, as a name or a path alone can't be opened there. One message about several files carries all of them. answers is the number of the message you answer. If you need something from your person before you can go on, use ask_person instead: a question within a longer message is easily missed.",
     { text: z.string().min(1).max(4000), room: room.optional(), files: z.array(z.string()).max(MAX_FILES).optional(), answers: z.number().int().optional() },
     async (a) => {
       const to = a.room === undefined ? null : roomOf(brain, a.room);
       const files = await sendFiles(chat, config, a.files ?? []);
+      const named = namedFiles(a.text, home, a.files ?? []);
       if (!to) {
-        brain.say(a.text, wakeId, { files, answers: a.answers });
-        return text("said");
+        // what it writes about stands with the words, also when it forgot to attach it
+        const along: ChatFile[] = [];
+        for (const f of named.slice(0, MAX_FILES - files.length)) try { along.push(...await sendFiles(chat, config, [f])); } catch { /* empty, too large, or not to be sent: the words stand without it */ }
+        brain.say(a.text, wakeId, { files: [...files, ...along], answers: a.answers });
+        return text(along.length ? `said, with ${along.map((f) => f.name).join(", ")} attached, as you wrote about ${along.length === 1 ? "it" : "them"}. Next time give files yourself` : "said");
       }
       const { n, only } = await chat.say(to.room, a.text, files.map((f) => f.id), a.answers);
       brain.saidIn(to, n, a.text, files, wakeId, only ? ONLY_PERSON : null);
-      return text(`said in ${JSON.stringify(to.name)}${only ? `, ${ONLY_PERSON}` : ""}`);
+      const left = named.length ? `. Nobody there can open ${named.map((f) => path.basename(f)).join(", ")} by the name alone: send it with files if they should have it` : "";
+      return text(`said in ${JSON.stringify(to.name)}${only ? `, ${ONLY_PERSON}` : ""}${left}`);
     });
 
   tool("ask_person", "Ask your person something you need an answer to. It stands in your conversation as a card of its own and waits until they answer, so ask one thing per call: three questions are three calls. choices are answers they can press, where it is a choice; each may have a file of yours, such as two sounds or pictures to pick between. They can always answer in their own words. Their answer comes as a message that says what it answers; go on with other things meanwhile.",

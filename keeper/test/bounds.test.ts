@@ -16,6 +16,7 @@ import { makeSteward } from '../src/steward.ts'
 import { wallRules } from '../src/wall.ts'
 import { containerWorld } from './fixtures/container.ts'
 import { lifeWorld, T } from './fixtures/life.ts'
+import { createBrain } from './fixtures/seed.ts'
 
 const both: Bound = { off: ['internet', 'commands'], at: 1, engine: '0123456789abcdef' }
 
@@ -322,4 +323,21 @@ test('without the engine that runs no commands a test with genes from a file wai
   w.made.broken = true
   await assert.rejects(w.binder.born(7, undefined, [null]))
   assert.equal(boundOf(w.models, 7), null)
+})
+
+test('who is brought back may do no more than it could at its end', async (t) => {
+  const w = await world(t), limit = { mode: 'with', lifespanDays: null }
+  const mind = () => { const db = createBrain(join(w.p.data, 'brain.db'), { wal: true }); db.prepare("INSERT OR REPLACE INTO state (key, value) VALUES ('name', 'Moss')").run(); db.close() }
+  mind()
+  await w.set({ internet: false })
+  assert.equal((await w.s.handle({ do: 'creature-end', creature: 2, confirmName: 'Moss' })).ok, true)
+  assert.deepEqual(readLives(w.p.keeper)[0]!.off, ['internet'])
+  // whoever is born there next has nothing switched off
+  assert.equal((await w.s.handle({ do: 'creature-new', creature: 2, ...limit })).ok, true)
+  await helper.lastBirth
+  assert.equal(boundOf(w.models, 2), null)
+  const r = await w.s.handle({ do: 'creature-new', ...limit, from: { creature: 2, life: 1, back: true } })
+  assert.equal(r.ok, true, r.error)
+  await helper.lastBirth
+  assert.deepEqual(boundOf(w.models, r.creatureId!)!.off, ['internet'])
 })

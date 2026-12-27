@@ -77,7 +77,7 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   /** Takes back every connection that was given to its place. */
   disconnect?: () => void
   /** Gives a new one all it may use, or what the one it is a copy of has. */
-  unbound?: () => Promise<void> }
+  unbound?: () => Promise<void>; /** what is switched off for it */ offNow?: () => string[] }
 /** The .genome files that were brought, answered by the steward. */
 export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown; /** where on evoflock.com it came from */ from?: Origin } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string } | { do: 'genome-give'; id: string; with?: unknown; name?: string; by?: string; licence?: string; edition?: number }
 /** Of more than one creature, answered by the steward: a mix, the family tree, today's costs and the limit of the lab. */
@@ -358,7 +358,7 @@ function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
   if (!env.life) throw new Invalid('the life cycle is not set up on this helper')
   const mind = mindHost(env, owner)
   return {
-    dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life, ...(env.central ? { central: env.central } : {}), ...(env.disconnect ? { disconnect: env.disconnect } : {}), ...(env.unbound ? { unbound: env.unbound } : {}), ...(env.gone ? { gone: env.gone } : {}),
+    dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life, ...(env.central ? { central: env.central } : {}), ...(env.disconnect ? { disconnect: env.disconnect } : {}), ...(env.unbound ? { unbound: env.unbound } : {}), ...(env.offNow ? { offNow: env.offNow } : {}), ...(env.gone ? { gone: env.gone } : {}),
     ...(mind ? { mind: { born: (n, diesAt) => tell(() => { forget(mind); give({ ...mind, lifeEnds: () => diesAt }, n.model, n.limit); if (env.lab) setLab(mind.dir, mind.creature, true) }), died: () => forget(mind), moved: () => deliverMind(env, owner) } } : {}),
   }
 }

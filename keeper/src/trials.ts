@@ -7,7 +7,7 @@ import { resolveOwner } from './creature-fs.ts'
 import { getGenes } from './genes-read.ts'
 import { addsTo, against, between, grade, type Adds, type Grade } from './bench-marks.ts'
 import { BENCHES, benchTasks, SEED, type Bench } from './bench-tasks.ts'
-import { clean, hadOf, markOf, MAX_BENCHED, parseGenome, type Benched, type Genome, type Item, type Tested } from './genes.ts'
+import { clean, GIVEN, hadOf, markOf, MAX_BENCHED, parseGenome, type Benched, type Genome, type Item, type Tested } from './genes.ts'
 import { addGenome, listGenomes, type Parent } from './genomes.ts'
 import { refused, type HelperEnv, type Result } from './helper.ts'
 import { estimate, moneyOf, type Estimate, type LabMoney, type Work } from './lab.ts'
@@ -893,8 +893,10 @@ export function makeTrials(file: string, o: TrialHost) {
     const genes = mind(r.id, 0), taker = r.who[0]!, has = new Set((genes.skills ?? []).map((i) => markOf(i.text)))
     const skills = list.filter((l) => !has.has(markOf(l.text))).map((l): Item => ({ text: l.text, strength: 0.8, valence: 0.2 }))
     if (!skills.length) throw new Refused(409, 'nothing in it would change')
+    // a version is what can be given away: memories and dreams stay where they were, so a grade of this file is a grade of what goes out
+    const kept = Object.fromEntries(Object.entries(genes).filter(([k]) => (GIVEN as string[]).includes(k))) as Genome['genes']
     const file = taker.key.startsWith('g ') ? listGenomes(o.keeperData).find((g) => g.id === taker.key.slice(2)) : undefined
-    const card = addGenome(o.keeperData, { format: 'evoflock-genome', v: 1, name: taker.name ?? 'Unnamed', made: o.clock(), day: null, generation: taker.generation, genes: { ...genes, skills: [...(genes.skills ?? []), ...skills] } }, o.clock(), file?.from, r.id)
+    const card = addGenome(o.keeperData, { format: 'evoflock-genome', v: 1, name: taker.name ?? 'Unnamed', made: o.clock(), day: null, generation: taker.generation, genes: { ...kept, skills: [...(genes.skills ?? []), ...skills] } }, o.clock(), file?.from, r.id)
     r.kept = `genome@${card.id}`; r.keptAt = o.clock()
     write(r)
     return { ok: true, card }
@@ -1102,6 +1104,12 @@ export function makeTrials(file: string, o: TrialHost) {
     benchedOf: (creature: number, lifeId: number | null, version: string | null): Benched[] => benchedFor(`c ${creature} ${lifeId} ${version ?? 'now'}`),
     /** The same for a file: what it did here, and not what it says. */
     benchedOfFile: (id: string): Benched[] => benchedFor(`g ${id}`),
+    /** Which of these were taken by what it is at this moment: the others are grades of an earlier state of it. */
+    stillOf: async (creature: number, which: { life?: number; version?: string }, l: Benched[]): Promise<boolean[]> => {
+      if (!l.some((b) => b.mark)) return l.map(() => false)
+      const now = gradeMark((await o.side({ creature, ...which })).genes, '').slice(0, 4)
+      return l.map((b) => b.mark?.slice(0, 4) === now)
+    },
     /** A memory was deleted for good: nothing that was made with it stays. What somebody answered may repeat it in other words, so
      *  the answers of that creature go, and what a check-up or a trainer wrote after reading it. Its points stay. */
     forget(creature: number, marks: ReadonlySet<string>): void {

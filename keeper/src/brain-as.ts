@@ -238,7 +238,7 @@ type Op = 'name' | 'copy' | 'check' | 'close' | 'has' | 'forget' | 'forget-old' 
 
 /** Runs one op as the creature. What it writes is returned, or saved in the file `to`; `from` is an open file it reads. */
 export async function ask(owner: Owner, brain: string, op: Op, ms: number, o: { from?: number; to?: string; list?: unknown; /** what is too long for an argument */ data?: string; /** what knows the op, when it is not the one here */ script?: string } = {}): Promise<string> {
-  if (op !== 'check' && op !== 'forget' && op !== 'genes-of' && op !== 'join' && brainState(brain) === 'missing') throw new Invalid('brain.db does not exist')
+  if (op !== 'check' && op !== 'forget' && op !== 'genes-of' && op !== 'join' && !(o.from !== undefined && (op === 'mind-whole' || op === 'mind-texts')) && brainState(brain) === 'missing') throw new Invalid('brain.db does not exist')
   // what it takes on the disk: the size of a file can be any number
   const size = o.from === undefined ? [brain, `${brain}-wal`].reduce((n, f) => n + (lstatSync(f, { throwIfNoEntry: false })?.blocks ?? 0) * 512, 0) : fstatSync(o.from).size
   const end = op === 'name' || op === 'close' || op === 'has' || op === 'board-names' ? null : endSignal(brain)

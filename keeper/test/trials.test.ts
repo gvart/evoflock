@@ -298,6 +298,7 @@ test('a new version without anyone living: a saved version practises apart, what
   assert.deepEqual([card.id, card.grown, card.signer], [k.card.id, r.id, null])
   const kept = (await w.ok({ do: 'genome-get', id: card.id })).genome!
   assert.equal(kept.genes.skills!.at(-1)!.text, HABIT)
+  assert.deepEqual(['memories' in kept.genes, 'dreams' in kept.genes], [false, false])
   await w.no({ do: 'trial-keep', id: r.id }, 409, /in it already/)
   assert.equal(((await w.ok({ do: 'trial-get', id: r.id })).trial!.run as any).kept, `genome@${card.id}`)
   // given away: this house signs it, memories and dreams stay unless asked for, and what it says of itself is new
