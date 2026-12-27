@@ -31,5 +31,7 @@ function how(h) {
 /** What the house did when it was told to, `m` of the kind 'did'. */
 export function didCard(m) {
   const t = m.did
+  // a question of an agent and what you answered
+  if (t.answered) return html`<p class="ncl">${icon('check', 16)}<span>${m.text} <b>${t.say}</b>, ${clock(m.at)}</span></p>`
   return html`<div class="tdb" role="group" aria-label=${`What came of ${m.text}`}><div class="tdh"><b class="mn">${m.text}</b><span class="sm">${clock(m.at)}</span></div>${t.say ? html`<p>${t.say}</p>` : ''}${t.results?.length ? html`<ul>${t.results.map((x) => html`<li><span><b>${x.creature.name ?? 'Someone'}</b> ${x.ok ? (x.how ? how(x.how) : x.undoneAt ? 'taken back' : DONE[t.do] ?? 'done') : x.error}</span>${x.ok && x.canUndo && !x.undoneAt ? html`<button type="button" class="tx" aria-label=${`Undo it for ${x.creature.name ?? 'this one'}`} onclick=${() => void did(() => undoCommand(m.room, x.log))}>Undo</button>` : ''}</li>`)}</ul>` : ''}</div>`
 }

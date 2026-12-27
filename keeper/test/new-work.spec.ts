@@ -62,11 +62,11 @@ test('what is for you comes first, then what is on the way, the rest is folded, 
   const { asks, ready, plan, run } = busy()
   const wrong = await enter(page, '#/projects')
   await expect(page.getByRole('heading', { name: '3 for you' })).toBeVisible()
-  // the menu says the same: what waits is in the Inbox, and only the result is new under Work.
-  // the house of this test has one more thing for the Inbox, which is no work
-  await page.goto(page.url().replace(/#.*/, '#/inbox'))
+  // the menu says the same: what waits is under Talk, and only the result is new under Work.
+  // the house of this test has one more thing that waits, which is no work
+  await page.goto(page.url().replace(/#.*/, '#/needs'))
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Work/ })).toContainText('1 new')
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Inbox/ })).toHaveText('Inbox, 3 waiting')
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Talk/ })).toHaveText('Talk, 3 waiting')
   await page.goto(page.url().replace(/#.*/, '#/work'))
   // while one page goes and the other comes, both are there
   await expect(page.locator('#page > .body')).toHaveCount(1)

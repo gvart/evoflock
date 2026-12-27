@@ -1,6 +1,6 @@
 // What the page Work shows: jobs, projects with their steps, and what begins by itself, each as a row of the same shape:
 //   {key, s, title, who, how, when, cost, to, at, group, fresh, job, part}   part: how far it is, 0 to 1, where that is known
-// s: w waits for you, r a result to look at, g going on, p planned, d done. What waits (w) is in the Inbox too. who: [{id, name}], null for you, FITS for whoever fits best.
+// s: w waits for you, r a result to look at, g going on, p planned, d done. What waits (w) is in Talk too. who: [{id, name}], null for you, FITS for whoever fits best.
 import { nameOf, byId } from '../lib/house.js'
 import { usd } from '../lib/jar.js'
 import { clock, date, DAY, HOUR, midnight, MIN, weekday, when } from '../lib/time.js'

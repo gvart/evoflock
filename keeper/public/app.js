@@ -43,12 +43,14 @@ const ownStrip = () => (here?.route.creature && here.cx.creature ? ownPages(here
 function menu() {
   const route = here?.route, own = !!route?.creature, at = own ? (isPhone() ? 'agents' : '') : route?.menu, me = chosen(), warn = house.needs?.machine?.length ?? 0, waits = waitsIn(house.needs)
   const one = size() === 'one' && me, on = (m) => (at === m || (m === 'talk' && at === 'boards') ? 'page' : null), strip = ownStrip()
+  // what waits is what you come for; without anything, the conversation that was open last
+  const talks = waits || !has('talk') ? 'needs' : 'talk'
   if (isPhone()) {
     const tab = (to, m, pic, name, n, says = 'new') => html`<a href=${to} aria-current=${on(m)}>${pic}<span class="el">${name}</span>${n ? html`<span class="vh">, ${n} ${says}</span><span class=${`dt${says === 'new' ? '' : ' w'}`} aria-hidden="true"></span>` : ''}</a>`
-    const more = ['more', 'whiteboards', 'lab', 'settings'].includes(at) || (at === 'talk' && !has('talk'))
-    return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${one ? tab(href('home'), 'agents', creature(me, 24), nameOf(me), 0) : tab(href('agents'), 'agents', icon('people', 22), 'Agents', 0)}${tab(href('inbox'), 'inbox', icon('inbox', 22), 'Inbox', waits, 'waiting')}${tab(href('work'), 'jobs', icon('jobs', 22), 'Work', at === 'jobs' ? 0 : house.freshJobs)}${has('talk') ? tab(href('talk'), 'talk', icon('talk', 22), 'Talk', at === 'talk' ? 0 : unread()) : ''}<a href=${href('house')} aria-current=${more ? 'page' : null}>${icon('more', 22)}<span class="el">More</span>${warn ? html`<span class="vh">, something to check</span><span class="dt w" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
+    const more = ['more', 'whiteboards', 'lab', 'settings'].includes(at)
+    return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${one ? tab(href('home'), 'agents', creature(me, 24), nameOf(me), 0) : tab(href('agents'), 'agents', icon('people', 22), 'Agents', 0)}${tab(href('work'), 'jobs', icon('jobs', 22), 'Work', at === 'jobs' ? 0 : house.freshJobs)}${tab(href(talks), 'talk', icon(has('talk') ? 'talk' : 'inbox', 22), has('talk') ? 'Talk' : 'Needs you', waits || (at === 'talk' || !has('talk') ? 0 : unread()), waits ? 'waiting' : 'new')}<a href=${href('house')} aria-current=${more ? 'page' : null}>${icon('more', 22)}<span class="el">More</span>${warn ? html`<span class="vh">, something to check</span><span class="dt w" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
   }
-  return side(at, own ? here.id : null, waits, warn)
+  return side(at, own ? here.id : null, waits, warn, talks)
 }
 // ---- the menu at the side
 const WHITE = FEATURES.find((f) => f.id === 'white').icon, MOST = 8, RAIL = matchMedia('(max-width: 1180px)')
@@ -62,7 +64,7 @@ function inMenu(cur) {
   const keep = new Set([...all].sort((a, b) => rank(a) - rank(b)).slice(0, MOST - 1))
   return { list: all.filter((c) => keep.has(c)), rest: all.length - keep.size }
 }
-function side(at, cur, waits, warn) {
+function side(at, cur, waits, warn, talks) {
   const on = (m) => (at === m || (m === 'talk' && at === 'boards') ? 'page' : null), rail = RAIL.matches, tip = (t) => (rail ? t : null)
   const item = (name, to, m, pic, mark = '') => html`<a class="tn" href=${to} aria-current=${on(m)} data-tip=${tip(name)}>${icon(pic, 20)}<span class="sdtx">${name}</span>${mark}</a>`
   // in the narrow menu a count of new things is a dot; who listens still hears the count
@@ -70,7 +72,7 @@ function side(at, cur, waits, warn) {
   const needy = new Set((house.needs?.creatures ?? []).map((r) => String(r.id))), { list, rest } = inMenu(cur), n = living().length
   const who = (c) => { const st = stateOf(c), asks = needy.has(String(c.id)); return html`<a class="tn" href=${href('home', { c: c.id })} data-cx="creature" data-id=${c.id} aria-current=${String(cur) === String(c.id) ? 'page' : null} data-tip=${tip(nameOf(c))}>${creature(c, 26)}<span class="el">${nameOf(c)}</span><span class=${`sddt ${asks ? 'w' : st.is}`} aria-hidden="true"></span><span class="vh">, ${asks ? 'needs you' : st.word}</span></a>` }
   const together = (has('white') ? 1 : 0) + (hiddenBy('lab') ? 0 : 1)
-  return html`<nav aria-label="Main" class="lqnav side">${LAYER}<div class="sdwm"><img src="icon.svg" alt="" width="28" height="28"><span class="sdtx">evoflock</span></div>${searchButton()}${item('Inbox', href('inbox'), 'inbox', 'inbox', waitMark(waits))}${item('Work', href('work'), 'jobs', 'jobs', fresh(house.freshJobs, on('jobs')))}${has('talk') ? item('Talk', href('talk'), 'talk', 'talk', fresh(unread(), on('talk'))) : ''}<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">Agents</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('birth')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${list.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${together ? html`<div class="sdlb"><p>Together</p></div>` : ''}${has('white') ? item('Whiteboards', href('whiteboards'), 'whiteboards', WHITE) : ''}${hiddenBy('lab') ? '' : item('Lab', href('lab'), 'lab', 'lab', fresh(house.labWaits, on('lab')))}<span class="gap"></span><a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>`
+  return html`<nav aria-label="Main" class="lqnav side">${LAYER}<div class="sdwm"><img src="icon.svg" alt="" width="28" height="28"><span class="sdtx">evoflock</span></div>${searchButton()}${item(has('talk') ? 'Talk' : 'Needs you', href(talks), 'talk', has('talk') ? 'talk' : 'inbox', waits ? waitMark(waits) : has('talk') ? fresh(unread(), on('talk')) : '')}${item('Work', href('work'), 'jobs', 'jobs', fresh(house.freshJobs, on('jobs')))}<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">Agents</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('birth')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${list.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${together ? html`<div class="sdlb"><p>Together</p></div>` : ''}${has('white') ? item('Whiteboards', href('whiteboards'), 'whiteboards', WHITE) : ''}${hiddenBy('lab') ? '' : item('Lab', href('lab'), 'lab', 'lab', fresh(house.labWaits, on('lab')))}<span class="gap"></span><a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>`
 }
 function drawMenu() {
   if ($('pg').hidden) return
@@ -110,6 +112,8 @@ const longer = (el) => {
 const style = (name) => (styles.has(name) ? null : new Promise((r) => { const l = document.createElement('link'); styles.set(name, l); l.rel = 'stylesheet'; l.href = `pages/${name}.css`; l.onload = l.onerror = r; document.head.append(l) }))
 /** Only the page that is open has its styles on: the short class names of two pages may be the same. */
 const dress = (name, alone) => { for (const [n, l] of styles) { const on = n === name ? 'all' : alone ? 'not all' : l.media; if (l.media !== on) l.media = on } }
+/** The name of its styles: its own, or those of the page that it looks like. */
+const dressOf = (mod, route) => (typeof mod.css === 'string' ? mod.css : route.name)
 const scrolled = new Map()
 let turn = 0
 
@@ -174,7 +178,7 @@ async function open() {
   const off = hiddenBy(to.page.name)
   if (off) { offAt = location.hash; return wasOff === offAt ? undefined : show(null, Off(off)) }
   let mod
-  try { mod = (await to.page.load()).default; if (mod.css) await style(to.page.name) } catch (err) { console.error(err); if (n === turn) show(null, Broken(new Error('Evoflock can’t be reached.'), () => void open())); return }
+  try { mod = (await to.page.load()).default; if (mod.css) await style(dressOf(mod, to.page)) } catch (err) { console.error(err); if (n === turn) show(null, Broken(new Error('Evoflock can’t be reached.'), () => void open())); return }
   if (n !== turn) return
   const p = { route: to.page, id: to.id, sub: to.sub, mod, n: 0, asked: false, slow: false, stop: new AbortController(), el: document.createElement('div') }
   p.cx = contextOf(p)
@@ -193,7 +197,7 @@ async function show(p, instead) {
   if (p) p.hash = location.hash
   here = p ?? null
   el.style.visibility = 'hidden'
-  dress(p?.route.name, !old)
+  dress(p && dressOf(p.mod, p.route), !old)
   // a page about one agent carries a little of its colour (--me)
   const its = p?.route.creature && p.cx.creature ? colourOf(p.cx.creature) : null
   if (its) { $('page').dataset.me = ''; $('page').style.setProperty('--me', its) } else { delete $('page').dataset.me; $('page').style.removeProperty('--me') }
@@ -208,7 +212,7 @@ async function show(p, instead) {
   el.style.visibility = ''; focusOn(el)
   if (stays) { old.remove(); swap(el) } else if (old) { old.inert = true; await slide(old, el, (p?.route.at ?? 0) >= (was?.route.at ?? 0) ? 1 : -1); old.remove() } else arrive(el)
   for (const x of [...$('page').children]) if (x !== $('page').lastElementChild) x.remove()
-  if (here === (p ?? null)) dress(p?.route.name, true)
+  if (here === (p ?? null)) dress(p && dressOf(p.mod, p.route), true)
 }
 
 // ---- signing in and out

@@ -135,7 +135,7 @@ test('what waits is answered in place, a no with its reason where one is needed'
   await page.route('**/api/needs/*', (r) => { const id = r.request().url().split('/').pop(); said.push([id, r.request().postDataJSON()]); waits = waits.filter((w) => w.id !== id); return r.fulfill({ json: { ok: true } }) })
   const wrong = await enter(house, page, '#/access/log')
   await expect(page.getByText('Two need your yes.')).toBeVisible()
-  // what does not come from a helper is in the Inbox only
+  // what does not come from a helper is in Talk only
   await expect(page.getByText('Is this plan right?')).toHaveCount(0)
   await page.getByRole('button', { name: 'Yes: Restart Pip?' }).click()
   await expect(page.getByText('One needs your yes.')).toBeVisible()

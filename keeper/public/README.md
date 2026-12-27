@@ -52,6 +52,7 @@ export default {
 | `lib/sounds.js` | `whole(src)` fetches a sound whole before it plays, and keeps it |
 | `lib/playing.js` | only one sound or film plays at a time, by itself; a `new Audio()` needs `aloud(el)`, and `hush()` pauses what plays |
 | `lib/copy.js` | `copyText`, also on a page without https |
+| `lib/need-card.js` | `needCard(cx, it)`: what an agent waits for, with its buttons. It stands in the conversation, in the small chat and in "Needs you" |
 | `lib/chat-state.js` | the line above the message box: what becomes of your last words |
 | `lib/jar.js` | `await spend(button, { about, go })` before anything that costs money. Never a price on a button |
 | `lib/menu.js` | `menuFor('belief', (el) => ({ title, items }))` with `data-cx="belief"`: the right-click menu |
@@ -69,7 +70,7 @@ The letters travel with the app (`fonts.css`, `fonts/`, all under the Open Font 
 
 Shared parts begin with `k-` and are in `base.css`, with their functions in `lib/parts.js`: `head({ title, line, right, tabs })` is the head of a page, with its title in the menu's own word; `utabs` are the pages of one place, the open one underlined; `seg` are the views of one page; `chip(word, kind, pic)` is a state (`ok`, `need`, `on`); `note(kind, text)` is a message from the app (`ask`, `setup`, `failed`); `.k-card`, `.k-lb`, `.k-num`, `.k-seat`. One colour means one thing: ivory is pressed, blue is on, amber is an agent that needs you, green is fine, red can't be undone.
 
-The title of a page is the word the menu has for it (Agents, Inbox, Work), and what changes, such as a count, is the line under it. The open view of a page is a pill in a small group (`.sg` with `.ch`, or `seg`), never blue: blue says that something is on, live or new, amber that an agent needs you, green that all is fine, red that it can't be undone. Trouble with a computer is a quiet card (`.ntc.warn`, `note('setup')`), not amber.
+The title of a page is the word the menu has for it (Agents, Talk, Work), and what changes, such as a count, is the line under it. The open view of a page is a pill in a small group (`.sg` with `.ch`, or `seg`), never blue: blue says that something is on, live or new, amber that an agent needs you, green that all is fine, red that it can't be undone. Trouble with a computer is a quiet card (`.ntc.warn`, `note('setup')`), not amber.
 
 The sky follows the clock of whoever looks (`data-sky` on `<html>`: dawn, day, dusk, night, set in `app.js`), in the dark look; use the `--sky-` and `--hill-` colours and it comes by itself. A page about one agent has `--me`, the agent's colour, on `#page`, and a little of it at its top. A transition takes `var(--t-settle)` or `var(--t-hop)`. A gap, padding or margin is one of the eight steps (`--sp-1` to `--sp-8`; 1 to 3 px stay for fine adjustments), and whatever floats over the page has the one shadow, `--lift-shadow` (`--lift` adds the hairline).
 

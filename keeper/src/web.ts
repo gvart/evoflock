@@ -70,7 +70,7 @@ import { Starts } from './starts.ts'
 import { factsOf, steady } from './steady.ts'
 import { startRoutes, type StartRoutes } from './web-starts.ts'
 import { calm } from './calm.ts'
-import { answerNeed, ofAsk, ofJob, ofTrial, ofWhiteboard, ofWork, type Answering } from './web-needs.ts'
+import { answerNeed, saidTo, ofAsk, ofJob, ofTrial, ofWhiteboard, ofWork, type Answering } from './web-needs.ts'
 import { howIs } from './role-serve.ts'
 import type { Day } from './project-hours.ts'
 import { addReads, cameIn, type Came, type Reads as BoardReads } from './came.ts'
@@ -176,7 +176,7 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   /** the owner's account on evoflock.com, and agents from and for there */
   hub?: ReturnType<typeof evoflockRoutes>
   /** what needs the person, over every creature, and doing something with many of them at once */
-  house?: { needs(q?: URLSearchParams): Promise<Needs>; /** where an answer goes that is not for this page's own machine or helper */ answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'now'>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
+  house?: { needs(q?: URLSearchParams): Promise<Needs>; /** where an answer goes that is not for this page's own machine or helper */ answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'keeps' | 'now'>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
   /** which creature this site is, when it is one of many */
   siteId?: number
 }
@@ -2751,10 +2751,19 @@ export function startWeb(o: WebOptions): Promise<Web> {
     let later: Needs['later'] = []
     // a host agent has no page of its own on which anything was put off
     if (o.keeperData && !o.mtls) try { withReads((r) => { later = r.later((o.clock ?? systemNow)()) }) } catch (err) { console.error('web: what was put off', err) }
-    return g.done(later)
+    const all = g.done(later)
+    // so that an answer can stand in the conversation with the words it was asked in
+    asking.clear()
+    for (const r of all.creatures) for (const x of r.reasons) for (const w of x.waits ?? []) asking.set(w.id, { who: String(r.id), wait: w })
+    return all
   }
-  const answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'now'> = {
+  const asking = new Map<string, { who: string; wait: Omit<Wait, 'creature'> }>()
+  const answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'keeps' | 'now'> = {
     now: () => (o.clock ?? systemNow)(),
+    keeps: (need) => {
+      const q = o.mtls ? undefined : asking.get(need)
+      return (b) => { const said = q && saidTo(q.wait, b); if (said) chat?.keepAnswer(q.who, q.wait.text, { ok: true, say: said, answered: true }) }
+    },
     later: (need, until) => {
       if (!o.keeperData || o.mtls) throw new Error('nothing can be put off here')
       withReads((r) => r.putOff(need, until, (o.clock ?? systemNow)()))
