@@ -50,7 +50,7 @@ function rowsOf(d, roles) {
     const g = 'group' in r.to ? d.groups.find((x) => x.id === r.to.group) : null
     const c = g ? null : byId(r.creature.id) ?? { id: r.creature.id, name: r.creature.name, alive: false }
     const mine = g ? [] : d.groups.filter((x) => x.id !== 'everyone' && x.members.some((m) => String(m.id) === String(c.id)))
-    return { ...r, helper: c ? roles.find((x) => x.holder === 'here' && String(x.who.id) === String(c.id)) ?? null : null, key: keyOf(r.to), group: g, c, all: g?.id === 'everyone', name: g ? groupName(g.id) : nameOf(c), sub: g ? (g.id === 'everyone' ? 'The start' : g.members.length === 1 ? 'Group of one' : `Group of ${g.members.length}`) : mine.map((x) => x.name).join(', '),
+    return { ...r, helper: c ? roles.find((x) => x.holder === 'here' && String(x.who.id) === String(c.id)) ?? null : null, key: keyOf(r.to), group: g, c, all: g?.id === 'everyone', name: g ? groupName(g.id) : nameOf(c), sub: g ? (g.id === 'everyone' ? 'The default' : g.members.length === 1 ? 'Group of one' : `Group of ${g.members.length}`) : mine.map((x) => x.name).join(', '),
       from: (col) => { const f = r.cells[col].from; return f === 'own' ? null : groupName(f === 'start' ? 'everyone' : f) } }
   })
 }
