@@ -1272,7 +1272,8 @@ signed before stays, what it signs later is refused, and the app there says so w
 **What the app checks when a file comes in.** A version from evoflock.com is taken only with the site's receipt: the site signs whose the version is, its number and the
 checksum of its file, and the app carries the site's public key. A file that was changed on its way, or an answer that only looks like the site's, is refused. A file from
 anywhere else keeps its grades only when a house signed it: without a signature anybody may have written them, so its tests and benchmarks stay behind, and its genes
-come in as before.
+come in as before. And when you ask for the newest version of an agent and are offered one from before what you already have, it is not taken;
+asked for by its number, an older version still is.
 
 **Versions form a chain.** When you share a file as the next version of an agent of yours, the app writes into it the checksum of the version before it on the site (`prev`)
 and signs it again. The site takes it only when that is its newest version, so no version can be put in between or in front of another.

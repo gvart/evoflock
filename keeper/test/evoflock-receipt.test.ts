@@ -43,3 +43,12 @@ test('without a receipt, or with one that says something else, nothing is shown 
   assert.deepEqual((await api('GET', '/genomes')).genomes, [])
   assert.equal((await bring()).status, 200)
 })
+test('an older version is not taken as the newest; asked for by its number it still is', async () => {
+  assert.equal((await bring()).status, 200)
+  hub.how.marlow = 1
+  const r = await bring()
+  assert.equal(r.status, 502); assert.match(r.error, /Version 1 was offered as the newest of this agent, but version 2 is here already/)
+  assert.equal((await api('POST', '/evoflock/bring', { at: '@ada-l/marlow/v/1' })).status, 200)
+  hub.how.marlow = 2
+  await none()
+})

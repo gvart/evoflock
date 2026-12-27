@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AnyCommand } from './helper-client.ts'
 import type { Result } from './helper.ts'
-import { NotDone, parseSaid, type Evoflock } from './evoflock.ts'
+import { NotDone, parseSaid, refFrom, type Evoflock } from './evoflock.ts'
 import { MAX_GENOME } from './genes.ts'
 
 /** evoflock.com for the pages: /api/evoflock. The key of the account never comes out. */
@@ -14,6 +14,9 @@ export function evoflockRoutes(c: { site: Evoflock; ask(cmd: AnyCommand): Promis
     const { from, genome } = await s.fetch(typed), here = await c.ask({ do: 'genome-list' })
     const old = here.genomes?.find((g) => g.from?.maker === from.maker && g.from.agent === from.agent && g.from.version === from.version)
     if (old) return { genome: old, again: true }
+    // asked for the newest, and offered one from before what is here already: the answer is not the site's newest, whoever gave it
+    const newest = Math.max(0, ...(here.genomes ?? []).flatMap((g) => (g.from?.maker === from.maker && g.from.agent === from.agent ? [g.from.version] : [])))
+    if (refFrom(typed)?.version == null && from.version < newest) throw new NotDone(`Version ${from.version} was offered as the newest of this agent, but version ${newest} is here already. It was not taken. Try again later.`, 502)
     const r = await c.ask({ do: 'genome-add', genome, from })
     c.log({ do: 'genome-add', ok: r.ok, from: `@${from.maker}/${from.agent}`, ...(r.card ? { id: r.card.id } : {}), ...(r.error ? { error: r.error } : {}) })
     if (!r.ok || !r.card) throw new NotDone(r.error ?? 'the helper failed', r.status ?? 400)
