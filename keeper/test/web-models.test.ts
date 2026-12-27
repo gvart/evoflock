@@ -653,6 +653,7 @@ test('a price is confirmed only with the mark it was shown with; a limit needs n
 
 test('every sentence about money has words of its own as the reason a wake ended', () => {
   for (const [k, says] of Object.entries(PAID)) for (const reason of ['limit', 'auth', 'error']) assert.equal(whyEnded({ reason, detail: `402: {"error":{"message":${JSON.stringify(says)}}}` }), MONEY_WHY[k], k)
+  for (const reason of ['auth', 'error']) assert.equal(whyEnded({ reason, detail: 'Not logged in · Please run /login' }), 'it is not signed in to Claude yet')
   assert.equal(whyEnded({ reason: 'error', detail: PAID.day }), null, 'only with a status, as the machine writes it')
 })
 

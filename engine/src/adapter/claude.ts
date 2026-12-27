@@ -47,7 +47,8 @@ function endFromResult(ev: Record<string, any>): ModelEvent {
   const detail = [resultText(ev.result), Array.isArray(ev.errors) ? ev.errors.join("; ") : ""].filter(Boolean).join(" ") || String(ev.subtype ?? "error");
   let reason: EndReason = "error";
   if (status === 429 || /usage limit|rate limit|limit reached/i.test(detail)) reason = "limit";
-  else if (status === 401 || status === 403) reason = "auth";
+  // without any login it stops before it asks anyone, so there is no status
+  else if (status === 401 || status === 403 || /^Not logged in\b/.test(detail)) reason = "auth";
   return { type: "end", reason, costUsd, detail };
 }
 

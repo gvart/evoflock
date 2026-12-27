@@ -9,7 +9,7 @@ import { sky } from '../lib/parts.js'
 import { icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { answers, box, firstWords, hours, tape } from './birth-parts.js'
-import { signedEarly } from './connections-forms.js'
+import { signedFor } from './connections-forms.js'
 import { read } from './genome-card.js'
 import { drawn, fromFile, keyOf, mayBoxes, nameOfIt, officials, story, take, whoCards, withMine } from './official-parts.js'
 
@@ -88,7 +88,7 @@ async function wake(cx) {
   const id = r.creatureId ?? 1, unset = [r.boardsError, r.modelError].filter(Boolean)
   if (!s.asks) await put(`/connections/creatures/${id}`, { asks: false }).catch((err) => unset.push(err.message))
   for (const c of s.give) await put(`/connections/${c}/creatures/${id}`, { give: true }).catch((err) => unset.push(err.message))
-  Object.assign(s, { busy: false, born: id, signs: m.id === 'claude' && !p.host && !r.signedIn && !(p.runtime === 'bare' && d.signed), unset })
+  Object.assign(s, { busy: false, born: id, signs: m.id === 'claude' && !p.host && !r.signedIn && !d.signed, unset })
   fresh = true
   await refresh()
   cx.draw()
@@ -157,7 +157,8 @@ const words = () => [firstWords.new, s.name.trim() ? `${firstWords.named(s.name.
 export default {
   css: true,
   async load(cx) {
-    const [models, boards, connections, lives, where, found, signed] = await Promise.all([get('/models', cx.signal), quiet(get('/boards', cx.signal)), quiet(get('/connections', cx.signal)), quiet(get('/lives', cx.signal)), quiet(environments(cx.signal)), officials(), signedEarly(cx.signal)])
+    const [models, boards, connections, lives, where, found] = await Promise.all([get('/models', cx.signal), quiet(get('/boards', cx.signal)), quiet(get('/connections', cx.signal)), quiet(get('/lives', cx.signal)), quiet(environments(cx.signal)), officials()])
+    const signed = await signedFor(models.models, cx.signal)
     offer = { ...found, agents: withMine(found.agents, s.agent) }
     envs = where?.environments ?? null
     return { signed, models: models.models, boards: (boards?.boards ?? []).filter((b) => !b.closed && !b.circle).sort((a, b) => a.id - b.id), connections: connections?.connections ?? [], lives: lives?.lives ?? [] }

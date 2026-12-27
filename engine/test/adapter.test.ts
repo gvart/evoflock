@@ -91,6 +91,9 @@ test("status 429 ends with limit and 401 ends with auth", async () => {
   assert.equal(a.at(-1)?.type === "end" && a.at(-1)!.type === "end" && (a.at(-1) as any).reason, "limit");
   const b = await collect(adapter({ FAKE_CLAUDE_JSONL: jsonl(result({ is_error: true, api_error_status: 401, result: "x" })) }));
   assert.equal((b.at(-1) as any).reason, "auth");
+  // as the program says it when it has no login at all
+  const none = await collect(adapter({ FAKE_CLAUDE_JSONL: jsonl(result({ is_error: true, api_error_status: null, result: "Not logged in · Please run /login" })) }));
+  assert.equal((none.at(-1) as any).reason, "auth");
   const c = await collect(adapter({ FAKE_CLAUDE_JSONL: jsonl(result({ is_error: true, result: "Claude AI usage limit reached" })) }));
   assert.equal((c.at(-1) as any).reason, "limit");
   const d = await collect(adapter({ FAKE_CLAUDE_JSONL: jsonl(result({ is_error: true, api_error_status: 500, result: "boom" })) }));

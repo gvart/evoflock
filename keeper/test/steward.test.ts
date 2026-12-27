@@ -1,6 +1,6 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { containerWorld } from './fixtures/container.ts'
@@ -10,6 +10,7 @@ import { MAX_CREATURES, pathsOf, readRegistry, writeRegistry } from '../src/crea
 import { makeSteward } from '../src/steward.ts'
 import { writeSetup } from '../src/setup.ts'
 import { readLives } from '../src/lives.ts'
+import { ClaudeConnect } from '../src/claude-auth.ts'
 import * as helper from '../src/helper.ts'
 
 function world() {
@@ -285,7 +286,7 @@ test('while an end waits, nothing is told to it, saved of it or given back to it
   assert.equal(existsSync(join(w.one.dataDir, 'control', 'inbox')), false)
 }))
 
-test('a Claude login made before anybody was there goes to the next one who thinks with Claude, and to no other', async () => {
+test('a Claude login made before anybody was there goes to the next one who thinks with Claude, and to all after it', async () => {
   const w = world()
   const TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-SENTINELtokenAAAAAAAAAAAAAAAAAAAA\n'
   let first = `OTHER=1\n${TOKEN}`
@@ -304,10 +305,10 @@ test('a Claude login made before anybody was there goes to the next one who thin
   assert.equal(first, 'OTHER=1\n')
   const next = await s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: 3, mode: 'with' })
   await helper.lastBirth
-  assert.deepEqual([next.ok, next.signedIn, env(next.creatureId!).includes('sk-ant')], [true, undefined, false])
+  assert.deepEqual([next.ok, next.signedIn, env(next.creatureId!).includes(TOKEN.trim())], [true, true, true])
 })
 
-test('the Claude login of creature 1 stays its own while it lives', async () => {
+test('whoever is born later has the Claude login of creature 1 as well, and creature 1 keeps it', async () => {
   const w = world(), TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-SENTINELtokenAAAAAAAAAAAAAAAAAAAA\n'
   let first = TOKEN
   const dir = join(w.roots.keeperData, 'models')
@@ -318,5 +319,64 @@ test('the Claude login of creature 1 stays its own while it lives', async () => 
   await helper.lastBirth
   const r = await s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: 3, mode: 'with' })
   await helper.lastBirth
-  assert.deepEqual([r.ok, r.signedIn, first], [true, undefined, TOKEN])
+  assert.deepEqual([r.ok, r.signedIn, first], [true, true, TOKEN])
+  assert.ok(readFileSync(pathsOf(w.roots, r.creatureId!).envFile, 'utf8').includes(TOKEN.trim()))
+})
+
+/** A house with the sign-in of each container creature faked: every secret works. */
+function claudeWorld() {
+  const w = world(), dir = join(w.roots.keeperData, 'models')
+  mkdirSync(dir, { recursive: true })
+  const file = (id: number) => pathsOf(w.roots, id).envFile, env = (id: number) => (existsSync(file(id)) ? readFileSync(file(id), 'utf8') : '')
+  const s = makeSteward({ roots: w.roots, host: w.host, one: w.one, clock: () => T, owner: () => w.e.owner, models: { dir, relayPort: 1, lists: async () => [] },
+    claude: (id) => new ClaudeConnect({ readEnv: () => env(id), writeEnv: (v) => writeFileSync(file(id), v), test: async () => true, spawnLogin: () => { throw new Error('no') }, clock: () => T }) })
+  const born = async (more = {}) => { const r = await s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: 3, mode: 'with', ...more }); await helper.lastBirth; assert.equal(r.ok, true, r.error); return r.creatureId! }
+  const woken = (id: number) => existsSync(join(pathsOf(w.roots, id).data, 'control', 'wake-now'))
+  const claude = async () => (await s.handle({ do: 'model-list' })).models!.find((m) => m.id === 'claude')!
+  return { ...w, dir, s, env, born, woken, claude }
+}
+const oat = (c: string) => `sk-ant-oat01-SENTINEL${c.repeat(24)}`
+
+test('one Claude sign-in counts for everyone: those here, those born later, a new one and a sign-out', async () => {
+  const w = claudeWorld(), a = await w.born(), b = await w.born()
+  assert.deepEqual([w.env(a).includes('sk-ant'), w.env(b).includes('sk-ant'), (await w.claude()).shared], [false, false, undefined])
+  assert.equal((await w.s.handle({ do: 'claude-use', kind: 'subscription', secret: oat('A'), creature: a })).claude!.state, 'connected')
+  assert.ok(w.env(b).includes(oat('A')), 'the other one has it at once')
+  assert.ok(w.woken(b), 'and wakes, as its last wake may have failed')
+  const c = await w.born()
+  assert.ok(w.env(c).includes(oat('A')))
+  const m = await w.claude()
+  assert.deepEqual([m.shared, m.own, m.usedBy], [true, [], [a, b, c]])
+  assert.ok(!JSON.stringify(m).includes('SENTINEL'))
+  assert.equal(statSync(join(w.dir, 'claude.env')).mode & 0o777, 0o600)
+  // signed in again, wherever: the old one is gone everywhere
+  await w.s.handle({ do: 'claude-use', kind: 'subscription', secret: oat('B'), creature: c })
+  for (const id of [a, b, c]) assert.deepEqual([w.env(id).includes(oat('A')), w.env(id).includes(oat('B'))], [false, true])
+  // and signed out for all, also for who comes later
+  await w.s.handle({ do: 'claude-disconnect', creature: b })
+  await w.s.settleMinds()
+  const d = await w.born()
+  for (const id of [a, b, c, d]) assert.ok(!w.env(id).includes('sk-ant'), `creature ${id}`)
+  assert.equal((await w.claude()).shared, undefined)
+})
+
+test('a sign-in from before there was one for all becomes it, and a paused one is not woken with it', async () => {
+  const w = claudeWorld(), a = await w.born(), b = await w.born(), c = await w.born()
+  writeFileSync(pathsOf(w.roots, a).envFile, `${w.env(a)}CLAUDE_CODE_OAUTH_TOKEN=${oat('A')}\n`)
+  writeFileSync(join(pathsOf(w.roots, c).data, 'control', 'pause'), '')
+  await w.s.settleMinds(true)
+  assert.ok(w.env(b).includes(oat('A')) && w.env(c).includes(oat('A')))
+  assert.deepEqual([w.woken(a), w.woken(b), w.woken(c)], [false, true, false])
+})
+
+test('one with another model does not get the sign-in until it goes back to Claude', async () => {
+  const w = claudeWorld(), a = await w.born()
+  writeFileSync(join(w.dir, 'models.json'), JSON.stringify([{ id: 'm1', name: 'Own', provider: 'local', modelId: 'x', deepId: null, baseUrl: 'http://127.0.0.1:9/v1', keyEnd: null, contextWindow: null, test: null }]))
+  const b = await w.born({ model: 'm1', limit: { kind: 'time', minutesPerDay: 60 } })
+  await w.s.handle({ do: 'claude-use', kind: 'subscription', secret: oat('A'), creature: a })
+  assert.ok(!w.env(b).includes('sk-ant'))
+  const r = await w.s.handle({ do: 'creature-model', model: 'claude', limit: { kind: 'usage' }, creature: b })
+  assert.equal(r.ok, true, r.error)
+  assert.ok(w.env(b).includes(oat('A')))
+  assert.deepEqual((await w.claude()).usedBy, [a, b])
 })

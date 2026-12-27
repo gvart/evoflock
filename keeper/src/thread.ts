@@ -135,6 +135,8 @@ export function whyEnded(payload: unknown): string | null {
   if (status && said.includes(THEIRS.plan)) return 'your ChatGPT plan was used up for the moment'
   if (status && said.includes(THEIRS.barred)) return 'your ChatGPT plan does not allow this use'
   if (p.reason === 'limit') return 'the limit of its model was reached'
+  // Claude's own program, which has no login at all; an older engine calls it an error
+  if (/^Not logged in\b/.test(said)) return 'it is not signed in to Claude yet'
   // a model on Claude's login names its status later in the line
   if (p.reason === 'auth') return status ? 'its model did not accept the key' : 'its login was not accepted'
   if (p.reason !== 'error') return null

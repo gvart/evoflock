@@ -9,7 +9,7 @@ import { icon, isPhone, pick, slider, still } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
 import { siteOf } from './account.js'
 import { answers, box, daysWord, firstWords, hours, tape } from './birth-parts.js'
-import { canEarly, cannot, connectAI, signedEarly } from './connections-forms.js'
+import { canEarly, cannot, connectAI, signedFor } from './connections-forms.js'
 import { END, film } from './start-film.js'
 import { drawn as pictured, fromFile, keyOf, mayBoxes, nameOfIt, officials, take, withMine, whoCards } from './official-parts.js'
 
@@ -65,7 +65,7 @@ async function wake(cx) {
     await post('/setup', { step: 'done', data: {} })
     house.setup = await get('/setup')
     const r = await post('/creatures', { lifespanDays: s.days, mode: 'with', runtime: 'container', boards: 'commons', name: name(), ...(a ? fromFile(a, s.taken, s) : { nature: { talkative: s.x, careful: 100 - s.y, ...start?.more }, ...(s.about.trim() ? { about: s.about.trim() } : {}), ...(s.colour ? { colour: s.colour } : {}) }), ...(m.id === 'claude' ? {} : { model: m.id, limit: m.money ? { kind: 'money', day: null, week: null } : { kind: 'time', minutesPerDay: s.minutes } }) })
-    s.born = r.creatureId; s.signs = m.id === 'claude' && !r.signedIn; s.unset = r.boardsError ? [r.boardsError] : []
+    s.born = r.creatureId; s.signs = m.id === 'claude' && !r.signedIn && !m.shared; s.unset = r.boardsError ? [r.boardsError] : []
   } catch (err) { s.busy = false; s.wrong = err.message; return cx.draw() }
   if (!s.asks) await put(`/connections/creatures/${s.born}`, { asks: false }).catch((err) => s.unset.push(err.message))
   s.busy = false; fresh = true
@@ -195,7 +195,7 @@ ${failed ? html`<div class="tg"><button type="button" class="btn pri" onclick=${
 
 export default {
   css: true,
-  async load(cx) { const [{ models }, signed] = await Promise.all([get('/models', cx.signal), signedEarly(cx.signal)]); return { models, signed } },
+  async load(cx) { const { models } = await get('/models', cx.signal); return { models, signed: await signedFor(models, cx.signal) } },
   enter(cx) {
     now = cx
     s.feats ??= [...(house.setup?.features ?? SETS[0].has)]
