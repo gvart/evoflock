@@ -8,7 +8,7 @@ import { href } from '../routes.js'
 
 const same = (a, b) => String(a) === String(b), MIN = 60_000
 /** What it is doing, by the tool it used last; '' when that says nothing to a person. */
-const DOES = [[/^(Bash|bash|BashOutput)$/, 'runs a command'], [/^(Read|Grep|Glob|LS|read|grep|find|ls)$/, 'reads files'], [/^(Write|Edit|MultiEdit|NotebookEdit|write|edit)$/, 'writes a file'], [/^(WebSearch|WebFetch)$/, 'looks something up'], [/^(Agent|Task)$/, 'has helpers at work'], [/browser|playwright/, 'uses its browser']]
+const DOES = [[/^(Bash|bash|BashOutput)$/, 'runs a command'], [/^(Read|Grep|Glob|LS|read|grep|find|ls)$/, 'reads files'], [/^(Write|Edit|MultiEdit|NotebookEdit|write|edit)$/, 'writes a file'], [/^(WebSearch|WebFetch)$/, 'looks something up'], [/^(Agent|Task)$/, 'has temporary helpers at work'], [/browser|playwright/, 'uses its browser']]
 const does = (c) => { const d = c.doing, w = d && DOES.find(([re]) => re.test(d.tool))?.[1]; return w ? `${w}${Date.now() - d.at > 2 * MIN ? ` since ${myClock(d.at)}` : ''}` : 'is at work' }
 const at = (t, before, else_) => (t > Date.now() + 30_000 ? `${before} ${myTime(t)}` : else_)
 /** Why its person's words can't wake it, after its name; '' when nothing holds them. */

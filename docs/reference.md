@@ -1439,6 +1439,11 @@ Ask an agent for something big and it makes a project of it by itself, without a
 - **It does not lie down in the middle.** While a step or a job is open, a rest is at most 5 minutes, then 15 and 45 if nothing came of the last wakes, and after that as long as the agent likes. Its hours for sleep, its energy, its money, a pause, and "I wait for something" (`leave`, or a question to you) still hold.
 - **Give a step to somebody else** and it becomes a project with a team, with a room of its own.
 
+**An agent, a draft or a helper.** Only somebody who was woken lives here.
+
+- **A draft** is an agent that is still a file. An agent writes one with its tool `draft_agent` and sends it to you. In the conversation it is a pale card with "Wake", "Look inside" and "Save file"; any `.genome` file that is sent looks like this. "Wake" puts the file with the others in the Lab and opens the page where you wake somebody from it.
+- **Temporary helpers** do a part of an agent's work and are gone after it. They remember nothing and can't be written to. The project's page says how many the agent started since it woke (`helpers` in `GET /api/creatures`), and the list of what it did in a wake says what a helper did.
+
 ## A backup, and moving house
 
 Under Settings, Environments, Backup, everything goes into one encrypted file. A new house, where nobody has lived yet, starts from it with "I have

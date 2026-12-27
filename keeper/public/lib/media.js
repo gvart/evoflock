@@ -1,4 +1,5 @@
 // What came with a message, inside it: pictures that open large, films and sounds that play, texts that open beside the chat.
+import { agentCard, isAgentFile } from './agent-card.js'
 import { isText } from './artifact.js'
 import { changed, fileUrl } from './chat.js'
 import { textCard } from './rich.js'
@@ -52,8 +53,9 @@ function sound(f) {
   return html`<div class="lsn" key=${f.id}><audio src=${ready ? s.url : null} data-id=${f.id} preload="metadata" onplay=${() => { p.on = true; changed() }} onpause=${() => { p.on = false; changed() }} onloadedmetadata=${(e, a) => length(a)} ondurationchange=${(e, a) => length(a)} onended=${(e, a) => { a.currentTime = 0; p.at = 0; changed() }} ontimeupdate=${(e, a) => { if (!p.seeks) { p.at = a.currentTime; changed() } }}></audio><button type="button" class=${`pbt${waits ? ' wt' : ''}`} style=${waits ? `--p:${Math.round(s.part * 100)}%` : null} aria-label=${`${p.on || waits ? 'Stop' : 'Play'} ${f.name}`} onclick=${(e, b) => void press(b)}>${icon(p.on ? 'pause' : 'play', 20, 2)}</button><span><b class="el">${/^voice-/.test(f.name) ? 'Said aloud' : f.name}</b>${ready && Number.isFinite(p.long) ? slider({ value: Math.round(p.at * 10) / 10, max: Math.max(0.1, p.long), step: 0.1, label: 'Where in the sound', says: long(p.at) || '0:00', oninput: (v) => { document.querySelectorAll(`.lsn audio[data-id="${f.id}"]`).forEach((a) => { a.currentTime = v }) } }) : ''}</span><span class="sm">${waits ? `Loading ${Math.round(s.part * 100)}%` : p.at ? `${long(p.at)} of ${long(p.long)}` : long(p.long) || weight(f.size)}</span><a class="rnd" href=${src} download=${f.name} aria-label=${`Save ${f.name}`} data-tip="Save it">${icon('save', 18)}</a></div>`
 }
 /** One file that is neither seen nor heard. */
-const card = (f) => (isText(f.name) ? textCard({ name: f.name, url: fileUrl(f.id), line: weight(f.size) })
+const plain = (f) => (isText(f.name) ? textCard({ name: f.name, url: fileUrl(f.id), line: weight(f.size) })
   : html`<a class="mcd" href=${fileUrl(f.id)} download=${f.name} aria-label=${`Save ${f.name}`}><span class="mci" aria-hidden="true">${icon('file', 22)}</span><span><b class="el">${f.name}</b><small>${weight(f.size)} · Save it</small></span></a>`)
+const card = (f) => (isAgentFile(f) ? agentCard(f, plain(f)) : plain(f))
 export function media(files) {
   if (!files.length) return ''
   const by = (k) => files.filter((f) => sort(f) === k), pics = by('pic')

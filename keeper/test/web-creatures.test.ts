@@ -43,7 +43,7 @@ async function world(bareHost?: boolean) {
   const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
   const get = (p: string) => fetch(w.base + p, { headers: { cookie } })
   const post = (p: string, body: unknown) => fetch(w.base + p, { method: 'POST', headers: { cookie, origin: w.base, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  return { w, get, post, sent2, close: async () => { await w.close(); two!.log.close() } }
+  return { w, get, post, sent2, log2: two!.log, close: async () => { await w.close(); two!.log.close() } }
 }
 
 test('every creature is listed with a summary of its now', async () => {
@@ -54,8 +54,17 @@ test('every creature is listed with a summary of its now', async () => {
     const { creatures } = await r.json() as any
     assert.deepEqual(creatures.map((c: any) => [c.id, c.runtime]), [[1, 'bare'], [2, 'container']])
     const c2 = creatures[1]
-    assert.deepEqual(c2, { id: 2, runtime: 'container', name: 'Fern', lifeId: 1, alive: true, birth: null, mode: 'alone', awake: true, doing: null, holds: null, lastWakeAt: T0 - 60_000, lastTitle: 'looking around', mood: null, said: 0, state: 'alive', day: 1, paused: false, onCall: false, longSleep: false, nextWakeAt: null, reach: { now: false, why: 'alone', until: null, times: [], onCall: false } })
+    assert.deepEqual(c2, { id: 2, runtime: 'container', name: 'Fern', lifeId: 1, alive: true, birth: null, mode: 'alone', awake: true, doing: null, helpers: 0, holds: null, lastWakeAt: T0 - 60_000, lastTitle: 'looking around', mood: null, said: 0, state: 'alive', day: 1, paused: false, onCall: false, longSleep: false, nextWakeAt: null, reach: { now: false, why: 'alone', until: null, times: [], onCall: false } })
     for (const k of ['name', 'lifeId', 'alive', 'birth', 'mode', 'awake', 'lastWakeAt', 'lastTitle', 'mood', 'paused', 'onCall', 'longSleep', 'nextWakeAt', 'reach', 'doing', 'holds']) assert.ok(k in creatures[0], k)
+  } finally { await close() }
+})
+
+test('the helpers it started since it woke are counted, and nothing else is', async () => {
+  const { get, log2, close } = await world()
+  try {
+    const call = (at: number, name: string, type = 'model-tool_call') => log2.append({ at, wakeId: 1, source: 'creature', type, payload: { id: `${at}`, name, input: {} } })
+    call(T0 - 90_000, 'Agent'); call(T0 - 50_000, 'Agent'); call(T0 - 40_000, 'Task'); call(T0 - 30_000, 'Bash')
+    assert.equal(((await (await get('/api/creatures')).json()) as any).creatures[1].helpers, 2)
   } finally { await close() }
 })
 

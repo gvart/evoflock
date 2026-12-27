@@ -1,0 +1,40 @@
+// An agent that is still a file, as a card where the file was sent: who it would be, and the buttons to wake it, to save it and to
+// look inside. It is drawn pale and called a draft, so that nobody takes it for somebody who lives here.
+import { href } from '../routes.js'
+import { get, post } from './api.js'
+import { changed, fileUrl } from './chat.js'
+import { creature, GONE } from './creature.js'
+import { did, icon } from './ui.js'
+import { html } from './view.js'
+
+export const isAgentFile = (f) => /\.genome$/i.test(f.name) && f.size <= 1024 * 1024
+/** file id -> {v: what is in it, null when it is none, brought: how it lies in the lab} */
+const known = new Map()
+async function look(f) {
+  const k = { v: undefined, brought: null }
+  known.set(f.id, k)
+  // read when it is asked for again: the network may have been away
+  try { const r = await fetch(fileUrl(f.id)); if (!r.ok) throw new Error(); k.v = await r.json().catch(() => null) } catch { known.delete(f.id); return }
+  if (typeof k.v?.name !== 'string' || typeof k.v.genes !== 'object' || !k.v.genes) k.v = null
+  changed()
+}
+/** It lies with the other files of agents from then on; one that lies there already is not brought twice. */
+async function bring(k) {
+  const there = k.brought && (await get('/genomes')).genomes.find((g) => g.id === k.brought.id)
+  return there || (k.brought = (await post('/genomes', k.v)).genome)
+}
+/** The beginning of who it is, without the name, which stands above it. */
+const first = (t) => { const s = t.replace(/\s+/g, ' ').replace(/^You are [^.,]{1,60}\. /, '').trim(); return s.length > 160 ? `${s.slice(0, 159)}…` : s }
+const go = (name, o) => { location.hash = href(name, o) }
+
+/** `plain`: what is shown for a file that turns out to be something else. */
+export function agentCard(f, plain) {
+  const k = known.get(f.id)
+  if (!k) void look(f)
+  if (!k?.v) return plain
+  const { name, genes } = k.v, about = typeof genes.self === 'string' ? first(genes.self) : '', can = Array.isArray(genes.skills) ? genes.skills.length : 0
+  const wake = () => did(async () => { const g = await bring(k); go('mix', { sub: ['new', `genome@${g.id}`] }) })
+  const inside = () => did(async () => { const g = await bring(k); await (await import('../pages/genome-card.js')).read({ go }, g) })
+  return html`<article class="agc" aria-label=${`${name}, a draft of an agent`}><div class="agh"><span class="agp" aria-hidden="true">${creature({ id: 0 }, 48, { colour: GONE, awake: false })}</span><b>${name}</b><span class="agt">Draft</span></div><p class="sm">Still a file. Nobody lives there until you wake it.</p>${about ? html`<p class="sf">${about}</p>` : ''}${can ? html`<p class="sm">${can} ${can === 1 ? 'skill' : 'skills'}</p>` : ''}
+<div class="tg"><button type="button" class="btn pri" onclick=${wake}>Wake ${name}</button><button type="button" class="btn" onclick=${inside}>Look inside</button><a class="btn" href=${fileUrl(f.id)} download=${f.name}>${icon('save', 18)}Save file</a></div></article>`
+}

@@ -27,9 +27,9 @@ export const has = (id) => features().includes(id)
 /** The start that switches on exactly this list, or null when it is a choice of the person's own. */
 export const setOf = (l = features()) => SETS.find((s) => s.has.length === l.length && s.has.every((x) => l.includes(x))) ?? null
 
-// the pages of each feature. Mixing and the family are reached from the Lab's page too, so that page stays while one of the two is on
+// the pages of each feature. A project's page is always there: one agent makes projects of big requests too, without a team. Mixing and the family are reached from the Lab's page too, so that page stays while one of the two is on
 const PAGES = {
-  breed: ['mix', 'newborn', 'family', 'breed'], auto: ['starts'], team: ['projects'], talk: ['talk', 'boards'], white: ['whiteboards'],
+  breed: ['mix', 'newborn', 'family', 'breed'], auto: ['starts'], talk: ['talk', 'boards'], white: ['whiteboards'],
   mind: ['story', 'wake', 'said', 'mind', 'beliefs', 'memories'], lab: ['tests', 'benchmarks', 'train', 'experiments', 'village', 'practice'],
 }
 const OF = new Map(Object.entries(PAGES).flatMap(([f, l]) => l.map((p) => [p, f])))
