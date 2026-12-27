@@ -96,7 +96,7 @@ test('a computer that is too busy to take a message: it is taken here at once, a
   let web = await open(), cookie = ''
   const call = async (path: string, body?: unknown) => { const r = await fetch(`http://127.0.0.1:${web.port}${path}`, { headers: { 'content-type': 'application/json', cookie }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }); if (path === '/login') cookie = r.headers.get('set-cookie')!.split(';')[0]!; return { status: r.status, ...(await r.json().catch(() => ({})) as any) } }
   const words = async () => (await call(`/api/chat/rooms/${room}/messages`)).messages.map((m: any) => [m.text, m.sending ?? null])
-  const until = async (fn: () => boolean) => { for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 100)) }
+  const until = async (fn: () => Promise<boolean>) => { for (let i = 0; i < 100 && !await fn(); i++) await new Promise((r) => setTimeout(r, 100)) }
   let room = 0
   try {
     await call('/login', { password: 'pw' })
@@ -110,7 +110,7 @@ test('a computer that is too busy to take a message: it is taken here at once, a
     assert.deepEqual(await words(), [['first', 'waits'], ['second', 'waits']])
     await web.close()
     how = 'ok'; web = await open(); await call('/login', { password: 'pw' })
-    await until(() => got.length === 2)
+    await until(async () => (await words()).every((w: any) => w[1] === null))
     assert.deepEqual(got, ['first', 'second'])
     assert.deepEqual(await words(), [['first', null], ['second', null]])
     how = 'no'
