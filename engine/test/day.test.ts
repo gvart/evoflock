@@ -12,7 +12,7 @@ import { fakeAdapter } from "../src/adapter/fake.ts";
 import type { ModelEvent, WakeRequest } from "../src/adapter/types.ts";
 import { Life } from "../src/life.ts";
 import { partsFrom } from "../src/schedule.ts";
-import { markWork, workNow } from "../src/day.ts";
+import { hiddenWork, markWork, workNow } from "../src/day.ts";
 import { lifeLines, readLife } from "../src/lifespan.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -50,7 +50,7 @@ function world(limits: object, o: { life?: object; minutes?: number; how?: (req:
     brain.rest(req.wakeId, { note: "done", nextWakeAt: clock.now() + (o.minutes ?? 30) * MIN, deepNext: false });
     return [{ type: "text", text: "hello" }] as ModelEvent[];
   }));
-  const life = new Life({ brain, ...(o.jobs ? { chat: {} as any, jobs: { mine: async () => o.jobs!(), read: async () => o.jobs!()!, act: async () => ({ say: "", working: false }) } } : {}), ...(o.mine ? { chat: {} as any, projects: { mine: async () => o.mine!(), read: async () => o.mine!()!, act: async () => ({ say: "", working: false }) } } : {}), adapter, config: () => loadConfig(dir, {}), clock, journal, body: { memoryMb: 1, diskFreeMb: 1, cpus: 1, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} });
+  const life = new Life({ brain, ...(o.jobs ? { chat: {} as any, jobs: { mine: async () => o.jobs!(), read: async () => o.jobs!()!, act: async () => ({ say: "", working: false }) } } : {}), ...(o.mine ? { chat: {} as any, projects: { mine: async () => o.mine!(), read: async () => o.mine!()!, act: async () => ({ say: "", working: false }), begin: async () => ({ say: "", working: false }) } } : {}), adapter, config: () => loadConfig(dir, {}), clock, journal, body: { memoryMb: 1, diskFreeMb: 1, cpus: 1, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} });
   const step = async () => { await life.tick(); await life.settled(); };
   const run = async (ms: number) => { for (let t = 0; t < ms; t += MIN) { clock.advance(MIN); await step(); } };
   return { dir, set, clock, brain, wakes, sleeps, step, run };
@@ -295,4 +295,38 @@ test("a host that cannot be asked changes nothing of what it knew", async () => 
   mine = null;
   await w.run(HOUR);
   assert.deepEqual([w.brain.state("projects"), w.brain.state("atWork")], ["", ""]);
+});
+
+test("at a step for its person it goes on within minutes; when nothing moves the rests grow; not after it was sent to rest, nor in its free time", async () => {
+  const at = (moves: boolean, letters = "wwwwwwwwwwwwwwwwwwwwwwww") => {
+    const w: ReturnType<typeof world> = world(day(letters), { at: START + 10 * HOUR, minutes: 40, mine: () => project(true), how: (req) => { if (moves) w.brain.setState("workMoved", String(req.wakeId)); return null; } });
+    return w;
+  };
+  const gaps = (w: ReturnType<typeof world>) => w.wakes.slice(1).map((x, i) => Math.round((x.at - w.wakes[i]!.at) / MIN));
+  const busy = at(true);
+  await busy.step();
+  await busy.run(HOUR);
+  assert.ok(gaps(busy).slice(1).every((g) => g <= 6), String(gaps(busy)));
+  assert.match(busy.wakes.at(-1)!.prompt, /within minutes/);
+  const idle = at(false);
+  await idle.step();
+  await idle.run(3 * HOUR);
+  const g = gaps(idle);
+  assert.ok(g.at(-1)! >= 40 && g.some((x) => x <= 16), String(g));
+  const free = at(true, "rrrrrrrrrrrrrrrrrrrrrrrr");
+  await free.step();
+  await free.run(2 * HOUR);
+  assert.ok(gaps(free).slice(1).every((x) => x >= 39), String(gaps(free)));
+});
+
+test("big work that is only a goal is to be moved to where its person sees it", () => {
+  const w = world({});
+  w.brain.startWake("t", "m");
+  const g = w.brain.setGoal("a map", "asked", 1, ["a", "b", "c"]);
+  assert.equal(hiddenWork(w.brain, 3), null, "its own wish");
+  markWork(w.brain, g.id);
+  assert.match(hiddenWork(w.brain, 3)!, /cannot see it.*\[1\] "a map".*start_project/);
+  assert.equal(hiddenWork(w.brain, 4), null);
+  for (const s of w.brain.steps(g.id)) w.brain.setStep(s.id, "done", 1);
+  assert.equal(hiddenWork(w.brain, 3), null, "it only has to be closed");
 });
