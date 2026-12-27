@@ -186,7 +186,8 @@ export function jobRoutes(c: JobContext) {
     /** The best few for something that more than one works on, the best first. */
     async fits(text: string, many: number): Promise<Fit[]> {
       const out: Fit[] = []
-      for (let left = candidates(await c.tests()); out.length < many;) {
+      // who comes only for a task is in no team
+      for (let left = candidates(await c.tests()).filter((x) => !c.people.comes?.(x.id)); out.length < many;) {
         const f = bestFit(text, left)
         if (!f) break
         out.push(f)

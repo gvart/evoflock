@@ -23,6 +23,8 @@ function ofJob(j) {
   const r = j.run, base = { key: `j${j.id}`, title: short(j.came?.title ?? j.text, 140), who: [r?.who ?? j.who], cost: cost(j.cost?.usd), to: ['jobs', { sub: j.id }], at: r?.since ?? j.createdAt, group: j.repeat || j.came ? 'self' : 'single', fresh: !!r?.fresh, job: j }
   const is = (s, how, t = '') => ({ ...base, s, how, when: t })
   if (j.group === 'needs') return is('w', { asks: 'Your answer', cannot: 'Can’t do it', gone: 'Nobody does it now' }[j.state] ?? 'Stands still', age(base.at))
+  // what one agent called another for: the result went back to it
+  if (j.by && ['ready', 'back'].includes(j.state)) return { ...is('d', j.state === 'ready' ? 'Done' : 'Not done', when(r.endedAt ?? base.at)), at: r.endedAt ?? base.at }
   // of one that comes again, a result that you looked at is settled: the next one comes anyway
   if (j.state === 'ready' && (!j.repeat || r.fresh)) return is('r', 'Look at the result', age(base.at))
   if (j.state === 'given') return is('g', r.asked && !r.takenAt ? 'Does it again' : 'On its list', age(base.at))

@@ -11,7 +11,7 @@ import { html } from '../lib/view.js'
 import { answers, box, firstWords, hours, JOBS, tape } from './birth-parts.js'
 import { signedFor } from './connections-forms.js'
 import { read } from './genome-card.js'
-import { letIt, LIMITS } from './on-task.js'
+import { CALLERS, letIt, LIMITS } from './on-task.js'
 import { drawn, fromFile, keyOf, mayBoxes, nameOfIt, officials, story, take, whoCards, withMine } from './official-parts.js'
 
 const Q = {
@@ -24,7 +24,7 @@ const Q = {
 }
 const SIGN = 'It can’t think until you sign it in with Claude.'
 // agent: one of the official ones, or null for somebody new; chosen: that was answered; taken: its file, once it is here
-const blank = () => ({ at: 'job', agent: null, chosen: false, taken: null, prog: false, net: false, job: 'none', own: '', comes: false, limit: 15, days: 30, model: null, minutes: 240, share: false, day: '', place: null, bare: false, open: false, q: '', mode: 'with', board: 'commons', asks: true, give: [], first: '', name: '', note: false, busy: false, wrong: '', born: null, signs: false, unset: [] })
+const blank = () => ({ at: 'job', agent: null, chosen: false, taken: null, prog: false, net: false, job: 'none', own: '', comes: false, limit: 15, callers: 'agents', days: 30, model: null, minutes: 240, share: false, day: '', place: null, bare: false, open: false, q: '', mode: 'with', board: 'commons', asks: true, give: [], first: '', name: '', note: false, busy: false, wrong: '', born: null, signs: false, unset: [] })
 // kept while the app is open, so that connecting another model on the way loses nothing
 let s = blank(), fresh = false, offer = { agents: [], away: false }
 
@@ -81,7 +81,7 @@ async function wake(cx) {
     r = await post('/creatures', body)
   } catch (err) { s.busy = false; s.wrong = err.message; return cx.draw() }
   const id = r.creatureId ?? 1, unset = [r.boardsError, r.modelError].filter(Boolean)
-  if (s.comes) await letIt(id, s.limit).catch((err) => unset.push(err.message))
+  if (s.comes) await letIt(id, s.limit, s.callers === 'agents').catch((err) => unset.push(err.message))
   if (!s.asks) await put(`/connections/creatures/${id}`, { asks: false }).catch((err) => unset.push(err.message))
   for (const c of s.give) await put(`/connections/${c}/creatures/${id}`, { give: true }).catch((err) => unset.push(err.message))
   Object.assign(s, { busy: false, born: id, signs: m.id === 'claude' && !p.host && !r.signedIn && !d.signed, unset })
@@ -129,7 +129,7 @@ function question(cx, d, set) {
   }
   if (s.at === 'job') return html`${answers({ name: 'job', label: Q.job[0], value: s.own.trim() ? null : s.job, list: JOBS, onpick: (job) => set({ job, own: '' }) })}<div class="bfd"><label for="own">Or in your words</label><input id="own" class="fd" maxlength="2000" value=${s.own} placeholder="Remind me of birthdays, and find a present" oninput=${(_e, el) => set({ own: el.value })}></div>`
   if (s.at === 'life') return html`${answers({ name: 'lives', label: Q.life[0], value: s.comes ? 'task' : 'here', list: [{ id: 'here', name: 'It lives here', line: 'It has days and nights, remembers what it did and grows with it. Good for long work and for talking.' }, { id: 'task', name: 'It comes for a task', line: 'It starts when called, hands in the result and is gone again. It starts the same each time and costs nothing in between. Good for checks and small jobs that repeat.' }], onpick: (v) => set({ comes: v === 'task' }) })}
-    ${s.comes ? html`<div class="bch"><div class="brw"><span>It stops at the latest after<small>Then you get what it has so far.</small></span>${pick({ value: s.limit, options: LIMITS, label: 'It stops at the latest after', onchange: (v) => set({ limit: Number(v) }) })}</div></div>` : html`<fieldset class="bfs"><legend>How long it lives. It will be told, and this can’t be changed later.</legend>${tape({ days: s.days, set: (days) => set({ days }) })}</fieldset>`}`
+    ${s.comes ? html`<div class="bch"><div class="brw"><span>Who may call it<small>An agent can call it to check what it did.</small></span>${pick({ value: s.callers, options: CALLERS, label: 'Who may call it', onchange: (callers) => set({ callers }) })}</div><div class="brw"><span>It stops at the latest after<small>Then you get what it has so far.</small></span>${pick({ value: s.limit, options: LIMITS, label: 'It stops at the latest after', onchange: (v) => set({ limit: Number(v) }) })}</div></div>` : html`<fieldset class="bfs"><legend>How long it lives. It will be told, and this can’t be changed later.</legend>${tape({ days: s.days, set: (days) => set({ days }) })}</fieldset>`}`
   if (s.at === 'mind') {
     const m = model(d)
     return html`${d.models.length ? answers({ name: 'mind', label: Q.mind[0], value: m?.id, list: d.models.map((x) => ({ id: x.id, name: x.name, line: about(x, d.signed), off: !!cannot(x) })), onpick: (id) => set({ model: id }) }) : ''}<a class="tx" href=${cx.href('models', { sub: 'new' })}>${icon('plus', 18)}&nbsp;Connect another one</a>

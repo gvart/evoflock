@@ -1428,7 +1428,7 @@ function makeSite(o: SiteOptions) {
     let b: Record<string, unknown>
     try { b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
     const r = await ask({ ...b, do: 'task-set' })
-    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: 'task-set', ok: r.ok, ...(typeof b.minutes === 'number' || b.minutes === null ? { minutes: b.minutes } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: 'task-set', ok: r.ok, ...(typeof b.minutes === 'number' || b.minutes === null ? { minutes: b.minutes } : {}), ...(typeof b.agents === 'boolean' ? { agents: b.agents } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
     return r.ok ? json(res, 200, { ok: true }) : json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
   }
   /** What a creature may use of the computer. */
@@ -2420,7 +2420,7 @@ function makeSite(o: SiteOptions) {
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
       /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}),
       state: c?.state ?? 'empty', day: c?.day ?? null, ...(c?.colours ? { colours: c.colours } : {}), ...(c?.pattern ? { pattern: c.pattern } : {}),
-      /** it comes for tasks: whether it is made ready for that yet, and is here now */ ...(task ? { onTask: { minutes: task.minutes, ready: task.ready, here: !task.gone } } : {}),
+      /** it comes for tasks: whether it is made ready for that yet, and is here now */ ...(task ? { onTask: { minutes: task.minutes, ready: task.ready, here: !task.gone, agents: task.agents === true } } : {}),
       /** for a page over many: how it rests, until when, and whether it waits for its person */
       paused: c !== null && c.state !== 'dead' && (task ? task.held === true : pausedNow()), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
       /** when a word from its person reaches it */ reach: c === null || c.state === 'dead' ? null : task?.ready ? { now: !task.gone, why: task.gone ? 'task' : null, until: null, times: [], onCall: true } : reachOf({ day: day(), onCall: onCallNow(), night: b?.night ?? false, alone: c.mode === 'alone', aliveAt: b?.aliveAt ?? null }, now()),
