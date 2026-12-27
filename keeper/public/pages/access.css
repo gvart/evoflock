@@ -6,8 +6,8 @@
 .s-yes{--bg:#13261B;--fg:var(--ok)}.s-ask{--bg:var(--warn-bg);--fg:var(--warn)}.s-no{--bg:var(--danger-bg);--fg:#FF8F8F}.s-look,.s-help{--bg:#12283A;--fg:var(--acc)}.s-manage{--bg:#241D3A;--fg:var(--violet)}.s-own{--bg:#12283A;--fg:var(--acc)}.s-full{--bg:#2E1626;--fg:#FF9ED0}
 [data-theme="light"] .s-yes{--bg:#DDF1E1}[data-theme="light"] .s-ask{--bg:#F6E7C8}[data-theme="light"] .s-no{--bg:#F8DEDB;--fg:var(--danger)}[data-theme="light"] .s-look,[data-theme="light"] .s-help{--bg:#D9ECF4}[data-theme="light"] .s-manage{--bg:#E6DEF7}[data-theme="light"] .s-own{--bg:#D9ECF4}[data-theme="light"] .s-full{--bg:#F8DCEB;--fg:#A8246A}[data-theme="light"] .acq .acx{background:#fff}
 .ac2{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
-.acg{flex:999 1 560px;min-width:0;padding:6px 10px 10px;border-radius:20px;background:var(--surface)}
-.acr{display:grid;grid-template-columns:minmax(170px,1.6fr) repeat(5,minmax(0,1fr));gap:6px;align-items:center;padding:5px 0}.acr+.acr{border-top:1px solid var(--line)}.acr.ach{padding:8px 0 6px}.acr.one{grid-template-columns:minmax(0,1fr)}
+.acg{container-type:inline-size;flex:999 1 560px;min-width:0;padding:6px 10px 10px;border-radius:20px;background:var(--surface)}
+.acr{display:grid;grid-template-columns:minmax(132px,1.3fr) repeat(6,minmax(0,1fr));gap:6px;align-items:center;padding:5px 0}.acr+.acr{border-top:1px solid var(--line)}.acr.ach{padding:8px 0 6px}.acr.one{grid-template-columns:minmax(0,1fr)}
 .acc{display:flex;align-items:center;gap:6px;padding:0 6px;font-size:15px;line-height:1.2;font-weight:650;color:var(--t2)}
 .acw{display:flex;align-items:center;gap:12px;padding:0 8px 0 10px;min-width:0}.acw>div{min-width:0}.acw b{display:block;font-size:17px;font-weight:650;line-height:1.2;overflow-wrap:break-word;hyphens:auto}.acw small{display:block;font-size:14px;color:var(--t3);line-height:1.25}
 .aca{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:12px;background:var(--acc-bg);color:var(--acc)}
@@ -35,11 +35,16 @@
 .acu{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--edge)}.acu .aco{max-height:none;margin:0;padding:0}.acu .aco li{background:var(--quiet)}
 .acnm{width:100%;min-height:48px;padding:0 12px;border:1px solid var(--edge);border-radius:14px;background:var(--field);color:var(--t1);font:inherit;font-size:16px;font-weight:600}.acnm:focus{outline:0;border-color:var(--acc)}
 .acpt{flex:1;min-width:0}.acpt b{display:block}.acpt small{display:block;font-size:14px;line-height:1.3;color:var(--t3)}
+.acl3{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none;font-size:15px;line-height:1.4;color:var(--t2)}
 .acov{display:flex;flex-direction:column;gap:6px;font-size:15px;font-weight:600;color:var(--t2)}.acov select{min-height:48px;padding:0 12px;border:1px solid var(--edge);border-radius:14px;background:var(--field);color:var(--t1);font:inherit;font-size:16px}
 .acwn{display:flex;gap:10px;align-items:flex-start;margin:0;padding:12px;border-radius:14px;background:var(--danger-bg);color:var(--t1);font-size:15px;line-height:1.4}.acwn .aci{color:#FF8F8F;margin-top:1px}[data-theme="light"] .acwn .aci{color:var(--danger)}
 .act{border-radius:14px;background:var(--quiet);padding:0 12px}.act summary{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px;font-weight:600;color:var(--t2);cursor:pointer;list-style:none}.act summary::-webkit-details-marker{display:none}
 .act pre{margin:0;padding:0 0 12px;font-size:14px;line-height:20px;color:var(--t2);white-space:pre-wrap;overflow-wrap:anywhere}
-@media (max-width:760px){.acg{padding:4px 6px 6px}.acr{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.acw{grid-column:1/-1}.ach>div:first-child{display:none}.acc{padding:0;justify-content:center}.acc span,.acq .acl,.acq .acx,.acw small{display:none}.acq{justify-content:center;padding:0}.acw{padding:4px 4px 2px}.acp{max-width:none;padding:16px}}
+/* six squares beside each other where the grid is not wide: the word goes under its sign */
+@container (max-width:900px){.acq{position:relative;flex-direction:column;justify-content:center;gap:3px;min-height:58px;padding:6px 2px;font-size:14px;text-align:center}.acq .acx{position:absolute;top:4px;right:4px;margin:0;padding:0 4px;font-size:14px;line-height:1.25}.acr{grid-template-columns:130px repeat(6,minmax(0,1fr));gap:5px}.acr.one{grid-template-columns:minmax(0,1fr)}.acw{gap:8px;padding:0 0 0 4px}.acw b{font-size:16px}.ach .acc{padding:0;letter-spacing:-.03em}}
+/* and still narrower the name has a line of its own */
+@container (max-width:670px){.acr{grid-template-columns:repeat(6,minmax(0,1fr))}.acw{grid-column:1/-1;padding:4px 4px 2px}.ach>div:first-child{display:none}}
+@media (max-width:760px){.acg{padding:4px 6px 6px}.acr{grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}.acw{grid-column:1/-1}.ach>div:first-child{display:none}.acc{padding:0;justify-content:center}.acc span,.acq .acl,.acq .acx,.acw small{display:none}.acq{justify-content:center;padding:0}.acw{padding:4px 4px 2px}.acp{max-width:none;padding:16px}}
 
 /* five columns since there are whiteboards: each head has its picture above its word */
 .ach .acc{flex-direction:column;justify-content:flex-end;gap:4px;padding:0 2px;font-size:14px;text-align:center}

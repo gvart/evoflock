@@ -1,7 +1,7 @@
 import { claudeTools, readBounds } from "./bounds.ts";
 import { boardFrom, hasBoard, modelEnv } from "./board.ts";
 import { chatFrom } from "./chat.ts";
-import { ROLE_KEY, rolesFrom } from "./roles.ts";
+import { OWN_MODEL_KEY, ROLE_KEY, rolesFrom } from "./roles.ts";
 import { JOBS_KEY, jobsFrom } from "./jobs.ts";
 import { PROJECTS_KEY, projectsFrom } from "./projects.ts";
 import { PLACE_KEY, placeFrom } from "./place.ts";
@@ -74,8 +74,8 @@ const selfToolsPath = path.join(engineDir, "src", "selftools.ts");
 const boardEnv = process.env.BOARD_URL && process.env.BOARD_TOKEN ? { BOARD_URL: process.env.BOARD_URL, BOARD_TOKEN: process.env.BOARD_TOKEN } : {};
 // the chat's rooms are on the same address; without them, or on its own, it has the plain say
 const chatEnv = () => (boardEnv.BOARD_URL && brain.state("chat") === "1" && readLife(dataDir)?.mode !== "alone" ? { CHAT_URL: boardEnv.BOARD_URL, CHAT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
-// so is its role, while it has one
-const roleEnv = () => (boardEnv.BOARD_URL && brain.state(ROLE_KEY) === "1" ? { ROLE_URL: boardEnv.BOARD_URL, ROLE_TOKEN: boardEnv.BOARD_TOKEN! } : {});
+// so is its role, while it has one, and the choice of its own model, while it has that
+const roleEnv = () => (boardEnv.BOARD_URL && (brain.state(ROLE_KEY) === "1" || brain.state(OWN_MODEL_KEY) === "1") ? { ROLE_URL: boardEnv.BOARD_URL, ROLE_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // a place it shares with a few others has an address of its own
 const placeEnv = (): Record<string, string> => (process.env.PLACE_URL && process.env.PLACE_TOKEN && brain.state(PLACE_KEY) ? { PLACE_URL: process.env.PLACE_URL, PLACE_TOKEN: process.env.PLACE_TOKEN } : {});
 // and its projects, while it is in one

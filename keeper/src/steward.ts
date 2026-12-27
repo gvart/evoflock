@@ -48,6 +48,7 @@ import type { Binder } from './bounds-set.ts'
 import type { Stretch } from './projects.ts'
 import { makeExperiments, type Experiments } from './experiments.ts'
 import type { Nature } from './genes.ts'
+import { endedSince } from './role-serve.ts'
 import { HOUSEKEEPER, makeRoles, type RoleAnswer, type Roles } from './roles.ts'
 import type { Words } from './words.ts'
 import { makeMoving, samePackages, type MoveOptions } from './moving.ts'
@@ -556,7 +557,8 @@ export function makeSteward(o: StewardOptions) {
   const roles = (): Roles => (kept ??= makeRoles(join(o.roots.keeperData, 'roles.db'), {
     now: o.clock, ids,
     life: lifeAt,
-    policy: { holds: (by) => access().holds(by), tool: (by, tool, target) => access().tool(by, tool, target), reaches: (by, target) => access().reaches(by, target), madeBy: (by, target) => access().madeBy(by, target) },
+    policy: { holds: (by) => access().holds(by), tool: (by, tool, target) => access().tool(by, tool, target), reaches: (by, target) => access().reaches(by, target), madeBy: (by, target) => access().madeBy(by, target), own: (by, model) => access().own(by, model) },
+    ended: (id, since) => endedSince(join(envFor(id)!.dataDir, 'brain.db'), since),
     coming: (id) => { const life = envFor(id)?.life, b = life ? readBirth(life.keeperData) : null; return b?.state === 'preparing' ? b.lifeId : null },
     paused: (id) => lstatSync(join(envFor(id)!.dataDir, 'control', 'pause'), { throwIfNoEntry: false }) !== undefined,
     run: (c, id) => handleOne({ ...c, creature: id }),

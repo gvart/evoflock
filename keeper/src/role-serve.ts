@@ -46,6 +46,15 @@ export function howIs(brain: string, paused: boolean, now: number): How {
   } catch { return nothing } finally { db?.close() }
 }
 
+/** How its wakes ended that began after that, newest first; [] when that cannot be read. */
+export function endedSince(brain: string, since: number): string[] {
+  let db
+  try {
+    db = openBrain(brain)
+    return db.prepare('SELECT status FROM wakes WHERE started_at > ? AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 20').all(since).map((w) => String(w.status))
+  } catch { return [] } finally { db?.close() }
+}
+
 /** What the caller has to do when the helper answered `yours`; what came of it is told to the helper. */
 export async function doYours(a: ActView, o: { chat: Chat; people: People; /** null: there are none here */ boards<T>(fn: (b: Board) => T): T | null; tell(c: RoleCommand): Promise<Result> }): Promise<Result> {
   const { chat, people, tell } = o
@@ -107,7 +116,7 @@ export function roleForCreature(o: RoleServe) {
         // from here on it knows that they are there
         const me = o.people.life(id)
         const over = m.over.flatMap((n) => { const l = o.people.life(n); if (l && me) o.chat.meet([{ creature: id, life: me.id }, { creature: n, life: l.id }], 'role'); return l ? [{ id: n, name: nameOf(n) }] : [] })
-        send(res, 200, { role: { name: m.name, job: m.job }, may: m.tools, most: m.most, stopped: m.stopped, over, answers: m.answers.map(told) })
+        send(res, 200, { role: { name: m.name, job: m.job }, may: m.tools, ...(m.just ? { just: true } : {}), most: m.most, stopped: m.stopped, over, answers: m.answers.map(told) })
       } else if (what === 'GET /role/how') {
         if (m.tools.how !== 'alone') throw new No('your role does not let you do that', 403)
         if (m.stopped) throw new No('your person has stopped all helpers for now', 403)
@@ -131,7 +140,7 @@ export function roleForCreature(o: RoleServe) {
         if (READS.includes(b.do as Read)) throw new No('that is read, not done')
         const other = b.do === 'breed' ? whom(m, b.what) : null
         const place = other !== null ? { id: String(other), name: nameOf(other) } : b.do === 'join' ? pickOf(roomsOf(o.chat, id, m.over), b.what, 'room') : b.do === 'board' ? pickOf(boardsOf(o.board, id, m.over), b.what, 'board') : null
-        const act = { tool: go ? 'pause' : b.do, ...(alone ? {} : { target: whom(m, b.creature) }), ...(place ? { pick: place.id, named: place.name } : b.what === undefined ? {} : { pick: b.what }), ...(b.days === undefined ? {} : { days: b.days }), ...(go ? { off: true } : {}), ...(b.why === undefined ? {} : { why: b.why }), ...(b.percent === undefined ? {} : { percent: b.percent }), ...(b.words === undefined ? {} : { words: b.words }) }
+        const act = { tool: go ? 'pause' : b.do, ...(alone ? {} : { target: b.do === 'own' ? id : whom(m, b.creature) }), ...(place ? { pick: place.id, named: place.name } : b.what === undefined ? {} : { pick: b.what }), ...(b.days === undefined ? {} : { days: b.days }), ...(go ? { off: true } : {}), ...(b.why === undefined ? {} : { why: b.why }), ...(b.percent === undefined ? {} : { percent: b.percent }), ...(b.words === undefined ? {} : { words: b.words }) }
         let r = said(await o.ask({ do: 'role-act', by: id, act }))
         if (r.role?.yours) r = said(await doYours(r.role.act!, { chat: o.chat, people: o.people, boards: (fn) => fn(o.board), tell: o.ask }))
         const a = r.role!.act!
