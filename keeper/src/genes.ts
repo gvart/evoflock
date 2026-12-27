@@ -36,6 +36,7 @@ export type Tested = { id: string; name: string; points: number; give: number; a
  *  made from, how often they were taken, what it thought with, and how that model did alone. `right`: tasks right every time;
  *  `sometimes`: right at one time and wrong at another; `steady`: of 100 tasks, so many came out the same each time. */
 export type Benched = { id: string; name: string; seed: string; times: number; right: number; sometimes: number; of: number; points: number; give: number; steady: number | null; /** the points of the model alone on the same tasks; null: not taken */ bare: number | null; /** against the model alone */ word: 'better' | 'worse' | 'about the same' | null; model: string; /** the genes and the model that took it: gradeMark in steady.ts */ mark?: string; at: number
+  /** given by the site where agents are shared, when it chose the seed of this run: so nobody can take a benchmark many times and keep the best without it showing */ ticket?: string
   /** a fingerprint of the genes in this file (genesMark), set when whoever took the benchmark is still what the file holds. Without it the grade is of an earlier state, or of other genes */ genes?: string
   /** 2: the grade is what it adds to its model alone, with a range. Without it the grade is of the old method, which gave points that depend mostly on the model */ method?: 2
   /** the model that answered, by the id its provider gave: by it grades are grouped, and never compared across */ on?: { id: string; provider: string }
@@ -82,6 +83,8 @@ export function clean(text: string, max = MAX_TEXT): string {
 const line = (v: unknown, max: number): string => clean(typeof v === 'string' ? v : '', max * 4).replace(/\s+/g, ' ').slice(0, max).trim()
 /** The same thing is always written the same way: the names in order, no spaces. */
 export const canonical = (v: unknown): string => (Array.isArray(v) ? `[${v.map(canonical).join(',')}]` : isObj(v) ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}` : JSON.stringify(v))
+/** A ticket of the site: what it says, a dot, and the site's signature under it. */
+export const TICKET = /^[\w-]{1,210}\.[\w-]{86}$/
 /** A fingerprint of the genes of a file: by it a grade names the genes it is of, so it cannot stand beside others. */
 export const genesMark = (genes: Genome['genes']): string => createHash('sha256').update(canonical(JSON.parse(JSON.stringify(genes)))).digest('hex').slice(0, 16)
 /** By this a text is found again after it went along, without keeping the text. */
@@ -286,8 +289,8 @@ export function parseGenome(v: unknown): Genome {
     benchmarks = v.benchmarks.map((b: unknown): Benched => {
       const whole = (x: unknown, lo: number, hi: number): x is number => Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi, WORDS = ['better', 'worse', 'about the same', null]
       if (!isObj(b) || typeof b.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(b.id) || !line(b.name, MAX_NAME) || typeof b.seed !== 'string' || !/^[0-9a-f]{8}$/.test(b.seed) || !whole(b.times, 1, 5) || !whole(b.of, 1, 1000) || !whole(b.right, 0, b.of) || !whole(b.sometimes, 0, b.of - b.right)
-        || !whole(b.points, 0, 100) || !whole(b.give, 0, 100) || !(b.steady === null || whole(b.steady, 0, 100)) || !(b.bare === null || whole(b.bare, 0, 100)) || !WORDS.includes(b.word as string | null) || !line(b.model, MAX_NAME) || !whole(b.at, 0, 8.64e15) || !(b.genes === undefined || (typeof b.genes === 'string' && /^[0-9a-f]{16}$/.test(b.genes)))) throw no('its benchmarks')
-      return { id: b.id, name: line(b.name, MAX_NAME), seed: b.seed, times: b.times, right: b.right, sometimes: b.sometimes, of: b.of, points: b.points, give: b.give, steady: b.steady, bare: b.bare, word: b.word as Benched['word'], model: line(b.model, MAX_NAME), ...(typeof b.mark === 'string' && /^[0-9a-f]{4}-[0-9a-f]{4}$/.test(b.mark) ? { mark: b.mark } : {}), at: b.at, ...(b.genes === undefined ? {} : { genes: b.genes as string }), ...fair(b) }
+        || !whole(b.points, 0, 100) || !whole(b.give, 0, 100) || !(b.steady === null || whole(b.steady, 0, 100)) || !(b.bare === null || whole(b.bare, 0, 100)) || !WORDS.includes(b.word as string | null) || !line(b.model, MAX_NAME) || !whole(b.at, 0, 8.64e15) || !(b.genes === undefined || (typeof b.genes === 'string' && /^[0-9a-f]{16}$/.test(b.genes))) || !(b.ticket === undefined || (typeof b.ticket === 'string' && TICKET.test(b.ticket)))) throw no('its benchmarks')
+      return { id: b.id, name: line(b.name, MAX_NAME), seed: b.seed, times: b.times, right: b.right, sometimes: b.sometimes, of: b.of, points: b.points, give: b.give, steady: b.steady, bare: b.bare, word: b.word as Benched['word'], model: line(b.model, MAX_NAME), ...(typeof b.mark === 'string' && /^[0-9a-f]{4}-[0-9a-f]{4}$/.test(b.mark) ? { mark: b.mark } : {}), at: b.at, ...(b.genes === undefined ? {} : { genes: b.genes as string }), ...(b.ticket === undefined ? {} : { ticket: b.ticket as string }), ...fair(b) }
     })
   }
   let said: Said

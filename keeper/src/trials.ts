@@ -7,7 +7,7 @@ import { resolveOwner } from './creature-fs.ts'
 import { getGenes } from './genes-read.ts'
 import { addsTo, against, between, grade, type Adds, type Grade } from './bench-marks.ts'
 import { BENCHES, benchTasks, SEED, type Bench } from './bench-tasks.ts'
-import { clean, GIVEN, hadOf, markOf, MAX_BENCHED, parseGenome, type Benched, type Genome, type Item, type Tested } from './genes.ts'
+import { clean, GIVEN, hadOf, markOf, MAX_BENCHED, parseGenome, TICKET, type Benched, type Genome, type Item, type Tested } from './genes.ts'
 import { addGenome, listGenomes, type Parent } from './genomes.ts'
 import { refused, type HelperEnv, type Result } from './helper.ts'
 import { estimate, moneyOf, type Estimate, type LabMoney, type Work } from './lab.ts'
@@ -68,7 +68,7 @@ export type Run = Base & (
   | { kind: 'check'; who: Taker[]; found: Finding[] | null; tests: Named[]; chosen: string[]; decided: Record<string, string>; before: Record<string, Cell>; after: Record<string, Cell>; change: Change | null; kept?: string; /** its person does not want it, since */ thrown?: number }
   | { kind: 'breed'; goal: string; want: number; tests: Named[]; children: number; left: number; helper: string | null; who: Taker[]; kids: Kid[]; /** who reached the goal, also with tasks nobody was chosen by */ won: number | null }
   /** A benchmark: tasks made from `seed`, taken `times` times by each, and by the model alone (`bare`), which shows what a creature adds to what it thinks with. Cells are [part][time]. */
-  | { kind: 'bench'; bench: Named; seed: string; times: number; parts: Named[]; /** the model, as a file of genes names it */ with: string; who: Taker[]; bare: (Cell | null)[][] | null; cells: (Cell | null)[][][]
+  | { kind: 'bench'; bench: Named; seed: string; /** the site chose the seed: its ticket */ ticket?: string; times: number; parts: Named[]; /** the model, as a file of genes names it */ with: string; who: Taker[]; bare: (Cell | null)[][] | null; cells: (Cell | null)[][][]
     /** 2: its grade is what each adds to the model alone, with a range. Runs of before have none, and are of the old method */ method?: 2; /** the model that answered, as its provider names it; until the first answer, as it was chosen */ on?: { id: string; provider: string }; via?: 'key' | 'plan' | 'local'; /** the version of the app */ app?: string }
   | { kind: 'write'; wish: string; test: string | null }
   | { kind: 'plan'; goal: string; plan: { a: Whom; b: Whom; names: [string, string]; why: string; tests: string[]; wishes: string[] } | null })
@@ -143,7 +143,7 @@ const ID = /^[a-f0-9]{12}$/
 const newId = () => randomBytes(6).toString('hex')
 const text = (v: unknown, what: string): string => { const t = typeof v === 'string' && v.length <= 1000 ? clean(v, 1000) : ''; if (!t) throw new Refused(400, `${what} must be 1 to 1000 characters`); return t }
 const dollars = (v: unknown): number | null => { if (v === undefined || v === null) return null; if (typeof v !== 'number' || !(v >= 0.01 && v <= 1000) || Math.round(v * 100) / 100 !== v) throw new Refused(400, 'most must be an amount in dollars with whole cents, from 0.01 to 1000'); return v }
-const KINDS: Record<Run['kind'], string[]> = { test: ['who', 'tests', 'judge', 'leaveOut'], train: ['who', 'test', 'judge', 'trainer', 'goal', 'rounds', 'when', 'jobs', 'apart'], check: ['who', 'judge'], bench: ['who', 'bench', 'times', 'seed', 'bare', 'leaveOut'], breed: ['goal', 'a', 'b', 'tests', 'judge', 'helper', 'want', 'children', 'rounds'], write: ['wish'], plan: ['goal', 'jobs'] }
+const KINDS: Record<Run['kind'], string[]> = { test: ['who', 'tests', 'judge', 'leaveOut'], train: ['who', 'test', 'judge', 'trainer', 'goal', 'rounds', 'when', 'jobs', 'apart'], check: ['who', 'judge'], bench: ['who', 'bench', 'times', 'seed', 'ticket', 'bare', 'leaveOut'], breed: ['goal', 'a', 'b', 'tests', 'judge', 'helper', 'want', 'children', 'rounds'], write: ['wish'], plan: ['goal', 'jobs'] }
 const FIELDS: Record<TrialCommand['do'], string[]> = { 'trial-list': [], 'trial-own': ['by'], 'trial-progress': [], 'trial-start': [], 'trial-get': ['id', 'child'], 'trial-more': ['id', 'rounds', 'most', 'start'], 'trial-try': ['id', 'items', 'tests', 'most', 'start'], 'trial-stop': ['id'], 'trial-drop': ['id'], 'trial-set': ['id', 'off', 'when'], 'trial-keep': ['id'], 'trial-throw': ['id'], 'trial-retest': ['id', 'most', 'start'], 'trial-fresh': ['id', 'most', 'start'], 'trial-file': ['id', 'child', 'name'], 'trial-test-get': ['id'], 'trial-test-add': ['test'], 'trial-test-remove': ['id'] }
 
 /** How the calls of one run are made: its money, its tokens, and how to stop it. */
@@ -508,7 +508,7 @@ export function makeTrials(file: string, o: TrialHost) {
     const found = new Map<string, Benched>()
     for (const r of all()) if (r.kind === 'bench' && r.state === 'done' && found.size < MAX_BENCHED && !found.has(`${r.bench.id} ${r.on?.id ?? r.with}`)) {
       const i = r.who.findIndex((x) => x.key === key), g = i < 0 ? null : graded(r), a = g?.who[i]!.all, plus = g?.who[i]!.adds
-      if (g && a) found.set(`${r.bench.id} ${r.on?.id ?? r.with}`, { id: r.bench.id, name: r.bench.name, seed: r.seed, times: a.times, right: a.right, sometimes: a.sometimes, of: a.of, points: a.points, give: a.give, steady: a.steady, bare: g.bare?.all?.points ?? null, word: (r.method === 2 ? plus?.word : g.who[i]!.change?.word) ?? null, model: r.with, ...(r.who[i]!.mark ? { mark: r.who[i]!.mark } : {}), at: r.at,
+      if (g && a) found.set(`${r.bench.id} ${r.on?.id ?? r.with}`, { id: r.bench.id, name: r.bench.name, seed: r.seed, times: a.times, right: a.right, sometimes: a.sometimes, of: a.of, points: a.points, give: a.give, steady: a.steady, bare: g.bare?.all?.points ?? null, word: (r.method === 2 ? plus?.word : g.who[i]!.change?.word) ?? null, model: r.with, ...(r.who[i]!.mark ? { mark: r.who[i]!.mark } : {}), at: r.at, ...(r.ticket ? { ticket: r.ticket } : {}),
         ...(r.method === 2 ? { method: 2 as const, ...(r.on ? { on: r.on } : {}), ...(plus ? { adds: plus.adds, low: plus.low, high: plus.high } : {}), ...(r.via ? { via: r.via } : {}), ...(r.app ? { app: r.app } : {}) } : {}) })
     }
     return [...found.values()]
@@ -729,11 +729,13 @@ export function makeTrials(file: string, o: TrialHost) {
         if (typeof bare !== 'boolean') throw new Refused(400, 'bare must be true or false')
         // a seed is named to take the very tasks again that somebody else took; without one they are new
         if (c.seed !== undefined && (typeof c.seed !== 'string' || !SEED.test(c.seed))) throw new Refused(400, 'seed must be eight figures from 0 to f')
+        // a ticket is of the site where agents are shared, which chose this seed: it goes along with the result
+        if (c.ticket !== undefined && (typeof c.ticket !== 'string' || !TICKET.test(c.ticket) || c.seed === undefined)) throw new Refused(400, 'ticket must be a ticket of the site, with the seed it names')
         const seed = c.seed ?? randomBytes(4).toString('hex'), tests = benchTests(b.id, seed), who: Mind[] = []
         for (const v of c.who) who.push(await whom(v))
         if (new Set(who.map((w) => w.key)).size < who.length) throw new Refused(400, 'who names the same one twice')
         const row = () => tests.map(() => Array.from({ length: times }, () => null))
-        return answer([...who.flatMap((w) => taking(m, m, w.genes, tests, times)), ...(bare ? taking(m, m, {}, tests, times) : [])], () => begin({ ...base(who.flatMap((w) => w.of)), kind, bench: { id: b.id, name: b.name }, seed, times, parts: named(tests), with: clean(`${m.provider}/${m.modelId}`, 80).replace(/\s+/g, ' ') || m.id, who: who.map((w) => taker(w, m)), bare: bare ? row() : null, cells: who.map(row), method: 2, on: { id: clean(m.modelId, 80).replace(/\s+/g, ' ') || m.id, provider: m.provider }, via: onPlan(m) || m.provider === 'chatgpt' ? 'plan' : m.provider === 'local' ? 'local' : 'key', ...(APP ? { app: APP } : {}) }, who.map((w) => w.genes), doBench))
+        return answer([...who.flatMap((w) => taking(m, m, w.genes, tests, times)), ...(bare ? taking(m, m, {}, tests, times) : [])], () => begin({ ...base(who.flatMap((w) => w.of)), kind, bench: { id: b.id, name: b.name }, seed, ...(c.ticket ? { ticket: c.ticket as string } : {}), times, parts: named(tests), with: clean(`${m.provider}/${m.modelId}`, 80).replace(/\s+/g, ' ') || m.id, who: who.map((w) => taker(w, m)), bare: bare ? row() : null, cells: who.map(row), method: 2, on: { id: clean(m.modelId, 80).replace(/\s+/g, ' ') || m.id, provider: m.provider }, via: onPlan(m) || m.provider === 'chatgpt' ? 'plan' : m.provider === 'local' ? 'local' : 'key', ...(APP ? { app: APP } : {}) }, who.map((w) => w.genes), doBench))
       }
       case 'write': { const wish = text(c.wish, 'wish'); return answer([helping(m, 1, bytesOf(writing(wish)), WRITE)], () => begin({ ...base([]), kind, wish, test: null }, [], doWrite)) }
       default: {
