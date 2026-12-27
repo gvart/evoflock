@@ -71,3 +71,50 @@ test('a message with a video link comes whole from the page to the prompt, for c
     }
   } finally { await web.close() }
 })
+
+test('a computer that is too busy to take a message: it is taken here at once, and brought in order, also after a restart', async () => {
+  const c = containerWorld()
+  const { e } = lifeWorld()
+  const { keeperData } = c.roots
+  writeSetup(keeperData, { setupDone: true, passwordChanged: true, choices: {} })
+  const one: helper.HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock: e.clock, owner: e.owner, life: { keeperData, livesDir: e.livesDir, ops: e.ops } }
+  const steward = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner })
+  assert.equal((await steward.handle({ do: 'creature-new', runtime: 'bare', lifespanDays: null, mode: 'with' })).ok, true)
+  await helper.lastBirth
+  let how: 'busy' | 'silent' | 'no' | 'ok' = 'busy'
+  const got: string[] = []
+  const open = () => startWeb({ port: 0, host: '127.0.0.1', passwordHash: hashPassword('pw'), clock: e.clock,
+    ...localWeb({ keeperData, creatureData: e.dataDir, socketPath: '/nonexistent', creatureUid: e.owner.uid, roots: c.roots, send: async (cmd: any, creature) => {
+      if (cmd.do === 'message') {
+        if (how === 'busy') return { ok: false, error: 'its computer is very busy', later: true }
+        if (how === 'silent') return new Promise(() => {})
+        if (how === 'no') return { ok: false, error: 'Talk is closed while it lives on its own' }
+        got.push(cmd.text)
+      }
+      return steward.handle(creature === undefined ? cmd : { ...cmd, creature })
+    } }) })
+  let web = await open(), cookie = ''
+  const call = async (path: string, body?: unknown) => { const r = await fetch(`http://127.0.0.1:${web.port}${path}`, { headers: { 'content-type': 'application/json', cookie }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }); if (path === '/login') cookie = r.headers.get('set-cookie')!.split(';')[0]!; return { status: r.status, ...(await r.json().catch(() => ({})) as any) } }
+  const words = async () => (await call(`/api/chat/rooms/${room}/messages`)).messages.map((m: any) => [m.text, m.sending ?? null])
+  const until = async (fn: () => boolean) => { for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 100)) }
+  let room = 0
+  try {
+    await call('/login', { password: 'pw' })
+    room = (await call('/api/chat')).rooms.find((r: any) => r.creature === 1).id
+    const say = (text: string) => call(`/api/chat/rooms/${room}/messages`, { text })
+    assert.equal((await say('first')).status, 200)
+    how = 'silent'
+    const from = Date.now()
+    assert.equal((await say('second')).status, 200)
+    assert.ok(Date.now() - from < 5000, 'the page does not wait for it')
+    assert.deepEqual(await words(), [['first', 'waits'], ['second', 'waits']])
+    await web.close()
+    how = 'ok'; web = await open(); await call('/login', { password: 'pw' })
+    await until(() => got.length === 2)
+    assert.deepEqual(got, ['first', 'second'])
+    assert.deepEqual(await words(), [['first', null], ['second', null]])
+    how = 'no'
+    assert.equal((await say('third')).status, 409)
+    assert.equal((await words()).length, 2, 'what is refused was not said')
+  } finally { await web.close() }
+})

@@ -107,6 +107,9 @@ export function say(words, { undo, bad = false } = {}) {
   const line = (w, u) => { draw(t, html`<span>${w}</span>${u ? html`<button type="button" onclick=${async () => { clearTimeout(toastTimer); try { await u(); line('Taken back.') } catch (err) { line(err.message) } toastTimer = setTimeout(() => t.remove(), 2500) }}>Undo</button>` : ''}`); t.classList.toggle('alone', !u) }
   line(words, undo)
   top().append(t)
+  // where you write, it stands above the box and not on it
+  const box = document.querySelector('#page > .body:not([inert]) .tcm')?.getBoundingClientRect()
+  if (box) t.style.bottom = `${Math.max(12, innerHeight - box.top + 12)}px`
   toastTimer = setTimeout(() => t.remove(), undo ? 8000 : 5000)
 }
 /** Does something and says what came of it: await did(() => post(...), 'Paused.') Gives the answer, or null when it failed. */

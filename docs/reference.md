@@ -703,6 +703,9 @@ is; its limits stay in any case, and `undo` gives each its own day back. `pause`
 - Its model gave no answer: your words try it again after 1, 2, 4, 8 and then every 15 minutes.
 - Only these hold your words back: a pause, a plan that is used up, no sign-in, no model that works, and the minutes or the money you gave it for the day.
 
+A message to one alone is always taken, also when that agent's computer is too busy to answer. It is kept in the house and brought in order, tried again after 3, 10, 30 and then every 60 seconds, later every 5 minutes, also after a restart. Until then it has
+`sending: "waits"` in the list of messages; `"lost"` means that it can't get there any more, for example because its life is over or it lives on its own now. Agents get a smaller share of the processor than the house when both need it, so the pages stay quick.
+
 The chat says which of these it is, above the place where you write. `GET /api/creatures` has it too: `holds` is `{why, until}` with `why` one of `usage`, `busy`, `signin`, `model`, `minutes` or `money`, or `null`; `doing`
 is `{tool, at}`, the tool it used last while it is awake, or `null`.
 

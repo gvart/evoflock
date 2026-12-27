@@ -3,7 +3,7 @@ import { chmodSync, lstatSync, readFileSync, renameSync, rmSync, statSync, write
 import { createServer, type Server } from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
-import { gitAs, readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
+import { gitAs, readAs, removeAs, resolveOwner, writeAs, writeTextLongAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
 import { birth, checkDeath, checkNewLife, currentLife, DAY_FILE, endCopy, endNow, isOver, OVER, setMode, startBirth, talkRefusal, toldFamily, type LifeEnv, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, MAX_FOLDERS, WORK, type ProjectInfo, type TreeEntry } from './home-files.ts'
@@ -105,7 +105,7 @@ export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'cl
 /** A creature on a paired computer and its model in the house, answered by the steward (far.ts). */
 export type FarCommand = { do: 'far-entry'; model: unknown; limit?: unknown } | { do: 'far-give'; far: number; host: string; model: unknown; limit?: unknown } | { do: 'far-take'; far: number } | { do: 'far-gone'; far: number } | { do: 'far-get'; far: number }
   | { do: 'far-forget'; host: string } | { do: 'far-set'; creature?: number; entry?: unknown; token?: unknown; connections?: unknown }
-export type Result = { ok: boolean; error?: string; status?: number; /** refused, as these have not woken once. leaveOut: say so, and it goes on without them */ noMind?: { needs: 'mind'; creatures: Lacking[]; leaveOut: boolean }; /** it goes on without these */ leftOut?: Lacking[]; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[]; /** with money: the share of each, and when its life ends */ given?: { creature: number; limit?: Limit; lifeEnds?: number }[]; /** its money cannot be read: it can only be removed */ broken?: true; /** it runs here, and was downloaded by us */ free?: true; /** Claude: the house has a sign-in that every agent uses */ shared?: true; /** and these have another one of their own */ own?: number[] })[]; free?: FreeView; plan?: PlanView; offers?: Offer[]; listed?: Listed & { /** the list does not have it */ missing?: true; open?: true }; spend?: Spent; id?: string; lifeId?: number; creatureId?: number; /** born with the Claude login that waited for it */ signedIn?: true; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
+export type Result = { ok: boolean; error?: string; status?: number; /** a message that did not get through now, but may later */ later?: true; /** refused, as these have not woken once. leaveOut: say so, and it goes on without them */ noMind?: { needs: 'mind'; creatures: Lacking[]; leaveOut: boolean }; /** it goes on without these */ leftOut?: Lacking[]; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[]; /** with money: the share of each, and when its life ends */ given?: { creature: number; limit?: Limit; lifeEnds?: number }[]; /** its money cannot be read: it can only be removed */ broken?: true; /** it runs here, and was downloaded by us */ free?: true; /** Claude: the house has a sign-in that every agent uses */ shared?: true; /** and these have another one of their own */ own?: number[] })[]; free?: FreeView; plan?: PlanView; offers?: Offer[]; listed?: Listed & { /** the list does not have it */ missing?: true; open?: true }; spend?: Spent; id?: string; lifeId?: number; creatureId?: number; /** born with the Claude login that waited for it */ signedIn?: true; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
   account?: { id: string; service: string; username: string }; /** whom it was not done for */ who?: number[]; /** whose accounts.json was written */ wrote?: { creature: number; do: 'accounts-add' | 'accounts-remove' }[]
   shared?: { accounts: { id: string; service: string; username: string; note?: string; who: { creature: number; /** its file has another secret, note or name for it */ differs?: true; /** its file has it no more */ missing?: true }[]; /** who has an entry of its name that was not given from here */ others: number[] }[]
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
@@ -378,6 +378,9 @@ export function failed(what: string, err: unknown): Result {
 /** The same, for what more than one creature is asked for: a wrong ask says that it is one. */
 export const refused = (what: string, err: unknown): Result => { const r = failed(what, err); return r.status === undefined && err instanceof Invalid ? { ...r, status: 400 } : r }
 
+/** How long a message may take on a computer that is busy. */
+const MESSAGE_MS = 45_000
+
 export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
   let c: Command
   try { c = parse(cmd) } catch (err) { return failed('a command', err) }
@@ -404,7 +407,12 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         // Talk is closed while it lives on its own, and when nobody lives here
         const closed = env.life ? talkRefusal(lifeEnv(env, owner)) : null
         if (closed) throw new Invalid(closed)
-        id = `${env.clock()}-${randomBytes(4).toString('hex')}`; put(owner, join(control, 'inbox', `${id}.json`), JSON.stringify({ ...c, do: undefined })); break
+        id = `${env.clock()}-${randomBytes(4).toString('hex')}`; 
+        try { await writeTextLongAs(owner, env.dataDir, join(control, 'inbox', `${id}.json`), JSON.stringify({ ...c, do: undefined }), MESSAGE_MS) } catch (err) {
+          // a computer that is busy or full now is not so for ever: whoever sent it can try again
+          return { ...failed(c.do, err), later: true }
+        }
+        break
       }
       case 'limits': { const { do: _do, ...patch } = c; limits(env, owner, patch as Record<string, number>); break }
       case 'backup': await save(env, owner, c.why ?? 'backup'); break
