@@ -69,6 +69,7 @@ import { evoflockRoutes } from './web-evoflock.ts'
 import { Starts } from './starts.ts'
 import { factsOf, steady } from './steady.ts'
 import { startRoutes, type StartRoutes } from './web-starts.ts'
+import { calm } from './calm.ts'
 import { answerNeed, ofAsk, ofJob, ofTrial, ofWhiteboard, ofWork, type Answering } from './web-needs.ts'
 import { howIs } from './role-serve.ts'
 import type { Day } from './project-hours.ts'
@@ -266,18 +267,7 @@ const fileOf = (path: string): [string, string] | undefined => {
 
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
 
-/** Work on a long log that nobody waits for: one piece at a time, with room for whoever asks something in between. */
-const calmly = (() => {
-  const todo = new Map<object, () => void>()
-  const next = () => {
-    const [key, work] = todo.entries().next().value!
-    todo.delete(key)
-    try { work() } catch (err) { console.error('web: a look at the log', err) }
-    if (todo.size) setTimeout(next, CALM_MS).unref()
-  }
-  /** `key`: the same work asked for twice is done once. */
-  return (key: object, work: () => void) => { todo.set(key, work); if (todo.size === 1) setTimeout(next, CALM_MS).unref() }
-})()
+const calmly = calm(CALM_MS)
 const maxSeqOf = (log: EventLog) => (log.db.prepare('SELECT max(seq) AS n FROM events').get() as { n: number | null }).n ?? 0
 
 const WATCHED = ['model-end', 'owner-command', 'paused', 'resumed', 'wake-start', 'journal-tampered', 'wake-end', 'decision']
