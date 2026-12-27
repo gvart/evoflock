@@ -6,57 +6,57 @@ html, body { height: 100%; overflow: hidden }
 #page > .body:focus { outline: none }
 #page h1:focus { outline: none }
 /* what fills the rest of the page: it shrinks a little before the page scrolls, so that long lists scroll inside */
-.mainx { flex: 1 1 640px; min-height: 520px; display: flex; flex-direction: column; gap: 18px; padding: 22px var(--side) 0 }
+.mainx { flex: 1 1 640px; min-height: 520px; display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5) var(--side) 0 }
 :root { --side: max(40px, calc((100vw - 1600px) / 2)) }
 .m { --side: max(20px, calc((100vw - 640px) / 2)) }
 .m #page > .body { display: block; padding-bottom: calc(92px + env(safe-area-inset-bottom)); scrollbar-width: none }
 /* what gets the focus is not under the tabs, nor under the heads of the chat */
 #page > .body { scroll-padding: 12px 0 76px } .m #page > .body { scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom)) }
-.m .mainx { min-height: 0; padding: 18px var(--side) 24px; gap: 22px }
+.m .mainx { min-height: 0; padding: var(--sp-4) var(--side) var(--sp-5); gap: var(--sp-5) }
 
 /* the band at the top of a page */
 .bd { position: relative; flex: none; min-height: 108px; overflow: hidden; background: linear-gradient(var(--sky-1b), var(--sky-2)) }
 .bd > svg { position: absolute; inset: 0 }
-.bd > div { position: relative; display: flex; align-items: center; gap: 18px; min-height: 108px; padding: 10px var(--side) }
+.bd > div { position: relative; display: flex; align-items: center; gap: var(--sp-4); min-height: 108px; padding: var(--sp-2) var(--side) }
 .bd h1 { font-size: var(--fs-6); font-weight: 650; letter-spacing: -.025em; line-height: 1.15 }
-.bd p { margin-top: 4px; font-size: 17px; line-height: 1.35; color: var(--t2-hi) }
+.bd p { margin-top: var(--sp-1); font-size: 17px; line-height: 1.35; color: var(--t2-hi) }
 .bdt { flex: 1; min-width: 0 }
 .m .bd, .m .bd > div { min-height: 118px }
 .m .bd h1 { font-size: 24px } .m .bd p { font-size: 16px }
-.bdr { padding: 16px var(--side) 0 }
+.bdr { padding: var(--sp-4) var(--side) 0 }
 
 /* menu */
-.nav { flex: none; display: flex; align-items: center; gap: 4px; height: 64px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--bg) }
-.nav .me { gap: 9px; max-width: 260px; font-size: var(--fs-3); font-weight: 650; color: var(--t1) }
+.nav { flex: none; display: flex; align-items: center; gap: var(--sp-1); height: 64px; padding: 0 var(--sp-4); border-bottom: 1px solid var(--line); background: var(--bg) }
+.nav .me { gap: var(--sp-2); max-width: 260px; font-size: var(--fs-3); font-weight: 650; color: var(--t1) }
 .nav .gap { flex: 1 }
 .nav .dotw, .tabs .dotw { width: 8px; height: 8px; border-radius: 50%; background: var(--warn) }
-.newn { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--acc); white-space: nowrap }
+.newn { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: 14px; font-weight: 600; color: var(--acc); white-space: nowrap }
 .newn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--acc) }
 /* the menu at the side of a wide window: the places, then the agents, then what they do together */
 :root:not(.m) .pg { flex-direction: row } :root:not(.m) { --side: max(40px, calc((100vw - 248px - 1600px) / 2)) }
 .pcol { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: clip }
-.side { display: flex; flex-direction: column; gap: 2px; width: 248px; height: 100%; padding: 14px 12px; border-right: 1px solid var(--line); background: var(--nav); overflow-y: auto; scrollbar-width: none }
+.side { display: flex; flex-direction: column; gap: 2px; width: 248px; height: 100%; padding: var(--sp-3) var(--sp-3); border-right: 1px solid var(--line); background: var(--nav); overflow-y: auto; scrollbar-width: none }
 .side .lq { height: 100% } .side.on a[aria-current], .side.on a:hover { background: transparent !important }
-.side .tn { display: flex; flex: none; gap: 11px; min-width: 0; min-height: 42px; padding: 0 10px; border-radius: 14px } .side .tn > .sdtx:first-of-type, .side .tn > .el { flex: 1; min-width: 0; text-align: left }
+.side .tn { display: flex; flex: none; gap: var(--sp-3); min-width: 0; min-height: 42px; padding: 0 var(--sp-2); border-radius: 14px } .side .tn > .sdtx:first-of-type, .side .tn > .el { flex: 1; min-width: 0; text-align: left }
 .side .tn > .ic, .side .tn > .cr { flex: none } .side a[aria-current] { font-weight: 650 }
-.side .fnd { position: relative; z-index: 1; flex: none; width: 100%; min-height: 42px; margin-bottom: 10px }
+.side .fnd { position: relative; z-index: 1; flex: none; width: 100%; min-height: 42px; margin-bottom: var(--sp-2) }
 /* the name on the door */
-.sdwm { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 10px; min-height: 36px; margin-bottom: 12px; padding: 0 8px; color: var(--t1); font: 700 var(--fs-4)/1 var(--f-title); letter-spacing: -.02em } .sdwm > img { flex: none; border-radius: 8px }
-.sdlb { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 2px; margin-top: 14px }
-.sdlb > .tn, .sdlb > p { flex: 1; min-height: 36px; font-size: 14px; font-weight: 650; color: var(--t3) } .sdlb > p { display: flex; align-items: center; padding: 0 10px }
+.sdwm { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; margin-bottom: var(--sp-3); padding: 0 var(--sp-2); color: var(--t1); font: 700 var(--fs-4)/1 var(--f-title); letter-spacing: -.02em } .sdwm > img { flex: none; border-radius: 8px }
+.sdlb { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 2px; margin-top: var(--sp-3) }
+.sdlb > .tn, .sdlb > p { flex: 1; min-height: 36px; font-size: 14px; font-weight: 650; color: var(--t3) } .sdlb > p { display: flex; align-items: center; padding: 0 var(--sp-2) }
 .sdlb > .tn > .ic { display: none } .sdlb .sdct { flex: none }
 .sdpl { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-2); color: var(--t3) } .sdpl:hover { background: var(--raised); color: var(--t1) }
 .sddt { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--edge-hi) } .sddt.awake { background: var(--ok) } .sddt.w, .sddt.failed, .sddt.away { background: var(--warn) }
 .side .sdmo { color: var(--t3) } .side .gap { flex: 1; min-height: 12px } .side .dotw { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn) } .side .dotw.nw { background: var(--acc) }
 /* a narrower window: only the pictures */
 @media (max-width: 1180px) {
-  :root:not(.m) { --side: 32px } .side { width: 68px; padding: 14px 10px }
+  :root:not(.m) { --side: 32px } .side { width: 68px; padding: var(--sp-3) var(--sp-2) }
   .side .sdtx, .side .tn > .el, .side .fnd > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) } .side .fnd > kbd, .sdlb > p, .sdpl, .side .sddt { display: none }
   .side .tn, .side .fnd { justify-content: center; padding: 0 } .sdwm { justify-content: center; padding: 0 } .side .tn { position: relative }
-  .sdlb { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line) } .sdlb:has(> p) { margin-top: 6px; padding-top: 0; min-height: 0 } .sdlb > .tn > .ic { display: block }
+  .sdlb { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--line) } .sdlb:has(> p) { margin-top: var(--sp-1); padding-top: 0; min-height: 0 } .sdlb > .tn > .ic { display: block }
   .side .wtn, .side .dotw { position: absolute; top: 2px; right: 2px }
 }
-.tabs { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: calc(80px + env(safe-area-inset-bottom)); padding: 6px max(6px, calc((100vw - 560px) / 2)) calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--nav) }
+.tabs { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: calc(80px + env(safe-area-inset-bottom)); padding: var(--sp-1) max(6px, calc((100vw - 560px) / 2)) calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--nav) }
 .tabs > a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; font-size: 14px; font-weight: 550; color: var(--t3) }
 .tabs > a[aria-current] { color: var(--t1) }
 .tabs > a > .el { max-width: 100% }
@@ -69,7 +69,7 @@ html, body { height: 100%; overflow: hidden }
 .csl, .cxm, .csk, .cxt, .tip, .jrs, .jrp, .jrt { position: fixed }
 [data-edge] { position: absolute; top: 0; bottom: 0; left: -400px; z-index: 5; width: 120px; opacity: 0; pointer-events: none }
 [data-edge] svg { display: block; width: 100%; height: 100%; transform-origin: inherit }
-.skip { position: absolute; left: 12px; top: -60px; z-index: 70; padding: 12px 18px; border-radius: var(--r-2); background: var(--t1); color: var(--bg); font-weight: 600 } .skip:focus { top: 8px; color: var(--bg) }
+.skip { position: absolute; left: 12px; top: -60px; z-index: 70; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-2); background: var(--t1); color: var(--bg); font-weight: 600 } .skip:focus { top: 8px; color: var(--bg) }
 
 /* creatures */
 .cr { position: relative; display: block; flex: none }
@@ -87,16 +87,16 @@ html, body { height: 100%; overflow: hidden }
 .sw:disabled { opacity: .45; cursor: default }
 
 /* a box over the page */
-.dlv { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; overflow: auto; background: rgba(6, 8, 11, .6) }
-.dlg { width: min(480px, 100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 26px 28px 24px; border-radius: var(--r-3); background: var(--surface); color: var(--t1); box-shadow: 0 0 0 1px var(--edge), 0 30px 80px rgba(0, 0, 0, .4); font: 400 16px/1.45 var(--f-text) }
+.dlv { position: fixed; inset: 0; display: grid; place-items: center; padding: var(--sp-4); overflow: auto; background: rgba(6, 8, 11, .6) }
+.dlg { width: min(480px, 100%); max-height: calc(100dvh - 32px); overflow: auto; padding: var(--sp-5) var(--sp-5) var(--sp-5); border-radius: var(--r-3); background: var(--surface); color: var(--t1); box-shadow: 0 0 0 1px var(--edge), var(--lift-shadow); font: 400 16px/1.45 var(--f-text) }
 .dlg.wide { width: min(760px, 100%) }
-.dlg > .dlh:first-child { position: sticky; top: -26px; z-index: 1; margin: -26px -28px 0 !important; padding: 26px 28px 8px; background: var(--surface) }
+.dlg > .dlh:first-child { position: sticky; top: -26px; z-index: 1; margin: -24px -24px 0 !important; padding: var(--sp-5) var(--sp-5) var(--sp-2); background: var(--surface) }
 .dlh { margin: 0; font-size: var(--fs-4); font-weight: 650; letter-spacing: -.02em; line-height: 1.25 }
-.dlt { margin: 10px 0 0; color: var(--t2) }
-.dlb { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 24px }
-.m .dlv { place-items: end center; padding: 10px } .m .dlb > .btn { flex: 1 }
-.cxt { padding: 0 8px 0 22px } .cxt.alone { padding-right: 22px }
-.kyl { margin-top: 16px }
+.dlt { margin: var(--sp-2) 0 0; color: var(--t2) }
+.dlb { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-5) }
+.m .dlv { place-items: end center; padding: var(--sp-2) } .m .dlb > .btn { flex: 1 }
+.cxt { padding: 0 var(--sp-2) 0 var(--sp-5) } .cxt.alone { padding-right: var(--sp-5) }
+.kyl { margin-top: var(--sp-4) }
 
 /* the jar */
 .jrp .jrb { flex-wrap: wrap }
@@ -105,19 +105,19 @@ html, body { height: 100%; overflow: hidden }
 /* nothing here yet, something went wrong, still coming */
 /* the sign of an official agent */
 .omk { flex: none; display: inline-block; vertical-align: -.14em } .omk path:first-child { fill: var(--acc) } .omk path:last-child { fill: none; stroke: var(--bg); stroke-width: 2.7; stroke-linecap: round; stroke-linejoin: round }
-.none { margin: auto; padding: 40px 20px; max-width: 460px; text-align: center }
+.none { margin: auto; padding: var(--sp-6) var(--sp-4); max-width: 460px; text-align: center }
 .none h1, .none h2 { font-size: 24px; font-weight: 650; letter-spacing: -.02em }
-.none p { margin: 10px 0 20px; color: var(--t2) }
-.none .cr { margin: 0 auto 18px }
-.nhl { position: relative; display: grid; place-items: end center; width: min(380px, 100%); height: 150px; margin: 0 auto 24px; overflow: hidden; border-radius: var(--r-3); background: linear-gradient(var(--sky-1), var(--sky-2) 55%, var(--sky-3) 82%, var(--sky-4)) } .nhl > .skyp { position: absolute; inset: 0 } .nhl > .cr { position: relative; margin: 0 0 14px } .nho { position: relative; width: 84px; margin-bottom: 14px; fill: none; stroke: var(--sky-t); stroke-width: 5; stroke-dasharray: 11 9 }
+.none p { margin: var(--sp-2) 0 var(--sp-4); color: var(--t2) }
+.none .cr { margin: 0 auto var(--sp-4) }
+.nhl { position: relative; display: grid; place-items: end center; width: min(380px, 100%); height: 150px; margin: 0 auto var(--sp-5); overflow: hidden; border-radius: var(--r-3); background: linear-gradient(var(--sky-1), var(--sky-2) 55%, var(--sky-3) 82%, var(--sky-4)) } .nhl > .skyp { position: absolute; inset: 0 } .nhl > .cr { position: relative; margin: 0 0 var(--sp-3) } .nho { position: relative; width: 84px; margin-bottom: var(--sp-3); fill: none; stroke: var(--sky-t); stroke-width: 5; stroke-dasharray: 11 9 }
 .nsc { position: relative; overflow: hidden; background: linear-gradient(var(--sky-1), var(--sky-2) 55%, var(--sky-3) 82%, var(--sky-4)); color: var(--sky-t) } .nsc > .skyp { position: absolute; inset: 0 }
-.stale { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; padding: 4px var(--side); background: var(--warn-bg); color: var(--t1); font-size: 15px }
-.wt { padding: 26px var(--side); display: grid; gap: 14px }
+.stale { flex: none; display: flex; align-items: center; justify-content: center; gap: var(--sp-3); min-height: 44px; padding: var(--sp-1) var(--side); background: var(--warn-bg); color: var(--t1); font-size: 15px }
+.wt { padding: var(--sp-5) var(--side); display: grid; gap: var(--sp-3) }
 
 /* signing in */
-.gate { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; overflow: auto; padding: 24px 20px; background: linear-gradient(var(--sky-1), var(--sky-2) 55%, var(--sky-3) 85%, var(--sky-4)); color: var(--t1); font: 400 16px/1.45 var(--f-text) }
-.gate form { display: grid; justify-items: center; gap: 14px; width: min(340px, 100%); text-align: center }
-.gate h1 { margin: 6px 0 0; font-size: 32px; font-weight: 650; letter-spacing: -.025em }
+.gate { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; overflow: auto; padding: var(--sp-5) var(--sp-4); background: linear-gradient(var(--sky-1), var(--sky-2) 55%, var(--sky-3) 85%, var(--sky-4)); color: var(--t1); font: 400 16px/1.45 var(--f-text) }
+.gate form { display: grid; justify-items: center; gap: var(--sp-3); width: min(340px, 100%); text-align: center }
+.gate h1 { margin: var(--sp-1) 0 0; font-size: 32px; font-weight: 650; letter-spacing: -.025em }
 .gate p { margin: 0; color: var(--sky-t) }
 .gate .fd, .gate .btn { width: 100%; height: 50px; font-size: 16px }
 .gate .bad { min-height: 23px; font-weight: 600; color: var(--t1) }
@@ -131,8 +131,8 @@ html, body { height: 100%; overflow: hidden }
 [data-edge] .ef { fill: var(--bg) } [data-edge] .es { stroke: var(--acc-past) }
 .sky { background: linear-gradient(var(--sky-1), var(--sky-2) 55%, var(--sky-3) 82%, var(--sky-4)) }
 .skyp .st { fill: var(--star) } .skyp .h1 { fill: var(--hill-1) } .skyp .h2 { fill: var(--hill-2) }
-.bdc { display: flex; align-items: flex-end; gap: 4px }
-.ntc { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 6px 0; font-size: 15px; font-weight: 650; line-height: 1.3 }
+.bdc { display: flex; align-items: flex-end; gap: var(--sp-1) }
+.ntc { display: flex; gap: var(--sp-2); align-items: center; min-height: 44px; padding: var(--sp-1) 0; font-size: 15px; font-weight: 650; line-height: 1.3 }
 .ntc.warn, .ntc.warn:hover { color: var(--t1); font-weight: 500 } .ntc.warn > svg { color: var(--need-t) } .ntc.danger, .ntc.danger:hover { color: var(--danger) } .ntc > svg { flex: none }
 .ntc:hover span { text-decoration: underline; text-underline-offset: 3px }
 
@@ -141,8 +141,8 @@ html, body { height: 100%; overflow: hidden }
 .dlr { position: relative; height: 14px; border-radius: var(--r-1); background: var(--raised) }
 .dlr > i { position: absolute; top: 0; bottom: 0; border-radius: var(--r-1); background: var(--acc) } .dlr > i.z { background: var(--slept) }
 .dlr > u { position: absolute; top: -7px; bottom: -7px; width: 2px; background: var(--t1) }
-.dlp { position: relative; height: 5px; margin-top: 7px } .dlp > i { position: absolute; top: 0; height: 5px; border-radius: 3px }
-.dln > .dlh { display: flex; justify-content: space-between; margin-top: 7px; font-size: 14px; color: var(--t2) }
+.dlp { position: relative; height: 5px; margin-top: var(--sp-2) } .dlp > i { position: absolute; top: 0; height: 5px; border-radius: 3px }
+.dln > .dlh { display: flex; justify-content: space-between; margin-top: var(--sp-2); font-size: 14px; color: var(--t2) }
 
 /* the faces that can be given to something that was said, and what the house did when it was told to (the chat, small and large) */
 .fce { flex: none; overflow: visible } .fcw { font: 600 15px var(--f-text) }
@@ -151,27 +151,27 @@ html, body { height: 100%; overflow: hidden }
 @keyframes ew { 0%, 60%, 100% { transform: rotate(0) } 15%, 45% { transform: rotate(-24deg) } 30% { transform: rotate(16deg) } } @keyframes et { 0%, 100% { transform: rotate(-5deg) } 50% { transform: rotate(6deg) } } @keyframes es { 0%, 100% { transform: translateX(0) } 25% { transform: translateX(-3px) rotate(-3deg) } 75% { transform: translateX(3px) rotate(3deg) } } @keyframes eb { 0%, 40%, 100% { transform: scale(1) } 15% { transform: scale(1.12, 1.08) } 28% { transform: scale(1.04) } } @keyframes ebr { 50% { transform: scale(1.05, .94) } } @keyframes ez { 0% { opacity: 0; transform: translate(-4px, 8px) scale(.6) } 40% { opacity: 1 } 100% { opacity: 0; transform: translate(5px, -7px) scale(1.1) } } @keyframes ep { 0%, 100% { transform: translateY(0) scale(1) } 30% { transform: translateY(-6px) scale(.96, 1.06) } 55% { transform: translateY(0) scale(1.08, .92) } }
 @keyframes eo { 50% { transform: scale(1.25) } } @keyframes esi { 50% { transform: translateY(2px) scale(1.04, .95) } } @keyframes ef { 0% { opacity: 0; transform: translateY(-3px) } 25% { opacity: 1 } 100% { opacity: 0; transform: translateY(16px) } } @keyframes en { 0%, 50%, 100% { transform: translateY(0) } 20%, 70% { transform: translateY(5px) scale(1.03, .96) } } @keyframes ed { 0%, 100% { opacity: .25 } 40% { opacity: 1 } } @keyframes ec { 0% { opacity: 0; transform: translateY(8px) rotate(0) } 30% { opacity: 1 } 100% { opacity: 0; transform: translateY(-12px) rotate(160deg) } } @keyframes eg { 50% { transform: scale(1.35) rotate(20deg) } } @keyframes edr { 0%, 55%, 100% { transform: scale(1) } 65% { transform: scale(1.16, .82) } 78% { transform: scale(.95, 1.08) } }
 @media (prefers-reduced-motion: reduce) { [class^=e-], [class*=" e-"] { animation: none !important } }
-.tdb { margin: 0 0 10px; padding: 14px 6px 12px 18px; border-radius: 22px; background: var(--raised); color: var(--t1); font: 500 15px/1.4 var(--f-text); box-shadow: 0 0 0 1px var(--edge) } .tdh { display: flex; align-items: center; justify-content: space-between; gap: 10px } .tdh b { font-size: 14px; overflow-wrap: anywhere } .tdb p, .tdb ul { margin: 0; padding: 0 12px 0 0; list-style: none } .tdb ul { max-height: 180px; overflow: auto } .tdb li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px }
+.tdb { margin: 0 0 var(--sp-2); padding: var(--sp-3) var(--sp-1) var(--sp-3) var(--sp-4); border-radius: 22px; background: var(--raised); color: var(--t1); font: 500 15px/1.4 var(--f-text); box-shadow: 0 0 0 1px var(--edge) } .tdh { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2) } .tdh b { font-size: 14px; overflow-wrap: anywhere } .tdb p, .tdb ul { margin: 0; padding: 0 var(--sp-3) 0 0; list-style: none } .tdb ul { max-height: 180px; overflow: auto } .tdb li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 32px }
 .ldg[hidden] { display: none !important }
-.ldi { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 2px 0 -8px -7px } .ldi button { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 36px; height: 36px; padding: 0 7px; border: 0; border-radius: var(--r-3); background: none; color: var(--t2); font: 600 14px var(--f-text); cursor: pointer } .ldi button:hover, .ldi button[aria-pressed=true] { background: var(--press); color: var(--t1) } .ldi button[aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--acc) } .ldi.all { display: grid; grid-template-columns: repeat(6, 1fr); margin: 8px 0 0; padding: 6px; border-radius: var(--r-2); background: var(--press) } .ldi.all button { height: 44px }
-.ldk { display: block; margin-top: 4px; font: 600 14px/28px var(--f-text) } .ldc .lds { margin-bottom: 8px; max-height: 260px; overflow: auto } .ldc .lds button { grid-template-columns: 92px 1fr }
+.ldi { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 2px 0 -8px -8px } .ldi button { display: flex; align-items: center; justify-content: center; gap: var(--sp-1); min-width: 36px; height: 36px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-3); background: none; color: var(--t2); font: 600 14px var(--f-text); cursor: pointer } .ldi button:hover, .ldi button[aria-pressed=true] { background: var(--press); color: var(--t1) } .ldi button[aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--acc) } .ldi.all { display: grid; grid-template-columns: repeat(6, 1fr); margin: var(--sp-2) 0 0; padding: var(--sp-1); border-radius: var(--r-2); background: var(--press) } .ldi.all button { height: 44px }
+.ldk { display: block; margin-top: var(--sp-1); font: 600 14px/28px var(--f-text) } .ldc .lds { margin-bottom: var(--sp-2); max-height: 260px; overflow: auto } .ldc .lds button { grid-template-columns: 92px 1fr }
 
 /* A question shown whole before a yes (pages/home-needs.js), on whatever page it is asked */
-.nwd { margin: 14px 0; font-size: 15px } .nwd > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 6px 0 } .nwd dt { color: var(--t3) } .nwd dd { overflow-wrap: anywhere }
-.nwp { max-height: 220px; margin: 0 0 12px; padding: 12px 14px; overflow: auto; border-radius: var(--r-2); background: var(--field); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere }
-.nwq { margin: 10px 0; font-size: var(--fs-4); line-height: 1.4; overflow-wrap: anywhere } .nwh { margin-top: 14px } .nwl { max-height: 280px; margin: 8px 0 12px; overflow: auto } .nwl > li { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
-.nwt > summary { min-height: 44px; padding: 10px 0; color: var(--acc); font-weight: 600; cursor: pointer }
-.nwf { display: grid; gap: 6px; margin-top: 14px } .nwf .fd { width: 100%; height: auto; padding: 11px 13px; resize: vertical } .nwe { min-height: 21px; font-size: 14px; color: var(--danger) } .nws { margin-top: 14px } .nwo { margin-top: 10px }
-.nwb { display: flex; justify-content: center; gap: 40px; margin: 18px 0 } .nwb figure { display: grid; justify-items: center; gap: 10px; margin: 0 } .nwb figcaption { font-weight: 600 }
+.nwd { margin: var(--sp-3) 0; font-size: 15px } .nwd > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-1) 0 } .nwd dt { color: var(--t3) } .nwd dd { overflow-wrap: anywhere }
+.nwp { max-height: 220px; margin: 0 0 var(--sp-3); padding: var(--sp-3) var(--sp-3); overflow: auto; border-radius: var(--r-2); background: var(--field); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere }
+.nwq { margin: var(--sp-2) 0; font-size: var(--fs-4); line-height: 1.4; overflow-wrap: anywhere } .nwh { margin-top: var(--sp-3) } .nwl { max-height: 280px; margin: var(--sp-2) 0 var(--sp-3); overflow: auto } .nwl > li { display: grid; gap: 2px; padding: var(--sp-2) 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+.nwt > summary { min-height: 44px; padding: var(--sp-2) 0; color: var(--acc); font-weight: 600; cursor: pointer }
+.nwf { display: grid; gap: var(--sp-1); margin-top: var(--sp-3) } .nwf .fd { width: 100%; height: auto; padding: var(--sp-3) var(--sp-3); resize: vertical } .nwe { min-height: 21px; font-size: 14px; color: var(--danger) } .nws { margin-top: var(--sp-3) } .nwo { margin-top: var(--sp-2) }
+.nwb { display: flex; justify-content: center; gap: var(--sp-6); margin: var(--sp-4) 0 } .nwb figure { display: grid; justify-items: center; gap: var(--sp-2); margin: 0 } .nwb figcaption { font-weight: 600 }
 
 /* the five tabs, what waits for you in the menu, and the pages of one agent under its name */
 .tabs { grid-template-columns: repeat(5, minmax(0, 1fr)) } .tabs .dt.w { background: var(--warn) }
-.wtn { min-width: 22px; padding: 0 6px; border-radius: var(--r-2); background: var(--warn); color: var(--bg); font-size: 14px; font-weight: 700; line-height: 22px; text-align: center }
-.own { position: relative; z-index: 2; flex: none; display: flex; align-items: center; gap: 24px; min-height: 52px; padding: 4px 20px; border-bottom: 1px solid var(--line); background: var(--bg) }
-.ownw { display: flex; align-items: center; gap: 14px; min-width: 0 } .ownw .tx { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap } .ownn { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 260px; font-size: 17px; font-weight: 650 }
+.wtn { min-width: 22px; padding: 0 var(--sp-1); border-radius: var(--r-2); background: var(--warn); color: var(--bg); font-size: 14px; font-weight: 700; line-height: 22px; text-align: center }
+.own { position: relative; z-index: 2; flex: none; display: flex; align-items: center; gap: var(--sp-5); min-height: 52px; padding: var(--sp-1) var(--sp-4); border-bottom: 1px solid var(--line); background: var(--bg) }
+.ownw { display: flex; align-items: center; gap: var(--sp-3); min-width: 0 } .ownw .tx { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap } .ownn { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 260px; font-size: 17px; font-weight: 650 }
 .own > nav { display: flex; gap: 2px } .own .ch { min-height: 40px; font-size: 15px }
-.own.big { display: block; min-height: 0; padding: 20px var(--side) 0 } .own.big .ownw { min-height: 44px } .own.big .ownn { gap: 12px; max-width: min(520px, 60%); font-size: var(--fs-5); letter-spacing: -.02em }
-.ownst { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 11px; border-radius: 14px; background: var(--surface); color: var(--t2); font-size: 14px; font-weight: 600; white-space: nowrap } .ownst > i { width: 8px; height: 8px; border-radius: 50%; background: var(--t3) } .ownst.awake > i { background: var(--ok) } .ownst.failed > i, .ownst.away > i { background: var(--warn) }
-.own.big > nav { gap: 28px; margin-top: 8px } .owt { display: inline-flex; align-items: center; min-height: 44px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--t2); font-size: var(--fs-2); font-weight: 600; white-space: nowrap; transition: color var(--t-settle) } .owt:hover { color: var(--t1) } .owt[aria-current] { color: var(--t1); border-bottom-color: var(--t1) }
-.m .own { display: block; padding: 4px var(--side) 6px } .m .own > nav { justify-content: space-between; margin: 0 -8px } .m .own > nav { overflow-x: auto; scrollbar-width: none } .m .own .ch { flex: none; min-height: 44px; padding: 0 8px; font-size: 14px }
-.none .tg { justify-content: center } .offp { display: grid; place-items: center; width: 72px; height: 72px; margin: 0 auto 18px; border-radius: 22px; background: var(--surface); color: var(--acc) }
+.own.big { display: block; min-height: 0; padding: var(--sp-4) var(--side) 0 } .own.big .ownw { min-height: 44px } .own.big .ownn { gap: var(--sp-3); max-width: min(520px, 60%); font-size: var(--fs-5); letter-spacing: -.02em }
+.ownst { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-3); border-radius: 14px; background: var(--surface); color: var(--t2); font-size: 14px; font-weight: 600; white-space: nowrap } .ownst > i { width: 8px; height: 8px; border-radius: 50%; background: var(--t3) } .ownst.awake > i { background: var(--ok) } .ownst.failed > i, .ownst.away > i { background: var(--warn) }
+.own.big > nav { gap: var(--sp-5); margin-top: var(--sp-2) } .owt { display: inline-flex; align-items: center; min-height: 44px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--t2); font-size: var(--fs-2); font-weight: 600; white-space: nowrap; transition: color var(--t-settle) } .owt:hover { color: var(--t1) } .owt[aria-current] { color: var(--t1); border-bottom-color: var(--t1) }
+.m .own { display: block; padding: var(--sp-1) var(--side) var(--sp-1) } .m .own > nav { justify-content: space-between; margin: 0 -8px } .m .own > nav { overflow-x: auto; scrollbar-width: none } .m .own .ch { flex: none; min-height: 44px; padding: 0 var(--sp-2); font-size: 14px }
+.none .tg { justify-content: center } .offp { display: grid; place-items: center; width: 72px; height: 72px; margin: 0 auto var(--sp-4); border-radius: 22px; background: var(--surface); color: var(--acc) }

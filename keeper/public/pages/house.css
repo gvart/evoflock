@@ -1,5 +1,5 @@
 @import "./app-frame.css";
 /* More, on the phone */
-.hsp { display: block; padding-bottom: 28px } .hsp .lab { margin: 24px 0 8px } .hsp .lnvs { margin: 0 -12px } .hsp .lnv { min-height: 62px }
-.hsg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
-.hst { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 16px 12px 16px 14px; border-radius: var(--r-3); background: var(--surface); color: var(--t1) } .hst:hover { background: var(--raised); color: var(--t1) } .hst > svg { margin-bottom: 8px; color: var(--acc) } .hst b { font-size: 17px; font-weight: 650; overflow-wrap: anywhere } .hst .w { color: var(--warn); font-weight: 600 }
+.hsp { display: block; padding-bottom: var(--sp-5) } .hsp .lab { margin: var(--sp-5) 0 var(--sp-2) } .hsp .lnvs { margin: 0 -12px } .hsp .lnv { min-height: 62px }
+.hsg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2) }
+.hst { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: var(--sp-4) var(--sp-3) var(--sp-4) var(--sp-3); border-radius: var(--r-3); background: var(--surface); color: var(--t1) } .hst:hover { background: var(--raised); color: var(--t1) } .hst > svg { margin-bottom: var(--sp-2); color: var(--acc) } .hst b { font-size: 17px; font-weight: 650; overflow-wrap: anywhere } .hst .w { color: var(--warn); font-weight: 600 }

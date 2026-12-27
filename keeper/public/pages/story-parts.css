@@ -1,27 +1,27 @@
 /* Story: what its pages share. */
-.stt { max-width: 100% } .m .stt { overflow-x: auto; scrollbar-width: none } .m .stt .sg { max-width: none } .m .stt .ch { padding: 0 11px }
-.stg { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr) var(--w); grid-template-rows: minmax(0, 1fr); gap: 36px; padding: 24px var(--side) 0 }
-.stl { display: flex; flex-direction: column; min-height: 0; overflow: auto; scrollbar-width: none; margin: -4px; padding: 4px }
+.stt { max-width: 100% } .m .stt { overflow-x: auto; scrollbar-width: none } .m .stt .sg { max-width: none } .m .stt .ch { padding: 0 var(--sp-3) }
+.stg { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr) var(--w); grid-template-rows: minmax(0, 1fr); gap: var(--sp-6); padding: var(--sp-5) var(--side) 0 }
+.stl { display: flex; flex-direction: column; min-height: 0; overflow: auto; scrollbar-width: none; margin: -4px; padding: var(--sp-1) }
 .stl h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.1; overflow-wrap: anywhere }
-.stw { flex: none; min-height: 72px; margin: 8px 0 14px; font-size: 17px; line-height: 1.4; color: var(--t2); -webkit-line-clamp: 3 }
-.stl .stt { flex: none } .stl .sg { display: grid; grid-template-columns: 1fr 1.2fr; width: 100% } .stl .ch { justify-content: center; padding: 0 6px }
-.stn { flex: none; margin-top: 22px }
-.vt { display: flex; flex-direction: column; width: 100%; padding: 12px 0 12px 14px; border: 0; border-top: 1px solid var(--line); border-left: 3px solid transparent; background: none; color: var(--t1); font: inherit; text-align: left }
+.stw { flex: none; min-height: 72px; margin: var(--sp-2) 0 var(--sp-3); font-size: 17px; line-height: 1.4; color: var(--t2); -webkit-line-clamp: 3 }
+.stl .stt { flex: none } .stl .sg { display: grid; grid-template-columns: 1fr 1.2fr; width: 100% } .stl .ch { justify-content: center; padding: 0 var(--sp-1) }
+.stn { flex: none; margin-top: var(--sp-5) }
+.vt { display: flex; flex-direction: column; width: 100%; padding: var(--sp-3) 0 var(--sp-3) var(--sp-3); border: 0; border-top: 1px solid var(--line); border-left: 3px solid transparent; background: none; color: var(--t1); font: inherit; text-align: left }
 .vt > b { font-size: var(--fs-6); font-weight: 650; letter-spacing: -.03em; line-height: 1.1 }
 button.vt { cursor: pointer } button.vt:hover { background: var(--surface) } .vt[aria-pressed=true] { border-left-color: var(--acc) }
-.sth { margin-top: auto; padding: 14px 0 28px }
-.stc { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0 }
-.stp { min-width: 0; min-height: 0; overflow: auto; scrollbar-width: none; margin: -4px; padding: 4px 4px 100px; overflow-wrap: anywhere }
-.stp h2 { margin: 4px 0 6px; font-size: var(--fs-5); font-weight: 650; letter-spacing: -.02em; line-height: 1.15 }
-.std { display: grid; place-items: center; align-content: center; gap: 12px; min-height: 440px; padding: 24px; text-align: center; border: 2px dashed var(--edge); border-radius: var(--r-3) }
+.sth { margin-top: auto; padding: var(--sp-3) 0 var(--sp-5) }
+.stc { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; min-height: 0 }
+.stp { min-width: 0; min-height: 0; overflow: auto; scrollbar-width: none; margin: -4px; padding: var(--sp-1) var(--sp-1) 100px; overflow-wrap: anywhere }
+.stp h2 { margin: var(--sp-1) 0 var(--sp-1); font-size: var(--fs-5); font-weight: 650; letter-spacing: -.02em; line-height: 1.15 }
+.std { display: grid; place-items: center; align-content: center; gap: var(--sp-3); min-height: 440px; padding: var(--sp-5); text-align: center; border: 2px dashed var(--edge); border-radius: var(--r-3) }
 .std h2 { font-size: var(--fs-5); font-weight: 650; letter-spacing: -.02em } .std p { max-width: 460px; font-size: var(--fs-4); line-height: 1.45; color: var(--t2) }
-.m .stm { gap: 14px } .m .stn { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 }
-.m .vt { border: 0; border-top: 3px solid transparent; padding: 8px 0 } .m .vt > b { font-size: var(--fs-5) } .m .vt[aria-pressed=true] { border-top-color: var(--acc) }
+.m .stm { gap: var(--sp-3) } .m .stn { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); margin: 0 }
+.m .vt { border: 0; border-top: 3px solid transparent; padding: var(--sp-2) 0 } .m .vt > b { font-size: var(--fs-5) } .m .vt[aria-pressed=true] { border-top-color: var(--acc) }
 .m .sin { overflow: visible }
 .m .stp { overflow: visible; margin: 0; padding: 0 } .m .std { min-height: 340px }
-:root:not(.m) .stc > .scr { flex: 1; margin: 0 -14px; padding: 2px 14px 90px }
-@media (max-width: 1239px) { :root:not(.m) .stg { grid-template-columns: 200px minmax(0, 1fr) min(var(--w), 300px); gap: 24px } }
-@media (max-width: 359px) { .m .stt .ch { padding: 0 6px } }
+:root:not(.m) .stc > .scr { flex: 1; margin: 0 -12px; padding: 2px var(--sp-3) 90px }
+@media (max-width: 1239px) { :root:not(.m) .stg { grid-template-columns: 200px minmax(0, 1fr) min(var(--w), 300px); gap: var(--sp-5) } }
+@media (max-width: 359px) { .m .stt .ch { padding: 0 var(--sp-1) } }
 .probe { position: absolute; width: 1px; height: 1px; left: 0; top: 0; opacity: 0; border: 0; pointer-events: none }
 /* In a wide window the three views are a quiet list, not a second row of tabs */
-:root:not(.m) .stl .sg { grid-template-columns: 1fr; gap: 2px; padding: 0; border-radius: 0; background: none } :root:not(.m) .stl .ch { justify-content: flex-start; min-height: 40px; padding: 0 14px; border-radius: var(--r-2); font-size: 15px }
+:root:not(.m) .stl .sg { grid-template-columns: 1fr; gap: 2px; padding: 0; border-radius: 0; background: none } :root:not(.m) .stl .ch { justify-content: flex-start; min-height: 40px; padding: 0 var(--sp-3); border-radius: var(--r-2); font-size: 15px }

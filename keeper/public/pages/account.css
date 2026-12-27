@@ -1,5 +1,5 @@
 @import "./app-frame.css";
 /* Evoflock account */
-.acb { margin-top: 18px } .acn { margin-top: 14px }
-.acc { margin: 14px 0 0; font-size: var(--fs-6); font-weight: 650; letter-spacing: .07em; font-variant-numeric: tabular-nums; user-select: all }
-.asr > .tx .ic { margin-left: 6px }
+.acb { margin-top: var(--sp-4) } .acn { margin-top: var(--sp-3) }
+.acc { margin: var(--sp-3) 0 0; font-size: var(--fs-6); font-weight: 650; letter-spacing: .07em; font-variant-numeric: tabular-nums; user-select: all }
+.asr > .tx .ic { margin-left: var(--sp-1) }
