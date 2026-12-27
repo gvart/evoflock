@@ -15,6 +15,7 @@ import { House } from './house.ts'
 import { Observatory } from './observatory.ts'
 import { isOlder, serveOwnPages, versionOf } from './pages.ts'
 import { SelfUpdate, type OldHouse, type UpdateStep } from './self-update.ts'
+import { Recorder } from './recorder.ts'
 import { Programs, whyNotCommand } from './programs.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
 import { canInstall, compare, Installer, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
@@ -140,11 +141,13 @@ function makeMain(): BrowserWindow {
     if (quitting) return
     e.preventDefault()
     w.hide()
+    recorder.drop()
     if (settings.now.onClose === 'sleep') house.pauseAll(true).catch((err: Error) => tell('Not everybody could be paused', err.message, null))
     changed()
   })
   w.on('closed', () => { main = null })
   w.on('blur', () => { if (choosingKey) setKey() }) // the page may be gone before it says that it has a key
+  w.webContents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) recorder.drop() })
   w.on('show', changed)
   return w
 }
@@ -598,6 +601,8 @@ const PAGE_CALLS: Record<string, (arg: unknown) => unknown> = {
   getUpdate: () => getUpdate(),
   // only shows the app's own page about it, where the person decides
   updateHouse: () => updateHouse(),
+  // what is said aloud in the chat; it goes to the page, which sends it like any file
+  record: (arg) => recorder.do(arg),
   // the house said that it erased itself: the app forgets its address and shows its first page
   // only once it is really gone, so that no page can make the app forget a house that is there
   houseErased: async () => {
@@ -624,6 +629,7 @@ function answer(calls: Record<string, (arg: unknown) => unknown>, allowed: boole
 const plainly = (calls: Record<string, (arg: unknown) => unknown>, allowed: (e: IpcMainInvokeEvent) => boolean) => async (e: IpcMainInvokeEvent, name: unknown, arg: unknown) => {
   try { return { ok: true, value: await answer(calls, allowed(e), name, arg) } } catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) } }
 }
+const recorder = new Recorder(join(ROOT, 'ui', 'record.html'))
 ipcMain.handle('desk', plainly(CALLS, fromOwnPage))
 ipcMain.handle('evoflock-app', plainly(PAGE_CALLS, fromPage))
 
