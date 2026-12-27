@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.0](https://github.com/gvart/evoflock/compare/v0.11.0...v0.12.0) (2026-12-27)
+
+
+### New
+
+* each environment shows its version and can be upgraded when you ask ([#166](https://github.com/gvart/evoflock/issues/166)) ([12a9178](https://github.com/gvart/evoflock/commit/12a9178fea569240012871f1141ce1fe1116524d))
+* Evoflock as a ready container image, and fewer files on a release ([#163](https://github.com/gvart/evoflock/issues/163)) ([5563170](https://github.com/gvart/evoflock/commit/5563170fcc3ac9080628dd2fc4ccda4da4d8f3cb))
+* the app brings its own pages, and the first setup can't be left early ([#165](https://github.com/gvart/evoflock/issues/165)) ([3f3bf33](https://github.com/gvart/evoflock/commit/3f3bf33dbdd11170d622c37ee244cdb400a0c6ab))
+
 ## [0.11.0](https://github.com/gvart/evoflock/compare/v0.10.0...v0.11.0) (2026-12-26)
 
 
