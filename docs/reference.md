@@ -29,6 +29,8 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 - [What waits for your yes](#what-waits-for-your-yes)
 - [Without the internet, or without programs](#without-the-internet-or-without-programs)
 - [Roles, the Housekeeper and commands](#roles-the-housekeeper-and-commands)
+- [An agent asks for a permission](#an-agent-asks-for-a-permission)
+- [The first agent and the computer it lives on](#the-first-agent-and-the-computer-it-lives-on)
 - [Jobs for one creature](#jobs-for-one-creature)
 - [Projects with a team](#projects-with-a-team)
 - [A backup, and moving house](#a-backup-and-moving-house)
@@ -562,7 +564,7 @@ under Work, and "Ready" there, until you press "Good, thanks".
 
 | `answer` | Send | What it is |
 |---|---|---|
-| `yes` | `{yes, why}` | `call`: a call over a connection, with all of it in `call`. `role`: an act of a role, or something Access lets it do after a yes; where it asks to bring someone onto a whiteboard, `bring` says whom and where (`{who, board, name}`), and `{yes: false, part: true}` is a no to this one question alone. `project`: a `plan` or a `result`; a no needs `why` (`needsWhy`). `training`: whether the real one keeps what its copy learned; without `why`. `body`: a change of its body, also without. `whiteboard`: a section said to be `ready`; a no needs `why`, which is what should change |
+| `yes` | `{yes, why}`; for one with `permit` also `for`: `day` or `always` | `call`: a call over a connection, with all of it in `call`. `role`: an act of a role, or something Access lets it do after a yes; where it asks to bring someone onto a whiteboard, `bring` says whom and where (`{who, board, name}`), and `{yes: false, part: true}` is a no to this one question alone. `project`: a `plan` or a `result`; a no needs `why` (`needsWhy`). `training`: whether the real one keeps what its copy learned; without `why`. `body`: a change of its body, also without. `whiteboard`: a section said to be `ready`; a no needs `why`, which is what should change |
 | `words` | `{text}` | a `question` about a job or a step, with `options` to choose from; a job it can't do (`cannot`), a step it is stuck with (`stuck`); a question on a whiteboard |
 | `done` | `{done: true, text}` | a step of a project that you do yourself (`yours`) |
 | `look` | | there is more to choose than fits here: a job whose creature is dead (`gone`), a project without money (`money`), something that stands still (`still`) |
@@ -1151,7 +1153,37 @@ the form there, and are for its page: nothing of them is in the file.
 | `GET /api/asks/<id>/body` | all of what would be sent, as a file |
 | `POST /api/asks/<id>` `{yes, why}` | a yes does it at once and the answer says what came of it. `why` is told to the creature after a no |
 
-A question waits for 7 days. The creature goes on meanwhile, and is told what came of it when it wakes next. A yes does not wake it.
+A question waits for 7 days. The creature goes on meanwhile. It is told your answer at once, also in the middle of a wake, and a yes wakes it, so that it can go on.
+
+## An agent asks for a permission
+
+An agent that lacks a permission asks you for exactly that one, and you press yes or no where you talk to it. It has three tools for this:
+`my_permissions`, `ask_permission` and `propose_project`.
+
+- **What it can ask for:** what one agent may do for another (wake, pause, read, make new ones and so on), for the agents it names or for those it makes itself; choosing its own model; and starting a team project that it leads. Closing boards and restarting the computer cannot be asked for.
+- **"Allow" holds for a day, "Always allow" until you take it back.** Ending a life, reading thoughts or talks and giving a connection are only ever for a day.
+- **By number.** For new agents, children and copies it says how many. A yes to five is five, also where only one a day would be allowed, and one that could not be made does not count. With a model that costs money, each may use up to $2 a day.
+- **A project** starts with your yes and at most $5, unless it asked for another amount. The agent makes the plan, and nothing begins before you say yes to that too. With "Always allow" it may start three a day.
+- **Your own word counts more.** What you set to never for this agent, or for its group, cannot be asked for. When you set its square on the Access page, what you allowed before because it asked is gone.
+- **Nobody answers for itself.** An agent can only ask. The answer comes from your pages, which no agent can sign in to. The exception is an agent with administrator rights on the computer the house runs on: it can change every file there, also these.
+- **Where you find it again:** Access, the square "Other agents" or "Its own model" of that agent, "You allowed it when it asked", with "Take back".
+
+A new permission counts at once, also in the middle of a wake. Before, the tools for other agents were only there from the next wake on.
+Agents with a model of your own that runs through `pi` still get those tools at their next wake, to keep their short memory free.
+
+| | |
+|---|---|
+| `GET /api/needs` | such a question is a wait with `permit`: `{title, can, not, always}` |
+| `POST /api/needs/<id>` `{yes, why, for}` | `for` is `day` (when left out) or `always` |
+| `GET /api/access/grid` | `grants`: what single agents were allowed because they asked |
+| `DELETE /api/access/grants/<id>` | takes one back |
+
+## The first agent and the computer it lives on
+
+An agent that was set up without Docker lives on the computer itself and may manage it: the installer gives it administrator rights
+(`sudo` without a password). It is told so at each wake, and asked to look before it changes something and to ask you before it deletes, stops what you use or
+restarts the computer. It can then also change Evoflock itself. To take the rights away, switch off its internet or its programs; see the next part.
+Agents in containers have no such right.
 
 ## Without the internet, or without programs
 

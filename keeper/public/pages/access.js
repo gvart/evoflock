@@ -11,6 +11,7 @@ import { frame } from './app-frame.js'
 import { editHelper, helperButtons, helperLog, helpers } from './helpers.js'
 import { FIVE } from './roles-words.js'
 import { waiting } from './team-parts.js'
+import { when } from '../lib/time.js'
 
 const pic = (d, size = 20, cls = '') => html`<svg class=${`aci ${cls}`} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}/></svg>`
 const RING = 'M12 3a9 9 0 1 0 .01 0'
@@ -64,8 +65,8 @@ function grid(cx, d, rows, sel) {
   const square = (r, col) => {
     // whoever is a helper has its own page for this, unless something else was set here
     if (col.id === 'agents' && r.helper && (!r.cells.agents.own || valueOf(r.cells.agents) === 'no')) return html`<a class="acq s-help" key=${col.id} href=${cx.href('access', { sub: ['helpers', r.helper.id] })} aria-label=${`${r.name}, ${col.name}: Helper, ${r.helper.name}`}>${pic(PICS.manage)}<span class="acl">Helper</span></a>`
-    const cell = r.cells[col.id], v = valueOf(cell), n = cell.own && cell.items ? Object.keys(cell.items).filter((id) => d.things[col.id].some((t) => t.id === id)).length : 0, on = sel.row.key === r.key && sel.col.id === col.id, from = r.from(col.id)
-    return html`<button type="button" class=${`acq s-${kindOf2(v)}${cell.own || r.all ? '' : ' inh'}${on ? ' sel' : ''}`} key=${col.id} aria-pressed=${String(on)} title=${from ? `Follows ${from}` : ''} aria-label=${`${r.name}, ${col.name}: ${wordOf(v, d)}${n ? `, ${n} set apart` : ''}${from ? `, follows ${from}` : ''}`} onclick=${() => cx.set({ sel: `${r.key}:${col.id}`, q: '', all: false })}>${pic(PICS[kindOf2(v)])}<span class="acl">${wordOf(v, d)}</span>${n ? html`<span class="acx">+${n}</span>` : ''}</button>`
+    const cell = r.cells[col.id], v = valueOf(cell), n = cell.own && cell.items ? Object.keys(cell.items).filter((id) => d.things[col.id].some((t) => t.id === id)).length : 0, g = askedFor(d, r, col).length, on = sel.row.key === r.key && sel.col.id === col.id, from = r.from(col.id)
+    return html`<button type="button" class=${`acq s-${kindOf2(v)}${cell.own || r.all ? '' : ' inh'}${on ? ' sel' : ''}`} key=${col.id} aria-pressed=${String(on)} title=${from ? `Follows ${from}` : ''} aria-label=${`${r.name}, ${col.name}: ${wordOf(v, d)}${n ? `, ${n} set apart` : ''}${g ? `, ${g} more allowed when it asked` : ''}${from ? `, follows ${from}` : ''}`} onclick=${() => cx.set({ sel: `${r.key}:${col.id}`, q: '', all: false })}>${pic(PICS[kindOf2(v)])}<span class="acl">${wordOf(v, d)}</span>${n || g ? html`<span class="acx">+${n + g}</span>` : ''}</button>`
   }
   return html`<section class="acg" aria-label="Who may do what"><div class="acr ach" aria-hidden="true"><div></div>${COLS.map((c) => html`<div class="acc" key=${c.id}>${pic(PICS[c.id])}<span>${c.name}</span></div>`)}</div>
 ${shown.map((r) => html`<div class="acr" key=${r.key}><div class="acw">${r.group ? html`<span class="aca">${pic(PICS.agents)}</span>` : creature(r.c, 34)}<div><b>${r.name}</b>${r.helper || r.sub ? html`<small>${[r.helper?.name, r.sub].filter(Boolean).join(', ')}</small>` : ''}</div></div>${COLS.map((c) => square(r, c))}</div>`)}
@@ -73,11 +74,21 @@ ${fold ? html`<div class="acr one"><button type="button" class="acf" aria-expand
 ${d.policies ? html`<p class="sm acn">${d.policies === 1 ? 'One policy written as text counts' : `${d.policies} policies written as text count`} as well. Where the two differ, the stricter holds.</p>` : ''}</section>`
 }
 
+/** What this one agent was allowed because it asked, beside its square; each can be taken back. */
+const askedFor = (d, row, col) => (row.group ? [] : (d.grants ?? []).filter((g) => String(g.creature.id) === String(row.c.id) && (col.id === 'agents' ? /^(agent|work):/ : col.id === 'model' ? /^self:/ : /^$/).test(g.act)))
+const upper = (s) => s.charAt(0).toUpperCase() + s.slice(1)
+function allowed(cx, d, row, col) {
+  const l = askedFor(d, row, col)
+  if (!l.length) return ''
+  const line = (g) => `${g.until === null ? 'Until you take it back' : `Until ${when(g.until)}`}${g.times === null ? '' : `, ${g.did} of ${g.times} used${g.until === null ? ' today' : ''}`}`
+  return html`<div class="acgr"><h3 class="lab">You allowed it when it asked</h3><ul class="aco acwl">${l.map((g) => html`<li key=${g.id}><div class="acwb"><b>${upper(g.text)}</b><small>${line(g)}</small></div><button type="button" class="btn" aria-label=${`Take back: ${g.text}`} onclick=${async () => { if (await did(() => del(`/access/grants/${g.id}`), `Taken back. ${row.name} was told.`)) await cx.reload() }}>Take back</button></li>`)}</ul></div>`
+}
+
 function panel(cx, d, { row, col }) {
   const cell = row.cells[col.id], v = valueOf(cell), from = row.from(col.id), to = row.to
   const save = async (set, words) => { if (await did(() => put('/access/grid', { to, col: col.id, set }), words)) await cx.reload() }
   const why = row.all ? 'Everybody starts with this.' : cell.own ? `Set for ${row.name}${row.group ? ', and for all in it.' : ' alone.'}` : `Follows ${from}. Change it here to set ${row.name} apart.`
-  const foot = html`${!row.all && cell.own ? html`<div class="tg"><button type="button" class="btn" onclick=${() => save(null, `${row.name} follows again.`)}>${pic(PICS.back, 18)}Follow ${row.group || !row.sub ? 'Everyone' : 'the group'} again</button></div>` : ''}
+  const foot = html`${allowed(cx, d, row, col)}${!row.all && cell.own ? html`<div class="tg"><button type="button" class="btn" onclick=${() => save(null, `${row.name} follows again.`)}>${pic(PICS.back, 18)}Follow ${row.group || !row.sub ? 'Everyone' : 'the group'} again</button></div>` : ''}
 <details class="act"><summary>${pic(PICS.code, 18)}As text, for copying</summary><pre class="mn" tabindex="0" aria-label="This square as rules">${JSON.stringify(cell.rules, null, 1)}</pre></details>`
   if (col.id === 'agents') {
     const own = d.levels.find((l) => l.id === v), parts = own ? own.parts : READY[v] ?? READY.no, over = cell.over ?? 'all', groups = d.groups.filter((g) => g.id !== 'everyone')

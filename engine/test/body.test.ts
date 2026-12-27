@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectBody, describeBody } from "../src/hardware.ts";
+import { canManage, detectBody, describeBody } from "../src/hardware.ts";
 
 const files: Record<string, string> = {
   "/proc/meminfo": "MemTotal:       16318464 kB\nMemFree: 1 kB\n",
@@ -73,4 +73,13 @@ test("memory and processors are the ones it may use, when a limit is set lower t
   const c = detectBody((p) => open[p] ?? null, () => [], () => 0, {}, () => 4);
   assert.equal(c.memoryMb, 7812);
   assert.equal(c.cpus, 4);
+});
+
+test("one that lives on the computer itself and may be root there is told so; one in a container, or without the right, is not", () => {
+  if (process.platform === "linux") assert.equal(canManage(() => false, () => true, 1000), true);
+  assert.equal(canManage(() => true, () => true, 1000), false);
+  assert.equal(canManage(() => false, () => false, 1000), false);
+  const b = detectBody(() => null, () => [], () => 0);
+  assert.match(describeBody({ ...b, manages: true }), /sudo works without a password.*ask them before you delete/);
+  assert.doesNotMatch(describeBody(b), /sudo/);
 });

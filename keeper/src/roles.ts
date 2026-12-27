@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
+import type { Granted } from './access.ts'
 import type { ConnectionCommand } from './connections.ts'
 import type { Command, ModelCommand, Result } from './helper.ts'
 import { Refused } from './minds.ts'
@@ -53,7 +54,7 @@ export type RoleCommand = { do: 'role-list' } | { do: 'role-log'; before?: numbe
   | { do: 'group-add'; set: unknown } | { do: 'group-change'; id: string; set: unknown } | { do: 'group-remove'; id: string }
   /** from the person */ | { do: 'role-do'; act: unknown } | { do: 'role-undo'; id: number }
   /** from a creature, whom the board knows by its token */ | { do: 'role-mine'; by: number } | { do: 'role-act'; by: number; act: unknown }
-  | { do: 'role-choices'; by: number; target?: number } /** takes every password and key out of what is about to be read */ | { do: 'role-clean'; target: number; texts: string[] }
+  | { do: 'role-choices'; by: number; target?: number } /** which models there are for its own thinking, allowed or not */ | { do: 'role-models'; by: number } /** takes every password and key out of what is about to be read */ | { do: 'role-clean'; target: number; texts: string[] }
   /** what came of one that was `yours` */ | { do: 'role-done'; id: number; ok: boolean; error?: string }
 
 /** What this file needs of the creatures here. */
@@ -101,6 +102,8 @@ export type RoleHost = {
     madeBy(by: number, target: number): boolean
     /** whether it may choose this model for itself; without one: whether there can be any that it may */
     own(by: number, model?: string): 'allow' | 'ask' | 'deny' | null
+    /** what the person let it do for all of these because it asked for that; none: for the house */
+    granted?(by: number, tool: Tool, targets: number[]): Granted | null
   }
 }
 
@@ -110,6 +113,9 @@ const MAX_ROLES = 50, MAX_GROUPS = 100, MAX_LOG = 100, MAX_WAITING = 20
 /** How often in 24 hours a role may do this with one creature, whatever else it may; and all it may do together. */
 const OFTEN: Record<Tool, number> = { own: 6, how: Infinity, story: 4, thoughts: 4, talks: 4, remind: 10, wake: 4, pause: 10, rest: 6, stop: 4, limits: 2, room: 2, energy: 2, restart: 3, model: 2, computer: 1, join: 5, board: 3, connection: 5, save: 3, back: 2, born: 1, breed: 2, copy: 2, end: 2 }
 const MOST_ACTS = 300
+/** The most a day for each one it makes with a permission it asked for, where its model costs money. */
+const NEW_DOLLARS = 2
+const ASK = 'You can ask for it with ask_permission'
 const NO_REBOOT = 'this computer cannot be restarted from here'
 /** What a command of the person can be. */
 const BY_WORD: readonly Tool[] = ['wake', 'pause', 'rest', 'energy', 'restart', 'save', 'room']
@@ -244,6 +250,8 @@ export function makeRoles(file: string, h: RoleHost) {
    *  of the two where both speak. */
   function modeOf(r: Role, tool: Tool, target: number, pick?: string): Mode {
     if (tool === 'own') return target === r.who.creature ? ownMode(target, pick) : 'no'
+    // it asked for just this, and the person said yes: no yes each time any more
+    if (h.policy?.granted?.(r.who.creature, tool, target === NOBODY ? [] : [target])) return 'alone'
     const p = h.policy?.tool(r.who.creature, tool, target === NOBODY ? null : target) ?? null, own = r.tools[tool] ?? 'no'
     // seeing how they are cannot wait for a yes
     const said: Mode | null = p === null ? null : p === 'deny' ? 'no' : p === 'ask' && tool !== 'how' ? 'asks' : 'alone'
@@ -334,7 +342,7 @@ export function makeRoles(file: string, h: RoleHost) {
     if (a.target !== NOBODY && !covers(r, a.target)) return 'you look after nobody like that'
     // it stops everyone who lives on it
     if (a.tool === 'computer' && h.ids().some((id) => id !== r.who.creature && h.life(id) && !covers(r, id))) return 'your role does not reach that far'
-    if (modeOf(r, a.tool, a.target) === 'no') return 'your role does not let you do that'
+    if (modeOf(r, a.tool, a.target) === 'no') return `your role does not let you do that. ${ASK}`
     return null
   }
   /** The other parent of a child: looked after as well, and not the same one. */
@@ -343,7 +351,7 @@ export function makeRoles(file: string, h: RoleHost) {
     const m = Number(a.args.pick)
     if (m === a.target) return 'a child has two different parents'
     if (!covers(r, m)) return 'you look after nobody like that'
-    return modeOf(r, 'breed', m) === 'no' ? 'your role does not let you do that' : null
+    return modeOf(r, 'breed', m) === 'no' ? `your role does not let you do that. ${ASK}` : null
   }
   /** Ones that nobody can say yes to any more. */
   function sweep(): void {
@@ -466,12 +474,12 @@ export function makeRoles(file: string, h: RoleHost) {
     const day = Math.min(next.money.day, limit.day ?? was?.day ?? 0), week = limit.week ?? was?.week ?? null
     return { limit: { kind: 'money', day, week: week === null ? null : Math.max(day, Math.min(next.money.week, week)) }, dollars: 0 }
   }
-  async function limitForNew(model: string, r: Role): Promise<{ limit: Limit; dollars: number }> {
+  async function limitForNew(model: string, most: number): Promise<{ limit: Limit; dollars: number }> {
     if (model === CLAUDE) return { limit: { kind: 'usage' }, dollars: 0 }
     const m = (await modelsNow(1)).find((x) => x.id === model)
     if (!m) throw new Refused(404, 'there is no such model')
     if (!m.money) return { limit: { kind: 'time', minutesPerDay: 1440 }, dollars: 0 }
-    const day = least(m.money.day, r.most.dollars)
+    const day = least(m.money.day, most)
     return { limit: { kind: 'money', day, week: null }, dollars: day }
   }
   /** With the id and the name of what was chosen, which may have been given by either. */
@@ -544,7 +552,7 @@ export function makeRoles(file: string, h: RoleHost) {
   const least = (a: number, b: number) => { const n = Math.min(a, b); if (n <= 0) throw new Refused(409, 'that model costs money, and your role may spend none'); return n }
 
   /** Does it, and what undoes it. */
-  async function does(a: Row, r: Role | null): Promise<{ undo?: Undo; dollars?: number }> {
+  async function does(a: Row, r: Role | null, granted: boolean): Promise<{ undo?: Undo; dollars?: number }> {
     const id = a.target, args = JSON.parse(a.args) as Args
     switch (a.tool) {
       case 'pause': {
@@ -607,8 +615,9 @@ export function makeRoles(file: string, h: RoleHost) {
         return version ? { undo: { do: 'back', id: version } } : {}
       }
       case 'born': return inTurn(async () => {
-        const { limit, dollars } = args.pick === undefined ? { limit: undefined, dollars: 0 } : await limitForNew(args.pick, r!)
-        affordable(r, a, dollars)
+        const { limit, dollars } = args.pick === undefined ? { limit: undefined, dollars: 0 } : await limitForNew(args.pick, granted ? NEW_DOLLARS : r!.most.dollars)
+        // the person said how many, so what they cost together is known to them
+        if (!granted) affordable(r, a, dollars)
         const { creature, life } = await h.born({ words: args.words!, days: args.days!, ...(args.pick === undefined ? {} : { model: args.pick, limit }) })
         run('UPDATE acts SET target = ?, target_life = ? WHERE id = ?', creature, life, a.id)
         if (r) h.made?.(r.who.creature, { creature, life })
@@ -616,8 +625,8 @@ export function makeRoles(file: string, h: RoleHost) {
       })
       case 'breed': return inTurn(async () => {
         // with the model that whoever asked thinks with itself, as far as its role may spend
-        const own = r ? await limitNow(r.who.creature).then((x) => x.model?.id, () => undefined) : undefined, with_ = own !== undefined && own !== CLAUDE ? await limitForNew(own, r!) : null
-        if (with_) affordable(r, a, with_.dollars)
+        const own = r ? await limitNow(r.who.creature).then((x) => x.model?.id, () => undefined) : undefined, with_ = own !== undefined && own !== CLAUDE ? await limitForNew(own, granted ? NEW_DOLLARS : r!.most.dollars) : null
+        if (with_ && !granted) affordable(r, a, with_.dollars)
         const who = await h.breed({ a: id, b: Number(args.pick), words: args.words!, days: args.days!, ...(with_ ? { model: own!, limit: with_.limit } : {}) })
         if (r) h.made?.(r.who.creature, who)
         return { dollars: with_?.dollars ?? 0 }
@@ -646,13 +655,14 @@ export function makeRoles(file: string, h: RoleHost) {
     return get(a.id)
   }
   const failedAct = (a: Row, say: string) => { run("UPDATE acts SET state = 'failed', say = ? WHERE id = ?", say.slice(0, 500), a.id) }
-  /** Runs one whose state is `running`. */
-  async function perform(a: Row, r: Role | null): Promise<RoleAnswer> {
+  /** Runs one whose state is `running`. `used`: it was allowed by number; what comes to nothing does not count. */
+  async function perform(a: Row, r: Role | null, used?: () => void): Promise<RoleAnswer> {
     if (THEIRS.includes(a.tool)) return { act: viewOf(a), yours: true }
     try {
-      const d = await does(a, r)
+      const d = await does(a, r, used !== undefined)
       return { act: viewOf(finished(a, d.undo, d.dollars)) }
     } catch (err) {
+      used?.()
       failedAct(a, err instanceof Refused ? err.message : 'something failed; the log of the helper has the details')
       throw err
     }
@@ -682,16 +692,17 @@ export function makeRoles(file: string, h: RoleHost) {
     if (notThis) throw new Refused(403, notThis)
     const since = h.now() - DAY, args = JSON.stringify(a.args)
     const did = all<Row>("SELECT * FROM acts WHERE role = ? AND (at > ? OR answered_at > ?) AND state <> 'gone'", r.id, since, since)
+    const g = a.tool === 'own' ? null : h.policy?.granted?.(by, a.tool, [...(a.target === NOBODY ? [] : [a.target]), ...(a.tool === 'breed' ? [Number(a.args.pick)] : [])]) ?? null
     const same = did.filter((x) => x.tool === a.tool && (FOR_ALL.includes(a.tool) || x.target === a.target) && x.by_life === r.who.life)
     const waits = same.find((x) => x.state === 'waiting' && x.args === args)
     if (waits) return { act: viewOf(waits) }
     const open = READS.includes(a.tool as Read) ? same.find((x) => x.state === 'done' && readable(x) && (x.asked === 1 || modeOf(r, a.tool, a.target) === 'alone')) : undefined
     if (open) return { act: viewOf(open) }
-    if (same.some((x) => x.state === 'no' && about(JSON.parse(x.args) as Args) === about(a.args))) throw new Refused(403, 'your person said no to that. Do not ask for it again today')
-    if (same.length >= OFTEN[a.tool] || did.length >= MOST_ACTS) throw new Refused(429, 'you did that often enough today')
+    if (!g && same.some((x) => x.state === 'no' && about(JSON.parse(x.args) as Args) === about(a.args))) throw new Refused(403, 'your person said no to that. Do not ask for it again today')
+    if ((!g?.counted && same.length >= OFTEN[a.tool]) || did.length >= MOST_ACTS) throw new Refused(429, `you did that often enough today${a.tool === 'own' ? '' : `. If it is needed more often, ask with ask_permission and say how many times`}`)
     // two that look after each other could otherwise raise each other without end
-    const asks = a.tool === 'own' ? modeOf(r, 'own', by, a.args.pick) === 'asks' : modeOf(r, a.tool, a.target) === 'asks' || (a.tool === 'breed' && modeOf(r, 'breed', Number(a.args.pick)) === 'asks') || (a.target !== NOBODY && roleOf(a.target) !== undefined) || (a.tool === 'computer' && h.ids().some((id) => id !== by && roleOf(id) !== undefined))
-    if (!asks) return perform(put(r, a, 'running', false), r)
+    const asks = a.tool === 'own' ? modeOf(r, 'own', by, a.args.pick) === 'asks' : modeOf(r, a.tool, a.target) === 'asks' || (a.tool === 'breed' && modeOf(r, 'breed', Number(a.args.pick)) === 'asks') || (a.target !== NOBODY && !g?.named && roleOf(a.target) !== undefined) || (a.tool === 'computer' && h.ids().some((id) => id !== by && roleOf(id) !== undefined))
+    if (!asks) return perform(put(r, a, 'running', false), r, g?.counted ? g.use() : undefined)
     if (did.filter((x) => x.state === 'waiting').length >= MAX_WAITING) throw new Refused(429, 'too much waits for a yes from your person already')
     return { act: viewOf(put(r, a, 'waiting', true)) }
   }
@@ -803,6 +814,7 @@ export function makeRoles(file: string, h: RoleHost) {
           return { mine: { name: r.name, job: r.job, tools: { ...Object.fromEntries(TOOLS.map((t) => [t, bestOf(r, t, over)] as const).filter(([, m]) => m !== 'no')), ...(own === 'no' ? {} : { own }) }, most: r.most, over, stopped: stopped(), ...(has ? {} : { just: true as const }),
             answers: all<Row>("SELECT * FROM acts WHERE role = ? AND by_creature = ? AND by_life = ? AND (asked = 1 OR (tool = 'own' AND state = 'undone')) ORDER BY id DESC LIMIT 30", r.id, r.who.creature, r.who.life).map(viewOf) } }
         }
+        case 'role-models': return { choices: { own: await ownModels(living(c.by).creature) } }
         case 'role-act': return act(c.by as number, c.act)
         case 'role-choices': {
           const r = roleOf(c.by as number) ?? justOwn(c.by as number), t = c.target

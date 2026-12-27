@@ -1,0 +1,70 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+
+// What it may not do yet, it can ask for. It can only ask: the question is kept on the host, and a yes comes from its
+// person's own pages.
+const ASK_MS = 20_000;
+
+const DO = ["how", "story", "thoughts", "talks", "remind", "wake", "pause", "rest", "stop", "limits", "room", "energy", "restart", "model", "join", "connection", "save", "back", "born", "breed", "copy", "end", "own_model"] as const;
+
+export type RightsClient = {
+  mine(): Promise<unknown>;
+  ask(a: Record<string, unknown>): Promise<Record<string, unknown>>;
+  project(a: Record<string, unknown>): Promise<Record<string, unknown>>;
+};
+
+export function rightsFrom(url: string | undefined, token: string | undefined): RightsClient | null {
+  if (!url || !token) return null;
+  const ask = async (p: string, body?: unknown): Promise<any> => {
+    const r = await fetch(`${url}/rights${p}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(ASK_MS),
+    });
+    const v: any = await r.json().catch(() => ({}));
+    // a host from before this has no such address
+    if (!r.ok) throw new Error(r.status === 404 && v?.error === "not found" ? "this cannot be asked for here. Say it to your person" : typeof v?.error === "string" ? v.error : `no answer (${r.status})`);
+    return v;
+  };
+  return { mine: () => ask(""), ask: (a) => ask("/ask", a), project: (a) => ask("/project", a) };
+}
+
+const WAITS = "Your person was asked and only has to press a button. You are told what they say, also while you work, and you need not tell them where to press or ask again. Go on with something else until then, or rest: a yes wakes you.";
+
+export function rightsTools(server: McpServer, rights: RightsClient): void {
+  const reg = (name: string, description: string, shape: z.ZodRawShape, fn: (a: any) => Promise<string>) =>
+    server.registerTool(name, { description, inputSchema: shape }, async (a: any): Promise<CallToolResult> => {
+      try {
+        return { content: [{ type: "text", text: await fn(a) }] };
+      } catch (e) {
+        return { isError: true, content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }] };
+      }
+    });
+  reg("my_permissions", "See what you may do for other agents right now, what your person allowed you when you asked, and what became of your last questions. It can change while you work.", {}, async () => JSON.stringify(await rights.mine()));
+  reg("ask_permission", "Ask your person for one permission that you lack, when you need it for something. They see a card with your reason and press yes or no; do not send them to the settings instead. Ask for exactly what you need: do says what (as in team_do and team_read; born wakes someone new, breed makes a child of two, copy makes a copy, own_model lets you choose your own model), creature says for whom, and times says how often. To start a project with others use propose_project.",
+    {
+      do: z.enum(DO),
+      why: z.string().min(1).max(500).describe("why you need it, in a sentence or two; your person reads it on the card"),
+      creature: z.union([z.string(), z.number().int(), z.array(z.union([z.string(), z.number().int()])).max(10)]).optional().describe("for whom: a name or number, or several; \"made\" for those you make yourself; for breed the two parents. Not for born and own_model"),
+      times: z.number().int().min(1).max(10).optional().describe("how many times; for born, breed and copy: how many you want to make, or else one"),
+      what: z.string().optional().describe("for own_model: which model, or leave it out for any that your person connected"),
+    },
+    async (a) => {
+      const r = await rights.ask(a);
+      return r.state === "already" ? "You may do that already: go on." : WAITS;
+    });
+  reg("propose_project", "Propose a project that you lead and do together with others. Your person sees it on a card and presses yes or no. After a yes you make the plan with project_plan, and they look at that before anyone begins.",
+    {
+      name: z.string().min(1).max(120),
+      about: z.string().max(2000).optional().describe("what should come of it"),
+      team: z.array(z.union([z.string(), z.number().int()])).max(20).describe("names or numbers of those who work on it with you; you are in it anyway"),
+      most: z.number().positive().max(1000).optional().describe("the most it may cost in dollars; 5 when you do not say"),
+      why: z.string().min(1).max(500).describe("why, in a sentence or two; your person reads it on the card"),
+    },
+    async (a) => {
+      const r = await rights.project(a);
+      return r.state === "started" ? `Your person lets you start projects: this is project ${String(r.project)}. Make its plan now with project_plan.` : WAITS;
+    });
+}

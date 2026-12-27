@@ -24,7 +24,7 @@ import { piAdapter } from "./adapter/pi.ts";
 import { contextWindow, mindAdapter, relayEnv } from "./mind.ts";
 import { purse } from "./purse.ts";
 import type { ModelAdapter, ModelEvent } from "./adapter/types.ts";
-import { detectBody } from "./hardware.ts";
+import { canManage, detectBody } from "./hardware.ts";
 import { startFace } from "./face/server.ts";
 import { Life, WAKE_END_FILE } from "./life.ts";
 import { engineHead, healthCheck, keepGood } from "./keep.ts";
@@ -75,11 +75,11 @@ const boardEnv = process.env.BOARD_URL && process.env.BOARD_TOKEN ? { BOARD_URL:
 // the chat's rooms are on the same address; without them, or on its own, it has the plain say
 const chatEnv = () => (boardEnv.BOARD_URL && brain.state("chat") === "1" && readLife(dataDir)?.mode !== "alone" ? { CHAT_URL: boardEnv.BOARD_URL, CHAT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // so is its role, while it has one, and the choice of its own model, while it has that
-const roleEnv = () => (boardEnv.BOARD_URL && (brain.state(ROLE_KEY) === "1" || brain.state(OWN_MODEL_KEY) === "1") ? { ROLE_URL: boardEnv.BOARD_URL, ROLE_TOKEN: boardEnv.BOARD_TOKEN! } : {});
+const roleEnv = (all: boolean) => (boardEnv.BOARD_URL && (all || brain.state(ROLE_KEY) === "1" || brain.state(OWN_MODEL_KEY) === "1") ? { ROLE_URL: boardEnv.BOARD_URL, ROLE_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // a place it shares with a few others has an address of its own
 const placeEnv = (): Record<string, string> => (process.env.PLACE_URL && process.env.PLACE_TOKEN && brain.state(PLACE_KEY) ? { PLACE_URL: process.env.PLACE_URL, PLACE_TOKEN: process.env.PLACE_TOKEN } : {});
 // and its projects, while it is in one
-const projectEnv = () => (boardEnv.BOARD_URL && brain.state(PROJECTS_KEY) ? { PROJECT_URL: boardEnv.BOARD_URL, PROJECT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
+const projectEnv = (all: boolean) => (boardEnv.BOARD_URL && (all || brain.state(PROJECTS_KEY)) ? { PROJECT_URL: boardEnv.BOARD_URL, PROJECT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // and its jobs, while it has one
 const jobEnv = () => (boardEnv.BOARD_URL && brain.state(JOBS_KEY) === "1" ? { JOB_URL: boardEnv.BOARD_URL, JOB_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // and the whiteboards, unless it lives on its own
@@ -88,8 +88,12 @@ const whiteboardEnv = () => (boardEnv.BOARD_URL ? { WHITEBOARD_URL: boardEnv.BOA
 const bounds = readBounds(process.env);
 const nudgePath = path.join(engineDir, "src", "nudge.ts");
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-const mcpServers = (wakeId: number) => ({
-  self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv(), ...roleEnv(), ...placeEnv(), ...projectEnv(), ...jobEnv(), ...whiteboardEnv() } },
+// it can ask its person for what it may not do yet, unless it lives on its own
+const mayAsk = () => !!boardEnv.BOARD_URL && brain.state("chat") === "1" && readLife(dataDir)?.mode !== "alone";
+const rightsEnv = (all: boolean): Record<string, string> => (mayAsk() ? { RIGHTS_URL: boardEnv.BOARD_URL!, RIGHTS_TOKEN: boardEnv.BOARD_TOKEN!, ...(all ? { RIGHTS_ALL: "1" } : {}) } : {});
+/** `roomy`: its model has room for every tool that it could be allowed to use in the middle of a wake. */
+const mcpServers = (wakeId: number, roomy = false) => ({
+  self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv(), ...rightsEnv(roomy), ...roleEnv(roomy && mayAsk()), ...placeEnv(), ...projectEnv(roomy && mayAsk()), ...jobEnv(), ...whiteboardEnv() } },
 });
 // after each tool call: what its person wrote meanwhile, and a reminder when the wake is near its end.
 // Before a subagent: it runs beside the one who starts it
@@ -104,7 +108,7 @@ const adapter: ModelAdapter =
         bin: process.env.CLAUDE_BIN || "claude",
         // its shell never holds the board's address or token: only the tool server needs them
         env: modelEnv(process.env),
-        mcpConfig: (wakeId) => ({ mcpServers: mcpServers(wakeId) }),
+        mcpConfig: (wakeId) => ({ mcpServers: mcpServers(wakeId, true) }),
         settings: () => ({ hooks }),
         tools: claudeTools(bounds),
       }), (mind, url, token) => piAdapter({
@@ -114,14 +118,14 @@ const adapter: ModelAdapter =
         format: mind.format === "messages" ? undefined : mind.format,
         thinks: mind.thinks,
         contextWindow: () => contextWindow(mind),
-        mcpServers,
+        mcpServers: (wakeId) => mcpServers(wakeId),
         wakeEndFile: path.join(dataDir, WAKE_END_FILE),
         bounds,
         env: relayEnv(process.env),
       }), (mind, url, token) => claudeAdapter({
         bin: process.env.CLAUDE_BIN || "claude",
         env: gatewayEnv(process.env, url, token, mind, path.join(dataDir, "claude")),
-        mcpConfig: (wakeId) => ({ mcpServers: mcpServers(wakeId) }),
+        mcpConfig: (wakeId) => ({ mcpServers: mcpServers(wakeId, true) }),
         // its search is paid for apart from the model, and is not to be had here
         settings: () => ({ hooks, permissions: { deny: ["WebSearch"] } }),
         tools: claudeTools(bounds),
@@ -140,7 +144,7 @@ const face = startFace(config().facePort, {
     brain.setState("faceFallbackAt", String(at));
   },
 });
-const life = new Life({ brain, adapter, config, clock, journal, body: { ...detectBody(), faceUrl: `http://127.0.0.1:${config().facePort}` }, onState: (s) => face.update(s),
+const life = new Life({ brain, adapter, config, clock, journal, body: { ...detectBody(), ...(canManage() ? { manages: true } : {}), faceUrl: `http://127.0.0.1:${config().facePort}` }, onState: (s) => face.update(s),
   onWakeEnd: keep,
   onRestart: () => void shutdown(),
   faceOwn: () => face.servingOwn(),

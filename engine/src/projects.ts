@@ -133,7 +133,7 @@ export function workNews(e: Record<string, unknown>): string | null {
   }
 }
 
-export function projectTools(server: McpServer, brain: Brain, projects: ProjectClient, send: (files: string[]) => Promise<string[]>): void {
+export function projectTools(server: McpServer, brain: Brain, projects: ProjectClient, send: (files: string[]) => Promise<string[]>, all = false): void {
   const reg = (name: string, description: string, shape: z.ZodRawShape, fn: (a: any) => Promise<string>) =>
     server.registerTool(name, { description, inputSchema: shape }, async (a: any): Promise<CallToolResult> => {
       try {
@@ -169,7 +169,7 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
       if (a.do !== "hand_in" && a.do !== "progress" && a.files?.length) throw new Error("files go with hand_in or progress");
       return act({ ...a, ...(a.files ? { files: await send(a.files) } : {}) });
     });
-  if (brain.state(PROJECTS_KEY) !== "lead") return;
+  if (!all && brain.state(PROJECTS_KEY) !== "lead") return;
   const who = z.string().optional().describe("a name from the team, \"your person\", or leave it out for yourself");
   const minutes = z.number().int().min(1).max(43_200).optional().describe("about how many minutes one of you works on it, who work much faster than a person does");
   const after = z.array(z.number().int()).optional();

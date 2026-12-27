@@ -310,6 +310,9 @@ export function take(brain: Brain, now: number, v: Next, inboxEmpty: boolean): n
           if (news) put(e, "note", news, { who: e.wakes === true ? BOARD : undefined });
           break;
         }
+        case "answer":
+          if (typeof e.text === "string") put(e, "note", e.text, { who: e.wakes === true ? ANSWER : undefined });
+          break;
         // anything else came later than this engine
       }
       seen = e.n;

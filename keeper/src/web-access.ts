@@ -5,6 +5,7 @@ import { ACTIONS, decide, type Decision, type Service } from './access-rules.ts'
 import type { AccessCommand } from './access.ts'
 import type { ConnectionCommand } from './connections.ts'
 import type { ModelCommand, Result } from './helper.ts'
+import { grantText } from './permits.ts'
 import type { House } from './web-roles.ts'
 
 /** The addresses of the Access page: who may reach what. The helper keeps the policies and decides; here the boards, rooms,
@@ -35,6 +36,15 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
   async function models(): Promise<{ id: string; name: string }[]> {
     const r = await ask({ do: 'model-list' })
     return (r.models ?? []).filter((m) => !m.broken).flatMap((m) => (m.id === CLAUDE ? FAMILIES : [{ id: m.id, name: m.name }]))
+  }
+
+  const withText = <G extends { creature: number; act: string; on: string[]; times: number | null; named: string }>(g: G) => ({ ...g, creature: named(g.creature), text: grantText(g, house.people.name) })
+  /** Those whom a square about other agents is for hear of the change at once, also in the middle of a wake; it wakes nobody. */
+  async function tellChange(to: unknown): Promise<void> {
+    const t = obj(to), chat = house.chat()
+    if (!chat) return
+    const who = typeof t.creature === 'number' ? [t.creature] : (await ask({ do: 'access-grid' })).access?.grid?.groups.find((g) => g.id === t.group)?.members ?? []
+    for (const id of who) try { chat.tellAnswer(id, 'Your person changed what you may do for other agents. It holds from now on; my_permissions shows it.', false) } catch (err) { console.error('web: telling a change', err) }
   }
 
   /** What the rules come to for one agent, with every thing it is on, in or was given. */
@@ -78,7 +88,7 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
       if (!r.ok || !r.access?.grid) { failed(res, r); return true }
       const g = r.access.grid
       json(res, 200, {
-        rows: g.rows.map((x) => ('creature' in x.to ? { ...x, creature: named(x.to.creature) } : x)), groups: g.groups.map((x) => ({ id: x.id, name: x.name, members: x.members.map(named) })), policies: g.policies, levels: g.levels, wb: g.wb,
+        rows: g.rows.map((x) => ('creature' in x.to ? { ...x, creature: named(x.to.creature) } : x)), groups: g.groups.map((x) => ({ id: x.id, name: x.name, members: x.members.map(named) })), policies: g.policies, levels: g.levels, wb: g.wb, grants: g.grants.map(withText),
         things: { boards: boards().map(({ id, name }) => ({ id: String(id), name })), talk: rooms().map(({ id, name }) => ({ id: String(id), name })), whiteboards: (house.whiteboards?.() ?? []).map(({ id, name, on, maker, own }) => ({ id: String(id), name, on, maker: maker ?? null, own: own === true })), connections: (await connections()).map(({ id, name }) => ({ id, name })), model: await models() },
       })
       return true
@@ -86,10 +96,12 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
     const agent = /^\/api\/access\/agents\/(\d{1,9})$/.exec(path)?.[1]
     if (method === 'GET' && agent) { await one(res, Number(agent)); return true }
     const id = /^\/api\/access\/policies\/(p[0-9a-f]{8})$/.exec(path)?.[1]
+    const grant = /^\/api\/access\/grants\/(ag[0-9a-f]{12})$/.exec(path)?.[1]
     const level = /^\/api\/access\/levels\/(l[0-9a-f]{8})$/.exec(path)?.[1]
     const commandOf = (b: Record<string, unknown>): AccessCommand | null =>
       path === '/api/access/levels' ? (method === 'POST' ? { do: 'access-level-set', set: b } : null)
         : level ? (method === 'PATCH' ? { do: 'access-level-set', id: level, set: b } : method === 'DELETE' ? { do: 'access-level-remove', id: level } : null)
+        : grant ? (method === 'DELETE' ? { do: 'access-right-drop', id: grant } : null)
         : path === '/api/access/policies' ? (method === 'POST' ? { do: 'access-policy-add', set: b } : null)
         : id ? (method === 'PATCH' ? { do: 'access-policy-change', id, set: b } : method === 'DELETE' ? { do: 'access-policy-remove', id } : null)
           : path === '/api/access/grid' && method === 'PUT' ? { do: 'access-grid-set', to: b.to, col: b.col, set: b.set === undefined ? null : b.set }
@@ -101,6 +113,9 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
     if (method !== 'DELETE') try { b = obj(await readBody(req)) } catch (err) { json(res, 400, { ok: false, error: (err as Error).message }); return true }
     const c = commandOf(b)!, r = await ask(c)
     if (c.do !== 'access-check') log({ do: c.do, ok: r.ok, ...('id' in c ? { id: c.id } : r.access?.id ? { id: r.access.id } : {}), ...(c.do === 'access-give' ? { give: c.give === true, to: c.to } : {}), ...(c.do === 'access-grid-set' ? { to: c.to, col: c.col } : {}), ...(r.error ? { error: r.error } : {}) })
+    if (r.ok && c.do === 'access-grid-set' && c.col === 'agents') await tellChange(c.to)
+    const gone = r.access?.grant
+    if (r.ok && gone) try { house.chat()?.tellAnswer(gone.creature, `Your person took back that you may ${grantText(gone, house.people.name)}. Stop doing it.`, false) } catch (err) { console.error('web: telling what was taken back', err) }
     if (!r.ok) failed(res, r)
     else json(res, 200, { ok: true, ...(r.access?.id ? { id: r.access.id } : {}), ...(r.access?.decision ? { decision: r.access.decision } : {}) })
     return true

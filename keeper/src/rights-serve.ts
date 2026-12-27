@@ -1,0 +1,100 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { AccessAnswer, AccessAsk, AccessCommand } from './access.ts'
+import { No, type Chat, type People } from './chat.ts'
+import type { Result } from './helper.ts'
+import type { AnyCommand } from './helper-client.ts'
+import { grantText, wantsTo } from './permits.ts'
+import type { Projects } from './projects.ts'
+import { readSmall } from './role-serve.ts'
+import type { MyRole } from './roles.ts'
+
+/** How an agent asks for a permission it does not have: under /rights on the board's address, with the same token. It can only
+ *  ask. The helper keeps the question, and a yes comes from the person's pages, which no agent has a token for. */
+export type RightsServe = { people: People; chat: Chat; projects: Projects; ask(c: AnyCommand): Promise<Result> }
+
+/** What it can ask for, by the words it uses for them; `go` is part of pause. */
+const HOUSE = ['born']
+const MAX_WHO = 10
+/** The most a project may cost when it does not say. */
+const MOST = 5
+const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
+
+export function rightsForCreature(o: RightsServe) {
+  const nameOf = (id: number) => o.people.name(id) ?? `number ${id}`
+  const said = (r: Result): Result => { if (!r.ok) throw new No(r.status && r.status < 500 ? r.error ?? 'that was refused' : 'that cannot be done right now', r.status ?? 503); return r }
+  const access = async (c: AccessCommand): Promise<AccessAnswer> => said(await o.ask(c)).access!
+  const roleOf = async (id: number): Promise<MyRole | null> => said(await o.ask({ do: 'role-mine', by: id })).role?.mine ?? null
+  /** One it knows, by name or number: of any other it is told the same as of one that is not there. */
+  function whom(known: number[], v: unknown): number {
+    const n = typeof v === 'number' || (typeof v === 'string' && /^\d{1,9}$/.test(v.trim())) ? Number(v) : null
+    if (n !== null && known.includes(n)) return n
+    const name = typeof v === 'string' ? v.trim().toLowerCase() : '', found = known.filter((id) => nameOf(id).toLowerCase() === name)
+    if (found.length > 1) throw new No(`more than one has that name: say the number, ${found.join(' or ')}`, 409)
+    if (!found.length) throw new No('you know nobody like that. If it is only a file so far, nobody lives there yet: ask to wake someone new, with do born', 403)
+    return found[0]!
+  }
+  /** What became of a question, for whoever asked. */
+  const told = (a: AccessAsk) => ({ what: wantsTo(a, nameOf), state: a.state === 'done' ? 'yes' : a.state === 'gone' ? 'over' : a.state, say: a.say, askedAt: new Date(a.at).toISOString() })
+  const asked = (a: AccessAnswer) => (a.already ? { state: 'already' } : told(a.ask!))
+
+  return async function route(id: number, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    const path = new URL(req.url ?? '/', 'http://board').pathname
+    if (path !== '/rights' && !path.startsWith('/rights/')) return false
+    try {
+      const me = o.chat.me(id), what = `${req.method} ${path}`
+      if (!me) throw new No('not found', 404)
+      const role = await roleOf(id), over = role?.over ?? [], known = [...new Set([...over, ...o.chat.knownBy(id)])].filter((x) => x !== id && o.people.life(x))
+      if (what === 'GET /rights') {
+        const { grants, asks } = (await access({ do: 'access-right-mine', creature: id })).mine!
+        send(res, 200, {
+          others: { over: over.map((x) => ({ id: x, name: nameOf(x) })), may: role?.tools ?? {}, ...(role?.stopped ? { stopped: true } : {}) },
+          allowed: grants.map((g) => ({ what: grantText(g, nameOf), until: g.until === null ? 'your person takes it back' : new Date(g.until).toISOString(), ...(g.times === null ? {} : { used: g.did, of: g.times, ...(g.until === null ? { each: 'day' } : {}) }) })),
+          asked: asks.map(told),
+        })
+      } else if (what === 'POST /rights/ask') {
+        const b = await readSmall(req), it = String(b.do)
+        let act: string, on: string[], named = ''
+        if (it === 'own_model') {
+          act = 'self:model'; on = ['model:*']
+          if (b.what !== undefined) {
+            const m = await modelBy(id, b.what)
+            on = [`model:${m.id}`]; named = m.name
+          }
+        } else {
+          act = `agent:${it === 'go' ? 'pause' : it}`
+          const who = b.creature === undefined || b.creature === null ? [] : Array.isArray(b.creature) ? b.creature : [b.creature]
+          if (HOUSE.includes(it)) on = ['agent:*']
+          else {
+            if (!who.length || who.length > MAX_WHO) throw new No(`say for whom, by name or number, up to ${MAX_WHO}; or "made" for those you make yourself`)
+            const ids = who.filter((w) => w !== 'made').map((w) => whom(known, w))
+            on = [...new Set(ids.map((x) => `agent:${x}`)), ...(who.includes('made') ? [`maker:${id}`] : [])]
+            if (it === 'breed' && (ids.length !== 2 || on.length !== 2)) throw new No('for a child say its two parents')
+            if (it === 'end' && (ids.length !== 1 || on.length !== 1)) throw new No('ask for one life at a time')
+          }
+        }
+        send(res, 200, asked(await access({ do: 'access-right-ask', creature: id, act, on, named, why: b.why, ...(b.times === undefined || act === 'self:model' ? {} : { times: b.times }) })))
+      } else if (what === 'POST /rights/project') {
+        const b = await readSmall(req, 16 * 1024)
+        const team = (Array.isArray(b.team) ? b.team : []).map((w) => whom(known, w)), most = b.most === undefined ? MOST : b.most
+        // looked at before anybody is asked: a question whose yes could do nothing helps no one
+        o.projects.mayLead(id, { name: b.name, about: b.about, team, most })
+        const a = await access({ do: 'access-right-ask', creature: id, act: 'work:start', on: ['work:team'], named: '', why: b.why, project: { name: b.name, about: b.about ?? '', team, most } })
+        if (!a.already) return send(res, 200, asked(a)), true
+        await access({ do: 'access-right-use', creature: id, act: 'work:start', thing: 'work:team' })
+        const p = o.projects.create({ name: b.name, about: b.about ?? '', team, lead: id, most, namesOk: true })
+        send(res, 200, { state: 'started', project: p.id })
+      } else throw new No('not found', 404)
+    } catch (err) {
+      if (!(err instanceof No)) console.error('rights:', err)
+      send(res, err instanceof No ? err.status : 500, { error: err instanceof No ? err.message : 'that failed' })
+    }
+    return true
+  }
+
+  async function modelBy(by: number, v: unknown): Promise<{ id: string; name: string }> {
+    const all = said(await o.ask({ do: 'role-models', by })).role?.choices?.own ?? [], word = String(v).trim().toLowerCase()
+    const m = all.find((x) => x.id === word) ?? all.find((x) => x.name.toLowerCase() === word)
+    if (!m) throw new No(`there is no such model. There ${all.length === 1 ? 'is' : 'are'}: ${all.map((x) => x.name).join(', ') || 'none'}`, 404)
+    return m
+  }
+}

@@ -462,6 +462,14 @@ export class Projects {
     })
     return v.start === true && steps.length ? this.start(id) : this.get(id)
   }
+  /** Says no to a project that this one could not lead, before its person is asked for it. */
+  mayLead(lead: number, v: { name: unknown; about: unknown; team: number[]; most: unknown }): void {
+    line(v.name, 'the name of a project', MAX_NAME)
+    text(v.about, 'what it is about', MAX_ABOUT)
+    if (this.mostOf(v.most) === null) throw new No('say what it may cost at most')
+    this.living([...v.team, lead])
+    if (this.all("SELECT id FROM projects WHERE state NOT IN ('done', 'ended')").length >= MAX_PROJECTS) throw new No(`there can be ${MAX_PROJECTS} open projects`, 409)
+  }
   private askPlan(p: Project, why: string | null): void {
     this.setState(p, 'planning')
     this.run('UPDATE projects SET planned_at = NULL, own = 0 WHERE id = ?', p.id)
