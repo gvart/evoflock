@@ -16,7 +16,7 @@ test('a container creature runs as its own uid, limited, with its home and data,
   const s = a.join(' ')
   for (const part of [
     'run -d --name creature-4 --hostname creature-4 --init --restart=no --user 60004:60004',
-    '--cpus 2', '--memory 2g', '--pids-limit 512', '--network creature-4', '--cap-drop=ALL', '--security-opt no-new-privileges',
+    '--cpus 2', '--cpu-shares 204', '--memory 2g', '--pids-limit 512', '--network creature-4', '--cap-drop=ALL', '--security-opt no-new-privileges',
     '--security-opt mask=/sys/class/drm', `-v ${roots.creaturesDir}/4/home:/home/creature`, `-v ${roots.creaturesDir}/4/data:/var/lib/creature`,
     `--env-file ${roots.envDir}/4.env`, '-e HOME=/home/creature', '-e CREATURE_DATA=/var/lib/creature', 'localhost/creature node /home/creature/engine/src/main.ts',
   ]) assert.ok(s.includes(part), part)

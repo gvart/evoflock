@@ -1,6 +1,7 @@
 // The line above the place where you write: what becomes of your words while no answer is there.
 import { expect, test, type Page } from '@playwright/test'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { EventLog } from '../src/log.ts'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { voices } from './fixtures/voices.ts'
@@ -75,4 +76,19 @@ test('in a room it is said of each who has not read it', async ({ page }) => {
   v.say(2, room, 'I do.')
   await expect(line(page).locator('p')).toHaveCount(2)
   await expect(line(page)).not.toContainText('Moss')
+})
+
+test('words its computer is too busy to take are kept, and a short message does not cover the place where you write', async ({ page }) => {
+  await enter(page, '#/talk')
+  const room = await alone(page, 3)
+  await write(page, 'Do you hear me?')
+  const db = new DatabaseSync(join(house.keeperData, 'board', 'chat.db'))
+  const { id } = db.prepare('SELECT max(id) AS id FROM words WHERE room_id = ?').get(room) as { id: number }
+  db.prepare('UPDATE words SET at = at - 60000 WHERE id = ?').run(id); db.prepare('INSERT INTO posts (word_id) VALUES (?)').run(id)
+  await expect(line(page)).toContainText('Pip has a very busy computer. Your message is kept, and gets there by itself.')
+  db.prepare("UPDATE posts SET lost = 'over' WHERE word_id = ?").run(id); db.close()
+  await expect(line(page)).toContainText('Pip did not get this. Please write it again.')
+  await page.evaluate(() => import('/lib/ui.js' as string).then((m) => m.say('That did not work.', { bad: true })))
+  // it comes in with a small hop
+  await expect.poll(async () => { const said = (await page.getByRole('alert').filter({ hasText: 'That did not work.' }).boundingBox())!, box = (await page.locator('.body:not([inert]) .tcm').boundingBox())!; return said.y + said.height <= box.y }).toBe(true)
 })

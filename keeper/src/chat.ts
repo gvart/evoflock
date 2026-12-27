@@ -46,7 +46,7 @@ export type RoomView = {
 export type WordView = {
   id: number; room: number; kind: 'said' | 'came' | 'went' | 'named' | 'closed' | 'did'; creature: number | null; name: string | null; text: string; at: number
   editedAt: number | null; gone: boolean; answers: { id: number; name: string | null; text: string } | null; aside: boolean; about: string | null; passed: boolean
-  files: FileRef[]; faces: { face: string; who: number[] }[]; ask: { text: string; who: number[] }[] | null; pinned: boolean; readBy: number[]
+  files: FileRef[]; faces: { face: string; who: number[] }[]; ask: { text: string; who: number[] }[] | null; pinned: boolean; /** to one alone: its place has not taken it yet, or never will */ sending?: 'waits' | 'lost'; readBy: number[]
   /** in a room: between the owner and this one alone; the others there know nothing of it */ only: { creature: number; name: string | null } | null
   /** of a command that the owner typed there: what the house answered */ did: Record<string, unknown> | null
 }
@@ -80,6 +80,8 @@ CREATE TABLE IF NOT EXISTS words (id INTEGER PRIMARY KEY, room_id INTEGER NOT NU
   answers INTEGER REFERENCES words(id), aside INTEGER NOT NULL DEFAULT 0, about TEXT, passed INTEGER NOT NULL DEFAULT 0, ask TEXT, pinned_at INTEGER,
   /* the same words in a creature's own brain, for a room with it alone */ brain_id INTEGER, brain_at INTEGER, read_at INTEGER);
 CREATE INDEX IF NOT EXISTS words_room ON words(room_id, id);
+/* words for one alone that its place has not taken yet; lost: why it never will */
+CREATE TABLE IF NOT EXISTS posts (word_id INTEGER PRIMARY KEY REFERENCES words(id), lost TEXT);
 CREATE TABLE IF NOT EXISTS words_was (word_id INTEGER NOT NULL REFERENCES words(id), text TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE VIRTUAL TABLE IF NOT EXISTS words_fts USING fts5(text, content='words', content_rowid='id');
 CREATE TRIGGER IF NOT EXISTS words_ai AFTER INSERT ON words BEGIN INSERT INTO words_fts(rowid, text) VALUES (new.id, new.text); END;
@@ -498,9 +500,19 @@ export class Chat {
     const a = w.answers === null ? undefined : this.word(w.answers)
     return { text: w.text as string, n: f.n, files: this.filesIn(id), ...(w.about ? { about: w.about as string } : {}), ...(a && a.gone_at === null ? { answers: excerpt(a.text as string) } : {}) }
   }
+  /** Kept until the creature's place has taken it, also when this program or its computer starts again. */
+  post(id: number): void { this.run('INSERT OR IGNORE INTO posts (word_id) VALUES (?)', id) }
+  posted(id: number): void { this.run('DELETE FROM posts WHERE word_id = ?', id) }
+  lost(id: number, why: string): void { this.run('UPDATE posts SET lost = ? WHERE word_id = ?', why, id) }
+  /** The oldest words that this one has still to get, or null. */
+  nextPost(creature: number): number | null {
+    return (this.one("SELECT p.word_id AS id FROM posts p JOIN words w ON w.id = p.word_id JOIN rooms r ON r.id = w.room_id WHERE p.lost IS NULL AND w.gone_at IS NULL AND r.closed_at IS NULL AND r.creature = ? ORDER BY p.word_id LIMIT 1", creature) as { id: number } | undefined)?.id ?? null
+  }
+  /** Whom words are kept for. */
+  postsFor(): number[] { return this.all('SELECT DISTINCT r.creature FROM posts p JOIN words w ON w.id = p.word_id JOIN rooms r ON r.id = w.room_id WHERE p.lost IS NULL AND r.closed_at IS NULL').map((r) => r.creature as number) }
   /** It never reached the creature: as if it had not been said. */
   unsay(id: number): void {
-    this.tx(() => { for (const s of ['DELETE FROM feed WHERE word_id = ?', 'DELETE FROM word_files WHERE word_id = ?', 'DELETE FROM words WHERE id = ?']) this.run(s, id) })
+    this.tx(() => { for (const s of ['DELETE FROM posts WHERE word_id = ?', 'DELETE FROM feed WHERE word_id = ?', 'DELETE FROM word_files WHERE word_id = ?', 'DELETE FROM words WHERE id = ?']) this.run(s, id) })
   }
 
   /** The owner's own words, said better. What was there before is kept. */
@@ -670,7 +682,7 @@ export class Chat {
           const sent = b.n ? this.one("SELECT w.id FROM feed f JOIN words w ON w.id = f.word_id WHERE f.creature = ? AND f.life = ? AND f.n = ? AND f.kind = 'said' AND w.room_id = ?", creature, l.life, b.n, roomId)
             // an engine that knows no numbers: the first one with these words that it had not taken yet
             : this.one("SELECT id FROM words WHERE room_id = ? AND kind = 'said' AND creature = 0 AND brain_id IS NULL AND text = ? ORDER BY id LIMIT 1", roomId, b.text)
-          if (sent) { link(sent.id as number, b); continue }
+          if (sent) { link(sent.id as number, b); this.posted(sent.id as number); continue }
           link(this.put(room, null, { text: b.text, files: [], at: b.at }), b)
           continue
         }
@@ -688,7 +700,7 @@ export class Chat {
     const group = <K extends string | number>(rows: Row[], key: string) => { const m = new Map<K, number[]>(); for (const r of rows) m.set(r[key] as K, [...(m.get(r[key] as K) ?? []), r.creature as number]); return m }
     const a = w.answers === null ? null : this.word(w.answers)
     const stands = w.ask ? group<number>(this.all('SELECT creature, option FROM stands WHERE word_id = ? ORDER BY at', id), 'option') : null
-    const only = w.only_to as number | null
+    const only = w.only_to as number | null, post = w.creature === PERSON && room.kind === 'one' ? this.one('SELECT lost FROM posts WHERE word_id = ?', id) : undefined
     return {
       id, room: w.room_id as number, kind: w.kind as WordView['kind'], creature: w.creature === PERSON ? null : w.creature as number, name: w.name as string | null, text: gone ? '' : w.text as string, at: w.at as number,
       editedAt: w.edited_at as number | null, gone, answers: a && { id: a.id as number, name: a.name as string | null, text: a.gone_at === null ? excerpt(a.text as string) : '' }, aside: w.aside === 1, about: w.about as string | null, passed: w.passed === 1,
@@ -696,6 +708,7 @@ export class Chat {
       ask: stands && (JSON.parse(w.ask as string) as string[]).map((text, i) => ({ text, who: stands.get(i) ?? [] })), pinned: w.pinned_at !== null,
       only: only === null ? null : { creature: only, name: (this.one('SELECT name FROM members WHERE room_id = ? AND creature = ? AND life = ? AND left_at IS NOT NULL', w.room_id as number, only, w.only_life as number)?.name as string | null | undefined) ?? this.people.name(only) },
       did: w.did ? JSON.parse(w.did as string) as Record<string, unknown> : null,
+      ...(post ? { sending: post.lost === null ? 'waits' as const : 'lost' as const } : {}),
       readBy: w.kind !== 'said' ? [] : room.kind === 'one' ? (w.creature === PERSON && w.read_at !== null ? [room.creature as number] : [])
         : this.all("SELECT f.creature FROM feed f JOIN heard h ON h.creature = f.creature AND h.life = f.life WHERE f.word_id = ? AND f.kind = 'said' AND h.read_n >= f.n AND f.creature <> ? ORDER BY f.creature", id, w.creature as number).map((r) => r.creature as number),
     }

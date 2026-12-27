@@ -84,7 +84,7 @@ function run(owner: Owner, args: string[], stdin: string | number, ms = WAIT_MS)
     throw whatWentWrong(e.stderr, e.message)
   }
 }
-const noAnswer = (ms: number) => new NoAnswer(`its files did not answer within ${ms / 1000} seconds. Try again in a minute`)
+const noAnswer = (ms: number) => new NoAnswer(`its computer is very busy and did not answer within ${ms / 1000} seconds. Try again in a minute`)
 function whatWentWrong(stderr: unknown, otherwise: string): Error {
   const last = String(stderr ?? '').trim().split('\n').filter((l) => l.startsWith('Error:')).pop()
   return new Error(last ? last.replace(/^Error: /, '') : otherwise)
@@ -95,14 +95,21 @@ export const writeAs = (o: Owner, root: string, path: string, data: string | num
 /** The same from an open file, for one that takes long: everybody else is answered meanwhile. `stop` ends it, with its reason. */
 export async function writeLongAs(o: Owner, root: string, path: string, fd: number, ms: number, stop: AbortSignal): Promise<void> {
   stop.throwIfAborted()
-  const late = AbortSignal.timeout(ms), signal = AbortSignal.any([late, stop])
-  const p = spawn(process.execPath, ['-e', SCRIPT, 'write', path, root, String(0o644)], { uid: o.uid, gid: o.gid, env: { PATH }, stdio: [fd, 'ignore', 'pipe'], signal, killSignal: 'SIGKILL' })
+  await writeMeanwhile(o, root, path, fd, ms, stop)
+}
+/** A short text, the same way: a computer that is busy holds up nobody else. */
+export const writeTextLongAs = (o: Owner, root: string, path: string, text: string, ms: number): Promise<void> => writeMeanwhile(o, root, path, text, ms)
+async function writeMeanwhile(o: Owner, root: string, path: string, data: number | string, ms: number, stop?: AbortSignal): Promise<void> {
+  const late = AbortSignal.timeout(ms), signal = stop ? AbortSignal.any([late, stop]) : late
+  const p = spawn(process.execPath, ['-e', SCRIPT, 'write', path, root, String(0o644)], { uid: o.uid, gid: o.gid, env: { PATH }, stdio: [typeof data === 'number' ? data : 'pipe', 'ignore', 'pipe'], signal, killSignal: 'SIGKILL' })
+  // it may end before it has read all: what went wrong is in its own words then
+  if (typeof data === 'string') { p.stdin!.on('error', () => {}); p.stdin!.end(data) }
   let trouble = ''
   p.stderr!.on('data', (b: Buffer) => { trouble = (trouble + b.toString()).slice(-4000) })
   // when it was ended, `close` still comes: only then nothing of it writes any more
   const code = await new Promise<number | null>((resolve, reject) => { p.on('error', (err) => { if (!signal.aborted) reject(err) }); p.on('close', resolve) })
   if (code === 0) return
-  stop.throwIfAborted()
+  stop?.throwIfAborted()
   throw late.aborted ? noAnswer(ms) : whatWentWrong(trouble, 'the file could not be written')
 }
 export const removeAs = (o: Owner, root: string, path: string): void => { run(o, ['rm', path, root], '') }

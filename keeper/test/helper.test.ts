@@ -430,7 +430,7 @@ test('a creature that pauses the process writing its file holds the helper up fo
     const from = Date.now()
     // one that was over before it could be paused does not count
     while (r.ok && Date.now() - from < 20_000) r = await handle({ do: 'pause' }, env)
-    assert.deepEqual(r, { ok: false, error: 'its files did not answer within 10 seconds. Try again in a minute' })
+    assert.deepEqual(r, { ok: false, error: 'its computer is very busy and did not answer within 10 seconds. Try again in a minute' })
   } finally { done() }
   const started = Date.now()
   const fifo = join(dataDir, 'fifo')

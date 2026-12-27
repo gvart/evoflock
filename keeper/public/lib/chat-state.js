@@ -22,7 +22,9 @@ export function heldBy(c) {
 }
 /** How it is with a message it has not read yet, after its name. */
 export function waitsFor(c, m) {
+  if (m.sending === 'lost') return 'did not get this. Please write it again'
   if (c.host && house.hosts.find((h) => h.id === c.host)?.status === 'unreachable') return 'can’t be reached: its computer gives no answer'
+  if (m.sending === 'waits' && Date.now() - m.at > 5000) return 'has a very busy computer. Your message is kept, and gets there by itself'
   if (c.awake) return c.longSleep ? 'is in its long sleep and reads it right after' : `${does(c)} and gets it at its next step`
   const later = hearsAt(c)
   if (c.paused) return `is on pause and reads it ${later || 'when you let it go on'}`
@@ -47,13 +49,13 @@ function lines(room) {
   if (!m) return who.length > 3 ? [] : who.flatMap(held)
   const read = (c) => m.readBy.some((r) => same(r, c.id)), spoke = (c) => m.faces.some((f) => f.who.some((w) => same(w, c.id))) || l.some((x) => x.id > m.id && x.kind === 'said' && same(x.creature, c.id))
   const open = who.filter((c) => !spoke(c)), unread = open.filter((c) => !read(c))
-  if (room.kind === 'one') return open.map((c) => (read(c) ? { c, t: c.awake ? 'has read it and is still awake' : 'has read it and rests again' } : { c, t: waitsFor(c, m), wake: canWake(c) && !heldBy(c) }))
+  if (room.kind === 'one') return open.map((c) => (read(c) ? { c, t: c.awake ? 'has read it and is still awake' : 'has read it and rests again' } : { c, t: waitsFor(c, m), wake: canWake(c) && !heldBy(c) && !m.sending, lost: m.sending === 'lost' }))
   if (who.length > 3) return unread.length ? [{ all: `${who.length - unread.length} of ${who.length} have read it` }] : []
   return unread.map((c) => ({ c, t: waitsFor(c, m) }))
 }
-const calm = (c) => (c?.awake ? 'on' : ['signin', 'model'].includes(c?.holds?.why) || c?.reach?.why === 'stopped' ? 'need' : '')
+const calm = (c, lost) => (lost ? 'need' : c?.awake ? 'on' : ['signin', 'model'].includes(c?.holds?.why) || c?.reach?.why === 'stopped' ? 'need' : '')
 /** The line itself; '' when there is nothing to say. `wake`: with a button to wake it, where there is none elsewhere. */
 export function chatState(room, { wake = false } = {}) {
   const l = room.closed ? [] : lines(room)
-  return html`<div class="cst" key="cst" role="status">${l.map((x) => html`<p key=${x.c?.id ?? 'all'}><i class=${calm(x.c)}></i><span>${x.all ?? `${nameOf(x.c)} ${x.t}`}.${wake && x.wake ? html` <button type="button" class="tx" onclick=${() => wakeNow(x.c)}>Wake it now</button>` : ''}${['signin', 'model'].includes(x.c?.holds?.why) && !x.c.awake ? html` <a class="tx" href=${href('models')}>Models</a>` : ''}</span></p>`)}</div>`
+  return html`<div class="cst" key="cst" role="status">${l.map((x) => html`<p key=${x.c?.id ?? 'all'}><i class=${calm(x.c, x.lost)}></i><span>${x.all ?? `${nameOf(x.c)} ${x.t}`}.${wake && x.wake ? html` <button type="button" class="tx" onclick=${() => wakeNow(x.c)}>Wake it now</button>` : ''}${['signin', 'model'].includes(x.c?.holds?.why) && !x.c.awake ? html` <a class="tx" href=${href('models')}>Models</a>` : ''}</span></p>`)}</div>`
 }

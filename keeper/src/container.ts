@@ -46,7 +46,8 @@ export function runArgs(p: CreaturePaths, e: CreatureEntry, o: { image: string; 
   if (fixed && !o.fixed) throw new Error('there is no engine for a creature without commands')
   return [
     'run', '-d', '--name', p.name, '--hostname', p.name, '--init', '--restart=no', '--user', `${e.uid}:${e.uid}`,
-    '--cpus', '2', ...(o.memoryLimit ? ['--memory', '2g'] : []), ...BARE, '--network', p.network,
+    // when the processor is short, the house comes first: everything else has 1024
+    '--cpus', '2', '--cpu-shares', '204', ...(o.memoryLimit ? ['--memory', '2g'] : []), ...BARE, '--network', p.network,
     // the host's screens are not its own
     ...(o.kind === 'podman' ? ['--security-opt', 'mask=/sys/class/drm'] : []),
     '-v', `${p.home}:${HOME}`, '-v', `${p.data}:${DATA}`, '--env-file', p.envFile,
