@@ -5,18 +5,26 @@ import { Hosts, checkReply, pairRequest } from '../../src/pairing.ts'
 import { fingerprint, newCsr } from '../../src/tls.ts'
 
 /** A paired agent: answers /api/creatures, and echoes anything else; only the observatory's client cert gets in. */
-export async function agent(hosts: Hosts, name: string, o: { /** the house can't reach its address: it has to call the house itself */ away?: boolean } = {}) {
+export async function agent(hosts: Hosts, name: string, o: { /** the house can't reach its address: it has to call the house itself */ away?: boolean; /** it says which version it runs, and brings itself to a newer one when asked */ version?: string } = {}) {
   const { code } = hosts.newCode()
   const csr = newCsr('agent')
   let port = 0
   // pair with a placeholder url, then serve on a real port with the signed cert
   const reply = checkReply(code, hosts.accept(pairRequest(code, csr.csr, 'https://127.0.0.1:1', name)))
   const seen: string[] = []
+  let upgrade: { to: string; state: 'running'; at: number } | null = null
   const server = createServer({ key: csr.key, cert: reply.cert, ca: reply.ca, requestCert: true, rejectUnauthorized: true }, (req, res) => {
     const fp = fingerprint((req.socket as any).getPeerCertificate(true).raw)
     if (fp !== reply.clientFingerprint) { res.writeHead(401); return res.end() }
     seen.push(`${req.method} ${req.url}`)
     if (req.url === '/api/creatures' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ creatures: [{ id: 1, runtime: 'bare', name: 'Moss', alive: true, state: 'alive', day: 3, lifeId: 1 }, { id: 2, runtime: 'container', name: null, alive: false, state: 'empty', day: null, lifeId: null }] })) }
+    if (o.version && req.url === '/api/machine') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ model: 'Test box', room: null, warmth: null, feels: null, onSince: null, place: 'system', version: o.version, upgrades: true, upgrade })) }
+    if (o.version && req.url === '/api/upgrade' && req.method === 'POST') {
+      let b = ''
+      req.on('data', (c) => (b += c))
+      req.on('end', () => { const to = JSON.parse(b).version; const later = to.localeCompare(o.version!, 'en', { numeric: true }) > 0; if (later) upgrade = { to, state: 'running', at: 1 }; res.writeHead(later ? 200 : 409, { 'content-type': 'application/json' }); res.end(JSON.stringify(later ? { ok: true } : { ok: false, error: `It runs ${o.version} already.` })) })
+      return
+    }
     // a command the helper takes its time over
     if (req.url === '/api/c/2/slow') { setTimeout(() => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}') }, 300); return }
     // a stream the host drops halfway

@@ -6,6 +6,7 @@ import { cleanMachine, type Machine } from './machine.ts'
 import { fingerprint } from './tls.ts'
 import { readNeeds, type Needs } from './needs.ts'
 import { isPlace, type Place } from './environments.ts'
+import { cleanVersioned, type Versioned } from './upgrade.ts'
 import { Links } from './link.ts'
 
 export type HostStatus = { id: string; name: string; url: string; pairedAt: number; status: 'online' | 'unreachable' | 'unknown'; lastSeen: number | null; /** it calls the house itself, so the house need not reach its address */ linked: boolean; /** as it last said; null when it never did */ machine: Machine | null }
@@ -21,6 +22,7 @@ export class Federation {
   private readonly wants = new Map<string, Needs>()
   private readonly machines = new Map<string, Machine>()
   private readonly places = new Map<string, Place>()
+  private readonly versions = new Map<string, Versioned>()
   private readonly failed = new Set<string>()
   /** Takes what a host just said of its creatures, and gives back how many messages of each the owner has not read, by its
    *  number there: a host keeps no such marks itself. */
@@ -97,11 +99,22 @@ export class Federation {
       if (m) this.machines.set(id, m)
       const place = (said as { place?: unknown } | null)?.place
       if (isPlace(place)) this.places.set(id, place)
+      this.versions.set(id, cleanVersioned(said))
     } catch { /* it keeps what it last said */ }
   }
   needs(hostId: string): Needs | null { return this.wants.get(hostId) ?? null }
   /** What kind of place a host said it is; null when it is from before it could. */
   place(hostId: string): Place | null { return this.places.get(hostId) ?? null }
+  /** Which version a host said it runs, and whether it can upgrade itself; nulls when it is from before it could say. */
+  versioned(hostId: string): Versioned { return this.versions.get(hostId) ?? { version: null, upgrades: false, upgrade: null } }
+  /** Asks a host to bring itself to a newer version, and notes what it answers until it is asked again. */
+  async upgrade(hostId: string, version: string): Promise<{ status: number; body: Record<string, unknown> }> {
+    const r = await this.request(hostId, 'POST', '/api/upgrade', { 'content-type': 'application/json', accept: 'application/json' }, Buffer.from(JSON.stringify({ version })), 30_000)
+    let body: Record<string, unknown> = {}
+    try { body = JSON.parse((await r.body()).toString('utf8')) } catch { /* an older one answers with a page */ }
+    if (r.status === 200) await this.askMachine(hostId)
+    return { status: r.status, body }
+  }
 
   hosts(): HostStatus[] {
     return this.hostsReg.list().map((h) => {
@@ -123,6 +136,7 @@ export class Federation {
     try { await this.request(hostId, 'POST', '/api/agent/forget', { 'content-type': 'application/json' }, Buffer.from('{}'), 5000) } catch { /* it is forgotten here either way */ }
     this.links.forget(hostId)
     this.seen.delete(hostId)
+    this.versions.delete(hostId)
     this.wants.delete(hostId)
     this.machines.delete(hostId)
     this.places.delete(hostId)
