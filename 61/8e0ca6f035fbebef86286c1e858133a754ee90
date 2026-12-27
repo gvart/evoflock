@@ -1,0 +1,25 @@
+engine/src/roles.ts
+  s_4de75ecc589763::t_999a582bce83f5 186
+keeper/src/role-serve.ts
+  s_4de75ecc589763::t_0f10928dfa030c 8,23,32-37,46,53
+keeper/src/steward.ts
+  s_4de75ecc589763::t_9a3bdf4ae8ca7b 581,587,1058-1061
+keeper/test/roles-e2e.test.ts
+  s_4de75ecc589763::t_dbe7cac6d5da41 115,152-154,335-341
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "618e0ca6f035fbebef86286c1e858133a754ee90",
+  "prompts": {},
+  "sessions": {
+    "s_4de75ecc589763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6039bac0-1d33-4b7b-adae-e69f34eec1a9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
