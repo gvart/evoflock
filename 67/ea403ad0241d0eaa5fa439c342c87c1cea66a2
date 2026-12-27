@@ -1,0 +1,35 @@
+keeper/public/app.css
+  s_4b96431d52a7fa::t_540860f0643825 1281-1282
+keeper/public/app.js
+  s_4b96431d52a7fa::t_08e0221640e7c6 253
+keeper/public/index.html
+  s_4b96431d52a7fa::t_f002d5370959e1 430
+keeper/public/life.js
+  s_4b96431d52a7fa::t_2b58264d55b410 316,319
+keeper/public/settings.js
+  s_4b96431d52a7fa::t_c4bf27922aa607 89,285,295,439,478
+keeper/test/fixtures/limits-mock.ts
+  s_4b96431d52a7fa::t_75bfdc95321d87 15-16,18,25,54
+keeper/test/hosts.spec.ts
+  s_4b96431d52a7fa::t_f69d6af29ea532 143
+keeper/test/limits.spec.ts
+  s_4b96431d52a7fa::t_3528dc2a9dd694 66,68,71-72,81-82,101,130,133,135,156-169
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_072c66217573f8 620,623-626,631,633,643,653,700,704
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "67ea403ad0241d0eaa5fa439c342c87c1cea66a2",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

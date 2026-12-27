@@ -1,0 +1,28 @@
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_6a2660957af027 363-364
+keeper/test/fixtures/noise.ts
+  s_4b96431d52a7fa::t_447672a237fb74 12
+keeper/src/saidvsdid.ts
+  s_4b96431d52a7fa::t_6a2660957af027 12,42-43,58,300,335,479,499-501
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_8a2afd0e65a5a3 515-528
+  s_4b96431d52a7fa::t_447672a237fb74 493
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_8a2afd0e65a5a3 638-650
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3aada4ddfa12824562ab117ec032db0e058d6b22",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

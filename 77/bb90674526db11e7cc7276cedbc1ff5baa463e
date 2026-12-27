@@ -1,0 +1,33 @@
+.gitignore
+  s_4b96431d52a7fa::t_b38d67f2476a4a 7
+deploy/container/Observatory.Containerfile
+  s_4b96431d52a7fa::t_b38d67f2476a4a 1-20
+deploy/container/observatory.env.example
+  s_4b96431d52a7fa::t_b38d67f2476a4a 1-4
+keeper/test/install-modes.test.ts
+  s_4b96431d52a7fa::t_46446c9dea245a 68-70
+  s_4b96431d52a7fa::t_a6eae2633ef7fe 5,51-61,64-67,71-72
+  s_4b96431d52a7fa::t_cf09c4309970c7 62-63
+  s_4b96431d52a7fa::t_9cde70563f7c8c 73
+compose.yaml
+  s_4b96431d52a7fa::t_b38d67f2476a4a 1-17,19-30
+  s_4b96431d52a7fa::t_107cdf97459150 18
+deploy/container/observatory-entry.sh
+  s_4b96431d52a7fa::t_b38d67f2476a4a 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "77bb90674526db11e7cc7276cedbc1ff5baa463e",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

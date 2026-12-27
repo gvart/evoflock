@@ -1,0 +1,51 @@
+docs/superpowers/notes/pi-1.11.0.md
+  s_4b96431d52a7fa::t_bbc32dc97f93e6 76-193
+engine/test/fake-providers.test.ts
+  s_4b96431d52a7fa::t_31c2c78a7f6741 1-126
+engine/test/fixtures/fake-providers.d.mts
+  s_4b96431d52a7fa::t_0338e780a25f74 1-19
+engine/test/fixtures/fake-providers.mjs
+  s_4b96431d52a7fa::t_bd238f99b95358 1-235
+engine/test/fixtures/paid/claude-402.out.jsonl
+  s_4b96431d52a7fa::t_a56e9328e64f45 1-2
+engine/test/fixtures/paid/claude-429.out.jsonl
+  s_4b96431d52a7fa::t_df444ed0f11fd5 1-2
+engine/test/fixtures/paid/claude-after-400.jsonl
+  s_4b96431d52a7fa::t_18aa7eeaf4af5d 1-4
+engine/test/fixtures/paid/claude-sleep.jsonl
+  s_4b96431d52a7fa::t_0aa3b2266eb833 1
+engine/test/fixtures/paid/claude-wake.jsonl
+  s_4b96431d52a7fa::t_0ec0e6dd79795d 1-10
+engine/test/fixtures/paid/pi-gemini-402.out.jsonl
+  s_4b96431d52a7fa::t_50223293b45687 1-2
+engine/test/fixtures/paid/pi-gemini-503.out.jsonl
+  s_4b96431d52a7fa::t_55a480d239c9e2 1-9
+engine/test/fixtures/paid/pi-gemini-sleep.jsonl
+  s_4b96431d52a7fa::t_a88e425990b924 1
+engine/test/fixtures/paid/pi-gemini-wake.jsonl
+  s_4b96431d52a7fa::t_ac569dc028a44a 1-3
+engine/test/fixtures/paid/pi-responses-402.out.jsonl
+  s_4b96431d52a7fa::t_5f444dbe9b6fb7 1-2
+engine/test/fixtures/paid/pi-responses-503.out.jsonl
+  s_4b96431d52a7fa::t_0051894d80fbff 1-9
+engine/test/fixtures/paid/pi-responses-sleep.jsonl
+  s_4b96431d52a7fa::t_09ee546754ae5a 1
+engine/test/fixtures/paid/pi-responses-wake.jsonl
+  s_4b96431d52a7fa::t_f093e85f1f7cf1 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "537f77295472b592781969c595aff3cc2662dbc3",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

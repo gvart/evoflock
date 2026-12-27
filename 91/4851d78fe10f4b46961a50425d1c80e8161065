@@ -1,0 +1,28 @@
+keeper/test/fixtures/agents.ts
+  s_4b96431d52a7fa::t_6781fea1a9c14d 19
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_418fcdbda7fbaf 1296-1309
+  s_4b96431d52a7fa::t_430d4d684bbd62 1281
+  s_4b96431d52a7fa::t_dc5bd5e6d2a072 801-803,1310
+keeper/test/web-hosts.test.ts
+  s_4b96431d52a7fa::t_430d4d684bbd62 35
+  s_4b96431d52a7fa::t_418fcdbda7fbaf 79-82
+deploy/install.sh
+  s_4b96431d52a7fa::t_430d4d684bbd62 5,7,9,20,29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "914851d78fe10f4b46961a50425d1c80e8161065",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

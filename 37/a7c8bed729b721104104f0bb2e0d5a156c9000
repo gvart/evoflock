@@ -1,0 +1,55 @@
+keeper/test/helper.test.ts
+  s_4b96431d52a7fa::t_775a77e7310051 10,19-22,313-369
+keeper/src/main-helper.ts
+  s_4b96431d52a7fa::t_022d8751153411 20
+keeper/src/creature-fs.ts
+  s_4b96431d52a7fa::t_28dd483b278c8d 19,38,71-72
+  s_4b96431d52a7fa::t_94c7aeca6f5a2c 40
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_022d8751153411 10,17-19,38,62-67,191-201,220-222
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_dd752c7178723a 40,44,217-224,230
+  s_4b96431d52a7fa::t_f5d43fcc5f09ad 160,182,225-229
+  s_4b96431d52a7fa::t_76a32657746741 231-232
+keeper/test/fixtures/seed.ts
+  s_4b96431d52a7fa::t_c97164f9c86685 50,77-78,95,97-98,110
+  s_4b96431d52a7fa::t_295bb1045f8f1f 10
+keeper/test/accounts.test.ts
+  s_4b96431d52a7fa::t_42828e199f2dfc 1-43,47-48
+  s_4b96431d52a7fa::t_1216e07f911ee6 44-46
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_9318572edbe149 836-879
+keeper/src/accounts.ts
+  s_4b96431d52a7fa::t_ab68e497ab03f1 1-56
+keeper/src/saidvsdid.ts
+  s_4b96431d52a7fa::t_2356680779b2df 21-22,205-206,292,309
+  s_4b96431d52a7fa::t_b32b495d37efce 23-24,291
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_295bb1045f8f1f 825-866
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_2356680779b2df 13,284-286,290,631-635,736-742
+  s_4b96431d52a7fa::t_f828b88d5f9b1c 743
+keeper/public/app.js
+  s_4b96431d52a7fa::t_5b2b9de5a9a84c 621-673,688
+keeper/public/index.html
+  s_4b96431d52a7fa::t_5b2b9de5a9a84c 217-237
+keeper/public/style.css
+  s_4b96431d52a7fa::t_5b2b9de5a9a84c 314-320,322-323
+  s_4b96431d52a7fa::t_8ddf71ec9a4e91 321
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "37a7c8bed729b721104104f0bb2e0d5a156c9000",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+keeper/test/packages.test.ts
+  s_4b96431d52a7fa::t_31dbcc7bc50949 1-110
+keeper/src/packages.ts
+  s_4b96431d52a7fa::t_ec2d4e58ca0519 1-163
+keeper/src/sensors.ts
+  s_4b96431d52a7fa::t_0e6d73348809d2 1,105,107-116,319
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6b6fbba9086966297359de199cf4c8087e5060a4",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

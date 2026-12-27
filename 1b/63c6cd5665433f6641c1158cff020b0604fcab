@@ -1,0 +1,39 @@
+deploy/update-engine.sh
+  s_4b96431d52a7fa::t_0a4e28268f2f11 34-40,42-53,66,81-85,100
+keeper/test/guard.test.ts
+  s_4b96431d52a7fa::t_1b8101014b48d6 60
+keeper/src/guard.ts
+  s_4b96431d52a7fa::t_92ef133a6d41df 57
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_cb3ab18dc1515c 3,50,52-55
+  s_4b96431d52a7fa::t_92ef133a6d41df 6,44,56-57,153
+  s_4b96431d52a7fa::t_47f02500bdd4a4 41-43,45-49,51
+docs/pi-setup.md
+  s_4b96431d52a7fa::t_0591b3f31bcb93 52,61,91
+deploy/export-engine.sh
+  s_4b96431d52a7fa::t_98b224f4a96c13 37,43-49,52-53,56-58,65-67,70-77
+  s_4b96431d52a7fa::t_3fc27ce46481b5 78
+deploy/install.sh
+  s_4b96431d52a7fa::t_0591b3f31bcb93 53,58-59,96,149
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_92ef133a6d41df 5,249-256,258-268,270-272
+  s_4b96431d52a7fa::t_47f02500bdd4a4 257,269
+deploy/systemd/creature.service
+  s_4b96431d52a7fa::t_0591b3f31bcb93 3-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1b63c6cd5665433f6641c1158cff020b0604fcab",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

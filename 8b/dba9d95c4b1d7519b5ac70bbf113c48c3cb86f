@@ -1,0 +1,21 @@
+keeper/src/formats.ts
+  s_4b96431d52a7fa::t_c227cad289c6c6 13,123-134,195,211
+keeper/test/formats.test.ts
+  s_4b96431d52a7fa::t_9d16549946cd7d 96-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8bdba9d95c4b1d7519b5ac70bbf113c48c3cb86f",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

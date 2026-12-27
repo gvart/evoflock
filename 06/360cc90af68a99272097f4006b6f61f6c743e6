@@ -1,0 +1,25 @@
+engine/src/brain.ts
+  s_4b96431d52a7fa::t_5e4985ab7fba58 104-105
+engine/src/forget.ts
+  s_4b96431d52a7fa::t_5e4985ab7fba58 1-64
+engine/test/forget.test.ts
+  s_4b96431d52a7fa::t_e18b4b98b0ec4b 10,22,50
+  s_4b96431d52a7fa::t_241de85190524e 31-32,89,101
+  s_4b96431d52a7fa::t_5e4985ab7fba58 1-9,11-21,23-30,33-49,51-88,90-100,102-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "06360cc90af68a99272097f4006b6f61f6c743e6",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

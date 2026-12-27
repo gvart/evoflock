@@ -1,0 +1,39 @@
+keeper/test/steward.test.ts
+  s_4b96431d52a7fa::t_3b25e54c8ff57d 1-17,21-73,76-78
+  s_4b96431d52a7fa::t_d4c2bcddeb563a 18-20,74-75
+keeper/test/fixtures/container.ts
+  s_4b96431d52a7fa::t_5fe001ea0c904d 41-43
+  s_4b96431d52a7fa::t_8602833ff42af6 1-40,44-45
+keeper/src/main-helper.ts
+  s_4b96431d52a7fa::t_000b632c9e96db 9-14,67-89,98,112-113,130-138,140-187,204-207,209-210,212
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_d4c2bcddeb563a 1-55,57-87
+  s_4b96431d52a7fa::t_c2b07a6ae6ea38 56
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_caba7cfbf55661 33-34,108
+keeper/test/container.test.ts
+  s_4b96431d52a7fa::t_8602833ff42af6 7-8,10
+keeper/src/container.ts
+  s_4b96431d52a7fa::t_5fe001ea0c904d 47-48,137
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_e6c3edfbe93421 314-316,333,336-337
+  s_4b96431d52a7fa::t_caba7cfbf55661 23
+  s_4b96431d52a7fa::t_b3dbef05388566 334-335
+  s_4b96431d52a7fa::t_c2b07a6ae6ea38 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "54297891413162cf17bb03c71ab7098b456f7ddc",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

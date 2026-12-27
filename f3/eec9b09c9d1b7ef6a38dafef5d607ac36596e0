@@ -1,0 +1,27 @@
+keeper/src/minds.ts
+  s_4b96431d52a7fa::t_d94669bb484699 317
+keeper/src/prices.ts
+  s_4b96431d52a7fa::t_99a863fbc6ae11 6-8,44-46,49-56
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_8050e33b7d2ec5 165-166
+keeper/test/paid-minds.test.ts
+  s_4b96431d52a7fa::t_37fc1d4fea4d23 111-121,312
+keeper/test/prices.test.ts
+  s_4b96431d52a7fa::t_59dbeee5e9de14 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f3eec9b09c9d1b7ef6a38dafef5d607ac36596e0",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

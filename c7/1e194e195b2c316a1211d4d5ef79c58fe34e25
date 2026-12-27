@@ -1,0 +1,19 @@
+docs/superpowers/specs/2026-12-23-central-accounts-design.md
+  s_4b96431d52a7fa::t_867befd7711797 27-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c71e194e195b2c316a1211d4d5ef79c58fe34e25",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "unknown"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

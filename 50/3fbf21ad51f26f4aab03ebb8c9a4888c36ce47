@@ -1,0 +1,21 @@
+README.md
+  s_4b96431d52a7fa::t_a697552ecab966 30-31,168-169,182-184,193-194,197-217
+docs/pi-setup.md
+  s_4b96431d52a7fa::t_80139121bcfe27 50,142,144-146,161-162,221,241-258,260
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "503fbf21ad51f26f4aab03ebb8c9a4888c36ce47",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+deploy/push.sh
+  s_4b96431d52a7fa::t_634f02b9e15600 30-33
+  s_4b96431d52a7fa::t_b5c2385dc080b0 5
+deploy/update-engine.sh
+  s_4b96431d52a7fa::t_634f02b9e15600 90-93
+docs/pi-setup.md
+  s_4b96431d52a7fa::t_b5c2385dc080b0 180-189
+deploy/update-keeper.sh
+  s_4b96431d52a7fa::t_b9a1a4dde88256 1-21
+deploy/migrate-copy.sh
+  s_4b96431d52a7fa::t_3f96da763e89e0 20
+  s_4b96431d52a7fa::t_b9a1a4dde88256 1-19,21-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3099ea47d3bce16e03f0b9657b42992eadc663d2",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

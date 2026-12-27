@@ -1,0 +1,21 @@
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_1dc644dd5969b8 94-96,99-100,117,121-123,142,326-329
+keeper/test/minds.test.ts
+  s_4b96431d52a7fa::t_a13c716caa9dd5 470-485
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a7dcebb76cf935b9f34ba4d29e539faaa637b50a",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

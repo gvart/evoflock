@@ -1,0 +1,22 @@
+keeper/src/federation.ts
+  s_4b96431d52a7fa::t_56f40288fcdec8 30-31
+  s_4b96431d52a7fa::t_18aadcb332dc35 1-29,32-80
+keeper/test/federation.test.ts
+  s_4b96431d52a7fa::t_93d9cc4f4e67fe 1-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6dcc2e8789f73c14589dc4c87dccc0e69bbc62bb",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

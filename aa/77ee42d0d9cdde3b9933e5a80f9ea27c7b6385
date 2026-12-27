@@ -1,0 +1,23 @@
+keeper/public/accounts.js
+  s_4b96431d52a7fa::t_5ccfd1ac837e02 21,26-32,49,61,95,98-99,103-104,107-109,151,165-166,174
+keeper/public/settings.js
+  s_4b96431d52a7fa::t_3fc3bf6eb3b626 780-783
+keeper/test/accounts.spec.ts
+  s_4b96431d52a7fa::t_a18734e6054891 106,113,141,145,150,181-196,202-208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "aa77ee42d0d9cdde3b9933e5a80f9ea27c7b6385",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

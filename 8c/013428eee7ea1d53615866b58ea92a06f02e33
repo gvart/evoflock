@@ -1,0 +1,23 @@
+keeper/src/relay.ts
+  s_4b96431d52a7fa::t_2bb5fb0e2bbe50 41
+keeper/src/till.ts
+  s_4b96431d52a7fa::t_58d325942e5515 128-130,156-160,165,170,176,186,189,200-204
+keeper/test/relay-money.test.ts
+  s_4b96431d52a7fa::t_97baafba20f98e 278,300-387,866-867,869,872,874,877
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8c013428eee7ea1d53615866b58ea92a06f02e33",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

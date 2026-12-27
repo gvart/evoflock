@@ -1,0 +1,21 @@
+engine/src/adapter/pi.ts
+  s_4b96431d52a7fa::t_4a4671e628876e 32,36-37,40-42
+engine/test/pi-adapter.test.ts
+  s_4b96431d52a7fa::t_979cb9550e363f 122-125,127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "be33c9c45777997c2eeada44d4a01b338254ca00",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

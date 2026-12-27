@@ -1,0 +1,39 @@
+docs/design/observatory/new-screens.md
+  s_4b96431d52a7fa::t_b04247de927b17 1-83
+keeper/public/app.css
+  s_4b96431d52a7fa::t_96a79a63816c83 1283-1360
+keeper/public/board.js
+  s_4b96431d52a7fa::t_0d4eeb15af8e46 13-14,152,160,177-181,205,223-225,239,244
+keeper/public/claude.js
+  s_4b96431d52a7fa::t_b0ff4ba89591b2 114
+keeper/public/hosts.js
+  s_4b96431d52a7fa::t_c0eb9014c8e107 10,37-39,53-54,85
+keeper/public/index.html
+  s_4b96431d52a7fa::t_0b99aa773bb004 196,207-209,212-213,381,560-562
+keeper/public/life.js
+  s_4b96431d52a7fa::t_504b0ad4aaeb2c 331-333,335-336
+keeper/public/settings.js
+  s_4b96431d52a7fa::t_1ba4cbcfcbd32c 94-101,292,370,385,409-412,444
+keeper/public/society.js
+  s_4b96431d52a7fa::t_6b007f0abe6c2c 33,57,89-92,138
+keeper/test/design-shots.spec.ts
+  s_4b96431d52a7fa::t_3ef9a03d58609e 1-67
+keeper/test/hosts.spec.ts
+  s_4b96431d52a7fa::t_b60a8aed44c1cf 94,103,127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e824b86d1d2d6663baf1253f09d30d785042d158",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

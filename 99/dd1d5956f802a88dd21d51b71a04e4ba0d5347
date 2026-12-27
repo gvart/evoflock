@@ -1,0 +1,141 @@
+README.md
+  s_4b96431d52a7fa::t_5f70795db600cb 30-31,60,170-171,184-186,195-196,199-219,241-242
+deploy/container/Containerfile
+  s_4b96431d52a7fa::t_9d6a6839cb66e4 14,16
+deploy/container/Observatory.Containerfile
+  s_4b96431d52a7fa::t_08ba7f58ed1af7 18-19
+deploy/container/pi/package-lock.json
+  s_4b96431d52a7fa::t_5548894b9363f6 1-1534
+deploy/container/pi/package.json
+  s_4b96431d52a7fa::t_d19e2a14a80571 1-7
+deploy/install.sh
+  s_4b96431d52a7fa::t_4546c2709f814e 228
+deploy/update-engine.sh
+  s_4b96431d52a7fa::t_891bc91c979bcf 114-118
+deploy/upgrade-host.sh
+  s_4b96431d52a7fa::t_4abf77bdd3a52b 96-97,99-100,155-156
+docs/pi-setup.md
+  s_4b96431d52a7fa::t_3a55101253a461 51,143,145-147,162-163,222,242-274,276
+engine/src/adapter/pi-extension.ts
+  s_4b96431d52a7fa::t_8a3bd004ba4c99 2-3,8-20,23-28
+engine/src/brain.ts
+  s_4b96431d52a7fa::t_a079bedda99042 38-41,467-468
+engine/src/context.ts
+  s_4b96431d52a7fa::t_a9dbe6e4807c7c 3,199
+engine/src/life.ts
+  s_4b96431d52a7fa::t_23b71a7f2e69b2 5,48-49,56,72,74,247-250,254,269,484,602,703,705,707-708,710,750-761,774,822,825,832-834,841,885,929
+engine/src/purse.ts
+  s_4b96431d52a7fa::t_55f02df0c7135b 78
+engine/test/fixtures/fake-providers.d.mts
+  s_4b96431d52a7fa::t_05094671ccd78b 32
+engine/test/fixtures/fake-providers.mjs
+  s_4b96431d52a7fa::t_484f9faf4e4329 222,226,293-295
+engine/test/life-money.test.ts
+  s_4b96431d52a7fa::t_9c5ca766e1ed79 35,58,391-492,731-738
+engine/test/pi-adapter.test.ts
+  s_4b96431d52a7fa::t_afbd298c190e3c 514-539
+keeper/public/app.css
+  s_4b96431d52a7fa::t_0bbe0099ae5e0a 232-235,293,754-756,1145,1440-1441,1445,1449,1465-1466,1468-1471,1484
+keeper/public/app.js
+  s_4b96431d52a7fa::t_91a6167f8a13e6 4,8,11-12,111-113,136,164,190-196,213,238-262,266-267,284,287,341,343-350,409-411,425,430,439,454,475,514,522-532,540,551,672
+keeper/public/board.js
+  s_4b96431d52a7fa::t_418ea30254e9ee 52,413-421,427,434,436,438-441,444-447,449,452,454-456,464-474,487,490-491,513,515
+keeper/public/index.html
+  s_4b96431d52a7fa::t_6630a3cdb239ea 120
+keeper/public/models.js
+  s_4b96431d52a7fa::t_46e52a547698bf 89,178-182,184-185,187-188,190,197-198,202,205,209,284-285,299,348,359,362,378,380,391,425-428,444,452,457-458,598,630-631,682-683,687-688,734,762,766,781,790,819,822,841,852
+keeper/public/money.js
+  s_4b96431d52a7fa::t_e9fce78e6d2155 3,20-24,54,58,64-67,82,90,92-93,169,171,174-175,189-191
+keeper/public/settings.js
+  s_4b96431d52a7fa::t_dce97a12edcc1b 3,318,323,721
+keeper/public/society.js
+  s_4b96431d52a7fa::t_27f1b7281b42da 6,46,49-50,57-58,87,146
+keeper/public/story.js
+  s_4b96431d52a7fa::t_e4158978236dc3 301-302
+keeper/public/talk.js
+  s_4b96431d52a7fa::t_a3ae46c10a8498 4,21-23,25,31-32,52-53,64,106
+keeper/public/unread.js
+  s_4b96431d52a7fa::t_a536098aee4dde 1-4,24,29-31
+keeper/src/board-server.ts
+  s_4b96431d52a7fa::t_c57bed69cdf56b 6,54,75-77,92,115-119,128,130-131,136,145
+keeper/src/board.ts
+  s_4b96431d52a7fa::t_6a5189f83c45c7 1,24-27,58-65,74,98-99,117,219,236,241-242,245-248,268,280-281,285-286,289,301-305,309,337-339,341,348-350,382,392,396-401,408-417,421,458-459,462
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_6f7e5a6177401e 37,44
+keeper/src/look.ts
+  s_4b96431d52a7fa::t_1cafb7a5445e87 4,8-9,12,39,49,87-106
+keeper/src/main-web.ts
+  s_4b96431d52a7fa::t_646933e6f829ad 38
+keeper/src/minds.ts
+  s_4b96431d52a7fa::t_ea53d38e043c1d 306,405-407
+keeper/src/model-probe.ts
+  s_4b96431d52a7fa::t_41513326eb135e 34,38-39,55,62,84,156
+keeper/src/models.ts
+  s_4b96431d52a7fa::t_6d99df8aaab8ec 31-32,35,203,224
+keeper/src/prices.ts
+  s_4b96431d52a7fa::t_d993273a535a6e 8-9
+keeper/src/relay.ts
+  s_4b96431d52a7fa::t_c753222aaedf05 106-107,109,132,157,169,266-268,270-278,351-352,368
+keeper/src/saidvsdid.ts
+  s_4b96431d52a7fa::t_2ce4baec875fba 619-632,634-635,637-643,645,690-693
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_b1960cf0e556ed 11,13-14,38-39,145-149,151,164-167,194,211,218,226-234,242,244,324-335
+keeper/src/till.ts
+  s_4b96431d52a7fa::t_b154457fa72399 4,105-106
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_9a7941dbd79452 6-7,18,21,97,139,195-198,215-220,232-246,254-255,257-260,273-274,296-298,307,318,395,406,460,462-463,469-470,505,895-897,900,902-903,906,910,915,1389-1397,1529,1696-1718,1727,1733-1734,1832-1835,2023-2025
+keeper/test/board-v2.spec.ts
+  s_4b96431d52a7fa::t_c92f00acc3af7b 3-8,16,118-121,128,137-174,243-379
+keeper/test/cost.test.ts
+  s_4b96431d52a7fa::t_ecefedf4282272 9,23,25
+keeper/test/deploy-units.test.ts
+  s_4b96431d52a7fa::t_468dac35822aee 104,106,108-110,113-121,217,223-224,227-232,240
+keeper/test/fixtures/minds.ts
+  s_4b96431d52a7fa::t_2d2bf909366816 12-13,39-40,48,59-65,68
+keeper/test/install-modes.test.ts
+  s_4b96431d52a7fa::t_437f90efe2de38 5-6,39-47
+keeper/test/look-paid.test.ts
+  s_4b96431d52a7fa::t_b22f18bd405524 8,27-28,57,63,66-98
+keeper/test/model-probe.test.ts
+  s_4b96431d52a7fa::t_1497969e869f57 12,55-88,168,171-187
+keeper/test/models.spec.ts
+  s_4b96431d52a7fa::t_0dcb3db53e309f 7,1295,1336,1342,1665,1710-1928
+keeper/test/money-e2e.test.ts
+  s_4b96431d52a7fa::t_1ca679fa12d88c 1-232
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_392d4b51d607dd 985-1002
+keeper/test/own-boards.test.ts
+  s_4b96431d52a7fa::t_1ac5bbe46f85c7 8,11,85-86,126,130,132-147,231-232,259-261,276,281-282,284-290,292,294-434
+keeper/test/paid-minds.test.ts
+  s_4b96431d52a7fa::t_3bfcca3ccd2359 17,40-46,49-52,180-181,258-259,371,499,505,598,648,668-739
+keeper/test/purse-e2e.test.ts
+  s_4b96431d52a7fa::t_b3397ce51f1bd7 119-122,126-128
+keeper/test/relay-money.test.ts
+  s_4b96431d52a7fa::t_889b2e964d8581 5,177-206,802-814,840-842,845,847-848,850-853
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_39ab39924719a2 1127-1136
+keeper/test/society.spec.ts
+  s_4b96431d52a7fa::t_6bb330ebdf7727 6,170-212
+keeper/test/web-models.test.ts
+  s_4b96431d52a7fa::t_b5447c69c3e835 17,112-113,436,445-451,466,468-472,539,575-592
+keeper/test/web-projects.test.ts
+  s_4b96431d52a7fa::t_05cda4c5b09899 51-62
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_b403186d782edc 1157-1221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "99dd1d5956f802a88dd21d51b71a04e4ba0d5347",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

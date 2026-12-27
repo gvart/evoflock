@@ -1,0 +1,47 @@
+deploy/export-engine.sh
+  s_4b96431d52a7fa::t_4a3af2704eab48 1-61,63-64,66-75
+  s_4b96431d52a7fa::t_7c2a5248e5f0d5 62,65
+keeper/test/recorder.test.ts
+  s_4b96431d52a7fa::t_1da96b974d999e 167-177
+keeper/src/main-recorder.ts
+  s_4b96431d52a7fa::t_035a2a1b3cc6f4 18,51
+deploy/kiosk/creature-face.desktop.in
+  s_4b96431d52a7fa::t_95b665d712a5ef 1-5
+deploy/systemd/keeper-helper.service
+  s_4b96431d52a7fa::t_95b665d712a5ef 1-20
+deploy/install.sh
+  s_4b96431d52a7fa::t_b9ce09ac9cf644 38
+  s_4b96431d52a7fa::t_b442357426c5b6 1-16,21-37,39-87,89-93,95-118,120-127,129-155
+  s_4b96431d52a7fa::t_ba9bb2db162ad4 17-20,88,94,119,128
+deploy/update-engine.sh
+  s_4b96431d52a7fa::t_10c46cbaf94836 1-49,51-84
+  s_4b96431d52a7fa::t_82dfa23c6201c6 50
+deploy/systemd/keeper-recorder.service
+  s_4b96431d52a7fa::t_95b665d712a5ef 1-18
+docs/pi-setup.md
+  s_4b96431d52a7fa::t_e279c2415d3a76 1-91
+deploy/systemd/creature.service
+  s_4b96431d52a7fa::t_95b665d712a5ef 1-24
+keeper/src/sensors.ts
+  s_4b96431d52a7fa::t_035a2a1b3cc6f4 1,86-89,92-98
+deploy/systemd/keeper-web.service
+  s_4b96431d52a7fa::t_95b665d712a5ef 1-17
+deploy/push.sh
+  s_4b96431d52a7fa::t_4186d414491bcb 1-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "826c1744d1a39ee87b79ac6143bb4d0356b0a8a4",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

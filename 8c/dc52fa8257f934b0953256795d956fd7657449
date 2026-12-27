@@ -1,0 +1,69 @@
+docs/pi-setup.md
+  s_4b96431d52a7fa::t_e5e32a15b561dd 150
+engine/src/adapter/claude.ts
+  s_4b96431d52a7fa::t_e0d123b3f94519 55,72
+engine/src/brain.ts
+  s_4b96431d52a7fa::t_623b0caba85b28 466-474
+engine/src/config.ts
+  s_4b96431d52a7fa::t_878a76469c4785 4,72,128
+engine/src/context.ts
+  s_4b96431d52a7fa::t_f0be97187eac83 48,78-84,91,105-106
+engine/src/energy.ts
+  s_4b96431d52a7fa::t_35646aa6b340bf 5-8,14-20,69,78-79,89-91,102,107-109
+engine/src/life.ts
+  s_4b96431d52a7fa::t_a9ccd4c77f51df 18,36-38,44-50,183-205,218,243,250,264,271,276,286,296,298,302-344,410,492,522,566-568,574-577,599-608,619,750,755-756
+engine/src/main.ts
+  s_4b96431d52a7fa::t_8d53aac730a3da 16,59-60,72-77
+engine/src/nudge.ts
+  s_4b96431d52a7fa::t_2e728f940314a4 1-39
+engine/src/schedule.ts
+  s_4b96431d52a7fa::t_8ab48f7deb0421 3-5,30-33,59-70,88-89
+engine/src/selftools.ts
+  s_4b96431d52a7fa::t_d443a00f55a7f3 120,127-128
+engine/test/adapter.test.ts
+  s_4b96431d52a7fa::t_41e7715095071b 63-74
+engine/test/brain.test.ts
+  s_4b96431d52a7fa::t_07d36851287db6 417-431
+engine/test/energy.test.ts
+  s_4b96431d52a7fa::t_0af6a806d36a4a 22,64-85,181-182,211-232
+engine/test/foundations.test.ts
+  s_4b96431d52a7fa::t_94847aac8f3060 82,105
+engine/test/life.test.ts
+  s_4b96431d52a7fa::t_37b7a8f11afb09 124,144-145,147,283,285-286,373,439,478-479,490,886-891,895-902,1120-1313
+engine/test/nudge.test.ts
+  s_4b96431d52a7fa::t_4bcb6140ddb644 1-45
+engine/test/schedule.test.ts
+  s_4b96431d52a7fa::t_59888d41825bc5 11,49-52,108-136
+engine/test/selftools.test.ts
+  s_4b96431d52a7fa::t_548f64d912d9df 107
+keeper/public/index.html
+  s_4b96431d52a7fa::t_6cee72256f7616 207
+keeper/src/settings.ts
+  s_4b96431d52a7fa::t_725e3c1accc539 1,4-5,8,14-15,43-46,64-65
+keeper/test/fixtures/seed.ts
+  s_4b96431d52a7fa::t_fed715c9d99334 72
+keeper/test/helper.test.ts
+  s_4b96431d52a7fa::t_c2b1e6103b49b3 261-272,283,286,315
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_74459fea26e4e7 398,492-516,593-594,670
+keeper/test/settings.test.ts
+  s_4b96431d52a7fa::t_dca7037dec8d46 39-43,46-47,58,76,80-86
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_9a5233bbe85905 850
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8cdc52fa8257f934b0953256795d956fd7657449",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

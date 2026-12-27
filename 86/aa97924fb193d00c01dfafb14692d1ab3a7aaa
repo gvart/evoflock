@@ -1,0 +1,23 @@
+deploy/container/observatory-entry.sh
+  s_4b96431d52a7fa::t_2954cc208806b9 5-6
+deploy/container/observatory-ids.sh
+  s_4b96431d52a7fa::t_f169ac12cf1af3 2-5,9-13,15-25,27-33,35-41,43
+keeper/test/deploy-units.test.ts
+  s_4b96431d52a7fa::t_a09c1ad7d64a51 107,111-119,125-128,131-135,138,155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "86aa97924fb193d00c01dfafb14692d1ab3a7aaa",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

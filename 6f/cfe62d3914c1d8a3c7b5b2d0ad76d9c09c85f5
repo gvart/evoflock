@@ -1,0 +1,14 @@
+docs/stage-3-report.md
+  h_bdd87144da84ba 1-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6fcfe62d3914c1d8a3c7b5b2d0ad76d9c09c85f5",
+  "prompts": {},
+  "humans": {
+    "h_bdd87144da84ba": {
+      "author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

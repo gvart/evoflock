@@ -1,0 +1,35 @@
+deploy/update-engine.sh
+  s_4b96431d52a7fa::t_089225b38e3229 45
+keeper/src/brain-as.ts
+  s_4b96431d52a7fa::t_4043463da71d96 2,9-14,30,41,45-49,51-55,70-73,78-81,89,98,100,102,104,121-122
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_0a1ff5ea501589 2,7,157,432-434
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_ca14f82045aab9 3,232,242,260,265-268,271-273,283-286
+keeper/src/local-web.ts
+  s_4b96431d52a7fa::t_762b6baa404731 24
+keeper/test/brain-as.test.ts
+  s_4b96431d52a7fa::t_19ea7927a05994 3,6,8,13,50-74
+keeper/test/fixtures/brain.ts
+  s_4b96431d52a7fa::t_33660b486e9f60 13,44-51
+keeper/test/helper.test.ts
+  s_4b96431d52a7fa::t_0230bfec8db81c 555-570
+keeper/test/lifecycle.test.ts
+  s_4b96431d52a7fa::t_e4796417af6d20 12,408-432
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f4adde97bde48020fa6adc0efb8e5cad94d2938c",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

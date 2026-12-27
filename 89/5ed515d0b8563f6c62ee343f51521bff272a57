@@ -1,0 +1,39 @@
+.gitignore
+  s_4b96431d52a7fa::t_4638957bd51857 1-6
+docs/superpowers/plans/2026-12-20-stage-1-it-lives.md
+  s_a719b26fe7c1b1::t_3dba08b9ed423c 1-396
+docs/superpowers/specs/2026-12-20-aware-creature-design.md
+  s_54293ced161233::t_bff03b94c917f8 1-275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "895ed515d0b8563f6c62ee343f51521bff272a57",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    },
+    "s_54293ced161233": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d8e6acd-81ee-4964-977e-f2c0d8f77d93",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    },
+    "s_a719b26fe7c1b1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ac6bf0bc-7f89-49fa-bf99-b4c382726acf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

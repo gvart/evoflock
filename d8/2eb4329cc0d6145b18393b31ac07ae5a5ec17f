@@ -1,0 +1,48 @@
+keeper/package-lock.json
+  s_4b96431d52a7fa::t_e668485384a388 11,19-34,45-73
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_e7eee812f1f6c3 1-225
+keeper/public/app.js
+  s_4b96431d52a7fa::t_5d5eeb26bf3de4 1-262
+keeper/test/fixtures/seed.ts
+  s_4b96431d52a7fa::t_8d27d4ab8ddcc5 1-114
+keeper/public/style.css
+  s_4b96431d52a7fa::t_865d86cad08ef3 1-81
+keeper/public/index.html
+  s_4b96431d52a7fa::t_865d86cad08ef3 1-108
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_000301d7ec3be5 1-164
+keeper/test/fixtures/brain-schema.ts
+  s_4b96431d52a7fa::t_f3dc7046534c7d 1-95
+keeper/src/log.ts
+  s_4b96431d52a7fa::t_3e1d200ab05ce6 41,66,68-69
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_b4d5f2fb711ea7 1-65,68-265,276,278-398
+  s_4b96431d52a7fa::t_5f55b139bce0db 66-67
+  s_4b96431d52a7fa::t_3e1d200ab05ce6 266-275,277
+keeper/src/main-web.ts
+  s_4b96431d52a7fa::t_3e1d200ab05ce6 1-45
+keeper/playwright.config.ts
+  s_4b96431d52a7fa::t_3e1d200ab05ce6 1-9
+keeper/package.json
+  s_4b96431d52a7fa::t_3e1d200ab05ce6 11-12
+  s_4b96431d52a7fa::t_e996ad3bd2432e 6-8,15
+keeper/.gitignore
+  s_4b96431d52a7fa::t_4af574965285b0 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d82eb4329cc0d6145b18393b31ac07ae5a5ec17f",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

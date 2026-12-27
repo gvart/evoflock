@@ -1,0 +1,52 @@
+docs/design/observatory/MindDesktop.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 39
+docs/design/observatory/LifeReviewDesktop.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 1-146
+docs/design/observatory/README.md
+  s_4b96431d52a7fa::t_28201db7f4b2d2 10-11,17,27
+docs/design/observatory/canvas.json
+  s_4b96431d52a7fa::t_28201db7f4b2d2 8,78,137,151-189,207,228-235
+  s_4b96431d52a7fa::t_e26e3e13f90612 236
+docs/design/observatory/OnboardingDesktop.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 1-149
+docs/design/observatory/WakePhone.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 1-152
+docs/design/observatory/TalkDesktop.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 40
+docs/design/observatory/NowDesktop.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 45,105
+docs/design/observatory/SaidDidDesktop.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 41
+docs/design/observatory/Main.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 26,36-40,87
+docs/design/observatory/StoryDesktop.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 37
+docs/design/observatory/LivesDesktop.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 1-140
+docs/design/observatory/ScheduleDesktop.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 40
+docs/design/observatory/ControlsDesktop.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 33,45,64-79,154,156,163-165,167
+docs/design/observatory/NowPhone.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 140-142,144-146,158,172,186,196,208-211,230-235
+docs/design/observatory/PhoneStates.dc.html
+  s_4b96431d52a7fa::t_28201db7f4b2d2 17,27,37
+docs/design/observatory/HANDOFF.md
+  s_4b96431d52a7fa::t_1823ff6097ad74 1-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d011485d3833337123950f976da1e2d8b8617e38",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

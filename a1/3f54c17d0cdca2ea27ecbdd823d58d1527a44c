@@ -1,0 +1,25 @@
+engine/src/board.ts
+  s_4b96431d52a7fa::t_30dee39afeec0c 14-16,26-28,59-60,63,69,80-81,103,120-121,141-142
+engine/src/selftools.ts
+  s_4b96431d52a7fa::t_a7ed77577cbcf3 1,265,285,313-329
+engine/test/board.test.ts
+  s_4b96431d52a7fa::t_6e2b0dec34c140 37-38,49,53,177-230
+engine/test/lifecycle.test.ts
+  s_4b96431d52a7fa::t_fd5423c5b69815 172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a13f54c17d0cdca2ea27ecbdd823d58d1527a44c",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

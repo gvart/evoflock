@@ -1,0 +1,41 @@
+keeper/public/models.js
+  s_4b96431d52a7fa::t_ca8eeb2b5ba318 177-181,183-184,186-187,189,199,202,206,281-282,296,345,356,359,375,377,388,749,753,768,805,808
+keeper/public/money.js
+  s_4b96431d52a7fa::t_e5375c2750b25c 167,169,172-173
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_2e9826d8a28a9a 44
+keeper/src/look.ts
+  s_4b96431d52a7fa::t_682130f2493ad7 4,89,98,101
+keeper/src/prices.ts
+  s_4b96431d52a7fa::t_82de2c7fb4932d 8-9
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_b6a3ef1b17fc47 14,39,149,241
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_f16394ad287a02 17,20,869-871,874,876-877,880,884,889,1484
+keeper/test/fixtures/minds.ts
+  s_4b96431d52a7fa::t_9189d0df3af90e 12,39,47
+keeper/test/look-paid.test.ts
+  s_4b96431d52a7fa::t_c805d43448035d 83
+keeper/test/models.spec.ts
+  s_4b96431d52a7fa::t_250a2e920f937f 7,1664,1765-1815
+keeper/test/paid-minds.test.ts
+  s_4b96431d52a7fa::t_d57503f718bbe2 638
+keeper/test/web-models.test.ts
+  s_4b96431d52a7fa::t_3fc4f08d1affbd 17,112-113,466,468-472,539,575-592
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "cda006059d33c21587eb906a9b2342125a134f24",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

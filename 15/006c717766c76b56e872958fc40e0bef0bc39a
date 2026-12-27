@@ -1,0 +1,25 @@
+keeper/src/central-accounts.ts
+  s_4b96431d52a7fa::t_89f11980ded8ff 17-19,121-123,135,163,168,175,187,200
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_ba84cba058576b 77,81,89-97,169-173,265-267,271-272,281-282,330-331
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_bf97b91f5a71fe 10,294,296,300-302
+keeper/test/central-accounts.test.ts
+  s_4b96431d52a7fa::t_1eba30172a06ed 6,374-411
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "15006c717766c76b56e872958fc40e0bef0bc39a",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

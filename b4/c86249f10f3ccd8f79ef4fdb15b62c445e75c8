@@ -1,0 +1,19 @@
+keeper/public/style.css
+  s_fd02593e0a0fc6::t_dabca7b55081f6 6,19-21,43-49,243-244,851-994
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b4c86249f10f3ccd8f79ef4fdb15b62c445e75c8",
+  "prompts": {},
+  "sessions": {
+    "s_fd02593e0a0fc6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f28b6333-ed43-4f2c-a1f9-014a9b454a42",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+keeper/public/app.js
+  s_4b96431d52a7fa::t_d558b384b8339b 7,142,344
+keeper/public/life.js
+  s_4b96431d52a7fa::t_00813b6159dcf0 6-17,235,283,378,416,500-501,518,538,557,561,567
+keeper/public/society.js
+  s_4b96431d52a7fa::t_3f75d95ff9800c 7-18
+keeper/public/util.js
+  s_4b96431d52a7fa::t_b9801dc400a8e6 18
+keeper/test/fixtures/life-mock.ts
+  s_4b96431d52a7fa::t_8dc15832b58699 48
+keeper/test/fixtures/society-mock.ts
+  s_4b96431d52a7fa::t_e5434d5b339259 17,19-22,32,36,47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "752d2203142f4a77b59881e42d7d54b6c2f83e0e",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

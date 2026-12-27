@@ -1,0 +1,45 @@
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_b7b529e4ec1abc 13-15,25,31-35,39,68,185-187,238-239,242-252,288-292,325-328,334-340,359
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_dad952871897ca 35-36,38,94,101-102,107,161,172,177-181,244
+keeper/src/local-web.ts
+  s_4b96431d52a7fa::t_494a03b4e21acc 5,11,17
+keeper/src/look.ts
+  s_4b96431d52a7fa::t_cecd3d7b2344dd 1-56
+keeper/src/main-helper.ts
+  s_4b96431d52a7fa::t_5b3025444ee2b8 2,14-15,92,110,113,176,187,208,211-213
+keeper/src/minds.ts
+  s_4b96431d52a7fa::t_a440f885dcfee7 1-250
+keeper/src/models.ts
+  s_4b96431d52a7fa::t_7595f2defef3eb 15-16,18,24-25,46,71,91,96,108-109,141-148,157
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_b9e95173b30379 2-3,9-14,28-29,45-48,62-92,97,102-103,131-144
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_67de9f49331f56 16-19,46,79-80,757-786,853-854,1157,1190-1191,1237,1258,1351-1355,1363-1368,1617,1692-1693,1706
+keeper/test/fixtures/minds.ts
+  s_4b96431d52a7fa::t_05d3e203328d61 1-50
+keeper/test/fixtures/seed.ts
+  s_4b96431d52a7fa::t_d7ec9e3879a046 108-109
+keeper/test/minds.test.ts
+  s_4b96431d52a7fa::t_d452f6f33a7ec0 1-294
+keeper/test/models.test.ts
+  s_4b96431d52a7fa::t_3bb134d017f191 143,148
+keeper/test/web-models.test.ts
+  s_4b96431d52a7fa::t_5a2baafb4edd9f 1-184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "91d4bc09fde4a1a3023949f6df686631783d82c2",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

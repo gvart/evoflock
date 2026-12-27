@@ -1,0 +1,27 @@
+keeper/test/helper.test.ts
+  s_4b96431d52a7fa::t_c2c758f4c9ec36 274
+engine/test/schedule.test.ts
+  s_4b96431d52a7fa::t_c2c758f4c9ec36 183
+engine/src/schedule.ts
+  s_4b96431d52a7fa::t_1df27a3f9e05af 124
+keeper/src/settings.ts
+  s_4b96431d52a7fa::t_84bcc7d40ed877 125
+keeper/test/settings.test.ts
+  s_4b96431d52a7fa::t_d9a69be1a4a3c0 111-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5cfd8655ef5cea49d94c2216b951d2065ce79f78",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

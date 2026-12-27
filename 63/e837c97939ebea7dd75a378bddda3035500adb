@@ -1,0 +1,21 @@
+keeper/public/models.js
+  s_4b96431d52a7fa::t_b41f39e1bdbb78 168,183-184,366-367,428,758-762
+keeper/test/models.spec.ts
+  s_4b96431d52a7fa::t_8a51f84bb4dc17 1652-1707
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "63e837c97939ebea7dd75a378bddda3035500adb",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+keeper/src/container.ts
+  s_4b96431d52a7fa::t_700761f443b0da 158-163
+keeper/test/container.test.ts
+  s_4b96431d52a7fa::t_505bae6aee4279 107-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9d23cc81381b5d2024e8f04b3ee43af53acd1d0b",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

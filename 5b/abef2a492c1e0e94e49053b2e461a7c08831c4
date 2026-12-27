@@ -1,0 +1,23 @@
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_54f4406fccf809 39-40
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_d6c3e9e370a1af 51,159,163,165
+keeper/test/paid-minds.test.ts
+  s_4b96431d52a7fa::t_ffad341b638a33 462,502-503,531,552
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5babef2a492c1e0e94e49053b2e461a7c08831c4",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

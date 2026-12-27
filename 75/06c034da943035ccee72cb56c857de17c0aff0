@@ -1,0 +1,49 @@
+README.md
+  s_4b96431d52a7fa::t_9e6d4c42527aaf 122-124
+deploy/container/Observatory.Containerfile
+  s_4b96431d52a7fa::t_a002ddd4bbe697 1,10,20-21
+deploy/container/firewall.nft
+  s_4b96431d52a7fa::t_aa96ec21108d84 3-4,12-13
+deploy/container/observatory-entry.sh
+  s_4b96431d52a7fa::t_88cd65d3c22963 2,12-15,17-18,21
+deploy/install.sh
+  s_4b96431d52a7fa::t_5306c23185ad85 43-45,203
+deploy/systemd/keeper-relay.service
+  s_4b96431d52a7fa::t_205747fffabc1d 1-25
+deploy/update-keeper.sh
+  s_4b96431d52a7fa::t_e5e1b7951997d6 31
+deploy/upgrade-host.sh
+  s_4b96431d52a7fa::t_30104e827ba24e 40,78-84
+keeper/src/main-relay.ts
+  s_4b96431d52a7fa::t_0f7dcad2d4e9c6 1-13
+keeper/src/models.ts
+  s_4b96431d52a7fa::t_d339f20cc6677b 1-136
+keeper/src/saidvsdid.ts
+  s_4b96431d52a7fa::t_993b553a475258 69-70
+keeper/test/deploy-units.test.ts
+  s_4b96431d52a7fa::t_fb65ba2e76111b 14-38
+keeper/test/install-modes.test.ts
+  s_4b96431d52a7fa::t_a1d31dd3451bd0 16,21,25,29
+keeper/test/models.test.ts
+  s_4b96431d52a7fa::t_f17f54fff98f63 1-126
+keeper/test/relay.test.ts
+  s_4b96431d52a7fa::t_077ea7e14a0523 1-285
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_bd542acfb8e3df 593,597
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7506c034da943035ccee72cb56c857de17c0aff0",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

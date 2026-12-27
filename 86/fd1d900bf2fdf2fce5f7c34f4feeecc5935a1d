@@ -1,0 +1,40 @@
+deploy/trial-merge.sh
+  s_4b96431d52a7fa::t_3d3542145f01f8 6,20-36
+keeper/test/container.test.ts
+  s_4b96431d52a7fa::t_a2d53841aa48af 84-86
+keeper/package.json
+  s_4b96431d52a7fa::t_9857c56c0f0e30 12-13
+deploy/upgrade-host.sh
+  s_4b96431d52a7fa::t_91b51e54d23b4c 93-96,98-115
+  s_4b96431d52a7fa::t_c0a120be36e912 97
+keeper/test/docker.it.ts
+  s_4b96431d52a7fa::t_432a71e2071432 21-22
+  s_4b96431d52a7fa::t_9857c56c0f0e30 1-8,10-20,23-44,51-53,55-56,60-91,93-102
+  s_4b96431d52a7fa::t_59cf5a49a50f8a 9,45-50,92
+  s_4b96431d52a7fa::t_cd695a37484dfb 54,57-59
+deploy/container/firewall.nft
+  s_4b96431d52a7fa::t_91b51e54d23b4c 1-2,4-14,18-21
+  s_4b96431d52a7fa::t_c0a120be36e912 3,15-17
+keeper/src/container.ts
+  s_4b96431d52a7fa::t_9b9bc6696c0862 2,98-99,101-102
+deploy/update-engine.sh
+  s_4b96431d52a7fa::t_989e1559de7c0e 17-35,56-61,64,67,71,81,106-115,118-120,124-128,133-134,139-141,157,159
+deploy/systemd/creatures-firewall.service
+  s_4b96431d52a7fa::t_91b51e54d23b4c 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "86fd1d900bf2fdf2fce5f7c34f4feeecc5935a1d",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

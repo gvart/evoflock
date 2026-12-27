@@ -1,0 +1,35 @@
+keeper/public/thread.js
+  s_4b96431d52a7fa::t_62ac302805cd73 1-146
+keeper/public/timeline.js
+  s_4b96431d52a7fa::t_75f729ca6ff4d0 1-109
+keeper/public/story.js
+  s_4b96431d52a7fa::t_7fcb781334552b 1-4,6-7,9,11-16,19-32,37,39-40,42-43,45,49-58,60,62-63,65-69,71-75,80,82-115,117-126,129-132,134,137-145,148-153,155-156,160-162,164,168,171-172,174-175,185,187,191,201-239,241-243,245-251,262-263,268-269,271-277,279-283,292
+keeper/public/app.css
+  s_4b96431d52a7fa::t_0e1567600eb167 53,134-135,295-328,349-376,398-400,402-407,409-413
+keeper/public/index.html
+  s_4b96431d52a7fa::t_9774b8088bb4a9 156-175
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_037b1ed541b2b5 132
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_cc5c132491f9b9 332,336-337,364-413
+keeper/test/thread.test.ts
+  s_4b96431d52a7fa::t_b6a4b6e21cd952 1-49
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_40df962222587c 1159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1c69907800a12d0f23b8bc803c138527c49d7aec",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

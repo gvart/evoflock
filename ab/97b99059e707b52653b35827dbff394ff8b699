@@ -1,0 +1,59 @@
+docs/design/observatory/MindPhone.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-96
+docs/design/observatory/ScheduleDesktop.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-203
+docs/design/observatory/canvas.json
+  s_4b96431d52a7fa::t_902d18132dee42 1-194
+docs/design/observatory/StoryDesktop.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-152
+docs/design/observatory/StoryPhone.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-137
+docs/design/observatory/NowDesktop.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-174
+docs/design/observatory/TalkDesktop.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-108
+docs/design/observatory/TalkPhone.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-101
+docs/design/observatory/_runtime/support.js
+  s_4b96431d52a7fa::t_902d18132dee42 1-25
+docs/design/observatory/SchedulePhone.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-151
+docs/design/observatory/DesignSystem.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-177
+docs/design/observatory/NowPhone.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-234
+docs/design/observatory/ControlsDesktop.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-164
+docs/design/observatory/README.md
+  s_4b96431d52a7fa::t_902d18132dee42 1-34
+docs/design/observatory/_runtime/react-dom.js
+  s_4b96431d52a7fa::t_902d18132dee42 1-267
+docs/design/observatory/Main.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-88
+docs/design/observatory/_runtime/react.js
+  s_4b96431d52a7fa::t_902d18132dee42 1-31
+docs/design/observatory/MindDesktop.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-154
+docs/design/observatory/SaidDidDesktop.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-108
+docs/design/observatory/SaidDidPhone.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-80
+docs/design/observatory/PhoneStates.dc.html
+  s_4b96431d52a7fa::t_902d18132dee42 1-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ab97b99059e707b52653b35827dbff394ff8b699",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

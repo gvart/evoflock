@@ -1,0 +1,21 @@
+engine/test/life.test.ts
+  s_4b96431d52a7fa::t_5df83a8290dd61 1464-1491
+engine/src/life.ts
+  s_4b96431d52a7fa::t_990a1999127c1b 246,249,275-283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f8b84c22ae17f46ee555e6cf3e199e3e5147a85a",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "unknown"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}

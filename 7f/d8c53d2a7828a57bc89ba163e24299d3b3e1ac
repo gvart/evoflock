@@ -1,0 +1,25 @@
+keeper/src/formats.ts
+  s_4b96431d52a7fa::t_2ef31e29af1d9a 13,30,32-33,38,81-89,93,96-98,100-121,125,131-136,141,147-148,150-152,154-155,158-159,161-166
+keeper/src/till.ts
+  s_4b96431d52a7fa::t_8cddd6164429c3 29,153
+keeper/test/formats.test.ts
+  s_4b96431d52a7fa::t_5b305d730b27ea 48-49,54,56-86,101,105-106,113-147
+keeper/test/relay-money.test.ts
+  s_4b96431d52a7fa::t_65884a4a70f1e9 30-34,36-37,39-40,49-58,60-64,66,70-71,73,156,179,227-244,282
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7fd8c53d2a7828a57bc89ba163e24299d3b3e1ac",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

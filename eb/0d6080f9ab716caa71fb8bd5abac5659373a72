@@ -1,0 +1,69 @@
+engine/src/brain.ts
+  s_4b96431d52a7fa::t_6c6b5754740eb2 440-441,443-444
+engine/src/db.ts
+  s_4b96431d52a7fa::t_83261ee70d8fb7 166-168
+engine/src/selftools.ts
+  s_4b96431d52a7fa::t_c9c2eb6de96370 209-210,217
+engine/test/foundations.test.ts
+  s_4b96431d52a7fa::t_f280c3b0204a90 42,220
+engine/test/selftools.test.ts
+  s_4b96431d52a7fa::t_68675405cbb762 236-249
+keeper/public/saiddid.js
+  s_4b96431d52a7fa::t_63259558d96e80 38
+keeper/public/settings.js
+  s_4b96431d52a7fa::t_161aa1b8421f09 189
+keeper/public/story.js
+  s_4b96431d52a7fa::t_2a6506a2e8bbb2 4,256,259-260
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_c523f85df34a65 11,20,49-52,273
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_f711a31711512e 201-204,224,231,235-257
+keeper/src/lives.ts
+  s_4b96431d52a7fa::t_2cdfd9070779c5 9-10,12-13,42,76
+keeper/src/saidvsdid.ts
+  s_4b96431d52a7fa::t_453d47db61f538 14-25,355
+keeper/src/thread.ts
+  s_4b96431d52a7fa::t_80cc57fb0cfa89 1-110
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_47a29f3d8bb0ca 8,10,240-249,287-288,373-384,389-417,422-435,437-438,609,613,708-728,789,793,829,836,848,863-868,872-873,1076,1229
+keeper/test/fixtures/brain-schema.ts
+  s_4b96431d52a7fa::t_8cf26b516349c6 161-163
+keeper/test/fixtures/life-mock.ts
+  s_4b96431d52a7fa::t_36863420346918 64
+keeper/test/lifecycle.spec.ts
+  s_4b96431d52a7fa::t_485a086cc4851f 168
+keeper/test/lifecycle.test.ts
+  s_4b96431d52a7fa::t_07dbeaeac4e9e1 7,253-298
+keeper/test/lives.test.ts
+  s_4b96431d52a7fa::t_0e741ed78c3ba6 63
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_daf6fca63caf2b 313,338,377
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_3ba31a6d018561 8,562-587
+keeper/test/thread.test.ts
+  s_4b96431d52a7fa::t_e0ed6cb6390877 3-4,6-9,11-44,47-59
+keeper/test/ui-thread.test.ts
+  s_4b96431d52a7fa::t_6e07904dfbb062 1-49
+keeper/test/web-end.test.ts
+  s_4b96431d52a7fa::t_e786cdf2d80dd5 1-49
+keeper/test/web-titles.test.ts
+  s_4b96431d52a7fa::t_c8956c3b6ca53d 1-75
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_df46b76c0a3206 1152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "eb0d6080f9ab716caa71fb8bd5abac5659373a72",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
