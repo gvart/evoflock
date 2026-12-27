@@ -3,7 +3,7 @@
 import { href } from '../routes.js'
 import { Failed, get, post } from '../lib/api.js'
 import { house, living } from '../lib/house.js'
-import { spend, usd } from '../lib/jar.js'
+import { askable, spend, tooLittle, usd } from '../lib/jar.js'
 import { band } from '../lib/parts.js'
 import { ask, icon, isPhone, pick, say } from '../lib/ui.js'
 import { clock, date, DAY, midnight } from '../lib/time.js'
@@ -47,15 +47,15 @@ export const lamps = ({ tasks, at, onpick, label = 'The tasks' }) => html`<div c
 export const chips = ({ items, on, onpick, label }) => html`<div class="lch" role="group" aria-label=${label}>${items.map((x) => html`<button type="button" key=${x.value} aria-pressed=${String(on(x.value))} onclick=${() => onpick(x.value)}>${x.pic ?? ''}<span class="el">${x.name}</span></button>`)}</div>`
 
 // ---- which model thinks for the lab
-/** The models that can be asked: each with a key of its own, or on this computer. A Claude plan is not one of them. */
-export const brains = async (signal) => (await get('/models', signal)).models.filter((m) => m.provider !== 'claude')
+/** The models that can be asked: with a key, on this computer, or Claude with the plan that the agents use. */
+export const brains = async (signal) => askable((await get('/models', signal)).models)
 let brain = null
 try { brain = localStorage.getItem('labModel') } catch { /* private window */ }
 /** The one that is used: the last that was chosen, or the first that has answered once. */
 export const brainOf = (list) => (list.find((m) => m.id === brain) ?? list.find((m) => m.test?.answered) ?? list[0])?.id ?? null
 export const brainPick = (list, redraw, label = 'Which model thinks') => (list.length < 2 ? '' : html`<div class="lbr"><span class="lab" aria-hidden="true">${label}</span>${pick({ value: brainOf(list), options: list.map((m) => ({ value: m.id, label: m.name })), label, onchange: (v) => { brain = v; try { localStorage.setItem('labModel', v) } catch { /* private window */ } redraw() } })}</div>`)
 /** Said in place of a start when no model can be asked. */
-export const noBrain = () => note('The lab needs a model with a key, or one on this computer.', html`<a class="btn" href=${href('models')}>Add a model</a>`, true)
+export const noBrain = () => note('The lab needs a model: sign in to Claude with your plan, add one with a key, or use one on this computer.', html`<a class="btn" href=${href('models')}>Connect a model</a>`, true)
 
 const going = new WeakSet()
 /** Asks what it would cost, shows the jar when it is much, and starts it. Gives the server's answer, or null when it was not started.
@@ -76,13 +76,18 @@ export async function begin(from, path, body, go = 'Start', most = null) {
     }
     const { estimate: e } = r
     if (e.short === 'model') throw new Failed('The money of this model is used up for now. Give it more under Settings, Models, or take another one.', 409)
+    if (e.short === 'plan') {
+      if (!path.startsWith('/experiments')) throw new Failed(tooLittle(e), 409)
+      if (!await ask({ title: 'The lab has used its part of your plan', text: `${tooLittle(e)} It can also begin now, and go on by itself whenever there is more.`, yes: 'Start, and wait' })) return null
+      return await post(path, { ...body, start: true, wait: true })
+    }
     // an experiment may begin with too little, and go on whenever there is money again
     if (e.short === 'lab' && path.startsWith('/experiments')) {
       if (!await ask({ title: 'Your jar holds too little for all of it', text: `It costs about ${usd(e.about)}, and ${usd(e.lab.left)} is left today. It can begin now, and go on whenever there is money again.`, yes: 'Start, and wait when it is empty' })) return null
       return await post(path, { ...body, start: true, wait: true })
     }
     // what is counted is shown only where there is something to count
-    if (!e.free && !await spend(from, { about: most ?? e.about, upTo: most !== null, go, jar: { limit: e.lab.limit, left: e.lab.left } })) return null
+    if ((!e.free || e.plan) && !await spend(from, { about: e.free ? 0 : most ?? e.about, plan: e.plan, upTo: most !== null, go, jar: { limit: e.lab.limit, left: e.lab.left } })) return null
     return await post(path, { ...body, start: true })
   } catch (err) { if (err.status !== 401) say(err.message, { bad: true }); return null } finally { going.delete(from) }
 }

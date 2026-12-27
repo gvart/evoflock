@@ -14,14 +14,15 @@ import { isWork, TESTS, type Task } from '../src/trial-tasks.ts'
 import { benchTasks } from '../src/bench-tasks.ts'
 import { WORK_TESTS } from '../src/trial-work.ts'
 import { HABIT, lab } from './fixtures/trials-lab.ts'
+import { planSays } from './fixtures/claude.ts'
 
 const task = (i: number, words = 'blue'): Task => ({ ask: `Work ${i}: which color?`, work: { files: [{ name: 'note.txt', text: `The color is ${words}.` }], result: [] }, look: { words: [[words]] } })
 const WORK = { name: 'Reads a note', about: 'It reads.', tasks: [0, 1, 2].map((i) => task(i)), more: [3, 4, 5].map((i) => task(i)) }
 type Copy = { id: number; told: string; home: string; mind: string[]; act(a: Record<string, unknown>): Promise<{ ok: boolean; error?: string }>; pay(): Promise<number> }
 
 /** `plays`: what a copy does in its wake; 'sleeps on' when it does not even come. */
-async function works(t: TestContext, plays: (c: Copy) => Promise<unknown>, o: { atOnce?: number; room?: () => number; comes?: () => boolean; hook?: Parameters<typeof lab>[1] } = {}) {
-  const w = await lab(t, o.hook, { lab: { room: o.room ?? (() => 9), atOnce: () => o.atOnce ?? 1, step: 5 } }), seen: Copy[] = [], at = { ahead: 0, jump: 0, over: false }
+async function works(t: TestContext, plays: (c: Copy) => Promise<unknown>, o: { atOnce?: number; room?: () => number; comes?: () => boolean; hook?: Parameters<typeof lab>[1]; claude?: NonNullable<Parameters<typeof lab>[2]>['claude'] } = {}) {
+  const w = await lab(t, o.hook, { lab: { room: o.room ?? (() => 9), atOnce: () => o.atOnce ?? 1, step: 5 }, ...(o.claude ? { claude: o.claude } : {}) }), seen: Copy[] = [], at = { ahead: 0, jump: 0, over: false }
   // the relay counts by the real time, so this house has it too, but for the moments that a wake takes
   Object.defineProperty(w.l.now, 't', { get: () => Date.now() + at.ahead + at.jump })
   const done = new Set<string>(), copies = () => readRegistry(w.roots.keeperData).filter((c) => c.copy).map((c) => c.id)
@@ -83,6 +84,25 @@ test('a copy lives for each task: it has the genes and the files, its result is 
   assert.equal((await w.ok(start)).estimate!.time!.from, 'before')
   const { tests } = (await w.ok({ do: 'trial-list' })).trial!
   assert.deepEqual(tests!.filter((x) => x.work).map((x) => [x.id, x.tasks, x.more]), [['files-1', 5, 5], ['repair-1', 5, 5], [w.own, 3, 3]])
+})
+
+test('copies can do the work with the Claude plan: signed in like the agents, told which Claude, and the sign-in goes with them', async (t) => {
+  const asked: string[] = [], envs: string[] = [], told: unknown[] = []
+  const w = await works(t, async (c) => {
+    envs.push(w.envOf(c.id))
+    told.push(JSON.parse(readFileSync(join(pathsOf(w.roots, c.id).data, 'control', 'limits.json'), 'utf8')).models)
+    await hand(c, 'It is blue.')
+  }, { claude: async (q) => { asked.push(q.prompt); return planSays('ok', 0.1, 0.1, Date.now()) } })
+  const start = { ...w.start('test', { who: [{ creature: 1 }], tests: [w.own] }), model: 'claude-haiku' }, price = await w.ok(start)
+  assert.deepEqual([price.estimate!.free, price.estimate!.plan!.questions], [true, 30])
+  const r = await w.did(start)
+  assert.deepEqual([r.state, r.cells[0][0].right], ['done', 3], r.why)
+  assert.deepEqual(told, Array(3).fill({ routine: 'haiku', deep: 'haiku' }))
+  for (const e of envs) { assert.match(e, /CLAUDE_CODE_OAUTH_TOKEN=/); assert.doesNotMatch(e, /MIND_TOKEN/) }
+  assert.deepEqual(asked, ['Reply with the word ok.'], 'one word shows how much of the plan is used')
+  assert.deepEqual([w.alive(), w.leftOver()], [[], 0])
+  for (const c of w.seen) assert.doesNotMatch(w.envOf(c.id), /CLAUDE_CODE_OAUTH_TOKEN/)
+  assert.match(w.env(), /CLAUDE_CODE_OAUTH_TOKEN=/, 'the real one keeps it')
 })
 
 test('training with real work: the copies are born with the habit, and 30 new questions are not offered', async (t) => {
