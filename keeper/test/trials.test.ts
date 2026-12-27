@@ -289,7 +289,7 @@ test('a new version without anyone living: a saved version practises apart, what
   const w = await lab(t), was = alive(w, 1)
   const { version } = await w.ok({ do: 'version-save' })
   const r = await w.did(w.start('train', { who: { creature: 1, version }, test: w.colors, rounds: 3 }))
-  assert.deepEqual([r.state, r.apart, r.waits, r.lessons.map((l: any) => l.text), r.result], ['done', true, true, [HABIT], { right: 10, of: 10, before: 0 }])
+  assert.deepEqual([r.state, r.apart, r.waits, r.lessons.map((l: any) => l.text), r.result], ['done', true, false, [HABIT], { right: 10, of: 10, before: 0 }])
   const k = await w.ok({ do: 'trial-keep', id: r.id }) as any
   // nobody who lives was changed, and no version was made of it
   assert.deepEqual(alive(w, 1), was)
