@@ -1265,6 +1265,23 @@ itself also whether it may manage it.
 A computer at 80 °C or more goes slower to cool down. The home page then says so, and an agent that thinks with Claude starts only one helper at a time
 until the computer is cooler. Where the warmth can't be read, as in a virtual machine, nothing changes.
 
+## Handing over to a new agent
+
+For a fresh start without telling everything again: `POST /api/hand-over` with `{"creature":2,"files":true,"name":"Fern"}` (`name` may be
+left out), or **Hand over** on the page **Pause, hand over or end** among an agent's settings. A new agent is born in a container, with a
+clean mind and the same model, and `HANDOVER.md` in its home folder says what it has to know: goals that are not reached with the steps left, the
+open projects and whiteboards, and what was said between you and the one before it, the newest 60,000 characters at most.
+
+- With `files`, the home folder is copied, up to 200 MB. What looks like a sign-in stays (`.env`, `*.pem`, `*.key`, `.ssh`,
+  `secrets*`, `credentials*` and the like), and so do installed packages.
+- Once it is born, the one before it is put on pause and keeps everything. Its open projects go on with the new one as they stand:
+  what is done stays done, and what waits for your yes waits on. The new one is on its whiteboards with the same rights, and the one that was
+  its own belongs to both.
+- Its accounts, connections, permissions, roles, jobs and the hours of its day do not go along. One that lived on the computer itself is followed by one in a
+  container, which may not manage that computer.
+- `handed` in `GET /api/creatures` says who took over from whom (`from`, `to`), and `trouble` what did not come along.
+- A copy, one that lives on its own and one on a paired computer cannot hand over.
+
 ## Without the internet, or without programs
 
 Under **Settings, Costs and safety**, behind the tile with the shield, each creature has two switches: **Internet** and **Programs**. Both are on

@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { gitAs, readAs, removeAs, resolveOwner, writeAs, writeTextLongAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
-import { birth, checkDeath, checkNewLife, currentLife, DAY_FILE, endCopy, endNow, isOver, OVER, setMode, startBirth, talkRefusal, toldFamily, type LifeEnv, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
+import { birth, checkDeath, checkNewLife, currentLife, DAY_FILE, endCopy, endNow, isOver, OVER, setMode, startBirth, talkRefusal, toldFamily, type LifeEnv, type Handed, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, MAX_FOLDERS, WORK, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, NoMind, Refused, thinksWith, waits, type Lacking, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
 import type { FreeView } from './free-model.ts'
@@ -72,6 +72,8 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   words?: Words[]
   /** Whom a new creature is born from, for the birth that is asked for. */
   seed?: Seed
+  /** at a birth: what it takes over from another */
+  handed?: Handed
   /** The same for a copy the lab makes: what it spends is the lab's money too. */
   lab?: true
   /** Takes back every connection that was given to its place. */
@@ -133,7 +135,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** a messa
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
 const OLD_MOST_PARTS = 8 // of a day, for an engine without kinds
-const BRINGS = ['{"do":"door-answer",', '{"do":"genome-add",', '{"do":"mix-set",', '{"do":"trial-test-add",', '{"do":"trial-start",', '{"do":"catch-up",', '{"do":"village-act",', '{"do":"role-clean",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, a test, what finished jobs show of all, what was said in a room, the paper of a copy, and what a role is about to read
+const BRINGS = ['{"do":"creature-new","heir":', '{"do":"door-answer",', '{"do":"genome-add",', '{"do":"mix-set",', '{"do":"trial-test-add",', '{"do":"trial-start",', '{"do":"catch-up",', '{"do":"village-act",', '{"do":"role-clean",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, a test, what finished jobs show of all, what was said in a room, the paper of a copy, and what a role is about to read
 const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
 
 
@@ -424,7 +426,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
       case 'accounts-get': return { ok: true, accounts: views(readAccounts(env, owner)) }
       case 'creature-new': {
         const le = lifeEnv(env, owner)
-        const { do: _do, ...asked } = c, n: NewLife = { ...asked, ...(env.seed ? { seed: env.seed } : {}) }
+        const { do: _do, ...asked } = c, n: NewLife = { ...asked, ...(env.seed ? { seed: env.seed } : {}), ...(env.handed ? { handed: env.handed } : {}) }
         if (n.model !== undefined) {
           if (!env.mind) throw new Invalid('no model can be given here')
           checkGive(env.mind.dir, n.model, n.limit, env.mind.has)
@@ -549,7 +551,7 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
         if (opts.dispatch) {
           // stopping a container, or calling Claude, takes longer than a command usually may; the test of a model has 3 minutes;
           // a backup ends by itself, after a time that fits the size of the brain
-          socket.setTimeout(TAKES_LONG.has(what) ? 0 : what === 'model-test' || what === 'bounds-set' ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
+          socket.setTimeout(TAKES_LONG.has(what) ? 0 : what === 'model-test' || what === 'bounds-set' || (what === 'creature-new' && 'heir' in (cmd as object)) ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
           return void opts.dispatch(cmd).then(reply, (err) => reply(failed('a command', err)))
         }
         if (typeof what === 'string' && what.startsWith('claude-')) {

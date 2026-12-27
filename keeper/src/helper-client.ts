@@ -24,7 +24,7 @@ export function helperClient(socketPath: string) {
     socket.setEncoding('utf8')
     // a brain takes as long as its size needs, also one a creature is born from; connecting Claude waits on setup-token and a call to Claude: longer than the helper waits for it. A role, or a yes to
     // one, may save a whole brain or start a creature again
-    socket.setTimeout(TAKES_LONG.has(c.do) || (c.do === 'creature-new' && 'from' in c) ? 0 : c.do === 'model-test' || c.do === 'bounds-set' ? 240_000 : /^(claude|role|ask|experiment)-/.test(c.do) ? 130_000 : 70_000, () => fail('the helper did not answer'))
+    socket.setTimeout(TAKES_LONG.has(c.do) || (c.do === 'creature-new' && 'from' in c) ? 0 : c.do === 'model-test' || c.do === 'bounds-set' || 'heir' in c ? 240_000 : /^(claude|role|ask|experiment)-/.test(c.do) ? 130_000 : 70_000, () => fail('the helper did not answer'))
     socket.on('error', (err) => fail(`cannot reach the helper: ${err.message}`))
     socket.on('connect', () => socket.write(JSON.stringify(creature === undefined ? c : { ...c, creature }) + '\n'))
     socket.on('data', (chunk: string) => { buf += chunk })

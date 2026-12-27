@@ -191,6 +191,7 @@ export function whiteboardRoutes(c: WhiteboardContext) {
     route,
     /** Those that are open, for the Access page. */
     open: () => all().list(null).map((v) => ({ id: v.id, name: v.title, on: v.members.map((m) => m.creature), maker: v.maker.creature, own: v.own !== null })),
+    all,
     find: (l: Looked) => all().find(l),
     /** What waits for the person on all of them. Before there is a whiteboard, none is made for this. */
     waits: (): Waits[] => (made || existsSync(c.whiteboardsDb) ? all().waits() : []),
