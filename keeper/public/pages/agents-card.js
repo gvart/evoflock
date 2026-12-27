@@ -1,7 +1,7 @@
 // The card of one agent on the page of all: how it is, what it needs with the buttons that settle it, and what can be done.
 import { of } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
-import { byId, house, nameOf, reachWords, stateOf } from '../lib/house.js'
+import { byId, house, livesWords, nameOf, reachWords, stateOf } from '../lib/house.js'
 import { hereNow } from '../lib/parts.js'
 import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -37,7 +37,7 @@ export function card(cx) {
   return html`<section class="ewc" key=${`card${c.id}`} tabindex="-1" aria-label=${name}>
 <button type="button" class="ewx" aria-label="Close" onclick=${() => shut(cx)}>${icon('close', 18)}</button>
 <div class="ewf_">${creature(c, 84, { awake: s.is === 'awake' })}</div><h2>${name}</h2><p class="ews">${here[0].toUpperCase()}${here.slice(1)}. ${mood ? `Feels ${mood.word}${mood.cause ? `: ${mood.cause}` : ''}. ` : ''}${other ? `${LINE[tie.line]} ${nameOf(other)}.` : ''}</p>
-${reachWords(c) ? html`<p class="ews">${reachWords(c)}</p>` : ''}${foundFor(cx, c.id)?.why.length ? html`<div class="ewz"><h3>Why it is found</h3>${foundFor(cx, c.id).why.map((w) => html`<p>${w.text}</p>`)}</div>` : ''}
+${reachWords(c) || livesWords(c) ? html`<p class="ews">${[reachWords(c), livesWords(c)].filter(Boolean).join(' ')}</p>` : ''}${foundFor(cx, c.id)?.why.length ? html`<div class="ewz"><h3>Why it is found</h3>${foundFor(cx, c.id).why.map((w) => html`<p>${w.text}</p>`)}</div>` : ''}
 <p class="ewd" role="status">${cx.state.said}</p>
 ${row ? row.items.map((it, i) => html`<div class="ewn" key=${it.key}><p class=${it.tone}>${it.text}</p>${it.why ? html`<p class="sm">Why: ${it.why}</p>` : ''}<div class="ewb">${answerButtons(cx, it, { pri: !i, done: (words) => cx.set({ said: words }) })}</div></div>`) : goal ? html`<p class="eww">Works on: ${goal.text}</p>` : ''}
 <div class="ewg"><a class=${`btn${row ? '' : ' pri'}`} href=${cx.href('jobs', { sub: ['new', c.id] })}>Give ${name} a job</a><a class="btn" href=${cx.href('home', { c: c.id })}>Open</a><button type="button" class="btn" onclick=${() => cx.talkTo({ creature: c.id })}>Write</button></div></section>`

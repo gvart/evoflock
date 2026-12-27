@@ -1,7 +1,7 @@
 // The first page of one creature: how it is, what it did today, what it works on, what waits for you.
 import { of, get } from '../lib/api.js'
 import { creature, sideOf } from '../lib/creature.js'
-import { byId, house, living, nameOf, refresh, stateOf } from '../lib/house.js'
+import { byId, house, living, livesWords, nameOf, refresh, stateOf, tooHot } from '../lib/house.js'
 import { bar, dayLine, deeds, hereNow, sky } from '../lib/parts.js'
 import { ago, clock, date, DAY, long, morning, when } from '../lib/time.js'
 import { dialog, did, icon, isPhone, say } from '../lib/ui.js'
@@ -49,6 +49,9 @@ function alarm(cx, me, s, failed) {
   return failed.slice(0, 2).map((it) => html`<div class="halarm" key=${it.key} role="alert">${icon('warn', 22, 2)}<p><b>${it.name}:</b> ${it.text}${it.at ? html` <span class="sm">${ago(it.at)}</span>` : ''}</p>${answerButtons(cx, it, { pri: true })}</div>`)
 }
 
+/** A computer that is too hot makes everybody on it slow, and nothing else says why. */
+const heat = () => tooHot().map((m) => html`<div class="halarm" key=${`hot${m.name}`} role="status">${icon('warn', 22, 2)}<p><b>${m.name} is too hot, ${m.warmth} °C, so everything on it goes slower.</b> Give it more air or a fan, or pause an agent for a while.</p></div>`)
+
 const TINT = (v) => (v == null ? 'var(--t1)' : v > 0.35 ? 'var(--mood-a)' : v < -0.1 ? 'var(--mood-c)' : 'var(--mood-b)')
 function saying(me, s, n) {
   const next = n?.nextWakeAt && n.nextWakeAt > Date.now() ? clock(n.nextWakeAt) : null, w = n?.wake
@@ -77,7 +80,7 @@ function alive(cx, me, s, rows) {
   const team = isTeam(), mine = rows.filter((r) => r.items.length)
   const paused = s.is === 'paused', heading = HEAD[s.is] ?? (me.longSleep ? 'is in its long sleep' : 'is resting')
   return html`<div class=${`hcols${team ? ' hteam' : ''}`}>
-<section><h1>${name} ${heading}</h1><p class="hsub">${saying(me, s, n)}<br>${n?.mood ? html`Feeling <em class="sf" style=${`color:${TINT(n.mood.valence)}`}>${n.mood.label}</em>${life ? ' · ' : ''}` : ''}${life ? html`<a href=${cx.href('life')}>${life}</a>` : ''}${model ? html`<br>Thinks with <a href=${cx.href('model')} aria-label=${`Thinks with ${model}, change it`}>${model}</a>` : ''}</p>
+<section><h1>${name} ${heading}</h1><p class="hsub">${saying(me, s, n)}<br>${n?.mood ? html`Feeling <em class="sf" style=${`color:${TINT(n.mood.valence)}`}>${n.mood.label}</em>${life ? ' · ' : ''}` : ''}${life ? html`<a href=${cx.href('life')}>${life}</a>` : ''}${model ? html`<br>Thinks with <a href=${cx.href('model')} aria-label=${`Thinks with ${model}, change it`}>${model}</a>` : ''}${livesWords(me) ? html`<br>${livesWords(me)}` : ''}</p>
 ${note ? html`<p id="nt" class=${`sf hnote${all ? '' : ' cl'}`}>“${note}”</p>${note.length > 180 ? html`<button type="button" class="tx" aria-expanded=${String(!!all)} aria-controls="nt" onclick=${() => cx.set({ all: !all })}>${all ? 'Show less' : 'Read all'}</button>` : ''}` : ''}
 <div class="tg hbtn">${paused ? html`<button type="button" class="btn pri" onclick=${() => act(cx, me, { do: 'resume' }, `${name} is off pause.`)}>End the pause</button>` : html`<a class="btn pri" href=${cx.href('jobs', { sub: ['new', me.id] })}>Give ${name} a job</a>`}<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: me.id })}>Write to ${name}</button></div>
 ${paused ? '' : html`<div class="tg">${s.is === 'awake' ? '' : html`<button type="button" class="tx" onclick=${() => act(cx, me, { do: 'wake-now' }, `${name} wakes up in a moment.`)}>Wake it now</button>`}<button type="button" class="tx" onclick=${() => pauseIt(cx, me)}>Pause it for a while</button></div>`}</section>
@@ -106,6 +109,6 @@ export default {
     const s = stateOf(me)
     // with many, the others are on Agents; here is what this one needs
     const all = rowsOf(house.needs), rows = document.documentElement.dataset.sz === 'lab' ? all.filter((r) => String(r.id) === String(me.id)) : all, isBad = (it) => it.kind === 'failed'
-    return html`${alarm(cx, me, s, rows.flatMap((r) => r.items.filter(isBad)))}${scene(cx, me, s)}${me.alive || me.birth ? alive(cx, me, s, rows.map((r) => ({ ...r, items: r.items.filter((it) => !isBad(it)) }))) : ended(cx, me)}`
+    return html`${heat()}${alarm(cx, me, s, rows.flatMap((r) => r.items.filter(isBad)))}${scene(cx, me, s)}${me.alive || me.birth ? alive(cx, me, s, rows.map((r) => ({ ...r, items: r.items.filter((it) => !isBad(it)) }))) : ended(cx, me)}`
   },
 }

@@ -96,10 +96,14 @@ const mcpServers = (wakeId: number, roomy = false) => ({
   self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv(), ...rightsEnv(roomy), ...roleEnv(roomy && mayAsk()), ...placeEnv(), ...projectEnv(), ...jobEnv(), ...whiteboardEnv() } },
 });
 // after each tool call: what its person wrote meanwhile, and a reminder when the wake is near its end.
-// Before a subagent: it runs beside the one who starts it
+// Before a subagent: it runs beside the one who starts it, and on a computer that is too hot only one at a time
+const nudgeHook = (matcher: string, ...args: string[]) => [{ matcher, hooks: [{ type: "command", command: [process.execPath, nudgePath, ...args].map(quote).join(" ") }] }];
+const helpersDir = path.join(dataDir, "helpers");
 const hooks = {
-  PreToolUse: [{ matcher: "Agent|Task", hooks: [{ type: "command", command: [process.execPath, nudgePath, "--apart"].map(quote).join(" ") }] }],
-  PostToolUse: [{ matcher: "", hooks: [{ type: "command", command: [process.execPath, nudgePath, path.join(dataDir, WAKE_END_FILE)].map(quote).join(" ") }] }],
+  PreToolUse: nudgeHook("Agent|Task", "--apart", helpersDir),
+  SubagentStart: nudgeHook("", "--began", helpersDir),
+  SubagentStop: nudgeHook("", "--done", helpersDir),
+  PostToolUse: nudgeHook("", path.join(dataDir, WAKE_END_FILE)),
 };
 const adapter: ModelAdapter =
   process.env.CREATURE_FAKE === "1"
@@ -144,7 +148,9 @@ const face = startFace(config().facePort, {
     brain.setState("faceFallbackAt", String(at));
   },
 });
-const life = new Life({ brain, adapter, config, clock, journal, body: { ...detectBody(), ...(canManage() ? { manages: true } : {}), faceUrl: `http://127.0.0.1:${config().facePort}` }, onState: (s) => face.update(s),
+const manages = canManage();
+brain.setState("manages", manages ? "1" : "0"); // its page says so
+const life = new Life({ brain, adapter, config, clock, journal, body: { ...detectBody(), ...(manages ? { manages: true } : {}), faceUrl: `http://127.0.0.1:${config().facePort}` }, onState: (s) => face.update(s),
   onWakeEnd: keep,
   onRestart: () => void shutdown(),
   faceOwn: () => face.servingOwn(),
