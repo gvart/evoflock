@@ -162,3 +162,7 @@
   --need: var(--warn); --need-bg: rgba(255, 181, 71, .14); --need-t: #FFC670; --ok-bg: rgba(123, 216, 143, .14); --ok-t: #9BE5AB; --on-bg: rgba(127, 216, 255, .14);
 }
 [data-theme="light"] { --lift: 0 24px 60px -16px rgba(12, 15, 20, .35), 0 0 0 1px var(--line); --need-bg: rgba(138, 82, 0, .1); --need-t: #7A4800; --ok-bg: rgba(30, 112, 56, .1); --ok-t: #1A6030; --on-bg: rgba(8, 92, 130, .1) }
+/* the sky follows the clock; every one is dark enough for the words on it (--sky-t), and the light look keeps its one sky */
+[data-sky="dawn"]:not([data-theme="light"]) { --sky-1: #151B3F; --sky-1b: #1B2046; --sky-2: #3A2F5E; --sky-3: #6B4160; --sky-4: #84505C; --hill-1: #33284A; --hill-2: #1B1830 }
+[data-sky="day"]:not([data-theme="light"]) { --sky-1: #0D2748; --sky-1b: #112D50; --sky-2: #174066; --sky-3: #2A587C; --sky-4: #35627F; --hill-1: #1D3A4C; --hill-2: #13222F }
+[data-sky="dusk"]:not([data-theme="light"]) { --sky-1: #160F33; --sky-1b: #1C1439; --sky-2: #382450; --sky-3: #6E3A52; --sky-4: #8A4A48; --hill-1: #3A2440; --hill-2: #1D1528 }

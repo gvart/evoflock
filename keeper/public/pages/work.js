@@ -49,6 +49,8 @@ async function spentToday(signal) {
   if (Date.now() - costs.at > 60_000) costs = { at: Date.now(), usd: ((await get('/costs', signal)).models ?? []).reduce((n, m) => n + (m.today ?? 0), 0) }
   return costs.usd
 }
+/** While nothing was ever asked: what this page is for, in three steps, so that half of it isn't empty. */
+const HOW = html`<ol class="wkhow" aria-label="How work goes">${[['ask', 'You say what you need', 'One sentence is enough.'], ['jobs', 'An agent does it', 'You can leave, it goes on without you.'], ['check', 'The result waits here', 'Look at it when you like.']].map(([pic, t, l], i) => html`<li class="k-card"><span class="wkhn">${icon(pic, 22)}<span class="k-num">${i + 1}</span></span><b>${t}</b><span class="sm">${l}</span></li>`)}</ol>`
 const orNull = (p) => p.catch((err) => { if (err.name === 'AbortError' || err.status === 401) throw err; return null })
 
 export default {
@@ -67,6 +69,6 @@ export default {
     const d = cx.data, p = partsOf(d)
     if (!able().length && !p.any) return html`<div class="none">${hill(4)}<h1>Work</h1><p>${house.creatures.some((c) => c.alive) ? 'Nobody here can take a job now.' : 'Nobody lives here yet who could take a job.'}</p><a class="btn pri" href=${cx.href('birth')}>Wake one</a></div>`
     return html`<div class="mainx jbp wk"><header class="hdx"><div><h1>Work</h1>${p.any ? '' : html`<p class="ss">Say what you need. You get the result here, not a conversation.</p>`}</div>${d.spent ? html`<a class="wks_" href=${cx.href('costs')}>${usd(Math.round(d.spent * 100) / 100)} today</a>` : ''}</header>${able().length ? form(cx, !p.any) : ''}
-${d.missing.length ? html`<p class="sm" role="status">The ${d.missing.join(' and the ')} can’t be shown just now.</p>` : ''}${p.any ? list(cx, p) : ''}</div>`
+${d.missing.length ? html`<p class="sm" role="status">The ${d.missing.join(' and the ')} can’t be shown just now.</p>` : ''}${p.any ? list(cx, p) : HOW}</div>`
   },
 }

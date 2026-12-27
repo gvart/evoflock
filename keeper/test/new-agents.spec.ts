@@ -21,7 +21,8 @@ test('the crowd says who needs you, and a press opens a card with its question',
   const sent: unknown[] = []
   await page.route('**/api/needs/p7', async (r) => { sent.push(r.request().postDataJSON()); const n = needs(); n.creatures = n.creatures.slice(1); n.count = 2; await r.fulfill({ json: { ok: true, needs: n } }) })
   const wrong = await enter(page, house.base, '#/agents/crowd', { size: 'lab' })
-  await expect(page.getByRole('heading', { name: '12 agents', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible()
+  await expect(page.getByText('12 agents, 3 awake')).toBeVisible()
   await expect(page.getByText('3 awake, 3 need you')).toBeVisible()
   await expect(page.locator('#page').getByRole('link', { name: '3 need you' })).toHaveAttribute('href', '#/inbox')
   await press(page, 2)

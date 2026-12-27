@@ -133,7 +133,7 @@ html, body { height: 100%; overflow: hidden }
 .skyp .st { fill: var(--star) } .skyp .h1 { fill: var(--hill-1) } .skyp .h2 { fill: var(--hill-2) }
 .bdc { display: flex; align-items: flex-end; gap: 4px }
 .ntc { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 6px 0; font-size: 15px; font-weight: 650; line-height: 1.3 }
-.ntc.warn, .ntc.warn:hover { color: var(--warn) } .ntc.danger, .ntc.danger:hover { color: var(--danger) } .ntc > svg { flex: none }
+.ntc.warn, .ntc.warn:hover { color: var(--t1); font-weight: 500 } .ntc.warn > svg { color: var(--need-t) } .ntc.danger, .ntc.danger:hover { color: var(--danger) } .ntc > svg { flex: none }
 .ntc:hover span { text-decoration: underline; text-underline-offset: 3px }
 
 /* its day as a line */
@@ -172,6 +172,6 @@ html, body { height: 100%; overflow: hidden }
 .own > nav { display: flex; gap: 2px } .own .ch { min-height: 40px; font-size: 15px }
 .own.big { display: block; min-height: 0; padding: 20px var(--side) 0 } .own.big .ownw { min-height: 44px } .own.big .ownn { gap: 12px; max-width: min(520px, 60%); font-size: 26px; letter-spacing: -.02em }
 .ownst { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 11px; border-radius: 14px; background: var(--surface); color: var(--t2); font-size: 14px; font-weight: 600; white-space: nowrap } .ownst > i { width: 8px; height: 8px; border-radius: 50%; background: var(--t3) } .ownst.awake > i { background: var(--ok) } .ownst.failed > i, .ownst.away > i { background: var(--warn) }
-.own.big > nav { gap: 28px; margin-top: 8px } .owt { display: inline-flex; align-items: center; min-height: 44px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--t2); font-size: 16px; font-weight: 600; white-space: nowrap } .owt:hover { color: var(--t1) } .owt[aria-current] { color: var(--t1); border-bottom-color: var(--t1) }
+.own.big > nav { gap: 28px; margin-top: 8px } .owt { display: inline-flex; align-items: center; min-height: 44px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--t2); font-size: var(--fs-2); font-weight: 600; white-space: nowrap; transition: color var(--t-settle) } .owt:hover { color: var(--t1) } .owt[aria-current] { color: var(--t1); border-bottom-color: var(--t1) }
 .m .own { display: block; padding: 4px var(--side) 6px } .m .own > nav { justify-content: space-between; margin: 0 -8px } .m .own > nav { overflow-x: auto; scrollbar-width: none } .m .own .ch { flex: none; min-height: 44px; padding: 0 8px; font-size: 14px }
 .none .tg { justify-content: center } .offp { display: grid; place-items: center; width: 72px; height: 72px; margin: 0 auto 18px; border-radius: 22px; background: var(--surface); color: var(--acc) }

@@ -60,6 +60,10 @@ The letters travel with the app (`fonts.css`, `fonts/`, all under the Open Font 
 
 Shared parts begin with `k-` and are in `base.css`, with their functions in `lib/parts.js`: `head({ title, line, right, tabs })` is the head of a page, with its title in the menu's own word; `utabs` are the pages of one place, the open one underlined; `seg` are the views of one page; `chip(word, kind, pic)` is a state (`ok`, `need`, `on`); `note(kind, text)` is a message from the app (`ask`, `setup`, `failed`); `.k-card`, `.k-lb`, `.k-num`, `.k-seat`. One colour means one thing: ivory is pressed, blue is on, amber is an agent that needs you, green is fine, red can't be undone.
 
+The title of a page is the word the menu has for it (Agents, Inbox, Work), and what changes, such as a count, is the line under it. The open view of a page is a pill in a small group (`.sg` with `.ch`, or `seg`), never blue: blue says that something is on, live or new, amber that an agent needs you, green that all is fine, red that it can't be undone. Trouble with a computer is a quiet card (`.ntc.warn`, `note('setup')`), not amber.
+
+The sky follows the clock of whoever looks (`data-sky` on `<html>`: dawn, day, dusk, night, set in `app.js`), in the dark look; use the `--sky-` and `--hill-` colours and it comes by itself. A page about one agent has `--me`, the agent's colour, on `#page`, and a little of it at its top. A transition takes `var(--t-settle)` or `var(--t-hop)`.
+
 Something you need in `lib/` or a colour in `tokens.css`: add it at the end of the file in a small change, and don't alter what others use.
 
 ## Rules

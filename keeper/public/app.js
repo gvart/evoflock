@@ -1,7 +1,7 @@
 // Starts the app: signs in, draws the menu, and puts the page that the address names under it.
 import { get, onSignedOut } from './lib/api.js'
 import { loadChat, onChat, roomWith, startChat, stopChat, unread } from './lib/chat.js'
-import { creature } from './lib/creature.js'
+import { colourOf, creature } from './lib/creature.js'
 import { choose, chosen, house, living, nameOf, onHouse, refresh, start, stateOf, stop, unset, waitsIn } from './lib/house.js'
 import { FEATURES, has, hiddenBy, onFeatures, saveFeatures, features } from './lib/features.js'
 import { initLook, onLook, size } from './lib/look.js'
@@ -193,6 +193,9 @@ async function show(p, instead) {
   here = p ?? null
   el.style.visibility = 'hidden'
   dress(p?.route.name, !old)
+  // a page about one agent carries a little of its colour (--me)
+  const its = p?.route.creature && p.cx.creature ? colourOf(p.cx.creature) : null
+  if (its) { $('page').dataset.me = ''; $('page').style.setProperty('--me', its) } else { delete $('page').dataset.me; $('page').style.removeProperty('--me') }
   $('page').append(el)
   // the next page of the same frame: its list or tabs stay as they are, and the page of before is gone at once
   const stays = !!old && !!was && !!p?.route.frame && was.route.frame === p.route.frame && was.id === p.id && keepStill(old, el)
@@ -247,6 +250,9 @@ function begin() {
   initSearch(() => signedIn && !bare())
   onSignedOut(() => { if (signedIn || $('in').hidden) signIn(signedIn ? 'Please sign in again.' : '') })
   setInterval(() => { if (signedIn && Math.random() < 0.5) liquids?.drop() }, 25_000)
+  // the sky follows the clock of whoever looks: dawn, day, dusk, night
+  const sky = () => { const h = new Date().getHours(); document.documentElement.dataset.sky = h < 5 || h >= 22 ? 'night' : h < 9 ? 'dawn' : h < 17 ? 'day' : 'dusk' }
+  sky(); setInterval(sky, 300_000)
   enter().catch((err) => { if (err.status !== 401) { $('in').hidden = false; draw($('in'), Broken(err, () => location.reload())) } })
 }
 begin()
