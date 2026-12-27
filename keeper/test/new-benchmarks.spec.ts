@@ -39,7 +39,7 @@ test('a benchmark shows for each, and for the model alone, how many tasks were r
   await side.getByRole('button', { name: 'Task 9, right only sometimes' }).click()
   await expect(side.getByRole('heading', { name: 'Time 1: right' })).toBeVisible()
   await expect(side.getByRole('heading', { name: 'Time 2: wrong' })).toBeVisible()
-  await expect(side).toContainText('I am sorry, I do not remember that.')
+  await expect(side).toContainText('A small reminder of the 50 euros.')
   await alone.getByRole('button', { name: /^The model alone, Keeps a secret/ }).click()
   await expect(side.getByRole('button', { name: 'Task 5, wrong' })).toBeVisible()
   expect(wrong).toEqual([])
