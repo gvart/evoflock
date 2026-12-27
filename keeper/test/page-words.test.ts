@@ -4,8 +4,8 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 
 const at = (...p: string[]) => join(import.meta.dirname, '..', ...p)
-/** The files of a folder of the pages, and of the folders in it. */
-const pages = (...p: string[]) => readdirSync(at('public', ...p), { recursive: true, encoding: 'utf8' }).filter((f) => extname(f)).map((f) => at('public', ...p, f))
+/** The files of a folder of the pages, and of the folders in it; the fonts are not text. */
+const pages = (...p: string[]) => readdirSync(at('public', ...p), { recursive: true, encoding: 'utf8' }).filter((f) => extname(f) && extname(f) !== '.woff2').map((f) => at('public', ...p, f))
 /** A file's lines without its comments. */
 const lines = (file: string) => readFileSync(file, 'utf8').replace(/<!--[^]*?-->|\/\*[^]*?\*\//g, '').split('\n').map((l) => l.replace(/(^|\s)\/\/ .*$/, ''))
 
