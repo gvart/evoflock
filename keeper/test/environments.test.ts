@@ -133,6 +133,34 @@ test('environments carry the version each runs, whether it upgrades itself, and 
   assert.deepEqual(l.map((x) => [x.id, x.version, x.upgrades, x.upgrade]), [['here', '0.12.0', true, null], ['h1', '0.11.0', true, { to: '0.12.0', state: 'running', at: 7 }], ['h2', null, false, null]])
 })
 
+test('the house is erased from its computer only where it can, after the computer’s name was sent, and through the helper', async () => {
+  const { w, k, call } = await world()
+  writeSetup(k, { setupDone: true, passwordChanged: true, choices: {} })
+  const was = process.env.EVOFLOCK_ERASES
+  try {
+    process.env.EVOFLOCK_ERASES = '0'
+    const here = (await call('GET', '/api/environments')).body
+    assert.equal(here.erases, false)
+    const name = here.environments[0].name ?? here.environments[0].called
+    assert.equal((await call('POST', '/api/house/erase', { name: 'something else' })).status, 400)
+    assert.equal((await call('POST', '/api/house/erase', {})).status, 400)
+    // one in a container, or without the script for it, sends the person to the command
+    assert.equal((await call('POST', '/api/house/erase', { name })).status, 409)
+    assert.ok(!w.sent.some((c) => (c as { do: string }).do === 'erase'))
+    process.env.EVOFLOCK_ERASES = '1'
+    assert.equal((await call('GET', '/api/environments')).body.erases, true)
+    assert.deepEqual(await call('POST', '/api/house/erase', { name: ` ${name} ` }), { status: 200, body: { ok: true } })
+    assert.deepEqual(w.sent.filter((c) => (c as { do: string }).do === 'erase'), [{ do: 'erase', name }])
+    // never by the route for plain commands, which asks for no name: nor an upgrade
+    const before = w.sent.length
+    for (const c of [{ do: 'erase' }, { do: 'erase', name }, { do: 'upgrade', version: '0.12.0' }]) assert.equal((await call('POST', '/api/command', c)).status, 400)
+    assert.equal(w.sent.length, before, 'nothing of it reached the helper')
+  } finally {
+    if (was === undefined) delete process.env.EVOFLOCK_ERASES; else process.env.EVOFLOCK_ERASES = was
+    await w.close()
+  }
+})
+
 test('Settings › Environments: a paired computer says its version and is upgraded only when asked; an old one is told apart', async () => {
   const { w, k, hosts, fed, call } = await world()
   writeSetup(k, { setupDone: true, passwordChanged: true, choices: {} })

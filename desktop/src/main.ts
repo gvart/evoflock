@@ -603,6 +603,16 @@ const PAGE_CALLS: Record<string, (arg: unknown) => unknown> = {
   updateHouse: () => updateHouse(),
   // what is said aloud in the chat; it goes to the page, which sends it like any file
   record: (arg) => recorder.do(arg),
+  // the house said that it erased itself: the app forgets its address and shows its first page
+  // only once it is really gone, so that no page can make the app forget a house that is there
+  houseErased: async () => {
+    const { origin } = settings.now
+    if (origin === null) return
+    for (let i = 0; i < 20 && await versionOf(origin, fetcher) !== undefined; i++) await new Promise((r) => setTimeout(r, 1500))
+    if (await versionOf(origin, fetcher) !== undefined) throw new Error('The house is still there.')
+    if (settings.now.origin !== origin) return
+    settings.set({ origin: null, away: [], pausedHere: [], pausedByClose: false }); old = null; house.open(); openPage()
+  },
 }
 const fromOwnPage = (e: IpcMainInvokeEvent): boolean => { const f = e.senderFrame; return !!f && !f.parent && f.url.startsWith(UI) }
 /** Only the page itself, in the main window: no frame in it, and nothing else the observatory serves, such as a creature's file. */

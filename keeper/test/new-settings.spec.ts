@@ -500,6 +500,40 @@ test('a setting that is slow or doesn’t come leaves the list where it is', asy
   await expect(page.locator('.stl').getByRole('link')).toHaveCount(6)
 })
 
+test('the house is erased from its computer: said what goes, the name typed first, and only where the house can do it', async ({ page }) => {
+  const sent: unknown[] = []
+  let erases = false
+  await page.route('**/api/environments', async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...await res.json(), erases } }) })
+  await page.route('**/api/house/erase', async (r) => { sent.push(r.request().postDataJSON()); await r.fulfill({ json: { ok: true } }) })
+  const wrong = await enter(page, '#/computers')
+  const here = await page.evaluate(async () => (await (await fetch('/api/environments')).json()).environments[0]), name: string = here.name ?? here.called
+  await press(page, `Manage ${name}`)
+  // a house in a container can't: the row says how it moves, as before
+  await expect(page.getByText('The house itself runs here, so it can’t be removed')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Erase this house' })).toHaveCount(0)
+  erases = true
+  await expect(page.getByRole('button', { name: 'Erase this house' })).toBeVisible({ timeout: 9000 })
+  await expect(page.getByRole('link', { name: 'Move the house' })).toBeVisible()
+  await press(page, 'Erase this house')
+  const box = page.getByRole('dialog')
+  await expect(box).toContainText(`Erase this house from ${name}?`)
+  await expect(box).toContainText('gone for good, with all they know. This can’t be undone.')
+  await expect(box).toContainText('Everything else on that computer')
+  await expect(box.getByRole('link', { name: 'Save a backup first' })).toBeVisible()
+  const go = box.getByRole('button', { name: 'Erase everything' })
+  await expect(go).toBeDisabled()
+  await box.getByLabel('Type the name of the computer to go on').fill('something else')
+  await expect(go).toBeDisabled()
+  await box.getByRole('button', { name: 'Keep it' }).click()
+  expect(sent).toEqual([])
+  await press(page, 'Erase this house')
+  await page.getByRole('dialog').getByLabel('Type the name of the computer to go on').fill(name)
+  await page.getByRole('dialog').getByRole('button', { name: 'Erase everything' }).click()
+  await expect(page.getByRole('dialog')).toContainText(`Evoflock is being erased from ${name}`)
+  expect(sent).toEqual([{ name }])
+  expect(wrong).toEqual([])
+})
+
 test('environments say their version: an older one is upgraded after a question, and a very old one shows the command', async ({ page }) => {
   const now = Date.now()
   const one = (id: string, called: string, more: Record<string, unknown>) => ({ id, here: id === 'here', kind: 'system', called, own: true, name: null, status: 'online', lastSeen: id === 'here' ? null : now, url: id === 'here' ? null : `https://${called}.local:8444`, machine: null, most: null, lives: 0, full: false, default: id === 'here', version: null as string | null, upgrades: false, upgrade: null as Record<string, unknown> | null, ...more })
