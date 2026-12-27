@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.16.0](https://github.com/gvart/evoflock/compare/v0.15.0...v0.16.0) (2026-12-27)
+
+
+### New
+
+* a house can be erased from its computer, from the Environments page ([#191](https://github.com/gvart/evoflock/issues/191)) ([f9898f4](https://github.com/gvart/evoflock/commit/f9898f438329c251aa6262283e6add23c2615aae))
+* agents answer you first, and the chat says what they are doing ([#195](https://github.com/gvart/evoflock/issues/195)) ([0181305](https://github.com/gvart/evoflock/commit/01813055067d80eba2a0457814ec5e28a193087d))
+* agents ask you for a permission, and go on after your yes ([#196](https://github.com/gvart/evoflock/issues/196)) ([1debde8](https://github.com/gvart/evoflock/commit/1debde8c37a89d8ad4598eab1e6ed1c84a670d73))
+* an update of the house shows its steps and how long it has taken ([#190](https://github.com/gvart/evoflock/issues/190)) ([92d7ce8](https://github.com/gvart/evoflock/commit/92d7ce806662f1d4695f3777e7220b9f86128936))
+* the chat has a microphone, pictures, videos, formatted words and long texts beside it ([#192](https://github.com/gvart/evoflock/issues/192)) ([0388fc6](https://github.com/gvart/evoflock/commit/0388fc6edcf0fb7e9359bcaffbf7e59bac43762c))
+* the lab can use your Claude plan, no key needed ([#193](https://github.com/gvart/evoflock/issues/193)) ([8f7d495](https://github.com/gvart/evoflock/commit/8f7d495df7f8b2ce9bda54693f3f9a460d32676b))
+
+
+### Fixed
+
+* a message is always taken, also when the computer is busy ([#199](https://github.com/gvart/evoflock/issues/199)) ([d15aec4](https://github.com/gvart/evoflock/commit/d15aec448c055b7b6623688b576d0cb8313f4eb7))
+* sounds load whole before they play, and only one plays at a time ([#198](https://github.com/gvart/evoflock/issues/198)) ([835b5ce](https://github.com/gvart/evoflock/commit/835b5cea4556dbbdbcc5775bc5c5b8ea7f35c0d3))
+* the house keeps running when the Inbox is asked for twice at once ([#197](https://github.com/gvart/evoflock/issues/197)) ([bc48fd1](https://github.com/gvart/evoflock/commit/bc48fd1c87d7406bb71a6d1ebf7b3d1e8b95c921))
+* the Inbox reacts the moment you press ([#194](https://github.com/gvart/evoflock/issues/194)) ([a90e2ab](https://github.com/gvart/evoflock/commit/a90e2ab95545141290ad550251c06661ff9d0291))
+* the setup tries again when a download stands still ([#188](https://github.com/gvart/evoflock/issues/188)) ([20295f3](https://github.com/gvart/evoflock/commit/20295f3a5551822f2cdb685c87e03cf1d9b06685))
+
 ## [0.15.0](https://github.com/gvart/evoflock/compare/v0.14.0...v0.15.0) (2026-12-27)
 
 
