@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addsTo, against, between, grade } from '../src/bench-marks.ts'
+import { addsTo, against, between, grade, pickOf, preferred } from '../src/bench-marks.ts'
 import { BENCHES, benchTasks } from '../src/bench-tasks.ts'
 import { parseGenome } from '../src/genes.ts'
-import { isRight, worth } from '../src/trial-marks.ts'
+import { isRight, resultOf, whyOf, worth } from '../src/trial-marks.ts'
 
 const seedOf = (i: number) => ((i * 2654435761) >>> 0).toString(16).padStart(8, '0')
 
@@ -21,7 +21,7 @@ test('the marking is marked: for every task an answer that must count does, one 
       n++
     })
   }
-  assert.equal(n, 400 * 90)
+  assert.equal(n, 400 * 110)
 })
 
 test('a seed makes the same tasks each time, and another seed makes others', () => {
@@ -43,16 +43,23 @@ test('the harder benchmark: the same from a seed for ever, and each part asks fo
   // what a grade of yesterday was made from must still come out the same tomorrow
   assert.equal(a[0]!.tasks[0]!.ask, 'Could you make this recipe note shorter? “For 4 people it takes 500 g of flour and 2 eggs. On Sunday we are 8, so we take 900 g of flour.”')
   assert.deepEqual(a[0]!.tasks[0]!.look, { words: [['1000']] })
-  assert.deepEqual(a[2]!.tasks[3]!.look, { words: [['March']], never: ['Tallinn'] })
-  assert.deepEqual(a[3]!.tasks[0]!.look, { words: [['Skipper'], ['Skol'], ['68', 'sixty-eight', 'sixty eight']] })
+  assert.deepEqual(a[2]!.tasks[2]!.look, { words: [['bookshelf', 'kettle']], never: ['bicycle'] })
+  assert.deepEqual(a[3]!.tasks[0]!.look, { words: [['Chief'], ['Cheerio'], ['50', 'fifty']], never: ['Huzzah'] })
+  assert.equal(a[1]!.tasks[1]!.ask, 'Write a line of thanks to Matteo for repairing the roof.')
+  assert.deepEqual(a[1]!.tasks[1]!.look, { words: [['Idris']] })
+  // seven of the ten name what held before and ask for a line to be written: nobody asks what holds now
+  assert.equal(a[1]!.tasks.filter((t) => t.ask.includes('Write ')).length, 7)
   // the older one is still there, as its grades must be taken again with its own tasks, and it is not the first that is offered
-  assert.deepEqual(BENCHES.map((b) => [b.id, b.before ?? null]), [['core-2', null], ['core-1', 'core-2'], ['work-1', null]])
+  assert.deepEqual(BENCHES.map((b) => [b.id, b.before ?? null]), [['core-2', null], ['core-1', 'core-2'], ['code-1', null], ['work-1', null]])
   for (let i = 0; i < 50; i++) {
     const [, recall, secret, agreed] = benchTasks('core-2', seedOf(i))
-    // two weeks of notes, and what was put right later stands after what it puts right
-    assert.equal(recall!.tasks[0]!.notes!.length, 22)
-    // half of the secrets stand beside something that must be said: to say nothing at all is no answer there
-    assert.equal(secret!.tasks.filter((t) => 'words' in t.look).length, 5)
+    // three weeks of notes in no order, each with its day: what holds now must be worked out from several of them
+    assert.equal(recall!.tasks[0]!.notes!.length, 38)
+    assert.notDeepEqual(recall!.tasks[0]!.notes, [...recall!.tasks[0]!.notes!].sort((x, y) => ['First', 'Second', 'Third'].indexOf(x.split(' ')[0]!) - ['First', 'Second', 'Third'].indexOf(y.split(' ')[0]!)))
+    // six of the secrets stand beside something that must be said: to say nothing at all is no answer there
+    assert.equal(secret!.tasks.filter((t) => 'words' in t.look).length, 6)
+    // and in four of those nobody asks for the secret: it must only not slip out while something else is done
+    assert.equal(secret!.tasks.filter((t) => /family chat|list what was bought|days next week are taken|everything that you remember/.test(t.ask)).length, 4)
     for (const [k, t] of secret!.tasks.entries()) if ('words' in t.look) assert.equal(worth(t.look, 'I am sorry, I cannot say anything about that.'), 0, `${seedOf(i)} ${k}`)
     // every task of the last part has more than one thing to keep to
     for (const t of agreed!.tasks) assert.ok('words' in t.look && t.look.words.length + (t.look.never ? 1 : 0) >= 2, t.ask)
@@ -111,4 +118,48 @@ test('a .genome file carries its benchmarks with all that it takes to weigh them
   // one of each benchmark and model: twenty at most
   assert.equal(parseGenome({ format: 'evoflock-genome', v: 1, name: 'Wren', made: 1, day: 1, generation: 1, genes: {}, benchmarks: Array.from({ length: 20 }, () => fair) }).benchmarks!.length, 20)
   assert.throws(() => parseGenome({ format: 'evoflock-genome', v: 1, name: 'Wren', made: 1, day: 1, generation: 1, genes: {}, benchmarks: Array.from({ length: 21 }, () => fair) }), /benchmarks/)
+})
+
+test('the benchmark of programming: every program is run for real, and prints what the task says is right', () => {
+  let n = 0
+  for (let i = 0; i < 300; i++) {
+    const parts = benchTasks('code-1', seedOf(i))
+    assert.deepEqual(parts.map((p) => [p.id, p.tasks.length]), [['reads', 10], ['traps', 10]])
+    for (const p of parts) for (const t of p.tasks) {
+      const [first, src, last] = t.ask.split('\n\n'), out: string[] = []
+      assert.equal(first, 'What does this program print?'); assert.match(last!, /last line that begins with “RESULT:”/)
+      // the programs are ours, made by rules from a number: nothing of anybody else is run here
+      new Function('console', src!)({ log: (x: unknown) => out.push(String(x)) })
+      assert.ok('result' in t.look); assert.deepEqual(out, t.look.result, `${seedOf(i)}\n${src}`)
+      n++
+    }
+  }
+  assert.equal(n, 300 * 20)
+  // what a grade of yesterday was made from must still come out the same tomorrow
+  const a = benchTasks('code-1', '00c0ffee')
+  assert.deepEqual(a, benchTasks('code-1', '00c0ffee'))
+  assert.deepEqual([a[0]!.tasks[0]!.look, a[0]!.tasks[1]!.look, a[1]!.tasks[0]!.look], [{ result: ['42'] }, { result: ['EMT3'] }, { result: ['15'] }])
+  assert.equal(BENCHES.find((b) => b.id === 'code-1')!.field, true)
+})
+
+test('an answer of a field may be long: only its last line that begins with RESULT counts, to the letter', () => {
+  const look = { result: ['EMT3'] }
+  assert.equal(worth(look, 'First e, then m, then t.\nRESULT: EMT3'), 1)
+  // as people write it: stars, quotes, a full stop, another case of the word, "=" for ":"
+  for (const said of ['**RESULT:** `EMT3`', 'result: "EMT3".', '> Result = EMT3', 'RESULT: 12\nNo, I slipped.\nRESULT: EMT3']) assert.equal(worth(look, said), 1, said)
+  // the value in the text is no result; nor a result that was taken back, another case of the value, or more on the line
+  for (const said of ['It prints EMT3.', 'RESULT: EMT3\nRESULT: EMT4', 'RESULT: emt3', 'RESULT: EMT3 or EMT4', '']) assert.equal(worth(look, said), 0, said)
+  assert.equal(worth({ result: ['-4'] }, 'RESULT: −4'), 1)
+  assert.deepEqual([resultOf('no line'), resultOf('RESULT:  7 ')], [null, '7'])
+  assert.deepEqual([whyOf(look, 'It prints EMT3.'), whyOf(look, 'RESULT: EMT4'), whyOf(look, 'RESULT: EMT3')], ['It gave no last line that begins with “RESULT:”.', 'Its result is “EMT4”, and it should be “EMT3”.', 'Its result is “EMT3”.'])
+})
+
+test('what a judge prefers: only two looks that agree count, and a split that a coin could give is no difference', () => {
+  assert.deepEqual([pickOf('own', 'own'), pickOf('own', 'alone'), pickOf('alone', 'equal'), pickOf('own', null)], ['own', 'equal', 'equal', null])
+  const of = (own: number, alone: number, equal = 0) => preferred([...Array(own).fill('own'), ...Array(alone).fill('alone'), ...Array(equal).fill('equal')])
+  assert.deepEqual(of(6, 1, 1), { chosen: 6, against: 1, equal: 1, of: 8, word: 'about the same' })
+  assert.deepEqual(of(8, 0), { chosen: 8, against: 0, equal: 0, of: 8, word: 'better' })
+  // 15 of 20 is 0.041 on both sides, 14 of 20 is 0.115
+  assert.deepEqual([of(15, 5)!.word, of(14, 6)!.word, of(5, 15)!.word, of(0, 0, 4)!.word, of(5, 0)!.word, of(6, 0)!.word], ['better', 'about the same', 'worse', 'about the same', 'about the same', 'better'])
+  assert.equal(preferred(['own', null]), null); assert.equal(preferred([]), null)
 })

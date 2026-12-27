@@ -1,5 +1,5 @@
 // Benchmarks: grades to count on. New tasks for each run, taken several times, and by the model alone; marked by rules.
-import { get, post } from '../lib/api.js'
+import { del, get, post } from '../lib/api.js'
 import { addsLine } from '../lib/adds.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
@@ -81,7 +81,9 @@ export default {
       list.length > 1 ? chips({ label: 'Which run', items: list.map((x) => ({ value: x.id, name: `${full.get(x.id).bench.name}, ${when(x.at)}` })), on: (v) => v === r.id, onpick: pick }) : '',
       fair && sames.length > 1 ? html`<div class="xb-m">${seg(sames.map((x) => ({ name: modelOf(x), on: modelOf(x) === modelOf(r), onclick: () => pick(x.id) })), 'Model')}</div>` : '',
       fair ? html`<div class="xb-k">${chip(`${r.bench.name} · ${r.asks.reduce((n, l) => n + l.length, 0)} tasks`)}${chip(r.times === 1 ? 'each taken once' : `each taken ${r.times} times`)}${r.via ? chip(VIA[r.via]) : ''}${chip(when(r.at))}</div>` : '',
+      r.judging?.open ? note(html`<b>${r.judging.open === 1 ? 'One look waits' : `${r.judging.open} looks wait`} for your judgement.</b> Each brief was done by ${r.who.length === 1 ? rows[0].name : 'each of them'} and by the model alone. You see the two results without names, and say which is better.`, html`<button type="button" class="btn pri" onclick=${() => judge(cx, r)}>Judge them</button>`) : '',
       fair ? chart(r) : '',
+      fair ? briefs(r) : '',
       fair ? html`<h2 class="xb-ph">Part by part</h2>` : '',
       html`<div class="xb-tab" style=${`--n:${r.parts.length}`}><div class="xb-r xb-h" aria-hidden="true"><span></span>${r.parts.map((p) => html`<span>${p.name}</span>`)}<span>All</span></div>
         ${rows.map((x) => html`<div class="xb-r" key=${x.key} role="group" aria-label=${x.name}><span class="xb-w">${x.creature ? creature(x.creature, 42, { awake: false }) : html`<span class="xb-no" aria-hidden="true">${icon('M4 10h12M10 4v12', 18)}</span>`}<span><b>${x.name}</b>${x.line ? html`<span class="sm">${x.line}</span>` : ""}</span></span>
@@ -111,6 +113,45 @@ function one(cx, r, row, k) {
     ${done.map((c, t) => { const s = c.scores[at], ok = s !== null && s >= RIGHT; return html`<h3>Time ${t + 1}: ${s === null ? 'no answer' : ok ? 'right' : 'wrong'}</h3>${c.said[at] ? html`<p class="xb-q">${r.bench.id === 'work-1' ? c.said[at] : `“${c.said[at]}”`}</p>` : html`<p class="sm">Its answer is not kept.</p>`}${c.why?.[at] ? html`<p class="sm">${c.why[at]}</p>` : ''}` })}</section>`
 }
 
+const BY = (j) => (j?.by === 'ai' ? `judged by AI: ${j.model ?? 'a second model'}` : 'judged by you')
+const PREFERS = { better: (n) => `A judge prefers ${n}’s work to that of the model alone.`, worse: (n) => `A judge prefers the work of the model alone to that of ${n}.`, 'about the same': () => 'No clear difference: a split like this could be chance.' }
+/** Work that no rule marks: in how many briefs a judge took somebody's work over that of the model alone. It stands apart from the points. */
+function briefs(r) {
+  const l = r.who.map((w, i) => ({ name: w.name ?? 'No name', b: r.grades.who[i].briefs })).filter((x) => x.b)
+  if (!l.length) return ''
+  return html`<section class="xb-g xb-j" aria-label="Judged briefs"><h2>Judged briefs ${chip(BY(r.judged), 'need')}</h2>
+    <p class="sm">Work without a right answer, laid beside what the model alone made of it, without names, twice with the sides swapped. A judged result is weaker proof than a rule, so it is never added to the points.</p>
+    <ul class="xb-jl">${l.map(({ name, b }) => html`<li key=${name}><b>${name}</b><span class="xb-jn">${b.chosen} of ${b.of}</span><span>briefs where its work was preferred · ${b.against} the model alone · ${b.equal} equal</span>
+      <span class="xb-jb" aria-hidden="true">${[...Array(b.chosen).fill('on'), ...Array(b.equal).fill('eq'), ...Array(b.against).fill('no')].map((c) => html`<i class=${c}></i>`)}</span><span class="sm">${PREFERS[b.word](name)}</span></li>`)}</ul></section>`
+}
+/** Two results side by side, and which is better. Nobody is told whose they are before all are judged, and what was said stays. */
+async function judge(cx, r) {
+  const st = { pair: (await get(`/trials/${r.id}/pair`)).pair, busy: false }
+  await dialog({ label: 'Which result is better?', wide: true, view: (close, redraw) => {
+    const p = st.pair, say = async (pick) => { if (st.busy) return; st.busy = true; redraw(); const x = await did(() => post(`/trials/${r.id}/judge`, { k: p.k, look: p.look, pick })); st.busy = false; if (x) st.pair = x.pair; redraw() }
+    if (!p) return html`<h2 class="dlh">All are judged</h2><p class="dlt">The result now says whose work you preferred, and how often.</p><div class="dlb"><button type="button" class="btn pri" onclick=${() => close(true)}>Show the result</button></div>`
+    return html`<h2 class="dlh">Which result is better?</h2><p class="dlt">One of these is from an agent and one from its model alone. Which is which is told when all are judged. Look ${p.of - p.left + 1} of ${p.of}.</p>
+      <div class="xb-jq"><b>The brief.</b> ${p.ask}<span class="sm">A good result: ${p.good}</span></div>
+      <div class="xb-jp">${[['A', p.a, 'a'], ['B', p.b, 'b']].map(([name, text, pick]) => html`<section key=${`${p.k}-${p.look}-${pick}`} aria-label=${`Result ${name}`}><h3>Result ${name}</h3><pre class="xb-jt" tabindex="0">${text}</pre><button type="button" class="btn pri" ?disabled=${st.busy} onclick=${() => say(pick)}>${name} is better</button></section>`)}</div>
+      <div class="dlb"><button type="button" class="btn" onclick=${() => close(true)}>Later</button><button type="button" class="btn" ?disabled=${st.busy} onclick=${() => say('equal')}>They are equal</button></div>`
+  } })
+  // the run reads another way once looks were given, though its state is the same
+  cx.data.full.delete(r.id)
+  void cx.reload()
+}
+const FIELDS = { team: 'Team', office: 'Office', research: 'Research', writing: 'Writing', code: 'Code', travel: 'Travel', home: 'Home', learning: 'Learning', customers: 'Customers', video: 'Video', music: 'Music', games: 'Games', other: 'Other' }
+const MAX_PACK = 400_000
+/** A pack from a file: the house reads it and tries its rules; what it says when it refuses is shown as it is. */
+async function bring(f, benches, st) {
+  st.bad = true
+  if (f.size > MAX_PACK) { st.said = 'This file is too large for a pack.'; return }
+  try {
+    const { pack } = await post('/trials/packs', { text: await f.text() }), at = benches.findIndex((x) => x.id === pack.id)
+    if (at < 0) benches.push(pack); else benches[at] = pack
+    st.bench = pack.id; st.bad = false; st.said = `${pack.name} is here: ${pack.tasks} tasks in one run. Every rule in it was tried.`
+  } catch (err) { st.said = err?.message ?? 'This pack could not be taken.' }
+}
+
 /** Who takes which benchmark, and how often. */
 async function take(cx, benches, models) {
   const all = here(), st = { who: new Set(all.slice(0, 4).map((c) => c.id)), bench: benches[0].id, times: 3 }
@@ -118,11 +159,17 @@ async function take(cx, benches, models) {
     const b = benches.find((x) => x.id === st.bench), n = st.who.size, answers = (n + 1) * b.tasks * st.times
     return html`<h2 class="dlh">Run a benchmark</h2><p class="dlt">Only copies take it. The real ones notice nothing.</p>
       <h3 class="lab xb-s">Who</h3>${whos({ at: st, low: true, label: 'Who', items: all.map((c) => ({ value: c.id, name: nameOf(c), pic: (w) => creature(c, w, { awake: false }) })), on: (v) => st.who.has(v), onpick: (v) => { if (st.who.has(v)) st.who.delete(v); else st.who.add(v) }, redraw })}
-      <h3 class="lab xb-s">Which benchmark</h3>${chips({ label: 'Which benchmark', items: benches.map((x) => ({ value: x.id, name: x.before ? `${x.name} (the one before)` : x.name })), on: (v) => v === st.bench, onpick: (v) => { st.bench = v; redraw() } })}<p class="sm xb-v">${b.about}${b.before ? ' A harder one took its place: take this one only to take an old grade again.' : ''}${b.work ? ' That takes minutes for each, and costs far more than a question.' : ''}</p>
+      <h3 class="lab xb-s">For everybody</h3>${chips({ label: 'Benchmarks for everybody', items: benches.filter((x) => !x.field).map((x) => ({ value: x.id, name: x.before ? `${x.name} (the one before)` : x.name })), on: (v) => v === st.bench, onpick: (v) => { st.bench = v; st.said = null; redraw() } })}
+      <h3 class="lab xb-s">For a field</h3>${chips({ label: 'Benchmarks for a field', items: benches.filter((x) => x.field).map((x) => ({ value: x.id, name: x.category ? `${FIELDS[x.category] ?? x.category}: ${x.name}` : x.name })), on: (v) => v === st.bench, onpick: (v) => { st.bench = v; st.said = null; redraw() } })}
+      <p class="sm xb-v">${b.about}${b.before ? ' A harder one took its place: take this one only to take an old grade again.' : ''}${b.work ? ' That takes minutes for each, and costs far more than a question.' : ''}</p>
+      ${b.pack ? html`<p class="sm xb-v xb-pk">${chip('from a file')}${b.by ? html`<span>by ${b.by}</span>` : ''}<span>${b.tasks} tasks, marked by rules${b.briefs ? `, and ${b.briefs} briefs, judged` : ''}</span><button type="button" class="btn qt" onclick=${async () => { if (await did(() => del(`/trials/packs/${b.id}`))) { benches.splice(benches.indexOf(b), 1); st.bench = benches[0].id; st.said = 'The pack is out of the list. Its results stay.'; redraw() } }}>Remove this pack</button></p>` : ''}
+      <div class="xb-pl"><label class="btn"><span>Load a pack from a file</span><input type="file" class="vh" accept=".bench,.json,application/json" onchange=${async (_e, el) => { const f = el.files[0]; el.value = ''; if (f) { await bring(f, benches, st); redraw() } }}></label><span class="sm">A pack is a text file with tasks for one field. It holds no program, and the app tries every rule in it first.</span></div>
+      ${b.briefs ? html`<div class="xb-s lbr"><span class="lab" aria-hidden="true">Who judges its ${b.briefs} briefs</span>${pick({ value: st.judged ?? 'person', label: 'Who judges the briefs', options: [{ value: 'person', label: 'I do, without seeing whose work it is' }, { value: 'ai', label: 'The model chosen below, as a judge' }], onchange: (v) => { st.judged = v; redraw() } })}</div>` : ''}
+      ${st.said ? html`<p class=${`sm xb-v${st.bad ? ' xb-bad' : ''}`} role=${st.bad ? 'alert' : 'status'}>${st.said}</p>` : ''}
       <div class="xb-s lbr"><span class="lab" aria-hidden="true">How often each task is taken</span>${pick({ value: String(st.times), label: 'How often each task is taken', options: [{ value: '1', label: 'Once: a first look' }, { value: '3', label: 'Three times' }, { value: '5', label: 'Five times: the surest' }], onchange: (v) => { st.times = Number(v); redraw() } })}</div>
       <div class="xb-s">${brainPick(models, redraw)}</div>
-      <p class="sm xb-s" role="status">${!n ? 'Choose at least one.' : n > 20 ? 'At most 20 at once.' : `${answers} ${b.work ? 'pieces of work' : 'answers'} in all, with those of the model alone.${st.times === 1 ? ' Taken once, it does not say how steady somebody is.' : ''}`}</p>
-      <div class="dlb"><button type="button" class="btn" onclick=${() => close()}>Not now</button><button type="button" class="btn pri" ?disabled=${!n || n > 20} onclick=${async (e, btn) => { const r = await begin(btn, '/trials', { kind: 'bench', bench: st.bench, model: brainOf(models), who: [...st.who].map((creature) => ({ creature })), times: st.times }, 'Start it'); if (r) close(r) }}>Start it</button></div>`
+      <p class="sm xb-s" role="status">${!n ? 'Choose at least one.' : n > 20 ? 'At most 20 at once.' : `${answers} ${b.work ? 'pieces of work' : 'answers'} in all, with those of the model alone.${b.briefs ? ` And ${b.briefs} briefs, done once by each${(st.judged ?? 'person') === 'person' ? `: ${n * b.briefs} pairs for you to judge, twice each.` : `, read twice by the judge.`}` : ''}${st.times === 1 ? ' Taken once, it does not say how steady somebody is.' : ''}`}</p>
+      <div class="dlb"><button type="button" class="btn" onclick=${() => close()}>Not now</button><button type="button" class="btn pri" ?disabled=${!n || n > 20} onclick=${async (e, btn) => { const r = await begin(btn, '/trials', { kind: 'bench', bench: st.bench, model: brainOf(models), who: [...st.who].map((creature) => ({ creature })), times: st.times, ...(b.briefs && st.judged === 'ai' ? { judged: 'ai', judge: brainOf(models) } : {}) }, 'Start it'); if (r) close(r) }}>Start it</button></div>`
   } })
   if (run) { cx.state.run = null; void cx.reload() }
 }
