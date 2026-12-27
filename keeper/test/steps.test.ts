@@ -23,6 +23,13 @@ function record() {
 const wake = { id: 7, startedAt: T0, endedAt: T0 + 40 * MIN }
 const short = (s: ReturnType<typeof stepsOf>['steps']) => s.map((x) => [x.act, x.exact, x.result])
 
+test('a helper that it started is called one, and so is what a helper did', () => {
+  const { log, call, own } = record()
+  call(T0 + 1000, 'a', 'Agent', { description: 'Read the old pages', prompt: 'Read them all' }, 'started')
+  own(T0 + 2000, 'model-tool_call', { id: 'b', name: 'Bash', input: { command: 'ls' }, helper: true })
+  assert.deepEqual(stepsOf(log.db, wake, UID, T0 + DAY).steps.map((s) => [s.act, s.exact, s.helper]), [['helped', 'Read the old pages', undefined], ['ran', 'ls', true]])
+})
+
 test('each call is a step with its exact words, what came of it and how long it took', () => {
   const { log, call, own } = record()
   call(T0 + 1000, 'a', 'Bash', { command: 'ls photos/' }, '24 names')

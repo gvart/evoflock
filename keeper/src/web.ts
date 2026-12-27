@@ -2377,6 +2377,10 @@ function makeSite(o: SiteOptions) {
     return typeof tool === 'string' ? { tool: tool.slice(0, 80), at: e!.at } : null
   }
 
+  /** How many helpers it started since then. One that a helper starts counts too: all of them are gone after the work. */
+  const helpersSince = (from: number): number =>
+    (o.log.db.prepare("SELECT count(*) AS n FROM events WHERE type = 'model-tool_call' AND source = 'creature' AND at >= ? AND json_extract(payload, '$.name') IN ('Agent', 'Task')").get(from) as { n: number }).n
+
   /** What the list of creatures shows of this one. */
   function listing() {
     const c = creatureNow()
@@ -2391,7 +2395,7 @@ function makeSite(o: SiteOptions) {
     const last = b?.last, awake = last !== undefined && last.endedAt === null && c?.state !== 'dead'
     return {
       name: c?.name ?? null, lifeId: c?.lifeId ?? null, alive: c !== null && c.state !== 'dead', birth: birthNow(), mode: c?.mode ?? null,
-      awake, /** awake: the tool it used last in this wake, and since when */ doing: awake ? doingSince(last.startedAt as number) : null,
+      awake, /** awake: the tool it used last in this wake, and since when */ doing: awake ? doingSince(last.startedAt as number) : null, /** temporary helpers it started in this wake */ helpers: awake ? helpersSince(last.startedAt as number) : 0,
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
       /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}),
       state: c?.state ?? 'empty', day: c?.day ?? null, ...(c?.colours ? { colours: c.colours } : {}), ...(c?.pattern ? { pattern: c.pattern } : {}),

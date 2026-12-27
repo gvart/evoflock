@@ -27,6 +27,13 @@ export function workIn(house: Demo) {
       chat.keepCommand(room, r.name as string, { project: r.id })
       return { id: r.id as number, room, project: r.project as number }
     },
+    /** What it says to the person, with files of its own. */
+    says(id: number, text: string, files: { name: string; text: string }[] = []): number {
+      const l = files.map((f) => { const at = chat.newFileId(); writeFileSync(chat.fileAt(at), f.text); return chat.keep(at, me(id), f.name, Buffer.byteLength(f.text)) })
+      const db = new DatabaseSync(join(house.dataOf(id), 'brain.db'))
+      try { db.prepare("INSERT INTO messages (direction, text, at, files) VALUES ('out', ?, ?, ?)").run(text, Date.now(), JSON.stringify(l)) } finally { db.close() }
+      return chat.roomWith(id)
+    },
     /** What the last piece of work on a job has cost; `counted` false: a part of it has no price. */
     cost(job: number, usd: number, counted: boolean) { const db = new DatabaseSync(board('jobs.db')); try { db.prepare('UPDATE works SET usd = ?, counted = ?, settled = 1 WHERE run = (SELECT max(id) FROM runs WHERE job = ?)').run(usd, counted ? 1 : 0, job) } finally { db.close() } },
     file(by: number | null, name: string, text = 'x') { const id = chat.newFileId(); writeFileSync(chat.fileAt(id), text); return chat.keep(id, by === null ? null : me(by), name, text.length).id },
