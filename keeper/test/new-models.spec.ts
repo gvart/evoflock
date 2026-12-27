@@ -313,7 +313,7 @@ test('the limits of one that thinks with a paid model speak of its money, not of
     await page.getByRole('option', { name: 'A part of its own' }).click()
     await page.getByLabel('A day, in $').fill('2.50')
     await page.getByLabel('A week, in $').fill('4')
-    await page.getByRole('button', { name: 'Give it' }).click()
+    await page.getByRole('button', { name: 'Use it' }).click()
     await expect(page.locator('#page')).toContainText('$0.50 of $2.50')
     await expect(page.locator('#page')).toContainText('at most $4.00')
     expect(wrong).toEqual([])
@@ -348,4 +348,31 @@ test('a model says whether it understands pictures and how fast it answered, and
     await expect(page.getByText(/nderstands pictures|reads only text|o answer\.|answers/i)).toHaveCount(0)
     expect(wrong).toEqual([])
   } finally { await x.close() }
+})
+
+test('one agent takes another model on its own page, and goes back to Claude there', async ({ page }) => {
+  const x = await modelsWorld({ login: true }), s = await modelServer(good, 'sk-SENTINEL-key-9876')
+  try {
+    const wrong = await enter(page, x.w.base, '#/models')
+    expect(await page.evaluate(async (at) => (await fetch('/api/models', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Cellar', provider: 'local', modelId: 'gemma3:12b', baseUrl: at, key: 'sk-SENTINEL-key-9876' }) })).status, s.at)).toBe(200)
+    const id = x.entries()[0]!.id
+    expect(await page.evaluate(async (m) => (await fetch(`/api/models/${m}/test`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, id)).toBe(200)
+    await page.goto(`${x.w.base}/#/c/1/model`)
+    await title(page, 'What Wren thinks with')
+    const list = page.getByRole('radiogroup', { name: 'What Wren thinks with' }), one = (name: RegExp) => list.getByRole('radio', { name })
+    await expect(one(/^Claude/)).toHaveAttribute('aria-checked', 'true')
+    await expect(one(/^Claude/)).toContainText('In use')
+    await expect(page.getByRole('radiogroup', { name: 'Everyday wakes' }).getByRole('radio')).toHaveText(['Sonnet', 'Opus', 'Haiku'])
+    await one(/^Cellar/).click()
+    const box = page.getByRole('dialog')
+    await expect(box.getByRole('heading')).toHaveText('Wren thinks with Cellar')
+    await expect(box.getByRole('combobox', { name: /^Agent/ })).toHaveCount(0)
+    await box.getByRole('button', { name: 'Use it' }).click()
+    await expect(one(/^Cellar/)).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByRole('heading', { name: 'Which Claude' })).toHaveCount(0)
+    await one(/^Claude/).click()
+    await expect(one(/^Claude/)).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByRole('heading', { name: 'Which Claude' })).toBeVisible()
+    expect(wrong).toEqual([])
+  } finally { await x.close(); await s.close() }
 })

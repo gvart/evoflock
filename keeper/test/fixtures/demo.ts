@@ -10,6 +10,7 @@ import { pathsOf } from '../../src/creatures.ts'
 import * as helper from '../../src/helper.ts'
 import { localWeb } from '../../src/local-web.ts'
 import { EventLog } from '../../src/log.ts'
+import { readSecret, writeSecret } from '../../src/minds.ts'
 import { saveDesk } from '../../src/models.ts'
 import { writeSetup } from '../../src/setup.ts'
 import { makeSteward, type Steward, type StewardOptions } from '../../src/steward.ts'
@@ -99,7 +100,7 @@ export async function demo(o: { telegram?: { api?: string; every?: number }; evo
   writeSetup(keeperData, { setupDone: o.size !== 0, passwordChanged: o.size !== 0, choices: {} })
   mkdirSync(join(c.root, 'models'), { recursive: true }); saveDesk(join(c.root, 'models'), { timeZone: 'UTC', ask: 'demo' })
   const life = { ...e, clock }
-  const one: helper.HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock, owner: e.owner, life: { keeperData, livesDir: life.livesDir, ops: life.ops } }
+  const one: helper.HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock, owner: e.owner, life: { keeperData, livesDir: life.livesDir, ops: life.ops }, mind: { dir: join(c.root, 'models'), creature: 1, url: 'http://127.0.0.1:8091/v1', readEnv: () => readSecret(join(c.root, 'creature.env')), writeEnv: (t) => writeSecret(join(c.root, 'creature.env'), t), ready: () => true } }
   const places: Places = { roots: c.roots, one: { can: true, home: e.creatureHome, data: e.dataDir, env: join(c.root, 'creature.env') }, models: join(c.root, 'models'), accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections'), keys: join(c.root, 'creature-keys'), relay: join(c.root, 'relay') }
   // as at a restart of the whole house: what waits is unpacked while nothing here is open
   const again = async () => { await new Promise((r) => setTimeout(r, 200)); await web.close(); await moveIn(places, clock, () => {}); steward = here(); web = await page(web.port) }

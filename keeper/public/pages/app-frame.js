@@ -4,7 +4,7 @@
 //
 // The page's own css begins with  @import "./app-frame.css";  A page that belongs to one of the six (Backup to Environments)
 // has a way back to it over its title. On a phone there is no column: the list is on More (`house`). A page of one agent has
-// no column either: its three stand as small tabs under the title.
+// no column either: its four stand as small tabs under the title.
 import { house } from '../lib/house.js'
 import { views } from '../lib/parts.js'
 import { icon, isPhone } from '../lib/ui.js'
@@ -21,7 +21,7 @@ const SIX = [
 ]
 /** The pages behind one of the six. */
 const UNDER = { backup: 'computers', costs: 'safety', features: 'app', phone: 'app', account: 'app' }
-const OWN = [['limits', 'Its day'], ['steady', 'How steady'], ['controls', 'Pause or end']]
+const OWN = [['model', 'Model'], ['limits', 'Its day'], ['steady', 'How steady'], ['controls', 'Pause or end']]
 
 /** Something about the computers that needs a look, or nothing. */
 export function trouble() {

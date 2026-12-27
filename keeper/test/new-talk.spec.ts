@@ -299,3 +299,27 @@ for (const theme of ['dark', 'light']) {
     expect(wrong).toEqual([])
   })
 }
+
+test('yours stand to the right on another ground than theirs, large and small', async ({ page }) => {
+  const wrong = await enter(page), r = await room(page, ['Which clock is right?'])
+  v.say(1, r.id, 'The one at the harbour.\n\nThe other is slow.')
+  await expect(front(page)).toContainText('The one at the harbour.')
+  const look = (at: string) => page.locator(at).evaluate((e) => { const b = e.getBoundingClientRect(), p = e.closest('ol, .ldl')!.getBoundingClientRect(); return { left: b.left - p.left, right: p.right - b.right, ground: getComputedStyle(e).backgroundColor } })
+  const mine = await look('.tl > .mine .tbu'), theirs = await look('.tl > li[data-id]:not(.mine) .tbu')
+  expect(mine.right).toBeLessThan(theirs.right)
+  expect(theirs.left).toBeLessThan(mine.left)
+  expect(mine.ground).not.toBe(theirs.ground)
+  // the small chat at the edge
+  await page.evaluate(() => { location.hash = '#/c/1' })
+  await expect(page.getByRole('heading', { name: /^Alba is/ })).toBeVisible()
+  await page.evaluate((id) => import('/edge.js' as string).then((m) => m.talkTo({ room: id })), r.id)
+  await expect(page.locator('.ldm.me .ldb')).toHaveText('Which clock is right?')
+  await page.waitForTimeout(600)
+  const small = await look('.ldm.me .ldb'), other = await look('.ldm[role=article]:not(.me) .ldb')
+  expect(small.right).toBeLessThan(other.right)
+  expect(other.left).toBeLessThan(small.left)
+  expect(small.ground).not.toBe(other.ground)
+  // the lines it wrote stay lines
+  expect(await page.locator('.ldm[role=article]:not(.me) .ldb').evaluate((e) => (e as HTMLElement).innerText)).toContain('harbour.\n\nThe other')
+  expect(wrong).toEqual([])
+})

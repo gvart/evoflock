@@ -231,7 +231,7 @@ test('the limits: its part of the plan, and how long it is awake at a time witho
   expect(wrong).toEqual([])
 })
 
-test('six settings, with what belongs to one of them behind it; one agent has its own three', async ({ page }) => {
+test('six settings, with what belongs to one of them behind it; one agent has its own four', async ({ page }) => {
   const wrong = await enter(page, '#/app'), list = page.getByRole('navigation', { name: 'Settings', exact: true }), at = page.locator('#page')
   await expect(list.getByRole('link').locator('b')).toHaveText(['Models', 'Connections', 'Access', 'Environments', 'Costs and safety', 'This app'])
   for (const [open, title] of [['Change: Features', 'Features'], ['Open: Your phone', 'Your phone'], ['Open: Evoflock account', 'Evoflock account']] as const) {
@@ -244,7 +244,7 @@ test('six settings, with what belongs to one of them behind it; one agent has it
   }
   await page.goto(`${house.base}/#/c/1/limits`)
   const own = page.getByRole('navigation', { name: 'Its settings' })
-  await expect(own.getByRole('link')).toHaveText(['Its day', 'How steady', 'Pause or end'])
+  await expect(own.getByRole('link')).toHaveText(['Model', 'Its day', 'How steady', 'Pause or end'])
   await expect(list).toHaveCount(0)
   await own.getByRole('link', { name: 'Pause or end' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Pause or end' })).toBeVisible()
@@ -254,7 +254,7 @@ test('six settings, with what belongs to one of them behind it; one agent has it
 
 for (const [width, theme] of [[1440, 'dark'], [1000, 'light'], [390, 'dark'], [360, 'light']] as const) test(`${width} px, ${theme}: nothing sideways, everything can be read and pressed`, async ({ page }) => {
   const wrong = await enter(page, '#/app', { width, theme })
-  for (const at of ['app', 'features', 'safety', 'backup', 'computers', 'c/1/limits', 'c/1/steady', 'c/1/controls']) {
+  for (const at of ['app', 'features', 'safety', 'backup', 'computers', 'c/1/model', 'c/1/limits', 'c/1/steady', 'c/1/controls']) {
     await page.goto(`${house.base}/#/${at}`); await page.reload()
     await page.locator('#page h1').waitFor(); await page.waitForTimeout(500)
     expect(await sideways(page), at).toBe(false)
@@ -465,7 +465,7 @@ test('from one setting to the next only what is inside changes: the list keeps i
     await expect(list.locator('[aria-current]')).toHaveText(new RegExp(name))
     if (title) await expect(page.getByRole('heading', { level: 1, name: title })).toBeFocused()
   }
-  // the three settings of one agent: their tabs stand still
+  // the settings of one agent: their tabs stand still
   await page.evaluate(() => { location.hash = '#/c/1/limits' })
   await expect(page.getByRole('heading', { level: 1, name: 'Alba’s day' })).toBeVisible()
   await page.waitForTimeout(700)
