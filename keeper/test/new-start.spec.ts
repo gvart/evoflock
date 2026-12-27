@@ -1,4 +1,4 @@
-// The welcome of the new look: the film, five questions, connecting an AI, and that the first one wakes with what was answered.
+// The welcome of the new look: the film, its questions, connecting an AI, and that the first one wakes with what was answered.
 import { expect, test, type Page } from '@playwright/test'
 import { DEMO_PASSWORD } from './fixtures/demo.ts'
 import { evoflock } from './fixtures/evoflock.ts'
@@ -60,7 +60,20 @@ test('from the film to the first one: everything that was answered is kept or se
   await page.getByLabel(/^A password of your own/).fill('a much longer one')
   await press(page, 'Next')
 
-  await title(page, 'Who is the first?')
+  // why there has to be one is said, and it can be shaped, in two more steps
+  await title(page, 'What should your first agent do?')
+  await expect(page.locator('#page')).toContainText('Agents do the work in Evoflock, so you start with one.')
+  await expect(page.locator('#page').getByRole('listitem')).toHaveCount(3)
+  await expect(page.getByRole('radio', { name: 'Look things up It reads about code and maps, and writes you a short summary.' })).toBeChecked()
+  await expect(page.getByText('Step 3 of 4')).toBeVisible()
+  await page.getByLabel('Its name').fill('Fern')
+  await page.getByLabel('Or in your words').fill('Plan three days in Lisbon')
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
+  await page.getByLabel(/^Shape its character/).check()
+  await expect(page.getByText('Step 3 of 6')).toBeVisible()
+  await press(page, 'Next')
+
+  await title(page, 'Who is Fern?')
   await press(page, 'Careful')
   await expect(page.getByRole('status')).toHaveText('“I heard it. I wrote down the time.”')
   const daring = page.getByRole('slider', { name: 'From careful to daring' })
@@ -76,7 +89,6 @@ test('from the film to the first one: everything that was answered is kept or se
   await expect(page.getByRole('radio', { name: 'Sand' })).toBeChecked()
   await page.locator('label').filter({ has: page.getByRole('radio', { name: 'Violet' }) }).click()
   await expect(page.locator('.swh')).toHaveCSS('color', 'rgb(196, 168, 255)')
-  await page.getByLabel('Its name').fill('Fern')
   await page.getByLabel(/^Something it should know/).fill('You love old maps')
   await press(page, 'Next')
 
@@ -110,7 +122,7 @@ test('from the film to the first one: everything that was answered is kept or se
   page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/setup')) setup.push(r.postDataJSON()) })
   await press(page, 'Wake Fern')
   const { model, ...sent } = (await born).postDataJSON()
-  expect(sent).toEqual({ lifespanDays: 90, mode: 'with', runtime: 'container', boards: 'commons', name: 'Fern', nature: { talkative: 60, careful: 5, restless: 85 }, about: 'You love old maps', colour: '#C4A8FF', limit: { kind: 'time', minutesPerDay: 480 } })
+  expect(sent).toEqual({ lifespanDays: 90, mode: 'with', runtime: 'container', boards: 'commons', name: 'Fern', nature: { talkative: 60, careful: 5, restless: 85 }, about: 'You love old maps', colour: '#C4A8FF', task: 'Plan three days in Lisbon', limit: { kind: 'time', minutesPerDay: 480 } })
   expect(model).toMatch(/^m/)
   expect(setup).toEqual([{ step: 'password', data: { password: 'a much longer one' } }, { step: 'safety', data: { backups: true, alerts: true, saidVsDid: true } }, { step: 'done', data: {} }])
   expect((await put).postDataJSON()).toEqual({ asks: false })
@@ -122,6 +134,8 @@ test('from the film to the first one: everything that was answered is kept or se
   const list = await (await page.request.get(`${house.base}/api/creatures`)).json()
   expect(list.creatures.find((c: { id: number }) => c.id === 2).colours).toEqual(['#C4A8FF'])
   await expect(page.getByRole('link', { name: /^Look at its genes/ })).toBeVisible()
+  await expect(page.locator('.sbx')).toContainText('Plan three days in Lisbon')
+  await expect(page.getByRole('link', { name: /^Give it a job/ })).toHaveCount(0)
   await page.getByRole('link', { name: 'Show me how it works' }).click()
   await expect(page).toHaveURL(/#\/guide$/)
   expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('longer one')
@@ -130,7 +144,7 @@ test('from the film to the first one: everything that was answered is kept or se
 
 test('with a Claude plan: the sign-in is made before the first one wakes, which then needs none', async ({ page }) => {
   await page.route('**/api/claude/token', (r) => r.fulfill({ json: { state: 'connected', kind: 'subscription', checkedAt: 1 } }))
-  const wrong = await enter(page, '#/start/5')
+  const wrong = await enter(page, '#/start/4')
   await page.route('**/api/connections/creatures/2', (r) => r.fulfill({ json: { ok: true } }))
   await press(page, /^Claude/)
   await title(page, 'Sign in with your plan')
@@ -156,7 +170,7 @@ test('with a Claude plan: the sign-in is made before the first one wakes, which 
 
 test('with a Claude plan where nobody can sign in before: the first one wakes without a key, and is then signed in', async ({ page }) => {
   await page.route('**/api/setup', async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const res = await r.fetch(); await r.fulfill({ response: res, json: { ...await res.json(), bareHost: false } }) })
-  const wrong = await enter(page, '#/start/5')
+  const wrong = await enter(page, '#/start/4')
   await page.route('**/api/connections/creatures/2', (r) => r.fulfill({ json: { ok: true } }))
   await press(page, /^Claude/)
   await title(page, 'Use your Claude plan')
@@ -209,7 +223,7 @@ test('a birth that is refused says why, and can be tried again without losing an
   await page.route('**/api/creatures', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 409, json: { ok: false, error: 'There is no room for one more.' } }) : r.continue()))
   await enter(page, '#/start/3')
   await page.getByLabel('Its name').fill('Fern')
-  await to(page, '#/start/5')
+  await to(page, '#/start/4')
   await expect(page.getByRole('radio')).toHaveCount(1)
   await expect(page.getByText('at most $2 a day, $10 a week')).toBeVisible()
   const born = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/creatures'))
@@ -224,17 +238,40 @@ for (const [width, height, theme] of [[1440, 900, 'light'], [1440, 900, 'dark'],
     await page.emulateMedia({ reducedMotion: 'reduce' })
     const wrong = await enter(page, '#/start', { width, height, theme })
     await expect(begin(page)).toBeVisible()
-    for (const n of [0, 1, 2, 3, 4, 5]) {
+    for (const n of [0, 1, 2, 3, 4, 5, 6]) {
       await to(page, n ? `#/start/${n}` : '#/start')
-      if (n) await expect(page.getByText(`Step ${n} of 5`)).toBeVisible()
+      if (n) await expect(page.getByText(`Step ${n} of ${n < 4 ? 4 : 6}`)).toBeVisible()
+      if (process.env.SHOTS) { await page.waitForTimeout(600); await page.screenshot({ path: `${process.env.SHOTS}/q${n}-${width}-${theme}.png`, fullPage: true }) }
       await expect.poll(() => sideways(page), String(n)).toBe(false)
       if (width < 960) await expect.poll(() => small(page), String(n)).toEqual([])
       if (n) expect(await weak(page), String(n)).toEqual([])
       if (width === 1440) await expect.poll(() => page.locator('#page > .body').evaluate((e) => e.scrollHeight - e.clientHeight), String(n)).toBeLessThanOrEqual(0)
+      if (n === 3) await page.getByLabel(/^Shape its character/).check()
     }
     expect(wrong).toEqual([])
   })
 }
+
+test('nothing has to be shaped: in four steps it wakes with a job, or without one', async ({ page }) => {
+  await page.route('**/api/models', (r) => r.fulfill({ json: { models: [{ id: 'a1', name: 'Home server', provider: 'local', modelId: 'x', test: { at: 1, answered: true, tools: true }, money: null, usedBy: [] }] } }))
+  await page.route('**/api/creatures', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 409, json: { ok: false, error: 'No.' } }) : r.continue()))
+  const wrong = await enter(page, '#/start/3'), sent = async () => { const [r] = await Promise.all([page.waitForRequest((q) => q.method() === 'POST' && q.url().endsWith('/api/creatures')), press(page, 'Wake Robin')]); await expect(page.locator('#page [role=alert]')).toContainText('No.'); return r.postDataJSON() }
+  // what was shaped is gone when it is not wanted after all
+  await page.getByLabel(/^Shape its character/).check()
+  await press(page, 'Next'); await title(page, 'Who is Robin?')
+  await press(page, 'Calm'); await press(page, 'Next'); await press(page, 'A month')
+  await to(page, '#/start/3')
+  await page.getByLabel(/^Shape its character/).uncheck()
+  await press(page, 'Next'); await title(page, 'What does Robin think with?')
+  await expect(page.getByText('Step 4 of 4')).toBeVisible()
+  const plain = { lifespanDays: null, mode: 'with', runtime: 'container', boards: 'commons', name: 'Robin', nature: { talkative: 78, careful: 30, curious: 85 }, model: 'a1', limit: { kind: 'time', minutesPerDay: 240 } }
+  expect(await sent()).toEqual({ ...plain, task: 'Find out what is new in the world, and write me a short summary' })
+  await press(page, 'Back')
+  await page.getByText('I will decide later').click()
+  await press(page, 'Next')
+  expect(await sent()).toEqual(plain)
+  expect(wrong).toEqual([])
+})
 
 test('the film can be skipped, and what was answered is there after loading again, but no password', async ({ page }) => {
   await enter(page)
@@ -280,7 +317,7 @@ test('an agent that was opened from evoflock.com before the welcome is offered a
   })
   await enter(page, '#/agent/@ada-l/marlow')
   await expect(page).toHaveURL(/#\/start$/)
-  await to(page, '#/start/5')
+  await to(page, '#/start/4')
   await press(page, 'Wake Robin')
   await expect(page.getByRole('link', { name: /^See what you opened/ })).toHaveAttribute('href', '#/agent/@ada-l/marlow')
   await page.getByRole('link', { name: /^See what you opened/ }).click()
