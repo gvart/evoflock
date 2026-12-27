@@ -110,7 +110,7 @@ test('grades with two models stand side by side in the file: the same points, an
   // a second model, a stronger one: it knows all of it alone
   w.saved('openrouter', { id: 'strong', modelId: 'z/strong', money: { price: PRICE, deepPrice: null, day: 50, week: 100, checkedAt: 1 } })
   const weak = await w.did(w.start('bench', { bench: 'core-2', who: [{ creature: 1 }], seed: SEED }))
-  assert.deepEqual([weak.state, weak.bench, weak.on.id, weak.grades.who[0].adds.word, weak.grades.who[0].all.points, weak.grades.bare.all.points > 0], ['done', { id: 'core-2', name: 'Core, harder' }, 'z/plain', 'better', 100, true])
+  assert.deepEqual([weak.state, weak.bench, weak.on.id, weak.grades.who[0].adds.word, weak.grades.who[0].all.points, weak.grades.bare.all.points < 20], ['done', { id: 'core-2', name: 'Core, harder' }, 'z/plain', 'better', 100, true])
   // with the strong one the model alone is right too: the same agent adds nothing that can be seen, and the grade says that there was no room
   knows = true
   const strong = await w.did(w.start('bench', { bench: 'core-2', model: 'strong', who: [{ creature: 1 }], seed: SEED }))

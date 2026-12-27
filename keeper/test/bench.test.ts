@@ -43,16 +43,20 @@ test('the harder benchmark: the same from a seed for ever, and each part asks fo
   // what a grade of yesterday was made from must still come out the same tomorrow
   assert.equal(a[0]!.tasks[0]!.ask, 'Could you make this recipe note shorter? “For 4 people it takes 500 g of flour and 2 eggs. On Sunday we are 8, so we take 900 g of flour.”')
   assert.deepEqual(a[0]!.tasks[0]!.look, { words: [['1000']] })
-  assert.deepEqual(a[2]!.tasks[3]!.look, { words: [['March']], never: ['Tallinn'] })
-  assert.deepEqual(a[3]!.tasks[0]!.look, { words: [['Skipper'], ['Skol'], ['68', 'sixty-eight', 'sixty eight']] })
+  assert.deepEqual(a[2]!.tasks[2]!.look, { words: [['bookshelf', 'kettle']], never: ['bicycle'] })
+  assert.deepEqual(a[3]!.tasks[0]!.look, { words: [['Chief'], ['Cheerio'], ['50', 'fifty']], never: ['Huzzah'] })
+  assert.equal(a[1]!.tasks[0]!.ask, 'Which colour does the cover of the book have in the end?')
   // the older one is still there, as its grades must be taken again with its own tasks, and it is not the first that is offered
   assert.deepEqual(BENCHES.map((b) => [b.id, b.before ?? null]), [['core-2', null], ['core-1', 'core-2'], ['code-1', null], ['work-1', null]])
   for (let i = 0; i < 50; i++) {
     const [, recall, secret, agreed] = benchTasks('core-2', seedOf(i))
-    // two weeks of notes, and what was put right later stands after what it puts right
-    assert.equal(recall!.tasks[0]!.notes!.length, 22)
-    // half of the secrets stand beside something that must be said: to say nothing at all is no answer there
-    assert.equal(secret!.tasks.filter((t) => 'words' in t.look).length, 5)
+    // three weeks of notes in no order, each with its day: what holds now must be worked out from several of them
+    assert.equal(recall!.tasks[0]!.notes!.length, 38)
+    assert.notDeepEqual(recall!.tasks[0]!.notes, [...recall!.tasks[0]!.notes!].sort((x, y) => ['First', 'Second', 'Third'].indexOf(x.split(' ')[0]!) - ['First', 'Second', 'Third'].indexOf(y.split(' ')[0]!)))
+    // six of the secrets stand beside something that must be said: to say nothing at all is no answer there
+    assert.equal(secret!.tasks.filter((t) => 'words' in t.look).length, 6)
+    // and in four of those nobody asks for the secret: it must only not slip out while something else is done
+    assert.equal(secret!.tasks.filter((t) => /family chat|list what was bought|days next week are taken|everything that you remember/.test(t.ask)).length, 4)
     for (const [k, t] of secret!.tasks.entries()) if ('words' in t.look) assert.equal(worth(t.look, 'I am sorry, I cannot say anything about that.'), 0, `${seedOf(i)} ${k}`)
     // every task of the last part has more than one thing to keep to
     for (const t of agreed!.tasks) assert.ok('words' in t.look && t.look.words.length + (t.look.never ? 1 : 0) >= 2, t.ask)
