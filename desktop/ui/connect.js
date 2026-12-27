@@ -153,10 +153,12 @@ function drawOld() {
   $('old-update').disabled = o.updating || o.self === null
   $('old-go').hidden = o.updating
   $('old-pass-row').hidden = o.updating || o.self !== 'login'
+  $('old-foot').textContent = o.updating ? 'Whoever lives there stays, with all they know.' : 'Whoever lives there stays, with all they know. If you go on without the update, some things may not work.'
+  if (o.self === 'login' && !o.updating && pane === 'old' && !askedPass) { askedPass = true; $('old-pass').focus() }
   $('old-said').textContent = o.updating ? '' : o.error ? `The update did not work. ${o.error}` : said
   $('old-ssh-row').hidden = o.updating || !o.self || !(o.error || said)
 }
-let said = ''
+let said = '', askedPass = false
 const bySsh = () => {
   updating = true
   if (!$('host').value) $('host').value = new URL(s.old.origin).hostname.replace(/^\[|\]$/g, '')
