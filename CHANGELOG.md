@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.13.0](https://github.com/gvart/evoflock/compare/v0.12.0...v0.13.0) (2026-12-27)
+
+
+### New
+
+* an agent's pages have one header and five tabs, with its settings on one page ([#173](https://github.com/gvart/evoflock/issues/173)) ([af3adce](https://github.com/gvart/evoflock/commit/af3adce26ca2fee83040c3d5e2ab861319acb49a))
+* clear sides in Talk, and a page where each agent's model is chosen ([#168](https://github.com/gvart/evoflock/issues/168)) ([99afbc6](https://github.com/gvart/evoflock/commit/99afbc6fa9a8d590961b01319f2193cfd8912b81))
+* let an agent choose its own model, once you allow it ([#170](https://github.com/gvart/evoflock/issues/170)) ([0e0366a](https://github.com/gvart/evoflock/commit/0e0366af42ba7bbb8174a1b38f2f42fe60c60702))
+* one title per page, calmer colours and a sky that follows the clock ([#177](https://github.com/gvart/evoflock/issues/177)) ([c32bff3](https://github.com/gvart/evoflock/commit/c32bff3cb7faae064259fadf32186b6596fc5474))
+* sign in to Claude once for all agents ([#167](https://github.com/gvart/evoflock/issues/167)) ([7598a15](https://github.com/gvart/evoflock/commit/7598a157be2a13050905327f880cd6e47b429e02))
+* the app has its own fonts and shows its name in the menu ([#174](https://github.com/gvart/evoflock/issues/174)) ([65dcffb](https://github.com/gvart/evoflock/commit/65dcffb838c3ec374bc152ee109c6d1f35fcb04f))
+* the first setup says what your first agent is for, and asks for its first job ([#171](https://github.com/gvart/evoflock/issues/171)) ([632f127](https://github.com/gvart/evoflock/commit/632f1271898eeed5b4cde73b38a440a73a890255))
+* the lab and the app's settings have one row of tabs in place of a second column ([#175](https://github.com/gvart/evoflock/issues/175)) ([0d15f89](https://github.com/gvart/evoflock/commit/0d15f893bf71bf3cbc41095660d6f73765e6b224))
+* the menu stands at the side, with your agents in it ([#172](https://github.com/gvart/evoflock/issues/172)) ([097467b](https://github.com/gvart/evoflock/commit/097467bbedb3a56bd0084e3991b0b09da680438f))
+
+
+### Fixed
+
+* the desktop app's own settings are called "This computer", not "App settings" like the menu's ([#176](https://github.com/gvart/evoflock/issues/176)) ([7515ff0](https://github.com/gvart/evoflock/commit/7515ff058d8a9bed2d986fb8af99d4433ea559e2))
+* the mark in the menu lies behind Agents too ([#178](https://github.com/gvart/evoflock/issues/178)) ([67a3107](https://github.com/gvart/evoflock/commit/67a31079dbb3f6b9ab060db2176fb68326c74a06))
+
 ## [0.12.0](https://github.com/gvart/evoflock/compare/v0.11.0...v0.12.0) (2026-12-27)
 
 
