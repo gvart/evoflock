@@ -207,7 +207,7 @@ test('the observatory container: a time zone from its env file is kept; none, or
 function section(name: string, stubs: Record<string, string>, root = mkdtempSync(join(tmpdir(), 'host-'))) {
   const bin = join(root, 'bin')
   mkdirSync(bin, { recursive: true }); mkdirSync(join(root, 'opt'), { recursive: true })
-  for (const [cmd, body] of Object.entries({ timeout: 'shift; exec "$@"', sleep: ':', ...stubs })) writeFileSync(join(bin, cmd), `#!/bin/bash\n${body}\n`, { mode: 0o755 })
+  for (const [cmd, body] of Object.entries({ timeout: 'while [[ $1 == -* ]]; do shift; done; shift; exec "$@"', sleep: ':', ...stubs })) writeFileSync(join(bin, cmd), `#!/bin/bash\n${body}\n`, { mode: 0o755 })
   const body = text('upgrade-host.sh').split(`say "${name}"\n`)[1]!.split('\nsay "')[0]!.replaceAll('/opt/pi', join(root, 'opt', 'pi'))
   const r = spawnSync('bash', ['-c', `set -euo pipefail\nstage=${join(deploy, '..')}\nmissing=()\n${body}\necho "missing: \${missing[*]-}"`], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, ROOT: root } })
   return { root, ...r }
@@ -269,8 +269,8 @@ test('the program is replaced without a moment to lose it: an old one stays unti
 })
 
 test('an image that cannot be built whole: the one that is there stays; without one it is built without the program, and tried again next time', () => {
-  const run = (exists: boolean, builds: string) => {
-    const r = section('creature image', { podman: `echo "$@" >> "$ROOT/podman.log"\ncase "$1 $2" in "image inspect") exit 1;; "image exists") exit ${exists ? 0 : 1};; build*) ${builds};; esac` })
+  const run = (exists: boolean, builds: string, more: Record<string, string> = {}) => {
+    const r = section('creature image', { ...more, podman: `echo "$@" >> "$ROOT/podman.log"\ncase "$1 $2" in "image inspect") exit 1;; "image exists") exit ${exists ? 0 : 1};; build*) ${builds};; esac` })
     return { ...r, log: readFileSync(join(r.root, 'podman.log'), 'utf8').split('\n').filter((l) => l.startsWith('build')) }
   }
   const whole = run(false, 'exit 0')
@@ -278,6 +278,9 @@ test('an image that cannot be built whole: the one that is there stays; without 
   const again = run(false, '[[ $(grep -c ^build "$ROOT/podman.log") -gt 1 ]]')
   assert.deepEqual([again.status, again.log.length, /PI=no/.test(again.log.join())], [0, 2, false], again.stderr)
   assert.match(again.stdout, /missing: $/m, 'one lost connection')
+  // the real one, with a second in place of its minutes
+  const stood = run(false, '[[ $(grep -c ^build "$ROOT/podman.log") -gt 1 ]] || exec sleep 60', { sleep: '[[ $1 == 5 ]] || exec /bin/sleep "$@"', timeout: '[[ $1 == --kill-after=* && $2 == *m ]] || exit 9; exec /usr/bin/timeout "$1" 1 "${@:3}"' })
+  assert.deepEqual([stood.status, stood.log.length, /PI=no/.test(stood.log.join())], [0, 2, false], stood.stderr)
   const kept = run(true, 'exit 1')
   assert.deepEqual([kept.status, kept.log.length], [0, 2], kept.stderr)
   assert.match(kept.stderr, /stays as it was/)
