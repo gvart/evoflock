@@ -35,10 +35,11 @@ export function trialPages({ ask, json, readBody, log, file, jobs }: Needs) {
     if (pk) return method === 'DELETE' ? { do: 'trial-pack-remove', id: pk } : null
     const t = /^\/api\/trials\/tests\/([a-z0-9-]{1,40})$/.exec(path)?.[1]
     if (t) return method === 'GET' ? { do: 'trial-test-get', id: t } : method === 'DELETE' ? { do: 'trial-test-remove', id: t } : null
-    const [, id, n, act] = /^\/api\/trials\/([a-f0-9]{12})(?:\/(\d{1,4}))?(?:\/(more|try|stop|keep|throw|retest|fresh|file))?$/.exec(path) ?? []
+    const [, id, n, act] = /^\/api\/trials\/([a-f0-9]{12})(?:\/(\d{1,4}))?(?:\/(more|try|stop|keep|throw|retest|fresh|file|pair|judge))?$/.exec(path) ?? []
     if (!id) return null
     const child = Number(n)
     if (n !== undefined) return method !== 'GET' ? null : act === 'file' ? { do: 'trial-file', id, child, ...(q.get('name') ? { name: q.get('name') } : {}) } : act ? null : { do: 'trial-get', id, child }
+    if (act === 'pair') return method === 'GET' ? { do: 'trial-pair', id } : null
     if (act) return method === 'POST' && act !== 'file' ? make({ do: `trial-${act}`, id, ...said }) : null
     return method === 'GET' ? { do: 'trial-get', id } : method === 'PUT' ? make({ do: 'trial-set', id, ...said }) : method === 'DELETE' ? { do: 'trial-drop', id } : null
   }

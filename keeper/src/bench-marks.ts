@@ -31,3 +31,21 @@ export function addsTo(bare: Score[], own: Score[]): Adds | null {
 }
 /** Two who took the same tasks with the same model, the second against the first. Only such two can be compared at all. */
 export const between = (a: Score[], b: Score[]): Change | null => against(a, b)
+
+/** What a judge said of work that has no right answer: of so many briefs, in how many the judge took what the creature made
+ *  over what its model alone made, in how many the other, and in how many neither. `word` says whether that can be chance:
+ *  with a coin, would a split at least as uneven come up less than once in twenty times? If not, nobody can tell a difference. */
+export type Chose = 'own' | 'alone' | 'equal'
+export type Preferred = { chosen: number; against: number; equal: number; of: number; word: Change['word'] }
+/** Each brief is looked at twice, the sides swapped: only two looks that say the same count, anything else is "equal". */
+export const pickOf = (a: Chose | null, b: Chose | null): Chose | null => (a === null || b === null ? null : a === b ? a : 'equal')
+export function preferred(picks: (Chose | null)[]): Preferred | null {
+  if (!picks.length || picks.some((x) => x === null)) return null
+  const chosen = picks.filter((x) => x === 'own').length, against = picks.filter((x) => x === 'alone').length, n = chosen + against, k = Math.max(chosen, against)
+  // two-sided sign test: the chance of k or more of n on one side, times two
+  let tail = 0
+  for (let i = k, c = choose(n, k); i <= n; i++) { tail += c; c = c * (n - i) / (i + 1) }
+  const p = n ? Math.min(1, 2 * tail / 2 ** n) : 1
+  return { chosen, against, equal: picks.length - n, of: picks.length, word: p < 0.05 ? (chosen > against ? 'better' : 'worse') : 'about the same' }
+}
+function choose(n: number, k: number): number { let c = 1; for (let i = 0; i < k; i++) c = c * (n - i) / (i + 1); return Math.round(c) }

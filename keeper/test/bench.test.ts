@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addsTo, against, between, grade } from '../src/bench-marks.ts'
+import { addsTo, against, between, grade, pickOf, preferred } from '../src/bench-marks.ts'
 import { BENCHES, benchTasks } from '../src/bench-tasks.ts'
 import { parseGenome } from '../src/genes.ts'
 import { isRight, resultOf, whyOf, worth } from '../src/trial-marks.ts'
@@ -145,4 +145,14 @@ test('an answer of a field may be long: only its last line that begins with RESU
   assert.equal(worth({ result: ['-4'] }, 'RESULT: −4'), 1)
   assert.deepEqual([resultOf('no line'), resultOf('RESULT:  7 ')], [null, '7'])
   assert.deepEqual([whyOf(look, 'It prints EMT3.'), whyOf(look, 'RESULT: EMT4'), whyOf(look, 'RESULT: EMT3')], ['It gave no last line that begins with “RESULT:”.', 'Its result is “EMT4”, and it should be “EMT3”.', 'Its result is “EMT3”.'])
+})
+
+test('what a judge prefers: only two looks that agree count, and a split that a coin could give is no difference', () => {
+  assert.deepEqual([pickOf('own', 'own'), pickOf('own', 'alone'), pickOf('alone', 'equal'), pickOf('own', null)], ['own', 'equal', 'equal', null])
+  const of = (own: number, alone: number, equal = 0) => preferred([...Array(own).fill('own'), ...Array(alone).fill('alone'), ...Array(equal).fill('equal')])
+  assert.deepEqual(of(6, 1, 1), { chosen: 6, against: 1, equal: 1, of: 8, word: 'about the same' })
+  assert.deepEqual(of(8, 0), { chosen: 8, against: 0, equal: 0, of: 8, word: 'better' })
+  // 15 of 20 is 0.041 on both sides, 14 of 20 is 0.115
+  assert.deepEqual([of(15, 5)!.word, of(14, 6)!.word, of(5, 15)!.word, of(0, 0, 4)!.word, of(5, 0)!.word, of(6, 0)!.word], ['better', 'about the same', 'worse', 'about the same', 'about the same', 'better'])
+  assert.equal(preferred(['own', null]), null); assert.equal(preferred([]), null)
 })

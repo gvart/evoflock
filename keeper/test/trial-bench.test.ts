@@ -178,7 +178,87 @@ test('a benchmark that comes as a file: the pack is checked, offered, taken like
   await w.ok({ do: 'trial-pack-remove', id: 'example-1' })
   assert.equal((await w.ok({ do: 'trial-list' })).trial!.benches!.length, 4)
   await w.no(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }] }), 404, /work-1$/)
-  assert.equal((await w.ok({ do: 'trial-get', id: r.id })).trial!.run!.asks.flat().length, 5)
+  assert.equal(((await w.ok({ do: 'trial-get', id: r.id })).trial!.run as any).asks.flat().length, 5)
   await w.ok({ do: 'trial-pack-add', text })
   assert.equal((await w.ok({ do: 'trial-list' })).trial!.benches!.length, 5)
+})
+
+const BRIEFS = (text: string) => { const p = JSON.parse(text); p.parts.push({ id: 'writes', name: 'Writes a melody', about: 'Short pieces as notes in text.', briefs: [{ ask: 'Write an 8-bar melody in D minor in ABC notation.', good: 'It has a shape one can sing back.' }, { ask: 'Write a 4-bar fanfare in C major in ABC notation.', good: 'It sounds like an opening.' }] }); return JSON.stringify(p) }
+const works = (keys: Map<string, { right: string; wrong: string }>, judge: (a: string, b: string) => string) => ({ system, prompt }: Said) => {
+  if (system.startsWith('You judge two results')) { const [, a, b] = /===== RESULT A =====\n([\s\S]*?)\n===== END OF RESULT A =====\n\n===== RESULT B =====\n([\s\S]*?)\n===== END OF RESULT B =====/.exec(prompt)!; return judge(a!, b!) }
+  if (system.includes('Somebody gives you a piece of work')) return system.includes('Your name is Wren') ? `A tune by Wren for: ${prompt}` : `A plain tune for: ${prompt}`
+  const k = keys.get(prompt); return k ? k.right : undefined
+}
+
+test('briefs judged by a second model: each pair is read twice with the sides swapped, and what it prefers stands beside the points, never in them', async (t) => {
+  const text = BRIEFS(readFileSync(new URL('./fixtures/example-1.bench', import.meta.url), 'utf8')), { pack } = readPack(text)
+  const keys = new Map(packTasks(pack, SEED).flatMap((p) => p.tasks.map((x, k) => [x.ask, p.keys[k]!] as const)))
+  let first = false
+  // the judge goes by the work; then one that always takes what stands first
+  const w = await lab(t, works(keys, (a) => (first ? 'A\nIt stands first.' : a.includes('by Wren') ? '**A** - it has more shape.' : 'B. It has more shape.')))
+  assert.equal((await w.ok({ do: 'trial-pack-add', text })).trial!.pack!.briefs, 2)
+  await w.no(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }], bare: false }), 400, /briefs, which are judged against what the model alone makes/)
+  await w.no(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }], judged: 'me' }), 400, /person or ai/)
+  const r = await w.did(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }], seed: SEED, times: 1, judged: 'ai' }))
+  // five tasks for one and for the model alone, two briefs for each, and four looks of the judge
+  assert.equal(w.asked(), 10 + 4 + 4)
+  assert.deepEqual([r.state, r.judged, r.judging, r.pairs.length, r.pairs.map((p: any) => p.looks)], ['done', { by: 'ai', model: 'openrouter/z/plain' }, { of: 4, open: 0 }, 2, [['own', 'own'], ['own', 'own']]])
+  assert.deepEqual(r.grades.who[0].briefs, { chosen: 2, against: 0, equal: 0, of: 2, word: 'about the same' })
+  assert.match(r.pairs[0].own, /^A tune by Wren for: Write/); assert.match(r.pairs[0].alone, /^A plain tune for: Write/); assert.match(r.pairs[0].why[0], /^it has more shape\.$/i)
+  await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], judged: 'ai' }), 400, /no briefs/)
+  // the points are of the rule tasks alone
+  assert.deepEqual([r.grades.who[0].all.of, r.parts.map((p: any) => p.id)], [5, ['keys', 'counts']])
+  // the model alone is given the work as it is given to the agent, and the judge is told no name
+  const sent = w.fake.requests.map((x: any) => x.body?.messages ?? []).map((l: any[]) => l.map((m) => m.content).join('\n'))
+  assert.equal(sent.filter((s: string) => s.includes('Somebody gives you a piece of work') && !s.includes('Your name is')).length, 2)
+  assert.ok(sent.filter((s: string) => s.startsWith('You judge two results')).every((s: string) => !s.includes('Wren') || /RESULT [AB] =====\nA tune by Wren/.test(s)))
+  const file = (await w.ok({ do: 'genes-give' })).genome!
+  assert.deepEqual(file.benchmarks!.map((b) => [b.id, b.of, b.judged, b.chosen, b.against, b.briefs]), [['example-1', 5, { by: 'ai', model: 'openrouter/z/plain' }, 2, 0, 2]])
+  assert.deepEqual(parseGenome(JSON.parse(JSON.stringify(file))).benchmarks![0]!.judged, { by: 'ai', model: 'openrouter/z/plain' })
+  assert.throws(() => parseGenome({ ...file, benchmarks: [{ ...file.benchmarks![0], chosen: 3 }] }), /benchmarks/)
+  assert.throws(() => parseGenome({ ...file, benchmarks: [{ ...file.benchmarks![0], judged: { by: 'person', model: 'x' } }] }), /benchmarks/)
+  // a judge that takes whatever stands first prefers nobody: the two looks disagree
+  first = true
+  const again = await w.did(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }], seed: SEED, times: 1, judged: 'ai' }))
+  assert.deepEqual(again.grades.who[0].briefs, { chosen: 0, against: 0, equal: 2, of: 2, word: 'about the same' })
+})
+
+test('briefs judged by the person: two results without names, twice each, and whose they were is told only when all are judged', async (t) => {
+  const text = BRIEFS(readFileSync(new URL('./fixtures/example-1.bench', import.meta.url), 'utf8')), { pack } = readPack(text)
+  const keys = new Map(packTasks(pack, SEED).flatMap((p) => p.tasks.map((x, k) => [x.ask, p.keys[k]!] as const)))
+  const w = await lab(t, works(keys, () => { throw new Error('no model judges here') }))
+  await w.ok({ do: 'trial-pack-add', text })
+  const r = await w.did(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }], seed: SEED, times: 1 }))
+  assert.equal(w.asked(), 14)
+  // done, but the briefs wait: the run names nobody's work, and no grade of the briefs is said, in the run or in a file
+  assert.deepEqual([r.state, r.judged, r.judging, 'pairs' in r, r.grades.who[0].briefs], ['done', { by: 'person' }, { of: 4, open: 4 }, false, null])
+  assert.equal('judged' in (await w.ok({ do: 'genes-give' })).genome!.benchmarks![0]!, false)
+  const seen: any[] = []
+  for (let n = 0; n < 4; n++) {
+    const p = (await w.ok({ do: 'trial-pair', id: r.id })).trial!.pair!
+    assert.deepEqual([p.left, p.of, p.look, Object.keys(p).sort()], [4 - n, 4, n < 2 ? 0 : 1, ['a', 'ask', 'b', 'good', 'k', 'left', 'look', 'of', 'part']])
+    assert.ok([p.a, p.b].some((x) => x.includes('by Wren')) && [p.a, p.b].some((x) => x.includes('plain tune')))
+    seen.push(p)
+    if (n === 0) {
+      await w.no({ do: 'trial-judge', id: r.id, k: p.k, look: 1, pick: 'a' }, 409, /first look comes first/)
+      await w.no({ do: 'trial-judge', id: r.id, k: p.k, look: 0, pick: 'wren' }, 400, /a, b or equal/)
+      await w.no({ do: 'trial-judge', id: r.id, k: 9, look: 0, pick: 'a' }, 400, /pair of this run/)
+    }
+    // the person takes Wren's work in the first brief both times, and in the second says once this and once that
+    const pick = p.k === 0 ? (p.a.includes('by Wren') ? 'a' : 'b') : 'a'
+    const said = (await w.ok({ do: 'trial-judge', id: r.id, k: p.k, look: p.look, pick })).trial!
+    assert.equal(said.pair?.left ?? 0, 3 - n)
+    if (n === 0) await w.no({ do: 'trial-judge', id: r.id, k: p.k, look: 0, pick: 'b' }, 409, /what was said stays/)
+  }
+  // the sides are swapped between the two looks of a pair
+  for (const k of [0, 1]) { const [x, y] = seen.filter((p) => p.k === k); assert.deepEqual([x.a, x.b], [y.b, y.a]) }
+  assert.equal((await w.ok({ do: 'trial-pair', id: r.id })).trial!.pair, null)
+  const done = (await w.ok({ do: 'trial-get', id: r.id })).trial!.run as any
+  assert.deepEqual([done.judging, done.pairs.length, done.pairs[0].looks, done.grades.who[0].briefs], [{ of: 4, open: 0 }, 2, ['own', 'own'], { chosen: 1, against: 0, equal: 1, of: 2, word: 'about the same' }])
+  assert.deepEqual((await w.ok({ do: 'genes-give' })).genome!.benchmarks!.map((b) => [b.judged, b.chosen, b.against, b.briefs]), [[{ by: 'person' }, 1, 0, 2]])
+  await w.no({ do: 'trial-judge', id: r.id, k: 0, look: 0, pick: 'a' }, 409, /what was said stays/)
+  // a benchmark of the app has nothing to judge
+  const core = await w.did(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], seed: SEED, times: 1, bare: false }))
+  assert.equal((await w.ok({ do: 'trial-pair', id: core.id })).trial!.pair, null)
+  await w.no({ do: 'trial-judge', id: core.id, k: 0, look: 0, pick: 'a' }, 409, /no briefs for a person to judge/)
 })

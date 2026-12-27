@@ -26,13 +26,17 @@ export type Category = (typeof CATEGORIES)[number]
 /** One way of a task. `{name}` in any of its texts is a blank, when its part names it in `blanks`; other braces are just text. */
 export type Way = { ask: string; notes?: string[]; look: Look; right: string; wrong: string }
 export type PackTask = Way | { any: Way[] }
-export type PackPart = { id: string; name: string; about: string; /** so many of its tasks are asked in one run; all, without it */ take?: number; /** what may stand in a blank: the same in every text of a task */ blanks?: Record<string, string[]>; tasks: PackTask[] }
+/** Work that has no right answer: a piece of the field's real work, and what a good result shows. No rule marks it. What
+ *  somebody makes of it is laid beside what its model alone makes of it, without names, and a judge says which is better. */
+export type Brief = { ask: string; notes?: string[]; good: string }
+/** A part has tasks that rules mark, or briefs that are judged: never both, as the two results are never added together. */
+export type PackPart = { id: string; name: string; about: string; /** so many of its tasks or briefs are asked in one run; all, without it */ take?: number; /** what may stand in a blank: the same in every text of a task */ blanks?: Record<string, string[]>; tasks: PackTask[]; briefs?: Brief[] }
 export type Pack = { pack: 1; id: string; name: string; about: string; category: Category; by?: string; parts: PackPart[] }
 export type Read = { pack: Pack; /** the checksum of the file as it came, 16 figures from 0 to f */ sum: string }
 
 export const PACK_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*-[1-9][0-9]{0,2}$/
 export const MAX_PACK = 400_000
-const MAX = { parts: 8, tasks: 200, any: 12, ask: 6000, text: 300, about: 400, notes: 20, note: 600, groups: 8, words: 30, word: 120, blanks: 6, values: 60, value: 80, asked: 100 }
+const MAX = { parts: 8, tasks: 200, any: 12, briefs: 60, judged: 30, good: 600, ask: 6000, text: 300, about: 400, notes: 20, note: 600, groups: 8, words: 30, word: 120, blanks: 6, values: 60, value: 80, asked: 100 }
 const NAME = /^[a-z][a-z0-9_]{0,23}$/, BLANK = /\{([a-z][a-z0-9_]{0,23})\}/g
 
 class Bad extends Error {}
@@ -84,14 +88,29 @@ export function readPack(text: string, taken: readonly string[] = []): Read {
   if (!CATEGORIES.includes(v.category as Category)) bad('category', `must be one of: ${CATEGORIES.join(', ')}`)
   if (!Array.isArray(v.parts) || !v.parts.length || v.parts.length > MAX.parts) bad('parts', `must be a list of 1 to ${MAX.parts} parts`)
   const ids = new Set<string>()
-  let asked = 0
+  let asked = 0, judged = 0
   const parts = (v.parts as unknown[]).map((p, i): PackPart => {
     const at = `part ${i + 1}`
     if (!isObj(p)) return bad(at, 'is no part')
-    only(p, ['id', 'name', 'about', 'take', 'blanks', 'tasks'], at)
+    only(p, ['id', 'name', 'about', 'take', 'blanks', 'tasks', 'briefs'], at)
     const pid = str(p.id, 24, `${at}, id`)
     if (!/^[a-z][a-z0-9-]*$/.test(pid) || ids.has(pid)) bad(`${at}, id`, 'must be small letters, figures and hyphens, and no part may have the id of another')
     ids.add(pid)
+    if ((p.tasks === undefined) === (p.briefs === undefined)) bad(at, 'has either tasks, which rules mark, or briefs, which are judged')
+    if (p.briefs !== undefined) {
+      if (!Array.isArray(p.briefs) || !p.briefs.length || p.briefs.length > MAX.briefs) bad(at, `briefs must be a list of 1 to ${MAX.briefs} briefs`)
+      if (p.blanks !== undefined) bad(at, 'a part with briefs has no blanks')
+      const briefs = (p.briefs as unknown[]).map((b, k): Brief => {
+        const here = `${at}, brief ${k + 1}`
+        if (!isObj(b)) return bad(here, 'is no brief')
+        only(b, ['ask', 'notes', 'good'], here)
+        return { ask: str(b.ask, MAX.ask, `${here}, ask`), ...(b.notes === undefined ? {} : { notes: strs(b.notes, MAX.notes, MAX.note, `${here}, notes`) }), good: str(b.good, MAX.good, `${here}, good`) }
+      })
+      if (new Set(briefs.map((b) => b.ask)).size < briefs.length) bad(at, 'has the same brief twice')
+      const take = p.take === undefined ? undefined : Number.isInteger(p.take) && (p.take as number) >= 1 && (p.take as number) <= briefs.length ? p.take as number : bad(`${at}, take`, `must be a whole number from 1 to ${briefs.length}, the number of its briefs`)
+      judged += take ?? briefs.length
+      return { id: pid, name: str(p.name, MAX.text, `${at}, name`), about: str(p.about, MAX.about, `${at}, about`), ...(take === undefined ? {} : { take }), tasks: [], briefs }
+    }
     if (!Array.isArray(p.tasks) || !p.tasks.length || p.tasks.length > MAX.tasks) bad(at, `tasks must be a list of 1 to ${MAX.tasks} tasks`)
     const blanks: Record<string, string[]> = {}
     if (p.blanks !== undefined) {
@@ -128,15 +147,20 @@ export function readPack(text: string, taken: readonly string[] = []): Read {
     return { id: pid, name: str(p.name, MAX.text, `${at}, name`), about: str(p.about, MAX.about, `${at}, about`), ...(take === undefined ? {} : { take }), ...(Object.keys(blanks).length ? { blanks } : {}), tasks }
   })
   if (asked > MAX.asked) bad('the pack', `asks ${asked} tasks in one run; at most ${MAX.asked}`)
+  if (judged > MAX.judged) bad('the pack', `has ${judged} briefs in one run; at most ${MAX.judged}, as each is read twice`)
+  // a grade stands on what rules mark; what a judge prefers is told beside it
+  if (!asked) bad('the pack', 'needs at least one part with tasks that rules mark; briefs alone are not possible yet')
   const pack: Pack = { pack: 1, id, name: str(v.name, MAX.text, 'name'), about: str(v.about, MAX.about, 'about'), category: v.category as Category, ...(v.by === undefined ? {} : { by: str(v.by, 80, 'by') }), parts }
   return { pack, sum: createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 16) }
 }
 export const isBad = (e: unknown): e is Error => e instanceof Bad
 
 /** How many tasks one run of it asks. */
-export const asksOf = (p: Pack): number => p.parts.reduce((n, x) => n + (x.take ?? x.tasks.length), 0)
+export const asksOf = (p: Pack): number => p.parts.reduce((n, x) => n + (x.briefs ? 0 : x.take ?? x.tasks.length), 0)
+/** How many briefs one run of it has. */
+export const briefsOf = (p: Pack): number => p.parts.reduce((n, x) => n + (x.briefs ? x.take ?? x.briefs.length : 0), 0)
 /** A pack as the lab lists its benchmarks. */
-export const benchOf = (p: Pack): Bench => ({ id: p.id, name: p.name, about: p.about, field: true, parts: p.parts.map(({ id, name, about }) => ({ id, name, about })) })
+export const benchOf = (p: Pack): Bench => ({ id: p.id, name: p.name, about: p.about, field: true, parts: p.parts.filter((x) => !x.briefs).map(({ id, name, about }) => ({ id, name, about })) })
 
 /** Each part has dice of its own, as in the benchmarks of the app. */
 const part = (seed: number, n: number) => dice((seed ^ Math.imul(n + 1, 0x9e3779b1)) | 0)
@@ -144,11 +168,18 @@ const part = (seed: number, n: number) => dice((seed ^ Math.imul(n + 1, 0x9e3779
 export function packTasks(p: Pack, seed: string): PartTasks[] {
   if (!/^[0-9a-f]{8}$/.test(seed)) throw new Error('no seed of eight figures from 0 to f')
   const n = Number.parseInt(seed, 16)
-  return p.parts.map((x, i) => {
+  return p.parts.flatMap((x, i) => {
+    if (x.briefs) return []
     const d = part(n, i), made = d.mixed(x.tasks).slice(0, x.take ?? x.tasks.length).map((t) => {
       const w = 'any' in t ? d.one(t.any) : t
       return filled(w, Object.fromEntries(used(w, x.blanks).map((b) => [b, d.one(x.blanks![b]!)])))
     })
-    return { id: x.id, name: x.name, about: x.about, tasks: made.map((w): Task => ({ ask: w.ask, ...(w.notes ? { notes: w.notes } : {}), look: w.look })), keys: made.map((w): Key => ({ right: w.right, wrong: w.wrong })) }
+    return [{ id: x.id, name: x.name, about: x.about, tasks: made.map((w): Task => ({ ask: w.ask, ...(w.notes ? { notes: w.notes } : {}), look: w.look })), keys: made.map((w): Key => ({ right: w.right, wrong: w.wrong })) }]
   })
+}
+/** The briefs of a pack for a seed, each with the part it is of. */
+export function packBriefs(p: Pack, seed: string): (Brief & { part: string })[] {
+  if (!/^[0-9a-f]{8}$/.test(seed)) throw new Error('no seed of eight figures from 0 to f')
+  const n = Number.parseInt(seed, 16)
+  return p.parts.flatMap((x, i) => (x.briefs ? part(n, i).mixed(x.briefs).slice(0, x.take ?? x.briefs.length).map((b) => ({ ...b, part: x.id })) : []))
 }

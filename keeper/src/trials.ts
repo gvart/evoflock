@@ -5,9 +5,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { askCounted } from './ai-help.ts'
 import { resolveOwner } from './creature-fs.ts'
 import { getGenes } from './genes-read.ts'
-import { addsTo, against, between, grade, type Adds, type Grade } from './bench-marks.ts'
+import { addsTo, against, between, grade, pickOf, preferred, type Adds, type Chose, type Grade, type Preferred } from './bench-marks.ts'
 import { BENCHES, benchTasks, SEED, type Bench, type PartTasks } from './bench-tasks.ts'
-import { asksOf, benchOf, isBad, packTasks, readPack, type Category, type Pack } from './bench-pack.ts'
+import { dice } from './trial-work.ts'
+import { asksOf, benchOf, briefsOf, isBad, packBriefs, packTasks, readPack, type Category, type Pack } from './bench-pack.ts'
 import { clean, GIVEN, hadOf, markOf, MAX_BENCHED, parseGenome, type Benched, type Genome, type Item, type Tested } from './genes.ts'
 import { addGenome, listGenomes, type Parent } from './genomes.ts'
 import { refused, type HelperEnv, type Result } from './helper.ts'
@@ -23,7 +24,7 @@ import { clashesOf, isGone, type Side } from './mix.ts'
 import { formatOf, labLimit, readDesk, tempToken, type ModelEntry } from './models.ts'
 import { most } from './money.ts'
 import { plainReason } from './settings.ts'
-import { added as addedTasks, alike, bear, checked, checking, compare, deciding, invented, inventing, isRight, judged, judging, line, mustBe, nameless, parseTest, planned, planning, pointsOf, proofFrom, rightOf, sheet, taught, teaching, whyOf, worth, writing, written, type Asked, type Change, type Finding, type Score } from './trial-marks.ts'
+import { added as addedTasks, alike, bear, briefSheet, checked, checking, compare, compared, comparing, deciding, invented, inventing, isRight, judged, judging, line, mustBe, nameless, parseTest, planned, planning, pointsOf, proofFrom, rightOf, sheet, taught, teaching, whyOf, worth, writing, written, type Asked, type Change, type Finding, type Score } from './trial-marks.ts'
 import { PAID } from './till.ts'
 import type { Proof } from './jobs.ts'
 import { isWork, TESTS, type Task, type Test } from './trial-tasks.ts'
@@ -43,6 +44,11 @@ import { makeBench, NoMoney, type BenchHost } from './work-bench.ts'
 const APP = ((v) => (v && /^[0-9A-Za-z.+-]{1,20}$/.test(v) ? v : null))(versionHere())
 type Genes = Genome['genes']
 export type Whom = { creature: number; version?: string; life?: number } | { genome: string } | { trial: string; child: number }
+/** One brief, done by one of them and by the model alone. `flip`: at the first look what the model alone made stands first.
+ *  `looks`: what the judge said at each of the two looks, the sides swapped between them. */
+export type Pair = { part: string; n: number; who: number; ask: string; good: string; notes?: string[]; own: string | null; alone: string | null; flip: boolean; looks: [Chose | null, Chose | null]; why?: [string | null, string | null] }
+/** A pair before somebody who judges it: no names, and no word on which is whose. */
+export type Shown2 = { k: number; look: 0 | 1; /** how many looks are still open, with this one */ left: number; of: number; part: string; ask: string; good: string; a: string; b: string }
 type State = 'planned' | 'running' | 'done' | 'stopped' | 'failed'
 /** What came of one test. `said` is what was answered; null: the model gave no answer, which counts for nothing. */
 export type Cell = { points: number; give: number; /** how many answers were right; older ones do not have it */ right?: number; scores: Score; said: (string | null)[]; /** why each got its points, for the person */ why?: (string | null)[]; /** against the last time that the same one took it with the same model */ change?: Change & { was: number; at: number } }
@@ -69,7 +75,7 @@ export type Run = Base & (
   | { kind: 'check'; who: Taker[]; found: Finding[] | null; tests: Named[]; chosen: string[]; decided: Record<string, string>; before: Record<string, Cell>; after: Record<string, Cell>; change: Change | null; kept?: string; /** its person does not want it, since */ thrown?: number }
   | { kind: 'breed'; goal: string; want: number; tests: Named[]; children: number; left: number; helper: string | null; who: Taker[]; kids: Kid[]; /** who reached the goal, also with tasks nobody was chosen by */ won: number | null }
   /** A benchmark: tasks made from `seed`, taken `times` times by each, and by the model alone (`bare`), which shows what a creature adds to what it thinks with. Cells are [part][time]. */
-  | { kind: 'bench'; bench: Named; /** it came as a file: the checksum of that file, and the field it is of */ pack?: string; category?: Category; seed: string; times: number; parts: Named[]; /** the model, as a file of genes names it */ with: string; who: Taker[]; bare: (Cell | null)[][] | null; cells: (Cell | null)[][][]
+  | { kind: 'bench'; bench: Named; /** it came as a file: the checksum of that file, and the field it is of */ pack?: string; category?: Category; /** work that no rule marks, each beside what the model alone made of it, and who says which is better */ pairs?: Pair[]; judged?: { by: 'person' | 'ai'; model?: string }; seed: string; times: number; parts: Named[]; /** the model, as a file of genes names it */ with: string; who: Taker[]; bare: (Cell | null)[][] | null; cells: (Cell | null)[][][]
     /** 2: its grade is what each adds to the model alone, with a range. Runs of before have none, and are of the old method */ method?: 2; /** the model that answered, as its provider names it; until the first answer, as it was chosen */ on?: { id: string; provider: string }; via?: 'key' | 'plan' | 'local'; /** the version of the app */ app?: string }
   | { kind: 'write'; wish: string; test: string | null }
   | { kind: 'plan'; goal: string; plan: { a: Whom; b: Whom; names: [string, string]; why: string; tests: string[]; wishes: string[] } | null })
@@ -87,19 +93,19 @@ export type Training = Omit<Of<'train'>, 'asked' | 'jobs' | 'rounds' | 'tries' |
 type Of<K extends Run['kind']> = Extract<Run, { kind: K }>
 /** What the cells of a benchmark come to. `all`: all parts together, by the times that are whole; null while there is none. */
 type Graded = { parts: (Grade | null)[]; all: Grade | null }
-export type Benchmark = Of<'bench'> & { /** what was asked, part by part: made again from the seed */ asks: string[][]; grades: { bare: Graded | null; who: (Graded & { /** against the model alone, task by task */ change: Change | null; /** what it adds to the model alone: the grade that can be said of it. null: the model did not take it alone, or nothing is whole yet */ adds: Adds | null })[]
+export type Benchmark = Of<'bench'> & { /** briefs that wait for a judge: how many looks there are, and how many are open */ judging?: { of: number; open: number }; /** what was asked, part by part: made again from the seed */ asks: string[][]; grades: { bare: Graded | null; who: (Graded & { /** against the model alone, task by task */ change: Change | null; /** what it adds to the model alone: the grade that can be said of it. null: the model did not take it alone, or nothing is whole yet */ adds: Adds | null; /** in how many briefs a judge took its work over that of the model alone; null: there are none, or not all are judged yet */ briefs: Preferred | null })[]
   /** each two of them against each other, `b` against `a`, on the same tasks with the same model: only such two can be compared. Left out with more than six */ between: { a: number; b: number; change: Change }[] } }
 /** How many of a test's tasks somebody had right, and when. */
 export type Mark = { right: number; of: number; at: number }
 /** How good somebody is at each thing it was tested in, and how good it was a week ago, or first if nobody tested it then. */
 export type Progress = { creature: number; tests: { test: string; name: string; /** what it is about; empty when it was removed */ about: string; now: Mark; before: Mark | null; change: Change | null }[]; /** how its jobs went; from the web app, which keeps them */ jobs?: Proof }
 /** A benchmark as it is offered. One that came as a file has `pack`, the checksum of the file, and the field it is of. */
-export type Offered = Bench & { /** how many tasks one run has */ tasks: number; pack?: string; category?: Category; by?: string; at?: number }
-export type TrialAnswer = { progress?: Progress[]; runs?: { /** planned: when it begins */ when?: number; id: string; kind: Run['kind']; at: number; state: State; why?: string; title: string; spent: number; points?: number; /** training: how many of its tasks are right now, and were before */ right?: number; before?: number; of?: number; goal?: number; /** what it learned waits for a yes or no, for this creature */ waits?: true; /** nothing of it was wanted, since */ thrown?: number; /** the version that has what it learned; `genome@<id>` for a file that a practice apart made */ kept?: string; /** training: apart from anyone living. It is on the page of a new version, and never in what needs you */ apart?: true; /** training and benchmarks: who took it. `c <creature> <life> <version or now>`, or `g <id>` for a file */ takers?: string[]; creature?: number; /** training: what it practised */ test?: string; step: Base['step'] }[]; benches?: Offered[]; /** a pack that was just brought */ pack?: Offered; tests?: (Named & { about: string; own: boolean; tasks: number; /** how many there are for practice */ more: number; /** real work, not questions */ work?: true; /** made of finished jobs */ jobs?: true })[]; test?: Test; run?: Run | Training | Benchmark }
+export type Offered = Bench & { /** how many tasks one run has */ tasks: number; pack?: string; category?: Category; by?: string; /** so many briefs besides, which a judge compares */ briefs?: number; at?: number }
+export type TrialAnswer = { progress?: Progress[]; runs?: { /** planned: when it begins */ when?: number; id: string; kind: Run['kind']; at: number; state: State; why?: string; title: string; spent: number; points?: number; /** training: how many of its tasks are right now, and were before */ right?: number; before?: number; of?: number; goal?: number; /** what it learned waits for a yes or no, for this creature */ waits?: true; /** nothing of it was wanted, since */ thrown?: number; /** the version that has what it learned; `genome@<id>` for a file that a practice apart made */ kept?: string; /** training: apart from anyone living. It is on the page of a new version, and never in what needs you */ apart?: true; /** training and benchmarks: who took it. `c <creature> <life> <version or now>`, or `g <id>` for a file */ takers?: string[]; creature?: number; /** training: what it practised */ test?: string; step: Base['step'] }[]; benches?: Offered[]; /** a pack that was just brought */ pack?: Offered; /** the next two results to judge; null: none is open */ pair?: Shown2 | null; tests?: (Named & { about: string; own: boolean; tasks: number; /** how many there are for practice */ more: number; /** real work, not questions */ work?: true; /** made of finished jobs */ jobs?: true })[]; test?: Test; run?: Run | Training | Benchmark }
 export type TrialCommand = { do: 'trial-list' } | { do: 'trial-progress' } | { do: 'trial-start'; kind: unknown } | { do: 'trial-get'; id: string; child?: number } | { do: 'trial-more'; id: string } | { do: 'trial-try'; id: string } | { do: 'trial-stop'; id: string } | { do: 'trial-drop'; id: string }
   | { do: 'trial-set'; id: string; off?: unknown; when?: unknown } | { do: 'trial-keep'; id: string } | { do: 'trial-throw'; id: string } | { do: 'trial-retest'; id: string } | { do: 'trial-fresh'; id: string } | { do: 'trial-file'; id: string; child: number; name?: unknown }
   | { do: 'trial-test-get'; id: string } | { do: 'trial-test-add'; test: unknown } | { do: 'trial-test-remove'; id: string }
-  | { do: 'trial-pack-add'; text: unknown } | { do: 'trial-pack-remove'; id: string }
+  | { do: 'trial-pack-add'; text: unknown } | { do: 'trial-pack-remove'; id: string } | { do: 'trial-pair'; id: string } | { do: 'trial-judge'; id: string; k?: unknown; look?: unknown; pick?: unknown }
 
 export type TrialHost = {
   keeperData: string; clock(): number; gone: ReadonlySet<string>
@@ -116,7 +122,7 @@ export type TrialHost = {
 
 const MAX_RUNS = 200, MAX_RUNNING = 4, MAX_TESTS = 100, MAX_TAKERS = 20
 /** Tokens: what an answer usually takes, and the most it may, with what is thought first. */
-const ANSWER = { usual: 200, most: 4000 }, HELP = { usual: 700, most: 8000 }, WRITE = { usual: 4500, most: 16_000 }, MARK = { usual: 1000, most: 8000 }
+const ANSWER = { usual: 200, most: 4000 }, BRIEF = { usual: 1500, most: 8000 }, KEPT_BRIEF = 12_000, HELP = { usual: 700, most: 8000 }, WRITE = { usual: 4500, most: 16_000 }, MARK = { usual: 1000, most: 8000 }
 /** New tasks for a last look at what was learned: so many, so many in one call, and so many calls at most. */
 const FRESH = 30, AT_ONCE = 15, WRITES = 5
 /** What a task of real work takes: so many calls, each with a text of so many bytes and an answer of so many tokens. A copy may spend
@@ -144,8 +150,8 @@ const ID = /^[a-f0-9]{12}$/
 const newId = () => randomBytes(6).toString('hex')
 const text = (v: unknown, what: string): string => { const t = typeof v === 'string' && v.length <= 1000 ? clean(v, 1000) : ''; if (!t) throw new Refused(400, `${what} must be 1 to 1000 characters`); return t }
 const dollars = (v: unknown): number | null => { if (v === undefined || v === null) return null; if (typeof v !== 'number' || !(v >= 0.01 && v <= 1000) || Math.round(v * 100) / 100 !== v) throw new Refused(400, 'most must be an amount in dollars with whole cents, from 0.01 to 1000'); return v }
-const KINDS: Record<Run['kind'], string[]> = { test: ['who', 'tests', 'judge', 'leaveOut'], train: ['who', 'test', 'judge', 'trainer', 'goal', 'rounds', 'when', 'jobs', 'apart'], check: ['who', 'judge'], bench: ['who', 'bench', 'times', 'seed', 'bare', 'leaveOut'], breed: ['goal', 'a', 'b', 'tests', 'judge', 'helper', 'want', 'children', 'rounds'], write: ['wish'], plan: ['goal', 'jobs'] }
-const FIELDS: Record<TrialCommand['do'], string[]> = { 'trial-list': [], 'trial-progress': [], 'trial-start': [], 'trial-get': ['id', 'child'], 'trial-more': ['id', 'rounds', 'most', 'start'], 'trial-try': ['id', 'items', 'tests', 'most', 'start'], 'trial-stop': ['id'], 'trial-drop': ['id'], 'trial-set': ['id', 'off', 'when'], 'trial-keep': ['id'], 'trial-throw': ['id'], 'trial-retest': ['id', 'most', 'start'], 'trial-fresh': ['id', 'most', 'start'], 'trial-file': ['id', 'child', 'name'], 'trial-test-get': ['id'], 'trial-test-add': ['test'], 'trial-test-remove': ['id'], 'trial-pack-add': ['text'], 'trial-pack-remove': ['id'] }
+const KINDS: Record<Run['kind'], string[]> = { test: ['who', 'tests', 'judge', 'leaveOut'], train: ['who', 'test', 'judge', 'trainer', 'goal', 'rounds', 'when', 'jobs', 'apart'], check: ['who', 'judge'], bench: ['who', 'bench', 'times', 'seed', 'bare', 'judge', 'judged', 'leaveOut'], breed: ['goal', 'a', 'b', 'tests', 'judge', 'helper', 'want', 'children', 'rounds'], write: ['wish'], plan: ['goal', 'jobs'] }
+const FIELDS: Record<TrialCommand['do'], string[]> = { 'trial-list': [], 'trial-progress': [], 'trial-start': [], 'trial-get': ['id', 'child'], 'trial-more': ['id', 'rounds', 'most', 'start'], 'trial-try': ['id', 'items', 'tests', 'most', 'start'], 'trial-stop': ['id'], 'trial-drop': ['id'], 'trial-set': ['id', 'off', 'when'], 'trial-keep': ['id'], 'trial-throw': ['id'], 'trial-retest': ['id', 'most', 'start'], 'trial-fresh': ['id', 'most', 'start'], 'trial-file': ['id', 'child', 'name'], 'trial-test-get': ['id'], 'trial-test-add': ['test'], 'trial-test-remove': ['id'], 'trial-pack-add': ['text'], 'trial-pack-remove': ['id'], 'trial-pair': ['id'], 'trial-judge': ['id', 'k', 'look', 'pick'] }
 
 /** How the calls of one run are made: its money, its tokens, and how to stop it. */
 type Job = { run: Run; stop: AbortController; /** it was deleted, or a memory in it was: nothing of it is written any more */ dead: boolean; held: number; open: Set<Promise<unknown>>; tokens: Map<string, { token: string; at: number; ends: (() => void)[] }> }
@@ -460,7 +466,7 @@ export function makeTrials(file: string, o: TrialHost) {
     minds.forEach((g, n) => keepMind(r.id, n, g))
     write(r)
     // the oldest go; those that run stay, and what waits for a word of the person
-    for (const x of all().filter((x) => !waits(x) && x.state !== 'planned').slice(MAX_RUNS)) if (!live.has(x.id) && x.id !== r.id) drop(x.id)
+    for (const x of all().filter((x) => !waits(x) && !(x.kind === 'bench' && openLooks(x)) && x.state !== 'planned').slice(MAX_RUNS)) if (!live.has(x.id) && x.id !== r.id) drop(x.id)
     go(r, fn)
     return r
   }
@@ -508,6 +514,31 @@ export function makeTrials(file: string, o: TrialHost) {
   const benchFor = (id: unknown): { b: Bench; kept?: Kept } | null => { const b = BENCHES.find((x) => x.id === id); if (b) return { b }; const k = typeof id === 'string' ? packOf(id) : null; return k ? { b: benchOf(k.pack), kept: k } : null }
   const tasksFor = (id: string, seed: string): PartTasks[] => { if (BENCHES.some((x) => x.id === id)) return benchTasks(id, seed); const k = packOf(id); if (!k) throw new Error('no such benchmark'); return packTasks(k.pack, seed) }
   const benchTests = (id: string, seed: string): Test[] => tasksFor(id, seed).map(({ id, name, about, tasks }) => ({ id, name, about, tasks, more: [] }))
+  /** Whose work stands first at a look: the sides are swapped between the two looks, so that a judge who likes the first place gives each one a turn. */
+  const sideA = (p: Pair, look: 0 | 1): 'own' | 'alone' => (p.flip === (look === 0) ? 'alone' : 'own')
+  const openLooks = (r: Of<'bench'>): number => (r.pairs ?? []).reduce((n, p) => n + p.looks.filter((x) => x === null).length, 0)
+  /** The next pair for a person who judges: every first look before any second, each in an order of its own, so that the same
+   *  two do not come twice in a row. The order is made from the seed, so it is the same whenever the page asks again. */
+  function nextPair(r: Of<'bench'>): Shown2 | null {
+    const pairs = r.pairs ?? [], left = openLooks(r), n = Number.parseInt(r.seed, 16)
+    for (const look of [0, 1] as const) for (const k of dice((n ^ (look ? 0x5bd1e995 : 0x1b873593)) | 0).mixed(pairs.map((_, k) => k))) {
+      const p = pairs[k]!
+      if (p.looks[look] === null && p.own !== null && p.alone !== null) { const first = sideA(p, look); return { k, look, left, of: pairs.length * 2, part: p.part, ask: p.ask, good: p.good, a: first === 'own' ? p.own : p.alone, b: first === 'own' ? p.alone : p.own } }
+    }
+    return null
+  }
+  function judgePair(r: Of<'bench'>, c: { k?: unknown; look?: unknown; pick?: unknown }): void {
+    if (r.judged?.by !== 'person' || !r.pairs?.length) throw new Refused(409, 'this run has no briefs for a person to judge')
+    if (live.has(r.id) || r.state !== 'done') throw new Refused(409, 'the briefs are not all done yet; wait until the run has ended')
+    const p = Number.isInteger(c.k) ? r.pairs[c.k as number] : undefined, look = c.look === 0 || c.look === 1 ? c.look : null
+    if (!p || look === null) throw new Refused(400, 'k must name a pair of this run, and look must be 0 or 1')
+    if (c.pick !== 'a' && c.pick !== 'b' && c.pick !== 'equal') throw new Refused(400, 'pick must be a, b or equal')
+    // what was said stays: whoever could change it after seeing whose it was would not be judging blind
+    if (p.looks[look] !== null) throw new Refused(409, 'this look was judged already, and what was said stays')
+    if (look === 1 && p.looks[0] === null) throw new Refused(409, 'its first look comes first')
+    p.looks[look] = c.pick === 'equal' ? 'equal' : (c.pick === 'a') === (sideA(p, look) === 'own') ? 'own' : 'alone'
+    write(r)
+  }
   /** One time after the other, for all of them and for the model alone: when it stops early, each has been asked equally often. */
   async function doBench(j: Job): Promise<void> {
     const r = j.run as Of<'bench'>, tests = benchTests(r.bench.id, r.seed), open = (l: (Cell | null)[][]) => l.reduce((n, row, k) => n + row.filter((c) => !c).length * tests[k]!.tasks.length, 0)
@@ -517,6 +548,29 @@ export function makeTrials(file: string, o: TrialHost) {
       if (r.bare && !r.bare[k]![t]) { r.bare[k]![t] = await take(j, { name: null, genes: {} }, x.tasks); save(j) }
       for (const [i, w] of r.who.entries()) if (!r.cells[i]![k]![t]) { r.cells[i]![k]![t] = await take(j, { name: w.name, genes: mind(r.id, i), like: w.parents.map((p) => p.creature) }, x.tasks); save(j) }
     }
+    // work that no rule marks: each does every brief once, and the model alone does it once for all of them
+    const pairs = r.pairs ?? [], m = model(r.model)
+    if (!pairs.length) return
+    say(j, 'They do the briefs.', new Set(pairs.filter((p) => p.alone === null).map((p) => p.n)).size + pairs.filter((p) => p.own === null).length + (r.judged?.by === 'ai' ? pairs.length * 2 : 0))
+    const made = async (q: Asked): Promise<string | null> => { const a = await ask(j, m, q, BRIEF.most) || await ask(j, m, q, BRIEF.most); r.step.done++; return a ? clean(a, KEPT_BRIEF) : null }
+    const briefs = [...new Map(pairs.map((p) => [p.n, p])).values()]
+    await each(briefs.filter((b) => b.alone === null), lanes(m), async (b) => { const a = await made(briefSheet(null, {}, b, o.gone)); for (const p of pairs) if (p.n === b.n) p.alone = a; save(j) })
+    await each(pairs.filter((p) => p.own === null), lanes(m), async (p) => { p.own = await made(briefSheet(r.who[p.who]!.name, mind(r.id, p.who), p, o.gone)); save(j) })
+    // who handed in nothing has not done better: no judge is needed for that
+    for (const p of pairs) if (p.own === null || p.alone === null) { const x: Chose = p.own === null && p.alone === null ? 'equal' : p.own === null ? 'alone' : 'own'; p.looks = [x, x] }
+    if (r.judged?.by === 'ai') {
+      const judge = model(r.judge), open = pairs.flatMap((p, k) => ([0, 1] as const).flatMap((look) => (p.looks[look] === null ? [{ p, k, look }] : [])))
+      await each(open, lanes(judge), async ({ p, look }) => {
+        const first = sideA(p, look), q = comparing(p, first === 'own' ? p.own! : p.alone!, first === 'own' ? p.alone! : p.own!)
+        const said = compared(await ask(j, judge, q, MARK.most) || await ask(j, judge, q, MARK.most))
+        r.step.done++
+        // a judge that does not say which is treated as one that sees no difference
+        p.looks[look] = said.pick === null || said.pick === 'equal' ? 'equal' : (said.pick === 'a') === (first === 'own') ? 'own' : 'alone'
+        ;(p.why ??= [null, null])[look] = said.why
+        save(j)
+      })
+    }
+    save(j)
   }
   function graded(r: Of<'bench'>): Benchmark['grades'] {
     const of = (l: (Cell | null)[][]): { g: Graded; runs: Score[] } => {
@@ -525,7 +579,7 @@ export function makeTrials(file: string, o: TrialHost) {
     }
     const bare = r.bare ? of(r.bare) : null
     const who = r.cells.map(of)
-    return { bare: bare?.g ?? null, who: who.map((x) => ({ ...x.g, change: bare ? against(bare.runs, x.runs) : null, adds: bare ? addsTo(bare.runs, x.runs) : null })),
+    return { bare: bare?.g ?? null, who: who.map((x, i) => ({ ...x.g, change: bare ? against(bare.runs, x.runs) : null, adds: bare ? addsTo(bare.runs, x.runs) : null, briefs: preferred((r.pairs ?? []).filter((p) => p.who === i).map((p) => pickOf(p.looks[0], p.looks[1]))) })),
       between: who.length > 6 ? [] : who.flatMap((x, a) => who.slice(a + 1).flatMap((y, k) => { const change = between(x.runs, y.runs); return change ? [{ a, b: a + 1 + k, change }] : [] })) }
   }
   /** The newest benchmarks that somebody took to the end, one of each benchmark and model: for the file of their genes. A grade
@@ -535,14 +589,19 @@ export function makeTrials(file: string, o: TrialHost) {
     for (const r of all()) if (r.kind === 'bench' && r.state === 'done' && found.size < MAX_BENCHED && !found.has(`${r.bench.id} ${r.on?.id ?? r.with}`)) {
       const i = r.who.findIndex((x) => x.key === key), g = i < 0 ? null : graded(r), a = g?.who[i]!.all, plus = g?.who[i]!.adds
       if (g && a) found.set(`${r.bench.id} ${r.on?.id ?? r.with}`, { id: r.bench.id, name: r.bench.name, seed: r.seed, times: a.times, right: a.right, sometimes: a.sometimes, of: a.of, points: a.points, give: a.give, steady: a.steady, bare: g.bare?.all?.points ?? null, word: (r.method === 2 ? plus?.word : g.who[i]!.change?.word) ?? null, model: r.with, ...(r.who[i]!.mark ? { mark: r.who[i]!.mark } : {}), at: r.at,
-        ...(r.method === 2 ? { method: 2 as const, ...(r.on ? { on: r.on } : {}), ...(plus ? { adds: plus.adds, low: plus.low, high: plus.high } : {}), ...(r.via ? { via: r.via } : {}), ...(r.app ? { app: r.app } : {}) } : {}), ...(r.pack ? { pack: r.pack, ...(r.category ? { category: r.category } : {}) } : {}) })
+        ...(r.method === 2 ? { method: 2 as const, ...(r.on ? { on: r.on } : {}), ...(plus ? { adds: plus.adds, low: plus.low, high: plus.high } : {}), ...(r.via ? { via: r.via } : {}), ...(r.app ? { app: r.app } : {}) } : {}), ...(r.pack ? { pack: r.pack, ...(r.category ? { category: r.category } : {}) } : {}), ...(g.who[i]!.briefs && r.judged ? { judged: r.judged, chosen: g.who[i]!.briefs!.chosen, against: g.who[i]!.briefs!.against, briefs: g.who[i]!.briefs!.of } : {}) })
     }
     return [...found.values()]
   }
-  const benchLeft = (r: Of<'bench'>, m: ModelEntry): Part[] => benchTests(r.bench.id, r.seed).flatMap((x, k) => {
+  const benchLeft = (r: Of<'bench'>, m: ModelEntry): Part[] => [...benchTests(r.bench.id, r.seed).flatMap((x, k) => {
     const left = (l: (Cell | null)[]) => l.filter((c) => !c).length, bare = r.bare ? left(r.bare[k]!) : 0
     return [...r.who.flatMap((_, i) => { const n = left(r.cells[i]![k]!); return n ? taking(m, m, mind(r.id, i), [x], n) : [] }), ...(bare ? taking(m, m, {}, [x], bare) : [])]
-  })
+  }), ...briefsLeft(r, m)]
+  /** The briefs that nobody has done yet, and the looks of a model that judges them. */
+  const briefsLeft = (r: Of<'bench'>, m: ModelEntry): Part[] => {
+    const pairs = r.pairs ?? [], made = new Set(pairs.filter((p) => p.alone === null).map((p) => p.n)).size + pairs.filter((p) => p.own === null).length, looks = r.judged?.by === 'ai' ? openLooks(r) : 0
+    return [...(made ? [helping(m, made, 6000, BRIEF)] : []), ...(looks ? [helping(model(r.judge), looks, 16_000, MARK)] : [])]
+  }
 
   const chosen = (r: Of<'train'>): string[] => r.lessons.filter((l) => !l.off).map((l) => l.id)
   const holds = (r: Of<'train'>, ids: string[]): string[] => r.lessons.filter((l) => ids.includes(l.id)).map((l) => l.text)
@@ -755,11 +814,19 @@ export function makeTrials(file: string, o: TrialHost) {
         if (typeof bare !== 'boolean') throw new Refused(400, 'bare must be true or false')
         // a seed is named to take the very tasks again that somebody else took; without one they are new
         if (c.seed !== undefined && (typeof c.seed !== 'string' || !SEED.test(c.seed))) throw new Refused(400, 'seed must be eight figures from 0 to f')
-        const seed = c.seed ?? randomBytes(4).toString('hex'), tests = benchTests(b.id, seed), who: Mind[] = []
+        const seed = c.seed ?? randomBytes(4).toString('hex'), tests = benchTests(b.id, seed), who: Mind[] = [], briefs = kept ? packBriefs(kept.pack, seed) : []
+        if (briefs.length && !bare) throw new Refused(400, 'this benchmark has briefs, which are judged against what the model alone makes: bare cannot be false')
+        if (!(c.judged === undefined || c.judged === 'person' || c.judged === 'ai')) throw new Refused(400, 'judged must be person or ai')
+        const by = c.judged === 'ai' ? 'ai' as const : 'person' as const
+        // nothing of a benchmark is read by an AI, but briefs when the person asks for that
+        if (c.judge !== undefined && by !== 'ai') throw new Refused(400, 'unexpected fields: judge')
+        if (by === 'ai' && !briefs.length) throw new Refused(400, 'this benchmark has no briefs, so there is nothing for a model to judge')
         for (const v of c.who) who.push(await whom(v))
         if (new Set(who.map((w) => w.key)).size < who.length) throw new Refused(400, 'who names the same one twice')
         const row = () => tests.map(() => Array.from({ length: times }, () => null))
-        return answer([...who.flatMap((w) => taking(m, m, w.genes, tests, times)), ...(bare ? taking(m, m, {}, tests, times) : [])], () => begin({ ...base(who.flatMap((w) => w.of)), kind, bench: { id: b.id, name: b.name }, ...(kept ? { pack: kept.sum, category: kept.pack.category } : {}), seed, times, parts: named(tests), with: clean(`${m.provider}/${m.modelId}`, 80).replace(/\s+/g, ' ') || m.id, who: who.map((w) => taker(w, m)), bare: bare ? row() : null, cells: who.map(row), method: 2, on: { id: clean(m.modelId, 80).replace(/\s+/g, ' ') || m.id, provider: m.provider }, via: onPlan(m) || m.provider === 'chatgpt' ? 'plan' : m.provider === 'local' ? 'local' : 'key', ...(APP ? { app: APP } : {}) }, who.map((w) => w.genes), doBench))
+        const flips = dice((Number.parseInt(seed, 16) ^ 0x2545f491) | 0), pairs = briefs.flatMap((x, n): Pair[] => who.map((_, i) => ({ part: x.part, n, who: i, ask: x.ask, good: x.good, ...(x.notes ? { notes: x.notes } : {}), own: null, alone: null, flip: flips.upTo(0, 1) === 1, looks: [null, null] })))
+        const extra = briefs.length ? [helping(m, briefs.length * (who.length + 1), 6000, BRIEF), ...(by === 'ai' ? [helping(judge, pairs.length * 2, 16_000, MARK)] : [])] : []
+        return answer([...who.flatMap((w) => taking(m, m, w.genes, tests, times)), ...(bare ? taking(m, m, {}, tests, times) : []), ...extra], () => begin({ ...base(who.flatMap((w) => w.of)), kind, bench: { id: b.id, name: b.name }, ...(kept ? { pack: kept.sum, category: kept.pack.category } : {}), ...(pairs.length ? { pairs, judged: by === 'ai' ? { by, model: clean(`${judge.provider}/${judge.modelId}`, 80).replace(/\s+/g, ' ') || judge.id } : { by } } : {}), seed, times, parts: named(tests), with: clean(`${m.provider}/${m.modelId}`, 80).replace(/\s+/g, ' ') || m.id, who: who.map((w) => taker(w, m)), bare: bare ? row() : null, cells: who.map(row), method: 2, on: { id: clean(m.modelId, 80).replace(/\s+/g, ' ') || m.id, provider: m.provider }, via: onPlan(m) || m.provider === 'chatgpt' ? 'plan' : m.provider === 'local' ? 'local' : 'key', ...(APP ? { app: APP } : {}) }, who.map((w) => w.genes), doBench))
       }
       case 'write': { const wish = text(c.wish, 'wish'); return answer([helping(m, 1, bytesOf(writing(wish)), WRITE)], () => begin({ ...base([]), kind, wish, test: null }, [], doWrite)) }
       default: {
@@ -947,7 +1014,12 @@ export function makeTrials(file: string, o: TrialHost) {
     if (r.kind === 'train') return shown(r)
     const v = structuredClone(r)
     delete v.pace
-    if (v.kind === 'bench') return { ...v, asks: tasksFor(v.bench.id, v.seed).map((p) => p.tasks.map((t) => t.ask)), grades: graded(v) }
+    if (v.kind === 'bench') {
+      const open = openLooks(v), of = (v.pairs?.length ?? 0) * 2
+      // while a look is open nobody is told whose work is which, and neither is the page: the person who judges reads it
+      if (open || live.has(v.id)) delete v.pairs
+      return { ...v, asks: tasksFor(v.bench.id, v.seed).map((p) => p.tasks.map((t) => t.ask)), grades: graded(r as Of<'bench'>), ...(of && !live.has(v.id) && v.state === 'done' ? { judging: { of, open } } : {}) }
+    }
     if (v.kind === 'breed') for (const k of v.kids) if (k.n !== n) for (const c of [...k.cells, ...(k.again ?? [])]) if (c) { c.said = []; delete c.why }
     return v
   }
@@ -1032,7 +1104,7 @@ export function makeTrials(file: string, o: TrialHost) {
   }
   const only = (c: Record<string, unknown>, keys: string[]) => { const x = Object.keys(c).filter((k) => k !== 'do' && !keys.includes(k)); if (x.length) throw new Refused(400, `unexpected fields: ${x.join(', ')}`) }
   const list = (): Result => ({ ok: true, trial: { runs: all().map((r) => ({ id: r.id, kind: r.kind, at: r.at, state: r.state, ...(r.why ? { why: r.why } : {}), ...(r.state === 'planned' ? { when: plans.get(r.id)! } : {}), ...titleOf(r), ...(waits(r) ? { waits: true as const } : {}), ...('thrown' in r && r.thrown !== undefined ? { thrown: r.thrown } : {}), ...('kept' in r && r.kept ? { kept: r.kept } : {}), ...(r.kind === 'train' && r.apart ? { apart: true as const } : {}), ...(r.kind === 'train' || r.kind === 'bench' ? { takers: r.who.map((w) => w.key) } : {}), spent: r.spent, step: r.step })),
-    benches: [...BENCHES.map((b) => ({ ...b, tasks: benchTasks(b.id, '00000000').reduce((n, x) => n + x.tasks.length, 0) })), ...packs().filter((k) => !k.hidden).map((k) => ({ ...benchOf(k.pack), tasks: asksOf(k.pack), pack: k.sum, category: k.pack.category, ...(k.pack.by ? { by: k.pack.by } : {}), at: k.at }))],
+    benches: [...BENCHES.map((b) => ({ ...b, tasks: benchTasks(b.id, '00000000').reduce((n, x) => n + x.tasks.length, 0) })), ...packs().filter((k) => !k.hidden).map((k) => ({ ...benchOf(k.pack), tasks: asksOf(k.pack), pack: k.sum, category: k.pack.category, ...(k.pack.by ? { by: k.pack.by } : {}), ...(briefsOf(k.pack) ? { briefs: briefsOf(k.pack) } : {}), at: k.at }))],
     tests: [...TESTS.map((t) => ({ t, own: false })), ...own().map((t) => ({ t, own: true }))].map(({ t, own }) => ({ id: t.id, name: t.name, about: t.about, own, tasks: t.tasks.length, more: t.more.length, ...(isWork(t) ? { work: true as const } : {}), ...(t.jobs ? { jobs: true as const } : {}) })) } })
 
   const resultsIn = (tests: Named[], cells: (Cell | null)[], at: number): Tested[] => tests.flatMap((t, i) => { const c = cells[i]; return c && TESTS.some((x) => x.id === t.id) ? [{ id: t.id, name: t.name, points: Math.round(c.points), give: Math.round(c.give), at }] : [] })
@@ -1097,7 +1169,9 @@ export function makeTrials(file: string, o: TrialHost) {
           }
           case 'trial-test-get': return { ok: true, trial: { test: test(c.id) } }
           case 'trial-test-add': return { ok: true, trial: { test: addTest(parseTest(c.test)) } }
-          case 'trial-pack-add': { const k = addPack(c.text); return { ok: true, trial: { pack: { ...benchOf(k.pack), tasks: asksOf(k.pack), pack: k.sum, category: k.pack.category, ...(k.pack.by ? { by: k.pack.by } : {}), at: k.at } } } }
+          case 'trial-pair': { const r = run(c.id); if (r.kind !== 'bench') throw new Refused(409, 'this is no benchmark'); return { ok: true, trial: { pair: r.judged?.by === 'person' && r.state === 'done' && !live.has(r.id) ? nextPair(r) : null } } }
+          case 'trial-judge': { const r = run(c.id); if (r.kind !== 'bench') throw new Refused(409, 'this is no benchmark'); judgePair(r, c); return { ok: true, trial: { pair: nextPair(r), run: view(r) } } }
+          case 'trial-pack-add': { const k = addPack(c.text); return { ok: true, trial: { pack: { ...benchOf(k.pack), tasks: asksOf(k.pack), pack: k.sum, category: k.pack.category, ...(k.pack.by ? { by: k.pack.by } : {}), ...(briefsOf(k.pack) ? { briefs: briefsOf(k.pack) } : {}), at: k.at } } } }
           case 'trial-pack-remove': {
             const k = typeof c.id === 'string' ? packOf(c.id) : null
             if (!k || k.hidden) throw new Refused(BENCHES.some((b) => b.id === c.id) ? 409 : 404, BENCHES.some((b) => b.id === c.id) ? 'this benchmark belongs to the app and stays' : 'there is no such pack here')

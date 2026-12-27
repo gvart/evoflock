@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { asksOf, benchOf, isBad, packTasks, readPack } from '../src/bench-pack.ts'
+import { asksOf, benchOf, briefsOf, isBad, packBriefs, packTasks, readPack } from '../src/bench-pack.ts'
 import { isRight, worth } from '../src/trial-marks.ts'
 
 const TEXT = readFileSync(new URL('./fixtures/example-1.bench', import.meta.url), 'utf8')
@@ -74,4 +74,18 @@ test('braces that the part does not name as a blank stay as they are', () => {
   const { pack } = readPack(changed((p) => { p.parts[1].tasks[1] = { ask: 'What does `const o = {who}; f({x})` mean for {who}? End with RESULT:', look: { result: ['ok'] }, right: 'RESULT: ok', wrong: 'RESULT: no' } }))
   const t = packTasks(pack, '00c0ffee')[1]!.tasks.find((x) => x.ask.includes('f({x})'))!
   assert.match(t.ask, /const o = (Mira|Tomas|Ines); f\(\{x\}\)` mean for (Mira|Tomas|Ines)\?/)
+})
+
+test('a part with briefs is work that no rule marks: it is kept apart from the tasks, and a pack of briefs alone is refused', () => {
+  const withBriefs = changed((p) => { p.parts.push({ id: 'writes', name: 'Writes a melody', about: 'Short pieces as notes in text.', take: 2, briefs: [{ ask: 'Write an 8-bar melody in D minor for a slow walk home in the rain, in ABC notation.', good: 'It has a shape one can sing back.' }, { ask: 'Write a 4-bar fanfare in C major in ABC notation.', good: 'It sounds like an opening.' }, { ask: 'Write a lullaby of 8 bars in ABC notation.', good: 'It is calm and simple.' }] }) })
+  const { pack } = readPack(withBriefs)
+  assert.deepEqual([asksOf(pack), briefsOf(pack), benchOf(pack).parts.map((x) => x.id), packTasks(pack, '00c0ffee').map((x) => x.id)], [5, 2, ['keys', 'counts'], ['keys', 'counts']])
+  const l = packBriefs(pack, '00c0ffee')
+  assert.deepEqual([l.length, l.every((b) => b.part === 'writes' && b.good.length > 0), packBriefs(pack, '00c0ffee')], [2, true, l])
+  assert.ok(new Set(Array.from({ length: 40 }, (_, i) => packBriefs(pack, seedOf(i)).map((b) => b.ask).join('|'))).size > 3)
+  refused(changed((p) => { p.parts[0].briefs = [{ ask: 'x', good: 'y' }] }), /either tasks, which rules mark, or briefs/)
+  refused(changed((p) => { p.parts = [{ id: 'writes', name: 'W', about: 'A', briefs: [{ ask: 'Write a tune.', good: 'It is a tune.' }] }] }), /briefs alone are not possible yet/)
+  refused(changed((p) => { p.parts.push({ id: 'writes', name: 'W', about: 'A', briefs: [{ ask: 'Write a tune.', good: 'Fine.' }, { ask: 'Write a tune.', good: 'Good.' }] }) }), /same brief twice/)
+  refused(changed((p) => { p.parts.push({ id: 'writes', name: 'W', about: 'A', briefs: [{ ask: 'Write a tune.', good: 'Fine.', judge: 'gpt' }] }) }), /unknown fields: judge/)
+  refused(changed((p) => { p.parts.push({ id: 'writes', name: 'W', about: 'A', briefs: Array.from({ length: 31 }, (_, i) => ({ ask: `Write tune ${i}.`, good: 'Fine.' })) }) }), /has 31 briefs in one run; at most 30/)
 })
