@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { cleanVersioned, isVersion, Newest, NoUpgrade, readUpgrade, startUpgrade, TOO_LONG_MS, upgradesHere, writeUpgrade } from '../src/upgrade.ts'
+import { Environments } from '../src/environments.ts'
+import { cleanVersioned, ERASER, erasesHere, isNameHere, isVersion, Newest, NoUpgrade, readUpgrade, startUpgrade, TOO_LONG_MS, upgradesHere, writeUpgrade } from '../src/upgrade.ts'
 
 const dir = () => mkdtempSync(join(tmpdir(), 'upgrade-'))
 const T0 = 1_800_000_000_000
@@ -45,6 +46,27 @@ test('only a computer with Evoflock on the system itself upgrades itself; a cont
   assert.equal(upgradesHere({ EVOFLOCK_UPGRADES: '0' }), false)
   assert.equal(upgradesHere({ EVOFLOCK_PLACE: 'docker' }, dir()), false)
   assert.equal(upgradesHere({ EVOFLOCK_PLACE: 'system' }, dir()), false) // no systemd there
+})
+
+test('a house takes itself off its computer only where it is on the system itself and the script for it is there', () => {
+  assert.equal(erasesHere({ EVOFLOCK_ERASES: '1' }), true)
+  assert.equal(erasesHere({ EVOFLOCK_ERASES: '0' }), false)
+  assert.equal(erasesHere({ EVOFLOCK_PLACE: 'docker' }, dir()), false)
+  const d = dir()
+  assert.equal(erasesHere({ EVOFLOCK_PLACE: 'system' }, d), false)
+  mkdirSync(join(d, 'run/systemd/system'), { recursive: true }); mkdirSync(join(d, 'opt/keeper'), { recursive: true })
+  assert.equal(erasesHere({ EVOFLOCK_PLACE: 'system' }, d), false) // no script
+  writeFileSync(join(d, ERASER), '')
+  assert.equal(erasesHere({ EVOFLOCK_PLACE: 'system' }, d), true)
+})
+
+test('the helper erases only for the name the computer has on the page: its own, or yours for it', () => {
+  const d = dir(), env = { EVOFLOCK_NAME: 'pi5' }
+  for (const no of [undefined, '', ' ', 'pi', 'PI5', 5, { name: 'pi5' }]) assert.equal(isNameHere(no, d, env), false)
+  assert.equal(isNameHere(' pi5 ', d, env), true)
+  new Environments(d).change('here', { name: 'Desk' }, () => true)
+  assert.equal(isNameHere('pi5', d, env), false)
+  assert.equal(isNameHere('Desk', d, env), true)
 })
 
 test('what another computer says of its version is read with care', () => {

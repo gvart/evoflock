@@ -26,6 +26,8 @@
 .evk > div { display: flex; justify-content: space-between; gap: var(--sp-4); padding: var(--sp-2) 0; border-top: 1px solid var(--line); font-size: var(--fs-2) } .evk > div:first-child { border-top: 0; padding-top: 0 } .evk dt { flex: none; color: var(--t2) } .evk dd { min-width: 0; text-align: right; overflow-wrap: anywhere }
 .evu { display: grid; gap: var(--sp-3); padding: var(--sp-4) 0; border-top: 1px solid var(--line) }
 .evx { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--line) } .evx > div { flex: 1 1 320px; min-width: 0 } .evx b { font-weight: 600 }
+.evq { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-4) 0 0; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-2); background: var(--bg) } .evq b { font-weight: 600 }
+.eve { margin-top: var(--sp-4) } .eve small { font-size: var(--fs-1); font-weight: 600; color: var(--t2) } .eve ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-5) } .evf + .cpz, .eve + .evf { margin-top: var(--sp-4) } .evb { margin-right: auto }
 .cpa { margin-bottom: var(--sp-5) }
 .evl { container-type: inline-size }
 @container (min-width: 760px) { .evh { display: grid; grid-template-columns: 10px minmax(0, 1.5fr) minmax(0, .9fr) minmax(0, .9fr) 264px } }
