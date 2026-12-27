@@ -1,0 +1,59 @@
+keeper/public/lib/house.js
+  s_4de75ecc589763::t_383edaa1b7aa5f 57-62
+keeper/public/pages/controls.css
+  s_4de75ecc589763::t_84e11642a52ebe 8
+keeper/public/pages/controls.js
+  s_4de75ecc589763::t_8d439c1f958fc8 2,7,40-53,70
+keeper/public/pages/home.js
+  s_4de75ecc589763::t_cf9eb42e277ef3 4,83
+keeper/public/pages/own.js
+  s_4de75ecc589763::t_fab637ae193135 35
+keeper/public/pages/projects.js
+  s_4de75ecc589763::t_17fa469c7ea6e1 179
+keeper/src/hand-over.ts
+  s_4de75ecc589763::t_3686804de6d725 1-66,70-71,72-103
+keeper/src/helper.ts
+  s_4de75ecc589763::t_dec9163c6f1124 8,75-76,429
+keeper/src/home-keep.ts
+  s_4de75ecc589763::t_ccf43ad5516cbb 32-34,37,45
+keeper/src/lifecycle.ts
+  s_4de75ecc589763::t_6107f59e9ac62e 12,70-72,262-266,313
+keeper/src/main-board.ts
+  s_4de75ecc589763::t_e7037b11a09761 20,81-86
+keeper/src/projects.ts
+  s_4de75ecc589763::t_77c06c88ada0f6 39,71-72,934-967
+keeper/src/steward.ts
+  s_4de75ecc589763::t_cdd87b15b41082 3,14-15,1110-1119,1121,1123-1125,1130,1178
+keeper/src/web-projects.ts
+  s_4de75ecc589763::t_9c994dd41c679f 124
+keeper/src/web-whiteboards.ts
+  s_4de75ecc589763::t_a417d27216cf16 194
+keeper/src/web.ts
+  s_4de75ecc589763::t_4cb8a8ab0bcbde 33,171-172,1979,2627-2628,2664,2691-2702,2705-2706,2990-2995
+keeper/src/whiteboards.ts
+  s_4de75ecc589763::t_f09fe9e87ba319 267-279
+keeper/test/hand-over.test.ts
+  s_4de75ecc589763::t_e9ea2b74514e2b 1-49,51-74
+keeper/test/new-settings.spec.ts
+  s_4de75ecc589763::t_19cfe7b156a019 260,263-264
+keeper/test/new-steady.spec.ts
+  s_4de75ecc589763::t_5b529ada7302e5 62
+keeper/test/projects.test.ts
+  s_4de75ecc589763::t_890041adfb0625 521-536
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7587f985979b955c0129b1518cb9285dbbe83be1",
+  "prompts": {},
+  "sessions": {
+    "s_4de75ecc589763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6039bac0-1d33-4b7b-adae-e69f34eec1a9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
