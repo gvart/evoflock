@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { placeHere } from './environments.ts'
+import { Environments, nameHere, placeHere } from './environments.ts'
 import { isLater, versionHere } from './house-parts.ts'
 
 /** A version as releases are named, without the v: three numbers. */
@@ -10,7 +10,7 @@ export const isVersion = (v: unknown): v is string => typeof v === 'string' && /
 export type Upgrade = { to: string; state: 'running' | 'failed'; at: number; error?: string }
 export type UpgradeCommand = { do: 'upgrade'; version: string }
 /** Takes Evoflock off this computer for good, with everybody who lives here (deploy/remove.sh). */
-export type EraseCommand = { do: 'erase' }
+export type EraseCommand = { do: 'erase'; name: string }
 /** What a computer says of its version, beside what machine it is (GET /api/machine). */
 export type Versioned = { version: string | null; upgrades: boolean; upgrade: Upgrade | null }
 
@@ -52,6 +52,12 @@ export function erasesHere(env: NodeJS.ProcessEnv = process.env, root = '/'): bo
   if (env.EVOFLOCK_ERASES === '1') return true
   if (env.EVOFLOCK_ERASES === '0') return false
   return placeHere(env, root) === 'system' && existsSync(join(root, 'run/systemd/system')) && existsSync(join(root, ERASER))
+}
+/** Whether what was typed is the name this computer has on the page: yours for it, else its own. Asked again by the
+ *  helper, so that no command without the name erases anything. */
+export function isNameHere(name: unknown, dir: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const here = new Environments(dir).list({ kind: placeHere(env), machine: null, called: nameHere(env) }, [], new Map())[0]!
+  return typeof name === 'string' && name.trim() !== '' && name.trim() === (here.name ?? here.called)
 }
 
 export const versioned = (dir: string, now: number): Versioned => ({ version: versionHere(), upgrades: upgradesHere(), upgrade: readUpgrade(dir, now) })

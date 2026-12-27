@@ -57,7 +57,7 @@ import { doorPages } from './web-doors.ts'
 import { bringsHouse, housePages } from './web-house.ts'
 import { readMachine } from './machine.ts'
 import { Environments, HERE, nameHere, placeHere, type Environment } from './environments.ts'
-import { erasesHere, isVersion, versioned, type Newest } from './upgrade.ts'
+import { erasesHere, isNameHere, isVersion, versioned, type Newest } from './upgrade.ts'
 import { experimentPages } from './web-experiments.ts'
 import { accessPages } from './web-access.ts'
 import { rolePages, type House } from './web-roles.ts'
@@ -1795,6 +1795,8 @@ function makeSite(o: SiteOptions) {
     if (/^(role|group|ask)-/.test(c.do)) return json(res, 400, { ok: false, error: 'roles and what waits for a yes have routes of their own' })
     if (/^(experiment|village)-/.test(c.do)) return json(res, 400, { ok: false, error: 'experiments have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
+    // what changes the whole computer is asked for on its own routes, which check more: never by a bare command
+    if (c.do === 'erase' || c.do === 'upgrade') return json(res, 400, { ok: false, error: 'upgrading and erasing the house have routes of their own' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
     if (c.do === 'message' && c.n === undefined && prev && prev.text === c.text && now() - prev.at < DUPE_MS) {
@@ -1849,10 +1851,9 @@ function makeSite(o: SiteOptions) {
   async function eraseHouse(req: IncomingMessage, res: ServerResponse) {
     let name: unknown
     try { name = obj(await readBody(req)).name } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
-    const here = envList().find((e) => e.id === HERE)!
-    if (typeof name !== 'string' || name.trim() !== (here.name ?? here.called)) return json(res, 400, { ok: false, error: 'Type the name of the computer as it stands on the page.' })
+    if (!isNameHere(name, setupData ?? '/')) return json(res, 400, { ok: false, error: 'Type the name of the computer as it stands on the page.' })
     if (!erasesHere()) return json(res, 409, { ok: false, error: 'This house can’t take itself off its computer. Run the install command there with --remove.' })
-    const r = await o.send({ do: 'erase' }).catch((err): Result => ({ ok: false, error: (err as Error).message }))
+    const r = await o.send({ do: 'erase', name: String(name).trim() }).catch((err): Result => ({ ok: false, error: (err as Error).message }))
     return json(res, r.ok ? 200 : r.status ?? 502, r.ok ? { ok: true } : { ok: false, error: r.error ?? 'That did not work.' })
   }
   /** Brings one environment to a newer version: this computer through its helper, a paired one by asking it. Never by itself. */

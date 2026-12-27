@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { cleanVersioned, ERASER, erasesHere, isVersion, Newest, NoUpgrade, readUpgrade, startUpgrade, TOO_LONG_MS, upgradesHere, writeUpgrade } from '../src/upgrade.ts'
+import { Environments } from '../src/environments.ts'
+import { cleanVersioned, ERASER, erasesHere, isNameHere, isVersion, Newest, NoUpgrade, readUpgrade, startUpgrade, TOO_LONG_MS, upgradesHere, writeUpgrade } from '../src/upgrade.ts'
 
 const dir = () => mkdtempSync(join(tmpdir(), 'upgrade-'))
 const T0 = 1_800_000_000_000
@@ -57,6 +58,15 @@ test('a house takes itself off its computer only where it is on the system itsel
   assert.equal(erasesHere({ EVOFLOCK_PLACE: 'system' }, d), false) // no script
   writeFileSync(join(d, ERASER), '')
   assert.equal(erasesHere({ EVOFLOCK_PLACE: 'system' }, d), true)
+})
+
+test('the helper erases only for the name the computer has on the page: its own, or yours for it', () => {
+  const d = dir(), env = { EVOFLOCK_NAME: 'pi5' }
+  for (const no of [undefined, '', ' ', 'pi', 'PI5', 5, { name: 'pi5' }]) assert.equal(isNameHere(no, d, env), false)
+  assert.equal(isNameHere(' pi5 ', d, env), true)
+  new Environments(d).change('here', { name: 'Desk' }, () => true)
+  assert.equal(isNameHere('pi5', d, env), false)
+  assert.equal(isNameHere('Desk', d, env), true)
 })
 
 test('what another computer says of its version is read with care', () => {

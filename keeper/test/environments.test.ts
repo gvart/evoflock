@@ -150,7 +150,11 @@ test('the house is erased from its computer only where it can, after the compute
     process.env.EVOFLOCK_ERASES = '1'
     assert.equal((await call('GET', '/api/environments')).body.erases, true)
     assert.deepEqual(await call('POST', '/api/house/erase', { name: ` ${name} ` }), { status: 200, body: { ok: true } })
-    assert.deepEqual(w.sent.filter((c) => (c as { do: string }).do === 'erase'), [{ do: 'erase' }])
+    assert.deepEqual(w.sent.filter((c) => (c as { do: string }).do === 'erase'), [{ do: 'erase', name }])
+    // never by the route for plain commands, which asks for no name: nor an upgrade
+    const before = w.sent.length
+    for (const c of [{ do: 'erase' }, { do: 'erase', name }, { do: 'upgrade', version: '0.12.0' }]) assert.equal((await call('POST', '/api/command', c)).status, 400)
+    assert.equal(w.sent.length, before, 'nothing of it reached the helper')
   } finally {
     if (was === undefined) delete process.env.EVOFLOCK_ERASES; else process.env.EVOFLOCK_ERASES = was
     await w.close()

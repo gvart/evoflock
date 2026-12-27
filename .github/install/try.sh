@@ -78,6 +78,10 @@ if [[ $way == system ]]; then
   ask "$at/api/environments" | grep -q '"erases":true' || fails "the house does not say that it can erase itself"
   name=$(ask "$at/api/environments" | sed 's/.*"called":"\([^"]*\)".*/\1/')
   if ask -d '{"name":"not its name"}' "$at/api/house/erase"; then fails "it was erased without its name"; fi
+  # nor by the route for plain commands, with the name or without
+  if ask -d '{"do":"erase"}' "$at/api/command"; then fails "it took an erase as a plain command"; fi
+  if ask -d "{\"do\":\"erase\",\"name\":\"$name\"}" "$at/api/command"; then fails "it took an erase as a plain command"; fi
+  sleep 5
   enter "$password" | grep . >/dev/null || fails "a wrong name changed something"
   ask -d "{\"name\":\"$name\"}" "$at/api/house/erase"; echo
   for i in $(seq 90); do [[ -n $(left) ]] || break; sleep 2; done
