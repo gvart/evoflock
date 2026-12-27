@@ -85,6 +85,15 @@ for (const width of [1440, 1100]) test(`the mark in the menu lies behind the pla
       return Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width), Math.abs(a.height - b.height))
     }), at).toBeLessThan(3)
   }
+  // it stays there while the pointer goes over the other places, which only get a quiet ground of their own
+  const off = () => page.evaluate(() => { const nav = document.querySelector('#menu nav')!, a = nav.querySelector('a[aria-current]')!.getBoundingClientRect(), b = nav.querySelector('.lq > span')!.getBoundingClientRect(); return Math.abs(a.top - b.top) })
+  for (const name of [/^Inbox/, /^Work/, /^App settings/]) {
+    const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name })
+    await link.hover()
+    await page.waitForTimeout(450)
+    expect(await off(), String(name)).toBeLessThan(3)
+    expect(await link.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+  }
 })
 
 test('on a phone there are five places, and the rest is under More', async ({ page }) => {
