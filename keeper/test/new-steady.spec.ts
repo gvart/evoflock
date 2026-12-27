@@ -17,7 +17,7 @@ test('what of it is fixed is said part by part, with its mark and what stays ope
   // a press on a lock says what it is
   for (const [lock, title] of [['Character', 'Who it is'], ['Memory', 'What it starts from'], ['Model', 'What it thinks with'], ['Reach', 'What it can reach'], ['Program', 'Its own program']]) { await page.locator('.sdr').filter({ hasText: lock }).click(); await expect(page.getByRole('heading', { name: title, level: 3 })).toBeVisible() }
   // a state is never told by colour alone
-  await expect(page.locator('.sdr .sds').first()).toHaveText('Moves')
+  await expect(page.locator('.sdr .sds').first()).toHaveText('Can change')
   await page.getByRole('button', { name: 'What does this not promise?' }).click()
   await expect(page.getByText(/A model can answer the same question in other words/)).toBeVisible()
   // it is one of its settings, with a way back to all four

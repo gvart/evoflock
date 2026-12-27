@@ -993,7 +993,7 @@ limit for a day holds as well as the model's. The same range is not paid for twi
 
 ## Models of the house on a paired computer
 
-How it works and what stays where: [models.md](models.md#models-for-creatures-on-a-paired-computer).
+How it works and what stays where: [models.md](models.md#models-for-agents-on-a-paired-computer).
 
 - `POST /api/creatures` with `host` and `model`, `limit`: the model is one of the house. When the birth worked but the creature has no token
   of the house yet, the answer has `modelError`; give the model again on its page.
