@@ -78,4 +78,5 @@ Something you need in `lib/` or a colour in `tokens.css`: add it at the end of t
 - Every page has its first `h1`, and shows four states: loading (done for you), nothing yet (`empty`), went wrong, and there.
 - Never draw something made up: if the server has no such thing, leave it out and say so in the pull request.
 - No inline handlers or styles in markup made by hand (`innerHTML`): the server forbids them. `style="..."` in `html` is fine.
+- What is pressed reacts at once. `settle` and `answer` in `pages/home-needs.js` take a thing off the list that needs you (`leave` in `lib/house.js`) and bring it back with a message when the server refuses. What can't be undone stays, with “Working on it”, until the server has done it; a message that says it is done comes only then.
 - Tests: `test/new-<name>.spec.ts` against `demo()` (`test/fixtures/demo.ts`), as `test/new-look.spec.ts` does. Seed what your page needs in your own test.

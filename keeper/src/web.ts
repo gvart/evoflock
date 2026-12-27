@@ -223,6 +223,7 @@ const FULL_VERIFY_EVERY_MS = DAY
 const LEAD_CAP = 300
 const MAX_LEAD_ROWS = 50_000
 const LEAD_CACHE_MS = 30_000
+const CALM_MS = 100 // between two pieces of work on long logs
 const LEAD_CACHE_MAX_MS = 5 * MIN
 const LOOKBACK = 7 * DAY
 const GAP_MS = 5 * MIN
@@ -265,6 +266,18 @@ const fileOf = (path: string): [string, string] | undefined => {
 
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
 
+/** Work on a long log that nobody waits for: one piece at a time, with room for whoever asks something in between. */
+const calmly = (() => {
+  const todo = new Map<object, () => void>()
+  const next = () => {
+    const [key, work] = todo.entries().next().value!
+    todo.delete(key)
+    try { work() } catch (err) { console.error('web: a look at the log', err) }
+    if (todo.size) setTimeout(next, CALM_MS).unref()
+  }
+  /** `key`: the same work asked for twice is done once. */
+  return (key: object, work: () => void) => { todo.set(key, work); if (todo.size === 1) setTimeout(next, CALM_MS).unref() }
+})()
 const maxSeqOf = (log: EventLog) => (log.db.prepare('SELECT max(seq) AS n FROM events').get() as { n: number | null }).n ?? 0
 
 const WATCHED = ['model-end', 'owner-command', 'paused', 'resumed', 'wake-start', 'journal-tampered', 'wake-end', 'decision']
@@ -519,9 +532,14 @@ function makeSite(o: SiteOptions) {
     }
   }
 
-  function chainAlert(): Alert | null {
+  /** Afterwards, when nobody waits for it; not once the log is closed. */
+  const afterwards = (key: object, work: () => void) => calmly(key, () => { if (o.log.db.isOpen) work() })
+  const chainKey = {}
+  /** `soon`: what was found last is enough, and the next look is made afterwards. */
+  function chainAlert(soon = false): Alert | null {
     const t = now()
     if (chain && t - chain.at <= VERIFY_EVERY_MS) return chain.alert
+    if (chain && soon) { afterwards(chainKey, chainAlert); return chain.alert }
     const broken = (seq: number): Alert => ({ kind: 'chain', at: null, text: `The recorded history no longer adds up (first break at event ${seq}).` })
     let alert: Alert | null = null
     // the checkpoint only moves over rows that verified, so a break stays found on every later step (seq gaps included)
@@ -556,12 +574,14 @@ function makeSite(o: SiteOptions) {
 
   /** Leads for the last `days` days. Recomputed only when the log has grown and the last run is over 30 s old, or
    *  older where it is slow work (everything else waits for it): then it takes about a hundredth of the time.
-   *  Loads only the said and host types, from 7 days before the window, at most MAX_LEAD_ROWS rows. */
-  function leadsFor(days: number) {
+   *  Loads only the said and host types, from 7 days before the window, at most MAX_LEAD_ROWS rows.
+   *  `soon`: those of the last run are enough, and the next run is made afterwards. */
+  function leadsFor(days: number, soon = false) {
     const t = now()
     const seq = maxSeq()
     const hit = leadCache.get(days)
     if (hit && t >= hit.at && (hit.seq === seq || t - hit.at < Math.min(LEAD_CACHE_MAX_MS, Math.max(LEAD_CACHE_MS, hit.took * 100)))) return hit
+    if (hit && soon && t >= hit.at) { afterwards(leadCache, () => leadsFor(days)); return hit }
     const began = performance.now()
     const to = t
     const from = to - days * DAY
@@ -666,8 +686,10 @@ function makeSite(o: SiteOptions) {
     if (typeof b.kind !== 'string' || typeof b.subject !== 'string') return json(res, 400, { ok: false, error: 'give the kind and the subject of what is fine' })
     const act = sameAct({ kind: b.kind as Lead['kind'], subject: b.subject })
     // only what is there to be seen: nobody can call something fine before it happened
-    const seen = [14, 30].map((d) => leadsFor(d).leads.filter((l) => sameAct(l) === act)).find((l) => l.length)
-    if (!seen) return json(res, 404, { ok: false, error: 'it did no such thing in the last 30 days' })
+    let seen: Marked[] = []
+    // a month of a long log takes a while: it is read only for what is not in the last two weeks
+    for (const d of [ASLEEP_DAYS, 30]) if (!seen.length) seen = leadsFor(d).leads.filter((l) => sameAct(l) === act)
+    if (!seen.length) return json(res, 404, { ok: false, error: 'it did no such thing in the last 30 days' })
     const e = o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: finePayload(seen[0]!, seen.some((l) => l.highlight)) })
     return json(res, 200, { ok: true, id: e.seq })
   }
@@ -720,8 +742,8 @@ function makeSite(o: SiteOptions) {
   }
 
   /** Only what can keep running or run again later (other files and connections stay leads in the tab), and was not called fine. */
-  function hotLeads(): Marked[] {
-    const hot = leadsFor(ASLEEP_DAYS).leads.filter((l) => l.highlight && (l.persistent || (LONG_KINDS.has(l.kind) && (l.kind !== 'process' || l.longRunning))))
+  function hotLeads(soon = false): Marked[] {
+    const hot = leadsFor(ASLEEP_DAYS, soon).leads.filter((l) => l.highlight && (l.persistent || (LONG_KINDS.has(l.kind) && (l.kind !== 'process' || l.longRunning))))
     if (hot.length === 0) return hot
     const fines = finesNow()
     return hot.filter((l) => !fines.of(l))
@@ -837,12 +859,13 @@ function makeSite(o: SiteOptions) {
     return rows.map((w) => (q.get((w as Row).id as number, (w as Row).startedAt as number) ? { ...w, costUsd: null } : w))
   }
 
-  function alertsNow(local?: boolean): Alert[] {
+  /** `soon`: for the list of what needs you, which is asked for all the time and names what is unmentioned itself. */
+  function alertsNow(local?: boolean, soon = false): Alert[] {
     watch.refresh()
     const alerts = watch.alerts(local)
-    const c = chainAlert()
+    const c = chainAlert(soon)
     if (c) alerts.unshift(c)
-    for (const f of [gapAlert, sensorsAlert, mirrorAlert, unmentionedAlert]) {
+    for (const f of [gapAlert, sensorsAlert, mirrorAlert, ...(soon ? [] : [unmentionedAlert])]) {
       try { const a = f(); if (a) alerts.push(a) } catch (err) { console.error('web: alert', err) }
     }
     return alerts
@@ -886,8 +909,8 @@ function makeSite(o: SiteOptions) {
       }
     })
     if (!b) return 'unreadable'
-    const alerts = alertsNow(b.local).map(withLevel), kept = lockNow() !== null
-    const hot = hotLeads()
+    const alerts = alertsNow(b.local, true).map(withLevel), kept = lockNow() !== null
+    const hot = hotLeads(true)
     const newest = hot.reduce<Marked | null>((a, l) => (a && a.at >= l.at ? a : l), null)
     const days = b.first === null ? 0 : Math.min(USUAL_DAYS, Math.floor((today - b.first) / DAY))
     const spent = { today: up(money ? money.spent : b.cost.today), usual: days >= USUAL_MIN ? up(b.cost.before / days) : null, of: money?.of ?? null }
@@ -2598,7 +2621,7 @@ function makeSite(o: SiteOptions) {
   }
 
   /** Reads the log once, so the first page asked for does not wait for that. */
-  const warm = () => { nowView(); readTouches() }
+  const warm = () => { nowView(); readTouches(); afterwards(leadCache, () => { hotLeads() }) }
 
   const note = (payload: Record<string, unknown>) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) }
 
@@ -2739,8 +2762,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
       let v: Record<string, unknown> = {}
       try { v = obj(JSON.parse((await r.body()).toString('utf8'))) } catch { /* said below */ }
       if (r.status !== 200 && typeof v.error !== 'string') return { status: 502, body: { ok: false, error: 'that host did not answer properly' } }
-      // so that the list knows of it at once
-      await Promise.race([fed.fed.poll().catch(() => {}), new Promise((x) => setTimeout(x, 3000).unref())])
+      // the list knows of it at once; what else changed there is asked afterwards
+      if (r.status === 200) fed.fed.settled(host, need)
+      void fed.fed.look(host)
       const { needs: _, ...body } = v
       return { status: r.status, body }
     })(),
@@ -2932,6 +2956,11 @@ export function startWeb(o: WebOptions): Promise<Web> {
     for (const h of ['content-type', 'accept', 'last-event-id', 'range']) if (typeof req.headers[h] === 'string') headers[h] = req.headers[h] as string
     let up
     try { up = await fed!.fed.request(r[1]!, method, `/api/c/${r[2]}${r[3] ?? ''}${r[4] ?? ''}`, headers, chunks.length ? Buffer.concat(chunks) : undefined) } catch { return fail(502, 'that host cannot be reached') }
+    // what was done there may be what needed the person: the list is not to show it until the next round of questions
+    if (method !== 'GET' && method !== 'HEAD' && up.status === 200) {
+      const look = fed!.fed.look(r[1]!)
+      if (r[3]?.startsWith('/saidvsdid/fine')) await Promise.race([look, new Promise((x) => setTimeout(x, 3000).unref())])
+    }
     const out: Record<string, string> = {}
     for (const h of ['content-type', 'cache-control', 'content-disposition', 'content-length', 'content-range', 'accept-ranges']) if (typeof up.headers[h] === 'string') out[h] = up.headers[h] as string
     out['x-content-type-options'] = 'nosniff'

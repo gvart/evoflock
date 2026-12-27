@@ -577,7 +577,10 @@ under Work, and "Ready" there, until you press "Good, thanks".
 - `whiteboard` says on which whiteboard it is, and `item` which thing there. Answered here or on the whiteboard is the same.
 - `onlyNo`: this creature is kept as it is, so a training can only be thrown away.
 - `others` holds what waits for somebody without a row: whoever it was about is dead, or cannot be read.
-- What a creature on a paired host waits for is answered at the same address, with the host in its id.
+- What a creature on a paired host waits for is answered at the same address, with the host in its id. It is off the list with the answer, and what else
+  changed on that host is asked for at once.
+- The reason `odd` says in `acts` how many such things there are, and in `act` the newest of them. What needs a long look at the log (odd acts, whether the
+  record adds up) is as it was at the last look, at most minutes ago; a new look is made afterwards, so that the list never waits for it.
 - The reason `wrote` has an `id` of its own. `POST /api/needs/<id>` with `{"aside":true}` puts aside all that it wrote up to that message; what it writes later
   is in the list again. Without an `id` (its host has an older version) it can only be answered.
 - A finished job, a finished part of a project and a finished experiment need no answer, so they are not in this list. The
