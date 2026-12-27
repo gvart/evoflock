@@ -578,6 +578,10 @@ the seed for the very same tasks, or without one for new ones.
 What a benchmark does not do yet: it was never taken by a real model, so nobody knows how far its tasks tell creatures apart. The four
 parts are what rules can mark; whether somebody is kind, or names its sources, still takes a reader, and stays a test.
 
+**Which genes a grade is of.** In a file you give away, each benchmark result names a fingerprint of the genes in that file (`genes`), when whoever took the benchmark is still what
+the file is made of. A result taken before the agent changed, or with other genes chosen for the file, goes along without it: it is a grade of an earlier state. So a good
+result can't be put beside other genes, and evoflock.com counts a grade only when its fingerprint fits the file.
+
 ## What needs you, many at once, and every step
 
 `GET /api/needs` is the one list of what needs you, over all creatures, those of paired hosts too. It has a row for each that needs you, the most

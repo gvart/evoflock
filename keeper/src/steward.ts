@@ -16,7 +16,7 @@ import { readLives, type LifeEntry } from './lives.ts'
 import { MAX_DAYS } from './spend.ts'
 import { boardNames, chosenName, ending, endSignal } from './brain-as.ts'
 import { childGenes, parseWhich } from './genes-read.ts'
-import { BORN_WITH, clean, marksIn, only, parseGenes, type Genome, type Needs } from './genes.ts'
+import { BORN_WITH, clean, genesMark, marksIn, only, parseGenes, type Genome, type Needs } from './genes.ts'
 import { signGenome } from './genome-sign.ts'
 import { addGenome, bornFrom, checkGenome, forgetInGenomes, getGenome, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
@@ -1177,7 +1177,13 @@ export function makeSteward(o: StewardOptions) {
         const tests = trials().resultsOf(id, life, typeof rest.version === 'string' && rest.version !== 'now' ? rest.version : null)
         if (tests.length) r.genome = { ...r.genome, tests }
         const benchmarks = trials().benchedOf(id, life, typeof rest.version === 'string' && rest.version !== 'now' ? rest.version : null)
-        if (benchmarks.length) r.genome = { ...r.genome, benchmarks }
+        if (benchmarks.length) {
+          // a grade names the genes of this file only when it was taken by what the file is made of
+          let still = benchmarks.map(() => false)
+          try { still = await trials().stillOf(id, { ...(typeof rest.life === 'number' ? { life: rest.life } : {}), ...(typeof rest.version === 'string' && rest.version !== 'now' ? { version: rest.version } : {}) }, benchmarks) } catch (err) { console.error('whether its grades are of today could not be read:', (err as Error).message) }
+          const mark = genesMark(r.genome.genes)
+          r.genome = { ...r.genome, benchmarks: benchmarks.map((b, i) => (still[i] ? { ...b, genes: mark } : b)) }
+        }
       } catch (err) { console.error('the tests of a creature could not be read:', (err as Error).message) }
       return signed(r, rest.life === undefined ? needsOf(id, env) : null)
     }
