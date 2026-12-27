@@ -79,6 +79,8 @@ const openForm = (cx, form) => { cx.set({ form }); cx.el.querySelector('#st')?.f
 const newStep = (cx, p) => openForm(cx, { id: 0, title: '', about: '', who: p.lead?.id ?? YOU, after: here(p).slice(-1).map((s) => s.n) })
 const adds = (cx, p) => (cx.state.form?.id === 0 ? stepForm(cx, p, null) : html`<button type="button" class="tx" onclick=${() => newStep(cx, p)}>Add a step</button>`)
 
+/** The helpers it started since it woke, while it is at this step. They are nobody to write to, so they are only counted. */
+const helpersOf = (s) => { const c = s.state === 'working' && byId(s.who?.id), n = c?.awake ? c.helpers ?? 0 : 0; return n ? html`<p class="hlp"><span>${icon('people', 16)}${n} temporary ${n === 1 ? 'helper' : 'helpers'}</span>${n === 1 ? 'It does' : 'They do'} a part of the work for ${nameIn(s.who)}, and ${n === 1 ? 'is' : 'are'} gone after it.</p>` : '' }
 function sentence(p, s) {
   const n = nameIn(s.who)
   if (BEFORE.includes(p.state)) return s.about || (s.minutes ? `Takes about ${long(s.minutes * 60_000)}.` : '')
@@ -92,7 +94,7 @@ function stepBox(cx, p, s, inside = false) {
   if (!s) return ''
   if (cx.state.form?.id === s.id) return stepForm(cx, p, s)
   const open = !OVER.includes(p.state) && s.state !== 'done', plan = BEFORE.includes(p.state), said = sentence(p, s), part = s.progress?.files?.length || s.files.length || s.result
-  return html`<section class=${`jsp${inside ? ' in' : ''}`} aria-live="polite" aria-label="The step you chose">${inside ? '' : who(s.who, 46)}<div class="jsx">${inside ? '' : html`<b>${s.title}</b>`}${said ? html`<p>${said}</p>` : ''}${!plan && s.about ? html`<p class="sm">${s.about}</p>` : ''}${s.said && s.state !== 'stuck' && open && !plan ? html`<p>You wanted: “${s.said}”</p>` : ''}</div>
+  return html`<section class=${`jsp${inside ? ' in' : ''}`} aria-live="polite" aria-label="The step you chose">${inside ? '' : who(s.who, 46)}<div class="jsx">${inside ? '' : html`<b>${s.title}</b>`}${said ? html`<p>${said}</p>` : ''}${!plan && s.about ? html`<p class="sm">${s.about}</p>` : ''}${helpersOf(s)}${s.said && s.state !== 'stuck' && open && !plan ? html`<p>You wanted: “${s.said}”</p>` : ''}</div>
 ${part ? html`<button type="button" class="tx" onclick=${() => look(cx, p, s)}>${s.state === 'done' ? 'See it' : 'See it so far'}</button>` : ''}
 ${open && s.state !== 'shown' ? pick({ value: s.who?.id ?? YOU, label: 'Who does it', options: people(p), onchange: (v) => stepPut(cx, p, s, { who: idOr(v) }) }) : ''}
 ${open && ['waits', 'ready', 'working'].includes(s.state) ? html`<button type="button" class="tx" onclick=${() => openForm(cx, { id: s.id, title: s.title, about: s.about, after: s.after })}>Change it</button>` : ''}

@@ -27,6 +27,8 @@
 .jbp .sln { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--press); color: var(--t2); font: 700 14px var(--f-text) } .jbp .dn .sln { background: var(--ok); color: var(--bg) } .jbp .sls .wk .sln { background: var(--acc); color: var(--bg) } .jbp .sls .nd .sln { background: var(--warn); color: var(--bg) } .jbp .sls > .wk, .jbp .sls > .wa, .jbp .sls > .nd { box-shadow: none } .jbp .sls > .wk:not(.on), .jbp .sls > .wa:not(.on) { background: none }
 .jbp .jsp.in { min-height: 0; padding: 0 var(--sp-3) var(--sp-3) calc(28px + var(--sp-4) + var(--sp-3)) } .jbp .jsp.in .jsx:empty { display: none } .m .jbp .jsp.in { padding-left: var(--sp-3) } .jbp .jon { margin-top: var(--sp-4) }
 
+.jbp .jsx .hlp { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin-top: var(--sp-2); font-size: 14px } .hlp span { display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); border-radius: 99px; background: var(--press); color: var(--t1); font-weight: 600 }
+
 /* before the start */
 .jbp .jwt { display: grid; justify-items: center; gap: var(--sp-2); padding: var(--sp-6) var(--sp-4); text-align: center } .jbp .jwt h2 { margin-top: var(--sp-2); font-size: 24px; font-weight: 650; letter-spacing: -.02em } .jbp .jwt p { max-width: 520px; color: var(--t2) } .jbp .jwt .cr { animation: bob 4s ease-in-out infinite }
 .jbp .jwt + .jst { justify-content: center }

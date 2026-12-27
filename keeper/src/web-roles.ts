@@ -148,6 +148,19 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
       : ` Your person said yes, and it is done.${words}`
     try { house.chat()?.tellAnswer(a.creature, asked + then, yes || words !== '') } catch (err) { console.error('web: telling an answer', err) }
   }
+  /** Questions that need no answer any more, as the person allowed the same in another way: they close, whoever asked goes on,
+   *  and a line in the conversation says so. */
+  async function settle(): Promise<void> {
+    try {
+      const chat = house.chat()
+      for (const a of (await ask({ do: 'ask-met' })).ask?.asks ?? []) {
+        const text = askText(a, house.people.name).replace(/ A yes holds for a day\.$/, '')
+        log({ do: 'ask-met', ok: true, creature: a.creature })
+        chat?.tellAnswer(a.creature, `You asked to ${text.replace(/^It wants to /, '')} Your person allows that now, without a yes each time. Go on with it.`, true)
+        if (chat) chat.keepCommand(chat.roomWith(a.creature), text, { ok: true, say: 'You allowed that another way', answered: true })
+      }
+    } catch (err) { console.error('web: questions that need no answer any more', err) }
+  }
   /** The person's yes or no to one of them. */
   async function answer(id: string, b: Record<string, unknown>): Promise<Said> {
     if (house.work && /^[pq]/.test(id)) {
@@ -179,6 +192,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     }
     log({ do: 'ask-answer', ok: r.ok, yes: b.yes === true, ...(one ? { creature: one.creature, ...('call' in one ? { connection: one.call.connection.name } : 'act' in one ? { tool: one.act.tool, target: one.act.target } : {}) } : {}), ...(r.error ? { error: r.error } : {}) })
     if (r.ok && one) tell(one, b.yes === true, b.why)
+    if (r.ok && b.yes === true && one && 'grant' in one) await settle()
     return r.ok && one ? { status: 200, body: { ok: true, ask: asked(one) } } : failure(r)
   }
 
@@ -226,9 +240,10 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     if (c.do === 'role-undo' && r.ok) try { house.chat()?.commandUndone(c.id as number) } catch (err) { console.error('web: a command that was undone', err) }
     if (c.do === 'role-undo') log({ do: a ? wordFor(a, true) : c.do, ok: r.ok, undo: true, ...(a && a.tool !== 'pause' ? { tool: a.tool } : {}), ...(r.error ? { error: r.error } : {}) }, a?.target ?? undefined)
     else log({ do: c.do, ok: r.ok, ...('id' in c ? { id: c.id } : r.role?.id ? { id: r.role.id } : {}), ...(c.do === 'role-stop' ? { stop: c.stop === true } : {}), ...(r.error ? { error: r.error } : {}) })
+    if (r.ok && c.do !== 'role-undo' && c.do !== 'role-stop') await settle()
     if (!r.ok) failed(res, r)
     else json(res, 200, { ok: true, ...(r.role?.id ? { id: r.role.id } : {}), ...(r.role?.stopped === undefined ? {} : { stopped: r.role.stopped }), ...(a ? { act: act(a) } : {}) })
     return true
   }
-  return { route, answer }
+  return { route, answer, settle }
 }

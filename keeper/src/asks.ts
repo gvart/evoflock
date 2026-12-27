@@ -10,7 +10,7 @@ import type { ActView, Roles } from './roles.ts'
  *  asks for, which the helper does. */
 export type Ask = { id: string; creature: number; at: number; state: AskView['state'] | ActView['state']; answeredAt: number | null; say: string | null } & ({ call: AskView } | { act: ActView } | /** something a policy lets it do after a yes; whoever asked tries again */ { grant: AccessAsk } | /** about a project of a team; web-projects.ts has them */ { work: Waiting })
 export type AskAnswer = { asks?: Ask[]; /** the relay does not answer: calls may wait that are not in the list */ away?: true; one?: Ask; body?: string; /** as RoleAnswer has it */ yours?: true }
-export type AskCommand = { do: 'ask-list' } | { do: 'ask-answer'; id: string; yes: unknown; why?: unknown; /** a no to this one question only */ part?: unknown; /** `always`: a yes that holds until it is taken back; else for a day */ for?: unknown } | { do: 'ask-body'; id: string }
+export type AskCommand = { do: 'ask-list' } | /** closes what needs no answer any more, as the person allowed it in another way; `asks` has them */ { do: 'ask-met' } | { do: 'ask-answer'; id: string; yes: unknown; why?: unknown; /** a no to this one question only */ part?: unknown; /** `always`: a yes that holds until it is taken back; else for a day */ for?: unknown } | { do: 'ask-body'; id: string }
 
 const LIST_MS = 3000, YES_MS = 60_000
 const ofCall = (v: AskView): Ask => ({ id: v.id, creature: v.creature, at: v.at, state: v.state, answeredAt: v.answeredAt, say: v.say, call: v })
@@ -45,6 +45,7 @@ export function makeAsks(relay: { port: number; models: string } | null, roles: 
           try { calls = ((await ofRelay('', LIST_MS)).asks as AskView[]).map(ofCall) } catch { away = true }
           return { asks: [...acts, ...calls].sort((a, b) => Number(b.state === 'waiting') - Number(a.state === 'waiting') || b.at - a.at), ...(away ? { away: true as const } : {}) }
         }
+        case 'ask-met': return { asks: [...roles().met().map(ofAct), ...access?.().met().map(ofGrant) ?? []] }
         case 'ask-answer': {
           if (typeof c.yes !== 'boolean') throw new Refused(400, 'yes must be true or false')
           if (c.why !== undefined && (typeof c.why !== 'string' || c.why.length > 500)) throw new Refused(400, 'why must be up to 500 characters')

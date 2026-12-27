@@ -169,7 +169,7 @@ function list(cx, S, M) {
 }
 
 /** A command that was done just now, for those who hear the page. */
-const lately = (S) => { const m = chat.words.get(S.room)?.at(-1); return m?.kind === 'did' && Date.now() - m.at < 8000 ? `${m.text}: ${m.did.project ? 'it is a project now' : m.did.say ?? (m.did.ok ? 'done' : 'it did not work for all')}` : '' }
+const lately = (S) => { const m = chat.words.get(S.room)?.at(-1); return m?.kind === 'did' && Date.now() - m.at < 8000 ? `${m.did.whole ? '' : `${m.text}: `}${m.did.project ? 'it is a project now' : m.did.say ?? (m.did.ok ? 'done' : 'it did not work for all')}` : '' }
 const about = (r) => (r.kind === 'one' ? `Only you and ${roomName(r)}` : r.members.length > 6 ? `${r.members.length} of them and you` : `${all([...r.members.map((m) => m.name), 'you'])}`)
 async function find(cx) { const m = await findDialog(); if (m && !closedRoom(m)) { if (String(cx.sub[0]) === String(m.room) && String(cx.sub[1]) === String(m.id)) void jump(cx, m.id); else cx.go('talk', { sub: [m.room, m.id] }) } }
 const change = async (cx, r) => { const a = await roomDialog(r); if (a === 'closed') { cx.state.room = null; cx.go('talk') } }
