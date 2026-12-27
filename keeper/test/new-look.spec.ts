@@ -51,7 +51,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`dark until another l
 
 test('the menu at the side has the same places in every size, with the agents in it', async ({ page }) => {
   await enter(page, '#/c/1', { size: 'one' })
-  const places = ['Talk', 'Work', 'Agents', 'Alba', 'Moss', 'Pip', 'Whiteboards', 'Lab', 'App settings'], own = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link')
+  const places = ['Talk', 'Work', 'Agents', 'Alba', 'Moss', 'Pip', 'Whiteboards', 'Lab', 'How it works', 'App settings'], own = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link')
   expect(await entries(page)).toEqual(places)
   for (const size of ['team', 'lab']) {
     await page.evaluate((s) => import('/lib/look.js' as string).then((m) => m.setSize(s)), size)
