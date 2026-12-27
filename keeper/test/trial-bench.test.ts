@@ -43,7 +43,7 @@ test('a benchmark: new tasks from a seed, taken three times by each and by the m
   // the model alone is told the same, but nobody's name and nobody's thoughts
   const alone = w.fake.requests.map((x: any) => x.body?.messages?.[0].content as string).filter((s: string) => s && !s.includes('Your name is'))
   assert.equal(alone.length, 120); assert.ok(alone.every((s: string) => !s.includes('Sings low') && !s.includes('tide')))
-  assert.deepEqual((await w.ok({ do: 'trial-list' })).trial!.runs![0], { id: r.id, kind: 'bench', at: r.at, state: 'done', title: 'Wren, Moss: Core', points: 100, spent: r.spent, step: r.step })
+  assert.deepEqual((await w.ok({ do: 'trial-list' })).trial!.runs![0], { id: r.id, kind: 'bench', at: r.at, state: 'done', title: 'Wren, Moss: Core', points: 100, takers: ['c 1 1 now', 'c 2 1 now'], spent: r.spent, step: r.step })
   // the file says what the number rests on
   // each grade keeps the mark of what took it: the genes and the model. Two with other genes have other marks
   assert.match(r.who[0].mark, /^[0-9a-f]{4}-[0-9a-f]{4}$/)

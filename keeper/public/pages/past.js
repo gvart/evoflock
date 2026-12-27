@@ -45,7 +45,7 @@ export const backButton = (cx, p, cls = 'btn') => (p.kept ? html`<button type="b
 
 function row(cx, p) {
   const l = cx.data.lives?.[p.id], days = Math.max(1, Math.round((p.died - p.born) / DAY)), name = called(p)
-  return html`<li key=${p.id} class="pa">${face(p, 52)}<div class="pa-n"><b class="el">${name}</b>${l?.lastWords ? html`<span class="sf el">“${l.lastWords}”</span>` : ''}<span class="sm">Lived ${count(days, 'day')}, ${l?.endReason ? 'you ended it on' : 'ended'} ${date(p.died)}${p.kept ? '' : '. Its memories were not kept'}</span></div><div class="pa-b"><a class="btn" href=${cx.href('lives', { sub: [p.creature, p.life] })}>Look back<span class="vh"> at ${name}</span></a>${backButton(cx, p)}</div></li>`
+  return html`<li key=${p.id} class="pa">${face(p, 52)}<div class="pa-n"><b class="el">${name}</b>${l?.lastWords ? html`<span class="sf el">“${l.lastWords}”</span>` : ''}<span class="sm">Lived ${count(days, 'day')}, ${l?.endReason ? 'you ended it on' : 'ended'} ${date(p.died)}${p.kept ? '' : '. Its memories were not kept'}</span></div><div class="pa-b"><a class="btn" href=${cx.href('lives', { sub: [p.creature, p.life] })}>Look back<span class="vh"> at ${name}</span></a>${p.kept ? html`<a class="btn" href=${cx.href('version', { sub: ['new', p.creature, p.life] })}>New version<span class="vh"> of ${name}</span></a>` : ''}${backButton(cx, p)}</div></li>`
 }
 /** The page "Past agents", under the head of Agents. */
 export function past(cx) {

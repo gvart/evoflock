@@ -17,9 +17,9 @@ import { readLives, type LifeEntry } from './lives.ts'
 import { MAX_DAYS } from './spend.ts'
 import { boardNames, chosenName, ending, endSignal } from './brain-as.ts'
 import { childGenes, parseWhich } from './genes-read.ts'
-import { BORN_WITH, clean, genesMark, marksIn, only, parseGenes, type Genome, type Needs } from './genes.ts'
+import { BORN_WITH, clean, genesMark, GIVEN, marksIn, only, parseGenes, parseSaid, type Genome, type Needs } from './genes.ts'
 import { signGenome } from './genome-sign.ts'
-import { addGenome, bornFrom, checkGenome, forgetInGenomes, getGenome, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
+import { addGenome, bornFrom, checkGenome, forgetInGenomes, getGenome, isGrown, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, assign, formatOf, givens, givenTo, isPaid, isZone, PLAN, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, unassign, type ModelEntry } from './models.ts'
 import { KeyRefused, servedPictures, servedWindow } from './look.ts'
@@ -1061,13 +1061,28 @@ export function makeSteward(o: StewardOptions) {
   }
   function handleGenomes(c: Record<string, unknown>): Result {
     try {
-      const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', ...(c.do === 'genome-add' ? ['genome', 'from'] : c.do === 'genome-list' ? [] : ['id'])].includes(k))
+      const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', ...(c.do === 'genome-add' ? ['genome', 'from'] : c.do === 'genome-list' ? [] : c.do === 'genome-give' ? ['id', 'with', 'name', 'by', 'licence', 'edition'] : ['id'])].includes(k))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       switch (c.do) {
         case 'genome-list': return { ok: true, genomes: listGenomes(dir) }
         case 'genome-add': return { ok: true, card: addGenome(dir, c.genome, o.clock(), c.from) }
         case 'genome-get': { const genome = getGenome(dir, c.id); return { ok: true, genome, check: checked(c.id as string, genome) } }
         case 'genome-remove': removeGenome(dir, c.id); return { ok: true }
+        // a new version that was practised here, to give away as this house's own: with what it did here, never with what a file said
+        case 'genome-give': {
+          const g = getGenome(dir, c.id), id = c.id as string
+          if (!isGrown(dir, id)) throw new Refused(409, 'only a version that was made here can be given away as yours; this file is somebody else\'s')
+          if (c.name !== undefined && (typeof c.name !== 'string' || !clean(c.name, 80))) throw new Refused(400, 'name must be a few words')
+          const { signed: _s, tests: _t, benchmarks: _b, by: _by, licence: _l, edition: _e, ...rest } = g
+          let genome: Genome = { ...rest, ...(c.name !== undefined ? { name: clean(c.name as string, 80) } : {}), made: o.clock(), genes: only(g, c.with === undefined ? GIVEN : parseGenes(c.with)), ...parseSaid(c) }
+          if (existsSync(trialsFile)) try {
+            const tests = trials().resultsOfFile(id), benchmarks = trials().benchedOfFile(id)
+            // the file took them itself: a grade names these genes when all of the file goes along, and not when only a part does
+            const mark = genesMark(genome.genes), whole = mark === genesMark(g.genes)
+            genome = { ...genome, ...(tests.length ? { tests } : {}), ...(benchmarks.length ? { benchmarks: whole ? benchmarks.map((x) => ({ ...x, genes: mark })) : benchmarks } : {}) }
+          } catch (err) { console.error('the tests of a file could not be read:', (err as Error).message) }
+          return signed({ ok: true, genome })
+        }
         default: throw new Refused(400, 'unknown command')
       }
     } catch (err) { return failed(String(c.do), err) }

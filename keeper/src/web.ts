@@ -2133,6 +2133,11 @@ function makeSite(o: SiteOptions) {
         return c.do === 'genes-get' ? genesView(res, c) : genomeFile(res, c)
       }
       if (path === '/api/genomes' && !o.scoped) { const r = await ask({ do: 'genome-list' }); return r.ok ? json(res, 200, { genomes: r.genomes ?? [] }) : refusal(res, r) }
+      const gg = /^\/api\/genomes\/([a-z0-9]{12})\/give$/.exec(path)
+      if (gg && !o.scoped) {
+        const q = url.searchParams, r = await ask({ do: 'genome-give', id: gg[1]!, ...(q.has('with') ? { with: q.get('with')!.split(',') } : {}), ...(q.has('name') ? { name: q.get('name')! } : {}), ...(q.has('by') ? { by: q.get('by')! } : {}), ...(q.has('licence') ? { licence: q.get('licence')! } : {}), ...(q.has('edition') ? { edition: Number(q.get('edition')) } : {}) })
+        return r.ok ? json(res, 200, { genome: r.genome }) : refusal(res, r)
+      }
       const gf = /^\/api\/genomes\/([a-z0-9]{12})(\/file)?$/.exec(path)
       if (gf && !o.scoped) {
         if (gf[2]) return genomeFile(res, { do: 'genome-get', id: gf[1]! })

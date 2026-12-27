@@ -81,7 +81,7 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   /** Gives a new one all it may use, or what the one it is a copy of has. */
   unbound?: () => Promise<void>; /** what is switched off for it */ offNow?: () => string[] }
 /** The .genome files that were brought, answered by the steward. */
-export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown; /** where on evoflock.com it came from */ from?: Origin } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string }
+export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown; /** where on evoflock.com it came from */ from?: Origin } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string } | { do: 'genome-give'; id: string; with?: unknown; name?: string; by?: string; licence?: string; edition?: number }
 /** Of more than one creature, answered by the steward: a mix, the family tree, today's costs and the limit of the lab. */
 export type HouseCommand = MixCommand | { do: 'family-get' } | { do: 'costs-get' } | { do: 'costs-days'; days: unknown } | { do: 'lab-set'; day: unknown }
 /** What the owner missed in a room, summed up by a saved model; answered by the steward. */
