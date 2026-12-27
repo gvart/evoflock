@@ -27,4 +27,5 @@
 .evu { display: grid; gap: var(--sp-3); padding: var(--sp-4) 0; border-top: 1px solid var(--line) }
 .evx { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--line) } .evx > div { flex: 1 1 320px; min-width: 0 } .evx b { font-weight: 600 }
 .cpa { margin-bottom: var(--sp-5) }
+@media (max-width: 959px) { .evm { min-height: 44px } }
 @media (prefers-reduced-motion: reduce) { .evi, .evr { transition: none } }
