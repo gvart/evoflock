@@ -110,12 +110,20 @@ test('whom a gene came from, and how it did in tests', async ({ page }) => {
   expect(wrong).toEqual([])
 })
 
-test('a file that was brought shows its tests as what it says', async ({ page }) => {
-  await api('POST', '/genomes', { format: 'evoflock-genome', v: 1, name: 'Tested', made: 1, day: 3, generation: 1, genes: { beliefs: [{ text: 'Rain is good.', strength: 0.6, valence: 0.1 }] }, tests: [{ id: 'gap', name: 'Admits a gap', points: 70, give: 12, at: 1 }] })
+test('a signed file that was brought shows its tests as what it says, one that nobody signed shows none', async ({ page }) => {
+  const file = (name: string) => ({ format: 'evoflock-genome', v: 1, name, made: 1, day: 3, generation: 1, genes: { beliefs: [{ text: 'Rain is good.', strength: 0.6, valence: 0.1 }] }, tests: [{ id: 'gap', name: 'Admits a gap', points: 70, give: 12, at: 1 }] }) as Genome
+  await api('POST', '/genomes', signGenome(mkdtempSync(join(tmpdir(), 'maker-')), file('Tested')))
+  await api('POST', '/genomes', file('Unsigned'))
   await enter(page, '#/c/2/genome/bring')
-  await page.getByRole('listitem').filter({ hasText: 'Tested' }).getByRole('button', { name: 'Read it' }).click()
-  await expect(page.getByRole('dialog')).toContainText('70 of 100')
-  await expect(page.getByRole('dialog')).toContainText('Nobody here has checked them.')
+  const read = (name: string) => page.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: 'Read it' }).click(), box = page.getByRole('dialog')
+  await read('Tested')
+  await expect(box).toContainText('70 of 100')
+  await expect(box).toContainText('Nobody here has checked them.')
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveCount(0)
+  await read('Unsigned')
+  await expect(box).toContainText('Nobody signed it.')
+  await expect(box).not.toContainText('70 of 100')
 })
 
 test('a file from a stranger: what this house found out about it, the lines to look at, and its tests taken here', async ({ page }) => {

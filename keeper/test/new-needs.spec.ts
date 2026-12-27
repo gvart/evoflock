@@ -169,7 +169,8 @@ test('a question is answered with a choice or in your own words; a refusal is sa
 
 test('with a slow server it leaves with the press, a list from before does not bring it back, and a refusal does', async ({ page }) => {
   let refuse = false, held: (() => void)[] = []
-  const go = () => { for (const f of held) f(); held = [] }
+  // the press is seen before the server hears of it: only what has arrived can be let go
+  const go = async () => { await expect.poll(() => held.length).toBe(1); for (const f of held) f(); held = [] }
   await change(page, '/needs', NEEDS)
   for (const id of ['j9', 'w3-7', 'p3']) await page.route(`**/api/needs/${id}`, async (r) => {
     await new Promise<void>((ok) => { held.push(ok) })
@@ -186,7 +187,7 @@ test('with a slow server it leaves with the press, a list from before does not b
   await page.waitForResponse((r) => r.url().endsWith('/api/needs'), { timeout: 9000 })
   await expect(card(page, 'A lamp or a book?')).toHaveCount(0)
   refuse = true
-  go()
+  await go()
   await expect(page.getByRole('alert').getByText('Moss: The helper does not answer.')).toBeVisible()
   await expect(cards(page)).toHaveCount(6)
   await expect(card(page, 'A lamp or a book?').getByRole('heading', { name: 'A lamp or a book?' })).toBeVisible()
@@ -194,7 +195,7 @@ test('with a slow server it leaves with the press, a list from before does not b
   for (const [words, press] of [['May I ask you something later?', 'Put aside'], ['Buy the wood', 'It’s done'], ['A lamp or a book?', 'Ask me tomorrow']] as const) {
     await card(page, words).getByRole('button', { name: press }).click()
     await expect(cards(page)).toHaveCount(5, { timeout: 500 })
-    go()
+    await go()
     await expect(cards(page)).toHaveCount(6)
   }
 })
