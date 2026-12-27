@@ -96,7 +96,9 @@ if [[ $way == system ]]; then
   # and the computer takes a new house afterwards
   run $options
   cookie=$(enter "$password"); [[ -n $cookie ]] || fails "a new house does not open after erasing"
-  ask "$at/api/creatures" | grep -q '"id"' && fails "somebody of the erased house is still there"
+  # what the erased house had is not in it: the model that was added there for the one who was born
+  models=$(ask --retry 10 --retry-connrefused --retry-delay 2 "$at/api/models") || fails "the new house does not answer"
+  [[ $models != *'"Nobody"'* ]] || fails "something of the erased house is still there"
   echo "== a new house was put there afterwards"
 fi
 
