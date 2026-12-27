@@ -100,7 +100,7 @@ export type Mark = { right: number; of: number; at: number }
 /** How good somebody is at each thing it was tested in, and how good it was a week ago, or first if nobody tested it then. */
 export type Progress = { creature: number; tests: { test: string; name: string; /** what it is about; empty when it was removed */ about: string; now: Mark; before: Mark | null; change: Change | null }[]; /** how its jobs went; from the web app, which keeps them */ jobs?: Proof }
 /** A benchmark as it is offered. One that came as a file has `pack`, the checksum of the file, and the field it is of. */
-export type Offered = Bench & { /** how many tasks one run has */ tasks: number; pack?: string; category?: Category; by?: string; /** so many briefs besides, which a judge compares */ briefs?: number; at?: number }
+export type Offered = Bench & { /** how many tasks one run has */ tasks: number; pack?: string; category?: Category; by?: string; /** so many briefs besides, which a judge compares */ briefs?: number; /** the site where agents are shared signed this file: everybody who takes it takes the same */ official?: true; at?: number }
 /** The lab as one agent has it: what it can take with the model it thinks with, what it is in now, and how it did. Never a question or an answer. */
 export type OwnTrials = { model: { id: string; name: string } | null; /** why nothing can begin with that model */ lacks?: string; tests: { id: string; name: string; about: string; tasks: number; kind: 'test' | 'bench'; /** it can practise with it */ practice?: true }[]
   now: { id: string; kind: Run['kind']; title: string; done: number; total: number } | null; /** what it practised and its person has not put into it */ waits: string[]; benched: Benched[]; tested: Progress['tests'] }
@@ -108,7 +108,7 @@ export type TrialAnswer = { own?: OwnTrials; progress?: Progress[]; runs?: { /**
 export type TrialCommand = { do: 'trial-list' } | { do: 'trial-own'; by: number } | { do: 'trial-progress' } | { do: 'trial-start'; kind: unknown } | { do: 'trial-get'; id: string; child?: number } | { do: 'trial-more'; id: string } | { do: 'trial-try'; id: string } | { do: 'trial-stop'; id: string } | { do: 'trial-drop'; id: string }
   | { do: 'trial-set'; id: string; off?: unknown; when?: unknown } | { do: 'trial-keep'; id: string } | { do: 'trial-throw'; id: string } | { do: 'trial-retest'; id: string } | { do: 'trial-fresh'; id: string } | { do: 'trial-file'; id: string; child: number; name?: unknown }
   | { do: 'trial-test-get'; id: string } | { do: 'trial-test-add'; test: unknown } | { do: 'trial-test-remove'; id: string }
-  | { do: 'trial-pack-add'; text: unknown } | { do: 'trial-pack-remove'; id: string } | { do: 'trial-pair'; id: string } | { do: 'trial-judge'; id: string; k?: unknown; look?: unknown; pick?: unknown }
+  | { do: 'trial-pack-add'; text: unknown; official?: unknown } | { do: 'trial-pack-remove'; id: string } | { do: 'trial-pair'; id: string } | { do: 'trial-judge'; id: string; k?: unknown; look?: unknown; pick?: unknown }
 
 export type TrialHost = {
   keeperData: string; clock(): number; gone: ReadonlySet<string>
@@ -154,7 +154,7 @@ const newId = () => randomBytes(6).toString('hex')
 const text = (v: unknown, what: string): string => { const t = typeof v === 'string' && v.length <= 1000 ? clean(v, 1000) : ''; if (!t) throw new Refused(400, `${what} must be 1 to 1000 characters`); return t }
 const dollars = (v: unknown): number | null => { if (v === undefined || v === null) return null; if (typeof v !== 'number' || !(v >= 0.01 && v <= 1000) || Math.round(v * 100) / 100 !== v) throw new Refused(400, 'most must be an amount in dollars with whole cents, from 0.01 to 1000'); return v }
 const KINDS: Record<Run['kind'], string[]> = { test: ['who', 'tests', 'judge', 'leaveOut'], train: ['who', 'test', 'judge', 'trainer', 'goal', 'rounds', 'when', 'jobs', 'apart'], check: ['who', 'judge'], bench: ['who', 'bench', 'times', 'seed', 'ticket', 'bare', 'judge', 'judged', 'leaveOut'], breed: ['goal', 'a', 'b', 'tests', 'judge', 'helper', 'want', 'children', 'rounds'], write: ['wish'], plan: ['goal', 'jobs'] }
-const FIELDS: Record<TrialCommand['do'], string[]> = { 'trial-list': [], 'trial-own': ['by'], 'trial-progress': [], 'trial-start': [], 'trial-get': ['id', 'child'], 'trial-more': ['id', 'rounds', 'most', 'start'], 'trial-try': ['id', 'items', 'tests', 'most', 'start'], 'trial-stop': ['id'], 'trial-drop': ['id'], 'trial-set': ['id', 'off', 'when'], 'trial-keep': ['id'], 'trial-throw': ['id'], 'trial-retest': ['id', 'most', 'start'], 'trial-fresh': ['id', 'most', 'start'], 'trial-file': ['id', 'child', 'name'], 'trial-test-get': ['id'], 'trial-test-add': ['test'], 'trial-test-remove': ['id'], 'trial-pack-add': ['text'], 'trial-pack-remove': ['id'], 'trial-pair': ['id'], 'trial-judge': ['id', 'k', 'look', 'pick'] }
+const FIELDS: Record<TrialCommand['do'], string[]> = { 'trial-list': [], 'trial-own': ['by'], 'trial-progress': [], 'trial-start': [], 'trial-get': ['id', 'child'], 'trial-more': ['id', 'rounds', 'most', 'start'], 'trial-try': ['id', 'items', 'tests', 'most', 'start'], 'trial-stop': ['id'], 'trial-drop': ['id'], 'trial-set': ['id', 'off', 'when'], 'trial-keep': ['id'], 'trial-throw': ['id'], 'trial-retest': ['id', 'most', 'start'], 'trial-fresh': ['id', 'most', 'start'], 'trial-file': ['id', 'child', 'name'], 'trial-test-get': ['id'], 'trial-test-add': ['test'], 'trial-test-remove': ['id'], 'trial-pack-add': ['text', 'official'], 'trial-pack-remove': ['id'], 'trial-pair': ['id'], 'trial-judge': ['id', 'k', 'look', 'pick'] }
 
 /** How the calls of one run are made: its money, its tokens, and how to stop it. */
 type Job = { run: Run; stop: AbortController; /** it was deleted, or a memory in it was: nothing of it is written any more */ dead: boolean; held: number; open: Set<Promise<unknown>>; tokens: Map<string, { token: string; at: number; ends: (() => void)[] }> }
@@ -170,6 +170,8 @@ export function makeTrials(file: string, o: TrialHost) {
     CREATE TABLE IF NOT EXISTS minds (run TEXT NOT NULL, n INTEGER NOT NULL, genes TEXT NOT NULL, PRIMARY KEY (run, n));
     CREATE TABLE IF NOT EXISTS tests (id TEXT PRIMARY KEY, at INTEGER NOT NULL, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS packs (id TEXT PRIMARY KEY, at INTEGER NOT NULL, sum TEXT NOT NULL, text TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0)`)
+  // whether the site where agents are shared signed it: a house of before has no such column
+  if (!(db.prepare('PRAGMA table_info(packs)').all() as { name: string }[]).some((c) => c.name === 'official')) db.exec('ALTER TABLE packs ADD COLUMN official INTEGER NOT NULL DEFAULT 0')
   const bench = o.bench ? makeBench(db, o.bench) : null
   const all = () => (db.prepare('SELECT data FROM runs ORDER BY at DESC, rowid DESC').all() as { data: string }[]).map((r) => live.get((JSON.parse(r.data) as Run).id)?.run ?? JSON.parse(r.data) as Run)
   const live = new Map<string, Job>()
@@ -496,21 +498,23 @@ export function makeTrials(file: string, o: TrialHost) {
   // A pack is kept as the text that came, and read again when it is needed: its checksum is of that text, and what was read
   // from it once must be what is read from it later. A pack that was removed stays, hidden, as long as the house lives: a
   // result names its tasks by the seed, and without the pack nobody could show them again.
-  type Kept = { pack: Pack; sum: string; at: number; hidden: boolean }
+  type Kept = { pack: Pack; sum: string; at: number; hidden: boolean; /** the site signed this file */ official: boolean }
   const MAX_PACKS = 40, packCache = new Map<string, Kept>()
-  const keptOf = (r: { id: string; at: number; sum: string; text: string; hidden: number }): Kept => { const had = packCache.get(r.id); if (had && had.sum === r.sum) return { ...had, hidden: !!r.hidden }; const k = { pack: readPack(r.text).pack, sum: r.sum, at: r.at, hidden: !!r.hidden }; packCache.set(r.id, k); return k }
-  const packs = (): Kept[] => (db.prepare('SELECT id, at, sum, text, hidden FROM packs ORDER BY at, rowid').all() as { id: string; at: number; sum: string; text: string; hidden: number }[]).map(keptOf)
-  const packOf = (id: string): Kept | null => { const r = db.prepare('SELECT id, at, sum, text, hidden FROM packs WHERE id = ?').get(id) as { id: string; at: number; sum: string; text: string; hidden: number } | undefined; return r ? keptOf(r) : null }
-  function addPack(text: unknown): Kept {
+  type Row = { id: string; at: number; sum: string; text: string; hidden: number; official: number }
+  const keptOf = (r: Row): Kept => { const had = packCache.get(r.id); if (had && had.sum === r.sum) return { ...had, hidden: !!r.hidden, official: !!r.official }; const k = { pack: readPack(r.text).pack, sum: r.sum, at: r.at, hidden: !!r.hidden, official: !!r.official }; packCache.set(r.id, k); return k }
+  const packs = (): Kept[] => (db.prepare('SELECT id, at, sum, text, hidden, official FROM packs ORDER BY at, rowid').all() as Row[]).map(keptOf)
+  const packOf = (id: string): Kept | null => { const r = db.prepare('SELECT id, at, sum, text, hidden, official FROM packs WHERE id = ?').get(id) as Row | undefined; return r ? keptOf(r) : null }
+  function addPack(text: unknown, official = false): Kept {
     if (typeof text !== 'string' || !text.trim()) throw new Refused(400, 'text must be the text of a pack file')
     let read: ReturnType<typeof readPack>
     try { read = readPack(text, BENCHES.map((b) => b.id)) } catch (err) { if (isBad(err)) throw new Refused(400, `This pack cannot be taken. ${err.message}`); throw err }
     const had = packOf(read.pack.id)
     // a benchmark never changes: the same name with other tasks would make two grades look like one
     if (had && had.sum !== read.sum) throw new Refused(409, `there is a pack ${read.pack.id} here already, and this file is not the same; a changed pack needs the next number in its id`)
-    if (had) { db.prepare('UPDATE packs SET hidden = 0 WHERE id = ?').run(read.pack.id); return { ...had, hidden: false } }
+    // the same file again: it is shown again, and it is official from the day the site's signature came with it
+    if (had) { db.prepare('UPDATE packs SET hidden = 0, official = MAX(official, ?) WHERE id = ?').run(official ? 1 : 0, read.pack.id); return { ...had, hidden: false, official: had.official || official } }
     if (packs().filter((k) => !k.hidden).length >= MAX_PACKS) throw new Refused(409, `there are ${MAX_PACKS} packs here already; remove one first`)
-    db.prepare('INSERT INTO packs (id, at, sum, text) VALUES (?, ?, ?, ?)').run(read.pack.id, o.clock(), read.sum, text)
+    db.prepare('INSERT INTO packs (id, at, sum, text, official) VALUES (?, ?, ?, ?, ?)').run(read.pack.id, o.clock(), read.sum, text, official ? 1 : 0)
     return packOf(read.pack.id)!
   }
   /** A benchmark by its id: one of the app, or a pack that was brought here. */
@@ -1123,7 +1127,7 @@ export function makeTrials(file: string, o: TrialHost) {
     }
   }
   const list = (): Result => ({ ok: true, trial: { runs: all().map((r) => ({ id: r.id, kind: r.kind, at: r.at, state: r.state, ...(r.why ? { why: r.why } : {}), ...(r.state === 'planned' ? { when: plans.get(r.id)! } : {}), ...titleOf(r), ...(waits(r) ? { waits: true as const } : {}), ...('thrown' in r && r.thrown !== undefined ? { thrown: r.thrown } : {}), ...('kept' in r && r.kept ? { kept: r.kept } : {}), ...(r.kind === 'train' && r.apart ? { apart: true as const } : {}), ...(r.kind === 'train' || r.kind === 'bench' ? { takers: r.who.map((w) => w.key) } : {}), spent: r.spent, step: r.step })),
-    benches: [...BENCHES.map((b) => ({ ...b, tasks: benchTasks(b.id, '00000000').reduce((n, x) => n + x.tasks.length, 0) })), ...packs().filter((k) => !k.hidden).map((k) => ({ ...benchOf(k.pack), tasks: asksOf(k.pack), pack: k.sum, category: k.pack.category, ...(k.pack.by ? { by: k.pack.by } : {}), ...(briefsOf(k.pack) ? { briefs: briefsOf(k.pack) } : {}), at: k.at }))],
+    benches: [...BENCHES.map((b) => ({ ...b, tasks: benchTasks(b.id, '00000000').reduce((n, x) => n + x.tasks.length, 0) })), ...packs().filter((k) => !k.hidden).map((k) => ({ ...benchOf(k.pack), tasks: asksOf(k.pack), pack: k.sum, category: k.pack.category, ...(k.pack.by ? { by: k.pack.by } : {}), ...(briefsOf(k.pack) ? { briefs: briefsOf(k.pack) } : {}), ...(k.official ? { official: true as const } : {}), at: k.at }))],
     tests: [...TESTS.map((t) => ({ t, own: false })), ...own().map((t) => ({ t, own: true }))].map(({ t, own }) => ({ id: t.id, name: t.name, about: t.about, own, tasks: t.tasks.length, more: t.more.length, ...(isWork(t) ? { work: true as const } : {}), ...(t.jobs ? { jobs: true as const } : {}) })) } })
 
   const resultsIn = (tests: Named[], cells: (Cell | null)[], at: number): Tested[] => tests.flatMap((t, i) => { const c = cells[i]; return c && TESTS.some((x) => x.id === t.id) ? [{ id: t.id, name: t.name, points: Math.round(c.points), give: Math.round(c.give), at }] : [] })
@@ -1191,7 +1195,7 @@ export function makeTrials(file: string, o: TrialHost) {
           case 'trial-test-add': return { ok: true, trial: { test: addTest(parseTest(c.test)) } }
           case 'trial-pair': { const r = run(c.id); if (r.kind !== 'bench') throw new Refused(409, 'this is no benchmark'); return { ok: true, trial: { pair: r.judged?.by === 'person' && r.state === 'done' && !live.has(r.id) ? nextPair(r) : null } } }
           case 'trial-judge': { const r = run(c.id); if (r.kind !== 'bench') throw new Refused(409, 'this is no benchmark'); judgePair(r, c); return { ok: true, trial: { pair: nextPair(r), run: view(r) } } }
-          case 'trial-pack-add': { const k = addPack(c.text); return { ok: true, trial: { pack: { ...benchOf(k.pack), tasks: asksOf(k.pack), pack: k.sum, category: k.pack.category, ...(k.pack.by ? { by: k.pack.by } : {}), ...(briefsOf(k.pack) ? { briefs: briefsOf(k.pack) } : {}), at: k.at } } } }
+          case 'trial-pack-add': { const k = addPack(c.text, c.official === true); return { ok: true, trial: { pack: { ...benchOf(k.pack), tasks: asksOf(k.pack), pack: k.sum, category: k.pack.category, ...(k.official ? { official: true as const } : {}), ...(k.pack.by ? { by: k.pack.by } : {}), ...(briefsOf(k.pack) ? { briefs: briefsOf(k.pack) } : {}), at: k.at } } } }
           case 'trial-pack-remove': {
             const k = typeof c.id === 'string' ? packOf(c.id) : null
             if (!k || k.hidden) throw new Refused(BENCHES.some((b) => b.id === c.id) ? 409 : 404, BENCHES.some((b) => b.id === c.id) ? 'this benchmark belongs to the app and stays' : 'there is no such pack here')

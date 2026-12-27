@@ -38,3 +38,4 @@
 .xb-jq { display: grid; gap: var(--sp-1); margin-top: var(--sp-4); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-2); background: var(--quiet) } .xb-jp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); margin-top: var(--sp-4) } .xb-jp section { display: grid; grid-template-rows: auto 1fr auto; gap: var(--sp-2); min-width: 0 } .xb-jp h3 { margin: 0 }
 .xb-jt { margin: 0; padding: var(--sp-3); max-height: 46vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--r-2); font: inherit; font-size: var(--fs-1) }
 @media (max-width: 720px) { .xb-jp { grid-template-columns: minmax(0, 1fr) } .xb-jt { max-height: 30vh } }
+.xb-of { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-3) }

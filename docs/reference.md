@@ -615,6 +615,14 @@ stranger can be loaded without running anything of theirs.
 `category` and `by`, and is taken with `bench: "<its id>"`. `DELETE /api/trials/packs/<id>` takes it out of the list; its results stay,
 with what they were asked.
 
+**Official benchmarks.** evoflock.com publishes packs that it signed, one or more for a field (the first: `music-1`, `games-1`). The
+box that starts a benchmark lists them under "Official on evoflock.com", and **Get** fetches one: no sign-in is needed. The app takes
+the file only when its checksum is the one the site signed, and then offers it as **official**; the same file loaded by hand is
+"from a file" until then. Because everybody takes the same file, results of an official pack with the same model can be compared, and
+the site says "Official benchmark" where an entry's `pack` is the checksum of its own file. `GET /api/trials/official` gives the
+site's list (`id`, `name`, `about`, `category`, `asks`, `briefs`, `sum`, `sha256`), and `POST /api/trials/official` with `{ "id" }`
+fetches and takes one. A pack in `benches` of `GET /api/trials` has `official: true` then.
+
 **Briefs: work that has no right answer.** A melody, a level of a game or a poem is not right or wrong, so no rule can mark it. A part
 of a pack can hold `briefs` in place of `tasks`: `{ "id": "hooks", "name": "Writes a hook", "about": "…", "take": 2, "briefs":
 [{ "ask": "Write a hook of four bars …", "good": "It stays in the ear and can be sung." }] }`. A pack needs at least one part with

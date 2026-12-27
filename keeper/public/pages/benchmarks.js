@@ -152,17 +152,32 @@ async function bring(f, benches, st) {
   } catch (err) { st.said = err?.message ?? 'This pack could not be taken.' }
 }
 
+/** An official pack: the house fetches it and takes it only when it is what the site signed. */
+async function official(o, benches, st) {
+  st.bad = true
+  try {
+    const { pack } = await post('/trials/official', { id: o.id }), at = benches.findIndex((x) => x.id === pack.id)
+    if (at < 0) benches.push(pack); else benches[at] = pack
+    st.bench = pack.id; st.bad = false; st.said = `${pack.name} is here: ${pack.tasks} tasks in one run. It is the official one, signed by evoflock.com.`
+  } catch (err) { st.said = err?.message ?? 'This benchmark could not be fetched.' }
+}
+
 /** Who takes which benchmark, and how often. */
 async function take(cx, benches, models) {
-  const all = here(), st = { who: new Set(all.slice(0, 4).map((c) => c.id)), bench: benches[0].id, times: 3 }
+  const all = here(), st = { who: new Set(all.slice(0, 4).map((c) => c.id)), bench: benches[0].id, times: 3, official: [], draw: null }
+  // the official ones come from the site, which may be slow or away: the box does not wait for it
+  get('/trials/official').then((x) => { st.official = x.packs ?? []; st.draw?.() }).catch(() => {})
   const run = await dialog({ label: 'Run a benchmark', wide: true, view: (close, redraw) => {
+    st.draw = redraw
+    const offered = st.official.filter((o) => !benches.some((x) => x.id === o.id && x.pack === o.sum))
     const b = benches.find((x) => x.id === st.bench), n = st.who.size, answers = (n + 1) * b.tasks * st.times
     return html`<h2 class="dlh">Run a benchmark</h2><p class="dlt">Only copies take it. The real ones notice nothing.</p>
       <h3 class="lab xb-s">Who</h3>${whos({ at: st, low: true, label: 'Who', items: all.map((c) => ({ value: c.id, name: nameOf(c), pic: (w) => creature(c, w, { awake: false }) })), on: (v) => st.who.has(v), onpick: (v) => { if (st.who.has(v)) st.who.delete(v); else st.who.add(v) }, redraw })}
       <h3 class="lab xb-s">For everybody</h3>${chips({ label: 'Benchmarks for everybody', items: benches.filter((x) => !x.field).map((x) => ({ value: x.id, name: x.before ? `${x.name} (the one before)` : x.name })), on: (v) => v === st.bench, onpick: (v) => { st.bench = v; st.said = null; redraw() } })}
       <h3 class="lab xb-s">For a field</h3>${chips({ label: 'Benchmarks for a field', items: benches.filter((x) => x.field).map((x) => ({ value: x.id, name: x.category ? `${FIELDS[x.category] ?? x.category}: ${x.name}` : x.name })), on: (v) => v === st.bench, onpick: (v) => { st.bench = v; st.said = null; redraw() } })}
       <p class="sm xb-v">${b.about}${b.before ? ' A harder one took its place: take this one only to take an old grade again.' : ''}${b.work ? ' That takes minutes for each, and costs far more than a question.' : ''}</p>
-      ${b.pack ? html`<p class="sm xb-v xb-pk">${chip('from a file')}${b.by ? html`<span>by ${b.by}</span>` : ''}<span>${b.tasks} tasks, marked by rules${b.briefs ? `, and ${b.briefs} briefs, judged` : ''}</span><button type="button" class="btn qt" onclick=${async () => { if (await did(() => del(`/trials/packs/${b.id}`))) { benches.splice(benches.indexOf(b), 1); st.bench = benches[0].id; st.said = 'The pack is out of the list. Its results stay.'; redraw() } }}>Remove this pack</button></p>` : ''}
+      ${b.pack ? html`<p class="sm xb-v xb-pk">${b.official ? chip('official', 'ok') : chip('from a file')}${b.by ? html`<span>by ${b.by}</span>` : ''}<span>${b.tasks} tasks, marked by rules${b.briefs ? `, and ${b.briefs} briefs, judged` : ''}</span><button type="button" class="btn qt" onclick=${async () => { if (await did(() => del(`/trials/packs/${b.id}`))) { benches.splice(benches.indexOf(b), 1); st.bench = benches[0].id; st.said = 'The pack is out of the list. Its results stay.'; redraw() } }}>Remove this pack</button></p>` : ''}
+      ${offered.length ? html`<div class="xb-of" role="group" aria-label="Official benchmarks on evoflock.com"><span class="sm">Official on evoflock.com, the same for everybody:</span>${offered.map((o) => html`<button type="button" class="btn qt" key=${o.id} onclick=${async () => { await official(o, benches, st); redraw() }}>Get ${FIELDS[o.category] ?? o.category}: ${o.name}</button>`)}</div>` : ''}
       <div class="xb-pl"><label class="btn"><span>Load a pack from a file</span><input type="file" class="vh" accept=".bench,.json,application/json" onchange=${async (_e, el) => { const f = el.files[0]; el.value = ''; if (f) { await bring(f, benches, st); redraw() } }}></label><span class="sm">A pack is a text file with tasks for one field. It holds no program, and the app tries every rule in it first.</span></div>
       ${b.briefs ? html`<div class="xb-s lbr"><span class="lab" aria-hidden="true">Who judges its ${b.briefs} briefs</span>${pick({ value: st.judged ?? 'person', label: 'Who judges the briefs', options: [{ value: 'person', label: 'I do, without seeing whose work it is' }, { value: 'ai', label: 'The model chosen below, as a judge' }], onchange: (v) => { st.judged = v; redraw() } })}</div>` : ''}
       ${st.said ? html`<p class=${`sm xb-v${st.bad ? ' xb-bad' : ''}`} role=${st.bad ? 'alert' : 'status'}>${st.said}</p>` : ''}
