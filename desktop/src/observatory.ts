@@ -128,6 +128,17 @@ export class Observatory {
   async enter(key: string): Promise<boolean> {
     try { return (await this.ask('/login', { password: key })).status === 200 } catch (err) { if (err instanceof LoginNeeded) return false; throw err }
   }
+  /** Which version the house's own computer runs, whether it can bring itself to a newer one, and how such an upgrade
+   *  stands. A house from before it could say gives none of it. */
+  async standing(): Promise<{ version: string | null; upgrades: boolean; upgrade: { to: string; state: 'running' | 'failed'; error?: string } | null }> {
+    const m = await this.get('/api/machine'), u = obj(m.upgrade), to = str(u.to), error = str(u.error)
+    return { version: str(m.version), upgrades: m.upgrades === true, upgrade: to && (u.state === 'running' || u.state === 'failed') ? { to, state: u.state, ...(error ? { error } : {}) } : null }
+  }
+  /** Asks the house to bring its own computer to that version. It fetches it itself: no login to that computer. */
+  async upgrade(version: string): Promise<void> {
+    const r = await this.ask('/api/environments/here/upgrade', { version })
+    if (r.status !== 200) throw new Error(str(r.body.error) ?? 'The house can’t update itself.')
+  }
   /** A code by which another computer joins this house, good once and for ten minutes. */
   async code(): Promise<string> {
     const r = await this.ask('/api/hosts/pair', {}), code = str(r.body.code)

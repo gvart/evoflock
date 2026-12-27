@@ -394,6 +394,15 @@ test('an older house elsewhere: the page is the app’s own, its version is said
     await launch()
     const again = await page('connect.html#old')
     await again.waitForFunction(() => /version 0\.0\.1/.test(document.getElementById('old-lead')!.textContent!))
+    // the same when its address is typed: the window already shows the app's own page, and must still change to this one
+    await app.close()
+    writeFileSync(join(data, 'app.json'), JSON.stringify({ ...JSON.parse(before), origin: null }))
+    await launch()
+    const typed = await page('connect.html')
+    await typed.click('#to-address')
+    await typed.fill('#address', base.slice('http://'.length))
+    await typed.click('#go')
+    await typed.waitForFunction(() => !document.getElementById('old')!.hidden && /version 0\.0\.1/.test(document.getElementById('old-lead')!.textContent!))
   } finally {
     await app.close()
     elsewhere.closeAllConnections(); elsewhere.close()
