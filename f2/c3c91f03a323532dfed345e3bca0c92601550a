@@ -1,0 +1,19 @@
+keeper/test/new-look.spec.ts
+  s_4de75ecc589763::t_cdacf24572f99a 54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f2c3c91f03a323532dfed345e3bca0c92601550a",
+  "prompts": {},
+  "sessions": {
+    "s_4de75ecc589763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6039bac0-1d33-4b7b-adae-e69f34eec1a9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
