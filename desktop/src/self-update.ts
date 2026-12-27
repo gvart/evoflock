@@ -4,8 +4,8 @@
 import { LoginNeeded, type Observatory } from './observatory.ts'
 
 /** A house elsewhere that is older than this app. `version` null: older than 0.12.0, which says none. `self`: it can
- *  bring itself up to date; null while that is asked. */
-export type OldHouse = { origin: string; version: string | null; self: boolean | null; updating: boolean; error: string | null }
+ *  bring itself up to date; 'login' when only someone signed in to the house may ask that; null while it is asked. */
+export type OldHouse = { origin: string; version: string | null; self: boolean | 'login' | null; updating: boolean; error: string | null }
 export type Standing = { version: string | null; upgrades: boolean; upgrade: { to: string; state: 'running' | 'failed'; error?: string } | null }
 
 type Parts = {
@@ -33,10 +33,13 @@ export class SelfUpdate {
       return fn(o)
     }
   }
-  /** Whether that house can bring itself up to date. One that can't be asked can't. */
-  async can(origin: string): Promise<boolean> {
-    try { return (await this.asked(origin, (o) => o.standing())).upgrades } catch { return false }
+  /** Whether that house can bring itself up to date. 'login': it tells that only to someone who is signed in to it. One
+   *  that can't be asked at all can't. */
+  async can(origin: string): Promise<boolean | 'login'> {
+    try { return (await this.asked(origin, (o) => o.standing())).upgrades } catch (err) { return err instanceof LoginNeeded ? 'login' : false }
   }
+  /** Signs in to the house with its own password. */
+  async signIn(origin: string, password: string): Promise<boolean> { return this.p.observatory(origin).enter(password) }
   /** Starts it. Throws in plain words what stands in the way. */
   async start(origin: string, version: string): Promise<void> {
     try { await this.asked(origin, (o) => o.upgrade(version)) } catch (err) { throw err instanceof LoginNeeded ? new Error(NOT_IN) : err }

@@ -26,7 +26,12 @@ function world(o: { standing?: Standing; signedIn?: boolean; key?: string | null
 test('a house says whether it can bring itself up to date; one that can not be asked can not', async () => {
   assert.equal(await world().u.can(origin), true)
   assert.equal(await world({ standing: { version: '0.12.0', upgrades: false, upgrade: null } }).u.can(origin), false)
-  assert.equal(await world({ signedIn: false }).u.can(origin), false)
+  // one that tells it only to someone signed in: its own password opens it, and then it says
+  const closed = world({ signedIn: false })
+  assert.equal(await closed.u.can(origin), 'login')
+  assert.equal(await closed.u.signIn(origin, 'wrong'), false)
+  assert.equal(await closed.u.signIn(origin, 'right'), true)
+  assert.equal(await closed.u.can(origin), true)
   // a house the app set up lets it in by its key
   const w = world({ signedIn: false, key: 'right' })
   assert.equal(await w.u.can(origin), true)

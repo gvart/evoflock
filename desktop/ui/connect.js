@@ -149,9 +149,10 @@ function drawOld() {
   const o = s.old, { hostname } = new URL(o.origin), has = o.version ? `version ${o.version}` : 'older than 0.12.0'
   $('old-title').textContent = o.updating ? 'Updating your house' : 'Your house needs an update'
   $('old-lead').textContent = o.updating ? `Evoflock on ${hostname} fetches version ${s.version} itself. That takes a few minutes, and it then opens by itself.`
-    : `Evoflock on ${hostname} is ${has}, and this app is ${s.version}. ${o.self ? 'It fetches the update itself, which takes a few minutes. No password of that computer is needed.' : o.self === null ? '' : `The update takes 5 to 20 minutes. ${o.version ? 'This house can’t fetch it itself' : 'This house is from before it could fetch an update itself'}, so the app signs in to that computer for it.`}`
+    : `Evoflock on ${hostname} is ${has}, and this app is ${s.version}. ${o.self === 'login' ? 'It fetches the update itself, which takes a few minutes. For that it asks for the password of your house, the one you open it with. No password of that computer is needed.' : o.self ? 'It fetches the update itself, which takes a few minutes. No password of that computer is needed.' : o.self === null ? '' : `The update takes 5 to 20 minutes. ${o.version ? 'This house can’t fetch it itself' : 'This house is from before it could fetch an update itself'}, so the app signs in to that computer for it.`}`
   $('old-update').disabled = o.updating || o.self === null
   $('old-go').hidden = o.updating
+  $('old-pass-row').hidden = o.updating || o.self !== 'login'
   $('old-said').textContent = o.updating ? '' : o.error ? `The update did not work. ${o.error}` : said
   $('old-ssh-row').hidden = o.updating || !o.self || !(o.error || said)
 }
@@ -166,11 +167,14 @@ const bySsh = () => {
 $('old-go').addEventListener('click', () => call('oldFine'))
 $('old-update').addEventListener('click', () => {
   if (!s.old.self) return bySsh()
+  const password = s.old.self === 'login' ? $('old-pass').value : ''
+  if (s.old.self === 'login' && !password) { said = 'Type the password of your house.'; drawOld(); return $('old-pass').focus() }
   said = ''
   $('old-update').disabled = true
-  call('oldUpgrade').catch((err) => { said = err.message; drawOld() })
+  call('oldUpgrade', password).catch((err) => { said = err.message; drawOld() })
 })
 $('old-ssh').addEventListener('click', bySsh)
+$('old-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('old-update').click() })
 
 // ---- an address
 const gone = why === 'gone'
