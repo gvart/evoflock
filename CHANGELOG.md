@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.0](https://github.com/gvart/evoflock/compare/v0.13.0...v0.14.0) (2026-12-27)
+
+
+### New
+
+* distances and shadows follow the one scale on every page ([#181](https://github.com/gvart/evoflock/issues/181)) ([7b717e1](https://github.com/gvart/evoflock/commit/7b717e11cf47b214f1d588a1a5da78381761d68f))
+* every page and the setup windows use the one scale and the app's fonts ([#179](https://github.com/gvart/evoflock/issues/179)) ([7cce668](https://github.com/gvart/evoflock/commit/7cce668156dec5f2bb382c9a4aff15ada21d9185))
+
 ## [0.13.0](https://github.com/gvart/evoflock/compare/v0.12.0...v0.13.0) (2026-12-27)
 
 
