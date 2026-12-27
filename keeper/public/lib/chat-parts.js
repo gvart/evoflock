@@ -1,11 +1,11 @@
 // What the small chat at the edge and the page Talk both draw: words with their links, the commands while you type one, and
 // what came of a command.
 import { of } from './api.js'
-import { commandsLike, draftOf, undoCommand } from './chat.js'
+import { commandsLike, draftOf, takeBack, undoCommand } from './chat.js'
 import { nameOf, refresh } from './house.js'
 import { media } from './media.js'
 import { bare, inline } from './rich.js'
-import { clock } from './time.js'
+import { clock, when } from './time.js'
 import { did, icon } from './ui.js'
 import { html } from './view.js'
 import { workCard } from './work-card.js'
@@ -46,6 +46,9 @@ export function didCard(m) {
   const t = m.did
   if (t.project) return workCard(t.project, m.text)
   // a question of an agent and what you answered
-  if (t.answered) return html`<p class="ncl">${icon('check', 16)}<span>${m.text} <b>${t.say}</b>, ${clock(m.at)}</span></p>`
+  if (t.answered) {
+    const holds = t.grant && !t.undoneAt && (t.until === null || t.until > Date.now())
+    return html`<p class="ncl">${icon('check', 16)}<span>${t.whole ? '' : `${m.text} `}<b>${t.say}</b>, ${clock(m.at)}${t.undoneAt ? `. Taken back, ${when(t.undoneAt)}` : ''}</span>${holds ? html` <button type="button" class="tx" aria-label=${`Take back: ${t.say}`} onclick=${() => void did(() => takeBack(m.room, t.grant), 'Taken back. It was told.')}>Take back</button>` : ''}</p>`
+  }
   return html`<div class="tdb" role="group" aria-label=${`What came of ${m.text}`}><div class="tdh"><b class="mn">${m.text}</b><span class="sm">${clock(m.at)}</span></div>${t.say ? html`<p>${t.say}</p>` : ''}${t.results?.length ? html`<ul>${t.results.map((x) => html`<li><span><b>${x.creature.name ?? 'Someone'}</b> ${x.ok ? (x.how ? how(x.how) : x.undoneAt ? 'taken back' : DONE[t.do] ?? 'done') : x.error}</span>${x.ok && x.canUndo && !x.undoneAt ? html`<button type="button" class="tx" aria-label=${`Undo it for ${x.creature.name ?? 'this one'}`} onclick=${() => void did(() => undoCommand(m.room, x.log))}>Undo</button>` : ''}</li>`)}</ul>` : ''}</div>`
 }

@@ -5,9 +5,9 @@ import { readIndex, versionFiles } from './version-list.ts'
 /** Every step of one wake, from the keeper's record: what it did, exactly, what came of it and how long that took. Its
  *  tool calls are as its engine wrote them down; ports, connections, files, packages and what kept running are as the
  *  machine's sensors saw them. */
-export type Act = 'ran' | 'wrote' | 'read' | 'looked' | 'searched' | 'fetched' | 'said' | 'used'
+export type Act = 'ran' | 'wrote' | 'read' | 'looked' | 'searched' | 'fetched' | 'said' | 'helped' | 'used'
   | 'started' | 'opened' | 'closed' | 'reached' | 'changed' | 'installed' | 'scheduled'
-export type Step = { seq: number; at: number; act: Act; by: 'engine' | 'machine'; /** the command, address, file or words */ exact: string; result: string | null; failed?: true; /** how long it took; null when that is not known */ ms: number | null }
+export type Step = { seq: number; at: number; act: Act; by: 'engine' | 'machine'; /** the command, address, file or words */ exact: string; result: string | null; failed?: true; /** done by a temporary helper that it started */ helper?: true; /** how long it took; null when that is not known */ ms: number | null }
 export type Span = { id: number; startedAt: number; endedAt: number | null }
 export type Numbers = { /** addresses it opened for others too */ open: string[]; /** files it wrote or changed. `whole`: also those its commands changed, which only a file sensor sees */ changed: { files: string[]; count: number; whole: boolean } }
 
@@ -41,6 +41,8 @@ function called(p: Obj): { act: Act; exact: string } {
     case 'Glob': case 'Grep': return { act: 'looked', exact: [str(i.pattern), str(i.path)].filter(Boolean).join(' in ') }
     case 'WebSearch': return { act: 'searched', exact: str(i.query) }
     case 'WebFetch': case 'read_page': return { act: 'fetched', exact: str(i.url) }
+    // it starts a helper for a part of its work, which is gone after it
+    case 'Agent': case 'Task': return { act: 'helped', exact: str(i.description) || str(i.prompt) }
     case 'say': return { act: 'said', exact: str(i.text) }
     default: return { act: 'used', exact: p.input === undefined || !Object.keys(i).length ? name : `${name} ${JSON.stringify(p.input)}` }
   }
@@ -60,7 +62,7 @@ export function stepsOf(db: DatabaseSync, w: Span, uid: number, now: number): { 
   let nameless: Step | null = null
   for (const e of read("wake_id = ? AND source = 'creature' AND type IN ('model-tool_call', 'model-tool_result') AND at BETWEEN ? AND ?", w.id, from - SLACK, to + SLACK)) {
     if (e.type === 'model-tool_call') {
-      const s: Step = { seq: e.seq, at: e.at, by: 'engine', ...called(e.p), result: null, ms: null }
+      const s: Step = { seq: e.seq, at: e.at, by: 'engine', ...called(e.p), result: null, ms: null, ...(e.p.helper === true ? { helper: true as const } : {}) }
       steps.push(s)
       if (typeof e.p.id === 'string') calls.set(e.p.id, s); else nameless = s
       continue

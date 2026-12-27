@@ -444,3 +444,28 @@ test('it proposes a project: a yes starts it with the agent in charge, and the p
   assert.equal((await w.call('POST', `/needs/${again.id}`, { yes: true, for: 'always' })).status, 200)
   assert.match((await use('propose_project', { name: 'Music', team: [], why: 'Next.' })).text, /Your person lets you start projects: this is project \d+/)
 })
+
+test('what is allowed in another way needs no answer any more: the question closes, and whoever asked goes on', async () => {
+  const kit = await wren.roomy(), use = async (name: string, args: object = {}) => { const r = await kit.callTool({ name, arguments: args as Record<string, unknown> }) as any; return { error: r.isError === true, text: r.content[0].text as string } }
+  const waits = () => w.call('GET', '/needs').then((n) => n.creatures.flatMap((c: any) => c.reasons.flatMap((x: any) => x.waits ?? [])).filter((x: any) => /^[gr]/.test(x.id)))
+  const news = () => (w.chat.next(w.chat.me(1)!, 0, 0) as any).events.filter((e: any) => e.kind === 'answer').map((e: any) => [e.text, e.wakes])
+  await w.call('PUT', '/access/grid', { to: { creature: 1 }, col: 'agents', set: null })
+  for (const x of await waits()) await w.call('POST', `/needs/${x.id}`, { yes: false })
+  const other = (await w.call('GET', '/access/grid')).rows.map((r: any) => r.creature).find((c: any) => c && c.id !== 1)
+  // on the Access page: only what the new level holds closes
+  assert.match((await use('ask_permission', { do: 'rest', creature: other.id, why: 'x' })).text, /only has to press/)
+  assert.match((await use('ask_permission', { do: 'thoughts', creature: other.id, why: 'x' })).text, /only has to press/)
+  assert.equal((await waits()).length, 2)
+  assert.equal((await w.call('PUT', '/access/grid', { to: { creature: 1 }, col: 'agents', set: 'manage' })).status, 200)
+  assert.deepEqual((await waits()).map((x: any) => x.what), ['agent:thoughts'])
+  assert.ok(news().some(([text, wakes]: [string, boolean]) => /^You asked to send .* to rest\. Your person allows that now, .*Go on with it\.$/.test(text) && wakes))
+  // an act that waited for a yes of its own closes too, once a yes each time is not needed
+  const { id } = await w.call('POST', '/access/levels', { name: 'Careful', parts: { see: 'ask', help: 'ask', run: 'no', make: 'no', end: 'no' } })
+  await w.call('PUT', '/access/grid', { to: { creature: 1 }, col: 'agents', set: id })
+  await use('team_do', { do: 'pause', creature: other.id, why: 'It waits for me.' })
+  assert.deepEqual((await waits()).map((x: any) => x.what).sort(), ['agent:thoughts', 'pause'])
+  await w.call('PUT', '/access/grid', { to: { creature: 1 }, col: 'agents', set: 'manage' })
+  assert.deepEqual((await waits()).map((x: any) => x.what), ['agent:thoughts'])
+  assert.equal((await use('team_do', { do: 'pause', creature: other.id, why: 'It waits for me.' })).error, false)
+  assert.equal((await use('team_do', { do: 'go', creature: other.id, why: 'Now it can.' })).error, false)
+})

@@ -125,6 +125,29 @@ test('sharing: the file goes to the site as it is, and the answer is the page to
   assert.equal(hub.uploads.length, 3)
 })
 
+test('the site hears the key of this house once per sign-in, with a proof; a house removed there shares nothing', async () => {
+  const g = await (await fetch(`${house.base}/api/c/1/genome?name=Alba&with=nature,beliefs`, { headers: { cookie } })).json() as any
+  await api('DELETE', '/evoflock')
+  hub.houses.length = 0; hub.how.old = true
+  await signIn()
+  assert.equal((await api('POST', '/evoflock/share', g)).status, 200, 'a site that knows no houses yet takes files as before')
+  assert.deepEqual(hub.houses, [])
+  hub.how.old = false
+  const before = hub.uploads.length
+  assert.equal((await api('POST', '/evoflock/share', g)).status, 200)
+  assert.equal(hub.houses.length, 1, 'told before the first file goes there')
+  assert.equal(hub.houses[0], g.signed.key, 'the key its files are signed with')
+  await api('POST', '/evoflock/share', g)
+  assert.equal(hub.houses.length, 1, 'and not again')
+  await api('DELETE', '/evoflock'); await signIn()
+  for (let i = 0; i < 100 && hub.houses.length < 2; i++) await new Promise((r) => setTimeout(r, 15))
+  assert.deepEqual(hub.houses[1], hub.houses[0], 'a new sign-in tells it at once, the same key')
+  await api('DELETE', '/evoflock'); hub.how.removed = true; await signIn()
+  const r = await api('POST', '/evoflock/share', g)
+  assert.match(r.error, /removed from your account/); assert.equal(hub.uploads.length, before + 2)
+  hub.how.removed = false
+})
+
 test('looking through the shared agents, and hearing of a newer version of one that was taken', async () => {
   const r = await api('GET', '/evoflock/agents?sort=rating&q=%20maps%20&page=0')
   assert.deepEqual(r.agents.map((a: any) => [a.agent, a.stars?.stars, a.downloads]), [['marlow', 4.5, 31]]); assert.deepEqual([r.total, r.more, r.page], [1, false, 1])

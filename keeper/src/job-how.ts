@@ -20,6 +20,7 @@ function kindOf(s: Step): Kind | null {
     case 'fetched': return { key: 'fetched', name: host(s.exact), line: (n, w) => `Read ${count(n, 'a web page', 'web pages')}${w ? `: ${w}` : ''}` }
     case 'read': return { key: 'read', name: cut(plain(basename(s.exact))), line: (n, w) => `Read ${count(n, 'a file', 'files')}: ${w}` }
     case 'looked': return { key: 'looked', name: '', line: () => 'Looked through its files' }
+    case 'helped': return { key: 'helped', name: '', line: (n) => `Had ${count(n, 'a temporary helper', 'temporary helpers')} do a part of it` }
     case 'wrote': return { key: 'wrote', name: cut(plain(basename(s.exact))), line: (n, w) => `Wrote ${count(n, 'a file', 'files')}: ${w}` }
     case 'ran': return { key: 'ran', name: '', line: (n) => `Ran ${count(n, 'a command', 'commands')} on its computer` }
     case 'used': {
