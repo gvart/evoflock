@@ -30,6 +30,6 @@
 .asr > span:first-child { flex: 1; min-width: 0 } .asr b { display: block; font-weight: 600 } .asr .sm { display: block } .asr > .tx, .asr > .btn { flex: none }
 .asg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 28px 56px; align-items: start }
 .asg h2 { margin-bottom: 8px }
-.m .stm > .sg { max-width: none } .m .stm > .sg .ch { min-height: 44px } @media (max-width: 380px) { .m .stm > .sg { width: 100% } .m .stm > .sg .ch { flex: 1 1 auto; justify-content: center; padding: 0 6px } }
+.m .stm > .sg { max-width: none } .m .stm > .sg .ch { min-height: 44px } @media (max-width: 430px) { .m .stm > .sg { width: 100% } .m .stm > .sg .ch { flex: 1 1 auto; justify-content: center; padding: 0 6px } } @media (max-width: 380px) { .m .stm > .sg { flex-wrap: wrap } .m .stm > .sg .ch { flex-basis: 40% } }
 .asn { font-size: 15px; color: var(--t2) }
 .m .asr > .tx { min-width: 44px; justify-content: flex-end }

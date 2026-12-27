@@ -27,7 +27,7 @@ const bare = () => !!here && (here.route.bare || unset())
 const newMark = (n, on) => (n && !on ? html`<span class="newn"><span class="vh">, </span>${n} new</span>` : '')
 const waitMark = (n) => (n ? html`<span class="wtn"><span class="vh">, </span>${n}<span class="vh"> waiting</span></span>` : '')
 /** The pages of one agent, under its name. */
-const OWN = [['home', 'Now'], ['story', 'Story'], ['mind', 'Mind'], ['versions', 'Versions'], ['practice', 'Practice'], ['limits', 'Settings', 'own']]
+const OWN = [['home', 'Now'], ['story', 'Story'], ['mind', 'Mind'], ['versions', 'Versions'], ['practice', 'Practice'], ['model', 'Settings', 'own']]
 function ownPages(me, at) {
   const n = living().length
   const tabs = OWN.filter(([to]) => !hiddenBy(to))
