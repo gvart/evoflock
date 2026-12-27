@@ -598,6 +598,8 @@ const PAGE_CALLS: Record<string, (arg: unknown) => unknown> = {
   getUpdate: () => getUpdate(),
   // only shows the app's own page about it, where the person decides
   updateHouse: () => updateHouse(),
+  // the house said that it erased itself: the app forgets its address and shows its first page
+  houseErased: () => { settings.set({ origin: null, away: [], pausedHere: [], pausedByClose: false }); old = null; house.open(); openPage() },
 }
 const fromOwnPage = (e: IpcMainInvokeEvent): boolean => { const f = e.senderFrame; return !!f && !f.parent && f.url.startsWith(UI) }
 /** Only the page itself, in the main window: no frame in it, and nothing else the observatory serves, such as a creature's file. */

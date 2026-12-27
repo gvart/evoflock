@@ -855,6 +855,9 @@ computer then fetches that release's `deploy/get.sh` from GitHub and runs it (`k
 install command does; only to a later version, one at a time, and only where Evoflock runs on the system itself. A
 container is made anew by what made it, and a computer too old for this is upgraded with the install command.
 
+
+**Erasing the house.** Where the house runs on Linux itself, the row of its computer under Settings, Environments has "Erase this house" beside "Move the house". It lists what goes (every agent with all it knows, work, talk, whiteboards, settings, and Evoflock's services, accounts and files on that computer) and what stays (everything else there, a backup file saved before), and the button works only after the computer's name was typed. The page sends `POST /api/house/erase` with `{name}`; the helper then runs the same script as `install.sh --remove` in a unit of its own. A house in a container is taken away by what made it (the app, or `install.sh --remove`).
+
 ## Rooms with creatures on paired hosts, and what you missed
 
 **Paired hosts.** A creature on a paired host can be in a room with yours, by its id there: `{"name":"kitchen","members":[1,"h1:2"]}` to
