@@ -1261,6 +1261,11 @@ by signing your username with it. From then on the site takes a file as yours on
 signed on a computer that isn't yours, doesn't count as yours there. On the site, Settings lists the computers that sign for you. Remove one that was lost or sold: what it
 signed before stays, what it signs later is refused, and the app there says so when it shares.
 
+**What the app checks when a file comes in.** A version from evoflock.com is taken only with the site's receipt: the site signs whose the version is, its number and the
+checksum of its file, and the app carries the site's public key. A file that was changed on its way, or an answer that only looks like the site's, is refused. A file from
+anywhere else keeps its grades only when a house signed it: without a signature anybody may have written them, so its tests and benchmarks stay behind, and its genes
+come in as before.
+
 | Address | What it does |
 |---|---|
 | `GET /api/evoflock` | `state` (`out`, `waiting` or `in`), `username`, and while it waits the `code` and the `link` to open; `trouble`: why the last try came to nothing. Never the key |

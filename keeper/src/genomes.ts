@@ -36,6 +36,9 @@ export function addGenome(keeperData: string, v: unknown, at: number, came?: unk
   if (came !== undefined) try { from = parseOrigin(came) } catch (err) { throw new Invalid((err as Error).message) }
   const read = parseGenome(v), key = signerOf(v), { signed, ...bare } = read
   // given on with its signature only while it is, to the letter, what was signed
+  // nobody stands for the grades of a file that no house signed and that did not come from the site with its receipt:
+  // anybody may have written them, so they stay behind. Its genes are taken as before
+  if (!key && !from) { delete bare.tests; delete bare.benchmarks }
   const genome: Genome = signed && canonical(read) === canonical(v) ? read : bare
   if (idsIn(keeperData).length >= MAX_KEPT) throw new Invalid(`${MAX_KEPT} .genome files are kept already; remove one first`)
   mkdirSync(dirOf(keeperData), { recursive: true, mode: 0o750 })

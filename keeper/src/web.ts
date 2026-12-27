@@ -123,7 +123,7 @@ export type WebOptions = {
   /** For tests: another address in the place of Telegram's, and how often it looks for something to tell. */
   telegram?: { api?: string; every?: number }
   /** For tests: another address in the place of evoflock.com, and how often it is asked whether somebody said yes. */
-  evoflock?: { base?: string; every?: number }
+  evoflock?: { base?: string; every?: number; keys?: string[] }
   /** The folder whose new and changed files can start a job (WATCH_DIR); for tests also how often it is looked at. */
   outside?: { watch?: string; every?: number; askEvery?: number }
   /** The zone habits count days in; the Pi's system zone by default. */

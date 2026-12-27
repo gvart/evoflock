@@ -1,5 +1,5 @@
 // A stand-in for evoflock.com, as far as the app asks it: codes, keys, one agent, uploads. Its own tests are in its repository.
-import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
+import { createHash, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
@@ -10,8 +10,11 @@ type Upload = { genome: any; agent: string | null; story?: any; notes?: string }
 
 export async function evoflock() {
   const file = JSON.stringify(FILE), oslo = JSON.stringify({ ...FILE, name: OSLO.name, needs: OSLO.needs, genes: { ...FILE.genes, beliefs: OSLO.beliefs } }), uploads: Upload[] = [], names: string[] = [], keys = new Map<string, string>(), houses: string[] = [], codes = new Map<string, { code: string; answer: 'yes' | 'no' | null }>()
-  const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }], marlow: 2, asked: [] as string[], /** the ones by Evoflock itself: none, unless a test says so */ official: [] as string[], /** the house was removed on the site */ removed: false, /** a site from before it knew houses */ old: false }
+  const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }], marlow: 2, asked: [] as string[], /** the ones by Evoflock itself: none, unless a test says so */ official: [] as string[], /** the house was removed on the site */ removed: false, /** a site from before it knew houses */ old: false, /** it signs a receipt for each version */ receipts: true, /** what a receipt says that is not so */ lie: {} as Record<string, unknown> }
   let n = 0
+  // as src/receipts.ts of the site signs them
+  const pair = generateKeyPairSync('ed25519'), canon = (v: Record<string, unknown>) => `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${JSON.stringify(v[k])}`).join(',')}}`
+  const receipt = (r: { maker: string; agent: string; version: number; sha256: string; made: number; house: boolean }) => (how.receipts ? { house: r.house, receipt: sign(null, Buffer.from(`evoflock-receipt\n${canon({ ...r, ...how.lie })}`), pair.privateKey).toString('base64url') } : {})
   const s = createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const c of req) chunks.push(c as Buffer)
@@ -39,7 +42,7 @@ export async function evoflock() {
     if (u.pathname === '/@bo/oslo/v/1/file') { res.writeHead(200); return res.end(oslo) }
     if (u.pathname.startsWith('/api/agents/')) {
       if (u.pathname !== '/api/agents/@ada-l/marlow') return json(404, { error: 'There is no such agent.' })
-      return json(200, { name: 'Marlow', maker: 'ada-l', official: how.official.includes('marlow'), tagline: 'Reads maps and finds the short way', licence: 'cc-by-4.0', rating: { stars: 4.5, from: 12 }, tags: ['maps', 'travel'], downloads: 31, story: { about: 'Ask it before you book.\n\nWeak at timetables.', example: { job: 'Three days in Lisbon', answer: 'Day 1: the tram.\nDay 2: the river.', model: 'Qwen3.5 4B' } }, look: { sign: 'explorer', shape: 'calm', second: null, glow: null }, colour: '#7FD0C2', latest: how.marlow, versions: Array.from({ length: how.marlow }, (_, i) => how.marlow - i).map((number) => ({ number, made: FILE.made, notes: number === 2 ? 'Knows the sea too' : '', sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length })) })
+      return json(200, { name: 'Marlow', maker: 'ada-l', official: how.official.includes('marlow'), tagline: 'Reads maps and finds the short way', licence: 'cc-by-4.0', rating: { stars: 4.5, from: 12 }, tags: ['maps', 'travel'], downloads: 31, story: { about: 'Ask it before you book.\n\nWeak at timetables.', example: { job: 'Three days in Lisbon', answer: 'Day 1: the tram.\nDay 2: the river.', model: 'Qwen3.5 4B' } }, look: { sign: 'explorer', shape: 'calm', second: null, glow: null }, colour: '#7FD0C2', latest: how.marlow, versions: Array.from({ length: how.marlow }, (_, i) => how.marlow - i).map((number) => ({ number, made: FILE.made, notes: number === 2 ? 'Knows the sea too' : '', sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length, ...receipt({ maker: 'ada-l', agent: 'marlow', version: number, sha256: createHash('sha256').update(file).digest('hex'), made: FILE.made, house: false }) })) })
     }
     if (/^\/@ada-l\/marlow\/v\/\d\/file$/.test(u.pathname)) { res.writeHead(200); return res.end(how.broken ? file.replace('promise', 'command') : file) }
     const key = req.headers.authorization?.replace('Bearer ', '') ?? ''
@@ -56,7 +59,7 @@ export async function evoflock() {
   })
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${(s.address() as AddressInfo).port}`
-  return { base, uploads, names, keys, houses, how,
+  return { base, uploads, names, keys, houses, how, /** the public key its receipts are signed with */ key: (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x,
     answer(code: string, answer: 'yes' | 'no') { const c = [...codes.values()].find((x) => x.code === code); if (!c) throw new Error('no such code'); c.answer = answer },
     close: async () => { s.closeAllConnections(); await new Promise((r) => s.close(r)) } }
 }
