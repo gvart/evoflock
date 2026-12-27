@@ -8,6 +8,8 @@ import { Invalid } from './settings.ts'
  *  changed the file since, and two files with the same key are from the same house. Whose house it is, it cannot say. */
 
 const FILE = 'genome-key.pem'
+// what was signed began with the name of the format, which was this one while the app was called Wren
+const OLD = 'wren-genome'
 /** The key stays on the keeper's side and is made when it is needed first. */
 function houseKey(keeperData: string): KeyObject {
   const file = join(keeperData, FILE)
@@ -23,8 +25,15 @@ const publicOf = (k: KeyObject): string => createPublicKey(k).export({ format: '
 /** The public key of this house, or null while it has none. */
 export const ownKey = (keeperData: string): string | null => (existsSync(join(keeperData, FILE)) ? publicOf(houseKey(keeperData)) : null)
 
+/** For the site where agents are shared: the key of this house, and that name signed with it, which shows that whoever sends
+ *  the key holds it. The words begin unlike what is signed of a file, so the one can never pass for the other. */
+export function houseProof(keeperData: string, username: string): { key: string; sig: string } {
+  const key = houseKey(keeperData)
+  return { key: publicOf(key), sig: sign(null, Buffer.from(`evoflock-house\n${username}`), key).toString('base64url') }
+}
+
 /** What is signed: the file without its signature, always written the same way. */
-const said = (g: object): Buffer => { const { signed: _, ...rest } = g as { signed?: unknown }; return Buffer.from(`${FORMAT}\n${canonical(rest)}`) }
+const said = (g: object): Buffer => { const { signed: _, ...rest } = g as { signed?: unknown; format?: unknown }; return Buffer.from(`${rest.format === OLD ? OLD : FORMAT}\n${canonical(rest)}`) }
 
 export function signGenome(keeperData: string, g: Genome): Genome {
   const key = houseKey(keeperData), { signed: _, ...rest } = g

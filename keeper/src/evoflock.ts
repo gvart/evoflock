@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { COLOURS } from './colours.ts'
 import { bodyFrom, type Body } from './evolve.ts'
 import { MAX_GENOME } from './genes.ts'
+import { houseProof } from './genome-sign.ts'
 import { readSealed, writeSealed, type Place } from './seal.ts'
 
 /** evoflock.com, where people share agents: signing in with an account there, bringing an agent from there, and sharing one.
@@ -37,7 +38,7 @@ export type Origin = { maker: string; agent: string; version: number }
 /** A reason that can be shown. */
 export class NotDone extends Error { readonly status: number; constructor(message: string, status = 400) { super(message); this.status = status } }
 
-type Kept = { token: string; username: string; since: number }
+type Kept = { token: string; username: string; since: number; /** the key of this house, once the site has it for this account */ house?: string }
 type Waiting = { secret: string; code: string; link: string; until: number; every: number; stop: AbortController }
 export type EvoflockOptions = { /** KEEPER_DATA */ dir: string; clock: () => number; log(payload: Record<string, unknown>): void
   /** for tests: another site, and how often it is asked, in ms */ base?: string; every?: number }
@@ -181,6 +182,8 @@ export class Evoflock {
         this.kept = kept
         if (old) void this.end(old)
         this.o.log({ do: 'evoflock-login', ok: true, username })
+        // sharing asks again when the site could not be told now
+        void this.introduce().catch(() => {})
         return over(null)
       } catch (err) { console.error('evoflock:', (err as Error).message); void this.end(token); return over('The sign-in could not be saved. The log has the details.') }
     }
@@ -197,6 +200,21 @@ export class Evoflock {
     if (k) { this.o.log({ do: 'evoflock-logout', ok: true }); await this.end(k.token) }
   }
   close(): void { this.cancel() }
+
+  /** Tells the site the key this house signs its files with, so that what it shares counts as this person's. Once per sign-in. */
+  private async introduce(): Promise<void> {
+    const k = this.kept
+    if (!k) return
+    const proof = houseProof(this.o.dir, k.username)
+    if (k.house === proof.key) return
+    const r = await this.ask('/api/house', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k.token}` }, body: JSON.stringify(proof) })
+    // a site that does not know houses yet takes files as before
+    if (r.status === 404 || r.status === 401) return
+    if (r.status !== 200) { let v: unknown = null; try { v = JSON.parse(r.body.toString('utf8')) } catch { /* said below */ } throw new NotDone((isObj(v) && line(v.error, 300)) || `${this.host} could not do it now. Try again later.`, r.status < 500 ? 409 : 502) }
+    if (this.kept !== k) return
+    this.kept = { ...k, house: proof.key }
+    try { writeSealed(this.place, this.kept) } catch (err) { console.error('evoflock:', (err as Error).message) }
+  }
 
   // ---- agents
   /** What this person shared there. */
@@ -248,6 +266,8 @@ export class Evoflock {
     // the site takes them out too, but they need not go there at all
     if (genes.memories !== undefined || genes.dreams !== undefined) throw new NotDone('Memories and dreams are never shared there. Leave them out.')
     if (agent !== null && !NAME.test(agent)) throw new NotDone('There is no such agent of yours.', 404)
+    if (!this.kept) throw new NotDone('Sign in first.', 409)
+    await this.introduce()
     const v = await this.own(`/api/uploads${agent === null ? '' : `?agent=${agent}`}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said ? { genome, story: said.story, notes: said.notes } : genome) })
     const id = typeof v.review === 'string' && v.review.startsWith(`${this.base}/new/`) ? v.review.slice(`${this.base}/new/`.length) : ''
     if (!/^[\w-]{1,60}$/.test(id)) throw new NotDone(`${this.host} sent an answer that cannot be read.`, 502)
