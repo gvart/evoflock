@@ -20,7 +20,7 @@
 .gl .todo { margin-top: var(--sp-5); font-size: var(--fs-3); font-weight: 650; line-height: 1.35; color: var(--acc) }
 .gnv { display: flex; align-items: center; gap: var(--sp-3) } .gnv > span { flex: 1; min-width: 0 } .gnv .tx { white-space: normal; line-height: 1.2 } .gnv .btn { flex: none; min-height: 52px; min-width: 96px } .gnv .pri { min-width: 132px }
 .gsy { min-height: 54px; margin-top: var(--sp-3); padding-right: 170px; font-size: var(--fs-4); font-weight: 600; line-height: 1.35 }
-@media (max-width: 1420px) { :root:not(.m) .gdn { display: none } :root:not(.m) .gdt a[aria-current] .gdn { display: inline } :root:not(.m) .gdt a { min-width: 44px; justify-content: center; padding: 0 var(--sp-3) } }
+@media (max-width: 1700px) { :root:not(.m) .gdn { display: none } :root:not(.m) .gdt a[aria-current] .gdn { display: inline } :root:not(.m) .gdt a { min-width: 44px; justify-content: center; padding: 0 var(--sp-3) } }
 
 .gr { --h: clamp(480px, calc(100dvh - 268px), 588px) }
 .gr.below { --h: clamp(410px, calc(100dvh - 336px), 520px) }

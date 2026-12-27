@@ -38,8 +38,7 @@ Every agent has a genome: how it looks, its nature, its voice, who it is, what i
 ### They live between tasks
 
 An agent here is not started for each task. It has a home of its own, a body, days and nights, and memories that stay. It
-wakes, works, sleeps on what it learned, and may even change its own engine. That is what there is to breed. Once you are inside, the app calls them
-creatures.
+wakes, works, sleeps on what it learned, and may even change its own engine. That is what there is to breed.
 
 > The first one named itself Wren, drew its own face as a flock of birds, built itself ears with whisper.cpp, and taught itself to
 > wake when someone in the room says its name. All of that happened in its first 45 minutes.

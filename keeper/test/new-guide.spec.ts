@@ -133,3 +133,16 @@ for (const [width, height, theme] of [[1440, 900, 'light'], [1000, 760, 'dark'],
     expect(wrong).toEqual([])
   })
 }
+
+test('the menu leads to it and marks it, and its way out is never covered', async ({ page }) => {
+  await enter(page, '#/')
+  const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'How it works' })
+  await link.click()
+  await title(page, CHAPTERS[0]!)
+  await expect(link).toHaveAttribute('aria-current', 'page')
+  for (const width of [1024, 1280, 1440, 1690, 1710, 1900]) {
+    await page.setViewportSize({ width, height: 900 })
+    const last = (await page.locator('.gdt a').last().boundingBox())!, close = (await page.getByRole('link', { name: 'Close', exact: true }).boundingBox())!
+    expect(last.x + last.width, `at ${width}`).toBeLessThanOrEqual(close.x)
+  }
+})

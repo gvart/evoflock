@@ -11,7 +11,7 @@ test('the house has what its size needs, and each row leads somewhere', async ({
   const wrong = await enter(page, house.base, '#/house', { ...phone, size: 'team' })
   const names = (list: string) => page.getByRole('navigation', { name: list }).getByRole('link').locator('b').allInnerTexts()
   await expect(page.getByText(/^Three agents on this computer\./)).toBeVisible()
-  await expect.poll(() => names('More')).toEqual(['Whiteboards', 'Lab'])
+  await expect.poll(() => names('More')).toEqual(['Whiteboards', 'Lab', 'How it works'])
   // the same six in every size of the app
   for (const size of ['team', 'lab', 'one']) {
     await page.evaluate((s) => import('/lib/look.js' as string).then((m) => m.setSize(s)), size)

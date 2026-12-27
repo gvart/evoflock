@@ -50,7 +50,7 @@ function rowsOf(d, roles) {
     const g = 'group' in r.to ? d.groups.find((x) => x.id === r.to.group) : null
     const c = g ? null : byId(r.creature.id) ?? { id: r.creature.id, name: r.creature.name, alive: false }
     const mine = g ? [] : d.groups.filter((x) => x.id !== 'everyone' && x.members.some((m) => String(m.id) === String(c.id)))
-    return { ...r, helper: c ? roles.find((x) => x.holder === 'here' && String(x.who.id) === String(c.id)) ?? null : null, key: keyOf(r.to), group: g, c, all: g?.id === 'everyone', name: g ? groupName(g.id) : nameOf(c), sub: g ? (g.id === 'everyone' ? 'The start' : g.members.length === 1 ? 'Group of one' : `Group of ${g.members.length}`) : mine.map((x) => x.name).join(', '),
+    return { ...r, helper: c ? roles.find((x) => x.holder === 'here' && String(x.who.id) === String(c.id)) ?? null : null, key: keyOf(r.to), group: g, c, all: g?.id === 'everyone', name: g ? groupName(g.id) : nameOf(c), sub: g ? (g.id === 'everyone' ? 'The default' : g.members.length === 1 ? 'Group of one' : `Group of ${g.members.length}`) : mine.map((x) => x.name).join(', '),
       from: (col) => { const f = r.cells[col].from; return f === 'own' ? null : groupName(f === 'start' ? 'everyone' : f) } }
   })
 }
@@ -130,7 +130,8 @@ ${shown.length ? html`<ul class="aco acwl" aria-label=${q ? 'Found' : cx.state.a
 <p class="sm">The same as “Who is on it” on each whiteboard. No agent can give more than it has.</p>${foot}</section>`
   }
   const things = d.things[col.id], items = cell.items ?? {}, apart = things.filter((t) => items[t.id] && items[t.id] !== v), q = (cx.state.q ?? '').trim().toLowerCase()
-  const shown = q ? things.filter((t) => (t.name || 'No name').toLowerCase().includes(q)) : cx.state.all ? things : apart
+  // so few are simply listed: nobody has to search for them
+  const few = things.length <= FEW, shown = few ? things : q ? things.filter((t) => (t.name || 'No name').toLowerCase().includes(q)) : cx.state.all ? things : apart
   // the first change in a square that follows takes over what it followed, so nothing else moves
   const set = (all, next) => save({ all, items: next }, 'Saved.')
   const putAll = (ts, k) => { const next = { ...items }; for (const t of ts) { if (k === v) delete next[t.id]; else next[t.id] = k } return set(v, next) }
@@ -138,14 +139,15 @@ ${shown.length ? html`<ul class="aco acwl" aria-label=${q ? 'Found' : cx.state.a
   const own = col.id === 'model', say = own ? { yes: `${row.name} may change the model it thinks with, among those you connected.`, ask: `${row.name} asks you before it changes the model it thinks with.`, no: row.group ? 'Only you choose the model of each agent.' : `Only you choose the model of ${row.name}.` }[v] : { yes: `${row.name} may ${col.may} every ${col.one}${col.id === 'talk' ? ' it is in' : col.id === 'boards' || col.id === 'whiteboards' ? ' it is on' : ' it was given'}.`, ask: `${row.name} asks you before ${col.asks} any ${col.one}. Only looking never asks.`, no: `${row.name} may not ${col.may} any ${col.one}.` }[v]
   return html`<section class="acp" aria-label=${`${row.name}, ${col.name}`}><div><h2 class="h2">${row.name} · ${col.name}</h2><p class="acs">${say}</p><p class="sm">${why}</p></div>
 <div class="act3" role="group" aria-label=${`For every ${col.one}`}>${TRI.map((k) => html`<button type="button" class=${`s-${k}${v === k ? ' on' : ''}`} key=${k} aria-pressed=${String(v === k)} onclick=${() => set(k, items)}>${pic(PICS[k])}${k === 'ask' ? 'Ask first' : WORD[k]}</button>`)}</div>
-${things.length ? html`<label class="acd">${pic(PICS.find, 18)}<span class="vh">Find among ${things.length} ${col.many}</span><input type="search" autocomplete="off" placeholder=${`Find among ${things.length} ${col.many}`} value=${cx.state.q ?? ''} oninput=${(_e, i) => cx.set({ q: i.value })}></label>
-<div class="ack" role="group" aria-label="Which to show"><button type="button" aria-pressed=${String(!q && !cx.state.all)} onclick=${() => cx.set({ all: false, q: '' })}>Set apart · ${apart.length}</button><button type="button" aria-pressed=${String(!q && !!cx.state.all)} onclick=${() => cx.set({ all: true, q: '' })}>All ${things.length}</button></div>
+${things.length ? html`${few ? '' : html`<label class="acd">${pic(PICS.find, 18)}<span class="vh">Find among ${things.length} ${col.many}</span><input type="search" autocomplete="off" placeholder=${`Find among ${things.length} ${col.many}`} value=${cx.state.q ?? ''} oninput=${(_e, i) => cx.set({ q: i.value })}></label>
+<div class="ack" role="group" aria-label="Which to show"><button type="button" aria-pressed=${String(!q && !cx.state.all)} onclick=${() => cx.set({ all: false, q: '' })}>Set apart · ${apart.length}</button><button type="button" aria-pressed=${String(!q && !!cx.state.all)} onclick=${() => cx.set({ all: true, q: '' })}>All ${things.length}</button></div>`}
 ${q && shown.length > 1 ? html`<div class="acb"><span>All ${shown.length} found</span>${minis(`All ${shown.length} found`, shown)}</div>` : ''}
-${shown.length ? html`<ul class="aco" aria-label=${q ? 'Found' : cx.state.all ? `All ${col.many}` : 'Set apart'}>${shown.map((t) => html`<li key=${t.id} class=${items[t.id] && items[t.id] !== v ? 'ap' : ''}><b>${t.name || 'No name'}</b>${minis(t.name || 'No name', [t], items[t.id] ?? v)}</li>`)}</ul>` : html`<p class="ace" role="status">${q ? 'Nothing found.' : `Nothing is set apart: all ${things.length} ${col.many} follow the rule above. Search for one to set it apart.`}</p>`}` : html`<p class="ace">There ${col.id === 'connections' ? 'is no connection' : own ? 'is no model' : col.id === 'talk' ? 'is no room' : 'is no board'} yet. What is made later follows the rule above.</p>`}
+${shown.length ? html`<ul class="aco" aria-label=${q ? 'Found' : cx.state.all || few ? `All ${col.many}` : 'Set apart'}>${shown.map((t) => html`<li key=${t.id} class=${items[t.id] && items[t.id] !== v ? 'ap' : ''}><b>${t.name || 'No name'}</b>${minis(t.name || 'No name', [t], items[t.id] ?? v)}</li>`)}</ul>` : html`<p class="ace" role="status">${q ? 'Nothing found.' : `Nothing is set apart: all ${things.length} ${col.many} follow the rule above. Search for one to set it apart.`}</p>`}` : html`<p class="ace">There ${col.id === 'connections' ? 'is no connection' : own ? 'is no model' : col.id === 'talk' ? 'is no room' : 'is no board'} yet. What is made later follows the rule above.</p>`}
 ${own && row.alone ? html`<p class="sm">${row.name} lives on its own, so this does not count for it.</p>` : own && (v !== 'no' || apart.length) ? html`<ul class="acl3"><li>If the new model does not work, it goes back to the last one that did.</li><li>Up to 6 changes a day. You see each one with its reason, and can undo it.</li><li>A paid model gets no more money a day than it has now, or $2 when it had none.</li></ul>` : ''}
 ${col.id === 'talk' ? html`<p class="sm">Reading can only be closed for all rooms at once. A room set apart is about writing in it.</p>` : ''}${foot}</section>`
 }
 
+const FEW = 6
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const tabOf = (cx) => (cx.sub[0] === 'helpers' || cx.sub[0] === 'log' ? cx.sub[0] : 'grid')
 const TABS = [['grid', 'Who may do what'], ['helpers', 'Helpers', 'helpers'], ['log', 'What they did', 'log']]
