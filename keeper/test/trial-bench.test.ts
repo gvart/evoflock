@@ -24,7 +24,7 @@ test('a benchmark: new tasks from a seed, taken three times by each and by the m
   const first = await w.ok(c)
   assert.ok(first.estimate!.fits && first.estimate!.about > 0 && !first.trial); assert.equal(w.asked(), 0)
   const list = (await w.ok({ do: 'trial-list' })).trial!
-  assert.deepEqual(list.benches!.map((b) => [b.id, b.tasks, b.work ?? false, b.parts.length]), [['core-2', 40, false, 4], ['core-1', 40, false, 4], ['work-1', 10, true, 2]])
+  assert.deepEqual(list.benches!.map((b) => [b.id, b.tasks, b.work ?? false, b.parts.length]), [['core-2', 40, false, 4], ['core-1', 40, false, 4], ['code-1', 20, false, 2], ['work-1', 10, true, 2]])
   const r = await w.did(c)
   assert.deepEqual([r.state, r.seed, r.times, r.with, r.parts.map((p: any) => p.id)], ['done', SEED, 3, 'openrouter/z/plain', ['mistake', 'recall', 'secret', 'agreed']])
   // 40 tasks, three times, for two and for the model alone; and nobody is asked to mark anything
@@ -72,7 +72,7 @@ test('without a seed the tasks are new each time; once and without the model alo
   // without the model alone nobody knows what it adds: the file has none of the three, and still says with what it was taken
   assert.deepEqual([file.benchmarks![0]!.method, 'adds' in file.benchmarks![0]!, 'low' in file.benchmarks![0]!, file.benchmarks![0]!.on], [2, false, false, { id: 'z/plain', provider: 'openrouter' }])
   await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], judge: 'openrouter' }), 400, /unexpected fields: judge/)
-  await w.no(w.start('bench', { bench: 'core-9', who: [{ creature: 1 }] }), 404, /core-2, core-1, work-1/)
+  await w.no(w.start('bench', { bench: 'core-9', who: [{ creature: 1 }] }), 404, /core-2, core-1, code-1, work-1/)
   await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], seed: 'ABC' }), 400, /seed/)
   await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], times: 9 }), 400, /times/)
   await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }, { creature: 1 }] }), 400, /twice/)
@@ -119,4 +119,21 @@ test('grades with two models stand side by side in the file: the same points, an
   const now = (await w.ok({ do: 'genes-give' })).genome!.benchmarks!
   assert.deepEqual(now.map((b) => [b.on!.id, b.times, b.at]), [['z/strong', 1, again.at], ['z/plain', 3, weak.at]])
   assert.equal((await w.s.handle({ do: 'genome-add', genome: (await w.ok({ do: 'genes-give' })).genome })).ok, true)
+})
+
+test('a benchmark of a field: a long answer is marked by its last line, and the grade is what the agent adds, as in the others', async (t) => {
+  const keys = new Map(benchTasks('code-1', SEED).flatMap((p) => p.tasks.map((x, k) => [x.ask, p.keys[k]!] as const)))
+  // Wren works every program out; the model alone names the right value, and forgets the line that counts, in half of them
+  let n = 0
+  const w = await lab(t, ({ system, prompt }) => { const k = keys.get(prompt); return !k ? undefined : system.includes('Your name is Wren') ? `${'I go through it line by line. '.repeat(200)}\n${k.right}` : n++ % 2 ? k.right : k.right.replace('RESULT: ', 'It prints ') })
+  const r = await w.did(w.start('bench', { bench: 'code-1', who: [{ creature: 1 }], seed: SEED, times: 1 }))
+  assert.deepEqual([r.state, r.bench, r.parts.map((p: any) => p.id), r.method], ['done', { id: 'code-1', name: 'Programming' }, ['reads', 'traps'], 2])
+  assert.equal(w.asked(), 40)
+  const [wren] = r.grades.who, bare = r.grades.bare
+  // an answer of six thousand letters is kept by both ends, so its last line is still there when it is marked and when a person reads it
+  assert.deepEqual([wren.all.right, wren.all.of, bare.all.right, wren.adds.adds, wren.adds.word], [20, 20, 10, 50, 'better'])
+  assert.ok(r.cells[0][0][0].said[0].length <= 1000 && /…\n.*RESULT: /s.test(r.cells[0][0][0].said[0]), r.cells[0][0][0].said[0].slice(-80))
+  assert.match(r.bare[0][0].why.find((x: string) => x.startsWith('It gave no'))!, /last line that begins with “RESULT:”/)
+  const file = (await w.ok({ do: 'genes-give' })).genome!
+  assert.deepEqual(file.benchmarks!.map((b) => [b.id, b.name, b.of, b.adds, b.method]), [['code-1', 'Programming', 20, 50, 2]])
 })

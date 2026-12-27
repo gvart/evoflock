@@ -534,6 +534,12 @@ A small model alone gets nearly all of it right, so it shows little; it stays, s
 `work-1` is ten pieces of real work with files and programs, done by living copies; it costs far more.
 A benchmark never changes: a better one gets a new id.
 
+`code-1` is the first benchmark of a **field**, for those who work with code (`field: true` in the list): twenty small programs made from
+the seed, and the question of what each prints. Half are loops, lists and texts; half are traps (what two names share, what a function keeps,
+what a text does to a number). The function that writes a program also works out what it prints, and a test runs every program for real.
+An answer may be long: only its last line that begins with `RESULT:` counts, and it must be the value to the letter. It is graded like the
+others, by what somebody adds to its model alone. Take the core benchmark for everybody, and a field's for those who work in it.
+
 ### A grade that is fair across models
 
 A strong model has many points by itself, and a weak one few. So points say mostly which model it was, and two agents that think with

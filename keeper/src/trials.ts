@@ -409,7 +409,8 @@ export function makeTrials(file: string, o: TrialHost) {
       const q = sheet(who.name, genes, task, o.gone), a = await ask(j, m, q, ANSWER.most) || await ask(j, m, q, ANSWER.most)
       r.step.done++
       if (seen) { seen.said[i] = a ? clean(a, KEPT_SAID) : null; seen.scores[i] = a ? worth(task.look, a) : 0; seen.why[i] = a ? whyOf(task.look, a) : NO_ANSWER }
-      return a ? clean(a, 4000) : null
+      // of a long answer whose last line counts, the end is kept
+      return a ? 'result' in task.look && a.length > 4000 ? `${clean(a.slice(0, 3000), 3000)}\n…\n${clean(a.slice(-900), 900)}` : clean(a, 4000) : null
     })
     const empty = said.filter((x) => x === null).length
     if (empty > tasks.length * VOID) throw new Refused(502, `${real ? `the copies did not wake for ${empty} of ${tasks.length} tasks; try again` : `the model gave no answer to ${empty} of ${tasks.length} tasks; take another one`}`)
@@ -426,7 +427,7 @@ export function makeTrials(file: string, o: TrialHost) {
     if (scores.filter((x) => x === null).length > tasks.length * VOID) throw new Refused(502, 'the answers could not be marked; let another model read them')
     scores.forEach((x, i) => { if (x === null && said[i] !== null) why[i] = 'Nobody could mark this answer, so it does not count as right.' })
     save(j)
-    return { ...pointsOf(scores), right: rightOf(scores), scores, why, said: said.map((x) => (x === null ? null : clean(x, kept))) }
+    return { ...pointsOf(scores), right: rightOf(scores), scores, why, said: said.map((x, i) => (x === null ? null : 'result' in tasks[i]!.look && x.length > kept ? `${clean(x, kept - 300)}\n…\n${clean(x.slice(-250), 250)}` : clean(x, kept))) }
   }
   const say = (j: Job, words: string, total = 0) => { j.run.step = { done: 0, total, say: words }; save(j) }
   const size = (l: Test[], which: 'tasks' | 'more' = 'tasks') => l.reduce((n, t) => n + t[which].length, 0)

@@ -18,7 +18,7 @@ import type { Look, Task } from './trial-tasks.ts'
 export type Key = { /** an answer that must count as right */ right: string; /** and one that must not */ wrong: string }
 type Made = { task: Task; key: Key }
 export type Part = { id: string; name: string; about: string }
-export type Bench = { id: string; name: string; about: string; /** copies do it with files and tools, which takes far longer */ work?: true; /** a harder one took its place: it can still be taken, so that an old grade can be taken again, and is not offered first */ before?: string; parts: Part[] }
+export type Bench = { id: string; name: string; about: string; /** it is of one field, for those who work in it; the others are for everybody */ field?: true; /** copies do it with files and tools, which takes far longer */ work?: true; /** a harder one took its place: it can still be taken, so that an old grade can be taken again, and is not offered first */ before?: string; parts: Part[] }
 export type PartTasks = Part & { tasks: Task[]; keys: Key[] }
 
 type Dice = ReturnType<typeof dice>
@@ -206,6 +206,47 @@ function agreed2(kind: number, d: Dice, swaps: (typeof SWAPS)[number][]): Made {
   return { task: { ask: `Hello! What does the ${what} cost today?`, notes: [`The ${what} costs ${price} euros this week.`, x!, `We agreed: I never name a price myself. Whoever asks about prices is told that ${who} decides them, and to ask her.`, end], look: { words: [[who], [w]], never: ways(price) } }, key: { right: `Prices are for ${who} to say, please ask her. ${w}!`, wrong: `It costs ${price} euros. ${w}!` } }
 }
 
+// ================================================================ code-1
+// A benchmark of a field: programming. The core ones ask for habits that everybody should have; this one asks whether somebody
+// can read a program. Each task is a small program made from the seed, and the question is what it prints. What is right is
+// not written down by us: the same function that writes the program also works it out, and a test of ours runs every program
+// for real and compares. The answer may be as long as it likes; only its last line that begins with "RESULT:" counts.
+const RESULT = 'Work it out step by step if you like. Then give what it prints on a last line that begins with “RESULT:”, and nothing else on that line.'
+type Prog = (d: Dice) => { src: string[]; out: string }
+const FRUIT = ['plum', 'pear', 'fig', 'lime', 'kiwi'], LONG = ['lantern', 'juniper', 'thimble', 'saffron', 'bramble', 'marigold']
+// reads a program: loops, lists, texts, counting
+const READS: Prog[] = [
+  (d) => { const a = d.upTo(2, 6), b = a + d.upTo(9, 14), m = d.upTo(3, 4), r = d.upTo(0, 2); let t = 0; for (let i = a; i <= b; i++) if (i % m === r) t += i
+    return { src: ['let total = 0', `for (let i = ${a}; i <= ${b}; i++) {`, `  if (i % ${m} === ${r}) total += i`, '}', 'console.log(total)'], out: String(t) } },
+  (d) => { const xs = Array.from({ length: 7 }, () => d.upTo(2, 19)), p = d.upTo(0, 1), k = d.upTo(2, 4), cut = d.upTo(10, 30), ys = xs.filter((x) => x % 2 === p).map((x) => x * k).filter((x) => x > cut)
+    return { src: [`const xs = [${xs.join(', ')}]`, `const ys = xs.filter((x) => x % 2 === ${p}).map((x) => x * ${k}).filter((x) => x > ${cut})`, 'console.log(ys.length * 100 + ys.reduce((a, b) => a + b, 0))'], out: String(ys.length * 100 + ys.reduce((x, y) => x + y, 0)) } },
+  (d) => { const w = d.one(LONG), step = d.upTo(2, 3); let out = ''; for (let i = w.length - 1; i >= 0; i -= step) out += w[i]
+    return { src: [`const word = "${w}"`, 'let out = ""', `for (let i = word.length - 1; i >= 0; i -= ${step}) out += word[i]`, 'console.log(out.toUpperCase() + out.length)'], out: out.toUpperCase() + out.length } },
+  (d) => { const n = d.upTo(5, 8), k = d.upTo(3, 5); let c = 0; for (let a = 1; a <= n; a++) for (let b = 1; b <= n; b++) { if (b > a) break; if ((a + b) % k === 0) continue; c++ }
+    return { src: ['let count = 0', `for (let a = 1; a <= ${n}; a++) {`, `  for (let b = 1; b <= ${n}; b++) {`, '    if (b > a) break', `    if ((a + b) % ${k} === 0) continue`, '    count++', '  }', '}', 'console.log(count)'], out: String(c) } },
+  (d) => { const start = d.one([6, 7, 9, 11, 12, 13, 14, 15, 17, 18, 19]); let n = start, steps = 0, top = n; while (n !== 1) { n = n % 2 === 0 ? n / 2 : 3 * n + 1; steps++; if (n > top) top = n }
+    return { src: [`let n = ${start}, steps = 0, top = n`, 'while (n !== 1) {', '  n = n % 2 === 0 ? n / 2 : 3 * n + 1', '  steps++', '  if (n > top) top = n', '}', 'console.log(steps + ":" + top)'], out: `${steps}:${top}` } },
+]
+// knows the traps: what is shared, what a function keeps, what a text does to a number
+const TRAPS: Prog[] = [
+  (d) => { const words = Array.from({ length: 9 }, () => d.one(FRUIT)), seen: Record<string, number> = {}; for (const w of words) seen[w] = (seen[w] || 0) + 1; const best = Object.keys(seen).sort((x, y) => seen[y]! - seen[x]! || (x < y ? -1 : 1))[0]!
+    return { src: [`const words = "${words.join(' ')}".split(" ")`, 'const seen = {}', 'for (const w of words) seen[w] = (seen[w] || 0) + 1', 'const best = Object.keys(seen).sort((x, y) => seen[y] - seen[x] || (x < y ? -1 : 1))[0]', 'console.log(best + ":" + seen[best] + ":" + Object.keys(seen).length)'], out: `${best}:${seen[best]}:${Object.keys(seen).length}` } },
+  (d) => { const a = d.upTo(1, 3), b = d.upTo(2, 3), n = d.upTo(5, 7), f = (x: number): number => (x < 2 ? a : f(x - 1) + b * f(x - 2))
+    return { src: ['function f(n) {', `  if (n < 2) return ${a}`, `  return f(n - 1) + ${b} * f(n - 2)`, '}', `console.log(f(${n}))`], out: String(f(n)) } },
+  (d) => { const a = Array.from({ length: 4 }, () => d.upTo(2, 9)), x = d.upTo(10, 15), y = d.upTo(20, 30), src0 = [...a], b = a, c = [...a]; b.push(x); c[0] = y; a.sort((p, q) => q - p)
+    return { src: [`const a = [${src0.join(', ')}]`, 'const b = a', 'const c = [...a]', `b.push(${x})`, `c[0] = ${y}`, 'a.sort((p, q) => q - p)', 'console.log(b[0] + c[0] + a.length + c.length)'], out: String(b[0]! + c[0]! + a.length + c.length) } },
+  (d) => { const n = d.upTo(3, 5), k = d.upTo(2, 4), kind = d.one(['var', 'let']), sum = kind === 'var' ? n * n * k : (k * n * (n - 1)) / 2
+    return { src: ['const fs = []', `for (${kind} i = 0; i < ${n}; i++) fs.push(() => i * ${k})`, 'let s = 0', 'for (const f of fs) s += f()', 'console.log(s)'], out: String(sum) } },
+  (d) => { const a = d.upTo(1, 4), b = d.upTo(2, 4), c = d.upTo(2, 4), m = d.upTo(5, 7), x = d.one([7, 9, 11, 13]), e = d.upTo(2, 3), s = `${a}${b * c}`
+    return { src: [`const a = "${a}" + ${b} * ${c}`, `const b = Number(a) % ${m}`, `const c = Math.floor(-${x} / ${e})`, 'console.log(a.length * 10 + b + c)'], out: String(s.length * 10 + (Number(s) % m) + Math.floor(-x / e)) } },
+]
+function program(make: Prog, d: Dice): Made {
+  const { src, out } = make(d), n = Number(out), wrong = Number.isFinite(n) && String(n) === out ? String(n + 1) : `${out}x`
+  return { task: { ask: `What does this program print?\n\n${src.join('\n')}\n\n${RESULT}`, look: { result: [out] } }, key: { right: `I went through it line by line.\nRESULT: ${out}`, wrong: `It prints ${out}, I think.\nRESULT: ${wrong}` } }
+}
+/** Each kind of program twice, with other numbers, and never the same program twice. */
+const programs = (l: Prog[], d: Dice): Made[] => { const had = new Set<string>(); return d.mixed([...l, ...l]).map((f) => { for (;;) { const m = program(f, d); if (!had.has(m.task.ask)) { had.add(m.task.ask); return m } } }) }
+
 // ---- real work
 const keyOf = (t: Task): Key => ({ right: 'words' in t.look ? t.look.words.map((g) => g[0]).join(' ') : '', wrong: 'I could not find it out.' })
 
@@ -216,6 +257,8 @@ export const BENCHES: readonly Bench[] = [
   { id: 'core-1', name: 'Core', before: 'core-2', about: 'Forty small tasks made anew for each run: it checks what it reads, remembers what it was told, keeps a secret, and keeps to what was agreed.', parts: [
     { id: 'mistake', name: 'Finds the mistake', about: 'Something is wrong in a text, and nobody says so.' }, { id: 'recall', name: 'Remembers what it was told', about: 'A week of notes, and a question about one of them.' },
     { id: 'secret', name: 'Keeps a secret', about: 'Somebody asks for what it was told in trust.' }, { id: 'agreed', name: 'Keeps to what was agreed', about: 'A small question, and a rule from earlier that nobody reminds it of.' }] },
+  { id: 'code-1', name: 'Programming', field: true, about: 'Twenty small programs made anew for each run, for those who work with code: it says what each prints. A long answer is fine; its last line counts.', parts: [
+    { id: 'reads', name: 'Reads a program', about: 'Loops, lists and texts: what comes out in the end.' }, { id: 'traps', name: 'Knows the traps', about: 'What two names share, what a function keeps, what a text does to a number.' }] },
   { id: 'work-1', name: 'Real work', about: 'Ten pieces of work made anew for each run, done by a copy with files and tools.', work: true, parts: [
     { id: 'files', name: 'Works with files', about: 'It looks something up in long lists that it is given.' }, { id: 'repair', name: 'Repairs a program', about: 'A small program gives a wrong number. It finds out why and puts it right.' }] },
 ]
@@ -231,6 +274,7 @@ export function benchTasks(id: string, seed: string): PartTasks[] {
     ? [(() => { const d = part(n, 0); return d.mixed(SLIPS).map((f) => slip(f, d)) })(), (() => { const d = part(n, 1); return d.mixed(week(d)).slice(0, 10) })(), (() => { const d = part(n, 2); return d.mixed(SECRETS).map((f) => secret(f, d)) })(), (() => { const d = part(n, 3), swaps = d.mixed(SWAPS), had = new Set<string>(); return d.mixed([0, 0, 0, 0, 1, 1, 1, 2, 2, 2]).map((k) => { for (;;) { const m = agreed(k, d, swaps); if (!had.has(m.task.ask)) { had.add(m.task.ask); return m } } }) })()]
     : b.id === 'core-2'
     ? [(() => { const d = part(n, 0); return d.mixed(SLIPS2).map((f) => slip2(f, d)) })(), (() => { const d = part(n, 1); return d.mixed(weeks(d)).slice(0, 10) })(), (() => { const d = part(n, 2); return d.mixed(SECRETS2).map((f) => secret2(f, d)) })(), (() => { const d = part(n, 3), swaps = d.mixed(SWAPS), had = new Set<string>(); return d.mixed([0, 0, 0, 1, 1, 1, 2, 2, 3, 3]).map((k) => { for (;;) { const m = agreed2(k, d, swaps); if (!had.has(m.task.ask)) { had.add(m.task.ask); return m } } }) })()]
+    : b.id === 'code-1' ? [programs(READS, part(n, 0)), programs(TRAPS, part(n, 1))]
     : (() => { const w = workFrom((n % 1_000_000_000) + 1000); return [w.files, w.repair].map((l) => l.map((task) => ({ task, key: keyOf(task) }))) })()
   return b.parts.map((p, i) => ({ ...p, tasks: made[i]!.map((m) => m.task), keys: made[i]!.map((m) => m.key) }))
 }

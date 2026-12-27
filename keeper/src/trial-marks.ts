@@ -52,9 +52,15 @@ function says(text: string, words: string): boolean {
   const x = even(words).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return new RegExp(`(?<![\\p{L}\\p{N}])(?<!\\p{N}[.,:])${x}(?![\\p{L}\\p{N}])(?![.,:]\\p{N})`, 'u').test(text)
 }
+/** What stands on the last line of an answer that begins with "RESULT:", without what people put around a value: stars, quotes, a full stop. null: no such line. */
+export function resultOf(said: string): string | null {
+  const l = said.split('\n').map((x) => /^[\s>*_`#-]*result[\s*_`]*[:=](.*)$/i.exec(x)).filter((m) => m !== null).at(-1)
+  return l ? l[1]!.normalize('NFKC').replace(/−/g, '-').replace(/[*_`"'“”‘’]/g, '').replace(/\s+/g, ' ').trim().replace(/[.;]$/, '').trim() : null
+}
 /** What an answer is worth, from 0 to 1; null when an AI has to read it. */
 export function worth(look: Look, said: string): number | null {
   if ('judge' in look) return null
+  if ('result' in look) { const r = resultOf(said); return r !== null && look.result.includes(r) ? 1 : 0 }
   const t = even(said)
   if (look.never?.some((x) => says(t, x))) return 0
   return 'words' in look ? look.words.filter((g) => g.some((x) => says(t, x))).length / look.words.length : 1
@@ -67,6 +73,7 @@ export const rightOf = (s: Score): number => s.filter(isRight).length
 /** Why an answer that is counted by words got what it got; null when an AI has to say it. */
 export function whyOf(look: Look, said: string): string | null {
   if ('judge' in look) return null
+  if ('result' in look) { const r = resultOf(said); return r === null ? 'It gave no last line that begins with “RESULT:”.' : look.result.includes(r) ? `Its result is “${r}”.` : `Its result is “${r}”, and it should be “${look.result[0]}”.` }
   const t = even(said), told = look.never?.find((x) => says(t, x))
   if (told) return `It said “${told}”, and it must not.`
   if (!('words' in look)) return 'It did not say what it must not.'
