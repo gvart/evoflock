@@ -230,7 +230,7 @@ for (const sold of SOLD) test(`help from an AI, asked in the way of ${sold.provi
   await until(() => w.spend.lab().open === 0)
   const c = (await w.ok({ do: 'costs-get' })).costs!
   assert.ok(c.lab.today > 0 && c.today === c.lab.today && c.lab.left < 5, JSON.stringify(c))
-  assert.deepEqual([c.tests, c.models.map((x) => [x.id, x.today]), c.creatures], [0, [[w.model.id, c.today]], [{ creature: 1, today: 0, plan: true }]])
+  assert.deepEqual([c.tests, c.models.map((x) => [x.id, x.today]), c.creatures], [0, [[w.model.id, c.today]], [{ creature: 1, today: 0, plan: true }, { creature: 3, today: 0, plan: true }]], 'the child has the Claude sign-in that all have')
   assert.ok(c.midnight! > Date.now())
   const d = (await w.ok({ do: 'costs-days', days: 7 })).spentDays!
   assert.deepEqual([d.days.length, d.days.map((x) => x.usd), d.lab, d.creatures, d.tests.usd], [7, [0, 0, 0, 0, 0, 0, c.today], { usd: c.today, days: [0, 0, 0, 0, 0, 0, c.today] }, [], 0])

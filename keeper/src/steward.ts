@@ -240,6 +240,62 @@ export function makeSteward(o: StewardOptions) {
     if (given || id !== CLAUDE) return given === id
     try { return envSecret(m.mind.readEnv()) !== null } catch (err) { console.error(`env file of creature ${n}:`, (err as Error).message); return false }
   })
+
+  // ---- one Claude sign-in for the house. Every creature that thinks with Claude and has none of its own gets it in its env file
+  const claudeFile = o.models ? join(o.models.dir, 'claude.env') : null
+  type Login = NonNullable<ReturnType<typeof envSecret>>
+  const same = (a: Login | null, b: Login | null) => a !== null && b !== null && a.kind === b.kind && a.secret === b.secret
+  const loginIn = (id: number): Login | null => { const m = envFor(id)?.mind; return m ? envSecret(m.readEnv()) : null }
+  const isCopy = (id: number) => readRegistry(o.roots.keeperData).some((c) => c.id === id && c.copy)
+  /** The sign-in of the house. An empty file: the person signed out. No file: from before there was one, and the first sign-in
+   *  that somebody here has becomes it. */
+  function houseLogin(): Login | null {
+    if (!claudeFile || !o.models) return null
+    if (existsSync(claudeFile)) return envSecret(readSecret(claudeFile))
+    if (!existsSync(o.models.dir)) return null
+    for (const id of ids()) {
+      const env = envFor(id)
+      if (!env || inhabited(env) !== true || isCopy(id)) continue
+      const had = loginIn(id)
+      if (had) { writeSecret(claudeFile, envWith('', had.kind, had.secret)); return had }
+    }
+    return null
+  }
+  /** Those who think with Claude and are not signed in get the sign-in of the house, and wake with it. */
+  function shareClaude(): void {
+    const login = houseLogin()
+    if (!login || !o.models) return
+    for (const id of ids()) try {
+      const env = envFor(id)
+      if (!env?.claude || inhabited(env) !== true || isCopy(id) || givenTo(o.models.dir, id) || loginIn(id) || (env.life && readBirth(env.life.keeperData)?.state === 'preparing') || (env.life && isOver({ ...env, ...env.life }))) continue
+      env.claude.take(login)
+      if (existsSync(join(env.dataDir, 'control', 'pause'))) continue
+      // its last wake may have failed for want of it, and it would sleep on
+      void run(id, { do: 'wake-now' }, env).then((r) => { if (!r.ok) console.error(`creature ${id} was signed in and not woken:`, r.error) })
+    } catch (err) { console.error(`the Claude sign-in of creature ${id}:`, (err as Error).message) }
+  }
+  /** A sign-in or a sign-out of one counts for all who use the same. */
+  async function claudeOf(rest: Record<string, unknown>, id: number, env: HelperEnv): Promise<Result> {
+    const file = claudeFile && existsSync(o.models!.dir) ? claudeFile : null, before = file ? houseLogin() : null, mine = file ? loginIn(id) : null
+    const r = await handleClaude(rest, env)
+    if (!file || !r.ok) return r
+    const others = () => ids().filter((n) => n !== id && same(loginIn(n), before))
+    if ((rest.do === 'claude-use' || rest.do === 'claude-code') && r.claude?.state === 'connected') {
+      const now = loginIn(id)
+      if (!now) return r
+      const had = others()
+      writeSecret(file, envWith('', now.kind, now.secret))
+      if (!same(now, before)) for (const n of had) try { envFor(n)?.claude?.take(now) } catch (err) { console.error(`the Claude sign-in of creature ${n}:`, (err as Error).message) }
+      shareClaude()
+    }
+    if (rest.do === 'claude-disconnect' && before && (mine === null || same(mine, before))) {
+      const had = others()
+      // first the file: nobody gets it again
+      writeSecret(file, '')
+      for (const n of had) envFor(n)?.claude?.disconnect()
+    }
+    return r
+  }
   /** Brings a changed model to the creatures that have it. */
   function tellUsers(dir: string, id: string, done: string): void {
     const missed = usedBy(dir, id).filter((n) => { try { deliver(mindFor(n)!.mind); return false } catch (err) { console.error(`model of creature ${n}:`, (err as Error).message); return true } })
@@ -375,13 +431,19 @@ export function makeSteward(o: StewardOptions) {
       }
     } catch (err) { return failed(String(c.do), err) }
   }
+  function sharedView(dir: string): { shared?: true; own?: number[] } {
+    try {
+      const login = houseLogin()
+      return login ? { shared: true, own: usedBy(dir, CLAUDE).filter((n) => { const l = loginIn(n); return l !== null && !same(l, login) }) } : {}
+    } catch (err) { console.error('the Claude sign-in of the house:', (err as Error).message); return {} }
+  }
   /** The models every creature here can be given. A key goes in; what comes out holds none. */
   async function handleModels(dir: string, c: Record<string, unknown>): Promise<Result> {
     try {
       const extra = Object.keys(c).filter((k) => !['do', 'id', 'set', ...(c.do === 'model-prices' ? ['provider', 'modelId', 'key'] : []), ...(c.do === 'model-plan-login' ? ['port'] : c.do === 'model-plan-finish' ? ['address'] : [])].includes(k))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       switch (c.do) {
-        case 'model-list': return { ok: true, ...zone(dir), ...(free ? { free: free.view() } : {}), models: [CLAUDE_ENTRY, ...readModels(dir), ...brokenModels(dir).map((m) => ({ ...m, broken: true as const }))].map((m) => ({ ...m, usedBy: usedBy(dir, m.id), ...(free?.entry === m.id ? { free: true as const } : {}),
+        case 'model-list': return { ok: true, ...zone(dir), ...(free ? { free: free.view() } : {}), models: [CLAUDE_ENTRY, ...readModels(dir), ...brokenModels(dir).map((m) => ({ ...m, broken: true as const }))].map((m) => ({ ...m, usedBy: usedBy(dir, m.id), ...(free?.entry === m.id ? { free: true as const } : {}), ...(m.id === CLAUDE ? sharedView(dir) : {}),
           ...(m.money ? { given: givens(dir).filter(([, g]) => g.model === m.id).map(([creature, { limit, lifeEnds }]) => ({ creature, limit, lifeEnds })) } : {}) })) }
         case 'model-add': {
           const s = isObj(c.set) ? c.set : {}
@@ -643,6 +705,9 @@ export function makeSteward(o: StewardOptions) {
       const at = id = free?.id ?? addCreature(o.roots.keeperData, o.clock(), true).id
       taken.add(at)
       o.host.prepare(at)
+      // one that stays thinks with Claude like the one it is of; in the lab each run says what it thinks with
+      const login = !chance && !of.lab && n.model === undefined ? houseLogin() : null, link = envFor(at)!.mind
+      if (login && link && !envSecret(link.readEnv())) link.writeEnv(envWith(link.readEnv(), login.kind, login.secret))
       const r = await run(at, { ...n, ...(name === undefined && seed.parents[0]!.name ? { name: seed.parents[0]!.name } : {}) }, { ...envFor(at)!, seed, ...unbound(at, chance ? undefined : of.creature, 'like' in of ? of.like : undefined), ...(chance || of.lab ? { lab: true as const } : {}) })
       if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
       whole = undefined // the birth sees to it
@@ -972,6 +1037,15 @@ export function makeSteward(o: StewardOptions) {
   }) : null
 
   /** A Claude login that was made before anybody was there to have it: it waits in the place of creature 1. */
+  function loginForNew() {
+    const early = earlyLogin()
+    try {
+      const house = houseLogin()
+      // one that was made before there was a file for it
+      if (early && !house && claudeFile && !existsSync(claudeFile) && existsSync(o.models!.dir)) writeSecret(claudeFile, envWith('', early.kind, early.secret))
+      return early ?? house
+    } catch (err) { console.error('the Claude sign-in of the house:', (err as Error).message); return early }
+  }
   function earlyLogin() {
     const { mind, life } = o.one
     if (!mind || !life || inhabited(o.one) !== false || readBirth(life.keeperData)?.state === 'preparing') return null
@@ -1038,13 +1112,13 @@ export function makeSteward(o: StewardOptions) {
           created = addCreature(o.roots.keeperData, o.clock()).id
           o.host.prepare(created)
         } catch (err) { return failed('a birth', err) }
-        const early = n.model === undefined ? earlyLogin() : null, mine = envFor(created)!.mind
+        const early = n.model === undefined ? loginForNew() : null, mine = envFor(created)!.mind
         if (early) mine?.writeEnv(envWith(mine.readEnv(), early.kind, early.secret))
         const r = await run(created, n, born(envFor(created)!, created))
         // refused before anything began: it was never born
         if (!r.ok) { if (early) mine?.writeEnv(envWithout(mine.readEnv())); removeCreature(o.roots.keeperData, created); return r }
-        // it is this one's alone from now on
-        if (early && mine) o.one.mind!.writeEnv(envWithout(o.one.mind!.readEnv()))
+        // it waits in the place of creature 1 no more
+        if (early && mine && earlyLogin()) o.one.mind!.writeEnv(envWithout(o.one.mind!.readEnv()))
         return { ...r, creatureId: created, ...(early && mine ? { signedIn: true as const } : {}) }
       }
       if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : run(1, n, born(await asked(n.model, n.limit, envFor(1)!), 1))
@@ -1060,6 +1134,11 @@ export function makeSteward(o: StewardOptions) {
     if (rest?.do === 'creature-model') env = await asked(rest.model, rest.limit, env)
     if (rest?.do === 'creature-model' && env.mind) {
       const { mind } = env, there = env
+      // back to Claude: with the sign-in of the house, where it has none
+      if (rest.model === CLAUDE) try {
+        const login = envSecret(mind.readEnv()) ? null : houseLogin()
+        if (login) { if (o.models && givenTo(o.models.dir, id)) mind.writeEnv(envWith(mind.readEnv(), login.kind, login.secret)); else env.claude?.take(login) }
+      } catch (err) { return failed('creature-model', err) }
       return inTurn(id, async () => handle(rest, { ...there, mind: { ...mind, asleep: await asleep(id, there) } }))
     }
     if (rest?.do === 'wake-now' && o.models) try {
@@ -1086,7 +1165,7 @@ export function makeSteward(o: StewardOptions) {
       } catch (err) { console.error('the tests of a creature could not be read:', (err as Error).message) }
       return signed(r, rest.life === undefined ? needsOf(id, env) : null)
     }
-    return what.startsWith('claude-') ? handleClaude(rest, env) : run(id, rest, env)
+    return what.startsWith('claude-') ? claudeOf(rest, id, env) : run(id, rest, env)
   }
 
   /** Reads the prices of the saved models again: OpenRouter's, which change any day, and with `installed` also those that
@@ -1156,7 +1235,10 @@ export function makeSteward(o: StewardOptions) {
      *  that died meanwhile loses its model. No creature waits for another. */
     /** What was switched off for a creature reaches it, and so does a new engine for one that cannot change its own. */
     keepBounds: async (): Promise<void> => { await o.binder?.keep(envFor, livesNow, asleep, inTurn) },
-    settleMinds: async (start = false): Promise<void> => { await Promise.all(ids().map((id) => settle(id, start))) },
+    settleMinds: async (start = false): Promise<void> => {
+      if (!(moving?.held() ?? false)) try { shareClaude() } catch (err) { console.error('the Claude sign-in of the house:', (err as Error).message) }
+      await Promise.all(ids().map((id) => settle(id, start)))
+    },
     /** At the helper's start: a container creature's birth that was running is over, as creature 1's is. */
     abandonBirths(): void {
       clearCopies(o.roots.keeperData)
