@@ -186,6 +186,7 @@ export function buildPrompt(i: {
   notice: string | null;
   mind?: string; // what it thinks with, when that is new to it
   canvas?: string; // its canvas, when that is new to it
+  work?: string; // that what is big and asked for by its person is a project, where it can start one
   rooms?: boolean; // it has a chat with rooms: told of them and of what is new there
   wakeId: number;
   life: LifeFacts;
@@ -218,6 +219,7 @@ export function buildPrompt(i: {
   if (person) head.push(person);
   const unread = brain.unread();
   if (unread.length > 0) head.push(`Unread messages from your person. Answer them first, with say, before anything else; then do what they ask:\n${unread.map((u) => `- ${u.line}`).join("\n")}`);
+  if (i.work) head.push(i.work);
   const rooms = i.rooms ? roomsSection(brain) : null;
   if (rooms) head.push(rooms);
   const self = brain.self();

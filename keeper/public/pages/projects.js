@@ -47,6 +47,11 @@ function board(cx, p, side) {
   for (const s of steps) lanes.set(lane(s), [...(lanes.get(lane(s)) ?? []), s])
   return html`<div class="lns">${[...lanes].map(([id, l]) => html`<div class="lnr" key=${id} role="group" aria-label=${nameIn(l[0].who)}><span class="lnw">${who(l[0].who, 46)}<span><b class="el">${nameIn(l[0].who)}</b>${p.lead && String(p.lead.id) === id ? html`<small>in charge</small>` : ''}</span></span><div class="lnt2">${l.sort((a, b) => col.get(a.n) - col.get(b.n)).map((s) => { const k = kind(p, s); return html`<button type="button" key=${s.id} class=${`tkt ${k}`} aria-pressed=${String(sel?.id === s.id)} style=${`left:${(col.get(s.n) / n) * 100}%;width:calc(${100 / n}% - 10px)`} onclick=${() => press(s)}><span class="ti">${mark(k)}<b>${s.title}</b></span><span class="ts">${says(p, s)}</span></button>` })}</div></div>`)}</div>`
 }
+/** What one agent does alone: its steps, one below the other, with all there is to say of the chosen one in its place. */
+function stepList(cx, p) {
+  const steps = here(p), sel = selected(cx, p)
+  return html`<ol class="sls">${steps.map((s, i) => { const k = kind(p, s), on = sel?.id === s.id, sub_ = s.state === 'done' ? `Done ${when(s.handedAt ?? s.since)}` : s.state === 'waits' ? (s.minutes ? `Takes about ${long(s.minutes * 60_000)}` : 'Not begun') : says(p, s); return html`<li key=${s.id} class=${`${k}${on ? ' on' : ''}`}><button type="button" class="slb" aria-pressed=${String(on)} onclick=${() => cx.set({ sel: s.id, form: null })}><span class="sln">${k === 'dn' ? html`${icon('check', 15, 3)}<span class="vh">Done: </span>` : i + 1}</span><span><b>${s.title}</b><span class="ts">${sub_}</span></span></button>${on ? stepBox(cx, p, s, true) : ''}</li>` })}</ol>`
+}
 function selected(cx, p) {
   const l = here(p), s = l.find((x) => x.id === cx.state.sel)
   return s ?? (BEFORE.includes(p.state) ? null : l.find((x) => kind(p, x) === 'nd') ?? l.find((x) => x.state === 'working') ?? l.find((x) => x.state === 'ready') ?? l.find((x) => x.state !== 'done') ?? l.at(-1)) ?? null
@@ -74,6 +79,8 @@ const openForm = (cx, form) => { cx.set({ form }); cx.el.querySelector('#st')?.f
 const newStep = (cx, p) => openForm(cx, { id: 0, title: '', about: '', who: p.lead?.id ?? YOU, after: here(p).slice(-1).map((s) => s.n) })
 const adds = (cx, p) => (cx.state.form?.id === 0 ? stepForm(cx, p, null) : html`<button type="button" class="tx" onclick=${() => newStep(cx, p)}>Add a step</button>`)
 
+/** The helpers it started since it woke, while it is at this step. They are nobody to write to, so they are only counted. */
+const helpersOf = (s) => { const c = s.state === 'working' && byId(s.who?.id), n = c?.awake ? c.helpers ?? 0 : 0; return n ? html`<p class="hlp"><span>${icon('people', 16)}${n} temporary ${n === 1 ? 'helper' : 'helpers'}</span>${n === 1 ? 'It does' : 'They do'} a part of the work for ${nameIn(s.who)}, and ${n === 1 ? 'is' : 'are'} gone after it.</p>` : '' }
 function sentence(p, s) {
   const n = nameIn(s.who)
   if (BEFORE.includes(p.state)) return s.about || (s.minutes ? `Takes about ${long(s.minutes * 60_000)}.` : '')
@@ -83,11 +90,11 @@ function sentence(p, s) {
   if (s.state === 'ready') return s.who ? `${n} takes it up when it is awake and free.` : 'It is your turn.'
   return s.state === 'stuck' ? s.said ?? '' : s.state === 'shown' ? 'It waits for your yes.' : s.question?.text ?? ''
 }
-function stepBox(cx, p, s) {
+function stepBox(cx, p, s, inside = false) {
   if (!s) return ''
   if (cx.state.form?.id === s.id) return stepForm(cx, p, s)
   const open = !OVER.includes(p.state) && s.state !== 'done', plan = BEFORE.includes(p.state), said = sentence(p, s), part = s.progress?.files?.length || s.files.length || s.result
-  return html`<section class="jsp" aria-live="polite" aria-label="The step you chose">${who(s.who, 46)}<div class="jsx"><b>${s.title}</b>${said ? html`<p>${said}</p>` : ''}${!plan && s.about ? html`<p class="sm">${s.about}</p>` : ''}${s.said && s.state !== 'stuck' && open && !plan ? html`<p>You wanted: “${s.said}”</p>` : ''}</div>
+  return html`<section class=${`jsp${inside ? ' in' : ''}`} aria-live="polite" aria-label="The step you chose">${inside ? '' : who(s.who, 46)}<div class="jsx">${inside ? '' : html`<b>${s.title}</b>`}${said ? html`<p>${said}</p>` : ''}${!plan && s.about ? html`<p class="sm">${s.about}</p>` : ''}${helpersOf(s)}${s.said && s.state !== 'stuck' && open && !plan ? html`<p>You wanted: “${s.said}”</p>` : ''}</div>
 ${part ? html`<button type="button" class="tx" onclick=${() => look(cx, p, s)}>${s.state === 'done' ? 'See it' : 'See it so far'}</button>` : ''}
 ${open && s.state !== 'shown' ? pick({ value: s.who?.id ?? YOU, label: 'Who does it', options: people(p), onchange: (v) => stepPut(cx, p, s, { who: idOr(v) }) }) : ''}
 ${open && ['waits', 'ready', 'working'].includes(s.state) ? html`<button type="button" class="tx" onclick=${() => openForm(cx, { id: s.id, title: s.title, about: s.about, after: s.after })}>Change it</button>` : ''}
@@ -119,7 +126,7 @@ function gets(cx, p) {
   const l = here(p), any = l.some(something), open = !OVER.includes(p.state)
   return html`<aside class="jgt"><h2 class="lab">${open ? 'What you get' : 'What you got'}</h2>${any ? html`<button type="button" class="bok" onclick=${() => look(cx, p)} aria-label="Look inside"><b>${short(p.name, 60)}</b><span>${p.done} of ${p.of} steps</span></button>` : html`<div class="nob" aria-hidden="true">${icon(BOOK, 54, 1.2)}</div>`}
 <p class="jgw">${p.gives ?? short(p.name, 60)}</p><p class="sm">${ready(p)}</p><div class="tds" role="img" aria-label=${`${p.done} of ${p.of} steps done`}>${l.map((s) => html`<i class=${s.state === 'done' ? 'y' : ''}></i>`)}</div>${any ? html`<button type="button" class="tx" onclick=${() => look(cx, p)}>Look inside${p.fresh ? `, ${p.fresh} new` : ''}</button>` : ''}
-<p class="sm jmy">${p.spent ? `Used ${usd(p.spent)}` : 'Nothing used yet'}${open ? '' : '.'}</p>${open ? html`<div class="jmp"><span class="sm">May use</span>${purse(cx, p)}</div>` : ''}${p.uncounted.length ? html`<p class="sm">What ${and(p.uncounted.map(nameIn))} ${p.uncounted.length > 1 ? 'use' : 'uses'} has no price, so it is not counted.</p>` : ''}</aside>`
+<p class="sm jmy">${p.spent ? `Used ${usd(p.spent)}` : 'Nothing used yet'}${open ? '' : '.'}</p>${open ? html`<div class="jmp"><span class="sm">May use</span>${purse(cx, p)}</div>` : ''}${p.uncounted.length ? html`<p class="sm">What ${and(p.uncounted.map(nameIn))} ${p.uncounted.length > 1 ? 'use' : 'uses'} has no price, so it is not counted.</p>` : ''}${open && p.alone ? html`<p class="sm jon">${nameIn(p.lead)} goes on until this is done, with short rests. It stops in its hours for sleep, and when its energy or its money is used up.</p>` : ''}</aside>`
 }
 
 // ---- what waits for the person
@@ -169,17 +176,17 @@ function result(p) {
   const l = here(p), end = l.filter((s) => s.state === 'done' && something(s) && !l.some((x) => x.after.includes(s.n)))
   return end.length ? html`<div class="ppr"><span class="pk">${who(end[0].who, 76)}</span><h2>${p.gives ?? p.name}</h2><p class="by">Made by ${and([...new Set(l.map((s) => (s.who ? nameIn(s.who) : 'you')))])}</p>${end.map((s) => html`<div key=${s.id}>${end.length > 1 ? html`<b>${s.title}</b>` : ''}${s.result ? html`<div class="jtx" tabindex="0" role="region" aria-label=${s.title}>${s.result}</div>` : ''}${files(s.files)}</div>`)}</div>${end.some((s) => s.result) ? html`<div class="tg jun"><button type="button" class="tx" onclick=${() => copy(end.map((s) => s.result).filter(Boolean).join('\n\n'))}>Copy</button></div>` : ''}` : ''
 }
-const WHAT = { made: 'You made the project', planned: (n) => `${n} made a plan`, 'no plan': 'You asked for another plan', started: 'You started it', paused: 'You paused it', money: 'What it may use was used up', 'goes on': 'It went on', ended: 'You ended it', changed: 'You changed it', added: (n) => `${n} added a step`, dropped: (n) => `${n} left a step out`, gave: (n) => `${n} passed it on`, took: (n) => `${n} took it up`, 'handed in': (n) => `${n} handed it in`, left: (n) => `${n} put it down`, asked: (n) => `${n} asked you`, answered: 'You answered', stuck: (n) => `${n} is stuck`, back: (n) => `${n} sent it back`, did: 'You did your step', yes: 'You said yes', done: 'All is done', 'let go': (n) => `${n} had no step left and is out of the team`, gone: 'Somebody of the team is not there any more' }
+const WHAT = { began: (n) => `${n} made a project of what you asked`, made: 'You made the project', planned: (n) => `${n} made a plan`, 'no plan': 'You asked for another plan', started: 'You started it', paused: 'You paused it', money: 'What it may use was used up', 'goes on': 'It went on', ended: 'You ended it', changed: 'You changed it', added: (n) => `${n} added a step`, dropped: (n) => `${n} left a step out`, gave: (n) => `${n} passed it on`, took: (n) => `${n} took it up`, 'handed in': (n) => `${n} handed it in`, left: (n) => `${n} put it down`, asked: (n) => `${n} asked you`, answered: 'You answered', stuck: (n) => `${n} is stuck`, back: (n) => `${n} sent it back`, did: 'You did your step', yes: 'You said yes', done: 'All is done', 'let go': (n) => `${n} had no step left and is out of the team`, gone: 'Somebody of the team is not there any more' }
 function log(cx, p) {
   const l = cx.data.log
   return html`<div class="jlg"><button type="button" class="tx" aria-expanded=${String(!!cx.state.log)} onclick=${() => { cx.set({ log: !cx.state.log }); if (cx.state.log) void cx.reload() }}>What happened</button>${cx.state.log && l ? html`<ol>${l.map((x) => { const f = WHAT[x.what] ?? x.what, s = p.steps.find((y) => y.n === x.step), n = x.by ? nameIn(x.by) : x.app ? 'The app' : 'You'; return html`<li><small>${when(x.at)}</small><span>${typeof f === 'function' ? f(n) : f}${s ? `: ${s.title}` : ''}${x.words && x.words !== s?.title ? html`<i>“${x.words}”</i>` : ''}</span></li>` })}</ol>` : ''}</div>`
 }
 function running(cx, p, w) {
   const over = OVER.includes(p.state)
-  return html`${w.map((x) => wants(cx, p, x))}<div class="jrn"><div class="jrm">${over ? result(p) : ''}${isPhone() ? html`<h2 class="lnh">Who does what</h2>` : ''}<div class="lnb">${board(cx, p, true)}</div>${stepBox(cx, p, selected(cx, p))}${over ? '' : html`<div class="tg jmr">${adds(cx, p)}</div>`}${log(cx, p)}</div>${gets(cx, p)}</div>`
+  return html`${w.map((x) => wants(cx, p, x))}<div class=${`jrn${p.alone ? ' solo' : ''}`}><div class="jrm">${over ? result(p) : ''}${p.alone ? stepList(cx, p) : html`${isPhone() ? html`<h2 class="lnh">Who does what</h2>` : ''}<div class="lnb">${board(cx, p, true)}</div>${stepBox(cx, p, selected(cx, p))}`}${over ? '' : html`<div class="tg jmr">${adds(cx, p)}</div>`}${log(cx, p)}</div>${gets(cx, p)}</div>`
 }
 function sub(p) {
-  const lead = p.lead ? `${nameIn(p.lead)} is in charge` : 'You are in charge'
+  const lead = p.alone ? `${nameIn(p.lead)} does it` : p.lead ? `${nameIn(p.lead)} is in charge` : 'You are in charge'
   if (p.state === 'planning') return `${lead}. The plan comes first.`
   if (p.state === 'planned') return `${lead}. It has not started.`
   if (p.state === 'done') return `It is done, since ${when(p.endedAt)}.`
@@ -193,7 +200,7 @@ async function end(cx, p) {
 function one(cx, p) {
   const w = cx.data.waiting, act = (word, words) => change(cx, (b) => post(at(p, `/${word}`), b), { words }), broke = p.why === 'money'
   const talks = p.startedAt && !OVER.includes(p.state)
-  return html`<div class="mainx jbp" key=${`p${p.id}`}><header class="hdx"><div><a class="tx" href=${cx.href('work')}>${icon('back', 18)}Work</a><h1>${p.name}</h1><p class="ss">${sub(p)}</p></div><div class="tg">${talks ? html`<a class="btn" href=${cx.href('talk', { sub: p.room })}>Their room</a>` : ''}${p.state === 'running' ? html`<button type="button" class="btn" onclick=${() => act('pause', 'It is on pause.')}>Pause</button>` : p.state === 'paused' && !broke ? html`<button type="button" class="btn pri" onclick=${() => act('go', 'It goes on.')}>Go on</button>` : ''}${OVER.includes(p.state) ? '' : html`<button type="button" class="btn" onclick=${() => end(cx, p)}>End it</button>`}</div></header>
+  return html`<div class="mainx jbp" key=${`p${p.id}`}><header class="hdx"><div><a class="tx" href=${cx.href('work')}>${icon('back', 18)}Work</a><h1>${p.name}</h1><p class="ss">${sub(p)}</p></div><div class="tg">${talks && p.alone ? (byId(p.lead.id)?.alive ? html`<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: p.lead.id, about: short(p.name, 60) })}>Talk about it</button>` : '') : talks ? html`<a class="btn" href=${cx.href('talk', { sub: p.room })}>Their room</a>` : ''}${p.state === 'running' ? html`<button type="button" class="btn" onclick=${() => act('pause', 'It is on pause.')}>Pause</button>` : p.state === 'paused' && !broke ? html`<button type="button" class="btn pri" onclick=${() => act('go', 'It goes on.')}>Go on</button>` : ''}${OVER.includes(p.state) ? '' : html`<button type="button" class="btn" onclick=${() => end(cx, p)}>End it</button>`}</div></header>
 ${p.about && short(p.about, 60) !== p.name ? html`<p class="jab">You asked: “${p.about}”</p>` : ''}${OVER.includes(p.state) ? files(p.files) : filesOf(p.files, (l) => change(cx, (b) => patch(at(p), b), { body: { files: l.map((f) => f.id) } }))}${p.state === 'planning' ? html`${w.map((x) => wants(cx, p, x))}${planning(cx, p)}` : p.state === 'planned' ? planned(cx, p, w) : running(cx, p, w)}</div>`
 }
 

@@ -15,6 +15,7 @@ type Needs = {
   json(res: ServerResponse, status: number, v: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
   log(payload: Record<string, unknown>): void
+  /** closes the questions that need no answer any more */ settle(): Promise<void>
   house: Pick<House, 'people' | 'chat' | 'boards' | 'whiteboards'>
 }
 type Thing = { thing: string; name: string }
@@ -22,7 +23,7 @@ type Thing = { thing: string; name: string }
 type Row = Thing & { acts: ({ act: string } & Decision & { yes?: true })[] }
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 
-export function accessPages({ ask, json, readBody, log, house }: Needs) {
+export function accessPages({ ask, json, readBody, log, house, settle }: Needs) {
   const named = (id: number) => ({ id, name: house.people.name(id) })
   const failed = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
   const boards = (): { id: number; name: string; on: number[] }[] => house.boards((b) => b.boards().map((x) => ({ id: x.id, name: x.name, on: b.membersOf(x.id) }))) ?? []
@@ -114,7 +115,10 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
     const c = commandOf(b)!, r = await ask(c)
     if (c.do !== 'access-check') log({ do: c.do, ok: r.ok, ...('id' in c ? { id: c.id } : r.access?.id ? { id: r.access.id } : {}), ...(c.do === 'access-give' ? { give: c.give === true, to: c.to } : {}), ...(c.do === 'access-grid-set' ? { to: c.to, col: c.col } : {}), ...(r.error ? { error: r.error } : {}) })
     if (r.ok && c.do === 'access-grid-set' && c.col === 'agents') await tellChange(c.to)
+    if (r.ok && c.do !== 'access-check' && c.do !== 'access-right-drop') await settle()
     const gone = r.access?.grant
+    // also one that was gone already: the line about it in the conversation still had its button
+    if (grant && (r.ok || r.status === 404)) try { house.chat()?.grantGone(grant) } catch (err) { console.error('web: a permission that was taken back', err) }
     if (r.ok && gone) try { house.chat()?.tellAnswer(gone.creature, `Your person took back that you may ${grantText(gone, house.people.name)}. Stop doing it.`, false) } catch (err) { console.error('web: telling what was taken back', err) }
     if (!r.ok) failed(res, r)
     else json(res, 200, { ok: true, ...(r.access?.id ? { id: r.access.id } : {}), ...(r.access?.decision ? { decision: r.access.decision } : {}) })

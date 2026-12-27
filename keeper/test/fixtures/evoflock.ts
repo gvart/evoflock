@@ -1,5 +1,5 @@
 // A stand-in for evoflock.com, as far as the app asks it: codes, keys, one agent, uploads. Its own tests are in its repository.
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
@@ -9,8 +9,8 @@ export const FILE = { format: 'evoflock-genome', v: 1, name: 'Marlow', about: 'R
 type Upload = { genome: any; agent: string | null; story?: any; notes?: string }
 
 export async function evoflock() {
-  const file = JSON.stringify(FILE), oslo = JSON.stringify({ ...FILE, name: OSLO.name, needs: OSLO.needs, genes: { ...FILE.genes, beliefs: OSLO.beliefs } }), uploads: Upload[] = [], names: string[] = [], keys = new Map<string, string>(), codes = new Map<string, { code: string; answer: 'yes' | 'no' | null }>()
-  const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }], marlow: 2, asked: [] as string[], /** the ones by Evoflock itself: none, unless a test says so */ official: [] as string[] }
+  const file = JSON.stringify(FILE), oslo = JSON.stringify({ ...FILE, name: OSLO.name, needs: OSLO.needs, genes: { ...FILE.genes, beliefs: OSLO.beliefs } }), uploads: Upload[] = [], names: string[] = [], keys = new Map<string, string>(), houses: string[] = [], codes = new Map<string, { code: string; answer: 'yes' | 'no' | null }>()
+  const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }], marlow: 2, asked: [] as string[], /** the ones by Evoflock itself: none, unless a test says so */ official: [] as string[], /** the house was removed on the site */ removed: false, /** a site from before it knew houses */ old: false }
   let n = 0
   const s = createServer(async (req, res) => {
     const chunks: Buffer[] = []
@@ -46,12 +46,17 @@ export async function evoflock() {
     if (!keys.has(key)) return json(401, { error: 'This app is not signed in any more.' })
     if (at === 'GET /api/me') return json(200, { username: 'vera-v', agents: how.shared })
     if (at === 'DELETE /api/apps/token') { keys.delete(key); return json(200, { ok: true }) }
+    if (at === 'POST /api/house' && !how.old) {
+      if (how.removed) return json(403, { error: 'This computer was removed from your account. Add it again in your settings on the site.' })
+      if (!verify(null, Buffer.from('evoflock-house\nvera-v'), createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: String(body.key) }, format: 'jwk' }), Buffer.from(String(body.sig), 'base64url'))) return json(400, { error: 'This is not the key of the house that asks.' })
+      houses.push(body.key); return json(200, { ok: true })
+    }
     if (at === 'POST /api/uploads') { uploads.push({ ...(body.genome ? body : { genome: body }), agent: u.searchParams.get('agent') }); return json(200, { review: `${base}/new/draft${uploads.length}` }) }
     json(404, { error: 'not found' })
   })
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${(s.address() as AddressInfo).port}`
-  return { base, uploads, names, keys, how,
+  return { base, uploads, names, keys, houses, how,
     answer(code: string, answer: 'yes' | 'no') { const c = [...codes.values()].find((x) => x.code === code); if (!c) throw new Error('no such code'); c.answer = answer },
     close: async () => { s.closeAllConnections(); await new Promise((r) => s.close(r)) } }
 }

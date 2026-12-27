@@ -14,7 +14,7 @@ import { describeBody } from "./hardware.ts";
 import type { FaceState } from "./face/server.ts";
 import { FIVE_HOURS, energyLevel, fiveDelta, mayWake, parseUsage, restInterval, weekDelta } from "./energy.ts";
 import { activeWindow, kindAt, restCap, restMinutes } from "./schedule.ts";
-import { ON_CALL, ON_CALL_JOB, ON_CALL_PROJECT, kindLine, takeTask, taskLine, workNow } from "./day.ts";
+import { goesOnIn, hiddenWork, IDLE_KEY, ON_CALL, ON_CALL_JOB, ON_CALL_PROJECT, kindLine, takeTask, taskLine, workNow } from "./day.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { birthText } from "./birth.ts";
 import { WAKE_INBOX_FILE, deliver } from "./nudge.ts";
@@ -38,7 +38,8 @@ import type { ChatClient, Extra } from "./chat.ts";
 import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
 import { OWN_MODEL_KEY, ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
 import { AT_JOB_KEY, jobLines, JOBS_KEY, keepJobs, type JobClient } from "./jobs.ts";
-import { AT_WORK_KEY, keepProjects, projectLines, PROJECTS_KEY, type ProjectClient } from "./projects.ts";
+import { WHO_IS_AN_AGENT } from "./drafts.ts";
+import { AT_WORK_KEY, BIG, BIG_WORK, keepProjects, MOVED_KEY, projectLines, PROJECTS_KEY, type ProjectClient } from "./projects.ts";
 import { PLACE_KEY, type Place, type PlaceClient } from "./place.ts";
 import { boardBirth, boardChange, hasBoard, OWN_BOARDS_KEY, type BoardClient, type BoardNews } from "./board.ts";
 import { decay } from "./forget.ts";
@@ -623,7 +624,7 @@ export class Life {
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       const rooms = this.rooms !== null && !livesAlone(c.dataDir);
       unreadIds = [...brain.unread().map((m) => m.id), ...(rooms ? pending(brain.db).map((h) => -h.id) : [])];
-      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, rooms, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lock, bounds: without, fresh, lifespan: lifeText.trim() || undefined });
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, rooms, ...(rooms && this.d.projects && !this.place && !brief ? { work: [BIG_WORK, hiddenWork(brain, BIG), WHO_IS_AN_AGENT].filter(Boolean).join(" ") } : {}), wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lock, bounds: without, fresh, lifespan: lifeText.trim() || undefined });
       this.outMs = null;
     }
     journal.write("prompt", w.id, { system, prompt });
@@ -1029,6 +1030,13 @@ export class Life {
       const w0 = brain.wakeById(r.id)!;
       const cap = restCap(c.schedule, now, c.timeZone);
       if (w0.nextWakeAt !== null && w0.nextWakeAt > cap) brain.rest(r.id, { note: w0.note ?? MINIMAL_NOTE, nextWakeAt: cap, deepNext: w0.deepNext });
+    }
+    // at work for its person it goes on soon, unless it was sent to rest
+    if (this.atWork()) {
+      brain.setState(IDLE_KEY, brain.state(MOVED_KEY) === String(r.id) ? "0" : String((Number(brain.state(IDLE_KEY)) || 0) + 1));
+      const soon = r.ending === "asked" || status === "limit" || status === "error" ? null : goesOnIn(brain, kindAt(c.schedule, now, c.timeZone));
+      const w0 = brain.wakeById(r.id)!;
+      if (soon !== null && w0.nextWakeAt !== null && w0.nextWakeAt > now + soon) brain.rest(r.id, { note: w0.note ?? MINIMAL_NOTE, nextWakeAt: now + soon, deepNext: w0.deepNext });
     }
     // no wake is set for after the end of its life: the wake at its end is its last
     const life = readLife(c.dataDir);

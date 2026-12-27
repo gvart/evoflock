@@ -2,7 +2,7 @@ import { ONLY_TODAY, type AccessAsk, type Grant, type Right } from './access.ts'
 import type { RoleTool } from './roles.ts'
 
 /** What a permission is, in words: for the person on the card with its buttons, and for whoever asked for it. */
-export type Permit = { /** what it wants to do, after "wants to" */ title: string; /** what a yes lets it do */ can: string[]; /** and what it does not */ not: string; /** a yes can also hold until it is taken back */ always: boolean }
+export type Permit = { /** what it wants to do, after "wants to" */ title: string; /** what a yes lets it do */ can: string[]; /** and what it does not */ not: string; /** a yes can also hold until it is taken back */ always: boolean; /** a yes that is not for always is for this one thing, not for a day */ once?: true }
 
 type NameOf = (id: number) => string | null
 type Words = { do(who: string, n: number, more: boolean): string; can?: string; not: string }
@@ -56,7 +56,7 @@ export function permitOf(a: AccessAsk, nameOf: NameOf): Permit {
   const r = a.right!, always = !ONLY_TODAY.includes(a.act), title = wantsTo(a, nameOf)
   if (r.project) {
     const { team, most, about } = r.project, others = team.filter((id) => id !== a.creature)
-    return { title, always, can: [...(about ? [about] : []), `${others.length ? `Team: ${list(others.map((id) => nameIn(nameOf, id)))}. ` : ''}It leads and makes the plan.`, `At most $${most}. You can change that when you see the plan.`], not: 'Nothing begins before you say yes to the plan.' }
+    return { title, always, once: true, can: [...(about ? [about] : []), `${others.length ? `Team: ${list(others.map((id) => nameIn(nameOf, id)))}. ` : ''}It leads and makes the plan.`, `At most $${most}. You can change that when you see the plan.`], not: 'Nothing begins before you say yes to the plan.' }
   }
   if (a.act === 'self:model') return { title, always, can: ['From its next wake on. It gets no more money a day than you gave it.'], not: 'It can’t choose for others with this.' }
   const tool = a.act.slice('agent:'.length), t = isTool(tool) ? TOOLS[tool] : null

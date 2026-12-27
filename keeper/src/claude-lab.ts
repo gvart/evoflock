@@ -49,8 +49,8 @@ const windowOf = (v: unknown): Window | null => (isObj(v) && typeof v.utilizatio
   ? { used: Math.min(1, Math.max(0, v.utilization)), resets: v.resetsAt * 1000 } : null)
 
 /** What Claude Code printed as stream-json: its last word, and how much of the plan is used. */
-export function readSaid(out: string, now: number): { text: string | null; seen: Seen | null; error: { status: number | null; text: string } | null } {
-  let text: string | null = null, seen: Seen | null = null, error: { status: number | null; text: string } | null = null
+export function readSaid(out: string, now: number): { text: string | null; seen: Seen | null; error: { status: number | null; text: string } | null; /** the model that answered, by its full name */ model: string | null } {
+  let text: string | null = null, seen: Seen | null = null, error: { status: number | null; text: string } | null = null, model: string | null = null
   for (const l of out.split('\n')) {
     let v: unknown
     try { v = JSON.parse(l) } catch { continue }
@@ -59,13 +59,16 @@ export function readSaid(out: string, now: number): { text: string | null; seen:
       const w = v.rate_limit_info.unifiedWindows, five = windowOf(w.five_hour), week = windowOf(w.seven_day)
       if (five && week) seen = { at: now, five, week }
     }
+    // the answer itself names the version; the first line names what was asked for, which is second best
+    const named: unknown = v.type === 'assistant' && isObj(v.message) ? v.message.model : v.type === 'system' && model === null ? v.model : null
+    if (typeof named === 'string' && /^[\w.:\/@+-]{1,80}$/.test(named) && named !== '<synthetic>') model = named
     if (v.type === 'result') {
       const said = typeof v.result === 'string' ? v.result : ''
       if (v.is_error === true || v.subtype !== 'success') error = { status: typeof v.api_error_status === 'number' ? v.api_error_status : null, text: said || String(v.subtype) }
       else text = said
     }
   }
-  return { text, seen, error }
+  return { text, seen, error, model }
 }
 
 export function makeClaudeLab(o: { /** where the count is kept */ file: string; clock(): number; /** the sign-in of the house */ login(): Login | null; run: RunClaude; /** how a time is said */ zone(): string }) {
@@ -119,15 +122,17 @@ export function makeClaudeLab(o: { /** where the count is kept */ file: string; 
     // whoever waited was given the place of the one who left
     try { signal.throwIfAborted(); return await fn() } finally { const next = waiting.shift(); if (next) next(); else running-- }
   }
+  /** the full name that each of them answered with last; gone with a restart, which costs nothing */
+  const exact = new Map<string, string>()
   const ask = (m: ModelEntry, q: { system: string; prompt: string }, signal: AbortSignal): Promise<string> => inLine(signal, async () => {
     // what was asked before this one may have used up the lab's part
     mayAsk()
     count(1)
     const out = await o.run({ model: m.modelId, system: q.system, prompt: q.prompt, login: o.login()!, signal })
     signal.throwIfAborted()
-    const { text, seen, error } = readSaid(out, o.clock())
+    const { text, seen, error, model } = readSaid(out, o.clock())
     if (seen) change(() => ({ seen, shut: null }))
-    if (text !== null) return text
+    if (text !== null) { if (model) exact.set(m.modelId, model); return text }
     const said = error?.text ?? ''
     if (error?.status === 429 || /usage limit|hit your .*limit|limit reached/i.test(said)) {
       const over = seen ? (['five', 'week'] as const).filter((w) => seen[w].used >= 1).map((w) => seen[w].resets) : [], until = over.length ? Math.max(...over) : o.clock() + HOUR
@@ -141,6 +146,8 @@ export function makeClaudeLab(o: { /** where the count is kept */ file: string; 
 
   return {
     ask, lacks,
+    /** The full name of the model that answered last for this one; null before its first answer. */
+    exactOf: (m: ModelEntry): string | null => exact.get(m.modelId) ?? null,
     /** What some work means for the plan. */
     use(questions: number): PlanUse {
       const s = seenNow(read()), until = shutUntil()

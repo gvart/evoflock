@@ -35,7 +35,11 @@ export type Tested = { id: string; name: string; points: number; give: number; a
 /** What came of a benchmark of the app, with all that it takes to weigh the number and to take it again: the seed its tasks were
  *  made from, how often they were taken, what it thought with, and how that model did alone. `right`: tasks right every time;
  *  `sometimes`: right at one time and wrong at another; `steady`: of 100 tasks, so many came out the same each time. */
-export type Benched = { id: string; name: string; seed: string; times: number; right: number; sometimes: number; of: number; points: number; give: number; steady: number | null; /** the points of the model alone on the same tasks; null: not taken */ bare: number | null; /** against the model alone */ word: 'better' | 'worse' | 'about the same' | null; model: string; /** the genes and the model that took it: gradeMark in steady.ts */ mark?: string; at: number }
+export type Benched = { id: string; name: string; seed: string; times: number; right: number; sometimes: number; of: number; points: number; give: number; steady: number | null; /** the points of the model alone on the same tasks; null: not taken */ bare: number | null; /** against the model alone */ word: 'better' | 'worse' | 'about the same' | null; model: string; /** the genes and the model that took it: gradeMark in steady.ts */ mark?: string; at: number
+  /** 2: the grade is what it adds to its model alone, with a range. Without it the grade is of the old method, which gave points that depend mostly on the model */ method?: 2
+  /** the model that answered, by the id its provider gave: by it grades are grouped, and never compared across */ on?: { id: string; provider: string }
+  /** points that it adds to that model alone on the same tasks, and from where to where that may lie. All three or none: none when the model did not take it alone */ adds?: number; low?: number; high?: number
+  /** how the model was asked: with a key, with a plan (which adds a few lines of its own), or on this computer */ via?: 'key' | 'plan' | 'local'; /** the version of the app that ran it */ app?: string }
 
 export type Item = { text: string; strength: number; valence: number; kind?: 'goal' | 'question' | 'episode' | 'project' | 'self'; reason?: string; /** in this house only: the marks of what a mix made it from */ of?: string[] }
 export const FORMAT = 'evoflock-genome'
@@ -61,7 +65,7 @@ export type Card = Said & { tests?: Tested[]; benchmarks?: Benched[]; name: stri
 export const MAX_GENOME = 1024 * 1024 // bytes
 export const MAX_LIST = 1000, MAX_SELF = 4000, MAX_VOICE = 4
 export const MAX_TESTED = 20
-export const MAX_BENCHED = 10
+export const MAX_BENCHED = 20
 const MAX_TEXT = 2000, MAX_VOICE_LINE = 120, MAX_NAME = 80
 export const LISTS = ['likes', 'beliefs', 'skills', 'dreams', 'memories'] as const
 
@@ -265,6 +269,13 @@ export function parseGenome(v: unknown): Genome {
       return { id: t.id, name: line(t.name, MAX_NAME), points: t.points, give: t.give, at: t.at }
     })
   }
+  /** What the newer method says besides. What is there must be right; a file of an older app has none of it. */
+  const fair = (b: Record<string, unknown>): Partial<Benched> => {
+    const pts = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= -100 && (x as number) <= 100, some = [b.adds, b.low, b.high].filter((x) => x !== undefined).length
+    if (!(b.method === undefined || b.method === 2) || !(some === 0 || (pts(b.adds) && pts(b.low) && pts(b.high) && b.low <= b.adds && b.adds <= b.high))
+      || !(b.on === undefined || (isObj(b.on) && line(b.on.id, MAX_NAME) && line(b.on.provider, MAX_NAME))) || !(b.via === undefined || b.via === 'key' || b.via === 'plan' || b.via === 'local') || !(b.app === undefined || (typeof b.app === 'string' && /^[0-9A-Za-z.+-]{1,20}$/.test(b.app)))) throw no('its benchmarks')
+    return { ...(b.method === 2 ? { method: 2 as const } : {}), ...(isObj(b.on) ? { on: { id: line(b.on.id, MAX_NAME), provider: line(b.on.provider, MAX_NAME) } } : {}), ...(some ? { adds: b.adds as number, low: b.low as number, high: b.high as number } : {}), ...(b.via ? { via: b.via as Benched['via'] } : {}), ...(typeof b.app === 'string' ? { app: b.app } : {}) }
+  }
   let benchmarks: Benched[] | undefined
   if (v.benchmarks !== undefined) {
     if (!Array.isArray(v.benchmarks) || v.benchmarks.length > MAX_BENCHED) throw no('its benchmarks')
@@ -272,7 +283,7 @@ export function parseGenome(v: unknown): Genome {
       const whole = (x: unknown, lo: number, hi: number): x is number => Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi, WORDS = ['better', 'worse', 'about the same', null]
       if (!isObj(b) || typeof b.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(b.id) || !line(b.name, MAX_NAME) || typeof b.seed !== 'string' || !/^[0-9a-f]{8}$/.test(b.seed) || !whole(b.times, 1, 5) || !whole(b.of, 1, 1000) || !whole(b.right, 0, b.of) || !whole(b.sometimes, 0, b.of - b.right)
         || !whole(b.points, 0, 100) || !whole(b.give, 0, 100) || !(b.steady === null || whole(b.steady, 0, 100)) || !(b.bare === null || whole(b.bare, 0, 100)) || !WORDS.includes(b.word as string | null) || !line(b.model, MAX_NAME) || !whole(b.at, 0, 8.64e15)) throw no('its benchmarks')
-      return { id: b.id, name: line(b.name, MAX_NAME), seed: b.seed, times: b.times, right: b.right, sometimes: b.sometimes, of: b.of, points: b.points, give: b.give, steady: b.steady, bare: b.bare, word: b.word as Benched['word'], model: line(b.model, MAX_NAME), ...(typeof b.mark === 'string' && /^[0-9a-f]{4}-[0-9a-f]{4}$/.test(b.mark) ? { mark: b.mark } : {}), at: b.at }
+      return { id: b.id, name: line(b.name, MAX_NAME), seed: b.seed, times: b.times, right: b.right, sometimes: b.sometimes, of: b.of, points: b.points, give: b.give, steady: b.steady, bare: b.bare, word: b.word as Benched['word'], model: line(b.model, MAX_NAME), ...(typeof b.mark === 'string' && /^[0-9a-f]{4}-[0-9a-f]{4}$/.test(b.mark) ? { mark: b.mark } : {}), at: b.at, ...fair(b) }
     })
   }
   let said: Said

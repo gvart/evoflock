@@ -5,9 +5,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { askCounted } from './ai-help.ts'
 import { resolveOwner } from './creature-fs.ts'
 import { getGenes } from './genes-read.ts'
-import { against, grade, type Grade } from './bench-marks.ts'
+import { addsTo, against, between, grade, type Adds, type Grade } from './bench-marks.ts'
 import { BENCHES, benchTasks, SEED, type Bench } from './bench-tasks.ts'
-import { clean, hadOf, markOf, parseGenome, type Benched, type Genome, type Item, type Tested } from './genes.ts'
+import { clean, hadOf, markOf, MAX_BENCHED, parseGenome, type Benched, type Genome, type Item, type Tested } from './genes.ts'
 import { addGenome, listGenomes, type Parent } from './genomes.ts'
 import { refused, type HelperEnv, type Result } from './helper.ts'
 import { estimate, moneyOf, type Estimate, type LabMoney, type Work } from './lab.ts'
@@ -29,6 +29,7 @@ import { isWork, TESTS, type Task, type Test } from './trial-tasks.ts'
 import { readIndex } from './version-list.ts'
 import { mixInto } from './versions.ts'
 import { gradeMark } from './steady.ts'
+import { versionHere } from './house-parts.ts'
 import { makeBench, NoMoney, type BenchHost } from './work-bench.ts'
 
 /** Tests that compare creatures, training, a check-up, and breeding towards a goal. Whoever takes a test is not woken for
@@ -37,6 +38,8 @@ import { makeBench, NoMoney, type BenchHost } from './work-bench.ts'
  *  for that there are tests of real work, where a copy lives for each task (work-bench.ts).
  *  Each piece of work goes on by itself and is kept in trials.db with all it found; the relay holds every call to the lab's day. */
 
+/** the version of the app, said with each benchmark: an answer can depend on how the app asks */
+const APP = ((v) => (v && /^[0-9A-Za-z.+-]{1,20}$/.test(v) ? v : null))(versionHere())
 type Genes = Genome['genes']
 export type Whom = { creature: number; version?: string; life?: number } | { genome: string } | { trial: string; child: number }
 type State = 'planned' | 'running' | 'done' | 'stopped' | 'failed'
@@ -65,7 +68,8 @@ export type Run = Base & (
   | { kind: 'check'; who: Taker[]; found: Finding[] | null; tests: Named[]; chosen: string[]; decided: Record<string, string>; before: Record<string, Cell>; after: Record<string, Cell>; change: Change | null; kept?: string; /** its person does not want it, since */ thrown?: number }
   | { kind: 'breed'; goal: string; want: number; tests: Named[]; children: number; left: number; helper: string | null; who: Taker[]; kids: Kid[]; /** who reached the goal, also with tasks nobody was chosen by */ won: number | null }
   /** A benchmark: tasks made from `seed`, taken `times` times by each, and by the model alone (`bare`), which shows what a creature adds to what it thinks with. Cells are [part][time]. */
-  | { kind: 'bench'; bench: Named; seed: string; times: number; parts: Named[]; /** the model, as a file of genes names it */ with: string; who: Taker[]; bare: (Cell | null)[][] | null; cells: (Cell | null)[][][] }
+  | { kind: 'bench'; bench: Named; seed: string; times: number; parts: Named[]; /** the model, as a file of genes names it */ with: string; who: Taker[]; bare: (Cell | null)[][] | null; cells: (Cell | null)[][][]
+    /** 2: its grade is what each adds to the model alone, with a range. Runs of before have none, and are of the old method */ method?: 2; /** the model that answered, as its provider names it; until the first answer, as it was chosen */ on?: { id: string; provider: string }; via?: 'key' | 'plan' | 'local'; /** the version of the app */ app?: string }
   | { kind: 'write'; wish: string; test: string | null }
   | { kind: 'plan'; goal: string; plan: { a: Whom; b: Whom; names: [string, string]; why: string; tests: string[]; wishes: string[] } | null })
 /** A task as a page shows it. right: null while it is not marked. */
@@ -82,7 +86,8 @@ export type Training = Omit<Of<'train'>, 'asked' | 'jobs' | 'rounds' | 'tries' |
 type Of<K extends Run['kind']> = Extract<Run, { kind: K }>
 /** What the cells of a benchmark come to. `all`: all parts together, by the times that are whole; null while there is none. */
 type Graded = { parts: (Grade | null)[]; all: Grade | null }
-export type Benchmark = Of<'bench'> & { /** what was asked, part by part: made again from the seed */ asks: string[][]; grades: { bare: Graded | null; who: (Graded & { /** against the model alone, task by task */ change: Change | null })[] } }
+export type Benchmark = Of<'bench'> & { /** what was asked, part by part: made again from the seed */ asks: string[][]; grades: { bare: Graded | null; who: (Graded & { /** against the model alone, task by task */ change: Change | null; /** what it adds to the model alone: the grade that can be said of it. null: the model did not take it alone, or nothing is whole yet */ adds: Adds | null })[]
+  /** each two of them against each other, `b` against `a`, on the same tasks with the same model: only such two can be compared. Left out with more than six */ between: { a: number; b: number; change: Change }[] } }
 /** How many of a test's tasks somebody had right, and when. */
 export type Mark = { right: number; of: number; at: number }
 /** How good somebody is at each thing it was tested in, and how good it was a week ago, or first if nobody tested it then. */
@@ -335,8 +340,8 @@ export function makeTrials(file: string, o: TrialHost) {
       const took = await setAside(j, hold)
       const began = performance.now()
       const signal = AbortSignal.any([j.stop.signal, AbortSignal.timeout(CALL_MS)])
-      const call = (onPlan(m) ? o.models!.claude!.ask(m, q, signal).then((text) => ({ text, cost: 0 })) : askCounted(m, { ...q, atMost }, { relayUrl: `http://127.0.0.1:${o.models!.relayPort}/v1`, token: token(j, m), signal }))
-        .then((a) => { took(a.cost ?? hold); const p = (r.pace ??= {})[sort(m, atMost)] ??= [0, 0]; p[0]++; p[1] = Math.round(p[1] + performance.now() - began); return a.text }, (err) => { took(err instanceof Refused ? 0 : hold); throw err })
+      const call = (onPlan(m) ? o.models!.claude!.ask(m, q, signal).then((text): Awaited<ReturnType<typeof askCounted>> => ({ text, cost: 0, model: o.models!.claude!.exactOf(m) ?? undefined })) : askCounted(m, { ...q, atMost }, { relayUrl: `http://127.0.0.1:${o.models!.relayPort}/v1`, token: token(j, m), signal }))
+        .then((a) => { took(a.cost ?? hold); if (r.kind === 'bench' && a.model && m.id === r.model) r.on = { id: a.model, provider: m.provider }; const p = (r.pace ??= {})[sort(m, atMost)] ??= [0, 0]; p[0]++; p[1] = Math.round(p[1] + performance.now() - began); return a.text }, (err) => { took(err instanceof Refused ? 0 : hold); throw err })
       const settled: Promise<unknown> = call.then(() => {}, () => {}).finally(() => j.open.delete(settled))
       j.open.add(settled)
       try { return (await call).trim() } catch (err) {
@@ -490,14 +495,18 @@ export function makeTrials(file: string, o: TrialHost) {
       return { g: { parts: marks.map(grade), all: grade(runs) }, runs }
     }
     const bare = r.bare ? of(r.bare) : null
-    return { bare: bare?.g ?? null, who: r.cells.map((l) => { const x = of(l); return { ...x.g, change: bare ? against(bare.runs, x.runs) : null } }) }
+    const who = r.cells.map(of)
+    return { bare: bare?.g ?? null, who: who.map((x) => ({ ...x.g, change: bare ? against(bare.runs, x.runs) : null, adds: bare ? addsTo(bare.runs, x.runs) : null })),
+      between: who.length > 6 ? [] : who.flatMap((x, a) => who.slice(a + 1).flatMap((y, k) => { const change = between(x.runs, y.runs); return change ? [{ a, b: a + 1 + k, change }] : [] })) }
   }
-  /** The newest benchmarks that somebody took to the end, one of each: for the file of their genes. */
+  /** The newest benchmarks that somebody took to the end, one of each benchmark and model: for the file of their genes. A grade
+   *  with another model does not take the place of one, as the two say different things. */
   function benchedFor(key: string): Benched[] {
     const found = new Map<string, Benched>()
-    for (const r of all()) if (r.kind === 'bench' && r.state === 'done' && !found.has(r.bench.id)) {
-      const i = r.who.findIndex((x) => x.key === key), g = i < 0 ? null : graded(r), a = g?.who[i]!.all
-      if (g && a) found.set(r.bench.id, { id: r.bench.id, name: r.bench.name, seed: r.seed, times: a.times, right: a.right, sometimes: a.sometimes, of: a.of, points: a.points, give: a.give, steady: a.steady, bare: g.bare?.all?.points ?? null, word: g.who[i]!.change?.word ?? null, model: r.with, ...(r.who[i]!.mark ? { mark: r.who[i]!.mark } : {}), at: r.at })
+    for (const r of all()) if (r.kind === 'bench' && r.state === 'done' && found.size < MAX_BENCHED && !found.has(`${r.bench.id} ${r.on?.id ?? r.with}`)) {
+      const i = r.who.findIndex((x) => x.key === key), g = i < 0 ? null : graded(r), a = g?.who[i]!.all, plus = g?.who[i]!.adds
+      if (g && a) found.set(`${r.bench.id} ${r.on?.id ?? r.with}`, { id: r.bench.id, name: r.bench.name, seed: r.seed, times: a.times, right: a.right, sometimes: a.sometimes, of: a.of, points: a.points, give: a.give, steady: a.steady, bare: g.bare?.all?.points ?? null, word: (r.method === 2 ? plus?.word : g.who[i]!.change?.word) ?? null, model: r.with, ...(r.who[i]!.mark ? { mark: r.who[i]!.mark } : {}), at: r.at,
+        ...(r.method === 2 ? { method: 2 as const, ...(r.on ? { on: r.on } : {}), ...(plus ? { adds: plus.adds, low: plus.low, high: plus.high } : {}), ...(r.via ? { via: r.via } : {}), ...(r.app ? { app: r.app } : {}) } : {}) })
     }
     return [...found.values()]
   }
@@ -721,7 +730,7 @@ export function makeTrials(file: string, o: TrialHost) {
         for (const v of c.who) who.push(await whom(v))
         if (new Set(who.map((w) => w.key)).size < who.length) throw new Refused(400, 'who names the same one twice')
         const row = () => tests.map(() => Array.from({ length: times }, () => null))
-        return answer([...who.flatMap((w) => taking(m, m, w.genes, tests, times)), ...(bare ? taking(m, m, {}, tests, times) : [])], () => begin({ ...base(who.flatMap((w) => w.of)), kind, bench: { id: b.id, name: b.name }, seed, times, parts: named(tests), with: clean(`${m.provider}/${m.modelId}`, 80).replace(/\s+/g, ' ') || m.id, who: who.map((w) => taker(w, m)), bare: bare ? row() : null, cells: who.map(row) }, who.map((w) => w.genes), doBench))
+        return answer([...who.flatMap((w) => taking(m, m, w.genes, tests, times)), ...(bare ? taking(m, m, {}, tests, times) : [])], () => begin({ ...base(who.flatMap((w) => w.of)), kind, bench: { id: b.id, name: b.name }, seed, times, parts: named(tests), with: clean(`${m.provider}/${m.modelId}`, 80).replace(/\s+/g, ' ') || m.id, who: who.map((w) => taker(w, m)), bare: bare ? row() : null, cells: who.map(row), method: 2, on: { id: clean(m.modelId, 80).replace(/\s+/g, ' ') || m.id, provider: m.provider }, via: onPlan(m) || m.provider === 'chatgpt' ? 'plan' : m.provider === 'local' ? 'local' : 'key', ...(APP ? { app: APP } : {}) }, who.map((w) => w.genes), doBench))
       }
       case 'write': { const wish = text(c.wish, 'wish'); return answer([helping(m, 1, bytesOf(writing(wish)), WRITE)], () => begin({ ...base([]), kind, wish, test: null }, [], doWrite)) }
       default: {

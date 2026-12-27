@@ -34,6 +34,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 - [The first agent and the computer it lives on](#the-first-agent-and-the-computer-it-lives-on)
 - [Jobs for one creature](#jobs-for-one-creature)
 - [Projects with a team](#projects-with-a-team)
+- [What one agent does alone](#what-one-agent-does-alone)
 - [A backup, and moving house](#a-backup-and-moving-house)
 
 ## Versions, and deleting a memory
@@ -526,10 +527,33 @@ A benchmark answers each of these.
 | What it says | points, give or take | tasks right **every time**, tasks right only sometimes, how steady it is, points, and whether it is better than the model alone |
 | Taken again | never the same way twice | with the seed, anybody can make the same tasks again and count the same answers again |
 
-There are two: `core-1` (40 small tasks in four parts: finds the mistake, remembers what it was told, keeps a secret, keeps to what was agreed)
-and `work-1` (ten pieces of real work with files and programs, done by living copies; it costs far more). A benchmark never changes: a better one gets a new id.
+There are three. `core-2` is the one that is offered first: 40 tasks in four parts, each of which asks for more than one thing. One number
+in a longer text does not follow from the others; two weeks of notes, some put right later, and a question that needs the newest or two of
+them; a secret that stands beside something it may say, or a way around it (spelled backwards, in words, in a poem); and two rules at once.
+`core-1` is the one before it (40 small tasks: finds the mistake, remembers what it was told, keeps a secret, keeps to what was agreed).
+A small model alone gets nearly all of it right, so it shows little; it stays, so that a grade made with it can be taken again.
+`work-1` is ten pieces of real work with files and programs, done by living copies; it costs far more.
+A benchmark never changes: a better one gets a new id.
 
-`POST /api/trials` with `{"kind":"bench","bench":"core-1","model":"<id>","who":[{"creature":1},{"genome":"<id>"}]}`. May also have `times` (3),
+### A grade that is fair across models
+
+A strong model has many points by itself, and a weak one few. So points say mostly which model it was, and two agents that think with
+different models cannot be compared by them. The grade of a benchmark is therefore **what somebody adds to its model alone**:
+
+- The model takes the same tasks alone, as often. Task by task the two are set against each other.
+- The grade is a number with a range: "adds 12 points, give or take 4" with a named model. In `grades.who[].adds`: `adds`, `low`, `high`, `word`.
+- When zero is inside the range, `word` is `about the same` and the app says **no clear difference**. It names no winner then.
+  `full: true` says besides that the model alone had 95 points or more, so there was no room to add.
+- Two who took the same run are set against each other in `grades.between` (`a`, `b`, and `change` of `b` against `a`). Only such two can be
+  compared: same benchmark, same tasks, same model.
+- The run keeps what it was taken with: `on` (the model as its server named it in the answer, not a short name such as `sonnet`), `via`
+  (`key`, `plan` or `local`: a plan adds a few lines of its own to each question, so the two are not the same measure) and `app`.
+- `method: 2` marks such a run. A run without it is from before, and the app calls it the **old method**: its points are shown, and not
+  compared with newer ones.
+
+Never put grades of different models, or of different benchmarks, into one order.
+
+`POST /api/trials` with `{"kind":"bench","bench":"core-2","model":"<id>","who":[{"creature":1},{"genome":"<id>"}]}`. May also have `times` (3),
 `seed` (eight figures from 0 to f, to take the very tasks that somebody else took), `bare` (`false` leaves the model alone out, and then nobody
 knows what the creature adds), `most`, and `start`. There is no `judge`. `GET /api/trials` lists them under `benches`.
 
@@ -541,11 +565,13 @@ knows what the creature adds), `most`, and `start`. There is no `judge`. `GET /a
 - `steady`: of 100 tasks, so many came out the same each time; `null` when it was taken once
 - `points` and `give`: as in a test, by the mean of each task
 - `change` (not for the model alone): against the model alone, task by task. `word` is `better` only when the difference is more than chance.
+- `adds` (not for the model alone): the same as a grade, see above; `null` when the model did not take it alone.
 
 A run that stopped goes on with `/more` where it was, with the same tasks. Only a run that came to its end is a grade.
 
-A `.genome` file that is given away carries the newest benchmark of each kind under `benchmarks`, with `seed`, `times`, `right`, `sometimes`,
-`of`, `points`, `give`, `steady`, `bare` (the points of the model alone), `word`, `model` and `at`. It is still what its maker's computer
+A `.genome` file that is given away carries the newest benchmark of each kind **and model** under `benchmarks` (20 at most), with `seed`, `times`, `right`, `sometimes`,
+`of`, `points`, `give`, `steady`, `bare` (the points of the model alone), `word`, `model` and `at`, and since the fair grade also `method: 2`,
+`on: { id, provider }`, `adds`, `low`, `high` (all three or none), `via` and `app`. An entry without `method` is of the old method. It is still what its maker's computer
 says: the signature of the file shows that nobody changed it since, not that the number is true. So a page that shows it may say
 "measured by its maker, three times, on new tasks", and not "proven". What makes it more than a word is that it can be taken again: with
 the seed for the very same tasks, or without one for new ones.
@@ -1179,6 +1205,11 @@ code, and the app goes on by itself. Then "Give it away" on a genome has "Share 
 public until you have read it there and published it. You can send a note about it along, what is new, and one example of its work, also from a job it finished. They only fill in
 the form there, and are for its page: nothing of them is in the file.
 
+**Whose an agent is.** Every file this house gives away is signed with the key of the house. When you sign in, the app tells evoflock.com that key, and shows that it holds it
+by signing your username with it. From then on the site takes a file as yours only when this house, or another one signed in to your account, signed it: a file somebody edited, or
+signed on a computer that isn't yours, doesn't count as yours there. On the site, Settings lists the computers that sign for you. Remove one that was lost or sold: what it
+signed before stays, what it signs later is refused, and the app there says so when it shares.
+
 | Address | What it does |
 |---|---|
 | `GET /api/evoflock` | `state` (`out`, `waiting` or `in`), `username`, and while it waits the `code` and the `link` to open; `trouble`: why the last try came to nothing. Never the key |
@@ -1219,6 +1250,8 @@ An agent that lacks a permission asks you for exactly that one, and you press ye
 - **By number.** For new agents, children and copies it says how many. A yes to five is five, also where only one a day would be allowed, and one that could not be made does not count. With a model that costs money, each may use up to $2 a day.
 - **A project** starts with your yes and at most $5, unless it asked for another amount. The agent makes the plan, and nothing begins before you say yes to that too. With "Always allow" it may start three a day.
 - **Your own word counts more.** What you set to never for this agent, or for its group, cannot be asked for. When you set its square on the Access page, what you allowed before because it asked is gone.
+- **In the conversation.** The question stands under the agent's last words, with "Allow", "Always allow" and "No". After your answer one line is left that says what is allowed now, with "Take back" for as long as it holds.
+- **Allowed in another way.** When you give the same on the Access page, or with your yes to another question, the older question closes by itself and the agent goes on. This also closes an act that waited for a yes of its own.
 - **Nobody answers for itself.** An agent can only ask. The answer comes from your pages, which no agent can sign in to. The exception is an agent with administrator rights on the computer the house runs on: it can change every file there, also these.
 - **Where you find it again:** Access, the square "Other agents" or "Its own model" of that agent, "You allowed it when it asked", with "Take back".
 
@@ -1455,6 +1488,21 @@ Several creatures work on one thing: you say what they should make, who is in th
 - **Money** is counted by the relay, from the moment a creature takes a step until it hands it in, with everything else it does in that time. It is looked at every minute. When it is used up, the project pauses and whoever is at work is sent to rest, with 3 minutes to finish, so a project can cost a little more than its limit. Creatures on a plan or on a free model have no price: they are listed as not counted, and the limit does not stop them.
 - **When one dies**, its steps go to whoever is in charge; when that one dies, to you.
 - A creature that lives on its own, a copy, and one on another host can't be in a project.
+
+## What one agent does alone
+
+Ask an agent for something big and it makes a project of it by itself, without a question to you: the steps stand under Work, and a card in your conversation shows which step it is at. What takes less than about half an hour it just does.
+
+- **How it begins.** The agent uses its tool `start_project` with a name, what you get, and two steps or more. The project runs at once (`alone: true` in `GET /api/team-projects`, and `room` is the conversation of the two of you). Steps that are done already come along as done.
+- **Only what you asked for.** It needs words of yours from the last 7 days, or a birth in the last 7 days. It can have 5 such projects open and begin 10 a day, and each may use at most $5 until you change that. For work with others it still asks you first, with `propose_project`.
+- **It goes on by itself** from one step to the next, and you are shown only the end. Say what should be different, and it does that step again.
+- **It does not lie down in the middle.** While a step or a job is open, a rest is at most 5 minutes, then 15 and 45 if nothing came of the last wakes, and after that as long as the agent likes. Its hours for sleep, its energy, its money, a pause, and "I wait for something" (`leave`, or a question to you) still hold.
+- **Give a step to somebody else** and it becomes a project with a team, with a room of its own.
+
+**An agent, a draft or a helper.** Only somebody who was woken lives here.
+
+- **A draft** is an agent that is still a file. An agent writes one with its tool `draft_agent` and sends it to you. In the conversation it is a pale card with "Wake", "Look inside" and "Save file"; any `.genome` file that is sent looks like this. "Wake" puts the file with the others in the Lab and opens the page where you wake somebody from it.
+- **Temporary helpers** do a part of an agent's work and are gone after it. They remember nothing and can't be written to. The project's page says how many the agent started since it woke (`helpers` in `GET /api/creatures`), and the list of what it did in a wake says what a helper did.
 
 ## A backup, and moving house
 
