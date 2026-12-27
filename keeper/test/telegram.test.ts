@@ -264,6 +264,19 @@ test('a yes is offered only for what was shown whole', async () => {
   } finally { await end() }
 })
 
+test('a permission it asks for is told with what a yes lets it do and what not', async () => {
+  const h = madeUp([{ id: 'g000000000001', text: '', more: false, size: 0 }])
+  Object.assign(h.state.waits[0]!, { from: 'role', call: undefined, text: 'It wants to wake 5 new agents.', why: 'They are ready.', permit: { title: 'wake 5 new agents', can: ['Each may use up to $2 a day.'], not: 'It can’t end a life with this.', always: true } })
+  const { t, end } = await connected(h)
+  try {
+    const m = await t.sees('wake 5 new agents')
+    assert.match(m.text, /Why: They are ready\.\n\nIf you say yes, for a day:\n• Each may use up to \$2 a day\.\n\nIt can’t end a life with this\./)
+    t.press(m, 'Yes')
+    await until(() => h.answered.length === 1, 'the yes was not taken')
+    assert.deepEqual(h.answered, [['g000000000001', { yes: true }]])
+  } finally { await end() }
+})
+
 test('a no that needs a reason asks for it', async () => {
   const h = madeUp([{ id: 'q5-9', text: '', more: false, size: 0 }], { needsWhy: true }), { t, end } = await connected(h)
   try {
