@@ -59,7 +59,7 @@ function selected(cx, p) {
 
 // ---- one step
 const stepPut = (cx, p, s, body, words) => change(cx, (b) => patch(at(p, `/steps/${s.id}`), b), { body, words })
-const people = (p) => [...p.team.map((x) => ({ value: x.id, label: nameIn(x) })), { value: YOU, label: 'You' }, ...able().filter((c) => !p.team.some((x) => x.id === c.id)).map((c) => ({ value: c.id, label: `${nameOf(c)}, new in the team` }))]
+const people = (p) => [...p.team.map((x) => ({ value: x.id, label: nameIn(x) })), { value: YOU, label: 'You' }, ...able().filter((c) => !c.onTask && !p.team.some((x) => x.id === c.id)).map((c) => ({ value: c.id, label: `${nameOf(c)}, new in the team` }))]
 const idOr = (v) => (v === YOU ? null : Number(v))
 /** The words of a step, and what it rests on. */
 function stepForm(cx, p, s) {

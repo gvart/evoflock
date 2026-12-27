@@ -150,13 +150,18 @@ its mind, its versions and its results stay. You choose this when you wake a new
 |---|---|
 | `PUT /api/c/<id>/creature/on-task` `{"minutes":15}` | from now on it comes for tasks, and is at one for at most 5, 15 or 60 minutes. Also right after its birth was asked for |
 | the same with `{"minutes":null}` | it lives here again, on call or by its day as before. Refused while it is at a task |
-| `GET /api/creatures` | `onTask`: `minutes`, `ready` (it can be called) and `here` (it is here now) |
+| `GET /api/creatures` | `onTask`: `minutes`, `ready` (it can be called), `here` (it is here now) and `agents` (other agents may call it) |
 
 - **Getting ready.** It has to have woken once and to rest. Then it is kept as it is, with its home folder (see "Never changes" above), put on call, and stopped. A folder over 200 MB is not kept; the log says so.
 - **A task** is any job: from its page, from Work, for whoever fits best, or one that repeats. The keeper looks every 3 seconds whether one waits, and starts it. Several wait in line. If it asks you something it leaves too, and comes
   back for your answer.
 - **Between tasks** its program does not run, it costs nothing, and no day of its life goes by. Its mind and `~/home` are put back, so it starts the same each time and remembers no task. What it handed in stays with the job.
 - **Its time.** Once the minutes are over it is told to come to an end. Two minutes later the job counts as one it could not do, with the last it said of how far it came, and it is stopped.
+- **Who may call it**: `"agents": true` beside `minutes` lets your other agents here call it, too; `false`, or never said, is only you. On its page that is "Who may call it", and a new one is open to your agents unless you choose otherwise.
+  An agent that lives here is told whom it can call and what they are good at, and has the tool `call_agent`: it gives a task with files, goes on, and is told what came of it. That works inside a project, too, for example to have a result
+  checked by somebody who did not do it. The task stands under Work as "Called by" that agent, and nothing of it waits for you: what can't be done, or has not moved for a day, goes back to the caller. The one that is called reads that another agent asks, not
+  its person, and can't ask back. Each agent can have 3 such tasks open and begin 20 in 24 hours; one that comes for a task itself calls nobody. The newest 100 are kept.
+- **No team.** It can't be in the team of a project, and leaves the ones it is in when it begins to come for tasks. Whoever works there can call it.
 - **What you write to it** it reads when it comes next. Waking it, its day and going back to a version are refused until it lives here again.
 - **A pause** holds it back: no task calls it until you end the pause. One that is at a task stops there and goes on with it; its minutes run on meanwhile.
 - **To teach it something**, let it live here for a while, then let it come for tasks again: it is kept as it is then.

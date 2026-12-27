@@ -24,6 +24,7 @@ import { whiteboardForCreature } from './whiteboard-serve.ts'
 import { Whiteboards } from './whiteboards.ts'
 import { Jobs } from './jobs.ts'
 import { jobForCreature } from './job-serve.ts'
+import { openBrain } from './brain-read.ts'
 import { placeForCopies } from './place-serve.ts'
 import { readIndex } from './version-list.ts'
 import { factsOf, stampOf, steady, type Stamp } from './steady.ts'
@@ -70,7 +71,10 @@ const whiteboard = whiteboardForCreature({ whiteboards, chat, access: (id) => ac
 } })
 // and the jobs it does alone; what is due begins here
 const jobs = new Jobs(join(keeperData, 'board', 'jobs.db'), systemNow, people, () => chat)
-const job = jobForCreature({ jobs, chat, how })
+const job = jobForCreature({ jobs, chat, how, can: (id) => {
+  let db
+  try { db = openBrain(join(pathsOf(roots, id).data, 'brain.db')); return db.prepare("SELECT text FROM nodes WHERE kind = 'skill' AND archived = 0 ORDER BY strength DESC, id LIMIT 3").all().map((r) => String(r.text).slice(0, 200)) } catch { return [] } finally { db?.close() }
+} })
 /** What the one who does a job is at this moment: see steady.ts. */
 const stampFor = async (id: number): Promise<Stamp | null> => {
   const at = id === 1 ? { data: creatureData, keeper: keeperData } : pathsOf(roots, id)

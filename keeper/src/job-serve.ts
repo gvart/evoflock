@@ -5,7 +5,7 @@ import { readSmall, type How } from './role-serve.ts'
 
 /** Its jobs as a creature reaches them: under /job on the board's address, with the same token. One that has none gets the
  *  answer of any address that is not there. */
-export type JobServe = { jobs: Jobs; chat: Chat; how(id: number): How }
+export type JobServe = { jobs: Jobs; chat: Chat; how(id: number): How; /** what one is good at, in its own words */ can?(id: number): string[] }
 
 const MAX_BODY = 512 * 1024
 const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
@@ -18,6 +18,13 @@ export function jobForCreature(o: JobServe) {
     if (path !== '/job' && !path.startsWith('/job/')) return false
     try {
       const me = o.chat.me(id), seen = me && o.jobs.seenBy(me), what = `${req.method} ${path}`
+      if (me && what === 'GET /job/agents') {
+        const c = o.jobs.calledBy(me)
+        if (!c) throw new No('not found', 404)
+        send(res, 200, { ...c, agents: c.agents.map((a) => ({ ...a, can: (o.can?.(a.id) ?? []).map((t) => o.chat.readableFor(me, t)) })) })
+        return true
+      }
+      if (me && what === 'POST /job/call') { send(res, 200, o.jobs.call(me, await readSmall(req, MAX_BODY))); return true }
       if (!me || !seen) throw new No('not found', 404)
       if (what === 'GET /job') send(res, 200, seen)
       else if (what === 'POST /job/do') {

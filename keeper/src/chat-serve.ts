@@ -9,6 +9,7 @@ import { Chat, MAX_FILE, No, type BrainWord, type FileRef, type Life, type Peopl
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { cleanName } from './brain-as.ts'
 import { readLives } from './lives.ts'
+import { readOnTask } from './on-task.ts'
 
 /** How files go in and out of the chat, and the chat as the creatures reach it: under /chat on the board's address, with the
  *  same token. */
@@ -147,6 +148,10 @@ export function peopleOf(o: { ids(): number[]; /** its keeper's folder and its b
       const l = last(id)
       // no record is no answer: nobody is put out of a room for that
       return !l ? undefined : l.diedAt !== null ? null : { id: l.lifeId, bornAt: l.bornAt, alone: l.mode === 'alone', ...(l.copyOf ? { copy: true as const } : {}) }
+    },
+    comes(id) {
+      const p = o.place(id), l = last(id), t = p && l?.diedAt === null && !l.copyOf ? readOnTask(p.keeper, l.lifeId) : null
+      return t && { agents: t.agents === true }
     },
   }
 }

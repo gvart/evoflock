@@ -28,6 +28,7 @@ import { accountSecrets, removeOwnAccount, saveAccount } from "./accounts.ts";
 import { CONNECTIONS_KEY, connectionsFrom, connectionTools } from "./connections.ts";
 import { rightsFrom, rightsTools } from "./rights.ts";
 import { OWN_MODEL_KEY, ownModelTool, ROLE_KEY, rolesFrom, roleTools } from "./roles.ts";
+import { CALLS_KEY, callsFrom, callTool } from "./calls.ts";
 import { JOBS_KEY, jobsFrom, jobTools } from "./jobs.ts";
 import { whiteboardsFrom, whiteboardTools } from "./whiteboards.ts";
 import { draftTool } from "./drafts.ts";
@@ -318,6 +319,8 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   if (canStart) startTool(server, brain, allProjects, wakeId, () => { if (!projects) projectTools(server, brain, allProjects, sendThem, true); });
   const jobs = brain.state(JOBS_KEY) === "1" ? jobsFrom(process.env.JOB_URL, process.env.JOB_TOKEN) : null;
   if (jobs) jobTools(server, brain, jobs, sendThem);
+  const calls = brain.state(CALLS_KEY) === "1" ? callsFrom(process.env.JOB_URL, process.env.JOB_TOKEN) : null;
+  if (calls) callTool(server, calls, sendThem);
   const whiteboards = whiteboardsFrom(process.env.WHITEBOARD_URL, process.env.WHITEBOARD_TOKEN);
   if (whiteboards) whiteboardTools(server, whiteboards, sendThem, (file) => {
     const at = path.resolve(config.homeDir, file), home = path.resolve(config.homeDir);

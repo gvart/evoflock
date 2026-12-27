@@ -534,3 +534,13 @@ test('one takes over from another: it leads, has the steps as they stand, and wh
   all.answer(all.waiting()[0]!.id, true, undefined)
   assert.deepEqual(states(p.id), ['ready', 'done', 'waits'])
 })
+
+test('one that comes only for a task is in no team, and leaves the one it was in', () => {
+  const { all, people, states } = world(), p = all.create(GUIDE)
+  all.start(p.id)
+  Object.assign(people, { comes: (id: number) => (id === 2 ? { agents: true } : null) })
+  no(() => all.create({ ...GUIDE, name: 'Another' }), /Moss comes only for a task/, 409)
+  all.settle()
+  assert.deepEqual(all.get(p.id).team.map((x) => x.id), [1])
+  assert.deepEqual([states(p.id)[0], all.get(p.id).steps[0]!.who], ['ready', null], 'its step waits for somebody else')
+})
