@@ -10,7 +10,8 @@ export const chat = {
 }
 const listeners = new Set()
 export const onChat = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
-const changed = () => { for (const fn of listeners) fn(chat) }
+/** Draws every place that shows the chat again. */
+export const changed = () => { for (const fn of listeners) fn(chat) }
 
 export const roomOf = (id) => chat.rooms.find((r) => String(r.id) === String(id)) ?? null
 /** The room of you and this creature alone. */
@@ -56,12 +57,18 @@ export async function send(id, draft) {
 /** Somebody there would hear a name they don't know. */
 const needsNames = (err) => err instanceof Failed && err.body?.needs === 'names'
 const mayName = (err) => { const n = err.body.names.join(' and '); return ask({ title: `Say ${n} in there?`, text: `Somebody in this room doesn’t know ${n} yet. After this they do.`, yes: 'Send it', no: 'Change it' }) }
-/** Brings a file of the person's; resolves {id, name, ...} for a draft's `files`. */
-export async function bringFile(file) {
-  const res = await fetch(`/api/chat/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file })
-  const a = await res.json().catch(() => null)
-  if (!res.ok || !a?.ok) throw new Failed(a?.error ?? 'The file could not be brought.', res.status, a)
-  return a.file
+/** Brings a file of the person's; resolves {id, name, ...} for a draft's `files`. `on.part(0 to 1)` hears how far it is, and
+ *  `on.stop()` is put there to end it. */
+export function bringFile(file, on = {}) {
+  return new Promise((done, no) => {
+    const x = new XMLHttpRequest(), gone = () => no(new Failed('The file could not be brought.', 0))
+    x.open('POST', `/api/chat/files?name=${encodeURIComponent(file.name)}`); x.setRequestHeader('content-type', 'application/octet-stream')
+    x.upload.onprogress = (e) => { if (e.lengthComputable) on.part?.(e.loaded / e.total) }
+    x.onload = () => { let a = null; try { a = JSON.parse(x.responseText) } catch { /* no answer of ours */ } if (x.status >= 200 && x.status < 300 && a?.ok) done(a.file); else no(new Failed(a?.error ?? 'The file could not be brought.', x.status, a)) }
+    x.onerror = gone; x.onabort = () => no(Object.assign(new Failed('', 0), { stopped: true }))
+    on.stop = () => x.abort()
+    x.send(file)
+  })
 }
 export const fileUrl = (id) => `/api/chat/files/${id}`
 const word = (fn) => async (room, id, ...a) => { await fn(id, ...a); await loadWords(room) }
@@ -73,25 +80,68 @@ export const words = {
 }
 
 // ---- what is being written: one draft for each room, the same in the small chat and on the page Talk
-const drafts = new Map(), nothing = () => ({ text: '', files: [], about: '', /** the message it answers */ answers: null, /** in a room of more: the only one who gets it */ only: null, /** the message of yours it says better */ edit: null, sending: false, /** files on their way */ coming: 0 })
-export const draftOf = (room) => { let d = drafts.get(String(room)); if (!d) drafts.set(String(room), d = nothing()); return d }
+const drafts = new Map(), nothing = () => ({ text: '', files: [], about: '', /** the message it answers */ answers: null, /** in a room of more: the only one who gets it */ only: null, /** the message of yours it says better */ edit: null, sending: false, /** files on their way */ coming: 0, /** of each: {name, part, stop} */ going: [] })
+// the words of a draft outlive a reload; its files don't
+const KEPT = 'drafts', store = () => { try { return JSON.parse(localStorage.getItem(KEPT) ?? '{}') } catch { return {} } }
+export const draftOf = (room) => { let d = drafts.get(String(room)); if (!d) drafts.set(String(room), d = { ...nothing(), text: store()[room] ?? '' }); return d }
+function keepDrafts() {
+  const all = store()
+  for (const [room, d] of drafts) if (d.text.trim() && !d.edit) all[room] = d.text; else delete all[room]
+  try { localStorage.setItem(KEPT, JSON.stringify(all)) } catch { /* private window */ }
+}
+let keeping = 0
+/** Called at every letter. */
+export const typed = (room, text) => { draftOf(room).text = text; clearTimeout(keeping); keeping = setTimeout(keepDrafts, 400) }
 /** The next words answer this. What was between you and one alone stays so, until you say otherwise. */
 export function answerTo(m) { const d = draftOf(m.room); Object.assign(d, { answers: m.id, only: m.only?.creature ?? null, ...(d.edit ? { edit: null, text: '' } : {}) }) }
 export const MOST_FILES = 20
 export async function bringFiles(room, list) {
-  const d = draftOf(room), all = [...list], free = Math.max(0, MOST_FILES - d.files.length - d.coming), few = all.slice(0, free)
+  const d = draftOf(room), all = [...list], free = Math.max(0, MOST_FILES - d.files.length - d.coming), few = all.slice(0, free).map((file) => ({ file, name: file.name, part: 0 }))
   if (few.length < all.length) tell(`${MOST_FILES} files at a time. The first ones are in.`)
-  d.coming += few.length; changed()
+  d.coming += few.length; d.going.push(...few); changed()
+  const gone = (f) => { d.going = d.going.filter((x) => x !== f); d.coming--; changed() }
+  let shown = 0
   for (const f of few) {
-    try { if (f.size > 100 * 1024 * 1024) throw new Failed(`${f.name} is larger than 100 MB.`, 413); d.files.push(await bringFile(f)) } catch (err) { if (err.status !== 401) tell(err instanceof Failed ? err.message : `${f.name} could not be brought.`, { bad: true }) }
-    d.coming--; changed()
+    // taken out before its turn came
+    f.drop = () => { f.off = true; f.stop?.() }
+    f.on = { part: (n) => { f.part = n; if (Date.now() - shown > 100) { shown = Date.now(); changed() } } }
+  }
+  for (const f of few) {
+    if (f.off) { gone(f); continue }
+    try {
+      if (f.file.size > 100 * 1024 * 1024) throw new Failed(`${f.name} is larger than 100 MB.`, 413)
+      const p = bringFile(f.file, f.on); f.stop = f.on.stop
+      const got = await p
+      if (!f.off) d.files.push({ ...got, ...(f.file.head ? { head: f.file.head } : {}) })
+    } catch (err) { if (err.status !== 401 && !err.stopped) tell(err instanceof Failed ? err.message : `${f.name} could not be brought.`, { bad: true }) }
+    gone(f)
   }
 }
-/** Opens the computer's own window to choose files. */
-export function chooseFiles(room) {
+const TAKES = { picture: 'image/png,image/jpeg,image/gif,image/webp', film: 'video/*', sound: 'audio/*' }
+/** Opens the computer's own window to choose files. `kind`: picture, film or sound, else any. `now`: a phone makes a new one. */
+export function pickFiles(room, kind = '', now = false) {
   const i = document.createElement('input')
-  i.type = 'file'; i.multiple = true; i.onchange = () => void bringFiles(room, i.files)
+  i.type = 'file'; i.multiple = !now; if (TAKES[kind]) i.accept = TAKES[kind]
+  if (now) i.capture = 'user'
+  i.onchange = () => void bringFiles(room, i.files)
   i.click()
+}
+
+// ---- pasting: a long text becomes a file of its own, to be opened beside the chat, and doesn't fill the box
+const LONG_TEXT = 1500, LONG_LINES = 24, MOST_WORDS = 4000
+const LOOKS = [['json', (t) => { if (!/^\s*[[{]/.test(t)) return false; try { JSON.parse(t); return true } catch { return false } }], ['html', /^\s*<(!doctype html|html)\b/i], ['xml', /^\s*<\?xml\b/], ['sh', /^#!.*\b(ba|z)?sh\b/], ['py', /^#!.*python|^(def \w+\(.*\).*:|from [\w.]+ import |class \w+.*:)\s*$/m], ['kt', /^\s*(?:(?:private|internal|override|suspend|data|public) )*(?:fun |val \w+\s*[:=]|data class )/m], ['java', /^\s*(?:public|private|protected) (?:static |final |abstract )*[\w<>[\]]+ \w+|^import (?:static )?[\w.]+;$/m], ['ts', /^\s*(?:export )?(?:interface|type|enum) \w+|:\s*(?:string|number|boolean)\b.*[;,{]$/m], ['js', /^\s*(?:const|let|function|export|import) .*[;{]?$|=>/m], ['sql', /^\s*(?:select|insert into|create table|update|with) /i], ['md', /^#{1,6} \S|^```|^\s*[-*] \S.*\n\s*[-*] \S/m]]
+const endOf = (t) => LOOKS.find(([, is]) => (typeof is === 'function' ? is(t) : is.test(t)))?.[0] ?? 'txt'
+/** What was pasted into the box: files and long texts come along with the message, all else goes into the box by itself. */
+export function pasted(room, e, field) {
+  const from = e.clipboardData, text = from?.getData('text/plain') ?? '', d = draftOf(room)
+  // an office program puts a picture of the words beside them
+  if (from?.files.length && !(text.trim() && from.types.includes('text/html'))) { e.preventDefault(); return void bringFiles(room, from.files) }
+  const over = field.value.length - (field.selectionEnd - field.selectionStart) + text.length > MOST_WORDS
+  if (d.edit || (text.length <= LONG_TEXT && text.split('\n').length <= LONG_LINES && !over)) return
+  e.preventDefault()
+  const n = d.files.filter((f) => f.name.startsWith('pasted')).length + d.going.length, file = new File([text], `pasted${n ? `-${n + 1}` : ''}.${endOf(text)}`)
+  file.head = text.trim().slice(0, 300)
+  void bringFiles(room, [file])
 }
 /** Sends the draft of a room, does what it commands, or says a message better. True when it is done and the draft is empty. */
 export async function sendDraft(room) {
@@ -104,7 +154,8 @@ export async function sendDraft(room) {
   else done = await send(room, { text, ...(d.files.length ? { files: d.files.map((f) => f.id) } : {}), ...(d.about ? { about: d.about } : {}), ...(d.answers ? { answers: d.answers } : {}), ...(roomOf(room)?.kind === 'room' && (d.answers || d.only !== null) ? { only: d.only } : {}) })
   d.sending = false
   // what was typed while it was on its way stays
-  if (done) Object.assign(d, { ...nothing(), coming: d.coming, text: d.text.trim() === text ? '' : d.text })
+  if (done) Object.assign(d, { ...nothing(), coming: d.coming, going: d.going, text: d.text.trim() === text ? '' : d.text })
+  keepDrafts()
   changed()
   return !!done
 }

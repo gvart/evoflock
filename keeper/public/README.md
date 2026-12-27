@@ -44,6 +44,12 @@ export default {
 | `lib/ui.js` | `pick` (list to choose from), `slider`, `toggle`, `icon`, `ask` (before a big step), `dialog`, `say` (with Undo), `did`; `data-tip` |
 | `lib/creature.js` | `creature(c, width)` |
 | `lib/chat.js`, `edge.js` | the one chat; `talkTo` |
+| `lib/compose.js` | the box to write in: the form row, `tools` (what can be added), `tray` (what waits to be sent) |
+| `lib/rich.js` | `rich(text)` for words with form, `inline` for one line of them. Everything is escaped |
+| `lib/media.js` | `media(files)`: pictures, films, sounds and files of a message; `look` opens one large |
+| `lib/artifact.js` | `openText`: a long text or code beside the conversation, or over the page |
+| `lib/voice.js` | records a voice, through the app where there is one |
+| `lib/copy.js` | `copyText`, also on a page without https |
 | `lib/chat-state.js` | the line above the message box: what becomes of your last words |
 | `lib/jar.js` | `await spend(button, { about, go })` before anything that costs money. Never a price on a button |
 | `lib/menu.js` | `menuFor('belief', (el) => ({ title, items }))` with `data-cx="belief"`: the right-click menu |
@@ -79,4 +85,5 @@ Something you need in `lib/` or a colour in `tokens.css`: add it at the end of t
 - Every page has its first `h1`, and shows four states: loading (done for you), nothing yet (`empty`), went wrong, and there.
 - Never draw something made up: if the server has no such thing, leave it out and say so in the pull request.
 - No inline handlers or styles in markup made by hand (`innerHTML`): the server forbids them. `style="..."` in `html` is fine.
+- What is pressed reacts at once. `settle` and `answer` in `pages/home-needs.js` take a thing off the list that needs you (`leave` in `lib/house.js`) and bring it back with a message when the server refuses. What can't be undone stays, with “Working on it”, until the server has done it; a message that says it is done comes only then.
 - Tests: `test/new-<name>.spec.ts` against `demo()` (`test/fixtures/demo.ts`), as `test/new-look.spec.ts` does. Seed what your page needs in your own test.

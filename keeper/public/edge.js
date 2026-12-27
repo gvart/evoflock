@@ -1,8 +1,13 @@
 // The heads at the bottom edge, on every page: press one and the chat comes up under it. On a phone there are none: there
 // the tab Talk opens the page. It shows the same rooms as the page Talk (lib/chat.js).
-import { answerTo, bringFiles, chat, chooseFiles, draftOf, fileUrl, loadCommands, loadWords, onChat, openRooms, roomName, roomOf, roomWith, sendDraft, startChat, watch, words } from './lib/chat.js'
+import { answerTo, bringFiles, chat, draftOf, loadCommands, loadWords, onChat, openRooms, roomName, roomOf, roomWith, sendDraft, startChat, watch, words } from './lib/chat.js'
 import { chatState } from './lib/chat-state.js'
-import { canWake, commandList, didCard, said, wakeNow } from './lib/chat-parts.js'
+import { canWake, commandList, didCard, wakeNow } from './lib/chat-parts.js'
+import { field, tools, tray } from './lib/compose.js'
+import { copyText } from './lib/copy.js'
+import { media } from './lib/media.js'
+import { bare, rich } from './lib/rich.js'
+import { dropVoice, voiceRow } from './lib/voice.js'
 import { byId, hearsAt, house, living, nameOf, onHouse, wakesFor } from './lib/house.js'
 import { colourOf, creature } from './lib/creature.js'
 import { face, faces as FACES, faceSays } from './lib/faces.js'
@@ -17,7 +22,7 @@ const S = { open: false, list: false, at: null, find: '', /** the message whose 
 const keep = () => { try { localStorage.setItem('heads', JSON.stringify({ pinned: [...S.pinned], closed: [...S.closed], recent: S.recent })) } catch { /* private window */ } }
 try { const k = JSON.parse(localStorage.getItem('heads') ?? '{}'); S.pinned = new Set(k.pinned); S.closed = new Map(k.closed); S.recent = k.recent ?? [] } catch { /* nothing kept */ }
 
-const DOWN = 'M4 7l6 6 6-6', BIG = 'M8 4H4v4M12 4h4v4M8 16H4v-4M12 16h4v-4', CLIP = 'M10 4v12M4 10h12'
+const DOWN = 'M4 7l6 6 6-6', BIG = 'M8 4H4v4M12 4h4v4M8 16H4v-4M12 16h4v-4'
 /** Who can be written to, most useful first: rooms with one that lives, and rooms of more. */
 const all = () => openRooms().filter((r) => r.kind === 'room' || byId(r.creature)?.alive)
 const id_ = (r) => String(r.id)
@@ -68,7 +73,7 @@ function pin(i) {
 const how = (r) => { if (r.kind === 'room') return r.members.map((m) => m.name).join(', '); const c = byId(r.creature); return !c ? '' : c.awake ? 'awake' : c.paused ? `on pause, reads it ${hearsAt(c) || 'later'}` : c.reach?.why === 'stopped' ? 'its program does not run' : c.holds ? `can’t wake, reads it ${hearsAt(c) || 'later'}` : wakesFor(c) ? `${c.onCall ? 'on call' : 'asleep'}, wakes up when you write` : `asleep, reads it ${hearsAt(c) || 'when it wakes'}` }
 function line(r) {
   const n = roomName(r), kept = S.pinned.has(id_(r))
-  return html`<div class="ldr" key=${r.id}><button type="button" class="go" onclick=${() => openHead(id_(r))}><span class="fc">${faces(r, 40)}</span><span><b>${n}</b><small>${r.last?.text || how(r)}</small></span>${r.unread ? html`<span class="ldn"><span class="vh">new: </span>${cap(r.unread)}</span>` : ''}</button><button type="button" class="pp" aria-pressed=${String(kept)} aria-label=${`Keep ${n} at the edge`} data-tip=${kept ? 'Let it go from the edge' : 'Keep it at the edge'} onclick=${() => pin(id_(r))}>${icon('pin', 18)}</button></div>`
+  return html`<div class="ldr" key=${r.id}><button type="button" class="go" onclick=${() => openHead(id_(r))}><span class="fc">${faces(r, 40)}</span><span><b>${n}</b><small>${bare(r.last?.text ?? '') || how(r)}</small></span>${r.unread ? html`<span class="ldn"><span class="vh">new: </span>${cap(r.unread)}</span>` : ''}</button><button type="button" class="pp" aria-pressed=${String(kept)} aria-label=${`Keep ${n} at the edge`} data-tip=${kept ? 'Let it go from the edge' : 'Keep it at the edge'} onclick=${() => pin(id_(r))}>${icon('pin', 18)}</button></div>`
 }
 function list() {
   const q = S.find.trim().toLowerCase(), rooms = all().sort((a, b) => roomName(a).localeCompare(roomName(b))), part = (t, l) => (l.length ? html`<h3 key=${t}>${t}</h3>${l.map(line)}` : '')
@@ -83,7 +88,7 @@ function message(m) {
   const me = m.creature === null, c = byId(m.creature), mine = (f) => m.faces.some((x) => x.face === f && x.who.includes(0)), names = (f) => f.who.map((w) => (w === 0 ? 'you' : nameOf(byId(w)) || 'someone')).join(', ')
   const feel = (f) => { S.feel = null; paint(); void did(() => words.face(m.room, m.id, f, !mine(f))) }
   const extra = `${m.answers ? ` to ${m.answers.name ?? 'you'}` : ''}${m.only ? `, only to ${m.creature === null ? m.only.name ?? 'one' : 'you'}` : ''}${m.aside ? ', aside' : ''}, ${clock(m.at)}${m.about ? `, about “${m.about}”` : ''}${m.passed ? ', passed on' : ''}${m.editedAt ? ', changed' : ''}`
-  return html`<div role="article" class=${`ldm${me ? ' me' : ''}`} key=${m.id} data-cx=${m.gone ? null : 'word'} data-id=${m.id} style=${`--k:${me ? 'var(--acc)' : colourOf(c ?? { id: m.creature })}`}><small>${me ? '' : creature(c ?? { id: m.creature }, 22)}<span>${me ? 'You' : m.name}${extra}</span></small><div class="ldb">${m.gone ? html`<i>taken back</i>` : said(m.text)}${m.files.map((f) => html` <a href=${fileUrl(f.id)} target="_blank" rel="noopener">${f.name}</a>`)}${m.ask && !m.gone ? html`<a class="ldk" href=${href('talk', { sub: [m.room, m.id] })} onclick=${() => shut(false)}>Say where you stand</a>` : ''}</div>${m.gone ? '' : html`<span class="ldi">${m.faces.map((f) => html`<button type="button" key=${f.face} aria-pressed=${String(f.who.includes(0))} aria-label=${`${f.face}, ${names(f)}`} data-tip=${names(f)} onclick=${() => feel(f.face)}>${face(f.face, 22)}${f.who.length > 1 ? f.who.length : ''}</button>`)}<button type="button" class="ad" key="+" aria-label="Give it a face" data-tip="Give it a face" aria-expanded=${String(S.feel === m.id)} onclick=${() => { S.feel = S.feel === m.id ? null : m.id; paint() }}>${icon('smile', 18)}</button></span>${S.feel === m.id ? html`<span class="ldi all" key="all" role="group" aria-label="How it feels">${FACES.map((f) => html`<button type="button" aria-label=${`${f}, ${faceSays(f)}`} aria-pressed=${String(mine(f))} data-tip=${f} onclick=${() => feel(f)}>${face(f, 28)}</button>`)}</span>` : ''}`}</div>`
+  return html`<div role="article" class=${`ldm${me ? ' me' : ''}`} key=${m.id} data-cx=${m.gone ? null : 'word'} data-id=${m.id} style=${`--k:${me ? 'var(--acc)' : colourOf(c ?? { id: m.creature })}`}><small>${me ? '' : creature(c ?? { id: m.creature }, 22)}<span>${me ? 'You' : m.name}${extra}</span></small><div class="ldb">${m.gone ? html`<i>taken back</i>` : html`${m.text ? rich(m.text) : ''}${media(m.files)}`}${m.ask && !m.gone ? html`<a class="ldk" href=${href('talk', { sub: [m.room, m.id] })} onclick=${() => shut(false)}>Say where you stand</a>` : ''}</div>${m.gone ? '' : html`<span class="ldi">${m.faces.map((f) => html`<button type="button" key=${f.face} aria-pressed=${String(f.who.includes(0))} aria-label=${`${f.face}, ${names(f)}`} data-tip=${names(f)} onclick=${() => feel(f.face)}>${face(f.face, 22)}${f.who.length > 1 ? f.who.length : ''}</button>`)}<button type="button" class="ad" key="+" aria-label="Give it a face" data-tip="Give it a face" aria-expanded=${String(S.feel === m.id)} onclick=${() => { S.feel = S.feel === m.id ? null : m.id; paint() }}>${icon('smile', 18)}</button></span>${S.feel === m.id ? html`<span class="ldi all" key="all" role="group" aria-label="How it feels">${FACES.map((f) => html`<button type="button" aria-label=${`${f}, ${faceSays(f)}`} aria-pressed=${String(mine(f))} data-tip=${f} onclick=${() => feel(f)}>${face(f, 28)}</button>`)}</span>` : ''}`}</div>`
 }
 /** The newest thirty, and what was scrolled to before them: a new one doesn't push out the oldest under the eyes. */
 const shownOf = (l) => { let i = l.findIndex((m) => m.id === S.first); if (i < 0 || (stay.end && l.length - i < 30)) { i = Math.max(0, l.length - 30); S.first = l[i].id } return l.slice(i) }
@@ -101,11 +106,11 @@ function panel() {
   const l = chat.words.get(r.id), d = draftOf(r.id), again = () => { paint(); typing() }, tag = (text, drop) => html`<span class="ldx"><span>${text}</span><button type="button" aria-label=${`${text}, take it away`} onclick=${() => { drop(); again() }}>${icon('close', 14, 2.2)}</button></span>`, c = r.kind === 'one' ? byId(r.creature) : null
   return html`<div class="ldt" key=${`t${r.id}`}><div><b>${roomName(r)}</b><span>${how(r)}</span></div>${c && canWake(c) ? html`<button type="button" class="wk" onclick=${() => wakeNow(c)}>Wake it now</button>` : ''}<a href=${href('talk', { sub: r.id })} aria-label="Open it large" data-tip="Open it large" onclick=${() => shut(false)}>${icon(BIG)}</a>${closer()}</div>
 <div class="ldl" key=${`l${r.id}`} tabindex="0" role="log" aria-live="polite" aria-label="What was said" onscroll=${(e, el) => rolled(r.id, el)}>${!l ? html`<div class="sk" style="height:60px"></div>` : l.length ? shownOf(l).map(message) : html`<p class="sm">Nobody has said anything yet.</p>`}</div>
-<div class="ldc" key=${`c${r.id}`}>${chatState(r)}${commandList(r.id, again)}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.answers ? tag('An answer', () => { d.answers = null }) : ''}${d.only !== null ? tag(`Only to ${nameOf(byId(d.only)) || 'one of them'}`, () => { d.only = null }) : ''}${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}${d.files.length || d.coming ? html`<div class="lat">${d.files.map((f, n) => html`<span key=${f.id}><em>${f.name}</em><button type="button" aria-label=${`Take out ${f.name}`} onclick=${() => { d.files.splice(n, 1); paint() }}>×</button></span>`)}${d.coming ? html`<span role="status"><em>${d.coming} on the way</em></span>` : ''}</div>` : ''}
-<form onsubmit=${(e) => { e.preventDefault(); void go(r.id) }}><button type="button" aria-label="Add files" ?disabled=${!!d.edit} onclick=${() => chooseFiles(r.id)}>${icon(CLIP)}</button><label class="vh" for="ldq">Your words</label><textarea id="ldq" rows="1" maxlength="4000" placeholder=${`Say something to ${c ? nameOf(c) : 'all of them'}`} value=${d.text} oninput=${(e, t) => { d.text = t.value; paint() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void go(r.id) } }} onpaste=${(e) => { if (e.clipboardData?.files.length) { e.preventDefault(); void bringFiles(r.id, e.clipboardData.files) } }}></textarea><button type="submit" class="snd" aria-label="Send" ?disabled=${d.sending || !!d.coming || !(d.files.length || d.text.trim())}>${icon('up', 20, 2)}</button></form></div>`
+<div class="ldc" key=${`c${r.id}`}>${chatState(r)}${commandList(r.id, again)}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.answers ? tag('An answer', () => { d.answers = null }) : ''}${d.only !== null ? tag(`Only to ${nameOf(byId(d.only)) || 'one of them'}`, () => { d.only = null }) : ''}${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}
+<form ondragover=${(e) => { if ([...(e.dataTransfer?.types ?? [])].includes('Files')) e.preventDefault() }} ondrop=${(e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); void bringFiles(r.id, e.dataTransfer.files) } }} onsubmit=${(e) => { e.preventDefault(); void go(r.id) }}>${tray(r.id, paint)}${S.voice ? voiceRow(S, () => typing()) : html`${field({ S, id: 'ldq', room: r.id, label: 'Your words', holds: `Say something to ${c ? nameOf(c) : 'all of them'}`, draw: paint, send: () => void go(r.id) })}${tools({ S, room: r.id, draw: paint })}`}</form></div>`
 }
 const closer = () => html`<button type="button" aria-label="Close" onclick=${() => shut()}>${icon(DOWN)}</button>`
-async function go(room) { stay.end = true; await sendDraft(room); if (S.open && S.at === String(room)) typing() }
+async function go(room) { stay.end = true; S.seen = false; await sendDraft(room); if (S.open && S.at === String(room)) typing() }
 
 let root = null, drawn = 0, stay = stays()
 function now() {
@@ -127,6 +132,7 @@ function openHead(i, about = '') {
   const r = roomOf(i)
   if (!r) return
   if (!S.open) S.last = document.activeElement
+  if (S.at !== String(i)) { dropVoice(S); S.seen = false }
   if (!S.open || S.list || S.at !== String(i)) { stay = stays(); S.first = null }
   S.open = true; S.list = false; S.at = String(i); S.feel = null; aboutThis(r, about); S.recent = [S.at, ...S.recent.filter((x) => x !== S.at)].slice(0, 5); if (S.closed.get(S.at) === 'shut') S.closed.delete(S.at)
   keep(); watch(r.id); void loadCommands(); paint(); typing()
@@ -134,7 +140,7 @@ function openHead(i, about = '') {
 function shut(back = true) {
   if (!S.open) return
   const at = S.at
-  S.open = false; watch(null); paint()
+  S.open = false; dropVoice(S); watch(null); paint()
   if (back) setTimeout(() => (S.last?.isConnected && S.last !== document.body ? S.last : root.querySelector(`.ldf[data-id="${CSS.escape(at ?? '')}"]`) ?? root.querySelector('.ldf'))?.focus({ preventScroll: true }), 60)
 }
 /** Opens the chat with this creature, or in this room: talkTo({ creature: 2, about: 'the tide clock' }). */
@@ -148,9 +154,9 @@ export async function talkTo({ creature: c, room, about = '' } = {}) {
 export const showEdge = (on) => { if (!root) return; const hide = !on || isPhone(); if (hide && S.open) shut(false); root.hidden = hide; if (!hide) paint() }
 
 export function initEdge(at) {
-  root = at
+  root = at; S.draw = paint; S.el = at
   menuFor('head', (e) => { const i = e.dataset.id, r = roomOf(i); return r && { title: roomName(r), items: [{ icon: 'talk', text: 'Write', key: 'w', do: () => openHead(i) }, ...(r.kind === 'one' ? [{ icon: 'next', text: `Go to ${roomName(r)}`, key: 'g', do: () => { location.hash = href('home', { c: r.creature }) } }] : []), { icon: 'pin', text: S.pinned.has(i) ? 'Let it go from the edge' : 'Keep it at the edge', key: 'k', do: () => pin(i) }, '-', { icon: 'close', text: 'Close it', key: 'c', do: () => close(i) }, { icon: 'bell', text: 'Keep it away', do: () => close(i, 'away') }] } })
-  menuFor('word', (e) => { const m = chat.words.get(roomOf(S.at)?.id)?.find((x) => x.id === Number(e.dataset.id)); return m && { title: `${m.creature === null ? 'You' : m.name}, ${when(m.at)}`, items: [{ icon: 'undo', text: 'Answer', key: 'a', do: () => { answerTo(m); paint(); typing() } }, { icon: 'smile', text: 'Give it a face', key: 'g', do: () => { S.feel = m.id; paint(); setTimeout(() => root.querySelector('.ldi.all button')?.focus(), 80) } }, { icon: 'star', text: m.pinned ? 'Don’t keep it' : 'Keep it', key: 'k', do: () => void did(() => words.pin(m.room, m.id, !m.pinned)) }, { icon: 'copy', text: 'Copy the words', key: 'c', do: () => navigator.clipboard?.writeText(m.text).then(() => say('Copied.')) }] } })
+  menuFor('word', (e) => { const m = chat.words.get(roomOf(S.at)?.id)?.find((x) => x.id === Number(e.dataset.id)); return m && { title: `${m.creature === null ? 'You' : m.name}, ${when(m.at)}`, items: [{ icon: 'undo', text: 'Answer', key: 'a', do: () => { answerTo(m); paint(); typing() } }, { icon: 'smile', text: 'Give it a face', key: 'g', do: () => { S.feel = m.id; paint(); setTimeout(() => root.querySelector('.ldi.all button')?.focus(), 80) } }, { icon: 'star', text: m.pinned ? 'Don’t keep it' : 'Keep it', key: 'k', do: () => void did(() => words.pin(m.room, m.id, !m.pinned)) }, { icon: 'copy', text: 'Copy the words', key: 'c', do: () => void copyText(m.text) }] } })
   onChat(paint); onHouse(paint)
   document.addEventListener('keydown', (e) => {
     if (S.open && e.key === 'Escape' && root.contains(e.target)) { e.preventDefault(); if (S.feel !== null) { S.feel = null; paint(); typing() } else shut() }

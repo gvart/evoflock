@@ -1,11 +1,11 @@
 // One thing of the Inbox with all there is to it, the buttons that settle it, and a field for your own words.
 import { post } from '../lib/api.js'
 import { roomWith, send as write } from '../lib/chat.js'
-import { house, refresh } from '../lib/house.js'
+import { clock, refresh, takeNeeds } from '../lib/house.js'
 import { ago, when } from '../lib/time.js'
 import { did, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { act, answer, answering, bringToLook, wants, whereOf, wholeOf } from './home-needs.js'
+import { act, answer, answering, bringToLook, itWasFine, settle, wants, whereOf, wholeOf } from './home-needs.js'
 
 /** Under which of the kinds it stands, and the word for it. */
 export function wordOf(it) {
@@ -43,15 +43,25 @@ export async function fetchWhole(cx, it, again = false) {
 }
 
 const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); return d.getTime() }
-const putOff = async (id, until) => { const r = await post(`/needs/${id}`, { later: until }); if (r.needs) house.needs = r.needs; void refresh() }
-export const bringBack = (list) => did(async () => { for (const l of list) await putOff(l.id, null) }, 'They are back in the list.')
+const putOff = (id, until) => post(`/needs/${id}`, { later: until })
+const haveBack = async (list) => { const all = await Promise.all(list.map((l) => putOff(l.id, null))); takeNeeds(all.at(-1).needs, clock()) }
+export async function bringBack(cx, list) {
+  cx.set({ bringing: true })
+  await did(() => haveBack(list), 'They are back in the list.')
+  cx.set({ bringing: false })
+  void refresh()
+}
 
-/** What it says, in a bubble. o.next(): goes on to the next one. */
+/** What it says, in a bubble. o.next(): goes on to the next one; o.back(): to this one again, as the server refused. */
 export function one(cx, it, o) {
-  const s = cx.state, w = it.wait, busy = answering(it) || s.sending === it.key, words = (s.words ??= {})[it.key] ?? '', place = placeOf(cx, it), id = w?.id ?? it.reason?.id
+  const s = cx.state, w = it.wait, busy = answering(it), words = (s.words ??= {})[it.key] ?? '', place = placeOf(cx, it), id = w?.id ?? it.reason?.id
+  // one act alone can be called fine here, as all there is to see of it is shown
+  const alone = it.kind === 'odd' && it.reason.acts === 1 && it.reason.act
   const more = wants(it), whole = s.whole?.key === it.key ? s.whole : null, seen = !more || (whole && whole.is !== null)
-  const past = (told) => { delete s.words[it.key]; say(told); o.next() }
-  const tell = (body, told) => answer(cx, it, body, told, { done: past })
+  // the next one opens with the press; only what waits for the server stands here until it is done
+  const go = { left: o.next, back: o.back }, open = () => s.at === it.key && !cx.signal.aborted
+  const past = (told) => { delete s.words[it.key]; say(told); if (open()) o.next() }
+  const tell = (body, told) => answer(cx, it, body, told, { ...go, done: past })
   const need = () => { cx.set({ bare: true, own: it.key }); cx.el.querySelector('#ibw')?.focus() }
   // a second press of a double click would answer the next one, which stands in the same place
   const b = (text, fn, cls = '', off = false) => html`<button type="button" class=${`btn${cls}`} ?disabled=${busy || off} onclick=${(e) => { if (e.detail < 2) fn() }}>${text}</button>`
@@ -67,7 +77,7 @@ export function one(cx, it, o) {
   } else if (w?.answer === 'yes') {
     const plain = w.from === 'training' || w.from === 'body', board = w.from === 'whiteboard', text = words.trim(), why = text && !plain ? { why: text } : {}
     const [yes, no] = board ? ['Looks good', 'Ask for changes'] : w.from === 'training' ? ['Keep it', 'Throw it away'] : w.from === 'body' ? ['Yes, let it', 'Stay as it is'] : w.what === 'plan' ? ['Start', 'Change the plan'] : w.what === 'result' ? ['Take it', 'Send it back'] : ['Yes', 'No']
-    acts = html`${w.onlyNo ? '' : b(yes, () => tell({ yes: true, ...why }, board ? `You told ${it.name} that it looks good.` : `You said yes to ${it.name}.`), ' pri', !seen)}${w.bring ? b('Only to look', () => bringToLook(cx, it, { done: past })) : ''}${b(no, () => (w.needsWhy && !text ? need() : tell({ yes: false, ...why }, w.needsWhy ? `${it.name} was told what should change.` : `You said no to ${it.name}.`)))}${board ? html`<a class="btn" href=${place[1]}>Open the whiteboard</a>` : ''}`
+    acts = html`${w.onlyNo ? '' : b(yes, () => tell({ yes: true, ...why }, board ? `You told ${it.name} that it looks good.` : `You said yes to ${it.name}.`), ' pri', !seen)}${w.bring ? b('Only to look', () => bringToLook(cx, it, { ...go, done: past })) : ''}${b(no, () => (w.needsWhy && !text ? need() : tell({ yes: false, ...why }, w.needsWhy ? `${it.name} was told what should change.` : `You said no to ${it.name}.`)))}${board ? html`<a class="btn" href=${place[1]}>Open the whiteboard</a>` : ''}`
     if (!plain) field = { label: w.needsWhy ? 'What should change' : 'Add a word', wrong: 'Say what should change, so that it can do better.' }
   } else if (w) acts = html`<a class="btn pri" href=${place?.[1] ?? whereOf(cx, w)}>See to it</a>`
   else if (it.kind === 'wrote') {
@@ -76,25 +86,21 @@ export function one(cx, it, o) {
     if (room) field = { label: `Write to ${it.name}`, wrong: 'Write something first.', send: async () => {
       const text = words.trim()
       if (!text) return need()
-      cx.set({ sending: it.key })
-      const r = await write(room.id, { text })
-      if (r) await refresh()
-      cx.state.sending = null
-      if (r) past(`${it.name} has your answer.`); else cx.draw()
+      if (await settle(cx, it, () => write(room.id, { text }), go)) past(`${it.name} has your answer.`)
     } }
     else acts = html`${b('Answer', () => cx.talkTo({ creature: it.id }), ' pri')}${acts}`
   } else {
-    const step = (body, told) => act(cx, it, body, told, { done: () => o.next() })
+    const step = (body, told) => act(cx, it, body, told, { ...go, done: () => {} })
     acts = it.kind === 'failed' ? (it.reason.what === 'login' ? html`<a class="btn pri" href=${cx.href('models')}>Sign in again</a>${b('Try again', () => step({ do: 'wake-now' }, 'Trying again'))}` : it.reason.what === 'birth' ? '' : b('Try again', () => step({ do: 'wake-now' }, 'Trying again'), ' pri'))
-      : it.kind === 'spends' ? html`${b('Pause it', () => step({ do: 'pause' }, 'Paused'), ' pri')}${b('At most $1 a day', () => step({ do: 'at-most', day: 1 }, 'At most $1 a day from now on'))}` : html`<a class="btn pri" href=${place[1]}>See what it did</a>`
+      : it.kind === 'spends' ? html`${b('Pause it', () => step({ do: 'pause' }, 'Paused'), ' pri')}${b('At most $1 a day', () => step({ do: 'at-most', day: 1 }, 'At most $1 a day from now on'))}` : html`<a class="btn pri" href=${place[1]}>See what it did</a>${alone ? b('It was fine', () => itWasFine(cx, it, go)) : ''}`
   }
   const shown = place && !(w?.whiteboard && w.answer === 'yes') && w?.answer !== 'look' && it.kind !== 'odd'
   // the field comes with a press where a button is an answer too, so that one question is one look
   const wide = field && (field.send && !(w?.options?.length) || s.own === it.key || words || s.bare), about = [aboutOf(it), it.at ? ago(it.at) : ''].filter(Boolean).join(', ')
   return html`<div class="ibo" key=${it.key} data-theme="light"><p class="ibf"><b>${it.name}</b>${about ? `, ${about}` : ''}</p>
-<h2>${it.text}</h2>${it.why ? html`<p class="sf">${it.why}</p>` : ''}${it.seenAt ? html`<p class="sm">As it was at ${when(it.seenAt)}, its computer doesn’t answer now.</p>` : ''}
+<h2>${it.text}</h2>${it.why ? html`<p class="sf">${it.why}</p>` : ''}${alone ? html`<p class="mn ibx">${alone.subject}</p>` : ''}${it.seenAt ? html`<p class="sm">As it was at ${when(it.seenAt)}, its computer doesn’t answer now.</p>` : ''}
 ${more ? html`<div class="ibv">${whole?.wrong ? html`<p role="alert">${whole.wrong}</p><button type="button" class="tx" onclick=${() => fetchWhole(cx, it, true)}>Try again</button>` : seen ? whole?.is ?? '' : html`<div class="sk" role="status" style="height:120px"><span class="vh">Loading</span></div>`}</div>` : ''}
-<div class="tg ibg">${acts}${field && !wide && !w?.needsWhy ? html`<button type="button" class="btn" onclick=${() => { cx.set({ own: it.key }); cx.el.querySelector('#ibw')?.focus() }}>${field.label}</button>` : ''}</div>${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
+<div class="tg ibg">${acts}${field && !wide && !w?.needsWhy ? html`<button type="button" class="btn" onclick=${() => { cx.set({ own: it.key }); cx.el.querySelector('#ibw')?.focus() }}>${field.label}</button>` : ''}</div>${busy ? html`<p class="sm" role="status">Working on it. It stays here until it is done.</p>` : ''}${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
 ${wide ? html`<form onsubmit=${(e) => { e.preventDefault(); field.send?.() }}><label class="vh" for="ibw">${field.label}</label><div class="iby"><textarea id="ibw" rows="1" maxlength="1000" placeholder=${field.label} aria-describedby="ibe" value=${words} oninput=${(_e, t) => { s.words[it.key] = t.value; if (s.bare && t.value.trim()) s.bare = false; cx.draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && field.send) { e.preventDefault(); if (!busy && !e.repeat) field.send() } }}></textarea>${field.send ? html`<button type="submit" class="btn pri" ?disabled=${busy}>Send</button>` : ''}</div><p id="ibe" class="nwe" role="alert">${s.bare ? field.wrong : ''}</p></form>` : ''}</div>
-${shown || id ? html`<p class="ibm">${id ? html`<button type="button" class="btn" ?disabled=${busy} onclick=${async () => { cx.set({ sending: it.key }); const r = await did(async () => { await putOff(id, tomorrow()); return true }, 'It is back tomorrow at 8:00.', { undo: () => putOff(id, null) }); cx.state.sending = null; if (r) o.next(); else cx.draw() }}>Ask me tomorrow</button>` : ''}${shown ? html`<a class="btn" href=${place[1]}>${place[0]}</a>` : ''}</p>` : ''}`
+${shown || id ? html`<p class="ibm">${id ? html`<button type="button" class="btn" ?disabled=${busy} onclick=${async () => { if (await settle(cx, it, () => putOff(id, tomorrow()), go)) say('It is back tomorrow at 8:00.', { undo: () => haveBack([{ id }]) }) }}>Ask me tomorrow</button>` : ''}${shown ? html`<a class="btn" href=${place[1]}>${place[0]}</a>` : ''}</p>` : ''}`
 }

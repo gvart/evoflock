@@ -62,6 +62,45 @@ export function stateOf(c, now = String(c?.id) === String(house.chosen) ? house.
 /** How many things wait in the Inbox. `needs.count` says of how many agents. */
 export const waitsIn = (needs) => (needs?.creatures ?? []).reduce((n, r) => n + r.reasons.reduce((m, x) => m + (x.kind === 'asks' ? x.waits?.length ?? 0 : 1), 0), needs?.others?.length ?? 0)
 const quiet = (p) => p.catch((err) => { if (err.status === 401) throw err; return null })
+
+// ---- what is being answered: it leaves the list with the press, not when the server has made a new one
+/** The list as the server said it last, and when that was asked for. */
+let told = null, toldAt = 0
+/** key -> when the server had done it; 0 while it is on its way. */
+const left = new Map()
+/** How one thing of the list is called on the pages: `w` and its id for what waits, or the kind of trouble and whose it is. */
+export const keyOfWait = (w) => `w${w.id}`
+export const keyOfReason = (r, id) => `${r.kind}-${r.what}-${id}`
+function without(needs) {
+  const stays = (key) => !left.has(key), others = needs.others.filter((w) => stays(keyOfWait(w)))
+  const creatures = needs.creatures.flatMap((r) => {
+    const reasons = r.reasons.flatMap((x) => {
+      if (x.kind !== 'asks') return stays(keyOfReason(x, r.id)) ? [x] : []
+      const waits = (x.waits ?? []).filter((w) => stays(keyOfWait(w)))
+      return waits.length === (x.waits ?? []).length ? [x] : waits.length ? [{ ...x, waits, text: waits[0].text }] : []
+    })
+    return reasons.length ? [{ ...r, reasons, level: reasons[0].level, at: reasons[0].at }] : []
+  })
+  const counts = Object.fromEntries(Object.keys(needs.counts).map((k) => [k, creatures.filter((r) => r.reasons.some((x) => x.kind === k)).length]))
+  return { ...needs, creatures, others, counts, count: creatures.length + others.length, yes: [...creatures.flatMap((r) => r.reasons.flatMap((x) => x.waits ?? [])), ...others].filter((w) => w.answer === 'yes').length }
+}
+const showNeeds = () => { house.needs = told && left.size ? without(told) : told }
+/** Takes a list of the server; `asked`: when it was asked for (clock()). One from before the last is not taken. */
+export function takeNeeds(needs, asked) {
+  if (!needs || asked < toldAt) return
+  told = needs; toldAt = asked
+  // whoever asked after it was done was told the truth about it: if it is in there, it needs you again
+  for (const [key, done] of left) if (done && done <= asked) left.delete(key)
+  showNeeds()
+}
+export const clock = () => performance.now()
+/** Takes one thing off the list while its answer is on the way. Then done(), or back() when the server refused. */
+export function leave(key) {
+  const end = (fn) => () => { fn(); showNeeds(); tell() }
+  end(() => left.set(key, 0))()
+  return { done: end(() => left.set(key, clock())), back: end(() => left.delete(key)) }
+}
+
 let running = null, again = false
 /** Asks for everything now; pages call it after something was changed. */
 export function refresh() {
@@ -71,14 +110,14 @@ export function refresh() {
 }
 async function ask() {
   try {
-    const list = await get('/creatures')
+    const list = await get('/creatures'), asked = clock()
     const [bodies, needs, jobs, trials] = await Promise.all([quiet(get('/society/evolution')), quiet(get('/needs')), quiet(get('/jobs')), quiet(get('/trials'))])
     const body = new Map((bodies?.creatures ?? []).map((b) => [String(b.creatureId), b.evolution?.body ?? null]))
     house.hosts = list.hosts ?? []
     const all = list.creatures.map((c) => ({ ...c, body: body.get(String(c.id)) ?? null }))
     house.creatures = all.filter((c) => !c.copy); house.copies = all.filter((c) => c.copy)
     house.known = true
-    house.needs = needs ?? house.needs
+    takeNeeds(needs, asked)
     house.freshJobs = (jobs?.jobs ?? []).filter((j) => j.run?.fresh && j.group !== 'needs').length
     house.labWaits = (trials?.runs ?? []).filter((r) => r.waits === true || r.state === 'waiting').length
     const c = chosen()
