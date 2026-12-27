@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { asksOf, benchOf, isBad, readPack } from '../src/bench-pack.ts'
 import { demo, type Demo } from './fixtures/demo.ts'
 import { benchRun, enter, estimate, flaws, lab, looksRight } from './fixtures/lab-page.ts'
 
@@ -93,10 +95,49 @@ test('a run of before grades said what somebody adds is marked as the old method
   await expect(page.getByRole('region', { name: 'The result' })).toContainText('Better than the model alone')
   await page.getByRole('button', { name: 'Run a benchmark' }).click()
   const box = page.getByRole('dialog', { name: 'Run a benchmark' })
-  await expect(box.getByRole('group', { name: 'Which benchmark' }).getByRole('button').first()).toHaveText('Core, harder')
+  await expect(box.getByRole('group', { name: 'Benchmarks for everybody' }).getByRole('button').first()).toHaveText('Core, harder')
   await box.getByRole('button', { name: 'Core (the one before)' }).click()
   await expect(box).toContainText('A harder one took its place')
   expect(wrong).toEqual([])
+})
+
+test('a benchmark for a field is brought as a file: a pack that is wrong says where, one that is right is offered and can be taken', async ({ page }) => {
+  const text = readFileSync(new URL('./fixtures/example-1.bench', import.meta.url), 'utf8')
+  const l = await lab(page, { runs: [], estimate: estimate({ free: true }) })
+  // the house's own reader answers, so the page shows what a person would really be told
+  l.answer = (method, path, body) => {
+    if (method === 'DELETE' && path === '/packs/example-1') return { ok: true }
+    if (method !== 'POST' || path !== '/packs') return null
+    try { const { pack, sum } = readPack(String(body.text)); return { ok: true, pack: { ...benchOf(pack), tasks: asksOf(pack), pack: sum, category: pack.category, by: pack.by, at: 1 } } } catch (err) { if (!isBad(err)) throw err; return { status: 400, ok: false, error: `This pack cannot be taken. ${err.message}` } }
+  }
+  await enter(page, house, '#/benchmarks')
+  await page.getByRole('button', { name: 'Run a benchmark' }).click()
+  const box = page.getByRole('dialog', { name: 'Run a benchmark' }), file = box.locator('input[type=file]')
+  // those for everybody stand apart from those of a field
+  await expect(box.getByRole('group', { name: 'Benchmarks for everybody' }).getByRole('button')).toHaveText(['Core, harder', 'Core (the one before)', 'Real work'])
+  await expect(box.getByRole('group', { name: 'Benchmarks for a field' }).getByRole('button')).toHaveText(['Programming'])
+  await expect(box).toContainText('It holds no program, and the app tries every rule in it first.')
+  await file.setInputFiles({ name: 'broken.bench', mimeType: 'application/json', buffer: Buffer.from(text.replace('"That is A minor."', '"That is E minor."')) })
+  await expect(box.getByRole('alert')).toHaveText('This pack cannot be taken. part 1, task 1: its rule does not count the answer in "right" as right')
+  await file.setInputFiles({ name: 'example-1.bench', mimeType: 'application/json', buffer: Buffer.from(text) })
+  await expect(box.getByRole('status').filter({ hasText: 'is here' })).toHaveText('Music theory, an example is here: 5 tasks in one run. Every rule in it was tried.')
+  const mine = box.getByRole('group', { name: 'Benchmarks for a field' }).getByRole('button', { name: 'Music: Music theory, an example' })
+  await expect(mine).toHaveAttribute('aria-pressed', 'true')
+  await expect(box).toContainText('from a file')
+  await expect(box).toContainText('by Evoflock')
+  // five tasks, three times, for three and for the model alone
+  await expect(box).toContainText('60 answers in all, with those of the model alone.')
+  await page.waitForTimeout(300)
+  expect(await flaws(page, false)).toEqual([])
+  await box.getByRole('button', { name: 'Start it' }).click()
+  await expect.poll(() => l.sent.find((x) => x.path === '' && x.method === 'POST')?.body.bench).toBe('example-1')
+  await page.keyboard.press('Escape')
+  // taken out of the list again
+  await page.getByRole('button', { name: 'Run a benchmark' }).click()
+  await file.setInputFiles({ name: 'example-1.bench', mimeType: 'application/json', buffer: Buffer.from(text) })
+  await box.getByRole('button', { name: 'Remove this pack' }).click()
+  await expect(box.getByRole('status').filter({ hasText: 'out of the list' })).toHaveText('The pack is out of the list. Its results stay.')
+  await expect(box.getByRole('group', { name: 'Benchmarks for a field' }).getByRole('button')).toHaveText(['Programming'])
 })
 
 test('the page of the tests leads to the benchmarks', async ({ page }) => {

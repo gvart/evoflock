@@ -1,5 +1,5 @@
 // Benchmarks: grades to count on. New tasks for each run, taken several times, and by the model alone; marked by rules.
-import { get, post } from '../lib/api.js'
+import { del, get, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
 import { chip, empty, seg } from '../lib/parts.js'
@@ -112,6 +112,19 @@ function one(cx, r, row, k) {
     ${done.map((c, t) => { const s = c.scores[at], ok = s !== null && s >= RIGHT; return html`<h3>Time ${t + 1}: ${s === null ? 'no answer' : ok ? 'right' : 'wrong'}</h3>${c.said[at] ? html`<p class="xb-q">${r.bench.id === 'work-1' ? c.said[at] : `“${c.said[at]}”`}</p>` : html`<p class="sm">Its answer is not kept.</p>`}${c.why?.[at] ? html`<p class="sm">${c.why[at]}</p>` : ''}` })}</section>`
 }
 
+const FIELDS = { team: 'Team', office: 'Office', research: 'Research', writing: 'Writing', code: 'Code', travel: 'Travel', home: 'Home', learning: 'Learning', customers: 'Customers', video: 'Video', music: 'Music', games: 'Games', other: 'Other' }
+const MAX_PACK = 400_000
+/** A pack from a file: the house reads it and tries its rules; what it says when it refuses is shown as it is. */
+async function bring(f, benches, st) {
+  st.bad = true
+  if (f.size > MAX_PACK) { st.said = 'This file is too large for a pack.'; return }
+  try {
+    const { pack } = await post('/trials/packs', { text: await f.text() }), at = benches.findIndex((x) => x.id === pack.id)
+    if (at < 0) benches.push(pack); else benches[at] = pack
+    st.bench = pack.id; st.bad = false; st.said = `${pack.name} is here: ${pack.tasks} tasks in one run. Every rule in it was tried.`
+  } catch (err) { st.said = err?.message ?? 'This pack could not be taken.' }
+}
+
 /** Who takes which benchmark, and how often. */
 async function take(cx, benches, models) {
   const all = here(), st = { who: new Set(all.slice(0, 4).map((c) => c.id)), bench: benches[0].id, times: 3 }
@@ -119,7 +132,12 @@ async function take(cx, benches, models) {
     const b = benches.find((x) => x.id === st.bench), n = st.who.size, answers = (n + 1) * b.tasks * st.times
     return html`<h2 class="dlh">Run a benchmark</h2><p class="dlt">Only copies take it. The real ones notice nothing.</p>
       <h3 class="lab xb-s">Who</h3>${whos({ at: st, low: true, label: 'Who', items: all.map((c) => ({ value: c.id, name: nameOf(c), pic: (w) => creature(c, w, { awake: false }) })), on: (v) => st.who.has(v), onpick: (v) => { if (st.who.has(v)) st.who.delete(v); else st.who.add(v) }, redraw })}
-      <h3 class="lab xb-s">Which benchmark</h3>${chips({ label: 'Which benchmark', items: benches.map((x) => ({ value: x.id, name: x.before ? `${x.name} (the one before)` : x.field ? `Field: ${x.name}` : x.name })), on: (v) => v === st.bench, onpick: (v) => { st.bench = v; redraw() } })}<p class="sm xb-v">${b.about}${b.before ? ' A harder one took its place: take this one only to take an old grade again.' : ''}${b.work ? ' That takes minutes for each, and costs far more than a question.' : ''}</p>
+      <h3 class="lab xb-s">For everybody</h3>${chips({ label: 'Benchmarks for everybody', items: benches.filter((x) => !x.field).map((x) => ({ value: x.id, name: x.before ? `${x.name} (the one before)` : x.name })), on: (v) => v === st.bench, onpick: (v) => { st.bench = v; st.said = null; redraw() } })}
+      <h3 class="lab xb-s">For a field</h3>${chips({ label: 'Benchmarks for a field', items: benches.filter((x) => x.field).map((x) => ({ value: x.id, name: x.category ? `${FIELDS[x.category] ?? x.category}: ${x.name}` : x.name })), on: (v) => v === st.bench, onpick: (v) => { st.bench = v; st.said = null; redraw() } })}
+      <p class="sm xb-v">${b.about}${b.before ? ' A harder one took its place: take this one only to take an old grade again.' : ''}${b.work ? ' That takes minutes for each, and costs far more than a question.' : ''}</p>
+      ${b.pack ? html`<p class="sm xb-v xb-pk">${chip('from a file')}${b.by ? html`<span>by ${b.by}</span>` : ''}<span>${b.tasks} tasks, marked by rules</span><button type="button" class="btn qt" onclick=${async () => { if (await did(() => del(`/trials/packs/${b.id}`))) { benches.splice(benches.indexOf(b), 1); st.bench = benches[0].id; st.said = 'The pack is out of the list. Its results stay.'; redraw() } }}>Remove this pack</button></p>` : ''}
+      <div class="xb-pl"><label class="btn"><span>Load a pack from a file</span><input type="file" class="vh" accept=".bench,.json,application/json" onchange=${async (_e, el) => { const f = el.files[0]; el.value = ''; if (f) { await bring(f, benches, st); redraw() } }}></label><span class="sm">A pack is a text file with tasks for one field. It holds no program, and the app tries every rule in it first.</span></div>
+      ${st.said ? html`<p class=${`sm xb-v${st.bad ? ' xb-bad' : ''}`} role=${st.bad ? 'alert' : 'status'}>${st.said}</p>` : ''}
       <div class="xb-s lbr"><span class="lab" aria-hidden="true">How often each task is taken</span>${pick({ value: String(st.times), label: 'How often each task is taken', options: [{ value: '1', label: 'Once: a first look' }, { value: '3', label: 'Three times' }, { value: '5', label: 'Five times: the surest' }], onchange: (v) => { st.times = Number(v); redraw() } })}</div>
       <div class="xb-s">${brainPick(models, redraw)}</div>
       <p class="sm xb-s" role="status">${!n ? 'Choose at least one.' : n > 20 ? 'At most 20 at once.' : `${answers} ${b.work ? 'pieces of work' : 'answers'} in all, with those of the model alone.${st.times === 1 ? ' Taken once, it does not say how steady somebody is.' : ''}`}</p>
