@@ -9,6 +9,8 @@ import { post } from './api.js'
 import { roomWith, send as write } from './chat.js'
 import { byId, clock, refresh, takeNeeds } from './house.js'
 import { creature } from './creature.js'
+import { media } from './media.js'
+import { inline } from './rich.js'
 import { ago, when } from './time.js'
 import { did, icon, say } from './ui.js'
 import { html } from './view.js'
@@ -66,11 +68,12 @@ export function needCard(cx, it, { link = false } = {}) {
   const own_ = () => { set({ own: true }); setTimeout(() => document.getElementById(own)?.focus(), 0) }
   const need = () => { s.bare = true; own_() }
   // a second press of a double click would answer the next one, which comes to stand in the same place
-  const b = (text, fn, cls = '', off = false) => html`<button type="button" class=${`btn${cls}`} ?disabled=${busy || off} onclick=${(e) => { if (e.detail < 2) fn() }}>${text}</button>`
+  const b = (text, fn, cls = '', off = false, label = null) => html`<button type="button" class=${`btn${cls}`} aria-label=${label} ?disabled=${busy || off} onclick=${(e) => { if (e.detail < 2) fn() }}>${text}</button>`
   let acts = '', field = null
   if (w?.answer === 'words') {
     const give = (text) => (text ? tell({ text }, `${it.name} has your answer.`) : need())
-    acts = w.options.map((x, i) => b(x, () => give(x), i ? '' : ' pri'))
+    // of a question in Talk no answer is the one to press; with a sound or a picture to each they stand one under the other
+    acts = w.files ? html`<ul class="chs">${w.options.map((x, i) => html`<li key=${x}><span>${x}</span>${w.files[i] ? media([w.files[i]]) : ''}${b('Choose this one', () => give(x), '', false, `Choose ${x}`)}</li>`)}</ul>` : w.options.map((x, i) => b(x, () => give(x), i || w.from === 'talk' ? '' : ' pri'))
     field = { label: w.options.length ? 'In my own words' : 'Your answer', send: () => give(words.trim()), wrong: 'Write your answer first.' }
   } else if (w?.answer === 'done') {
     const text = words.trim()
@@ -105,9 +108,9 @@ export function needCard(cx, it, { link = false } = {}) {
   const wide = field && (field.send && !(w?.options?.length) || s.own || words || s.bare), about = [aboutOf(it), it.at ? ago(it.at) : ''].filter(Boolean).join(', ')
   const say_ = wordOf(it), room = link && it.id !== null && it.kind !== 'wrote' ? roomWith(it.id) : null
   return html`<article class=${`nc ${say_.tone}`} key=${it.key} aria-label=${`${it.name}, ${say_.says}`}><p class="nch">${it.id === null ? '' : creature(byId(it.id) ?? { id: it.id, alive: false }, 30, it.kind === 'failed' ? { face: 'asleep' } : { awake: true })}<span class="ncn"><b>${it.name}</b>${about ? `, ${about}` : ''}</span><span class=${`ncw ${say_.tone}`}>${say_.says}</span></p>
-<h2 class="nct">${w?.permit ? `${it.name} wants to ${w.permit.title}` : it.text}</h2>${it.why ? html`<p class="sf ncy">${it.why}</p>` : ''}${w?.permit ? html`<ul class="ncp">${w.permit.can.map((x) => html`<li key=${x}>${icon('check', 16)}<span>${x}</span></li>`)}${w.permit.not ? html`<li key="not" class="no">${icon('close', 16)}<span>${w.permit.not}</span></li>` : ''}</ul>` : ''}${alone ? html`<p class="mn ncx">${alone.subject}</p>` : ''}${it.seenAt ? html`<p class="sm">As it was at ${when(it.seenAt)}, its computer doesn’t answer now.</p>` : ''}
+<h2 class="nct">${w?.permit ? `${it.name} wants to ${w.permit.title}` : w?.from === 'talk' ? inline(it.text) : it.text}</h2>${it.why ? html`<p class="sf ncy">${it.why}</p>` : ''}${w?.permit ? html`<ul class="ncp">${w.permit.can.map((x) => html`<li key=${x}>${icon('check', 16)}<span>${x}</span></li>`)}${w.permit.not ? html`<li key="not" class="no">${icon('close', 16)}<span>${w.permit.not}</span></li>` : ''}</ul>` : ''}${alone ? html`<p class="mn ncx">${alone.subject}</p>` : ''}${it.seenAt ? html`<p class="sm">As it was at ${when(it.seenAt)}, its computer doesn’t answer now.</p>` : ''}
 ${more ? html`<div class="ncv">${whole?.wrong ? html`<p role="alert">${whole.wrong}</p><button type="button" class="tx" onclick=${() => { void fetchWhole(cx, it); cx.draw() }}>Try again</button>` : seen ? whole?.is ?? '' : html`<div class="sk" role="status" style="height:90px"><span class="vh">Loading</span></div>`}</div>` : ''}
 <div class="tg ncb">${acts}${field && !wide && !w?.needsWhy ? html`<button type="button" class="btn qt" onclick=${own_}>${field.label}</button>` : ''}</div>${busy ? html`<p class="sm" role="status">Working on it. It stays here until it is done.</p>` : ''}${w?.permit && !busy ? html`<p class="sm">${[w.permit.once ? '“Allow” is for this one.' : '“Allow” holds for a day.', w.permit.always ? '“Always allow” holds until you take it back.' : ''].filter(Boolean).join(' ')}</p>` : ''}${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
 ${wide ? html`<form onsubmit=${(e) => { e.preventDefault(); field.send?.() }}><label class="vh" for=${own}>${field.label}</label><div class="ncf"><textarea id=${own} rows="1" maxlength="1000" placeholder=${field.label} aria-describedby=${`${own}-e`} value=${words} oninput=${(_e, t) => { s.words = t.value; if (s.bare && t.value.trim()) s.bare = false; cx.draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && field.send) { e.preventDefault(); if (!busy && !e.repeat) field.send() } }}></textarea>${field.send ? html`<button type="submit" class="btn pri" ?disabled=${busy}>Send</button>` : ''}</div><p id=${`${own}-e`} class="nwe" role="alert">${s.bare ? field.wrong : ''}</p></form>` : ''}
-${shown || id || room ? html`<p class="ncm">${id ? html`<button type="button" class="tx" ?disabled=${busy} onclick=${async () => { if (await settle(cx, it, () => putOff(id, tomorrow()))) say('It is back tomorrow at 8:00.', { undo: () => haveBack([{ id }]) }) }}>Ask me tomorrow</button>` : ''}${shown ? html`<a class="tx" href=${place[1]}>${place[0]}</a>` : ''}${room ? html`<a class="tx" href=${cx.href('talk', { sub: room.id })}>Open the conversation</a>` : ''}</p>` : ''}</article>`
+${shown || id || room ? html`<p class="ncm">${id ? html`<button type="button" class="tx" ?disabled=${busy} onclick=${async () => { if (await settle(cx, it, () => putOff(id, tomorrow()))) say('It is back tomorrow at 8:00.', { undo: () => haveBack([{ id }]) }) }}>Ask me tomorrow</button>` : ''}${w?.from === 'talk' ? html`<button type="button" class="tx" ?disabled=${busy} onclick=${() => tell({ aside: true }, 'You put it aside.')}>No answer needed</button>` : ''}${shown ? html`<a class="tx" href=${place[1]}>${place[0]}</a>` : ''}${room ? html`<a class="tx" href=${cx.href('talk', { sub: room.id })}>Open the conversation</a>` : ''}</p>` : ''}</article>`
 }

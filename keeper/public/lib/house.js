@@ -63,6 +63,8 @@ export function stateOf(c, now = String(c?.id) === String(house.chosen) ? house.
 export const waitsIn = (needs) => (needs?.creatures ?? []).reduce((n, r) => n + r.reasons.reduce((m, x) => m + (x.kind === 'asks' ? x.waits?.length ?? 0 : 1), 0), needs?.others?.length ?? 0)
 /** The rows of the list that are about one agent; its cards stand in its conversation. */
 export const needsOf = (id) => (house.needs?.creatures ?? []).filter((r) => String(r.id) === String(id))
+/** Whether what it asked in Talk stands as a card now, so that it isn't there twice. */
+export const isCard = (m) => !!m.asks?.open && needsOf(m.creature).some((r) => r.reasons.some((x) => x.waits?.some((w) => w.id === `k${m.id}`)))
 const quiet = (p) => p.catch((err) => { if (err.status === 401) throw err; return null })
 
 // ---- what is being answered: it leaves the list with the press, not when the server has made a new one

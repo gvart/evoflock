@@ -16,7 +16,7 @@ import { all, who } from './talk-parts.js'
 
 export const SPARK = 'M10 2.500l1.700 5.300 5.300 1.700-5.300 1.700L10 16.500l-1.700-5.300L3 9.500l5.300-1.700z'
 /** What a message has besides its words and what came with it: "a question for all, 2 aside" */
-export const holds = (m, asides = 0) => [m.ask ? 'a question for all' : '', asides ? `${asides} aside` : ''].filter(Boolean).join(', ')
+export const holds = (m, asides = 0) => [m.ask && !m.asks ? 'a question for all' : '', asides ? `${asides} aside` : ''].filter(Boolean).join(', ')
 function places(S, m) {
   return html`<div key="ask"><h2 class="lab">Stand where you agree</h2>${m.ask.map((o, i) => {
     const me = o.who.includes(0), n = o.who.length
@@ -47,7 +47,7 @@ function aside(S, m, l) {
 /** What is beside a message; '' when there is nothing. `asides`: what was said aside about it. */
 export function lens(S, m, room, asides) {
   if (!m || m.gone) return ''
-  return html`${m.ask ? places(S, m) : ''}${room.closed ? '' : heard(m, room)}${asides.length || S.asideOf === m.id ? aside(S, m, asides) : ''}`
+  return html`${m.ask && !m.asks ? places(S, m) : ''}${room.closed ? '' : heard(m, room)}${asides.length || S.asideOf === m.id ? aside(S, m, asides) : ''}`
 }
 
 // ---- what you missed

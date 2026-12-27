@@ -33,8 +33,8 @@ export function syncTalk(chat: Chat, id: number, talk: (count: number, before: n
   chat.sync(id, rows)
 }
 export function talkIn(db: BrainDb, count: number, before: number): BrainWord[] {
-  const has = (db.prepare("SELECT name FROM pragma_table_info('messages')").all() as { name: string }[]).some((r) => r.name === 'chat_n')
-  return db.prepare(`SELECT id, direction, text, at, read_at AS readAt${has ? ', chat_n AS n, files, answers' : ''} FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?`).all(before, count).reverse() as BrainWord[]
+  const has = new Set((db.prepare("SELECT name FROM pragma_table_info('messages')").all() as { name: string }[]).map((r) => r.name))
+  return db.prepare(`SELECT id, direction, text, at, read_at AS readAt${has.has('chat_n') ? ', chat_n AS n, files, answers' : ''}${has.has('ask') ? ', ask' : ''} FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?`).all(before, count).reverse() as BrainWord[]
 }
 
 /** Takes the body of a request as one file. */

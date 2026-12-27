@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { askText, type Ask } from './asks.ts'
-import { No } from './chat.ts'
+import { No, type WordView } from './chat.ts'
 import type { Result } from './helper.ts'
 import type { JobWaiting } from './jobs.ts'
 import type { Needs, Wait } from './needs.ts'
@@ -47,8 +47,16 @@ export const ofWhiteboard = (w: Waits): Wait => ({
   ...(w.thread === null ? { what: 'ready', text: `“${w.text}” is ready for you.`, answer: 'yes' as const, needsWhy: true as const, why: w.note } : { what: 'question', text: w.text, answer: 'words' as const }),
 })
 
+/** What one asked its person in Talk. */
+export const ofQuestion = (w: WordView & { of: number }): Wait => ({
+  id: `k${w.id}`, from: 'talk', what: 'question', creature: w.of, at: w.at, text: w.text, answer: 'words', options: w.ask!.map((o) => o.text), see: `/api/chat/rooms/${w.room}/messages`,
+  ...(w.ask!.some((o) => o.file) ? { files: w.ask!.map((o) => w.files.find((f) => f.id === o.file) ?? null) } : {}),
+})
+
 /** What the person did with it, in a few words, as it stands in their conversation. Null when it was only put off or aside. */
 export function saidTo(w: Pick<Wait, 'from' | 'what' | 'permit'>, b: Record<string, unknown>, name = 'it'): string | null {
+  // the words themselves stand in the conversation
+  if (w.from === 'talk') return null
   const why = typeof b.why === 'string' && b.why.trim() && b.part !== true ? `: “${b.why.trim()}”` : ''
   if (typeof b.text === 'string' && b.text.trim()) return b.done === true ? `You did it: “${b.text.trim()}”` : `You answered “${b.text.trim()}”`
   if (b.done === true) return 'You did it'
@@ -68,13 +76,14 @@ export const gaveBy = (w: Pick<Wait, 'id' | 'permit'>, b: Record<string, unknown
   (b.yes === true && w.permit && /^g[0-9a-f]{12}$/.test(w.id) && (b.for === 'always' || !w.permit.once) ? { grant: `a${w.id}`, until: b.for === 'always' ? null : now + 86_400_000 } : null)
 
 // ---- answering
-const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|[cg][0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/
+const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|[cg][0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|k(\d{1,12})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/
 export type Answering = {
   /** the whole list as it is now */ list(): Promise<Needs>
   asks: ((id: string, b: Record<string, unknown>) => Promise<Said>) | undefined
   training: ((id: string, yes: boolean) => Promise<Said>) | undefined
   /** null: nobody of this number is here */ body(creature: number, at: number, yes: boolean): Promise<Result> | null
   /** puts aside what one wrote, up to a message. False: nobody of this id is here */ aside(creature: string, message: number): boolean
+  /** the answer to what one asked in Talk; null puts it aside. False: it waits no more */ talk(word: number, text: unknown): Promise<boolean>
   jobs?: JobRoutes; work?: TeamProjects; whiteboards?: WhiteboardRoutes
   /** puts off until then, or takes that back */ later(need: string, until: number | null): void; /** for the moment an answer to it was taken: keeps what was said, `b` as it was sent. Asked before, as the question is gone then */ keeps(need: string): (b: Record<string, unknown>) => void; /** now, in ms */ now(): number
   /** what the host of one answers; null where no such host is paired */ host(id: string, need: string, b: Record<string, unknown>): Promise<Said> | null
@@ -89,7 +98,7 @@ function yesOf(b: Record<string, unknown>, more: string[] = []): boolean {
 }
 
 async function answer(a: Answering, need: string, b: Record<string, unknown>): Promise<Said> {
-  const [, host, ask, trial, job, work, creature, at, writer, message, onBoard] = ID.exec(need) ?? []
+  const [, host, ask, trial, job, work, creature, at, writer, message, question, onBoard] = ID.exec(need) ?? []
   const said = (r: Record<string, unknown>): Said => ({ status: 200, body: { ok: true, ...r } })
   const none = () => new No('no such question', 404)
   if ('later' in b) {
@@ -106,6 +115,12 @@ async function answer(a: Answering, need: string, b: Record<string, unknown>): P
     only(b, ['aside'])
     if (b.aside !== true) throw new No('say aside: true to put it aside. To answer, write to it in Talk')
     if (!a.aside(host ? `${host}:${writer}` : writer, Number(message))) throw none()
+    return said({})
+  }
+  if (question) {
+    only(b, ['text', 'aside'])
+    if (b.aside !== true && (typeof b.text !== 'string' || !b.text.trim())) throw new No('say your answer in text, or aside: true to put it aside')
+    if (!await a.talk(Number(question), b.aside === true ? null : b.text)) throw over()
     return said({})
   }
   if (host) { const r = a.host(host, need.slice(host.length + 1), b); if (!r) throw none(); return r }

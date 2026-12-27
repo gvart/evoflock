@@ -3,6 +3,7 @@
 import { of } from './api.js'
 import { commandsLike, draftOf, takeBack, undoCommand } from './chat.js'
 import { nameOf, refresh } from './house.js'
+import { media } from './media.js'
 import { inline } from './rich.js'
 import { clock, when } from './time.js'
 import { did, icon } from './ui.js'
@@ -10,6 +11,11 @@ import { html } from './view.js'
 
 /** Somebody's words, in one run: with links, bold words and shown whiteboards. All of a message with its lists and code: `rich`. */
 export const said = inline
+
+/** What an agent gave to choose from, in its message, and what you chose. The files belong to the answers. */
+export const choices = (m) => (m.asks && m.ask.length ? html`<ul class="chs">${m.ask.map((o) => { const f = o.file && m.files.find((x) => x.id === o.file), won = m.asks.chose === o.text; return html`<li key=${o.text} class=${won ? 'on' : ''}>${won ? icon('check', 16) : ''}<span>${o.text}${won ? html`<span class="vh">, your answer</span>` : ''}</span>${f ? media([f]) : ''}</li>` })}</ul>` : '')
+/** The files of a message that belong to no answer. */
+export const others = (m) => (m.asks ? m.files.filter((f) => !m.ask.some((o) => o.file === f.id)) : m.files)
 
 /** One that sleeps can be woken from where it is written to. */
 export const canWake = (c) => !!c?.alive && !c.awake && !c.paused && !c.onCall && !c.birth
