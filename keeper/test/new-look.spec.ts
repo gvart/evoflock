@@ -245,3 +245,26 @@ for (const [theme, ivory] of [['dark', 'rgb(245, 242, 234)'], ['light', 'rgb(20,
     }
   })
 }
+
+test('the app brings its own letters and its name, and takes nothing from the internet', async ({ page }) => {
+  const asked: string[] = []
+  page.on('request', (r) => asked.push(r.url()))
+  const wrong = await enter(page, '#/c/1')
+  await page.evaluate(() => document.fonts.ready)
+  const font = (sel: string) => page.locator(sel).first().evaluate((e) => getComputedStyle(e).fontFamily.split(',')[0]!.replaceAll(/['"]/g, '').trim())
+  expect(await font('#page h1')).toBe('Bricolage Grotesque')
+  expect(await font('#page .body')).toBe('Inter')
+  expect(await page.evaluate(() => ['700 32px "Bricolage Grotesque"', '500 15px Inter', '400 17px Fraunces'].every((f) => document.fonts.check(f)))).toBe(true)
+  const fonts = asked.filter((u) => u.endsWith('.woff2'))
+  expect(fonts.length).toBeGreaterThan(0)
+  expect(asked.every((u) => u.startsWith(house.base))).toBe(true)
+  const type = await page.evaluate((u) => fetch(u).then((r) => r.headers.get('content-type')), fonts[0]!)
+  expect(type).toBe('font/woff2')
+  // the name on the door: at the top of the menu, and still there as a picture when the menu is narrow
+  const mark = page.locator('.sdwm')
+  await expect(mark).toHaveText('evoflock')
+  await page.setViewportSize({ width: 1100, height: 800 })
+  await expect(mark.locator('img')).toBeVisible()
+  expect(await sideways(page)).toBe(false)
+  expect(wrong).toEqual([])
+})

@@ -68,3 +68,15 @@ export function hereNow(c, s) {
   const till = c.nextWakeAt && c.nextWakeAt > Date.now() + MIN / 2 ? ` until ${clock(c.nextWakeAt)}` : ''
   return c.onCall ? 'on call' : `${c.longSleep ? 'long sleep' : 'rests'}${till}`
 }
+
+/** The head of a page in the new look: its title in the menu's own word, one line, what can be done, and its pages as tabs.
+ *  tabs: [{name, to, on, mark}]. `stays`: the tabs are pages of their own and stand still between them. */
+export const head = ({ title, line = '', right = '', tabs = null, label = 'Pages here', stays = true }) => html`<header class="k-hd" data-still=${stays && !isPhone() ? '' : null}><div class="k-hdr"><div class="k-hdt"><h1>${title}</h1>${line ? html`<p>${line}</p>` : ''}</div>${right ? html`<div class="k-hda">${right}</div>` : ''}</div>${tabs ? utabs(tabs, label) : ''}</header>`
+/** Pages of one place, the open one underlined. items: [{name, to, on, mark}] */
+export const utabs = (items, label = 'Pages here') => html`<nav class="k-tabs" aria-label=${label}>${items.map((i) => html`<a href=${i.to} aria-current=${i.on ? 'page' : null}>${i.name}${i.mark ?? ''}</a>`)}</nav>`
+/** Views of one page. items: [{name, to, on}] or [{name, onclick, on}] */
+export const seg = (items, label = 'Show') => html`<div class="k-seg" role="group" aria-label=${label}>${items.map((i) => (i.to ? html`<a href=${i.to} aria-current=${i.on ? 'true' : null}>${i.name}</a>` : html`<button type="button" aria-pressed=${i.on ? 'true' : 'false'} onclick=${i.onclick}>${i.name}</button>`))}</div>`
+/** A state as a word with its sign. kind: ok, need, on, or none for a quiet one. pic: an icon's name, or 'dot'. */
+export const chip = (word, kind = '', pic = null) => html`<span class=${`k-chip ${kind}`}>${pic === 'dot' ? html`<i aria-hidden="true"></i>` : pic ? icon(pic, 13) : ''}${word}</span>`
+/** A message from the app. kind: ask (an agent needs you), setup (something to set up), failed. `more`: a second, quieter sentence. */
+export const note = (kind, text, { more = '', pic = kind === 'failed' ? 'warn' : 'gear', action = '' } = {}) => html`<div class=${`k-note ${kind}`} role=${kind === 'failed' ? 'alert' : null}>${kind === 'ask' ? '' : icon(pic, 20)}<span><b>${text}</b>${more ? html` <span>${more}</span>` : ''}</span>${action}</div>`

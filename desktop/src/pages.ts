@@ -8,8 +8,8 @@ import { sameOrigin } from './address.ts'
 import { compare } from './updates.ts'
 
 /** The files of the page, by the same names as in keeper/src/web.ts: none leads out of its folder. */
-const PAGE = /^\/((?:[a-z][a-z0-9-]*\/)?[a-z][a-z0-9-]*\.(js|css|html|svg))$/
-const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', html: 'text/html; charset=utf-8', svg: 'image/svg+xml' }
+const PAGE = /^\/((?:[a-z][a-z0-9-]*\/)?[a-z][a-z0-9-]*\.(js|css|html|svg|woff2))$/
+const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', html: 'text/html; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2' }
 export const VERSION_HEADER = 'x-evoflock-version'
 
 /** The file of the page that a request to the house is for, or null for everything the house answers itself. */

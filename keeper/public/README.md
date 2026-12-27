@@ -52,6 +52,14 @@ export default {
 
 Buttons are ivory pills (ink ones on white cards and in the light look); blue only says that something is on. One `.btn.pri` leads on: a link `a.btn.pri` gets the arrow in its disc by itself (`.end` leaves it out), a button that goes to a next step gets it with `.go`. `.btn` alone is the quiet pill, `.btn.qt` (Cancel) has no pill until the pointer is on it, `.btn.bk` (Back) has a small arrow to the left, `.btn.red` cannot be taken back. Words alone are `.tx`: a link has a small arrow after it, a button is underlined. Pages do not give buttons a radius or a colour of their own.
 
+## The scale and the shared parts
+
+`tokens.css` names more than colours: text sizes `--fs-1` to `--fs-7` (14, 15, 17, 20, 24, 32, 44), distances `--sp-1` to `--sp-8` (4 to 64), corners `--r-1` (8), `--r-2` (14), `--r-3` (22), `--r-pill` and `--r-pebble` (where a creature sits), `--lift` for what lies over the page, and `--t-settle`, `--t-hop`, `--t-breathe` for motion. A page takes its sizes from these and adds none of its own.
+
+The letters travel with the app (`fonts.css`, `fonts/`, all under the Open Font License): `--f-title` for titles (every `h1` has it), `--f-text` for reading, `--f-voice` for what an agent says (`.sf`, `.k-vo`). Never name a font yourself.
+
+Shared parts begin with `k-` and are in `base.css`, with their functions in `lib/parts.js`: `head({ title, line, right, tabs })` is the head of a page, with its title in the menu's own word; `utabs` are the pages of one place, the open one underlined; `seg` are the views of one page; `chip(word, kind, pic)` is a state (`ok`, `need`, `on`); `note(kind, text)` is a message from the app (`ask`, `setup`, `failed`); `.k-card`, `.k-lb`, `.k-num`, `.k-seat`. One colour means one thing: ivory is pressed, blue is on, amber is an agent that needs you, green is fine, red can't be undone.
+
 Something you need in `lib/` or a colour in `tokens.css`: add it at the end of the file in a small change, and don't alter what others use.
 
 ## Rules
