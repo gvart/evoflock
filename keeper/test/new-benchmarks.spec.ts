@@ -140,6 +140,59 @@ test('a benchmark for a field is brought as a file: a pack that is wrong says wh
   await expect(box.getByRole('group', { name: 'Benchmarks for a field' }).getByRole('button')).toHaveText(['Programming'])
 })
 
+test('briefs are judged blind, two results side by side, and the result says how often whose work was preferred, apart from the points', async ({ page }) => {
+  // two briefs for Alba and for Moss: four pairs, each looked at twice
+  const looks: (string | null)[][] = [[null, null], [null, null], [null, null], [null, null]], open = () => looks.flat().filter((x) => x === null).length
+  const next = () => { for (const look of [0, 1]) for (let k = 0; k < looks.length; k++) if (looks[k]![look] === null) return { k, look, left: open(), of: 8, part: 0, ask: `Write a hook of four bars for song ${k >> 1}.`, good: 'It stays in the ear and can be sung.', a: `first of pair ${k}, look ${look}`, b: `second of pair ${k}, look ${look}` }; return null }
+  const briefs = (i: number) => { const mine = looks.filter((_, k) => k % 2 === i); return mine.flat().some((x) => x === null) ? null : { chosen: mine.filter((x) => x[0] === 'a' && x[1] === 'a').length, against: 0, equal: mine.filter((x) => !(x[0] === 'a' && x[1] === 'a')).length, of: mine.length, word: 'about the same' } }
+  const base = benchRun(1), run = () => ({ ...base, judged: { by: 'person' }, ...(open() ? { judging: { of: 8, open: open() } } : {}), grades: { ...base.grades, who: base.grades.who.map((g, i) => ({ ...g, briefs: briefs(i) })) } })
+  const l = await lab(page, { runs: [base] })
+  l.answer = (method, path, body) => {
+    if (method === 'GET' && path === `/${base.id}`) return { ok: true, run: run() }
+    if (method === 'GET' && path === `/${base.id}/pair`) return { ok: true, pair: next() }
+    if (method === 'POST' && path === `/${base.id}/judge`) { looks[Number(body.k)]![Number(body.look)] = String(body.pick); return { ok: true, pair: next(), run: run() } }
+    return null
+  }
+  await enter(page, house, '#/benchmarks')
+  // nothing of the briefs is said before they are judged
+  await expect(page.getByRole('status').filter({ hasText: 'for your judgement' })).toContainText('8 looks wait for your judgement.')
+  await expect(page.getByRole('region', { name: 'Judged briefs' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Judge them' }).click()
+  const box = page.getByRole('dialog', { name: 'Which result is better?' })
+  await expect(box).toContainText('Look 1 of 8.')
+  await expect(box).toContainText('Write a hook of four bars for song 0.')
+  await expect(box).toContainText('A good result: It stays in the ear and can be sung.')
+  await expect(box.getByRole('region', { name: 'Result A' })).toContainText('first of pair 0, look 0')
+  await expect(box.getByRole('region', { name: 'Result B' })).toContainText('second of pair 0, look 0')
+  // no name of anybody stands in the box
+  await expect(box).not.toContainText(/Alba|Moss/)
+  await page.waitForTimeout(300)
+  expect(await flaws(page, false)).toEqual([])
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/judge.png` })
+  await box.getByRole('button', { name: 'A is better' }).click()
+  await expect(box).toContainText('Look 2 of 8.')
+  // it can be left and taken up again: what was said stays
+  await box.getByRole('button', { name: 'Later' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'for your judgement' })).toContainText('7 looks wait for your judgement.')
+  await page.getByRole('button', { name: 'Judge them' }).click()
+  await expect(box).toContainText('Look 2 of 8.')
+  await box.getByRole('button', { name: 'They are equal' }).click()
+  for (let i = 3; i <= 8; i++) { await expect(box).toContainText(`Look ${i} of 8.`); await box.getByRole('button', { name: 'A is better' }).click() }
+  await expect(box.getByRole('heading', { name: 'All are judged' })).toBeVisible()
+  expect(l.sent.filter((x) => x.path.endsWith('/judge')).map((x) => x.body.pick)).toEqual(['a', 'equal', 'a', 'a', 'a', 'a', 'a', 'a'])
+  await box.getByRole('button', { name: 'Show the result' }).click()
+  const got = page.getByRole('region', { name: 'Judged briefs' })
+  await expect(got.getByRole('heading')).toContainText('judged by you')
+  await expect(got.getByRole('listitem').first()).toContainText(/^Alba\s*2 of 2\s*briefs where its work was preferred · 0 the model alone · 0 equal/)
+  await expect(got.getByRole('listitem').nth(1)).toContainText(/^Moss\s*1 of 2\s*briefs where its work was preferred · 0 the model alone · 1 equal/)
+  await expect(got.getByRole('listitem').first()).toContainText('No clear difference: a split like this could be chance.')
+  await expect(got).toContainText('never added to the points')
+  await expect(page.getByRole('status').filter({ hasText: 'for your judgement' })).toHaveCount(0)
+  if (process.env.SHOTS) await got.screenshot({ path: `${process.env.SHOTS}/judged.png` })
+  await page.waitForTimeout(300)
+  expect(await flaws(page, false)).toEqual([])
+})
+
 test('the page of the tests leads to the benchmarks', async ({ page }) => {
   await lab(page, { runs: [] })
   await enter(page, house, '#/tests')
