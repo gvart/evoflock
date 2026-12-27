@@ -20,7 +20,8 @@ Then it shows that observatory in a window of its own. The agents don't stop whe
   the same messages as in Talk.
 - **A key for every program:** Alt and Space (Option and Space on a Mac) opens the chat. You can choose another one.
 - **Links from [evoflock.com](https://evoflock.com):** "Open in Evoflock" on an agent's page (`evoflock://agents/@maker/agent`, or with `/v/3`), and two
-  from its mixing table (`evoflock://mix/@maker/agent/@maker/agent`), open the app and show them. Nothing is brought in before you press the button.
+  from its mixing table (`evoflock://mix/@maker/agent/@maker/agent`), open the app and show them. "New version" on a page of your own agent
+  (`evoflock://version/@maker/agent`) opens the page where it is trained further. Nothing is brought in or started before you press the button.
 - **This computer** (the desktop app's own settings, Ctrl , or ⌘ ,): start with the computer, what happens when you close the window, what to be told about, light or dark,
   and new versions, which it gets by itself. The observatory's own settings page can show and change them too.
 
