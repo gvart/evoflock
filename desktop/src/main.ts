@@ -237,7 +237,7 @@ const placeOf = (id: string, where = '') => (id ? `#/c/${id}${where && `/${where
 
 function showPrefs(): void {
   if (!prefs) {
-    prefs = ownPage(new BrowserWindow({ width: 980, height: 900, minWidth: 420, minHeight: 480, title: 'The app', autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? '#0C0F14' : '#F7F6F2', icon: ICON, webPreferences: own }), 'settings.html')
+    prefs = ownPage(new BrowserWindow({ width: 980, height: 900, minWidth: 420, minHeight: 480, title: 'This computer', autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? '#0C0F14' : '#F7F6F2', icon: ICON, webPreferences: own }), 'settings.html')
     prefs.on('closed', () => { prefs = null; setKey() }) // a key that was being chosen works again
   }
   prefs.show()
@@ -315,7 +315,7 @@ function trayMenu(s: State): Menu {
       { label: 'Write to someone', ...(s.prefs.key && keyWorks ? { accelerator: s.prefs.key, registerAccelerator: false } : {}), click: () => openChat(null) },
     ] : []),
     { label: 'Open Evoflock', click: () => showMain() },
-    { label: 'App settings', click: showPrefs },
+    { label: 'This computer', click: showPrefs },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ]
@@ -575,12 +575,12 @@ const fetcher = (url: string, init?: RequestInit) => net.fetch(url, init)
 
 function appMenu(): Menu {
   return Menu.buildFromTemplate([
-    ...(MAC ? [{ label: 'Evoflock', submenu: [{ role: 'about' as const }, { type: 'separator' as const }, { label: 'App settings', accelerator: 'Command+,', click: showPrefs }, { type: 'separator' as const }, { role: 'hide' as const }, { role: 'hideOthers' as const }, { role: 'unhide' as const }, { type: 'separator' as const }, { role: 'quit' as const }] }] : []),
+    ...(MAC ? [{ label: 'Evoflock', submenu: [{ role: 'about' as const }, { type: 'separator' as const }, { label: 'This computer', accelerator: 'Command+,', click: showPrefs }, { type: 'separator' as const }, { role: 'hide' as const }, { role: 'hideOthers' as const }, { role: 'unhide' as const }, { type: 'separator' as const }, { role: 'quit' as const }] }] : []),
     {
       label: 'File', submenu: [
         { label: 'Open Evoflock', accelerator: 'CommandOrControl+O', click: () => showMain() },
         { label: 'Write to someone', click: () => openChat(null) },
-        ...(MAC ? [] : [{ label: 'App settings', accelerator: 'Control+,', click: showPrefs }]),
+        ...(MAC ? [] : [{ label: 'This computer', accelerator: 'Control+,', click: showPrefs }]),
         { type: 'separator' }, { role: 'close' }, ...(MAC ? [] : [{ role: 'quit' as const }]),
       ],
     },
