@@ -81,18 +81,32 @@ test('on a phone there are five places, and the rest is under More', async ({ pa
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'More' })).toHaveAttribute('aria-current', 'page')
 })
 
-test('where nobody lived yet the welcome opens, and after it the birth', async ({ page }) => {
-  let done = false
+test('where nobody ever woke the welcome opens, also when its last press failed, and it ends with the first one', async ({ page }) => {
+  let done = false, one: object = { state: 'empty', alive: false, lifeId: null, birth: null }
   // before the sign-in the house refuses, as it does without this
   const say = (what: string, more: () => object) => page.route(`**/api/${what}`, async (r) => { const response = await r.fetch(); await (response.ok() ? r.fulfill({ response, json: { ...await response.json(), ...more() } }) : r.fulfill({ response })) })
-  await say('creatures', () => ({ creatures: [{ id: 1, name: null, state: 'empty', alive: false }] }))
+  await say('creatures', () => ({ creatures: [{ id: 1, name: null, ...one }] }))
   await say('setup', () => ({ setupDone: done }))
+  const opens = async (at: string, hash: RegExp, menu: boolean) => { await page.goto(`${house.base}/?${at}#/models`); await expect(page).toHaveURL(hash); await expect(page.locator('#menu')).toBeVisible({ visible: menu }) }
   await enter(page)
   await expect(page).toHaveURL(/#\/start$/)
   await expect(page.locator('.ldg')).toBeHidden()
   done = true
-  await page.goto(`${house.base}/?again#/`)
-  await expect(page).toHaveURL(/#\/birth$/)
+  await opens('refused', /#\/start$/, false)
+  one = { ...one, birth: { state: 'failed', error: 'no room' } }
+  await opens('failed', /#\/start$/, false)
+  one = { ...one, birth: { state: 'preparing' } }
+  await opens('preparing', /#\/models$/, true)
+  one = { state: 'dead', alive: false, lifeId: 1, birth: null }
+  await opens('over', /#\/models$/, true)
+})
+
+test('a house that does not answer is not taken for a new one', async ({ page }) => {
+  await enter(page)
+  await page.route('**/api/creatures', (r) => r.fulfill({ status: 502, json: { ok: false, error: 'away' } }))
+  await page.goto(`${house.base}/?away#/models`)
+  await expect(page.locator('#menu')).toBeVisible()
+  await expect(page).toHaveURL(/#\/models$/)
 })
 
 test('a page opens under its address, back goes back, and an address of nothing says so', async ({ page }) => {

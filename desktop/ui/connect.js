@@ -1,11 +1,11 @@
 /* The first start: one press begins on this computer; a house that is elsewhere, or another computer, are the other ways. The same page adds a computer to the open house (#join). */
 const why = location.hash.slice(1), joining = why === 'join'
-const PANES = ['first', 'here', 'other', 'address-pane', 'add', 'place']
+const PANES = ['first', 'here', 'other', 'address-pane', 'add', 'place', 'old']
 let touched = false, pane = '', s = null
 function show(name) {
   pane = name
   for (const p of PANES) $(p).hidden = p !== name
-  const first = { first: 'to-here', add: 'add-here', other: 'host', 'address-pane': why === 'gone' ? 'again' : 'address' }[name]
+  const first = { first: 'to-here', old: 'old-update', add: 'add-here', other: 'host', 'address-pane': why === 'gone' ? 'again' : 'address' }[name]
   if (first) $(first).focus()
 }
 const step = (list, all, now, done) => list.replaceChildren(...all.map(([key, words], i) => {
@@ -28,7 +28,7 @@ function drawHere() {
   const h = s.home, now = h.way === 'linux' ? h.step === 'ready' ? 'open' : h.step : SAME[h.step] ?? h.step, t = h.trouble
   $('here-title').textContent = h.old ? t ? 'The house is still the old version' : 'Bringing the house up to date' : h.open && !['parts', 'bodies'].includes(now) ? 'Opening the house' : h.open ? 'Bringing the house up to date' : 'Making a house on this computer'
   const system = h.way === 'system'
-  $('here-lead').textContent = t ? '' : h.old && !(system && now === 'start') ? 'The app is newer than your house. This takes 5 to 20 minutes, and your agents and what they know stay. The new pages then open by themselves.' : system ? (now === 'start' ? 'Your computer asks for your password, because this installs programs. The app does not see it.' : 'Each lives in a closed part of this computer, away from your files.') : h.way === 'linux' ? 'They live in a small Linux of their own, away from your files. The first time needs a large download.' : now === 'parts' || now === 'bodies' ? 'This is a download of about 1 GB and takes some minutes. Later starts are quick.' : 'They live in a closed part of this computer, away from your files.'
+  $('here-lead').textContent = t ? '' : h.old && !(system && now === 'start') ? 'The app is newer than your house. This takes 5 to 20 minutes, and your agents and what they know stay. It then opens by itself.' : system ? (now === 'start' ? 'Your computer asks for your password, because this installs programs. The app does not see it.' : 'Each lives in a closed part of this computer, away from your files.') : h.way === 'linux' ? 'They live in a small Linux of their own, away from your files. The first time needs a large download.' : now === 'parts' || now === 'bodies' ? 'This is a download of about 1 GB and takes some minutes. Later starts are quick.' : 'They live in a closed part of this computer, away from your files.'
   $('here-lead').hidden = !!t
   $('here-steps').hidden = !!t
   if (!t) step($('here-steps'), system ? SYSTEM : h.way === 'linux' ? LINUX : HERE, now, h.step === 'ready')
@@ -58,11 +58,14 @@ const OTHER = [['reach', 'Reach it'], ['check', 'See whether Evoflock fits there
 const JOIN = [['share', 'Open this house for it: the house starts again for a moment'], ...OTHER.slice(0, 4)].sort((a, b) => ['reach', 'share', 'check', 'copy', 'install'].indexOf(a[0]) - ['reach', 'share', 'check', 'copy', 'install'].indexOf(b[0]))
 // a house is there that this app did not put there: what it would change is shown before anything is changed
 let taking = false
+// a house elsewhere that is open and older than this app is updated by the same form
+let updating = false
 $('other-back').textContent = joining ? 'Close' : 'Choose another place'
 function drawOther() {
   const o = s.other, mine = o.mode === (joining ? 'host-agent' : 'observatory'), busy = o.working && mine, done = mine && o.step === 'done', there = mine && !busy ? o.already : null
-  $('other-title').textContent = there ? (taking ? `Update ${o.name} from this app?` : 'Evoflock already runs there') : joining ? 'Add a computer' : 'Put Evoflock on another computer'
+  $('other-title').textContent = there ? (taking ? `Update ${o.name} from this app?` : 'Evoflock already runs there') : updating ? 'Update Evoflock there' : joining ? 'Add a computer' : 'Put Evoflock on another computer'
   $('other-lead').textContent = there ? (taking ? 'It gets the version of this app now, in 5 to 20 minutes.' : `A house with its agents lives on ${o.name}. Nothing was changed on it.`)
+    : updating ? 'The app signs in to that computer once, with your name and password there, and puts its own version on it. Everybody who lives there stays.'
     : joining ? 'Creatures can live on it, and you see them here with the others.' : 'It should be one that stays on, in the same network as this one.'
   $('there-open').hidden = !there || taking
   $('there-take').hidden = !there?.can || taking
@@ -80,8 +83,9 @@ function drawOther() {
   $('other-log').textContent = o.log
   $('other-go').hidden = busy || (!!there && !taking)
   $('other-row').hidden = $('other-go').hidden
-  $('other-go').textContent = done ? 'See your computers' : joining ? 'Add it' : there ? 'Update it' : 'Put it there'
+  $('other-go').textContent = done ? 'See your computers' : joining ? 'Add it' : there || updating ? 'Update it' : 'Put it there'
   $('other-back').hidden = busy
+  if (!joining) $('other-back').textContent = updating ? 'Back' : 'Choose another place'
   if (done && joining) { $('other-title').textContent = `${o.name} is in the house`; $('other-lead').textContent = 'You can wake a creature on it now.' }
 }
 $('to-other').addEventListener('click', () => show('other'))
@@ -102,7 +106,7 @@ $('there-go').addEventListener('click', async () => {
   $('other-said').textContent = ''
   try { await call('connect', s.other.already.origin) } catch (err) { $('other-said').textContent = err.message } finally { $('there-go').disabled = false }
 })
-$('other-back').addEventListener('click', () => { if (joining) return canPlace() ? show('add') : window.close(); taking = false; call('forget').catch(() => {}); show('first') })
+$('other-back').addEventListener('click', () => { if (joining) return canPlace() ? show('add') : window.close(); taking = false; call('forget').catch(() => {}); show(updating ? 'old' : 'first'); updating = false })
 
 // ---- this computer as one more environment of a house that lives elsewhere
 const PLACE = { linux: [...LINUX.slice(0, 4), ['open', 'Join the house']], docker: [HERE[0], ['parts', 'Get the parts'], ['start', 'Start the closed part'], ...HERE.slice(3, 5), ['open', 'Join the house']] }
@@ -138,6 +142,21 @@ $('add-other').addEventListener('click', () => show('other'))
 $('add-close').addEventListener('click', () => window.close())
 $('place-go').addEventListener('click', () => call('joined'))
 $('place-back').addEventListener('click', () => { if (s.place?.working) void call('placeCancel'); show('add') })
+
+// ---- a house elsewhere that is older than this app
+function drawOld() {
+  if (!s.old) return
+  const { hostname } = new URL(s.old.origin)
+  $('old-lead').textContent = `Evoflock on ${hostname} is ${s.old.version ? `version ${s.old.version}` : 'older than 0.12.0'}, and this app is ${s.version}. The update takes 5 to 20 minutes.`
+}
+$('old-go').addEventListener('click', () => call('oldFine'))
+$('old-update').addEventListener('click', () => {
+  updating = true
+  if (!$('host').value) $('host').value = new URL(s.old.origin).hostname.replace(/^\[|\]$/g, '')
+  show('other')
+  drawOther()
+  $('user').focus()
+})
 
 // ---- an address
 const gone = why === 'gone'
@@ -175,8 +194,9 @@ follow((next) => {
   s = next
   if (!touched && s.origin) $('address').value = s.origin
   // it was closed and opened again while something was at work
-  if (!pane) show(joining && canPlace() && !s.other.working ? (s.place.working || s.place.there ? 'place' : 'add') : joining || (s.other.working && s.other.mode === 'observatory') ? 'other' : why === 'here' || s.home.working ? 'here' : gone ? 'address-pane' : 'first')
+  if (!pane) show(joining && canPlace() && !s.other.working ? (s.place.working || s.place.there ? 'place' : 'add') : joining || (s.other.working && s.other.mode === 'observatory') ? 'other' : why === 'old' && s.old ? 'old' : why === 'here' || s.home.working ? 'here' : gone ? 'address-pane' : 'first')
   drawHere()
   drawOther()
   drawPlace()
+  drawOld()
 })

@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { createServer } from 'node:http'
+import { createServer, request } from 'node:http'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -212,7 +212,7 @@ test('the observatory’s page can read and change the choices about the app, an
       await a.set({ tellDrew: false, onClose: 'sleep' })
       return { has: Object.keys(a).sort(), first, set, refused, heard }
     })
-    assert.deepEqual(r.has, ['addComputer', 'choosingKey', 'getUpdate', 'lookForUpdate', 'onChange', 'read', 'set'])
+    assert.deepEqual(r.has, ['addComputer', 'choosingKey', 'getUpdate', 'lookForUpdate', 'onChange', 'read', 'set', 'updateHouse'])
     assert.deepEqual([r.first.prefs.onClose, r.first.prefs.key, r.first.prefs.tellDrew, r.first.canStart, r.first.update.state], ['sleep', 'Control+Alt+K', false, Boolean(process.env.ELECTRON), 'never'])
     assert.ok(!JSON.stringify(r.first).includes(w.base))
     assert.deepEqual([r.set.prefs.onClose, r.set.prefs.tellDrew], ['live', true])
@@ -336,6 +336,69 @@ esac
   }
 })
 
+test('an older house elsewhere: the page is the app’s own, its version is said first, and one can go on without the update', async () => {
+  await app.close()
+  // what stands in for it has the address of another computer, a page of its own that must not be seen, and the rest of the real house
+  const real = new URL(w.base)
+  let says: Record<string, string> = {}
+  const asked: string[] = [], who: Record<string, string | undefined> = {}
+  const elsewhere = createServer((q, r) => {
+    asked.push(q.url!)
+    // a page that an agent made, in its closed frame
+    if (q.url === '/canvas/made/') { r.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': 'sandbox allow-scripts' }); return r.end('<script>fetch("/from-frame", { method: "POST", mode: "no-cors", body: "x" })</script>') }
+    if (q.url === '/from-page' || q.url === '/from-frame') { who[q.url] = `${q.headers.origin} ${q.headers.cookie ? 'signed in' : 'nobody'}`; return r.end('{}') }
+    if (q.url === '/' || q.url === '/app.js') { r.writeHead(200, { 'content-type': 'text/html', ...says }); return r.end('<title>the old page</title>') }
+    const on = request({ host: real.hostname, port: real.port, path: q.url, method: q.method, headers: q.headers }, (a) => { r.writeHead(a.statusCode!, a.headers); a.pipe(r) })
+    q.pipe(on)
+  }).listen(0, '127.0.0.1')
+  await once(elsewhere, 'listening')
+  const base = `http://127.0.0.1:${(elsewhere.address() as { port: number }).port}`, before = readFileSync(join(data, 'app.json'), 'utf8')
+  writeFileSync(join(data, 'app.json'), JSON.stringify({ ...JSON.parse(before), origin: base }))
+  try {
+    await launch()
+    const p = await page('connect.html#old')
+    await p.waitForFunction(() => /older than 0\.12\.0/.test(document.getElementById('old-lead')!.textContent!))
+    await shot(p, 'house-elsewhere-old')
+    await p.click('#old-update')
+    assert.equal(await p.inputValue('#host'), '127.0.0.1')
+    assert.equal(await p.textContent('#other-title'), 'Update Evoflock there')
+    await shot(p, 'house-elsewhere-update')
+    await p.click('#other-back')
+    await p.click('#old-go')
+    const own = await page(base)
+    // a cookie counts for every port of an address, so the login of before is one here. A change, a file sent and one fetched are the house’s
+    await own.waitForSelector('#page h1')
+    assert.notEqual(await own.title(), 'the old page')
+    const got = await own.evaluate(async () => {
+      const bytes = new Uint8Array(300_000).fill(7), up = await fetch('/api/chat/files?name=a.bin', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes }).then((r) => r.json())
+      const id = up.file?.id ?? up.id, whole = await fetch(`/api/chat/files/${id}`).then((r) => r.arrayBuffer()), part = await fetch(`/api/chat/files/${id}`, { headers: { range: 'bytes=10-19' } }), said = await fetch('/api/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"step":"nothing"}' })
+      return { up: JSON.stringify(up).slice(0, 200), length: whole.byteLength, part: [part.status, (await part.arrayBuffer()).byteLength], status: said.status }
+    })
+    assert.equal(got.length, 300_000, got.up)
+    assert.deepEqual(got.part, [206, 10])
+    assert.equal(got.status, 400)
+    assert.equal(asked.includes('/app.js'), false)
+    // the house can tell its person from a page that an agent made: who asks is as in a browser
+    await own.evaluate(async () => { await fetch('/from-page', { method: 'POST' }); const f = document.createElement('iframe'); f.src = '/canvas/made/'; document.body.append(f) })
+    await until('the frame asked', () => who['/from-frame'])
+    assert.deepEqual(who, { '/from-page': `${base} signed in`, '/from-frame': 'null nobody' })
+    // it is not asked again after a start, until one of the two is another version
+    await app.close()
+    await launch()
+    await (await page(base)).waitForSelector('#page h1')
+    await app.close()
+    says = { 'x-evoflock-version': '0.0.1' }
+    await launch()
+    const again = await page('connect.html#old')
+    await again.waitForFunction(() => /version 0\.0\.1/.test(document.getElementById('old-lead')!.textContent!))
+  } finally {
+    await app.close()
+    elsewhere.closeAllConnections(); elsewhere.close()
+    writeFileSync(join(data, 'app.json'), before)
+    await launch()
+  }
+})
+
 test('started by the computer it shows no window; an observatory that is gone is said, and it comes back by itself', async () => {
   await app.close()
   const port = Number(new URL(w.base).port)
@@ -348,7 +411,7 @@ test('started by the computer it shows no window; an observatory that is gone is
   const p = await page('connect.html#gone')
   await p.waitForFunction(() => document.getElementById('title')!.textContent === 'It does not answer')
   await shot(p, 'gone')
-  const back = createServer((q, r) => { r.setHeader('content-type', q.url === '/' ? 'text/html' : 'application/json'); r.statusCode = q.url === '/' ? 200 : 401; r.end(q.url === '/' ? '<title>Observatory</title>' : '{}') }).listen(port, '127.0.0.1')
+  const back = createServer((q, r) => { r.setHeader('content-type', q.url === '/' ? 'text/html' : 'application/json'); r.setHeader('x-evoflock-version', '99.0.0'); r.statusCode = q.url === '/' ? 200 : 401; r.end(q.url === '/' ? '<title>Observatory</title>' : '{}') }).listen(port, '127.0.0.1')
   await p.click('#again')
   // what the link leads to waited for it
   await page(`${w.base}/#/agent/@ada-l/marlow/3`)

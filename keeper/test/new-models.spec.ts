@@ -178,10 +178,12 @@ test('a Claude plan: Claude’s page opens, its code connects, and a refused one
   } finally { await x.close() }
 })
 
-test('a plan signed in to before anybody is awake is shown, and can be signed out of', async ({ page }) => {
+test('a plan signed in to while nobody is awake is shown, and can be signed out of', async ({ page }) => {
   const x = await modelsWorld({ alive: false })
   try {
     let state = 'connected'
+    // where nobody ever woke only the welcome opens: here somebody lived before
+    await page.route('**/api/creatures', async (r) => { const response = await r.fetch(), b = response.ok() ? await response.json() : null; await r.fulfill(b ? { response, json: { ...b, creatures: b.creatures.map((c: object) => ({ ...c, state: 'dead', lifeId: 1 })) } } : { response }) })
     await page.route('**/api/claude', (r) => r.fulfill({ json: { state, kind: state === 'connected' ? 'subscription' : null, checkedAt: 1 } }))
     await page.route('**/api/claude/disconnect', (r) => { state = 'not-connected'; return r.fulfill({ json: { state, kind: null, checkedAt: 1 } }) })
     const wrong = await enter(page, x.w.base, '#/models')

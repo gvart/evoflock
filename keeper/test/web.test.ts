@@ -1280,6 +1280,7 @@ test('every observatory file is served without a session, under the strict CSP',
       const r = await fetch(w.base + f)
       assert.equal(r.status, 200, f)
       assert.match(r.headers.get('content-security-policy')!, /default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'/)
+      assert.equal(/^\d+\.\d+\.\d+$/.test(r.headers.get('x-evoflock-version') ?? ''), f === '/', 'the desktop app asks the first page which version the house is')
       assert.match(r.headers.get('content-type')!, f.endsWith('.css') ? /text\/css/ : f.endsWith('.js') ? /javascript/ : /text\/html/)
     }
   } finally { await w.close() }

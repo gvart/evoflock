@@ -48,6 +48,7 @@ import { checkName } from './accounts.ts'
 import { finePayload, finesIn, forgetPayload, sameAct } from './fine.ts'
 import { addHosts, Gathering, machineOf, ofBody, reasonsOf, wroteId, type Needs, type One, type Wait } from './needs.ts'
 import { doMany, readSteps, type Doer, type Outcome } from './many.ts'
+import { versionHere } from './house-parts.ts'
 import { cutSteps, stepsOf, stepsText, versionBefore, type Span, type Step } from './steps.ts'
 import type { AnyCommand } from './helper-client.ts'
 import type { BoundsCommand } from './bounds-set.ts'
@@ -251,6 +252,8 @@ function checkPassword(pw: string, stored: string): boolean {
   const got = scryptSync(pw, Buffer.from(saltHex, 'hex'), want.length)
   return got.length === want.length && timingSafeEqual(got, want)
 }
+
+const VERSION = versionHere()
 
 /** The page of the observatory (public/, its README.md): any file of it, by a name that can't lead out of its folder. */
 const PAGE = /^\/((?:[a-z][a-z0-9-]*\/)?[a-z][a-z0-9-]*\.(js|css|html|svg))$/
@@ -1893,6 +1896,8 @@ function makeSite(o: SiteOptions) {
     const path = url.pathname
     const method = req.method ?? 'GET'
     res.setHeader('x-content-type-options', 'nosniff')
+    // the desktop app brings a page of its own, and says when a house is older than that
+    if (VERSION && path === '/') res.setHeader('x-evoflock-version', VERSION)
     // the only frames here are the canvases, each under an address of its own
     const host = plainHost(req.headers.host)
     res.setHeader('content-security-policy', "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; frame-src " + (host ? `${host}/canvas/` : "'none'"))

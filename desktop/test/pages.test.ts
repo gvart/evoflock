@@ -1,0 +1,38 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { answerFor, isOlder, pageFile, versionOf } from '../src/pages.ts'
+
+const dir = join(import.meta.dirname, '..', '..', 'keeper', 'public'), origin = 'http://pi.local:8080'
+
+test('the files of the page are the app’s, everything else is the house’s', () => {
+  assert.deepEqual(pageFile('GET', `${origin}/`, origin), { file: 'index.html', type: 'text/html; charset=utf-8' })
+  assert.equal(pageFile('GET', `${origin}/pages/start.js?x=1`, origin)?.file, 'pages/start.js')
+  for (const path of ['/api/creatures', '/login', '/canvas/a/index.html', '/lib/../../src/web.ts', '/api/chat/files/3']) assert.equal(pageFile('GET', origin + path, origin), null, path)
+  assert.equal(pageFile('POST', `${origin}/`, origin), null)
+  assert.equal(pageFile('GET', 'http://other:8080/app.js', origin), null)
+  assert.equal(pageFile('GET', `${origin}/app.js`, null), null)
+})
+
+test('the first page waits for the house, and one that is gone or has a door before it is seen as that', async () => {
+  const get = (path: string, more = {}) => answerFor({ requestId: '1', request: { method: 'GET', url: origin + path }, ...more }, dir, origin)
+  assert.deepEqual(await get('/'), { how: 'go on' })
+  assert.deepEqual(await get('/', { responseStatusCode: 403 }), { how: 'go on' })
+  assert.deepEqual(await get('/', { responseErrorReason: 'Failed' }), { how: 'go on' })
+  assert.deepEqual(await get('/api/setup'), { how: 'go on' })
+  const first = await get('/', { responseStatusCode: 200 }), file = await get('/pages/start.js'), none = await get('/pages/not-there.js')
+  assert.ok(first.how === 'answer' && file.how === 'answer' && none.how === 'answer')
+  assert.match(String(first.body), /src="app\.js"/)
+  assert.match(first.headers['content-security-policy']!, /frame-src http:\/\/pi\.local:8080\/canvas\//)
+  assert.equal(file.headers['content-type'], 'text/javascript; charset=utf-8')
+  assert.equal(none.status, 404)
+})
+
+test('which version a house is, and whether it is older than the app', async () => {
+  const says = (h: Record<string, string>) => versionOf(origin, async () => new Response('', { headers: h }))
+  assert.equal(await says({ 'x-evoflock-version': '0.12.0' }), '0.12.0')
+  assert.equal(await says({}), null)
+  assert.equal(await says({ 'x-evoflock-version': '<b>' }), null)
+  assert.equal(await versionOf(origin, async () => { throw new Error('gone') }), undefined)
+  assert.deepEqual([isOlder(null, '0.12.0'), isOlder('0.11.0', '0.12.0'), isOlder('0.12.0', '0.12.0'), isOlder('0.13.0', '0.12.0')], [true, true, false, false])
+})

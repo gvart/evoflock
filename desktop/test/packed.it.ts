@@ -73,7 +73,7 @@ test('the packed app starts, finds the observatory, and shows who lives there', 
   const now = { at: 10, timeZone: 'Europe/Berlin', paused: false, alerts: [], goals: [{ status: 'active', text: 'Draws a bird' }], message: null }
   const obs = createServer((q, r) => {
     const json = (v: unknown) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(v)) }
-    if (q.url === '/') { r.setHeader('content-type', 'text/html'); r.end('<title>Observatory</title><h1>Here</h1>') }
+    if (q.url === '/') { r.setHeader('content-type', 'text/html'); r.setHeader('x-evoflock-version', '99.0.0'); r.end('<title>Observatory</title><h1>Here</h1>') }
     else if (q.url === '/api/creatures') json({ creatures: [{ id: 1, name: 'Alba', alive: true, awake: true, mode: 'with' }] })
     else if (q.url === '/api/unread') json({ talk: { byCreature: {} } })
     else if (q.url === '/api/c/1/now') json(now)
@@ -89,7 +89,10 @@ test('the packed app starts, finds the observatory, and shows who lives there', 
       await first.fill('#address', `127.0.0.1:${port}`)
       await first.click('#go')
       const main = await page(`127.0.0.1:${port}`)
-      assert.equal(await main.textContent('h1'), 'Here')
+      // the page is the one that was packed, not that of the observatory; the few lines above know nothing of a setup, and it says so
+      await main.waitForSelector('#in:not([hidden])')
+      assert.equal(await main.locator('script[src="app.js"]').count(), 1)
+      assert.equal(await main.getByText('Here', { exact: true }).count(), 0)
       await shot(main, 'packed')
       // what the app was told is on the disk, so the next start knows it
       assert.equal(JSON.parse(readFileSync(join(data, 'app.json'), 'utf8')).origin, `http://127.0.0.1:${port}`)
@@ -299,8 +302,13 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
       await shot(main, 'linux-update')
       await main.click('#here-old')
       await until('the old version', () => main.url().startsWith(`http://127.0.0.1:${houses.here.port}`) || undefined)
-      const plan = () => main.evaluate(async () => ({ same: 'stayed' in window, offers: (await (await fetch('/pages/start.js')).text()).includes('later: name') })).catch(() => null)
-      assert.equal((await until('its pages', plan))?.offers, false)
+      // the page is the app's own by now; what the house itself has, for a browser, tells its version
+      const plan = async () => {
+        const [same, theirs] = await Promise.all([main.evaluate(() => 'stayed' in window).catch(() => null), fetch(`http://127.0.0.1:${houses.here.port}/pages/start.js`).then((r) => r.text(), () => null)])
+        return same === null || !theirs ? null : { same, offers: theirs.includes('later: name') }
+      }
+      assert.equal((await until('its pages', async () => await plan() ?? undefined)).offers, false)
+      assert.match(await main.evaluate(async () => (await fetch('/pages/start.js')).text()), /later: name/)
       await main.evaluate(() => { Object.assign(window, { stayed: true }) })
       await until('the new pages, loaded by themselves', async () => {
         assert.ok(!ended(), 'the app ended by itself')

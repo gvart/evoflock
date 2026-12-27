@@ -10,7 +10,9 @@ The whole of Evoflock as an app, for Windows, Mac and Linux. At its first start 
 
 Then it shows that observatory in a window of its own. The agents don't stop when the window is closed.
 
-- **The window** shows the observatory's own page. Links to other sites open in your browser. It has one size, as a
+- **The window** shows the page that is packed with the app, and the house only gives it the data. So a new app has new pages at once, also when
+  the house on another computer is still an older version. The app says that when it opens such a house, and offers to update it. A browser gets the
+  page from the house, as before. Links to other sites open in your browser. It has one size, as a
   program does: no zoom by keys, menu or pinch. A whiteboard still zooms.
 - **The picture in the system's bar** shows whether somebody is awake. An orange dot means that somebody wrote or needs you.
   A press opens who is awake, what waits, and "Pause all". On Linux it is a plain menu.
