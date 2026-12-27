@@ -259,8 +259,17 @@ export class Chat {
     })
   }
 
+  /** Whether this is the talk of one creature and the owner, and no room. */
+  isBetweenTwo(roomId: number): boolean { return this.one("SELECT 1 AS y FROM rooms WHERE id = ? AND kind = 'one'", roomId) !== undefined }
+  /** Whether the owner said something since then to this one alone, or in a room it is in. */
+  askedLately(me: Life, since: number): boolean {
+    return this.one(`SELECT 1 AS y FROM words w JOIN rooms r ON r.id = w.room_id WHERE w.kind = 'said' AND w.creature = ? AND w.at > ? AND w.gone_at IS NULL
+      AND ((r.kind = 'one' AND r.creature = ? AND r.life = ?) OR EXISTS (SELECT 1 FROM members m WHERE m.room_id = r.id AND m.creature = ? AND m.life = ? AND m.left_at IS NULL)) LIMIT 1`, PERSON, since, me.creature, me.life, me.creature, me.life) !== undefined
+  }
   /** What a project has to tell one of its team, in order with everything else it hears. */
   tellWork(to: Life, roomId: number, data: Record<string, unknown>): void {
+    // of what one does alone it hears as of a job
+    if (this.isBetweenTwo(roomId)) { if (this.me(to.creature)?.life === to.life) this.tx(() => this.tell([to], 'work', roomId, null, data)); return }
     this.tx(() => { if (this.one('SELECT 1 AS y FROM members WHERE room_id = ? AND creature = ? AND life = ?', roomId, to.creature, to.life)) this.tell([to], 'work', roomId, null, data) })
   }
   /** As sayAs, by the room's own id. Gives back the files that went with it. */

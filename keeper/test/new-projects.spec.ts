@@ -173,3 +173,57 @@ for (const theme of ['dark', 'light']) test(`everything fits and can be read at 
     }
   }
 })
+
+const GARDEN = { name: 'Website for the garden club', about: 'A website for our garden club', gives: 'A website with five pages, online', steps: [{ title: 'Collect what the club needs', done: true }, { title: 'Draw the pages', minutes: 40 }, { title: 'Put it online', minutes: 10 }] }
+test('what an agent does alone is a list of steps, a line in Work, and a card in the talk that follows it', async ({ page }) => {
+  const { id, room, project } = work.alone(2, GARDEN)
+  work.step(2, 'progress', { project, step: 2, done: 3, of: 5, text: 'The pages for photos' })
+  const wrong = await enter(page, `#/projects/${id}`)
+  await expect(page.locator('.hdx .ss')).toContainText('Moss does it. 1 of 3 steps are done.')
+  const steps = page.locator('.sls > li')
+  await expect(steps).toHaveCount(3)
+  await expect(steps.nth(1)).toHaveClass(/on/)
+  await expect(steps.nth(1)).toContainText('3 of 5')
+  await expect(page.locator('.jrm').getByText('Who does what')).toHaveCount(0)
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/project.png` })
+  await steps.nth(2).locator('.slb').click()
+  await expect(steps.nth(2).getByRole('button', { name: 'Change it' })).toBeVisible()
+  expect(await cramped(page, false)).toEqual([])
+  expect(await pale(page)).toEqual([])
+  await page.goto(`${house.base}/#/work`)
+  const line = page.locator('.wtr').filter({ hasText: GARDEN.name })
+  await expect(line).toContainText('Draw the pages')
+  await expect(line).toContainText('1 of 3 steps')
+  await expect(line).toContainText('Moss, from your talk')
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/work.png` })
+
+  await page.goto(`${house.base}/#/talk/${room}`)
+  const card = page.locator('#page .wcd').filter({ hasText: GARDEN.name })
+  await expect(card).toContainText('Going on')
+  await expect(card).toContainText('Draw the pages')
+  await expect(card).toContainText('3 of 5')
+  await card.scrollIntoViewIfNeeded()
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/talk.png` })
+  // it follows the work by itself, without the page being opened again
+  work.step(2, 'hand_in', { project, step: 2, text: 'Five pages are drawn' })
+  await expect(card).toContainText('2 of 3 steps', { timeout: 12_000 })
+  work.step(2, 'hand_in', { project, step: 3, text: 'It is online' })
+  await expect(card).toContainText('Ready to look at', { timeout: 12_000 })
+  yes(id)
+  await expect(card).toContainText('3 of 3 steps', { timeout: 12_000 })
+  await expect(card).toContainText('Done')
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/talk-done.png` })
+  await card.getByRole('link', { name: 'Look at it' }).click()
+  await expect(page.locator('.ppr')).toContainText('It is online')
+  expect(wrong).toEqual([])
+})
+
+test('the steps of one agent fit on a phone', async ({ page }) => {
+  const { id } = work.alone(3, { ...GARDEN, name: 'A song for Mia' })
+  await enter(page, `#/projects/${id}`, { width: 390, height: 844 })
+  await expect(page.locator('.sls > li')).toHaveCount(3)
+  // the page is still a little smaller while it comes in
+  await expect.poll(() => cramped(page, true)).toEqual([])
+  expect(await pale(page)).toEqual([])
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/phone.png` })
+})

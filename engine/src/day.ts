@@ -22,6 +22,16 @@ function workIds(brain: Brain): number[] {
 }
 /** A goal its person asked for is work. */
 export const markWork = (brain: Brain, goal: number): void => brain.setState(WORK, JSON.stringify([...new Set([...workIds(brain), goal])]));
+// While it is at a step or a job, it rests only shortly between wakes. After wakes that brought nothing the rests grow, and
+// then it is left to itself: what does not move must not use up its energy.
+const GO_ON_MS = [5, 15, 45].map((m) => m * 60_000);
+/** state: how many wakes in a row brought nothing to what it is at */
+export const IDLE_KEY = "workIdle";
+/** The longest rest now, as it is at work for its person; null when nothing presses. In its free time only a job does. */
+export function goesOnIn(brain: Brain, kind: Kind | undefined): number | null {
+  if (brain.state("atJob") !== "1" && (kind === "rest" || brain.state("atWork") !== "1")) return null;
+  return GO_ON_MS[Number(brain.state(IDLE_KEY)) || 0] ?? null;
+}
 /** Its work that is not done or dropped. */
 export function workNow(brain: Brain): Goal[] {
   const ids = new Set(workIds(brain));
@@ -59,6 +69,12 @@ export const ON_CALL_PROJECT = " A step of a project that you can begin wakes yo
 
 /** With the first line, for one that has a job. */
 export const ON_CALL_JOB = " So does a job your person gives you, and you go on waking until you have handed it in or asked them something.";
+
+/** Work that was kept as a goal and is big: its person cannot see it there. Null when there is none. */
+export function hiddenWork(brain: Brain, big: number): string | null {
+  const l = workNow(brain).filter((g) => { const p = brain.progress(g.id); return p.total >= big && p.done < p.total; });
+  return l.length ? `Your person asked you for this, and cannot see it, as it is only a goal of yours: ${list(l)}. Move it to Work now with start_project, with its id as goal and the steps that are done marked so. Then go on with it there.` : null;
+}
 
 /** Told at its birth, with the task it was given. */
 export const taskLine = (work: Goal[]): string => `Your person has something for you to do, kept in your goals: ${list(work)}. Mark it done when it is.`;

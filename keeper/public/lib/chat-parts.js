@@ -8,6 +8,7 @@ import { inline } from './rich.js'
 import { clock, when } from './time.js'
 import { did, icon } from './ui.js'
 import { html } from './view.js'
+import { workCard } from './work-card.js'
 
 /** Somebody's words, in one run: with links, bold words and shown whiteboards. All of a message with its lists and code: `rich`. */
 export const said = inline
@@ -37,6 +38,7 @@ function how(h) {
 /** What the house did when it was told to, `m` of the kind 'did'. */
 export function didCard(m) {
   const t = m.did
+  if (t.project) return workCard(t.project, m.text)
   // a question of an agent and what you answered
   if (t.answered) {
     const holds = t.grant && !t.undoneAt && (t.until === null || t.until > Date.now())

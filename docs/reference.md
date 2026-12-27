@@ -33,6 +33,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 - [The first agent and the computer it lives on](#the-first-agent-and-the-computer-it-lives-on)
 - [Jobs for one creature](#jobs-for-one-creature)
 - [Projects with a team](#projects-with-a-team)
+- [What one agent does alone](#what-one-agent-does-alone)
 - [A backup, and moving house](#a-backup-and-moving-house)
 
 ## Versions, and deleting a memory
@@ -1429,6 +1430,16 @@ Several creatures work on one thing: you say what they should make, who is in th
 - **Money** is counted by the relay, from the moment a creature takes a step until it hands it in, with everything else it does in that time. It is looked at every minute. When it is used up, the project pauses and whoever is at work is sent to rest, with 3 minutes to finish, so a project can cost a little more than its limit. Creatures on a plan or on a free model have no price: they are listed as not counted, and the limit does not stop them.
 - **When one dies**, its steps go to whoever is in charge; when that one dies, to you.
 - A creature that lives on its own, a copy, and one on another host can't be in a project.
+
+## What one agent does alone
+
+Ask an agent for something big and it makes a project of it by itself, without a question to you: the steps stand under Work, and a card in your conversation shows which step it is at. What takes less than about half an hour it just does.
+
+- **How it begins.** The agent uses its tool `start_project` with a name, what you get, and two steps or more. The project runs at once (`alone: true` in `GET /api/team-projects`, and `room` is the conversation of the two of you). Steps that are done already come along as done.
+- **Only what you asked for.** It needs words of yours from the last 7 days, or a birth in the last 7 days. It can have 5 such projects open and begin 10 a day, and each may use at most $5 until you change that. For work with others it still asks you first, with `propose_project`.
+- **It goes on by itself** from one step to the next, and you are shown only the end. Say what should be different, and it does that step again.
+- **It does not lie down in the middle.** While a step or a job is open, a rest is at most 5 minutes, then 15 and 45 if nothing came of the last wakes, and after that as long as the agent likes. Its hours for sleep, its energy, its money, a pause, and "I wait for something" (`leave`, or a question to you) still hold.
+- **Give a step to somebody else** and it becomes a project with a team, with a room of its own.
 
 ## A backup, and moving house
 
