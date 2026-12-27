@@ -17,3 +17,18 @@
 /* a narrow window: each row is a card, and its parts stand under its name */
 .m .xb-h { display: none } .m .xb-r { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--sp-2) 0 } .m .xb-w { grid-column: 1 / 2 } .m .xb-a { grid-column: 2 / 3; grid-row: 1 }
 .m .xb-c { grid-auto-flow: row; justify-items: start; place-items: start; padding: var(--sp-2) var(--sp-2); background: var(--surface); text-align: left } .m .xb-pn { display: block }
+/* what each adds: a range on one line of points, the model alone at zero */
+.xb-m { margin-top: var(--sp-3); overflow-x: auto } .xb-k { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-3) 0 }
+.xb-g { margin: var(--sp-4) 0; padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-3); background: var(--quiet) } .xb-g h2, .xb-o h2, .xb-ph { margin: 0; font-size: var(--fs-4); font-weight: 650; overflow-wrap: anywhere } .xb-g h2 .sm, .xb-o h3 .sm { font-weight: 500 }
+.xb-g ul, .xb-o ul { list-style: none; margin: 0; padding: 0 } .xb-g li, .xb-gx { display: grid; grid-template-columns: 230px minmax(0, 1fr) 84px; gap: var(--sp-4); align-items: center }
+.xb-g li { border-top: 1px solid var(--line); padding: var(--sp-2) 0 } .xb-gx { margin-top: var(--sp-4); padding-bottom: var(--sp-2); font-size: var(--fs-1); color: var(--t2) } .xb-gx > span:last-child, .xb-gp { text-align: right; white-space: nowrap }
+.xb-gl { position: relative; height: 20px } .xb-gl i { position: absolute; transform: translateX(-50%); font-style: normal; white-space: nowrap } .xb-gl i:first-child { transform: none } .xb-gl i:last-child { transform: translateX(-100%) } .xb-gl i.z { color: var(--t1); font-weight: 650 }
+.xb-v2 { display: block; font-size: var(--fs-1); font-weight: 600; color: var(--t2) } .xb-v2.on { color: var(--t1) }
+.xb-gb { position: relative; height: 44px; --c: var(--edge-hi) } .xb-gb.on { --c: var(--acc) } .xb-gb i { position: absolute }
+.xb-gb .z { top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--edge) } .xb-gb .r { top: 17px; height: 10px; min-width: 4px; border-radius: var(--r-pill); background: var(--c); opacity: .4 }
+.xb-gb .d { top: 14px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 3px var(--quiet) }
+.xb-gp b { font-size: var(--fs-3); font-weight: 650 } .xb-gn { margin-top: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-2); background: var(--surface); font-size: var(--fs-1); color: var(--t2) } .xb-gn p { margin: 0 } .xb-gn p + p { margin-top: var(--sp-1) } .xb-gn b { color: var(--t1) }
+.xb-ph { margin-top: var(--sp-5); margin-bottom: var(--sp-3) }
+.xb-o { margin-top: var(--sp-5); padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-3) } .xb-o.old { border-style: dashed; border-color: var(--edge) } .xb-o > .sm { margin: var(--sp-1) 0 var(--sp-3) }
+.xb-o h3 { margin: var(--sp-3) 0 var(--sp-2); font-size: var(--fs-3); font-weight: 650; overflow-wrap: anywhere } .xb-o li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-1) var(--sp-4); padding: var(--sp-1) 0; font-size: var(--fs-1); color: var(--t2) } .xb-o li b { color: var(--t1) } .xb-ob .btn { margin-top: var(--sp-2) }
+.m .xb-gx { display: none } .m .xb-g { padding: var(--sp-4) } .m .xb-g li { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3) } .m .xb-gb { grid-column: 1 / -1; grid-row: 2 }

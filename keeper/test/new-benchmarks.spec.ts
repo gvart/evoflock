@@ -9,7 +9,7 @@ test.afterAll(async () => { await house.close() })
 test('a benchmark shows for each, and for the model alone, how many tasks were right every time, and what stands behind the number', async ({ page }) => {
   await lab(page, { runs: [benchRun(1)] })
   const wrong = await enter(page, house, '#/benchmarks')
-  await expect(page.getByRole('heading', { name: 'How good, and how sure?' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'What does each agent add?' })).toBeVisible()
   await expect(page.locator('.lct').getByRole('link', { name: 'Tests', exact: true })).toHaveAttribute('href', '#/tests')
   const alba = page.getByRole('group', { name: 'Alba' }), alone = page.getByRole('group', { name: 'The model alone' })
   await expect(alba.getByRole('button')).toHaveCount(4)
@@ -19,8 +19,13 @@ test('a benchmark shows for each, and for the model alone, how many tasks were r
   await expect(page.locator('#page')).toContainText('thought with local/standin')
   // what was right only sometimes is told apart from right and from wrong, and each time is shown
   // the grade under each name is what it adds to the model alone, and with which model is said
-  await expect(alba).toContainText(/Adds \d+ points, give or take \d+/)
-  await expect(page.locator('#page')).toContainText('it answered as standin-2026-11')
+  const adds = page.getByRole('region', { name: 'What each adds' })
+  await expect(adds.getByRole('heading', { name: /^With standin-2026-11 · the model alone has \d+ points$/ })).toBeVisible()
+  // who adds most stands first; one whose range reaches zero is no better and no worse, and is said so
+  await expect(adds.getByRole('listitem').first()).toContainText(/^Alba\s*Adds \d+ points\s*give or take \d+/)
+  await expect(adds.getByRole('listitem').nth(1)).toContainText(/^Moss\s*No clear difference\s*between −\d+ and \+\d+/)
+  await expect(adds).toContainText(/Alba is better than Moss, by \d+ points, give or take \d+\./)
+  await expect(page.locator('#page')).toContainText('asked on this computer')
   await expect(page.locator('#page')).toContainText('Compare grades only when the benchmark and the model are the same.')
   await alba.getByRole('button', { name: /^Alba, Remembers what changed/ }).click()
   const side = page.getByRole('region', { name: 'The result' })
@@ -58,6 +63,27 @@ test('a run is started with who, which benchmark and how often; the price comes 
   expect((sent[0]!.body.who as unknown[]).length).toBeGreaterThan(0)
 })
 
+test('grades with another model are a list of their own, and runs of before stand apart as the old method', async ({ page }) => {
+  const strong = benchRun(3), old = benchRun(1, {}, 'core-1')
+  strong.on = { id: 'strong-2026-12', provider: 'local' }
+  await lab(page, { runs: [old, benchRun(2), strong] })
+  const wrong = await enter(page, house, '#/benchmarks')
+  // the newest run is shown, and the other model is beside it, never in its list
+  await expect(page.getByRole('region', { name: 'What each adds' }).getByRole('heading')).toContainText('With strong-2026-12')
+  const other = page.getByRole('region', { name: 'With other models' })
+  await expect(other).toContainText('standin-2026-11'); await expect(other).toContainText('They are never put into one order.')
+  await expect(page.getByRole('region', { name: 'What each adds' }).getByRole('listitem')).toHaveCount(2)
+  await page.getByRole('group', { name: 'Model' }).getByRole('button', { name: 'standin-2026-11' }).click()
+  await expect(page.getByRole('region', { name: 'What each adds' }).getByRole('heading')).toContainText('With standin-2026-11')
+  const before = page.getByRole('region', { name: 'Old method' })
+  await expect(before).toContainText('Alba, Moss · Core ·')
+  await before.getByRole('button', { name: 'Look at it' }).click()
+  await expect(page.locator('#page')).toContainText('Old method. This run is from before')
+  await expect(page.getByRole('region', { name: 'What each adds' })).toHaveCount(0)
+  expect(wrong).toEqual([])
+  await looksRight(page, 'benchmarks-models')
+})
+
 test('a run of before grades said what somebody adds is marked as the old method, and the older benchmark is not offered first', async ({ page }) => {
   await lab(page, { runs: [benchRun(1, {}, 'core-1')] })
   const wrong = await enter(page, house, '#/benchmarks')
@@ -78,5 +104,5 @@ test('the page of the tests leads to the benchmarks', async ({ page }) => {
   await enter(page, house, '#/tests')
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('link', { name: 'Benchmarks' }).click()
-  await expect(page.getByRole('heading', { name: 'How good, and how sure?' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'What does each agent add?' })).toBeVisible()
 })
