@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto'
+import { createHash, createPublicKey, verify } from 'node:crypto'
 import { mkdirSync, rmSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { COLOURS } from './colours.ts'
 import { bodyFrom, type Body } from './evolve.ts'
-import { MAX_GENOME } from './genes.ts'
+import { canonical, MAX_GENOME } from './genes.ts'
 import { houseProof } from './genome-sign.ts'
 import { readSealed, writeSealed, type Place } from './seal.ts'
 
@@ -15,6 +15,9 @@ import { readSealed, writeSealed, type Place } from './seal.ts'
  *  they shared, and leave a file there for them to read and publish. No password comes through here. Nothing here needs an account but sharing. */
 
 export const SITE = 'https://evoflock.com'
+/** The public keys evoflock.com signs its receipts with (src/receipts.ts there; the private half is a secret of the site). A file
+ *  from there is taken only with a receipt that one of them signed. A new key is added here before the site begins to use it. */
+export const SITE_KEYS = ['to303GmXdFKhPIXDxUFH1TBo2TtHfxOrvJYc5DzwWy4']
 export type Stars = { stars: number; from: number }
 export type Shared = { name: string; slug: string; latest: number; page: string; downloads: number; stars: Stars | null }
 export type AccountView = { state: 'out' | 'waiting' | 'in'; username: string | null; page: string | null; since: number | null
@@ -41,7 +44,7 @@ export class NotDone extends Error { readonly status: number; constructor(messag
 type Kept = { token: string; username: string; since: number; /** the key of this house, once the site has it for this account */ house?: string }
 type Waiting = { secret: string; code: string; link: string; until: number; every: number; stop: AbortController }
 export type EvoflockOptions = { /** KEEPER_DATA */ dir: string; clock: () => number; log(payload: Record<string, unknown>): void
-  /** for tests: another site, and how often it is asked, in ms */ base?: string; every?: number }
+  /** for tests: another site, how often it is asked, in ms, and the keys its receipts are signed with (none: it gives no receipts) */ base?: string; every?: number; keys?: string[] }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const MAX_ANSWER = 512 * 1024, TIMEOUT = 30_000
@@ -90,6 +93,7 @@ const calledHere = (): string => { const h = line(hostname().replace(/\.(local|l
 export class Evoflock {
   private readonly o: EvoflockOptions
   private readonly base: string
+  private readonly keys: string[]
   private readonly place: Place
   private kept: Kept | null = null
   private waiting: Waiting | null = null
@@ -98,6 +102,7 @@ export class Evoflock {
   constructor(o: EvoflockOptions) {
     this.o = o
     this.base = o.base ?? SITE
+    this.keys = o.keys ?? (o.base === undefined ? SITE_KEYS : [])
     this.place = { file: join(o.dir, 'evoflock', 'account.json'), key: join(o.dir, 'keys', 'evoflock.key'), what: 'Evoflock account' }
     try { this.kept = (readSealed(this.place) as Kept | undefined) ?? null } catch (err) { this.trouble = 'The sign-in could not be read. Sign in again.'; console.error('evoflock:', (err as Error).message) }
   }
@@ -227,7 +232,15 @@ export class Evoflock {
     const latest = count(v.latest), version = ref.version ?? latest
     const one = (Array.isArray(v.versions) ? v.versions : []).filter(isObj).find((x) => x.number === version)
     if (!one || !/^[0-9a-f]{64}$/.test(String(one.sha256))) throw new NotDone('There is no such version of this agent.', 404)
+    // the site's receipt says whose this version is and what its file must be: an answer that only looks like the site's has none
+    if (this.keys.length && !this.receipted({ maker: ref.maker, agent: ref.agent, version, sha256: String(one.sha256), made: one.made, house: one.house === true }, one.receipt)) throw new NotDone(`${this.host} did not show that this version is its own, so it was not taken. Try again later.`, 502)
     return { sha256: String(one.sha256), offer: { maker: ref.maker, agent: ref.agent, official: v.official === true, name: line(v.name, 80) || ref.agent, tagline: line(v.tagline, 200), licence: line(v.licence, 40), stars: starsOf(v.rating), downloads: count(v.downloads), story: storyOf(v.story), tags: tagsOf(v.tags, 6), page: `${this.base}/@${ref.maker}/${ref.agent}`, latest, version, made: typeof one.made === 'number' ? one.made : 0, notes: line(one.notes, 500), look: bodyFrom(v.look), colour: colourOf(v.colour) } }
+  }
+  /** Whether the site signed these words about a version: the same words, in the same order, as it signs them. */
+  private receipted(r: { maker: string; agent: string; version: number; sha256: string; made: unknown; house: boolean }, sig: unknown): boolean {
+    if (typeof sig !== 'string' || !/^[\w-]{86}$/.test(sig) || typeof r.made !== 'number') return false
+    const words = Buffer.from(`evoflock-receipt\n${canonical(r)}`)
+    return this.keys.some((x) => { try { return verify(null, words, createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x }, format: 'jwk' }), Buffer.from(sig, 'base64url')) } catch { return false } })
   }
   /** The agents there, as somebody looks for them. */
   async find(o: { q: string | null; tag: string | null; sort: string | null; page: string | null; /** '1': only official ones */ official: string | null }): Promise<Found> {

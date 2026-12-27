@@ -95,7 +95,7 @@ function switches(): Binder {
 }
 
 /** `size`: how many live there, up to twelve; 0 is a house that was only just installed. `models`: what its models need more. */
-export async function demo(o: { telegram?: { api?: string; every?: number }; evoflock?: { base?: string; every?: number }; outside?: { watch?: string; every?: number; askEvery?: number }; port?: number; size?: number; timeZone?: string; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
+export async function demo(o: { telegram?: { api?: string; every?: number }; evoflock?: { base?: string; every?: number; keys?: string[] }; outside?: { watch?: string; every?: number; askEvery?: number }; port?: number; size?: number; timeZone?: string; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
   const c = containerWorld(), { e } = lifeWorld(), { keeperData } = c.roots, clock = Date.now
   writeSetup(keeperData, { setupDone: o.size !== 0, passwordChanged: o.size !== 0, choices: {} })
   mkdirSync(join(c.root, 'models'), { recursive: true }); saveDesk(join(c.root, 'models'), { timeZone: 'UTC', ask: 'demo' })
