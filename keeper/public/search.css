@@ -23,6 +23,4 @@
 /* the way in: in the menu, and on the phone's page More */
 .fnd { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 14px; background: var(--field); color: var(--t3); font: 400 15px system-ui, sans-serif; text-align: left; cursor: pointer }
 .fnd:hover { border-color: var(--edge-hi); color: var(--t2) } .fnd > span { flex: 1 } .fnd > kbd { font: inherit; font-size: 14px; white-space: nowrap }
-.nav .fnd { width: 210px; margin-right: 6px }
-@media (max-width: 1240px) { .nav .fnd { width: auto } .nav .fnd > kbd { display: none } }
 .m .fnd { width: 100%; margin-bottom: 14px; min-height: 50px; font-size: 16px } .m .fnd > kbd { display: none }

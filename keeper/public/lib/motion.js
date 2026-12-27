@@ -44,7 +44,7 @@ let droppedAt = 0
 /** Water: it hangs, stretches, lets go, then falls straight down onto the first thing under it. */
 function drop(from) {
   const L = document.querySelector('.lqd'), now = Date.now()
-  if (!L || isPhone() || still() || document.hidden || now - droppedAt < 20_000 || document.querySelector('.dlv')) return
+  if (!L || isPhone() || from.closest('.side') || still() || document.hidden || now - droppedAt < 20_000 || document.querySelector('.dlv')) return
   const f = from.getBoundingClientRect(), x = f.left + f.width * (0.3 + Math.random() * 0.4), y0 = f.bottom - 3
   let hit = null, y1 = innerHeight, l = 0, r = innerWidth
   // anything you can see an upper edge of will do: a button, a card, a bar, a line between rows

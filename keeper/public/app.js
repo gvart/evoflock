@@ -2,8 +2,8 @@
 import { get, onSignedOut } from './lib/api.js'
 import { loadChat, onChat, roomWith, startChat, stopChat, unread } from './lib/chat.js'
 import { creature } from './lib/creature.js'
-import { choose, chosen, house, living, nameOf, onHouse, refresh, start, stop, unset, waitsIn } from './lib/house.js'
-import { has, hiddenBy, onFeatures, saveFeatures, features } from './lib/features.js'
+import { choose, chosen, house, living, nameOf, onHouse, refresh, start, stateOf, stop, unset, waitsIn } from './lib/house.js'
+import { FEATURES, has, hiddenBy, onFeatures, saveFeatures, features } from './lib/features.js'
 import { initLook, onLook, size } from './lib/look.js'
 import { initMenu, menuFor } from './lib/menu.js'
 import { arrive, GOO, keepStill, LAYER, liquid, slide, swap } from './lib/motion.js'
@@ -23,7 +23,8 @@ const BEFORE = ['start', 'arrive', 'guide']
 /** Whether the page that is open stands alone, without the menu, the search and the chat. */
 const bare = () => !!here && (here.route.bare || unset())
 
-// ---- the menu: the same places whether one lives here or forty. With one, the first is that one
+// ---- the menu: the same places whether one lives here or forty. In a wide window it stands at the side, with the agents in it;
+// on a phone it is five tabs at the foot
 const newMark = (n, on) => (n && !on ? html`<span class="newn"><span class="vh">, </span>${n} new</span>` : '')
 const waitMark = (n) => (n ? html`<span class="wtn"><span class="vh">, </span>${n}<span class="vh"> waiting</span></span>` : '')
 /** The pages of one agent, under its name. */
@@ -31,27 +32,50 @@ const OWN = [['home', 'Now'], ['story', 'Story'], ['mind', 'Mind'], ['versions',
 function ownPages(me, at) {
   const n = living().length
   const tabs = OWN.filter(([to]) => !hiddenBy(to))
-  return html`<div class="own"><div class="ownw">${n > 1 || !me.alive ? html`<a class="tx" href=${href('agents')}>${icon('back', 18)}<span>All${n > 1 ? ` ${n}` : ''}</span></a>` : ''}<b class="ownn" data-cx="creature" data-id=${me.id}>${creature(me, 28)}<span class="el">${nameOf(me)}</span></b></div><nav aria-label=${`Pages of ${nameOf(me)}`}>${tabs.map(([to, name, m = to]) => html`<a class="ch" href=${href(to, { c: me.id })} aria-current=${at === m ? 'page' : null}>${name}</a>`)}</nav></div>`
+  return html`<div class="own"><div class="ownw">${(isPhone() && n > 1) || !me.alive ? html`<a class="tx" href=${href('agents')}>${icon('back', 18)}<span>All${n > 1 ? ` ${n}` : ''}</span></a>` : ''}<b class="ownn" data-cx="creature" data-id=${me.id}>${creature(me, 28)}<span class="el">${nameOf(me)}</span></b></div><nav aria-label=${`Pages of ${nameOf(me)}`}>${tabs.map(([to, name, m = to]) => html`<a class="ch" href=${href(to, { c: me.id })} aria-current=${at === m ? 'page' : null}>${name}</a>`)}</nav></div>`
 }
+/** The pages of the agent that is open, or nothing. */
+const ownStrip = () => (here?.route.creature && here.cx.creature ? ownPages(here.cx.creature, here.route.menu) : '')
 function menu() {
-  const route = here?.route, own = !!route?.creature, at = own ? 'agents' : route?.menu, me = chosen(), warn = house.needs?.machine?.length ?? 0, waits = waitsIn(house.needs)
-  const one = size() === 'one' && me, on = (m) => (at === m || (m === 'talk' && at === 'boards') ? 'page' : null), strip = own && here.cx.creature ? ownPages(here.cx.creature, route.menu) : ''
+  const route = here?.route, own = !!route?.creature, at = own ? (isPhone() ? 'agents' : '') : route?.menu, me = chosen(), warn = house.needs?.machine?.length ?? 0, waits = waitsIn(house.needs)
+  const one = size() === 'one' && me, on = (m) => (at === m || (m === 'talk' && at === 'boards') ? 'page' : null), strip = ownStrip()
   if (isPhone()) {
     const tab = (to, m, pic, name, n, says = 'new') => html`<a href=${to} aria-current=${on(m)}>${pic}<span class="el">${name}</span>${n ? html`<span class="vh">, ${n} ${says}</span><span class=${`dt${says === 'new' ? '' : ' w'}`} aria-hidden="true"></span>` : ''}</a>`
     const more = ['more', 'whiteboards', 'lab', 'settings'].includes(at) || (at === 'talk' && !has('talk'))
     return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${one ? tab(href('home'), 'agents', creature(me, 24), nameOf(me), 0) : tab(href('agents'), 'agents', icon('people', 22), 'Agents', 0)}${tab(href('inbox'), 'inbox', icon('inbox', 22), 'Inbox', waits, 'waiting')}${tab(href('work'), 'jobs', icon('jobs', 22), 'Work', at === 'jobs' ? 0 : house.freshJobs)}${has('talk') ? tab(href('talk'), 'talk', icon('talk', 22), 'Talk', at === 'talk' ? 0 : unread()) : ''}<a href=${href('house')} aria-current=${more ? 'page' : null}>${icon('more', 22)}<span class="el">More</span>${warn ? html`<span class="vh">, something to check</span><span class="dt w" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
   }
-  const item = (name, to, m, mark = '') => html`<a class="tn" href=${to} aria-current=${on(m)}>${name}${mark}</a>`
-  return html`<nav aria-label="Main" class="lqnav nav">${LAYER}${one ? html`<a class="tn me" href=${href('home')} data-cx="creature" data-id=${me.id} aria-current=${on('agents')}>${creature(me, 26)}<span class="el">${nameOf(me)}</span></a>` : html`<a class="tn me" href=${href('agents')} aria-current=${on('agents')}>${icon('people', 22)}Agents</a>`}${item('Inbox', href('inbox'), 'inbox', waitMark(waits))}${item('Work', href('work'), 'jobs', newMark(house.freshJobs, on('jobs')))}${has('talk') ? item('Talk', href('talk'), 'talk', newMark(unread(), on('talk'))) : ''}${has('white') ? item('Whiteboards', href('whiteboards'), 'whiteboards') : ''}${hiddenBy('lab') ? '' : item('Lab', href('lab'), 'lab', newMark(house.labWaits, on('lab')))}<span class="gap"></span>${searchButton()}<a class="tn" href=${href('app')} aria-current=${on('settings')}>${icon('gear', 20)}Settings${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
+  return side(at, own ? here.id : null, waits, warn)
+}
+// ---- the menu at the side
+const WHITE = FEATURES.find((f) => f.id === 'white').icon, MOST = 8, RAIL = matchMedia('(max-width: 1180px)')
+const opened = () => { try { const l = JSON.parse(localStorage.getItem('opened')); return Array.isArray(l) ? l.map(String) : [] } catch { return [] } }
+const noteOpened = (id) => { try { localStorage.setItem('opened', JSON.stringify([String(id), ...opened().filter((x) => x !== String(id))].slice(0, 24))) } catch { /* a browser that keeps nothing */ } }
+/** Who stands in the menu: everyone, as long as they fit; of more, the one that is open and those opened last, in their own order. */
+function inMenu(cur) {
+  const all = living()
+  if (all.length <= MOST) return { list: all, rest: 0 }
+  const last = opened(), rank = (c) => (String(c.id) === String(cur) ? -1 : last.includes(String(c.id)) ? last.indexOf(String(c.id)) : 99)
+  const keep = new Set([...all].sort((a, b) => rank(a) - rank(b)).slice(0, MOST - 1))
+  return { list: all.filter((c) => keep.has(c)), rest: all.length - keep.size }
+}
+function side(at, cur, waits, warn) {
+  const on = (m) => (at === m || (m === 'talk' && at === 'boards') ? 'page' : null), rail = RAIL.matches, tip = (t) => (rail ? t : null)
+  const item = (name, to, m, pic, mark = '') => html`<a class="tn" href=${to} aria-current=${on(m)} data-tip=${tip(name)}>${icon(pic, 20)}<span class="sdtx">${name}</span>${mark}</a>`
+  // in the narrow menu a count of new things is a dot; who listens still hears the count
+  const fresh = (n, at) => (rail && n && !at ? html`<span class="vh">, ${n} new</span><span class="dotw nw" aria-hidden="true"></span>` : newMark(n, at))
+  const needy = new Set((house.needs?.creatures ?? []).map((r) => String(r.id))), { list, rest } = inMenu(cur), n = living().length
+  const who = (c) => { const st = stateOf(c), asks = needy.has(String(c.id)); return html`<a class="tn" href=${href('home', { c: c.id })} data-cx="creature" data-id=${c.id} aria-current=${String(cur) === String(c.id) ? 'page' : null} data-tip=${tip(nameOf(c))}>${creature(c, 26)}<span class="el">${nameOf(c)}</span><span class=${`sddt ${asks ? 'w' : st.is}`} aria-hidden="true"></span><span class="vh">, ${asks ? 'needs you' : st.word}</span></a>` }
+  const together = (has('white') ? 1 : 0) + (hiddenBy('lab') ? 0 : 1)
+  return html`<nav aria-label="Main" class="lqnav side">${LAYER}${searchButton()}${item('Inbox', href('inbox'), 'inbox', 'inbox', waitMark(waits))}${item('Work', href('work'), 'jobs', 'jobs', fresh(house.freshJobs, on('jobs')))}${has('talk') ? item('Talk', href('talk'), 'talk', 'talk', fresh(unread(), on('talk'))) : ''}<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">Agents</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('birth')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${list.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${together ? html`<div class="sdlb"><p>Together</p></div>` : ''}${has('white') ? item('Whiteboards', href('whiteboards'), 'whiteboards', WHITE) : ''}${hiddenBy('lab') ? '' : item('Lab', href('lab'), 'lab', 'lab', fresh(house.labWaits, on('lab')))}<span class="gap"></span><a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>`
 }
 function drawMenu() {
   if ($('pg').hidden) return
-  draw($('menu'), menu())
+  draw($('menu'), menu()); draw($('its'), isPhone() ? '' : ownStrip())
   const nav = $('menu').firstElementChild
   if (liquids?.nav !== nav) liquids = { nav, ...liquid(nav) }
   liquids.settle()
   // on a narrow phone the pages of one agent are wider than the window: the open one is in sight
-  const at = $('menu').querySelector('.own [aria-current]'), row = at?.parentElement
+  const at = document.querySelector('#menu .own [aria-current], #its .own [aria-current]'), row = at?.parentElement
   if (row && row.scrollWidth > row.clientWidth) row.scrollLeft = at.offsetLeft - row.offsetLeft - (row.clientWidth - at.offsetWidth) / 2
 }
 
@@ -137,7 +161,7 @@ async function open() {
   }
   if (to.id !== null) {
     if (!house.creatures.some((c) => String(c.id) === String(to.id))) return show(null, None('Nobody lives here', '#/', 'Go home'))
-    choose(to.id)
+    choose(to.id); noteOpened(to.id)
   }
   if (here && here.route === to.page && here.id === to.id) { // the same page, deeper
     if (here.sub.join('/') !== to.sub.join('/')) { here.sub = to.sub; if (here.mod.turn) here.mod.turn(here.cx); else { here.el.scrollTop = 0; void fetchFor(here) } }
@@ -172,7 +196,7 @@ async function show(p, instead) {
   if (p) { paint(p); p.mod.enter?.(p.cx) } else draw(el, instead)
   el.scrollTop = (p && scrolled.get(location.hash)) || 0
   document.title = `${p ? [p.route.title, p.route.creature ? nameOf(p.cx.creature) : ''].filter(Boolean).join(', ') : 'Not found'} · Evoflock`
-  $('menu').hidden = bare()
+  $('menu').hidden = $('its').hidden = bare()
   drawMenu(); showEdge(!bare() && p?.route.menu !== 'talk')
   el.style.visibility = ''; focusOn(el)
   if (stays) { old.remove(); swap(el) } else if (old) { old.inert = true; await slide(old, el, (p?.route.at ?? 0) >= (was?.route.at ?? 0) ? 1 : -1); old.remove() } else arrive(el)
@@ -204,7 +228,7 @@ async function enter() {
 }
 
 function begin() {
-  draw($('pg'), html`<a class="skip" href="#page" onclick=${(e) => { e.preventDefault(); $('page').lastElementChild?.focus() }}>Skip to the page</a><div id="menu" style="flex:none"></div><main id="page" data-own></main><div data-edge data-own aria-hidden="true"></div><span class="lqd" data-own aria-hidden="true"></span><div id="edge" class="ldg" data-own></div>${GOO}`)
+  draw($('pg'), html`<a class="skip" href="#page" onclick=${(e) => { e.preventDefault(); $('page').lastElementChild?.focus() }}>Skip to the page</a><div id="menu" style="flex:none"></div><div class="pcol"><div id="its" style="flex:none"></div><main id="page" data-own></main><div data-edge data-own aria-hidden="true"></div></div><span class="lqd" data-own aria-hidden="true"></span><div id="edge" class="ldg" data-own></div>${GOO}`)
   document.querySelector('[data-edge]').innerHTML = '<svg viewBox="0 0 120 836" preserveAspectRatio="none"><path class="ef" d="M120 0C118 130 92 190 58 270C22 354 14 430 40 520C62 600 112 690 120 836z"></path><path class="es" d="M120 0C118 130 92 190 58 270C22 354 14 430 40 520C62 600 112 690 120 836" fill="none" stroke-width="2" vector-effect="non-scaling-stroke"></path></svg>'
   document.querySelector('.lqd').innerHTML = '<span class="dr"></span><span class="ri"></span><span class="sp"></span><span class="sp"></span><span class="sp"></span><span class="sp"></span>'
   initLook(); initUi(); initMenu(); initEdge($('edge'))
@@ -215,7 +239,7 @@ function begin() {
   // a page that was hidden opens when its feature is switched on, and one that is open closes when it is switched off
   onFeatures(() => { drawMenu(); if (here ? hiddenBy(here.route.name) : offAt) void open(); else if (here) paint(here) })
   onLook(() => { drawMenu(); showEdge(here?.route.menu !== 'talk' && !bare()); if (here) paint(here) })
-  let sized = 0; addEventListener('resize', () => { clearTimeout(sized); sized = setTimeout(() => here && paint(here), 120) })
+  let sized = 0; addEventListener('resize', () => { clearTimeout(sized); sized = setTimeout(() => here && paint(here), 120) }); RAIL.addEventListener('change', drawMenu)
   addEventListener('hashchange', () => { if (signedIn) void open() })
   initSearch(() => signedIn && !bare())
   onSignedOut(() => { if (signedIn || $('in').hidden) signIn(signedIn ? 'Please sign in again.' : '') })
