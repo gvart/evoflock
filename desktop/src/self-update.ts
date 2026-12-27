@@ -5,7 +5,10 @@ import { LoginNeeded, type Observatory } from './observatory.ts'
 
 /** A house elsewhere that is older than this app. `version` null: older than 0.12.0, which says none. `self`: it can
  *  bring itself up to date; 'login' when only someone signed in to the house may ask that; null while it is asked. */
-export type OldHouse = { origin: string; version: string | null; self: boolean | 'login' | null; updating: boolean; error: string | null }
+export type OldHouse = { origin: string; version: string | null; self: boolean | 'login' | null; updating: boolean; error: string | null; step: UpdateStep | null; since: number | null }
+/** Where an update stands, as far as it can be seen from outside: the house was asked, it fetches and installs (it still
+ *  answers, with its old version), it starts anew (it answers nothing), it has the version and is opened. */
+export type UpdateStep = 'ask' | 'install' | 'restart' | 'open'
 export type Standing = { version: string | null; upgrades: boolean; upgrade: { to: string; state: 'running' | 'failed'; error?: string } | null }
 
 type Parts = {
@@ -46,13 +49,17 @@ export class SelfUpdate {
   }
   /** Waits until the house has that version. Gives back null then, else why it has not. While the house starts anew it
    *  does not answer, which is no failure. */
-  async follow(origin: string, version: string): Promise<string | null> {
+  async follow(origin: string, version: string, onStep: (step: UpdateStep) => void = () => {}): Promise<string | null> {
     const wait = this.p.wait ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))), now = this.p.now ?? Date.now, until = now() + AT_MOST_MS
+    let silent = false
+    onStep('install')
     while (now() < until) {
       await wait(EVERY_MS)
       const has = await this.p.versionOf(origin)
-      if (has !== undefined && !this.p.isOlder(has, version)) return null
-      if (has === undefined) continue
+      if (has !== undefined && !this.p.isOlder(has, version)) { onStep('open'); return null }
+      // once it has gone silent it is past installing, also when the old one answers once more
+      if (has === undefined) { silent = true; onStep('restart'); continue }
+      if (!silent) onStep('install')
       try {
         const s = await this.asked(origin, (o) => o.standing())
         if (s.upgrade?.state === 'failed') return s.upgrade.error ?? 'The update did not work.'
