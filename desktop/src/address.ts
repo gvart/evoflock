@@ -25,10 +25,13 @@ export function forBrowser(url: string): string | null {
 }
 
 /** The place in the observatory that a link of the app leads to: evoflock://agents/@maker/agent, or with /v/3 at the end, and
- *  evoflock://mix/@maker/agent/@maker/agent. Any site can have such a link, so nothing but these two pages is reached by one, and they only ask. */
+ *  evoflock://mix/@maker/agent/@maker/agent, and evoflock://version/@maker/agent for a new version of it. Any site can have such a
+ *  link, so nothing but these three pages is reached by one, and they only ask. */
 export function placeFromLink(link: string): string | null {
   const plain = link.replace(/%40/gi, '@'), two = /^evoflock:\/\/mix\/@([a-z0-9-]{1,40})\/([a-z0-9-]{1,60})\/@([a-z0-9-]{1,40})\/([a-z0-9-]{1,60})\/?$/i.exec(plain)
   if (two) return `#/pair/@${two[1]}/${two[2]}/@${two[3]}/${two[4]}`
+  const next = /^evoflock:\/\/version\/@([a-z0-9-]{1,40})\/([a-z0-9-]{1,60})\/?$/i.exec(plain)
+  if (next) return `#/version/new/@${next[1]}/${next[2]}`
   const m = /^evoflock:\/\/agents\/@([a-z0-9-]{1,40})\/([a-z0-9-]{1,60})(?:\/v\/([1-9]\d{0,5}))?\/?$/i.exec(plain)
   return m ? `#/agent/@${m[1]}/${m[2]}${m[3] ? `/${m[3]}` : ''}` : null
 }

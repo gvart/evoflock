@@ -14,6 +14,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 - [What it costs, and the lab's own limit](#what-it-costs-and-the-labs-own-limit)
 - [Tests, training, a check-up, and breeding towards a goal](#tests-training-a-check-up-and-breeding-towards-a-goal)
 - [Benchmarks](#benchmarks)
+- [A new version of an agent](#a-new-version-of-an-agent)
 - [What needs you, many at once, and every step](#what-needs-you-many-at-once-and-every-step)
 - [What Story, the boards and the first start say](#what-story-the-boards-and-the-first-start-say)
 - [Its day, on call and pauses](#its-day-on-call-and-pauses)
@@ -611,6 +612,33 @@ parts are what rules can mark; whether somebody is kind, or names its sources, s
 the file is made of. A result taken before the agent changed, or with other genes chosen for the file, goes along without it: it is a grade of an earlier state. So a good
 result can't be put beside other genes, and evoflock.com counts a grade only when its fingerprint fits the file.
 
+## A new version of an agent
+
+An agent that you shared can be trained further and given away again as its next version: one who lives here, one whose life is over, or one
+of which only the file on evoflock.com is left. "New version" is on an agent's Versions page and where you look back at a life that is over;
+the page is `#/version/new/<creature>`, `#/version/new/<creature>/<life>`, `#/version/new/g/<file>` for a file that lies here, and
+`#/version/new/@maker/agent` for one on evoflock.com, whose file is brought in first. It has three steps: Start from, Train and measure, Release.
+
+**Nobody is woken, and nobody who lives is changed.** The practice runs apart: on a copy of a mind, in the lab, as every practice does. What you
+keep of it does not go into anyone. It becomes a file of genes with those that were brought, marked as made here, and the next practice and the
+benchmark take that file. The file holds what can be given away (look, nature, voice, self, beliefs, skills) and no memories or dreams, so a grade
+of it is a grade of exactly what goes out, and names the fingerprint of its genes (`genes`).
+
+| | |
+|---|---|
+| `POST /api/trials` `{kind: "train", who, test, …}` | `who` may now also be `{creature, version}`, `{creature, life}` or `{genome}`; with `apart: true` one who lives practises apart too, as it is now. Such a run has `apart` |
+| `POST /api/trials/<id>/keep` | for a run that is `apart`: answers with `genome`, the id of the new file. `kept` of the run is `genome@<id>`. Nothing is put into anybody, and no version of anybody is made |
+| `GET /api/trials` | each training and benchmark has `takers`: `c <creature> <life> <version or now>`, or `g <file>`. A practice apart is never in what needs you |
+| `GET /api/genomes` | a file that a practice made has `grown`, the id of that run |
+| `GET /api/genomes/<id>/give?with=…&name=…&by=…&licence=…&edition=…` | such a file to give away: signed by this house, with the tests and benchmarks it took here and never with what a file said of itself. Without `with`: look, nature, voice, self, beliefs, skills. Refused for a file that somebody brought |
+
+- **A life that is over** starts from its end: everything it was is kept when a life ends, with no limit of time (only copies are wiped). An earlier
+  night of such a life can't be chosen yet.
+- **Only the file on evoflock.com is left:** the new version starts from it. A file there never has memories or dreams, so it has the same
+  skills and beliefs, and not the same past. A backup of the house it lived in brings those along.
+- **The release** sends the file to evoflock.com as a draft, as the next version of the agent you choose there, with your note; you read and
+  publish it there, as with every file. Without an account it stays a file here, to save or to wake someone new from.
+
 ## What needs you, many at once, and every step
 
 `GET /api/needs` is the one list of what needs you, over all creatures, those of paired hosts too. It has a row for each that needs you, the most
@@ -1206,7 +1234,7 @@ On [evoflock.com](https://evoflock.com) people share agents. In the lab, "Shared
 paste the link of its page under a genome, "Bring one in",
 or open an `evoflock://agents/@maker/agent` link in the desktop app. You see who made it, its licence and its stars, and it comes in when you press "Bring it in".
 From then on it is a file somebody brought, with everything said above about those. `evoflock://mix/@maker/agent/@maker/agent` shows two at once, and
-"Bring both in" leads on to mixing them.
+"Bring both in" leads on to mixing them. `evoflock://version/@maker/agent` opens "New version" for an agent of your own, which asks before it brings the file in.
 
 **Official agents** have a mark: Evoflock itself made and trained them. When you wake one more, and in the welcome, they are the first to choose from, beside "Someone new". One of
 them knows its job already, so there is no question about that. Its file comes in when you go on, and you can read all of it before it wakes. What it had where it was trained,

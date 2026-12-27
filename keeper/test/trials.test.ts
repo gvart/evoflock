@@ -285,6 +285,35 @@ test('a check-up asks questions, a copy answers them for itself, and is tried be
   assert.deepEqual([alive(w, 1), k.creatureId], [[...was, `question: ${QUESTION}`, `belief: ${DECIDED}`], 1])
 })
 
+test('a new version without anyone living: a saved version practises apart, what it keeps is a file here, and it is given away signed', async (t) => {
+  const w = await lab(t), was = alive(w, 1)
+  const { version } = await w.ok({ do: 'version-save' })
+  const r = await w.did(w.start('train', { who: { creature: 1, version }, test: w.colors, rounds: 3 }))
+  assert.deepEqual([r.state, r.apart, r.waits, r.lessons.map((l: any) => l.text), r.result], ['done', true, false, [HABIT], { right: 10, of: 10, before: 0 }])
+  const k = await w.ok({ do: 'trial-keep', id: r.id }) as any
+  // nobody who lives was changed, and no version was made of it
+  assert.deepEqual(alive(w, 1), was)
+  assert.equal(listVersions(w.e.backupDir).versions.some((v) => v.name === 'After practice'), false)
+  const [card] = (await w.ok({ do: 'genome-list' }) as any).genomes
+  assert.deepEqual([card.id, card.grown, card.signer], [k.card.id, r.id, null])
+  const kept = (await w.ok({ do: 'genome-get', id: card.id })).genome!
+  assert.equal(kept.genes.skills!.at(-1)!.text, HABIT)
+  assert.deepEqual(['memories' in kept.genes, 'dreams' in kept.genes], [false, false])
+  await w.no({ do: 'trial-keep', id: r.id }, 409, /in it already/)
+  assert.equal(((await w.ok({ do: 'trial-get', id: r.id })).trial!.run as any).kept, `genome@${card.id}`)
+  // given away: this house signs it, memories and dreams stay unless asked for, and what it says of itself is new
+  const file = (await w.ok({ do: 'genome-give', id: card.id, by: 'ada', licence: 'cc-by-4.0', edition: 4 })).genome!
+  assert.deepEqual([file.by, file.licence, file.edition, typeof file.signed?.sig, 'memories' in file.genes, 'dreams' in file.genes], ['ada', 'cc-by-4.0', 4, 'string', false, false])
+  assert.equal(file.genes.skills!.at(-1)!.text, HABIT)
+  // it goes on from the file too: one more practice, one more file, and the first stays as it was
+  const again = await w.did(w.start('train', { who: { genome: card.id }, test: w.colors, rounds: 1 }))
+  assert.equal(again.apart, true)
+  // a file that somebody brought is not this house's to give away as its own
+  const brought = (await w.ok({ do: 'genome-add', genome: file }) as any).card
+  await w.no({ do: 'genome-give', id: brought.id }, 409, /somebody else/)
+  await w.no({ do: 'genome-give', id: card.id, colour: 'red' }, 400, /unexpected fields/)
+})
+
 test('a .genome file has how its creature did in the tests of the app, and not in those of its person', async (t) => {
   const w = await lab(t), give = async (c = {}) => (await w.ok({ do: 'genes-give', ...c })).genome!
   assert.equal('tests' in await give(), false)
@@ -444,7 +473,7 @@ test('wrong asks are refused in plain words', async (t) => {
   await w.no(w.start('test', { who: [...who, ...who], tests: [w.colors] }), 400, /same one twice/); await w.no(w.start('test', { who: [{ creature: 9 }], tests: [w.colors] }), 404, /no such creature/)
   await w.no({ ...w.start('test', { who, tests: [w.colors] }), model: 'claude' }, 409, /Claude cannot be asked for the lab/); await w.no({ ...w.start('test', { who, tests: [w.colors] }), model: undefined }, 400, /must name a model/)
   await w.no(w.start('test', { who, tests: [w.colors], most: 0.001 }), 400, /whole cents/); await w.no(w.start('test', { who, tests: [w.colors], goal: 3 }), 400, /unexpected fields: goal/); await w.no(w.start('test', { who, tests: [w.colors], start: 1 }), 400, /true or false/)
-  await w.no(w.start('train', { who: { genome: 'aaaaaaaaaaaa' }, test: w.colors }), 400, /lives here/); await w.no(w.start('breed', { goal: 'g', a: { creature: 1 }, b: { creature: 1 }, tests: [w.colors] }), 409, /same creature/)
+  await w.no(w.start('train', { who: { genome: 'aaaaaaaaaaaa' }, test: w.colors }), 404, /no such genome/); await w.no(w.start('train', { who: { creature: 1, version: 'x' }, test: w.colors, apart: false }), 400, /only practise apart/); await w.no(w.start('check', { who: { genome: 'aaaaaaaaaaaa' } }), 400, /lives here/); await w.no(w.start('breed', { goal: 'g', a: { creature: 1 }, b: { creature: 1 }, tests: [w.colors] }), 409, /same creature/)
   await w.no({ do: 'trial-test-add', test: { name: 'x', tasks: [], more: [] } }, 400, /5 to 50 tasks/); await w.no({ do: 'trial-test-remove', id: 'kind-1' }, 409, /belongs to the app/); await w.no({ do: 'trial-eat' }, 400, /unknown/)
   await w.no({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', from: { trial: 'aaaaaaaaaaaa', child: 2 } }, 404, /nothing of this name/)
   assert.equal(w.asked(), 0)
