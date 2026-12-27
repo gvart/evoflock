@@ -52,7 +52,7 @@ test('an official one is woken in five questions, with what it worked with switc
   await expect(page.getByRole('dialog')).toContainText('There it could start programs, and had no internet.')
   await expect(page.getByRole('dialog').getByRole('button')).toHaveCount(1)
   await page.keyboard.press('Escape')
-  await next(page); await title(page, 'How long will it live?')
+  await next(page); await title(page, 'How should it live?')
   await expect(page.locator('.btw')).toContainText('Your name is Oslo.')
   await next(page); await title(page, 'What will it think with?')
   await next(page); await title(page, 'Where does it live, and what may it use?')
@@ -76,12 +76,12 @@ test('an official one is woken in five questions, with what it worked with switc
 test('somebody new has one question more, and nothing of the one that was looked at before', async ({ page }) => {
   await live()
   await enter(page, '#/birth')
-  await next(page); await title(page, 'How long will it live?')
+  await next(page); await title(page, 'How should it live?')
   await page.goBack(); await title(page, 'Who should wake up?')
   await choose(page, /^Someone new/)
   await expect(page.getByText('Step 1 of 6')).toBeVisible()
   await next(page); await title(page, 'What should it do?')
-  for (const t of ['How long will it live?', 'What will it think with?', 'Where does it live, and with whom?', 'Anything to tell it first?']) { await next(page); await title(page, t) }
+  for (const t of ['How should it live?', 'What will it think with?', 'Where does it live, and with whom?', 'Anything to tell it first?']) { await next(page); await title(page, t) }
   await expect(page.getByLabel(/^Its name/)).toHaveValue('')
   const born = sent(page)
   await page.getByRole('button', { name: 'Wake it' }).click()

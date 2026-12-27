@@ -12,6 +12,7 @@ import { fakeAdapter } from "../src/adapter/fake.ts";
 import type { WakeRequest } from "../src/adapter/types.ts";
 import { Life, WAKE_INBOX_FILE } from "../src/life.ts";
 import { deliver } from "../src/nudge.ts";
+import { namedFiles } from "../src/chat-tools.ts";
 import { calledInRoom, heardIn, pending, personLine, roomOf, roomsSection, take } from "../src/chat.ts";
 import type { ChatClient, ChatEvent, Next } from "../src/chat.ts";
 
@@ -216,4 +217,18 @@ test("its person's answer to something it asked for is told, and only one it can
   take(brain, START, next([inRoom(2, "answer", { text: "You asked to wake Moss early. Your person said yes.", wakes: true })]), true);
   assert.equal(calledInRoom(brain.db), true);
   assert.deepEqual(pending(brain.db).map((h) => h.line), ["You asked to pause Moss. Your person said no.", "You asked to wake Moss early. Your person said yes."]);
+});
+
+test("files that the words name are found in its home, and nothing else", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "home-"));
+  const put = (f: string, at = 1000) => { fs.mkdirSync(path.dirname(path.join(home, f)), { recursive: true }); fs.writeFileSync(path.join(home, f), "x"); fs.utimesSync(path.join(home, f), at, at); };
+  for (const f of ["out/voice-new-engine.mp3", "plan.md", "src/index.js", ".secret/key.txt", "node_modules/a/logo.png", "songs/a b.mp3"]) put(f);
+  put("old/first.mp3", 1000);
+  put("new/first.mp3", 2000);
+  const named = (words: string, sent: string[] = []) => namedFiles(words, home, sent).map((f) => path.relative(home, f));
+  assert.deepEqual(named("Here is number 1 (voice-new-engine.mp3, 34 seconds). See `plan.md`."), ["plan.md", "out/voice-new-engine.mp3"]);
+  assert.deepEqual(named("first.mp3 is done!"), ["new/first.mp3"], "the newest of that name");
+  assert.deepEqual(named("old/first.mp3 is done"), ["old/first.mp3"]);
+  assert.deepEqual(named("I sent first.mp3", ["new/first.mp3"]), []);
+  assert.deepEqual(named("index.js, key.txt, logo.png, gone.mp3, ../../etc/hosts.txt and https://example.com/plan.md"), []);
 });

@@ -55,10 +55,15 @@ test('one can be answered, said better, taken back and brought back', async ({ p
   v.say(1, r.id, 'Three sparrows on the left perch.')
   await expect(front(page)).toContainText('Three sparrows')
   await front(page).getByRole('button', { name: 'Answer' }).click()
-  await expect(page.getByRole('button', { name: 'Answer to Alba, take it away' })).toBeVisible()
+  // over the box stands which one it is
+  await expect(page.locator('.tgq')).toContainText(/Your answer to Alba, \d+:\d\d.*Three sparrows on the left perch\./)
+  await page.getByRole('button', { name: 'Don’t answer this one' }).click()
+  await expect(page.locator('.tgq')).toHaveCount(0)
+  await front(page).getByRole('button', { name: 'Answer' }).click()
   await words(page).fill('One is a wren')
   await words(page).press('Enter')
   await expect(front(page)).toContainText('You to Alba')
+  await expect(front(page).locator('.tqt')).toContainText('Three sparrows on the left perch.')
   await more(page, 'Say it better')
   await expect(words(page)).toHaveValue('One is a wren')
   await words(page).fill('One is a small wren')
@@ -345,6 +350,65 @@ test('in the desktop app the app records, and the small chat has the same button
   await expect(small).toContainText('Listening to you')
   await small.getByRole('button', { name: 'Close', exact: true }).click()
   await expect.poll(() => page.evaluate(() => (window as any).asked.at(-1))).toBe('drop')
+})
+
+test('in the desktop app what you say is written down once that is fetched, and stands under the sound', async ({ page }) => {
+  const wav = quiet(2, 44_100).toString('base64')
+  await page.addInitScript((b) => {
+    const w = window as any; w.heard = []; w.is = { state: 'none', percent: 0, trouble: null, fetches: 500, takes: 720 }
+    w.wrenApp = {
+      record: async (what: string) => (what === 'level' ? 0.5 : what === 'stop' ? { bytes: Uint8Array.from(atob(b), (c) => c.charCodeAt(0)), type: 'audio/webm' } : undefined),
+      speech: async (what: unknown) => {
+        if (what === 'bring') w.is = { ...w.is, state: 'fetching', percent: 40 }
+        if (typeof what === 'string') return w.is
+        w.heard.push((what as Float32Array).length)
+        if (w.breaks) throw new Error('It broke off.')
+        return w.says ?? ' The bell should be softer. '
+      },
+    }
+  }, wav)
+  await enter(page)
+  await room(page)
+  const mic = page.getByRole('button', { name: 'Say it aloud' }), send = page.getByRole('button', { name: 'Send what you said' }), last = page.locator('.tl > li[data-id]').last()
+  await mic.click()
+  await expect(page.getByText('Fetches 500 MB once.')).toBeVisible()
+  for (const width of [320, 390, 960, 1100]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(page.getByRole('button', { name: 'Write down my words' })).toBeInViewport()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), String(width)).toBe(false)
+  }
+  await expect(page.getByRole('button', { name: 'Read the words before you send it' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Write down my words' }).click()
+  await expect(page.getByText('Getting what writes down your words: 40 %')).toBeVisible()
+  await page.evaluate(() => { (window as any).is = { ...(window as any).is, state: 'here' } })
+  await expect(page.getByRole('button', { name: 'Read the words before you send it' })).toBeVisible()
+  await send.click()
+  await expect(last.locator('.tbg')).toHaveText('The bell should be softer.')
+  // the sound stands above its words
+  const play = last.getByRole('button', { name: /^Play voice-/ })
+  expect((await play.boundingBox())!.y).toBeLessThan((await last.locator('.tbg').boundingBox())!.y)
+  expect(await page.evaluate(() => (window as any).heard)).toEqual([32_000])
+  // read and mended before it is sent, after what was typed already
+  await words(page).fill('Hello.')
+  await mic.click()
+  await page.getByRole('button', { name: 'Read the words before you send it' }).click()
+  await expect(words(page)).toHaveValue('Hello.\nThe bell should be softer.')
+  await expect(page.locator('.tl > li[data-id]')).toHaveCount(1)
+  await words(page).fill('The bell should be louder.')
+  await words(page).press('Enter')
+  await expect(page.locator('.tl > li[data-id]')).toHaveCount(2)
+  await expect(last.locator('.tbg')).toHaveText('The bell should be louder.')
+  await expect(last.getByRole('button', { name: /^Play voice-/ })).toBeVisible()
+  // very much of it goes along as a file; when it can't be written down the sound goes alone, and that is said
+  await page.evaluate(() => { (window as any).says = 'so many words '.repeat(400) })
+  await mic.click(); await send.click()
+  await expect(page.locator('.tl > li[data-id]')).toHaveCount(3)
+  await expect(last).toContainText(/voice-[\d-]+\.txt/)
+  await page.evaluate(() => { (window as any).breaks = true })
+  await mic.click(); await send.click()
+  await expect(page.getByText('so only the sound goes')).toBeVisible()
+  await expect(page.locator('.tl > li[data-id]')).toHaveCount(4)
+  await expect(last.locator('.tbg')).toHaveCount(0)
 })
 
 test('a "/" shows what the house can do, and what came of it', async ({ page }) => {

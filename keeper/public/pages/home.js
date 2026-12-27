@@ -1,12 +1,13 @@
 // The first page of one creature: how it is, what it did today, what it works on, what waits for you.
 import { of, get } from '../lib/api.js'
 import { creature, sideOf } from '../lib/creature.js'
-import { byId, house, living, nameOf, refresh, stateOf } from '../lib/house.js'
+import { byId, house, living, livesWords, nameOf, refresh, stateOf, tooHot } from '../lib/house.js'
 import { bar, dayLine, deeds, hereNow, sky } from '../lib/parts.js'
 import { ago, clock, date, DAY, long, morning, when } from '../lib/time.js'
 import { dialog, did, icon, isPhone, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { answerButtons, rowsOf } from './home-needs.js'
+import { residents, taskHome } from './on-task.js'
 import { thinksWith } from './model.js'
 import { isTeam, loadTeam, needsList, teamPart } from './home-team.js'
 
@@ -14,16 +15,16 @@ const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === '
 
 /** Up to two others stand beside it: those next to it in the list. */
 function beside(me) {
-  const l = living().filter((c) => c.id !== me.id), i = house.creatures.filter((c) => c.alive || c.id === me.id).findIndex((c) => c.id === me.id)
+  const l = residents().filter((c) => c.id !== me.id), i = house.creatures.filter((c) => (c.alive && !c.onTask) || c.id === me.id).findIndex((c) => c.id === me.id)
   return l.length <= 2 ? [l[0], l[1]] : [l[(i - 1 + l.length) % l.length], l[i % l.length]]
 }
 function scene(cx, me, s) {
   const m = isPhone(), [left, right] = beside(me), full = left || right ? 430 : 470
   // a low window gets a lower sky, so that there is something to read under it
-  const height = m ? 236 : Math.round(Math.max(290, Math.min(full, innerHeight * 0.48))), k = m ? 1 : Math.min(1, (height - 130) / (full - 130)), big = left || right ? (m ? 104 : Math.round(176 * k)) : m ? 132 : Math.round(232 * k)
+  const height = m ? 236 : me.onTask ? 290 : Math.round(Math.max(290, Math.min(full, innerHeight * 0.48))), k = m ? 1 : Math.min(1, (height - 130) / (full - 130)), big = left || right ? (m ? 104 : Math.round(176 * k)) : m ? 132 : Math.round(232 * k)
   const one = (c, st, w, x, main) => { const inside = html`<span class="hwn" style=${c.body?.sign ? `margin-bottom:${Math.round(w * 0.3)}px` : null}><b>${nameOf(c)}</b><span>${hereNow(c, st)}</span></span>${creature(c, w, { awake: st.is === 'awake' })}`; return main ? html`<div class="hw me" key="me" data-cx="creature" data-id=${c.id} style=${`left:${x}%`}>${inside}</div>` : html`<a class="hw" key=${c.id} data-cx="creature" data-id=${c.id} href=${cx.href('home', { c: c.id })} style=${`left:${x}%`}>${inside}</a>` }
-  const small = m ? 54 : Math.round(104 * Math.max(0.7, k)), rest = living().length - 1 - (left ? 1 : 0) - (right ? 1 : 0)
-  return sky(height, html`${left ? one(left, stateOf(left), small, m ? 17 : 23) : ''}${news(cx, me)}${one(me, s, big, 50, true)}${right ? one(right, stateOf(right), small, m ? 83 : 77) : ''}${rest > 0 && !m ? html`<a class="btn hmr" href=${cx.href('agents')}>${rest} more</a>` : ''}<div class="hday">${me.alive ? dayLine({ wakes: house.now?.day ?? [], schedule: cx.data?.settings?.settings?.schedule ?? [] }) : ''}</div>`, 'Who lives here')
+  const small = m ? 54 : Math.round(104 * Math.max(0.7, k)), rest = residents().filter((c) => c.id !== me.id).length - (left ? 1 : 0) - (right ? 1 : 0)
+  return sky(height, html`${left ? one(left, stateOf(left), small, m ? 17 : 23) : ''}${news(cx, me)}${one(me, s, big, 50, true)}${right ? one(right, stateOf(right), small, m ? 83 : 77) : ''}${rest > 0 && !m ? html`<a class="btn hmr" href=${cx.href('agents')}>${rest} more</a>` : ''}<div class="hday">${me.alive && !me.onTask ? dayLine({ wakes: house.now?.day ?? [], schedule: cx.data?.settings?.settings?.schedule ?? [] }) : ''}</div>`, 'Who lives here')
 }
 
 // ---- its body changed in the night: one small card in the sky, until you have seen it
@@ -48,6 +49,9 @@ function alarm(cx, me, s, failed) {
   }
   return failed.slice(0, 2).map((it) => html`<div class="halarm" key=${it.key} role="alert">${icon('warn', 22, 2)}<p><b>${it.name}:</b> ${it.text}${it.at ? html` <span class="sm">${ago(it.at)}</span>` : ''}</p>${answerButtons(cx, it, { pri: true })}</div>`)
 }
+
+/** A computer that is too hot makes everybody on it slow, and nothing else says why. */
+const heat = () => tooHot().map((m) => html`<div class="halarm" key=${`hot${m.name}`} role="status">${icon('warn', 22, 2)}<p><b>${m.name} is too hot, ${m.warmth} °C, so everything on it goes slower.</b> Give it more air or a fan, or pause an agent for a while.</p></div>`)
 
 const TINT = (v) => (v == null ? 'var(--t1)' : v > 0.35 ? 'var(--mood-a)' : v < -0.1 ? 'var(--mood-c)' : 'var(--mood-b)')
 function saying(me, s, n) {
@@ -77,7 +81,7 @@ function alive(cx, me, s, rows) {
   const team = isTeam(), mine = rows.filter((r) => r.items.length)
   const paused = s.is === 'paused', heading = HEAD[s.is] ?? (me.longSleep ? 'is in its long sleep' : 'is resting')
   return html`<div class=${`hcols${team ? ' hteam' : ''}`}>
-<section><h1>${name} ${heading}</h1><p class="hsub">${saying(me, s, n)}<br>${n?.mood ? html`Feeling <em class="sf" style=${`color:${TINT(n.mood.valence)}`}>${n.mood.label}</em>${life ? ' · ' : ''}` : ''}${life ? html`<a href=${cx.href('life')}>${life}</a>` : ''}${model ? html`<br>Thinks with <a href=${cx.href('model')} aria-label=${`Thinks with ${model}, change it`}>${model}</a>` : ''}</p>
+<section><h1>${name} ${heading}</h1><p class="hsub">${saying(me, s, n)}<br>${n?.mood ? html`Feeling <em class="sf" style=${`color:${TINT(n.mood.valence)}`}>${n.mood.label}</em>${life ? ' · ' : ''}` : ''}${life ? html`<a href=${cx.href('life')}>${life}</a>` : ''}${model ? html`<br>Thinks with <a href=${cx.href('model')} aria-label=${`Thinks with ${model}, change it`}>${model}</a>` : ''}${livesWords(me) ? html`<br>${livesWords(me)}` : ''}</p>
 ${note ? html`<p id="nt" class=${`sf hnote${all ? '' : ' cl'}`}>“${note}”</p>${note.length > 180 ? html`<button type="button" class="tx" aria-expanded=${String(!!all)} aria-controls="nt" onclick=${() => cx.set({ all: !all })}>${all ? 'Show less' : 'Read all'}</button>` : ''}` : ''}
 <div class="tg hbtn">${paused ? html`<button type="button" class="btn pri" onclick=${() => act(cx, me, { do: 'resume' }, `${name} is off pause.`)}>End the pause</button>` : html`<a class="btn pri" href=${cx.href('jobs', { sub: ['new', me.id] })}>Give ${name} a job</a>`}<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: me.id })}>Write to ${name}</button></div>
 ${paused ? '' : html`<div class="tg">${s.is === 'awake' ? '' : html`<button type="button" class="tx" onclick=${() => act(cx, me, { do: 'wake-now' }, `${name} wakes up in a moment.`)}>Wake it now</button>`}<button type="button" class="tx" onclick=${() => pauseIt(cx, me)}>Pause it for a while</button></div>`}</section>
@@ -86,6 +90,10 @@ ${team ? html`${teamPart(cx, mine)}</div><div class="hcols hlow">` : ''}<section
 ${ready.length ? html`<h2 class="lab">Ready for you</h2>${ready.map((j) => html`<a class="ntc info" href=${cx.href('jobs', { sub: j.id })}>${icon('jobs', 18)}<span>${j.result?.title ?? j.text}</span></a>`)}` : ''}</section>
 <section><h2 class="lab">Its whiteboard</h2>${n?.canvas ? html`<a class="pic hpic" href=${cx.href('whiteboards', { sub: ['own', me.id] })} aria-label="Open its whiteboard"><img alt="The page it made last" src=${of(me.id).url(`/canvas/picture?version=${n.canvas.id}`)}></a><p class="sm">Changed at ${when(n.canvas.at)}</p>` : html`<p class="hno"><a href=${cx.href('whiteboards', { sub: ['own', me.id] })}>Open its whiteboard</a>, where it keeps what it works out and the apps it makes.</p>`}
 ${!team && mine.length ? html`<h2 class="lab">Needs you</h2>${needsList(cx, mine, { most: 3, name: mine.some((r) => String(r.id) !== String(me.id)) })}` : ''}</section></div>`
+}
+function forTasks(cx, me, s, rows, isBad) {
+  const mine = rows.filter((r) => String(r.id) === String(me.id)).map((r) => ({ ...r, items: r.items.filter((it) => !isBad(it)) })).filter((r) => r.items.length)
+  return taskHome(cx, me, s, mine.length ? html`<h2 class="lab">Needs you</h2>${needsList(cx, mine, { most: 3, name: false })}` : '')
 }
 function ended(cx, me) {
   const l = cx.data?.lives?.lives?.find((x) => x.lifeId === me.lifeId) ?? cx.data?.lives?.lives?.[0], name = nameOf(me), days = l?.diedAt ? Math.max(1, Math.round((l.diedAt - l.bornAt) / 86_400_000)) : null
@@ -106,6 +114,6 @@ export default {
     const s = stateOf(me)
     // with many, the others are on Agents; here is what this one needs
     const all = rowsOf(house.needs), rows = document.documentElement.dataset.sz === 'lab' ? all.filter((r) => String(r.id) === String(me.id)) : all, isBad = (it) => it.kind === 'failed'
-    return html`${alarm(cx, me, s, rows.flatMap((r) => r.items.filter(isBad)))}${scene(cx, me, s)}${me.alive || me.birth ? alive(cx, me, s, rows.map((r) => ({ ...r, items: r.items.filter((it) => !isBad(it)) }))) : ended(cx, me)}`
+    return html`${heat()}${alarm(cx, me, s, rows.flatMap((r) => r.items.filter(isBad)))}${scene(cx, me, s)}${me.onTask && me.alive ? forTasks(cx, me, s, rows, isBad) : me.alive || me.birth ? alive(cx, me, s, rows.map((r) => ({ ...r, items: r.items.filter((it) => !isBad(it)) }))) : ended(cx, me)}`
   },
 }

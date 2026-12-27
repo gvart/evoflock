@@ -11,19 +11,20 @@ import { html } from '../lib/view.js'
 import { answers, box, firstWords, hours, JOBS, tape } from './birth-parts.js'
 import { signedFor } from './connections-forms.js'
 import { read } from './genome-card.js'
+import { CALLERS, letIt, LIMITS } from './on-task.js'
 import { drawn, fromFile, keyOf, mayBoxes, nameOfIt, officials, story, take, whoCards, withMine } from './official-parts.js'
 
 const Q = {
   who: ['Who should wake up?', 'Take one that knows its job already, or begin with someone new.'],
   job: ['What should it do?', 'This is its first job. It is still someone with a will of its own.'],
-  life: ['How long will it live?', 'It will be told, and this can’t be changed later.'],
+  life: ['How should it live?', 'You can change this later, in both directions.'],
   mind: ['What will it think with?', 'You can change this later. It keeps its memories.'],
   place: ['Where does it live, and with whom?', 'Each one has a place of its own that no other can open.'],
   first: ['Anything to tell it first?', 'It reads this when it opens its eyes.'],
 }
 const SIGN = 'It can’t think until you sign it in with Claude.'
 // agent: one of the official ones, or null for somebody new; chosen: that was answered; taken: its file, once it is here
-const blank = () => ({ at: 'job', agent: null, chosen: false, taken: null, prog: false, net: false, job: 'none', own: '', days: 30, model: null, minutes: 240, share: false, day: '', place: null, bare: false, open: false, q: '', mode: 'with', board: 'commons', asks: true, give: [], first: '', name: '', note: false, busy: false, wrong: '', born: null, signs: false, unset: [] })
+const blank = () => ({ at: 'job', agent: null, chosen: false, taken: null, prog: false, net: false, job: 'none', own: '', comes: false, limit: 15, callers: 'agents', days: 30, model: null, minutes: 240, share: false, day: '', place: null, bare: false, open: false, q: '', mode: 'with', board: 'commons', asks: true, give: [], first: '', name: '', note: false, busy: false, wrong: '', born: null, signs: false, unset: [] })
 // kept while the app is open, so that connecting another model on the way loses nothing
 let s = blank(), fresh = false, offer = { agents: [], away: false }
 
@@ -41,14 +42,14 @@ function places() {
   // a house from before there were environments shows its computers as they are
   const all = envs ?? [{ id: 'here', here: true, called: 'This computer', status: 'online', lives: null, default: true }, ...house.hosts.map((h) => ({ id: h.id, here: false, called: h.name, status: h.status, machine: h.machine, lives: null }))]
   return inOrder(all).map((e) => {
-    const why = !e.here && known ? 'Only someone new can wake there.' : !e.here && e.status !== 'online' ? 'It can’t be reached right now.' : e.full ? `Full: you set that at most ${e.most} live there.` : ''
+    const why = !e.here && s.comes ? 'One that comes for a task can only be here.' : !e.here && known ? 'Only someone new can wake there.' : !e.here && e.status !== 'online' ? 'It can’t be reached right now.' : e.full ? `Full: you set that at most ${e.most} live there.` : ''
     return { id: e.id, host: e.here ? null : e.id, name: titleOf(e), line: whatOf(e) || (e.here ? 'Evoflock runs here' : 'A computer you paired'), count: e.lives == null ? '' : e.most ? `${e.lives} of ${e.most} agents` : `${e.lives} ${e.lives === 1 ? 'agent' : 'agents'}`, why, off: !!why, def: !!e.default }
   })
 }
 /** Without walls: only on the house's own computer, only one, and only someone new. */
 function mayBare(p) {
   const one = house.creatures.find((c) => c.id === 1), free = house.setup?.bareHost !== false && (!one || (one.runtime === 'bare' && !one.alive && !one.birth))
-  return free && !p.host && !p.off && s.agent === null
+  return free && !s.comes && !p.host && !p.off && s.agent === null
 }
 // the one you chose, else the one that new ones start in, else the first that is free
 const placeNow = () => { const all = places(), l = all.filter((p) => !p.off), p = l.find((x) => x.id === s.place) ?? l.find((x) => x.def) ?? l[0] ?? all[0]; return { ...p, runtime: s.bare && mayBare(p) ? 'bare' : 'container' } }
@@ -69,7 +70,7 @@ function missing(d) {
 async function wake(cx) {
   if (s.agent && !await bring(cx, s.agent)) return
   const d = cx.data, m = model(d), p = placeNow(), t = task(), end = ended(d)
-  const body = { lifespanDays: s.days, mode: s.mode, runtime: p.runtime, boards: s.board, ...(p.host ? { host: p.host } : {}), ...(s.agent ? fromFile(s.agent, s.taken, s) : {}), ...(t ? { task: t } : {}), ...(s.first.trim() ? { firstMessage: s.first.trim() } : {}), ...(s.name.trim() ? { name: s.name.trim() } : {}), ...(s.note && end ? { lastNoteFrom: end.lifeId } : {}) }
+  const body = { lifespanDays: s.comes ? null : s.days, mode: s.comes ? 'with' : s.mode, runtime: p.runtime, boards: s.board, ...(p.host ? { host: p.host } : {}), ...(s.agent ? fromFile(s.agent, s.taken, s) : {}), ...(t ? { task: t } : {}), ...(s.first.trim() ? { firstMessage: s.first.trim() } : {}), ...(s.name.trim() ? { name: s.name.trim() } : {}), ...(s.note && end ? { lastNoteFrom: end.lifeId } : {}) }
   // Claude is what it gets anyway
   if (m.id !== 'claude') Object.assign(body, { model: m.id, limit: m.money ? { kind: 'money', day: s.share ? Number(s.day.replace(',', '.')) : null, week: null } : { kind: 'time', minutesPerDay: s.minutes } })
   s.busy = true; s.wrong = ''; cx.draw()
@@ -80,6 +81,7 @@ async function wake(cx) {
     r = await post('/creatures', body)
   } catch (err) { s.busy = false; s.wrong = err.message; return cx.draw() }
   const id = r.creatureId ?? 1, unset = [r.boardsError, r.modelError].filter(Boolean)
+  if (s.comes) await letIt(id, s.limit, s.callers === 'agents').catch((err) => unset.push(err.message))
   if (!s.asks) await put(`/connections/creatures/${id}`, { asks: false }).catch((err) => unset.push(err.message))
   for (const c of s.give) await put(`/connections/${c}/creatures/${id}`, { give: true }).catch((err) => unset.push(err.message))
   Object.assign(s, { busy: false, born: id, signs: m.id === 'claude' && !p.host && !r.signedIn && !d.signed, unset })
@@ -126,7 +128,8 @@ function question(cx, d, set) {
     return html`${whoCards({ agents: offer.agents, value: a ? keyOf(a) : 'none', onpick: (agent) => set({ agent, chosen: true }), fresh: true })}${a && isPhone() ? readIt(cx, a) : ''}${offer.away ? html`<div class="off0" role="status"><b>The official agents can’t be shown right now</b>evoflock.com doesn’t answer. Whoever you brought in earlier is in your lab.<div class="tg"><button type="button" class="btn" onclick=${() => void cx.reload()}>Try again</button><a class="btn" href=${cx.href('lab')}>Open the lab</a></div></div>` : html`<a class="tx" href=${cx.href('shared')}>See what others share on evoflock.com</a>`}`
   }
   if (s.at === 'job') return html`${answers({ name: 'job', label: Q.job[0], value: s.own.trim() ? null : s.job, list: JOBS, onpick: (job) => set({ job, own: '' }) })}<div class="bfd"><label for="own">Or in your words</label><input id="own" class="fd" maxlength="2000" value=${s.own} placeholder="Remind me of birthdays, and find a present" oninput=${(_e, el) => set({ own: el.value })}></div>`
-  if (s.at === 'life') return tape({ days: s.days, set: (days) => set({ days }) })
+  if (s.at === 'life') return html`${answers({ name: 'lives', label: Q.life[0], value: s.comes ? 'task' : 'here', list: [{ id: 'here', name: 'It lives here', line: 'It has days and nights, remembers what it did and grows with it. Good for long work and for talking.' }, { id: 'task', name: 'It comes for a task', line: 'It starts when called, hands in the result and is gone again. It starts the same each time and costs nothing in between. Good for checks and small jobs that repeat.' }], onpick: (v) => set({ comes: v === 'task' }) })}
+    ${s.comes ? html`<div class="bch"><div class="brw"><span>Who may call it<small>An agent can call it to check what it did.</small></span>${pick({ value: s.callers, options: CALLERS, label: 'Who may call it', onchange: (callers) => set({ callers }) })}</div><div class="brw"><span>It stops at the latest after<small>Then you get what it has so far.</small></span>${pick({ value: s.limit, options: LIMITS, label: 'It stops at the latest after', onchange: (v) => set({ limit: Number(v) }) })}</div></div>` : html`<fieldset class="bfs"><legend>How long it lives. It will be told, and this can’t be changed later.</legend>${tape({ days: s.days, set: (days) => set({ days }) })}</fieldset>`}`
   if (s.at === 'mind') {
     const m = model(d)
     return html`${d.models.length ? answers({ name: 'mind', label: Q.mind[0], value: m?.id, list: d.models.map((x) => ({ id: x.id, name: x.name, line: about(x, d.signed), off: !!cannot(x) })), onpick: (id) => set({ model: id }) }) : ''}<a class="tx" href=${cx.href('models', { sub: 'new' })}>${icon('plus', 18)}&nbsp;Connect another one</a>
@@ -135,7 +138,7 @@ function question(cx, d, set) {
   if (s.at === 'place') {
     const boards = d.boards, now = placeNow()
     return html`${runsIn(cx, now, set)}
-      <div class="b2"><fieldset class="bfs"><legend>How it lives there</legend>${mayBare(now) ? answers({ name: 'walls', label: 'How it lives there', value: now.runtime === 'bare' ? 'bare' : 'room', list: [{ id: 'room', name: 'In a room of its own', line: 'Walled off from the others there.' }, { id: 'bare', name: 'Without walls', line: 'It may use that whole computer. Only one there can.' }], onpick: (v) => set({ bare: v === 'bare' }) }) : html`<p class="bwl"><b>In a room of its own</b><small>Walled off from the others there.</small></p>`}</fieldset><fieldset class="bfs"><legend>You</legend>${answers({ name: 'mode', label: 'You', value: s.mode, list: [{ id: 'with', name: 'You can talk to it', line: 'Your messages wake it early.' }, { id: 'alone', name: 'You only watch', line: 'You can change this later.' }], onpick: (mode) => set({ mode }) })}</fieldset></div>
+      <div class="b2"><fieldset class="bfs"><legend>How it lives there</legend>${mayBare(now) ? answers({ name: 'walls', label: 'How it lives there', value: now.runtime === 'bare' ? 'bare' : 'room', list: [{ id: 'room', name: 'In a room of its own', line: 'Walled off from the others there.' }, { id: 'bare', name: 'Without walls', line: 'It may use that whole computer. Only one there can.' }], onpick: (v) => set({ bare: v === 'bare' }) }) : html`<p class="bwl"><b>In a room of its own</b><small>Walled off from the others there.</small></p>`}</fieldset>${s.comes ? '' : html`<fieldset class="bfs"><legend>You</legend>${answers({ name: 'mode', label: 'You', value: s.mode, list: [{ id: 'with', name: 'You can talk to it', line: 'Your messages wake it early.' }, { id: 'alone', name: 'You only watch', line: 'You can change this later.' }], onpick: (mode) => set({ mode }) })}</fieldset>`}</div>
       ${s.agent ? html`<fieldset class="bfs ofa"><legend>What ${s.agent.name} may use</legend>${mayBoxes({ needs: s.taken?.needs, prog: s.prog, net: s.net, set })}</fieldset>` : ''}
       <div class="bch">${boards.length ? html`<div class="brw"><span>Where it meets others<small>On a board nobody knows who is who. Without one, it lives apart.</small></span>${pick({ value: s.board, options: [...boards.map((b) => ({ value: b.id === 1 ? 'commons' : b.id, label: `The board ${b.name}` })), { value: 'none', label: 'No board' }], label: 'Its board', onchange: (v) => set({ board: v === 'commons' || v === 'none' ? v : Number(v) }) })}</div>` : ''}
         ${box(s.asks, 'Ask me before it sends, pays or deletes', 'It writes a draft and waits for your yes.', (asks) => set({ asks }))}
@@ -146,7 +149,7 @@ function question(cx, d, set) {
 }
 
 const past = (id) => steps().indexOf(s.at) >= steps().indexOf(id)
-const words = () => [firstWords.new, s.name.trim() ? `${firstWords.named(s.name.trim())}.` : `${firstWords.noName}.`, past('life') ? firstWords.life(s.days) : '', past('place') ? firstWords[s.mode] : '', task() ? firstWords.task(task()) : '', s.first.trim() ? `“${s.first.trim()}”` : ''].filter(Boolean).join(' ')
+const words = () => [firstWords.new, s.name.trim() ? `${firstWords.named(s.name.trim())}.` : `${firstWords.noName}.`, past('life') ? firstWords.life(s.comes ? null : s.days) : '', past('place') ? firstWords[s.comes ? 'with' : s.mode] : '', task() ? firstWords.task(task()) : '', s.first.trim() ? `“${s.first.trim()}”` : ''].filter(Boolean).join(' ')
 
 export default {
   css: true,
@@ -167,7 +170,7 @@ export default {
     s.at = steps()[Math.max(1, Math.min(steps().length, Number(cx.sub[0]) || 1)) - 1]
     const all = steps(), at = all.indexOf(s.at) + 1, a = who()
     const c = s.born === null ? null : byId(s.born), here = c ? stateOf(c) : null, failed = here?.is === 'failed', there = !!c && c.alive && !['waking', 'failed'].includes(here.is) && c.state !== 'waking', signs = s.signs && !!c?.alive && !['waking', 'failed'].includes(here.is), name = c?.name ?? 'It'
-    const done = s.born !== null, [title, line] = !done ? (s.at === 'place' && s.agent ? ['Where does it live, and what may it use?', Q.place[1]] : Q[s.at]) : failed ? ['It could not be born', c.birth.error ?? 'Its log has the details.'] : there ? [`${name === 'It' ? 'It is' : `${name} is`} here`, signs ? SIGN : 'You will read its first words on its page.'] : ['It is waking up', signs ? SIGN : 'This takes about a minute. You can go on with something else.']
+    const done = s.born !== null, [title, line] = !done ? (s.at === 'place' && s.agent ? ['Where does it live, and what may it use?', Q.place[1]] : Q[s.at]) : failed ? ['It could not be born', c.birth.error ?? 'Its log has the details.'] : there ? [`${name === 'It' ? 'It is' : `${name} is`} here`, signs ? SIGN : s.comes ? 'It gets ready now. Then it comes whenever you give it a task.' : 'You will read its first words on its page.'] : ['It is waking up', signs ? SIGN : 'This takes about a minute. You can go on with something else.']
     const go = async (e) => { e.preventDefault(); if (s.busy) return; const no = missing(d); if (no) { s.wrong = no; return cx.draw() } if (s.at === 'who' && !await bring(cx, a)) return; if (at < all.length) return cx.go('birth', { sub: at + 1 }); await wake(cx) }
     const stop = (e) => { e.preventDefault(); s = blank(); location.hash = '#/' }
     return html`<div class="bth"><aside class="btl tall">${sky(phone ? 236 : 1400, '')}<div class="btw">${s.at === 'who' && a && !done ? told(cx, a, phone) : html`<p>The first thing it will know</p><p class="sf" aria-live="polite">${words()}</p>`}</div><div class="bte">${there || (c?.alive && !failed) ? creature(c, phone ? 92 : 190) : a && !failed ? drawn(a, phone ? 92 : 210, s.at === 'who' && !done) : html`<span class=${`egg ${done && !failed ? 'on' : ''}`} aria-hidden="true"></span>`}</div></aside>

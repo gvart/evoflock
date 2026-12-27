@@ -6,7 +6,7 @@ import { get } from '../lib/api.js'
 import { answerTo, chat, bringFiles, draftOf, loadChat, loadCommands, loadWords, onChat, openRooms, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
 import { opened, showBeside, shutText, view as textView } from '../lib/artifact.js'
 import { chatState } from '../lib/chat-state.js'
-import { choices, commandList, didCard, others } from '../lib/chat-parts.js'
+import { aloud, answering, choices, commandList, didCard, others, quote } from '../lib/chat-parts.js'
 import { colourOf, creature } from '../lib/creature.js'
 import { face, faces as FACES, faceSays } from '../lib/faces.js'
 import { field, FILM, PIC, tools, tray } from '../lib/compose.js'
@@ -137,9 +137,7 @@ const alone = (m) => (m.only ? html` <b class="tol">only to ${m.creature === nul
 const star = () => html`<span role="img" aria-label="Kept" class="tkp">${icon('star', 16, 2)}</span>`
 /** The faces on one that is not in front: small, to look at. */
 const felt = (m) => (m.faces.length ? html` <span class="tft" role="img" aria-label=${`Felt: ${m.faces.map((f) => f.face).join(', ')}`}>${m.faces.slice(0, 4).map((f) => face(f.face, 20))}</span>` : '')
-/** What it answers, to go there. */
-const quote = (cx, m) => (m.answers && !m.gone ? html`<button type="button" class="tqt" onclick=${() => void jump(cx, m.answers.id)}><b>${m.answers.name ?? 'You'}</b> <span>${bare(m.answers.text) || 'something without words'}</span></button>` : '')
-const spoken = (cx, m) => html`${quote(cx, m)}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>` : ''}${choices(m)}${media(others(m))}`}`
+const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${aloud(m) ? media(m.files) : ''}${m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>` : ''}${choices(m)}${aloud(m) ? '' : media(others(m))}`}`
 function inFront(cx, S, M, x, up) {
   const m = x.m, to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m
   return html`<div class="fc8" key="front" aria-current="true" tabindex="-1" data-cx="said" data-id=${m.id}><div class="tbu"><p class="sm"><b>${named(m)}</b> ${m.answers ? html`to ${to ? toWhom(to) : m.answers.name ?? 'you'} ` : ''}${when(m.at)}${m.about ? ` about “${m.about}”` : ''}${m.passed ? ', passed on' : ''}${m.editedAt ? ', said better' : ''}${m.aside ? ', aside' : ''}${alone(m)}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}</p>${spoken(cx, m)}</div>
@@ -186,7 +184,8 @@ function composer(cx, S, r) {
   return html`<div class="tcm" key=${`c${r.id}`}>${chatState(r, { wake: true })}<form class="cmp" onsubmit=${(e) => { e.preventDefault(); void go_() }}>${commandList(r.id, again)}
 ${S.menu === 'plus' ? html`<div class="flo up tmm" key="plus" role="group" aria-label="Add something">${bring(PIC, 'Pictures', 'picture')}${bring(FILM, 'Videos', 'film')}${bring('play', 'Sounds', 'sound')}${bring('file', 'Any files', '')}<hr>${r.kind === 'room' ? html`<button type="button" class="mi" onclick=${() => { S.menu = ''; S.poll = { q: '', at: ['', ''], busy: false }; cx.draw(); setTimeout(() => cx.el.querySelector('#tq')?.focus(), 0) }}>${icon('ask')}Ask everyone</button>${r.members.length > 1 ? html`<button type="button" class="mi" onclick=${() => { S.menu = ''; open(cx, 'only') }}>${icon('eye')}Say it to only one</button>` : ''}` : ''}<button type="button" class="mi" onclick=${() => { S.menu = ''; d.text = '/'; again() }}>${icon('house')}Ask the house for something</button></div>` : ''}
 ${S.menu === 'only' ? html`<div class="flo up tmm" key="only" role="group" aria-label="Who alone gets it">${r.members.map((m) => html`<button type="button" class="mi" key=${m.creature} ?disabled=${m.takesOnly === false} onclick=${() => { S.menu = ''; d.only = m.creature; again() }}>${who(m.creature, 28)}<span>${m.name}${m.takesOnly === false ? html`<span class="sm">Not until it is updated</span>` : ''}</span></button>`)}</div>` : ''}
-${d.answers || d.edit || d.about || d.only !== null ? html`<div class="tgs">${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}${d.answers ? tag(`Answer to ${re ? named(re) : 'it'}`, () => { d.answers = null }) : ''}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.only !== null ? tag(`Only to ${onlyTo}`, () => { d.only = null }) : ''}</div>` : ''}
+${d.answers ? answering(re, (id) => void jump(cx, id), () => { d.answers = null; again() }) : ''}
+${d.edit || d.about || d.only !== null ? html`<div class="tgs">${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.only !== null ? tag(`Only to ${onlyTo}`, () => { d.only = null }) : ''}</div>` : ''}
 ${tray(r.id, cx.draw)}
 ${S.voice ? voiceRow(S, (ok) => { if (ok) after(); box(cx) }) : html`${field({ S, id: 'tw', room: r.id, label: to, holds: to, draw: cx.draw, key, send: () => void go_() })}${tools({ S, room: r.id, draw: cx.draw, before: plus })}`}</form>${S.poll ? poll(cx, S, r) : ''}</div>`
 }

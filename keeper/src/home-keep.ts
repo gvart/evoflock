@@ -55,7 +55,7 @@ for (const f of fs.readdirSync(home)) fs.rmSync(path.join(home, f), { recursive:
 
 /** Puts its home folder back as it was packed: what is there now goes, what was there comes. As the creature, which can
  *  write nowhere else. */
-export async function unpackHome(owner: Owner, creatureHome: string, file: string): Promise<void> {
+export async function unpackHome(owner: Owner, creatureHome: string, file: string, /** what was put away is read-only; whoever gets it back may write in it */ write = false): Promise<void> {
   const home = join(creatureHome, WORK)
   const fd = openSync(file, 'r')
   try {
@@ -63,5 +63,6 @@ export async function unpackHome(owner: Owner, creatureHome: string, file: strin
     await wait(spawn(process.execPath, ['-e', EMPTY, home], { ...as(owner), stdio: ['ignore', 'ignore', 'pipe'], signal }), signal, 'emptying its home folder')
     // names that lead out of the folder are refused by tar itself; links are put back as links, and nothing is followed
     await wait(spawn('tar', ['-C', home, '-xpf', '-', '--no-same-owner'], { ...as(owner), stdio: [fd, 'ignore', 'pipe'], signal }), signal, 'putting its home folder back')
+    if (write) await wait(spawn('chmod', ['-R', 'u+rwX', home], { ...as(owner), stdio: ['ignore', 'ignore', 'pipe'], signal }), signal, 'giving its files back')
   } finally { closeSync(fd) }
 }

@@ -518,3 +518,13 @@ test('two of its own: one step at a time, and the other goes on by itself; not w
   for (const n of ['3', '4', '5']) all.startOwn(me(1), { name: n, steps }, null)
   no(() => all.startOwn(me(1), { name: '6', steps }, null), /5 open/, 409)
 })
+
+test('one that comes only for a task is in no team, and leaves the one it was in', () => {
+  const { all, people, states } = world(), p = all.create(GUIDE)
+  all.start(p.id)
+  Object.assign(people, { comes: (id: number) => (id === 2 ? { agents: true } : null) })
+  no(() => all.create({ ...GUIDE, name: 'Another' }), /Moss comes only for a task/, 409)
+  all.settle()
+  assert.deepEqual(all.get(p.id).team.map((x) => x.id), [1])
+  assert.deepEqual([states(p.id)[0], all.get(p.id).steps[0]!.who], ['ready', null], 'its step waits for somebody else')
+})

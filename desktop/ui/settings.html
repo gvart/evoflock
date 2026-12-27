@@ -65,6 +65,10 @@ code { font-family: ui-monospace, monospace; font-size: .95em; }
       <label class="set"><span><b>Something is wrong</b><span class="small">It can’t think, or something was not as it should be.</span></span><input type="checkbox" data-pref="tellNeeds"></label>
       <label class="set"><span><b>Something new is drawn</b><span class="small">May be many a day.</span></span><input type="checkbox" data-pref="tellDrew"></label>
     </section>
+    <section aria-labelledby="h-speech" id="speech-part" hidden>
+      <h2 id="h-speech">Words from what you say</h2>
+      <div class="set"><span><b>Writing down speech</b><span class="small" id="speech-why" role="status"></span></span><button class="btn" id="speech-remove">Remove it</button></div>
+    </section>
     <section aria-labelledby="h-keys">
       <h2 id="h-keys">Keys</h2>
       <div class="set"><span><b id="l-key">Write to someone</b><span class="small" id="key-why" role="status"></span></span><button class="btn" id="key" aria-describedby="l-key key-why"></button><button class="text-btn" id="no-key">No key</button></div>

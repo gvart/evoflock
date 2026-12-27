@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { kindLine } from "../src/day.ts";
+import { callLines } from "../src/calls.ts";
 import { jobLines, jobNews, jobsFrom, type Job } from "../src/jobs.ts";
 
 const job = (over: Partial<Job> = {}): Job => ({ job: 1, text: "Find a lamp", files: [], state: "given", turns: [], ...over });
@@ -52,4 +53,15 @@ test("without a job, and a host that cannot be asked, are two things", async (t)
 test("a job comes first in every part of its day", () => {
   for (const kind of ["work", "rest", "anything"] as const) assert.match(kindLine(kind, 0, "UTC", [], false, true)!, /come first/);
   assert.doesNotMatch(kindLine("rest", 0, "UTC", [])!, /jobs/);
+});
+
+test("whom it can call for a task, and what comes back", () => {
+  assert.equal(callLines(null), undefined);
+  assert.equal(callLines({ agents: [], tasks: [] }), undefined);
+  const text = callLines({ agents: [{ id: 4, name: 'Ju"no', can: ["Check numbers"] }], tasks: [{ task: 7, who: "Juno", asked: "Check\nthis", text: "", state: "at it", files: [] }, { task: 6, who: "Juno", asked: "old", text: "fine", state: "done", files: [] }] })!;
+  assert.match(text, /"Ju\\"no" \(4\), good at "Check numbers"/);
+  assert.match(text, /not done yet: 7, "Check\\nthis", by "Juno"/);
+  assert.doesNotMatch(text, /"old"/);
+  assert.match(jobNews({ what: "returned", job: 7, name: "Check this", who: "Juno", done: true, words: "All\ngood" })!, /^"Juno" handed in the task you called it for, task 7, "Check this"\. In its words: "All\\ngood"/);
+  assert.match(jobNews({ what: "returned", job: 7, name: "a", who: null, done: false })!, /^Another agent did not do the task/);
 });

@@ -5,6 +5,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 
 - [Versions, and deleting a memory](#versions-and-deleting-a-memory)
 - [One that never changes, and copies](#one-that-never-changes-and-copies)
+- [One that comes for a task](#one-that-comes-for-a-task)
 - [How steady it is](#how-steady-it-is)
 - [Experiments with copies](#experiments-with-copies)
 - [Experiments with any task](#experiments-with-any-task)
@@ -13,6 +14,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 - [What it costs, and the lab's own limit](#what-it-costs-and-the-labs-own-limit)
 - [Tests, training, a check-up, and breeding towards a goal](#tests-training-a-check-up-and-breeding-towards-a-goal)
 - [Benchmarks](#benchmarks)
+- [A new version of an agent](#a-new-version-of-an-agent)
 - [What needs you, many at once, and every step](#what-needs-you-many-at-once-and-every-step)
 - [What Story, the boards and the first start say](#what-story-the-boards-and-the-first-start-say)
 - [Its day, on call and pauses](#its-day-on-call-and-pauses)
@@ -138,6 +140,32 @@ never changes is copied as it is kept, and everybody else as they are now.
 - `{"do":"copy-keep"}`, sent to a copy that sleeps, makes a creature like all others of it: a child of the one it was copied
   from, on the boards, with an end that is archived.
 - A memory that you delete for good is deleted in the copies too, and in copies of copies.
+
+## One that comes for a task
+
+An agent for checks, reviews and other small jobs need not live here all the time. One that comes for a task starts when a job is given to it, hands in the result and is gone again. Its name, its look,
+its mind, its versions and its results stay. You choose this when you wake a new one ("How should it live?"), or later under Settings, "Pause or end". Under Agents, these stand on their own below those who live here.
+
+| | |
+|---|---|
+| `PUT /api/c/<id>/creature/on-task` `{"minutes":15}` | from now on it comes for tasks, and is at one for at most 5, 15 or 60 minutes. Also right after its birth was asked for |
+| the same with `{"minutes":null}` | it lives here again, on call or by its day as before. Refused while it is at a task |
+| `GET /api/creatures` | `onTask`: `minutes`, `ready` (it can be called), `here` (it is here now) and `agents` (other agents may call it) |
+
+- **Getting ready.** It has to have woken once and to rest. Then it is kept as it is, with its home folder (see "Never changes" above), put on call, and stopped. A folder over 200 MB is not kept; the log says so.
+- **A task** is any job: from its page, from Work, for whoever fits best, or one that repeats. The keeper looks every 3 seconds whether one waits, and starts it. Several wait in line. If it asks you something it leaves too, and comes
+  back for your answer.
+- **Between tasks** its program does not run, it costs nothing, and no day of its life goes by. Its mind and `~/home` are put back, so it starts the same each time and remembers no task. What it handed in stays with the job.
+- **Its time.** Once the minutes are over it is told to come to an end. Two minutes later the job counts as one it could not do, with the last it said of how far it came, and it is stopped.
+- **Who may call it**: `"agents": true` beside `minutes` lets your other agents here call it, too; `false`, or never said, is only you. On its page that is "Who may call it", and a new one is open to your agents unless you choose otherwise.
+  An agent that lives here is told whom it can call and what they are good at, and has the tool `call_agent`: it gives a task with files, goes on, and is told what came of it. That works inside a project, too, for example to have a result
+  checked by somebody who did not do it. The task stands under Work as "Called by" that agent, and nothing of it waits for you: what can't be done, or has not moved for a day, goes back to the caller. The one that is called reads that another agent asks, not
+  its person, and can't ask back. Each agent can have 3 such tasks open and begin 20 in 24 hours; one that comes for a task itself calls nobody. The newest 100 are kept.
+- **No team.** It can't be in the team of a project, and leaves the ones it is in when it begins to come for tasks. Whoever works there can call it.
+- **What you write to it** it reads when it comes next. Waking it, its day and going back to a version are refused until it lives here again.
+- **A pause** holds it back: no task calls it until you end the pause. One that is at a task stops there and goes on with it; its minutes run on meanwhile.
+- **To teach it something**, let it live here for a while, then let it come for tasks again: it is kept as it is then.
+- Who can't: the agent directly on this computer (number 1), a copy, one that lives on its own, and one on a paired computer.
 
 ## How steady it is
 
@@ -289,6 +317,13 @@ say what the agent is for, and save the file where the page says. The file is ma
 the genes that are meant. Without `with`, a creature gives all but its memories, and a file gives all that is in it. The new
 one is not told whose genes it has; the page knows, as `parents` and `generation`. Its engine must know genes: push the
 engine first, or the birth is refused.
+
+**Bringing one back.** An agent whose life is over leaves the overview of Agents and is listed under "Past agents" (`#/agents/past`). There, or where you look back at it, you can bring it back:
+`POST /api/creatures` with `{"mode":"with","lifespanDays":90,"from":{"creature":<id>,"life":<life>,"back":true}}`, and `model` and `limit` if it is not to think with Claude. It gets its whole mind, its files (up to 2 GB),
+its name and its look, and begins a new life; its days, messages and jobs of before stay with the earlier life, which is kept as it was. It lives in the place it had, or in a new one if somebody else lives there now. What was
+switched off for it (the internet, commands) stays off. If nobody knows any more what was, as for a life that ended before this version, it keeps what is off in its place, and in a new place all of it is off until you switch it on.
+Each life can go on once: after that, bring back the later one. In `GET /api/family`, `kept` says that a life can be brought back, `goesOn` which life goes on with it, and `back` which one it goes on with. A copy leaves nothing to bring back,
+and one that lived on another computer cannot be brought back from here.
 
 **What never goes along**, into no file and no child: whom it met, and every sentence or memory that has a password, a key, an
 address of an account, a folder or a machine of this network, a name of another creature of this host or of its boards, or a
@@ -584,6 +619,37 @@ the seed for the very same tasks, or without one for new ones.
 What a benchmark does not do yet: it was never taken by a real model, so nobody knows how far its tasks tell creatures apart. The four
 parts are what rules can mark; whether somebody is kind, or names its sources, still takes a reader, and stays a test.
 
+**Which genes a grade is of.** In a file you give away, each benchmark result names a fingerprint of the genes in that file (`genes`), when whoever took the benchmark is still what
+the file is made of. A result taken before the agent changed, or with other genes chosen for the file, goes along without it: it is a grade of an earlier state. So a good
+result can't be put beside other genes, and evoflock.com counts a grade only when its fingerprint fits the file.
+
+## A new version of an agent
+
+An agent that you shared can be trained further and given away again as its next version: one who lives here, one whose life is over, or one
+of which only the file on evoflock.com is left. "New version" is on an agent's Versions page and where you look back at a life that is over;
+the page is `#/version/new/<creature>`, `#/version/new/<creature>/<life>`, `#/version/new/g/<file>` for a file that lies here, and
+`#/version/new/@maker/agent` for one on evoflock.com, whose file is brought in first. It has three steps: Start from, Train and measure, Release.
+
+**Nobody is woken, and nobody who lives is changed.** The practice runs apart: on a copy of a mind, in the lab, as every practice does. What you
+keep of it does not go into anyone. It becomes a file of genes with those that were brought, marked as made here, and the next practice and the
+benchmark take that file. The file holds what can be given away (look, nature, voice, self, beliefs, skills) and no memories or dreams, so a grade
+of it is a grade of exactly what goes out, and names the fingerprint of its genes (`genes`).
+
+| | |
+|---|---|
+| `POST /api/trials` `{kind: "train", who, test, …}` | `who` may now also be `{creature, version}`, `{creature, life}` or `{genome}`; with `apart: true` one who lives practises apart too, as it is now. Such a run has `apart` |
+| `POST /api/trials/<id>/keep` | for a run that is `apart`: answers with `genome`, the id of the new file. `kept` of the run is `genome@<id>`. Nothing is put into anybody, and no version of anybody is made |
+| `GET /api/trials` | each training and benchmark has `takers`: `c <creature> <life> <version or now>`, or `g <file>`. A practice apart is never in what needs you |
+| `GET /api/genomes` | a file that a practice made has `grown`, the id of that run |
+| `GET /api/genomes/<id>/give?with=…&name=…&by=…&licence=…&edition=…` | such a file to give away: signed by this house, with the tests and benchmarks it took here and never with what a file said of itself. Without `with`: look, nature, voice, self, beliefs, skills. Refused for a file that somebody brought |
+
+- **A life that is over** starts from its end: everything it was is kept when a life ends, with no limit of time (only copies are wiped). An earlier
+  night of such a life can't be chosen yet.
+- **Only the file on evoflock.com is left:** the new version starts from it. A file there never has memories or dreams, so it has the same
+  skills and beliefs, and not the same past. A backup of the house it lived in brings those along.
+- **The release** sends the file to evoflock.com as a draft, as the next version of the agent you choose there, with your note; you read and
+  publish it there, as with every file. Without an account it stays a file here, to save or to wake someone new from.
+
 ## What needs you, many at once, and every step
 
 `GET /api/needs` is the one list of what needs you, over all creatures, those of paired hosts too. It has a row for each that needs you, the most
@@ -607,6 +673,12 @@ under Work, and "Ready" there, until you press "Good, thanks".
 kind `did` with `answered`, written by `keepAnswer` in `src/web-chat.ts`. Only you see it, the agent hears your answer the
 way it did before. "Needs you", the first of the rooms (`#/needs`), has all of them in one list, also those that belong to
 no agent. It took the place of the page Inbox, whose addresses still lead there.
+
+**What you answer.** An answer to one message tells the agent which: how that message begins (200 characters) and the names of its
+files, `answering "Here is number 1 … [with voice-b.mp3]"`. You see the same over the box while you write, and in the answer.
+
+**Files an agent writes about** stand in the same message. `say` tells it to attach them; if its words to you name a sound, a
+picture, a document or the like from its home and it is not attached, it is attached for it. In a room with others it is only told.
 
 **An agent asks in the chat.** With `ask_person` it asks its person one thing: a `question`, and up to six `choices` to press,
 each with a file of its own if it likes, such as two sounds to pick between. Its brain keeps it as a message with `ask`, and
@@ -841,7 +913,8 @@ Every change comes from the same site (`Origin`), as elsewhere.
 such words stays between the two as well; `only: null` says it to all. A question for everyone cannot be for one. Each message has `only: {creature, name}` or `null`.
 `takesOnly` on a member says whether its engine knows this; until it is updated, such words are refused with 409, because it would answer them in front of all.
 
-**Voice.** A recording made in the browser (`.weba`) is sent as any other file and counts as a sound. Nothing writes down what was said in it, so an agent gets it as a sound file and cannot understand it by itself.
+**Voice.** A recording made in the browser (`.weba`) is sent as any other file and counts as a sound. An agent can do little with a sound, so in the desktop app what you said is written down as well and goes along as the words of the message, under the sound. Press the pen instead of send to read and mend the words first.
+What writes them down is fetched once, after a press (500 MB, 720 MB on the disk), and runs on your computer; the sound is sent to nobody for it. It knows 25 European languages, among them English, German, Ukrainian and Russian, and finds out by itself which one you speak. "This computer" in the app removes it again. In a browser only the sound goes.
 A browser gives its microphone only to a page opened with https or on the same computer. The desktop app records in a window of its own, so it works there with any house; elsewhere the button offers to record on the phone or to choose a sound.
 
 **Formatted words.** Messages show simple Markdown, from the person and from agents: bold, italic, struck, `code`, lists, quotes, headings, tables, links and blocks of code. The text is sent and kept as it was written. HTML in it is shown as words and never run.
@@ -1172,7 +1245,7 @@ On [evoflock.com](https://evoflock.com) people share agents. In the lab, "Shared
 paste the link of its page under a genome, "Bring one in",
 or open an `evoflock://agents/@maker/agent` link in the desktop app. You see who made it, its licence and its stars, and it comes in when you press "Bring it in".
 From then on it is a file somebody brought, with everything said above about those. `evoflock://mix/@maker/agent/@maker/agent` shows two at once, and
-"Bring both in" leads on to mixing them.
+"Bring both in" leads on to mixing them. `evoflock://version/@maker/agent` opens "New version" for an agent of your own, which asks before it brings the file in.
 
 **Official agents** have a mark: Evoflock itself made and trained them. When you wake one more, and in the welcome, they are the first to choose from, beside "Someone new". One of
 them knows its job already, so there is no question about that. Its file comes in when you go on, and you can read all of it before it wakes. What it had where it was trained,
@@ -1248,7 +1321,11 @@ Agents with a model of your own that runs through `pi` still get those tools at 
 An agent that was set up without Docker lives on the computer itself and may manage it: the installer gives it administrator rights
 (`sudo` without a password). It is told so at each wake, and asked to look before it changes something and to ask you before it deletes, stops what you use or
 restarts the computer. It can then also change Evoflock itself. To take the rights away, switch off its internet or its programs; see the next part.
-Agents in containers have no such right.
+Agents in containers have no such right. The home page of an agent and its card under **Agents** say where it lives, and for the one on the computer
+itself also whether it may manage it.
+
+A computer at 80 °C or more goes slower to cool down. The home page then says so, and an agent that thinks with Claude starts only one helper at a time
+until the computer is cooler. Where the warmth can't be read, as in a virtual machine, nothing changes.
 
 ## Without the internet, or without programs
 
@@ -1317,6 +1394,8 @@ A role lets one creature look after others. It is told of its role when it wakes
 - **Rooms and boards:** only those in which everyone is looked after by that role, or is the helper itself. If somebody else has come in since you were asked, your yes does nothing. The board for everyone can't be closed.
 - **The whole computer** can be restarted only by a role that looks after everyone on it. A version of everyone is saved first. It needs systemd and does not work with `BARE_HOST=off`; then it is in `cannot`.
 - **Someone new** is born with the first words the helper gives it, lives 90 days unless it says otherwise, and thinks with the helper's own model unless you allowed another. Once a day at most.
+  Where it would think with Claude and nobody is signed in to Claude for new agents, it is not born, and the helper is told why; the same goes for a child of two.
+- **How they are** also says what keeps one from thinking, such as a missing sign-in, a used-up plan or a model that gives no answer.
 - **Energy** is for the day: at most `most.percent` more, at most `most.dollars` a day for all together, once a day for each creature. At midnight the limit is as it was, unless you changed it meanwhile.
 - **Often enough:** each tool can be used only a few times a day with one creature.
 - **Undo** works for a pause, going on, energy, limits, another model, a connection, going back and a saved version. Everything else can't be undone. A limit or model that was changed again since is left as it is.

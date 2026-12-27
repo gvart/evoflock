@@ -10,15 +10,15 @@ import type { ClaudeConnect } from './claude-auth.ts'
 import { FAR_BASE, farCreatures, farEntry, mirrorOf, setFar, setFarHost } from './far.ts'
 import type { Owner } from './creature-fs.ts'
 import { coloursFrom, patternFrom } from './colours.ts'
-import { clearCopies, copyFrom, parseCopy, type CopyOf } from './copies.ts'
+import { backFrom, clearCopies, copyFrom, parseBack, parseCopy, type BackOf, type CopyOf } from './copies.ts'
 import { abandonBirth, checkNewLife, isOver, keepCopy, readBirth, type Seed, type WholeMind } from './lifecycle.ts'
 import { readLives, type LifeEntry } from './lives.ts'
 import { MAX_DAYS } from './spend.ts'
 import { boardNames, chosenName, ending, endSignal } from './brain-as.ts'
 import { childGenes, parseWhich } from './genes-read.ts'
-import { BORN_WITH, clean, marksIn, only, parseGenes, type Genome, type Needs } from './genes.ts'
+import { BORN_WITH, clean, genesMark, GIVEN, marksIn, only, parseGenes, parseSaid, type Genome, type Needs } from './genes.ts'
 import { signGenome } from './genome-sign.ts'
-import { addGenome, bornFrom, checkGenome, forgetInGenomes, getGenome, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
+import { addGenome, bornFrom, checkGenome, forgetInGenomes, getGenome, isGrown, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, assign, formatOf, givens, givenTo, isPaid, isZone, PLAN, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, unassign, type ModelEntry } from './models.ts'
 import { KeyRefused, servedPictures, servedWindow } from './look.ts'
@@ -32,7 +32,9 @@ import { kindOf } from './connection-kinds.ts'
 import { connectionSecrets, handleConnections, kindsHere, kindsOf, letAllIn, letInFar, takeBack, type Home } from './connections.ts'
 import { NoAnswer, readAs, removeAs, resolveOwner, writeAs } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
-import { lockOf, mayChange, noMind } from './lock.ts'
+import { backAsKept, lockOf, mayChange, noMind } from './lock.ts'
+import { forgetOnTask, keepOnTask, MINUTES, readOnTask, type OnTask } from './on-task.ts'
+import { mindDue } from './mind-keep.ts'
 import { bodyNow, grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
 import { familyOf, type Family } from './family.ts'
 import { moneyOf, setLabLimit, spentDays, type Costs, type DaysAsCounted, type LabSpent, type SpentDays } from './lab.ts'
@@ -138,14 +140,15 @@ export function makeSteward(o: StewardOptions) {
     return [...now, ...lives, ...(st ? await boardNames({ uid: st.uid, gid: st.gid }, board) : [])].filter((n) => n !== null)
   }
   const unbound = (id: number, from?: number | 'file', inside?: (number | null)[], may?: Off[]) => (o.binder ? { unbound: () => o.binder!.born(id, from, inside, may) } : {})
+  const offNow = (id: number) => (o.binder ? { offNow: () => o.binder!.offOf(id) } : {})
   function envFor(id: number): HelperEnv | null {
-    if (id === 1) return { ...o.one, others: () => othersOf(1), gone: () => gone, ...unbound(1) }
+    if (id === 1) return { ...o.one, others: () => othersOf(1), gone: () => gone, ...unbound(1), ...offNow(1) }
     const e = readRegistry(o.roots.keeperData).find((c) => c.id === id)
     if (!e) return null
     const p = pathsOf(o.roots, id)
     if (o.claude && !claudes.has(id)) claudes.set(id, o.claude(id))
     return {
-      dataDir: p.data, backupDir: join(p.keeper, 'backups'), creatureHome: p.home, clock: o.clock, others: () => othersOf(id), gone: () => gone,
+      dataDir: p.data, backupDir: join(p.keeper, 'backups'), creatureHome: p.home, clock: o.clock, others: () => othersOf(id), gone: () => gone, ...offNow(id),
       owner: o.owner ? o.owner(e.uid) : { uid: e.uid, gid: e.uid },
       service: (a) => o.host.service(id, a), isEnabled: () => o.host.isEnabled(id),
       life: { keeperData: p.keeper, livesDir: p.lives, ops: o.host.ops(id), setupData: o.roots.keeperData },
@@ -578,11 +581,13 @@ export function makeSteward(o: StewardOptions) {
     versions: (id) => Object.entries(readIndex(envFor(id)!.backupDir).versions).filter(([, v]) => v.gone === undefined).sort(([, a], [, b]) => b.at - a.at)
       .map(([v, e]) => ({ id: v, name: e.name ?? new Date(e.at).toISOString().slice(0, 16).replace('T', ' '), at: e.at })),
     born: async (b) => {
+      thinks(b.model)
       const r = await handleOne({ do: 'creature-new', runtime: 'container', mode: 'with', lifespanDays: b.days, firstMessage: b.words, ...(b.model === undefined ? {} : { model: b.model, limit: b.limit }) })
       if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
       return { creature: r.creatureId!, life: r.lifeId! }
     },
     breed: async (b) => {
+      thinks(b.model)
       const m = await mixing.handle({ do: 'mix-start', a: { creature: b.a }, b: { creature: b.b } }), mix = (m.mix as { id?: string } | undefined)?.id
       if (!m.ok || !mix) throw new Refused(m.status ?? 409, m.error ?? 'the two could not be mixed')
       try {
@@ -725,6 +730,137 @@ export function makeSteward(o: StewardOptions) {
       if (fresh && id !== null) removeCreature(o.roots.keeperData, id)
       return refused('a copy', err)
     } finally { if (id !== null) taken.delete(id) }
+  }
+  /** A birth in a place that is made for it. */
+  async function inNewPlace(n: Record<string, unknown>, born: (env: HelperEnv, at: number) => HelperEnv): Promise<Result> {
+    // before a place is made for it
+    try {
+      if (n.model !== undefined && o.models) {
+        checkGive(o.models.dir, n.model, n.limit)
+        if (other(n.model)) checkGive(o.models.dir, n.model, n.limit, await o.host.ready())
+      }
+    } catch (err) { return failed('a birth', err) }
+    let created: number
+    try {
+      created = addCreature(o.roots.keeperData, o.clock()).id
+      o.host.prepare(created)
+    } catch (err) { return failed('a birth', err) }
+    const early = n.model === undefined ? loginForNew() : null, mine = envFor(created)!.mind
+    if (early) mine?.writeEnv(envWith(mine.readEnv(), early.kind, early.secret))
+    const r = await run(created, n, born(envFor(created)!, created))
+    // refused before anything began: it was never born
+    if (!r.ok) { if (early) mine?.writeEnv(envWithout(mine.readEnv())); removeCreature(o.roots.keeperData, created); return r }
+    // it waits in the place of creature 1 no more
+    if (early && mine && earlyLogin()) o.one.mind!.writeEnv(envWithout(o.one.mind!.readEnv()))
+    return { ...r, creatureId: created, ...(early && mine ? { signedIn: true as const } : {}) }
+  }
+  /** Who lived before goes on, in the place it had, or in a new one when somebody else lives there now. */
+  const coming = new Set<string>()
+  async function bringBack(b: BackOf, n: Record<string, unknown>): Promise<Result> {
+    const key = `${b.creature}-${b.life}`, not = ['name', 'about', 'nature', 'colour', 'lastNoteFrom'].filter((k) => k in n)
+    if (not.length) throw new Refused(400, `it is who it was; it cannot be given: ${not.join(', ')}`)
+    checkNewLife(n)
+    const env = ids().includes(b.creature) ? envFor(b.creature) : null
+    if (!env) throw new Refused(404, 'no such creature')
+    if (coming.has(key)) throw new Refused(409, 'it is being brought back already')
+    if (ids().some((id) => { const k = envFor(id)?.life?.keeperData; return k !== undefined && readLives(k).some((l) => l.back?.creature === b.creature && l.back.lifeId === b.life) })) throw new Refused(409, 'it was brought back before; look at its later life')
+    coming.add(key)
+    let whole: WholeMind | undefined, begun = false
+    try {
+      const { seed, name, off: off0 } = await inTurn(b.creature, () => backFrom(env, env.owner ?? resolveOwner(env.dataDir), b, {
+        keeperData: o.roots.keeperData, owed: new Set(readOwed(o.roots.keeperData).filter((k) => k.left.includes(b.creature)).flatMap((k) => k.marks)),
+      }))
+      const { over } = seed.whole
+      const mind = whole = Object.assign(seed.whole, { over: () => { onTheWay.delete(mind); coming.delete(key); over() } })
+      onTheWay.add(mind)
+      const life = { ...n, ...(name === null ? {} : { name }) }, free = inhabited(env) === false && !!env.life && readBirth(env.life.keeperData)?.state !== 'preparing'
+      // what was switched off for it stays so. Where nobody knows any more, all of it is
+      const off = off0 ?? (free && o.binder ? o.binder.offOf(b.creature) : OFF), born = (e: HelperEnv, at: number): HelperEnv => ({ ...e, seed, ...unbound(at, 'file', undefined, OFF.filter((x) => !off.includes(x))) })
+      const r = free ? await run(b.creature, life, born(await asked(n.model, n.limit, env), b.creature)) : await inNewPlace(life, born)
+      if (!r.ok) return r
+      begun = true // from here the birth sees to it
+      return { ...r, creatureId: r.creatureId ?? b.creature }
+    } finally { if (!begun) { whole?.over(); coming.delete(key) } }
+  }
+  // ---- one that comes for a task (on-task.ts)
+  const did = async (cmd: Record<string, unknown>, env: HelperEnv): Promise<void> => { const r = await handle(cmd, env); if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'that did not work') }
+  /** From now on it comes for tasks, with this many minutes for each, or lives here again: null. */
+  async function taskSet(id: number, c: Record<string, unknown>): Promise<Result> {
+    const extra = Object.keys(c).filter((k) => !['do', 'minutes', 'agents'].includes(k)), { minutes, agents } = c
+    if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
+    if (minutes !== null && !MINUTES.includes(minutes as 5)) throw new Refused(400, `minutes must be ${MINUTES.join(', ')}, or null`)
+    if (agents !== undefined && (typeof agents !== 'boolean' || minutes === null)) throw new Refused(400, 'agents must be true or false, and goes with minutes')
+    const env = envFor(id)!, k = env.life?.keeperData, life = k === undefined ? undefined : readLives(k).find((l) => l.diedAt === null), birth = k === undefined ? null : readBirth(k)
+    const lifeId = life?.lifeId ?? (birth?.state === 'preparing' ? birth.lifeId : undefined)
+    if (k === undefined || lifeId === undefined || (life && isOver({ ...env, ...env.life! }))) throw new Refused(409, 'nobody lives there')
+    const t = readOnTask(k, lifeId)
+    if (minutes !== null) {
+      if (id === 1) throw new Refused(409, 'it lives directly on this computer, so it cannot come and go')
+      if (life?.copyOf) throw new Refused(409, 'a copy cannot come for tasks; keep it first')
+      if (life?.mode === 'alone') throw new Refused(409, 'it lives on its own, so it takes no jobs')
+      // how it was is asked when it is made ready: a birth has no settings yet
+      const { agents: had, ...is } = t ?? { lifeId, at: o.clock(), was: null, ready: false, gone: false }
+      keepOnTask(k, { ...is, minutes: minutes as number, ...((agents as boolean | undefined) ?? had ? { agents: true as const } : {}) })
+      return { ok: true }
+    }
+    if (!t) return { ok: true }
+    if (t.ready && t.was) {
+      if (!t.gone) throw new Refused(409, 'it is at a task now; try again when it has handed it in')
+      const lock = lockOf(env.backupDir)
+      if (t.was.how !== lock?.how || t.was.home !== (lock?.home === true)) await did({ do: 'lock-set', how: t.was.how, ...(t.was.how === 'all' ? { home: t.was.home } : {}) }, env)
+      if (!t.was.onCall) await did({ do: 'settings', set: { onCall: false } }, env)
+      await did({ do: 'resume' }, env)
+    }
+    forgetOnTask(k)
+    if (t.ready) o.host.call(id)
+    return { ok: true }
+  }
+  /** Since when one is awake that has nothing more to do, and when it was sent to rest for that. */
+  const idles = new Map<number, { since: number; sent: number | null }>()
+  const IDLE_MS = 5 * 60_000, LEAVE_MS = 60_000
+  /** `work`: a job waits for it. `hurry`: its time is nearly over. `cut`: it is over. Asked every few seconds by whoever has the jobs. */
+  async function taskStep(id: number, c: Record<string, unknown>): Promise<Result> {
+    const extra = Object.keys(c).filter((k) => !['do', 'work', 'hurry', 'cut'].includes(k))
+    if (extra.length || typeof c.work !== 'boolean') throw new Refused(400, 'task-step takes work, hurry and cut')
+    const env = envFor(id)!, k = env.life?.keeperData, life = k === undefined ? undefined : readLives(k).find((l) => l.diedAt === null)
+    let t = k === undefined ? null : readOnTask(k, life?.lifeId)
+    if (k === undefined || !life || !t || t.held || isOver({ ...env, ...env.life! })) return { ok: true }
+    const owner = env.owner ?? resolveOwner(env.dataDir), brain = join(env.dataDir, 'brain.db'), keep = (x: Partial<OnTask>) => keepOnTask(k, t = { ...t!, ...x })
+    const awake = async () => (await mindDue(owner, brain, { how: 'all', onCall: true, must: true })).is === 'awake'
+    if (!t.ready) {
+      if (noMind(env.dataDir) || await awake()) return { ok: true }
+      // kept first: what is done in part is done again, and must not be taken for how it was
+      if (!t.was) { const lock = lockOf(env.backupDir); keep({ was: { onCall: (await handle({ do: 'settings-get' }, env)).settings?.onCall === true, how: lock?.how ?? null, home: lock?.home === true } }) }
+      await did({ do: 'settings', set: { onCall: true } }, env)
+      await did({ do: 'lock-set', how: 'all' }, env)
+      try { await did({ do: 'lock-set', how: 'all', home: true }, env) } catch (err) { console.error(`the files of creature ${id} are not put back after a task:`, (err as Error).message) }
+      keep({ ready: true, gone: false })
+    }
+    const up = () => o.host.pidOf(id) !== null, leave = async () => {
+      if (up()) o.host.service(id, 'stop')
+      await backAsKept(env, owner)
+      if (!readPause(k)) await did({ do: 'pause' }, env)
+      idles.delete(id)
+      keep({ gone: true })
+    }
+    if (c.work) {
+      idles.delete(id)
+      if (c.hurry) await restNow(id)
+      if (!t.gone && up() && !readPause(k)) return { ok: true }
+      // it went down, or this was cut short, in the middle of a job: it goes on with it
+      keep({ gone: false })
+      if (readPause(k)) await did({ do: 'resume' }, env)
+      if (!up()) o.host.call(id)
+      return { ok: true }
+    }
+    if (t.gone && !up()) return { ok: true }
+    if (!up() || !await awake()) { await leave(); return { ok: true } }
+    // it says a last word, or somebody wrote to it: not for long
+    const now = o.clock(), idle = idles.get(id) ?? { since: now, sent: null }
+    idles.set(id, idle)
+    if (idle.sent !== null && now - idle.sent > LEAVE_MS) await leave()
+    else if (idle.sent === null && (c.cut || now - idle.since > IDLE_MS)) { idle.sent = now; await restNow(id, true).catch(() => {}) }
+    return { ok: true }
   }
   /** A copy that is to stay: from now on it is a creature like the others, on the boards and with an end that is kept. */
   const copyKeep = (id: number, env: HelperEnv): Promise<Result> => inTurn(id, async () => {
@@ -926,13 +1062,28 @@ export function makeSteward(o: StewardOptions) {
   }
   function handleGenomes(c: Record<string, unknown>): Result {
     try {
-      const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', ...(c.do === 'genome-add' ? ['genome', 'from'] : c.do === 'genome-list' ? [] : ['id'])].includes(k))
+      const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', ...(c.do === 'genome-add' ? ['genome', 'from'] : c.do === 'genome-list' ? [] : c.do === 'genome-give' ? ['id', 'with', 'name', 'by', 'licence', 'edition'] : ['id'])].includes(k))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       switch (c.do) {
         case 'genome-list': return { ok: true, genomes: listGenomes(dir) }
         case 'genome-add': return { ok: true, card: addGenome(dir, c.genome, o.clock(), c.from) }
         case 'genome-get': { const genome = getGenome(dir, c.id); return { ok: true, genome, check: checked(c.id as string, genome) } }
         case 'genome-remove': removeGenome(dir, c.id); return { ok: true }
+        // a new version that was practised here, to give away as this house's own: with what it did here, never with what a file said
+        case 'genome-give': {
+          const g = getGenome(dir, c.id), id = c.id as string
+          if (!isGrown(dir, id)) throw new Refused(409, 'only a version that was made here can be given away as yours; this file is somebody else\'s')
+          if (c.name !== undefined && (typeof c.name !== 'string' || !clean(c.name, 80))) throw new Refused(400, 'name must be a few words')
+          const { signed: _s, tests: _t, benchmarks: _b, by: _by, licence: _l, edition: _e, ...rest } = g
+          let genome: Genome = { ...rest, ...(c.name !== undefined ? { name: clean(c.name as string, 80) } : {}), made: o.clock(), genes: only(g, c.with === undefined ? GIVEN : parseGenes(c.with)), ...parseSaid(c) }
+          if (existsSync(trialsFile)) try {
+            const tests = trials().resultsOfFile(id), benchmarks = trials().benchedOfFile(id)
+            // the file took them itself: a grade names these genes when all of the file goes along, and not when only a part does
+            const mark = genesMark(genome.genes), whole = mark === genesMark(g.genes)
+            genome = { ...genome, ...(tests.length ? { tests } : {}), ...(benchmarks.length ? { benchmarks: whole ? benchmarks.map((x) => ({ ...x, genes: mark })) : benchmarks } : {}) }
+          } catch (err) { console.error('the tests of a file could not be read:', (err as Error).message) }
+          return signed({ ok: true, genome })
+        }
         default: throw new Refused(400, 'unknown command')
       }
     } catch (err) { return failed(String(c.do), err) }
@@ -1053,6 +1204,10 @@ export function makeSteward(o: StewardOptions) {
   }) : null
 
   /** A Claude login that was made before anybody was there to have it: it waits in the place of creature 1. */
+  /** An agent that makes another one can't sign it in: without a sign-in it would be born, never think, and nobody would say why. */
+  function thinks(model: string | undefined): void {
+    if ((model === undefined || model === CLAUDE) && o.models && !loginForNew()) throw new Refused(409, 'nobody was woken: it would think with Claude, and nobody is signed in to Claude here for new agents. Choose another model for it, or sign in to Claude first under App settings, Models')
+  }
   function loginForNew() {
     const early = earlyLogin()
     try {
@@ -1108,6 +1263,10 @@ export function makeSteward(o: StewardOptions) {
         if (readRegistry(o.roots.keeperData).some((c) => c.id === id && c.copy)) throw new Refused(409, 'only copies live there')
       } catch (err) { return failed('a copy', err) }
       let seed: Seed | undefined
+      try {
+        const back = parseBack(from)
+        if (back) return (cmd as Record<string, unknown>).creature === undefined && runtime === undefined && may === undefined ? await bringBack(back, n) : { ok: false, status: 400, error: 'who is brought back has a place already: leave out creature, runtime and may' }
+      } catch (err) { return failed('a birth', err) }
       if (from !== undefined) try { seed = inColour(await seedFrom(from)) } catch (err) { return failed('a birth', err) }
       // a parent without a number is from a file, also as one side of a mix
       const brought = seed?.parents.some((p) => p.creature === null) ?? false
@@ -1116,26 +1275,7 @@ export function makeSteward(o: StewardOptions) {
       const born = (env: HelperEnv, at: number): HelperEnv => (seed ? { ...env, seed, ...(brought ? unbound(at, 'file', undefined, may as Off[] | undefined) : {}) } : env)
       if (runtime !== undefined && runtime !== 'bare' && runtime !== 'container') return { ok: false, error: 'runtime must be bare or container' }
       if (runtime === 'container' && (cmd as Record<string, unknown>).creature === undefined) {
-        // before a place is made for it
-        try {
-          if (n.model !== undefined && o.models) {
-            checkGive(o.models.dir, n.model, n.limit)
-            if (other(n.model)) checkGive(o.models.dir, n.model, n.limit, await o.host.ready())
-          }
-        } catch (err) { return failed('a birth', err) }
-        let created: number
-        try {
-          created = addCreature(o.roots.keeperData, o.clock()).id
-          o.host.prepare(created)
-        } catch (err) { return failed('a birth', err) }
-        const early = n.model === undefined ? loginForNew() : null, mine = envFor(created)!.mind
-        if (early) mine?.writeEnv(envWith(mine.readEnv(), early.kind, early.secret))
-        const r = await run(created, n, born(envFor(created)!, created))
-        // refused before anything began: it was never born
-        if (!r.ok) { if (early) mine?.writeEnv(envWithout(mine.readEnv())); removeCreature(o.roots.keeperData, created); return r }
-        // it waits in the place of creature 1 no more
-        if (early && mine && earlyLogin()) o.one.mind!.writeEnv(envWithout(o.one.mind!.readEnv()))
-        return { ...r, creatureId: created, ...(early && mine ? { signedIn: true as const } : {}) }
+        return inNewPlace(n, born)
       }
       if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : run(1, n, born(await asked(n.model, n.limit, envFor(1)!), 1))
       // a new life where a container creature lived before
@@ -1163,6 +1303,19 @@ export function makeSteward(o: StewardOptions) {
     } catch (err) { return failed('wake-now', err) }
     const what = typeof rest?.do === 'string' ? rest.do : ''
     if (what.startsWith('bounds-')) return handleBounds(rest, id, env)
+    if (what === 'task-set' || what === 'task-step') try { return await inTurn(id, () => (what === 'task-set' ? taskSet(id, rest) : taskStep(id, rest))) } catch (err) { return refused(what, err) }
+    if (['pause', 'resume', 'wake-now', 'lock-set', 'mode'].includes(what) || (what === 'settings' && isObj(rest.set) && 'onCall' in rest.set)) {
+      const k = env.life?.keeperData, t = k === undefined ? null : readOnTask(k, readLives(k).find((l) => l.diedAt === null)?.lifeId)
+      if (k !== undefined && t && (what === 'pause' ? rest.until === undefined : what === 'resume' && t.held)) return inTurn(id, async () => {
+        // one that is gone is on pause already; one that is at a task stops where it is, and goes on with it
+        const r = t.gone ? { ok: true } : await run(id, rest, env)
+        if (!r.ok) return r
+        const { held: _, ...now } = readOnTask(k, t.lifeId) ?? t
+        keepOnTask(k, what === 'pause' ? { ...now, held: true } : now)
+        return r
+      })
+      if (t) return { ok: false, status: 409, error: 'it only comes for tasks: give it one, or let it live here again first' }
+    }
     if (what === 'copy-keep') return Object.keys(rest).length > 1 ? { ok: false, status: 400, error: 'copy-keep takes nothing else' } : copyKeep(id, env)
     if (o.accounts && what.startsWith('accounts-')) return handleOwn(o.accounts, rest, id, env)
     if (what === 'memory-forget') {
@@ -1177,7 +1330,13 @@ export function makeSteward(o: StewardOptions) {
         const tests = trials().resultsOf(id, life, typeof rest.version === 'string' && rest.version !== 'now' ? rest.version : null)
         if (tests.length) r.genome = { ...r.genome, tests }
         const benchmarks = trials().benchedOf(id, life, typeof rest.version === 'string' && rest.version !== 'now' ? rest.version : null)
-        if (benchmarks.length) r.genome = { ...r.genome, benchmarks }
+        if (benchmarks.length) {
+          // a grade names the genes of this file only when it was taken by what the file is made of
+          let still = benchmarks.map(() => false)
+          try { still = await trials().stillOf(id, { ...(typeof rest.life === 'number' ? { life: rest.life } : {}), ...(typeof rest.version === 'string' && rest.version !== 'now' ? { version: rest.version } : {}) }, benchmarks) } catch (err) { console.error('whether its grades are of today could not be read:', (err as Error).message) }
+          const mark = genesMark(r.genome.genes)
+          r.genome = { ...r.genome, benchmarks: benchmarks.map((b, i) => (still[i] ? { ...b, genes: mark } : b)) }
+        }
       } catch (err) { console.error('the tests of a creature could not be read:', (err as Error).message) }
       return signed(r, rest.life === undefined ? needsOf(id, env) : null)
     }

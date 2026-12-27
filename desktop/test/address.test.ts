@@ -22,8 +22,8 @@ test('nothing but the web and mail is handed to the system', () => {
 })
 
 test('a link of the app leads to the page of an agent, and nowhere else', () => {
-  for (const [link, place] of [['evoflock://agents/@ada-l/marlow', '#/agent/@ada-l/marlow'], ['evoflock://agents/%40ada-l/marlow/', '#/agent/@ada-l/marlow'], ['EVOFLOCK://agents/@ada-l/marlow/v/3', '#/agent/@ada-l/marlow/3'], ['evoflock://mix/@ada-l/marlow/%40bo/oslo', '#/pair/@ada-l/marlow/@bo/oslo']]) assert.equal(placeFromLink(link!), place, link)
-  for (const bad of ['', 'evoflock://', 'evoflock://agents/ada/marlow', 'evoflock://settings', 'evoflock://mix/@a/b', 'evoflock://mix/@a/b/@c/d/../../safety', 'evoflock://mix/@a/b/@c/d#/safety', 'evoflock://agents/@a/b/../../safety', 'evoflock://agents/@a/b#/safety', 'evoflock://agents/@a/b/v/0', 'https://evoflock.com/@a/b', '--flag']) assert.equal(placeFromLink(bad), null, bad)
+  for (const [link, place] of [['evoflock://agents/@ada-l/marlow', '#/agent/@ada-l/marlow'], ['evoflock://agents/%40ada-l/marlow/', '#/agent/@ada-l/marlow'], ['EVOFLOCK://agents/@ada-l/marlow/v/3', '#/agent/@ada-l/marlow/3'], ['evoflock://mix/@ada-l/marlow/%40bo/oslo', '#/pair/@ada-l/marlow/@bo/oslo'], ['evoflock://version/@ada-l/marlow', '#/version/new/@ada-l/marlow'], ['evoflock://version/%40ada-l/marlow/', '#/version/new/@ada-l/marlow']]) assert.equal(placeFromLink(link!), place, link)
+  for (const bad of ['', 'evoflock://', 'evoflock://agents/ada/marlow', 'evoflock://settings', 'evoflock://mix/@a/b', 'evoflock://mix/@a/b/@c/d/../../safety', 'evoflock://mix/@a/b/@c/d#/safety', 'evoflock://agents/@a/b/../../safety', 'evoflock://agents/@a/b#/safety', 'evoflock://agents/@a/b/v/0', 'evoflock://version/@a', 'evoflock://version/new/@a/b', 'evoflock://version/3', 'evoflock://version/@a/b/../../safety', 'evoflock://version/@a/b#/safety', 'https://evoflock.com/@a/b', '--flag']) assert.equal(placeFromLink(bad), null, bad)
 })
 
 test('it knows whether the observatory is on this computer', () => {

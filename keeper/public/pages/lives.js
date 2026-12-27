@@ -8,6 +8,7 @@ import { html } from '../lib/view.js'
 import { called, face, heading, inWords, nowOf } from './family-parts.js'
 import { around, labPage } from './lab-parts.js'
 import { cap, count, longDate } from './mix-parts.js'
+import { backButton } from './past.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 
@@ -58,6 +59,8 @@ function pictures(cx) {
   if (!l.length) return ''
   return html`<section class="lv-left"><h2 class="lab">What it left to look at</h2><ul>${l.slice(0, all ? l.length : SOME).map((x, i) => html`<li key=${x.url}><button type="button" onclick=${() => look(l, i)}><span class="pic"><img alt="" loading="lazy" src=${x.url}></span><b>${x.name}</b><span class="sm">${date(x.at)}</span></button></li>`)}</ul>${l.length > SOME && !all ? html`<button type="button" class="tx" onclick=${() => cx.set({ pics: true })}>${count(l.length - SOME, 'more picture')}</button>` : all && cx.data.left?.more ? html`<p class="sm">There are more. They are all in what you can save.</p>` : ''}</section>`
 }
+/** Where it lives on, once it was brought back. */
+const on = (cx, p) => { const [creature, life] = p.goesOn.split('-'), now = cx.data.people.find((x) => x.id === p.goesOn); return html`<a class="btn pri" href=${now?.died ? cx.href('lives', { sub: [creature, life] }) : cx.href('home', { c: creature })}>${icon('next', 19)}It lives on</a>` }
 function back(cx) {
   const { p, review: r } = cx.data, l = r.life, m = isPhone(), name = l.name ?? called(p), days = r.days ?? [], total = Math.max(1, Math.round((l.diedAt - l.bornAt) / DAY)), at = Math.min(cx.state.day ?? days.length, days.length), d = days[at - 1]
   // what moved it most that day; on a day without that, the last that it said about its life until then
@@ -68,7 +71,7 @@ function back(cx) {
 <div class="bx lv-day" aria-live="polite"><p class="sm">${dated(d.date)}</p><p><b>${d.wakes ? `Awake ${times(d.wakes)}` : 'It was not awake'}${d.longSleep ? ', and a long sleep' : ''}.</b> ${MOOD(d.mood)}</p>${told ? html`<p class="sf">“${told.text}”</p><p class="sm">${told.from === 'memory' ? 'What it felt most about that day' : `What it wrote at ${clock(told.at)}`}</p>` : ''}${said ? html`<p class="sf">“${said.text}”</p><p class="sm">${said.day === d.day ? 'What it said about its life' : `What it had said about its life on day ${said.day}`}</p>` : ''}</div>` : html`<div class="bx"><h2 class="h2">Its days were not kept</h2><p>${l.lost ?? 'Nothing of what it did is left.'}</p></div>`}
 ${n ? html`<dl class="lv-num">${[['wakes', n.wakes], ['hours awake', Math.round(n.hoursAwake)], ['files made', n.files], ['projects finished', n.projectsFinished], ['memories', n.memories]].map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>` : ''}${pictures(cx)}</section>
 <aside>${l.lastWords ? html`<section><h2 class="lab">Its last words</h2><p class="sf lv-last">“${l.lastWords}”</p></section>` : ''}${last.length ? html`<section><h2 class="lab">What it believed at the end</h2><ul class="sf">${last.slice(0, cx.state.more ? 200 : 4).map((b) => html`<li>${b.text}${came.includes(b) && first.length ? html` <span class="sm">came later</span>` : ''}</li>`)}</ul>${last.length > 4 && !cx.state.more ? html`<button type="button" class="tx" onclick=${() => cx.set({ more: true })}>${count(last.length - 4, 'more belief')}</button>` : ''}</section>` : ''}
-<div class="lv-do">${l.lost ? '' : html`<a class="btn pri" href=${cx.href('mix', { sub: ['new', `${p.creature}@life-${l.lifeId}`] })}>${icon('mix', 19)}Wake another like it</a><a class="btn" download href=${of(p.creature).url(`/lives/${l.lifeId}/download`)}>${icon('save', 19)}Save everything</a>`}<a class="tx" href=${cx.href('lives')}>All lives</a></div></aside></div></div>`
+<div class="lv-do">${p.goesOn ? on(cx, p) : backButton(cx, p, 'btn pri')}${l.lost ? '' : html`<a class="btn" href=${cx.href('mix', { sub: ['new', `${p.creature}@life-${l.lifeId}`] })}>${icon('mix', 19)}Wake another like it</a><a class="btn" href=${cx.href('version', { sub: ['new', p.creature, l.lifeId] })}>${icon('versions', 19)}New version</a><a class="btn" download href=${of(p.creature).url(`/lives/${l.lifeId}/download`)}>${icon('save', 19)}Save everything</a>`}<a class="tx" href=${cx.href('lives')}>All lives</a></div></aside></div></div>`
 }
 
 export default {
@@ -78,7 +81,7 @@ export default {
     if (id !== undefined) {
       const p = people.find((x) => String(x.creature) === id && (life === undefined ? x.died : String(x.life) === life))
       if (!p?.died) return { none: true, p }
-      const c = of(p.creature), at = `/lives/${p.life}`, d = { p, review: await c.get(`${at}/review`, cx.signal) }
+      const c = of(p.creature), at = `/lives/${p.life}`, d = { p, people, review: await c.get(`${at}/review`, cx.signal) }
       // its pictures come after: all else is there to be read before them
       if (!d.review.life.lost) void Promise.all([quiet(c.get(`${at}/pictures`, cx.signal)), quiet(c.get(`${at}/canvas`, cx.signal))]).then(([left, canvas]) => { if (cx.data === d) { Object.assign(d, { left, canvas }); cx.draw() } }, () => {})
       return d

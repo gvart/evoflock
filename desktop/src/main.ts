@@ -17,6 +17,7 @@ import { isOlder, serveOwnPages, versionOf } from './pages.ts'
 import { SelfUpdate, type OldHouse, type UpdateStep } from './self-update.ts'
 import { Recorder } from './recorder.ts'
 import { Programs, whyNotCommand } from './programs.ts'
+import { Speech } from './speech.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
 import { canInstall, compare, Installer, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
 import { allPaused, creaturesOf, heading, heads, waiting, type Notice } from './words.ts'
@@ -35,7 +36,7 @@ const SOURCE = app.isPackaged ? join(process.resourcesPath, 'house') : join(ROOT
 const PAGES = join(SOURCE, 'keeper', 'public')
 const MAX_TEXT = 4000
 
-let settings: Settings, house: House, homes: Homes, net: Session, doors: Doors, doorway: Doorway, agentBrowser: AgentBrowser, programs: Programs
+let settings: Settings, house: House, homes: Homes, net: Session, doors: Doors, doorway: Doorway, agentBrowser: AgentBrowser, programs: Programs, speech: Speech
 let main: BrowserWindow | null = null, panel: BrowserWindow | null = null, edge: BrowserWindow | null = null, prefs: BrowserWindow | null = null, joining: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
@@ -64,7 +65,7 @@ function state() {
   const h = heads(cs, chat.open ? chat.id : null)
   return {
     status: look.status, heading: heading(look), paused: allPaused(cs), creatures: cs, waiting: waiting(cs, s.away, asks()), heads: h.shown.map((c) => c.id), more: h.more, chat,
-    ...choices(), origin: s.origin,
+    ...choices(), origin: s.origin, speech: speech.state,
     // what agents may use on this computer, and what they did there lately
     doors: { browser: { on: !!doors.browser(s.origin), known: !!doors.browser(s.origin)?.connection, shown: agentBrowser.open }, programs: doors.of(s.origin).filter((d) => d.kind === 'program').map((d) => ({ id: d.id, name: d.name, command: d.command ?? '', known: d.connection !== null, state: programs.state(d.id) })), open: doors.of(s.origin).filter((d) => d.kind === 'folder').map((d) => ({ id: d.id, name: d.name, path: d.path, change: d.change, known: d.connection !== null })), used: doors.used(s.origin), trouble: doorway.trouble },
     old, home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), old: outdated, shared: homes.file.now.here?.shared ?? false, working: homes.here.working, way: homes.way }, other: homes.other,
@@ -582,6 +583,7 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
     }
     changed()
   },
+  speechRemove: () => speech.remove(),
   browserShow: () => { if (!agentBrowser.show()) throw new Error('No agent has opened a page yet.') },
   doorWho: (arg) => { const d = arg === 'browser' ? doors.browser(settings.now.origin) : doors.get(text(arg), settings.now.origin); showMain(d?.connection ? `#/connections/${d.connection}` : '#/connections') },
   set: choose,
@@ -603,6 +605,8 @@ const PAGE_CALLS: Record<string, (arg: unknown) => unknown> = {
   updateHouse: () => updateHouse(),
   // what is said aloud in the chat; it goes to the page, which sends it like any file
   record: (arg) => recorder.do(arg),
+  // and writes it down, on this computer: 'state', 'bring' (fetches what it takes, once), or the sound itself, which gives the words
+  speech: (arg) => speech.do(arg),
   // the house said that it erased itself: the app forgets its address and shows its first page
   // only once it is really gone, so that no page can make the app forget a house that is there
   houseErased: async () => {
@@ -681,6 +685,7 @@ async function start(): Promise<void> {
   house = new House({ settings, observatory: (origin) => new Observatory(origin, fetcher), changed, tell: news, key: (origin) => homes.keyOf(origin), entered })
   doors = new Doors(join(app.getPath('userData'), 'doors.json'))
   agentBrowser = new AgentBrowser({ icon: ICON })
+  speech = new Speech({ dir: join(app.getPath('userData'), 'speech'), file: join(ROOT, 'src', 'speech-worker.ts'), changed })
   programs = new Programs({ dir: join(app.getPath('userData'), 'programs'), home: app.getPath('home'), changed })
   doorway = new Doorway({
     doors, fetch: fetcher, origin: () => settings.now.origin, computerName: computerName(),
@@ -720,6 +725,6 @@ else {
     e.preventDefault()
     void Promise.race([house.pauseAll(true).catch((err: Error) => console.error('pause:', err.message)), new Promise((r) => setTimeout(r, 5000))]).then(() => app.quit())
   })
-  app.on('will-quit', () => { homes?.here.cancel(); globalShortcut.unregisterAll(); house?.stop(); doorway?.stop(); programs?.stopAll(); void agentBrowser?.end() })
+  app.on('will-quit', () => { homes?.here.cancel(); globalShortcut.unregisterAll(); house?.stop(); doorway?.stop(); programs?.stopAll(); void agentBrowser?.end(); speech?.end() })
   app.whenReady().then(start).catch((err: Error) => { dialog.showErrorBox('Evoflock can’t start', err.message); app.exit(1) })
 }

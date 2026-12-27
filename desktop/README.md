@@ -20,7 +20,8 @@ Then it shows that observatory in a window of its own. The agents don't stop whe
   the same messages as in Talk.
 - **A key for every program:** Alt and Space (Option and Space on a Mac) opens the chat. You can choose another one.
 - **Links from [evoflock.com](https://evoflock.com):** "Open in Evoflock" on an agent's page (`evoflock://agents/@maker/agent`, or with `/v/3`), and two
-  from its mixing table (`evoflock://mix/@maker/agent/@maker/agent`), open the app and show them. Nothing is brought in before you press the button.
+  from its mixing table (`evoflock://mix/@maker/agent/@maker/agent`), open the app and show them. "New version" on a page of your own agent
+  (`evoflock://version/@maker/agent`) opens the page where it is trained further. Nothing is brought in or started before you press the button.
 - **This computer** (the desktop app's own settings, Ctrl , or ⌘ ,): start with the computer, what happens when you close the window, what to be told about, light or dark,
   and new versions, which it gets by itself. The observatory's own settings page can show and change them too.
 
@@ -158,6 +159,7 @@ await app.lookForUpdate()                      // asks GitHub; onChange tells of
 await app.addComputer()                        // opens the window that adds a computer to this house
 await app.getUpdate()                          // the next step: gets the newer one, or starts the app again with it
 await app.choosingKey(true)                    // lets go of the key while a new one is pressed; then set({ key }) or choosingKey(false)
+await app.speech('state')                      // whether what is said can be written down; see below
 await app.record('start')                      // records a voice in a hidden window of the app's own; also 'level', 'stop' and 'drop'
 ```
 
@@ -165,6 +167,12 @@ await app.record('start')                      // records a voice in a hidden wi
 are such pages. The hidden window (`src/recorder.ts`, `ui/record.html`) may use the microphone and nothing else; the page only
 gets the finished recording. It ends by itself after 30 minutes, and is thrown away when the page changes. macOS asks the person
 the first time.
+
+`speech` writes down what was said (`src/speech.ts`): `speech('state')`, `speech('bring')`, or `speech(sound)` with one channel of
+16,000 numbers a second as a `Float32Array`, which gives its words. The model (Parakeet TDT 0.6B v3 by NVIDIA, CC BY 4.0) and the
+program that runs it (sherpa-onnx, Apache 2.0) are no part of the app. They are fetched from GitHub and npm into the folder
+`speech` of the app's data, by the hashes in `src/speech-parts.ts`; a fetch that broke off goes on where it was. It runs in a
+process of its own that takes about 1 GB of memory and ends three minutes after it was last used.
 
 | In `prefs` | Can be | |
 |---|---|---|

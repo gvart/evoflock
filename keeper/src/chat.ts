@@ -36,6 +36,7 @@ export type People = {
   ids(): number[]
   name(id: number): string | null
   life(id: number): { id: number; /** null when that is not known here */ bornAt: number | null; alone: boolean; /** a copy of another one: it hears of no room */ copy?: true } | null | undefined
+  /** null for one that lives here all the time; `agents`: others here may call it, too (on-task.ts) */ comes?(id: number): { agents: boolean } | null
 }
 export type Life = { creature: number; life: number }
 export type FileRef = { id: string; name: string; type: string; size: number }
@@ -45,7 +46,7 @@ export type RoomView = {
 }
 export type WordView = {
   id: number; room: number; kind: 'said' | 'came' | 'went' | 'named' | 'closed' | 'did'; creature: number | null; name: string | null; text: string; at: number
-  editedAt: number | null; gone: boolean; answers: { id: number; name: string | null; text: string } | null; aside: boolean; about: string | null; passed: boolean
+  editedAt: number | null; gone: boolean; answers: { id: number; name: string | null; text: string; /** the names of what came with it */ files?: string[] } | null; aside: boolean; about: string | null; passed: boolean
   files: FileRef[]; faces: { face: string; who: number[] }[]; ask: { text: string; who: number[]; /** of a creature's question: the file that goes with this answer */ file?: string }[] | null; /** of a creature's question to the owner: whether it still waits, and which answer was chosen, null for other words */ asks?: { open: boolean; chose: string | null }; pinned: boolean; /** to one alone: its place has not taken it yet, or never will */ sending?: 'waits' | 'lost'; readBy: number[]
   /** in a room: between the owner and this one alone; the others there know nothing of it */ only: { creature: number; name: string | null } | null
   /** of a command that the owner typed there: what the house answered */ did: Record<string, unknown> | null
@@ -117,6 +118,7 @@ CREATE TABLE IF NOT EXISTS met (a INTEGER NOT NULL, a_life INTEGER NOT NULL, b I
 
 /** On one line, without what cannot be seen; null when nothing is left. */
 const line = (v: unknown): string | null => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim() || null : null)
+const someFiles = (l: FileRef[]) => (l.length ? { files: l.map((f) => f.name) } : {})
 const excerpt = (t: string, n = 120) => { const s = t.replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s }
 const FILE_ID = /^[a-f0-9]{24}$/
 /** A file's own name, without its folders or anything that is not to be seen. */
@@ -516,7 +518,12 @@ export class Chat {
     const w = this.word(id)
     const f = this.one("SELECT n FROM feed WHERE word_id = ? AND kind = 'said'", id) as { n: number }
     const a = w.answers === null ? undefined : this.word(w.answers)
-    return { text: w.text as string, n: f.n, files: this.filesIn(id), ...(w.about ? { about: w.about as string } : {}), ...(a && a.gone_at === null ? { answers: excerpt(a.text as string) } : {}) }
+    return { text: w.text as string, n: f.n, files: this.filesIn(id), ...(w.about ? { about: w.about as string } : {}), ...(a && a.gone_at === null ? { answers: this.answered(a) } : {}) }
+  }
+  /** What tells a creature which message is answered: how it begins, and its files. A helper takes up to 300 characters. */
+  private answered(a: Row): string {
+    const files = this.filesIn(a.id as number).map((f) => f.name), text = excerpt(a.text as string, 200)
+    return excerpt([text, files.length ? `[with ${excerpt(files.join(', '), text ? 80 : 200)}]` : '', a.creature === PERSON ? '[words of their own]' : ''].filter(Boolean).join(' '), 300)
   }
   /** Kept until the creature's place has taken it, also when this program or its computer starts again. */
   post(id: number): void { this.run('INSERT OR IGNORE INTO posts (word_id) VALUES (?)', id) }
@@ -721,7 +728,7 @@ export class Chat {
     const only = w.only_to as number | null, post = w.creature === PERSON && room.kind === 'one' ? this.one('SELECT lost FROM posts WHERE word_id = ?', id) : undefined
     return {
       id, room: w.room_id as number, kind: w.kind as WordView['kind'], creature: w.creature === PERSON ? null : w.creature as number, name: w.name as string | null, text: gone ? '' : w.text as string, at: w.at as number,
-      editedAt: w.edited_at as number | null, gone, answers: a && { id: a.id as number, name: a.name as string | null, text: a.gone_at === null ? excerpt(a.text as string) : '' }, aside: w.aside === 1, about: w.about as string | null, passed: w.passed === 1,
+      editedAt: w.edited_at as number | null, gone, answers: a && { id: a.id as number, name: a.name as string | null, text: a.gone_at === null ? excerpt(a.text as string) : '', ...(a.gone_at === null ? someFiles(this.filesIn(a.id as number)) : {}) }, aside: w.aside === 1, about: w.about as string | null, passed: w.passed === 1,
       files: gone ? [] : this.filesIn(id), faces: [...group<string>(this.all('SELECT creature, face FROM faces WHERE word_id = ? ORDER BY at', id), 'face')].map(([face, who]) => ({ face, who })),
       ask: stands && (JSON.parse(w.ask as string) as (string | Choice)[]).map((o, i) => (typeof o === 'string' ? { text: o, who: stands.get(i) ?? [] } : { text: o.text, who: [], ...(o.file ? { file: o.file } : {}) })),
       ...(w.ask && w.creature !== PERSON ? { asks: this.asksOf(w) } : {}), pinned: w.pinned_at !== null,
@@ -896,7 +903,7 @@ export class Chat {
     const then = m?.left_at == null ? undefined : this.one('SELECT text FROM words_was WHERE word_id = ? AND at >= ? ORDER BY at LIMIT 1', w.id as number, m.left_at as number)
     return { ...base, of, brain: w.brain_id, ...(kind === 'gone' ? {} : {
       by: w.creature === PERSON ? 'person' : w.creature === me.creature ? 'me' : 'creature', who: w.name, text: then?.text ?? w.text, saidAt: w.at, files: this.filesIn(w.id as number), about: w.about, aside: w.aside === 1, passed: w.passed === 1, ...(w.only_to === null ? {} : { only: true }),
-      ask: w.ask ? JSON.parse(w.ask as string) : null, answers: heardA ? excerpt(a.text as string) : null,
+      ask: w.ask ? JSON.parse(w.ask as string) : null, answers: heardA ? this.answered(a) : null,
     }) }
   }
   private numberOf(me: Life, wordId: number): number | null {

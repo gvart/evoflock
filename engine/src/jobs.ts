@@ -124,6 +124,8 @@ export function jobNews(e: Record<string, unknown>): string | null {
     case "wait": return `Your person took back what they said last about ${job}. Leave it until they say more.`;
     case "good": return `Your person is happy with what you did in ${job}.`;
     case "taken": return `${job[0]!.toUpperCase()}${job.slice(1)} is not yours to do any more. Leave it as it is.`;
+    // it called another agent for a task
+    case "returned": return `${typeof e.who === "string" ? quoted(e.who, 100) : "Another agent"} ${e.done === true ? "handed in the task" : "did not do the task"} you called it for, task ${Number(e.job)}, ${quoted(typeof e.name === "string" ? e.name : "")}.${typeof e.words === "string" && e.words ? ` In its words: ${quoted(e.words)}` : ""} call_agent with look shows all of it.`;
     default: return null;
   }
 }

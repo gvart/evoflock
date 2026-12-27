@@ -40,8 +40,8 @@ function whoPick(cx) {
   return l.length < 2 ? '' : pick({ value: who(), label: 'Who does it', options: [{ value: FIT, label: 'Whoever fits best' }, ...(feature('team') ? [{ value: TEAM, label: 'A team, together' }] : []), { value: SEVERAL, label: 'Several, each on its own' }, ...l.map((c) => ({ value: c.id, label: nameOf(c) }))], onchange: (v) => choose(cx, [FIT, TEAM, SEVERAL].includes(v) ? v : Number(v)) })
 }
 /** Those who are taken in, to press; with many here, only them, and a list for one more. */
-function crew(label, ids, flip) {
-  const l = able(), shown = l.length > 12 ? l.filter((c) => ids.includes(c.id)) : l, rest = l.filter((c) => !shown.includes(c))
+function crew(label, ids, flip, l = able()) {
+  const shown = l.length > 12 ? l.filter((c) => ids.includes(c.id)) : l, rest = l.filter((c) => !shown.includes(c))
   return html`<div class="who" role="group" aria-label=${label}>${shown.map((c) => html`<button type="button" key=${c.id} aria-pressed=${String(ids.includes(c.id))} onclick=${() => flip(c.id)}>${creature(c, 30, { awake: ids.includes(c.id) })}<span class="el">${nameOf(c)}</span></button>`)}${rest.length ? pick({ value: null, label: ids.length ? 'One more' : 'Choose one', options: rest.map((c) => ({ value: c.id, label: nameOf(c) })), onchange: (v) => flip(Number(v)) }) : ''}</div>`
 }
 const flipped = (l, id) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id])
@@ -52,6 +52,7 @@ function hint() {
   if (!D.q.trim()) return 'Something to find, write, sort, plan or watch.'
   if (w === FIT) return D.fit?.error ?? (D.fit ? `${nameIn(D.fit)} would take it. ${D.fit.why.text}` : '')
   if (stateOf(c).is === 'paused') return `${n} is on pause, so it begins when the pause is over.`
+  if (c.onTask) return !c.onTask.ready ? `${n} still gets ready, and begins right after.` : D.when === 'now' ? `${n} comes for it, and is gone when it is done.` : `${n} comes for it each time, and is gone when it is done.`
   return D.when === 'now' ? `${n} ${c.awake ? 'is awake and begins soon' : 'wakes up for it'}. In its hours for sleep it waits.` : D.when === 'tonight' ? `${n} begins at 20:00.` : `${n} does it ${daysSay(D.days).replace(/^[EOA]/, (x) => x.toLowerCase())} at ${D.time}.`
 }
 /** More than this many at once are asked about first: each does the whole job, and each costs. */
@@ -80,7 +81,9 @@ ${crew('Who gets it', ids, (id) => { D.each = flipped(ids, id); cx.draw() })}${n
 }
 
 // ---- a team: who is in it, and who makes the plan
-const teamIds = () => D.teamOwn ?? D.team?.team.map((x) => x.id) ?? []
+/** Who comes only for a task is in no team: whoever leads can call it. */
+const inTeam = () => able().filter((c) => !c.onTask)
+const teamIds = () => { const ok = inTeam(); return (D.teamOwn ?? D.team?.team.map((x) => x.id) ?? []).filter((id) => ok.some((c) => c.id === id)) }
 const leadId = () => { const t = teamIds(); return D.lead === 'you' ? 'you' : t.includes(D.lead) ? D.lead : t.includes(D.team?.lead) ? D.team.lead : t[0] ?? null }
 async function plan(cx) {
   const team = teamIds(), lead = leadId()
@@ -95,7 +98,7 @@ function teamBox(cx) {
   if (!D.team && !D.teamOwn) return html`<p class="sm" role="status">Looking who fits…</p>`
   const boss = lead === 'you' ? null : byId(lead)
   return html`<section class="jtb"><h2>Who works on it</h2><p class="sm">These fit best. Press one to take it in or leave it out.</p>
-${crew('The team', ids, (id) => { D.teamOwn = flipped(ids, id); cx.draw() })}
+${crew('The team', ids, (id) => { D.teamOwn = flipped(ids, id); cx.draw() }, inTeam())}
 <div class="tg jst"><label>In charge ${pick({ value: lead, label: 'In charge', options: [...ids.map((id) => ({ value: id, label: nameOf(byId(id)) })), { value: 'you', label: 'You' }], onchange: (v) => { D.lead = v === 'you' ? v : Number(v); cx.draw() } })}</label><label>May use ${pick({ value: D.most, label: 'May use', options: mostOptions(), onchange: (v) => { D.most = v; cx.draw() } })}</label><label>Shows you ${pick({ value: D.show, label: 'Shows you', options: [{ value: 'each', label: 'every finished step' }, { value: 'end', label: 'only the end' }], onchange: (v) => { D.show = v; cx.draw() } })}</label></div>
 <div class="tg jgo"><p>${!ids.length ? 'Take in at least one.' : boss ? `${nameOf(boss)} wakes up and makes the plan: who does what, and in which order. Nothing else starts before you have seen it.` : 'You write the steps yourself, and start it when you are ready.'}</p><button type="button" class="btn pri big" ?disabled=${!ids.length} onclick=${() => plan(cx)}>${boss ? 'Make the plan' : 'Write the plan'}</button></div></section>`
 }

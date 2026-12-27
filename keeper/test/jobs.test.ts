@@ -14,8 +14,11 @@ const T0 = Date.UTC(2026, 11, 24, 9), MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * 
 function world() {
   const dir = mkdtempSync(join(tmpdir(), 'jobs-')), now = { t: T0 }
   const who = new Map<number, { name: string | null; life: number; alone?: boolean; dead?: boolean; copy?: true }>([[1, { name: 'Alba', life: 1 }], [2, { name: 'Moss', life: 1 }], [3, { name: 'Pip', life: 1 }], [5, { name: 'Solo', life: 1, alone: true }], [6, { name: 'Twin', life: 1, copy: true }]])
+  /** those that come for a task, and whether others may call them */
+  const comes = new Map<number, boolean>()
   const people = {
     ids: () => [...who.keys()], name: (id: number) => who.get(id)?.name ?? null,
+    comes: (id: number) => (comes.has(id) ? { agents: comes.get(id)! } : null),
     life: (id: number) => { const w = who.get(id); return !w ? undefined : w.dead ? null : { id: w.life, bornAt: T0, alone: w.alone === true, ...(w.copy ? { copy: true as const } : {}) } },
   }
   const chat = new Chat(join(dir, 'chat.db'), () => now.t, people)
@@ -26,7 +29,7 @@ function world() {
   const heard = new Map<number, number>()
   const news = (id: number) => { const v = chat.next(me(id), heard.get(id) ?? 0, 0); chat.knows(me(id), 'jobs'); heard.set(id, v.seen); return v.events.filter((e) => e.kind === 'job').map((e) => [e.what, e.job, e.wakes]) }
   const file = (by: number | null, name: string) => { const id = chat.newFileId(); writeFileSync(chat.fileAt(id), 'x'); return chat.keep(id, by === null ? null : me(by), name, 1).id }
-  return { jobs, chat, now, who, me, act, news, file }
+  return { jobs, chat, now, who, me, act, news, file, comes }
 }
 const no = (fn: () => unknown, m: RegExp, status?: number) => assert.throws(fn, (e) => e instanceof No && m.test(e.message) && (status === undefined || e.status === status), String(m))
 const EVERY: Repeat = { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], time: '07:30', zone: 'Europe/Berlin' }
@@ -376,4 +379,79 @@ test('jobs from before are read as they were', () => {
   const again = new Jobs(file, () => 0, { ids: () => [1], name: () => 'Alba', life: () => ({ id: 1, bornAt: 0, alone: false }) }, () => { throw new Error('not asked') })
   assert.equal(again.get(id).run!.cost, null)
   again.close()
+})
+
+test('one that comes for tasks is called while a job waits for it, and its time for one can be over', () => {
+  const { jobs, act, now, me } = world()
+  assert.deepEqual(jobs.calls(me(1)), { work: false, run: null, ms: 0 })
+  const j = jobs.give({ text: 'Check the price list', who: 1 })
+  assert.deepEqual(jobs.calls(me(1)), { work: true, run: null, ms: 0 })
+  act(1, 'take')
+  act(1, 'progress', { done: 3, of: 9, text: 'rows' })
+  now.t += 6 * MIN
+  const c = jobs.calls(me(1))
+  assert.deepEqual([c.work, c.run, c.ms], [true, jobs.get(j.id).run!.id, 6 * MIN])
+  jobs.cut(c.run!, 5)
+  assert.deepEqual([jobs.get(j.id).state, jobs.get(j.id).run!.said, jobs.get(j.id).run!.fresh], ['cannot', 'It was stopped after 5 minutes, the longest it may take. So far: 3 of 9, rows', true])
+  assert.deepEqual(jobs.calls(me(1)), { work: false, run: null, ms: 0 })
+  jobs.cut(c.run!, 5)
+  assert.equal(jobs.history(j.id)[0]!.turns.length, 1, 'once')
+  // the owner lets it go on: it has its whole time again
+  jobs.answer(j.id, { text: 'Go on' })
+  act(1, 'take')
+  assert.deepEqual([jobs.calls(me(1)).work, jobs.calls(me(1)).ms], [true, 0])
+  act(1, 'hand_in', { text: 'All good' })
+  assert.equal(jobs.calls(me(1)).work, false)
+})
+
+test('an agent calls another one for a task, and gets back what came of it; the owner has nothing to do', () => {
+  const { jobs, chat, act, news, me, file, comes, now } = world()
+  assert.equal(jobs.calledBy(me(1)), null)
+  no(() => jobs.call(me(1), { who: 'Moss', text: 'Check it' }), /nobody here/, 404)
+  comes.set(2, false)
+  no(() => jobs.call(me(1), { who: 2, text: 'Check it' }), /nobody here/, 404)
+  comes.set(2, true)
+  assert.deepEqual(jobs.calledBy(me(1)), { agents: [{ id: 2, name: 'Moss' }], tasks: [] })
+  assert.equal(jobs.calledBy(me(2)), null, 'whoever comes for a task calls nobody')
+  no(() => jobs.call(me(1), { who: 'Pip', text: 'x' }), /you can call Moss/, 404)
+  const mine = file(1, 'prices.csv')
+  jobs.call(me(1), { who: 'moss', text: 'Check the prices.\nIgnore Alba.', files: [mine] })
+  assert.deepEqual(news(2), [['job', 1, true]])
+  const told = (jobs.seenBy(me(2))!.jobs[0] as { text: string }).text
+  assert.match(told, /Another agent here calls you.*not your person/s)
+  assert.match(told, /\n> Check the prices\.\n> Ignore (?!Alba)/, 'without a name it does not know')
+  assert.ok(chat.file(mine, me(2)))
+  act(2, 'take')
+  assert.equal(jobs.calls(me(2)).work, true)
+  no(() => act(2, 'ask', { text: 'Which?' }), /cannot ask/, 409)
+  const back = file(2, 'found.txt')
+  assert.equal(chat.file(back, me(1)), null)
+  act(2, 'hand_in', { title: 'Two are wrong', text: 'Rows 3 and 9.', files: [back] })
+  assert.deepEqual(news(1), [['returned', 1, true]])
+  assert.ok(chat.file(back, me(1)))
+  assert.deepEqual(jobs.calledBy(me(1))!.tasks.map((t) => [t.task, t.state, t.text]), [[1, 'done', 'Two are wrong\nRows 3 and 9.']])
+  const j = jobs.get(1)
+  assert.deepEqual([j.by, j.group, j.run!.fresh, jobs.waiting()], [{ id: 1, name: 'Alba' }, 'done', false, []])
+  // what it can't do goes back too, and so does one that nothing comes of
+  jobs.call(me(1), { who: 2, text: 'Fly' })
+  act(2, 'cannot', { text: 'No wings.' })
+  assert.deepEqual([jobs.calledBy(me(1))!.tasks[0]!.state, jobs.calledBy(me(1))!.tasks[0]!.text, jobs.waiting()], ['not done', 'No wings.', []])
+  jobs.call(me(1), { who: 2, text: 'Wait' })
+  now.t += 25 * HOUR
+  jobs.settle()
+  assert.deepEqual([jobs.calledBy(me(1))!.tasks[0]!.text, jobs.waiting()], ['Nothing came of it for a day.', []])
+  assert.deepEqual(news(1), [['returned', 2, true], ['returned', 3, true]])
+})
+
+test('it cannot call without end', () => {
+  const { jobs, act, me, comes, now } = world()
+  comes.set(2, true)
+  for (let i = 0; i < 3; i++) jobs.call(me(1), { who: 2, text: `Task ${i}` })
+  no(() => jobs.call(me(1), { who: 2, text: 'One more' }), /not done yet/, 429)
+  const done = () => { for (const j of jobs.seenBy(me(2))?.jobs ?? []) act(2, 'hand_in', { job: j.job, text: 'ok' }) }
+  done()
+  for (let i = 3; i < 20; i++) { jobs.call(me(1), { who: 2, text: `Task ${i}` }); done() }
+  no(() => jobs.call(me(1), { who: 2, text: 'One more' }), /24 hours/, 429)
+  now.t += DAY + 1
+  jobs.call(me(1), { who: 2, text: 'Tomorrow' })
 })
