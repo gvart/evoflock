@@ -40,7 +40,8 @@ export type Benched = { id: string; name: string; seed: string; times: number; r
   /** 2: the grade is what it adds to its model alone, with a range. Without it the grade is of the old method, which gave points that depend mostly on the model */ method?: 2
   /** the model that answered, by the id its provider gave: by it grades are grouped, and never compared across */ on?: { id: string; provider: string }
   /** points that it adds to that model alone on the same tasks, and from where to where that may lie. All three or none: none when the model did not take it alone */ adds?: number; low?: number; high?: number
-  /** how the model was asked: with a key, with a plan (which adds a few lines of its own), or on this computer */ via?: 'key' | 'plan' | 'local'; /** the version of the app that ran it */ app?: string }
+  /** how the model was asked: with a key, with a plan (which adds a few lines of its own), or on this computer */ via?: 'key' | 'plan' | 'local'; /** the version of the app that ran it */ app?: string
+  /** the benchmark came as a file, a pack: the checksum of that file, so that the same name with other tasks shows, and the field it is of. Without it the benchmark is one of the app */ pack?: string; category?: string }
 
 export type Item = { text: string; strength: number; valence: number; kind?: 'goal' | 'question' | 'episode' | 'project' | 'self'; reason?: string; /** in this house only: the marks of what a mix made it from */ of?: string[] }
 export const FORMAT = 'evoflock-genome'
@@ -276,8 +277,8 @@ export function parseGenome(v: unknown): Genome {
   const fair = (b: Record<string, unknown>): Partial<Benched> => {
     const pts = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= -100 && (x as number) <= 100, some = [b.adds, b.low, b.high].filter((x) => x !== undefined).length
     if (!(b.method === undefined || b.method === 2) || !(some === 0 || (pts(b.adds) && pts(b.low) && pts(b.high) && b.low <= b.adds && b.adds <= b.high))
-      || !(b.on === undefined || (isObj(b.on) && line(b.on.id, MAX_NAME) && line(b.on.provider, MAX_NAME))) || !(b.via === undefined || b.via === 'key' || b.via === 'plan' || b.via === 'local') || !(b.app === undefined || (typeof b.app === 'string' && /^[0-9A-Za-z.+-]{1,20}$/.test(b.app)))) throw no('its benchmarks')
-    return { ...(b.method === 2 ? { method: 2 as const } : {}), ...(isObj(b.on) ? { on: { id: line(b.on.id, MAX_NAME), provider: line(b.on.provider, MAX_NAME) } } : {}), ...(some ? { adds: b.adds as number, low: b.low as number, high: b.high as number } : {}), ...(b.via ? { via: b.via as Benched['via'] } : {}), ...(typeof b.app === 'string' ? { app: b.app } : {}) }
+      || !(b.on === undefined || (isObj(b.on) && line(b.on.id, MAX_NAME) && line(b.on.provider, MAX_NAME))) || !(b.pack === undefined || (typeof b.pack === 'string' && /^[0-9a-f]{16}$/.test(b.pack))) || !(b.category === undefined || (b.pack !== undefined && typeof b.category === 'string' && /^[a-z]{2,20}$/.test(b.category))) || !(b.via === undefined || b.via === 'key' || b.via === 'plan' || b.via === 'local') || !(b.app === undefined || (typeof b.app === 'string' && /^[0-9A-Za-z.+-]{1,20}$/.test(b.app)))) throw no('its benchmarks')
+    return { ...(b.method === 2 ? { method: 2 as const } : {}), ...(isObj(b.on) ? { on: { id: line(b.on.id, MAX_NAME), provider: line(b.on.provider, MAX_NAME) } } : {}), ...(some ? { adds: b.adds as number, low: b.low as number, high: b.high as number } : {}), ...(b.via ? { via: b.via as Benched['via'] } : {}), ...(typeof b.app === 'string' ? { app: b.app } : {}), ...(typeof b.pack === 'string' ? { pack: b.pack, ...(typeof b.category === 'string' ? { category: b.category } : {}) } : {}) }
   }
   let benchmarks: Benched[] | undefined
   if (v.benchmarks !== undefined) {

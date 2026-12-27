@@ -575,6 +575,40 @@ what a text does to a number). The function that writes a program also works out
 An answer may be long: only its last line that begins with `RESULT:` counts, and it must be the value to the letter. It is graded like the
 others, by what somebody adds to its model alone. Take the core benchmark for everybody, and a field's for those who work in it.
 
+### Benchmarks from a file: packs
+
+No rule can say what good work is in every field, so the tasks of a field can come from outside, as a **pack**: one text file
+(`.bench`, JSON) with tasks and, for each, what a right answer has. The app takes a pack with the same method as its own benchmarks: new
+tasks for each run from the seed, several times, against the model alone, marked by rules. A pack holds no program, so a pack of a
+stranger can be loaded without running anything of theirs.
+
+```json
+{ "pack": 1, "id": "music-1", "name": "Music theory", "about": "…", "category": "music", "by": "…",
+  "parts": [{ "id": "keys", "name": "Knows the keys", "about": "…", "take": 3,
+    "blanks": { "who": ["Mira", "Tomas"] },
+    "tasks": [
+      { "ask": "{who} asks: which major key has one flat?", "look": { "words": [["f major"]] }, "right": "F major.", "wrong": "B-flat major." },
+      { "any": [ { "ask": "…", "look": { "result": ["48"] }, "right": "RESULT: 48", "wrong": "RESULT: 64" }, { "ask": "…", "look": …, "right": "…", "wrong": "…" } ] }
+    ] }] }
+```
+
+- `id` ends in a number. A pack never changes: the app keeps a checksum of the file with every result (`pack` in the run and in a
+  `.genome` file, with its `category`), and refuses the same id with other content. A better pack gets the next number.
+- `category` is one of team, office, research, writing, code, travel, home, learning, customers, video, music, games, other.
+- A run sees other tasks than the last in three ways: a part with more tasks than it asks (`take`), a task with several ways (`any`),
+  and blanks (`{who}`) that the part names in `blanks`; the seed chooses. Braces that the part does not name stay as they are.
+- `look` is `words` (groups of words; one of each group must be there), `never` (words that take the point), or `result` (only the last
+  line that begins with `RESULT:` counts). An AI that reads answers (`judge`) cannot be in a pack.
+- Each task carries an answer that must count (`right`) and one that must not (`wrong`). They are tried when the pack is read, for every
+  way and every value of a blank, and so is the question itself where words are looked for. A pack whose rule gets one wrong is refused,
+  with the place.
+- At most 8 parts, 200 tasks in a part, 100 tasks asked in one run, 400,000 letters.
+
+`POST /api/trials/packs` with `{ "text": "<the file>" }` brings a pack; it then stands in `benches` of `GET /api/trials` with `pack`,
+`category` and `by`, and is taken with `bench: "<its id>"`. `DELETE /api/trials/packs/<id>` takes it out of the list; its results stay,
+with what they were asked. Work that has no right answer (a melody, a game) is not in a pack yet: it will be compared blind with what
+the model alone made, and shown apart from points that rules gave.
+
 ### A grade that is fair across models
 
 A strong model has many points by itself, and a weak one few. So points say mostly which model it was, and two agents that think with

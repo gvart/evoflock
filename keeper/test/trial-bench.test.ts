@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { benchTasks } from '../src/bench-tasks.ts'
+import { packTasks, readPack } from '../src/bench-pack.ts'
 import { genesMark, parseGenome } from '../src/genes.ts'
 import { PRICE } from './fixtures/minds.ts'
 import { lab, type Said } from './fixtures/trials-lab.ts'
@@ -140,4 +142,43 @@ test('a benchmark of a field: a long answer is marked by its last line, and the 
   assert.match(r.bare[0][0].why.find((x: string) => x.startsWith('It gave no'))!, /last line that begins with “RESULT:”/)
   const file = (await w.ok({ do: 'genes-give' })).genome!
   assert.deepEqual(file.benchmarks!.map((b) => [b.id, b.name, b.of, b.adds, b.method]), [['code-1', 'Programming', 20, 50, 2]])
+})
+
+test('a benchmark that comes as a file: the pack is checked, offered, taken like the others, and its checksum goes into the file of the genes', async (t) => {
+  const text = readFileSync(new URL('./fixtures/example-1.bench', import.meta.url), 'utf8'), { pack, sum } = readPack(text)
+  const keys = new Map(packTasks(pack, SEED).flatMap((p) => p.tasks.map((x, k) => [x.ask, p.keys[k]!] as const)))
+  // Wren knows every answer; the model alone gives the wrong one
+  const w = await lab(t, ({ system, prompt }) => { const k = keys.get(prompt); return !k ? undefined : system.includes('Your name is Wren') ? k.right : k.wrong })
+  // a file that is no pack, or whose rules get its own answers wrong, says where
+  await w.no({ do: 'trial-pack-add', text: 'print("hello")' }, 400, /This pack cannot be taken\. this is no pack: the file is not JSON/)
+  await w.no({ do: 'trial-pack-add', text: text.replace('"That is A minor."', '"That is E minor."') }, 400, /part 1, task 1: its rule does not count the answer in "right" as right/)
+  await w.no({ do: 'trial-pack-add', text: text.replace('"example-1"', '"core-2"') }, 400, /benchmark of the app/)
+  await w.no(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }] }), 404, /core-2, core-1, code-1, work-1$/)
+  const added = (await w.ok({ do: 'trial-pack-add', text })).trial!.pack!
+  assert.deepEqual([added.id, added.tasks, added.pack, added.category, added.by, added.field, added.parts.map((p) => p.id)], ['example-1', 5, sum, 'music', 'Evoflock', true, ['keys', 'counts']])
+  assert.deepEqual((await w.ok({ do: 'trial-list' })).trial!.benches!.map((b) => [b.id, b.pack ?? null]), [['core-2', null], ['core-1', null], ['code-1', null], ['work-1', null], ['example-1', sum]])
+  // the same file again is the same pack; the same id with other tasks is refused
+  assert.equal((await w.ok({ do: 'trial-pack-add', text })).trial!.pack!.pack, sum)
+  await w.no({ do: 'trial-pack-add', text: text.replace('Relative keys and key signatures.', 'Keys.') }, 409, /a changed pack needs the next number in its id/)
+  const r = await w.did(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }], seed: SEED, times: 2 }))
+  assert.deepEqual([r.state, r.bench, r.pack, r.category, r.parts.map((p: any) => p.id), r.method], ['done', { id: 'example-1', name: 'Music theory, an example' }, sum, 'music', ['keys', 'counts'], 2])
+  // five tasks, twice, for one and for the model alone
+  assert.equal(w.asked(), 20)
+  assert.deepEqual([r.grades.who[0].all.right, r.grades.who[0].all.of, r.grades.bare.all.right, r.grades.who[0].adds.adds, r.grades.who[0].adds.word], [5, 5, 0, 100, 'better'])
+  assert.deepEqual(r.asks.flat(), [...keys.keys()])
+  const file = (await w.ok({ do: 'genes-give' })).genome!
+  assert.deepEqual(file.benchmarks!.map((b) => [b.id, b.of, b.adds, b.method, b.pack, b.category]), [['example-1', 5, 100, 2, sum, 'music']])
+  // and the file is read again with them; a checksum that is none is refused
+  assert.deepEqual(parseGenome(JSON.parse(JSON.stringify(file))).benchmarks![0]!.pack, sum)
+  assert.throws(() => parseGenome({ ...file, benchmarks: [{ ...file.benchmarks![0], pack: 'nope' }] }), /benchmarks/)
+  assert.throws(() => parseGenome({ ...file, benchmarks: [{ ...file.benchmarks![0], pack: undefined, category: 'music' }] }), /benchmarks/)
+  // removed, it is offered no more, but what was taken can still be read with its questions; brought again, it is back
+  await w.no({ do: 'trial-pack-remove', id: 'core-2' }, 409, /belongs to the app/)
+  await w.no({ do: 'trial-pack-remove', id: 'other-1' }, 404, /no such pack/)
+  await w.ok({ do: 'trial-pack-remove', id: 'example-1' })
+  assert.equal((await w.ok({ do: 'trial-list' })).trial!.benches!.length, 4)
+  await w.no(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }] }), 404, /work-1$/)
+  assert.equal((await w.ok({ do: 'trial-get', id: r.id })).trial!.run!.asks.flat().length, 5)
+  await w.ok({ do: 'trial-pack-add', text })
+  assert.equal((await w.ok({ do: 'trial-list' })).trial!.benches!.length, 5)
 })

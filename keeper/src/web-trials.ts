@@ -30,6 +30,9 @@ export function trialPages({ ask, json, readBody, log, file, jobs }: Needs) {
     if (path === '/api/trials') return method === 'GET' ? { do: 'trial-list' } : method === 'POST' ? make({ do: 'trial-start', ...said, ...(b.kind === 'train' || b.kind === 'plan' ? { jobs: proofs() } : {}) }) : null
     if (path === '/api/trials/progress') return method === 'GET' ? { do: 'trial-progress' } : null
     if (path === '/api/trials/tests') return method === 'POST' ? { do: 'trial-test-add', test: jobs && Array.isArray(b.jobs) ? jobs.asTest(b.jobs, typeof b.name === 'string' && b.name.trim() ? b.name : 'Your finished jobs') : b } : null
+    if (path === '/api/trials/packs') return method === 'POST' ? { do: 'trial-pack-add', text: b.text } : null
+    const pk = /^\/api\/trials\/packs\/([a-z0-9-]{1,40})$/.exec(path)?.[1]
+    if (pk) return method === 'DELETE' ? { do: 'trial-pack-remove', id: pk } : null
     const t = /^\/api\/trials\/tests\/([a-z0-9-]{1,40})$/.exec(path)?.[1]
     if (t) return method === 'GET' ? { do: 'trial-test-get', id: t } : method === 'DELETE' ? { do: 'trial-test-remove', id: t } : null
     const [, id, n, act] = /^\/api\/trials\/([a-f0-9]{12})(?:\/(\d{1,4}))?(?:\/(more|try|stop|keep|throw|retest|fresh|file))?$/.exec(path) ?? []
