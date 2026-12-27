@@ -1,7 +1,5 @@
 /* The first start: one press begins on this computer; a house that is elsewhere, or another computer, are the other ways. The same page adds a computer to the open house (#join). */
 const why = location.hash.slice(1), joining = why === 'join'
-// the app asks for another pane by its name after the #: that alone loads nothing anew, so the page does it
-addEventListener('hashchange', () => location.reload())
 const PANES = ['first', 'here', 'other', 'address-pane', 'add', 'place', 'old']
 let touched = false, pane = '', s = null
 function show(name) {

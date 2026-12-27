@@ -193,7 +193,12 @@ async function openHouse(origin: string, place: string, turn: number): Promise<v
   main.loadURL(`${origin}/${place}`).catch(() => { /* did-fail-load shows why */ })
 }
 const fineKey = (o: { origin: string; version: string | null }) => [o.origin, o.version ?? '', app.getVersion()].join(' ')
-function showOld(): void { if (main && !main.webContents.getURL().endsWith('connect.html#old')) void main.loadFile(join(ROOT, 'ui', 'connect.html'), { hash: 'old' }) }
+function showOld(): void {
+  if (!main || main.webContents.getURL().endsWith('connect.html#old')) return
+  // from this page itself (an address was typed) only the part after # differs: that alone loads nothing, and the page would stay as it is
+  if (main.webContents.getURL().split('#')[0]!.endsWith('/connect.html')) main.webContents.once('did-navigate-in-page', () => main?.webContents.reload())
+  void main.loadFile(join(ROOT, 'ui', 'connect.html'), { hash: 'old' })
+}
 /** The page's way to it: a house on this computer is brought up to date by itself when the app starts. */
 async function updateHouse(): Promise<void> {
   const { origin } = settings.now
