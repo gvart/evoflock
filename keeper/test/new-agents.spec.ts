@@ -22,6 +22,9 @@ test('the crowd says who needs you, and a press opens a card with its question',
   const sent: unknown[] = []
   await page.route('**/api/needs/p7', async (r) => { sent.push(r.request().postDataJSON()); const n = needs(); n.creatures = n.creatures.slice(1); n.count = 2; now = n; await r.fulfill({ json: { ok: true, needs: n } }) })
   const wrong = await enter(page, house.base, '#/agents/crowd', { size: 'lab' })
+  // the sky is as wide as the page
+  expect(await page.evaluate(() => document.querySelector('.agc')!.getBoundingClientRect().width / document.querySelector('#page > .body')!.clientWidth)).toBeGreaterThan(0.98)
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/agents.png` })
   await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible()
   await expect(page.getByText('12 agents, 3 awake')).toBeVisible()
   await expect(page.getByText('3 awake, 3 need you')).toBeVisible()

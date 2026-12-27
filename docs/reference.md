@@ -1260,7 +1260,11 @@ Agents with a model of your own that runs through `pi` still get those tools at 
 An agent that was set up without Docker lives on the computer itself and may manage it: the installer gives it administrator rights
 (`sudo` without a password). It is told so at each wake, and asked to look before it changes something and to ask you before it deletes, stops what you use or
 restarts the computer. It can then also change Evoflock itself. To take the rights away, switch off its internet or its programs; see the next part.
-Agents in containers have no such right.
+Agents in containers have no such right. The home page of an agent and its card under **Agents** say where it lives, and for the one on the computer
+itself also whether it may manage it.
+
+A computer at 80 °C or more goes slower to cool down. The home page then says so, and an agent that thinks with Claude starts only one helper at a time
+until the computer is cooler. Where the warmth can't be read, as in a virtual machine, nothing changes.
 
 ## Without the internet, or without programs
 

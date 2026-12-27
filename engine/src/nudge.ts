@@ -60,9 +60,63 @@ export function nudge(file: string, now: number): string | null {
   return `${left}${why}. Finish what you are doing, save what matters, and call rest with a note to your next self, or the wake is cut off.`;
 }
 
-/** Before it starts a subagent (a PreToolUse hook, `node nudge.ts --apart`): it runs beside it, or its person would wait as long
- *  as the subagent takes. The answer for the hook, or null to leave the call as it is. */
-export function apart(input: string): object | null {
+/** From here on a Raspberry Pi goes slower to cool down; the pages call it too hot from here on, too. */
+const HOT = 80;
+/** How warm the processor is, in °C; null where nothing says so, as on a virtual machine. */
+export function warmth(dir = "/sys/class/thermal"): number | null {
+  const read = (f: string) => { try { return fs.readFileSync(f, "utf8").trim(); } catch { return ""; } };
+  let zones: string[] = [];
+  try { zones = fs.readdirSync(dir).filter((d) => d.startsWith("thermal_zone")); } catch {}
+  const all = zones.filter((z) => /cpu|pkg|soc|k10|core/i.test(read(path.join(dir, z, "type")))).map((z) => Number(read(path.join(dir, z, "temp"))) / 1000).filter((t) => t > 0 && t < 130);
+  return all.length ? Math.round(Math.max(...all)) : null;
+}
+
+// the subagents at work, a file for each in `dir`, so that hooks in processes of their own know of them
+const STARTING = "starting"; // one was let through a moment ago, and has no file yet
+const STARTING_MS = 30_000;
+const LOST_MS = 3_600_000; // one that was stopped from outside may never have said that it is done
+const helperFile = (dir: string, input: string): string | null => {
+  try {
+    const { session_id: s, agent_id: a } = JSON.parse(input);
+    return [s, a].every((x) => typeof x === "string" && /^[\w-]{1,100}$/.test(x)) ? path.join(dir, `${s}.${a}`) : null;
+  } catch {
+    return null;
+  }
+};
+/** Run when a subagent begins and when it is done (SubagentStart and SubagentStop hooks). */
+export function helperBegan(dir: string, input: string): void {
+  const f = helperFile(dir, input);
+  if (!f) return;
+  fs.mkdirSync(dir, { recursive: true });
+  // what another session left was cut off with it
+  for (const other of fs.readdirSync(dir)) if (other !== STARTING && other.split(".")[0] !== path.basename(f).split(".")[0]) fs.rmSync(path.join(dir, other), { force: true });
+  fs.writeFileSync(f, "");
+  fs.rmSync(path.join(dir, STARTING), { force: true });
+}
+export function helperDone(dir: string, input: string): void {
+  const f = helperFile(dir, input);
+  if (f) fs.rmSync(f, { force: true });
+}
+/** On a computer that is too hot only one subagent works at a time. Why this one can't start now, or null. */
+export function tooHot(dir: string, input: string, now: number, t = warmth()): string | null {
+  if (t === null || t < HOT) return null;
+  let session = "", there: string[] = [];
+  try { session = String(JSON.parse(input).session_id); } catch {}
+  try { there = fs.readdirSync(dir); } catch {}
+  const since = (f: string) => now - (fs.statSync(path.join(dir, f), { throwIfNoEntry: false })?.mtimeMs ?? 0);
+  if (!there.some((f) => f.startsWith(`${session}.`) && since(f) < LOST_MS)) {
+    if (since(STARTING) > STARTING_MS) fs.rmSync(path.join(dir, STARTING), { force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    // several are often asked for at once, each with a hook of its own: only one of them can make this file
+    try { fs.writeFileSync(path.join(dir, STARTING), "", { flag: "wx" }); return null; } catch {}
+  }
+  return `This computer is at ${t} °C, which is too hot, so it goes slower. Until it is cooler only one helper works at a time, and one is at work now. Do this part yourself, or start it when that one is done.`;
+}
+
+/** Before it starts a subagent (a PreToolUse hook, `node nudge.ts --apart <folder of those at work>`): it runs beside it, or its
+ *  person would wait as long as the subagent takes. The answer for the hook, or null to leave the call as it is. */
+export function apart(input: string, hot: string | null = null): object | null {
+  if (hot) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: hot } };
   if (byHelper(input)) return null;
   try {
     const { tool_input } = JSON.parse(input);
@@ -87,10 +141,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
   process.stdin.setEncoding("utf8").on("data", (d) => (input += d));
   process.stdin.on("end", () => {
     if (process.argv[2] === "--apart") {
-      const out = apart(input);
+      const out = apart(input, process.argv[3] ? tooHot(process.argv[3], input, Date.now()) : null);
       if (out) process.stdout.write(JSON.stringify(out));
       return;
     }
+    if (process.argv[2] === "--began") return helperBegan(process.argv[3]!, input);
+    if (process.argv[2] === "--done") return helperDone(process.argv[3]!, input);
     const file = process.argv[2];
     // a helper it started calls tools too, and would keep to itself what is meant for the one who started it
     const said = file && !byHelper(input) ? [deliver(path.join(path.dirname(file), WAKE_INBOX_FILE)), nudge(file, Date.now())].filter(Boolean) : [];

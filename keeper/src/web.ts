@@ -1857,6 +1857,11 @@ function makeSite(o: SiteOptions) {
     for (const c of o.all?.() ?? []) { const host = (c as { host?: unknown }).host; count(typeof host === 'string' ? host : HERE, c) }
     return envs!.list({ kind: placeHere(), machine: readMachine(setupData ?? '/', now()), called: nameHere(), ...versioned(setupData ?? '/', now()) }, (fed?.fed.hosts() ?? []).map((h) => ({ ...h, kind: fed!.fed.place(h.id), ...fed!.fed.versioned(h.id) })), lives)
   }
+  /** The computer of this house in short, for every page: its name, if it has one, and how warm it is. */
+  function hereShort() {
+    const { name, called, own, machine } = envs!.list({ kind: placeHere(), machine: readMachine(setupData ?? '/', now()), called: nameHere() }, [], new Map())[0]!
+    return { name: name ?? (own ? called : null), warmth: machine?.warmth ?? null, feels: machine?.feels ?? null }
+  }
   // the newest release there is, for a page that has no app around it to say which version it wants
   const newest = envs ? o.newest ?? null : null
   const envView = () => { const environments = envList(); return { default: environments.find((e) => e.default)!.id, environments, newest: newest?.get() ?? null, erases: erasesHere(), ...(fed ? {} : { alone: true }) } }
@@ -1984,7 +1989,7 @@ function makeSite(o: SiteOptions) {
 
     if (method === 'GET') {
       if (path === '/api/setup') return json(res, 200, await setupView())
-      if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all(), ...bareHost, ...(fed ? { hosts: fed.fed.hosts() } : {}) })
+      if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all(), ...bareHost, ...(envs ? { here: hereShort() } : {}), ...(fed ? { hosts: fed.fed.hosts() } : {}) })
       if (path === '/api/needs' && o.house) return json(res, 200, await o.house.needs(url.searchParams))
       if (path === '/api/hosts' && fed) return json(res, 200, { here: readMachine(setupData ?? '/', now()), hosts: fed.fed.hosts() })
       if (path === '/api/machine' && !o.scoped) return json(res, 200, { ...readMachine(setupData ?? '/', now()), place: placeHere(), ...versioned(setupData ?? '/', now()) })
@@ -2391,6 +2396,7 @@ function makeSite(o: SiteOptions) {
       said: (db.prepare("SELECT max(id) AS id FROM messages WHERE direction = 'out'").get() as { id: number | null }).id ?? 0,
       night: db.prepare("SELECT value FROM state WHERE key = 'answersAlways'").get()?.value === '1',
       holds: String(db.prepare("SELECT value FROM state WHERE key = 'holds'").get()?.value ?? ''),
+      manages: db.prepare("SELECT value FROM state WHERE key = 'manages'").get()?.value,
     }))
     const last = b?.last, awake = last !== undefined && last.endedAt === null && c?.state !== 'dead'
     return {
@@ -2403,6 +2409,7 @@ function makeSite(o: SiteOptions) {
       paused: c !== null && c.state !== 'dead' && pausedNow(), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
       /** when a word from its person reaches it */ reach: c === null || c.state === 'dead' ? null : reachOf({ day: day(), onCall: onCallNow(), night: b?.night ?? false, alone: c.mode === 'alone', aliveAt: b?.aliveAt ?? null }, now()),
       /** why its person's words don't wake it now although they reach it, and until when */ holds: awake ? null : holdsOf(b?.holds ?? ''),
+      /** whether it may manage the computer it lives on, as its engine found out; null: from before it could say */ manages: b?.manages === '1' ? true : b?.manages === '0' ? false : null,
     }
   }
 
