@@ -1,0 +1,119 @@
+desktop/README.md
+  s_4de75ecc589763::t_cf65d65242968d 161,170-175
+desktop/package-lock.json
+  s_4de75ecc589763::t_8afa862185392b 13-14,19,599-618,994-1017,2316-2335,3535-3540,3655-3664
+desktop/package.json
+  s_4de75ecc589763::t_0bb5a9a53fd30e 10,151-152
+desktop/src/main.ts
+  s_4de75ecc589763::t_65fee093853605 20,39,68,586,608-609,688,728
+desktop/src/preload.cjs
+  s_4de75ecc589763::t_c085097e91c059 27-28
+desktop/src/speech-parts.ts
+  s_4de75ecc589763::t_3d588c9b3e8143 1-141
+desktop/src/speech-worker.ts
+  s_4de75ecc589763::t_cb55475192787b 1-34
+desktop/src/speech.ts
+  s_4de75ecc589763::t_07e372867a5517 1-72
+desktop/test/app.it.ts
+  s_4de75ecc589763::t_7876ce18186cf0 215,250-258
+desktop/test/speech.test.ts
+  s_4de75ecc589763::t_52f4fbd1f0da72 1-93
+desktop/ui/record.js
+  s_4de75ecc589763::t_5c80d8305fc23b 6
+desktop/ui/settings.html
+  s_4de75ecc589763::t_13303a8fb8b0bc 68-71
+desktop/ui/settings.js
+  s_4de75ecc589763::t_bf29e805cdfe69 35-38,96
+docs/reference.md
+  s_4de75ecc589763::t_c17227152ef433 8,143-163,877-878,1306
+keeper/public/app.js
+  s_4de75ecc589763::t_758fd265d36dae 60-61,63,74
+keeper/public/chat.css
+  s_4de75ecc589763::t_29999f337ffd29 35
+keeper/public/edge.js
+  s_4de75ecc589763::t_776da063082964 5,93
+keeper/public/lib/chat-parts.js
+  s_4de75ecc589763::t_368a56fba98c68 16-17
+keeper/public/lib/chat-state.js
+  s_4de75ecc589763::t_93f8684aeb3618 29
+keeper/public/lib/house.js
+  s_4de75ecc589763::t_cf6546ec800c44 41,66-67,75
+keeper/public/lib/parts.js
+  s_4de75ecc589763::t_3ef06b06d665f4 66
+keeper/public/lib/voice.js
+  s_4de75ecc589763::t_f50b8be18239d2 1-2,4,15-34,44,58,79-81,90-94,103-108,111,125-133
+keeper/public/pages/agents.css
+  s_4de75ecc589763::t_5f183f9905dbd9 7
+keeper/public/pages/agents.js
+  s_4de75ecc589763::t_af2dc260d0aa3e 18,43,57,61-62,74,84-90,92,94,98,102,114-116,129,131,158
+keeper/public/pages/birth.js
+  s_4de75ecc589763::t_f7ef6aefa6f784 14,20,27,45,52,73,84,131-132,141,152,173
+keeper/public/pages/controls.js
+  s_4de75ecc589763::t_49d471a43e1fcc 11,29-31,52,55-61,82-83
+keeper/public/pages/home.css
+  s_4de75ecc589763::t_fd66fd13963303 1
+keeper/public/pages/home.js
+  s_4de75ecc589763::t_1691440f8606aa 10,18,24,26-27,94-97,117
+keeper/public/pages/jobs-form.js
+  s_4de75ecc589763::t_84b8467af264b4 55
+keeper/public/pages/on-task.css
+  s_4de75ecc589763::t_118f754d4bbc1c 1-13
+keeper/public/pages/on-task.js
+  s_4de75ecc589763::t_ad06ecaa4c3669 1-73
+keeper/public/pages/own.js
+  s_4de75ecc589763::t_c2c3bc3a1025a8 33
+keeper/public/pages/talk.js
+  s_4de75ecc589763::t_d35a58bc05d978 9,140
+keeper/src/container.ts
+  s_4de75ecc589763::t_e1fbbd3d41826a 85-86,147-153,299,314,316
+keeper/src/helper-client.ts
+  s_4de75ecc589763::t_de97f18ea0e076 12,17,28
+keeper/src/helper.ts
+  s_4de75ecc589763::t_15c9b84287485a 554
+keeper/src/jobs.ts
+  s_4de75ecc589763::t_ea95dcdea48113 508-524
+keeper/src/lock.ts
+  s_4de75ecc589763::t_b322df6f974df8 113-127
+keeper/src/main-board.ts
+  s_4de75ecc589763::t_296224064e7513 1,50-52,89-113
+keeper/src/main-helper.ts
+  s_4de75ecc589763::t_560d2059074d1f 17-18,190
+keeper/src/on-task.ts
+  s_4de75ecc589763::t_f86c0a544b360c 1-31
+keeper/src/reach.ts
+  s_4de75ecc589763::t_c2047337a81bdb 8
+keeper/src/role-serve.ts
+  s_4de75ecc589763::t_7711677a349029 38,51-52
+keeper/src/steward.ts
+  s_4de75ecc589763::t_3d7a91c87b4781 36-38,786-863,1197,1316-1328
+keeper/src/web.ts
+  s_4de75ecc589763::t_3810fbfacc74ea 72,1429-1436,2179,2415,2422,2424-2425,2926-2930
+keeper/test/jobs.test.ts
+  s_4de75ecc589763::t_4401aba0c5df00 380-402
+keeper/test/new-birth.spec.ts
+  s_4de75ecc589763::t_74e3c79c6142bf 33
+keeper/test/new-official.spec.ts
+  s_4de75ecc589763::t_b4655f3c484732 55,79,84
+keeper/test/new-on-task.spec.ts
+  s_4de75ecc589763::t_112a0f5da1179c 1-96
+keeper/test/new-talk.spec.ts
+  s_4de75ecc589763::t_e13265596fc1a3 355-413
+keeper/test/on-task.test.ts
+  s_4de75ecc589763::t_7c9ab9c3610313 1-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3cdda23d5627a6cab2a605839e33b98a0a4acf9f",
+  "prompts": {},
+  "sessions": {
+    "s_4de75ecc589763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6039bac0-1d33-4b7b-adae-e69f34eec1a9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
