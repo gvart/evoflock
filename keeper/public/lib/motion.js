@@ -7,7 +7,7 @@ export const GOO = raw('<svg aria-hidden="true" width="0" height="0" class="goo"
 export const LAYER = raw('<span class="lq" data-own aria-hidden="true"><span></span><span></span><span></span></span>')
 
 const spring = (i) => `transform ${[0.34, 0.62, 0.95][i]}s cubic-bezier(.3,${[1.25, 1.1, 1.4][i]},.45,1), width ${[0.34, 0.5, 0.6][i]}s ease`
-/** The mark behind the entry that is open or pointed at. Call `settle()` after the menu was drawn again. */
+/** The mark behind the entry that is open, or pointed at in the phone's tabs. Call `settle()` after the menu was drawn again. */
 export function liquid(nav) {
   const blobs = () => [...nav.querySelectorAll('.lq>span')]
   const home = () => [...nav.querySelectorAll('a[aria-current]')].find((a) => a.offsetWidth) ?? null
@@ -29,7 +29,8 @@ export function liquid(nav) {
   const settle = (fast) => { const h = home(), first = !nav.classList.contains('on'); last = h; if (h) { put(h, fast || first); nav.classList.add('on') } else nav.classList.remove('on') }
   const over = (e) => {
     const a = e.target.closest?.('a')
-    if (!a || a === last || !nav.contains(a)) return
+    // in the menu at the side the mark stays on what is open: over that long way it would jump after the pointer
+    if (!a || a === last || !nav.contains(a) || nav.classList.contains('side')) return
     if (!last) put(a, true)
     nav.classList.add('on'); last = a; put(a)
     if (++moved % 5 === 0) drop(a)
