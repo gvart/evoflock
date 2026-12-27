@@ -179,10 +179,12 @@ say "creature image"
 sum=$(cat "$stage/deploy/container/Containerfile" "$stage/deploy/container/pi/"* | sha256sum | cut -c1-16)
 if [[ $(podman image inspect --format '{{index .Labels "creature.sum"}}' localhost/creature 2>/dev/null || true) != "$sum" ]]; then
   echo "building the creature image (this takes a while)"
+  # with a limit: a download that stands still would keep it here for ever. The whole installation takes 5 to 20 minutes,
+  # and the Mac app ends it after 60, so a second try still fits in
   build_image() { # label value, further options
-    podman build -q --label "creature.sum=$1" "${@:2}" -t localhost/creature -f "$stage/deploy/container/Containerfile" "$stage/deploy/container"
+    timeout --kill-after=30 30m podman build -q --label "creature.sum=$1" "${@:2}" -t localhost/creature -f "$stage/deploy/container/Containerfile" "$stage/deploy/container"
   }
-  # a second time for a connection that was lost for a moment: what was built before that is kept
+  # a second time for a connection that was lost for a moment or stood still: what was built before that is kept
   if ! build_image "$sum" && ! { sleep 5; build_image "$sum"; }; then
     missing+=("in the creature image")
     if podman image exists localhost/creature; then
