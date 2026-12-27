@@ -37,7 +37,8 @@ test('a benchmark of a brought agent, taken again on its maker’s tasks, is sen
   const fits = mine.low <= 17 && mine.high >= 7
   assert.deepEqual([said.fits, said.confirmed, said.differed, said.theirs], [fits, fits ? 1 : 0, fits ? 0 : 1, { adds: 12, low: 7, high: 17 }])
   assert.deepEqual(hub.confirms, [{ ...FROM, bench: 'core-1', model: 'z/plain', seed: SEED, times: 3, adds: mine.adds, low: mine.low, high: mine.high }])
-  assert.equal(hub.houses.length, 1, 'the site knows this house before it takes its word')
+  // the sign-in tells it as well, and may still be at it: the site keeps the same key once
+  assert.equal(new Set(hub.houses).size, 1, 'the site knows this house before it takes its word')
   const sent = (await api('GET', '/evoflock/confirms')).sent
   assert.deepEqual(Object.keys(sent), [r.id]); assert.equal(sent[r.id].fits, fits)
 })
