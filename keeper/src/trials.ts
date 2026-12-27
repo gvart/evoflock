@@ -1079,6 +1079,12 @@ export function makeTrials(file: string, o: TrialHost) {
     resultsOfFile: (id: string): Tested[] => resultsFor(`g ${id}`),
     /** How somebody did in the benchmarks, the newest of each that it took to the end: for the file of their genes. */
     benchedOf: (creature: number, lifeId: number | null, version: string | null): Benched[] => benchedFor(`c ${creature} ${lifeId} ${version ?? 'now'}`),
+    /** Which of these were taken by what it is at this moment: the others are grades of an earlier state of it. */
+    stillOf: async (creature: number, which: { life?: number; version?: string }, l: Benched[]): Promise<boolean[]> => {
+      if (!l.some((b) => b.mark)) return l.map(() => false)
+      const now = gradeMark((await o.side({ creature, ...which })).genes, '').slice(0, 4)
+      return l.map((b) => b.mark?.slice(0, 4) === now)
+    },
     /** A memory was deleted for good: nothing that was made with it stays. What somebody answered may repeat it in other words, so
      *  the answers of that creature go, and what a check-up or a trainer wrote after reading it. Its points stay. */
     forget(creature: number, marks: ReadonlySet<string>): void {

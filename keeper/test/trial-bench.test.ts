@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { benchTasks } from '../src/bench-tasks.ts'
+import { genesMark, parseGenome } from '../src/genes.ts'
 import { PRICE } from './fixtures/minds.ts'
 import { lab, type Said } from './fixtures/trials-lab.ts'
 
@@ -55,8 +56,11 @@ test('a benchmark: new tasks from a seed, taken three times by each and by the m
   assert.deepEqual([r.grades.between.length, r.grades.between[0].a, r.grades.between[0].b, r.grades.between[0].change.word, r.grades.between[0].change.by], [1, 0, 1, 'worse', -30])
   // the run says what it was taken with: the model as its server named it, how it was asked, and the version of the app
   assert.deepEqual([r.method, r.on, r.via], [2, { id: 'z/plain', provider: 'openrouter' }, 'key']); assert.match(r.app, /^\d+\.\d+\.\d+/)
-  assert.deepEqual(file.benchmarks, [{ id: 'core-1', name: 'Core', seed: SEED, times: 3, right: 40, sometimes: 0, of: 40, points: 100, give: wren.all.give, steady: 100, bare: 9, word: 'better', model: 'openrouter/z/plain', mark: r.who[0].mark, at: r.at, method: 2, on: { id: 'z/plain', provider: 'openrouter' }, adds: 91, low: wren.adds.low, high: wren.adds.high, via: 'key', app: r.app }])
+  assert.deepEqual(file.benchmarks, [{ id: 'core-1', name: 'Core', seed: SEED, times: 3, right: 40, sometimes: 0, of: 40, points: 100, give: wren.all.give, steady: 100, bare: 9, word: 'better', model: 'openrouter/z/plain', mark: r.who[0].mark, at: r.at, genes: genesMark(file.genes), method: 2, on: { id: 'z/plain', provider: 'openrouter' }, adds: 91, low: wren.adds.low, high: wren.adds.high, via: 'key', app: r.app }])
   assert.ok(file.signed)
+  // the grade names the genes of this very file, and a file can't carry a made-up fingerprint
+  assert.match(file.benchmarks![0]!.genes!, /^[0-9a-f]{16}$/)
+  assert.throws(() => parseGenome({ ...file, benchmarks: [{ ...file.benchmarks![0]!, genes: 'nope' }] }), /benchmarks/)
   // it comes back in with them
   assert.equal((await w.s.handle({ do: 'genome-add', genome: file })).ok, true)
 })
