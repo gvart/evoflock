@@ -393,10 +393,10 @@ export class Brain {
     return r?.text ?? null;
   }
 
-  say(text: string, wakeId: number, x: { files?: ChatFile[]; answers?: number } = {}): void {
+  say(text: string, wakeId: number, x: { files?: ChatFile[]; answers?: number; /** it is a question: what its person can choose from */ ask?: { text: string; file: string | null }[] } = {}): void {
     this.db
-      .prepare("INSERT INTO messages (direction, text, at, source_wake, files, answers) VALUES ('out', ?, ?, ?, ?, ?)")
-      .run(text, this.clock.now(), wakeId, x.files?.length ? JSON.stringify(x.files) : null, x.answers ?? null);
+      .prepare("INSERT INTO messages (direction, text, at, source_wake, files, answers, ask) VALUES ('out', ?, ?, ?, ?, ?, ?)")
+      .run(text, this.clock.now(), wakeId, x.files?.length ? JSON.stringify(x.files) : null, x.answers ?? null, x.ask ? JSON.stringify(x.ask) : null);
     this.journal.write("said", wakeId, { text, ...(x.files?.length ? { files: x.files.map((f) => f.name) } : {}) });
   }
 

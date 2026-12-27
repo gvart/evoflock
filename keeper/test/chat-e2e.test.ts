@@ -215,6 +215,43 @@ test('alone with one: the same words on the old page and the new, with files bot
   assert.deepEqual((await w.call('GET', '/find?q=better')).messages.map((m: any) => m.text), ['a better song'])
 })
 
+test('what one asks its person waits as a card with its choices, and the answer reaches it with the question', async () => {
+  const needs = async (path = '', body?: unknown) => (await (await fetch(`${w.base}/api/needs${path}`, { headers: { cookie: w.cookie, origin: w.base, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) })).json() as any)
+  const mine = (n: any) => n.creatures.filter((r: any) => r.id === 3 || r.id === '3').flatMap((r: any) => r.reasons).flatMap((x: any) => x.waits ?? []).filter((x: any) => x.from === 'talk')
+  const one = (await w.call('GET', '')).rooms.find((r: any) => r.kind === 'one' && r.creature === 3).id
+  await w.call('POST', `/rooms/${one}/messages`, { text: 'how is the bell?' })
+  let ran = false
+  await pip.minute({ act: async () => {
+    ran = true
+    writeFileSync(join(pip.home, 'a.wav'), 'one'); writeFileSync(join(pip.home, 'b.wav'), 'two')
+    assert.match((await pip.use('ask_person', { question: 'Which one?', choices: [{ text: 'A' }, { text: ' a ' }] })).text, /differ/)
+    assert.equal((await pip.use('ask_person', { question: 'Which sound for the bell?', choices: [{ text: 'A', file: 'a.wav' }, { text: 'B', file: 'b.wav' }] })).text, 'asked; it waits for your person')
+    await pip.use('ask_person', { question: 'What shall it be called?' })
+    await pip.use('ask_person', { question: 'Shall I go on?', choices: [{ text: 'Yes' }, { text: 'No' }] })
+  } })
+  assert.ok(ran)
+  const asked = mine(await needs()), by = (text: string) => asked.find((x: any) => x.text === text)
+  assert.deepEqual(asked.map((x: any) => x.text).sort(), ['Shall I go on?', 'What shall it be called?', 'Which sound for the bell?'])
+  const bell = by('Which sound for the bell?')
+  assert.deepEqual([bell.answer, bell.options, bell.files.map((f: any) => f.name), by('What shall it be called?').options], ['words', ['A', 'B'], ['a.wav', 'b.wav'], []])
+  const after = await needs(`/${bell.id}`, { text: 'B' })
+  assert.equal(after.ok, true, after.error)
+  assert.equal(mine(after.needs).length, 2)
+  assert.equal((await needs(`/${bell.id}`, { text: 'A' })).ok ?? false, false, 'once is enough')
+  assert.equal((await needs(`/${by('Shall I go on?').id}`, { aside: true })).ok, true)
+  assert.deepEqual(mine(await needs()).map((x: any) => x.text), ['What shall it be called?'])
+  const words = (await w.call('GET', `/rooms/${one}/messages`)).messages
+  const it = (text: string) => words.find((m: any) => m.text === text && m.creature === 3)
+  assert.deepEqual(it('Which sound for the bell?').asks, { open: false, chose: 'B' })
+  assert.deepEqual(it('What shall it be called?').asks, { open: true, chose: null })
+  assert.deepEqual(it('Shall I go on?').asks, { open: false, chose: null })
+  assert.equal(words.find((m: any) => m.text === 'B').answers.text, 'Which sound for the bell?')
+  // it wakes and is told what the answer belongs to; what was put aside is no message
+  const told = await pip.minute()
+  assert.match(told, /Which sound for the bell\?[\s\S]*B/)
+  assert.doesNotMatch(told, /put it aside/)
+})
+
 test('refusals: no login, another origin, a file as JSON, a room for one on its own, a message its helper refuses', async () => {
   assert.equal((await fetch(`${w.base}/api/chat`)).status, 401)
   const bad = await fetch(`${w.base}/api/chat/files?name=x`, { method: 'POST', headers: { cookie: w.cookie, 'content-type': 'application/octet-stream', origin: 'http://evil.example' }, body: 'x' })

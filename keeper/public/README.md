@@ -52,7 +52,7 @@ export default {
 | `lib/sounds.js` | `whole(src)` fetches a sound whole before it plays, and keeps it |
 | `lib/playing.js` | only one sound or film plays at a time, by itself; a `new Audio()` needs `aloud(el)`, and `hush()` pauses what plays |
 | `lib/copy.js` | `copyText`, also on a page without https |
-| `lib/need-card.js` | `needCard(cx, it)`: what an agent waits for, with its buttons. It stands in the conversation, in the small chat and in "Needs you" |
+| `lib/need-card.js` | `needCard(cx, it)`: what an agent waits for, with its buttons. It stands in the conversation, in the small chat and in "Needs you". What an agent asks with choices is a message too: `isCard` (`lib/house.js`) keeps it out of the list while its card stands, `choices` (`lib/chat-parts.js`) draws it afterwards |
 | `lib/chat-state.js` | the line above the message box: what becomes of your last words |
 | `lib/jar.js` | `await spend(button, { about, go })` before anything that costs money. Never a price on a button |
 | `lib/menu.js` | `menuFor('belief', (el) => ({ title, items }))` with `data-cx="belief"`: the right-click menu |

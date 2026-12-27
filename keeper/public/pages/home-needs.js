@@ -32,7 +32,7 @@ export function itemsOf(row) {
 /** Each creature, or what waits without one, as {key, id, name, spent, items, seenAt}. */
 export const rowsOf = (needs) => [...(needs?.creatures ?? []).map((r) => ({ key: `c${r.id}`, id: r.id, name: r.name ?? nameOf(byId(r.id) ?? { id: r.id }), spent: r.spent, items: itemsOf(r), seenAt: r.seenAt ?? null })), ...(needs?.others ?? []).map((w) => { const [i] = itemsOf(w); return { key: `o${w.id}`, id: i.id, name: i.name, spent: null, items: [i], seenAt: null } })]
 
-const ASKED = { calls: 'questions about connections', asks: 'questions of helpers', training: 'results of training', projects: 'projects', jobs: 'jobs', whiteboards: 'whiteboards' }
+const ASKED = { calls: 'questions about connections', asks: 'questions of helpers', training: 'results of training', projects: 'projects', jobs: 'jobs', whiteboards: 'whiteboards', talk: 'questions in Talk' }
 /** Of whom or what nobody knows now, as one sentence; '' when everything was looked at. */
 export function unseenLine(needs) {
   const l = needs?.unseen ?? []
@@ -163,6 +163,8 @@ async function words(cx, it, o) {
   await answer(cx, it, done ? { done: true, ...(got ? { text: got } : {}) } : { text: got }, done ? 'Marked as done.' : `${it.name} has your answer.`, o)
 }
 
+/** For a conversation, where the newest stands last. */
+export const byTime = (l) => l.toReversed().sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
 /** Where it is seen to when it can't be answered in place. */
 export const whereOf = (cx, w) => (w.whiteboard ? cx.href('whiteboards', { sub: [w.whiteboard.id, ...(w.whiteboard.item === null ? [] : ['t', w.whiteboard.item])] }) : w.job ? cx.href('jobs', { sub: w.job.id }) : w.project ? cx.href('projects', { sub: w.project.id }) : cx.href('roles', { sub: 'log' }))
 const b = (it, text, fn, cls = '', off = false) => html`<button type="button" class=${`btn${cls}`} ?disabled=${off || busy.has(it.key)} aria-label=${`${text}, ${it.name}`} onclick=${fn}>${text}</button>`

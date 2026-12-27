@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { Whiteboards } from '../src/whiteboards.ts'
 import { demo, type Demo } from './fixtures/demo.ts'
+import { voices } from './fixtures/voices.ts'
 import { change, enter, fits, NEEDS, unreadable } from './fixtures/new-house.ts'
 
 let house: Demo
@@ -57,6 +58,34 @@ test('what an agent waits for stands in its conversation, is answered there, and
   await expect(here.locator('.ncl')).toContainText('You said yes: “Only today”')
   const other = await talkWith(page, '2')
   await expect(other.locator('.ncl', { hasText: 'Harbour' })).toHaveCount(0)
+  expect(wrong).toEqual([])
+})
+
+test('what an agent asks in Talk has a card of its own, with a player and a vote where it is about sounds', async ({ page }) => {
+  const v = voices(house), wav = Buffer.concat([Buffer.from('RIFF$\x1f\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0@\x1f\0\0@\x1f\0\0\x01\0\x08\0data\0\x1f\0\0', 'latin1'), Buffer.alloc(7936, 128)])
+  v.question(3, 'Which **sound** for the bell?', [{ text: 'A', name: 'a.wav', data: wav }, { text: 'B', name: 'b.wav', data: wav }])
+  v.question(3, 'What shall it be called?')
+  v.question(3, 'Shall I go on?', [{ text: 'Go on' }, { text: 'Stop' }])
+  const wrong = await enter(page, house.base, '#/needs', { size: 'lab' })
+  await expect(card(page, 'for the bell?')).toBeVisible()
+  const here = await talkWith(page, '3'), it = (words: string) => here.getByRole('article').filter({ hasText: words })
+  const bell = it('Which sound for the bell?')
+  await expect(bell.getByRole('button', { name: /^Play / })).toHaveCount(2)
+  // it stands there once, and so do the others
+  await expect(here.getByText('for the bell?')).toHaveCount(1)
+  await expect(it('What shall it be called?').getByLabel('Your answer')).toBeVisible()
+  await fits(page)
+  await bell.getByRole('button', { name: 'Choose B' }).click()
+  await expect(bell.getByRole('button', { name: /^Choose/ })).toHaveCount(0)
+  // the question is a message now, with what was chosen, and the answer under it
+  await expect(here.locator('.chs li.on')).toContainText('B')
+  await expect(here.locator('.chs li')).toHaveCount(2)
+  await it('What shall it be called?').getByLabel('Your answer').fill('Dawn')
+  await it('What shall it be called?').getByRole('button', { name: 'Send' }).click()
+  await expect(here.locator('.tbg', { hasText: 'Dawn' })).toBeVisible()
+  await it('Shall I go on?').getByRole('button', { name: 'No answer needed' }).click()
+  await expect(here.locator('.ncl', { hasText: 'Shall I go on?' })).toContainText('You put it aside')
+  await expect(here.getByRole('button', { name: 'Go on' })).toHaveCount(0)
   expect(wrong).toEqual([])
 })
 
@@ -269,7 +298,9 @@ test('on a phone the menu has four tabs, Talk with what waits, and the cards sta
   await tabs.filter({ hasText: 'Talk' }).click()
   await expect(cards(page)).toHaveCount(6)
   const here = await talkWith(page, '2')
-  await expect(here.getByRole('article').filter({ hasText: 'A lamp or a book?' })).toBeInViewport()
+  // the newest stands last, where the conversation opens
+  await expect(here.getByRole('article').last()).toBeInViewport()
+  await expect(here.getByRole('article').filter({ hasText: 'A lamp or a book?' })).toHaveCount(1)
   await fits(page)
 })
 

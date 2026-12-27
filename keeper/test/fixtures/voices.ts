@@ -1,6 +1,8 @@
 // The creatures of the demo house speak: nobody's engine runs there, so a page test puts their words, faces and posts in
 // itself, the way their engines would.
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { Board } from '../../src/board.ts'
 import { Chat } from '../../src/chat.ts'
 import { peopleHere } from '../../src/chat-serve.ts'
@@ -20,6 +22,13 @@ export function voices(house: Demo, clock: () => number = Date.now) {
   return {
     /** Says something in a room; gives the message's number on the page. */
     say: (id: number, r: number, text: string, answers?: number): number => inChat((c) => { c.sayAs(me(id), { room: room(c, id, r), text, ...(answers === undefined ? {} : { answers: own(c, id, answers) }) }); return (c.db.prepare('SELECT max(id) AS id FROM words').get() as { id: number }).id }),
+    /** Asks its person something, with answers to choose from; its brain keeps it as its engine would. */
+    question: (id: number, text: string, choices: { text: string; name?: string; data?: Buffer }[] = []): void => {
+      const files = inChat((c) => choices.map((x) => { if (!x.data) return null; const f = c.newFileId(); writeFileSync(c.fileAt(f), x.data); return c.keep(f, me(id), x.name!, x.data.length) }))
+      const db = new DatabaseSync(join(house.dataOf(id), 'brain.db'))
+      db.prepare("INSERT INTO messages (direction, text, at, files, ask) VALUES ('out', ?, ?, ?, ?)").run(text, clock(), JSON.stringify(files.filter(Boolean)), JSON.stringify(choices.map((x, i) => ({ text: x.text, file: files[i]?.id ?? null }))))
+      db.close()
+    },
     /** Its engine asks for news, as one does that knows of rooms but not of words for one alone. */
     asks: (id: number): void => inChat((c) => { c.next(me(id), 0, 0) }),
     face: (id: number, word: number, face: string): void => inChat((c) => c.faceAs(me(id), own(c, id, word), face)),
