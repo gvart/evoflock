@@ -94,6 +94,8 @@ export function chatRoutes(c: ChatContext) {
     if (!c.afar!.here(c.afar!.of.at(id)?.host ?? '')) return
     try { await syncAfar(ch, id) } catch (err) { console.error('chat: asking a paired host:', (err as Error).message) }
   }
+  // by creature: its newest question that is here already
+  const askedAt = new Map<number, string>()
   // by creature: up to which of its messages this has been done
   const taken = new Map<number, string>()
   /** What a paired host said of its creatures: who lives there. Of each, how much it wrote that still waits for an answer. */
@@ -312,6 +314,24 @@ export function chatRoutes(c: ChatContext) {
     unansweredAfar: (): Record<string, number> => (made || c.afar?.of.people.ids().length ? Object.fromEntries(c.afar?.of.people.ids().map((id) => [String(id_(id)), chat().unansweredFrom(id)]) ?? []) : {}),
     /** When the owner last wrote to one alone; 0 for never, or without a chat. */
     lastSaidTo: (id: number): number => (made || existsSync(c.chatDb) ? chat().lastSaidTo(id) : 0),
+    /** What they asked their person in Talk that still waits. `last`: the newest question in the brain of one here, null for none;
+     *  a new one is brought over first. */
+    questions(ids: number[], last: (id: number) => string | null): (WordView & { of: number })[] {
+      const news = ids.flatMap((id) => { const mark = last(id); return mark !== null && askedAt.get(id) !== mark ? [{ id, mark }] : [] })
+      if (!news.length && !made && !existsSync(c.chatDb)) return []
+      const ch = chat()
+      for (const { id, mark } of news) { sync(ch, id); askedAt.set(id, mark) }
+      return ch.questions().map((w) => ({ ...w, of: w.creature! }))
+    },
+    /** The person's answer to one of these, or `null` to put it aside. False: it doesn't wait any more. */
+    async answerQuestion(word: number, text: unknown): Promise<boolean> {
+      const ch = chat(), w = ch.question(word)
+      if (!w) return false
+      if (text === null) { ch.keepCommand(w.room, w.text, { ok: true, say: 'You put it aside', answered: true }, word); return true }
+      const said = ch.say(w.room, { text, answers: word, namesOk: true })
+      await deliver(ch, said.id, w.room)
+      return true
+    },
     /** What the person answered to a question of one stands in their conversation, for the person alone. */
     keepAnswer(global: string, text: string, did: Record<string, unknown>): void {
       const id = c.people.ids().find((x) => String(id_(x)) === global)

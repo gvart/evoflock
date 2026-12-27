@@ -97,5 +97,5 @@ export function readTalk(v: unknown): BrainWord[] {
   const num = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x)
   const orNull = <T>(x: unknown, ok: (x: unknown) => x is T): T | null => (ok(x) ? x : null), str = (x: unknown): x is string => typeof x === 'string'
   return (Array.isArray(v) ? v as Record<string, unknown>[] : []).flatMap((r) => (r && num(r.id) && num(r.at) && str(r.text) && (r.direction === 'in' || r.direction === 'out')
-    ? [{ id: r.id, direction: r.direction, text: r.text, at: r.at, readAt: orNull(r.readAt, num), n: orNull(r.n, num), files: orNull(r.files, str), answers: orNull(r.answers, num) }] : []))
+    ? [{ id: r.id, direction: r.direction, text: r.text, at: r.at, readAt: orNull(r.readAt, num), n: orNull(r.n, num), files: orNull(r.files, str), answers: orNull(r.answers, num), ask: orNull(r.ask, str) }] : []))
 }

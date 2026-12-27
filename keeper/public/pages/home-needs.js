@@ -32,7 +32,7 @@ export function itemsOf(row) {
 /** Each creature, or what waits without one, as {key, id, name, spent, items, seenAt}. */
 export const rowsOf = (needs) => [...(needs?.creatures ?? []).map((r) => ({ key: `c${r.id}`, id: r.id, name: r.name ?? nameOf(byId(r.id) ?? { id: r.id }), spent: r.spent, items: itemsOf(r), seenAt: r.seenAt ?? null })), ...(needs?.others ?? []).map((w) => { const [i] = itemsOf(w); return { key: `o${w.id}`, id: i.id, name: i.name, spent: null, items: [i], seenAt: null } })]
 
-const ASKED = { calls: 'questions about connections', asks: 'questions of helpers', training: 'results of training', projects: 'projects', jobs: 'jobs', whiteboards: 'whiteboards' }
+const ASKED = { calls: 'questions about connections', asks: 'questions of helpers', training: 'results of training', projects: 'projects', jobs: 'jobs', whiteboards: 'whiteboards', talk: 'questions in Talk' }
 /** Of whom or what nobody knows now, as one sentence; '' when everything was looked at. */
 export function unseenLine(needs) {
   const l = needs?.unseen ?? []

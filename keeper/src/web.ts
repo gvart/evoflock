@@ -70,7 +70,7 @@ import { Starts } from './starts.ts'
 import { factsOf, steady } from './steady.ts'
 import { startRoutes, type StartRoutes } from './web-starts.ts'
 import { calm } from './calm.ts'
-import { answerNeed, saidTo, ofAsk, ofJob, ofTrial, ofWhiteboard, ofWork, type Answering } from './web-needs.ts'
+import { answerNeed, saidTo, ofAsk, ofJob, ofQuestion, ofTrial, ofWhiteboard, ofWork, type Answering } from './web-needs.ts'
 import { howIs } from './role-serve.ts'
 import type { Day } from './project-hours.ts'
 import { addReads, cameIn, type Came, type Reads as BoardReads } from './came.ts'
@@ -176,7 +176,7 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   /** the owner's account on evoflock.com, and agents from and for there */
   hub?: ReturnType<typeof evoflockRoutes>
   /** what needs the person, over every creature, and doing something with many of them at once */
-  house?: { needs(q?: URLSearchParams): Promise<Needs>; /** where an answer goes that is not for this page's own machine or helper */ answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'keeps' | 'now'>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
+  house?: { needs(q?: URLSearchParams): Promise<Needs>; /** where an answer goes that is not for this page's own machine or helper */ answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'keeps' | 'talk' | 'now'>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
   /** which creature this site is, when it is one of many */
   siteId?: number
 }
@@ -895,7 +895,7 @@ function makeSite(o: SiteOptions) {
       return {
         local: obj(parseJson(state.mind ?? null)).via === 'relay', aliveAt: Number(state.aliveAt) || null, name: cleanName(state.name ?? null),
         cost: cost as { today: number; before: number }, first: one('SELECT min(started_at) AS at FROM wakes')?.at as number | null,
-        said: open > 0 ? one(`SELECT id, substr(text, 1, ${VOICE_CAP}) AS text, at FROM messages WHERE direction = 'out' ORDER BY id DESC LIMIT 1`) as { id: number; text: string; at: number } | undefined : undefined,
+        said: open > 0 ? one(`SELECT id, substr(text, 1, ${VOICE_CAP}) AS text, at FROM messages WHERE direction = 'out'${hasAsk(db) ? ' AND ask IS NULL' : ''} ORDER BY id DESC LIMIT 1`) as { id: number; text: string; at: number } | undefined : undefined,
       }
     })
     if (!b) return 'unreadable'
@@ -2598,7 +2598,7 @@ function makeSite(o: SiteOptions) {
    *  chat; an older page wrote only into its brain. */
   function unanswered(r: Reads, id: number, said: number): number {
     const aside = r.asideMark(talkKey(id))
-    return brain((db) => (db.prepare(`SELECT count(*) AS n FROM messages WHERE direction = 'out' AND ${aside === null ? 'at' : 'id'} > ? AND at > max(?, (SELECT coalesce(max(at), 0) FROM messages WHERE direction = 'in'))`).get(aside ?? r.floorAt, said) as { n: number }).n) ?? 0
+    return brain((db) => (db.prepare(`SELECT count(*) AS n FROM messages WHERE direction = 'out'${hasAsk(db) ? ' AND ask IS NULL' : ''} AND ${aside === null ? 'at' : 'id'} > ? AND at > max(?, (SELECT coalesce(max(at), 0) FROM messages WHERE direction = 'in'))`).get(aside ?? r.floorAt, said) as { n: number }).n) ?? 0
   }
   /** Only up to what the page showed: what it wrote since still waits. */
   const putAside = (r: Reads, id: number, message: number): void => r.putAside(talkKey(id), message)
@@ -2626,6 +2626,9 @@ function makeSite(o: SiteOptions) {
     return wakes && { wakes: wakes.map((w) => w.id), steps: wakes.flatMap((w) => stepsOf(o.log.db, w, o.creatureUid ?? -1, t).steps).filter((s) => s.at >= from && s.at <= to) }
   }
 
+  const hasAsk = (db: BrainDb) => db.prepare("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'ask'").get() !== undefined
+  /** Which is the newest question it asked its person, to know a new one by; null for none. */
+  const lastQuestion = (): string | null => brain((db) => { const r = hasAsk(db) ? db.prepare('SELECT id, at FROM messages WHERE ask IS NOT NULL ORDER BY id DESC LIMIT 1').get() : undefined; return r ? `${r.id}@${r.at}` : null }) ?? null
   function talkRows(count: number, before: number): BrainWord[] | null {
     return brain((db) => talkIn(db, count, before))
   }
@@ -2641,7 +2644,7 @@ function makeSite(o: SiteOptions) {
     if (!o.backupDir || !life) return null
     return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0), readRules(o.globalData ?? o.keeperData!).who)
   }
-  return { route, warm, canvasNow, note, needs, answerBody, doer, listing, short, works, wildness, feelings, body, streams, authed, talkUnread, markTalk, unanswered, putAside, talkRows, knows, memoriesLike, goalsNow, cameOfBoards, day, didBetween, send: o.send, canvasFile, homeFile }
+  return { route, warm, canvasNow, note, needs, answerBody, doer, listing, short, works, wildness, feelings, body, streams, authed, talkUnread, markTalk, unanswered, putAside, lastQuestion, talkRows, knows, memoriesLike, goalsNow, cameOfBoards, day, didBetween, send: o.send, canvasFile, homeFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -2726,6 +2729,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     from('projects', true, () => work?.waiting().map(ofWork) ?? [])
     from('jobs', true, () => jobs?.waiting().map(ofJob) ?? [])
     from('whiteboards', true, () => whiteboards?.waits().map(ofWhiteboard) ?? [])
+    from('talk', true, () => (o.mtls ? [] : chat?.questions(list().map((c) => c.id), (id) => siteOf(id)?.lastQuestion() ?? null).map(ofQuestion) ?? []))
     // what they wrote that still waits for an answer
     let open: Record<string, number> = {}
     // a host agent does not know: the observatory says with its question how many of whom
@@ -2758,8 +2762,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
     return all
   }
   const asking = new Map<string, { who: string; wait: Omit<Wait, 'creature'> }>()
-  const answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'keeps' | 'now'> = {
+  const answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'keeps' | 'talk' | 'now'> = {
     now: () => (o.clock ?? systemNow)(),
+    talk: async (word, text) => (o.mtls ? false : await chat?.answerQuestion(word, text) ?? false),
     keeps: (need) => {
       const q = o.mtls ? undefined : asking.get(need)
       return (b) => { const said = q && saidTo(q.wait, b); if (said) chat?.keepAnswer(q.who, q.wait.text, { ok: true, say: said, answered: true }) }

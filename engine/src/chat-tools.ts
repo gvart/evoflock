@@ -48,7 +48,7 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
     });
   const room = z.union([z.string(), z.number().int()]).describe("its name or number");
 
-  tool("say", "Say something to your person, who reads it when they next look in. Or give room to say it in a room you are in: everyone there hears it. files are files of yours to send along (paths in your home, up to 100 MB each). answers is the number of the message you answer.",
+  tool("say", "Say something to your person, who reads it when they next look in. Or give room to say it in a room you are in: everyone there hears it. files are files of yours to send along (paths in your home, up to 100 MB each). answers is the number of the message you answer. If you need something from your person before you can go on, use ask_person instead: a question within a longer message is easily missed.",
     { text: z.string().min(1).max(4000), room: room.optional(), files: z.array(z.string()).max(MAX_FILES).optional(), answers: z.number().int().optional() },
     async (a) => {
       const to = a.room === undefined ? null : roomOf(brain, a.room);
@@ -60,6 +60,17 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
       const { n, only } = await chat.say(to.room, a.text, files.map((f) => f.id), a.answers);
       brain.saidIn(to, n, a.text, files, wakeId, only ? ONLY_PERSON : null);
       return text(`said in ${JSON.stringify(to.name)}${only ? `, ${ONLY_PERSON}` : ""}`);
+    });
+
+  tool("ask_person", "Ask your person something you need an answer to. It stands in your conversation as a card of its own and waits until they answer, so ask one thing per call: three questions are three calls. choices are answers they can press, where it is a choice; each may have a file of yours, such as two sounds or pictures to pick between. They can always answer in their own words. Their answer comes as a message that says what it answers; go on with other things meanwhile.",
+    { question: z.string().min(1).max(1000), choices: z.array(z.object({ text: z.string().min(1).max(100), file: z.string().optional() })).min(2).max(6).optional() },
+    async (a) => {
+      const choices = ((a.choices ?? []) as { text: string; file?: string }[]).map((c) => ({ ...c, text: c.text.trim() }));
+      if (choices.some((c) => !c.text) || new Set(choices.map((c) => c.text.toLowerCase())).size !== choices.length) throw new Error("the choices must differ from each other");
+      const files = await sendFiles(chat, config, choices.flatMap((c) => (c.file ? [c.file] : [])));
+      let n = 0;
+      brain.say(a.question, wakeId, { files, ask: choices.map((c) => ({ text: c.text, file: c.file ? files[n++]!.id : null })) });
+      return text("asked; it waits for your person");
     });
 
   tool("rooms", "See the rooms you are in and who else is there. Your person makes the rooms and lets you in.", {}, async () => text(roomsNow(brain)));

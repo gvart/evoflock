@@ -202,6 +202,10 @@ export const migrations: string[] = [
   CREATE INDEX nodes_topic ON nodes(topic);
   ALTER TABLE mood ADD COLUMN towards TEXT;
   `,
+  // a question to its person that waits for an answer: the answers to choose from, as [{text, file}]
+  `
+  ALTER TABLE messages ADD COLUMN ask TEXT;
+  `,
 ];
 
 function userVersion(db: DatabaseSync): number {
