@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 
@@ -12,7 +13,20 @@ export type Body = {
   camera: boolean;
   desktop: { kind: "wayland" | "x11"; display: string } | null;
   faceUrl?: string;
+  /** it lives on the computer itself and may become root there */
+  manages?: boolean;
 };
+
+/** Whether it can manage the computer it lives on: not in a container, and with the right to be root that the installer gives
+ *  the first one, unless its person took that away with its internet or its programs. */
+export function canManage(
+  inContainer = () => ["/.dockerenv", "/run/.containerenv"].some((f) => fs.existsSync(f)),
+  sudo = () => spawnSync("sudo", ["-n", "true"], { stdio: "ignore", timeout: 5_000 }).status === 0,
+  uid = process.getuid?.(),
+): boolean {
+  // sudo proves nothing for one that is root already
+  return process.platform === "linux" && uid !== 0 && !inContainer() && sudo();
+}
 
 const defaultRead = (path: string): string | null => {
   try {
@@ -106,6 +120,7 @@ export function describeBody(b: Body): string {
     const v = b.desktop.kind === "wayland" ? "WAYLAND_DISPLAY" : "DISPLAY";
     parts.push(`A desktop session (${b.desktop.kind}, ${b.desktop.display}) is running: programs you open with ${v}=${b.desktop.display} appear on your screen.`);
   }
+  if (b.manages) parts.push("You live on this computer itself and may manage it: sudo works without a password, so you can install what you need, change settings and restart programs, also those on the screen. Your person lets you. What else runs here can be theirs: look before you change it, and ask them before you delete something, stop what they use or restart the whole computer. Leave Evoflock's own files, and what it keeps of your permissions, as they are.");
   if (b.faceUrl) parts.push(`Your face is the page at ${b.faceUrl}, served from src/face/ in your engine.`);
   return parts.join(" ");
 }

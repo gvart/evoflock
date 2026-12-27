@@ -275,6 +275,13 @@ export class Chat {
     const l = this.me(to.creature)
     if (l?.life === to.life) this.tx(() => this.tell([to], 'whiteboard', this.roomWith(to.creature), null, data))
   }
+  /** What the person said to something it had asked for, or changed in what it may do. `wakes`: it goes on with that now. */
+  tellAnswer(creature: number, text: string, wakes: boolean): void {
+    const l = this.me(creature)
+    if (l) this.tx(() => this.tell([l], 'answer', this.roomWith(creature), null, { text, wakes }))
+  }
+  /** Those who live now and whom it has met. */
+  knownBy(id: number): number[] { return this.known().flatMap((k) => (k.a === id ? [k.b] : k.b === id ? [k.a] : [])) }
   /** Files as they were sent, by whoever may give them: a creature only its own. */
   filesBy(ids: unknown, by: Life | null): FileRef[] { return this.filesOf(ids, by) }
   /** From now on these are kept, in a message or not, until what is marked so lets them go. */

@@ -32,7 +32,7 @@ import type { Mind } from "./mind.ts";
 import { Asking, OFTEN_MS, SELDOM_MS } from "./purse.ts";
 import type { Left, Purse } from "./purse.ts";
 import { accountNames } from "./accounts.ts";
-import { calledInRoom, calledToBoard, calledToJob, calledToWork, markHeard, pending, readParcel, Rooms } from "./chat.ts";
+import { calledInRoom, calledToAnswer, calledToBoard, calledToJob, calledToWork, markHeard, pending, readParcel, Rooms } from "./chat.ts";
 import type { ChatClient, Extra } from "./chat.ts";
 import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
 import { OWN_MODEL_KEY, ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
@@ -382,7 +382,7 @@ export class Life {
     else if (wakeNow) reason = "wake-now";
     // unread messages wake it early, wherever they came from, unless it lives on its own. After a wake in
     // which the model said nothing they wait their turn, or one that cannot be read would start wake after wake.
-    else if ((brain.unread().length > 0 || calledInRoom(brain.db)) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "message";
+    else if ((brain.unread().length > 0 || calledInRoom(brain.db) || calledToAnswer(brain.db)) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "message";
     // so does a job from its person, whatever this part of its day is for
     else if (calledToJob(brain.db) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "job";
     // and what its person wrote to it on a whiteboard

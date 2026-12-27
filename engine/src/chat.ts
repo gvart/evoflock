@@ -128,6 +128,9 @@ export function pending(db: DatabaseSync): Heard[] {
 const JOB = "job"; // the same for a job its person gave it
 const BOARD = "whiteboard"; // and for what its person wrote to it on a whiteboard
 const WORK = "work"; // in `who` of a note: it is about a project, and there is something for it to do
+const ANSWER = "answer"; // and for what its person said to something it had asked for
+/** Whether its person answered something it had asked for, so that it can go on, and it was not told yet. */
+export const calledToAnswer = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND kind = 'note' AND who = ? LIMIT 1").get(ANSWER) !== undefined;
 /** Whether something in a project waits for it that it was not told yet. */
 export const calledToWork = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND kind = 'note' AND who = ? LIMIT 1").get(WORK) !== undefined;
 /** Whether its person has a job for it, or said something about one, that it was not told yet. */
@@ -307,6 +310,9 @@ export function take(brain: Brain, now: number, v: Next, inboxEmpty: boolean): n
           if (news) put(e, "note", news, { who: e.wakes === true ? BOARD : undefined });
           break;
         }
+        case "answer":
+          if (typeof e.text === "string") put(e, "note", e.text, { who: e.wakes === true ? ANSWER : undefined });
+          break;
         // anything else came later than this engine
       }
       seen = e.n;

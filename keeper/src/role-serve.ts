@@ -104,14 +104,18 @@ export function roleForCreature(o: RoleServe) {
     const name = typeof v === 'string' ? v.trim().toLowerCase() : ''
     const found = m.over.filter((id) => nameOf(id).toLowerCase() === name)
     if (found.length > 1) throw new No(`more than one has that name: say the number, ${found.join(' or ')}`, 409)
-    if (found.length === 0) throw new No('you look after nobody like that', 403)
+    if (found.length === 0) throw new No('you look after nobody like that. You can ask for that with ask_permission', 403)
     return found[0]!
   }
   return async function route(id: number, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const path = new URL(req.url ?? '/', 'http://board').pathname
     if (path !== '/role' && !path.startsWith('/role/')) return false
     try {
-      const m = await mine(id), what = `${req.method} ${path}`
+      const m = await mine(id).catch((err) => {
+        // it has the tools all the same, as it can be allowed something in the middle of a wake
+        if (err instanceof No && err.status === 404 && path !== '/role') throw new No('your person has not allowed you that yet. You can ask for it with ask_permission', 403)
+        throw err
+      }), what = `${req.method} ${path}`
       if (what === 'GET /role') {
         // from here on it knows that they are there
         const me = o.people.life(id)

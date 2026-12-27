@@ -19,6 +19,7 @@ export function projectForCreature(o: ProjectServe) {
     if (path !== '/project' && !path.startsWith('/project/')) return false
     try {
       const me = o.chat.me(id), seen = me && o.projects.seenBy(me)
+      if (me && !seen && path === '/project/do') throw new No('you are in no project. Propose one with propose_project', 409)
       if (!me || !seen) throw new No('not found', 404)
       const what = `${req.method} ${path}`
       if (what === 'GET /project') send(res, 200, seen)

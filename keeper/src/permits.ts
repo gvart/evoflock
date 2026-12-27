@@ -1,0 +1,66 @@
+import { ONLY_TODAY, type AccessAsk, type Grant, type Right } from './access.ts'
+import type { RoleTool } from './roles.ts'
+
+/** What a permission is, in words: for the person on the card with its buttons, and for whoever asked for it. */
+export type Permit = { /** what it wants to do, after "wants to" */ title: string; /** what a yes lets it do */ can: string[]; /** and what it does not */ not: string; /** a yes can also hold until it is taken back */ always: boolean }
+
+type NameOf = (id: number) => string | null
+type Words = { do(who: string, n: number, more: boolean): string; can?: string; not: string }
+const several = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`)
+const PAID = 'New ones think with the same model as it does, or with another one that you connected. If that model costs money, each may use up to $2 a day.'
+const SMALL = 'It can’t read thoughts or end a life with this.'
+const LOOK = 'It can’t change anything with this.'
+const TOOLS: Record<Exclude<RoleTool, 'computer' | 'board'>, Words> = {
+  how: { do: (w, _n, more) => `see how ${w} ${more ? 'are' : 'is'}`, can: 'Sees who is awake, how the last wake ended and what today cost.', not: LOOK },
+  story: { do: (w) => `read the story and files of ${w}`, not: 'It can’t read thoughts or talks with this.' },
+  thoughts: { do: (w) => `read the thoughts and memories of ${w}`, not: LOOK },
+  talks: { do: (w) => `read your talks with ${w}`, not: LOOK },
+  remind: { do: (w) => `send reminders to ${w}`, not: SMALL },
+  wake: { do: (w) => `wake ${w} early`, not: SMALL },
+  pause: { do: (w, _n, more) => `pause ${w}, and let ${more ? 'them' : 'it'} go on`, not: SMALL },
+  rest: { do: (w) => `send ${w} to rest`, not: SMALL },
+  stop: { do: (w) => `stop ${w} at once`, can: 'What is being done at that moment can be lost.', not: SMALL },
+  restart: { do: (w) => `start ${w} again`, not: SMALL },
+  save: { do: (w) => `save versions of ${w}`, not: SMALL },
+  energy: { do: (w) => `give ${w} more energy`, can: 'Only until midnight, and never more than its role allows.', not: 'It can’t change limits for good with this.' },
+  room: { do: (w) => `give ${w} more room for files`, not: SMALL },
+  limits: { do: (w) => `change how much ${w} may use`, can: 'From then on, and never more above what you set than its role allows.', not: SMALL },
+  model: { do: (w) => `choose the model of ${w}`, can: 'Only among the models you connected.', not: SMALL },
+  join: { do: (w) => `bring ${w} into rooms`, not: SMALL },
+  connection: { do: (w) => `give your connections to ${w}`, can: 'Any connection you set up, one at a time.', not: 'It never sees a password.' },
+  back: { do: (w) => `take ${w} back to an earlier version`, can: 'How it is now is kept as a version too.', not: SMALL },
+  born: { do: (_w, n) => `wake ${several(n, 'a new agent', 'new agents')}`, can: PAID, not: 'It can’t end a life with this.' },
+  breed: { do: (w, n) => `make ${several(n, 'a child', 'children')} of ${w}`, can: PAID, not: 'It can’t change the parents with this.' },
+  copy: { do: (w, n) => `make ${several(n, 'a copy', 'copies')} of ${w}`, can: 'A copy has the whole mind, and is a guest until you keep it.', not: 'It can’t end a life with this.' },
+  end: { do: (w) => `end the life of ${w}`, can: 'This can’t be undone.', not: 'It can’t end any other life.' },
+}
+const isTool = (t: string): t is keyof typeof TOOLS => Object.hasOwn(TOOLS, t)
+const list = (l: string[]) => (l.length < 2 ? l[0] ?? 'nobody' : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
+const nameIn = (nameOf: NameOf, id: number) => nameOf(id) ?? `agent ${id}`
+const whoOf = (on: string[], nameOf: NameOf): string => list(on.map((t) => { const id = /^agent:(\d+)$/.exec(t)?.[1]; return id ? nameIn(nameOf, Number(id)) : t.startsWith('maker:') ? 'the agents it made itself' : 'others' }))
+type What = { act: string; on: string[]; times: number | null; named: string }
+
+/** What it is, as it goes on after "wants to". */
+export function doing(w: What, nameOf: NameOf): string {
+  if (w.act === 'self:model') return `think with ${w.named || 'any model you connected'}`
+  if (w.act === 'work:start') return w.named ? `start the team project “${w.named}”` : 'start team projects'
+  const tool = w.act.slice('agent:'.length)
+  if (!isTool(tool)) return w.act
+  const counted = ['born', 'breed', 'copy', 'end'].includes(tool), more = w.on.length > 1 || w.on[0]?.startsWith('maker:') === true
+  return `${TOOLS[tool].do(whoOf(w.on, nameOf), w.times ?? 1, more)}${!counted && w.times !== null ? `, ${w.times === 1 ? 'once' : `up to ${w.times} times`}` : ''}`
+}
+const whatOf = (a: AccessAsk, r: Right): What => ({ act: a.act, on: r.on, times: r.times, named: r.project?.name ?? a.named })
+export const wantsTo = (a: AccessAsk, nameOf: NameOf): string => doing(whatOf(a, a.right!), nameOf)
+/** The card for one that waits. */
+export function permitOf(a: AccessAsk, nameOf: NameOf): Permit {
+  const r = a.right!, always = !ONLY_TODAY.includes(a.act), title = wantsTo(a, nameOf)
+  if (r.project) {
+    const { team, most, about } = r.project, others = team.filter((id) => id !== a.creature)
+    return { title, always, can: [...(about ? [about] : []), `${others.length ? `Team: ${list(others.map((id) => nameIn(nameOf, id)))}. ` : ''}It leads and makes the plan.`, `At most $${most}. You can change that when you see the plan.`], not: 'Nothing begins before you say yes to the plan.' }
+  }
+  if (a.act === 'self:model') return { title, always, can: ['From its next wake on. It gets no more money a day than you gave it.'], not: 'It can’t choose for others with this.' }
+  const tool = a.act.slice('agent:'.length), t = isTool(tool) ? TOOLS[tool] : null
+  return { title, always, can: t?.can ? [t.can] : [], not: t?.not ?? '' }
+}
+/** A grant, for the Access page and for whoever has it. */
+export const grantText = (g: Pick<Grant, 'act' | 'on' | 'times' | 'named'>, nameOf: NameOf): string => doing(g, nameOf)
