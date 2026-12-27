@@ -1,11 +1,12 @@
 // The heads at the bottom edge, on every page: press one and the chat comes up under it. On a phone there are none: there
 // the tab Talk opens the page. It shows the same rooms as the page Talk (lib/chat.js).
-import { answerTo, bringFiles, chat, chooseFiles, draftOf, fileUrl, loadCommands, onChat, openRooms, roomName, roomOf, roomWith, sendDraft, startChat, watch, words } from './lib/chat.js'
+import { answerTo, bringFiles, chat, chooseFiles, draftOf, fileUrl, loadCommands, loadWords, onChat, openRooms, roomName, roomOf, roomWith, sendDraft, startChat, watch, words } from './lib/chat.js'
 import { canWake, commandList, didCard, said, wakeNow } from './lib/chat-parts.js'
 import { byId, hearsAt, house, living, nameOf, onHouse, wakesFor } from './lib/house.js'
 import { colourOf, creature } from './lib/creature.js'
 import { face, faces as FACES, faceSays } from './lib/faces.js'
 import { clock, when } from './lib/time.js'
+import { stays } from './lib/stay.js'
 import { did, icon, isPhone, say } from './lib/ui.js'
 import { draw, html } from './lib/view.js'
 import { menuFor } from './lib/menu.js'
@@ -83,31 +84,38 @@ function message(m) {
   const extra = `${m.answers ? ` to ${m.answers.name ?? 'you'}` : ''}${m.only ? `, only to ${m.creature === null ? m.only.name ?? 'one' : 'you'}` : ''}${m.aside ? ', aside' : ''}, ${clock(m.at)}${m.about ? `, about “${m.about}”` : ''}${m.passed ? ', passed on' : ''}${m.editedAt ? ', changed' : ''}`
   return html`<div role="article" class=${`ldm${me ? ' me' : ''}`} key=${m.id} data-cx=${m.gone ? null : 'word'} data-id=${m.id} style=${`--k:${me ? 'var(--acc)' : colourOf(c ?? { id: m.creature })}`}><small>${me ? '' : creature(c ?? { id: m.creature }, 22)}<span>${me ? 'You' : m.name}${extra}</span></small><div class="ldb">${m.gone ? html`<i>taken back</i>` : said(m.text)}${m.files.map((f) => html` <a href=${fileUrl(f.id)} target="_blank" rel="noopener">${f.name}</a>`)}${m.ask && !m.gone ? html`<a class="ldk" href=${href('talk', { sub: [m.room, m.id] })} onclick=${() => shut(false)}>Say where you stand</a>` : ''}</div>${m.gone ? '' : html`<span class="ldi">${m.faces.map((f) => html`<button type="button" key=${f.face} aria-pressed=${String(f.who.includes(0))} aria-label=${`${f.face}, ${names(f)}`} data-tip=${names(f)} onclick=${() => feel(f.face)}>${face(f.face, 22)}${f.who.length > 1 ? f.who.length : ''}</button>`)}<button type="button" class="ad" key="+" aria-label="Give it a face" data-tip="Give it a face" aria-expanded=${String(S.feel === m.id)} onclick=${() => { S.feel = S.feel === m.id ? null : m.id; paint() }}>${icon('smile', 18)}</button></span>${S.feel === m.id ? html`<span class="ldi all" key="all" role="group" aria-label="How it feels">${FACES.map((f) => html`<button type="button" aria-label=${`${f}, ${faceSays(f)}`} aria-pressed=${String(mine(f))} data-tip=${f} onclick=${() => feel(f)}>${face(f, 28)}</button>`)}</span>` : ''}`}</div>`
 }
+/** The newest thirty, and what was scrolled to before them: a new one doesn't push out the oldest under the eyes. */
+const shownOf = (l) => { let i = l.findIndex((m) => m.id === S.first); if (i < 0 || (stay.end && l.length - i < 30)) { i = Math.max(0, l.length - 30); S.first = l[i].id } return l.slice(i) }
+async function rolled(room, view) {
+  stay.scrolled(view)
+  const l = chat.words.get(room)
+  if (view.scrollTop > 400 || stay.end || !l) return
+  const i = l.findIndex((m) => m.id === S.first)
+  if (i > 0) { S.first = l[Math.max(0, i - 30)].id; paint() } else if (chat.more.get(room) && !S.older) { S.older = true; await loadWords(room, { older: true }).catch(() => {}); S.older = false }
+}
 function panel() {
   if (S.list) return html`<div class="ldt"><div><b>Everyone</b><span>${all().length} to talk to</span></div>${closer()}</div><div class="lde"><input type="search" placeholder="Find someone" aria-label="Find someone" value=${S.find} oninput=${(e, i) => { S.find = i.value; paint() }}><div class="ldo">${list()}</div></div>`
   const r = S.at && roomOf(S.at)
   if (!r) return ''
   const l = chat.words.get(r.id), d = draftOf(r.id), again = () => { paint(); typing() }, tag = (text, drop) => html`<span class="ldx"><span>${text}</span><button type="button" aria-label=${`${text}, take it away`} onclick=${() => { drop(); again() }}>${icon('close', 14, 2.2)}</button></span>`, c = r.kind === 'one' ? byId(r.creature) : null
   return html`<div class="ldt" key=${`t${r.id}`}><div><b>${roomName(r)}</b><span>${how(r)}</span></div>${c && canWake(c) ? html`<button type="button" class="wk" onclick=${() => wakeNow(c)}>Wake it now</button>` : ''}<a href=${href('talk', { sub: r.id })} aria-label="Open it large" data-tip="Open it large" onclick=${() => shut(false)}>${icon(BIG)}</a>${closer()}</div>
-<div class="ldl" key=${`l${r.id}`} tabindex="0" role="log" aria-live="polite" aria-label="What was said">${!l ? html`<div class="sk" style="height:60px"></div>` : l.length ? l.slice(-30).map(message) : html`<p class="sm">Nobody has said anything yet.</p>`}</div>
+<div class="ldl" key=${`l${r.id}`} tabindex="0" role="log" aria-live="polite" aria-label="What was said" onscroll=${(e, el) => rolled(r.id, el)}>${!l ? html`<div class="sk" style="height:60px"></div>` : l.length ? shownOf(l).map(message) : html`<p class="sm">Nobody has said anything yet.</p>`}</div>
 <div class="ldc" key=${`c${r.id}`}>${commandList(r.id, again)}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.answers ? tag('An answer', () => { d.answers = null }) : ''}${d.only !== null ? tag(`Only to ${nameOf(byId(d.only)) || 'one of them'}`, () => { d.only = null }) : ''}${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}${d.files.length || d.coming ? html`<div class="lat">${d.files.map((f, n) => html`<span key=${f.id}><em>${f.name}</em><button type="button" aria-label=${`Take out ${f.name}`} onclick=${() => { d.files.splice(n, 1); paint() }}>×</button></span>`)}${d.coming ? html`<span role="status"><em>${d.coming} on the way</em></span>` : ''}</div>` : ''}
 <form onsubmit=${(e) => { e.preventDefault(); void go(r.id) }}><button type="button" aria-label="Add files" ?disabled=${!!d.edit} onclick=${() => chooseFiles(r.id)}>${icon(CLIP)}</button><label class="vh" for="ldq">Your words</label><textarea id="ldq" rows="1" maxlength="4000" placeholder=${`Say something to ${c ? nameOf(c) : 'all of them'}`} value=${d.text} oninput=${(e, t) => { d.text = t.value; paint() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void go(r.id) } }} onpaste=${(e) => { if (e.clipboardData?.files.length) { e.preventDefault(); void bringFiles(r.id, e.clipboardData.files) } }}></textarea><button type="submit" class="snd" aria-label="Send" ?disabled=${d.sending || !!d.coming || !(d.files.length || d.text.trim())}>${icon('up', 20, 2)}</button></form></div>`
 }
 const closer = () => html`<button type="button" aria-label="Close" onclick=${() => shut()}>${icon(DOWN)}</button>`
-async function go(room) { await sendDraft(room); if (S.open && S.at === String(room)) typing() }
+async function go(room) { stay.end = true; await sendDraft(room); if (S.open && S.at === String(room)) typing() }
 
-let root = null, drawn = 0
+let root = null, drawn = 0, stay = stays()
 function now() {
   if (!root || root.hidden) return
-  const l = root.querySelector('.ldl'), low = !l || l.scrollHeight - l.scrollTop - l.clientHeight < 60, at = root.dataset.at
   root.className = `ldg${S.open ? ' op' : ''}`
   draw(root, html`<div class="ldh" role="group" aria-label="Talk to">${heads()}</div><section class="ldp" aria-label="Talk" ?inert=${!S.open}>${S.open ? panel() : ''}</section>`)
   root.classList.toggle('ls', S.open && S.list)
-  root.dataset.at = S.at ?? ''
   // what else stands in this corner keeps clear of the heads
   if (!S.open && !isPhone()) document.documentElement.style.setProperty('--chat', `${Math.ceil(root.querySelector('.ldh').getBoundingClientRect().width)}px`)
   const k = root.querySelector('.ldl')
-  if (k && (low || at !== root.dataset.at)) k.scrollTop = k.scrollHeight
+  if (k) stay.drawn(k, k.querySelectorAll('.ldm'), { room: S.at, last: chat.words.get(roomOf(S.at)?.id)?.at(-1)?.id })
 }
 const paint = () => { if (!drawn) drawn = requestAnimationFrame(() => { drawn = 0; now() }) }
 const typing = () => setTimeout(() => root.querySelector(S.list ? '.lde input' : '#ldq')?.focus({ preventScroll: true }), 60)
@@ -118,6 +126,7 @@ function openHead(i, about = '') {
   const r = roomOf(i)
   if (!r) return
   if (!S.open) S.last = document.activeElement
+  if (!S.open || S.list || S.at !== String(i)) { stay = stays(); S.first = null }
   S.open = true; S.list = false; S.at = String(i); S.feel = null; aboutThis(r, about); S.recent = [S.at, ...S.recent.filter((x) => x !== S.at)].slice(0, 5); if (S.closed.get(S.at) === 'shut') S.closed.delete(S.at)
   keep(); watch(r.id); void loadCommands(); paint(); typing()
 }
