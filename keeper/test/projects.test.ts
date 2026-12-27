@@ -519,6 +519,22 @@ test('two of its own: one step at a time, and the other goes on by itself; not w
   no(() => all.startOwn(me(1), { name: '6', steps }, null), /5 open/, 409)
 })
 
+test('one takes over from another: it leads, has the steps as they stand, and what waits for the owner waits on', () => {
+  const { all, act, states, chat, me, news } = world()
+  const p = all.create({ ...GUIDE, lead: 1, steps: GUIDE.steps.map((s) => ({ ...s, who: s.title === 'Record' ? 2 : 1 })) })
+  all.start(p.id)
+  act(1, 'hand_in', { step: 2, text: 'Four drawings.' })
+  assert.deepEqual(states(p.id), ['ready', 'shown', 'waits'])
+  news(4)
+  all.handOver(me(1), me(4))
+  const now = all.get(p.id)
+  assert.deepEqual([now.lead!.id, now.team.map((w) => w.id), states(p.id), now.steps.map((s) => s.who!.id)], [4, [2, 4], ['ready', 'shown', 'waits'], [2, 4, 4]])
+  assert.deepEqual(chat.rooms().find((r) => r.id === now.room)!.members.map((m) => m.creature), [2, 4])
+  assert.deepEqual(news(4).map((n) => n[0]), ['lead'])
+  all.answer(all.waiting()[0]!.id, true, undefined)
+  assert.deepEqual(states(p.id), ['ready', 'done', 'waits'])
+})
+
 test('one that comes only for a task is in no team, and leaves the one it was in', () => {
   const { all, people, states } = world(), p = all.create(GUIDE)
   all.start(p.id)

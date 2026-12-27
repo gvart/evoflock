@@ -264,6 +264,19 @@ export class Whiteboards {
       return this.view(r, null)
     })
   }
+  /** Whoever takes over from another comes onto its open whiteboards. The one that was its own is shared from now on. */
+  handOver(of: Life, heir: Life): { id: number; own: boolean }[] {
+    return this.tx(() => {
+      const ids = this.all('SELECT b.id, b.own FROM boards b JOIN members m ON m.board_id = b.id WHERE m.creature = ? AND m.life = ? AND b.closed_at IS NULL ORDER BY b.id', of.creature, of.life).map((r) => ({ id: r.id as number, own: r.own !== null }))
+      for (const { id } of ids) {
+        this.run('UPDATE boards SET own = NULL, own_life = NULL WHERE id = ?', id)
+        if (this.on(id, heir)) continue
+        this.run('INSERT INTO members (board_id, creature, life, since, by) VALUES (?, ?, ?, ?, ?)', id, heir.creature, heir.life, this.now(), YOU)
+        this.note(id, null, 'brought', null, this.people.name(heir.creature) ?? `number ${heir.creature}`, heir.creature)
+      }
+      return ids
+    })
+  }
   /** Its title, what it is about, who is on it, whether it is closed. `by`: the creature that does it; null is the person.
    *  `level`: what those who are added may do, for the words they are told; Access keeps it. */
   change(id: unknown, set: { title?: unknown; about?: unknown; add?: unknown; remove?: unknown; closed?: unknown; level?: number; /** those added are on it with this room of Talk, as one row */ via?: number }, by: Who = null): BoardView {

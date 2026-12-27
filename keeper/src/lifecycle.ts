@@ -1,4 +1,3 @@
-import { unpackHome } from './home-keep.ts'
 import { chmodSync, closeSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { brainState, chosenName, cleanName, closeBrain, endSignal, StillOpen, timeFor } from './brain-as.ts'
@@ -10,6 +9,7 @@ import { readLives, someoneLives, writeLives as putLives, type LifeEntry } from 
 import { checkPause, forgetPause, lifeAt, readPause } from './pause.ts'
 import { readSetup, writeSetup } from './setup.ts'
 import { Invalid, plainReason } from './settings.ts'
+import { unpackHome } from './home-keep.ts'
 import { CANVAS_COPIES, CANVAS_DIR } from './canvas.ts'
 import { bornLike } from './evolution.ts'
 import { dropHalves, isVersionFile } from './version-list.ts'
@@ -67,7 +67,10 @@ export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: numb
 /** A whole mind on its way: its file, by what its memories are found, whether one of them was deleted for good meanwhile, and
  *  what is done when it is not needed any more. */
 export type WholeMind = { file: string; marks: [id: number, mark: string, made: number][]; spoilt: boolean; /** its home folder, packed, where that comes along too */ home?: string; over(): void }
-export type NewLife = { /** one of COLOURS */ colour?: string; /** given by whoever wakes it: a name, a line about itself, sides of its nature */ name?: string; about?: string; nature?: Partial<Nature>; seed?: Seed; model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; /** what it is to do first, kept as a goal of its own */ task?: string; lastNoteFrom?: number }
+/** What one who takes over from another finds in its home: the files of that one, packed, and what it has to know. */
+export type Handed = { pack: string | null; note: string }
+export const HANDED = 'HANDOVER.md'
+export type NewLife = { handed?: Handed; /** one of COLOURS */ colour?: string; /** given by whoever wakes it: a name, a line about itself, sides of its nature */ name?: string; about?: string; nature?: Partial<Nature>; seed?: Seed; model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; /** what it is to do first, kept as a goal of its own */ task?: string; lastNoteFrom?: number }
 export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string; /** what it will think with, while it is prepared */ model?: string }
 
 const DAY = 86_400_000
@@ -256,6 +259,11 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     rmSync(join(e.creatureHome, 'engine'), { recursive: true, force: true })
     // the clone and install run as their own processes: the helper keeps answering meanwhile
     await ops.freshEngine(join(e.creatureHome, 'engine'))
+    if (n.handed) {
+      const home = join(e.creatureHome, 'home')
+      if (n.handed.pack) await unpackHome(e.owner, e.creatureHome, n.handed.pack)
+      writeAs(e.owner, e.creatureHome, join(home, HANDED), n.handed.note, 0o600)
+    }
     const whole = n.seed?.whole
     const given = !whole && (n.seed !== undefined || n.name !== undefined || n.about !== undefined || n.nature !== undefined)
     // an older engine would pass its genes over, and nobody would know
@@ -302,7 +310,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     if (n.seed?.whole && someoneLives(e.keeperData) === false) { rmSync(join(e.dataDir, 'brain.db'), { force: true }); dropBorn(e.keeperData) }
     console.error(`the birth of life ${lifeId} failed:`, err instanceof Error ? err.message : err)
     writeFileSync(birthFile(e), JSON.stringify({ state: 'failed', lifeId, error: plainReason(err) } satisfies Birth))
-  } finally { n.seed?.whole?.over() }
+  } finally { n.seed?.whole?.over(); if (n.handed?.pack) rmSync(n.handed.pack, { force: true }) }
 }
 
 // a birth or a death goes on without it; the helper's next start clears what is left

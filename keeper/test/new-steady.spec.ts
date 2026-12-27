@@ -59,7 +59,7 @@ test('without the internet one more is fixed', async ({ page }) => {
   const before = await api(page, '/c/1/steady')
   expect(await page.evaluate(async () => (await fetch('/api/c/1/bounds', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"internet":false}' })).status)).toBe(200)
   await open(page, '#/c/1/controls')
-  await expect(page.getByRole('heading', { name: 'Pause or end', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Pause, hand over or end', level: 1 })).toBeVisible()
   await open(page, '#/c/1/steady')
   await expect(page.locator('.sdn')).toHaveText(`${before.fixed + 1} of 5 stay the same`)
   await page.locator('.sdr').filter({ hasText: 'Reach' }).click()

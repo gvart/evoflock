@@ -36,6 +36,7 @@ export type ProjectView = {
 export type Waiting = { id: string; kind: 'plan' | 'result' | 'question' | 'stuck' | 'yours' | 'money' | 'still'; project: number; name: string; step: { id: number; n: number; title: string } | null; /** 0: nobody of its team lives */ creature: number; /** the number of the plan, where it is about one */ plan?: number; at: number; text: string; /** a yes or no is the answer */ yes: boolean; /** of a question, to choose from; other words are an answer too */ options: string[] }
 /** What a stretch of work cost. `counted`: whether its model has a price. */
 export type Cost = { id: number; usd: number; counted: boolean }
+export type HandOver = { id: number; of: Life; heir: Life; at: number; /** when the projects and whiteboards were there */ doneAt: number | null; /** what did not go along */ trouble: string | null }
 export type Stretch = { id: number; creature: number; from: number; to: number | null }
 
 const MAX_PROJECTS = 50, MAX_TEAM = 20, MAX_STEPS = 50, MAX_NAME = 60, MAX_TITLE = 120, MAX_ABOUT = 2000, MAX_SAID = 1000, MAX_RESULT = 2000, MAX_MOST = 1000, MAX_GIVES = 200, MAX_OPTIONS = 6, MAX_ASKED = 20, MAX_MINUTES = 30 * 24 * 60
@@ -67,6 +68,8 @@ CREATE TABLE IF NOT EXISTS asked (id INTEGER PRIMARY KEY, step INTEGER NOT NULL 
 CREATE INDEX IF NOT EXISTS asked_step ON asked(step);
 /* what is still to be told to somebody, kept with the change it is about */
 CREATE TABLE IF NOT EXISTS owed (id INTEGER PRIMARY KEY, creature INTEGER NOT NULL, life INTEGER NOT NULL, room INTEGER NOT NULL, data TEXT NOT NULL);
+/* one that takes over from another: it gets the projects and whiteboards of that one once it is born */
+CREATE TABLE IF NOT EXISTS handovers (id INTEGER PRIMARY KEY, of INTEGER NOT NULL, of_life INTEGER NOT NULL, heir INTEGER NOT NULL, heir_life INTEGER NOT NULL, at INTEGER NOT NULL, done_at INTEGER, trouble TEXT);
 `
 /** What came later. */
 const COLUMNS: [table: string, name: string, type: string][] = [
@@ -927,6 +930,40 @@ export class Projects {
       })
       default: throw new No('do must be take, leave, progress, ask, hand_in, stuck, plan, add, give, drop or back')
     }
+  }
+
+  // ---- one takes over from another
+  handOverLater(of: Life, heir: Life): void { this.run('INSERT INTO handovers (of, of_life, heir, heir_life, at) VALUES (?, ?, ?, ?, ?)', of.creature, of.life, heir.creature, heir.life, this.now()) }
+  handOvers(): HandOver[] {
+    return this.all('SELECT * FROM handovers ORDER BY id').map((r) => ({ id: r.id as number, of: { creature: r.of as number, life: r.of_life as number }, heir: { creature: r.heir as number, life: r.heir_life as number }, at: r.at as number, doneAt: r.done_at as number | null, trouble: r.trouble as string | null }))
+  }
+  handedOver(id: number, trouble: string | null): void { this.run('UPDATE handovers SET done_at = ?, trouble = ? WHERE id = ?', this.now(), trouble, id) }
+  dropHandOver(id: number): void { this.run('DELETE FROM handovers WHERE id = ?', id) }
+  /** The open projects of one go to another as they stand: what is done stays done, and what waits for the owner waits on. */
+  handOver(of: Life, heir: Life): void {
+    for (const { id } of this.all<Project>("SELECT p.* FROM projects p JOIN team t ON t.project = p.id WHERE t.creature = ? AND t.life = ? AND t.left_at IS NULL AND p.state NOT IN ('done', 'ended')", of.creature, of.life)) this.tx(() => {
+      const was = this.project(id), leads = same(leadOf(was), of), between = this.chat().isBetweenTwo(was.room)
+      this.join(id, heir)
+      if (between) this.run('UPDATE projects SET room = ? WHERE id = ?', this.chat().roomWith(heir.creature), id)
+      else {
+        this.chat().meet([...this.team(was).filter((l) => !same(l, of)), heir], 'project')
+        this.chat().changeRoom(was.room, { add: [heir.creature], remove: [of.creature] })
+      }
+      if (leads) this.run('UPDATE projects SET lead = ?, lead_life = ? WHERE id = ?', heir.creature, heir.life, id)
+      const p = this.project(id)
+      for (const s of this.steps(p)) if (same(doer(s), of) && !over(s)) {
+        this.stopWork(s)
+        this.run('UPDATE steps SET who = ?, who_life = ? WHERE id = ?', heir.creature, heir.life, s.id)
+        if (s.state !== 'working' && s.state !== 'ready') continue
+        if (p.state === 'running') this.hand(p, this.stepOf(p, s.id), null)
+        else this.setStep(s, 'ready')
+      }
+      this.leave(p, of)
+      this.note(p, null, 'handed over', null, this.people.name(heir.creature))
+      if (!leads) return
+      if (p.state === 'planning') this.askPlan(p, null)
+      else if (!between) this.tell(p, heir, 'lead')
+    })
   }
 
   // ---- looked at every minute

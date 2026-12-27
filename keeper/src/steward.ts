@@ -1,6 +1,6 @@
 import { askCounted } from './ai-help.ts'
 import { randomBytes } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { accountSecrets, failed, handle, overCopy, refused, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
@@ -11,7 +11,8 @@ import { FAR_BASE, farCreatures, farEntry, mirrorOf, setFar, setFarHost } from '
 import type { Owner } from './creature-fs.ts'
 import { coloursFrom, patternFrom } from './colours.ts'
 import { backFrom, clearCopies, copyFrom, parseBack, parseCopy, type BackOf, type CopyOf } from './copies.ts'
-import { abandonBirth, checkNewLife, isOver, keepCopy, readBirth, type Seed, type WholeMind } from './lifecycle.ts'
+import { abandonBirth, checkNewLife, isOver, keepCopy, readBirth, type Handed, type Seed, type WholeMind } from './lifecycle.ts'
+import { MAX_HOME, packHome, STAYS } from './home-keep.ts'
 import { readLives, type LifeEntry } from './lives.ts'
 import { MAX_DAYS } from './spend.ts'
 import { boardNames, chosenName, ending, endSignal } from './brain-as.ts'
@@ -1203,11 +1204,28 @@ export function makeSteward(o: StewardOptions) {
     }),
   }) : null
 
-  /** A Claude login that was made before anybody was there to have it: it waits in the place of creature 1. */
+  type Heir = { of: number; files: boolean; note: string }
+  /** Whom a new one takes over from: somebody who lives here, and is no copy. */
+  function heirOf(v: unknown): Heir {
+    if (!isObj(v) || typeof v.of !== 'number' || typeof v.files !== 'boolean' || typeof v.note !== 'string' || v.note.length > 400_000) throw new Refused(400, 'say whom it takes over from, whether with the files, and what it has to know')
+    const env = ids().includes(v.of) ? envFor(v.of) : null, life = env ? nowLiving(env) : null
+    if (!life) throw new Refused(404, 'nobody lives there')
+    if (life.copyOf) throw new Refused(409, 'a copy hands nothing over')
+    if (env!.life && readOnTask(env!.life.keeperData, life.lifeId)) throw new Refused(409, 'it comes only for a task; let it live here first')
+    return { of: v.of, files: v.files, note: v.note }
+  }
+  /** The files are packed as whoever has them, before the new one is born, and unpacked by the new one. */
+  async function handOver(h: Heir): Promise<Handed> {
+    if (!h.files) return { pack: null, note: h.note }
+    const from = envFor(h.of)!, pack = join(o.roots.keeperData, `handed-${h.of}.tar`)
+    await packHome(from.owner ?? resolveOwner(from.dataDir), from.creatureHome, pack, MAX_HOME, STAYS)
+    return { pack, note: h.note }
+  }
   /** An agent that makes another one can't sign it in: without a sign-in it would be born, never think, and nobody would say why. */
   function thinks(model: string | undefined): void {
     if ((model === undefined || model === CLAUDE) && o.models && !loginForNew()) throw new Refused(409, 'nobody was woken: it would think with Claude, and nobody is signed in to Claude here for new agents. Choose another model for it, or sign in to Claude first under App settings, Models')
   }
+  /** A Claude login that was made before anybody was there to have it: it waits in the place of creature 1. */
   function loginForNew() {
     const early = earlyLogin()
     try {
@@ -1255,7 +1273,7 @@ export function makeSteward(o: StewardOptions) {
     }
     if (rest?.do === 'creature-new') {
       if (o.accounts) sweep(o.accounts)
-      const { runtime, from, may, ...n } = rest
+      const { runtime, from, may, heir, ...n } = rest
       try {
         const of = parseCopy(from)
         if (of && may !== undefined) throw new Refused(400, 'a copy may do what the one it is of may')
@@ -1275,7 +1293,16 @@ export function makeSteward(o: StewardOptions) {
       const born = (env: HelperEnv, at: number): HelperEnv => (seed ? { ...env, seed, ...(brought ? unbound(at, 'file', undefined, may as Off[] | undefined) : {}) } : env)
       if (runtime !== undefined && runtime !== 'bare' && runtime !== 'container') return { ok: false, error: 'runtime must be bare or container' }
       if (runtime === 'container' && (cmd as Record<string, unknown>).creature === undefined) {
-        return inNewPlace(n, born)
+        if (heir === undefined) return inNewPlace(n, born)
+        let handed: Handed
+        try {
+          const h = heirOf(heir)
+          thinks(n.model as string | undefined)
+          handed = await handOver(h)
+        } catch (err) { return failed('a birth', err) }
+        const r = await inNewPlace(n, (env, at) => ({ ...born(env, at), handed }))
+        if (!r.ok && handed.pack) rmSync(handed.pack, { force: true })
+        return r
       }
       if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : run(1, n, born(await asked(n.model, n.limit, envFor(1)!), 1))
       // a new life where a container creature lived before

@@ -29,9 +29,12 @@ function wait(p: ReturnType<typeof spawn>, signal: AbortSignal, what: string): P
 }
 const as = (o: Owner) => ({ uid: o.uid, gid: o.gid, env: { PATH }, killSignal: 'SIGKILL' as const })
 
+/** What does not go along to another agent: what looks like a sign-in, and what is made again from the rest. */
+export const STAYS = ['.env', '.env.*', '*.env', '*.pem', '*.key', '*.token', 'id_rsa*', 'id_ed25519*', '.ssh', '.netrc', '.npmrc', 'accounts.json', 'secrets*', 'credentials*', 'passwords*', 'token.*', 'tokens.*', 'node_modules', '.venv', 'venv', '.cache']
+
 /** Packs its home folder as it is now. The creature reads its own files; what it gives is written here, by us, and no more of
  *  it than `most`. */
-export async function packHome(owner: Owner, creatureHome: string, file: string, most = MAX_HOME): Promise<void> {
+export async function packHome(owner: Owner, creatureHome: string, file: string, most = MAX_HOME, stays: string[] = []): Promise<void> {
   const home = join(creatureHome, WORK), tmp = `${file}.tmp`
   if (!statSync(home, { throwIfNoEntry: false })?.isDirectory()) throw new Refused(409, 'it has no home folder yet')
   const stop = new AbortController(), late = AbortSignal.timeout(WAIT_MS), signal = AbortSignal.any([late, stop.signal])
@@ -39,7 +42,7 @@ export async function packHome(owner: Owner, creatureHome: string, file: string,
   let big = false
   try {
     // the limit is the file's own: a tar that goes on writing is ended by the system
-    const p = spawn('sh', ['-c', `ulimit -f ${Math.ceil(most / 512)}; exec tar -C "$1" -cf - .`, 'sh', home], { ...as(owner), stdio: ['ignore', fd, 'pipe'], signal })
+    const p = spawn('sh', ['-c', `ulimit -f ${Math.ceil(most / 512)}; h="$1"; shift; exec tar -C "$h" "$@" -cf - .`, 'sh', home, ...stays.map((s) => `--exclude=${s}`)], { ...as(owner), stdio: ['ignore', fd, 'pipe'], signal })
     await wait(p, signal, 'packing its home folder').catch((err) => { big = statSync(tmp).size >= most - 512 * 20; throw err })
   } catch (err) {
     rmSync(tmp, { force: true })

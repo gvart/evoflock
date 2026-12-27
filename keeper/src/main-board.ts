@@ -18,6 +18,7 @@ import { howIs, roleForCreature } from './role-serve.ts'
 import { pathsOf } from './creatures.ts'
 import { Projects } from './projects.ts'
 import { rightsForCreature } from './rights-serve.ts'
+import { finishHandOvers } from './hand-over.ts'
 import { costsFrom, lookAfter, projectForCreature } from './project-serve.ts'
 import { whiteboardForCreature } from './whiteboard-serve.ts'
 import { Whiteboards } from './whiteboards.ts'
@@ -83,6 +84,12 @@ const stampFor = async (id: number): Promise<Stamp | null> => {
   return stampOf(steady(factsOf({ brain: join(at.data, 'brain.db'), data: at.data, backups: join(at.keeper, 'backups'), reach, calm: m.ok && m.mind?.model?.calm === true }), systemNow()))
 }
 setInterval(() => { try { jobs.settle() } catch (err) { console.error('jobs:', (err as Error).message) } }, 15_000)
+let handing = false
+setInterval(() => {
+  if (handing) return
+  handing = true
+  finishHandOvers({ projects, whiteboards, people, ask: helper, now: systemNow, forget: (id) => access.forget(id) }).catch((err) => console.error('handing over:', (err as Error).message)).finally(() => { handing = false })
+}, 5000)
 // who comes for tasks is called when a job waits for it, and goes when none does (on-task.ts)
 const OVER_MS = 2 * 60_000, hurried = new Set<number>()
 let calling = false, ticks = 0
