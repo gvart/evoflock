@@ -505,6 +505,23 @@ export class Jobs {
   }
   /** Whether a clock is to wake it for one of them, for a day after something last happened: then the owner is asked instead. */
   private goesOn(me: Life): boolean { return this.openOf(me).some((r) => r.state !== 'asks' && !this.still(r)) }
+  /** What one that comes for tasks is called for: whether a job waits for it, and how long it has been at the one it took up. */
+  calls(me: Life): { work: boolean; run: number | null; ms: number } {
+    const w = this.one<{ run: number; from_at: number }>("SELECT w.run, w.from_at FROM works w JOIN runs r ON r.id = w.run WHERE r.who = ? AND r.life = ? AND r.state = 'working' AND w.to_at IS NULL ORDER BY w.id DESC LIMIT 1", me.creature, me.life)
+    return { work: this.goesOn(me), run: w?.run ?? null, ms: w ? this.now() - w.from_at : 0 }
+  }
+  /** Its time for this one is over: the owner gets how far it came, and can let it go on. */
+  cut(run: number, minutes: number): void {
+    this.tx(() => {
+      const r = this.one<Run>("SELECT * FROM runs WHERE id = ? AND state = 'working'", run)
+      if (!r) return
+      const p = r.progress === null ? null : JSON.parse(r.progress) as { done: number | null; of: number | null; text: string }
+      const far = p ? [p.done === null ? '' : `${p.done}${p.of === null ? '' : ` of ${p.of}`}`, p.text].filter(Boolean).join(', ') : ''
+      this.turn(r, doer(r), 'cannot', { text: `It was stopped after ${minutes} minutes, the longest it may take.${far ? ` So far: ${far}` : ''}` })
+      this.set(r, 'cannot')
+      this.fresh(r, true)
+    })
+  }
   /** A file of a job it has or had. */
   lends(id: string, by: Life): string | null {
     for (const r of this.all<Run>('SELECT * FROM runs WHERE who = ? AND life = ? ORDER BY id DESC LIMIT 200', by.creature, by.life)) {

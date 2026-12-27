@@ -1,3 +1,4 @@
+import { readOnTask } from './on-task.ts'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { Board } from './board.ts'
@@ -77,6 +78,31 @@ const stampFor = async (id: number): Promise<Stamp | null> => {
   return stampOf(steady(factsOf({ brain: join(at.data, 'brain.db'), data: at.data, backups: join(at.keeper, 'backups'), reach, calm: m.ok && m.mind?.model?.calm === true }), systemNow()))
 }
 setInterval(() => { try { jobs.settle() } catch (err) { console.error('jobs:', (err as Error).message) } }, 15_000)
+// who comes for tasks is called when a job waits for it, and goes when none does (on-task.ts)
+const OVER_MS = 2 * 60_000, hurried = new Set<number>()
+let calling = false, ticks = 0
+async function callForTasks(): Promise<void> {
+  const all = ticks++ % 20 === 0
+  await Promise.all(people.ids().map(async (id) => {
+    const life = people.life(id), t = life && id !== 1 ? readOnTask(pathsOf(roots, id).keeper, life.id) : null
+    if (!life || !t) return
+    const me = { creature: id, life: life.id }, c = jobs.calls(me), longest = t.minutes * 60_000
+    const cut = c.run !== null && c.ms > longest + OVER_MS
+    if (cut) jobs.cut(c.run!, t.minutes)
+    const hurry = !cut && c.run !== null && c.ms > longest && !hurried.has(c.run)
+    if (hurry) hurried.add(c.run!)
+    const { work } = cut ? jobs.calls(me) : c
+    // nothing to do for one that is gone; looked at now and then all the same
+    if (t.ready && t.gone && !work && !all) return
+    const r = await helper({ do: 'task-step', work, ...(hurry ? { hurry } : {}), ...(cut ? { cut } : {}) }, id)
+    if (!r.ok) console.error(`creature ${id} could not come or go:`, r.error)
+  }))
+}
+setInterval(() => {
+  if (calling) return
+  calling = true
+  callForTasks().catch((err) => console.error('tasks:', (err as Error).message)).finally(() => { calling = false })
+}, 3_000)
 let looking = false
 setInterval(() => {
   if (looking) return
