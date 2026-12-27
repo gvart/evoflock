@@ -4,8 +4,8 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { COLOURS } from './colours.ts'
 import { bodyFrom, type Body } from './evolve.ts'
-import { canonical, MAX_GENOME } from './genes.ts'
-import { houseProof } from './genome-sign.ts'
+import { canonical, MAX_GENOME, type Genome } from './genes.ts'
+import { houseProof, ownKey, signGenome } from './genome-sign.ts'
 import { readSealed, writeSealed, type Place } from './seal.ts'
 
 /** evoflock.com, where people share agents: signing in with an account there, bringing an agent from there, and sharing one.
@@ -281,6 +281,13 @@ export class Evoflock {
     if (agent !== null && !NAME.test(agent)) throw new NotDone('There is no such agent of yours.', 404)
     if (!this.kept) throw new NotDone('Sign in first.', 409)
     await this.introduce()
+    // the next version of an agent there names the file of the one before it, so that nothing can be put in between. Only
+    // what this house signed can say so: it is signed again with that line in it
+    const signed = isObj(genome) && isObj(genome.signed) ? genome.signed.key : null
+    if (agent !== null && signed && signed === ownKey(this.o.dir)) {
+      const { sha256 } = await this.look({ maker: this.kept.username, agent, version: null })
+      genome = signGenome(this.o.dir, { ...(genome as object), prev: sha256 } as unknown as Genome)
+    }
     const v = await this.own(`/api/uploads${agent === null ? '' : `?agent=${agent}`}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said ? { genome, story: said.story, notes: said.notes } : genome) })
     const id = typeof v.review === 'string' && v.review.startsWith(`${this.base}/new/`) ? v.review.slice(`${this.base}/new/`.length) : ''
     if (!/^[\w-]{1,60}$/.test(id)) throw new NotDone(`${this.host} sent an answer that cannot be read.`, 502)

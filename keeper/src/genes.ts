@@ -54,6 +54,7 @@ export type Genome = {
   /** whom it is by, as they call themselves */ by?: string
   /** what others may do with it: the short name of a licence as SPDX has it, in small letters */ licence?: string
   /** which of the files of this creature it is, counted by its maker */ edition?: number
+  /** the checksum (SHA-256) of the file of the version before it on the site where agents are shared: so versions form a chain, and none can be put in between or in front */ prev?: string
   /** what it worked with where it is from */ needs?: Needs
   /** the key of the house it is from, and its signature: genome-sign.ts */ signed?: { key: string; sig: string }
 }
@@ -291,12 +292,13 @@ export function parseGenome(v: unknown): Genome {
   }
   let said: Said
   try { said = parseSaid(v) } catch (err) { throw no((err as Error).message) }
+  if (v.prev !== undefined && !(typeof v.prev === 'string' && /^[0-9a-f]{64}$/.test(v.prev))) throw no('the version it follows')
   const needs = v.needs === undefined ? undefined : parseNeeds(v.needs)
   if (needs === null) throw no('what it needs')
   const s = v.signed
   if (s !== undefined && !(isObj(s) && typeof s.key === 'string' && /^[\w-]{43}$/.test(s.key) && typeof s.sig === 'string' && /^[\w-]{86}$/.test(s.sig))) throw no('its signature')
   const num = (x: unknown, lo: number, hi: number) => (Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi ? x as number : null)
-  return { format: FORMAT, v: 1, name, made: num(v.made, 0, 8.64e15) ?? 0, day: num(v.day, 1, 1e6), generation: num(v.generation, 1, 1e6) ?? 1, genes, ...(tests?.length ? { tests } : {}), ...(benchmarks?.length ? { benchmarks } : {}), ...said, ...(needs ? { needs } : {}), ...(isObj(s) ? { signed: { key: s.key as string, sig: s.sig as string } } : {}) }
+  return { format: FORMAT, v: 1, name, made: num(v.made, 0, 8.64e15) ?? 0, day: num(v.day, 1, 1e6), generation: num(v.generation, 1, 1e6) ?? 1, genes, ...(tests?.length ? { tests } : {}), ...(benchmarks?.length ? { benchmarks } : {}), ...said, ...(v.prev !== undefined ? { prev: v.prev as string } : {}), ...(needs ? { needs } : {}), ...(isObj(s) ? { signed: { key: s.key as string, sig: s.sig as string } } : {}) }
 }
 
 export function cardOf(g: Genome): Card {
