@@ -224,9 +224,11 @@ test('what is made in an app is kept: it is there again after Stop, and what its
   w.close()
 })
 
-test('Story and Home lead to an agent’s own whiteboard, where the canvas was', async ({ page }) => {
+test('Home leads to an agent’s own whiteboard, where the canvas was, and Story does not repeat it', async ({ page }) => {
   const wrong = await enter(house, page, '#/c/1/story')
-  await page.getByRole('link', { name: 'Whiteboard', exact: true }).click()
+  await expect(page.getByRole('navigation', { name: 'Story', exact: true }).getByRole('link')).toHaveText(['Projects', 'Days', 'Said vs did'])
+  await open(page, '#/c/1')
+  await page.getByRole('link', { name: 'Open its whiteboard' }).click()
   await expect(page.getByRole('heading', { name: 'Alba’s own', level: 1 })).toBeVisible()
   await expect(page).toHaveURL(/#\/whiteboards\/\d+$/)
   expect(wrong).toEqual([])

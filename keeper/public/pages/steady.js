@@ -7,9 +7,9 @@ import { ask, did, icon, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
 
-const TO = { versions: 'Versions', limits: 'Its day', controls: 'Costs and safety', models: 'Models' }
+const TO = { versions: 'Versions', limits: 'Its day', controls: 'Costs and safety', models: 'Its model' }
 /** Where each thing is changed. What a creature may reach is on the page of the whole house. */
-const where = (cx, p) => (p.page === 'controls' ? cx.href('safety') : cx.href(p.page, p.page === 'models' ? {} : { c: cx.id }))
+const where = (cx, p) => (p.page === 'controls' ? cx.href('safety') : cx.href(p.page === 'models' ? 'model' : p.page, { c: cx.id }))
 
 /** Keeps its whole mind as it is now, and wakes it only for work: the two steps that make every job begin the same. */
 async function keep(cx) {

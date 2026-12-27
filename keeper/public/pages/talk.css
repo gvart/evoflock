@@ -31,7 +31,7 @@
 .tk8 .tl, .tk8 .tno { max-width: calc(var(--b) + 760px); padding-left: var(--b) }
 .fr8 { display: block; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--t1); font: inherit; text-align: left; cursor: pointer }
 .tl > .far { padding: 3px 0 } .far .el { display: block; font-size: 16px; line-height: 26px; color: var(--t2-hi) } .far .el > b:first-child { margin-right: 10px; font-weight: 600 } .tl > .tnr { padding: 7px 0 } .tnr .sf { font-size: 20px; line-height: 1.38; color: var(--t2-hi) } .fr8:hover .sf { color: var(--t1) }
-.tl > .on { padding: 14px 0 6px } .fc8:focus { outline: none } .fc8 > .sm b { font-size: 15px; font-weight: 650; color: var(--t1) } .fc8 > .sm .new, .fr8 .new { margin: 0; font-size: 14px; font-weight: 650; color: var(--acc) } .tkp { display: inline-grid; margin-left: 6px; vertical-align: -3px; color: var(--warn) }
+.tl > .on { padding: 14px 0 6px } .fc8:focus { outline: none } .fc8 .tbu > .sm b { font-size: 15px; font-weight: 650; color: var(--t1) } .fc8 .tbu > .sm .new, .fr8 .new { margin: 0; font-size: 14px; font-weight: 650; color: var(--acc) } .tkp { display: inline-grid; margin-left: 6px; vertical-align: -3px; color: var(--warn) }
 .tbg { margin-top: 4px; font-size: 30px; line-height: 1.32; letter-spacing: -.01em; white-space: pre-wrap; overflow-wrap: anywhere } .tbg.m { font-size: 24px } .tbg.s { font-size: 19px; line-height: 1.45; letter-spacing: 0 } .tbg i { font-style: normal; color: var(--t2-hi) } .tbg a { text-decoration: underline; text-underline-offset: 3px }
 .tev { padding: 10px 0; font-size: 14px; color: var(--t2-hi) } .tno { display: grid; gap: 14px; padding-top: 40px } .tno .btn { justify-self: start }
 .tfa { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 8px 0 0 -8px } .tfa button { display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 12px 0 8px; border: 0; border-radius: 22px; background: none; color: var(--t1); font: 600 15px system-ui, sans-serif; cursor: pointer } .tfa button:hover, .tfa button[aria-pressed=true] { background: var(--quiet) } .tfa button[aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--acc) }
@@ -101,3 +101,10 @@
 .tmm .mi > span > .sm { display: block } .tmm .mi:disabled { opacity: 1; color: var(--t2); cursor: default } .tkph .tl > .tdi { display: block; padding-left: 56px }
 .cmp textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 @media (max-height: 560px) { .m .tph { position: static } }
+
+/* who said it: yours stand to the right on blue, theirs to the left on the dark of the night */
+.tbu { width: fit-content; max-width: 88%; border-radius: 22px 22px 22px 7px; background: var(--quiet) }
+.tl > .mine .tbu { margin-left: auto; border-radius: 22px 22px 7px 22px; background: var(--acc-bg) }
+.fr8.tbu { padding: 9px 18px } .fr8.tbu:hover { background: var(--raised) } .tl > .mine .fr8.tbu:hover { background: var(--scan-on) }
+.fc8 .tbu { padding: 14px 20px 16px } .tk8 .tbg.l { font-size: 27px } .tl > .mine .tfa, .tl > .mine .tac { justify-content: flex-end; margin-left: 0; margin-right: -10px } .tl > .mine .tac > .flo { left: auto; right: 0 }
+.tkph .tbu { max-width: 94%; background: var(--raised) } [data-theme=light] .tbu { background: var(--surface) } [data-theme=light] .tl > .mine .tbu { background: var(--scan-on) } .tkph .fr8.tbu { padding: 8px 14px } .tkph .fc8 .tbu { padding: 12px 16px 14px }

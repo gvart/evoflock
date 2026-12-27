@@ -106,7 +106,7 @@ test('the welcome offers the plan, and the first one can think with it', async (
   const ai = await openAI(), house = await firstStart(ai)
   try {
     await yes(page, ai)
-    await enter(page, house.base, '#/start/5', DEMO_PASSWORD)
+    await enter(page, house.base, '#/start/4', DEMO_PASSWORD)
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/welcome.png` })
     await press(page, /^ChatGPT/)
     await press(page, 'Continue with ChatGPT')

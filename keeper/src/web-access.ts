@@ -1,14 +1,16 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { CLAUDE } from './models.ts'
+import { FAMILIES } from './roles.ts'
 import { ACTIONS, decide, type Decision, type Service } from './access-rules.ts'
 import type { AccessCommand } from './access.ts'
 import type { ConnectionCommand } from './connections.ts'
-import type { Result } from './helper.ts'
+import type { ModelCommand, Result } from './helper.ts'
 import type { House } from './web-roles.ts'
 
 /** The addresses of the Access page: who may reach what. The helper keeps the policies and decides; here the boards, rooms,
  *  connections and agents get their names, and what the rules come to for one agent is laid out. */
 type Needs = {
-  ask(c: AccessCommand | ConnectionCommand): Promise<Result>
+  ask(c: AccessCommand | ConnectionCommand | ModelCommand): Promise<Result>
   json(res: ServerResponse, status: number, v: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
   log(payload: Record<string, unknown>): void
@@ -29,6 +31,12 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
     return (r.connect?.connections ?? []).map((c) => ({ id: c.id, name: c.name, who: c.who }))
   }
 
+  /** The models an agent can choose among, with Claude's own ones one by one. */
+  async function models(): Promise<{ id: string; name: string }[]> {
+    const r = await ask({ do: 'model-list' })
+    return (r.models ?? []).filter((m) => !m.broken).flatMap((m) => (m.id === CLAUDE ? FAMILIES : [{ id: m.id, name: m.name }]))
+  }
+
   /** What the rules come to for one agent, with every thing it is on, in or was given. */
   async function one(res: ServerResponse, id: number): Promise<void> {
     const r = await ask({ do: 'access-rules', creature: id })
@@ -45,6 +53,7 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
         { kind: 'board', rows: [...boards().filter((b) => b.on.includes(id)).map((b) => row('board', { thing: `board:${b.id}`, name: b.name }, ['read', 'post', 'invite', 'change'])), row('board', { thing: 'board:new', name: '' }, ['found', 'join'])] },
         { kind: 'room', rows: rooms().filter((x) => x.in.includes(id)).map((x) => row('chat', { thing: `room:${x.id}`, name: x.name }, ['write'])).concat(row('chat', { thing: 'room:any', name: '' }, ['read', 'files'])) },
         { kind: 'connection', rows: (await connections()).filter((c) => c.who.includes(id)).map((c) => row('connection', { thing: `connection:${c.id}`, name: c.name }, ACTIONS.connection)) },
+        { kind: 'model', rows: (await models()).map((m) => row('self', { thing: `model:${m.id}`, name: m.name }, ACTIONS.self)) },
         { kind: 'agent', rows: [...others.map((x) => row('agent', { thing: `agent:${x}`, name: house.people.name(x) ?? '' }, ACTIONS.agent.filter((t) => !['computer', 'board', 'born'].includes(t)), names[x])), row('agent', { thing: 'agent:*', name: '' }, ['computer', 'board', 'born'], ['agent:*'])] },
       ],
     })
@@ -70,7 +79,7 @@ export function accessPages({ ask, json, readBody, log, house }: Needs) {
       const g = r.access.grid
       json(res, 200, {
         rows: g.rows.map((x) => ('creature' in x.to ? { ...x, creature: named(x.to.creature) } : x)), groups: g.groups.map((x) => ({ id: x.id, name: x.name, members: x.members.map(named) })), policies: g.policies, levels: g.levels, wb: g.wb,
-        things: { boards: boards().map(({ id, name }) => ({ id: String(id), name })), talk: rooms().map(({ id, name }) => ({ id: String(id), name })), whiteboards: (house.whiteboards?.() ?? []).map(({ id, name, on, maker, own }) => ({ id: String(id), name, on, maker: maker ?? null, own: own === true })), connections: (await connections()).map(({ id, name }) => ({ id, name })) },
+        things: { boards: boards().map(({ id, name }) => ({ id: String(id), name })), talk: rooms().map(({ id, name }) => ({ id: String(id), name })), whiteboards: (house.whiteboards?.() ?? []).map(({ id, name, on, maker, own }) => ({ id: String(id), name, on, maker: maker ?? null, own: own === true })), connections: (await connections()).map(({ id, name }) => ({ id, name })), model: await models() },
       })
       return true
     }

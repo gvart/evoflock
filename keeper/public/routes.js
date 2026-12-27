@@ -9,7 +9,7 @@ const page = (name, title, menu, at, more = {}) => ({ name, title, menu, at, css
 const SETTINGS = { frame: 'settings' }, ITS_SETTINGS = { frame: 'own' }, STORY = { frame: 'story' }, VERSIONS = { frame: 'versions' }, LAB = { frame: 'lab' }
 /** `menu`: the entry that is marked while it is open. `at`: how far along it is; a page further on comes in from the right. */
 const own = [
-  page('home', '', 'home', 0), page('life', 'Its life', 'home', 10), page('day', 'Its day', 'home', 20), page('limits', 'Its settings', 'own', 345, ITS_SETTINGS), page('controls', 'What it may do', 'own', 346, ITS_SETTINGS), page('steady', 'How steady it is', 'own', 347, ITS_SETTINGS),
+  page('home', '', 'home', 0), page('life', 'Its life', 'home', 10), page('day', 'Its day', 'home', 20), page('model', 'Its model', 'own', 344, ITS_SETTINGS), page('limits', 'Its settings', 'own', 345, ITS_SETTINGS), page('controls', 'What it may do', 'own', 346, ITS_SETTINGS), page('steady', 'How steady it is', 'own', 347, ITS_SETTINGS),
   page('story', 'Story', 'story', 100, STORY), page('wake', 'One wake', 'story', 110, STORY), page('files', 'Its files', 'story', 120), page('canvas', 'Its canvas', 'story', 130), page('said', 'Said vs did', 'story', 140, STORY),
   page('mind', 'Mind', 'mind', 200), page('beliefs', 'What it believes', 'mind', 210), page('memories', 'Memories', 'mind', 220),
   page('versions', 'Versions', 'versions', 300, VERSIONS), page('compare', 'Two versions', 'versions', 310, VERSIONS), page('genome', 'Its genome', 'versions', 320, VERSIONS), page('body', 'Its body', 'versions', 330, VERSIONS), page('checkup', 'Check-up', 'versions', 340, VERSIONS), page('practice', 'Practice', 'practice', 342),

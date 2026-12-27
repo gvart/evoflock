@@ -19,6 +19,8 @@ export type Role = {
   role: { name: string; job: string };
   may: Record<string, Mode>;
   most: { percent: number; dollars: number };
+  /** it has no role: it may only choose its own model */
+  just?: boolean;
   stopped: boolean;
   over: { id: number; name: string }[];
   answers: Answer[];
@@ -34,6 +36,8 @@ export type RoleClient = {
 };
 /** "1" while it has one, as far as it knows: only then does it have the tools */
 export const ROLE_KEY = "role";
+/** "1" while it may choose the model it thinks with itself, which needs no role. */
+export const OWN_MODEL_KEY = "ownModel";
 
 const isRole = (v: any): v is Role => typeof v?.role?.name === "string" && typeof v.role.job === "string" && !!v.may && !!v.most && Array.isArray(v.over) && Array.isArray(v.answers);
 
@@ -101,6 +105,7 @@ const WORDS: Record<string, string> = {
   end: "end the life of one, which cannot be undone",
 };
 const ASKED: Record<string, (who: string, a: Answer) => string> = {
+  own: (_, a) => `the model ${quoted(a.what ?? "")} for yourself`,
   energy: (w, a) => `${a.percent}% more energy for ${w}`,
   limits: (w, a) => `${Math.abs(a.percent ?? 0)}% ${(a.percent ?? 0) > 0 ? "more" : "less"} each day for ${w}`,
   room: (w, a) => `${a.percent}% more room for the files of ${w}`,
@@ -121,7 +126,7 @@ const ASKED: Record<string, (who: string, a: Answer) => string> = {
 const did = (a: Answer) => ASKED[a.do]?.(quoted(a.creature ?? ""), a) ?? `${a.do} ${quoted(a.creature ?? "")}`;
 const became = (a: Answer) =>
   a.state === "done" ? ((READ as readonly string[]).includes(a.do) ? "they said yes, and for a day you can read it with team_read" : "they said yes, and it is done")
-    : a.state === "undone" ? "it was done, and your person has undone it"
+    : a.state === "undone" ? a.say ? `it was done, but ${a.say}` : "it was done, and your person has undone it"
       : a.state === "no" ? `they said no${a.say ? `: ${quoted(a.say)}` : ""}`
         : a.state === "waiting" ? "it still waits for their yes"
           : a.state === "running" ? "it is being done"
@@ -130,6 +135,12 @@ const became = (a: Answer) =>
 /** What a wake is told of its role. `since`: answers from before that were told already. */
 export function roleLines(r: Role | null | undefined, since: number): string | undefined {
   if (!r) return undefined;
+  const own = r.may.own && !r.stopped
+    ? `You may choose the model you think with yourself, among those your person connected${r.may.own === "asks" ? ", after a yes from them each time" : ""}. my_model shows them and changes yours. You need not: it is there for when you want to know how another one suits you or what you work on.`
+    : undefined;
+  const news = r.answers.filter((a) => a.answered !== null && a.answered > since).slice(0, MAX_ANSWERS);
+  const told = news.length ? `What became of what you ${r.just ? "chose" : "asked your person for"}:\n${news.map((a) => `- ${did(a)}: ${became(a)}`).join("\n")}` : undefined;
+  if (r.just) return [own, told].filter(Boolean).join("\n") || undefined;
   const list = (mode: Mode) => Object.entries(r.may).filter(([k, m]) => m === mode && WORDS[k]).map(([k]) => WORDS[k]);
   const alone = list("alone");
   const asks = list("asks");
@@ -142,13 +153,12 @@ export function roleLines(r: Role | null | undefined, since: number): string | u
     if (asks.length) out.push(`For this your person has to say yes first, each time: ${asks.join(", ")}.`);
     out.push("Use team_how to see how they are and team_do to do something, team_read to read of one what your role allows, and team_choices to see what there is to choose from. Each of them has a life of its own and decides what it does: help, and change as little as you can. Your person reads everything you do, with the reason you give. The rest of your time is yours.");
   }
-  const news = r.answers.filter((a) => a.answered !== null && a.answered > since).slice(0, MAX_ANSWERS);
-  if (news.length) out.push(`What became of what you asked your person for:\n${news.map((a) => `- ${did(a)}: ${became(a)}`).join("\n")}`);
+  if (own) out.push(own);
+  if (told) out.push(told);
   return out.join("\n");
 }
 
-export function roleTools(server: McpServer, roles: RoleClient): void {
-  const reg = (name: string, description: string, shape: z.ZodRawShape, fn: (a: any) => Promise<string>) =>
+const registrar = (server: McpServer) => (name: string, description: string, shape: z.ZodRawShape, fn: (a: any) => Promise<string>) =>
     server.registerTool(name, { description, inputSchema: shape }, async (a: any): Promise<CallToolResult> => {
       try {
         return { content: [{ type: "text", text: await fn(a) }] };
@@ -156,6 +166,23 @@ export function roleTools(server: McpServer, roles: RoleClient): void {
         return { isError: true, content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }] };
       }
     });
+
+/** For one that may choose the model it thinks with itself. */
+export function ownModelTool(server: McpServer, roles: RoleClient): void {
+  registrar(server)("my_model", "See which models you may think with, or change to another one. Without to, it shows them: now is the one you have, and asks means that your person has to say yes first. With to and why, you think with that one from your next wake on, and all your memories stay. If a wake with it fails, you get the one before back and are told so. You can change a few times a day.",
+    {
+      to: z.string().min(1).optional().describe("the model to think with, by its name or id"),
+      why: z.string().min(1).optional().describe("why, in a few words; your person reads it. Needed with to"),
+    },
+    async (a) => {
+      if (a.to === undefined) return JSON.stringify(((await roles.choices()) as { own?: unknown }).own ?? []);
+      const r = await roles.act({ do: "own", what: a.to, ...(a.why === undefined ? {} : { why: a.why }) });
+      return r.state === "waiting" ? WAITS : `From your next wake on you think with ${String(r.what)}. Until then nothing changes.`;
+    });
+}
+
+export function roleTools(server: McpServer, roles: RoleClient): void {
+  const reg = registrar(server);
   reg("team_how", "See how those you look after are: awake, asleep or paused, since when, when they wake next, how their last wake ended, and what today cost.", {}, async () => JSON.stringify(await roles.how()));
   reg("team_do", "Do something for one of those you look after, as your role allows: remind it of something (give words), wake it early, pause it, let it go on after a pause of yours, send it to rest, give it more energy until midnight (give percent), restart its program when it is stuck, or save a version of it. Also, where your role has it: stop it at once with no time to finish, change its limits for good (percent, below 0 for less), give it more room for the files it sends (percent), let it think with another model, give it a connection, put it in a room, or take it back to a version (what: see team_choices). Without a creature: close a board (what), restart this computer, or wake someone new (words: the first thing it is told; days: how long it lives; what: its model). Where your role has it, also: make a child of two (creature and what: the two parents; words and days as for someone new), make a copy of one with its whole mind, or end the life of one, which cannot be undone. Where your person has to say yes first, it waits for them and you are told later.",
     {

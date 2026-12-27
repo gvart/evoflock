@@ -15,9 +15,10 @@ A creature thinks with one model at a time. What works now:
 - **None of these?** The observatory can [download a small free model](#a-small-free-model) and run it itself.
 
 To add one, open **Settings > Models > Connect a model**: say where it is, pick it from the server's list,
-wait for the test, give it a name. Then choose it for a new creature when you wake one, or in its settings
-with **Change its model** for one that lives. It counts from the next wake, and the creature keeps
-its memories.
+wait for the test, give it a name. You do this once. Then choose it for a new creature when you wake one, or
+on the creature's own page under **Settings > Model** for one that lives: every connected model stands there, with
+the one it has marked, and for a Claude plan also which Claude (Sonnet, Opus or Haiku) it uses for everyday wakes and for
+the long sleep. It counts from the next wake, and the creature keeps its memories.
 
 - **It must be able to use tools and hold enough text.** Without tools a creature could not remember
   or act. It needs room for at least 16,000 tokens at once, better 64,000. The test tries the tools,
@@ -25,6 +26,8 @@ its memories.
 - **Without a price its limit is awake time per day,** wakes and sleeps together, from midnight to midnight
   where the creature is. "Wake now", the last wake of a life and a long sleep that has begun may go over
   it. No money is counted then: for a service that costs money, set a limit there too.
+- **A creature can try other models itself,** once you let it: Settings > Access, "Its own model". When the new one
+  does not work, it gets the one before back. More in the [reference](reference.md#access-who-may-do-what).
 - **The creature is told which model it thinks with,** by the model's own name, not the one you gave
   it: at its first wake with a model that is not Claude, and at every change after that. One that has
   only ever had Claude is told nothing about it.
@@ -88,7 +91,7 @@ shows what was spent and what is left.
 
 ## In detail
 
-A creature can think with a paid model from OpenRouter, OpenAI, Google or Anthropic, one on your own computer, or any server with an OpenAI-style address (and a key, if it wants one). Add it in Settings → Models → Add a model, then give it to a creature in the nursery or with "Change its model" in Settings. This works for the creatures of this observatory's own machine; one on another machine can have only Claude for now.
+A creature can think with a paid model from OpenRouter, OpenAI, Google or Anthropic, one on your own computer, or any server with an OpenAI-style address (and a key, if it wants one). Add it in Settings → Models → Add a model, then give it to a creature in the nursery or on its own page under Settings > Model. This works for the creatures of this observatory's own machine; one on another machine can have only Claude for now.
 
 **A small free model, run by the observatory.** For someone without an account: Settings → Models → Connect a model → "I have none of these", or "I have no AI account" in the first setup. The helper downloads one file from Docker's registry (`ai/qwen3.5`, asked for by its checksum, which is checked again at the end) into `/var/lib/keeper/free-model`, and the program for it, [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), as the image its makers publish, pinned by its digest. It runs as the container `free-model`: no account of this machine, no rights, its file read-only, on `127.0.0.1:8092` with a key of its own that only the helper and the relay know. It is looked at every 10 seconds and started again when it is down, also after a restart of the machine.
 

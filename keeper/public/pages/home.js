@@ -7,6 +7,7 @@ import { ago, clock, date, DAY, long, morning, when } from '../lib/time.js'
 import { dialog, did, icon, isPhone, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { answerButtons, rowsOf } from './home-needs.js'
+import { thinksWith } from './model.js'
 import { isTeam, loadTeam, needsList, teamPart } from './home-team.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
@@ -68,7 +69,7 @@ async function pauseIt(cx, me) {
 }
 
 function alive(cx, me, s, rows) {
-  const n = house.now, name = nameOf(me), d = cx.data ?? {}, note = n?.voice?.text ?? n?.wake?.note, all = cx.state.all
+  const n = house.now, name = nameOf(me), d = cx.data ?? {}, note = n?.voice?.text ?? n?.wake?.note, all = cx.state.all, model = thinksWith(d.mind, d.settings?.settings)
   const life = n?.creature ? `Day ${n.creature.day}${n.creature.lifespanDays ? ` of ${n.creature.lifespanDays}` : ', no set end'}` : ''
   const done = (d.today?.wakes ?? []).flatMap(deeds).slice(0, isPhone() ? 5 : 7)
   const goal = n?.goals?.find((g) => g.status === 'active') ?? n?.goals?.[0], next = goal?.steps?.find((x) => x.status !== 'done')
@@ -76,7 +77,7 @@ function alive(cx, me, s, rows) {
   const team = isTeam(), mine = rows.filter((r) => r.items.length)
   const paused = s.is === 'paused', heading = HEAD[s.is] ?? (me.longSleep ? 'is in its long sleep' : 'is resting')
   return html`<div class=${`hcols${team ? ' hteam' : ''}`}>
-<section><h1>${name} ${heading}</h1><p class="hsub">${saying(me, s, n)}<br>${n?.mood ? html`Feeling <em class="sf" style=${`color:${TINT(n.mood.valence)}`}>${n.mood.label}</em>${life ? ' · ' : ''}` : ''}${life ? html`<a href=${cx.href('life')}>${life}</a>` : ''}</p>
+<section><h1>${name} ${heading}</h1><p class="hsub">${saying(me, s, n)}<br>${n?.mood ? html`Feeling <em class="sf" style=${`color:${TINT(n.mood.valence)}`}>${n.mood.label}</em>${life ? ' · ' : ''}` : ''}${life ? html`<a href=${cx.href('life')}>${life}</a>` : ''}${model ? html`<br>Thinks with <a href=${cx.href('model')} aria-label=${`Thinks with ${model}, change it`}>${model}</a>` : ''}</p>
 ${note ? html`<p id="nt" class=${`sf hnote${all ? '' : ' cl'}`}>“${note}”</p>${note.length > 180 ? html`<button type="button" class="tx" aria-expanded=${String(!!all)} aria-controls="nt" onclick=${() => cx.set({ all: !all })}>${all ? 'Show less' : 'Read all'}</button>` : ''}` : ''}
 <div class="tg hbtn">${paused ? html`<button type="button" class="btn pri" onclick=${() => act(cx, me, { do: 'resume' }, `${name} is off pause.`)}>End the pause</button>` : html`<a class="btn pri" href=${cx.href('jobs', { sub: ['new', me.id] })}>Give ${name} a job</a>`}<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: me.id })}>Write to ${name}</button></div>
 ${paused ? '' : html`<div class="tg">${s.is === 'awake' ? '' : html`<button type="button" class="tx" onclick=${() => act(cx, me, { do: 'wake-now' }, `${name} wakes up in a moment.`)}>Wake it now</button>`}<button type="button" class="tx" onclick=${() => pauseIt(cx, me)}>Pause it for a while</button></div>`}</section>
@@ -88,7 +89,7 @@ ${!team && mine.length ? html`<h2 class="lab">Needs you</h2>${needsList(cx, mine
 }
 function ended(cx, me) {
   const l = cx.data?.lives?.lives?.find((x) => x.lifeId === me.lifeId) ?? cx.data?.lives?.lives?.[0], name = nameOf(me), days = l?.diedAt ? Math.max(1, Math.round((l.diedAt - l.bornAt) / 86_400_000)) : null
-  return html`<div class="hcols"><section><h1>${name}${days ? ` lived for ${days === 1 ? 'a day' : `${days} days`}` : '’s life is over'}</h1>${l?.diedAt ? html`<p class="hsub">It ended on ${date(l.diedAt)} at ${clock(l.diedAt)}.</p>` : ''}${l?.lastWords ? html`<p class="sf hnote">“${l.lastWords}”</p><p class="sm">Its last words</p>` : ''}<div class="tg hbtn"><a class="btn pri" href=${cx.href('lives', { sub: [me.id, me.lifeId] })}>Look back at its life</a><a class="btn" href=${cx.href('birth')}>Wake a new one</a></div>${l?.diedAt ? html`<a class="tx" href=${of(me.id).url(`/lives/${l.lifeId}/download`)} download>Keep everything as a file</a>` : ''}</section>
+  return html`<div class="hcols"><section><h1>${name}${days ? ` lived for ${days === 1 ? 'a day' : `${days} days`}` : '’s life is over'}</h1>${l?.diedAt ? html`<p class="hsub">It ended on ${date(l.diedAt)} at ${clock(l.diedAt)}.</p>` : ''}${l?.lastWords ? html`<p class="sf hnote">“${l.lastWords}”</p><p class="sm">Its last words</p>` : ''}<div class="tg hbtn"><a class="btn pri" href=${cx.href('lives', { sub: [me.id, me.lifeId] })}>Look back at its life</a><a class="btn" href=${cx.href('birth')}>Wake a new one</a></div>${l?.diedAt ? html`<a class="tx" href=${of(me.id).url(`/lives/${l.lifeId}/download`)} download>Keep everything as a file</a>` : ''}<a class="tx" href=${cx.href('whiteboards', { sub: ['own', me.id] })}>Its whiteboard</a></section>
 <section><h2 class="lab">Its life in numbers</h2><dl class="hnum">${[['Awake, times a day', l?.wakesPerDay], ['Projects it began', l?.projectsStarted], ['Projects it finished', l?.projectsFinished], ['Beliefs it changed', l?.beliefsRevised]].filter(([, v]) => v != null).map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl></section></div>`
 }
 
@@ -96,8 +97,8 @@ export default {
   css: true, every: 15_000,
   async load(cx) {
     const c = of(cx.id), dead = cx.creature && !cx.creature.alive
-    const [today, settings, jobs, lives, grown, team] = await Promise.all([dead ? null : quiet(c.get('/today', cx.signal)), dead ? null : quiet(c.get('/settings', cx.signal)), quiet(get('/jobs', cx.signal)), dead ? quiet(c.get('/lives', cx.signal)) : null, dead ? null : quiet(c.get('/evolution', cx.signal)), isTeam() ? loadTeam(cx) : null])
-    return { today, settings, jobs, lives, grown, team }
+    const [today, settings, jobs, lives, grown, team, mind] = await Promise.all([dead ? null : quiet(c.get('/today', cx.signal)), dead ? null : quiet(c.get('/settings', cx.signal)), quiet(get('/jobs', cx.signal)), dead ? quiet(c.get('/lives', cx.signal)) : null, dead ? null : quiet(c.get('/evolution', cx.signal)), isTeam() ? loadTeam(cx) : null, dead ? null : quiet(c.get('/creature/model', cx.signal))])
+    return { today, settings, jobs, lives, grown, team, mind }
   },
   view(cx) {
     const me = cx.creature

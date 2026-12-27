@@ -2,7 +2,7 @@
 // roles behind it, and the real engine with its own tools and a fake model.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '../../engine/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
 import { InMemoryTransport } from '../../engine/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js'
@@ -36,7 +36,10 @@ async function world() {
   const { keeperData } = c.roots
   writeSetup(keeperData, { setupDone: true, passwordChanged: true, choices: {} })
   const one: helper.HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock: e.clock, owner: e.owner, life: { keeperData, livesDir: e.livesDir, ops: e.ops } }
-  const steward = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner })
+  const dir = join(keeperData, 'models')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'models.json'), JSON.stringify([{ id: 'm1', name: 'At home', provider: 'local', modelId: 'x', deepId: null, baseUrl: 'http://127.0.0.1:9/v1', keyEnd: null, contextWindow: null, test: null }]))
+  const steward = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, models: { dir, relayPort: 1, lists: async () => [] } })
   for (const runtime of ['bare', 'container', 'container']) {
     assert.equal((await steward.handle({ do: 'creature-new', runtime, lifespanDays: null, mode: 'with' })).ok, true)
     await helper.lastBirth
@@ -77,7 +80,7 @@ async function world() {
     const life = new Life({ brain, roles: rolesFrom(url, token), adapter: fakeAdapter(Array(20).fill(step)), config, clock, journal, body: { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} })
     const client = async () => {
       // as main.ts starts its tools: with the address only while it has a role
-      if (brain.state('role') === '1') Object.assign(process.env, { ROLE_URL: url, ROLE_TOKEN: token })
+      if (brain.state('role') === '1' || brain.state('ownModel') === '1') Object.assign(process.env, { ROLE_URL: url, ROLE_TOKEN: token })
       const server = selfTools(brain, config(), clock, brain.lastWakes(1)[0]!.id)
       delete process.env.ROLE_URL; delete process.env.ROLE_TOKEN
       const [a, b] = InMemoryTransport.createLinkedPair()
@@ -339,4 +342,37 @@ test('lives, by a level of the grid: a child of two is asked for, and a life is 
   const ended = await wren.use('team_do', { do: 'end', creature: 'Moss', why: 'its work is done' })
   assert.match(ended.text, /Done|Its life is over/)
   assert.equal((await w.steward.handle({ do: 'role-mine', by: 1 })).role!.mine!.over.includes(2), false, 'Moss lives no more')
+})
+
+test('its own model: once the person lets it, it sees what there is, changes, and gets the old one back when a wake fails', async () => {
+  const set = (v: unknown) => w.call('PUT', '/access/grid', { to: { creature: 3 }, col: 'model', set: v }), mind = async () => (await w.steward.handle({ do: 'creature-model-get', creature: 3 })).mind!.model!.id
+  appendFileSync(pathsOf(w.roots, 3).envFile, `CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-SENTINEL${'A'.repeat(24)}\n`)
+  assert.doesNotMatch(await fern.wake(), /my_model/)
+  assert.ok(!(await fern.tools()).includes('my_model'))
+  const { things } = await w.call('GET', '/access/grid')
+  assert.deepEqual(things.model, [{ id: 'opus', name: 'Claude Opus' }, { id: 'sonnet', name: 'Claude Sonnet' }, { id: 'haiku', name: 'Claude Haiku' }, { id: 'm1', name: 'At home' }])
+  assert.equal((await set({ all: 'yes', items: { opus: 'no' } })).status, 200)
+  const told = await fern.wake()
+  assert.match(told, /You may choose the model you think with yourself/)
+  assert.doesNotMatch(told, /You have a role|look after/)
+  assert.deepEqual((await fern.tools()).filter((x) => x.startsWith('team_') || x === 'my_model'), ['my_model'])
+  const seen = JSON.parse((await fern.use('my_model', {})).text) as { id: string; now?: true }[]
+  assert.ok(seen.some((m) => m.now) && seen.some((m) => m.id === 'm1') && !seen.some((m) => m.id === 'opus' && !m.now))
+  assert.match((await fern.use('my_model', { to: 'At home' })).text, /say why/)
+  assert.match((await fern.use('my_model', { to: 'At home', why: 'to see how it writes' })).text, /From your next wake on you think with At home/)
+  assert.equal(await mind(), 'm1')
+  // its next wake fails: the helper sees that in its brain
+  await fern.wake()
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite'), db = new DatabaseSync(join(w.dataOf(3), 'brain.db'))
+  db.prepare("UPDATE wakes SET status = 'error' WHERE id = (SELECT max(id) FROM wakes)").run()
+  db.close()
+  await w.steward.settleRoles()
+  assert.equal(await mind(), 'claude')
+  assert.match(await fern.wake(), /the model "At home" for yourself: it was done, but the new model did not work, so the one before is back/)
+  // the person sees both in the log, and takes the permission back
+  const log = (await w.call('GET', '/roles/log')).log.find((x: any) => x.tool === 'own')
+  assert.deepEqual([log.by.id, log.target.id, log.named, log.why, log.state], [3, 3, 'At home', 'to see how it writes', 'undone'])
+  assert.equal((await set(null)).status, 200)
+  assert.equal((await fern.use('my_model', { to: 'At home', why: 'x' })).error, true)
+  assert.doesNotMatch(await fern.wake(), /my_model/)
 })

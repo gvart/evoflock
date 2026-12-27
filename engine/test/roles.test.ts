@@ -22,6 +22,16 @@ test("what a wake is told of a role; nothing without one", () => {
   assert.doesNotMatch(roleLines(role({ answers }), 100)!, /What became/);
 });
 
+test("one that may only choose its own model is told that, and nothing of a role", () => {
+  const own = (over: Partial<Role> = {}) => role({ role: { name: "Its own model", job: "" }, just: true, may: { own: "alone" }, over: [], ...over });
+  assert.match(roleLines(own(), 0)!, /^You may choose the model you think with yourself, among those your person connected\. my_model/);
+  assert.match(roleLines(own({ may: { own: "asks" } }), 0)!, /after a yes from them each time/);
+  assert.equal(roleLines(own({ stopped: true }), 0), undefined);
+  assert.match(roleLines(role({ may: { how: "alone", own: "alone" } }), 0)!, /You look after "Moss"[^]*my_model/);
+  const answers = [{ id: 1, do: "own", creature: "Moss", what: "Two", state: "undone", say: "the new model did not work, so the one before is back", answered: 100 }];
+  assert.match(roleLines(own({ answers }), 50)!, /What became of what you chose:\n- the model "Two" for yourself: it was done, but the new model did not work/);
+});
+
 test("no role, and a host that cannot be asked, are two things", async (t) => {
   let status = 404;
   let body = "{}";

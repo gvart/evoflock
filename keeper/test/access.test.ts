@@ -31,7 +31,7 @@ function world(t: TestContext) {
     run: async (c, id) => { did.push(`${c.do} ${id}`); return { ok: true, mind: { model: { id: 'claude' }, limit: { kind: 'usage' } } } as never }, restart: async () => {}, rest: async () => {}, stop: async () => {}, versions: () => [], born: async () => { lives.set(9, { life: 1, alone: false }); return { creature: 9, life: 1 } }, secrets: () => [], note: () => {},
     breed: async (b) => { did.push(`breed ${b.a} ${b.b}`); lives.set(8, { life: 1, alone: false }); return { creature: 8, life: 1 } }, copy: async (of) => { did.push(`copy ${of}`); lives.set(7, { life: 1, alone: false }); return { creature: 7, life: 1 } },
     end: async (id) => { did.push(`end ${id}`); lives.set(id, null) }, made: (by, who) => a.noteMade(by, who),
-    policy: { holds: (by) => a.holds(by), tool: (by, tool, target) => a.tool(by, tool, target), reaches: (by, target) => a.reaches(by, target), madeBy: (by, target) => a.madeBy(by, target) },
+    policy: { holds: (by) => a.holds(by), tool: (by, tool, target) => a.tool(by, tool, target), reaches: (by, target) => a.reaches(by, target), madeBy: (by, target) => a.madeBy(by, target), own: (by, model) => a.own(by, model) }, ended: () => [],
   })
   t.after(() => roles.close())
   return { get a() { return a }, again: () => { a = makeAccess(file, host) }, file, now, lives, add, give, roles, did, told: () => told }
@@ -325,4 +325,20 @@ test('the grid: a level of one\'s own, over only the ones it made itself or over
   await w.a.handle({ do: 'access-level-remove', id })
   assert.equal(w.a.tool(1, 'end', 2), null)
   assert.equal((await w.a.handle({ do: 'access-grid' })).grid!.rows.find((r) => 'creature' in r.to && r.to.creature === 1)!.cells.agents.level, 'no')
+})
+
+test('its own model is for the person to choose until they say otherwise, and a yes about all agents does not change that', async (t) => {
+  const w = world(t)
+  const set = (to: object, col: string, v: unknown) => w.a.handle({ do: 'access-grid-set', to, col, set: v })
+  assert.equal((await w.a.handle({ do: 'access-grid' })).grid!.rows[0]!.cells.model.all, 'no')
+  await set({ creature: 1 }, 'agents', 'full')
+  assert.deepEqual([w.a.own(1), w.a.own(1, 'm1')], ['deny', 'deny'])
+  await set({ creature: 1 }, 'model', { all: 'yes', items: { m1: 'ask', opus: 'no' } })
+  assert.deepEqual([undefined, 'm1', 'opus', 'm2'].map((m) => w.a.own(1, m)), ['allow', 'ask', 'deny', 'allow'])
+  // only one model
+  await set({ group: 'g1' }, 'model', { all: 'no', items: { haiku: 'yes' } })
+  assert.deepEqual([w.a.own(2), w.a.own(2, 'haiku'), w.a.own(2, 'm1'), w.a.own(3, 'haiku')], ['allow', 'allow', 'deny', 'allow'])
+  // it is no role, and lets it do nothing for others
+  assert.equal(w.a.holds(2), null)
+  assert.equal(w.a.tool(2, 'model', 3), null)
 })

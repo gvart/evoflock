@@ -22,19 +22,27 @@ test('it is paused until a day, and goes on', async ({ page }) => {
   expect(wrong).toEqual([])
 })
 
-test('how it thinks and your part in it are kept', async ({ page }) => {
+test('when its long sleep starts and your part in it are kept', async ({ page }) => {
   await enter(house, page, '#/c/3/controls')
-  await page.getByRole('combobox', { name: /^Model for everyday wakes/ }).click()
-  await page.getByRole('option', { name: 'Sonnet' }).click()
-  await expect(page.getByRole('combobox', { name: 'Model for everyday wakes: Sonnet' })).toBeEnabled()
   await page.getByRole('combobox', { name: /^Long sleep starts/ }).click()
   await page.getByRole('option', { name: '01:00' }).click()
   await expect(page.getByRole('combobox', { name: 'Long sleep starts: 01:00' })).toBeEnabled()
-  expect((await api(page, '/c/3/settings')).settings).toMatchObject({ models: { routine: 'sonnet', deep: 'opus' }, nightStartHour: 1 })
+  expect((await api(page, '/c/3/settings')).settings).toMatchObject({ nightStartHour: 1 })
   await page.getByRole('radio', { name: 'You only watch' }).click()
   await expect(page.getByText('It lives on its own')).toBeVisible()
   await page.getByRole('radio', { name: 'You can talk to it' }).click()
   await expect(page.getByText('Your messages wake it early')).toBeVisible()
+})
+
+test('which of its plan’s models it uses is chosen on its page Model, and said on its first page', async ({ page }) => {
+  await page.route(/\/api\/c\/3\/creature\/model$/, (r) => r.fulfill({ json: { model: { id: 'claude', name: 'Claude' }, limit: { kind: 'usage' }, waiting: false, before: null } }))
+  const wrong = await enter(house, page, '#/c/3')
+  await page.getByRole('link', { name: /^Thinks with Claude, .*, change it$/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'What Pip thinks with' })).toBeVisible()
+  const every = page.getByRole('radiogroup', { name: 'Everyday wakes' })
+  for (const name of ['Haiku', 'Sonnet']) { await every.getByRole('radio', { name }).click(); await expect(every.getByRole('radio', { name })).toHaveAttribute('aria-checked', 'true'); await expect(every.getByRole('radio', { name })).toBeEnabled() }
+  expect((await api(page, '/c/3/settings')).settings.models).toMatchObject({ routine: 'sonnet', deep: 'opus' })
+  expect(wrong).toEqual([])
 })
 
 test('it fits every window, and can be read', async ({ page }) => {

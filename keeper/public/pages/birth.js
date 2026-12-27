@@ -8,17 +8,11 @@ import { byId, choose, house, nameOf, refresh, stateOf } from '../lib/house.js'
 import { sky } from '../lib/parts.js'
 import { icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { answers, box, firstWords, hours, tape } from './birth-parts.js'
+import { answers, box, firstWords, hours, JOBS, tape } from './birth-parts.js'
 import { signedFor } from './connections-forms.js'
 import { read } from './genome-card.js'
 import { drawn, fromFile, keyOf, mayBoxes, nameOfIt, officials, story, take, whoCards, withMine } from './official-parts.js'
 
-const JOBS = [
-  { id: 'mail', name: 'Answer my mail', line: 'It writes answers. You say yes before one is sent.', task: 'Answer my mail: write the answers, and ask me before one is sent' },
-  { id: 'watch', name: 'Watch orders and numbers', line: 'It tells you when something looks wrong.', task: 'Watch my orders and numbers, and tell me when something looks wrong' },
-  { id: 'write', name: 'Write posts and texts', line: 'Drafts in your voice, for you to read first.', task: 'Write posts and texts in my voice, as drafts for me to read first' },
-  { id: 'none', name: 'Nothing special', line: 'It finds out by itself what it likes.', task: '' },
-]
 const Q = {
   who: ['Who should wake up?', 'Take one that knows its job already, or begin with someone new.'],
   job: ['What should it do?', 'This is its first job. It is still someone with a will of its own.'],
