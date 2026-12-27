@@ -112,7 +112,7 @@ async function world() {
       } }
   }
   const eventsOf = (id: number) => { const { DatabaseSync } = process.getBuiltinModule('node:sqlite'); const db = new DatabaseSync(id === 1 ? join(keeperData, 'events.db') : join(pathsOf(c.roots, id).keeper, 'events.db'), { readOnly: true }); try { return (db.prepare("SELECT payload FROM events WHERE type = 'owner-command'").all() as { payload: string }[]).map((r) => JSON.parse(r.payload)) } finally { db.close() } }
-  return { call, creature, dataOf, url, steward, eventsOf, chat, board, roots: c.roots, state: c.state, close: async () => { await web.close(); await s.close() } }
+  return { call, creature, dataOf, url, steward, eventsOf, chat, board, roots: c.roots, models: dir, state: c.state, close: async () => { await web.close(); await s.close() } }
 }
 
 let w: Awaited<ReturnType<typeof world>>, wren: ReturnType<typeof w.creature>, moss: ReturnType<typeof w.creature>, fern: ReturnType<typeof w.creature>, role: string
@@ -149,6 +149,9 @@ test('the person gives a role; from its next wake on it knows of it, and of thos
 
 test('its tools: how they are, a reminder in the chat, and nothing with one that is not its own', async () => {
   const how = JSON.parse((await wren.use('team_how', {})).text).creatures
+  moss.brain.setState('holds', JSON.stringify({ why: 'signin', until: null }))
+  assert.match(JSON.parse((await wren.use('team_how', {})).text).creatures.find((x: any) => x.name === 'Moss').cantThink, /not signed in to its model/)
+  moss.brain.setState('holds', '')
   assert.deepEqual(how.map((c: any) => [c.id, c.name, c.state, c.lastWakeEnded]), [[2, 'Moss', 'asleep', 'rested']])
   assert.deepEqual(await wren.use('team_do', { do: 'remind', creature: 'moss', why: 'it forgot', words: 'You wanted to water the plants.' }), { error: false, text: 'Done.' })
   const room = w.chat.rooms().find((r) => r.kind === 'room')!
@@ -329,6 +332,13 @@ test('lives, by a level of the grid: a child of two is asked for, and a life is 
   assert.equal((await w.call('PUT', '/access/grid', { to: { creature: 1 }, col: 'agents', set: { level: lvl.id } })).status, 200)
   assert.match(await wren.wake(), /make a child of two/)
   assert.match((await wren.use('team_do', { do: 'end', creature: 'Fern', why: 'x' })).text, /does not let you/)
+  // nobody is signed in to Claude, so a child would never think: it is not born, and whoever asked hears why
+  const before = (await w.call('GET', '/roles')).creatures.length
+  const refused = await wren.use('team_do', { do: 'breed', creature: 'Fern', what: 'Moss', words: 'Welcome', days: 30, why: 'they fit' })
+  assert.ok(refused.error)
+  assert.match(refused.text, /nobody was woken.*signed in to Claude/)
+  assert.equal((await w.call('GET', '/roles')).creatures.length, before)
+  writeFileSync(join(w.models, 'claude.env'), `CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-SENTINEL${'A'.repeat(24)}\n`)
   const child = await wren.use('team_do', { do: 'breed', creature: 'Fern', what: 'Moss', words: 'Welcome', days: 30, why: 'they fit' })
   assert.equal(child.text, 'Done.')
   await helper.lastBirth

@@ -1279,6 +1279,8 @@ A role lets one creature look after others. It is told of its role when it wakes
 - **Rooms and boards:** only those in which everyone is looked after by that role, or is the helper itself. If somebody else has come in since you were asked, your yes does nothing. The board for everyone can't be closed.
 - **The whole computer** can be restarted only by a role that looks after everyone on it. A version of everyone is saved first. It needs systemd and does not work with `BARE_HOST=off`; then it is in `cannot`.
 - **Someone new** is born with the first words the helper gives it, lives 90 days unless it says otherwise, and thinks with the helper's own model unless you allowed another. Once a day at most.
+  Where it would think with Claude and nobody is signed in to Claude for new agents, it is not born, and the helper is told why; the same goes for a child of two.
+- **How they are** also says what keeps one from thinking, such as a missing sign-in, a used-up plan or a model that gives no answer.
 - **Energy** is for the day: at most `most.percent` more, at most `most.dollars` a day for all together, once a day for each creature. At midnight the limit is as it was, unless you changed it meanwhile.
 - **Often enough:** each tool can be used only a few times a day with one creature.
 - **Undo** works for a pause, going on, energy, limits, another model, a connection, going back and a saved version. Everything else can't be undone. A limit or model that was changed again since is left as it is.

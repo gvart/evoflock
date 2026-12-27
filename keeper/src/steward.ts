@@ -578,11 +578,13 @@ export function makeSteward(o: StewardOptions) {
     versions: (id) => Object.entries(readIndex(envFor(id)!.backupDir).versions).filter(([, v]) => v.gone === undefined).sort(([, a], [, b]) => b.at - a.at)
       .map(([v, e]) => ({ id: v, name: e.name ?? new Date(e.at).toISOString().slice(0, 16).replace('T', ' '), at: e.at })),
     born: async (b) => {
+      thinks(b.model)
       const r = await handleOne({ do: 'creature-new', runtime: 'container', mode: 'with', lifespanDays: b.days, firstMessage: b.words, ...(b.model === undefined ? {} : { model: b.model, limit: b.limit }) })
       if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
       return { creature: r.creatureId!, life: r.lifeId! }
     },
     breed: async (b) => {
+      thinks(b.model)
       const m = await mixing.handle({ do: 'mix-start', a: { creature: b.a }, b: { creature: b.b } }), mix = (m.mix as { id?: string } | undefined)?.id
       if (!m.ok || !mix) throw new Refused(m.status ?? 409, m.error ?? 'the two could not be mixed')
       try {
@@ -1053,6 +1055,10 @@ export function makeSteward(o: StewardOptions) {
   }) : null
 
   /** A Claude login that was made before anybody was there to have it: it waits in the place of creature 1. */
+  /** An agent that makes another one can't sign it in: without a sign-in it would be born, never think, and nobody would say why. */
+  function thinks(model: string | undefined): void {
+    if ((model === undefined || model === CLAUDE) && o.models && !loginForNew()) throw new Refused(409, 'nobody was woken: it would think with Claude, and nobody is signed in to Claude here for new agents. Choose another model for it, or sign in to Claude first under App settings, Models')
+  }
   function loginForNew() {
     const early = earlyLogin()
     try {
