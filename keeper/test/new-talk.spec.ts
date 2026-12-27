@@ -524,3 +524,70 @@ for (const small of [false, true]) test(`${small ? 'the small chat' : 'Talk'} sc
   expect(await left()).toBeLessThan(2)
   expect(wrong).toEqual([])
 })
+
+/** So many quiet seconds. */
+function quiet(seconds: number, rate = 8000): Buffer {
+  const n = seconds * rate, wav = Buffer.alloc(44 + n, 128)
+  wav.write('RIFF', 0); wav.writeUInt32LE(36 + n, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(n, 40)
+  return wav
+}
+test('a sound comes whole before it plays, however slowly, and a failure says why', async ({ page }) => {
+  await enter(page)
+  await room(page)
+  let asked = 0, held = () => {}, none = false
+  await page.route('**/api/chat/files/*', async (r) => {
+    if (r.request().method() !== 'GET') return r.fallback()
+    asked++
+    if (none) return r.fulfill({ status: 404, json: { error: 'no such file' } })
+    await new Promise<void>((ok) => { held = ok })
+    await r.fallback()
+  })
+  const send = async (name: string) => {
+    await page.getByRole('button', { name: 'Add something' }).click()
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Any files' }).click()])
+    // too long to come before anybody asks for it
+    await chooser.setFiles([{ name, mimeType: 'audio/wav', buffer: quiet(60, 44_100) }])
+    await page.getByRole('button', { name: 'Send' }).click()
+    await expect(page.getByRole('button', { name: `Play ${name}` })).toBeVisible()
+  }
+  await send('song.wav')
+  expect(asked).toBe(0)
+  await page.getByRole('button', { name: 'Play song.wav' }).click()
+  await expect(page.getByText(/^Loading \d+%$/)).toBeVisible()
+  // pressed again because nothing is heard yet: no word of a failure, and it plays when it is there
+  await page.getByRole('button', { name: 'Stop song.wav' }).click()
+  await page.getByRole('button', { name: 'Play song.wav' }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  held()
+  const el = page.locator('.lsn audio').first()
+  await expect.poll(() => el.evaluate((a: HTMLAudioElement) => !a.paused && a.currentTime > 0)).toBe(true)
+  await expect(page.getByText(/ of 1:00/)).toBeVisible()
+  // all of it is there: jumping asks for nothing more, and neither does playing it again
+  await el.evaluate((a: HTMLAudioElement) => { a.currentTime = 50 })
+  await page.getByRole('button', { name: 'Stop song.wav' }).click()
+  await page.getByRole('button', { name: 'Play song.wav' }).click()
+  await expect.poll(() => el.evaluate((a: HTMLAudioElement) => !a.paused && a.currentTime > 50)).toBe(true)
+  expect(asked).toBe(1)
+  none = true
+  await send('gone.wav')
+  await page.getByRole('button', { name: 'Play gone.wav' }).click()
+  await expect(page.getByRole('alert').getByText('This sound isn’t there any more.')).toBeVisible()
+})
+
+test('one sound or film plays at a time, in the page or made in code, and a recording stops them', async ({ page }) => {
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => new AudioContext().createMediaStreamDestination().stream } }) })
+  const wrong = await enter(page)
+  await room(page)
+  const wav = quiet(10)
+  await page.evaluate(async (b) => {
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], { type: 'audio/wav' })), { aloud } = await import('/lib/playing.js' as string)
+    const make = (kind: string) => { const e = document.createElement(kind) as HTMLMediaElement; e.src = url; document.body.append(e); return e }
+    Object.assign(window, { all: [make('audio'), make('video'), aloud(new Audio(url))] })
+  }, wav.toString('base64'))
+  const play = (i: number) => page.evaluate((k) => (window as any).all[k].play(), i), on = () => page.evaluate(() => (window as any).all.map((e: HTMLMediaElement) => !e.paused))
+  for (const i of [0, 1, 2, 0]) { await play(i); await expect.poll(on).toEqual([0, 1, 2].map((k) => k === i)) }
+  await page.getByRole('button', { name: 'Say it aloud' }).click()
+  await expect(page.getByText('Listening to you')).toBeVisible()
+  expect(await on()).toEqual([false, false, false])
+  expect(wrong).toEqual([])
+})

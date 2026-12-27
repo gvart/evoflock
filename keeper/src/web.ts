@@ -1924,7 +1924,7 @@ function makeSite(o: SiteOptions) {
     if (VERSION && path === '/') res.setHeader('x-evoflock-version', VERSION)
     // the only frames here are the canvases, each under an address of its own
     const host = plainHost(req.headers.host)
-    res.setHeader('content-security-policy', "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; frame-src " + (host ? `${host}/canvas/` : "'none'"))
+    res.setHeader('content-security-policy', "default-src 'self'; img-src 'self'; media-src 'self' blob:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; frame-src " + (host ? `${host}/canvas/` : "'none'"))
 
     // where it was while it was built
     if (method === 'GET' && (path === '/new' || path === '/new/')) { res.writeHead(308, { location: '/' }); return res.end() }

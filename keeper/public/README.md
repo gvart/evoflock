@@ -49,6 +49,8 @@ export default {
 | `lib/media.js` | `media(files)`: pictures, films, sounds and files of a message; `look` opens one large |
 | `lib/artifact.js` | `openText`: a long text or code beside the conversation, or over the page |
 | `lib/voice.js` | records a voice, through the app where there is one |
+| `lib/sounds.js` | `whole(src)` fetches a sound whole before it plays, and keeps it |
+| `lib/playing.js` | only one sound or film plays at a time, by itself; a `new Audio()` needs `aloud(el)`, and `hush()` pauses what plays |
 | `lib/copy.js` | `copyText`, also on a page without https |
 | `lib/chat-state.js` | the line above the message box: what becomes of your last words |
 | `lib/jar.js` | `await spend(button, { about, go })` before anything that costs money. Never a price on a button |
