@@ -29,6 +29,7 @@ export type ProjectView = {
   show: 'each' | 'end'; /** the most it may cost, in dollars */ most: number | null; spent: number; /** whose work costs nothing that is counted: a plan, or a model without a price */ uncounted: Who[]
   /** goes up with each change to a plan that has not started, so that nobody starts one they have not seen */ plan: number; /** what they get in the end, in the words of whoever planned it */ gives: string | null
   /** finished parts that the owner has not seen */ fresh: number; /** in charge, was asked for a plan, and a day went by without one */ still: boolean
+  /** one agent does it for its person, and nobody else is in it: `room` is the talk of the two */ alone: boolean
   room: number; createdAt: number; startedAt: number | null; endedAt: number | null; done: number; of: number; steps: StepView[]
 }
 /** Something the owner has to see to. */
@@ -205,7 +206,7 @@ export class Projects {
       id: p.id, name: p.name, about: p.about, files: JSON.parse(p.files) as FileRef[], state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), show: p.show, most: p.most, spent: cents(this.spent(p)),
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
       plan: p.plan, gives: p.gives, fresh: steps.filter((s) => this.isNew(p, s)).length, still: this.noPlan(p),
-      room: p.room, createdAt: p.created_at, startedAt: p.started_at, endedAt: p.ended_at, done: here.filter((s) => s.state === 'done').length, of: here.length,
+      alone: this.alone(p), room: p.room, createdAt: p.created_at, startedAt: p.started_at, endedAt: p.ended_at, done: here.filter((s) => s.state === 'done').length, of: here.length,
       steps: steps.map((s) => ({ id: s.id, n: s.n, title: s.title, about: s.about, who: this.whoIn(p, doer(s)), state: s.state, since: s.since, after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), result: s.result, files: JSON.parse(s.files) as FileRef[], said: s.said, spent: cents(cost.get(s.id) ?? 0), made: made.get(s.id) ?? null,
         minutes: s.minutes, worked: this.worked(s), progress: s.progress === null ? null : JSON.parse(s.progress) as Progress, question: s.state === 'asks' ? this.asks(s) : null, answers: this.answers(s).map((a) => ({ question: a.text, answer: a.answer!, at: a.answered_at! })), handedAt: s.handed_at, fresh: this.isNew(p, s), still: this.still(p, s) })),
     }

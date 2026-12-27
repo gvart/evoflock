@@ -4,6 +4,7 @@
 import { nameOf, byId } from '../lib/house.js'
 import { usd } from '../lib/jar.js'
 import { clock, date, DAY, HOUR, midnight, MIN, weekday, when } from '../lib/time.js'
+import { stepNow } from '../lib/work-card.js'
 import { daysSay, short } from './jobs-parts.js'
 
 export const FITS = { id: 'fit', name: 'Whoever fits best' }
@@ -76,6 +77,8 @@ export function partsOf(d) {
     const waits = rows.some((r) => r.group === `p${p.id}` && r.s === 'w'), one = { key: `whole${p.id}`, title: p.name, who: p.state === 'planning' ? [p.lead] : p.team, when: '', cost: cost(p.spent), to: ['projects', { sub: p.id }], at: p.startedAt ?? p.createdAt, fresh: p.fresh > 0 }
     if (p.state === 'planning') { if (!waits) way.push({ ...one, s: 'g', how: 'Makes the plan', part: null }) }
     else if (p.state === 'paused') later.push({ ...one, s: 'p', how: 'On pause' })
+    // of what one does alone, the step it is at says more than a count
+    else if (p.alone) way.push({ ...one, s: 'g', how: short(stepNow(p)?.title ?? p.name, 60), when: `${p.done} of ${p.of} steps`, part: p.of ? p.done / p.of : null, note: `from your talk, ${when(p.createdAt)}` })
     else way.push({ ...one, s: 'g', how: `${p.done} of ${p.of} steps`, part: p.of ? p.done / p.of : null })
   }
   const you = rows.filter((r) => 'wr'.includes(r.s)).map((r) => { const p = names.get(r.group); return p && p.name !== r.title ? { ...r, title: `${p.name}: ${r.title}` } : r })

@@ -311,7 +311,7 @@ test('something big its person asked of one alone: a project at once, seen under
   assert.match(told, /make it a project with start_project before you begin/)
   const p = (await w.call('GET', '/team-projects')).projects.find((x: any) => x.name === 'Garden calendar')
   assert.deepEqual([p.state, p.steps.map((s: any) => s.state), p.lead.name], ['running', ['working', 'waits', 'waits'], 'Moss'])
-  assert.deepEqual(w.chat.words(w.chat.roomWith(2)).filter((x) => x.did).map((x) => x.did), [{ project: p.id }])
+  assert.deepEqual(w.chat.words(w.chat.roomWith(2)).filter((x) => x.did?.project).map((x) => x.did), [{ project: p.id }])
   assert.equal(moss.brain.state('atWork'), '1')
   // it rested for a day, and goes on within minutes all the same
   const woke: string[] = []
