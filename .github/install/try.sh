@@ -74,6 +74,8 @@ left() { sudo sh -c "ls -d /etc/keeper* /etc/creature* /opt/keeper* /opt/pi /opt
 if [[ $way == system ]]; then
   # erased from the page: the house takes itself off its computer, with whoever lives there, and nothing else goes
   sudo sh -c 'echo "not of Evoflock" > /etc/not-evoflock; mkdir -p /var/lib/not-evoflock; echo kept > /var/lib/not-evoflock/file'
+  # the house was started anew just before, and keeps who is signed in only while it runs
+  cookie=$(enter "$password"); [[ -n $cookie ]] || fails "the password was lost"
   packages=$(dpkg -l | wc -l); units=$(systemctl list-unit-files --state=enabled --no-legend | grep -Ev 'keeper|creature' | sort)
   ask "$at/api/environments" | grep -q '"erases":true' || fails "the house does not say that it can erase itself"
   name=$(ask "$at/api/environments" | sed 's/.*"called":"\([^"]*\)".*/\1/')
