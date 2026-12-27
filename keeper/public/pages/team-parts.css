@@ -1,3 +1,3 @@
 /* Faces that the pages about many agents share (team-parts.js). */
 .hof { position: relative; display: block; flex: none } .hof > span:last-child { position: absolute; right: calc(var(--b) * -.18); bottom: calc(var(--b) * -.16); display: grid; place-items: center; width: var(--b); height: var(--b); border-radius: 50%; background: var(--t1); color: var(--bg) }
-.youf { display: grid; place-items: center; flex: none; min-width: 32px; border-radius: 12px; background: var(--press); font-size: 14px; font-weight: 700 }
+.youf { display: grid; place-items: center; flex: none; min-width: 32px; border-radius: var(--r-2); background: var(--press); font-size: 14px; font-weight: 700 }
