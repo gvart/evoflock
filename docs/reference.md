@@ -1266,6 +1266,9 @@ checksum of its file, and the app carries the site's public key. A file that was
 anywhere else keeps its grades only when a house signed it: without a signature anybody may have written them, so its tests and benchmarks stay behind, and its genes
 come in as before.
 
+**Versions form a chain.** When you share a file as the next version of an agent of yours, the app writes into it the checksum of the version before it on the site (`prev`)
+and signs it again. The site takes it only when that is its newest version, so no version can be put in between or in front of another.
+
 | Address | What it does |
 |---|---|
 | `GET /api/evoflock` | `state` (`out`, `waiting` or `in`), `username`, and while it waits the `code` and the `link` to open; `trouble`: why the last try came to nothing. Never the key |
