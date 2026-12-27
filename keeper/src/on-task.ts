@@ -10,6 +10,7 @@ export type OnTask = {
   /** how it was before, for when it lives here again; null until it is made ready */ was: { onCall: boolean; how: How | null; home: boolean } | null
   /** it is kept as it is; before that it has to wake once, and to rest */ ready: boolean
   /** it is gone, and its mind and files are as they are kept. False from the moment it is called */ gone: boolean
+  /** its person paused it: nobody calls it until that is over */ held?: true
 }
 export type TaskCommand = { do: 'task-set'; /** null: it lives here again */ minutes?: unknown } | { do: 'task-step'; work: boolean; hurry?: boolean; cut?: boolean }
 export const MINUTES = [5, 15, 60] as const

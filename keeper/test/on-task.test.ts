@@ -67,7 +67,7 @@ test('it is gone until a job waits for it, starts the same each time, and is gon
   await w.step(false)
   assert.equal(w.up(), false)
   // nobody else wakes it or lets it change
-  for (const c of [{ do: 'wake-now' }, { do: 'resume' }, { do: 'lock-set', how: null }, { do: 'settings', set: { onCall: false } }]) await w.no({ ...c, creature: w.id }, 409, /only comes for tasks/)
+  for (const c of [{ do: 'wake-now' }, { do: 'resume' }, { do: 'pause', until: w.l.now.t + DAY }, { do: 'lock-set', how: null }, { do: 'settings', set: { onCall: false } }]) await w.no({ ...c, creature: w.id }, 409, /only comes for tasks/)
 })
 
 test('it lives here again as it did before', async () => {
@@ -125,4 +125,27 @@ test('who cannot come for tasks is told so', async () => {
   await w.no({ do: 'task-set', creature: w.id, minutes: 7 }, 400, /5, 15, 60/)
   await w.no({ do: 'task-set', creature: w.id, minutes: 5, by: 1 }, 400, /unexpected/)
   await w.ok({ do: 'task-set', creature: w.id, minutes: null })
+})
+
+test('its person can pause it: nobody calls it then, and one at a task stops where it is', async () => {
+  const w = await world()
+  await w.ok({ do: 'copy-keep', creature: w.id })
+  await w.ok({ do: 'task-set', creature: w.id, minutes: 5 })
+  await w.step(false)
+  await w.ok({ do: 'pause', creature: w.id })
+  await w.step(true)
+  assert.deepEqual([w.task()!.held, w.task()!.gone, w.up()], [true, true, false])
+  await w.ok({ do: 'resume', creature: w.id })
+  assert.deepEqual([w.task()!.held, w.up()], [undefined, false], 'it does not come without a task')
+  await w.step(true)
+  assert.equal(w.up(), true)
+  w.wakes(LEARNS)
+  await w.ok({ do: 'pause', creature: w.id })
+  await w.step(false)
+  assert.deepEqual([w.task()!.gone, readPause(w.p.keeper) !== null, w.texts().length], [false, true, 2], 'nothing is put back meanwhile')
+  await w.ok({ do: 'resume', creature: w.id })
+  assert.equal(readPause(w.p.keeper), null)
+  await w.step(true)
+  await w.step(false)
+  assert.deepEqual([w.task()!.gone, w.up(), w.texts()], [true, false, ['I check numbers.']])
 })

@@ -2417,8 +2417,8 @@ function makeSite(o: SiteOptions) {
       state: c?.state ?? 'empty', day: c?.day ?? null, ...(c?.colours ? { colours: c.colours } : {}), ...(c?.pattern ? { pattern: c.pattern } : {}),
       /** it comes for tasks: whether it is made ready for that yet, and is here now */ ...(task ? { onTask: { minutes: task.minutes, ready: task.ready, here: !task.gone } } : {}),
       /** for a page over many: how it rests, until when, and whether it waits for its person */
-      paused: c !== null && c.state !== 'dead' && pausedNow(), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
-      /** when a word from its person reaches it */ reach: c === null || c.state === 'dead' ? null : reachOf({ day: day(), onCall: onCallNow(), night: b?.night ?? false, alone: c.mode === 'alone', aliveAt: b?.aliveAt ?? null }, now()),
+      paused: c !== null && c.state !== 'dead' && (task ? task.held === true : pausedNow()), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
+      /** when a word from its person reaches it */ reach: c === null || c.state === 'dead' ? null : task?.ready ? { now: !task.gone, why: task.gone ? 'task' : null, until: null, times: [], onCall: true } : reachOf({ day: day(), onCall: onCallNow(), night: b?.night ?? false, alone: c.mode === 'alone', aliveAt: b?.aliveAt ?? null }, now()),
       /** why its person's words don't wake it now although they reach it, and until when */ holds: awake ? null : holdsOf(b?.holds ?? ''),
       /** whether it may manage the computer it lives on, as its engine found out; null: from before it could say */ manages: b?.manages === '1' ? true : b?.manages === '0' ? false : null,
     }
@@ -2906,7 +2906,11 @@ export function startWeb(o: WebOptions): Promise<Web> {
     log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } },
     ask: (c) => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message })),
   }) : undefined
-  const howOf = (id: number) => { const p = place(id); return howIs(p?.brain ?? '', p !== null && existsSync(join(dirname(p.brain), 'control', 'pause')), (o.clock ?? systemNow)()) }
+  const howOf = (id: number) => {
+    const p = place(id), t = p ? readOnTask(p.keeper, people.life(id)?.id) : null
+    // one that comes for tasks is stopped between them, and takes jobs all the same
+    return howIs(p?.brain ?? '', p !== null && (t ? t.held === true : existsSync(join(dirname(p.brain), 'control', 'pause'))), (o.clock ?? systemNow)(), t?.ready)
+  }
   /** How each did in its tests, last. The helper keeps them; without its answer nobody was tested. */
   const testMarks = async (): Promise<Map<number, Tested[]>> => {
     const r = await o.send({ do: 'trial-progress' }).catch(() => null)

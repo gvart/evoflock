@@ -52,6 +52,7 @@ function hint() {
   if (!D.q.trim()) return 'Something to find, write, sort, plan or watch.'
   if (w === FIT) return D.fit?.error ?? (D.fit ? `${nameIn(D.fit)} would take it. ${D.fit.why.text}` : '')
   if (stateOf(c).is === 'paused') return `${n} is on pause, so it begins when the pause is over.`
+  if (c.onTask) return !c.onTask.ready ? `${n} still gets ready, and begins right after.` : D.when === 'now' ? `${n} comes for it, and is gone when it is done.` : `${n} comes for it each time, and is gone when it is done.`
   return D.when === 'now' ? `${n} ${c.awake ? 'is awake and begins soon' : 'wakes up for it'}. In its hours for sleep it waits.` : D.when === 'tonight' ? `${n} begins at 20:00.` : `${n} does it ${daysSay(D.days).replace(/^[EOA]/, (x) => x.toLowerCase())} at ${D.time}.`
 }
 /** More than this many at once are asked about first: each does the whole job, and each costs. */

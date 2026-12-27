@@ -822,7 +822,7 @@ export function makeSteward(o: StewardOptions) {
     if (extra.length || typeof c.work !== 'boolean') throw new Refused(400, 'task-step takes work, hurry and cut')
     const env = envFor(id)!, k = env.life?.keeperData, life = k === undefined ? undefined : readLives(k).find((l) => l.diedAt === null)
     let t = k === undefined ? null : readOnTask(k, life?.lifeId)
-    if (k === undefined || !life || !t || isOver({ ...env, ...env.life! })) return { ok: true }
+    if (k === undefined || !life || !t || t.held || isOver({ ...env, ...env.life! })) return { ok: true }
     const owner = env.owner ?? resolveOwner(env.dataDir), brain = join(env.dataDir, 'brain.db'), keep = (x: Partial<OnTask>) => keepOnTask(k, t = { ...t!, ...x })
     const awake = async () => (await mindDue(owner, brain, { how: 'all', onCall: true, must: true })).is === 'awake'
     if (!t.ready) {
@@ -1288,8 +1288,16 @@ export function makeSteward(o: StewardOptions) {
     if (what.startsWith('bounds-')) return handleBounds(rest, id, env)
     if (what === 'task-set' || what === 'task-step') try { return await inTurn(id, () => (what === 'task-set' ? taskSet(id, rest) : taskStep(id, rest))) } catch (err) { return refused(what, err) }
     if (['pause', 'resume', 'wake-now', 'lock-set', 'mode'].includes(what) || (what === 'settings' && isObj(rest.set) && 'onCall' in rest.set)) {
-      const k = env.life?.keeperData
-      if (k !== undefined && readOnTask(k, readLives(k).find((l) => l.diedAt === null)?.lifeId)) return { ok: false, status: 409, error: 'it only comes for tasks: give it one, or let it live here again first' }
+      const k = env.life?.keeperData, t = k === undefined ? null : readOnTask(k, readLives(k).find((l) => l.diedAt === null)?.lifeId)
+      if (k !== undefined && t && (what === 'pause' ? rest.until === undefined : what === 'resume' && t.held)) return inTurn(id, async () => {
+        // one that is gone is on pause already; one that is at a task stops where it is, and goes on with it
+        const r = t.gone ? { ok: true } : await run(id, rest, env)
+        if (!r.ok) return r
+        const { held: _, ...now } = readOnTask(k, t.lifeId) ?? t
+        keepOnTask(k, what === 'pause' ? { ...now, held: true } : now)
+        return r
+      })
+      if (t) return { ok: false, status: 409, error: 'it only comes for tasks: give it one, or let it live here again first' }
     }
     if (what === 'copy-keep') return Object.keys(rest).length > 1 ? { ok: false, status: 400, error: 'copy-keep takes nothing else' } : copyKeep(id, env)
     if (o.accounts && what.startsWith('accounts-')) return handleOwn(o.accounts, rest, id, env)

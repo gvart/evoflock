@@ -46,8 +46,9 @@ const chat = new Chat(join(keeperData, 'board', 'chat.db'), systemNow, withAfar(
 // what a creature with a role can do, on the same address again: the helper says each time whether it has one
 const helper = helperClient(process.env.HELPER_SOCKET ?? '/run/keeper/helper.sock')
 const how = (id: number) => {
-  const dir = id === 1 ? creatureData : pathsOf(roots, id).data
-  return howIs(join(dir, 'brain.db'), existsSync(join(dir, 'control', 'pause')), systemNow())
+  const dir = id === 1 ? creatureData : pathsOf(roots, id).data, t = id === 1 ? null : readOnTask(pathsOf(roots, id).keeper, people.life(id)?.id)
+  // one that comes for tasks is stopped between them, and takes jobs all the same
+  return howIs(join(dir, 'brain.db'), t ? t.held === true : existsSync(join(dir, 'control', 'pause')), systemNow(), t?.ready)
 }
 const role = roleForCreature({ people, chat, board, ask: (c) => helper(c), how, mind: (id) => {
   const at = id === 1 ? { data: creatureData, keeper: keeperData } : pathsOf(roots, id)
@@ -85,7 +86,7 @@ async function callForTasks(): Promise<void> {
   const all = ticks++ % 20 === 0
   await Promise.all(people.ids().map(async (id) => {
     const life = people.life(id), t = life && id !== 1 ? readOnTask(pathsOf(roots, id).keeper, life.id) : null
-    if (!life || !t) return
+    if (!life || !t || t.held) return
     const me = { creature: id, life: life.id }, c = jobs.calls(me), longest = t.minutes * 60_000
     const cut = c.run !== null && c.ms > longest + OVER_MS
     if (cut) jobs.cut(c.run!, t.minutes)
