@@ -14,7 +14,7 @@ import { Homes, type Join } from './homes.ts'
 import { House } from './house.ts'
 import { Observatory } from './observatory.ts'
 import { isOlder, serveOwnPages, versionOf } from './pages.ts'
-import { SelfUpdate, type OldHouse } from './self-update.ts'
+import { SelfUpdate, type OldHouse, type UpdateStep } from './self-update.ts'
 import { Programs, whyNotCommand } from './programs.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
 import { canInstall, compare, Installer, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
@@ -168,31 +168,38 @@ const selfUpdate = new SelfUpdate({ observatory: (origin) => new Observatory(ori
 /** Notes that a house is older, and asks it whether it can bring itself up to date: then no login to its computer is needed. */
 function isOld(origin: string, version: string | null): void {
   // one that says no version is from before a house could do that
-  old = { origin, version, self: version === null ? false : null, updating: false, error: null }
+  old = { origin, version, self: version === null ? false : null, updating: false, error: null, step: null, since: null }
   if (version !== null) void selfUpdate.can(origin).then((self) => { if (old?.origin === origin && old.self === null) { old = { ...old, self }; changed() } })
 }
 /** The house fetches this app's version itself; the window waits and opens it when it is there. */
 async function oldUpgrade(password?: string): Promise<void> {
   if (!old || old.updating) return
-  const { origin } = old, version = app.getVersion()
-  // the house lets only someone who is signed in to it start that: its own password, not the computer's
-  if (old.self === 'login') {
-    if (!password) throw new Error('Type the password of your house.')
-    if (!await selfUpdate.signIn(origin, password)) throw new Error('That is not the password of your house.')
-    const self = await selfUpdate.can(origin)
-    if (old?.origin !== origin) return
-    old = { ...old, self: self === true }
-    if (self !== true) return changed()
-  }
-  await selfUpdate.start(origin, version)
-  old = { ...old, updating: true, error: null }
+  const { origin } = old, version = app.getVersion(), self = old.self
+  const mine = () => old?.origin === origin
+  // said at once, so that the press is seen: asking can take a while on a small computer
+  old = { ...old, updating: true, step: 'ask', since: Date.now(), error: null }
   changed()
-  void selfUpdate.follow(origin, version).then((error) => {
-    if (old?.origin !== origin) return
-    if (error) { old = { ...old, updating: false, error }; return changed() }
-    old = null
+  try {
+    // the house lets only someone who is signed in to it start that: its own password, not the computer's
+    if (self === 'login') {
+      if (!password) throw new Error('Type the password of your house.')
+      if (!await selfUpdate.signIn(origin, password)) throw new Error('That is not the password of your house.')
+      const can = await selfUpdate.can(origin)
+      if (!mine()) return
+      if (can !== true) { old = { ...old!, self: false, updating: false, step: null, since: null }; return changed() }
+      old = { ...old!, self: true }
+    }
+    await selfUpdate.start(origin, version)
+  } catch (err) {
+    if (mine()) { old = { ...old!, updating: false, step: null, since: null }; changed() }
+    throw err
+  }
+  const at = (step: UpdateStep) => { if (mine() && old!.updating && old!.step !== step) { old = { ...old!, step }; changed() } }
+  void selfUpdate.follow(origin, version, at).then((error) => {
+    if (!mine()) return
+    if (error) { old = { ...old!, updating: false, step: null, since: null, error }; return changed() }
     // a house that started anew may have forgotten who was signed in
-    void (password ? selfUpdate.signIn(origin, password).catch(() => false) : Promise.resolve(false)).then(() => openPage())
+    void (password ? selfUpdate.signIn(origin, password).catch(() => false) : Promise.resolve(false)).then(() => { if (mine()) old = null; openPage() })
   })
 }
 /** Opens the house. The page is the app's and may ask for what an older house does not know, so that is said first, until the person goes on. */
