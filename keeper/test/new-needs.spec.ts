@@ -298,7 +298,9 @@ test('on a phone the menu has four tabs, Talk with what waits, and the cards sta
   await tabs.filter({ hasText: 'Talk' }).click()
   await expect(cards(page)).toHaveCount(6)
   const here = await talkWith(page, '2')
-  await expect(here.getByRole('article').filter({ hasText: 'A lamp or a book?' })).toBeInViewport()
+  // the newest stands last, where the conversation opens
+  await expect(here.getByRole('article').last()).toBeInViewport()
+  await expect(here.getByRole('article').filter({ hasText: 'A lamp or a book?' })).toHaveCount(1)
   await fits(page)
 })
 
