@@ -64,6 +64,10 @@ export default {
     const [t, models, g, account, versions, family] = await Promise.all([get('/trials', cx.signal), cx.data?.models ?? brains(cx.signal), get('/genomes', cx.signal), quiet(get('/evoflock', cx.signal)),
       n.creature !== undefined ? quiet(of(n.creature).get('/versions', cx.signal)) : null, n.creature !== undefined ? quiet(get('/family', cx.signal)) : null])
     const d = { n, runs: t.runs ?? [], tests: (t.tests ?? []).filter((x) => x.more >= PRACTICE && !x.work), benches: (t.benches ?? []).filter((b) => !b.work), models, genomes: g.genomes ?? [], account, versions: versions?.versions?.filter((v) => !v.gone) ?? [], people: family?.people ?? [] }
+    // a life that was brought back goes on in a later one: the new version starts from that, which knows more
+    let on = n.life === undefined ? null : d.people.find((p) => p.creature === n.creature && p.life === n.life)
+    for (let i = 0; on?.goesOn && i < 20; i++) on = d.people.find((p) => p.id === on.goesOn) ?? { ...on, goesOn: null }
+    if (on && (on.creature !== n.creature || on.life !== n.life)) { cx.go('version', { sub: on.died ? ['new', on.creature, on.life] : ['new', on.creature] }); return d }
     const s = sorted(n, d)
     // what it learned, to choose from: only of the practice that waits
     d.full = s.open && s.open.state !== 'running' ? cx.data?.full?.id === s.open.id && cx.data.full.state === s.open.state ? cx.data.full : (await quiet(get(`/trials/${s.open.id}`, cx.signal)))?.run ?? null : null
