@@ -208,6 +208,12 @@ test('pictures have a button of their own, stand in the message, and open large 
   await words(page).press('Enter')
   await expect(front(page).getByRole('button', { name: /large$/ })).toHaveCount(4)
   await expect(front(page)).toContainText('+1')
+  // they stay inside the bubble, however narrow it is
+  for (const width of [1440, 1100, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect.poll(() => front(page).locator('.mpx').evaluate((el) => el.getBoundingClientRect().right - el.closest('.tbu')!.getBoundingClientRect().right)).toBeLessThan(0)
+  }
+  await page.setViewportSize({ width: 1100, height: 800 })
   await front(page).getByRole('button', { name: 'Open perch-4.png large' }).click()
   const box = page.getByRole('dialog')
   await expect(box).toContainText('4 of 5')
