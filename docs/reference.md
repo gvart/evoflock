@@ -1234,7 +1234,7 @@ On [evoflock.com](https://evoflock.com) people share agents. In the lab, "Shared
 paste the link of its page under a genome, "Bring one in",
 or open an `evoflock://agents/@maker/agent` link in the desktop app. You see who made it, its licence and its stars, and it comes in when you press "Bring it in".
 From then on it is a file somebody brought, with everything said above about those. `evoflock://mix/@maker/agent/@maker/agent` shows two at once, and
-"Bring both in" leads on to mixing them.
+"Bring both in" leads on to mixing them. `evoflock://version/@maker/agent` opens "New version" for an agent of your own, which asks before it brings the file in.
 
 **Official agents** have a mark: Evoflock itself made and trained them. When you wake one more, and in the welcome, they are the first to choose from, beside "Someone new". One of
 them knows its job already, so there is no question about that. Its file comes in when you go on, and you can read all of it before it wakes. What it had where it was trained,
