@@ -11,6 +11,8 @@ type Upload = { genome: any; agent: string | null; story?: any; notes?: string }
 export async function evoflock() {
   const file = JSON.stringify(FILE), oslo = JSON.stringify({ ...FILE, name: OSLO.name, needs: OSLO.needs, genes: { ...FILE.genes, beliefs: OSLO.beliefs } }), uploads: Upload[] = [], names: string[] = [], keys = new Map<string, string>(), houses: string[] = [], codes = new Map<string, { code: string; answer: 'yes' | 'no' | null }>()
   const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }], marlow: 2, asked: [] as string[], /** the ones by Evoflock itself: none, unless a test says so */ official: [] as string[], /** the house was removed on the site */ removed: false, /** a site from before it knew houses and tickets */ old: false, /** the tasks it chooses for a benchmark, and how many times it did */ seed: '5eed0001', tries: 0, /** it signs a receipt for each version */ receipts: true, /** what a receipt says that is not so */ lie: {} as Record<string, unknown> }
+  /** its official benchmarks; `sends`: another file than the one it signed; `signedAs`: the signature is for another name */
+  const benches: { text: string; sends?: string; signedAs?: string }[] = []
   let n = 0
   // as src/receipts.ts of the site signs them
   const pair = generateKeyPairSync('ed25519'), canon = (v: Record<string, unknown>) => `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${JSON.stringify(v[k])}`).join(',')}}`
@@ -40,6 +42,10 @@ export async function evoflock() {
     }
     if (u.pathname === '/api/agents/@bo/oslo') return json(200, { name: OSLO.name, maker: 'bo', official: how.official.includes('oslo'), tagline: 'Finishes what others begin', licence: 'cc0-1.0', rating: null, tags: [], look: null, colour: '#F2A07B', latest: 1, versions: [{ number: 1, made: FILE.made, notes: '', sha256: createHash('sha256').update(oslo).digest('hex'), bytes: oslo.length }] })
     if (u.pathname === '/@bo/oslo/v/1/file') { res.writeHead(200); return res.end(oslo) }
+    // as the site lists its official benchmarks: each file with its checksum, signed
+    if (u.pathname === '/api/benchmarks') return json(200, { packs: benches.map((b) => { const v = JSON.parse(b.text), sha256 = createHash('sha256').update(b.text).digest('hex'); return { id: v.id, name: v.name, about: v.about, category: v.category, asks: 5, briefs: 0, bytes: b.text.length, sum: sha256.slice(0, 16), sha256, url: `${base}/benchmarks/${v.id}.bench`, sig: sign(null, Buffer.from(`evoflock-bench\n${canon({ category: v.category, id: b.signedAs ?? v.id, sha256 })}`), pair.privateKey).toString('base64url') } }) })
+    const bench = benches.find((b) => u.pathname === `/benchmarks/${JSON.parse(b.text).id}.bench`)
+    if (bench) { res.writeHead(200); return res.end(bench.sends ?? bench.text) }
     if (u.pathname === '/api/agents/@vera-v/old-moss') return json(200, { name: 'Old Moss', maker: 'vera-v', tagline: 'Old', licence: 'cc0-1.0', rating: null, tags: [], look: null, colour: '#F2A07B', latest: 2, versions: [2, 1].map((number) => ({ number, made: FILE.made, notes: '', sha256: createHash('sha256').update(`old moss ${number}`).digest('hex'), bytes: 10, ...receipt({ maker: 'vera-v', agent: 'old-moss', version: number, sha256: createHash('sha256').update(`old moss ${number}`).digest('hex'), made: FILE.made, house: true }) })) })
     if (u.pathname.startsWith('/api/agents/')) {
       if (u.pathname !== '/api/agents/@ada-l/marlow') return json(404, { error: 'There is no such agent.' })
@@ -65,7 +71,7 @@ export async function evoflock() {
   })
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${(s.address() as AddressInfo).port}`
-  return { base, uploads, names, keys, houses, how, /** the public key its receipts are signed with */ key: (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x,
+  return { base, uploads, names, keys, houses, how, benches, /** the public key its receipts are signed with */ key: (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x,
     answer(code: string, answer: 'yes' | 'no') { const c = [...codes.values()].find((x) => x.code === code); if (!c) throw new Error('no such code'); c.answer = answer },
     close: async () => { s.closeAllConnections(); await new Promise((r) => s.close(r)) } }
 }

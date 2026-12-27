@@ -47,7 +47,9 @@ export type EvoflockOptions = { /** KEEPER_DATA */ dir: string; clock: () => num
   /** for tests: another site, how often it is asked, in ms, and the keys its receipts are signed with (none: it gives no receipts) */ base?: string; every?: number; keys?: string[] }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const MAX_ANSWER = 512 * 1024, TIMEOUT = 30_000
+const MAX_ANSWER = 512 * 1024, TIMEOUT = 30_000, MAX_BENCH = 2 * 1024 * 1024
+/** A benchmark that the site signed, as it lists it. */
+export type OfficialPack = { id: string; name: string; about: string; category: string; asks: number; briefs: number; sum: string; sha256: string }
 const NAME = /^[a-z0-9](?:-?[a-z0-9]){0,40}$/
 const line = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, max) : '')
 const lines = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n]|\p{Cf}/gu, ' ').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, max) : '')
@@ -254,6 +256,25 @@ export class Evoflock {
     if (typeof sig !== 'string' || !/^[\w-]{86}$/.test(sig) || typeof r.made !== 'number') return false
     const words = Buffer.from(`evoflock-receipt\n${canonical(r)}`)
     return this.keys.some((x) => { try { return verify(null, words, createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x }, format: 'jwk' }), Buffer.from(sig, 'base64url')) } catch { return false } })
+  }
+  /** The official benchmarks of the site: packs that it signed. One without a valid signature is not in the list. */
+  async benchmarks(): Promise<OfficialPack[]> {
+    const v = await this.json('/api/benchmarks')
+    return (Array.isArray(v.packs) ? v.packs : []).filter(isObj).flatMap((p): OfficialPack[] => {
+      const id = String(p.id), sha256 = String(p.sha256), category = String(p.category)
+      if (!/^[a-z][a-z0-9-]{0,39}$/.test(id) || !/^[0-9a-f]{64}$/.test(sha256) || p.sum !== sha256.slice(0, 16) || typeof p.sig !== 'string' || !/^[\w-]{86}$/.test(p.sig)) return []
+      const words = Buffer.from(`evoflock-bench\n${canonical({ category, id, sha256 })}`), sig = Buffer.from(p.sig, 'base64url')
+      if (!this.keys.some((x) => { try { return verify(null, words, createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x }, format: 'jwk' }), sig) } catch { return false } })) return []
+      return [{ id, name: line(p.name, 80) || id, about: line(p.about, 400), category, asks: count(p.asks), briefs: count(p.briefs), sum: sha256.slice(0, 16), sha256 }]
+    }).slice(0, 100)
+  }
+  /** The file of one official benchmark. It is taken only when it is, letter for letter, what the site signed. */
+  async benchmark(id: string): Promise<string> {
+    const p = (await this.benchmarks()).find((x) => x.id === id)
+    if (!p) throw new NotDone(`${this.host} has no official benchmark with this name.`, 404)
+    const r = await this.ask(`/benchmarks/${p.id}.bench`, {}, MAX_BENCH)
+    if (r.status !== 200 || createHash('sha256').update(r.body).digest('hex') !== p.sha256) throw new NotDone(`${this.host} did not send the benchmark that it signed, so it was not taken. Try again later.`, 502)
+    return r.body.toString('utf8')
   }
   /** The agents there, as somebody looks for them. */
   async find(o: { q: string | null; tag: string | null; sort: string | null; page: string | null; /** '1': only official ones */ official: string | null }): Promise<Found> {

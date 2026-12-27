@@ -140,6 +140,30 @@ test('a benchmark for a field is brought as a file: a pack that is wrong says wh
   await expect(box.getByRole('group', { name: 'Benchmarks for a field' }).getByRole('button')).toHaveText(['Programming'])
 })
 
+test('an official benchmark of evoflock.com is offered in the box, fetched with one press, and marked as official', async ({ page }) => {
+  const text = readFileSync(new URL('./fixtures/example-1.bench', import.meta.url), 'utf8'), { pack, sum } = readPack(text)
+  const l = await lab(page, { runs: [], estimate: estimate({ free: true }) })
+  l.answer = (method, path, body) => {
+    if (method === 'GET' && path === '/official') return { ok: true, packs: [{ id: pack.id, name: pack.name, about: pack.about, category: pack.category, asks: asksOf(pack), briefs: 0, sum, sha256: sum.padEnd(64, '0') }] }
+    if (method === 'POST' && path === '/official' && body.id === pack.id) return { ok: true, pack: { ...benchOf(pack), tasks: asksOf(pack), pack: sum, category: pack.category, by: pack.by, official: true, at: 1 } }
+    return null
+  }
+  await enter(page, house, '#/benchmarks')
+  await page.getByRole('button', { name: 'Run a benchmark' }).click()
+  const box = page.getByRole('dialog', { name: 'Run a benchmark' }), there = box.getByRole('group', { name: 'Official benchmarks on evoflock.com' })
+  await expect(there).toContainText('Official on evoflock.com, the same for everybody:')
+  await page.waitForTimeout(300)
+  expect(await flaws(page, false)).toEqual([])
+  await there.getByRole('button', { name: 'Get Music: Music theory, an example' }).click()
+  await expect(box.getByRole('status').filter({ hasText: 'is here' })).toHaveText('Music theory, an example is here: 5 tasks in one run. It is the official one, signed by evoflock.com.')
+  await expect(box.getByRole('group', { name: 'Benchmarks for a field' }).getByRole('button', { name: 'Music: Music theory, an example' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(box.locator('.xb-pk')).toContainText('official')
+  await expect(box.locator('.xb-pk')).not.toContainText('from a file')
+  // what is here is not offered a second time
+  await expect(there).toHaveCount(0)
+  expect(l.sent.filter((x) => x.path === '/official').map((x) => x.body)).toEqual([{ id: 'example-1' }])
+})
+
 test('briefs are judged blind, two results side by side, and the result says how often whose work was preferred, apart from the points', async ({ page }) => {
   // two briefs for Alba and for Moss: four pairs, each looked at twice
   const looks: (string | null)[][] = [[null, null], [null, null], [null, null], [null, null]], open = () => looks.flat().filter((x) => x === null).length
