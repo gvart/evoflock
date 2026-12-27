@@ -10,10 +10,10 @@
 .hps { font-size: 14px; font-weight: 600; color: var(--t2); text-align: right } .hps.w { color: var(--warn) }
 .hpd { flex: 1.2 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 18px; padding: 22px; border-radius: 20px; background: var(--surface) }
 .hpd > div:first-child h2 { font-size: 26px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere } .hpd .sf { margin-top: 6px; font-size: 18px; line-height: 1.45; color: var(--t2); overflow-wrap: anywhere }
-.hpo { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px } .hpo > * { display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; padding: 0 14px; border: 0; border-radius: 13px; background: var(--raised); color: var(--t2); font: 600 15px system-ui, sans-serif; overflow-wrap: anywhere; cursor: pointer }
+.hpo { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px } .hpo > * { display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; padding: 0 14px; border: 0; border-radius: 13px; background: var(--raised); color: var(--t2); font: 600 15px var(--f-text); overflow-wrap: anywhere; cursor: pointer }
 .hpo > :hover { background: var(--raised-2); color: var(--t1) } .hpo > [aria-pressed=true], .hpo > [aria-current] { background: var(--acc-bg); color: var(--t1) }
 .hpl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 9px 0 } .hpl + .hpl { border-top: 1px solid var(--line) } .hpl b { font-weight: 650 }
-.hpm { display: flex; gap: 4px } .hpm button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--field); color: var(--t3); font: 600 15px system-ui, sans-serif; cursor: pointer } .hpm button:hover { color: var(--t1) }
+.hpm { display: flex; gap: 4px } .hpm button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--field); color: var(--t3); font: 600 15px var(--f-text); cursor: pointer } .hpm button:hover { color: var(--t1) }
 .hpm .yes { --g: #13261B; --f: var(--ok) } .hpm .ask { --g: var(--warn-bg); --f: var(--warn) } .hpm .no { --g: var(--press); --f: var(--t1) } [data-theme="light"] .hpm .yes { --g: #DDF1E1 }
 .hpm .on { background: var(--g); color: var(--f) } .hpm .on:hover { color: var(--f) } .hpm .some { color: var(--f); box-shadow: inset 0 0 0 1px var(--edge) }
 .hpx { color: var(--warn); font-weight: 600 } .hpr { margin: 8px 0 6px } .hpe > div > .sg { flex-wrap: wrap } .hpq { align-self: flex-start }
@@ -28,7 +28,7 @@
 .rwn { display: flex; gap: 10px; padding: 10px 16px; border-radius: 14px; background: var(--warn-bg); color: var(--warn); font-size: 15px }
 .rto { display: grid; grid-template-columns: 1fr 1fr; gap: 0 44px } .rto h3 { padding: 10px 0 3px } @media (max-width: 1180px) { .rto { grid-template-columns: minmax(0, 1fr) } }
 .rto .rw { --c: minmax(0, 1fr) auto; --mc: minmax(0, 1fr) auto; --h: 52px; font-size: 15px }
-.tri { display: flex; gap: 2px; padding: 3px; border-radius: 14px; background: var(--surface) } .tri button { min-height: 36px; padding: 0 11px; border: 0; border-radius: 11px; background: none; color: var(--t3); font: 600 14px system-ui, sans-serif; cursor: pointer }
+.tri { display: flex; gap: 2px; padding: 3px; border-radius: 14px; background: var(--surface) } .tri button { min-height: 36px; padding: 0 11px; border: 0; border-radius: 11px; background: none; color: var(--t3); font: 600 14px var(--f-text); cursor: pointer }
 .m .tri button { min-height: 44px; min-width: 44px } .tri button[aria-pressed=true] { background: var(--react); color: var(--t1) } .tri .y[aria-pressed=true] { color: var(--ok) } .tri .q[aria-pressed=true] { color: var(--warn) }
 .rmo { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 15px } .rmo > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px }
 /* the log */

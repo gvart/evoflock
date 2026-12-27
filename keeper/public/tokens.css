@@ -141,3 +141,24 @@
 /* an hour that can be painted: the same in dark and light, with dark ink on the bright ones */
 :root { --slot-sleep: #8B98E0; --slot-rest: #8FD9C4; --slot-work: #7FD8FE; --slot-any: #2A3340; --slot-ink: #0C0F13; --slot-any-ink: #F5F2EA }
 [data-theme="light"] { --slot-any: #DAD8CF; --slot-any-ink: #14181C }
+
+/* The scale every page takes its sizes from. Before this only colours had names; a page that needs a size, a distance, a corner,
+   a depth or a speed takes one of these, and adds none of its own. */
+:root {
+  --f-text: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --f-title: 'Bricolage Grotesque', Inter, system-ui, sans-serif;
+  --f-voice: Fraunces, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  /* text: small print and labels, text, lead, title of a card, a number that matters, title of a page, title of a board */
+  --fs-1: 14px; --fs-2: 15px; --fs-3: 17px; --fs-4: 20px; --fs-5: 24px; --fs-6: 32px; --fs-7: 44px;
+  /* distances */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px; --sp-8: 64px;
+  /* corners: marks and bars, fields and rows, cards and skies, what you press, and where a creature sits */
+  --r-1: 8px; --r-2: 14px; --r-3: 22px; --r-pill: 999px; --r-pebble: 52% 48% 46% 54% / 60% 58% 42% 40%;
+  /* depth: the ground is --bg, a card is --surface with a hairline of --line, and what lies over the page is lifted */
+  --lift: 0 24px 60px -12px rgba(0, 0, 0, .7), 0 0 0 1px var(--edge);
+  /* motion: something arrives, a job is done, something is alive */
+  --t-settle: 160ms; --t-hop: 320ms; --t-breathe: 4s; --ease: cubic-bezier(.2, .8, .2, 1);
+  /* one meaning each: amber is an agent that needs you, green is fine, blue is on */
+  --need: var(--warn); --need-bg: rgba(255, 181, 71, .14); --need-t: #FFC670; --ok-bg: rgba(123, 216, 143, .14); --ok-t: #9BE5AB; --on-bg: rgba(127, 216, 255, .14);
+}
+[data-theme="light"] { --lift: 0 24px 60px -16px rgba(12, 15, 20, .35), 0 0 0 1px var(--line); --need-bg: rgba(138, 82, 0, .1); --need-t: #7A4800; --ok-bg: rgba(30, 112, 56, .1); --ok-t: #1A6030; --on-bg: rgba(8, 92, 130, .1) }
