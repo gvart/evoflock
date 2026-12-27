@@ -3,6 +3,7 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { HostStatus } from './federation.ts'
 import type { Machine } from './machine.ts'
+import type { Versioned } from './upgrade.ts'
 
 /** What a place where creatures run is: Docker, the small Linux that the app brings to a Mac, a Linux system itself, or
  *  a computer of which nothing more is known. */
@@ -45,6 +46,12 @@ export type Environment = EnvSettings & {
   lastSeen: number | null
   url: string | null
   machine: Machine | null
+  /** the version of Evoflock it runs; null: it is from before it could say (older than 0.12.0), or was never reached */
+  version: string | null
+  /** whether it brings itself to a newer version when asked (POST /api/environments/<id>/upgrade) */
+  upgrades: boolean
+  /** an upgrade that is running there, or the last one that failed */
+  upgrade: Versioned['upgrade']
   /** how many live there now */
   lives: number
   full: boolean
@@ -81,18 +88,19 @@ export class Environments {
   }
 
   /** `lives`: how many live in each, by id. */
-  list(here: { kind: Place; machine: Machine | null; called?: string | null }, hosts: (HostStatus & { kind?: Place | null })[], lives: Map<string, number>): Environment[] {
+  list(here: { kind: Place; machine: Machine | null; called?: string | null } & Partial<Versioned>, hosts: (HostStatus & { kind?: Place | null } & Partial<Versioned>)[], lives: Map<string, number>): Environment[] {
     const f = this.read()
     const def = f.default !== HERE && hosts.some((h) => h.id === f.default) ? f.default : HERE
     // what the computer says of itself comes first; what the app around it told is for where it can say nothing
     const own = here.called || f.of[HERE]?.called || null
-    const one = (id: string, o: Pick<Environment, 'here' | 'kind' | 'called' | 'own' | 'status' | 'lastSeen' | 'url' | 'machine'>): Environment => {
+    const said = (v: Partial<Versioned>): Versioned => ({ version: v.version ?? null, upgrades: v.upgrades === true, upgrade: v.upgrade ?? null })
+    const one = (id: string, o: Pick<Environment, 'here' | 'kind' | 'called' | 'own' | 'status' | 'lastSeen' | 'url' | 'machine' | 'version' | 'upgrades' | 'upgrade'>): Environment => {
       const s = f.of[id] ?? {}, n = lives.get(id) ?? 0, most = s.most ?? null
       return { id, ...o, name: s.name ?? null, most, lives: n, full: most !== null && n >= most, default: id === def }
     }
     return [
-      one(HERE, { here: true, kind: here.kind, called: own ?? 'This computer', own: own !== null, status: 'online', lastSeen: null, url: null, machine: here.machine }),
-      ...hosts.map((h) => one(h.id, { here: false, kind: h.kind ?? null, called: h.name, own: true, status: h.status, lastSeen: h.lastSeen, url: h.url, machine: h.machine })),
+      one(HERE, { here: true, kind: here.kind, called: own ?? 'This computer', own: own !== null, status: 'online', lastSeen: null, url: null, machine: here.machine, ...said(here) }),
+      ...hosts.map((h) => one(h.id, { here: false, kind: h.kind ?? null, called: h.name, own: true, status: h.status, lastSeen: h.lastSeen, url: h.url, machine: h.machine, ...said(h) })),
     ]
   }
 

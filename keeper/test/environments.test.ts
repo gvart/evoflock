@@ -126,3 +126,34 @@ test('this computer goes by its own name: what was written down, else what the s
   e.change('here', { called: null }, known)
   assert.equal(here(null).own, false)
 })
+
+test('environments carry the version each runs, whether it upgrades itself, and an upgrade that runs there', () => {
+  const e = new Environments(dir())
+  const l = e.list({ kind: 'system', machine: null, version: '0.12.0', upgrades: true, upgrade: null }, [{ ...host('h1', 'attic'), version: '0.11.0', upgrades: true, upgrade: { to: '0.12.0', state: 'running', at: 7 } }, host('h2', 'shed')], new Map())
+  assert.deepEqual(l.map((x) => [x.id, x.version, x.upgrades, x.upgrade]), [['here', '0.12.0', true, null], ['h1', '0.11.0', true, { to: '0.12.0', state: 'running', at: 7 }], ['h2', null, false, null]])
+})
+
+test('Settings › Environments: a paired computer says its version and is upgraded only when asked; an old one is told apart', async () => {
+  const { w, k, hosts, fed, call } = await world()
+  writeSetup(k, { setupDone: true, passwordChanged: true, choices: {} })
+  const a = await agent(hosts, 'attic', { version: '0.11.0' }), old = await agent(hosts, 'shed')
+  try {
+    await fed.poll()
+    const list = async () => (await call('GET', '/api/environments')).body.environments.map((e: any) => [e.id, e.version, e.upgrades, e.upgrade?.state ?? null])
+    const first = await list()
+    assert.deepEqual(first.slice(1), [['h1', '0.11.0', true, null], ['h2', null, false, null]])
+    assert.match(String(first[0][1]), /^\d+\.\d+\.\d+$/, 'this computer says its own')
+    assert.ok(!a.seen.includes('POST /api/upgrade'), 'nothing is upgraded by itself')
+    // what is no version goes nowhere
+    assert.equal((await call('POST', '/api/environments/h1/upgrade', { version: '0.12.0 && reboot' })).status, 400)
+    assert.equal((await call('POST', '/api/environments/h9/upgrade', { version: '0.12.0' })).status, 404)
+    assert.deepEqual(await call('POST', '/api/environments/h1/upgrade', { version: '0.10.0' }), { status: 409, body: { ok: false, error: 'It runs 0.11.0 already.' } })
+    // asked for: it is told, and says at once that it is on its way
+    const up = await call('POST', '/api/environments/h1/upgrade', { version: '0.12.0' })
+    assert.equal(up.status, 200)
+    assert.deepEqual(up.body.environments.find((e: any) => e.id === 'h1').upgrade, { to: '0.12.0', state: 'running', at: 1 })
+    assert.equal(a.seen.filter((x) => x === 'POST /api/upgrade').length, 2)
+    // one from before it could do this answers something else: the page then shows the command
+    assert.equal((await call('POST', '/api/environments/h2/upgrade', { version: '0.12.0' })).status, 502)
+  } finally { await a.close(); await old.close(); await w.close() }
+})

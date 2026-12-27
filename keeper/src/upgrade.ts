@@ -1,0 +1,98 @@
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { placeHere } from './environments.ts'
+import { isLater, versionHere } from './house-parts.ts'
+
+/** A version as releases are named, without the v: three numbers. */
+export const isVersion = (v: unknown): v is string => typeof v === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v)
+
+/** How an upgrade that was asked for stands. Nothing is kept of one that came to its end: the version says it then. */
+export type Upgrade = { to: string; state: 'running' | 'failed'; at: number; error?: string }
+export type UpgradeCommand = { do: 'upgrade'; version: string }
+/** What a computer says of its version, beside what machine it is (GET /api/machine). */
+export type Versioned = { version: string | null; upgrades: boolean; upgrade: Upgrade | null }
+
+/** Longer than this and an upgrade that never said how it ended has failed. */
+export const TOO_LONG_MS = 45 * 60_000
+const file = (dir: string) => join(dir, 'upgrade.json')
+
+/** What is written down of the last upgrade asked for here; null when none is running and none failed. */
+export function readUpgrade(dir: string, now: number, here: string | null = versionHere()): Upgrade | null {
+  let v: Record<string, unknown>
+  try { v = JSON.parse(readFileSync(file(dir), 'utf8')) } catch { return null }
+  if (!isVersion(v?.to) || typeof v.at !== 'number' || (v.state !== 'running' && v.state !== 'failed')) return null
+  // it is that version now, or a later one: done
+  if (here && !isLater(v.to, here)) return null
+  const error = typeof v.error === 'string' ? v.error.slice(0, 600) : undefined
+  if (v.state === 'running' && now - v.at > TOO_LONG_MS) return { to: v.to, state: 'failed', at: v.at, error: 'It did not come to an end. Run the install command on that computer to see why.' }
+  return { to: v.to, state: v.state, at: v.at, ...(error ? { error } : {}) }
+}
+export function writeUpgrade(dir: string, u: Upgrade): void {
+  mkdirSync(dir, { recursive: true })
+  const tmp = `${file(dir)}.tmp`
+  writeFileSync(tmp, JSON.stringify(u), { mode: 0o644 })
+  chmodSync(tmp, 0o644)
+  renameSync(tmp, file(dir))
+}
+
+/** Whether this computer can bring itself to a newer version when asked: one where Evoflock runs on the system itself,
+ *  with systemd to run the installer beside the services it starts anew. A container is made anew by what made it. */
+export function upgradesHere(env: NodeJS.ProcessEnv = process.env, root = '/'): boolean {
+  if (env.EVOFLOCK_UPGRADES === '1') return true
+  if (env.EVOFLOCK_UPGRADES === '0') return false
+  return placeHere(env, root) === 'system' && existsSync(join(root, 'run/systemd/system')) && existsSync(join(root, 'opt/keeper/src/main-upgrade.ts'))
+}
+
+export const versioned = (dir: string, now: number): Versioned => ({ version: versionHere(), upgrades: upgradesHere(), upgrade: readUpgrade(dir, now) })
+/** Reads what another computer said of its version; one from before it could say gives nulls. */
+export function cleanVersioned(v: unknown): Versioned {
+  const x = (v ?? {}) as Record<string, unknown>, u = (x.upgrade ?? null) as Record<string, unknown> | null
+  const upgrade: Upgrade | null = u && isVersion(u.to) && (u.state === 'running' || u.state === 'failed') && typeof u.at === 'number'
+    ? { to: u.to, state: u.state, at: u.at, ...(typeof u.error === 'string' ? { error: u.error.slice(0, 600) } : {}) } : null
+  return { version: isVersion(x.version) ? x.version : null, upgrades: x.upgrades === true, upgrade }
+}
+
+export class NoUpgrade extends Error { readonly status: number; constructor(status: number, m: string) { super(m); this.status = status } }
+
+/** Starts an upgrade of this computer, as root. `run` starts the installer beside this program and returns at once.
+ *  Only to a later version than the one here, and one at a time. */
+export function startUpgrade(o: { version: unknown; dir: string; now: number; here?: string | null; can?: boolean; run: (version: string) => void }): Upgrade {
+  const here = o.here === undefined ? versionHere() : o.here
+  if (!isVersion(o.version)) throw new NoUpgrade(400, 'version must be one such as 0.12.0')
+  if (!(o.can ?? upgradesHere())) throw new NoUpgrade(409, 'This computer cannot upgrade itself. Run the install command on it.')
+  if (here && !isLater(o.version, here)) throw new NoUpgrade(409, `It runs ${here} already.`)
+  if (readUpgrade(o.dir, o.now, here)?.state === 'running') throw new NoUpgrade(409, 'An upgrade is running there already.')
+  const u: Upgrade = { to: o.version, state: 'running', at: o.now }
+  writeUpgrade(o.dir, u)
+  try { o.run(o.version) } catch (err) {
+    const failed: Upgrade = { ...u, state: 'failed', error: (err as Error).message.slice(0, 600) }
+    writeUpgrade(o.dir, failed)
+    throw new NoUpgrade(500, failed.error!)
+  }
+  return u
+}
+
+const REPO = 'gvart/evoflock'
+/** The newest release there is, as GitHub says; asked at most every six hours, and once an hour while it can't be reached.
+ *  Never waited for: what was last heard is given, and null before the first answer. */
+export class Newest {
+  private version: string | null = null
+  private at = -Infinity
+  private asking = false
+  private readonly o: { fetch: typeof fetch; now: () => number }
+  constructor(o: { fetch?: typeof fetch; now?: () => number } = {}) { this.o = { fetch: o.fetch ?? fetch, now: o.now ?? Date.now } }
+  get(): string | null {
+    const now = this.o.now()
+    if (!this.asking && now - this.at > (this.version ? 6 : 1) * 3600_000) { this.at = now; void this.ask() }
+    return this.version
+  }
+  async ask(): Promise<void> {
+    this.asking = true
+    try {
+      const r = await this.o.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'evoflock' }, signal: AbortSignal.timeout(15_000) })
+      const tag = r.ok ? ((await r.json()) as { tag_name?: unknown }).tag_name : null
+      const v = typeof tag === 'string' ? tag.replace(/^(evoflock-)?v/, '') : null
+      if (isVersion(v)) this.version = v
+    } catch { /* it keeps what it last heard */ } finally { this.asking = false }
+  }
+}

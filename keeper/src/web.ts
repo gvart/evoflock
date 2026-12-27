@@ -57,6 +57,7 @@ import { doorPages } from './web-doors.ts'
 import { bringsHouse, housePages } from './web-house.ts'
 import { readMachine } from './machine.ts'
 import { Environments, HERE, nameHere, placeHere, type Environment } from './environments.ts'
+import { isVersion, versioned, type Newest } from './upgrade.ts'
 import { experimentPages } from './web-experiments.ts'
 import { accessPages } from './web-access.ts'
 import { rolePages, type House } from './web-roles.ts'
@@ -91,6 +92,8 @@ import { checkProject, checkRel, contentType, isText, projectOf, type ProjectInf
 export type WebOptions = {
   /** the observatory's paired hosts: their creatures are listed and reached through them */
   federation?: { hosts: Hosts; fed: Federation }
+  /** asks GitHub for the newest release now and then; without it the pages are told of none */
+  newest?: Newest
   /** a host agent: HTTPS, open only to the paired observatory's certificate (by fingerprint), with no login of its own */
   mtls?: { key: string; cert: string; ca: string; peer(): string | null; forget(): void }
   port: number
@@ -1837,9 +1840,29 @@ function makeSite(o: SiteOptions) {
     const lives = new Map<string, number>()
     const count = (id: string, c: unknown) => { const x = c as { alive?: unknown; copy?: unknown; birth?: { state?: unknown } | null }; if (x?.copy !== true && (x?.alive === true || x?.birth?.state === 'preparing')) lives.set(id, (lives.get(id) ?? 0) + 1) }
     for (const c of o.all?.() ?? []) { const host = (c as { host?: unknown }).host; count(typeof host === 'string' ? host : HERE, c) }
-    return envs!.list({ kind: placeHere(), machine: readMachine(setupData ?? '/', now()), called: nameHere() }, (fed?.fed.hosts() ?? []).map((h) => ({ ...h, kind: fed!.fed.place(h.id) })), lives)
+    return envs!.list({ kind: placeHere(), machine: readMachine(setupData ?? '/', now()), called: nameHere(), ...versioned(setupData ?? '/', now()) }, (fed?.fed.hosts() ?? []).map((h) => ({ ...h, kind: fed!.fed.place(h.id), ...fed!.fed.versioned(h.id) })), lives)
   }
-  const envView = () => { const environments = envList(); return { default: environments.find((e) => e.default)!.id, environments, ...(fed ? {} : { alone: true }) } }
+  // the newest release there is, for a page that has no app around it to say which version it wants
+  const newest = envs ? o.newest ?? null : null
+  const envView = () => { const environments = envList(); return { default: environments.find((e) => e.default)!.id, environments, newest: newest?.get() ?? null, ...(fed ? {} : { alone: true }) } }
+  /** Brings one environment to a newer version: this computer through its helper, a paired one by asking it. Never by itself. */
+  async function upgradeEnv(req: IncomingMessage, res: ServerResponse, id: string) {
+    let version: unknown
+    try { version = obj(await readBody(req)).version } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    if (!isVersion(version)) return json(res, 400, { ok: false, error: 'version must be one such as 0.12.0' })
+    if (id === HERE) {
+      const r = await o.send({ do: 'upgrade', version }).catch((err): Result => ({ ok: false, error: (err as Error).message }))
+      return r.ok ? json(res, 200, { ok: true, ...envView() }) : json(res, r.status ?? 502, { ok: false, error: r.error ?? 'That did not work.' })
+    }
+    if (!fed?.hosts.byId(id)) return json(res, 404, { ok: false, error: 'no such environment' })
+    try {
+      const r = await fed.fed.upgrade(id, version)
+      if (r.status === 200) return json(res, 200, { ok: true, ...envView() })
+      // one from before it could do this has no such address
+      if (r.status === 404 || r.status === 405) return json(res, 409, { ok: false, error: 'This computer cannot upgrade itself. Run the install command on it.' })
+      return json(res, r.status >= 400 && r.status < 500 ? 409 : 502, { ok: false, error: typeof r.body.error === 'string' ? r.body.error : 'That did not work.' })
+    } catch { return json(res, 502, { ok: false, error: 'That computer does not answer.' }) }
+  }
   async function accept(req: IncomingMessage, res: ServerResponse) {
     tries.accept = tries.accept.filter((t) => t > now() - 10 * 60_000)
     if (tries.accept.length >= 20) return json(res, 429, { ok: false, error: 'too many tries; wait a few minutes' })
@@ -1940,7 +1963,7 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all(), ...bareHost, ...(fed ? { hosts: fed.fed.hosts() } : {}) })
       if (path === '/api/needs' && o.house) return json(res, 200, await o.house.needs(url.searchParams))
       if (path === '/api/hosts' && fed) return json(res, 200, { here: readMachine(setupData ?? '/', now()), hosts: fed.fed.hosts() })
-      if (path === '/api/machine' && !o.scoped) return json(res, 200, { ...readMachine(setupData ?? '/', now()), place: placeHere() })
+      if (path === '/api/machine' && !o.scoped) return json(res, 200, { ...readMachine(setupData ?? '/', now()), place: placeHere(), ...versioned(setupData ?? '/', now()) })
       if (path === '/api/environments' && envs) return json(res, 200, envView())
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/models' && ownModels) return modelsList(res)
@@ -2099,6 +2122,15 @@ function makeSite(o: SiteOptions) {
     if (method === 'PATCH' && ev && envs) {
       try { envs.change(ev[1]!, obj(await readBody(req)), (id) => id === HERE || !!fed?.hosts.byId(id)) } catch (err) { const m = (err as Error).message; return json(res, m === 'no such environment' ? 404 : 400, { ok: false, error: m }) }
       return json(res, 200, { ok: true, ...envView() })
+    }
+    const up = /^\/api\/environments\/(here|h\d{1,6})\/upgrade$/.exec(path)
+    if (method === 'POST' && up && envs) return upgradeEnv(req, res, up[1]!)
+    // from the house alone: this paired computer brings itself to a newer version
+    if (method === 'POST' && path === '/api/upgrade' && o.trusted && !o.scoped) {
+      let version: unknown
+      try { version = obj(await readBody(req)).version } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+      const r = await o.send({ do: 'upgrade', version: String(version) }).catch((err): Result => ({ ok: false, error: (err as Error).message }))
+      return json(res, r.ok ? 200 : r.status ?? 502, r.ok ? { ok: true } : { ok: false, error: r.error ?? 'That did not work.' })
     }
     if (method === 'PUT' && path === '/api/bounds') return boundsRoute(req, res)
     if (method === 'POST' && path === '/api/command') return command(req, res)
