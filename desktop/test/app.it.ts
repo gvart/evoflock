@@ -378,6 +378,9 @@ test('an older house elsewhere: the page is the app’s own, its version is said
     assert.deepEqual(got.part, [206, 10])
     assert.equal(got.status, 400)
     assert.equal(asked.includes('/app.js'), false)
+    // the letters are the app's own too: the house is not asked for one
+    assert.deepEqual(await own.evaluate(async () => { const r = await fetch('/fonts/inter-latin.woff2'); return [r.status, r.headers.get('content-type')] }), [200, 'font/woff2'])
+    assert.deepEqual(asked.filter((u) => u.includes('.woff2')), [])
     // the house can tell its person from a page that an agent made: who asks is as in a browser
     await own.evaluate(async () => { await fetch('/from-page', { method: 'POST' }); const f = document.createElement('iframe'); f.src = '/canvas/made/'; document.body.append(f) })
     await until('the frame asked', () => who['/from-frame'])
