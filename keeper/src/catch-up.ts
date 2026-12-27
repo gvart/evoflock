@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto'
-import { askModel, type Question } from './ai-help.ts'
+import type { Question } from './ai-help.ts'
 import type { WordView } from './chat.ts'
 import type { CatchCommand, Result } from './helper.ts'
-import { estimate, moneyOf, type LabSpent } from './lab.ts'
+import { askOnce, estimateFor, labModel, tooLittle, type LabModels } from './lab-ask.ts'
 import { Refused } from './minds.ts'
-import { CLAUDE, labLimit, moneyTrouble, readModels, tempToken, type ModelEntry } from './models.ts'
 import { plainReason } from './settings.ts'
 
 /** "Catch me up": three or four lines of what was said in a room while the owner was away, each with the message it leads
@@ -91,7 +90,7 @@ function heardFrom(v: unknown): Heard[] {
   return v as Heard[]
 }
 
-export type CatchUp = { clock(): number; /** not there on a host that keeps no models */ models?: { dir: string; relayPort: number; room(m: ModelEntry): Promise<number>; lab(): Promise<LabSpent> } }
+export type CatchUp = { clock(): number; /** not there on a host that keeps no models */ models?: LabModels }
 type Job = { at: number; a: CatchAnswer; stop: AbortController }
 
 /** The part of the helper, which alone may use the models. What it was told stays in its memory only while it asks; the
@@ -106,27 +105,22 @@ export function makeCatchUp(o: CatchUp) {
   async function ask(c: Record<string, unknown>): Promise<Result> {
     if (c.start !== undefined && typeof c.start !== 'boolean') throw new Refused(400, 'start must be true or false')
     if (!o.models) throw new Refused(409, 'models are not kept on this host')
-    if (c.model === CLAUDE) throw new Refused(409, 'this model cannot be asked for this; take one with a key, or one of your own')
-    const { dir, relayPort } = o.models, words = heardFrom(c.words), m = readModels(dir).find((x) => x.id === c.model)
-    if (!m) throw new Refused(404, 'no such model')
-    const trouble = moneyTrouble(m)
-    if (trouble) throw new Refused(409, trouble)
+    const { models } = o, words = heardFrom(c.words), m = labModel(models, c.model)
     const { q, leftOut } = questionOf(words), id = createHash('sha256').update(`${m.id}\n${q.prompt}`).digest('hex').slice(0, 16)
-    const cost = estimate(m, [{ calls: 1, bytes: Buffer.byteLength(q.system + q.prompt), answer: USUAL, atMost: AT_MOST }], moneyOf(labLimit(dir), m.money ? await o.models.lab() : null), m.money ? await o.models.room(m) : 0)
+    const cost = await estimateFor(models, m, [{ calls: 1, bytes: Buffer.byteLength(q.system + q.prompt), answer: USUAL, atMost: AT_MOST }])
     // nothing is awaited from here on: two presses are one question
     for (const [k, j] of jobs) if (j.a.state !== 'running' && o.clock() - j.at > KEPT_MS) jobs.delete(k)
     const had = jobs.get(id)
     if (had && had.a.state !== 'failed') return { ok: true, estimate: cost, catch: had.a }
     if (!c.start) return { ok: true, estimate: cost }
-    if (!cost.fits) throw new Refused(409, cost.short === 'lab' ? 'The lab has too little money left for today. More comes at midnight.' : 'This model has too little money left. Raise its limit, or take another one.')
+    if (!cost.fits) throw new Refused(409, tooLittle(cost.short))
     if ([...jobs.values()].filter((j) => j.a.state === 'running').length >= AT_ONCE) throw new Refused(409, 'other summaries are being made; try again in a minute')
-    const { token, end } = tempToken(dir, m.id, true)
     const mine: Job = { at: o.clock(), stop: new AbortController(), a: { id, state: 'running', model: m.id, leftOut } }
     jobs.delete(id)
     jobs.set(id, mine)
     for (const [k, j] of jobs) if (jobs.size > MAX_KEPT && j.a.state !== 'running') jobs.delete(k)
-    const over = (a: Partial<CatchAnswer>) => { Object.assign(mine.a, a); end() }
-    void askModel(m, q, { relayUrl: `http://127.0.0.1:${relayPort}/v1`, token, signal: AbortSignal.any([mine.stop.signal, AbortSignal.timeout(ASK_MS)]) })
+    const over = (a: Partial<CatchAnswer>) => { Object.assign(mine.a, a) }
+    void askOnce(models, m, q, AbortSignal.any([mine.stop.signal, AbortSignal.timeout(ASK_MS)]))
       .then((said) => { mine.stop.signal.throwIfAborted(); over({ state: 'done', lines: linesFrom(said, words) }) })
       .catch((err) => over({ state: 'failed', error: mine.stop.signal.aborted ? 'you stopped it' : (err as Error).name === 'TimeoutError' ? 'the model took too long; try again, or take another one' : plainReason(err) }))
     return { ok: true, estimate: cost, catch: mine.a }

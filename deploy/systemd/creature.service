@@ -22,6 +22,11 @@ ExecStartPre=+/usr/bin/env CREATURE_DATA=/var/lib/creature ENGINE_DIR=/home/crea
 ExecStart=/usr/bin/node /home/creature/engine/src/main.ts
 Restart=always
 RestartSec=5
+# What it runs may be heavy. The house, which its person looks at and writes in, comes first: each of its services has a weight of 100.
+CPUWeight=20
+IOWeight=20
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 
 [Install]
 WantedBy=multi-user.target

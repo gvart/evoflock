@@ -46,7 +46,8 @@ export function runArgs(p: CreaturePaths, e: CreatureEntry, o: { image: string; 
   if (fixed && !o.fixed) throw new Error('there is no engine for a creature without commands')
   return [
     'run', '-d', '--name', p.name, '--hostname', p.name, '--init', '--restart=no', '--user', `${e.uid}:${e.uid}`,
-    '--cpus', '2', ...(o.memoryLimit ? ['--memory', '2g'] : []), ...BARE, '--network', p.network,
+    // when the processor is short, the house comes first: everything else has 1024
+    '--cpus', '2', '--cpu-shares', '204', ...(o.memoryLimit ? ['--memory', '2g'] : []), ...BARE, '--network', p.network,
     // the host's screens are not its own
     ...(o.kind === 'podman' ? ['--security-opt', 'mask=/sys/class/drm'] : []),
     '-v', `${p.home}:${HOME}`, '-v', `${p.data}:${DATA}`, '--env-file', p.envFile,
@@ -281,6 +282,8 @@ export function containerHost(o: ContainerHostOptions) {
       }
     },
     ops,
+    /** makes the network of containers in which nobody lives, when it is missing */
+    open: (): void => ensureNetwork(OPEN_NET),
     /** the network for a container that does something for it and in which nothing of it runs, made when missing: its own, unless that has no internet */
     network: (id: number): string => { const net = netFor(id); ensureNetwork(net); return net.network },
     service: (id: number, action: 'stop' | 'start') => (action === 'stop' ? stop(id) : start(id)),

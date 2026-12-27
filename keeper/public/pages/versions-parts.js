@@ -149,14 +149,14 @@ export async function goBack(cx, v, name) {
 }
 
 // ---- the lab's models
-/** Those that can be asked for the lab: the Claude plan cannot. */
-export const labModels = async (signal) => { const r = await get('/models', signal); return r.models.filter((m) => m.provider !== 'claude') }
+/** Those that can be asked for the lab. */
+export const labModels = async (signal) => { const [r, { askable }] = await Promise.all([get('/models', signal), import('../lib/jar.js')]); return askable(r.models) }
 /** Asks what it costs, opens the jar where that is much, and starts it. Gives the answer, or null when it was not started. */
 export async function begin(button, path, body, go) {
-  const { spend } = await import('../lib/jar.js')
+  const { spend, tooLittle } = await import('../lib/jar.js')
   try {
     const e = (await post(path, body)).estimate
-    if (!e.fits) { say(e.short === 'lab' ? 'The lab has too little money left for today. More comes at midnight.' : 'This AI has too little money left. Raise its limit under Models, or take another one.', { bad: true }); return null }
-    return await spend(button, { about: e.free ? 0 : e.about, go }) ? await post(path, { ...body, start: true }) : null
+    if (!e.fits) { say(tooLittle(e), { bad: true }); return null }
+    return await spend(button, { about: e.free ? 0 : e.about, plan: e.plan, go }) ? await post(path, { ...body, start: true }) : null
   } catch (err) { if (err.status !== 401) say(err.message, { bad: true }); return null }
 }

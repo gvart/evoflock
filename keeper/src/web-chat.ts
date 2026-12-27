@@ -31,12 +31,15 @@ export type ChatContext = {
   tell(id: number, c: Command, note: Record<string, unknown>): Promise<Result>
   /** asks the helper for something about the chat itself; `note`: kept in the log */
   ask(c: CatchCommand, note?: Record<string, unknown>): Promise<Result>
+  /** how long a page waits to hear that words got through; 2 seconds if left out */ patience?: number
   /** the name of a project that needs this room as it is */
   uses?(room: number): string | null
   json(res: ServerResponse, status: number, body: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
 }
 const PAGE = 300
+/** How long the page waits to hear that it got through, and when it is tried again. */
+const PATIENCE = 2000, AGAIN = [3000, 10_000, 30_000, 60_000, 60_000, 60_000, 300_000]
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
 
 /** Creatures that wrote in the same thread under their own names, in the lives they live now. */
@@ -123,18 +126,59 @@ export function chatRoutes(c: ChatContext) {
   const unreadIn = (r: RoomView) => (r.kind === 'one' && !r.closed && !isAfar(r.creature!) ? c.talkUnread(r.creature!) : r.unread)
   const unread = (r: RoomView) => ({ ...r, unread: unreadIn(r), creature: r.creature === null ? null : id_(r.creature), members: r.members.map((m) => ({ ...m, creature: id_(m.creature) })), last: r.last && wordOut(r.last) })
 
-  /** Into a room with one creature, through the helper: only what it took was said. */
+  // ---- words for one alone. They are taken at once and kept until its place has them, however busy its computer is
+  const waiting = new Map<number, (r: Result) => void>(), going = new Set<number>(), tries = new Map<number, number>(), timers = new Map<number, NodeJS.Timeout>()
+  let closed = false
+  /** It did not get through now, but may later. The last ones are said here, or by a paired house from before `later`. */
+  const isLater = (r: Result) => r.later === true || /did not answer|cannot (be )?reach|unreadable reply|not answer properly/.test(r.error ?? '')
+  function again(ch: Chat, creature: number, ms: number): void {
+    clearTimeout(timers.get(creature))
+    timers.set(creature, setTimeout(() => void bring(ch, creature), ms).unref())
+  }
+  /** Brings one creature what it has still to get, in order. */
+  async function bring(ch: Chat, creature: number): Promise<void> {
+    if (closed || going.has(creature)) return
+    going.add(creature)
+    clearTimeout(timers.get(creature))
+    try {
+      for (let id = ch.nextPost(creature); id !== null; id = ch.nextPost(creature)) {
+        const whole = ch.parcel(id)
+        // the host of one afar may be from before a message had more than its words
+        const p = isAfar(creature) && !ch.hears(creature) ? { text: whole.text } : whole
+        const r = await c.tell(creature, { do: 'message', ...p }, { length: p.text.length, ...(whole.files.length ? { files: whole.files.length } : {}) })
+        if (closed) return
+        const heard = waiting.get(id)
+        if (r.ok) { ch.posted(id); tries.delete(creature) } else if (isLater(r)) {
+          const n = tries.get(creature) ?? 0
+          tries.set(creature, n + 1)
+          again(ch, creature, AGAIN[Math.min(n, AGAIN.length - 1)]!)
+          heard?.(r)
+          return
+        } else if (heard) ch.unsay(id)
+        else ch.lost(id, r.error ?? 'it could not be sent')
+        heard?.(r)
+      }
+    } catch (err) {
+      if (closed) return
+      console.error('chat: words that wait:', err)
+      again(ch, creature, AGAIN.at(-1)!)
+    } finally { going.delete(creature) }
+  }
+  /** Into a room with one creature. What it does not take at all was not said; what it can't take now is brought later. */
   async function deliver(ch: Chat, id: number, roomId: number): Promise<void> {
     const r = ch.rooms().find((x) => x.id === roomId)!
     if (r.kind !== 'one') return
-    const whole = ch.parcel(id)
-    // the host of one afar may be from before a message had more than its words
-    const p = isAfar(r.creature!) && !ch.hears(r.creature!) ? { text: whole.text } : whole
-    const sent = await c.tell(r.creature!, { do: 'message', ...p }, { length: p.text.length, ...(whole.files.length ? { files: whole.files.length } : {}) })
-    if (sent.ok) return
-    ch.unsay(id)
+    ch.post(id)
+    let timer: NodeJS.Timeout | undefined
+    const first = new Promise<Result | null>((done) => { waiting.set(id, done); timer = setTimeout(() => done(null), c.patience ?? PATIENCE) })
+    void bring(ch, r.creature!)
+    const sent = await first
+    clearTimeout(timer); waiting.delete(id)
+    if (!sent || sent.ok || isLater(sent)) return
     throw new No(sent.error ?? 'it could not be sent', /Talk is closed|nobody lives here/.test(sent.error ?? '') ? 409 : 502)
   }
+  // what waited when this program ended
+  setTimeout(() => { if (closed || !existsSync(c.chatDb)) return; try { const ch = chat(); for (const id of ch.postsFor()) void bring(ch, id) } catch (err) { console.error('chat: words that wait:', err) } }, 2000).unref()
 
   const pairs = (l: [number, number][]) => l.map(([a, b]) => [id_(a), id_(b)])
   // ---- what the owner missed
@@ -305,6 +349,6 @@ export function chatRoutes(c: ChatContext) {
       }
       return true
     },
-    close: () => { made?.close(); made = undefined },
+    close: () => { closed = true; for (const t of timers.values()) clearTimeout(t); made?.close(); made = undefined },
   }
 }

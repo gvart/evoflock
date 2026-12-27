@@ -221,9 +221,8 @@ test('a host that is away: its creature stays in the room and hears it later; on
   assert.equal(all.creatures.find((c: any) => c.id === `h1:${fjord}`).away, true)
   assert.equal(all.rooms.find((r: any) => r.id === room).members.length, 2)
   const one = all.rooms.find((r: any) => r.creature === `h1:${fjord}`).id
-  const no = await w.call('POST', `/chat/rooms/${one}/messages`, { text: 'are you there?' })
-  assert.deepEqual([no.status, no.error], [502, 'that host cannot be reached'])
-  assert.equal((await said(one)).some((m: any) => m.text === 'are you there?'), false, 'it was not said')
+  assert.equal((await w.call('POST', `/chat/rooms/${one}/messages`, { text: 'are you there?' })).ok, true)
+  assert.equal((await said(one)).find((m: any) => m.text === 'are you there?').sending, 'waits', 'it is kept until the host is back')
   assert.equal((await w.call('POST', `/chat/rooms/${room}/messages`, { text: 'see you' })).ok, true)
   await w.back()
   await f.ask()

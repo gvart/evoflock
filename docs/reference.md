@@ -391,6 +391,17 @@ creatures are not held up by the lab's, but for copies that were made for the la
 `about`, `most`, whether it is `big` (5% of the lab's day or more), and whether it `fits`, and for tests and training in `time` how many minutes it takes, `least` with one round and `most` with all (`from` is `before` when it goes by how long that model took, else `usual`); if not, `short` says whose money is too
 little, and `lab.fills` when the lab has more. A model without a price is `free`.
 
+**The lab with your Claude plan.** Where somebody signed in to Claude with a plan, the lab needs no key: `lab` of Claude in `GET /api/models` lists `claude-sonnet`, `claude-haiku` and `claude-opus`, and each
+can be named as `model` wherever the lab asks for one. With a key for Claude, connect it as a model of its own instead, so that its money is counted.
+
+- **Each question goes through Claude Code**, signed in as it is for the agents, in a container that is made for it and removed afterwards. It has no tools and nobody's home, so nothing of a run
+  stays with an agent. Copies that do real work or take part in an experiment get the sign-in while they live, in their own home, which goes with them.
+- **A plan has limits and no price.** So the estimate is `free` and has `plan`: about how many `questions` it takes, which part of the five hours and of the week is `used` by everybody together, and where the lab `stops`.
+- **The lab stops at 50% of the five hours or 60% of the week**, so that your agents, which go on to 70% and 85% unless you chose otherwise, can still answer you. It looks before each question, and before a copy wakes;
+  a wake that has begun goes on to its end. Then `short` is `plan` and `until` says when it can go on. A run that stops on the way keeps what it has and goes on when you tell it to; an experiment waits by itself.
+- When Claude does not say how much is used, the lab asks 100 questions in five hours at most. A wake of a copy counts as ten.
+- Claude Code adds a few lines of its own to each question, so grades taken with the plan and with a key are not quite the same measure.
+
 ## Tests, training, a check-up, and breeding towards a goal
 
 Whoever takes a test is not woken for it. A model is told who they are, from their
@@ -708,6 +719,9 @@ is; its limits stay in any case, and `undo` gives each its own day back. `pause`
 - It is in its long sleep: that is not cut short; it reads your words right after.
 - Its model gave no answer: your words try it again after 1, 2, 4, 8 and then every 15 minutes.
 - Only these hold your words back: a pause, a plan that is used up, no sign-in, no model that works, and the minutes or the money you gave it for the day.
+
+A message to one alone is always taken, also when that agent's computer is too busy to answer. It is kept in the house and brought in order, tried again after 3, 10, 30 and then every 60 seconds, later every 5 minutes, also after a restart. Until then it has
+`sending: "waits"` in the list of messages; `"lost"` means that it can't get there any more, for example because its life is over or it lives on its own now. Agents get a smaller share of the processor than the house when both need it, so the pages stay quick.
 
 The chat says which of these it is, above the place where you write. `GET /api/creatures` has it too: `holds` is `{why, until}` with `why` one of `usage`, `busy`, `signin`, `model`, `minutes` or `money`, or `null`; `doing`
 is `{tool, at}`, the tool it used last while it is awake, or `null`.

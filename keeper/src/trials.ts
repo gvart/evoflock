@@ -10,14 +10,16 @@ import { BENCHES, benchTasks, SEED, type Bench } from './bench-tasks.ts'
 import { clean, hadOf, markOf, parseGenome, type Benched, type Genome, type Item, type Tested } from './genes.ts'
 import { listGenomes, type Parent } from './genomes.ts'
 import { refused, type HelperEnv, type Result } from './helper.ts'
-import { estimate, moneyOf, type Estimate, type LabMoney, type LabSpent, type Work } from './lab.ts'
+import { estimate, moneyOf, type Estimate, type LabMoney, type Work } from './lab.ts'
+import { labModel, planned as withPlan, tooLittle, type LabModels } from './lab-ask.ts'
+import { onPlan, PlanFull } from './claude-lab.ts'
 import { isZone, tonight } from './job-times.ts'
 import { isOver, OVER, type Seed } from './lifecycle.ts'
 import { readLives, type LifeEntry } from './lives.ts'
 import { mayChange, NEVER, noMind } from './lock.ts'
 import { NoMind, Refused, type Lacking } from './minds.ts'
 import { clashesOf, isGone, type Side } from './mix.ts'
-import { CLAUDE, formatOf, labLimit, moneyTrouble, readDesk, readModels, tempToken, type ModelEntry } from './models.ts'
+import { formatOf, labLimit, readDesk, tempToken, type ModelEntry } from './models.ts'
 import { most } from './money.ts'
 import { plainReason } from './settings.ts'
 import { added as addedTasks, alike, bear, checked, checking, compare, deciding, invented, inventing, isRight, judged, judging, line, mustBe, nameless, parseTest, planned, planning, pointsOf, proofFrom, rightOf, sheet, taught, teaching, whyOf, worth, writing, written, type Asked, type Change, type Finding, type Score } from './trial-marks.ts'
@@ -99,7 +101,7 @@ export type TrialHost = {
   side(v: unknown): Promise<Side>
   /** chance, from 0 to 1 */ random?(): number
   /** how long a call that failed waits before it is tried again */ waitMs?: number
-  models?: { dir: string; relayPort: number; room(m: ModelEntry): Promise<number>; lab(): Promise<LabSpent> }
+  models?: LabModels
   /** where copies do real work; without it there are only questions */ bench?: BenchHost
 }
 
@@ -238,12 +240,7 @@ export function makeTrials(file: string, o: TrialHost) {
   // ---- money
   function model(id: unknown, what = 'model'): ModelEntry {
     if (!o.models) throw new Refused(409, 'models are not kept on this host')
-    if (id === CLAUDE) throw new Refused(409, 'this model cannot be asked for this; take one with a key, or one of your own')
-    const m = readModels(o.models.dir).find((x) => x.id === id)
-    if (!m) throw new Refused(id === undefined ? 400 : 404, id === undefined ? `${what} must name a model` : 'no such model')
-    const trouble = moneyTrouble(m)
-    if (trouble) throw new Refused(409, trouble)
-    return m
+    return labModel(o.models, id, what)
   }
   const bytesOf = (q: Asked) => Buffer.byteLength(q.system + q.prompt)
   /** What it takes that somebody takes some tests, and that they are marked. */
@@ -267,17 +264,23 @@ export function makeTrials(file: string, o: TrialHost) {
     const paid = [...by.values()].some((p) => p.m.money), today: LabMoney = moneyOf(labLimit(o.models!.dir), paid ? await o.models!.lab() : null)
     // for another time a whole day counts, not what is left of this one
     const lab: LabMoney = later ? { ...today, today: 0, left: today.limit } : today
-    let about = 0, top = 0, short: Estimate['short']
+    let about = 0, top = 0, short: Estimate['short'], plan: Estimate['plan']
     const left = (n: number) => (cap === null ? n : Math.min(n, cap))
     for (const p of by.values()) {
-      const room = !p.m.money ? 0 : later ? Math.min(p.m.money.day, p.m.money.week) : await o.models!.room(p.m), e = estimate(p.m, p.work, lab, room)
+      const room = !p.m.money ? 0 : later ? Math.min(p.m.money.day, p.m.money.week) : await o.models!.room(p.m), e = withPlan(o.models!, p.m, p.work, estimate(p.m, p.work, lab, room))
+      if (e.plan) {
+        plan = { ...e.plan, questions: e.plan.questions + (plan?.questions ?? 0) }
+        // at another time there is another part of the plan
+        if (e.short && !later) short ??= e.short
+        continue
+      }
       // one call must fit in any case
       const one = estimate(p.m, p.work.map((w) => ({ ...w, calls: 1 })).slice(0, 1), lab, room)
       about += e.about; top += e.most
       if (!e.free && (one.short ?? (left(e.about) > room ? 'model' : undefined))) short ??= one.short ?? 'model'
     }
-    if (left(about) > lab.left && paid) short = 'lab'
-    return { free: !paid, about: left(about), most: left(top), big: paid && left(about) >= lab.limit * 0.05, fits: short === undefined, ...(short ? { short } : {}), lab: today }
+    if (left(about) > lab.left && paid && short !== 'plan') short = 'lab'
+    return { free: !paid, about: left(about), most: left(top), big: paid && left(about) >= lab.limit * 0.05, fits: short === undefined, ...(short ? { short } : {}), ...(plan ? { plan } : {}), lab: today }
   }
   const sort = (m: ModelEntry, atMost: number | 'work') => `${m.id} ${atMost}`
   /** How long some work takes, by the last pieces of work of the same models. */
@@ -291,7 +294,7 @@ export function makeTrials(file: string, o: TrialHost) {
         if (calls) known.set(key, l.reduce((n, x) => n + x[1], 0) / calls)
       }
       if (!known.has(key)) from = 'usual'
-      return known.get(key) ?? (atMost === 'work' ? 180_000 : atMost >= WRITE.most ? 45_000 : atMost >= HELP.most ? 15_000 : 5000) * (m.money ? 1 : 6)
+      return known.get(key) ?? (atMost === 'work' ? 180_000 : atMost >= WRITE.most ? 45_000 : atMost >= HELP.most ? 15_000 : 5000) * (m.money ? 1 : onPlan(m) ? 2 : 6)
     }
     const minutes = (l: Part[]) => Math.max(1, Math.round(l.reduce((n, { m, work, jobs }) => n + (jobs ? (jobs / Math.min(bench!.lanes(!m.money), jobs)) * each(m, 'work') : work.reduce((k, w) => k + (w.calls / Math.min(lanes(m), Math.max(1, w.calls))) * each(m, w.atMost ?? ANSWER.most), 0)), 0) / 60_000))
     return { least: minutes(least), most: minutes(parts), from }
@@ -300,7 +303,7 @@ export function makeTrials(file: string, o: TrialHost) {
     if (go !== undefined && typeof go !== 'boolean') throw new Refused(400, 'start must be true or false')
     const e = { ...await cost(parts, cap, later), time: timeOf(parts, least) }
     if (go && later && !e.fits) throw new Refused(409, e.short === 'lab' ? 'This costs more than the lab may spend in a day. Raise its limit, or say how much this may spend.' : 'This costs more than this model may spend in a day. Raise its limit, or take another one.')
-    if (go && !e.fits) throw new NotYet(409, e.short === 'lab' ? 'The lab has too little money left for today. More comes at midnight.' : 'This model has too little money left. Raise its limit, or take another one.')
+    if (go && !e.fits) throw new NotYet(409, tooLittle(e.short))
     if (go && !later && live.size >= MAX_RUNNING) throw new NotYet(409, `${MAX_RUNNING} things run in the lab already; wait for one, or stop one`)
     return { e, go: go === true }
   }
@@ -331,13 +334,14 @@ export function makeTrials(file: string, o: TrialHost) {
       j.stop.signal.throwIfAborted()
       const took = await setAside(j, hold)
       const began = performance.now()
-      const call = askCounted(m, { ...q, atMost }, { relayUrl: `http://127.0.0.1:${o.models!.relayPort}/v1`, token: token(j, m), signal: AbortSignal.any([j.stop.signal, AbortSignal.timeout(CALL_MS)]) })
+      const signal = AbortSignal.any([j.stop.signal, AbortSignal.timeout(CALL_MS)])
+      const call = (onPlan(m) ? o.models!.claude!.ask(m, q, signal).then((text) => ({ text, cost: 0 })) : askCounted(m, { ...q, atMost }, { relayUrl: `http://127.0.0.1:${o.models!.relayPort}/v1`, token: token(j, m), signal }))
         .then((a) => { took(a.cost ?? hold); const p = (r.pace ??= {})[sort(m, atMost)] ??= [0, 0]; p[0]++; p[1] = Math.round(p[1] + performance.now() - began); return a.text }, (err) => { took(err instanceof Refused ? 0 : hold); throw err })
       const settled: Promise<unknown> = call.then(() => {}, () => {}).finally(() => j.open.delete(settled))
       j.open.add(settled)
       try { return (await call).trim() } catch (err) {
         j.stop.signal.throwIfAborted()
-        if (NO_MONEY.has((err as Error).message)) throw new Halt((err as Error).message)
+        if (err instanceof PlanFull || NO_MONEY.has((err as Error).message)) throw new Halt((err as Error).message)
         if (n >= TRIES) throw (err as Error).name === 'TimeoutError' ? new Refused(504, 'the model took too long; try again, or take another one') : err
         await pause(j, (o.waitMs ?? 5000) * n)
       }
@@ -352,7 +356,7 @@ export function makeTrials(file: string, o: TrialHost) {
     return out
   }
   // a server at home has one processor to think with
-  const lanes = (m: ModelEntry) => (m.money ? LANES : 1)
+  const lanes = (m: ModelEntry) => (m.money ? LANES : onPlan(m) ? 2 : 1)
   /** An answer in JSON: asked once more when it is none. */
   async function read<T>(j: Job, m: ModelEntry, q: Asked, size: typeof HELP, fn: (said: string) => T): Promise<T> {
     const first = await ask(j, m, q, size.most)

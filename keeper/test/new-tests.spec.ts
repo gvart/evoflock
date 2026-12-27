@@ -100,10 +100,30 @@ test('something big opens the jar first, and no means no', async ({ page }) => {
   await expect.poll(() => l.sent.at(-1)!.body).toEqual({ kind: 'write', model: 'm1', wish: 'Plans a week', start: true })
 })
 
+test('the Claude plan can be asked: how much, how much is used, and where the lab stops, before it starts', async ({ page }) => {
+  const plan = { questions: 240, used: { five: 0.23, week: 0.12, at: Date.now() }, stops: { five: 0.5, week: 0.6 } }
+  const l = await lab(page, { models: [], estimate: estimate({ free: true, about: 0, most: 0, plan }) })
+  await page.route('**/api/models', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ models: [{ id: 'claude', name: 'Claude', provider: 'claude', test: null, shared: true, lab: [{ id: 'claude-sonnet', name: 'Claude Sonnet' }, { id: 'claude-haiku', name: 'Claude Haiku' }] }] }) }))
+  await enter(page, house, '#/tests')
+  await expect(page.getByText('The lab needs a model')).toHaveCount(0)
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: 'New test' }).click()
+  await page.getByLabel('The new test').fill('Plans a week')
+  await page.getByRole('button', { name: 'Write the test' }).click()
+  const says = page.getByRole('dialog', { name: 'This asks Claude about 240 questions' })
+  await expect(says).toContainText('23% of the five hours and 12% of the week were used')
+  await expect(says).toContainText('The lab stops when 50% of the five hours or 60% of the week are used')
+  await says.getByRole('button', { name: 'Not now' }).click()
+  expect(l.sent).toHaveLength(1)
+  await page.getByRole('button', { name: 'Write the test' }).click()
+  await says.getByRole('button', { name: 'Write the test' }).click()
+  await expect.poll(() => l.sent.at(-1)!.body).toEqual({ kind: 'write', model: 'claude-sonnet', wish: 'Plans a week', start: true })
+})
+
 test('without a model of its own the page says so, and a failed run says why', async ({ page }) => {
   await lab(page, { models: [], runs: [testRun(3, { ...base(3, { state: 'failed', why: 'the model did not answer' }) } as never)] })
   await enter(page, house, '#/tests')
-  await expect(page.getByText('The lab needs a model with a key, or one on this computer.')).toBeVisible()
+  await expect(page.getByText('The lab needs a model: sign in to Claude with your plan, add one with a key, or use one on this computer.')).toBeVisible()
   await expect(page.getByText('the model did not answer')).toBeVisible()
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await expect(page.getByRole('button', { name: 'New test' })).toBeDisabled()
