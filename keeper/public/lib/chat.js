@@ -178,6 +178,8 @@ async function command(room, text) {
   return true
 }
 export const undoCommand = (room, log) => post(`/roles/log/${log}/undo`).then(() => { void refresh(); return loadWords(room) })
+/** Takes back what one was allowed with an answer in this conversation. */
+export const takeBack = (room, grant) => del(`/access/grants/${grant}`).finally(() => loadWords(room))
 
 let timer = null, watching = null
 /** The room whose words are on the screen: asked for more often. null: none. */

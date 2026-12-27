@@ -668,6 +668,27 @@ export function makeRoles(file: string, h: RoleHost) {
     }
   }
 
+  const grantOf = (r: Role, a: Act) => (a.tool === 'own' ? null : h.policy?.granted?.(r.who.creature, a.tool, [...(a.target === NOBODY ? [] : [a.target]), ...(a.tool === 'breed' ? [Number(a.args.pick)] : [])]) ?? null)
+  /** Whether the person has to say yes to this each time. */
+  function mustAsk(r: Role, a: Act, g = grantOf(r, a)): boolean {
+    const by = r.who.creature
+    if (a.tool === 'own') return modeOf(r, 'own', by, a.args.pick) === 'asks'
+    return modeOf(r, a.tool, a.target) === 'asks' || (a.tool === 'breed' && modeOf(r, 'breed', Number(a.args.pick)) === 'asks')
+      // two that look after each other could otherwise raise each other without end
+      || (a.target !== NOBODY && !g?.named && roleOf(a.target) !== undefined) || (a.tool === 'computer' && h.ids().some((id) => id !== by && roleOf(id) !== undefined))
+  }
+  /** Closes what waits for a yes though none is needed for it by now, and gives what that was. Whoever asked does it itself. */
+  function met(): ActView[] {
+    sweep()
+    if (stopped()) return []
+    return all<Row>("SELECT * FROM acts WHERE state = 'waiting'").flatMap((x) => {
+      const r = x.by_creature === null ? undefined : roleOf(x.by_creature) ?? justOwn(x.by_creature)
+      if (!r || mustAsk(r, { tool: x.tool, target: x.target, args: JSON.parse(x.args) as Args, why: x.why } as Act)) return []
+      run("UPDATE acts SET state = 'gone', answered_at = ?, say = ? WHERE id = ? AND state = 'waiting'", h.now(), 'it is allowed by now', x.id)
+      return [viewOf(get(x.id))]
+    })
+  }
+
   async function act(by: number, v: unknown): Promise<RoleAnswer> {
     let a = readAct(v)
     const r = roleOf(by) ?? justOwn(by)
@@ -692,7 +713,7 @@ export function makeRoles(file: string, h: RoleHost) {
     if (notThis) throw new Refused(403, notThis)
     const since = h.now() - DAY, args = JSON.stringify(a.args)
     const did = all<Row>("SELECT * FROM acts WHERE role = ? AND (at > ? OR answered_at > ?) AND state <> 'gone'", r.id, since, since)
-    const g = a.tool === 'own' ? null : h.policy?.granted?.(by, a.tool, [...(a.target === NOBODY ? [] : [a.target]), ...(a.tool === 'breed' ? [Number(a.args.pick)] : [])]) ?? null
+    const g = grantOf(r, a)
     const same = did.filter((x) => x.tool === a.tool && (FOR_ALL.includes(a.tool) || x.target === a.target) && x.by_life === r.who.life)
     const waits = same.find((x) => x.state === 'waiting' && x.args === args)
     if (waits) return { act: viewOf(waits) }
@@ -700,9 +721,7 @@ export function makeRoles(file: string, h: RoleHost) {
     if (open) return { act: viewOf(open) }
     if (!g && same.some((x) => x.state === 'no' && about(JSON.parse(x.args) as Args) === about(a.args))) throw new Refused(403, 'your person said no to that. Do not ask for it again today')
     if ((!g?.counted && same.length >= OFTEN[a.tool]) || did.length >= MOST_ACTS) throw new Refused(429, `you did that often enough today${a.tool === 'own' ? '' : `. If it is needed more often, ask with ask_permission and say how many times`}`)
-    // two that look after each other could otherwise raise each other without end
-    const asks = a.tool === 'own' ? modeOf(r, 'own', by, a.args.pick) === 'asks' : modeOf(r, a.tool, a.target) === 'asks' || (a.tool === 'breed' && modeOf(r, 'breed', Number(a.args.pick)) === 'asks') || (a.target !== NOBODY && !g?.named && roleOf(a.target) !== undefined) || (a.tool === 'computer' && h.ids().some((id) => id !== by && roleOf(id) !== undefined))
-    if (!asks) return perform(put(r, a, 'running', false), r, g?.counted ? g.use() : undefined)
+    if (!mustAsk(r, a, g)) return perform(put(r, a, 'running', false), r, g?.counted ? g.use() : undefined)
     if (did.filter((x) => x.state === 'waiting').length >= MAX_WAITING) throw new Refused(429, 'too much waits for a yes from your person already')
     return { act: viewOf(put(r, a, 'waiting', true)) }
   }
@@ -848,6 +867,7 @@ export function makeRoles(file: string, h: RoleHost) {
     /** What waits, and what was answered in the last 7 days. */
     /** The groups, with who lives in them now: policies can be given to them. */
     groupsNow: () => groups().map((g) => ({ id: g.id, name: g.name, members: g.members.filter(lives).map((l) => l.creature) })),
+    met,
     asks(): ActView[] { sweep(); return all<Row>("SELECT * FROM acts WHERE asked = 1 AND (state = 'waiting' OR answered_at > ?) ORDER BY id DESC LIMIT 300", h.now() - WAITS).map(viewOf) },
     /** The person paused it or let it go on: from now on that is theirs. */
     touched(creature: number): void { run('DELETE FROM pauses WHERE creature = ?', creature) },
