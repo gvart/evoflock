@@ -1,0 +1,39 @@
+docs/self-hosting.md
+  s_4de75ecc589763::t_7750149d5b093d 72
+docs/reference.md
+  s_4de75ecc589763::t_c33bd68ab2e97a 996
+keeper/public/pages/access.js
+  s_4de75ecc589763::t_fb45961041b90a 133-134,142-143,145,150
+README.md
+  s_4de75ecc589763::t_65e7faac638f4b 41
+keeper/public/pages/house.js
+  s_4de75ecc589763::t_c65f3c057f9577 33
+keeper/public/app.js
+  s_4de75ecc589763::t_c782994b4f405f 77
+keeper/public/pages/app.js
+  s_4de75ecc589763::t_e5d04a3bccfa3d 39
+keeper/test/new-access.spec.ts
+  s_4de75ecc589763::t_4b3d1bb9e73f35 27,32,35,48-58
+keeper/test/new-steady.spec.ts
+  s_4de75ecc589763::t_71de8347e7d5ba 20
+keeper/public/pages/steady.js
+  s_4de75ecc589763::t_3823173668f5df 42
+docs/models.md
+  s_4de75ecc589763::t_79e73496a9725a 3,5,7-9,18-19,21,23,27,29,31,34-35,44,47,64,72,81,87,94,116,122,124,126,129,143,146-148,150,155-156,158,160,170,173,181,183,185,187,193,195-196,200,207-210,212-213,218,224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c06dc5b1314c1c29edb95df3e482ebbcddd9c64c",
+  "prompts": {},
+  "sessions": {
+    "s_4de75ecc589763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6039bac0-1d33-4b7b-adae-e69f34eec1a9",
+        "model": "unknown"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
