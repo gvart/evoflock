@@ -1,11 +1,11 @@
 import { createHash, createPublicKey, verify } from 'node:crypto'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { COLOURS } from './colours.ts'
 import { bodyFrom, type Body } from './evolve.ts'
 import { canonical, MAX_GENOME, TICKET, type Genome } from './genes.ts'
-import { houseProof, ownKey, signGenome } from './genome-sign.ts'
+import { houseConfirms, houseProof, ownKey, signGenome } from './genome-sign.ts'
 import { readSealed, writeSealed, type Place } from './seal.ts'
 
 /** evoflock.com, where people share agents: signing in with an account there, bringing an agent from there, and sharing one.
@@ -19,6 +19,10 @@ export const SITE = 'https://evoflock.com'
  *  from there is taken only with a receipt that one of them signed. A new key is added here before the site begins to use it. */
 export const SITE_KEYS = ['to303GmXdFKhPIXDxUFH1TBo2TtHfxOrvJYc5DzwWy4']
 export type Stars = { stars: number; from: number }
+/** What this house got with somebody else's agent, for the site. `model`: the id the provider gives it, in small letters. */
+export type Confirm = { maker: string; agent: string; version: number; bench: string; model: string; seed: string; times: number; adds: number; low: number; high: number }
+/** What the site says to it: whether it fits what the maker measured, and how many others did or did not. */
+export type Confirmed = { fits: boolean; confirmed: number; differed: number }
 export type Shared = { name: string; slug: string; latest: number; page: string; downloads: number; stars: Stars | null }
 export type AccountView = { state: 'out' | 'waiting' | 'in'; username: string | null; page: string | null; since: number | null
   /** what the person says yes to, and where */ code: string | null; link: string | null; until: number | null
@@ -47,7 +51,7 @@ export type EvoflockOptions = { /** KEEPER_DATA */ dir: string; clock: () => num
   /** for tests: another site, how often it is asked, in ms, and the keys its receipts are signed with (none: it gives no receipts) */ base?: string; every?: number; keys?: string[] }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const MAX_ANSWER = 512 * 1024, TIMEOUT = 30_000, MAX_BENCH = 2 * 1024 * 1024
+const MAX_ANSWER = 512 * 1024, TIMEOUT = 30_000, MAX_BENCH = 2 * 1024 * 1024, /** what the site said to the benchmarks of others' agents that were sent */ SENT = 'evoflock-confirms.json'
 /** A benchmark that the site signed, as it lists it. */
 export type OfficialPack = { id: string; name: string; about: string; category: string; asks: number; briefs: number; sum: string; sha256: string }
 const NAME = /^[a-z0-9](?:-?[a-z0-9]){0,40}$/
@@ -234,6 +238,28 @@ export class Evoflock {
       const v: unknown = r.status === 200 ? JSON.parse(r.body.toString('utf8')) : null
       return isObj(v) && typeof v.ticket === 'string' && TICKET.test(v.ticket) && typeof v.seed === 'string' && /^[0-9a-f]{8}$/.test(v.seed) ? { ticket: v.ticket, seed: v.seed } : null
     } catch { return null }
+  }
+
+  /** Sends what this house got when it took the benchmark of somebody else's agent again, on the same tasks and the same model.
+   *  The site counts it with the others who did: as one who got about the same, or as one who got something else. */
+  async confirm(c: Confirm): Promise<Confirmed> {
+    const k = this.kept
+    if (!k) throw new NotDone('Sign in to evoflock.com first.', 401)
+    await this.introduce()
+    const words = `evoflock-confirm\n${canonical({ by: k.username, maker: c.maker, agent: c.agent, version: c.version, bench: c.bench, model: c.model, seed: c.seed, times: c.times, adds: c.adds, low: c.low, high: c.high })}`
+    const r = await this.ask('/api/confirms', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k.token}` }, body: JSON.stringify({ ...c, ...houseConfirms(this.o.dir, words) }) })
+    let v: unknown = null
+    try { v = JSON.parse(r.body.toString('utf8')) } catch { /* said below */ }
+    if (r.status !== 200 || !isObj(v) || typeof v.fits !== 'boolean') throw new NotDone((isObj(v) && line(v.error, 300)) || `${this.host} could not take it now. Try again later.`, r.status >= 400 && r.status < 500 ? (r.status === 404 ? 409 : r.status) : 502)
+    return { fits: v.fits, confirmed: count(v.confirmed), differed: count(v.differed) }
+  }
+  /** What the site said to each run that was sent, by the id of the run: kept, so that the page still knows tomorrow. */
+  sent(): Record<string, Confirmed & { at: number }> {
+    try { const v: unknown = JSON.parse(readFileSync(join(this.o.dir, SENT), 'utf8')); return isObj(v) ? v as Record<string, Confirmed & { at: number }> : {} } catch { return {} }
+  }
+  keepSent(run: string, c: Confirmed): void {
+    const all = Object.entries({ ...this.sent(), [run]: { ...c, at: this.o.clock() } }).sort((a, b) => b[1].at - a[1].at).slice(0, 200)
+    try { writeFileSync(join(this.o.dir, SENT), JSON.stringify(Object.fromEntries(all)), { mode: 0o600 }) } catch (err) { console.error('evoflock:', (err as Error).message) }
   }
 
   // ---- agents

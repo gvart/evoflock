@@ -32,6 +32,14 @@ export function houseProof(keeperData: string, username: string): { key: string;
   return { key: publicOf(key), sig: sign(null, Buffer.from(`evoflock-house\n${username}`), key).toString('base64url') }
 }
 
+/** For the site where agents are shared: what this house got when it took the benchmark of somebody else's agent again, signed.
+ *  `words` begin with evoflock-confirm, unlike anything else that is signed here. */
+export function houseConfirms(keeperData: string, words: string): { key: string; sig: string } {
+  if (!words.startsWith('evoflock-confirm\n')) throw new Error('only a confirmation is signed this way')
+  const key = houseKey(keeperData)
+  return { key: publicOf(key), sig: sign(null, Buffer.from(words), key).toString('base64url') }
+}
+
 /** What is signed: the file without its signature, always written the same way. */
 const said = (g: object): Buffer => { const { signed: _, ...rest } = g as { signed?: unknown; format?: unknown }; return Buffer.from(`${rest.format === OLD ? OLD : FORMAT}\n${canonical(rest)}`) }
 
