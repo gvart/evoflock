@@ -15,7 +15,7 @@ type To = { creature: number; life: number } | { group: string }
 type Given = { policy: string; to: To }
 export type AccessAsk = { id: string; creature: number; life: number; act: string; /** as a rule names it */ thing: string; /** what the thing is called */ named: string; at: number; state: 'waiting' | 'done' | 'no' | 'gone'; answeredAt: number | null; say: string | null
   /** it asked to bring somebody onto a whiteboard: the person can also bring that one themselves, only to look */ bring?: { who: number; board: number }; /** a no to this one question alone: it may ask for the like again */ part?: true
-  /** it asked for a permission itself: a yes makes a grant of it */ right?: Right }
+  /** it asked for a permission itself: a yes makes a grant of it */ right?: Right; /** the rules let it do this already when it asked: it wants to do it more often */ more?: true }
 /** What one asked for with ask_permission or propose_project. */
 export type Right = { /** all the things it is for, as a rule names them */ on: string[]; /** how often; null: as often as others may in a day */ times: number | null; why: string
   /** the project it wants to start and lead: a yes starts this one */ project?: { name: string; about: string; team: number[]; /** in dollars */ most: number }
@@ -268,6 +268,16 @@ export function makeAccess(file: string, h: AccessHost) {
     const d = sum(creature, act, names)
     return d.effect === 'ask' && yesOf(creature).some((a) => a.act === act && names.includes(a.thing)) ? { ...d, effect: 'allow', yes: true } : d
   }
+  /** Whether what it asked for is allowed by now in another way, so that no answer is needed any more. */
+  function isMet(a: AccessAsk): boolean {
+    const named = (t: string) => { const id = /^agent:(\d{1,9})$/.exec(t)?.[1]; return id === undefined ? [t] : namesOf(Number(id)) }
+    // whom to bring onto a whiteboard is asked each time, and a project is one of its own
+    if (a.bring || a.right?.project) return false
+    if (!a.right) return may(a.creature, a.act, named(a.thing))?.effect === 'allow'
+    const each = a.right.on.map(named), g = grantFor(a.creature, a.act, each), times = a.right.times
+    if (g && leftOf(g) >= (times ?? 1) && (times !== null || g.times === null)) return true
+    return !a.more && (times ?? 1) === 1 && each.every((names) => decide(rulesOf(a.creature), a.act, names).effect === 'allow')
+  }
   function sweep(k = read()): void {
     const now = h.now()
     let touched = false
@@ -467,7 +477,7 @@ export function makeAccess(file: string, h: AccessHost) {
           // a no to one project is no no to another
           if (a !== 'work:start' && like.some((x) => x.state === 'no' && !x.part && h.now() < (x.answeredAt ?? 0) + DAY)) throw new Refused(403, 'your person said no to that. Do not ask for it again today')
           if (mine.filter((x) => x.state === 'waiting').length >= MAX_WAITING || k.asks.length >= MAX_ASKS) throw new Refused(429, 'too much waits for a yes from your person already')
-          const ask: AccessAsk = { id: newId('g', 6), creature: id, life: l.life, act: a, thing: right.on[0]!, named: line(c.named, 'its name', 500, true), at: h.now(), state: 'waiting', answeredAt: null, say: null, right }
+          const ask: AccessAsk = { id: newId('g', 6), creature: id, life: l.life, act: a, thing: right.on[0]!, named: line(c.named, 'its name', 500, true), at: h.now(), state: 'waiting', answeredAt: null, say: null, right, ...(each.every((names) => decide(rulesOf(id), a, names).effect === 'allow') ? { more: true as const } : {}) }
           save({ ...k, asks: [...k.asks, ask] }, true)
           return { ask }
         }
@@ -514,6 +524,13 @@ export function makeAccess(file: string, h: AccessHost) {
         }
         default: throw new Refused(400, 'unknown command')
       }
+    },
+    /** Closes what waits though it is allowed by now, and gives what that was. */
+    met(): AccessAsk[] {
+      sweep()
+      const k = read(), done = new Map(k.asks.filter((a) => a.state === 'waiting' && isMet(a)).map((a) => [a.id, { ...a, state: 'gone' as const, answeredAt: h.now(), say: 'it is allowed by now' }]))
+      if (done.size) save({ ...k, asks: k.asks.map((a) => done.get(a.id) ?? a) }, true)
+      return [...done.values()]
     },
     /** What waits, and what was answered in the last 7 days. */
     asks(): AccessAsk[] { sweep(); return read().asks.toReversed() },

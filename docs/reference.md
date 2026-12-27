@@ -1185,6 +1185,8 @@ An agent that lacks a permission asks you for exactly that one, and you press ye
 - **By number.** For new agents, children and copies it says how many. A yes to five is five, also where only one a day would be allowed, and one that could not be made does not count. With a model that costs money, each may use up to $2 a day.
 - **A project** starts with your yes and at most $5, unless it asked for another amount. The agent makes the plan, and nothing begins before you say yes to that too. With "Always allow" it may start three a day.
 - **Your own word counts more.** What you set to never for this agent, or for its group, cannot be asked for. When you set its square on the Access page, what you allowed before because it asked is gone.
+- **In the conversation.** The question stands under the agent's last words, with "Allow", "Always allow" and "No". After your answer one line is left that says what is allowed now, with "Take back" for as long as it holds.
+- **Allowed in another way.** When you give the same on the Access page, or with your yes to another question, the older question closes by itself and the agent goes on. This also closes an act that waited for a yes of its own.
 - **Nobody answers for itself.** An agent can only ask. The answer comes from your pages, which no agent can sign in to. The exception is an agent with administrator rights on the computer the house runs on: it can change every file there, also these.
 - **Where you find it again:** Access, the square "Other agents" or "Its own model" of that agent, "You allowed it when it asked", with "Take back".
 

@@ -60,6 +60,36 @@ test('what an agent waits for stands in its conversation, is answered there, and
   expect(wrong).toEqual([])
 })
 
+test('a permission is allowed with one press, one line says what is allowed now, and it is taken back there', async ({ page }) => {
+  const s = house.steward(), wrong = await enter(page, house.base, '#/needs', { size: 'lab' })
+  await s.handle({ do: 'access-right-ask', creature: 1, act: 'agent:born', on: ['agent:*'], named: '', times: 5, why: 'Five are ready as files.' })
+  await s.handle({ do: 'access-right-ask', creature: 1, act: 'agent:thoughts', on: ['agent:2'], named: '', why: 'It asked me to look.' })
+  const here = await talkWith(page, '1'), born = here.getByRole('article').filter({ hasText: 'wake 5 new agents' }), read = here.getByRole('article').filter({ hasText: 'read the thoughts' })
+  await expect(born.getByRole('heading', { name: 'Alba wants to wake 5 new agents' })).toBeVisible()
+  await expect(born.getByText('Five are ready as files.')).toBeVisible()
+  await expect(born.getByText('It can’t end a life with this.')).toBeVisible()
+  await expect(born.getByText('“Allow” holds for a day. “Always allow” holds until you take it back.')).toBeVisible()
+  // thoughts are never open for ever
+  await expect(read.getByRole('button', { name: 'Allow', exact: true })).toBeVisible()
+  await expect(read.getByRole('button', { name: 'Always allow' })).toHaveCount(0)
+  for (const width of [1100, 360]) { await page.setViewportSize({ width, height: 800 }); await fits(page); expect(await unreadable(page)).toEqual([]) }
+  await page.setViewportSize({ width: 1100, height: 800 })
+  await born.getByRole('button', { name: 'Always allow' }).click()
+  const line = here.locator('.ncl', { hasText: 'You allowed Alba to wake 5 new agents, from now on' })
+  await expect(line).toBeVisible()
+  await read.getByRole('button', { name: 'No', exact: true }).click()
+  const no = here.locator('.ncl', { hasText: 'You didn’t allow Alba to read the thoughts' })
+  await expect(no).toBeVisible()
+  await expect(no.getByRole('button')).toHaveCount(0)
+  expect((await s.handle({ do: 'access-grid' })).access!.grid!.grants).toHaveLength(1)
+  await page.reload()
+  await line.getByRole('button', { name: /^Take back/ }).click()
+  await expect(line).toContainText('Taken back')
+  await expect(line.getByRole('button')).toHaveCount(0)
+  expect((await s.handle({ do: 'access-grid' })).access!.grid!.grants).toEqual([])
+  expect(wrong).toEqual([])
+})
+
 test('in the small chat the same card stands under the words', async ({ page }) => {
   await change(page, '/needs', NEEDS)
   let sent: unknown = null

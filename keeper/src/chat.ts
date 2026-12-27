@@ -815,6 +815,11 @@ export class Chat {
     })
   }
 
+  /** A permission that the person gave with an answer was taken back: the line about it says so. */
+  grantGone(grant: string): void {
+    this.run("UPDATE words SET did = json_set(did, '$.undoneAt', ?) WHERE kind = 'did' AND did ->> '$.grant' = ?", this.now(), grant)
+  }
+
   // ---- what a creature sees and does. `me` is told by its token
   me(id: number): Life | null {
     const l = this.people.life(id)

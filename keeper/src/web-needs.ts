@@ -48,17 +48,24 @@ export const ofWhiteboard = (w: Waits): Wait => ({
 })
 
 /** What the person did with it, in a few words, as it stands in their conversation. Null when it was only put off or aside. */
-export function saidTo(w: Pick<Wait, 'from' | 'what'>, b: Record<string, unknown>): string | null {
+export function saidTo(w: Pick<Wait, 'from' | 'what' | 'permit'>, b: Record<string, unknown>, name = 'it'): string | null {
   const why = typeof b.why === 'string' && b.why.trim() && b.part !== true ? `: “${b.why.trim()}”` : ''
   if (typeof b.text === 'string' && b.text.trim()) return b.done === true ? `You did it: “${b.text.trim()}”` : `You answered “${b.text.trim()}”`
   if (b.done === true) return 'You did it'
   if (typeof b.yes !== 'boolean') return null
+  // a permission: said so that it can be read alone, without the question
+  if (w.permit) return `${b.yes ? `You allowed ${name} to ${w.permit.title}${b.for === 'always' ? ', from now on' : w.permit.once ? '' : ', for a day'}` : `You didn’t allow ${name} to ${w.permit.title}`}${why}`
   // the other two answers there are to "may I bring somebody"
   if (b.part === true) return 'You brought that one yourself, only to look'
   const [yes, no] = w.from === 'training' ? ['You kept it', 'You threw it away'] : w.from === 'body' ? ['You said yes', 'You said no'] : w.from === 'whiteboard' ? ['You said that it looks good', 'You asked for changes']
     : w.what === 'plan' ? ['You started it', 'You asked for changes'] : w.what === 'result' ? ['You took it', 'You sent it back'] : ['You said yes', 'You said no']
   return `${b.yes ? yes : no}${b.yes && b.for === 'always' ? ', from now on' : ''}${why}`
 }
+
+/** The permission that such an answer gave, by its number on the Access page and until when it holds: it can be taken back
+ *  from there. */
+export const gaveBy = (w: Pick<Wait, 'id' | 'permit'>, b: Record<string, unknown>, now: number): { grant: string; until: number | null } | null =>
+  (b.yes === true && w.permit && /^g[0-9a-f]{12}$/.test(w.id) && (b.for === 'always' || !w.permit.once) ? { grant: `a${w.id}`, until: b.for === 'always' ? null : now + 86_400_000 } : null)
 
 // ---- answering
 const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|[cg][0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/

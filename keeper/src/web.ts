@@ -70,7 +70,7 @@ import { Starts } from './starts.ts'
 import { factsOf, steady } from './steady.ts'
 import { startRoutes, type StartRoutes } from './web-starts.ts'
 import { calm } from './calm.ts'
-import { answerNeed, saidTo, ofAsk, ofJob, ofTrial, ofWhiteboard, ofWork, type Answering } from './web-needs.ts'
+import { answerNeed, gaveBy, saidTo, ofAsk, ofJob, ofTrial, ofWhiteboard, ofWork, type Answering } from './web-needs.ts'
 import { howIs } from './role-serve.ts'
 import type { Day } from './project-hours.ts'
 import { addReads, cameIn, type Came, type Reads as BoardReads } from './came.ts'
@@ -1320,7 +1320,7 @@ function makeSite(o: SiteOptions) {
   const roleRoutes = o.house ? rolePages({ ask, json, readBody, house: o.house.roles, log: (payload, creature) => {
     try { if (creature === undefined) o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }); else o.noteTo?.(creature, payload) } catch { /* it ran */ }
   } }) : undefined
-  const accessRoutes = o.house ? accessPages({ ask, json, readBody, house: o.house.roles, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } }) : undefined
+  const accessRoutes = o.house ? accessPages({ ask, json, readBody, house: o.house.roles, settle: () => roleRoutes?.settle() ?? Promise.resolve(), log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } }) : undefined
   const trialRoutes = trialPages({ ask, json, readBody, file: sendGenome, ...(o.jobs ? { jobs: o.jobs } : {}), log: (payload, creature) => {
     try { if (creature !== undefined && o.noteTo) o.noteTo(creature, payload); else o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ }
   } })
@@ -2754,15 +2754,18 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const all = g.done(later)
     // so that an answer can stand in the conversation with the words it was asked in
     asking.clear()
-    for (const r of all.creatures) for (const x of r.reasons) for (const w of x.waits ?? []) asking.set(w.id, { who: String(r.id), wait: w })
+    for (const r of all.creatures) for (const x of r.reasons) for (const w of x.waits ?? []) asking.set(w.id, { who: String(r.id), name: r.name, wait: w })
     return all
   }
-  const asking = new Map<string, { who: string; wait: Omit<Wait, 'creature'> }>()
+  const asking = new Map<string, { who: string; name: string | null; wait: Omit<Wait, 'creature'> }>()
   const answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'keeps' | 'now'> = {
     now: () => (o.clock ?? systemNow)(),
     keeps: (need) => {
       const q = o.mtls ? undefined : asking.get(need)
-      return (b) => { const said = q && saidTo(q.wait, b); if (said) chat?.keepAnswer(q.who, q.wait.text, { ok: true, say: said, answered: true }) }
+      return (b) => {
+        const said = q && saidTo(q.wait, b, q.name ?? undefined)
+        if (said) chat?.keepAnswer(q.who, q.wait.text, { ok: true, say: said, answered: true, ...(q.wait.permit ? { whole: true, ...gaveBy(q.wait, b, (o.clock ?? systemNow)()) } : {}) })
+      }
     },
     later: (need, until) => {
       if (!o.keeperData || o.mtls) throw new Error('nothing can be put off here')
