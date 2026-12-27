@@ -32,6 +32,28 @@ html, body { height: 100%; overflow: hidden }
 .nav .dotw, .tabs .dotw { width: 8px; height: 8px; border-radius: 50%; background: var(--warn) }
 .newn { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--acc); white-space: nowrap }
 .newn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--acc) }
+/* the menu at the side of a wide window: the places, then the agents, then what they do together */
+:root:not(.m) .pg { flex-direction: row } :root:not(.m) { --side: max(40px, calc((100vw - 248px - 1600px) / 2)) }
+.pcol { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: clip }
+.side { display: flex; flex-direction: column; gap: 2px; width: 248px; height: 100%; padding: 14px 12px; border-right: 1px solid var(--line); background: var(--nav); overflow-y: auto; scrollbar-width: none }
+.side .lq { height: 100% } .side.on a[aria-current], .side.on a:hover { background: transparent !important }
+.side .tn { display: flex; flex: none; gap: 11px; min-width: 0; min-height: 42px; padding: 0 10px; border-radius: 14px } .side .tn > .sdtx:first-of-type, .side .tn > .el { flex: 1; min-width: 0; text-align: left }
+.side .tn > .ic, .side .tn > .cr { flex: none } .side a[aria-current] { font-weight: 650 }
+.side .fnd { position: relative; z-index: 1; flex: none; width: 100%; min-height: 42px; margin-bottom: 10px }
+.sdlb { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 2px; margin-top: 14px }
+.sdlb > .tn, .sdlb > p { flex: 1; min-height: 36px; font-size: 14px; font-weight: 650; color: var(--t3) } .sdlb > p { display: flex; align-items: center; padding: 0 10px }
+.sdlb > .tn > .ic { display: none } .sdlb .sdct { flex: none }
+.sdpl { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 12px; color: var(--t3) } .sdpl:hover { background: var(--raised); color: var(--t1) }
+.sddt { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--edge-hi) } .sddt.awake { background: var(--ok) } .sddt.w, .sddt.failed, .sddt.away { background: var(--warn) }
+.side .sdmo { color: var(--t3) } .side .gap { flex: 1; min-height: 12px } .side .dotw { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn) } .side .dotw.nw { background: var(--acc) }
+/* a narrower window: only the pictures */
+@media (max-width: 1180px) {
+  :root:not(.m) { --side: 32px } .side { width: 68px; padding: 14px 10px }
+  .side .sdtx, .side .tn > .el, .side .fnd > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) } .side .fnd > kbd, .sdlb > p, .sdpl, .side .sddt { display: none }
+  .side .tn, .side .fnd { justify-content: center; padding: 0 } .side .tn { position: relative }
+  .sdlb { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line) } .sdlb:has(> p) { margin-top: 6px; padding-top: 0; min-height: 0 } .sdlb > .tn > .ic { display: block }
+  .side .wtn, .side .dotw { position: absolute; top: 2px; right: 2px }
+}
 .tabs { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: calc(80px + env(safe-area-inset-bottom)); padding: 6px max(6px, calc((100vw - 560px) / 2)) calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--nav) }
 .tabs > a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; font-size: 14px; font-weight: 550; color: var(--t3) }
 .tabs > a[aria-current] { color: var(--t1) }

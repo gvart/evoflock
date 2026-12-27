@@ -21,7 +21,7 @@ async function enter(page: Page, hash = '#/', o: { size?: string; theme?: string
 }
 const settled = (page: Page) => expect(page.locator('#page > .body')).toHaveCount(1)
 const sideways = (page: Page) => page.evaluate(() => [document.documentElement, document.querySelector('#page > .body')!].some((e) => e.scrollWidth > e.clientWidth))
-const entries = (page: Page) => page.getByRole('navigation', { name: 'Main' }).getByRole('link').allInnerTexts().then((t) => t.map((x) => x.replace(/[\s,]*(\d+\s+(new|waiting)|something to check)$/, '').trim()))
+const entries = (page: Page) => page.getByRole('navigation', { name: 'Main' }).getByRole('link').allInnerTexts().then((t) => t.map((x) => x.split(/[\n,]/)[0]!.replace(/\s*\d+.*$/, '').trim()).filter(Boolean))
 
 test('a wrong password says so, the right one opens the creature that lives here', async ({ page }) => {
   await page.goto(`${house.base}/new`)
@@ -49,20 +49,29 @@ for (const colorScheme of ['light', 'dark'] as const) test(`dark until another l
   await expect(look).toHaveAttribute('data-theme', colorScheme)
 })
 
-test('the menu has the same places in every size, and with one it begins with that one', async ({ page }) => {
+test('the menu at the side has the same places in every size, with the agents in it', async ({ page }) => {
   await enter(page, '#/c/1', { size: 'one' })
-  const places = ['Inbox', 'Work', 'Talk', 'Whiteboards', 'Lab', 'Settings'], own = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link')
-  expect(await entries(page)).toEqual(['Alba', ...places])
+  const places = ['Inbox', 'Work', 'Talk', 'Agents', 'Alba', 'Moss', 'Pip', 'Whiteboards', 'Lab', 'App settings'], own = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link')
+  expect(await entries(page)).toEqual(places)
   for (const size of ['team', 'lab']) {
     await page.evaluate((s) => import('/lib/look.js' as string).then((m) => m.setSize(s)), size)
-    await expect.poll(() => entries(page)).toEqual(['Agents', ...places])
+    await expect.poll(() => entries(page)).toEqual(places)
   }
   // the pages of one agent are under its name, while you look at it
   expect(await own.allInnerTexts()).toEqual(['Now', 'Story', 'Mind', 'Versions', 'Practice', 'Settings'])
   await own.filter({ hasText: 'Mind' }).click()
   await expect(page).toHaveURL(/#\/c\/1\/mind$/)
   await expect(own.filter({ hasText: 'Mind' })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Agents' })).toHaveAttribute('aria-current', 'page')
+  // in the menu the one that is open is marked, with how it is; its name stands once at the head of the page
+  const main = page.getByRole('navigation', { name: 'Main' })
+  await expect(main.getByRole('link', { name: /^Alba\s*, awake$/ })).toHaveAttribute('aria-current', 'page')
+  await expect(main.getByRole('link', { name: /^Agents/ })).not.toHaveAttribute('aria-current')
+  await expect(page.locator('#its').getByText('Alba', { exact: true })).toHaveCount(1)
+  await expect(page.locator('#its').getByRole('link', { name: /^All/ })).toHaveCount(0)
+  await main.getByRole('link', { name: /^Moss/ }).click()
+  await expect(page).toHaveURL(/#\/c\/2$/)
+  await main.getByRole('link', { name: /^Agents/ }).click()
+  await expect(main.getByRole('link', { name: /^Agents/ })).toHaveAttribute('aria-current', 'page')
   await page.getByRole('link', { name: 'Lab', exact: true }).click()
   await expect(own).toHaveCount(0)
 })
@@ -118,7 +127,7 @@ test('a page opens under its address, back goes back, and an address of nothing 
   await expect(page.locator('#page h1')).toBeFocused()
   await page.goBack()
   await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
-  await page.getByRole('link', { name: /^Moss/ }).click()
+  await page.locator('#page').getByRole('link', { name: /^Moss/ }).click()
   await expect(page.getByRole('heading', { name: /^Moss/ })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Pages of Moss' })).toBeVisible()
   await page.evaluate(() => { location.hash = '#/nowhere' })

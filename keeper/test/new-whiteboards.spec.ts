@@ -62,6 +62,7 @@ test('one whiteboard: what agents put there shows by itself; things are moved, w
   await page.mouse.move(at.x + 20, at.y + 20); await page.mouse.down(); await page.mouse.move(at.x + 140, at.y + 70, { steps: 5 }); await page.mouse.up()
   await expect.poll(async () => (await api(page, `/whiteboards/${id}`)).whiteboard.items.find((i: { id: number }) => i.id === note.id).x).not.toBe(note.x)
   // the wheel changes its size, "See all" shows everything again
+  await page.getByRole('button', { name: 'See all' }).click()
   const before = await page.getByRole('button', { name: /percent/ }).innerText()
   await page.mouse.move(700, 450); await page.mouse.wheel(0, -300)
   await expect(page.getByRole('button', { name: /percent/ })).not.toHaveText(before)
