@@ -2,6 +2,7 @@
 import { isText } from './artifact.js'
 import { changed, fileUrl } from './chat.js'
 import { textCard } from './rich.js'
+import { ahead, had, whole, whyNot } from './sounds.js'
 import { dialog, icon, say, slider } from './ui.js'
 import { html } from './view.js'
 
@@ -24,11 +25,31 @@ function pictures(l) {
 
 const long = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : ''), sounds = new Map()
 function sound(f) {
-  const p = sounds.get(f.id) ?? { on: false, at: 0, long: NaN, asked: false }, near = (b) => b.closest('.lsn').querySelector('audio')
+  const p = sounds.get(f.id) ?? { on: false, at: 0, long: NaN, asked: false, wants: null }, src = fileUrl(f.id), o = { size: f.size, draw: changed }
   sounds.set(f.id, p)
+  ahead(src, o)
+  const s = had(src), ready = s?.state === 'ready', waits = p.wants && s?.state === 'loading'
   // what a browser recorded doesn't say how long it is: that is known once its end was looked for
   const length = (a) => { if (a.duration === Infinity && !p.asked) { p.asked = true; p.seeks = true; a.currentTime = 1e7 } else if (Number.isFinite(a.duration)) { p.long = a.duration; if (p.seeks) { p.seeks = false; a.currentTime = 0 } changed() } }
-  return html`<div class="lsn" key=${f.id}><audio src=${fileUrl(f.id)} preload="metadata" onplay=${(e, a) => { p.on = true; for (const x of document.querySelectorAll('.lsn audio')) if (x !== a) x.pause(); changed() }} onpause=${() => { p.on = false; changed() }} onloadedmetadata=${(e, a) => length(a)} ondurationchange=${(e, a) => length(a)} onended=${(e, a) => { a.currentTime = 0; p.at = 0; changed() }} ontimeupdate=${(e, a) => { if (!p.seeks) { p.at = a.currentTime; changed() } }}></audio><button type="button" class="pbt" aria-label=${`${p.on ? 'Stop' : 'Play'} ${f.name}`} onclick=${(e, b) => { const a = near(b); if (a.paused) a.play().catch(() => say('This sound can’t be played here.', { bad: true })); else a.pause() }}>${icon(p.on ? 'pause' : 'play', 20, 2)}</button><span><b class="el">${/^voice-/.test(f.name) ? 'Said aloud' : f.name}</b>${Number.isFinite(p.long) ? slider({ value: Math.round(p.at * 10) / 10, max: Math.max(0.1, p.long), step: 0.1, label: 'Where in the sound', says: long(p.at) || '0:00', oninput: (v) => { document.querySelectorAll(`.lsn audio[src="${fileUrl(f.id)}"]`).forEach((a) => { a.currentTime = v }) } }) : ''}</span><span class="sm">${p.at ? `${long(p.at)} of ${long(p.long)}` : long(p.long)}</span><a class="rnd" href=${fileUrl(f.id)} download=${f.name} aria-label=${`Save ${f.name}`} data-tip="Save it">${icon('save', 18)}</a></div>`
+  const play = (a) => a.play().catch((err) => { const why = whyNot(err); if (why) say(why, { bad: true }) })
+  async function press(b) {
+    const a = b.closest('.lsn').querySelector('audio')
+    if (ready) return void (a.paused ? play(a) : a.pause())
+    // a second press while it comes: not wanted any more
+    if (waits) { p.wants = null; return changed() }
+    const mine = p.wants = {}
+    const got = whole(src, o)
+    changed()
+    await got.done
+    if (p.wants !== mine) return
+    p.wants = null
+    if (got.state === 'failed') return say(got.why, { bad: true })
+    // drawn anew it has what to play; where it is gone from the page meanwhile, nothing begins
+    changed()
+    await new Promise((r) => { setTimeout(r, 50) })
+    if (a.isConnected && a.src) play(a)
+  }
+  return html`<div class="lsn" key=${f.id}><audio src=${ready ? s.url : null} data-id=${f.id} preload="metadata" onplay=${() => { p.on = true; changed() }} onpause=${() => { p.on = false; changed() }} onloadedmetadata=${(e, a) => length(a)} ondurationchange=${(e, a) => length(a)} onended=${(e, a) => { a.currentTime = 0; p.at = 0; changed() }} ontimeupdate=${(e, a) => { if (!p.seeks) { p.at = a.currentTime; changed() } }}></audio><button type="button" class=${`pbt${waits ? ' wt' : ''}`} style=${waits ? `--p:${Math.round(s.part * 100)}%` : null} aria-label=${`${p.on || waits ? 'Stop' : 'Play'} ${f.name}`} onclick=${(e, b) => void press(b)}>${icon(p.on ? 'pause' : 'play', 20, 2)}</button><span><b class="el">${/^voice-/.test(f.name) ? 'Said aloud' : f.name}</b>${ready && Number.isFinite(p.long) ? slider({ value: Math.round(p.at * 10) / 10, max: Math.max(0.1, p.long), step: 0.1, label: 'Where in the sound', says: long(p.at) || '0:00', oninput: (v) => { document.querySelectorAll(`.lsn audio[data-id="${f.id}"]`).forEach((a) => { a.currentTime = v }) } }) : ''}</span><span class="sm">${waits ? `Loading ${Math.round(s.part * 100)}%` : p.at ? `${long(p.at)} of ${long(p.long)}` : long(p.long) || weight(f.size)}</span><a class="rnd" href=${src} download=${f.name} aria-label=${`Save ${f.name}`} data-tip="Save it">${icon('save', 18)}</a></div>`
 }
 /** One file that is neither seen nor heard. */
 const card = (f) => (isText(f.name) ? textCard({ name: f.name, url: fileUrl(f.id), line: weight(f.size) })

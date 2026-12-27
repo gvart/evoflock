@@ -1,6 +1,7 @@
 // Saying something aloud: it is recorded, and sent as a sound like any other. Nobody writes down what was said.
 // In the desktop app the app records it: a browser gives no microphone to a page of a house that is reached without https.
 import { bringFiles, draftOf, pickFiles, sendDraft } from './chat.js'
+import { hush } from './playing.js'
 import { dialog, icon, isPhone, say } from './ui.js'
 import { html } from './view.js'
 
@@ -33,6 +34,8 @@ async function throughPage() {
 
 async function begin(S, room) {
   const v = S.voice = { room, since: 0, busy: false, file: null, bars: Array(BARS).fill(0) }
+  // what plays would be in the recording
+  hush()
   S.draw()
   try { v.rec = await (app() ? throughApp() : throughPage()) } catch (err) {
     if (S.voice === v) { S.voice = null; S.draw() }
