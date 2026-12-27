@@ -349,6 +349,7 @@ export class Telegram {
       if (w.what === 'result') return { text: `${step?.result || 'It gave no words with it.'}${step?.files?.length ? `\n\nFiles, which you find in Evoflock: ${step.files.map((f) => f.name).join(', ')}` : ''}`, all: !step?.files?.length }
       return { text: [...(p.gives ? [`You get: ${p.gives}`, ''] : []), ...p.steps.filter((s) => s.state !== 'dropped').map((s, i) => `${i + 1}. ${s.title} (${s.who?.name ?? 'you'}${s.minutes ? `, about ${s.minutes} min` : ''})`), '', p.most ? `It may use up to ${usd(p.most)}.` : 'It has no limit of its own for money.'].join('\n'), all: true }
     }
+    if (w.permit) return { text: ['If you say yes, for a day:', ...w.permit.can.map((x) => `• ${x}`), ...(w.permit.not ? ['', w.permit.not] : [])].join('\n'), all: true }
     if (w.from === 'training') {
       const run = (await see()).run as { lessons: { text: string; off?: boolean }[] }
       return { text: ['What it learned:', ...run.lessons.filter((l) => !l.off).map((l) => `• ${l.text}`)].join('\n'), all: true }

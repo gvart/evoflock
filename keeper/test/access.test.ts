@@ -31,7 +31,7 @@ function world(t: TestContext) {
     run: async (c, id) => { did.push(`${c.do} ${id}`); return { ok: true, mind: { model: { id: 'claude' }, limit: { kind: 'usage' } } } as never }, restart: async () => {}, rest: async () => {}, stop: async () => {}, versions: () => [], born: async () => { lives.set(9, { life: 1, alone: false }); return { creature: 9, life: 1 } }, secrets: () => [], note: () => {},
     breed: async (b) => { did.push(`breed ${b.a} ${b.b}`); lives.set(8, { life: 1, alone: false }); return { creature: 8, life: 1 } }, copy: async (of) => { did.push(`copy ${of}`); lives.set(7, { life: 1, alone: false }); return { creature: 7, life: 1 } },
     end: async (id) => { did.push(`end ${id}`); lives.set(id, null) }, made: (by, who) => a.noteMade(by, who),
-    policy: { holds: (by) => a.holds(by), tool: (by, tool, target) => a.tool(by, tool, target), reaches: (by, target) => a.reaches(by, target), madeBy: (by, target) => a.madeBy(by, target), own: (by, model) => a.own(by, model) }, ended: () => [],
+    policy: { holds: (by) => a.holds(by), tool: (by, tool, target) => a.tool(by, tool, target), reaches: (by, target) => a.reaches(by, target), madeBy: (by, target) => a.madeBy(by, target), own: (by, model) => a.own(by, model), granted: (by, tool, targets) => a.granted(by, tool, targets) }, ended: () => [],
   })
   t.after(() => roles.close())
   return { get a() { return a }, again: () => { a = makeAccess(file, host) }, file, now, lives, add, give, roles, did, told: () => told }
@@ -341,4 +341,63 @@ test('its own model is for the person to choose until they say otherwise, and a 
   // it is no role, and lets it do nothing for others
   assert.equal(w.a.holds(2), null)
   assert.equal(w.a.tool(2, 'model', 3), null)
+})
+
+/** Asks for one permission and says yes to it. */
+async function allowed(w: ReturnType<typeof world>, c: object, always = false) {
+  const { ask } = await w.a.handle({ do: 'access-right-ask', creature: 1, named: '', why: 'I need it', ...c })
+  return w.a.answer(ask!.id, true, undefined, false, always)
+}
+const born = (w: ReturnType<typeof world>) => w.roles.handle({ do: 'role-act', by: 1, act: { tool: 'born', words: 'Hello', why: 'many jobs' } })
+
+test('a permission by number: five new ones are five, whatever holds for others, and one that failed does not count', async (t) => {
+  const w = world(t)
+  // Full makes one a day by itself
+  await w.a.handle({ do: 'access-grid-set', to: { creature: 1 }, col: 'agents', set: 'full' })
+  await born(w)
+  await assert.rejects(born(w), no(429, /ask_permission/))
+  await allowed(w, { act: 'agent:born', on: ['agent:*'], times: 3 })
+  await born(w); await born(w)
+  w.a.answer((await w.a.handle({ do: 'access-right-ask', creature: 1, act: 'agent:born', on: ['agent:*'], named: '', why: 'x', times: 2 })).ask!.id, false, 'enough')
+  await born(w)
+  await assert.rejects(born(w), no(429, /often enough/))
+  w.again()
+  assert.equal((await w.a.handle({ do: 'access-right-mine', creature: 1 })).mine!.grants[0]!.did, 3)
+})
+
+test('a permission holds for a day, or until it is taken back; what the person sets afterwards ends it', async (t) => {
+  const w = world(t), wake = { act: 'agent:wake', on: ['agent:2'] }, may = (target = 2) => w.a.tool(1, 'wake', target)
+  assert.equal(may(), null)
+  await allowed(w, wake)
+  assert.deepEqual([may(), may(3), w.a.reaches(1, 2), w.a.reaches(1, 3)], ['allow', null, true, false])
+  assert.equal((await w.a.handle({ do: 'access-right-ask', creature: 1, ...wake, named: '', why: 'x' })).already, true)
+  w.now.t += DAY + 1
+  assert.equal(may(), null)
+  await allowed(w, wake, true)
+  w.now.t += 30 * DAY
+  assert.equal(may(), 'allow')
+  await w.a.handle({ do: 'access-grid-set', to: { creature: 1 }, col: 'agents', set: 'look' })
+  assert.equal(may(), null)
+  // what waits is only for the life that asked
+  const { ask } = await w.a.handle({ do: 'access-right-ask', creature: 1, ...wake, named: '', why: 'x' })
+  w.lives.set(1, { life: 2, alone: false })
+  assert.throws(() => w.a.answer(ask!.id, true, undefined), no(409))
+})
+
+test('what the person decided cannot be asked for, and some things only for today', async (t) => {
+  const w = world(t), ask = (c: object) => w.a.handle({ do: 'access-right-ask', creature: 1, named: '', why: 'x', ...c })
+  await assert.rejects(ask({ act: 'agent:computer', on: ['agent:*'] }), no(403))
+  await assert.rejects(ask({ act: 'board:post', on: ['board:1'] }), no(403))
+  await assert.rejects(ask({ act: 'agent:wake', on: ['agent:2'], why: '' }), no(400, /why/))
+  await assert.rejects(w.a.handle({ do: 'access-right-ask', creature: 4, act: 'agent:wake', on: ['agent:2'], named: '', why: 'x' }), no(409))
+  const end = (await ask({ act: 'agent:end', on: ['agent:2'] })).ask!
+  assert.throws(() => w.a.answer(end.id, true, undefined, false, true), no(400, /today only/))
+  // a never for everybody that nobody chose is no decision about this one; its own square is
+  await allowed(w, { act: 'self:model', on: ['model:m1'] })
+  assert.deepEqual([w.a.own(1, 'm1'), w.a.own(1, 'm2')], ['allow', 'deny'])
+  await w.a.handle({ do: 'access-grid-set', to: { creature: 1 }, col: 'model', set: { all: 'no' } })
+  assert.equal(w.a.own(1, 'm1'), 'deny')
+  await assert.rejects(ask({ act: 'self:model', on: ['model:m1'] }), no(403, /decided/))
+  await w.a.handle({ do: 'access-grid-set', to: { creature: 1 }, col: 'agents', set: 'no' })
+  await assert.rejects(ask({ act: 'agent:wake', on: ['agent:2'] }), no(403, /decided/))
 })

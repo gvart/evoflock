@@ -1,16 +1,18 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { Ask, AskCommand } from './asks.ts'
+import type { AccessCommand } from './access.ts'
+import { askText, type Ask, type AskCommand } from './asks.ts'
 import { No, type Chat, type People } from './chat.ts'
 import type { Board } from './board.ts'
 import type { Result } from './helper.ts'
 import { doYours, type How } from './role-serve.ts'
+import { permitOf } from './permits.ts'
 import type { TeamProjects } from './web-projects.ts'
 import { HOUSEKEEPER, PRESETS, TOOLS, type ActView, type RoleCommand, type Tool } from './roles.ts'
 
 /** The addresses for roles, for what waits for a yes, and for commands. The helper decides all of it; here it gets names,
  *  and what the person did is kept in the log. */
 type Needs = {
-  ask(c: RoleCommand | AskCommand): Promise<Result>
+  ask(c: RoleCommand | AskCommand | AccessCommand): Promise<Result>
   json(res: ServerResponse, status: number, v: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
   /** in the log of the page for all, and in the one of the creature it was done to */
@@ -59,7 +61,7 @@ export function parseCommand(text: unknown, living: { id: number; name: string |
 export function rolePages({ ask, json, readBody, log, house }: Needs) {
   const named = (id: number) => ({ id, name: house.people.name(id) })
   const act = (a: ActView) => ({ ...a, by: a.by === null ? null : named(a.by), target: a.target === null ? null : named(a.target) })
-  const asked = (a: Ask) => ({ ...a, creature: named(a.creature), ...('act' in a ? { act: act(a.act) } : {}) })
+  const asked = (a: Ask) => ({ ...a, creature: named(a.creature), ...('act' in a ? { act: act(a.act) } : {}), ...('grant' in a && a.grant.right ? { permit: permitOf(a.grant, house.people.name) } : {}) })
   const living = () => house.people.ids().filter((id) => house.people.life(id)).map(named)
   /** The words for what was done, as the page for one creature writes them to its log. A pause of the person's own has to be
    *  there: without it, its end would look as if somebody else had ended it. */
@@ -133,6 +135,19 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     json(res, r.status, r.body)
     return true
   }
+  /** Whoever asked is told at once, also in the middle of a wake; a yes wakes it, so that it can go on. */
+  function tell(a: Ask, yes: boolean, why: unknown): void {
+    const words = typeof why === 'string' && why.trim() ? ` In their words: ${JSON.stringify(why.trim())}` : ''
+    const asked = `You asked to ${askText(a, house.people.name).replace(/^It wants to /, '').replace(/ A yes holds for a day\.$/, '')}`
+    const right = 'grant' in a ? a.grant.right : undefined
+    // a project has news of its own
+    if (yes && right?.project && !words) return
+    const then = !yes ? ` Your person said no.${words}${words ? '' : ' Do not ask for it again today.'}`
+      : 'grant' in a ? ` Your person said yes${right?.project ? '' : right?.always ? ', and it holds until they take it back' : ', for a day from now'}.${words} Go on with it.`
+      : a.state === 'failed' ? ` Your person said yes, but it could not be done${a.say ? `: ${a.say}` : '.'}${words}`
+      : ` Your person said yes, and it is done.${words}`
+    try { house.chat()?.tellAnswer(a.creature, asked + then, yes || words !== '') } catch (err) { console.error('web: telling an answer', err) }
+  }
   /** The person's yes or no to one of them. */
   async function answer(id: string, b: Record<string, unknown>): Promise<Said> {
     if (house.work && /^[pq]/.test(id)) {
@@ -145,14 +160,25 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
         return { status: err.status, body: { ok: false, error: err.message, ...err.more } }
       }
     }
-    let r = await ask({ do: 'ask-answer', id, yes: b.yes, ...(b.why === undefined ? {} : { why: b.why }), ...(b.part === true ? { part: true } : {}) })
+    let r = await ask({ do: 'ask-answer', id, yes: b.yes, ...(b.why === undefined ? {} : { why: b.why }), ...(b.part === true ? { part: true } : {}), ...(b.for === undefined ? {} : { for: b.for }) })
     let one = r.ask?.one
+    const project = r.ok && b.yes === true && one && 'grant' in one ? one.grant.right?.project : undefined
+    if (project) try {
+      if (!house.work) throw new No('there are no projects here', 409)
+      house.work.startFor(one!.creature, project)
+    } catch (err) {
+      // the yes came to nothing, so the question waits as before
+      await ask({ do: 'access-right-again', id })
+      if (!(err instanceof No)) { console.error('web: a project that was asked for', err); return { status: 500, body: { ok: false, error: 'the project could not be started; the log has the details' } } }
+      return { status: err.status, body: { ok: false, error: err.message } }
+    }
     if (r.ok && r.ask?.yours && one && 'act' in one) {
       r = await yours(r, one.act)
       const a = r.role?.act
       if (a) one = { ...one, state: a.state, say: a.say, act: a }
     }
     log({ do: 'ask-answer', ok: r.ok, yes: b.yes === true, ...(one ? { creature: one.creature, ...('call' in one ? { connection: one.call.connection.name } : 'act' in one ? { tool: one.act.tool, target: one.act.target } : {}) } : {}), ...(r.error ? { error: r.error } : {}) })
+    if (r.ok && one) tell(one, b.yes === true, b.why)
     return r.ok && one ? { status: 200, body: { ok: true, ask: asked(one) } } : failure(r)
   }
 
