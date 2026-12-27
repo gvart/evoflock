@@ -76,6 +76,17 @@ test('the menu at the side has the same places in every size, with the agents in
   await expect(own).toHaveCount(0)
 })
 
+for (const width of [1440, 1100]) test(`the mark in the menu lies behind the place that is open, ${width} px wide`, async ({ page }) => {
+  await enter(page, '#/agents', { width })
+  for (const at of ['agents', 'inbox', 'app', 'agents']) {
+    await page.evaluate((h) => { location.hash = `#/${h}` }, at)
+    await expect.poll(() => page.evaluate(() => {
+      const nav = document.querySelector('#menu nav')!, a = nav.querySelector('a[aria-current]')!.getBoundingClientRect(), b = nav.querySelector('.lq > span')!.getBoundingClientRect()
+      return Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width), Math.abs(a.height - b.height))
+    }), at).toBeLessThan(3)
+  }
+})
+
 test('on a phone there are five places, and the rest is under More', async ({ page }) => {
   await enter(page, '#/c/1/story', { size: 'team', width: 320, height: 700 })
   expect(await page.getByRole('navigation', { name: 'Main' }).getByRole('link').locator('.el').allInnerTexts()).toEqual(['Agents', 'Inbox', 'Work', 'Talk', 'More'])
