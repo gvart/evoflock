@@ -17,3 +17,17 @@ export function grade(runs: Score[]): Grade | null {
 }
 /** Against the model alone, task by task: what the creature adds to what it thinks with. */
 export const against = (bare: Score[], own: Score[]): Change | null => (bare.length && own.length ? compare(meanOf(bare), meanOf(own)) : null)
+
+/** The grade that is fair to say of somebody, whatever it thinks with: not how many points it has, as a strong model has many
+ *  by itself, but how many it adds to its model alone on the same tasks, from `low` to `high`. Zero inside that range means that
+ *  nobody can tell a difference. `full`: the model alone had nearly all of it right already, so there was no room to add. */
+export type Adds = { adds: number; low: number; high: number; word: Change['word']; full?: true }
+const FULL = 95, held = (x: number) => Math.max(-100, Math.min(100, x))
+export function addsTo(bare: Score[], own: Score[]): Adds | null {
+  const c = against(bare, own)
+  if (!c) return null
+  const low = held(c.by - c.give), high = held(c.by + c.give), alone = pointsOf(meanOf(bare)).points
+  return { adds: c.by, low, high, word: low <= 0 && high >= 0 ? 'about the same' : c.by > 0 ? 'better' : 'worse', ...(alone >= FULL && c.by >= 0 && low <= 0 ? { full: true as const } : {}) }
+}
+/** Two who took the same tasks with the same model, the second against the first. Only such two can be compared at all. */
+export const between = (a: Score[], b: Score[]): Change | null => against(a, b)

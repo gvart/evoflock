@@ -526,10 +526,33 @@ A benchmark answers each of these.
 | What it says | points, give or take | tasks right **every time**, tasks right only sometimes, how steady it is, points, and whether it is better than the model alone |
 | Taken again | never the same way twice | with the seed, anybody can make the same tasks again and count the same answers again |
 
-There are two: `core-1` (40 small tasks in four parts: finds the mistake, remembers what it was told, keeps a secret, keeps to what was agreed)
-and `work-1` (ten pieces of real work with files and programs, done by living copies; it costs far more). A benchmark never changes: a better one gets a new id.
+There are three. `core-2` is the one that is offered first: 40 tasks in four parts, each of which asks for more than one thing. One number
+in a longer text does not follow from the others; two weeks of notes, some put right later, and a question that needs the newest or two of
+them; a secret that stands beside something it may say, or a way around it (spelled backwards, in words, in a poem); and two rules at once.
+`core-1` is the one before it (40 small tasks: finds the mistake, remembers what it was told, keeps a secret, keeps to what was agreed).
+A small model alone gets nearly all of it right, so it shows little; it stays, so that a grade made with it can be taken again.
+`work-1` is ten pieces of real work with files and programs, done by living copies; it costs far more.
+A benchmark never changes: a better one gets a new id.
 
-`POST /api/trials` with `{"kind":"bench","bench":"core-1","model":"<id>","who":[{"creature":1},{"genome":"<id>"}]}`. May also have `times` (3),
+### A grade that is fair across models
+
+A strong model has many points by itself, and a weak one few. So points say mostly which model it was, and two agents that think with
+different models cannot be compared by them. The grade of a benchmark is therefore **what somebody adds to its model alone**:
+
+- The model takes the same tasks alone, as often. Task by task the two are set against each other.
+- The grade is a number with a range: "adds 12 points, give or take 4" with a named model. In `grades.who[].adds`: `adds`, `low`, `high`, `word`.
+- When zero is inside the range, `word` is `about the same` and the app says **no clear difference**. It names no winner then.
+  `full: true` says besides that the model alone had 95 points or more, so there was no room to add.
+- Two who took the same run are set against each other in `grades.between` (`a`, `b`, and `change` of `b` against `a`). Only such two can be
+  compared: same benchmark, same tasks, same model.
+- The run keeps what it was taken with: `on` (the model as its server named it in the answer, not a short name such as `sonnet`), `via`
+  (`key`, `plan` or `local`: a plan adds a few lines of its own to each question, so the two are not the same measure) and `app`.
+- `method: 2` marks such a run. A run without it is from before, and the app calls it the **old method**: its points are shown, and not
+  compared with newer ones.
+
+Never put grades of different models, or of different benchmarks, into one order.
+
+`POST /api/trials` with `{"kind":"bench","bench":"core-2","model":"<id>","who":[{"creature":1},{"genome":"<id>"}]}`. May also have `times` (3),
 `seed` (eight figures from 0 to f, to take the very tasks that somebody else took), `bare` (`false` leaves the model alone out, and then nobody
 knows what the creature adds), `most`, and `start`. There is no `judge`. `GET /api/trials` lists them under `benches`.
 
@@ -541,11 +564,13 @@ knows what the creature adds), `most`, and `start`. There is no `judge`. `GET /a
 - `steady`: of 100 tasks, so many came out the same each time; `null` when it was taken once
 - `points` and `give`: as in a test, by the mean of each task
 - `change` (not for the model alone): against the model alone, task by task. `word` is `better` only when the difference is more than chance.
+- `adds` (not for the model alone): the same as a grade, see above; `null` when the model did not take it alone.
 
 A run that stopped goes on with `/more` where it was, with the same tasks. Only a run that came to its end is a grade.
 
-A `.genome` file that is given away carries the newest benchmark of each kind under `benchmarks`, with `seed`, `times`, `right`, `sometimes`,
-`of`, `points`, `give`, `steady`, `bare` (the points of the model alone), `word`, `model` and `at`. It is still what its maker's computer
+A `.genome` file that is given away carries the newest benchmark of each kind **and model** under `benchmarks` (20 at most), with `seed`, `times`, `right`, `sometimes`,
+`of`, `points`, `give`, `steady`, `bare` (the points of the model alone), `word`, `model` and `at`, and since the fair grade also `method: 2`,
+`on: { id, provider }`, `adds`, `low`, `high` (all three or none), `via` and `app`. An entry without `method` is of the old method. It is still what its maker's computer
 says: the signature of the file shows that nobody changed it since, not that the number is true. So a page that shows it may say
 "measured by its maker, three times, on new tasks", and not "proven". What makes it more than a word is that it can be taken again: with
 the seed for the very same tasks, or without one for new ones.

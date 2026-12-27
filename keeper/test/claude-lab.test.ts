@@ -123,3 +123,13 @@ test('a house without any key: tests, training and a mix are asked with the plan
   await w.no({ ...start, start: true }, 409, /used its part of your Claude plan/)
   assert.equal(w.asked(), 0, 'a model with a key was asked')
 })
+
+test('the answer names the model that gave it, by its full name: a benchmark is said of that one, not of a short name', () => {
+  const lines = (l: object[]) => l.map((x) => JSON.stringify(x)).join('\n'), result = { type: 'result', subtype: 'success', is_error: false, result: 'ok' }
+  // what was asked for stands first, and what answered stands with the answer: the second counts
+  assert.equal(readSaid(lines([{ type: 'system', subtype: 'init', model: 'haiku' }, { type: 'assistant', message: { model: 'claude-haiku-4-5-20251001', content: [] } }, result]), T0).model, 'claude-haiku-4-5-20251001')
+  assert.equal(readSaid(lines([{ type: 'system', subtype: 'init', model: 'claude-sonnet-5-6' }, result]), T0).model, 'claude-sonnet-5-6')
+  // a line that Claude Code made up itself names no model, and a name that is no name is left out
+  assert.equal(readSaid(lines([{ type: 'assistant', message: { model: '<synthetic>', content: [] } }, { type: 'assistant', message: { model: 'two words', content: [] } }, result]), T0).model, null)
+  assert.equal(readSaid(planSays('ok', 0.1, 0.1, T0), T0).model, null)
+})

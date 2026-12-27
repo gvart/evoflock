@@ -33,7 +33,7 @@ type How = { relayUrl: string; token: string; signal: AbortSignal }
 export const askModel = async (m: ModelEntry, q: Question, o: How): Promise<string> => (await askCounted(m, q, o)).text
 /** The same, with what it cost in nano-dollars: 0 without a price, null when the answer does not say. The count that the limits go
  *  by is the relay's; this one is for whoever wants to know what a piece of work took. */
-export async function askCounted(m: ModelEntry, q: Question, o: How): Promise<{ text: string; cost: number | null }> {
+export async function askCounted(m: ModelEntry, q: Question, o: How): Promise<{ text: string; cost: number | null; /** the model that answered, as its server names it: a short name or `latest` is a version there */ model?: string }> {
   const way = wayOf(m, q)
   const r = await fetch(o.relayUrl + way.path, { method: 'POST', redirect: 'error', signal: o.signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${o.token}`, ...way.headers }, body: JSON.stringify(way.body) })
   const raw = await r.text(), json = (s: string): Record<string, unknown> => { try { const v: unknown = JSON.parse(s); return isObj(v) ? v : {} } catch { return {} } }
@@ -45,10 +45,11 @@ export async function askCounted(m: ModelEntry, q: Question, o: How): Promise<{ 
     throw new Refused(r.status === 402 || r.status === 429 ? 409 : 502, ours ?? 'the model did not answer; test it on the page of the models')
   }
   const text = way.stream ? raw.split('\n').filter((l) => l.startsWith('data:')).map((l) => way.read(json(l.slice(5)))).join('') : way.read(json(raw))
-  if (!m.money) return { text, cost: 0 }
+  const first = way.stream ? json(raw.split('\n').find((l) => l.startsWith('data:'))?.slice(5) ?? '') : json(raw), named = [first.model, first.modelVersion].find((x) => typeof x === 'string' && /^[\w.:\/@+-]{1,80}$/.test(x)) as string | undefined, model = named ? { model: named } : {}
+  if (!m.money) return { text, cost: 0, ...model }
   const meter = FORMATS[formatOf(m)].meter(m.money.price)
   meter.feed(Buffer.from(raw))
   const { used, cost: said } = meter.end()
   // as the relay does: only this provider's own word is its bill
-  return { text, cost: !used ? null : m.provider === 'openrouter' && said !== null ? Math.ceil(said * 1e9) : cost(m.money.price, used) }
+  return { text, cost: !used ? null : m.provider === 'openrouter' && said !== null ? Math.ceil(said * 1e9) : cost(m.money.price, used), ...model }
 }

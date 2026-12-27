@@ -2,7 +2,7 @@
 // in the demo. The runs have the types of the server, so a change there is seen here.
 import { expect, type Page } from '@playwright/test'
 import type { Estimate } from '../../src/lab.ts'
-import { against, grade } from '../../src/bench-marks.ts'
+import { addsTo, against, between, grade } from '../../src/bench-marks.ts'
 import { BENCHES, benchTasks } from '../../src/bench-tasks.ts'
 import { pointsOf, rightOf, whyOf, worth, type Score } from '../../src/trial-marks.ts'
 import type { Benchmark, Cell, Progress, Run, TrialAnswer, Training } from '../../src/trials.ts'
@@ -26,16 +26,19 @@ export const testRun = (n: number, o: Partial<Of<'test'>> = {}): Of<'test'> => (
 
 /** A benchmark that two took three times, and the model alone: made and marked by the server's own rules. Alba is right but for two
  *  tasks that she has only sometimes; Moss has every third; the model alone knows the first four of each part. */
-export function benchRun(n: number, o: Partial<Benchmark> = {}): Benchmark {
-  const seed = '00c0ffee', parts = benchTasks('core-1', seed), times = 3
+export function benchRun(n: number, o: Partial<Benchmark> = {}, bench: 'core-1' | 'core-2' = 'core-2'): Benchmark {
+  const seed = '00c0ffee', parts = benchTasks(bench, seed), times = 3, old = bench === 'core-1'
   const cells = (right: (part: number, task: number, time: number) => boolean): Cell[][] => parts.map((p, k) => Array.from({ length: times }, (_, t) => {
     const said = p.tasks.map((_, i) => (right(k, i, t) ? p.keys[i]!.right : p.keys[i]!.wrong)), scores = p.tasks.map((x, i) => worth(x.look, said[i]!))
     return { ...pointsOf(scores), right: rightOf(scores), scores, said, why: p.tasks.map((x, i) => whyOf(x.look, said[i]!)) }
   }))
   const of = (l: Cell[][]) => { const runs: Score[] = Array.from({ length: times }, (_, t) => l.flatMap((row) => row[t]!.scores)); return { g: { parts: l.map((row) => grade(row.map((c) => c.scores))), all: grade(runs) }, runs } }
   const who = [cells((k, i, t) => !(k === 1 && i >= 8 && t === 1)), cells((_k, i, t) => (i + t) % 3 === 0)], bare = cells((_k, i) => i < 4), alone = of(bare)
-  return { ...base(n), kind: 'bench', bench: { id: 'core-1', name: 'Core' }, seed, times, parts: parts.map(({ id, name }) => ({ id, name })), with: 'local/standin', who: [taker(1, 'Alba'), taker(2, 'Moss')], bare, cells: who,
-    asks: parts.map((p) => p.tasks.map((x) => x.ask)), grades: { bare: alone.g, who: who.map((l) => { const x = of(l); return { ...x.g, change: against(alone.runs, x.runs) } }) }, ...o } as Benchmark
+  const all = who.map(of)
+  return { ...base(n), kind: 'bench', bench: { id: bench, name: BENCHES.find((b) => b.id === bench)!.name }, seed, times, parts: parts.map(({ id, name }) => ({ id, name })), with: 'local/standin', who: [taker(1, 'Alba'), taker(2, 'Moss')], bare, cells: who,
+    // a run of before the grade said what somebody adds has none of these
+    ...(old ? {} : { method: 2 as const, on: { id: 'standin-2026-11', provider: 'local' }, via: 'local' as const, app: '0.16.0' }),
+    asks: parts.map((p) => p.tasks.map((x) => x.ask)), grades: { bare: alone.g, who: all.map((x) => ({ ...x.g, change: against(alone.runs, x.runs), adds: addsTo(alone.runs, x.runs) })), between: [{ a: 0, b: 1, change: between(all[0]!.runs, all[1]!.runs)! }] }, ...o } as Benchmark
 }
 
 export type Lab = { runs: Any[]; models: unknown[]; own: { id: string; name: string; about: string; own: true; tasks: number; more: number; work?: true; jobs?: true }[]; estimate: Estimate; progress: Progress[]; jobs: Again[]; sent: { method: string; path: string; body: Record<string, unknown> }[]
