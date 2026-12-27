@@ -302,8 +302,13 @@ test('"On this computer" needs no Docker on a Mac', { skip: process.env.HOUSE !=
       await shot(main, 'linux-update')
       await main.click('#here-old')
       await until('the old version', () => main.url().startsWith(`http://127.0.0.1:${houses.here.port}`) || undefined)
-      const plan = () => main.evaluate(async () => ({ same: 'stayed' in window, offers: (await (await fetch('/pages/start.js')).text()).includes('later: name') })).catch(() => null)
-      assert.equal((await until('its pages', plan))?.offers, false)
+      // the page is the app's own by now; what the house itself has, for a browser, tells its version
+      const plan = async () => {
+        const [same, theirs] = await Promise.all([main.evaluate(() => 'stayed' in window).catch(() => null), fetch(`http://127.0.0.1:${houses.here.port}/pages/start.js`).then((r) => r.text(), () => null)])
+        return same === null || !theirs ? null : { same, offers: theirs.includes('later: name') }
+      }
+      assert.equal((await until('its pages', async () => await plan() ?? undefined)).offers, false)
+      assert.match(await main.evaluate(async () => (await fetch('/pages/start.js')).text()), /later: name/)
       await main.evaluate(() => { Object.assign(window, { stayed: true }) })
       await until('the new pages, loaded by themselves', async () => {
         assert.ok(!ended(), 'the app ended by itself')

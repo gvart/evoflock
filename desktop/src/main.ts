@@ -152,18 +152,21 @@ let ownPages: () => Promise<void> = async () => {}
 /** Loads the observatory, at a place in it when one is given; without an address, the page that asks for it. */
 function openPage(place = wanted): void {
   if (!main) return
+  const turn = ++opening
   const { origin } = settings.now
   if (origin === null) void main.loadFile(join(ROOT, 'ui', 'connect.html'))
   // the pages of a house that is being brought up to date are those of its old version
   else if (outdated && !meanwhile && homes.isHere(origin)) { if (!isOwn(main)) void main.loadFile(join(ROOT, 'ui', 'connect.html'), { hash: 'here' }) }
-  else if (place || !sameOrigin(main.webContents.getURL(), origin)) void openHouse(origin, place)
+  else if (place || !sameOrigin(main.webContents.getURL(), origin)) void openHouse(origin, place, turn)
 }
+/** the newest of what the window was asked to show: one that had to wait does not come after it */
+let opening = 0
 /** A house elsewhere that is older than this app: which one, and its version (null: older than 0.12.0, which says none). */
 let old: { origin: string; version: string | null } | null = null
 /** Opens the house. The page is the app's and may ask for what an older house does not know, so that is said first, until the person goes on. */
-async function openHouse(origin: string, place: string): Promise<void> {
+async function openHouse(origin: string, place: string, turn: number): Promise<void> {
   const mine = app.getVersion(), [version] = await Promise.all([homes.isHere(origin) ? mine : versionOf(origin, fetcher), ownPages()])
-  if (!main || origin !== settings.now.origin) return
+  if (!main || turn !== opening) return
   old = version !== undefined && isOlder(version, mine) ? { origin, version } : null
   if (old && settings.now.oldFine !== fineKey(old)) return showOld()
   main.loadURL(`${origin}/${place}`).catch(() => { /* did-fail-load shows why */ })
