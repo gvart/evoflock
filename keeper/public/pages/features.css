@@ -1,10 +1,10 @@
 @import "./app-frame.css";
 /* Features: a switch for each */
-.ftb { display: grid; gap: 16px; max-width: 860px }
-.fth { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px } .fth .tg { gap: 8px }
-.ftl { border-radius: var(--r-3); background: var(--surface) } .ftl li { display: flex; align-items: center; gap: 16px; min-height: 76px; padding: 12px 20px } .ftl li + li { border-top: 1px solid var(--line) }
+.ftb { display: grid; gap: var(--sp-4); max-width: 860px }
+.fth { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4) } .fth .tg { gap: var(--sp-2) }
+.ftl { border-radius: var(--r-3); background: var(--surface) } .ftl li { display: flex; align-items: center; gap: var(--sp-4); min-height: 76px; padding: var(--sp-3) var(--sp-4) } .ftl li + li { border-top: 1px solid var(--line) }
 .fti { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 14px; background: var(--bg); color: var(--acc) }
-.ftt { flex: 1; min-width: 0 } .ftt b { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 17px; font-weight: 600 } .ftt .sm { display: block }
-.ftg { padding: 2px 10px; border-radius: var(--r-1); background: var(--warn-bg, rgba(255, 181, 71, .16)); color: var(--warn); font-size: 14px; font-weight: 600; white-space: nowrap }
+.ftt { flex: 1; min-width: 0 } .ftt b { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: 17px; font-weight: 600 } .ftt .sm { display: block }
+.ftg { padding: 2px var(--sp-2); border-radius: var(--r-1); background: var(--warn-bg, rgba(255, 181, 71, .16)); color: var(--warn); font-size: 14px; font-weight: 600; white-space: nowrap }
 .ftw { flex: none; width: 150px } .ftl .off .fti, .ftl .off b { color: var(--t2) }
-.m .ftl li { gap: 12px; padding: 12px 14px } .m .ftw { display: none }
+.m .ftl li { gap: var(--sp-3); padding: var(--sp-3) var(--sp-3) } .m .ftw { display: none }

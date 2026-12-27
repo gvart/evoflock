@@ -1,13 +1,13 @@
 /* The settings: their list on the left, the page on the right (app-frame.js) */
 .stf { display: grid; grid-template-columns: 270px minmax(0, 1fr); width: 100%; max-width: 1600px; margin: 0 auto; min-height: 100% }
-.stf.one { display: block; max-width: 1320px } .stf.one > .stm { padding-left: 40px }
+.stf.one { display: block; max-width: 1320px } .stf.one > .stm { padding-left: var(--sp-6) }
 /* the list stays where it is while the page beside it scrolls, and a page that scrolls is as wide as one that doesn't */
-.stl { position: sticky; top: 0; align-self: start; max-height: calc(100vh - 65px); overflow: auto; scrollbar-width: none; padding: 24px 0 32px 40px }
+.stl { position: sticky; top: 0; align-self: start; max-height: calc(100vh - 65px); overflow: auto; scrollbar-width: none; padding: var(--sp-5) 0 var(--sp-6) var(--sp-6) }
 .body:has(> .stf) { scrollbar-gutter: stable }
-.stt { margin-bottom: 8px; font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.1 }
-.lnvs { display: flex; flex-direction: column; margin-left: -14px }
-.lnvs > h2 { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px 14px }
-.lnv { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 7px 10px 7px 12px; border-radius: var(--r-2); color: var(--t1) }
+.stt { margin-bottom: var(--sp-2); font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.1 }
+.lnvs { display: flex; flex-direction: column; margin-left: -12px }
+.lnvs > h2 { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3) 0 var(--sp-1) var(--sp-3) }
+.lnv { display: flex; align-items: center; gap: var(--sp-3); min-height: 60px; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-2); color: var(--t1) }
 .lnv > span:first-child { display: grid; color: var(--t3) }
 .lnv b { display: block; font-size: 17px; font-weight: 650; line-height: 1.25 }
 .lnv .sm { display: block; line-height: 1.25 }
@@ -15,29 +15,29 @@
 .lnv[aria-current] { background: var(--acc-bg) }
 .lnv[aria-current] > span:first-child { color: var(--acc) }
 .lnv[aria-current] .sm { color: var(--t2) }
-.lnv + .lnv { margin-top: 4px } .stl .lnvs { margin-top: 14px }
-.stm { display: flex; flex-direction: column; gap: 18px; min-width: 0; padding: 24px 40px 64px 48px }
-.sth { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px }
+.lnv + .lnv { margin-top: var(--sp-1) } .stl .lnvs { margin-top: var(--sp-3) }
+.stm { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; padding: var(--sp-5) var(--sp-6) var(--sp-8) var(--sp-7) }
+.sth { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-4) }
 .sth > div:first-of-type { flex: 1; min-width: min(280px, 100%) }
 .sth h1 { font-size: var(--fs-5); font-weight: 650; letter-spacing: -.025em; line-height: 1.2 }
 .sth .stw { margin-top: 3px; font-size: 17px; line-height: 1.35; color: var(--t2) }
-.stb { flex-basis: 100%; gap: 6px; margin-bottom: -10px }
+.stb { flex-basis: 100%; gap: var(--sp-1); margin-bottom: -8px }
 .m .stf { display: block; min-height: 0 }
-.m .stf.one > .stm, .m .stm { padding: 14px var(--side) 24px }
+.m .stf.one > .stm, .m .stm { padding: var(--sp-3) var(--side) var(--sp-5) }
 .m .sth h1 { font-size: var(--fs-5) } .m .sth .stw { font-size: 16px }
 /* a line of settings: its words, and what there is to do on the right */
-.asr { display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; min-height: 66px; padding: 8px 0; border-top: 1px solid var(--line) }
+.asr { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); min-height: 66px; padding: var(--sp-2) 0; border-top: 1px solid var(--line) }
 .asr > span:first-child { flex: 1; min-width: 0 } .asr b { display: block; font-weight: 600 } .asr .sm { display: block } .asr > .tx, .asr > .btn { flex: none }
-.asg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 28px 56px; align-items: start }
-.asg h2 { margin-bottom: 8px }
-.m .stm > .sg { max-width: none } .m .stm > .sg .ch { min-height: 44px } @media (max-width: 430px) { .m .stm > .sg { width: 100% } .m .stm > .sg .ch { flex: 1 1 auto; justify-content: center; padding: 0 6px } } @media (max-width: 380px) { .m .stm > .sg { flex-wrap: wrap } .m .stm > .sg .ch { flex-basis: 40% } }
+.asg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: var(--sp-5) var(--sp-7); align-items: start }
+.asg h2 { margin-bottom: var(--sp-2) }
+.m .stm > .sg { max-width: none } .m .stm > .sg .ch { min-height: 44px } @media (max-width: 430px) { .m .stm > .sg { width: 100% } .m .stm > .sg .ch { flex: 1 1 auto; justify-content: center; padding: 0 var(--sp-1) } } @media (max-width: 380px) { .m .stm > .sg { flex-wrap: wrap } .m .stm > .sg .ch { flex-basis: 40% } }
 .asn { font-size: 15px; color: var(--t2) }
 .m .asr > .tx { min-width: 44px; justify-content: flex-end }
 /* In a wide window the six are one row of tabs under "App settings", and the page stands under them */
 :root:not(.m) .stf:not(.one) { display: block }
-:root:not(.m) .stl { position: static; max-height: none; overflow: visible; padding: 22px 40px 0 48px }
+:root:not(.m) .stl { position: static; max-height: none; overflow: visible; padding: var(--sp-5) var(--sp-6) 0 var(--sp-7) }
 :root:not(.m) .stl .stt { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: 0; line-height: 1.4; color: var(--t3) }
-:root:not(.m) .stl .lnvs { flex-direction: row; flex-wrap: wrap; gap: 0 28px; margin: 2px 0 0; border-bottom: 1px solid var(--line) }
-:root:not(.m) .stl .lnv { gap: 8px; min-height: 44px; margin: 0 0 -1px; padding: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--t2) } :root:not(.m) .stl .lnv > span:first-child { display: none }
-:root:not(.m) .stl .lnv > span { display: flex; align-items: center; gap: 8px } :root:not(.m) .stl .lnv b { font-size: var(--fs-2); font-weight: 600 }
+:root:not(.m) .stl .lnvs { flex-direction: row; flex-wrap: wrap; gap: 0 var(--sp-5); margin: 2px 0 0; border-bottom: 1px solid var(--line) }
+:root:not(.m) .stl .lnv { gap: var(--sp-2); min-height: 44px; margin: 0 0 -1px; padding: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--t2) } :root:not(.m) .stl .lnv > span:first-child { display: none }
+:root:not(.m) .stl .lnv > span { display: flex; align-items: center; gap: var(--sp-2) } :root:not(.m) .stl .lnv b { font-size: var(--fs-2); font-weight: 600 }
 :root:not(.m) .stl .lnv:hover { color: var(--t1) } :root:not(.m) .stl .lnv[aria-current] { border-bottom-color: var(--t1); color: var(--t1) }

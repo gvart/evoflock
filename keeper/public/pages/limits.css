@@ -2,7 +2,7 @@
 @import "./day-paint.css";
 @import "./connections-forms.css";
 /* Its day, and how much it may use */
-.lms { padding-top: 22px; border-top: 1px solid var(--line) } .lms .h2 { margin-bottom: 4px } .lms > .sm { margin-bottom: 14px }
-.lmg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 24px 48px; max-width: 760px }
-.lmh { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: 8px; font-size: 15px } .lmg .sm { margin-top: 6px } .lmg .out .tr > span { background: var(--warn) }
-.lma { gap: 10px } .dlg .aif { max-width: none; margin-top: 14px } .dlg .aiw { margin-top: 12px } .dlg .aip2 { margin-top: 0 }
+.lms { padding-top: var(--sp-5); border-top: 1px solid var(--line) } .lms .h2 { margin-bottom: var(--sp-1) } .lms > .sm { margin-bottom: var(--sp-3) }
+.lmg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: var(--sp-5) var(--sp-7); max-width: 760px }
+.lmh { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); margin-bottom: var(--sp-2); font-size: 15px } .lmg .sm { margin-top: var(--sp-1) } .lmg .out .tr > span { background: var(--warn) }
+.lma { gap: var(--sp-2) } .dlg .aif { max-width: none; margin-top: var(--sp-3) } .dlg .aiw { margin-top: var(--sp-3) } .dlg .aip2 { margin-top: 0 }
