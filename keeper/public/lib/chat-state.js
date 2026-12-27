@@ -26,6 +26,7 @@ export function waitsFor(c, m) {
   if (c.host && house.hosts.find((h) => h.id === c.host)?.status === 'unreachable') return 'can’t be reached: its computer gives no answer'
   if (m.sending === 'waits' && Date.now() - m.at > 5000) return 'has a very busy computer. Your message is kept, and gets there by itself'
   if (c.awake) return c.longSleep ? 'is in its long sleep and reads it right after' : `${does(c)} and gets it at its next step`
+  if (c.reach?.why === 'task' && !c.paused) return 'comes only for a task, and reads it then'
   const later = hearsAt(c)
   if (c.paused) return `is on pause and reads it ${later || 'when you let it go on'}`
   if (c.reach?.why === 'stopped') return 'can’t read it: its program does not run'

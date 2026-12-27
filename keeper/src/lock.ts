@@ -110,6 +110,21 @@ async function homeBack(env: Env, owner: Owner, ix: Index): Promise<void> {
   try { await unpackHome(owner, env.creatureHome, file) } catch (err) { console.error('its home folder could not be put back:', (err as Error).message) }
 }
 
+/** Puts its mind and its home folder back now, whatever its last wake was. Its program must not run. */
+export async function backAsKept(env: Env, owner: Owner): Promise<void> {
+  const ix = readIndex(env.backupDir), { locked } = ix
+  if (!locked) throw new Refused(409, 'it is not kept as it is')
+  await homeBack(env, owner, ix)
+  let back: Due | null = null
+  try { back = await putBack(env, owner, ix, true, true) } catch (err) { console.error('its mind could not be put back in place, so its whole brain is:', (err as Error).message) }
+  // a wake that was cut off still counts as running
+  if (back?.is !== 'due') {
+    await putWhole({ ...env, service: () => {} }, owner, locked.id)
+    back = await putBack(env, owner, ix, true, true)
+  }
+  done.set(`${env.backupDir} ${locked.id}`, { last: back.last, at: env.clock() })
+}
+
 /** After which wake its mind was put back last, and when, by the folder of its versions. A new start of the helper forgets
  *  that, and does it once more. */
 const done = new Map<string, { last: number; at: number }>()

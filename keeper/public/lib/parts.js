@@ -63,6 +63,7 @@ export function deeds(w) {
 export const reasonTo = (r, id, href) => ({ asks: href('needs'), odd: href('said', { c: id }), wrote: null, failed: r.what === 'login' ? href('models') : href('limits', { c: id }), spends: href('limits', { c: id }) })[r.kind]
 /** "rests until 18:20" */
 export function hereNow(c, s) {
+  if (c.onTask) return s.word
   if (s.is === 'awake') return c.lastWakeAt ? `awake since ${clock(c.lastWakeAt)}` : 'awake'
   if (s.is !== 'asleep') return s.word
   const till = c.nextWakeAt && c.nextWakeAt > Date.now() + MIN / 2 ? ` until ${clock(c.nextWakeAt)}` : ''

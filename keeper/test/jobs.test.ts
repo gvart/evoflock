@@ -377,3 +377,26 @@ test('jobs from before are read as they were', () => {
   assert.equal(again.get(id).run!.cost, null)
   again.close()
 })
+
+test('one that comes for tasks is called while a job waits for it, and its time for one can be over', () => {
+  const { jobs, act, now, me } = world()
+  assert.deepEqual(jobs.calls(me(1)), { work: false, run: null, ms: 0 })
+  const j = jobs.give({ text: 'Check the price list', who: 1 })
+  assert.deepEqual(jobs.calls(me(1)), { work: true, run: null, ms: 0 })
+  act(1, 'take')
+  act(1, 'progress', { done: 3, of: 9, text: 'rows' })
+  now.t += 6 * MIN
+  const c = jobs.calls(me(1))
+  assert.deepEqual([c.work, c.run, c.ms], [true, jobs.get(j.id).run!.id, 6 * MIN])
+  jobs.cut(c.run!, 5)
+  assert.deepEqual([jobs.get(j.id).state, jobs.get(j.id).run!.said, jobs.get(j.id).run!.fresh], ['cannot', 'It was stopped after 5 minutes, the longest it may take. So far: 3 of 9, rows', true])
+  assert.deepEqual(jobs.calls(me(1)), { work: false, run: null, ms: 0 })
+  jobs.cut(c.run!, 5)
+  assert.equal(jobs.history(j.id)[0]!.turns.length, 1, 'once')
+  // the owner lets it go on: it has its whole time again
+  jobs.answer(j.id, { text: 'Go on' })
+  act(1, 'take')
+  assert.deepEqual([jobs.calls(me(1)).work, jobs.calls(me(1)).ms], [true, 0])
+  act(1, 'hand_in', { text: 'All good' })
+  assert.equal(jobs.calls(me(1)).work, false)
+})

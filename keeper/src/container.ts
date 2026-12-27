@@ -82,6 +82,8 @@ export type ContainerHostOptions = {
   bound?(id: number): Bound | null
   /** makes sure that whoever has no internet is behind the wall; throws when they are not */
   wall?(): void
+  /** it comes for tasks, and nobody called it: it is not started again by itself */
+  away?(id: number): boolean
   /** locks an archived life to root and the keeper's group; chown by default */
   lockDown?(dir: string): void
   /** runs before each start the supervisor makes: the same guard as creature 1's */
@@ -140,6 +142,13 @@ export function containerHost(o: ContainerHostOptions) {
     held.add(id)
     const { name } = pathsOf(o.roots, id)
     try { o.runner.run(['stop', '-t', '30', name]) } catch (err) { if (mayRun(name)) throw err }
+  }
+
+  /** Guarded and started. */
+  const call = (id: number) => {
+    // whoever cannot change its engine has nothing to be set back
+    try { if (!isOff(bound(id), 'commands')) o.guard(id) } catch (err) { console.error(`guard of creature ${id} failed, starting anyway:`, err) }
+    start(id)
   }
 
   /** Its folders, owned by it; its root-only secret file; its config and limits, written once. */
@@ -287,6 +296,7 @@ export function containerHost(o: ContainerHostOptions) {
     /** the network for a container that does something for it and in which nothing of it runs, made when missing: its own, unless that has no internet */
     network: (id: number): string => { const net = netFor(id); ensureNetwork(net); return net.network },
     service: (id: number, action: 'stop' | 'start') => (action === 'stop' ? stop(id) : start(id)),
+    call,
     isEnabled: (id: number) => entry(id).enabled,
     /** Whether the image has the program for a model that is not Claude. Each start makes the container anew from it, so
      *  one made from an older image gets it at the restart it needs anyway. */
@@ -301,11 +311,9 @@ export function containerHost(o: ContainerHostOptions) {
     /** Every enabled creature that is not running and not held is guarded and started again, as systemd does for creature 1. */
     supervise(): void {
       for (const c of readRegistry(o.roots.keeperData)) {
-        if (!c.enabled || held.has(c.id)) continue
+        if (!c.enabled || held.has(c.id) || o.away?.(c.id)) continue
         if (state(pathsOf(o.roots, c.id).name)?.running) continue
-        // whoever cannot change its engine has nothing to be set back
-        try { if (!isOff(bound(c.id), 'commands')) o.guard(c.id) } catch (err) { console.error(`guard of creature ${c.id} failed, starting anyway:`, err) }
-        try { start(c.id) } catch (err) { console.error(`could not start creature ${c.id}:`, err) }
+        try { call(c.id) } catch (err) { console.error(`could not start creature ${c.id}:`, err) }
       }
     },
   }

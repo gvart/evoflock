@@ -5,6 +5,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 
 - [Versions, and deleting a memory](#versions-and-deleting-a-memory)
 - [One that never changes, and copies](#one-that-never-changes-and-copies)
+- [One that comes for a task](#one-that-comes-for-a-task)
 - [How steady it is](#how-steady-it-is)
 - [Experiments with copies](#experiments-with-copies)
 - [Experiments with any task](#experiments-with-any-task)
@@ -138,6 +139,27 @@ never changes is copied as it is kept, and everybody else as they are now.
 - `{"do":"copy-keep"}`, sent to a copy that sleeps, makes a creature like all others of it: a child of the one it was copied
   from, on the boards, with an end that is archived.
 - A memory that you delete for good is deleted in the copies too, and in copies of copies.
+
+## One that comes for a task
+
+An agent for checks, reviews and other small jobs need not live here all the time. One that comes for a task starts when a job is given to it, hands in the result and is gone again. Its name, its look,
+its mind, its versions and its results stay. You choose this when you wake a new one ("How should it live?"), or later under Settings, "Pause or end". Under Agents, these stand on their own below those who live here.
+
+| | |
+|---|---|
+| `PUT /api/c/<id>/creature/on-task` `{"minutes":15}` | from now on it comes for tasks, and is at one for at most 5, 15 or 60 minutes. Also right after its birth was asked for |
+| the same with `{"minutes":null}` | it lives here again, on call or by its day as before. Refused while it is at a task |
+| `GET /api/creatures` | `onTask`: `minutes`, `ready` (it can be called) and `here` (it is here now) |
+
+- **Getting ready.** It has to have woken once and to rest. Then it is kept as it is, with its home folder (see "Never changes" above), put on call, and stopped. A folder over 200 MB is not kept; the log says so.
+- **A task** is any job: from its page, from Work, for whoever fits best, or one that repeats. The keeper looks every 3 seconds whether one waits, and starts it. Several wait in line. If it asks you something it leaves too, and comes
+  back for your answer.
+- **Between tasks** its program does not run, it costs nothing, and no day of its life goes by. Its mind and `~/home` are put back, so it starts the same each time and remembers no task. What it handed in stays with the job.
+- **Its time.** Once the minutes are over it is told to come to an end. Two minutes later the job counts as one it could not do, with the last it said of how far it came, and it is stopped.
+- **What you write to it** it reads when it comes next. Waking it, its day and going back to a version are refused until it lives here again.
+- **A pause** holds it back: no task calls it until you end the pause. One that is at a task stops there and goes on with it; its minutes run on meanwhile.
+- **To teach it something**, let it live here for a while, then let it come for tasks again: it is kept as it is then.
+- Who can't: the agent directly on this computer (number 1), a copy, one that lives on its own, and one on a paired computer.
 
 ## How steady it is
 

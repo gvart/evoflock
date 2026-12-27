@@ -35,7 +35,7 @@ const HOLDS: Record<Holds['why'], string> = {
   busy: 'its model gives no answer just now, and it tries again by itself', usage: 'its plan is used up for now',
   minutes: 'it was awake as long as it may be today', money: 'its money for today is used up',
 }
-export function howIs(brain: string, paused: boolean, now: number): How {
+export function howIs(brain: string, paused: boolean, now: number, comes = false): How {
   let db
   const nothing: How = { state: paused ? 'paused' : 'unknown', since: null, wakesAt: null, lastWakeEnded: null, wakesToday: 0, costTodayUsd: 0 }
   try {
@@ -48,8 +48,8 @@ export function howIs(brain: string, paused: boolean, now: number): How {
     const midnight = new Date(now).setHours(0, 0, 0, 0)
     const today = db.prepare("SELECT count(*) AS n, coalesce(sum(cost_usd), 0) AS cost FROM wakes WHERE started_at >= ?").get(midnight)
     const runs = last !== undefined && last.ended_at === null
-    const state = alive !== null && now - alive > STOPPED_AFTER ? 'stopped' : paused ? 'paused' : runs ? (last.kind === 'sleep' ? 'long sleep' : 'awake') : 'asleep'
-    return { state, since: iso(state === 'stopped' ? alive : runs ? last.started_at : last?.ended_at), wakesAt: state === 'asleep' ? iso(num(next)) : null, lastWakeEnded: typeof last?.status === 'string' && ENDS.has(last.status) ? last.status : null,
+    const state = !comes && alive !== null && now - alive > STOPPED_AFTER ? 'stopped' : paused ? 'paused' : runs ? (last.kind === 'sleep' ? 'long sleep' : 'awake') : 'asleep'
+    return { state, since: iso(state === 'stopped' ? alive : runs ? last.started_at : last?.ended_at), wakesAt: state === 'asleep' && !comes ? iso(num(next)) : null, lastWakeEnded: typeof last?.status === 'string' && ENDS.has(last.status) ? last.status : null,
       wakesToday: num(today?.n) ?? 0, costTodayUsd: Math.round((num(today?.cost) ?? 0) * 100) / 100, ...(holds && !runs ? { cantThink: HOLDS[holds.why] } : {}) }
   } catch { return nothing } finally { db?.close() }
 }
