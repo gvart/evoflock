@@ -389,6 +389,17 @@ creatures are not held up by the lab's, but for copies that were made for the la
 `about`, `most`, whether it is `big` (5% of the lab's day or more), and whether it `fits`, and for tests and training in `time` how many minutes it takes, `least` with one round and `most` with all (`from` is `before` when it goes by how long that model took, else `usual`); if not, `short` says whose money is too
 little, and `lab.fills` when the lab has more. A model without a price is `free`.
 
+**The lab with your Claude plan.** Where somebody signed in to Claude with a plan, the lab needs no key: `lab` of Claude in `GET /api/models` lists `claude-sonnet`, `claude-haiku` and `claude-opus`, and each
+can be named as `model` wherever the lab asks for one. With a key for Claude, connect it as a model of its own instead, so that its money is counted.
+
+- **Each question goes through Claude Code**, signed in as it is for the agents, in a container that is made for it and removed afterwards. It has no tools and nobody's home, so nothing of a run
+  stays with an agent. Copies that do real work or take part in an experiment get the sign-in while they live, in their own home, which goes with them.
+- **A plan has limits and no price.** So the estimate is `free` and has `plan`: about how many `questions` it takes, which part of the five hours and of the week is `used` by everybody together, and where the lab `stops`.
+- **The lab stops at 50% of the five hours or 60% of the week**, so that your agents, which go on to 70% and 85% unless you chose otherwise, can still answer you. It looks before each question, and before a copy wakes;
+  a wake that has begun goes on to its end. Then `short` is `plan` and `until` says when it can go on. A run that stops on the way keeps what it has and goes on when you tell it to; an experiment waits by itself.
+- When Claude does not say how much is used, the lab asks 100 questions in five hours at most. A wake of a copy counts as ten.
+- Claude Code adds a few lines of its own to each question, so grades taken with the plan and with a key are not quite the same measure.
+
 ## Tests, training, a check-up, and breeding towards a goal
 
 Whoever takes a test is not woken for it. A model is told who they are, from their

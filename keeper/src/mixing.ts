@@ -1,19 +1,18 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { askModel } from './ai-help.ts'
 import { resolveOwner } from './creature-fs.ts'
 import { childGenes, parseWhich } from './genes-read.ts'
 import { GENES, hadOf } from './genes.ts'
 import { getGenome, readBorn, writeBorn, type Parent } from './genomes.ts'
 import { refused, type HelperEnv, type Result } from './helper.ts'
-import { estimate, moneyOf, type Estimate, type LabSpent } from './lab.ts'
+import type { Estimate } from './lab.ts'
+import { askOnce, estimateFor, labModel, tooLittle, type LabModels } from './lab-ask.ts'
 import { mayChange, NEVER } from './lock.ts'
 import { isOver, mixedInto, OVER, type Seed } from './lifecycle.ts'
 import { readLives } from './lives.ts'
 import { Refused } from './minds.ts'
 import { answerOf, clashesOf, CLASH_ANSWERS, compose, joinOf, parseAnswer, questionFor, takeAdvice, viewMix, type ClashAnswer, type Mix, type MixView, type Side, type SideName } from './mix.ts'
-import { CLAUDE, labLimit, moneyTrouble, readModels, tempToken, type ModelEntry } from './models.ts'
 import { plainReason } from './settings.ts'
 import { mixInto } from './versions.ts'
 
@@ -37,7 +36,7 @@ export type Mixing = {
   envFor(id: number): HelperEnv | null
   inTurn<T>(id: number, fn: () => Promise<T>): Promise<T>
   /** the saved models, and what was spent with one of them and by the lab; not there on a host that keeps none */
-  models?: { dir: string; relayPort: number; room(m: ModelEntry): Promise<number>; lab(): Promise<LabSpent> }
+  models?: LabModels
 }
 const FIELDS: Record<MixCommand['do'], string[]> = { 'mix-start': ['a', 'b'], 'mix-get': ['id'], 'mix-set': ['id', 'genes', 'clashes', 'advice'], 'mix-drop': ['id'], 'mix-help': ['id', 'model', 'start'], 'mix-help-stop': ['id'], 'mix-into': ['id', 'side'] }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -110,21 +109,16 @@ export function makeMixing(o: Mixing) {
     if (go !== undefined && typeof go !== 'boolean') throw new Refused(400, 'start must be true or false')
     if (!o.models) throw new Refused(409, 'models are not kept on this host')
     if (!d.mix.b) throw new Refused(409, 'there is nothing to compare: only one of them gives something')
-    if (model === CLAUDE) throw new Refused(409, 'this model cannot be asked for this; take one with a key, or one of your own')
-    const { dir, relayPort } = o.models, m = readModels(dir).find((x) => x.id === model)
-    if (!m) throw new Refused(404, 'no such model')
-    const trouble = moneyTrouble(m)
-    if (trouble) throw new Refused(409, trouble)
+    const { models } = o, m = labModel(models, model)
     const q = questionFor(d.mix, o.gone)
     if (!q.a.length || !q.b.length) throw new Refused(409, 'there is nothing to compare: not both of them give something that they believe or like')
-    const cost: Estimate = estimate(m, [{ calls: 1, bytes: Buffer.byteLength(q.system + q.prompt), answer: USUAL, atMost: AT_MOST }], moneyOf(labLimit(dir), m.money ? await o.models.lab() : null), m.money ? await o.models.room(m) : 0)
+    const cost: Estimate = await estimateFor(models, m, [{ calls: 1, bytes: Buffer.byteLength(q.system + q.prompt), answer: USUAL, atMost: AT_MOST }])
     if (!go) return { ok: true, estimate: cost }
-    if (!cost.fits) throw new Refused(409, cost.short === 'lab' ? 'The lab has too little money left for today. More comes at midnight.' : 'This model has too little money left. Raise its limit, or take another one.')
+    if (!cost.fits) throw new Refused(409, tooLittle(cost.short))
     if (d.help?.state === 'running') throw new Refused(409, 'this is being looked at already')
     const mine: Help = d.help = { state: 'running', model: m.id }, stop = d.stop = new AbortController()
-    const { token, end } = tempToken(dir, m.id, true)
-    const over = (h: Partial<Help>) => { Object.assign(mine, h); end() }
-    void askModel(m, { system: q.system, prompt: q.prompt, atMost: AT_MOST }, { relayUrl: `http://127.0.0.1:${relayPort}/v1`, token, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(HELP_MS)]) })
+    const over = (h: Partial<Help>) => { Object.assign(mine, h) }
+    void askOnce(models, m, { system: q.system, prompt: q.prompt, atMost: AT_MOST }, AbortSignal.any([stop.signal, AbortSignal.timeout(HELP_MS)]))
       .then((said) => { stop.signal.throwIfAborted(); over({ state: 'done', found: takeAdvice(d.mix, q, said) }) })
       .catch((err) => over({ state: 'failed', error: stop.signal.aborted ? 'you stopped it' : (err as Error).name === 'TimeoutError' ? 'the model took too long; try again, or take another one' : plainReason(err) }))
     return { ...answer(d), estimate: cost }

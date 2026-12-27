@@ -32,7 +32,7 @@ export const says = ({ system, prompt }: Said): string => {
 type Hook = (q: Said, n: number) => string | { status: number } | undefined
 
 /** Creature 1 and creature 2, a real relay with a real count, and a stand-in for the paid model behind it. */
-export async function lab(t: TestContext, hook: Hook = () => undefined, o: { lab?: StewardOptions['lab'] } = {}) {
+export async function lab(t: TestContext, hook: Hook = () => undefined, o: { lab?: StewardOptions['lab']; claude?: NonNullable<StewardOptions['models']>['claude'] } = {}) {
   const at = { dir: '', hang: 0 }
   let n = 0
   const reply = (request: any) => {

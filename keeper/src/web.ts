@@ -1171,7 +1171,7 @@ function makeSite(o: SiteOptions) {
     const spent = r.models?.some((m) => m.money) ? (await ask({ do: 'model-spend' })).spend ?? null : null
     // one that is on its way, or did not get here; when it is ready it is a model like any other
     const f = r.free, offer = f && f.phase !== 'none' && f.phase !== 'ready' ? f.offers.find((x) => x.id === f.id) : undefined
-    return json(res, 200, { ...(f && offer ? { free: { phase: f.phase, name: offer.name, have: f.have, bytes: offer.bytes, error: f.error } } : {}), models: (r.models ?? []).map((m) => ({ ...modelView(m, spent), ...(m.shared ? { shared: true, own: m.own ?? [] } : {}), usedBy: m.usedBy.map((id) => ({ id, name: o.nameOf?.(id) ?? null, ...(m.money ? userView(m, m.given?.find((g) => g.creature === id), spent, id) : {}) })) })) })
+    return json(res, 200, { ...(f && offer ? { free: { phase: f.phase, name: offer.name, have: f.have, bytes: offer.bytes, error: f.error } } : {}), models: (r.models ?? []).map((m) => ({ ...modelView(m, spent), ...(m.shared ? { shared: true, own: m.own ?? [] } : {}), ...(m.lab ? { lab: m.lab } : {}), usedBy: m.usedBy.map((id) => ({ id, name: o.nameOf?.(id) ?? null, ...(m.money ? userView(m, m.given?.find((g) => g.creature === id), spent, id) : {}) })) })) })
   }
   /** What a list says of a model's price, for the form: read with the key that was typed, else with the saved one of the entry `id`. */
   async function modelPrices(res: ServerResponse, { provider, modelId, key, id, ...rest }: Record<string, unknown>) {

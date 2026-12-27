@@ -5,7 +5,7 @@ import { fileUrl, send, words } from '../lib/chat.js'
 import { canWake, said, wakeNow } from '../lib/chat-parts.js'
 import { colourOf } from '../lib/creature.js'
 import { byId, hearsAt, nameOf, wakesFor } from '../lib/house.js'
-import { spend } from '../lib/jar.js'
+import { askable, spend, tooLittle } from '../lib/jar.js'
 import { clock, when } from '../lib/time.js'
 import { did, icon, pick, say, slider } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -76,7 +76,7 @@ export async function catchUp(S, room, after) {
   S.draw()
   try { const a = await get(`/chat/rooms/${room}/catch-up?after=${after}`); Object.assign(c, { lines: a.lines, after: a.after, upTo: a.upTo, missed: a.missed }) } catch (err) { c.wrong = err.message; c.lines = [] }
   const m = await get('/models').catch(() => null)
-  c.models = (m?.models ?? []).filter((x) => x.id !== 'claude' && x.provider !== 'claude' && x.test?.answered !== false); c.model = c.models[0]?.id ?? null
+  c.models = askable(m?.models ?? []).filter((x) => x.test?.answered !== false); c.model = c.models[0]?.id ?? null
   S.draw()
 }
 async function sum(S, b) {
@@ -85,7 +85,7 @@ async function sum(S, b) {
   const stop = (words = '') => { c.busy = false; c.wrong = words; S.draw() }
   try {
     const { estimate: e } = await post(path, ask)
-    if (!e.fits) return stop(e.short === 'lab' ? 'There is too little left for today to sum this up.' : 'This model has too little left to sum this up.')
+    if (!e.fits) return stop(e.short === 'plan' ? tooLittle(e) : e.short === 'lab' ? 'There is too little left for today to sum this up.' : 'This model has too little left to sum this up.')
     if (!e.free && !(await spend(b, { about: e.about, go: 'Sum it up' }))) return stop()
     let s = (await post(path, { ...ask, start: true })).summary
     for (let n = 0; s.state === 'running' && n < 150; n++) {

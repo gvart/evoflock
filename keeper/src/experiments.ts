@@ -191,16 +191,17 @@ export function makeExperiments(file: string, h: ExperimentHost) {
     const cost = async (n: number, checks: number): Promise<Estimate> => {
       const mine = [{ ...work, calls: n * work.calls }], check = task && checks ? [{ ...CHECK, bytes: CHECK.bytes + task.task.length, calls: checks * CHECK.calls }] : []
       if (!check.length || task!.judge === s.model) return h.estimate(s.model, [...mine, ...check])
-      const a = await h.estimate(s.model, mine), b = await h.estimate(task!.judge, check), about = a.about + b.about, short = a.short ?? b.short ?? (about > a.lab.left && !(a.free && b.free) ? 'lab' as const : undefined)
-      return { free: a.free && b.free, about, most: a.most + b.most, big: a.big || b.big, fits: short === undefined, ...(short ? { short } : {}), lab: a.lab }
+      const a = await h.estimate(s.model, mine), b = await h.estimate(task!.judge, check), plan = a.plan && b.plan ? { ...a.plan, questions: a.plan.questions + b.plan.questions } : a.plan ?? b.plan, about = a.about + b.about, short = a.short ?? b.short ?? (about > a.lab.left && !(a.free && b.free) ? 'lab' as const : undefined)
+      return { free: a.free && b.free, about, most: a.most + b.most, big: a.big || b.big, fits: short === undefined, ...(short ? { short } : {}), ...(plan ? { plan } : {}), lab: a.lab }
     }
     const estimate = await cost(turns, times)
     if (!start) return { estimate, free, share: 0 }
     const room = h.room()
     if (some > room) throw new Refused(409, `This computer has memory for ${room} copies now, and this needs ${some}. Choose fewer ${task ? 'on each side' : 'in each village'}.`)
+    if (estimate.short === 'plan' && !wait) throw new Refused(409, 'The lab has used its part of your Claude plan for now, and leaves the rest to your agents. It can begin, and go on when there is more: say wait.')
     if (!estimate.free) {
-      if (!(await cost(1, 1)).fits) throw new Refused(409, estimate.short === 'model' ? 'The money of this model is used up for now, so nobody could think.' : 'The lab has too little money left today to begin.')
-      if (!estimate.fits && !wait) throw new Refused(409, `This costs about $${estimate.about.toFixed(2)}, and today there is less than that left. It can begin and go on when there is money again: say wait.`)
+      if (estimate.short !== 'plan' && !(await cost(1, 1)).fits) throw new Refused(409, estimate.short === 'model' ? 'The money of this model is used up for now, so nobody could think.' : 'The lab has too little money left today to begin.')
+      if (!estimate.fits && estimate.short !== 'plan' && !wait) throw new Refused(409, `This costs about $${estimate.about.toFixed(2)}, and today there is less than that left. It can begin and go on when there is money again: say wait.`)
     }
     // what one of them can spend in a day: four times its part, so that one alone cannot take everything
     return { estimate, free, share: free ? 0 : Math.ceil((400 * estimate.about) / (some * days * times)) / 100 }

@@ -35,8 +35,10 @@ import { OPENS_BRAIN } from './versions.ts'
 import { lockOf, mayChange, noMind } from './lock.ts'
 import { bodyNow, grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
 import { familyOf, type Family } from './family.ts'
-import { estimate, moneyOf, setLabLimit, spentDays, type Costs, type DaysAsCounted, type LabSpent, type SpentDays } from './lab.ts'
+import { moneyOf, setLabLimit, spentDays, type Costs, type DaysAsCounted, type LabSpent, type SpentDays } from './lab.ts'
 import { makeCatchUp } from './catch-up.ts'
+import { makeClaudeLab, onPlan, PLAN_MODELS, type RunClaude } from './claude-lab.ts'
+import { askOnce, estimateFor, labModel, type LabModels } from './lab-ask.ts'
 import { makeMixing } from './mixing.ts'
 import { makeTrials, type Trials } from './trials.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
@@ -87,6 +89,8 @@ export type StewardOptions = {
     test?(): { bin: string; user?: Owner; under?: string; timeoutMs?: number } | string | null
     /** other addresses for the sign-in with ChatGPT: only for tests */
     plan?: ChatGPTOptions['at']
+    /** runs Claude Code for one question of the lab, in a place of its own; without it the lab can't use the Claude plan */
+    claude?: RunClaude
     /** where the small free model goes, and what runs it; without it there is none on this host */
     free?: Omit<FreeOptions, 'save' | 'test'> }
   /** for how many more copies this computer has memory now, and how many of them may be awake at once */
@@ -262,6 +266,7 @@ export function makeSteward(o: StewardOptions) {
     }
     return null
   }
+  const claudeLab = o.models?.claude && makeClaudeLab({ file: join(o.roots.keeperData, 'lab-plan.json'), clock: o.clock, login: houseLogin, run: o.models.claude, zone: () => { const z = readDesk(o.models!.dir).timeZone; return isZone(z) ? z : 'UTC' } })
   /** Those who think with Claude and are not signed in get the sign-in of the house, and wake with it. */
   function shareClaude(): void {
     const login = houseLogin()
@@ -318,6 +323,7 @@ export function makeSteward(o: StewardOptions) {
   /** Why there is no money for a wake of this creature now; null when there is, or when its model has no limit in money. */
   async function noMoney(dir: string, id: number): Promise<string | null> {
     const g = givenTo(dir, id)
+    if (!g && isCopy(id) && claudeLab?.copy(id)) return claudeLab.mayWake()
     const m = g && readModels(dir).find((x) => x.id === g.model)
     if (g && brokenModels(dir).some((x) => x.id === g.model)) return 'The settings of its model cannot be read. Give it another one first.'
     if (!g || !m?.money) return null
@@ -432,10 +438,10 @@ export function makeSteward(o: StewardOptions) {
       }
     } catch (err) { return failed(String(c.do), err) }
   }
-  function sharedView(dir: string): { shared?: true; own?: number[] } {
+  function sharedView(dir: string): { /** with which Claude the lab can ask, by the plan */ lab?: { id: string; name: string }[]; shared?: true; own?: number[] } {
     try {
       const login = houseLogin()
-      return login ? { shared: true, own: usedBy(dir, CLAUDE).filter((n) => { const l = loginIn(n); return l !== null && !same(l, login) }) } : {}
+      return login ? { ...(claudeLab && login.kind === 'subscription' ? { lab: PLAN_MODELS.map(({ id, name }) => ({ id, name })) } : {}), shared: true, own: usedBy(dir, CLAUDE).filter((n) => { const l = loginIn(n); return l !== null && !same(l, login) }) } : {}
     } catch (err) { console.error('the Claude sign-in of the house:', (err as Error).message); return {} }
   }
   /** The models every creature here can be given. A key goes in; what comes out holds none. */
@@ -708,8 +714,8 @@ export function makeSteward(o: StewardOptions) {
       taken.add(at)
       o.host.prepare(at)
       // one that stays thinks with Claude like the one it is of; in the lab each run says what it thinks with
-      const login = !chance && !of.lab && n.model === undefined ? houseLogin() : null, link = envFor(at)!.mind
-      if (login && link && !envSecret(link.readEnv())) link.writeEnv(envWith(link.readEnv(), login.kind, login.secret))
+      const plan = n.model === CLAUDE, login = plan || (!chance && !of.lab && n.model === undefined) ? houseLogin() : null, link = envFor(at)!.mind
+      if (login && link && (plan || !envSecret(link.readEnv()))) link.writeEnv(envWith(link.readEnv(), login.kind, login.secret))
       const r = await run(at, { ...n, ...(name === undefined && seed.parents[0]!.name ? { name: seed.parents[0]!.name } : {}) }, { ...envFor(at)!, seed, ...unbound(at, chance ? undefined : of.creature, 'like' in of ? of.like : undefined), ...(chance || of.lab ? { lab: true as const } : {}) })
       if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
       whole = undefined // the birth sees to it
@@ -741,10 +747,7 @@ export function makeSteward(o: StewardOptions) {
   const ALL_DAY = { kind: 'time', minutesPerDay: 1440 } as const
   const modelFor = (id: string): ModelEntry => {
     if (!o.models) throw new Refused(409, 'models are not kept on this host')
-    if (id === CLAUDE) throw new Refused(409, 'Copies cannot use this model, as they have no sign-in of their own. Choose another one from your list.')
-    const m = readModels(o.models.dir).find((x) => x.id === id)
-    if (!m) throw new Refused(404, 'no such model')
-    return m
+    return labModel(labModels!, id)
   }
   /** What one of them can spend in a day: enough for a wake to begin, and never more than all have together. */
   function dayOf(m: ModelEntry, share: number): number {
@@ -753,9 +756,11 @@ export function makeSteward(o: StewardOptions) {
     return Math.min(m.money.day, Math.max(share, Math.ceil(Math.max(z.opening, z.largest) / 1e7) / 100))
   }
   async function labBirth(of: Parameters<typeof newCopy>[0], name: string, model: string, share: number): Promise<{ creature: number; life: number }> {
-    const m = modelFor(model)
-    const r = await newCopy(of, 'container', { do: 'creature-new', lifespanDays: null, mode: 'with', name, model, limit: m.money ? { kind: 'money', day: dayOf(m, share), week: null } : ALL_DAY })
+    const m = modelFor(model), plan = onPlan(m)
+    const r = await newCopy(of, 'container', { do: 'creature-new', lifespanDays: null, mode: 'with', name, model: plan ? CLAUDE : model, limit: plan ? { kind: 'usage' } : m.money ? { kind: 'money', day: dayOf(m, share), week: null } : ALL_DAY })
     if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
+    if (plan) claudeLab!.took(r.creatureId!, m)
+    else claudeLab?.left(r.creatureId!)
     return { creature: r.creatureId!, life: r.lifeId! }
   }
   /** What the lab does with a copy, for an experiment or for a task of a test. */
@@ -768,18 +773,29 @@ export function makeSteward(o: StewardOptions) {
     knows: (id: number, work: boolean) => existsSync(join(envFor(id)!.creatureHome, 'engine', 'src', work ? 'place-work.ts' : 'place.ts')),
     go: async (id: number): Promise<string | null> => {
       try { const why = await noMoney(o.models!.dir, id); if (why) return why } catch (err) { if (err instanceof Refused) return err.message; throw err }
-      const env = envFor(id)!, owner = env.owner ?? resolveOwner(env.dataDir), control = join(env.dataDir, 'control')
+      const env = envFor(id)!, owner = env.owner ?? resolveOwner(env.dataDir), control = join(env.dataDir, 'control'), family = claudeLab?.copy(id)
+      if (family) {
+        const r = await handle({ do: 'settings', set: { models: { routine: family, deep: family } } }, env)
+        if (!r.ok) return r.error ?? 'it could not be told which Claude to think with'
+        claudeLab!.woke()
+      }
       writeAs(owner, env.dataDir, join(control, 'wake-now'), '')
       removeAs(owner, env.dataDir, join(control, 'pause'))
       return null
     },
     asleep: (id: number) => asleep(id, envFor(id)!),
     rest: (id: number) => { restNow(id).catch((err) => console.error(`creature ${id} could not be sent to rest:`, (err as Error).message)) },
-    end: (id: number, life: number): Promise<void> => { const env = envFor(id)!; return ending(join(env.dataDir, 'brain.db'), () => inTurn(id, () => overCopy(env, life))) },
+    end: (id: number, life: number): Promise<void> => { const env = envFor(id)!; return ending(join(env.dataDir, 'brain.db'), () => inTurn(id, async () => {
+      await overCopy(env, life)
+      if (!claudeLab?.copy(id)) return
+      // whoever lives there next does not find the sign-in
+      env.mind?.writeEnv(envWithout(env.mind.readEnv()))
+      claudeLab.left(id)
+    })) },
   }
   // ---- mixing, the lab's money, and the family tree
   const spentByLab = () => askSpent<LabSpent>(o.models!.dir, o.models!.relayPort, '/spend/lab', (v) => sums(v, ['day', 'open', 'broken', 'ends', 'all']))
-  const labModels = o.models && { ...o.models, lab: spentByLab, room: roomOf }
+  const labModels: LabModels | undefined = o.models && { dir: o.models.dir, relayPort: o.models.relayPort, lab: spentByLab, room: roomOf, ...(claudeLab ? { claude: claudeLab } : {}) }
   const mixing = makeMixing({
     keeperData: o.roots.keeperData, clock: o.clock, gone, envFor, inTurn,
     ...(labModels ? { models: labModels } : {}),
@@ -812,12 +828,9 @@ export function makeSteward(o: StewardOptions) {
       const copies = new Set(readRegistry(o.roots.keeperData).filter((c) => c.copy).map((c) => c.id))
       return (await Promise.all(ids().filter((id) => !copies.has(id)).map(async (id) => { const env = envFor(id)!, l = nowLiving(env); return l ? [{ creature: id, name: await chosenName(env.owner ?? resolveOwner(env.dataDir), env.dataDir) ?? l.name, noMind: noMind(env.dataDir) }] : [] }))).flat()
     },
-    model: async (id) => { const m = modelFor(id); checkGive(o.models!.dir, id, m.money ? undefined : ALL_DAY, await o.host.ready()); return { free: !m.money } },
-    estimate: async (id, work) => { const m = modelFor(id); return estimate(m, work, moneyOf(labLimit(o.models!.dir), m.money ? await spentByLab() : null), m.money ? await roomOf(m) : 0) },
-    ask: async (id, q) => {
-      const m = modelFor(id), t = tempToken(o.models!.dir, id, true)
-      try { return (await askCounted(m, q, { relayUrl: `http://127.0.0.1:${o.models!.relayPort}/v1`, token: t.token, signal: AbortSignal.timeout(270_000) })).text } finally { t.end() }
-    },
+    model: async (id) => { const m = modelFor(id); if (!onPlan(m)) checkGive(o.models!.dir, id, m.money ? undefined : ALL_DAY, await o.host.ready()); return { free: !m.money } },
+    estimate: async (id, work) => estimateFor(labModels!, modelFor(id), work),
+    ask: async (id, q) => askOnce(labModels!, modelFor(id), q, AbortSignal.timeout(270_000)),
     modelName: (id) => modelFor(id).name,
     version: (id, version) => { const v = readIndex(envFor(id)!.backupDir).versions; return Object.hasOwn(v, version) && v[version]!.gone === undefined },
     birth: (b) => labBirth(b.of === null ? { chance: b.nature! } : { creature: b.of, ...(b.version !== undefined ? { version: b.version } : {}), lab: true, held: true }, b.name, b.model, b.share),
@@ -827,6 +840,7 @@ export function makeSteward(o: StewardOptions) {
     keep: async (id, name) => {
       const env = envFor(id)!, owner = env.owner ?? resolveOwner(env.dataDir), r = await copyKeep(id, env)
       if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be kept')
+      claudeLab?.left(id)
       const said = await handle({ do: 'message', text: `That place is over, and from now on you live a life of your own here. What you remember of it is yours.${name === null ? '' : ` I call you ${name}: if you like the name, keep it with choose_name.`}` }, env)
       if (!said.ok) console.error(`creature ${id} was not told that it is kept:`, said.error)
       for (const f of ['wake-now', 'pause']) removeAs(owner, env.dataDir, join(env.dataDir, 'control', f))
@@ -871,7 +885,7 @@ export function makeSteward(o: StewardOptions) {
       return x ? { life: x.lifeId, name: x.name, alive: x.diedAt === null } : null
     })
   }
-  const catchUp = makeCatchUp({ clock: o.clock, ...(o.models ? { models: { ...o.models, lab: spentByLab, room: roomOf } } : {}) })
+  const catchUp = makeCatchUp({ clock: o.clock, ...(labModels ? { models: labModels } : {}) })
   const family = (): Family => familyOf(ids().flatMap((creature) => {
     const env = envFor(creature), data = env?.life?.keeperData
     return data === undefined ? [] : readLives(data).map((life) => ({ creature, life, body: bodyNow(life.diedAt === null ? env!.backupDir : join(life.archivePath ?? '', 'backups'))?.body ?? null }))
