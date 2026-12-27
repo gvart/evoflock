@@ -14,6 +14,7 @@ import { Homes, type Join } from './homes.ts'
 import { House } from './house.ts'
 import { Observatory } from './observatory.ts'
 import { isOlder, serveOwnPages, versionOf } from './pages.ts'
+import { SelfUpdate, type OldHouse } from './self-update.ts'
 import { Programs, whyNotCommand } from './programs.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
 import { canInstall, compare, Installer, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
@@ -162,13 +163,33 @@ function openPage(place = wanted): void {
 /** the newest of what the window was asked to show: one that had to wait does not come after it */
 let opening = 0
 /** A house elsewhere that is older than this app: which one, and its version (null: older than 0.12.0, which says none). */
-let old: { origin: string; version: string | null } | null = null
+let old: OldHouse | null = null
+const selfUpdate = new SelfUpdate({ observatory: (origin) => new Observatory(origin, fetcher), key: (origin) => homes.keyOf(origin), versionOf: (origin) => versionOf(origin, fetcher), isOlder })
+/** Notes that a house is older, and asks it whether it can bring itself up to date: then no login to its computer is needed. */
+function isOld(origin: string, version: string | null): void {
+  old = { origin, version, self: null, updating: false, error: null }
+  void selfUpdate.can(origin).then((self) => { if (old?.origin === origin && old.self === null) { old = { ...old, self }; changed() } })
+}
+/** The house fetches this app's version itself; the window waits and opens it when it is there. */
+async function oldUpgrade(): Promise<void> {
+  if (!old || old.updating) return
+  const { origin } = old, version = app.getVersion()
+  await selfUpdate.start(origin, version)
+  old = { ...old, updating: true, error: null }
+  changed()
+  void selfUpdate.follow(origin, version).then((error) => {
+    if (old?.origin !== origin) return
+    if (error) { old = { ...old, updating: false, error }; return changed() }
+    old = null
+    openPage()
+  })
+}
 /** Opens the house. The page is the app's and may ask for what an older house does not know, so that is said first, until the person goes on. */
 async function openHouse(origin: string, place: string, turn: number): Promise<void> {
   const mine = app.getVersion(), [version] = await Promise.all([homes.isHere(origin) ? mine : versionOf(origin, fetcher), ownPages()])
   if (!main || turn !== opening) return
-  old = version !== undefined && isOlder(version, mine) ? { origin, version } : null
-  if (old && settings.now.oldFine !== fineKey(old)) return showOld()
+  if (version !== undefined && isOlder(version, mine)) { if (old?.origin !== origin || !old.updating) isOld(origin, version) } else old = null
+  if (old && (old.updating || settings.now.oldFine !== fineKey(old))) return showOld()
   main.loadURL(`${origin}/${place}`).catch(() => { /* did-fail-load shows why */ })
 }
 const fineKey = (o: { origin: string; version: string | null }) => [o.origin, o.version ?? '', app.getVersion()].join(' ')
@@ -181,7 +202,7 @@ async function updateHouse(): Promise<void> {
   const version = await versionOf(origin, fetcher)
   if (version === undefined) throw new Error('The house does not answer.')
   if (!isOlder(version, app.getVersion())) throw new Error('It has the version of this app already.')
-  old = { origin, version }
+  isOld(origin, version)
   showOld()
 }
 function showMain(place = wanted): void {
@@ -459,6 +480,8 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
   addComputer: () => showJoin(),
   retry: async () => { await house.refresh() },
   // an older house elsewhere, used as it is until it or this app is another version
+  // the house brings itself up to date, where it can: no login to its computer
+  oldUpgrade: () => oldUpgrade(),
   oldFine: () => { if (old) settings.set({ oldFine: fineKey(old) }); openPage() },
   open: (arg) => showMain(arg === undefined ? '' : placeOf(known(arg))),
   look: (arg) => look(text(arg)),

@@ -146,17 +146,31 @@ $('place-back').addEventListener('click', () => { if (s.place?.working) void cal
 // ---- a house elsewhere that is older than this app
 function drawOld() {
   if (!s.old) return
-  const { hostname } = new URL(s.old.origin)
-  $('old-lead').textContent = `Evoflock on ${hostname} is ${s.old.version ? `version ${s.old.version}` : 'older than 0.12.0'}, and this app is ${s.version}. The update takes 5 to 20 minutes.`
+  const o = s.old, { hostname } = new URL(o.origin), has = o.version ? `version ${o.version}` : 'older than 0.12.0'
+  $('old-title').textContent = o.updating ? 'Updating your house' : 'Your house needs an update'
+  $('old-lead').textContent = o.updating ? `Evoflock on ${hostname} fetches version ${s.version} itself. That takes a few minutes, and it then opens by itself.`
+    : `Evoflock on ${hostname} is ${has}, and this app is ${s.version}. ${o.self ? 'It fetches the update itself, which takes a few minutes. No password of that computer is needed.' : o.self === null ? '' : `The update takes 5 to 20 minutes. ${o.version ? 'This house can’t fetch it itself' : 'This house is from before it could fetch an update itself'}, so the app signs in to that computer for it.`}`
+  $('old-update').disabled = o.updating || o.self === null
+  $('old-go').hidden = o.updating
+  $('old-said').textContent = o.updating ? '' : o.error ? `The update did not work. ${o.error}` : said
+  $('old-ssh-row').hidden = o.updating || !o.self || !(o.error || said)
 }
-$('old-go').addEventListener('click', () => call('oldFine'))
-$('old-update').addEventListener('click', () => {
+let said = ''
+const bySsh = () => {
   updating = true
   if (!$('host').value) $('host').value = new URL(s.old.origin).hostname.replace(/^\[|\]$/g, '')
   show('other')
   drawOther()
   $('user').focus()
+}
+$('old-go').addEventListener('click', () => call('oldFine'))
+$('old-update').addEventListener('click', () => {
+  if (!s.old.self) return bySsh()
+  said = ''
+  $('old-update').disabled = true
+  call('oldUpgrade').catch((err) => { said = err.message; drawOld() })
 })
+$('old-ssh').addEventListener('click', bySsh)
 
 // ---- an address
 const gone = why === 'gone'
