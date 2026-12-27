@@ -10,8 +10,9 @@ import { face, faces as FACES, faceSays } from '../lib/faces.js'
 import { byId, nameOf, stateOf } from '../lib/house.js'
 import { menuFor } from '../lib/menu.js'
 import { hereNow } from '../lib/parts.js'
+import { stays } from '../lib/stay.js'
 import { when } from '../lib/time.js'
-import { did, icon, isPhone, say, still } from '../lib/ui.js'
+import { did, icon, isPhone, say } from '../lib/ui.js'
 import { draw, html } from '../lib/view.js'
 import { href } from '../routes.js'
 import { braid } from './talk-braid.js'
@@ -29,7 +30,7 @@ function seat(cx) {
   const r = S.gone ? null : want ?? (S.room && l.find((x) => x.id === S.room)) ?? l.find((x) => String(x.id) === kept.get()) ?? l.find((x) => x.unread) ?? l[0] ?? null
   if (r?.id !== S.room) {
     dropVoice(S)
-    Object.assign(S, { room: r?.id ?? null, at: null, cat: null, top: 0, menu: '', asideOf: null, side: '', sounds: {}, poll: null, missed: r?.unread ?? 0, readTo: r?.readTo ?? 0, fresh: null, lost: '', scrolled: '' })
+    Object.assign(S, { room: r?.id ?? null, at: null, cat: null, top: 0, menu: '', asideOf: null, side: '', sounds: {}, poll: null, missed: r?.unread ?? 0, readTo: r?.readTo ?? 0, fresh: null, lost: '', go: null, stay: stays() })
     if (r) kept.set(r.id)
     watch(r?.id ?? null)
     // the first words may not come: say so, and let them be asked for again
@@ -61,9 +62,7 @@ const front = (S, M) => M.said.find((x) => x.id === S.at) ?? M.said.at(-1) ?? nu
 function go(cx, id) {
   const S = cx.state, M = moments(S)
   if (!M) return
-  const li = cx.el.querySelector(`li[data-id="${id}"]`)
-  S.hold = li ? { id, top: li.getBoundingClientRect().top } : null
-  Object.assign(S, { at: id === M.said.at(-1)?.id ? null : id, menu: '', top: 0, asideOf: null, side: '' })
+  Object.assign(S, { go: id, at: id === M.said.at(-1)?.id ? null : id, menu: '', top: 0, asideOf: null, side: '' })
   const near = cx.el.contains(document.activeElement) && document.activeElement.closest('.tks,.tl')
   cx.draw()
   if (near) cx.el.querySelector('.fc8')?.focus({ preventScroll: true })
@@ -135,21 +134,21 @@ ${m.gone || roomOf(S.room)?.closed ? '' : html`<div class="tac"><button type="bu
 ${S.menu === 'feel' ? html`<div class=${`flo tff${up ? ' up' : ''}`} key="feel" role="group" aria-label="How it feels">${FACES.map((f) => html`<button type="button" aria-label=${`${f}, ${faceSays(f)}`} aria-pressed=${String(ownFace(m, f))} data-tip=${f} onclick=${() => feel(cx, m, f)}>${face(f, 34)}</button>`)}</div>` : ''}
 ${S.menu === 'more' ? html`<div class=${`flo tmm${up ? ' up' : ''}`} key="more" role="group" aria-label="More">${more(cx, m).map((i) => html`<button type="button" class=${`mi${i.bad ? ' bad' : ''}`} onclick=${i.do}>${icon(i.icon, 18)}${i.text}</button>`)}</div>` : ''}</div>`}</div>`
 }
-function moment(cx, S, M, x, d, up) {
+function moment(cx, S, M, x, on, up) {
   const phone = isPhone()
   if (x.done) return html`<li class="tdi" key=${x.id}>${didCard(x.done)}</li>`
   if (x.was) return html`<li class="tev" key=${x.id}>${events(x.was)}</li>`
-  const m = x.m, on = d === 0, side = M.asides.get(m.id) ?? [], has = m.gone ? '' : holds(m, side.length), to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m
+  const m = x.m, side = M.asides.get(m.id) ?? [], has = m.gone ? '' : holds(m, side.length), to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m
   const bead = phone ? html`<span class="bn8" aria-hidden="true">${on ? who(m.creature, 40) : html`<i></i>`}</span>` : ''
-  const words_ = on ? inFront(cx, S, M, x, up) : html`<button type="button" class="fr8 tbu" key="far" data-cx="said" data-id=${m.id} onclick=${() => go(cx, m.id)}>${Math.abs(d) === 1 || phone ? html`<span class="sm">${named(m)}${to ? ` to ${toWhom(to)}` : ''}, ${when(m.at)}${has ? ` · ${has}` : ''}${alone(m)}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}${felt(m)}</span><span class="sf cl">${plain(m)}</span>` : html`<span class="el"><b>${named(m)}</b><span class="sf">${plain(m)}</span>${isNew(S, m) ? html` <b class="new">new</b>` : ''}${felt(m)}</span>`}</button>`
-  return html`<li key=${x.id} data-id=${x.id} class=${`${on ? 'on' : Math.abs(d) === 1 ? 'tnr' : 'far'}${m.creature === null ? ' mine' : ''}`} style=${`--k:${m.creature === null ? 'var(--acc)' : colourOf(byId(m.creature) ?? { id: m.creature })}`}>${bead}${words_}${on && phone && !S.cat ? html`<div class="lin">${lens(S, m, roomOf(S.room), side)}</div>` : ''}</li>`
+  const words_ = on ? inFront(cx, S, M, x, up) : html`<button type="button" class="fr8 tbu" key="far" data-cx="said" data-id=${m.id} onclick=${() => go(cx, m.id)}><span class="sm">${named(m)}${to ? ` to ${toWhom(to)}` : ''}, ${when(m.at)}${has ? ` · ${has}` : ''}${alone(m)}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}${felt(m)}</span><span class="sf cl">${plain(m)}</span></button>`
+  return html`<li key=${x.id} data-id=${x.id} class=${`${on ? 'on' : 'far'}${m.creature === null ? ' mine' : ''}`} style=${`--k:${m.creature === null ? 'var(--acc)' : colourOf(byId(m.creature) ?? { id: m.creature })}`}>${bead}${words_}${on && phone && !S.cat ? html`<div class="lin">${lens(S, m, roomOf(S.room), side)}</div>` : ''}</li>`
 }
 function list(cx, S, M) {
   if (S.lost && !M) return html`<div class="tno" role="alert"><p>${S.lost}</p><button type="button" class="btn" onclick=${() => { S.lost = ''; cx.draw(); void first(cx, S.room) }}>Try again</button></div>`
   if (!M) return html`<div class="tno"><span class="vh" role="status">Loading</span><div class="sk" style="height:26px;width:60%"></div><div class="sk" style="height:26px;width:80%"></div><div class="sk" style="height:60px"></div></div>`
   if (!M.said.length) return html`<div class="tno">${M.list.map((x) => (x.done ? didCard(x.done) : html`<p class="sm">${events(x.was)}</p>`))}<p class="sf tbg m">Nobody has said anything yet.</p></div>`
   const f = M.said.indexOf(front(S, M)), n = M.said.length
-  return html`<ol class="tl">${M.list.map((x) => { const i = M.said.indexOf(x); return moment(cx, S, M, x, i - f, i >= n - 2 && n > 3) })}</ol>`
+  return html`<ol class="tl">${M.list.map((x) => { const i = M.said.indexOf(x); return moment(cx, S, M, x, i === f, i >= n - 2 && n > 3) })}</ol>`
 }
 
 /** A command that was done just now, for those who hear the page. */
@@ -163,8 +162,8 @@ function composer(cx, S, r) {
   const d = draftOf(r.id), phone = isPhone(), re = d.answers && chat.words.get(r.id)?.find((m) => m.id === d.answers), again = () => { cx.draw(); box(cx) }, onlyTo = d.only === null ? '' : r.members?.find((m) => String(m.creature) === String(d.only))?.name ?? 'one of them'
   const tag = (text, drop) => html`<button type="button" class="tgx" aria-label=${`${text}, take it away`} onclick=${() => { drop(); again() }}><span class="el">${text}</span>${icon('close', 14, 2.2)}</button>`
   const to = d.edit ? 'Say it better' : d.only !== null ? `Only ${onlyTo} gets this` : phone ? 'Say something' : `Say something to ${r.kind === 'one' ? roomName(r) : r.members.length > 4 ? 'all of them' : all(r.members.map((m) => m.name))}`
-  const after = () => { Object.assign(S, { fresh: Infinity, at: null, cat: null, spot: S.spot && { ...S.spot, key: `${r.id} ` } }); cx.draw() }
-  const go_ = async () => { S.at = null; if (await sendDraft(r.id)) after(); box(cx) }
+  const after = () => { Object.assign(S, { fresh: Infinity, at: null, cat: null, go: 'end' }); cx.draw() }
+  const go_ = async () => { S.at = null; S.stay.end = true; if (await sendDraft(r.id)) after(); box(cx) }
   const key = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void go_() } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !d.text) { e.preventDefault(); step(cx, e.key === 'ArrowUp' ? -1 : 1) } else if (e.key === 'Escape' && (d.edit || d.answers || d.about || d.only !== null)) { e.preventDefault(); e.stopPropagation(); if (d.edit) d.text = ''; Object.assign(d, { edit: null, answers: null, about: '', only: null }); cx.draw() } }
   return html`<div class="tcm" key=${`c${r.id}`}><form class="cmp" onsubmit=${(e) => { e.preventDefault(); void go_() }}>${commandList(r.id, again)}
 ${S.menu === 'plus' ? html`<div class="flo up tmm" key="plus" role="group" aria-label="Add something"><button type="button" class="mi" onclick=${() => { S.menu = ''; cx.draw(); chooseFiles(r.id) }}>${icon('file')}Files, 1 to 20</button>${r.kind === 'room' ? html`<button type="button" class="mi" onclick=${() => { S.menu = ''; S.poll = { q: '', at: ['', ''], busy: false }; cx.draw(); setTimeout(() => cx.el.querySelector('#tq')?.focus(), 0) }}>${icon('ask')}Ask everyone</button>${r.members.length > 1 ? html`<button type="button" class="mi" onclick=${() => { S.menu = ''; open(cx, 'only') }}>${icon('eye')}Say it to only one</button>` : ''}` : ''}<button type="button" class="mi" onclick=${() => { S.menu = ''; d.text = '/'; again() }}>${icon('house')}Ask the house for something</button></div>` : ''}
@@ -176,7 +175,7 @@ ${S.voice ? voiceRow(S, (ok) => { if (ok) after(); box(cx) }) : html`<div class=
 /** A question with places to stand on. */
 function poll(cx, S, r) {
   const p = S.poll, at = p.at.map((x) => x.trim()).filter(Boolean), bad = !p.q.trim() || at.length < 2 || new Set(at).size < at.length
-  const ask = async (e) => { e.preventDefault(); if (bad || p.busy) return; p.busy = true; cx.draw(); const ok = await send(r.id, { text: p.q.trim(), ask: at }); p.busy = false; if (ok) { S.poll = null; S.at = null } cx.draw(); if (ok) box(cx) }
+  const ask = async (e) => { e.preventDefault(); if (bad || p.busy) return; p.busy = true; cx.draw(); const ok = await send(r.id, { text: p.q.trim(), ask: at }); p.busy = false; if (ok) Object.assign(S, { poll: null, at: null, go: 'end' }); cx.draw(); if (ok) box(cx) }
   return html`<form class="flo up tpo" key="poll" onsubmit=${ask}><b>Ask everyone</b><label class="vh" for="tq">Your question</label><input id="tq" class="fd" maxlength="1000" autocomplete="off" placeholder="Your question" value=${p.q} oninput=${(e, i) => { p.q = i.value; cx.draw() }}>${p.at.map((v, i) => html`<label class="vh" for=${`tq${i}`}>${`Place ${i + 1} to stand`}</label><input id=${`tq${i}`} class="fd" maxlength="100" autocomplete="off" placeholder=${i ? 'Another one' : 'One place to stand'} value=${v} oninput=${(e, el) => { p.at[i] = el.value; cx.draw() }}>`)}<div class="dlb">${p.at.length < 6 ? html`<button type="button" class="tx" onclick=${() => { p.at.push(''); cx.draw() }}>One more place</button>` : ''}<button type="button" class="btn qt" onclick=${() => { S.poll = null; cx.draw(); box(cx) }}>Cancel</button><button type="submit" class="btn pri" ?disabled=${bad || p.busy}>Ask</button></div></form>`
 }
 
@@ -204,31 +203,34 @@ async function listen(cx) {
   if (!same) cx.draw()
 }
 
-/** Draws the braid beside the list, and brings what is in front to where it can be read. */
+/** Keeps what is read where it is, brings what was chosen to where it can be read, and draws the braid beside the list. */
 function place(cx) {
   const S = cx.state, phone = isPhone(), M = moments(S), li = cx.el.querySelector('.tl > .on'), view = phone ? cx.el : cx.el.querySelector('.tks')
   if (!M || !li || !view) return
-  const top = (e) => e.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop, x = front(S, M), newest = x === M.said.at(-1), key = `${S.room} ${x.id} ${phone}`, was = S.spot
-  const y = top(li)
-  // older words came in above: what is in front stays where it was
-  const grown = was?.key === key ? y - was.y : 0
-  if (!phone) {
-    const inner = cx.el.querySelector('.tkn'), layer = cx.el.querySelector('.tkb'), wide = layer.offsetWidth, r = roomOf(S.room), off = inner.getBoundingClientRect().top
-    const spoke = [...new Set([...(r.kind === 'one' ? [r.creature] : r.members.map((m) => m.creature)), ...M.said.map((s) => s.m.creature)].filter((id) => id !== null).map(String))]
-    if (grown && Math.abs(grown) > 40) S.wave = (S.wave ?? 0) - grown
-    const rows = [...cx.el.querySelectorAll('.tl > li[data-id]')].map((e) => { const s = M.said.find((q) => q.id === Number(e.dataset.id)), focus = e.classList.contains('on'), near = e.classList.contains('tnr'); return { id: s.id, voice: String(s.m.creature ?? 0), y: e.getBoundingClientRect().top - off + (focus ? 38 : near ? 27 : 25), size: near ? 20 : 12, to: s.m.answers?.id ?? null, focus } })
-    draw(layer, braid({ rows, wide, height: inner.offsetHeight, shift: S.wave ?? 0, voices: [...spoke.map((id) => ({ id, colour: colourOf(byId(id) ?? { id }) })), { id: '0', colour: 'var(--acc)' }] }))
+  const x = front(S, M), newest = x === M.said.at(-1), rows = [...cx.el.querySelectorAll('.tl > li[data-id]')], go_ = S.go
+  const head = phone ? cx.el.querySelector('.tph')?.offsetHeight ?? 0 : 0, foot = phone ? cx.el.querySelector('.tcm').offsetHeight + 80 : 0
+  S.go = null
+  if (go_ !== null) S.stay.end = newest
+  const moved = S.stay.drawn(view, rows, { room: `${S.room} ${phone}`, last: M.said.at(-1).id, from: head, hold: go_ })
+  // one that was chosen and can be seen whole stays there
+  if (go_ !== null && !newest) {
+    const r = li.getBoundingClientRect(), v = view.getBoundingClientRect(), top = v.top + head + 44, tall = v.bottom - foot - top
+    if (r.top < top || r.bottom > top + tall) S.stay.glide(view, Math.max(0, view.scrollTop + r.top - top - Math.max(0, (tall - r.height) * 0.36)))
   }
-  if (grown) view.scrollTop += grown
-  const head = phone ? cx.el.querySelector('.tph')?.offsetHeight ?? 0 : 0, tall = view.clientHeight - head - (phone ? cx.el.querySelector('.tcm').offsetHeight + 80 : 0), low = view.scrollHeight - view.clientHeight
-  const want = newest && (!phone || li.offsetHeight < tall) ? low : Math.max(0, Math.min(low, phone || li.offsetHeight > tall * 0.6 ? y - head - 24 : y - tall * 0.36))
-  if (was?.key !== key) {
-    if (S.hold?.id === x.id) view.scrollTop += li.getBoundingClientRect().top - S.hold.top
-    view.scrollTo({ top: want, behavior: was && was.key.split(' ')[0] === String(S.room) && !still() ? 'smooth' : 'auto' })
-    S.end = newest
-  } else if (newest && S.end && !phone && view.scrollTop < low - 1 && !S.moving) view.scrollTop = low
-  S.hold = null
-  S.spot = { key, y: top(li) }
+  if (phone) return
+  const inner = cx.el.querySelector('.tkn'), layer = cx.el.querySelector('.tkb'), wide = layer.offsetWidth, r = roomOf(S.room), off = inner.getBoundingClientRect().top
+  const spoke = [...new Set([...(r.kind === 'one' ? [r.creature] : r.members.map((m) => m.creature)), ...M.said.map((s) => s.m.creature)].filter((id) => id !== null).map(String))]
+  // the waves of the braid stay beside the words they were beside
+  if (Math.abs(moved) > 40) S.wave = (S.wave ?? 0) - moved
+  const beads = rows.map((e) => { const s = M.said.find((q) => q.id === Number(e.dataset.id)), focus = e.classList.contains('on'); return { id: s.id, voice: String(s.m.creature ?? 0), y: e.getBoundingClientRect().top - off + (focus ? 38 : 27), size: focus ? 20 : 12, to: s.m.answers?.id ?? null, focus } })
+  draw(layer, braid({ rows: beads, wide, height: inner.offsetHeight, shift: S.wave ?? 0, voices: [...spoke.map((id) => ({ id, colour: colourOf(byId(id) ?? { id }) })), { id: '0', colour: 'var(--acc)' }] }))
+}
+/** The list moves under the hand; older words come before its top is reached. */
+function scrolled(cx, view) {
+  const S = cx.state
+  if (!S.stay || !chat.words.has(S.room)) return
+  if (view.scrollTop < 900) void older(cx)
+  if (S.stay.scrolled(view)) cx.draw()
 }
 
 const typing = (e) => /^(INPUT|TEXTAREA)$/.test(e.target.tagName)
@@ -237,16 +239,6 @@ function keys(cx) {
     const S = cx.state
     if (e.key === 'Escape' && (S.menu || S.poll || S.cat) && !document.querySelector('#top .dlv')) { const k = S.menu; Object.assign(S, k ? { menu: '' } : S.poll ? { poll: null } : { cat: null }); cx.draw() }
   }
-}
-function wheel(cx, e) {
-  const S = cx.state, now = Date.now(), view = cx.el.querySelector('.tks'), li = view.querySelector('.on')
-  if (Math.abs(e.deltaY) < 4 || e.ctrlKey || e.target.closest('.flo')) return
-  const v = view.getBoundingClientRect(), l = li?.getBoundingClientRect(), down = e.deltaY > 0
-  // a long one is read to its end first
-  if (l && l.height > v.height * 0.6 && (down ? l.bottom > v.bottom + 4 : l.top < v.top + 40)) return
-  e.preventDefault()
-  if (now - (S.wheeled ?? 0) < 200) return
-  S.wheeled = now; step(cx, down ? 1 : -1)
 }
 const drops = (cx) => {
   const S = cx.state, has = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files')
@@ -266,11 +258,13 @@ export default {
     S.off = onChat(() => { if (S.draw && !S.room && !S.gone && rooms().length) seat(cx); cx.draw() })
     S.keys = keys(cx); document.addEventListener('keydown', S.keys)
     S.listen = setInterval(() => void listen(cx), 5000); setTimeout(() => void listen(cx), 400)
+    // on a phone the whole page scrolls
+    S.roll = () => { if (isPhone()) scrolled(cx, cx.el) }; cx.el.addEventListener('scroll', S.roll, { passive: true })
     write(cx)
     menuFor('said', (e) => { const m = chat.words.get(S.room)?.find((x) => x.id === Number(e.dataset.id)); return m && !m.gone && { title: `${named(m)}, ${when(m.at)}`, items: [{ icon: 'undo', text: 'Answer', key: 'a', do: () => { go(cx, m.id); answer(cx, m) } }, { icon: 'star', text: m.pinned ? 'Don’t keep it' : 'Keep it', key: 'k', do: () => keep(m) }, { icon: 'copy', text: 'Copy the words', key: 'c', do: () => navigator.clipboard?.writeText(m.text).then(() => say('Copied.')) }, '-', ...more(cx, m)] } })
     menuFor('room', (e) => { const r = roomOf(e.dataset.id); return r?.kind === 'room' && { title: roomName(r), items: [{ icon: 'people', text: 'Who is in it, its name', key: 'w', do: () => void change(cx, r) }] } })
   },
-  leave(cx) { const S = cx.state; S.off?.(); dropVoice(S); clearInterval(S.listen); document.removeEventListener('keydown', S.keys); watch(null) },
+  leave(cx) { const S = cx.state; S.off?.(); dropVoice(S); clearInterval(S.listen); document.removeEventListener('keydown', S.keys); cx.el.removeEventListener('scroll', S.roll); watch(null) },
   turn(cx) { seat(cx); write(cx); setTimeout(() => cx.el.querySelector('.pon[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), 0) },
   drawn(cx) { place(cx) },
   view(cx) {
@@ -284,8 +278,8 @@ export default {
     const jumpTo = (id) => { if (phone) S.cat = null; void jump(cx, id) }
     if (phone) return html`<div class="tkph" ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}><header class="tph">${night()}<div class="tpt"><div><h1 class="el">${roomName(r)}</h1><p class="sm el">${about(r)}</p></div>${settle}${canCatch ? html`<button type="button" class="rnd" aria-label="Catch me up" onclick=${cat}>${icon(SPARK, 21)}</button>` : ''}<button type="button" class="rnd" aria-label="Find" onclick=${() => void find(cx)}>${icon('find', 21)}</button></div>${which('talk')}${pills(cx, S)}</header>${news}${S.cat ? html`<div class="tcp">${missed(S, jumpTo)}</div>` : ''}${list(cx, S, M)}${composer(cx, S, r)}${over}</div>`
     return html`<div class="tk8" ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}>${night()}<div class="ttp">${which('talk')}${pills(cx, S)}${canCatch ? html`<button type="button" class="pon acc" onclick=${cat}>${icon(SPARK, 18)}Catch me up</button>` : ''}<button type="button" class="pon" onclick=${() => void find(cx)}>${icon('find', 18)}Find</button></div>${news}
-<div class="tkmn"><div class="tti"><h1 class="el">${roomName(r)}</h1><span class="sm el">${about(r)}</span>${settle}<span class="tud">${S.at !== null && i < n - 1 ? html`<button type="button" class="tx" onclick=${back}>To now</button>` : ''}<button type="button" class="rnd" aria-label="One back" ?disabled=${i <= 0} onclick=${() => step(cx, -1)}>${icon('M5 12l5-5 5 5')}</button><button type="button" class="rnd" aria-label="One on" ?disabled=${i >= n - 1} onclick=${() => step(cx, 1)}>${icon('M5 8l5 5 5-5')}</button></span></div>
-<section class="tks" key=${`l${r.id}`} aria-label="What was said" tabindex="0" onwheel=${(e) => wheel(cx, e)} onkeydown=${(e) => { if (typing(e) || e.target.closest('.flo')) return; const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (d) { e.preventDefault(); step(cx, d) } else if (e.key === 'End' && n) { e.preventDefault(); back() } else if (e.key === 'Home' && n) { e.preventDefault(); go(cx, M.said[0].id) } }}><div class="tkn"><div class="tkb" data-own aria-hidden="true"></div>${list(cx, S, M)}</div></section>${composer(cx, S, r)}</div>
+<div class="tkmn"><div class="tti"><h1 class="el">${roomName(r)}</h1><span class="sm el">${about(r)}</span>${settle}<span class="tud">${n && (!S.stay.end || i < n - 1) ? html`<button type="button" class="tx" onclick=${back}>To now</button>` : ''}<button type="button" class="rnd" aria-label="One back" ?disabled=${i <= 0} onclick=${() => step(cx, -1)}>${icon('M5 12l5-5 5 5')}</button><button type="button" class="rnd" aria-label="One on" ?disabled=${i >= n - 1} onclick=${() => step(cx, 1)}>${icon('M5 8l5 5 5-5')}</button></span></div>
+<section class="tks" key=${`l${r.id}`} aria-label="What was said" tabindex="0" onscroll=${(e, el) => scrolled(cx, el)} onkeydown=${(e) => { if (typing(e) || e.target.closest('.flo')) return; const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (d) { e.preventDefault(); step(cx, d) } else if (e.key === 'End' && n) { e.preventDefault(); back() } else if (e.key === 'Home' && n) { e.preventDefault(); go(cx, M.said[0].id) } }}><div class="tkn"><div class="tkb" data-own aria-hidden="true"></div>${list(cx, S, M)}</div></section>${composer(cx, S, r)}</div>
 <div class="tsd"><section class="ln8" aria-label="What belongs to it">${S.cat ? missed(S, jumpTo) : x ? lens(S, x.m, r, M.asides.get(x.id) ?? []) : ''}</section>${here(cx, S, r)}</div>${over}</div>`
   },
 }

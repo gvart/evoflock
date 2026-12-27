@@ -30,7 +30,10 @@ export async function loadWords(id, { older = false } = {}) {
   const first = chat.words.get(id)?.[0]?.id
   const { messages } = await get(`/chat/rooms/${id}/messages?limit=${SOME}${older && first ? `&before=${first}` : ''}`)
   // the newest come again whole, as one may have been edited, taken back or given a face
-  const have = chat.words.get(id) ?? [], from = messages[0]?.id ?? Infinity
+  let have = chat.words.get(id) ?? []
+  const from = messages[0]?.id ?? Infinity
+  // so many came since that some between are missing: begin again from the newest, and the others are asked for as older ones
+  if (!older && messages.length === SOME && have.length && have.at(-1).id < from) have = []
   if (older || !have.length) chat.more.set(id, messages.length === SOME)
   chat.words.set(id, older ? [...messages.filter((m) => m.id < (have[0]?.id ?? Infinity)), ...have] : [...have.filter((m) => m.id < from), ...messages])
   changed()

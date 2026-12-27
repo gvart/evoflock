@@ -324,3 +324,50 @@ test('yours stand to the right on another ground than theirs, large and small', 
   expect(await page.locator('.ldm[role=article]:not(.me) .ldb').evaluate((e) => (e as HTMLElement).innerText)).toContain('harbour.\n\nThe other')
   expect(wrong).toEqual([])
 })
+
+/** How far what is in the list moves from one picture to the next, while `during` goes on: the biggest step of any of its words, and in how many pictures something moved. */
+async function moves(page: Page, list: string, during: () => Promise<unknown>): Promise<{ most: number; times: number }> {
+  await page.evaluate((at) => {
+    const w = window as any, seen = () => new Map([...document.querySelectorAll(`${at} [data-id]:is(li, .ldm)`)].map((e) => [(e as HTMLElement).dataset.id, e.getBoundingClientRect().top] as const))
+    let was = seen(); w.most = 0; w.times = 0; w.on = true
+    const look = () => { const now = seen(); let far = 0; for (const [id, y] of now) { const o = was.get(id); if (o !== undefined && o > 80 && o < 700) far = Math.max(far, Math.abs(y - o)) } was = now; w.most = Math.max(w.most, far); if (far > 0.5) w.times++; if (w.on) requestAnimationFrame(look) }
+    requestAnimationFrame(look)
+  }, list)
+  await during()
+  return page.evaluate(() => { const w = window as any; w.on = false; return { most: w.most, times: w.times } })
+}
+const load = (page: Page, id: number) => page.evaluate((r) => import('/lib/chat.js' as string).then((m) => m.loadWords(r)), id)
+
+for (const small of [false, true]) test(`${small ? 'the small chat' : 'Talk'} scrolls under the hand, and new or older words don’t move what is read`, async ({ page }) => {
+  const wrong = await enter(page), r = await room(page), list = small ? '.ldl' : '.tks'
+  for (let i = 1; i <= 90; i++) v.say(1 + (i % 3), r.id, `Word number ${i}. ${'The tide clock runs a little late. '.repeat(1 + (i % 4))}`)
+  await load(page, r.id)
+  if (small) {
+    await page.evaluate(() => { location.hash = '#/c/1' })
+    await expect(page.getByRole('heading', { name: /^Alba is/ })).toBeVisible()
+    await page.evaluate((id) => import('/edge.js' as string).then((m) => m.talkTo({ room: id })), r.id)
+  }
+  const top = () => page.locator(list).evaluate((e) => e.scrollTop), left = () => page.locator(list).evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop)
+  await expect(page.locator(list)).toContainText('Word number 90')
+  await expect.poll(left).toBeLessThan(2)
+  await page.waitForTimeout(700)
+  await page.locator(list).hover()
+  const wheel = async (n: number, by: number) => { for (let i = 0; i < n; i++) { await page.mouse.wheel(0, by); await page.waitForTimeout(16) } await page.waitForTimeout(200) }
+  // as far as the hand goes, and no message further at once; some of its steps can fall into one picture
+  const before = await top()
+  expect((await moves(page, list, () => wheel(25, -20))).most).toBeLessThan(200)
+  expect(Math.abs(before - (await top()) - 500)).toBeLessThan(3)
+  // somebody says something: it stays where it was
+  expect((await moves(page, list, async () => { v.say(2, r.id, 'Something new.'); await load(page, r.id); await page.waitForTimeout(300) })).most).toBeLessThan(1)
+  // the oldest come in over it while it goes on
+  expect((await moves(page, list, () => wheel(110, -100))).most).toBeLessThan(900)
+  await expect(page.locator(list)).toContainText('Word number 20.')
+  if (!small) await page.getByRole('button', { name: 'To now' }).click()
+  else await page.locator(list).evaluate((e) => { e.scrollTop = e.scrollHeight })
+  await expect.poll(left).toBeLessThan(2)
+  // at the end, what comes is followed, gliding
+  v.say(3, r.id, 'The last of all. '.repeat(12))
+  expect((await moves(page, list, async () => { await load(page, r.id); await page.waitForTimeout(1200) })).times).toBeGreaterThan(2)
+  expect(await left()).toBeLessThan(2)
+  expect(wrong).toEqual([])
+})
