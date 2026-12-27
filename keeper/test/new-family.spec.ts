@@ -152,7 +152,8 @@ test('one that is gone is brought back, and is no past agent any more', async ({
   await expect.poll(async () => (await house.api('/family')).people.filter((p: any) => p.creature === 4).map((p: any) => [p.name, p.died === null, p.goesOn])).toEqual([['Rook', false, '4-2'], ['Rook', true, null]])
   await visit(page, '#/lives/4/1')
   await expect(page.getByRole('link', { name: 'It lives on' })).toHaveAttribute('href', /#\/c\/4/)
-  await visit(page, '#/agents/past')
+  // the page before slides away meanwhile, so there are two headings for a moment
+  await page.evaluate(() => { location.hash = '#/agents/past' })
   await expect(page.getByText('Nobody is gone.')).toBeVisible()
   expect(wrong).toEqual([])
 })
