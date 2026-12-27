@@ -5,6 +5,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 
 - [Versions, and deleting a memory](#versions-and-deleting-a-memory)
 - [One that never changes, and copies](#one-that-never-changes-and-copies)
+- [One that comes for a task](#one-that-comes-for-a-task)
 - [How steady it is](#how-steady-it-is)
 - [Experiments with copies](#experiments-with-copies)
 - [Experiments with any task](#experiments-with-any-task)
@@ -139,6 +140,27 @@ never changes is copied as it is kept, and everybody else as they are now.
 - `{"do":"copy-keep"}`, sent to a copy that sleeps, makes a creature like all others of it: a child of the one it was copied
   from, on the boards, with an end that is archived.
 - A memory that you delete for good is deleted in the copies too, and in copies of copies.
+
+## One that comes for a task
+
+An agent for checks, reviews and other small jobs need not live here all the time. One that comes for a task starts when a job is given to it, hands in the result and is gone again. Its name, its look,
+its mind, its versions and its results stay. You choose this when you wake a new one ("How should it live?"), or later under Settings, "Pause or end". Under Agents, these stand on their own below those who live here.
+
+| | |
+|---|---|
+| `PUT /api/c/<id>/creature/on-task` `{"minutes":15}` | from now on it comes for tasks, and is at one for at most 5, 15 or 60 minutes. Also right after its birth was asked for |
+| the same with `{"minutes":null}` | it lives here again, on call or by its day as before. Refused while it is at a task |
+| `GET /api/creatures` | `onTask`: `minutes`, `ready` (it can be called) and `here` (it is here now) |
+
+- **Getting ready.** It has to have woken once and to rest. Then it is kept as it is, with its home folder (see "Never changes" above), put on call, and stopped. A folder over 200 MB is not kept; the log says so.
+- **A task** is any job: from its page, from Work, for whoever fits best, or one that repeats. The keeper looks every 3 seconds whether one waits, and starts it. Several wait in line. If it asks you something it leaves too, and comes
+  back for your answer.
+- **Between tasks** its program does not run, it costs nothing, and no day of its life goes by. Its mind and `~/home` are put back, so it starts the same each time and remembers no task. What it handed in stays with the job.
+- **Its time.** Once the minutes are over it is told to come to an end. Two minutes later the job counts as one it could not do, with the last it said of how far it came, and it is stopped.
+- **What you write to it** it reads when it comes next. Waking it, its day and going back to a version are refused until it lives here again.
+- **A pause** holds it back: no task calls it until you end the pause. One that is at a task stops there and goes on with it; its minutes run on meanwhile.
+- **To teach it something**, let it live here for a while, then let it come for tasks again: it is kept as it is then.
+- Who can't: the agent directly on this computer (number 1), a copy, one that lives on its own, and one on a paired computer.
 
 ## How steady it is
 
@@ -880,7 +902,8 @@ Every change comes from the same site (`Origin`), as elsewhere.
 such words stays between the two as well; `only: null` says it to all. A question for everyone cannot be for one. Each message has `only: {creature, name}` or `null`.
 `takesOnly` on a member says whether its engine knows this; until it is updated, such words are refused with 409, because it would answer them in front of all.
 
-**Voice.** A recording made in the browser (`.weba`) is sent as any other file and counts as a sound. Nothing writes down what was said in it, so an agent gets it as a sound file and cannot understand it by itself.
+**Voice.** A recording made in the browser (`.weba`) is sent as any other file and counts as a sound. An agent can do little with a sound, so in the desktop app what you said is written down as well and goes along as the words of the message, under the sound. Press the pen instead of send to read and mend the words first.
+What writes them down is fetched once, after a press (500 MB, 720 MB on the disk), and runs on your computer; the sound is sent to nobody for it. It knows 25 European languages, among them English, German, Ukrainian and Russian, and finds out by itself which one you speak. "This computer" in the app removes it again. In a browser only the sound goes.
 A browser gives its microphone only to a page opened with https or on the same computer. The desktop app records in a window of its own, so it works there with any house; elsewhere the button offers to record on the phone or to choose a sound.
 
 **Formatted words.** Messages show simple Markdown, from the person and from agents: bold, italic, struck, `code`, lists, quotes, headings, tables, links and blocks of code. The text is sent and kept as it was written. HTML in it is shown as words and never run.
@@ -1287,7 +1310,11 @@ Agents with a model of your own that runs through `pi` still get those tools at 
 An agent that was set up without Docker lives on the computer itself and may manage it: the installer gives it administrator rights
 (`sudo` without a password). It is told so at each wake, and asked to look before it changes something and to ask you before it deletes, stops what you use or
 restarts the computer. It can then also change Evoflock itself. To take the rights away, switch off its internet or its programs; see the next part.
-Agents in containers have no such right.
+Agents in containers have no such right. The home page of an agent and its card under **Agents** say where it lives, and for the one on the computer
+itself also whether it may manage it.
+
+A computer at 80 °C or more goes slower to cool down. The home page then says so, and an agent that thinks with Claude starts only one helper at a time
+until the computer is cooler. Where the warmth can't be read, as in a virtual machine, nothing changes.
 
 ## Without the internet, or without programs
 

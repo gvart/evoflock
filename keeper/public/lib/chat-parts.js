@@ -13,6 +13,8 @@ import { workCard } from './work-card.js'
 /** Somebody's words, in one run: with links, bold words and shown whiteboards. All of a message with its lists and code: `rich`. */
 export const said = inline
 
+/** Said aloud: the sound comes first, and under it the words that were written down. */
+export const aloud = (m) => m.files.some((f) => /^voice-[\d-]+\.(weba|m4a|ogg)$/.test(f.name))
 /** How a message begins, or what came with it: enough to know it again. */
 export const gist = (m) => (typeof m.text === 'string' && bare(m.text).replace(/\s+/g, ' ').trim()) || (m.files ?? []).map((f) => f.name ?? f).join(', ') || 'something without words'
 /** What it answers, with a way there. */

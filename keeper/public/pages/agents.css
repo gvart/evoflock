@@ -4,6 +4,7 @@
 @import "./lives.css";
 @import "./past.css";
 @import "./group-box.css";
+@import "./on-task.css";
 /* Agents: the crowd on top, each group in its place, and the same ones below it */
 .ag { display: flex; flex-direction: column; flex: 1 0 auto; padding-bottom: 110px }
 .agc { position: relative; flex: none; height: clamp(300px, 44vh, 440px); overflow: hidden } .agc.few { height: clamp(260px, 36vh, 340px) } .agc.low { height: 220px } .agc > .sky { position: absolute; inset: 0; height: auto !important }

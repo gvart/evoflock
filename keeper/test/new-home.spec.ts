@@ -103,3 +103,18 @@ for (const theme of ['dark', 'light']) test(`home of a team fits every width and
   expect(await unreadable(page)).toEqual([])
   await fits(page)
 })
+
+test('it says where an agent lives and what it may do there, and that a computer is too hot', async ({ page }) => {
+  let here: object = { name: 'greenpi', warmth: 61, feels: 'fine' }, manages: boolean | null = true
+  await change(page, '/creatures', (b) => ({ ...b, here, creatures: b.creatures.map((c: any) => (c.id === 1 ? { ...c, manages } : c)) }))
+  await enter(page, house.base, '#/')
+  await expect(page.getByText('It lives on greenpi itself and may manage it.')).toBeVisible()
+  await expect(page.getByText('too hot')).toHaveCount(0)
+  manages = false; here = { name: null, warmth: 88, feels: 'hot' }
+  await page.reload()
+  await expect(page.getByText('It lives on this computer itself, but may not manage it.')).toBeVisible()
+  await expect(page.getByText('This computer is too hot, 88 °C, so everything on it goes slower.')).toBeVisible()
+  await page.goto(`${house.base}/#/c/2/`)
+  await expect(page.getByText('It lives in a room of its own on this computer, and can’t manage that computer.')).toBeVisible()
+  await fits(page)
+})

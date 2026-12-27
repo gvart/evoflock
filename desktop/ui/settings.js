@@ -32,6 +32,10 @@ function draw(next) {
   $('share').checked = h.shared
   $('share').disabled = h.working
   $('add-row').hidden = s.status !== 'ok'
+  const w = s.speech
+  $('speech-part').hidden = w.state === 'cannot' || w.state === 'none'
+  $('speech-why').textContent = w.state === 'fetching' ? `Being fetched, ${w.percent} %.` : `What you say to your agents is written down on this computer, and the sound goes nowhere else for it. It takes ${w.takes} MB. The model is Parakeet by NVIDIA (CC BY 4.0), run by sherpa-onnx.`
+  $('speech-remove').hidden = w.state !== 'here'
   drawDoors(s.doors, s.status === 'ok')
   $('version').textContent = `Version ${s.version}. ${said(s.update)}`
   $('look').disabled = s.update.state === 'looking'
@@ -89,6 +93,7 @@ $('program-form').addEventListener('submit', async (e) => {
   try { await call('programAdd', { name: $('program-name').value, command: $('program-command').value }); $('program-name').value = ''; $('program-command').value = '' } catch (err) { say(err.message); $('said').scrollIntoView({ block: 'center' }) }
 })
 $('browser').addEventListener('change', () => { say(''); call('browserSet', $('browser').checked).catch(async (err) => { draw(await call('state')); say(err.message) }) })
+$('speech-remove').addEventListener('click', () => { say(''); call('speechRemove').catch((err) => say(err.message)) })
 $('browser-who').addEventListener('click', () => call('doorWho', 'browser'))
 $('browser-show').addEventListener('click', () => call('browserShow').catch((err) => say(err.message)))
 $('door-open').addEventListener('click', () => { say(''); call('doorOpen', false).catch((err) => say(err.message)) })

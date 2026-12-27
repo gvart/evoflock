@@ -5,7 +5,7 @@ import { openTimes, type Day } from './project-hours.ts'
  *  In moments, not in hours of a clock, so that a page can show them on the owner's own. */
 export type Reach = {
   /** a word wakes it now, or is read in the wake it is in */ now: boolean
-  /** why not: its hours for sleep, a pause, its program does not run, or it lives on its own and reads when it likes */ why: 'sleep' | 'pause' | 'stopped' | 'alone' | null
+  /** why not: its hours for sleep, a pause, its program does not run, it lives on its own and reads when it likes, or it comes only for tasks */ why: 'sleep' | 'pause' | 'stopped' | 'alone' | 'task' | null
   /** when `now` changes, as far as that is known */ until: number | null
   /** the coming 24 hours as its day is planned, whatever pause it is on. All of them: one stretch from now on */ times: { from: number; to: number }[]
   onCall: boolean

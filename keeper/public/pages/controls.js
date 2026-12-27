@@ -8,6 +8,7 @@ import { ask, did, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
 import { kindOf, slotsOf } from './day-paint.js'
+import { letItCome, letItLive, mayCome } from './on-task.js'
 import { quiet } from './team-parts.js'
 
 const HOURS = [20, 21, 22, 23, 0, 1, 2, 3, 4].map((h) => ({ value: h, label: `${String(h).padStart(2, '0')}:00` }))
@@ -25,9 +26,9 @@ const settings = (cx, set) => order(cx, { do: 'settings', set }, 'Saved. It coun
 function pause(cx, c, s) {
   const n = house.now, on = s.is === 'paused', until = n?.pause?.until ?? null, days = [['', 'I wake it'], [morning(1), 'tomorrow morning'], [morning(7), 'in a week'], [morning(14), 'in two weeks']]
   const same = days.find(([v]) => v === until), options = [...days, ...(until && !same ? [[until, long(until)]] : [])].map(([value, label]) => ({ value, label }))
-  const line = on ? (until ? `It wakes on ${long(until)}.` : 'It sleeps until you wake it.') : c.onCall ? 'It is on call: it wakes when somebody writes to it.' : n?.nextWakeAt > Date.now() ? `It wakes again at ${when(n.nextWakeAt)}.` : 'It lives by its day.'
-  return html`<section class="bx ctp">${creature(c, 64)}<div><h2 class="h2">${nameOf(c)} is ${s.word === 'rests' ? 'resting' : s.word}</h2><p>${line}</p></div><button type="button" class="btn pri" ?disabled=${cx.state.busy} onclick=${() => order(cx, { do: on ? 'resume' : 'pause' }, on ? `${nameOf(c)} is off pause.` : `${nameOf(c)} is on pause.`)}>${on ? 'End the pause' : 'Pause'}</button></section>
-${on ? html`<div class="ctu"><span>Until</span>${pick({ label: 'Until', value: until ?? '', options, disabled: cx.state.busy, onchange: (v) => order(cx, { do: 'pause', ...(v ? { until: Number(v) } : {}) }, v ? `It wakes on ${long(Number(v))}.` : 'It sleeps until you wake it.') })}<span class="sm">Days on pause don’t count as days of its life.</span></div>` : ''}`
+  const line = on ? (until ? `It wakes on ${long(until)}.` : 'It sleeps until you wake it.') : c.onTask ? 'It takes a task when you give it one.' : c.onCall ? 'It is on call: it wakes when somebody writes to it.' : n?.nextWakeAt > Date.now() ? `It wakes again at ${when(n.nextWakeAt)}.` : 'It lives by its day.'
+  return html`<section class="bx ctp">${creature(c, 64)}<div><h2 class="h2">${nameOf(c)} is ${s.word === 'rests' ? 'resting' : s.word === 'comes when called' ? 'gone until you call it' : s.word === 'gets ready' ? 'getting ready' : s.word}</h2><p>${line}</p></div><button type="button" class="btn pri" ?disabled=${cx.state.busy} onclick=${() => order(cx, { do: on ? 'resume' : 'pause' }, on ? `${nameOf(c)} is off pause.` : `${nameOf(c)} is on pause.`)}>${on ? 'End the pause' : 'Pause'}</button></section>
+${on && !c.onTask ? html`<div class="ctu"><span>Until</span>${pick({ label: 'Until', value: until ?? '', options, disabled: cx.state.busy, onchange: (v) => order(cx, { do: 'pause', ...(v ? { until: Number(v) } : {}) }, v ? `It wakes on ${long(Number(v))}.` : 'It sleeps until you wake it.') })}<span class="sm">Days on pause don’t count as days of its life.</span></div>` : ''}`
 }
 function longSleep(cx) {
   const s = cx.data.settings?.settings, busy = cx.state.busy
@@ -37,6 +38,13 @@ function longSleep(cx) {
 }
 /** What is left of it. One on another computer can only be looked back at. */
 const KEPT = (c) => (c.host ? 'You can still look back at it. This can’t be undone.' : 'What it knew and its files are kept: under Agents, “Past agents”, you can look back at it or bring it back in a new life.')
+/** Whether it lives here all the time or comes for a task, and the way to the other one. */
+function living(cx, c) {
+  if (!c.onTask && !mayCome(c)) return ''
+  const turn = (fn) => async () => { cx.set({ busy: true }); if (await fn(c)) await cx.reload(); cx.set({ busy: false }) }
+  return c.onTask ? html`<section class="bx ctp"><div><h2 class="h2">${nameOf(c)} comes for a task</h2><p>It starts when you give it a task, and is gone again when it is done. While it lives here it learns, and has days of its own.</p></div><button type="button" class="btn" ?disabled=${cx.state.busy || (c.onTask.ready && c.onTask.here)} onclick=${turn(letItLive)}>Let it live here</button></section>`
+    : html`<section class="bx ctp"><div><h2 class="h2">Only when you need it</h2><p>It can come for a task and be gone again after. Between tasks it does nothing and costs nothing.</p></div><button type="button" class="btn" ?disabled=${cx.state.busy} onclick=${turn(letItCome)}>Let it come for a task</button></section>`
+}
 async function end(cx, c, word) {
   if (!await ask({ title: `End ${nameOf(c)}’s life now?`, text: KEPT(c), yes: 'End this life', no: 'Keep it', red: true })) return
   cx.set({ busy: true })
@@ -57,8 +65,8 @@ export default {
     if (!c.alive) return frame(cx, { ...top, body: empty('Its life is over', 'There is nothing left to pause or to change.', html`<a class="btn pri" href=${cx.href('home', { c: c.id })}>Look back at it</a>`) })
     const s = stateOf(c), me = house.now?.creature, left = me?.lifespanDays ? Math.max(0, me.lifespanDays - me.day) : null, word = c.name ?? `life ${c.lifeId}`, alone = c.mode === 'alone'
     const part = (v, label) => html`<button type="button" class="ch" role="radio" aria-checked=${String(alone === v)} aria-pressed=${String(alone === v)} ?disabled=${st.busy} onclick=${() => alone !== v && change(cx, () => of(cx.id).patch('/creature', { mode: v ? 'alone' : 'with' }), v ? 'You only watch now.' : 'You can talk to it now.')}>${label}</button>`
-    return frame(cx, { ...top, body: html`<div class="ctl"><div>${pause(cx, c, s)}
-<section><h2 class="h2" style="margin-bottom:10px">Your part in it</h2><div role="radiogroup" aria-label="Your part in it" class="sg">${part(false, 'You can talk to it')}${part(true, 'You only watch')}</div><p class="sm" style="margin-top:10px">${alone ? 'It lives on its own: it gets no messages and no jobs from you.' : 'Your messages wake it early, within its limits.'}</p></section>${longSleep(cx)}</div>
+    return frame(cx, { ...top, body: html`<div class="ctl"><div>${pause(cx, c, s)}${living(cx, c)}${c.onTask ? '' : html`
+<section><h2 class="h2" style="margin-bottom:10px">Your part in it</h2><div role="radiogroup" aria-label="Your part in it" class="sg">${part(false, 'You can talk to it')}${part(true, 'You only watch')}</div><p class="sm" style="margin-top:10px">${alone ? 'It lives on its own: it gets no messages and no jobs from you.' : 'Your messages wake it early, within its limits.'}</p></section>${longSleep(cx)}`}</div>
 <div><section class="bx ctp" data-z="23"><div><h2 class="h2">Versions</h2><p>Every night is kept. Go back, lock it, or grow someone new.</p></div><a class="btn" href=${cx.href('versions')}>Open</a></section>
 <section class="bx cte"><h2 class="h2">End this life</h2><p>It ends at once${left ? `, ${left === 1 ? 'a day' : `${left} days`} early` : ''}, without last words. ${KEPT(c)}</p><label for="end">Type ${word} to confirm</label><div class="tg"><input id="end" class="fd" autocomplete="off" spellcheck="false" value=${st.typed ?? ''} oninput=${(_e, f) => cx.set({ typed: f.value })}><button type="button" class="btn red" ?disabled=${(st.typed ?? '').trim() !== word || st.busy} onclick=${() => end(cx, c, word)}>End this life</button></div></section></div></div>` })
   },

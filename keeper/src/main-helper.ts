@@ -14,6 +14,8 @@ import { ClaudeConnect, ClaudeError, envVar, type LoginProc } from './claude-aut
 import { BARE, containerHost, type Runner } from './container.ts'
 import { claudeAway } from './claude-lab.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
+import { readLives } from './lives.ts'
+import { readOnTask } from './on-task.ts'
 import { makeSteward } from './steward.ts'
 import { boardEnv, ensureToken } from './board-tokens.ts'
 import { PI_BIN, readSecret, writeSecret } from './minds.ts'
@@ -185,7 +187,7 @@ if (!memoryLimit) console.error('the kernel has no memory controller: creatures 
 const WALL_FILE = join(roots.envDir, RULES)
 const wall = makeWall({ dir: MODELS_DIR, keeperData, ports: [BOARD_PORT, RELAY_PORT], bareUid: process.env.BARE_HOST === 'off' ? null : owner.uid, raise: (rules) => { mkdirSync(roots.envDir, { recursive: true, mode: 0o700 }); raise(WALL_FILE, rules) } })
 const containers = containerHost({
-  relayPort: RELAY_PORT, bound: (id) => boundOf(MODELS_DIR, id), wall: wall.hold,
+  relayPort: RELAY_PORT, bound: (id) => boundOf(MODELS_DIR, id), wall: wall.hold, away: (id) => { const k = pathsOf(roots, id).keeper; return readOnTask(k, readLives(k).find((l) => l.diedAt === null)?.lifeId)?.gone === true },
   roots, runner, image: IMAGE, bundle: ENGINE_BUNDLE, keeperGid, memoryLimit, boardPort: BOARD_PORT,
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, config: firstConfig,
   guard: (id) => {

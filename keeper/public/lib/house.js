@@ -4,7 +4,7 @@ import { elsewhere, myClock, myTime, setZone } from './time.js'
 
 export const house = {
   /** [{id, name, alive, awake, mode, state, lifeId, day, mood, host, body, on call ...}] as GET /api/creatures has them, with `body` from their evolution */
-  creatures: [], hosts: [],
+  creatures: [], hosts: [], /** the computer of this house: {name, warmth, feels} */ here: null,
   /** copies in a test or an experiment: in no list of who lives here, but they have a name and a face */ copies: [],
   /** the creature whose pages are open; its /now in `now` */
   chosen: null, now: null,
@@ -38,6 +38,7 @@ export function reachWords(c) {
   const r = c?.reach
   if (!c?.alive || !r) return ''
   if (r.why === 'alone') return 'It lives on its own, and reads what you write when it likes.'
+  if (r.why === 'task') return 'It comes when you give it a task, and reads what you write then.'
   const l = [...r.times], whole = l.length === 1 && l[0].to - l[0].from >= 86_340_000
   if (whole) return r.onCall ? 'It is on call: you can reach it at any hour.' : 'You can reach it at any hour.'
   if (!l.length) return 'It sleeps all day, so what you write waits. You can wake it.'
@@ -47,6 +48,17 @@ export function reachWords(c) {
   const s = l.map((x) => `${myClock(x.from)} to ${myClock(x.to)}`)
   return `You can reach it from ${s.length > 1 ? `${s.slice(0, -1).join(', from ')} and from ${s.at(-1)}` : s[0]}${elsewhere() ? ', your time' : ''}.`
 }
+/** Where it lives and what it may do there, as a sentence; '' when that is not known. */
+export function livesWords(c) {
+  if (!c?.alive || !c.runtime) return ''
+  const on = (c.host ? house.hosts.find((h) => h.id === c.host)?.name : house.here?.name) ?? (c.host ? 'its computer' : 'this computer')
+  if (c.runtime !== 'bare') return `It lives in a room of its own on ${on}, and can’t manage that computer.`
+  return `It lives on ${on} itself${c.manages === true ? ' and may manage it' : c.manages === false ? ', but may not manage it' : ''}.`
+}
+/** The computers that are too hot now: {name, warmth}. */
+export const tooHot = () => [house.here && { ...house.here, name: house.here.name ?? 'This computer' }, ...house.hosts.filter((h) => h.status === 'online').map((h) => ({ ...h.machine, name: h.name }))].filter((m) => m?.feels === 'hot')
+/** One that comes for a task is here only for that; before that it gets ready once. */
+const taskState = (c) => (!c.onTask.ready ? { is: c.awake ? 'awake' : 'asleep', word: 'gets ready' } : c.onTask.here ? { is: 'awake', word: 'here for a task' } : { is: 'called', word: 'comes when called' })
 /** How it is, in a word and a line. `now`: its /now, if there is one. */
 export function stateOf(c, now = String(c?.id) === String(house.chosen) ? house.now : null) {
   if (!c) return { is: 'none', word: 'nobody' }
@@ -54,6 +66,7 @@ export function stateOf(c, now = String(c?.id) === String(house.chosen) ? house.
   if (c.birth?.state === 'failed') return { is: 'failed', word: 'could not be born' }
   if (!c.alive) return { is: 'ended', word: 'its life is over' }
   if (c.host && house.hosts.find((h) => h.id === c.host)?.status === 'unreachable') return { is: 'away', word: 'can’t be reached' }
+  if (c.onTask && !c.paused) return taskState(c)
   if (now?.pause || now?.paused || c.paused) return { is: 'paused', word: 'on pause' }
   if (c.awake) return { is: 'awake', word: 'awake' }
   return { is: 'asleep', word: (now ? now.wake?.kind === 'sleep' : c.longSleep) ? 'in its long sleep' : 'rests' }
@@ -117,7 +130,7 @@ async function ask() {
     const list = await get('/creatures'), asked = clock()
     const [bodies, needs, jobs, trials] = await Promise.all([quiet(get('/society/evolution')), quiet(get('/needs')), quiet(get('/jobs')), quiet(get('/trials'))])
     const body = new Map((bodies?.creatures ?? []).map((b) => [String(b.creatureId), b.evolution?.body ?? null]))
-    house.hosts = list.hosts ?? []
+    house.hosts = list.hosts ?? []; house.here = list.here ?? null
     const all = list.creatures.map((c) => ({ ...c, body: body.get(String(c.id)) ?? null }))
     house.creatures = all.filter((c) => !c.copy); house.copies = all.filter((c) => c.copy)
     house.known = true

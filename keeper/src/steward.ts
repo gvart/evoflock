@@ -32,7 +32,9 @@ import { kindOf } from './connection-kinds.ts'
 import { connectionSecrets, handleConnections, kindsHere, kindsOf, letAllIn, letInFar, takeBack, type Home } from './connections.ts'
 import { NoAnswer, readAs, removeAs, resolveOwner, writeAs } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
-import { lockOf, mayChange, noMind } from './lock.ts'
+import { backAsKept, lockOf, mayChange, noMind } from './lock.ts'
+import { forgetOnTask, keepOnTask, MINUTES, readOnTask, type OnTask } from './on-task.ts'
+import { mindDue } from './mind-keep.ts'
 import { bodyNow, grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
 import { familyOf, type Family } from './family.ts'
 import { moneyOf, setLabLimit, spentDays, type Costs, type DaysAsCounted, type LabSpent, type SpentDays } from './lab.ts'
@@ -780,6 +782,84 @@ export function makeSteward(o: StewardOptions) {
       return { ...r, creatureId: r.creatureId ?? b.creature }
     } finally { if (!begun) { whole?.over(); coming.delete(key) } }
   }
+  // ---- one that comes for a task (on-task.ts)
+  const did = async (cmd: Record<string, unknown>, env: HelperEnv): Promise<void> => { const r = await handle(cmd, env); if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'that did not work') }
+  /** From now on it comes for tasks, with this many minutes for each, or lives here again: null. */
+  async function taskSet(id: number, c: Record<string, unknown>): Promise<Result> {
+    const extra = Object.keys(c).filter((k) => k !== 'do' && k !== 'minutes'), { minutes } = c
+    if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
+    if (minutes !== null && !MINUTES.includes(minutes as 5)) throw new Refused(400, `minutes must be ${MINUTES.join(', ')}, or null`)
+    const env = envFor(id)!, k = env.life?.keeperData, life = k === undefined ? undefined : readLives(k).find((l) => l.diedAt === null), birth = k === undefined ? null : readBirth(k)
+    const lifeId = life?.lifeId ?? (birth?.state === 'preparing' ? birth.lifeId : undefined)
+    if (k === undefined || lifeId === undefined || (life && isOver({ ...env, ...env.life! }))) throw new Refused(409, 'nobody lives there')
+    const t = readOnTask(k, lifeId)
+    if (minutes !== null) {
+      if (id === 1) throw new Refused(409, 'it lives directly on this computer, so it cannot come and go')
+      if (life?.copyOf) throw new Refused(409, 'a copy cannot come for tasks; keep it first')
+      if (life?.mode === 'alone') throw new Refused(409, 'it lives on its own, so it takes no jobs')
+      // how it was is asked when it is made ready: a birth has no settings yet
+      keepOnTask(k, t ? { ...t, minutes: minutes as number } : { lifeId, at: o.clock(), minutes: minutes as number, was: null, ready: false, gone: false })
+      return { ok: true }
+    }
+    if (!t) return { ok: true }
+    if (t.ready && t.was) {
+      if (!t.gone) throw new Refused(409, 'it is at a task now; try again when it has handed it in')
+      const lock = lockOf(env.backupDir)
+      if (t.was.how !== lock?.how || t.was.home !== (lock?.home === true)) await did({ do: 'lock-set', how: t.was.how, ...(t.was.how === 'all' ? { home: t.was.home } : {}) }, env)
+      if (!t.was.onCall) await did({ do: 'settings', set: { onCall: false } }, env)
+      await did({ do: 'resume' }, env)
+    }
+    forgetOnTask(k)
+    if (t.ready) o.host.call(id)
+    return { ok: true }
+  }
+  /** Since when one is awake that has nothing more to do, and when it was sent to rest for that. */
+  const idles = new Map<number, { since: number; sent: number | null }>()
+  const IDLE_MS = 5 * 60_000, LEAVE_MS = 60_000
+  /** `work`: a job waits for it. `hurry`: its time is nearly over. `cut`: it is over. Asked every few seconds by whoever has the jobs. */
+  async function taskStep(id: number, c: Record<string, unknown>): Promise<Result> {
+    const extra = Object.keys(c).filter((k) => !['do', 'work', 'hurry', 'cut'].includes(k))
+    if (extra.length || typeof c.work !== 'boolean') throw new Refused(400, 'task-step takes work, hurry and cut')
+    const env = envFor(id)!, k = env.life?.keeperData, life = k === undefined ? undefined : readLives(k).find((l) => l.diedAt === null)
+    let t = k === undefined ? null : readOnTask(k, life?.lifeId)
+    if (k === undefined || !life || !t || t.held || isOver({ ...env, ...env.life! })) return { ok: true }
+    const owner = env.owner ?? resolveOwner(env.dataDir), brain = join(env.dataDir, 'brain.db'), keep = (x: Partial<OnTask>) => keepOnTask(k, t = { ...t!, ...x })
+    const awake = async () => (await mindDue(owner, brain, { how: 'all', onCall: true, must: true })).is === 'awake'
+    if (!t.ready) {
+      if (noMind(env.dataDir) || await awake()) return { ok: true }
+      // kept first: what is done in part is done again, and must not be taken for how it was
+      if (!t.was) { const lock = lockOf(env.backupDir); keep({ was: { onCall: (await handle({ do: 'settings-get' }, env)).settings?.onCall === true, how: lock?.how ?? null, home: lock?.home === true } }) }
+      await did({ do: 'settings', set: { onCall: true } }, env)
+      await did({ do: 'lock-set', how: 'all' }, env)
+      try { await did({ do: 'lock-set', how: 'all', home: true }, env) } catch (err) { console.error(`the files of creature ${id} are not put back after a task:`, (err as Error).message) }
+      keep({ ready: true, gone: false })
+    }
+    const up = () => o.host.pidOf(id) !== null, leave = async () => {
+      if (up()) o.host.service(id, 'stop')
+      await backAsKept(env, owner)
+      if (!readPause(k)) await did({ do: 'pause' }, env)
+      idles.delete(id)
+      keep({ gone: true })
+    }
+    if (c.work) {
+      idles.delete(id)
+      if (c.hurry) await restNow(id)
+      if (!t.gone && up() && !readPause(k)) return { ok: true }
+      // it went down, or this was cut short, in the middle of a job: it goes on with it
+      keep({ gone: false })
+      if (readPause(k)) await did({ do: 'resume' }, env)
+      if (!up()) o.host.call(id)
+      return { ok: true }
+    }
+    if (t.gone && !up()) return { ok: true }
+    if (!up() || !await awake()) { await leave(); return { ok: true } }
+    // it says a last word, or somebody wrote to it: not for long
+    const now = o.clock(), idle = idles.get(id) ?? { since: now, sent: null }
+    idles.set(id, idle)
+    if (idle.sent !== null && now - idle.sent > LEAVE_MS) await leave()
+    else if (idle.sent === null && (c.cut || now - idle.since > IDLE_MS)) { idle.sent = now; await restNow(id, true).catch(() => {}) }
+    return { ok: true }
+  }
   /** A copy that is to stay: from now on it is a creature like the others, on the boards and with an end that is kept. */
   const copyKeep = (id: number, env: HelperEnv): Promise<Result> => inTurn(id, async () => {
     try {
@@ -1221,6 +1301,19 @@ export function makeSteward(o: StewardOptions) {
     } catch (err) { return failed('wake-now', err) }
     const what = typeof rest?.do === 'string' ? rest.do : ''
     if (what.startsWith('bounds-')) return handleBounds(rest, id, env)
+    if (what === 'task-set' || what === 'task-step') try { return await inTurn(id, () => (what === 'task-set' ? taskSet(id, rest) : taskStep(id, rest))) } catch (err) { return refused(what, err) }
+    if (['pause', 'resume', 'wake-now', 'lock-set', 'mode'].includes(what) || (what === 'settings' && isObj(rest.set) && 'onCall' in rest.set)) {
+      const k = env.life?.keeperData, t = k === undefined ? null : readOnTask(k, readLives(k).find((l) => l.diedAt === null)?.lifeId)
+      if (k !== undefined && t && (what === 'pause' ? rest.until === undefined : what === 'resume' && t.held)) return inTurn(id, async () => {
+        // one that is gone is on pause already; one that is at a task stops where it is, and goes on with it
+        const r = t.gone ? { ok: true } : await run(id, rest, env)
+        if (!r.ok) return r
+        const { held: _, ...now } = readOnTask(k, t.lifeId) ?? t
+        keepOnTask(k, what === 'pause' ? { ...now, held: true } : now)
+        return r
+      })
+      if (t) return { ok: false, status: 409, error: 'it only comes for tasks: give it one, or let it live here again first' }
+    }
     if (what === 'copy-keep') return Object.keys(rest).length > 1 ? { ok: false, status: 400, error: 'copy-keep takes nothing else' } : copyKeep(id, env)
     if (o.accounts && what.startsWith('accounts-')) return handleOwn(o.accounts, rest, id, env)
     if (what === 'memory-forget') {

@@ -88,3 +88,33 @@ test("a subagent is started beside the one who starts it; what a subagent starts
   assert.equal(run({ tool_name: "Agent", tool_input: { prompt: "look", run_in_background: true } }), "");
   assert.equal(run({ agent_id: "a1", tool_name: "Agent", tool_input: { prompt: "look" } }), "");
 });
+
+test("on a computer that is too hot one subagent works at a time, also when several are asked for at once", async () => {
+  const { helperBegan, helperDone, tooHot, warmth } = await import("../src/nudge.ts");
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "hot-")), "helpers"), now = Date.now();
+  const main = JSON.stringify({ session_id: "s1" }), helper = JSON.stringify({ session_id: "s1", agent_id: "a1" });
+  assert.equal(tooHot(dir, main, now, 79), null);
+  assert.equal(tooHot(dir, main, now, null), null, "nothing says how warm it is");
+  assert.ok(!fs.existsSync(dir), "nothing is kept while it is cool");
+  assert.equal(tooHot(dir, main, now, 88), null, "the first one starts");
+  assert.match(tooHot(dir, main, now, 88)!, /^This computer is at 88 °C.*only one helper works at a time/);
+  helperBegan(dir, helper);
+  assert.ok(tooHot(dir, main, now + 60_000, 88), "while it works");
+  assert.equal(tooHot(dir, main, now + 2 * 3_600_000, 88), null, "one that never said it is done does not hold back the others for ever");
+  helperBegan(dir, helper);
+  helperDone(dir, helper);
+  assert.equal(tooHot(dir, main, now, 88), null, "and the next one after it");
+  helperBegan(dir, helper);
+  assert.equal(tooHot(dir, JSON.stringify({ session_id: "s2" }), now, 88), null, "those of an earlier wake don't count");
+
+  const zone = path.join(dir, "sys", "thermal_zone0");
+  fs.mkdirSync(zone, { recursive: true });
+  assert.equal(warmth(path.dirname(zone)), null);
+  fs.writeFileSync(path.join(zone, "type"), "cpu-thermal\n"); fs.writeFileSync(path.join(zone, "temp"), "88123\n");
+  assert.equal(warmth(path.dirname(zone)), 88);
+});
+
+test("a subagent that can't start is refused with the reason", async () => {
+  const { apart } = await import("../src/nudge.ts");
+  assert.deepEqual(apart(JSON.stringify({ tool_input: { prompt: "look", run_in_background: true } }), "too hot"), { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "too hot" } });
+});
