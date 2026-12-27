@@ -197,4 +197,7 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX nodes_topic ON nodes(topic);
   ALTER TABLE mood ADD COLUMN towards TEXT;
   `,
+  `
+  ALTER TABLE messages ADD COLUMN ask TEXT;
+  `,
 ];

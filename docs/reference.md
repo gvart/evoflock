@@ -576,13 +576,19 @@ kind `did` with `answered`, written by `keepAnswer` in `src/web-chat.ts`. Only y
 way it did before. "Needs you", the first of the rooms (`#/needs`), has all of them in one list, also those that belong to
 no agent. It took the place of the page Inbox, whose addresses still lead there.
 
+**An agent asks in the chat.** With `ask_person` it asks its person one thing: a `question`, and up to six `choices` to press,
+each with a file of its own if it likes, such as two sounds to pick between. Its brain keeps it as a message with `ask`, and
+it waits like everything else, as `from: "talk"` with an id `k<message>`; `files` has the file of each option. The answer goes
+to the agent as your message with the question it belongs to, and wakes it. `{aside: true}` says that no answer is needed; the
+agent hears nothing of that. Answering the message itself in the chat is the same as answering on the card.
+
 **What waits for an answer** is in `waits` of the reason `asks`, the newest first. Each has an `id`, a sentence (`text`), and
 `answer`: how it is answered, at `POST /api/needs/<id>`.
 
 | `answer` | Send | What it is |
 |---|---|---|
 | `yes` | `{yes, why}`; for one with `permit` also `for`: `day` or `always` | `call`: a call over a connection, with all of it in `call`. `role`: an act of a role, or something Access lets it do after a yes; where it asks to bring someone onto a whiteboard, `bring` says whom and where (`{who, board, name}`), and `{yes: false, part: true}` is a no to this one question alone. `project`: a `plan` or a `result`; a no needs `why` (`needsWhy`). `training`: whether the real one keeps what its copy learned; without `why`. `body`: a change of its body, also without. `whiteboard`: a section said to be `ready`; a no needs `why`, which is what should change |
-| `words` | `{text}` | a `question` about a job or a step, with `options` to choose from; a job it can't do (`cannot`), a step it is stuck with (`stuck`); a question on a whiteboard |
+| `words` | `{text}` | a `question` about a job or a step, with `options` to choose from; a job it can't do (`cannot`), a step it is stuck with (`stuck`); a question on a whiteboard; a question in Talk (`from: "talk"`), which `{aside: true}` puts aside |
 | `done` | `{done: true, text}` | a step of a project that you do yourself (`yours`) |
 | `look` | | there is more to choose than fits here: a job whose creature is dead (`gone`), a project without money (`money`), something that stands still (`still`) |
 
