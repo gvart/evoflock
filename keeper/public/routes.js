@@ -15,12 +15,12 @@ const own = [
   page('versions', 'Versions', 'versions', 300, VERSIONS), page('compare', 'Two versions', 'versions', 310, VERSIONS), page('genome', 'Its genome', 'versions', 320, VERSIONS), page('body', 'Its body', 'versions', 330, VERSIONS), page('checkup', 'Check-up', 'versions', 340, VERSIONS), page('practice', 'Practice', 'versions', 342),
 ].map((p) => ({ ...p, creature: true }))
 const house_ = [
-  page('agents', 'Agents', 'agents', -100), page('inbox', 'Inbox', 'inbox', 390),
+  page('agents', 'Agents', 'agents', -100),
   page('work', 'Work', 'jobs', 395), page('jobs', 'A job', 'jobs', 400), page('projects', 'A project', 'jobs', 410), page('starts', 'Automatic job', 'jobs', 420),
   page('daymany', 'One day for many', 'agents', -60), page('evolution', 'How they grow', 'agents', -50),
   page('lab', 'Lab', 'lab', 600, LAB), page('breed', 'Breed towards a goal', 'lab', 610), page('mix', 'Mix two', 'lab', 620), page('newborn', 'Newborn', 'lab', 630), page('family', 'Family', 'lab', 640, LAB), page('lives', 'Lives', 'lab', 650, LAB), page('tests', 'Tests', 'lab', 660, LAB), page('benchmarks', 'Benchmarks', 'lab', 665, LAB),
   page('train', 'Train', 'lab', 670, LAB), page('experiments', 'Experiments', 'lab', 680, LAB), page('village', 'Village', 'lab', 690, LAB), page('shared', 'Shared agents', 'lab', 694, LAB), page('agent', 'An agent from evoflock.com', 'lab', 695), page('pair', 'Two agents from evoflock.com', 'lab', 696),
-  page('talk', 'Talk', 'talk', 700), page('boards', 'Boards', 'talk', 710), page('whiteboards', 'Whiteboards', 'whiteboards', 720),
+  page('needs', 'Needs you', 'talk', 698), page('talk', 'Talk', 'talk', 700), page('boards', 'Boards', 'talk', 710), page('whiteboards', 'Whiteboards', 'whiteboards', 720),
   page('house', 'More', 'more', 790),
   page('models', 'Models', 'settings', 820, SETTINGS), page('connections', 'Connections', 'settings', 830, SETTINGS), page('access', 'Access', 'settings', 835, SETTINGS), page('computers', 'Environments', 'settings', 840, SETTINGS), page('app', 'Settings', 'settings', 800, SETTINGS), page('account', 'Evoflock account', 'settings', 847, SETTINGS), page('phone', 'Your phone', 'settings', 845, SETTINGS), page('features', 'Features', 'settings', 810, SETTINGS), page('safety', 'Safety', 'settings', 850, SETTINGS), page('costs', 'Costs', 'settings', 855, SETTINGS),
   page('backup', 'Backup', 'settings', 890, SETTINGS), page('guide', 'Guide', 'settings', 900), page('arrive', 'Start from a backup', '', 955, { bare: true }), page('start', 'Welcome', '', 950, { bare: true }), page('birth', 'Wake one more', '', 960),
@@ -40,7 +40,7 @@ export function href(name, { c, sub } = {}) {
   return id === undefined || id === null ? '#/' : `#/c/${encodeURIComponent(id)}${name === 'home' && !tail ? '' : `/${name}${tail}`}`
 }
 // addresses of before 2027, in bookmarks and in older desktop apps: the page each one became. Those of BECAME keep what follows
-const BECAME = { everyone: 'agents', morning: 'inbox' }
+const BECAME = { everyone: 'agents', morning: 'needs', inbox: 'needs' }
 // what is a view of the page Agents now
 const INTO = new Map([['team', []], ['team/day', ['days']], ['evolution', ['bodies']], ['agents/list', []]])
 // the three lists of before, and the form for a new job, are on the page Work; one job, one project and one that starts by itself keep their own

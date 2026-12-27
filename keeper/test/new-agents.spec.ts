@@ -25,7 +25,7 @@ test('the crowd says who needs you, and a press opens a card with its question',
   await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible()
   await expect(page.getByText('12 agents, 3 awake')).toBeVisible()
   await expect(page.getByText('3 awake, 3 need you')).toBeVisible()
-  await expect(page.locator('#page').getByRole('link', { name: '3 need you' })).toHaveAttribute('href', '#/inbox')
+  await expect(page.locator('#page').getByRole('link', { name: '3 need you' })).toHaveAttribute('href', '#/needs')
   await press(page, 2)
   const card = page.getByRole('region', { name: 'Moss' })
   await expect(card.getByText('May I pause Pip for the night?')).toBeVisible()

@@ -1,0 +1,109 @@
+// One thing that needs you, as a card with all there is to it, the buttons that settle it, and a field for your own words.
+// It stands in the conversation of whoever asks, in the small chat, and in "Needs you":
+//
+//   import { needCard } from '../lib/need-card.js'
+//   needCard(cx, it, { link })     `it`: one item of itemsOf() in pages/home-needs.js; link: a way to its conversation
+//
+// Of `cx` it uses draw(), href() and talkTo(). With the press it leaves house.needs, and comes back when the server refuses.
+import { post } from './api.js'
+import { roomWith, send as write } from './chat.js'
+import { byId, clock, refresh, takeNeeds } from './house.js'
+import { creature } from './creature.js'
+import { ago, when } from './time.js'
+import { did, icon, say } from './ui.js'
+import { html } from './view.js'
+import { act, answer, answering, bringToLook, itWasFine, settle, wants, whereOf, wholeOf } from '../pages/home-needs.js'
+
+/** Under which of the kinds it stands, and the word for it. */
+export function wordOf(it) {
+  const w = it.wait, says = (part, words, tone) => ({ part, says: words, tone })
+  if (!w) return it.kind === 'wrote' ? says('question', 'Wrote', 'acc') : says('wrong', it.kind === 'failed' ? 'Failed' : it.kind === 'odd' ? 'Looks odd' : 'Spends a lot', it.tone)
+  if (w.answer === 'look') return says('wrong', 'Stands still', 'warn')
+  if (w.answer === 'done') return says('look', 'Yours to do', 'acc')
+  if (w.answer === 'words') return says('question', w.what === 'cannot' || w.what === 'stuck' ? 'Can’t go on' : 'Asks', 'warn')
+  return w.from === 'whiteboard' || w.from === 'training' || w.what === 'result' ? says('look', 'To look at', 'acc') : says('yes', 'Wants a yes', 'warn')
+}
+export function aboutOf(it) {
+  const w = it.wait
+  if (!w) return ''
+  return w.whiteboard ? `Whiteboard: ${w.whiteboard.title}` : w.project ? w.project.name : w.job ? w.job.name : w.call ? `Connection: ${w.call.connection.name}` : { training: 'Training', body: 'Its body', role: 'Something it may not do alone' }[w.from] ?? ''
+}
+/** Where all of it is, when it has a page. */
+function placeOf(cx, it) {
+  const w = it.wait
+  if (!w) return it.kind === 'wrote' ? (roomWith(it.id) ? ['Open Talk', cx.href('talk', { sub: roomWith(it.id).id })] : null) : it.id === null ? null : it.kind === 'odd' ? ['See what it did', cx.href('said', { c: it.id })] : it.kind === 'spends' ? ['See what it costs', cx.href('limits', { c: it.id })] : ['See the agent', cx.href('home', { c: it.id })]
+  if (w.whiteboard) return ['Open the whiteboard', whereOf(cx, w)]
+  if (w.project) return ['Open the project', whereOf(cx, w)]
+  if (w.job) return ['Open the job', whereOf(cx, w)]
+  if (w.from === 'training') return ['See the whole training', cx.href('train', { sub: w.training.id })]
+  return w.from === 'body' ? ['See its body', cx.href('body', { c: it.id })] : null
+}
+
+/** key -> what is typed into it and what was fetched for it; kept while the page is open, wherever the card is drawn. */
+const cards = new Map()
+const stateOf = (key) => { let s = cards.get(key); if (!s) cards.set(key, s = { words: '', own: false, bare: false, whole: null }); return s }
+/** Asks for all there is to one, once. */
+async function fetchWhole(cx, it) {
+  const mine = stateOf(it.key).whole = { is: null, wrong: '' }
+  try { mine.is = await wholeOf(it) ?? '' } catch (err) { if (err.status === 401) return; mine.wrong = err.message }
+  cx.draw()
+}
+
+const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); return d.getTime() }
+const putOff = (id, until) => post(`/needs/${id}`, { later: until })
+const haveBack = async (list) => { const all = await Promise.all(list.map((l) => putOff(l.id, null))); takeNeeds(all.at(-1).needs, clock()) }
+export const bringBack = (list) => did(() => haveBack(list), 'They are back in the list.').then(() => refresh())
+
+/** The card. */
+export function needCard(cx, it, { link = false } = {}) {
+  const s = stateOf(it.key), w = it.wait, busy = answering(it), words = s.words, place = placeOf(cx, it), id = w?.id ?? it.reason?.id, own = `nc-${it.key}`, set = (o) => { Object.assign(s, o); cx.draw() }
+  if (wants(it) && !s.whole) void fetchWhole(cx, it)
+  // one act alone can be called fine here, as all there is to see of it is shown
+  const alone = it.kind === 'odd' && it.reason.acts === 1 && it.reason.act
+  const more = wants(it), whole = s.whole, seen = !more || (whole && whole.is !== null)
+  const past = (told) => { cards.delete(it.key); say(told) }
+  const tell = (body, told) => answer(cx, it, body, told, { done: past })
+  const own_ = () => { set({ own: true }); setTimeout(() => document.getElementById(own)?.focus(), 0) }
+  const need = () => { s.bare = true; own_() }
+  // a second press of a double click would answer the next one, which comes to stand in the same place
+  const b = (text, fn, cls = '', off = false) => html`<button type="button" class=${`btn${cls}`} ?disabled=${busy || off} onclick=${(e) => { if (e.detail < 2) fn() }}>${text}</button>`
+  let acts = '', field = null
+  if (w?.answer === 'words') {
+    const give = (text) => (text ? tell({ text }, `${it.name} has your answer.`) : need())
+    acts = w.options.map((x, i) => b(x, () => give(x), i ? '' : ' pri'))
+    field = { label: w.options.length ? 'In my own words' : 'Your answer', send: () => give(words.trim()), wrong: 'Write your answer first.' }
+  } else if (w?.answer === 'done') {
+    const text = words.trim()
+    acts = b('It’s done', () => tell({ done: true, ...(text ? { text } : {}) }, 'Marked as done.'), ' pri')
+    field = { label: 'What came of it' }
+  } else if (w?.answer === 'yes') {
+    const plain = w.from === 'training' || w.from === 'body', board = w.from === 'whiteboard', text = words.trim(), why = text && !plain ? { why: text } : {}
+    const [yes, no] = board ? ['Looks good', 'Ask for changes'] : w.from === 'training' ? ['Keep it', 'Throw it away'] : w.from === 'body' ? ['Yes, let it', 'Stay as it is'] : w.what === 'plan' ? ['Start', 'Change the plan'] : w.what === 'result' ? ['Take it', 'Send it back'] : ['Yes', 'No']
+    acts = html`${w.onlyNo ? '' : b(yes, () => tell({ yes: true, ...why }, board ? `You told ${it.name} that it looks good.` : `You said yes to ${it.name}.`), ' pri', !seen)}${w.bring ? b('Only to look', () => bringToLook(cx, it, { done: past })) : ''}${b(no, () => (w.needsWhy && !text ? need() : tell({ yes: false, ...why }, w.needsWhy ? `${it.name} was told what should change.` : `You said no to ${it.name}.`)))}${board ? html`<a class="btn" href=${place[1]}>Open the whiteboard</a>` : ''}`
+    if (!plain) field = { label: w.needsWhy ? 'What should change' : 'Add a word', wrong: 'Say what should change, so that it can do better.' }
+  } else if (w) acts = html`<a class="btn pri" href=${place?.[1] ?? whereOf(cx, w)}>See to it</a>`
+  else if (it.kind === 'wrote') {
+    const room = roomWith(it.id)
+    acts = it.reason.id ? b('Put aside', () => tell({ aside: true }, `You put aside what ${it.name} wrote.`)) : ''
+    if (room) field = { label: `Write to ${it.name}`, wrong: 'Write something first.', send: async () => {
+      const text = words.trim()
+      if (!text) return need()
+      if (await settle(cx, it, () => write(room.id, { text }))) past(`${it.name} has your answer.`)
+    } }
+    else acts = html`${b('Answer', () => cx.talkTo({ creature: it.id }), ' pri')}${acts}`
+  } else {
+    const step = (body, told) => act(cx, it, body, told, { done: () => {} })
+    acts = it.kind === 'failed' ? (it.reason.what === 'login' ? html`<a class="btn pri" href=${cx.href('models')}>Sign in again</a>${b('Try again', () => step({ do: 'wake-now' }, 'Trying again'))}` : it.reason.what === 'birth' ? '' : b('Try again', () => step({ do: 'wake-now' }, 'Trying again'), ' pri'))
+      : it.kind === 'spends' ? html`${b('Pause it', () => step({ do: 'pause' }, 'Paused'), ' pri')}${b('At most $1 a day', () => step({ do: 'at-most', day: 1 }, 'At most $1 a day from now on'))}` : html`<a class="btn pri" href=${place[1]}>See what it did</a>${alone ? b('It was fine', () => itWasFine(cx, it)) : ''}`
+  }
+  const shown = place && !(w?.whiteboard && w.answer === 'yes') && w?.answer !== 'look' && it.kind !== 'odd'
+  // the field comes with a press where a button is an answer too, so that one question is one look
+  const wide = field && (field.send && !(w?.options?.length) || s.own || words || s.bare), about = [aboutOf(it), it.at ? ago(it.at) : ''].filter(Boolean).join(', ')
+  const say_ = wordOf(it), room = link && it.id !== null && it.kind !== 'wrote' ? roomWith(it.id) : null
+  return html`<article class=${`nc ${say_.tone}`} key=${it.key} aria-label=${`${it.name}, ${say_.says}`}><p class="nch">${it.id === null ? '' : creature(byId(it.id) ?? { id: it.id, alive: false }, 30, it.kind === 'failed' ? { face: 'asleep' } : { awake: true })}<span class="ncn"><b>${it.name}</b>${about ? `, ${about}` : ''}</span><span class=${`ncw ${say_.tone}`}>${say_.says}</span></p>
+<h2 class="nct">${it.text}</h2>${it.why ? html`<p class="sf ncy">${it.why}</p>` : ''}${alone ? html`<p class="mn ncx">${alone.subject}</p>` : ''}${it.seenAt ? html`<p class="sm">As it was at ${when(it.seenAt)}, its computer doesn’t answer now.</p>` : ''}
+${more ? html`<div class="ncv">${whole?.wrong ? html`<p role="alert">${whole.wrong}</p><button type="button" class="tx" onclick=${() => { void fetchWhole(cx, it); cx.draw() }}>Try again</button>` : seen ? whole?.is ?? '' : html`<div class="sk" role="status" style="height:90px"><span class="vh">Loading</span></div>`}</div>` : ''}
+<div class="tg ncb">${acts}${field && !wide && !w?.needsWhy ? html`<button type="button" class="btn qt" onclick=${own_}>${field.label}</button>` : ''}</div>${busy ? html`<p class="sm" role="status">Working on it. It stays here until it is done.</p>` : ''}${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
+${wide ? html`<form onsubmit=${(e) => { e.preventDefault(); field.send?.() }}><label class="vh" for=${own}>${field.label}</label><div class="ncf"><textarea id=${own} rows="1" maxlength="1000" placeholder=${field.label} aria-describedby=${`${own}-e`} value=${words} oninput=${(_e, t) => { s.words = t.value; if (s.bare && t.value.trim()) s.bare = false; cx.draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && field.send) { e.preventDefault(); if (!busy && !e.repeat) field.send() } }}></textarea>${field.send ? html`<button type="submit" class="btn pri" ?disabled=${busy}>Send</button>` : ''}</div><p id=${`${own}-e`} class="nwe" role="alert">${s.bare ? field.wrong : ''}</p></form>` : ''}
+${shown || id || room ? html`<p class="ncm">${id ? html`<button type="button" class="tx" ?disabled=${busy} onclick=${async () => { if (await settle(cx, it, () => putOff(id, tomorrow()))) say('It is back tomorrow at 8:00.', { undo: () => haveBack([{ id }]) }) }}>Ask me tomorrow</button>` : ''}${shown ? html`<a class="tx" href=${place[1]}>${place[0]}</a>` : ''}${room ? html`<a class="tx" href=${cx.href('talk', { sub: room.id })}>Open the conversation</a>` : ''}</p>` : ''}</article>`
+}

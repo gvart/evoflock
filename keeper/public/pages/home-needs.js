@@ -1,4 +1,4 @@
-// What needs you, one thing after the other, and how each is answered where it stands. Home, Agents, the Inbox and any other
+// What needs you, one thing after the other, and how each is answered where it stands. Home, Agents, Talk and any other
 // page with a yes or no use this, so a question looks and works the same everywhere:
 //
 //   import { answerButtons, itemsOf } from './home-needs.js'
@@ -11,7 +11,7 @@
 import { Failed, get, of, patch, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, clock, keyOfReason, keyOfWait, leave, nameOf, refresh, takeNeeds } from '../lib/house.js'
-import { fileUrl } from '../lib/chat.js'
+import { chat, fileUrl, loadWords, roomWith } from '../lib/chat.js'
 import { usd } from '../lib/jar.js'
 import { long } from '../lib/time.js'
 import { dialog, did, icon, say } from '../lib/ui.js'
@@ -67,7 +67,12 @@ export async function settle(cx, it, run, o = {}) {
     if (err.status !== 401) say(gone ? `${it.name}: ${err.message}` : err.message, { bad: true })
   }
   busy.delete(it.key)
-  if (r) (gone ?? leave(it.key)).done()
+  if (r) {
+    (gone ?? leave(it.key)).done()
+    // what you answered stands in the conversation now
+    const room = roomWith(it.id)
+    if (room && chat.words.has(room.id)) void loadWords(room.id).catch(() => {})
+  }
   else if (gone) { gone.back(); o.back?.() }
   void refresh()
   cx.draw()
@@ -132,7 +137,7 @@ export async function wholeOf(it) {
   return null
 }
 /** Whether there is more to it than its sentence. */
-export const wants = (it) => !!it.wait?.call || ['project', 'training', 'body'].includes(it.wait?.from)
+export const wants = (it) => !!it.wait?.call || !!it.wait?.see && ['project', 'training', 'body'].includes(it.wait?.from)
 const NOES = { training: 'Throw it away', body: 'Not this one' }, YESES = { training: 'Keep them', body: 'Yes, let it' }
 /** Shows all of a question and takes the answer. */
 async function look(cx, it, o) {
@@ -177,7 +182,7 @@ export function answerButtons(cx, it, o = {}) {
   const w = it.wait, r = it.reason, first = o.pri ? ' pri' : ''
   const step = (body, text) => act(cx, it, body, text, o)
   if (w) {
-    // what is ready is looked at on the whiteboard, and answered there or in the Inbox
+    // what is ready is looked at on the whiteboard, and answered there or in Talk
     if (w.from === 'whiteboard' && w.answer === 'yes') return html`${b(it, 'Looks good', () => answer(cx, it, { yes: true }, `You told ${it.name} that it looks good.`, o), first)}${a(it, 'Open the whiteboard', whereOf(cx, w))}`
     if (w.answer === 'words') return b(it, 'Answer', () => words(cx, it, o), first)
     if (w.answer === 'done') return b(it, 'It’s done', () => words(cx, it, o), first)

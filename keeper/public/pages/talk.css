@@ -10,7 +10,7 @@
 .twt { display: flex; flex: none; gap: 2px; padding: 3px; border-radius: var(--r-3); background: var(--tone) }
 .twt a { display: grid; align-content: center; min-height: 50px; padding: 0 var(--sp-4); border-radius: var(--r-3); color: var(--t2); font-size: 14px; line-height: 1.25; white-space: nowrap }
 .twt b { font-size: 15px; font-weight: 650; color: var(--t1) } .twt a:hover { color: var(--t1) } .twt a[aria-current] { background: var(--surface); box-shadow: 0 0 0 1px var(--edge); color: var(--t1) }
-.tps8 { display: flex; flex: 1; min-width: 0; gap: var(--sp-2); margin: -8px; padding: var(--sp-2); overflow: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 34px), transparent) }
+.tps8 { position: relative; display: flex; flex: 1; min-width: 0; gap: var(--sp-2); margin: -8px; padding: var(--sp-2); overflow: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 34px), transparent) }
 .pon { display: inline-flex; align-items: center; gap: var(--sp-2); flex: none; min-height: 44px; padding: 0 var(--sp-4) 0 var(--sp-3); border: 0; border-radius: 24px 26px 22px 25px / 25px 22px 26px 23px; background: var(--quiet); color: var(--t1); font: 600 15px var(--f-text); white-space: nowrap; cursor: pointer; transition: border-radius var(--t-settle) }
 .pon:hover { border-radius: 26px 20px 27px 20px / 20px 27px 21px 26px; color: var(--t1) } .pon.acc { color: var(--acc) } .tps8 > button.pon { padding: 0 var(--sp-3) }
 .pon[aria-current] { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--t1) }
@@ -100,3 +100,11 @@
 .fr8.tbu { padding: var(--sp-2) var(--sp-4) } .fr8.tbu:hover { background: var(--raised) } .tl > .mine .fr8.tbu:hover { background: var(--scan-on) }
 .fc8 .tbu { padding: var(--sp-3) var(--sp-4) var(--sp-4) } .tl > .mine .tfa, .tl > .mine .tac { justify-content: flex-end; margin-left: 0; margin-right: -8px } .tl > .mine .tac > .flo { left: auto; right: 0 }
 .tkph .tbu { max-width: 94%; background: var(--raised) } [data-theme=light] .tbu { background: var(--surface) } [data-theme=light] .tl > .mine .tbu { background: var(--scan-on) } .tkph .fr8.tbu { padding: var(--sp-2) var(--sp-3) } .tkph .fc8 .tbu { padding: var(--sp-3) var(--sp-4) var(--sp-3) }
+/* what the agent waits for, under the last words; and "Needs you", which has the cards of all */
+.tnc, .tkph .tl > .tnc { position: relative; display: block; list-style: none; width: 100%; max-width: 680px; margin: 0; padding: var(--sp-2) 0 } .tkph .tl > .tnc::before { content: none } .tnl { width: 100%; margin: 0; padding: 0 var(--side); display: grid; justify-items: center; text-align: left }
+.pon b { font-weight: 700 } .pnn.w { background: var(--warn) } .pnw { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--warn) }
+.tk8.nd { padding-right: 0; grid-template-columns: minmax(0, 1fr) } .tk8.nd .ttp { margin-right: 0 }
+.ndl { position: relative; z-index: 1; min-width: 0; overflow: auto; scrollbar-width: thin; padding: var(--sp-5) var(--side) var(--sp-8) } .ndl > * { max-width: 720px; margin-left: auto; margin-right: auto }
+.ndh { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) } .ndl h1 { font-size: var(--fs-5); font-weight: 700 } .ndh p { color: var(--t2-hi) } .ndw[aria-pressed=true] { background: var(--acc-bg); border-color: transparent }
+.ndc { display: grid; gap: var(--sp-4); margin-top: var(--sp-4); margin-bottom: var(--sp-4); padding: 0; list-style: none } .ndc > li { min-width: 0 } .ndr { color: var(--t2-hi) } .ndl > .ntc { margin-bottom: var(--sp-3); border-radius: var(--r-2) }
+.m .nd .twt { flex: 1 1 100% } .m .ndl { padding: 0 var(--side) var(--sp-5) } .m .nd .ndw { white-space: normal }

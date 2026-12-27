@@ -309,10 +309,10 @@ test('a mailbox is connected with its app password, and a mail that waits for a 
     const ask = { id: 'c1', creature: 2, at: Date.now(), connection: { id: 'x', name: 'Post', kind: 'E-mail' }, does: 'sends', method: 'POST', to: 'robin@example.org, by localhost', path: '/tools/send_mail', headers: {}, size: 90, text: null, more: false, shown, why: 'You asked for a date.', state: 'waiting', answeredAt: null, status: null, say: null }
     const wait = { id: 'c1', from: 'call', what: 'sends', creature: 2, at: Date.now(), text: 'Send something with Post?', answer: 'yes', options: [], see: '/api/asks', why: ask.why, call: ask }
     await page.route('**/api/needs', (r) => r.fulfill({ json: { creatures: [{ id: 2, name: 'Moss', host: null, level: 'warn', at: 1, reasons: [{ kind: 'asks', what: 'yes', level: 'warn', at: 1, text: wait.text, waits: [wait] }], spent: { today: 0, usual: null, of: null } }], others: [], count: 1, yes: 1, counts: {}, total: 3, machine: [], unseen: [] } }))
-    await page.goto(`${house.base}/#/inbox/asks`)
+    await page.goto(`${house.base}/#/needs/yes`)
     await page.reload()
     // all of it stands there before a yes
-    const box = page.getByRole('region', { name: 'What is chosen' })
+    const box = page.getByRole('list', { name: 'What waits' }).getByRole('article')
     await expect(box.getByText('Ann <ann@example.net>')).toBeVisible()
     await expect(box.getByText('is Friday at ten good?')).toBeVisible()
     await expect(box.getByText('/tools/send_mail')).toHaveCount(0)

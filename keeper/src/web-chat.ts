@@ -268,6 +268,13 @@ export function chatRoutes(c: ChatContext) {
     unansweredAfar: (): Record<string, number> => (made || c.afar?.of.people.ids().length ? Object.fromEntries(c.afar?.of.people.ids().map((id) => [String(id_(id)), chat().unansweredFrom(id)]) ?? []) : {}),
     /** When the owner last wrote to one alone; 0 for never, or without a chat. */
     lastSaidTo: (id: number): number => (made || existsSync(c.chatDb) ? chat().lastSaidTo(id) : 0),
+    /** What the person answered to a question of one stands in their conversation, for the person alone. */
+    keepAnswer(global: string, text: string, did: Record<string, unknown>): void {
+      const id = c.people.ids().find((x) => String(id_(x)) === global)
+      if (id === undefined || !c.people.life(id)) return
+      const ch = chat()
+      ch.keepCommand(ch.roomWith(id), text, did)
+    },
     /** Puts aside what one on a paired host wrote. False: nobody of this id is there. */
     putAsideAfar(global: string, message: number): boolean {
       const id = local(global)

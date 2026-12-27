@@ -2,7 +2,7 @@
 import { get, patch, post, del } from '../lib/api.js'
 import { chat, loadChat, openRooms, roomName, words } from '../lib/chat.js'
 import { creature } from '../lib/creature.js'
-import { byId, living as alive, nameOf } from '../lib/house.js'
+import { byId, house, living as alive, nameOf, needsOf, waitsIn } from '../lib/house.js'
 import { when } from '../lib/time.js'
 import { ask, dialog, did, icon, say } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
@@ -13,8 +13,15 @@ const STARS = raw(Array.from({ length: 110 }, (_, i) => `<circle cx="${(i * 211 
 export const night = () => html`<div class="tksky" aria-hidden="true"><svg width="100%" height="100%" viewBox="0 0 1440 836" preserveAspectRatio="xMidYMin slice"><g class="st">${STARS}</g></svg><svg width="100%" height="100%" viewBox="0 0 1440 430" preserveAspectRatio="none"><path class="h1" d="M0 300Q240 236 520 288T1010 270T1440 286V430H0z"/><path class="h2" d="M0 342Q360 316 720 340T1440 330V430H0z"/></svg></div>`
 
 /** With you, or without you. A house of one has nobody who talks without you. */
-export const which = (on) => html`<nav aria-label="Which talk" class="twt" data-z="23"><a href=${href('talk')} aria-current=${on === 'talk' ? 'page' : null}><b>With you</b><span>your rooms</span></a><a href=${href('boards')} aria-current=${on === 'boards' ? 'page' : null}><b>Without you</b><span>you only listen</span></a></nav>`
+export const which = (on) => html`<nav aria-label="Which talk" class="twt" data-z="23"><a href=${href('talk')} aria-current=${on === 'talk' ? 'page' : on === 'needs' ? 'true' : null}><b>With you</b><span>your rooms</span></a><a href=${href('boards')} aria-current=${on === 'boards' ? 'page' : null}><b>Without you</b><span>you only listen</span></a></nav>`
 
+export const rooms = () => openRooms().filter((r) => r.kind === 'room' || byId(r.creature)?.alive)
+/** All that needs you, then your rooms. `on`: the room that is open, or 'needs'. */
+export function pills(cx, on) {
+  const n = waitsIn(house.needs), l = rooms().sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'room' ? -1 : 1))
+  const room = (r) => { const at = r.id === on, fresh = at ? 0 : r.unread, asks = r.kind === 'one' && needsOf(r.creature).length > 0; return html`<a class="pon" key=${r.id} data-id=${r.id} data-cx="room" href=${href('talk', { sub: r.id })} aria-current=${at ? 'page' : null}>${faces(r, 24)}${roomName(r)}${asks ? html`<span class="pnw"><span class="vh">, needs you</span></span>` : fresh ? html`<span class="pnn">${fresh > 99 ? '99+' : fresh}<span class="vh"> new</span></span>` : ''}</a>` }
+  return html`<div class="tps8" role="group" aria-label="Your rooms"><a class="pon" key="needs" href=${href('needs')} aria-current=${on === 'needs' ? 'page' : null}><b>Needs you</b>${n ? html`<span class="pnn w">${n}</span>` : ''}</a>${l.map(room)}<button type="button" class="pon" aria-label="Open a room" data-tip="Open a room" onclick=${async () => { const id = await roomDialog(); if (id) cx.go('talk', { sub: id }) }}>${icon('plus')}</button></div>`
+}
 /** "Alba, Moss and Pip" */
 export const all = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 export const you = (w, h = Math.round(w * 0.92)) => html`<span class="tyou" aria-hidden="true" style=${`width:${w}px;height:${h}px`}>${w > 36 ? 'You' : ''}</span>`

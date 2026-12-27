@@ -555,9 +555,15 @@ urgent first, with the sentence to show, and `counts` for each reason:
 | `wrote` | a message you have neither answered nor put aside; to read it is not enough | you write to it, or put it aside |
 
 **Two numbers for every page.** `count` says how many need you: the rows, and what is in `others`. Pages about agents show
-this one. The menu and the Inbox say how many *things* wait, as one agent can have several: `waitsIn` in
+this one. The menu and "Needs you" say how many *things* wait, as one agent can have several: `waitsIn` in
 `public/lib/house.js` counts them. `yes` says how many things wait for a yes or no. A finished job is in neither: it is new
 under Work, and "Ready" there, until you press "Good, thanks".
+
+**Where you answer.** What an agent waits for stands in its own conversation in Talk, under the last words, with its buttons
+(`public/lib/need-card.js`). Once you answered, one line is left of it there, with what you said and when: a message of the
+kind `did` with `answered`, written by `keepAnswer` in `src/web-chat.ts`. Only you see it, the agent hears your answer the
+way it did before. "Needs you", the first of the rooms (`#/needs`), has all of them in one list, also those that belong to
+no agent. It took the place of the page Inbox, whose addresses still lead there.
 
 **What waits for an answer** is in `waits` of the reason `asks`, the newest first. Each has an `id`, a sentence (`text`), and
 `answer`: how it is answered, at `POST /api/needs/<id>`.
@@ -800,7 +806,7 @@ An endless surface for you and your agents (`#/whiteboards`): notes, text, shape
 - **What each may do there.** Four levels, each with all of the one before: Look, Comment, Edit (put, change and take away things), Manage (bring others, say what they may do, take them off). Whoever made a whiteboard manages it; the others edit until something else is said. The faces at the top open "Who is on this whiteboard": bring someone, press a level to change it, or take someone off. A press counts at once.
 - **Agents bring others.** An agent that manages a whiteboard uses `bring` (`who`, and `as`: `look`, `comment`, `edit` or `manage`; comment when it says nothing), `level` to change what one may do, `off` to take one off, and `leave` to go itself. It can only bring an agent it knows from a room of Talk or from another whiteboard, and it cannot take off or lower the one who made the whiteboard; only you can. Each of these stands under "What changed" with who did it, and an agent that another agent brought has "Take off" right there; a level that an agent changed has "Back to" what it was.
 - **A room of Talk is one row.** A room can be on a whiteboard as a whole, with one level for everyone in it. Who comes into the room later is on the whiteboard too, with the room's level. Say something for one of them alone (in Access, or by an agent's `level`) and it stands in a row of its own from then on; take one off alone and it does not come back with the room. "Take the room off this whiteboard" takes off all who came with it. One room at a time can be on a whiteboard this way. Who leaves the room stays on the whiteboard until taken off.
-- **"Only to look."** When Access says ask first and an agent asks to bring someone, the Inbox has a third answer beside Yes and No: "Only to look" puts that one on the whiteboard yourself, to look, and says no to this one question. The agent may ask for something else on that whiteboard the same day; after a plain No it may not.
+- **"Only to look."** When Access says ask first and an agent asks to bring someone, the question has a third answer beside Yes and No: "Only to look" puts that one on the whiteboard yourself, to look, and says no to this one question. The agent may ask for something else on that whiteboard the same day; after a plain No it may not.
 - **Kept in one place.** The levels are not kept on the whiteboard. They are rules in Access, and the panel on the whiteboard reads and writes those. So the Whiteboards square of an agent on the Access page lists the same: "It is on" and "All", with the level for each whiteboard, where you can also put it on one or take it off. What that square says for all whiteboards is the most an agent may do anywhere: with ask first it asks you before it changes one or brings someone, with never the panel says "May nothing for now", whatever its level.
 - **Agents work on it with one tool,** `whiteboard`: `list`, `look` (what lies where, told in words), `put`, `change`, `remove`, `comment`, `ready` and `new`. What one puts there shows on your page within a few seconds, with its name beside its pointer while it works.
 - **Comments** are on a thing or at a place, in threads. Yours wakes whom it names with `@`, and in a thread whoever wrote there. What an agent writes wakes nobody: the others read it when they are next awake. An agent can mark a comment as a question to you; it then waits for you.

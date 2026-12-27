@@ -9,7 +9,7 @@ export const house = {
   /** the creature whose pages are open; its /now in `now` */
   chosen: null, now: null,
   /** GET /api/needs: what waits for the person */ needs: null,
-  /** GET /api/jobs, in short: how many results were not looked at. What waits for an answer is in the Inbox */ freshJobs: 0,
+  /** GET /api/jobs, in short: how many results were not looked at. What waits for an answer is in Talk */ freshJobs: 0,
   /** training or an experiment that waits for a decision */ labWaits: 0,
   /** GET /api/setup */ setup: null,
   /** the address of an agent on evoflock.com that was opened before the welcome was finished */ meant: null,
@@ -59,8 +59,10 @@ export function stateOf(c, now = String(c?.id) === String(house.chosen) ? house.
   return { is: 'asleep', word: (now ? now.wake?.kind === 'sleep' : c.longSleep) ? 'in its long sleep' : 'rests' }
 }
 
-/** How many things wait in the Inbox. `needs.count` says of how many agents. */
+/** How many things wait for you. `needs.count` says of how many agents. */
 export const waitsIn = (needs) => (needs?.creatures ?? []).reduce((n, r) => n + r.reasons.reduce((m, x) => m + (x.kind === 'asks' ? x.waits?.length ?? 0 : 1), 0), needs?.others?.length ?? 0)
+/** The rows of the list that are about one agent; its cards stand in its conversation. */
+export const needsOf = (id) => (house.needs?.creatures ?? []).filter((r) => String(r.id) === String(id))
 const quiet = (p) => p.catch((err) => { if (err.status === 401) throw err; return null })
 
 // ---- what is being answered: it leaves the list with the press, not when the server has made a new one

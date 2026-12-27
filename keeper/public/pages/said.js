@@ -48,7 +48,7 @@ function acts(leads) {
 async function fine(cx, l) {
   const c = of(cx.id), r = await did(() => c.post('/saidvsdid/fine', { kind: l.kind, subject: l.subject }))
   if (!r) return
-  // the Inbox has it no more
+  // the list of what needs you has it no more
   void refresh()
   await cx.reload()
   void did(async () => r, 'You won’t be told of it again.', { undo: async () => { await c.del(`/saidvsdid/fine/${r.id}`); await cx.reload() } })

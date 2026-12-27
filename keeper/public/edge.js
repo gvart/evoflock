@@ -8,7 +8,9 @@ import { copyText } from './lib/copy.js'
 import { media } from './lib/media.js'
 import { bare, rich } from './lib/rich.js'
 import { dropVoice, voiceRow } from './lib/voice.js'
-import { byId, hearsAt, house, living, nameOf, onHouse, wakesFor } from './lib/house.js'
+import { byId, hearsAt, house, living, nameOf, needsOf, onHouse, wakesFor } from './lib/house.js'
+import { needCard } from './lib/need-card.js'
+import { itemsOf } from './pages/home-needs.js'
 import { colourOf, creature } from './lib/creature.js'
 import { face, faces as FACES, faceSays } from './lib/faces.js'
 import { clock, when } from './lib/time.js'
@@ -105,10 +107,12 @@ function panel() {
   if (!r) return ''
   const l = chat.words.get(r.id), d = draftOf(r.id), again = () => { paint(); typing() }, tag = (text, drop) => html`<span class="ldx"><span>${text}</span><button type="button" aria-label=${`${text}, take it away`} onclick=${() => { drop(); again() }}>${icon('close', 14, 2.2)}</button></span>`, c = r.kind === 'one' ? byId(r.creature) : null
   return html`<div class="ldt" key=${`t${r.id}`}><div><b>${roomName(r)}</b><span>${how(r)}</span></div>${c && canWake(c) ? html`<button type="button" class="wk" onclick=${() => wakeNow(c)}>Wake it now</button>` : ''}<a href=${href('talk', { sub: r.id })} aria-label="Open it large" data-tip="Open it large" onclick=${() => shut(false)}>${icon(BIG)}</a>${closer()}</div>
-<div class="ldl" key=${`l${r.id}`} tabindex="0" role="log" aria-live="polite" aria-label="What was said" onscroll=${(e, el) => rolled(r.id, el)}>${!l ? html`<div class="sk" style="height:60px"></div>` : l.length ? shownOf(l).map(message) : html`<p class="sm">Nobody has said anything yet.</p>`}</div>
+<div class="ldl" key=${`l${r.id}`} tabindex="0" role="log" aria-live="polite" aria-label="What was said" onscroll=${(e, el) => rolled(r.id, el)}>${!l ? html`<div class="sk" style="height:60px"></div>` : l.length ? shownOf(l).map(message) : html`<p class="sm">Nobody has said anything yet.</p>`}${c ? needsOf(c.id).flatMap(itemsOf).filter((it) => it.kind !== 'wrote').map((it) => html`<div class="ldm ldnc" key=${it.key} style="--k:var(--warn)">${needCard(CARDS, it)}</div>`) : ''}</div>
 <div class="ldc" key=${`c${r.id}`}>${chatState(r)}${commandList(r.id, again)}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.answers ? tag('An answer', () => { d.answers = null }) : ''}${d.only !== null ? tag(`Only to ${nameOf(byId(d.only)) || 'one of them'}`, () => { d.only = null }) : ''}${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}
 <form ondragover=${(e) => { if ([...(e.dataTransfer?.types ?? [])].includes('Files')) e.preventDefault() }} ondrop=${(e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); void bringFiles(r.id, e.dataTransfer.files) } }} onsubmit=${(e) => { e.preventDefault(); void go(r.id) }}>${tray(r.id, paint)}${S.voice ? voiceRow(S, () => typing()) : html`${field({ S, id: 'ldq', room: r.id, label: 'Your words', holds: `Say something to ${c ? nameOf(c) : 'all of them'}`, draw: paint, send: () => void go(r.id) })}${tools({ S, room: r.id, draw: paint })}`}</form></div>`
 }
+/** What a card needs of the place it stands in. */
+const CARDS = { draw: () => paint(), href, talkTo: ({ creature: id }) => { const r = roomWith(id); if (r) openHead(id_(r)) } }
 const closer = () => html`<button type="button" aria-label="Close" onclick=${() => shut()}>${icon(DOWN)}</button>`
 async function go(room) { stay.end = true; S.seen = false; await sendDraft(room); if (S.open && S.at === String(room)) typing() }
 

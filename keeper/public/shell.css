@@ -165,7 +165,7 @@ html, body { height: 100%; overflow: hidden }
 .nwb { display: flex; justify-content: center; gap: var(--sp-6); margin: var(--sp-4) 0 } .nwb figure { display: grid; justify-items: center; gap: var(--sp-2); margin: 0 } .nwb figcaption { font-weight: 600 }
 
 /* the five tabs, what waits for you in the menu, and the pages of one agent under its name */
-.tabs { grid-template-columns: repeat(5, minmax(0, 1fr)) } .tabs .dt.w { background: var(--warn) }
+.tabs { grid-template-columns: repeat(4, minmax(0, 1fr)) } .tabs .dt.w { background: var(--warn) }
 .wtn { min-width: 22px; padding: 0 var(--sp-1); border-radius: var(--r-2); background: var(--warn); color: var(--bg); font-size: 14px; font-weight: 700; line-height: 22px; text-align: center }
 .own { position: relative; z-index: 2; flex: none; display: flex; align-items: center; gap: var(--sp-5); min-height: 52px; padding: var(--sp-1) var(--sp-4); border-bottom: 1px solid var(--line); background: var(--bg) }
 .ownw { display: flex; align-items: center; gap: var(--sp-3); min-width: 0 } .ownw .tx { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap } .ownn { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 260px; font-size: 17px; font-weight: 650 }

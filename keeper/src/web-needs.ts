@@ -47,6 +47,19 @@ export const ofWhiteboard = (w: Waits): Wait => ({
   ...(w.thread === null ? { what: 'ready', text: `“${w.text}” is ready for you.`, answer: 'yes' as const, needsWhy: true as const, why: w.note } : { what: 'question', text: w.text, answer: 'words' as const }),
 })
 
+/** What the person did with it, in a few words, as it stands in their conversation. Null when it was only put off or aside. */
+export function saidTo(w: Pick<Wait, 'from' | 'what'>, b: Record<string, unknown>): string | null {
+  const why = typeof b.why === 'string' && b.why.trim() && b.part !== true ? `: “${b.why.trim()}”` : ''
+  if (typeof b.text === 'string' && b.text.trim()) return b.done === true ? `You did it: “${b.text.trim()}”` : `You answered “${b.text.trim()}”`
+  if (b.done === true) return 'You did it'
+  if (typeof b.yes !== 'boolean') return null
+  // the other two answers there are to "may I bring somebody"
+  if (b.part === true) return 'You brought that one yourself, only to look'
+  const [yes, no] = w.from === 'training' ? ['You kept it', 'You threw it away'] : w.from === 'body' ? ['You said yes', 'You said no'] : w.from === 'whiteboard' ? ['You said that it looks good', 'You asked for changes']
+    : w.what === 'plan' ? ['You started it', 'You asked for changes'] : w.what === 'result' ? ['You took it', 'You sent it back'] : ['You said yes', 'You said no']
+  return `${b.yes ? yes : no}${b.yes && b.for === 'always' ? ', from now on' : ''}${why}`
+}
+
 // ---- answering
 const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|[cg][0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/
 export type Answering = {
@@ -56,7 +69,7 @@ export type Answering = {
   /** null: nobody of this number is here */ body(creature: number, at: number, yes: boolean): Promise<Result> | null
   /** puts aside what one wrote, up to a message. False: nobody of this id is here */ aside(creature: string, message: number): boolean
   jobs?: JobRoutes; work?: TeamProjects; whiteboards?: WhiteboardRoutes
-  /** puts off until then, or takes that back */ later(need: string, until: number | null): void; /** now, in ms */ now(): number
+  /** puts off until then, or takes that back */ later(need: string, until: number | null): void; /** for the moment an answer to it was taken: keeps what was said, `b` as it was sent. Asked before, as the question is gone then */ keeps(need: string): (b: Record<string, unknown>) => void; /** now, in ms */ now(): number
   /** what the host of one answers; null where no such host is paired */ host(id: string, need: string, b: Record<string, unknown>): Promise<Said> | null
 }
 const LATER_MS = 7 * 86_400_000
@@ -131,6 +144,7 @@ export async function answerNeed(a: Answering, req: IncomingMessage, res: Server
   let b: unknown
   try { b = await c.readBody(req) } catch (err) { return c.json(res, 400, { ok: false, error: (err as Error).message }) }
   let r: Said
+  const keep = a.keeps(need)
   try {
     if (typeof b !== 'object' || b === null || Array.isArray(b)) throw new No('say your answer')
     r = await answer(a, need, b as Record<string, unknown>)
@@ -138,6 +152,7 @@ export async function answerNeed(a: Answering, req: IncomingMessage, res: Server
     if (!(err instanceof No)) { console.error('web: needs', err); return c.json(res, 500, { ok: false, error: 'the answer failed; the log has the details' }) }
     r = { status: err.status, body: { ok: false, error: err.message, ...err.more } }
   }
+  if (r.status === 200) try { keep(b as Record<string, unknown>) } catch (err) { console.error('web: keeping an answer', err) }
   // it is answered, whether or not the list can be made; a no longer waiting one is off the page too
   let needs: Needs | null = null
   if (r.status === 200 || r.status === 409) try { needs = await a.list() } catch (err) { console.error('web: needs', err) }
