@@ -44,3 +44,5 @@
 .vs-tb { position: relative; grid-column: 1 / 3; height: 6px; margin: 4px 7px; border-radius: 3px; background: var(--raised) } .vs-tb > i { position: absolute; height: 6px; background: var(--acc-past) }
 .vs-tb > u, .vs-tb > b, .vs-key u, .vs-key b { width: 14px; height: 14px; border-radius: 50% } .vs-tb > u, .vs-tb > b { position: absolute; top: -4px; margin-left: -7px } .vs-tb > u, .vs-key u { border: 3px solid var(--warn); background: var(--bg) } .vs-tb > b, .vs-key b { background: var(--acc) }
 .vs-key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px } .vs-key > span { display: flex; align-items: center; gap: 8px } .vs-key u, .vs-key b { flex: none }
+.vs-up { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 6px }
+:root:not(.m) .vs-do > .vs-two { display: grid; grid-template-columns: 1fr 1fr; justify-items: start; gap: 0 12px; padding: 0 6px }

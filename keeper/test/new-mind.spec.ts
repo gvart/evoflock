@@ -32,7 +32,7 @@ const part = (page: Page) => page.getByRole('region', { name: 'The chosen part' 
 /** Goes to an address, and waits until the page before it has slid away. */
 async function to(page: Page, hash: string): Promise<void> {
   await page.evaluate((h) => { location.hash = h }, hash)
-  await page.waitForFunction((h) => document.querySelector('#page nav[aria-label="View"] [aria-current]')?.getAttribute('href') === h && document.querySelectorAll('#page > .body').length === 1 && document.querySelector('#page .stg'), hash.split('/').slice(0, 4).join('/'))
+  await page.waitForFunction((h) => document.querySelector('#page [data-at]')?.getAttribute('data-at') === h.split('/')[3] && document.querySelectorAll('#page > .body').length === 1 && document.querySelector('#page .stg'), hash.split('/').slice(0, 4).join('/'))
 }
 const PAGES = ['#/c/2/mind', '#/c/2/beliefs', '#/c/2/memories', '#/c/2/memories/you']
 
@@ -127,7 +127,7 @@ test('a mind with more than one part of the answer is read whole', async ({ page
 test('an empty mind says so on every page', async ({ page }) => {
   const wrong = await enter(page, '#/c/3/mind')
   await expect(page.getByRole('heading', { name: 'Not sorted yet' })).toBeVisible()
-  await page.getByRole('link', { name: 'Beliefs', exact: true }).click()
+  await page.getByRole('link', { name: /believes$/ }).click()
   await expect(page.getByRole('heading', { name: 'No beliefs yet' })).toBeVisible()
   await page.evaluate(() => { location.hash = '#/c/2/memories/one/99999' })
   await expect(page.getByRole('heading', { name: 'This memory isn’t here' })).toBeVisible()

@@ -9,10 +9,10 @@ const page = (name, title, menu, at, more = {}) => ({ name, title, menu, at, css
 const SETTINGS = { frame: 'settings' }, ITS_SETTINGS = { frame: 'own' }, STORY = { frame: 'story' }, VERSIONS = { frame: 'versions' }, LAB = { frame: 'lab' }
 /** `menu`: the entry that is marked while it is open. `at`: how far along it is; a page further on comes in from the right. */
 const own = [
-  page('home', '', 'home', 0), page('life', 'Its life', 'home', 10), page('day', 'Its day', 'home', 20), page('model', 'Its model', 'own', 344, ITS_SETTINGS), page('limits', 'Its settings', 'own', 345, ITS_SETTINGS), page('controls', 'What it may do', 'own', 346, ITS_SETTINGS), page('steady', 'How steady it is', 'own', 347, ITS_SETTINGS),
+  page('home', '', 'home', 0), page('life', 'Its life', 'home', 10), page('day', 'Its day', 'home', 20), page('own', 'Its settings', 'own', 343, ITS_SETTINGS), page('model', 'Its model', 'own', 344, ITS_SETTINGS), page('limits', 'Its settings', 'own', 345, ITS_SETTINGS), page('controls', 'What it may do', 'own', 346, ITS_SETTINGS), page('steady', 'How steady it is', 'own', 347, ITS_SETTINGS),
   page('story', 'Story', 'story', 100, STORY), page('wake', 'One wake', 'story', 110, STORY), page('files', 'Its files', 'story', 120), page('canvas', 'Its canvas', 'story', 130), page('said', 'Said vs did', 'story', 140, STORY),
   page('mind', 'Mind', 'mind', 200), page('beliefs', 'What it believes', 'mind', 210), page('memories', 'Memories', 'mind', 220),
-  page('versions', 'Versions', 'versions', 300, VERSIONS), page('compare', 'Two versions', 'versions', 310, VERSIONS), page('genome', 'Its genome', 'versions', 320, VERSIONS), page('body', 'Its body', 'versions', 330, VERSIONS), page('checkup', 'Check-up', 'versions', 340, VERSIONS), page('practice', 'Practice', 'practice', 342),
+  page('versions', 'Versions', 'versions', 300, VERSIONS), page('compare', 'Two versions', 'versions', 310, VERSIONS), page('genome', 'Its genome', 'versions', 320, VERSIONS), page('body', 'Its body', 'versions', 330, VERSIONS), page('checkup', 'Check-up', 'versions', 340, VERSIONS), page('practice', 'Practice', 'versions', 342),
 ].map((p) => ({ ...p, creature: true }))
 const house_ = [
   page('agents', 'Agents', 'agents', -100), page('inbox', 'Inbox', 'inbox', 390),
@@ -45,7 +45,7 @@ const BECAME = { everyone: 'agents', morning: 'inbox' }
 const INTO = new Map([['team', []], ['team/day', ['days']], ['evolution', ['bodies']], ['agents/list', []]])
 // the three lists of before, and the form for a new job, are on the page Work; one job, one project and one that starts by itself keep their own
 const toWork = (part) => (['jobs', 'projects'].includes(part[0]) && !/^\d+$/.test(part[1] ?? '')) || (part[0] === 'starts' && part.length === 1)
-const WAS = { now: 'home', project: 'files', saiddid: 'said', settings: 'limits', all: 'agents', society: 'agents', nursery: 'birth', review: 'lives', setup: 'start', size: 'features' }
+const WAS = { now: 'home', project: 'files', saiddid: 'said', settings: 'own', all: 'agents', society: 'agents', nursery: 'birth', review: 'lives', setup: 'start', size: 'features' }
 /** Where an address of before leads: {page, id, sub}, `page` null for the chat with that creature. Null when it is none of those. */
 export function moved(hash) {
   const part = hash.replace(/^#\/?/, '').split(/[/?]/).filter(Boolean), own = part[0] === 'c', name = own ? part[2] : part[0]
