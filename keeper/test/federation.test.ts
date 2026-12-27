@@ -51,3 +51,26 @@ test('a request is passed to its host as the observatory, never with the browser
     await assert.rejects(f.request('h1', 'GET', '/api/creatures', {}), /cannot be reached/)
   } finally { await a.close() }
 })
+
+test('what was answered on a host is off its list at once, and an older answer of that host does not bring it back', async () => {
+  const hosts = { list: () => [{ id: 'h1' }], byId: (id: string) => (id === 'h1' ? { id } : undefined) } as unknown as Hosts
+  const fed = new Federation(hosts, () => 5)
+  const row = (id: number) => ({ id, name: 'Moss', host: null, level: 'warn', at: 1, spent: { today: 0, usual: null, of: null }, reasons: [{ kind: 'asks', what: 'yes', level: 'warn', at: 1, text: 'May it?', waits: [{ id: `b${id}-5`, what: 'grew' }] }] })
+  const list = (...ids: number[]) => ({ creatures: ids.map(row), others: [], count: ids.length, yes: ids.length, counts: {}, total: 2, spentToday: 0, machine: [], unseen: [], later: [], at: 1 })
+  const waiting: ((v: object) => void)[] = []
+  fed.request = async () => ({ status: 200, headers: {}, stream: null as never, body: () => new Promise((ok) => { waiting.push((v) => ok(Buffer.from(JSON.stringify(v)))) }) })
+  const turn = () => new Promise((r) => setImmediate(r)), ids = () => fed.needs('h1')!.creatures.map((c) => c.id)
+  const first = fed.look('h1'); await turn(); waiting.shift()!(list(1, 2)); await first
+  assert.deepEqual(ids(), [1, 2])
+  const before = fed.look('h1'); await turn()
+  fed.settled('h1', 'b1-5')
+  assert.deepEqual([ids(), fed.needs('h1')!.count, fed.needs('h1')!.yes], [[2], 1, 1])
+  // asked for before the answer, told after it
+  waiting.shift()!(list(1, 2)); await before
+  assert.deepEqual(ids(), [2])
+  // the newer of two questions counts, whichever is answered first
+  const older = fed.look('h1'), newer = fed.look('h1'); await turn()
+  waiting[1]!(list()); await newer
+  waiting[0]!(list(1, 2)); await older
+  assert.deepEqual(ids(), [])
+})

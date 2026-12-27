@@ -1,6 +1,6 @@
 // What the computer saw it do, next to what it said. Only what nothing explains stands out; the rest is counted.
 import { of } from '../lib/api.js'
-import { nameOf } from '../lib/house.js'
+import { nameOf, refresh } from '../lib/house.js'
 import { band } from '../lib/parts.js'
 import { date, DAY, dayKey, long, midnight, MIN, when } from '../lib/time.js'
 import { did, icon, isPhone } from '../lib/ui.js'
@@ -48,6 +48,8 @@ function acts(leads) {
 async function fine(cx, l) {
   const c = of(cx.id), r = await did(() => c.post('/saidvsdid/fine', { kind: l.kind, subject: l.subject }))
   if (!r) return
+  // the Inbox has it no more
+  void refresh()
   await cx.reload()
   void did(async () => r, 'You won’t be told of it again.', { undo: async () => { await c.del(`/saidvsdid/fine/${r.id}`); await cx.reload() } })
 }

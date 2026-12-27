@@ -17,9 +17,10 @@ async function press(page: Page, id: number): Promise<void> {
 }
 
 test('the crowd says who needs you, and a press opens a card with its question', async ({ page }) => {
-  await change(page, '/needs', needs)
+  let now = needs()
+  await change(page, '/needs', () => now)
   const sent: unknown[] = []
-  await page.route('**/api/needs/p7', async (r) => { sent.push(r.request().postDataJSON()); const n = needs(); n.creatures = n.creatures.slice(1); n.count = 2; await r.fulfill({ json: { ok: true, needs: n } }) })
+  await page.route('**/api/needs/p7', async (r) => { sent.push(r.request().postDataJSON()); const n = needs(); n.creatures = n.creatures.slice(1); n.count = 2; now = n; await r.fulfill({ json: { ok: true, needs: n } }) })
   const wrong = await enter(page, house.base, '#/agents/crowd', { size: 'lab' })
   await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible()
   await expect(page.getByText('12 agents, 3 awake')).toBeVisible()

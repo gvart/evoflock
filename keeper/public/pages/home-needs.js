@@ -6,10 +6,11 @@
 //   answerButtons(cx, item, o)        its buttons; o.done(words) is told what was said, once it went through
 //   waitItem(wait, { id, name })      the same for a single wait, wherever it comes from
 //
-// After an answer house.needs is the list that the server gave back, so every number falls at once.
-import { Failed, get, patch, post } from '../lib/api.js'
+// With the press it leaves house.needs, so every number falls at once, and it comes back with a message when the server
+// refuses. What can't be undone (waitsForIt) stays with "Working on it" until the server has done it.
+import { Failed, get, of, patch, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
-import { byId, house, nameOf, refresh } from '../lib/house.js'
+import { byId, clock, keyOfReason, keyOfWait, leave, nameOf, refresh, takeNeeds } from '../lib/house.js'
 import { fileUrl } from '../lib/chat.js'
 import { usd } from '../lib/jar.js'
 import { long } from '../lib/time.js'
@@ -22,11 +23,11 @@ const word = Object.fromEntries(KINDS.map(([k, , short, tone]) => [k, { short, t
 
 const item = (kind, who, more) => ({ kind, short: word[kind].short, tone: word[kind].tone, id: who.id ?? null, name: who.name ?? (who.id != null ? nameOf(byId(who.id) ?? { id: who.id }) : 'Someone who is gone'), wait: null, reason: null, why: null, ...more })
 /** Whose it is; a project whose team is gone, or a step of yours in it, goes by the name of the project. */
-export const waitItem = (w, who) => item('asks', who.id == null && (w.project || w.whiteboard) ? { ...who, name: w.project?.name ?? w.whiteboard.title } : who, { key: `w${w.id}`, wait: w, text: w.text, why: w.why ?? null, at: w.at })
+export const waitItem = (w, who) => item('asks', who.id == null && (w.project || w.whiteboard) ? { ...who, name: w.project?.name ?? w.whiteboard.title } : who, { key: keyOfWait(w), wait: w, text: w.text, why: w.why ?? null, at: w.at })
 /** A row of `creatures` has reasons; one of `others` is itself something that waits, of somebody who has no row. */
 export function itemsOf(row) {
   if (!row.reasons) return [waitItem(row, row.creature ?? {})]
-  return row.reasons.flatMap((r) => (r.kind === 'asks' ? (r.waits ?? []).map((w) => waitItem(w, row)) : [item(r.kind, row, { key: `${r.kind}-${r.what}-${row.id}`, reason: r, text: r.kind === 'wrote' ? `“${r.text}”` : r.text, at: r.at })]))
+  return row.reasons.flatMap((r) => (r.kind === 'asks' ? (r.waits ?? []).map((w) => waitItem(w, row)) : [item(r.kind, row, { key: keyOfReason(r, row.id), reason: r, text: r.kind === 'wrote' ? `“${r.text}”` : r.text, at: r.at })]))
 }
 /** Each creature, or what waits without one, as {key, id, name, spent, items, seenAt}. */
 export const rowsOf = (needs) => [...(needs?.creatures ?? []).map((r) => ({ key: `c${r.id}`, id: r.id, name: r.name ?? nameOf(byId(r.id) ?? { id: r.id }), spent: r.spent, items: itemsOf(r), seenAt: r.seenAt ?? null })), ...(needs?.others ?? []).map((w) => { const [i] = itemsOf(w); return { key: `o${w.id}`, id: i.id, name: i.name, spent: null, items: [i], seenAt: null } })]
@@ -44,23 +45,47 @@ export const needsHead = (needs) => (!needs ? 'Everyone' : needs.count === 1 ? '
 
 // ---- answering
 const busy = new Set()
-const taken = (needs) => { if (needs) house.needs = needs; void refresh() }
+/** A yes to a call or a role is done at once in the world, and what was practised or grown is kept or lost for good: these
+ *  don't leave the list before that is so. */
+const waitsForIt = (it, body) => ['training', 'body'].includes(it.wait?.from) || (body.yes === true && ['call', 'role'].includes(it.wait?.from))
+/** Does something about one thing of the list. o.stay: it stays until that is done. o.left(): told when it left with the
+ *  press; o.back(): it is there again, as it was refused. Resolves with what run() gave, or null. */
+export async function settle(cx, it, run, o = {}) {
+  if (busy.has(it.key)) return null
+  busy.add(it.key)
+  let gone = null
+  if (!o.stay) { gone = leave(it.key); o.left?.() }
+  cx.draw()
+  let r = null
+  try {
+    const sent = clock()
+    r = await run() ?? null
+    if (r?.needs) takeNeeds(r.needs, sent)
+  } catch (err) {
+    // answered elsewhere, or it changed since: the list as it is now comes with it
+    if (err instanceof Failed && err.body?.needs) takeNeeds(err.body.needs, clock())
+    if (err.status !== 401) say(gone ? `${it.name}: ${err.message}` : err.message, { bad: true })
+  }
+  busy.delete(it.key)
+  if (r) (gone ?? leave(it.key)).done()
+  else if (gone) { gone.back(); o.back?.() }
+  void refresh()
+  cx.draw()
+  return r
+}
 /** Whether an answer to it is on its way. */
 export const answering = (it) => busy.has(it.key)
 /** Sends an answer. Resolves true when it was taken. */
-export async function answer(cx, it, body, words, o) {
-  if (busy.has(it.key)) return false
-  busy.add(it.key); cx.draw()
-  try {
-    const r = await post(`/needs/${it.wait?.id ?? it.reason.id}`, body)
-    taken(r.needs); if (o.done) o.done(words, it); else say(words)
-    return true
-  } catch (err) {
-    // answered elsewhere, or it changed since: the list as it is now comes with it
-    if (err instanceof Failed && err.body?.needs) taken(err.body.needs)
-    if (err.status !== 401) say(err.message, { bad: true })
-    return false
-  } finally { busy.delete(it.key); cx.draw() }
+export async function answer(cx, it, body, words, o = {}) {
+  const r = await settle(cx, it, async () => { await o.first?.(); return post(`/needs/${it.wait?.id ?? it.reason.id}`, body) }, { ...o, stay: waitsForIt(it, body) })
+  if (r) { if (o.done) o.done(words, it); else say(words) }
+  return !!r
+}
+/** Calls the one act that looks odd fine, as on its page of what it did. */
+export async function itWasFine(cx, it, o = {}) {
+  const c = of(it.id), { kind, subject } = it.reason.act
+  const r = await settle(cx, it, () => c.post('/saidvsdid/fine', { kind, subject }), o)
+  if (r) say(`You won’t be told of it again.`, { undo: async () => { await c.del(`/saidvsdid/fine/${r.id}`); void refresh() } })
 }
 /** Does the same with some of them. Says who could not, and gives Undo where there is one. */
 export async function many(steps, words) {
@@ -139,19 +164,14 @@ const b = (it, text, fn, cls = '', off = false) => html`<button type="button" cl
 const a = (it, text, to) => html`<a class="btn" href=${to} aria-label=${`${text}, ${it.name}`}>${text}</a>`
 /** Does something with the one it is about, such as a pause. */
 export async function act(cx, it, body, text, o = {}) {
-  if (busy.has(it.key)) return
-  busy.add(it.key); cx.draw()
-  const d = await many([{ creature: it.id, ...body }], text)
-  busy.delete(it.key)
-  if (d?.good.length) o.done?.(`${text}: ${it.name}.`, it)
-  cx.draw()
+  const d = await settle(cx, it, async () => { const x = await many([{ creature: it.id, ...body }], text); return x?.good.length ? x : null }, o)
+  if (d) o.done?.(`${text}: ${it.name}.`, it)
 }
 /** The buttons of one thing. o.done(words, item): told instead of the short message at the bottom. o.pri: the first one stands out. */
 /** It asked to bring somebody onto a whiteboard: you bring that one yourself, only to look, and say no to this one question. */
 export async function bringToLook(cx, it, o) {
   const g = it.wait.bring
-  try { await patch(`/whiteboards/${g.board}`, { add: [g.who], level: 0 }) } catch (err) { say(err.message || 'That did not work.', { bad: true }); return false }
-  return answer(cx, it, { yes: false, part: true, why: `Your person put ${g.name ?? 'it'} on the whiteboard themselves, only to look.` }, `${g.name ?? 'It'} is on the whiteboard now, only to look.`, o)
+  return answer(cx, it, { yes: false, part: true, why: `Your person put ${g.name ?? 'it'} on the whiteboard themselves, only to look.` }, `${g.name ?? 'It'} is on the whiteboard now, only to look.`, { ...o, first: () => patch(`/whiteboards/${g.board}`, { add: [g.who], level: 0 }) })
 }
 export function answerButtons(cx, it, o = {}) {
   const w = it.wait, r = it.reason, first = o.pri ? ' pri' : ''

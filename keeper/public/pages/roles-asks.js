@@ -1,9 +1,9 @@
 // What waits for a yes or a no, from everywhere it can come from, answered in place.
-import { post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
-import { byId, nameOf, refresh } from '../lib/house.js'
-import { dialog, did } from '../lib/ui.js'
+import { byId, nameOf } from '../lib/house.js'
+import { dialog } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { answer as send, waitItem } from './home-needs.js'
 import { youFace } from './team-parts.js'
 
 /** The newest first. */
@@ -17,8 +17,8 @@ async function answer(cx, w, yes) {
     if (!why) return
   }
   cx.set({ answering: w.id })
-  await did(() => post(`/needs/${w.id}`, { yes, ...(why ? { why } : {}) }), yes ? 'You said yes.' : 'You said no.')
-  await Promise.all([refresh(), cx.reload()])
+  await send(cx, waitItem(w, w.who ?? {}), { yes, ...(why ? { why } : {}) }, yes ? 'You said yes.' : 'You said no.')
+  await cx.reload()
   cx.set({ answering: null })
 }
 export function asked(cx, w) {
