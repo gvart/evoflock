@@ -6,7 +6,7 @@ import { get } from '../lib/api.js'
 import { answerTo, chat, bringFiles, draftOf, loadChat, loadCommands, loadWords, onChat, openRooms, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
 import { opened, showBeside, shutText, view as textView } from '../lib/artifact.js'
 import { chatState } from '../lib/chat-state.js'
-import { answering, choices, commandList, didCard, others, quote } from '../lib/chat-parts.js'
+import { aloud, answering, choices, commandList, didCard, others, quote } from '../lib/chat-parts.js'
 import { colourOf, creature } from '../lib/creature.js'
 import { face, faces as FACES, faceSays } from '../lib/faces.js'
 import { field, FILM, PIC, tools, tray } from '../lib/compose.js'
@@ -137,7 +137,7 @@ const alone = (m) => (m.only ? html` <b class="tol">only to ${m.creature === nul
 const star = () => html`<span role="img" aria-label="Kept" class="tkp">${icon('star', 16, 2)}</span>`
 /** The faces on one that is not in front: small, to look at. */
 const felt = (m) => (m.faces.length ? html` <span class="tft" role="img" aria-label=${`Felt: ${m.faces.map((f) => f.face).join(', ')}`}>${m.faces.slice(0, 4).map((f) => face(f.face, 20))}</span>` : '')
-const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>` : ''}${choices(m)}${media(others(m))}`}`
+const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${aloud(m) ? media(m.files) : ''}${m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>` : ''}${choices(m)}${aloud(m) ? '' : media(others(m))}`}`
 function inFront(cx, S, M, x, up) {
   const m = x.m, to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m
   return html`<div class="fc8" key="front" aria-current="true" tabindex="-1" data-cx="said" data-id=${m.id}><div class="tbu"><p class="sm"><b>${named(m)}</b> ${m.answers ? html`to ${to ? toWhom(to) : m.answers.name ?? 'you'} ` : ''}${when(m.at)}${m.about ? ` about “${m.about}”` : ''}${m.passed ? ', passed on' : ''}${m.editedAt ? ', said better' : ''}${m.aside ? ', aside' : ''}${alone(m)}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}</p>${spoken(cx, m)}</div>

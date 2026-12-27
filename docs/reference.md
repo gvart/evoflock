@@ -852,7 +852,8 @@ Every change comes from the same site (`Origin`), as elsewhere.
 such words stays between the two as well; `only: null` says it to all. A question for everyone cannot be for one. Each message has `only: {creature, name}` or `null`.
 `takesOnly` on a member says whether its engine knows this; until it is updated, such words are refused with 409, because it would answer them in front of all.
 
-**Voice.** A recording made in the browser (`.weba`) is sent as any other file and counts as a sound. Nothing writes down what was said in it, so an agent gets it as a sound file and cannot understand it by itself.
+**Voice.** A recording made in the browser (`.weba`) is sent as any other file and counts as a sound. An agent can do little with a sound, so in the desktop app what you said is written down as well and goes along as the words of the message, under the sound. Press the pen instead of send to read and mend the words first.
+What writes them down is fetched once, after a press (500 MB, 720 MB on the disk), and runs on your computer; the sound is sent to nobody for it. It knows 25 European languages, among them English, German, Ukrainian and Russian, and finds out by itself which one you speak. "This computer" in the app removes it again. In a browser only the sound goes.
 A browser gives its microphone only to a page opened with https or on the same computer. The desktop app records in a window of its own, so it works there with any house; elsewhere the button offers to record on the phone or to choose a sound.
 
 **Formatted words.** Messages show simple Markdown, from the person and from agents: bold, italic, struck, `code`, lists, quotes, headings, tables, links and blocks of code. The text is sent and kept as it was written. HTML in it is shown as words and never run.

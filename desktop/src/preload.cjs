@@ -24,6 +24,8 @@ if (location.protocol === 'file:') {
     updateHouse: () => ask('updateHouse'),
     // 'start', 'level' (0 to 1), 'stop' ({bytes, type}) or 'drop': the app records, for a house without https has no microphone
     record: (what) => ask('record', what),
+    // 'state', 'bring' (fetches once what writes down speech), or a sound of 16,000 numbers a second: gives its words
+    speech: (what) => ask('speech', what),
     houseErased: () => ask('houseErased'),
     onChange: (fn) => {
       const heard = (_e, state) => fn(state)
