@@ -117,7 +117,7 @@ test("in a life: its person in a room wakes it, another creature does not; awake
     reasons.push(brain.wakeById(req.wakeId)!.reason);
     if (during) await during();
     brain.rest(req.wakeId, { note: "rested", nextWakeAt: clock.now() + 600 * MIN, deepNext: false });
-    return [{ type: "text" as const, text: "ok" }];
+    return [{ type: "tool_result" as const, id: "1", output: "", isError: false }, { type: "text" as const, text: "ok" }];
   };
   const life = new Life({ brain, chat, adapter: fakeAdapter([script, script, script, script]), config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: () => {} });
   const tick = async () => {

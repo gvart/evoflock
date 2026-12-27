@@ -29,10 +29,10 @@ const settled = (c) => c.alive || c.host || (c.lifeId ?? null) !== null || c.bir
 export const unset = () => (house.setup?.setupDone === false || house.known) && !house.creatures.some(settled)
 export const living = () => house.creatures.filter((c) => c.alive)
 
-/** Whether a word wakes it now. Outside of its sleep it does, however long it wanted to rest. */
-export const wakesFor = (c) => !!c?.alive && !c.awake && (c.reach ? c.reach.now : !!c.onCall)
+/** Whether a word wakes it now, however long it wanted to rest. */
+export const wakesFor = (c) => !!c?.alive && !c.awake && !c.holds && (c.reach ? c.reach.now : !!c.onCall)
 /** When one that a word does not wake reads it: "at 07:00", or '' when nobody knows. On the owner's clock. */
-export const hearsAt = (c) => { const t = c?.reach ? c.reach.until ?? (c.reach.why === 'alone' ? c.nextWakeAt : null) : c?.paused ? null : c?.nextWakeAt; return t > Date.now() + 30_000 ? myTime(t) : '' }
+export const hearsAt = (c) => { const t = c?.holds && c.reach?.now ? c.holds.until : c?.reach ? c.reach.until ?? (c.reach.why === 'alone' ? c.nextWakeAt : null) : c?.paused ? null : c?.nextWakeAt; return t > Date.now() + 30_000 ? myTime(t) : '' }
 /** The hours in which a word of the owner reaches it, on the owner's clock, as a sentence; '' when they are not known. */
 export function reachWords(c) {
   const r = c?.reach
