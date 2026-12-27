@@ -40,6 +40,10 @@ export type Stretch = { id: number; creature: number; from: number; to: number |
 const MAX_PROJECTS = 50, MAX_TEAM = 20, MAX_STEPS = 50, MAX_NAME = 60, MAX_TITLE = 120, MAX_ABOUT = 2000, MAX_SAID = 1000, MAX_RESULT = 2000, MAX_MOST = 1000, MAX_GIVES = 200, MAX_OPTIONS = 6, MAX_ASKED = 20, MAX_MINUTES = 30 * 24 * 60
 /** How often one step can be handed out without the owner, and how often it can be taken up: two creatures must not keep each other busy for ever. */
 const MAX_GIVEN = 6, MAX_TAKEN = 60
+/** What one starts for its person by itself: so many open at once, so many a day, and at most so many dollars each. */
+const OWN_OPEN = 5, OWN_A_DAY = 10, OWN_MOST = 5
+/** So long after its person last wrote to it a thing can be what they asked for. */
+const ASKED_MS = 7 * 86_400_000
 /** A call that was open at the end of a stretch is counted at its most until then. */
 export const SETTLE_MS = 15 * 60_000
 const DAY = 86_400_000
@@ -272,30 +276,32 @@ export class Projects {
   private unask(s: Step): void { this.run('DELETE FROM asked WHERE step = ? AND answer IS NULL', s.id) }
   private stopWork(s: Step): void { this.run('UPDATE works SET to_at = ? WHERE step = ? AND to_at IS NULL', this.now(), s.id) }
 
-  /** A step is ready for whoever does it. */
-  private hand(p: Project, s: Step, by: Life | null, what: 'step' | 'back' | 'answer' = 'step', said: string | null = null): void {
+  /** A step is ready for whoever does it. `quiet`: that one, who works alone, is awake and hears it as the answer to what it did. */
+  private hand(p: Project, s: Step, by: Life | null, what: 'step' | 'back' | 'answer' = 'step', said: string | null = null, quiet = false): void {
     this.setStep(s, 'ready')
     this.run('UPDATE steps SET up = 0 WHERE id = ?', s.id)
-    this.tell(p, doer(s), what, { step: s, words: said, by, wakes: true })
+    if (!quiet) this.tell(p, doer(s), what, { step: s, words: said, by, wakes: true })
   }
   /** What can begin now begins, and a project whose steps are all done is done. */
-  private advance(id: number, by: Life | null): void {
+  private advance(id: number, by: Life | null, quiet = false): void {
     const p = this.project(id)
     if (p.state !== 'running') return
-    for (const s of this.steps(p)) if (s.state === 'waits' && this.restsOn(s).every(over)) this.hand(p, s, by)
+    for (const s of this.steps(p)) if (s.state === 'waits' && this.restsOn(s).every(over)) this.hand(p, s, by, 'step', null, quiet)
     const all = this.steps(p)
     if (all.every(over) && all.some((s) => s.state === 'done')) {
       this.setState(p, 'done')
       this.note(p, null, 'done')
-      for (const l of this.team(p)) this.tell(p, l, 'done')
+      if (!quiet) for (const l of this.team(p)) this.tell(p, l, 'done')
     }
   }
   /** What was handed in is done: at once, or by a yes. */
-  private finished(p: Project, s: Step, by: Life): void {
+  private finished(p: Project, s: Step, by: Life, quiet = false): void {
     this.setStep(s, 'done')
     if (by.creature === PERSON) this.note(p, by, s.who === PERSON ? 'did' : 'yes', s)
-    this.advance(p.id, null)
+    this.advance(p.id, null, quiet)
   }
+  /** One agent does it for its person, and nobody else is in it: then it has no room of its own, only the talk of the two. */
+  private alone(p: Project): boolean { return p.lead !== PERSON && this.chat().isBetweenTwo(p.room) }
   /** With `end`, only what nothing rests on is shown: the end itself. */
   private needsYes(p: Project, s: Step): boolean { return p.show === 'each' || !this.restingOn(s).some((x) => x.state !== 'dropped') }
 
@@ -553,9 +559,14 @@ export class Projects {
       if (fresh.length) {
         this.chat().meet(team, 'project')
         for (const l of fresh) this.join(p.id, l)
+        // it was between two until now: whoever was in it goes along into the room
+        if (this.chat().isBetweenTwo(p.room)) {
+          this.run('UPDATE projects SET room = ? WHERE id = ?', this.chat().openRoomLike(name, had.map((l) => l.creature)), p.id)
+          p = this.project(p.id)
+        }
       }
       for (const l of gone) this.leave(p, l)
-      if (fresh.length || gone.length) this.chat().changeRoom(p.room, { ...(fresh.length ? { add: fresh.map((l) => l.creature) } : {}), ...(gone.length ? { remove: gone.map((l) => l.creature) } : {}) })
+      if ((fresh.length || gone.length) && !this.chat().isBetweenTwo(p.room)) this.chat().changeRoom(p.room, { ...(fresh.length ? { add: fresh.map((l) => l.creature) } : {}), ...(gone.length ? { remove: gone.map((l) => l.creature) } : {}) })
       if (!same(lead, leadOf(was))) {
         if (p.state === 'planning' && !lead.creature) this.setState(p, 'planned')
         else if (p.state === 'planning') this.askPlan(p, null)
@@ -688,6 +699,56 @@ export class Projects {
     if (!p) throw new No('you are in no such project', 404)
     return p
   }
+  /** Takes up the next step of what it does alone, so that nothing stands still between two steps. */
+  private goOn(me: Life): string | null {
+    if (this.workingOn(me)) return null
+    for (const p of this.mine(me)) {
+      if (p.state !== 'running' || !this.alone(p) || this.broke(p)) continue
+      const s = this.steps(p).find((x) => x.state === 'ready' && same(doer(x), me))
+      if (!s) continue
+      this.setStep(s, 'working')
+      this.begin(p, s, me, this.now())
+      this.note(p, me, 'took', s)
+      return `You are at step ${s.n} now: ${JSON.stringify(s.title)}.`
+    }
+    return null
+  }
+  /** What its person asked for, and it does alone: it needs no yes, as it is only the work they asked for, made visible. It
+   *  begins at once. Steps that are done already come along. */
+  startOwn(me: Life, v: Row, awakeSince: number | null): Row {
+    only(v, ['name', 'about', 'gives', 'steps'])
+    const name = line(v.name, 'the name of the project', MAX_NAME), about = text(v.about, 'what it is about', MAX_ABOUT), gives = text(v.gives, 'what your person gets', MAX_GIVES).replace(/\s+/g, ' ')
+    this.living([me.creature])
+    const list = (Array.isArray(v.steps) ? v.steps : []).filter(isObj), done = list.map((s) => s.done === true)
+    // it does them one after the other
+    const steps = this.drafts(list.map(({ done: _, ...s }, i) => ({ ...s, after: i ? [i - 1] : [] })), () => me)
+    if (steps.length < 2) throw new No('a project has two steps or more. For something small just do it, and tell your person')
+    if (done.some((d, i) => d && i > 0 && !done[i - 1])) throw new No('put the steps that are done already first')
+    if (done.every(Boolean)) throw new No('all of it is done already: tell your person what came of it')
+    // a newborn may have been given a task with its life, which is in no talk
+    const since = this.now() - ASKED_MS
+    if (!this.chat().askedLately(me, since) && !((this.people.life(me.creature)?.bornAt ?? 0) > since)) throw new No('your person has not asked you for anything lately. Keep what you want for yourself as a goal; to suggest something to them, say it', 403)
+    return this.tx(() => {
+      const own = this.all<{ name: string; state: ProjectState; created_at: number; room: number }>('SELECT name, state, created_at, room FROM projects WHERE lead = ? AND lead_life = ?', me.creature, me.life).filter((p) => this.chat().isBetweenTwo(p.room)), open = own.filter((p) => OPEN.includes(p.state))
+      if (open.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new No('you have a project of this name already: go on with it, with project_step. Steps are added with project_lead', 409)
+      if (open.length >= OWN_OPEN) throw new No(`you have ${OWN_OPEN} open projects: finish one first`, 409)
+      if (own.filter((p) => p.created_at > this.now() - DAY).length >= OWN_A_DAY) throw new No('you started enough projects today', 429)
+      if (this.all("SELECT id FROM projects WHERE state NOT IN ('done', 'ended')").length >= MAX_PROJECTS) throw new No(`there can be ${MAX_PROJECTS} open projects`, 409)
+      const room = this.chat().roomWith(me.creature)
+      const id = Number(this.run("INSERT INTO projects (name, about, lead, lead_life, most, show, state, room, created_at, changed_at, started_at, gives) VALUES (?, ?, ?, ?, ?, 'end', 'running', ?, ?, ?, ?, ?)", name, about, me.creature, me.life, OWN_MOST, room, this.now(), this.now(), this.now(), gives || null).lastInsertRowid)
+      this.join(id, me)
+      const p = this.project(id)
+      this.putSteps(p, steps, me)
+      this.note(p, me, 'began')
+      this.steps(p).forEach((s, i) => { if (done[i]) this.setStep(s, 'done') })
+      this.advance(id, me, true)
+      // the plan was part of this wake
+      this.begin(p, null, me, Math.min(this.now(), awakeSince ?? this.now()))
+      this.run('UPDATE works SET to_at = ? WHERE project = ? AND step IS NULL AND to_at IS NULL', this.now(), id)
+      const next = this.goOn(me), n = this.one('SELECT n FROM team WHERE project = ? AND creature = ? AND life = ?', id, me.creature, me.life)!.n as number
+      return { ok: true, id, room, name, project: n, say: `It is project ${n}, and your person sees its steps under Work. ${next ?? 'Its first step begins when you have handed in the one you are at.'} Say how far you are with project_step, and hand in each step there when it is done.`, working: this.workingOn(me) !== undefined }
+    })
+  }
   /** Everything about its projects that it may know; null when it is in none. */
   seenBy(me: Life): { projects: Row[]; working: boolean } | null {
     const all = this.mine(me)
@@ -716,7 +777,8 @@ export class Projects {
   act(me: Life, v: Row, awakeSince: number | null): Row {
     const from = Math.min(this.now(), awakeSince ?? this.now())
     const what = v.do
-    const p = this.mineBy(me, v.project)
+    // the step it is at says which project is meant
+    const busy = v.project === undefined && typeof v.step === 'number' ? this.workingOn(me) : undefined, p = busy?.n === v.step && busy ? this.project(busy.project) : this.mineBy(me, v.project)
     const mineStep = (states: StepState[]) => {
       const s = this.byNumber(p, v.step)
       if (!same(doer(s), me)) throw new No('somebody else does this step', 403)
@@ -752,17 +814,19 @@ export class Projects {
       case 'hand_in': {
         const s = mineStep(['ready', 'working']), result = text(v.text, 'what came of it', MAX_RESULT)
         if (!result) throw new No('say in a few words what came of it')
-        // everyone in the team hears of it, and can have the files
-        const files = this.chat().sayIn(me, p.room, `Step ${s.n} is done: ${result}`, v.files ?? [])
+        // everyone in the team hears of it, and can have the files; one alone has nobody to tell but its person, who sees it in the project
+        const single = this.alone(p), files = single ? this.chat().filesBy(v.files ?? [], me) : this.chat().sayIn(me, p.room, `Step ${s.n} is done: ${result}`, v.files ?? [])
         return this.tx(() => {
           const now = mineStep(['ready', 'working'])
           if (now.state === 'ready') this.begin(p, now, me, from)
           this.stopWork(now)
           this.run('UPDATE steps SET result = ?, result_by = ?, files = ?, handed_at = ? WHERE id = ?', result, me.creature, JSON.stringify(files), this.now(), now.id)
           this.unshow(now)
+          if (single) this.chat().hold(files, `result ${now.id}`)
           this.note(p, me, 'handed in', now, result)
-          if (this.needsYes(p, now)) { this.setStep(now, 'shown'); return say('Handed in. Your person looks at it first; you are told if something should be different.') }
-          this.finished(p, now, me)
+          if (this.needsYes(p, now)) { this.setStep(now, 'shown'); const next = single ? this.goOn(me) : null; return say(single ? `Handed in. Your person finds it under Work; you are told if something should be different. Say to them in a line or two what they have now.${next ? ` ${next}` : ''}` : 'Handed in. Your person looks at it first; you are told if something should be different.') }
+          this.finished(p, now, me, single)
+          if (single) { const next = this.goOn(me); return say(next ? `Handed in. ${next}` : 'Handed in.') }
           return say('Handed in. Whoever works with it is told.')
         })
       }

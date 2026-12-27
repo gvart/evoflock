@@ -78,8 +78,8 @@ const chatEnv = () => (boardEnv.BOARD_URL && brain.state("chat") === "1" && read
 const roleEnv = (all: boolean) => (boardEnv.BOARD_URL && (all || brain.state(ROLE_KEY) === "1" || brain.state(OWN_MODEL_KEY) === "1") ? { ROLE_URL: boardEnv.BOARD_URL, ROLE_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // a place it shares with a few others has an address of its own
 const placeEnv = (): Record<string, string> => (process.env.PLACE_URL && process.env.PLACE_TOKEN && brain.state(PLACE_KEY) ? { PLACE_URL: process.env.PLACE_URL, PLACE_TOKEN: process.env.PLACE_TOKEN } : {});
-// and its projects, while it is in one
-const projectEnv = (all: boolean) => (boardEnv.BOARD_URL && (all || brain.state(PROJECTS_KEY)) ? { PROJECT_URL: boardEnv.BOARD_URL, PROJECT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
+// and its projects, while it is in one, or can start one for its person
+const projectEnv = () => (boardEnv.BOARD_URL && (mayAsk() || brain.state(PROJECTS_KEY)) ? { PROJECT_URL: boardEnv.BOARD_URL, PROJECT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // and its jobs, while it has one
 const jobEnv = () => (boardEnv.BOARD_URL && brain.state(JOBS_KEY) === "1" ? { JOB_URL: boardEnv.BOARD_URL, JOB_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // and the whiteboards, unless it lives on its own
@@ -93,7 +93,7 @@ const mayAsk = () => !!boardEnv.BOARD_URL && brain.state("chat") === "1" && read
 const rightsEnv = (all: boolean): Record<string, string> => (mayAsk() ? { RIGHTS_URL: boardEnv.BOARD_URL!, RIGHTS_TOKEN: boardEnv.BOARD_TOKEN!, ...(all ? { RIGHTS_ALL: "1" } : {}) } : {});
 /** `roomy`: its model has room for every tool that it could be allowed to use in the middle of a wake. */
 const mcpServers = (wakeId: number, roomy = false) => ({
-  self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv(), ...rightsEnv(roomy), ...roleEnv(roomy && mayAsk()), ...placeEnv(), ...projectEnv(roomy && mayAsk()), ...jobEnv(), ...whiteboardEnv() } },
+  self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv(), ...rightsEnv(roomy), ...roleEnv(roomy && mayAsk()), ...placeEnv(), ...projectEnv(), ...jobEnv(), ...whiteboardEnv() } },
 });
 // after each tool call: what its person wrote meanwhile, and a reminder when the wake is near its end.
 // Before a subagent: it runs beside the one who starts it
