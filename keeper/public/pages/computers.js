@@ -146,7 +146,7 @@ ${why ? html`<p class="sm cpz" role="alert">${icon('warn', 16)}<span>${why}</spa
   }}>Erase everything</button></div>
 <p class="sm">Afterwards ${window.wrenApp?.houseErased ? 'the app opens its first page, where you can start a new house or open another one' : 'this page stops working'}.</p>` })
   if (!yes) return
-  if (window.wrenApp?.houseErased) return void setTimeout(() => window.wrenApp.houseErased().catch(() => {}), 1500)
+  if (window.wrenApp?.houseErased) void window.wrenApp.houseErased().catch(() => {})
   await dialog({ label: 'This house is erased', safe: null, view: () => html`<h2 class="dlh">Evoflock is being erased from ${title}</h2><p class="dlt">That takes a minute. This page stops working now, and you can close it.</p>` })
 }
 async function leave(cx, e, title, who) {
