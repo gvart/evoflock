@@ -16,19 +16,21 @@ export const ACTIONS = {
   agent: ['how', 'story', 'thoughts', 'talks', 'remind', 'wake', 'pause', 'rest', 'stop', 'limits', 'room', 'energy', 'restart', 'model', 'computer', 'join', 'board', 'connection', 'save', 'back', 'born', 'breed', 'copy', 'end'],
   /** a project of a team, begun by an agent that leads it. Nothing speaks of it before the person was asked */
   work: ['start'],
+  /** a test, a benchmark or practice of the lab, taken by itself. Asked for one by one */
+  lab: ['take'],
 } as const
 export type Service = keyof typeof ACTIONS
 export const SERVICES = Object.keys(ACTIONS) as Service[]
 /** What a thing of each service is called in a rule: `board:12`, `room:3`, `connection:c1a2b3c4`, `agent:2`, `group:g1a2b3c4d`,
  *  and `maker:2` for every agent that agent 2 made. */
-export const THINGS: Record<Service, readonly string[]> = { board: ['board'], chat: ['room'], whiteboard: ['whiteboard'], connection: ['connection'], self: ['model'], agent: ['agent', 'group', 'maker'], work: ['work'] }
+export const THINGS: Record<Service, readonly string[]> = { board: ['board'], chat: ['room'], whiteboard: ['whiteboard'], connection: ['connection'], self: ['model'], agent: ['agent', 'group', 'maker'], work: ['work'], lab: ['lab'] }
 export type Effect = 'allow' | 'ask' | 'deny'
 export type Rule = { effect: Effect; /** acts, as `board:post`, `chat:*` or `*` */ do: string[]; /** things, as `board:12`, `room:*` or `*` */ on: string[] }
 /** A rule and where it comes from. */
 export type Sourced = Rule & { policy: string; name: string; /** which rule of it, from 1 */ n: number; /** the group it came with */ group?: string }
 export type Decision = { effect: Effect | 'none'; by?: Pick<Sourced, 'policy' | 'name' | 'n' | 'group'> }
 
-const ACT = /^(\*|(board|chat|whiteboard|connection|self|agent|work):(\*|[a-z]{1,20}))$/, THING = /^(\*|(board|room|whiteboard|connection|model|agent|group|maker|work):(\*|[a-z0-9]{1,40}))$/
+const ACT = /^(\*|(board|chat|whiteboard|connection|self|agent|work|lab):(\*|[a-z]{1,20}))$/, THING = /^(\*|(board|room|whiteboard|connection|model|agent|group|maker|work|lab):(\*|[a-z0-9]{1,40}))$/
 export const isAct = (v: unknown): v is string => typeof v === 'string' && ACT.test(v) && (v === '*' || v.endsWith(':*') || (ACTIONS[v.split(':')[0] as Service] as readonly string[]).includes(v.split(':')[1]!))
 export const isThing = (v: unknown): v is string => typeof v === 'string' && THING.test(v)
 const fits = (pattern: string, name: string) => pattern === '*' || pattern === name || (pattern.endsWith(':*') && name.startsWith(pattern.slice(0, -1)))

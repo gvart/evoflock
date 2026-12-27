@@ -1,18 +1,20 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AccessCommand } from './access.ts'
+import type { TrialCommand } from './trials.ts'
 import { askText, type Ask, type AskCommand } from './asks.ts'
 import { No, type Chat, type People } from './chat.ts'
 import type { Board } from './board.ts'
 import type { Result } from './helper.ts'
 import { doYours, type How } from './role-serve.ts'
 import { permitOf } from './permits.ts'
+import { startOf } from './lab-own.ts'
 import type { TeamProjects } from './web-projects.ts'
 import { HOUSEKEEPER, PRESETS, TOOLS, type ActView, type RoleCommand, type Tool } from './roles.ts'
 
 /** The addresses for roles, for what waits for a yes, and for commands. The helper decides all of it; here it gets names,
  *  and what the person did is kept in the log. */
 type Needs = {
-  ask(c: RoleCommand | AskCommand | AccessCommand): Promise<Result>
+  ask(c: RoleCommand | AskCommand | AccessCommand | TrialCommand): Promise<Result>
   json(res: ServerResponse, status: number, v: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
   /** in the log of the page for all, and in the one of the creature it was done to */
@@ -142,6 +144,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     const right = 'grant' in a ? a.grant.right : undefined
     // a project has news of its own
     if (yes && right?.project && !words) return
+    if (yes && right?.lab) { try { house.chat()?.tellAnswer(a.creature, `${asked} Your person said yes, and it has begun.${words} It takes a while: go on with something else, and look with my_tests how it went.`, words !== '') } catch (err) { console.error('web: telling an answer', err) } return }
     const then = !yes ? ` Your person said no.${words}${words ? '' : ' Do not ask for it again today.'}`
       : 'grant' in a ? ` Your person said yes${right?.project ? '' : right?.always ? ', and it holds until they take it back' : ', for a day from now'}.${words} Go on with it.`
       : a.state === 'failed' ? ` Your person said yes, but it could not be done${a.say ? `: ${a.say}` : '.'}${words}`
@@ -184,6 +187,11 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
       await ask({ do: 'access-right-again', id })
       if (!(err instanceof No)) { console.error('web: a project that was asked for', err); return { status: 500, body: { ok: false, error: 'the project could not be started; the log has the details' } } }
       return { status: err.status, body: { ok: false, error: err.message } }
+    }
+    const lab = r.ok && b.yes === true && one && 'grant' in one ? one.grant.right?.lab : undefined
+    if (lab) {
+      const begun = await ask(startOf(one!.creature, lab, true))
+      if (!begun.ok) { await ask({ do: 'access-right-again', id }); return failure(begun) }
     }
     if (r.ok && r.ask?.yours && one && 'act' in one) {
       r = await yours(r, one.act)

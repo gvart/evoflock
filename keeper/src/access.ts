@@ -19,7 +19,10 @@ export type AccessAsk = { id: string; creature: number; life: number; act: strin
 /** What one asked for with ask_permission or propose_project. */
 export type Right = { /** all the things it is for, as a rule names them */ on: string[]; /** how often; null: as often as others may in a day */ times: number | null; why: string
   /** the project it wants to start and lead: a yes starts this one */ project?: { name: string; about: string; team: number[]; /** in dollars */ most: number }
+  /** what it wants to take in the lab: a yes begins this one */ lab?: LabTake
   /** the yes holds until it is taken back */ always?: true }
+/** A test, a benchmark or practice of the lab. `most`: in dollars, null where nothing is paid; `cost`: what the person reads about it. */
+export type LabTake = { kind: 'test' | 'bench' | 'train'; test: string; times: number; model: string; most: number | null; cost: string }
 /** What the person let one agent do because it asked: these acts with these things, for a day or until it is taken back. */
 export type Grant = { id: string; creature: number; life: number; act: string; on: string[]; at: number; /** null: until it is taken back */ until: number | null
   /** how often: all in all for one of a day, else each day */ times: number | null; used: number[]; named: string }
@@ -57,7 +60,7 @@ export type AccessCommand = { do: 'access-list' } | { do: 'access-grid' } | { do
   | { do: 'access-give'; policy: string; to: unknown; give: unknown } | { do: 'access-check'; creature: number; act: unknown; thing: unknown } | { do: 'access-rules'; creature: number }
   /** from the board, about one that it knows by its token */ | { do: 'access-of'; creature: number } | { do: 'access-ask'; creature: number; act: unknown; thing: unknown; named: unknown; bring?: unknown }
   /** a level on one whiteboard; null: none any more. The whiteboards say who may give what */ | { do: 'access-wb-set'; creature: number; board: unknown; level: unknown } | { do: 'access-wb-on'; board: unknown; creatures: unknown }
-  /** from an agent, for a permission of its own */ | { do: 'access-right-ask'; creature: number; act: unknown; on: unknown; named: unknown; times?: unknown; why: unknown; project?: unknown } | { do: 'access-right-mine'; creature: number }
+  /** from an agent, for a permission of its own */ | { do: 'access-right-ask'; creature: number; act: unknown; on: unknown; named: unknown; times?: unknown; why: unknown; project?: unknown; lab?: unknown } | { do: 'access-right-mine'; creature: number }
   /** counts one use of a grant for what is not done by a role; refused where there is none */ | { do: 'access-right-use'; creature: number; act: unknown; thing: unknown }
   /** from the person */ | { do: 'access-right-drop'; id: string } | { do: 'access-right-again'; id: string }
 /** What this file needs of the house. */
@@ -137,13 +140,13 @@ function checkMost(v: unknown): Most {
   return { percent, dollars }
 }
 /** What an agent can ask for itself. Not how the computer or a board is dealt with: that reaches everyone at once. */
-const askable = (act: string) => act === 'self:model' || act === 'work:start' || (act.startsWith('agent:') && act !== 'agent:computer' && act !== 'agent:board')
+const askable = (act: string) => act === 'self:model' || act === 'work:start' || act === 'lab:take' || (act.startsWith('agent:') && act !== 'agent:computer' && act !== 'agent:board')
 /** What makes or ends somebody is allowed by number, once when nobody said. */
 const COUNTED = ['agent:born', 'agent:breed', 'agent:copy', 'agent:end']
 /** So many projects a day it may start with a yes that stays. */
 const PROJECTS_A_DAY = 3
 /** What it asks for each time: the person can say yes only for today. */
-export const ONLY_TODAY = ['agent:end', 'agent:thoughts', 'agent:talks', 'agent:connection']
+export const ONLY_TODAY = ['agent:end', 'agent:thoughts', 'agent:talks', 'agent:connection', 'lab:take']
 /** What one with nothing but grants may give to others. */
 const GRANT_MOST: Most = { percent: 20, dollars: 2 }
 const forAgents = (r: Rule) => rulesAbout([r], 'agent').length > 0
@@ -250,12 +253,21 @@ export function makeAccess(file: string, h: AccessHost) {
       return c.cells.agents === 'no' || (own !== undefined && PARTS.some((p) => own.parts[p] === 'no' && PART_TOOLS[p].includes(tool)))
     })
   }
+  function readTake(v: Record<string, unknown>): LabTake {
+    const { kind, times, most } = v
+    if (kind !== 'test' && kind !== 'bench' && kind !== 'train') throw new Refused(400, 'kind is test, bench or train')
+    if (typeof times !== 'number' || !Number.isInteger(times) || times < 1 || times > 3) throw new Refused(400, 'times is 1 to 3')
+    if (most !== null && (typeof most !== 'number' || !(most > 0) || most > 1000)) throw new Refused(400, 'most is an amount in dollars, up to 1000')
+    return { kind, test: line(v.test, 'the test', 40), times, model: line(v.model, 'the model', 80), most, cost: line(v.cost, 'what it costs', 300) }
+  }
   function readRight(c: Record<string, unknown>, a: string): Right {
     const on = listOf(c.on, isThing, 'say what it is for')
     if (on.length > MAX_THINGS) throw new Refused(400, `ask for at most ${MAX_THINGS} at once`)
     if (c.times !== undefined && c.times !== null && (typeof c.times !== 'number' || !Number.isInteger(c.times) || c.times < 1 || c.times > MAX_TIMES)) throw new Refused(400, `times is 1 to ${MAX_TIMES}`)
     const times = (c.times as number | null | undefined) ?? (COUNTED.includes(a) ? 1 : null), p = c.project
     if ((a === 'work:start') !== isObj(p)) throw new Refused(400, 'to start a project say which')
+    if ((a === 'lab:take') !== isObj(c.lab)) throw new Refused(400, 'to take a test say which')
+    if (isObj(c.lab)) return { on, times: null, why: line(c.why, 'why', 500), lab: readTake(c.lab) }
     if (!isObj(p)) return { on, times, why: line(c.why, 'why', 500) }
     const team = p.team, most = p.most
     if (!Array.isArray(team) || team.length > 50 || !team.every((x) => typeof x === 'number' && Number.isInteger(x))) throw new Refused(400, 'say who is in the team')
@@ -272,7 +284,7 @@ export function makeAccess(file: string, h: AccessHost) {
   function isMet(a: AccessAsk): boolean {
     const named = (t: string) => { const id = /^agent:(\d{1,9})$/.exec(t)?.[1]; return id === undefined ? [t] : namesOf(Number(id)) }
     // whom to bring onto a whiteboard is asked each time, and a project is one of its own
-    if (a.bring || a.right?.project) return false
+    if (a.bring || a.right?.project || a.right?.lab) return false
     if (!a.right) return may(a.creature, a.act, named(a.thing))?.effect === 'allow'
     const each = a.right.on.map(named), g = grantFor(a.creature, a.act, each), times = a.right.times
     if (g && leftOf(g) >= (times ?? 1) && (times !== null || g.times === null)) return true
@@ -474,8 +486,8 @@ export function makeAccess(file: string, h: AccessHost) {
           const k = read(), mine = k.asks.filter((x) => x.creature === id && x.life === l.life), key = [...right.on].sort().join(' '), like = mine.filter((x) => x.right && x.act === a && [...x.right.on].sort().join(' ') === key)
           const waits = like.find((x) => x.state === 'waiting')
           if (waits) return { ask: waits }
-          // a no to one project is no no to another
-          if (a !== 'work:start' && like.some((x) => x.state === 'no' && !x.part && h.now() < (x.answeredAt ?? 0) + DAY)) throw new Refused(403, 'your person said no to that. Do not ask for it again today')
+          // a no to one project is no no to another, and one to a test that came with words may be about how it was asked
+          if (a !== 'work:start' && like.some((x) => x.state === 'no' && !x.part && !(a === 'lab:take' && x.say) && h.now() < (x.answeredAt ?? 0) + DAY)) throw new Refused(403, 'your person said no to that. Do not ask for it again today')
           if (mine.filter((x) => x.state === 'waiting').length >= MAX_WAITING || k.asks.length >= MAX_ASKS) throw new Refused(429, 'too much waits for a yes from your person already')
           const ask: AccessAsk = { id: newId('g', 6), creature: id, life: l.life, act: a, thing: right.on[0]!, named: line(c.named, 'its name', 500, true), at: h.now(), state: 'waiting', answeredAt: null, say: null, right, ...(each.every((names) => decide(rulesOf(id), a, names).effect === 'allow') ? { more: true as const } : {}) }
           save({ ...k, asks: [...k.asks, ask] }, true)
@@ -545,8 +557,8 @@ export function makeAccess(file: string, h: AccessHost) {
       const now = h.now(), right = a.right
       const next: AccessAsk = { ...a, state: yes ? 'done' : 'no', answeredAt: now, say: (!yes || right) && why ? line(why, 'why', 500) : null, ...(!yes && part ? { part: true as const } : {}), ...(right && always ? { right: { ...right, always: true as const } } : {}) }
       const asks = k.asks.map((x) => (x === a ? next : x))
-      // a yes to one project starts that one, and is no permission for another
-      if (!yes || !right || (right.project && !always)) { save({ ...k, asks }, true); return next }
+      // a yes to one project or test starts that one, and is no permission for another
+      if (!yes || !right || right.lab || (right.project && !always)) { save({ ...k, asks }, true); return next }
       const g: Grant = { id: `a${a.id}`, creature: a.creature, life: a.life, act: a.act, on: right.project ? ['work:team'] : right.on, at: now, until: always ? null : now + DAY, times: right.project ? PROJECTS_A_DAY : right.times, used: right.project ? [now] : [], named: right.project ? '' : a.named }
       // the same once more takes the place of what there was
       const key = (x: Grant) => `${x.creature}@${x.life} ${x.act} ${[...x.on].sort().join(' ')}`
