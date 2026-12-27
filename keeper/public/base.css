@@ -150,3 +150,5 @@ input[type=search]{appearance:none;-webkit-appearance:none}input::-webkit-search
 @media (prefers-reduced-motion:reduce){.k-tabs>a{transition:none}}
 /* a page about one agent: a little of its colour at the top, behind everything */
 #page[data-me]>.body{background-image:linear-gradient(color-mix(in srgb,var(--me) 10%,transparent),transparent 280px)}
+/* how it is with your last words, above the place where you write (lib/chat-state.js) */
+.cst{display:grid;gap:var(--sp-1)}.cst p{display:flex;align-items:baseline;gap:var(--sp-2);margin:0 0 var(--sp-2);padding:0 var(--sp-2);font:500 14px/1.45 var(--f-text);color:var(--t2)}.cst i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--t3)}.cst i.on{background:var(--acc)}.cst i.need{background:var(--need)}.cst span{min-width:0;overflow-wrap:anywhere}.cst .tx{display:inline;min-height:0;font-size:14px;text-decoration:underline;text-underline-offset:3px}.m .cst .tx{padding:var(--sp-3) 0}

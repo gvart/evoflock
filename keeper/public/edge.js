@@ -1,6 +1,7 @@
 // The heads at the bottom edge, on every page: press one and the chat comes up under it. On a phone there are none: there
 // the tab Talk opens the page. It shows the same rooms as the page Talk (lib/chat.js).
 import { answerTo, bringFiles, chat, draftOf, loadCommands, loadWords, onChat, openRooms, roomName, roomOf, roomWith, sendDraft, startChat, watch, words } from './lib/chat.js'
+import { chatState } from './lib/chat-state.js'
 import { canWake, commandList, didCard, wakeNow } from './lib/chat-parts.js'
 import { field, tools, tray } from './lib/compose.js'
 import { copyText } from './lib/copy.js'
@@ -69,7 +70,7 @@ function pin(i) {
   keep(); paint()
 }
 
-const how = (r) => { if (r.kind === 'room') return r.members.map((m) => m.name).join(', '); const c = byId(r.creature); return !c ? '' : c.awake ? 'awake' : c.paused ? `on pause, reads it ${hearsAt(c) || 'later'}` : c.reach?.why === 'stopped' ? 'its program does not run' : wakesFor(c) ? `${c.onCall ? 'on call' : 'asleep'}, wakes up when you write` : `asleep, reads it ${hearsAt(c) || 'when it wakes'}` }
+const how = (r) => { if (r.kind === 'room') return r.members.map((m) => m.name).join(', '); const c = byId(r.creature); return !c ? '' : c.awake ? 'awake' : c.paused ? `on pause, reads it ${hearsAt(c) || 'later'}` : c.reach?.why === 'stopped' ? 'its program does not run' : c.holds ? `can’t wake, reads it ${hearsAt(c) || 'later'}` : wakesFor(c) ? `${c.onCall ? 'on call' : 'asleep'}, wakes up when you write` : `asleep, reads it ${hearsAt(c) || 'when it wakes'}` }
 function line(r) {
   const n = roomName(r), kept = S.pinned.has(id_(r))
   return html`<div class="ldr" key=${r.id}><button type="button" class="go" onclick=${() => openHead(id_(r))}><span class="fc">${faces(r, 40)}</span><span><b>${n}</b><small>${bare(r.last?.text ?? '') || how(r)}</small></span>${r.unread ? html`<span class="ldn"><span class="vh">new: </span>${cap(r.unread)}</span>` : ''}</button><button type="button" class="pp" aria-pressed=${String(kept)} aria-label=${`Keep ${n} at the edge`} data-tip=${kept ? 'Let it go from the edge' : 'Keep it at the edge'} onclick=${() => pin(id_(r))}>${icon('pin', 18)}</button></div>`
@@ -105,7 +106,7 @@ function panel() {
   const l = chat.words.get(r.id), d = draftOf(r.id), again = () => { paint(); typing() }, tag = (text, drop) => html`<span class="ldx"><span>${text}</span><button type="button" aria-label=${`${text}, take it away`} onclick=${() => { drop(); again() }}>${icon('close', 14, 2.2)}</button></span>`, c = r.kind === 'one' ? byId(r.creature) : null
   return html`<div class="ldt" key=${`t${r.id}`}><div><b>${roomName(r)}</b><span>${how(r)}</span></div>${c && canWake(c) ? html`<button type="button" class="wk" onclick=${() => wakeNow(c)}>Wake it now</button>` : ''}<a href=${href('talk', { sub: r.id })} aria-label="Open it large" data-tip="Open it large" onclick=${() => shut(false)}>${icon(BIG)}</a>${closer()}</div>
 <div class="ldl" key=${`l${r.id}`} tabindex="0" role="log" aria-live="polite" aria-label="What was said" onscroll=${(e, el) => rolled(r.id, el)}>${!l ? html`<div class="sk" style="height:60px"></div>` : l.length ? shownOf(l).map(message) : html`<p class="sm">Nobody has said anything yet.</p>`}</div>
-<div class="ldc" key=${`c${r.id}`}>${commandList(r.id, again)}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.answers ? tag('An answer', () => { d.answers = null }) : ''}${d.only !== null ? tag(`Only to ${nameOf(byId(d.only)) || 'one of them'}`, () => { d.only = null }) : ''}${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}
+<div class="ldc" key=${`c${r.id}`}>${chatState(r)}${commandList(r.id, again)}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.answers ? tag('An answer', () => { d.answers = null }) : ''}${d.only !== null ? tag(`Only to ${nameOf(byId(d.only)) || 'one of them'}`, () => { d.only = null }) : ''}${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}
 <form ondragover=${(e) => { if ([...(e.dataTransfer?.types ?? [])].includes('Files')) e.preventDefault() }} ondrop=${(e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); void bringFiles(r.id, e.dataTransfer.files) } }} onsubmit=${(e) => { e.preventDefault(); void go(r.id) }}>${tray(r.id, paint)}${S.voice ? voiceRow(S, () => typing()) : html`${field({ S, id: 'ldq', room: r.id, label: 'Your words', holds: `Say something to ${c ? nameOf(c) : 'all of them'}`, draw: paint, send: () => void go(r.id) })}${tools({ S, room: r.id, draw: paint })}`}</form></div>`
 }
 const closer = () => html`<button type="button" aria-label="Close" onclick=${() => shut()}>${icon(DOWN)}</button>`

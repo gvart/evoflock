@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Day } from '../src/project-hours.ts'
-import { reachOf } from '../src/reach.ts'
+import { holdsOf, reachOf } from '../src/reach.ts'
 
 const HOUR = 3_600_000
 const T0 = Date.UTC(2026, 11, 24, 12)
@@ -13,10 +13,21 @@ const at = (over: Partial<Parameters<typeof reachOf>[0]> = {}, now = T0) => {
   return { now: r.now, why: r.why, until: h(r.until), times: r.times.map((x) => [h(x.from), h(x.to)]), onCall: r.onCall }
 }
 
-test('a word reaches it at all hours but those for sleep, also in its free time', () => {
+test('one with an engine from before: a word reaches it at all hours but those for sleep, also in its free time', () => {
   // it is 13:00 there
   assert.deepEqual(at(), { now: true, why: null, until: 9, times: [[0, 9], [17, 24]], onCall: false })
   assert.deepEqual(at({}, T0 + 10 * HOUR), { now: false, why: 'sleep', until: 7, times: [[7, 23]], onCall: false })
+})
+test('its engine wakes for words at any hour: they reach it in its hours for sleep, but not on pause', () => {
+  assert.deepEqual(at({ night: true }, T0 + 10 * HOUR), { now: true, why: null, until: null, times: [[0, 24]], onCall: false })
+  assert.equal(at({ night: true, day: { ...DAY, pause: { until: T0 + 10 * HOUR } } }).until, 10)
+  assert.equal(at({ night: true, aliveAt: T0 - HOUR }).why, 'stopped')
+})
+test('what holds back the words is taken only as the engine writes it', () => {
+  assert.deepEqual(holdsOf('{"why":"usage","until":5}'), { why: 'usage', until: 5 })
+  assert.deepEqual(holdsOf('{"why":"signin","until":null}'), { why: 'signin', until: null })
+  assert.deepEqual(holdsOf('{"why":"busy","until":"<b>"}'), { why: 'busy', until: null })
+  for (const t of ['', 'null', '[]', '7', '{', '{"why":"other"}', '{"until":3}']) assert.equal(holdsOf(t), null, t)
 })
 test('on call it is reached at every hour', () => {
   assert.deepEqual(at({ onCall: true }, T0 + 10 * HOUR), { now: true, why: null, until: null, times: [[0, 24]], onCall: true })

@@ -26,7 +26,7 @@ import { chatRoutes } from './web-chat.ts'
 import { Afar, readTalk, withAfar } from './afar.ts'
 import { jobRoutes, type JobRoutes } from './web-jobs.ts'
 import type { Tested } from './job-fit.ts'
-import { reachOf } from './reach.ts'
+import { holdsOf, reachOf } from './reach.ts'
 import { searchRoutes, type Memory } from './web-search.ts'
 import { projectRoutes, type TeamProjects } from './web-projects.ts'
 import { whiteboardRoutes, type WhiteboardRoutes } from './web-whiteboards.ts'
@@ -2347,6 +2347,11 @@ function makeSite(o: SiteOptions) {
     return { ...seen, hosts: hosts.size, leads }
   }
 
+  function doingSince(from: number): { tool: string; at: number } | null {
+    const e = eventsWhere("type = 'model-tool_call' AND at >= ? ORDER BY at DESC, seq DESC LIMIT 1", from)[0], tool = e && obj(e.payload).name
+    return typeof tool === 'string' ? { tool: tool.slice(0, 80), at: e!.at } : null
+  }
+
   /** What the list of creatures shows of this one. */
   function listing() {
     const c = creatureNow()
@@ -2355,17 +2360,20 @@ function makeSite(o: SiteOptions) {
       mood: (db.prepare('SELECT label FROM mood ORDER BY at DESC, id DESC LIMIT 1').get() as { label: string } | undefined)?.label ?? null,
       aliveAt: Number(db.prepare("SELECT value FROM state WHERE key = 'aliveAt'").get()?.value) || null,
       said: (db.prepare("SELECT max(id) AS id FROM messages WHERE direction = 'out'").get() as { id: number | null }).id ?? 0,
+      night: db.prepare("SELECT value FROM state WHERE key = 'answersAlways'").get()?.value === '1',
+      holds: String(db.prepare("SELECT value FROM state WHERE key = 'holds'").get()?.value ?? ''),
     }))
-    const last = b?.last
+    const last = b?.last, awake = last !== undefined && last.endedAt === null && c?.state !== 'dead'
     return {
       name: c?.name ?? null, lifeId: c?.lifeId ?? null, alive: c !== null && c.state !== 'dead', birth: birthNow(), mode: c?.mode ?? null,
-      awake: last !== undefined && last.endedAt === null && c?.state !== 'dead',
+      awake, /** awake: the tool it used last in this wake, and since when */ doing: awake ? doingSince(last.startedAt as number) : null,
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
       /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}),
       state: c?.state ?? 'empty', day: c?.day ?? null, ...(c?.colours ? { colours: c.colours } : {}), ...(c?.pattern ? { pattern: c.pattern } : {}),
       /** for a page over many: how it rests, until when, and whether it waits for its person */
       paused: c !== null && c.state !== 'dead' && pausedNow(), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
-      /** when a word from its person reaches it */ reach: c === null || c.state === 'dead' ? null : reachOf({ day: day(), onCall: onCallNow(), alone: c.mode === 'alone', aliveAt: b?.aliveAt ?? null }, now()),
+      /** when a word from its person reaches it */ reach: c === null || c.state === 'dead' ? null : reachOf({ day: day(), onCall: onCallNow(), night: b?.night ?? false, alone: c.mode === 'alone', aliveAt: b?.aliveAt ?? null }, now()),
+      /** why its person's words don't wake it now although they reach it, and until when */ holds: awake ? null : holdsOf(b?.holds ?? ''),
     }
   }
 

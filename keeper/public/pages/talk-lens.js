@@ -2,9 +2,10 @@
 // Or, when you were away, what you missed.
 import { del, get, post } from '../lib/api.js'
 import { send, words } from '../lib/chat.js'
+import { lastOfYours, waitsFor } from '../lib/chat-state.js'
 import { canWake, wakeNow } from '../lib/chat-parts.js'
 import { colourOf } from '../lib/creature.js'
-import { byId, hearsAt, nameOf, wakesFor } from '../lib/house.js'
+import { byId, hearsAt, nameOf } from '../lib/house.js'
 import { spend } from '../lib/jar.js'
 import { media } from '../lib/media.js'
 import { rich } from '../lib/rich.js'
@@ -24,6 +25,8 @@ function places(S, m) {
 }
 /** Who has heard it, and when the others will. */
 function heard(m, room) {
+  // how it is with your last words stands above the place where you write
+  if (room.kind === 'one' && lastOfYours(room)?.id === m.id) return ''
   const l = room.kind === 'one' ? (m.creature === null ? [{ creature: room.creature }] : []) : m.only ? room.members.filter((x) => m.creature === null && String(x.creature) === String(m.only.creature)) : room.members.filter((x) => x.creature !== m.creature)
   const deaf = l.filter((x) => x.hears === false && !m.readBy.some((r) => String(r) === String(x.creature))).map((x) => x.name ?? 'It')
   const lines = l.flatMap((x) => {
@@ -31,8 +34,7 @@ function heard(m, room) {
     if (m.readBy.some((r) => String(r) === String(x.creature))) return [{ c, t: `${n} has heard it` }]
     if (x.hears === false) return x.name === deaf[0] ? [{ c, t: `${deaf.length > 4 ? `${deaf.length} of them` : all(deaf)} can’t hear rooms until ${deaf.length > 1 ? 'they are' : 'it is'} updated` }] : []
     if (!c?.alive) return []
-    const till = hearsAt(c)
-    return [{ c, t: c.paused ? `${n} is on pause and hears it ${till || 'later'}` : c.awake ? `${n} is awake and hears it soon` : c.reach?.why === 'stopped' ? `${n} can’t hear it: its program does not run` : mine && wakesFor(c) ? `${n} wakes up for it` : till ? `${n} hears it ${till}` : `${n} hears it when it wakes`, wake: mine && canWake(c) }]
+    return [{ c, t: `${n} ${mine ? waitsFor(c, m) : c.awake ? 'is awake and hears it soon' : `hears it ${hearsAt(c) || 'when it wakes'}`}`, wake: mine && canWake(c) }]
   })
   if (room.kind === 'room' && lines.length > 3 && m.readBy.length >= lines.length) return html`<ul class="lhd" key="hd"><li><i style="background:var(--acc)"></i>Everyone has heard it</li></ul>`
   return lines.length ? html`<ul class="lhd" key="hd">${lines.map((x) => html`<li><i style=${`background:${colourOf(x.c)}`}></i><span>${x.t}${x.wake ? html` <button type="button" class="tx" onclick=${() => wakeNow(x.c)}>Wake it now</button>` : ''}</span></li>`)}</ul>` : ''

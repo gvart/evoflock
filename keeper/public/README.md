@@ -50,6 +50,7 @@ export default {
 | `lib/artifact.js` | `openText`: a long text or code beside the conversation, or over the page |
 | `lib/voice.js` | records a voice, through the app where there is one |
 | `lib/copy.js` | `copyText`, also on a page without https |
+| `lib/chat-state.js` | the line above the message box: what becomes of your last words |
 | `lib/jar.js` | `await spend(button, { about, go })` before anything that costs money. Never a price on a button |
 | `lib/menu.js` | `menuFor('belief', (el) => ({ title, items }))` with `data-cx="belief"`: the right-click menu |
 | `lib/look.js` | dark (at first) or light, `size()`: how many live here |
