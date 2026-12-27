@@ -133,3 +133,26 @@ for (const theme of ['dark', 'light']) test(`the family fits every width, and ca
     }
   }
 })
+
+// the last one: Rook is not gone any more after it
+test('one that is gone is brought back, and is no past agent any more', async ({ page }) => {
+  const wrong = await enter(page, house.base, '#/agents/past')
+  const row = page.getByRole('list', { name: 'Past agents' }).getByRole('listitem')
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText('Rook')
+  await expect(row).toContainText('Lived 30 days')
+  for (const width of [320, 390, 640, 960, 1440]) { await page.setViewportSize({ width, height: 844 }); await page.waitForTimeout(180); expect(await flaws(page), String(width)).toEqual([]) }
+  await row.getByRole('button', { name: 'Bring back Rook' }).click()
+  const box = page.getByRole('dialog', { name: 'Bring Rook back?' })
+  await box.getByRole('combobox', { name: /^How long it lives/ }).click()
+  await page.getByRole('option', { name: 'No set end' }).click()
+  await box.getByRole('button', { name: 'Bring back' }).click()
+  await expect(box).toBeHidden()
+  await expect(page).toHaveURL(/#\/c\/4/)
+  await expect.poll(async () => (await house.api('/family')).people.filter((p: any) => p.creature === 4).map((p: any) => [p.name, p.died === null, p.goesOn])).toEqual([['Rook', false, '4-2'], ['Rook', true, null]])
+  await visit(page, '#/lives/4/1')
+  await expect(page.getByRole('link', { name: 'It lives on' })).toHaveAttribute('href', /#\/c\/4/)
+  await visit(page, '#/agents/past')
+  await expect(page.getByText('Nobody is gone.')).toBeVisible()
+  expect(wrong).toEqual([])
+})

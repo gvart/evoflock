@@ -26,6 +26,10 @@ export type LifeEntry = {
   copyOf?: Parent
   /** a copy for an experiment: it lives only when it is its turn there, and its person has nothing to do with it */
   held?: true
+  /** it is this earlier life going on: whoever lived it was brought back, with its whole mind and its files */
+  back?: { creature: number; lifeId: number }
+  /** what was switched off for it when its life ended; not there: not known */
+  off?: string[]
   /** whose genes were mixed into it while it lived */
   mixed?: { at: number; parents: Parent[] }[]
 }
@@ -51,6 +55,8 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 const numOrNull = (v: unknown) => (isNum(v) ? v : null)
 const strOrNull = (v: unknown) => (typeof v === 'string' ? v : null)
 
+const isBack = (v: unknown): v is { creature: number; lifeId: number } => typeof v === 'object' && v !== null && isNum((v as Record<string, unknown>).creature) && isNum((v as Record<string, unknown>).lifeId)
+
 export function readLives(keeperData: string): LifeEntry[] {
   let v: unknown
   try { v = JSON.parse(readFileSync(join(keeperData, 'lives.json'), 'utf8')) } catch { return [] }
@@ -66,6 +72,8 @@ export function readLives(keeperData: string): LifeEntry[] {
       ...(isNum(o.pausedMs) && o.pausedMs > 0 ? { pausedMs: o.pausedMs } : {}),
       ...(Array.isArray(o.parents) ? { parents: o.parents as Parent[] } : {}), ...(isNum(o.generation) ? { generation: o.generation } : {}), ...(isNum(o.toldFamily) ? { toldFamily: o.toldFamily } : {}), ...(isColours(o.colours) ? { colours: o.colours } : {}), ...(isPattern(o.pattern) ? { pattern: o.pattern } : {}),
       ...(o.copyOf && typeof o.copyOf === 'object' ? { copyOf: o.copyOf as Parent } : {}), ...(o.held === true ? { held: true as const } : {}),
+      ...(isBack(o.back) ? { back: { creature: o.back.creature, lifeId: o.back.lifeId } } : {}),
+      ...(Array.isArray(o.off) ? { off: o.off.filter((x) => typeof x === 'string') } : {}),
       ...(Array.isArray(o.mixed) ? { mixed: o.mixed as LifeEntry['mixed'] } : {}),
     }]
   })

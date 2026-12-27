@@ -1,4 +1,5 @@
 @import url("family.css");
+@import url("past.css");
 /* All lives as a list, and one that is over. */
 .lv-row { --c: 52px 130px 170px 170px minmax(0, 1fr) 80px; --mc: 48px minmax(0, 1fr) 18px; --h: 84px; padding: var(--sp-2) 0 } .lv-row:hover { background: var(--surface); color: var(--t1) }
 .lv-name { min-width: 0 } .lv-name b { display: block; overflow: hidden; font-size: var(--fs-3); font-weight: 650; text-overflow: ellipsis; white-space: nowrap } .lv-time > span:first-child { display: block; margin-bottom: var(--sp-2); font-size: 15px } .lv-time .over .tr > span { background: var(--edge-hi) }

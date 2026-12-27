@@ -10,7 +10,7 @@ import type { ClaudeConnect } from './claude-auth.ts'
 import { FAR_BASE, farCreatures, farEntry, mirrorOf, setFar, setFarHost } from './far.ts'
 import type { Owner } from './creature-fs.ts'
 import { coloursFrom, patternFrom } from './colours.ts'
-import { clearCopies, copyFrom, parseCopy, type CopyOf } from './copies.ts'
+import { backFrom, clearCopies, copyFrom, parseBack, parseCopy, type BackOf, type CopyOf } from './copies.ts'
 import { abandonBirth, checkNewLife, isOver, keepCopy, readBirth, type Seed, type WholeMind } from './lifecycle.ts'
 import { readLives, type LifeEntry } from './lives.ts'
 import { MAX_DAYS } from './spend.ts'
@@ -138,14 +138,15 @@ export function makeSteward(o: StewardOptions) {
     return [...now, ...lives, ...(st ? await boardNames({ uid: st.uid, gid: st.gid }, board) : [])].filter((n) => n !== null)
   }
   const unbound = (id: number, from?: number | 'file', inside?: (number | null)[], may?: Off[]) => (o.binder ? { unbound: () => o.binder!.born(id, from, inside, may) } : {})
+  const offNow = (id: number) => (o.binder ? { offNow: () => o.binder!.offOf(id) } : {})
   function envFor(id: number): HelperEnv | null {
-    if (id === 1) return { ...o.one, others: () => othersOf(1), gone: () => gone, ...unbound(1) }
+    if (id === 1) return { ...o.one, others: () => othersOf(1), gone: () => gone, ...unbound(1), ...offNow(1) }
     const e = readRegistry(o.roots.keeperData).find((c) => c.id === id)
     if (!e) return null
     const p = pathsOf(o.roots, id)
     if (o.claude && !claudes.has(id)) claudes.set(id, o.claude(id))
     return {
-      dataDir: p.data, backupDir: join(p.keeper, 'backups'), creatureHome: p.home, clock: o.clock, others: () => othersOf(id), gone: () => gone,
+      dataDir: p.data, backupDir: join(p.keeper, 'backups'), creatureHome: p.home, clock: o.clock, others: () => othersOf(id), gone: () => gone, ...offNow(id),
       owner: o.owner ? o.owner(e.uid) : { uid: e.uid, gid: e.uid },
       service: (a) => o.host.service(id, a), isEnabled: () => o.host.isEnabled(id),
       life: { keeperData: p.keeper, livesDir: p.lives, ops: o.host.ops(id), setupData: o.roots.keeperData },
@@ -726,6 +727,57 @@ export function makeSteward(o: StewardOptions) {
       return refused('a copy', err)
     } finally { if (id !== null) taken.delete(id) }
   }
+  /** A birth in a place that is made for it. */
+  async function inNewPlace(n: Record<string, unknown>, born: (env: HelperEnv, at: number) => HelperEnv): Promise<Result> {
+    // before a place is made for it
+    try {
+      if (n.model !== undefined && o.models) {
+        checkGive(o.models.dir, n.model, n.limit)
+        if (other(n.model)) checkGive(o.models.dir, n.model, n.limit, await o.host.ready())
+      }
+    } catch (err) { return failed('a birth', err) }
+    let created: number
+    try {
+      created = addCreature(o.roots.keeperData, o.clock()).id
+      o.host.prepare(created)
+    } catch (err) { return failed('a birth', err) }
+    const early = n.model === undefined ? loginForNew() : null, mine = envFor(created)!.mind
+    if (early) mine?.writeEnv(envWith(mine.readEnv(), early.kind, early.secret))
+    const r = await run(created, n, born(envFor(created)!, created))
+    // refused before anything began: it was never born
+    if (!r.ok) { if (early) mine?.writeEnv(envWithout(mine.readEnv())); removeCreature(o.roots.keeperData, created); return r }
+    // it waits in the place of creature 1 no more
+    if (early && mine && earlyLogin()) o.one.mind!.writeEnv(envWithout(o.one.mind!.readEnv()))
+    return { ...r, creatureId: created, ...(early && mine ? { signedIn: true as const } : {}) }
+  }
+  /** Who lived before goes on, in the place it had, or in a new one when somebody else lives there now. */
+  const coming = new Set<string>()
+  async function bringBack(b: BackOf, n: Record<string, unknown>): Promise<Result> {
+    const key = `${b.creature}-${b.life}`, not = ['name', 'about', 'nature', 'colour', 'lastNoteFrom'].filter((k) => k in n)
+    if (not.length) throw new Refused(400, `it is who it was; it cannot be given: ${not.join(', ')}`)
+    checkNewLife(n)
+    const env = ids().includes(b.creature) ? envFor(b.creature) : null
+    if (!env) throw new Refused(404, 'no such creature')
+    if (coming.has(key)) throw new Refused(409, 'it is being brought back already')
+    if (ids().some((id) => { const k = envFor(id)?.life?.keeperData; return k !== undefined && readLives(k).some((l) => l.back?.creature === b.creature && l.back.lifeId === b.life) })) throw new Refused(409, 'it was brought back before; look at its later life')
+    coming.add(key)
+    let whole: WholeMind | undefined, begun = false
+    try {
+      const { seed, name, off: off0 } = await inTurn(b.creature, () => backFrom(env, env.owner ?? resolveOwner(env.dataDir), b, {
+        keeperData: o.roots.keeperData, owed: new Set(readOwed(o.roots.keeperData).filter((k) => k.left.includes(b.creature)).flatMap((k) => k.marks)),
+      }))
+      const { over } = seed.whole
+      const mind = whole = Object.assign(seed.whole, { over: () => { onTheWay.delete(mind); coming.delete(key); over() } })
+      onTheWay.add(mind)
+      const life = { ...n, ...(name === null ? {} : { name }) }, free = inhabited(env) === false && !!env.life && readBirth(env.life.keeperData)?.state !== 'preparing'
+      // what was switched off for it stays so. Where nobody knows any more, all of it is
+      const off = off0 ?? (free && o.binder ? o.binder.offOf(b.creature) : OFF), born = (e: HelperEnv, at: number): HelperEnv => ({ ...e, seed, ...unbound(at, 'file', undefined, OFF.filter((x) => !off.includes(x))) })
+      const r = free ? await run(b.creature, life, born(await asked(n.model, n.limit, env), b.creature)) : await inNewPlace(life, born)
+      if (!r.ok) return r
+      begun = true // from here the birth sees to it
+      return { ...r, creatureId: r.creatureId ?? b.creature }
+    } finally { if (!begun) { whole?.over(); coming.delete(key) } }
+  }
   /** A copy that is to stay: from now on it is a creature like the others, on the boards and with an end that is kept. */
   const copyKeep = (id: number, env: HelperEnv): Promise<Result> => inTurn(id, async () => {
     try {
@@ -1108,6 +1160,10 @@ export function makeSteward(o: StewardOptions) {
         if (readRegistry(o.roots.keeperData).some((c) => c.id === id && c.copy)) throw new Refused(409, 'only copies live there')
       } catch (err) { return failed('a copy', err) }
       let seed: Seed | undefined
+      try {
+        const back = parseBack(from)
+        if (back) return (cmd as Record<string, unknown>).creature === undefined && runtime === undefined && may === undefined ? await bringBack(back, n) : { ok: false, status: 400, error: 'who is brought back has a place already: leave out creature, runtime and may' }
+      } catch (err) { return failed('a birth', err) }
       if (from !== undefined) try { seed = inColour(await seedFrom(from)) } catch (err) { return failed('a birth', err) }
       // a parent without a number is from a file, also as one side of a mix
       const brought = seed?.parents.some((p) => p.creature === null) ?? false
@@ -1116,26 +1172,7 @@ export function makeSteward(o: StewardOptions) {
       const born = (env: HelperEnv, at: number): HelperEnv => (seed ? { ...env, seed, ...(brought ? unbound(at, 'file', undefined, may as Off[] | undefined) : {}) } : env)
       if (runtime !== undefined && runtime !== 'bare' && runtime !== 'container') return { ok: false, error: 'runtime must be bare or container' }
       if (runtime === 'container' && (cmd as Record<string, unknown>).creature === undefined) {
-        // before a place is made for it
-        try {
-          if (n.model !== undefined && o.models) {
-            checkGive(o.models.dir, n.model, n.limit)
-            if (other(n.model)) checkGive(o.models.dir, n.model, n.limit, await o.host.ready())
-          }
-        } catch (err) { return failed('a birth', err) }
-        let created: number
-        try {
-          created = addCreature(o.roots.keeperData, o.clock()).id
-          o.host.prepare(created)
-        } catch (err) { return failed('a birth', err) }
-        const early = n.model === undefined ? loginForNew() : null, mine = envFor(created)!.mind
-        if (early) mine?.writeEnv(envWith(mine.readEnv(), early.kind, early.secret))
-        const r = await run(created, n, born(envFor(created)!, created))
-        // refused before anything began: it was never born
-        if (!r.ok) { if (early) mine?.writeEnv(envWithout(mine.readEnv())); removeCreature(o.roots.keeperData, created); return r }
-        // it waits in the place of creature 1 no more
-        if (early && mine && earlyLogin()) o.one.mind!.writeEnv(envWithout(o.one.mind!.readEnv()))
-        return { ...r, creatureId: created, ...(early && mine ? { signedIn: true as const } : {}) }
+        return inNewPlace(n, born)
       }
       if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : run(1, n, born(await asked(n.model, n.limit, envFor(1)!), 1))
       // a new life where a container creature lived before
