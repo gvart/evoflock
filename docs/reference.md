@@ -1152,6 +1152,11 @@ code, and the app goes on by itself. Then "Give it away" on a genome has "Share 
 public until you have read it there and published it. You can send a note about it along, what is new, and one example of its work, also from a job it finished. They only fill in
 the form there, and are for its page: nothing of them is in the file.
 
+**Whose an agent is.** Every file this house gives away is signed with the key of the house. When you sign in, the app tells evoflock.com that key, and shows that it holds it
+by signing your username with it. From then on the site takes a file as yours only when this house, or another one signed in to your account, signed it: a file somebody edited, or
+signed on a computer that isn't yours, doesn't count as yours there. On the site, Settings lists the computers that sign for you. Remove one that was lost or sold: what it
+signed before stays, what it signs later is refused, and the app there says so when it shares.
+
 | Address | What it does |
 |---|---|
 | `GET /api/evoflock` | `state` (`out`, `waiting` or `in`), `username`, and while it waits the `code` and the `link` to open; `trouble`: why the last try came to nothing. Never the key |
