@@ -14,11 +14,11 @@ export const NOW = 'now'
 export const isHere = (id) => !String(id).includes(':')
 
 const TABS = [['versions', 'Line'], ['body', 'Body'], ['genome', 'Genes'], ['compare', 'Compare'], ['checkup', 'Check-up']]
-/** The head of the five pages. */
+/** The head of the five pages. In a wide window the line of its life leads to the other four, and each has a way back. */
 export function head(cx, line, { title = `${nameOf(cx.creature)}’s versions`, more = '' } = {}) {
   const tabs = views(TABS.filter(([p]) => p !== 'checkup' || isHere(cx.id)).map(([p, name]) => ({ name, to: cx.href(p), on: cx.route.name === p })), 'Versions', true)
   return isPhone() ? html`${band({ title, line, who: cx.creature })}<div class="vs-tabs">${tabs}</div>${more ? html`<div class="vs-more">${more}</div>` : ''}`
-    : html`<header class="vs-head"><div><h1 data-still>${title}</h1><p class="sf">${line}</p></div>${more}${tabs}</header>`
+    : html`<header class="vs-head"><div>${cx.route.name === 'versions' ? '' : html`<a class="tx vs-up" href=${cx.href('versions')}>${icon('back', 16, 2)}Versions</a>`}<h1>${title}</h1><p class="sf">${line}</p></div>${more}</header>`
 }
 
 /** What stands around one of them that is on its way (see app.js). */

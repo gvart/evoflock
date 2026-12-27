@@ -28,11 +28,14 @@ const bare = () => !!here && (here.route.bare || unset())
 const newMark = (n, on) => (n && !on ? html`<span class="newn"><span class="vh">, </span>${n} new</span>` : '')
 const waitMark = (n) => (n ? html`<span class="wtn"><span class="vh">, </span>${n}<span class="vh"> waiting</span></span>` : '')
 /** The pages of one agent, under its name. */
-const OWN = [['home', 'Now'], ['story', 'Story'], ['mind', 'Mind'], ['versions', 'Versions'], ['practice', 'Practice'], ['model', 'Settings', 'own']]
+const OWN = [['home', 'Now'], ['story', 'Story'], ['mind', 'Mind'], ['versions', 'Versions'], ['own', 'Settings']]
+const upper = (t) => t[0].toUpperCase() + t.slice(1)
 function ownPages(me, at) {
   const n = living().length
   const tabs = OWN.filter(([to]) => !hiddenBy(to))
-  return html`<div class="own"><div class="ownw">${(isPhone() && n > 1) || !me.alive ? html`<a class="tx" href=${href('agents')}>${icon('back', 18)}<span>All${n > 1 ? ` ${n}` : ''}</span></a>` : ''}<b class="ownn" data-cx="creature" data-id=${me.id}>${creature(me, 28)}<span class="el">${nameOf(me)}</span></b></div><nav aria-label=${`Pages of ${nameOf(me)}`}>${tabs.map(([to, name, m = to]) => html`<a class="ch" href=${href(to, { c: me.id })} aria-current=${at === m ? 'page' : null}>${name}</a>`)}</nav></div>`
+  const nav = html`<nav aria-label=${`Pages of ${nameOf(me)}`}>${tabs.map(([to, name]) => html`<a class=${isPhone() ? 'ch' : 'owt'} href=${href(to, { c: me.id })} aria-current=${at === to ? 'page' : null}>${name}</a>`)}</nav>`
+  if (!isPhone()) { const st = stateOf(me); return html`<div class="own big"><div class="ownw">${me.alive ? '' : html`<a class="tx" href=${href('agents')}>${icon('back', 18)}<span>All</span></a>`}<b class="ownn" data-cx="creature" data-id=${me.id}>${creature(me, 40)}<span class="el">${nameOf(me)}</span></b><span class=${`ownst ${st.is}`}><i aria-hidden="true"></i>${upper(st.word)}</span></div>${nav}</div>` }
+  return html`<div class="own"><div class="ownw">${n > 1 || !me.alive ? html`<a class="tx" href=${href('agents')}>${icon('back', 18)}<span>All${n > 1 ? ` ${n}` : ''}</span></a>` : ''}<b class="ownn" data-cx="creature" data-id=${me.id}>${creature(me, 28)}<span class="el">${nameOf(me)}</span></b></div>${nav}</div>`
 }
 /** The pages of the agent that is open, or nothing. */
 const ownStrip = () => (here?.route.creature && here.cx.creature ? ownPages(here.cx.creature, here.route.menu) : '')

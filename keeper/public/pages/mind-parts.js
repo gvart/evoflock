@@ -132,6 +132,6 @@ function numbers(cx, at, s, current) {
 export function mindPage(cx, { at, sum, counts, current, help, centre, chosen, under = '' }) {
   const title = `${nameOf(cx.creature)}’s mind`
   const tabs = html`<nav aria-label="View" class="sg">${[['mind', 'Scan'], ['beliefs', 'Beliefs'], ['memories', 'Memories']].map(([p, name]) => html`<a class="ch" href=${cx.href(p)} aria-current=${p === at ? 'page' : null}>${name}</a>`)}</nav>`
-  if (isPhone()) return html`${band({ title, line: sum, who: cx.creature })}<div class="mdt">${tabs}</div><div class="mainx mdc">${centre}<section class="pn" aria-live="polite" aria-label="The chosen part">${chosen}</section>${under}${numbers(cx, at, counts, current)}<p class="sm">${help}</p></div>`
-  return html`<div class="mdg"><section class="mdl"><h1>${title}</h1><p>${sum}</p>${tabs}${numbers(cx, at, counts, current)}<p class="sm mdh">${help}</p></section><section class="mdc">${centre}${under}</section><section class="pn" aria-live="polite" aria-label="The chosen part">${chosen}</section></div>`
+  if (isPhone()) return html`${band({ title, line: sum, who: cx.creature })}<div class="mdt" data-at=${at}>${tabs}</div><div class="mainx mdc">${centre}<section class="pn" aria-live="polite" aria-label="The chosen part">${chosen}</section>${under}${numbers(cx, at, counts, current)}<p class="sm">${help}</p></div>`
+  return html`<div class="mdg" data-at=${at}><section class="mdl"><h1>${title}</h1><p>${sum}</p>${at === 'mind' ? '' : html`<a class="tx mdu" href=${cx.href('mind')}>${icon('back', 16, 2)}The scan</a>`}${numbers(cx, at, counts, current)}<p class="sm mdh">${help}</p></section><section class="mdc">${centre}${under}</section><section class="pn" aria-live="polite" aria-label="The chosen part">${chosen}</section></div>`
 }

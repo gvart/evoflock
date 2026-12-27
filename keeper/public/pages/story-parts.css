@@ -23,3 +23,5 @@ button.vt { cursor: pointer } button.vt:hover { background: var(--surface) } .vt
 @media (max-width: 1239px) { :root:not(.m) .stg { grid-template-columns: 200px minmax(0, 1fr) min(var(--w), 300px); gap: 24px } }
 @media (max-width: 359px) { .m .stt .ch { padding: 0 6px } }
 .probe { position: absolute; width: 1px; height: 1px; left: 0; top: 0; opacity: 0; border: 0; pointer-events: none }
+/* In a wide window the three views are a quiet list, not a second row of tabs */
+:root:not(.m) .stl .sg { grid-template-columns: 1fr; gap: 2px; padding: 0; border-radius: 0; background: none } :root:not(.m) .stl .ch { justify-content: flex-start; min-height: 40px; padding: 0 14px; border-radius: 12px; font-size: 15px }
