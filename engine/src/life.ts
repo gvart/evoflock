@@ -38,6 +38,7 @@ import type { ChatClient, Extra } from "./chat.ts";
 import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
 import { OWN_MODEL_KEY, ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
 import { AT_JOB_KEY, jobLines, JOBS_KEY, keepJobs, type JobClient } from "./jobs.ts";
+import { callLines, keepCalls, type CallClient } from "./calls.ts";
 import { WHO_IS_AN_AGENT } from "./drafts.ts";
 import { AT_WORK_KEY, BIG, BIG_WORK, keepProjects, MOVED_KEY, projectLines, PROJECTS_KEY, type ProjectClient } from "./projects.ts";
 import { PLACE_KEY, type Place, type PlaceClient } from "./place.ts";
@@ -119,6 +120,8 @@ export type LifeDeps = {
   roles?: RoleClient | null;
   /** what its person gives it to do alone, when this host can have such jobs */
   jobs?: JobClient | null;
+  /** agents here that come for a task, whom it can call */
+  calls?: CallClient | null;
   /** what it works on with others, when this host can have such projects */
   projects?: ProjectClient | null;
   /** the place it lives in with a few others for some days */
@@ -458,7 +461,9 @@ export class Life {
     this.role = roleLines(role, told);
     const jobs = await this.d.jobs?.mine();
     if (jobs !== undefined || !this.d.jobs) keepJobs(brain, jobs ?? null);
-    this.jobs = jobLines(jobs);
+    const calls = await this.d.calls?.mine();
+    if (calls !== undefined || !this.d.calls) keepCalls(brain, calls ?? null);
+    this.jobs = [jobLines(jobs), callLines(calls)].filter(Boolean).join("\n") || undefined;
     const projects = await this.d.projects?.mine();
     if (projects !== undefined || !this.d.projects) keepProjects(brain, projects ?? null);
     this.projects = projectLines(projects);

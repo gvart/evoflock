@@ -2,6 +2,7 @@ import { claudeTools, readBounds } from "./bounds.ts";
 import { boardFrom, hasBoard, modelEnv } from "./board.ts";
 import { chatFrom } from "./chat.ts";
 import { OWN_MODEL_KEY, ROLE_KEY, rolesFrom } from "./roles.ts";
+import { CALLS_KEY, callsFrom } from "./calls.ts";
 import { JOBS_KEY, jobsFrom } from "./jobs.ts";
 import { PROJECTS_KEY, projectsFrom } from "./projects.ts";
 import { PLACE_KEY, placeFrom } from "./place.ts";
@@ -80,8 +81,8 @@ const roleEnv = (all: boolean) => (boardEnv.BOARD_URL && (all || brain.state(ROL
 const placeEnv = (): Record<string, string> => (process.env.PLACE_URL && process.env.PLACE_TOKEN && brain.state(PLACE_KEY) ? { PLACE_URL: process.env.PLACE_URL, PLACE_TOKEN: process.env.PLACE_TOKEN } : {});
 // and its projects, while it is in one, or can start one for its person
 const projectEnv = () => (boardEnv.BOARD_URL && (mayAsk() || brain.state(PROJECTS_KEY)) ? { PROJECT_URL: boardEnv.BOARD_URL, PROJECT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
-// and its jobs, while it has one
-const jobEnv = () => (boardEnv.BOARD_URL && brain.state(JOBS_KEY) === "1" ? { JOB_URL: boardEnv.BOARD_URL, JOB_TOKEN: boardEnv.BOARD_TOKEN! } : {});
+// and its jobs, while it has one, and those it can call for a task
+const jobEnv = () => (boardEnv.BOARD_URL && (brain.state(JOBS_KEY) === "1" || brain.state(CALLS_KEY) === "1") ? { JOB_URL: boardEnv.BOARD_URL, JOB_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // and the whiteboards, unless it lives on its own
 // one that lives on its own has only its own, and is told of nobody else
 const whiteboardEnv = () => (boardEnv.BOARD_URL ? { WHITEBOARD_URL: boardEnv.BOARD_URL, WHITEBOARD_TOKEN: boardEnv.BOARD_TOKEN!, ...(readLife(dataDir)?.mode === "alone" ? { WHITEBOARD_ALONE: "1" } : {}) } : {});
@@ -163,6 +164,7 @@ const life = new Life({ brain, adapter, config, clock, journal, body: { ...detec
   chat: chatFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   roles: rolesFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   jobs: jobsFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
+  calls: callsFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   projects: projectsFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   place: placeFrom(process.env.PLACE_URL, process.env.PLACE_TOKEN),
   purse: process.env.MIND_URL && process.env.MIND_TOKEN ? purse(process.env.MIND_URL, process.env.MIND_TOKEN, clock) : null,
