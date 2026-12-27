@@ -4,7 +4,7 @@ import { connect, type PeerCertificate } from 'node:tls'
 import type { Host, Hosts } from './pairing.ts'
 import { cleanMachine, type Machine } from './machine.ts'
 import { fingerprint } from './tls.ts'
-import { readNeeds, type Needs } from './needs.ts'
+import { readNeeds, without, type Needs } from './needs.ts'
 import { isPlace, type Place } from './environments.ts'
 import { cleanVersioned, type Versioned } from './upgrade.ts'
 import { Links } from './link.ts'
@@ -20,6 +20,13 @@ export class Federation {
   private readonly now: () => number
   private readonly seen = new Map<string, { at: number; creatures: Record<string, unknown>[] }>()
   private readonly wants = new Map<string, Needs>()
+  /** how much each of a host's creatures wrote that was not read, as it was told last */
+  private readonly unread = new Map<string, Map<number, number>>()
+  /** what was answered on a host: a list it was asked for before that still has it */
+  private readonly answered = new Map<string, Map<string, number>>()
+  /** the questions for a host's list are numbered: an answer that comes late does not replace a newer one */
+  private asked = 0
+  private readonly heard = new Map<string, number>()
   private readonly machines = new Map<string, Machine>()
   private readonly places = new Map<string, Place>()
   private readonly versions = new Map<string, Versioned>()
@@ -80,12 +87,19 @@ export class Federation {
 
   /** What its creatures need the person for. A host from before there was such a list has none. */
   private async askNeeds(id: string, unread: Map<number, number>): Promise<void> {
+    const n = ++this.asked
+    this.unread.set(id, unread)
     const wrote = [...unread].filter(([, n]) => n > 0).map(([c, n]) => `${c}:${n}`).join(',')
     try {
       const r = await this.request(id, 'GET', `/api/needs${wrote ? `?wrote=${wrote}` : ''}`, { accept: 'application/json' }, undefined, 25_000)
       const said = r.status === 200 ? readNeeds(JSON.parse((await r.body()).toString('utf8'))) : null
       if (r.status !== 200) r.stream.resume()
-      if (said) this.wants.set(id, said)
+      if (n < (this.heard.get(id) ?? 0)) return
+      this.heard.set(id, n)
+      const answered = this.answered.get(id)
+      // a list that was asked for after an answer knows of it
+      for (const [need, at] of answered ?? []) if (at < n) answered!.delete(need)
+      if (said) this.wants.set(id, answered?.size ? without(said, new Set(answered.keys())) : said)
       else this.wants.delete(id)
     } catch { /* it keeps what it last said */ }
   }
@@ -102,6 +116,15 @@ export class Federation {
       this.versions.set(id, cleanVersioned(said))
     } catch { /* it keeps what it last said */ }
   }
+  /** One thing that waited on a host was answered: it is off the list now, not when the host is asked next. */
+  settled(id: string, need: string): void {
+    const l = this.answered.get(id) ?? new Map<string, number>()
+    this.answered.set(id, l.set(need, this.asked))
+    const had = this.wants.get(id)
+    if (had) this.wants.set(id, without(had, new Set([need])))
+  }
+  /** Asks one host again what needs the person, after something was done there. */
+  async look(id: string): Promise<void> { if (this.hostsReg.byId(id)) await this.askNeeds(id, this.unread.get(id) ?? new Map()) }
   needs(hostId: string): Needs | null { return this.wants.get(hostId) ?? null }
   /** What kind of place a host said it is; null when it is from before it could. */
   place(hostId: string): Place | null { return this.places.get(hostId) ?? null }
