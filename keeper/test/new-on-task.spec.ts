@@ -29,6 +29,9 @@ test('who comes for a task stands apart on the page of all, and gets a task on i
   await expect(page.getByRole('link', { name: /Check <b>the invoices<\/b>/ })).toBeVisible()
   const job = (await api(page, '/jobs')).jobs[0]
   expect([job.who.id, job.text]).toEqual([2, 'Check <b>the invoices</b>.'])
+  await page.getByRole('combobox', { name: /^Who may call it/ }).click()
+  await page.getByRole('option', { name: 'You and your agents' }).click()
+  await expect.poll(async () => (await api(page, '/creatures')).creatures.find((c: any) => c.id === 2).onTask.agents).toBe(true)
   await page.getByRole('combobox', { name: /^Stops at the latest after/ }).click()
   await page.getByRole('option', { name: '1 hour' }).click()
   await expect.poll(async () => (await api(page, '/creatures')).creatures.find((c: any) => c.id === 2).onTask.minutes).toBe(60)
@@ -56,7 +59,7 @@ test('one that lives here comes for a task from now on, and the other way round'
   await page.getByRole('button', { name: 'Let it come for a task' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Let it come for tasks' }).click()
   await expect(page.getByRole('heading', { name: 'Pip comes for a task' })).toBeVisible()
-  expect((await api(page, '/creatures')).creatures.find((c: any) => c.id === 3).onTask).toEqual({ minutes: 15, ready: false, here: true })
+  expect((await api(page, '/creatures')).creatures.find((c: any) => c.id === 3).onTask).toEqual({ minutes: 15, ready: false, here: true, agents: true })
   await go(page, '#/c/3')
   await expect(page.getByRole('heading', { level: 1, name: 'Pip gets ready' })).toBeVisible()
   await page.locator('.ota').getByRole('button', { name: 'Let it live here' }).click()
@@ -89,8 +92,22 @@ test('a new one can come for tasks: it has no end, and one question less', async
   const born = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/creatures')), set = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/creature/on-task'))
   await page.getByRole('button', { name: 'Wake it' }).click()
   expect((await born).postDataJSON()).toMatchObject({ lifespanDays: null, mode: 'with', runtime: 'container' })
-  expect((await set).postDataJSON()).toEqual({ minutes: 5 })
+  expect((await set).postDataJSON()).toEqual({ minutes: 5, agents: true })
   expect((await (await set).response())!.status()).toBe(200)
   await expect(page.getByRole('heading', { level: 1, name: 'It is waking up' })).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('what one agent called another for stands under Work, and asks nothing of you', async ({ page }) => {
+  await enter(house, page, '#/c/2')
+  const job = (await api(page, '/jobs')).jobs[0]
+  const by = { ...job, id: 900, text: 'Check the website.', by: { id: 3, name: 'Pip' }, state: 'ready', group: 'done', run: { ...job.run, id: 900, state: 'ready', fresh: false, endedAt: Date.now(), result: { title: 'Two links are dead', about: '', text: 'Both on the first page.', items: [], files: [], how: [] } } }
+  await page.route(/\/api\/jobs$/, async (r) => { const a = await (await r.fetch()).json(); await r.fulfill({ json: { ...a, jobs: [by, ...a.jobs] } }) })
+  await page.route(/\/api\/jobs\/900$/, (r) => r.fulfill({ json: { job: by, runs: [{ ...by.run, turns: [] }] } }))
+  await page.reload()
+  await expect(page.locator('.otl')).toContainText('Called by Pip')
+  await page.getByRole('link', { name: /Check the website/ }).click()
+  await expect(page.getByRole('heading', { name: 'Two links are dead' })).toBeVisible()
+  await expect(page.getByText('What comes of it goes back to it.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Good, thanks' })).toHaveCount(0)
 })

@@ -406,6 +406,7 @@ export class Projects {
       if (typeof id !== 'number' || !this.people.ids().includes(id)) throw new No('no such creature', 404)
       const l = this.chat().me(id)
       if (this.people.life(id)?.copy) throw new No(`${this.people.name(id) ?? 'it'} is a copy, and copies hear of no room, so it cannot be in a team`, 409)
+      if (this.people.comes?.(id)) throw new No(`${this.people.name(id) ?? 'it'} comes only for a task, so it cannot be in a team. Whoever leads can call it for one`, 409)
       if (!l) throw new No(this.people.life(id) ? `${this.people.name(id) ?? 'it'} lives on its own, so it cannot be in a team` : 'nobody lives there', 409)
       return l
     })
@@ -929,9 +930,9 @@ export class Projects {
   }
 
   // ---- looked at every minute
-  /** Whoever has died, or lives on its own now, is in no team any more; and what is still owed is told. */
+  /** Whoever has died, lives on its own now, or comes only for tasks, is in no team any more; and what is still owed is told. */
   settle(): void {
-    const gone = (l: Life) => { const x = this.people.life(l.creature); return x !== undefined && (x === null || x.id !== l.life || x.alone) }
+    const gone = (l: Life) => { const x = this.people.life(l.creature); return x !== undefined && (x === null || x.id !== l.life || x.alone || !!this.people.comes?.(l.creature)) }
     for (const p of this.all<Project>("SELECT * FROM projects WHERE state NOT IN ('done', 'ended')")) {
       const left = this.team(p).filter(gone)
       if (left.length) this.tx(() => {

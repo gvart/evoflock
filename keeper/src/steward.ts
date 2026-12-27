@@ -786,9 +786,10 @@ export function makeSteward(o: StewardOptions) {
   const did = async (cmd: Record<string, unknown>, env: HelperEnv): Promise<void> => { const r = await handle(cmd, env); if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'that did not work') }
   /** From now on it comes for tasks, with this many minutes for each, or lives here again: null. */
   async function taskSet(id: number, c: Record<string, unknown>): Promise<Result> {
-    const extra = Object.keys(c).filter((k) => k !== 'do' && k !== 'minutes'), { minutes } = c
+    const extra = Object.keys(c).filter((k) => !['do', 'minutes', 'agents'].includes(k)), { minutes, agents } = c
     if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
     if (minutes !== null && !MINUTES.includes(minutes as 5)) throw new Refused(400, `minutes must be ${MINUTES.join(', ')}, or null`)
+    if (agents !== undefined && (typeof agents !== 'boolean' || minutes === null)) throw new Refused(400, 'agents must be true or false, and goes with minutes')
     const env = envFor(id)!, k = env.life?.keeperData, life = k === undefined ? undefined : readLives(k).find((l) => l.diedAt === null), birth = k === undefined ? null : readBirth(k)
     const lifeId = life?.lifeId ?? (birth?.state === 'preparing' ? birth.lifeId : undefined)
     if (k === undefined || lifeId === undefined || (life && isOver({ ...env, ...env.life! }))) throw new Refused(409, 'nobody lives there')
@@ -798,7 +799,8 @@ export function makeSteward(o: StewardOptions) {
       if (life?.copyOf) throw new Refused(409, 'a copy cannot come for tasks; keep it first')
       if (life?.mode === 'alone') throw new Refused(409, 'it lives on its own, so it takes no jobs')
       // how it was is asked when it is made ready: a birth has no settings yet
-      keepOnTask(k, t ? { ...t, minutes: minutes as number } : { lifeId, at: o.clock(), minutes: minutes as number, was: null, ready: false, gone: false })
+      const { agents: had, ...is } = t ?? { lifeId, at: o.clock(), was: null, ready: false, gone: false }
+      keepOnTask(k, { ...is, minutes: minutes as number, ...((agents as boolean | undefined) ?? had ? { agents: true as const } : {}) })
       return { ok: true }
     }
     if (!t) return { ok: true }
