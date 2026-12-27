@@ -530,6 +530,8 @@ test('environments say their version: an older one is upgraded after a question,
   await card('attic').getByRole('button', { name: 'Upgrade attic to 0.12.0' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Upgrade', exact: true }).click()
   await expect(card('attic').getByText('Upgrading to 0.12.0…')).toBeVisible()
+  // and where it stands, as far as that is seen from here
+  await expect(card('attic')).toContainText(/Asking attic|Fetching and installing · just started/)
   expect(asked).toEqual([['/api/environments/h1/upgrade', { version: '0.12.0' }]])
   // one from before it could say its version: the command to run there
   await card('cellar').getByRole('button', { name: 'How to upgrade cellar' }).click()
@@ -551,6 +553,7 @@ test('environments say their version: an older one is upgraded after a question,
   await expect(page.getByRole('dialog')).toContainText('Upgrade 3 environments to 0.12.0?')
   await page.getByRole('dialog').getByRole('button', { name: 'Upgrade', exact: true }).click()
   await expect(page.getByText('Upgrading to 0.12.0…')).toHaveCount(3)
-  expect(asked.map((a) => (a as [string])[0])).toEqual(['/api/environments/h1/upgrade', '/api/environments/h2/upgrade', '/api/environments/h3/upgrade'])
+  // said at once, while each is still being asked
+  await expect.poll(() => asked.map((a) => (a as [string])[0])).toEqual(['/api/environments/h1/upgrade', '/api/environments/h2/upgrade', '/api/environments/h3/upgrade'])
   expect(wrong).toEqual([])
 })

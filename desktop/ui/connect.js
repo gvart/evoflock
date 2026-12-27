@@ -148,17 +148,29 @@ function drawOld() {
   if (!s.old) return
   const o = s.old, { hostname } = new URL(o.origin), has = o.version ? `version ${o.version}` : 'older than 0.12.0'
   $('old-title').textContent = o.updating ? 'Updating your house' : 'Your house needs an update'
-  $('old-lead').textContent = o.updating ? `Evoflock on ${hostname} fetches version ${s.version} itself. That takes a few minutes, and it then opens by itself.`
+  $('old-lead').textContent = o.updating ? `Evoflock on ${hostname} fetches version ${s.version} itself. It opens by itself when it is done, and you can leave this window open meanwhile.`
     : `Evoflock on ${hostname} is ${has}, and this app is ${s.version}. ${o.self === 'login' ? 'It fetches the update itself, which takes a few minutes. For that it asks for the password of your house, the one you open it with. No password of that computer is needed.' : o.self ? 'It fetches the update itself, which takes a few minutes. No password of that computer is needed.' : o.self === null ? '' : `The update takes 5 to 20 minutes. ${o.version ? 'This house can’t fetch it itself' : 'This house is from before it could fetch an update itself'}, so the app signs in to that computer for it.`}`
   $('old-update').disabled = o.updating || o.self === null
   $('old-go').hidden = o.updating
+  $('old-update').hidden = o.updating
+  $('old-run').hidden = !o.updating
+  let late = false
+  if (o.updating) {
+    step($('old-steps'), [['ask', 'Ask your house to update'], ['install', `It fetches and installs version ${s.version}`], ['restart', 'It starts anew'], ['open', 'Open it']], o.step ?? 'ask', false)
+    const min = Math.floor((Date.now() - (o.since ?? Date.now())) / 60_000)
+    late = min >= LATE_MIN
+    $('old-line').textContent = late ? `${min} minutes so far, which is longer than usual. It may still come to an end: a house gives up after 45 minutes and says why. You can also sign in to that computer instead.`
+      : `${min < 1 ? 'Started just now' : min === 1 ? '1 minute so far' : `${min} minutes so far`}. A fast computer needs a minute, a small one up to 20.`
+    if (!ticking) ticking = setInterval(() => { if (s.old?.updating) drawOld(); else { clearInterval(ticking); ticking = 0 } }, 5000)
+  }
   $('old-pass-row').hidden = o.updating || o.self !== 'login'
   $('old-foot').textContent = o.updating ? 'Whoever lives there stays, with all they know.' : 'Whoever lives there stays, with all they know. If you go on without the update, some things may not work.'
   if (o.self === 'login' && !o.updating && pane === 'old' && !askedPass) { askedPass = true; $('old-pass').focus() }
   $('old-said').textContent = o.updating ? '' : o.error ? `The update did not work. ${o.error}` : said
-  $('old-ssh-row').hidden = o.updating || !o.self || !(o.error || said)
+  $('old-ssh-row').hidden = o.updating ? !late : !o.self || !(o.error || said)
 }
-let said = '', askedPass = false
+let said = '', askedPass = false, ticking = 0
+const LATE_MIN = 25
 const bySsh = () => {
   updating = true
   if (!$('host').value) $('host').value = new URL(s.old.origin).hostname.replace(/^\[|\]$/g, '')

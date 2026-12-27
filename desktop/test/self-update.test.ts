@@ -48,8 +48,10 @@ test('the update is asked of the house itself, and what stands in the way is sai
 })
 
 test('the app waits until the house has the version: silence while it starts anew is no failure', async () => {
-  const w = world({ versions: ['0.12.0', undefined, undefined, '0.14.0'] })
-  assert.equal(await w.u.follow(origin, '0.14.0'), null)
+  const w = world({ versions: ['0.12.0', undefined, undefined, '0.14.0'] }), steps: string[] = []
+  assert.equal(await w.u.follow(origin, '0.14.0', (step) => { if (steps.at(-1) !== step) steps.push(step) }), null)
+  // what can be seen of it from outside, in its order
+  assert.deepEqual(steps, ['install', 'restart', 'open'])
   assert.equal(w.clock(), 4 * EVERY_MS)
   // one that failed says why, and one that never ends is given up
   const failed = world({ versions: ['0.12.0'], standing: { version: '0.12.0', upgrades: true, upgrade: { to: '0.14.0', state: 'failed', error: 'GitHub could not be reached from that computer.' } } })
