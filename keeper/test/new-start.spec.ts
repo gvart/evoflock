@@ -40,9 +40,9 @@ test('from the film to the first one: everything that was answered is kept or se
 
   await title(page, 'What do you want to do?')
   await expect(page.getByRole('radio', { name: /^Get work done/ })).toBeChecked()
-  await expect(page.getByText('Your menu: Agents, Inbox, Work, Lab.')).toBeVisible()
+  await expect(page.getByText('Your menu: Inbox, Work, Agents, Lab.')).toBeVisible()
   await page.getByText('Breed and test').click()
-  await expect(page.getByText('Your menu: Agents, Inbox, Work, Talk, Whiteboards, Lab.')).toBeVisible()
+  await expect(page.getByText('Your menu: Inbox, Work, Talk, Agents, Whiteboards, Lab.')).toBeVisible()
   await page.getByRole('checkbox', { name: /^Whiteboards/ }).uncheck()
   await expect(page.getByText('Your own choice')).toBeVisible()
   await press(page, 'Next')
