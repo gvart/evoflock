@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.15.0](https://github.com/gvart/evoflock/compare/v0.14.0...v0.15.0) (2026-12-27)
+
+
+### New
+
+* environments are clear rows, and one can be removed ([#187](https://github.com/gvart/evoflock/issues/187)) ([6a98f1d](https://github.com/gvart/evoflock/commit/6a98f1da5f0a6f0a54f446f27a2d149baf0143c9))
+* the app updates a house on another computer without that computer's password ([#184](https://github.com/gvart/evoflock/issues/184)) ([ff18088](https://github.com/gvart/evoflock/commit/ff18088273ce3819f5a31bda35cb82419226e1f2))
+
+
+### Fixed
+
+* the chat scrolls smoothly and keeps what you read in place ([#186](https://github.com/gvart/evoflock/issues/186)) ([01bdf4c](https://github.com/gvart/evoflock/commit/01bdf4c9059472990668ae266edb9f72eb0edbc2))
+* the empty answer field in the Inbox shows no scrollbar ([#182](https://github.com/gvart/evoflock/issues/182)) ([8154aaf](https://github.com/gvart/evoflock/commit/8154aaf2a2a9bce97ed6ddda98868062e3173529))
+* the highlight in the side menu no longer jumps after the mouse ([#185](https://github.com/gvart/evoflock/issues/185)) ([5387374](https://github.com/gvart/evoflock/commit/538737484c02f460b96441822af98f9de1702d53))
+
 ## [0.14.0](https://github.com/gvart/evoflock/compare/v0.13.0...v0.14.0) (2026-12-27)
 
 
