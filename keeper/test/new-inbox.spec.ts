@@ -60,6 +60,8 @@ test('a question is answered with a choice or in your own words; a refusal is sa
   await expect(chosen(page).getByRole('button', { name: 'A lamp' })).toBeVisible()
   await chosen(page).getByRole('button', { name: 'In my own words' }).click()
   await expect(chosen(page).getByRole('textbox')).toBeFocused()
+  // one empty line fits the field: no scrollbar in it
+  expect(await chosen(page).getByRole('textbox').evaluate((t) => t.scrollHeight <= t.clientHeight)).toBe(true)
   await chosen(page).getByRole('button', { name: 'Send' }).click()
   await expect(chosen(page).getByRole('alert')).toHaveText('Write your answer first.')
   await chosen(page).getByRole('textbox').fill('A book, please')
