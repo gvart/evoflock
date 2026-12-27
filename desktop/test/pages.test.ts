@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { answerFor, isOlder, pageFile, versionOf } from '../src/pages.ts'
 
@@ -35,4 +36,13 @@ test('which version a house is, and whether it is older than the app', async () 
   assert.equal(await says({ 'x-evoflock-version': '<b>' }), null)
   assert.equal(await versionOf(origin, async () => { throw new Error('gone') }), undefined)
   assert.deepEqual([isOlder(null, '0.12.0'), isOlder('0.11.0', '0.12.0'), isOlder('0.12.0', '0.12.0'), isOlder('0.13.0', '0.12.0')], [true, true, false, false])
+})
+
+test('the setup windows have the same letters as the pages, byte for byte', () => {
+  const pages = join(import.meta.dirname, '..', '..', 'keeper', 'public'), ui = join(import.meta.dirname, '..', 'ui')
+  const fonts = readdirSync(join(pages, 'fonts'))
+  assert.ok(fonts.some((f) => f.endsWith('.woff2')))
+  assert.deepEqual(readdirSync(join(ui, 'fonts')), fonts)
+  for (const f of ['fonts.css', ...fonts.map((x) => join('fonts', x))]) assert.ok(readFileSync(join(ui, f)).equals(readFileSync(join(pages, f))), f)
+  for (const page of readdirSync(ui).filter((f) => f.endsWith('.html'))) assert.match(readFileSync(join(ui, page), 'utf8'), /href="fonts\.css"[^]*font-src 'self'|font-src 'self'[^]*href="fonts\.css"/, page)
 })

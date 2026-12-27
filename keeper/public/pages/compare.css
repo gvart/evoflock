@@ -3,7 +3,7 @@
 .cm .vs-nd.now { width: 60px; height: 56px; margin: -28px 0 0 -30px }
 .cm-pk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px } .cm-pk > .cs { flex: 0 1 300px } .cm-ar { display: grid; color: var(--t3) }
 .cm-two { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px 64px; padding: 8px 0 90px } .cm-two > section { min-width: 0 }
-.cm-r { display: grid; grid-template-columns: 110px minmax(0, 1fr) 20px minmax(0, 1fr); gap: 0 18px; align-items: center; min-height: 66px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 18px; line-height: 1.35; overflow-wrap: anywhere } .cm-r:first-child { border: 0 } .cm-r .no { color: var(--t3) }
+.cm-r { display: grid; grid-template-columns: 110px minmax(0, 1fr) 20px minmax(0, 1fr); gap: 0 18px; align-items: center; min-height: 66px; padding: 10px 0; border-top: 1px solid var(--line); font-size: var(--fs-3); line-height: 1.35; overflow-wrap: anywhere } .cm-r:first-child { border: 0 } .cm-r .no { color: var(--t3) }
 .cm-do { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line) } .cm-do > .sm { flex: 1 1 200px } .cm-bk { max-width: 100% }
 @media (max-width: 1180px) { .cm-two { grid-template-columns: minmax(0, 1fr) 260px; gap: 24px 40px } .cm-r { grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr) } .cm-r > .sm { grid-column: 1 / 4 } }
 .m .cm-two { grid-template-columns: minmax(0, 1fr); padding: 0 } .m .cm-pk { display: grid; grid-template-columns: 20px minmax(0, 1fr); } .m .cm-pk > .cs { grid-column: 2 }

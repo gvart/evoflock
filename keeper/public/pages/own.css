@@ -6,5 +6,5 @@
 .owh { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px } .owh .tx { display: inline-flex; align-items: center; gap: 4px }
 .owb { font-size: 20px; font-weight: 650; letter-spacing: -.01em; overflow-wrap: anywhere }
 .owd { display: grid; gap: 6px; margin: 2px 0 0 } .owd > div { display: flex; justify-content: space-between; gap: 16px } .owd dt { color: var(--t2) } .owd dd { margin: 0; font-weight: 600 }
-.owc .dst { height: 18px; border-radius: 6px; margin-top: 4px } .owk { display: flex; justify-content: space-between }
+.owc .dst { height: 18px; border-radius: var(--r-1); margin-top: 4px } .owk { display: flex; justify-content: space-between }
 .m .owg, .owg:only-child { grid-template-columns: minmax(0, 1fr) } @media (max-width: 1240px) { .owg { grid-template-columns: minmax(0, 1fr) } }

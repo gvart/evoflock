@@ -1,6 +1,6 @@
 @import "./app-frame.css";
 /* What was spent */
-.coh { margin: 22px 0 14px } .cos { font-size: 40px; font-weight: 650; letter-spacing: -.03em; line-height: 1.1 } .coh .tx { display: inline-flex }
+.coh { margin: 22px 0 14px } .cos { font-size: var(--fs-7); font-weight: 650; letter-spacing: -.03em; line-height: 1.1 } .coh .tx { display: inline-flex }
 .cof { margin: 0 0 30px } .cof figcaption { margin-bottom: 10px }
 .cob { display: flex; height: 180px; border-bottom: 1px solid var(--edge) }
 .coc { flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px } .coc:hover { background: var(--quiet) }
@@ -14,4 +14,4 @@
 .con { display: flex; align-items: center; gap: 10px; min-width: 0 } .con > span:last-child { min-width: 0; overflow-wrap: anywhere } .con .sm { display: block }
 .col { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
 .con2 { margin-top: 26px; max-width: 760px }
-.m .cob { height: 140px } .m .cos { font-size: 34px } .m .coh .tx { min-height: 44px }
+.m .cob { height: 140px } .m .cos { font-size: var(--fs-6) } .m .coh .tx { min-height: 44px }
