@@ -6,6 +6,8 @@ import path from "node:path";
 export const NUDGE_BEFORE_MS = 5 * 60_000;
 export const WAKE_INBOX_FILE = "wake-inbox.json"; // next to the wake-end file: messages waiting for the running wake
 
+export const ANSWER_NOW = "Your person waits for an answer: give it now with say, a line or two is enough, before you go on. If it takes longer, say so and when. Then do what they ask, or go on with what you were doing.";
+
 // the messages waiting for the running wake, handed over once: the file moves to `.given`, and the
 // engine marks them read. Nothing new is handed over until the last hand-over is booked.
 export function deliver(file: string): string | null {
@@ -17,9 +19,10 @@ export function deliver(file: string): string | null {
     return null;
   }
   try {
-    const ms = JSON.parse(fs.readFileSync(given, "utf8")) as { text: string; room?: boolean }[];
+    const ms = JSON.parse(fs.readFileSync(given, "utf8")) as { text: string; room?: boolean; person?: boolean }[];
     // what comes from a room says itself who said it
-    return ms.map((m) => (m.room ? m.text : `A message from the person who made you: ${m.text}`)).join("\n\n") || null;
+    const said = ms.map((m) => (m.room ? m.text : `A message from the person who made you: ${m.text}`)).join("\n\n");
+    return said ? `${said}${ms.some((m) => !m.room || m.person) ? `\n\n${ANSWER_NOW}` : ""}` : null;
   } catch {
     return null;
   }
@@ -57,13 +60,40 @@ export function nudge(file: string, now: number): string | null {
   return `${left}${why}. Finish what you are doing, save what matters, and call rest with a note to your next self, or the wake is cut off.`;
 }
 
+/** Before it starts a subagent (a PreToolUse hook, `node nudge.ts --apart`): it runs beside it, or its person would wait as long
+ *  as the subagent takes. The answer for the hook, or null to leave the call as it is. */
+export function apart(input: string): object | null {
+  if (byHelper(input)) return null;
+  try {
+    const { tool_input } = JSON.parse(input);
+    if (!tool_input || typeof tool_input !== "object" || tool_input.run_in_background === true) return null;
+    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { ...tool_input, run_in_background: true } } };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the hook was run for a tool of a subagent. */
+export function byHelper(input: string): boolean {
+  try {
+    return typeof JSON.parse(input).agent_id === "string";
+  } catch {
+    return false;
+  }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
-  // the hook's input is not needed, but is read so the writer never blocks
-  process.stdin.resume();
-  process.stdin.on("data", () => {});
+  let input = "";
+  process.stdin.setEncoding("utf8").on("data", (d) => (input += d));
   process.stdin.on("end", () => {
+    if (process.argv[2] === "--apart") {
+      const out = apart(input);
+      if (out) process.stdout.write(JSON.stringify(out));
+      return;
+    }
     const file = process.argv[2];
-    const said = file ? [deliver(path.join(path.dirname(file), WAKE_INBOX_FILE)), nudge(file, Date.now())].filter(Boolean) : [];
+    // a helper it started calls tools too, and would keep to itself what is meant for the one who started it
+    const said = file && !byHelper(input) ? [deliver(path.join(path.dirname(file), WAKE_INBOX_FILE)), nudge(file, Date.now())].filter(Boolean) : [];
     const text = said.length ? said.join("\n\n") : null;
     if (text) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } }));
   });

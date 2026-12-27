@@ -167,3 +167,38 @@ test("what the model said before such an error is still its own", async () => {
   const events = await collect(adapter({ FAKE_CLAUDE_JSONL: jsonl(spoken, ...lines) }));
   assert.deepEqual(events.filter((e) => e.type === "text"), [{ type: "text", text: "hi" }]);
 });
+
+test("an answer that ends while a command still runs is not the end: it takes its person's words meanwhile, and goes on", async () => {
+  const bin = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "claude-")), "claude.mjs");
+  const program = (own: boolean, rest: boolean) => `#!/usr/bin/env node
+import readline from "node:readline";
+const out = (o) => console.log(JSON.stringify(o));
+const say = (...content) => out({ type: "assistant", message: { content } });
+const result = (n) => out({ type: "result", is_error: false, total_cost_usd: n });
+let n = 0;
+readline.createInterface({ input: process.stdin }).on("line", (l) => {
+  if (n++) {
+    say({ type: "text", text: "heard: " + JSON.parse(l).message.content });
+    result(2);
+    out({ type: "system", subtype: "background_tasks_changed", tasks: [] });
+    say({ type: "text", text: "it is done" });
+    return result(3);
+  }
+  say({ type: "tool_use", id: "t1", name: "Bash", input: { command: "make"${own ? ", run_in_background: true" : ""} } }${rest ? ', { type: "tool_use", id: "t2", name: "mcp__self__rest", input: {} }' : ""});
+  out({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "b1", task_type: "local_bash" }] });
+  out({ type: "system", subtype: "task_started", task_id: "b1", tool_use_id: "t1" });
+  result(1);
+});
+`;
+  const go = async (own: boolean, rest: boolean) => {
+    fs.writeFileSync(bin, program(own, rest), { mode: 0o755 });
+    const words = ["are you there?"], out: ModelEvent[] = [];
+    for await (const e of claudeAdapter({ bin, mcpConfig: () => ({}), env: process.env }).run({ kind: "wake", wakeId: 1, model: "opus", system: "s", prompt: "p", cwd: os.tmpdir(), words: () => words.shift() ?? null }, new AbortController().signal)) out.push(e);
+    const end = out.at(-1)!;
+    return [out.flatMap((e) => (e.type === "text" ? [e.text] : [])), end.type === "end" && end.costUsd];
+  };
+  assert.deepEqual(await go(false, false), [["heard: are you there?", "it is done"], 3]);
+  // a program it put there itself, or rest, ends the wake as ever
+  assert.deepEqual(await go(true, false), [[], 1]);
+  assert.deepEqual(await go(false, true), [[], 1]);
+});

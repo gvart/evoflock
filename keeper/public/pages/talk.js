@@ -4,6 +4,7 @@
 // #/talk, #/talk/<room>, #/talk/<room>/<message>
 import { get } from '../lib/api.js'
 import { answerTo, chat, chooseFiles, bringFiles, draftOf, fileUrl, loadChat, loadCommands, loadWords, onChat, openRooms, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
+import { chatState } from '../lib/chat-state.js'
 import { commandList, didCard, said } from '../lib/chat-parts.js'
 import { colourOf, creature } from '../lib/creature.js'
 import { face, faces as FACES, faceSays } from '../lib/faces.js'
@@ -165,7 +166,7 @@ function composer(cx, S, r) {
   const after = () => { Object.assign(S, { fresh: Infinity, at: null, cat: null, go: 'end' }); cx.draw() }
   const go_ = async () => { S.at = null; S.stay.end = true; if (await sendDraft(r.id)) after(); box(cx) }
   const key = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void go_() } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !d.text) { e.preventDefault(); step(cx, e.key === 'ArrowUp' ? -1 : 1) } else if (e.key === 'Escape' && (d.edit || d.answers || d.about || d.only !== null)) { e.preventDefault(); e.stopPropagation(); if (d.edit) d.text = ''; Object.assign(d, { edit: null, answers: null, about: '', only: null }); cx.draw() } }
-  return html`<div class="tcm" key=${`c${r.id}`}><form class="cmp" onsubmit=${(e) => { e.preventDefault(); void go_() }}>${commandList(r.id, again)}
+  return html`<div class="tcm" key=${`c${r.id}`}>${chatState(r, { wake: true })}<form class="cmp" onsubmit=${(e) => { e.preventDefault(); void go_() }}>${commandList(r.id, again)}
 ${S.menu === 'plus' ? html`<div class="flo up tmm" key="plus" role="group" aria-label="Add something"><button type="button" class="mi" onclick=${() => { S.menu = ''; cx.draw(); chooseFiles(r.id) }}>${icon('file')}Files, 1 to 20</button>${r.kind === 'room' ? html`<button type="button" class="mi" onclick=${() => { S.menu = ''; S.poll = { q: '', at: ['', ''], busy: false }; cx.draw(); setTimeout(() => cx.el.querySelector('#tq')?.focus(), 0) }}>${icon('ask')}Ask everyone</button>${r.members.length > 1 ? html`<button type="button" class="mi" onclick=${() => { S.menu = ''; open(cx, 'only') }}>${icon('eye')}Say it to only one</button>` : ''}` : ''}<button type="button" class="mi" onclick=${() => { S.menu = ''; d.text = '/'; again() }}>${icon('house')}Ask the house for something</button></div>` : ''}
 ${S.menu === 'only' ? html`<div class="flo up tmm" key="only" role="group" aria-label="Who alone gets it">${r.members.map((m) => html`<button type="button" class="mi" key=${m.creature} ?disabled=${m.takesOnly === false} onclick=${() => { S.menu = ''; d.only = m.creature; again() }}>${who(m.creature, 28)}<span>${m.name}${m.takesOnly === false ? html`<span class="sm">Not until it is updated</span>` : ''}</span></button>`)}</div>` : ''}
 ${d.answers || d.edit || d.about || d.only !== null ? html`<div class="tgs">${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}${d.answers ? tag(`Answer to ${re ? named(re) : 'it'}`, () => { d.answers = null }) : ''}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.only !== null ? tag(`Only to ${onlyTo}`, () => { d.only = null }) : ''}</div>` : ''}
