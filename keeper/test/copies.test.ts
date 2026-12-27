@@ -39,6 +39,64 @@ function world() {
   const staged = () => { const d = join(w.roots.keeperData, 'copies'); return existsSync(d) ? readdirSync(d) : [] }
   return { ...w, sql, texts, ok, no, copy, end, livesOf: lives, staged, NEW, at }
 }
+const over = { mode: 'with', lifespanDays: null }
+test('who lived before is brought back with its mind and its files, and is no copy', async () => {
+  const w = world(), kid = await w.copy()
+  await w.ok({ do: 'copy-keep', creature: kid })
+  const p = pathsOf(w.roots, kid), note = join(p.home, 'home', 'plans', 'note.md')
+  mkdirSync(join(p.home, 'home', 'plans'), { recursive: true })
+  writeFileSync(note, 'Buy a boat.')
+  const back = { do: 'creature-new', ...over, from: { creature: kid, life: 1, back: true } }
+  await w.no(back, 409, /not over/)
+  await w.end(kid)
+  assert.equal(existsSync(note), false)
+  const r = await w.ok(back)
+  assert.equal(r.creatureId, kid, 'nobody else lives in its place')
+  await w.no(back, 409, /being brought back|brought back before/)
+  await lastBirth
+  assert.deepEqual(w.texts(kid), w.texts(1))
+  assert.equal(readFileSync(note, 'utf8'), 'Buy a boat.')
+  writeFileSync(note, 'Sold.')
+  writeFileSync(join(p.home, 'home', 'plans', 'new.md'), 'It can write there.')
+  const [was, is] = w.livesOf(kid)
+  assert.deepEqual([is!.diedAt, is!.name, is!.copyOf, is!.back, is!.parents], [null, was!.name, undefined, { creature: kid, lifeId: 1 }, was!.parents])
+  assert.equal(readFileSync(join(was!.archivePath!, 'home', 'plans', 'note.md'), 'utf8'), 'Buy a boat.', 'what was put away stays')
+  const tree = (await w.ok({ do: 'family-get' })).family!.people
+  assert.deepEqual(tree.filter((x) => x.creature === kid).map((x) => [x.id, x.back, x.goesOn, x.kept]), [[`${kid}-1`, null, `${kid}-2`, true], [`${kid}-2`, `${kid}-1`, null, false]])
+  assert.deepEqual(w.staged(), [])
+  // its next end keeps whose life it was, and it can come once more
+  await w.end(kid)
+  assert.deepEqual(w.livesOf(kid)[1]!.back, { creature: kid, lifeId: 1 })
+  await w.no(back, 409, /later life/)
+  await w.ok({ ...back, from: { creature: kid, life: 2, back: true } })
+  await lastBirth
+  assert.equal(w.livesOf(kid).length, 3)
+})
+
+test('who is brought back gets a place of its own when somebody else lives there now', async () => {
+  const w = world(), kid = await w.copy()
+  await w.ok({ do: 'copy-keep', creature: kid })
+  await w.end(kid)
+  await w.ok({ do: 'creature-new', ...over, creature: kid })
+  await lastBirth
+  const r = await w.ok({ do: 'creature-new', ...over, from: { creature: kid, life: 1, back: true } })
+  await lastBirth
+  assert.equal(r.creatureId, kid + 1)
+  assert.deepEqual(w.texts(kid + 1), w.texts(1))
+  assert.deepEqual(w.livesOf(kid + 1)[0]!.back, { creature: kid, lifeId: 1 })
+})
+
+test('wrong words about whom to bring back are refused', async () => {
+  const w = world()
+  const from = { creature: 1, life: 1, back: true }
+  await w.no({ do: 'creature-new', ...over, from: { ...from, with: ['name'] } }, undefined, /nothing can be chosen/)
+  await w.no({ do: 'creature-new', ...over, from: { ...from, life: 9 } }, 404, /no such life/)
+  await w.no({ do: 'creature-new', ...over, from: { ...from, creature: 9 } }, 404, /no such creature/)
+  await w.no({ do: 'creature-new', ...over, from, name: 'Bo' }, 400, /cannot be given: name/)
+  await w.no({ do: 'creature-new', ...over, from, runtime: 'container' }, 400, /has a place already/)
+  assert.deepEqual(w.staged(), [])
+})
+
 const files = (dir: string): string[] => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name))
 
 test('a copy has the whole mind, and nothing of what the other one lived through or was told', async () => {

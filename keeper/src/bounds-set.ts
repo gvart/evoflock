@@ -177,6 +177,8 @@ export function makeBinder(o: BinderOptions) {
       const b: Bound | null = typeof from === 'number' ? boundOf(o.dir, from) : off?.length ? { off, at: 0 } : null
       put(id, b ? { off: b.off, at: o.clock(), ...(isOff(b, 'commands') ? { engine: await o.host.fixed() } : {}) } : null)
     },
+    /** What is switched off for whoever lives there, or lived there last. */
+    offOf: (id: number): Off[] => boundOf(o.dir, id)?.off ?? [],
     /** When the helper starts. */
     open(): void {
       once('the wall around creatures without the internet', () => o.wall.hold())

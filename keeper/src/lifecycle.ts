@@ -1,3 +1,4 @@
+import { unpackHome } from './home-keep.ts'
 import { chmodSync, closeSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { brainState, chosenName, cleanName, closeBrain, endSignal, StillOpen, timeFor } from './brain-as.ts'
@@ -54,15 +55,18 @@ export type LifeEnv = {
   disconnect?: () => void
   /** what was switched off for whoever lived here before is not for the new one, unless it is a copy of one that has it so */
   unbound?: () => Promise<void>
+  /** what is switched off for whoever lives here; kept with its life, for when it is brought back */
+  offNow?: () => string[]
 }
 /** The genes someone is born from, and whose they were. */
 export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number; /** it is a copy of the first of `parents` */ whole?: WholeMind
   /** which of `parents` gave it its look */ takesAfter?: number[]; colours?: string[]; pattern?: Pattern
   /** nobody's copy, but it lives as one: in their place, and nothing of it is kept */ guest?: true
-  /** nothing wakes it until somebody lets it go on */ held?: true }
+  /** nothing wakes it until somebody lets it go on */ held?: true
+  /** no copy, but the first of `parents` itself, who lived before and goes on; the others are its parents */ back?: { creature: number; lifeId: number } }
 /** A whole mind on its way: its file, by what its memories are found, whether one of them was deleted for good meanwhile, and
  *  what is done when it is not needed any more. */
-export type WholeMind = { file: string; marks: [id: number, mark: string, made: number][]; spoilt: boolean; over(): void }
+export type WholeMind = { file: string; marks: [id: number, mark: string, made: number][]; spoilt: boolean; /** its home folder, packed, where that comes along too */ home?: string; over(): void }
 export type NewLife = { /** one of COLOURS */ colour?: string; /** given by whoever wakes it: a name, a line about itself, sides of its nature */ name?: string; about?: string; nature?: Partial<Nature>; seed?: Seed; model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; /** what it is to do first, kept as a goal of its own */ task?: string; lastNoteFrom?: number }
 export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string; /** what it will think with, while it is prepared */ model?: string }
 
@@ -258,6 +262,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     if (given && !existsSync(join(e.creatureHome, 'engine', 'src', 'genes.ts'))) throw new Invalid('the engine on its machine is older than genes; push the engine first')
     ops.forgetJournal()
     if (whole) await giveWhole(e, whole)
+    if (whole?.home) await unpackHome(e.owner, e.creatureHome, whole.home, true)
 
     const bornAt = e.clock()
     const diesAt = n.lifespanDays === null ? null : bornAt + n.lifespanDays * DAY
@@ -286,8 +291,9 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     if (n.seed?.genes.look) { mkdirSync(e.backupDir, { recursive: true }); bornLike(e.backupDir, n.seed.genes.look, bornAt, n.lifespanDays) }
     if (n.firstMessage) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'inbox', `${bornAt}-first.json`), JSON.stringify({ text: n.firstMessage }))
     // the one its person chose goes before those of whoever it is from
+    const asCopy = (whole !== undefined && !n.seed?.back) || n.seed?.guest === true
     const colours = n.colour ? [n.colour] : n.seed?.colours
-    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(whole || n.seed.guest ? { copyOf: n.seed.parents[0]!, ...(n.seed.held ? { held: true as const } : {}) } : { parents: n.seed.parents.map(({ had: _h, ...p }) => p) }), generation: n.seed.generation } : {}), ...(colours && !n.seed?.whole && !n.seed?.guest ? { colours } : {}), ...(n.seed?.pattern && !n.seed.whole && !n.seed.guest ? { pattern: n.seed.pattern } : {}) }])
+    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(asCopy ? { copyOf: n.seed.parents[0]!, ...(n.seed.held ? { held: true as const } : {}) } : n.seed.back ? { back: n.seed.back, ...(n.seed.parents.length > 1 ? { parents: n.seed.parents.slice(1) } : {}) } : { parents: n.seed.parents.map(({ had: _h, ...p }) => p) }), generation: n.seed.generation } : {}), ...(colours && !asCopy ? { colours } : {}), ...(n.seed?.pattern && !asCopy ? { pattern: n.seed.pattern } : {}) }])
     if (n.seed?.held) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'pause'), '')
     rmSync(birthFile(e), { force: true })
     ops.enableStart()
@@ -378,7 +384,7 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   const entry: LifeEntry = {
     lifeId: life.lifeId, name, bornAt: life.bornAt, lifespanDays: life.lifespanDays, diesAt, mode: life.mode,
     diedAt: end?.at ?? now, lastWords: end?.lastWords ?? null, archivePath: dest, ...(byHand ? { endReason: ENDED_BY_YOU } : {}), ...(lost ? { lost } : {}), ...(pausedMs ? { pausedMs } : {}),
-    ...(life.parents ? { parents: life.parents } : {}), ...(life.generation !== undefined ? { generation: life.generation } : {}), ...(life.mixed ? { mixed: life.mixed } : {}), ...(life.colours ? { colours: life.colours } : {}), ...(life.pattern ? { pattern: life.pattern } : {}), ...(life.toldFamily !== undefined ? { toldFamily: life.toldFamily } : {}),
+    ...(e.offNow ? { off: e.offNow() } : {}), ...(life.back ? { back: life.back } : {}), ...(life.parents ? { parents: life.parents } : {}), ...(life.generation !== undefined ? { generation: life.generation } : {}), ...(life.mixed ? { mixed: life.mixed } : {}), ...(life.colours ? { colours: life.colours } : {}), ...(life.pattern ? { pattern: life.pattern } : {}), ...(life.toldFamily !== undefined ? { toldFamily: life.toldFamily } : {}),
   }
   rmSync(join(dest, 'life-entry.json'), { force: true })
   writeFileSync(join(dest, 'life-entry.json'), JSON.stringify(entry, null, 2) + '\n')

@@ -121,12 +121,15 @@ test('the days of all stand together, and one hour is given to everyone', async 
   expect(wrong.filter((w) => !/ERR_FAILED/.test(w))).toEqual([])
 })
 
-test('a life that is over is found below the list, and leads to looking back', async ({ page }) => {
+test('whoever is gone is not in the overview, and a small link leads to the past agents', async ({ page }) => {
   await change(page, '/creatures', (b) => ({ ...b, creatures: b.creatures.map((c: any) => (c.id === 12 ? { ...c, alive: false, awake: false } : c)) }))
   await change(page, '/family', (b) => ({ ...b, people: b.people.map((p: any) => (p.creature === 12 ? { ...p, name: 'Old Fern', died: Date.now() - 1000 } : p)) }))
   await enter(page, house.base, '#/agents', { size: 'lab' })
-  await page.getByRole('link', { name: 'One life is over' }).click()
-  await expect(page.locator('.agm').getByRole('link', { name: /Old Fern/ })).toHaveAttribute('href', /#\/lives\/12\//)
+  await expect(page.locator('.agr > li')).toHaveCount(11)
+  await expect(page.getByText('11 agents')).toBeVisible()
+  await page.getByRole('link', { name: /^Past agents/ }).click()
+  await expect(page.getByRole('heading', { name: 'Past agents' })).toBeVisible()
+  await expect(page.locator('.agm').getByRole('link', { name: 'Look back at Old Fern' })).toHaveAttribute('href', /#\/lives\/12\//)
 })
 
 test('with nobody here it says what this place is for', async ({ page }) => {
