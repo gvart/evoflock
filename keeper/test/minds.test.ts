@@ -235,7 +235,7 @@ test('a birth with a model that cannot be given leaves no creature; one without 
   assert.deepEqual(w.s.ids(), [1])
   await w.s.handle(born)
   await helper.lastBirth
-  assert.match(w.envOf(2), /^BOARD_URL=.*\nBOARD_TOKEN=[0-9a-f]{64}\n$/)
+  assert.match(w.envOf(2), /^BOARD_URL=.*\nBOARD_TOKEN=[0-9a-f]{64}\nCLAUDE_CODE_OAUTH_TOKEN=\S+\n$/, 'only the sign-in that all have')
   assert.deepEqual([w.mindOf(2), givenTo(w.models, 2)], [null, null])
 })
 

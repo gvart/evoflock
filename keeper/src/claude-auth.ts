@@ -99,6 +99,12 @@ export class ClaudeConnect {
     return (this.last = { state: 'connected', kind: c.kind, checkedAt: this.d.clock() })
   }
 
+  /** The sign-in of the house, which was tried when it was made. */
+  take(s: { kind: ClaudeKind; secret: string }): void {
+    this.d.writeEnv(envWith(this.d.readEnv(), s.kind, s.secret))
+    this.last = { state: 'connected', kind: s.kind, checkedAt: this.d.clock() }
+  }
+
   disconnect(): ClaudeStatus {
     this.d.writeEnv(envWithout(this.d.readEnv()))
     return (this.last = { state: 'not-connected', kind: null, checkedAt: this.d.clock() })

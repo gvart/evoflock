@@ -141,15 +141,23 @@ const itemsOf = (cx, m) => (m.broken ? [{ icon: 'trash', text: 'Remove it', bad:
 const userName = (u) => u.name ?? nameOf(byId(u.id)) ?? `Agent ${u.id}`
 const people = (m) => { const l = m.usedBy, own = l.map((u) => byId(u.id)).filter(Boolean); return l.length ? html`<span class="mdp"><span>${own.slice(0, 3).map((c) => creature(c, 24, { awake: true }))}</span><span class="el">${l.length > 3 ? `${userName(l[0])} and ${l.length - 1} more` : names(l.map(userName))}</span></span>` : html`<span class="sm">Nobody uses it</span>` }
 const amountOf = (word, spent, of_, left) => html`<div class=${left <= 0 ? 'out' : null}><p><span>${word}</span><span><b>${usd(spent)}</b> <span class="sm">of ${usd(of_)}</span></span></p>${bar(spent / of_, `${word}: ${usd(spent)} of ${usd(of_)}`)}<p class="sm">${usd(Math.max(0, left))} left</p></div>`
+/** Who thinks with Claude: those signed in, and those who have nothing else and are not signed in yet, who come first as they can't wake. */
+function claudeUsers(models) {
+  const has = new Set(models.flatMap((m) => m.usedBy.map((u) => String(u.id))))
+  return [...living().filter((c) => !c.host && !has.has(String(c.id))).map((c) => ({ id: c.id, name: nameOf(c) })), ...(models.find(isClaude)?.usedBy ?? [])]
+}
 function claudeCard(cx, m) {
-  // signed in to before anybody was awake to have it
-  const early = ['connected', 'failed'].includes(cx.data.early?.state) ? cx.data.early : null, kept = early?.state === 'connected'
-  const on = cx.data.claude, users = m.usedBy.length ? m.usedBy : living().slice(0, 1).map((c) => ({ id: c.id, name: nameOf(c) })), ready = users.filter((u) => on[u.id]?.state === 'connected').length
+  // signed in to before anybody was awake to have it, in a house from before one sign-in counted for all
+  const early = !m.shared && ['connected', 'failed'].includes(cx.data.early?.state) ? cx.data.early : null, kept = early?.state === 'connected'
+  const on = cx.data.claude, users = claudeUsers(cx.data.models), ready = users.filter((u) => on[u.id]?.state === 'connected').length
   const state = (u) => ({ connected: 'Signed in', failed: 'Claude refused it' })[on[u.id]?.state] ?? (on[u.id] ? 'Not signed in' : 'Not known')
-  return html`<article class="bx mdc" key="claude"><div class="mdh">${sign('claude')}<div><h2 class="h2">Claude</h2><p class="sm">Each one signs in for itself</p></div></div>
-${users.length ? mark(ready === users.length ? { word: 'Ready', is: 'ok' } : { word: ready ? `${users.length - ready} of ${users.length} can’t think with it yet` : 'Not signed in yet', is: 'warn' }) : mark(kept ? { word: 'Signed in', is: 'ok' } : { word: early ? 'Claude refused it' : 'Not connected yet', is: early ? 'warn' : '' })}
-<div class="mdl">${early ? html`<div key="early"><span class="el"><span>Your next agent</span> <span class="sm">${kept ? 'Signed in' : 'Claude refused it'}${early.kind === 'api-key' ? ', with a key' : ''}</span></span><button type="button" class="tx" onclick=${async () => { if (await ask({ title: 'Sign out?', text: 'The next agent you wake then has to sign in for itself.', yes: 'Sign out', red: true }) && await did(() => post('/claude/disconnect'), 'It is signed out.')) void cx.reload() }}>Sign out</button></div>` : ''}${users.slice(0, 6).map((u) => html`<div key=${u.id}>${byId(u.id) ? creature(byId(u.id), 24, { awake: true }) : ''}<span class="el"><span>${userName(u)}</span> <span class="sm">${state(u)}${on[u.id]?.kind === 'api-key' ? ', with a key' : ''}</span></span>${on[u.id]?.state === 'connected' ? html`<button type="button" class="tx" aria-label=${`Sign out ${userName(u)}`} onclick=${async () => { if (await ask({ title: `Sign ${userName(u)} out?`, text: 'It can’t wake up until you sign it in again or give it another model.', yes: 'Sign it out', red: true }) && await did(() => of(u.id).post('/claude/disconnect'), 'It is signed out.')) void cx.reload() }}>Sign out</button>` : html`<a class="tx" href=${cx.href('models', { sub: ['new', 'claude', u.id] })} aria-label=${`Sign in ${userName(u)}`}>Sign in</a>`}</div>`)}</div>
-<div class="mdf">${users.length > 6 ? html`<span class="sm">And ${users.length - 6} more</span>` : html`<span class="sm">${m.usedBy.length ? 'How much of the plan each may use is in its day.' : kept ? 'The next agent you wake gets this sign-in.' : 'Nobody uses it'}</span>`}</div></article>`
+  // those with another sign-in than all the others can leave it on their own
+  const alone = (u) => !m.shared || m.own?.includes(u.id), one = users.find((u) => !alone(u))
+  const leave = async () => { if (await ask({ title: 'Sign out of Claude?', text: 'All agents that think with Claude sleep until you sign in again or give them another model.', yes: 'Sign out', red: true }) && await did(() => (one ? of(one.id).post('/claude/disconnect') : post('/claude/disconnect')), 'You are signed out.')) void cx.reload() }
+  return html`<article class="bx mdc" key="claude"><div class="mdh">${sign('claude')}<div><h2 class="h2">Claude</h2><p class="sm">${m.shared ? 'One sign-in for all your agents' : 'Sign in once, for all your agents'}</p></div></div>
+${users.length ? mark(ready === users.length ? { word: 'Ready', is: 'ok' } : { word: ready ? `${users.length - ready} of ${users.length} can’t think with it yet` : 'Not signed in yet', is: 'warn' }) : mark(kept || m.shared ? { word: 'Signed in', is: 'ok' } : { word: early ? 'Claude refused it' : 'Not connected yet', is: early ? 'warn' : '' })}
+<div class="mdl">${m.shared ? html`<div key="all"><span class="el">All agents, also new ones</span><button type="button" class="tx" aria-label="Sign out of Claude" onclick=${leave}>Sign out</button></div>` : ''}${early ? html`<div key="early"><span class="el"><span>Your next agent</span> <span class="sm">${kept ? 'Signed in' : 'Claude refused it'}${early.kind === 'api-key' ? ', with a key' : ''}</span></span><button type="button" class="tx" onclick=${async () => { if (await ask({ title: 'Sign out?', text: 'The next agent you wake then has to sign in for itself.', yes: 'Sign out', red: true }) && await did(() => post('/claude/disconnect'), 'It is signed out.')) void cx.reload() }}>Sign out</button></div>` : ''}${users.slice(0, 6).map((u) => html`<div key=${u.id}>${byId(u.id) ? creature(byId(u.id), 24, { awake: true }) : ''}<span class="el"><span>${userName(u)}</span> <span class="sm">${state(u)}${on[u.id]?.kind === 'api-key' ? ', with a key' : ''}</span></span>${on[u.id]?.state === 'connected' ? alone(u) && html`<button type="button" class="tx" aria-label=${`Sign out ${userName(u)}`} onclick=${async () => { if (await ask({ title: `Sign ${userName(u)} out?`, text: 'It can’t wake up until you sign it in again or give it another model.', yes: 'Sign it out', red: true }) && await did(() => of(u.id).post('/claude/disconnect'), 'It is signed out.')) void cx.reload() }}>Sign out</button>` : html`<a class="tx" href=${cx.href('models', { sub: ['new', 'claude', u.id] })} aria-label=${`Sign in ${userName(u)}`}>Sign in</a>`}</div>`)}</div>
+<div class="mdf">${users.length > 6 ? html`<span class="sm">And ${users.length - 6} more</span>` : html`<span class="sm">${m.usedBy.length ? 'How much of the plan each may use is in its day.' : kept ? 'The next agent you wake gets this sign-in.' : m.shared ? 'The agents you wake get this sign-in.' : 'Nobody uses it'}</span>`}</div></article>`
 }
 /** The sign-in with ChatGPT, one for the house: shown while there is one, or while a model needs it. */
 function chatCard(cx) {
@@ -203,7 +211,7 @@ function adding(cx) {
   return html`<div class="mah"><b>Connect a model</b><a class="btn" href=${cx.href('models')}>${ai.step === 'done' || ai.step === 'test' ? 'Close' : 'Cancel'}</a></div>
 <div class="mab"><ol class="mas" aria-label="Steps">${ai.steps.map((x, i) => html`<li key=${x.id} class=${x.past ? 'past' : null} aria-current=${x.on ? 'step' : null}><span>${x.past ? '✓' : i + 1}</span>${x.name}</li>`)}</ol>
 <div class="maq"><div><p class="mo sm">Step ${ai.steps.findIndex((x) => x.on) + 1} of ${ai.steps.length}</p><h1>${ai.title}</h1><p class="sf">${ai.line}</p></div>
-${ai.step === 'connect' && ai.maker === 'claude' && all.length > 1 ? html`<div class="aif"><span class="lab">Who signs in with a plan</span>${pick({ label: 'Who signs in', value: who?.id, options: all.map((c) => ({ value: c.id, label: nameOf(c) })), onchange: (v) => (cx.sub[2] ? cx.go('models', { sub: ['new', 'claude', v] }) : cx.set({ signer: v })) })}</div>` : ''}
+${ai.step === 'connect' && ai.maker === 'claude' && all.length > 1 && all.some((c) => c.host) ? html`<div class="aif"><span class="lab">Who signs in with a plan</span>${pick({ label: 'Who signs in', value: who?.id, options: all.map((c) => ({ value: c.id, label: nameOf(c) })), onchange: (v) => (cx.sub[2] ? cx.go('models', { sub: ['new', 'claude', v] }) : cx.set({ signer: v })) })}</div>` : ''}
 <div key="ai">${ai.view()}</div></div></div>`
 }
 
@@ -213,8 +221,8 @@ export default {
     menuFor('model', (el) => { const m = cx.data?.models?.find((x) => x.id === el.dataset.id); return m ? { title: m.name, items: itemsOf(cx, m) } : null })
     if (cx.sub[0] === 'new') { if (!ai) begin(cx); return cx.data ?? {} }
     ai?.leave(); ai = null
-    const { models, free = null } = await get('/models', cx.signal), plan = models.find(isClaude)
-    const ids = (plan?.usedBy.length ? plan.usedBy.map((u) => u.id) : living().slice(0, 1).map((c) => c.id)).slice(0, 12)
+    const { models, free = null } = await get('/models', cx.signal)
+    const ids = claudeUsers(models).slice(0, 12).map((u) => u.id)
     const claude = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await quiet(of(id).get('/claude', cx.signal))])))
     const early = canEarly() ? await quiet(get('/claude', cx.signal)) : null
     return { models, free, claude, early, chat: await quiet(get(PLAN, cx.signal)) }

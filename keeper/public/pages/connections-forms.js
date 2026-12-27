@@ -24,8 +24,8 @@ import { sign } from './connections-brands.js'
 
 /** Whether a Claude plan can be signed in to before anybody is awake: the house keeps it in the place of agent 1, if nobody has that. */
 export const canEarly = () => house.setup?.bareHost !== false && !house.creatures.some((c) => c.id === 1 && (c.alive || c.birth))
-/** Whether that was done, so that the next one who wakes gets it. */
-export const signedEarly = async (signal) => canEarly() && (await get('/claude', signal).catch(() => null))?.state === 'connected'
+/** Whether that was done, or somebody signed in for the whole house, so that the next one who wakes has it. `models`: as GET /api/models has them. */
+export const signedFor = async (models, signal) => models.some((m) => m.id === 'claude' && m.shared) || canEarly() && (await get('/claude', signal).catch(() => null))?.state === 'connected'
 
 /** Who makes a model. `keys`: where a key is made; `starts`: how it begins; `limits`: where a limit is set at the maker. */
 export const MAKERS = [
@@ -195,7 +195,7 @@ ${m.keyed ? field({ id: 'ai-key', label: 'Its key, if it has one', type: 'passwo
 <li><span aria-hidden="true">2</span><div>${field({ id: 'ai-key', label: `Paste the key${m.starts ? `, it starts with ${m.starts}` : ''}`, type: 'password', value: s.key, oninput: (v) => set({ key: v, wrong: null }), hint: 'You will only see its last four characters again. Agents in a container never get it; one that lives outside a container could read it.' })}${Wrong()}</div></li></ol>${Busy()}${Row('Check the key')}`)}`
   }
 
-  // ---- a Claude plan: each creature signs in for itself
+  // ---- a Claude plan: one agent signs in, and it counts for all
   async function openLogin() {
     const r = await ask('Asking Claude for its page. This can take half a minute.', () => post(`${claude()}/login`))
     if (r) set(/^https:\/\//.test(r.url ?? '') ? { login: { id: r.loginId, url: r.url } } : { wrong: { text: 'Claude gave no page to sign in on. Please try again.' } })

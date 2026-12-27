@@ -198,6 +198,46 @@ test('a plan signed in to while nobody is awake is shown, and can be signed out 
   } finally { await x.close() }
 })
 
+/** Two live here: Robin, who has a sign-in, and Echo. */
+async function withEcho(page: Page, claude: object, echo: string) {
+  await page.route('**/api/creatures', async (r) => { const response = await r.fetch(), b = response.ok() ? await response.json() : null; await r.fulfill(b ? { response, json: { ...b, creatures: [...b.creatures, { ...b.creatures[0], id: 3, name: 'Echo' }] } } : { response }) })
+  await page.route('**/api/models', (r) => r.fulfill({ json: { models: [{ id: 'claude', name: 'Claude', provider: 'claude', test: null, money: null, usedBy: [{ id: 1, name: 'Robin' }], ...claude }] } }))
+  await page.route(/\/api\/(c\/1\/)?claude$/, (r) => r.fulfill({ json: { state: 'connected', kind: 'subscription', checkedAt: 1 } }))
+  await page.route('**/api/c/3/claude', (r) => r.fulfill({ json: { state: echo, kind: null, checkedAt: 1 } }))
+}
+
+test('one that thinks with Claude and is not signed in is listed first, with the way to sign it in', async ({ page }) => {
+  const x = await modelsWorld()
+  try {
+    await withEcho(page, {}, 'not-connected')
+    await enter(page, x.w.base, '#/models')
+    await expect(card(page, 'Claude')).toContainText('1 of 2 can’t think with it yet')
+    await expect(card(page, 'Claude')).toContainText('Echo Not signed in')
+    await expect(card(page, 'Claude').getByRole('link', { name: 'Sign in Echo' })).toHaveAttribute('href', /#\/models\/new\/claude\/3$/)
+    await expect(card(page, 'Claude').getByRole('button', { name: 'Sign out Robin' })).toBeVisible()
+  } finally { await x.close() }
+})
+
+test('one sign-in for all is shown once, and signing out says that it is for all', async ({ page }) => {
+  const x = await modelsWorld()
+  try {
+    await withEcho(page, { shared: true, own: [], usedBy: [{ id: 1, name: 'Robin' }, { id: 3, name: 'Echo' }] }, 'connected')
+    let out = 0
+    await page.route('**/claude/disconnect', (r) => { out++; return r.fulfill({ json: { state: 'not-connected', kind: null, checkedAt: 1 } }) })
+    await enter(page, x.w.base, '#/models')
+    await expect(card(page, 'Claude')).toContainText('One sign-in for all your agents')
+    await expect(card(page, 'Claude')).toContainText('Ready')
+    await expect(card(page, 'Claude').getByRole('button', { name: /^Sign out/ })).toHaveCount(1)
+    expect(await sideways(page)).toBe(false)
+    expect(await weak(page)).toEqual([])
+    await page.screenshot({ path: '/tmp/claude-card.png' })
+    await card(page, 'Claude').getByRole('button', { name: 'Sign out of Claude' }).click()
+    await expect(page.getByRole('dialog')).toContainText('All agents that think with Claude sleep')
+    await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click()
+    await expect.poll(() => out).toBe(1)
+  } finally { await x.close() }
+})
+
 test('a small free one shows how far it is, and can be stopped', async ({ page }) => {
   const x = await modelsWorld()
   const offers = [{ id: 'a', name: 'Small 4B', maker: 'Someone', licence: 'Apache 2.0', licenceUrl: 'https://example.com/l', bytes: 2.7e9, program: 3e8, needs: 7e9, note: 'The better one.', no: null, best: true }, { id: 'b', name: 'Tiny 2B', maker: 'Someone', licence: 'Apache 2.0', licenceUrl: 'https://example.com/l', bytes: 1.3e9, program: 3e8, needs: 4e9, note: 'Faster.', no: 'It needs more memory.', best: false }]
