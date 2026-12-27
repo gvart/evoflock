@@ -39,7 +39,7 @@ export const leads = (cx, to, name, line, word = 'Open') => html`<div class="asr
 
 /** What stands around a page that is on its way, or that didn't come: the list stays in its place. */
 export const around = (cx, body) => html`<div class=${`stf${cx.route.creature ? ' one' : ''}`}>${isPhone() || cx.route.creature ? '' : list(cx)}<div class="stm" key="page">${body}</div></div>`
-const list = (cx) => html`<div class="stl" key="list" data-still><p class="stt">Settings</p>${settingsList(cx)}</div>`
+const list = (cx) => html`<div class="stl" key="list" data-still><p class="stt">App settings</p>${settingsList(cx)}</div>`
 export function frame(cx, { title, line = '', right = '', body }) {
   const phone = isPhone(), page = cx.route.name, own = !!cx.route.creature, up = UNDER[page]
   const back = own ? (page === 'own' ? null : ['own', 'Settings']) : up ? [up, SIX.find(([p]) => p === up)[1]] : phone ? ['house', 'More'] : null

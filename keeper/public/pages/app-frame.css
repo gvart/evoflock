@@ -33,3 +33,11 @@
 .m .stm > .sg { max-width: none } .m .stm > .sg .ch { min-height: 44px } @media (max-width: 430px) { .m .stm > .sg { width: 100% } .m .stm > .sg .ch { flex: 1 1 auto; justify-content: center; padding: 0 6px } } @media (max-width: 380px) { .m .stm > .sg { flex-wrap: wrap } .m .stm > .sg .ch { flex-basis: 40% } }
 .asn { font-size: 15px; color: var(--t2) }
 .m .asr > .tx { min-width: 44px; justify-content: flex-end }
+/* In a wide window the six are one row of tabs under "App settings", and the page stands under them */
+:root:not(.m) .stf:not(.one) { display: block }
+:root:not(.m) .stl { position: static; max-height: none; overflow: visible; padding: 22px 40px 0 48px }
+:root:not(.m) .stl .stt { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: 0; line-height: 1.4; color: var(--t3) }
+:root:not(.m) .stl .lnvs { flex-direction: row; flex-wrap: wrap; gap: 0 28px; margin: 2px 0 0; border-bottom: 1px solid var(--line) }
+:root:not(.m) .stl .lnv { gap: 8px; min-height: 44px; margin: 0 0 -1px; padding: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--t2) } :root:not(.m) .stl .lnv > span:first-child { display: none }
+:root:not(.m) .stl .lnv > span { display: flex; align-items: center; gap: 8px } :root:not(.m) .stl .lnv b { font-size: 16px; font-weight: 600 }
+:root:not(.m) .stl .lnv:hover { color: var(--t1) } :root:not(.m) .stl .lnv[aria-current] { border-bottom-color: var(--t1); color: var(--t1) }
