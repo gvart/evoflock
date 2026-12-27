@@ -20,18 +20,18 @@ function write(file: string, v: unknown): void {
   writeFileSync(`${file}.tmp`, JSON.stringify(v), { mode: 0o640, flush: true })
   renameSync(`${file}.tmp`, file)
 }
-type Kept = { at: number; genome: Genome; /** whose key had signed it when it was brought */ key?: string; /** where on evoflock.com it was brought from */ from?: Origin }
+type Kept = { at: number; genome: Genome; /** whose key had signed it when it was brought */ key?: string; /** where on evoflock.com it was brought from */ from?: Origin; /** the practice that made it here */ grown?: string }
 /** Who signed a file. `is`: this house; somebody a file was brought from before; somebody new; or, which should make one
  *  wonder, somebody new who gives the name that was on files of another. */
 export type Signer = { key: string; is: 'here' | 'before' | 'new' | 'other' }
-export type Shown = Card & { id: string; /** when it was brought */ at: number; signer: Signer | null; /** how many lines should be looked at twice */ odd: number; from?: Origin }
+export type Shown = Card & { id: string; /** when it was brought */ at: number; signer: Signer | null; /** how many lines should be looked at twice */ odd: number; from?: Origin; /** it was made here: what a practice apart from anyone living kept. The run it is from */ grown?: string }
 /** What this house finds out about a file: beside it, as the file itself is only what somebody says. */
 export type Checked = { signer: Signer | null; odd: OddLine[]; /** its tests, taken again here */ tests: Tested[]; /** null: not known */ needs: { model?: Needs['model']; connections: { kind: string; name: string; here: boolean }[]; may?: Needs['may'] } | null }
 
 const idsIn = (keeperData: string) => (existsSync(dirOf(keeperData)) ? readdirSync(dirOf(keeperData)).filter((f) => f.endsWith('.json') && ID.test(f.slice(0, -5))).map((f) => f.slice(0, -5)) : [])
 function read(keeperData: string, id: string): Kept { return JSON.parse(readFileSync(fileOf(keeperData, id), 'utf8')) as Kept }
 
-export function addGenome(keeperData: string, v: unknown, at: number, came?: unknown): Shown {
+export function addGenome(keeperData: string, v: unknown, at: number, came?: unknown, grown?: string): Shown {
   let from: Origin | undefined
   if (came !== undefined) try { from = parseOrigin(came) } catch (err) { throw new Invalid((err as Error).message) }
   const read = parseGenome(v), key = signerOf(v), { signed, ...bare } = read
@@ -40,7 +40,7 @@ export function addGenome(keeperData: string, v: unknown, at: number, came?: unk
   if (idsIn(keeperData).length >= MAX_KEPT) throw new Invalid(`${MAX_KEPT} .genome files are kept already; remove one first`)
   mkdirSync(dirOf(keeperData), { recursive: true, mode: 0o750 })
   const id = randomBytes(6).toString('hex')
-  const kept: Kept = { at, genome, ...(key ? { key } : {}), ...(from ? { from } : {}) }
+  const kept: Kept = { at, genome, ...(key ? { key } : {}), ...(from ? { from } : {}), ...(grown ? { grown } : {}) }
   write(fileOf(keeperData, id), kept)
   return shown(id, kept, signerIn(keeperData, all(keeperData)))
 }
@@ -58,11 +58,13 @@ function signerIn(keeperData: string, l: [string, Kept][]): (id: string, k: Kept
     return { key: keyWords(k.key), is }
   }
 }
-const shown = (id: string, k: Kept, signer: ReturnType<typeof signerIn>): Shown => ({ id, at: k.at, ...cardOf(k.genome), signer: signer(id, k), odd: oddOf(k.genome).length, ...(k.from ? { from: k.from } : {}) })
+const shown = (id: string, k: Kept, signer: ReturnType<typeof signerIn>): Shown => ({ id, at: k.at, ...cardOf(k.genome), signer: signer(id, k), odd: oddOf(k.genome).length, ...(k.from ? { from: k.from } : {}), ...(k.grown ? { grown: k.grown } : {}) })
 export function listGenomes(keeperData: string): Shown[] {
   const l = all(keeperData), signer = signerIn(keeperData, l)
   return l.map(([id, k]) => shown(id, k, signer)).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
 }
+/** Whether it was made here by a practice, and so may be given away as this house's own. */
+export function isGrown(keeperData: string, id: string): boolean { return read(keeperData, id).grown !== undefined }
 export function getGenome(keeperData: string, id: unknown): Genome {
   if (typeof id !== 'string' || !ID.test(id) || !existsSync(fileOf(keeperData, id))) throw new Refused(404, 'no such genome')
   return read(keeperData, id).genome
