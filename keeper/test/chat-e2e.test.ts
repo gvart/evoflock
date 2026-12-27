@@ -220,8 +220,16 @@ test('what one asks its person waits as a card with its choices, and the answer 
   const mine = (n: any) => n.creatures.filter((r: any) => r.id === 3 || r.id === '3').flatMap((r: any) => r.reasons).flatMap((x: any) => x.waits ?? []).filter((x: any) => x.from === 'talk')
   const one = (await w.call('GET', '')).rooms.find((r: any) => r.kind === 'one' && r.creature === 3).id
   await w.call('POST', `/rooms/${one}/messages`, { text: 'how is the bell?' })
-  let ran = false
+  // a file it writes about goes along, also when it forgot to attach it
   await pip.minute({ act: async () => {
+    writeFileSync(join(pip.home, 'draft-bell.wav'), 'ding')
+    assert.match((await pip.use('say', { text: 'The first try is draft-bell.wav, tell me.' })).text, /^said, with draft-bell\.wav attached/)
+  } })
+  const tried = (await w.call('GET', `/rooms/${one}/messages`)).messages.at(-1)
+  assert.deepEqual([tried.text, tried.files.map((f: any) => f.name)], ['The first try is draft-bell.wav, tell me.', ['draft-bell.wav']])
+  await w.call('POST', `/rooms/${one}/messages`, { text: 'too bright', answers: tried.id })
+  let ran = false
+  const heard = await pip.minute({ act: async () => {
     ran = true
     writeFileSync(join(pip.home, 'a.wav'), 'one'); writeFileSync(join(pip.home, 'b.wav'), 'two')
     assert.match((await pip.use('ask_person', { question: 'Which one?', choices: [{ text: 'A' }, { text: ' a ' }] })).text, /differ/)
@@ -230,6 +238,7 @@ test('what one asks its person waits as a card with its choices, and the answer 
     await pip.use('ask_person', { question: 'Shall I go on?', choices: [{ text: 'Yes' }, { text: 'No' }] })
   } })
   assert.ok(ran)
+  assert.match(heard, /answering "The first try is draft-bell\.wav, tell me\. \[with draft-bell\.wav\]"\] too bright/)
   const asked = mine(await needs()), by = (text: string) => asked.find((x: any) => x.text === text)
   assert.deepEqual(asked.map((x: any) => x.text).sort(), ['Shall I go on?', 'What shall it be called?', 'Which sound for the bell?'])
   const bell = by('Which sound for the bell?')
