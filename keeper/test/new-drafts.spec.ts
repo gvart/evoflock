@@ -20,25 +20,22 @@ async function enter(page: Page, hash: string, width = 1440, height = 900): Prom
   return wrong
 }
 
-test('an agent that is still a file is a draft with buttons to wake it, to save it and to look inside', async ({ page }) => {
+test('an agent that is still a file stands among the drafts by itself, and its card in Talk opens it there', async ({ page }) => {
   const room = work.says(2, 'Here is somebody who checks results.', [{ name: 'Juno.genome', text: JUNO }, { name: 'odd.genome', text: 'nothing of the kind' }])
   const wrong = await enter(page, `#/talk/${room}`)
   const card = page.locator('#page .dfc')
   await expect(card).toHaveCount(1)
   await expect(card).toContainText('Draft')
-  await expect(card).toContainText('Nobody lives there until you wake it')
   await expect(card).toContainText('You check the results of others.')
+  await expect(card).toContainText('in the side menu, under Agents and in the Lab')
   await expect(page.locator('#page .mcd').filter({ hasText: 'odd.genome' })).toBeVisible()
-  await expect(card.getByRole('link', { name: 'Save file' })).toHaveAttribute('download', 'Juno.genome')
   await card.scrollIntoViewIfNeeded()
   if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/draft.png` })
-  await card.getByRole('button', { name: 'Look inside' }).click()
-  await expect(page.getByRole('dialog')).toContainText('Read the whole result first.')
-  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
-  await card.getByRole('button', { name: 'Wake Juno' }).click()
-  await expect(page).toHaveURL(/#\/mix\/\w+\/genome%40[a-z0-9]{12}/)
-  await expect(page.locator('#page')).toContainText('Juno')
-  // pressed twice, it was brought once
+  await card.getByRole('link', { name: 'Open Juno' }).click()
+  await expect(page).toHaveURL(/#\/draft\/[0-9a-f]{16}$/)
+  await expect(page.locator('#page')).toContainText('Read the whole result first.')
+  // the file is still to be had, and is laid in the lab only once
+  for (let i = 0; i < 2; i++) { const saved = page.waitForEvent('download'); await page.getByRole('button', { name: 'Save it as a file' }).click(); expect((await saved).suggestedFilename()).toBe('Juno.genome') }
   expect((await page.evaluate(() => fetch('/api/genomes').then((r) => r.json()))).genomes.length).toBe(1)
   expect(wrong).toEqual([])
 })

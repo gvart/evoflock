@@ -1,15 +1,16 @@
 // The tab Drafts of the page Agents: those that were written and not woken yet, the newest draft of each.
 import { post } from '../lib/api.js'
-import { living, nameOf, refresh } from '../lib/house.js'
+import { living, nameOf, refresh, untried } from '../lib/house.js'
 import { chip, empty } from '../lib/parts.js'
 import { ask, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { bring, colourFor, drafted, inShort, madeBy } from './draft-parts.js'
 import { letIt } from './on-task.js'
 
+const FEW = 6
 export const EMPTY = 'Ask an agent to write one for you, let one practise in the lab, or bring a file.'
 /** What stands out about it: what it can't do without comes first. */
-function chipOf(d) {
+export function chipOf(d) {
   const n = d.needs ?? {}
   if (living().some((c) => nameOf(c).trim().toLowerCase() === d.name.trim().toLowerCase())) return chip('One lives here', 'ok')
   if (n.memory > 2) return chip(`Needs ${n.memory} GB`, 'need')
@@ -39,6 +40,12 @@ async function wakeAll(cx, l) {
   cx.set({ waking: false, several: bad.length > 0 })
   say(bad.length ? bad.join(' ') : l.length === 1 ? `${l[0].name} gets ready.` : 'They get ready. This takes a few minutes.', { bad: bad.length > 0 })
 }
+/** Under those who live here: the newest few, so that nobody has to look for them. */
+export function newestDrafts(cx) {
+  const l = untried()
+  if (!l.length) return ''
+  return html`<section class="dr-g dr-un"><div class="dr-ch"><h2>Drafts, not woken yet</h2>${l.length > FEW ? html`<a class="tx" href=${cx.href('agents', { sub: 'drafts' })}>All ${l.length}</a>` : ''}</div><ul class="dr-l" aria-label="Drafts">${l.slice(0, FEW).map((x) => row(cx, x))}</ul></section>`
+}
 export function draftsView(cx) {
   const s = cx.state, d = cx.data?.drafts
   s.ticks ??= new Set()
@@ -48,7 +55,7 @@ export function draftsView(cx) {
   const q = (s.find ?? '').trim().toLowerCase(), l = d.drafts.filter((x) => !q || `${x.name} ${x.about ?? ''}`.toLowerCase().includes(q)), on = l.filter((x) => s.ticks.has(x.id))
   const groups = new Map()
   for (const x of l) groups.set(madeBy(x), [...(groups.get(madeBy(x)) ?? []), x])
-  return html`<div class="dr-top"><p class="sm">A draft is still a file. Nobody lives there, and it costs nothing, until you wake it.</p><label class="vh" for="drq">Find a draft</label><input id="drq" class="fd" type="search" autocomplete="off" placeholder="Name or skill" value=${s.find ?? ''} oninput=${(_e, i) => cx.set({ find: i.value })}>${d.drafts.length > 1 ? html`<button type="button" class="btn" aria-pressed=${String(!!s.several)} onclick=${() => { s.ticks.clear(); cx.set({ several: !s.several }) }}>${s.several ? 'Choose none' : 'Choose several'}</button>` : ''}</div>
+  return html`<div class="dr-top"><p class="sm">A draft is an agent that you have not woken yet. It costs nothing until you do.</p><label class="vh" for="drq">Find a draft</label><input id="drq" class="fd" type="search" autocomplete="off" placeholder="Name or skill" value=${s.find ?? ''} oninput=${(_e, i) => cx.set({ find: i.value })}>${d.drafts.length > 1 ? html`<button type="button" class="btn" aria-pressed=${String(!!s.several)} onclick=${() => { s.ticks.clear(); cx.set({ several: !s.several }) }}>${s.several ? 'Choose none' : 'Choose several'}</button>` : ''}</div>
 ${l.length ? [...groups].map(([name, all]) => html`<section class="dr-g" key=${name}><h2>${name}</h2><ul class="dr-l" aria-label=${name}>${all.map((x) => row(cx, x))}</ul></section>`) : html`<p class="ewp" role="status">No draft has that name or says that of itself.</p>`}
 ${d.drafts.some((x) => x.older.length) ? html`<p class="sm">Only the newest draft of each stands here. Older ones are on its page.</p>` : ''}${away}
 ${on.length ? html`<div class="ewa" role="group" aria-label="All that are chosen"><b role="status">${on.length} chosen</b><button type="button" class="btn pri" ?disabled=${!!s.waking} onclick=${() => void wakeAll(cx, on)}>${s.waking ? 'Waking them…' : on.length === 1 ? 'Wake it' : 'Wake them'}</button></div>` : ''}`

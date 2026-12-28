@@ -47,7 +47,7 @@ html, body { height: 100%; overflow: hidden }
 .sdlb > .tn > .ic { display: none } .sdlb .sdct { flex: none }
 .sdpl { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-2); color: var(--t3) } .sdpl:hover { background: var(--raised); color: var(--t1) }
 .sddt { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--edge-hi) } .sddt.awake { background: var(--ok) } .sddt.w, .sddt.failed, .sddt.away { background: var(--warn) }
-.side .sdmo { color: var(--t3) } .side .gap { flex: 1; min-height: 12px } .side .dotw { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn) } .side .dotw.nw { background: var(--acc) }
+.side .sdmo, .side .sddr:not([aria-current]) { color: var(--t3) } .side .sddr > .cr { opacity: .72 } .side .gap { flex: 1; min-height: 12px } .side .dotw { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn) } .side .dotw.nw { background: var(--acc) }
 /* a narrower window: only the pictures */
 @media (max-width: 1180px) {
   :root:not(.m) { --side: 32px } .side { width: 68px; padding: var(--sp-3) var(--sp-2) }

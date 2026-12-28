@@ -1787,23 +1787,25 @@ Ask an agent for something big and it makes a project of it by itself, without a
 
 **An agent, a draft or a helper.** Only somebody who was woken lives here.
 
-- **A draft** is an agent that is still a file. An agent writes one with its tool `draft_agent` and sends it to you. In the conversation it is a pale card with "Wake", "Look inside" and "Save file"; any `.genome` file that is sent looks like this. "Wake" puts the file with the others in the Lab and opens the page where you wake somebody from it.
-  All of them are also on the page Agents under "Drafts" (`#/agents/drafts`); see [Drafts](#drafts).
+- **A draft** is an agent that was written and not woken yet. An agent writes one with its tool `draft_agent`, and it is in the app by itself: in the side menu, under Agents and in the Lab. See [Drafts](#drafts). One that is sent in Talk, as any
+  `.genome` file can be, is a card there that opens the draft; under an earlier version stands only the way to the newest.
 - **Temporary helpers** do a part of an agent's work and are gone after it. They remember nothing and can't be written to. The project's page says how many the agent started since it woke (`helpers` in `GET /api/creatures`), and the list of what it did in a wake says what a helper did.
 
 ## Drafts
 
-On the page Agents, "Drafts" (`#/agents/drafts`) lists every agent that was written here and not woken: the files in `drafts` in the home of an agent, those an agent sent you in Talk, what a practice kept, and
-`.genome` files you brought yourself. What you took from evoflock.com is under "Shared" in the Lab. Of one name only the newest is listed.
+Every agent that was written here and not woken is in the side menu by its name, on the page Agents, all of them under "Drafts" (`#/agents/drafts`), and in the Lab under "Drafts" (`#/untried`), where each can be measured and trained. A new one comes there by itself, within about
+a minute. They are gathered from the files in `drafts` in the home of an agent, those an agent sent you in Talk, what a practice kept, and
+`.genome` files you brought yourself. What you took from evoflock.com is under "Shared" in the Lab. Of one name only the newest is listed, with
+the earlier ones behind it: `draft_agent` keeps what it wrote before under the same name. The side menu leaves out those of whose name somebody lives here.
 
 A draft has a page of its own (`#/draft/<id>`). There you read all of it, with every line marked that has a command, a link or something like an order in it, compare it with its older ones, and
 - **wake it:** it comes for a task, or lives here. The programs and the memory it asks for are switched on already, and you can switch them off; everything else is off. "Choose several" on the list wakes more than one, each to come for tasks;
-- **measure it first,** with a benchmark, in the Lab;
-- **publish it,** see [Publishing from the app](#publishing-from-the-app).
+- **measure it first,** with a benchmark, in the Lab, or **train it** there;
+- **save it as a file,** or **publish it,** see [Publishing from the app](#publishing-from-the-app).
 
 | Address | What it does |
 |---|---|
-| `GET /api/drafts` | `drafts`, the newest first: `id`, `name`, `at`, `by` (who wrote it), `how` (`wrote`, `grown` in a practice, or `brought`), `about`, `skills`, `needs`, `odd` (lines to look at twice), `tested`, `genome` (its file in the lab, if it is there) and `older`. `away` names those whose home could not be read. Kept for 20 seconds |
+| `GET /api/drafts` | `drafts`, the newest first: `id`, `name`, `at`, `by` (who wrote it), `how` (`wrote`, `grown` in a practice, or `brought`), `about`, `skills`, `needs`, `odd` (lines to look at twice), `tested`, `genome` (its file in the lab, if it is there) `sent` (its files in Talk) and `older`. `away` names those whose home could not be read. Kept for 20 seconds |
 | `GET /api/drafts/<id>` | `draft`, the whole file as `genome`, and its `odd` lines. The `id` comes from the name, the genes and the needs, so a copy has the same one |
 | `POST /api/drafts/<id>` | lays it with the files of the Lab, once, however often it is asked for; answers with that `genome` |
 

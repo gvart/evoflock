@@ -1,6 +1,6 @@
 // The drafts on the page Agents, waking one, and publishing and managing agents from the desktop app. The site is a stand-in; the
 // part of the desktop app that holds the key is the real one.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
@@ -20,6 +20,7 @@ function write(house: Demo) {
   mkdirSync(at, { recursive: true })
   writeFileSync(join(at, 'Torwend.genome'), draft('Torwend', 'You are Torwend. You write music for pictures.', TORWEND, { programs: ['ffmpeg'], memory: 4 }))
   writeFileSync(join(at, 'Assay.genome'), draft('Assay', 'You are Assay. You test other agents.', ['Finds what is wrong.']))
+  for (const f of ['Torwend', 'Assay']) utimesSync(join(at, `${f}.genome`), new Date(), new Date(Date.now() + 5000))
   writeFileSync(join(at, 'broken.genome'), '{')
 }
 async function enter(page: Page, base: string, hash: string, width: number, theme: string) {
@@ -59,7 +60,10 @@ for (const [width, theme] of LOOKS) test(`the drafts have a tab, and one of them
   write(house)
   try {
     const wrong = await enter(page, house.base, '#/agents', width, theme)
-    if (width === 1440) await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: '2 drafts' })).toBeVisible()
+    // by name in the side menu, and under those who live here
+    const menu = page.getByRole('navigation', { name: 'Main' })
+    if (width === 1440) for (const name of [/^Torwend\W+a draft/, /^Assay\W+a draft/, /^Drafts\W+2 in all/]) await expect(menu.getByRole('link', { name })).toBeVisible()
+    await expect(page.locator('#page').getByRole('list', { name: 'Drafts' }).getByRole('listitem')).toHaveCount(2)
     await looks(page, 'live', width)
     await page.getByRole('navigation', { name: 'Agents' }).getByRole('link', { name: /^Drafts/ }).click()
     const list = page.getByRole('list', { name: /^Written by/ })
@@ -94,6 +98,32 @@ for (const [width, theme] of LOOKS) test(`the drafts have a tab, and one of them
     expect(sent).toMatchObject({ name: 'Torwend', lifespanDays: null, may: ['commands'], runtime: 'container' })
     const born = (await page.evaluate(() => fetch('/api/creatures').then((r) => r.json()))).creatures.find((c: any) => c.name === 'Torwend')
     expect(born.onTask).toMatchObject({ minutes: 15, agents: true })
+    // somebody of that name lives here now
+    if (width === 1440) await expect(menu.getByRole('link', { name: /^Torwend\W+a draft/ })).toHaveCount(0)
+    expect(wrong).toEqual([])
+  } finally { await house.close() }
+})
+
+for (const [width, theme] of LOOKS) test(`the drafts are in the lab too, a new one comes by itself, and Talk leads to the newest, ${width} wide, ${theme}`, async ({ page }) => {
+  const house = await demo()
+  write(house)
+  try {
+    const wrong = await enter(page, house.base, '#/untried', width, theme), list = page.getByRole('list', { name: 'Drafts' })
+    await expect(list.getByRole('listitem')).toHaveCount(2)
+    await looks(page, 'lab', width)
+    // an agent sends another one: nobody presses anything
+    const room = workIn(house).says(2, 'And one more.', [{ name: 'Quill.genome', text: draft('Quill', 'You are Quill. You write letters.', ['Asks whom it is for.']) }])
+    await expect(list.getByRole('listitem')).toHaveCount(3, { timeout: 45_000 })
+    await list.getByRole('button', { name: 'Train Quill' }).click()
+    await expect(page).toHaveURL(/#\/version\/new\/g\/[a-z0-9]{12}$/)
+    await expect(page.locator('#page')).toContainText('Quill')
+    await page.evaluate((r) => { location.hash = `#/talk/${r}` }, room)
+    await expect(page.locator('#page')).toContainText('An earlier draft of Torwend.')
+    await expect(page.locator('#page .dfc')).toHaveCount(1)
+    await expect(page.getByRole('link', { name: 'Open Quill' })).toBeVisible()
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/talk-${width}.png` })
+    await page.getByRole('link', { name: 'Open the newest' }).click()
+    await expect(page.locator('#page')).toContainText('You write music for pictures.')
     expect(wrong).toEqual([])
   } finally { await house.close() }
 })

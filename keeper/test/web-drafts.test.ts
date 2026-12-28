@@ -35,6 +35,7 @@ test('one list, the newest of a name before its older ones; broken files and lin
   const { drafts, away } = await api('GET', '/drafts')
   assert.deepEqual(away, [])
   assert.deepEqual(drafts.map((d: any) => [d.name, d.about, d.how, d.by.id, d.needs?.memory, d.odd, d.older.length, d.genome]), [['Torwend', 'You write music.', 'wrote', 1, 4, 1, 1, null]])
+  assert.deepEqual([drafts[0].sent, drafts[0].older[0].sent.length], [undefined, 1])
   const older = await api('GET', `/drafts/${drafts[0].older[0].id}`)
   assert.deepEqual([older.genome.genes.self, older.draft.by.id, older.odd.length], ['You write songs.', 2, 1])
   assert.equal((await api('GET', '/drafts/0123456789abcdef')).status, 404)

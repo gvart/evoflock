@@ -1,15 +1,12 @@
 // What the pages of a draft share: how it looks before it lives, what stands in it, and measuring it before anybody wakes.
 import { get, post } from '../lib/api.js'
-import { COLOURS, creature } from '../lib/creature.js'
 import { house } from '../lib/house.js'
 import { dialog, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { begin, brainOf, brainPick, brains, chips } from './lab-parts.js'
 import { bodyWords, natureWords } from './versions-parts.js'
 
-/** The colour it will have when it wakes: always the same one for a name. */
-export const colourFor = (name) => COLOURS[[...name.trim().toLowerCase()].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 7) % COLOURS.length]
-export const drafted = (name, w, body) => creature(null, w, { colour: colourFor(name), body, awake: false })
+export { colourFor, drafted } from '../lib/creature.js'
 /** What it says it is, without the words that only repeat its name. */
 export const inShort = (about, name) => { const t = (about ?? '').replace(/\s+/g, ' ').trim(), n = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), s = t.replace(new RegExp(`^(You are|I am|I’m|I'm) ${n}[.,:;]\\s*`, 'i'), ''); return s ? s[0].toUpperCase() + s.slice(1) : t }
 export const nameById = (id, name) => name ?? house.creatures.find((c) => String(c.id) === String(id))?.name ?? null
@@ -47,5 +44,7 @@ export async function measure(cx, genome, name) {
   if (run) cx.go('benchmarks')
   return run
 }
+/** Lays it with the files of the lab and goes on to training it there. */
+export async function train(cx, id) { const g = await bring(id); cx.go('version', { sub: ['new', 'g', g.id] }) }
 /** Lays a draft with the files of the lab and gives its number there. The same one is laid there once. */
 export const bring = async (id) => (await post(`/drafts/${id}`)).genome

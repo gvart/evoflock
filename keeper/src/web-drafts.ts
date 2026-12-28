@@ -14,7 +14,7 @@ export type Draft = { /** draftMark: the same wherever a copy lies */ id: string
   /** the agent here that wrote it; null: a practice made it, or the person brought it */ by: { id: number; name: string | null } | null
   /** wrote: by an agent here; grown: in a practice here; brought: by the person */ how: 'wrote' | 'grown' | 'brought'
   about: string | null; skills: number; needs: Needs | null; /** lines to look at twice */ odd: number
-  /** it took a test or a benchmark here */ tested: boolean; /** its file in the lab, once it is there */ genome: string | null; older: { id: string; at: number }[] }
+  /** it took a test or a benchmark here */ tested: boolean; /** its file in the lab, once it is there */ genome: string | null; /** the files it was sent with in Talk */ sent?: string[]; older: { id: string; at: number; sent?: string[] }[] }
 type One = Omit<Draft, 'older'> & { file: Genome }
 
 /** What is read again only after this long: every look into a home is a process of its own. */
@@ -25,17 +25,17 @@ export function draftRoutes(c: {
   ask(cmd: AnyCommand, creature?: number): Promise<Result>; chat(): Chat | null; now(): number
   json(res: ServerResponse, status: number, v: unknown): void; log(payload: Record<string, unknown>): void
 }) {
-  const oneOf = (g: Genome, x: Pick<One, 'at' | 'by' | 'how'> & { genome?: string; tested?: boolean }): One => ({ id: draftMark(g), name: g.name, about: g.genes.self ?? null, skills: g.genes.skills?.length ?? 0, needs: g.needs ?? null, odd: oddOf(g).length, file: g, genome: null, tested: false, ...x })
+  const oneOf = (g: Genome, x: Pick<One, 'at' | 'by' | 'how'> & { genome?: string; tested?: boolean; sent?: string[] }): One => ({ id: draftMark(g), name: g.name, about: g.genes.self ?? null, skills: g.genes.skills?.length ?? 0, needs: g.needs ?? null, odd: oddOf(g).length, file: g, genome: null, tested: false, ...x })
   const read = (text: string): Genome | null => { try { return parseGenome(JSON.parse(text)) } catch { return null } }
 
   type Found = { all: Map<string, One>; /** agents whose home could not be read */ away: string[] }
-  let kept: { at: number; found: Promise<Found> } | null = null
+  let kept: { at: number; /** the file that was sent last */ last: string | undefined; found: Promise<Found> } | null = null
   // a file that was sent never changes
   const sent = new Map<string, Genome | null>()
   async function look(): Promise<Found> {
     const all = new Map<string, One>(), away: string[] = []
     /** The same one in two places was written when it was seen first. */
-    const add = (x: One) => { const was = all.get(x.id); all.set(x.id, was ? { ...was, at: Math.min(was.at, x.at), by: was.by ?? x.by, how: was.how === 'brought' ? x.how : was.how, genome: was.genome ?? x.genome, tested: was.tested || x.tested } : x) }
+    const add = (x: One) => { const was = all.get(x.id); all.set(x.id, was ? { ...was, at: Math.min(was.at, x.at), by: was.by ?? x.by, how: was.how === 'brought' ? x.how : was.how, genome: was.genome ?? x.genome, tested: was.tested || x.tested, ...(was.sent || x.sent ? { sent: [...(was.sent ?? []), ...(x.sent ?? [])] } : {}) } : x) }
     for (const w of c.writers()) {
       const r = await c.ask({ do: 'home-drafts' }, w.id)
       if (!r.ok) { away.push(w.name ?? 'One of them'); continue }
@@ -45,7 +45,7 @@ export function draftRoutes(c: {
     for (const f of chat?.sentAgents(MAX_GENOME, MAX_SENT) ?? []) {
       if (!sent.has(f.file)) try { sent.set(f.file, read(readFileSync(chat!.fileAt(f.file), 'utf8'))) } catch { continue }
       const g = sent.get(f.file)
-      if (g) add(oneOf(g, { at: f.at, by: { id: f.creature, name: f.by }, how: 'wrote' }))
+      if (g) add(oneOf(g, { at: f.at, by: { id: f.creature, name: f.by }, how: 'wrote', sent: [f.file] }))
     }
     // what came from evoflock.com is somebody else's, and stands under Shared agents
     for (const g of (await c.ask({ do: 'genome-list' })).genomes ?? []) {
@@ -56,23 +56,26 @@ export function draftRoutes(c: {
     return { all, away }
   }
   const found = (fresh = false): Promise<Found> => {
-    if (fresh || !kept || c.now() - kept.at > KEPT_MS || c.now() < kept.at) { const f = look(); kept = { at: c.now(), found: f }; f.catch(() => { if (kept?.found === f) kept = null }) }
+    // one that was just sent is there at once
+    const last = c.chat()?.sentAgents(MAX_GENOME, 1)[0]?.file
+    if (fresh || !kept || kept.last !== last || c.now() - kept.at > KEPT_MS || c.now() < kept.at) { const f = look(); kept = { at: c.now(), last, found: f }; f.catch(() => { if (kept?.found === f) kept = null }) }
     return kept!.found
   }
+  const brief = (x: One) => ({ id: x.id, at: x.at, ...(x.sent ? { sent: x.sent } : {}) })
   const key = (name: string) => name.normalize('NFKC').trim().toLowerCase()
   function listed({ all }: Found): Draft[] {
     const by = new Map<string, One[]>()
     for (const x of all.values()) by.set(key(x.name), [...(by.get(key(x.name)) ?? []), x])
     return [...by.values()].map((l): Draft => {
       const [{ file: _, ...first }, ...older] = l.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)) as [One, ...One[]]
-      return { ...first, older: older.map((x) => ({ id: x.id, at: x.at })) }
+      return { ...first, older: older.map(brief) }
     }).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
   }
   async function one(id: string): Promise<{ draft: Draft; genome: Genome; odd: OddLine[] } | null> {
     const f = await found(), x = f.all.get(id) ?? (await found(true)).all.get(id)
     if (!x) return null
     const { file: genome, ...rest } = x
-    return { draft: { ...rest, older: [...(await found()).all.values()].filter((y) => y.id !== id && key(y.name) === key(x.name)).sort((a, b) => b.at - a.at).map((y) => ({ id: y.id, at: y.at })) }, genome, odd: oddOf(genome) }
+    return { draft: { ...rest, older: [...(await found()).all.values()].filter((y) => y.id !== id && key(y.name) === key(x.name)).sort((a, b) => b.at - a.at).map(brief) }, genome, odd: oddOf(genome) }
   }
   /** Lays it with the files of the lab, where it can be woken, measured and given away from. Once, however often it is asked for. */
   async function bring(id: string): Promise<{ status: number; genome?: Shown; error?: string }> {

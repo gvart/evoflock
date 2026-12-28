@@ -1,11 +1,11 @@
 /* Drafts, publishing and what is published: the parts that their pages share. */
-.agct { color: var(--t3); font-weight: 500 }
+.ag .k-tabs a { min-width: 48px } .agct { color: var(--t3); font-weight: 500 }
 .dr-pg { gap: var(--sp-5); padding-top: var(--sp-4); padding-bottom: var(--sp-6) } .dr-bk { align-self: flex-start; gap: var(--sp-1); margin-bottom: calc(-1 * var(--sp-4)); color: var(--t3) }
 .dr-h { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-4) } .dr-h > div:first-of-type { flex: 1 1 260px; min-width: 0 } .dr-h h1 { font-size: var(--fs-6); font-weight: 700; line-height: 1.15; overflow-wrap: anywhere } .dr-h p { color: var(--t2); overflow-wrap: anywhere }
 .dr-t { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3) } .m .dr-h h1 { font-size: var(--fs-5) }
 .dr-two { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; gap: var(--sp-5) } .dr-col { display: grid; gap: var(--sp-4); min-width: 0 }
 .dr-pg .k-card h2:not(.k-lb, .vh) { font-size: var(--fs-4); font-weight: 650; letter-spacing: -.01em } .dr-pg .k-card { overflow-wrap: anywhere }
-.dr-self { font-size: 19px; line-height: 1.45 } .dr-ch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) } .dr-less { align-self: flex-start }
+.dr-self { font-size: 19px; line-height: 1.45 } .dr-ch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) } .dr-less { align-self: flex-start; justify-self: start; gap: var(--sp-2) }
 .dr-can li { padding: var(--sp-2) 0; border-top: 1px solid var(--line); font-size: 17px; line-height: 1.4 } .dr-can { margin: 0; padding: 0; list-style: none }
 .dr-old { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--sp-3) } .dr-old > .ic { flex: none; color: var(--t3) } .dr-old > div { flex: 1 1 200px; display: grid }
 .dr-odd { display: flex; gap: var(--sp-2); color: var(--t2) } .dr-odd > .ic { flex: none; margin-top: 2px; color: var(--need-t) }
