@@ -33,7 +33,11 @@ jobs:
         include:
           - { name: Linux, os: ubuntu-latest, app: dist/linux-unpacked/evoflock-desktop }
           - { name: Windows, os: windows-latest, app: dist/win-unpacked/Evoflock.exe }
-          - { name: Mac, os: macos-latest, app: dist/mac-arm64/Evoflock.app/Contents/MacOS/Evoflock }
+          # both kinds of Mac are packed on either. A release takes an Intel one, because GitHub is often short of the others and
+          # gives up on a job after 15 minutes; so there the app for Intel is started, and at every other time the one for Apple's own
+          - name: Mac
+            os: ${{ inputs.tag && 'macos-15-intel' || 'macos-latest' }}
+            app: dist/${{ inputs.tag && 'mac' || 'mac-arm64' }}/Evoflock.app/Contents/MacOS/Evoflock
     defaults:
       run:
         shell: bash
