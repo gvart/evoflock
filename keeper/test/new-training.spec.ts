@@ -115,7 +115,9 @@ test('two films stand side by side in Talk, once, and whose is whose is said aft
   const card = here(page).getByRole('article').filter({ hasText: 'Which is better?' })
   await expect(card.locator('video')).toHaveCount(2)
   await expect(card).toContainText('You learn whose it was after you choose')
-  await expect(here(page).getByText('Twelve seconds that sell an umbrella.')).toHaveCount(1)
+  // the talk has one line about it
+  await expect(here(page).locator('.tnc')).toHaveCount(1)
+  await expect(card.getByText('Twelve seconds that sell an umbrella.')).toHaveCount(1)
   await shot(page, 'films')
   await card.getByRole('button', { name: 'B is better' }).click()
   await expect(here(page).getByText('You chose the one by the model alone. The other was by Vista, version 1.')).toBeVisible({ timeout: 15_000 })
@@ -125,7 +127,7 @@ test('two films stand side by side in Talk, once, and whose is whose is said aft
 
 test('the one yes to training stands in Talk with its limits, and one press gives it', async ({ page }) => {
   expect((await house.steward().handle({ do: 'access-right-ask', creature: 2, act: 'lab:train', on: ['lab:drafts'], named: '', why: 'So that you can watch how they get better.' } as never)).ok).toBe(true)
-  await enter(page, house.base, '#/needs', { width: 1440, height: 900 })
+  await enter(page, house.base, '#/needs/yes', { width: 1440, height: 900 })
   const card = here(page).getByRole('article').filter({ hasText: 'wants to train its drafts in the lab' })
   await expect(card).toContainText(/At once\s*2\s*Of your plan, at most\s*a quarter of a day\s*Waits when the computer is hotter than\s*78 °C/)
   await shot(page, 'yes')

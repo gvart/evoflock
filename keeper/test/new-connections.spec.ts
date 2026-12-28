@@ -313,7 +313,7 @@ test('a mailbox is connected with its app password, and a mail that waits for a 
     await page.goto(`${house.base}/#/needs/yes`)
     await page.reload()
     // all of it stands there before a yes
-    const box = page.getByRole('group', { name: 'What waits' }).getByRole('article')
+    const box = page.getByRole('region', { name: 'What waits here' }).getByRole('article')
     await expect(box.getByText('Ann <ann@example.net>')).toBeVisible()
     await expect(box.getByText('is Friday at ten good?')).toBeVisible()
     await expect(box.getByText('/tools/send_mail')).toHaveCount(0)
@@ -374,7 +374,7 @@ test('YouTube: a key of one\u2019s own, the sign-in at Google, and a video that 
     await page.route('**/api/asks/c1/file/*', (r) => r.fulfill({ status: 200, body: '' }))
     await page.goto(`${house.base}/#/needs/yes`)
     await page.reload()
-    const box = page.getByRole('group', { name: 'What waits' }).getByRole('article')
+    const box = page.getByRole('region', { name: 'What waits here' }).getByRole('article')
     await expect(box.locator('video')).toHaveAttribute('src', '/api/asks/c1/file/0')
     await expect(box.getByRole('img', { name: 'cover.png' })).toHaveAttribute('src', '/api/asks/c1/file/1')
     await expect(box.getByText('Only you')).toBeVisible()

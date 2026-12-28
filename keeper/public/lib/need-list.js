@@ -22,6 +22,8 @@ function partOf(it) {
   const w = it.wait
   if (!w) return it.kind === 'wrote' ? 'calm' : it.kind === 'failed' || it.reason.level === 'danger' ? 'stops' : 'know'
   if (w.from === 'talk') return w.stops ? 'stops' : 'calm'
+  // whether to keep one that is done: nobody waits for that
+  if (w.from === 'temp') return 'calm'
   if (w.from === 'whiteboard') return w.answer === 'yes' ? 'look' : 'calm'
   if (w.from === 'training' || (w.from === 'project' && w.what === 'result')) return 'look'
   return w.from === 'body' ? 'calm' : 'stops'
@@ -48,7 +50,7 @@ export function entriesOf(things) {
 const COUNT = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six']
 const asks = (e) => e.items[0].wait?.from === 'talk'
 /** What it is called: its own words, or what all of it is about. */
-const titleOf = (e) => {
+export const titleOf = (e) => {
   const [it] = e.items, w = it.wait, n = COUNT[e.items.length] ?? e.items.length
   if (e.items.length > 1) return asks(e) ? w.about ?? `${n} questions of ${it.name}` : `${n} results for “${w.project.name}”`
   return w?.permit ? `${it.name} wants to ${w.permit.title}` : bare(it.text)
@@ -64,7 +66,7 @@ function tagOf(e) {
   if (w.answer === 'words') return w.what === 'cannot' || w.what === 'stuck' ? 'Can’t go on' : w.options.length ? 'Pick one' : 'Your answer'
   return w.from === 'training' ? 'Keep it?' : w.from === 'whiteboard' || w.what === 'result' ? 'To look at' : w.what === 'plan' ? 'Start it?' : 'Yes or no'
 }
-const face = (it) => (it.id === null ? '' : creature(byId(it.id) ?? { id: it.id, alive: false }, 30, it.kind === 'failed' ? { face: 'asleep' } : { awake: true }))
+export const face = (it) => (it.id === null ? '' : creature(byId(it.id) ?? { id: it.id, alive: false }, 30, it.kind === 'failed' ? { face: 'asleep' } : { awake: true }))
 
 const DOWN = 'M5 7.500l5 5 5-5'
 export function entryRow(cx, e, { onopen }) {
@@ -82,7 +84,7 @@ async function all(cx, e, steps, told, o) {
 }
 const shell = (cx, e, o, { line, body, acts, foot }) => {
   const [it] = e.items, busy = e.items.some(answering), room = o.link && it.id !== null ? roomWith(it.id) : null
-  return html`<article class="nc warn" aria-label=${`${it.name}, ${tagOf(e)}`}>${cardHead({ id: it.id, name: it.name, line: [line, e.at ? ago(e.at) : ''].filter(Boolean).join(', '), fold: o.fold })}
+  return html`<article class="nc warn" aria-label=${`${it.name}, ${tagOf(e)}`}>${cardHead({ id: it.id, name: it.name, line: [line, e.at ? ago(e.at) : ''].filter(Boolean).join(', '), fold: o.fold, steps: o.steps ?? '' })}
 <h2 class="nct">${titleOf(e)}</h2>${body}<div class="tg ncb">${acts}</div>
 <div class="ncm">${foot}<button key="later" type="button" class="btn qt" ?disabled=${busy} onclick=${() => void askTomorrow(cx, e.items, { back: o.back })}>Ask me tomorrow</button>${room ? html`<a key="room" class="btn qt" href=${cx.href('talk', { sub: [room.id, it.wait.id] })}>Open the conversation</a>` : ''}</div></article>`
 }

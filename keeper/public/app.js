@@ -15,6 +15,7 @@ import { did, icon, initUi, isPhone, keepFocus, say, still } from './lib/ui.js'
 import { initNative } from './lib/native.js'
 import { purpose } from './lib/purpose.js'
 import { draw, html } from './lib/view.js'
+import { allWaiting, entriesIn, fromBefore, stops } from './lib/waiting.js'
 import { initEdge, showEdge, talkTo } from './edge.js'
 import { around } from './pages/app-frame.js'
 import { href, moved, read } from './routes.js'
@@ -32,7 +33,8 @@ const bare = () => !!here && (here.route.bare || unset())
 // ---- the menu: the same places whether one lives here or forty. In a wide window it stands at the side, with the agents in it;
 // on a phone it is five tabs at the foot
 const newMark = (n, on) => (n && !on ? html`<span class="newn"><span class="vh">, </span>${n} new</span>` : '')
-const waitMark = (n) => (n ? html`<span class="wtn"><span class="vh">, </span>${n}<span class="vh"> waiting</span></span>` : '')
+/** `l`: what waits. Amber says that work stands still. */
+const waitMark = (n, hot = true) => (n ? html`<span class=${`wtn${hot ? '' : ' g'}`}><span class="vh">, </span>${n}<span class="vh"> waiting</span></span>` : '')
 /** The pages of one agent, under its name. */
 const OWN = [['home', 'Now'], ['story', 'Story'], ['mind', 'Mind'], ['versions', 'Versions'], ['own', 'Settings']]
 const upper = (t) => t[0].toUpperCase() + t.slice(1)
@@ -46,16 +48,16 @@ function ownPages(me, at) {
 /** The pages of the agent that is open, or nothing. */
 const ownStrip = () => (here?.route.creature && here.cx.creature ? ownPages(here.cx.creature, here.route.menu) : '')
 function menu() {
-  const route = here?.route, own = !!route?.creature, at = own ? (isPhone() ? 'agents' : '') : route?.menu, me = chosen(), warn = house.needs?.machine?.length ?? 0, waits = waitsIn(house.needs)
+  const route = here?.route, own = !!route?.creature, at = own ? (isPhone() ? 'agents' : '') : route?.menu, me = chosen(), warn = house.needs?.machine?.length ?? 0, talk = has('talk'), all = talk ? allWaiting().map((x) => x.e) : [], waits = talk ? all.length : waitsIn(house.needs), hot = !talk || stops(all)
   const one = size() === 'one' && me, on = (m) => (at === m || (m === 'talk' && at === 'boards') ? 'page' : null), strip = ownStrip()
-  // what waits is what you come for; without anything, the conversation that was open last
-  const talks = waits || !has('talk') ? 'needs' : 'talk'
+  // what waits stands in the chats; a house without Talk has a page for it
+  const talks = talk ? 'talk' : 'needs'
   if (isPhone()) {
-    const tab = (to, m, pic, name, n, says = 'new') => html`<a href=${to} aria-current=${on(m)}>${pic}<span class="el">${name}</span>${n ? html`<span class="vh">, ${n} ${says}</span><span class=${`dt${says === 'new' ? '' : ' w'}`} aria-hidden="true"></span>` : ''}</a>`
+    const tab = (to, m, pic, name, n, says = 'new') => html`<a href=${to} aria-current=${on(m)}>${pic}<span class="el">${name}</span>${n ? html`<span class="vh">, ${n} ${says}</span>${says === 'new' ? html`<span class="dt" aria-hidden="true"></span>` : html`<span class=${`wtn${hot ? '' : ' g'}`} aria-hidden="true">${n}</span>`}` : ''}</a>`
     const more = ['more', 'whiteboards', 'lab', 'guide', 'settings'].includes(at)
     return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${one ? tab(href('home'), 'agents', creature(me, 24), nameOf(me), 0) : tab(href('agents'), 'agents', icon('people', 22), 'Agents', 0)}${tab(href('work'), 'jobs', icon('jobs', 22), 'Work', at === 'jobs' ? 0 : house.freshJobs)}${tab(href(talks), 'talk', icon(has('talk') ? 'talk' : 'inbox', 22), has('talk') ? 'Talk' : 'Needs you', waits || (at === 'talk' || !has('talk') ? 0 : unread()), waits ? 'waiting' : 'new')}<a href=${href('house')} aria-current=${more ? 'page' : null}>${icon('more', 22)}<span class="el">More</span>${warn ? html`<span class="vh">, something to check</span><span class="dt w" aria-hidden="true"></span>` : ''}</a></nav>${strip}`
   }
-  return side(at, own ? here.id : null, waits, warn, talks)
+  return side(at, own ? here.id : null, waits, warn, talks, hot)
 }
 // ---- the menu at the side
 const WHITE = FEATURES.find((f) => f.id === 'white').icon, MOST = 8, DRAFTS = 6, RAIL = matchMedia('(max-width: 1180px)')
@@ -79,16 +81,16 @@ function drafts(tip) {
 }
 /** The first line of a Mac's window, which has no title bar: room for its three buttons (in full screen the name stands there), and the way back and forward. */
 const topLine = (name) => { const way = window.navigation, arrow = (says, pic, can, go) => html`<button type="button" class="sdar" aria-label=${says} ?disabled=${!can} onclick=${go}>${icon(pic, 18)}</button>`; return html`<div class="sdtp">${name}<span class="gap"></span>${arrow('Back', 'back', way?.canGoBack ?? true, () => history.back())}${arrow('Forward', 'next', way?.canGoForward ?? true, () => history.forward())}</div>` }
-function side(at, cur, waits, warn, talks) {
+function side(at, cur, waits, warn, talks, hot) {
   const on = (m) => (at === m || (m === 'talk' && at === 'boards') ? 'page' : null), rail = RAIL.matches, tip = (t) => (rail ? t : null)
   const item = (name, to, m, pic, mark = '') => html`<a class="tn" href=${to} aria-current=${on(m)} data-tip=${tip(name)}>${icon(pic, 20)}<span class="sdtx">${name}</span>${mark}</a>`
   // in the narrow menu a count of new things is a dot; who listens still hears the count
   const fresh = (n, at) => (rail && n && !at ? html`<span class="vh">, ${n} new</span><span class="dotw nw" aria-hidden="true"></span>` : newMark(n, at))
   const needy = new Set((house.needs?.creatures ?? []).map((r) => String(r.id))), { list, rest } = inMenu(cur), n = living().filter((c) => !c.onTask && !c.temp).length, stay = list.filter((c) => !c.temp).sort((a, b) => Number(!!b.home) - Number(!!a.home)), work = list.filter((c) => c.temp)
-  const who = (c) => { const st = stateOf(c), asks = needy.has(String(c.id)); return html`<a class="tn" href=${href('home', { c: c.id })} data-cx="creature" data-id=${c.id} aria-current=${String(cur) === String(c.id) ? 'page' : null} data-tip=${tip(nameOf(c))}>${creature(c, 26)}<span class="sdnn"><span class="el">${nameOf(c)}</span><span class="vh">, ${asks ? 'needs you' : st.word}. </span>${c.temp ? html`<span class="ppz"><span class="ppt">${c.temp.work}</span></span>` : c.home ? html`<span class="ppz"><span class="ppt">Looks after your home</span></span>` : purpose(c)}</span><span class=${`sddt ${asks ? 'w' : st.is}`} aria-hidden="true"></span></a>` }
+  const who = (c) => { const st = stateOf(c), room = has('talk') ? roomWith(c.id) : null, its = room ? entriesIn(room.id) : [], asks = needy.has(String(c.id)); return html`<a class="tn" href=${href('home', { c: c.id })} data-cx="creature" data-id=${c.id} aria-current=${String(cur) === String(c.id) ? 'page' : null} data-tip=${tip(nameOf(c))}>${creature(c, 26)}<span class="sdnn"><span class="el">${nameOf(c)}</span><span class="vh">, ${its.length ? `${its.length} waiting` : asks ? 'needs you' : st.word}. </span>${c.temp ? html`<span class="ppz"><span class="ppt">${c.temp.work}</span></span>` : c.home ? html`<span class="ppz"><span class="ppt">Looks after your home</span></span>` : purpose(c)}</span>${its.length ? html`<span class=${`wtn${stops(its) ? '' : ' g'}`} aria-hidden="true">${its.length}</span>` : html`<span class=${`sddt ${asks ? 'w' : st.is}`} aria-hidden="true"></span>`}</a>` }
   const together = (has('white') ? 1 : 0) + (hiddenBy('lab') ? 0 : 1)
   const name = html`<div class="sdwm"><img src="icon.svg" alt="" width="28" height="28"><span class="sdtx">evoflock</span></div>`
-  return html`${window.wrenApp?.mac ? topLine(name) : ''}<nav aria-label="Main" class="lqnav side">${LAYER}${window.wrenApp?.mac ? '' : name}${searchButton()}${item(has('talk') ? 'Talk' : 'Needs you', href(talks), 'talk', has('talk') ? 'talk' : 'inbox', waits ? waitMark(waits) : has('talk') ? fresh(unread(), on('talk')) : '')}${item('Work', href('work'), 'jobs', 'jobs', fresh(house.freshJobs, on('jobs')))}<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">Agents</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('new')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${stay.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${work.length ? html`<div class="sdlb"><p>Here for some work</p></div>${work.map(who)}` : ''}${drafts(tip)}${together ? html`<div class="sdlb"><p>Together</p></div>` : ''}${has('white') ? item('Whiteboards', href('whiteboards'), 'whiteboards', WHITE) : ''}${hiddenBy('lab') ? '' : item('Lab', href('untried'), 'lab', 'lab', house.labWaits ? fresh(house.labWaits, on('lab')) : house.training?.lines.some(atWork) ? html`<span class="vh">, drafts are trained now</span><span class="dotw nw" aria-hidden="true"></span>` : '')}<span class="gap"></span>${item('How it works', href('guide'), 'guide', 'ask')}<a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>`
+  return html`${window.wrenApp?.mac ? topLine(name) : ''}<nav aria-label="Main" class="lqnav side">${LAYER}${window.wrenApp?.mac ? '' : name}${searchButton()}${item(has('talk') ? 'Talk' : 'Needs you', href(talks), 'talk', has('talk') ? 'talk' : 'inbox', waits ? waitMark(waits, hot) : has('talk') ? fresh(unread(), on('talk')) : '')}${item('Work', href('work'), 'jobs', 'jobs', fresh(house.freshJobs, on('jobs')))}<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">Agents</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('new')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${stay.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${work.length ? html`<div class="sdlb"><p>Here for some work</p></div>${work.map(who)}` : ''}${drafts(tip)}${together ? html`<div class="sdlb"><p>Together</p></div>` : ''}${has('white') ? item('Whiteboards', href('whiteboards'), 'whiteboards', WHITE) : ''}${hiddenBy('lab') ? '' : item('Lab', href('untried'), 'lab', 'lab', house.labWaits ? fresh(house.labWaits, on('lab')) : house.training?.lines.some(atWork) ? html`<span class="vh">, drafts are trained now</span><span class="dotw nw" aria-hidden="true"></span>` : '')}<span class="gap"></span>${item('How it works', href('guide'), 'guide', 'ask')}<a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>`
 }
 function drawMenu() {
   if ($('pg').hidden) return
@@ -210,6 +212,8 @@ async function open() {
     // a place where one may live is in the list before anybody does
     return location.replace(size() === 'lab' ? href('agents') : c && (c.state !== 'empty' || c.birth) ? href('home', { c: c.id }) : href('birth'))
   }
+  // what waits stands in the chats; a link may be about something that came only now
+  if (to.page.name === 'needs' && has('talk')) { await Promise.race([Promise.all([loadChat(), refresh()]), new Promise((r) => { setTimeout(r, 1500) })]); if (n === turn) location.replace(fromBefore(to.sub[0])); return }
   if (to.id !== null) {
     if (!house.creatures.some((c) => String(c.id) === String(to.id))) return show(null, None('Nobody lives here', '#/', 'Go home'))
     choose(to.id); noteOpened(to.id)

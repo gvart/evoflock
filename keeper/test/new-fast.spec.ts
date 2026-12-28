@@ -91,6 +91,8 @@ test('every address that is asked for ahead is one that the page asks for', asyn
   await quietly(page)
   await enter(page, d.base, '#/guide')
   const all = await page.evaluate(async () => (await import('/lib/ahead-list.js' as string)).ASKS as Record<string, string[]>)
+  // the page of a house without Talk
+  delete all.needs
   for (const [name, paths] of Object.entries(all)) {
     const asked = new Set<string>(), note = (r: { url(): string }) => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/')) asked.add((u.pathname + u.search).slice(4)) }
     page.on('request', note)

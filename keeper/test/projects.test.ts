@@ -52,6 +52,8 @@ test('steps begin when what they rest on is done, and only whoever does them is 
   assert.equal(act(2, 'hand_in', { step: 1, text: 'Seven recordings.' }).working, false)
   assert.deepEqual(states(p.id), ['shown', 'ready', 'waits'])
   assert.deepEqual(all.waiting().map((w) => [w.kind, w.creature, w.step!.n, w.yes]), [['result', 2, 1, true]])
+  // it is answered in the room of the project
+  assert.equal(all.waiting()[0]!.room, all.get(p.id).room)
   all.answer(all.waiting()[0]!.id, true, undefined)
   act(1, 'hand_in', { step: 2, text: 'Four drawings.' })
   assert.equal(states(p.id)[2], 'waits', 'not before the yes')

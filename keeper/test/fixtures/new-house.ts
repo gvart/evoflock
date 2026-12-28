@@ -25,6 +25,8 @@ export const change = (page: Page, path: string, fn: (body: any) => any): Promis
   // the page asks again and again: one of its questions may be on its way when the test ends
   const res = await r.fetch().catch(() => null)
   if (!res) return
+  // nobody is signed in yet: that is not for the test to change
+  if (res.status() === 401) return r.fulfill({ response: res })
   const body = await res.json().catch(() => ({}))
   await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fn(body)) })
 })

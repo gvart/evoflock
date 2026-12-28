@@ -11,7 +11,7 @@ import { byId, chosen } from './house.js'
 import { PAGES, read } from '../routes.js'
 
 /** The places that are asked for without anybody pointing at them. */
-const MENU = ['home', 'agents', 'work', 'needs', 'whiteboards', 'lab', 'house', 'app']
+const MENU = ['home', 'agents', 'work', 'talk', 'whiteboards', 'lab', 'house', 'app']
 /** One whose life is over, or is only being born, has no answers of its own. */
 function pathsOf(name, id) {
   const c = id === undefined || id === null ? chosen() : byId(id), lives = c?.alive && !c.birth

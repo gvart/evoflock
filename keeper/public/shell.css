@@ -184,7 +184,7 @@ html, body { height: 100%; overflow: hidden }
 
 /* the five tabs, what waits for you in the menu, and the pages of one agent under its name */
 .tabs { grid-template-columns: repeat(4, minmax(0, 1fr)) } .tabs .dt.w { background: var(--warn) }
-.wtn { min-width: 22px; padding: 0 var(--sp-1); border-radius: var(--r-2); background: var(--warn); color: var(--bg); font-size: 14px; font-weight: 700; line-height: 22px; text-align: center }
+.wtn { flex: none; min-width: 22px; padding: 0 var(--sp-1); border-radius: var(--r-2); background: var(--warn); color: var(--bg); font-size: 14px; font-weight: 700; line-height: 22px; text-align: center } .wtn.g { background: var(--tone-hi); color: var(--t1) }
 .own { position: relative; z-index: 2; flex: none; display: flex; align-items: center; gap: var(--sp-5); min-height: 52px; padding: var(--sp-1) var(--sp-4); border-bottom: 1px solid var(--line); background: var(--bg) }
 .ownw { display: flex; align-items: center; gap: var(--sp-3); min-width: 0 } .ownw .tx { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap } .ownn { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 260px; font-size: 17px; font-weight: 650 }
 .own > nav { display: flex; gap: 2px } .own .ch { min-height: 40px; font-size: 15px }

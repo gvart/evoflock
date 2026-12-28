@@ -358,8 +358,8 @@ test('a room of Talk is one row; a changed level has a way back; an agent that a
 
   // Alba must ask first, and asks to bring Pip: you bring Pip yourself, only to look
   await house.steward().handle({ do: 'access-ask', creature: 1, act: 'whiteboard:manage', thing: `whiteboard:${id}`, named: 'bring Pip onto the whiteboard "Harbour map", to edit', bring: { who: 3, board: id } })
-  await open(page, '#/needs')
-  const asks = page.getByRole('group', { name: 'What waits' }).getByRole('article').filter({ hasText: 'bring Pip onto the whiteboard "Harbour map"' })
+  await open(page, '#/needs/c1')
+  const asks = page.getByRole('region', { name: 'What waits here' }).getByRole('article').filter({ hasText: 'bring Pip onto the whiteboard "Harbour map"' })
   await expect(asks).toBeVisible({ timeout: 15_000 })
   await asks.getByRole('button', { name: 'Only to look' }).click()
   await expect(page.getByText('Pip is on the whiteboard now, only to look.')).toBeVisible()

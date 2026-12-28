@@ -13,7 +13,7 @@ export const KINDS: readonly Kind[] = ['failed', 'odd', 'asks', 'spends', 'wrote
  *  where `see` leads. */
 export type Wait = { id: string; from: 'call' | 'role' | 'project' | 'job' | 'training' | 'body' | 'whiteboard' | 'talk' | 'temp'; /** which of its kind */ what: string; /** 0: nobody lives who could stand for it */ creature: number; at: number; text: string
   answer: 'yes' | 'words' | 'done' | 'look'; /** to choose from; other words are an answer too */ options: string[]; /** the file that goes with each of them, where there is one */ files?: ({ id: string; name: string; type: string; size: number } | null)[]; /** a no needs a reason */ needsWhy?: true; /** it is kept as it is: a yes would be refused */ onlyNo?: true
-  /** where all of it is */ see: string; /** why it asks, in its words */ why?: string | null; call?: AskView; project?: { id: number; name: string; step: { id: number; n: number; title: string } | null }; job?: { id: number; name: string }
+  /** where all of it is */ see: string; /** why it asks, in its words */ why?: string | null; call?: AskView; project?: { id: number; name: string; step: { id: number; n: number; title: string } | null; /** the room of its team in Talk, where it is answered */ room?: number }; job?: { id: number; name: string }
   training?: { id: string; right?: number; before?: number; of?: number; goal?: number }; whiteboard?: { id: number; title: string; /** the thing on it that it is about */ item: number | null }
   /** it asks to bring this one onto this whiteboard: the person can bring it themselves, only to look */ bring?: { who: number; board: number; name: string | null }
   /** it asks for a permission: what that is. The answer can say `for`: day or always */ permit?: Permit
