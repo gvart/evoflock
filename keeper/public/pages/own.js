@@ -1,4 +1,4 @@
-// The settings of one agent, all four at a glance: what it thinks with, its day, how steady it is, and pausing or ending it.
+// The settings of one agent, all at a glance: what it is for, what it thinks with, its day, how steady it is, and pausing or ending it.
 // Each part says how it is now and leads to the page where it is changed.
 import { of } from '../lib/api.js'
 import { nameOf, stateOf } from '../lib/house.js'
@@ -12,7 +12,7 @@ import { thinksWith } from './model.js'
 import { quiet } from './team-parts.js'
 
 const PLANS = { sonnet: 'Sonnet', opus: 'Opus', haiku: 'Haiku' }
-/** One of the four: its name, how it is now, and the way to change it. */
+/** One of them that has a page: its name, how it is now, and the way to change it. */
 const part = (cx, to, name, word, body) => html`<section class="owc" aria-labelledby=${`ow-${to}`}><div class="owh"><h2 class="lab" id=${`ow-${to}`}>${name}</h2><a class="tx" href=${cx.href(to, { c: cx.id })} aria-label=${`${word}: ${name}`}>${word}${icon('next', 16, 2)}</a></div>${body}</section>`
 
 export default {
