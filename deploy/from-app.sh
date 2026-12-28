@@ -67,6 +67,8 @@ if [[ -z $here && ! -f /etc/keeper.env ]] && command -v ss >/dev/null; then
   done
 fi
 
+room=$(bash "$stage/deploy/enough-room.sh" "$stage") || { [[ -z $taken ]] || rm -rf /var/lib/evoflock-export; refuse "$room"; }
+
 say() { printf '\n== %s\n' "$*"; }
 say "tools"
 export DEBIAN_FRONTEND=noninteractive
@@ -85,6 +87,8 @@ if [[ -n $here ]]; then
   bash "$stage/deploy/upgrade-host.sh" "$stage"
   bash "$stage/deploy/update-engine.sh" "$stage/engine.bundle" "$why"
   bash "$stage/deploy/update-keeper.sh" "$stage"
+  say "old images"
+  bash "$stage/deploy/old-images.sh" || echo "an earlier image of the agents could not be removed" >&2
 elif [[ $mode == observatory ]]; then
   [[ $observatory != local ]] || export APP_WEB_HOST=127.0.0.1
   APP_PASSWORD_HASH=$secret bash "$stage/deploy/install.sh" "$kind"

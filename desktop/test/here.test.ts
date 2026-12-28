@@ -8,7 +8,7 @@ import { findDocker, fingerprint, freePort, Here, LABEL, OLD, runArgs, unfit, VO
 const source = () => { const d = mkdtempSync(join(tmpdir(), 'house-')); for (const p of ['deploy', 'engine', 'keeper']) { mkdirSync(join(d, p, 'node_modules'), { recursive: true }); writeFileSync(join(d, p, 'a.ts'), p) } return d }
 
 /** A computer with a pretended docker: `is` is what there is, and every command is written down. */
-function world(o: { /** what is told to `exec` */ told?: string[]; as?: 'place'; refuses?: boolean; info?: object | string; kept?: Kept; build?: number; ends?: boolean; platform?: NodeJS.Platform; docker?: boolean; /** a house of the app when it was called Wren */ old?: boolean; volume?: string; /** Docker's newer builder is broken or not there */ noBuildx?: boolean; context?: string; says?: string } = {}) {
+function world(o: { /** KB left on Docker's disk */ free?: () => number; /** what is told to `exec` */ told?: string[]; as?: 'place'; refuses?: boolean; info?: object | string; kept?: Kept; build?: number; ends?: boolean; platform?: NodeJS.Platform; docker?: boolean; /** a house of the app when it was called Wren */ old?: boolean; volume?: string; /** Docker's newer builder is broken or not there */ noBuildx?: boolean; context?: string; says?: string } = {}) {
   const is = { up: false, made: null as string | null, image: new Set<string>(), awake: typeof o.info !== 'string', said: '', old: o.old === true }
   let env: Record<string, string> = {}
   const calls: string[][] = [], steps: string[] = []
@@ -36,6 +36,7 @@ function world(o: { /** what is told to `exec` */ told?: string[]; as?: 'place';
     if (a[0] === 'stop') { is.up = false; return ok() }
     if (a[0] === 'rm') { is.made = null; is.up = false; return ok() }
     if (a[0] === 'container') return is.made === null ? no() : a[3]!.includes('RestartCount') ? ok(`${is.up} ${o.ends ? 3 : 0} 2026-12-24T00:00:00Z`) : ok(`${is.up} ${is.made}\n`)
+    if (a[0] === 'exec' && a[2] === 'df') return ok(`Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/vda1 61202244 1 ${o.free?.() ?? 9e6} 60% /house`)
     if (a[0] === 'exec') { o.told?.push(x.send!); return o.refuses ? no('that code is not right') : ok('paired') }
     if (a[0] === 'restart') return ok()
     if (a[0] === 'logs') { x.line?.('it broke'); return ok(o.as ? '== open\n== ready' : is.said) }
@@ -66,6 +67,20 @@ test('a house made from other parts than the app has is old, until it was brough
   assert.equal(await w.here.isOld(), false)
 })
 
+test('an update without enough room on Docker’s disk is refused before anything is changed', async () => {
+  let free = 9e6
+  const w = world({ free: () => free })
+  await w.here.up()
+  writeFileSync(join(w.src, 'keeper', 'a.ts'), 'newer')
+  free = 3_200_000
+  w.again()
+  assert.equal(await w.here.up(), false)
+  assert.match(w.here.state.trouble!.words, /only 3\.2 GB free, and an update needs 5 GB.*Nothing was changed/)
+  assert.ok(!verbs(w.calls).some((v) => ['build', 'stop', 'rm', 'run'].includes(v)), 'the house goes on')
+  free = 5_000_000
+  assert.equal(await w.here.up(), true)
+})
+
 test('the first start builds the house, starts it, and follows it until its page answers', async () => {
   const w = world()
   assert.equal(await w.here.up(), true)
@@ -93,7 +108,7 @@ test('the next start leaves alone what runs, starts what was stopped, and makes 
   w.again()
   await w.here.up()
   await new Promise((r) => setTimeout(r, 5))
-  assert.deepEqual(verbs(w.calls), ['build', 'stop', 'rm', 'run', 'image ls', 'image rm'], 'built while the old one still runs')
+  assert.deepEqual(verbs(w.calls), ['exec', 'build', 'stop', 'rm', 'run', 'image ls', 'image rm'], 'built while the old one still runs')
   assert.deepEqual(w.kept(), before)
   assert.equal(w.is.image.size, 1)
 })

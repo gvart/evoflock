@@ -53,8 +53,8 @@ case $mode in
   update)
     # One ssh session, so a password-sudo user is asked once; the keeper is only updated after the
     # host upgrade and the engine update succeeded.
-    ssh -t "$host" "sudo bash $stage/deploy/upgrade-host.sh $stage && sudo bash $stage/deploy/update-engine.sh $stage/engine.bundle $(printf '%q' "$why") && sudo bash $stage/deploy/update-keeper.sh $stage" ;;
+    ssh -t "$host" "sudo bash $stage/deploy/enough-room.sh $stage && sudo bash $stage/deploy/upgrade-host.sh $stage && sudo bash $stage/deploy/update-engine.sh $stage/engine.bundle $(printf '%q' "$why") && sudo bash $stage/deploy/update-keeper.sh $stage && sudo bash $stage/deploy/old-images.sh" ;;
   # No engine bundle and no notice: the creature's engine repo is untouched.
-  keeper) ssh -t "$host" "sudo bash $stage/deploy/upgrade-host.sh $stage && sudo bash $stage/deploy/update-keeper.sh $stage" ;;
+  keeper) ssh -t "$host" "sudo bash $stage/deploy/enough-room.sh $stage && sudo bash $stage/deploy/upgrade-host.sh $stage && sudo bash $stage/deploy/update-keeper.sh $stage && sudo bash $stage/deploy/old-images.sh" ;;
   *) echo "unknown mode: $mode" >&2; exit 2 ;;
 esac

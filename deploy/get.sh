@@ -95,7 +95,6 @@ on_system() {
     return
   fi
   (( $(awk '/^MemTotal/ { print $2 }' /proc/meminfo) >= 900000 )) || stop "This computer has less than 1 GB of memory, which is too little."
-  (( $(df -Pk /var | awk 'NR == 2 { print $4 }') >= 4000000 )) || stop "This computer has less than 4 GB free on its disk, which is too little."
 
   # what is here already? from-app.sh leaves "done" when it came to its end; what broke off is begun again
   if root test -e /var/lib/evoflock-export/done || root test -e /var/lib/wren-export/done; then mode=update
@@ -104,6 +103,8 @@ on_system() {
   if [[ $mode != update && ! -d /var/lib/evoflock-export && ! -d /var/lib/wren-export ]] && [[ -f /etc/keeper-web.env || -f /etc/keeper-agent.env ]]; then
     stop "Evoflock was put here with deploy/push.sh, from another computer. Update it from there, in the same way. Nothing was changed."
   fi
+  # an update needs less when the agents' image stays as it is: from-app.sh looks at that before it changes anything
+  [[ $mode == update ]] || (( $(df -Pk /var | awk 'NR == 2 { print $4 }') >= 4000000 )) || stop "This computer has less than 4 GB free on its disk, which is too little."
   [[ $mode != screen || -d /etc/lightdm ]] || stop "--screen is for Raspberry Pi OS with its desktop, which this is not. Leave it out: the page opens in any browser."
 
   case $mode in
@@ -174,7 +175,7 @@ here_address() {
 }
 
 in_docker() {
-  local label='' port='' boards='' hash='' zone image volume=evoflock-house last='' step old='' i count
+  local label='' port='' boards='' hash='' zone image volume=evoflock-house last='' step old='' i count free
   [[ -z $join ]] || stop "Only Debian, Ubuntu, Raspberry Pi OS and systems made from them can join a house on another computer. This one can have a house of its own: run this without --join."
   [[ -z $screen ]] || stop "--screen is for Raspberry Pi OS with its desktop."
   label=$(house_label $NAME)
@@ -191,6 +192,9 @@ in_docker() {
     [[ $label == script.* ]] || stop "The Evoflock app looks after the house on this computer and keeps it up to date. Nothing was changed."
     port=$(echo "$label" | cut -d. -f2); boards=$(echo "$label" | cut -d. -f3)
     hash=$(d container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' $NAME | sed -n 's/^WEB_PASSWORD_HASH=//p')
+    # its volume is on the disk that Docker has, which on a Mac is not the Mac's own. One that is stopped can't say it
+    free=$(d exec $NAME df -Pk /house 2>/dev/null </dev/null | awk 'NR == 2 { print $4 }' || true)
+    [[ -z $free ]] || (( free >= 5000000 )) || stop "Docker's disk has only $(awk -v k="$free" 'BEGIN { printf "%.1f", k / 1000000 }') GB free, and an update needs 5 GB. Make some room on it, or give Docker a larger disk in its settings, and run this again. Nothing was changed."
     echo "Evoflock is here. This brings it up to date, and whoever lives here stays."
   else
     [[ -z $remove ]] || stop "Evoflock is not on this computer."

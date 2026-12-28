@@ -291,6 +291,72 @@ test('an image that cannot be built whole: the one that is there stays; without 
   assert.notEqual(run(false, 'exit 1').status, 0, 'no image at all is still an error')
 })
 
+/** Runs old-images.sh with a pretended runtime. `images`: id, name ("-" for none) and whether it has our mark; `used`: ids. */
+function oldImages(o: { images: [string, string, boolean][]; used?: string[]; /** those of agents that are only just made anew */ usedAtFirst?: string[]; creatures?: object[]; onTask?: Record<number, object>; running?: number[]; docker?: boolean }) {
+  const root = mkdtempSync(join(tmpdir(), 'images-')), bin = join(root, 'bin'), keeper = join(root, 'keeper')
+  mkdirSync(bin); mkdirSync(keeper)
+  writeFileSync(join(keeper, 'creatures.json'), JSON.stringify(o.creatures ?? [{ id: 2, enabled: true }]))
+  for (const [id, t] of Object.entries(o.onTask ?? {})) { mkdirSync(join(keeper, 'creatures', id), { recursive: true }); writeFileSync(join(keeper, 'creatures', id, 'on-task.json'), JSON.stringify(t)) }
+  const none = o.images.filter(([, n, ours]) => n === '-' && ours).map(([id]) => `sha256:${id} -`), ours = o.images.filter(([, n]) => n.startsWith('localhost/creature:')).map(([id, n]) => `sha256:${id} ${n}`)
+  writeFileSync(join(bin, o.docker ? 'docker' : 'podman'), `#!/bin/bash
+echo "$*" >> ${root}/log
+case "$*" in
+  "image inspect"*) echo "${o.docker ? 'sha256:' : ''}new" ;;
+  *dangling=true*label=creature.sum*) printf '%s\\n' ${none.map((l) => `'${l}'`).join(' ')} ;;
+  *reference=localhost/creature*) printf '%s\\n' ${ours.map((l) => `'${l}'`).join(' ')} ;;
+  "ps -aq --filter ancestor="*) for u in ${(o.used ?? []).join(' ')}; do [[ $* != *"=$u" ]] || echo c1; done; [[ -e ${root}/slept ]] || for u in ${(o.usedAtFirst ?? []).join(' ')}; do [[ $* != *"=$u" ]] || echo c2; done ;;
+  inspect*) for r in ${(o.running ?? [2]).join(' ')}; do [[ $* != *"creature-$r" ]] || { echo "true then"; exit; }; done; echo "false then" ;;
+  "image rm "*) ;;
+  *) echo "what? $*" >&2; exit 9 ;;
+esac
+`, { mode: 0o755 })
+  writeFileSync(join(bin, 'sleep'), `#!/bin/bash\ntouch ${root}/slept\n`, { mode: 0o755 })
+  // a podman of this computer is not asked
+  const body = text('old-images.sh').replace('/var/lib/keeper', keeper).replace('command -v podman', `[[ -e ${bin}/podman ]]`)
+  const r = spawnSync('bash', ['-c', body], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}` } })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stderr, '')
+  return { out: r.stdout, gone: readFileSync(join(root, 'log'), 'utf8').split('\n').filter((l) => / rm |prune/.test(l)) }
+}
+
+test('after an update the image of earlier versions goes: only ours, only unused, and only when everybody runs again', () => {
+  const recipe = (c: string) => `localhost/creature:${c.repeat(16)}`
+  // on the system: the ones that lost their name to the new one
+  assert.deepEqual(oldImages({ images: [['new', 'localhost/creature:latest', true], ['old', '-', true], ['older', '-', true], ['theirs', '-', false], ['named', 'localhost/creature:mine', true]] }).gone, ['image rm old', 'image rm older'])
+  // in the house's container: the ones with another recipe
+  assert.deepEqual(oldImages({ docker: true, images: [['new', 'localhost/creature:latest', false], ['new', recipe('b'), false], ['old', recipe('a'), false], ['theirs', '-', false]] }).gone, [`image rm ${recipe('a')}`])
+  const images: [string, string, boolean][] = [['new', 'localhost/creature:latest', true], ['old', '-', true], ['older', '-', true]]
+  assert.deepEqual(oldImages({ images, used: ['old'] }).gone, ['image rm older'], 'one that a container uses stays')
+  assert.deepEqual(oldImages({ images, usedAtFirst: ['old', 'older'] }).gone, ['image rm old', 'image rm older'], 'its container of before is there until it is made anew')
+  const three = [{ id: 2, enabled: true }, { id: 3, enabled: true }, { id: 4, enabled: false }]
+  const waits = oldImages({ images, creatures: three })
+  assert.deepEqual([waits.gone, /not everybody runs again/.test(waits.out)], [[], true])
+  assert.equal(oldImages({ images, creatures: three, onTask: { 3: { gone: false } } }).gone.length, 0)
+  assert.equal(oldImages({ images, creatures: three, onTask: { 3: { gone: true } } }).gone.length, 2, 'one that nobody called is not waited for')
+  assert.deepEqual(oldImages({ images: [['new', 'localhost/creature:latest', true]] }), { out: '', gone: [] })
+})
+
+test('no script of ours clears away images in general', () => {
+  for (const f of readdirSync(deploy, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.sh') && !f.includes('node_modules'))) assert.doesNotMatch(text(f), /\b(image|system|container|volume|builder) prune\b/, f)
+})
+
+test('too little room is said before anything is changed: more is needed when the agents’ image is made anew', () => {
+  const room = (kb: number, same: boolean) => {
+    const bin = mkdtempSync(join(tmpdir(), 'room-')), stage = join(deploy, '..')
+    writeFileSync(join(bin, 'df'), `#!/bin/bash\nprintf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/root 30000000 1 ${kb} 90%% /\\n'\n`, { mode: 0o755 })
+    writeFileSync(join(bin, 'podman'), `#!/bin/bash\n[[ $1 != info ]] || { echo /nowhere/yet; exit; }\n${same ? `cat "${stage}/deploy/container/Containerfile" "${stage}/deploy/container/pi/"* | sha256sum | cut -c1-16` : 'exit 1'}\n`, { mode: 0o755 })
+    const r = spawnSync('bash', [join(deploy, 'enough-room.sh'), stage], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}` } })
+    return [r.status, r.stdout.trim()]
+  }
+  assert.deepEqual(room(4_000_000, false), [0, ''])
+  assert.deepEqual(room(2_540_000, false), [3, 'The disk has only 2.5 GB free, and this needs 4 GB. Make some room on it and try again. Nothing was changed.'])
+  assert.deepEqual(room(2_540_000, true), [0, ''])
+  assert.equal(room(900_000, true)[0], 3)
+  const order = text('from-app.sh')
+  assert.ok(order.indexOf('enough-room.sh') < order.indexOf('apt-get update'), 'before anything is installed')
+  assert.ok(order.indexOf('old-images.sh') > order.indexOf('update-keeper.sh'), 'after all of the update')
+})
+
 test('the firewall comes before the network without waiting for the basic system, which waits for the network where cloud-init is', () => {
   const unit = text('systemd', 'creatures-firewall.service')
   assert.match(unit, /^Before=.*\bnetwork-pre\.target\b/m)

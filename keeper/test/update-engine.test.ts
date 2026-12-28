@@ -30,8 +30,10 @@ test('in container mode the engine is kept for the next births, and each creatur
   const stub = (name: string, body: string) => writeFileSync(at(`bin/${name}`), `#!/bin/bash\n${body}\n`, { mode: 0o755 })
   // the restart fails, because the helper made its container anew meanwhile
   stub('docker', `echo "$*" >> "${at('docker.log')}"
+if [[ $* == *Image* ]]; then echo one; exit; fi
+if [[ $* == *.Id* ]]; then cat "${at('image')}" 2>/dev/null || echo one; exit; fi
 if [[ $1 == inspect ]]; then echo "true $(cat "${at('started')}" 2>/dev/null)"; fi
-if [[ $1 == restart ]]; then echo "$RANDOM$RANDOM" > "${at('started')}"; echo "container has already been removed" >&2; exit 1; fi`)
+if [[ $1 == restart || $1 == stop ]]; then echo "$RANDOM$RANDOM" > "${at('started')}"; echo "container has already been removed" >&2; exit 1; fi`)
   stub('setpriv', 'while [[ $1 != -- ]]; do shift; done; shift; exec "$@"')
   stub('runuser', `echo "$*" >> "${at('notes.log')}"`)
   stub('install', 'mkdir -p "$(dirname "${!#}")"; cp "${@: -2}"')
@@ -53,7 +55,7 @@ if [[ $1 == restart ]]; then echo "$RANDOM$RANDOM" > "${at('started')}"; echo "c
     assert.equal(readFileSync(at('var/lib/creatures/2/home/engine/a.ts'), 'utf8'), 'two')
     assert.deepEqual(readFileSync(at('var/lib/keeper/engine/engine.bundle')), readFileSync(at('new.bundle')))
     assert.deepEqual(asked, [{ do: 'pause', creature: 2 }, { do: 'resume', creature: 2 }])
-    assert.deepEqual(readFileSync(at('docker.log'), 'utf8').trim().split('\n'), ['inspect --format {{.State.Running}} {{.State.StartedAt}} creature-2', 'restart -t 30 creature-2', 'inspect --format {{.State.Running}} {{.State.StartedAt}} creature-2'])
+    assert.deepEqual(readFileSync(at('docker.log'), 'utf8').trim().split('\n'), ['inspect --format {{.State.Running}} {{.State.StartedAt}} creature-2', 'inspect --format {{.Image}} creature-2', 'image inspect --format {{.Id}} localhost/creature', 'restart -t 30 creature-2', 'inspect --format {{.State.Running}} {{.State.StartedAt}} creature-2'])
     assert.equal(JSON.parse(readFileSync(at('var/lib/creatures/2/data/control/notice.json'), 'utf8')).text, 'Your code was updated by the person who made you. Why: you can count to two\nWhat changed:\n- it is two')
     assert.match(r.out, /creature 3 has no living engine: skipped/)
     assert.ok(!existsSync(at('home/creature')))
@@ -83,6 +85,12 @@ if [[ $1 == restart ]]; then echo "$RANDOM$RANDOM" > "${at('started')}"; echo "c
     writeFileSync(at('bounds.json'), '{}')
     git(engine, 'rm', '-q', '.npmrc'); git(engine, 'commit', '-qm', 'gone')
     assert.equal((await run('')).code, 0)
+    // a newer image: restarted, its container would go on with the one from before
+    writeFileSync(at('image'), 'two')
+    calls(); pack(4)
+    assert.equal((await run('')).code, 0)
+    const stopped = calls()
+    assert.deepEqual([stopped.includes('stop -t 30 creature-2'), stopped.some((c) => c.startsWith('restart'))], [true, false])
     // again: nothing to do
     const again = await run('')
     assert.deepEqual([again.code, /already up to date/.test(again.out)], [0, true], again.out)

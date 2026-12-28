@@ -20,6 +20,8 @@ if you want to read it first.
 
 Each agent needs something to think with, chosen later on the page: a plan, a key, or a model of your own. [Which ones work](models.md).
 A computer that sleeps puts its agents to sleep too.
+An update looks first whether the disk has room (4 GB, or 5 GB on the one Docker uses) and changes nothing if not. Once the agents run
+again, it takes away the image of their rooms that the version before had. Other images on the computer are left alone.
 
 ## Other ways to run it
 
