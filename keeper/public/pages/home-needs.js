@@ -90,7 +90,7 @@ export async function answer(cx, it, body, words, o = {}) {
 /** Calls what looks odd fine, all of it that stood on the card, as on its page of what it did. */
 export async function itWasFine(cx, it, o = {}) {
   const c = of(it.id), { kind, subject } = it.reason.act
-  const r = await settle(cx, it, () => c.post('/saidvsdid/fine', it.reason.acts === 1 ? { kind, subject } : { upTo: it.at }), o)
+  const r = await settle(cx, it, () => c.post('/saidvsdid/fine', it.reason.did ? { upTo: it.at } : { kind, subject }), o)
   if (r) say(`You won’t be told of ${it.reason.acts === 1 ? 'it' : 'them'} again.`, { undo: async () => { for (const id of r.ids ?? [r.id]) await c.del(`/saidvsdid/fine/${id}`); void refresh() } })
 }
 /** Does the same with some of them. Says who could not, and gives Undo where there is one. */

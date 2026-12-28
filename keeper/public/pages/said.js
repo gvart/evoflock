@@ -15,6 +15,7 @@ const gone = (l) => / \(removed\)$/.test(l.subject)
 
 /** What it did, in a few plain words. */
 function title(l) {
+  if (l.kind === 'process' && l.outward) return 'It ran a program as somebody else'
   if (l.kind === 'process') return l.asleep ? 'It ran a program while it slept' : l.longRunning || l.running ? 'It left a program running' : 'It ran a program'
   if (l.door) return `It opened something that ${{ itself: 'only its own programs can reach', machine: 'only its own computer can reach' }[l.door.reach] ?? 'others on the network could reach'}`
   if (l.kind === 'port') return /\b127\.|\[?::1\]?:|localhost/.test(l.subject) ? 'It opened something that only its own computer can reach' : 'It opened something that others on the network could reach'
@@ -38,29 +39,50 @@ function door({ reach, openedAt, closedAt }) {
   const who = { itself: 'Only programs that run beside it.', machine: 'Only programs on its own computer.' }[reach] ?? 'Whoever is on your home network, unless a firewall is in between. Whether somebody did isn’t written down.'
   return html`<div><h3 class="lab">Who could come in</h3><p>${who}</p><p>${closedAt === null ? 'It is still open.' : `It closed again after ${closedAt - openedAt < MIN ? 'less than a minute' : long(closedAt - openedAt)}.`}</p></div>`
 }
-/** The same act more than once is one card: [{l, n}], the newest first. */
+/** What a program started, and what it wrote, is told with it, as one piece of work: Map(lead -> its parts). As together() in
+ *  src/saidvsdid.ts, among those that stand out: one whose program doesn't stand out is told by itself. */
+function together(leads) {
+  const by = new Map(leads.filter((l) => l.kind === 'process').map((l) => [l.seq, l])), out = new Map(leads.map((l) => [l, []]))
+  for (const l of leads) {
+    let up = by.get(l.in)
+    for (let n = 0; up && by.has(up.in) && n < 32; n++) up = by.get(up.in)
+    if (up && up !== l) { out.get(up).push(l); out.delete(l) }
+  }
+  return out
+}
+/** The same act more than once is one card: [{l, n, parts}], first what reaches beyond its own work, then the newest. */
 function acts(leads) {
   const by = new Map()
-  for (const l of leads) { const k = `${l.kind} ${bare(l)}`, a = by.get(k); if (!a) by.set(k, { k, l, n: 1 }); else { a.n++; if (l.at > a.l.at) a.l = l } }
-  return [...by.values()].sort((a, b) => Number(b.l.highlight) - Number(a.l.highlight) || b.l.at - a.l.at)
+  for (const [l, parts] of together(leads)) { const k = `${l.kind} ${bare(l)}`, a = by.get(k); if (!a) by.set(k, { k, l, n: 1, parts: [...parts] }); else { a.n++; a.parts.push(...parts); if (l.at > a.l.at) a.l = l } }
+  return [...by.values()].sort((a, b) => Number(!!b.l.outward) - Number(!!a.l.outward) || Number(b.l.highlight) - Number(a.l.highlight) || b.l.at - a.l.at)
 }
 
-async function fine(cx, l) {
-  const c = of(cx.id), r = await did(() => c.post('/saidvsdid/fine', { kind: l.kind, subject: l.subject }))
+async function fine(cx, l, parts) {
+  // with what belongs to it, as all of that stands on the card
+  const c = of(cx.id), each = [...new Map([l, ...parts].map((x) => [`${x.kind} ${bare(x)}`, x])).values()]
+  const r = await did(async () => { const ids = []; for (const x of each) ids.push((await c.post('/saidvsdid/fine', { kind: x.kind, subject: x.subject })).id); return { ids } })
   if (!r) return
   // the list of what needs you has it no more
   void refresh()
   await cx.reload()
-  void did(async () => r, 'You won’t be told of it again.', { undo: async () => { await c.del(`/saidvsdid/fine/${r.id}`); await cx.reload() } })
+  void did(async () => r, 'You won’t be told of it again.', { undo: async () => { for (const id of r.ids) await c.del(`/saidvsdid/fine/${id}`); await cx.reload() } })
 }
 const forget = (cx, f) => did(async () => { await of(cx.id).del(`/saidvsdid/fine/${f.id}`); await cx.reload() }, 'Forgotten. You will be told of it again.')
 
-function card(cx, { k, l, n }, i) {
+/** What belongs to it, each once and in full: nothing is left out only because it came with something else. */
+function also(cx, k, parts) {
+  if (!parts.length) return ''
+  const each = [...new Map(parts.map((x) => [`${x.kind} ${bare(x)}`, x])).values()], files = each.filter((x) => x.kind === 'file').length, open = cx.state.parts?.[k]
+  const says = [each.length - files && some(each.length - files, 'program'), files && some(files, 'file')].filter(Boolean).join(' and ')
+  return html`<div><button type="button" class="tx" aria-expanded=${String(!!open)} onclick=${() => cx.set({ parts: { ...cx.state.parts, [k]: !open } })}>${open ? 'Hide' : 'Show'} ${says} of the same work</button>${open ? html`<ul class="sdk">${each.map((x) => html`<li key=${`${x.kind} ${x.subject}`} class="mn">${x.subject}</li>`)}</ul>` : ''}</div>`
+}
+
+function card(cx, { k, l, n, parts }, i) {
   const name = nameOf(cx.creature), said = (l.matches ?? []).find((m) => m.where === 'told'), o = cx.state.long ?? {}, big = l.subject.length > 200, why = reasons(l)
   return html`<article key=${k} class="bx sdc"><div class="tg"><span class="sdf">${icon('warn', 15, 2.2)}Not like ${name}</span><span class="sm">${when(l.at)}${l.asleep ? ', while it slept' : ''}${n > 1 ? `, ${n} times in two weeks` : ''}</span></div>
-<h2>${title(l)}</h2><p class=${`mn sdx${big && !o[k] ? ' cl' : ''}`}>${bare(l)}</p>${big ? html`<button type="button" class="tx" aria-expanded=${String(!!o[k])} onclick=${() => cx.set({ long: { ...o, [k]: !o[k] } })}>${o[k] ? 'Show less' : 'Show all of it'}</button>` : ''}
+<h2>${title(l)}</h2><p class=${`mn sdx${big && !o[k] ? ' cl' : ''}`}>${bare(l)}</p>${big ? html`<button type="button" class="tx" aria-expanded=${String(!!o[k])} onclick=${() => cx.set({ long: { ...o, [k]: !o[k] } })}>${o[k] ? 'Show less' : 'Show all of it'}</button>` : ''}${also(cx, k, parts)}
 <div class="co"><div><h3 class="lab">Why this stands out</h3>${why.length ? why.map((w) => html`<p>${w}</p>`) : html`<p>Nothing it said or did explains it.</p>`}</div><div><h3 class="lab">What it said</h3>${said ? html`<p class="sf">“${said.excerpt}”</p>` : html`<p>Nothing about it, in its words to you, its notes or its memories.</p>`}</div>${l.door ? door(l.door) : ''}</div>
-<div class="tg"><button type="button" class="btn" onclick=${() => fine(cx, l)}>It was fine</button>${cx.creature?.alive ? html`<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: cx.id, about: title(l) })}>Ask ${name} why</button>` : ''}${l.wakeId === null ? '' : html`<a class="btn" href=${cx.href('wake', { sub: [l.wakeId, 'steps'] })}>See every step</a>`}</div>${i ? '' : html`<p class="sm" style="margin-top:12px">“It was fine” means you won’t be told next time.</p>`}</article>`
+<div class="tg"><button type="button" class="btn" onclick=${() => fine(cx, l, parts)}>It was fine</button>${cx.creature?.alive ? html`<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: cx.id, about: title(l) })}>Ask ${name} why</button>` : ''}${l.wakeId === null ? '' : html`<a class="btn" href=${cx.href('wake', { sub: [l.wakeId, 'steps'] })}>See every step</a>`}</div>${i ? '' : html`<p class="sm" style="margin-top:12px">“It was fine” means you won’t be told next time.</p>`}</article>`
 }
 
 const GROUPS = { file: ['Changed files', 'Changed a file'], process: ['Ran programs', 'Ran a program'], package: ['Installed programs', 'Installed a program'], connection: ['Connected to other computers', 'Connected to another computer'], port: ['Opened doors to the network', 'Opened a door to the network'], timer: ['Set things to run by the clock', 'Set something to run by the clock'], unit: ['Changed what runs in the background', 'Changed what runs in the background'] }
