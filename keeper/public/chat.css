@@ -111,4 +111,7 @@ label.spl { cursor: pointer } label.spl:not(.on):hover { background: linear-grad
 .frs path { vector-effect: non-scaling-stroke; stroke-width: 2.4 } .frs .fdr { stroke: var(--edge-hi); stroke-width: 1.4 } .frs .fdy { stroke: var(--acc); opacity: .8 } .frs .fdk { stroke: var(--k) } .frs .fro { stroke: var(--edge-hi); stroke-width: 1.8 } .frs .fry { stroke: var(--acc); stroke-width: 3 } .frs .frb { stroke: var(--k); stroke-width: 7; stroke-dasharray: 3 14; animation: frb 1.6s linear infinite }
 @keyframes frb { to { stroke-dashoffset: -17 } } @media (prefers-reduced-motion: reduce) { .frs .frb { animation: none } }
 /* where there is little room, the strands go: the pills say it all */
-.m .frk { grid-template-columns: minmax(0, 1fr) } .m .frs { display: none } .m .frl { gap: var(--sp-2) } .m .spl { flex-wrap: wrap; border-radius: 30px }
+button.spl { width: 100%; border: 0; font: inherit; text-align: left; cursor: pointer } button.spl:not(.on):hover { background: linear-gradient(90deg, color-mix(in srgb, var(--k) 30%, var(--surface)), var(--raised) 60%) } .spl:focus-visible { outline: 2px solid var(--t1); outline-offset: 3px } .spl:disabled { opacity: .6; cursor: default }
+/* in a card there is less room for the strands */
+.nc .frk { grid-template-columns: 64px minmax(0, 1fr) } .nc .frl { gap: var(--sp-2) } .nct2 { line-height: 0 }
+.m .frk, .m .nc .frk { grid-template-columns: minmax(0, 1fr) } .m .frs { display: none } .m .frl { gap: var(--sp-2) } .m .spl { flex-wrap: wrap; border-radius: 30px }

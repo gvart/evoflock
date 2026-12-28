@@ -9,6 +9,7 @@ import { peopleHere } from '../../src/chat-serve.ts'
 import { pathsOf } from '../../src/creatures.ts'
 import * as helper from '../../src/helper.ts'
 import { localWeb } from '../../src/local-web.ts'
+import { keepHome } from '../../src/home.ts'
 import { EventLog } from '../../src/log.ts'
 import { readSecret, writeSecret } from '../../src/minds.ts'
 import { saveDesk } from '../../src/models.ts'
@@ -95,8 +96,10 @@ function switches(): Binder {
 }
 
 /** `size`: how many live there, up to twelve; 0 is a house that was only just installed. `models`: what its models need more. */
-export async function demo(o: { telegram?: { api?: string; every?: number }; evoflock?: { base?: string; every?: number; keys?: string[] }; outside?: { watch?: string; every?: number; askEvery?: number }; port?: number; size?: number; timeZone?: string; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
+export async function demo(o: { telegram?: { api?: string; every?: number }; evoflock?: { base?: string; every?: number; keys?: string[] }; outside?: { watch?: string; every?: number; askEvery?: number }; port?: number; size?: number; /** nobody said yet who looks after the home */ asksHome?: boolean; timeZone?: string; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
   const c = containerWorld(), { e } = lifeWorld(), { keeperData } = c.roots, clock = Date.now
+  // whoever has agents was asked already who looks after the home, unless a test is about that
+  if (o.size !== 0 && !o.asksHome) keepHome(keeperData, { later: true })
   writeSetup(keeperData, { setupDone: o.size !== 0, passwordChanged: o.size !== 0, choices: {} })
   mkdirSync(join(c.root, 'models'), { recursive: true }); saveDesk(join(c.root, 'models'), { timeZone: 'UTC', ask: 'demo' })
   const life = { ...e, clock }

@@ -4,7 +4,7 @@
 import { del, get, post, put } from '../lib/api.js'
 import { chat, loadChat, roomWith } from '../lib/chat.js'
 import { creature } from '../lib/creature.js'
-import { byId, choose, house, refresh, stateOf } from '../lib/house.js'
+import { askHome, byId, choose, house, refresh, stateOf } from '../lib/house.js'
 import { pill } from '../lib/strands.js'
 import { icon, isPhone, still } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -56,7 +56,9 @@ async function wake(cx) {
     if (Object.keys(me).length) await put('/chat/me', me)
     await post('/setup', { step: 'done', data: {} })
     house.setup = await get('/setup')
-    const r = await post('/creatures', { home: true, lifespanDays: null, mode: 'with', runtime: 'container', boards: 'commons', name: name(), ...(m.id === 'claude' ? {} : { model: m.id, limit: m.money ? { kind: 'money', day: null, week: null } : { kind: 'time', minutesPerDay: s.minutes } }) })
+    // a house from before this knows nobody who looks after the home: somebody lives there, like before
+    await askHome()
+    const r = await post('/creatures', { ...(house.home ? { home: true } : {}), lifespanDays: null, mode: 'with', runtime: 'container', boards: 'commons', name: name(), ...(m.id === 'claude' ? {} : { model: m.id, limit: m.money ? { kind: 'money', day: null, week: null } : { kind: 'time', minutesPerDay: s.minutes } }) })
     s.born = r.creatureId; s.signs = m.id === 'claude' && !r.signedIn && !m.shared
   } catch (err) { s.busy = false; s.wrong = err.message; return cx.draw() }
   s.busy = false; fresh = true

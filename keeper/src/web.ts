@@ -2904,7 +2904,14 @@ export function startWeb(o: WebOptions): Promise<Web> {
   }
   const asking = new Map<string, { who: string; name: string | null; wait: Omit<Wait, 'creature'> }>()
   const answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'keeps' | 'talk' | 'now' | 'temp'> = {
-    ...(o.mtls ? {} : { temp: { list: async () => { const r = await o.send({ do: 'temp-get' }); if (!r.ok || !r.temporary) throw new Error(r.error ?? 'the helper did not say'); return r.temporary.waits }, send: (c, creature) => o.send(Object.assign({ creature }, c)) } }),
+    ...(o.mtls ? {} : { temp: { list: async () => { const r = await o.send({ do: 'temp-get' }); if (!r.ok || !r.temporary) throw new Error(r.error ?? 'the helper did not say'); return r.temporary.waits }, send: (c, creature) => o.send(Object.assign({ creature }, c)),
+      // it stays whatever comes of this: without a draft it can still be trained by hand
+      draft: async (creature, life) => {
+        const genes = (c: AnyCommand) => o.send(Object.assign({ creature }, c)), now = await genes({ do: 'genes-give' }), g = now.ok ? now : await genes({ do: 'genes-give', life })
+        if (!g.ok || !g.genome) return null
+        const by = o.keeperData ? readHome(o.keeperData).creature : undefined, r = await o.send({ do: 'genome-add', genome: g.genome, ...(by ? { wrote: by } : {}) })
+        return r.card?.mark ?? null
+      } } }),
     now: () => (o.clock ?? systemNow)(),
     talk: async (word, text) => (o.mtls ? false : await chat?.answerQuestion(word, text) ?? false),
     keeps: (need) => {

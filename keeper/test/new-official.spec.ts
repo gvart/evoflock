@@ -1,4 +1,4 @@
-// Official agents: chosen when waking one more and in the welcome, and marked where shared ones are listed. The site is a stand-in.
+// Official agents: chosen when waking one more, and marked where shared ones are listed. The site is a stand-in.
 import { expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { evoflock } from './fixtures/evoflock.ts'
@@ -120,34 +120,5 @@ for (const [width, height, theme] of [[1440, 900, 'dark'], [1000, 760, 'light'],
   await page.evaluate(() => { location.hash = '#/agent/@bo/oslo' })
   await expect(page.getByText('Evoflock, an official agent')).toBeVisible()
   await fits(page, 'agent', width)
-  expect(wrong).toEqual([])
-})
-
-for (const [width, height, theme] of [[1440, 900, 'dark'], [390, 844, 'light'], [320, 640, 'dark']] as const) test(`the first one can be an official one, ${width} wide, ${theme}`, async ({ page }) => {
-  const first = await firstStart(undefined, hub.base)
-  house = first
-  await page.route('**/api/models', (r) => r.fulfill({ json: { models: [{ id: 'a1', name: 'Home server', provider: 'local', modelId: 'x', test: { at: 1, answered: true, tools: true }, money: null, usedBy: [] }] } }))
-  await page.route('**/api/creatures', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 409, json: { ok: false, error: 'No.' } }) : r.continue()))
-  const wrong = await enter(page, '#/start/2', { width, height, theme }), go = () => page.locator('.snv .pri').click()
-  await go(); await title(page, 'Who is your first agent?')
-  await expect(page.getByRole('radio', { name: /^Marlow Official/ })).toBeChecked()
-  await fits(page, 'start-3', width)
-  await page.getByRole('button', { name: 'Someone new' }).click()
-  await expect(page.getByLabel('Its name')).toHaveValue('Robin')
-  await fits(page, 'start-3-new', width)
-  if (width === 1440) await expect.poll(() => page.locator('#page > .body').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(0)
-  await page.getByRole('button', { name: 'Official agents' }).click()
-  await choose(page, /^Oslo Official/)
-  await go(); await title(page, 'How long will Oslo live?')
-  await expect(page.getByLabel(/^It may start programs/)).toBeChecked()
-  await fits(page, 'start-4', width)
-  // what was chosen is there after loading again
-  await page.reload()
-  await go(); await title(page, 'What does Oslo think with?')
-  const born = sent(page)
-  await page.getByRole('button', { name: 'Wake Oslo' }).click()
-  const body = (await born).postDataJSON()
-  expect(body).toMatchObject({ name: 'Oslo', from: { genome: (await brought(page))[0]!.id }, may: ['commands'], model: 'a1' })
-  expect(Object.keys(body)).not.toContain('nature')
   expect(wrong).toEqual([])
 })

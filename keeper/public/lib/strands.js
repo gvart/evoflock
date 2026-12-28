@@ -17,9 +17,10 @@ export function fading({ colour, marks, from = 0, to = 1 }) {
 
 // ---- a choice: the strands open, and one of them goes to each thing there is to choose. What is on carries beads
 /** One thing in a row: a round picture, its name, a line, and what can be done with it (`right`). With `pick` ({name, onpick})
- *  all of it is one of several to choose from. `tone`: its colour. */
-export function pill({ key, pic, title, line, tone, on = false, right = '', pick = null, small = false }) {
+ *  all of it is one of several to choose from; with `press` all of it is a button. `tone`: its colour. */
+export function pill({ key, pic, title, line, tone, on = false, right = '', pick = null, press = null, off = false, small = false }) {
   const cls = `spl${on ? ' on' : ''}${small ? ' few' : ''}`, inside = html`<span class="spc" aria-hidden="true">${pic}</span><span class="spw"><b>${title}</b>${line ? html`<small>${line}</small>` : ''}</span>`
+  if (press) return html`<button type="button" class=${cls} key=${key} style=${`--k:${tone}`} ?disabled=${off} onclick=${press}>${inside}</button>`
   return pick ? html`<label class=${cls} key=${key} style=${`--k:${tone}`}><input class="vh" type="radio" name=${pick.name} ?checked=${on} onchange=${pick.onpick}>${inside}<i class="spt" aria-hidden="true">${on ? CHECK : ''}</i></label>` : html`<div class=${cls} key=${key} style=${`--k:${tone}`}>${inside}${right}</div>`
 }
 const CHECK = raw('<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5l4 4 8-9"/></svg>')

@@ -13,6 +13,7 @@ export const house = {
   /** training or an experiment that waits for a decision */ labWaits: 0,
   /** the agents that were written here and not woken, the newest first: `drafts` of GET /api/drafts */ drafts: [],
   /** GET /api/training: the drafts that agents train; null: this house is older than that */ training: null,
+  /** GET /api/home: who looks after it, and whether that was asked; null: not known, or this house is older than that */ home: null,
   /** GET /api/setup */ setup: null,
   /** the address of an agent on evoflock.com that was opened before the welcome was finished */ meant: null,
   loaded: false, offline: false, /** the list of who lives here was read at least once */ known: false,
@@ -27,6 +28,8 @@ const named = (s) => s.trim().toLowerCase()
 export const untried = () => { const l = new Set(living().map((c) => named(nameOf(c)))); return house.drafts.filter((d) => !l.has(named(d.name))) }
 /** Asks for them. Looking into the homes of the agents takes a moment, so no page waits for it; an older house has no such list. */
 export const askTraining = () => get('/training').then(takeTraining, () => {})
+/** Asks who looks after the home. An older house knows nothing of it, and nobody is asked there. */
+export const askHome = () => get('/home').then(({ creature, later }) => { house.home = { creature, later }; tell() }, () => {})
 export const askDrafts = () => Promise.all([get('/drafts').then(takeDrafts, () => {}), askTraining()])
 /** Takes what is trained from what the house has just said. */
 export function takeTraining(r) { if (JSON.stringify(r) !== JSON.stringify(house.training)) { house.training = r; tell() } }

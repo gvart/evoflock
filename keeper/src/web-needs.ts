@@ -98,7 +98,7 @@ export type Answering = {
   /** null: nobody of this number is here */ body(creature: number, at: number, yes: boolean): Promise<Result> | null
   /** puts aside what one wrote, up to a message. False: nobody of this id is here */ aside(creature: string, message: number): boolean
   /** the answer to what one asked in Talk; null puts it aside. False: it waits no more */ talk(word: number, text: unknown): Promise<boolean>
-  /** one that is here for some work, or was; missing where nobody looks after a home */ temp?: { list(): Promise<TempWait[]>; send(c: TempCommand, creature: number): Promise<Result> }
+  /** one that is here for some work, or was; missing where nobody looks after a home */ temp?: { list(): Promise<TempWait[]>; send(c: TempCommand, creature: number): Promise<Result>; /** makes a draft of it that whoever looks after the home can train; gives its mark */ draft(creature: number, life: number): Promise<string | null> }
   jobs?: JobRoutes; work?: TeamProjects; whiteboards?: WhiteboardRoutes
   /** puts off until then, or takes that back */ later(need: string, until: number | null): void; /** for the moment an answer to it was taken: keeps what was said, `b` as it was sent. Asked before, as the question is gone then */ keeps(need: string): (b: Record<string, unknown>) => void; /** now, in ms */ now(): number
   /** what the host of one answers; null where no such host is paired */ host(id: string, need: string, b: Record<string, unknown>): Promise<Said> | null
@@ -155,7 +155,8 @@ async function answer(a: Answering, need: string, b: Record<string, unknown>): P
     if (!c) throw new No('choose one of its options, or say aside: true')
     const r = await a.temp!.send(c, w.creature)
     if (!r.ok) throw new No(r.error ?? 'the helper failed', r.status ?? 502)
-    return said({})
+    // null: it stays, but nothing could be written down of it yet
+    return said(b.text === TRAIN ? { draft: await a.temp!.draft(w.creature, w.life) } : {})
   }
   if (host) { const r = a.host(host, need.slice(host.length + 1), b); if (!r) throw none(); return r }
   if (ask && a.asks) { yesOf(b, ['why', 'part', 'for']); return a.asks(ask, b) }
