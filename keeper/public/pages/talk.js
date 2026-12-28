@@ -1,7 +1,7 @@
 // Talk: every room of yours, large. What was said is a list with one thing in front; beside it the braid of voices, what
 // belongs to it, and who is in the room. The rooms and words are those of the small chat (lib/chat.js).
 //
-// #/talk, #/talk/<room>, #/talk/<room>/<message>
+// #/talk, #/talk/<room>, #/talk/<room>/<message>, #/talk/<room>/<what waits for you, by its id in house.needs>
 import { get } from '../lib/api.js'
 import { answerTo, chat, bringFiles, draftOf, loadChat, loadCommands, loadWords, onChat, openRooms, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
 import { opened, showBeside, shutText, view as textView } from '../lib/artifact.js'
@@ -11,7 +11,7 @@ import { colourOf, creature } from '../lib/creature.js'
 import { face, faces as FACES, faceSays } from '../lib/faces.js'
 import { field, FILM, PIC, tools, tray } from '../lib/compose.js'
 import { copyText } from '../lib/copy.js'
-import { byId, isCard, nameOf, needsOf, stateOf } from '../lib/house.js'
+import { byId, house, isCard, nameOf, needsOf, stateOf } from '../lib/house.js'
 import { needCard } from '../lib/need-card.js'
 import { media } from '../lib/media.js'
 import { bare, rich } from '../lib/rich.js'
@@ -37,13 +37,13 @@ function seat(cx) {
   const r = S.gone ? null : want ?? (S.room && l.find((x) => x.id === S.room)) ?? l.find((x) => String(x.id) === kept.get()) ?? l.find((x) => x.unread) ?? l[0] ?? null
   if (r?.id !== S.room) {
     dropVoice(S)
-    Object.assign(S, { room: r?.id ?? null, at: null, cat: null, menu: '', asideOf: null, side: '', seen: false, poll: null, missed: r?.unread ?? 0, readTo: r?.readTo ?? 0, fresh: null, lost: '', go: null, stay: stays() })
+    Object.assign(S, { room: r?.id ?? null, at: null, cat: null, menu: '', asideOf: null, side: '', seen: false, poll: null, missed: r?.unread ?? 0, readTo: r?.readTo ?? 0, fresh: null, lost: '', go: null, card: null, seek: null, stay: stays() })
     if (r) kept.set(r.id)
     watch(r?.id ?? null)
     // the first words may not come: say so, and let them be asked for again
     if (r && !chat.words.has(r.id)) void first(cx, r.id)
   }
-  if (r && word) void jump(cx, Number(word))
+  if (r && word) { if (/^\d+$/.test(word)) void jump(cx, Number(word)); else S.seek = word }
 }
 const first = (cx, id) => loadWords(id).then(() => { cx.state.lost = '' }, (err) => { if (cx.state.room === id && err.status !== 401) { cx.state.lost = err.message; cx.draw() } })
 
@@ -73,7 +73,7 @@ const front = (S, M) => M.said.find((x) => x.id === S.at) ?? M.said.at(-1) ?? nu
 function go(cx, id) {
   const S = cx.state, M = moments(S)
   if (!M) return
-  Object.assign(S, { go: id, at: id === M.said.at(-1)?.id ? null : id, menu: '', asideOf: null, side: '' })
+  Object.assign(S, { go: id, card: null, seek: null, at: id === M.said.at(-1)?.id ? null : id, menu: '', asideOf: null, side: '' })
   const near = cx.el.contains(document.activeElement) && document.activeElement.closest('.tks,.tl')
   cx.draw()
   if (near) cx.el.querySelector('.fc8')?.focus({ preventScroll: true })
@@ -100,6 +100,8 @@ async function jump(cx, id) {
   if (S.room !== room) return
   const m = has()
   if (!m) return say('That can’t be found any more.')
+  // a question that still waits stands as a card, under the last words
+  if (isCard(m) && roomOf(room)?.kind === 'one') { S.seek = `k${id}`; return cx.draw() }
   if (m.aside && m.answers) { await jump(cx, m.answers.id); S.asideOf = m.answers.id; return cx.draw() }
   go(cx, id)
 }
@@ -157,7 +159,8 @@ function moment(cx, S, M, x, on, up) {
   return html`<li key=${x.id} data-id=${x.id} class=${`${on ? 'on' : 'far'}${m.creature === null ? ' mine' : ''}`} style=${`--k:${m.creature === null ? 'var(--acc)' : colourOf(byId(m.creature) ?? { id: m.creature })}`}>${bead}${words_}${on && phone && !S.cat ? html`<div class="lin">${lens(S, m, roomOf(S.room), side)}</div>` : ''}</li>`
 }
 /** What the agent of this conversation waits for stands under the last words, until it is answered; then one line is left of it. */
-const asked = (cx, r) => (r?.kind === 'one' ? byTime(needsOf(r.creature).flatMap((x) => itemsOf(x).map((it) => ({ ...it, seenAt: x.seenAt ?? null })))).map((it) => (it.kind === 'wrote' ? html`<li class="tnc" key=${it.key}><p class="ncl">${it.name} waits for an answer.${it.reason.id ? html` <button type="button" class="tx" onclick=${() => void answer_(cx, it, { aside: true }, `You put aside what ${it.name} wrote.`)}>Put aside</button>` : ''}</p></li>` : html`<li class="tnc" key=${it.key}>${needCard(cx, it)}</li>`)) : [])
+const cardId = (it) => it.wait?.id ?? it.key
+const asked = (cx, r) => (r?.kind === 'one' ? byTime(needsOf(r.creature).flatMap((x) => itemsOf(x).map((it) => ({ ...it, seenAt: x.seenAt ?? null })))).map((it) => (it.kind === 'wrote' ? html`<li class="tnc" key=${it.key}><p class="ncl">${it.name} waits for an answer.${it.reason.id ? html` <button type="button" class="tx" onclick=${() => void answer_(cx, it, { aside: true }, `You put aside what ${it.name} wrote.`)}>Put aside</button>` : ''}</p></li>` : html`<li class=${`tnc${cx.state.card === cardId(it) ? ' at' : ''}`} key=${it.key} data-id=${cardId(it)}>${needCard(cx, it)}</li>`)) : [])
 function list(cx, S, M) {
   if (S.lost && !M) return html`<div class="tno" role="alert"><p>${S.lost}</p><button type="button" class="btn" onclick=${() => { S.lost = ''; cx.draw(); void first(cx, S.room) }}>Try again</button></div>`
   if (!M) return html`<div class="tno"><span class="vh" role="status">Loading</span><div class="sk" style="height:26px;width:60%"></div><div class="sk" style="height:26px;width:80%"></div><div class="sk" style="height:60px"></div></div>`
@@ -176,7 +179,7 @@ function composer(cx, S, r) {
   const d = draftOf(r.id), phone = isPhone(), re = d.answers && chat.words.get(r.id)?.find((m) => m.id === d.answers), again = () => { cx.draw(); box(cx) }, onlyTo = d.only === null ? '' : r.members?.find((m) => String(m.creature) === String(d.only))?.name ?? 'one of them'
   const tag = (text, drop) => html`<button type="button" class="tgx" aria-label=${`${text}, take it away`} onclick=${() => { drop(); again() }}><span class="el">${text}</span>${icon('close', 14, 2.2)}</button>`
   const to = d.edit ? 'Say it better' : d.only !== null ? `Only ${onlyTo} gets this` : phone ? 'Say something' : `Say something to ${r.kind === 'one' ? roomName(r) : r.members.length > 4 ? 'all of them' : all(r.members.map((m) => m.name))}`
-  const after = () => { Object.assign(S, { fresh: Infinity, at: null, cat: null, go: 'end' }); cx.draw() }
+  const after = () => { Object.assign(S, { fresh: Infinity, at: null, cat: null, card: null, seek: null, go: 'end' }); cx.draw() }
   const go_ = async () => { S.at = null; S.seen = false; S.stay.end = true; if (await sendDraft(r.id)) after(); box(cx) }
   const key = (e) => { if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !d.text) { e.preventDefault(); step(cx, e.key === 'ArrowUp' ? -1 : 1) } else if (e.key === 'Escape' && (d.edit || d.answers || d.about || d.only !== null)) { e.preventDefault(); e.stopPropagation(); if (d.edit) d.text = ''; Object.assign(d, { edit: null, answers: null, about: '', only: null }); cx.draw() } }
   const bring = (pic, text, kind) => html`<button type="button" class="mi" onclick=${() => { S.menu = ''; cx.draw(); pickFiles(r.id, kind) }}>${icon(pic)}${text}</button>`
@@ -220,20 +223,37 @@ async function listen(cx) {
   if (!same) cx.draw()
 }
 
+/** Brings the card that was asked for to where it can be read. One that is answered meanwhile is a message again. */
+function toCard(cx, view, bring) {
+  const S = cx.state, id = S.seek
+  if (!id || !house.needs) return
+  const li = [...cx.el.querySelectorAll('.tnc[data-id]')].find((e) => e.dataset.id === id)
+  S.seek = null
+  if (!li) { const m = /^k(\d+)$/.exec(id); if (m) void jump(cx, Number(m[1])); return }
+  S.card = id; li.classList.add('at')
+  const top = bring(li)
+  if (top !== null) view.scrollTop = top
+  // no longer at the end: a new word doesn't take it away
+  if (S.stay.scrolled(view)) cx.draw()
+}
 /** Keeps what is read where it is, brings what was chosen to where it can be read, and draws the braid beside the list. */
 function place(cx) {
   const S = cx.state, phone = isPhone(), M = moments(S), li = cx.el.querySelector('.tl > .on'), view = phone ? cx.el : cx.el.querySelector('.tks')
-  if (!M || !li || !view) return
-  const x = front(S, M), newest = x === M.said.at(-1), rows = [...cx.el.querySelectorAll('.tl > li[data-id]')], go_ = S.go
-  const head = phone ? cx.el.querySelector('.tph')?.offsetHeight ?? 0 : 0, foot = phone ? cx.el.querySelector('.tcm').offsetHeight + 80 : 0
+  if (!M || !view) return
+  const head = phone ? cx.el.querySelector('.tph')?.offsetHeight ?? 0 : 0, foot = phone ? (cx.el.querySelector('.tcm')?.offsetHeight ?? 0) + 80 : 0
+  // where the list has to stand for one of it to be read; null where it can be seen whole already
+  const bring = (e) => {
+    const r = e.getBoundingClientRect(), v = view.getBoundingClientRect(), top = v.top + head + 44, tall = v.bottom - foot - top
+    return r.top < top || r.bottom > top + tall ? Math.max(0, view.scrollTop + r.top - top - Math.max(0, (tall - r.height) * 0.36)) : null
+  }
+  if (!li) return toCard(cx, view, bring)
+  const x = front(S, M), newest = x === M.said.at(-1), rows = [...cx.el.querySelectorAll('.tl > li[data-id]:not(.tnc)')], cards = [...cx.el.querySelectorAll('.tl > .tnc[data-id]')], go_ = S.go
   S.go = null
   if (go_ !== null) S.stay.end = newest
-  const moved = S.stay.drawn(view, rows, { room: `${S.room} ${phone}`, last: M.said.at(-1).id, from: head, hold: go_ })
+  const moved = S.stay.drawn(view, [...rows, ...cards], { room: `${S.room} ${phone}`, last: M.said.at(-1).id, from: head, hold: go_ ?? S.card })
   // one that was chosen and can be seen whole stays there
-  if (go_ !== null && !newest) {
-    const r = li.getBoundingClientRect(), v = view.getBoundingClientRect(), top = v.top + head + 44, tall = v.bottom - foot - top
-    if (r.top < top || r.bottom > top + tall) S.stay.glide(view, Math.max(0, view.scrollTop + r.top - top - Math.max(0, (tall - r.height) * 0.36)))
-  }
+  if (go_ !== null && !newest) { const top = bring(li); if (top !== null) S.stay.glide(view, top) }
+  toCard(cx, view, bring)
   if (phone) return
   const inner = cx.el.querySelector('.tkn'), layer = cx.el.querySelector('.tkb'), wide = layer.offsetWidth, r = roomOf(S.room), off = inner.getBoundingClientRect().top
   const spoke = [...new Set([...(r.kind === 'one' ? [r.creature] : r.members.map((m) => m.creature)), ...M.said.map((s) => s.m.creature)].filter((id) => id !== null).map(String))]
@@ -264,7 +284,7 @@ const drops = (cx) => {
 }
 
 export default {
-  css: true,
+  css: true, finds: true,
   async load(cx) {
     if (!chat.loaded) { await loadChat(); if (!chat.loaded) throw new Error('Evoflock can’t be reached.') }
     void loadCommands(); cx.state.draw = cx.draw; cx.state.el = cx.el

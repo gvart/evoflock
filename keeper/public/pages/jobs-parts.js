@@ -1,8 +1,9 @@
 // What the pages Work, one job, one project and the automatic jobs share: how a change is sent, files, times to come, and who can be asked.
 import { del, Failed } from '../lib/api.js'
-import { bringFile, fileUrl } from '../lib/chat.js'
+import { bringFile } from '../lib/chat.js'
 import { creature } from '../lib/creature.js'
 import { byId, house, living, nameOf, refresh } from '../lib/house.js'
+import { fileLink } from '../lib/media.js'
 import { clock, date, DAY, midnight, weekday, when } from '../lib/time.js'
 import { ask, icon, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -61,10 +62,11 @@ export async function change(cx, call, { body = {}, words = '', undo } = {}) {
 }
 
 const size = (n) => (n === 1 ? '1 byte' : n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1000)} kB` : `${(n / 1e6).toFixed(1)} MB`)
+const chip = (f, among) => fileLink(f, html`${icon('file', 20)}<span class="el">${f.name}</span><small>${size(f.size)}</small>`, { among })
 /** Files that came with something, to open or keep. */
-export const files = (list) => (list?.length ? html`<ul class="jfl" aria-label="Files">${list.map((f) => html`<li><a href=${fileUrl(f.id)} download=${f.name}>${icon('file', 20)}<span class="el">${f.name}</span><small>${size(f.size)}</small></a></li>`)}</ul>` : '')
+export const files = (list) => (list?.length ? html`<ul class="jfl" aria-label="Files">${list.map((f) => html`<li>${chip(f, list)}</li>`)}</ul>` : '')
 /** The files of something that can still be changed: open one, leave one out, add some. `save` gets the whole new list. */
-export const filesOf = (list, save) => html`<div class="tg jfs"><ul class="jfl" aria-label="Files">${list.map((f) => html`<li key=${f.id}><a href=${fileUrl(f.id)} download=${f.name}>${icon('file', 20)}<span class="el">${f.name}</span><small>${size(f.size)}</small></a><button type="button" aria-label=${`Leave out ${f.name}`} onclick=${() => save(list.filter((x) => x !== f))}>${icon('close', 16)}</button></li>`)}</ul><label class="tx jfa">Add a file<input type="file" class="vh" multiple onchange=${async (_e, el) => { const more = [...el.files], l = [...list]; el.value = ''; await bring(l, more, () => {}); if (l.length > list.length) void save(l) }}></label></div>`
+export const filesOf = (list, save) => html`<div class="tg jfs"><ul class="jfl" aria-label="Files">${list.map((f) => html`<li key=${f.id}>${chip(f, list)}<button type="button" aria-label=${`Leave out ${f.name}`} onclick=${() => save(list.filter((x) => x !== f))}>${icon('close', 16)}</button></li>`)}</ul><label class="tx jfa">Add a file<input type="file" class="vh" multiple onchange=${async (_e, el) => { const more = [...el.files], l = [...list]; el.value = ''; await bring(l, more, () => {}); if (l.length > list.length) void save(l) }}></label></div>`
 /** Files to send along: `list` is changed in place, `draw` draws the page again. */
 export async function bring(list, from, draw) {
   for (const f of from) {

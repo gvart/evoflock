@@ -785,6 +785,11 @@ under Work, and "Ready" there, until you press "Good, thanks".
 kind `did` with `answered`, written by `keepAnswer` in `src/web-chat.ts`. Only you see it, the agent hears your answer the
 way it did before. "Needs you", the first of the rooms (`#/needs`), has all of them in one list, also those that belong to
 no agent. It took the place of the page Inbox, whose addresses still lead there.
+"Open the conversation" on a card leads to that very card in Talk, also when others stand below it: `#/talk/<room>/<id>`, with the
+id it has in `needs`. Once a question of Talk is answered, the same address leads to the message.
+
+**Files open in the app.** A text, a table, a picture, a sound or a film that came with a result, a job or a project opens over the
+page, a `.md` file formatted (`fileLink` in `public/lib/media.js`). What the app can't show, such as a `.zip`, is saved.
 
 **What you answer.** An answer to one message tells the agent which: how that message begins (200 characters) and the names of its
 files, `answering "Here is number 1 … [with voice-b.mp3]"`. You see the same over the box while you write, and in the answer.

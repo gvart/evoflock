@@ -100,7 +100,7 @@
 .fc8 .tbu { padding: var(--sp-3) var(--sp-4) var(--sp-4) } .tl > .mine .tfa, .tl > .mine .tac { justify-content: flex-end; margin-left: 0; margin-right: -8px } .tl > .mine .tac > .flo { left: auto; right: 0 }
 .tkph .tbu { max-width: 94%; background: var(--raised) } [data-theme=light] .tbu { background: var(--surface) } [data-theme=light] .tl > .mine .tbu { background: var(--scan-on) } .tkph .fr8.tbu { padding: var(--sp-2) var(--sp-3) } .tkph .fc8 .tbu { padding: var(--sp-3) var(--sp-4) var(--sp-3) }
 /* what the agent waits for, under the last words; and "Needs you", which has the cards of all */
-.tnc, .tkph .tl > .tnc { position: relative; display: block; list-style: none; width: 100%; max-width: 680px; margin: 0; padding: var(--sp-2) 0 } .tkph .tl > .tnc::before { content: none } .tnl { width: 100%; margin: 0; padding: 0 var(--side); display: grid; justify-items: center; text-align: left }
+.tnc, .tkph .tl > .tnc { position: relative; display: block; list-style: none; width: 100%; max-width: 680px; margin: 0; padding: var(--sp-2) 0 } .tkph .tl > .tnc::before { content: none } .tnl { width: 100%; margin: 0; padding: 0 var(--side); display: grid; justify-items: center; text-align: left } .tnc.at > .nc { box-shadow: 0 0 0 2px var(--acc) }
 .pon b { font-weight: 700 } .pnn.w { background: var(--warn) } .pnw { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--warn) }
 .tk8.nd { padding-right: 0; grid-template-columns: minmax(0, 1fr) } .tk8.nd .ttp { margin-right: 0 }
 .ndl { position: relative; z-index: 1; min-width: 0; overflow: auto; scrollbar-width: thin; padding: var(--sp-5) var(--side) var(--sp-8) } .ndl > * { max-width: 720px; margin-left: auto; margin-right: auto }

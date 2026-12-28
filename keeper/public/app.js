@@ -207,7 +207,8 @@ async function show(p, instead) {
   // the next page of the same frame: its list or tabs stay as they are, and the page of before is gone at once
   const stays = !!old && !!was && !!p?.route.frame && was.route.frame === p.route.frame && was.id === p.id && keepStill(old, el)
   if (p) { paint(p); p.mod.enter?.(p.cx) } else draw(el, instead)
-  el.scrollTop = (p && scrolled.get(location.hash)) || 0
+  // one that finds its own place, as Talk does on a phone, found it when it was drawn
+  if (!p?.mod.finds) el.scrollTop = (p && scrolled.get(location.hash)) || 0
   document.title = `${p ? [p.route.title, p.route.creature ? nameOf(p.cx.creature) : ''].filter(Boolean).join(', ') : 'Not found'} · Evoflock`
   $('menu').hidden = $('its').hidden = bare()
   drawMenu(); showEdge(!bare() && p?.route.menu !== 'talk')

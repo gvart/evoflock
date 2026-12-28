@@ -1,14 +1,14 @@
 // What came with a message, inside it: pictures that open large, films and sounds that play, texts that open beside the chat.
 import { agentCard, isAgentFile } from './agent-card.js'
 import { isTeamFile, teamCard } from './team-card.js'
-import { isText } from './artifact.js'
-import { changed, fileUrl } from './chat.js'
+import { isText, openText } from './artifact.js'
+import { changed, fileUrl, onChat } from './chat.js'
 import { textCard } from './rich.js'
 import { ahead, had, whole, whyNot } from './sounds.js'
 import { dialog, icon, say, slider } from './ui.js'
 import { html } from './view.js'
 
-export const sort = (f) => (f.type.startsWith('image/') ? 'pic' : f.type.startsWith('audio/') ? 'snd' : f.type.startsWith('video/') ? 'film' : 'file')
+export const sort = (f) => (!f.type ? 'file' : f.type.startsWith('image/') ? 'pic' : f.type.startsWith('audio/') ? 'snd' : f.type.startsWith('video/') ? 'film' : 'file')
 export const weight = (b) => (b < 1000 ? `${b} bytes` : b < 1e6 ? `${Math.round(b / 1000)} kB` : `${(b / 1e6).toFixed(1)} MB`)
 
 /** Pictures large, over the page; the arrows go on to the next one. */
@@ -53,6 +53,20 @@ function sound(f) {
   }
   return html`<div class="lsn" key=${f.id}><audio src=${ready ? s.url : null} data-id=${f.id} preload="metadata" onplay=${() => { p.on = true; changed() }} onpause=${() => { p.on = false; changed() }} onloadedmetadata=${(e, a) => length(a)} ondurationchange=${(e, a) => length(a)} onended=${(e, a) => { a.currentTime = 0; p.at = 0; changed() }} ontimeupdate=${(e, a) => { if (!p.seeks) { p.at = a.currentTime; changed() } }}></audio><button type="button" class=${`pbt${waits ? ' wt' : ''}`} style=${waits ? `--p:${Math.round(s.part * 100)}%` : null} aria-label=${`${p.on || waits ? 'Stop' : 'Play'} ${f.name}`} onclick=${(e, b) => void press(b)}>${icon(p.on ? 'pause' : 'play', 20, 2)}</button><span><b class="el">${/^voice-/.test(f.name) ? 'Said aloud' : f.name}</b>${ready && Number.isFinite(p.long) ? slider({ value: Math.round(p.at * 10) / 10, max: Math.max(0.1, p.long), step: 0.1, label: 'Where in the sound', says: long(p.at) || '0:00', oninput: (v) => { document.querySelectorAll(`.lsn audio[data-id="${f.id}"]`).forEach((a) => { a.currentTime = v }) } }) : ''}</span><span class="sm">${waits ? `Loading ${Math.round(s.part * 100)}%` : p.at ? `${long(p.at)} of ${long(p.long)}` : long(p.long) || weight(f.size)}</span><a class="rnd" href=${src} download=${f.name} aria-label=${`Save ${f.name}`} data-tip="Save it">${icon('save', 18)}</a></div>`
 }
+/** Whether a file can be read, seen or heard here; any other can only be saved. */
+export const opens = (f) => sort(f) !== 'file' || isText(f.name)
+/** Opens one over the page. `among`: the files it stands with, so that the arrows go on to the other pictures. */
+export async function openFile(f, among = [f]) {
+  const kind = sort(f), pics = among.filter((x) => sort(x) === 'pic')
+  if (kind === 'file') return openText({ name: f.name, url: fileUrl(f.id) })
+  if (kind === 'pic') return look(pics, pics.indexOf(f))
+  let off = null
+  const shut = dialog({ label: f.name, wide: true, view: (close, again) => { off ??= onChat(again); return html`<h2 class="dlh">${f.name}</h2>${media([f])}<div class="dlb"><a class="btn" href=${fileUrl(f.id)} download=${f.name}>Save it</a><button type="button" class="btn pri" onclick=${() => close()}>Close</button></div>` } })
+  await shut
+  off?.()
+}
+/** A file by its name, to press: it opens here where it can, else it is saved. */
+export const fileLink = (f, inside, { among, cls = '' } = {}) => (opens(f) ? html`<button type="button" class=${`fop ${cls}`} aria-label=${`Open ${f.name}`} onclick=${() => void openFile(f, among)}>${inside}</button>` : html`<a class=${cls} href=${fileUrl(f.id)} download=${f.name} aria-label=${`Save ${f.name}`}>${inside}</a>`)
 /** One file that is neither seen nor heard. */
 const plain = (f) => (isText(f.name) ? textCard({ name: f.name, url: fileUrl(f.id), line: weight(f.size) })
   : html`<a class="mcd" href=${fileUrl(f.id)} download=${f.name} aria-label=${`Save ${f.name}`}><span class="mci" aria-hidden="true">${icon('file', 22)}</span><span><b class="el">${f.name}</b><small>${weight(f.size)} · Save it</small></span></a>`)

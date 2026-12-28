@@ -50,7 +50,7 @@ export function stays() {
       }
       if (self.end && low(view) - view.scrollTop > 1) { if (glides) self.glide(view, low(view)); else view.scrollTop = low(view) }
       was = { room, last, at: now }; before = view.scrollTop
-      again = () => self.drawn(view, items, { room, last, from })
+      again = () => self.drawn(view, items, { room, last, from, hold })
       watched(view, items[0]?.parentElement)
       return moved
     },
