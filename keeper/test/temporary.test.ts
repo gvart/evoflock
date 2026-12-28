@@ -54,7 +54,7 @@ test('one that is here for some work leaves when that is done, and is erased a m
   const over = w.lives(id)[0]!, dir = over.archivePath!
   assert.deepEqual([over.diedAt, over.endReason, over.temp!.work, existsSync(join(dir, 'home', 'route.md'))], [t + DAY, undefined, 'Plan the trip to Portugal', true])
   const key = `${id}-1`
-  assert.deepEqual(await w.sweep(), { days: 30, erased: { [key]: over.diedAt! + 30 * DAY } })
+  assert.deepEqual(await w.sweep(), { days: 30, erased: { [key]: over.diedAt! + 30 * DAY }, waits: [] })
   assert.equal(w.lives(id)[0]!.temp!.told, undefined)
   w.now.t = over.diedAt! + 23 * DAY
   await w.sweep()
@@ -106,7 +106,7 @@ test('nobody else is ever erased: those that live here, were kept, come for task
   const other = await w.born()
   await w.ok({ do: 'temp-end', creature: other })
   await w.ok({ do: 'temp-rule', days: null })
-  for (let i = 0; i < 3; i++) { w.now.t += 100 * DAY; assert.deepEqual(await w.sweep(), { days: null, erased: {} }) }
+  for (let i = 0; i < 3; i++) { w.now.t += 100 * DAY; assert.deepEqual(await w.sweep(), { days: null, erased: {}, waits: [] }) }
   assert.ok(w.lives(other)[0]!.archivePath)
   await w.no({ do: 'temp-rule', days: 1 }, 400, /days must be 7, 30, 90/)
   writeFileSync(join(w.roots.keeperData, 'temporary.json'), 'half a li')

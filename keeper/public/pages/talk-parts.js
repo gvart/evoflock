@@ -16,9 +16,12 @@ export const night = () => html`<div class="tksky" aria-hidden="true"><svg width
 export const which = (on) => html`<nav aria-label="Which talk" class="twt" data-z="23"><a href=${href('talk')} aria-current=${on === 'talk' ? 'page' : on === 'needs' ? 'true' : null}><b>With you</b><span>your rooms</span></a><a href=${href('boards')} aria-current=${on === 'boards' ? 'page' : null}><b>Without you</b><span>you only listen</span></a></nav>`
 
 export const rooms = () => openRooms().filter((r) => r.kind === 'room' || byId(r.creature)?.alive)
-/** All that needs you, then your rooms. `on`: the room that is open, or 'needs'. */
+const first = (r) => Number(r.kind === 'one' && !!byId(r.creature)?.home)
+/** The talk with the one that looks after the home. */
+export const homeRoom = () => rooms().find(first) ?? null
+/** All that needs you, then your rooms: first the one with whoever looks after the home. `on`: the room that is open, or 'needs'. */
 export function pills(cx, on) {
-  const n = waitsIn(house.needs), l = rooms().sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'room' ? -1 : 1))
+  const n = waitsIn(house.needs), l = rooms().sort((a, b) => first(b) - first(a) || (a.kind === b.kind ? 0 : a.kind === 'room' ? -1 : 1))
   const room = (r) => { const at = r.id === on, fresh = at ? 0 : r.unread, asks = r.kind === 'one' && needsOf(r.creature).length > 0; return html`<a class="pon" key=${r.id} data-id=${r.id} data-cx="room" href=${href('talk', { sub: r.id })} aria-current=${at ? 'page' : null}>${faces(r, 24)}${roomName(r)}${asks ? html`<span class="pnw"><span class="vh">, needs you</span></span>` : fresh ? html`<span class="pnn">${fresh > 99 ? '99+' : fresh}<span class="vh"> new</span></span>` : ''}</a>` }
   return html`<div class="tps8" role="group" aria-label="Your rooms"><a class="pon" key="needs" href=${href('needs')} aria-current=${on === 'needs' ? 'page' : null}><b>Needs you</b>${n ? html`<span class="pnn w">${n}</span>` : ''}</a>${l.map(room)}<button type="button" class="pon" aria-label="Open a room" data-tip="Open a room" onclick=${async () => { const id = await roomDialog(); if (id) cx.go('talk', { sub: id }) }}>${icon('plus')}</button></div>`
 }

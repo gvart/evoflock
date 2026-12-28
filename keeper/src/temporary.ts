@@ -13,12 +13,23 @@ const RULE = 30
 export const TOLD_MS = 7 * DAY
 const LEAVES_MS = DAY, QUIET_MS = 14 * DAY
 export const MAX_WORK = 300
+/** The one that looks after the home suggests to keep one at most once in this time, unless its person just wrote to it. */
+export const SUGGEST_MS = 7 * DAY
+/** Its work is done and it leaves within this time. */
+export const SOON_MS = 2 * DAY
+const MAX_WHY = 400
 
 export type TempCommand = { do: 'temp-get' } | { do: 'temp-rule'; days: unknown } | { do: 'temp-sweep' }
-  | { do: 'temp-keep'; /** one that has left: it stays in the archive; left out: whoever lives there stays here */ life?: unknown } | { do: 'temp-end' } | { do: 'temp-step'; /** when it leaves, as its jobs and its talk say */ leaves: unknown }
+  | { do: 'temp-keep'; /** one that has left: it stays in the archive; left out: whoever lives there stays here */ life?: unknown } | { do: 'temp-end' } | { do: 'temp-suggest'; /** who looks after the home */ by: number; of: number; why: unknown; /** its person wrote to it just now */ asked: boolean } | { do: 'temp-heard'; life: unknown; what: unknown } | { do: 'temp-step'; /** when it leaves, as its jobs and its talk say */ leaves: unknown }
+/** What waits for a word of the person about one: whether to keep it, or that it is erased within a week. */
+export type TempWait = { what: 'keep' | 'erase'; creature: number; life: number; name: string | null; work: string; at: number; /** keep: why */ why?: string; /** when it leaves, or is erased */ when: number | null }
 /** `erased`: when those that have left are erased, by "<creature>-<life>". */
-export type TempAnswer = { days: number | null; erased: Record<string, number> }
+export type TempAnswer = { days: number | null; erased: Record<string, number>; waits: TempWait[] }
 
+export function whyOf(v: unknown): string | null {
+  const s = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''
+  return s && s.length <= MAX_WHY ? s : null
+}
 const file = (house: string) => join(house, 'temporary.json')
 export function readRule(house: string): number | null {
   let v: unknown

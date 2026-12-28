@@ -20,6 +20,8 @@ export type RightsServe = { people: People; chat: Chat; projects: Projects; ask(
 
 /** What it can ask for, by the words it uses for them; `go` is part of pause. */
 const HOUSE = ['born']
+/** What its person wrote to it counts as an ask for this long. */
+const ASKED_MS = 30 * 60_000
 const MAX_WHO = 10
 /** The most a project may cost when it does not say. */
 const MOST = 5
@@ -121,6 +123,12 @@ export function rightsForCreature(o: RightsServe) {
         let site: Awaited<ReturnType<NonNullable<RightsServe['find']>>> | null = null, siteSaid: string | undefined
         if (o.find) try { site = (await o.find(words)).slice(0, 12) } catch (err) { siteSaid = (err as Error).message.slice(0, 200) }
         send(res, 200, { here, site, ...(siteSaid ? { siteSaid } : {}) })
+      } else if (what === 'POST /rights/keep') {
+        const b = await readSmall(req), life = o.people.life(id)
+        // asked by its person a moment ago, it need not wait for its week
+        const asked = life ? Date.now() - o.chat.lastSaidNear({ creature: id, life: life.id }) < ASKED_MS : false
+        said(await o.ask({ do: 'temp-suggest', by: id, of: whom(known, b.agent), why: b.why, asked }))
+        send(res, 200, { state: 'asked' })
       } else if (what === 'POST /rights/project') {
         const b = await readSmall(req, 16 * 1024)
         const lead = b.lead === undefined || b.lead === null ? id : whom(known, b.lead), most = b.most === undefined ? MOST : b.most

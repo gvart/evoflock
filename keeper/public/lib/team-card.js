@@ -1,9 +1,10 @@
 // A team that an agent proposes for a piece of work, as a card where its file was sent: who would do what, and where each one
 // is from. Those who live here have their face; one from evoflock.com or a draft is drawn pale, with the way to bring it in.
 import { href } from '../routes.js'
+import { get, post } from './api.js'
 import { changed, jsonIn } from './chat.js'
 import { creature, GONE } from './creature.js'
-import { living, nameOf } from './house.js'
+import { living, nameOf, refresh } from './house.js'
 import { html } from './view.js'
 
 export const isTeamFile = (f) => /\.team$/i.test(f.name) && f.size <= 64 * 1024
@@ -22,10 +23,28 @@ const line = (v, max) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().
 function member(m) {
   const name = line(m?.name, 60), does = line(m?.does, 200), ref = /^@([a-z0-9][a-z0-9-]{0,59})\/([a-z0-9][a-z0-9-]{0,79})$/i.exec(typeof m?.ref === 'string' ? m.ref : '')
   if (!name) return ''
-  const here = m.from === 'here' ? living().find((c) => nameOf(c).toLowerCase() === name.toLowerCase()) : null
-  const where = here ? (here.onTask ? 'Comes for a task' : 'Lives here') : m.from === 'site' && ref ? 'On evoflock.com' : m.from === 'draft' ? 'Draft' : 'Not here'
-  return html`<li key=${name}><span class=${here ? 'tmp' : 'tmp dfp'} aria-hidden="true">${here ? creature(here, 40) : creature({ id: 0 }, 40, { colour: GONE, awake: false })}</span><span class="tmw"><b>${name}</b><span class="dft">${where}</span><span class="sm">${does}</span></span>
+  const here = ['here', 'new'].includes(m.from) ? living().find((c) => nameOf(c).toLowerCase() === name.toLowerCase()) : null
+  const where = here ? (here.onTask ? 'Comes for a task' : 'Lives here') : m.from === 'site' && ref ? 'On evoflock.com' : m.from === 'draft' ? 'Draft' : m.from === 'new' ? 'New, for this work' : 'Not here'
+  return html`<li key=${name}><span class=${here ? 'tmp' : 'tmp dfp'} aria-hidden="true">${here ? creature(here, 40) : m.from === 'new' ? creature({ id: 0 }, 40, { colour: '#B7D36A', awake: true }) : creature({ id: 0 }, 40, { colour: GONE, awake: false })}</span><span class="tmw"><b>${name}</b><span class="dft">${where}</span><span class="sm">${does}</span></span>
 ${!here && m.from === 'site' && ref ? html`<a class="btn" href=${href('agent', { sub: [`@${ref[1]}`, ref[2]] })}>Look at it</a>` : !here && m.from === 'draft' ? html`<span class="sm tmn">Open it on its card here.</span>` : ''}</li>`
+}
+
+/** The yes to a team, as the tool propose_team asks for it. */
+const GO_ON = 'Go on with this team'
+/** Starts those of a team that are to be somebody new, before its agent hears of the yes: empty ones, here for this work alone.
+ *  `files`: what stood beside the question; nothing is done for any other answer. */
+export async function startNew(files, answer) {
+  const f = answer === GO_ON && (files ?? []).find(isTeamFile)
+  if (!f) return
+  const v = known.get(f.id) ?? await jsonIn(f.id), there = new Set(living().map((c) => nameOf(c).toLowerCase()))
+  const l = (v?.format === 'evoflock-team' && Array.isArray(v.members) ? v.members : []).slice(0, 12).filter((m) => m?.from === 'new').map((m) => ({ name: line(m.name, 60), does: line(m.does, 200) })).filter((m) => m.name && m.does && !there.has(m.name.toLowerCase()))
+  if (!l.length) return
+  const [{ usual }, { models }] = await Promise.all([import('../pages/birth.js'), get('/models')]), m = usual(models)
+  if (!m) throw new Error('Connect a model first, under Models. The new ones need something to think with.')
+  for (const x of l) {
+    await post('/creatures', { runtime: 'container', mode: 'with', lifespanDays: null, boards: 'none', name: x.name, temp: x.does.length > 80 ? `${x.does.slice(0, 79).trim()}…` : x.does, firstMessage: `You are here for one piece of work, as part of a team. Your part: ${x.does}\nWhoever leads the team gives you the work. Wait for that.`, ...(m.id === 'claude' ? {} : { model: m.id, limit: m.money ? { kind: 'money', day: null, week: null } : { kind: 'time', minutesPerDay: 240 } }) })
+    await refresh()
+  }
 }
 
 /** `plain`: what is shown for a file that turns out to be something else. */

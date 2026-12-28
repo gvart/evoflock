@@ -7,6 +7,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 - [One that never changes, and copies](#one-that-never-changes-and-copies)
 - [One that comes for a task](#one-that-comes-for-a-task)
 - [One that is here only for some work](#one-that-is-here-only-for-some-work)
+- [The one that looks after your home](#the-one-that-looks-after-your-home)
 - [How steady it is](#how-steady-it-is)
 - [Experiments with copies](#experiments-with-copies)
 - [Experiments with any task](#experiments-with-any-task)
@@ -204,6 +205,33 @@ stand in a group of their own, with the work under their name.
   `lifespanDays: null`. `GET /api/temporary` gives `{days, erased}`, when each of those that left will be erased, and
   `PUT /api/temporary {days: 7 | 30 | 90 | null}` changes the rule. `POST /api/c/<id>/creature/temporary` takes `{keep: true}`,
   `{keep: true, life}` for one that has left, or `{end: true}`. The keeper looks every minute who leaves, and once an hour who is erased.
+
+## The one that looks after your home
+
+One agent is the one you come to first. It does small things itself. For more it finds who can: agents that live here, then one from
+evoflock.com, then somebody new who is here for that work alone, and it shows you the team before anything starts. Like every
+agent it learns, grows and has versions.
+
+- **A new home** begins with it. The first start asks two things, what it should think with and who you two are, and then its
+  talk opens. What you say there about how you like things done, every agent in the house is told.
+- **A home with agents** is asked once, on the page Agents: "Who looks after your home?" (`#/evo`). One that lives here takes it on
+  and keeps its name, memories, work and drafts; a version of it is saved first. Or somebody new comes for it. "Later" asks no
+  more, and App settings, This app, leads there at any time. Nothing changes before you choose.
+- **What it may do** stands on its page, and Access changes it. By itself it reads how the others are, reminds them and wakes one that
+  is stuck. It asks you before it starts, pauses or ends one, and before it changes what one may use.
+- **It suggests whom to keep.** When one that is here only for some work did well, a card in its talk says why, with "Keep it as it is",
+  "Train it first" and "Let it go". It does so at most once a week, and once for each agent. You can ask for it too. A week before one is
+  erased, it asks whether you still need it.
+- **"Train it first"** keeps the agent and makes a draft of it, which the one that looks after your home trains in the lab. You see each
+  version and its score there.
+- **Somebody new in a team** starts when you press "Go on with this team". Each is empty, knows its part, and leaves when the work is done.
+- **It has no end.** Its life can't be ended, and it can't come only for tasks. Pause it, or start it over: somebody new takes its place and its
+  name, and the one before goes to Past agents. When somebody else takes its place, it goes on living here like the others.
+- **API.** `GET /api/home` gives `{creature, life, later}`; `creature` is `null` while nobody does it. `PUT /api/home` takes `{creature}` or
+  `{later: true}`, and `POST /api/home/over` starts it over. `POST /api/creatures` takes `home: true` for somebody new, with
+  `mode: "with"`, `lifespanDays: null` and `runtime: "container"`. In `GET /api/creatures` it has `home: true`. Its suggestions are in
+  `GET /api/needs` with `from: "temp"`; the answer is one of their `options`, and "Train it" gives the mark of the `draft` back. The house keeps
+  who it is in `home.json` of the keeper's data folder.
 
 ## How steady it is
 
@@ -1490,7 +1518,7 @@ or open an `evoflock://agents/@maker/agent` link in the desktop app. You see who
 From then on it is a file somebody brought, with everything said above about those. `evoflock://mix/@maker/agent/@maker/agent` shows two at once, and
 "Bring both in" leads on to mixing them. `evoflock://version/@maker/agent` opens "New version" for an agent of your own, which asks before it brings the file in.
 
-**Official agents** have a mark: Evoflock itself made and trained them. When you wake one more, and in the welcome, they are the first to choose from, beside "Someone new". One of
+**Official agents** have a mark: Evoflock itself made and trained them. When you wake one more, they are the first to choose from, beside "Someone new". One of
 them knows its job already, so there is no question about that. Its file comes in when you go on, and you can read all of it before it wakes. What it had where it was trained,
 programs or the internet, is switched on for it; you see both switches first. When evoflock.com has none, or for now can't be reached, you wake somebody new.
 
@@ -1530,7 +1558,7 @@ and signs it again. The site takes it only when that is its newest version, so n
   and leave drafts. It can't publish, change or delete anything. It ends when you sign out, when you disconnect the app in the settings of the site, or when it isn't used for 180 days.
 - **Memories and dreams are never sent.** A file that has them is refused here already.
 - **A link only opens a page.** Any site can have such a link, so nothing comes in before you press the button.
-- **The site is asked only when you look:** when "Shared", the page of an agent, your account or the list of what was brought is open, and when you wake one more or are in the welcome, for the official ones. For newer versions it hears the names of the agents that came from there, and no more.
+- **The site is asked only when you look:** when "Shared", the page of an agent, your account or the list of what was brought is open, and when you wake one more, for the official ones. For newer versions it hears the names of the agents that came from there, and no more.
 - **What arrives is checked** against the SHA-256 the site gives for that version.
 - **What is kept:** the key, encrypted, in `KEEPER_DATA/evoflock`, with the key to it in `KEEPER_DATA/keys`. Both are in a backup.
 

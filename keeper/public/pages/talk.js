@@ -3,7 +3,7 @@
 //
 // #/talk, #/talk/<room>, #/talk/<room>/<message>, #/talk/<room>/<what waits for you, by its id in house.needs>
 import { get } from '../lib/api.js'
-import { answerTo, chat, bringFiles, draftOf, loadChat, loadCommands, loadWords, onChat, openRooms, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
+import { answerTo, changed, chat, bringFiles, draftOf, loadChat, loadCommands, loadWords, onChat, openRooms, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
 import { opened, showBeside, shutText, view as textView } from '../lib/artifact.js'
 import { chatState } from '../lib/chat-state.js'
 import { aloud, answering, choices, commandList, didCard, others, quote } from '../lib/chat-parts.js'
@@ -25,7 +25,7 @@ import { href } from '../routes.js'
 import { answer as answer_, byTime, itemsOf } from './home-needs.js'
 import { braid } from './talk-braid.js'
 import { catchUp, holds, lens, missed, SPARK } from './talk-lens.js'
-import { all, closedRoom, faces, findDialog, night, passOn, pills, roomDialog, rooms, which, who } from './talk-parts.js'
+import { all, closedRoom, faces, findDialog, homeRoom, night, passOn, pills, roomDialog, rooms, which, who } from './talk-parts.js'
 import { dropVoice, voiceRow } from '../lib/voice.js'
 import { staysSoon } from '../lib/temporary.js'
 
@@ -35,7 +35,7 @@ const kept = { get: () => { try { return localStorage.getItem('room') } catch { 
 function seat(cx) {
   const S = cx.state, [name, word] = cx.sub, l = rooms(), want = name === undefined ? null : roomOf(name)
   S.gone = name !== undefined && (!want || want.closed)
-  const r = S.gone ? null : want ?? (S.room && l.find((x) => x.id === S.room)) ?? l.find((x) => String(x.id) === kept.get()) ?? l.find((x) => x.unread) ?? l[0] ?? null
+  const r = S.gone ? null : want ?? (S.room && l.find((x) => x.id === S.room)) ?? l.find((x) => String(x.id) === kept.get()) ?? homeRoom() ?? l.find((x) => x.unread) ?? l[0] ?? null
   if (r?.id !== S.room) {
     dropVoice(S)
     Object.assign(S, { room: r?.id ?? null, at: null, cat: null, menu: '', asideOf: null, side: '', seen: false, poll: null, missed: r?.unread ?? 0, readTo: r?.readTo ?? 0, fresh: null, lost: '', go: null, card: null, seek: null, stay: stays() })
@@ -162,10 +162,17 @@ function moment(cx, S, M, x, on, up) {
 /** What the agent of this conversation waits for stands under the last words, until it is answered; then one line is left of it. */
 const cardId = (it) => it.wait?.id ?? it.key
 const asked = (cx, r) => (r?.kind === 'one' ? byTime(needsOf(r.creature).flatMap((x) => itemsOf(x).map((it) => ({ ...it, seenAt: x.seenAt ?? null })))).map((it) => (it.kind === 'wrote' ? html`<li class="tnc" key=${it.key}><p class="ncl">${it.name} waits for an answer.${it.reason.id ? html` <button type="button" class="tx" onclick=${() => void answer_(cx, it, { aside: true }, `You put aside what ${it.name} wrote.`)}>Put aside</button>` : ''}</p></li>` : html`<li class=${`tnc${cx.state.card === cardId(it) ? ' at' : ''}`} key=${it.key} data-id=${cardId(it)}>${needCard(cx, it)}</li>`)) : [])
+let me = null // how the person wants to be called
+/** A talk with nothing in it yet. The one that looks after the home begins: it is who a new home is first seen with. */
+function hello(S) {
+  const r = roomOf(S.room), c = r?.kind === 'one' ? byId(r.creature) : null
+  if (c?.home && me === null) { me = ''; get('/chat/me').then((x) => { me = x.name ?? ''; changed() }, () => {}) }
+  return c?.home ? html`<div class="thi">${who(c.id, 54)}<div><b>${nameOf(c)}</b><p>What do you want to get done${me ? `, ${me}` : ''}?</p><p class="sm">Small things I do myself. For more I find who can, and show you the team first.</p></div></div>` : html`<p class="tbg">Nobody has said anything yet.</p>`
+}
 function list(cx, S, M) {
   if (S.lost && !M) return html`<div class="tno" role="alert"><p>${S.lost}</p><button type="button" class="btn" onclick=${() => { S.lost = ''; cx.draw(); void first(cx, S.room) }}>Try again</button></div>`
   if (!M) return html`<div class="tno"><span class="vh" role="status">Loading</span><div class="sk" style="height:26px;width:60%"></div><div class="sk" style="height:26px;width:80%"></div><div class="sk" style="height:60px"></div></div>`
-  if (!M.said.length) return html`<div class="tno">${M.list.map((x) => (x.done ? didCard(x.done) : x.day ? '' : html`<p class="sm">${events(x.was)}</p>`))}<p class="tbg">Nobody has said anything yet.</p><ol class="tnl">${asked(cx, roomOf(S.room))}</ol></div>`
+  if (!M.said.length) return html`<div class="tno">${M.list.map((x) => (x.done ? didCard(x.done) : x.day ? '' : html`<p class="sm">${events(x.was)}</p>`))}${hello(S)}<ol class="tnl">${asked(cx, roomOf(S.room))}</ol></div>`
   const f = M.said.indexOf(front(S, M)), n = M.said.length
   return html`<ol class="tl">${M.list.map((x) => { const i = M.said.indexOf(x); return moment(cx, S, M, x, i === f, i >= n - 2 && n > 3) })}${asked(cx, roomOf(S.room))}</ol>`
 }

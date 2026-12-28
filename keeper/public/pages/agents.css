@@ -39,3 +39,5 @@
 @media (prefers-reduced-motion: no-preference) { .ewc { animation: jrp .28s cubic-bezier(.3, 1.4, .5, 1) } }
 .ewa { position: sticky; bottom: 76px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-2); width: fit-content; max-width: 100%; margin: var(--sp-3) 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-3); background: var(--raised); box-shadow: 0 0 0 1px var(--edge), var(--lift-shadow)} .ewa > b { margin-right: var(--sp-1) } .m .ewa { bottom: calc(96px + env(safe-area-inset-bottom)); width: auto }
 .ewp { padding: var(--sp-4) var(--sp-3); color: var(--t2) }
+/* the question who looks after the home */
+.ctk { gap: var(--sp-3); margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-4); border-radius: var(--r-3); background: var(--surface); color: var(--t2); font-weight: 500 } .ckw { flex: 1; min-width: 0 } .ctk b { color: var(--t1) } .ctk:hover { background: var(--raised) }

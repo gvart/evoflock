@@ -7,7 +7,7 @@ export const END = 12.7
 const TITLE = END - 0.9, JUMP = END - 0.6
 const TAU = Math.PI * 2, R = 1000, HIT = 1.02, AWAY = 9.35 // when the star lands, and when we begin to move away
 const PINK = 'rgb(255,158,208)', SAND = 'rgb(236,190,122)', BLUE = 'rgb(169,184,254)', INK = 'rgb(26,18,32)', GOLD = 'rgb(255,214,140)', WARM = 'rgb(255,226,150)'
-const WORDS = [[1.3, 2.6, 'Give one a job.'], [2.7, 4.3, 'Or give it to a team.'], [4.4, 5.95, 'See who does what.'], [6.1, 7.8, 'Mix the best two.'], [7.95, 9.5, 'Their child does it better.'], [9.75, 11.2, 'Keep what works.']]
+const WORDS = [[1.3, 2.6, 'Give one a job.'], [2.7, 4.3, 'Or give it to a team.'], [4.4, 5.95, 'See who does what.'], [6.1, 7.8, 'Mix the best two.'], [7.95, 9.5, 'Give the child the same tests.'], [9.75, 11.2, 'Keep what works.']]
 
 // ---- numbers
 const cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), at = (t, a, b) => cl((t - a) / (b - a)), lp = (a, b, k) => a + (b - a) * k

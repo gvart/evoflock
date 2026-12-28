@@ -12,6 +12,7 @@ import { html } from '../lib/view.js'
 import { stays } from '../lib/temporary.js'
 import { answerButtons, rowsOf } from './home-needs.js'
 import { residents, taskHome } from './on-task.js'
+import { caretakerPart } from './home-caretaker.js'
 import { thinksWith } from './model.js'
 import { isTeam, loadTeam, needsList, teamPart } from './home-team.js'
 
@@ -85,7 +86,7 @@ function alive(cx, me, s, rows) {
   const team = isTeam(), mine = rows.filter((r) => r.items.length)
   const paused = s.is === 'paused', heading = HEAD[s.is] ?? (me.longSleep ? 'is in its long sleep' : 'is resting')
   return html`<div class=${`hcols${team ? ' hteam' : ''}`}>
-<section><h1>${name} ${heading}</h1>${me.category && !me.temp ? html`<a class="hfor" href=${cx.href('own')} aria-label=${`${name} is for: ${CATEGORIES.find((x) => x.value === me.category)?.label}. Change it`}>${purpose(me, 18)}</a>` : ''}${me.temp ? html`<p class="hwk">Here for: ${me.temp.work}</p>${stays(me, () => { cx.draw(); cx.reload() })}` : ''}<p class="hsub">${saying(me, s, n)}<br>${n?.mood ? html`Feeling <em class="sf" style=${`color:${TINT(n.mood.valence)}`}>${n.mood.label}</em>${life ? ' · ' : ''}` : ''}${life ? html`<a href=${cx.href('life')}>${life}</a>` : ''}${model ? html`<br>Thinks with <a href=${cx.href('model')} aria-label=${`Thinks with ${model}, change it`}>${model}</a>` : ''}${handedWords(me) ? html`<br>${handedWords(me)}` : ''}${livesWords(me) ? html`<br>${livesWords(me)}` : ''}</p>
+<section><h1>${name} ${heading}</h1>${me.home ? html`<p class="hwk">Looks after your home</p>` : ''}${me.category && !me.temp && !me.home ? html`<a class="hfor" href=${cx.href('own')} aria-label=${`${name} is for: ${CATEGORIES.find((x) => x.value === me.category)?.label}. Change it`}>${purpose(me, 18)}</a>` : ''}${me.temp ? html`<p class="hwk">Here for: ${me.temp.work}</p>${stays(me, () => { cx.draw(); cx.reload() })}` : ''}<p class="hsub">${saying(me, s, n)}<br>${n?.mood ? html`Feeling <em class="sf" style=${`color:${TINT(n.mood.valence)}`}>${n.mood.label}</em>${life ? ' · ' : ''}` : ''}${life ? html`<a href=${cx.href('life')}>${life}</a>` : ''}${model ? html`<br>Thinks with <a href=${cx.href('model')} aria-label=${`Thinks with ${model}, change it`}>${model}</a>` : ''}${handedWords(me) ? html`<br>${handedWords(me)}` : ''}${livesWords(me) ? html`<br>${livesWords(me)}` : ''}</p>
 ${note ? html`<p id="nt" class=${`sf hnote${all ? '' : ' cl'}`}>“${note}”</p>${note.length > 180 ? html`<button type="button" class="tx" aria-expanded=${String(!!all)} aria-controls="nt" onclick=${() => cx.set({ all: !all })}>${all ? 'Show less' : 'Read all'}</button>` : ''}` : ''}
 <div class="tg hbtn">${paused ? html`<button type="button" class="btn pri" onclick=${() => act(cx, me, { do: 'resume' }, `${name} is off pause.`)}>End the pause</button>` : html`<a class="btn pri" href=${cx.href('jobs', { sub: ['new', me.id] })}>Give ${name} a job</a>`}<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: me.id })}>Write to ${name}</button></div>
 ${paused ? '' : html`<div class="tg">${s.is === 'awake' ? '' : html`<button type="button" class="tx" onclick=${() => act(cx, me, { do: 'wake-now' }, `${name} wakes up in a moment.`)}>Wake it now</button>`}<button type="button" class="tx" onclick=${() => pauseIt(cx, me)}>Pause it for a while</button></div>`}</section>
@@ -93,7 +94,7 @@ ${team ? html`${teamPart(cx, mine)}</div><div class="hcols hlow">` : ''}<section
 <section><h2 class="lab">Working on</h2>${goal ? html`<a class="hgoal" href=${cx.href('story')}><p class="sf">${goal.text}</p>${goal.progress?.total ? bar(goal.progress.done / goal.progress.total) : ''}<p>${next ? `Next: ${next.text}` : ''}</p>${goal.progress?.total ? html`<p class="sm">${goal.progress.done} of ${goal.progress.total} steps done</p>` : ''}</a>` : html`<p class="hno">Nothing right now.</p>`}
 ${ready.length ? html`<h2 class="lab">Ready for you</h2>${ready.map((j) => html`<a class="ntc info" href=${cx.href('jobs', { sub: j.id })}>${icon('jobs', 18)}<span>${j.result?.title ?? j.text}</span></a>`)}` : ''}${graded(cx)}</section>
 <section><h2 class="lab">Its whiteboard</h2>${n?.canvas ? html`<a class="pic hpic" href=${cx.href('whiteboards', { sub: ['own', me.id] })} aria-label="Open its whiteboard"><img alt="The page it made last" src=${of(me.id).url(`/canvas/picture?version=${n.canvas.id}`)}></a><p class="sm">Changed at ${when(n.canvas.at)}</p>` : html`<p class="hno"><a href=${cx.href('whiteboards', { sub: ['own', me.id] })}>Open its whiteboard</a>, where it keeps what it works out and the apps it makes.</p>`}
-${!team && mine.length ? html`<h2 class="lab">Needs you</h2>${needsList(cx, mine, { most: 3, name: mine.some((r) => String(r.id) !== String(me.id)) })}` : ''}</section></div>`
+${!team && mine.length ? html`<h2 class="lab">Needs you</h2>${needsList(cx, mine, { most: 3, name: mine.some((r) => String(r.id) !== String(me.id)) })}` : ''}</section></div>${me.home ? caretakerPart(cx, me, d.roles, paused ? null : () => pauseIt(cx, me)) : ''}`
 }
 /** How it did in the lab: what it adds to its model, and the tests it took. Nothing before the first. */
 function graded(cx) {
@@ -117,8 +118,8 @@ export default {
   css: true, every: 15_000,
   async load(cx) {
     const c = of(cx.id), dead = cx.creature && !cx.creature.alive
-    const [today, settings, jobs, lives, grown, team, mind, lab] = await Promise.all([dead ? null : quiet(c.get('/today', cx.signal)), dead ? null : quiet(c.get('/settings', cx.signal)), quiet(get('/jobs', cx.signal)), dead ? quiet(c.get('/lives', cx.signal)) : null, dead ? null : quiet(c.get('/evolution', cx.signal)), isTeam() ? loadTeam(cx) : null, dead ? null : quiet(c.get('/creature/model', cx.signal)), dead || typeof cx.creature?.id !== 'number' || hiddenBy('tests') ? null : quiet(get(`/trials/of/${cx.creature.id}`, cx.signal))])
-    return { today, settings, jobs, lives, grown, team, mind, lab: lab?.own }
+    const [today, settings, jobs, lives, grown, team, mind, lab, roles] = await Promise.all([dead ? null : quiet(c.get('/today', cx.signal)), dead ? null : quiet(c.get('/settings', cx.signal)), quiet(get('/jobs', cx.signal)), dead ? quiet(c.get('/lives', cx.signal)) : null, dead ? null : quiet(c.get('/evolution', cx.signal)), isTeam() ? loadTeam(cx) : null, dead ? null : quiet(c.get('/creature/model', cx.signal)), dead || typeof cx.creature?.id !== 'number' || hiddenBy('tests') ? null : quiet(get(`/trials/of/${cx.creature.id}`, cx.signal)), !dead && cx.creature?.home ? quiet(get('/roles', cx.signal)) : null])
+    return { today, settings, jobs, lives, grown, team, mind, lab: lab?.own, roles: roles?.roles ?? null }
   },
   view(cx) {
     const me = cx.creature

@@ -57,7 +57,7 @@ const good = (r: { status: number; body: any }) => r.status === 200 && r.body?.o
 /** A button's word has to fit in 64 bytes. */
 const fits = (data: string) => Buffer.byteLength(data) <= 64
 /** Whether it may still wait, as nobody could look: by the kind of its id (web-needs.ts), or by whose it is. */
-const KIND_OF = { calls: /^n:c/, asks: /^n:[rc]/, training: /^n:t/, projects: /^n:[pqm]/, jobs: /^n:j/, whiteboards: /^n:[sv]/, talk: /^n:k/ }
+const KIND_OF = { calls: /^n:c/, asks: /^n:[rc]/, training: /^n:t/, projects: /^n:[pqm]/, jobs: /^n:j/, whiteboards: /^n:[sv]/, talk: /^n:k/, temporary: /^n:[ne]/ }
 const hidden = (u: Needs['unseen'][number], t: Told): boolean => (u.what ? KIND_OF[u.what].test(t.key) : u.id !== undefined ? String(u.id) === String(t.about.creature) : u.host !== undefined && String(t.about.creature).startsWith(`${u.host}:`))
 const usd = (n: number) => `$${n.toFixed(2)}`
 const mayUse = (p: ProjectView): string => {

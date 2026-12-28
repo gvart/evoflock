@@ -23,10 +23,11 @@ export function voices(house: Demo, clock: () => number = Date.now) {
     /** Says something in a room; gives the message's number on the page. */
     say: (id: number, r: number, text: string, answers?: number): number => inChat((c) => { c.sayAs(me(id), { room: room(c, id, r), text, ...(answers === undefined ? {} : { answers: own(c, id, answers) }) }); return (c.db.prepare('SELECT max(id) AS id FROM words').get() as { id: number }).id }),
     /** Asks its person something, with answers to choose from; its brain keeps it as its engine would. */
-    question: (id: number, text: string, choices: { text: string; name?: string; data?: Buffer }[] = [], brief: { about?: string; stops?: string; which?: string } | null = null): void => {
+    question: (id: number, text: string, choices: { text: string; name?: string; data?: Buffer }[] = [], brief: { about?: string; stops?: string; which?: string } | null = null, /** files that go with the question, not with an answer */ also: { name: string; data: Buffer }[] = []): void => {
       const files = inChat((c) => choices.map((x) => { if (!x.data) return null; const f = c.newFileId(); writeFileSync(c.fileAt(f), x.data); return c.keep(f, me(id), x.name!, x.data.length) }))
+      const more = inChat((c) => also.map((x) => { const f = c.newFileId(); writeFileSync(c.fileAt(f), x.data); return c.keep(f, me(id), x.name, x.data.length) }))
       const db = new DatabaseSync(join(house.dataOf(id), 'brain.db'))
-      db.prepare("INSERT INTO messages (direction, text, at, files, ask, brief) VALUES ('out', ?, ?, ?, ?, ?)").run(text, clock(), JSON.stringify(files.filter(Boolean)), JSON.stringify(choices.map((x, i) => ({ text: x.text, file: files[i]?.id ?? null }))), brief && JSON.stringify(brief))
+      db.prepare("INSERT INTO messages (direction, text, at, files, ask, brief) VALUES ('out', ?, ?, ?, ?, ?)").run(text, clock(), JSON.stringify([...files.filter(Boolean), ...more]), JSON.stringify(choices.map((x, i) => ({ text: x.text, file: files[i]?.id ?? null }))), brief && JSON.stringify(brief))
       db.close()
     },
     /** Asks its person several things at once, as its engine keeps them. */

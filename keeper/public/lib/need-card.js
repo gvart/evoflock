@@ -11,10 +11,11 @@
 import { post } from './api.js'
 import { bringFile, roomWith, send as write } from './chat.js'
 import { askTraining, byId, clock, house, refresh, takeNeeds } from './house.js'
-import { creature } from './creature.js'
+import { colourOf, creature, GONE } from './creature.js'
 import { media } from './media.js'
 import { bare, inline } from './rich.js'
-import { ago, when } from './time.js'
+import { fork, pill } from './strands.js'
+import { ago, date, when } from './time.js'
 import { did, icon, say } from './ui.js'
 import { html } from './view.js'
 import { act, answer, answering, bringToLook, itWasFine, settle, wants, whereOf, wholeOf } from '../pages/home-needs.js'
@@ -24,6 +25,7 @@ import { changeLimits, limitLines } from '../pages/training-limits.js'
 export function wordOf(it) {
   const w = it.wait, says = (part, words, tone) => ({ part, says: words, tone })
   if (!w) return it.kind === 'wrote' ? says('question', 'Wrote', 'acc') : says('wrong', it.kind === 'failed' ? 'Failed' : it.kind === 'odd' ? 'Looks odd' : 'Spends a lot', it.tone)
+  if (w.from === 'temp') return says('yes', w.what === 'erase' ? 'Asks' : 'Suggests', w.what === 'erase' ? 'warn' : 'acc')
   if (w.answer === 'look') return says('wrong', 'Stands still', 'warn')
   if (w.answer === 'done') return says('look', 'Yours to do', 'acc')
   if (w.answer === 'words') return says('question', w.what === 'cannot' || w.what === 'stuck' ? 'Can’t go on' : 'Asks', 'warn')
@@ -32,12 +34,14 @@ export function wordOf(it) {
 export function aboutOf(it) {
   const w = it.wait
   if (!w) return ''
+  if (w.temp) return w.temp.work
   return w.about ? w.about : w.whiteboard ? `Whiteboard: ${w.whiteboard.title}` : w.project ? w.project.name : w.job ? w.job.name : w.call ? `Connection: ${w.call.connection.name}` : { training: 'Training', body: 'Its body', role: 'Something it may not do alone' }[w.from] ?? ''
 }
 /** Where all of it is, when it has a page. */
 function placeOf(cx, it) {
   const w = it.wait
   if (!w) return it.kind === 'wrote' ? (roomWith(it.id) ? ['Open Talk', cx.href('talk', { sub: roomWith(it.id).id })] : null) : it.id === null ? null : it.kind === 'odd' ? ['See what it did', cx.href('said', { c: it.id })] : it.kind === 'spends' ? [it.reason.what.startsWith('plan') ? 'See what it may use' : 'See what it costs', cx.href('limits', { c: it.id })] : ['See the agent', cx.href('home', { c: it.id })]
+  if (w.temp) return byId(w.temp.creature)?.alive ? [`Look at ${w.temp.name}`, cx.href('home', { c: w.temp.creature })] : ['Open Past agents', cx.href('agents', { sub: 'past' })]
   if (w.whiteboard) return ['Open the whiteboard', whereOf(cx, w)]
   if (w.project) return ['Open the project', whereOf(cx, w)]
   if (w.job) return ['Open the job', whereOf(cx, w)]
@@ -109,6 +113,13 @@ ${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check
   : q.choices ? html`<div class="tg nco" role="group" aria-label=${q.question}>${q.choices.map((c) => html`<button type="button" class="btn" aria-pressed=${x.on.includes(c) ? 'true' : 'false'} ?disabled=${busy} onclick=${() => press(i, c)}>${x.on.includes(c) ? icon('check', 14) : ''}${c}${c === q.suggest || (q.many && picked(q).includes(c)) ? html`<span class="vh">, suggested</span>` : ''}</button>`)}</div>${q.many ? html`<p class="sm">Choose as many as you like.</p>` : ''}`
   : html`<input id=${fid} class="fd" type="text" maxlength="300" placeholder="You decide" value=${x.text} ?disabled=${busy} oninput=${(_e, t) => { x.text = t.value }}>${q.suggest && x.text === q.suggest ? html`<p class="sm">Suggested by ${it.name}. Change it if you like.</p>` : ''}`}</li>` })}</ol>`
     acts = b('Send answers', () => { void sendAll() }, ' pri', waits)
+  } else if (w?.from === 'temp') {
+    const one = byId(w.temp.creature), k = one?.alive ? colourOf(one) : GONE, name = w.temp.name, at = w.temp.when
+    const told = { 'Keep it': `${name} stays.`, 'Train it': `${name} stays, and is a draft now that ${it.name} can train.`, 'Let it go': `${name} has left. You find it under Past agents.`, 'Let it be erased': `${name} is erased as planned.` }
+    const says = w.what === 'keep' ? [['Keep it', 'Keep it as it is', 'It stays, with all it learned here', 'check', k], ['Train it', 'Train it first', `${it.name} practises with it in the lab, and you see if it gets better`, 'lab', '#8B98E0'], ['Let it go', 'Let it go', 'It leaves now. What it handed in stays', 'close', GONE]]
+      : [['Keep it', 'Keep it', 'It stays under Past agents, and you can bring it back', 'check', k], ['Let it be erased', 'Let it be erased', `${at ? `On ${date(at)}. ` : ''}What it handed in stays`, 'close', GONE]]
+    const l = says.filter(([x]) => w.options.includes(x))
+    body = html`${one ? html`<p class="nct2">${creature(one, 58, { awake: true })}</p>` : ''}${fork({ colour: k, on: l.map((_x, i) => !i), pills: l.map(([x, title, line, pic, tone], i) => pill({ key: x, pic: icon(pic, 24), title, line, tone, small: true, on: !i, off: busy, press: (e) => { if (e.detail < 2) void tell({ text: x }, told[x]) } })) })}`
   } else if (w?.answer === 'words') {
     const give = (text, chosen) => (text ? tell({ text }, `${it.name} has your answer${chosen ? `: ${bare(text).replace(/[.!?]$/, '')}` : ''}.`) : need())
     // of a question in Talk no answer is the one to press; with a sound or a picture to each they stand one under the other
@@ -170,7 +181,7 @@ ${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check
   return html`<article class=${`nc ${say_.tone}`} key=${it.key} aria-label=${`${it.name}, ${say_.says}`}>${cardHead({ id: it.id, name: it.name, line: about, word: say_.says, tone: say_.tone, asleep: it.kind === 'failed', fold })}
 <h2 class="nct">${w?.permit ? `${it.name} wants to ${w.permit.title}` : w?.from === 'talk' ? inline(it.text) : it.text}</h2>${stopsLine(w?.stops)}${it.why ? html`<p class="sf ncy">${it.why}</p>` : ''}${w?.permit ? html`<ul class="ncp">${w.permit.can.map((x) => html`<li key=${x}>${icon('check', 16)}<span>${x}</span></li>`)}${w.permit.not ? html`<li key="not" class="no">${icon('close', 16)}<span>${w.permit.not}</span></li>` : ''}</ul>` : ''}${w?.with ? media(w.with) : ''}${did_ ? html`<ul class="mn ncx">${did_.map((x) => html`<li key=${`${x.kind} ${x.subject}`}>${x.subject}${x.parts ? html`<span class="sm"> with ${x.parts === 1 ? 'one thing' : `${x.parts} things`} it started or wrote</span>` : ''}</li>`)}${it.reason.acts > did_.length ? html`<li key="more">and ${it.reason.acts - did_.length} more</li>` : ''}</ul>` : ''}${it.seenAt ? html`<p class="sm">As it was at ${when(it.seenAt)}, its computer doesn’t answer now.</p>` : ''}
 ${more ? html`<div class="ncv">${whole?.wrong ? html`<p role="alert">${whole.wrong}</p><button type="button" class="tx" onclick=${() => { void fetchWhole(cx, it); cx.draw() }}>Try again</button>` : seen ? whole?.is ?? '' : html`<div class="sk" role="status" style="height:90px"><span class="vh">Loading</span></div>`}</div>` : ''}
-${body}<div class="tg ncb">${acts}</div>${busy ? html`<p class="sm" role="status">Working on it. It stays here until it is done.</p>` : ''}${w?.permit && !w.permit.trains && !busy ? html`<p class="sm">${[w.permit.once ? '“Allow” is for this one.' : '', w.permit.always ? '“Always allow” holds until you take it back.' : ''].filter(Boolean).join(' ')}</p>` : ''}${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
+${body}${acts ? html`<div class="tg ncb">${acts}</div>` : ''}${busy ? html`<p class="sm" role="status">Working on it. It stays here until it is done.</p>` : ''}${w?.permit && !w.permit.trains && !busy ? html`<p class="sm">${[w.permit.once ? '“Allow” is for this one.' : '', w.permit.always ? '“Always allow” holds until you take it back.' : ''].filter(Boolean).join(' ')}</p>` : ''}${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
 ${wide ? html`<form onsubmit=${(e) => { e.preventDefault(); field.send?.() }}><label class="vh" for=${own}>${field.label}</label><div class="ncf"><textarea id=${own} rows="1" maxlength="1000" placeholder=${field.label} aria-describedby=${`${own}-e`} value=${words} oninput=${(_e, t) => { s.words = t.value; if (s.bare && t.value.trim()) s.bare = false; cx.draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && field.send) { e.preventDefault(); if (!busy && !e.repeat) field.send() } }}></textarea>${field.send ? html`<button type="submit" class="btn pri" ?disabled=${busy}>Send</button>` : ''}</div><p id=${`${own}-e`} class="nwe" role="alert">${s.bare ? field.wrong : ''}</p></form>` : ''}
 ${foot.length ? html`<div class="ncm">${foot}</div>` : ''}</article>`
 }

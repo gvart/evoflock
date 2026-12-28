@@ -2,6 +2,7 @@
 // as a list, their days or their bodies (#/agents, /days, /bodies). Beside them stand the drafts that nobody woke yet (/drafts),
 // what is on evoflock.com (/published) and those whose life is over (/past, once /ended). A press opens a card.
 import { get, of, patch } from '../lib/api.js'
+import { askLine } from '../lib/caretaker.js'
 import { creature } from '../lib/creature.js'
 import { byId, takeDrafts, house, living, nameOf, stateOf } from '../lib/house.js'
 import { isTemp, rule } from '../lib/temporary.js'
@@ -159,7 +160,7 @@ export default {
     if (view === 'drafts' || view === 'published') return files(cx, view)
     if (!all().length && view !== 'past') return nobody(cx)
     const now = chosen(cx, needs), ready = cx.data?.view === view, body = !ready ? waiting() : view === 'list' ? list(cx, needs, now) : view === 'bodies' ? bodies(cx, now.list) : view === 'days' ? days(cx, now.list) : past(cx)
-    return html`<div class="ag">${top(cx, view, needs)}${s.card ? card(cx) : ''}<div class="agm">${utabs(tabs(cx, view), 'Agents')}${listHead(cx, view)}${body}</div></div>`
+    return html`<div class="ag">${top(cx, view, needs)}${s.card ? card(cx) : ''}<div class="agm">${utabs(tabs(cx, view), 'Agents')}${view === 'list' ? askLine(cx) : ''}${listHead(cx, view)}${body}</div></div>`
   },
   drawn(cx) {
     const s = cx.state

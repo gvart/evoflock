@@ -276,12 +276,12 @@ test('what one asks its person waits as a card with its choices, and the answer 
     assert.match((await pip.use('propose_team', { text: 'Shall I go on with them?', members: [{ name: 'Quill', does: 'Writes', from: 'draft', file: 'notes.txt' }] })).text, /the \.genome file/)
     const draft = 'drafts/Quill.genome'
     mkdirSync(join(pip.home, 'drafts'), { recursive: true }); writeFileSync(join(pip.home, draft), JSON.stringify({ format: 'evoflock-genome', v: 1, name: 'Quill', made: 1, day: null, generation: 1, genes: { self: 'You are Quill. You write scripts.' } }))
-    assert.match((await pip.use('propose_team', { text: 'For the video I would take these three. Shall I go on with them?', members: [{ name: 'Moss', does: 'Leads it', from: 'here' }, { name: 'Vesper', does: 'Reads it aloud', from: 'site', ref: '@ada/vesper' }, { name: 'Quill', does: 'Writes the script', from: 'draft', file: draft }] })).text, /2 of them are not here yet/)
+    assert.match((await pip.use('propose_team', { text: 'For the video I would take these three. Shall I go on with them?', members: [{ name: 'Moss', does: 'Leads it', from: 'here' }, { name: 'Vesper', does: 'Reads it aloud', from: 'site', ref: '@ada/vesper' }, { name: 'Tally', does: 'Counts the seconds', from: 'new' }, { name: 'Quill', does: 'Writes the script', from: 'draft', file: draft }] })).text, /2 of them are not here yet/)
   } }), /I can start the video[\s\S]*2\. How long\? 1 minute/)
   const team = (await w.call('GET', `/rooms/${one}/messages`)).messages.find((m: any) => m.text.startsWith('For the video'))
   assert.deepEqual([team.files.map((f: any) => f.name), team.ask.map((o: any) => o.text)], [['team.team', 'Quill.genome'], ['Go on with this team', 'Change something']])
   const file = await (await fetch(`${w.base}/api/chat/files/${team.files[0].id}`, { headers: { cookie: w.cookie } })).json() as any
-  assert.deepEqual([file.format, file.members], ['evoflock-team', [{ name: 'Moss', does: 'Leads it', from: 'here' }, { name: 'Vesper', does: 'Reads it aloud', from: 'site', ref: '@ada/vesper' }, { name: 'Quill', does: 'Writes the script', from: 'draft', file: 'Quill.genome' }]])
+  assert.deepEqual([file.format, file.members], ['evoflock-team', [{ name: 'Moss', does: 'Leads it', from: 'here' }, { name: 'Vesper', does: 'Reads it aloud', from: 'site', ref: '@ada/vesper' }, { name: 'Tally', does: 'Counts the seconds', from: 'new' }, { name: 'Quill', does: 'Writes the script', from: 'draft', file: 'Quill.genome' }]])
 })
 
 test('a question says what it is about and what stands still, brings the file it is about, and is taken back when it is settled', async () => {

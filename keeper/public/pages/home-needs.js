@@ -14,6 +14,7 @@ import { byId, clock, keyOfReason, keyOfWait, leave, nameOf, refresh, takeNeeds 
 import { chat, loadWords, roomWith } from '../lib/chat.js'
 import { usd } from '../lib/jar.js'
 import { fileLink } from '../lib/media.js'
+import { startNew } from '../lib/team-card.js'
 import { long } from '../lib/time.js'
 import { dialog, did, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -83,8 +84,10 @@ export async function settle(cx, it, run, o = {}) {
 export const answering = (it) => busy.has(it.key)
 /** Sends an answer. Resolves true when it was taken. */
 export async function answer(cx, it, body, words, o = {}) {
-  const r = await settle(cx, it, async () => { await o.first?.(); return post(`/needs/${it.wait?.id ?? it.reason.id}`, body) }, { ...o, stay: waitsForIt(it, body) })
-  if (r) { if (o.done) o.done(words, it); else say(words) }
+  const r = await settle(cx, it, async () => { await o.first?.(); await startNew(it.wait?.with, body.text); return post(`/needs/${it.wait?.id ?? it.reason.id}`, body) }, { ...o, stay: waitsForIt(it, body) })
+  if (r) { const told = r.draft === null ? `${it.wait.temp.name} stays, but no draft could be made of it yet. Try it again from its page.` : words; if (o.done) o.done(told, it); else say(told) }
+  // it is a draft now, and whoever looks after the home trains it: that begins on its page
+  if (r?.draft) location.hash = cx.href('draft', { sub: [r.draft, 'training'] })
   return !!r
 }
 /** Calls what looks odd fine, all of it that stood on the card, as on its page of what it did. */

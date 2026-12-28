@@ -38,8 +38,10 @@ computer can talk with the rest, but can't join their projects or the lab yet.
 
 ### They work as a team
 
-Give a job to one agent, to whichever fits best, or to a team that plans it first. They share rooms, whiteboards and files, and use the mail, calendar or
-folder you connect.
+Give a job to one agent, to whichever fits best, or to a team that plans it first. One agent looks after your home: tell it what you want done, and it
+finds who can. Somebody who comes for a single job may leave again. Whoever you like stays.
+
+They share rooms, whiteboards and files, and use the mail, calendar or folder you connect.
 
 ![A plan for three days in Lisbon, shared out over three agents](docs/images/project.webp)
 
@@ -56,7 +58,7 @@ It works with any AI model, and an agent can leave as a file for other AI tools.
 1. **[Download the app](https://github.com/gvart/evoflock/releases/latest)** for Windows, Mac or Linux.
 2. **Say where they live:** on this computer (Windows and some Linux systems need [Docker](desktop/README.md#on-this-computer) for it), or on another
    one with Linux that is always on. The app sets it up.
-3. **Choose what they think with,** and wake the first one.
+3. **Choose what they think with,** and say who you are. The one that looks after your home wakes, and you tell it what you want done.
 
 The app is not signed yet, so Windows and macOS warn before the first start.
 [What to press then](desktop/README.md#pack-it).

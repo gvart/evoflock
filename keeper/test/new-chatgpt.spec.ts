@@ -106,9 +106,11 @@ test('the welcome offers the plan, and the first one can think with it', async (
   const ai = await openAI(), house = await firstStart(ai)
   try {
     await yes(page, ai)
-    await enter(page, house.base, '#/start/4', DEMO_PASSWORD)
+    await enter(page, house.base, '#/start/1', DEMO_PASSWORD)
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/welcome.png` })
-    await press(page, /^ChatGPT/)
+    await press(page, 'Next')
+    await title(page, 'Which plan?')
+    await press(page, 'Next')
     await press(page, 'Continue with ChatGPT')
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/welcome-open.png` })
     await page.getByRole('link', { name: 'Open OpenAI’s page' }).click()
@@ -118,6 +120,7 @@ test('the welcome offers the plan, and the first one can think with it', async (
     await expect(page.getByText('It can use tools')).toBeVisible({ timeout: 20_000 })
     await press(page, 'Next')
     if (await page.getByLabel('What you call it').isVisible()) await page.locator('#page .btn.pri:visible').last().click()
-    await expect(page.getByText('Through your ChatGPT plan. When that is used up, it sleeps.')).toBeVisible()
+    await title(page, 'What should Evo think with?')
+    await expect(page.getByRole('radio', { name: /ChatGPT/ })).toBeChecked()
   } finally { await house.close(); await ai.close() }
 })

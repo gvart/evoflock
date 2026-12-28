@@ -7,6 +7,7 @@ import { clock, morning, when } from '../lib/time.js'
 import { ask, did, pick, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
+import { overBox } from './home-caretaker.js'
 import { kindOf, slotsOf } from './day-paint.js'
 import { letItCome, letItLive, mayCome } from './on-task.js'
 import { quiet } from './team-parts.js'
@@ -60,7 +61,7 @@ function room(cx, c) {
 }
 /** Whether it lives here all the time or comes for a task, and the way to the other one. */
 function living(cx, c) {
-  if (!c.onTask && !mayCome(c)) return ''
+  if (c.home || (!c.onTask && !mayCome(c))) return ''
   const turn = (fn) => async () => { cx.set({ busy: true }); if (await fn(c)) await cx.reload(); cx.set({ busy: false }) }
   return c.onTask ? html`<section class="bx ctp"><div><h2 class="h2">${nameOf(c)} comes for a task</h2><p>It starts when you give it a task, and is gone again when it is done. While it lives here it learns, and has days of its own.</p></div><button type="button" class="btn" ?disabled=${cx.state.busy || (c.onTask.ready && c.onTask.here)} onclick=${turn(letItLive)}>Let it live here</button></section>`
     : html`<section class="bx ctp"><div><h2 class="h2">Only when you need it</h2><p>It can come for a task and be gone again after. Between tasks it does nothing and costs nothing.</p></div><button type="button" class="btn" ?disabled=${cx.state.busy} onclick=${turn(letItCome)}>Let it come for a task</button></section>`
@@ -81,13 +82,13 @@ export default {
   view(cx) {
     const c = cx.creature
     if (!c) return ''
-    const top = { title: 'Pause, hand over or end', line: 'Pause it, choose your part in it, hand over to a new agent, or end its life.' }, st = cx.state
+    const top = c.home ? { title: 'Pause or start over', line: 'Pause it, or let it begin again from nothing.' } : { title: 'Pause, hand over or end', line: 'Pause it, choose your part in it, hand over to a new agent, or end its life.' }, st = cx.state
     if (!c.alive) return frame(cx, { ...top, body: empty('Its life is over', 'There is nothing left to pause or to change.', html`<a class="btn pri" href=${cx.href('home', { c: c.id })}>Look back at it</a>`) })
     const s = stateOf(c), me = house.now?.creature, left = me?.lifespanDays ? Math.max(0, me.lifespanDays - me.day) : null, word = c.name ?? `life ${c.lifeId}`, alone = c.mode === 'alone'
     const part = (v, label) => html`<button type="button" class="ch" role="radio" aria-checked=${String(alone === v)} aria-pressed=${String(alone === v)} ?disabled=${st.busy} onclick=${() => alone !== v && change(cx, () => of(cx.id).patch('/creature', { mode: v ? 'alone' : 'with' }), v ? 'You only watch now.' : 'You can talk to it now.')}>${label}</button>`
-    return frame(cx, { ...top, body: html`<div class="ctl"><div>${pause(cx, c, s)}${living(cx, c)}${room(cx, c)}${c.onTask ? '' : html`
+    return frame(cx, { ...top, body: html`<div class="ctl"><div>${pause(cx, c, s)}${living(cx, c)}${room(cx, c)}${c.onTask ? '' : c.home ? longSleep(cx) : html`
 <section><h2 class="h2" style="margin-bottom:10px">Your part in it</h2><div role="radiogroup" aria-label="Your part in it" class="sg">${part(false, 'You can talk to it')}${part(true, 'You only watch')}</div><p class="sm" style="margin-top:10px">${alone ? 'It lives on its own: it gets no messages and no jobs from you.' : 'Your messages wake it early, within its limits.'}</p></section>${longSleep(cx)}`}</div>
 <div><section class="bx ctp" data-z="23"><div><h2 class="h2">Versions</h2><p>Every night is kept. Go back, lock it, or grow someone new.</p></div><a class="btn" href=${cx.href('versions')}>Open</a></section>
-${heir(cx, c)}<section class="bx cte"><h2 class="h2">End this life</h2><p>It ends at once${left ? `, ${left === 1 ? 'a day' : `${left} days`} early` : ''}, without last words. ${KEPT(c)}</p><label for="end">Type ${word} to confirm</label><div class="tg"><input id="end" class="fd" autocomplete="off" spellcheck="false" value=${st.typed ?? ''} oninput=${(_e, f) => cx.set({ typed: f.value })}><button type="button" class="btn red" ?disabled=${(st.typed ?? '').trim() !== word || st.busy} onclick=${() => end(cx, c, word)}>End this life</button></div></section></div></div>` })
+${c.home ? overBox(cx, c) : html`${heir(cx, c)}<section class="bx cte"><h2 class="h2">End this life</h2><p>It ends at once${left ? `, ${left === 1 ? 'a day' : `${left} days`} early` : ''}, without last words. ${KEPT(c)}</p><label for="end">Type ${word} to confirm</label><div class="tg"><input id="end" class="fd" autocomplete="off" spellcheck="false" value=${st.typed ?? ''} oninput=${(_e, f) => cx.set({ typed: f.value })}><button type="button" class="btn red" ?disabled=${(st.typed ?? '').trim() !== word || st.busy} onclick=${() => end(cx, c, word)}>End this life</button></div></section>`}</div></div>` })
   },
 }

@@ -37,7 +37,8 @@ import { connectionSecrets, handleConnections, kindsHere, kindsOf, letAllIn, let
 import { NoAnswer, readAs, removeAs, resolveOwner, writeAs } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
 import { backAsKept, lockOf, mayChange, noMind } from './lock.ts'
-import { eraseLife, erasedAt, finishErasing, keepRule, readRule, RULE_DAYS, TOLD_MS, type TempAnswer } from './temporary.ts'
+import { eraseLife, erasedAt, finishErasing, keepRule, readRule, RULE_DAYS, SOON_MS, SUGGEST_MS, TOLD_MS, whyOf, type TempAnswer, type TempWait } from './temporary.ts'
+import { HOME_FIRST, HOME_LOOK, HOME_ROLE, HOME_WORDS, keepHome, readHome, type HomeAnswer } from './home.ts'
 import { forgetOnTask, keepOnTask, MINUTES, readOnTask, type OnTask } from './on-task.ts'
 import { mindDue } from './mind-keep.ts'
 import { bodyNow, grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
@@ -573,6 +574,7 @@ export function makeSteward(o: StewardOptions) {
   const roles = (): Roles => (kept ??= makeRoles(join(o.roots.keeperData, 'roles.db'), {
     now: o.clock, ids,
     life: lifeAt,
+    words: (by) => (homeNow()?.creature === by ? HOME_WORDS : null),
     policy: { holds: (by) => access().holds(by), tool: (by, tool, target) => access().tool(by, tool, target), reaches: (by, target) => access().reaches(by, target), madeBy: (by, target) => access().madeBy(by, target), own: (by, model) => access().own(by, model), granted: (by, tool, targets) => access().granted(by, tool, targets) },
     ended: (id, since) => endedSince(join(envFor(id)!.dataDir, 'brain.db'), since),
     coming: (id) => { const life = envFor(id)?.life, b = life ? readBirth(life.keeperData) : null; return b?.state === 'preparing' ? b.lifeId : null },
@@ -808,19 +810,31 @@ export function makeSteward(o: StewardOptions) {
   const putTemp = (k: string, lifeId: number, temp: LifeEntry['temp'] | null) => writeLives(k, readLives(k).map(({ temp: was, ...l }) => (l.lifeId === lifeId ? { ...l, ...(temp ? { temp } : {}) } : { ...l, ...(was ? { temp: was } : {}) })))
   const none = (c: Record<string, unknown>, keys: string[]) => { const extra = Object.keys(c).filter((k) => k !== 'do' && !keys.includes(k)); if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`) }
   async function tempOf(id: number, c: Record<string, unknown>): Promise<Result> {
-    none(c, c.do === 'temp-keep' ? ['life'] : c.do === 'temp-step' ? ['leaves'] : [])
+    none(c, c.do === 'temp-keep' ? ['life'] : c.do === 'temp-heard' ? ['life', 'what'] : c.do === 'temp-step' ? ['leaves'] : [])
     const env = envFor(id)!, k = env.life?.keeperData, lives = k === undefined ? [] : readLives(k)
     const l = c.life === undefined ? lives.find((x) => x.diedAt === null) : lives.find((x) => x.lifeId === c.life)
     if (k === undefined || !l) throw new Refused(404, 'nobody of this number is here')
     if (l.erased !== undefined) throw new Refused(409, 'it was erased')
     if (c.do === 'temp-keep') { if (l.temp) putTemp(k, l.lifeId, null); return { ok: true, lifeId: l.lifeId } }
     if (!l.temp) throw new Refused(409, 'it is not here only for some work')
+    if (c.do === 'temp-heard') {
+      if (c.what === 'erase') putTemp(k, l.lifeId, { ...l.temp, fine: true })
+      else if (c.what === 'keep' && l.temp.keep) putTemp(k, l.lifeId, { ...l.temp, keep: { ...l.temp.keep, over: true } })
+      else throw new Refused(400, 'what must be keep or erase')
+      return { ok: true }
+    }
     if (l.diedAt !== null) throw new Refused(409, 'it has left already')
     if (c.do === 'temp-step') {
       const { leaves: said } = c, leaves = readPause(k) && typeof said === 'number' ? null : said
       if (leaves !== null && (typeof leaves !== 'number' || !Number.isSafeInteger(leaves))) throw new Refused(400, 'leaves must be a time in ms, or null')
       const { leaves: was, ...temp } = l.temp
       if ((was ?? null) !== leaves) putTemp(k, l.lifeId, { ...temp, ...(leaves === null ? {} : { leaves }) })
+      // whoever looks after the home hears of it in time to say that it is worth keeping
+      const home = homeNow(), now = readLives(k).find((x) => x.lifeId === l.lifeId)
+      if (leaves !== null && leaves - o.clock() <= SOON_MS && now?.temp && !now.temp.noted && home) {
+        putTemp(k, l.lifeId, { ...now.temp, noted: true })
+        noteTo(home.creature, `${JSON.stringify(now.name ?? `number ${id}`)}, here only for some work, is done with it: ${JSON.stringify(now.temp.work)}. It leaves within a day or two. Is it worth keeping for your person? If you think so, say it with suggest_keep.`)
+      }
       // it finishes what it is at first; one on pause waits for its person
       if (leaves === null || leaves > o.clock() || (env.life!.ops.active() && !await asleep(id, env))) return { ok: true }
     }
@@ -850,8 +864,80 @@ export function makeSteward(o: StewardOptions) {
     }).catch((err) => console.error(`what was kept of creature ${p.id} could not be erased:`, (err as Error).message))
     const erased: TempAnswer['erased'] = {}
     for (const p of placesOf()) for (const l of p.lives) { const when = at(p, l); if (when !== null) erased[`${p.id}-${l.lifeId}`] = l.temp!.told === undefined ? Math.max(when, now + TOLD_MS) : when }
-    return { ok: true, temporary: { days, erased } }
+    const waits: TempWait[] = placesOf().flatMap((p) => p.lives.flatMap((l): TempWait[] => {
+      const t = l.temp, one = { creature: p.id, life: l.lifeId, name: l.name, work: t?.work ?? '' }
+      if (!t) return []
+      if (l.diedAt === null) return t.keep && !t.keep.over ? [{ ...one, what: 'keep', at: t.keep.at, why: t.keep.why, when: t.leaves ?? null }] : []
+      return t.told !== undefined && !t.fine && at(p, l) !== null && l.archivePath !== null ? [{ ...one, what: 'erase', at: t.told, when: at(p, l) }] : []
+    }))
+    return { ok: true, temporary: { days, erased, waits } }
   }
+  /** The one that looks after the home thinks that this one is worth keeping: its person is asked. */
+  function suggestKeep(c: Record<string, unknown>): Result {
+    none(c, ['by', 'of', 'why', 'asked'])
+    const home = homeNow(), why = whyOf(c.why), of = c.of as number, now = o.clock()
+    if (!home || home.creature !== c.by) throw new Refused(403, 'only the one that looks after the home suggests that')
+    if (!why) throw new Refused(400, 'say why in a sentence or two')
+    const k = ids().includes(of) ? envFor(of)?.life?.keeperData : undefined, l = k === undefined ? undefined : readLives(k).find((x) => x.diedAt === null)
+    if (k === undefined || !l) throw new Refused(404, 'nobody of this number is here')
+    if (!l.temp) throw new Refused(409, 'it is not here only for some work: it stays as it is')
+    if (l.temp.keep && !l.temp.keep.over) throw new Refused(409, 'your person was asked about it already')
+    if (c.asked !== true) {
+      if (l.temp.keep) throw new Refused(409, 'you suggested it once, and your person answered. Do not ask again unless they bring it up')
+      const last = Math.max(0, ...placesOf().flatMap((p) => p.lives.map((x) => x.temp?.keep?.at ?? 0)), readHome(o.roots.keeperData).suggested ?? 0)
+      if (now - last < SUGGEST_MS) throw new Refused(429, 'you suggest one at most once a week. Your person can keep it themselves on its page')
+    }
+    putTemp(k, l.lifeId, { ...l.temp, keep: { at: now, why } })
+    keepHome(o.roots.keeperData, { ...readHome(o.roots.keeperData), suggested: now })
+    return { ok: true }
+  }
+  // ---- the one that looks after the home (home.ts)
+  /** Who it is, while it lives or is being born. */
+  function homeNow(): { creature: number; life: number } | null {
+    const h = readHome(o.roots.keeperData)
+    if (h.creature === undefined || !ids().includes(h.creature)) return null
+    const k = envFor(h.creature)?.life?.keeperData, birth = k === undefined ? null : readBirth(k)
+    return k !== undefined && (readLives(k).some((l) => l.lifeId === h.life && l.diedAt === null) || (birth?.state === 'preparing' && birth.lifeId === h.life)) ? { creature: h.creature, life: h.life! } : null
+  }
+  const notHome = (id: number, what: string) => { if (homeNow()?.creature === id) throw new Refused(409, `it looks after this home, so ${what}. Start it over, or let somebody else look after the home first`) }
+  /** From now on this one does; whoever did before is one like the others again. */
+  async function makeHome(who: { creature: number; life: number }): Promise<void> {
+    const h = readHome(o.roots.keeperData), { role: _, creature: _c, life: _l, ...rest } = h
+    if (h.role !== undefined) try { await roles().handle({ do: 'role-remove', id: h.role }) } catch (err) { console.error('the role of the one before:', (err as Error).message) }
+    let role: string | undefined
+    // one that has a role from its person already keeps that one
+    try { role = roles().add(HOME_ROLE, who).id } catch (err) { if (!(err instanceof Refused)) throw err }
+    keepHome(o.roots.keeperData, { ...rest, ...who, ...(role === undefined ? {} : { role }) })
+  }
+  async function handleHome(c: Record<string, unknown>, id: number): Promise<Result> {
+    none(c, [])
+    const house = o.roots.keeperData
+    if (c.do === 'caretaker-later') keepHome(house, { ...readHome(house), later: true })
+    if (c.do === 'caretaker-set') {
+      const env = ids().includes(id) ? envFor(id) : null, l = env ? nowLiving(env) : null
+      if (!env || !l) throw new Refused(404, 'nobody of this number is here')
+      if (homeNow()?.creature !== id) {
+        if (l.copyOf || l.temp || l.mode === 'alone' || readOnTask(env.life!.keeperData, l.lifeId)) throw new Refused(409, l.temp ? 'it is here only for some work; keep it first' : l.copyOf ? 'a copy cannot look after the home' : l.mode === 'alone' ? 'it lives on its own' : 'it comes only for a task; let it live here first')
+        // its person can go back to how it was
+        const saved = await handleOne({ do: 'version-save', name: 'Before it looked after the home', creature: id })
+        if (!saved.ok) throw new Refused(saved.status ?? 409, `no version of it could be saved first: ${saved.error}`)
+        await makeHome({ creature: id, life: l.lifeId })
+      }
+    }
+    if (c.do === 'caretaker-over') {
+      const was = homeNow(), env = was ? envFor(was.creature) : null, l = env ? nowLiving(env) : null
+      if (!was || !l) throw new Refused(409, 'nobody looks after the home yet')
+      const g = o.models ? givenTo(o.models.dir, was.creature) : null, m = g && o.models ? readModels(o.models.dir).find((x) => x.id === g.model) : null
+      // the new one first: when that does not work, nothing was lost
+      const name = l.name ?? undefined
+      const r = await handleOne({ do: 'creature-new', runtime: 'container', mode: 'with', lifespanDays: null, home: true, ...(name ? { name } : {}), ...(m ? { model: m.id, ...(limitOf(m, g!) ? { limit: limitOf(m, g!) } : {}) } : {}) })
+      if (!r.ok) return r
+      const e = await handleOne({ do: 'creature-end', confirmName: '', sure: true, creature: was.creature })
+      return e.ok ? { ok: true, creatureId: r.creatureId, home: homeAnswer() } : { ok: true, creatureId: r.creatureId, home: homeAnswer(), note: `it was started over, but the one before still lives here: ${e.error}` }
+    }
+    return { ok: true, home: homeAnswer() }
+  }
+  const homeAnswer = (): HomeAnswer => { const h = homeNow(); return { creature: h?.creature ?? null, life: h?.life ?? null, later: readHome(o.roots.keeperData).later === true } }
   /** From now on it comes for tasks, with this many minutes for each, or lives here again: null. */
   async function taskSet(id: number, c: Record<string, unknown>): Promise<Result> {
     const extra = Object.keys(c).filter((k) => !['do', 'minutes', 'agents'].includes(k)), { minutes, agents } = c
@@ -863,6 +949,7 @@ export function makeSteward(o: StewardOptions) {
     if (k === undefined || lifeId === undefined || (life && isOver({ ...env, ...env.life! }))) throw new Refused(409, 'nobody lives there')
     const t = readOnTask(k, lifeId)
     if (minutes !== null) {
+      notHome(id, 'it cannot come only for a task')
       if (id === 1) throw new Refused(409, 'it lives directly on this computer, so it cannot come and go')
       if (life?.copyOf) throw new Refused(409, 'a copy cannot come for tasks; keep it first')
       if (life?.mode === 'alone') throw new Refused(409, 'it lives on its own, so it takes no jobs')
@@ -1334,7 +1421,8 @@ export function makeSteward(o: StewardOptions) {
     if (!mind || !life || inhabited(o.one) !== false || readBirth(life.keeperData)?.state === 'preparing') return null
     try { return envSecret(mind.readEnv()) } catch (err) { console.error('the login that waits for somebody:', (err as Error).message); return null }
   }
-  async function handleOne(cmd: unknown): Promise<Result> {
+  /** `look`: how somebody new looks who has no parents to take after. */
+  async function handleOne(cmd: unknown, look?: typeof HOME_LOOK): Promise<Result> {
     const s = split(cmd)
     if ('error' in s) return { ok: false, error: s.error }
     const { id, rest } = s
@@ -1349,6 +1437,8 @@ export function makeSteward(o: StewardOptions) {
     if (typeof rest?.do === 'string' && rest.do.startsWith('mix-')) return mixing.handle(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('catch-')) return catchUp(rest).catch((err) => refused(String(rest.do), err))
     if (typeof rest?.do === 'string' && rest.do.startsWith('trial-')) { const r = await trials().handle(rest); return rest.do === 'trial-file' ? signed(r) : r }
+    if (rest?.do === 'temp-suggest') try { return suggestKeep(rest) } catch (err) { return refused(String(rest.do), err) }
+    if (typeof rest?.do === 'string' && rest.do.startsWith('caretaker-')) try { return await handleHome(rest, id) } catch (err) { return refused(String(rest.do), err) }
     if (rest?.do === 'temp-get' || rest?.do === 'temp-rule' || rest?.do === 'temp-sweep') try { return await tempHouse(rest) } catch (err) { return refused(String(rest.do), err) }
     if (typeof rest?.do === 'string' && rest.do.startsWith('training-')) try { return { ok: true, training: await trainings().handle(rest as unknown as Parameters<Trainings['handle']>[0]) } } catch (err) { return refused(String(rest.do), err) }
     if (rest?.do === 'family-get' || rest?.do === 'costs-get' || rest?.do === 'costs-days' || rest?.do === 'lab-set') return handleHouse(rest)
@@ -1369,7 +1459,14 @@ export function makeSteward(o: StewardOptions) {
     }
     if (rest?.do === 'creature-new') {
       if (o.accounts) sweep(o.accounts)
-      const { runtime, from, may, heir, ...n } = rest
+      const { home, ...said } = rest
+      if (home !== undefined) try {
+        if (home !== true || 'from' in said || said.runtime !== 'container' || said.temp !== undefined || said.mode !== 'with' || said.lifespanDays !== null || (cmd as Record<string, unknown>).creature !== undefined) throw new Refused(400, 'the one that looks after the home is somebody new with no set end, in a container of its own')
+        const first = await handleOne({ firstMessage: HOME_FIRST, ...said, do: 'creature-new' }, HOME_LOOK)
+        if (first.ok) await makeHome({ creature: first.creatureId!, life: first.lifeId! })
+        return first
+      } catch (err) { return failed('a birth', err) }
+      const { runtime, from, may, heir, ...n } = said
       try {
         const of = parseCopy(from)
         if (n.temp !== undefined && (of || (id === 1 && runtime !== 'container'))) throw new Refused(400, of ? 'a copy is not here for some work' : 'one that is here for some work gets a place of its own')
@@ -1383,6 +1480,7 @@ export function makeSteward(o: StewardOptions) {
         if (back) return (cmd as Record<string, unknown>).creature === undefined && runtime === undefined && may === undefined ? await bringBack(back, n) : { ok: false, status: 400, error: 'who is brought back has a place already: leave out creature, runtime and may' }
       } catch (err) { return failed('a birth', err) }
       if (from !== undefined) try { seed = inColour(await seedFrom(from)) } catch (err) { return failed('a birth', err) }
+      else if (look) seed = { genes: { look: look.body }, parents: [], generation: 1, colours: look.colours }
       // a parent without a number is from a file, also as one side of a mix
       const brought = seed?.parents.some((p) => p.creature === null) ?? false
       // what the person who wakes it lets it do from the start, though it is from a file
@@ -1426,9 +1524,10 @@ export function makeSteward(o: StewardOptions) {
       if (why) throw new Refused(409, why)
     } catch (err) { return failed('wake-now', err) }
     const what = typeof rest?.do === 'string' ? rest.do : ''
+    if (what === 'creature-end') try { notHome(id, 'its life cannot be ended') } catch (err) { return refused(what, err) }
     if (what.startsWith('bounds-')) return handleBounds(rest, id, env)
     if (what === 'room-set') try { return roomSet(id, rest) } catch (err) { return refused(what, err) }
-    if (what === 'temp-keep' || what === 'temp-step' || what === 'temp-end') try { return what === 'temp-keep' ? await inTurn(id, () => tempOf(id, rest)) : await tempOf(id, rest) } catch (err) { return refused(what, err) }
+    if (what === 'temp-keep' || what === 'temp-heard' || what === 'temp-step' || what === 'temp-end') try { return what === 'temp-keep' || what === 'temp-heard' ? await inTurn(id, () => tempOf(id, rest)) : await tempOf(id, rest) } catch (err) { return refused(what, err) }
     if (what === 'task-set' || what === 'task-step') try { return await inTurn(id, () => (what === 'task-set' ? taskSet(id, rest) : taskStep(id, rest))) } catch (err) { return refused(what, err) }
     if (['pause', 'resume', 'wake-now', 'lock-set', 'mode'].includes(what) || (what === 'settings' && isObj(rest.set) && 'onCall' in rest.set)) {
       const k = env.life?.keeperData, t = k === undefined ? null : readOnTask(k, readLives(k).find((l) => l.diedAt === null)?.lifeId)
