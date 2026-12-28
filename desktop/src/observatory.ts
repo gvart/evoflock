@@ -61,7 +61,7 @@ export function creatureFrom(row: Row, now: Row | null, unread: number): Creatur
   const message = obj(now?.message)
   const wroteAt = num(message.at), wroteText = str(message.text)
   return {
-    id, name: str(row.name) ?? `Creature ${id}`, awake: awake && !paused, paused,
+    id, name: str(row.name) ?? `Agent ${id}`, awake: awake && !paused, paused,
     tint: now ? tintOf(obj(now.mood)) : 'unknown',
     line: !now ? 'Can’t be reached' : paused ? 'Paused' : awake ? goal ?? 'Awake' : next !== null && next > at ? `Sleeps until ${clock(next, zone)}` : 'Asleep',
     unread, talks: row.mode !== 'alone', reachable: now !== null,
@@ -83,7 +83,7 @@ export function asksFrom(needs: Row): Asked[] {
 export function doneFrom(jobs: Row): Done[] {
   return list(jobs.jobs).flatMap((j) => {
     const run = obj(j.run), who = obj(run.who), job = num(j.id), n = num(run.id)
-    return run.state !== 'ready' || run.fresh !== true || job === null || n === null ? [] : [{ job, run: n, creature: String(who.id), name: str(who.name) ?? `Creature ${String(who.id)}`, text: str(obj(run.result).title) ?? str(j.text) ?? '' }]
+    return run.state !== 'ready' || run.fresh !== true || job === null || n === null ? [] : [{ job, run: n, creature: String(who.id), name: str(who.name) ?? `Agent ${String(who.id)}`, text: str(obj(run.result).title) ?? str(j.text) ?? '' }]
   })
 }
 
