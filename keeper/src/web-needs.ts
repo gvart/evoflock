@@ -7,6 +7,7 @@ import type { JobWaiting } from './jobs.ts'
 import type { Needs, Wait } from './needs.ts'
 import { permitOf } from './permits.ts'
 import type { Waiting } from './projects.ts'
+import type { TempCommand, TempWait } from './temporary.ts'
 import type { TrialAnswer } from './trials.ts'
 import type { JobRoutes } from './web-jobs.ts'
 import type { TeamProjects } from './web-projects.ts'
@@ -40,6 +41,15 @@ export function ofTrial(r: Row): Wait {
   const counts = of === undefined ? '' : right === undefined ? '. Nobody has tried it with only these habits' : `: ${right} of ${of} small tasks right${before === undefined ? '' : `, ${before} before`}`
   return { id: `t${r.id}`, from: 'training', what: 'result', creature: r.creature!, at: r.at, text: `Its copy practised “${test ?? r.title}”${counts}. Should it keep what was learned?`, answer: 'yes', options: [],
     see: `/api/trials/${r.id}`, training: { id: r.id, ...(right === undefined ? {} : { right }), ...(before === undefined ? {} : { before }), ...(of === undefined ? {} : { of }), ...(goal === undefined ? {} : { goal }) } }
+}
+
+/** One that is here only for some work, or was: said by the one that looks after the home, `home`. */
+export const KEEP = 'Keep it', TRAIN = 'Train it', LET_GO = 'Let it go', ERASE = 'Let it be erased'
+const tempId = (w: TempWait) => `${w.what === 'keep' ? 'n' : 'e'}${w.creature}-${w.life}-${w.at}`
+export function ofTemp(w: TempWait, home: number): Wait {
+  const name = w.name ?? `Agent ${w.creature}`
+  return { id: tempId(w), from: 'temp', what: w.what, creature: home, at: w.at, answer: 'words', see: '/api/temporary', temp: { creature: w.creature, life: w.life, name, work: w.work, when: w.when },
+    ...(w.what === 'keep' ? { text: `${name} is worth keeping. Shall it stay?`, why: w.why ?? null, options: [KEEP, TRAIN, LET_GO] } : { text: `${name} is erased within a week. Do you still need it?`, options: [KEEP, ERASE] }) }
 }
 
 const boardId = (w: Waits) => `${w.thread === null ? 's' : 'v'}${w.board}-${w.thread ?? w.item}-${w.at}`
@@ -80,7 +90,7 @@ export const gaveBy = (w: Pick<Wait, 'id' | 'permit'>, b: Record<string, unknown
   (b.yes === true && w.permit && /^g[0-9a-f]{12}$/.test(w.id) && (b.for === 'always' || !w.permit.once) ? { grant: `a${w.id}`, until: b.for === 'always' ? null : now + 86_400_000 } : null)
 
 // ---- answering
-const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|[cg][0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|k(\d{1,12})|(u\d{1,4}-[a-z-]{1,12}-\d{1,16})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/
+const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|[cg][0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|k(\d{1,12})|([ne]\d{1,4}-\d{1,9}-\d{1,16})|(u\d{1,4}-[a-z-]{1,12}-\d{1,16})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/
 export type Answering = {
   /** the whole list as it is now */ list(): Promise<Needs>
   asks: ((id: string, b: Record<string, unknown>) => Promise<Said>) | undefined
@@ -88,6 +98,7 @@ export type Answering = {
   /** null: nobody of this number is here */ body(creature: number, at: number, yes: boolean): Promise<Result> | null
   /** puts aside what one wrote, up to a message. False: nobody of this id is here */ aside(creature: string, message: number): boolean
   /** the answer to what one asked in Talk; null puts it aside. False: it waits no more */ talk(word: number, text: unknown): Promise<boolean>
+  /** one that is here for some work, or was; missing where nobody looks after a home */ temp?: { list(): Promise<TempWait[]>; send(c: TempCommand, creature: number): Promise<Result> }
   jobs?: JobRoutes; work?: TeamProjects; whiteboards?: WhiteboardRoutes
   /** puts off until then, or takes that back */ later(need: string, until: number | null): void; /** for the moment an answer to it was taken: keeps what was said, `b` as it was sent. Asked before, as the question is gone then */ keeps(need: string): (b: Record<string, unknown>) => void; /** now, in ms */ now(): number
   /** what the host of one answers; null where no such host is paired */ host(id: string, need: string, b: Record<string, unknown>): Promise<Said> | null
@@ -102,7 +113,7 @@ function yesOf(b: Record<string, unknown>, more: string[] = []): boolean {
 }
 
 async function answer(a: Answering, need: string, b: Record<string, unknown>): Promise<Said> {
-  const [, host, ask, trial, job, work, creature, at, writer, message, question, spent, onBoard] = ID.exec(need) ?? []
+  const [, host, ask, trial, job, work, creature, at, writer, message, question, temp, spent, onBoard] = ID.exec(need) ?? []
   const said = (r: Record<string, unknown>): Said => ({ status: 200, body: { ok: true, ...r } })
   const none = () => new No('no such question', 404)
   if ('later' in b) {
@@ -132,6 +143,18 @@ async function answer(a: Answering, need: string, b: Record<string, unknown>): P
     only(b, ['text', 'aside'])
     if (b.aside !== true && (typeof b.text !== 'string' || !b.text.trim())) throw new No('say your answer in text, or aside: true to put it aside')
     if (!await a.talk(Number(question), b.aside === true ? null : b.text)) throw over()
+    return said({})
+  }
+  if (temp && !host) {
+    only(b, ['text', 'aside'])
+    const w = (await a.temp?.list() ?? []).find((x) => tempId(x) === temp)
+    if (!w) throw over()
+    const heard = { do: 'temp-heard' as const, life: w.life, what: w.what }
+    // other words than those to choose from are for whoever asked: they are written to it in Talk
+    const c: TempCommand | null = b.aside === true || b.text === ERASE ? heard : b.text === KEEP || b.text === TRAIN ? { do: 'temp-keep', life: w.life } : b.text === LET_GO && w.what === 'keep' ? { do: 'temp-end' } : null
+    if (!c) throw new No('choose one of its options, or say aside: true')
+    const r = await a.temp!.send(c, w.creature)
+    if (!r.ok) throw new No(r.error ?? 'the helper failed', r.status ?? 502)
     return said({})
   }
   if (host) { const r = a.host(host, need.slice(host.length + 1), b); if (!r) throw none(); return r }

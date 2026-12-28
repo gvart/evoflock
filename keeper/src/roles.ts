@@ -91,6 +91,8 @@ export type RoleHost = {
   /** every password and key that this one has, or that a connection has */
   secrets(id: number): string[]
   note(id: number, text: string): void
+  /** what this one is told of its role besides what its person wrote */
+  words?(by: number): string | null
   /** What the policies say (access.ts). One whom they let do something for others has a role by that alone, without one that
    *  was made for it; a never of theirs counts over what a role says, and so does an ask first. */
   policy?: {
@@ -830,7 +832,7 @@ export function makeRoles(file: string, h: RoleHost) {
           sweep()
           const gs = groups(), over = h.ids().filter((id) => covers(r, id, gs))
           const own = ownMode(r.who.creature)
-          return { mine: { name: r.name, job: r.job, tools: { ...Object.fromEntries(TOOLS.map((t) => [t, bestOf(r, t, over)] as const).filter(([, m]) => m !== 'no')), ...(own === 'no' ? {} : { own }) }, most: r.most, over, stopped: stopped(), ...(has ? {} : { just: true as const }),
+          return { mine: { name: r.name, job: [r.job, has ? h.words?.(r.who.creature) : null].filter(Boolean).join(' '), tools: { ...Object.fromEntries(TOOLS.map((t) => [t, bestOf(r, t, over)] as const).filter(([, m]) => m !== 'no')), ...(own === 'no' ? {} : { own }) }, most: r.most, over, stopped: stopped(), ...(has ? {} : { just: true as const }),
             answers: all<Row>("SELECT * FROM acts WHERE role = ? AND by_creature = ? AND by_life = ? AND (asked = 1 OR (tool = 'own' AND state = 'undone')) ORDER BY id DESC LIMIT 30", r.id, r.who.creature, r.who.life).map(viewOf) } }
         }
         case 'role-models': return { choices: { own: await ownModels(living(c.by).creature) } }

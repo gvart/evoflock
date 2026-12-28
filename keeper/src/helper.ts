@@ -15,6 +15,7 @@ import { CLAUDE, givenTo, isZone, setLab, type Limit, type ModelEntry } from './
 import type { FarEntry } from './far.ts'
 import type { Listed } from './prices.ts'
 import { readLives, someoneLives } from './lives.ts'
+import type { HomeAnswer } from './home.ts'
 import type { TempAnswer } from './temporary.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 import type { CentralFor } from './central-accounts.ts'
@@ -115,6 +116,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** a messa
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
   projects?: ProjectInfo[]; folders?: string[]; drafts?: HomeDraft[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
   /** about the connections */ connect?: ConnectionAnswer
+  /** who looks after the home */ home?: HomeAnswer;
   /** about those that are here only for some work */ temporary?: TempAnswer
   /** about a creature on a paired computer and its model in the house */ far?: { entry?: FarEntry; limit?: Limit; token?: string; mind?: ThinksWith | null; /** of the token a creature here uses the connections of the house with */ mark?: string }
   /** what a creature may use */ bounds?: BoundsView
@@ -555,7 +557,7 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
         if (opts.dispatch) {
           // stopping a container, or calling Claude, takes longer than a command usually may; the test of a model has 3 minutes;
           // a backup ends by itself, after a time that fits the size of the brain
-          socket.setTimeout(TAKES_LONG.has(what) ? 0 : what === 'model-test' || what === 'bounds-set' || what === 'task-step' || what === 'task-set' || what === 'temp-end' || what === 'temp-step' || what === 'temp-sweep' || (what === 'creature-new' && 'heir' in (cmd as object)) ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
+          socket.setTimeout(TAKES_LONG.has(what) ? 0 : what === 'model-test' || what === 'bounds-set' || what === 'task-step' || what === 'task-set' || what === 'temp-end' || what === 'caretaker-set' || what === 'caretaker-over' || what === 'temp-step' || what === 'temp-sweep' || (what === 'creature-new' && 'heir' in (cmd as object)) ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
           return void opts.dispatch(cmd).then(reply, (err) => reply(failed('a command', err)))
         }
         if (typeof what === 'string' && what.startsWith('claude-')) {

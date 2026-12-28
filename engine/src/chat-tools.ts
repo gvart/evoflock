@@ -106,19 +106,19 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
       return text(`said in ${JSON.stringify(to.name)}${only ? `, ${ONLY_PERSON}` : ""}${left}`);
     });
 
-  tool("propose_team", "Before a piece of work that takes several agents: show your person the team you would do it with, as one card, and ask whether to go on with it. Look first who is there with find_agents. Take those who live here or come for a task first, then one from evoflock.com, and write a draft of a new one only when nobody fits. On the card your person brings in one from evoflock.com or wakes a draft with one press; until then it is nobody, and can be in no project. After their yes, propose the project with those who are here.",
+  tool("propose_team", "Before a piece of work that takes several agents: show your person the team you would do it with, as one card, and ask whether to go on with it. Look first who is there with find_agents. Take those who live here or come for a task first, then one from evoflock.com. For work that comes only once take somebody new who is here for it alone (from: new), and write a draft only of one that is needed again and again. Somebody new is started with your person's yes; one from evoflock.com or a draft they bring in or wake on the card. Until then it is nobody, and can be in no project. After their yes, propose the project with those who are here.",
     {
       text: z.string().min(1).max(1000).describe("what the team is for and what you ask, in a sentence or two"),
       members: z.array(z.object({
         name: z.string().min(1).max(60),
         does: z.string().min(1).max(200).describe("what it does in this work, and why this one"),
-        from: z.enum(["here", "site", "draft"]).describe("here: lives here or comes for a task. site: on evoflock.com, not brought in yet. draft: a file you wrote with draft_agent"),
+        from: z.enum(["here", "new", "site", "draft"]).describe("here: lives here or comes for a task. new: somebody empty who is started for this work alone and leaves when it is done, best for work that comes once. site: on evoflock.com, not brought in yet. draft: a file you wrote with draft_agent"),
         ref: z.string().regex(/^@[a-z0-9][a-z0-9-]{0,59}\/[a-z0-9][a-z0-9-]{0,79}$/i).optional().describe("for site: as find_agents names it, @maker/agent"),
         file: z.string().optional().describe("for draft: the path of its .genome file in your home"),
       })).min(1).max(12),
     },
     async (a) => {
-      const members = a.members as { name: string; does: string; from: "here" | "site" | "draft"; ref?: string; file?: string }[];
+      const members = a.members as { name: string; does: string; from: "here" | "new" | "site" | "draft"; ref?: string; file?: string }[];
       for (const m of members) {
         if (m.from === "site" && !m.ref) throw new Error(`say for ${m.name} which one on evoflock.com it is, in ref`);
         if (m.from === "draft" && !/\.genome$/i.test(m.file ?? "")) throw new Error(`give for ${m.name} the .genome file that draft_agent wrote, in file`);
@@ -128,8 +128,8 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
       fs.writeFileSync(at, `${JSON.stringify({ format: "evoflock-team", v: 1, members: members.map((m) => ({ name: m.name.trim(), does: m.does.trim(), from: m.from, ...(m.from === "site" ? { ref: m.ref } : {}), ...(m.from === "draft" ? { file: path.basename(m.file!) } : {}) })) }, null, 1)}\n`);
       const files = await sendFiles(chat, config, [at, ...members.flatMap((m) => (m.from === "draft" ? [m.file!] : []))]);
       brain.say(a.text, wakeId, { files, ask: [{ text: "Go on with this team", file: null }, { text: "Change something", file: null }], brief: { about: "The team", stops: "The work begins when you have said yes to the team." } });
-      const later = members.filter((m) => m.from !== "here").length;
-      return text(`asked; it waits for your person.${later ? ` ${later === 1 ? "One of them is" : `${later} of them are`} not here yet: your person brings or wakes them on the card, and only then can they be in a project.` : ""} Rest until they answer.`);
+      const later = members.filter((m) => m.from === "site" || m.from === "draft").length, fresh = members.filter((m) => m.from === "new").length;
+      return text(`asked; it waits for your person.${later ? ` ${later === 1 ? "One of them is" : `${later} of them are`} not here yet: your person brings or wakes them on the card, and only then can they be in a project.` : ""}${fresh ? ` ${fresh === 1 ? "One is" : `${fresh} are`} started for this work with their yes; look with find_agents who is there before you propose the project.` : ""} Rest until they answer.`);
     });
 
   tool("ask_person", "Ask your person something you need an answer to. It stands in your conversation as a card of its own and waits until they answer, so ask one thing per call; for several things that you need before a piece of work, use ask_all. choices are answers they can press, where it is a choice; each may have a file of yours, such as two sounds or pictures to pick between. They can always answer in their own words. Their answer comes as a message that says what it answers; go on with other things meanwhile. When they answer You decide, take what you would pick yourself and tell them what it was. When they settle it in other words of the conversation, take the question back with take_back_question.",

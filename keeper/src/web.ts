@@ -52,6 +52,7 @@ import { checkPatch, effective } from './settings.ts'
 import { checkName } from './accounts.ts'
 import { finePayload, finesIn, forgetPayload, sameAct } from './fine.ts'
 import { moneySpent, paysNow, paysOf, planSpent, type Pays } from './plan-use.ts'
+import { isHome, readHome } from './home.ts'
 import { addHosts, Gathering, machineOf, ofBody, reasonsOf, wroteId, type Needs, type One, type Wait } from './needs.ts'
 import { doMany, readSteps, type Doer, type Outcome } from './many.ts'
 import { versionHere } from './house-parts.ts'
@@ -80,7 +81,7 @@ import { factsOf, steady } from './steady.ts'
 import { readOnTask } from './on-task.ts'
 import { startRoutes, type StartRoutes } from './web-starts.ts'
 import { calm } from './calm.ts'
-import { answerNeed, gaveBy, saidTo, ofAsk, ofJob, ofQuestion, ofTrial, ofWhiteboard, ofWork, type Answering } from './web-needs.ts'
+import { answerNeed, gaveBy, saidTo, ofAsk, ofJob, ofTemp, ofQuestion, ofTrial, ofWhiteboard, ofWork, type Answering } from './web-needs.ts'
 import { howIs } from './role-serve.ts'
 import type { Day } from './project-hours.ts'
 import { addReads, cameIn, type Came, type Reads as BoardReads } from './came.ts'
@@ -197,7 +198,7 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   /** the benchmarks that the site where agents are shared signed */
   official?: { list(): Promise<object[]>; text(id: string): Promise<string> }
   /** what needs the person, over every creature, and doing something with many of them at once */
-  house?: { needs(q?: URLSearchParams): Promise<Needs>; /** where an answer goes that is not for this page's own machine or helper */ answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'keeps' | 'talk' | 'now'>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
+  house?: { needs(q?: URLSearchParams): Promise<Needs>; /** where an answer goes that is not for this page's own machine or helper */ answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'keeps' | 'talk' | 'now' | 'temp'>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
   /** which creature this site is, when it is one of many */
   siteId?: number
 }
@@ -1196,11 +1197,19 @@ function makeSite(o: SiteOptions) {
   /** Whether it was one of these addresses. */
   async function houseRoute(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
     const method = req.method ?? 'GET', at = /^\/api\/mix(?:\/([a-f0-9]{16})(\/help|\/into)?)?$/.exec(path)
-    const known = at ? (at[1] === undefined ? ['POST'] : at[2] === '/help' ? ['POST', 'DELETE'] : at[2] ? ['POST'] : ['GET', 'PUT', 'DELETE']) : path === '/api/family' || path === '/api/costs' || path === '/api/costs/days' ? ['GET'] : path === '/api/lab' ? ['PUT'] : path === '/api/temporary' ? ['GET', 'PUT'] : []
+    const known = at ? (at[1] === undefined ? ['POST'] : at[2] === '/help' ? ['POST', 'DELETE'] : at[2] ? ['POST'] : ['GET', 'PUT', 'DELETE']) : path === '/api/family' || path === '/api/costs' || path === '/api/costs/days' ? ['GET'] : path === '/api/lab' ? ['PUT'] : path === '/api/temporary' ? ['GET', 'PUT'] : path === '/api/home' ? ['GET', 'PUT'] : path === '/api/home/over' ? ['POST'] : []
     if (!known.includes(method)) return false
     let b: Record<string, unknown> = {}
     if (method === 'POST' || method === 'PUT') try { b = obj(await readBody(req, MAX_MIX)) } catch (err) { json(res, 400, { ok: false, error: (err as Error).message }); return true }
     // `do` is first in the line: by it the helper takes a longer one
+    // who looks after the home: one that lives here, or later; or it begins anew
+    if (path === '/api/home' || path === '/api/home/over') {
+      const c: AnyCommand = method === 'GET' ? { do: 'caretaker-get' } : path === '/api/home/over' ? { do: 'caretaker-over' } : b.later === true ? { do: 'caretaker-later' } : { do: 'caretaker-set', creature: typeof b.creature === 'number' ? b.creature : 0 }
+      const r = await ask(c)
+      if (method !== 'GET') try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(typeof b.creature === 'number' ? { creature: b.creature } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+      if (r.ok && r.home) json(res, 200, { ...r.home, ...(r.creatureId === undefined ? {} : { creatureId: r.creatureId }), ...(r.note ? { note: r.note } : {}) }); else refusal(res, r)
+      return true
+    }
     if (path === '/api/temporary') {
       const r = await ask(method === 'GET' ? { do: 'temp-get' } : { do: 'temp-rule', days: b.days })
       if (method === 'PUT') try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: 'temp-rule', ok: r.ok, days: typeof b.days === 'number' ? b.days : null, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
@@ -1887,6 +1896,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('project-')) return json(res, 400, { ok: false, error: 'projects of a team have routes of their own' })
     if (/^(role|group|ask)-/.test(c.do)) return json(res, 400, { ok: false, error: 'roles and what waits for a yes have routes of their own' })
     if (/^(experiment|village)-/.test(c.do)) return json(res, 400, { ok: false, error: 'experiments have routes of their own' })
+    if (c.do.startsWith('caretaker-')) return json(res, 400, { ok: false, error: 'who looks after the home is set at /api/home' })
     if (c.do.startsWith('temp-')) return json(res, 400, { ok: false, error: 'those that are here for some work have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     // what changes the whole computer is asked for on its own routes, which check more: never by a bare command
@@ -2307,6 +2317,7 @@ function makeSite(o: SiteOptions) {
         // only its house gives a model here, and only one of its own
         if (body.model !== undefined && body.model !== CLAUDE && !isFarModel(body.model)) return json(res, 409, { ok: false, error: ELSEWHERE })
       }
+      if (body.home !== undefined && (typeof body.host === 'string' || o.trusted)) return json(res, 400, { ok: false, error: 'the one that looks after the home lives in this house' })
       if (typeof body.host === 'string' || (o.trusted && body.model === CLAUDE)) {
         if (!o.trusted && body.model !== undefined && body.model !== CLAUDE) far = { model: body.model, limit: body.limit }
         // Claude is what it gets there anyway, and that host may not know the word
@@ -2501,6 +2512,7 @@ function makeSite(o: SiteOptions) {
       /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}),
       state: c?.state ?? 'empty', day: c?.day ?? null, ...(c?.colours ? { colours: c.colours } : {}), ...(c?.pattern ? { pattern: c.pattern } : {}),
       /** in a container: how much memory it may use, in GB, and whether this computer has enough for more */ ...(o.keeperData ? { room: { memoryGb: readRoom(o.keeperData), larger: totalmem() / 1024 / 1024 >= LARGE_FROM_MB } } : {}),
+      /** it looks after the home (home.ts) */ ...(setupData && c && c.state !== 'dead' && isHome(readHome(setupData), o.siteId ?? 1, c.lifeId) ? { home: true as const } : {}),
       /** it is here only for some work: which, and when it leaves as things are now */ ...(c?.temp ? { temp: { work: c.temp.work, since: c.temp.since, leaves: c.temp.leaves ?? null } } : {}),
       /** it comes for tasks: whether it is made ready for that yet, and is here now */ ...(task ? { onTask: { minutes: task.minutes, ready: task.ready, here: !task.gone, agents: task.agents === true } } : {}),
       /** for a page over many: how it rests, until when, and whether it waits for its person */
@@ -2847,12 +2859,14 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const g = new Gathering((o.clock ?? systemNow)())
     // a host agent has no connections, roles or lab
     const has = async (c: AnyCommand) => (o.mtls ? undefined : o.send(c).catch(() => null))
-    const [money, asked, trials] = await Promise.all([moneyToday(), has({ do: 'ask-list' }), has({ do: 'trial-list' })])
+    const [money, asked, trials, temp] = await Promise.all([moneyToday(), has({ do: 'ask-list' }), has({ do: 'trial-list' }), has({ do: 'temp-get' })])
+    const home = o.mtls || !o.keeperData ? undefined : readHome(o.keeperData).creature
     const waits: Wait[] = []
     const from = (what: Parameters<Gathering['missing']>[0], ok: boolean, list: () => Wait[]) => { try { if (!ok) throw new Error('the helper did not say'); waits.push(...list()) } catch (err) { console.error('web: needs', what, (err as Error).message); g.missing(what) } }
     from('asks', asked === undefined || asked?.ok === true, () => asked?.ask?.asks?.filter((a) => a.state === 'waiting').map((a) => ofAsk(a, nameOf)) ?? [])
     if (asked?.ask?.away) g.missing('calls')
     from('training', trials === undefined || trials?.ok === true, () => trials?.trial?.runs?.filter((r) => r.waits && r.creature !== undefined).map(ofTrial) ?? [])
+    from('temporary', temp === undefined || temp?.ok === true, () => temp?.temporary?.waits.map((w) => ofTemp(w, home ?? 0)) ?? [])
     from('projects', true, () => work?.waiting().map(ofWork) ?? [])
     from('jobs', true, () => jobs?.waiting().map(ofJob) ?? [])
     from('whiteboards', true, () => whiteboards?.waits().map(ofWhiteboard) ?? [])
@@ -2889,7 +2903,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
     return all
   }
   const asking = new Map<string, { who: string; name: string | null; wait: Omit<Wait, 'creature'> }>()
-  const answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'keeps' | 'talk' | 'now'> = {
+  const answers: Pick<Answering, 'body' | 'host' | 'aside' | 'later' | 'keeps' | 'talk' | 'now' | 'temp'> = {
+    ...(o.mtls ? {} : { temp: { list: async () => { const r = await o.send({ do: 'temp-get' }); if (!r.ok || !r.temporary) throw new Error(r.error ?? 'the helper did not say'); return r.temporary.waits }, send: (c, creature) => o.send(Object.assign({ creature }, c)) } }),
     now: () => (o.clock ?? systemNow)(),
     talk: async (word, text) => (o.mtls ? false : await chat?.answerQuestion(word, text) ?? false),
     keeps: (need) => {

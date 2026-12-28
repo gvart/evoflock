@@ -6,7 +6,9 @@ import type { Parent } from './genomes.ts'
 
 /** What one is here for that leaves when that is done (temporary.ts). `leaves`: when that will be, as things are now; `told`: when
  *  its person was told that it will be erased. */
-export type Temporary = { work: string; since: number; leaves?: number; told?: number }
+export type Temporary = { work: string; since: number; leaves?: number; told?: number
+  /** the one that looks after the home thinks it is worth keeping, and why; `over`: its person said something to that */ keep?: { at: number; why: string; over?: true }
+  /** that one was told that its work is done */ noted?: true; /** its person said that it may be erased */ fine?: true }
 /** One life, as the helper keeps it in lives.json: written at birth, completed at death. */
 export type LifeEntry = {
   lifeId: number; name: string | null; bornAt: number; lifespanDays: number | null; diesAt: number | null
@@ -66,6 +68,8 @@ const isBack = (v: unknown): v is { creature: number; lifeId: number } => typeof
 
 const isTemp = (v: unknown): v is Temporary => typeof v === 'object' && v !== null && typeof (v as Temporary).work === 'string' && isNum((v as Temporary).since)
 
+const isKeep = (v: unknown): v is NonNullable<Temporary['keep']> => typeof v === 'object' && v !== null && isNum((v as Record<string, unknown>).at) && typeof (v as Record<string, unknown>).why === 'string'
+
 export function readLives(keeperData: string): LifeEntry[] {
   let v: unknown
   try { v = JSON.parse(readFileSync(join(keeperData, 'lives.json'), 'utf8')) } catch { return [] }
@@ -84,7 +88,7 @@ export function readLives(keeperData: string): LifeEntry[] {
       ...(isBack(o.back) ? { back: { creature: o.back.creature, lifeId: o.back.lifeId } } : {}),
       ...(Array.isArray(o.off) ? { off: o.off.filter((x) => typeof x === 'string') } : {}),
       ...(Array.isArray(o.mixed) ? { mixed: o.mixed as LifeEntry['mixed'] } : {}),
-      ...(isTemp(o.temp) ? { temp: { work: o.temp.work, since: o.temp.since, ...(isNum(o.temp.leaves) ? { leaves: o.temp.leaves } : {}), ...(isNum(o.temp.told) ? { told: o.temp.told } : {}) } } : {}), ...(isNum(o.erased) ? { erased: o.erased } : {}),
+      ...(isTemp(o.temp) ? { temp: { work: o.temp.work, since: o.temp.since, ...(isNum(o.temp.leaves) ? { leaves: o.temp.leaves } : {}), ...(isNum(o.temp.told) ? { told: o.temp.told } : {}), ...(isKeep(o.temp.keep) ? { keep: { at: o.temp.keep.at, why: o.temp.keep.why, ...(o.temp.keep.over === true ? { over: true as const } : {}) } } : {}), ...(o.temp.noted === true ? { noted: true as const } : {}), ...(o.temp.fine === true ? { fine: true as const } : {}) } } : {}), ...(isNum(o.erased) ? { erased: o.erased } : {}),
     }]
   })
 }
