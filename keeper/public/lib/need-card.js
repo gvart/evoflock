@@ -15,7 +15,6 @@ import { colourOf, creature, GONE } from './creature.js'
 import { media } from './media.js'
 import { bare, inline } from './rich.js'
 import { fork, pill } from './strands.js'
-import { newOnes, startNew } from './team-card.js'
 import { ago, date, when } from './time.js'
 import { did, icon, say } from './ui.js'
 import { html } from './view.js'
@@ -82,8 +81,6 @@ export const stopsLine = (text) => (text ? html`<p class="ncs">${icon('M10 3a7 7
 /** Leaves it to the agent: only for what is asked in words, never for a permission or a yes before an act. */
 export const canDecide = (w) => w?.answer === 'words' && !w.all && !w.which && (w.from === 'talk' || w.what === 'question')
 export const DECIDE = 'You decide.'
-/** The yes to a team, as propose_team asks for it. */
-const GO_ON = 'Go on with this team'
 
 /** The card. */
 export function needCard(cx, it, { link = false, fold = null, done = say, back } = {}) {
@@ -98,7 +95,7 @@ export function needCard(cx, it, { link = false, fold = null, done = say, back }
   const own_ = () => { set({ own: true }); setTimeout(() => document.getElementById(own)?.focus(), 0) }
   const need = () => { s.bare = true; own_() }
   // a second press of a double click would answer the next one, which comes to stand in the same place
-  const b = (text, fn, cls = '', off = false, label = null) => html`<button type="button" class=${`btn${cls}`} aria-label=${label} ?disabled=${busy || off || !!s.starts} onclick=${(e) => { if (e.detail < 2) fn() }}>${text}</button>`
+  const b = (text, fn, cls = '', off = false, label = null) => html`<button type="button" class=${`btn${cls}`} aria-label=${label} ?disabled=${busy || off} onclick=${(e) => { if (e.detail < 2) fn() }}>${text}</button>`
   let acts = '', field = null, body = ''
   if (w?.all) {
     // several questions at once: each begins with what the agent would take, and one press answers all of them
@@ -124,16 +121,7 @@ ${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check
     const l = says.filter(([x]) => w.options.includes(x))
     body = html`${one ? html`<p class="nct2">${creature(one, 58, { awake: true })}</p>` : ''}${fork({ colour: k, on: l.map((_x, i) => !i), pills: l.map(([x, title, line, pic, tone], i) => pill({ key: x, pic: icon(pic, 24), title, line, tone, small: true, on: !i, off: busy, press: (e) => { if (e.detail < 2) void tell({ text: x }, told[x]) } })) })}`
   } else if (w?.answer === 'words') {
-    // somebody new in a team is started with the yes to it, before its agent goes on
-    const team = (w.with ?? []).find((f) => /\.team$/i.test(f.name)), starts = (text) => (team && text === GO_ON ? newOnes(team) : [])
-    const give = (text, chosen) => (text && starts(text).length ? void bringIn(text) : text ? tell({ text }, `${it.name} has your answer${chosen ? `: ${bare(text).replace(/[.!?]$/, '')}` : ''}.`) : need())
-    const bringIn = async (text) => {
-      if (s.starts) return
-      set({ starts: true, wrong: '' })
-      try { await startNew(team) } catch (err) { return set({ starts: false, wrong: err.message }) }
-      s.starts = false
-      await tell({ text }, `${it.name} has your yes, and the new ones are on their way.`)
-    }
+    const give = (text, chosen) => (text ? tell({ text }, `${it.name} has your answer${chosen ? `: ${bare(text).replace(/[.!?]$/, '')}` : ''}.`) : need())
     // of a question in Talk no answer is the one to press; with a sound or a picture to each they stand one under the other
     if (w.which && w.files) {
       // two works, and nobody says whose is whose before the choice
@@ -193,7 +181,7 @@ ${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check
   return html`<article class=${`nc ${say_.tone}`} key=${it.key} aria-label=${`${it.name}, ${say_.says}`}>${cardHead({ id: it.id, name: it.name, line: about, word: say_.says, tone: say_.tone, asleep: it.kind === 'failed', fold })}
 <h2 class="nct">${w?.permit ? `${it.name} wants to ${w.permit.title}` : w?.from === 'talk' ? inline(it.text) : it.text}</h2>${stopsLine(w?.stops)}${it.why ? html`<p class="sf ncy">${it.why}</p>` : ''}${w?.permit ? html`<ul class="ncp">${w.permit.can.map((x) => html`<li key=${x}>${icon('check', 16)}<span>${x}</span></li>`)}${w.permit.not ? html`<li key="not" class="no">${icon('close', 16)}<span>${w.permit.not}</span></li>` : ''}</ul>` : ''}${w?.with ? media(w.with) : ''}${did_ ? html`<ul class="mn ncx">${did_.map((x) => html`<li key=${`${x.kind} ${x.subject}`}>${x.subject}${x.parts ? html`<span class="sm"> with ${x.parts === 1 ? 'one thing' : `${x.parts} things`} it started or wrote</span>` : ''}</li>`)}${it.reason.acts > did_.length ? html`<li key="more">and ${it.reason.acts - did_.length} more</li>` : ''}</ul>` : ''}${it.seenAt ? html`<p class="sm">As it was at ${when(it.seenAt)}, its computer doesn’t answer now.</p>` : ''}
 ${more ? html`<div class="ncv">${whole?.wrong ? html`<p role="alert">${whole.wrong}</p><button type="button" class="tx" onclick=${() => { void fetchWhole(cx, it); cx.draw() }}>Try again</button>` : seen ? whole?.is ?? '' : html`<div class="sk" role="status" style="height:90px"><span class="vh">Loading</span></div>`}</div>` : ''}
-${body}${acts ? html`<div class="tg ncb">${acts}</div>` : ''}${s.starts ? html`<p class="sm" role="status">Starting the new ones…</p>` : s.wrong ? html`<p class="btx" role="alert">${s.wrong}</p>` : ''}${busy ? html`<p class="sm" role="status">Working on it. It stays here until it is done.</p>` : ''}${w?.permit && !w.permit.trains && !busy ? html`<p class="sm">${[w.permit.once ? '“Allow” is for this one.' : '', w.permit.always ? '“Always allow” holds until you take it back.' : ''].filter(Boolean).join(' ')}</p>` : ''}${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
+${body}${acts ? html`<div class="tg ncb">${acts}</div>` : ''}${busy ? html`<p class="sm" role="status">Working on it. It stays here until it is done.</p>` : ''}${w?.permit && !w.permit.trains && !busy ? html`<p class="sm">${[w.permit.once ? '“Allow” is for this one.' : '', w.permit.always ? '“Always allow” holds until you take it back.' : ''].filter(Boolean).join(' ')}</p>` : ''}${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
 ${wide ? html`<form onsubmit=${(e) => { e.preventDefault(); field.send?.() }}><label class="vh" for=${own}>${field.label}</label><div class="ncf"><textarea id=${own} rows="1" maxlength="1000" placeholder=${field.label} aria-describedby=${`${own}-e`} value=${words} oninput=${(_e, t) => { s.words = t.value; if (s.bare && t.value.trim()) s.bare = false; cx.draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && field.send) { e.preventDefault(); if (!busy && !e.repeat) field.send() } }}></textarea>${field.send ? html`<button type="submit" class="btn pri" ?disabled=${busy}>Send</button>` : ''}</div><p id=${`${own}-e`} class="nwe" role="alert">${s.bare ? field.wrong : ''}</p></form>` : ''}
 ${foot.length ? html`<div class="ncm">${foot}</div>` : ''}</article>`
 }

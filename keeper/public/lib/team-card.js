@@ -29,13 +29,19 @@ function member(m) {
 ${!here && m.from === 'site' && ref ? html`<a class="btn" href=${href('agent', { sub: [`@${ref[1]}`, ref[2]] })}>Look at it</a>` : !here && m.from === 'draft' ? html`<span class="sm tmn">Open it on its card here.</span>` : ''}</li>`
 }
 
-/** Those of a team that are started for this work, and are not there yet. */
-export const newOnes = (f) => (known.get(f.id)?.members ?? []).slice(0, 12).filter((m) => m?.from === 'new').map((m) => ({ name: line(m.name, 60), does: line(m.does, 200) })).filter((m) => m.name && m.does && !living().some((c) => nameOf(c).toLowerCase() === m.name.toLowerCase()))
-/** Starts them, with the person's yes: empty ones, here for this work alone. */
-export async function startNew(f) {
+/** The yes to a team, as the tool propose_team asks for it. */
+const GO_ON = 'Go on with this team'
+/** Starts those of a team that are to be somebody new, before its agent hears of the yes: empty ones, here for this work alone.
+ *  `files`: what stood beside the question; nothing is done for any other answer. */
+export async function startNew(files, answer) {
+  const f = answer === GO_ON && (files ?? []).find(isTeamFile)
+  if (!f) return
+  const v = known.get(f.id) ?? await jsonIn(f.id), there = new Set(living().map((c) => nameOf(c).toLowerCase()))
+  const l = (v?.format === 'evoflock-team' && Array.isArray(v.members) ? v.members : []).slice(0, 12).filter((m) => m?.from === 'new').map((m) => ({ name: line(m.name, 60), does: line(m.does, 200) })).filter((m) => m.name && m.does && !there.has(m.name.toLowerCase()))
+  if (!l.length) return
   const [{ usual }, { models }] = await Promise.all([import('../pages/birth.js'), get('/models')]), m = usual(models)
   if (!m) throw new Error('Connect a model first, under Models. The new ones need something to think with.')
-  for (const x of newOnes(f)) {
+  for (const x of l) {
     await post('/creatures', { runtime: 'container', mode: 'with', lifespanDays: null, boards: 'none', name: x.name, temp: x.does.length > 80 ? `${x.does.slice(0, 79).trim()}…` : x.does, firstMessage: `You are here for one piece of work, as part of a team. Your part: ${x.does}\nWhoever leads the team gives you the work. Wait for that.`, ...(m.id === 'claude' ? {} : { model: m.id, limit: m.money ? { kind: 'money', day: null, week: null } : { kind: 'time', minutesPerDay: 240 } }) })
     await refresh()
   }
