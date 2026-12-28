@@ -30,6 +30,8 @@ const HOUR = 3_600_000
 const DAY = 24 * HOUR
 export const PERSON = 0
 const NEWCOMER = 'a newcomer'
+/** For the person: one without a name goes by its number, as on every page. */
+const toPerson = (name: unknown, creature: unknown) => (name === NEWCOMER ? `Agent ${creature}` : name as string | null)
 const SOMEONE = 'someone'
 
 /** Who lives where. `life` is null when nobody does, and undefined when that cannot be told now. */
@@ -756,7 +758,7 @@ export class Chat {
     const only = w.only_to as number | null, post = w.creature === PERSON && room.kind === 'one' ? this.one('SELECT lost FROM posts WHERE word_id = ?', id) : undefined
     return {
       id, room: w.room_id as number, kind: w.kind as WordView['kind'], creature: w.creature === PERSON ? null : w.creature as number, name: w.name as string | null, text: gone ? '' : w.text as string, at: w.at as number,
-      editedAt: w.edited_at as number | null, gone, answers: a && { id: a.id as number, name: a.name as string | null, text: a.gone_at === null ? excerpt(a.text as string) : '', ...(a.gone_at === null ? someFiles(this.filesIn(a.id as number)) : {}) }, aside: w.aside === 1, about: w.about as string | null, passed: w.passed === 1,
+      editedAt: w.edited_at as number | null, gone, answers: a && { id: a.id as number, name: toPerson(a.name, a.creature), text: a.gone_at === null ? excerpt(a.text as string) : '', ...(a.gone_at === null ? someFiles(this.filesIn(a.id as number)) : {}) }, aside: w.aside === 1, about: w.about as string | null, passed: w.passed === 1,
       files: gone ? [] : this.filesIn(id), faces: [...group<string>(this.all('SELECT creature, face FROM faces WHERE word_id = ? ORDER BY at', id), 'face')].map(([face, who]) => ({ face, who })),
       ask: stands && (JSON.parse(w.ask as string) as (string | Choice)[]).map((o, i) => (typeof o === 'string' ? { text: o, who: stands.get(i) ?? [] } : { text: o.text, who: [], ...(o.file ? { file: o.file } : {}), ...(o.part ? { part: true as const, ...(o.suggest ? { suggest: o.suggest } : {}), ...(o.choices ? { choices: o.choices } : {}), ...(o.many ? { many: true as const } : {}), ...(o.wants ? { wants: o.wants } : {}), ...(o.by ? { by: o.by } : {}), ...(o.connect ? { connect: o.connect } : {}) } : {}) })),
       ...(w.ask && w.creature !== PERSON ? { asks: { ...this.asksOf(w), ...briefOf(w.brief) } } : {}), pinned: w.pinned_at !== null,
@@ -876,14 +878,14 @@ export class Chat {
   /** Files that were sent, by name, the newest first. */
   findFiles(like: string[], most: number): { word: number; room: number; name: string; at: number; creature: number | null; by: string | null }[] {
     return this.all(`SELECT f.name, w.id, w.room_id, w.at, w.creature, w.name AS by FROM word_files f JOIN words w ON w.id = f.word_id WHERE w.gone_at IS NULL ${like.map(() => 'AND f.name LIKE ?').join(' ')} ORDER BY w.id DESC LIMIT ?`, ...like, most)
-      .map((r) => ({ word: r.id as number, room: r.room_id as number, name: r.name as string, at: r.at as number, creature: r.creature === PERSON ? null : r.creature as number, by: r.by as string | null }))
+      .map((r) => ({ word: r.id as number, room: r.room_id as number, name: r.name as string, at: r.at as number, creature: r.creature === PERSON ? null : r.creature as number, by: toPerson(r.by, r.creature) }))
   }
 
   /** The files of agents that an agent sent, the newest first: `file` is where one lies. */
-  sentAgents(maxBytes: number, most: number): { file: string; name: string; at: number; creature: number; by: string | null }[] {
-    return this.all(`SELECT f.file_id, f.name, w.at, w.creature, w.name AS by FROM word_files f JOIN words w ON w.id = f.word_id JOIN files x ON x.id = f.file_id
+  sentAgents(maxBytes: number, most: number): { file: string; name: string; at: number; creature: number; life: number; /** the name it had then; null: it had none */ by: string | null }[] {
+    return this.all(`SELECT f.file_id, f.name, w.at, w.creature, w.life, w.name AS by FROM word_files f JOIN words w ON w.id = f.word_id JOIN files x ON x.id = f.file_id
       WHERE w.gone_at IS NULL AND w.creature <> ? AND f.name LIKE '%.genome' AND x.size <= ? ORDER BY w.at DESC LIMIT ?`, PERSON, maxBytes, most)
-      .map((r) => ({ file: r.file_id as string, name: r.name as string, at: r.at as number, creature: r.creature as number, by: r.by as string | null }))
+      .map((r) => ({ file: r.file_id as string, name: r.name as string, at: r.at as number, creature: r.creature as number, life: r.life as number, by: r.by === NEWCOMER ? null : r.by as string | null }))
   }
 
   // ---- commands to the house that the owner types in a room: no creature hears of them

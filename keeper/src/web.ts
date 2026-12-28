@@ -3104,7 +3104,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
   const ownerLog = (payload: Record<string, unknown>) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } }
   const evoflock = o.keeperData && !mtls ? new Evoflock({ dir: o.keeperData, clock: o.clock ?? systemNow, log: ownerLog, ...o.evoflock }) : undefined
   const drafts = o.keeperData && !mtls ? draftRoutes({
-    writers: () => list().flatMap((c) => { const v = siteOf(c.id)?.short(); return v && !v.copy && v.state !== 'empty' && v.state !== 'dead' ? [{ id: c.id, name: v.name }] : [] }),
+    writers: () => list().flatMap((c) => { const v = siteOf(c.id)?.short(); return v && !v.copy && v.state !== 'empty' && v.state !== 'dead' ? [{ id: c.id, name: v.name, life: v.lifeId }] : [] }),
     ask: (c, creature) => o.send(creature === undefined ? c : { ...c, creature } as AnyCommand).catch((err): Result => ({ ok: false, status: 502, error: err instanceof Error ? err.message : String(err) })),
     chat: () => chat?.chat() ?? null, now: o.clock ?? systemNow, purposes: purposes!, readBody, json: say, log: ownerLog,
   }) : undefined

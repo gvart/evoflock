@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { signGenome } from '../src/genome-sign.ts'
 import { addGenome, isOurs } from '../src/genomes.ts'
 import { parseGenome } from '../src/genes.ts'
@@ -56,6 +57,23 @@ test('what differs only in brackets is somebody else, and a file that is no whol
     assert.deepEqual(r.drafts.map((d: any) => d.name).sort(), ['Video creator', 'Video creator (ads)', 'Video creator (music)'])
     assert.deepEqual(r.broken.map((b: any) => b.name).sort(), ['Vesper-lean', 'Video creator (3D characters)'])
     assert.ok(r.broken.every((b: any) => b.why && b.at))
+  } finally { await h.close() }
+})
+
+test('one without a name wrote its drafts under one heading, sent in Talk or not', async () => {
+  const h = await demo()
+  try {
+    const says = workIn(h), at = join(h.homeOf(1), 'drafts')
+    const brain = new DatabaseSync(join(h.dataOf(1), 'brain.db'))
+    try { brain.prepare("DELETE FROM state WHERE key = 'name'").run() } finally { brain.close() }
+    says.says(1, 'Here it is.', [{ name: 'Sent.genome', text: JSON.stringify(file('Sent', 'You were sent.')) }, { name: 'Bad.genome', text: '{' }])
+    mkdirSync(at, { recursive: true }); writeFileSync(join(at, 'Kept.genome'), JSON.stringify(file('Kept', 'You were kept.')))
+    const c = (await fetch(`${h.base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: DEMO_PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+    const get = async (p: string) => await (await fetch(`${h.base}/api${p}`, { headers: { cookie: c } })).json() as any
+    await get('/chat')
+    const r = await get('/drafts')
+    assert.deepEqual(r.drafts.map((d: any) => [d.name, d.by]).sort(), [['Kept', { id: 1, name: null }], ['Sent', { id: 1, name: null }]])
+    assert.deepEqual(r.broken.map((b: any) => [b.name, b.by]), [['Bad', 'Agent 1']])
   } finally { await h.close() }
 })
 
@@ -112,4 +130,16 @@ test('a guess has to be clear', () => {
   assert.equal(guess('Video creator', 'You make short films from a script.'), 'video')
   assert.equal(guess('Agent 1', 'I test other agents, write drafts of them, and like music.'), null)
   assert.equal(guess('Assay', 'You check the results of others.'), null)
+  // a title says it, whatever stands in brackets or is worked with
+  for (const n of ['Video creator (3D characters)', 'Video creator (music)', 'Video creator (characters)', 'Video creator (ads)']) assert.equal(guess(n, 'You make short films. You get a script with music and characters.'), 'video', n)
+  assert.equal(guess('Video editor', 'You are the Video editor. You join the clips, the voice and the music, as the script says.'), 'video')
+  assert.equal(guess('Manager', 'You get a finished brief, plan the video and hand out script, music and sound.'), 'team')
+  // one with a name is what it calls itself
+  assert.equal(guess('Kadrun', 'You are Kadrun. A maker of original techno and house music, for films and games.'), 'music')
+  assert.equal(guess('Ulmerel', 'A maker of original ambient music for videos.'), 'music')
+  assert.equal(guess('Vesper', 'You are Vesper. A voice-over specialist. You read the script, mark the text and say which text to write again.'), 'music')
+  assert.equal(guess('Sorrel', 'A maker of cover images and thumbnails.'), 'video')
+  assert.equal(guess('Melody', 'You are a writer of letters.'), 'writing')
+  assert.equal(guess('Melody', 'You are an accountant for a band.'), 'office')
+  assert.equal(guess('Product', 'Somebody comes to you with a wish, and you find out what they mean.'), null)
 })

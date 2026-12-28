@@ -26,7 +26,7 @@ export type Broken = { name: string; at: number; by: string | null; why: string 
 const KEPT_MS = 20_000, MAX_SENT = 400
 
 export function draftRoutes(c: {
-  /** who lives in this house, and may have written some */ writers(): { id: number; name: string | null }[]
+  /** who lives in this house, and may have written some */ writers(): { id: number; name: string | null; life: number | null }[]
   ask(cmd: AnyCommand, creature?: number): Promise<Result>; chat(): Chat | null; now(): number
   purposes: Purposes; readBody(req: IncomingMessage): Promise<unknown>
   json(res: ServerResponse, status: number, v: unknown): void; log(payload: Record<string, unknown>): void
@@ -51,21 +51,23 @@ export function draftRoutes(c: {
     const all = new Map<string, One>(), away: string[] = [], broken: Broken[] = []
     /** The same one in two places was written when it was seen first. */
     const add = (x: One) => { const was = all.get(x.id); all.set(x.id, was ? { ...was, at: Math.min(was.at, x.at), by: was.by ?? x.by, how: was.how === 'brought' ? x.how : was.how, genome: was.genome ?? x.genome, tested: was.tested || x.tested, ...(was.says ?? x.says ? { says: was.says ?? x.says } : {}), ...(was.sent || x.sent ? { sent: [...(was.sent ?? []), ...(x.sent ?? [])] } : {}) } : x) }
-    for (const w of c.writers()) {
+    const here = c.writers()
+    for (const w of here) {
       const r = await c.ask({ do: 'home-drafts' }, w.id)
-      if (!r.ok) { away.push(w.name ?? 'One of them'); continue }
+      if (!r.ok) { away.push(w.name ?? `Agent ${w.id}`); continue }
       for (const d of r.drafts ?? []) {
         const f = read(d.text)
-        if ('g' in f) add(oneOf(f.g, { at: d.at, by: w, how: 'wrote', ...(f.says ? { says: f.says } : {}) }))
-        else broken.push({ name: f.name ?? called(d.name), at: d.at, by: w.name, why: f.why })
+        if ('g' in f) add(oneOf(f.g, { at: d.at, by: { id: w.id, name: w.name }, how: 'wrote', ...(f.says ? { says: f.says } : {}) }))
+        else broken.push({ name: f.name ?? called(d.name), at: d.at, by: w.name ?? `Agent ${w.id}`, why: f.why })
       }
     }
     const chat = c.chat()
     for (const f of chat?.sentAgents(MAX_GENOME, MAX_SENT) ?? []) {
       if (!sent.has(f.file)) try { sent.set(f.file, read(readFileSync(chat!.fileAt(f.file), 'utf8'))) } catch { continue }
-      const s = sent.get(f.file)!
-      if (!('g' in s)) broken.push({ name: s.name ?? called(f.name), at: f.at, by: f.by, why: s.why })
-      else add(oneOf(s.g, { ...(s.says ? { says: s.says } : {}), at: f.at, by: { id: f.creature, name: f.by }, how: 'wrote', sent: [f.file] }))
+      // under the name it has today, as with the drafts in its home; one that lived there before it keeps the name it had
+      const s = sent.get(f.file)!, w = here.find((x) => x.id === f.creature && x.life === f.life), by = w ? w.name : f.by
+      if (!('g' in s)) broken.push({ name: s.name ?? called(f.name), at: f.at, by: by ?? `Agent ${f.creature}`, why: s.why })
+      else add(oneOf(s.g, { ...(s.says ? { says: s.says } : {}), at: f.at, by: { id: f.creature, name: by }, how: 'wrote', sent: [f.file] }))
     }
     // what came from evoflock.com is somebody else's, and stands under Shared agents
     for (const g of (await c.ask({ do: 'genome-list' })).genomes ?? []) {

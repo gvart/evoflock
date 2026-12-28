@@ -89,6 +89,7 @@ for (const [width, theme] of LOOKS) test(`the drafts have a tab, and one of them
     await box.getByRole('button', { name: 'Done' }).click()
     // what the draft asks for is on, and the rest is off
     await expect(page.getByRole('switch', { name: 'Programs' })).toBeChecked()
+    await expect(page.locator('#page .dr-wake')).not.toContainText('doesn’t say')
     await expect(page.getByRole('switch', { name: 'Internet' })).not.toBeChecked()
     await expect(page.getByRole('radio', { name: /^Comes for a task/ })).toBeChecked()
     let sent: any = null
