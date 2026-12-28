@@ -83,3 +83,13 @@ test("one that lives on the computer itself and may be root there is told so; on
   assert.match(describeBody({ ...b, manages: true }), /sudo works without a password.*ask them before you delete/);
   assert.doesNotMatch(describeBody(b), /sudo/);
 });
+
+test("the program for sound and film is named when it is on the path, with what cannot be made with it", () => {
+  const withIt = (d: string) => (d === "/usr/bin" ? ["ffmpeg", "ffprobe"] : list(d));
+  const b = detectBody(read, withIt, () => 40_000, { PATH: "/usr/local/bin:/usr/bin" });
+  assert.equal(b.ffmpeg, true);
+  assert.match(describeBody(b), /The program ffmpeg is here.*Nothing here films or generates moving pictures.*one at a time/);
+  const none = detectBody(read, list, () => 40_000, { PATH: "/usr/local/bin:/usr/bin" });
+  assert.equal(none.ffmpeg, false);
+  assert.doesNotMatch(describeBody(none), /ffmpeg/);
+});
