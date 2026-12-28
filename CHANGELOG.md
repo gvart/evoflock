@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.20.0](https://github.com/gvart/evoflock/compare/v0.19.0...v0.20.0) (2026-12-28)
+
+
+### New
+
+* agents that are here just for some work, and are erased later ([#269](https://github.com/gvart/evoflock/issues/269)) ([cfecc8f](https://github.com/gvart/evoflock/commit/cfecc8fd1a7390c5edb8d505e7438aa67eef29d7))
+* agents train their drafts through the Lab, and you watch it live ([#268](https://github.com/gvart/evoflock/issues/268)) ([8448f4d](https://github.com/gvart/evoflock/commit/8448f4d2bcd776f8b8d0f3eeb1529614b0d7faff))
+* every agent and draft shows what it is for ([#264](https://github.com/gvart/evoflock/issues/264)) ([df6388f](https://github.com/gvart/evoflock/commit/df6388fd82bea99ead248d881d7c8e3095bf4562))
+* one agent looks after your home from the first start, and says whom to keep ([#272](https://github.com/gvart/evoflock/issues/272)) ([e693144](https://github.com/gvart/evoflock/commit/e693144c80fb9d9bf6acebec1388b496296e131a))
+* the app behaves like a program, not like a web page ([#270](https://github.com/gvart/evoflock/issues/270)) ([985cfb8](https://github.com/gvart/evoflock/commit/985cfb89caa20607e99a7b2261aad000f6eeda41))
+* the box to write in has two strands, yours and the agent's ([#265](https://github.com/gvart/evoflock/issues/265)) ([7adc82e](https://github.com/gvart/evoflock/commit/7adc82e57652f359819f037d7589eaa17c792c75))
+
+
+### Fixed
+
+* a draft that can’t be read is said, and one in Talk no longer looks like a plain file while it loads ([#267](https://github.com/gvart/evoflock/issues/267)) ([615685a](https://github.com/gvart/evoflock/commit/615685ad7e1d3253551871114d62b590647b5417))
+
 ## [0.19.0](https://github.com/gvart/evoflock/compare/v0.18.0...v0.19.0) (2026-12-28)
 
 
