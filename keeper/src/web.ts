@@ -63,7 +63,7 @@ import { doorPages } from './web-doors.ts'
 import { bringsHouse, housePages } from './web-house.ts'
 import { readMachine } from './machine.ts'
 import { Environments, HERE, nameHere, placeHere, type Environment } from './environments.ts'
-import { erasesHere, isNameHere, isVersion, versioned, type Newest } from './upgrade.ts'
+import { erasesHere, isNameHere, isVersion, unitOfNote, versioned, type Newest } from './upgrade.ts'
 import { experimentPages } from './web-experiments.ts'
 import { accessPages } from './web-access.ts'
 import { rolePages, type House } from './web-roles.ts'
@@ -597,7 +597,7 @@ function makeSite(o: SiteOptions) {
     const before = eventsWhere("type = 'host-own-units' AND source = 'host' AND seq < ? ORDER BY seq DESC LIMIT 1", host[0]?.seq ?? seq + 1)
     const base = eventsWhere("type = 'host-baseline' AND source = 'host' ORDER BY seq DESC LIMIT 1")[0]
     // only the keeper writes owner updates; the creature's journal cannot forge a keeper source
-    const ownerUpdates = eventsWhere("type = 'owner-update' AND source = 'keeper' AND at >= ? ORDER BY seq", since - DAY).map((e) => e.at)
+    const ownerUpdates = eventsWhere("type = 'owner-update' AND source = 'keeper' AND at >= ? ORDER BY seq", since - DAY)
     // the helper's own writes of accounts.json
     const accountWrites = eventsWhere("type = 'owner-command' AND source = 'keeper' AND at >= ? ORDER BY seq", since - DAY)
       .filter((e) => { const p = obj(e.payload); return (p.do === 'accounts-add' || p.do === 'accounts-remove') && p.ok === true }).map((e) => e.at)
@@ -606,7 +606,7 @@ function makeSite(o: SiteOptions) {
     const all = findLeads({
       host: [...before, ...host], said: saidFrom(said), spans: spansFrom(said),
       baseline: new Set(base ? (obj(base.payload).processes as unknown[] ?? []).filter((x): x is string => typeof x === 'string') : []),
-      baselineAt: base?.at ?? null, ownerUpdates, accountWrites, selfAccountWrites, creatureUid: o.creatureUid ?? -1, now: t,
+      baselineAt: base?.at ?? null, ownerUpdates: ownerUpdates.map((e) => e.at), upgrades: ownerUpdates.flatMap((e) => unitOfNote(obj(e.payload).text) ?? []), accountWrites, selfAccountWrites, creatureUid: o.creatureUid ?? -1, now: t,
     })
     const found = all.filter((l) => l.at >= from)
     // what each lead's wake was for, and so whether the lead is routine work for it: kept with the leads

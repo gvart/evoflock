@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { readMarker } from './move-in.ts'
 import { placesHere } from './moving.ts'
 import { startHelper, type HelperEnv, type Result } from './helper.ts'
-import { ERASER, NoUpgrade, erasesHere, isNameHere, startUpgrade } from './upgrade.ts'
+import { ERASER, NoUpgrade, erasesHere, isNameHere, startUpgrade, upgradeNote, upgradeUnit } from './upgrade.ts'
 import { systemNow } from './clock.ts'
 import { resolveOwner } from './creature-fs.ts'
 import { ClaudeConnect, ClaudeError, envVar, type LoginProc } from './claude-auth.ts'
@@ -333,7 +333,10 @@ setInterval(() => { try { containers.supervise() } catch (err) { console.error('
 const upgrade = (version: unknown): Result => {
   try {
     const now = systemNow()
-    const u = startUpgrade({ version, dir: keeperData, now, run: (v) => { sh('systemd-run', ['--unit', `evoflock-upgrade-${now}`, '--collect', '--quiet', '--setenv', `KEEPER_DATA=${keeperData}`, '--setenv', `UPGRADE_AT=${now}`, process.execPath, join(import.meta.dirname, 'main-upgrade.ts'), v], 20_000) } })
+    const u = startUpgrade({ version, dir: keeperData, now, run: (v) => {
+      try { note(join(keeperData, 'events.db'), 'owner-update', upgradeNote(v, now)) } catch (err) { console.error('note failed:', err) }
+      sh('systemd-run', ['--unit', upgradeUnit(now), '--collect', '--quiet', '--setenv', `KEEPER_DATA=${keeperData}`, '--setenv', `UPGRADE_AT=${now}`, process.execPath, join(import.meta.dirname, 'main-upgrade.ts'), v], 20_000)
+    } })
     console.log(`upgrade to ${u.to} started`)
     return { ok: true }
   } catch (err) { return { ok: false, error: (err as Error).message, ...(err instanceof NoUpgrade ? { status: err.status } : {}) } }
