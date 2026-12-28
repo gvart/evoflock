@@ -24,6 +24,10 @@ import { html } from '../lib/view.js'
 export default {
   css: true,          // pages/<name>.css is loaded before it is drawn
   every: 15_000,      // asks again so often while it is open; leave out for never
+  // One that is opened again begins with the answers of before and is brought up to date at once ("Fast" below).
+  // remember: true,    // the same for a page without `every`; its load must bear to run twice
+  // fresh: true,       // never begins with what was: a form that is being filled in, something that is drawn on. Or (cx) => ...
+  // wait(cx),          // its own grey shapes while nothing is known yet; without it, the ones lib/skeleton.js has for its name
   finds: true,         // finds its own place in its scroll when it is drawn (Talk); leave out, and it opens at its top, or where you left it
   async load(cx) { return get('/jobs', cx.signal) }, // throws: the page says so itself, with "Try again"
   view(cx) { return html`${band({ title: 'Jobs', line: 'What you asked for.' })}<div class="mainx">...</div>` },
@@ -40,6 +44,8 @@ export default {
 |---|---|
 | `lib/view.js` | `html`, `draw`. Values are escaped. Only what changed is touched, so what is typed stays |
 | `lib/api.js` | `get post put patch del`, `of(id)` for one creature, `Failed` with `status` and `body` |
+| `lib/skeleton.js` | grey shapes in the place of what is on its way: `rowsWait(4)`, `cardsWait(3)` for a part of a page, `skeleton(name)` for a whole one; `LIKE` says which shape a page gets |
+| `lib/ahead.js` | what is loaded before a page is opened. `ASKS` in `lib/ahead-list.js` has the addresses that each page asks for |
 | `lib/house.js` | who lives here, `refresh()` after you changed something, `stateOf(c)`, `nameOf(c)` |
 | `lib/parts.js` | `band`, `sky`, `dayLine`, `bar`, `views`, `empty`, `notice` |
 | `lib/ui.js` | `pick` (list to choose from), `slider`, `toggle`, `icon`, `ask` (before a big step), `dialog`, `say` (with Undo), `did`; `data-tip` |
@@ -64,6 +70,16 @@ export default {
 | `base.css`, `shell.css` | buttons `.btn .pri .red .tx .ch`, fields `.fd`, rows `.rw`, columns `.co`, lists that scroll inside `.scr`, boxes `.bx` |
 
 Buttons are ivory pills (ink ones on white cards and in the light look); blue only says that something is on. One `.btn.pri` leads on: a link `a.btn.pri` gets the arrow in its disc by itself (`.end` leaves it out), a button that goes to a next step gets it with `.go`. `.btn` alone is the quiet pill, `.btn.qt` (Cancel) has no pill until the pointer is on it, `.btn.bk` (Back) has a small arrow to the left, `.btn.red` cannot be taken back. Words alone are `.tx`: a link has a small arrow after it, a button is underlined. Pages do not give buttons a radius or a colour of their own.
+
+## Fast
+
+The house may be far away and busy. So a page never waits for what is known already:
+
+- The code of all pages is loaded once the first one stands. What the places in the menu show is asked for ahead, one address at a time with pauses, and what a link leads to when the pointer rests on it. A page takes part by its addresses in `ASKS` (`lib/ahead-list.js`). Leave out what costs the house much.
+- A page that is opened begins with the answers of before (at most an hour old, only in this window) and its `load` runs again at once. This works only for questions that carry `cx.signal`: `get(path, cx.signal)`. Any `post`, `put`, `patch` or `del` forgets all of them, so nobody sees what they changed as it was.
+- What `load` asks for only once and keeps in `cx.state` is asked again when `cx.again` is set. `cx.data` is empty then, as at the first time.
+- Ask for things side by side (`Promise.all`), not one after the other: each round costs the whole way to the house.
+- Grey shapes stand only where something is really missing, in the shape of what comes. The outermost has the class `wt`.
 
 ## The scale and the shared parts
 

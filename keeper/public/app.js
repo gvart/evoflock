@@ -1,5 +1,6 @@
 // Starts the app: signs in, draws the menu, and puts the page that the address names under it.
-import { get, onSignedOut } from './lib/api.js'
+import { loadAhead, watchLinks } from './lib/ahead.js'
+import { get, lookBack, onSignedOut } from './lib/api.js'
 import { loadChat, onChat, roomWith, startChat, stopChat, unread } from './lib/chat.js'
 import { colourOf, creature, drafted } from './lib/creature.js'
 import { askDrafts, choose, chosen, house, living, nameOf, onHouse, refresh, start, stateOf, stop, unset, untried, waitsIn } from './lib/house.js'
@@ -8,7 +9,8 @@ import { initLook, onLook, size } from './lib/look.js'
 import { initMenu, menuFor } from './lib/menu.js'
 import { arrive, GOO, keepStill, LAYER, liquid, slide, swap } from './lib/motion.js'
 import { initPlaying } from './lib/playing.js'
-import { did, icon, initUi, isPhone, keepFocus, say } from './lib/ui.js'
+import { skeleton } from './lib/skeleton.js'
+import { did, icon, initUi, isPhone, keepFocus, say, still } from './lib/ui.js'
 import { draw, html } from './lib/view.js'
 import { initEdge, showEdge, talkTo } from './edge.js'
 import { around } from './pages/app-frame.js'
@@ -97,7 +99,6 @@ function drawMenu() {
 }
 
 // ---- pages
-const Wait = () => html`<div class="wt" role="status"><span class="vh">Loading</span><div class="sk" style="height:34px;width:min(320px,70%)"></div><div class="sk" style="height:18px;width:min(520px,90%)"></div><div class="sk" style="height:220px"></div></div>`
 const Broken = (err, again) => html`<div class="none" role="alert"><h1>This page didn’t load</h1><p>${err.message}</p><button type="button" class="btn pri" onclick=${again}>Try again</button></div>`
 const None = (words, to, go) => html`<div class="none"><h1>${words}</h1><p>It may have been moved or deleted.</p><a class="btn pri" href=${to}>${go}</a></div>`
 /** A page of a feature that is switched off: what it is, and the switch. */
@@ -119,14 +120,19 @@ const longer = (el) => {
     if (el.scrollTop !== at) el.scrollTop = at
   })
 }
-/** A page's own styles are there before it is drawn. */
-const style = (name) => (styles.has(name) ? null : new Promise((r) => { const l = document.createElement('link'); styles.set(name, l); l.rel = 'stylesheet'; l.href = `pages/${name}.css`; l.onload = l.onerror = r; document.head.append(l) }))
+/** A page's own styles are there before it is drawn. `ahead`: they come, but are not on yet. */
+const coming = new Map()
+function style(name, ahead = false) {
+  if (!coming.has(name)) coming.set(name, new Promise((r) => { const l = document.createElement('link'); if (ahead) l.media = 'not all'; styles.set(name, l); l.rel = 'stylesheet'; l.href = `pages/${name}.css`; l.onload = l.onerror = r; document.head.append(l) }))
+  return coming.get(name)
+}
 /** Only the page that is open has its styles on: the short class names of two pages may be the same. */
 const dress = (name, alone) => { for (const [n, l] of styles) { const on = n === name ? 'all' : alone ? 'not all' : l.media; if (l.media !== on) l.media = on } }
 /** The name of its styles: its own, or those of the page that it looks like. */
 const dressOf = (mod, route) => (typeof mod.css === 'string' ? mod.css : route.name)
 const scrolled = new Map()
 let turn = 0
+const SOON = 100 // ms: whoever pressed something sees that it moves
 
 /** What a page is given. `set` keeps something and draws the page again; `reload` asks the server again. */
 function contextOf(p) {
@@ -141,16 +147,39 @@ function contextOf(p) {
 function paint(p) {
   if (p !== here || !p.el.isConnected) return
   const { mod, cx } = p, put = (what) => (mod.around ? mod.around(cx, what) : p.route.frame === 'settings' || p.route.frame === 'own' ? around(cx, what) : what)
-  keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? put(Wait()) : '') : cx.error && cx.data === null ? put(Broken(cx.error, () => fetchFor(p))) : html`${cx.error || house.offline ? html`<div class="stale" role="status">Evoflock doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
+  keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? put(p.mod.wait?.(cx) ?? skeleton(p.route.name)) : '') : cx.error && cx.data === null ? put(Broken(cx.error, () => fetchFor(p))) : html`${cx.error || house.offline ? html`<div class="stale" role="status">Evoflock doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
   mod.drawn?.(cx)
   longer(cx.el)
 }
-async function fetchFor(p) {
+/** What a page is given while it is brought up to date after it began with what was known: as if it had no data yet, so that what
+ *  it asks for only once is asked again. `again` says so. When it is through, `data` is the page's own as ever. */
+function freshOf(cx) {
+  let own = null, done = false
+  const now = Object.create(cx, { again: { value: true }, data: { get: () => (done ? cx.data : own), set(v) { if (done) cx.data = v; else own = v } } })
+  return { now, end() { done = true } }
+}
+/** Opens with what was answered before, where the page may, and asks anew right after. Resolves when there is something to draw. */
+async function firstFor(p) {
+  // a page that asks again by itself bears it to be loaded twice; one with a form that is being filled in may not (`fresh`)
+  const may = (p.mod.every || p.mod.remember) && !(typeof p.mod.fresh === 'function' ? p.mod.fresh(p.cx) : p.mod.fresh)
+  if (!may) return fetchFor(p)
+  const look = lookBack(p.stop.signal)
+  await fetchFor(p)
+  if (!look.old()) return look.end()
+  look.only()
+  // it says that it is still asking only when that takes long
+  const slow = setTimeout(() => { if (p === here) $('page').dataset.asks = '' }, 600)
+  void fetchFor(p, true).finally(() => { look.end(); clearTimeout(slow); if (p === here) delete $('page').dataset.asks })
+}
+async function fetchFor(p, again = false) {
   if (!p.mod.load) { p.asked = true; return paint(p) }
-  const n = ++p.n
-  try { const d = await p.mod.load(p.cx); if (n !== p.n) return; p.cx.data = d ?? {}; p.cx.error = null } catch (err) { if (err.name === 'AbortError' || err.status === 401 || n !== p.n) return; if (!err.status && !(err instanceof TypeError)) console.error(err); p.cx.error = err }
-  const late = !p.asked && p === here && document.activeElement === p.el
+  const n = ++p.n, f = again ? freshOf(p.cx) : null
+  p.busy = true
+  try { const d = await p.mod.load(f?.now ?? p.cx); f?.end(); if (n !== p.n) return; p.cx.data = d ?? {}; p.cx.error = null } catch (err) { if (err.name === 'AbortError' || err.status === 401 || n !== p.n) return; if (!err.status && !(err instanceof TypeError)) console.error(err); p.cx.error = err; if (again && err.status >= 400 && err.status < 500) p.cx.data = null /* it is gone since */ } finally { f?.end(); if (n === p.n) p.busy = false }
+  const late = !p.asked && p === here && document.activeElement === p.el, came = !p.asked && p === here
   p.asked = true; paint(p)
+  // it takes the place of the grey shapes without a jump
+  if (came && !still()) for (const el of [...p.el.children].slice(0, 6)) el.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' })
   if (late) focusOn(p.el) // it was slow: now its title is there
 }
 /** Who listens to the page, or goes on by keyboard, begins at its title. */
@@ -191,15 +220,15 @@ async function open() {
   let mod
   try { mod = (await to.page.load()).default; if (mod.css) await style(dressOf(mod, to.page)) } catch (err) { console.error(err); if (n === turn) show(null, Broken(new Error('Evoflock can’t be reached.'), () => void open())); return }
   if (n !== turn) return
-  const p = { route: to.page, id: to.id, sub: to.sub, mod, n: 0, asked: false, slow: false, stop: new AbortController(), el: document.createElement('div') }
+  const p = { route: to.page, id: to.id, sub: to.sub, mod, n: 0, busy: false, asked: false, slow: false, stop: new AbortController(), el: document.createElement('div') }
   p.cx = contextOf(p)
-  const first = fetchFor(p)
+  const first = firstFor(p)
   // a page that answers at once is drawn whole; a slow one shows that it comes
-  await Promise.race([first, new Promise((r) => { setTimeout(r, 250) })])
+  await Promise.race([first, new Promise((r) => { setTimeout(r, SOON) })])
   if (n !== turn) return close(p)
   p.slow = true
   await show(p)
-  if (mod.every) p.timer = setInterval(() => { if (!document.hidden) void fetchFor(p) }, mod.every)
+  if (mod.every) p.timer = setInterval(() => { if (!document.hidden && !p.busy) void fetchFor(p) }, mod.every)
 }
 async function show(p, instead) {
   const was = here, old = $('page').lastElementChild, el = p?.el ?? document.createElement('div')
@@ -207,6 +236,7 @@ async function show(p, instead) {
   el.className = 'body'; el.tabIndex = -1
   if (p) p.hash = location.hash
   here = p ?? null
+  delete $('page').dataset.asks
   el.style.visibility = 'hidden'
   dress(p && dressOf(p.mod, p.route), !old)
   // a page about one agent carries a little of its colour (--me)
@@ -243,6 +273,8 @@ function signIn(words = '') {
 }
 let draftTimer = null
 async function enter() {
+  // the page's code comes while the house is asked who lives here
+  void read(location.hash)?.page?.load().catch(() => {})
   house.setup = await get('/setup')
   await start()
   signedIn = true
@@ -251,6 +283,7 @@ async function enter() {
   void askDrafts()
   draftTimer ??= setInterval(() => { if (signedIn && !document.hidden) void askDrafts() }, 30_000)
   await open(); drawMenu()
+  void loadAhead({ busy: () => !signedIn || !here || here.busy, style: (route, mod) => (mod.css ? style(dressOf(mod, route), true) : null) })
 }
 
 function begin() {
@@ -267,6 +300,7 @@ function begin() {
   onLook(() => { drawMenu(); showEdge(here?.route.menu !== 'talk' && !bare()); if (here) paint(here) })
   let sized = 0; addEventListener('resize', () => { clearTimeout(sized); sized = setTimeout(() => here && paint(here), 120) }); RAIL.addEventListener('change', drawMenu)
   addEventListener('hashchange', () => { if (signedIn) void open() })
+  watchLinks(() => signedIn)
   initSearch(() => signedIn && !bare())
   onSignedOut(() => { if (signedIn || $('in').hidden) signIn(signedIn ? 'Please sign in again.' : '') })
   setInterval(() => { if (signedIn && Math.random() < 0.5) liquids?.drop() }, 25_000)

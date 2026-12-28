@@ -3,6 +3,7 @@
 import { href } from '../routes.js'
 import { Failed, get, post } from '../lib/api.js'
 import { house, living } from '../lib/house.js'
+import { skeleton } from '../lib/skeleton.js'
 import { askable, spend, tooLittle, usd } from '../lib/jar.js'
 import { band } from '../lib/parts.js'
 import { ask, icon, isPhone, pick, say } from '../lib/ui.js'
@@ -98,7 +99,7 @@ export const here = () => living().filter((c) => !c.host)
 // ---- a page with more than one view (cx.sub), and with something in it that goes on
 /** What `turn` of such a page is: it begins anew, as the next view needs other answers. */
 export const turned = (cx) => { cx.data = null; cx.error = null; cx.state = {}; cx.el.scrollTop = 0; void cx.reload() }
-export const coming = () => html`<div class="wt" role="status"><span class="vh">Loading</span><div class="sk" style="height:34px;width:min(320px,70%)"></div><div class="sk" style="height:220px"></div></div>`
+export const coming = () => skeleton('lab')
 /** Asks at every turn of the page while something goes on, else only now and then. live(data): whether something does. */
 export async function paced(cx, load, live) {
   const k = cx.state.pace

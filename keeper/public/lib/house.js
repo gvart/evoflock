@@ -132,17 +132,24 @@ export function leave(key) {
   return { done: end(() => left.set(key, clock())), back: end(() => left.delete(key)) }
 }
 
-let running = null, again = false
+let running = null, again = false, rest = 0 // a house that is slow to answer is asked less often
 /** Asks for everything now; pages call it after something was changed. */
 export function refresh() {
   if (running) { again = true; return running }
-  running = ask().finally(() => { running = null; if (again) { again = false; void refresh() } })
+  const began = performance.now()
+  running = ask().finally(() => { running = null; const at = performance.now(); rest = at + 3 * (at - began); if (again) { again = false; void refresh() } })
   return running
+}
+async function askNow() {
+  const c = chosen()
+  if (!c) return
+  const now = await quiet(get(`/c/${c.id}/now`))
+  // another one may have been chosen while this was asked
+  if (String(chosen()?.id) === String(c.id)) { house.now = now ?? (String(house.chosen) === String(c.id) ? house.now : null); if (now) setZone(now.timeZone) }
 }
 async function ask() {
   try {
-    const list = await get('/creatures'), asked = clock()
-    const [bodies, needs, jobs, trials] = await Promise.all([quiet(get('/society/evolution')), quiet(get('/needs')), quiet(get('/jobs')), quiet(get('/trials'))])
+    const asked = clock(), [list, bodies, needs, jobs, trials] = await Promise.all([get('/creatures'), quiet(get('/society/evolution')), quiet(get('/needs')), quiet(get('/jobs')), quiet(get('/trials'))])
     const body = new Map((bodies?.creatures ?? []).map((b) => [String(b.creatureId), b.evolution?.body ?? null]))
     house.hosts = list.hosts ?? []; house.here = list.here ?? null
     const all = list.creatures.map((c) => ({ ...c, body: body.get(String(c.id)) ?? null }))
@@ -151,12 +158,7 @@ async function ask() {
     takeNeeds(needs, asked)
     house.freshJobs = (jobs?.jobs ?? []).filter((j) => j.run?.fresh && j.group !== 'needs').length
     house.labWaits = (trials?.runs ?? []).filter((r) => r.waits === true || r.state === 'waiting').length
-    const c = chosen()
-    if (c) {
-      const now = await quiet(get(`/c/${c.id}/now`))
-      // another one may have been chosen while this was asked
-      if (String(chosen()?.id) === String(c.id)) { house.now = now ?? (String(house.chosen) === String(c.id) ? house.now : null); if (now) setZone(now.timeZone) }
-    }
+    await askNow()
     house.offline = false
   } catch (err) {
     if (err.status === 401) return
@@ -170,11 +172,15 @@ export function choose(id) {
   if (String(house.chosen) === String(id)) return
   house.chosen = id; house.now = null
   try { localStorage.setItem('creature', String(id)) } catch { /* private window */ }
-  void refresh()
+  if (!house.known) return
+  // of one that lives here only its own is asked: everything else is asked for every few seconds, and would hold up the page that
+  // opens. One that is only being born, or whose life is over, may have changed altogether since
+  const c = chosen()
+  if (c?.alive && !c.birth) void askNow().then(tell, () => {}); else void refresh()
 }
 try { house.chosen = localStorage.getItem('creature') } catch { /* private window */ }
 
 let timer = null
-export const start = () => { stop(); timer = setInterval(() => { if (!document.hidden) void refresh() }, 5000); return refresh() }
+export const start = () => { stop(); timer = setInterval(() => { if (!document.hidden && performance.now() >= rest) void refresh() }, 5000); return refresh() }
 export const stop = () => { clearInterval(timer); timer = null }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && timer) void refresh() })

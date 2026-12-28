@@ -1,5 +1,5 @@
 import { execFileSync, fork, type ChildProcess } from 'node:child_process'
-import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
 import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { MessageChannel, receiveMessageOnPort, Worker, workerData, type MessagePort } from 'node:worker_threads'
@@ -32,7 +32,7 @@ let relay: Relay | undefined
 let lastId = 0
 let asked = 0
 
-function ask(o: Omit<Read, 'n'>): unknown {
+function ask(o: Omit<Read, 'n'>): string | undefined {
   if (!relay) {
     const { port1, port2 } = new MessageChannel(), flag = new Int32Array(new SharedArrayBuffer(4))
     new Worker(new URL(import.meta.url), { workerData: { brainRelay: { port: port2, flag } }, transferList: [port2] }).unref()
@@ -50,16 +50,57 @@ function ask(o: Omit<Read, 'n'>): unknown {
   }
   const a = receiveMessageOnPort(port)!.message as Answer
   if (a.error !== undefined) throw new Error(a.error)
-  return a.json === undefined ? undefined : JSON.parse(a.json)
+  return a.json
 }
+
+// ---- answers that still hold. The app asks for the same every few seconds, and most brains are asleep: what was read is
+// said again for as long as the files of that brain were not touched.
+const QUIET_MS = 1000 // a write shows in the file a moment before others can read it, on a slow disk longer
+const KEEP_CHARS = 64 * 1024 // of one answer
+const KEEP_ALL = 8 * 1024 * 1024
+const kept = new Map<string, { stamp: string; json: string | undefined }>() // the one used last is at the end
+let keptChars = 0
+const sizeOf = (key: string, json: string | undefined) => key.length + (json?.length ?? 0)
+
+/** How the files of a brain stand, or null while it is being written or can't be told. By the time of the change, which its
+ *  creature cannot set, unlike that of the last writing. */
+function stampOf(path: string): string | null {
+  const parts: string[] = []
+  for (const file of [path, `${path}-wal`]) {
+    let s
+    try { s = statSync(file, { bigint: true, throwIfNoEntry: false }) } catch { return null }
+    if (!s) { if (file === path) return null; parts.push('-'); continue }
+    if (!s.isFile() || Date.now() - Number(s.ctimeMs) < QUIET_MS) return null
+    parts.push(`${s.dev}:${s.ino}:${s.size}:${s.ctimeNs}`)
+  }
+  return parts.join(' ')
+}
+function drop(key: string): void {
+  const k = kept.get(key)
+  if (k && kept.delete(key)) keptChars -= sizeOf(key, k.json)
+}
+function askOrKeep(o: Omit<Read, 'n'>): unknown {
+  const stamp = o.args.some((a) => typeof a === 'bigint' || ArrayBuffer.isView(a)) ? null : stampOf(o.path)
+  if (stamp === null) return parsed(ask(o))
+  const key = JSON.stringify([o.path, o.do, o.sql, o.args]), had = kept.get(key)
+  if (had?.stamp === stamp) { kept.delete(key); kept.set(key, had); return parsed(had.json) }
+  const json = ask(o)
+  drop(key)
+  if ((json?.length ?? 0) <= KEEP_CHARS && stampOf(o.path) === stamp) {
+    kept.set(key, { stamp, json }); keptChars += sizeOf(key, json)
+    for (const old of kept.keys()) { if (keptChars <= KEEP_ALL) break; drop(old) }
+  }
+  return parsed(json)
+}
+const parsed = (json: string | undefined): unknown => (json === undefined ? undefined : JSON.parse(json))
 
 /** A brain, read-only. Any read throws when it cannot be opened or does not answer. */
 export function openBrain(path: string): BrainDb {
   const id = ++lastId
   return {
     prepare: (sql) => ({
-      get: (...args) => ask({ id, path, do: 'get', sql, args }) as Record<string, SQLOutputValue> | undefined,
-      all: (...args) => ask({ id, path, do: 'all', sql, args }) as Record<string, SQLOutputValue>[],
+      get: (...args) => askOrKeep({ id, path, do: 'get', sql, args }) as Record<string, SQLOutputValue> | undefined,
+      all: (...args) => askOrKeep({ id, path, do: 'all', sql, args }) as Record<string, SQLOutputValue>[],
     }),
     close: () => { relay?.port.postMessage({ id, do: 'close' } satisfies Question) },
   }

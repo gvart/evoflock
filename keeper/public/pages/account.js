@@ -46,7 +46,7 @@ export default {
     const d = await get('/evoflock', cx.signal)
     if (d.state !== 'in') cx.state.mine = undefined
     // the site is asked once, not every few seconds
-    else if (!cx.state.mine) cx.state.mine = await get('/evoflock/mine', cx.signal).catch((err) => { if (err.name === 'AbortError' || err.status === 401) throw err; return { error: err.message } })
+    else if (!cx.state.mine || cx.again) cx.state.mine = await get('/evoflock/mine', cx.signal).catch((err) => { if (err.name === 'AbortError' || err.status === 401) throw err; return { error: err.message } })
     if (d.state === 'in' && cx.state.asked && cx.sub[0] === 'then' && /^#\/[ac]/.test(cx.sub[1] ?? '')) { cx.state.asked = false; location.replace(cx.sub[1]) }
     return d
   },

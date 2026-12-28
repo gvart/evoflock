@@ -44,7 +44,7 @@ ${g.items.length ? html`<h3 class="lab">${g.gene === 'nature' ? 'What it likes' 
 
 const tabOf = (cx) => (['give', 'tools', 'bring'].includes(cx.sub[0]) ? cx.sub[0] : 'genes')
 export default {
-  css: true, around,
+  css: true, remember: true, around,
   async load(cx) {
     if (cx.creature && !cx.creature.alive) return {}
     const c = of(cx.id), v = cx.sub[0] === 'give' && cx.sub[1]

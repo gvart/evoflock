@@ -116,7 +116,7 @@ ${making ? '' : html`<form onsubmit=${(e, el) => { e.preventDefault(); void repl
 }
 
 export default {
-  css: true, every: 4000,
+  css: true, every: 4000, fresh: true,
   async load(cx) {
     const s = cx.state, sub = cx.sub
     if (sub[0] === 'born') s.born ??= sub[1]

@@ -186,7 +186,7 @@ export default {
   css: true, every: 5000,
   async load(cx) {
     // when everyone was saved last: asked once, as the page asks for the rest every few seconds
-    cx.state.saved ??= await get(AT, cx.signal).then((r) => r.last ?? {}, (err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return {} })
+    if (cx.again || !cx.state.saved) cx.state.saved = await get(AT, cx.signal).then((r) => r.last ?? {}, (err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return {} })
     let newest = null
     // what you set for each; a house from before there were environments has none, and shows the computers as they are
     cx.state.app ??= await Promise.resolve(window.wrenApp?.read?.()).then((a) => (a?.version ? { version: a.version, here: !!a.here } : null), () => null)
