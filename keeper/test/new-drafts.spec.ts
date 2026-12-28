@@ -34,6 +34,8 @@ test('an agent that is still a file stands among the drafts by itself, and its c
   await card.getByRole('link', { name: 'Open Juno' }).click()
   await expect(page).toHaveURL(/#\/draft\/[0-9a-f]{16}$/)
   await expect(page.locator('#page')).toContainText('Read the whole result first.')
+  await expect(page.locator('#page .dr-wake')).toContainText('This draft doesn’t say what it needs.')
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/draft-silent.png` })
   // the file is still to be had, and is laid in the lab only once
   for (let i = 0; i < 2; i++) { const saved = page.waitForEvent('download'); await page.getByRole('button', { name: 'Save it as a file' }).click(); expect((await saved).suggestedFilename()).toBe('Juno.genome') }
   expect((await page.evaluate(() => fetch('/api/genomes').then((r) => r.json()))).genomes.length).toBe(1)
