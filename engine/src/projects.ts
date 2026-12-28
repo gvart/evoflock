@@ -133,6 +133,7 @@ export function workNews(e: Record<string, unknown>): string | null {
   switch (e.what) {
     case "step": return `In ${project} you can begin with ${step}.${words}`;
     case "back": return `In ${project} ${by ?? "someone"} wants something different in ${step}.${words}`;
+    case "wants": return `In ${project} your person looked at ${step} and wants something changed.${words} Whoever did the step is told. You are in charge: if it is about another part of the work, give that part to who made it, or add a step, with project_lead.`;
     case "answer": return `In ${project} your person answered what you asked about ${step}.${words}`;
     case "changed": return `In ${project} your person changed ${step}.${words}`;
     case "stuck": return `In ${project} ${by ?? "someone"} is stuck with ${step}.${words} You are in charge: see how to help, with project_lead.`;

@@ -180,6 +180,24 @@ test('a plan says before the start what its agents have to have, and leads to co
   expect(wrong).toEqual([])
 })
 
+test('a result that waits for your yes stands on its card with what was handed in, and "Change something" sends your words back', async ({ page }) => {
+  const p = work.projects.create({ name: 'A tide film', about: 'Ninety seconds', team: [1, 2], lead: 1, steps: [{ title: 'Cut the film', who: 2, after: [] }], start: true })
+  work.step(2, 'take', { project: p.id, step: 1 })
+  work.step(2, 'hand_in', { project: p.id, step: 1, text: 'Ninety seconds, with the music under the voice.', files: [work.file(2, 'cut-notes.txt', 'Three cuts.')] })
+  const wrong = await enter(page, '#/needs')
+  const card = page.getByRole('article').filter({ hasText: 'Cut the film' })
+  await expect(card.locator('.ncr')).toContainText('Ninety seconds, with the music under the voice.')
+  await expect(card.locator('.ncr')).toContainText('cut-notes.txt')
+  await expect(card.getByRole('button', { name: 'Take it' })).toBeVisible()
+  // without words it asks what should change
+  await card.getByRole('button', { name: 'Change something' }).click()
+  await card.getByRole('textbox').fill('The voice is too fast in the middle.')
+  await card.getByRole('button', { name: 'Change something' }).click()
+  await expect(page.getByRole('article').filter({ hasText: 'Cut the film' })).toHaveCount(0)
+  expect(work.projects.get(p.id).steps[0]).toMatchObject({ state: 'ready', said: 'The voice is too fast in the middle.' })
+  expect(wrong).toEqual([])
+})
+
 for (const theme of ['dark', 'light']) test(`everything fits and can be read at each width, ${theme}`, async ({ page }) => {
   const wait = work.projects.create({ name: 'It waits for a plan', about: 'Something', team: [1, 2, 3], lead: 2, files: [work.file(null, 'a-rather-long-name-of-a-picture-of-the-balcony.png')] }).id, plan = planned('A rather long name for a book about birds of the balcony'), run = planned('It runs'); work.projects.start(run)
   work.step(2, 'hand_in', { project: run, step: 1, text: 'Twelve birds come by.' }); yes(run)

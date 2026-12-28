@@ -35,7 +35,7 @@ export type ProjectView = {
   room: number; createdAt: number; startedAt: number | null; endedAt: number | null; done: number; of: number; steps: StepView[]
 }
 /** Something the owner has to see to. */
-export type Waiting = { id: string; kind: 'plan' | 'result' | 'question' | 'stuck' | 'yours' | 'money' | 'still'; project: number; name: string; step: { id: number; n: number; title: string } | null; /** 0: nobody of its team lives */ creature: number; /** the number of the plan, where it is about one */ plan?: number; at: number; text: string; /** a yes or no is the answer */ yes: boolean; /** of a question, to choose from; other words are an answer too */ options: string[] }
+export type Waiting = { id: string; kind: 'plan' | 'result' | 'question' | 'stuck' | 'yours' | 'money' | 'still'; project: number; name: string; step: { id: number; n: number; title: string } | null; /** 0: nobody of its team lives */ creature: number; /** the number of the plan, where it is about one */ plan?: number; at: number; text: string; /** a yes or no is the answer */ yes: boolean; /** of a question, to choose from; other words are an answer too */ options: string[]; /** of a result that waits for a yes: what was handed in, to look at where the question stands */ result?: { text: string | null; files: FileRef[] } }
 /** What a stretch of work cost. `counted`: whether its model has a price; `week`: the part of the plan's week it took; `ms`: awake where nothing else is counted; `open`: it is not all known yet. */
 export type Cost = { id: number; usd: number; counted: boolean; week?: number; ms?: number; open?: boolean }
 export type HandOver = { id: number; of: Life; heir: Life; at: number; /** when the projects and whiteboards were there */ doneAt: number | null; /** what did not go along */ trouble: string | null }
@@ -269,7 +269,7 @@ export class Projects {
       if (this.noPlan(p)) add('still', `q${p.id}`, any, p.changed_at, `It was asked for a plan for “${p.name}” and has not made one for a day.`, null)
       // a result can be looked at while the project is on pause
       for (const s of this.steps(p)) {
-        if (s.state === 'shown') add('result', `p${s.id}`, here(s.result_by), s.since, `It shows you “${s.title}” for “${p.name}”.`, s, true)
+        if (s.state === 'shown') { add('result', `p${s.id}`, here(s.result_by), s.since, `It shows you “${s.title}” for “${p.name}”.`, s, true); out.at(-1)!.result = { text: s.result, files: JSON.parse(s.files) as FileRef[] } }
         const q = s.state === 'asks' ? this.asks(s) : null
         if (q) add('question', `p${s.id}`, here(s.who), s.since, `It asks about “${s.title}” for “${p.name}”: ${q.text}`, s, false, q.options)
         if (this.still(p, s)) add('still', `p${s.id}`, here(s.who), s.since, `Nothing came of “${s.title}” for “${p.name}” for a day.`, s)
@@ -459,6 +459,8 @@ export class Projects {
     this.note(p, by, 'back', s, why)
     if (p.state === 'running') this.hand(p, s, by, 'back', why)
     else this.setStep(s, 'ready')
+    // whoever is in charge hears what the owner wants changed, also in a step of somebody else: it may belong to another part of the work
+    if (by.creature === PERSON && p.state === 'running' && !same(leadOf(p), doer(s))) this.tell(p, leadOf(p), 'wants', { step: s, words: why, by, wakes: true })
   }
   /** Names in these texts that somebody of the team does not know: the owner is asked, a creature is refused. */
   private checkNames(texts: string[], readers: Life[], by: Life, ok: unknown): void {
