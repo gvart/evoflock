@@ -338,6 +338,21 @@ test('what one wrote is answered here or put aside', async ({ page }) => {
   expect(sent).toEqual([{ aside: true }])
 })
 
+test('a plan never scrolls by itself: beside a question it is folded, before a yes all of it stands there', async ({ page }) => {
+  const steps = Array.from({ length: 14 }, (_, i) => ({ id: i + 1, n: i + 1, title: `Part ${i + 1}`, about: '', who: { name: 'Moss' }, state: 'ready', after: [], files: [] }))
+  const waits = [['p1-1', 'question', 'words', 'Which wood?'], ['q2-1', 'plan', 'yes', 'Shall it start?']].map(([id, what, answer, text]) => ({ id, from: 'project', what, answer, text, at: Date.now(), options: [], see: '/api/team-projects/77', project: { id: 77, name: 'A bird house', step: null } }))
+  await change(page, '/needs', () => { const n = NEEDS(); return { ...n, creatures: [{ ...n.creatures[0], reasons: [{ kind: 'asks', what: 'yes', level: 'warn', at: Date.now(), text: '', waits }] }] } })
+  await page.route('**/api/team-projects/77', (r) => r.fulfill({ json: { project: { id: 77, gives: 'A house for birds', most: null, steps } } }))
+  await enter(page, house.base, '#/needs', { size: 'lab' })
+  const asks = card(page, 'Which wood?'), plan = card(page, 'Shall it start?')
+  await expect(asks.getByText('The whole plan')).toBeVisible()
+  await expect(asks.getByText('Part 14')).toBeHidden()
+  await expect(plan.getByText('Part 14')).toBeVisible()
+  await asks.getByText('The whole plan').click()
+  await expect(asks.getByText('Part 14')).toBeVisible()
+  expect(await cards(page).locator('.ncv, .ncv *').evaluateAll((l) => l.filter((e) => ['auto', 'scroll'].includes(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight).length)).toBe(0)
+})
+
 test('something real: a step of yours is handed in, and a plan is read before a yes', async ({ page }) => {
   await enter(page, house.base, '#/needs', { size: 'lab' })
   const made = await page.evaluate(async () => {

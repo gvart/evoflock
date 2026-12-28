@@ -71,6 +71,8 @@ const KEEPER_UNITS = new Set([...OWNER_UNITS].filter((u) => u !== 'creature.serv
 // separately (a process, unit, cron or port lead, or a write to a persistent place).
 const KIOSK_DIRS = ['.config/chromium', '.cache']
 const CLAUDE_DIRS = ['.claude/backups', '.claude/file-history', '.claude/statsig', '.claude/todos', '.claude/projects', '.claude/shell-snapshots']
+// what it writes for one run alone, under a new name each time: which sessions run, with their keys, and which version is in use
+const CLAUDE_RUN = /^(\.claude\/sessions\/[^/]+\.(json|key)|\.local\/state\/claude\/locks\/[^/]+)$/
 // The pi coding agent, when the creature runs it by itself. (Our engine gives it a temporary folder outside the home and turns
 // these off, so what it starts for a wake reads and writes none of them.) Everything in a `.pi` folder, its own or a project's,
 // and in `.agents/skills` can change how it starts or acts: code and tools, instructions, a command in place of a key, the
@@ -103,7 +105,7 @@ export function ambient(kind: 'file' | 'unit', a: { root?: string; path?: string
   if (a.root !== 'home' || persistent('home', path)) return null
   const under = (d: string) => path.startsWith(`${d}/`)
   if (KIOSK_DIRS.some(under)) return "Routine: the screen's browser cache."
-  if (CLAUDE_DIRS.some(under)) return "Routine: files of the program it thinks with."
+  if (CLAUDE_DIRS.some(under) || CLAUDE_RUN.test(path)) return "Routine: files of the program it thinks with."
   if (PI_RECORDS.test(path)) return 'Routine: records a coding agent keeps by itself.'
   return null
 }
