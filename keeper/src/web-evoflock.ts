@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AnyCommand } from './helper-client.ts'
 import type { Result } from './helper.ts'
 import { NotDone, parseSaid, refFrom, type Evoflock } from './evoflock.ts'
-import { MAX_GENOME } from './genes.ts'
+import { MAX_GENOME, parseGenome } from './genes.ts'
+import { oddOf } from './genome-check.ts'
 
 /** evoflock.com for the pages: /api/evoflock. The key of the account never comes out. */
 export function evoflockRoutes(c: { site: Evoflock; ask(cmd: AnyCommand): Promise<Result>; json(res: ServerResponse, status: number, v: unknown): void; readBody(req: IncomingMessage, max?: number): Promise<unknown>; log(payload: Record<string, unknown>): void }) {
@@ -43,15 +44,20 @@ export function evoflockRoutes(c: { site: Evoflock; ask(cmd: AnyCommand): Promis
     'DELETE /login': () => { s.cancel(); return s.view() },
     'DELETE ': async () => { await s.out(); return s.view() },
     'GET /mine': async () => ({ agents: await s.mine() }),
+    'GET /one': async (_req, q) => ({ agent: await s.one(q.get('of')) }),
     'GET /agent': async (_req, q) => ({ agent: await s.offer(q.get('at')) }),
     'GET /agents': async (_req, q) => s.find({ q: q.get('q'), tag: q.get('tag'), sort: q.get('sort'), page: q.get('page'), official: q.get('official') }),
     'GET /newer': async () => ({ agents: await s.newer(((await c.ask({ do: 'genome-list' })).genomes ?? []).flatMap((g) => (g.from ? [g.from] : []))) }),
     'POST /bring': async (req) => bring(obj(await body(req)).at),
     'GET /confirms': () => ({ sent: s.sent() }),
     'POST /confirm': async (req) => { const o = obj(await body(req)); return confirm(o.run, o.genome) },
+    // which lines of a file to look at twice: before it is published it is read as the site has it, and marked as any file here
+    'POST /marks': async (req) => { const g = obj(await body(req, MAX_GENOME + 1024)).genome; try { return { odd: oddOf(parseGenome(g)) } } catch (err) { throw new NotDone((err as Error).message) } },
     'POST /share': async (req, q) => {
       const v = await body(req, MAX_GENOME + 64 * 1024), o = obj(v)
-      return { review: 'genome' in o ? await s.share(o.genome, q.get('agent'), parseSaid(o)) : await s.share(v, q.get('agent')) }
+      const review = 'genome' in o ? await s.share(o.genome, q.get('agent'), parseSaid(o)) : await s.share(v, q.get('agent'))
+      // upload: by this the desktop app finds it on the site
+      return { review, upload: review.slice(review.lastIndexOf('/') + 1) }
     },
   }
   return async (req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> => {

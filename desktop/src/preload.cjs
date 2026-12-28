@@ -31,6 +31,8 @@ if (location.protocol === 'file:') {
     record: (what) => ask('record', what),
     // 'state', 'bring' (fetches once what writes down speech), or a sound of 16,000 numbers a second: gives its words
     speech: (what) => ask('speech', what),
+    // {do: 'state' | 'start' | 'cancel' | 'end' | 'read' | 'publish' | 'drop' | 'change' | 'off', …}: what is public on evoflock.com
+    publish: (what) => ask('publish', what),
     houseErased: () => ask('houseErased'),
     onChange: (fn) => {
       const heard = (_e, state) => fn(state)

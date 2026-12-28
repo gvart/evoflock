@@ -6,7 +6,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 /** Said in each wake, so that nobody is taken for an agent who is none. */
-export const WHO_IS_AN_AGENT = "Only somebody who was woken here is an agent. A file that describes one is a draft: make it with draft_agent, send it, and call it a draft until your person has woken it. Helpers that you start for a part of your work are temporary: they are gone after it, so call them temporary helpers, never agents.";
+export const WHO_IS_AN_AGENT = "Only somebody who was woken here is an agent. A file that describes one is a draft: make it with draft_agent, tell your person its name, and call it a draft until your person has woken it. Helpers that you start for a part of your work are temporary: they are gone after it, so call them temporary helpers, never agents.";
 
 const DIR = "drafts";
 const line = (v: string) => v.replace(/\s+/g, " ").trim();
@@ -29,25 +29,40 @@ const SHAPE = {
 };
 export type Draft = z.infer<z.ZodObject<typeof SHAPE>>;
 
-/** Writes it into the home of whoever made it, and says where. One of the same name is replaced. */
+/** Lays the one that is there aside under another name, with the time it was written, unless the new one says the same. */
+function keepEarlier(file: string, genome: { made: number }): void {
+  let was: string;
+  try { was = fs.readFileSync(file, "utf8"); } catch { return; }
+  try { if (JSON.stringify({ ...JSON.parse(was), made: 0 }) === JSON.stringify({ ...genome, made: 0 })) return; } catch { /* no draft: it is kept as it is */ }
+  const base = file.slice(0, -".genome".length);
+  for (let n = 1; ; n++) {
+    const to = `${base} (earlier ${n}).genome`;
+    if (!fs.existsSync(to)) return fs.renameSync(file, to);
+  }
+}
+
+/** Writes it into the home of whoever made it, and says where. One of the same name that says something else stays beside it, so that
+ *  nothing of it is lost; the app shows the newest, with the earlier ones behind it. */
 export function writeDraft(homeDir: string, d: Draft, now: number): string {
   const name = d.name.replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 60) || "agent", dir = path.join(homeDir, DIR), file = path.join(dir, `${name}.genome`);
   const genes = { self: d.self, ...(d.voice?.length ? { voice: d.voice } : {}), ...(d.skills?.length ? { skills: items(d.skills) } : {}), ...(d.beliefs?.length ? { beliefs: items(d.beliefs) } : {}), ...(d.likes?.length ? { likes: items(d.likes) } : {}) };
   fs.mkdirSync(dir, { recursive: true });
   const needs = Object.fromEntries(Object.entries(d.needs ?? {}).flatMap(([k, l]): [string, unknown][] => (Array.isArray(l) ? (l.length ? [[k, [...new Set(l)]]] : []) : l === undefined ? [] : [[k, l]])));
-  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ format: "evoflock-genome", v: 1, name: d.name, made: now, day: null, generation: 1, genes, ...(Object.keys(needs).length ? { needs } : {}) }, null, 1)}\n`);
+  const genome = { format: "evoflock-genome", v: 1, name: d.name, made: now, day: null, generation: 1, genes, ...(Object.keys(needs).length ? { needs } : {}) };
+  keepEarlier(file, genome);
+  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(genome, null, 1)}\n`);
   fs.renameSync(`${file}.tmp`, file);
   return path.join(DIR, `${name}.genome`);
 }
 
 export function draftTool(server: McpServer, homeDir: string, now: () => number): void {
   server.registerTool("draft_agent", {
-    description: "Write a draft of a new agent, as a file in your home. Send it to your person with say and files: there it is a card with a button to wake it. Until they press it nobody lives there, and it can do no work.",
+    description: "Write a draft of a new agent. It stands in your person's app by itself, in the side menu, under Agents and in the Lab, where they read, test, train, wake or publish it. Write it again under the same name for a better one: the app shows the newest and keeps the earlier ones. Until they wake it nobody lives there, and it can do no work.",
     inputSchema: SHAPE,
   }, async (a): Promise<CallToolResult> => {
     try {
       const file = writeDraft(homeDir, a, now());
-      return { content: [{ type: "text", text: `The draft is in ${file}. It is a file, not an agent yet: send it with say and files: [${JSON.stringify(file)}], and tell your person that they can wake it there.` }] };
+      return { content: [{ type: "text", text: `The draft is written, and stands in your person's app under Drafts within a minute. Tell them its name; you need not send the file. It is not an agent until they wake it. Its file, for a team or a change: ${file}` }] };
     } catch (e) {
       return { isError: true, content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }] };
     }

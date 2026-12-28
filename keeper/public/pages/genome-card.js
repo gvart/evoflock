@@ -7,6 +7,7 @@ import { date } from '../lib/time.js'
 import { dialog, icon, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { doing } from './genome-tools.js'
+import { canDesk, go as toPublish } from './publish-parts.js'
 import { at, bodyWords, corners, count, cut, head, natureWords } from './versions-parts.js'
 
 const NAMES = { look: 'Look', nature: 'Nature', voice: 'Voice', self: 'Who it is', beliefs: 'Beliefs', skills: 'Can do', dreams: 'Dreams', memories: 'Memories' }
@@ -92,7 +93,7 @@ async function sendShare(cx, genes, fileWith) {
 const MOST = { about: 600, job: 300, answer: 2000, model: 60, notes: 500 } // as on the site
 const cutTo = (t, n) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t)
 /** What it handed in, as plain text. */
-const answerOf = (r) => [r.title, r.about, r.text, r.items.map((i) => `- ${[i.title, i.about, i.note].filter(Boolean).join(', ')}`).join('\n')].filter(Boolean).join('\n\n').trim()
+export const answerOf = (r) => [r.title, r.about, r.text, r.items.map((i) => `- ${[i.title, i.about, i.note].filter(Boolean).join(', ')}`).join('\n')].filter(Boolean).join('\n\n').trim()
 /** What stands beside it on its page there: a note, one example of its work, and what is new. All of it can be left out. */
 function saying(cx, s) {
   const put = (more) => cx.set({ share: { ...cx.state.share, ...more } })
@@ -106,6 +107,8 @@ function shareBox(cx, c, fileWith, off) {
   const s = cx.state.share, genes = [...c.genes].filter((g) => !PRIVATE.includes(g)), stay = PRIVATE.filter((g) => c.genes.has(g)).map((g) => NAMES[g].toLowerCase())
   const inside = s?.review ? html`<p>It lies on evoflock.com now, and only you can see it. Read it there once more, then publish it.</p><div class="tg"><a class="btn pri" href=${s.review} target="_blank" rel="noopener">Read and publish it</a><button type="button" class="btn" onclick=${() => cx.set({ share: null })}>Done</button></div>`
     : s?.agents ? html`${s.agents.length ? html`<label for="ga" class="lab">What is it there?</label>${pick({ id: 'ga', label: 'What is it there?', value: s.as, style: 'width:100%', options: [{ value: '', label: 'A new agent' }, ...s.agents.map((a) => ({ value: a.slug, label: `A new version of ${a.name}` }))], onchange: (as) => cx.set({ share: { ...s, as } }) })}` : html`<p>The file goes to evoflock.com. Nobody but you sees it until you publish it there.</p>`}${stay.length ? html`<p class="sm">Its ${stay.join(' and ')} stay here. They are never shared there.</p>` : ''}${saying(cx, s)}<div class="tg"><button type="button" class="btn pri" ?disabled=${s.busy || off || !genes.length || !s.job.trim() !== !s.answer.trim()} onclick=${() => sendShare(cx, genes, fileWith)}>Send it there</button><button type="button" class="btn" onclick=${() => cx.set({ share: null })}>Not now</button></div>`
+    // in the desktop app it is read and published right here
+    : canDesk() && !cx.creature.host ? html`<p>Everybody can find it on evoflock.com, install it and breed from it. You read all of it first.</p>${stay.length ? html`<p class="sm">Its ${stay.join(' and ')} stay here. They are never shared there.</p>` : ''}<div class="tg"><button type="button" class="btn" ?disabled=${off || !genes.length} onclick=${() => toPublish(cx, 'agent', cx.id, '', { with: genes.join(','), name: c.name.trim(), version: cx.sub[1] })}>${icon('up', 18)}Publish it</button></div>`
     : html`<p>Everybody can find it on evoflock.com, install it and breed from it.</p><div class="tg"><button type="button" class="btn" ?disabled=${s?.busy || off || !genes.length} onclick=${() => beginShare(cx)}>${icon('up', 18)}Share it on Evoflock</button></div>`
   return html`<div class="gc-sh" key="share"><h3 class="lab">Share it with everybody</h3>${inside}</div>`
 }

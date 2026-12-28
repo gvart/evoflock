@@ -124,6 +124,18 @@ test('a house without any key: tests, training and a mix are asked with the plan
   assert.equal(w.asked(), 0, 'a model with a key was asked')
 })
 
+test('a draft that nobody woke is tested, measured and trained with the plan, without any key', async (t) => {
+  const asked: string[] = [], w = await lab(t, () => undefined, { claude: async (q) => { asked.push(q.model); return planSays(says(q), 0.1, 0.1, T0) } })
+  const { card } = await w.ok({ do: 'genome-add', wrote: 1, genome: { format: 'evoflock-genome', v: 1, name: 'Torwend', made: 1, day: null, generation: 1, genes: { self: 'You are Torwend.', skills: [{ text: 'Ask for the length first.', strength: 0.7, valence: 0 }] } } }), who = { genome: card!.id }
+  const tested = await w.did({ ...w.start('test', { who: [who], tests: [w.colors] }), model: 'claude-sonnet' })
+  assert.deepEqual([tested.state, asked.length], ['done', 10], tested.why)
+  const measured = await w.did({ ...w.start('bench', { bench: 'core-2', who: [who], times: 1 }), model: 'claude-sonnet' })
+  assert.deepEqual([measured.state, measured.spent, measured.who[0].name], ['done', 0, 'Torwend'], measured.why)
+  const trained = await w.did({ ...w.start('train', { who, test: w.colors, goal: 10, rounds: 1 }), model: 'claude-sonnet' })
+  assert.equal(trained.state, 'done', trained.why)
+  assert.equal(w.asked(), 0, 'a model with a key was asked')
+})
+
 test('the answer names the model that gave it, by its full name: a benchmark is said of that one, not of a short name', () => {
   const lines = (l: object[]) => l.map((x) => JSON.stringify(x)).join('\n'), result = { type: 'result', subtype: 'success', is_error: false, result: 'ok' }
   // what was asked for stands first, and what answered stands with the answer: the second counts

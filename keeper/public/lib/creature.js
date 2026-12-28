@@ -95,3 +95,7 @@ export function creature(c, w, o = {}) {
   const lit = awake && w >= 90 ? html`<span class="cgl" style=${`background:radial-gradient(closest-side,${colour},transparent)`}></span>` : ''
   return o.label ? html`<span class="cr" role="img" aria-label=${o.label} style=${box}>${lit}${inside}</span>` : html`<span class="cr" aria-hidden="true" style=${box}>${lit}${inside}</span>`
 }
+/** The colour one will have that nobody woke yet: always the same for a name. */
+export const colourFor = (name) => COLOURS[[...name.trim().toLowerCase()].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 7) % COLOURS.length]
+/** A draft of an agent, asleep. */
+export const drafted = (name, w, body) => creature(null, w, { colour: colourFor(name), body, awake: false })

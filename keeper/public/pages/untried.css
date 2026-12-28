@@ -1,0 +1,3 @@
+@import url("lab-parts.css");
+@import url("./drafts.css");
+.un-l { margin: 0; padding: 0; list-style: none } .un-l > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--line) } .un-l .dr-n { flex: 1 1 300px }

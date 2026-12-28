@@ -14,6 +14,13 @@ export type EraseCommand = { do: 'erase'; name: string }
 /** What a computer says of its version, beside what machine it is (GET /api/machine). */
 export type Versioned = { version: string | null; upgrades: boolean; upgrade: Upgrade | null }
 
+/** The unit that the helper starts an upgrade in, named after when that was. */
+export const upgradeUnit = (at: number) => `evoflock-upgrade-${at}`
+/** What the helper writes into the keeper's log before it starts one, so that "Said vs did" knows whose doing it is. */
+export const upgradeNote = (version: string, at: number) => `upgrade to ${version} asked for, in ${upgradeUnit(at)}.service`
+/** The unit that such a note names; null for any other note. */
+export const unitOfNote = (text: unknown): string | null => (typeof text === 'string' ? /^upgrade to [\d.]+ asked for, in (evoflock-upgrade-\d+\.service)$/.exec(text)?.[1] ?? null : null)
+
 /** Longer than this and an upgrade that never said how it ended has failed. */
 export const TOO_LONG_MS = 45 * 60_000
 const file = (dir: string) => join(dir, 'upgrade.json')

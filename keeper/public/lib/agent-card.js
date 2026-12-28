@@ -3,7 +3,8 @@
 import { href } from '../routes.js'
 import { get, post } from './api.js'
 import { changed, fileUrl } from './chat.js'
-import { creature, GONE } from './creature.js'
+import { creature, drafted, GONE } from './creature.js'
+import { askDrafts, house } from './house.js'
 import { did, icon } from './ui.js'
 import { html } from './view.js'
 
@@ -32,12 +33,17 @@ export function agentCard(f, plain) {
   const k = known.get(f.id)
   if (!k) void look(f)
   if (!k?.v) return plain
+  // it stands among the drafts of the app by itself: the newest one is opened there, and an earlier one leads to it
+  const at = house.drafts.find((d) => [d, ...d.older].some((x) => x.sent?.includes(f.id)))
+  if (at && !at.sent?.includes(f.id)) return html`<p class="sm dfo">An earlier draft of ${at.name}. <a href=${href('draft', { sub: at.id })}>Open the newest</a></p>`
+  if (!at && !k.asked) { k.asked = true; void askDrafts().then(changed) }
   const { name, genes } = k.v, about = typeof genes.self === 'string' ? first(genes.self) : '', can = Array.isArray(genes.skills) ? genes.skills.length : 0
   // what its file says it has to have: names as they stand there, the wake page says what of it is here
   const n = k.v.needs, list = (l) => (Array.isArray(l) ? l.filter((x) => typeof x === 'string' && x).slice(0, 6) : [])
   const needs = [[...list(n?.connections), ...list(n?.programs)].join(', '), list(n?.references).length ? `from you: ${list(n.references).join('; ')}` : ''].filter(Boolean).join('. ')
   const wake = () => did(async () => { const g = await bring(k); go('mix', { sub: ['new', `genome@${g.id}`] }) })
   const inside = () => did(async () => { const g = await bring(k); await (await import('../pages/genome-card.js')).read({ go }, g) })
+  if (at) return html`<article class="dfc" aria-label=${`${name}, a draft of an agent`}><div class="dfh"><span class="dfp" aria-hidden="true">${drafted(name, 48)}</span><b>${name}</b><span class="dft">Draft</span></div>${about ? html`<p class="sf">${about}</p>` : ''}<p class="sm">It is in the side menu, under Agents and in the Lab. It costs nothing until you wake it.</p>${needs ? html`<p class="sm dfn">Needs ${needs}.</p>` : ''}<div class="tg"><a class="btn pri" href=${href('draft', { sub: at.id })}>Open ${name}</a></div></article>`
   return html`<article class="dfc" aria-label=${`${name}, a draft of an agent`}><div class="dfh"><span class="dfp" aria-hidden="true">${creature({ id: 0 }, 48, { colour: GONE, awake: false })}</span><b>${name}</b><span class="dft">Draft</span></div><p class="sm">Still a file. Nobody lives there until you wake it.</p>${about ? html`<p class="sf">${about}</p>` : ''}${can ? html`<p class="sm">${can} ${can === 1 ? 'skill' : 'skills'}</p>` : ''}
 ${needs ? html`<p class="sm dfn">Needs ${needs}.</p>` : ''}<div class="tg"><button type="button" class="btn pri" onclick=${wake}>Wake ${name}</button><button type="button" class="btn" onclick=${inside}>Look inside</button><a class="btn" href=${fileUrl(f.id)} download=${f.name}>${icon('save', 18)}Save file</a></div></article>`
 }
