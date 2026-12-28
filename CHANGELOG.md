@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.18.0](https://github.com/gvart/evoflock/compare/v0.17.0...v0.18.0) (2026-12-28)
+
+
+### New
+
+* a plan step can be the work of an agent that comes only for it ([#238](https://github.com/gvart/evoflock/issues/238)) ([7cf8423](https://github.com/gvart/evoflock/commit/7cf8423674eb97a433fe802597073346374f8344))
+* a result stands on its card, and "Change something" reaches whoever is in charge ([#244](https://github.com/gvart/evoflock/issues/244)) ([9d33158](https://github.com/gvart/evoflock/commit/9d331586e305151df1eba0981a8a3b33652c1119))
+* agents get a program for sound and film, and are told what it cannot make ([#245](https://github.com/gvart/evoflock/issues/245)) ([09ebacf](https://github.com/gvart/evoflock/commit/09ebacf88dca9747d707573e173ed135c3d9b9eb))
+* agents put videos on YouTube, and post on Instagram and TikTok, each after a yes ([#239](https://github.com/gvart/evoflock/issues/239)) ([e136b16](https://github.com/gvart/evoflock/commit/e136b16729bc9e4905d3066525e7e2f616bd19c1))
+* an agent asks everything it needs in one card, with a suggestion for each ([#236](https://github.com/gvart/evoflock/issues/236)) ([bfd376b](https://github.com/gvart/evoflock/commit/bfd376b4c5547d8a671b800402ecd1b9cb5204b3))
+* an agent goes into another tool as a short page that looks up its beliefs and skills ([#229](https://github.com/gvart/evoflock/issues/229)) ([232064e](https://github.com/gvart/evoflock/commit/232064e76f44b784c3a38049d33be1cf694ec452))
+* an agent hands a project to one that leads it, with the files you gave ([#242](https://github.com/gvart/evoflock/issues/242)) ([2cc37c3](https://github.com/gvart/evoflock/commit/2cc37c3e31d7dc090ab184bf754b75a0008a0b19))
+* an agent looks for agents here and on evoflock.com, and proposes a team as one card ([#243](https://github.com/gvart/evoflock/issues/243)) ([af5e4ae](https://github.com/gvart/evoflock/commit/af5e4ae9c6711bae5b02dd4acac2332253a7fddf))
+* an agent's file says what it needs, and a plan says what is missing before it starts ([#241](https://github.com/gvart/evoflock/issues/241)) ([a153925](https://github.com/gvart/evoflock/commit/a15392597c23ee37c4a9f7924ffd016e70ec454a))
+
+
+### Fixed
+
+* "Open the conversation" opens at the question, and reports open inside the app ([#250](https://github.com/gvart/evoflock/issues/250)) ([e91d653](https://github.com/gvart/evoflock/commit/e91d653899dda4da72e20e72bb58cbb8403edc71))
+* "Wake it now" in Talk is large enough to press on a phone ([#240](https://github.com/gvart/evoflock/issues/240)) ([79db60d](https://github.com/gvart/evoflock/commit/79db60d12412fff919af4a4d092e11bae1c1b99b))
+* an update removes the agents' old image, and looks for enough room first ([#247](https://github.com/gvart/evoflock/issues/247)) ([8dc44b6](https://github.com/gvart/evoflock/commit/8dc44b649b81f9fb36f10744deec178d95694ca3))
+* ask specialists for sources and licences, and let an agent have 4 GB of memory ([#248](https://github.com/gvart/evoflock/issues/248)) ([bcb463d](https://github.com/gvart/evoflock/commit/bcb463dc2dac254abf0bb70f4dc00eb0d2c6a8dd))
+* files Claude names anew on each run don't look odd, and a plan on a card doesn't scroll by itself ([#249](https://github.com/gvart/evoflock/issues/249)) ([520dd57](https://github.com/gvart/evoflock/commit/520dd570ef10f4fcb0c24d7fb1674d9efa19d04a))
+* show what an agent uses of your plan instead of dollars ([#237](https://github.com/gvart/evoflock/issues/237)) ([da4990b](https://github.com/gvart/evoflock/commit/da4990bc235f33637af0dd54b6cac593b723e288))
+
 ## [0.17.0](https://github.com/gvart/evoflock/compare/v0.16.0...v0.17.0) (2026-12-27)
 
 
