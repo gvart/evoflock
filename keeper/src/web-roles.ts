@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AccessCommand } from './access.ts'
 import type { TrialCommand } from './trials.ts'
 import { askText, type Ask, type AskCommand } from './asks.ts'
+import { seenAs } from './file-types.ts'
 import { No, type Chat, type People } from './chat.ts'
 import type { Board } from './board.ts'
 import type { Result } from './helper.ts'
@@ -60,6 +61,9 @@ export function parseCommand(text: unknown, living: { id: number; name: string |
   return one ? { ...said, who: [one.id] } : `nobody here is called ${rest}`
 }
 
+/** how often it looks whether a long call is over; only for tests */
+export const FOLLOW = { ms: 30_000 }
+
 export function rolePages({ ask, json, readBody, log, house }: Needs) {
   const named = (id: number) => ({ id, name: house.people.name(id) })
   const act = (a: ActView) => ({ ...a, by: a.by === null ? null : named(a.by), target: a.target === null ? null : named(a.target) })
@@ -112,8 +116,41 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     done({ ok: results.every((r) => r.ok), do: p.tool === 'pause' && p.off ? 'go' : p.tool, results })
   }
 
+  /** A picture or a film that waits for a yes, or the part of it that the page asks for: a player goes to any place in it. */
+  async function fileTo(req: IncomingMessage, res: ServerResponse, id: string, n: number): Promise<void> {
+    const [, a, z] = /^bytes=(\d{1,12})-(\d{0,12})$/.exec(req.headers.range ?? '') ?? [], start = Number(a ?? 0)
+    const piece = async (from: number) => { const r = await ask({ do: 'ask-file', id, n, from }); return r.ok && r.ask?.piece ? { got: { ...r.ask.piece, data: Buffer.from(r.ask.piece.data, 'base64') } } : { got: null, r } }
+    const first = await piece(start)
+    if (!first.got) return failed(res, first.r)
+    let p = first.got
+    const { size, name } = p, end = Math.min(z ? Number(z) : size - 1, size - 1), type = seenAs(name)
+    if (!type) return json(res, 415, { ok: false, error: 'this file can only be saved' })
+    if (a !== undefined && start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return void res.end() }
+    // a creature made it: shown only as what it is by its name
+    res.writeHead(a === undefined ? 200 : 206, { 'content-type': type, 'content-length': String(end - start + 1), 'accept-ranges': 'bytes', ...(a === undefined ? {} : { 'content-range': `bytes ${start}-${end}/${size}` }), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
+    for (let at = start; ;) {
+      const part = p.data.subarray(0, end + 1 - at)
+      if (!part.length) return void res.destroy()
+      if (!res.write(part)) await new Promise<void>((go) => { const on = () => { res.off('drain', on); res.off('close', on); go() }; res.on('drain', on); res.on('close', on) })
+      at += part.length
+      if (res.destroyed) return
+      if (at > end) return void res.end()
+      const next = (await piece(at)).got
+      if (!next || next.size !== size) return void res.destroy()
+      p = next
+    }
+  }
+  /** A call with a large file goes on after the yes: whoever asked is told when it is over. */
+  async function follow(id: string): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+      await new Promise((go) => setTimeout(go, FOLLOW.ms).unref())
+      const a = (await ask({ do: 'ask-list' })).ask?.asks?.find((x) => x.id === id)
+      if (a && a.state !== 'running') return tell(a, true, undefined)
+    }
+  }
+
   async function asks(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-    const [, id, body] = /^\/api\/asks(?:\/([a-z0-9]{1,20})(\/body)?)?$/.exec(path) ?? []
+    const [, id, body, file] = /^\/api\/asks(?:\/([a-z0-9]{1,20})(?:(\/body)|\/file\/(\d{1,2}))?)?$/.exec(path) ?? []
     if (req.method === 'GET' && path === '/api/asks') {
       const r = await ask({ do: 'ask-list' })
       if (!r.ok || !r.ask?.asks) failed(res, r)
@@ -130,7 +167,8 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
       res.end(data)
       return true
     }
-    if (req.method !== 'POST' || body) return false
+    if (req.method === 'GET' && file !== undefined) { await fileTo(req, res, id, Number(file)); return true }
+    if (req.method !== 'POST' || body || file !== undefined) return false
     const b = await said(req, res)
     if (!b) return true
     const r = await answer(id, b)
@@ -148,7 +186,8 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     const then = !yes ? ` Your person said no.${words}${words ? '' : ' Do not ask for it again today.'}`
       : 'grant' in a ? ` Your person said yes${right?.project ? '' : right?.always ? ', and it holds until they take it back' : ', for a day from now'}.${words} Go on with it.`
       : a.state === 'failed' ? ` Your person said yes, but it could not be done${a.say ? `: ${a.say}` : '.'}${words}`
-      : ` Your person said yes, and it is done.${words}`
+      : a.state === 'running' ? ` Your person said yes, and it is on its way now, which can take some minutes. You are told when it is over; do not send it again.${words}`
+      : ` Your person said yes, and it is done${a.say ? `: ${a.say}` : '.'}${words}`
     try { house.chat()?.tellAnswer(a.creature, asked + then, yes || words !== '') } catch (err) { console.error('web: telling an answer', err) }
   }
   /** Questions that need no answer any more, as the person allowed the same in another way: they close, whoever asked goes on,
@@ -200,6 +239,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     }
     log({ do: 'ask-answer', ok: r.ok, yes: b.yes === true, ...(one ? { creature: one.creature, ...('call' in one ? { connection: one.call.connection.name } : 'act' in one ? { tool: one.act.tool, target: one.act.target } : {}) } : {}), ...(r.error ? { error: r.error } : {}) })
     if (r.ok && one) tell(one, b.yes === true, b.why)
+    if (r.ok && one?.state === 'running') void follow(id).catch((err) => console.error('web: a call that goes on', err))
     if (r.ok && b.yes === true && one && 'grant' in one) await settle()
     return r.ok && one ? { status: 200, body: { ok: true, ask: asked(one) } } : failure(r)
   }

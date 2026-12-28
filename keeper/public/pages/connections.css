@@ -24,6 +24,8 @@
 .cnp textarea { display: block; width: 100%; height: auto; padding: var(--sp-3) var(--sp-3); font: 500 14px/1.6 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; resize: vertical }
 .cnu { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0 } .cnu > textarea { min-height: 300px } .cnx .cnu > textarea { min-height: 150px } .cngd { justify-content: space-between } .cngd .sg { background: var(--raised) } .cnu > .pri { align-self: flex-start }
 .cngt { overflow-wrap: anywhere } .cngt h3 { margin: var(--sp-3) 0 var(--sp-1) } .cngt h3:first-child { margin-top: 0 } .cngt p { margin-top: var(--sp-1); color: var(--t2) } .cnl { display: flex; gap: var(--sp-2) } .cnl > span:first-child { color: var(--acc) } .cnl > span:last-child { min-width: 0 }
+.cnfs { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-4); border-bottom: 1px solid var(--line) } .cnfs p { margin: 0 }
+.cnsi { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-4) } .cnsi > div { flex: 1 1 320px; max-width: 70ch } .cnsi p { margin: 0 } .cnsi .ais { flex: 1 1 100% }
 .cna { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0 } .cna > section + section { margin-top: var(--sp-3) }
 .cnm > label { display: flex; align-items: center; gap: var(--sp-3); min-height: 56px; cursor: pointer } .cnm b { font-weight: 600 } .cnm .sm { display: block }
 .cnw { max-height: 420px; overflow: auto } .cnw > label { display: flex; align-items: center; gap: var(--sp-3); min-height: 56px; border-top: 1px solid var(--line); cursor: pointer } .cnw .el { flex: 1 } .cnw input { flex: none; margin-right: 2px }

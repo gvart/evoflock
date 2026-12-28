@@ -1,18 +1,19 @@
 import { createHash } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { oneLine, type AskRow, type Asks, type AskShown, type Does } from './connection-asks.ts'
+import { heldIn, oneLine, type AskRow, type Asks, type AskShown, type Does } from './connection-asks.ts'
 import { baseOf, HEADERS, isSecret, onlyLooks, shownBase, type May } from './connection-kinds.ts'
 import { closedFor, creatureWith, kindFor, markOf, mayNow, readStore, readTokens, type Connection } from './connection-store.ts'
 import type { NewUse, Uses } from './connection-uses.ts'
-import { hasTools, isToolCall, readyTool, toolPlace, tryTools } from './connection-tools.ts'
+import { fileOf, hasTools, isToolCall, readyTool, toolPlace, tryTools } from './connection-tools.ts'
 import { Refused } from './formats.ts'
-import { Unsure, type At } from './tool-kit.ts'
+import type { Held, HeldFiles } from './held-files.ts'
+import { partOf, sizeOfFile, Unsure, type At } from './tool-kit.ts'
 
 /** How a creature uses a connection: it says what to call, and the call is made here with the secret added. It gets the
  *  answer with the secret taken out, should the service repeat it. What it reads from here must not tell of anything
  *  around it. */
 export type Call = { method: string; path: string; headers?: Record<string, string>; body?: Buffer }
-export type Answer = { status: number; headers: Record<string, string>; body: Buffer }
+export type Answer = { status: number; headers: Record<string, string>; body: Buffer; /** what came of it, in words for the person */ say?: string }
 
 const MB = 1024 * 1024
 const MAX_SENT = 5 * MB, MAX_ANSWER = 5 * MB
@@ -71,9 +72,9 @@ class NeedsYes extends Error {
  *  or null when it never reached the service. It throws when the call may not be made. */
 type Count = (looks: boolean, path: string, does?: Does) => (status: number | null) => void
 const NEVER_THERE = /^(ENOTFOUND|ECONNREFUSED|EAI_AGAIN)$/
-type How = { gone?: AbortSignal; ms?: number; free?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string }
+type How = { gone?: AbortSignal; ms?: number; free?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null }
 const inTime = (o: How) => { const late = AbortSignal.timeout(o.ms ?? MAX_MS); return { late, signal: AbortSignal.any([late, ...(o.gone ? [o.gone] : [])]) } }
-const atOf = (c: Connection, o: How, signal: AbortSignal): At => ({ values: c.values, signal, zone: o.zone ?? 'UTC', now: Date.now(), key: createHash('sha256').update(JSON.stringify([c.id, c.kind, c.values, o.who ?? ''])).digest('hex') })
+const atOf = (c: Connection, o: How, signal: AbortSignal): At => ({ values: c.values, signal, zone: o.zone ?? 'UTC', now: Date.now(), key: createHash('sha256').update(JSON.stringify([c.id, c.kind, c.values, o.who ?? ''])).digest('hex'), ...(o.held ? { held: o.held } : {}) })
 const codeOf = (err: unknown) => { const e = err as { code?: unknown; cause?: { code?: unknown } }; return String(e.cause?.code ?? e.code ?? '') }
 /** What went wrong while a tool was used, in words that hold nothing secret. */
 function wrongOf(c: Connection, err: unknown, late: AbortSignal, unsure: boolean): Refused {
@@ -89,7 +90,7 @@ async function useTool(c: Connection, a: Call, may: May, o: How): Promise<Answer
   let ready, shown: AskShown | undefined
   try {
     ready = await readyTool(c.kind, a, at)
-    if (may === 'ask' && !ready.looks) shown = await ready.shows()
+    if (!ready.looks && !o.free && (may === 'ask' || (may === 'alone' && ready.always))) shown = await ready.shows()
   } catch (err) { throw wrongOf(c, err, late, false) }
   if (shown) throw new NeedsYes(ready.call, { does: ready.does, shown })
   if (may === 'look' && !ready.looks) throw new Refused(403, SAY.look)
@@ -207,10 +208,14 @@ async function bodyOf(req: IncomingMessage, max: number): Promise<Record<string,
 }
 /** Longer than any call may take is not waited for by whoever says yes. */
 const YES_MS = 45_000
+/** A large file takes longer: whoever said yes is told that it is on its way, and it goes on. */
+const LONG_MS = 45 * 60_000, PATIENT_MS = 40_000
+const PIECE = 1024 * 1024
 
 /** What the relay answers below /connections. Read anew at every call: one that was taken back ends at once. `asks`: where
  *  calls wait for a yes; without it none that needs one is made. */
-export function connectionRoutes(dir: string, asks: () => Asks | null = () => null, uses: () => Uses | null = () => null, zone: () => string = () => 'UTC') {
+export function connectionRoutes(dir: string, asks: () => Asks | null = () => null, uses: () => Uses | null = () => null, zone: () => string = () => 'UTC', files: () => HeldFiles | null = () => null, patient = PATIENT_MS) {
+  const heldOf = (creature: number) => (id: string) => files()?.find(creature, id) ?? null
   /** Keeps a call that does more than look, or whose answer is kept in a file. Where money is counted, none is made that is not. */
   const counting = (c: Connection, who: Pick<NewUse, 'creature' | 'life' | 'ask'>, method: string, file: string | null): Count => (looks, path, does) => {
     if (looks && !file) return () => {}
@@ -236,7 +241,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
     (tokens[r.creature] === r.mark ? s.connections.find((c) => c.id === r.connection && c.given.some((g) => g.creature === r.creature && g.life === r.life) && kindFor(c)?.use && !closedFor(s, c, r.creature)) : undefined)
   const own = (r: AskRow) => ({ id: r.id, connection: r.connection, name: r.name, method: r.call.method, path: r.call.path, at: r.at, state: r.state, answeredAt: r.answeredAt, status: r.status, say: r.say })
 
-  async function creature(req: IncomingMessage, res: ServerResponse, address: string, token: string | undefined): Promise<void> {
+  async function creature(req: IncomingMessage, res: ServerResponse, address: string, token: string | undefined, query = ''): Promise<void> {
     const me = token ? creatureWith(dir, token) : null
     if (me === null) throw new Refused(401, 'this needs your token')
     const store = readable
@@ -254,6 +259,13 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       if (!r) throw new Refused(404, 'you did not ask for that')
       const got = askable().got(r.id)
       return json(res, { ...own(r), ...(got ? { answer: { status: got.status, headers: got.headers, body: got.body.toString('base64') } } : {}) })
+    }
+    if (address === '/connections/files' && req.method === 'POST') {
+      const q = new URLSearchParams(query), all = files()
+      if (!all) throw new Refused(503, 'large files cannot be taken right now')
+      if (!mine().some((c) => hasTools(c.kind))) throw new Refused(403, SAY.none)
+      const f = await all.take(req, { creature: me, mark: markOf(token!) }, q.get('name') ?? '', Number(q.get('size')))
+      return json(res, { id: f.id, name: f.name, size: f.size })
     }
     const left = (c: Connection) => {
       const all = c.money && uses()
@@ -279,7 +291,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       const s = store(), now = find(s)
       const call: Call = { method: v.method.toUpperCase(), path: v.path, headers: v.headers as Record<string, string> | undefined, ...(typeof v.body === 'string' ? { body: Buffer.from(v.body, 'base64') } : {}) }
       try {
-        const a = await callWith(now, call, { gone: gone.signal, may: mayNow(s, now, me), zone: zone(), who: `${me} ${lifeOf(now, me)}`, count: counting(now, { creature: me, life: lifeOf(now, me) }, call.method, oneLine(v.file, 300)) })
+        const a = await callWith(now, call, { gone: gone.signal, may: mayNow(s, now, me), zone: zone(), who: `${me} ${lifeOf(now, me)}`, held: heldOf(me), count: counting(now, { creature: me, life: lifeOf(now, me) }, call.method, oneLine(v.file, 300)) })
         how = String(a.status)
         json(res, { status: a.status, headers: a.headers, body: a.body.toString('base64') })
       } catch (err) {
@@ -310,28 +322,44 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       const s = readable(), tokens = readTokens(dir)
       return json(res, { asks: a.list((r) => stillHas(r, s, tokens) !== undefined) })
     }
-    const [, id, body] = /^\/asks\/(c[0-9a-f]{12})(\/body)?$/.exec(address) ?? []
+    const [, id, body, file] = /^\/asks\/(c[0-9a-f]{12})(?:(\/body)|\/file\/(\d{1,2}))?$/.exec(address) ?? []
     const r = id ? a.get(id) : null
     if (!r) throw new Refused(404, 'no such question')
     if (body && req.method === 'GET') return json(res, { body: (r.call.body ?? Buffer.alloc(0)).toString('base64') })
-    if (body || req.method !== 'POST') throw new Refused(404, 'not found')
+    if (file !== undefined && req.method === 'GET') {
+      const from = Number(new URLSearchParams(query).get('from') ?? 0)
+      if (!Number.isSafeInteger(from) || from < 0) throw new Refused(400, 'from must be a number of bytes')
+      const f = fileOf(r.call.body, { held: heldOf(r.creature) } as At, Number(file))
+      return json(res, { name: f.name, size: sizeOfFile(f), data: partOf(f, from, PIECE).toString('base64') })
+    }
+    if (body || file !== undefined || req.method !== 'POST') throw new Refused(404, 'not found')
     const v = await bodyOf(req, 8 * 1024)
     if (typeof v.yes !== 'boolean') throw new Refused(400, 'yes must be true or false')
     const late = () => new Refused(409, 'this was answered already, or waits no more')
-    if (!v.yes) { if (!a.refuse(r.id, oneLine(v.why, 500))) throw late(); return json(res, { ask: a.view(a.get(r.id)!) }) }
+    if (!v.yes) { if (!a.refuse(r.id, oneLine(v.why, 500))) throw late(); files()?.done(heldIn(r.call.body)); return json(res, { ask: a.view(a.get(r.id)!) }) }
     if (!a.claim(r.id)) throw late()
-    const from = Date.now()
-    try {
-      const c = stillHas(r)
-      if (!c) a.fail(r.id, 'gone', 'the connection was taken back, or it lives no more')
-      else if (c.may === 'look') a.fail(r.id, 'gone', 'only looking is allowed with this connection now')
-      // the person read where it goes; it goes nowhere else
-      else if (placeOf(c) !== r.to) a.fail(r.id, 'gone', 'the connection has another address now')
-      else a.answered(r.id, await callWith(c, r.call, { free: true, ms: YES_MS, zone: zone(), who: `${r.creature} ${r.life}`, count: counting(c, { creature: r.creature, life: r.life, ask: r.id }, r.call.method, null) }))
-    } catch (err) { a.fail(r.id, 'failed', err instanceof Refused ? err.message : 'it could not be made'); if (!(err instanceof Refused)) console.error('a call after a yes:', (err as Error).message) }
-    const done = a.get(r.id)!
-    console.log(`creature ${r.creature}: connection ${r.connection}: ${r.id} after a yes: ${done.status ?? done.state} in ${Date.now() - from} ms`)
-    json(res, { ask: a.view(done) })
+    const from = Date.now(), large = heldIn(r.call.body)
+    const made = (async () => {
+      try {
+        const c = stillHas(r)
+        if (!c) a.fail(r.id, 'gone', 'the connection was taken back, or it lives no more')
+        else if (c.may === 'look') a.fail(r.id, 'gone', 'only looking is allowed with this connection now')
+        // the person read where it goes; it goes nowhere else
+        else if (placeOf(c) !== r.to) a.fail(r.id, 'gone', 'the connection has another address now')
+        else a.answered(r.id, await callWith(c, r.call, { free: true, ms: large.length ? LONG_MS : YES_MS, zone: zone(), who: `${r.creature} ${r.life}`, held: heldOf(r.creature), count: counting(c, { creature: r.creature, life: r.life, ask: r.id }, r.call.method, null) }))
+      } catch (err) { a.fail(r.id, 'failed', err instanceof Refused ? err.message : 'it could not be made'); if (!(err instanceof Refused)) console.error('a call after a yes:', (err as Error).message) }
+      const done = a.get(r.id)!
+      console.log(`creature ${r.creature}: connection ${r.connection}: ${r.id} after a yes: ${done.status ?? done.state} in ${Date.now() - from} ms`)
+      files()?.done(large)
+    })()
+    if (!large.length) await made
+    else {
+      let timer: NodeJS.Timeout | undefined
+      made.catch((err: Error) => console.error('a long call after a yes:', err.message))
+      await Promise.race([made, new Promise((go) => { timer = setTimeout(go, patient) })])
+      clearTimeout(timer)
+    }
+    json(res, { ask: a.view(a.get(r.id)!) })
   }
   return { creature, person }
 }

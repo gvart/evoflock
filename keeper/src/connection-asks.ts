@@ -10,7 +10,7 @@ export type AskState = 'waiting' | 'running' | 'done' | 'failed' | 'no' | 'gone'
 /** What a call does, as far as it can be told from outside: for the words on the page, never for a decision. */
 export type Does = 'sends' | 'pays' | 'deletes' | 'changes'
 /** A call of a tool as a person reads it: which one, and each of its inputs in words. */
-export type AskShown = { tool?: string; lines: Line[] }
+export type AskShown = { tool?: string; /** what whoever asks wants to do, after "wants to" */ wants?: string; lines: Line[]; /** pictures and films among its files, which the page can show; n: which file */ files?: { n: number; name: string; type: string; size: number }[] }
 export type NewAsk = { creature: number; life: number; /** of its token */ mark: string; connection: string; name: string; kind: string; does: Does; to: string; why: string | null; call: Call; shown?: AskShown | null }
 export type AskRow = NewAsk & { id: string; at: number; state: AskState; answeredAt: number | null; status: number | null; say: string | null }
 export type AskView = { id: string; creature: number; at: number; connection: { id: string; name: string; kind: string }; does: Does; method: string; to: string; path: string; headers: Record<string, string>
@@ -30,6 +30,9 @@ export const oneLine = (v: unknown, max: number): string | null => (typeof v ===
 const visible = (s: string) => s.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, (c) => (c === '\t' || c === '\r' ? ' ' : `[U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}]`))
 const textOf = (b: Uint8Array): string | null => { try { const s = new TextDecoder('utf-8', { fatal: true }).decode(b); return s.includes('\u0000') ? null : s } catch { return null } }
 const same = (a: Pick<NewAsk, 'connection' | 'call'>) => createHash('sha256').update(JSON.stringify([a.connection, a.call.method, a.call.path, a.call.headers ?? {}])).update('\n').update(a.call.body ?? '').digest('hex')
+
+/** The large files a call names. In a text of its own the quotes would be escaped. */
+export const heldIn = (body: Buffer | undefined): string[] => [...(body?.toString('latin1') ?? '').matchAll(/"held":"(f[0-9a-f]{24})"/g)].map((m) => m[1]!)
 
 export function openAsks(file: string, now: () => number) {
   const db = new DatabaseSync(file)
@@ -83,12 +86,14 @@ export function openAsks(file: string, now: () => number) {
       })
     },
     get,
+    /** The large files that a call which waits, or is being made, needs. */
+    held: (): Set<string> => new Set(all("SELECT body FROM asks WHERE state IN ('waiting', 'running') AND body IS NOT NULL").flatMap((r) => heldIn(Buffer.from(r.body as Uint8Array)))),
     /** True for one caller only: whoever gets it makes the call. */
     claim: (id: string): boolean => db.prepare("UPDATE asks SET state = 'running' WHERE id = ? AND state = 'waiting'").run(id).changes === 1,
     refuse: (id: string, why: string | null): boolean => db.prepare("UPDATE asks SET state = 'no', answered_at = ?, say = ? WHERE id = ? AND state = 'waiting'").run(now(), oneLine(why, 500), id).changes === 1,
     fail: (id: string, state: 'failed' | 'gone', say: string) => { end(id, state, say) },
     answered(id: string, a: Answer): void {
-      end(id, a.status < 400 ? 'done' : 'failed', null, a.status)
+      end(id, a.status < 400 ? 'done' : 'failed', oneLine(a.say, 300), a.status)
       db.prepare('UPDATE asks SET got_headers = ?, got = ? WHERE id = ?').run(JSON.stringify(a.headers), a.body, id)
     },
     /** What the service answered to one of these; null when there is no answer. */

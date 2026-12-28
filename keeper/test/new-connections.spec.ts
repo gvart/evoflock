@@ -5,6 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { sideways, small, weak } from './fixtures/look-checks.ts'
 import { mailServer, PASS } from './fixtures/services.ts'
+import { GOOGLE } from '../src/google-sign.ts'
 
 const KEY = 'SENTINEL-key-0987654321'
 let house: Demo, service: Server, at = ''
@@ -319,4 +320,65 @@ test('a mailbox is connected with its app password, and a mail that waits for a 
     await expect(box.getByRole('button', { name: 'Yes', exact: true })).toBeEnabled()
     expect(wrong).toEqual([])
   } finally { for (const f of ends) await f() }
+})
+
+test('YouTube: a key of one\u2019s own, the sign-in at Google, and a video that is seen before a yes', async ({ page, context }) => {
+  const was = { ...GOOGLE }, google = createServer((req, res) => {
+    const u = new URL(req.url!, 'http://x'); req.resume()
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(u.pathname === '/token' ? { access_token: 'SENTINEL-access', refresh_token: 'SENTINEL-grant', scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly' } : { items: [{ id: 'UC1', snippet: { title: 'Tide and Clock' } }] }))
+  })
+  await new Promise<void>((r) => google.listen(0, '127.0.0.1', r))
+  const there = `http://127.0.0.1:${(google.address() as AddressInfo).port}`
+  Object.assign(GOOGLE, { token: `${there}/token`, api: there })
+  try {
+    const wrong = await enter(page, '#/connections/new')
+    await expect(page.getByRole('link', { name: /Instagram/ })).toHaveCount(1)
+    await page.getByRole('link', { name: /YouTube/ }).click()
+    await title(page, 'YouTube')
+    await expect(page.getByRole('link', { name: 'Open Google\u2019s page' })).toHaveAttribute('href', 'https://console.cloud.google.com/auth/overview/personal')
+    await expect(page.getByText('Sign-in at Google')).toHaveCount(0)
+    await expect(page.getByLabel(/Change things alone/)).toHaveCount(0)
+    await expect(page.getByLabel(/Ask me before each post/)).toBeChecked()
+    expect([await sideways(page), await weak(page)]).toEqual([false, []])
+    await page.getByLabel('Client ID').fill('me@example.org')
+    await page.getByLabel('Client secret').fill('SENTINEL-client-secret')
+    await button(page, 'Lock it, then sign in').click()
+    await expect(page.getByText(/not a Client ID of Google/)).toBeVisible()
+    await page.getByLabel('Client ID').fill('482-abc.apps.googleusercontent.com')
+    await button(page, 'Lock it, then sign in').click()
+    await button(page, 'Sign in with Google').click()
+    const link = page.getByRole('link', { name: 'Open Google\u2019s page' })
+    const u = new URL((await link.getAttribute('href'))!), back = `${u.searchParams.get('redirect_uri')}?${new URLSearchParams({ state: u.searchParams.get('state')!, code: 'x' })}`
+    expect(u.origin).toBe('https://accounts.google.com')
+    for (const width of [1440, 390]) { await page.setViewportSize({ width, height: 900 }); expect([await sideways(page), await weak(page), width < 960 ? await small(page) : []]).toEqual([false, [], []]) }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    // the page of Google sends the browser back here; the first page goes on by itself
+    const other = await context.newPage()
+    await other.goto(back)
+    await expect(other.getByText('You are signed in')).toBeVisible()
+    await expect(page.getByText('Signed in at Google')).toBeVisible()
+    await expect(page.getByText(/^Works, tried today/)).toBeVisible()
+    // or its address is pasted, when it could not be reached
+    await button(page, 'Sign in again, or with another channel').click()
+    await button(page, 'The page could not be reached').click()
+    await page.getByLabel('Paste the address of the page you end on').fill(back)
+    await button(page, 'Finish').click()
+    await expect(page.getByText(/This sign-in is over/)).toBeVisible()
+    expect(JSON.stringify(await call(page, 'GET', '/connections'))).not.toContain('SENTINEL')
+
+    const shown = { tool: 'Upload video', wants: 'put a video on YouTube', files: [{ n: 0, name: 'tide.webm', type: 'video/webm', size: 9 }, { n: 1, name: 'cover.png', type: 'image/png', size: 9 }], lines: [{ name: 'Channel', value: 'Tide and Clock' }, { name: 'Title', value: 'How a tide clock works' }, { name: 'Seen by', value: 'Only you' }] }
+    const ask = { id: 'c1', creature: 2, at: Date.now(), connection: { id: 'x', name: 'YouTube', kind: 'YouTube' }, does: 'sends', method: 'POST', to: 'youtube.com', path: '/tools/upload_video', headers: {}, size: 90, text: null, more: false, shown, why: 'You asked for it.', state: 'waiting', answeredAt: null, status: null, say: null }
+    const wait = { id: 'c1', from: 'call', what: 'sends', creature: 2, at: Date.now(), text: 'It wants to put a video on YouTube.', answer: 'yes', options: [], see: '/api/asks', why: ask.why, call: ask }
+    await page.route('**/api/needs', (r) => r.fulfill({ json: { creatures: [{ id: 2, name: 'Moss', host: null, level: 'warn', at: 1, reasons: [{ kind: 'asks', what: 'yes', level: 'warn', at: 1, text: wait.text, waits: [wait] }], spent: { today: 0, usual: null, of: null } }], others: [], count: 1, yes: 1, counts: {}, total: 3, machine: [], unseen: [] } }))
+    await page.route('**/api/asks/c1/file/*', (r) => r.fulfill({ status: 200, body: '' }))
+    await page.goto(`${house.base}/#/needs/yes`)
+    await page.reload()
+    const box = page.getByRole('list', { name: 'What waits' }).getByRole('article')
+    await expect(box.locator('video')).toHaveAttribute('src', '/api/asks/c1/file/0')
+    await expect(box.getByRole('img', { name: 'cover.png' })).toHaveAttribute('src', '/api/asks/c1/file/1')
+    await expect(box.getByText('Only you')).toBeVisible()
+    expect(await sideways(page)).toBe(false)
+    expect(wrong).toEqual([])
+  } finally { Object.assign(GOOGLE, was); google.closeAllConnections(); await new Promise((r) => google.close(r)) }
 })
