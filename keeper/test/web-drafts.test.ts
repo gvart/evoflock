@@ -130,4 +130,16 @@ test('a guess has to be clear', () => {
   assert.equal(guess('Video creator', 'You make short films from a script.'), 'video')
   assert.equal(guess('Agent 1', 'I test other agents, write drafts of them, and like music.'), null)
   assert.equal(guess('Assay', 'You check the results of others.'), null)
+  // a title says it, whatever stands in brackets or is worked with
+  for (const n of ['Video creator (3D characters)', 'Video creator (music)', 'Video creator (characters)', 'Video creator (ads)']) assert.equal(guess(n, 'You make short films. You get a script with music and characters.'), 'video', n)
+  assert.equal(guess('Video editor', 'You are the Video editor. You join the clips, the voice and the music, as the script says.'), 'video')
+  assert.equal(guess('Manager', 'You get a finished brief, plan the video and hand out script, music and sound.'), 'team')
+  // one with a name is what it calls itself
+  assert.equal(guess('Kadrun', 'You are Kadrun. A maker of original techno and house music, for films and games.'), 'music')
+  assert.equal(guess('Ulmerel', 'A maker of original ambient music for videos.'), 'music')
+  assert.equal(guess('Vesper', 'You are Vesper. A voice-over specialist. You read the script, mark the text and say which text to write again.'), 'music')
+  assert.equal(guess('Sorrel', 'A maker of cover images and thumbnails.'), 'video')
+  assert.equal(guess('Melody', 'You are a writer of letters.'), 'writing')
+  assert.equal(guess('Melody', 'You are an accountant for a band.'), 'office')
+  assert.equal(guess('Product', 'Somebody comes to you with a wish, and you find out what they mean.'), null)
 })

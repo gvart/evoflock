@@ -10,24 +10,38 @@ export const isCategory = (v: unknown): v is Category => typeof v === 'string' &
 // The words of src/categories.ts of the site, and the names that people give to agents for such work
 const HINTS = new Map(Object.entries({
   team: 'team teams orchestrate orchestration orchestrator coordinate coordinates coordination delegate delegation lead leads split splits manager',
-  office: 'office numbers number invoice invoices spreadsheet spreadsheets list lists finance accounting budget tax contract contracts receipt receipts',
+  office: 'office accountant bookkeeper numbers number invoice invoices spreadsheet spreadsheets list lists finance accounting budget tax contract contracts receipt receipts',
   research: 'research researcher reading paper papers news science source sources summary summaries sums article articles report reports study studies',
   writing: 'writing write writes writer script scripts letter letters story stories text texts edit edits editing copywriting blog poem poems',
   code: 'code coding server servers log logs program programs programming bug bugs deploy devops git database api software',
   travel: 'travel trip trips map maps route routes train trains flight flights hotel hotels timetable timetables journey',
-  home: 'home house cook cooks cooking recipe recipes garden family child children shopping fridge kitchen',
+  home: 'home cook cooks cooking recipe recipes garden family child children shopping fridge kitchen',
   learning: 'learning learn learns teach teaches teaching teacher language languages lesson lessons exam school',
   customers: 'customer customers support client clients shop complaint complaints helpdesk service',
   video: 'video videos film films picture pictures photo photos image images draw draws design subtitle subtitles thumbnail thumbnails animation',
-  music: 'music song songs melody melodies chord chords lyrics compose composer composing audio sound sounds beat beats bass guitar piano singer voice narrator',
+  music: 'music song songs melody melodies chord chords lyrics compose composer composing audio sound sounds beat beats bass guitar piano singer voice voiceover voiceovers narrator narration techno ambient electronic jazz soundtrack soundtracks',
   games: 'game games gaming level levels player players quest quests character characters puzzle puzzles gameplay',
 }).flatMap(([id, l]) => l.split(' ').map((w) => [w, id as Category] as const)))
 /** How it begins to say who it is counts; further on, it speaks of whom it works with. */
 const BEGIN = 400
-/** By its name, which counts three times, and how it begins to describe itself. Null unless one is well ahead of all others. */
+const hintsIn = (s: string): Category[] => (s.toLowerCase().replace(/voice[- ]over/g, 'voiceover').match(/[a-z]+/g) ?? []).flatMap((w) => HINTS.get(w) ?? [])
+/** The one category that all its words point to. */
+const only = (s: string): Category | null => { const l = new Set(hintsIn(s)); return l.size === 1 ? [...l][0]! : null }
+/** "You are Kadrun. A maker of techno for films, who ...": a maker of techno. Whom it is for is not what it is. */
+function trade(name: string, about: string): string {
+  const own = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const rest = about.trim().replace(new RegExp(`^(?:you are|i am|i['’]m) ${own}[.,:;]\\s*`, 'i'), '')
+  return /^(?:(?:you are|i am|i['’]m) )?(?:an?|the) ([^.,:;!?\n]*)/i.exec(rest)?.[1]!.split(/ (?:for|who|that|which|with|from) /i)[0] ?? ''
+}
+/** A name of several words is a title and says it, without what stands in brackets: "Video creator (music)" makes videos. Then what
+ *  it calls itself, then a name of one word, which may be only a name. Else all the words count, those of the name three times.
+ *  Null unless it is clear. */
 export function guess(name: string, about = ''): Category | null {
-  const n = new Map<Category, number>(), add = (s: string, by: number) => { for (const w of s.toLowerCase().match(/[a-z]+/g) ?? []) { const c = HINTS.get(w); if (c) n.set(c, (n.get(c) ?? 0) + by) } }
-  add(name, 3); add(about.slice(0, BEGIN), 1)
+  const title = name.replace(/\([^)]*\)/g, ' ').trim(), named = only(title), begins = about.slice(0, BEGIN)
+  const clear = (/\s/.test(title) ? named : null) ?? only(trade(name, begins)) ?? named
+  if (clear) return clear
+  const n = new Map<Category, number>(), add = (s: string, by: number) => { for (const c of hintsIn(s)) n.set(c, (n.get(c) ?? 0) + by) }
+  add(name, 3); add(begins, 1)
   const [first, second] = [...n].sort((a, b) => b[1] - a[1])
   return first && first[1] >= 3 && first[1] >= 2 * (second?.[1] ?? 0) ? first[0] : null
 }
