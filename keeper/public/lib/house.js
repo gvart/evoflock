@@ -164,8 +164,11 @@ export function choose(id) {
   if (String(house.chosen) === String(id)) return
   house.chosen = id; house.now = null
   try { localStorage.setItem('creature', String(id)) } catch { /* private window */ }
-  // only what is of this one: everything else is asked for every few seconds, and would hold up the page that opens
-  if (house.known) void askNow().then(tell, () => {})
+  if (!house.known) return
+  // of one that lives here only its own is asked: everything else is asked for every few seconds, and would hold up the page that
+  // opens. One that is only being born, or whose life is over, may have changed altogether since
+  const c = chosen()
+  if (c?.alive && !c.birth) void askNow().then(tell, () => {}); else void refresh()
 }
 try { house.chosen = localStorage.getItem('creature') } catch { /* private window */ }
 

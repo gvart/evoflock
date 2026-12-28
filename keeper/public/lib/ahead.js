@@ -7,12 +7,16 @@ import { ASKS } from './ahead-list.js'
 import { asked, knows } from './api.js'
 import { loadWords, openRooms, chat } from './chat.js'
 import { hiddenBy } from './features.js'
-import { house } from './house.js'
+import { byId, chosen } from './house.js'
 import { PAGES, read } from '../routes.js'
 
 /** The places that are asked for without anybody pointing at them. */
 const MENU = ['home', 'agents', 'work', 'needs', 'whiteboards', 'lab', 'house', 'app']
-const pathsOf = (name, id) => (ASKS[name] ?? []).map((p) => p.replace(':c', id ?? house.chosen)).filter((p) => !/\/c\/(null|undefined)\//.test(p))
+/** One whose life is over, or is only being born, has no answers of its own. */
+function pathsOf(name, id) {
+  const c = id === undefined || id === null ? chosen() : byId(id), lives = c?.alive && !c.birth
+  return (ASKS[name] ?? []).filter((p) => lives || !p.includes(':c')).map((p) => p.replace(':c', c?.id))
+}
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms) })
 const idle = () => new Promise((r) => { if (window.requestIdleCallback) requestIdleCallback(r, { timeout: 1000 }); else setTimeout(r, 60) })

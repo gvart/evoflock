@@ -120,7 +120,7 @@ html, body { height: 100%; overflow: hidden }
 .skc { display: grid; align-content: start; gap: var(--sp-3); min-height: 128px; padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface) }
 .skg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: var(--sp-4) } .skg.two { grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 0 var(--sp-5) }
 .skq { display: flex; gap: var(--sp-2); overflow: hidden } .skq > .sk { flex: none; border-radius: var(--r-pill) } .skn { display: grid; gap: var(--sp-4); width: min(640px, 100%); margin: 0 auto }
-.skp { padding: 0 var(--side) } .sks { display: flex; padding: var(--sp-2) var(--side) } .sks > :not(svg) { position: relative } .sks .sk { opacity: .45 }
+.skp { padding: 0 var(--side) } .sks { display: flex; padding: var(--sp-2) var(--side) } .sks > :not(svg) { position: relative } .sks .sk { --a: color-mix(in srgb, var(--sky-t) 16%, transparent); background-image: linear-gradient(100deg, var(--a) 38%, color-mix(in srgb, var(--sky-t) 28%, transparent) 50%, var(--a) 62%) }
 .skt { align-items: center; gap: var(--sp-4); min-height: 108px } .skt > div { flex: 1; display: grid; gap: var(--sp-2) } .sko { align-items: flex-end; justify-content: space-evenly; padding-bottom: var(--sp-8) }
 .skw { flex-direction: column; justify-content: space-between; padding: var(--sp-5) var(--side) var(--sp-4) } .skw > div { display: flex; justify-content: space-between }
 /* what stands there is from before, and the house takes its time to say what is new */
