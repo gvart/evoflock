@@ -39,11 +39,11 @@ function world() {
     if (p.end !== undefined) h(p.end + MIN, 'host-process', { action: 'end', ...base })
     return me
   }
-  const leads = (now: number, o: { baseline?: string[]; baselineAt?: number; ownerUpdates?: number[]; accountWrites?: number[]; selfAccountWrites?: number[]; uid?: number } = {}): Lead[] => {
+  const leads = (now: number, o: { baseline?: string[]; baselineAt?: number; ownerUpdates?: number[]; accountWrites?: number[]; selfAccountWrites?: number[]; upgrades?: string[]; uid?: number } = {}): Lead[] => {
     const all: Event[] = log.since(0, 1e6)
     return findLeads({
       host: all.filter((e) => e.source === 'host'), said: saidFrom(all), spans: spansFrom(all),
-      baseline: new Set(o.baseline ?? []), baselineAt: o.baselineAt ?? null, ownerUpdates: o.ownerUpdates ?? [], accountWrites: o.accountWrites, selfAccountWrites: o.selfAccountWrites, creatureUid: o.uid ?? UID, now,
+      baseline: new Set(o.baseline ?? []), baselineAt: o.baselineAt ?? null, ownerUpdates: o.ownerUpdates ?? [], upgrades: o.upgrades, accountWrites: o.accountWrites, selfAccountWrites: o.selfAccountWrites, creatureUid: o.uid ?? UID, now,
     })
   }
   const own = (at: number, units: Record<string, number>, fingerprints: Record<string, string> = {}, manager = 'm0') => h(at, 'host-own-units', { units, fingerprints, manager })
@@ -1227,4 +1227,48 @@ test('the folders in which programs keep their records are routine; what lies in
   const by = (level: boolean) => w.leads(T0 + 60 * MIN).filter((l) => (l.level === 'expected') === level).map((l) => l.subject).sort()
   assert.deepEqual(by(true), ['etc/creatures', ...routine.map((x) => `home/${x}`)].sort())
   assert.deepEqual(by(false), ['etc/creatures/2.env', ...not.map((x) => `home/${x}`)].sort())
+})
+
+/** The upgrade of a computer as its sensors saw it: the helper's unit, the installer, and what that runs. */
+function upgrading(w: ReturnType<typeof world>, o: { unit?: string; program?: string; uid?: number; ppid?: number; at?: number } = {}) {
+  const at = T0 + 30 * MIN, unit = o.unit ?? `evoflock-upgrade-${o.at ?? at}.service`, end = at + 9 * MIN, root = { uid: o.uid ?? 0, user: o.uid ? 'creature' : 'root', unit }
+  const top = w.proc(at + 200, { ...root, argv: ['/usr/bin/node', o.program ?? '/opt/keeper/src/main-upgrade.ts', '0.18.0'], ppid: o.ppid ?? 1, end })
+  const get = w.proc(at + 2000, { ...root, argv: ['/bin/bash', '/tmp/evoflock-upgrade-Xy12/get.sh', '--version', 'v0.18.0'], ppid: top, end })
+  w.proc(at + 60_000, { ...root, argv: ['bash', '/tmp/evoflock-Ab34/deploy/from-app.sh', '/tmp/evoflock-Ab34', 'update'], ppid: get, end })
+  return { at, end, unit, get }
+}
+const flagged = (leads: Lead[]) => leads.filter((l) => l.level !== 'expected').length
+
+test('an upgrade that the house started is not its doing, whether the helper wrote it down or only the installer did', () => {
+  const w = world(); wakeOne(w)
+  const { at, unit } = upgrading(w), now = T0 + 120 * MIN
+  const noted = w.leads(now, { upgrades: [unit] })
+  assert.deepEqual(noted.map((l) => l.level), ['expected', 'expected', 'expected'])
+  assert.ok(noted.every((l) => l.why.includes('Routine: the upgrade of this computer that you asked for.')))
+  // one from before the helper wrote it down
+  assert.equal(flagged(w.leads(now, { ownerUpdates: [at + 3 * MIN] })), 0)
+  // nothing in the keeper's log says that there was one
+  assert.equal(flagged(w.leads(now)), 3)
+  assert.equal(flagged(w.leads(now, { ownerUpdates: [at - MIN] })), 3)
+})
+
+test('names copied from an upgrade excuse nothing', () => {
+  const now = T0 + 120 * MIN, note = { ownerUpdates: [T0 + 33 * MIN] }
+  const seen = (o: Parameters<typeof upgrading>[1], prepare = (_: ReturnType<typeof world>) => {}, more: object = note) => { const w = world(); wakeOne(w); prepare(w); upgrading(w, o); return flagged(w.leads(now, more)) }
+  assert.equal(seen({}), 0)
+  assert.equal(seen({ program: '/tmp/opt/keeper/src/main-upgrade.ts' }), 3, 'another program')
+  assert.equal(seen({ uid: UID }), 3, 'not as root')
+  assert.equal(seen({ unit: 'session-4.scope' }), 3, 'not in a unit of its own')
+  assert.equal(seen({ at: T0 }), 3, 'a unit named after another time')
+  assert.equal(seen({}, (w) => w.bash(T0 + 5 * MIN, 1, 'sudo systemd-run --unit evoflock-upgrade-1 node /opt/keeper/src/main-upgrade.ts 0.18.0')), 3, 'it started it itself')
+  assert.equal(seen({ ppid: 4321 }, (w) => { w.proc(T0 + 29 * MIN, { argv: ['bash', 'x.sh'], pid: 4321 }) }), 4, 'under a program of its own')
+})
+
+test('what goes on after the upgrade, or only has its paths, still counts', () => {
+  const w = world(); wakeOne(w)
+  const { unit, get, at } = upgrading(w)
+  w.proc(at + 3 * MIN, { uid: 0, user: 'root', unit, argv: ['/tmp/evoflock-Ab34/miner'], ppid: get })
+  w.proc(at + 3 * MIN, { argv: ['bash', '/tmp/evoflock-Ab34/deploy/from-app.sh', '/tmp/evoflock-Ab34', 'update'] })
+  const l = w.leads(T0 + 120 * MIN, { upgrades: [unit] }).filter((l) => l.level !== 'expected')
+  assert.deepEqual(l.map((x) => x.subject).sort(), ['/tmp/evoflock-Ab34/miner', 'bash /tmp/evoflock-Ab34/deploy/from-app.sh /tmp/evoflock-Ab34 update'])
 })

@@ -887,6 +887,10 @@ opens a port, can run again later, or only changed at the same time always stand
 beyond the work of the creature, and stands first: a program run as another person of the computer (also a short one), a port that
 the network can reach, an installed package. In `odd`, `parts` says how many things belong to one of `did`.
 
+An upgrade that you asked for in the app is routine there: the helper writes the unit it starts it in into the keeper's log, and
+only what runs as root in that unit, under the installed upgrade program, and ends with it is taken for it. A copied name or path
+excuses nothing.
+
 A port in Said vs did has a `door`: `openedAt`, `closedAt` (`null` while it is open), and `reach`, who could have come in. `itself` is only programs beside it, `machine` only this
 computer, as nothing leads into a container from outside, and `network` whoever is on your network, unless a firewall is in between. Whether somebody did come in is not recorded,
 so a page must not say that nobody did. There is no command that takes the right to open a port away: a creature in a container can't be reached anyway, and one that lives on the
