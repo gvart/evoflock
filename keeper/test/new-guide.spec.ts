@@ -142,7 +142,8 @@ test('the menu leads to it and marks it, and its way out is never covered', asyn
   await expect(link).toHaveAttribute('aria-current', 'page')
   for (const width of [1024, 1280, 1440, 1690, 1710, 1900]) {
     await page.setViewportSize({ width, height: 900 })
-    const last = (await page.locator('.gdt a').last().boundingBox())!, close = (await page.getByRole('link', { name: 'Close', exact: true }).boundingBox())!
-    expect(last.x + last.width, `at ${width}`).toBeLessThanOrEqual(close.x)
+    // both in one look: the page slides in, and two looks one after the other see it in two places
+    const at = await page.evaluate(() => ({ last: [...document.querySelectorAll('.gdt a')].at(-1)!.getBoundingClientRect().right, close: [...document.querySelectorAll('a')].find((a) => a.textContent!.trim() === 'Close')!.getBoundingClientRect().left }))
+    expect(at.last, `at ${width}`).toBeLessThanOrEqual(at.close)
   }
 })
