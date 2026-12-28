@@ -13,7 +13,7 @@ import { html } from '../lib/view.js'
 import { answerOf } from './genome-card.js'
 import { bring, colourFor, measure, partsIn, readAll } from './draft-parts.js'
 import { creature } from '../lib/creature.js'
-import { CATEGORIES, cut, desk, deskState, labelOf, leave, LICENCES, MOST, theYes, there, wasPressed } from './publish-parts.js'
+import { CATEGORIES, CHOSEN, cut, desk, deskState, labelOf, leave, LICENCES, MOST, theYes, there, wasPressed } from './publish-parts.js'
 import { addsLine } from '../lib/adds.js'
 
 const GIVEN = 'look,nature,voice,self,beliefs,skills'
@@ -24,7 +24,7 @@ const keep = (v) => { try { localStorage.setItem('genome-licence', v) } catch { 
 async function source(cx) {
   const [kind, id] = cx.sub
   if (kind === 'draft') { const { draft } = await get(`/drafts/${encodeURIComponent(id ?? '')}`, cx.signal); return { kind, id, name: draft.name, genome: draft.genome, back: { to: cx.href('draft', { sub: id }), name: draft.name } } }
-  if (kind === 'agent') { const c = byId(id); return c && !c.host ? { kind, id, name: nameOf(c), creature: c, back: { to: cx.href('home', { c: c.id }), name: nameOf(c) } } : null }
+  if (kind === 'agent') { const c = byId(id); return c && !c.host ? { kind, id, name: CHOSEN.get(String(id))?.name ?? nameOf(c), creature: c, back: { to: cx.href('home', { c: c.id }), name: nameOf(c) } } : null }
   if (kind === 'file') { const { genome } = await get(`/genomes/${encodeURIComponent(id ?? '')}`, cx.signal); return { kind, id, name: genome.name, genome: id, back: { to: cx.href('genome', { sub: 'bring' }), name: 'Files' } } }
   return null
 }
@@ -37,6 +37,8 @@ async function fileOf(cx, licence) {
   const { who, account } = cx.data, t = target(cx), q = new URLSearchParams({ with: GIVEN, name: t?.name ?? who.name, licence, by: account.username, edition: String((t?.latest ?? 0) + 1) })
   if (who.kind === 'draft' && !who.genome) who.genome = (await bring(who.id)).id
   if (who.kind !== 'agent') return get(`/genomes/${who.genome}/give?${q}`)
+  const choice = CHOSEN.get(String(who.id))
+  if (choice) { q.set('with', choice.with); if (choice.version) q.set('version', choice.version) }
   const r = await fetch(of(who.id).url(`/genome?${q}`))
   if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? 'The file could not be made.')
   return r.json()
