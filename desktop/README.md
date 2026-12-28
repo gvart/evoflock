@@ -15,7 +15,8 @@ Then it shows that observatory in a window of its own. The agents don't stop whe
   page from the house, as before. Links to other sites open in your browser. It has one size, as a
   program does: no zoom by keys, menu or pinch. A whiteboard still zooms.
 - **The picture in the system's bar** shows whether somebody is awake. An orange dot means that somebody wrote or needs you.
-  A press opens who is awake, what waits, and "Pause all". On Linux it is a plain menu.
+  A press of either mouse button opens one menu: what waits, who is awake, "Pause all" and the rest. The arrow keys, Return,
+  Escape and the first letter of a line work in it. On a Mac it is made of the system's glass (`vibrancy`). On Linux it is a plain menu.
 - **The edge of the screen.** With the window closed they look over the bottom edge. Press one to write to it. These are
   the same messages as in Talk.
 - **A key for every program:** Alt and Space (Option and Space on a Mac) opens the chat. You can choose another one.
