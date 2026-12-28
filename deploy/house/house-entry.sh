@@ -69,7 +69,6 @@ if ! docker image inspect "localhost/creature:$recipe" >/dev/null 2>&1; then
   wait $!
 fi
 docker tag "localhost/creature:$recipe" localhost/creature
-docker image prune -f >/dev/null 2>&1 || true
 
 step engine
 # kept between versions: only an engine that follows the one a creature was born from can be merged into it
@@ -106,11 +105,15 @@ until up; do
 done
 step ready
 # after an update those who live here get the new engine, one after the other; what one made of its own is kept
+(
 if [[ -n $new_engine ]]; then
   # whoever just moved in is made ready first
   for _ in $(seq 360); do [[ -e /var/lib/keeper/moving/settling ]] || break; sleep 5; done
-  if update-engine "$kept.bundle" "$WHY"; then head_of > /house/engine-export/given; else echo "not everybody got the new engine; the next start tries again" >&2; fi
-fi &
+  if update-engine "$kept.bundle" "$WHY"; then head_of > /house/engine-export/given; new_engine=''; else echo "not everybody got the new engine; the next start tries again" >&2; fi
+fi
+# the image of the version before is kept until everybody runs again
+[[ -n $new_engine ]] || bash $SRC/deploy/old-images.sh || echo "an earlier image of the agents could not be removed" >&2
+) &
 # when either ends, the container ends, and is started again
 wait -n "$observatory" "$relay" "$runtime" || true
 [[ -n $stopping ]] || { echo "a part of the house ended by itself" >&2; exit 1; }

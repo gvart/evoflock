@@ -62,6 +62,8 @@ export function troubleFrom(err: string, platform: NodeJS.Platform): Trouble {
   if (/permission denied/i.test(err)) return { why: 'denied', words: platform === 'linux' ? 'Your account may not use Docker yet. Run “sudo usermod -aG docker $USER” in a terminal, then log out and in again.' : 'Docker refuses this account.', log: err }
   return { why: 'off', words: 'Docker is here, but it is not running.', log: err }
 }
+/** What an update needs on Docker's disk, in KB. */
+const ROOM = 5_000_000
 const buildTrouble = (err: string): string => /no space left/i.test(err) ? 'The disk is full. The house needs about 5 GB.'
   : /no such host|name resolution|resolve host|i\/o timeout|network is unreachable|EAI_AGAIN|connection (refused|reset)|TLS handshake/i.test(err) ? 'The parts could not be fetched. Is this computer on the internet?'
     : 'Docker could not put the parts together. What it said is below.'
@@ -229,6 +231,9 @@ export class Here {
       if (is?.seal !== seal(kept, hash)) {
         this.say({ step: 'parts', line: '' })
         if ((await this.docker(['image', 'inspect', '--format', 'ok', image])).code !== 0) {
+          // Docker's own disk, on which the new parts stand beside the ones from before. A house that is stopped can't say it
+          const free = is?.running ? Number(/^\S+ +\d+ +\d+ +(\d+) /m.exec((await this.docker(['exec', this.name, 'df', '-Pk', '/house'], { timeout: 30_000 })).out)?.[1] ?? NaN) : NaN
+          if (free < ROOM) return fail({ why: 'failed', words: `Docker’s disk has only ${(free / 1e6).toFixed(1)} GB free, and an update needs ${ROOM / 1e6} GB. Make some room on it, or give Docker a larger disk in its settings, then press Try again. Nothing was changed.` })
           // the one that lives here goes on meanwhile
           // Docker's newer builder is a part of its own, which Colima does not bring and a removed Docker Desktop leaves broken
           const newer = (await this.docker(['buildx', 'version'], { timeout: 30_000 })).code === 0

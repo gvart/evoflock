@@ -181,7 +181,10 @@ else
   runs() { "$runtime" inspect --format '{{.State.Running}} {{.State.StartedAt}}' "creature-$creature" 2>/dev/null || true; }
   was=$(runs)
   if [[ $was == true* ]]; then
-    said=$("$runtime" restart -t 30 "creature-$creature" 2>&1) || true
+    # a container goes on with the image it was made from: one from an earlier image is only stopped, and the helper makes it anew
+    act=restart
+    [[ $("$runtime" inspect --format '{{.Image}}' "creature-$creature" 2>/dev/null) == "$("$runtime" image inspect --format '{{.Id}}' localhost/creature 2>/dev/null)" ]] || act=stop
+    said=$("$runtime" "$act" -t 30 "creature-$creature" 2>&1) || true
     for (( i = 0; ; i++ )); do
       now=$(runs)
       [[ $now != true* || $now == "$was" ]] || break
