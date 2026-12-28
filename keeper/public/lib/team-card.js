@@ -23,7 +23,7 @@ function member(m) {
   const here = m.from === 'here' ? living().find((c) => nameOf(c).toLowerCase() === name.toLowerCase()) : null
   const where = here ? (here.onTask ? 'Comes for a task' : 'Lives here') : m.from === 'site' && ref ? 'On evoflock.com' : m.from === 'draft' ? 'Draft' : 'Not here'
   return html`<li key=${name}><span class=${here ? 'tmp' : 'tmp dfp'} aria-hidden="true">${here ? creature(here, 40) : creature({ id: 0 }, 40, { colour: GONE, awake: false })}</span><span class="tmw"><b>${name}</b><span class="dft">${where}</span><span class="sm">${does}</span></span>
-${!here && m.from === 'site' && ref ? html`<a class="btn" href=${href('agent', { sub: [`@${ref[1]}`, ref[2]] })}>Look at it</a>` : !here && m.from === 'draft' ? html`<span class="sm tmn">Wake it on its card here.</span>` : ''}</li>`
+${!here && m.from === 'site' && ref ? html`<a class="btn" href=${href('agent', { sub: [`@${ref[1]}`, ref[2]] })}>Look at it</a>` : !here && m.from === 'draft' ? html`<span class="sm tmn">Open it on its card here.</span>` : ''}</li>`
 }
 
 /** `plain`: what is shown for a file that turns out to be something else. */
