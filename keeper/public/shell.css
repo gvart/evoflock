@@ -193,3 +193,18 @@ html, body { height: 100%; overflow: hidden }
 .own.big > nav { gap: var(--sp-5); margin-top: var(--sp-2) } .owt { display: inline-flex; align-items: center; min-height: 44px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--t2); font-size: var(--fs-2); font-weight: 600; white-space: nowrap; transition: color var(--t-settle) } .owt:hover { color: var(--t1) } .owt[aria-current] { color: var(--t1); border-bottom-color: var(--t1) }
 .m .own { display: block; padding: var(--sp-1) var(--side) var(--sp-1) } .m .own > nav { justify-content: space-between; margin: 0 -8px } .m .own > nav { overflow-x: auto; scrollbar-width: none } .m .own .ch { flex: none; min-height: 44px; padding: 0 var(--sp-2); font-size: 14px }
 .none .tg { justify-content: center } .offp { display: grid; place-items: center; width: 72px; height: 72px; margin: 0 auto var(--sp-4); border-radius: 22px; background: var(--surface); color: var(--acc) }
+
+/* The app's window on a Mac has no title bar (theme.js, desktop/README.md): it is dragged by its top edge, except where something
+   can be pressed. .grab stands first in the page, so that what comes after it is taken out of it. */
+.grab { display: none } .mac .grab { display: block; position: fixed; inset: 0 0 auto; height: 28px; pointer-events: none; -webkit-app-region: drag }
+.mac :is(a, button, input, textarea, select, label, summary, canvas, [contenteditable], [tabindex="0"], [role=button], [role=option], [role=tab], [role=slider], .dlg, .cxm) { -webkit-app-region: no-drag }
+.mac:not(.m) #menu:not([hidden]) { display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--nav) } .mac #menu > .side { flex: 1; min-height: 0; padding-top: 0; border: 0; background: none }
+.sdtp { flex: none; display: flex; align-items: center; height: 52px; padding: 0 var(--sp-3) 0 var(--sp-4); -webkit-app-region: drag } .sdtp > .gap { flex: 1 } .sdtp > .sdwm { display: none; min-height: 0; margin: 0 } .mac.full .sdtp > .sdwm { display: flex }
+.sdar { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-1); background: none; color: var(--t2); cursor: pointer } .sdar:hover { background: var(--tone); color: var(--t1) } .sdar:disabled { background: none; color: var(--t3); opacity: .5; cursor: default }
+/* the computer's glass under the menu; the page has its own ground */
+.mac.glass body, .mac.glass:not(.m) .pg { background: none } .mac .pcol, .mac.m .pg { background: var(--bg) }
+.mac.glass:not(.m) #menu:not([hidden]) { background: color-mix(in srgb, var(--nav) 60%, transparent); border-color: color-mix(in srgb, var(--t1) 9%, transparent) } .mac.glass .side .lq { --liquid: var(--t1); opacity: .15 } .mac.glass .side a:not([aria-current]):hover { background: var(--tone) !important } .mac.glass .side .fnd { border-color: transparent; background: var(--tone); color: var(--t2) } .mac.glass .side :is(.sdlb > .tn, .sdlb > p, .sdpl, .sdmo) { color: var(--t2) }
+@media (max-width: 1180px) { .mac:not(.m) .side { width: 92px; padding-inline: var(--sp-3) } .mac:not(.full) .sdtp > * { display: none } .mac.full .sdtp > :not(.sdwm), .mac .sdtp .sdtx { display: none } .mac.full .sdtp { justify-content: center; padding: 0 } }
+/* a small window has a line of its own for the three buttons; the first pages reach the top edge, and only their name steps aside */
+.mac.m:not(.full) .grab { height: 40px } .mac.m:not(.full) .pg:not(:has(> #menu[hidden])) { padding-top: 40px } .mac.m:not(.full) .pg:has(> #menu[hidden]) .body:not(:has(> .sst, > .flm)) { padding-top: 40px }
+.mac:not(.full) .pg:has(> #menu[hidden]) .shd { padding-left: max(96px, min(7.6vw, 110px)) }

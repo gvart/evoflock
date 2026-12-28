@@ -3,8 +3,10 @@
 // either, and src/main.ts checks the sender of every call once more.
 const { contextBridge, ipcRenderer } = require('electron')
 
+const mac = process.platform === 'darwin'
 if (location.protocol === 'file:') {
   contextBridge.exposeInMainWorld('desk', {
+    mac,
     call: (name, arg) => ipcRenderer.invoke('desk', name, arg),
     onState: (fn) => { ipcRenderer.on('state', (_e, state) => fn(state)) },
   })
@@ -15,6 +17,9 @@ if (location.protocol === 'file:') {
     return r.value
   }
   contextBridge.exposeInMainWorld('wrenApp', {
+    // on a Mac the window has no title bar: the page leaves room for the three buttons, which are gone in full screen
+    mac,
+    onFullScreen: (fn) => { ipcRenderer.on('evoflock-full', (_e, full) => fn(full)); ask('fullScreen').then(fn, () => {}) },
     read: () => ask('read'),
     set: (choices) => ask('set', choices),
     choosingKey: (on) => ask('choosingKey', on),

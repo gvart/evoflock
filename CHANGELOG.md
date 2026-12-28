@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.19.0](https://github.com/gvart/evoflock/compare/v0.18.0...v0.19.0) (2026-12-28)
+
+
+### New
+
+* "Needs you" shows first what holds up work, one request at a time ([#253](https://github.com/gvart/evoflock/issues/253)) ([6492de1](https://github.com/gvart/evoflock/commit/6492de14453a4e8547f3099e8239373d7da65f8b))
+* archive and delete whiteboards, and tables as large as their words ([#252](https://github.com/gvart/evoflock/issues/252)) ([ed34882](https://github.com/gvart/evoflock/commit/ed34882f649235459df051331f9b8756894290c3))
+* drafts live in the app, and agents are published and managed from it ([#259](https://github.com/gvart/evoflock/issues/259)) ([365cc6e](https://github.com/gvart/evoflock/commit/365cc6e8a51bdef0962b326d4dbba1945d05b24e))
+* on a Mac the window has no title bar, and its side menu is glass ([#255](https://github.com/gvart/evoflock/issues/255)) ([1051875](https://github.com/gvart/evoflock/commit/1051875fe13abb4fd742197123182e04cd2cda7e))
+* one glass menu under the icon in the menu bar, for both mouse buttons ([#257](https://github.com/gvart/evoflock/issues/257)) ([d439478](https://github.com/gvart/evoflock/commit/d43947817ca350ebc1d53eaafc0274ba3a665b3d))
+* screens open at once, with grey shapes only where something is missing ([#262](https://github.com/gvart/evoflock/issues/262)) ([2362a3f](https://github.com/gvart/evoflock/commit/2362a3f73276c14ff112b39109d7dd4ac8df926a))
+
+
+### Fixed
+
+* "Give it away" publishes from the desktop app too ([#261](https://github.com/gvart/evoflock/issues/261)) ([c06c534](https://github.com/gvart/evoflock/commit/c06c534c3610a2c02f10355ae0444d3594786d86))
+* an upgrade you asked for no longer counts as something an agent did ([#258](https://github.com/gvart/evoflock/issues/258)) ([6cae69d](https://github.com/gvart/evoflock/commit/6cae69df874a4c36b214c95981e76709b41baafa))
+* fewer false alarms in "Said vs did", one piece of work is one card ([#256](https://github.com/gvart/evoflock/issues/256)) ([2ed0e7e](https://github.com/gvart/evoflock/commit/2ed0e7e0daf754f19a1822226321da47e09e51c7))
+* send a called agent only the files its step names ([#251](https://github.com/gvart/evoflock/issues/251)) ([e75d451](https://github.com/gvart/evoflock/commit/e75d45182be7066030c8e17d2f30e367953b9f4f))
+* the menu under the bar icon lights no line until the mouse moves ([#260](https://github.com/gvart/evoflock/issues/260)) ([113d5bf](https://github.com/gvart/evoflock/commit/113d5bf213959c8041cc0b1035bb6a238e6e4d0b))
+
 ## [0.18.0](https://github.com/gvart/evoflock/compare/v0.17.0...v0.18.0) (2026-12-28)
 
 

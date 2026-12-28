@@ -148,6 +148,14 @@ Electron runs the TypeScript as it is, so there is no build step, as in the rest
 that the app's own pages have. It can't lead the window to another address, and every call is checked for who made it: no
 frame in the page, so no canvas, and no other address of the observatory is answered.
 
+### The window on a Mac
+
+On a Mac no window has a title bar (`TOP` in `src/main.ts`). The three buttons stand in the page, 20 px from its corner, and the
+page leaves room for them: `window.wrenApp.mac` puts the class `mac` on it, `onFullScreen(fn)` says when the buttons are gone, and
+the rules stand at the end of `keeper/public/shell.css` (for the app's own pages in `ui/ui.css`). The window is dragged by its top
+edge; what can be pressed there is taken out of that. Behind the side menu is the computer's glass (`vibrancy`); it follows the
+app's light or dark, so a page with another look of its own shows a plain menu. Windows and Linux keep the system's frame.
+
 ### For the observatory's page
 
 In this app the page finds `window.wrenApp`; in a browser it is not there.
