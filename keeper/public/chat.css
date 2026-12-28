@@ -73,3 +73,7 @@
 /* what a message answers: in it, and over the box while you write the answer */
 .tqt { display: block; max-width: 100%; min-height: 28px; margin: var(--sp-1) 0; padding: 2px var(--sp-3); border: 0; border-left: 3px solid var(--edge-hi); background: none; color: var(--t2-hi); font: 500 14px/1.4 var(--f-text); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer } .tqt:hover { color: var(--t1); border-color: var(--acc) } .m .tqt { min-height: 44px }
 .tgq { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: 0 var(--sp-1) var(--sp-1) } .tgq .tqt { flex: 1; min-width: 0; margin: 0; padding-block: var(--sp-1); border-color: var(--acc) } .tgq .tqt b { display: block } .tgq .tqt span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal } .tgq .rnd { flex: none } .ldc .tgq { width: 100% }
+
+/* a team that an agent proposes: one row for each, with where it is from */
+.tmc ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3) } .tmc li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3) } .tmp { flex: none; display: inline-flex }
+.tmw { flex: 1; min-width: 180px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2) } .tmw b { font-weight: 650; overflow-wrap: anywhere } .tmw .sm { flex-basis: 100%; color: var(--t2) } .tmn { color: var(--t2) }

@@ -270,7 +270,18 @@ test('what one asks its person waits as a card with its choices, and the answer 
   const sent = await w.call('POST', `/rooms/${one}/messages`, { text: '1. What is it about? Tide clocks\n2. How long? 1 minute', answers: all.word })
   assert.equal(typeof sent.id, 'number', sent.error)
   assert.equal(mine(await needs()).some((x: any) => x.all), false)
-  assert.match(await pip.minute(), /I can start the video[\s\S]*2\. How long\? 1 minute/)
+  // a team as one card: a file that says who is from where, the drafts beside it, and a question to press
+  assert.match(await pip.minute({ act: async () => {
+    assert.match((await pip.use('propose_team', { text: 'Shall I go on with them?', members: [{ name: 'Vesper', does: 'Reads it aloud', from: 'site' }] })).text, /which one on evoflock\.com/)
+    assert.match((await pip.use('propose_team', { text: 'Shall I go on with them?', members: [{ name: 'Quill', does: 'Writes', from: 'draft', file: 'notes.txt' }] })).text, /the \.genome file/)
+    const draft = 'drafts/Quill.genome'
+    mkdirSync(join(pip.home, 'drafts'), { recursive: true }); writeFileSync(join(pip.home, draft), JSON.stringify({ format: 'evoflock-genome', v: 1, name: 'Quill', made: 1, day: null, generation: 1, genes: { self: 'You are Quill. You write scripts.' } }))
+    assert.match((await pip.use('propose_team', { text: 'For the video I would take these three. Shall I go on with them?', members: [{ name: 'Moss', does: 'Leads it', from: 'here' }, { name: 'Vesper', does: 'Reads it aloud', from: 'site', ref: '@ada/vesper' }, { name: 'Quill', does: 'Writes the script', from: 'draft', file: draft }] })).text, /2 of them are not here yet/)
+  } }), /I can start the video[\s\S]*2\. How long\? 1 minute/)
+  const team = (await w.call('GET', `/rooms/${one}/messages`)).messages.find((m: any) => m.text.startsWith('For the video'))
+  assert.deepEqual([team.files.map((f: any) => f.name), team.ask.map((o: any) => o.text)], [['team.team', 'Quill.genome'], ['Go on with this team', 'Change something']])
+  const file = await (await fetch(`${w.base}/api/chat/files/${team.files[0].id}`, { headers: { cookie: w.cookie } })).json() as any
+  assert.deepEqual([file.format, file.members], ['evoflock-team', [{ name: 'Moss', does: 'Leads it', from: 'here' }, { name: 'Vesper', does: 'Reads it aloud', from: 'site', ref: '@ada/vesper' }, { name: 'Quill', does: 'Writes the script', from: 'draft', file: 'Quill.genome' }]])
 })
 
 test('refusals: no login, another origin, a file as JSON, a room for one on its own, a message its helper refuses', async () => {
