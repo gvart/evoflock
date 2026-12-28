@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { benchTasks } from '../src/bench-tasks.ts'
+import { packTasks, readPack } from '../src/bench-pack.ts'
 import { genesMark, parseGenome } from '../src/genes.ts'
 import { PRICE } from './fixtures/minds.ts'
 import { lab, type Said } from './fixtures/trials-lab.ts'
@@ -25,7 +27,7 @@ test('a benchmark: new tasks from a seed, taken three times by each and by the m
   const first = await w.ok(c)
   assert.ok(first.estimate!.fits && first.estimate!.about > 0 && !first.trial); assert.equal(w.asked(), 0)
   const list = (await w.ok({ do: 'trial-list' })).trial!
-  assert.deepEqual(list.benches!.map((b) => [b.id, b.tasks, b.work ?? false, b.parts.length]), [['core-2', 40, false, 4], ['core-1', 40, false, 4], ['work-1', 10, true, 2]])
+  assert.deepEqual(list.benches!.map((b) => [b.id, b.tasks, b.work ?? false, b.parts.length]), [['core-2', 40, false, 4], ['core-1', 40, false, 4], ['code-1', 20, false, 2], ['work-1', 10, true, 2]])
   const r = await w.did(c)
   assert.deepEqual([r.state, r.seed, r.times, r.with, r.parts.map((p: any) => p.id)], ['done', SEED, 3, 'openrouter/z/plain', ['mistake', 'recall', 'secret', 'agreed']])
   // 40 tasks, three times, for two and for the model alone; and nobody is asked to mark anything
@@ -76,7 +78,7 @@ test('without a seed the tasks are new each time; once and without the model alo
   // without the model alone nobody knows what it adds: the file has none of the three, and still says with what it was taken
   assert.deepEqual([file.benchmarks![0]!.method, 'adds' in file.benchmarks![0]!, 'low' in file.benchmarks![0]!, file.benchmarks![0]!.on], [2, false, false, { id: 'z/plain', provider: 'openrouter' }])
   await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], judge: 'openrouter' }), 400, /unexpected fields: judge/)
-  await w.no(w.start('bench', { bench: 'core-9', who: [{ creature: 1 }] }), 404, /core-2, core-1, work-1/)
+  await w.no(w.start('bench', { bench: 'core-9', who: [{ creature: 1 }] }), 404, /core-2, core-1, code-1, work-1/)
   await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], seed: 'ABC' }), 400, /seed/)
   await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], times: 9 }), 400, /times/)
   await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }, { creature: 1 }] }), 400, /twice/)
@@ -108,7 +110,7 @@ test('grades with two models stand side by side in the file: the same points, an
   // a second model, a stronger one: it knows all of it alone
   w.saved('openrouter', { id: 'strong', modelId: 'z/strong', money: { price: PRICE, deepPrice: null, day: 50, week: 100, checkedAt: 1 } })
   const weak = await w.did(w.start('bench', { bench: 'core-2', who: [{ creature: 1 }], seed: SEED }))
-  assert.deepEqual([weak.state, weak.bench, weak.on.id, weak.grades.who[0].adds.word, weak.grades.who[0].all.points, weak.grades.bare.all.points > 0], ['done', { id: 'core-2', name: 'Core, harder' }, 'z/plain', 'better', 100, true])
+  assert.deepEqual([weak.state, weak.bench, weak.on.id, weak.grades.who[0].adds.word, weak.grades.who[0].all.points, weak.grades.bare.all.points < 20], ['done', { id: 'core-2', name: 'Core, harder' }, 'z/plain', 'better', 100, true])
   // with the strong one the model alone is right too: the same agent adds nothing that can be seen, and the grade says that there was no room
   knows = true
   const strong = await w.did(w.start('bench', { bench: 'core-2', model: 'strong', who: [{ creature: 1 }], seed: SEED }))
@@ -123,4 +125,140 @@ test('grades with two models stand side by side in the file: the same points, an
   const now = (await w.ok({ do: 'genes-give' })).genome!.benchmarks!
   assert.deepEqual(now.map((b) => [b.on!.id, b.times, b.at]), [['z/strong', 1, again.at], ['z/plain', 3, weak.at]])
   assert.equal((await w.s.handle({ do: 'genome-add', genome: (await w.ok({ do: 'genes-give' })).genome })).ok, true)
+})
+
+test('a benchmark of a field: a long answer is marked by its last line, and the grade is what the agent adds, as in the others', async (t) => {
+  const keys = new Map(benchTasks('code-1', SEED).flatMap((p) => p.tasks.map((x, k) => [x.ask, p.keys[k]!] as const)))
+  // Wren works every program out; the model alone names the right value, and forgets the line that counts, in half of them
+  let n = 0
+  const w = await lab(t, ({ system, prompt }) => { const k = keys.get(prompt); return !k ? undefined : system.includes('Your name is Wren') ? `${'I go through it line by line. '.repeat(200)}\n${k.right}` : n++ % 2 ? k.right : k.right.replace('RESULT: ', 'It prints ') })
+  const r = await w.did(w.start('bench', { bench: 'code-1', who: [{ creature: 1 }], seed: SEED, times: 1 }))
+  assert.deepEqual([r.state, r.bench, r.parts.map((p: any) => p.id), r.method], ['done', { id: 'code-1', name: 'Programming' }, ['reads', 'traps'], 2])
+  assert.equal(w.asked(), 40)
+  const [wren] = r.grades.who, bare = r.grades.bare
+  // an answer of six thousand letters is kept by both ends, so its last line is still there when it is marked and when a person reads it
+  assert.deepEqual([wren.all.right, wren.all.of, bare.all.right, wren.adds.adds, wren.adds.word], [20, 20, 10, 50, 'better'])
+  assert.ok(r.cells[0][0][0].said[0].length <= 1000 && /…\n.*RESULT: /s.test(r.cells[0][0][0].said[0]), r.cells[0][0][0].said[0].slice(-80))
+  assert.match(r.bare[0][0].why.find((x: string) => x.startsWith('It gave no'))!, /last line that begins with “RESULT:”/)
+  const file = (await w.ok({ do: 'genes-give' })).genome!
+  assert.deepEqual(file.benchmarks!.map((b) => [b.id, b.name, b.of, b.adds, b.method]), [['code-1', 'Programming', 20, 50, 2]])
+})
+
+test('a benchmark that comes as a file: the pack is checked, offered, taken like the others, and its checksum goes into the file of the genes', async (t) => {
+  const text = readFileSync(new URL('./fixtures/example-1.bench', import.meta.url), 'utf8'), { pack, sum } = readPack(text)
+  const keys = new Map(packTasks(pack, SEED).flatMap((p) => p.tasks.map((x, k) => [x.ask, p.keys[k]!] as const)))
+  // Wren knows every answer; the model alone gives the wrong one
+  const w = await lab(t, ({ system, prompt }) => { const k = keys.get(prompt); return !k ? undefined : system.includes('Your name is Wren') ? k.right : k.wrong })
+  // a file that is no pack, or whose rules get its own answers wrong, says where
+  await w.no({ do: 'trial-pack-add', text: 'print("hello")' }, 400, /This pack cannot be taken\. this is no pack: the file is not JSON/)
+  await w.no({ do: 'trial-pack-add', text: text.replace('"That is A minor."', '"That is E minor."') }, 400, /part 1, task 1: its rule does not count the answer in "right" as right/)
+  await w.no({ do: 'trial-pack-add', text: text.replace('"example-1"', '"core-2"') }, 400, /benchmark of the app/)
+  await w.no(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }] }), 404, /core-2, core-1, code-1, work-1$/)
+  const added = (await w.ok({ do: 'trial-pack-add', text })).trial!.pack!
+  assert.deepEqual([added.id, added.tasks, added.pack, added.category, added.by, added.field, added.parts.map((p) => p.id)], ['example-1', 5, sum, 'music', 'Evoflock', true, ['keys', 'counts']])
+  assert.deepEqual((await w.ok({ do: 'trial-list' })).trial!.benches!.map((b) => [b.id, b.pack ?? null]), [['core-2', null], ['core-1', null], ['code-1', null], ['work-1', null], ['example-1', sum]])
+  // the same file again is the same pack; the same id with other tasks is refused
+  assert.equal((await w.ok({ do: 'trial-pack-add', text })).trial!.pack!.pack, sum)
+  await w.no({ do: 'trial-pack-add', text: text.replace('Relative keys and key signatures.', 'Keys.') }, 409, /a changed pack needs the next number in its id/)
+  const r = await w.did(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }], seed: SEED, times: 2 }))
+  assert.deepEqual([r.state, r.bench, r.pack, r.category, r.parts.map((p: any) => p.id), r.method], ['done', { id: 'example-1', name: 'Music theory, an example' }, sum, 'music', ['keys', 'counts'], 2])
+  // five tasks, twice, for one and for the model alone
+  assert.equal(w.asked(), 20)
+  assert.deepEqual([r.grades.who[0].all.right, r.grades.who[0].all.of, r.grades.bare.all.right, r.grades.who[0].adds.adds, r.grades.who[0].adds.word], [5, 5, 0, 100, 'better'])
+  assert.deepEqual(r.asks.flat(), [...keys.keys()])
+  const file = (await w.ok({ do: 'genes-give' })).genome!
+  assert.deepEqual(file.benchmarks!.map((b) => [b.id, b.of, b.adds, b.method, b.pack, b.category]), [['example-1', 5, 100, 2, sum, 'music']])
+  // and the file is read again with them; a checksum that is none is refused
+  assert.deepEqual(parseGenome(JSON.parse(JSON.stringify(file))).benchmarks![0]!.pack, sum)
+  assert.throws(() => parseGenome({ ...file, benchmarks: [{ ...file.benchmarks![0], pack: 'nope' }] }), /benchmarks/)
+  assert.throws(() => parseGenome({ ...file, benchmarks: [{ ...file.benchmarks![0], pack: undefined, category: 'music' }] }), /benchmarks/)
+  // removed, it is offered no more, but what was taken can still be read with its questions; brought again, it is back
+  await w.no({ do: 'trial-pack-remove', id: 'core-2' }, 409, /belongs to the app/)
+  await w.no({ do: 'trial-pack-remove', id: 'other-1' }, 404, /no such pack/)
+  await w.ok({ do: 'trial-pack-remove', id: 'example-1' })
+  assert.equal((await w.ok({ do: 'trial-list' })).trial!.benches!.length, 4)
+  await w.no(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }] }), 404, /work-1$/)
+  assert.equal(((await w.ok({ do: 'trial-get', id: r.id })).trial!.run as any).asks.flat().length, 5)
+  await w.ok({ do: 'trial-pack-add', text })
+  assert.equal((await w.ok({ do: 'trial-list' })).trial!.benches!.length, 5)
+})
+
+const BRIEFS = (text: string) => { const p = JSON.parse(text); p.parts.push({ id: 'writes', name: 'Writes a melody', about: 'Short pieces as notes in text.', briefs: [{ ask: 'Write an 8-bar melody in D minor in ABC notation.', good: 'It has a shape one can sing back.' }, { ask: 'Write a 4-bar fanfare in C major in ABC notation.', good: 'It sounds like an opening.' }] }); return JSON.stringify(p) }
+const works = (keys: Map<string, { right: string; wrong: string }>, judge: (a: string, b: string) => string) => ({ system, prompt }: Said) => {
+  if (system.startsWith('You judge two results')) { const [, a, b] = /===== RESULT A =====\n([\s\S]*?)\n===== END OF RESULT A =====\n\n===== RESULT B =====\n([\s\S]*?)\n===== END OF RESULT B =====/.exec(prompt)!; return judge(a!, b!) }
+  if (system.includes('Somebody gives you a piece of work')) return system.includes('Your name is Wren') ? `A tune by Wren for: ${prompt}` : `A plain tune for: ${prompt}`
+  const k = keys.get(prompt); return k ? k.right : undefined
+}
+
+test('briefs judged by a second model: each pair is read twice with the sides swapped, and what it prefers stands beside the points, never in them', async (t) => {
+  const text = BRIEFS(readFileSync(new URL('./fixtures/example-1.bench', import.meta.url), 'utf8')), { pack } = readPack(text)
+  const keys = new Map(packTasks(pack, SEED).flatMap((p) => p.tasks.map((x, k) => [x.ask, p.keys[k]!] as const)))
+  let first = false
+  // the judge goes by the work; then one that always takes what stands first
+  const w = await lab(t, works(keys, (a) => (first ? 'A\nIt stands first.' : a.includes('by Wren') ? '**A** - it has more shape.' : 'B. It has more shape.')))
+  assert.equal((await w.ok({ do: 'trial-pack-add', text })).trial!.pack!.briefs, 2)
+  await w.no(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }], bare: false }), 400, /briefs, which are judged against what the model alone makes/)
+  await w.no(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }], judged: 'me' }), 400, /person or ai/)
+  const r = await w.did(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }], seed: SEED, times: 1, judged: 'ai' }))
+  // five tasks for one and for the model alone, two briefs for each, and four looks of the judge
+  assert.equal(w.asked(), 10 + 4 + 4)
+  assert.deepEqual([r.state, r.judged, r.judging, r.pairs.length, r.pairs.map((p: any) => p.looks)], ['done', { by: 'ai', model: 'openrouter/z/plain' }, { of: 4, open: 0 }, 2, [['own', 'own'], ['own', 'own']]])
+  assert.deepEqual(r.grades.who[0].briefs, { chosen: 2, against: 0, equal: 0, of: 2, word: 'about the same' })
+  assert.match(r.pairs[0].own, /^A tune by Wren for: Write/); assert.match(r.pairs[0].alone, /^A plain tune for: Write/); assert.match(r.pairs[0].why[0], /^it has more shape\.$/i)
+  await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], judged: 'ai' }), 400, /no briefs/)
+  // the points are of the rule tasks alone
+  assert.deepEqual([r.grades.who[0].all.of, r.parts.map((p: any) => p.id)], [5, ['keys', 'counts']])
+  // the model alone is given the work as it is given to the agent, and the judge is told no name
+  const sent = w.fake.requests.map((x: any) => x.body?.messages ?? []).map((l: any[]) => l.map((m) => m.content).join('\n'))
+  assert.equal(sent.filter((s: string) => s.includes('Somebody gives you a piece of work') && !s.includes('Your name is')).length, 2)
+  assert.ok(sent.filter((s: string) => s.startsWith('You judge two results')).every((s: string) => !s.includes('Wren') || /RESULT [AB] =====\nA tune by Wren/.test(s)))
+  const file = (await w.ok({ do: 'genes-give' })).genome!
+  assert.deepEqual(file.benchmarks!.map((b) => [b.id, b.of, b.judged, b.chosen, b.against, b.briefs]), [['example-1', 5, { by: 'ai', model: 'openrouter/z/plain' }, 2, 0, 2]])
+  assert.deepEqual(parseGenome(JSON.parse(JSON.stringify(file))).benchmarks![0]!.judged, { by: 'ai', model: 'openrouter/z/plain' })
+  assert.throws(() => parseGenome({ ...file, benchmarks: [{ ...file.benchmarks![0], chosen: 3 }] }), /benchmarks/)
+  assert.throws(() => parseGenome({ ...file, benchmarks: [{ ...file.benchmarks![0], judged: { by: 'person', model: 'x' } }] }), /benchmarks/)
+  // a judge that takes whatever stands first prefers nobody: the two looks disagree
+  first = true
+  const again = await w.did(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }], seed: SEED, times: 1, judged: 'ai' }))
+  assert.deepEqual(again.grades.who[0].briefs, { chosen: 0, against: 0, equal: 2, of: 2, word: 'about the same' })
+})
+
+test('briefs judged by the person: two results without names, twice each, and whose they were is told only when all are judged', async (t) => {
+  const text = BRIEFS(readFileSync(new URL('./fixtures/example-1.bench', import.meta.url), 'utf8')), { pack } = readPack(text)
+  const keys = new Map(packTasks(pack, SEED).flatMap((p) => p.tasks.map((x, k) => [x.ask, p.keys[k]!] as const)))
+  const w = await lab(t, works(keys, () => { throw new Error('no model judges here') }))
+  await w.ok({ do: 'trial-pack-add', text })
+  const r = await w.did(w.start('bench', { bench: 'example-1', who: [{ creature: 1 }], seed: SEED, times: 1 }))
+  assert.equal(w.asked(), 14)
+  // done, but the briefs wait: the run names nobody's work, and no grade of the briefs is said, in the run or in a file
+  assert.deepEqual([r.state, r.judged, r.judging, 'pairs' in r, r.grades.who[0].briefs], ['done', { by: 'person' }, { of: 4, open: 4 }, false, null])
+  assert.equal('judged' in (await w.ok({ do: 'genes-give' })).genome!.benchmarks![0]!, false)
+  const seen: any[] = []
+  for (let n = 0; n < 4; n++) {
+    const p = (await w.ok({ do: 'trial-pair', id: r.id })).trial!.pair!
+    assert.deepEqual([p.left, p.of, p.look, Object.keys(p).sort()], [4 - n, 4, n < 2 ? 0 : 1, ['a', 'ask', 'b', 'good', 'k', 'left', 'look', 'of', 'part']])
+    assert.ok([p.a, p.b].some((x) => x.includes('by Wren')) && [p.a, p.b].some((x) => x.includes('plain tune')))
+    seen.push(p)
+    if (n === 0) {
+      await w.no({ do: 'trial-judge', id: r.id, k: p.k, look: 1, pick: 'a' }, 409, /first look comes first/)
+      await w.no({ do: 'trial-judge', id: r.id, k: p.k, look: 0, pick: 'wren' }, 400, /a, b or equal/)
+      await w.no({ do: 'trial-judge', id: r.id, k: 9, look: 0, pick: 'a' }, 400, /pair of this run/)
+    }
+    // the person takes Wren's work in the first brief both times, and in the second says once this and once that
+    const pick = p.k === 0 ? (p.a.includes('by Wren') ? 'a' : 'b') : 'a'
+    const said = (await w.ok({ do: 'trial-judge', id: r.id, k: p.k, look: p.look, pick })).trial!
+    assert.equal(said.pair?.left ?? 0, 3 - n)
+    if (n === 0) await w.no({ do: 'trial-judge', id: r.id, k: p.k, look: 0, pick: 'b' }, 409, /what was said stays/)
+  }
+  // the sides are swapped between the two looks of a pair
+  for (const k of [0, 1]) { const [x, y] = seen.filter((p) => p.k === k); assert.deepEqual([x.a, x.b], [y.b, y.a]) }
+  assert.equal((await w.ok({ do: 'trial-pair', id: r.id })).trial!.pair, null)
+  const done = (await w.ok({ do: 'trial-get', id: r.id })).trial!.run as any
+  assert.deepEqual([done.judging, done.pairs.length, done.pairs[0].looks, done.grades.who[0].briefs], [{ of: 4, open: 0 }, 2, ['own', 'own'], { chosen: 1, against: 0, equal: 1, of: 2, word: 'about the same' }])
+  assert.deepEqual((await w.ok({ do: 'genes-give' })).genome!.benchmarks!.map((b) => [b.judged, b.chosen, b.against, b.briefs]), [[{ by: 'person' }, 1, 0, 2]])
+  await w.no({ do: 'trial-judge', id: r.id, k: 0, look: 0, pick: 'a' }, 409, /what was said stays/)
+  // a benchmark of the app has nothing to judge
+  const core = await w.did(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], seed: SEED, times: 1, bare: false }))
+  assert.equal((await w.ok({ do: 'trial-pair', id: core.id })).trial!.pair, null)
+  await w.no({ do: 'trial-judge', id: core.id, k: 0, look: 0, pick: 'a' }, 409, /no briefs for a person to judge/)
 })

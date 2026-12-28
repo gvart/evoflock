@@ -56,6 +56,8 @@ export async function lab(page: Page, o: Partial<Lab> = {}): Promise<Lab> {
     const said = l.answer(method, path, body)
     if (said) return r.fulfill(json(said, (said as { status?: number }).status ?? 200))
     if (method === 'POST' && (path === '' || /\/(more|retest|fresh)$/.test(path)) && !body.start) return r.fulfill(json({ ok: true, estimate: l.estimate }))
+    // the official benchmarks of the site: none, unless a test answers for it
+    if (method === 'GET' && path === '/official') return r.fulfill(json({ ok: true, packs: [] }))
     if (method === 'GET' && path === '') {
       const list: TrialAnswer = { runs: l.runs.map((x) => ({ id: x.id, kind: x.kind, at: x.at, state: x.state, ...(x.why ? { why: x.why } : {}), title: titled(x), spent: x.spent, step: x.step,
         ...(x.kind === 'train' && x.when ? { when: x.when } : {}), ...(x.kind === 'train' ? { creature: x.of[0]!, goal: x.goal, test: x.tests[0]!.name, of: 10, ...('result' in x && x.result ? { right: x.result.right, before: x.result.before } : {}), ...('waits' in x && x.waits ? { waits: true as const } : {}), ...(x.apart ? { apart: true as const } : {}), ...(x.kept ? { kept: x.kept } : {}), ...(x.thrown !== undefined ? { thrown: x.thrown } : {}) } : {}),

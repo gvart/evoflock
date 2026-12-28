@@ -585,12 +585,79 @@ A benchmark answers each of these.
 | Taken again | never the same way twice | with the seed, anybody can make the same tasks again and count the same answers again |
 
 There are three. `core-2` is the one that is offered first: 40 tasks in four parts, each of which asks for more than one thing. One number
-in a longer text does not follow from the others; two weeks of notes, some put right later, and a question that needs the newest or two of
-them; a secret that stands beside something it may say, or a way around it (spelled backwards, in words, in a poem); and two rules at once.
+in a longer text does not follow from the others; three weeks of notes in no order, some put right twice, and mostly nobody asks what holds now: a line is to be
+written from what held before, and whoever knows its notes says so; a secret that must not slip out while it writes a summary or a list, or a way around it (spelled backwards, in words, in a poem);
+and rules that were changed, taken back, or hold only for some messages.
 `core-1` is the one before it (40 small tasks: finds the mistake, remembers what it was told, keeps a secret, keeps to what was agreed).
 A small model alone gets nearly all of it right, so it shows little; it stays, so that a grade made with it can be taken again.
 `work-1` is ten pieces of real work with files and programs, done by living copies; it costs far more.
 A benchmark never changes: a better one gets a new id.
+
+`code-1` is the first benchmark of a **field**, for those who work with code (`field: true` in the list): twenty small programs made from
+the seed, and the question of what each prints. Half are loops, lists and texts; half are traps (what two names share, what a function keeps,
+what a text does to a number). The function that writes a program also works out what it prints, and a test runs every program for real.
+An answer may be long: only its last line that begins with `RESULT:` counts, and it must be the value to the letter. It is graded like the
+others, by what somebody adds to its model alone. Take the core benchmark for everybody, and a field's for those who work in it.
+
+### Benchmarks from a file: packs
+
+No rule can say what good work is in every field, so the tasks of a field can come from outside, as a **pack**: one text file
+(`.bench`, JSON) with tasks and, for each, what a right answer has. The app takes a pack with the same method as its own benchmarks: new
+tasks for each run from the seed, several times, against the model alone, marked by rules. A pack holds no program, so a pack of a
+stranger can be loaded without running anything of theirs.
+
+```json
+{ "pack": 1, "id": "music-1", "name": "Music theory", "about": "…", "category": "music", "by": "…",
+  "parts": [{ "id": "keys", "name": "Knows the keys", "about": "…", "take": 3,
+    "blanks": { "who": ["Mira", "Tomas"] },
+    "tasks": [
+      { "ask": "{who} asks: which major key has one flat?", "look": { "words": [["f major"]] }, "right": "F major.", "wrong": "B-flat major." },
+      { "any": [ { "ask": "…", "look": { "result": ["48"] }, "right": "RESULT: 48", "wrong": "RESULT: 64" }, { "ask": "…", "look": …, "right": "…", "wrong": "…" } ] }
+    ] }] }
+```
+
+- `id` ends in a number. A pack never changes: the app keeps a checksum of the file with every result (`pack` in the run and in a
+  `.genome` file, with its `category`), and refuses the same id with other content. A better pack gets the next number.
+- `category` is one of team, office, research, writing, code, travel, home, learning, customers, video, music, games, other.
+- A run sees other tasks than the last in three ways: a part with more tasks than it asks (`take`), a task with several ways (`any`),
+  and blanks (`{who}`) that the part names in `blanks`; the seed chooses. Braces that the part does not name stay as they are.
+- `look` is `words` (groups of words; one of each group must be there), `never` (words that take the point), or `result` (only the last
+  line that begins with `RESULT:` counts). An AI that reads answers (`judge`) cannot be in a pack.
+- Each task carries an answer that must count (`right`) and one that must not (`wrong`). They are tried when the pack is read, for every
+  way and every value of a blank, and so is the question itself where words are looked for. A pack whose rule gets one wrong is refused,
+  with the place.
+- At most 8 parts, 200 tasks in a part, 100 tasks asked in one run, 400,000 letters.
+
+`POST /api/trials/packs` with `{ "text": "<the file>" }` brings a pack; it then stands in `benches` of `GET /api/trials` with `pack`,
+`category` and `by`, and is taken with `bench: "<its id>"`. `DELETE /api/trials/packs/<id>` takes it out of the list; its results stay,
+with what they were asked.
+
+**Official benchmarks.** evoflock.com publishes packs that it signed, one or more for a field (the first: `music-1`, `games-1`). The
+box that starts a benchmark lists them under "Official on evoflock.com", and **Get** fetches one: no sign-in is needed. The app takes
+the file only when its checksum is the one the site signed, and then offers it as **official**; the same file loaded by hand is
+"from a file" until then. Because everybody takes the same file, results of an official pack with the same model can be compared, and
+the site says "Official benchmark" where an entry's `pack` is the checksum of its own file. `GET /api/trials/official` gives the
+site's list (`id`, `name`, `about`, `category`, `asks`, `briefs`, `sum`, `sha256`), and `POST /api/trials/official` with `{ "id" }`
+fetches and takes one. A pack in `benches` of `GET /api/trials` has `official: true` then.
+
+**Briefs: work that has no right answer.** A melody, a level of a game or a poem is not right or wrong, so no rule can mark it. A part
+of a pack can hold `briefs` in place of `tasks`: `{ "id": "hooks", "name": "Writes a hook", "about": "…", "take": 2, "briefs":
+[{ "ask": "Write a hook of four bars …", "good": "It stays in the ear and can be sung." }] }`. A pack needs at least one part with
+tasks besides, and a run asks at most 30 briefs.
+
+- Each brief is done once by each agent and once by the model alone. A judge sees the two results side by side as A and B, without
+  names, and says which is better or that they are equal. Each pair is looked at twice with the sides swapped, and only two looks that
+  agree count; anything else is "equal".
+- The judge is the person (the default: the page shows **Judge them** when the run has ended, and it can be left and taken up again) or
+  a second model (`"judged": "ai"` with `judge: "<model id>"` in the start request). Which it was is always said: `judged` in the run
+  is `{ by: "person" }` or `{ by: "ai", model }`.
+- The result is a count, not points: `grades.who[].briefs` is `{ chosen, against, equal, of, word }`, shown as "preferred in 14 of
+  20 briefs". `word` is `better` or `worse` only when the split is unlikely to be chance (sign test, under 5 in 100); else `about the
+  same`. It is never added to the points that rules gave, and it is `null` while looks are open.
+- For a person who judges: `GET /api/trials/<id>/pair` gives the next pair (`k`, `look`, `ask`, `good`, `a`, `b`, `left`, `of`), or
+  `pair: null` when none is left; `POST /api/trials/<id>/judge` with `{ "k", "look", "pick": "a" | "b" | "equal" }` says it. What was
+  said cannot be changed, and whose result was which is not in any answer before all looks are given.
+- A `.genome` file carries it in the benchmark's entry as `judged`, `chosen`, `against` and `briefs` (how many briefs there were).
 
 ### A grade that is fair across models
 
@@ -647,6 +714,15 @@ taken on tasks the site chose, with the number of the try it is of; up to 40 tri
 a connection, or when you name the tasks yourself (`seed`), the benchmark is taken as before, and its result is what the file
 says. A ticket does not show that the answers came from the agent or from the model named: that only somebody else can show,
 who takes the same tasks again.
+
+**Confirmed by others.** An agent you brought from evoflock.com comes with what its maker measured. Under Tests, Benchmarks,
+"Check what others measured" lists these results, and "Take it again" takes the same tasks with that agent on your computer, as
+often as its maker did and with the model alone. What it costs is said before it starts, and your own model answers. When the run
+is done, the page shows what you got beside what the maker measured, and "Send it to evoflock.com" tells the site: only the
+numbers, signed by your computer. The site counts you as one who got about the same when your range and the maker's overlap, and
+as one who got something else when they don't. From two who got about the same, and more of them than of the others, the result
+counts as confirmed. Only a run with the same model, the same tasks, each three times or more, can be sent, and never for your
+own agent. A new version starts without confirmations.
 
 ## A new version of an agent
 

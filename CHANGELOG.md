@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.17.0](https://github.com/gvart/evoflock/compare/v0.16.0...v0.17.0) (2026-12-27)
+
+
+### New
+
+* a big request becomes a project you can follow, also with one agent ([#205](https://github.com/gvart/evoflock/issues/205)) ([ca3cf33](https://github.com/gvart/evoflock/commit/ca3cf33a91d2d6baf52b13aa6fc746137c36d17a))
+* a draft of an agent has a button to wake it, and temporary helpers are called so ([#209](https://github.com/gvart/evoflock/issues/209)) ([9539e0d](https://github.com/gvart/evoflock/commit/9539e0de27ab80dd953611680d9660cd12b0df5e))
+* a grade in an agent's file names the genes it was measured on ([#211](https://github.com/gvart/evoflock/issues/211)) ([9235d5c](https://github.com/gvart/evoflock/commit/9235d5c5164e8df054dd72c1cba15cb300177d19))
+* a link from evoflock.com opens New version in the app ([#220](https://github.com/gvart/evoflock/issues/220)) ([b06ba6b](https://github.com/gvart/evoflock/commit/b06ba6b0bf929d96e396fd62b5b42567d6d6997f))
+* agents ask in the chat with a card per question, also between two sounds ([#204](https://github.com/gvart/evoflock/issues/204)) ([079087b](https://github.com/gvart/evoflock/commit/079087b70db54e23dbbd3a485fe34a87e8116373))
+* agents can call another agent for one task ([#221](https://github.com/gvart/evoflock/issues/221)) ([8aec814](https://github.com/gvart/evoflock/commit/8aec814ccd6d3e12c213e54a43c74c9094cdacb6))
+* agents can come for one task and be gone again ([#218](https://github.com/gvart/evoflock/issues/218)) ([12ce1a3](https://github.com/gvart/evoflock/commit/12ce1a3cd19dc08cc43157f78082bbec4a4d18ff))
+* allow what an agent asks for right in the conversation, and take it back there ([#202](https://github.com/gvart/evoflock/issues/202)) ([d5f1fb1](https://github.com/gvart/evoflock/commit/d5f1fb1418e5478ccba6f3ca77276272e26946a2))
+* an agent can ask to take a test of the lab, and its results stand on its first page ([#223](https://github.com/gvart/evoflock/issues/223)) ([1ed6c2b](https://github.com/gvart/evoflock/commit/1ed6c2b7e2280c08d9045e22cedfae3fc1a91903))
+* an agent can hand over to a new one ([#217](https://github.com/gvart/evoflock/issues/217)) ([fc6d6ce](https://github.com/gvart/evoflock/commit/fc6d6ce3f02a2f390f5d2b9e135391d2301db19e))
+* an answer shows which message it is for, and files an agent writes about are attached ([#213](https://github.com/gvart/evoflock/issues/213)) ([519302f](https://github.com/gvart/evoflock/commit/519302ffb17c10f88ee860cbd9e44e0fd3203213))
+* benchmarks for every kind of agent: packs for a field that come as a file, work judged blind, and one for programming ([#215](https://github.com/gvart/evoflock/issues/215)) ([159223f](https://github.com/gvart/evoflock/commit/159223f675ab5d688d343dd81b02982be283bb8a))
+* check what the maker of a shared agent measured, and tell evoflock.com ([#231](https://github.com/gvart/evoflock/issues/231)) ([bbac94b](https://github.com/gvart/evoflock/commit/bbac94bd2fd07b1cfd8c803c384bd3d91f6570fb))
+* each new version of a shared agent names the one before it ([#225](https://github.com/gvart/evoflock/issues/225)) ([4d34a3c](https://github.com/gvart/evoflock/commit/4d34a3c7ce038b57521b4acf84d198decb5cca36))
+* evoflock.com chooses the tasks of a benchmark when you are signed in ([#226](https://github.com/gvart/evoflock/issues/226)) ([34ad5f2](https://github.com/gvart/evoflock/commit/34ad5f2823d4eb7955deff5029d7ee887b1d44f8))
+* evoflock.com knows which computers sign your agents ([#208](https://github.com/gvart/evoflock/issues/208)) ([87ccaac](https://github.com/gvart/evoflock/commit/87ccaac72352e7e086efe0a242f92d0d152ba664))
+* grades say what an agent adds to its model, so Haiku and Opus results are fair ([#203](https://github.com/gvart/evoflock/issues/203)) ([95a1b1d](https://github.com/gvart/evoflock/commit/95a1b1d9b53b2cac9af883af923f2c9c2c605154))
+* official benchmarks from evoflock.com, checked by the site's signature ([#228](https://github.com/gvart/evoflock/issues/228)) ([f0ce2ce](https://github.com/gvart/evoflock/commit/f0ce2ce39ac6264cdceaba2048de4a799c4057fa))
+* past agents have their own page and can be brought back ([#212](https://github.com/gvart/evoflock/issues/212)) ([9f588ba](https://github.com/gvart/evoflock/commit/9f588ba3c86485d554c27179773cb1eaab59c846))
+* take a shared agent's benchmark again and tell evoflock.com what you got ([#232](https://github.com/gvart/evoflock/issues/232)) ([3ee0838](https://github.com/gvart/evoflock/commit/3ee08389c39fa9e055032ba9cf6f92e2401ea6e3))
+* the app takes an agent from evoflock.com only with the site's signed receipt ([#224](https://github.com/gvart/evoflock/issues/224)) ([7ebcb43](https://github.com/gvart/evoflock/commit/7ebcb430279527f21a31f7fe33b77a36fa83a72b))
+* the benchmark page draws what each agent adds, one model at a time ([#210](https://github.com/gvart/evoflock/issues/210)) ([33ac033](https://github.com/gvart/evoflock/commit/33ac033da826ec1fecafdfa8e2971de558e76c8d))
+* the guide is in the menu, and short lists need no search ([#222](https://github.com/gvart/evoflock/issues/222)) ([d98fc9a](https://github.com/gvart/evoflock/commit/d98fc9a66c12e25e83e98ba7aeb493c27d3c8191))
+* the pages say where an agent lives and when its computer is too hot ([#206](https://github.com/gvart/evoflock/issues/206)) ([a5c6206](https://github.com/gvart/evoflock/commit/a5c620620438a3db09f3e76c512791ef549c9bfd))
+* train an agent further and release it as a new version, also one whose life is over ([#219](https://github.com/gvart/evoflock/issues/219)) ([8c1e7f1](https://github.com/gvart/evoflock/commit/8c1e7f16185e7b6fa499d8d911db034ea2ef2dfd))
+* what an agent asks stands in its conversation, and the Inbox is part of Talk ([#200](https://github.com/gvart/evoflock/issues/200)) ([f4c9d91](https://github.com/gvart/evoflock/commit/f4c9d91c13409af58e2f6c7763fb9a20ddfafb9f))
+* what you say to an agent is written down in the app, free and on your own computer ([#216](https://github.com/gvart/evoflock/issues/216)) ([9bb61d7](https://github.com/gvart/evoflock/commit/9bb61d71373d7685bfd76c66b0051002cf897ffc))
+
+
+### Fixed
+
+* an agent that makes another one hears when it could not think, before it is born ([#207](https://github.com/gvart/evoflock/issues/207)) ([592e64e](https://github.com/gvart/evoflock/commit/592e64ee20e4d8619c3e9137bb8b3c218ab115cc))
+* an older version is not taken as the newest of an agent ([#227](https://github.com/gvart/evoflock/issues/227)) ([b304140](https://github.com/gvart/evoflock/commit/b304140c81dfa56eab96714d6b9e970ddf8804d0))
+
 ## [0.16.0](https://github.com/gvart/evoflock/compare/v0.15.0...v0.16.0) (2026-12-27)
 
 

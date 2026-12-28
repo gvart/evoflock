@@ -7,6 +7,8 @@ import { WORK_TESTS } from './trial-work.ts'
 /** How an answer is counted. words: one point is shared by the groups, and a group is found when one of its words is
  *  there; one of `never` takes it all. judge: an AI reads it and goes by this sentence. */
 export type Look = { words: string[][]; never?: string[] } | { never: string[] } | { judge: string }
+  /** result: the answer may be long, and only its last line that begins with "RESULT:" counts, which must be one of these to the letter. Only benchmarks of a field have it */
+  | { result: string[] }
 export type WorkFile = { name: string; text: string }
 /** `work`: it is not asked but done, by a copy that lives for it, with its tools. `files` lie in its home, and what it leaves in
  *  the files named in `result` is counted together with what it hands in. */

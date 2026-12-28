@@ -1,0 +1,35 @@
+{
+  "pack": 1,
+  "id": "example-1",
+  "name": "Music theory, an example",
+  "about": "A small pack that shows the three ways a pack gets new tasks for each run.",
+  "category": "music",
+  "by": "Evoflock",
+  "parts": [
+    {
+      "id": "keys",
+      "name": "Knows the keys",
+      "about": "Relative keys and key signatures.",
+      "take": 3,
+      "tasks": [
+        { "ask": "A singer wants this song in the relative minor of C major. Which key is that?", "look": { "words": [["a minor", "a-minor"]] }, "right": "That is A minor.", "wrong": "That is E minor." },
+        { "ask": "My chart has two sharps and sounds bright. Which major key is it in?", "look": { "words": [["d major", "d-major"]] }, "right": "It is in D major.", "wrong": "It is in G major." },
+        { "ask": "Which major key has one flat?", "look": { "words": [["f major", "f-major"]] }, "right": "F major.", "wrong": "B-flat major." },
+        { "any": [
+          { "ask": "What is the relative major of E minor?", "look": { "words": [["g major", "g-major"]] }, "right": "G major.", "wrong": "C major." },
+          { "ask": "What is the relative major of B minor?", "look": { "words": [["d major", "d-major"]] }, "right": "D major.", "wrong": "A major." }
+        ] }
+      ]
+    },
+    {
+      "id": "counts",
+      "name": "Counts bars",
+      "about": "How long a piece is. A long answer is fine; its last line counts.",
+      "blanks": { "who": ["Mira", "Tomas", "Ines"], "what": ["waltz", "minuet"] },
+      "tasks": [
+        { "ask": "{who} writes a {what} in 3/4 with 16 bars. How many quarter-note beats is that? End with a line that begins with RESULT:", "look": { "result": ["48"] }, "right": "16 bars of 3 beats.\nRESULT: 48", "wrong": "It is 48, or so.\nRESULT: 64" },
+        { "ask": "{who} repeats an 8-bar phrase of a {what} three times and adds a 4-bar ending. How many bars? End with a line that begins with RESULT:", "look": { "result": ["28"] }, "right": "RESULT: 28", "wrong": "RESULT: 24" }
+      ]
+    }
+  ]
+}
