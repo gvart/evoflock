@@ -10,7 +10,7 @@
 // Of `cx` it uses draw(), href() and talkTo(). With the press it leaves house.needs, and comes back when the server refuses.
 import { post } from './api.js'
 import { bringFile, roomWith, send as write } from './chat.js'
-import { byId, clock, refresh, takeNeeds } from './house.js'
+import { askTraining, byId, clock, house, refresh, takeNeeds } from './house.js'
 import { creature } from './creature.js'
 import { media } from './media.js'
 import { bare, inline } from './rich.js'
@@ -18,6 +18,7 @@ import { ago, when } from './time.js'
 import { did, icon, say } from './ui.js'
 import { html } from './view.js'
 import { act, answer, answering, bringToLook, itWasFine, settle, wants, whereOf, wholeOf } from '../pages/home-needs.js'
+import { changeLimits, limitLines } from '../pages/training-limits.js'
 
 /** Under which of the kinds it stands, and the word for it. */
 export function wordOf(it) {
@@ -74,7 +75,7 @@ export const cardHead = ({ id, name, line, word: x = null, tone = '', asleep = f
 /** What cannot go on until it is answered. */
 export const stopsLine = (text) => (text ? html`<p class="ncs">${icon('M10 3a7 7 0 1 0 .1 0M10 6.500V10l2.500 1.500', 20)}<span>${text}</span></p>` : '')
 /** Leaves it to the agent: only for what is asked in words, never for a permission or a yes before an act. */
-export const canDecide = (w) => w?.answer === 'words' && !w.all && (w.from === 'talk' || w.what === 'question')
+export const canDecide = (w) => w?.answer === 'words' && !w.all && !w.which && (w.from === 'talk' || w.what === 'question')
 export const DECIDE = 'You decide.'
 
 /** The card. */
@@ -111,12 +112,23 @@ ${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check
   } else if (w?.answer === 'words') {
     const give = (text, chosen) => (text ? tell({ text }, `${it.name} has your answer${chosen ? `: ${bare(text).replace(/[.!?]$/, '')}` : ''}.`) : need())
     // of a question in Talk no answer is the one to press; with a sound or a picture to each they stand one under the other
-    acts = w.files ? html`<ul class="chs">${w.options.map((x, i) => html`<li key=${x}><span>${x}</span>${w.files[i] ? media([w.files[i]]) : ''}${b('Pick it', () => give(x, true), '', false, `Pick it: ${x}`)}</li>`)}</ul>` : w.options.map((x, i) => b(x, () => give(x, true), i || w.from === 'talk' ? '' : ' pri'))
+    if (w.which && w.files) {
+      // two works, and nobody says whose is whose before the choice
+      const choose = async (x) => { await give(x, true); void askTraining() }
+      body = html`<div class="ab2">${w.options.slice(0, 2).map((x, i) => html`<div key=${x}>${w.files[i] ? media([w.files[i]]) : ''}${b(x, () => void choose(x), ' pri')}</div>`)}</div>`
+      acts = html`<div class="abt">${w.options.slice(2).map((x) => b(x, () => void choose(x)))}<span class="sm">You learn whose it was after you choose</span></div>`
+    } else acts = w.files ? html`<ul class="chs">${w.options.map((x, i) => html`<li key=${x}><span>${x}</span>${w.files[i] ? media([w.files[i]]) : ''}${b('Pick it', () => give(x, true), '', false, `Pick it: ${x}`)}</li>`)}</ul>` : w.options.map((x, i) => b(x, () => give(x, true), i || w.from === 'talk' ? '' : ' pri'))
     field = { label: w.options.length ? 'In my own words' : 'Your answer', send: () => give(words.trim()), wrong: 'Write your answer first.' }
   } else if (w?.answer === 'done') {
     const text = words.trim()
     acts = b('It’s done', () => tell({ done: true, ...(text ? { text } : {}) }, 'Marked as done.'), ' pri')
     field = { label: 'What came of it' }
+  } else if (w?.permit?.trains) {
+    const text = words.trim(), why = text ? { why: text } : {}, now = house.training?.limits
+    if (!now && !s.asked) { s.asked = true; void askTraining().then(() => cx.draw()) }
+    if (now) body = limitLines(now)
+    acts = html`${b('Yes, let it train', () => tell({ yes: true, for: 'always', ...why }, `${it.name} may train its drafts. You see it in the Lab.`), ' pri')}${now ? b('Change the limits', () => void changeLimits().then(() => cx.draw())) : ''}${b('No', () => tell({ yes: false, ...why }, `You said no to ${it.name}.`))}`
+    field = { label: 'Add a word' }
   } else if (w?.permit) {
     const text = words.trim(), why = text ? { why: text } : {}, may = `${it.name} may ${w.permit.title}`
     acts = html`${b(w.permit.once ? 'Allow' : 'Allow for a day', () => tell({ yes: true, for: 'day', ...why }, `${may}${w.permit.once ? '' : ', for a day'}.`), ' pri')}${w.permit.always ? b('Always allow', () => tell({ yes: true, for: 'always', ...why }, `${may}, from now on.`)) : ''}${b('No', () => tell({ yes: false, ...why }, `You said no to ${it.name}.`))}`
@@ -158,7 +170,7 @@ ${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check
   return html`<article class=${`nc ${say_.tone}`} key=${it.key} aria-label=${`${it.name}, ${say_.says}`}>${cardHead({ id: it.id, name: it.name, line: about, word: say_.says, tone: say_.tone, asleep: it.kind === 'failed', fold })}
 <h2 class="nct">${w?.permit ? `${it.name} wants to ${w.permit.title}` : w?.from === 'talk' ? inline(it.text) : it.text}</h2>${stopsLine(w?.stops)}${it.why ? html`<p class="sf ncy">${it.why}</p>` : ''}${w?.permit ? html`<ul class="ncp">${w.permit.can.map((x) => html`<li key=${x}>${icon('check', 16)}<span>${x}</span></li>`)}${w.permit.not ? html`<li key="not" class="no">${icon('close', 16)}<span>${w.permit.not}</span></li>` : ''}</ul>` : ''}${w?.with ? media(w.with) : ''}${did_ ? html`<ul class="mn ncx">${did_.map((x) => html`<li key=${`${x.kind} ${x.subject}`}>${x.subject}${x.parts ? html`<span class="sm"> with ${x.parts === 1 ? 'one thing' : `${x.parts} things`} it started or wrote</span>` : ''}</li>`)}${it.reason.acts > did_.length ? html`<li key="more">and ${it.reason.acts - did_.length} more</li>` : ''}</ul>` : ''}${it.seenAt ? html`<p class="sm">As it was at ${when(it.seenAt)}, its computer doesn’t answer now.</p>` : ''}
 ${more ? html`<div class="ncv">${whole?.wrong ? html`<p role="alert">${whole.wrong}</p><button type="button" class="tx" onclick=${() => { void fetchWhole(cx, it); cx.draw() }}>Try again</button>` : seen ? whole?.is ?? '' : html`<div class="sk" role="status" style="height:90px"><span class="vh">Loading</span></div>`}</div>` : ''}
-${body}<div class="tg ncb">${acts}</div>${busy ? html`<p class="sm" role="status">Working on it. It stays here until it is done.</p>` : ''}${w?.permit && !busy ? html`<p class="sm">${[w.permit.once ? '“Allow” is for this one.' : '', w.permit.always ? '“Always allow” holds until you take it back.' : ''].filter(Boolean).join(' ')}</p>` : ''}${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
+${body}<div class="tg ncb">${acts}</div>${busy ? html`<p class="sm" role="status">Working on it. It stays here until it is done.</p>` : ''}${w?.permit && !w.permit.trains && !busy ? html`<p class="sm">${[w.permit.once ? '“Allow” is for this one.' : '', w.permit.always ? '“Always allow” holds until you take it back.' : ''].filter(Boolean).join(' ')}</p>` : ''}${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
 ${wide ? html`<form onsubmit=${(e) => { e.preventDefault(); field.send?.() }}><label class="vh" for=${own}>${field.label}</label><div class="ncf"><textarea id=${own} rows="1" maxlength="1000" placeholder=${field.label} aria-describedby=${`${own}-e`} value=${words} oninput=${(_e, t) => { s.words = t.value; if (s.bare && t.value.trim()) s.bare = false; cx.draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && field.send) { e.preventDefault(); if (!busy && !e.repeat) field.send() } }}></textarea>${field.send ? html`<button type="submit" class="btn pri" ?disabled=${busy}>Send</button>` : ''}</div><p id=${`${own}-e`} class="nwe" role="alert">${s.bare ? field.wrong : ''}</p></form>` : ''}
 ${foot.length ? html`<div class="ncm">${foot}</div>` : ''}</article>`
 }

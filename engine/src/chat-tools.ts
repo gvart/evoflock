@@ -19,8 +19,8 @@ const SEEN = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 const text = (v: unknown): CallToolResult => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v) }] });
 
-/** Sends files of its home to the chat; every one is looked at before the first is sent. */
-export async function sendFiles(chat: ChatClient, config: Config, files: string[]): Promise<ChatFile[]> {
+/** Sends files of its home to the chat; every one is looked at before the first is sent. `name`: what they are called there. */
+export async function sendFiles(chat: ChatClient, config: Config, files: string[], name?: string): Promise<ChatFile[]> {
   const paths = files.map((f) => {
     const p = path.resolve(config.homeDir, f.replace(/^~(?=\/|$)/, os.homedir()));
     const st = fs.statSync(p, { throwIfNoEntry: false });
@@ -32,7 +32,7 @@ export async function sendFiles(chat: ChatClient, config: Config, files: string[
     return p;
   });
   const out: ChatFile[] = [];
-  for (const p of paths) out.push(await chat.upload(p, path.basename(p)));
+  for (const p of paths) out.push(await chat.upload(p, name ?? path.basename(p)));
   return out;
 }
 

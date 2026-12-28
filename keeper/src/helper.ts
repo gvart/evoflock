@@ -42,6 +42,7 @@ import type { Costs, Estimate, SpentDays } from './lab.ts'
 import type { Family } from './family.ts'
 import type { CatchAnswer } from './catch-up.ts'
 import type { MixAnswer, MixCommand } from './mixing.ts'
+import type { TrainingAnswer } from './trainings.ts'
 import type { TrialAnswer } from './trials.ts'
 
 export { listBackups } from './version-list.ts'
@@ -131,7 +132,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** a messa
   /** a mix that is being made, and what help with it would cost */ mix?: MixAnswer; estimate?: Estimate
   family?: Family; costs?: Costs; spentDays?: SpentDays
   catch?: CatchAnswer
-  /** about tests, training and breeding */ trial?: TrialAnswer
+  /** about tests, training and breeding */ trial?: TrialAnswer; /** about the drafts that agents train */ training?: TrainingAnswer
   genes?: GenesView; genome?: Genome; genomes?: Shown[]; card?: Shown; /** what this house found out about a file */ check?: Checked }
 
 const MAX_TEXT = 4000

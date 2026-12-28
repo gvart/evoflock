@@ -11,7 +11,7 @@ test.afterAll(async () => { await house.close() })
 const FRAMES = [
   { name: 'Story', from: '#/c/1/story', nav: 'Story', still: '#page [data-still]', to: ['Days', 'Said vs did', 'Projects'] },
   { name: 'Family', from: '#/family', nav: 'The family as', still: '#page [data-still]', to: ['All lives', 'Family tree'] },
-  { name: 'the Lab', from: '#/family', nav: 'The lab', still: '#page .lcl', to: ['Tests', 'Train', 'Experiments', 'Shared', 'Breed', 'Family'] },
+  { name: 'the Lab', from: '#/family', nav: 'The lab', still: '#page .lcl', to: ['Tests', 'Training', 'Experiments', 'Shared', 'Breed', 'Family'] },
 ]
 for (const f of FRAMES) test(`the pages of ${f.name} change inside a frame that stands still`, async ({ page }) => {
   await page.route('**/api/evoflock/**', (r) => r.fulfill({ status: 503, json: { error: 'Not in this test.' } }))

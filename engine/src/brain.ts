@@ -398,7 +398,7 @@ export class Brain {
     return r?.text ?? null;
   }
 
-  say(text: string, wakeId: number, x: { files?: ChatFile[]; answers?: number; /** it is a question: what its person can choose from */ ask?: { text: string; file: string | null; /** one of several questions asked at once */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: "file"; by?: string; connect?: string }[]; /** of a question: what it is about, and what stands still until the answer; or which question these words take back */ brief?: { about?: string; stops?: string } | { settles: number } } = {}): number {
+  say(text: string, wakeId: number, x: { files?: ChatFile[]; answers?: number; /** it is a question: what its person can choose from */ ask?: { text: string; file: string | null; /** one of several questions asked at once */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: "file"; by?: string; connect?: string }[]; /** of a question: what it is about, and what stands still until the answer; or which question these words take back */ brief?: { about?: string; stops?: string; which?: string } | { settles: number } } = {}): number {
     const { id } = this.db
       .prepare("INSERT INTO messages (direction, text, at, source_wake, files, answers, ask, brief) VALUES ('out', ?, ?, ?, ?, ?, ?, ?) RETURNING id")
       .get(text, this.clock.now(), wakeId, x.files?.length ? JSON.stringify(x.files) : null, x.answers ?? null, x.ask ? JSON.stringify(x.ask) : null, x.brief && Object.keys(x.brief).length ? JSON.stringify(x.brief) : null) as { id: number };

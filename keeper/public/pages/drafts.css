@@ -35,3 +35,5 @@
 .pb-new { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-3); background: var(--on-bg) } .pb-new > .ic { flex: none; color: var(--acc) } .pb-new > p { flex: 1 1 260px }
 @media (max-width: 1100px) { .dr-two { grid-template-columns: minmax(0, 1fr) } .pb-row { grid-template-columns: 52px minmax(0, 1fr) auto } .pb-row .pb-sp { display: none } .pb-row .pb-n { display: flex; align-items: baseline; gap: var(--sp-1); grid-column: 2 } .pb-row .pb-ch { grid-column: 2; justify-self: start } .pb-row .pb-act { grid-column: 3; grid-row: 1 } }
 @media (max-width: 640px) { .ag .k-hdt { flex: 1 0 100% } .ag .k-hda { flex: 0 1 auto; flex-wrap: wrap; min-width: 0 } .dr-row { flex-wrap: wrap } .dr-n { flex: 1 1 100% } .dr-top > .fd { flex: 1 } .pb-part { flex-wrap: wrap; padding: var(--sp-2) 0 } .pb-part dd { flex: 1 1 100%; order: 3 } .pb-part dt { flex: 1 } .pb-bars { gap: 2px } }
+/* what an agent is asked to train a draft for */
+.dr-aim { display: block; margin-top: var(--sp-2); width: 100%; height: auto; padding: var(--sp-3); resize: vertical; line-height: 1.45 }
