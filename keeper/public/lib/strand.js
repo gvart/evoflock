@@ -19,14 +19,14 @@ export const swing = (bars, wide = 560) => { const each = wide / (bars.length - 
 
 /** `works`: whom you talk to is at work; `voice`: its bars, while you speak. How far you wrote is set by wrote(). */
 export function strand({ colour, works, voice }) {
-  if (voice) return html`<span class="stn vo" key="strand" aria-hidden="true" style=${`--k:${colour}`}><svg viewBox="0 0 560 26" preserveAspectRatio="none" fill="none" stroke-linecap="round"><path class="stk" vector-effect="non-scaling-stroke" d=${line(wind(3), 560)}></path><path class="sty" vector-effect="non-scaling-stroke" d=${swing(voice)}></path></svg></span>`
-  return html`<span class=${`stn${works ? ' wk' : ''}`} key="strand" aria-hidden="true" style=${`--k:${colour}`}>${works ? BUSY : CALM}<i></i></span>`
+  if (voice) return html`<span class="dnas vo" key="strand" aria-hidden="true" style=${`--k:${colour}`}><svg viewBox="0 0 560 26" preserveAspectRatio="none" fill="none" stroke-linecap="round"><path class="stk" vector-effect="non-scaling-stroke" d=${line(wind(3), 560)}></path><path class="sty" vector-effect="non-scaling-stroke" d=${swing(voice)}></path></svg></span>`
+  return html`<span class=${`dnas${works ? ' wk' : ''}`} key="strand" aria-hidden="true" style=${`--k:${colour}`}>${works ? BUSY : CALM}<i></i></span>`
 }
 
 let pen = null
 /** Lays your strand flat as far as the last line of what stands in the box goes. */
 export function wrote(form) {
-  const box = form?.querySelector('.stn:not(.vo)'), t = form?.querySelector('textarea')
+  const box = form?.querySelector('.dnas:not(.vo)'), t = form?.querySelector('textarea')
   if (!box) return
   let far = 0
   if (t?.value) {

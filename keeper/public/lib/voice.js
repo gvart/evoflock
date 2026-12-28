@@ -70,7 +70,7 @@ async function begin(S, room) {
   v.ear = setInterval(async () => {
     const n = await Promise.resolve(v.rec.level()).catch(() => 0)
     v.bars.push(Math.min(1, n * 1.6)); v.bars.shift()
-    for (const e of S.el.querySelectorAll('.stn.vo .sty')) e.setAttribute('d', swing(v.bars))
+    for (const e of S.el.querySelectorAll('.dnas.vo .sty')) e.setAttribute('d', swing(v.bars))
   }, 110)
   S.draw()
 }

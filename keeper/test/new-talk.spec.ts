@@ -659,9 +659,9 @@ test('one sound or film plays at a time, in the page or made in code, and a reco
 })
 
 test('your strand lies flat as far as you wrote, names stand out, and the strand of one at work carries beads', async ({ page }) => {
-  const wrong = await enter(page), box = page.locator('.cmp'), flat = () => box.locator('.stn > i').evaluate((e) => [getComputedStyle(e).opacity, e.getBoundingClientRect().width])
+  const wrong = await enter(page), box = page.locator('.cmp'), flat = () => box.locator('.dnas > i').evaluate((e) => [getComputedStyle(e).opacity, e.getBoundingClientRect().width])
   await room(page)
-  await expect(box.locator('.stn')).toHaveCount(1)
+  await expect(box.locator('.dnas')).toHaveCount(1)
   expect(await flat()).toEqual(['0', 0])
   await words(page).fill('Ask Moss')
   await expect(box.locator('mark')).toHaveText(['Moss'])
@@ -674,7 +674,7 @@ test('your strand lies flat as far as you wrote, names stand out, and the strand
   await words(page).fill('Ask Mossy')
   await expect(box.locator('mark')).toHaveCount(0)
   // Alba is at work
-  await expect(box.locator('.stn.wk circle').first()).toBeAttached()
+  await expect(box.locator('.dnas.wk circle').first()).toBeAttached()
   await page.emulateMedia({ reducedMotion: 'reduce' })
   expect(await box.locator('.stm').evaluate((e) => getComputedStyle(e).animationName)).toBe('none')
   expect(wrong).toEqual([])
