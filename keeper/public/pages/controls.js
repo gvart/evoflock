@@ -52,6 +52,12 @@ function heir(cx, c) {
   if (typeof c.id !== 'number' || c.copy || c.onTask || c.mode === 'alone') return ''
   return html`<section class="bx cth"><h2 class="h2">Hand over to a new agent</h2><p>For a fresh start without telling everything again. The new one gets what you two said, the open goals, projects and whiteboards of ${name}. ${name} goes on pause.</p><label for="heir">Its name, if you like</label><input id="heir" class="fd" autocomplete="off" maxlength="40" value=${st.heir ?? ''} oninput=${(_e, f) => cx.set({ heir: f.value })}><div class="rw"><span>Copy its files too</span>${toggle({ on: files, label: 'Copy its files too', disabled: st.busy, onchange: (v) => cx.set({ files: v }) })}</div><p class="sm">Files that look like passwords or keys stay with ${name}.</p><button type="button" class="btn pri" ?disabled=${st.busy} onclick=${() => handOver(cx, c, files)}>Hand over</button></section>`
 }
+/** How much memory its container may use: more for work that is ended otherwise, such as making a voice. */
+function room(cx, c) {
+  if (!c.room || (!c.room.larger && c.room.memoryGb === 2)) return ''
+  const set = async (v) => { cx.set({ busy: true }); if (await did(() => of(c.id).put('/creature/room', { memory: Number(v) }), `${nameOf(c)} has ${v} GB from its next start.`)) await cx.reload(); cx.set({ busy: false }) }
+  return html`<section class="bx ctp"><div><h2 class="h2">Memory</h2><p>Most work fits in 2 GB. Some programs, such as one that makes a voice, are ended there and need more. It holds from the next time ${nameOf(c)} starts.</p></div>${pick({ label: 'Memory', value: c.room.memoryGb, options: [{ value: 2, label: '2 GB' }, { value: 4, label: '4 GB' }], disabled: cx.state.busy, onchange: set })}</section>`
+}
 /** Whether it lives here all the time or comes for a task, and the way to the other one. */
 function living(cx, c) {
   if (!c.onTask && !mayCome(c)) return ''
@@ -79,7 +85,7 @@ export default {
     if (!c.alive) return frame(cx, { ...top, body: empty('Its life is over', 'There is nothing left to pause or to change.', html`<a class="btn pri" href=${cx.href('home', { c: c.id })}>Look back at it</a>`) })
     const s = stateOf(c), me = house.now?.creature, left = me?.lifespanDays ? Math.max(0, me.lifespanDays - me.day) : null, word = c.name ?? `life ${c.lifeId}`, alone = c.mode === 'alone'
     const part = (v, label) => html`<button type="button" class="ch" role="radio" aria-checked=${String(alone === v)} aria-pressed=${String(alone === v)} ?disabled=${st.busy} onclick=${() => alone !== v && change(cx, () => of(cx.id).patch('/creature', { mode: v ? 'alone' : 'with' }), v ? 'You only watch now.' : 'You can talk to it now.')}>${label}</button>`
-    return frame(cx, { ...top, body: html`<div class="ctl"><div>${pause(cx, c, s)}${living(cx, c)}${c.onTask ? '' : html`
+    return frame(cx, { ...top, body: html`<div class="ctl"><div>${pause(cx, c, s)}${living(cx, c)}${room(cx, c)}${c.onTask ? '' : html`
 <section><h2 class="h2" style="margin-bottom:10px">Your part in it</h2><div role="radiogroup" aria-label="Your part in it" class="sg">${part(false, 'You can talk to it')}${part(true, 'You only watch')}</div><p class="sm" style="margin-top:10px">${alone ? 'It lives on its own: it gets no messages and no jobs from you.' : 'Your messages wake it early, within its limits.'}</p></section>${longSleep(cx)}`}</div>
 <div><section class="bx ctp" data-z="23"><div><h2 class="h2">Versions</h2><p>Every night is kept. Go back, lock it, or grow someone new.</p></div><a class="btn" href=${cx.href('versions')}>Open</a></section>
 ${heir(cx, c)}<section class="bx cte"><h2 class="h2">End this life</h2><p>It ends at once${left ? `, ${left === 1 ? 'a day' : `${left} days`} early` : ''}, without last words. ${KEPT(c)}</p><label for="end">Type ${word} to confirm</label><div class="tg"><input id="end" class="fd" autocomplete="off" spellcheck="false" value=${st.typed ?? ''} oninput=${(_e, f) => cx.set({ typed: f.value })}><button type="button" class="btn red" ?disabled=${(st.typed ?? '').trim() !== word || st.busy} onclick=${() => end(cx, c, word)}>End this life</button></div></section></div></div>` })
