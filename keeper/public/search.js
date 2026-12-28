@@ -46,7 +46,7 @@ const ROWS = {
     return { key: `t-${x.id}`, to: href('projects', { sub: x.step ? [x.id, x.step.id] : x.id }), pic: 'jobs', title: x.title, line: x.step ? `Its step “${x.step.title}”` : `Project of ${names(x.team.map(who)) || 'nobody yet'}, ${PROJECT[x.state] ?? x.state}`, right: when(x.at) }
   },
   boards: (x) => (x.kind === 'file' ? { key: `f-${x.id}-${x.title}`, to: href('talk', { sub: [x.room, x.id] }), pic: 'file', title: x.title, line: x.who ? `Sent by ${who(x.who)}` : 'Sent by you', right: when(x.at) }
-    : { key: `w-${x.id}`, to: href('whiteboards', { sub: x.id }), pic: WHITE, title: x.title, line: x.text ?? `Whiteboard${x.members.length ? ` of ${names(x.members.map(who))}` : ''}${x.closed ? ', closed' : ''}`, right: when(x.at) }),
+    : { key: `w-${x.id}`, to: href('whiteboards', { sub: x.id }), pic: WHITE, title: x.title, line: x.text ?? `Whiteboard${x.members.length ? ` of ${names(x.members.map(who))}` : ''}${x.closed ? ', archived' : ''}`, right: when(x.at) }),
   talk: (x) => (x.kind === 'room' ? { key: `r-${x.id}`, to: href('talk', { sub: x.id }), pic: 'talk', title: x.title, line: `Room with ${names(x.members.map(who))}`, right: '' }
     : x.kind === 'post' ? { key: `b-${x.id}`, to: href('boards', { sub: [x.board, x.id] }), pic: 'talk', title: `“${x.text}”`, line: `${who(x.who)}, on the board ${x.in ?? ''}, in “${x.title}”`, right: when(x.at) }
       : { key: `m-${x.id}`, to: href('talk', { sub: [x.room, x.id] }), pic: 'talk', title: `“${x.text}”`, line: x.in ? `${x.who ? who(x.who) : 'You'}, in the room ${x.in}` : x.who ? `${who(x.who)}, to you` : `You, to ${x.with ?? 'one of them'}`, right: when(x.at) }),

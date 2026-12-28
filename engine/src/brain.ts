@@ -398,11 +398,19 @@ export class Brain {
     return r?.text ?? null;
   }
 
-  say(text: string, wakeId: number, x: { files?: ChatFile[]; answers?: number; /** it is a question: what its person can choose from */ ask?: { text: string; file: string | null; /** one of several questions asked at once */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: "file"; by?: string; connect?: string }[] } = {}): void {
-    this.db
-      .prepare("INSERT INTO messages (direction, text, at, source_wake, files, answers, ask) VALUES ('out', ?, ?, ?, ?, ?, ?)")
-      .run(text, this.clock.now(), wakeId, x.files?.length ? JSON.stringify(x.files) : null, x.answers ?? null, x.ask ? JSON.stringify(x.ask) : null);
+  say(text: string, wakeId: number, x: { files?: ChatFile[]; answers?: number; /** it is a question: what its person can choose from */ ask?: { text: string; file: string | null; /** one of several questions asked at once */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: "file"; by?: string; connect?: string }[]; /** of a question: what it is about, and what stands still until the answer; or which question these words take back */ brief?: { about?: string; stops?: string } | { settles: number } } = {}): number {
+    const { id } = this.db
+      .prepare("INSERT INTO messages (direction, text, at, source_wake, files, answers, ask, brief) VALUES ('out', ?, ?, ?, ?, ?, ?, ?) RETURNING id")
+      .get(text, this.clock.now(), wakeId, x.files?.length ? JSON.stringify(x.files) : null, x.answers ?? null, x.ask ? JSON.stringify(x.ask) : null, x.brief && Object.keys(x.brief).length ? JSON.stringify(x.brief) : null) as { id: number };
     this.journal.write("said", wakeId, { text, ...(x.files?.length ? { files: x.files.map((f) => f.name) } : {}) });
+    return id;
+  }
+
+  /** The questions to its person that it has not taken back, the newest first. It is not told here which were answered on their card. */
+  asked(most = 20): { id: number; text: string; at: number }[] {
+    return this.db
+      .prepare("SELECT id, text, at FROM messages q WHERE direction = 'out' AND ask IS NOT NULL AND NOT EXISTS (SELECT 1 FROM messages t WHERE json_extract(t.brief, '$.settles') = q.id) ORDER BY id DESC LIMIT ?")
+      .all(most) as { id: number; text: string; at: number }[];
   }
 
   // its own words in a room, under the number the chat gave them
