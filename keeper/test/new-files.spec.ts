@@ -136,6 +136,9 @@ test('the list is made wider by keyboard and by hand, stays so, and can be put a
   await expect(line).toHaveAttribute('aria-valuenow', '350')
   await page.reload()
   await expect(line).toHaveAttribute('aria-valuenow', '350')
+  // the buttons move once the file is there
+  await expect(page.getByRole('heading', { name: 'Dusk bird log' }).last()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'What changed' })).toBeVisible()
   await page.getByRole('button', { name: 'Hide the list' }).click()
   await expect(line).toHaveCount(0)
   await page.getByRole('button', { name: 'Show the list' }).click()
