@@ -159,11 +159,12 @@ test('more than a page can use is not read', () => {
 })
 
 test('what a sleeping brain said is said again without asking; after a write it is asked anew', async () => {
-  const path = join(mkdtempSync(join(tmpdir(), 'kept-')), 'brain.db'), brain = createBrain(path, { wal: true }), real = Atomics.wait
+  const path = join(mkdtempSync(join(tmpdir(), 'kept-')), 'brain.db'), brain = createBrain(path, { wal: true }), real = MessagePort.prototype.postMessage
   const put = (v: string) => brain.prepare("INSERT OR REPLACE INTO state (key, value) VALUES ('name', ?)").run(v)
   const db = openBrain(path), name = () => db.prepare("SELECT value FROM state WHERE key = 'name'").get()?.value
   let asked = 0
-  Atomics.wait = ((...a: Parameters<typeof real>) => { asked++; return real(...a) }) as typeof real
+  // the questions are counted, not the waiting for them: an answer can be there before anybody waits
+  MessagePort.prototype.postMessage = function (this: MessagePort, ...a: unknown[]) { asked++; return Reflect.apply(real, this, a) } as typeof real
   const asks = (fn: () => void) => { asked = 0; fn(); return asked > 0 }
   try {
     put('Moss')
@@ -176,5 +177,5 @@ test('what a sleeping brain said is said again without asking; after a write it 
     assert.equal(name(), 'Moss')
     put('Alba')
     assert.ok(asks(() => assert.equal(name(), 'Alba')))
-  } finally { Atomics.wait = real; db.close(); brain.close() }
+  } finally { MessagePort.prototype.postMessage = real; db.close(); brain.close() }
 })

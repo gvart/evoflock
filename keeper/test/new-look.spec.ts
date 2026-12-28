@@ -236,9 +236,9 @@ test('addresses of before lead to the page that took their place', async ({ page
   await enter(page, '#/c/2/talk')
   await expect(page).toHaveURL(/#\/talk\/\d+$/)
   await expect(page.getByRole('heading', { name: 'Moss' }).first()).toBeVisible()
-  for (const [was, now] of [['#/all', '#/agents'], ['#/everyone/list', '#/agents'], ['#/team', '#/agents'], ['#/team/day', '#/agents/days'], ['#/evolution', '#/agents/bodies'], ['#/morning/asks', '#/needs/asks'], ['#/inbox/yes', '#/needs/yes'], ['#/c/2/now', '#/c/2'], ['#/story/3', '#/c/2/story'], ['#/c/1/settings', '#/c/1/own'], ['#/settings', '#/app'], ['#/society/boards', '#/agents'], ['#/nursery', '#/birth']] as const) {
+  for (const [was, now] of [['#/all', '#/agents'], ['#/everyone/list', '#/agents'], ['#/team', '#/agents'], ['#/team/day', '#/agents/days'], ['#/evolution', '#/agents/bodies'], ['#/morning/asks', /^#\/talk/], ['#/inbox/yes', /^#\/talk/], ['#/c/2/now', '#/c/2'], ['#/story/3', '#/c/2/story'], ['#/c/1/settings', '#/c/1/own'], ['#/settings', '#/app'], ['#/society/boards', '#/agents'], ['#/nursery', '#/birth']] as const) {
     await page.evaluate((h) => { location.hash = h }, was)
-    await expect.poll(() => new URL(page.url()).hash, was).toBe(now)
+    await expect.poll(() => new URL(page.url()).hash, was).toMatch(typeof now === 'string' ? new RegExp(`^${now}$`) : now)
     await settled(page)
   }
 })

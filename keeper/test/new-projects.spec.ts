@@ -191,18 +191,19 @@ test('a result that waits for your yes stands on its card with what was handed i
   work.step(2, 'take', { project: p.id, step: 1 })
   work.step(2, 'hand_in', { project: p.id, step: 1, text: 'Ninety seconds, with the music under the voice.', files: [work.file(2, 'cut-notes.md', '# Three cuts\n\n**All** at the tide.')] })
   const wrong = await enter(page, '#/needs')
-  // something else is open first, so this is a line until it is pressed
-  await page.getByRole('button', { name: /Cut the film/, expanded: false }).click()
+  await page.getByRole('link', { name: /Cut the film/ }).click()
   const card = page.getByRole('article').filter({ hasText: 'Cut the film' })
   await expect(card.locator('.ncr')).toContainText('Ninety seconds, with the music under the voice.')
   await expect(card.locator('.ncr')).toContainText('cut-notes.md')
   // it is there once, and opens here, formatted
   await expect(card.getByText('Ninety seconds, with the music under the voice.')).toHaveCount(1)
   await card.getByRole('button', { name: 'Open cut-notes.md' }).click()
-  const notes = page.getByRole('dialog', { name: 'cut-notes.md' })
+  // beside the talk, so that both can be seen
+  const notes = page.locator('.tsa')
   await expect(notes.getByRole('heading', { name: 'Three cuts' })).toBeVisible()
   await expect(notes.locator('strong')).toHaveText('All')
-  await notes.getByRole('button', { name: 'Close' }).click()
+  await expect(notes).toContainText('cut-notes.md')
+  await notes.getByRole('button', { name: /^Close/ }).click()
   expect(page.context().pages()).toHaveLength(1)
   await expect(card.getByRole('button', { name: 'Take it' })).toBeVisible()
   // without words it asks what should change
@@ -222,12 +223,13 @@ test('a file of a project opens inside the app, also where the house is older an
   const wrong = await enter(page, '#/needs')
   const reads = async (name: string, title: string) => {
     await page.locator('.body:not([inert])').getByRole('button', { name: `Open ${name}` }).first().click()
-    const box = page.getByRole('dialog', { name })
+    // in Talk it stands beside the words, elsewhere over the page
+    const box = page.locator('.tsa').or(page.getByRole('dialog', { name }))
     await expect(box.getByRole('heading', { name: title })).toBeVisible()
-    await box.getByRole('button', { name: 'Close' }).click()
+    await box.getByRole('button', { name: /^Close/ }).click()
     await expect(box).toHaveCount(0)
   }
-  await page.getByRole('button', { name: /Cut it short/, expanded: false }).click()
+  await page.getByRole('link', { name: /Cut it short/ }).click()
   await reads('report.md', 'What was cut')
   await page.goto(page.url().replace(/#.*/, `#/projects/${p.id}`))
   await reads('report.md', 'What was cut')

@@ -8,9 +8,8 @@ import { copyText } from './lib/copy.js'
 import { media } from './lib/media.js'
 import { bare, rich } from './lib/rich.js'
 import { dropVoice, voiceRow } from './lib/voice.js'
-import { byId, hearsAt, house, isCard, living, nameOf, needsOf, onHouse, wakesFor } from './lib/house.js'
-import { needCard } from './lib/need-card.js'
-import { byTime, itemsOf } from './pages/home-needs.js'
+import { byId, hearsAt, house, isCard, living, nameOf, onHouse, wakesFor } from './lib/house.js'
+import { boxOf, idOf, isOpen, leaveWait, lineOf, linesIn, wantWait } from './lib/waiting.js'
 import { colourOf, creature } from './lib/creature.js'
 import { face, faces as FACES, faceSays } from './lib/faces.js'
 import { clock, when } from './lib/time.js'
@@ -94,6 +93,13 @@ function message(m) {
 }
 /** The newest thirty, and what was scrolled to before them: a new one doesn't push out the oldest under the eyes. */
 const shownOf = (l) => { let i = l.findIndex((m) => m.id === S.first); if (i < 0 || (stay.end && l.length - i < 30)) { i = Math.max(0, l.length - 30); S.first = l[i].id } return l.slice(i) }
+/** What waits has a line where it was asked, and is answered in the box. */
+function withAsks(l, asks) {
+  const line_ = (it) => html`<div class="ldm" key=${`w${idOf(it)}`} style="--k:none">${lineOf(it, { on: isOpen(S, S.at, it), open: () => { wantWait(S, idOf(it)); paint() } })}</div>`
+  const rest = asks.toSorted((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)), out = []
+  for (const m of l) { while (rest.length && (rest[0].at ?? Infinity) < m.at) out.push(line_(rest.shift())); out.push(message(m)) }
+  return [...out, ...rest.map(line_)]
+}
 /** Shows one that was said before, here when it is among those shown, else on the page. */
 function seek(id) { const e = root?.querySelector(`.ldm[data-id="${id}"]`); if (e) e.scrollIntoView({ block: 'nearest' }); else { location.hash = href('talk', { sub: [roomOf(S.at).id, id] }); shut(false) } }
 async function rolled(room, view) {
@@ -107,16 +113,16 @@ function panel() {
   if (S.list) return html`<div class="ldt"><div><b>Everyone</b><span>${all().length} to talk to</span></div>${closer()}</div><div class="lde"><input type="search" placeholder="Find someone" aria-label="Find someone" value=${S.find} oninput=${(e, i) => { S.find = i.value; paint() }}><div class="ldo">${list()}</div></div>`
   const r = S.at && roomOf(S.at)
   if (!r) return ''
-  const l = chat.words.get(r.id)?.filter((m) => !isCard(m)), d = draftOf(r.id), again = () => { paint(); typing() }, tag = (text, drop) => html`<span class="ldx"><span>${text}</span><button type="button" aria-label=${`${text}, take it away`} onclick=${() => { drop(); again() }}>${icon('close', 14, 2.2)}</button></span>`, c = r.kind === 'one' ? byId(r.creature) : null
+  const l = chat.words.get(r.id)?.filter((m) => !isCard(m)), d = draftOf(r.id), again = () => { paint(); typing() }, tag = (text, drop) => html`<span class="ldx"><span>${text}</span><button type="button" aria-label=${`${text}, take it away`} onclick=${() => { drop(); again() }}>${icon('close', 14, 2.2)}</button></span>`, c = r.kind === 'one' ? byId(r.creature) : null, asks = linesIn(r.id), B = boxOf(CARDS, S, r.id, true)
   return html`<div class="ldt" key=${`t${r.id}`}><div><b>${roomName(r)}</b><span>${how(r)}</span></div>${c && canWake(c) ? html`<button type="button" class="wk" onclick=${() => wakeNow(c)}>Wake it now</button>` : ''}<a href=${href('talk', { sub: r.id })} aria-label="Open it large" data-tip="Open it large" onclick=${() => shut(false)}>${icon(BIG)}</a>${closer()}</div>
-<div class="ldl" key=${`l${r.id}`} tabindex="0" role="log" aria-live="polite" aria-label="What was said" onscroll=${(e, el) => rolled(r.id, el)}>${!l ? html`<div class="sk" style="height:60px"></div>` : l.length ? shownOf(l).map(message) : html`<p class="sm">Nobody has said anything yet.</p>`}${c ? byTime(needsOf(c.id).flatMap(itemsOf)).filter((it) => it.kind !== 'wrote').map((it) => html`<div class="ldm ldnc" key=${it.key} style="--k:var(--warn)">${needCard(CARDS, it)}</div>`) : ''}</div>
-<div class="ldc" key=${`c${r.id}`}>${chatState(r)}${commandList(r.id, again)}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.answers ? answering(chat.words.get(r.id)?.find((m) => m.id === d.answers), seek, () => { d.answers = null; again() }) : ''}${d.only !== null ? tag(`Only to ${nameOf(byId(d.only)) || 'one of them'}`, () => { d.only = null }) : ''}${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}
-<form ondragover=${(e) => { if ([...(e.dataTransfer?.types ?? [])].includes('Files')) e.preventDefault() }} ondrop=${(e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); void bringFiles(r.id, e.dataTransfer.files) } }} onsubmit=${(e) => { e.preventDefault(); void go(r.id) }}>${tray(r.id, paint)}${S.voice ? voiceRow(S, () => typing()) : html`${field({ S, id: 'ldq', room: r.id, label: 'Your words', holds: `Say something to ${c ? nameOf(c) : 'all of them'}`, draw: paint, send: () => void go(r.id) })}${tools({ S, room: r.id, draw: paint })}`}${strands(S, r)}</form></div>`
+<div class="ldl" key=${`l${r.id}`} tabindex="0" role="log" aria-live="polite" aria-label="What was said" onscroll=${(e, el) => rolled(r.id, el)}>${!l ? html`<div class="sk" style="height:60px"></div>` : l.length || asks.length ? withAsks(l.length ? shownOf(l) : [], asks) : html`<p class="sm">Nobody has said anything yet.</p>`}</div>
+<div class="ldc" key=${`c${r.id}`}>${chatState(r)}${commandList(r.id, again)}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.answers && !B.ours ? answering(chat.words.get(r.id)?.find((m) => m.id === d.answers), seek, () => { d.answers = null; again() }) : ''}${d.only !== null ? tag(`Only to ${nameOf(byId(d.only)) || 'one of them'}`, () => { d.only = null }) : ''}${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}
+<form ondragover=${(e) => { if ([...(e.dataTransfer?.types ?? [])].includes('Files')) e.preventDefault() }} ondrop=${(e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); void bringFiles(r.id, e.dataTransfer.files) } }} onsubmit=${(e) => { e.preventDefault(); void go(r.id) }}>${B.html}${tray(r.id, paint)}${S.voice ? voiceRow(S, () => typing()) : html`${field({ S, id: 'ldq', room: r.id, label: 'Your words', holds: B.hint ?? `Say something to ${c ? nameOf(c) : 'all of them'}`, draw: paint, send: () => void go(r.id) })}${tools({ S, room: r.id, draw: paint })}`}${strands(S, r)}</form></div>`
 }
 /** What a card needs of the place it stands in. */
 const CARDS = { draw: () => paint(), href, talkTo: ({ creature: id }) => { const r = roomWith(id); if (r) openHead(id_(r)) } }
 const closer = () => html`<button type="button" aria-label="Close" onclick=${() => shut()}>${icon(DOWN)}</button>`
-async function go(room) { stay.end = true; S.seen = false; await sendDraft(room); if (S.open && S.at === String(room)) typing() }
+async function go(room) { stay.end = true; S.seen = false; await boxOf(CARDS, S, room, true).send(() => sendDraft(room)); if (S.open && S.at === String(room)) typing() }
 
 let root = null, drawn = 0, stay = stays()
 function now() {
@@ -138,7 +144,7 @@ function openHead(i, about = '') {
   const r = roomOf(i)
   if (!r) return
   if (!S.open) S.last = document.activeElement
-  if (S.at !== String(i)) { dropVoice(S); S.seen = false }
+  if (S.at !== String(i)) { dropVoice(S); leaveWait(S); S.seen = false }
   if (!S.open || S.list || S.at !== String(i)) { stay = stays(); S.first = null }
   S.open = true; S.list = false; S.at = String(i); S.feel = null; aboutThis(r, about); S.recent = [S.at, ...S.recent.filter((x) => x !== S.at)].slice(0, 5); if (S.closed.get(S.at) === 'shut') S.closed.delete(S.at)
   keep(); watch(r.id); void loadCommands(); paint(); typing()
@@ -146,7 +152,7 @@ function openHead(i, about = '') {
 function shut(back = true) {
   if (!S.open) return
   const at = S.at
-  S.open = false; dropVoice(S); watch(null); paint()
+  S.open = false; leaveWait(S); dropVoice(S); watch(null); paint()
   if (back) setTimeout(() => (S.last?.isConnected && S.last !== document.body ? S.last : root.querySelector(`.ldf[data-id="${CSS.escape(at ?? '')}"]`) ?? root.querySelector('.ldf'))?.focus({ preventScroll: true }), 60)
 }
 /** Opens the chat with this creature, or in this room: talkTo({ creature: 2, about: 'the tide clock' }). */

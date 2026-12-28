@@ -3,12 +3,14 @@ import { expect, test, type Page } from '@playwright/test'
 import { Whiteboards } from '../src/whiteboards.ts'
 import { demo, type Demo } from './fixtures/demo.ts'
 import { voices } from './fixtures/voices.ts'
-import { change, enter, fits, NEEDS, unreadable } from './fixtures/new-house.ts'
+import { change, enter, fits, type Look, NEEDS, unreadable } from './fixtures/new-house.ts'
 
 let house: Demo
 test.beforeAll(async () => { house = await demo() })
 test.afterAll(async () => { await house.close() })
 
+/** The page of all that waits is there for a house where Talk is switched off. */
+const list = async (page: Page, hash = '#/needs', o: Look = {}) => { await change(page, '/setup', (b) => ({ ...b, features: ['breed', 'auto', 'team', 'white', 'mind', 'lab'] })); return enter(page, house.base, hash, { size: 'lab', ...o }) }
 /** All that waits: one is open as a card, the others are a line each. */
 const cards = (page: Page) => page.getByRole('group', { name: 'What waits' }).locator('.ndc > li')
 const card = (page: Page, words: string) => cards(page).filter({ hasText: words })
@@ -21,6 +23,11 @@ async function open(page: Page, words: string) {
   await expect(it.getByRole('article')).toBeVisible()
   return it
 }
+/** The page that is there, and not the one that leaves. */
+const body = (page: Page) => page.locator('.body:not([inert])')
+/** In a conversation: the one that is open in the box, and the line where it was asked. */
+const dock = (page: Page) => body(page).getByRole('region', { name: 'What waits here' })
+const line = (page: Page, words: string) => body(page).locator('.tnc').filter({ hasText: words }).getByRole('button')
 /** The conversation with one agent alone. */
 async function talkWith(page: Page, id: string) {
   const room = await page.evaluate(async (who) => (await (await fetch('/api/chat')).json()).rooms.find((r: { kind: string; creature: unknown }) => r.kind === 'one' && String(r.creature) === who).id, id)
@@ -31,7 +38,7 @@ async function talkWith(page: Page, id: string) {
 
 test('all that waits stands there, what holds up work first and one of it open, and an address can open a kind', async ({ page }) => {
   await change(page, '/needs', NEEDS)
-  const wrong = await enter(page, house.base, '#/needs', { size: 'lab' })
+  const wrong = await list(page, '#/needs')
   await expect(page.getByRole('heading', { name: 'Needs you', level: 1 })).toBeVisible()
   await expect(page.getByText('4 things hold up work. The other 2 can wait.')).toBeVisible()
   expect(await page.locator('.ndp > section').evaluateAll((l) => l.map((x) => [x.getAttribute('aria-label'), x.querySelectorAll('li').length]))).toEqual([['Work waits for this', 4], ['When you have a moment', 1], ['Good to know', 1]])
@@ -49,20 +56,22 @@ test('all that waits stands there, what holds up work first and one of it open, 
   expect(wrong).toEqual([])
 })
 
-test('what an agent waits for stands in its conversation, is answered there, and one line is left of it', async ({ page }) => {
-  const wrong = await enter(page, house.base, '#/needs', { size: 'lab' })
+test('what an agent waits for has a line where it was asked, is answered in the box, and one line is left of it', async ({ page }) => {
   await house.steward().handle({ do: 'access-ask', creature: 1, act: 'board:post', thing: 'board:1', named: 'Harbour' })
-  await page.reload()
-  await expect(card(page, 'board Harbour')).toBeVisible()
-  await (await open(page, 'board Harbour')).getByRole('link', { name: 'Open the conversation' }).click()
-  const here = page.locator('.body:not([inert])'), it = here.getByRole('article').filter({ hasText: 'board Harbour' })
-  await expect(it).toBeInViewport()
-  // the rooms say who waits, and the menu how much
-  await expect(here.getByRole('group', { name: 'Your rooms' }).getByRole('link', { name: /^Alba ?, needs you/ })).toBeVisible()
+  const wrong = await enter(page, house.base, '#/agents', { size: 'lab' })
+  // the address of before leads right to it, open in the box
+  await page.goto(`${house.base}/#/needs/c1`)
+  const here = body(page), it = dock(page).getByRole('article').filter({ hasText: 'board Harbour' })
+  await expect(it).toBeInViewport({ ratio: 1 })
+  await expect(line(page, 'board Harbour')).toHaveAttribute('aria-pressed', 'true')
+  // the rooms say how much waits, and so does the menu
+  await expect(here.getByRole('group', { name: 'Your rooms' }).getByRole('link', { name: /^Alba ?1 waiting/ })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Talk ?, ?\d waiting/ })).toBeVisible()
   await it.getByRole('button', { name: 'Add a word' }).click()
   await it.getByLabel('Add a word').fill('Only today')
   await it.getByRole('button', { name: 'Yes', exact: true }).click()
   await expect(it).toHaveCount(0)
+  await expect(here.getByText(/^Nothing waits/).first()).toBeVisible()
   await expect(here.locator('.ncl')).toContainText(/board Harbour.*You said yes: “Only today”/)
   // it is kept, and in nobody else's conversation
   await page.reload()
@@ -73,65 +82,81 @@ test('what an agent waits for stands in its conversation, is answered there, and
 })
 
 test('a permission is allowed with one press, one line says what is allowed now, and it is taken back there', async ({ page }) => {
-  const s = house.steward(), wrong = await enter(page, house.base, '#/needs', { size: 'lab' })
+  const s = house.steward(), wrong = await enter(page, house.base, '#/agents', { size: 'lab' })
   await s.handle({ do: 'access-right-ask', creature: 1, act: 'agent:born', on: ['agent:*'], named: '', times: 5, why: 'Five are ready as files.' })
   await s.handle({ do: 'access-right-ask', creature: 1, act: 'agent:thoughts', on: ['agent:2'], named: '', why: 'It asked me to look.' })
   await page.reload()
-  const here = await talkWith(page, '1'), born = here.getByRole('article').filter({ hasText: 'wake 5 new agents' }), read = here.getByRole('article').filter({ hasText: 'read the thoughts' })
+  const here = await talkWith(page, '1'), born = dock(page).getByRole('article').filter({ hasText: 'wake 5 new agents' }), read = dock(page).getByRole('article').filter({ hasText: 'read the thoughts' })
+  await line(page, 'wants to wake 5 new agents').click()
   await expect(born.getByRole('heading', { name: 'Alba wants to wake 5 new agents' })).toBeVisible()
   await expect(born.getByText('Five are ready as files.')).toBeVisible()
   await expect(born.getByText('It can’t end a life with this.')).toBeVisible()
   await expect(born.getByText('“Always allow” holds until you take it back.')).toBeVisible()
   // thoughts are never open for ever
+  await line(page, 'wants to read the thoughts').click()
   await expect(read.getByRole('button', { name: 'Allow for a day' })).toBeVisible()
   await expect(read.getByRole('button', { name: 'Always allow' })).toHaveCount(0)
   for (const width of [1100, 360]) { await page.setViewportSize({ width, height: 800 }); await fits(page); expect(await unreadable(page)).toEqual([]) }
   await page.setViewportSize({ width: 1100, height: 800 })
+  await line(page, 'wants to wake 5 new agents').click()
   await born.getByRole('button', { name: 'Always allow' }).click()
-  const line = here.locator('.ncl', { hasText: 'You allowed Alba to wake 5 new agents, from now on' })
-  await expect(line).toBeVisible()
+  const told = here.locator('.ncl', { hasText: 'You allowed Alba to wake 5 new agents, from now on' })
+  await expect(told).toBeVisible()
+  // the next one stands there now
   await read.getByRole('button', { name: 'No', exact: true }).click()
   const no = here.locator('.ncl', { hasText: 'You didn’t allow Alba to read the thoughts' })
   await expect(no).toBeVisible()
   await expect(no.getByRole('button')).toHaveCount(0)
   expect((await s.handle({ do: 'access-grid' })).access!.grid!.grants).toHaveLength(1)
   await page.reload()
-  await line.getByRole('button', { name: /^Take back/ }).click()
-  await expect(line).toContainText('Taken back')
-  await expect(line.getByRole('button')).toHaveCount(0)
+  await told.getByRole('button', { name: /^Take back/ }).click()
+  await expect(told).toContainText('Taken back')
+  await expect(told.getByRole('button')).toHaveCount(0)
   expect((await s.handle({ do: 'access-grid' })).access!.grid!.grants).toEqual([])
   expect(wrong).toEqual([])
 })
 
-test('what an agent asks in Talk has a card of its own, with a player and a vote where it is about sounds', async ({ page }) => {
+test('what an agent asks in Talk is answered in the box one after the other, by a choice or with the words one writes there', async ({ page }) => {
   const v = voices(house), wav = Buffer.concat([Buffer.from('RIFF$\x1f\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0@\x1f\0\0@\x1f\0\0\x01\0\x08\0data\0\x1f\0\0', 'latin1'), Buffer.alloc(7936, 128)])
-  v.question(3, 'Which **sound** for the bell?', [{ text: 'A', name: 'a.wav', data: wav }, { text: 'B', name: 'b.wav', data: wav }])
-  v.question(3, 'What shall it be called?')
-  v.question(3, 'Shall I go on?', [{ text: 'Go on' }, { text: 'Stop' }])
-  const wrong = await enter(page, house.base, '#/needs', { size: 'lab' })
-  // asked in one go and about nothing in particular: one card, with the first as its name
-  await expect(card(page, 'for the bell?')).toContainText('3 questions')
-  const three = await open(page, 'for the bell?')
-  await expect(three.getByRole('heading', { name: 'Three questions of Pip' })).toBeVisible()
-  await expect(three.getByRole('button', { name: /^Play / })).toHaveCount(2)
-  const here = await talkWith(page, '3'), it = (words: string) => here.getByRole('article').filter({ hasText: words })
-  const bell = it('Which sound for the bell?')
-  await expect(bell.getByRole('button', { name: /^Play / })).toHaveCount(2)
-  // it stands there once, and so do the others
-  await expect(here.getByText('for the bell?')).toHaveCount(1)
-  await expect(it('What shall it be called?').getByLabel('Your answer')).toBeVisible()
+  v.question(3, 'Which **sound** for the bell?', [{ text: 'A', name: 'a.wav', data: wav }, { text: 'B', name: 'b.wav', data: wav }], { about: 'Bell' })
+  v.question(3, 'What shall it be called?', [], { about: 'Its name' })
+  v.question(3, 'Shall I go on?', [{ text: 'Go on' }, { text: 'Stop' }], { about: 'The rest' })
+  const wrong = await enter(page, house.base, '#/agents', { size: 'lab' })
+  const here = await talkWith(page, '3'), it = dock(page), box = here.locator('#tw')
+  // the box stays small until one wants to answer
+  await expect(here.getByRole('button', { name: /^4 wait here/ })).toBeVisible()
+  await expect(it).toHaveCount(0)
+  // what one wrote is a message there, and has no line of its own
+  await expect(here.locator('.tnc')).toHaveCount(3)
+  await here.getByRole('button', { name: /^4 wait here/ }).click()
+  await expect(it.getByRole('heading', { name: /May I ask you something later/ })).toBeVisible()
+  await it.getByRole('button', { name: 'Put aside' }).click()
+  await expect(it.getByRole('button', { name: /^Play / })).toHaveCount(2)
+  await expect(it.getByText('1 of 3')).toBeVisible()
   await fits(page)
-  await bell.getByRole('button', { name: 'Pick it: B' }).click()
-  await expect(bell.getByRole('button', { name: /^Pick it/ })).toHaveCount(0)
-  // the question is a message now, with what was chosen, and the answer under it
-  await expect(here.locator('.chs li.on')).toContainText('B')
-  await expect(here.locator('.chs li')).toHaveCount(2)
-  await it('What shall it be called?').getByLabel('Your answer').fill('Dawn')
-  await it('What shall it be called?').getByRole('button', { name: 'Send' }).click()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await it.getByRole('button', { name: 'The next one' }).click()
+  await expect(it.getByRole('heading', { name: 'What shall it be called?' })).toBeVisible()
+  await it.getByRole('button', { name: 'The one before' }).click()
+  await it.getByRole('button', { name: 'Pick it: B' }).click()
+  // the next one comes to stand there, and what was answered is one line in the talk
+  await expect(it.getByRole('heading', { name: 'What shall it be called?' })).toBeVisible()
+  await expect(it.getByText('1 of 2')).toBeVisible()
+  await expect(here.locator('.wsk.ok', { hasText: 'Which sound for the bell?' })).toBeVisible()
+  // the box takes the words of the answer
+  await expect(box).toHaveAttribute('placeholder', 'Or answer Pip in your own words')
+  await box.fill('Dawn')
+  await box.press('Enter')
   await expect(here.locator('.tbg', { hasText: 'Dawn' })).toBeVisible()
-  await it('Shall I go on?').getByRole('button', { name: 'No answer needed' }).click()
+  await expect(it.getByRole('heading', { name: 'Shall I go on?' })).toBeVisible()
+  await expect(box).toHaveValue('')
+  await it.getByRole('button', { name: 'No answer needed' }).click()
   await expect(here.locator('.ncl', { hasText: 'Shall I go on?' })).toContainText('You put it aside')
-  await expect(here.getByRole('button', { name: 'Go on' })).toHaveCount(0)
+  await expect(it).toHaveCount(0)
+  await expect(box).toHaveAttribute('placeholder', 'Say something to Pip')
+  // a line that was answered opens as a message again, with what was chosen
+  await here.locator('.wsk.ok', { hasText: 'Which sound for the bell?' }).click()
+  await expect(here.locator('.chs li.on')).toContainText('B')
   expect(wrong).toEqual([])
 })
 
@@ -145,9 +170,9 @@ test('several questions at once stand in one card, each with what the agent woul
   ])
   // its engine knows of rooms, so it can take a file
   v.asks(2)
-  const wrong = await enter(page, house.base, '#/needs', { size: 'lab' })
-  await expect(card(page, 'four things')).toBeVisible()
-  const here = await talkWith(page, '2'), it = here.getByRole('article').filter({ hasText: 'four things' })
+  const wrong = await enter(page, house.base, '#/agents', { size: 'lab' })
+  const here = await talkWith(page, '2'), it = dock(page).getByRole('article').filter({ hasText: 'four things' })
+  await line(page, 'four things').click()
   await expect(it.getByRole('listitem')).toHaveCount(4)
   await expect(it.getByLabel('What exactly is it about?')).toHaveValue('Why a tide clock runs late')
   await expect(it.getByText('Quill asks')).toBeVisible()
@@ -169,9 +194,8 @@ test('several questions at once stand in one card, each with what the agent woul
   await expect(mine.getByRole('listitem')).toHaveText(['What exactly is it about? Why a tide clock runs late', 'How long? 8 minutes', 'What should be in it? Subtitles, A cover picture', 'Your voice: me.wav'])
   await expect(here.getByText('4 bytes')).toBeVisible()
   // it waits no more
-  await page.goto(`${house.base}/#/needs`)
-  await expect(page.getByRole('heading', { name: 'Needs you', level: 1 })).toBeVisible()
-  await expect(card(page, 'four things')).toHaveCount(0)
+  await expect(dock(page)).toHaveCount(0)
+  await expect(here.getByText(/^Nothing waits/).first()).toBeVisible()
   expect(wrong).toEqual([])
 })
 
@@ -180,7 +204,7 @@ test('one of several questions can ask to connect a service, with the way there 
     { text: 'May I use ElevenLabs for the voice? It is not connected yet.', connect: 'elevenlabs', suggest: 'Connected' },
     { text: 'Which language?', choices: ['English', 'German'], suggest: 'English' },
   ])
-  const wrong = await enter(page, house.base, '#/needs', { size: 'lab' })
+  const wrong = await list(page, '#/needs')
   const it = await open(page, 'Two things')
   await expect(it.getByRole('link', { name: 'Connect ElevenLabs' })).toHaveAttribute('href', '#/connections/new/elevenlabs')
   await expect(it.getByLabel(/May I use ElevenLabs/)).toHaveValue('Connected')
@@ -190,13 +214,17 @@ test('one of several questions can ask to connect a service, with the way there 
   expect(wrong).toEqual([])
 })
 
-test('in the small chat the same card stands under the words', async ({ page }) => {
+test('in the small chat what waits is in the box too', async ({ page }) => {
   await change(page, '/needs', NEEDS)
   let sent: unknown = null
   await page.route('**/api/needs/j9', async (r) => { sent = r.request().postDataJSON(); await r.fulfill({ json: { ok: true, needs: NEEDS() } }) })
   await enter(page, house.base, '#/agents', { size: 'lab' })
   await page.evaluate(async () => { const { startChat, roomWith } = await import(`${location.origin}/lib/chat.js`), { talkTo } = await import(`${location.origin}/edge.js`); await startChat(); await talkTo({ room: roomWith(2).id }) })
+  const chat = page.locator('.ldg')
+  await expect(chat.locator('.ldl').getByRole('button', { name: 'Moss: A lamp or a book?' })).toBeVisible()
+  await chat.locator('.ldl').getByRole('button', { name: 'Moss: A lamp or a book?' }).click()
   const it = page.locator('.ldg').getByRole('article').filter({ hasText: 'A lamp or a book?' })
+  await expect(it).toBeInViewport({ ratio: 1 })
   await it.getByRole('button', { name: 'A lamp' }).click()
   await expect.poll(() => sent).toEqual({ text: 'A lamp' })
 })
@@ -207,7 +235,7 @@ test('a yes goes to the server once, also with a double click, and the next one 
   await change(page, '/needs', () => needs)
   await page.route('**/api/needs/p7', async (r) => { sent.push(r.request().postDataJSON()); needs = NEEDS(); needs.creatures[0].reasons[1].waits.shift(); await r.fulfill({ json: { ok: true, needs } }) })
   await page.route('**/api/needs/j9', async (r) => { sent.push('the next one'); await r.fulfill({ json: { ok: true, needs } }) })
-  await enter(page, house.base, '#/needs', { size: 'lab' })
+  await list(page, '#/needs')
   await expect((await open(page, 'May I pause Pip')).getByText('It spent a lot today.')).toBeVisible()
   await (await open(page, 'May I pause Pip')).getByRole('button', { name: 'Add a word' }).click()
   await (await open(page, 'May I pause Pip')).getByLabel('Add a word').fill('Until eight')
@@ -222,7 +250,7 @@ test('a question is answered with a choice or in your own words; a refusal is sa
   const sent: unknown[] = []
   await change(page, '/needs', NEEDS)
   await page.route('**/api/needs/j9', async (r) => { sent.push(r.request().postDataJSON()); await r.fulfill({ status: 409, json: { ok: false, error: 'It was answered already.', needs: NEEDS() } }) })
-  await enter(page, house.base, '#/needs', { size: 'lab' })
+  await list(page, '#/needs')
   await expect((await open(page, 'A lamp or a book?')).getByRole('button', { name: 'A lamp' })).toBeVisible()
   await (await open(page, 'A lamp or a book?')).getByRole('button', { name: 'In my own words' }).click()
   await expect((await open(page, 'A lamp or a book?')).getByRole('textbox')).toBeFocused()
@@ -246,7 +274,7 @@ test('with a slow server it leaves with the press, a list from before does not b
     await new Promise<void>((ok) => { held.push(ok) })
     await r.fulfill(refuse ? { status: 502, json: { ok: false, error: 'The helper does not answer.' } } : { json: { ok: true } })
   })
-  await enter(page, house.base, '#/needs', { size: 'lab' })
+  await list(page, '#/needs')
   await (await open(page, 'A lamp or a book?')).getByRole('button', { name: 'A lamp' }).click()
   // at once: it is gone from the list
   await expect(cards(page)).toHaveCount(5, { timeout: 500 })
@@ -282,7 +310,7 @@ test('trying again, pausing and calling it fine react at once too', async ({ pag
   })
   await page.route('**/api/many', async (r) => { const [s] = r.request().postDataJSON().steps; sent.push(s); await wait(); await r.fulfill({ json: { ok: false, results: [{ creature: s.creature, ok: false, error: 'the helper failed' }] } }) })
   await page.route('**/api/c/1/saidvsdid/fine', async (r) => { sent.push(r.request().postDataJSON()); await wait(); await r.fulfill({ json: { ok: true, id: 12 } }) })
-  await enter(page, house.base, '#/needs', { size: 'lab' })
+  await list(page, '#/needs')
   for (const [words, press] of [['signed out', 'Try again'], ['since midnight', 'Pause Pip']] as const) {
     await (await open(page, words)).getByRole('button', { name: press }).click()
     await expect(cards(page)).toHaveCount(5, { timeout: 500 })
@@ -308,7 +336,7 @@ test('one on a plan that uses a lot of it: no dollars, and what can be done is a
     return n
   })
   await page.route('**/api/many', async (r) => { sent.push(...r.request().postDataJSON().steps); await r.fulfill({ json: { ok: true, results: [{ creature: 3, ok: true }], undo: [] } }) })
-  await enter(page, house.base, '#/needs', { size: 'lab' })
+  await list(page, '#/needs')
   const one = await open(page, 'of your plan’s week since midnight')
   await expect(one.getByRole('button', { name: 'Pause Pip' })).toBeVisible()
   await expect(one.getByRole('link', { name: 'See what it may use' })).toBeVisible()
@@ -326,7 +354,7 @@ test('a yes that acts in the world stays until it is done, and says so', async (
   let go = () => {}, needs: any = NEEDS()
   await change(page, '/needs', () => needs)
   await page.route('**/api/needs/p7', async (r) => { await new Promise<void>((ok) => { go = ok }); needs = NEEDS(); needs.creatures[0].reasons[1].waits.shift(); await r.fulfill({ json: { ok: true, needs } }) })
-  await enter(page, house.base, '#/needs', { size: 'lab' })
+  await list(page, '#/needs')
   await (await open(page, 'May I pause Pip')).getByRole('button', { name: 'Yes', exact: true }).click()
   await expect((await open(page, 'May I pause Pip')).getByRole('status')).toHaveText('Working on it. It stays here until it is done.', { timeout: 500 })
   await expect((await open(page, 'May I pause Pip')).getByRole('button', { name: 'Yes', exact: true })).toBeDisabled()
@@ -343,7 +371,7 @@ test('what one wrote is answered here or put aside', async ({ page }) => {
   await change(page, '/needs', () => needs)
   await page.route('**/api/needs/w3-7', async (r) => { sent.push(r.request().postDataJSON()); needs = NEEDS(); needs.creatures = needs.creatures.slice(0, 2); needs.count = 2; await r.fulfill({ json: { ok: true, needs } }) })
   await page.route('**/api/chat/rooms/*/messages', async (r) => { if (r.request().method() !== 'POST') return r.fallback(); said.push(r.request().postDataJSON()); await r.fallback() })
-  await enter(page, house.base, '#/needs/questions', { size: 'lab' })
+  await list(page, '#/needs/questions')
   await (await open(page, 'May I ask you something later?')).getByLabel('Write to Pip').fill('Yes, go on')
   await (await open(page, 'May I ask you something later?')).getByRole('button', { name: 'Send' }).click()
   await expect(page.getByRole('status').getByText('Pip has your answer.')).toBeVisible()
@@ -359,7 +387,7 @@ test('a plan never scrolls by itself: beside a question it is folded, before a y
   const waits = [['p1-1', 'question', 'words', 'Which wood?'], ['q2-1', 'plan', 'yes', 'Shall it start?']].map(([id, what, answer, text]) => ({ id, from: 'project', what, answer, text, at: Date.now(), options: [], see: '/api/team-projects/77', project: { id: 77, name: 'A bird house', step: null } }))
   await change(page, '/needs', () => { const n = NEEDS(); return { ...n, creatures: [{ ...n.creatures[0], reasons: [{ kind: 'asks', what: 'yes', level: 'warn', at: Date.now(), text: '', waits }] }] } })
   await page.route('**/api/team-projects/77', (r) => r.fulfill({ json: { project: { id: 77, gives: 'A house for birds', most: null, steps } } }))
-  await enter(page, house.base, '#/needs', { size: 'lab' })
+  await list(page, '#/needs')
   const asks = await open(page, 'Which wood?')
   await expect(asks.getByText('The whole plan')).toBeVisible()
   await expect(asks.getByText('Part 14')).toBeHidden()
@@ -372,7 +400,7 @@ test('a plan never scrolls by itself: beside a question it is folded, before a y
 })
 
 test('something real: a step of yours is handed in, and a plan is read before a yes', async ({ page }) => {
-  await enter(page, house.base, '#/needs', { size: 'lab' })
+  await list(page, '#/needs')
   const made = await page.evaluate(async () => {
     const post = (p: string, b: object) => fetch(`/api${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json())
     const p = (await post('/team-projects', { name: 'A bird house', about: 'Build a bird house.', team: [1, 2], steps: [{ title: 'Buy the wood', about: 'Two boards.', who: null }, { title: 'Draw it', about: 'On paper.', who: 1 }] })).project
@@ -392,7 +420,7 @@ test('something real: what is ready on a whiteboard, put off until tomorrow, had
   const w = new Whiteboards(join(house.keeperData, 'board', 'whiteboards.db'), Date.now, { ids: () => [1, 2], name: (id) => names[id] ?? null, life: (id) => (names[id] ? { id: 1, bornAt: 0, alone: false } : undefined) })
   const id = w.create({ title: 'Release plan', team: [1, 2] }, null).id, s = w.put(id, me, { kind: 'section', title: 'Ideas' })
   w.ready(id, me, s.id, 'Ship the small one first?')
-  await enter(page, house.base, '#/needs/look', { size: 'lab' })
+  await list(page, '#/needs/look')
   await expect((await open(page, '“Ideas” is ready')).getByRole('heading', { name: '“Ideas” is ready for you.' })).toBeVisible()
   await expect((await open(page, '“Ideas” is ready')).getByText('Whiteboard: Release plan')).toBeVisible()
   await expect((await open(page, '“Ideas” is ready')).getByRole('link', { name: 'Open the whiteboard' })).toHaveAttribute('href', `#/whiteboards/${id}/t/${s.id}`)
@@ -415,7 +443,7 @@ test('the phone tells of it at two hours, or at once', async ({ page }) => {
   let at: object | null = null
   const sent: any[] = []
   await page.route('**/api/telegram', async (r) => { if (r.request().method() === 'PATCH') { const b = r.request().postDataJSON(); sent.push(b); at = b.at } await r.fulfill({ json: { ok: true, bot: { name: 'x', username: 'x' }, person: { name: 'Vera', username: null, since: 1 }, jobs: true, at, trouble: null, code: null } }) })
-  await enter(page, house.base, '#/needs', { size: 'lab' })
+  await list(page, '#/needs')
   await page.getByRole('button', { name: 'Tell me at 8:00 and 18:00' }).click()
   await page.getByRole('button', { name: 'Your phone tells you at 8:00 and 18:00' }).click()
   await expect(page.getByRole('button', { name: 'Tell me at 8:00 and 18:00' })).toBeVisible()
@@ -425,7 +453,7 @@ test('the phone tells of it at two hours, or at once', async ({ page }) => {
 test('nobody is called fine while something could not be looked at; with nothing at all it says so', async ({ page }) => {
   let unseen: object[] = [{ what: 'jobs', why: 'unreadable' }]
   await change(page, '/needs', () => ({ ...NEEDS(), creatures: [], others: [], count: 0, unseen }))
-  await enter(page, house.base, '#/needs', { size: 'lab' })
+  await list(page, '#/needs')
   await expect(page.getByRole('heading', { name: 'Nobody asked for you' }).first()).toBeVisible()
   await expect(page.getByText('Can’t be asked just now: jobs').first()).toBeVisible()
   await expect(page.getByText(/without you|get on with/)).toHaveCount(0)
@@ -433,33 +461,57 @@ test('nobody is called fine while something could not be looked at; with nothing
   await expect(page.getByRole('heading', { name: 'Nothing needs you' })).toBeVisible({ timeout: 9000 })
 })
 
-test('on a phone the menu has four tabs, Talk with what waits, and the cards stand in the conversation too', async ({ page }) => {
-  await change(page, '/needs', NEEDS)
-  await enter(page, house.base, '#/agents', { size: 'lab', width: 320, height: 640 })
-  const tabs = page.getByRole('navigation', { name: 'Main' }).getByRole('link')
-  await expect(tabs).toHaveCount(4)
-  await tabs.filter({ hasText: 'Talk' }).click()
-  await expect(cards(page)).toHaveCount(6)
-  const here = await talkWith(page, '2')
-  // the newest stands last, where the conversation opens
-  await expect(here.getByRole('article').last()).toBeInViewport()
-  await expect(here.getByRole('article').filter({ hasText: 'A lamp or a book?' })).toHaveCount(1)
-  await fits(page)
+test('what was put off, and a note about the recording, can be found when nothing waits', async ({ page }) => {
+  await change(page, '/needs', () => ({ ...NEEDS(), creatures: [], others: [], count: 0, later: [{ id: 'j9', until: Date.now() + 9e6, text: 'A lamp or a book?' }], machine: [{ level: 'warn', text: 'The last backup failed.' }] }))
+  await enter(page, house.base, '#/talk', { size: 'lab' })
+  await body(page).getByRole('button', { name: 'Waiting', exact: true }).click()
+  const all = body(page).getByRole('region', { name: 'All that waits' })
+  await expect(all.getByText('Nothing waits for you.')).toBeVisible()
+  await expect(all.getByText('The last backup failed.')).toBeVisible()
+  await expect(all.getByRole('button', { name: 'Bring it back' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(all).toHaveCount(0)
 })
 
-for (const size of [{ width: 1100, height: 800 }, { width: 390, height: 844 }]) test(`"Open the conversation" leads to the very question, also when others stand below it, ${size.width} wide`, async ({ page }) => {
-  const v = voices(house), id = size.width > 1000 ? 'wide' : 'phone'
+test('on a phone Talk lists the chats, those with something first, and all that waits is the other half of it', async ({ page }) => {
+  await change(page, '/needs', NEEDS)
+  const wrong = await enter(page, house.base, '#/agents', { size: 'lab', width: 390, height: 844 })
+  const tabs = page.getByRole('navigation', { name: 'Main' }).getByRole('link'), here = body(page), chats = here.getByRole('list', { name: 'Your chats' }).getByRole('listitem')
+  await expect(tabs).toHaveCount(4)
+  await tabs.filter({ hasText: 'Talk' }).click()
+  // what belongs to no agent has a chat of its own, as nobody looks after this home
+  await expect(chats.first()).toContainText('Evoflock')
+  await expect(chats.nth(1)).toContainText('Moss')
+  await expect(chats.nth(1)).toContainText('3 waiting')
+  expect(await unreadable(page)).toEqual([]); await fits(page, [320, 390, 640])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await here.getByRole('link', { name: /^Waiting/ }).click()
+  await expect(here.locator('.wal li')).toHaveCount(6)
+  expect(await unreadable(page)).toEqual([]); await fits(page, [320, 390, 640])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await here.locator('.wal').getByRole('link', { name: /A lamp or a book/ }).click()
+  await expect(dock(page).getByRole('heading', { name: 'A lamp or a book?' })).toBeInViewport({ ratio: 1 })
+  await expect(here.locator('#tw')).toHaveAttribute('placeholder', 'Or say it your way')
+  // the talk ends over the box, however high it is
+  await expect.poll(() => page.evaluate(() => { const l = [...document.querySelectorAll('.body:not([inert]) .tl > li')].at(-1)!.getBoundingClientRect(), b = document.querySelector('.body:not([inert]) .tcm')!.getBoundingClientRect(); const v = document.querySelector('#page > .body')!; return Math.round(l.bottom + v.scrollTop - v.scrollHeight + v.clientHeight - b.top) })).toBeLessThanOrEqual(0)
+  await here.getByRole('link', { name: '3 more waiting in other chats' }).click()
+  await expect(here.locator('.wal li')).toHaveCount(6)
+  expect(wrong).toEqual([])
+})
+
+for (const size of [{ width: 1100, height: 800 }, { width: 390, height: 844 }]) test(`the list of all that waits leads to the very question, open in its chat, ${size.width} wide`, async ({ page }) => {
+  const v = voices(house), id = size.width > 1000 ? 'wide' : 'phone', asks = (n: number) => `Question ${n} of ${id}`
   for (const n of [1, 2, 3, 4, 5, 6]) v.question(2, `Question ${n} of ${id}: is the stress right?`, [{ text: 'Right in both' }, { text: 'Wrong in both' }], { about: `Line ${n}` })
-  const wrong = await enter(page, house.base, '#/needs', { size: 'lab', ...size }), asks = (n: number) => `Question ${n} of ${id}`
-  const here = page.locator('.body:not([inert])'), it = (n: number) => here.locator('.tnc').filter({ hasText: asks(n) })
+  const wrong = await enter(page, house.base, '#/agents', { size: 'lab', ...size }), here = body(page)
   const stands = async (n: number) => {
-    await expect(it(n)).toHaveClass(/\bat\b/)
-    await expect(it(n).getByRole('heading')).toBeInViewport({ ratio: 1 })
-    await expect(it(n).getByRole('button', { name: 'Right in both' })).toBeInViewport({ ratio: 1 })
+    await expect(dock(page).getByRole('heading', { name: asks(n) })).toBeInViewport({ ratio: 1 })
+    await expect(dock(page).getByRole('button', { name: 'Right in both' })).toBeInViewport({ ratio: 1 })
+    await expect(line(page, asks(n))).toHaveAttribute('aria-pressed', 'true')
+    await expect(line(page, asks(n))).toBeInViewport({ ratio: 1 })
   }
   for (const n of [2, 5, 1]) {
     await page.goto(`${house.base}/#/needs`)
-    await (await open(page, asks(n))).getByRole('link', { name: 'Open the conversation' }).click()
+    await here.locator('.wal').getByRole('link', { name: asks(n) }).click()
     await stands(n)
     // it stays there while the page goes on being drawn
     await page.waitForTimeout(1200)
@@ -469,13 +521,15 @@ for (const size of [{ width: 1100, height: 800 }, { width: 390, height: 844 }]) 
   await page.reload()
   await stands(1)
   // once answered, the same address leads to the question as a message
-  await it(1).getByRole('button', { name: 'Right in both' }).click()
-  await expect(it(1)).toHaveCount(0)
-  await page.goto(`${house.base}/#/needs`)
+  await dock(page).getByRole('button', { name: 'Right in both' }).click()
+  await expect(dock(page).getByRole('heading', { name: asks(2) })).toBeVisible()
+  await page.goto(`${house.base}/#/agents`)
   await page.goto(address)
   await expect(here.locator('.tl > .on')).toContainText(asks(1))
   await expect(here.locator('.tl > .on')).toBeInViewport()
-  for (const n of [2, 3, 4, 5, 6]) { await it(n).getByRole('button', { name: 'No answer needed' }).click(); await expect(it(n)).toHaveCount(0) }
+  await line(page, asks(2)).click()
+  for (const n of [2, 3, 4, 5, 6]) { await expect(dock(page).getByRole('heading', { name: asks(n) })).toBeVisible(); await dock(page).getByRole('button', { name: 'No answer needed' }).click() }
+  await expect(dock(page)).toHaveCount(0)
   expect(wrong).toEqual([])
 })
 
@@ -492,16 +546,31 @@ test('without the feature Talk what needs you is still in the menu', async ({ pa
 
 for (const theme of ['dark', 'light']) test(`it fits every width and can be read, ${theme}`, async ({ page }) => {
   await change(page, '/needs', NEEDS)
-  await enter(page, house.base, '#/needs', { size: 'lab', theme })
+  await enter(page, house.base, '#/talk/waiting', { size: 'lab', theme })
+  await expect(body(page).locator('.wal li')).toHaveCount(6)
   expect(await unreadable(page)).toEqual([]); await fits(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await talkWith(page, '2')
-  await expect(page.locator('.body:not([inert]) .nc')).toHaveCount(3)
+  await expect(page.locator('.body:not([inert]) .tnc [aria-pressed]')).toHaveCount(3)
+  expect(await unreadable(page)).toEqual([]); await fits(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await line(page, 'May I pause Pip').click()
+  await expect(dock(page)).toBeVisible()
+  expect(await unreadable(page)).toEqual([]); await fits(page)
+  await page.goto(`${house.base}/#/talk/evoflock`)
+  await expect(line(page, 'Buy the wood')).toBeVisible()
+  expect(await unreadable(page)).toEqual([]); await fits(page)
+})
+
+for (const theme of ['dark', 'light']) test(`the page for a house without Talk fits every width and can be read, ${theme}`, async ({ page }) => {
+  await change(page, '/needs', NEEDS)
+  await list(page, '#/needs', { theme })
+  await expect(cards(page)).toHaveCount(6)
   expect(await unreadable(page)).toEqual([]); await fits(page)
 })
 
 test('every kind of question that "ask first" in Access brings is answered here, with yes and with no', async ({ page }) => {
-  const wrong = await enter(page, house.base, '#/needs', { size: 'lab' })
+  const wrong = await list(page, '#/needs')
   const send = (method: string, path: string, body?: unknown) => page.evaluate(async ([m, p, b]) => { const r = await fetch(`/api${p}`, { method: m as string, headers: { 'content-type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) }); return { status: r.status, ...(await r.json()) } }, [method, path, body] as const)
   const ask = async (act: string, thing: string, named: string) => ((await house.steward().handle({ do: 'access-ask', creature: 1, act, thing, named })) as { access: { ask: { id: string } } }).access.ask.id
   const stateOf = async (id: string) => ((await house.steward().handle({ do: 'ask-list' })) as { ask: { asks: { id: string; state: string; say: string | null }[] } }).ask.asks.find((a) => a.id === id)!
@@ -558,7 +627,7 @@ test('ten things are seven lines: what belongs together is one, one press answer
   await change(page, '/needs', () => morning(sent.map(([id]) => (id === 'fine' ? 'unmentioned' : id))))
   await page.route('**/api/needs/*', async (r) => { const id = r.request().url().split('/').at(-1)!; sent.push([id, r.request().postDataJSON()]); await r.fulfill({ json: { ok: true } }) })
   await page.route('**/api/c/3/saidvsdid/fine', async (r) => { sent.push(['fine', r.request().postDataJSON()]); await r.fulfill({ json: { ok: true, ids: [4, 5, 6] } }) })
-  await enter(page, house.base, '#/needs', { size: 'lab' })
+  await list(page, '#/needs')
   await expect(page.getByText('2 things hold up work. The other 8 can wait.')).toBeVisible()
   await expect(cards(page)).toHaveCount(7)
   await expect(rows(page)).toHaveCount(6)
@@ -608,7 +677,7 @@ test('ten things are seven lines: what belongs together is one, one press answer
 test('a card can be closed, and one that was refused is open again with what you chose', async ({ page }) => {
   await change(page, '/needs', () => morning())
   await page.route('**/api/needs/*', (r) => r.fulfill({ status: 502, json: { ok: false, error: 'It does not answer.' } }))
-  await enter(page, house.base, '#/needs', { size: 'lab' })
+  await list(page, '#/needs')
   const poem = await open(page, 'Your poem')
   await poem.getByRole('button', { name: 'Take 2', exact: true }).click()
   await poem.getByRole('button', { name: 'Send answers' }).click()

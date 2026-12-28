@@ -36,7 +36,7 @@ export type ProjectView = {
   room: number; createdAt: number; startedAt: number | null; endedAt: number | null; done: number; of: number; steps: StepView[]
 }
 /** Something the owner has to see to. */
-export type Waiting = { id: string; kind: 'plan' | 'result' | 'question' | 'stuck' | 'yours' | 'money' | 'still'; project: number; name: string; step: { id: number; n: number; title: string } | null; /** 0: nobody of its team lives */ creature: number; /** the number of the plan, where it is about one */ plan?: number; at: number; text: string; /** a yes or no is the answer */ yes: boolean; /** of a question, to choose from; other words are an answer too */ options: string[]; /** of a result that waits for a yes: what was handed in, to look at where the question stands */ result?: { text: string | null; files: FileRef[] } }
+export type Waiting = { id: string; kind: 'plan' | 'result' | 'question' | 'stuck' | 'yours' | 'money' | 'still'; project: number; name: string; step: { id: number; n: number; title: string } | null; /** where its team and the person talk */ room: number; /** 0: nobody of its team lives */ creature: number; /** the number of the plan, where it is about one */ plan?: number; at: number; text: string; /** a yes or no is the answer */ yes: boolean; /** of a question, to choose from; other words are an answer too */ options: string[]; /** of a result that waits for a yes: what was handed in, to look at where the question stands */ result?: { text: string | null; files: FileRef[] } }
 /** What a stretch of work cost. `counted`: whether its model has a price; `week`: the part of the plan's week it took; `ms`: awake where nothing else is counted; `open`: it is not all known yet. */
 export type Cost = { id: number; usd: number; counted: boolean; week?: number; ms?: number; open?: boolean }
 export type HandOver = { id: number; of: Life; heir: Life; at: number; /** when the projects and whiteboards were there */ doneAt: number | null; /** what did not go along */ trouble: string | null }
@@ -264,7 +264,7 @@ export class Projects {
     for (const p of this.all<Project>("SELECT * FROM projects WHERE state NOT IN ('done', 'ended')")) {
       const team = this.team(p), any = p.lead || (team[0]?.creature ?? 0)
       const here = (id: number | null) => team.find((l) => l.creature === id)?.creature ?? any
-      const add = (kind: Waiting['kind'], id: string, creature: number, at: number, say: string, s: Step | null, yes = false, options: string[] = []) => out.push({ id, kind, project: p.id, name: p.name, step: s && { id: s.id, n: s.n, title: s.title }, creature, ...(kind === 'plan' ? { plan: p.plan } : {}), at, text: say, yes, options })
+      const add = (kind: Waiting['kind'], id: string, creature: number, at: number, say: string, s: Step | null, yes = false, options: string[] = []) => out.push({ id, kind, project: p.id, name: p.name, step: s && { id: s.id, n: s.n, title: s.title }, room: p.room, creature, ...(kind === 'plan' ? { plan: p.plan } : {}), at, text: say, yes, options })
       if (p.state === 'planned' && p.planned_at !== null) add('plan', `q${p.id}`, any, p.planned_at, `It made a plan for “${p.name}” and waits for your yes.`, null, true)
       if (p.state === 'paused' && p.why === 'money') add('money', `m${p.id}`, any, p.changed_at, `What “${p.name}” may use is used up. Give it more, or end it.`, null)
       if (this.noPlan(p)) add('still', `q${p.id}`, any, p.changed_at, `It was asked for a plan for “${p.name}” and has not made one for a day.`, null)

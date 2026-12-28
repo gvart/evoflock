@@ -116,6 +116,8 @@ for (const [width, theme] of LOOKS) test(`what can’t be read as a draft is sai
     await expect(bad).toContainText('It is not whole')
     await looks(page, 'broken', width)
     await page.evaluate(() => { location.hash = '#/talk' })
+    // on a phone the chats are a list first
+    if (width < 960) await page.getByRole('list', { name: 'Your chats' }).getByRole('link', { name: /^Moss/ }).click()
     await expect(page.locator('#page').getByText('Reading it…')).toBeVisible()
     await expect(page.locator('#page')).not.toContainText('Save it')
     await expect(page.getByText('An earlier draft of Torwend')).toBeVisible({ timeout: 10_000 })

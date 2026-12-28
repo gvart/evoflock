@@ -63,7 +63,8 @@ export default {
 | `lib/sounds.js` | `whole(src)` fetches a sound whole before it plays, and keeps it |
 | `lib/playing.js` | only one sound or film plays at a time, by itself; a `new Audio()` needs `aloud(el)`, and `hush()` pauses what plays |
 | `lib/copy.js` | `copyText`, also on a page without https |
-| `lib/need-card.js` | `needCard(cx, it)`: what an agent waits for, with its buttons. It stands in the conversation, in the small chat and in "Needs you". What an agent asks with choices is a message too: `isCard` (`lib/house.js`) keeps it out of the list while its card stands, `choices` (`lib/chat-parts.js`) draws it afterwards |
+| `lib/waiting.js` | what waits, in the chats: `placeFor(it)` gives its room, `entriesIn(room)` and `allWaiting()` what is there, `mark` the number on a chat, `boxOf` the slim line or the open one over the field, `lineOf` the line where it was asked |
+| `lib/need-card.js` | `needCard(cx, it)`: what an agent waits for, with its buttons. It stands in the box of a conversation, large and small, and on the page of a house without Talk. What an agent asks with choices is a message too: `isCard` (`lib/house.js`) keeps it out of the list while its card stands, `choices` (`lib/chat-parts.js`) draws it afterwards |
 | `lib/work-card.js` | `workCard(id, name)`: a project in the conversation it began in; `stepBar`, `stepNow` |
 | `lib/agent-card.js` | `agentCard(file, plain)`: a .genome file that was sent: it leads to the draft in the app, and only where that is not known can it be woken from there; `media` draws it |
 | `lib/chat-state.js` | the line above the message box: what becomes of your last words |

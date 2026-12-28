@@ -1,7 +1,5 @@
 // Drafts in training: the first page of the lab, the tab of a draft, one task, the choice between two works in Talk, and the one yes.
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { demo, type Demo } from './fixtures/demo.ts'
@@ -108,14 +106,16 @@ test('a draft that nobody trains yet is given to the agent that wrote it, in Tal
 })
 
 test('two films stand side by side in Talk, once, and whose is whose is said after the choice', async ({ page }) => {
-  const dir = mkdtempSync(join(tmpdir(), 'films-')), film = (name: string, colour: string) => { execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${colour}:s=320x180:d=1`, '-pix_fmt', 'yuv420p', join(dir, name)]); return readFileSync(join(dir, name)) }
-  voices(house).question(3, 'Which is better? “Twelve seconds that sell an umbrella.”', [{ text: 'A is better', name: 'A.mp4', data: film('A.mp4', 'navy') }, { text: 'B is better', name: 'B.mp4', data: film('B.mp4', 'teal') }, { text: 'Both the same' }, { text: 'Neither is good' }], { about: 'Training Vista', which: 'aabbccdd' })
+  const film = (name: string) => readFileSync(join(import.meta.dirname, 'fixtures', name))
+  voices(house).question(3, 'Which is better? “Twelve seconds that sell an umbrella.”', [{ text: 'A is better', name: 'A.mp4', data: film('film-a.mp4') }, { text: 'B is better', name: 'B.mp4', data: film('film-b.mp4') }, { text: 'Both the same' }, { text: 'Neither is good' }], { about: 'Training Vista', which: 'aabbccdd' })
   const wrong = await enter(page, house.base, '#/untried', { width: 1440, height: 900 })
   await here(page).getByRole('link', { name: 'Choose in Talk' }).click()
   const card = here(page).getByRole('article').filter({ hasText: 'Which is better?' })
   await expect(card.locator('video')).toHaveCount(2)
   await expect(card).toContainText('You learn whose it was after you choose')
-  await expect(here(page).getByText('Twelve seconds that sell an umbrella.')).toHaveCount(1)
+  // the talk has one line about it
+  await expect(here(page).locator('.tnc')).toHaveCount(1)
+  await expect(card.getByText('Twelve seconds that sell an umbrella.')).toHaveCount(1)
   await shot(page, 'films')
   await card.getByRole('button', { name: 'B is better' }).click()
   await expect(here(page).getByText('You chose the one by the model alone. The other was by Vista, version 1.')).toBeVisible({ timeout: 15_000 })
@@ -125,7 +125,7 @@ test('two films stand side by side in Talk, once, and whose is whose is said aft
 
 test('the one yes to training stands in Talk with its limits, and one press gives it', async ({ page }) => {
   expect((await house.steward().handle({ do: 'access-right-ask', creature: 2, act: 'lab:train', on: ['lab:drafts'], named: '', why: 'So that you can watch how they get better.' } as never)).ok).toBe(true)
-  await enter(page, house.base, '#/needs', { width: 1440, height: 900 })
+  await enter(page, house.base, '#/needs/yes', { width: 1440, height: 900 })
   const card = here(page).getByRole('article').filter({ hasText: 'wants to train its drafts in the lab' })
   await expect(card).toContainText(/At once\s*2\s*Of your plan, at most\s*a quarter of a day\s*Waits when the computer is hotter than\s*78 °C/)
   await shot(page, 'yes')
