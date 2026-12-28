@@ -2,43 +2,57 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
 <title>Evoflock</title>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="ui.css">
 <style>
+:root { --veil: rgba(18, 23, 32, .55); --on: rgba(245, 242, 234, .16); --hair: rgba(245, 242, 234, .13); --need: rgba(255, 181, 71, .17); --need-t: #FFCB80; }
+@media (prefers-color-scheme: light) { :root { --veil: rgba(250, 249, 246, .55); --on: rgba(20, 24, 28, .1); --hair: rgba(20, 24, 28, .13); --need: rgba(190, 115, 0, .14); --need-t: #6B3F00; } }
 html, body { background: transparent; }
-main { max-height: 640px; overflow-y: auto; padding: 10px; border: 1px solid var(--edge); border-radius: 26px; background: var(--raised); }
-.top { display: flex; align-items: center; padding: 4px 0 8px 10px; }
-.top h1 { flex: 1; font-size: 19px; letter-spacing: -.01em; }
-.row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 58px; padding: 0 10px; border: 0; border-radius: 16px; background: none; text-align: left; }
-.row:hover { background: var(--pressed); }
-.row.act { min-height: 44px; }
-.row.act .cut { flex: 1; }
-.row > span:nth-child(2) { flex: 1; min-width: 0; }
-.row b { display: block; font-weight: 650; }
+/* on a Mac the system's glass is behind it, with its own corners; elsewhere it brings its ground along */
+#panel { height: 100vh; overflow-y: auto; border: 1px solid var(--edge); border-radius: 16px; background: var(--surface); font-size: 15px; }
+.glass #panel { border: 0; border-radius: 0; background: var(--veil); }
+#in { padding: 8px; }
+h1 { padding: 6px 10px 10px; font-size: 17px; letter-spacing: -.01em; }
+.row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 9px; background: none; font-weight: 500; text-align: left; }
+.row.who { min-height: 48px; }
+.row:focus { outline: none; background: var(--on); }
+.row > .txt { flex: 1; min-width: 0; }
+.row b { font-weight: 600; line-height: 1.3; }
+.row small { color: var(--t2); font-size: 14px; font-weight: 400; line-height: 1.3; }
+.row svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--t2); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.pic { flex: none; width: 32px; height: 29px; }
+.pic.off { opacity: .6; }
+.crt { width: 32px; height: 29px; animation: none !important; }
 .cut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#who { max-height: 300px; overflow-y: auto; }
-.wait { margin: 8px 0; padding: 12px 14px; border-radius: 16px; background: var(--warn-bg); }
-.wait b { color: var(--warn); }
-.wait p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 2px 0 10px; color: var(--t2); font-size: 14px; }
-.wait .btn { width: 100%; }
-.new { min-width: 24px; padding: 0 7px; border-radius: 12px; background: var(--acc); color: var(--acc-ink); font-size: 14px; font-weight: 650; text-align: center; }
-hr { margin: 8px 10px; border: 0; border-top: 1px solid var(--edge); }
-kbd { font: 600 14px system-ui, sans-serif; color: var(--t3); }
+.wait { margin-bottom: 6px; padding: 12px; border-radius: 11px; background: var(--need); }
+.wait b { color: var(--need-t); font-weight: 650; }
+.wait p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 10px; line-height: 1.42; overflow-wrap: anywhere; }
+.wait .btn { min-height: 34px; padding: 0 16px; font-size: 14px; }
+.more, #lost { padding: 0 10px 8px; color: var(--t2); font-size: 14px; }
+#said:not(:empty) { padding: 0 10px 8px; }
+.new { min-width: 22px; padding: 0 7px; border-radius: 11px; background: var(--acc); color: var(--acc-ink); font-size: 13px; font-weight: 700; line-height: 22px; text-align: center; }
+hr { margin: 7px 10px; border: 0; border-top: 1px solid var(--hair); }
+kbd { font: 500 14px Inter, system-ui, sans-serif; color: var(--t2); }
+@media (forced-colors: active) { .row:focus { outline: 2px solid; } }
 </style>
 </head>
 <body>
-<main id="panel" aria-label="Evoflock">
-  <div class="top"><h1 id="heading" role="status"></h1><button class="text-btn" id="pause" hidden></button></div>
+<section id="panel" aria-label="Evoflock"><div id="in">
+  <h1 id="heading" role="status"></h1>
   <p id="said" role="status" class="bad small"></p>
-  <div id="who"></div>
+  <p id="lost" hidden>The computer your agents run on does not answer. The app keeps trying.</p>
   <div id="waits"></div>
+  <div id="who"></div>
   <hr>
-  <button class="row act" id="write"><span class="cut">Write to someone</span><kbd id="key"></kbd></button>
-  <button class="row act" id="open"><span class="cut">Open Evoflock</span></button>
-  <button class="row act" id="prefs"><span class="cut">This computer</span></button>
-</main>
+  <button class="row" id="pause" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path id="pausePic"></path></svg><span class="txt cut" id="pauseText"></span></button>
+  <button class="row" id="write" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4z"></path></svg><span class="txt cut">Write to someone</span><kbd id="key"></kbd></button>
+  <button class="row" id="open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v12H3zM8 21h8M12 17v4"></path></svg><span class="txt cut">Open Evoflock</span></button>
+  <button class="row" id="prefs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9a3 3 0 100 6 3 3 0 000-6zM19 12l2-1-1-3-2 .5-1.5-1.5.5-2-3-1-1 2h-2l-1-2-3 1 .5 2L7 6.5 5 6 4 9l2 1v2l-2 1 1 3 2-.5 1.5 1.5-.5 2 3 1 1-2h2l1 2 3-1-.5-2 1.5-1.5 2 .5 1-3-2-1z"></path></svg><span class="txt cut">This computer</span></button>
+  <hr>
+  <button class="row" id="quit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg><span class="txt cut">Quit Evoflock</span></button>
+</div></section>
 <script src="common.js"></script>
 <script src="panel.js"></script>
 </body>

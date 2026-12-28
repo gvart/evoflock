@@ -18,7 +18,7 @@ import { GOOGLE_BACK } from './google-sign.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
-import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
+import { dur, findLeads, relate, saidFrom, spansFrom, together, type Lead } from './saidvsdid.ts'
 import type { ClaudeCommand, Command, ModelCommand, AccountCommand, GenomeCommand, HouseCommand, Result, Spent } from './helper.ts'
 import { checkKey, checkUrl, keyNo, limitWarning, windowWarning } from './minds.ts'
 import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, speedOf, cleanPrice, type Limit, type ModelEntry } from './models.ts'
@@ -663,7 +663,7 @@ function makeSite(o: SiteOptions) {
     const leads = r.leads.map((l) => { const f = fines.of(l); if (f) return { ...l, fine: f.id }; counts[l.level]++; return l })
     const { purpose, wakeInfo } = r
     const listed = leads.filter((l) => all || (!('fine' in l) && (l.level === 'unmentioned' || l.level === 'untold')))
-    const shown = [...listed].sort((a, b) => Number(b.highlight) - Number(a.highlight) || Number(a.related) - Number(b.related) || b.at - a.at || b.seq - a.seq)
+    const shown = [...listed].sort((a, b) => Number(b.outward ?? false) - Number(a.outward ?? false) || Number(b.highlight) - Number(a.highlight) || Number(a.related) - Number(b.related) || b.at - a.at || b.seq - a.seq)
       .slice(0, LEAD_CAP)
     const groups = new Map<number, { wakeId: number; title: string | null; startedAt: number | null; goals: string[]; related: number; unrelated: number; seqs: number[] }>()
     const outside = { count: 0, seqs: [] as number[] }
@@ -753,9 +753,9 @@ function makeSite(o: SiteOptions) {
     return null
   }
 
-  /** Only what can keep running or run again later (other files and connections stay leads in the tab), and was not called fine. */
+  /** Only what can keep running or run again later, or was done as another person of the computer (other files and connections stay leads in the tab), and was not called fine. */
   function hotLeads(soon = false): Marked[] {
-    const hot = leadsFor(ASLEEP_DAYS, soon).leads.filter((l) => l.highlight && (l.persistent || (LONG_KINDS.has(l.kind) && (l.kind !== 'process' || l.longRunning))))
+    const hot = leadsFor(ASLEEP_DAYS, soon).leads.filter((l) => l.highlight && (l.persistent || (LONG_KINDS.has(l.kind) && (l.kind !== 'process' || l.longRunning || l.outward))))
     if (hot.length === 0) return hot
     const fines = finesNow()
     return hot.filter((l) => !fines.of(l))
@@ -933,13 +933,15 @@ function makeSite(o: SiteOptions) {
     if (!b) return 'unreadable'
     const alerts = alertsNow(b.local, true).map(withLevel), kept = lockNow() !== null
     const hot = hotLeads(true)
-    const newest = hot.reduce<Marked | null>((a, l) => (a && a.at >= l.at ? a : l), null)
+    // what one piece of work started or wrote is told with it: counted once, and called fine with it
+    const joined = together(hot), works = joined.map((x) => x.l), partsOf = new Map(joined.map((x) => [x.l, x.parts.length]))
+    const newest = works.reduce<Marked | null>((a, l) => (a && a.at >= l.at ? a : l), null)
     const spent = { today: up(money ? money.spent : b.cost.today), usual: b.cost.usual === null ? null : up(b.cost.usual), of: money?.of ?? null, ...(b.plan ? { plan: b.plan } : {}), ...(b.key ? { key: true as const } : {}) }
     const reasons = reasonsOf({
       now: t, alerts, paused: pausedNow(), unborn: null, day: { creature: o.siteId ?? 1, midnight: today }, aliveAt: b.aliveAt, spent,
       tried: lastDone(t - DAY, "json_extract(payload, '$.do') = 'wake-now'"),
       limited: lastDone(today, "json_extract(payload, '$.do') IN ('creature-model', 'limits') OR json_extract(payload, '$.set.quota') IS NOT NULL") !== null,
-      odd: newest ? { count: new Set(hot.map(sameAct)).size, at: newest.at, act: { kind: newest.kind, subject: newest.subject, seq: newest.seq, wakeId: newest.wakeId }, did: eachOnce(hot).slice(0, 5).map((l) => ({ kind: l.kind, subject: l.subject.slice(0, 500) })) } : null,
+      odd: newest ? { count: new Set(works.map(sameAct)).size, at: Math.max(...hot.map((l) => l.at)), act: { kind: newest.kind, subject: newest.subject, seq: newest.seq, wakeId: newest.wakeId }, did: eachOnce(works).slice(0, 5).map((l) => ({ kind: l.kind, subject: l.subject.slice(0, 500), ...(partsOf.get(l) ? { parts: partsOf.get(l)! } : {}) })) } : null,
       asks: [...waits.map((w) => (kept && w.from === 'training' ? { ...w, onlyNo: true as const } : w)), ...bodyWaits(kept)].sort((a, b) => b.at - a.at),
       wrote: b.said ? { count: open, at: b.said.at, text: b.said.text, id: wroteId(o.siteId ?? 1, b.said.id) } : null,
     })

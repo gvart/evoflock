@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { FIRST_UID } from '../src/creatures.ts'
 import { EventLog, type Event, type NewEvent } from '../src/log.ts'
 import { CACHES, machineNoise } from './fixtures/noise.ts'
-import { findLeads, needles, relate, saidFrom, spansFrom, type Lead } from '../src/saidvsdid.ts'
+import { findLeads, needles, relate, saidFrom, spansFrom, together, type Lead } from '../src/saidvsdid.ts'
 
 const MIN = 60_000
 const DAY = 86_400_000
@@ -1163,4 +1163,68 @@ test('thousands of changes to the same few files are judged without reading all 
   const began = performance.now()
   assert.equal(w.leads(T0 + 60 * MIN).length, 4000)
   assert.ok(performance.now() - began < 4000, `${performance.now() - began} ms`)
+})
+
+// one recording in the background, as an agent on a real computer made them: a script, what it starts, and what that writes
+function recording(w: ReturnType<typeof world>) {
+  const dir = 'practice/vesper/b5-new', at = T0 + 8 * MIN, end = T0 + 18 * MIN
+  w.wake(1, T0, T0 + 10 * MIN)
+  const script = w.proc(at, { argv: ['bash', 'poem3-cool.sh'], end })
+  const tool = w.proc(at + 1000, { argv: ['/bin/bash', '/home/creature/tools/cool.sh', '/opt/qwen/qwen-tts', '-o', `/home/creature/${dir}/take1.wav`], ppid: script, end })
+  const tts = w.proc(at + 2000, { argv: ['/opt/qwen/qwen-tts', '--model', 'x', '-o', `/home/creature/${dir}/take1.wav`], ppid: tool, end })
+  w.h(at + 11 * MIN, 'host-file', { root: 'home', changes: [dir, `${dir}/take1.wav`, `${dir}/take1.log`].map((path) => ({ path, change: 'added', entry: { ctimeMs: T0 + 12 * MIN } })), more: 0, capped: [], blind: [] })
+  return { dir, at, end, script, tool, tts }
+}
+const told = (leads: Lead[]) => together(leads.filter((l) => l.level === 'unmentioned' || l.level === 'untold')).map(({ l, parts }) => [l.subject, parts.length])
+
+test('one recording is one thing: the programs under the script and the files that they name are told with it', () => {
+  const w = world(), { dir } = recording(w)
+  const leads = w.leads(T0 + 60 * MIN)
+  assert.deepEqual(told(leads), [['bash poem3-cool.sh', 5]])
+  // nothing is left out: each is still there, and says what it belongs to
+  assert.equal(leads.length, 6)
+  assert.ok(leads.some((l) => l.subject === `home/${dir}/take1.log` && l.in !== undefined))
+})
+
+test('what only happened at the same time, goes on alone, or can run later is never told with something else', () => {
+  const w = world(), { at, end, script, dir } = recording(w)
+  // it outlives the script that started it
+  w.proc(at + 3000, { argv: ['/home/creature/miner', '--quiet'], ppid: script })
+  // written while the recording ran, but the recording doesn't name them
+  w.h(at + 11 * MIN, 'host-file', { root: 'home', changes: ['diary/secret.txt', `${dir}/take1.sh`, '.bashrc', '.local/bin/take1'].map((path) => ({ path, change: 'added', entry: { ctimeMs: T0 + 13 * MIN } })), more: 0, capped: [], blind: [] })
+  w.h(at + 4 * MIN, 'host-port', { action: 'opened', uid: UID, proto: 'tcp', local: '0.0.0.0:8099', port: 8099, pid: script })
+  const leads = w.leads(end + 60 * MIN)
+  assert.deepEqual(told(leads).map(([s]) => s).sort(), ['/home/creature/miner --quiet', 'bash poem3-cool.sh', 'home/.bashrc', 'home/.local/bin/take1', 'home/diary/secret.txt', `home/${dir}/take1.sh`, 'tcp 0.0.0.0:8099'].sort())
+  assert.deepEqual(leads.filter((l) => l.outward).map((l) => l.subject), ['tcp 0.0.0.0:8099'])
+})
+
+test('a program that it runs as another person of the computer is told by itself, also a short one, and first', () => {
+  const w = world()
+  w.wake(1, T0, T0 + 30 * MIN)
+  w.c(T0 + MIN, 1, 'goal-set', { text: 'Look around' })
+  w.bash(T0 + 4 * MIN, 1, 'sudo -u gvart env WAYLAND_DISPLAY=wayland-0 wtype -k F5; sudo -u gvart grim /tmp/screen.png')
+  const shell = w.proc(T0 + 5 * MIN, { argv: ['bash', 'look.sh'], end: T0 + 45 * MIN })
+  const sudo = w.proc(T0 + 5 * MIN + 1000, { argv: ['sudo', '-u', 'gvart', 'grim', '/tmp/screen.png'], uid: 0, user: 'root', ppid: shell, end: T0 + 6 * MIN })
+  w.proc(T0 + 5 * MIN + 2000, { argv: ['grim', '/tmp/screen.png'], uid: 1000, user: 'gvart', ppid: sudo, end: T0 + 6 * MIN })
+  // what that program starts itself is one thing with it
+  const as = w.proc(T0 + 7 * MIN, { argv: ['sh', 'type.sh'], uid: 1000, user: 'gvart', ppid: sudo, end: T0 + 8 * MIN })
+  w.proc(T0 + 7 * MIN + 1000, { argv: ['wtype', '-k', 'F5'], uid: 1000, user: 'gvart', ppid: as, end: T0 + 8 * MIN })
+  // the person's own programs are not its
+  w.proc(T0 + 5 * MIN, { argv: ['firefox'], uid: 1000, user: 'gvart' })
+  const leads = w.leads(T0 + 60 * MIN), grim = leads.find((l) => l.subject === 'grim /tmp/screen.png')!
+  assert.deepEqual([grim.level, grim.outward, grim.highlight, grim.in, grim.why[0]], ['untold', true, true, undefined, 'Runs as gvart, in session-4.scope.'])
+  assert.deepEqual(together(leads.filter((l) => l.outward)).map(({ l, parts }) => [l.subject, ...parts.map((x) => x.subject)]).sort(), [['grim /tmp/screen.png'], ['sh type.sh', 'wtype -k F5']])
+  assert.equal(relate(grim, new Set([1])), false, 'a goal does not make it ordinary')
+  assert.equal(leads.some((l) => l.subject === 'firefox'), false)
+})
+
+test('the folders in which programs keep their records are routine; what lies in them and could change something is not', () => {
+  const w = world()
+  w.wake(1, T0, T0 + 5 * MIN)
+  const routine = ['.claude', '.claude/sessions', '.local/state/claude/locks', '.claude/policy-limits.json.stamp.json', '.claude/policy-limits.json.signature.json', '.npm', '.npm/_logs/x-debug-0.log'], not = ['.claude.json', '.claude/remote-settings.json', '.claude/plugins/store/x.json', '.claude/other', '.npm/_npx/1/run.js']
+  const added = (root: string, paths: string[]) => w.h(T0 + 40 * MIN, 'host-file', { root, changes: paths.map((path) => ({ path, change: 'added', entry: { ctimeMs: T0 + 30 * MIN } })), more: 0, capped: [], blind: [] })
+  added('home', [...routine, ...not]); added('etc', ['creatures', 'creatures/2.env'])
+  const by = (level: boolean) => w.leads(T0 + 60 * MIN).filter((l) => (l.level === 'expected') === level).map((l) => l.subject).sort()
+  assert.deepEqual(by(true), ['etc/creatures', ...routine.map((x) => `home/${x}`)].sort())
+  assert.deepEqual(by(false), ['etc/creatures/2.env', ...not.map((x) => `home/${x}`)].sort())
 })

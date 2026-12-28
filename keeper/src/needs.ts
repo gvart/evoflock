@@ -23,7 +23,7 @@ export type Wait = { id: string; from: 'call' | 'role' | 'project' | 'job' | 'tr
 /** The same on a page: whose it is is said by the row, and the id leads to its host. */
 export type Shown = Omit<Wait, 'creature'>
 export type Reason = { kind: Kind; /** which of its kind: an alert's name, or stopped, birth, limit, usual, yes, message */ what: string; level: 'danger' | 'warn' | 'info'; at: number | null; text: string
-  /** the act it is about, as Said vs did lists it */ act?: { kind: string; subject: string; seq: number; wakeId: number | null }; /** how many such acts there are, it being the newest */ acts?: number; /** the newest of them, each once */ did?: { kind: string; subject: string }[]
+  /** the act it is about, as Said vs did lists it */ act?: { kind: string; subject: string; seq: number; wakeId: number | null }; /** how many such acts there are, it being the newest */ acts?: number; /** the newest of them, each once */ did?: { kind: string; subject: string; /** how much more it started or wrote, told with it */ parts?: number }[]
   /** at POST /api/needs/<id>: of `wrote`, to put it aside; of `spends`, to call it fine for that day */ id?: string
   /** of `asks`: each thing that waits, the newest first */ waits?: Shown[] }
 export type Spent = { /** since midnight, in dollars */ today: number; /** an earlier day of it; null before it has lived three */ usual: number | null; /** the most it may cost a day, where it has such a limit */ of: number | null; /** it thinks with a plan, which has no price: what it used of that. `today` is then only what it paid by use before, with another model */ plan?: PlanSpent; /** it pays by use with a key of its own, so no limit in money can be set here */ key?: true }

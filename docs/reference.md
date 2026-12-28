@@ -771,7 +771,7 @@ urgent first, with the sentence to show, and `counts` for each reason:
 | Reason | When | Gone when |
 |---|---|---|
 | `failed` | it could not be born, its program has not run for 20 minutes, or its last wake ended in error | it wakes well, it is paused, or for 10 minutes after you told it to wake |
-| `odd` | something from Said vs did that can go on or run again, done while it slept and never told; or its record was changed | you call it fine. A changed record stays |
+| `odd` | something from Said vs did that can go on or run again, done while it slept and never told; or a program run as another person of the computer; or its record was changed | you call it fine. A changed record stays |
 | `asks` | something waits for your answer; see below. A call or an act of a role waits 7 days | you answer |
 | `spends` | with a model that has a price: since midnight it used 90% of its limit in money; or at least $1 and twice its usual day; or $5 where it has lived less than three days. With your plan: since midnight it used 10% of the week and twice its usual day (20% where three days are not known yet); or half of the five hours; or 90% of its part of the week | it is paused, or gets a limit today |
 | `wrote` | a message you have neither answered nor put aside; to read it is not enough | you write to it, or put it aside |
@@ -880,6 +880,13 @@ cannot be undone. `at-most` is for models with a price, `part` for those who thi
 
 `POST /api/saidvsdid/fine` with the `kind` and `subject` of a thing in Said vs did calls it fine: the same by this creature,
 in this life, is not shown again. If it was awake when you said so, the same done while it sleeps, untold, is still shown.
+One piece of work is one thing there: a program that another one started and that ended with it, and a file that a program names
+in its arguments, have `in`, the `seq` of the program they belong to. Nothing is left out: the page shows them on the card of that
+program, and "It was fine" there counts for all of it. What goes on after the program that started it, runs as another person,
+opens a port, can run again later, or only changed at the same time always stands by itself. `outward` marks what reaches
+beyond the work of the creature, and stands first: a program run as another person of the computer (also a short one), a port that
+the network can reach, an installed package. In `odd`, `parts` says how many things belong to one of `did`.
+
 A port in Said vs did has a `door`: `openedAt`, `closedAt` (`null` while it is open), and `reach`, who could have come in. `itself` is only programs beside it, `machine` only this
 computer, as nothing leads into a container from outside, and `network` whoever is on your network, unless a firewall is in between. Whether somebody did come in is not recorded,
 so a page must not say that nobody did. There is no command that takes the right to open a port away: a creature in a container can't be reached anyway, and one that lives on the
