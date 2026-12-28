@@ -59,10 +59,15 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault()
   to.focus()
 })
+// a window that opens or grows under a pointer at rest is told of it as a move: only a pointer that went somewhere lights a line
+let rest = null
 document.addEventListener('pointermove', (e) => {
+  const at = `${e.screenX} ${e.screenY}`, moved = rest !== null && rest !== at
+  rest = at
+  if (!moved) return
   const row = e.target.closest?.('.row')
   if (row) { if (row !== document.activeElement) row.focus({ preventScroll: true }) } else if (document.activeElement?.matches('.row')) document.activeElement.blur()
 })
 document.documentElement.addEventListener('pointerleave', () => { if (document.activeElement?.matches('.row')) document.activeElement.blur() })
-window.addEventListener('blur', () => { document.activeElement?.blur(); $('said').textContent = ''; $('panel').scrollTop = 0 })
+window.addEventListener('blur', () => { rest = null; document.activeElement?.blur(); $('said').textContent = ''; $('panel').scrollTop = 0 })
 new ResizeObserver(() => call('tall', $('in').offsetHeight + (document.documentElement.classList.contains('glass') ? 0 : 2))).observe($('in'))
