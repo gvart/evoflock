@@ -3,7 +3,7 @@ const OWN_WORK = ['/today', '/settings', '/evolution', '/creature/model']
 /** What a page asks for when it is opened, `:c` for the agent. A page that is not here is only not asked for ahead. What the app
  *  asks for all the time (lib/house.js) is known anyway; what takes the house long stays out. */
 export const ASKS = {
-  agents: ['/chat/ties', '/society/works', '/roles', '/family', '/drafts'], untried: ['/drafts'], work: ['/jobs', '/team-projects', '/starts', '/costs'], needs: ['/telegram'],
+  agents: ['/chat/ties', '/society/works', '/roles', '/family', '/drafts'], untried: ['/drafts', '/training'], work: ['/jobs', '/team-projects', '/starts', '/costs'], needs: ['/telegram'],
   whiteboards: ['/whiteboards?closed=1'], lab: ['/trials', '/models'], family: ['/family'], experiments: ['/experiments', '/models'],
   house: ['/models', '/connections', '/costs', '/whiteboards'], app: ['/telegram', '/evoflock'], models: ['/models', '/plans/chatgpt'],
   connections: ['/connections', '/connection-kinds'], access: ['/access/grid', '/roles'], computers: ['/house-file', '/environments', '/hosts'],

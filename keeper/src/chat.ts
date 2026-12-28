@@ -61,13 +61,13 @@ export type Kind = keyof typeof KINDS
 export type BrainWord = { id: number; direction: 'in' | 'out'; text: string; at: number; readAt: number | null; n?: number | null; files?: string | null; answers?: number | null; /** a question of the creature: what to choose from, as [{text, file}] */ ask?: string | null; /** what a question is about and what stands still until the answer, as {about, stops}; or {settles}: these words take that question back */ brief?: string | null }
 type Choice = { text: string; file: string | null; /** one of several questions that a creature asks its owner at once: what it would take, what can be pressed, whether the answer is a file, and who needs it */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string; /** the kind of a connection that the question asks for */ connect?: string }
 /** What a creature says of its question: the subject, and what cannot go on until it is answered. */
-export type Brief = { about?: string; stops?: string }
+export type Brief = { about?: string; stops?: string; /** two works of a draft that is trained: by this the lab knows whose is which (trainings.ts) */ which?: string }
 function briefOf(v: unknown): Brief & { settles?: number } {
   let b: Record<string, unknown> | null
   try { b = typeof v === 'string' ? JSON.parse(v) : null } catch { return {} }
   if (typeof b !== 'object' || b === null) return {}
   const about = line(b.about)?.slice(0, 60), stops = line(b.stops)?.slice(0, 200)
-  return { ...(about ? { about } : {}), ...(stops ? { stops } : {}), ...(Number.isSafeInteger(b.settles) ? { settles: b.settles as number } : {}) }
+  return { ...(about ? { about } : {}), ...(stops ? { stops } : {}), ...(typeof b.which === 'string' && /^[0-9a-f]{8}$/.test(b.which) ? { which: b.which } : {}), ...(Number.isSafeInteger(b.settles) ? { settles: b.settles as number } : {}) }
 }
 const MAX_PARTS = 8
 /** What a creature gives to choose from; null when that is no list of answers. */
@@ -817,6 +817,11 @@ export class Chat {
   questions(): WordView[] {
     return this.all(`SELECT w.*, r.creature AS of, r.life AS its FROM words w JOIN rooms r ON r.id = w.room_id WHERE r.kind = 'one' AND r.closed_at IS NULL AND w.kind = 'said' AND w.creature <> 0 AND w.ask IS NOT NULL AND w.gone_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM words a WHERE a.answers = w.id AND a.creature IN (0, w.creature) AND a.gone_at IS NULL) ORDER BY w.id DESC`).filter((w) => this.people.life(w.of as number)?.id === w.its).map((w) => this.view(w))
+  }
+  /** What the owner answered to a question about two works of a draft, by its id; null while it waits or was put aside. */
+  whichOf(which: string): string | null {
+    const w = this.one("SELECT a.text FROM words w JOIN words a ON a.answers = w.id AND a.creature = 0 AND a.kind = 'said' AND a.gone_at IS NULL WHERE w.ask IS NOT NULL AND json_extract(w.brief, '$.which') = ? ORDER BY a.id DESC LIMIT 1", which)
+    return w ? String(w.text) : null
   }
   /** One of them; null when it doesn't wait any more. */
   question(id: number): WordView | null {

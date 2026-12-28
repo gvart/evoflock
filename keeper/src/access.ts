@@ -139,8 +139,10 @@ function checkMost(v: unknown): Most {
   if (typeof dollars !== 'number' || !Number.isFinite(dollars) || dollars < 0 || dollars > 1000 || Math.round(dollars * 100) / 100 !== dollars) throw new Refused(400, 'dollars must be an amount up to 1000')
   return { percent, dollars }
 }
+/** To measure and practise its own drafts in the lab, one version after another: one yes for all of it, within the limits the person set. */
+export const TRAIN = 'lab:train', DRAFTS_OF_ITS_OWN = 'lab:drafts'
 /** What an agent can ask for itself. Not how the computer or a board is dealt with: that reaches everyone at once. */
-const askable = (act: string) => act === 'self:model' || act === 'work:start' || act === 'lab:take' || (act.startsWith('agent:') && act !== 'agent:computer' && act !== 'agent:board')
+const askable = (act: string) => act === 'self:model' || act === 'work:start' || act === 'lab:take' || act === TRAIN || (act.startsWith('agent:') && act !== 'agent:computer' && act !== 'agent:board')
 /** What makes or ends somebody is allowed by number, once when nobody said. */
 const COUNTED = ['agent:born', 'agent:breed', 'agent:copy', 'agent:end']
 /** So many projects a day it may start with a yes that stays. */
@@ -556,6 +558,8 @@ export function makeAccess(file: string, h: AccessHost) {
       const k = read(), a = k.asks.find((x) => x.id === id)
       if (!a) throw new Refused(404, 'no such question')
       if (a.state !== 'waiting') throw new Refused(409, 'this was answered already, or waits no more')
+      // a training is many versions long: a yes for a day would stop it in the middle
+      if (a.act === TRAIN && yes) always = true
       if (always && (!yes || !a.right || ONLY_TODAY.includes(a.act))) throw new Refused(400, 'a yes to this holds for today only')
       const now = h.now(), right = a.right
       const next: AccessAsk = { ...a, state: yes ? 'done' : 'no', answeredAt: now, say: (!yes || right) && why ? line(why, 'why', 500) : null, ...(!yes && part ? { part: true as const } : {}), ...(right && always ? { right: { ...right, always: true as const } } : {}) }
@@ -569,6 +573,11 @@ export function makeAccess(file: string, h: AccessHost) {
       return next
     },
     may, rulesOf,
+    /** Whether it may train its drafts in the lab: yes, not answered yet, or no. */
+    trains(creature: number): 'yes' | 'asks' | 'no' {
+      const l = h.life(creature)?.life
+      return grantFor(creature, TRAIN, [[DRAFTS_OF_ITS_OWN]]) ? 'yes' : read().asks.some((a) => a.creature === creature && a.life === l && a.act === TRAIN && a.state === 'waiting') ? 'asks' : 'no'
+    },
     /** Who made whom, by a role: kept while both live. */
     noteMade(by: number, who: { creature: number; life: number }): void {
       const k = read(), l = h.life(by)

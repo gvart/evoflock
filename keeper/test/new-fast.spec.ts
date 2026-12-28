@@ -84,7 +84,7 @@ test('the places in the menu are asked for ahead, one address at a time, and ope
   await page.waitForTimeout(500)
   await page.unrouteAll({ behavior: 'wait' })
   await hold(page, /./)
-  for (const [hash, title] of [['#/work', 'Work'], ['#/whiteboards', 'Whiteboards'], ['#/lab', /^The lab/]] as const) { await open(page, hash); await expect(page.locator('#page > .body:last-child h1').last()).toHaveText(title); await expect(page.locator('#page .wt')).toHaveCount(0) }
+  for (const [hash, title] of [['#/work', 'Work'], ['#/whiteboards', 'Whiteboards'], ['#/lab', /^Lab/]] as const) { await open(page, hash); await expect(page.locator('#page > .body:last-child h1').last()).toHaveText(title); await expect(page.locator('#page .wt')).toHaveCount(0) }
 })
 
 test('every address that is asked for ahead is one that the page asks for', async ({ page }) => {

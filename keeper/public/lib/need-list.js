@@ -28,7 +28,7 @@ function partOf(it) {
 }
 /** Questions without a subject that were asked in one go belong together. */
 const ONE_GO = 15 * MIN
-const single = (it) => it.wait?.from === 'talk' && !it.wait.all
+const single = (it) => it.wait?.from === 'talk' && !it.wait.all && !it.wait.which
 /** One entry for each thing, for the questions of one agent about the same, and for the results of one project. Within a part
  *  what waits longest stands first, after what is dangerous. */
 export function entriesOf(things) {

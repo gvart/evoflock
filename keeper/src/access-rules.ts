@@ -17,7 +17,7 @@ export const ACTIONS = {
   /** a project of a team, begun by an agent that leads it. Nothing speaks of it before the person was asked */
   work: ['start'],
   /** a test, a benchmark or practice of the lab, taken by itself. Asked for one by one */
-  lab: ['take'],
+  lab: ['take', 'train'],
 } as const
 export type Service = keyof typeof ACTIONS
 export const SERVICES = Object.keys(ACTIONS) as Service[]

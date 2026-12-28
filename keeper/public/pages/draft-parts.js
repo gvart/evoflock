@@ -1,6 +1,8 @@
 // What the pages of a draft share: how it looks before it lives, what stands in it, and measuring it before anybody wakes.
 import { get, post } from '../lib/api.js'
-import { house } from '../lib/house.js'
+import { roomWith, send } from '../lib/chat.js'
+import { byId, house, nameOf } from '../lib/house.js'
+import { lineOf } from '../lib/trainings.js'
 import { dialog, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { begin, brainOf, brainPick, brains, chips } from './lab-parts.js'
@@ -46,5 +48,24 @@ export async function measure(cx, genome, name) {
 }
 /** Lays it with the files of the lab and goes on to training it there. */
 export async function train(cx, id) { const g = await bring(id); cx.go('version', { sub: ['new', 'g', g.id] }) }
+/** Who can train it in the lab: the agent that wrote it, while it lives here. */
+export const trainerOf = (d) => { const c = d.by && byId(d.by.id); return c?.alive ? c : null }
+/** Asks its writer to train it; it then hands each version in to the lab, which everybody can watch. Without one the person trains it by hand. */
+export async function askToTrain(cx, d) {
+  const c = trainerOf(d), room = c && roomWith(c.id), line = lineOf(d)
+  // an older house does not know this kind of training
+  if (!room || !house.training) return train(cx, d.id)
+  const st = { aim: line?.skill ?? inShort(d.about, d.name).slice(0, 1000), busy: false, wrong: '' }, name = nameOf(c)
+  const how = await dialog({ label: `Train ${d.name}`, view: (close, redraw) => html`<h2 class="dlh">Train ${d.name}</h2><p class="dlt">${name} wrote it, so ${name} trains it: it hands a version in, the lab gives that and the model alone the same tasks, and ${name} writes it again where it fails.</p>
+<label class="lab dr-gap" for="tr-aim">What it has to be good at</label><textarea id="tr-aim" class="fd dr-aim" rows="4" maxlength="1000" value=${st.aim} oninput=${(_e, t) => { st.aim = t.value }}></textarea>${st.wrong ? html`<p role="alert" class="dr-bad">${st.wrong}</p>` : ''}
+<p class="sm dr-gap">The lab writes the tasks from that. This goes to ${name} in Talk.</p>
+<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button><button type="button" class="btn" onclick=${() => close('hand')}>Train it myself</button><button type="button" class="btn pri" ?disabled=${st.busy} onclick=${async () => {
+    if (!st.aim.trim()) { st.wrong = 'Say what it has to be good at.'; return redraw() }
+    st.busy = true; st.wrong = ''; redraw()
+    try { await send(room.id, { text: `Train your draft “${d.name}” in the lab with train_draft. It has to be good at this: ${st.aim.trim()}` }); close('asked') } catch (err) { st.busy = false; st.wrong = err.message; redraw() }
+  }}>Ask ${name}</button></div>` })
+  if (how === 'hand') return train(cx, d.id)
+  if (how === 'asked') say(`${name} has it. You see here how it goes.`)
+}
 /** Lays a draft with the files of the lab and gives its number there. The same one is laid there once. */
 export const bring = async (id) => (await post(`/drafts/${id}`)).genome

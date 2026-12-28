@@ -3,6 +3,7 @@
 import { href } from '../routes.js'
 import { Failed, get, post } from '../lib/api.js'
 import { house, living } from '../lib/house.js'
+import { atWork } from '../lib/trainings.js'
 import { skeleton } from '../lib/skeleton.js'
 import { askable, spend, tooLittle, usd } from '../lib/jar.js'
 import { band } from '../lib/parts.js'
@@ -11,26 +12,26 @@ import { clock, date, DAY, midnight } from '../lib/time.js'
 import { html } from '../lib/view.js'
 
 const PARTS = [
-  { name: 'untried', title: 'Drafts', line: 'Written, not woken yet', pic: 'M5 3h7l3 3v11H5zM12 3v3h3' },
+  { name: 'untried', title: 'Training', line: 'Drafts get better before they wake', pic: 'M3 15l5-5 3 3 6-7M12 6h5v5' },
   { name: 'lab', title: 'Breed', line: 'Make a better one', pic: 'M4 3c0 7 12 7 12 14M16 3c0 7-12 7-12 14M5.500 6h9M5.500 14h9' },
   { name: 'tests', title: 'Tests', line: 'See who can do what', pic: 'M4 10l4 4 8-9' },
-  { name: 'train', title: 'Train', line: 'Get better at one thing', pic: 'M3 15l5-5 3 3 6-7M12 6h5v5' },
   { name: 'experiments', title: 'Experiments', line: 'Try two ways', pic: 'M8 3v5l-4.500 7.500A1.500 1.500 0 0 0 5 17.500h10a1.500 1.500 0 0 0 1.500-2L12 8V3M7 3h6' },
   { name: 'family', title: 'Family', line: 'Who comes from whom', pic: 'M10 4v5M5 16v-3.500h10V16M10 9v3.500' },
   { name: 'shared', title: 'Shared', line: 'Made by others', pic: 'M10 3a7 7 0 1 0 .1 0M3.500 8h13M3.500 12h13M10 3c-4.500 4-4.500 10 0 14c4.500-4 4.500-10 0-14' },
 ]
-/** These two belong to Breed: while one is open, Breed is marked too. */
-const INSIDE = ['family', 'shared']
-const waits = (p) => (p.name === 'untried' && house.drafts.length ? html`<span class="lct-n">${house.drafts.length}</span>` : p.name === 'train' && house.labWaits ? html`<span class="lwt">${house.labWaits} to decide</span>` : '')
+/** Training one who lives here is a page of its own under Training. */
+const TRAIN = { name: 'untried', title: 'Train', line: 'Get better at one thing' }
+const waits = (p) => { if (p.name !== 'untried') return ''; const n = (house.training?.lines ?? []).filter(atWork).length; return html`${n ? html`<span class="lct-n">${n} now</span>` : ''}${house.labWaits ? html`<span class="lwt">${house.labWaits} to decide</span>` : ''}` }
 
-/** A page of the lab: labPage(cx, 'family', content, side). `now` is the entry that is marked: lab, tests, train, experiments
- *  or family. The page's h1 is here; what the content begins with is an h2. `side`: a column of its own at the right, under
- *  the content on a phone. `deep`: one step further in, such as one training; on a phone it has the whole window. */
-export function labPage(cx, now, content, side = null, { deep = false } = {}) {
-  const at = PARTS.find((p) => p.name === now), title = html`The lab<span class="vh">: ${at.title}</span>`
+/** A page of the lab: labPage(cx, 'family', content, side). `now` is the entry that is marked: untried, lab, tests, train,
+ *  experiments, family or shared. The page's h1 is here; what the content begins with is an h2. `side`: a column of its own at the
+ *  right, under the content on a phone. `right`: buttons beside the title. `deep`: one step further in, such as one training; on
+ *  a phone it has the whole window. */
+export function labPage(cx, now, content, side = null, { deep = false, right = '' } = {}) {
+  const at = now === 'train' ? TRAIN : PARTS.find((p) => p.name === now), on = (p) => (p.name !== at.name ? null : at === TRAIN ? 'true' : 'page'), title = html`Lab<span class="vh">: ${at.title}</span>`
   if (isPhone() && deep) return html`<div class="mainx"><h1 class="vh">${title}</h1>${content}${side ?? ''}</div>`
-  if (isPhone()) return html`${band({ title, line: at.line })}<div class="mainx"><nav aria-label="The lab" class="lnm">${PARTS.map((p) => html`<a href=${href(p.name)} aria-current=${p === at ? 'page' : null}>${icon(p.pic, 21)}<span>${p.title}</span>${waits(p)}</a>`)}</nav>${content}${side ?? ''}</div>`
-  return html`<div class=${`lpg${side ? ' lsd' : ''}`}><div class="lcl" data-still><h1>${title}</h1><nav aria-label="The lab">${PARTS.map((p) => html`<a class="lnv" href=${href(p.name)} aria-current=${p === at ? 'page' : p.name === 'lab' && INSIDE.includes(at.name) ? 'true' : null}>${icon(p.pic, 21)}<span><b>${p.title}</b>${waits(p)}</span></a>`)}</nav><a class="tx lhw" href=${href('guide')}>${icon('ask', 18)}Show me how it works</a></div><div class="lct">${content}</div>${side ? html`<div class="lct lsc">${side}</div>` : ''}</div>`
+  if (isPhone()) return html`${band({ title, line: at.line })}<div class="mainx"><nav aria-label="The lab" class="lnm">${PARTS.map((p) => html`<a href=${href(p.name)} aria-current=${on(p)}>${icon(p.pic, 21)}<span>${p.title}</span>${waits(p)}</a>`)}</nav>${right ? html`<div class="tg">${right}</div>` : ''}${content}${side ?? ''}</div>`
+  return html`<header class="k-hd lhx"><div class="k-hdr"><div class="k-hdt lcl" data-still><h1>${title}</h1></div>${right ? html`<div class="k-hda">${right}</div>` : ''}</div><nav class="k-tabs" aria-label="The lab">${PARTS.map((p) => html`<a href=${href(p.name)} class=${p.name === 'family' ? 'lfa' : ''} aria-current=${on(p)}>${p.title}${waits(p)}</a>`)}</nav></header><div class=${`lpg${side ? ' lsd' : ''}`}><div class="lct">${content}</div>${side ? html`<div class="lct lsc">${side}</div>` : ''}</div>`
 }
 
 /** What stands around one of them that is on its way (see app.js). */

@@ -9,6 +9,8 @@ import { z } from "zod";
 export const WHO_IS_AN_AGENT = "Only somebody who was woken here is an agent. A file that describes one is a draft: make it with draft_agent, tell your person its name, and call it a draft until your person has woken it. Helpers that you start for a part of your work are temporary: they are gone after it, so call them temporary helpers, never agents.";
 
 const DIR = "drafts";
+/** Whether it wrote some that are still there. */
+export function hasDrafts(homeDir: string): boolean { try { return fs.readdirSync(path.join(homeDir, DIR)).some((f) => f.endsWith(".genome")); } catch { return false; } }
 const line = (v: string) => v.replace(/\s+/g, " ").trim();
 const text = (max: number) => z.string().max(max).transform((v) => v.trim()).refine((v) => v.length > 0, "say something");
 const items = (l: string[]) => l.map((t) => ({ text: t, strength: 0.7, valence: 0 }));
@@ -61,7 +63,7 @@ export function writeDraft(homeDir: string, d: Draft, now: number): string {
 
 export function draftTool(server: McpServer, homeDir: string, now: () => number): void {
   server.registerTool("draft_agent", {
-    description: "Write a draft of a new agent. It stands in your person's app by itself, in the side menu, under Agents and in the Lab, where they read, test, train, wake or publish it. Write it again under the same name for a better one: the app shows the newest and keeps the earlier ones. Until they wake it nobody lives there, and it can do no work.",
+    description: "Write a draft of a new agent. It stands in your person's app by itself, in the side menu, under Agents and in the Lab, where they read, test, train, wake or publish it. Write it again under the same name for a better one: the app shows the newest and keeps the earlier ones. To find out how good it is and make it better, hand it in with train_draft. Until they wake it nobody lives there, and it can do no work.",
     inputSchema: SHAPE,
   }, async (a): Promise<CallToolResult> => {
     try {

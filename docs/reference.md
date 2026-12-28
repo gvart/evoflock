@@ -513,6 +513,21 @@ its reason, the model and the most it may cost, and press yes or no. Each yes is
 with, and stops at the lab's limits like any other; a benchmark takes each task once when it names no number. It is told its grade and never the questions or answers, so the same test can still
 grade it later. What it learned in practice waits for your yes as always. Its grades are on its first page, too.
 
+**An agent trains the drafts it wrote, and you watch.** With `train_draft` it hands in a version of a draft and says what the
+draft has to be good at. You are asked once, in Talk, with the limits on the card; after your yes it goes on by itself.
+
+- **The exam.** The lab writes 30 tasks from that sentence, once for each draft. 20 of them count. The draft takes them, and so does the model alone, without the draft. The agent that trains it never sees these 20, only the score. The other 10 are for practice, and it sees them answer by answer (`my_training`).
+- **Every version takes the same 20 tasks**, so that versions can be compared. Where the difference to the model alone can be luck, it says "Too close to call".
+- **What you see.** Lab › Training (`#/untried`) shows what is measured right now, task by task, who comes next, and every draft with its score. The tab Training of a draft (`#/draft/<id>/training`) has the line of its versions, what was added and taken out in each, and the tasks; each task shows both answers and why one is right. In the side menu a blue dot marks a draft that is at work.
+- **Limits**, for all drafts together: how many at once (2), how much of a day's share of your plan (a quarter), and above which warmth of the computer nothing new begins (78 °C). "Pause all" holds everything, "Stop training" one draft; its agent is told.
+- **Films, voices, pictures and music** can't be counted. With `ask_which_is_better` the agent has two made for the same brief, one as the draft says and one by the model alone, and shows them to you in Talk as A and B. Whose is whose is said after you chose, and the agent is told too. The lab does not make these works itself.
+- **"Train it"** on a draft asks the agent that wrote it, in Talk. A draft whose agent does not live here is trained by hand, as before.
+
+`GET /api/training` gives `lines` (one for each draft: `trainer`, `skill`, `versions`, and `now` while it is measured), `limits`,
+`paused`, `holds` (why nothing new begins: `paused`, `hot`, `plan` or `asks`), `warmth` and `used`. `PUT /api/training` takes
+`limits {atOnce, plan, heat}` and `paused`; `POST /api/training/<id>/stop` and `/go` stop one draft and let it go on.
+What was measured is kept in `trainings.json` in the keeper's data.
+
 **Real work.** Two more belong to the app, `files-1` (looks something up in long lists) and `repair-1` (finds what is wrong in a small program), with five
 tasks that count and five for practice. They have `work` in the list. For each task a copy is born with the files in its folder, does it with its tools, hands in
 a paper and files, and is gone again. The real one is not woken, and does not learn of it.
@@ -1518,7 +1533,7 @@ A question waits for 7 days. The creature goes on meanwhile. It is told your ans
 ## An agent asks for a permission
 
 An agent that lacks a permission asks you for exactly that one, and you press yes or no where you talk to it. It has four tools for this:
-`my_permissions`, `ask_permission`, `propose_project` and `take_test`.
+`my_permissions`, `ask_permission`, `propose_project`, `take_test`, `train_draft`, `my_training` and `ask_which_is_better`.
 
 - **What it can ask for:** what one agent may do for another (wake, pause, read, make new ones and so on), for the agents it names or for those it makes itself; choosing its own model; and starting a team project that it leads. Closing boards and restarting the computer cannot be asked for.
 - **"Allow" holds for a day, "Always allow" until you take it back.** Ending a life, reading thoughts or talks and giving a connection are only ever for a day.
@@ -1806,7 +1821,7 @@ Ask an agent for something big and it makes a project of it by itself, without a
 
 ## Drafts
 
-Every agent that was written here and not woken is in the side menu by its name, on the page Agents, all of them under "Drafts" (`#/agents/drafts`), and in the Lab under "Drafts" (`#/untried`), where each can be measured and trained. A new one comes there by itself, within about
+Every agent that was written here and not woken is in the side menu by its name, on the page Agents, all of them under "Drafts" (`#/agents/drafts`), and in the Lab under "Training" (`#/untried`), with how good each is against the model alone. A new one comes there by itself, within about
 a minute. They are gathered from the files in `drafts` in the home of an agent, those an agent sent you in Talk, what a practice kept, and
 `.genome` files you brought yourself. What you took from evoflock.com is under "Shared" in the Lab. Of one name only the newest is listed, with
 the earlier ones behind it: `draft_agent` keeps what it wrote before under the same name. The side menu leaves out those of whose name somebody lives here.

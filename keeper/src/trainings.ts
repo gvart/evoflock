@@ -1,0 +1,273 @@
+import { randomBytes } from 'node:crypto'
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import type { Item, Genome } from './genes.ts'
+import type { Shown } from './genomes.ts'
+import { Refused } from './minds.ts'
+import { compare, isRight, type Change, type Score } from './trial-marks.ts'
+import type { Run, TrialCommand } from './trials.ts'
+import type { Result } from './helper.ts'
+
+/** Drafts that agents train. The agent that wrote a draft hands in each version of it; the lab writes an exam for it once,
+ *  gives the version and the model alone the same tasks, and keeps the scores. The trainer hears the score and sees other
+ *  tasks for practice, answer by answer, but never those that count, so that it cannot teach them by heart. The person said
+ *  yes to the training once, and set how much may go on: a small computer gets hot, and a plan has an end.
+ *  What is kept here is the line of versions; the runs themselves are in the lab (trials.ts, kind `measure`). */
+
+export type Limits = { /** at once */ atOnce: number; /** percent of a day's share of the plan */ plan: number; /** in °C: above it nothing new begins */ heat: number }
+export const LIMITS: Limits = { atOnce: 2, plan: 25, heat: 78 }
+const RANGE: Record<keyof Limits, [number, number]> = { atOnce: [1, 4], plan: [5, 100], heat: [50, 95] }
+/** A film, a voice or a piece of music that the person judges: which of two is better, without knowing whose is whose. */
+export type Pick = { id: string; brief: string; /** which one stands as A */ a: 'own' | 'alone'; at: number; /** words: the person answered without naming one */ chosen?: 'own' | 'alone' | 'same' | 'none' | 'words'; why?: string; doneAt?: number }
+type State = 'waits' | 'runs' | 'done' | 'failed' | 'stopped'
+type Version = { n: number; mark: string; genome: string; at: number; state: State; why?: string; /** what its trainer says it changed */ note: string; added: string[]; removed: string[]
+  run?: string; doneAt?: number; /** 1 right, 0 not, null not marked, in the order of the tasks */ own?: (0 | 1 | null)[]; alone?: (0 | 1 | null)[]; /** against the model alone, and against the version before */ against?: Change; since?: Change; picks?: Pick[] }
+export type Line = { id: string; by: number; life: number; name: string; /** what it has to be good at, in its trainer's words */ skill: string; /** the exam, or a test of the lab that was named */ test?: string; /** the run that writes the exam */ writing?: string; versions: Version[]; /** the person stopped it */ stopped?: true }
+type News = { creature: number; life: number; text: string }
+type Kept = { v: 1; lines: Line[]; limits: Limits; paused?: true; /** what training took today: parts of the plan's week, and questions for when nobody knows that */ used: { day: string; week: number; questions: number }; news: News[] }
+export type Holds = 'paused' | 'hot' | 'plan' | 'asks'
+/** A line as a page gets it, with what runs. */
+export type LineView = Line & { now?: { doing: string; done: number; of: number; task: string | null; own: (0 | 1 | null)[]; alone: (0 | 1 | null)[]; since: number }; tests?: { name: string; asked: number } }
+export type TrainingAnswer = { lines?: LineView[]; limits?: Limits; paused?: boolean; holds?: Holds | null; warmth?: number | null; /** percent of a day's share of the plan */ used?: number; news?: News[]; mine?: Mine[]; line?: LineView; /** the two that the person is to choose from */ pick?: Pick }
+/** What a trainer is told about its draft: the scores, and its practice task by task. */
+export type Mine = { draft: string; for: string; state: string; versions: { version: number; right?: number; of?: number; alone?: number; means?: string; note: string }[]; practice?: { task: string; answer: string | null; right: boolean; why: string | null }[]; chosen?: { brief: string; better: string; why?: string }[] }
+export type TrainingCommand = { do: 'training-list' } | { do: 'training-mine'; by: number } | { do: 'training-add'; by: number; draft: unknown; skill?: unknown; test?: unknown; note?: unknown; try?: true } | { do: 'training-set'; limits?: unknown; paused?: unknown }
+  | { do: 'training-stop'; id: string } | { do: 'training-go'; id: string } | { do: 'training-news' } | { do: 'training-pick'; by: number; draft: unknown; brief: unknown } | { do: 'training-picked'; id: string; chosen: unknown; why?: unknown }
+
+export type TrainingHost = {
+  file: string; now(): number
+  /** the lab */ lab(c: TrialCommand): Promise<Result>
+  /** the drafts in the home of one that lives here */ drafts(creature: number): Promise<Genome[]>
+  /** lays a draft with the files of the lab, once */ bring(g: Genome, by: number): Shown
+  /** takes the file of an earlier version away, unless something else was done with it */ letGo(genome: string): void
+  genes(genome: string): Genome | null
+  life(creature: number): number | null
+  /** chance, from 0 to 1 */ random?(): number
+  /** the person's yes to training: given, asked for, or neither */ may(creature: number): 'yes' | 'asks' | 'no'
+  warmth(): number | null
+  /** how much of the plan's week is used by everybody, 0 to 1; null: nobody knows */ week(): number | null
+}
+
+const MAX_LINES = 60, MAX_VERSIONS = 60, MAX_CHANGES = 12, MAX_PICKS = 20
+/** Questions that stand for a day's share of a plan while nobody can read it. */
+const BLIND_DAY = 480
+const clean = (v: unknown, what: string, max: number, empty = false): string => { const s = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''; if ((!s && !empty) || s.length > max) throw new Refused(400, `${what} must be ${empty ? 'up' : '1'} to ${max} characters`); return s }
+const keyOf = (name: string) => name.normalize('NFKC').trim().toLowerCase()
+const marks = (s: Score): (0 | 1 | null)[] => s.map((x) => (x === null ? null : isRight(x) ? 1 : 0))
+const right = (l: (0 | 1 | null)[] | undefined) => (l ?? []).filter((x) => x === 1).length
+const linesOf = (g: Genome): string[] => [...(g.genes.self ? g.genes.self.split(/(?<=[.!?])\s+|\n+/) : []), ...(g.genes.voice ?? []), ...(['skills', 'beliefs', 'likes'] as const).flatMap((k) => ((g.genes as Record<string, unknown>)[k] as Item[] | undefined ?? []).map((i) => i.text))].map((x) => x.trim().slice(0, 300)).filter(Boolean)
+/** What stands in one and not in the other. */
+export function changesOf(was: Genome, is: Genome): { added: string[]; removed: string[] } {
+  const a = linesOf(was), b = linesOf(is)
+  return { added: b.filter((x) => !a.includes(x)).slice(0, MAX_CHANGES), removed: a.filter((x) => !b.includes(x)).slice(0, MAX_CHANGES) }
+}
+export const wordOf = (c: Change | undefined): string => (!c ? 'not known' : c.word === 'better' ? 'better than the model alone' : c.word === 'worse' ? 'worse than the model alone' : 'too close to the model alone to call')
+
+export function makeTrainings(h: TrainingHost) {
+  let kept: Kept | null = null
+  const today = () => new Date(h.now()).toISOString().slice(0, 10)
+  function read(): Kept {
+    if (kept) return kept
+    let v: Partial<Kept> = {}
+    try { v = JSON.parse(readFileSync(h.file, 'utf8')) as Partial<Kept> } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err }
+    return (kept = { v: 1, lines: v.lines ?? [], limits: { ...LIMITS, ...v.limits }, ...(v.paused ? { paused: true as const } : {}), used: v.used ?? { day: today(), week: 0, questions: 0 }, news: v.news ?? [] })
+  }
+  const save = () => { writeFileSync(`${h.file}.tmp`, JSON.stringify(read()), { mode: 0o600 }); renameSync(`${h.file}.tmp`, h.file) }
+  const last = (l: Line): Version => l.versions.at(-1)!
+  const lineOf = (id: unknown): Line => { const l = read().lines.find((x) => x.id === id); if (!l) throw new Refused(404, 'this draft is not trained here'); return l }
+  const lives = (l: Line) => h.life(l.by) === l.life
+  const open = (l: Line) => l.versions.length > 0 && (last(l).state === 'waits' || last(l).state === 'runs')
+  const tell = (l: Line, text: string) => { read().news.push({ creature: l.by, life: l.life, text }) }
+  const runs = () => read().lines.filter((l) => l.versions.length && last(l).state === 'runs')
+
+  // ---- what goes on
+  /** Percent of a day's share of the plan that training took today. */
+  function usedNow(): number { const { used } = read(); return Math.round(Math.max(used.week * 7, used.week ? 0 : used.questions / BLIND_DAY) * 100) }
+  let week: number | null = null
+  function count(): void {
+    const k = read(), now = h.week()
+    if (k.used.day !== today()) k.used = { day: today(), week: 0, questions: 0 }
+    // others may think at the same time: what they use counts here too, so it is rather too much than too little
+    if (runs().length && week !== null && now !== null && now > week) k.used.week += now - week
+    week = now
+  }
+  function holds(): Exclude<Holds, 'asks'> | null {
+    const k = read(), warm = h.warmth()
+    return k.paused ? 'paused' : warm !== null && warm > k.limits.heat ? 'hot' : usedNow() >= k.limits.plan ? 'plan' : null
+  }
+  async function runOf(id: string): Promise<Run | null> { const r = await h.lab({ do: 'trial-get', id }); if (r.ok) return r.trial!.run as Run; if (r.status === 404) return null; throw new Error(r.error) }
+  /** Looks how the run of one version stands. */
+  async function look(l: Line): Promise<void> {
+    const v = last(l), id = l.writing ?? v.run
+    if (!id) { v.state = 'waits'; return }
+    const r = await runOf(id)
+    if (r?.state === 'running') return
+    const fail = (why: string) => { v.state = 'failed'; v.why = why; delete l.writing; tell(l, `The lab could not measure version ${v.n} of your draft “${l.name}”: ${why} Hand it in again with train_draft if it is worth another try.`) }
+    if (!r) return fail('its run is not there any more.')
+    if (r.state === 'stopped') { v.state = 'waits'; v.why = r.why; return }
+    if (r.state !== 'done') return fail(`${r.why ?? 'it failed'}.`)
+    read().used.questions += r.kind === 'write' ? 2 : r.kind === 'measure' ? r.asked.length * 2 + r.practised.length : 0
+    if (r.kind === 'write') { l.test = r.test!; delete l.writing; v.state = 'waits'; delete v.why; return }
+    if (r.kind !== 'measure' || !r.own || !r.alone) return fail('nothing came of it.')
+    Object.assign(v, { state: 'done', doneAt: h.now(), own: marks(r.own.scores), alone: marks(r.alone.scores), against: compare(r.alone.scores, r.own.scores) ?? undefined })
+    delete v.why
+    const was = l.versions.toReversed().find((x) => x !== v && x.state === 'done' && x.run), old = was && await runOf(was.run!)
+    if (old?.kind === 'measure' && old.own && old.tests[0]!.id === r.tests[0]!.id && old.model === r.model) v.since = compare(old.own.scores, r.own.scores) ?? undefined
+    tell(l, `The lab measured version ${v.n} of your draft “${l.name}”: ${right(v.own)} of ${v.own!.length} right${was?.own ? `, version ${was.n} had ${right(was.own)}` : ''}, and the model alone ${right(v.alone)}. That is ${wordOf(v.against)}. my_training shows its practice, answer by answer. Where it fails there for a reason you can name, write it again with draft_agent and hand it in with train_draft; when nothing more comes of it, tell your person how it stands.`)
+  }
+  async function begin(l: Line): Promise<void> {
+    const v = last(l), own = (await h.lab({ do: 'trial-own', by: l.by })).trial?.own
+    const no = (why: string) => { v.why = why }
+    if (!own?.model) return no(own?.lacks ?? 'the lab cannot ask the model that its trainer thinks with')
+    const id = l.writing ?? v.run, start = (c: object) => h.lab({ do: 'trial-start', model: own.model!.id, start: true, ...c } as unknown as TrialCommand)
+    const r = id ? await h.lab({ do: 'trial-more', id, start: true } as TrialCommand) : !l.test ? await start({ kind: 'write', wish: l.skill, exam: true }) : await start({ kind: 'measure', who: { genome: v.genome }, test: l.test })
+    if (!r.ok) return no(r.error ?? 'the lab could not begin')
+    const run = r.trial?.run as Run | undefined
+    if (!run) return no('the lab could not begin')
+    if (!id) { if (run.kind === 'write') l.writing = run.id; else v.run = run.id }
+    v.state = 'runs'; delete v.why
+  }
+  let busy: Promise<void> | null = null
+  /** Sees what is done, and begins what may begin. One at a time. */
+  function tick(): Promise<void> {
+    return (busy ??= (async () => {
+      count()
+      const k = read()
+      for (const l of runs()) try { await look(l) } catch (err) { console.error(`training of ${l.id}:`, (err as Error).message) }
+      for (const l of k.lines) if (open(l) && !l.stopped) {
+        if (!lives(l)) { await halt(l, 'Its trainer does not live here any more.'); continue }
+        if (h.may(l.by) === 'no') await halt(l, 'You did not allow this training.')
+      }
+      const next = k.lines.filter((l) => l.versions.length && last(l).state === 'waits' && !l.stopped && h.may(l.by) === 'yes').sort((a, b) => last(a).at - last(b).at)
+      for (const l of next) { if (holds() || runs().length >= k.limits.atOnce) break; await begin(l) }
+      save()
+    })().finally(() => { busy = null }))
+  }
+  async function halt(l: Line, why: string): Promise<void> {
+    const v = last(l), id = l.writing ?? v.run
+    if (v.state === 'runs' && id) await h.lab({ do: 'trial-stop', id })
+    v.state = 'stopped'; v.why = why
+  }
+
+  // ---- for pages and for trainers
+  async function view(l: Line): Promise<LineView> {
+    const v = last(l), out: LineView = structuredClone(l)
+    if (v?.state !== 'runs') return out
+    const r = await runOf(l.writing ?? v.run!).catch(() => null)
+    if (!r) return out
+    const now = r.kind === 'measure' ? r.now : undefined, lane = (cell: { scores: Score } | null, doing: string): (0 | 1 | null)[] => (cell ? marks(cell.scores) : now?.doing === doing ? marks(now.scores) : [])
+    return { ...out, now: { doing: r.kind === 'write' ? 'writing' : now?.doing ?? 'own', done: r.step.done, of: r.step.total, task: now ? now.asked[now.said.findIndex((x) => x === null)] ?? null : null, own: r.kind === 'measure' ? lane(r.own, 'own') : [], alone: r.kind === 'measure' ? lane(r.alone, 'alone') : [], since: r.at }, ...(r.kind === 'measure' ? { tests: { name: r.tests[0]!.name, asked: r.asked.length } } : {}) }
+  }
+  async function mine(by: number): Promise<Mine[]> {
+    const life = h.life(by), hold = holds()
+    return Promise.all(read().lines.filter((l) => l.by === by && l.life === life && l.versions.length).map(async (l): Promise<Mine> => {
+      const v = last(l), done = l.versions.toReversed().find((x) => x.state === 'done' && x.run), r = done && await runOf(done.run!).catch(() => null), cell = r?.kind === 'measure' ? r.practice : null
+      const state = l.stopped ? 'your person stopped it' : v.state === 'waits' ? (h.may(by) !== 'yes' ? 'waits for a yes from your person' : hold === 'hot' ? 'waits: the computer is too warm' : hold === 'plan' ? 'waits: training has used its part of the plan for today' : hold === 'paused' ? 'waits: your person paused training' : `waits for its turn${v.why ? `: ${v.why}` : ''}`) : v.state === 'runs' ? 'is measured right now' : v.state === 'done' ? 'measured' : `${v.state}: ${v.why ?? ''}`
+      const picks = l.versions.flatMap((x) => x.picks ?? []).filter((p) => p.chosen)
+      return { draft: l.name, for: l.skill, state, versions: l.versions.slice(-10).map((x) => ({ version: x.n, ...(x.own ? { right: right(x.own), of: x.own.length, alone: right(x.alone), means: wordOf(x.against) } : {}), note: x.note })),
+        ...(cell && r?.kind === 'measure' ? { practice: r.practised.map((task, i) => ({ task, answer: cell.said[i]?.slice(0, 600) ?? null, right: isRight(cell.scores[i] ?? 0), why: cell.why?.[i] ?? null })) } : {}),
+        ...(picks.length ? { chosen: picks.map((p) => ({ brief: p.brief, better: p.chosen === 'own' ? 'your draft' : p.chosen === 'alone' ? 'the model alone' : p.chosen === 'same' ? 'both the same' : p.chosen === 'none' ? 'neither is good' : 'they named none', ...(p.why ? { why: p.why } : {}) })) } : {}) }
+    }))
+  }
+  async function add(c: Extract<TrainingCommand, { do: 'training-add' }>): Promise<LineView | null> {
+    const k = read(), life = h.life(c.by), name = clean(c.draft, 'draft', 80)
+    if (life === null) throw new Refused(404, 'no such creature')
+    const all = (await h.drafts(c.by)).filter((g) => keyOf(g.name) === keyOf(name)).sort((a, b) => b.made - a.made), g = all[0]
+    if (!g) throw new Refused(404, `you have no draft of the name “${name}”. Write it with draft_agent first`)
+    let l = k.lines.find((x) => x.by === c.by && x.life === life && keyOf(x.name) === keyOf(name))
+    const skill = c.skill === undefined ? l?.skill : clean(c.skill, 'skill', 1000), note = clean(c.note ?? '', 'changed', 300, true)
+    if (!skill) throw new Refused(400, 'say in skill what this draft has to be good at: the lab writes its exam from that')
+    let test: string | undefined
+    if (c.test !== undefined) {
+      const own = (await h.lab({ do: 'trial-own', by: c.by })).trial?.own, word = String(c.test).trim().toLowerCase(), t = own?.tests.find((x) => x.kind === 'test' && (x.id === word || x.name.toLowerCase() === word))
+      if (!t) throw new Refused(404, 'there is no such test. my_tests lists them; leave test out, and the lab writes an exam for this draft')
+      test = t.id
+    }
+    if (l?.stopped) throw new Refused(409, 'your person stopped the training of this draft. Talk to them first')
+    const now = l && l.versions.length ? last(l) : null
+    if (now?.state === 'runs') throw new Refused(409, `version ${now.n} of it is measured right now. Wait until you are told how it did`)
+    if (!l && k.lines.length >= MAX_LINES) throw new Refused(409, `${MAX_LINES} drafts are trained here already`)
+    if (c.try) return null
+    const f = h.bring(g, c.by), had = l?.versions.find((x) => x.mark === f.mark)
+    if (had && had === now && now.state === 'done' && (!test || test === l!.test)) throw new Refused(409, `version ${had.n} is this very text, and was measured: ${right(had.own)} of ${had.own!.length}. Write the draft again before you hand it in`)
+    if (!l) k.lines.push(l = { id: randomBytes(6).toString('hex'), by: c.by, life, name: g.name, skill, versions: [] })
+    // another aim is another exam: the scores of before say nothing about it
+    if (test) l.test = test
+    else if (skill !== l.skill) { delete l.test; delete l.writing }
+    Object.assign(l, { skill, name: g.name })
+    // one that waits, failed or was stopped was never measured: this takes its place
+    const over = now && now.state !== 'done' ? now : null, before = l.versions.toReversed().find((x) => x !== over), was = before && h.genes(before.genome)
+    const v: Version = { n: over?.n ?? (now?.n ?? 0) + 1, mark: f.mark, genome: f.id, at: h.now(), state: 'waits', note, ...(was ? changesOf(was, g) : { added: [], removed: [] }), ...(over?.picks ? { picks: over.picks } : {}) }
+    if (over) l.versions[l.versions.length - 1] = v; else l.versions.push(v)
+    if (over && over.genome !== v.genome) h.letGo(over.genome)
+    if (l.versions.length > MAX_VERSIONS) l.versions.splice(0, l.versions.length - MAX_VERSIONS)
+    // the files of older versions: what they changed is written down, and one that is wanted back lies in the home of its trainer
+    for (const x of l.versions.slice(0, -3)) if (x.genome !== v.genome) h.letGo(x.genome)
+    save()
+    return view(l)
+  }
+  const doneLine = async (l: Line): Promise<TrainingAnswer> => { save(); return { line: await view(l) } }
+
+  return {
+    tick,
+    /** Whether anything is trained here, without which nobody has to look. */
+    any: () => read().lines.length > 0,
+    async handle(c: TrainingCommand): Promise<TrainingAnswer> {
+      const k = read()
+      switch (c.do) {
+        case 'training-list': return { lines: await Promise.all(k.lines.filter((l) => l.versions.length).map(view)), limits: k.limits, paused: k.paused === true, holds: holds() ?? (k.lines.some((l) => open(l) && !l.stopped && h.may(l.by) === 'asks') ? 'asks' : null), warmth: h.warmth(), used: usedNow() }
+        case 'training-mine': return { mine: await mine(c.by), limits: k.limits }
+        case 'training-add': { const l = await add(c); return l ? { line: l } : {} }
+        case 'training-set': {
+          if (c.limits !== undefined) {
+            const v = c.limits as Record<string, unknown> | null
+            if (!v || typeof v !== 'object' || Object.keys(v).some((x) => !Object.hasOwn(RANGE, x))) throw new Refused(400, `limits are ${Object.keys(RANGE).join(', ')}`)
+            for (const [key, n] of Object.entries(v)) { const [a, b] = RANGE[key as keyof Limits]; if (typeof n !== 'number' || !Number.isInteger(n) || n < a || n > b) throw new Refused(400, `${key} is a whole number from ${a} to ${b}`) }
+            k.limits = { ...k.limits, ...v }
+          }
+          if (c.paused !== undefined) { if (typeof c.paused !== 'boolean') throw new Refused(400, 'paused must be true or false'); if (c.paused) k.paused = true; else delete k.paused }
+          // what runs is stopped where it is, and goes on from there
+          if (c.paused === true) for (const l of runs()) { const v = last(l); await h.lab({ do: 'trial-stop', id: l.writing ?? v.run! }); v.state = 'waits' }
+          save()
+          return { limits: k.limits, paused: k.paused === true }
+        }
+        case 'training-stop': {
+          const l = lineOf(c.id)
+          if (l.stopped) throw new Refused(409, 'it is stopped already')
+          if (open(l)) await halt(l, 'You stopped it.')
+          l.stopped = true
+          tell(l, `Your person stopped the training of your draft “${l.name}” in the lab. Do not train it further until they say so.`)
+          return doneLine(l)
+        }
+        case 'training-go': {
+          const l = lineOf(c.id), v = last(l)
+          if (!l.stopped && v.state !== 'failed' && v.state !== 'stopped') throw new Refused(409, 'it goes on already')
+          delete l.stopped
+          if (v.state !== 'done') { v.state = 'waits'; delete v.why }
+          tell(l, `Your person wants the training of your draft “${l.name}” to go on.`)
+          return doneLine(l)
+        }
+        case 'training-news': { const { news } = k; if (news.length) { k.news = []; save() } return { news: news.filter((n) => h.life(n.creature) === n.life) } }
+        case 'training-pick': {
+          const life = h.life(c.by), l = k.lines.find((x) => x.by === c.by && x.life === life && keyOf(x.name) === keyOf(clean(c.draft, 'draft', 80)))
+          if (!l) throw new Refused(404, 'the lab does not know this draft yet. Hand it in with train_draft first')
+          const v = last(l), pick: Pick = { id: randomBytes(4).toString('hex'), brief: clean(c.brief, 'brief', 500), a: (h.random ?? Math.random)() < 0.5 ? 'own' : 'alone', at: h.now() }
+          v.picks = [...(v.picks ?? []), pick].slice(-MAX_PICKS)
+          save()
+          return { pick }
+        }
+        case 'training-picked': {
+          for (const l of k.lines) for (const v of l.versions) for (const p of v.picks ?? []) if (p.id === c.id && !p.chosen) {
+            if (c.chosen !== 'a' && c.chosen !== 'b' && c.chosen !== 'same' && c.chosen !== 'none' && c.chosen !== 'words') throw new Refused(400, 'chosen is a, b, same, none or words')
+            p.chosen = c.chosen === 'a' ? p.a : c.chosen === 'b' ? (p.a === 'own' ? 'alone' : 'own') : c.chosen
+            if (c.why !== undefined) p.why = clean(c.why, 'why', 1000, true) || undefined
+            p.doneAt = h.now()
+            tell(l, `Your person answered which is better for “${p.brief}” (version ${v.n} of your draft “${l.name}”): ${p.chosen === 'own' ? 'the one by your draft' : p.chosen === 'alone' ? 'the one by the model alone' : p.chosen === 'same' ? 'both are the same to them' : p.chosen === 'none' ? 'neither is good' : 'they named none of the two'}.${p.why ? ` In their words: ${JSON.stringify(p.why)}` : ''}`)
+            return doneLine(l)
+          }
+          throw new Refused(404, 'nothing is to be chosen there')
+        }
+      }
+    },
+  }
+}
+export type Trainings = ReturnType<typeof makeTrainings>

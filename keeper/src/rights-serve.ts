@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { AccessAnswer, AccessAsk, AccessCommand } from './access.ts'
+import { DRAFTS_OF_ITS_OWN, TRAIN, type AccessAnswer, type AccessAsk, type AccessCommand } from './access.ts'
 import { No, type Chat, type People } from './chat.ts'
 import type { Result } from './helper.ts'
 import type { AnyCommand } from './helper-client.ts'
@@ -9,6 +9,7 @@ import { grantText, wantsTo } from './permits.ts'
 import type { Projects } from './projects.ts'
 import { readSmall } from './role-serve.ts'
 import type { MyRole } from './roles.ts'
+import { ANSWERS } from './training-news.ts'
 import type { OwnTrials } from './trials.ts'
 
 /** How an agent asks for a permission it does not have: under /rights on the board's address, with the same token. It can only
@@ -100,6 +101,18 @@ export function rightsForCreature(o: RightsServe) {
         if (!e.fits) throw new No(tooLittle(e.short), 409)
         const named = `${kind === 'train' ? 'practise with' : kind === 'bench' ? 'take the benchmark' : 'take the test'} “${t.name}”${kind === 'bench' && times > 1 ? `, ${times} times` : ''}`
         send(res, 200, asked(await access({ do: 'access-right-ask', creature: id, act: 'lab:take', on: ['lab:own'], named, why: b.why, lab: { ...take, most: mostOf(e), cost: costOf(e, l.model.name) } })))
+      } else if (what === 'GET /rights/training') {
+        send(res, 200, { drafts: said(await o.ask({ do: 'training-mine', by: id })).training!.mine })
+      } else if (what === 'POST /rights/train') {
+        const b = await readSmall(req, 8 * 1024), c = { do: 'training-add' as const, by: id, draft: b.draft, ...(b.skill === undefined ? {} : { skill: b.skill }), ...(b.test === undefined ? {} : { test: b.test }), ...(b.changed === undefined ? {} : { note: b.changed }) }
+        // looked at first: a question whose yes could begin nothing helps no one
+        said(await o.ask({ ...c, try: true }))
+        const a = await access({ do: 'access-right-ask', creature: id, act: TRAIN, on: [DRAFTS_OF_ITS_OWN], named: '', why: b.why || `To train ${String(b.draft)} and see how good it is.` })
+        const v = said(await o.ask(c)).training!.line!.versions.at(-1)!
+        send(res, 200, { state: a.already ? 'queued' : 'asked', version: v.n })
+      } else if (what === 'POST /rights/which') {
+        const b = await readSmall(req), p = said(await o.ask({ do: 'training-pick', by: id, draft: b.draft, brief: b.brief })).training!.pick!
+        send(res, 200, { id: p.id, first: p.a, answers: ANSWERS })
       } else if (what === 'GET /rights/agents') {
         const words = (new URL(req.url ?? '/', 'http://x').searchParams.get('q') ?? '').replace(/\s+/g, ' ').trim().slice(0, 100)
         if (!words) throw new No('say in a few words what you look for')
