@@ -46,8 +46,10 @@ ${s.wrong ? html`<p class="dr-bad" role="alert">${s.wrong}</p>` : ''}<div class=
 
 // ---- the way to the page that publishes
 const pressed = new Set()
+/** What the person chose to give of one that lives here, by its number: {with, name, version}. Without it all that is usual goes along. */
+export const CHOSEN = new Map()
 /** Opens it from a button: only then is the file looked through without asking once more. */
-export function go(cx, kind, id, slug) { const sub = [kind, String(id), ...(slug ? [slug] : [])]; pressed.add(sub.join('/')); cx.go('publish', { sub }) }
+export function go(cx, kind, id, slug, choice) { if (kind === 'agent') { if (choice) CHOSEN.set(String(id), choice); else CHOSEN.delete(String(id)) } const sub = [kind, String(id), ...(slug ? [slug] : [])]; pressed.add(sub.join('/')); cx.go('publish', { sub }) }
 export const wasPressed = (sub) => pressed.delete(sub.join('/'))
 
 /** The account of the house on the site, and what is published there. Throws what the site says when it can't be asked. */

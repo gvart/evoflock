@@ -1447,7 +1447,7 @@ them knows its job already, so there is no question about that. Its file comes i
 programs or the internet, is switched on for it; you see both switches first. When evoflock.com has none, or for now can't be reached, you wake somebody new.
 
 An account is for sharing. In the welcome press "I have an account", or later under Settings, This app, Evoflock account, press "Sign in" or "Make an account". A browser opens evoflock.com, you sign in there and compare the
-code, and the app goes on by itself. Then "Give it away" on a genome has "Share it on Evoflock": the file goes there as a draft that only you see, and nothing is
+code, and the app goes on by itself. Then "Give it away" on a genome has "Publish it" in the desktop app, which is told further below. In a browser it has "Share it on Evoflock": the file goes there as a draft that only you see, and nothing is
 public until you have read it there and published it. You can send a note about it along, what is new, and one example of its work, also from a job it finished. They only fill in
 the form there, and are for its page: nothing of them is in the file.
 

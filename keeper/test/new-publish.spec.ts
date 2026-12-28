@@ -244,6 +244,29 @@ test('the next version of what is published comes from the one that lives here, 
   } finally { await house.close(); await hub.close() }
 })
 
+test('“Give it away” leads to publishing here, with only what was chosen', async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  try {
+    const app = await inApp(page, hub.base)
+    await enter(page, house.base, '#/agents', 1440, 'dark')
+    await signIn(page, hub)
+    const v = await app.start(); hub.answer(v.code!, 'yes')
+    await expect.poll(() => app.view().state).toBe('in')
+    await page.evaluate(() => { location.hash = '#/c/1/genome/give' })
+    await page.getByRole('checkbox', { name: /^Dreams/ }).check()
+    await page.getByRole('checkbox', { name: /^Look/ }).uncheck()
+    await page.getByLabel('Its name on the card').fill('Alba the Calm')
+    await expect(page.locator('.gc-sh')).toContainText('dreams stay here')
+    await expect(button(page, 'Share it on Evoflock')).toHaveCount(0)
+    await button(page, 'Publish it').click()
+    await expect(page.getByText('Everybody will see all of this')).toBeVisible()
+    const sent = JSON.stringify(hub.uploads[0])
+    expect(sent).toContain('Alba the Calm')
+    expect(sent).not.toMatch(/\\?"(look|dreams|memories)\\?":/)
+    expect(sent).toMatch(/\\?"nature\\?":/)
+  } finally { await house.close(); await hub.close() }
+})
+
 test('without the desktop app a file can only be sent there, and a site from before it says so', async ({ page }) => {
   const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
   hub.how.unpublishing = true
