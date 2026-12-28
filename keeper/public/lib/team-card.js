@@ -1,7 +1,7 @@
 // A team that an agent proposes for a piece of work, as a card where its file was sent: who would do what, and where each one
 // is from. Those who live here have their face; one from evoflock.com or a draft is drawn pale, with the way to bring it in.
 import { href } from '../routes.js'
-import { fileUrl, changed } from './chat.js'
+import { changed, jsonIn } from './chat.js'
 import { creature, GONE } from './creature.js'
 import { living, nameOf } from './house.js'
 import { html } from './view.js'
@@ -11,8 +11,10 @@ export const isTeamFile = (f) => /\.team$/i.test(f.name) && f.size <= 64 * 1024
 const known = new Map()
 async function look(f) {
   known.set(f.id, undefined)
-  // read when it is asked for again: the network may have been away
-  try { const r = await fetch(fileUrl(f.id)); if (!r.ok) throw new Error(); const v = await r.json().catch(() => null); known.set(f.id, v?.format === 'evoflock-team' && Array.isArray(v.members) ? v : null) } catch { known.delete(f.id); return }
+  const v = await jsonIn(f.id)
+  // read once more when it is drawn again
+  if (v === undefined) { known.delete(f.id); return }
+  known.set(f.id, v?.format === 'evoflock-team' && Array.isArray(v.members) ? v : null)
   changed()
 }
 const line = (v, max) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')

@@ -104,6 +104,26 @@ for (const [width, theme] of LOOKS) test(`the drafts have a tab, and one of them
   } finally { await house.close() }
 })
 
+for (const [width, theme] of LOOKS) test(`what can’t be read as a draft is said, and one in Talk is read again when the house did not answer, ${width} wide, ${theme}`, async ({ page }) => {
+  const house = await demo()
+  write(house)
+  try {
+    let asked = 0
+    await page.route('**/api/chat/files/*', async (r) => { asked++; if (asked === 1) return r.abort(); await new Promise((d) => setTimeout(d, 300)); await r.continue() })
+    const wrong = await enter(page, house.base, '#/agents/drafts', width, theme)
+    const bad = page.getByRole('list', { name: 'Can’t be read as drafts' })
+    await expect(bad.getByRole('listitem')).toHaveCount(1)
+    await expect(bad).toContainText('It is not whole')
+    await looks(page, 'broken', width)
+    await page.evaluate(() => { location.hash = '#/talk' })
+    await expect(page.locator('#page').getByText('Reading it…')).toBeVisible()
+    await expect(page.locator('#page')).not.toContainText('Save it')
+    await expect(page.getByText('An earlier draft of Torwend')).toBeVisible({ timeout: 10_000 })
+    expect(asked).toBeGreaterThan(1)
+    expect(wrong).toEqual([])
+  } finally { await house.close() }
+})
+
 for (const [width, theme] of LOOKS) test(`the drafts are in the lab too, a new one comes by itself, and Talk leads to the newest, ${width} wide, ${theme}`, async ({ page }) => {
   const house = await demo()
   write(house)
