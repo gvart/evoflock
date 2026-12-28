@@ -90,10 +90,10 @@ export async function answer(cx, it, body, words, o = {}) {
   if (r?.draft) location.hash = cx.href('draft', { sub: [r.draft, 'training'] })
   return !!r
 }
-/** Calls what looks odd fine, all of it that stood on the card, as on its page of what it did. */
+/** Calls what looks odd fine, all of it that stood on the card, as on its page of what it did. The time is rounded up: a changed file has parts of a millisecond, and a home at 0.20.0 or before takes only whole ones. */
 export async function itWasFine(cx, it, o = {}) {
   const c = of(it.id), { kind, subject } = it.reason.act
-  const r = await settle(cx, it, () => c.post('/saidvsdid/fine', it.reason.did ? { upTo: it.at } : { kind, subject }), o)
+  const r = await settle(cx, it, () => c.post('/saidvsdid/fine', it.reason.did ? { upTo: Math.ceil(it.at) } : { kind, subject }), o)
   if (r) say(`You won’t be told of ${it.reason.acts === 1 ? 'it' : 'them'} again.`, { undo: async () => { for (const id of r.ids ?? [r.id]) await c.del(`/saidvsdid/fine/${id}`); void refresh() } })
 }
 /** Does the same with some of them. Says who could not, and gives Undo where there is one. */

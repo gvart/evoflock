@@ -697,7 +697,8 @@ function makeSite(o: SiteOptions) {
     try { b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
     // all that "Needs you" told of, up to the newest that stood there
     if (b.upTo !== undefined) {
-      if (!Number.isSafeInteger(b.upTo)) return json(res, 400, { ok: false, error: 'upTo is a time in milliseconds' })
+      // the time of a changed file is the kernel's and has parts of a millisecond
+      if (typeof b.upTo !== 'number' || b.upTo < 0 || b.upTo > Number.MAX_SAFE_INTEGER) return json(res, 400, { ok: false, error: 'upTo is a time in milliseconds' })
       const ids = eachOnce(hotLeads()).filter((l) => l.at <= (b.upTo as number)).map((l) => o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: finePayload(l, true) }).seq)
       return ids.length ? json(res, 200, { ok: true, ids }) : json(res, 404, { ok: false, error: 'nothing of that looks odd any more' })
     }

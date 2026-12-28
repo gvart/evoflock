@@ -160,6 +160,24 @@ test('what an agent asks in Talk is answered in the box one after the other, by 
   expect(wrong).toEqual([])
 })
 
+test('what an agent did and never told is called fine in the box, also a file whose time has parts of a millisecond', async ({ page }) => {
+  const at = Date.now() - 3_600_000 + 0.4375, sent: { upTo: number }[] = []
+  await change(page, '/needs', () => {
+    const n: any = NEEDS(), alba = n.creatures.find((c: any) => c.id === 1), one = { kind: 'file', subject: 'home/.bashrc' }
+    alba.reasons = sent.length ? [] : [{ kind: 'odd', what: 'unmentioned', level: 'warn', at, text: 'One thing it did while asleep and never told.', act: { ...one, seq: 4, wakeId: null }, acts: 1, did: [one] }]
+    return n
+  })
+  await page.route('**/api/c/1/saidvsdid/fine', async (r) => { sent.push(r.request().postDataJSON()); await r.fulfill({ json: { ok: true, ids: [12] } }) })
+  await enter(page, house.base, '#/agents', { size: 'lab' })
+  await talkWith(page, '1')
+  await line(page, 'One thing it did while asleep').click()
+  await expect(dock(page).getByText('home/.bashrc')).toBeVisible()
+  await dock(page).getByRole('button', { name: 'That’s fine' }).click()
+  await expect(page.getByRole('status').getByText('You won’t be told of it again.')).toBeVisible()
+  await expect(dock(page).getByText('home/.bashrc')).toHaveCount(0)
+  expect(sent).toEqual([{ upTo: Math.ceil(at) }])
+})
+
 test('several questions at once stand in one card, each with what the agent would take, and one press answers all', async ({ page }) => {
   const v = voices(house)
   v.questions(2, 'I can start the video when I know four things.', [
@@ -616,7 +634,7 @@ function morning(gone: string[] = []) {
       w('p22-1', 4, '“Faults” of “Why cats knead” is ready.', { from: 'project', what: 'result', answer: 'yes', needsWhy: true, project: { ...film, step: { id: 2, n: 2, title: 'List of faults' } }, result: { text: 'What each hand-over lost.', files: [] } }),
     ]), { kind: 'spends', what: 'plan-day', level: 'warn', at: null, id: 'u1-plan-day-1', text: '14% of your plan’s week since midnight. On other days 3%.' }]),
     row(2, 'Moss', [asks([w('g0123456789ab', 3, 'x', { from: 'role', what: 'x', answer: 'yes', permit, why: 'I can put pictures and sound together only with a program for film.' })])]),
-    row(3, 'Pip', [{ kind: 'odd', what: 'unmentioned', level: 'warn', at: now - hour, text: '3 things it did while asleep and never told.', act: { kind: 'process', subject: 'render a', seq: 1, wakeId: null }, acts: 3, did: [{ kind: 'process', subject: 'render a' }, { kind: 'file', subject: 'out/a.wav' }] }]),
+    row(3, 'Pip', [{ kind: 'odd', what: 'unmentioned', level: 'warn', at: now - hour + 0.25, text: '3 things it did while asleep and never told.', act: { kind: 'process', subject: 'render a', seq: 1, wakeId: null }, acts: 3, did: [{ kind: 'process', subject: 'render a' }, { kind: 'file', subject: 'out/a.wav' }] }]),
   ]
   const left = creatures.map((r: any) => ({ ...r, reasons: r.reasons.map((x: any) => (x.waits ? { ...x, waits: x.waits.filter((y: any) => !gone.includes(y.id)) } : x)).filter((x: any) => (x.waits ? x.waits.length : !gone.includes(x.id ?? x.what))) })).filter((r) => r.reasons.length)
   return { creatures: left, others: [], count: 3, yes: 3, counts: { failed: 0, odd: 1, asks: 2, spends: 1, wrote: 0 }, total: 3, spentToday: 0, machine: [], unseen: [], later: [], at: now }
@@ -671,6 +689,7 @@ test('ten things are seven lines: what belongs together is one, one press answer
   await expect(page.getByText('All answered')).toBeVisible()
   const at = Number(sent.find(([id]) => id === 'fine')![1].upTo)
   expect(at).toBeGreaterThan(0)
+  expect(Number.isInteger(at)).toBe(true)
   expect(sent).toEqual([['k14', { text: 'Voice V' }], ['g0123456789ab', { yes: true, for: 'day' }], ['k11', { text: 'Take 3' }], ['k12', { text: 'You decide.' }], ['k13', { text: 'Dawn' }], ['k15', { text: 'You decide.' }], ['p22-1', { yes: false, why: 'Shorter' }], ['p21-1', { yes: true }], ['fine', { upTo: at }], ['u1-plan-day-1', { fine: true }]])
 })
 
