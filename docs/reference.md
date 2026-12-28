@@ -296,6 +296,23 @@ The first two take `version=<id>` or `life=<number>` for how it was then, and ar
 "Other tools" on its genes makes a file with which another AI tool can use the creature as an agent. Pick the tool, press a gene to leave it at home,
 say what the agent is for, and save the file where the page says. The file is made in the browser from what a `.genome` file would hold, by plain rules and no model.
 
+It travels in one of two shapes. **Short page**, which is chosen at first: the tool reads a page with who it is, its nature and its voice, and the beliefs and skills
+wait in a folder beside it, `~/.evoflock/agents/alba/` (in one project `.evoflock/agents/alba/`). The page tells the agent to bring to mind what fits a task with
+`node ~/.evoflock/agents/alba/recall.mjs <a few words>`, which gives back the eight that fit best. Here an agent works the same way: it never has its whole mind
+before it, only who it is and the few things it remembers for what it is doing. **One file** puts all of it on one page, as before, and suits a small agent.
+
+The short page is saved as a `.zip` whose files are named by where they go: unpack it in the home folder (`unzip alba.zip -d ~`), or in the project's folder.
+
+| In the folder | What it is |
+|---|---|
+| `recall.mjs` | The program that looks things up. The same for every agent, made by Evoflock. It reads `mind.json` and writes nothing. Needs Node. |
+| `mind.json` | Beliefs and skills, each with how sure the agent is, and a mark of them. |
+| `mind.md` | The same as a plain list, the surest first, for a tool without Node: the agent searches it. |
+| `about.json` | Its name, where it is from, the mark, how many beliefs and skills. |
+
+It picks as recall does here: how well the words fit, as SQLite counts it, times how sure the agent is. What recall here adds from the last days, the mood and ties
+between memories has nothing to go by in a copy. `node recall.mjs --check` says whether the beliefs and skills are still the ones that left Evoflock.
+
 | Tool | In all projects | In one project |
 |---|---|---|
 | Antigravity | `~/.gemini/config/agents/alba.md` | `.agents/agents/alba.md` |
@@ -309,7 +326,7 @@ say what the agent is for, and save the file where the page says. The file is ma
 
 - Who it is, nature, voice, beliefs and skills can go along. Look, likes, dreams, memories, and everything that never goes into a `.genome` file cannot.
 - It is a copy that doesn't learn, and what it may do is up to the other tool: limits and permissions set here don't go with it.
-- At most 18,000 letters go in, as tools cut long files. The beliefs and skills it is least sure of are left out first, and the page says how many.
+- As one file, at most 18,000 letters go in, as tools cut long files. The beliefs and skills it is least sure of are left out first, and the page says how many. The short page leaves none out.
 - Claude Code 2.1, Codex 0.180, OpenCode 1.19 and OpenClaw 2026.12 were seen to find such a file. For the others the places are from their documentation (December 2026).
 
 **Waking one from genes.** `POST /api/creatures` takes, beside what it took before, `name`, `about` (a line about itself), `colour` (one of the twelve of the pages; not for a copy),
