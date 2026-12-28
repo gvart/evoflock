@@ -101,12 +101,12 @@ function needsBox(p) {
   return html`<div class="jnd"><p class="sm">Before it starts</p><ul>${rows.sort((a, b) => (b.no ? 1 : 0) - (a.no ? 1 : 0)).map((r) => html`<li class=${r.no ? 'no' : ''}>${icon(r.no ? 'warn' : 'check', 18)}<span>${r.text}</span>${r.kind ? html`<a class="btn" href=${`#/connections/new/${r.kind.kind}`}>Connect ${r.kind.name}</a>` : ''}</li>`)}</ul></div>`
 }
 // an agent that comes only for this step: whoever does the step checks what it made
-const comesFor = (s) => (s.calls ? html`<p class="hlp cmf"><span>${icon('people', 16)}${s.calls.name ?? 'An agent'} comes for this step</span>${s.who ? `${nameIn(s.who)} checks` : 'You check'} what it makes${s.tries > 1 ? `, and sent it back ${s.tries === 2 ? 'once' : `${s.tries - 1} times`}` : ''}.</p>` : '')
+const comesFor = (s, p) => (s.calls ? html`<p class="hlp cmf"><span>${icon('people', 16)}${s.calls.name ?? 'An agent'} comes for this step</span>${s.who ? `${nameIn(s.who)} checks` : 'You check'} what it makes${s.tries > 1 ? `, and sent it back ${s.tries === 2 ? 'once' : `${s.tries - 1} times`}` : ''}.${p?.files?.length ? html` <span class="cmt">${s.takes?.length ? `Of your files it gets ${and(s.takes.map((f) => f.name))}.` : 'It gets none of your files.'}</span>` : ''}</p>` : '')
 function stepBox(cx, p, s, inside = false) {
   if (!s) return ''
   if (cx.state.form?.id === s.id) return stepForm(cx, p, s)
   const open = !OVER.includes(p.state) && s.state !== 'done', plan = BEFORE.includes(p.state), said = sentence(p, s), part = s.progress?.files?.length || s.files.length || s.result
-  return html`<section class=${`jsp${inside ? ' in' : ''}`} aria-live="polite" aria-label="The step you chose">${inside ? '' : who(s.who, 46)}<div class="jsx">${inside ? '' : html`<b>${s.title}</b>`}${said ? html`<p>${said}</p>` : ''}${!plan && s.about ? html`<p class="sm">${s.about}</p>` : ''}${comesFor(s)}${helpersOf(s)}${s.said && s.state !== 'stuck' && open && !plan ? html`<p>You wanted: “${s.said}”</p>` : ''}</div>
+  return html`<section class=${`jsp${inside ? ' in' : ''}`} aria-live="polite" aria-label="The step you chose">${inside ? '' : who(s.who, 46)}<div class="jsx">${inside ? '' : html`<b>${s.title}</b>`}${said ? html`<p>${said}</p>` : ''}${!plan && s.about ? html`<p class="sm">${s.about}</p>` : ''}${comesFor(s, p)}${helpersOf(s)}${s.said && s.state !== 'stuck' && open && !plan ? html`<p>You wanted: “${s.said}”</p>` : ''}</div>
 ${part ? html`<button type="button" class="tx" onclick=${() => look(cx, p, s)}>${s.state === 'done' ? 'See it' : 'See it so far'}</button>` : ''}
 ${open && s.state !== 'shown' ? pick({ value: s.who?.id ?? YOU, label: 'Who does it', options: people(p), onchange: (v) => stepPut(cx, p, s, { who: idOr(v) }) }) : ''}
 ${open && ['waits', 'ready', 'working'].includes(s.state) ? html`<button type="button" class="tx" onclick=${() => openForm(cx, { id: s.id, title: s.title, about: s.about, after: s.after })}>Change it</button>` : ''}
