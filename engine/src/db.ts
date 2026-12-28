@@ -206,6 +206,11 @@ export const migrations: string[] = [
   `
   ALTER TABLE messages ADD COLUMN ask TEXT;
   `,
+  // what a wake is paid with: 'plan' (cost_usd is then only what it would have cost with a key), 'money', or 'time'
+  // for a model without a price; null before this was kept
+  `
+  ALTER TABLE wakes ADD COLUMN pays TEXT;
+  `,
 ];
 
 function userVersion(db: DatabaseSync): number {

@@ -157,6 +157,17 @@ test('what is done shows what came of it, and an address of nothing says so', as
   await expect(page.getByRole('heading', { name: 'There is no such project' })).toBeVisible()
 })
 
+test('a step that somebody comes for says who comes, who checks it, and how often it went back', async ({ page }) => {
+  const p = work.projects.create({ name: 'A short film', about: 'Swifts', team: [1, 2], lead: 1, steps: [{ title: 'Read the script aloud', who: 1, after: [] }], start: true })
+  // nobody comes for a task in this house: as the app would answer if one did
+  await page.route(`**/team-projects/${p.id}`, async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const j = await (await r.fetch()).json(); const s = (j.project ?? j).steps[0]; s.calls = { id: 9, name: 'Wren' }; s.tries = 2; await r.fulfill({ json: j }) })
+  const wrong = await enter(page, `#/projects/${p.id}`)
+  await page.getByRole('button', { name: /Read the script aloud/ }).first().click()
+  await expect(page.getByText('Wren comes for this step')).toBeVisible()
+  await expect(page.getByText('Alba checks what it makes, and sent it back once.')).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
 for (const theme of ['dark', 'light']) test(`everything fits and can be read at each width, ${theme}`, async ({ page }) => {
   const wait = work.projects.create({ name: 'It waits for a plan', about: 'Something', team: [1, 2, 3], lead: 2, files: [work.file(null, 'a-rather-long-name-of-a-picture-of-the-balcony.png')] }).id, plan = planned('A rather long name for a book about birds of the balcony'), run = planned('It runs'); work.projects.start(run)
   work.step(2, 'hand_in', { project: run, step: 1, text: 'Twelve birds come by.' }); yes(run)
@@ -175,6 +186,27 @@ for (const theme of ['dark', 'light']) test(`everything fits and can be read at 
 })
 
 const GARDEN = { name: 'Website for the garden club', about: 'A website for our garden club', gives: 'A website with five pages, online', steps: [{ title: 'Collect what the club needs', done: true }, { title: 'Draw the pages', minutes: 40 }, { title: 'Put it online', minutes: 10 }] }
+test('a team on a plan is held by the plan’s week, and one with a model without a price by the hours awake', async ({ page }) => {
+  let pays: (string | null)[] = ['plan', 'plan', 'plan']
+  await page.route('**/api/creatures', async (r) => { const got = await r.fetch(), b = await got.json(); await r.fulfill({ response: got, json: { ...b, creatures: b.creatures.map((c: any, i: number) => ({ ...c, pays: pays[i] ?? 'plan' })) } }) })
+  const id = planned('Birds on the plan')
+  await enter(page, `#/projects/${id}`)
+  const use = page.locator('.jgo').getByRole('combobox')
+  await expect(use).toHaveCount(1)
+  await expect(use).toHaveText(/10% of your plan’s week/)
+  await choose(page.locator('.jgo'), 'May use', '20% of your plan’s week')
+  await expect(use).toHaveText(/20%/)
+  expect([work.projects.get(id).most, work.projects.get(id).mostWeek]).toEqual([10, 0.2])
+  await page.getByRole('button', { name: 'Start the team' }).click()
+  await expect(page.getByRole('dialog')).toContainText('It costs nothing more than your plan. When it has used 20% of the plan’s week, everybody waits for you.')
+  await page.getByRole('dialog').getByRole('button', { name: 'Not yet' }).click()
+  pays = ['money', 'plan', 'time']
+  await page.reload()
+  await expect(use).toHaveCount(3)
+  await expect(page.locator('.jgo')).toContainText('10 hours awake')
+  expect(await cramped(page, false)).toEqual([])
+})
+
 test('what an agent does alone is a list of steps, a line in Work, and a card in the talk that follows it', async ({ page }) => {
   const { id, room, project } = work.alone(2, GARDEN)
   work.step(2, 'progress', { project, step: 2, done: 3, of: 5, text: 'The pages for photos' })

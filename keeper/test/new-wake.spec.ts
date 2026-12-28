@@ -56,7 +56,7 @@ test('earlier days can be reached, and a long sleep is told in plain words', asy
 test('every step, as the app wrote it down, with what it was told, and a file of it', async ({ page }) => {
   const wrong = await enter(page, s.house.base, `#/c/1/wake/${s.wake}/steps`)
   await expect(page.getByText('Written down by the app, not by Alba.')).toBeVisible()
-  await expect(page.locator('.wnr b').first()).toHaveText('$0.14')
+  await expect(page.locator('.wnr b').first()).toHaveText('under 1%')
   await expect(page.locator('.wls > li').first()).toContainText('python3 count.py --day today')
   await page.getByRole('button', { name: 'What it was told and what it answered' }).click()
   await expect(page.getByText('It is afternoon. You are awake.')).toBeVisible()

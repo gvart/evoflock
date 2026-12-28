@@ -2,6 +2,7 @@ import type { Federation } from './federation.ts'
 import type { Alert } from './web.ts'
 import type { AskView } from './connection-asks.ts'
 import type { Permit } from './permits.ts'
+import type { PlanSpent } from './plan-use.ts'
 
 /** What needs the person, over all creatures: one row for each that does, and only those. */
 
@@ -23,7 +24,7 @@ export type Reason = { kind: Kind; /** which of its kind: an alert's name, or st
   /** the act it is about, as Said vs did lists it */ act?: { kind: string; subject: string; seq: number; wakeId: number | null }; /** how many such acts there are, it being the newest */ acts?: number
   /** of `wrote`: to put it aside, at POST /api/needs/<id> */ id?: string
   /** of `asks`: each thing that waits, the newest first */ waits?: Shown[] }
-export type Spent = { /** since midnight, in dollars */ today: number; /** an earlier day of it; null before it has lived three */ usual: number | null; /** the most it may cost a day, where it has such a limit */ of: number | null }
+export type Spent = { /** since midnight, in dollars */ today: number; /** an earlier day of it; null before it has lived three */ usual: number | null; /** the most it may cost a day, where it has such a limit */ of: number | null; /** it thinks with a plan, which has no price: what it used of that. `today` is then only what it paid by use before, with another model */ plan?: PlanSpent; /** it pays by use with a key of its own, so no limit in money can be set here */ key?: true }
 export type Facts = {
   now: number
   alerts: (Alert & { level: 'danger' | 'warn' })[]
@@ -61,12 +62,27 @@ const MACHINE = new Set<Alert['kind']>(['gap', 'sensors', 'mirror'])
 const NEAR = 0.9, TWICE = 2, MUCH = 1, MUCH_NEW = 5
 const RANK = { danger: 0, warn: 1, info: 2 }
 
+/** Of a plan: a tenth of its week in a day, or a fifth where nothing is usual yet; half of the five hours, which everybody shares. */
+const PLAN_MUCH = 0.1, PLAN_MUCH_NEW = 0.2, FIVE_MUCH = 0.5
+
+const pc = (n: number) => `${Math.round(n * 100)}%`
 const usd = (n: number) => `$${n.toFixed(2)}`
 
-function spending({ today, usual, of }: Spent): Omit<Reason, 'kind' | 'at'> | null {
+function planSpending({ today, usual, five, fiveOf, week, weekOf }: PlanSpent): Omit<Reason, 'kind' | 'at'> | null {
+  // said on the day it gets there, and not on each day until the week is over
+  if (week >= NEAR * weekOf && week - today < NEAR * weekOf) return { what: 'plan-week', level: 'warn', text: `It used ${pc(week)} of your plan’s week, and may use ${pc(weekOf)}. Then it sleeps until the next week begins.` }
+  if (today >= (usual === null ? PLAN_MUCH_NEW : Math.max(PLAN_MUCH, TWICE * usual))) return { what: 'plan-day', level: 'warn', text: `${pc(today)} of your plan’s week since midnight.${usual === null ? '' : ` On other days ${usual > 0 && usual < 0.005 ? 'under 1%' : pc(usual)}.`}` }
+  // with a part of its own you have chosen how much that may be
+  if (fiveOf >= 1 && five >= FIVE_MUCH) return { what: 'plan-five', level: 'warn', text: `It used ${pc(five)} of your plan’s five hours by itself. All who think with your plan share them.` }
+  return null
+}
+function spending({ today, usual, of, plan, key }: Spent): Omit<Reason, 'kind' | 'at'> | null {
+  if (plan) return planSpending(plan)
   if (of !== null && today >= NEAR * of) return { what: 'limit', level: 'warn', text: `${usd(today)} of ${usd(of)} since midnight.` }
-  if (usual === null) return today >= MUCH_NEW ? { what: 'usual', level: 'warn', text: `${usd(today)} since midnight.` } : null
-  return today >= MUCH && today >= TWICE * usual ? { what: 'usual', level: 'warn', text: `${usd(today)} since midnight. On other days ${usd(usual)}.` } : null
+  // of a key of its own nobody here holds the money: it can only be paused
+  const what = key ? 'key' : 'usual'
+  if (usual === null) return today >= MUCH_NEW ? { what, level: 'warn', text: `${usd(today)} since midnight.` } : null
+  return today >= MUCH && today >= TWICE * usual ? { what, level: 'warn', text: `${usd(today)} since midnight. On other days ${usd(usual)}.` } : null
 }
 
 const shown = ({ creature: _, ...w }: Wait): Shown => w

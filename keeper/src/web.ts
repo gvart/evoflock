@@ -48,6 +48,7 @@ import { systemNow, type Now } from './clock.ts'
 import { checkPatch, effective } from './settings.ts'
 import { checkName } from './accounts.ts'
 import { finePayload, finesIn, forgetPayload, sameAct } from './fine.ts'
+import { moneySpent, paysNow, paysOf, planSpent, type Pays } from './plan-use.ts'
 import { addHosts, Gathering, machineOf, ofBody, reasonsOf, wroteId, type Needs, type One, type Wait } from './needs.ts'
 import { doMany, readSteps, type Doer, type Outcome } from './many.ts'
 import { versionHere } from './house-parts.ts'
@@ -448,7 +449,6 @@ const hasTitle = (db: BrainDb) => (db.prepare("SELECT count(*) AS n FROM pragma_
 const hasRooms = (db: BrainDb) => (db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name = 'heard'").get() as { n: number }).n === 1
 const TITLE_CHARS = 60
 const MAX_STEPS = 2000
-const USUAL_DAYS = 14, USUAL_MIN = 3
 const MAX_THREAD = 600
 /** A wake's title: the one it gave when it rested, or the first line of its note. */
 export function titleOf(title: unknown, note: unknown): string | null {
@@ -833,6 +833,11 @@ function makeSite(o: SiteOptions) {
       return { parts: effective(is('config.json'), is('control/limits.json')).schedule, zone: itsZone(), pause: p ? { until: (o.keeperData ? readPause(o.keeperData)?.until : null) ?? null } : null }
     } catch (err) { console.error('web: its hours', err); return null }
   }
+  /** What it may use of a plan. */
+  function itsLimits() {
+    const is = (f: string) => (o.creatureData ? readJson(join(o.creatureData, f), readPlain) ?? {} : {})
+    return effective(is('config.json'), is('control/limits.json'))
+  }
   /** As the engine counts it against a limit in minutes a day: all wakes and sleeps, also the running one. */
   function awakeToday(row: (sql: string, ...a: number[]) => Record<string, unknown> | undefined): number {
     const t = now(), from = midnight(t, itsZone())
@@ -852,10 +857,15 @@ function makeSite(o: SiteOptions) {
       return why ? { ...w, why } : w
     })
   }
+  /** Only what is paid by use has a price: on a plan it is the part of its `week` that counts. */
+  function asPaid<T extends object>(r: T): Omit<T, 'week' | 'pays' | 'costUsd'> & { pays: Pays; costUsd: number | null; week?: number | null } {
+    const { week, pays, costUsd, ...w } = r as T & { week: number | null; pays: Pays; costUsd: number | null }
+    return { ...w, pays, costUsd: pays === 'money' ? costUsd : null, ...(pays === 'plan' ? { week } : {}) }
+  }
   /** A wake whose cost could not be asked has none: null, not the 0 its brain holds. */
-  function withCost<T extends object>(rows: T[]): T[] {
+  function withCost<T extends object>(rows: T[]) {
     const q = o.log.db.prepare("SELECT 1 FROM events WHERE wake_id = ? AND type = 'cost-unknown' AND at >= ? LIMIT 1")
-    return rows.map((w) => (q.get((w as Row).id as number, (w as Row).startedAt as number) ? { ...w, costUsd: null } : w))
+    return rows.map(asPaid).map((w) => (q.get((w as Row).id as number, (w as Row).startedAt as number) ? { ...w, costUsd: null } : w))
   }
 
   /** `soon`: for the list of what needs you, which is asked for all the time and names what is unmentioned itself. */
@@ -900,10 +910,10 @@ function makeSite(o: SiteOptions) {
     const b = brain((db) => {
       const one = (sql: string, ...a: number[]) => db.prepare(sql).get(...a) as Record<string, unknown> | undefined
       const state = Object.fromEntries((db.prepare("SELECT key, value FROM state WHERE key IN ('mind', 'aliveAt', 'name')").all() as { key: string; value: string }[]).map((r) => [r.key, r.value]))
-      const cost = one('SELECT COALESCE(SUM(CASE WHEN COALESCE(ended_at, started_at) >= ? THEN cost_usd END), 0) AS today, COALESCE(SUM(CASE WHEN COALESCE(ended_at, started_at) < ? THEN cost_usd END), 0) AS before FROM wakes WHERE COALESCE(ended_at, started_at) >= ?', today, today, today - USUAL_DAYS * DAY)!
+      const local = obj(parseJson(state.mind ?? null)).via === 'relay', pays = paysNow(db)
       return {
-        local: obj(parseJson(state.mind ?? null)).via === 'relay', aliveAt: Number(state.aliveAt) || null, name: cleanName(state.name ?? null),
-        cost: cost as { today: number; before: number }, first: one('SELECT min(started_at) AS at FROM wakes')?.at as number | null,
+        local, aliveAt: Number(state.aliveAt) || null, name: cleanName(state.name ?? null),
+        cost: moneySpent(db, today), plan: pays === 'plan' ? planSpent(db, t, today, itsLimits()) : null, key: pays === 'money' && !local,
         said: open > 0 ? one(`SELECT id, substr(text, 1, ${VOICE_CAP}) AS text, at FROM messages WHERE direction = 'out'${hasAsk(db) ? ' AND ask IS NULL' : ''} ORDER BY id DESC LIMIT 1`) as { id: number; text: string; at: number } | undefined : undefined,
       }
     })
@@ -911,8 +921,7 @@ function makeSite(o: SiteOptions) {
     const alerts = alertsNow(b.local, true).map(withLevel), kept = lockNow() !== null
     const hot = hotLeads(true)
     const newest = hot.reduce<Marked | null>((a, l) => (a && a.at >= l.at ? a : l), null)
-    const days = b.first === null ? 0 : Math.min(USUAL_DAYS, Math.floor((today - b.first) / DAY))
-    const spent = { today: up(money ? money.spent : b.cost.today), usual: days >= USUAL_MIN ? up(b.cost.before / days) : null, of: money?.of ?? null }
+    const spent = { today: up(money ? money.spent : b.cost.today), usual: b.cost.usual === null ? null : up(b.cost.usual), of: money?.of ?? null, ...(b.plan ? { plan: b.plan } : {}), ...(b.key ? { key: true as const } : {}) }
     const reasons = reasonsOf({
       now: t, alerts, paused: pausedNow(), unborn: null, aliveAt: b.aliveAt, spent,
       tried: lastDone(t - DAY, "json_extract(payload, '$.do') = 'wake-now'"),
@@ -955,9 +964,9 @@ function makeSite(o: SiteOptions) {
       try { usage = state.usage ? JSON.parse(state.usage) : null } catch { /* unreadable: unknown */ }
       const next = row('SELECT next_wake_at AS nextWakeAt FROM wakes WHERE next_wake_at IS NOT NULL ORDER BY id DESC LIMIT 1')
       // the last day's wakes, for the day strip on Now: when it was awake, and what each wake cost
-      const day = (db.prepare('SELECT * FROM wakes WHERE started_at >= ? OR ended_at IS NULL OR ended_at >= ? ORDER BY id DESC LIMIT ?')
-        .all(now() - DAY, now() - DAY, DAY_WAKES) as { id: number; started_at: number; ended_at: number | null; status: string; cost_usd: number; kind?: string }[])
-        .reverse().map((r) => ({ id: r.id, startedAt: r.started_at, endedAt: r.ended_at, status: r.status, costUsd: r.cost_usd, kind: r.kind ?? 'wake' }))
+      const day = (db.prepare(`SELECT *, ${paysOf(db)} AS paid FROM wakes WHERE started_at >= ? OR ended_at IS NULL OR ended_at >= ? ORDER BY id DESC LIMIT ?`)
+        .all(now() - DAY, now() - DAY, DAY_WAKES) as { id: number; started_at: number; ended_at: number | null; status: string; cost_usd: number; week_delta: number | null; paid: Pays; kind?: string }[])
+        .reverse().map((r) => ({ id: r.id, startedAt: r.started_at, endedAt: r.ended_at, status: r.status, costUsd: r.cost_usd, week: r.week_delta, pays: r.paid, kind: r.kind ?? 'wake' }))
       const goal = row(`SELECT substr(text, 1, ${VOICE_CAP}) AS text, created_at AS createdAt FROM goals WHERE status = 'active' ORDER BY created_at DESC, id DESC LIMIT 1`) ?? null
       const first = row(hasKind(db) ? "SELECT min(started_at) AS at FROM wakes WHERE COALESCE(kind, 'wake') = 'wake'" : 'SELECT min(started_at) AS at FROM wakes')
       const message = row(`SELECT direction, substr(text, 1, ${VOICE_CAP}) AS text, at, read_at AS readAt FROM messages ORDER BY id DESC LIMIT 1`) ?? null
@@ -967,7 +976,7 @@ function makeSite(o: SiteOptions) {
         thinks: state.mind === undefined ? null : obj(parseJson(state.mind)).via === 'relay' ? 'other' : 'claude',
         day, goal, message, firstWakeAt: (first?.at as number | null | undefined) ?? null, goals: goalsWithSteps(db, TODAY_PROJECTS),
         mood: row('SELECT at, label, intensity, note, valence, arousal FROM mood ORDER BY at DESC, id DESC LIMIT 1') ?? null,
-        wake: row('SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes ORDER BY id DESC LIMIT 1') ?? null,
+        wake: row(`SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, week_delta AS week, ${paysOf(db)} AS pays, note FROM wakes ORDER BY id DESC LIMIT 1`) ?? null,
         nextWakeAt: (next?.nextWakeAt as number | undefined) ?? null, aliveAt: Number(state.aliveAt) || null,
         // its own use of this five-hour allowance; none once the allowance has reset (the stored number is from before)
         energy: { usage, ownWeek: Number(state.ownWeek ?? 0), ownFiveHour: fiveResetAt(usage) > now() ? Number(state.ownFive ?? 0) : 0, ownCostUsd: Number(state.ownCostUsd ?? 0), awakeTodayMs: awakeToday(row) },
@@ -1014,11 +1023,11 @@ function makeSite(o: SiteOptions) {
   /** The last seven days of wakes and long sleeps, oldest first, for the week of dials and a chosen day in Story. */
   function weekView() {
     const rows = brain((db) => db.prepare(
-      `SELECT id, ${hasKind(db) ? "COALESCE(kind, 'wake')" : "'wake'"} AS kind, reason, status, started_at AS startedAt, ended_at AS endedAt, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title, cost_usd AS costUsd FROM wakes WHERE started_at >= ? OR ended_at IS NULL ORDER BY started_at DESC, id DESC LIMIT ?`,
+      `SELECT id, ${hasKind(db) ? "COALESCE(kind, 'wake')" : "'wake'"} AS kind, reason, status, started_at AS startedAt, ended_at AS endedAt, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title, cost_usd AS costUsd, week_delta AS week, ${paysOf(db)} AS pays FROM wakes WHERE started_at >= ? OR ended_at IS NULL ORDER BY started_at DESC, id DESC LIMIT ?`,
     ).all(now() - 7 * DAY, WEEK_WAKES + 1) as Row[])
     if (!rows) return { brain: 'unavailable', wakes: [], timeZone, at: now() }
     const c = capped(rows, WEEK_WAKES)
-    return { brain: 'ok', wakes: withWhy(c.rows.reverse()).map((w) => ({ ...w, title: titleOf(w.title, w.note) })), ...(c.cut ? { truncated: true } : {}), timeZone, at: now() }
+    return { brain: 'ok', wakes: withWhy(c.rows.reverse()).map((w) => ({ ...asPaid(w), title: titleOf(w.title, w.note) })), ...(c.cut ? { truncated: true } : {}), timeZone, at: now() }
   }
   // ---- the life cycle
   const setupData = o.globalData ?? o.keeperData
@@ -1525,9 +1534,9 @@ function makeSite(o: SiteOptions) {
   }
 
   function wakesView(before: number) {
-    type WakeRow = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; cost_usd: number; note: string | null; kind?: string; title?: string | null }
+    type WakeRow = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; cost_usd: number; week_delta: number | null; paid: Pays; note: string | null; kind?: string; title?: string | null }
     const rows = brain((db) => {
-      const wakes = db.prepare('SELECT * FROM wakes WHERE id < ? ORDER BY id DESC LIMIT ?').all(before, PAGE_SIZE) as WakeRow[]
+      const wakes = db.prepare(`SELECT *, ${paysOf(db)} AS paid FROM wakes WHERE id < ? ORDER BY id DESC LIMIT ?`).all(before, PAGE_SIZE) as WakeRow[]
       const sleeps = new Map<number, unknown>()
       try { // a v2 brain has no sleeps table
         const q = db.prepare(`SELECT wake_id, status, error, applied FROM sleeps WHERE wake_id IN (${wakes.map(() => '?').join(',')})`)
@@ -1536,7 +1545,7 @@ function makeSite(o: SiteOptions) {
         }
       } catch { /* no sleeps: every wake gets null */ }
       return wakes.map((r) => ({
-        id: r.id, reason: r.reason, startedAt: r.started_at, endedAt: r.ended_at, status: r.status, costUsd: r.cost_usd, note: r.note,
+        id: r.id, reason: r.reason, startedAt: r.started_at, endedAt: r.ended_at, status: r.status, costUsd: r.cost_usd, week: r.week_delta, pays: r.paid, note: r.note,
         title: titleOf(r.title, r.note), kind: r.kind ?? 'wake', sleep: sleeps.get(r.id) ?? null,
       }))
     })
@@ -1554,7 +1563,7 @@ function makeSite(o: SiteOptions) {
   function wakeView(id: number) {
     const wake = brain((db) => {
       const r = db.prepare(
-        `SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id = ?`,
+        `SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, week_delta AS week, ${paysOf(db)} AS pays, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id = ?`,
       ).get(id) as Row | undefined
       return r ? { ...withCost([r])[0]!, title: titleOf(r.title, r.note) } : null
     })
@@ -1568,7 +1577,7 @@ function makeSite(o: SiteOptions) {
   /** Every step of a wake, for the page or whole as a file. */
   function wakeSteps(res: ServerResponse, id: number, file: boolean) {
     const r = brain((db) => {
-      const w = db.prepare(`SELECT id, started_at AS startedAt, ended_at AS endedAt, status, ${hasKind(db) ? "COALESCE(kind, 'wake')" : "'wake'"} AS kind, cost_usd AS costUsd, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id = ?`).get(id) as { id: number; startedAt: number; endedAt: number | null; status: string; kind: string; costUsd: number | null; note: string | null; title: string | null } | undefined
+      const w = db.prepare(`SELECT id, started_at AS startedAt, ended_at AS endedAt, status, ${hasKind(db) ? "COALESCE(kind, 'wake')" : "'wake'"} AS kind, cost_usd AS costUsd, week_delta AS week, ${paysOf(db)} AS pays, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id = ?`).get(id) as { id: number; startedAt: number; endedAt: number | null; status: string; kind: string; costUsd: number | null; week: number | null; pays: Pays; note: string | null; title: string | null } | undefined
       const since = (at: number) => (db.prepare('SELECT count(*) AS n FROM wakes WHERE started_at > ?').get(at) as { n: number }).n
       let before: { version: string; at: number } | null = null
       if (w && o.backupDir && !file) try { before = versionBefore(o.backupDir, w.startedAt) } catch { /* the list of its versions cannot be read */ }
@@ -1576,16 +1585,16 @@ function makeSite(o: SiteOptions) {
     })
     if (!r) return json(res, 200, { brain: 'unavailable' })
     if (!r.w) return json(res, 404, { error: 'no such wake' })
-    const { note: said, costUsd: _, title: given, ...wake } = r.w
+    const { note: said, costUsd: _, week: _w, pays, title: given, ...wake } = r.w
     const title = titleOf(given, said), t = now()
-    const cost = withCost([r.w])[0]!.costUsd
+    const { costUsd: cost, week = null } = withCost([r.w])[0]!
     const all = stepsOf(o.log.db, wake, o.creatureUid ?? -1, t)
     if (file) {
-      const data = Buffer.from(stepsText({ ...all, name: creatureNow()?.name ?? null, title, wake, cost, now: t, timeZone }))
+      const data = Buffer.from(stepsText({ ...all, name: creatureNow()?.name ?? null, title, wake, cost, pays, week, now: t, timeZone }))
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': String(data.length), 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': `attachment; filename="wake-${id}-steps.txt"` })
       return res.end(data)
     }
-    return json(res, 200, { brain: 'ok', wake: { ...wake, title }, cost, awakeMs: (wake.endedAt ?? t) - wake.startedAt, open: all.open, changed: all.changed,
+    return json(res, 200, { brain: 'ok', wake: { ...wake, title }, cost, pays, ...(pays === 'plan' ? { week } : {}), awakeMs: (wake.endedAt ?? t) - wake.startedAt, open: all.open, changed: all.changed,
       steps: cutSteps(all.steps.slice(0, MAX_STEPS)), ...(all.steps.length > MAX_STEPS ? { truncated: true } : {}), before: r.before, timeZone })
   }
 
@@ -2422,6 +2431,7 @@ function makeSite(o: SiteOptions) {
       night: db.prepare("SELECT value FROM state WHERE key = 'answersAlways'").get()?.value === '1',
       holds: String(db.prepare("SELECT value FROM state WHERE key = 'holds'").get()?.value ?? ''),
       manages: db.prepare("SELECT value FROM state WHERE key = 'manages'").get()?.value,
+      pays: paysNow(db),
     }))
     const last = b?.last, task = o.keeperData ? readOnTask(o.keeperData, c?.state && c.state !== 'dead' ? c.lifeId : (obj(readJson(join(o.keeperData, 'birth.json'))).lifeId as number | undefined)) : null, awake = last !== undefined && last.endedAt === null && c?.state !== 'dead' && !task?.gone
     return {
@@ -2435,6 +2445,7 @@ function makeSite(o: SiteOptions) {
       paused: c !== null && c.state !== 'dead' && (task ? task.held === true : pausedNow()), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
       /** when a word from its person reaches it */ reach: c === null || c.state === 'dead' ? null : task?.ready ? { now: !task.gone, why: task.gone ? 'task' : null, until: null, times: [], onCall: true } : reachOf({ day: day(), onCall: onCallNow(), night: b?.night ?? false, alone: c.mode === 'alone', aliveAt: b?.aliveAt ?? null }, now()),
       /** why its person's words don't wake it now although they reach it, and until when */ holds: awake ? null : holdsOf(b?.holds ?? ''),
+      /** what its thinking is paid with: a plan, money for each use, or neither (time); null: not known */ pays: b?.pays ?? null,
       /** whether it may manage the computer it lives on, as its engine found out; null: from before it could say */ manages: b?.manages === '1' ? true : b?.manages === '0' ? false : null,
     }
   }

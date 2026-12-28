@@ -1,7 +1,7 @@
 // One job: what was asked, how it stands, what came of it, and all you can do with it. All of them are on the page Work.
 import { get, patch, post } from '../lib/api.js'
 import { byId, nameOf, refresh } from '../lib/house.js'
-import { usd } from '../lib/jar.js'
+import { took } from '../lib/jar.js'
 import { when } from '../lib/time.js'
 import { icon, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -60,7 +60,7 @@ ${['given', 'working', 'asks', 'cannot', 'gone', 'later'].includes(st) && !(j.re
 /** What it cost, as far as there is a price. Null: not known yet, so nothing is said. */
 function cost(j, r) {
   const one = r?.cost, all = j.repeat && j.runs > 1 ? j.cost : null, part = 'on a plan or a free model, which has no price here'
-  const say = (c) => (c.counted ? (c.usd ? usd(c.usd) : 'nothing yet') : c.usd ? `${usd(c.usd)}, and a part ran ${part}` : null)
+  const say = (c) => (took(c) ? `${took(c)}${c.counted || c.week ? '' : `, and a part ran ${part}`}` : c.counted ? 'nothing yet' : null)
   if (!one && !all) return ''
   const now = one && (say(one) ? `Used ${say(one)}.` : `It ran ${part}.`), sum = all && say(all) && `All times together: ${say(all)}.`
   return html`<p class="sm jco">${[now, sum].filter(Boolean).join(' ')}</p>`

@@ -268,6 +268,29 @@ test('trying again, pausing and calling it fine react at once too', async ({ pag
   expect(sent).toEqual([{ creature: 2, do: 'wake-now' }, { creature: 3, do: 'pause' }, { kind: 'port', subject: 'tcp 0.0.0.0:8099' }])
 })
 
+test('one on a plan that uses a lot of it: no dollars, and what can be done is a part of the plan', async ({ page }) => {
+  const plan = { today: 0.12, usual: 0.03, five: 0.6, fiveOf: 1, week: 0.2, weekOf: 0.5 }, sent: unknown[] = []
+  let now = plan
+  await change(page, '/needs', () => {
+    const n: any = NEEDS()
+    n.creatures[2].reasons[0] = { kind: 'spends', what: 'plan-day', level: 'warn', at: null, text: '12% of your plan’s week since midnight. On other days 3%.' }
+    n.creatures[2].spent = { today: 0, usual: null, of: null, plan: now }
+    return n
+  })
+  await page.route('**/api/many', async (r) => { sent.push(...r.request().postDataJSON().steps); await r.fulfill({ json: { ok: true, results: [{ creature: 3, ok: true }], undo: [] } }) })
+  await enter(page, house.base, '#/needs', { size: 'lab' })
+  const one = card(page, 'of your plan’s week since midnight')
+  await expect(one.getByRole('button', { name: 'Pause it' })).toBeVisible()
+  await expect(one.getByRole('link', { name: 'See what it may use' })).toBeVisible()
+  await expect(one).not.toContainText('$')
+  await one.getByRole('button', { name: 'At most 25% of 5 hours' }).click()
+  await expect.poll(() => sent).toEqual([{ creature: 3, do: 'part', five: 0.25 }])
+  now = { ...plan, fiveOf: 0.25 }
+  await page.reload()
+  await expect(one.getByRole('button', { name: 'Pause it' })).toBeVisible()
+  await expect(one.getByRole('button', { name: /At most/ })).toHaveCount(0)
+})
+
 test('a yes that acts in the world stays until it is done, and says so', async ({ page }) => {
   let go = () => {}, needs: any = NEEDS()
   await change(page, '/needs', () => needs)

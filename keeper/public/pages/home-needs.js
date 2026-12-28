@@ -27,7 +27,7 @@ export const waitItem = (w, who) => item('asks', who.id == null && (w.project ||
 /** A row of `creatures` has reasons; one of `others` is itself something that waits, of somebody who has no row. */
 export function itemsOf(row) {
   if (!row.reasons) return [waitItem(row, row.creature ?? {})]
-  return row.reasons.flatMap((r) => (r.kind === 'asks' ? (r.waits ?? []).map((w) => waitItem(w, row)) : [item(r.kind, row, { key: keyOfReason(r, row.id), reason: r, text: r.kind === 'wrote' ? `“${r.text}”` : r.text, at: r.at })]))
+  return row.reasons.flatMap((r) => (r.kind === 'asks' ? (r.waits ?? []).map((w) => waitItem(w, row)) : [item(r.kind, row, { key: keyOfReason(r, row.id), reason: r, spent: row.spent, text: r.kind === 'wrote' ? `“${r.text}”` : r.text, at: r.at })]))
 }
 /** Each creature, or what waits without one, as {key, id, name, spent, items, seenAt}. */
 export const rowsOf = (needs) => [...(needs?.creatures ?? []).map((r) => ({ key: `c${r.id}`, id: r.id, name: r.name ?? nameOf(byId(r.id) ?? { id: r.id }), spent: r.spent, items: itemsOf(r), seenAt: r.seenAt ?? null })), ...(needs?.others ?? []).map((w) => { const [i] = itemsOf(w); return { key: `o${w.id}`, id: i.id, name: i.name, spent: null, items: [i], seenAt: null } })]

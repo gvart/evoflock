@@ -6,10 +6,10 @@ import { creature } from '../lib/creature.js'
 import { byId, nameOf, stateOf } from '../lib/house.js'
 import { ask, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { able, and, carry, change, chips, clip, dayOptions, daysSay, EACH, mostOptions, nameIn, timeField, zoneHere } from './jobs-parts.js'
+import { able, and, carry, change, chips, clip, dayOptions, daysSay, EACH, KINDS_OF, limitPicks, nameIn, paidBy, timeField, zoneHere } from './jobs-parts.js'
 
 // ---- the new job: kept while the app is open, so that a look at another page loses nothing
-const D = { q: '', who: null, each: [], cannot: [], when: 'now', days: EACH, time: '07:30', files: [], fit: null, team: null, teamOwn: null, lead: null, most: '4', show: 'each' }
+const D = { q: '', who: null, each: [], cannot: [], when: 'now', days: EACH, time: '07:30', files: [], fit: null, team: null, teamOwn: null, lead: null, most: 4, mostWeek: 0.1, mostHours: 10, show: 'each' }
 const TEAM = 'team', FIT = 'fit', SEVERAL = 'several'
 /** Whom it goes to: what was chosen, or the only one there is, or whoever fits best. */
 function who() {
@@ -88,7 +88,7 @@ const leadId = () => { const t = teamIds(); return D.lead === 'you' ? 'you' : t.
 async function plan(cx) {
   const team = teamIds(), lead = leadId()
   if (!team.length) return
-  const r = await change(cx, (b) => post('/team-projects', b), { body: { about: D.q.trim(), ...(D.files.length ? { files: D.files.map((f) => f.id) } : {}), team, lead: lead === 'you' ? null : lead, most: D.most ? Number(D.most) : null, show: D.show } })
+  const r = await change(cx, (b) => post('/team-projects', b), { body: { about: D.q.trim(), ...(D.files.length ? { files: D.files.map((f) => f.id) } : {}), team, lead: lead === 'you' ? null : lead, most: D.most, mostWeek: D.mostWeek, mostHours: D.mostHours, show: D.show } })
   if (!r) return
   Object.assign(D, { q: '', files: [], team: null, teamOwn: null, lead: null })
   cx.go('projects', { sub: r.project.id })
@@ -99,7 +99,7 @@ function teamBox(cx) {
   const boss = lead === 'you' ? null : byId(lead)
   return html`<section class="jtb"><h2>Who works on it</h2><p class="sm">These fit best. Press one to take it in or leave it out.</p>
 ${crew('The team', ids, (id) => { D.teamOwn = flipped(ids, id); cx.draw() }, inTeam())}
-<div class="tg jst"><label>In charge ${pick({ value: lead, label: 'In charge', options: [...ids.map((id) => ({ value: id, label: nameOf(byId(id)) })), { value: 'you', label: 'You' }], onchange: (v) => { D.lead = v === 'you' ? v : Number(v); cx.draw() } })}</label><label>May use ${pick({ value: D.most, label: 'May use', options: mostOptions(), onchange: (v) => { D.most = v; cx.draw() } })}</label><label>Shows you ${pick({ value: D.show, label: 'Shows you', options: [{ value: 'each', label: 'every finished step' }, { value: 'end', label: 'only the end' }], onchange: (v) => { D.show = v; cx.draw() } })}</label></div>
+<div class="tg jst"><label>In charge ${pick({ value: lead, label: 'In charge', options: [...ids.map((id) => ({ value: id, label: nameOf(byId(id)) })), { value: 'you', label: 'You' }], onchange: (v) => { D.lead = v === 'you' ? v : Number(v); cx.draw() } })}</label><label>May use ${limitPicks(paidBy(ids), (k) => D[KINDS_OF[k]], () => 0, (k, v) => { D[KINDS_OF[k]] = v; cx.draw() })}</label><label>Shows you ${pick({ value: D.show, label: 'Shows you', options: [{ value: 'each', label: 'every finished step' }, { value: 'end', label: 'only the end' }], onchange: (v) => { D.show = v; cx.draw() } })}</label></div>
 <div class="tg jgo"><p>${!ids.length ? 'Take in at least one.' : boss ? `${nameOf(boss)} wakes up and makes the plan: who does what, and in which order. Nothing else starts before you have seen it.` : 'You write the steps yourself, and start it when you are ready.'}</p><button type="button" class="btn pri big" ?disabled=${!ids.length} onclick=${() => plan(cx)}>${boss ? 'Make the plan' : 'Write the plan'}</button></div></section>`
 }
 const EXAMPLES = { one: ['Find a train to Hamburg on Friday', 'Shorten this text to one page', 'Every morning: what is new about my subject?'], team: ['A small book about the birds on my balcony', 'A website for my café', 'A party for 20 people'] }

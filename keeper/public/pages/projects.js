@@ -3,11 +3,11 @@
 import { del, get, patch, post } from '../lib/api.js'
 import { byId, nameOf, stateOf } from '../lib/house.js'
 import { creature } from '../lib/creature.js'
-import { spend, usd } from '../lib/jar.js'
+import { pc, spend, took } from '../lib/jar.js'
 import { date, long, when } from '../lib/time.js'
 import { ask, dialog, icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { able, and, change, copy, face, files, filesOf, mostOptions, nameIn, short, soon } from './jobs-parts.js'
+import { able, and, change, copy, face, files, filesOf, KINDS_OF, limitPicks, nameIn, paidBy, short, soon } from './jobs-parts.js'
 
 const YOU = 'you', OVER = ['done', 'ended'], BEFORE = ['planning', 'planned']
 const BOOK = 'M4 4h5a3 3 0 0 1 3 3v9a2 2 0 0 0-2-2H4zM16 4h-1a3 3 0 0 0-3 3v9a2 2 0 0 1 2-2h2z'
@@ -90,11 +90,13 @@ function sentence(p, s) {
   if (s.state === 'ready') return s.who ? `${n} takes it up when it is awake and free.` : 'It is your turn.'
   return s.state === 'stuck' ? s.said ?? '' : s.state === 'shown' ? 'It waits for your yes.' : s.question?.text ?? ''
 }
+// an agent that comes only for this step: whoever does the step checks what it made
+const comesFor = (s) => (s.calls ? html`<p class="hlp cmf"><span>${icon('people', 16)}${s.calls.name ?? 'An agent'} comes for this step</span>${s.who ? `${nameIn(s.who)} checks` : 'You check'} what it makes${s.tries > 1 ? `, and sent it back ${s.tries === 2 ? 'once' : `${s.tries - 1} times`}` : ''}.</p>` : '')
 function stepBox(cx, p, s, inside = false) {
   if (!s) return ''
   if (cx.state.form?.id === s.id) return stepForm(cx, p, s)
   const open = !OVER.includes(p.state) && s.state !== 'done', plan = BEFORE.includes(p.state), said = sentence(p, s), part = s.progress?.files?.length || s.files.length || s.result
-  return html`<section class=${`jsp${inside ? ' in' : ''}`} aria-live="polite" aria-label="The step you chose">${inside ? '' : who(s.who, 46)}<div class="jsx">${inside ? '' : html`<b>${s.title}</b>`}${said ? html`<p>${said}</p>` : ''}${!plan && s.about ? html`<p class="sm">${s.about}</p>` : ''}${helpersOf(s)}${s.said && s.state !== 'stuck' && open && !plan ? html`<p>You wanted: “${s.said}”</p>` : ''}</div>
+  return html`<section class=${`jsp${inside ? ' in' : ''}`} aria-live="polite" aria-label="The step you chose">${inside ? '' : who(s.who, 46)}<div class="jsx">${inside ? '' : html`<b>${s.title}</b>`}${said ? html`<p>${said}</p>` : ''}${!plan && s.about ? html`<p class="sm">${s.about}</p>` : ''}${comesFor(s)}${helpersOf(s)}${s.said && s.state !== 'stuck' && open && !plan ? html`<p>You wanted: “${s.said}”</p>` : ''}</div>
 ${part ? html`<button type="button" class="tx" onclick=${() => look(cx, p, s)}>${s.state === 'done' ? 'See it' : 'See it so far'}</button>` : ''}
 ${open && s.state !== 'shown' ? pick({ value: s.who?.id ?? YOU, label: 'Who does it', options: people(p), onchange: (v) => stepPut(cx, p, s, { who: idOr(v) }) }) : ''}
 ${open && ['waits', 'ready', 'working'].includes(s.state) ? html`<button type="button" class="tx" onclick=${() => openForm(cx, { id: s.id, title: s.title, about: s.about, after: s.after })}>Change it</button>` : ''}
@@ -121,12 +123,16 @@ const ready = (p) => {
   return t?.away?.length ? `${and(t.away.map((id) => nameOf(byId(id))))} can’t work now, so nobody knows when` : ''
 }
 const waits = (p) => (p.time?.waits ? `It needs you ${p.time.waits === 1 ? 'once' : `${p.time.waits} times`} on the way.` : '')
-const purse = (cx, p, id) => pick({ id, value: p.most ?? '', label: 'May use', options: mostOptions(p.most, BEFORE.includes(p.state) ? 0 : p.spent), onchange: (v) => change(cx, (b) => patch(at(p), b), { body: { most: v === '' ? null : Number(v) } }) })
+const USED = { money: 'spent', plan: 'week', time: 'hours' }
+/** In what it is counted: by who is in it now, and by what was used so far. */
+const kindsOf = (p) => { const l = paidBy(p.team.map((x) => x.id)), was = Object.keys(USED).filter((k) => p[USED[k]] > 0); return new Set(p.team.some((x) => byId(x.id)?.pays) ? [...l, ...was] : was.length ? was : l) }
+const usedUp = (p) => Object.keys(USED).some((k) => p[KINDS_OF[k]] !== null && p[KINDS_OF[k]] <= p[USED[k]])
+const purse = (cx, p, id) => limitPicks(kindsOf(p), (k) => p[KINDS_OF[k]], (k) => (BEFORE.includes(p.state) ? 0 : p[USED[k]]), (k, v) => change(cx, (b) => patch(at(p), b), { body: { most: p.most, mostWeek: p.mostWeek, mostHours: p.mostHours, [KINDS_OF[k]]: v } }), id)
 function gets(cx, p) {
   const l = here(p), any = l.some(something), open = !OVER.includes(p.state)
   return html`<aside class="jgt"><h2 class="lab">${open ? 'What you get' : 'What you got'}</h2>${any ? html`<button type="button" class="bok" onclick=${() => look(cx, p)} aria-label="Look inside"><b>${short(p.name, 60)}</b><span>${p.done} of ${p.of} steps</span></button>` : html`<div class="nob" aria-hidden="true">${icon(BOOK, 54, 1.2)}</div>`}
 <p class="jgw">${p.gives ?? short(p.name, 60)}</p><p class="sm">${ready(p)}</p><div class="tds" role="img" aria-label=${`${p.done} of ${p.of} steps done`}>${l.map((s) => html`<i class=${s.state === 'done' ? 'y' : ''}></i>`)}</div>${any ? html`<button type="button" class="tx" onclick=${() => look(cx, p)}>Look inside${p.fresh ? `, ${p.fresh} new` : ''}</button>` : ''}
-<p class="sm jmy">${p.spent ? `Used ${usd(p.spent)}` : 'Nothing used yet'}${open ? '' : '.'}</p>${open ? html`<div class="jmp"><span class="sm">May use</span>${purse(cx, p)}</div>` : ''}${p.uncounted.length ? html`<p class="sm">What ${and(p.uncounted.map(nameIn))} ${p.uncounted.length > 1 ? 'use' : 'uses'} has no price, so it is not counted.</p>` : ''}${open && p.alone ? html`<p class="sm jon">${nameIn(p.lead)} goes on until this is done, with short rests. It stops in its hours for sleep, and when its energy or its money is used up.</p>` : ''}</aside>`
+<p class="sm jmy">${took({ usd: p.spent, week: p.week, hours: p.hours }) ? `Used ${took({ usd: p.spent, week: p.week, hours: p.hours })}` : 'Nothing used yet'}${open ? '' : '.'}</p>${open ? html`<div class="jmp"><span class="sm">May use</span>${purse(cx, p)}</div>` : ''}${p.hours > 0 ? html`<p class="sm">Where a model has no price, the time awake is counted.</p>` : ''}${open && p.alone ? html`<p class="sm jon">${nameIn(p.lead)} goes on until this is done, with short rests. It stops in its hours for sleep, and when its energy or its money is used up.</p>` : ''}</aside>`
 }
 
 // ---- what waits for the person
@@ -143,7 +149,7 @@ function wants(cx, p, w) {
   if (w.kind === 'result') return box(`${n} shows you “${s.title}”`, cx.state.no === w.id ? field(cx, w, { label: 'What should be different?', go: 'Send it back', send: (why) => yes({ yes: false, why }, `${n} does it again.`), more: html`<button type="button" class="btn" onclick=${() => cx.set({ no: null })}>Never mind</button>` }) : html`<div class="tg"><button type="button" class="btn pri" onclick=${() => yes({ yes: true }, 'Good. It goes on.')}>Good</button><button type="button" class="btn" onclick=${() => { cx.set({ no: w.id }); cx.el.querySelector('.jwf input')?.focus() }}>Change something</button></div>`, html`${s.result ? html`<p class="jres">${s.result}</p>` : ''}${files(s.files)}`)
   if (w.kind === 'stuck') return box(`${n} is stuck with “${s.title}”${s.said ? `: ${s.said}` : ''}`, field(cx, w, { label: 'What should it do?', go: 'Tell it', send: (text) => stepPut(cx, p, s, { words: text }, 'It tries again.') }), html`<p class="sm">Or give the step to somebody else, below.</p>`)
   if (w.kind === 'yours') return box(`Your turn: ${s.title}`, field(cx, w, { label: 'What came of it, if they need to know', go: 'It is done', must: false, send: (text) => change(cx, (b) => post(at(p, `/steps/${s.id}/done`), b), { body: { text }, words: 'Thank you. It goes on.' }) }), s.about ? html`<p class="sm">${s.about}</p>` : '')
-  if (w.kind === 'money') return box('What it may use is used up. Everybody waits.', html`<div class="tg">${purse(cx, p)}<button type="button" class="btn pri" ?disabled=${p.most !== null && p.most <= p.spent} onclick=${() => change(cx, (b) => post(at(p, '/go'), b), { words: 'It goes on.' })}>Go on</button></div>`)
+  if (w.kind === 'money') return box('What it may use is used up. Everybody waits.', html`<div class="tg">${purse(cx, p)}<button type="button" class="btn pri" ?disabled=${usedUp(p)} onclick=${() => change(cx, (b) => post(at(p, '/go'), b), { words: 'It goes on.' })}>Go on</button></div>`)
   if (w.kind === 'still') return box(s ? `Nothing came of “${s.title}” for a day` : `${n} has not made a plan for a day`, html`<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: w.creature, about: s?.title ?? p.name })}>Write to ${n}</button>`, html`<p class="sm">${s ? 'You can also give the step to somebody else, below.' : 'Put somebody else in charge, or write the steps yourself.'}</p>`)
   return ''
 }
@@ -158,7 +164,10 @@ function planning(cx, p) {
 }
 async function start(cx, p, b) {
   // a project is not held to what the lab may use in a day: its own limit is what counts
-  const go = await spend(b, { about: p.time?.cost ?? p.most, upTo: p.time?.cost == null, go: 'Start the team', jar: { limit: null, left: null } })
+  // a plan has no price, so there is no jar to take it from
+  const kinds = kindsOf(p), priced = kinds.has('money')
+  const go = !priced ? !kinds.has('plan') || await ask({ title: 'Start the team?', text: `It costs nothing more than your plan. ${p.mostWeek === null ? 'It uses as much of the plan as it takes.' : `When it has used ${pc(p.mostWeek)} of the plan’s week, everybody waits for you.`}`, yes: 'Start the team', no: 'Not yet' })
+    : await spend(b, { about: p.time?.cost ?? p.most, upTo: p.time?.cost == null, go: 'Start the team', jar: { limit: null, left: null } })
   if (go) await change(cx, (v) => post(at(p, '/start'), v), { body: { plan: p.plan }, words: 'The team begins.' })
 }
 function planned(cx, p, w) {

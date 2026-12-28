@@ -443,7 +443,7 @@ test('it proposes a project: a yes starts it with the agent in charge, and the p
   assert.match((await use('propose_project', { name: 'Voices', team: [other.id], why: 'So that they do the work.' })).text, /only has to press/)
   const needs = await w.call('GET', '/needs'), card = needs.creatures.flatMap((c: any) => c.reasons.flatMap((x: any) => x.waits ?? [])).find((x: any) => x.permit)
   assert.equal(card.permit.title, 'start the team project “Voices”')
-  assert.match(card.permit.can.join(' '), /At most \$5\./)
+  assert.match(card.permit.can.join(' '), /At most \$5 or 10% of your plan’s week\./)
   assert.equal((await w.call('POST', `/needs/${card.id}`, { yes: true })).status, 200)
   const p = (await w.call('GET', '/team-projects')).projects.find((x: any) => x.name === 'Voices')
   assert.deepEqual([p.state, p.lead.id ?? p.lead, p.most], ['planning', 1, 5])

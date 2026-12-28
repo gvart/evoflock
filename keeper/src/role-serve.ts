@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { openBrain } from './brain-read.ts'
+import { paysOf } from './plan-use.ts'
 import { No, type Chat, type People } from './chat.ts'
 import type { Result } from './helper.ts'
 import type { AnyCommand } from './helper-client.ts'
@@ -20,7 +21,7 @@ export type RoleServe = {
   how(id: number): How
 }
 /** How somebody is, in what can be seen from outside: no thought, no word and no file of its own is in it. */
-export type How = { state: 'awake' | 'long sleep' | 'asleep' | 'paused' | 'stopped' | 'unknown'; /** in this state since */ since: string | null; wakesAt: string | null; lastWakeEnded: string | null; wakesToday: number; costTodayUsd: number; /** what keeps it from thinking now, in words */ cantThink?: string }
+export type How = { state: 'awake' | 'long sleep' | 'asleep' | 'paused' | 'stopped' | 'unknown'; /** in this state since */ since: string | null; wakesAt: string | null; lastWakeEnded: string | null; wakesToday: number; costTodayUsd: number; /** the part of its plan's week it used today, where it thinks with one */ planWeekToday?: number; /** what keeps it from thinking now, in words */ cantThink?: string }
 
 /** A person can give so much more room for files, in percent of what everyone has. */
 const MOST_ROOM = 1000
@@ -46,11 +47,11 @@ export function howIs(brain: string, paused: boolean, now: number, comes = false
     const holds = holdsOf(String(db.prepare("SELECT value FROM state WHERE key = 'holds'").get()?.value ?? ''))
     const alive = Number(db.prepare("SELECT value FROM state WHERE key = 'aliveAt'").get()?.value) || null
     const midnight = new Date(now).setHours(0, 0, 0, 0)
-    const today = db.prepare("SELECT count(*) AS n, coalesce(sum(cost_usd), 0) AS cost FROM wakes WHERE started_at >= ?").get(midnight)
+    const today = db.prepare(`SELECT count(*) AS n, coalesce(sum(CASE WHEN paid = 'money' THEN cost_usd END), 0) AS cost, sum(CASE WHEN paid = 'plan' THEN coalesce(week_delta, 0) END) AS week FROM (SELECT *, ${paysOf(db)} AS paid FROM wakes WHERE started_at >= ?)`).get(midnight)
     const runs = last !== undefined && last.ended_at === null
     const state = !comes && alive !== null && now - alive > STOPPED_AFTER ? 'stopped' : paused ? 'paused' : runs ? (last.kind === 'sleep' ? 'long sleep' : 'awake') : 'asleep'
     return { state, since: iso(state === 'stopped' ? alive : runs ? last.started_at : last?.ended_at), wakesAt: state === 'asleep' && !comes ? iso(num(next)) : null, lastWakeEnded: typeof last?.status === 'string' && ENDS.has(last.status) ? last.status : null,
-      wakesToday: num(today?.n) ?? 0, costTodayUsd: Math.round((num(today?.cost) ?? 0) * 100) / 100, ...(holds && !runs ? { cantThink: HOLDS[holds.why] } : {}) }
+      wakesToday: num(today?.n) ?? 0, costTodayUsd: Math.round((num(today?.cost) ?? 0) * 100) / 100, ...(num(today?.week) === null ? {} : { planWeekToday: Math.round(num(today!.week)! * 1000) / 1000 }), ...(holds && !runs ? { cantThink: HOLDS[holds.why] } : {}) }
   } catch { return nothing } finally { db?.close() }
 }
 

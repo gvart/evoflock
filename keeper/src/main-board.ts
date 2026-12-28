@@ -19,7 +19,7 @@ import { pathsOf } from './creatures.ts'
 import { Projects } from './projects.ts'
 import { rightsForCreature } from './rights-serve.ts'
 import { finishHandOvers } from './hand-over.ts'
-import { costsFrom, lookAfter, projectForCreature } from './project-serve.ts'
+import { costsFrom, lookAfter, projectForCreature, useFrom } from './project-serve.ts'
 import { whiteboardForCreature } from './whiteboard-serve.ts'
 import { Whiteboards } from './whiteboards.ts'
 import { Jobs } from './jobs.ts'
@@ -71,7 +71,7 @@ const whiteboard = whiteboardForCreature({ whiteboards, chat, access: (id) => ac
 } })
 // and the jobs it does alone; what is due begins here
 const jobs = new Jobs(join(keeperData, 'board', 'jobs.db'), systemNow, people, () => chat)
-const job = jobForCreature({ jobs, chat, how, can: (id) => {
+const job = jobForCreature({ jobs, chat, how, called: (by, who, n) => projects.calledAgain(by, who, n), can: (id) => {
   let db
   try { db = openBrain(join(pathsOf(roots, id).data, 'brain.db')); return db.prepare("SELECT text FROM nodes WHERE kind = 'skill' AND archived = 0 ORDER BY strength DESC, id LIMIT 3").all().map((r) => String(r.text).slice(0, 200)) } catch { return [] } finally { db?.close() }
 } })
@@ -90,6 +90,16 @@ setInterval(() => {
   handing = true
   finishHandOvers({ projects, whiteboards, people, ask: helper, now: systemNow, forget: (id) => access.forget(id) }).catch((err) => console.error('handing over:', (err as Error).message)).finally(() => { handing = false })
 }, 5000)
+// a step of a project that somebody who comes for a task is to do: it is called once the step can begin, in the name of whoever checks it
+function callForSteps(): void {
+  for (const c of projects.toCall()) {
+    try { projects.calledFor(c.step, jobs.callFor(c.by, c.who, c.text, c.files)) } catch (err) {
+      // whoever does the step sees to it, and may call it itself
+      projects.calledFor(c.step, 0)
+      console.error(`step ${c.step}: nobody could be called for it:`, (err as Error).message)
+    }
+  }
+}
 // who comes for tasks is called when a job waits for it, and goes when none does (on-task.ts)
 const OVER_MS = 2 * 60_000, hurried = new Set<number>()
 let calling = false, ticks = 0
@@ -113,15 +123,17 @@ async function callForTasks(): Promise<void> {
 setInterval(() => {
   if (calling) return
   calling = true
+  try { callForSteps() } catch (err) { console.error('steps:', (err as Error).message) }
   callForTasks().catch((err) => console.error('tasks:', (err as Error).message)).finally(() => { calling = false })
 }, 3_000)
+const use = useFrom((id) => join(id === 1 ? creatureData : pathsOf(roots, id).data, 'brain.db'), systemNow)
 let looking = false
 setInterval(() => {
   if (looking) return
   looking = true
   Promise.all([
-    lookAfter(projects, helper).catch((err) => console.error('projects:', (err as Error).message)),
-    jobs.count(costsFrom(helper)).catch((err) => console.error('jobs:', (err as Error).message)),
+    lookAfter(projects, helper, use).catch((err) => console.error('projects:', (err as Error).message)),
+    jobs.count(costsFrom(helper, use)).catch((err) => console.error('jobs:', (err as Error).message)),
     jobs.stamp(stampFor).catch((err) => console.error('jobs:', (err as Error).message)),
     projects.stamp(stampFor).catch((err) => console.error('projects:', (err as Error).message)),
   ]).finally(() => { looking = false })
