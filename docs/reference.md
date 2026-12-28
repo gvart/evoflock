@@ -1899,7 +1899,7 @@ the earlier ones behind it: `draft_agent` keeps what it wrote before under the s
 
 ### What an agent is for
 
-Under the name of every agent and every draft stands what it is for, with a sign: one of the categories of evoflock.com, and "Other" when none fits. The agent that writes a draft says it (`category` of `draft_agent`), and a draft keeps it when it is woken. Where nobody said it, it is guessed from the name and the first lines about it, and only when that is clear.
+Under the name of every agent and every draft stands what it is for, with a sign: one of the categories of evoflock.com, and "Other" when none fits. The agent that writes a draft says it (`category` of `draft_agent`), and a draft keeps it when it is woken. Where nobody said it, it is guessed, and only when that is clear: from a name that is a title ("Video creator (music)" makes videos), from what it calls itself ("a maker of techno"), else from the words of its first lines.
 You change it on the draft's page, or in the agent's settings under "What it is for". Your choice counts from then on. It only helps you to tell them apart: the agent itself does not change, and no `.genome` file that is given away says it. The form for publishing begins with it.
 
 `GET /api/creatures` and `GET /api/drafts` say it as `category`: `team`, `office`, `research`, `writing`, `code`, `travel`, `home`, `learning`, `customers`, `video`, `music`, `games` or `other`. `PUT /api/c/<id>/creature/purpose` and `PUT /api/drafts/<id>` with `{"category": …}` change it. It is kept in `purposes.json` in the keeper's data.
