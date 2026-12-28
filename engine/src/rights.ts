@@ -35,7 +35,7 @@ export function rightsFrom(url: string | undefined, token: string | undefined): 
 
 const WAITS = "Your person was asked and only has to press a button. You are told what they say, also while you work, and you need not tell them where to press or ask again. Go on with something else until then, or rest: a yes wakes you.";
 
-export function rightsTools(server: McpServer, rights: RightsClient): void {
+export function rightsTools(server: McpServer, rights: RightsClient, send: (files: string[]) => Promise<string[]> = async () => { throw new Error("files cannot be sent from here"); }): void {
   const reg = (name: string, description: string, shape: z.ZodRawShape, fn: (a: any) => Promise<string>) =>
     server.registerTool(name, { description, inputSchema: shape }, async (a: any): Promise<CallToolResult> => {
       try {
@@ -66,16 +66,20 @@ export function rightsTools(server: McpServer, rights: RightsClient): void {
       why: z.string().min(1).max(500).describe("why, in a sentence or two; your person reads it on the card"),
     },
     async (a) => `${WAITS.replace("a yes wakes you", "a yes begins it")} They were asked whether you may ${String((await rights.test(a)).what)}.`);
-  reg("propose_project", "Propose a project that you lead and do together with others. Your person sees it on a card and presses yes or no. After a yes you make the plan with project_plan, and they look at that before anyone begins.",
+  reg("propose_project", "Propose a project that is done together with others. Your person sees it on a card and presses yes or no. After a yes whoever leads it makes the plan with project_plan, and they look at that before anyone begins. You lead it yourself, or name in lead somebody of the team who is better at leading: then you have gathered what is needed, and they plan and look after the work. Give in files everything your person gave you for it, their example to follow above all: the whole team can open them, and whoever is called for a step gets them.",
     {
       name: z.string().min(1).max(120),
       about: z.string().max(2000).optional().describe("what should come of it"),
       team: z.array(z.union([z.string(), z.number().int()])).max(20).describe("names or numbers of those who work on it with you; you are in it anyway"),
       most: z.number().positive().max(1000).optional().describe("the most it may cost in dollars; 5 when you do not say"),
+      lead: z.union([z.string(), z.number().int()]).optional().describe("who leads it and makes the plan, if not you: a name or number from the team"),
+      files: z.array(z.string()).max(20).optional().describe("paths in your home of what belongs to it: the brief, recordings, the example to follow. Bring a file that came with a message to your home first, with get_file"),
       why: z.string().min(1).max(500).describe("why, in a sentence or two; your person reads it on the card"),
     },
     async (a) => {
-      const r = await rights.project(a);
-      return r.state === "started" ? `Your person lets you start projects: this is project ${String(r.project)}. Make its plan now with project_plan.` : WAITS;
+      const { files, ...rest } = a as { files?: string[] } & Record<string, unknown>;
+      const r = await rights.project({ ...rest, ...(files?.length ? { files: await send(files) } : {}) });
+      const other = a.lead !== undefined && r.led === false;
+      return r.state === "started" ? `Your person lets you start projects: this is project ${String(r.project)}. ${other ? "Whoever leads it is told, and makes its plan." : "Make its plan now with project_plan."}` : WAITS;
     });
 }

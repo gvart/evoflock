@@ -100,14 +100,18 @@ export function rightsForCreature(o: RightsServe) {
         send(res, 200, asked(await access({ do: 'access-right-ask', creature: id, act: 'lab:take', on: ['lab:own'], named, why: b.why, lab: { ...take, most: mostOf(e), cost: costOf(e, l.model.name) } })))
       } else if (what === 'POST /rights/project') {
         const b = await readSmall(req, 16 * 1024)
-        const team = (Array.isArray(b.team) ? b.team : []).map((w) => whom(known, w)), most = b.most === undefined ? MOST : b.most
+        const lead = b.lead === undefined || b.lead === null ? id : whom(known, b.lead), most = b.most === undefined ? MOST : b.most
+        // whoever proposes it stays in it, also when somebody else leads
+        const team = [...new Set([...(Array.isArray(b.team) ? b.team : []).map((w) => whom(known, w)), ...(lead === id ? [] : [lead, id])])]
+        // its own files only: what its person gave it, it has brought to its home and sends from there
+        const life = o.people.life(id), files = b.files === undefined || !life ? [] : o.chat.filesBy(b.files, { creature: id, life: life.id }).map((f) => ({ id: f.id, name: f.name }))
         // looked at before anybody is asked: a question whose yes could do nothing helps no one
-        o.projects.mayLead(id, { name: b.name, about: b.about, team, most })
-        const a = await access({ do: 'access-right-ask', creature: id, act: 'work:start', on: ['work:team'], named: '', why: b.why, project: { name: b.name, about: b.about ?? '', team, most } })
+        o.projects.mayLead(lead, { name: b.name, about: b.about, team, most })
+        const a = await access({ do: 'access-right-ask', creature: id, act: 'work:start', on: ['work:team'], named: '', why: b.why, project: { name: b.name, about: b.about ?? '', team, most, ...(lead === id ? {} : { lead }), ...(files.length ? { files } : {}) } })
         if (!a.already) return send(res, 200, asked(a)), true
         await access({ do: 'access-right-use', creature: id, act: 'work:start', thing: 'work:team' })
-        const p = o.projects.create({ name: b.name, about: b.about ?? '', team, lead: id, most, namesOk: true })
-        send(res, 200, { state: 'started', project: p.id })
+        const p = o.projects.create({ name: b.name, about: b.about ?? '', team, lead, most, namesOk: true, ...(files.length ? { files: files.map((f) => f.id) } : {}) })
+        send(res, 200, { state: 'started', project: p.id, led: lead === id })
       } else throw new No('not found', 404)
     } catch (err) {
       if (!(err instanceof No)) console.error('rights:', err)

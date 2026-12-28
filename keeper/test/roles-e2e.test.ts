@@ -452,7 +452,22 @@ test('it proposes a project: a yes starts it with the agent in charge, and the p
   assert.match((await use('propose_project', { name: 'Covers', team: [], why: 'Next.' })).text, /only has to press/)
   const again = (await w.call('GET', '/needs')).creatures.flatMap((c: any) => c.reasons.flatMap((x: any) => x.waits ?? [])).find((x: any) => x.permit)
   assert.equal((await w.call('POST', `/needs/${again.id}`, { yes: true, for: 'always' })).status, 200)
-  assert.match((await use('propose_project', { name: 'Music', team: [], why: 'Next.' })).text, /Your person lets you start projects: this is project \d+/)
+  assert.match((await use('propose_project', { name: 'Music', team: [], why: 'Next.' })).text, /Your person lets you start projects: this is project \d+/)  // somebody else leads it, and what the person gave goes along: only files of its own
+  const mine = w.chat.newFileId(), theirs = w.chat.newFileId()
+  for (const f of [mine, theirs]) writeFileSync(w.chat.fileAt(f), 'x')
+  const me = { creature: 1, life: 1 }, ask = async (body: object) => { const r = await fetch(`${w.url}/rights/project`, { method: 'POST', headers: { authorization: `Bearer ${wren.token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }); return [r.status, await r.json() as any] as const }
+  w.chat.keep(mine, me, 'example.mp4', 1); w.chat.keep(theirs, { creature: other.id, life: 1 }, 'secret.txt', 1)
+  assert.deepEqual((await ask({ name: 'Film', team: [], lead: other.id, files: [theirs], why: 'x' }))[0], 404)
+  const [status, made] = await ask({ name: 'Film', team: [], lead: other.id, files: [mine], why: 'It plans better than I do.' })
+  assert.deepEqual([status, made.state, made.led], [200, 'started', false])
+  const film = (await w.call('GET', `/team-projects/${made.project}`)).project
+  assert.deepEqual([film.state, film.lead.id, film.team.map((t: any) => t.id).sort(), film.files.map((f: any) => f.name)], ['planning', other.id, [1, other.id].sort(), ['example.mp4']])
+  assert.ok(w.chat.file(mine, { creature: other.id, life: 1 }), 'whoever leads it can open it')
+  // the card says who leads and what goes along
+  await w.call('DELETE', `/access/grants/${(await w.call('GET', '/access/grid')).grants.find((g: any) => g.creature === 1 || g.who === 1)?.id ?? (await w.call('GET', '/access/grid')).grants[0].id}`)
+  assert.equal((await ask({ name: 'Film two', team: [], lead: other.id, files: [mine], why: 'Again.' }))[1].state, 'waiting')
+  const last = (await w.call('GET', '/needs')).creatures.flatMap((c: any) => c.reasons.flatMap((x: any) => x.waits ?? [])).find((x: any) => x.permit?.title.includes('Film two'))
+  assert.match(last.permit.can.join(' '), new RegExp(`${other.name} leads and makes the plan\\. It gives the team this file: example\\.mp4\\.`))
 })
 
 test('what is allowed in another way needs no answer any more: the question closes, and whoever asked goes on', async () => {

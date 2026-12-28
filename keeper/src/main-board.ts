@@ -93,6 +93,7 @@ setInterval(() => {
 }, 5000)
 // which kinds of connections each one may use, for what a plan says is missing: asked now and then, null until it is known
 let kinds: Map<number, Set<string>> | null = null
+projects.callsCost = (ids) => jobs.usedBy(ids)
 projects.has = (id) => (kinds ? kinds.get(id) ?? new Set() : null)
 async function lookAtConnections(): Promise<void> {
   if (!people.ids().some((id) => people.wants?.(id))) return

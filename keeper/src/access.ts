@@ -18,7 +18,7 @@ export type AccessAsk = { id: string; creature: number; life: number; act: strin
   /** it asked for a permission itself: a yes makes a grant of it */ right?: Right; /** the rules let it do this already when it asked: it wants to do it more often */ more?: true }
 /** What one asked for with ask_permission or propose_project. */
 export type Right = { /** all the things it is for, as a rule names them */ on: string[]; /** how often; null: as often as others may in a day */ times: number | null; why: string
-  /** the project it wants to start and lead: a yes starts this one */ project?: { name: string; about: string; team: number[]; /** in dollars */ most: number }
+  /** the project it wants to start and lead: a yes starts this one */ project?: { name: string; about: string; team: number[]; /** in dollars */ most: number; /** who leads it, when not whoever asks */ lead?: number; /** what belongs to it: files of whoever asks */ files?: { id: string; name: string }[] }
   /** what it wants to take in the lab: a yes begins this one */ lab?: LabTake
   /** the yes holds until it is taken back */ always?: true }
 /** A test, a benchmark or practice of the lab. `most`: in dollars, null where nothing is paid; `cost`: what the person reads about it. */
@@ -272,7 +272,10 @@ export function makeAccess(file: string, h: AccessHost) {
     const team = p.team, most = p.most
     if (!Array.isArray(team) || team.length > 50 || !team.every((x) => typeof x === 'number' && Number.isInteger(x))) throw new Refused(400, 'say who is in the team')
     if (typeof most !== 'number' || !(most > 0) || most > 1000 || Math.round(most * 100) / 100 !== most) throw new Refused(400, 'most is an amount in dollars, up to 1000')
-    return { on, times: null, why: line(c.why, 'why', 500), project: { name: line(p.name, 'the name of a project', 120), about: line(p.about, 'what it is about', 2000, true), team: [...new Set(team as number[])], most } }
+    const { lead, files } = p
+    if (lead !== undefined && !(typeof lead === 'number' && team.includes(lead))) throw new Refused(400, 'whoever leads it is one of the team')
+    if (files !== undefined && !(Array.isArray(files) && files.length <= 20 && files.every((f) => isObj(f) && typeof f.id === 'string' && /^[\w-]{1,80}$/.test(f.id) && typeof f.name === 'string' && f.name.length <= 300))) throw new Refused(400, 'files is a list of up to 20 files')
+    return { on, times: null, why: line(c.why, 'why', 500), project: { name: line(p.name, 'the name of a project', 120), about: line(p.about, 'what it is about', 2000, true), team: [...new Set(team as number[])], most, ...(lead !== undefined ? { lead } : {}), ...(Array.isArray(files) && files.length ? { files: (files as { id: string; name: string }[]).map((f) => ({ id: f.id, name: f.name })) } : {}) } }
   }
 
   /** Whether it may, with a yes of the person counted in. */

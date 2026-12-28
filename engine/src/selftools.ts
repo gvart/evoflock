@@ -310,7 +310,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
 
   const connections = brain.state(CONNECTIONS_KEY) ? connectionsFrom(config.dataDir) : null;
   if (connections) connectionTools(server, connections, config.homeDir);
-  if (rights) rightsTools(server, rights);
+  if (rights) rightsTools(server, rights, (files) => sendThem(files));
   // its person can allow it something in the middle of a wake, and its tools are only read when one begins: so they are all
   // there from the start, and the host says each time whether it may. Not for a model with little room in its context
   const every = rights !== null && process.env.RIGHTS_ALL === "1";
