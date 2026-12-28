@@ -256,9 +256,21 @@ test('what one asks its person waits as a card with its choices, and the answer 
   assert.deepEqual(it('Shall I go on?').asks, { open: false, chose: null })
   assert.equal(words.find((m: any) => m.text === 'B').answers.text, 'Which sound for the bell?')
   // it wakes and is told what the answer belongs to; what was put aside is no message
-  const told = await pip.minute()
+  const told = await pip.minute({ act: async () => {
+    // several things at once: one card, each with what it would take
+    assert.match((await pip.use('ask_all', { text: 'Before I start', questions: [{ question: 'Whose voice?', file: true, suggestion: 'yours' }, { question: 'How long?' }] })).text, /no choices and no suggestion/)
+    assert.match((await pip.use('ask_all', { text: 'I can start the video when I know three things.', questions: [{ question: 'What is it about?', suggestion: 'Tide clocks', by: 'Quill' }, { question: 'How long?', choices: ['1 minute', '3 minutes'], suggestion: '3 minutes' }, { question: 'What goes in?', choices: ['Music', 'Subtitles'], many: true }, { question: 'Your voice', file: true }] })).text, /^asked; it waits for your person/)
+  } })
   assert.match(told, /Which sound for the bell\?[\s\S]*B/)
   assert.doesNotMatch(told, /put it aside/)
+  const all = mine(await needs()).find((x: any) => x.all)
+  assert.deepEqual([all.text, all.answer, all.options, all.all], ['I can start the video when I know three things.', 'words', [], [{ question: 'What is it about?', suggest: 'Tide clocks', by: 'Quill' }, { question: 'How long?', suggest: '3 minutes', choices: ['1 minute', '3 minutes'] }, { question: 'What goes in?', choices: ['Music', 'Subtitles'], many: true }, { question: 'Your voice', file: true }]])
+  assert.deepEqual([all.room, `k${all.word}`], [one, all.id])
+  // one message of the person's answers all of it
+  const sent = await w.call('POST', `/rooms/${one}/messages`, { text: '1. What is it about? Tide clocks\n2. How long? 1 minute', answers: all.word })
+  assert.equal(typeof sent.id, 'number', sent.error)
+  assert.equal(mine(await needs()).some((x: any) => x.all), false)
+  assert.match(await pip.minute(), /I can start the video[\s\S]*2\. How long\? 1 minute/)
 })
 
 test('refusals: no login, another origin, a file as JSON, a room for one on its own, a message its helper refuses', async () => {

@@ -120,6 +120,46 @@ test('what an agent asks in Talk has a card of its own, with a player and a vote
   expect(wrong).toEqual([])
 })
 
+test('several questions at once stand in one card, each with what the agent would take, and one press answers all', async ({ page }) => {
+  const v = voices(house)
+  v.questions(2, 'I can start the video when I know four things.', [
+    { text: 'What exactly is it about?', suggest: 'Why a tide clock runs late', by: 'Quill' },
+    { text: 'How long?', choices: ['60 seconds', '3 minutes', '8 minutes'], suggest: '3 minutes' },
+    { text: 'What should be in it?', choices: ['Music', 'Subtitles', 'A cover picture'], many: true, suggest: 'Music, Subtitles' },
+    { text: 'Your voice', wants: 'file', by: 'Vesper' },
+  ])
+  // its engine knows of rooms, so it can take a file
+  v.asks(2)
+  const wrong = await enter(page, house.base, '#/needs', { size: 'lab' })
+  await expect(card(page, 'four things')).toBeVisible()
+  const here = await talkWith(page, '2'), it = here.getByRole('article').filter({ hasText: 'four things' })
+  await expect(it.getByRole('listitem')).toHaveCount(4)
+  await expect(it.getByLabel('What exactly is it about?')).toHaveValue('Why a tide clock runs late')
+  await expect(it.getByText('Quill asks')).toBeVisible()
+  const long = it.getByRole('group', { name: 'How long?' }), has = it.getByRole('group', { name: 'What should be in it?' })
+  await expect(long.getByRole('button', { name: '3 minutes' })).toHaveAttribute('aria-pressed', 'true')
+  // one of them, or several
+  await long.getByRole('button', { name: '8 minutes' }).click()
+  await expect(long.getByRole('button', { pressed: true })).toHaveCount(1)
+  await has.getByRole('button', { name: 'A cover picture' }).click()
+  await has.getByRole('button', { name: 'Music' }).click()
+  await expect(has.getByRole('button', { pressed: true })).toHaveCount(2)
+  await it.getByLabel('Your voice').setInputFiles({ name: 'me.wav', mimeType: 'audio/wav', buffer: Buffer.from('RIFF') })
+  await expect(it.getByText('me.wav')).toBeVisible()
+  await fits(page)
+  await it.getByRole('button', { name: 'Send answers' }).click()
+  await expect(here.getByRole('button', { name: 'Send answers' })).toHaveCount(0)
+  // the answer is one message of the person's, with the file
+  const mine = here.locator('.tbg', { hasText: 'How long? 8 minutes' })
+  await expect(mine.getByRole('listitem')).toHaveText(['What exactly is it about? Why a tide clock runs late', 'How long? 8 minutes', 'What should be in it? Subtitles, A cover picture', 'Your voice: me.wav'])
+  await expect(here.getByText('4 bytes')).toBeVisible()
+  // it waits no more
+  await page.goto(`${house.base}/#/needs`)
+  await expect(page.getByRole('heading', { name: 'Needs you', level: 1 })).toBeVisible()
+  await expect(card(page, 'four things')).toHaveCount(0)
+  expect(wrong).toEqual([])
+})
+
 test('in the small chat the same card stands under the words', async ({ page }) => {
   await change(page, '/needs', NEEDS)
   let sent: unknown = null
