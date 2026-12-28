@@ -160,6 +160,21 @@ test('several questions at once stand in one card, each with what the agent woul
   expect(wrong).toEqual([])
 })
 
+test('one of several questions can ask to connect a service, with the way there on the card', async ({ page }) => {
+  voices(house).questions(2, 'Two things before the voice-over.', [
+    { text: 'May I use ElevenLabs for the voice? It is not connected yet.', connect: 'elevenlabs', suggest: 'Connected' },
+    { text: 'Which language?', choices: ['English', 'German'], suggest: 'English' },
+  ])
+  const wrong = await enter(page, house.base, '#/needs', { size: 'lab' })
+  const it = card(page, 'Two things')
+  await expect(it.getByRole('link', { name: 'Connect ElevenLabs' })).toHaveAttribute('href', '#/connections/new/elevenlabs')
+  await expect(it.getByLabel(/May I use ElevenLabs/)).toHaveValue('Connected')
+  await fits(page)
+  await it.getByRole('button', { name: 'Send answers' }).click()
+  await expect(card(page, 'Two things')).toHaveCount(0)
+  expect(wrong).toEqual([])
+})
+
 test('in the small chat the same card stands under the words', async ({ page }) => {
   await change(page, '/needs', NEEDS)
   let sent: unknown = null

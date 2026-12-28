@@ -123,15 +123,17 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
         many: z.boolean().optional().describe("with choices: true when they may press several"),
         file: z.boolean().optional().describe("true when the answer is a file of theirs, such as a recording, a picture or an example"),
         by: z.string().min(1).max(60).optional().describe("who needs to know it, when that is another agent: its name"),
+        connect: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/).optional().describe("when the question is whether they connect a service that is missing: its kind, such as elevenlabs or youtube. The card then has a button that leads there"),
       })).min(2).max(8),
     },
     async (a) => {
-      const qs = a.questions as { question: string; suggestion?: string; choices?: string[]; many?: boolean; file?: boolean; by?: string }[];
+      const qs = a.questions as { question: string; suggestion?: string; choices?: string[]; many?: boolean; file?: boolean; by?: string; connect?: string }[];
       for (const q of qs) {
         if (q.choices && new Set(q.choices.map((c) => c.trim().toLowerCase())).size !== q.choices.length) throw new Error(`the choices of ${JSON.stringify(q.question)} must differ from each other`);
+        if (q.connect && (q.choices || q.file)) throw new Error(`${JSON.stringify(q.question)} asks to connect something: it has no choices and no file`);
         if (q.file && (q.choices || q.suggestion)) throw new Error(`${JSON.stringify(q.question)} asks for a file: it has no choices and no suggestion`);
       }
-      brain.say(a.text, wakeId, { ask: qs.map((q) => ({ text: q.question.trim(), file: null, part: true as const, ...(q.suggestion ? { suggest: q.suggestion.trim() } : {}), ...(q.choices ? { choices: q.choices.map((c) => c.trim()), ...(q.many ? { many: true as const } : {}) } : {}), ...(q.file ? { wants: "file" as const } : {}), ...(q.by ? { by: q.by.trim() } : {}) })) });
+      brain.say(a.text, wakeId, { ask: qs.map((q) => ({ text: q.question.trim(), file: null, part: true as const, ...(q.suggestion ? { suggest: q.suggestion.trim() } : {}), ...(q.choices ? { choices: q.choices.map((c) => c.trim()), ...(q.many ? { many: true as const } : {}) } : {}), ...(q.file ? { wants: "file" as const } : {}), ...(q.by ? { by: q.by.trim() } : {}), ...(q.connect ? { connect: q.connect } : {}) })) });
       return text("asked; it waits for your person. Their answers come as one message. Until then do nothing of this work that an answer could change");
     });
 

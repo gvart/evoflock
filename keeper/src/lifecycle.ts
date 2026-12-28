@@ -1,4 +1,5 @@
 import { chmodSync, closeSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { keepWants, type Wants } from './wants.ts'
 import { join } from 'node:path'
 import { brainState, chosenName, cleanName, closeBrain, endSignal, StillOpen, timeFor } from './brain-as.ts'
 import { readAs, readPlain, writeAs, writeLongAs, type Owner } from './creature-fs.ts'
@@ -59,7 +60,7 @@ export type LifeEnv = {
   offNow?: () => string[]
 }
 /** The genes someone is born from, and whose they were. */
-export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number; /** it is a copy of the first of `parents` */ whole?: WholeMind
+export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number; /** what the file said it needs for its work */ wants?: Wants; /** it is a copy of the first of `parents` */ whole?: WholeMind
   /** which of `parents` gave it its look */ takesAfter?: number[]; colours?: string[]; pattern?: Pattern
   /** nobody's copy, but it lives as one: in their place, and nothing of it is kept */ guest?: true
   /** nothing wakes it until somebody lets it go on */ held?: true
@@ -294,6 +295,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
       const genes = Object.fromEntries(Object.entries(n.seed?.genes ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.filter((i) => typeof i === 'string' || !(i.of ?? []).some((m) => gone.has(m)) && (i.kind === 'goal' || !gone.has(markOf(i.text)))) : v])) as Genome['genes']
       const { file, marks } = seedOf(genes, bornAt, n)
       writeBorn(e.keeperData, { lifeId, made: bornAt, parents: n.seed?.parents ?? [], marks })
+      if (n.seed?.wants) keepWants(e.keeperData, lifeId, n.seed.wants)
       writeAs(e.owner, e.dataDir, join(e.dataDir, 'genes.json'), JSON.stringify(file), 0o640)
     }
     if (n.seed?.genes.look) { mkdirSync(e.backupDir, { recursive: true }); bornLike(e.backupDir, n.seed.genes.look, bornAt, n.lifespanDays) }

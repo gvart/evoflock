@@ -1,6 +1,7 @@
 import { askCounted } from './ai-help.ts'
 import { randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, rmSync } from 'node:fs'
+import { readWants, wantsOf } from './wants.ts'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { accountSecrets, failed, handle, overCopy, refused, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
@@ -679,7 +680,8 @@ export function makeSteward(o: StewardOptions) {
     if (typeof from.genome === 'string' && Object.keys(from).length === 1) {
       const g = getGenome(o.roots.keeperData, from.genome)
       const mine = only(g, chosen === undefined ? [...BORN_WITH, 'memories'] : genes)
-      return { genes: mine, parents: [{ creature: null, lifeId: null, name: g.name, version: null, had: marksIn(mine) }], generation: g.generation + 1 }
+      const wants = wantsOf(g.needs)
+      return { genes: mine, parents: [{ creature: null, lifeId: null, name: g.name, version: null, had: marksIn(mine) }], generation: g.generation + 1, ...(wants ? { wants } : {}) }
     }
     if (typeof from.creature !== 'number' || Object.keys(from).some((k) => !['creature', 'version', 'life'].includes(k))) throw new Refused(400, 'from must name a genome, or a creature and maybe its version or life')
     const { creature } = from, env = envFor(creature), which = parseWhich(from)
@@ -1047,6 +1049,11 @@ export function makeSteward(o: StewardOptions) {
       else if (!given) needs.model = { provider: CLAUDE }
     } catch (err) { console.error('what a creature thinks with could not be read:', (err as Error).message) }
     if (o.connections) try { const kinds = kindsOf(o.connections, id, lifeOf(env)); if (kinds.length) needs.connections = kinds } catch (err) { console.error('the connections could not be read:', (err as Error).message) }
+    // what its own file said goes on into the next one
+    const wants = readWants(pathsOf(o.roots, id).keeper, lifeOf(env))
+    if (wants?.programs) needs.programs = wants.programs
+    if (wants?.references) needs.references = wants.references
+    if (wants?.connections) needs.connections = [...new Set([...(needs.connections ?? []), ...wants.connections])].sort()
     if (o.binder) try { const b = o.binder.view(id, env); needs.may = OFF.filter((x) => b[x]) } catch (err) { console.error('what is switched off could not be read:', (err as Error).message) }
     return needs
   }
@@ -1059,7 +1066,7 @@ export function makeSteward(o: StewardOptions) {
     if (existsSync(trialsFile)) try { tests = trials().resultsOfFile(id) } catch (err) { console.error('the tests of a file could not be read:', (err as Error).message) }
     if (o.connections) try { here = kindsHere(o.connections) } catch (err) { console.error('the connections could not be read:', (err as Error).message); here = null }
     const { needs } = g
-    return { ...checkGenome(o.roots.keeperData, id), tests, needs: needs && here ? { ...(needs.model ? { model: needs.model } : {}), connections: (needs.connections ?? []).map((kind) => ({ kind, name: kindOf(kind)?.name ?? kind, here: here!.has(kind) })), ...(needs.may ? { may: needs.may } : {}) } : null }
+    return { ...checkGenome(o.roots.keeperData, id), tests, needs: needs && here ? { ...(needs.model ? { model: needs.model } : {}), connections: (needs.connections ?? []).map((kind) => ({ kind, name: kindOf(kind)?.name ?? kind, here: here!.has(kind) })), ...(needs.may ? { may: needs.may } : {}), ...(needs.programs ? { programs: needs.programs } : {}), ...(needs.references ? { references: needs.references } : {}) } : null }
   }
   function handleGenomes(c: Record<string, unknown>): Result {
     try {

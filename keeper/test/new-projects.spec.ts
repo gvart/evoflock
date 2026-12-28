@@ -168,6 +168,18 @@ test('a step that somebody comes for says who comes, who checks it, and how ofte
   expect(wrong).toEqual([])
 })
 
+test('a plan says before the start what its agents have to have, and leads to connecting what is missing', async ({ page }) => {
+  const p = work.projects.create({ name: 'A voice film', about: 'Swifts', team: [1, 2], lead: null, steps: [{ title: 'Read the script aloud', who: 2, after: [] }] })
+  // nobody here was woken from a file that names such things: as the app would answer if one was
+  await page.route(`**/team-projects/${p.id}`, async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const j = await (await r.fetch()).json(); expect(j.project.needs).toEqual([]); j.project.needs = [{ who: { id: 2, name: 'Moss' }, lack: { connections: [{ kind: 'elevenlabs', name: 'ElevenLabs', has: false }, { kind: 'replicate', name: 'Replicate', has: true }], programs: ['ffmpeg'], references: ['a recording of the voice'] } }]; await r.fulfill({ json: j }) })
+  const wrong = await enter(page, `#/projects/${p.id}`)
+  const box = page.locator('.jnd')
+  await expect(box.getByRole('listitem')).toHaveText([/Moss needs ElevenLabs, and may use no such connection yet\./, /Moss uses the program ffmpeg on its computer\./, /Moss wants from you: a recording of the voice\./])
+  await expect(box.getByRole('link', { name: 'Connect ElevenLabs' })).toHaveAttribute('href', '#/connections/new/elevenlabs')
+  expect(await cramped(page, false)).toEqual([])
+  expect(wrong).toEqual([])
+})
+
 for (const theme of ['dark', 'light']) test(`everything fits and can be read at each width, ${theme}`, async ({ page }) => {
   const wait = work.projects.create({ name: 'It waits for a plan', about: 'Something', team: [1, 2, 3], lead: 2, files: [work.file(null, 'a-rather-long-name-of-a-picture-of-the-balcony.png')] }).id, plan = planned('A rather long name for a book about birds of the balcony'), run = planned('It runs'); work.projects.start(run)
   work.step(2, 'hand_in', { project: run, step: 1, text: 'Twelve birds come by.' }); yes(run)

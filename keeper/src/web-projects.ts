@@ -22,6 +22,8 @@ export type ProjectContext = {
   readBody(req: IncomingMessage): Promise<unknown>
   /** in the log of the page */
   log(payload: Record<string, unknown>): void
+  /** who may use a connection of which kind now; null when that cannot be asked */
+  kinds?(): Promise<Map<number, Set<string>> | null>
 }
 export type TeamProjects = ReturnType<typeof projectRoutes>
 
@@ -78,6 +80,7 @@ export function projectRoutes(c: ProjectContext) {
     if (method === 'GET') {
       if (at === '/costs') { const from = q.get('from') ?? ''; if (!/^\d{1,15}$/.test(from)) throw new No('from must be a time in milliseconds'); return { projects: all.costsSince(Number(from)) } }
       if (at === '') return { projects: timed(all.list()), waiting: all.waiting() }
+      if (pid && rest === '' && c.kinds && c.people.ids().some((i) => c.people.wants?.(i))) { const k = await c.kinds().catch(() => null); all.has = (i) => (k ? k.get(i) ?? new Set() : null) }
       if (pid && rest === '') return { project: whole(all.get(id)), waiting: all.waiting().filter((w) => w.project === id) }
       if (pid && rest === '/log') return { log: all.log(id) }
       throw new No('not found', 404)

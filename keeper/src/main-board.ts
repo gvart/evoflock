@@ -1,3 +1,4 @@
+import { kindsBy } from './wants.ts'
 import { readOnTask } from './on-task.ts'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -90,6 +91,14 @@ setInterval(() => {
   handing = true
   finishHandOvers({ projects, whiteboards, people, ask: helper, now: systemNow, forget: (id) => access.forget(id) }).catch((err) => console.error('handing over:', (err as Error).message)).finally(() => { handing = false })
 }, 5000)
+// which kinds of connections each one may use, for what a plan says is missing: asked now and then, null until it is known
+let kinds: Map<number, Set<string>> | null = null
+projects.has = (id) => (kinds ? kinds.get(id) ?? new Set() : null)
+async function lookAtConnections(): Promise<void> {
+  if (!people.ids().some((id) => people.wants?.(id))) return
+  const r = await helper({ do: 'connection-list' }, 1)
+  if (r.ok && r.connect?.connections) kinds = kindsBy(r.connect.connections)
+}
 // a step of a project that somebody who comes for a task is to do: it is called once the step can begin, in the name of whoever checks it
 function callForSteps(): void {
   for (const c of projects.toCall()) {
@@ -105,6 +114,7 @@ const OVER_MS = 2 * 60_000, hurried = new Set<number>()
 let calling = false, ticks = 0
 async function callForTasks(): Promise<void> {
   const all = ticks++ % 20 === 0
+  if (ticks % 5 === 1) lookAtConnections().catch((err) => console.error('connections:', (err as Error).message))
   await Promise.all(people.ids().map(async (id) => {
     const life = people.life(id), t = life && id !== 1 ? readOnTask(pathsOf(roots, id).keeper, life.id) : null
     if (!life || !t || t.held) return

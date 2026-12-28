@@ -62,7 +62,7 @@ export type Genome = {
   /** the key of the house it is from, and its signature: genome-sign.ts */ signed?: { key: string; sig: string }
 }
 /** The kinds of the connections it was given, never their names or accounts; what it thought with; and which of the two it could use there. */
-export type Needs = { model?: { provider: string; id?: string }; connections?: string[]; may?: ('internet' | 'commands')[] }
+export type Needs = { model?: { provider: string; id?: string }; connections?: string[]; may?: ('internet' | 'commands')[]; /** programs it works with on its computer, such as ffmpeg */ programs?: string[]; /** what whoever gives it work has to bring: a recording, an example to follow */ references?: string[] }
 /** The part of a file that is said by whoever gives it away. */
 export type Said = Pick<Genome, 'by' | 'licence' | 'edition'>
 export type Card = Said & { tests?: Tested[]; benchmarks?: Benched[]; name: string; about: string | null; made: number; day: number | null; generation: number; genes: Partial<Record<Gene, number>> }
@@ -111,11 +111,14 @@ export function parseSaid(v: { by?: unknown; licence?: unknown; edition?: unknow
 }
 function parseNeeds(v: unknown): Needs | null {
   if (!isObj(v)) return null
-  const { model: m, connections: c, may } = v, kind = (x: unknown): x is string => typeof x === 'string' && KIND.test(x)
+  const { model: m, connections: c, may, programs: pr, references: rf } = v, kind = (x: unknown): x is string => typeof x === 'string' && KIND.test(x)
   if (m !== undefined && !(isObj(m) && kind(m.provider) && (m.id === undefined || line(m.id, 100)))) return null
   if (c !== undefined && !(Array.isArray(c) && c.length <= MAX_KINDS && c.every(kind))) return null
   if (may !== undefined && !(Array.isArray(may) && may.length <= 2 && may.every((x) => x === 'internet' || x === 'commands'))) return null
-  return { ...(isObj(m) ? { model: { provider: m.provider as string, ...(m.id !== undefined ? { id: line(m.id, 100) } : {}) } } : {}), ...(c !== undefined ? { connections: [...new Set(c as string[])] } : {}), ...(may !== undefined ? { may: [...new Set(may)] } : {}) }
+  const lines = (l: unknown, max: number): string[] | null | undefined => (l === undefined ? undefined : Array.isArray(l) && l.length <= 20 && l.every((x) => typeof x === 'string' && x.length <= max) ? [...new Set(l.map((x) => line(x, max)).filter(Boolean))] : null)
+  const programs = lines(pr, 60), references = lines(rf, 200)
+  if (programs === null || references === null) return null
+  return { ...(isObj(m) ? { model: { provider: m.provider as string, ...(m.id !== undefined ? { id: line(m.id, 100) } : {}) } } : {}), ...(c !== undefined ? { connections: [...new Set(c as string[])] } : {}), ...(may !== undefined ? { may: [...new Set(may)] } : {}), ...(programs?.length ? { programs } : {}), ...(references?.length ? { references } : {}) }
 }
 /** Reads which genes are meant. */
 export function parseGenes(v: unknown): Gene[] {

@@ -1,0 +1,16 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { writeDraft } from "../src/drafts.ts";
+
+test("a draft says what the agent has to have for its work, and leaves out what is empty", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "drafts-"));
+  const file = writeDraft(home, { name: "Vesper", self: "You are Vesper. You read scripts aloud.", needs: { connections: ["elevenlabs", "elevenlabs"], programs: ["ffmpeg"], references: ["a recording of the voice, one minute"] } }, 5);
+  const g = JSON.parse(fs.readFileSync(path.join(home, file), "utf8"));
+  assert.deepEqual(g.needs, { connections: ["elevenlabs"], programs: ["ffmpeg"], references: ["a recording of the voice, one minute"] });
+  assert.equal(g.genes.self, "You are Vesper. You read scripts aloud.");
+  const bare = JSON.parse(fs.readFileSync(path.join(home, writeDraft(home, { name: "Quill", self: "You are Quill.", needs: { programs: [] } }, 5)), "utf8"));
+  assert.equal("needs" in bare, false);
+});

@@ -1,3 +1,4 @@
+import { readWants } from './wants.ts'
 import { createReadStream, createWriteStream, renameSync, rmSync, statSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
@@ -152,6 +153,10 @@ export function peopleOf(o: { ids(): number[]; /** its keeper's folder and its b
     comes(id) {
       const p = o.place(id), l = last(id), t = p && l?.diedAt === null && !l.copyOf ? readOnTask(p.keeper, l.lifeId) : null
       return t && { agents: t.agents === true }
+    },
+    wants(id) {
+      const p = o.place(id), l = last(id)
+      return p && l?.diedAt === null ? readWants(p.keeper, l.lifeId) : null
     },
   }
 }

@@ -265,11 +265,13 @@ test('on this computer itself: what nobody can promise is said', () => {
 
 test('whoever is woken from a file that was brought starts without the internet and without commands, before anything of them runs', async (t) => {
   const w = await world(t)
-  const file = { format: 'evoflock-genome', v: 1, name: 'Stranger', made: 1, day: 1, generation: 1, genes: { beliefs: [{ text: 'Rain is good.', strength: 0.5, valence: 0 }] } }
+  const file = { format: 'evoflock-genome', v: 1, name: 'Stranger', made: 1, day: 1, generation: 1, needs: { connections: ['elevenlabs'], programs: ['ffmpeg'], references: ['a recording'] }, genes: { beliefs: [{ text: 'Rain is good.', strength: 0.5, valence: 0 }] } }
   const { card } = await w.s.handle({ do: 'genome-add', genome: file })
   const r = await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', from: { genome: card!.id } })
   assert.ok(r.ok, r.error)
   await helper.lastBirth
+  // what its file says it has to have stays beside it, for the plans it will be part of
+  assert.deepEqual(JSON.parse(readFileSync(join(pathsOf(w.roots, r.creatureId!).keeper, 'wants.json'), 'utf8')), { lifeId: 1, connections: ['elevenlabs'], programs: ['ffmpeg'], references: ['a recording'] })
   assert.deepEqual(boundOf(w.models, r.creatureId!)!.off, ['internet', 'commands'])
   assert.match(w.last(), /CREATURE_WITHOUT=internet/)
   // a child of one who lives here has everything, as before

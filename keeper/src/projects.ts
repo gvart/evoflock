@@ -1,3 +1,4 @@
+import { lackLines, lackOf, type Lack } from './wants.ts'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -26,7 +27,7 @@ export type StepView = {
 export type Progress = { at: number; text: string; done: number | null; of: number | null; files: FileRef[] }
 export type ProjectView = {
   id: number; name: string; about: string; /** what the owner gave with it, for the whole team */ files: FileRef[]; state: ProjectState; /** why it is paused */ why: 'person' | 'money' | null; /** null: the owner is in charge */ lead: Who | null; team: Who[]
-  show: 'each' | 'end'; /** the most it may cost, in dollars */ most: number | null; spent: number; /** whose work costs nothing that is counted: a plan, or a model without a price */ uncounted: Who[]
+  show: 'each' | 'end'; /** the most it may cost, in dollars */ most: number | null; spent: number; /** what those who work on it have to have, as their files said, and which connection of that is missing */ needs: { who: Who; lack: Lack }[]; /** whose work costs nothing that is counted: a plan, or a model without a price */ uncounted: Who[]
   /** what those on a plan may use of its week for it, 0 to 1, and used */ mostWeek: number | null; week: number; /** for those of whom neither money nor a plan says anything: how long they may be awake for it, in hours, and were */ mostHours: number | null; hours: number
   /** goes up with each change to a plan that has not started, so that nobody starts one they have not seen */ plan: number; /** what they get in the end, in the words of whoever planned it */ gives: string | null
   /** finished parts that the owner has not seen */ fresh: number; /** in charge, was asked for a plan, and a day went by without one */ still: boolean
@@ -223,6 +224,7 @@ export class Projects {
     const made = new Map(this.all<{ step: number; made: string }>('SELECT step, made FROM works WHERE project = ? AND step IS NOT NULL AND made IS NOT NULL ORDER BY id', p.id).map((r) => [r.step, readStamp(r.made)?.mark ?? null]))
     return {
       id: p.id, name: p.name, about: p.about, files: JSON.parse(p.files) as FileRef[], state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), show: p.show, most: p.most, spent: cents(used.usd), mostWeek: p.most_week, week: Math.round(used.week * 1000) / 1000, mostHours: p.most_hours, hours: Math.round(used.hours * 10) / 10,
+      needs: this.needsOf(p),
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
       plan: p.plan, gives: p.gives, fresh: steps.filter((s) => this.isNew(p, s)).length, still: this.noPlan(p),
       alone: this.alone(p), room: p.room, createdAt: p.created_at, startedAt: p.started_at, endedAt: p.ended_at, done: here.filter((s) => s.state === 'done').length, of: here.length,
@@ -336,6 +338,14 @@ export class Projects {
     return fresh
   }
   /** Steps as they were sent. `after` names steps by their place in this list, from 0; without it a step rests on the one before. */
+  /** The kinds of connections one may use now; null where that is not known. Set by whoever can ask. */
+  has: ((creature: number) => ReadonlySet<string> | null) | null = null
+  /** What the agents of a project that is not over have to have: its team, and whoever is called for a step. */
+  private needsOf(p: Project): { who: Who; lack: Lack }[] {
+    if (!this.people.wants || ['done', 'ended'].includes(p.state)) return []
+    const ids = [...new Set([...this.team(p).map((l) => l.creature), ...this.steps(p).filter((s) => s.state !== 'dropped' && s.calls !== null).map((s) => s.calls!)])].filter((id) => id !== PERSON)
+    return ids.flatMap((id) => { const w = this.people.wants!(id); return w ? [{ who: { id, name: this.people.name(id) }, lack: lackOf(w, this.has?.(id) ?? null) }] : [] })
+  }
   /** The agent that comes for a task and is called for a step, by its number or name; null for none. */
   private comer(x: unknown): Life | null {
     if (x === undefined || x === null || x === '') return null
@@ -828,7 +838,7 @@ export class Projects {
       const team = this.team(p)
       const name = (l: Life) => (l.creature === PERSON ? 'your person' : same(l, me) ? 'you' : team.some((t) => same(t, l)) ? this.nameIn(p, l) ?? 'a newcomer' : 'someone')
       const read = (t: string | null, by: number | null) => (t === null || by === PERSON || by === me.creature ? t : chat.readableFor(me, t))
-      return { project: p.mine, name: p.name, about: p.about, ...(p.files === '[]' ? {} : { files: (JSON.parse(p.files) as FileRef[]).map((f) => ({ id: f.id, name: chat.readableFor(me, f.name), size: f.size })) }), state: p.state, ...(p.why === 'money' ? { why: 'what it may use is used up' } : {}), inCharge: name(leadOf(p)), show: p.show, team: team.filter((l) => !same(l, me)).map(name),
+      return { project: p.mine, name: p.name, about: p.about, ...(p.files === '[]' ? {} : { files: (JSON.parse(p.files) as FileRef[]).map((f) => ({ id: f.id, name: chat.readableFor(me, f.name), size: f.size })) }), state: p.state, ...(p.why === 'money' ? { why: 'what it may use is used up' } : {}), inCharge: name(leadOf(p)), ...(same(leadOf(p), me) && ['planning', 'planned'].includes(p.state) ? (() => { const l = this.needsOf(p).filter((n) => n.who.id !== me.creature).flatMap((n) => lackLines(n.who.name ?? 'an agent', n.lack)); return l.length ? { needs: l } : {} })() : {}), show: p.show, team: team.filter((l) => !same(l, me)).map(name),
         steps: this.steps(p).filter((s) => s.state !== 'dropped').map((s) => ({ step: s.n, title: read(s.title, s.by), about: read(s.about, s.by), who: name(doer(s)), state: s.state, after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), ...(s.calls === null ? {} : { calls: this.people.name(s.calls) ?? 'an agent' }),
           ...(s.minutes === null ? {} : { minutes: s.minutes }), ...(() => { const a = this.answers(s); return a.length ? { asked: a.map((x) => ({ question: read(x.text, s.who), answer: x.answer })) } : {} })(),
           ...(s.result === null ? {} : { result: read(s.result, s.result_by) }), ...(s.files === '[]' ? {} : { files: (JSON.parse(s.files) as FileRef[]).map((f) => ({ id: f.id, name: chat.readableFor(me, f.name), size: f.size })) }), ...(s.said === null ? {} : { said: read(s.said, s.said_by) }) })) }
