@@ -3,7 +3,11 @@ import type { Answer, Call } from './connection-call.ts'
 import type { Does } from './connection-asks.ts'
 import { Refused } from './formats.ts'
 import { CALENDAR, LINK, linkOf, tryCalendar, tryLink } from './tool-calendar.ts'
-import { answerOf, inputsOf, type At, type File, type Line, type Tool } from './tool-kit.ts'
+import { seenAs } from './file-types.ts'
+import { heldId, nameOfFile } from './held-files.ts'
+import { BUFFERED, bufferPlace, tryBuffer } from './tool-buffer.ts'
+import { tryYoutube, YOUTUBE, youtubePlace } from './tool-youtube.ts'
+import { answerOf, inputsOf, sizeOfFile, type At, type File, type Line, type Tool } from './tool-kit.ts'
 import { BROWSER, browserPlace, tryBrowser } from './tool-browser.ts'
 import { FOLDER, folderPlace, tryFolder } from './tool-folder.ts'
 import { MAIL, mailPlace, tryMail } from './tool-mail.ts'
@@ -16,6 +20,8 @@ const OWN: Record<string, { tools: Tool[]; place(v: Values): string; test(at: At
   mail: { tools: MAIL, place: mailPlace, test: tryMail },
   calendar: { tools: CALENDAR, place: (v) => `${v.address}${v.calendar ? `, only ${v.calendar}` : ''}`, test: tryCalendar },
   callink: { tools: LINK, place: (v) => linkOf(v.secret)?.host ?? '', test: tryLink },
+  youtube: { tools: YOUTUBE, place: youtubePlace, test: tryYoutube },
+  buffer: { tools: BUFFERED, place: bufferPlace, test: tryBuffer },
   folder: { tools: FOLDER, place: folderPlace, test: tryFolder },
   browser: { tools: BROWSER, place: browserPlace, test: tryBrowser },
 }
@@ -27,17 +33,22 @@ export const isToolCall = (kind: string, path: string) => (kind === 'mcp' ? /^\/
 /** Where its calls go, in words that hold no secret. null: it has an address like any other. */
 export const toolPlace = (kind: string, v: Values): string | null => (kind === 'program' ? `${String(v.program ?? 'A program')} on ${String(v.on ?? 'a computer')}` : Object.hasOwn(OWN, kind) ? OWN[kind]!.place(v) : null)
 
-export type Ready = { looks: boolean; does: Does; /** the call as it is kept until somebody says yes */ call: Call; path: string; shows(): Promise<AskShown>; run(): Promise<Answer> }
+export type Ready = { looks: boolean; /** it waits for a yes whatever is allowed */ always: boolean; does: Does; /** the call as it is kept until somebody says yes */ call: Call; path: string; shows(): Promise<AskShown>; run(): Promise<Answer> }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const FILES = '$files'
 
-function read(body: Buffer | undefined): { inputs: Record<string, unknown>; files: File[]; given: Record<string, unknown> } {
+function read(body: Buffer | undefined, at: At): { inputs: Record<string, unknown>; files: File[]; given: Record<string, unknown> } {
   let v: unknown = {}
   try { if (body?.length) v = JSON.parse(body.toString('utf8')) } catch { throw new Refused(400, 'the inputs of a tool must be one JSON object') }
   if (!isObj(v)) throw new Refused(400, 'the inputs of a tool must be one JSON object')
   const { [FILES]: f, ...inputs } = v
-  if (f !== undefined && (!Array.isArray(f) || f.length > 20 || !f.every((x) => isObj(x) && typeof x.name === 'string' && typeof x.data === 'string'))) throw new Refused(400, 'files must be a list of names with what is in them')
-  return { inputs, given: v, files: ((f ?? []) as { name: string; data: string }[]).map((x) => ({ name: x.name.replace(/[\p{C}/\\]+/gu, '_').trim().slice(0, 150) || 'file', data: Buffer.from(x.data, 'base64') })) }
+  if (f !== undefined && (!Array.isArray(f) || f.length > 20 || !f.every((x) => isObj(x) && typeof x.name === 'string' && (typeof x.data === 'string' || heldId(x.held))))) throw new Refused(400, 'files must be a list of names with what is in them')
+  return { inputs, given: v, files: ((f ?? []) as { name: string; data?: string; held?: string }[]).map((x) => {
+    if (x.data !== undefined) return { name: nameOfFile(x.name), data: Buffer.from(x.data, 'base64') }
+    const held = at.held?.(x.held!)
+    if (!held) throw new Refused(410, `the file ${JSON.stringify(nameOfFile(x.name))} is not here any more; hand it over again`)
+    return { name: held.name, data: Buffer.alloc(0), held }
+  }) }
 }
 const bytes = (n: number) => (n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`)
 const word = (k: string) => { const s = k.replace(/[_-]+/g, ' ').trim(); return s ? s[0]!.toUpperCase() + s.slice(1) : k }
@@ -45,14 +56,16 @@ const lineOf = (v: unknown) => (v === '' ? 'nothing' : typeof v === 'string' ? v
 /** What a person reads of a call: each input with its name. */
 function linesOf(a: Record<string, unknown>, instead: Record<string, string | Line[] | null>, files: File[]): Line[] {
   const said = Object.keys(instead).filter((k) => !(k in a)).concat(Object.keys(a))
-  return [...said.flatMap((k): Line[] => { const x = instead[k]; return x === null ? [] : Array.isArray(x) ? x : [{ name: word(k), value: x ?? lineOf(a[k]) }] }), ...files.map((f) => ({ name: 'File', value: `${f.name}, ${bytes(f.data.length)}` }))]
+  return [...said.flatMap((k): Line[] => { const x = instead[k]; return x === null ? [] : Array.isArray(x) ? x : [{ name: word(k), value: x ?? lineOf(a[k]) }] }), ...files.map((f) => ({ name: 'File', value: `${f.name}, ${bytes(sizeOfFile(f))}` }))]
 }
+/** One of the files of a call that waits. */
+export function fileOf(body: Buffer | undefined, at: At, n: number): File { const f = read(body, at).files[n]; if (!f) throw new Refused(404, 'there is no such file'); return f }
 
 /** The list of its tools. Where all of it is too long to read, only names, and each can be looked at by itself. */
 async function list(kind: string, at: At, one?: string): Promise<Answer> {
   const said = served(kind) ? await mcpSays(at) : ''
   const all = served(kind) ? (await mcpTools(at)).map((t) => ({ name: t.name, about: t.about, ...(at.values.trust === true && t.reads ? { looks: true } : {}), inputs: t.input }))
-    : OWN[kind]!.tools.map((t) => ({ name: t.name, about: t.about, ...(t.looks ? { looks: true } : {}), ...(t.files ? { takes_files: true } : {}), inputs: { type: 'object', properties: t.input, required: t.needs } }))
+    : OWN[kind]!.tools.map((t) => ({ name: t.name, about: t.about, ...(t.looks ? { looks: true } : {}), ...(t.files ? { takes_files: true } : {}), ...(t.large ? { takes_large_files: true } : {}), ...(t.always ? { always_needs_a_yes: true } : {}), inputs: { type: 'object', properties: t.input, required: t.needs } }))
   const give = (v: unknown): Answer => { const r = answerOf(v); return { status: 200, headers: { 'content-type': r.type }, body: r.body } }
   if (one !== undefined) { const t = all.find((x) => x.name === one); if (!t) throw new Refused(404, `there is no tool ${JSON.stringify(one.slice(0, 100))}`); return give(t) }
   const full = { ...(said ? { about: said } : {}), tools: all }
@@ -66,10 +79,10 @@ export async function readyTool(kind: string, a: Call, at: At): Promise<Ready> {
   if (path.includes('#') || path.length > 1000) throw new Refused(400, how)
   let name: string | undefined
   try { name = /^\/tools\/([^/]+)$/.exec(path)?.[1]; if (name) name = decodeURIComponent(name) } catch { throw new Refused(400, how) }
-  if (a.method === 'GET' && (path === '/tools' || name)) return { looks: true, does: 'changes', path, call: { method: 'GET', path }, shows: async () => ({ lines: [] }), run: () => list(kind, at, name) }
+  if (a.method === 'GET' && (path === '/tools' || name)) return { looks: true, always: false, does: 'changes', path, call: { method: 'GET', path }, shows: async () => ({ lines: [] }), run: () => list(kind, at, name) }
   if (a.method !== 'POST' || !name) throw new Refused(400, how)
-  const { inputs, files, given } = read(a.body)
-  let looks: boolean, does: Does, use: () => Promise<Awaited<ReturnType<Tool['run']>>>, lines: () => Promise<Line[]>, kept: Record<string, unknown>
+  const { inputs, files, given } = read(a.body, at)
+  let looks: boolean, always = false, does: Does, use: () => Promise<Awaited<ReturnType<Tool['run']>>>, lines: () => Promise<Line[]>, wants: string | undefined, kept: Record<string, unknown>
   if (served(kind)) {
     if (files.length) throw new Refused(400, 'the tools of this server take no files; give what is in it as an input')
     const t = await mcpTool(at, name)
@@ -81,15 +94,17 @@ export async function readyTool(kind: string, a: Call, at: At): Promise<Ready> {
     const t = OWN[kind]!.tools.find((x) => x.name === name)
     if (!t) throw new Refused(404, `there is no tool ${JSON.stringify(name.slice(0, 100))}; there are ${OWN[kind]!.tools.map((x) => x.name).join(', ')}`)
     if (files.length && !t.files) throw new Refused(400, `${t.name} takes no files`)
+    if (!t.large && files.some((f) => f.held)) throw new Refused(413, `${t.name} takes files up to 3 MB together`)
     const v = inputsOf(t, inputs)
-    looks = t.looks; does = t.does ?? 'changes'; use = () => t.run(v, at, files); lines = async () => linesOf(v, (await t.shows?.(v, at)) ?? {}, files)
+    looks = t.looks; always = t.always === true; does = t.does ?? 'changes'; use = () => t.run(v, at, files); lines = async () => linesOf(v, (await t.shows?.(v, at, files)) ?? {}, files)
+    wants = t.wants
     kept = { ...v, ...(files.length ? { [FILES]: given[FILES] } : {}) }
   }
   const to = `/tools/${encodeURIComponent(name)}`
   return {
-    looks, does, path: to, call: { method: 'POST', path: to, headers: {}, body: Buffer.from(JSON.stringify(kept)) },
-    shows: async () => ({ tool: word(name), lines: await lines() }),
-    async run() { const r = await use(); return { status: r.failed ? 500 : 200, headers: { 'content-type': r.type }, body: r.body } },
+    looks, always, does, path: to, call: { method: 'POST', path: to, headers: {}, body: Buffer.from(JSON.stringify(kept)) },
+    shows: async () => ({ tool: word(name), ...(wants ? { wants } : {}), lines: await lines(), ...(files.some((f) => seenAs(f.name)) ? { files: files.flatMap((f, n) => { const type = seenAs(f.name); return type ? [{ n, name: f.name, type, size: sizeOfFile(f) }] : [] }) } : {}) }),
+    async run() { const r = await use(); return { status: r.failed ? 500 : 200, headers: { 'content-type': r.type }, body: r.body, ...(r.say ? { say: r.say } : {}) } },
   }
 }
 /** Tries it out without changing anything, and says what is there. It throws what is wrong. */

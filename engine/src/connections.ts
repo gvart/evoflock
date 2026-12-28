@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -8,8 +9,10 @@ import { z } from "zod";
 // the way, so it never has one. Where to ask, and with which token, is in control/connect.json once it was given something.
 const LIST_MS = 3_000;
 const CALL_MS = 70_000;
+const FILE_MS = 15 * 60_000;
 const MAX_FILE = 5 * 1024 * 1024;
 const MAX_SENT = 3 * 1024 * 1024;
+const MAX_LARGE = 1024 * 1024 * 1024;
 const MAX_TEXT = 40_000;
 const MAX_TOLD = 20;
 
@@ -22,6 +25,8 @@ export type Connections = {
   list(): Promise<Connection[] | null>;
   about(id: string): Promise<Record<string, unknown>>;
   use(id: string, call: { method: string; path: string; headers?: Record<string, string>; body?: string; why?: string; /** where the answer is kept */ file?: string }): Promise<Reply>;
+  /** Hands over a large file before the call that names it; the id it has there. */
+  hand(file: string): Promise<{ name: string; held: string }>;
   /** null when it cannot be asked for */
   asked(): Promise<Asked[] | null>;
   answer(id: string): Promise<Asked & { answer?: Reply }>;
@@ -74,6 +79,17 @@ export function connectionsFrom(dataDir: string): Connections | null {
       await ask(`/asks/${encodeURIComponent(id)}/kept`, LIST_MS, { file }).catch(() => {});
     },
     about: (id) => ask(`/${encodeURIComponent(id)}`, LIST_MS * 3),
+    async hand(file) {
+      const { size } = fs.statSync(file), name = path.basename(file);
+      const r = await fetch(`${at.url}/connections/files?${new URLSearchParams({ name, size: String(size) })}`, {
+        method: "POST", redirect: "error", duplex: "half", signal: AbortSignal.timeout(FILE_MS),
+        headers: { authorization: `Bearer ${at.token}`, "content-type": "application/octet-stream" },
+        body: Readable.toWeb(fs.createReadStream(file)) as any,
+      } as RequestInit);
+      const v: any = await r.json().catch(() => ({}));
+      if (!r.ok || typeof v?.id !== "string") throw new Error(typeof v?.error?.message === "string" ? v.error.message : `the file could not be handed over (${r.status})`);
+      return { name, held: v.id };
+    },
     use: (id, call) => ask(`/${encodeURIComponent(id)}`, CALL_MS, call),
   };
 }
@@ -85,7 +101,7 @@ const quoted = (s: string) => JSON.stringify(s);
 const mayOf = (c: Connection) => (c.may === "look" ? "you may only look" : c.asks ? "you may look; your person has to say yes to each change first" : "you may change things");
 const became = (a: Asked) => {
   const what = `${a.id}, ${a.method} ${quoted(a.path)} with ${quoted(a.name)}`;
-  if (a.state === "done") return `${what}: they said yes, and it answered ${a.status}`;
+  if (a.state === "done") return `${what}: they said yes, and it answered ${a.status}${a.say ? `: ${a.say}` : ""}`;
   if (a.state === "no") return `${what}: they said no${a.say ? `: ${quoted(a.say)}` : ""}`;
   if (a.state === "waiting" || a.state === "running") return `${what}: ${a.state === "waiting" ? "it still waits for their yes" : "it is being made"}`;
   return `${what}: it was not made${a.say ? `: ${a.say}` : ""}`;
@@ -146,18 +162,25 @@ export function connectionTools(server: McpServer, connections: Connections, hom
       connection: which,
       tool: z.string().describe("the name of the tool, such as find_mail"),
       inputs: z.record(z.string(), z.unknown()).optional().describe("the inputs of the tool, by their names"),
-      files: z.array(z.string()).max(20).optional().describe("files of yours to send with it, where the tool takes files; together up to 3 MB"),
+      files: z.array(z.string()).max(20).optional().describe("files of yours to send with it, where the tool takes files; together up to 3 MB, or up to 1 GB each where the tool takes large files"),
       save_as: z.string().optional().describe("where to keep the answer or the file it gives, a path in your home"),
       why: z.string().max(500).optional().describe("why, in a few words, where your person has to say yes: they read it"),
     },
     async (a) => {
-      let size = 0;
-      const files = ((a.files ?? []) as string[]).map((f) => {
+      const given = ((a.files ?? []) as string[]).map((f) => {
         const st = fs.statSync(inHome(home, f), { throwIfNoEntry: false });
         if (!st?.isFile()) throw new Error(`there is no file ${f}`);
-        if ((size += st.size) > MAX_SENT) throw new Error("the files may be up to 3 MB together");
-        return { name: path.basename(f), data: fs.readFileSync(inHome(home, f)).toString("base64") };
+        if (st.size > MAX_LARGE) throw new Error("a file may be up to 1 GB");
+        return { at: inHome(home, f), size: st.size };
       });
+      const files: ({ name: string; data: string } | { name: string; held: string })[] = [];
+      if (given.reduce((n, f) => n + f.size, 0) <= MAX_SENT) for (const f of given) files.push({ name: path.basename(f.at), data: fs.readFileSync(f.at).toString("base64") });
+      else {
+        // asked first, so that nothing large is handed over for nothing
+        const tool = JSON.parse(Buffer.from((await connections.use(a.connection, { method: "GET", path: `/tools/${encodeURIComponent(a.tool)}` })).body, "base64").toString("utf8")) as { takes_large_files?: boolean };
+        if (!tool.takes_large_files) throw new Error("the files may be up to 3 MB together");
+        for (const f of given) files.push(f.size ? await connections.hand(f.at) : { name: path.basename(f.at), data: "" });
+      }
       const body = Buffer.from(JSON.stringify({ ...a.inputs, ...(files.length ? { $files: files } : {}) })).toString("base64");
       const r = await connections.use(a.connection, { method: "POST", path: `/tools/${encodeURIComponent(a.tool)}`, body, ...(a.why ? { why: a.why } : {}), ...(a.save_as ? { file: named(home, a.save_as) } : {}) });
       return r.waits ? Buffer.from(r.body, "base64").toString("utf8") : shown(r, a.save_as, a.tool);

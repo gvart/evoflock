@@ -25,14 +25,15 @@ export function valueField(f, { value, set, wrong = '', saved = null }) {
   return html`<div class="cnf" key=${id}><div><label for=${id}>${f.name}</label><span class="sm">${typeName(f.type)}${f.needed ? '' : ', if there is one'}</span></div>${what}${wrong ? html`<p id=${`${id}-w`} class="aiw" role="alert">${wrong}</p>` : ''}${hint ? html`<p id=${`${id}-h`} class="sm">${hint}</p>` : ''}</div>`
 }
 /** What a form begins with. */
-export const startOf = (kind) => Object.fromEntries(kind.fields.map((f) => [f.id, f.type === 'yesno' ? false : f.type === 'choice' && f.needed ? f.options[0] : f.start ?? '']))
+export const startOf = (kind) => Object.fromEntries(kind.fields.filter((f) => !f.made).map((f) => [f.id, f.type === 'yesno' ? false : f.type === 'choice' && f.needed ? f.options[0] : f.start ?? '']))
 
 /** A guide as it reads: "# " is a heading, "- " a point. Nothing in it is markup. */
 export function guideText(text) {
   const lines = text.split('\n').filter((l) => l.trim())
   return lines.length ? lines.map((l) => (/^#+ /.test(l) ? html`<h3 class="h2">${l.replace(/^#+ /, '')}</h3>` : /^[-*] /.test(l) ? html`<p class="cnl"><span aria-hidden="true">•</span><span>${l.slice(2)}</span></p>` : html`<p>${l}</p>`)) : html`<p>Nothing is written here yet. Without a guide an agent has to find out by itself how it works.</p>`
 }
-export const mayForm = (value, set) => html`<div role="radiogroup" aria-label="What may they do with it?" class="cnm">${MAY.map(([k, t, s]) => html`<label><input type="radio" name="may" value=${k} ?checked=${value === k} onchange=${() => set(k)}><span><b>${t}</b><span class="sm">${s}</span></span></label>`)}</div>`
+/** `always`: nothing is ever done with it without a yes, so there is no choice for that. */
+export const mayForm = (value, set, always = false) => html`<div role="radiogroup" aria-label="What may they do with it?" class="cnm">${(always ? [MAY[0], ['ask', 'Ask me before each post', 'You see it whole, and it goes out only after your yes.']] : MAY).map(([k, t, s]) => html`<label><input type="radio" name="may" value=${k} ?checked=${value === k || (always && k === 'ask' && value === 'alone')} onchange=${() => set(k)}><span><b>${t}</b><span class="sm">${s}</span></span></label>`)}</div>`
 /** Who may use it, with a tick for each. `word`: what stands beside a name. */
 export const whoForm = (list, on, flip, word = () => '') => html`<div class="cnw">${list.map((c) => html`<label key=${`w-${c.id}`}>${byId(c.id) ? creature(byId(c.id), 36, { awake: true }) : ''}<span class="el">${nameHere(c)}</span><span class="sm">${word(c)}</span><input type="checkbox" ?checked=${on(c)} onchange=${(e, el) => flip(c, el.checked)}></label>`)}${list.length ? '' : html`<p class="asn">Nobody lives here yet.</p>`}</div>`
 export const LOCKED = 'The app keeps the key, locked on this computer, and uses it for whoever has a tick. No agent ever sees it.'

@@ -22,7 +22,7 @@ async function world(t: { after(fn: () => unknown): void }, has = true, answers:
   const server = http.createServer((req, res) => {
     let b = "";
     req.on("data", (c) => (b += c)).on("end", () => {
-      const body = b ? JSON.parse(b) : null;
+      const body = req.headers["content-type"] === "application/octet-stream" ? b.length : b ? JSON.parse(b) : null;
       seen.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, body });
       const send = (s: number, v: unknown) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(v)); };
       const set = answers[`${req.method} ${req.url}`];
@@ -159,4 +159,22 @@ test("connection_tool: a tool by its name, with files, and what comes back; the 
   assert.deepEqual(fs.readFileSync(path.join(w.home, "made", "b.png")), SOUND);
   next = reply("text/plain", "no luck", 500);
   assert.match(await call("connection_tool", { connection: "c1", tool: "draw" }), /^It did not work:\s+no luck/);
+});
+
+test("connection_tool: a file too large for a call is handed over before it, but only where the tool takes such files", async (t) => {
+  const reply = (v: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: Buffer.from(JSON.stringify(v)).toString("base64") });
+  const answers: Record<string, unknown> = { "POST /connections/c1": reply({ name: "send_mail" }), "POST /connections/files?name=film.mp4&size=4194304": { id: "f1" }, "POST /connections/files?name=a.png&size=5": { id: "f2" } };
+  const w = await world(t, true, answers);
+  w.brain.setState(CONNECTIONS_KEY, "1");
+  const c = await w.client();
+  const call = async () => ((await c.callTool({ name: "connection_tool", arguments: { connection: "c1", tool: "upload_video", files: ["film.mp4", "a.png"] } })) as any).content[0].text as string;
+  fs.writeFileSync(path.join(w.home, "film.mp4"), Buffer.alloc(4 * 1024 * 1024, "x"));
+  fs.writeFileSync(path.join(w.home, "a.png"), SOUND);
+  assert.match(await call(), /up to 3 MB together/);
+  assert.deepEqual(w.seen.map((x) => x.body.path), ["/tools/upload_video"], "nothing was sent");
+  answers["POST /connections/c1"] = reply({ name: "upload_video", takes_large_files: true });
+  await call();
+  const [, , film, picture, made] = w.seen;
+  assert.deepEqual([film!.auth, film!.body, picture!.url], ["Bearer tok", 4 * 1024 * 1024, "/connections/files?name=a.png&size=5"]);
+  assert.deepEqual(JSON.parse(Buffer.from(made!.body.body, "base64").toString()), { $files: [{ name: "film.mp4", held: "f1" }, { name: "a.png", held: "f2" }] });
 });

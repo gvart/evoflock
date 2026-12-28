@@ -7,6 +7,7 @@ import { callWith, tryConnection } from './connection-call.ts'
 import { mailFile, mailText, newMails, type MailNews, type MailText } from './connection-mail.ts'
 import { isSecret, kindOf, KINDS, type Field, type Kind, type May, type Use, type Value, type Values } from './connection-kinds.ts'
 import { hasTools } from './connection-tools.ts'
+import { beginSign, endSign } from './google-sign.ts'
 import { linkOf } from './tool-calendar.ts'
 import { mailServers } from './tool-mail.ts'
 import type { Money, Today, UseView } from './connection-uses.ts'
@@ -26,6 +27,8 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-add'; set: unknown } | { do: 'connection-change'; id: string; set: unknown } | { do: 'connection-remove'; id: string }
   | { do: 'connection-give'; id: string; creature: number; give: unknown; far?: FarPlace }
   | { do: 'connection-test'; id?: string; set?: unknown }
+  /** a sign-in at the service itself: begun, with the port where the browser finds this house, and ended with the address it came to */
+  | { do: 'connection-sign'; id: string; port: number | null } | { do: 'connection-signed'; address: unknown }
   /** whether this creature asks before it changes something, also where the connection would let it do so alone */
   | { do: 'connection-asks'; creature: number; asks: unknown; far?: FarPlace }
   /** what is new there, for the owner's own use (starts.ts): it only looks */
@@ -39,7 +42,7 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
 /** How a value is shown: a secret only by its end, and a short one not even by that. */
 export type Shown = Value | { set: true; end: string | null; kind?: string }
-export type ConnectionView = { id: string; name: string; kind: string; kindName: string; icon: string; fields: Field[]; guide: string; may: May; usable: boolean; values: Record<string, Shown>
+export type ConnectionView = { id: string; name: string; kind: string; kindName: string; icon: string; fields: Field[]; guide: string; may: May; usable: boolean; signs?: Kind['signs']; always?: true; values: Record<string, Shown>
   who: number[]; test: { at: number; ok: boolean; say: string } | null; money: Money | null; /** null: the relay does not say */ today: Today | null }
 /** One thing that is new, such as an issue. `n` rises. `belongs`: whoever wrote it is one of the project's own people. */
 export type NewsItem = { n: number; at: number; title: string; text: string; by: string; belongs: boolean; open: boolean; link: string | null }
@@ -50,7 +53,7 @@ export type ConnectionAnswer = { connections?: ConnectionView[]; kinds?: KindVie
   /** those of paired computers that do not ask first */ farFree?: number[]
   /** `gone`: whoever did it lives no more */ uses?: (Omit<UseView, 'life'> & { gone?: true })[]
   /** the oldest first */ news?: NewsItem[]; mails?: MailNews; mail?: MailText; /** in base64 */ file?: string
-  /** which one a command was about */ about?: { id: string; name: string; kind: string }; test?: { ok: boolean; say: string }; /** by field, what is wrong with it */ wrong?: Record<string, string>; note?: string }
+  /** which one a command was about */ about?: { id: string; name: string; kind: string }; test?: { ok: boolean; say: string }; /** by field, what is wrong with it */ wrong?: Record<string, string>; note?: string; /** where a person signs in */ url?: string }
 /** A creature that lives here, its data folder, and where it reaches the relay. */
 export type Home = Place & { data: string; relay: string | null; /** it lives on a paired computer, which keeps its way in: here only the mark of its token is known, when one was made now */ far?: { mark?: string } }
 /** A creature of a paired computer, as the house is told of it for one command: which life it is in, and the mark of the token its computer made for it. */
@@ -105,6 +108,7 @@ function checkValue(f: Field, v: unknown): { value: Value } | { wrong: string } 
 /** What can only be said of all the values of a form together. */
 function wrongTogether(kind: string, v: Values): Record<string, string> {
   if (kind === 'mail') { const s = mailServers(v); return 'wrong' in s ? s.wrong : {} }
+  if (kind === 'youtube' && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(String(v.client))) return { client: 'This is not a Client ID of Google. It ends with .apps.googleusercontent.com.' }
   if (kind === 'callink' && !linkOf(v.secret)) return { secret: 'This is not a link. It begins with https:// or webcal:// and often ends with .ics.' }
   return {}
 }
@@ -114,6 +118,7 @@ function checkValues(kind: Kind, v: unknown, old?: Values): Values {
   if (Object.keys(v).some((k) => !kind.fields.some((f) => f.id === k))) throw new Refused(400, 'values has fields that this kind does not have')
   const out: Values = {}, wrong: Record<string, string> = {}
   for (const f of kind.fields) {
+    if (f.made) { if (Object.hasOwn(v, f.id) && v[f.id]) throw new Refused(400, `${f.name} cannot be typed in`); continue }
     const given = Object.hasOwn(v, f.id) ? v[f.id] : isSecret(f) ? undefined : old?.[f.id]
     const empty = given === undefined || given === null || (typeof given === 'string' && !given.trim())
     if (empty && isSecret(f) && old?.[f.id] !== undefined) { out[f.id] = old[f.id]!; continue }
@@ -125,6 +130,8 @@ function checkValues(kind: Kind, v: unknown, old?: Values): Values {
   const { use } = kind
   // as it travels in a header or an address
   if (use && !wrong[use.secret] && typeof out[use.secret] === 'string' && use.how !== 'basic' && use.how !== 'tools' && !(use.how === 'path' ? /^[\w:-]+$/ : /^[\x21-\x7e]+$/).test(out[use.secret] as string)) wrong[use.secret] = 'A key has only letters, digits and signs, and no spaces.'
+  // what a sign-in gave belongs to the values it was made with
+  if (old && kind.fields.every((f) => f.made || out[f.id] === old[f.id])) for (const f of kind.fields) if (f.made && old[f.id] !== undefined) out[f.id] = old[f.id]!
   if (!Object.keys(wrong).length) Object.assign(wrong, wrongTogether(kind.id, out))
   if (Object.keys(wrong).length) throw new Wrong(wrong)
   return out
@@ -199,6 +206,7 @@ function useOf(fields: Field[], v: unknown): Use | null {
 const endOf = (s: string) => (s.length >= 12 ? s.slice(-4) : null)
 function shown(f: Field, v: Value): Shown {
   if (!isSecret(f)) return v
+  if (f.made) return { set: true, end: null }
   if (f.type === 'secret') return { set: true, end: endOf(String(v)) }
   const [, sort, body] = KEY_BLOCK.exec(String(v)) ?? []
   const raw = (body ?? '').replace(/\s/g, '')
@@ -292,7 +300,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         return yes({
           connections: s.connections.map((x) => {
             const k = kindFor(x)
-            return { ...about(x), kindName: k?.name ?? x.kind, icon: k?.icon ?? 'spark', fields: k?.fields ?? [], guide: x.guide, may: x.may, usable: !!k?.use,
+            return { ...about(x), kindName: k?.name ?? x.kind, icon: k?.icon ?? 'spark', fields: k?.fields ?? [], guide: x.guide, may: x.may, usable: !!k?.use, ...(k?.signs ? { signs: k.signs } : {}), ...(k?.always ? { always: true as const } : {}),
               values: Object.fromEntries((k?.fields ?? []).flatMap((f) => (x.values[f.id] === undefined ? [] : [[f.id, shown(f, x.values[f.id]!)]]))), who: [...here.filter((p) => givenTo(x, p)).map((p) => p.id), ...x.given.filter((g) => g.creature >= FAR_BASE).map((g) => g.creature)], test: x.test ?? null, money: x.money ?? null, today: today && (today[x.id] ?? { uses: 0, cost: 0 }) }
           }),
           creatures: here.map((p) => ({ creature: p.id, asks: !s.free?.some((f) => f.creature === p.id && (p.life === null || f.life === p.life)), ...(knows(p) ? {} : { old: true as const }) })),
@@ -369,6 +377,23 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           if (then && JSON.stringify(then.values) === JSON.stringify(x.values)) put({ ...then, test: { at: now(), ...test } })
         }
         return yes({ about: about(x), test })
+      }
+      case 'connection-sign': {
+        const x = known()
+        if (itsKind(x).signs !== 'google') throw new Refused(400, 'nobody signs in for this one')
+        if (c.port !== null && !(Number.isSafeInteger(c.port) && (c.port as number) > 0 && (c.port as number) < 65536)) throw new Refused(400, 'port must be a port')
+        if (!x.values.client || !x.values.pass) throw new Refused(409, 'Type the Client ID and the Client secret first.')
+        return yes({ about: about(x), url: beginSign(x.id, String(x.values.client), c.port as number | null, now()) })
+      }
+      case 'connection-signed': {
+        const got = await endSign(c.address, (id) => { const x = s.connections.find((y) => y.id === id); return x?.values.client && x.values.pass ? { client: String(x.values.client), pass: String(x.values.pass) } : null }, now()).catch((err) => { throw err instanceof NotCalled ? new Refused(err.status, err.message) : err })
+        // as it is now: it may have been changed meanwhile
+        s = readStore(dir)
+        const x = s.connections.find((y) => y.id === got.connection)
+        if (!x || x.values.client !== got.client) throw new Refused(409, 'This connection was changed or removed meanwhile. Start the sign-in again.')
+        const { test: _, ...rest } = x
+        put({ ...rest, values: { ...x.values, grant: got.grant } })
+        return yes({ about: about(x) })
       }
       case 'connection-kind-add': {
         if (s.kinds.length >= MAX_OWN_KINDS) throw new Refused(409, `there can be ${MAX_OWN_KINDS} kinds of your own`)

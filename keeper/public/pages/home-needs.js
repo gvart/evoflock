@@ -107,6 +107,8 @@ export async function many(steps, words) {
 // ---- all of it, before a yes
 const TASK = (t) => html`<li><b>${t.right ? 'Right' : t.right === false ? 'Wrong' : 'Not marked'}</b><span>${t.ask}</span>${t.said ? html`<span class="sf">“${t.said}”</span>` : ''}${t.why ? html`<span class="sm">${t.why}</span>` : ''}</li>`
 const files = (l) => (l?.length ? html`<p class="tg">${l.map((f) => html`<a class="tx" href=${fileUrl(f.id)} target="_blank" rel="noopener">${icon('file', 18)}${f.name}</a>`)}</p>` : '')
+/** What it would send, as it is: the films and pictures of a call that waits. */
+const seenFiles = (id, l) => (l?.length ? html`<div class="nwm">${l.map((f) => { const src = `/api/asks/${encodeURIComponent(id)}/file/${f.n}`; return f.type.startsWith('video/') ? html`<video key=${f.n} src=${src} controls preload="metadata" playsinline aria-label=${f.name}></video>` : html`<img key=${f.n} src=${src} alt=${f.name}>` })}</div>` : '')
 export async function wholeOf(it) {
   const w = it.wait
   if (w.call) {
@@ -115,7 +117,7 @@ export async function wholeOf(it) {
     // a mail, an event or a tool reads as what it is, not as the call that makes it
     if (c.shown) {
       const long = (v) => v.length > 200 || v.includes('\n')
-      return html`<dl class="nwd"><div><dt>Through</dt><dd>${c.connection.name}<span class="sm"> ${c.to}</span></dd></div><div><dt>Does</dt><dd>${c.shown.tool}</dd></div>${c.shown.lines.filter((l) => !long(l.value)).map((l) => html`<div><dt>${l.name}</dt><dd>${l.value}</dd></div>`)}</dl>${c.shown.lines.filter((l) => long(l.value)).map((l) => html`<h3 class="lab nwh">${l.name}</h3><pre class="nwp" tabindex="0">${l.value}</pre>`)}${cutOff}`
+      return html`${seenFiles(w.id, c.shown.files)}<dl class="nwd"><div><dt>Through</dt><dd>${c.connection.name}<span class="sm"> ${c.to}</span></dd></div><div><dt>Does</dt><dd>${c.shown.tool}</dd></div>${c.shown.lines.filter((l) => !long(l.value)).map((l) => html`<div><dt>${l.name}</dt><dd>${l.value}</dd></div>`)}</dl>${c.shown.lines.filter((l) => long(l.value)).map((l) => html`<h3 class="lab nwh">${l.name}</h3><pre class="nwp" tabindex="0">${l.value}</pre>`)}${cutOff}`
     }
     return html`<dl class="nwd"><div><dt>Through</dt><dd>${c.connection.name}</dd></div><div><dt>To</dt><dd class="mn">${c.method} ${c.to}${c.path}</dd></div>${Object.entries(c.headers ?? {}).map(([k, v]) => html`<div><dt>${k}</dt><dd class="mn">${v}</dd></div>`)}</dl>${c.text ? html`<pre class="mn nwp" tabindex="0">${c.text}</pre>` : c.size ? html`<p class="sm">${c.size} bytes that are not text.</p>` : ''}${cutOff}`
   }

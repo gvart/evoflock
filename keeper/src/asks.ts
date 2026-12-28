@@ -9,8 +9,8 @@ import type { ActView, Roles } from './roles.ts'
 /** What waits for a person's yes, in one list: calls over a connection, which the relay keeps and makes, and what a role
  *  asks for, which the helper does. */
 export type Ask = { id: string; creature: number; at: number; state: AskView['state'] | ActView['state']; answeredAt: number | null; say: string | null } & ({ call: AskView } | { act: ActView } | /** something a policy lets it do after a yes; whoever asked tries again */ { grant: AccessAsk } | /** about a project of a team; web-projects.ts has them */ { work: Waiting })
-export type AskAnswer = { asks?: Ask[]; /** the relay does not answer: calls may wait that are not in the list */ away?: true; one?: Ask; body?: string; /** as RoleAnswer has it */ yours?: true }
-export type AskCommand = { do: 'ask-list' } | /** closes what needs no answer any more, as the person allowed it in another way; `asks` has them */ { do: 'ask-met' } | { do: 'ask-answer'; id: string; yes: unknown; why?: unknown; /** a no to this one question only */ part?: unknown; /** `always`: a yes that holds until it is taken back; else for a day */ for?: unknown } | { do: 'ask-body'; id: string }
+export type AskAnswer = { asks?: Ask[]; /** the relay does not answer: calls may wait that are not in the list */ away?: true; one?: Ask; body?: string; /** a piece of a file of a call; data in base64 */ piece?: { name: string; size: number; data: string }; /** as RoleAnswer has it */ yours?: true }
+export type AskCommand = { do: 'ask-list' } | /** closes what needs no answer any more, as the person allowed it in another way; `asks` has them */ { do: 'ask-met' } | { do: 'ask-answer'; id: string; yes: unknown; why?: unknown; /** a no to this one question only */ part?: unknown; /** `always`: a yes that holds until it is taken back; else for a day */ for?: unknown } | { do: 'ask-body'; id: string } | /** a piece of a file, from that byte on */ { do: 'ask-file'; id: string; n: number; from: number }
 
 const LIST_MS = 3000, YES_MS = 60_000
 const ofCall = (v: AskView): Ask => ({ id: v.id, creature: v.creature, at: v.at, state: v.state, answeredAt: v.answeredAt, say: v.say, call: v })
@@ -60,6 +60,10 @@ export function makeAsks(relay: { port: number; models: string } | null, roles: 
           if (!call) throw new Refused(404, 'no such question')
           return { body: (await ofRelay(`/${id}/body`, LIST_MS)).body as string }
         }
+        case 'ask-file': {
+          if (!call || !Number.isSafeInteger(c.n) || !Number.isSafeInteger(c.from)) throw new Refused(404, 'no such file')
+          return { piece: await ofRelay(`/${id}/file/${c.n as number}?from=${c.from as number}`, LIST_MS * 3) as { name: string; size: number; data: string } }
+        }
         default: throw new Refused(400, 'unknown command')
       }
     },
@@ -81,4 +85,4 @@ const GRANTS: Record<string, (named: string) => string> = { 'board:found': () =>
   'chat:write': (n) => `write in the room ${n}`, 'chat:files': () => 'send files in Talk',
   'whiteboard:found': (n) => `make a new whiteboard: ${n}`, 'whiteboard:write': (n) => `change the whiteboard ${n}`, 'whiteboard:comment': (n) => `comment on the whiteboard ${n}`, /** it says itself what: bring someone, or what one may do */ 'whiteboard:manage': (n) => n }
 export const askText = (a: Ask, nameOf: (id: number) => string | null): string =>
-  'work' in a ? a.work.text : 'grant' in a && a.grant.right ? `It wants to ${wantsTo(a.grant, nameOf)}.` : 'grant' in a ? `It wants to ${GRANTS[a.grant.act]?.(a.grant.named || 'it is on') ?? `do ${a.grant.act} with ${a.grant.named || a.grant.thing}`}. A yes holds for a day.` : 'call' in a ? `It wants to ${DOES[a.call.does]} with ${a.call.connection.name}.` : `It wants to ${ACTS[a.act.tool](a.act.target === null ? 'nobody' : nameOf(a.act.target) ?? `number ${a.act.target}`, a.act)}.`
+  'work' in a ? a.work.text : 'grant' in a && a.grant.right ? `It wants to ${wantsTo(a.grant, nameOf)}.` : 'grant' in a ? `It wants to ${GRANTS[a.grant.act]?.(a.grant.named || 'it is on') ?? `do ${a.grant.act} with ${a.grant.named || a.grant.thing}`}. A yes holds for a day.` : 'call' in a ? `It wants to ${a.call.shown?.wants ?? `${DOES[a.call.does]} with ${a.call.connection.name}`}.` : `It wants to ${ACTS[a.act.tool](a.act.target === null ? 'nobody' : nameOf(a.act.target) ?? `number ${a.act.target}`, a.act)}.`

@@ -1268,7 +1268,7 @@ A connection is something a creature may use without having its password or key:
 - With `alone`, a creature can do whatever that account can, also make a new key there and read it. Give a key with few rights.
 - **A limit in money** is `money: {each, day}` in dollars: what one use costs, as you say it, and the most for a day. Services tell their prices in too many ways to read them, so the relay counts `each` for every call that does more than look, for all creatures together, and refuses the next one when the day has no room for it. It begins again at midnight. A call that the service refused, or that never reached it, costs nothing; when nobody knows, it counts. What the service really takes can be different, so set a limit there too. `null` takes the limit away.
 - **What was made with it** lists calls that did more than look, and every answer that was kept in a file with `save_as`. A creature with an older engine doesn't say the name of the file. What a creature downloads in another way, with its shell for example, is not in the list.
-- **Kept, but not usable yet:** Bluesky, Reddit, YouTube, Instagram, Spotify, Suno and private keys for computers. They can't be given to a creature. For those, an account with its password still works as before.
+- **Kept, but not usable yet:** Bluesky, Reddit, Spotify, Suno and private keys for computers. They can't be given to a creature. For those, an account with its password still works as before.
 - The creature on the machine itself has sudo and could read all of this. Creatures in containers can't.
 - The engine has to be updated too. Until then a creature isn't told of its connections, and the answer to giving says so.
 - An older version of the observatory reads `ask` as `look`, so going back never allows more.
@@ -1290,7 +1290,38 @@ These four kinds offer tools. A creature names a tool and gives its inputs, and 
 - **Google Calendar** takes no app password either, so it can only be read, by its link: in the calendar's settings, "Secret address in iCal format". Google can take hours to show a change there. Whoever has the link can read the calendar, so it is kept as a secret.
 - **Calendars.** The password goes only to the server you entered, and for iCloud to its other servers. Repeating events are read as single dates. One single date of them can't be changed or deleted, only all of them together, and not their time. New repeating events and invitations are not possible.
 - **Tool servers** are reached over the web (streamable HTTP), with version 2026-07-28 of the protocol or the ones before it. Programs that run on your computer (stdio) and servers with only the old way (HTTP with SSE) are not. A server that wants you to sign in on its page needs a key instead. What a tool says of itself, that it only reads, counts only if you tick **Believe it when it says that a tool only reads**; until then each use waits for your yes. Files in an answer are kept in the creature's folder `received`.
-- An answer of a tool can be up to 5 MB, and files a creature sends up to 3 MB together.
+- An answer of a tool can be up to 5 MB, and files a creature sends up to 3 MB together. Tools that take large files, such as a video, take up to 1 GB each: see "YouTube, Instagram and TikTok".
+
+### YouTube, Instagram and TikTok
+
+You sign in at the service itself, never here: the app keeps no password of these accounts. **Every upload and every post waits for your yes**, also with a connection that may otherwise act alone, and nothing can switch that off. Before the yes you see the video or the pictures, the text, the account and who will see it. A yes by Telegram is not possible for these, because you can't see the video there.
+
+| Kind | What you enter | What a creature can do |
+|---|---|---|
+| **YouTube** | a Client ID and Client secret of your own from Google, then you sign in with Google | `my_channel`, `find_videos`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
+| **Instagram and TikTok** | a key of Buffer, where you connected your accounts | `list_accounts`, `find_posts`, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
+
+**Setting up YouTube**, about five minutes, once:
+
+1. Open [Google's page](https://console.cloud.google.com/auth/overview/personal) with the Google account of the channel. Make a project if it asks for one, and choose **Personal**. Such an app works only for your own account, so Google checks nothing and the sign-in does not end after a week.
+2. Make a client of the type **Desktop app**. Copy the Client ID and the Client secret at once: Google shows the secret only then.
+3. Switch on **YouTube Data API v3** for the same project, in the library of APIs.
+4. In Evoflock: Connections, Add a connection, YouTube. Paste both, then **Sign in with Google**, choose the channel, and tick both boxes. If your browser is on another computer than Evoflock, it ends on a page that can't be reached: copy its address and paste it.
+
+**Setting up Instagram and TikTok:** make an account at [Buffer](https://publish.buffer.com), which is free for three accounts, and connect Instagram and TikTok there. Instagram must be a business or creator account. Then make a key under Settings, API, that may read and write posts and files, and paste it in Evoflock. Both services let only programs that they have checked post for everyone to see. Buffer is one of them, Evoflock is not.
+
+- **What it can't do:** delete or change a video or a post, answer comments, or change your account. You take the sign-in back at [Google](https://myaccount.google.com/connections), or the key at Buffer.
+- **Made with AI.** A creature has to say whether a voice, a face or a scene looks real but was made by AI. You see the answer before your yes, and the service is told. For YouTube it also has to say whether the video is for children.
+- **Large files.** A creature hands a video over to `keeper-relay` before it asks, so what goes up is the very file you looked at. It is kept in `/var/lib/keeper-relay/files` until it went out or you said no, at the most for 7 days, and is not part of a backup. One file may have 1 GB, those of one creature 2 GB, and 1 GB of the disk always stays free.
+- **After your yes** a large video can take some minutes. The creature is told when it is there, with its link. When the connection breaks it goes on from where it was; when it breaks at the very end, the answer says that nobody knows, so that nothing is put up twice.
+- **Limits of others.** YouTube takes 100 uploads a day for each project. Buffer's free plan answers 600 times in 24 hours, and Instagram's and TikTok's own rules for length and shape hold.
+- **What it was tried with:** stand-ins for Google and Buffer. No real account was used yet.
+
+| | |
+|---|---|
+| `POST /api/connections/<id>/sign` | begins the sign-in: `{url, direct}`. `direct`: the browser finds its way back by itself |
+| `POST /api/connections/signed` `{address}` | ends it with the address the browser came to. `GET /auth/google` does the same for the browser itself |
+| `GET /api/asks/<id>/file/<n>` | a picture or film of a call that waits, also a part of it (`Range`) |
 
 ### Folders on your own computer
 

@@ -8,6 +8,7 @@ import { cost, type Price } from './money.ts'
 import { connectionRoutes } from './connection-call.ts'
 import { doorRoutes, hub } from './doors.ts'
 import { openAsks, type Asks } from './connection-asks.ts'
+import { heldFiles, type HeldFiles } from './held-files.ts'
 import { openUses, type Uses } from './connection-uses.ts'
 import { MAX_DAYS, type Spend } from './spend.ts'
 import { boundOf, isOff } from './bounds.ts'
@@ -31,10 +32,14 @@ export type RelayOptions = {
   connections?: string
   /** the file of the calls that wait for a yes; without it none that needs one is made */
   asks?: string
+  /** the folder of the large files that such calls send; without it none is taken */
+  files?: string
   /** the file of what was done with the connections; without it none that costs money is used */
   uses?: string
   /** what paid models cost; no other call touches it */
   spend: Spend
+  /** how long whoever says yes to a call with a large file waits for its end; only for tests */
+  patient?: number
   /** the time as this computer has it, and one that only runs forward; both in ms */
   clock?: { now(): number; mono(): number }
   /** where an address really is: only for tests, which put a server of their own there */
@@ -112,7 +117,13 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     if (!uses && o.uses !== undefined) try { uses = openUses(o.uses, { zone: () => readDesk(o.dir).timeZone, now: o.clock?.now ?? Date.now }) } catch (err) { console.error('what was done with connections cannot be opened:', (err as Error).message) }
     return uses
   }
-  const connections = o.connections === undefined ? null : connectionRoutes(o.connections, openedAsks, openedUses, () => { try { return readDesk(o.dir).timeZone } catch { return 'UTC' } })
+  let files: HeldFiles | null = null
+  const openedFiles = (): HeldFiles | null => {
+    const a = openedAsks()
+    if (!files && a && o.files !== undefined) try { files = heldFiles(o.files, () => openedAsks()?.held() ?? new Set(), o.clock?.now) } catch (err) { console.error('the folder for large files cannot be used:', (err as Error).message) }
+    return files
+  }
+  const connections = o.connections === undefined ? null : connectionRoutes(o.connections, openedAsks, openedUses, () => { try { return readDesk(o.dir).timeZone } catch { return 'UTC' } }, openedFiles, o.patient)
   const claude = claudeRoute(o)
   /** theirs: it is what a provider said, in our words. With rules an error looks as in that format. */
   const refuse = (res: ServerResponse, rules: FormatRules | undefined, status: number, message: string, more: { headers?: OutgoingHttpHeaders; theirs?: Kind } = {}) => {
@@ -362,7 +373,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       if (me !== null) fromWhere(me)
       // one that lives here and has its connections in the house
       if (me !== null && me < FAR_BASE && farOf(o.dir, me)?.connections) return passOn(req, res, token, null)
-      return connections.creature(req, res, address, token)
+      return connections.creature(req, res, address, token, query)
     }
     const who = token ? byToken(o.dir, token) : null
     if (!who) throw new Refused(401, SAYS.token)

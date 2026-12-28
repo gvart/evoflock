@@ -15,6 +15,7 @@ import { back, chooseKind, forget, newForm } from './connections-new.js'
 import { madePart, moneyPart, usesOf } from './connections-uses.js'
 import { forgetKind, kindForm } from './connections-kind.js'
 import { logins } from './connections-logins.js'
+import { signPart, stopSign } from './connections-sign.js'
 import { LOCKED, NOT_YET, guideText, mayForm, nameHere, names, valueField, whoForm, wrongOf } from './connections-parts.js'
 
 const WIDE = 4 // so many have a column each; with more, or on a phone, one is chosen
@@ -98,10 +99,11 @@ function detail(cx) {
   const state = !x.usable ? '' : d.busy === 'test' ? html`<span class="mds" role="status">It is being tried</span>` : html`<span class=${`mds ${t ? (t.ok ? 'ok' : 'bad') : ''}`}>${t ? icon(t.ok ? 'check' : 'warn', 18, 2.2) : ''}${t ? `${t.ok ? 'Works' : 'Didn’t work'}, tried ${tried(t.at)}` : 'Not tried yet'}</span>`
   return html`<div class="cnp" key="one" data-cx="connection" data-id=${x.id}><div class="cnh">${back(cx.href('connections'), 'All connections')}${sign(x.icon, 58)}<div><h1>${x.name}</h1><p class="sm">${x.kindName}</p></div>${state}${x.usable ? html`<button type="button" class="btn" ?disabled=${!!d.busy} onclick=${() => test(cx, x)}>Try it</button>` : ''}<button type="button" class="btn cnb" aria-label=${`More for ${x.name}`} aria-haspopup="menu" onclick=${(e, b) => { const r = b.getBoundingClientRect(); openCx(b, r.left, r.bottom + 6) }}>•••</button></div>
 ${x.usable ? (t && !t.ok ? html`<p class="cnn">${icon('warn', 18)}<span>${t.say}</span></p>` : '') : html`<p class="cnn">${icon('warn', 18)}<span>${NOT_YET}</span></p>`}
-<div class="cnc"><form class="bx cnv" novalidate onsubmit=${(e) => { e.preventDefault(); void saveValues(cx, x) }}><h2 class="h2">Values</h2>${x.fields.map((f) => valueField(f, { value: d.values[f.id] ?? (secret(f) ? '' : x.values[f.id] ?? (f.type === 'yesno' ? false : '')), saved: secret(f) && x.values[f.id] ? x.values[f.id] : null, wrong: d.wrong[f.id] ?? '', set: (v) => set({ values: { ...cx.state.d.values, [f.id]: v }, wrong: { ...d.wrong, [f.id]: '' } }) }))}${d.fail ? html`<p class="aiw" role="alert">${d.fail}</p>` : ''}<button type="submit" class="btn pri" ?disabled=${!Object.keys(d.values).length || !!d.busy}>${Object.keys(d.values).length ? 'Save the changes' : 'Nothing changed'}</button><p class="sm">${LOCKED}</p></form>
+${signPart(cx, x, () => test(cx, x))}
+<div class="cnc"><form class="bx cnv" novalidate onsubmit=${(e) => { e.preventDefault(); void saveValues(cx, x) }}><h2 class="h2">Values</h2>${x.fields.filter((f) => !f.made).map((f) => valueField(f, { value: d.values[f.id] ?? (secret(f) ? '' : x.values[f.id] ?? (f.type === 'yesno' ? false : '')), saved: secret(f) && x.values[f.id] ? x.values[f.id] : null, wrong: d.wrong[f.id] ?? '', set: (v) => set({ values: { ...cx.state.d.values, [f.id]: v }, wrong: { ...d.wrong, [f.id]: '' } }) }))}${d.fail ? html`<p class="aiw" role="alert">${d.fail}</p>` : ''}<button type="submit" class="btn pri" ?disabled=${!Object.keys(d.values).length || !!d.busy}>${Object.keys(d.values).length ? 'Save the changes' : 'Nothing changed'}</button><p class="sm">${LOCKED}</p></form>
 <section class="bx cnu"><div class="tg cngd"><h2 class="h2">Guide</h2><div class="sg" role="group" aria-label="Guide"><button type="button" class="ch" aria-pressed=${String(!d.edit)} onclick=${() => set({ edit: false })}>Read</button><button type="button" class="ch" aria-pressed=${String(d.edit)} onclick=${() => set({ edit: true, guide: d.guide ?? x.guide })}>Edit</button></div></div>
 ${d.edit ? html`<label class="vh" for="gd">Guide text</label><textarea id="gd" class="fd mn" maxlength="6000" spellcheck="false" value=${d.guide} oninput=${(e, el) => set({ guide: el.value })}></textarea><button type="button" class="btn pri" ?disabled=${d.guide === x.guide} onclick=${saveGuide}>Save the guide</button>` : html`<div class="cngt">${guideText(d.guide ?? x.guide)}</div>`}<p class="sm">The agent reads this first. It never holds a password or key.</p></section>
-<aside class="cna">${x.usable ? html`<section><h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => has(cx, x, c), (c, on) => give(cx, x, c, on), (c) => word(cx, x, c))}</section><section><h2 class="lab">What may they do with it?</h2>${mayForm(d.may ?? x.may, async (may) => { set({ may }); await did(() => patch(`/connections/${x.id}`, { may }), 'Saved.'); await cx.reload(); set({ may: undefined }) })}</section>${asks(cx, x)}` : html`<p class="asn">When agents can use ${x.kindName} one day, you tick here who may.</p>`}</aside>${x.usable ? html`<div class="cnex">${moneyPart(cx, x)}${madePart(cx, x)}</div>` : ''}</div></div>`
+<aside class="cna">${x.usable ? html`<section><h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => has(cx, x, c), (c, on) => give(cx, x, c, on), (c) => word(cx, x, c))}</section><section><h2 class="lab">What may they do with it?</h2>${mayForm(d.may ?? x.may, async (may) => { set({ may }); await did(() => patch(`/connections/${x.id}`, { may }), 'Saved.'); await cx.reload(); set({ may: undefined }) }, x.always)}</section>${asks(cx, x)}` : html`<p class="asn">When agents can use ${x.kindName} one day, you tick here who may.</p>`}</aside>${x.usable ? html`<div class="cnex">${moneyPart(cx, x)}${madePart(cx, x)}</div>` : ''}</div></div>`
 }
 
 const isNew = (cx) => cx.sub[0] === 'new' || cx.sub[0] === 'kind'
@@ -118,6 +120,6 @@ export default {
     if (cx.sub[0] === 'kind') return kindForm(cx)
     return cx.sub[0] ? detail(cx) : list(cx)
   },
-  turn(cx) { if (cx.sub[0] !== 'new' || !cx.sub[1]) forget(); if (cx.sub[0] !== 'kind') forgetKind(); if (!isNew(cx)) cx.state.d = undefined; cx.el.scrollTop = 0; void cx.reload() },
-  leave() { forget(); forgetKind() },
+  turn(cx) { stopSign(); cx.state.sign = undefined; if (cx.sub[0] !== 'new' || !cx.sub[1]) forget(); if (cx.sub[0] !== 'kind') forgetKind(); if (!isNew(cx)) cx.state.d = undefined; cx.el.scrollTop = 0; void cx.reload() },
+  leave() { stopSign(); forget(); forgetKind() },
 }

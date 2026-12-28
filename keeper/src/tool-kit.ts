@@ -1,22 +1,27 @@
 import type { Does } from './connection-asks.ts'
 import type { Values } from './connection-kinds.ts'
 import { Refused } from './formats.ts'
+import { pieceOf, type Held } from './held-files.ts'
 
 /** What the tools of a connection are made of. A creature names a tool and gives its inputs; what the service itself speaks
  *  is spoken here. */
 export type Input = { type: 'string' | 'boolean' | 'integer' | 'array'; description: string; maxLength?: number; minimum?: number; maximum?: number; items?: { type: 'string'; maxLength?: number }; maxItems?: number }
-export type File = { name: string; data: Buffer }
+/** A file that came with the call, or a large one that was handed over before it: then `data` is empty and `held` says where it is. */
+export type File = { name: string; data: Buffer; held?: Held }
+export const sizeOfFile = (f: File): number => f.held?.size ?? f.data.length
+export const partOf = (f: File, from: number, length: number): Buffer => (f.held ? pieceOf(f.held.path, from, length) : f.data.subarray(from, from + length))
 /** `key`: of this connection as it is now and of who calls, for what is remembered between two calls. */
-export type At = { values: Values; signal: AbortSignal; zone: string; now: number; key: string }
+export type At = { values: Values; signal: AbortSignal; zone: string; now: number; key: string; /** a large file that whoever calls handed over */ held?(id: string): Held | null }
 /** One line of what a person reads before they say yes. */
 export type Line = { name: string; value: string }
 /** `failed`: the tool ran, and says that it did not work. */
-export type Result = { body: Buffer; type: string; failed?: true }
+export type Result = { body: Buffer; type: string; failed?: true; /** what came of it, for the person */ say?: string }
 export type Tool = {
-  name: string; about: string; /** it only reads */ looks: boolean; does?: Does; input: Record<string, Input>; needs: string[]; /** it takes files */ files?: true
+  name: string; about: string; /** it only reads */ looks: boolean; does?: Does; input: Record<string, Input>; needs: string[]; /** it takes files */ files?: true; /** what it wants, after "It wants to" */ wants?: string; /** also those too large to come with the call */ large?: true
+  /** each use waits for a yes, also where the connection may be used without one: what it does is seen by everyone */ always?: true
   run(a: Record<string, unknown>, at: At, files: File[]): Promise<Result>
   /** For the person: what stands in the place of an input that says little by itself, such as an id. null leaves one out. */
-  shows?(a: Record<string, unknown>, at: At): Promise<Record<string, string | Line[] | null>>
+  shows?(a: Record<string, unknown>, at: At, files: File[]): Promise<Record<string, string | Line[] | null>>
 }
 /** It went wrong, and nobody knows whether it was done. */
 export class Unsure extends Refused {}
