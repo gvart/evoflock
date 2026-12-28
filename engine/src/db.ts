@@ -211,6 +211,11 @@ export const migrations: string[] = [
   `
   ALTER TABLE wakes ADD COLUMN pays TEXT;
   `,
+  // of a question to its person: {about, stops}, what it is about and what can't go on until it is answered; or of words
+  // that take a question back: {settles}, the id of that question
+  `
+  ALTER TABLE messages ADD COLUMN brief TEXT;
+  `,
 ];
 
 function userVersion(db: DatabaseSync): number {

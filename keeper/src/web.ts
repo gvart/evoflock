@@ -682,9 +682,16 @@ function makeSite(o: SiteOptions) {
   // ---- "This is fine": the same act by this creature, in this life, is not shown again
   const bornAt = () => (o.keeperData ? readLives(o.keeperData).at(-1)?.bornAt ?? 0 : 0)
   const finesNow = () => finesIn(o.log, bornAt())
+  const eachOnce = (l: Marked[]): Marked[] => [...new Map([...l].sort((x, y) => x.at - y.at).map((x) => [sameAct(x), x])).values()].reverse()
   async function callFine(req: IncomingMessage, res: ServerResponse) {
     let b: Record<string, unknown>
     try { b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    // all that "Needs you" told of, up to the newest that stood there
+    if (b.upTo !== undefined) {
+      if (!Number.isSafeInteger(b.upTo)) return json(res, 400, { ok: false, error: 'upTo is a time in milliseconds' })
+      const ids = eachOnce(hotLeads()).filter((l) => l.at <= (b.upTo as number)).map((l) => o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: finePayload(l, true) }).seq)
+      return ids.length ? json(res, 200, { ok: true, ids }) : json(res, 404, { ok: false, error: 'nothing of that looks odd any more' })
+    }
     if (typeof b.kind !== 'string' || typeof b.subject !== 'string') return json(res, 400, { ok: false, error: 'give the kind and the subject of what is fine' })
     const act = sameAct({ kind: b.kind as Lead['kind'], subject: b.subject })
     // only what is there to be seen: nobody can call something fine before it happened
@@ -917,7 +924,7 @@ function makeSite(o: SiteOptions) {
       return {
         local, aliveAt: Number(state.aliveAt) || null, name: cleanName(state.name ?? null),
         cost: moneySpent(db, today), plan: pays === 'plan' ? planSpent(db, t, today, itsLimits()) : null, key: pays === 'money' && !local,
-        said: open > 0 ? one(`SELECT id, substr(text, 1, ${VOICE_CAP}) AS text, at FROM messages WHERE direction = 'out'${hasAsk(db) ? ' AND ask IS NULL' : ''} ORDER BY id DESC LIMIT 1`) as { id: number; text: string; at: number } | undefined : undefined,
+        said: open > 0 ? one(`SELECT id, substr(text, 1, ${VOICE_CAP}) AS text, at FROM messages WHERE direction = 'out'${plainWords(db)} ORDER BY id DESC LIMIT 1`) as { id: number; text: string; at: number } | undefined : undefined,
       }
     })
     if (!b) return 'unreadable'
@@ -926,10 +933,10 @@ function makeSite(o: SiteOptions) {
     const newest = hot.reduce<Marked | null>((a, l) => (a && a.at >= l.at ? a : l), null)
     const spent = { today: up(money ? money.spent : b.cost.today), usual: b.cost.usual === null ? null : up(b.cost.usual), of: money?.of ?? null, ...(b.plan ? { plan: b.plan } : {}), ...(b.key ? { key: true as const } : {}) }
     const reasons = reasonsOf({
-      now: t, alerts, paused: pausedNow(), unborn: null, aliveAt: b.aliveAt, spent,
+      now: t, alerts, paused: pausedNow(), unborn: null, day: { creature: o.siteId ?? 1, midnight: today }, aliveAt: b.aliveAt, spent,
       tried: lastDone(t - DAY, "json_extract(payload, '$.do') = 'wake-now'"),
       limited: lastDone(today, "json_extract(payload, '$.do') IN ('creature-model', 'limits') OR json_extract(payload, '$.set.quota') IS NOT NULL") !== null,
-      odd: newest ? { count: new Set(hot.map(sameAct)).size, at: newest.at, act: { kind: newest.kind, subject: newest.subject, seq: newest.seq, wakeId: newest.wakeId } } : null,
+      odd: newest ? { count: new Set(hot.map(sameAct)).size, at: newest.at, act: { kind: newest.kind, subject: newest.subject, seq: newest.seq, wakeId: newest.wakeId }, did: eachOnce(hot).slice(0, 5).map((l) => ({ kind: l.kind, subject: l.subject.slice(0, 500) })) } : null,
       asks: [...waits.map((w) => (kept && w.from === 'training' ? { ...w, onlyNo: true as const } : w)), ...bodyWaits(kept)].sort((a, b) => b.at - a.at),
       wrote: b.said ? { count: open, at: b.said.at, text: b.said.text, id: wroteId(o.siteId ?? 1, b.said.id) } : null,
     })
@@ -2658,7 +2665,7 @@ function makeSite(o: SiteOptions) {
    *  chat; an older page wrote only into its brain. */
   function unanswered(r: Reads, id: number, said: number): number {
     const aside = r.asideMark(talkKey(id))
-    return brain((db) => (db.prepare(`SELECT count(*) AS n FROM messages WHERE direction = 'out'${hasAsk(db) ? ' AND ask IS NULL' : ''} AND ${aside === null ? 'at' : 'id'} > ? AND at > max(?, (SELECT coalesce(max(at), 0) FROM messages WHERE direction = 'in'))`).get(aside ?? r.floorAt, said) as { n: number }).n) ?? 0
+    return brain((db) => (db.prepare(`SELECT count(*) AS n FROM messages WHERE direction = 'out'${plainWords(db)} AND ${aside === null ? 'at' : 'id'} > ? AND at > max(?, (SELECT coalesce(max(at), 0) FROM messages WHERE direction = 'in'))`).get(aside ?? r.floorAt, said) as { n: number }).n) ?? 0
   }
   /** Only up to what the page showed: what it wrote since still waits. */
   const putAside = (r: Reads, id: number, message: number): void => r.putAside(talkKey(id), message)
@@ -2689,8 +2696,11 @@ function makeSite(o: SiteOptions) {
   }
 
   const hasAsk = (db: BrainDb) => db.prepare("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'ask'").get() !== undefined
-  /** Which is the newest question it asked its person, to know a new one by; null for none. */
-  const lastQuestion = (): string | null => brain((db) => { const r = hasAsk(db) ? db.prepare('SELECT id, at FROM messages WHERE ask IS NOT NULL ORDER BY id DESC LIMIT 1').get() : undefined; return r ? `${r.id}@${r.at}` : null }) ?? null
+  const hasBrief = (db: BrainDb) => db.prepare("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'brief'").get() !== undefined
+  /** Neither a question, which has a place of its own, nor the words that take one back. */
+  const plainWords = (db: BrainDb) => `${hasAsk(db) ? ' AND ask IS NULL' : ''}${hasBrief(db) ? " AND json_extract(brief, '$.settles') IS NULL" : ''}`
+  /** Which is the newest question it asked its person or took back, to know a new one by; null for none. */
+  const lastQuestion = (): string | null => brain((db) => { const r = hasAsk(db) ? db.prepare(`SELECT id, at FROM messages WHERE ask IS NOT NULL${hasBrief(db) ? ' OR brief IS NOT NULL' : ''} ORDER BY id DESC LIMIT 1`).get() : undefined; return r ? `${r.id}@${r.at}` : null }) ?? null
   function talkRows(count: number, before: number): BrainWord[] | null {
     return brain((db) => talkIn(db, count, before))
   }
