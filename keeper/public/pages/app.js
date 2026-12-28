@@ -30,7 +30,7 @@ export default {
   leave: endDesktop,
   view(cx) {
     const n = features().length, phone = isPhone(), { tg, site } = cx.data
-    return frame(cx, { title: 'This app', line: 'How it looks, and what is only for you.', body: html`<div class="asg">
+    return frame(cx, { title: 'This app', line: 'How it looks, and what is only for you.', body: html`<div class="asg aps">
 ${desktopFirst(cx)}<section><h2 class="h2">Look</h2><div class="asr"><span><b>Light or dark</b><span class="sm">Only on this device.</span></span>${pick({ label: 'Light or dark', value: theme() === 'system' ? cx.state.desk?.prefs.theme ?? 'system' : theme(), options: [{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Like the computer' }], onchange: (t) => { setTheme(t); themeToo(cx, t) } })}</div>
 ${leads(cx, 'features', 'Features', `${n === FEATURES.length ? 'All' : n} of ${FEATURES.length} switched on${setOf() ? `: ${setOf().name.toLowerCase()}` : ''}. On every device.`, 'Change')}</section>
 <section><h2 class="h2">You</h2>${leads(cx, 'phone', 'Your phone', tg?.person ? 'Connected through Telegram.' : 'Reach them from Telegram.')}${leads(cx, 'account', 'Evoflock account', site?.state === 'in' ? 'Signed in. You can share agents.' : 'For sharing agents with others.')}</section>

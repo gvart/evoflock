@@ -8,4 +8,6 @@
   el.classList.toggle('m', innerWidth < 960)
   // the app's window on a Mac: no title bar, its buttons stand in the page (the end of shell.css)
   el.classList.toggle('mac', !!window.wrenApp?.mac)
+  // in the app the page behaves as a program does (native.css, lib/native.js)
+  el.classList.toggle('desk', !!window.wrenApp)
 })()

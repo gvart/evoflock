@@ -62,7 +62,7 @@ main { display: grid; justify-items: center; padding: 22px 20px 32px; }
 .card { display: grid; gap: 12px; padding: 20px; border-radius: 20px; background: var(--warn-bg); }
 .card code { overflow-wrap: anywhere; font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; -webkit-user-select: text; user-select: text; }
 details pre { max-height: 220px; margin-top: 10px; padding: 12px; overflow: auto; border-radius: 12px; background: var(--field); font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
-summary { cursor: pointer; color: var(--t3); font-size: 14px; }
+summary { cursor: default; color: var(--t3); font-size: 14px; }
 @media (prefers-reduced-motion: no-preference) { .steps .now::before { animation: turn 1s linear infinite; } @keyframes turn { to { transform: rotate(1turn); } } }
 @media (max-width: 620px) { .ways { grid-template-columns: 1fr; } }
 @media (max-width: 480px) { .two { grid-template-columns: 1fr; } }

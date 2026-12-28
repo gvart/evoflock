@@ -71,6 +71,7 @@ export default {
 | `lib/menu.js` | `menuFor('belief', (el) => ({ title, items }))` with `data-cx="belief"`: the right-click menu |
 | `lib/look.js` | dark (at first) or light, `size()`: how many live here |
 | `lib/features.js` | the seven features a person can switch off: `has('lab')`, `hiddenBy(page)` |
+| `native.css`, `lib/native.js` | only in the desktop app (`.desk` on `<html>`): words can't be selected, except what one may want to copy: `.sf`, `.mn`, `.rch`, `code`, `dd`, errors. Mark anything else that a person would copy with `.cpy` |
 | `base.css`, `shell.css` | buttons `.btn .pri .red .tx .ch`, fields `.fd`, rows `.rw`, columns `.co`, lists that scroll inside `.scr`, boxes `.bx` |
 
 Buttons are ivory pills (ink ones on white cards and in the light look); blue only says that something is on. One `.btn.pri` leads on: a link `a.btn.pri` gets the arrow in its disc by itself (`.end` leaves it out), a button that goes to a next step gets it with `.go`. `.btn` alone is the quiet pill, `.btn.qt` (Cancel) has no pill until the pointer is on it, `.btn.bk` (Back) has a small arrow to the left, `.btn.red` cannot be taken back. Words alone are `.tx`: a link has a small arrow after it, a button is underlined. Pages do not give buttons a radius or a colour of their own.
