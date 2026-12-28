@@ -99,3 +99,16 @@
 .abt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) } .abt > .sm { margin-left: auto }
 .chw { display: flex; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-2) 0 0; font: 500 15px/1.45 var(--f-text) } .chw > svg { flex: none; margin-top: 3px; color: var(--ok) }
 .abd { width: 100%; margin-top: var(--sp-2) } .abd > div { gap: var(--sp-1) } .abd b { display: flex; align-items: center; gap: var(--sp-1); color: var(--t2) } .abd .on b { color: var(--ok-t) }
+
+/* a choice where the strands open, and what there is to choose as pills (lib/strands.js) */
+.spl { position: relative; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; min-height: 84px; padding: var(--sp-2) var(--sp-4) var(--sp-2) 12px; border-radius: 42px; background: linear-gradient(90deg, color-mix(in srgb, var(--k) 20%, var(--surface)), var(--surface) 46%, color-mix(in srgb, var(--surface) 45%, transparent)); color: var(--t1) }
+.spl.on { background: linear-gradient(90deg, color-mix(in srgb, var(--k) 26%, var(--surface)), var(--surface) 46%); box-shadow: inset 0 0 0 2px var(--acc), 0 0 34px -4px color-mix(in srgb, var(--acc) 42%, transparent) }
+label.spl { cursor: pointer } label.spl:not(.on):hover { background: linear-gradient(90deg, color-mix(in srgb, var(--k) 30%, var(--surface)), var(--raised) 60%) } .spl:has(> :focus-visible) { outline: 2px solid var(--t1); outline-offset: 3px }
+.spc { flex: none; display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--k) 48%, var(--surface)), color-mix(in srgb, var(--k) 16%, var(--surface))); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 65%, transparent) }
+.spw { flex: 1; min-width: 0 } .spw b, .spw small { display: block; overflow-wrap: anywhere } .spw b { font-size: 17px; font-weight: 650; line-height: 1.3 } .spw small { margin-top: 2px; font-size: 15px; line-height: 1.35; color: var(--t2) } .spt { flex: none; width: 20px; height: 20px; color: var(--acc) }
+.spl.few { min-height: 62px; border-radius: 31px; padding: var(--sp-1) var(--sp-3) var(--sp-1) 9px } .spl.few > .spc { width: 44px; height: 44px } .spl.few b { font-size: 16px } .spl.few small { font-size: 14px; margin: 0 }
+.frk { display: grid; grid-template-columns: 130px minmax(0, 1fr) } .frl { display: grid; grid-auto-rows: 1fr; gap: 14px; min-width: 0 } .frs { position: relative } .frs > svg { position: absolute; inset: -7px 0; width: 100%; height: calc(100% + 14px) }
+.frs path { vector-effect: non-scaling-stroke; stroke-width: 2.4 } .frs .fdr { stroke: var(--edge-hi); stroke-width: 1.4 } .frs .fdy { stroke: var(--acc); opacity: .8 } .frs .fdk { stroke: var(--k) } .frs .fro { stroke: var(--edge-hi); stroke-width: 1.8 } .frs .fry { stroke: var(--acc); stroke-width: 3 } .frs .frb { stroke: var(--k); stroke-width: 7; stroke-dasharray: 3 14; animation: frb 1.6s linear infinite }
+@keyframes frb { to { stroke-dashoffset: -17 } } @media (prefers-reduced-motion: reduce) { .frs .frb { animation: none } }
+/* where there is little room, the strands go: the pills say it all */
+.m .frk { grid-template-columns: minmax(0, 1fr) } .m .frs { display: none } .m .frl { gap: var(--sp-2) } .m .spl { flex-wrap: wrap; border-radius: 30px }
