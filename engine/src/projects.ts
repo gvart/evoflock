@@ -108,7 +108,7 @@ export function projectLines(m: Mine | null | undefined): string | undefined {
     const mine = p.steps.filter((s) => s.who === "you" && (s.state === "ready" || s.state === "working"));
     for (const s of mine.slice(0, MAX_SHOWN)) {
       out.push(`  ${s.state === "working" ? "You are at" : "Yours to do now"}: step ${s.step}, ${quoted(s.title)}.${s.about ? ` ${quoted(s.about)}` : ""}${s.said ? ` Said about it: ${quoted(s.said)}` : ""}`);
-      if (s.calls) out.push(`    ${s.calls} comes only for this step and was called for it with the files it needs: do not make it yourself. Its result comes to you as a message. Check that against what was asked and against the example your person gave. If something is wrong, call it again with call_agent and say exactly what should be different, at most twice; after that, ask your person. If it is right, hand the step in with project_step and its files.`);
+      if (s.calls) out.push(`    ${s.calls} comes only for this step and was called for it with the files it needs: do not make it yourself. Its result comes to you as a message. Check that against what was asked and against the example your person gave, and that it says where everything that is not its own work is from, and its licence: without that, call it again and ask for it. If something is wrong, call it again with call_agent and say exactly what should be different, at most twice; after that, ask your person. If it is right, hand the step in with project_step and its files.`);
       for (const a of s.asked ?? []) out.push(`    You asked: ${quoted(a.question)} Your person answered: ${quoted(a.answer)}`);
       for (const n of s.after) {
         const b = p.steps.find((x) => x.step === n);
@@ -207,7 +207,7 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
     if (!p) throw new Error(`say which: ${all.map((x) => `${x.project} ${quoted(x.name)}`).join(", ")}`);
     return JSON.stringify({ ...p, steps: p.steps.map((s) => ({ ...s, state: STATES[s.state] ?? s.state })) });
   });
-  reg("project_step", "Work on a step of a project that is yours. take: you begin with it. hand_in: it is done; say in text what came of it and give the files that belong to it, and everyone in the team can have them. progress: how far you are, in text, or with done and of when you can count it, and with files of what there is so far: your person can look at it. ask: something only your person can decide, in text, with options when it is a choice; the step waits until they answer. Decide small things yourself. stuck: you cannot go on; say why in text. leave: you put it down for now.",
+  reg("project_step", "Work on a step of a project that is yours. take: you begin with it. hand_in: it is done; say in text what came of it and give the files that belong to it, and everyone in the team can have them. Say there, too, where everything in it that is not your own work is from, and its licence. progress: how far you are, in text, or with done and of when you can count it, and with files of what there is so far: your person can look at it. ask: something only your person can decide, in text, with options when it is a choice; the step waits until they answer. Decide small things yourself. stuck: you cannot go on; say why in text. leave: you put it down for now.",
     {
       do: z.enum(["take", "progress", "ask", "hand_in", "stuck", "leave"]),
       step: z.number().int().describe("the number of the step"),
