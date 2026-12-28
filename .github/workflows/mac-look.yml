@@ -1,0 +1,14 @@
+name: Mac look
+on: { push: { branches: [claude/project-thread-a3pmct] } }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    defaults: { run: { shell: bash, working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci & (cd ../keeper && npm ci) & wait; node node_modules/electron/install.js; swiftc -O test/mouse.swift -o /tmp/mouse
+      - run: node test/mac-look.mts
