@@ -49,6 +49,34 @@ for (const colorScheme of ['light', 'dark'] as const) test(`dark until another l
   await expect(look).toHaveAttribute('data-theme', colorScheme)
 })
 
+test('in the app on a Mac the page leaves room for the buttons of a window without a title bar', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { wrenApp: object; full: (on: boolean) => void }
+    w.wrenApp = { mac: true, onFullScreen: (fn: (on: boolean) => void) => { w.full = fn; fn(false) } }
+  })
+  await enter(page, '#/c/1')
+  const full = (on: boolean) => page.evaluate((x) => (window as unknown as { full: (on: boolean) => void }).full(x), on)
+  /** what stands where the three buttons are */
+  const under = () => page.evaluate(() => [...document.querySelectorAll('#pg *')].filter((e) => { const r = e.getBoundingClientRect(); return !e.childElementCount && e.textContent!.trim() && e.checkVisibility() && r.width > 1 && r.left < 76 && r.top < 36 && r.bottom > 16 }).map((e) => e.textContent))
+  const name = page.locator('#menu .sdwm'), back = page.getByRole('button', { name: 'Back', exact: true })
+  for (const width of [1440, 1100, 700]) { await page.setViewportSize({ width, height: 800 }); await expect.poll(under).toEqual([]) }
+  await page.setViewportSize({ width: 1440, height: 800 })
+  await expect(name).toBeHidden()
+  // the way back and forward
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Work', exact: true }).click()
+  await expect(page).toHaveURL(/#\/work$/)
+  await back.click()
+  await expect(page).toHaveURL(/#\/c\/1$/)
+  await page.getByRole('button', { name: 'Forward' }).click()
+  await expect(page).toHaveURL(/#\/work$/)
+  // in full screen the buttons are gone, and the name stands there
+  await full(true)
+  await expect(name).toBeVisible()
+  // the top edge moves the window, but not where something can be pressed
+  const region = (s: string) => page.locator(s).first().evaluate((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region') || getComputedStyle(e).getPropertyValue('app-region'))
+  expect([await region('.grab'), await region('.sdtp'), await region('.sdar'), await region('#menu a')]).toEqual(['drag', 'drag', 'no-drag', 'no-drag'])
+})
+
 test('the menu at the side has the same places in every size, with the agents in it', async ({ page }) => {
   await enter(page, '#/c/1', { size: 'one' })
   const places = ['Talk', 'Work', 'Agents', 'Alba', 'Moss', 'Pip', 'Whiteboards', 'Lab', 'How it works', 'App settings'], own = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link')

@@ -58,3 +58,7 @@ h2 { font: 650 20px/1.3 'Bricolage Grotesque', Inter, system-ui, sans-serif; let
   .crt.awake { animation: bob 4s ease-in-out infinite; }
   @keyframes bob { 50% { transform: translateY(-3px); } }
 }
+/* a Mac's window without a title bar (common.js) */
+.grab { position: fixed; inset: 0 0 auto; z-index: 9; height: 48px; -webkit-app-region: drag; pointer-events: none; transition: background .16s; }
+.grab.over { background: var(--bg); }
+.mac :is(button, a, input, textarea, label, summary) { -webkit-app-region: no-drag; }

@@ -1,6 +1,6 @@
 // The desktop app: a window on the observatory, the picture in the system's bar, the edge of the screen with the one
 // chat, and the key for every program. It holds no data of the creatures: all of it comes from the observatory.
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerSaveBlocker, screen, session, shell, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerSaveBlocker, screen, session, shell, Tray, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
 import { readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
@@ -99,6 +99,9 @@ function oneSize(w: BrowserWindow): void {
   wc.on('did-navigate', () => { wc.setZoomLevel(0) })
   wc.on('did-finish-load', () => { wc.setZoomLevel(0); wc.setVisualZoomLevelLimits(1, 1).catch(() => { /* the page is gone already */ }) })
 }
+/** On a Mac no window has a title bar: its three buttons stand in the page, which leaves room for them (.mac in its styles). */
+const TOP: BrowserWindowConstructorOptions = MAC ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 20, y: 20 } } : {}
+const ground = () => (nativeTheme.shouldUseDarkColors ? '#0C0F14' : '#F7F6F2')
 /** The app's own pages never go anywhere else. */
 function ownPage(w: BrowserWindow, page: string, hash = ''): BrowserWindow {
   oneSize(w)
@@ -115,7 +118,8 @@ function makeMain(): BrowserWindow {
   const onScreen = bounds && screen.getAllDisplays().some((d) => bounds.x < d.workArea.x + d.workArea.width - 80 && bounds.x + bounds.width > d.workArea.x + 80 && bounds.y >= d.workArea.y - 10 && bounds.y < d.workArea.y + d.workArea.height - 80)
   const w = new BrowserWindow({
     ...(onScreen ? bounds : { width: 1440, height: 900 }), minWidth: 390, minHeight: 560, show: false, title: 'Evoflock', autoHideMenuBar: true,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0C0F14' : '#F7F6F2', icon: ICON,
+    // on a Mac the computer's own glass is behind the page, which shows it under its menu
+    ...TOP, ...(MAC ? { vibrancy: 'sidebar' as const, backgroundColor: '#00000000' } : { backgroundColor: ground() }), icon: ICON,
     webPreferences: { ...own, session: net },
   })
   oneSize(w)
@@ -149,6 +153,7 @@ function makeMain(): BrowserWindow {
   w.on('closed', () => { main = null })
   w.on('blur', () => { if (choosingKey) setKey() }) // the page may be gone before it says that it has a key
   w.webContents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) recorder.drop() })
+  if (MAC) for (const [what, full] of [['enter-full-screen', true], ['leave-full-screen', false]] as const) w.on(what as 'enter-full-screen', () => { if (!isOwn(w)) w.webContents.send('evoflock-full', full) })
   w.on('show', changed)
   return w
 }
@@ -275,7 +280,7 @@ function goTo(origin: string): void {
 function showJoin(): void {
   if (!joining) {
     homes.clear()
-    joining = ownPage(new BrowserWindow({ width: 620, height: 760, minWidth: 420, minHeight: 480, title: 'Add a computer', autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? '#0C0F14' : '#F7F6F2', icon: ICON, webPreferences: own }), 'connect.html', 'join')
+    joining = ownPage(new BrowserWindow({ width: 620, height: 760, minWidth: 420, minHeight: 480, title: 'Add a computer', autoHideMenuBar: true, ...TOP, backgroundColor: ground(), icon: ICON, webPreferences: own }), 'connect.html', 'join')
     joining.on('closed', () => { joining = null; if (homes.other.ask) homes.trust(false) })
   }
   joining.show()
@@ -285,7 +290,7 @@ const placeOf = (id: string, where = '') => (id ? `#/c/${id}${where && `/${where
 
 function showPrefs(): void {
   if (!prefs) {
-    prefs = ownPage(new BrowserWindow({ width: 980, height: 900, minWidth: 420, minHeight: 480, title: 'This computer', autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? '#0C0F14' : '#F7F6F2', icon: ICON, webPreferences: own }), 'settings.html')
+    prefs = ownPage(new BrowserWindow({ width: 980, height: 900, minWidth: 420, minHeight: 480, title: 'This computer', autoHideMenuBar: true, ...TOP, backgroundColor: ground(), icon: ICON, webPreferences: own }), 'settings.html')
     prefs.on('closed', () => { prefs = null; setKey() }) // a key that was being chosen works again
   }
   prefs.show()
@@ -595,6 +600,7 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
 /** The observatory's page comes over the network. It may see and change these choices, and that is all. */
 const PAGE_CALLS: Record<string, (arg: unknown) => unknown> = {
   read: () => choices(),
+  fullScreen: () => !!main?.isFullScreen(),
   set: (arg) => { choose(arg); return choices() },
   choosingKey: (arg) => choosing(arg),
   lookForUpdate: () => lookNow(),
