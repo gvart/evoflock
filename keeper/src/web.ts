@@ -71,6 +71,7 @@ import { trialPages } from './web-trials.ts'
 import { Telegram, type HouseCall } from './telegram.ts'
 import { telegramRoutes } from './web-telegram.ts'
 import { Evoflock } from './evoflock.ts'
+import { draftRoutes } from './web-drafts.ts'
 import { evoflockRoutes } from './web-evoflock.ts'
 import { Starts } from './starts.ts'
 import { factsOf, steady } from './steady.ts'
@@ -184,6 +185,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   phone?: ReturnType<typeof telegramRoutes>
   /** the owner's account on evoflock.com, and agents from and for there */
   hub?: ReturnType<typeof evoflockRoutes>
+  /** the agents that were written here and not woken */
+  drafts?: ReturnType<typeof draftRoutes>
   /** the site where agents are shared chooses the tasks of a benchmark, when the owner is signed in there */
   ticket?: (bench: string) => Promise<{ ticket: string; seed: string } | null>
   /** the benchmarks that the site where agents are shared signed */
@@ -2016,6 +2019,7 @@ function makeSite(o: SiteOptions) {
     if (o.starts && await o.starts.route(req, res, path)) return
     if (o.phone && await o.phone(req, res, path)) return
     if (o.hub && await o.hub(req, res, path, url.searchParams)) return
+    if (o.drafts && await o.drafts(req, res, path)) return
     if (ownModels && await doorRoute(req, res, path)) return
     if (ownModels && await connectionRoute(req, res, path, url.searchParams)) return
     if (ownModels && await houseRoute(req, res, path)) return
@@ -3026,6 +3030,11 @@ export function startWeb(o: WebOptions): Promise<Web> {
   const starts = chat && jobs ? new Starts({ db: join(o.keeperData!, 'starts.db'), now: o.clock ?? systemNow, chat: chat.chat, people, jobs, send: (c) => o.send(c), ...o.outside, log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } }) : undefined
   const ownerLog = (payload: Record<string, unknown>) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } }
   const evoflock = o.keeperData && !mtls ? new Evoflock({ dir: o.keeperData, clock: o.clock ?? systemNow, log: ownerLog, ...o.evoflock }) : undefined
+  const drafts = o.keeperData && !mtls ? draftRoutes({
+    writers: () => list().flatMap((c) => { const v = siteOf(c.id)?.short(); return v && !v.copy && v.state !== 'empty' && v.state !== 'dead' ? [{ id: c.id, name: v.name }] : [] }),
+    ask: (c, creature) => o.send(creature === undefined ? c : { ...c, creature } as AnyCommand).catch((err): Result => ({ ok: false, status: 502, error: err instanceof Error ? err.message : String(err) })),
+    chat: () => chat?.chat() ?? null, now: o.clock ?? systemNow, json: say, log: ownerLog,
+  }) : undefined
   const search = chat && boards && work && jobs && whiteboards ? searchRoutes({
     here: () => list().map((c) => ({ id: c.id, read: () => {
       const s = siteOf(c.id)
@@ -3043,7 +3052,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     people, chat: () => { chat.fresh(); return chat.chat() }, projects: work.all, whiteboards: whiteboards.all, json: say, readBody, log: ownerLog,
     goals: (id) => siteOf(id)?.openGoals() ?? null,
   }) : undefined
-  const root = makeSite({ ...rest, ...(handOver ? { handOver } : {}), ...(evoflock ? { ticket: (bench: string) => evoflock.ticket(bench), official: { list: () => evoflock.benchmarks(), text: (id: string) => evoflock.benchmark(id) }, hub: evoflockRoutes({ site: evoflock, ask: async (c) => { try { return await o.send(c) } catch (err) { return { ok: false, status: 502, error: err instanceof Error ? err.message : String(err) } } }, json: say, readBody, log: ownerLog }) } : {}), nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, worksAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf, whiteboards: () => whiteboards?.open() ?? [] } }, chat, work, jobs, whiteboards, ...(search ? { search } : {}), ...(starts ? { starts: startRoutes({ starts, json: say, readBody }) } : {}), ...(telegram ? { phone: telegramRoutes({ telegram, json: say, readBody }) } : {}) })
+  const root = makeSite({ ...rest, ...(drafts ? { drafts } : {}), ...(handOver ? { handOver } : {}), ...(evoflock ? { ticket: (bench: string) => evoflock.ticket(bench), official: { list: () => evoflock.benchmarks(), text: (id: string) => evoflock.benchmark(id) }, hub: evoflockRoutes({ site: evoflock, ask: async (c) => { try { return await o.send(c) } catch (err) { return { ok: false, status: 502, error: err instanceof Error ? err.message : String(err) } } }, json: say, readBody, log: ownerLog }) } : {}), nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, worksAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf, whiteboards: () => whiteboards?.open() ?? [] } }, chat, work, jobs, whiteboards, ...(search ? { search } : {}), ...(starts ? { starts: startRoutes({ starts, json: say, readBody }) } : {}), ...(telegram ? { phone: telegramRoutes({ telegram, json: say, readBody }) } : {}) })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {

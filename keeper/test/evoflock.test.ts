@@ -45,7 +45,12 @@ test('signing in: a code to say yes to, and then the key, which is kept locked a
   assert.doesNotMatch(JSON.stringify([w, v]), /SENTINEL/)
   assert.deepEqual(files(house.keeperData).filter((f) => readFileSync(f).includes('SENTINEL')), [])
   assert.equal(statSync(join(house.keeperData, 'evoflock', 'account.json')).mode & 0o777, 0o600)
-  assert.deepEqual((await api('GET', '/evoflock/mine')).agents, [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, stars: { stars: 4.5, from: 2 }, page: `${hub.base}/@vera-v/old-moss` }])
+  assert.deepEqual((await api('GET', '/evoflock/mine')).agents, [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, stars: { stars: 4.5, from: 2 }, page: `${hub.base}/@vera-v/old-moss`, state: 'public', tagline: '', category: 'other', licence: 'cc0-1.0', likes: 0, week: 0, month: null, updated: 0 }])
+  // and one of them, with all of its page; the key of the house can't change it
+  const one = (await api('GET', '/evoflock/one?of=old-moss')).agent
+  assert.deepEqual([one.name, one.state, one.versions.map((x: { number: number }) => x.number)], ['Old Moss', 'public', [2]])
+  assert.equal((await api('GET', '/evoflock/one?of=nobody')).status, 409)
+  assert.equal((await api('GET', '/evoflock/one?of=..%2Fme')).status, 404)
 })
 
 test('signing out ends the key on the site too; one that was ended there is said in words', async () => {

@@ -1,26 +1,28 @@
 // Agents: everyone who lives here on one page. The living crowd stands on top, each group in its place; below it the same ones
-// as a list, their days or their bodies (#/agents, /days, /bodies). Those whose life is over are not among them: they have a page
-// of their own behind a link, "Past agents" (/past, once /ended). A press opens a card.
+// as a list, their days or their bodies (#/agents, /days, /bodies). Beside them stand the drafts that nobody woke yet (/drafts),
+// what is on evoflock.com (/published) and those whose life is over (/past, once /ended). A press opens a card.
 import { get, of, patch } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
-import { byId, house, living, nameOf, stateOf } from '../lib/house.js'
-import { bar, empty, hereNow, sky } from '../lib/parts.js'
+import { byId, countDrafts, house, living, nameOf, stateOf } from '../lib/house.js'
+import { bar, empty, head, hereNow, sky, utabs } from '../lib/parts.js'
 import { dialog, did, icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { card, moodOf, open, shut, tiesOf } from './agents-card.js'
 import { foundBy, lookFor, stopLooking } from './agents-find.js'
 import { dayPaint } from './day-paint.js'
+import { draftsView } from './drafts.js'
 import { heap } from './everyone-heap.js'
 import { bodyOf } from './evolution.js'
 import { groupBox } from './group-box.js'
 import { many, rowsOf } from './home-needs.js'
 import { moreOf } from './lives.js'
 import { cameSo, comes, residents } from './on-task.js'
-import { past, pastLink, pastOf } from './past.js'
+import { past, pastOf } from './past.js'
+import { loadPublished, publishedRight, publishedView } from './published.js'
 import { listed, quiet, waiting, worksOf } from './team-parts.js'
 
 const VIEWS = [['list', 'Now'], ['days', 'Days'], ['bodies', 'Bodies']]
-const viewOf = (cx) => (['bodies', 'days', 'past'].includes(cx.sub[0]) ? cx.sub[0] : cx.sub[0] === 'ended' ? 'past' : 'list')
+const viewOf = (cx) => (['bodies', 'days', 'past', 'drafts', 'published'].includes(cx.sub[0]) ? cx.sub[0] : cx.sub[0] === 'ended' ? 'past' : 'list')
 const to = (cx, v) => cx.href('agents', v === 'list' ? {} : { sub: v })
 const same = (a, b) => String(a) === String(b)
 const all = () => house.creatures.filter((c) => c.alive || c.birth)
@@ -91,7 +93,7 @@ function caller(cx, c, needs, why) {
 function list(cx, needs, { q, by, list: hit }) {
   const s = cx.state, k = q && s.skills?.q === (s.find ?? '').trim() ? s.skills : null, waits = q.length > 1 && !k, away = k?.unread ?? [], here = hit.filter((c) => !comes(c)), called = hit.filter(comes)
   const says = !q ? '' : waits ? 'Looking at what they can do.' : k?.failed ? 'What they can do can’t be looked at just now.' : `${k?.found.length ? 'Best first, by their jobs, tests and what they know.' : ''}${away.length ? ` ${listed(away.map((x) => x.name ?? 'One'))} could not be looked at: ${away.length > 1 ? 'their computers don’t' : 'its computer doesn’t'} say what ${away.length > 1 ? 'they know' : 'it knows'}.` : ''}`
-  return html`<p class="sm agf" role="status">${says}</p>${here.length ? html`<ul class="agr" aria-label="Agents">${here.map((c) => row(cx, c, needs, by.get(c.id)?.why))}</ul>` : waits || called.length ? '' : html`<p class="ewp">${q ? 'Nobody has that name, did that lately or is good at it.' : 'Nobody just now.'}</p>`}${called.length ? html`<div class="oth"><h2>Come for a task</h2><p>They start when called, hand in the result and are gone again.</p></div><ul class="otg" aria-label="Come for a task">${called.map((c) => caller(cx, c, needs, by.get(c.id)?.why))}</ul>` : ''}${!q && !s.group ? pastLink(cx, to(cx, 'past')) : ''}${together(cx)}`
+  return html`<p class="sm agf" role="status">${says}</p>${here.length ? html`<ul class="agr" aria-label="Agents">${here.map((c) => row(cx, c, needs, by.get(c.id)?.why))}</ul>` : waits || called.length ? '' : html`<p class="ewp">${q ? 'Nobody has that name, did that lately or is good at it.' : 'Nobody just now.'}</p>`}${called.length ? html`<div class="oth"><h2>Come for a task</h2><p>They start when called, hand in the result and are gone again.</p></div><ul class="otg" aria-label="Come for a task">${called.map((c) => caller(cx, c, needs, by.get(c.id)?.why))}</ul>` : ''}${together(cx)}`
 }
 /** What is done with all that are ticked. */
 function together(cx) {
@@ -120,6 +122,18 @@ function days(cx, everyone) {
 ${items.length ? dayPaint(cx, items) : empty('No days to plan', lost.length ? 'What their hours are for can’t be read now.' : 'Nobody just now.')}${lost.length && items.length ? html`<p class="sm">${`The day of ${listed(lost.map(nameOf))} can’t be read now.`}</p>` : ''}`
 }
 
+// ---- those that are not here yet, or not only here
+/** The tabs of the page: who lives here, the drafts, what is on evoflock.com, and those whose life is over. */
+function tabs(cx, view) {
+  const d = cx.data ?? {}, n = (v) => (v ? html` <span class="agct">${v}</span>` : '')
+  return [['list', 'Live here', all().filter((c) => !c.host || c.alive).length], ['drafts', 'Drafts', d.drafts?.drafts.length ?? house.drafts], ['published', 'Published', d.site?.agents?.length], ['past', 'Past agents', d.past]].map(([k, name, count]) => ({ to: to(cx, k), name, mark: n(count), on: view === k || (k === 'list' && ['days', 'bodies'].includes(view)) }))
+}
+function files(cx, view) {
+  const l = all().filter((c) => !comes(c)).length, n = cx.data?.drafts?.drafts.length ?? 0, lives = !l ? 'Nobody lives here yet' : l === 1 ? 'One lives here' : `${l} live here`
+  const add = html`<a class="btn" href=${cx.href('genome', { sub: 'bring' })}>${icon('up', 18)}Bring a file</a><a class="btn pri" href=${cx.href('birth')}>${icon('plus', 18)}New agent</a>`
+  return html`<div class="ag">${head({ title: 'Agents', line: view === 'drafts' ? `${lives}, ${n === 1 ? 'one waits as a draft' : n ? `${n} wait as drafts` : 'no drafts wait'}` : 'What you have on evoflock.com', right: view === 'drafts' ? add : publishedRight(cx), tabs: tabs(cx, view), label: 'Agents' })}<div class="agm">${cx.data?.view !== view ? waiting() : view === 'drafts' ? draftsView(cx) : publishedView(cx)}</div></div>`
+}
+
 const nobody = (cx) => html`${sky(isPhone() ? 300 : Math.round(Math.max(260, innerHeight * 0.5)), html`<svg class="ewy" viewBox="0 0 200 180" aria-hidden="true"><path d="M100 6c54 0 92 38 92 86s-34 82-92 82S8 140 8 92 46 6 100 6z"></path></svg>`, 'Nobody is here yet')}<div class="mainx ew0"><h1>Nobody lives here yet</h1><p class="sf">Here your agents work, alone or as a team, and you breed better ones from the best of them. Each has a life of its own.</p><div class="tg"><a class="btn pri" href=${cx.href('birth')}>Wake the first one</a><a class="btn" href=${cx.href('models')}>Connect an AI first</a></div>${house.creatures.length ? html`<a class="tx" href=${to(cx, 'past')}>Past agents</a>` : ''}</div>`
 
 export default {
@@ -128,7 +142,9 @@ export default {
     const view = viewOf(cx), l = living(), g = (path) => quiet(get(path, cx.signal)), was = cx.data ?? {}
     const [ties, works, roles, jobs, more, family] = await Promise.all([g('/chat/ties'), worksOf(l, cx.signal), g('/roles'), view === 'list' && l.some(comes) ? g('/jobs') : null,
       view === 'bodies' ? get('/society/evolution', cx.signal) : view === 'days' ? Promise.all(l.map(async (c) => [c.id, await quiet(of(c.id).get('/settings', cx.signal))])) : null, view === 'past' ? get('/family', cx.signal) : view === 'list' && was.past === undefined ? g('/family') : null])
-    const d = { view, ties, works, groups: roles?.groups ?? was.groups ?? [], jobs: jobs?.jobs ?? was.jobs, lives: was.lives, past: family ? pastOf(family.people).length : was.past }
+    if (view === 'drafts' || (view === 'list' && was.drafts === undefined)) { was.drafts = await get('/drafts', cx.signal).catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null }); countDrafts(was.drafts) }
+    if (view === 'published' && (!was.site || was.view !== view)) was.site = await loadPublished(cx)
+    const d = { view, drafts: was.drafts, site: was.site, ties, works, groups: roles?.groups ?? was.groups ?? [], jobs: jobs?.jobs ?? was.jobs, lives: was.lives, past: family ? pastOf(family.people).length : was.past }
     if (view === 'bodies') d.bodies = { rules: more.rules, by: new Map(more.creatures.map((x) => [String(x.creatureId), x.evolution])), locks: new Map([...works].map(([id, x]) => [String(id), x.lock])) }
     if (view === 'days') d.settings = new Map(more)
     if (view === 'past') { d.people = family.people; cx.data = d; void moreOf(cx, pastOf(d.people)) }
@@ -136,11 +152,12 @@ export default {
   },
   view(cx) {
     const s = cx.state, view = viewOf(cx), needs = needing()
-    if (!all().length && view !== 'past') return nobody(cx)
     s.ticks ??= new Set()
-    if (s.view !== view) { s.view = view; s.card = null; s.several = false; s.ticks.clear() }
+    if (s.view !== view) { s.view = view; s.card = null; s.several = false; s.ticks.clear(); if (view === 'drafts') s.find = '' }
+    if (view === 'drafts' || view === 'published') return files(cx, view)
+    if (!all().length && view !== 'past') return nobody(cx)
     const now = chosen(cx, needs), ready = cx.data?.view === view, body = !ready ? waiting() : view === 'list' ? list(cx, needs, now) : view === 'bodies' ? bodies(cx, now.list) : view === 'days' ? days(cx, now.list) : past(cx)
-    return html`<div class="ag">${top(cx, view, needs)}${s.card ? card(cx) : ''}<div class="agm">${listHead(cx, view)}${body}</div></div>`
+    return html`<div class="ag">${top(cx, view, needs)}${s.card ? card(cx) : ''}<div class="agm">${utabs(tabs(cx, view), 'Agents')}${listHead(cx, view)}${body}</div></div>`
   },
   drawn(cx) {
     const s = cx.state

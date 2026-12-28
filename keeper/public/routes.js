@@ -16,6 +16,7 @@ const own = [
 ].map((p) => ({ ...p, creature: true }))
 const house_ = [
   page('agents', 'Agents', 'agents', -100),
+  page('draft', 'A draft', 'agents', -96), page('publish', 'Publish', 'agents', -94), page('manage', 'A published agent', 'agents', -95),
   page('work', 'Work', 'jobs', 395), page('jobs', 'A job', 'jobs', 400), page('projects', 'A project', 'jobs', 410), page('starts', 'Automatic job', 'jobs', 420),
   page('daymany', 'One day for many', 'agents', -60), page('evolution', 'How they grow', 'agents', -50),
   page('lab', 'Lab', 'lab', 600, LAB), page('breed', 'Breed towards a goal', 'lab', 610), page('mix', 'Mix two', 'lab', 620), page('newborn', 'Newborn', 'lab', 630), page('family', 'Family', 'lab', 640, LAB), page('lives', 'Lives', 'lab', 650, LAB), page('tests', 'Tests', 'lab', 660, LAB), page('benchmarks', 'Benchmarks', 'lab', 665, LAB),

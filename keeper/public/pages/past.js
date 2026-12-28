@@ -52,5 +52,3 @@ export function past(cx) {
   const l = pastOf(cx.data.people)
   return html`<p class="sm agf">They don’t run and cost nothing. What they knew is kept.</p>${l.length ? html`<ul class="pal" aria-label="Past agents">${l.map((p) => row(cx, p))}</ul>` : html`<p class="ewp">Nobody is gone. An agent whose life is over is listed here.</p>`}`
 }
-/** The way there from the overview. */
-export const pastLink = (cx, to) => { const n = cx.data?.past ?? 0; return n ? html`<a class="tx ago" href=${to}>Past agents <span class="sm">${n}</span></a>` : '' }

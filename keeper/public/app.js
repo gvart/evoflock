@@ -2,7 +2,7 @@
 import { get, onSignedOut } from './lib/api.js'
 import { loadChat, onChat, roomWith, startChat, stopChat, unread } from './lib/chat.js'
 import { colourOf, creature } from './lib/creature.js'
-import { choose, chosen, house, living, nameOf, onHouse, refresh, start, stateOf, stop, unset, waitsIn } from './lib/house.js'
+import { choose, chosen, countDrafts, house, living, nameOf, onHouse, refresh, start, stateOf, stop, unset, waitsIn } from './lib/house.js'
 import { FEATURES, has, hiddenBy, onFeatures, saveFeatures, features } from './lib/features.js'
 import { initLook, onLook, size } from './lib/look.js'
 import { initMenu, menuFor } from './lib/menu.js'
@@ -74,7 +74,7 @@ function side(at, cur, waits, warn, talks) {
   const needy = new Set((house.needs?.creatures ?? []).map((r) => String(r.id))), { list, rest } = inMenu(cur), n = living().filter((c) => !c.onTask).length
   const who = (c) => { const st = stateOf(c), asks = needy.has(String(c.id)); return html`<a class="tn" href=${href('home', { c: c.id })} data-cx="creature" data-id=${c.id} aria-current=${String(cur) === String(c.id) ? 'page' : null} data-tip=${tip(nameOf(c))}>${creature(c, 26)}<span class="el">${nameOf(c)}</span><span class=${`sddt ${asks ? 'w' : st.is}`} aria-hidden="true"></span><span class="vh">, ${asks ? 'needs you' : st.word}</span></a>` }
   const together = (has('white') ? 1 : 0) + (hiddenBy('lab') ? 0 : 1)
-  return html`<nav aria-label="Main" class="lqnav side">${LAYER}<div class="sdwm"><img src="icon.svg" alt="" width="28" height="28"><span class="sdtx">evoflock</span></div>${searchButton()}${item(has('talk') ? 'Talk' : 'Needs you', href(talks), 'talk', has('talk') ? 'talk' : 'inbox', waits ? waitMark(waits) : has('talk') ? fresh(unread(), on('talk')) : '')}${item('Work', href('work'), 'jobs', 'jobs', fresh(house.freshJobs, on('jobs')))}<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">Agents</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('birth')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${list.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${together ? html`<div class="sdlb"><p>Together</p></div>` : ''}${has('white') ? item('Whiteboards', href('whiteboards'), 'whiteboards', WHITE) : ''}${hiddenBy('lab') ? '' : item('Lab', href('lab'), 'lab', 'lab', fresh(house.labWaits, on('lab')))}<span class="gap"></span>${item('How it works', href('guide'), 'guide', 'ask')}<a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>`
+  return html`<nav aria-label="Main" class="lqnav side">${LAYER}<div class="sdwm"><img src="icon.svg" alt="" width="28" height="28"><span class="sdtx">evoflock</span></div>${searchButton()}${item(has('talk') ? 'Talk' : 'Needs you', href(talks), 'talk', has('talk') ? 'talk' : 'inbox', waits ? waitMark(waits) : has('talk') ? fresh(unread(), on('talk')) : '')}${item('Work', href('work'), 'jobs', 'jobs', fresh(house.freshJobs, on('jobs')))}<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">Agents</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('birth')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${list.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${house.drafts ? html`<a class="tn sdmo" href=${href('agents', { sub: 'drafts' })} data-tip=${tip(`${house.drafts} ${house.drafts === 1 ? 'draft' : 'drafts'}`)}>${icon('M5 3h7l3 3v11H5zM12 3v3h3', 20)}<span class="sdtx">${house.drafts} ${house.drafts === 1 ? 'draft' : 'drafts'}</span></a>` : ''}${together ? html`<div class="sdlb"><p>Together</p></div>` : ''}${has('white') ? item('Whiteboards', href('whiteboards'), 'whiteboards', WHITE) : ''}${hiddenBy('lab') ? '' : item('Lab', href('lab'), 'lab', 'lab', fresh(house.labWaits, on('lab')))}<span class="gap"></span>${item('How it works', href('guide'), 'guide', 'ask')}<a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>`
 }
 function drawMenu() {
   if ($('pg').hidden) return
@@ -238,6 +238,8 @@ async function enter() {
   signedIn = true
   $('pg').hidden = false; $('in').hidden = true
   void startChat()
+  // looking into the homes of the agents takes a moment, and nothing waits for it. An older house has no such list
+  get('/drafts').then(countDrafts, () => {})
   await open(); drawMenu()
 }
 

@@ -11,6 +11,7 @@ export const house = {
   /** GET /api/needs: what waits for the person */ needs: null,
   /** GET /api/jobs, in short: how many results were not looked at. What waits for an answer is in Talk */ freshJobs: 0,
   /** training or an experiment that waits for a decision */ labWaits: 0,
+  /** how many agents were written and not woken: GET /api/drafts, asked at the start and by the pages that show them */ drafts: 0,
   /** GET /api/setup */ setup: null,
   /** the address of an agent on evoflock.com that was opened before the welcome was finished */ meant: null,
   loaded: false, offline: false, /** the list of who lives here was read at least once */ known: false,
@@ -18,6 +19,8 @@ export const house = {
 const listeners = new Set()
 export const onHouse = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
 const tell = () => { for (const fn of listeners) fn(house) }
+/** Takes the count of drafts from a page that has just asked for them. */
+export function countDrafts(r) { const n = r?.drafts?.length ?? 0; if (n !== house.drafts) { house.drafts = n; tell() } }
 
 export const nameOf = (c) => c?.name ?? (c ? `Agent ${c.id}` : '')
 export const byId = (id) => [...house.creatures, ...house.copies].find((c) => String(c.id) === String(id)) ?? null

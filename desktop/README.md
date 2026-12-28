@@ -22,6 +22,8 @@ Then it shows that observatory in a window of its own. The agents don't stop whe
 - **Links from [evoflock.com](https://evoflock.com):** "Open in Evoflock" on an agent's page (`evoflock://agents/@maker/agent`, or with `/v/3`), and two
   from its mixing table (`evoflock://mix/@maker/agent/@maker/agent`), open the app and show them. "New version" on a page of your own agent
   (`evoflock://version/@maker/agent`) opens the page where it is trained further. Nothing is brought in or started before you press the button.
+- **Publishing on evoflock.com.** Agents are published, changed and taken off the site from here. The key for that stays in this app, locked with the keychain of the system,
+  and never goes to the house where the agents live. evoflock.com asks you once for each computer.
 - **This computer** (the desktop app's own settings, Ctrl , or ⌘ ,): start with the computer, what happens when you close the window, what to be told about, light or dark,
   and new versions, which it gets by itself. The observatory's own settings page can show and change them too.
 
