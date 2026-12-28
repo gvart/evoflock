@@ -233,6 +233,25 @@ test('a training that waits is answered where it is listed; one of a dead creatu
   } finally { await close() }
 })
 
+test('a changed file has parts of a millisecond, and is called fine like all else', async () => {
+  const { w, call, close } = await world()
+  try {
+    const ctimeMs = T0 - 3 * MIN + 0.4375
+    w.log.append({ at: T0 - 2 * MIN, wakeId: null, source: 'host', type: 'host-file', payload: { root: 'home', changes: [{ path: '.bashrc', change: 'modified', entry: { type: 'f', size: 1, mtimeMs: ctimeMs, ctimeMs, mode: 0o644, uid: 0, gid: 0 }, before: null }], more: 0, capped: [], blind: [] } })
+    const odd = async () => (await call('GET', '/api/needs')).body.creatures.flatMap((c: any) => c.reasons.filter((r: any) => r.kind === 'odd'))
+    // as the card has it, and rounded up, as the pages send it
+    for (const upTo of [ctimeMs, Math.ceil(ctimeMs)]) {
+      const [r] = await odd()
+      assert.deepEqual([r.at, r.did.map((d: any) => d.subject)], [ctimeMs, ['home/.bashrc']])
+      assert.equal((await call('POST', '/api/saidvsdid/fine', { upTo: Math.floor(ctimeMs) })).status, 404)
+      const { status, body } = await call('POST', '/api/saidvsdid/fine', { upTo })
+      assert.deepEqual([status, await odd()], [200, []])
+      for (const x of body.ids) assert.equal((await call('DELETE', `/api/saidvsdid/fine/${x}`)).status, 200)
+    }
+    for (const upTo of [-1, null, '1', 1e300]) assert.equal((await call('POST', '/api/saidvsdid/fine', { upTo })).status, 400)
+  } finally { await close() }
+})
+
 test('what was called fine is not shown again, needs nobody, and comes back when that is forgotten', async () => {
   const { w, call, close } = await world()
   try {
