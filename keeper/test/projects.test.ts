@@ -605,6 +605,7 @@ test('a step can be the work of one that comes for a task: it is called when the
   assert.deepEqual([c!.by, c!.who, c!.files.map((f) => f.name)], [me(1), me(4), ['brief.md', 'script.md']])
   assert.match(c!.text, /project "A film", which is about: Two minutes about swifts[\s\S]*Your step: Voice\nRead the script calmly[\s\S]*rests on the step "Script", of which came: Ninety seconds/)
   assert.equal(((all.seenBy(me(1))!.projects[0] as { steps: { calls?: string }[] }).steps[1]!).calls, 'Fern')
+  assert.match(c!.text, /not your own work[^.]*, say where it is from and under which licence/)
   all.calledFor(c!.step, 7)
   assert.deepEqual([all.toCall(), all.get(p.id).steps[1]!.tries], [[], 1])
   // what the task took counts for the project, and against what it may use

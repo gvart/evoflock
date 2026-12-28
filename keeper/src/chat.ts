@@ -39,6 +39,7 @@ export type People = {
   life(id: number): { id: number; /** null when that is not known here */ bornAt: number | null; alone: boolean; /** a copy of another one: it hears of no room */ copy?: true } | null | undefined
   /** null for one that lives here all the time; `agents`: others here may call it, too (on-task.ts) */ comes?(id: number): { agents: boolean } | null
   /** what its file said it has to have for its work (wants.ts); null for nothing */ wants?(id: number): Wants | null
+  /** GB of memory its container may use; null for one that lives on the computer itself */ room?(id: number): number | null
 }
 export type Life = { creature: number; life: number }
 export type FileRef = { id: string; name: string; type: string; size: number }

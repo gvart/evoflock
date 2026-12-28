@@ -20,7 +20,8 @@ test('a container creature runs as its own uid, limited, with its home and data,
     '--security-opt mask=/sys/class/drm', `-v ${roots.creaturesDir}/4/home:/home/creature`, `-v ${roots.creaturesDir}/4/data:/var/lib/creature`,
     `--env-file ${roots.envDir}/4.env`, '-e HOME=/home/creature', '-e CREATURE_DATA=/var/lib/creature', 'localhost/creature node /home/creature/engine/src/main.ts',
   ]) assert.ok(s.includes(part), part)
-  const d = runArgs(pathsOf(roots, 4), e, { image: 'x', kind: 'docker', memoryLimit: false }).join(' ')
+  assert.ok(runArgs(pathsOf(roots, 4), e, { image: 'x', kind: 'podman', memoryLimit: true, memoryGb: 4 }).join(' ').includes('--memory 4g'), 'one whose person gave it a larger room')
+  const d = runArgs(pathsOf(roots, 4), e, { image: 'x', kind: 'docker', memoryLimit: false, memoryGb: 4 }).join(' ')
   assert.ok(!d.includes('mask=') && !d.includes('--memory'), d)
 })
 

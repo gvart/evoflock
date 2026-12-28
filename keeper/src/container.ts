@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { readRoom, ROOM } from './room.ts'
 import { createHash } from 'node:crypto'
 import { chmodSync, chownSync, copyFileSync, existsSync, readdirSync, readFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -41,13 +42,13 @@ export const boundEnv = (b: Bound, gateway: string, relayPort: number): Record<s
 })
 
 /** How the creature's container is run: its own uid, two processors, 2 GB, its home and data, its secret file and its own network. */
-export function runArgs(p: CreaturePaths, e: CreatureEntry, o: { image: string; kind: Runner['kind']; memoryLimit: boolean; bound?: Bound | null; /** the engine it cannot change */ fixed?: string; relayPort?: number }): string[] {
+export function runArgs(p: CreaturePaths, e: CreatureEntry, o: { image: string; kind: Runner['kind']; memoryLimit: boolean; /** in GB; 2 when left out */ memoryGb?: number; bound?: Bound | null; /** the engine it cannot change */ fixed?: string; relayPort?: number }): string[] {
   const b = o.bound ?? null, fixed = isOff(b, 'commands')
   if (fixed && !o.fixed) throw new Error('there is no engine for a creature without commands')
   return [
     'run', '-d', '--name', p.name, '--hostname', p.name, '--init', '--restart=no', '--user', `${e.uid}:${e.uid}`,
     // when the processor is short, the house comes first: everything else has 1024
-    '--cpus', '2', '--cpu-shares', '204', ...(o.memoryLimit ? ['--memory', '2g'] : []), ...BARE, '--network', p.network,
+    '--cpus', '2', '--cpu-shares', '204', ...(o.memoryLimit ? ['--memory', `${o.memoryGb ?? ROOM}g`] : []), ...BARE, '--network', p.network,
     // the host's screens are not its own
     ...(o.kind === 'podman' ? ['--security-opt', 'mask=/sys/class/drm'] : []),
     '-v', `${p.home}:${HOME}`, '-v', `${p.data}:${DATA}`, '--env-file', p.envFile,
@@ -129,7 +130,7 @@ export function containerHost(o: ContainerHostOptions) {
     quiet(['rm', '-f', p.name])
     if (isOff(b, 'internet')) { if (!o.wall) throw new Error('nothing here can keep it from the internet'); o.wall() }
     if (b?.engine && !existsSync(join(fixedDir(b.engine), 'src', 'main.ts'))) throw new Error('the engine that it cannot change is not there')
-    const cid = o.runner.run(runArgs(p, e, { image: o.image, kind: o.runner.kind, memoryLimit: o.memoryLimit, bound: b, ...(b?.engine ? { fixed: fixedDir(b.engine) } : {}), ...(o.relayPort === undefined ? {} : { relayPort: o.relayPort }) })).trim()
+    const cid = o.runner.run(runArgs(p, e, { image: o.image, kind: o.runner.kind, memoryLimit: o.memoryLimit, memoryGb: readRoom(p.keeper), bound: b, ...(b?.engine ? { fixed: fixedDir(b.engine) } : {}), ...(o.relayPort === undefined ? {} : { relayPort: o.relayPort }) })).trim()
     updateEntry(o.roots.keeperData, id, { enabled: true, containerId: cid || null })
   }
   const start = (id: number) => {

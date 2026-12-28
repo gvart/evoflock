@@ -1,4 +1,6 @@
 import { askCounted } from './ai-help.ts'
+import { keepRoom, LARGE_FROM_MB, ROOM, ROOMS } from './room.ts'
+import { totalmem } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, rmSync } from 'node:fs'
 import { readWants, wantsOf } from './wants.ts'
@@ -788,6 +790,16 @@ export function makeSteward(o: StewardOptions) {
   // ---- one that comes for a task (on-task.ts)
   const did = async (cmd: Record<string, unknown>, env: HelperEnv): Promise<void> => { const r = await handle(cmd, env); if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'that did not work') }
   /** From now on it comes for tasks, with this many minutes for each, or lives here again: null. */
+  /** How much memory its container may use. It holds from the next time the container starts. */
+  function roomSet(id: number, c: Record<string, unknown>): Result {
+    const extra = Object.keys(c).filter((k) => !['do', 'memory'].includes(k)), gb = ROOMS.find((r) => r === c.memory)
+    if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
+    if (gb === undefined) throw new Refused(400, `memory must be ${ROOMS.join(' or ')}, in GB`)
+    if (id === 1 || !readRegistry(o.roots.keeperData).some((x) => x.id === id && x.runtime === 'container')) throw new Refused(409, 'it lives on the computer itself, and uses the memory that is there')
+    if (gb > ROOM && totalmem() / 1024 / 1024 < LARGE_FROM_MB) throw new Refused(409, 'this computer has too little memory for a larger room')
+    keepRoom(pathsOf(o.roots, id).keeper, gb)
+    return { ok: true }
+  }
   async function taskSet(id: number, c: Record<string, unknown>): Promise<Result> {
     const extra = Object.keys(c).filter((k) => !['do', 'minutes', 'agents'].includes(k)), { minutes, agents } = c
     if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
@@ -1053,6 +1065,7 @@ export function makeSteward(o: StewardOptions) {
     const wants = readWants(pathsOf(o.roots, id).keeper, lifeOf(env))
     if (wants?.programs) needs.programs = wants.programs
     if (wants?.references) needs.references = wants.references
+    if (wants?.memory) needs.memory = wants.memory
     if (wants?.connections) needs.connections = [...new Set([...(needs.connections ?? []), ...wants.connections])].sort()
     if (o.binder) try { const b = o.binder.view(id, env); needs.may = OFF.filter((x) => b[x]) } catch (err) { console.error('what is switched off could not be read:', (err as Error).message) }
     return needs
@@ -1066,7 +1079,7 @@ export function makeSteward(o: StewardOptions) {
     if (existsSync(trialsFile)) try { tests = trials().resultsOfFile(id) } catch (err) { console.error('the tests of a file could not be read:', (err as Error).message) }
     if (o.connections) try { here = kindsHere(o.connections) } catch (err) { console.error('the connections could not be read:', (err as Error).message); here = null }
     const { needs } = g
-    return { ...checkGenome(o.roots.keeperData, id), tests, needs: needs && here ? { ...(needs.model ? { model: needs.model } : {}), connections: (needs.connections ?? []).map((kind) => ({ kind, name: kindOf(kind)?.name ?? kind, here: here!.has(kind) })), ...(needs.may ? { may: needs.may } : {}), ...(needs.programs ? { programs: needs.programs } : {}), ...(needs.references ? { references: needs.references } : {}) } : null }
+    return { ...checkGenome(o.roots.keeperData, id), tests, needs: needs && here ? { ...(needs.model ? { model: needs.model } : {}), connections: (needs.connections ?? []).map((kind) => ({ kind, name: kindOf(kind)?.name ?? kind, here: here!.has(kind) })), ...(needs.may ? { may: needs.may } : {}), ...(needs.programs ? { programs: needs.programs } : {}), ...(needs.references ? { references: needs.references } : {}), ...(needs.memory ? { memory: needs.memory } : {}) } : null }
   }
   function handleGenomes(c: Record<string, unknown>): Result {
     try {
@@ -1337,6 +1350,7 @@ export function makeSteward(o: StewardOptions) {
     } catch (err) { return failed('wake-now', err) }
     const what = typeof rest?.do === 'string' ? rest.do : ''
     if (what.startsWith('bounds-')) return handleBounds(rest, id, env)
+    if (what === 'room-set') try { return roomSet(id, rest) } catch (err) { return refused(what, err) }
     if (what === 'task-set' || what === 'task-step') try { return await inTurn(id, () => (what === 'task-set' ? taskSet(id, rest) : taskStep(id, rest))) } catch (err) { return refused(what, err) }
     if (['pause', 'resume', 'wake-now', 'lock-set', 'mode'].includes(what) || (what === 'settings' && isObj(rest.set) && 'onCall' in rest.set)) {
       const k = env.life?.keeperData, t = k === undefined ? null : readOnTask(k, readLives(k).find((l) => l.diedAt === null)?.lifeId)

@@ -94,6 +94,7 @@ function sentence(p, s) {
 function needsBox(p) {
   const rows = (p.needs ?? []).flatMap(({ who, lack }) => { const n = who.name ?? 'An agent'; return [
     ...lack.connections.filter((c) => c.has === false).map((c) => ({ no: true, text: html`<b>${n}</b> needs ${c.name}, and may use no such connection yet.`, kind: c })),
+    ...(lack.memory?.has ? [{ no: true, text: html`<b>${n}</b> needs ${lack.memory.needs} GB of memory, and may use ${lack.memory.has}. Give it more on its page, under Memory.` }] : []),
     ...(lack.programs.length ? [{ text: html`<b>${n}</b> uses ${lack.programs.length === 1 ? 'the program' : 'the programs'} ${and(lack.programs)} on its computer.` }] : []),
     ...(lack.references.length ? [{ text: html`<b>${n}</b> wants from you: ${lack.references.join('; ')}.` }] : [])] })
   if (!rows.length) return ''
