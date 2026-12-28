@@ -53,7 +53,8 @@ export const trainerOf = (d) => { const c = d.by && byId(d.by.id); return c?.ali
 /** Asks its writer to train it; it then hands each version in to the lab, which everybody can watch. Without one the person trains it by hand. */
 export async function askToTrain(cx, d) {
   const c = trainerOf(d), room = c && roomWith(c.id), line = lineOf(d)
-  if (!room) return train(cx, d.id)
+  // an older house does not know this kind of training
+  if (!room || !house.training) return train(cx, d.id)
   const st = { aim: line?.skill ?? inShort(d.about, d.name).slice(0, 1000), busy: false, wrong: '' }, name = nameOf(c)
   const how = await dialog({ label: `Train ${d.name}`, view: (close, redraw) => html`<h2 class="dlh">Train ${d.name}</h2><p class="dlt">${name} wrote it, so ${name} trains it: it hands a version in, the lab gives that and the model alone the same tasks, and ${name} writes it again where it fails.</p>
 <label class="lab dr-gap" for="tr-aim">What it has to be good at</label><textarea id="tr-aim" class="fd dr-aim" rows="4" maxlength="1000" value=${st.aim} oninput=${(_e, t) => { st.aim = t.value }}></textarea>${st.wrong ? html`<p role="alert" class="dr-bad">${st.wrong}</p>` : ''}
