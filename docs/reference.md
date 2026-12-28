@@ -161,7 +161,7 @@ its mind, its versions and its results stay. You choose this when you wake a new
   An agent that lives here is told whom it can call and what they are good at, and has the tool `call_agent`: it gives a task with files, goes on, and is told what came of it. That works inside a project, too, for example to have a result
   checked by somebody who did not do it. The task stands under Work as "Called by" that agent, and nothing of it waits for you: what can't be done, or has not moved for a day, goes back to the caller. The one that is called reads that another agent asks, not
   its person, and can't ask back. Each agent can have 3 such tasks open and begin 20 in 24 hours; one that comes for a task itself calls nobody. The newest 100 are kept.
-  **A step that somebody comes for.** In the plan of a team project, a step can be the work of an agent that comes for a task: whoever is in charge names it in `calls` (tools `project_plan` and `project_lead` with add). The step still belongs to one of the team, by default whoever is in charge, and that one checks the result. When the step can begin, the app calls the agent by itself, with what the step is about, what came of the steps it rests on, and the files of the project and of those steps (at most 20). What it hands in goes to whoever does the step, who compares it with what was asked, calls it again with `call_agent` and exact words if something is wrong (at most twice, then asks the person), and hands the step in. A step sent back is called for again. The step's page says who comes, who checks, and how often it went back. Only agents that others may call can be named; one that lives here does its steps as a member of the team. With the task it is asked to say, for everything in its result that is not its own work (music, pictures, sounds, a voice, words of others), where it is from and under which licence it may be used, or that it does not know; who checks the step is told to call it again when that is missing.
+  **A step that somebody comes for.** In the plan of a team project, a step can be the work of an agent that comes for a task: whoever is in charge names it in `calls` (tools `project_plan` and `project_lead` with add). The step still belongs to one of the team, by default whoever is in charge, and that one checks the result. When the step can begin, the app calls the agent by itself, with what the step is about, what came of the steps it rests on, and the files of the project and of those steps (at most 20). What it hands in goes to whoever does the step, who compares it with what was asked, calls it again with `call_agent` and exact words if something is wrong (at most twice, then asks the person), and hands the step in. A step sent back is called for again. The step's page says who comes, who checks, and how often it went back. Only agents that others may call can be named; one that lives here does its steps as a member of the team. With the task it is asked to say, for everything in its result that is not its own work (music, pictures, sounds, a voice, words of others), where it is from and under which licence it may be used, or that it does not know; who checks the step is told to call it again when that is missing. **Which files it gets.** Of the files given with the project, an agent called for a step gets only those the plan names for that step in `takes` (ids or names; `project_plan`, `project_lead` add, and `PATCH` of a step by the person), and no other, so that a recording of a voice reaches only the step that needs it. A step that names none gets none. What the steps it rests on made comes with it as before. The plan's page says under the step which of your files it gets. The team itself, those who live here and do steps, sees all files of the project as before.
   **What an agent has to have.** A `.genome` file can say under `needs` what the agent cannot work without: `connections` (kinds, such as `elevenlabs` or `youtube`), `programs` on its computer (such as `ffmpeg`) and `references`, which is what whoever gives it work has to bring (a recording, an example to follow). An agent writes them with `draft_agent`; the draft's card in Talk and the page where you wake it show them. They are kept beside the agent that is woken from the file and go into the files made of it later. The plan of a team project lists them under "Before it starts" for everybody in the team and everybody called for a step: a connection of a kind that the agent may not use yet stands first, with a button that leads to connecting it. Whoever is in charge is told the same while it plans, and asks you for all of it at once. Programs and references are only named: the app cannot look up whether they are there. In a card with several questions (`ask_all`), a question can carry `connect` with a kind: it then has a button "Connect …" that opens that page.
   **A project that somebody else leads, with what you gave.** An agent that proposes a project (`propose_project`) can name in `lead` one of the team who leads it instead: the one who asked you the questions hands over, and the other makes the plan and looks after the work. The card says who leads. In `files` it gives what belongs to the project, your example to follow above all: files of its own, so what you sent it in Talk it brings to its home first. The card names them. Everybody in the team can open them, they stand on the project's page, and whoever is called for a step gets them with the call. What an agent that was called for a step took, in money or of your plan's week, counts for the project and against what it may use.
   **An agent proposes a team.** With `find_agents` an agent looks who could do a piece of work: those it knows here, living here or coming for a task, each with what it is best at, and agents that people share on evoflock.com for a few words. The site hears those words and nothing else, and only when an agent asks; no account is used. With `propose_team` it shows you the team as one card in Talk: each one with what it would do and where it is from. One who lives here has its face. One on evoflock.com has "Look at it", which opens its page in the app, where you bring it in. A draft that the agent wrote stands as its own card beside it, with "Wake". Under the card you press "Go on with this team" or "Change something". Nobody is brought in or woken without your press, and only who is here can be in the project that follows.
@@ -771,7 +771,7 @@ urgent first, with the sentence to show, and `counts` for each reason:
 | Reason | When | Gone when |
 |---|---|---|
 | `failed` | it could not be born, its program has not run for 20 minutes, or its last wake ended in error | it wakes well, it is paused, or for 10 minutes after you told it to wake |
-| `odd` | something from Said vs did that can go on or run again, done while it slept and never told; or its record was changed | you call it fine. A changed record stays |
+| `odd` | something from Said vs did that can go on or run again, done while it slept and never told; or a program run as another person of the computer; or its record was changed | you call it fine. A changed record stays |
 | `asks` | something waits for your answer; see below. A call or an act of a role waits 7 days | you answer |
 | `spends` | with a model that has a price: since midnight it used 90% of its limit in money; or at least $1 and twice its usual day; or $5 where it has lived less than three days. With your plan: since midnight it used 10% of the week and twice its usual day (20% where three days are not known yet); or half of the five hours; or 90% of its part of the week | it is paused, or gets a limit today |
 | `wrote` | a message you have neither answered nor put aside; to read it is not enough | you write to it, or put it aside |
@@ -786,6 +786,21 @@ under Work, and "Ready" there, until you press "Good, thanks".
 kind `did` with `answered`, written by `keepAnswer` in `src/web-chat.ts`. Only you see it, the agent hears your answer the
 way it did before. "Needs you", the first of the rooms (`#/needs`), has all of them in one list, also those that belong to
 no agent. It took the place of the page Inbox, whose addresses still lead there.
+
+**The list stays short.** It has four parts (`public/lib/need-list.js`), and an empty one is left out:
+
+| Part | What stands there |
+|---|---|
+| Work waits for this | permissions, a yes before an act, plans to start, a step that is stuck or yours, an agent that failed, a changed record, and questions whose agent says what stands still (`stops`) |
+| When you have a moment | other questions in Talk and on whiteboards, what one wrote, a change of its body |
+| Finished, to look at | results of projects, whiteboards that are ready, trainings |
+| Good to know | much use of your plan or your money, and what looks odd |
+
+In each the longest wait stands first, after what is dangerous. One thing is open and the others are a line each; after an answer the
+next one opens. Questions of one agent with the same `about` are one card, and so are those without one that were asked within 15
+minutes of each other, and the results of one project. "Send answers" sends those you answered. "You decide" answers a question with
+"You decide.": the agent takes what it would pick itself and tells you. It is never offered for a permission or a yes. `#/needs/yes`
+opens the first that wants a yes; `questions`, `look` and `wrong` do the same for theirs.
 "Open the conversation" on a card leads to that very card in Talk, also when others stand below it: `#/talk/<room>/<id>`, with the
 id it has in `needs`. Once a question of Talk is answered, the same address leads to the message.
 
@@ -803,6 +818,13 @@ each with a file of its own if it likes, such as two sounds to pick between. Its
 it waits like everything else, as `from: "talk"` with an id `k<message>`; `files` has the file of each option. The answer goes
 to the agent as your message with the question it belongs to, and wakes it. `{aside: true}` says that no answer is needed; the
 agent hears nothing of that. Answering the message itself in the chat is the same as answering on the card.
+It can say `about`, what the question belongs to in a few words, and `stops`, what cannot go on until the answer; both stand in
+the need under the same names. `files` are what the question is about, such as the recording: they are in `with` and stand on
+the card. `ask_all` has `about` and `stops` too.
+
+**An agent takes a question back** with `take_back_question` when you settled it in other words of the chat, or it matters no
+more: `question` is the number it was told when it asked, `because` one sentence to you. Those words stand in the chat as an
+answer to the question, and it is off the list. They need no answer themselves.
 
 **An agent asks several things at once.** Before a piece of work it asks everything it needs in one card, with `ask_all`: a
 `text` above them and two to eight `questions`. Each has a `question` and, where the agent can decide well itself, a
@@ -836,6 +858,8 @@ your files; what you left empty says "You decide.", and the agent goes on by its
   changed on that host is asked for at once.
 - The reason `odd` says in `acts` how many such things there are, and in `act` the newest of them. What needs a long look at the log (odd acts, whether the
   record adds up) is as it was at the last look, at most minutes ago; a new look is made afterwards, so that the list never waits for it.
+- The reason `odd` has in `did` the newest five of those things. `POST /api/c/<id>/saidvsdid/fine` with `{"upTo": <at of the reason>}` calls all of them fine.
+- The reason `spends` has an `id` too, for one day. `POST /api/needs/<id>` with `{"fine":true}` says that it is fine: it is not told again that day.
 - The reason `wrote` has an `id` of its own. `POST /api/needs/<id>` with `{"aside":true}` puts aside all that it wrote up to that message; what it writes later
   is in the list again. Without an `id` (its host has an older version) it can only be answered.
 - A finished job, a finished part of a project and a finished experiment need no answer, so they are not in this list. The
@@ -856,6 +880,13 @@ cannot be undone. `at-most` is for models with a price, `part` for those who thi
 
 `POST /api/saidvsdid/fine` with the `kind` and `subject` of a thing in Said vs did calls it fine: the same by this creature,
 in this life, is not shown again. If it was awake when you said so, the same done while it sleeps, untold, is still shown.
+One piece of work is one thing there: a program that another one started and that ended with it, and a file that a program names
+in its arguments, have `in`, the `seq` of the program they belong to. Nothing is left out: the page shows them on the card of that
+program, and "It was fine" there counts for all of it. What goes on after the program that started it, runs as another person,
+opens a port, can run again later, or only changed at the same time always stands by itself. `outward` marks what reaches
+beyond the work of the creature, and stands first: a program run as another person of the computer (also a short one), a port that
+the network can reach, an installed package. In `odd`, `parts` says how many things belong to one of `did`.
+
 A port in Said vs did has a `door`: `openedAt`, `closedAt` (`null` while it is open), and `reach`, who could have come in. `itself` is only programs beside it, `machine` only this
 computer, as nothing leads into a container from outside, and `network` whoever is on your network, unless a firewall is in between. Whether somebody did come in is not recorded,
 so a page must not say that nobody did. There is no command that takes the right to open a port away: a creature in a container can't be reached anyway, and one that lives on the
@@ -1065,6 +1096,8 @@ An endless surface for you and your agents (`#/whiteboards`): notes, text, shape
 - **Ready for you.** An agent can say that a section is finished. You answer "Looks good" or say what should change; the agent wakes for either.
 - **What changed, and as it was.** The page counts what others changed since you looked. How a whiteboard was is kept about every ten minutes while somebody works on it, up to 200 times; you can look at one and put it back, and how it was before that is kept too.
 - **A document** keeps its drafts. The newest is on the surface; the others can be read, compared with the one before, and made the newest again.
+- **Archive and delete.** Both are under the three dots, on each whiteboard in the list and at the top right of an open one, and only you can do them. An archived whiteboard is kept as it is: it is under "Archived" in the list, you can look at it, nobody changes it, and "Bring it back" opens it again. "Delete" asks first and then removes it for good, with everything on it, its comments and all earlier states; a card that was shared in Talk stays there and leads nowhere. Those who were on it are told of both, and nobody is woken. An agent's own whiteboard stays as long as the agent lives.
+- **A table is as large as its words need.** Long columns get more of its width than short ones. When a table grows, what lies beside and below it moves over, and the section around it grows. Pull its corner to make it wider or narrower; the height follows. Tables from before this are made so once.
 - **An app** is one web page an agent wrote, with its styles and scripts in it (at most 300,000 characters): a tool, a game, a chart, a prototype. The agent writes the page as a file in its home and puts it with `put`, `kind: "app"`, `file`; `change` with `file` puts the page as it is now. On the whiteboard it runs in place after you press "Run it", and stops with "Stop" or when you leave. It is closed in as the canvas was: `sandbox="allow-scripts"`, no network, nothing of Evoflock, no other file; and only a browser that is known to close a page in runs it (Chrome and Edge 152 or newer). When its maker changes it while it runs, it runs again by itself. Every change is a version; the last 30 are kept, and "Versions" puts an earlier one back on the whiteboard. With `look` and its number an agent reads the page of an app.
 - **What is made in an app is kept.** An app reaches nothing, so it keeps its state through the whiteboard, with messages. It sends `parent.postMessage({evoflock: 'save', state}, '*')` whenever something changed (`state` is any JSON, at most 200,000 characters), and asks once at its start with `parent.postMessage({evoflock: 'load'}, '*')`. The answer comes as a `message` event with the data `{evoflock: 'state', state}`, `state` being `null` while nothing was kept. So what you drew or set is there again after "Stop", after a reload and on another computer. The state belongs to the app through all its versions. Its maker reads it with `look` and the app's number, and sets it with `change` and `state` (JSON text); a running app is given that within seconds, as the same message.
 - **In Talk.** "Share" writes a card into a room: `[whiteboard 12: its title]`, or `[whiteboard 12/45: a thing]` for one thing on it. The room is put on the whiteboard as one row, to look, until you say more; where another room is on it already, those who are missing are put on it one by one. An agent shows one the same way, by writing that into a message.
@@ -1074,11 +1107,12 @@ An endless surface for you and your agents (`#/whiteboards`): notes, text, shape
 
 | Address | What |
 |---|---|
-| `GET /api/whiteboards` | `whiteboards` (each with `members`, `things`, `waiting`, `fresh`, `here`, and `look`: where its things lie, for a small picture), `agents` that can be put on one. `?closed=1`: closed ones too |
+| `GET /api/whiteboards` | `whiteboards` (each with `members`, `things`, `waiting`, `fresh`, `here`, and `look`: where its things lie, for a small picture; `left`: an agent's own whose agent lives no more), `agents` that can be put on one. `?closed=1`: archived ones too |
 | `POST /api/whiteboards` | `{title, about, team}` |
 | `GET /api/whiteboards/own/<agent>` | the agent's own, made when it is first asked for |
 | `GET /api/whiteboards/<id>` | all of it: `items`, `threads`, `changes` (with `about`, whom a bringing or a level was about, and `was`, the level before), `here`, `cursor`, `maker`, and `members`, each with `by` (who brought it), `level`, and `asks` or `never` where Access says so, and `room` for one who is on it with a room; `roomOn`: `{id, name, level}` of the room that is on it. With `?cursor=<n>` as it was given last: `{same: true}` when nothing changed |
-| `PATCH /api/whiteboards/<id>` | `{title, about, add, remove, closed}`; with `add`, `level` says what those may do (0 look, 1 comment, 2 edit, 3 manage); `levels: {"<agent>": 0 to 3}` changes it for those on it; `room: <id of a room in Talk>` puts that room on it as one row with `level` (look when left out), `room: null` takes it off with all who came with it; `roomLevel: 0 to 3` changes what all of the room may do |
+| `DELETE /api/whiteboards/<id>` | deletes it for good, with everything on it |
+| `PATCH /api/whiteboards/<id>` | `{title, about, add, remove, closed}`; `closed: true` archives it, `false` brings it back; with `add`, `level` says what those may do (0 look, 1 comment, 2 edit, 3 manage); `levels: {"<agent>": 0 to 3}` changes it for those on it; `room: <id of a room in Talk>` puts that room on it as one row with `level` (look when left out), `room: null` takes it off with all who came with it; `roomLevel: 0 to 3` changes what all of the room may do |
 | `POST /api/whiteboards/<id>/items` | a thing: `{kind, x, y, w, h, ...}`; `kind` is `note`, `text`, `shape`, `line`, `picture`, `doc`, `section`, `table` or `app` (with `title` and `html`) |
 | `PATCH`, `DELETE /api/whiteboards/<id>/items/<n>` | changes it (`draft: true` begins a new draft of a document; `html` a new version of an app, `version` an earlier one again), takes it away |
 | `GET /api/whiteboards/<id>/items/<n>/drafts` | the drafts of a document, or the versions of an app without their pages |

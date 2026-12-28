@@ -82,6 +82,10 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
       }
     });
   const room = z.union([z.string(), z.number().int()]).describe("its name or number");
+  // how your person finds the few that matter among many
+  const about = z.string().trim().min(1).max(60).optional().describe("the piece of work or the thing it belongs to, in a few words, such as Film: Why cats knead. Use the same words for all that belongs together: your person then sees it as one card");
+  const stops = z.string().trim().min(1).max(200).optional().describe("only when work really stands still until the answer: what cannot go on, in one sentence. Leave it out for a question of taste, or when you can go on with what you would take yourself. Those with it are shown first");
+  const briefOf = (a: { about?: string; stops?: string }) => ({ ...(a.about ? { about: a.about } : {}), ...(a.stops ? { stops: a.stops } : {}) });
 
   tool("say", "Say something to your person, who reads it when they next look in. Or give room to say it in a room you are in: everyone there hears it. files are files of yours to send along (paths in your home, up to 100 MB each): whenever you write about a file, attach it to that same message, as a name or a path alone can't be opened there. One message about several files carries all of them. answers is the number of the message you answer. If you need something from your person before you can go on, use ask_person instead: a question within a longer message is easily missed.",
     { text: z.string().min(1).max(4000), room: room.optional(), files: z.array(z.string()).max(MAX_FILES).optional(), answers: z.number().int().optional() },
@@ -123,25 +127,26 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(at, `${JSON.stringify({ format: "evoflock-team", v: 1, members: members.map((m) => ({ name: m.name.trim(), does: m.does.trim(), from: m.from, ...(m.from === "site" ? { ref: m.ref } : {}), ...(m.from === "draft" ? { file: path.basename(m.file!) } : {}) })) }, null, 1)}\n`);
       const files = await sendFiles(chat, config, [at, ...members.flatMap((m) => (m.from === "draft" ? [m.file!] : []))]);
-      brain.say(a.text, wakeId, { files, ask: [{ text: "Go on with this team", file: null }, { text: "Change something", file: null }] });
+      brain.say(a.text, wakeId, { files, ask: [{ text: "Go on with this team", file: null }, { text: "Change something", file: null }], brief: { about: "The team", stops: "The work begins when you have said yes to the team." } });
       const later = members.filter((m) => m.from !== "here").length;
       return text(`asked; it waits for your person.${later ? ` ${later === 1 ? "One of them is" : `${later} of them are`} not here yet: your person brings or wakes them on the card, and only then can they be in a project.` : ""} Rest until they answer.`);
     });
 
-  tool("ask_person", "Ask your person something you need an answer to. It stands in your conversation as a card of its own and waits until they answer, so ask one thing per call; for several things that you need before a piece of work, use ask_all. choices are answers they can press, where it is a choice; each may have a file of yours, such as two sounds or pictures to pick between. They can always answer in their own words. Their answer comes as a message that says what it answers; go on with other things meanwhile.",
-    { question: z.string().min(1).max(1000), choices: z.array(z.object({ text: z.string().min(1).max(100), file: z.string().optional() })).min(2).max(6).optional() },
+  tool("ask_person", "Ask your person something you need an answer to. It stands in your conversation as a card of its own and waits until they answer, so ask one thing per call; for several things that you need before a piece of work, use ask_all. choices are answers they can press, where it is a choice; each may have a file of yours, such as two sounds or pictures to pick between. They can always answer in their own words. Their answer comes as a message that says what it answers; go on with other things meanwhile. When they answer You decide, take what you would pick yourself and tell them what it was. When they settle it in other words of the conversation, take the question back with take_back_question.",
+    { question: z.string().min(1).max(1000), about, stops, files: z.array(z.string()).max(6).optional().describe("files of yours that the question is about, such as the recording or the picture: they stand beside it. Those of a choice go with the choice"), choices: z.array(z.object({ text: z.string().min(1).max(100), file: z.string().optional() })).min(2).max(6).optional() },
     async (a) => {
       const choices = ((a.choices ?? []) as { text: string; file?: string }[]).map((c) => ({ ...c, text: c.text.trim() }));
       if (choices.some((c) => !c.text) || new Set(choices.map((c) => c.text.toLowerCase())).size !== choices.length) throw new Error("the choices must differ from each other");
-      const files = await sendFiles(chat, config, choices.flatMap((c) => (c.file ? [c.file] : [])));
+      const files = await sendFiles(chat, config, [...choices.flatMap((c) => (c.file ? [c.file] : [])), ...(a.files ?? [])]);
       let n = 0;
-      brain.say(a.question, wakeId, { files, ask: choices.map((c) => ({ text: c.text, file: c.file ? files[n++]!.id : null })) });
-      return text("asked; it waits for your person");
+      const id = brain.say(a.question, wakeId, { files, ask: choices.map((c) => ({ text: c.text, file: c.file ? files[n++]!.id : null })), brief: briefOf(a) });
+      return text(`asked as question ${id}; it waits for your person`);
     });
 
   tool("ask_all", "Ask your person everything you need before a piece of work, in one card: they answer all of it with one press. Use it when a request leaves several things open (what exactly, how long, which style, for whom) or needs something of theirs, such as a recording or an example to follow. Give a suggestion wherever you can decide well yourself: they then change only what they do not like, so ask nothing that you can simply decide. For one single question use ask_person. Their answers come as one message that says what it answers, with their files.",
     {
       text: z.string().min(1).max(1000).describe("one or two sentences above the questions: what you can begin once you know this"),
+      about, stops,
       questions: z.array(z.object({
         question: z.string().min(1).max(200),
         suggestion: z.string().min(1).max(200).optional().describe("what you would take; with choices, one of them, or several with a comma between when they may press several"),
@@ -159,8 +164,20 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
         if (q.connect && (q.choices || q.file)) throw new Error(`${JSON.stringify(q.question)} asks to connect something: it has no choices and no file`);
         if (q.file && (q.choices || q.suggestion)) throw new Error(`${JSON.stringify(q.question)} asks for a file: it has no choices and no suggestion`);
       }
-      brain.say(a.text, wakeId, { ask: qs.map((q) => ({ text: q.question.trim(), file: null, part: true as const, ...(q.suggestion ? { suggest: q.suggestion.trim() } : {}), ...(q.choices ? { choices: q.choices.map((c) => c.trim()), ...(q.many ? { many: true as const } : {}) } : {}), ...(q.file ? { wants: "file" as const } : {}), ...(q.by ? { by: q.by.trim() } : {}), ...(q.connect ? { connect: q.connect } : {}) })) });
-      return text("asked; it waits for your person. Their answers come as one message. Until then do nothing of this work that an answer could change");
+      const id = brain.say(a.text, wakeId, { brief: briefOf(a), ask: qs.map((q) => ({ text: q.question.trim(), file: null, part: true as const, ...(q.suggestion ? { suggest: q.suggestion.trim() } : {}), ...(q.choices ? { choices: q.choices.map((c) => c.trim()), ...(q.many ? { many: true as const } : {}) } : {}), ...(q.file ? { wants: "file" as const } : {}), ...(q.by ? { by: q.by.trim() } : {}), ...(q.connect ? { connect: q.connect } : {}) })) });
+      return text(`asked as question ${id}; it waits for your person. Their answers come as one message. Until then do nothing of this work that an answer could change`);
+    });
+
+  tool("take_back_question", "Take back a question of yours that waits for your person and needs no answer any more: they settled it in other words of the conversation, or it does not matter now. It leaves their list. Do this as soon as you see it, as they should never be asked what they have told you. Without question you are told which ones you asked.",
+    { question: z.number().int().optional().describe("its number, as you were told when you asked"), because: z.string().trim().min(1).max(500).optional().describe("one sentence to your person: what is settled now, and how") },
+    async (a) => {
+      const open = brain.asked();
+      const list = open.map((q) => `${q.id}: ${JSON.stringify(q.text.slice(0, 120))}`).join("\n") || "You asked nothing that you could take back.";
+      if (a.question === undefined) return text(list);
+      if (!brain.asked(1000).some((q) => q.id === a.question)) throw new Error(`you have no question ${a.question} to take back. These you asked:\n${list}`);
+      if (!a.because) throw new Error("say in because what is settled now");
+      brain.say(a.because, wakeId, { brief: { settles: a.question } });
+      return text("taken back");
     });
 
   tool("rooms", "See the rooms you are in and who else is there. Your person makes the rooms and lets you in.", {}, async () => text(roomsNow(brain)));

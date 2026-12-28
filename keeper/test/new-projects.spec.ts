@@ -160,11 +160,17 @@ test('what is done shows what came of it, and an address of nothing says so', as
 test('a step that somebody comes for says who comes, who checks it, and how often it went back', async ({ page }) => {
   const p = work.projects.create({ name: 'A short film', about: 'Swifts', team: [1, 2], lead: 1, steps: [{ title: 'Read the script aloud', who: 1, after: [] }], start: true })
   // nobody comes for a task in this house: as the app would answer if one did
-  await page.route(`**/team-projects/${p.id}`, async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const j = await (await r.fetch()).json(); const s = (j.project ?? j).steps[0]; s.calls = { id: 9, name: 'Wren' }; s.tries = 2; await r.fulfill({ json: j }) })
+  let gets = ['brief.md']
+  await page.route(`**/team-projects/${p.id}`, async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const j = await (await r.fetch()).json(); const s = (j.project ?? j).steps[0]; const q = j.project ?? j; s.calls = { id: 9, name: 'Wren' }; s.tries = 2; q.files = [{ id: 'a', name: 'brief.md', type: 'text/markdown', size: 1 }, { id: 'b', name: 'my-voice.wav', type: 'audio/wav', size: 1 }]; s.takes = gets.map((n) => q.files.find((f: { name: string }) => f.name === n)); await r.fulfill({ json: j }) })
   const wrong = await enter(page, `#/projects/${p.id}`)
   await page.getByRole('button', { name: /Read the script aloud/ }).first().click()
   await expect(page.getByText('Wren comes for this step')).toBeVisible()
   await expect(page.getByText('Alba checks what it makes, and sent it back once.')).toBeVisible()
+  await expect(page.getByText('Of your files it gets brief.md.')).toBeVisible()
+  gets = []
+  await page.reload()
+  await page.getByRole('button', { name: /Read the script aloud/ }).first().click()
+  await expect(page.getByText('It gets none of your files.')).toBeVisible()
   expect(wrong).toEqual([])
 })
 
@@ -185,6 +191,8 @@ test('a result that waits for your yes stands on its card with what was handed i
   work.step(2, 'take', { project: p.id, step: 1 })
   work.step(2, 'hand_in', { project: p.id, step: 1, text: 'Ninety seconds, with the music under the voice.', files: [work.file(2, 'cut-notes.md', '# Three cuts\n\n**All** at the tide.')] })
   const wrong = await enter(page, '#/needs')
+  // something else is open first, so this is a line until it is pressed
+  await page.getByRole('button', { name: /Cut the film/, expanded: false }).click()
   const card = page.getByRole('article').filter({ hasText: 'Cut the film' })
   await expect(card.locator('.ncr')).toContainText('Ninety seconds, with the music under the voice.')
   await expect(card.locator('.ncr')).toContainText('cut-notes.md')
@@ -219,6 +227,7 @@ test('a file of a project opens inside the app, also where the house is older an
     await box.getByRole('button', { name: 'Close' }).click()
     await expect(box).toHaveCount(0)
   }
+  await page.getByRole('button', { name: /Cut it short/, expanded: false }).click()
   await reads('report.md', 'What was cut')
   await page.goto(page.url().replace(/#.*/, `#/projects/${p.id}`))
   await reads('report.md', 'What was cut')

@@ -53,6 +53,7 @@ export const ofQuestion = (w: WordView & { of: number }): Wait => ({
   id: `k${w.id}`, from: 'talk', what: 'question', creature: w.of, at: w.at, text: w.text, answer: 'words', see: `/api/chat/rooms/${w.room}/messages`,
   // several at once are no choices of one question
   ...(w.ask!.some((o) => o.part) ? { options: [], all: w.ask!.map((o) => ({ question: o.text, ...(o.suggest ? { suggest: o.suggest } : {}), ...(o.choices ? { choices: o.choices } : {}), ...(o.many ? { many: true as const } : {}), ...(o.wants ? { file: true as const } : {}), ...(o.by ? { by: o.by } : {}), ...(o.connect ? { connect: { kind: o.connect, name: kindOf(o.connect)?.name ?? o.connect } } : {}) })), room: w.room, word: w.id } : { options: w.ask!.map((o) => o.text) }),
+  ...(w.asks?.about ? { about: w.asks.about } : {}), ...(w.asks?.stops ? { stops: w.asks.stops } : {}), ...(((l) => (l.length ? { with: l } : {}))(w.files.filter((f) => !w.ask!.some((o) => o.file === f.id)))),
   ...(w.ask!.some((o) => o.file) ? { files: w.ask!.map((o) => w.files.find((f) => f.id === o.file) ?? null) } : {}),
 })
 
@@ -79,7 +80,7 @@ export const gaveBy = (w: Pick<Wait, 'id' | 'permit'>, b: Record<string, unknown
   (b.yes === true && w.permit && /^g[0-9a-f]{12}$/.test(w.id) && (b.for === 'always' || !w.permit.once) ? { grant: `a${w.id}`, until: b.for === 'always' ? null : now + 86_400_000 } : null)
 
 // ---- answering
-const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|[cg][0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|k(\d{1,12})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/
+const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|[cg][0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|k(\d{1,12})|(u\d{1,4}-[a-z-]{1,12}-\d{1,16})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/
 export type Answering = {
   /** the whole list as it is now */ list(): Promise<Needs>
   asks: ((id: string, b: Record<string, unknown>) => Promise<Said>) | undefined
@@ -101,7 +102,7 @@ function yesOf(b: Record<string, unknown>, more: string[] = []): boolean {
 }
 
 async function answer(a: Answering, need: string, b: Record<string, unknown>): Promise<Said> {
-  const [, host, ask, trial, job, work, creature, at, writer, message, question, onBoard] = ID.exec(need) ?? []
+  const [, host, ask, trial, job, work, creature, at, writer, message, question, spent, onBoard] = ID.exec(need) ?? []
   const said = (r: Record<string, unknown>): Said => ({ status: 200, body: { ok: true, ...r } })
   const none = () => new No('no such question', 404)
   if ('later' in b) {
@@ -111,6 +112,13 @@ async function answer(a: Answering, need: string, b: Record<string, unknown>): P
     if (!ID.test(need)) throw none()
     if (until !== null) { const n = await a.list(); if (![...n.others.map((w) => w.id), ...n.creatures.flatMap((r) => r.reasons.flatMap((x) => (x.waits ? x.waits.map((w) => w.id) : [x.id])))].includes(need)) throw over() }
     a.later(need, until)
+    return said({})
+  }
+  // what one used on a day, called fine: it is not told again that day. Kept as what is put off, but it doesn't come back
+  if (spent) {
+    only(b, ['fine'])
+    if (b.fine !== true) throw new No('say fine: true')
+    a.later(need, a.now() + 2 * 86_400_000)
     return said({})
   }
   // what one wrote is kept here, also of those on a paired host
