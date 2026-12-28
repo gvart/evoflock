@@ -10,6 +10,7 @@ a.hw:hover { color: var(--t1) } a.hw > .cr { opacity: .7; transition: opacity va
 .hcols h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15 }
 .hcols .lab + .ntc, .hcols ol, .hpic { margin-top: var(--sp-2) } .hcols .lab ~ .lab { margin-top: var(--sp-5) }
 .hsub { margin: var(--sp-1) 0 var(--sp-3); color: var(--t2) } .hsub em { font-size: var(--fs-4) } .hsub a { color: var(--t1); text-decoration: underline; text-underline-offset: 3px }
+.hfor { display: inline-flex; align-items: center; min-height: 32px } .hfor:hover .ppz { color: var(--t1) } .m .hfor { min-height: 44px }
 .hnote { font-size: var(--fs-4); line-height: 1.42 } .hnote.cl { -webkit-line-clamp: 4 }
 .hbtn { margin-top: var(--sp-3); gap: var(--sp-2) } .hbtn + .tg { margin-top: var(--sp-1); gap: var(--sp-1) var(--sp-5) }
 .hdid { display: grid; grid-template-columns: 46px 78px minmax(0, 1fr); gap: 0 var(--sp-2); align-items: center; min-height: 44px; font-size: 15px; color: var(--t1) } .hdid b { font-weight: 600 } .hdid .el { color: var(--t2) } .hdid:hover { color: var(--t1) } .hdid:hover .el { color: var(--t1) }

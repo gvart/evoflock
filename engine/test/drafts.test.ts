@@ -14,3 +14,11 @@ test("a draft says what the agent has to have for its work, and leaves out what 
   const bare = JSON.parse(fs.readFileSync(path.join(home, writeDraft(home, { name: "Quill", self: "You are Quill.", needs: { programs: [] } }, 5)), "utf8"));
   assert.equal("needs" in bare, false);
 });
+
+test("a draft says what it is for, and saying only that anew keeps no earlier one", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "drafts-")), d = { name: "Quill", self: "You are Quill." };
+  writeDraft(home, d, 5);
+  const file = writeDraft(home, { ...d, category: "writing" }, 6);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, file), "utf8")).category, "writing");
+  assert.deepEqual(fs.readdirSync(path.join(home, "drafts")), ["Quill.genome"]);
+});

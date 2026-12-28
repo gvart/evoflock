@@ -4,9 +4,8 @@ import { get, post } from '../lib/api.js'
 import { living, nameOf } from '../lib/house.js'
 import { dialog, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+export { CATEGORIES } from '../lib/purpose.js'
 
-/** As src/categories.ts of the site. */
-export const CATEGORIES = [['team', 'Leading a team'], ['office', 'Office and numbers'], ['research', 'Reading and research'], ['writing', 'Writing'], ['code', 'Code and servers'], ['travel', 'Travel'], ['home', 'Home and family'], ['learning', 'Learning'], ['customers', 'Customers'], ['video', 'Pictures and video'], ['music', 'Music and sound'], ['games', 'Games'], ['other', 'Something else']].map(([value, label]) => ({ value, label }))
 export const LICENCES = [['cc-by-4.0', 'Anything, if they name me'], ['cc0-1.0', 'Anything'], ['cc-by-sa-4.0', 'Anything, if they name me and share alike'], ['cc-by-nc-4.0', 'Anything but earn money, if they name me']].map(([value, label]) => ({ value, label }))
 export const labelOf = (list, v) => list.find((x) => x.value === v)?.label ?? ''
 export const MOST = { tagline: 160, about: 600, job: 300, answer: 2000, model: 60, notes: 500 } // as on the site

@@ -61,3 +61,28 @@ test('a team that an agent proposes is one card: who lives here, who is on evofl
   await expect(page.locator('#page .mcd').filter({ hasText: 'odd.team' })).toBeVisible()
   expect(wrong).toEqual([])
 })
+
+test('what it is for stands under every name, and is changed on the page of a draft and in the settings of an agent', async ({ page }) => {
+  const room = work.says(2, 'Once more.', [{ name: 'Juno.genome', text: JUNO }]), wrong = await enter(page, `#/talk/${room}`), menu = page.getByRole('navigation', { name: 'Main' }), here = page.locator('#page')
+  await expect(here.locator('.dfc').last()).toBeVisible()
+  // the menu asks for drafts now and then
+  await page.goto(`${house.base}/#/agents`)
+  await page.reload()
+  await expect(menu.getByRole('link', { name: /^Moss\W.*Other$/ })).toBeVisible()
+  await menu.getByRole('link', { name: /^Juno\s*, a draft\.\s*Other$/ }).click()
+  await here.getByRole('combobox', { name: 'What Juno is for: Other' }).click()
+  await page.getByRole('option', { name: 'Reading and research' }).click()
+  await expect(menu.getByRole('link', { name: /^Juno\s*, a draft\.\s*Reading and research$/ })).toBeVisible()
+  await expect(here.getByRole('combobox', { name: 'What Juno is for: Reading and research' })).toBeVisible()
+  await page.goto(`${house.base}/#/c/2`)
+  await here.getByRole('link', { name: 'Moss is for: Other. Change it' }).click()
+  await here.getByRole('combobox', { name: 'What Moss is for: Other' }).click()
+  await page.getByRole('option', { name: 'Home and family' }).click()
+  await expect(menu.getByRole('link', { name: /^Moss\W.*Home and family$/ })).toBeVisible()
+  await page.goto(`${house.base}/#/agents`)
+  await expect(here.locator('.agr .ppz', { hasText: 'Home and family' })).toHaveCount(1)
+  // on a phone nothing is wider than the window
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(wrong).toEqual([])
+})

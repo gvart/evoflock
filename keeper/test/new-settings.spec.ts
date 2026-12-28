@@ -243,7 +243,7 @@ test('the limits: its part of the plan, and how long it is awake at a time witho
   expect(wrong).toEqual([])
 })
 
-test('six settings, with what belongs to one of them behind it; one agent has its own four', async ({ page }) => {
+test('six settings, with what belongs to one of them behind it; one agent has its own five', async ({ page }) => {
   const wrong = await enter(page, '#/app'), list = page.getByRole('navigation', { name: 'Settings', exact: true }), at = page.locator('#page')
   await expect(list.getByRole('link').locator('b')).toHaveText(['Models', 'Connections', 'Access', 'Environments', 'Costs and safety', 'This app'])
   for (const [open, title] of [['Change: Features', 'Features'], ['Open: Your phone', 'Your phone'], ['Open: Evoflock account', 'Evoflock account']] as const) {
@@ -254,10 +254,10 @@ test('six settings, with what belongs to one of them behind it; one agent has it
     await at.locator('header').getByRole('link', { name: 'This app' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'This app' })).toBeVisible()
   }
-  // one agent's own four are on one page, each with how it is now and a way back
+  // one agent's own five are on one page, each with how it is now and a way back
   await page.goto(`${house.base}/#/c/1/own`)
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
-  await expect(at.locator('section h2')).toHaveText(['Model', 'Its day', 'How steady', 'Pause, hand over or end'])
+  await expect(at.locator('section h2')).toHaveText(['What it is for', 'Model', 'Its day', 'How steady', 'Pause, hand over or end'])
   await expect(at.getByText('8 h sleep, 6 h rest, 8 h work, 2 h anything')).toBeVisible()
   await expect(list).toHaveCount(0)
   await at.getByRole('link', { name: 'Open: Pause, hand over or end' }).click()
