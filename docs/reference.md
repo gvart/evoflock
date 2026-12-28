@@ -6,6 +6,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 - [Versions, and deleting a memory](#versions-and-deleting-a-memory)
 - [One that never changes, and copies](#one-that-never-changes-and-copies)
 - [One that comes for a task](#one-that-comes-for-a-task)
+- [One that is here only for some work](#one-that-is-here-only-for-some-work)
 - [How steady it is](#how-steady-it-is)
 - [Experiments with copies](#experiments-with-copies)
 - [Experiments with any task](#experiments-with-any-task)
@@ -173,6 +174,36 @@ its mind, its versions and its results stay. You choose this when you wake a new
 - **A pause** holds it back: no task calls it until you end the pause. One that is at a task stops there and goes on with it; its minutes run on meanwhile.
 - **To teach it something**, let it live here for a while, then let it come for tasks again: it is kept as it is then.
 - Who can't: the agent directly on this computer (number 1), a copy, one that lives on its own, and one on a paired computer.
+
+## One that is here only for some work
+
+Not every piece of work needs an agent with a purpose and a character. **New agent** (`#/new`, the plus in the side menu) asks what you
+need it for. "Just for some work" starts an empty one at once: you write what the work is, and that is its first message. It
+thinks with the model you usually use, may use the internet and its own folder, and asks for anything else. "It lives here" and
+"It comes for a task" lead on to the usual questions. In the side menu and on the page Agents those that are here for some work
+stand in a group of their own, with the work under their name.
+
+- **When it leaves.** A day after you took its result, or after 14 days in which nothing happened, and never while a job or a
+  project of it is open or it does something. Write to it, and it stays. Its page says when it leaves; in its talk that is said
+  in the last two days, with "Keep" and "Let it go now". It then stands under **Past agents**, doesn't run and costs nothing.
+- **When it is erased.** 30 days after it left, or 7 or 90 days, or never: App settings, This app, **Temporary agents**
+  (`#/temporary`). At least a week lies between the word on Past agents that it will be erased and the erasing, also when you make
+  the rule shorter. Until then "Bring back" returns it with all it knew, for the same work, and "Keep it" leaves it under Past
+  agents for good.
+- **What is erased:** what it remembered, its versions, its look, and the files in its own folder that it never handed in.
+- **What stays:** every result and file it handed in, your talk with it, what it cost, that it was here, and the keeper's log of what
+  it did, which is cut by its own age as for everybody.
+- **Who is never erased by this:** an agent that lives here or comes for a task, one you kept, one that others were born from,
+  and everybody who was here before this rule. Only an agent that was started for some work carries the mark for it, `temp` in
+  its entry in `lives.json`; one without that mark, or with one that can't be read, is left alone, and so is everybody while the
+  rule itself (`temporary.json` in the keeper's data folder) can't be read.
+- **To keep one,** press "Keep" on its page or in its talk. From then on it lives here like the others. Letting it come for tasks keeps
+  it too.
+- Who can't be one: the first agent, a copy, and one on a paired computer.
+- **API.** `POST /api/creatures` takes `temp`, what it is here for in at most 300 characters, with `mode: "with"` and
+  `lifespanDays: null`. `GET /api/temporary` gives `{days, erased}`, when each of those that left will be erased, and
+  `PUT /api/temporary {days: 7 | 30 | 90 | null}` changes the rule. `POST /api/c/<id>/creature/temporary` takes `{keep: true}`,
+  `{keep: true, life}` for one that has left, or `{end: true}`. The keeper looks every minute who leaves, and once an hour who is erased.
 
 ## How steady it is
 

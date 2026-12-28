@@ -208,3 +208,6 @@ html, body { height: 100%; overflow: hidden }
 /* a small window has a line of its own for the three buttons; the first pages reach the top edge, and only their name steps aside */
 .mac.m:not(.full) .grab { height: 40px } .mac.m:not(.full) .pg:not(:has(> #menu[hidden])) { padding-top: 40px } .mac.m:not(.full) .pg:has(> #menu[hidden]) .body:not(:has(> .sst, > .flm)) { padding-top: 40px }
 .mac:not(.full) .pg:has(> #menu[hidden]) .shd { padding-left: max(96px, min(7.6vw, 110px)) }
+
+/* one that is here for some work: when it leaves, and what can be done about that */
+.tmpl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: var(--sp-2) 0; color: var(--t2) } html:not(.m) .tmpl .btn { min-height: 38px } .hwk { margin: var(--sp-1) 0 0; font-size: var(--fs-3) }
