@@ -268,7 +268,7 @@ test('who is on it: bring someone, say what it may do, take it off; Access has t
   await box.getByRole('button', { name: 'Pip may comment. Change it.' }).click()
   const menu = box.getByRole('group', { name: 'What Pip may do' })
   await expect(menu.getByRole('button', { name: /^Comment/ })).toHaveAttribute('aria-pressed', 'true')
-  await expect(menu).toContainText('Also brings others, says what they may do, renames and closes it')
+  await expect(menu).toContainText('Also brings others and says what they may do')
   await menu.getByRole('button', { name: /^Look/ }).click()
   await expect(box.getByRole('button', { name: 'Pip may look. Change it.' })).toBeVisible()
   await sound(page)
@@ -365,5 +365,66 @@ test('a room of Talk is one row; a changed level has a way back; an agent that a
   await expect(page.getByText('Pip is on the whiteboard now, only to look.')).toBeVisible()
   now = (await send(page, 'GET', `/whiteboards/${id}`)).whiteboard
   expect(now.members.find((m: { name: string }) => m.name === 'Pip').level).toBe(0)
+  expect(wrong).toEqual([])
+})
+
+test('archive and delete: from the list and from an open one; an archived one is only looked at', async ({ page }) => {
+  const { w } = agents(), id = w.create({ title: 'Old harbour', team: [1] }, null).id, other = w.create({ title: 'Second harbour', team: [1] }, null).id
+  w.put(id, null, { kind: 'note', text: 'A crane' })
+  const wrong = await enter(house, page, '#/whiteboards')
+  await page.getByRole('button', { name: 'More: Old harbour' }).click()
+  await sound(page)
+  await page.getByRole('button', { name: /^Archive/ }).click()
+  await expect(page.getByText('Archived. It is kept as it is.')).toBeVisible()
+  await expect(page.getByRole('link', { name: /Old harbour/ })).toHaveCount(0)
+  await page.getByRole('button', { name: /^Archived · 1$/ }).click()
+  await page.getByRole('list', { name: 'Archived whiteboards' }).getByRole('link', { name: /Old harbour/ }).click()
+  // to look at: no tools, no ask box, nothing to change
+  await expect(page.getByText('Archived. You can look at it; nobody changes it.')).toBeVisible()
+  await expect(page.getByRole('toolbar', { name: 'Tools' })).toHaveCount(0)
+  await expect(page.locator('#wbask')).toHaveCount(0)
+  await page.getByRole('group', { name: /Note: A crane/ }).click()
+  await expect(page.getByRole('toolbar', { name: 'For this note' })).toHaveCount(0)
+  await sound(page)
+  await page.getByRole('button', { name: 'Bring it back' }).click()
+  await expect(page.getByRole('toolbar', { name: 'Tools' })).toBeVisible()
+  // deleted from the open one, after a question
+  await page.getByRole('button', { name: 'More: Old harbour' }).click()
+  await page.getByRole('button', { name: /^Delete/ }).click()
+  const box = page.getByRole('dialog', { name: 'Delete this whiteboard' })
+  await expect(box).toContainText('Delete “Old harbour”?')
+  await expect(box).toContainText('1 thing, the comments and all earlier states')
+  await sound(page)
+  await box.getByRole('button', { name: 'Not now' }).click()
+  await page.getByRole('button', { name: 'More: Old harbour' }).click()
+  await page.getByRole('button', { name: /^Delete/ }).click()
+  await box.getByRole('button', { name: 'Delete for good' }).click()
+  await expect(page.getByRole('heading', { name: 'Whiteboards', level: 1 })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Second harbour/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Old harbour/ })).toHaveCount(0)
+  // an agent's own stays with it
+  await expect(page.getByRole('button', { name: /^More: .*own$/ })).toHaveCount(0)
+  w.drop(other); w.close()
+  expect(wrong).toEqual([])
+})
+
+test('a table shows all its words; an agent without a name is told by its number', async ({ page }) => {
+  const { w, me } = agents(), id = w.create({ title: 'Voices', team: [1] }, null).id, words = 'You said of the podcast that it is extremely good. Slow here: twenty seconds of work for one second. '
+  const t = w.put(id, me(1), { kind: 'table', title: 'Ways to a human voice', cols: ['Way', 'Model', 'Cost', 'State'], rows: [['This computer', 'Qwen3-TTS 1.7B (Apache 2.0)', 'Free', words.repeat(2)], ['A service', '/home/creature/exam/critic-hard/case-1', 'By the letter', words]], w: 400, h: 200 })
+  const wrong = await enter(house, page, '#/whiteboards')
+  await page.route(`**/api/whiteboards/${id}*`, async (r) => {
+    const res = await r.fetch(), b = await res.json()
+    if (b.whiteboard) for (const m of b.whiteboard.members) { m.name = null; m.creature = 77 }
+    await r.fulfill({ response: res, json: b })
+  })
+  await open(page, `#/whiteboards/${id}`)
+  await expect(page.locator('#wbask')).toHaveAttribute('placeholder', 'Ask Agent 77 to add or change something')
+  await expect(page.locator('body')).not.toContainText('null')
+  const table = page.locator('.wbtab')
+  const real = await table.evaluate((e: HTMLElement) => ({ h: e.offsetHeight, cut: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1 }))
+  expect(real.cut).toBe(false)
+  // what the server takes it to be is near enough that what lies under it is not covered
+  expect(real.h).toBeLessThan(t.h + 24); expect(real.h).toBeGreaterThan(t.h * 0.7)
+  w.drop(id); w.close()
   expect(wrong).toEqual([])
 })
