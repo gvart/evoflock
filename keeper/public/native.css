@@ -1,0 +1,14 @@
+/* The page in the desktop app: .desk on <html> (theme.js), which a browser never gets. What it does is in lib/native.js. */
+
+.desk ::selection { background: color-mix(in srgb, var(--acc) 38%, transparent) }
+
+/* Only what one may want to copy can be selected: what was written or said (.sf, .rch and their like), results and
+   files, code, addresses and ids (.mn, dd), what went wrong, and what a page marks with .cpy. Not where the same words are something to press, or something to drag. */
+.desk body { -webkit-user-select: none; user-select: none }
+:where(.desk) :where(input, textarea, pre, code, .sf, .mn, .rch, .bad, [role=alert], .ntc.danger, .ntc.warn, .cpy, dd,
+  .ldb, .tbg, .chs li, .jtx, .jit, .jbp .by, .fbd, .avc, .nct, .nwq, .nwp, .hnt, .k-vo, .ex-tx, .ex-pa):not(:where(a, button, label, summary, nav, [role=option], .wbs, .gtoy, .nb-tape, .tpe, div.sdr, .cxm) *, :where(a, button, label, summary)) { -webkit-user-select: text; user-select: text }
+.desk :is(a, img) { -webkit-user-drag: none }
+
+/* the arrow over what is pressed, as in any program; the hand only for a link that opens the browser */
+.desk :is(a, button, summary, label, input:is([type=range], [type=radio], [type=checkbox]), [role=option], [role=button], .fr8, .cso, .vt):not([data-drag], .wbs *, .nb-tape, .tpe, div.sdr, .mpx *) { cursor: default !important }
+.desk a[target=_blank] { cursor: pointer !important }

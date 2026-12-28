@@ -136,6 +136,18 @@ test('the window has one size: no zoom in the menu, by keys, wheel or pinch, and
   await until('it has its size again', async () => JSON.stringify(await size()) === JSON.stringify(before))
 })
 
+test('"select all" in the menu takes the text one is in, never the whole page', async () => {
+  const p = await page(w.base)
+  const all = async () => { await app.evaluate(({ BrowserWindow }, base) => { const b = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith(base))!; b.webContents.selectAll() }, w.base); await new Promise((r) => setTimeout(r, 200)); return p.evaluate(() => String(getSelection()).trim()) }
+  assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('#page h1')!).userSelect), 'none')
+  await p.locator('#page h1').first().click()
+  assert.equal(await all(), '')
+  await p.evaluate(() => { const t = document.createElement('p'); t.id = 'copy-me'; t.className = 'cpy'; t.style.cssText = 'position:fixed;z-index:99;left:300px;top:300px'; t.textContent = 'only this'; document.body.append(t) })
+  await p.click('#copy-me')
+  assert.equal(await all(), 'only this')
+  await p.evaluate(() => document.getElementById('copy-me')!.remove())
+})
+
 test('the page can’t be led elsewhere: other addresses go to the person’s browser, and only web ones', async () => {
   const p = await page(w.base)
   await app.evaluate(({ shell }) => { const g = globalThis as unknown as { opened: string[] }; g.opened = []; shell.openExternal = async (u) => { g.opened.push(u) } })

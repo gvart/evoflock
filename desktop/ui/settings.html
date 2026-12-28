@@ -13,7 +13,7 @@ main { max-width: 1060px; margin: 0 auto; padding: 26px 40px 40px; }
 .sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 28px 64px; margin-top: 24px; }
 h2 { margin-bottom: 6px; }
 .set { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; min-height: 66px; padding: 10px 0; border: 0; border-top: 1px solid var(--line); }
-label.set { cursor: pointer; }
+label.set { cursor: default; }
 .set > span:first-child { flex: 1; min-width: 190px; }
 .set b { display: block; font-weight: 600; }
 .set .small { display: block; }
@@ -23,8 +23,8 @@ input[type=checkbox]::before { content: ''; position: absolute; left: 3px; top: 
 input[type=checkbox]:checked { border-color: var(--acc); background: var(--acc); }
 input[type=checkbox]:checked::before { left: auto; right: 3px; background: var(--acc-ink); }
 .pick { display: flex; padding: 3px; border-radius: 14px; background: var(--raised); }
-.pick label { position: relative; display: grid; place-items: center; min-height: 38px; padding: 0 14px; border-radius: 11px; font-size: 15px; cursor: pointer; }
-.pick input { position: absolute; inset: 0; appearance: none; border-radius: 11px; cursor: pointer; }
+.pick label { position: relative; display: grid; place-items: center; min-height: 38px; padding: 0 14px; border-radius: 11px; font-size: 15px; cursor: default; }
+.pick input { position: absolute; inset: 0; appearance: none; border-radius: 11px; cursor: default; }
 .pick label:has(:checked) { background: var(--acc); color: var(--acc-ink); font-weight: 600; }
 #key { min-width: 140px; }
 .wide { grid-column: 1 / -1; }

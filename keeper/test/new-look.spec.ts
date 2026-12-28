@@ -49,6 +49,53 @@ for (const colorScheme of ['light', 'dark'] as const) test(`dark until another l
   await expect(look).toHaveAttribute('data-theme', colorScheme)
 })
 
+test('in the app only what one may want to copy can be selected, and a held key opens no second window', async ({ page, context }) => {
+  await page.addInitScript(() => { (window as unknown as { wrenApp: object }).wrenApp = {} })
+  await enter(page, '#/talk')
+  const chosen = () => page.evaluate(() => String(getSelection()).trim())
+  const said = page.locator('.tbg')
+  await expect(said.first()).toBeVisible()
+  // nothing was pressed yet, and a heading is no text to copy
+  await page.keyboard.press('ControlOrMeta+a')
+  expect(await chosen()).toBe('')
+  await page.goto(`${house.base}/#/costs`)
+  await page.locator('#page h1').first().click({ clickCount: 3 })
+  await page.keyboard.press('ControlOrMeta+a')
+  expect(await chosen()).toBe('')
+  // in a message: that message, whole, and nothing around it
+  await page.goto(`${house.base}/#/talk`)
+  const words = (await said.first().innerText()).trim()
+  await said.first().click()
+  await page.keyboard.press('ControlOrMeta+a')
+  expect((await chosen()).replace(/\s+/g, ' ')).toBe(words.replace(/\s+/g, ' '))
+  // a press beside it lets go of it
+  await page.locator('.side .gap').click()
+  expect(await chosen()).toBe('')
+  // a field keeps its own
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.type('tide')
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('moon')
+  await expect(page.locator('input:focus')).toHaveValue('moon')
+  await page.keyboard.press('Escape')
+  // links are neither dragged nor opened outside
+  const work = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Work/ })
+  expect(await work.evaluate((a) => { const c = getComputedStyle(a); return [c.cursor, c.getPropertyValue('-webkit-user-drag'), c.userSelect] })).toEqual(['default', 'none', 'none'])
+  await work.click({ modifiers: ['ControlOrMeta'] })
+  await expect(page).toHaveURL(/#\/work$/)
+  expect(context.pages()).toHaveLength(1)
+  // the menu of the right button has no address of a page of the app
+  await work.click({ button: 'right' })
+  await expect(page.getByRole('menuitem', { name: /Open/ })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: /address/ })).toHaveCount(0)
+})
+
+test('in a browser the page can be selected as any other', async ({ page }) => {
+  await enter(page, '#/costs')
+  await page.keyboard.press('ControlOrMeta+a')
+  expect(await page.evaluate(() => String(getSelection()).length)).toBeGreaterThan(40)
+})
+
 test('in the app on a Mac the page leaves room for the buttons of a window without a title bar', async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as { wrenApp: object; full: (on: boolean) => void }

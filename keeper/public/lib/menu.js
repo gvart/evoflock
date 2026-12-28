@@ -18,11 +18,12 @@ function forField(f) {
 function what(t) {
   const f = t.closest('input:not([type=checkbox]):not([type=range]):not([type=radio]),textarea')
   if (f) return forField(f)
-  const words = String(getSelection() ?? '').trim()
+  // in the app only a press on what is selected is about it
+  const sel = getSelection(), words = sel && (!window.wrenApp || sel.containsNode(t, true)) ? String(sel).trim() : ''
   if (words.length > 1) return { title: words.length > 28 ? `${words.slice(0, 28)}…` : words, items: [{ icon: 'copy', text: 'Copy', key: 'c', do: () => copy(words) }, ...(kinds.get('words')?.(t, words)?.items ?? [])] }
   for (let e = t.closest('[data-cx]'); e; e = e.parentElement?.closest('[data-cx]')) { const m = kinds.get(e.dataset.cx)?.(e); if (m?.items?.length) return m }
   const a = t.closest('a[href]')
-  if (a) return { title: a.textContent.trim().slice(0, 30), items: [{ icon: 'next', text: 'Open', key: 'o', do: () => a.click() }, { icon: 'copy', text: 'Copy the address', key: 'c', do: () => copy(a.href) }] }
+  if (a) return { title: a.textContent.trim().slice(0, 30), items: [{ icon: 'next', text: 'Open', key: 'o', do: () => a.click() }, ...(window.wrenApp && a.origin === location.origin ? [] : [{ icon: 'copy', text: 'Copy the address', key: 'c', do: () => copy(a.href) }])] }
   return kinds.get('page')?.(t) ?? null
 }
 export function closeCx(back) { if (!open) return; const m = open; open = null; m.box.remove(); m.veil?.remove(); if (back && document.contains(m.from)) m.from.focus?.({ preventScroll: true }) }
@@ -61,7 +62,7 @@ function keys(e) {
 export function initMenu() {
   document.addEventListener('contextmenu', (e) => {
     // with Shift the browser's own menu opens, for whoever needs it
-    if (e.shiftKey && e.button === 2) return
+    if (e.shiftKey && e.button === 2 && !window.wrenApp) return
     if (e.target.closest('.cxm') || (open && Date.now() - open.at < 500)) { e.preventDefault(); return }
     e.preventDefault()
     const key = e.button !== 2 && !(e.clientX || e.clientY), r = e.target.getBoundingClientRect()
