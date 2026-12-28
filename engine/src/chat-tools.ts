@@ -102,7 +102,7 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
       return text(`said in ${JSON.stringify(to.name)}${only ? `, ${ONLY_PERSON}` : ""}${left}`);
     });
 
-  tool("ask_person", "Ask your person something you need an answer to. It stands in your conversation as a card of its own and waits until they answer, so ask one thing per call: three questions are three calls. choices are answers they can press, where it is a choice; each may have a file of yours, such as two sounds or pictures to pick between. They can always answer in their own words. Their answer comes as a message that says what it answers; go on with other things meanwhile.",
+  tool("ask_person", "Ask your person something you need an answer to. It stands in your conversation as a card of its own and waits until they answer, so ask one thing per call; for several things that you need before a piece of work, use ask_all. choices are answers they can press, where it is a choice; each may have a file of yours, such as two sounds or pictures to pick between. They can always answer in their own words. Their answer comes as a message that says what it answers; go on with other things meanwhile.",
     { question: z.string().min(1).max(1000), choices: z.array(z.object({ text: z.string().min(1).max(100), file: z.string().optional() })).min(2).max(6).optional() },
     async (a) => {
       const choices = ((a.choices ?? []) as { text: string; file?: string }[]).map((c) => ({ ...c, text: c.text.trim() }));
@@ -111,6 +111,28 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
       let n = 0;
       brain.say(a.question, wakeId, { files, ask: choices.map((c) => ({ text: c.text, file: c.file ? files[n++]!.id : null })) });
       return text("asked; it waits for your person");
+    });
+
+  tool("ask_all", "Ask your person everything you need before a piece of work, in one card: they answer all of it with one press. Use it when a request leaves several things open (what exactly, how long, which style, for whom) or needs something of theirs, such as a recording or an example to follow. Give a suggestion wherever you can decide well yourself: they then change only what they do not like, so ask nothing that you can simply decide. For one single question use ask_person. Their answers come as one message that says what it answers, with their files.",
+    {
+      text: z.string().min(1).max(1000).describe("one or two sentences above the questions: what you can begin once you know this"),
+      questions: z.array(z.object({
+        question: z.string().min(1).max(200),
+        suggestion: z.string().min(1).max(200).optional().describe("what you would take; with choices, one of them, or several with a comma between when they may press several"),
+        choices: z.array(z.string().min(1).max(100)).min(2).max(6).optional().describe("answers they can press"),
+        many: z.boolean().optional().describe("with choices: true when they may press several"),
+        file: z.boolean().optional().describe("true when the answer is a file of theirs, such as a recording, a picture or an example"),
+        by: z.string().min(1).max(60).optional().describe("who needs to know it, when that is another agent: its name"),
+      })).min(2).max(8),
+    },
+    async (a) => {
+      const qs = a.questions as { question: string; suggestion?: string; choices?: string[]; many?: boolean; file?: boolean; by?: string }[];
+      for (const q of qs) {
+        if (q.choices && new Set(q.choices.map((c) => c.trim().toLowerCase())).size !== q.choices.length) throw new Error(`the choices of ${JSON.stringify(q.question)} must differ from each other`);
+        if (q.file && (q.choices || q.suggestion)) throw new Error(`${JSON.stringify(q.question)} asks for a file: it has no choices and no suggestion`);
+      }
+      brain.say(a.text, wakeId, { ask: qs.map((q) => ({ text: q.question.trim(), file: null, part: true as const, ...(q.suggestion ? { suggest: q.suggestion.trim() } : {}), ...(q.choices ? { choices: q.choices.map((c) => c.trim()), ...(q.many ? { many: true as const } : {}) } : {}), ...(q.file ? { wants: "file" as const } : {}), ...(q.by ? { by: q.by.trim() } : {}) })) });
+      return text("asked; it waits for your person. Their answers come as one message. Until then do nothing of this work that an answer could change");
     });
 
   tool("rooms", "See the rooms you are in and who else is there. Your person makes the rooms and lets you in.", {}, async () => text(roomsNow(brain)));
