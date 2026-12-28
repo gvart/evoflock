@@ -212,7 +212,7 @@ test('the observatory’s page can read and change the choices about the app, an
       await a.set({ tellDrew: false, onClose: 'sleep' })
       return { has: Object.keys(a).sort(), first, set, refused, heard }
     })
-    assert.deepEqual(r.has, ['addComputer', 'choosingKey', 'getUpdate', 'houseErased', 'lookForUpdate', 'onChange', 'read', 'record', 'set', 'speech', 'updateHouse'])
+    assert.deepEqual(r.has, ['addComputer', 'choosingKey', 'getUpdate', 'houseErased', 'lookForUpdate', 'onChange', 'publish', 'read', 'record', 'set', 'speech', 'updateHouse'])
     assert.deepEqual([r.first.prefs.onClose, r.first.prefs.key, r.first.prefs.tellDrew, r.first.canStart, r.first.update.state], ['sleep', 'Control+Alt+K', false, Boolean(process.env.ELECTRON), 'never'])
     assert.ok(!JSON.stringify(r.first).includes(w.base))
     assert.deepEqual([r.set.prefs.onClose, r.set.prefs.tellDrew], ['live', true])
