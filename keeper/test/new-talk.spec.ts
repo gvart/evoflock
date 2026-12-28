@@ -203,10 +203,11 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 /** Pastes this text into the box, as a browser would. */
 const paste = (page: Page, text: string) => words(page).evaluate((e, t) => { const d = new DataTransfer(); d.setData('text/plain', t); return e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }, text)
 
-test('pictures have a button of their own, stand in the message, and open large one after the other', async ({ page }) => {
+test('pictures are brought with “Add something”, stand in the message, and open large one after the other', async ({ page }) => {
   const wrong = await enter(page)
   await room(page)
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Add pictures' }).click()])
+  await page.getByRole('button', { name: 'Add something' }).click()
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Pictures' }).click()])
   expect(await chooser.element().getAttribute('accept')).toContain('image/png')
   await chooser.setFiles([1, 2, 3, 4, 5].map((n) => ({ name: `perch-${n}.png`, mimeType: 'image/png', buffer: PNG })))
   await expect(page.getByRole('list', { name: 'What comes along' }).getByRole('img')).toHaveCount(5)
@@ -286,7 +287,8 @@ test('a long text that is pasted comes along as a card, and opens beside the cha
   await front(page).getByRole('button', { name: 'Open code.kt' }).click()
   await expect(page.getByRole('region', { name: 'code.kt' })).toContainText('val a29 = 29')
   // a document is read, or seen as it was written
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Add files' }).click()])
+  await page.getByRole('button', { name: 'Add something' }).click()
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Any files' }).click()])
   await chooser.setFiles([{ name: 'plan.md', mimeType: 'text/markdown', buffer: Buffer.from('# Plan\n\n**Measure** first.') }])
   await page.getByRole('button', { name: 'Take out plan.md' }).waitFor()
   await words(page).press('Enter')
@@ -653,5 +655,27 @@ test('one sound or film plays at a time, in the page or made in code, and a reco
   await page.getByRole('button', { name: 'Say it aloud' }).click()
   await expect(page.getByText('Listening to you')).toBeVisible()
   expect(await on()).toEqual([false, false, false])
+  expect(wrong).toEqual([])
+})
+
+test('your strand lies flat as far as you wrote, names stand out, and the strand of one at work carries beads', async ({ page }) => {
+  const wrong = await enter(page), box = page.locator('.cmp'), flat = () => box.locator('.dnas > i').evaluate((e) => [getComputedStyle(e).opacity, e.getBoundingClientRect().width])
+  await room(page)
+  await expect(box.locator('.dnas')).toHaveCount(1)
+  expect(await flat()).toEqual(['0', 0])
+  await words(page).fill('Ask Moss')
+  await expect(box.locator('mark')).toHaveText(['Moss'])
+  // the words under the box have the same place as those in it
+  expect(await box.locator('.cmk > div').evaluate((e) => { const t = e.closest('.cmb')!.querySelector('textarea')!, a = getComputedStyle(e), b = getComputedStyle(t); return ['fontSize', 'lineHeight', 'fontFamily', 'fontWeight', 'paddingLeft', 'paddingTop', 'letterSpacing'].filter((k) => a[k as 'fontSize'] !== b[k as 'fontSize']) })).toEqual([])
+  await expect.poll(async () => (await flat())[0]).toBe('1')
+  const short = (await flat())[1] as number
+  await words(page).fill('Ask Moss whether it rains')
+  await expect.poll(async () => (await flat())[1] as number).toBeGreaterThan(short)
+  await words(page).fill('Ask Mossy')
+  await expect(box.locator('mark')).toHaveCount(0)
+  // Alba is at work
+  await expect(box.locator('.dnas.wk circle').first()).toBeAttached()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  expect(await box.locator('.stm').evaluate((e) => getComputedStyle(e).animationName)).toBe('none')
   expect(wrong).toEqual([])
 })

@@ -4,6 +4,9 @@ import { draftOf, fileUrl, pasted, pickFiles, typed } from './chat.js'
 import { isText, openText } from './artifact.js'
 import { sort, weight } from './media.js'
 import { rich } from './rich.js'
+import { byId, house, living, nameOf } from './house.js'
+import { colourOf } from './creature.js'
+import { strand, wrote } from './strand.js'
 import { icon } from './ui.js'
 import { html } from './view.js'
 import { micButton } from './voice.js'
@@ -55,19 +58,33 @@ function nextLine(e, t) {
   put(t, text, a + text.length, a + text.length)
 }
 
+/** The words once more, unseen behind the box, only so that the names of agents and drafts in them stand out. */
+function marks(text) {
+  const names = [...new Set([...living().map(nameOf), ...house.drafts.map((d) => d.name)])].filter((n) => n.length > 2 && text.includes(n)).sort((a, b) => b.length - a.length)
+  if (!names.length) return ''
+  const some = new RegExp(`(?<![\\p{L}\\p{N}])(${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'u')
+  return html`<div class="cmk" key="marks" aria-hidden="true"><div>${text.split(some).map((t, i) => (i % 2 ? html`<mark>${t}</mark>` : t))}${'\n'}</div></div>`
+}
+const along = (t) => { const m = t.previousElementSibling?.firstElementChild; if (m) m.style.transform = `translateY(${-t.scrollTop}px)` }
 /** The box itself. `S.form`: its row of forms is open, `S.seen`: how it will look is shown instead. */
 export function field({ S, id, room, label, holds, draw, key, send }) {
   const d = draftOf(room)
   const bar = S.form ? html`<div class="fmb" key="form" role="toolbar" aria-label="How it looks">${FORMS.map((f) => html`<button type="button" aria-label=${f.name} data-tip=${f.key ? `${f.name}, Ctrl ${f.key.toUpperCase()}` : f.name} ?disabled=${!!S.seen} onpointerdown=${(e) => e.preventDefault()} onclick=${(e, b) => { const t = b.closest('form').querySelector('textarea'); if (t) form(t, f) }}>${f.show}</button>`)}<button type="button" class="fms" aria-pressed=${String(!!S.seen)} ?disabled=${!S.seen && !d.text.trim()} onclick=${() => { S.seen = !S.seen; draw() }}>${icon('eye', 18)}${S.seen ? 'Write on' : 'See it'}</button></div>` : ''
-  return html`${bar}${S.form && S.seen ? html`<div class="fmv" key="seen" tabindex="0" aria-label="How it will look">${rich(d.text)}</div>` : html`<label class="vh" for=${id} key="label">${label}</label><textarea id=${id} key="words" rows="1" maxlength="4000" placeholder=${holds} value=${d.text} oninput=${(e, t) => { typed(room, t.value); draw() }} onpaste=${(e, t) => pasted(room, e, t)} onkeydown=${(e, t) => {
+  return html`${bar}${S.form && S.seen ? html`<div class="fmv" key="seen" tabindex="0" aria-label="How it will look">${rich(d.text)}</div>` : html`<label class="vh" for=${id} key="label">${label}</label><div class="cmb" key="box">${marks(d.text)}<textarea id=${id} key="words" rows="1" maxlength="4000" placeholder=${holds} value=${d.text} onscroll=${(_e, t) => along(t)} oninput=${(e, t) => { typed(room, t.value); draw(); along(t) }} onpaste=${(e, t) => pasted(room, e, t)} onkeydown=${(e, t) => {
     const f = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && FORMS.find((x) => x.key === e.key.toLowerCase())
     if (f) { e.preventDefault(); return form(t, f) }
     if (e.key === 'Enter' && !e.isComposing) { if (e.shiftKey) return nextLine(e, t); e.preventDefault(); return send() }
     key?.(e)
-  }}></textarea>`}`
+  }}></textarea></div>`}`
 }
-/** The buttons under it. `before`: what the page adds at the left. */
-export function tools({ S, room, draw, before = '' }) {
+/** The strands under the words, for a room as roomOf() gives it. */
+export function strands(S, r) {
+  const who = r.kind === 'one' ? [byId(r.creature) ?? { id: r.creature }] : r.members.map((m) => byId(m.creature) ?? { id: m.creature }), at = who.find((c) => c.awake)
+  requestAnimationFrame(() => { for (const f of document.querySelectorAll('form:has(.dnas)')) wrote(f) })
+  return strand({ colour: colourOf(at ?? who[0]), works: !!at, voice: S.voice && !S.voice.file ? S.voice.bars : null })
+}
+/** The buttons beside it. `before`: what the page adds at the left; `few`: files are brought by that. */
+export function tools({ S, room, draw, before = '', few = false }) {
   const d = draftOf(room), off = !!d.edit, b = (name, pic, kind, cls = '') => html`<button type="button" class=${`rnd${cls}`} key=${name} aria-label=${name} data-tip=${name} ?disabled=${off} onclick=${() => pickFiles(room, kind)}>${icon(pic, 20)}</button>`
-  return html`<div class="tls" key="tools">${before}${b('Add pictures', PIC, 'picture')}${b('Add videos', FILM, 'film', ' wdo')}${b('Add files', CLIP, '')}<button type="button" class="rnd aa" key="form" aria-label="Form of the words" data-tip="Bold, lists, code" aria-expanded=${String(!!S.form)} onclick=${() => { S.form = !S.form; S.seen = false; draw() }}>Aa</button><span class="gap"></span>${off ? '' : micButton(S, room)}<button type="submit" class="rnd snb" key="send" aria-label="Send" data-tip="Send, Enter" ?disabled=${d.sending || !!d.coming || !(d.text.trim() || d.files.length)}>${icon('up', 20, 2)}</button></div>`
+  return html`<div class="tls" key="tools">${before}${few ? '' : html`${b('Add pictures', PIC, 'picture')}${b('Add videos', FILM, 'film', ' wdo')}${b('Add files', CLIP, '')}`}<button type="button" class="rnd aa" key="form" aria-label="Form of the words" data-tip="Bold, lists, code" aria-expanded=${String(!!S.form)} onclick=${() => { S.form = !S.form; S.seen = false; draw() }}>Aa</button><span class="gap"></span>${off ? '' : micButton(S, room)}<button type="submit" class="rnd snb" key="send" aria-label="Send" data-tip="Send, Enter" ?disabled=${d.sending || !!d.coming || !(d.text.trim() || d.files.length)}>${icon('up', 20, 2)}</button></div>`
 }

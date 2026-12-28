@@ -42,7 +42,10 @@
 
 /* what you write */
 .tcm { position: relative; z-index: 6; margin: 0 0 var(--sp-5) var(--b); max-width: 760px }
-.cmp { position: relative; padding: var(--sp-2); border-radius: var(--r-3); background: var(--quiet); box-shadow: 0 0 0 1.5px var(--edge-hi) } .cmp:focus-within { box-shadow: 0 0 0 2px var(--acc) }
+.cmp { position: relative; padding: var(--sp-2); border-radius: 30px; --in: var(--surface); background: var(--in); box-shadow: 0 0 0 1.5px var(--edge-hi) }
+.tcm { container-type: inline-size } .cml { display: grid; grid-template: 'who words words' auto 'strands strands tools' auto / auto minmax(0, 1fr) auto; align-items: center; gap: 0 var(--sp-1) } .cml > .dnas { grid-area: strands; margin-left: var(--sp-2) } .cml > .tls { grid-area: tools }
+@container (min-width: 640px) { .cml { grid-template-areas: 'who words tools' 'strands strands strands' } .cml > .dnas { margin: 0 var(--sp-3) } .cml > .tls { align-self: end } }
+.cmw { grid-area: words; min-width: 0 } .cmf { grid-area: who; align-self: start; display: flex; align-items: center; min-height: 44px; padding-left: var(--sp-1) } .cmf > .cr + .cr { margin-left: -12px } .cml .tls { flex: none } .cmp > .dnas { margin: 0 var(--sp-3) } .cmp:focus-within { box-shadow: 0 0 0 2px var(--acc) }
 .cmp .lds { position: absolute; left: 0; right: 0; bottom: calc(100% + 10px); z-index: 12; max-height: 420px; overflow: auto } .cmp .lds button { display: grid; grid-template-columns: 120px 1fr; align-items: center; min-height: 44px; padding: var(--sp-1) var(--sp-3); border: 0; border-radius: var(--r-2); background: none; color: var(--t1); font: 500 14px/1.3 var(--f-text); text-align: left; cursor: pointer } .cmp .lds button:hover, .cmp .lds button:focus-visible { background: var(--press) }
 .tgs { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: 2px var(--sp-1) var(--sp-2) } .tgx { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 100%; min-height: 34px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-2); background: var(--liquid); color: var(--t1); font: 600 14px var(--f-text); cursor: pointer } .m .tgx { min-height: 44px; border-radius: 22px }
 .tpo { display: grid; gap: var(--sp-2); width: min(420px, 100%); max-height: 70vh; padding: var(--sp-4); overflow: auto } .tpo .fd { width: 100% } .tpo .dlb { margin-top: var(--sp-1) }
