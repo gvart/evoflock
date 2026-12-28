@@ -646,3 +646,17 @@ test('a plan says what its agents have to have, and whoever is in charge is told
   assert.equal(told(), undefined, 'once it runs, the page still says it and the wake does not')
   assert.equal(all.get(p.id).needs.length, 2)
 })
+
+test('a result that waits for a yes carries what was handed in, and whoever is in charge hears what the owner wants changed', () => {
+  const { all, act, news, file } = world()
+  const p = all.create({ name: 'A film', team: [1, 2], lead: 1, steps: [{ title: 'Cut it', who: 2, after: [] }], start: true })
+  news(1); news(2)
+  const film = file(2, 'film.mp4')
+  act(2, 'take', { step: 1 })
+  act(2, 'hand_in', { step: 1, text: 'Ninety seconds, with music.', files: [film] })
+  const w = all.waiting().find((x) => x.kind === 'result')!
+  assert.deepEqual([w.result!.text, w.result!.files.map((f) => f.name)], ['Ninety seconds, with music.', ['film.mp4']])
+  all.answer(w.id, false, 'The voice is too fast.')
+  assert.deepEqual([news(2), news(1)], [[['back', 1, true]], [['wants', 1, true]]])
+  assert.equal(all.waiting().some((x) => x.kind === 'result'), false)
+})

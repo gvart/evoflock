@@ -28,7 +28,7 @@ const workId = (w: Waiting) => `${w.id}-${w.plan ?? w.at}`
 const WORK: Record<Waiting['kind'], Wait['answer']> = { plan: 'yes', result: 'yes', question: 'words', stuck: 'words', yours: 'done', money: 'look', still: 'look' }
 export const ofWork = (w: Waiting): Wait => ({
   id: workId(w), from: 'project', what: w.kind, creature: w.creature, at: w.at, text: w.text, answer: WORK[w.kind], options: w.options, ...(w.yes ? { needsWhy: true as const } : {}),
-  see: `/api/team-projects/${w.project}`, project: { id: w.project, name: w.name, step: w.step },
+  see: `/api/team-projects/${w.project}`, project: { id: w.project, name: w.name, step: w.step }, ...(w.result && (w.result.text || w.result.files.length) ? { result: { text: w.result.text, files: w.result.files.slice(0, 8) } } : {}),
 })
 const jobId = (w: JobWaiting) => `${w.id}-${w.at}`
 export const ofJob = (w: JobWaiting): Wait => ({

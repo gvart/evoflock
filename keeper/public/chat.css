@@ -77,3 +77,6 @@
 /* a team that an agent proposes: one row for each, with where it is from */
 .tmc ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3) } .tmc li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3) } .tmp { flex: none; display: inline-flex }
 .tmw { flex: 1; min-width: 180px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2) } .tmw b { font-weight: 650; overflow-wrap: anywhere } .tmw .sm { flex-basis: 100%; color: var(--t2) } .tmn { color: var(--t2) }
+
+/* a result that waits for a yes, on its card */
+.ncr { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0 } .ncr .tbg { white-space: pre-wrap; overflow-wrap: anywhere }

@@ -105,9 +105,11 @@ ${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check
     field = { label: 'Add a word' }
   } else if (w?.answer === 'yes') {
     const plain = w.from === 'training' || w.from === 'body', board = w.from === 'whiteboard', text = words.trim(), why = text && !plain ? { why: text } : {}
-    const [yes, no] = board ? ['Looks good', 'Ask for changes'] : w.from === 'training' ? ['Keep it', 'Throw it away'] : w.from === 'body' ? ['Yes, let it', 'Stay as it is'] : w.what === 'plan' ? ['Start', 'Change the plan'] : w.what === 'result' ? ['Take it', 'Send it back'] : ['Yes', 'No']
+    const [yes, no] = board ? ['Looks good', 'Ask for changes'] : w.from === 'training' ? ['Keep it', 'Throw it away'] : w.from === 'body' ? ['Yes, let it', 'Stay as it is'] : w.what === 'plan' ? ['Start', 'Change the plan'] : w.what === 'result' ? ['Take it', 'Change something'] : ['Yes', 'No']
     acts = html`${w.onlyNo ? '' : b(yes, () => tell({ yes: true, ...why }, board ? `You told ${it.name} that it looks good.` : `You said yes to ${it.name}.`), ' pri', !seen)}${w.bring ? b('Only to look', () => bringToLook(cx, it, { done: past })) : ''}${b(no, () => (w.needsWhy && !text ? need() : tell({ yes: false, ...why }, w.needsWhy ? `${it.name} was told what should change.` : `You said no to ${it.name}.`)))}${board ? html`<a class="btn" href=${place[1]}>Open the whiteboard</a>` : ''}`
     if (!plain) field = { label: w.needsWhy ? 'What should change' : 'Add a word', wrong: 'Say what should change, so that it can do better.' }
+    // what was handed in stands on the card: it is looked at and heard here, without a way to the project first
+    if (w.result) body = html`<div class="ncr">${w.result.text ? html`<div class="tbg">${inline(w.result.text)}</div>` : ''}${w.result.files.length ? media(w.result.files) : ''}</div>`
   } else if (w) acts = html`<a class="btn pri" href=${place?.[1] ?? whereOf(cx, w)}>See to it</a>`
   else if (it.kind === 'wrote') {
     const room = roomWith(it.id)
