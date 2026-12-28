@@ -38,7 +38,7 @@ button.rw,a.rw{cursor:pointer}button.rw:hover,a.rw:hover{color:var(--t1);backgro
 .tg{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3)}
 .tr{display:block;height:7px;border-radius:4px;background:var(--raised);overflow:hidden}.tr>span{display:block;height:100%;border-radius:4px;background:var(--acc)}
 .pic{display:block;border-radius:var(--r-2);overflow:hidden}
-.sk{border-radius:8px;background:var(--raised);animation:sk 1.6s ease-in-out infinite}@keyframes sk{50%{opacity:.5}}
+.sk{display:block;border-radius:8px;background:linear-gradient(100deg,var(--raised) 38%,var(--raised-2) 50%,var(--raised) 62%) 100% 0/300% 100%;animation:sk 1.5s linear infinite}@keyframes sk{to{background-position:0 0}}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}.live{animation:bob 4s ease-in-out infinite}
 
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

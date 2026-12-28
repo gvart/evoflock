@@ -46,7 +46,11 @@ ${open ? html`<ul aria-label=${open[1]}>${some.map((r) => row(cx, r))}</ul>${som
 /** What everyone used today, asked for once a minute: it is counted anew each time. */
 let costs = { at: 0, usd: 0 }
 async function spentToday(signal) {
-  if (Date.now() - costs.at > 60_000) costs = { at: Date.now(), usd: ((await get('/costs', signal)).models ?? []).reduce((n, m) => n + (m.today ?? 0), 0) }
+  if (Date.now() - costs.at > 60_000) {
+    const now = get('/costs', signal).then((c) => { costs = { at: Date.now(), usd: (c.models ?? []).reduce((n, m) => n + (m.today ?? 0), 0) } })
+    // the page does not wait for a newer sum: it has it when it asks the next time
+    if (costs.at) now.catch(() => {}); else await now
+  }
   return costs.usd
 }
 /** While nothing was ever asked: what this page is for, in three steps, so that half of it isn't empty. */

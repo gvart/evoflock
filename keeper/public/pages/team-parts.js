@@ -1,6 +1,7 @@
 // What the pages about many agents share: faces with the badge of a helper, and small words.
 import { get, of } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
+import { rowsWait } from '../lib/skeleton.js'
 import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
@@ -19,7 +20,7 @@ export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1)
 /** "Alba, Moss and Pip" */
 export const listed = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] ?? '')
 
-export const waiting = () => html`<div role="status"><span class="vh">Loading</span><div class="sk" style="height:220px"></div></div>`
+export const waiting = () => html`<div role="status"><span class="vh">Loading</span>${rowsWait(5)}</div>`
 
 /** A face with the badge of somebody who is a helper. */
 export const holderFace = (c, w) => html`<span class="hof" style=${`width:${w}px;--b:${Math.max(18, Math.round(w * 0.42))}px`}>${creature(c, w)}<span aria-hidden="true">${icon(SHIELD, Math.max(12, Math.round(w * 0.24)), 2)}</span></span>`

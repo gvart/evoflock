@@ -37,7 +37,7 @@ async function give(cx, steps, words) {
 }
 
 export default {
-  css: true,
+  css: true, remember: true,
   async load(cx) { return new Map(await Promise.all(living().map(async (c) => [c.id, await quiet(of(c.id).get('/settings', cx.signal))]))) },
   turn(cx) { cx.state.on = null; cx.state.done = '' },
   view(cx) {

@@ -83,7 +83,7 @@ ${w.length ? html`<p class="sm">${d.arrived.go ? '' : 'Make sure they don’t al
 <div class="tg">${d.arrived.go || !w.length ? '' : html`<button type="button" class="btn pri" onclick=${() => go(cx)}>Let ${w.length === 1 ? sleepers[0] ?? 'it' : 'them'} go on</button>`}<a class=${`btn${d.arrived.go ? ' pri' : ''}`} href="#/">${all || d.arrived.go ? 'Go home' : 'Look around'}</a></div>`) }
 
 export default {
-  css: true, every: 1_500,
+  css: true, every: 1_500, fresh: true,
   load: (cx) => get(AT, cx.signal),
   drawn(cx) {
     // the step that comes next is read out, and has the keys
