@@ -233,7 +233,7 @@ test('what one asks its person waits as a card with its choices, and the answer 
     ran = true
     writeFileSync(join(pip.home, 'a.wav'), 'one'); writeFileSync(join(pip.home, 'b.wav'), 'two')
     assert.match((await pip.use('ask_person', { question: 'Which one?', choices: [{ text: 'A' }, { text: ' a ' }] })).text, /differ/)
-    assert.equal((await pip.use('ask_person', { question: 'Which sound for the bell?', choices: [{ text: 'A', file: 'a.wav' }, { text: 'B', file: 'b.wav' }] })).text, 'asked; it waits for your person')
+    assert.match((await pip.use('ask_person', { question: 'Which sound for the bell?', choices: [{ text: 'A', file: 'a.wav' }, { text: 'B', file: 'b.wav' }] })).text, /^asked as question \d+; it waits for your person$/)
     await pip.use('ask_person', { question: 'What shall it be called?' })
     await pip.use('ask_person', { question: 'Shall I go on?', choices: [{ text: 'Yes' }, { text: 'No' }] })
   } })
@@ -259,7 +259,7 @@ test('what one asks its person waits as a card with its choices, and the answer 
   const told = await pip.minute({ act: async () => {
     // several things at once: one card, each with what it would take
     assert.match((await pip.use('ask_all', { text: 'Before I start', questions: [{ question: 'Whose voice?', file: true, suggestion: 'yours' }, { question: 'How long?' }] })).text, /no choices and no suggestion/)
-    assert.match((await pip.use('ask_all', { text: 'I can start the video when I know three things.', questions: [{ question: 'What is it about?', suggestion: 'Tide clocks', by: 'Quill' }, { question: 'How long?', choices: ['1 minute', '3 minutes'], suggestion: '3 minutes' }, { question: 'What goes in?', choices: ['Music', 'Subtitles'], many: true }, { question: 'Your voice', file: true }] })).text, /^asked; it waits for your person/)
+    assert.match((await pip.use('ask_all', { text: 'I can start the video when I know three things.', questions: [{ question: 'What is it about?', suggestion: 'Tide clocks', by: 'Quill' }, { question: 'How long?', choices: ['1 minute', '3 minutes'], suggestion: '3 minutes' }, { question: 'What goes in?', choices: ['Music', 'Subtitles'], many: true }, { question: 'Your voice', file: true }] })).text, /^asked as question \d+; it waits for your person/)
   } })
   assert.match(told, /Which sound for the bell\?[\s\S]*B/)
   assert.doesNotMatch(told, /put it aside/)
@@ -282,6 +282,38 @@ test('what one asks its person waits as a card with its choices, and the answer 
   assert.deepEqual([team.files.map((f: any) => f.name), team.ask.map((o: any) => o.text)], [['team.team', 'Quill.genome'], ['Go on with this team', 'Change something']])
   const file = await (await fetch(`${w.base}/api/chat/files/${team.files[0].id}`, { headers: { cookie: w.cookie } })).json() as any
   assert.deepEqual([file.format, file.members], ['evoflock-team', [{ name: 'Moss', does: 'Leads it', from: 'here' }, { name: 'Vesper', does: 'Reads it aloud', from: 'site', ref: '@ada/vesper' }, { name: 'Quill', does: 'Writes the script', from: 'draft', file: 'Quill.genome' }]])
+})
+
+test('a question says what it is about and what stands still, brings the file it is about, and is taken back when it is settled', async () => {
+  const call = async (path = '') => (await (await fetch(`${w.base}/api/needs${path}`, { headers: { cookie: w.cookie } })).json() as any)
+  const mine = async () => (await call()).creatures.filter((r: any) => String(r.id) === '3').flatMap((r: any) => r.reasons)
+  const waits = async () => (await mine()).flatMap((x: any) => x.waits ?? []).filter((x: any) => x.from === 'talk')
+  const one = (await w.call('GET', '')).rooms.find((r: any) => r.kind === 'one' && r.creature === 3).id
+  await w.call('POST', `/rooms/${one}/messages`, { text: 'go on with the film' })
+  let n = 0
+  await pip.minute({ act: async () => {
+    writeFileSync(join(pip.home, 'poem.wav'), 'la')
+    const said = (await pip.use('ask_person', { question: 'Is the pause in line 3 too long?', about: 'Your poem', files: ['poem.wav'], stops: 'The film can’t be cut before.' })).text
+    n = Number(/question (\d+)/.exec(said)![1])
+    await pip.use('ask_all', { text: 'Two things.', about: 'Your poem', questions: [{ question: 'Which take?' }, { question: 'How loud?' }] })
+  } })
+  const [asked, all] = [(await waits()).find((x: any) => x.text.startsWith('Is the pause')), (await waits()).find((x: any) => x.all)]
+  assert.deepEqual([asked.about, asked.stops, asked.with.map((f: any) => f.name), asked.options, 'files' in asked], ['Your poem', 'The film can’t be cut before.', ['poem.wav'], [], false])
+  assert.deepEqual([all.about, 'stops' in all, 'with' in all], ['Your poem', false, false])
+  // settled in other words of the conversation
+  await w.call('POST', `/rooms/${one}/messages`, { text: 'the pause is fine, by the way' })
+  await pip.minute({ act: async () => {
+    assert.match((await pip.use('take_back_question', {})).text, new RegExp(`^\\d+: "Two things\\."\\n${n}: "Is the pause`))
+    assert.match((await pip.use('take_back_question', { question: 9999, because: 'x' })).text, /no question 9999/)
+    assert.match((await pip.use('take_back_question', { question: n })).text, /what is settled/)
+    assert.equal((await pip.use('take_back_question', { question: n, because: 'You said that the pause is fine.' })).text, 'taken back')
+    assert.doesNotMatch((await pip.use('take_back_question', {})).text, /Is the pause/)
+  } })
+  assert.deepEqual((await waits()).map((x: any) => x.text), ['Two things.', 'For the video I would take these three. Shall I go on with them?', 'What shall it be called?'])
+  // the words stand in the conversation, under the question, and ask for no answer themselves
+  const word = (await w.call('GET', `/rooms/${one}/messages`)).messages.find((m: any) => m.text === 'You said that the pause is fine.')
+  assert.equal(word.answers.text, 'Is the pause in line 3 too long?')
+  assert.equal((await mine()).some((x: any) => x.kind === 'wrote'), false)
 })
 
 test('refusals: no login, another origin, a file as JSON, a room for one on its own, a message its helper refuses', async () => {

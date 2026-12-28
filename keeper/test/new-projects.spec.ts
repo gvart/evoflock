@@ -191,6 +191,8 @@ test('a result that waits for your yes stands on its card with what was handed i
   work.step(2, 'take', { project: p.id, step: 1 })
   work.step(2, 'hand_in', { project: p.id, step: 1, text: 'Ninety seconds, with the music under the voice.', files: [work.file(2, 'cut-notes.md', '# Three cuts\n\n**All** at the tide.')] })
   const wrong = await enter(page, '#/needs')
+  // something else is open first, so this is a line until it is pressed
+  await page.getByRole('button', { name: /Cut the film/, expanded: false }).click()
   const card = page.getByRole('article').filter({ hasText: 'Cut the film' })
   await expect(card.locator('.ncr')).toContainText('Ninety seconds, with the music under the voice.')
   await expect(card.locator('.ncr')).toContainText('cut-notes.md')
@@ -225,6 +227,7 @@ test('a file of a project opens inside the app, also where the house is older an
     await box.getByRole('button', { name: 'Close' }).click()
     await expect(box).toHaveCount(0)
   }
+  await page.getByRole('button', { name: /Cut it short/, expanded: false }).click()
   await reads('report.md', 'What was cut')
   await page.goto(page.url().replace(/#.*/, `#/projects/${p.id}`))
   await reads('report.md', 'What was cut')

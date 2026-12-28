@@ -18,12 +18,13 @@ export type Wait = { id: string; from: 'call' | 'role' | 'project' | 'job' | 'tr
   /** it asks to bring this one onto this whiteboard: the person can bring it themselves, only to look */ bring?: { who: number; board: number; name: string | null }
   /** it asks for a permission: what that is. The answer can say `for`: day or always */ permit?: Permit
   /** it asks several things at once, in Talk: each with what it would take; answered by one message there that answers `word` in `room` */ all?: { question: string; suggest?: string; choices?: string[]; many?: true; file?: true; by?: string; /** the question asks for a connection of this kind */ connect?: { kind: string; name: string } }[]; room?: number; word?: number
+  /** of a question in Talk: what it is about, in its agent's words */ about?: string; /** what cannot go on until it is answered; without it the agent goes on meanwhile */ stops?: string; /** the files it is about, which are no choices */ with?: { id: string; name: string; type: string; size: number }[]
   /** a result of a project that waits for a yes: what was handed in, shown on the card itself */ result?: { text: string | null; files: { id: string; name: string; type: string; size: number }[] } }
 /** The same on a page: whose it is is said by the row, and the id leads to its host. */
 export type Shown = Omit<Wait, 'creature'>
 export type Reason = { kind: Kind; /** which of its kind: an alert's name, or stopped, birth, limit, usual, yes, message */ what: string; level: 'danger' | 'warn' | 'info'; at: number | null; text: string
-  /** the act it is about, as Said vs did lists it */ act?: { kind: string; subject: string; seq: number; wakeId: number | null }; /** how many such acts there are, it being the newest */ acts?: number
-  /** of `wrote`: to put it aside, at POST /api/needs/<id> */ id?: string
+  /** the act it is about, as Said vs did lists it */ act?: { kind: string; subject: string; seq: number; wakeId: number | null }; /** how many such acts there are, it being the newest */ acts?: number; /** the newest of them, each once */ did?: { kind: string; subject: string }[]
+  /** at POST /api/needs/<id>: of `wrote`, to put it aside; of `spends`, to call it fine for that day */ id?: string
   /** of `asks`: each thing that waits, the newest first */ waits?: Shown[] }
 export type Spent = { /** since midnight, in dollars */ today: number; /** an earlier day of it; null before it has lived three */ usual: number | null; /** the most it may cost a day, where it has such a limit */ of: number | null; /** it thinks with a plan, which has no price: what it used of that. `today` is then only what it paid by use before, with another model */ plan?: PlanSpent; /** it pays by use with a key of its own, so no limit in money can be set here */ key?: true }
 export type Facts = {
@@ -36,8 +37,9 @@ export type Facts = {
   unborn: string | null
   /** when its program last said that it runs */
   aliveAt: number | null
-  odd: { count: number; at: number; act: NonNullable<Reason['act']> } | null
+  odd: { count: number; at: number; act: NonNullable<Reason['act']>; did?: NonNullable<Reason['did']> } | null
   spent: Spent
+  /** whose they are and which day it is, for the id of what can be called fine */ day?: { creature: Id; midnight: number }
   /** a limit was set since midnight */
   limited: boolean
   /** what waits for an answer, the newest first */
@@ -103,10 +105,10 @@ export function reasonsOf(f: Facts): Reason[] {
     else if (login && !(f.tried !== null && f.tried >= (login.at ?? 0) && f.now - f.tried < TRY_MS)) add('failed', { what: 'login', level: 'warn', at: login.at, text: login.text })
   }
   for (const a of f.alerts) if (a.kind !== 'login' && a.kind !== 'unmentioned' && !MACHINE.has(a.kind)) add('odd', { what: a.kind, level: a.level, at: a.at, text: a.text })
-  if (f.odd) add('odd', { what: 'unmentioned', level: 'warn', at: f.odd.at, text: `${f.odd.count === 1 ? 'One thing' : `${f.odd.count} things`} it did while asleep and never told.`, act: f.odd.act, acts: f.odd.count })
+  if (f.odd) add('odd', { what: 'unmentioned', level: 'warn', at: f.odd.at, text: `${f.odd.count === 1 ? 'One thing' : `${f.odd.count} things`} it did while asleep and never told.`, act: f.odd.act, acts: f.odd.count, ...(f.odd.did ? { did: f.odd.did } : {}) })
   waiting()
   const s = f.paused || f.limited ? null : spending(f.spent)
-  if (s) add('spends', { ...s, at: null })
+  if (s) add('spends', { ...s, at: null, ...(f.day ? { id: fineId(f.day.creature, s.what, f.day.midnight) } : {}) })
   if (f.wrote) add('wrote', { what: 'message', level: 'info', at: f.wrote.at, text: f.wrote.text, id: f.wrote.id })
   return out
 }
@@ -152,7 +154,7 @@ export class Gathering {
     this.v.spentToday += said.spentToday
     for (const r of said.creatures) {
       // it was asked a while ago: what was answered since is not told again
-      const reasons = r.reasons.filter((x) => x.kind !== 'wrote' || open(global(r.id)) > 0).map((x) => (x.kind === 'wrote' ? { ...x, id: `${host}:${x.id ?? wroteId(r.id, 0)}` } : x.waits ? { ...x, waits: x.waits.map((w) => ({ ...w, id: `${host}:${w.id}`, see: seeBody(global(r.id)) })) } : x)), first = reasons[0]
+      const reasons = r.reasons.filter((x) => x.kind !== 'wrote' || open(global(r.id)) > 0).map((x) => (x.kind === 'wrote' ? { ...x, id: `${host}:${x.id ?? wroteId(r.id, 0)}` } : x.waits ? { ...x, waits: x.waits.map((w) => ({ ...w, id: `${host}:${w.id}`, see: seeBody(global(r.id)) })) } : x.id ? { ...x, id: `${host}:${x.id}` } : x)), first = reasons[0]
       if (first) this.v.creatures.push({ ...r, reasons, level: first.level, at: first.at, id: global(r.id), host, ...(state.online || state.at === null ? {} : { seenAt: state.at }) })
     }
     for (const m of said.machine) this.v.machine.push({ ...m, creatures: m.creatures.map(global) })
@@ -169,7 +171,7 @@ export class Gathering {
   /** `later`: what the person put off; it is in no row and no number until then. */
   done(later: Later[] = []): Needs {
     if (later.length) {
-      const off = new Map(later.map((l) => [l.id, l])), stays = (id: string | undefined) => { const l = id === undefined ? undefined : off.get(id); if (l) this.v.later.push(l); return !l }
+      const off = new Map(later.map((l) => [l.id, l])), stays = (id: string | undefined) => { const l = id === undefined ? undefined : off.get(id); if (l && !FINE.test(l.id)) this.v.later.push(l); return !l }
       this.v.others = this.v.others.filter((w) => stays(w.id))
       this.v.creatures = this.v.creatures.flatMap((r) => {
         const reasons = r.reasons.flatMap((x) => { if (!x.waits) return stays(x.id) ? [x] : []; const waits = x.waits.filter((w) => stays(w.id)); return waits.length === x.waits.length ? [x] : waits.length ? [asking(waits)] : [] })
@@ -188,6 +190,9 @@ export class Gathering {
 
 /** What one wrote, up to a message; 0: all of it, where a host does not say which. */
 export const wroteId = (creature: Id, message: number) => `w${creature}-${message}`
+/** What it used on one day, which the person can call fine: it is then not told again that day. */
+export const fineId = (creature: Id, what: string, midnight: number) => `u${creature}-${what}-${midnight}`
+const FINE = /^(?:h\d{1,6}:)?u\d/
 /** Its body would change, and the rules say that you are asked. */
 export const seeBody = (id: Id) => `/api/c/${id}/evolution`
 export const ofBody = (creature: number, at: number, what: string): Wait => ({ id: `b${creature}-${at}`, from: 'body', what, creature, at, text: 'Its body wants to change. May it?', answer: 'yes', options: [], see: seeBody(creature) })
@@ -206,7 +211,7 @@ export function readNeeds(v: unknown): Needs | null {
     && v.machine.every((m) => isObj(m) && Array.isArray(m.creatures)) && v.unseen.every((u) => isObj(u) && (u.id === undefined || id(u)))
   if (!good) return null
   const said = v as unknown as Needs
-  return { ...said, others: [], creatures: said.creatures.map((r) => ({ ...r, reasons: r.reasons.map(({ waits, id: of, ...x }) => ({ ...x, ...(typeof of === 'string' && /^w\d{1,4}-\d{1,15}$/.test(of) ? { id: of } : {}), ...(waits ? { waits: bodyOf(r.id, waits) } : {}) })) })) }
+  return { ...said, others: [], creatures: said.creatures.map((r) => ({ ...r, reasons: r.reasons.map(({ waits, id: of, ...x }) => ({ ...x, ...(typeof of === 'string' && /^(?:w\d{1,4}-\d{1,15}|u\d{1,4}-[a-z-]{1,12}-\d{1,16})$/.test(of) ? { id: of } : {}), ...(waits ? { waits: bodyOf(r.id, waits) } : {}) })) })) }
 }
 
 export function addHosts(g: Gathering, fed: Federation, open?: (id: string) => number): void {

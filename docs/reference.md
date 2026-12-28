@@ -786,6 +786,21 @@ under Work, and "Ready" there, until you press "Good, thanks".
 kind `did` with `answered`, written by `keepAnswer` in `src/web-chat.ts`. Only you see it, the agent hears your answer the
 way it did before. "Needs you", the first of the rooms (`#/needs`), has all of them in one list, also those that belong to
 no agent. It took the place of the page Inbox, whose addresses still lead there.
+
+**The list stays short.** It has four parts (`public/lib/need-list.js`), and an empty one is left out:
+
+| Part | What stands there |
+|---|---|
+| Work waits for this | permissions, a yes before an act, plans to start, a step that is stuck or yours, an agent that failed, a changed record, and questions whose agent says what stands still (`stops`) |
+| When you have a moment | other questions in Talk and on whiteboards, what one wrote, a change of its body |
+| Finished, to look at | results of projects, whiteboards that are ready, trainings |
+| Good to know | much use of your plan or your money, and what looks odd |
+
+In each the longest wait stands first, after what is dangerous. One thing is open and the others are a line each; after an answer the
+next one opens. Questions of one agent with the same `about` are one card, and so are those without one that were asked within 15
+minutes of each other, and the results of one project. "Send answers" sends those you answered. "You decide" answers a question with
+"You decide.": the agent takes what it would pick itself and tells you. It is never offered for a permission or a yes. `#/needs/yes`
+opens the first that wants a yes; `questions`, `look` and `wrong` do the same for theirs.
 "Open the conversation" on a card leads to that very card in Talk, also when others stand below it: `#/talk/<room>/<id>`, with the
 id it has in `needs`. Once a question of Talk is answered, the same address leads to the message.
 
@@ -803,6 +818,13 @@ each with a file of its own if it likes, such as two sounds to pick between. Its
 it waits like everything else, as `from: "talk"` with an id `k<message>`; `files` has the file of each option. The answer goes
 to the agent as your message with the question it belongs to, and wakes it. `{aside: true}` says that no answer is needed; the
 agent hears nothing of that. Answering the message itself in the chat is the same as answering on the card.
+It can say `about`, what the question belongs to in a few words, and `stops`, what cannot go on until the answer; both stand in
+the need under the same names. `files` are what the question is about, such as the recording: they are in `with` and stand on
+the card. `ask_all` has `about` and `stops` too.
+
+**An agent takes a question back** with `take_back_question` when you settled it in other words of the chat, or it matters no
+more: `question` is the number it was told when it asked, `because` one sentence to you. Those words stand in the chat as an
+answer to the question, and it is off the list. They need no answer themselves.
 
 **An agent asks several things at once.** Before a piece of work it asks everything it needs in one card, with `ask_all`: a
 `text` above them and two to eight `questions`. Each has a `question` and, where the agent can decide well itself, a
@@ -836,6 +858,8 @@ your files; what you left empty says "You decide.", and the agent goes on by its
   changed on that host is asked for at once.
 - The reason `odd` says in `acts` how many such things there are, and in `act` the newest of them. What needs a long look at the log (odd acts, whether the
   record adds up) is as it was at the last look, at most minutes ago; a new look is made afterwards, so that the list never waits for it.
+- The reason `odd` has in `did` the newest five of those things. `POST /api/c/<id>/saidvsdid/fine` with `{"upTo": <at of the reason>}` calls all of them fine.
+- The reason `spends` has an `id` too, for one day. `POST /api/needs/<id>` with `{"fine":true}` says that it is fine: it is not told again that day.
 - The reason `wrote` has an `id` of its own. `POST /api/needs/<id>` with `{"aside":true}` puts aside all that it wrote up to that message; what it writes later
   is in the list again. Without an `id` (its host has an older version) it can only be answered.
 - A finished job, a finished part of a project and a finished experiment need no answer, so they are not in this list. The
