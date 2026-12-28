@@ -71,6 +71,15 @@ export function bringFile(file, on = {}) {
   })
 }
 export const fileUrl = (id) => `/api/chat/files/${id}`
+/** What is in a small file that was sent, read as JSON; null: it is none. Tried a few times, because the house may be far away or
+ *  busy; undefined: it could not be read. */
+export async function jsonIn(id, waits = [1500, 6000, 20_000]) {
+  for (let n = 0; ; n++) {
+    let text
+    try { const r = await fetch(fileUrl(id)); if (!r.ok) throw new Error(); text = await r.text() } catch { if (n >= waits.length) return undefined; await new Promise((done) => setTimeout(done, waits[n])); continue }
+    try { return JSON.parse(text) } catch { return null }
+  }
+}
 const word = (fn) => async (room, id, ...a) => { await fn(id, ...a); await loadWords(room) }
 /** What can be done with something that was said: words.pin(room, message, true) */
 export const words = {

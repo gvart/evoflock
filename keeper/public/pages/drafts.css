@@ -5,6 +5,7 @@
 .dr-t { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3) } .m .dr-h h1 { font-size: var(--fs-5) }
 .dr-two { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; gap: var(--sp-5) } .dr-col { display: grid; gap: var(--sp-4); min-width: 0 }
 .dr-pg .k-card h2:not(.k-lb, .vh) { font-size: var(--fs-4); font-weight: 650; letter-spacing: -.01em } .dr-pg .k-card { overflow-wrap: anywhere }
+.dr-br { display: grid; gap: 2px; padding: var(--sp-2) 0; overflow-wrap: anywhere }
 .dr-self { font-size: 19px; line-height: 1.45 } .dr-ch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) } .dr-less { align-self: flex-start; justify-self: start; gap: var(--sp-2) }
 .dr-can li { padding: var(--sp-2) 0; border-top: 1px solid var(--line); font-size: 17px; line-height: 1.4 } .dr-can { margin: 0; padding: 0; list-style: none }
 .dr-old { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--sp-3) } .dr-old > .ic { flex: none; color: var(--t3) } .dr-old > div { flex: 1 1 200px; display: grid }

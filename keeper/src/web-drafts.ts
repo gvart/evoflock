@@ -19,6 +19,9 @@ export type Draft = { /** draftMark: the same wherever a copy lies */ id: string
   /** it took a test or a benchmark here */ tested: boolean; /** its file in the lab, once it is there */ genome: string | null; /** the files it was sent with in Talk */ sent?: string[]; older: { id: string; at: number; sent?: string[] }[] }
 type One = Omit<Draft, 'older' | 'category'> & { file: Genome; /** what it says of itself */ says?: Category }
 
+/** A file that calls itself one and can't be read as one: `name` is what it says it is called, or its file's name. */
+export type Broken = { name: string; at: number; by: string | null; why: string }
+
 /** What is read again only after this long: every look into a home is a process of its own. */
 const KEPT_MS = 20_000, MAX_SENT = 400
 
@@ -30,26 +33,39 @@ export function draftRoutes(c: {
 }) {
   const oneOf = (g: Genome, x: Pick<One, 'at' | 'by' | 'how'> & { genome?: string; tested?: boolean; sent?: string[]; says?: Category }): One => ({ id: draftMark(g), name: g.name, about: g.genes.self ?? null, skills: g.genes.skills?.length ?? 0, needs: g.needs ?? null, odd: oddOf(g).length, file: g, genome: null, tested: false, ...x })
   // its category stands beside the genome, which has no place for it
-  const read = (text: string): { g: Genome; says?: Category } | null => { try { const v = JSON.parse(text) as { category?: unknown }; return { g: parseGenome(v), ...(isCategory(v.category) ? { says: v.category } : {}) } } catch { return null } }
+  type Read = { g: Genome; says?: Category } | { name: string | null; why: string }
+  const read = (text: string): Read => {
+    let v: { category?: unknown; name?: unknown } | null
+    try { v = JSON.parse(text) } catch { return { name: null, why: 'it is not whole' } }
+    try { return { g: parseGenome(v), ...(isCategory(v?.category) ? { says: v.category } : {}) } }
+    catch (err) { return { name: typeof v?.name === 'string' ? v.name.replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, 80) || null : null, why: (err as Error).message.slice(0, 300) } }
+  }
+  /** "drafts/Torwend (earlier 2).genome" is Torwend. */
+  const called = (file: string) => file.replace(/\.genome$/i, '').replace(/ \(earlier \d+\)$/, '')
 
-  type Found = { all: Map<string, One>; /** agents whose home could not be read */ away: string[] }
+  type Found = { all: Map<string, One>; /** agents whose home could not be read */ away: string[]; broken: Broken[] }
   let kept: { at: number; /** the file that was sent last */ last: string | undefined; found: Promise<Found> } | null = null
   // a file that was sent never changes
-  const sent = new Map<string, ReturnType<typeof read>>()
+  const sent = new Map<string, Read>()
   async function look(): Promise<Found> {
-    const all = new Map<string, One>(), away: string[] = []
+    const all = new Map<string, One>(), away: string[] = [], broken: Broken[] = []
     /** The same one in two places was written when it was seen first. */
     const add = (x: One) => { const was = all.get(x.id); all.set(x.id, was ? { ...was, at: Math.min(was.at, x.at), by: was.by ?? x.by, how: was.how === 'brought' ? x.how : was.how, genome: was.genome ?? x.genome, tested: was.tested || x.tested, ...(was.says ?? x.says ? { says: was.says ?? x.says } : {}), ...(was.sent || x.sent ? { sent: [...(was.sent ?? []), ...(x.sent ?? [])] } : {}) } : x) }
     for (const w of c.writers()) {
       const r = await c.ask({ do: 'home-drafts' }, w.id)
       if (!r.ok) { away.push(w.name ?? 'One of them'); continue }
-      for (const d of r.drafts ?? []) { const f = read(d.text); if (f) add(oneOf(f.g, { at: d.at, by: w, how: 'wrote', ...(f.says ? { says: f.says } : {}) })) }
+      for (const d of r.drafts ?? []) {
+        const f = read(d.text)
+        if ('g' in f) add(oneOf(f.g, { at: d.at, by: w, how: 'wrote', ...(f.says ? { says: f.says } : {}) }))
+        else broken.push({ name: f.name ?? called(d.name), at: d.at, by: w.name, why: f.why })
+      }
     }
     const chat = c.chat()
     for (const f of chat?.sentAgents(MAX_GENOME, MAX_SENT) ?? []) {
       if (!sent.has(f.file)) try { sent.set(f.file, read(readFileSync(chat!.fileAt(f.file), 'utf8'))) } catch { continue }
-      const s = sent.get(f.file)
-      if (s) add(oneOf(s.g, { ...(s.says ? { says: s.says } : {}), at: f.at, by: { id: f.creature, name: f.by }, how: 'wrote', sent: [f.file] }))
+      const s = sent.get(f.file)!
+      if (!('g' in s)) broken.push({ name: s.name ?? called(f.name), at: f.at, by: f.by, why: s.why })
+      else add(oneOf(s.g, { ...(s.says ? { says: s.says } : {}), at: f.at, by: { id: f.creature, name: f.by }, how: 'wrote', sent: [f.file] }))
     }
     // what came from evoflock.com is somebody else's, and stands under Shared agents
     for (const g of (await c.ask({ do: 'genome-list' })).genomes ?? []) {
@@ -57,7 +73,7 @@ export function draftRoutes(c: {
       const r = await c.ask({ do: 'genome-get', id: g.id })
       if (r.genome) add(oneOf(r.genome, { at: g.at, by: g.wrote === undefined ? null : { id: g.wrote, name: null }, how: g.wrote !== undefined ? 'wrote' : g.grown ? 'grown' : 'brought', genome: g.id, tested: !!(r.check?.tests.length || r.check?.benchmarks.length) }))
     }
-    return { all, away }
+    return { all, away, broken }
   }
   const found = (fresh = false): Promise<Found> => {
     // one that was just sent is there at once
@@ -74,6 +90,13 @@ export function draftRoutes(c: {
       const [{ file: _, says, ...first }, ...older] = l.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)) as [One, ...One[]]
       return { ...first, category: c.purposes.ofDraft(first.name, first.about, says), older: older.map(brief) }
     }).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
+  }
+  /** One that was written well since is no news any more, and a copy of one is said once. */
+  function unread({ all, broken }: Found): Broken[] {
+    const good = new Map<string, number>(), said = new Map<string, Broken>()
+    for (const x of all.values()) good.set(key(x.name), Math.max(good.get(key(x.name)) ?? 0, x.at))
+    for (const b of broken.sort((x, y) => y.at - x.at)) if (!said.has(key(b.name)) && !((good.get(key(b.name)) ?? -1) >= b.at)) said.set(key(b.name), b)
+    return [...said.values()]
   }
   async function one(id: string): Promise<{ draft: Draft; genome: Genome; odd: OddLine[] } | null> {
     const f = await found(), x = f.all.get(id) ?? (await found(true)).all.get(id)
@@ -99,7 +122,7 @@ export function draftRoutes(c: {
     if (!m || !(method === 'GET' || ((method === 'POST' || method === 'PUT') && m[1]))) return false
     if (method !== 'GET' && req.headers.origin === undefined) { c.json(res, 403, { ok: false, error: 'cross-origin request refused' }); return true }
     try {
-      if (!m[1]) { const f = await found(); c.json(res, 200, { drafts: listed(f), away: f.away }) }
+      if (!m[1]) { const f = await found(); c.json(res, 200, { drafts: listed(f), away: f.away, broken: unread(f) }) }
       else if (method === 'GET') { const x = await one(m[1]); c.json(res, x ? 200 : 404, x ?? { error: 'This draft is not here any more.' }) }
       else if (method === 'PUT') {
         let is: unknown
