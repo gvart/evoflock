@@ -52,12 +52,14 @@ export function draftsView(cx) {
   s.ticks ??= new Set()
   if (d === null) return empty('This house can’t list drafts yet', 'It is older than this app. Update it, then they stand here.', html`<a class="btn" href=${cx.href('computers')}>Look at its version</a>`)
   const away = d.away.length ? html`<p class="sm" role="status">${`The drafts of ${d.away.join(', ')} could not be read just now.`}</p>` : ''
-  if (!d.drafts.length) return html`${empty('No drafts', `An agent that was written and not woken yet stands here. ${EMPTY}`, html`<a class="btn" href=${cx.href('birth')}>${icon('plus', 18)}New agent</a>`)}${away}`
+  // a file that was written by hand may lack something; whoever wrote it can write it again
+  const broken = d.broken?.length ? html`<section class="dr-g"><h2>Can’t be read as drafts</h2><p class="sm">Ask whoever wrote them to write them again with the tool for drafts.</p><ul class="dr-l" aria-label="Can’t be read as drafts">${d.broken.map((b) => html`<li key=${b.name} class="dr-br"><b>${b.name}</b><span class="sm">${b.by ? `From ${b.by}. ` : ''}${b.why[0].toUpperCase()}${b.why.slice(1)}.</span></li>`)}</ul></section>` : ''
+  if (!d.drafts.length) return html`${empty('No drafts', `An agent that was written and not woken yet stands here. ${EMPTY}`, html`<a class="btn" href=${cx.href('birth')}>${icon('plus', 18)}New agent</a>`)}${broken}${away}`
   const q = (s.find ?? '').trim().toLowerCase(), l = d.drafts.filter((x) => !q || `${x.name} ${x.about ?? ''}`.toLowerCase().includes(q)), on = l.filter((x) => s.ticks.has(x.id))
   const groups = new Map()
   for (const x of l) groups.set(madeBy(x), [...(groups.get(madeBy(x)) ?? []), x])
   return html`<div class="dr-top"><p class="sm">A draft is an agent that you have not woken yet. It costs nothing until you do.</p><label class="vh" for="drq">Find a draft</label><input id="drq" class="fd" type="search" autocomplete="off" placeholder="Name or skill" value=${s.find ?? ''} oninput=${(_e, i) => cx.set({ find: i.value })}>${d.drafts.length > 1 ? html`<button type="button" class="btn" aria-pressed=${String(!!s.several)} onclick=${() => { s.ticks.clear(); cx.set({ several: !s.several }) }}>${s.several ? 'Choose none' : 'Choose several'}</button>` : ''}</div>
 ${l.length ? [...groups].map(([name, all]) => html`<section class="dr-g" key=${name}><h2>${name}</h2><ul class="dr-l" aria-label=${name}>${all.map((x) => row(cx, x))}</ul></section>`) : html`<p class="ewp" role="status">No draft has that name or says that of itself.</p>`}
-${d.drafts.some((x) => x.older.length) ? html`<p class="sm">Only the newest draft of each stands here. Older ones are on its page.</p>` : ''}${away}
+${d.drafts.some((x) => x.older.length) ? html`<p class="sm">Only the newest draft of each stands here. Older ones are on its page.</p>` : ''}${broken}${away}
 ${on.length ? html`<div class="ewa" role="group" aria-label="All that are chosen"><b role="status">${on.length} chosen</b><button type="button" class="btn pri" ?disabled=${!!s.waking} onclick=${() => void wakeAll(cx, on)}>${s.waking ? 'Waking them…' : on.length === 1 ? 'Wake it' : 'Wake them'}</button></div>` : ''}`
 }

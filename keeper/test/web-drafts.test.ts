@@ -43,6 +43,22 @@ test('one list, the newest of a name before its older ones; broken files and lin
   assert.equal((await fetch(`${house.base}/api/drafts`)).status, 401)
 })
 
+test('what differs only in brackets is somebody else, and a file that is no whole draft is said, until it is written well', async () => {
+  const h = await demo()
+  try {
+    const at = join(h.homeOf(1), 'drafts'), put = (n: string, v: unknown, later = 0) => { writeFileSync(join(at, n), typeof v === 'string' ? v : JSON.stringify(v)); utimesSync(join(at, n), new Date(), new Date(Date.now() + later)) }
+    mkdirSync(at, { recursive: true })
+    for (const n of ['Video creator', 'Video creator (music)', 'Video creator (ads)']) put(`${n}.genome`, file(n, `You are ${n}.`))
+    put('3D characters.genome', { ...file('Video creator (3D characters)', 'You are.'), genes: { self: 'You are.', skills: ['Plain words.'] } })
+    put('Vesper-lean.genome', '{'); put('Ads.genome', { ...file('Video creator (ads)', 'x'), v: 2 }, -60_000)
+    const c = (await fetch(`${h.base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: DEMO_PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+    const r = await (await fetch(`${h.base}/api/drafts`, { headers: { cookie: c } })).json() as any
+    assert.deepEqual(r.drafts.map((d: any) => d.name).sort(), ['Video creator', 'Video creator (ads)', 'Video creator (music)'])
+    assert.deepEqual(r.broken.map((b: any) => b.name).sort(), ['Vesper-lean', 'Video creator (3D characters)'])
+    assert.ok(r.broken.every((b: any) => b.why && b.at))
+  } finally { await h.close() }
+})
+
 test('it is laid in the lab once, and is then the house’s own to give away', async () => {
   const { id } = (await api('GET', '/drafts')).drafts[0]
   assert.equal((await api('POST', `/drafts/${id}`, {}, {})).status, 403)
