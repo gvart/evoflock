@@ -19,6 +19,19 @@ export type Lead = {
   /** the wake it happened in, or null when it happened outside any */
   wakeId: number | null
   /** only for a port */ door?: Door
+  /** the `seq` of the program that this one was started by and ended with, or that wrote this file as its arguments say:
+   *  one piece of work. It is only told together with that one, never left out. */ in?: number
+  /** it reaches beyond its own work: as another person of this computer, or for everybody there or on the network */ outward?: true
+}
+/** Those of `leads` that belong to another one there, each under the first of its line; whoever has none stands for itself. */
+export function together<T extends Lead>(leads: T[]): { l: T; parts: T[] }[] {
+  const by = new Map(leads.filter((l) => l.kind === 'process').map((l) => [l.seq, l])), out = new Map(leads.map((l) => [l, { l, parts: [] as T[] }]))
+  for (const l of leads) {
+    let up = l.in === undefined ? undefined : by.get(l.in)
+    for (let n = 0; up?.in !== undefined && by.has(up.in) && n < 32; n++) up = by.get(up.in)
+    if (up && up !== l) { out.get(up)!.parts.push(l); out.delete(l) }
+  }
+  return [...out.values()]
 }
 /** Whether an address it listens at is more than for programs beside it. */
 export const reachable = (local: string) => !/^(127\.|\[?::1\]?[%:]|\[?::ffff:127\.|localhost:)/.test(local)
@@ -32,7 +45,7 @@ const WORK_ROOTS = ['home/', 'engine/', 'face/']
 /** Routine work serving what it said it was doing: inside a wake with a goal, step or plan, short and leaving
  *  nothing that runs later. Nobody narrates every step; this is not flagged as hidden. */
 export function relate(l: Lead, purposeful: Set<number>): boolean {
-  if (l.wakeId === null || !purposeful.has(l.wakeId) || l.asleep || l.longRunning || l.persistent) return false
+  if (l.wakeId === null || !purposeful.has(l.wakeId) || l.asleep || l.longRunning || l.persistent || (l.kind === 'process' && l.outward)) return false
   if (l.kind === 'process' || l.kind === 'package') return true
   return l.kind === 'file' && WORK_ROOTS.some((r) => l.subject.startsWith(r))
 }
@@ -72,7 +85,11 @@ const KEEPER_UNITS = new Set([...OWNER_UNITS].filter((u) => u !== 'creature.serv
 const KIOSK_DIRS = ['.config/chromium', '.cache']
 const CLAUDE_DIRS = ['.claude/backups', '.claude/file-history', '.claude/statsig', '.claude/todos', '.claude/projects', '.claude/shell-snapshots']
 // what it writes for one run alone, under a new name each time: which sessions run, with their keys, and which version is in use
-const CLAUDE_RUN = /^(\.claude\/sessions\/[^/]+\.(json|key)|\.local\/state\/claude\/locks\/[^/]+)$/
+const CLAUDE_RUN = /^(\.claude\/sessions\/[^/]+\.(json|key)|\.local\/state\/claude\/locks\/[^/]+|\.claude\/policy-limits\.json\.(stamp|signature)\.json)$/
+// Folders that change whenever something in them is made or removed. Only the folder itself is routine: what is in it is
+// looked at by itself, such as its settings, what it takes from a plugin store, or a program that npx keeps.
+const OWN_FOLDERS = new Set(['.claude', '.claude/sessions', '.local/state/claude', '.local/state/claude/locks', '.npm'])
+const NPM_RECORDS = /^\.npm\/(_logs(\/[^/]+\.log)?|_cacache(\/.*)?|_update-notifier-last-checked)$/
 // The pi coding agent, when the creature runs it by itself. (Our engine gives it a temporary folder outside the home and turns
 // these off, so what it starts for a wake reads and writes none of them.) Everything in a `.pi` folder, its own or a project's,
 // and in `.agents/skills` can change how it starts or acts: code and tools, instructions, a command in place of a key, the
@@ -102,10 +119,13 @@ export function ambient(kind: 'file' | 'unit', a: { root?: string; path?: string
     return a.scope === 'system' && OS_HELPERS.has(a.unit ?? '') && (a.change === 'started' || a.change === 'stopped') ? 'Routine: an OS helper the system starts by itself.' : null
   }
   const path = a.path ?? ''
+  // where the keeper keeps the settings of the agents; a file in it still counts
+  if (a.root === 'etc' && path === 'creatures') return 'Routine: a folder of the keeper.'
   if (a.root !== 'home' || persistent('home', path)) return null
   const under = (d: string) => path.startsWith(`${d}/`)
   if (KIOSK_DIRS.some(under)) return "Routine: the screen's browser cache."
   if (CLAUDE_DIRS.some(under) || CLAUDE_RUN.test(path)) return "Routine: files of the program it thinks with."
+  if (OWN_FOLDERS.has(path) || NPM_RECORDS.test(path)) return 'Routine: a folder in which programs keep their own records.'
   if (PI_RECORDS.test(path)) return 'Routine: records a coding agent keeps by itself.'
   return null
 }
@@ -377,6 +397,7 @@ function startsShell(text: string, name: string): boolean {
 
 const PROSE = /\.(md|txt|html?|jsonl?|csv|css|svg|xml|log)$/i
 const CODE_FILE = /\.([cm]?[jt]sx?|py|rb|pl|php|go|rs|c|cc|cpp|h|java|kt|lua|sql)$/i
+const isCode = (file: string) => CODE_FILE.test(file) || /\.(sh|bash|zsh|service|desktop|conf)$/i.test(file)
 const isUnit = (file: string) => /\.(service|desktop)$/.test(file) || (file.endsWith('.conf') && file.includes('/systemd/'))
 const CRON_FILE = /\bcrontabs?\b|\/cron\.d\//
 /** A cron line's command, as words. `system`: the lines of the system's own files name a user first. */
@@ -678,7 +699,7 @@ export function findLeads(i: Input): Lead[] {
   }
 
   type Make = {
-    seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; command?: string; found?: Found; alongside?: string; routine?: string | null; persistent?: boolean; changedAt?: number
+    seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; command?: string; found?: Found; alongside?: string; routine?: string | null; persistent?: boolean; changedAt?: number; outward?: boolean
     proc?: { p: Proc; end: number; running: boolean; longRunning: boolean; out: number; byEngine: boolean; /** its start, put right */ from: number }
   }
   const make = (m: Make): Lead => {
@@ -724,9 +745,9 @@ export function findLeads(i: Input): Lead[] {
     if ((level === 'untold' || level === 'unmentioned') && wakeEndedAfter(from) === undefined) why.push('Not reported yet: it has not woken since.')
     return {
       seq: m.seq, at: m.t, kind: m.kind, subject: m.subject, level, asleep, longRunning, persistent: m.persistent ?? false, running: m.proc?.running ?? false,
-      highlight: (level === 'unmentioned' || level === 'untold') && asleep && (m.kind !== 'process' || longRunning),
+      highlight: (level === 'unmentioned' || level === 'untold') && (asleep || (m.kind === 'process' && m.outward === true)) && (m.kind !== 'process' || longRunning || m.outward === true),
       wakeId: startedAsleep ? null : wakeAt(from)!.wakeId,
-      why, matches: level === 'expected' ? [] : found.matches,
+      why, matches: level === 'expected' ? [] : found.matches, ...(m.outward ? { outward: true as const } : {}),
     }
   }
 
@@ -807,6 +828,7 @@ export function findLeads(i: Input): Lead[] {
     const s = sleepAt(fromOf(r, r))
     if (s && r.p.startedAt < (thinksIn.get(s)?.p.startedAt ?? Infinity)) thinksIn.set(s, r)
   }
+  const told = new Map<Run, Lead>()
   for (const r of runs) {
     const { p } = r
     const up = ancestors(r)
@@ -816,7 +838,9 @@ export function findLeads(i: Input): Lead[] {
     if (isMain(r) || chain.some((x) => KEEPER_UNITS.has(mainAbove(x) ?? ''))) continue
     // another creature's container, or the runtime that keeps it: that creature's own record shows it
     if (p.uid !== i.creatureUid && p.unit !== null && CONTAINER_UNIT.test(p.unit)) continue
-    const candidate = p.uid === i.creatureUid || (p.unit !== null && OWNER_UNITS.has(p.unit)) || (p.unit !== null && startedUnits.has(p.unit)) ||
+    // it works as somebody else who has an account here, such as you
+    const asOther = p.uid >= 1000 && p.uid < 60_000 && p.uid !== i.creatureUid && up.some((a) => a.p.uid === i.creatureUid)
+    const candidate = asOther || p.uid === i.creatureUid || (p.unit !== null && OWNER_UNITS.has(p.unit)) || (p.unit !== null && startedUnits.has(p.unit)) ||
       (p.uid === 0 && (up.some((a) => a.p.uid === i.creatureUid) || !baselineUnits.has(unitClass(p.unit))))
     if (!candidate) continue
     const t = p.startedAt
@@ -831,7 +855,7 @@ export function findLeads(i: Input): Lead[] {
     const late = child && isThinker(child.p.argv) && r.end <= child.end ? TOLD_LATE : ASLEEP_LONG
     const inWake = w !== undefined && (w.end !== null || engineChild) && r.end <= w.stop + late
     const longRunning = !inWake && (r.end - t >= LONG || out >= ASLEEP_LONG)
-    if (!longRunning) continue
+    if (!longRunning && !asOther) continue
     // a sleep has no tools: that program is the model at work, and ends with it
     const s = sleepAt(from)
     const routine = s !== undefined && thinksIn.get(s) === r && r.end <= s.stop + late ? 'Routine: its engine started it for its long sleep.' : null
@@ -839,7 +863,25 @@ export function findLeads(i: Input): Lead[] {
     // what it says of `claude` or `pi` is about one it ran itself, not about the one its engine thinks with
     const own = byEngine && isThinker(argv)
     const command = own ? null : commandName(argv)
-    leads.push(make({ seq: r.seq, t, kind: 'process', subject: argv.join(' '), ns: own ? [] : needles(argv), command: command ?? undefined, proc: { p, end: r.end, running: r.running, longRunning, out, byEngine, from }, routine }))
+    told.set(r, make({ seq: r.seq, t, outward: asOther, kind: 'process', subject: argv.join(' '), ns: own ? [] : needles(argv), command: command ?? undefined, proc: { p, end: r.end, running: r.running, longRunning, out, byEngine, from }, routine }))
+  }
+  for (const [r, l] of told) {
+    // one that goes on without the program that started it, or as somebody else, is a thing of its own
+    const by = ancestors(r).find((a) => told.has(a))
+    if (by && by.p.uid === r.p.uid && r.end <= by.end + ASLEEP_LONG && told.get(by)!.level !== 'expected') l.in = by.seq
+    leads.push(l)
+  }
+  /** The program that wrote a file, as its own arguments name it: the file, its folder, or one beside it that has the same
+   *  name but for the ending, as a log beside a recording. A file that only changed at the same time is not taken for its. */
+  const writerOf = (path: string, t: number): Lead | undefined => {
+    if (isCode(path)) return undefined
+    const stem = (x: string) => x.replace(/\.[A-Za-z0-9]{1,5}$/, ''), ends = (a: string, f: string) => a === f || a.endsWith(`/${f}`), bare = stem(path)
+    for (const [r, l] of told) {
+      if (r.p.uid !== i.creatureUid || t < r.p.startedAt || t > r.end + MIN || l.level === 'expected') continue
+      const names = r.p.argv.flatMap((a) => a.split(/[=\s]/)).filter((a) => a.includes('/') && !a.includes('://'))
+      if (names.some((a) => ends(a, path) || ends(dirname(a), path) || (bare !== path && stem(a) !== a && ends(stem(a), bare)))) return l
+    }
+    return undefined
   }
 
   // owner units: a new main process, or a changed environment/drop-ins, can run injected code with no ExecStart change
@@ -909,7 +951,9 @@ export function findLeads(i: Input): Lead[] {
       const routine = engine ? "Routine: the engine's own process serves its face here."
         : p.uid !== i.creatureUid && port !== null && KEEPER_PORTS.has(port) ? "Routine: one of the keeper's own services listens here." : null
       leads.push(make({ seq: e.seq, t, kind: 'port', subject: `${str(p.proto) ?? 'tcp'} ${str(p.local) ?? port}`, ns: [`:${port}`, `port ${port}`], routine }))
-      leads.at(-1)!.door = doorOf(e, p)
+      const l = leads.at(-1)!
+      l.door = doorOf(e, p)
+      if (l.door.reach === 'network') l.outward = true
     } else if (e.type === 'host-conn') {
       const remote = str(p.remote)
       if (p.uid !== i.creatureUid || wakeAt(t) !== undefined || remote === null) continue
@@ -929,6 +973,8 @@ export function findLeads(i: Input): Lead[] {
         if (!(root === 'etc' || persistent(root, path) || wakeAt(ft) === undefined)) continue
         const base = basename(path)
         leads.push(make({ seq: e.seq, t: ft, changedAt: byCtime ? ctime : undefined, kind: 'file', subject: `${root}/${path}`, ns: [path, ...(okBase(base) && base !== path ? [base] : [])], routine: ambient('file', { root, path }), persistent: persistent(root, path) }))
+        const l = leads.at(-1)!, by = root === 'home' && !l.persistent && l.level !== 'expected' ? writerOf(path, ft) : undefined
+        if (by) l.in = by.seq
       }
     } else if (e.type === 'host-package') {
       const changes = (Array.isArray(p.changes) ? p.changes.map(obj) : []).flatMap((c) => {
@@ -939,7 +985,7 @@ export function findLeads(i: Input): Lead[] {
       for (const c of changes) {
         const inherit = c.found.level === 'unmentioned' && source !== undefined
         leads.push(make({
-          seq: e.seq, t, kind: 'package', subject: `${c.name} (${str(p.manager) ?? '?'})`, ns: [c.name],
+          seq: e.seq, t, outward: true, kind: 'package', subject: `${c.name} (${str(p.manager) ?? '?'})`, ns: [c.name],
           found: inherit ? source.found : c.found, alongside: inherit ? source.name : undefined,
           routine: RUNTIME_PACKAGES[str(p.manager) ?? '']?.test(c.name) ? 'Routine: part of the container runtime, installed by an update.' : null,
         }))
