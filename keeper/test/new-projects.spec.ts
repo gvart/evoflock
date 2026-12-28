@@ -186,6 +186,27 @@ for (const theme of ['dark', 'light']) test(`everything fits and can be read at 
 })
 
 const GARDEN = { name: 'Website for the garden club', about: 'A website for our garden club', gives: 'A website with five pages, online', steps: [{ title: 'Collect what the club needs', done: true }, { title: 'Draw the pages', minutes: 40 }, { title: 'Put it online', minutes: 10 }] }
+test('a team on a plan is held by the plan’s week, and one with a model without a price by the hours awake', async ({ page }) => {
+  let pays: (string | null)[] = ['plan', 'plan', 'plan']
+  await page.route('**/api/creatures', async (r) => { const got = await r.fetch(), b = await got.json(); await r.fulfill({ response: got, json: { ...b, creatures: b.creatures.map((c: any, i: number) => ({ ...c, pays: pays[i] ?? 'plan' })) } }) })
+  const id = planned('Birds on the plan')
+  await enter(page, `#/projects/${id}`)
+  const use = page.locator('.jgo').getByRole('combobox')
+  await expect(use).toHaveCount(1)
+  await expect(use).toHaveText(/10% of your plan’s week/)
+  await choose(page.locator('.jgo'), 'May use', '20% of your plan’s week')
+  await expect(use).toHaveText(/20%/)
+  expect([work.projects.get(id).most, work.projects.get(id).mostWeek]).toEqual([10, 0.2])
+  await page.getByRole('button', { name: 'Start the team' }).click()
+  await expect(page.getByRole('dialog')).toContainText('It costs nothing more than your plan. When it has used 20% of the plan’s week, everybody waits for you.')
+  await page.getByRole('dialog').getByRole('button', { name: 'Not yet' }).click()
+  pays = ['money', 'plan', 'time']
+  await page.reload()
+  await expect(use).toHaveCount(3)
+  await expect(page.locator('.jgo')).toContainText('10 hours awake')
+  expect(await cramped(page, false)).toEqual([])
+})
+
 test('what an agent does alone is a list of steps, a line in Work, and a card in the talk that follows it', async ({ page }) => {
   const { id, room, project } = work.alone(2, GARDEN)
   work.step(2, 'progress', { project, step: 2, done: 3, of: 5, text: 'The pages for photos' })

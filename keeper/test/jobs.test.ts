@@ -321,10 +321,12 @@ test('what a job cost: nothing known at first, then each time and all together, 
   act(1, 'hand_in', { text: 'two' })
   await price(0, false)
   assert.deepEqual(cost(id), [{ usd: 0, counted: false }, { usd: 0.03, counted: false }])
+  await jobs.count(async (of) => of.map((w) => ({ id: w.id, usd: 0, counted: false, week: 0.0312 })))
+  assert.deepEqual(cost(id)[0], { usd: 0, counted: false, week: 0.0312 }, 'on a plan: which part of its week')
   assert.deepEqual([jobs.costsSince(0), jobs.costsSince(now.t + 1)], [[{ id, text: 'New about Kotlin', usd: 0.03, runs: 2, repeats: true }], []])
   // when nobody can say, what is known stays
   await assert.rejects(jobs.count(async () => { throw new Error('away') }))
-  assert.deepEqual(cost(id)[1], { usd: 0.03, counted: false })
+  assert.deepEqual(cost(id)[1], { usd: 0.03, counted: false, week: 0.0312 })
 })
 
 test('a result keeps the mark of the one who did it, and the next time says what of it was different', async () => {

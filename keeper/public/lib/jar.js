@@ -9,6 +9,10 @@ import { clock } from './time.js'
 
 const SHAPE = 'M20 14h60v8c12 5 16 14 16 26v52c0 14-8 20-20 20H24C12 120 4 114 4 100V48c0-12 4-21 16-26z'
 export const usd = (v) => (v > 0 && v < 0.01 ? 'less than a cent' : `$${v % 1 ? v.toFixed(2) : v}`)
+/** A part of a plan, 0 to 1. A plan has no price: what counts is how much of its five hours and of its week is used. */
+export const pc = (v) => (v > 0 && v < 0.01 ? 'under 1%' : `${Math.round(v * 100)}%`)
+/** What something took, by how it was paid: "$1.20 and 3% of your plan’s week"; '' when nothing is known. */
+export const took = ({ usd: u = 0, week = 0, hours = 0 }) => [u > 0 ? usd(Math.round(u * 100) / 100 || u) : '', week > 0 ? `${pc(week)} of your plan’s week` : '', hours > 0 ? `${hours < 1 ? `${Math.max(1, Math.round(hours * 60))} min` : `${Math.round(hours * 10) / 10} h`} awake` : ''].filter(Boolean).join(' and ')
 const words = (k) => (k > 1 ? 'More than the jar holds' : k > 0.8 ? 'Nearly the whole jar' : k > 0.6 ? 'Most of the jar' : k > 0.42 ? 'About half the jar' : k > 0.28 ? 'About a third of the jar' : k > 0.16 ? 'A good gulp from the jar' : 'A sip from the jar')
 const y = (v) => 120 - 98 * Math.max(0, Math.min(1, v))
 

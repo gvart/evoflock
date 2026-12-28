@@ -116,7 +116,7 @@ test('now shows mood, energy, wake, next wake, activity and the latest screensho
     assert.equal(n.message.direction, 'out'); assert.equal(n.message.readAt, null)
     // the last day's wakes, oldest first, for the day strip
     assert.deepEqual(n.day.map((d: any) => [d.id, d.kind]), [[1, 'wake'], [2, 'wake'], [3, 'wake'], [4, 'sleep']])
-    assert.deepEqual(n.day[0], { id: 1, startedAt: T0 - 300 * 60_000, endedAt: T0 - 290 * 60_000, status: 'ok', costUsd: 0.12, kind: 'wake' })
+    assert.deepEqual(n.day[0], { id: 1, startedAt: T0 - 300 * 60_000, endedAt: T0 - 290 * 60_000, status: 'ok', pays: 'plan', costUsd: null, week: null, kind: 'wake' }, 'on a plan nothing is billed')
   } finally { await w.close() }
 })
 
@@ -1269,7 +1269,7 @@ test('week lists the last seven days of wakes and sleeps, oldest first, and need
     assert.equal(r.brain, 'ok')
     assert.deepEqual(r.wakes.map((x: any) => x.id), [1, 2, 4, 3])
     assert.equal(r.wakes.find((x: any) => x.id === 4).kind, 'sleep')
-    assert.deepEqual(Object.keys(r.wakes[0]).sort(), ['costUsd', 'endedAt', 'id', 'kind', 'note', 'reason', 'startedAt', 'status', 'title'])
+    assert.deepEqual(Object.keys(r.wakes[0]).sort(), ['costUsd', 'endedAt', 'id', 'kind', 'note', 'pays', 'reason', 'startedAt', 'status', 'title', 'week'])
   } finally { await w.close() }
 })
 

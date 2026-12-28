@@ -12,6 +12,8 @@ export type Step = { creature: CreatureKey } & (
   | { do: 'day'; schedule: PartIn[] | null; onCall: boolean | null }
   /** lowers what it may cost a day, and never raises it */
   | { do: 'at-most'; day: number }
+  /** on a plan: which part of its five hours it may use, 0 to 1 */
+  | { do: 'part'; five: number }
   /** its share of the money of this model, as it was; null: all of it */
   | { do: 'limit'; model: string; day: number | null; week: number | null })
 export type Done = { creature: CreatureKey; ok: boolean; /** nothing had to be changed */ same?: true; error?: string }
@@ -29,7 +31,7 @@ export type Doer = {
 }
 
 const MAX_STEPS = 300
-const FIELDS: Record<Step['do'], string[]> = { pause: [], resume: [], 'wake-now': [], day: ['schedule', 'onCall'], 'at-most': ['day'], limit: ['model', 'day', 'week'] }
+const FIELDS: Record<Step['do'], string[]> = { pause: [], resume: [], 'wake-now': [], day: ['schedule', 'onCall'], 'at-most': ['day'], part: ['five'], limit: ['model', 'day', 'week'] }
 const OPTIONAL: Partial<Record<Step['do'], string>> = { pause: 'until' }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isAmount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
@@ -48,6 +50,7 @@ export function readSteps(body: unknown): Step[] {
     if (seen.has(String(c))) throw new Error(`creature ${c} is there twice`)
     seen.add(String(c))
     if (s.do === 'at-most' && !isAmount(s.day)) throw new Error('day must be an amount in dollars')
+    if (s.do === 'part' && !(isAmount(s.five) && s.five <= 1)) throw new Error('five must be a part of the five hours, above 0 and up to 1')
     if (s.do === 'limit' && (typeof s.model !== 'string' || ![s.day, s.week].every((v) => v === null || isAmount(v)))) throw new Error('a limit needs its model, and day and week in dollars or null')
     if (s.do === 'pause' && s.until !== undefined && s.until !== null && !Number.isInteger(s.until)) throw new Error('until must be a time in milliseconds, or null')
     if (s.do === 'day') checkPatch(daySet(s))
@@ -83,6 +86,17 @@ async function setLimit(d: Doer, s: Step & { do: 'at-most' | 'limit' }): Promise
   return set.ok ? { ok: true, undo: { creature: s.creature, do: 'limit', model: model.id, day: limit.day, week: limit.week } } : no(set.error ?? 'the helper failed')
 }
 
+async function setPart(d: Doer, s: Step & { do: 'part' }): Promise<Did> {
+  const mind = await d.ask({ do: 'creature-model-get' })
+  if (mind.ok && mind.mind?.limit && mind.mind.limit.kind !== 'usage') return no('it does not think with a plan')
+  const { ok, settings, error } = await d.ask({ do: 'settings-get' })
+  if (!ok || !settings) return no(error ?? 'its limits cannot be read')
+  const had = settings.quota.fiveHour
+  if (had === s.five) return { ok: true, same: true }
+  const r = await d.order({ do: 'settings', set: { quota: { fiveHour: s.five } } })
+  return r.ok ? { ok: true, undo: { creature: s.creature, do: 'part', five: had } } : no(r.error ?? 'the helper failed')
+}
+
 async function setDay(d: Doer, s: Step & { do: 'day' }): Promise<Did> {
   const now = async () => {
     const { ok, settings, error } = await d.ask({ do: 'settings-get' })
@@ -102,6 +116,7 @@ async function setDay(d: Doer, s: Step & { do: 'day' }): Promise<Did> {
 async function doStep(d: Doer, s: Step): Promise<Did> {
   if (!d.lives()) return no('nobody lives there')
   if (s.do === 'at-most' || s.do === 'limit') return setLimit(d, s)
+  if (s.do === 'part') return setPart(d, s)
   if (s.do === 'day') return setDay(d, s)
   const paused = d.paused(), until = paused ? d.pausedUntil() : null
   const pauseAgain: Step = { creature: s.creature, do: 'pause', ...(until === null ? {} : { until }) }

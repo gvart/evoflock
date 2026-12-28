@@ -55,7 +55,7 @@ function world(run: Run, o: { mind?: Mind | null; limits?: object; diesAt?: numb
   const requests: (WakeRequest & { at: number })[] = [];
   const adapter: ModelAdapter = { run: (req, signal) => (requests.push({ ...req, at: clock.now() }), run(req, w, signal)) };
   const states: FaceState[] = [];
-  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s), secrets: () => o.secrets ?? [], ...(o.purse === false ? {} : { purse }) });
+  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s), secrets: () => o.secrets ?? [], claudePays: "plan", ...(o.purse === false ? {} : { purse }) });
   // whoever waits for something gets its turn
   const turn = () => new Promise<void>((r) => setImmediate(r));
   const step = async () => {
@@ -922,4 +922,23 @@ test("energy is what is left, for the prompt and the face", async () => {
   await last.pass(46 * MIN);
   assert.match(last.requests[0]!.prompt, /How much energy is left is not known right now\. You can stay up 15 min/);
   assert.doesNotMatch(last.requests[0]!.prompt, /Energy \d/);
+});
+
+test("each wake keeps how it is paid, also when the model changes on the way; what has no price costs nothing", async () => {
+  const run: Run = async function* (req, w) {
+    yield text();
+    w.rest(req.wakeId, 10);
+    yield { type: "end", reason: "done", costUsd: 0.5 };
+  };
+  const w = world(run, { mind: OPUS });
+  w.money.left = { ...LEFT, spent: 0.2 };
+  w.lived(10);
+  for (const [mind, times] of [[OPUS, 1], [MONEY, 1], [HOURS, 1]] as const) {
+    fs.writeFileSync(w.ctl("mind.json"), JSON.stringify(mind));
+    const had = w.requests.length;
+    for (let i = 0; i < 60 && w.requests.length < had + times; i++) await w.pass(MIN);
+    await w.turn();
+  }
+  const got = w.brain.lastWakes(3).reverse().map((x) => [x.pays, x.costUsd > 0]);
+  assert.deepEqual(got, [["plan", true], ["money", true], ["time", false]]);
 });

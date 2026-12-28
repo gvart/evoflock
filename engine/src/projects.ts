@@ -139,7 +139,7 @@ export function workNews(e: Record<string, unknown>): string | null {
     case "lead": return `You are in charge of ${project} now.`;
     case "taken": return `In ${project}, ${step} is not yours to do now. Leave it as it is.`;
     case "paused": return `${project[0]!.toUpperCase()}${project.slice(1)} is on pause. Leave ${step} until it goes on.`;
-    case "money": return `The money for ${project} is used up. Stop working on ${step}; it goes on when your person gives it more.`;
+    case "money": return `What ${project} may use is used up. Stop working on ${step}; it goes on when your person gives it more.`;
     case "done": return `All steps of ${project} are done.`;
     case "ended": return `Your person ended ${project}. There is nothing more to do in it.`;
     default: return null;

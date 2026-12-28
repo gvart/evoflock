@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { MINIMAL_NOTE, STUCK_NOTE, ownNote } from "./brain.ts";
-import type { Brain, Wake } from "./brain.ts";
+import type { Brain, Pays, Wake } from "./brain.ts";
 import type { Clock } from "./clock.ts";
 import type { Config } from "./config.ts";
 import type { Journal } from "./journal.ts";
@@ -128,6 +128,8 @@ export type LifeDeps = {
   place?: PlaceClient | null;
   /** what is left of the money for its model; null without such a model */
   purse?: Purse | null;
+  /** how it is signed in to Claude: with a plan, or with a key that pays by use */
+  claudePays?: "plan" | "money";
   /** the folder of its canvas; without it none is told of */
   bounds?: Bounds; // what its person left it; all without
   canvasDir?: string;
@@ -554,6 +556,10 @@ export class Life {
     return this.mind?.limit.kind === "money";
   }
 
+  private pays(): Pays | null {
+    return this.mind?.via === "relay" ? (this.counted() ? "money" : "time") : (this.d.claudePays ?? null);
+  }
+
   // resolves when no wake is running
   async settled(): Promise<void> {
     while (this.running) await this.running.done;
@@ -572,7 +578,7 @@ export class Life {
     const lastWake = last?.kind === "wake" ? last : (this.d.brain.lastWakes(1, "wake")[0] ?? null);
     const fresh = this.mindDue(last, c);
     const model = !fresh && lastWake?.deepNext && energy !== null && energy >= 50 ? c.models.deep : c.models.routine;
-    const w = brain.startWake(reason, model);
+    const w = brain.startWake(reason, model, "wake", this.pays());
     if (this.mind?.via === "relay") brain.noteOther(w.id);
     // today's minutes end it too, unless it was woken by hand or is its last
     const day = (overrode && !brief) || reason === "wake-now" ? undefined : dayLimit(this.mind, brain, now, c.timeZone);
@@ -760,7 +766,7 @@ export class Life {
     const { brain, clock, journal } = this.d;
     const db = brain.db;
     const now = clock.now();
-    const w = brain.startWake("sleep", c.models.routine, "sleep");
+    const w = brain.startWake("sleep", c.models.routine, "sleep", this.pays());
     try {
       brain.insertSleep(w.id, now);
       this.decide("sleeping");
@@ -1193,6 +1199,8 @@ export class Life {
       if (!r.left) this.costUnknown(r.id);
       return r.left?.spent ?? 0;
     }
+    // no price is known: what the program reckons is that of another model
+    if (this.pays() === "time") return 0;
     if (end.costUsd > 0 || end.reason === "done") return end.costUsd;
     if (end.reason === "aborted" || r.why || r.events > 0) return this.guessCost();
     return end.costUsd;

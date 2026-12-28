@@ -10,7 +10,7 @@ import { fakeClock } from "../src/clock.ts";
 
 const git = (dir: string, ...a: string[]) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" }).trim();
 const wake = (id: number, status: Wake["status"]): Wake =>
-  ({ id, kind: "wake", reason: "alarm", startedAt: 0, endedAt: 1, status, model: "m", costUsd: 0, weekDelta: 0, note: "n", nextWakeAt: null, deepNext: false });
+  ({ id, kind: "wake", reason: "alarm", startedAt: 0, endedAt: 1, status, model: "m", pays: null, costUsd: 0, weekDelta: 0, note: "n", nextWakeAt: null, deepNext: false });
 
 function repo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "keep-"));

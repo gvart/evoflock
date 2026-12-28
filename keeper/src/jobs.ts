@@ -33,8 +33,8 @@ export type JobView = {
   id: number; text: string; files: FileRef[]; who: Who; /** why this one, when the owner let the app choose */ fit: string | null; /** null: the owner gave it */ came: Came | null; /** the agent here that called this one for it */ by: Who | null; createdAt: number; state: JobState
   group: 'needs' | 'working' | 'done' | 'repeating'; repeat: Repeat | null; /** of one that repeats */ series: 'on' | 'paused' | 'stopped' | null; nextAt: number | null; runs: number; /** of all its times together */ cost: JobCost | null; run: RunView | null
 }
-/** In dollars. `counted` is false when some of it was done on a plan, or by a model without a price: that is not in `usd`. */
-export type JobCost = { usd: number; counted: boolean }
+/** In dollars. `counted` is false when some of it was done on a plan, or by a model without a price: that is not in `usd`. `week`: the part of a plan's week it took. */
+export type JobCost = { usd: number; counted: boolean; week?: number }
 /** Something the owner has to see to. */
 export type JobWaiting = { id: string; kind: 'question' | 'cannot' | 'gone' | 'still'; job: number; run: number; name: string; creature: number; at: number; text: string; options: string[] }
 /** What finished jobs show of somebody. `changed`: what the owner wanted to be different; `cannot`: jobs it could not do. */
@@ -118,7 +118,7 @@ export class Jobs {
     this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
     this.db.exec(SCHEMA)
     // came later; the other service may do this at the same moment
-    this.tx(() => { for (const [c, type] of [['usd', 'REAL NOT NULL DEFAULT 0'], /* null: nobody was asked yet */ ['counted', 'INTEGER'], ['settled', 'INTEGER NOT NULL DEFAULT 0']]) if (!this.one("SELECT 1 AS y FROM pragma_table_info('works') WHERE name = ?", c!)) this.db.exec(`ALTER TABLE works ADD COLUMN ${c} ${type}`)
+    this.tx(() => { for (const [c, type] of [['usd', 'REAL NOT NULL DEFAULT 0'], /* null: nobody was asked yet */ ['counted', 'INTEGER'], ['settled', 'INTEGER NOT NULL DEFAULT 0'], ['week', 'REAL NOT NULL DEFAULT 0']]) if (!this.one("SELECT 1 AS y FROM pragma_table_info('works') WHERE name = ?", c!)) this.db.exec(`ALTER TABLE works ADD COLUMN ${c} ${type}`)
       if (!this.one("SELECT 1 AS y FROM pragma_table_info('jobs') WHERE name = 'came'")) this.db.exec('ALTER TABLE jobs ADD COLUMN came TEXT')
       for (const [c, type] of [['by_who', 'INTEGER'], ['by_life', 'INTEGER'], ['by_name', 'TEXT']]) if (!this.one("SELECT 1 AS y FROM pragma_table_info('jobs') WHERE name = ?", c!)) this.db.exec(`ALTER TABLE jobs ADD COLUMN ${c} ${type}`)
       if (!this.one("SELECT 1 AS y FROM pragma_table_info('works') WHERE name = 'made'")) this.db.exec('ALTER TABLE works ADD COLUMN made TEXT') })
@@ -162,9 +162,9 @@ export class Jobs {
   private still(r: Run): boolean { return (r.state === 'given' || r.state === 'working') && this.now() - r.since > DAY }
 
   private costOf(where: 'run' | 'job', id: number): JobCost | null {
-    const c = this.one<{ usd: number; counted: number | null }>(`SELECT coalesce(sum(w.usd), 0) AS usd, min(w.counted) AS counted FROM works w JOIN runs r ON r.id = w.run WHERE ${where === 'run' ? 'r.id' : 'r.job'} = ?`, id)!
+    const c = this.one<{ usd: number; week: number; counted: number | null }>(`SELECT coalesce(sum(w.usd), 0) AS usd, coalesce(sum(w.week), 0) AS week, min(w.counted) AS counted FROM works w JOIN runs r ON r.id = w.run WHERE ${where === 'run' ? 'r.id' : 'r.job'} = ?`, id)!
     // a job often costs less than a cent
-    return c.counted === null ? null : { usd: Math.round(c.usd * 10_000) / 10_000, counted: c.counted === 1 }
+    return c.counted === null ? null : { usd: Math.round(c.usd * 10_000) / 10_000, counted: c.counted === 1, ...(c.week > 0 ? { week: Math.round(c.week * 10_000) / 10_000 } : {}) }
   }
   /** The mark its doer had at the last stretch of work of this time, and what of it was another at the stretch before, of this time or an earlier one. */
   private madeOf(r: Run): RunView['made'] {
@@ -676,7 +676,7 @@ export class Jobs {
       for (const c of costs) {
         const w = was.get(c.id)
         if (!w || !Number.isFinite(c.usd) || c.usd < 0) continue
-        this.run('UPDATE works SET usd = ?, counted = ?, settled = ? WHERE id = ?', c.usd, c.counted ? 1 : 0, w.to_at !== null && at - w.to_at > SETTLE_MS ? 1 : 0, c.id)
+        this.run('UPDATE works SET usd = ?, counted = ?, week = ?, settled = ? WHERE id = ?', c.usd, c.counted ? 1 : 0, c.week ?? 0, w.to_at !== null && at - w.to_at > SETTLE_MS && !c.open ? 1 : 0, c.id)
       }
     })
   }

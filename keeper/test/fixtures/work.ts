@@ -35,7 +35,7 @@ export function workIn(house: Demo) {
       return chat.roomWith(id)
     },
     /** What the last piece of work on a job has cost; `counted` false: a part of it has no price. */
-    cost(job: number, usd: number, counted: boolean) { const db = new DatabaseSync(board('jobs.db')); try { db.prepare('UPDATE works SET usd = ?, counted = ?, settled = 1 WHERE run = (SELECT max(id) FROM runs WHERE job = ?)').run(usd, counted ? 1 : 0, job) } finally { db.close() } },
+    cost(job: number, usd: number, counted: boolean, week = 0) { const db = new DatabaseSync(board('jobs.db')); try { db.prepare('UPDATE works SET usd = ?, counted = ?, week = ?, settled = 1 WHERE run = (SELECT max(id) FROM runs WHERE job = ?)').run(usd, counted ? 1 : 0, week, job) } finally { db.close() } },
     file(by: number | null, name: string, text = 'x') { const id = chat.newFileId(); writeFileSync(chat.fileAt(id), text); return chat.keep(id, by === null ? null : me(by), name, text.length).id },
   }
 }

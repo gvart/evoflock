@@ -2,7 +2,7 @@
 //   {key, s, title, who, how, when, cost, to, at, group, fresh, job, part}   part: how far it is, 0 to 1, where that is known
 // s: w waits for you, r a result to look at, g going on, p planned, d done. What waits (w) is in Talk too. who: [{id, name}], null for you, FITS for whoever fits best.
 import { nameOf, byId } from '../lib/house.js'
-import { usd } from '../lib/jar.js'
+import { pc, usd } from '../lib/jar.js'
 import { clock, date, DAY, HOUR, midnight, MIN, weekday, when } from '../lib/time.js'
 import { stepNow } from '../lib/work-card.js'
 import { daysSay, short } from './jobs-parts.js'
@@ -16,11 +16,11 @@ function coming(ms, now = Date.now()) {
   const d = Math.round((midnight(ms) - midnight(now)) / DAY)
   return d < 1 ? clock(ms) : d === 1 ? `tomorrow, ${clock(ms)}` : d < 7 ? `${weekday(ms).slice(0, 3)}, ${clock(ms)}` : date(ms)
 }
-const cost = (v) => (!v ? '' : v < 0.01 ? 'under 1¢' : usd(Math.round(v * 100) / 100))
+const cost = (v, week) => [v > 0 ? usd(Math.round(v * 100) / 100 || v) : '', week > 0 ? `${pc(week)} of week` : ''].filter(Boolean).join(' and ')
 const part = (p, else_) => (p?.of ? `${Math.round((p.done / p.of) * 100)}% done` : p?.text ? short(p.text, 40) : else_)
 
 function ofJob(j) {
-  const r = j.run, base = { key: `j${j.id}`, title: short(j.came?.title ?? j.text, 140), who: [r?.who ?? j.who], cost: cost(j.cost?.usd), to: ['jobs', { sub: j.id }], at: r?.since ?? j.createdAt, group: j.repeat || j.came ? 'self' : 'single', fresh: !!r?.fresh, job: j }
+  const r = j.run, base = { key: `j${j.id}`, title: short(j.came?.title ?? j.text, 140), who: [r?.who ?? j.who], cost: cost(j.cost?.usd, j.cost?.week), to: ['jobs', { sub: j.id }], at: r?.since ?? j.createdAt, group: j.repeat || j.came ? 'self' : 'single', fresh: !!r?.fresh, job: j }
   const is = (s, how, t = '') => ({ ...base, s, how, when: t })
   if (j.group === 'needs') return is('w', { asks: 'Your answer', cannot: 'Can’t do it', gone: 'Nobody does it now' }[j.state] ?? 'Stands still', age(base.at))
   // what one agent called another for: the result went back to it
@@ -40,12 +40,12 @@ const ASKS = { question: 'Your answer', result: 'Look at it', stuck: 'Is stuck',
 function ofProject(p, waiting) {
   const group = `p${p.id}`, w = waiting.filter((x) => x.project === p.id), to = ['projects', { sub: p.id }]
   const one = (key, s, title, who, how, at, o = {}) => ({ key: `${group}${key}`, s, title, who, how, when: s === 'w' || s === 'g' ? age(at) : '', cost: '', to, at, group, fresh: false, ...o })
-  if (OVER.includes(p.state)) return [one('', 'd', p.name, p.team, p.state === 'done' ? 'Done' : 'Ended early', p.endedAt, { when: when(p.endedAt), cost: cost(p.spent), group: 'over', fresh: p.fresh > 0 })]
+  if (OVER.includes(p.state)) return [one('', 'd', p.name, p.team, p.state === 'done' ? 'Done' : 'Ended early', p.endedAt, { when: when(p.endedAt), cost: cost(p.spent, p.week), group: 'over', fresh: p.fresh > 0 })]
   if (p.state === 'planning') { const still = w.find((x) => x.kind === 'still'); return [one('plan', still ? 'w' : 'g', 'Make the plan', [p.lead], still ? ASKS.still : 'Thinks about it', still?.at ?? p.createdAt)] }
   if (p.state === 'planned') { const plan = w.find((x) => x.kind === 'plan'); return [one('plan', 'w', p.of ? 'Start the plan?' : 'Write the steps', p.of ? p.team : [null], p.of ? `Your yes, ${p.of} ${p.of === 1 ? 'step' : 'steps'}` : ASKS.yours, plan?.at ?? p.createdAt)] }
   const all = p.steps.filter((s) => s.state !== 'dropped'), out = w.filter((x) => !x.step).map((x) => one(x.kind, 'w', x.kind === 'money' ? 'Give it more, or end it' : p.name, p.team, ASKS[x.kind], x.at))
   for (const s of all) {
-    const need = w.find((x) => x.step?.id === s.id), ends = p.time?.steps.find((x) => x.step === s.n)?.ends, o = { cost: cost(s.spent), to: ['projects', { sub: [p.id, s.id] }], fresh: s.fresh }
+    const need = w.find((x) => x.step?.id === s.id), ends = p.time?.steps.find((x) => x.step === s.n)?.ends, o = { cost: cost(s.spent, s.week), to: ['projects', { sub: [p.id, s.id] }], fresh: s.fresh }
     const is = (k, how, at, more) => out.push(one(`s${s.id}`, k, s.title, [s.who], how, at, { ...o, ...more }))
     if (need) is('w', ASKS[need.kind], need.at)
     else if (s.state === 'done') is('d', 'Done', s.handedAt ?? s.since, { when: when(s.handedAt ?? s.since) })
@@ -76,7 +76,7 @@ export function partsOf(d) {
   const way = rows.filter((r) => r.s === 'g' && !step(r)), later = rows.filter((r) => r.s === 'p' && !step(r) && r.group !== 'self')
   for (const p of names.values()) {
     if (OVER.includes(p.state) || p.state === 'planned') continue
-    const waits = rows.some((r) => r.group === `p${p.id}` && r.s === 'w'), one = { key: `whole${p.id}`, title: p.name, who: p.state === 'planning' ? [p.lead] : p.team, when: '', cost: cost(p.spent), to: ['projects', { sub: p.id }], at: p.startedAt ?? p.createdAt, fresh: p.fresh > 0 }
+    const waits = rows.some((r) => r.group === `p${p.id}` && r.s === 'w'), one = { key: `whole${p.id}`, title: p.name, who: p.state === 'planning' ? [p.lead] : p.team, when: '', cost: cost(p.spent, p.week), to: ['projects', { sub: p.id }], at: p.startedAt ?? p.createdAt, fresh: p.fresh > 0 }
     if (p.state === 'planning') { if (!waits) way.push({ ...one, s: 'g', how: 'Makes the plan', part: null }) }
     else if (p.state === 'paused') later.push({ ...one, s: 'p', how: 'On pause' })
     // of what one does alone, the step it is at says more than a count

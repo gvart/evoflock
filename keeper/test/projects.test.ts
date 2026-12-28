@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { Chat, No, type Life } from '../src/chat.ts'
 import { Projects, type Cost, type Stretch } from '../src/projects.ts'
 
@@ -217,6 +218,40 @@ test('the work is counted from taking up to handing in, and a project stops when
   assert.deepEqual([asked, all.get(id).spent], [[], 0.9])
   assert.deepEqual(all.costsSince(0).map((p) => [p.id, p.usd]), [[id, 0.9]])
   assert.deepEqual(all.costsSince(Number.MAX_SAFE_INTEGER), [])
+})
+
+test('on a plan, and with a model without a price, a project stops too: by the week and by the hours awake', async () => {
+  const { all, act } = world()
+  const { id } = all.create({ ...GUIDE, most: 5, start: true })
+  assert.deepEqual([all.get(id).mostWeek, all.get(id).mostHours], [0.1, 10], 'an amount of dollars has something to stand in for it')
+  const took = (x: Partial<Cost>) => all.count(async (of) => of.map((w) => ({ id: w.id, usd: 0, counted: false, ...x })))
+  act(2, 'take', { step: 1 })
+  assert.deepEqual(await took({ week: 0.04, ms: 90 * MIN }), [])
+  const v = all.get(id)
+  assert.deepEqual([v.spent, v.week, v.hours, v.steps[0]!.week], [0, 0.04, 1.5, 0.04])
+  assert.deepEqual((await took({ week: 0.11 })).map((x) => x.who), [[{ creature: 2, life: 1 }]])
+  assert.deepEqual([all.get(id).state, all.get(id).why], ['paused', 'money'])
+  no(() => all.go(id), /what it may use is used up/)
+  all.change(id, { mostWeek: 0.2 }); all.go(id)
+  assert.deepEqual([all.get(id).most, all.get(id).mostWeek, all.get(id).mostHours], [5, 0.2, 10], 'the others stay')
+  act(2, 'take', { step: 1 })
+  assert.equal((await took({ ms: 11 * 60 * MIN })).length, 1)
+  all.change(id, { mostHours: null }); all.go(id)
+  for (const bad of [{ mostWeek: 0 }, { mostWeek: 1.1 }, { mostHours: -1 }, { mostHours: '5' }]) no(() => all.change(id, bad), /most(Week|Hours) must be/)
+  all.change(id, { most: null })
+  assert.deepEqual([all.get(id).mostWeek, all.get(id).mostHours], [null, null], 'no limit is none at all')
+  assert.deepEqual((({ mostWeek, mostHours }) => [mostWeek, mostHours])(all.create({ ...GUIDE, name: 'Free' })), [null, null])
+})
+
+test('projects from before get a limit for a plan and for hours where they had one in dollars', () => {
+  const { all, now, people, dir, chat } = world()
+  const a = all.create({ ...GUIDE, most: 5 }).id, b = all.create({ ...GUIDE, name: 'Other' }).id
+  all.close()
+  const db = new DatabaseSync(join(dir, 'projects.db'))
+  for (const [t, c] of [['projects', 'most_week'], ['projects', 'most_hours'], ['works', 'week'], ['works', 'awake']]) db.exec(`ALTER TABLE ${t} DROP COLUMN ${c}`)
+  db.close()
+  const again = new Projects(join(dir, 'projects.db'), () => now.t, people, () => chat)
+  assert.deepEqual([a, b].map((id) => { const p = again.get(id); return [p.most, p.mostWeek, p.mostHours] }), [[5, 0.1, 10], [null, null, null]])
 })
 
 test('one who dies is in no team any more: its steps go to whoever is in charge, and then to the owner', () => {

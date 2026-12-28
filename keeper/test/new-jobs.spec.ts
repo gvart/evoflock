@@ -124,8 +124,8 @@ test('what a job cost is said as far as there is a price', async ({ page }) => {
   await enter(page, `#/jobs/${id}`)
   await expect(page.getByRole('heading', { name: 'Name the new boat' })).toBeVisible()
   await expect(page.getByText(/^Used /)).toHaveCount(0)
-  for (const [usd, counted, says] of [[0.0042, true, 'Used less than a cent.'], [0.12, true, 'Used $0.12.'], [0.12, false, 'Used $0.12, and a part ran on a plan or a free model, which has no price here.'], [0, false, 'It ran on a plan or a free model, which has no price here.']] as const) {
-    work.cost(id, usd, counted)
+  for (const [usd, counted, says, week] of [[0.0042, true, 'Used less than a cent.'], [0, false, 'Used 3% of your plan’s week.', 0.031], [0.12, false, 'Used $0.12 and under 1% of your plan’s week.', 0.004], [0.12, true, 'Used $0.12.'], [0.12, false, 'Used $0.12, and a part ran on a plan or a free model, which has no price here.'], [0, false, 'It ran on a plan or a free model, which has no price here.']] as [number, boolean, string, number?][]) {
+    work.cost(id, usd, counted, week)
     await page.reload()
     await expect(page.getByText(says, { exact: true })).toBeVisible()
   }

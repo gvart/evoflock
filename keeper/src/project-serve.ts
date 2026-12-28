@@ -3,6 +3,8 @@ import { No, type Chat } from './chat.ts'
 import type { AnyCommand } from './helper-client.ts'
 import type { Result } from './helper.ts'
 import type { Cost, Projects, Stretch } from './projects.ts'
+import { stretchUse, type StretchUse } from './plan-use.ts'
+import { openBrain } from './brain-read.ts'
 import { readSmall, type How } from './role-serve.ts'
 
 /** The projects of a team as its creatures reach them: under /project on the board's address, with the same token. One that is
@@ -45,20 +47,32 @@ export function projectForCreature(o: ProjectServe) {
 }
 
 type Ask = (c: AnyCommand, creature?: number) => Promise<Result>
-/** What stretches of work cost, from the relay through the helper. */
-export const costsFrom = (ask: Ask) => async (of: Stretch[]): Promise<Cost[]> => {
+/** What a stretch took of a plan, or of its time, by the brain of the one who worked; null when that cannot be read. */
+export type Use = (w: Stretch) => StretchUse | null
+export const useFrom = (brainOf: (creature: number) => string, now: () => number): Use => (w) => {
+  let db
+  try { db = openBrain(brainOf(w.creature)); return stretchUse(db, w, now()) } catch { return null } finally { db?.close() }
+}
+/** What stretches of work cost: from the relay through the helper, and what no price says from `use`. */
+export const costsFrom = (ask: Ask, use: Use = () => null) => async (of: Stretch[]): Promise<Cost[]> => {
   const r = await ask({ do: 'project-spent', of })
   if (!r.ok || !r.workCosts) throw new Error(r.error ?? 'the helper failed')
-  return r.workCosts
+  const by = new Map(of.map((w) => [w.id, w]))
+  return r.workCosts.map((c) => {
+    const w = by.get(c.id), u = w ? use(w) : null
+    if (!u) return c
+    // whoever has a price now can have worked on a plan before
+    return { id: c.id, usd: c.usd + u.usd, counted: !u.plan && u.ms === 0 && (c.counted || u.usd > 0), week: u.week, ms: u.ms, ...(u.open ? { open: true } : {}) }
+  })
 }
 
 /** What is looked at every minute: who is gone, what is still owed, what the work costs. */
-export async function lookAfter(projects: Projects, ask: Ask): Promise<void> {
+export async function lookAfter(projects: Projects, ask: Ask, use?: Use): Promise<void> {
   projects.settle()
-  const stopped = await projects.count(costsFrom(ask))
+  const stopped = await projects.count(costsFrom(ask, use))
   for (const { project, who } of stopped) for (const l of who) {
     // its engine tells it as well; one from before that goes on until its own limit
-    const r = await ask({ do: 'project-rest', why: `sent it to rest: the money for the project ${JSON.stringify(project)} is used up` }, l.creature)
+    const r = await ask({ do: 'project-rest', why: `sent it to rest: what the project ${JSON.stringify(project)} may use is used up` }, l.creature)
     if (!r.ok) console.error(`creature ${l.creature} could not be sent to rest:`, r.error)
   }
 }

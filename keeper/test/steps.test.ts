@@ -109,7 +109,7 @@ test('the page gets the steps of a wake, and the file as a download', async () =
     const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
     const get = (p: string) => fetch(w.base + p, { headers: { cookie } })
     const v = await (await get('/api/wakes/3/steps')).json() as any
-    assert.deepEqual([v.wake.id, v.cost, v.awakeMs, v.open, v.changed.count], [3, 0.08, 5 * MIN, [], 0])
+    assert.deepEqual([v.wake.id, v.pays, v.cost, v.awakeMs, v.open, v.changed.count], [3, 'plan', null, 5 * MIN, [], 0])
     assert.deepEqual(v.steps.map((s: any) => [s.act, s.exact.length, s.cut]), [['said', 12, undefined], ['ran', 2000, true]])
     // going back to the night before takes every wake since with it
     assert.deepEqual(v.before, { version: 'brain-2026-12-20T03-00-00.db', at: Date.UTC(2026, 11, 20, 3), wakes: 4 })
