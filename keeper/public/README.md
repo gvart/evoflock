@@ -24,6 +24,7 @@ import { html } from '../lib/view.js'
 export default {
   css: true,          // pages/<name>.css is loaded before it is drawn
   every: 15_000,      // asks again so often while it is open; leave out for never
+  finds: true,         // finds its own place in its scroll when it is drawn (Talk); leave out, and it opens at its top, or where you left it
   async load(cx) { return get('/jobs', cx.signal) }, // throws: the page says so itself, with "Try again"
   view(cx) { return html`${band({ title: 'Jobs', line: 'What you asked for.' })}<div class="mainx">...</div>` },
   // also: enter(cx) once it is in the window, drawn(cx) after each drawing, leave(cx), turn(cx) when only cx.sub changed

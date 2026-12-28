@@ -429,6 +429,38 @@ test('on a phone the menu has four tabs, Talk with what waits, and the cards sta
   await fits(page)
 })
 
+for (const size of [{ width: 1100, height: 800 }, { width: 390, height: 844 }]) test(`"Open the conversation" leads to the very question, also when others stand below it, ${size.width} wide`, async ({ page }) => {
+  const v = voices(house), id = size.width > 1000 ? 'wide' : 'phone'
+  for (const n of [1, 2, 3, 4, 5, 6]) v.question(2, `Question ${n} of ${id}: is the stress right?`, [{ text: 'Right in both' }, { text: 'Wrong in both' }])
+  const wrong = await enter(page, house.base, '#/needs', { size: 'lab', ...size }), asks = (n: number) => `Question ${n} of ${id}`
+  const here = page.locator('.body:not([inert])'), it = (n: number) => here.locator('.tnc').filter({ hasText: asks(n) })
+  const stands = async (n: number) => {
+    await expect(it(n)).toHaveClass(/\bat\b/)
+    await expect(it(n).getByRole('heading')).toBeInViewport({ ratio: 1 })
+    await expect(it(n).getByRole('button', { name: 'Right in both' })).toBeInViewport({ ratio: 1 })
+  }
+  for (const n of [2, 5, 1]) {
+    await page.goto(`${house.base}/#/needs`)
+    await card(page, asks(n)).getByRole('link', { name: 'Open the conversation' }).click()
+    await stands(n)
+    // it stays there while the page goes on being drawn
+    await page.waitForTimeout(1200)
+    await stands(n)
+  }
+  const address = page.url()
+  await page.reload()
+  await stands(1)
+  // once answered, the same address leads to the question as a message
+  await it(1).getByRole('button', { name: 'Right in both' }).click()
+  await expect(it(1)).toHaveCount(0)
+  await page.goto(`${house.base}/#/needs`)
+  await page.goto(address)
+  await expect(here.locator('.tl > .on')).toContainText(asks(1))
+  await expect(here.locator('.tl > .on')).toBeInViewport()
+  for (const n of [2, 3, 4, 5, 6]) { await it(n).getByRole('button', { name: 'No answer needed' }).click(); await expect(it(n)).toHaveCount(0) }
+  expect(wrong).toEqual([])
+})
+
 test('without the feature Talk what needs you is still in the menu', async ({ page }) => {
   await change(page, '/needs', NEEDS)
   await change(page, '/setup', (b) => ({ ...b, features: ['auto', 'mind'] }))
