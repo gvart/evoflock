@@ -3,6 +3,7 @@
 // In the desktop app the app records it: a browser gives no microphone to a page of a house that is reached without https.
 import { bringFiles, draftOf, pickFiles, sendDraft, typed } from './chat.js'
 import { hush } from './playing.js'
+import { swing } from './strand.js'
 import { dialog, icon, isPhone, say } from './ui.js'
 import { html } from './view.js'
 
@@ -69,7 +70,7 @@ async function begin(S, room) {
   v.ear = setInterval(async () => {
     const n = await Promise.resolve(v.rec.level()).catch(() => 0)
     v.bars.push(Math.min(1, n * 1.6)); v.bars.shift()
-    S.el.querySelectorAll('.tvl > i').forEach((e, i) => { e.style.setProperty('--h', v.bars[i].toFixed(2)) })
+    for (const e of S.el.querySelectorAll('.stn.vo .sty')) e.setAttribute('d', swing(v.bars))
   }, 110)
   S.draw()
 }
@@ -122,7 +123,7 @@ export const micButton = (S, room, off = false) => html`<button type="button" cl
 /** Stands where the words are written, while the microphone is open. `sent`: called when it is on its way. */
 export function voiceRow(S, sent) {
   const v = S.voice
-  return html`<div class="tvw" key="voice"><div class="tvo"><button type="button" class="rnd" aria-label="Throw it away" data-tip="Throw it away" ?disabled=${v.busy} onclick=${() => { dropVoice(S); S.draw(); sent(false) }}>${icon('trash', 20)}</button><p role="status"><i class=${v.since && !v.file && !v.busy ? 'on' : ''}></i>${!v.since ? 'Waiting for the microphone' : v.writing ? 'Writing it down' : v.busy ? 'Sending it' : v.file ? 'Not sent yet' : 'Listening to you'}</p><span class="tvl" aria-hidden="true">${v.since ? v.bars.map(() => html`<i></i>`) : ''}</span><span class="sm">${v.since ? time(v.long ?? Date.now() - v.since) : ''}</span>${ears?.state === 'here' && !v.file ? html`<button type="button" class="rnd" aria-label="Read the words before you send it" data-tip="Read the words first" ?disabled=${!v.since || v.busy} onclick=${() => void finish(S, true).then((ok) => { S.draw(); sent(ok === null ? false : ok) })}>${icon('pen', 20)}</button>` : ''}<button type="button" class="rnd snb" aria-label="Send what you said" ?disabled=${!v.since || v.busy} onclick=${() => void finish(S).then((ok) => { S.draw(); sent(ok) })}>${icon('up', 22, 2)}</button></div>${note(S)}</div>`
+  return html`<div class="tvw" key="voice"><div class="tvo"><button type="button" class="rnd" aria-label="Throw it away" data-tip="Throw it away" ?disabled=${v.busy} onclick=${() => { dropVoice(S); S.draw(); sent(false) }}>${icon('trash', 20)}</button><p role="status"><i class=${v.since && !v.file && !v.busy ? 'on' : ''}></i>${!v.since ? 'Waiting for the microphone' : v.writing ? 'Writing it down' : v.busy ? 'Sending it' : v.file ? 'Not sent yet' : 'Listening to you'}</p><span class="gap"></span><span class="sm">${v.since ? time(v.long ?? Date.now() - v.since) : ''}</span>${ears?.state === 'here' && !v.file ? html`<button type="button" class="rnd" aria-label="Read the words before you send it" data-tip="Read the words first" ?disabled=${!v.since || v.busy} onclick=${() => void finish(S, true).then((ok) => { S.draw(); sent(ok === null ? false : ok) })}>${icon('pen', 20)}</button>` : ''}<button type="button" class="rnd snb" aria-label="Send what you said" ?disabled=${!v.since || v.busy} onclick=${() => void finish(S).then((ok) => { S.draw(); sent(ok) })}>${icon('up', 22, 2)}</button></div>${note(S)}</div>`
 }
 /** Whether an agent gets words too, and what it takes. */
 function note(S) {

@@ -983,6 +983,8 @@ pause took. `/api/now` has `pause.until` and `onCall`. The record is `pause.json
 **One day for many**: in `/api/many`, the step `{"creature":2,"do":"day","schedule":[…],"onCall":null}`. `null` leaves that as it
 is; its limits stay in any case, and `undo` gives each its own day back. `pause` takes `until` there too.
 
+**The box you write in** has two strands under your words: one in the colour of whom you write to, and a blue one for you. They wind around each other while nobody says anything. Yours lies flat as far as you wrote, and swings with your voice while you speak; the agent's carries beads while it is at work. Names of agents and drafts stand out in what you write. With "less motion" set on your computer the strands stand still. Pictures, videos, sounds and files are under the plus sign in Talk, and can be dropped or pasted into the box.
+
 **Your words come first.** What you write in Talk comes before everything else an agent has to do:
 
 - It rests or is in its hours for sleep: it wakes within seconds. In its hours for sleep, or when its share of energy for now is used up, that wake is short: up to 10 minutes, to answer and do what is quick.

@@ -9,7 +9,7 @@ import { chatState } from '../lib/chat-state.js'
 import { aloud, answering, choices, commandList, didCard, others, quote } from '../lib/chat-parts.js'
 import { colourOf, creature } from '../lib/creature.js'
 import { face, faces as FACES, faceSays } from '../lib/faces.js'
-import { field, FILM, PIC, tools, tray } from '../lib/compose.js'
+import { field, FILM, PIC, strands, tools, tray } from '../lib/compose.js'
 import { copyText } from '../lib/copy.js'
 import { byId, house, isCard, nameOf, needsOf, stateOf } from '../lib/house.js'
 import { needCard } from '../lib/need-card.js'
@@ -175,6 +175,8 @@ const about = (r) => (r.kind === 'one' ? `Only you and ${roomName(r)}` : r.membe
 async function find(cx) { const m = await findDialog(); if (m && !closedRoom(m)) { if (String(cx.sub[0]) === String(m.room) && String(cx.sub[1]) === String(m.id)) void jump(cx, m.id); else cx.go('talk', { sub: [m.room, m.id] }) } }
 const change = async (cx, r) => { const a = await roomDialog(r); if (a === 'closed') { cx.state.room = null; cx.go('talk') } }
 
+/** Whom you write to, beside the words. */
+const whom = (r) => html`<span class="cmf" aria-hidden="true">${(r.kind === 'one' ? [{ creature: r.creature }] : r.members).slice(0, isPhone() ? 1 : 3).map((m) => { const c = byId(m.creature); return c ? creature(c, isPhone() ? 32 : 38) : '' })}</span>`
 function composer(cx, S, r) {
   const d = draftOf(r.id), phone = isPhone(), re = d.answers && chat.words.get(r.id)?.find((m) => m.id === d.answers), again = () => { cx.draw(); box(cx) }, onlyTo = d.only === null ? '' : r.members?.find((m) => String(m.creature) === String(d.only))?.name ?? 'one of them'
   const tag = (text, drop) => html`<button type="button" class="tgx" aria-label=${`${text}, take it away`} onclick=${() => { drop(); again() }}><span class="el">${text}</span>${icon('close', 14, 2.2)}</button>`
@@ -190,7 +192,7 @@ ${S.menu === 'only' ? html`<div class="flo up tmm" key="only" role="group" aria-
 ${d.answers ? answering(re, (id) => void jump(cx, id), () => { d.answers = null; again() }) : ''}
 ${d.edit || d.about || d.only !== null ? html`<div class="tgs">${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.only !== null ? tag(`Only to ${onlyTo}`, () => { d.only = null }) : ''}</div>` : ''}
 ${tray(r.id, cx.draw)}
-${S.voice ? voiceRow(S, (ok) => { if (ok) after(); box(cx) }) : html`${field({ S, id: 'tw', room: r.id, label: to, holds: to, draw: cx.draw, key, send: () => void go_() })}${tools({ S, room: r.id, draw: cx.draw, before: plus })}`}</form>${S.poll ? poll(cx, S, r) : ''}</div>`
+${S.voice ? html`${voiceRow(S, (ok) => { if (ok) after(); box(cx) })}${strands(S, r)}` : html`<div class="cml" key="line">${whom(r)}<div class="cmw">${field({ S, id: 'tw', room: r.id, label: to, holds: to, draw: cx.draw, key, send: () => void go_() })}</div>${strands(S, r)}${tools({ S, room: r.id, draw: cx.draw, before: plus, few: true })}</div>`}</form>${S.poll ? poll(cx, S, r) : ''}</div>`
 }
 /** A question with places to stand on. */
 function poll(cx, S, r) {
