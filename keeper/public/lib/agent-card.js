@@ -2,7 +2,7 @@
 // look inside. It is drawn pale and called a draft, so that nobody takes it for somebody who lives here.
 import { href } from '../routes.js'
 import { get, post } from './api.js'
-import { changed, fileUrl } from './chat.js'
+import { changed, fileUrl, jsonIn } from './chat.js'
 import { creature, drafted, GONE } from './creature.js'
 import { askDrafts, house } from './house.js'
 import { did, icon } from './ui.js'
@@ -14,8 +14,10 @@ const known = new Map()
 async function look(f) {
   const k = { v: undefined, brought: null }
   known.set(f.id, k)
-  // read when it is asked for again: the network may have been away
-  try { const r = await fetch(fileUrl(f.id)); if (!r.ok) throw new Error(); k.v = await r.json().catch(() => null) } catch { known.delete(f.id); return }
+  const v = await jsonIn(f.id)
+  // the house does not answer: it is a plain file until it is drawn again, a minute later or more
+  if (v === undefined) { k.v = null; setTimeout(() => known.delete(f.id), 60_000); return void changed() }
+  k.v = v
   if (typeof k.v?.name !== 'string' || typeof k.v.genes !== 'object' || !k.v.genes) k.v = null
   changed()
 }
@@ -32,7 +34,8 @@ const go = (name, o) => { location.hash = href(name, o) }
 export function agentCard(f, plain) {
   const k = known.get(f.id)
   if (!k) void look(f)
-  if (!k?.v) return plain
+  if (!k || k.v === undefined) return html`<article class="dfc" aria-busy="true"><div class="dfh"><span class="dfp" aria-hidden="true">${creature({ id: 0 }, 48, { colour: GONE, awake: false })}</span><b>${f.name.replace(/\.genome$/i, '')}</b></div><p class="sm">Reading it…</p></article>`
+  if (!k.v) return plain
   // it stands among the drafts of the app by itself: the newest one is opened there, and an earlier one leads to it
   const at = house.drafts.find((d) => [d, ...d.older].some((x) => x.sent?.includes(f.id)))
   if (at && !at.sent?.includes(f.id)) return html`<p class="sm dfo">An earlier draft of ${at.name}. <a href=${href('draft', { sub: at.id })}>Open the newest</a></p>`

@@ -1858,7 +1858,7 @@ A draft has a page of its own (`#/draft/<id>`). There you read all of it, with e
 
 | Address | What it does |
 |---|---|
-| `GET /api/drafts` | `drafts`, the newest first: `id`, `name`, `at`, `by` (who wrote it), `how` (`wrote`, `grown` in a practice, or `brought`), `about`, `skills`, `needs`, `odd` (lines to look at twice), `tested`, `genome` (its file in the lab, if it is there) `sent` (its files in Talk), `category` and `older`. `away` names those whose home could not be read. Kept for 20 seconds |
+| `GET /api/drafts` | `drafts`, the newest first: `id`, `name`, `at`, `by` (who wrote it), `how` (`wrote`, `grown` in a practice, or `brought`), `about`, `skills`, `needs`, `odd` (lines to look at twice), `tested`, `genome` (its file in the lab, if it is there) `sent` (its files in Talk), `category` and `older`. `away` names those whose home could not be read, and `broken` the files that can't be read as drafts: `name`, `at`, `by` and `why`; one is left out once a newer draft of its name can be read. Kept for 20 seconds |
 | `GET /api/drafts/<id>` | `draft`, the whole file as `genome`, and its `odd` lines. The `id` comes from the name, the genes and the needs, so a copy has the same one |
 | `PUT /api/drafts/<id>` | `{"category": …}`: what it is for |
 | `POST /api/drafts/<id>` | lays it with the files of the Lab, once, however often it is asked for; answers with that `genome` |
