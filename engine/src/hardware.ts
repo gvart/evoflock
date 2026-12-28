@@ -12,6 +12,8 @@ export type Body = {
   microphone: boolean;
   camera: boolean;
   desktop: { kind: "wayland" | "x11"; display: string } | null;
+  /** the program for sound and film is there */
+  ffmpeg?: boolean;
   faceUrl?: string;
   /** it lives on the computer itself and may become root there */
   manages?: boolean;
@@ -92,6 +94,7 @@ export function detectBody(
     audioOut: pcm.some((l) => /playback/i.test(l)),
     microphone: pcm.some((l) => /capture/i.test(l)),
     camera,
+    ffmpeg: (env.PATH ?? "").split(":").some((dir) => dir !== "" && list(dir).includes("ffmpeg")),
     desktop: env.WAYLAND_DISPLAY
       ? { kind: "wayland", display: env.WAYLAND_DISPLAY }
       : env.DISPLAY
@@ -116,6 +119,7 @@ export function describeBody(b: Body): string {
   if (b.audioOut) parts.push("You can make sound.");
   if (b.microphone) parts.push("You can hear through a microphone.");
   if (b.camera) parts.push("You have a camera.");
+  if (b.ffmpeg) parts.push("The program ffmpeg is here, for sound and film; ffprobe says what is in a file. Nothing here films or generates moving pictures: those come from your person or a connected service, so say in a plan what cannot be made. Try a film on its first seconds, and make one at a time.");
   if (b.desktop) {
     const v = b.desktop.kind === "wayland" ? "WAYLAND_DISPLAY" : "DISPLAY";
     parts.push(`A desktop session (${b.desktop.kind}, ${b.desktop.display}) is running: programs you open with ${v}=${b.desktop.display} appear on your screen.`);
