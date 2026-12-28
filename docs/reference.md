@@ -1809,6 +1809,15 @@ a minute. They are gathered from the files in `drafts` in the home of an agent, 
 `.genome` files you brought yourself. What you took from evoflock.com is under "Shared" in the Lab. Of one name only the newest is listed, with
 the earlier ones behind it: `draft_agent` keeps what it wrote before under the same name. The side menu leaves out those of whose name somebody lives here.
 
+### What an agent is for
+
+Under the name of every agent and every draft stands what it is for, with a sign: one of the categories of evoflock.com, and "Other" when none fits. The agent that writes a draft says it (`category` of `draft_agent`), and a draft keeps it when it is woken. Where nobody said it, it is guessed from the name and the first lines about it, and only when that is clear.
+You change it on the draft's page, or in the agent's settings under "What it is for". Your choice counts from then on. It only helps you to tell them apart: the agent itself does not change, and no `.genome` file that is given away says it. The form for publishing begins with it.
+
+`GET /api/creatures` and `GET /api/drafts` say it as `category`: `team`, `office`, `research`, `writing`, `code`, `travel`, `home`, `learning`, `customers`, `video`, `music`, `games` or `other`. `PUT /api/c/<id>/creature/purpose` and `PUT /api/drafts/<id>` with `{"category": …}` change it. It is kept in `purposes.json` in the keeper's data.
+
+### The page of a draft
+
 A draft has a page of its own (`#/draft/<id>`). There you read all of it, with every line marked that has a command, a link or something like an order in it, compare it with its older ones, and
 - **wake it:** it comes for a task, or lives here. The programs and the memory it asks for are switched on already, and you can switch them off; everything else is off. "Choose several" on the list wakes more than one, each to come for tasks;
 - **measure it first,** with a benchmark, in the Lab, or **train it** there;
@@ -1816,8 +1825,9 @@ A draft has a page of its own (`#/draft/<id>`). There you read all of it, with e
 
 | Address | What it does |
 |---|---|
-| `GET /api/drafts` | `drafts`, the newest first: `id`, `name`, `at`, `by` (who wrote it), `how` (`wrote`, `grown` in a practice, or `brought`), `about`, `skills`, `needs`, `odd` (lines to look at twice), `tested`, `genome` (its file in the lab, if it is there) `sent` (its files in Talk) and `older`. `away` names those whose home could not be read. Kept for 20 seconds |
+| `GET /api/drafts` | `drafts`, the newest first: `id`, `name`, `at`, `by` (who wrote it), `how` (`wrote`, `grown` in a practice, or `brought`), `about`, `skills`, `needs`, `odd` (lines to look at twice), `tested`, `genome` (its file in the lab, if it is there) `sent` (its files in Talk), `category` and `older`. `away` names those whose home could not be read. Kept for 20 seconds |
 | `GET /api/drafts/<id>` | `draft`, the whole file as `genome`, and its `odd` lines. The `id` comes from the name, the genes and the needs, so a copy has the same one |
+| `PUT /api/drafts/<id>` | `{"category": …}`: what it is for |
 | `POST /api/drafts/<id>` | lays it with the files of the Lab, once, however often it is asked for; answers with that `genome` |
 
 A draft that an agent here wrote counts as this house's own when it is given away, and is signed with the house's key. A file that another house signed does not, whoever here had it.

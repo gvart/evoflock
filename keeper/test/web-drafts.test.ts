@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { signGenome } from '../src/genome-sign.ts'
 import { addGenome, isOurs } from '../src/genomes.ts'
 import { parseGenome } from '../src/genes.ts'
+import { guess, Purposes } from '../src/purposes.ts'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { workIn } from './fixtures/work.ts'
 
@@ -59,4 +60,40 @@ test('a page can’t say that an agent here wrote a file, and another house’s 
   assert.equal(isOurs(house.keeperData, addGenome(house.keeperData, JSON.parse(JSON.stringify(theirs)), 5, undefined, undefined, 1).id), false)
   const own = signGenome(house.keeperData, parseGenome(file('Own', 'You are ours.')))
   assert.equal(isOurs(house.keeperData, addGenome(house.keeperData, JSON.parse(JSON.stringify(own)), 5, undefined, undefined, 1).id), true)
+})
+
+test('what a draft is for: said by whoever wrote it, or chosen by the person; and the one woken from it keeps that', async () => {
+  const at = join(house.homeOf(1), 'drafts'), is = async (name: string) => (await api('GET', '/drafts')).drafts.find((d: any) => d.name === name)
+  assert.equal((await is('Torwend')).category, 'other')
+  writeFileSync(join(at, 'Alba.genome'), JSON.stringify(file('Alba', 'You are Alba.', { category: 'video' })))
+  writeFileSync(join(at, 'Odd.genome'), JSON.stringify(file('Odd', 'You are Odd.', { category: 'nonsense' })))
+  // a post brings one in, so that the list is read anew
+  await api('POST', `/drafts/${(await is('Torwend')).id}`, {})
+  const forget = await api('POST', '/genomes', file('Fresh', 'You are fresh.')); assert.equal(forget.status, 200)
+  const p = new Purposes(house.keeperData)
+  assert.equal(p.ofDraft('Alba', 'You are Alba.', 'video'), 'video')
+  assert.equal(p.ofAgent(1, 7, 'Alba', null), 'video')
+  assert.equal(p.ofAgent(1, 7, 'Renamed', null), 'video')
+  assert.equal(p.ofAgent(2, 1, 'constructor', null), 'other')
+  const { id } = await is('Torwend')
+  assert.equal((await api('PUT', `/drafts/${id}`, { category: 'games' }, {})).status, 403)
+  assert.equal((await api('PUT', `/drafts/${id}`, { category: 'nonsense' })).status, 400)
+  assert.equal((await api('PUT', `/drafts/${id}`, { category: 'games' })).status, 200)
+  assert.deepEqual([(await is('Torwend')).category, (await api('GET', `/drafts/${id}`)).draft.category], ['games', 'games'])
+  assert.equal(new Purposes(house.keeperData).ofDraft('torwend', null, 'music'), 'games')
+})
+
+test('what an agent is for: Other until somebody says it', async () => {
+  const of = async (id: number) => (await api('GET', '/creatures')).creatures.find((c: any) => c.id === id).category
+  assert.equal(await of(2), 'other')
+  assert.equal((await api('PUT', '/c/2/creature/purpose', { category: 'nonsense' })).status, 400)
+  assert.equal((await api('PUT', '/c/2/creature/purpose', { category: 'research' })).status, 200)
+  assert.deepEqual([await of(2), await of(3)], ['research', 'other'])
+})
+
+test('a guess has to be clear', () => {
+  assert.equal(guess('Script writer', 'You write scripts for videos.'), 'writing')
+  assert.equal(guess('Video creator', 'You make short films from a script.'), 'video')
+  assert.equal(guess('Agent 1', 'I test other agents, write drafts of them, and like music.'), null)
+  assert.equal(guess('Assay', 'You check the results of others.'), null)
 })

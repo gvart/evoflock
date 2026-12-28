@@ -23,8 +23,8 @@ const keep = (v) => { try { localStorage.setItem('genome-licence', v) } catch { 
 /** Who it is about: {kind, id, name, creature, genome (its number in the lab)} */
 async function source(cx) {
   const [kind, id] = cx.sub
-  if (kind === 'draft') { const { draft } = await get(`/drafts/${encodeURIComponent(id ?? '')}`, cx.signal); return { kind, id, name: draft.name, genome: draft.genome, back: { to: cx.href('draft', { sub: id }), name: draft.name } } }
-  if (kind === 'agent') { const c = byId(id); return c && !c.host ? { kind, id, name: CHOSEN.get(String(id))?.name ?? nameOf(c), creature: c, back: { to: cx.href('home', { c: c.id }), name: nameOf(c) } } : null }
+  if (kind === 'draft') { const { draft } = await get(`/drafts/${encodeURIComponent(id ?? '')}`, cx.signal); return { kind, id, name: draft.name, category: draft.category, genome: draft.genome, back: { to: cx.href('draft', { sub: id }), name: draft.name } } }
+  if (kind === 'agent') { const c = byId(id); return c && !c.host ? { kind, id, name: CHOSEN.get(String(id))?.name ?? nameOf(c), category: c.category, creature: c, back: { to: cx.href('home', { c: c.id }), name: nameOf(c) } } : null }
   if (kind === 'file') { const { genome } = await get(`/genomes/${encodeURIComponent(id ?? '')}`, cx.signal); return { kind, id, name: genome.name, genome: id, back: { to: cx.href('genome', { sub: 'bring' }), name: 'Files' } } }
   return null
 }
@@ -54,8 +54,9 @@ async function begin(cx) {
     if (!cx.data.desk) return cx.set({ busy: false, review })
     const r = await desk('read', { id }), { odd } = await post('/evoflock/marks', { genome: r.genome })
     if (cx.signal.aborted) return void desk('drop', { id }).catch(() => {})
-    // what was typed stays when it is sent once more
-    cx.set({ busy: false, up: { id, r, odd, licence: r.genome.licence }, step: 'read', ticked: false, form: { ...r.form, licence: r.genome.licence ?? 'cc-by-4.0', ...(s.form ?? TYPED.get(cx.sub.join('/'))) } })
+    // what was typed stays when it is sent once more; what it is for here counts more than the guess of the site
+    const ours = cx.data.who.category
+    cx.set({ busy: false, up: { id, r, odd, licence: r.genome.licence }, step: 'read', ticked: false, form: { ...r.form, ...(ours && ours !== 'other' && !target(cx) ? { category: ours } : {}), licence: r.genome.licence ?? 'cc-by-4.0', ...(s.form ?? TYPED.get(cx.sub.join('/'))) } })
     if (old) void desk('drop', { id: old }).catch(() => {})
   } catch (err) { if (err.status !== 401) cx.set({ busy: false, wrong: err.message }) }
 }

@@ -1,3 +1,4 @@
 @import url("./lab-parts.css");
 @import url("./version.css");
 @import url("./drafts.css");
+.ppk { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); color: var(--t3) } .ppk > .ic { flex: none }

@@ -13,9 +13,13 @@ const line = (v: string) => v.replace(/\s+/g, " ").trim();
 const text = (max: number) => z.string().max(max).transform((v) => v.trim()).refine((v) => v.length > 0, "say something");
 const items = (l: string[]) => l.map((t) => ({ text: t, strength: 0.7, valence: 0 }));
 
+/** What agents are for, as on evoflock.com. */
+const CATEGORIES = ["team", "office", "research", "writing", "code", "travel", "home", "learning", "customers", "video", "music", "games", "other"] as const;
+
 const SHAPE = {
   name: z.string().max(60).transform(line).refine((v) => v.length > 0, "give it a name"),
   self: text(4000).describe("who it is and what it is for, told to itself: You are ..."),
+  category: z.enum(CATEGORIES).optional().describe("what it is for; your person tells agents apart by it. team: leads others. office: numbers, invoices, mail. video: pictures and video. music: music, voice and sound. other: when none fits"),
   voice: z.array(text(120)).max(4).optional().describe("how it speaks: up to 4 short lines"),
   skills: z.array(text(2000)).max(50).optional().describe("how it does things, one skill each, so exact that it can work by it"),
   beliefs: z.array(text(2000)).max(50).optional().describe("what it holds to be true, or its rules, one each"),
@@ -33,7 +37,7 @@ export type Draft = z.infer<z.ZodObject<typeof SHAPE>>;
 function keepEarlier(file: string, genome: { made: number }): void {
   let was: string;
   try { was = fs.readFileSync(file, "utf8"); } catch { return; }
-  try { if (JSON.stringify({ ...JSON.parse(was), made: 0 }) === JSON.stringify({ ...genome, made: 0 })) return; } catch { /* no draft: it is kept as it is */ }
+  try { if (JSON.stringify({ ...JSON.parse(was), made: 0, category: undefined }) === JSON.stringify({ ...genome, made: 0, category: undefined })) return; } catch { /* no draft: it is kept as it is */ }
   const base = file.slice(0, -".genome".length);
   for (let n = 1; ; n++) {
     const to = `${base} (earlier ${n}).genome`;
@@ -48,7 +52,7 @@ export function writeDraft(homeDir: string, d: Draft, now: number): string {
   const genes = { self: d.self, ...(d.voice?.length ? { voice: d.voice } : {}), ...(d.skills?.length ? { skills: items(d.skills) } : {}), ...(d.beliefs?.length ? { beliefs: items(d.beliefs) } : {}), ...(d.likes?.length ? { likes: items(d.likes) } : {}) };
   fs.mkdirSync(dir, { recursive: true });
   const needs = Object.fromEntries(Object.entries(d.needs ?? {}).flatMap(([k, l]): [string, unknown][] => (Array.isArray(l) ? (l.length ? [[k, [...new Set(l)]]] : []) : l === undefined ? [] : [[k, l]])));
-  const genome = { format: "evoflock-genome", v: 1, name: d.name, made: now, day: null, generation: 1, genes, ...(Object.keys(needs).length ? { needs } : {}) };
+  const genome = { format: "evoflock-genome", v: 1, name: d.name, made: now, day: null, generation: 1, ...(d.category ? { category: d.category } : {}), genes, ...(Object.keys(needs).length ? { needs } : {}) };
   keepEarlier(file, genome);
   fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(genome, null, 1)}\n`);
   fs.renameSync(`${file}.tmp`, file);
