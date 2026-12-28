@@ -87,7 +87,7 @@
 .stn { position: relative; display: block; height: 26px; overflow: hidden; --mid: 12px; -webkit-mask: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); mask: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent) }
 .stn > svg { position: absolute; left: 0; top: 0; height: 26px } .stn.vo > svg { width: 100% } .stn path { stroke-width: 2 } .stn .stk { stroke: var(--k); opacity: .6 } .stn .sty { stroke: var(--acc); opacity: .5 } .stn .str { stroke: var(--edge) } .stn circle { fill: var(--k) }
 .stn.wk .stk { stroke-width: 3; opacity: 1 } .stn.vo .sty { stroke-width: 2.5; opacity: 1 }
-.stw { animation: stn 7s linear infinite } .stn.wk .stw { animation-duration: 2.6s } @keyframes stn { to { transform: translateX(-120px) } }
+.stn .stm { animation: stn 7s linear infinite } .stn.wk .stm { animation-duration: 2.6s } @keyframes stn { to { transform: translateX(-120px) } }
 .stn > i { position: absolute; left: 0; top: 0; bottom: 0; width: var(--at, 0px); background: linear-gradient(var(--acc), var(--acc)) 0 var(--mid) / 100% 2.5px no-repeat, var(--in, var(--surface)); opacity: 0; transition: width .14s ease-out, opacity .2s } .stn.wr > i { opacity: 1 }
 .stn > i::after { content: ''; position: absolute; right: -5px; top: calc(var(--mid) - 4px); width: 10px; height: 10px; border-radius: 50%; background: var(--acc) }
-@media (prefers-reduced-motion: reduce) { .stw { animation: none } .stn > i { transition: none } }
+@media (prefers-reduced-motion: reduce) { .stn .stm { animation: none } .stn > i { transition: none } }

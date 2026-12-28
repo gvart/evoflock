@@ -11,7 +11,7 @@ function wound(works) {
   let rungs = '', beads = ''
   for (let x = 15; x < LONG; x += 15) if (x % 60) rungs += `M${x},${(MID + up(x)).toFixed(1)}V${(MID + down(x)).toFixed(1)}`
   if (works) for (let x = 30; x < LONG; x += 60) beads += `<circle cx="${x}" cy="${(MID + up(x)).toFixed(1)}" r="4"/>`
-  return raw(`<svg class="stw" width="${LONG}" height="26" viewBox="0 0 ${LONG} 26" fill="none" stroke-linecap="round"><path class="str" d="${rungs}"/><path class="sty" d="${line(down)}"/><path class="stk" d="${line(up)}"/>${beads}</svg>`)
+  return raw(`<svg class="stm" width="${LONG}" height="26" viewBox="0 0 ${LONG} 26" fill="none" stroke-linecap="round"><path class="str" d="${rungs}"/><path class="sty" d="${line(down)}"/><path class="stk" d="${line(up)}"/>${beads}</svg>`)
 }
 const CALM = wound(false), BUSY = wound(true)
 /** As the voice goes: `bars`, the last of them the newest, 0 to 1. */

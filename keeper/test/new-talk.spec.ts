@@ -676,6 +676,6 @@ test('your strand lies flat as far as you wrote, names stand out, and the strand
   // Alba is at work
   await expect(box.locator('.stn.wk circle').first()).toBeAttached()
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  expect(await box.locator('.stw').evaluate((e) => getComputedStyle(e).animationName)).toBe('none')
+  expect(await box.locator('.stm').evaluate((e) => getComputedStyle(e).animationName)).toBe('none')
   expect(wrong).toEqual([])
 })
