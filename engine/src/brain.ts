@@ -398,7 +398,7 @@ export class Brain {
     return r?.text ?? null;
   }
 
-  say(text: string, wakeId: number, x: { files?: ChatFile[]; answers?: number; /** it is a question: what its person can choose from */ ask?: { text: string; file: string | null }[] } = {}): void {
+  say(text: string, wakeId: number, x: { files?: ChatFile[]; answers?: number; /** it is a question: what its person can choose from */ ask?: { text: string; file: string | null; /** one of several questions asked at once */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: "file"; by?: string }[] } = {}): void {
     this.db
       .prepare("INSERT INTO messages (direction, text, at, source_wake, files, answers, ask) VALUES ('out', ?, ?, ?, ?, ?, ?)")
       .run(text, this.clock.now(), wakeId, x.files?.length ? JSON.stringify(x.files) : null, x.answers ?? null, x.ask ? JSON.stringify(x.ask) : null);

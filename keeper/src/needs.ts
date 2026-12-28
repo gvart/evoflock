@@ -16,7 +16,8 @@ export type Wait = { id: string; from: 'call' | 'role' | 'project' | 'job' | 'tr
   /** where all of it is */ see: string; /** why it asks, in its words */ why?: string | null; call?: AskView; project?: { id: number; name: string; step: { id: number; n: number; title: string } | null }; job?: { id: number; name: string }
   training?: { id: string; right?: number; before?: number; of?: number; goal?: number }; whiteboard?: { id: number; title: string; /** the thing on it that it is about */ item: number | null }
   /** it asks to bring this one onto this whiteboard: the person can bring it themselves, only to look */ bring?: { who: number; board: number; name: string | null }
-  /** it asks for a permission: what that is. The answer can say `for`: day or always */ permit?: Permit }
+  /** it asks for a permission: what that is. The answer can say `for`: day or always */ permit?: Permit
+  /** it asks several things at once, in Talk: each with what it would take; answered by one message there that answers `word` in `room` */ all?: { question: string; suggest?: string; choices?: string[]; many?: true; file?: true; by?: string }[]; room?: number; word?: number }
 /** The same on a page: whose it is is said by the row, and the id leads to its host. */
 export type Shown = Omit<Wait, 'creature'>
 export type Reason = { kind: Kind; /** which of its kind: an alert's name, or stopped, birth, limit, usual, yes, message */ what: string; level: 'danger' | 'warn' | 'info'; at: number | null; text: string

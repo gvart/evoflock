@@ -6,7 +6,7 @@
 //
 // Of `cx` it uses draw(), href() and talkTo(). With the press it leaves house.needs, and comes back when the server refuses.
 import { post } from './api.js'
-import { roomWith, send as write } from './chat.js'
+import { bringFile, roomWith, send as write } from './chat.js'
 import { byId, clock, refresh, takeNeeds } from './house.js'
 import { creature } from './creature.js'
 import { media } from './media.js'
@@ -53,6 +53,8 @@ async function fetchWhole(cx, it) {
 
 /** The part of the plan's five hours that is offered to one that uses a lot of it. */
 const QUARTER = 0.25
+/** Of a question with answers to press: those its agent would take. */
+const picked = (q) => { const want = (q.suggest ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean), all = q.choices.filter((c) => want.includes(c.toLowerCase()) || (q.suggest ?? '').trim().toLowerCase() === c.toLowerCase()); return q.many ? all : all.slice(0, 1) }
 const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); return d.getTime() }
 const putOff = (id, until) => post(`/needs/${id}`, { later: until })
 const haveBack = async (list) => { const all = await Promise.all(list.map((l) => putOff(l.id, null))); takeNeeds(all.at(-1).needs, clock()) }
@@ -71,8 +73,24 @@ export function needCard(cx, it, { link = false } = {}) {
   const need = () => { s.bare = true; own_() }
   // a second press of a double click would answer the next one, which comes to stand in the same place
   const b = (text, fn, cls = '', off = false, label = null) => html`<button type="button" class=${`btn${cls}`} aria-label=${label} ?disabled=${busy || off} onclick=${(e) => { if (e.detail < 2) fn() }}>${text}</button>`
-  let acts = '', field = null
-  if (w?.answer === 'words') {
+  let acts = '', field = null, body = ''
+  if (w?.all) {
+    // several questions at once: each begins with what the agent would take, and one press answers all of them
+    const a = s.all ??= w.all.map((q) => ({ text: q.choices ? '' : q.suggest ?? '', on: q.choices ? picked(q) : [], file: null, wrong: '', part: null }))
+    const press = (i, x) => { const q = w.all[i], on = a[i].on; a[i].on = q.many ? (on.includes(x) ? on.filter((y) => y !== x) : [...on, x]) : on.includes(x) ? [] : [x]; cx.draw() }
+    const bring = async (i, f) => { if (!f) return; Object.assign(a[i], { wrong: '', part: 0, file: null }); cx.draw(); try { a[i].file = await bringFile(f, { part: (n) => { a[i].part = n; cx.draw() } }) } catch (err) { a[i].wrong = err.message || 'The file could not be brought.' } a[i].part = null; cx.draw() }
+    const said = (q, x) => (q.file ? x.file?.name ?? '' : q.choices ? [...q.choices.filter((c) => x.on.includes(c)), x.text.trim()].filter(Boolean).join(', ') : x.text.trim())
+    const sendAll = async () => {
+      const text = w.all.map((q, i) => `${i + 1}. ${q.question}${/[?:.!]$/.test(q.question) ? '' : ':'} ${said(q, a[i]) || (q.file ? 'No file. Go on without it.' : 'You decide.')}`).join('\n'), files = a.map((x) => x.file?.id).filter(Boolean)
+      if (await settle(cx, it, () => write(w.room, { text, ...(files.length ? { files } : {}), answers: w.word }))) past(`${it.name} has your answers.`)
+    }
+    const waits = a.some((x) => x.part !== null)
+    body = html`<ol class="nca">${w.all.map((q, i) => { const x = a[i], fid = `${own}-${i}`; return html`<li key=${q.question}><p class="ncq"><label for=${q.choices ? null : fid}>${q.question}</label>${q.by ? html`<span class="sm">${q.by} asks</span>` : ''}</p>
+${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check', 16)}<span>${x.file.name}</span></span>` : html`<span class="sm">${x.part !== null ? `Bringing it, ${Math.round(x.part * 100)}%` : 'A file of yours. It stays in this conversation.'}</span>`}<label class="btn"><input id=${fid} type="file" class="vh" ?disabled=${busy || x.part !== null} onchange=${(_e, t) => { void bring(i, t.files[0]); t.value = '' }}>${x.file ? 'Choose another' : 'Choose a file'}</label></div>${x.wrong ? html`<p class="sm" role="alert">${x.wrong}</p>` : ''}`
+  : q.choices ? html`<div class="tg nco" role="group" aria-label=${q.question}>${q.choices.map((c) => html`<button type="button" class="btn" aria-pressed=${x.on.includes(c) ? 'true' : 'false'} ?disabled=${busy} onclick=${() => press(i, c)}>${x.on.includes(c) ? icon('check', 14) : ''}${c}${c === q.suggest || (q.many && picked(q).includes(c)) ? html`<span class="vh">, suggested</span>` : ''}</button>`)}</div>${q.many ? html`<p class="sm">Choose as many as you like.</p>` : ''}`
+  : html`<input id=${fid} class="fd" type="text" maxlength="300" placeholder="You decide" value=${x.text} ?disabled=${busy} oninput=${(_e, t) => { x.text = t.value }}>${q.suggest && x.text === q.suggest ? html`<p class="sm">Suggested by ${it.name}. Change it if you like.</p>` : ''}`}</li>` })}</ol>`
+    acts = b('Send answers', () => { void sendAll() }, ' pri', waits)
+  } else if (w?.answer === 'words') {
     const give = (text) => (text ? tell({ text }, `${it.name} has your answer.`) : need())
     // of a question in Talk no answer is the one to press; with a sound or a picture to each they stand one under the other
     acts = w.files ? html`<ul class="chs">${w.options.map((x, i) => html`<li key=${x}><span>${x}</span>${w.files[i] ? media([w.files[i]]) : ''}${b('Choose this one', () => give(x), '', false, `Choose ${x}`)}</li>`)}</ul>` : w.options.map((x, i) => b(x, () => give(x), i || w.from === 'talk' ? '' : ' pri'))
@@ -112,7 +130,7 @@ export function needCard(cx, it, { link = false } = {}) {
   return html`<article class=${`nc ${say_.tone}`} key=${it.key} aria-label=${`${it.name}, ${say_.says}`}><p class="nch">${it.id === null ? '' : creature(byId(it.id) ?? { id: it.id, alive: false }, 30, it.kind === 'failed' ? { face: 'asleep' } : { awake: true })}<span class="ncn"><b>${it.name}</b>${about ? `, ${about}` : ''}</span><span class=${`ncw ${say_.tone}`}>${say_.says}</span></p>
 <h2 class="nct">${w?.permit ? `${it.name} wants to ${w.permit.title}` : w?.from === 'talk' ? inline(it.text) : it.text}</h2>${it.why ? html`<p class="sf ncy">${it.why}</p>` : ''}${w?.permit ? html`<ul class="ncp">${w.permit.can.map((x) => html`<li key=${x}>${icon('check', 16)}<span>${x}</span></li>`)}${w.permit.not ? html`<li key="not" class="no">${icon('close', 16)}<span>${w.permit.not}</span></li>` : ''}</ul>` : ''}${alone ? html`<p class="mn ncx">${alone.subject}</p>` : ''}${it.seenAt ? html`<p class="sm">As it was at ${when(it.seenAt)}, its computer doesn’t answer now.</p>` : ''}
 ${more ? html`<div class="ncv">${whole?.wrong ? html`<p role="alert">${whole.wrong}</p><button type="button" class="tx" onclick=${() => { void fetchWhole(cx, it); cx.draw() }}>Try again</button>` : seen ? whole?.is ?? '' : html`<div class="sk" role="status" style="height:90px"><span class="vh">Loading</span></div>`}</div>` : ''}
-<div class="tg ncb">${acts}${field && !wide && !w?.needsWhy ? html`<button type="button" class="btn qt" onclick=${own_}>${field.label}</button>` : ''}</div>${busy ? html`<p class="sm" role="status">Working on it. It stays here until it is done.</p>` : ''}${w?.permit && !busy ? html`<p class="sm">${[w.permit.once ? '“Allow” is for this one.' : '“Allow” holds for a day.', w.permit.always ? '“Always allow” holds until you take it back.' : ''].filter(Boolean).join(' ')}</p>` : ''}${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
+${body}<div class="tg ncb">${acts}${field && !wide && !w?.needsWhy ? html`<button type="button" class="btn qt" onclick=${own_}>${field.label}</button>` : ''}</div>${busy ? html`<p class="sm" role="status">Working on it. It stays here until it is done.</p>` : ''}${w?.permit && !busy ? html`<p class="sm">${[w.permit.once ? '“Allow” is for this one.' : '“Allow” holds for a day.', w.permit.always ? '“Always allow” holds until you take it back.' : ''].filter(Boolean).join(' ')}</p>` : ''}${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
 ${wide ? html`<form onsubmit=${(e) => { e.preventDefault(); field.send?.() }}><label class="vh" for=${own}>${field.label}</label><div class="ncf"><textarea id=${own} rows="1" maxlength="1000" placeholder=${field.label} aria-describedby=${`${own}-e`} value=${words} oninput=${(_e, t) => { s.words = t.value; if (s.bare && t.value.trim()) s.bare = false; cx.draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && field.send) { e.preventDefault(); if (!busy && !e.repeat) field.send() } }}></textarea>${field.send ? html`<button type="submit" class="btn pri" ?disabled=${busy}>Send</button>` : ''}</div><p id=${`${own}-e`} class="nwe" role="alert">${s.bare ? field.wrong : ''}</p></form>` : ''}
 ${shown || id || room ? html`<p class="ncm">${id ? html`<button type="button" class="tx" ?disabled=${busy} onclick=${async () => { if (await settle(cx, it, () => putOff(id, tomorrow()))) say('It is back tomorrow at 8:00.', { undo: () => haveBack([{ id }]) }) }}>Ask me tomorrow</button>` : ''}${w?.from === 'talk' ? html`<button type="button" class="tx" ?disabled=${busy} onclick=${() => tell({ aside: true }, 'You put it aside.')}>No answer needed</button>` : ''}${shown ? html`<a class="tx" href=${place[1]}>${place[0]}</a>` : ''}${room ? html`<a class="tx" href=${cx.href('talk', { sub: room.id })}>Open the conversation</a>` : ''}</p>` : ''}</article>`
 }

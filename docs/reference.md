@@ -792,6 +792,14 @@ it waits like everything else, as `from: "talk"` with an id `k<message>`; `files
 to the agent as your message with the question it belongs to, and wakes it. `{aside: true}` says that no answer is needed; the
 agent hears nothing of that. Answering the message itself in the chat is the same as answering on the card.
 
+**An agent asks several things at once.** Before a piece of work it asks everything it needs in one card, with `ask_all`: a
+`text` above them and two to eight `questions`. Each has a `question` and, where the agent can decide well itself, a
+`suggestion` that is filled in already, so that you change only what you don't like. With `choices` it is one to press, with
+`many: true` as many as you like; with `file: true` the answer is a file of yours, such as a recording or an example to
+follow; `by` names the agent that needs to know it. It waits as one need, `from: "talk"`, with `all` (the questions), `room`
+and `word`. "Send answers" sends one message of yours in that room that answers `word`, with a line for each question and
+your files; what you left empty says "You decide.", and the agent goes on by its own suggestion.
+
 **What waits for an answer** is in `waits` of the reason `asks`, the newest first. Each has an `id`, a sentence (`text`), and
 `answer`: how it is answered, at `POST /api/needs/<id>`.
 
