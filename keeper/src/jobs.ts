@@ -583,7 +583,20 @@ export class Jobs {
       this.begin(this.job(id))
       // what is long over goes, so that nobody has to tidy up after them
       for (const old of this.all<{ id: number }>('SELECT id FROM jobs WHERE by_who IS NOT NULL ORDER BY id DESC LIMIT -1 OFFSET ?', KEEP_CALLED)) if (!OPEN.includes(this.last(this.job(old.id))?.state ?? 'back')) this.remove(old.id)
-      return { ok: true, task: id }
+      return { ok: true, task: id, who: l.creature }
+    })
+  }
+  /** The app calls one for a step of a project, in the name of whoever does that step: with the files of the project, which
+   *  need not be the caller's own. Resolves the task's number. */
+  callFor(by: Life, who: Life, text: string, files: FileRef[]): number {
+    const l = this.living(who.creature)
+    if (l.life !== who.life || !this.people.comes?.(l.creature)?.agents) throw new No(`${this.people.name(who.creature) ?? 'it'} cannot be called for a task any more`, 409)
+    return this.tx(() => {
+      this.room(l)
+      const id = Number(this.run("INSERT INTO jobs (text, files, who, life, name, series, created_at, by_who, by_life, by_name) VALUES (?, ?, ?, ?, ?, 'on', ?, ?, ?, ?)", need(text, 'what should be done', MAX_TEXT), JSON.stringify(files.slice(0, MAX_FILES)), l.creature, l.life, this.people.name(l.creature), this.now(), by.creature, by.life, this.people.name(by.creature)).lastInsertRowid)
+      this.chat().hold(files.slice(0, MAX_FILES), `job ${id}`)
+      this.begin(this.job(id))
+      return id
     })
   }
   /** `awakeSince`: when the wake began that it does this in. Work it never said it took up is counted from then. */

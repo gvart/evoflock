@@ -11,7 +11,7 @@ const MAX_SHOWN = 20; // steps of one project told in a wake; project_look shows
 const MAX_TEXT = 600;
 
 type File = { id: string; name: string; size: number };
-type Step = { step: number; title: string; about: string; who: string; state: string; after: number[]; result?: string; files?: File[]; said?: string; asked?: { question: string; answer: string }[] };
+type Step = { step: number; title: string; about: string; who: string; /** an agent that comes only for this step and was called for it */ calls?: string; state: string; after: number[]; result?: string; files?: File[]; said?: string; asked?: { question: string; answer: string }[] };
 export type TeamProject = { project: number; name: string; about: string; files?: File[]; state: string; why?: string; inCharge: string; show: string; team: string[]; steps: Step[] };
 export type Mine = { projects: TeamProject[]; /** it has taken up a step that it has not handed in */ working: boolean };
 export type ProjectClient = {
@@ -107,6 +107,7 @@ export function projectLines(m: Mine | null | undefined): string | undefined {
     const mine = p.steps.filter((s) => s.who === "you" && (s.state === "ready" || s.state === "working"));
     for (const s of mine.slice(0, MAX_SHOWN)) {
       out.push(`  ${s.state === "working" ? "You are at" : "Yours to do now"}: step ${s.step}, ${quoted(s.title)}.${s.about ? ` ${quoted(s.about)}` : ""}${s.said ? ` Said about it: ${quoted(s.said)}` : ""}`);
+      if (s.calls) out.push(`    ${s.calls} comes only for this step and was called for it with the files it needs: do not make it yourself. Its result comes to you as a message. Check that against what was asked and against the example your person gave. If something is wrong, call it again with call_agent and say exactly what should be different, at most twice; after that, ask your person. If it is right, hand the step in with project_step and its files.`);
       for (const a of s.asked ?? []) out.push(`    You asked: ${quoted(a.question)} Your person answered: ${quoted(a.answer)}`);
       for (const n of s.after) {
         const b = p.steps.find((x) => x.step === n);
@@ -221,12 +222,13 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
     });
   if (!all && brain.state(PROJECTS_KEY) !== "lead") return;
   const who = z.string().optional().describe("a name from the team, \"your person\", or leave it out for yourself");
+  const calls = z.string().max(60).optional().describe("the name of an agent that comes for a task (see call_agent), if the step is its work: it is called with the files when the step can begin, and whoever does the step checks what it made and hands it in");
   const minutes = z.number().int().min(1).max(43_200).optional().describe("about how many minutes one of you works on it, who work much faster than a person does");
   const after = z.array(z.number().int()).optional();
-  reg("project_plan", "For a project you are in charge of that has no plan yet: say its steps in order and who does each. Your person looks at the plan, and it begins when they say so. Give few steps, each with a result that can be looked at. A new plan replaces the one before.",
-    { project, steps: z.array(z.object({ title: z.string().min(1).max(120), about: z.string().max(2000).optional().describe("what to do, and what should come of it"), who, after: after.describe("the numbers of the steps it rests on, counted from 1; without it, it rests on the one before; [] for none"), minutes })).min(1).max(50), gives: z.string().max(200).optional().describe("what your person has in the end, in a few words") },
+  reg("project_plan", "For a project you are in charge of that has no plan yet: say its steps in order and who does each. A step can be the work of an agent that comes for a task: name it in calls, and leave who as the one who checks its result. Your person looks at the plan, and it begins when they say so. Give few steps, each with a result that can be looked at. A new plan replaces the one before.",
+    { project, steps: z.array(z.object({ title: z.string().min(1).max(120), about: z.string().max(2000).optional().describe("what to do, and what should come of it"), who, calls, after: after.describe("the numbers of the steps it rests on, counted from 1; without it, it rests on the one before; [] for none"), minutes })).min(1).max(50), gives: z.string().max(200).optional().describe("what your person has in the end, in a few words") },
     async (a) => act({ do: "plan", project: a.project, steps: a.steps, ...(a.gives ? { gives: a.gives } : {}) }));
-  reg("project_lead", "Look after a project you are in charge of while it runs. give: somebody else, or the same one again, does a step (who, and in text what helps them). back: something that was handed in should be different (say what in text). add: one more step (title, about, who, after, minutes). drop: take out a step that you added.",
-    { do: z.enum(["give", "back", "add", "drop"]), project, step: z.number().int().optional().describe("the number of the step; not for add"), who, text: z.string().max(1000).optional(), title: z.string().max(120).optional(), about: z.string().max(2000).optional(), after: after.describe("for add: the numbers of the steps it rests on"), minutes },
+  reg("project_lead", "Look after a project you are in charge of while it runs. give: somebody else, or the same one again, does a step (who, and in text what helps them). back: something that was handed in should be different (say what in text). add: one more step (title, about, who, calls, after, minutes). drop: take out a step that you added.",
+    { do: z.enum(["give", "back", "add", "drop"]), project, step: z.number().int().optional().describe("the number of the step; not for add"), who, text: z.string().max(1000).optional(), title: z.string().max(120).optional(), about: z.string().max(2000).optional(), after: after.describe("for add: the numbers of the steps it rests on"), minutes, calls },
     async (a) => act(a));
 }

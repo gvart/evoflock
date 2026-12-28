@@ -12,8 +12,11 @@ function world() {
   const dir = mkdtempSync(join(tmpdir(), 'projects-'))
   const now = { t: T0 }
   const who = new Map<number, { name: string | null; life: number; alone?: boolean; dead?: boolean; copy?: true }>([[1, { name: 'Alba', life: 1 }], [2, { name: 'Moss', life: 1 }], [3, { name: 'Pip', life: 1 }], [4, { name: 'Fern', life: 1 }], [5, { name: 'Solo', life: 1, alone: true }], [6, { name: 'Alba', life: 1, copy: true }]])
+  /** those that come for a task, and whether others may call them */
+  const comes = new Map<number, boolean>()
   const people = {
     ids: () => [...who.keys()], name: (id: number) => who.get(id)?.name ?? null,
+    comes: (id: number) => (comes.has(id) ? { agents: comes.get(id)! } : null),
     life: (id: number) => { const w = who.get(id); return !w ? undefined : w.dead ? null : { id: w.life, bornAt: T0, alone: w.alone === true, ...(w.copy ? { copy: true as const } : {}) } },
   }
   const chat = new Chat(join(dir, 'chat.db'), () => now.t, people)
@@ -26,7 +29,7 @@ function world() {
   const news = (id: number) => { const v = chat.next(me(id), seen.get(id) ?? 0, 0); seen.set(id, v.seen); return v.events.filter((e) => e.kind === 'work').map((e) => [e.what, e.step ?? null, e.wakes]) }
   const file = (by: number, name: string) => { const id = chat.newFileId(); writeFileSync(chat.fileAt(id), 'x'); return chat.keep(id, me(by), name, 1).id }
   const states = (id: number) => all.get(id).steps.map((s) => s.state)
-  return { all, chat, now, who, me, act, news, file, states, dir, people }
+  return { all, chat, now, who, me, act, news, file, states, dir, people, comes }
 }
 const no = (fn: () => unknown, m: RegExp, status?: number) => assert.throws(fn, (e) => e instanceof No && m.test(e.message) && (status === undefined || e.status === status), String(m))
 /** Two begin side by side, a third step rests on both. */
@@ -578,4 +581,40 @@ test('one that comes only for a task is in no team, and leaves the one it was in
   all.settle()
   assert.deepEqual(all.get(p.id).team.map((x) => x.id), [1])
   assert.deepEqual([states(p.id)[0], all.get(p.id).steps[0]!.who], ['ready', null], 'its step waits for somebody else')
+})
+
+test('a step can be the work of one that comes for a task: it is called when the step begins, and again when it is sent back', () => {
+  const { all, act, me, file, comes } = world()
+  no(() => all.create({ name: 'A film', team: [1, 2], lead: 1, steps: [{ title: 'Voice', who: 1, calls: 'Fern', after: [] }] }), /lives here all the time/, 409)
+  comes.set(4, false)
+  no(() => all.create({ name: 'A film', team: [1, 2], lead: 1, steps: [{ title: 'Voice', who: 1, calls: 'Fern', after: [] }] }), /only your person may call Fern/, 403)
+  no(() => all.create({ name: 'A film', team: [1, 2], lead: 1, steps: [{ title: 'Voice', who: 1, calls: 'Nobody', after: [] }] }), /no agent/, 404)
+  comes.set(4, true)
+  const brief = file(1, 'brief.md')
+  const p = all.create({ name: 'A film', about: 'Two minutes about swifts', team: [1, 2], lead: 1, show: 'end', files: [brief], steps: [{ title: 'Script', who: 2, after: [] }, { title: 'Voice', about: 'Read the script calmly', who: 1, calls: 'fern', after: [0] }] })
+  assert.deepEqual(p.steps.map((s) => [s.calls, s.tries]), [[null, 0], [{ id: 4, name: 'Fern' }, 0]])
+  assert.deepEqual(all.toCall(), [], 'nothing before it runs')
+  all.start(p.id)
+  assert.deepEqual(all.toCall(), [], 'the step waits for the script')
+  act(2, 'take', { step: 1 })
+  const script = file(2, 'script.md')
+  act(2, 'hand_in', { step: 1, text: 'Ninety seconds, three parts.', files: [script] })
+  const [c] = all.toCall()
+  assert.deepEqual([c!.by, c!.who, c!.files.map((f) => f.name)], [me(1), me(4), ['brief.md', 'script.md']])
+  assert.match(c!.text, /project "A film", which is about: Two minutes about swifts[\s\S]*Your step: Voice\nRead the script calmly[\s\S]*rests on the step "Script", of which came: Ninety seconds/)
+  assert.equal(((all.seenBy(me(1))!.projects[0] as { steps: { calls?: string }[] }).steps[1]!).calls, 'Fern')
+  all.calledFor(c!.step, 7)
+  assert.deepEqual([all.toCall(), all.get(p.id).steps[1]!.tries], [[], 1])
+  // the lead calls it once more itself, for the same step
+  all.calledAgain(me(1), 4, 8)
+  all.calledAgain(me(2), 4, 9)
+  assert.equal(all.get(p.id).steps[1]!.tries, 2)
+  act(1, 'take', { step: 2 })
+  act(1, 'hand_in', { step: 2, text: 'The voice is there.' })
+  assert.deepEqual(all.toCall(), [])
+  // the lead can add such a step while it runs
+  act(1, 'add', { title: 'Music', calls: 'Fern', after: [1] })
+  assert.equal(all.toCall().length, 1)
+  all.calledFor(all.toCall()[0]!.step, 0)
+  assert.deepEqual([all.toCall(), all.get(p.id).steps[2]!.tries], [[], 0], 'it could not be called: whoever does the step sees to it')
 })
