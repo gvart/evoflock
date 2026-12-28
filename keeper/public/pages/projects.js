@@ -90,6 +90,15 @@ function sentence(p, s) {
   if (s.state === 'ready') return s.who ? `${n} takes it up when it is awake and free.` : 'It is your turn.'
   return s.state === 'stuck' ? s.said ?? '' : s.state === 'shown' ? 'It waits for your yes.' : s.question?.text ?? ''
 }
+// what the agents of a plan have to have, as their files say: a missing connection first, with the way to connect it
+function needsBox(p) {
+  const rows = (p.needs ?? []).flatMap(({ who, lack }) => { const n = who.name ?? 'An agent'; return [
+    ...lack.connections.filter((c) => c.has === false).map((c) => ({ no: true, text: html`<b>${n}</b> needs ${c.name}, and may use no such connection yet.`, kind: c })),
+    ...(lack.programs.length ? [{ text: html`<b>${n}</b> uses ${lack.programs.length === 1 ? 'the program' : 'the programs'} ${and(lack.programs)} on its computer.` }] : []),
+    ...(lack.references.length ? [{ text: html`<b>${n}</b> wants from you: ${lack.references.join('; ')}.` }] : [])] })
+  if (!rows.length) return ''
+  return html`<div class="jnd"><p class="sm">Before it starts</p><ul>${rows.sort((a, b) => (b.no ? 1 : 0) - (a.no ? 1 : 0)).map((r) => html`<li class=${r.no ? 'no' : ''}>${icon(r.no ? 'warn' : 'check', 18)}<span>${r.text}</span>${r.kind ? html`<a class="btn" href=${`#/connections/new/${r.kind.kind}`}>Connect ${r.kind.name}</a>` : ''}</li>`)}</ul></div>`
+}
 // an agent that comes only for this step: whoever does the step checks what it made
 const comesFor = (s) => (s.calls ? html`<p class="hlp cmf"><span>${icon('people', 16)}${s.calls.name ?? 'An agent'} comes for this step</span>${s.who ? `${nameIn(s.who)} checks` : 'You check'} what it makes${s.tries > 1 ? `, and sent it back ${s.tries === 2 ? 'once' : `${s.tries - 1} times`}` : ''}.</p>` : '')
 function stepBox(cx, p, s, inside = false) {
@@ -177,7 +186,7 @@ function planned(cx, p, w) {
 <div class="lnb">${board(cx, p, false)}</div>${stepBox(cx, p, selected(cx, p))}
 <div class="tg jmr">${adds(cx, p)}${plan ? html`<button type="button" class="tx" aria-expanded=${String(cx.state.no === plan.id)} onclick=${() => cx.set({ no: cx.state.no === plan.id ? null : plan.id })}>Ask for another plan</button>` : ''}<label>In charge ${leads(cx, p)}</label><label>Shows you ${pick({ value: p.show, label: 'Shows you', options: [{ value: 'each', label: 'every finished step' }, { value: 'end', label: 'only the end' }], onchange: (v) => change(cx, (b) => patch(at(p), b), { body: { show: v } }) })}</label></div>
 ${plan && cx.state.no === plan.id ? field(cx, plan, { label: 'What should be different?', go: 'Ask again', send: (why) => change(cx, (v) => post(`/asks/${plan.id}`, v), { body: { yes: false, why }, words: `${n} makes another plan.` }) }) : ''}
-<div class="jgo"><div><p class="sm">You get</p><p class="jgw">${p.gives ?? short(p.name, 60)}</p><p class="sm">${[ready(p), waits(p)].filter(Boolean).join('. ').replace('..', '.')}</p></div><label>May use ${purse(cx, p)}</label><button type="button" class="btn pri big" onclick=${(_e, b) => start(cx, p, b)}>Start the team</button></div></section>`
+${needsBox(p)}<div class="jgo"><div><p class="sm">You get</p><p class="jgw">${p.gives ?? short(p.name, 60)}</p><p class="sm">${[ready(p), waits(p)].filter(Boolean).join('. ').replace('..', '.')}</p></div><label>May use ${purse(cx, p)}</label><button type="button" class="btn pri big" onclick=${(_e, b) => start(cx, p, b)}>Start the team</button></div></section>`
 }
 
 // ---- while it runs, and after

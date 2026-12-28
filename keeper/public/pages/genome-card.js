@@ -207,9 +207,9 @@ const finding = (ok, text) => html`<li class=${ok ? 'ok' : 'odd'}>${icon(ok ? 'c
 const MODELS = { claude: 'Claude', chatgpt: 'ChatGPT', local: 'a model on its own computer', openai: 'OpenAI', openrouter: 'OpenRouter', gemini: 'Gemini', anthropic: 'Claude' }
 /** Which of the two it could use where it is from; an older file says nothing of it. */
 const mayWords = (may) => (!may ? '' : may.length === 2 ? 'There it could start programs and use the internet.' : may[0] === 'commands' ? 'There it could start programs, and had no internet.' : may.length ? 'There it had the internet, and could not start programs.' : 'There it had no internet, and could not start programs.')
-export function needWords({ model, connections, may }) {
+export function needWords({ model, connections, may, programs, references }) {
   const no = connections.filter((c) => !c.here).map((c) => c.name)
-  return [model && `Where it is from it thought with ${MODELS[model.provider] ?? model.provider}${model.id ? ` (${model.id})` : ''}.`, connections.length && `It worked with ${and(connections.map((c) => c.name))}.`, mayWords(may), no.length && `This house has no ${no.join(' and no ')} yet.`].filter(Boolean).join(' ')
+  return [model && `Where it is from it thought with ${MODELS[model.provider] ?? model.provider}${model.id ? ` (${model.id})` : ''}.`, connections.length && `It worked with ${and(connections.map((c) => c.name))}.`, mayWords(may), no.length && `This house has no ${no.join(' and no ')} yet.`, programs?.length && `It uses ${programs.length === 1 ? 'the program' : 'the programs'} ${and(programs)}.`, references?.length && `For its work it wants from you: ${references.join('; ')}.`].filter(Boolean).join(' ')
 }
 function findings(x, check) {
   const n = check.odd.length, need = check.needs && needWords(check.needs)

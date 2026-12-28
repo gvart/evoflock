@@ -1,3 +1,4 @@
+import { kindsBy } from './wants.ts'
 import { Board, type ImageRef } from './board.ts'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
@@ -2936,6 +2937,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     day: (id) => siteOf(id)?.day() ?? null, paces: () => jobs?.paces() ?? [], fits: async (text, many) => await jobs?.fits(text, many) ?? [],
     projectsDb: join(dirname(o.boardDb!), 'projects.db'), now: o.clock ?? systemNow, people, chat: chat.chat, json: say, readBody,
     log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } },
+    kinds: async () => { const r = await o.send({ do: 'connection-list' }).catch(() => null); return r?.ok && r.connect?.connections ? kindsBy(r.connect.connections) : null },
   }) : undefined
   const whiteboards: WhiteboardRoutes | undefined = chat ? whiteboardRoutes({
     whiteboardsDb: join(dirname(o.boardDb!), 'whiteboards.db'), now: o.clock ?? systemNow, people, chat: chat.chat, json: say, readBody, page: (id) => siteOf(id)?.canvasNow() ?? null,

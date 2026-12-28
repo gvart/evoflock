@@ -1,3 +1,4 @@
+import type { Wants } from './wants.ts'
 import { changeMe, NOBODY, type AboutMe } from './about-me.ts'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, rmSync, statfsSync } from 'node:fs'
@@ -37,6 +38,7 @@ export type People = {
   name(id: number): string | null
   life(id: number): { id: number; /** null when that is not known here */ bornAt: number | null; alone: boolean; /** a copy of another one: it hears of no room */ copy?: true } | null | undefined
   /** null for one that lives here all the time; `agents`: others here may call it, too (on-task.ts) */ comes?(id: number): { agents: boolean } | null
+  /** what its file said it has to have for its work (wants.ts); null for nothing */ wants?(id: number): Wants | null
 }
 export type Life = { creature: number; life: number }
 export type FileRef = { id: string; name: string; type: string; size: number }
@@ -47,7 +49,7 @@ export type RoomView = {
 export type WordView = {
   id: number; room: number; kind: 'said' | 'came' | 'went' | 'named' | 'closed' | 'did'; creature: number | null; name: string | null; text: string; at: number
   editedAt: number | null; gone: boolean; answers: { id: number; name: string | null; text: string; /** the names of what came with it */ files?: string[] } | null; aside: boolean; about: string | null; passed: boolean
-  files: FileRef[]; faces: { face: string; who: number[] }[]; ask: { text: string; who: number[]; /** of a creature's question: the file that goes with this answer */ file?: string; /** one of several questions asked at once, see Choice */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string }[] | null; /** of a creature's question to the owner: whether it still waits, and which answer was chosen, null for other words */ asks?: { open: boolean; chose: string | null }; pinned: boolean; /** to one alone: its place has not taken it yet, or never will */ sending?: 'waits' | 'lost'; readBy: number[]
+  files: FileRef[]; faces: { face: string; who: number[] }[]; ask: { text: string; who: number[]; /** of a creature's question: the file that goes with this answer */ file?: string; /** one of several questions asked at once, see Choice */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string; connect?: string }[] | null; /** of a creature's question to the owner: whether it still waits, and which answer was chosen, null for other words */ asks?: { open: boolean; chose: string | null }; pinned: boolean; /** to one alone: its place has not taken it yet, or never will */ sending?: 'waits' | 'lost'; readBy: number[]
   /** in a room: between the owner and this one alone; the others there know nothing of it */ only: { creature: number; name: string | null } | null
   /** of a command that the owner typed there: what the house answered */ did: Record<string, unknown> | null
 }
@@ -56,7 +58,7 @@ export const KINDS = { pictures: 'image/%', sounds: 'audio/%', films: 'video/%',
 export type Kind = keyof typeof KINDS
 /** A row of `messages` in a creature's own brain. */
 export type BrainWord = { id: number; direction: 'in' | 'out'; text: string; at: number; readAt: number | null; n?: number | null; files?: string | null; answers?: number | null; /** a question of the creature: what to choose from, as [{text, file}] */ ask?: string | null }
-type Choice = { text: string; file: string | null; /** one of several questions that a creature asks its owner at once: what it would take, what can be pressed, whether the answer is a file, and who needs it */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string }
+type Choice = { text: string; file: string | null; /** one of several questions that a creature asks its owner at once: what it would take, what can be pressed, whether the answer is a file, and who needs it */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string; /** the kind of a connection that the question asks for */ connect?: string }
 const MAX_PARTS = 8
 /** What a creature gives to choose from; null when that is no list of answers. */
 function choicesOf(v: unknown): Choice[] | null {
@@ -70,7 +72,7 @@ function choicesOf(v: unknown): Choice[] | null {
     const parts = l.map((c): Choice => {
       const choices = Array.isArray(c.choices) ? (c.choices as unknown[]).map((x) => short(x, 100)).filter((x): x is string => !!x).slice(0, MAX_OPTIONS) : []
       const suggest = short(c.suggest, 200), by = short(c.by, 60), file = c.wants === 'file'
-      return { text: short(c.text, 200) ?? '', file: null, part: true, ...(file ? { wants: 'file' } : { ...(suggest ? { suggest } : {}), ...(choices.length > 1 ? { choices, ...(c.many === true ? { many: true as const } : {}) } : {}) }), ...(by ? { by } : {}) }
+      return { text: short(c.text, 200) ?? '', file: null, part: true, ...(file ? { wants: 'file' } : { ...(suggest ? { suggest } : {}), ...(choices.length > 1 ? { choices, ...(c.many === true ? { many: true as const } : {}) } : {}) }), ...(by ? { by } : {}), ...(typeof c.connect === 'string' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(c.connect) ? { connect: c.connect } : {}) }
     })
     return parts.some((c) => !c.text) ? null : parts
   }
@@ -743,7 +745,7 @@ export class Chat {
       id, room: w.room_id as number, kind: w.kind as WordView['kind'], creature: w.creature === PERSON ? null : w.creature as number, name: w.name as string | null, text: gone ? '' : w.text as string, at: w.at as number,
       editedAt: w.edited_at as number | null, gone, answers: a && { id: a.id as number, name: a.name as string | null, text: a.gone_at === null ? excerpt(a.text as string) : '', ...(a.gone_at === null ? someFiles(this.filesIn(a.id as number)) : {}) }, aside: w.aside === 1, about: w.about as string | null, passed: w.passed === 1,
       files: gone ? [] : this.filesIn(id), faces: [...group<string>(this.all('SELECT creature, face FROM faces WHERE word_id = ? ORDER BY at', id), 'face')].map(([face, who]) => ({ face, who })),
-      ask: stands && (JSON.parse(w.ask as string) as (string | Choice)[]).map((o, i) => (typeof o === 'string' ? { text: o, who: stands.get(i) ?? [] } : { text: o.text, who: [], ...(o.file ? { file: o.file } : {}), ...(o.part ? { part: true as const, ...(o.suggest ? { suggest: o.suggest } : {}), ...(o.choices ? { choices: o.choices } : {}), ...(o.many ? { many: true as const } : {}), ...(o.wants ? { wants: o.wants } : {}), ...(o.by ? { by: o.by } : {}) } : {}) })),
+      ask: stands && (JSON.parse(w.ask as string) as (string | Choice)[]).map((o, i) => (typeof o === 'string' ? { text: o, who: stands.get(i) ?? [] } : { text: o.text, who: [], ...(o.file ? { file: o.file } : {}), ...(o.part ? { part: true as const, ...(o.suggest ? { suggest: o.suggest } : {}), ...(o.choices ? { choices: o.choices } : {}), ...(o.many ? { many: true as const } : {}), ...(o.wants ? { wants: o.wants } : {}), ...(o.by ? { by: o.by } : {}), ...(o.connect ? { connect: o.connect } : {}) } : {}) })),
       ...(w.ask && w.creature !== PERSON ? { asks: this.asksOf(w) } : {}), pinned: w.pinned_at !== null,
       only: only === null ? null : { creature: only, name: (this.one('SELECT name FROM members WHERE room_id = ? AND creature = ? AND life = ? AND left_at IS NOT NULL', w.room_id as number, only, w.only_life as number)?.name as string | null | undefined) ?? this.people.name(only) },
       did: w.did ? JSON.parse(w.did as string) as Record<string, unknown> : null,

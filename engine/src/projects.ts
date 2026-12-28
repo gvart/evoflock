@@ -12,7 +12,7 @@ const MAX_TEXT = 600;
 
 type File = { id: string; name: string; size: number };
 type Step = { step: number; title: string; about: string; who: string; /** an agent that comes only for this step and was called for it */ calls?: string; state: string; after: number[]; result?: string; files?: File[]; said?: string; asked?: { question: string; answer: string }[] };
-export type TeamProject = { project: number; name: string; about: string; files?: File[]; state: string; why?: string; inCharge: string; show: string; team: string[]; steps: Step[] };
+export type TeamProject = { project: number; name: string; about: string; files?: File[]; state: string; why?: string; inCharge: string; /** for whoever is in charge, before the start: what the others have to have and lack */ needs?: string[]; show: string; team: string[]; steps: Step[] };
 export type Mine = { projects: TeamProject[]; /** it has taken up a step that it has not handed in */ working: boolean };
 export type ProjectClient = {
   /** null when it is in none; undefined when that cannot be asked: a wake never waits on it */
@@ -92,6 +92,7 @@ export function projectLines(m: Mine | null | undefined): string | undefined {
   for (const p of m.projects) {
     const lead = p.inCharge === "you";
     out.push(`- Project ${p.project}, ${quoted(p.name)}.${p.about ? ` In your person's words: ${quoted(p.about)}` : ""}${filesText(p.files)} ${lead ? "You are in charge of it." : `In charge: ${person(p.inCharge)}.`}${p.team.length ? ` With you: ${p.team.map(quoted).join(", ")}.` : ""}`);
+    if (lead && p.needs?.length) out.push(`  Before it begins: ${p.needs.join(". ")}. Ask your person for what is missing now, all at once with ask_all, and say in the plan what cannot be made without it.`);
     if (p.state === "planning") {
       out.push(lead ? "  It has no plan yet: make one with project_plan, steps that each one of the team can do alone, who does which, and how many minutes each takes. Your person looks at it before anything begins." : "  It is still being planned.");
       continue;

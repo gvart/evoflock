@@ -30,7 +30,7 @@ export function voices(house: Demo, clock: () => number = Date.now) {
       db.close()
     },
     /** Asks its person several things at once, as its engine keeps them. */
-    questions: (id: number, text: string, parts: { text: string; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string }[]): void => {
+    questions: (id: number, text: string, parts: { text: string; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string; connect?: string }[]): void => {
       const db = new DatabaseSync(join(house.dataOf(id), 'brain.db'))
       db.prepare("INSERT INTO messages (direction, text, at, files, ask) VALUES ('out', ?, ?, '[]', ?)").run(text, clock(), JSON.stringify(parts.map((x) => ({ ...x, file: null, part: true }))))
       db.close()

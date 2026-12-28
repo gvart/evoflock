@@ -53,3 +53,7 @@
 
 .m .jbp .jrn { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-5) } .m .jbp .jrn:not(.solo) .jgt { order: -1 } .m .jbp .lnb { padding: 0; border-radius: 0; background: none } .m .jbp .tkm:not(.wk, .wa) { background: var(--surface) } .m .jbp .jwf .btn, .m .jbp .askb > .tg > .btn { flex: 1 } .m .jbp .jlg li { grid-template-columns: 1fr; gap: 2px }
 @media (prefers-reduced-motion: reduce) { .jbp .jwt .cr, .jbp .ti .go { animation: none } }
+
+/* what the team of a plan has to have before it starts */
+.jbp .jnd { padding-top: var(--sp-4); border-top: 1px solid var(--line) } .jnd ul { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; gap: var(--sp-2) }
+.jnd li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); font-size: 15px; color: var(--t2) } .jnd li > span { flex: 1; min-width: 220px } .jnd li b { color: var(--t1) } .jnd li.no { color: var(--t1) } .jnd li.no > svg { color: var(--warn, #d9a441) }

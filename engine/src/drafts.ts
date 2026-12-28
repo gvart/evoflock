@@ -20,6 +20,11 @@ const SHAPE = {
   skills: z.array(text(2000)).max(50).optional().describe("how it does things, one skill each, so exact that it can work by it"),
   beliefs: z.array(text(2000)).max(50).optional().describe("what it holds to be true, or its rules, one each"),
   likes: z.array(text(2000)).max(20).optional(),
+  needs: z.object({
+    connections: z.array(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/)).max(20).optional().describe("kinds of connections it cannot work without, by their short names, such as elevenlabs, replicate, youtube, buffer (Instagram and TikTok), mail"),
+    programs: z.array(text(60)).max(20).optional().describe("programs it uses on its computer, such as ffmpeg"),
+    references: z.array(text(200)).max(20).optional().describe("what whoever gives it work has to bring, one each: a recording of the voice, an example to follow"),
+  }).optional().describe("what it has to have before it can do its work. A plan it is part of says what is missing before anything begins. Say the same in its skills, so that it asks for it itself"),
 };
 export type Draft = z.infer<z.ZodObject<typeof SHAPE>>;
 
@@ -28,7 +33,8 @@ export function writeDraft(homeDir: string, d: Draft, now: number): string {
   const name = d.name.replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 60) || "agent", dir = path.join(homeDir, DIR), file = path.join(dir, `${name}.genome`);
   const genes = { self: d.self, ...(d.voice?.length ? { voice: d.voice } : {}), ...(d.skills?.length ? { skills: items(d.skills) } : {}), ...(d.beliefs?.length ? { beliefs: items(d.beliefs) } : {}), ...(d.likes?.length ? { likes: items(d.likes) } : {}) };
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ format: "evoflock-genome", v: 1, name: d.name, made: now, day: null, generation: 1, genes }, null, 1)}\n`);
+  const needs = Object.fromEntries(Object.entries(d.needs ?? {}).filter(([, l]) => l?.length).map(([k, l]) => [k, [...new Set(l)]]));
+  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ format: "evoflock-genome", v: 1, name: d.name, made: now, day: null, generation: 1, genes, ...(Object.keys(needs).length ? { needs } : {}) }, null, 1)}\n`);
   fs.renameSync(`${file}.tmp`, file);
   return path.join(DIR, `${name}.genome`);
 }

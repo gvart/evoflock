@@ -14,9 +14,11 @@ function world() {
   const who = new Map<number, { name: string | null; life: number; alone?: boolean; dead?: boolean; copy?: true }>([[1, { name: 'Alba', life: 1 }], [2, { name: 'Moss', life: 1 }], [3, { name: 'Pip', life: 1 }], [4, { name: 'Fern', life: 1 }], [5, { name: 'Solo', life: 1, alone: true }], [6, { name: 'Alba', life: 1, copy: true }]])
   /** those that come for a task, and whether others may call them */
   const comes = new Map<number, boolean>()
+  const wants = new Map<number, { connections?: string[]; programs?: string[]; references?: string[] }>()
   const people = {
     ids: () => [...who.keys()], name: (id: number) => who.get(id)?.name ?? null,
     comes: (id: number) => (comes.has(id) ? { agents: comes.get(id)! } : null),
+    wants: (id: number) => wants.get(id) ?? null,
     life: (id: number) => { const w = who.get(id); return !w ? undefined : w.dead ? null : { id: w.life, bornAt: T0, alone: w.alone === true, ...(w.copy ? { copy: true as const } : {}) } },
   }
   const chat = new Chat(join(dir, 'chat.db'), () => now.t, people)
@@ -29,7 +31,7 @@ function world() {
   const news = (id: number) => { const v = chat.next(me(id), seen.get(id) ?? 0, 0); seen.set(id, v.seen); return v.events.filter((e) => e.kind === 'work').map((e) => [e.what, e.step ?? null, e.wakes]) }
   const file = (by: number, name: string) => { const id = chat.newFileId(); writeFileSync(chat.fileAt(id), 'x'); return chat.keep(id, me(by), name, 1).id }
   const states = (id: number) => all.get(id).steps.map((s) => s.state)
-  return { all, chat, now, who, me, act, news, file, states, dir, people, comes }
+  return { all, chat, now, who, me, act, news, file, states, dir, people, comes, wants }
 }
 const no = (fn: () => unknown, m: RegExp, status?: number) => assert.throws(fn, (e) => e instanceof No && m.test(e.message) && (status === undefined || e.status === status), String(m))
 /** Two begin side by side, a third step rests on both. */
@@ -617,4 +619,25 @@ test('a step can be the work of one that comes for a task: it is called when the
   assert.equal(all.toCall().length, 1)
   all.calledFor(all.toCall()[0]!.step, 0)
   assert.deepEqual([all.toCall(), all.get(p.id).steps[2]!.tries], [[], 0], 'it could not be called: whoever does the step sees to it')
+})
+
+test('a plan says what its agents have to have, and whoever is in charge is told what is missing before the start', () => {
+  const { all, me, comes, wants } = world()
+  comes.set(4, true)
+  wants.set(4, { connections: ['elevenlabs'], references: ['a recording of the voice'] })
+  wants.set(2, { programs: ['ffmpeg'] })
+  wants.set(3, { programs: ['blender'] })
+  const p = all.create({ name: 'A film', team: [1, 2], lead: 1, steps: [{ title: 'Cut', who: 2, after: [] }, { title: 'Voice', who: 1, calls: 'Fern', after: [] }] })
+  assert.deepEqual(p.needs, [{ who: { id: 2, name: 'Moss' }, lack: { connections: [], programs: ['ffmpeg'], references: [] } }, { who: { id: 4, name: 'Fern' }, lack: { connections: [{ kind: 'elevenlabs', name: 'ElevenLabs', has: null }], programs: [], references: ['a recording of the voice'] } }], 'only of those in it; what nobody could ask is not known')
+  const told = () => (all.seenBy(me(1))!.projects[0] as { needs?: string[] }).needs
+  assert.deepEqual(told(), ['Moss needs these programs on its computer: ffmpeg', 'Fern needs from whoever gives it work: a recording of the voice'])
+  all.has = (id) => new Set(id === 4 ? [] : ['elevenlabs'])
+  assert.equal(all.get(p.id).needs[1]!.lack.connections[0]!.has, false)
+  assert.match(told()![1]!, /Fern needs a connection of the kind ElevenLabs \(elevenlabs\), and has none/)
+  assert.equal((all.seenBy(me(2))!.projects[0] as { needs?: string[] }).needs, undefined, 'only whoever is in charge')
+  all.has = () => new Set(['elevenlabs'])
+  assert.equal(all.get(p.id).needs[1]!.lack.connections[0]!.has, true)
+  all.start(p.id)
+  assert.equal(told(), undefined, 'once it runs, the page still says it and the wake does not')
+  assert.equal(all.get(p.id).needs.length, 2)
 })

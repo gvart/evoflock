@@ -1,3 +1,4 @@
+import { kindOf } from './connection-kinds.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { askText, type Ask } from './asks.ts'
 import { No, type WordView } from './chat.ts'
@@ -51,7 +52,7 @@ export const ofWhiteboard = (w: Waits): Wait => ({
 export const ofQuestion = (w: WordView & { of: number }): Wait => ({
   id: `k${w.id}`, from: 'talk', what: 'question', creature: w.of, at: w.at, text: w.text, answer: 'words', see: `/api/chat/rooms/${w.room}/messages`,
   // several at once are no choices of one question
-  ...(w.ask!.some((o) => o.part) ? { options: [], all: w.ask!.map((o) => ({ question: o.text, ...(o.suggest ? { suggest: o.suggest } : {}), ...(o.choices ? { choices: o.choices } : {}), ...(o.many ? { many: true as const } : {}), ...(o.wants ? { file: true as const } : {}), ...(o.by ? { by: o.by } : {}) })), room: w.room, word: w.id } : { options: w.ask!.map((o) => o.text) }),
+  ...(w.ask!.some((o) => o.part) ? { options: [], all: w.ask!.map((o) => ({ question: o.text, ...(o.suggest ? { suggest: o.suggest } : {}), ...(o.choices ? { choices: o.choices } : {}), ...(o.many ? { many: true as const } : {}), ...(o.wants ? { file: true as const } : {}), ...(o.by ? { by: o.by } : {}), ...(o.connect ? { connect: { kind: o.connect, name: kindOf(o.connect)?.name ?? o.connect } } : {}) })), room: w.room, word: w.id } : { options: w.ask!.map((o) => o.text) }),
   ...(w.ask!.some((o) => o.file) ? { files: w.ask!.map((o) => w.files.find((f) => f.id === o.file) ?? null) } : {}),
 })
 

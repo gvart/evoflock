@@ -33,8 +33,11 @@ export function agentCard(f, plain) {
   if (!k) void look(f)
   if (!k?.v) return plain
   const { name, genes } = k.v, about = typeof genes.self === 'string' ? first(genes.self) : '', can = Array.isArray(genes.skills) ? genes.skills.length : 0
+  // what its file says it has to have: names as they stand there, the wake page says what of it is here
+  const n = k.v.needs, list = (l) => (Array.isArray(l) ? l.filter((x) => typeof x === 'string' && x).slice(0, 6) : [])
+  const needs = [[...list(n?.connections), ...list(n?.programs)].join(', '), list(n?.references).length ? `from you: ${list(n.references).join('; ')}` : ''].filter(Boolean).join('. ')
   const wake = () => did(async () => { const g = await bring(k); go('mix', { sub: ['new', `genome@${g.id}`] }) })
   const inside = () => did(async () => { const g = await bring(k); await (await import('../pages/genome-card.js')).read({ go }, g) })
   return html`<article class="dfc" aria-label=${`${name}, a draft of an agent`}><div class="dfh"><span class="dfp" aria-hidden="true">${creature({ id: 0 }, 48, { colour: GONE, awake: false })}</span><b>${name}</b><span class="dft">Draft</span></div><p class="sm">Still a file. Nobody lives there until you wake it.</p>${about ? html`<p class="sf">${about}</p>` : ''}${can ? html`<p class="sm">${can} ${can === 1 ? 'skill' : 'skills'}</p>` : ''}
-<div class="tg"><button type="button" class="btn pri" onclick=${wake}>Wake ${name}</button><button type="button" class="btn" onclick=${inside}>Look inside</button><a class="btn" href=${fileUrl(f.id)} download=${f.name}>${icon('save', 18)}Save file</a></div></article>`
+${needs ? html`<p class="sm dfn">Needs ${needs}.</p>` : ''}<div class="tg"><button type="button" class="btn pri" onclick=${wake}>Wake ${name}</button><button type="button" class="btn" onclick=${inside}>Look inside</button><a class="btn" href=${fileUrl(f.id)} download=${f.name}>${icon('save', 18)}Save file</a></div></article>`
 }
