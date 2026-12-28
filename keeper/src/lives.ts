@@ -4,6 +4,9 @@ import { openBrain } from './brain-read.ts'
 import { isColours, isPattern, type Pattern } from './colours.ts'
 import type { Parent } from './genomes.ts'
 
+/** What one is here for that leaves when that is done (temporary.ts). `leaves`: when that will be, as things are now; `told`: when
+ *  its person was told that it will be erased. */
+export type Temporary = { work: string; since: number; leaves?: number; told?: number }
 /** One life, as the helper keeps it in lives.json: written at birth, completed at death. */
 export type LifeEntry = {
   lifeId: number; name: string | null; bornAt: number; lifespanDays: number | null; diesAt: number | null
@@ -32,6 +35,10 @@ export type LifeEntry = {
   off?: string[]
   /** whose genes were mixed into it while it lived */
   mixed?: { at: number; parents: Parent[] }[]
+  /** it is here only for some work; not there for one that stays */
+  temp?: Temporary
+  /** when all that was kept of it was erased */
+  erased?: number
 }
 export type Life = Omit<LifeEntry, 'endReason'> & {
   endReason: string | null
@@ -57,6 +64,8 @@ const strOrNull = (v: unknown) => (typeof v === 'string' ? v : null)
 
 const isBack = (v: unknown): v is { creature: number; lifeId: number } => typeof v === 'object' && v !== null && isNum((v as Record<string, unknown>).creature) && isNum((v as Record<string, unknown>).lifeId)
 
+const isTemp = (v: unknown): v is Temporary => typeof v === 'object' && v !== null && typeof (v as Temporary).work === 'string' && isNum((v as Temporary).since)
+
 export function readLives(keeperData: string): LifeEntry[] {
   let v: unknown
   try { v = JSON.parse(readFileSync(join(keeperData, 'lives.json'), 'utf8')) } catch { return [] }
@@ -75,6 +84,7 @@ export function readLives(keeperData: string): LifeEntry[] {
       ...(isBack(o.back) ? { back: { creature: o.back.creature, lifeId: o.back.lifeId } } : {}),
       ...(Array.isArray(o.off) ? { off: o.off.filter((x) => typeof x === 'string') } : {}),
       ...(Array.isArray(o.mixed) ? { mixed: o.mixed as LifeEntry['mixed'] } : {}),
+      ...(isTemp(o.temp) ? { temp: { work: o.temp.work, since: o.temp.since, ...(isNum(o.temp.leaves) ? { leaves: o.temp.leaves } : {}), ...(isNum(o.temp.told) ? { told: o.temp.told } : {}) } } : {}), ...(isNum(o.erased) ? { erased: o.erased } : {}),
     }]
   })
 }

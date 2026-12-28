@@ -36,6 +36,6 @@ ${leads(cx, 'features', 'Features', `${n === FEATURES.length ? 'All' : n} of ${F
 <section><h2 class="h2">You</h2>${leads(cx, 'phone', 'Your phone', tg?.person ? 'Connected through Telegram.' : 'Reach them from Telegram.')}${leads(cx, 'account', 'Evoflock account', site?.state === 'in' ? 'Signed in. You can share agents.' : 'For sharing agents with others.')}</section>
 ${password(cx)}
 ${phone && !cx.state.desk ? '' : html`<section class="apk"><h2 class="h2">Keys</h2>${desktopKey(cx)}${phone ? '' : keys.map(([k, what]) => html`<div class="asr"><span>${what}</span><kbd>${k}</kbd></div>`)}</section>`}
-${desktopVersions(cx)}<section><h2 class="h2">More</h2>${leads(cx, 'guide', 'How it works', 'Try each part, in a minute.')}</section></div>` })
+${desktopVersions(cx)}<section><h2 class="h2">Agents</h2>${leads(cx, 'temporary', 'Temporary agents', 'When one that was here for some work is erased.', 'Change')}</section><section><h2 class="h2">More</h2>${leads(cx, 'guide', 'How it works', 'Try each part, in a minute.')}</section></div>` })
   },
 }

@@ -1,5 +1,7 @@
 import { Evoflock } from './evoflock.ts'
 import { kindsBy } from './wants.ts'
+import { readLives } from './lives.ts'
+import { leavesAt } from './temporary.ts'
 import { readOnTask } from './on-task.ts'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -161,6 +163,25 @@ setInterval(() => {
     jobs.stamp(stampFor).catch((err) => console.error('jobs:', (err as Error).message)),
     projects.stamp(stampFor).catch((err) => console.error('projects:', (err as Error).message)),
   ]).finally(() => { looking = false })
+}, 60_000)
+// those that are here only for some work leave when that is done, and are erased some time later (temporary.ts)
+async function lookAfterTemporary(): Promise<void> {
+  for (const id of people.ids()) {
+    const l = id === 1 ? undefined : readLives(pathsOf(roots, id).keeper).find((x) => x.diedAt === null)
+    if (!l?.temp) continue
+    const me = { creature: id, life: l.lifeId }, a = jobs.seenOf(me), b = projects.seenOf(me)
+    const leaves = leavesAt(l.temp, { open: a.open || b.open, took: Math.max(a.took, b.took), last: Math.max(a.last, b.last), said: chat.lastSaidNear(me) })
+    if (leaves === (l.temp.leaves ?? null) && (leaves === null || leaves > systemNow())) continue
+    const r = await helper({ do: 'temp-step', leaves }, id)
+    if (!r.ok) console.error(`creature ${id}, here for some work:`, r.error)
+  }
+}
+let tidying = false, rounds = 0
+setInterval(() => {
+  if (tidying) return
+  tidying = true
+  const sweep = rounds++ % 60 === 0
+  lookAfterTemporary().then(async () => { if (sweep) { const r = await helper({ do: 'temp-sweep' }); if (!r.ok) console.error('erasing:', r.error) } }).catch((err) => console.error('temporary:', (err as Error).message)).finally(() => { tidying = false })
 }, 60_000)
 // copies in an experiment reach their place here, and nothing else
 const apart = placeForCopies({ creatureOf: creatureOfToken(keeperData, PLACES_FILE), ask: (c) => helper(c) })

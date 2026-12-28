@@ -15,6 +15,7 @@ import { CLAUDE, givenTo, isZone, setLab, type Limit, type ModelEntry } from './
 import type { FarEntry } from './far.ts'
 import type { Listed } from './prices.ts'
 import { readLives, someoneLives } from './lives.ts'
+import type { TempAnswer } from './temporary.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 import type { CentralFor } from './central-accounts.ts'
 import { parcel, type Parcel } from './parcel.ts'
@@ -52,7 +53,7 @@ export type Command =
   | { do: 'backup'; why?: 'night' | 'grew' } | { do: 'restore'; name: string }
   | { do: 'settings'; set: Patch } | { do: 'settings-get' }
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
-  | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string; /** only from roles.ts, never from a page */ sure?: true } | { do: 'life-check' }
+  | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string; /** only from the helper itself, never from a page */ sure?: true; /** its work was done, and it leaves (temporary.ts) */ left?: true } | { do: 'life-check' }
   | { do: 'creature-model'; model: unknown; limit?: unknown } | { do: 'creature-model-get' }
   | { do: 'home-folders' } | { do: 'home-drafts' } | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
   | VersionCommand | GenesCommand | BodyCommand | LockCommand
@@ -114,6 +115,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** a messa
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
   projects?: ProjectInfo[]; folders?: string[]; drafts?: HomeDraft[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
   /** about the connections */ connect?: ConnectionAnswer
+  /** about those that are here only for some work */ temporary?: TempAnswer
   /** about a creature on a paired computer and its model in the house */ far?: { entry?: FarEntry; limit?: Limit; token?: string; mind?: ThinksWith | null; /** of the token a creature here uses the connections of the house with */ mark?: string }
   /** what a creature may use */ bounds?: BoundsView
   /** the file of the whole house */ house?: HouseFile
@@ -151,9 +153,9 @@ function parse(cmd: unknown): Command {
   switch (o.do) {
     case 'creature-new': return { do: 'creature-new', ...checkNewLife(o) }
     case 'creature-end':
-      only(['confirmName', 'sure'])
-      if (typeof o.confirmName !== 'string' || o.confirmName.length > 200 || (o.sure !== undefined && o.sure !== true)) throw new Invalid('confirmName must be its name')
-      return { do: 'creature-end', confirmName: o.confirmName, ...(o.sure ? { sure: true as const } : {}) }
+      only(['confirmName', 'sure', 'left'])
+      if (typeof o.confirmName !== 'string' || o.confirmName.length > 200 || [o.sure, o.left].some((x) => x !== undefined && x !== true)) throw new Invalid('confirmName must be its name')
+      return { do: 'creature-end', confirmName: o.confirmName, ...(o.sure ? { sure: true as const } : {}), ...(o.left ? { left: true as const } : {}) }
     case 'creature-mode':
       only(['mode'])
       if (o.mode !== 'alone' && o.mode !== 'with') throw new Invalid('mode must be alone or with')
@@ -453,7 +455,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         return { ok: true, mind: inhabited(env) === false ? { model: null, limit: null, waiting: false, before: null } : tell(() => thinksWith(mind)) }
       }
       case 'creature-mode': setMode(lifeEnv(env, owner), c.mode); break
-      case 'creature-end': return { ok: true, lifeId: await endNow(lifeEnv(env, owner), c.confirmName, c.sure === true) }
+      case 'creature-end': return { ok: true, lifeId: await endNow(lifeEnv(env, owner), c.confirmName, c.sure === true, c.left === true) }
       case 'life-check': note = await checkDeath(lifeEnv(env, owner)); break
       // read-only, as the creature: its projects, a project's files, one file
       case 'home-folders': {
@@ -553,7 +555,7 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
         if (opts.dispatch) {
           // stopping a container, or calling Claude, takes longer than a command usually may; the test of a model has 3 minutes;
           // a backup ends by itself, after a time that fits the size of the brain
-          socket.setTimeout(TAKES_LONG.has(what) ? 0 : what === 'model-test' || what === 'bounds-set' || what === 'task-step' || what === 'task-set' || (what === 'creature-new' && 'heir' in (cmd as object)) ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
+          socket.setTimeout(TAKES_LONG.has(what) ? 0 : what === 'model-test' || what === 'bounds-set' || what === 'task-step' || what === 'task-set' || what === 'temp-end' || what === 'temp-step' || what === 'temp-sweep' || (what === 'creature-new' && 'heir' in (cmd as object)) ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
           return void opts.dispatch(cmd).then(reply, (err) => reply(failed('a command', err)))
         }
         if (typeof what === 'string' && what.startsWith('claude-')) {

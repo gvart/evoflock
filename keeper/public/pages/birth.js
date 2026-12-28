@@ -58,7 +58,11 @@ const who = () => (s.chosen || s.at !== 'who' ? s.agent : offer.agents[0] ?? nul
 const steps = () => [...(offer.agents.length || offer.away || s.agent ? ['who'] : []), ...(who() ? [] : ['job']), 'life', 'mind', 'place', 'first']
 const task = () => (s.agent ? '' : s.own.trim() || JOBS.find((j) => j.id === s.job).task)
 const ended = (d) => d.lives.filter((l) => !l.alive && l.lastWords).at(-1) ?? null
-const model = (d) => { const ok = d.models.filter((m) => !cannot(m)); return ok.find((m) => m.id === s.model) ?? (ok.length === 1 ? ok[0] : ok.find((m) => m.id !== 'claude' && m.test) ?? ok[0] ?? null) }
+/** What one thinks with when nobody chose it; null: nothing can be used. */
+export const usual = (models) => { const ok = models.filter((m) => !cannot(m)); return ok.length === 1 ? ok[0] : ok.find((m) => m.id !== 'claude' && m.test) ?? ok[0] ?? null }
+const model = (d) => d.models.find((m) => m.id === s.model && !cannot(m)) ?? usual(d.models)
+/** The questions from the beginning, for one that lives here or comes for a task. */
+export const startAs = (comes) => { s = blank(); s.comes = comes }
 
 /** What is not answered yet, or cannot be sent. */
 function missing(d) {

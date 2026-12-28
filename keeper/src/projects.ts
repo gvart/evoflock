@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { Pace, Task } from './project-time.ts'
 import { No, PERSON, type Chat, type FileRef, type Life, type People } from './chat.ts'
 import { readStamp, type Stamp } from './steady.ts'
+import type { Seen } from './temporary.ts'
 
 /** Projects that several creatures work on together (KEEPER_DATA/board/projects.db): steps that rest on each other, who does
  *  each, who is in charge, and what it may cost. The web app and the board service each hold it open, as they do the chat.
@@ -788,6 +789,15 @@ export class Projects {
       else this.sendBack(p, s, OWNER, said!)
     })
     return { ...w, state: yes ? 'done' : 'no' }
+  }
+
+  /** What its projects say of one that is here only for some work: see temporary.ts. */
+  seenOf(me: Life): Omit<Seen, 'said'> {
+    const l = this.all<{ state: ProjectState; ended_at: number | null; changed_at: number; left_at: number | null }>('SELECT p.state, p.ended_at, p.changed_at, t.left_at FROM team t JOIN projects p ON p.id = t.project WHERE t.creature = ? AND t.life = ?', me.creature, me.life)
+    return {
+      open: l.some((p) => p.left_at === null && OPEN.includes(p.state)),
+      took: Math.max(0, ...l.map((p) => (p.state === 'done' && p.left_at === null ? p.ended_at ?? 0 : 0))), last: Math.max(0, ...l.map((p) => p.left_at ?? p.ended_at ?? p.changed_at)),
+    }
   }
 
   // ---- what a creature sees and does

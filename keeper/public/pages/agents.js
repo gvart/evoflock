@@ -4,6 +4,7 @@
 import { get, of, patch } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, takeDrafts, house, living, nameOf, stateOf } from '../lib/house.js'
+import { isTemp, rule } from '../lib/temporary.js'
 import { bar, empty, head, hereNow, sky, utabs } from '../lib/parts.js'
 import { purpose } from '../lib/purpose.js'
 import { dialog, did, icon, isPhone } from '../lib/ui.js'
@@ -57,12 +58,12 @@ function places(cx) {
 const apart = (l) => l.length > 1 && !isPhone() && innerWidth / l.length > 150
 
 function top(cx, view, needs) {
-  const l = all().filter((c) => !comes(c)), called = all().length - l.length, up = l.filter((c) => c.awake).length, n = house.needs?.count ?? 0, s = cx.state, gs = places(cx), wide = apart(gs), small = view !== 'list'
+  const l = all().filter((c) => !comes(c) && !isTemp(c)), called = all().some(comes), work = all().filter(isTemp).length, up = all().filter((c) => !comes(c) && c.awake).length, n = house.needs?.count ?? 0, s = cx.state, gs = places(cx), wide = apart(gs), small = view !== 'list'
   const set = (id) => cx.set({ group: s.group === id ? null : id, card: null })
   const add = l.length > 5 ? html`<button type="button" class="agi" onclick=${() => groupBox(cx, null)}>${icon('plus', 18)}Group</button>` : ''
   const names = gs.map((g) => html`<span key=${`g${g.id}`} style=${wide ? `flex-grow:${g.wide.toFixed(4)}` : null}><button type="button" class="agi" aria-pressed=${String(s.group === g.id)} onclick=${() => set(g.id)}><span class="el">${g.name}</span> ${g.n}</button></span>`)
   return html`<section class=${`agc${small ? ' low' : ''}${l.length < 6 ? ' few' : ''}`} aria-label="All of them">${sky(0, '', 'The night they live in')}<canvas class="ewk" key="heap" role="img" data-cx="creature" aria-label=${`All ${residents().length} of them in one crowd. The list below shows the same as text.`}></canvas>
-<header class="agh"><div><h1>Agents</h1><p>${called ? (l.length === 1 ? 'One lives here' : `${l.length} live here`) : l.length === 1 ? 'One agent' : `${l.length} agents`}, ${up === 0 ? 'all rest' : `${up} awake`}${n ? html`, <a href=${cx.href('needs')}>${n === 1 ? 'one needs you' : `${n} need you`}</a>` : ''}</p></div><label class="vh" for="ewq">Find one</label><input id="ewq" class="fd" type="search" autocomplete="off" placeholder="Name, skill or work" value=${s.find ?? ''} oninput=${(_e, i) => find(cx, i.value)}>${living().length > 1 ? html`<a class="btn agx" href=${cx.href('mix')}>${icon('mix')}Breed two</a>` : ''}<a class="btn pri" href=${cx.href('birth')} aria-label="New agent">${icon('plus')}<span>New agent</span></a></header>
+<header class="agh"><div><h1>Agents</h1><p>${called ? (l.length === 1 ? 'One lives here' : `${l.length} live here`) : l.length === 1 ? 'One agent' : `${l.length} agents`}${work ? (l.length ? `, ${work} more for some work` : '') : ''}, ${up === 0 ? 'all rest' : `${up} awake`}${n ? html`, <a href=${cx.href('needs')}>${n === 1 ? 'one needs you' : `${n} need you`}</a>` : ''}</p></div><label class="vh" for="ewq">Find one</label><input id="ewq" class="fd" type="search" autocomplete="off" placeholder="Name, skill or work" value=${s.find ?? ''} oninput=${(_e, i) => find(cx, i.value)}>${living().length > 1 ? html`<a class="btn agx" href=${cx.href('mix')}>${icon('mix')}Breed two</a>` : ''}<a class="btn pri" href=${cx.href('new')} aria-label="New agent">${icon('plus')}<span>New agent</span></a></header>
 ${wide ? html`<div class="agn_" role="group" aria-label="Groups">${names}</div>` : ''}</section>${!wide && gs.length ? html`<div class="agn_ row" role="group" aria-label="Groups">${names}${add}</div>` : ''}`
 }
 function find(cx, v) {
@@ -82,7 +83,7 @@ function listHead(cx, view) {
 function row(cx, c, needs, why) {
   const s = cx.state, now = cx.data.works.get(c.id), goal = now?.goals?.find((g) => g.status === 'active'), need = needs.get(String(c.id))?.items[0], state = stateOf(c), on = s.ticks.has(c.id)
   const tick = () => { if (on) s.ticks.delete(c.id); else s.ticks.add(c.id); cx.draw() }
-  return html`<li key=${c.id} class=${why ? 'why' : ''}><button type="button" class="ewr" data-cx="creature" data-id=${c.id} role=${s.several ? 'checkbox' : null} aria-checked=${s.several ? String(on) : null} aria-pressed=${s.several ? null : String(same(s.card, c.id))} onclick=${(_e, b) => (s.several ? tick() : open(cx, c.id, b))}>${s.several ? html`<span class=${`agk${on ? ' on' : ''}`}>${on ? icon('check', 18) : ''}</span>` : ''}${creature(c, 46, { awake: state.is === 'awake' })}<span class="agn"><span class="agb"><b class="el">${nameOf(c)}</b>${purpose(c)}</span>${need && !why ? html`<span class=${`el ${need.tone}`}><span class="vh">Needs you. </span>${need.text}</span>` : html`<span class=${why ? '' : 'el'}>${why ?? goal?.text ?? c.lastTitle ?? hereNow(c, state)}</span>`}</span>${goal?.progress?.total && !why && !need ? bar(goal.progress.done / goal.progress.total, `${goal.progress.done} of ${goal.progress.total} steps done`) : ''}</button></li>`
+  return html`<li key=${c.id} class=${why ? 'why' : ''}><button type="button" class="ewr" data-cx="creature" data-id=${c.id} role=${s.several ? 'checkbox' : null} aria-checked=${s.several ? String(on) : null} aria-pressed=${s.several ? null : String(same(s.card, c.id))} onclick=${(_e, b) => (s.several ? tick() : open(cx, c.id, b))}>${s.several ? html`<span class=${`agk${on ? ' on' : ''}`}>${on ? icon('check', 18) : ''}</span>` : ''}${creature(c, 46, { awake: state.is === 'awake' })}<span class="agn"><span class="agb"><b class="el">${nameOf(c)}</b>${isTemp(c) ? html`<span class="ppz"><span class="ppt">${c.temp.work}</span></span>` : purpose(c)}</span>${need && !why ? html`<span class=${`el ${need.tone}`}><span class="vh">Needs you. </span>${need.text}</span>` : html`<span class=${why ? '' : 'el'}>${why ?? goal?.text ?? c.lastTitle ?? hereNow(c, state)}</span>`}</span>${goal?.progress?.total && !why && !need ? bar(goal.progress.done / goal.progress.total, `${goal.progress.done} of ${goal.progress.total} steps done`) : ''}</button></li>`
 }
 /** One that comes for a task: what it is at or was, how often it came, and a task for it. */
 function caller(cx, c, needs, why) {
@@ -92,9 +93,9 @@ function caller(cx, c, needs, why) {
   return html`<li key=${c.id} class=${`otc${works ? '' : ' off'}`} data-cx="creature" data-id=${c.id}>${s.several ? html`<button type="button" class="ewr" role="checkbox" aria-checked=${String(on)} onclick=${() => { if (on) s.ticks.delete(c.id); else s.ticks.add(c.id); cx.draw() }}><span class=${`agk${on ? ' on' : ''}`}>${on ? icon('check', 18) : ''}</span>${creature(c, 46, { awake: works })}<span class="agn"><b class="el">${name}</b><span class="el">${chip}</span></span></button>` : html`${creature(c, 46, { awake: works })}<a class="otn" href=${cx.href('home', { c: c.id })}>${words}</a><a class="btn" href=${works && at ? cx.href('jobs', { sub: at.id }) : cx.href('home', { c: c.id })} aria-label=${works && at ? `Watch ${name}` : `Give ${name} a task`}>${works && at ? 'Watch' : 'Give a task'}</a>`}</li>`
 }
 function list(cx, needs, { q, by, list: hit }) {
-  const s = cx.state, k = q && s.skills?.q === (s.find ?? '').trim() ? s.skills : null, waits = q.length > 1 && !k, away = k?.unread ?? [], here = hit.filter((c) => !comes(c)), called = hit.filter(comes)
+  const s = cx.state, k = q && s.skills?.q === (s.find ?? '').trim() ? s.skills : null, waits = q.length > 1 && !k, away = k?.unread ?? [], here = hit.filter((c) => !comes(c) && !isTemp(c)), called = hit.filter(comes), work = hit.filter((c) => isTemp(c) && !comes(c))
   const says = !q ? '' : waits ? 'Looking at what they can do.' : k?.failed ? 'What they can do can’t be looked at just now.' : `${k?.found.length ? 'Best first, by their jobs, tests and what they know.' : ''}${away.length ? ` ${listed(away.map((x) => x.name ?? 'One'))} could not be looked at: ${away.length > 1 ? 'their computers don’t' : 'its computer doesn’t'} say what ${away.length > 1 ? 'they know' : 'it knows'}.` : ''}`
-  return html`<p class="sm agf" role="status">${says}</p>${here.length ? html`<ul class="agr" aria-label="Agents">${here.map((c) => row(cx, c, needs, by.get(c.id)?.why))}</ul>` : waits || called.length ? '' : html`<p class="ewp">${q ? 'Nobody has that name, did that lately or is good at it.' : 'Nobody just now.'}</p>`}${called.length ? html`<div class="oth"><h2>Come for a task</h2><p>They start when called, hand in the result and are gone again.</p></div><ul class="otg" aria-label="Come for a task">${called.map((c) => caller(cx, c, needs, by.get(c.id)?.why))}</ul>` : ''}${q || cx.state.several ? '' : newestDrafts(cx)}${together(cx)}`
+  return html`<p class="sm agf" role="status">${says}</p>${here.length ? html`<ul class="agr" aria-label="Agents">${here.map((c) => row(cx, c, needs, by.get(c.id)?.why))}</ul>` : waits || called.length || work.length ? '' : html`<p class="ewp">${q ? 'Nobody has that name, did that lately or is good at it.' : 'Nobody just now.'}</p>`}${work.length ? html`<div class="oth"><h2>Here for some work</h2><p>They leave a day after it is done. <a href=${cx.href('temporary')}>What happens then</a></p></div><ul class="agr" aria-label="Here for some work">${work.map((c) => row(cx, c, needs, by.get(c.id)?.why))}</ul>` : ''}${called.length ? html`<div class="oth"><h2>Come for a task</h2><p>They start when called, hand in the result and are gone again.</p></div><ul class="otg" aria-label="Come for a task">${called.map((c) => caller(cx, c, needs, by.get(c.id)?.why))}</ul>` : ''}${q || cx.state.several ? '' : newestDrafts(cx)}${together(cx)}`
 }
 /** What is done with all that are ticked. */
 function together(cx) {
@@ -127,11 +128,11 @@ ${items.length ? dayPaint(cx, items) : empty('No days to plan', lost.length ? 'W
 /** The tabs of the page: who lives here, the drafts, what is on evoflock.com, and those whose life is over. */
 function tabs(cx, view) {
   const d = cx.data ?? {}, n = (v) => (v ? html` <span class="agct">${v}</span>` : '')
-  return [['list', 'Live here', all().filter((c) => !c.host || c.alive).length], ['drafts', 'Drafts', d.drafts?.drafts.length ?? house.drafts.length], ['published', 'Published', d.site?.agents?.length], ['past', 'Past agents', d.past]].map(([k, name, count]) => ({ to: to(cx, k), name, mark: n(count), on: view === k || (k === 'list' && ['days', 'bodies'].includes(view)) }))
+  return [['list', 'Live here', all().filter((c) => (!c.host || c.alive) && !isTemp(c)).length], ['drafts', 'Drafts', d.drafts?.drafts.length ?? house.drafts.length], ['published', 'Published', d.site?.agents?.length], ['past', 'Past agents', d.past]].map(([k, name, count]) => ({ to: to(cx, k), name, mark: n(count), on: view === k || (k === 'list' && ['days', 'bodies'].includes(view)) }))
 }
 function files(cx, view) {
-  const l = all().filter((c) => !comes(c)).length, n = cx.data?.drafts?.drafts.length ?? 0, lives = !l ? 'Nobody lives here yet' : l === 1 ? 'One lives here' : `${l} live here`
-  const add = html`<a class="btn" href=${cx.href('genome', { sub: 'bring' })}>${icon('up', 18)}Bring a file</a><a class="btn pri" href=${cx.href('birth')}>${icon('plus', 18)}New agent</a>`
+  const l = all().filter((c) => !comes(c) && !isTemp(c)).length, n = cx.data?.drafts?.drafts.length ?? 0, lives = !l ? 'Nobody lives here yet' : l === 1 ? 'One lives here' : `${l} live here`
+  const add = html`<a class="btn" href=${cx.href('genome', { sub: 'bring' })}>${icon('up', 18)}Bring a file</a><a class="btn pri" href=${cx.href('new')}>${icon('plus', 18)}New agent</a>`
   return html`<div class="ag">${head({ title: 'Agents', line: view === 'drafts' ? `${lives}, ${n === 1 ? 'one waits as a draft' : n ? `${n} wait as drafts` : 'no drafts wait'}` : 'What you have on evoflock.com', right: view === 'drafts' ? add : publishedRight(cx), tabs: tabs(cx, view), label: 'Agents' })}<div class="agm">${cx.data?.view !== view ? waiting() : view === 'drafts' ? draftsView(cx) : publishedView(cx)}</div></div>`
 }
 
@@ -142,13 +143,13 @@ export default {
   async load(cx) {
     const view = viewOf(cx), l = living(), g = (path) => quiet(get(path, cx.signal)), was = cx.data ?? {}
     const [ties, works, roles, jobs, more, family] = await Promise.all([g('/chat/ties'), worksOf(l, cx.signal), g('/roles'), view === 'list' && l.some(comes) ? g('/jobs') : null,
-      view === 'bodies' ? get('/society/evolution', cx.signal) : view === 'days' ? Promise.all(l.map(async (c) => [c.id, await quiet(of(c.id).get('/settings', cx.signal))])) : null, view === 'past' ? get('/family', cx.signal) : view === 'list' && was.past === undefined ? g('/family') : null])
+      view === 'bodies' ? get('/society/evolution', cx.signal) : view === 'days' ? Promise.all(l.map(async (c) => [c.id, await quiet(of(c.id).get('/settings', cx.signal))])) : null, view === 'past' ? Promise.all([get('/family', cx.signal), rule(cx.signal)]).then(([f, r]) => ({ ...f, rule: r })) : view === 'list' && was.past === undefined ? g('/family') : null])
     if (view === 'drafts' || (view === 'list' && was.drafts === undefined)) { was.drafts = await get('/drafts', cx.signal).catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null }); takeDrafts(was.drafts) }
     if (view === 'published' && (!was.site || was.view !== view)) was.site = await loadPublished(cx)
     const d = { view, drafts: was.drafts, site: was.site, ties, works, groups: roles?.groups ?? was.groups ?? [], jobs: jobs?.jobs ?? was.jobs, lives: was.lives, past: family ? pastOf(family.people).length : was.past }
     if (view === 'bodies') d.bodies = { rules: more.rules, by: new Map(more.creatures.map((x) => [String(x.creatureId), x.evolution])), locks: new Map([...works].map(([id, x]) => [String(id), x.lock])) }
     if (view === 'days') d.settings = new Map(more)
-    if (view === 'past') { d.people = family.people; cx.data = d; void moreOf(cx, pastOf(d.people)) }
+    if (view === 'past') { d.people = family.people; d.rule = family.rule; cx.data = d; void moreOf(cx, pastOf(d.people)) }
     return d
   },
   view(cx) {
