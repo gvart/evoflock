@@ -1,7 +1,5 @@
 // Drafts in training: the first page of the lab, the tab of a draft, one task, the choice between two works in Talk, and the one yes.
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { demo, type Demo } from './fixtures/demo.ts'
@@ -108,8 +106,8 @@ test('a draft that nobody trains yet is given to the agent that wrote it, in Tal
 })
 
 test('two films stand side by side in Talk, once, and whose is whose is said after the choice', async ({ page }) => {
-  const dir = mkdtempSync(join(tmpdir(), 'films-')), film = (name: string, colour: string) => { execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${colour}:s=320x180:d=1`, '-pix_fmt', 'yuv420p', join(dir, name)]); return readFileSync(join(dir, name)) }
-  voices(house).question(3, 'Which is better? “Twelve seconds that sell an umbrella.”', [{ text: 'A is better', name: 'A.mp4', data: film('A.mp4', 'navy') }, { text: 'B is better', name: 'B.mp4', data: film('B.mp4', 'teal') }, { text: 'Both the same' }, { text: 'Neither is good' }], { about: 'Training Vista', which: 'aabbccdd' })
+  const film = (name: string) => readFileSync(join(import.meta.dirname, 'fixtures', name))
+  voices(house).question(3, 'Which is better? “Twelve seconds that sell an umbrella.”', [{ text: 'A is better', name: 'A.mp4', data: film('film-a.mp4') }, { text: 'B is better', name: 'B.mp4', data: film('film-b.mp4') }, { text: 'Both the same' }, { text: 'Neither is good' }], { about: 'Training Vista', which: 'aabbccdd' })
   const wrong = await enter(page, house.base, '#/untried', { width: 1440, height: 900 })
   await here(page).getByRole('link', { name: 'Choose in Talk' }).click()
   const card = here(page).getByRole('article').filter({ hasText: 'Which is better?' })
