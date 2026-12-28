@@ -74,7 +74,7 @@ export class Afar {
 /** Those who live here, and those afar. */
 export const withAfar = (here: People, afar: People): People => {
   const of = (id: number) => (id >= REMOTE_BASE ? afar : here)
-  return { ids: () => [...here.ids(), ...afar.ids()], name: (id) => of(id).name(id), life: (id) => of(id).life(id), comes: (id) => of(id).comes?.(id) ?? null, wants: (id) => of(id).wants?.(id) ?? null }
+  return { ids: () => [...here.ids(), ...afar.ids()], name: (id) => of(id).name(id), life: (id) => of(id).life(id), comes: (id) => of(id).comes?.(id) ?? null, wants: (id) => of(id).wants?.(id) ?? null, room: (id) => of(id).room?.(id) ?? null }
 }
 
 /** What a host agent adds to a call of its creature, so that the chat knows which life is calling. */

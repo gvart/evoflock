@@ -9,6 +9,8 @@ import { readLives } from '../src/lives.ts'
 import { lockOf } from '../src/lock.ts'
 import { readOnTask } from '../src/on-task.ts'
 import { readPause } from '../src/pause.ts'
+import { LARGE_FROM_MB, readRoom } from '../src/room.ts'
+import { totalmem } from 'node:os'
 import { T } from './fixtures/life.ts'
 import { mindWorld } from './fixtures/minds.ts'
 
@@ -154,4 +156,18 @@ test('its person can pause it: nobody calls it then, and one at a task stops whe
   await w.step(true)
   await w.step(false)
   assert.deepEqual([w.task()!.gone, w.up(), w.texts()], [true, false, ['I check numbers.']])
+})
+
+test('its person gives an agent in a container more memory, from its next start', async () => {
+  const w = await world()
+  assert.equal(readRoom(w.p.keeper), 2)
+  await w.no({ do: 'room-set', creature: w.id, memory: 8 }, 400, /2 or 4/)
+  await w.no({ do: 'room-set', creature: w.id, memory: 4, more: 1 }, 400, /unexpected/)
+  await w.no({ do: 'room-set', creature: 1, memory: 4 }, 409, /on the computer itself/)
+  if (totalmem() / 1024 / 1024 >= LARGE_FROM_MB) {
+    await w.ok({ do: 'room-set', creature: w.id, memory: 4 })
+    assert.equal(readRoom(w.p.keeper), 4)
+  } else await w.no({ do: 'room-set', creature: w.id, memory: 4 }, 409, /too little memory/)
+  await w.ok({ do: 'room-set', creature: w.id, memory: 2 })
+  assert.deepEqual([readRoom(w.p.keeper), existsSync(join(w.p.keeper, 'room.json'))], [2, false])
 })

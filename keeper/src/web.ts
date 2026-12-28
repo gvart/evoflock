@@ -1,4 +1,6 @@
 import { kindsBy } from './wants.ts'
+import { LARGE_FROM_MB, readRoom } from './room.ts'
+import { totalmem } from 'node:os'
 import { Board, type ImageRef } from './board.ts'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
@@ -1443,6 +1445,13 @@ function makeSite(o: SiteOptions) {
     return json(res, r.ok ? 200 : 409, out)
   }
   /** One that lives here comes for tasks from now on, or the other way round. */
+  async function roomRoute(req: IncomingMessage, res: ServerResponse) {
+    let b: Record<string, unknown>
+    try { b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    const r = await ask({ do: 'room-set', memory: b.memory })
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: 'room-set', ok: r.ok, ...(typeof b.memory === 'number' ? { memory: b.memory } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    return r.ok ? json(res, 200, { ok: true }) : json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
+  }
   async function onTaskRoute(req: IncomingMessage, res: ServerResponse) {
     let b: Record<string, unknown>
     try { b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
@@ -2198,6 +2207,7 @@ function makeSite(o: SiteOptions) {
     }
     if (method === 'PUT' && path === '/api/bounds') return boundsRoute(req, res)
     if (method === 'PUT' && path === '/api/creature/on-task') return onTaskRoute(req, res)
+    if (method === 'PUT' && path === '/api/creature/room') return roomRoute(req, res)
     if (method === 'POST' && path === '/api/command') return command(req, res)
     if (method === 'POST' && path === '/api/genomes' && !o.scoped) return genomeChange(req, res)
     const gd = /^\/api\/genomes\/([a-z0-9]{12})$/.exec(path)
@@ -2441,6 +2451,7 @@ function makeSite(o: SiteOptions) {
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
       /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}),
       state: c?.state ?? 'empty', day: c?.day ?? null, ...(c?.colours ? { colours: c.colours } : {}), ...(c?.pattern ? { pattern: c.pattern } : {}),
+      /** in a container: how much memory it may use, in GB, and whether this computer has enough for more */ ...(o.keeperData ? { room: { memoryGb: readRoom(o.keeperData), larger: totalmem() / 1024 / 1024 >= LARGE_FROM_MB } } : {}),
       /** it comes for tasks: whether it is made ready for that yet, and is here now */ ...(task ? { onTask: { minutes: task.minutes, ready: task.ready, here: !task.gone, agents: task.agents === true } } : {}),
       /** for a page over many: how it rests, until when, and whether it waits for its person */
       paused: c !== null && c.state !== 'dead' && (task ? task.held === true : pausedNow()), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
@@ -2736,7 +2747,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
   const all = () => { const by = handed(); return [...list().flatMap((c) => {
     const s = siteOf(c.id)
     if (!s) return []
-    try { return [{ id: c.id, runtime: c.runtime, ...s.listing(), ...(by.has(c.id) ? { handed: by.get(c.id) } : {}), ...(fed ? { host: null } : {}) }] } catch (err) { console.error('web: creature', c.id, err); return [] }
+    try { return [{ id: c.id, runtime: c.runtime, ...s.listing(), ...(c.runtime === 'container' ? {} : { room: undefined }), ...(by.has(c.id) ? { handed: by.get(c.id) } : {}), ...(fed ? { host: null } : {}) }] } catch (err) { console.error('web: creature', c.id, err); return [] }
   }), ...(fed?.fed.creatures() ?? [])] }
   const society = () => {
     const creatures = list().flatMap((c) => {

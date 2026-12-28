@@ -349,7 +349,7 @@ export class Projects {
   private needsOf(p: Project): { who: Who; lack: Lack }[] {
     if (!this.people.wants || ['done', 'ended'].includes(p.state)) return []
     const ids = [...new Set([...this.team(p).map((l) => l.creature), ...this.steps(p).filter((s) => s.state !== 'dropped' && s.calls !== null).map((s) => s.calls!)])].filter((id) => id !== PERSON)
-    return ids.flatMap((id) => { const w = this.people.wants!(id); return w ? [{ who: { id, name: this.people.name(id) }, lack: lackOf(w, this.has?.(id) ?? null) }] : [] })
+    return ids.flatMap((id) => { const w = this.people.wants!(id); return w ? [{ who: { id, name: this.people.name(id) }, lack: lackOf(w, this.has?.(id) ?? null, this.people.room?.(id) ?? null) }] : [] })
   }
   /** The agent that comes for a task and is called for a step, by its number or name; null for none. */
   private comer(x: unknown): Life | null {
@@ -370,7 +370,7 @@ export class Projects {
       if (by.creature === PERSON) return []
       const rests = this.restsOn(s).filter((x) => x.state === 'done' || x.state === 'shown')
       const text = [`This is one step of the project ${JSON.stringify(p.name)}${p.about ? `, which is about: ${short(p.about, 600)}` : ''}`, `Your step: ${s.title}${s.about ? `\n${s.about}` : ''}`, ...(s.said ? [`Asked of it now: ${s.said}`] : []),
-        ...rests.map((x) => `It rests on the step ${JSON.stringify(x.title)}, of which came: ${short(x.result ?? '', 500)}`), 'The files that belong to it come with this. Hand in what you made as files, and say in three lines what you made, what you assumed, and what should be checked.'].join('\n\n')
+        ...rests.map((x) => `It rests on the step ${JSON.stringify(x.title)}, of which came: ${short(x.result ?? '', 500)}`), 'The files that belong to it come with this. Hand in what you made as files, and say in a few lines what you made, what you assumed, and what should be checked. For everything in it that is not your own work (music, pictures, sounds, a voice, words of others), say where it is from and under which licence it may be used; if you do not know, say so.'].join('\n\n')
       const files = [...JSON.parse(p.files) as FileRef[], ...rests.flatMap((x) => JSON.parse(x.files) as FileRef[])]
       return [{ step: s.id, by, who: { creature: s.calls!, life: s.calls_life! }, text: short(text, 4000), files: files.filter((f, i) => files.findIndex((x) => x.id === f.id) === i).slice(0, 20) }]
     })
