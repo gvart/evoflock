@@ -661,7 +661,7 @@ test('a wake whose cost is not known has none, not $0', async () => {
   const { w, call, close } = await world()
   try {
     const db = w.brain()
-    const row = db.prepare("INSERT INTO wakes (id, reason, started_at, ended_at, status, cost_usd) VALUES (?, 'timer', ?, ?, 'done', 0)")
+    const row = db.prepare("INSERT INTO wakes (id, reason, started_at, ended_at, status, cost_usd, pays) VALUES (?, 'timer', ?, ?, 'done', 0, 'money')")
     row.run(90, Date.now() - 5000, Date.now()); row.run(91, Date.now() - 4000, Date.now())
     db.close()
     w.log.append({ at: 1, wakeId: 90, source: 'creature', type: 'cost-unknown', payload: {} })

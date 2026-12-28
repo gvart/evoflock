@@ -1,3 +1,4 @@
+import type { Pays } from './plan-use.ts'
 import type { DatabaseSync } from 'node:sqlite'
 import { reachable, ambient, dur, isThinker } from './saidvsdid.ts'
 import { readIndex, versionFiles } from './version-list.ts'
@@ -152,7 +153,7 @@ export const cutSteps = (steps: Step[], exact = 2000, result = 500) => steps.map
 // what a creature or a page wrote must not move the cursor, turn the line round or end it, where the file is shown
 const plain = (s: string) => s.replace(/\r\n/g, '\n').replace(/[^\P{C}\n\t]|[\u2028\u2029]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`)
 /** As a file: whole, each line of what it ran and got marked, so that none of it can pass for a step. */
-export function stepsText(o: { name: string | null; title: string | null; wake: Span; cost: number | null; now: number; timeZone: string } & ReturnType<typeof stepsOf>): string {
+export function stepsText(o: { name: string | null; title: string | null; wake: Span; cost: number | null; pays?: Pays; /** the part of the plan's week it took */ week?: number | null; now: number; timeZone: string } & ReturnType<typeof stepsOf>): string {
   const day = new Intl.DateTimeFormat('sv-SE', { timeZone: o.timeZone, dateStyle: 'short', timeStyle: 'medium' })
   const time = new Intl.DateTimeFormat('sv-SE', { timeZone: o.timeZone, timeStyle: 'medium' })
   const { startedAt, endedAt } = o.wake
@@ -164,7 +165,7 @@ export function stepsText(o: { name: string | null; title: string | null; wake: 
     'From the record the app keeps, not from its own words. The number of a step is its place in that record.',
     `Times are in ${o.timeZone}.`, '',
     `Awake: ${day.format(startedAt)} to ${endedAt === null ? 'now' : day.format(endedAt)}, ${dur((endedAt ?? o.now) - startedAt)}`,
-    `Cost: ${o.cost === null ? 'not known' : `$${o.cost.toFixed(2)}`}`,
+    o.pays === 'plan' ? `Used: ${o.week == null ? 'not known' : `${Math.round(o.week * 1000) / 10}% of the week of its plan`}` : o.pays === 'time' ? 'Cost: its model has no price' : `Cost: ${o.cost === null ? 'not known' : `$${o.cost.toFixed(2)}`}`,
     `Open to others: ${o.open.length}${list(o.open)}`,
     `Files changed: ${o.changed.count}${list(o.changed.files)}${o.changed.count > o.changed.files.length ? ', …' : ''}${o.changed.whole ? '' : ' (only those it wrote itself; what its commands changed is not seen on this machine)'}`,
   ]

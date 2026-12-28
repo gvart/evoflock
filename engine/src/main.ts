@@ -167,6 +167,7 @@ const life = new Life({ brain, adapter, config, clock, journal, body: { ...detec
   calls: callsFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   projects: projectsFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   place: placeFrom(process.env.PLACE_URL, process.env.PLACE_TOKEN),
+  claudePays: process.env.ANTHROPIC_API_KEY && !process.env.CLAUDE_CODE_OAUTH_TOKEN ? "money" : "plan",
   purse: process.env.MIND_URL && process.env.MIND_TOKEN ? purse(process.env.MIND_URL, process.env.MIND_TOKEN, clock) : null,
 });
 life.recover();

@@ -33,7 +33,7 @@ export function aboutOf(it) {
 /** Where all of it is, when it has a page. */
 function placeOf(cx, it) {
   const w = it.wait
-  if (!w) return it.kind === 'wrote' ? (roomWith(it.id) ? ['Open Talk', cx.href('talk', { sub: roomWith(it.id).id })] : null) : it.id === null ? null : it.kind === 'odd' ? ['See what it did', cx.href('said', { c: it.id })] : it.kind === 'spends' ? ['See what it costs', cx.href('limits', { c: it.id })] : ['See the agent', cx.href('home', { c: it.id })]
+  if (!w) return it.kind === 'wrote' ? (roomWith(it.id) ? ['Open Talk', cx.href('talk', { sub: roomWith(it.id).id })] : null) : it.id === null ? null : it.kind === 'odd' ? ['See what it did', cx.href('said', { c: it.id })] : it.kind === 'spends' ? [it.reason.what.startsWith('plan') ? 'See what it may use' : 'See what it costs', cx.href('limits', { c: it.id })] : ['See the agent', cx.href('home', { c: it.id })]
   if (w.whiteboard) return ['Open the whiteboard', whereOf(cx, w)]
   if (w.project) return ['Open the project', whereOf(cx, w)]
   if (w.job) return ['Open the job', whereOf(cx, w)]
@@ -51,6 +51,8 @@ async function fetchWhole(cx, it) {
   cx.draw()
 }
 
+/** The part of the plan's five hours that is offered to one that uses a lot of it. */
+const QUARTER = 0.25
 const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); return d.getTime() }
 const putOff = (id, until) => post(`/needs/${id}`, { later: until })
 const haveBack = async (list) => { const all = await Promise.all(list.map((l) => putOff(l.id, null))); takeNeeds(all.at(-1).needs, clock()) }
@@ -101,7 +103,7 @@ export function needCard(cx, it, { link = false } = {}) {
   } else {
     const step = (body, told) => act(cx, it, body, told, { done: () => {} })
     acts = it.kind === 'failed' ? (it.reason.what === 'login' ? html`<a class="btn pri" href=${cx.href('models')}>Sign in again</a>${b('Try again', () => step({ do: 'wake-now' }, 'Trying again'))}` : it.reason.what === 'birth' ? '' : b('Try again', () => step({ do: 'wake-now' }, 'Trying again'), ' pri'))
-      : it.kind === 'spends' ? html`${b('Pause it', () => step({ do: 'pause' }, 'Paused'), ' pri')}${b('At most $1 a day', () => step({ do: 'at-most', day: 1 }, 'At most $1 a day from now on'))}` : html`<a class="btn pri" href=${place[1]}>See what it did</a>${alone ? b('It was fine', () => itWasFine(cx, it)) : ''}`
+      : it.kind === 'spends' ? html`${b('Pause it', () => step({ do: 'pause' }, 'Paused'), ' pri')}${['limit', 'usual'].includes(it.reason.what) ? b('At most $1 a day', () => step({ do: 'at-most', day: 1 }, 'At most $1 a day from now on')) : ['plan-day', 'plan-five'].includes(it.reason.what) && it.spent?.plan?.fiveOf > QUARTER ? b('At most 25% of 5 hours', () => step({ do: 'part', five: QUARTER }, 'At most 25% of the plan’s five hours from now on')) : ''}` : html`<a class="btn pri" href=${place[1]}>See what it did</a>${alone ? b('It was fine', () => itWasFine(cx, it)) : ''}`
   }
   const shown = place && !(w?.whiteboard && w.answer === 'yes') && w?.answer !== 'look' && it.kind !== 'odd'
   // the field comes with a press where a button is an answer too, so that one question is one look

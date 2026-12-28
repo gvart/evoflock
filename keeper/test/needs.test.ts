@@ -8,6 +8,7 @@ import { sameAct } from '../src/fine.ts'
 import { EventLog } from '../src/log.ts'
 import { readSteps } from '../src/many.ts'
 import { Gathering, ofBody, readNeeds, reasonsOf, type Facts, type One, type Wait } from '../src/needs.ts'
+import type { PlanSpent } from '../src/plan-use.ts'
 import type { Command, Result } from '../src/helper.ts'
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
@@ -35,6 +36,22 @@ test('one that spends a lot: near its limit, or twice what it usually does; not 
   assert.deepEqual(kinds(spent(5, null)), ['spends usual'])
   assert.equal(reasonsOf({ ...calm, ...spent(3.1, 0.8) })[0]!.text, '$3.10 since midnight. On other days $0.80.')
   assert.deepEqual(kinds({ ...spent(3, 1, 3), limited: true }), [], 'a limit was set today')
+})
+
+test('on a plan it goes by parts of the plan, never by dollars', () => {
+  const plan = (over: Partial<PlanSpent>, today = 0) => ({ spent: { today, usual: null, of: null, plan: { today: 0, usual: 0.03, five: 0, fiveOf: 1, week: 0, weekOf: 0.5, ...over } } })
+  const said = (x: Partial<Facts>) => reasonsOf({ ...calm, ...x }).map((r) => [r.what, r.text])
+  assert.deepEqual(kinds(plan({}, 40)), [], 'what it paid by use before it had a plan is another thing')
+  assert.deepEqual(said(plan({ today: 0.12, week: 0.2 })), [['plan-day', '12% of your plan’s week since midnight. On other days 3%.']])
+  assert.deepEqual(kinds(plan({ today: 0.09 })), [], 'twice its usual, and still little')
+  assert.deepEqual(kinds(plan({ today: 0.12, usual: 0.08 })), [])
+  assert.deepEqual([kinds(plan({ today: 0.19, usual: null })), kinds(plan({ today: 0.2, usual: null }))], [[], ['spends plan-day']])
+  assert.deepEqual(said(plan({ five: 0.5 })), [['plan-five', 'It used 50% of your plan’s five hours by itself. All who think with your plan share them.']])
+  assert.deepEqual(kinds(plan({ five: 0.24, fiveOf: 0.25 })), [], 'that part was chosen')
+  assert.deepEqual(kinds(plan({ today: 0.02, week: 0.46 })), ['spends plan-week'])
+  assert.deepEqual(kinds(plan({ today: 0.01, week: 0.48 })), [], 'it was said on the day it got there')
+  assert.deepEqual(kinds({ spent: { today: 6, usual: null, of: null, key: true } }), ['spends key'])
+  for (const x of [plan({ today: 0.3 }), plan({ five: 0.9 }), plan({ week: 0.5, today: 0.1 })]) assert.doesNotMatch(said(x)[0]![1]!, /\$/)
 })
 
 test('a pause answers what failed and what it spends, but not what looks odd or what it wrote', () => {
@@ -136,7 +153,7 @@ test('the list over all creatures: who failed and who wrote, and nobody once tha
     await call('GET', '/api/needs') // the marks of what was read begin now
     const first = (await call('GET', '/api/needs')).body
     assert.deepEqual([first.creatures, first.total, first.unseen], [[], 2, []])
-    assert.equal(first.spentToday, 0.71)
+    assert.equal(first.spentToday, 0, 'what a plan did is not billed')
     w.now.t += MIN
     const db = w.brain()
     db.prepare("INSERT INTO messages (direction, text, at) VALUES ('out', 'Do you want to hear it?', ?)").run(w.now.t)
@@ -262,7 +279,7 @@ test('many are paused at once, and undo wakes only those that it paused', async 
 
 test('a list with one wrong step does nothing at all', async () => {
   for (const steps of [undefined, [], [{ creature: 1 }], [{ creature: 1, do: 'creature-end' }], [{ creature: 1, do: 'toString' }], [{ creature: 0, do: 'pause' }], [{ creature: '../1', do: 'pause' }], [{ creature: 1, do: 'pause', text: 'x' }],
-    [{ creature: 1, do: 'pause' }, { creature: 1, do: 'resume' }], [{ creature: 1, do: 'at-most' }], [{ creature: 1, do: 'at-most', day: 0 }], [{ creature: 1, do: 'limit', model: 'm', day: '1', week: null }]]) assert.throws(() => readSteps({ steps }), Error, JSON.stringify(steps))
+    [{ creature: 1, do: 'pause' }, { creature: 1, do: 'resume' }], [{ creature: 1, do: 'at-most' }], [{ creature: 1, do: 'at-most', day: 0 }], [{ creature: 1, do: 'limit', model: 'm', day: '1', week: null }], [{ creature: 1, do: 'part' }], [{ creature: 1, do: 'part', five: 0 }], [{ creature: 1, do: 'part', five: 1.5 }]]) assert.throws(() => readSteps({ steps }), Error, JSON.stringify(steps))
   const { sent, call, close } = await world()
   try {
     assert.equal((await call('POST', '/api/many', { steps: [{ creature: 1, do: 'pause' }, { creature: 2, do: 'end' }] })).status, 400)
@@ -279,11 +296,15 @@ test('at most so much a day only ever lowers a limit; undo gives back what was, 
     const many = async (step: Record<string, unknown>) => (await fetch(w.base + '/api/many', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ steps: [{ creature: 1, ...step }] }) })).json() as any
     const now = async () => (await m.s.handle({ do: 'creature-model-get' })).mind!
     assert.match((await many({ do: 'at-most', day: 1 })).results[0].error, /thinks with a plan/)
+    const part = await many({ do: 'part', five: 0.25 })
+    assert.deepEqual([part.ok, part.undo], [true, [{ creature: 1, do: 'part', five: 1 }]], part.results[0].error)
+    assert.equal((await many({ do: 'part', five: 0.25 })).results[0].same, true)
 
     m.saved('openrouter', { money: { price: PRICE, deepPrice: null, day: 5, week: 10, checkedAt: 1 } })
     m.listed.now = [{ id: 'z/plain', price: PRICE, contextWindow: 64_000 } as never]
     const given = await m.s.handle({ do: 'creature-model', model: 'openrouter', limit: { kind: 'money', day: null, week: 9 } })
     assert.equal(given.ok, true, given.error)
+    assert.match((await many({ do: 'part', five: 0.5 })).results[0].error, /does not think with a plan/)
     assert.equal((await many({ do: 'at-most', day: 6 })).results[0].same, true, 'all of its model is 5 a day already')
     assert.match((await many({ do: 'at-most', day: 1 })).results[0].error, /One answer from this model can cost up to \$1\.12/)
     const r = await many({ do: 'at-most', day: 2 })

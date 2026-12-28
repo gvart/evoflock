@@ -432,6 +432,11 @@ No creature is told of its family by the app. When you told it, the page says so
 creature, and the short tests of a model. A creature that signed in for itself with a plan has `plan` and no dollars, as a plan has no price for
 a single thought.
 
+**On a plan nothing is billed**, so its use is told in parts of the plan and never in dollars. Every wake (`/api/wakes/<id>`, its steps, the day and the week)
+says in `pays` how it was paid: `money` (a model with a price; `costUsd`), `plan` (`week` is the part of the plan's week it used, 0 to 1) or `time` (no price, and
+no use that is known: a free model, one of your own, a ChatGPT plan). `costUsd` is `null` unless it is `money`. Each wake goes by the model it thought with, also when that
+changed during the day. `pays` in `GET /api/creatures` is how it is now. In the list of who needs you, `spent.plan` has `today`, `usual`, `five`, `fiveOf`, `week` and `weekOf`.
+
 `GET /api/costs/days?days=7` looks back over 1 to 56 days, today last: `days` has each day from midnight to midnight where you live, with `usd`. `creatures` (each life by itself, so
 one that ended keeps what it spent), `models`, `lab` and `tests` have `usd` and their own `days`, one amount for each of those. A model with `name` null was removed since. A copy that was made for the
 lab counts as the lab's. `since` is the first call that is still kept: calls are kept for 60 days, and before it nothing is known. What a job or a project cost since a time (`from`, in milliseconds) is in
@@ -761,7 +766,7 @@ urgent first, with the sentence to show, and `counts` for each reason:
 | `failed` | it could not be born, its program has not run for 20 minutes, or its last wake ended in error | it wakes well, it is paused, or for 10 minutes after you told it to wake |
 | `odd` | something from Said vs did that can go on or run again, done while it slept and never told; or its record was changed | you call it fine. A changed record stays |
 | `asks` | something waits for your answer; see below. A call or an act of a role waits 7 days | you answer |
-| `spends` | since midnight it used 90% of its limit in money; or at least $1 and twice its usual day; or $5 where it has lived less than three days | it is paused, or gets a limit today |
+| `spends` | with a model that has a price: since midnight it used 90% of its limit in money; or at least $1 and twice its usual day; or $5 where it has lived less than three days. With your plan: since midnight it used 10% of the week and twice its usual day (20% where three days are not known yet); or half of the five hours; or 90% of its part of the week | it is paused, or gets a limit today |
 | `wrote` | a message you have neither answered nor put aside; to read it is not enough | you write to it, or put it aside |
 
 **Two numbers for every page.** `count` says how many need you: the rows, and what is in `others`. Pages about agents show
@@ -825,9 +830,9 @@ those that nobody could ask: a brain that cannot be read, a host that is away or
 only when it is empty too. What creatures on paired hosts wrote is in the list once their host is updated too.
 
 `POST /api/many` with `{"steps":[{"creature":2,"do":"pause"},{"creature":"h1:3","do":"at-most","day":1}]}` does something with
-many. A step is `pause`, `resume`, `wake-now`, `day` (see "Its day, on call and pauses"), `at-most` (lowers what it may cost a day, never raises it) or `limit`. The
+many. A step is `pause`, `resume`, `wake-now`, `day` (see "Its day, on call and pauses"), `at-most` (lowers what it may cost a day, never raises it), `part` (`five`: how much of the plan's five hours it may use, 0 to 1) or `limit`. The
 answer says for each what came of it, and `undo` is the list of steps to send back to undo it. A wake that was asked for
-cannot be undone. `at-most` is for models with a price; with a plan or a model of your own there is none.
+cannot be undone. `at-most` is for models with a price, `part` for those who think with your plan.
 
 `POST /api/saidvsdid/fine` with the `kind` and `subject` of a thing in Said vs did calls it fine: the same by this creature,
 in this life, is not shown again. If it was awake when you said so, the same done while it sleeps, untold, is still shown.
@@ -1606,7 +1611,7 @@ You say what should be done, one creature does it, and you get the result back: 
   Of those on paired computers only what they know is seen; the ones whose computer is away, or has an older version, are in `unread`. Copies are left out. 400 when no word is left to look for.
 - **A result** can have a title, a line about it, a text, a list of things (such as three presents with their prices) and up to 20 files of 100 MB each. The files are at `GET /api/chat/files/<id>`.
 - **How it did it** has two parts: `said`, the steps in its own words, and `seen`, what the observatory's record shows for the time it was at the job, with the wakes to open for every step. `seen` also holds what else it did in that time.
-- **What it cost** (`cost`, in dollars) is on each time it was done, and on the job for all its times that are kept. The relay counts it, with everything else the creature did meanwhile, and it is looked at every minute, so `null` means not known yet. `counted: false` means that some of it was done on a plan or by a free model, which have no price: that part is not in `usd`. No job is stopped for its cost.
+- **What it cost** (`cost`: dollars in `usd`, and in `week` the part of your plan's week) is on each time it was done, and on the job for all its times that are kept. The relay counts it, with everything else the creature did meanwhile, and it is looked at every minute, so `null` means not known yet. `counted: false` means that some of it was done on a plan or by a free model, which have no price: that part is not in `usd`. No job is stopped for its cost.
 - **Who did it** (`made`) is the mark of the creature as it was when it worked on the job, and what of it was different when it last worked on it: see [How steady it is](#how-steady-it-is). `null` until it is known.
 - **One that repeats** is not begun again while the last time is still open: that day is left out. If the machine was off, what was missed is made up for once. What you wanted to be different is told to it again each time, with the last result. The newest 60 results are kept.
 - **Undo** takes back your last answer, change, praise or taking back, until the creature has gone on with it.
@@ -1651,7 +1656,7 @@ Several creatures work on one thing: you say what they should make, who is in th
 | Address | What it does |
 |---|---|
 | `GET /api/team-projects` | all projects, and what waits for you in them |
-| `POST /api/team-projects` `{name, about, files, team, lead, steps, most, show, start}` | a new one. `lead` is a creature, or `null` for yourself. `steps` is a list of `{title, about, who, after}`; `after` holds the places of the steps it rests on, counted from 0. `most` is in dollars. `files` are ids from `POST /api/chat/files`, for the whole team to read. One text is enough: without `name`, the first line of `about` is the name. `team: "fit"` leaves the choice to the app: the three who fit best, with the best one in charge unless you say who |
+| `POST /api/team-projects` `{name, about, files, team, lead, steps, most, show, start}` | a new one. `lead` is a creature, or `null` for yourself. `steps` is a list of `{title, about, who, after}`; `after` holds the places of the steps it rests on, counted from 0. `most` is in dollars, `mostWeek` a part of your plan's week (0.1 is 10%), `mostHours` hours awake with a model that has no price; `null` is no limit. With only `most`, the others are 10% and 10 hours. `files` are ids from `POST /api/chat/files`, for the whole team to read. One text is enough: without `name`, the first line of `about` is the name. `team: "fit"` leaves the choice to the app: the three who fit best, with the best one in charge unless you say who |
 | `POST /api/team-projects/fit` `{text}` | whom the app would choose, and why. It changes nothing |
 | `GET` or `PATCH /api/team-projects/<id>`, `GET /api/team-projects/<id>/log` | one project; change its name, words, files, team, who is in charge, money and what you are shown; everything that happened in it |
 | `POST /api/team-projects/<id>/start` `{plan, most}` | starts it. `plan` is the number of the plan you looked at: if it changed since, nothing starts. Both can be left out |
@@ -1669,7 +1674,8 @@ Several creatures work on one thing: you say what they should make, who is in th
 - **What you are shown:** with `show: "each"` every result waits for your yes, with `"end"` only those that nothing else rests on. A no needs a reason and goes back to the same creature. Plans and results are in `GET /api/asks` too, and are answered there.
 - **They meet in a room** made for the project, so they learn of each other. No one else hears of the project. Files handed in can be read by the whole team, also by one who joins later. The room can't be closed, and nobody taken out of it, while the project needs it.
 - **What wakes a creature:** a step it can begin, also when another creature's work made it possible. It does not in its free time or its sleep. On call it goes on waking until it has handed the step in. So that nobody works in circles, creatures can hand one step to each other 6 times; then it is for you.
-- **Money** is counted by the relay, from the moment a creature takes a step until it hands it in, with everything else it does in that time. It is looked at every minute. When it is used up, the project pauses and whoever is at work is sent to rest, with 3 minutes to finish, so a project can cost a little more than its limit. Creatures on a plan or on a free model have no price: they are listed as not counted, and the limit does not stop them.
+- **What it uses** is counted three ways at once, each with its own limit: dollars by the relay (`spent` of `most`), the plan's week (`week` of `mostWeek`), and hours awake with a model that has no price, or whose use of the plan is not known (`hours` of `mostHours`).
+  It counts from the moment a creature takes a step until it hands it in, with everything else it does in that time. It is looked at every minute. When one of them is used up, the project pauses and whoever is at work is sent to rest, with 3 minutes to finish, so a project can cost a little more than its limit.
 - **When one dies**, its steps go to whoever is in charge; when that one dies, to you.
 - A creature that lives on its own, a copy, and one on another host can't be in a project.
 

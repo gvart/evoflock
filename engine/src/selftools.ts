@@ -6,7 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { Brain } from "./brain.ts";
+import { Brain, type Wake } from "./brain.ts";
 import type { Clock } from "./clock.ts";
 import { systemClock } from "./clock.ts";
 import type { Config } from "./config.ts";
@@ -55,6 +55,15 @@ function readUsage(raw: string | null): Usage {
   } catch {
     return null;
   }
+}
+
+/** What its last wakes took: dollars where they are paid by use, the part of the plan's week where it thinks with a plan. */
+function recentUse(l: Wake[]): { recentWakeCostsUsd?: number[]; recentWakePartsOfWeek?: number[] } {
+  const paid = l.filter((w) => w.pays !== "plan"), plan = l.filter((w) => w.pays === "plan");
+  return {
+    ...(paid.length || !plan.length ? { recentWakeCostsUsd: paid.map((w) => w.costUsd) } : {}),
+    ...(plan.length ? { recentWakePartsOfWeek: plan.map((w) => w.weekDelta) } : {}),
+  };
 }
 
 export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: number, board: BoardClient | null = null, chat: ChatClient | null = null): McpServer {
@@ -237,7 +246,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       return `Removed your ${a.service} account ${a.username}.`;
     });
 
-  tool("check_energy", "See how much energy you have left, when it comes back, and what your recent wakes cost.",
+  tool("check_energy", "See how much energy you have left, when it comes back, and what your recent wakes cost, or on a plan which part of its week each took (0.01 is one percent).",
     {},
     () => {
       const usage = readUsage(brain.state("usage"));
@@ -264,7 +273,8 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
           : day
           ? { fiveHourResetsAt: null, weekResetsAt: null, refillsAt: day.resetsAt }
           : { fiveHourResetsAt: usage?.fiveHour.resetsAt ?? null, weekResetsAt: usage?.week.resetsAt ?? null }),
-        recentWakeCostsUsd: brain.lastWakes(10).map((w) => w.costUsd),
+        // a plan has no price: what counts there is the part of its week
+        ...recentUse(brain.lastWakes(10)),
       };
     });
 

@@ -4,7 +4,7 @@ import { bringFile, fileUrl } from '../lib/chat.js'
 import { creature } from '../lib/creature.js'
 import { byId, house, living, nameOf, refresh } from '../lib/house.js'
 import { clock, date, DAY, midnight, weekday, when } from '../lib/time.js'
-import { ask, icon, say } from '../lib/ui.js'
+import { ask, icon, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
 export const SPARK = 'M10 3l1.800 5.200L17 10l-5.200 1.800L10 17l-1.800-5.200L3 10l5.200-1.800z', CLIP = 'M13 6l-6 6a2 2 0 0 0 3 3l6-6a4 4 0 0 0-6-6l-6 6'
@@ -108,7 +108,20 @@ export const daysSay = (key) => (key === EACH ? 'Every day' : key === WORK ? 'On
 export const dayOptions = (now) => [...new Set([EACH, WORK, END, ...Object.keys(DAY_NAMES), now])].map((value) => ({ value, label: daysSay(value) }))
 export const repeatSays = (r) => `${daysSay(r.days.join())} at ${r.time}${r.zone === zoneHere() ? '' : ` (${r.zone.split('/').pop().replace(/_/g, ' ')})`}`
 const MOST = ['2', '4', '10', '20', '50', '']
-export const mostOptions = (now = null, over = 0) => [...new Set([...MOST, ...(now === null ? [] : [String(now)])])].filter((v) => v === '' || Number(v) > over).sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a - b)).map((value) => ({ value, label: value ? `up to $${value}` : 'as much as it takes' }))
+
+/** In what somebody's use is counted: dollars, parts of the plan's week, or hours awake where neither is known. */
+export const KINDS_OF = { money: 'most', plan: 'mostWeek', time: 'mostHours' }
+export const paidBy = (ids) => { const l = new Set(ids.map((id) => byId(id)?.pays).filter(Boolean)); return l.size ? l : new Set(['money']) }
+const LIMITS = {
+  money: { list: MOST, label: 'May use, in dollars', says: (v) => `up to $${v}` },
+  plan: { list: ['0.05', '0.1', '0.2', '0.5', ''], label: 'May use, of your plan’s week', says: (v) => `${Math.round(v * 1000) / 10}% of your plan’s week` },
+  time: { list: ['5', '10', '20', '50', ''], label: 'May use, in hours awake', says: (v) => `${v} hours awake` },
+}
+/** The lists to choose how much a project may use, one for each way its people are paid. `now(kind)`: its limit, null for none; `over(kind)`: what is used already. */
+export const limitPicks = (kinds, now, over, onchange, id) => ['money', 'plan', 'time'].filter((k) => kinds.has(k)).map((k, i) => {
+  const L = LIMITS[k], v = now(k), values = [...new Set([...L.list, ...(v == null ? [] : [String(v)])])].filter((x) => x === '' || Number(x) > over(k)).sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a - b))
+  return pick({ id: i ? undefined : id, value: v == null ? '' : String(v), label: kinds.size > 1 ? L.label : 'May use', options: values.map((x) => ({ value: x, label: x ? L.says(x) : 'as much as it takes' })), onchange: (x) => onchange(k, x === '' ? null : Number(x)) })
+})
 
 export async function remove(cx, j) {
   if (!await ask({ title: 'Take it off the list?', text: 'Its results and files go with it. This can’t be undone.', yes: 'Take it off', no: 'Keep it', red: true })) return

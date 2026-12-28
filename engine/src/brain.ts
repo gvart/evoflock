@@ -20,6 +20,8 @@ export type Mood = { valence: number; arousal: number; word: string; cause: stri
 export type Goal = { id: number; text: string; reason: string; status: "active" | "done" | "dropped"; notes: string };
 export type Step = { id: number; goalId: number; text: string; status: "pending" | "done" | "dropped"; createdAt: number; doneAt: number | null; doneWake: number | null };
 export type WakeKind = "wake" | "sleep";
+/** What a wake is paid with: a plan, money, or neither, for a model without a price. */
+export type Pays = "plan" | "money" | "time";
 export type Wake = {
   id: number;
   kind: WakeKind;
@@ -28,6 +30,8 @@ export type Wake = {
   endedAt: number | null;
   status: "running" | "rested" | "unfinished" | "interrupted" | "limit" | "error";
   model: string;
+  /** null: from before this was kept */
+  pays: Pays | null;
   costUsd: number;
   weekDelta: number;
   note: string | null;
@@ -144,6 +148,7 @@ function wake(r: Row): Wake {
     endedAt: r.ended_at,
     status: r.status,
     model: r.model ?? "",
+    pays: r.pays ?? null,
     costUsd: r.cost_usd,
     weekDelta: r.week_delta ?? 0,
     note: r.note,
@@ -455,11 +460,11 @@ export class Brain {
     return memory(this.db.prepare("SELECT * FROM nodes WHERE id = ?").get(id) as Row);
   }
 
-  startWake(reason: string, model: string, kind: WakeKind = "wake"): Wake {
+  startWake(reason: string, model: string, kind: WakeKind = "wake", pays: Pays | null = null): Wake {
     const w = wake(
       this.db
-        .prepare("INSERT INTO wakes (reason, started_at, status, model, kind) VALUES (?, ?, 'running', ?, ?) RETURNING *")
-        .get(reason, this.clock.now(), model, kind) as Row,
+        .prepare("INSERT INTO wakes (reason, started_at, status, model, kind, pays) VALUES (?, ?, 'running', ?, ?, ?) RETURNING *")
+        .get(reason, this.clock.now(), model, kind, pays) as Row,
     );
     this.journal.write("wake-start", w.id, { reason, model });
     return w;

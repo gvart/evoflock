@@ -19,7 +19,7 @@ import { pathsOf } from './creatures.ts'
 import { Projects } from './projects.ts'
 import { rightsForCreature } from './rights-serve.ts'
 import { finishHandOvers } from './hand-over.ts'
-import { costsFrom, lookAfter, projectForCreature } from './project-serve.ts'
+import { costsFrom, lookAfter, projectForCreature, useFrom } from './project-serve.ts'
 import { whiteboardForCreature } from './whiteboard-serve.ts'
 import { Whiteboards } from './whiteboards.ts'
 import { Jobs } from './jobs.ts'
@@ -115,13 +115,14 @@ setInterval(() => {
   calling = true
   callForTasks().catch((err) => console.error('tasks:', (err as Error).message)).finally(() => { calling = false })
 }, 3_000)
+const use = useFrom((id) => join(id === 1 ? creatureData : pathsOf(roots, id).data, 'brain.db'), systemNow)
 let looking = false
 setInterval(() => {
   if (looking) return
   looking = true
   Promise.all([
-    lookAfter(projects, helper).catch((err) => console.error('projects:', (err as Error).message)),
-    jobs.count(costsFrom(helper)).catch((err) => console.error('jobs:', (err as Error).message)),
+    lookAfter(projects, helper, use).catch((err) => console.error('projects:', (err as Error).message)),
+    jobs.count(costsFrom(helper, use)).catch((err) => console.error('jobs:', (err as Error).message)),
     jobs.stamp(stampFor).catch((err) => console.error('jobs:', (err as Error).message)),
     projects.stamp(stampFor).catch((err) => console.error('projects:', (err as Error).message)),
   ]).finally(() => { looking = false })

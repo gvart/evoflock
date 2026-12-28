@@ -1,5 +1,6 @@
 // The first page of one that comes for a task: give it one, what it did so far, and how it starts each time.
 import { of, post } from '../lib/api.js'
+import { took } from '../lib/jar.js'
 import { house, living, nameOf, refresh } from '../lib/house.js'
 import { ago, date } from '../lib/time.js'
 import { ask, did, pick } from '../lib/ui.js'
@@ -30,7 +31,7 @@ export async function letItLive(c) {
   if (ok) await refresh()
   return ok
 }
-/** The jobs of one, the newest first, as [{job, usd}]: what it cost, where that is known. */
+/** The jobs of one, the newest first, the way the server lists them. */
 export const tasksOf = (jobs, id) => (jobs ?? []).filter((j) => String(j.run?.who?.id ?? j.who?.id) === String(id))
 /** "6 tasks, the last one 2 days ago" */
 export function cameSo(jobs, id) {
@@ -46,7 +47,6 @@ async function call(cx, me) {
   const r = await change(cx, (b) => post('/jobs', b), { body: { text, who: me.id, zone: zoneHere(), when: 'now', ...(d.files.length ? { files: d.files.map((f) => f.id) } : {}) }, words: `${nameOf(me)} has it.` })
   if (r) { D.delete(String(me.id)); cx.draw() }
 }
-const usd = (v) => (v >= 0.995 ? `$${v.toFixed(2)}` : v >= 0.01 ? `${Math.round(v * 100)} ${Math.round(v * 100) === 1 ? 'cent' : 'cents'}` : 'less than a cent')
 
 function heading(me, s) {
   const name = nameOf(me)
@@ -58,7 +58,7 @@ function heading(me, s) {
 /** `mine`: what waits for the person, as the first page shows it. */
 export function taskHome(cx, me, s, needs = '') {
   const name = nameOf(me), d = cx.data ?? {}, f = draft(me.id), draw = () => cx.draw(), lock = house.now?.lock, model = thinksWith(d.mind, d.settings?.settings), [title, line] = heading(me, s)
-  const all = tasksOf(d.jobs?.jobs, me.id), rows = rowsOf({ jobs: all }), shown = cx.state.all ? rows : rows.slice(0, 6), paid = all.filter((j) => typeof j.cost?.usd === 'number'), sum = paid.reduce((n, j) => n + j.cost.usd, 0), n = all.reduce((x, j) => x + (j.runs ?? 0), 0)
+  const all = tasksOf(d.jobs?.jobs, me.id), rows = rowsOf({ jobs: all }), shown = cx.state.all ? rows : rows.slice(0, 6), sum = all.reduce((s, j) => ({ usd: s.usd + (j.cost?.usd ?? 0), week: s.week + (j.cost?.week ?? 0) }), { usd: 0, week: 0 }), n = all.reduce((x, j) => x + (j.runs ?? 0), 0)
   const fact = (what, value, more = '') => html`<div class="otf"><dt>${what}</dt><dd><b>${value}</b>${more}</dd></div>`
   const set = async (minutes, agents) => { if (await did(() => letIt(me.id, minutes, agents), 'Saved.')) { await refresh(); cx.draw() } }
   const live = async () => { if (await letItLive(me)) cx.reload() }
@@ -70,6 +70,6 @@ ${fact('The same each time', me.onTask.ready && lock ? `As it was on ${date(lock
 ${model ? fact('Thinks with', model, html` <a class="tx" href=${cx.href('model')}>Change</a>`) : ''}
 <div class="otf"><dt>Stops at the latest after</dt><dd>${pick({ label: 'Stops at the latest after', value: me.onTask.minutes, options: LIMITS, onchange: (v) => set(Number(v)) })}</dd></div>
 <div class="otf"><dt>Who may call it</dt><dd>${pick({ label: 'Who may call it', value: me.onTask.agents ? 'agents' : 'me', options: CALLERS, onchange: (v) => set(me.onTask.minutes, v === 'agents') })}</dd></div>
-${paid.length ? fact('Cost so far', usd(sum), n > 1 ? html` <span class="sm">about ${usd(sum / n)} each time</span>` : '') : ''}</dl>
+${took(sum) ? fact('Used so far', took(sum), n > 1 ? html` <span class="sm">about ${took({ usd: sum.usd / n, week: sum.week / n })} each time</span>` : '') : ''}</dl>
 <p class="sm">${name} forgets each task when it is done, but the results stay here. To teach it something, let it live here for a while.</p><button type="button" class="btn" ?disabled=${me.onTask.ready && me.onTask.here} onclick=${live}>Let it live here</button></section></div>`
 }

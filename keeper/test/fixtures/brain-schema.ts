@@ -200,4 +200,7 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE messages ADD COLUMN ask TEXT;
   `,
+  `
+  ALTER TABLE wakes ADD COLUMN pays TEXT;
+  `,
 ];

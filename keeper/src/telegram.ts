@@ -60,6 +60,10 @@ const fits = (data: string) => Buffer.byteLength(data) <= 64
 const KIND_OF = { calls: /^n:c/, asks: /^n:[rc]/, training: /^n:t/, projects: /^n:[pqm]/, jobs: /^n:j/, whiteboards: /^n:[sv]/, talk: /^n:k/ }
 const hidden = (u: Needs['unseen'][number], t: Told): boolean => (u.what ? KIND_OF[u.what].test(t.key) : u.id !== undefined ? String(u.id) === String(t.about.creature) : u.host !== undefined && String(t.about.creature).startsWith(`${u.host}:`))
 const usd = (n: number) => `$${n.toFixed(2)}`
+const mayUse = (p: ProjectView): string => {
+  const l = [p.most === null ? '' : usd(p.most), p.mostWeek === null ? '' : `${Math.round(p.mostWeek * 1000) / 10}% of your plan’s week`, p.mostHours === null ? '' : `${p.mostHours} hours awake with a model that has no price`].filter(Boolean)
+  return l.length ? `It may use up to ${l.join(', or ')}.` : 'It may use as much as it takes.'
+}
 
 export class Telegram {
   private readonly o: TelegramOptions
@@ -347,7 +351,7 @@ export class Telegram {
     if (w.from === 'project') {
       const p = (await see()).project as ProjectView, step = p.steps.find((s) => s.id === w.project!.step?.id)
       if (w.what === 'result') return { text: `${step?.result || 'It gave no words with it.'}${step?.files?.length ? `\n\nFiles, which you find in Evoflock: ${step.files.map((f) => f.name).join(', ')}` : ''}`, all: !step?.files?.length }
-      return { text: [...(p.gives ? [`You get: ${p.gives}`, ''] : []), ...p.steps.filter((s) => s.state !== 'dropped').map((s, i) => `${i + 1}. ${s.title} (${s.who?.name ?? 'you'}${s.minutes ? `, about ${s.minutes} min` : ''})`), '', p.most ? `It may use up to ${usd(p.most)}.` : 'It has no limit of its own for money.'].join('\n'), all: true }
+      return { text: [...(p.gives ? [`You get: ${p.gives}`, ''] : []), ...p.steps.filter((s) => s.state !== 'dropped').map((s, i) => `${i + 1}. ${s.title} (${s.who?.name ?? 'you'}${s.minutes ? `, about ${s.minutes} min` : ''})`), '', mayUse(p)].join('\n'), all: true }
     }
     if (w.permit) return { text: ['If you say yes, for a day:', ...w.permit.can.map((x) => `• ${x}`), ...(w.permit.not ? ['', w.permit.not] : [])].join('\n'), all: true }
     if (w.from === 'training') {

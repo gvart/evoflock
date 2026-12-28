@@ -1,7 +1,7 @@
 // Every step of one wake, as the app wrote it down: what it did exactly, what came of it, how long it took.
 import { Failed, of } from '../lib/api.js'
-import { house, nameOf } from '../lib/house.js'
-import { usd } from '../lib/jar.js'
+import { nameOf } from '../lib/house.js'
+import { pc, usd } from '../lib/jar.js'
 import { clock, date, dayKey, long } from '../lib/time.js'
 import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -16,7 +16,7 @@ export async function load(cx, id) {
   const c = of(cx.id), [steps, wake] = await Promise.all([c.get(`/wakes/${id}/steps`, cx.signal), c.get(`/wakes/${id}`, cx.signal)])
   if (steps.brain === 'unavailable') throw new Failed('This wake can’t be read right now.', 503)
   const p = wake.events.find((e) => e.type === 'prompt')?.payload, end = wake.events.findLast((e) => e.type === 'wake-end')?.payload
-  return { ...steps, told: typeof p?.prompt === 'string' ? p.prompt : null, answered: (wake.thread ?? []).filter((x) => x.kind === 'thought').map((x) => x.text), week: end?.weekDelta ?? null }
+  return { ...steps, told: typeof p?.prompt === 'string' ? p.prompt : null, answered: (wake.thread ?? []).filter((x) => x.kind === 'thought').map((x) => x.text), week: steps.week ?? end?.weekDelta ?? null }
 }
 const long_ = (cx, key, text, cls) => { const o = cx.state.opened ?? {}, big = text.length > 240 || text.split('\n').length > 3; return html`<div class=${cls}><span class=${big && !o[key] ? 'cl' : ''}>${text}</span>${big ? html`<button type="button" class="tx" aria-expanded=${String(!!o[key])} onclick=${() => cx.set({ opened: { ...o, [key]: !o[key] } })}>${o[key] ? 'Show less' : 'Show all'}</button>` : ''}</div>` }
 function row(cx, s) {
@@ -24,10 +24,10 @@ function row(cx, s) {
   return html`<li key=${`${s.seq}.${s.act}.${s.exact.slice(0, 60)}`} class=${loud || s.failed ? 'w' : ''}><span class="sm mn">${seconds(s.at)}</span><b class="h">${ACT[s.act] ?? s.act}${s.failed ? ', failed' : ''}${s.helper ? html`<span class="sm"> by a temporary helper</span>` : ''}</b>${long_(cx, `x${s.seq}.${s.act}`, ['wrote', 'read', 'changed'].includes(s.act) ? place(s.exact) : s.exact, 'x mn')}${s.result ? long_(cx, `r${s.seq}.${s.act}`, s.result, 'r') : html`<span class="r"></span>`}<span class="sm">${/^ran for /.test(s.result ?? '') ? '' : took(s.ms)}</span></li>`
 }
 export function view(cx, id) {
-  const d = cx.data.log, w = d.wake, name = nameOf(cx.creature), plan = house.now?.thinks === 'claude' && d.week !== null, n = d.changed.count
+  const d = cx.data.log, w = d.wake, name = nameOf(cx.creature), n = d.changed.count
   const day = dayKey(w.startedAt) === dayKey(Date.now()) ? '' : ` on ${date(w.startedAt)}`
   // without the machine's own sensors nobody saw what was opened, or changed by a command
-  const four = [plan ? [`${Math.round(d.week * 1000) / 10}%`, 'of its plan this week'] : [d.cost === null ? 'Not known' : usd(d.cost), 'it cost'], [long(d.awakeMs), w.kind === 'sleep' ? 'in its long sleep' : 'awake'],
+  const four = [d.pays === 'plan' ? [d.week === null ? 'Not known' : d.week > 0 ? pc(d.week) : 'Hardly anything', 'of your plan’s week'] : d.pays === 'time' ? ['No price', 'for its model'] : [d.cost === null ? 'Not known' : usd(d.cost), 'it cost'], [long(d.awakeMs), w.kind === 'sleep' ? 'in its long sleep' : 'awake'],
     d.open.length ? [some(d.open.length, 'thing'), `could be reached by others: ${d.open.slice(0, 3).join(', ')}`] : d.changed.whole ? ['Nothing', 'could be reached by others'] : ['Not seen', 'what others could reach isn’t written down on this computer'],
     [some(n, 'file'), d.changed.whole ? 'changed' : 'it wrote itself. What its commands changed isn’t seen here']]
   return html`<div class="wlg"><header><a class="tx" href=${cx.href('wake', { sub: id })}>${icon('back', 18)}${w.title && w.title.length < 60 ? w.title : 'This wake'}</a><h1>Every step of the ${w.kind === 'sleep' ? 'long sleep' : 'wake'} at ${clock(w.startedAt)}${day}</h1><p>Written down by the app, not by ${name}. ${name} can’t take anything out.</p></header>
