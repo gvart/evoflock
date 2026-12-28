@@ -57,7 +57,7 @@ function whoOf(cx, n, s) {
 const pic = (s, w) => html`<span class="k-seat nv-seat" style=${`width:${Math.round(w * 1.3)}px;height:${Math.round(w * 1.2)}px`}>${creature(s.over || !s.c ? null : s.c, w, { awake: false })}</span>`
 
 export default {
-  css: true, every: 3000,
+  css: true, every: 3000, fresh: true,
   async load(cx) {
     const n = named(cx)
     if (!n) return { n: null }

@@ -157,3 +157,24 @@ test('more than a page can use is not read', () => {
   assert.throws(() => db.prepare(`SELECT ${wide}`).get(), /out of memory/)
   assert.deepEqual(openBrain(path).prepare('SELECT count(*) AS n FROM many').get(), { n: 60000 })
 })
+
+test('what a sleeping brain said is said again without asking; after a write it is asked anew', async () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'kept-')), 'brain.db'), brain = createBrain(path, { wal: true }), real = Atomics.wait
+  const put = (v: string) => brain.prepare("INSERT OR REPLACE INTO state (key, value) VALUES ('name', ?)").run(v)
+  const db = openBrain(path), name = () => db.prepare("SELECT value FROM state WHERE key = 'name'").get()?.value
+  let asked = 0
+  Atomics.wait = ((...a: Parameters<typeof real>) => { asked++; return real(...a) }) as typeof real
+  const asks = (fn: () => void) => { asked = 0; fn(); return asked > 0 }
+  try {
+    put('Moss')
+    assert.equal(name(), 'Moss')
+    assert.ok(asks(() => assert.equal(name(), 'Moss')), 'it was written a moment ago')
+    await new Promise((r) => setTimeout(r, 1100))
+    name()
+    assert.ok(!asks(() => assert.equal(name(), 'Moss')))
+    const one = db.prepare("SELECT value FROM state WHERE key = 'name'").get()!; one.value = 'changed by whoever got it'
+    assert.equal(name(), 'Moss')
+    put('Alba')
+    assert.ok(asks(() => assert.equal(name(), 'Alba')))
+  } finally { Atomics.wait = real; db.close(); brain.close() }
+})

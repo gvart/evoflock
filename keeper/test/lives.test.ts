@@ -140,8 +140,8 @@ test('a brain that takes long for each answer is not read for longer than a page
   const r = review(brain, entry, BORN + 3 * DAY)
   assert.deepEqual([r.lifespanMentions, r.life.lifespanMentions, r.life.projectsStarted], [null, null, 2])
   assert.ok(performance.now() - from < 5000, `${performance.now() - from} ms`)
-  // and what it took is charged: it can be asked for that long only a few times a minute
+  // and what it took is charged: it can be asked for that long only a few times a minute. The same question again would cost nothing
   const more = performance.now(); let n = 0
-  try { for (; n < 200; n++) { const b = openBrain(brain); b.prepare('SELECT count(*) AS n FROM messages').get() } } catch { /* it rests */ }
+  try { for (; n < 200; n++) { const b = openBrain(brain); b.prepare(`SELECT count(*) + ${n} AS n FROM messages`).get() } } catch { /* it rests */ }
   assert.ok(n < 200 && performance.now() - more < 15_000, `${performance.now() - more} ms`)
 })

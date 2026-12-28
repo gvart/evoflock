@@ -20,7 +20,8 @@ export async function enter(page: Page, base: string, hash: string, o: { theme?:
 }
 /** Opens another address in the page that is there. */
 export async function visit(page: Page, hash: string): Promise<void> {
-  await page.evaluate((h) => { location.hash = h }, hash)
+  // the next page is in the window a moment after the address has changed: before that, only the last one is there
+  await page.evaluate((h) => new Promise<void>((r) => { if (location.hash === h) return r(); addEventListener('hashchange', () => setTimeout(r, 150), { once: true }); location.hash = h }), hash)
   await expect(page.locator('#page .wt')).toHaveCount(0)
   await expect(page.locator('#page > .body')).toHaveCount(1)
   await page.locator('#page h1').waitFor()

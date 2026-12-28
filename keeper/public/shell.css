@@ -113,6 +113,19 @@ html, body { height: 100%; overflow: hidden }
 .nsc { position: relative; overflow: hidden; background: linear-gradient(var(--sky-1), var(--sky-2) 55%, var(--sky-3) 82%, var(--sky-4)); color: var(--sky-t) } .nsc > .skyp { position: absolute; inset: 0 }
 .stale { flex: none; display: flex; align-items: center; justify-content: center; gap: var(--sp-3); min-height: 44px; padding: var(--sp-1) var(--side); background: var(--warn-bg); color: var(--t1); font-size: 15px }
 .wt { padding: var(--sp-5) var(--side); display: grid; gap: var(--sp-3) }
+/* the shape of a page that is on its way (lib/skeleton.js) */
+.skeleton { display: block } .skeleton.whole, .stm > .skeleton, .mainx > .skeleton { padding: 0 } .skx { display: grid; gap: var(--sp-5) } .skx .sk { max-width: 100% }
+.skh, .skl { display: grid; align-content: start; gap: var(--sp-3); min-width: 0 } .skb { border-radius: var(--r-3) } .skf { flex: none; border-radius: var(--r-pebble) }
+.skr { display: flex; align-items: center; gap: var(--sp-3); min-height: 60px } .skr > div { flex: 1; display: grid; gap: var(--sp-2) }
+.skc { display: grid; align-content: start; gap: var(--sp-3); min-height: 128px; padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface) }
+.skg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: var(--sp-4) } .skg.two { grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 0 var(--sp-5) }
+.skq { display: flex; gap: var(--sp-2); overflow: hidden } .skq > .sk { flex: none; border-radius: var(--r-pill) } .skn { display: grid; gap: var(--sp-4); width: min(640px, 100%); margin: 0 auto }
+.skp { padding: 0 var(--side) } .sks { display: flex; padding: var(--sp-2) var(--side) } .sks > :not(svg) { position: relative } .sks .sk { --a: color-mix(in srgb, var(--sky-t) 16%, transparent); background-image: linear-gradient(100deg, var(--a) 38%, color-mix(in srgb, var(--sky-t) 28%, transparent) 50%, var(--a) 62%) }
+.skt { align-items: center; gap: var(--sp-4); min-height: 108px } .skt > div { flex: 1; display: grid; gap: var(--sp-2) } .sko { align-items: flex-end; justify-content: space-evenly; padding-bottom: var(--sp-8) }
+.skw { flex-direction: column; justify-content: space-between; padding: var(--sp-5) var(--side) var(--sp-4) } .skw > div { display: flex; justify-content: space-between }
+/* what stands there is from before, and the house takes its time to say what is new */
+#page[data-asks]::after { content: ""; position: absolute; z-index: 4; left: 0; top: 0; width: 30%; height: 2px; background: linear-gradient(90deg, transparent, var(--acc), transparent); pointer-events: none; animation: asks 1.3s ease-in-out infinite } @keyframes asks { from { transform: translateX(-100%) } to { transform: translateX(340%) } }
+@media (prefers-reduced-motion: reduce) { #page[data-asks]::after { width: 100%; animation: none } }
 
 /* signing in */
 .gate { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; overflow: auto; padding: var(--sp-5) var(--sp-4); background: linear-gradient(var(--sky-1), var(--sky-2) 55%, var(--sky-3) 85%, var(--sky-4)); color: var(--t1); font: 400 16px/1.45 var(--f-text) }

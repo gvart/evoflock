@@ -53,7 +53,7 @@ ${!closed && (own.length || without.length) ? html`<h2 class="h2">Each agent’s
 
 export default {
   css: true,
-  every: 2500,
+  every: 2500, fresh: (cx) => !!cx.sub[0], // the list may begin with what is known, a board that is drawn on may not
   async load(cx) {
     // an agent's own, by the agent's number: its address is found and taken. One that lives on its own has none, only the page it made
     if (cx.sub[0] === 'own') {

@@ -28,7 +28,7 @@ const one = (cx, a, here) => { const id = `@${a.maker}/${a.agent}`, had = here.g
   return html`<li key=${id}><a class="shc" href=${cx.href('agent', { sub: [`@${a.maker}`, a.agent] })}><span class="shp" style=${`--c:${a.colour ?? GONE}`}>${creature(null, 84, { colour: a.colour ?? GONE, body: a.look, awake: !!had })}</span><span class="sht"><b>${a.name}${a.official ? html` ${mark(18)}` : ''}</b><span class="shl">${a.tagline}</span><span class="sm">${[a.official ? 'By Evoflock' : `By @${a.maker}`, a.stars && `${a.stars.stars.toFixed(1)} of 5 stars`, a.downloads && people(a.downloads)].filter(Boolean).join(', ')}</span>${a.odd ? html`<span class="sm shw">${icon('warn', 15)}${a.odd === 1 ? 'One line' : `${a.odd} lines`} to look at twice</span>` : ''}${had ? html`<span class="sm shh">${icon('check', 15)}${had < a.latest ? 'In your lab, and there is a newer one' : 'In your lab'}</span>` : ''}</span></a></li>` }
 
 export default {
-  css: true, around: around('shared'),
+  css: true, remember: true, around: around('shared'),
   async load(cx) {
     const mine = get('/genomes', cx.signal).then((r) => r.genomes, (err) => { if (err.name === 'AbortError' || err.status === 401) throw err; return [] })
     try { const r = await ask(cx, 1); return { ...r, mine: await mine } } catch (err) { if (err.name === 'AbortError' || err.status === 401) throw err; return { none: err.message, agents: [], tags: [], mine: await mine } }

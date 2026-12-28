@@ -3,19 +3,75 @@ let lost = () => {}
 export const onSignedOut = (fn) => { lost = fn }
 
 export class Failed extends Error { constructor(message, status, body) { super(message); this.status = status; this.body = body } }
+
+// ---- what was answered before. A page that is opened again begins with it and is brought up to date at once: the first loading
+// of a page may look back (`lookBack`), every other question goes to the server as ever. It is only in this window, never on the disk.
+const HOUR = 3_600_000, LONGEST = 512 * 1024, ALL = 12 * 1024 * 1024
+const kept = new Map() // path -> {text, at: when it was asked for}, the oldest first
+const flying = new Map() // path -> {at, text: a promise}: asked for ahead, and still on its way
+const looks = new WeakMap() // the signal of a page -> how far it may look back
+let size = 0, changedAt = -1
+function leave(path) { const k = kept.get(path); if (k) { kept.delete(path); size -= k.text.length } }
+function keep(path, text, at) {
+  if (at <= changedAt || text.length > LONGEST || (kept.get(path)?.at ?? -1) > at) return
+  leave(path); kept.set(path, { text, at }); size += text.length
+  for (const old of kept.keys()) { if (size <= ALL) break; leave(old) }
+}
+/** Forgets every answer: something was changed, or somebody signed out. */
+export function forget() { kept.clear(); flying.clear(); size = 0; changedAt = performance.now() }
+// these change nothing that a page shows from before
+const QUIET = /^\/(chat\/rooms\/[^/]+\/(read|messages)|jobs\/[^/]+\/seen|models\/prices)$/
+/** Lets the questions that carry this signal be answered by what is known. {old(): something was from before `since`,
+ *  only(since): from now on only what was asked for after that, end()}. */
+export function lookBack(signal) {
+  const began = performance.now(), look = { since: began - HOUR, began, old: false }
+  looks.set(signal, look)
+  return { old: () => look.old, only: () => { look.since = began }, end: () => looks.delete(signal) }
+}
+/** Whether the answer to this is known and at most `ms` old, or is on its way. */
+export const knows = (path, ms) => { const at = kept.get(path)?.at ?? flying.get(path)?.at; return at !== undefined && performance.now() - at < ms }
+/** Asks ahead: the answer is kept for the page that will want it. */
+export function asked(path) {
+  const had = flying.get(path)
+  if (had) return had.done
+  const f = { at: performance.now() }
+  f.done = call('GET', path).finally(() => { if (flying.get(path) === f) flying.delete(path) })
+  flying.set(path, f)
+  return f.done
+}
+async function known(path, signal) {
+  const look = signal && looks.get(signal)
+  if (!look) return undefined
+  const k = kept.get(path)
+  if (k && k.at >= look.since) { if (k.at < look.began) look.old = true; return JSON.parse(k.text) }
+  const f = flying.get(path)
+  if (!f) return undefined
+  // each who asks gets an answer of its own, as pages sort and change what they are given
+  try { await f.done } catch { return undefined }
+  signal.throwIfAborted()
+  const now = kept.get(path)
+  return now && now.at >= f.at ? JSON.parse(now.text) : undefined
+}
+
 async function call(method, path, body, signal) {
+  const at = performance.now(), changes = method !== 'GET' && !QUIET.test(path)
+  if (changes) forget()
+  try { return await send(method, path, body, signal, at) } finally { if (changes) forget() }
+}
+async function send(method, path, body, signal, at) {
   let res
   try { res = await fetch(`/api${path}`, { method, signal, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }) } catch (err) {
     if (err.name === 'AbortError') throw err
     throw new Failed('Evoflock can’t be reached.', 0)
   }
-  if (res.status === 401) { lost(); throw new Failed('Please sign in again.', 401) }
-  let data = null
-  try { data = await res.json() } catch { /* not every answer has a body */ }
+  if (res.status === 401) { forget(); lost(); throw new Failed('Please sign in again.', 401) }
+  let data = null, text = ''
+  try { text = await res.text(); data = JSON.parse(text) } catch (err) { if (err.name === 'AbortError') throw err /* else: not every answer has a body */ }
   if (!res.ok || data?.ok === false) throw new Failed(data?.error ?? `It didn’t work (${res.status}).`, res.status, data)
+  if (method === 'GET' && data !== null) keep(path, text, at)
   return data
 }
-export const get = (path, signal) => call('GET', path, undefined, signal)
+export const get = async (path, signal) => (await known(path, signal)) ?? call('GET', path, undefined, signal)
 export const post = (path, body = {}) => call('POST', path, body)
 export const put = (path, body = {}) => call('PUT', path, body)
 export const patch = (path, body = {}) => call('PATCH', path, body)

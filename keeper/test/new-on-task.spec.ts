@@ -83,6 +83,8 @@ test('its pages fit every window, and can be read', async ({ page }) => {
 })
 
 test('a new one can come for tasks: it has no end, and one question less', async ({ page }) => {
+  // which question is the second depends on evoflock.com: here it answers, and has no official agents
+  await page.route(/\/api\/evoflock\/agents/, (r) => r.fulfill({ json: { agents: [] } }))
   await enter(house, page, '#/birth/2')
   await page.getByRole('radio', { name: /^It comes for a task/ }).check()
   await expect(page.getByRole('slider', { name: 'How long it lives' })).toHaveCount(0)
