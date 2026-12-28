@@ -160,11 +160,17 @@ test('what is done shows what came of it, and an address of nothing says so', as
 test('a step that somebody comes for says who comes, who checks it, and how often it went back', async ({ page }) => {
   const p = work.projects.create({ name: 'A short film', about: 'Swifts', team: [1, 2], lead: 1, steps: [{ title: 'Read the script aloud', who: 1, after: [] }], start: true })
   // nobody comes for a task in this house: as the app would answer if one did
-  await page.route(`**/team-projects/${p.id}`, async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const j = await (await r.fetch()).json(); const s = (j.project ?? j).steps[0]; s.calls = { id: 9, name: 'Wren' }; s.tries = 2; await r.fulfill({ json: j }) })
+  let gets = ['brief.md']
+  await page.route(`**/team-projects/${p.id}`, async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const j = await (await r.fetch()).json(); const s = (j.project ?? j).steps[0]; const q = j.project ?? j; s.calls = { id: 9, name: 'Wren' }; s.tries = 2; q.files = [{ id: 'a', name: 'brief.md', type: 'text/markdown', size: 1 }, { id: 'b', name: 'my-voice.wav', type: 'audio/wav', size: 1 }]; s.takes = gets.map((n) => q.files.find((f: { name: string }) => f.name === n)); await r.fulfill({ json: j }) })
   const wrong = await enter(page, `#/projects/${p.id}`)
   await page.getByRole('button', { name: /Read the script aloud/ }).first().click()
   await expect(page.getByText('Wren comes for this step')).toBeVisible()
   await expect(page.getByText('Alba checks what it makes, and sent it back once.')).toBeVisible()
+  await expect(page.getByText('Of your files it gets brief.md.')).toBeVisible()
+  gets = []
+  await page.reload()
+  await page.getByRole('button', { name: /Read the script aloud/ }).first().click()
+  await expect(page.getByText('It gets none of your files.')).toBeVisible()
   expect(wrong).toEqual([])
 })
 

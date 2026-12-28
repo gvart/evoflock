@@ -142,6 +142,14 @@ export function whiteboardRoutes(c: WhiteboardContext) {
           c.log({ do: 'whiteboard-change', whiteboard: id, ...(b.closed === undefined ? {} : { closed: b.closed }), ...(ids(b.add).length ? { add: ids(b.add), ...(level === undefined ? {} : { level }) } : {}), ...(ids(b.remove).length ? { remove: ids(b.remove) } : {}), ...(set.length ? { levels: Object.fromEntries(set) } : {}) })
           return done({ whiteboard: await withLevels(v) })
         }
+        case 'DELETE ': {
+          const { members, things } = w.drop(id)
+          // what was kept elsewhere for it goes too: the pictures on it, and what each could do there
+          for (const i of things) c.chat().letGo(`whiteboard:${i}`)
+          for (const i of members) if (c.ask) await setLevel(i, id, null).catch(() => {})
+          c.log({ do: 'whiteboard-delete', whiteboard: id })
+          return done()
+        }
         case 'POST seen': w.see(id, null); return done()
         case 'POST pointer': w.pointer(id, null, await body()); return done()
         case 'POST items': {
