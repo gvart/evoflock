@@ -13,6 +13,7 @@ export type Person = {
   /** who was born from it, and into whom it was mixed */ children: string[]; mixedInto: string[]
   /** the earlier life that this one goes on with, and the later one that goes on with this; null: none */ back: string | null; goesOn: string | null
   /** its life is over, and what it was is kept: it can be brought back */ kept: boolean
+  /** it was, or is, here only for this work */ temp?: string; /** when what was kept of it was erased */ erased?: number
 }
 export type Family = { people: Person[] }
 
@@ -29,6 +30,7 @@ export function familyOf(lives: { creature: number; life: LifeEntry; body: Body 
     id: idOf(creature, life.lifeId), creature, life: life.lifeId, name: life.name, born: life.bornAt, died: life.diedAt, generation: life.generation ?? 1, body, colours: life.colours ?? null, pattern: life.pattern ?? null, told: life.toldFamily ?? null,
     parents: (life.parents ?? []).map(kin), mixed: (life.mixed ?? []).map((m) => ({ at: m.at, with: m.parents.map(kin) })), children: [], mixedInto: [],
     back: life.back ? idOf(life.back.creature, life.back.lifeId) : null, goesOn: null, kept: life.diedAt !== null && life.archivePath !== null && !life.lost,
+    ...(life.temp ? { temp: life.temp.work } : {}), ...(life.erased === undefined ? {} : { erased: life.erased }),
   }))
   const by = new Map(people.map((p) => [p.id, p]))
   // two versions of one creature can be both parents, and one can be mixed in again

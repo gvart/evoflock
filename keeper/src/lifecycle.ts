@@ -7,6 +7,7 @@ import { COLOURS, type Pattern } from './colours.ts'
 import { parseAccounts } from './accounts.ts'
 import type { CentralFor } from './central-accounts.ts'
 import { readLives, someoneLives, writeLives as putLives, type LifeEntry } from './lives.ts'
+import { MAX_WORK } from './temporary.ts'
 import { checkPause, forgetPause, lifeAt, readPause } from './pause.ts'
 import { readSetup, writeSetup } from './setup.ts'
 import { Invalid, plainReason } from './settings.ts'
@@ -71,7 +72,7 @@ export type WholeMind = { file: string; marks: [id: number, mark: string, made: 
 /** What one who takes over from another finds in its home: the files of that one, packed, and what it has to know. */
 export type Handed = { pack: string | null; note: string }
 export const HANDED = 'HANDOVER.md'
-export type NewLife = { handed?: Handed; /** one of COLOURS */ colour?: string; /** given by whoever wakes it: a name, a line about itself, sides of its nature */ name?: string; about?: string; nature?: Partial<Nature>; seed?: Seed; model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; /** what it is to do first, kept as a goal of its own */ task?: string; lastNoteFrom?: number }
+export type NewLife = { handed?: Handed; /** it is here only for this work (temporary.ts) */ temp?: string; /** one of COLOURS */ colour?: string; /** given by whoever wakes it: a name, a line about itself, sides of its nature */ name?: string; about?: string; nature?: Partial<Nature>; seed?: Seed; model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; /** what it is to do first, kept as a goal of its own */ task?: string; lastNoteFrom?: number }
 export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string; /** what it will think with, while it is prepared */ model?: string }
 
 const DAY = 86_400_000
@@ -135,7 +136,7 @@ export function isOver(e: Ending): boolean {
 export const OVER = 'its life is over; its end is being finished'
 
 export function checkNewLife(v: Record<string, unknown>): NewLife {
-  const extra = Object.keys(v).filter((k) => !['do', 'lifespanDays', 'mode', 'firstMessage', 'task', 'lastNoteFrom', 'model', 'limit', 'name', 'about', 'nature', 'colour'].includes(k))
+  const extra = Object.keys(v).filter((k) => !['do', 'lifespanDays', 'mode', 'firstMessage', 'task', 'lastNoteFrom', 'model', 'limit', 'name', 'about', 'nature', 'colour', 'temp'].includes(k))
   if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
   const d = v.lifespanDays
   if (d !== null && !(typeof d === 'number' && Number.isInteger(d) && d >= 1 && d <= 36500)) throw new Invalid('lifespanDays must be a whole number of days from 1 to 36500, or null for no end')
@@ -149,7 +150,9 @@ export function checkNewLife(v: Record<string, unknown>): NewLife {
   if (v.name !== undefined && name === null) throw new Invalid('name must be 1 to 40 characters on one line')
   if (v.about !== undefined && (typeof v.about !== 'string' || v.about.length > 1000)) throw new Invalid('about must be up to 1000 characters')
   if (v.colour !== undefined && !COLOURS.some((c) => c === v.colour)) throw new Invalid(`colour must be one of: ${COLOURS.join(', ')}`)
-  const about = typeof v.about === 'string' ? clean(v.about) : ''
+  const about = typeof v.about === 'string' ? clean(v.about) : '', temp = typeof v.temp === 'string' ? clean(v.temp).replace(/\s+/g, ' ').trim() : ''
+  if (v.temp !== undefined && (!temp || temp.length > MAX_WORK)) throw new Invalid(`temp must say its work, in 1 to ${MAX_WORK} characters`)
+  if (temp && (d !== null || v.mode !== 'with')) throw new Invalid('one that is here for some work has no set end, and does not live alone')
   return {
     lifespanDays: d as number | null, mode: v.mode,
     ...(typeof v.firstMessage === 'string' && v.firstMessage.trim() ? { firstMessage: v.firstMessage } : {}),
@@ -157,7 +160,7 @@ export function checkNewLife(v: Record<string, unknown>): NewLife {
     ...(typeof v.lastNoteFrom === 'number' ? { lastNoteFrom: v.lastNoteFrom } : {}),
     ...(v.model !== undefined ? { model: v.model, limit: v.limit } : {}),
     ...(name !== null ? { name } : {}), ...(about ? { about } : {}), ...(v.nature !== undefined ? { nature: parseNature(v.nature) } : {}),
-    ...(typeof v.colour === 'string' ? { colour: v.colour } : {}),
+    ...(typeof v.colour === 'string' ? { colour: v.colour } : {}), ...(temp ? { temp } : {}),
   }
 }
 
@@ -303,7 +306,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     // the one its person chose goes before those of whoever it is from
     const asCopy = (whole !== undefined && !n.seed?.back) || n.seed?.guest === true
     const colours = n.colour ? [n.colour] : n.seed?.colours
-    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(asCopy ? { copyOf: n.seed.parents[0]!, ...(n.seed.held ? { held: true as const } : {}) } : n.seed.back ? { back: n.seed.back, ...(n.seed.parents.length > 1 ? { parents: n.seed.parents.slice(1) } : {}) } : { parents: n.seed.parents.map(({ had: _h, ...p }) => p) }), generation: n.seed.generation } : {}), ...(colours && !asCopy ? { colours } : {}), ...(n.seed?.pattern && !asCopy ? { pattern: n.seed.pattern } : {}) }])
+    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.temp !== undefined && !asCopy ? { temp: { work: n.temp, since: bornAt } } : {}), ...(n.seed ? { ...(asCopy ? { copyOf: n.seed.parents[0]!, ...(n.seed.held ? { held: true as const } : {}) } : n.seed.back ? { back: n.seed.back, ...(n.seed.parents.length > 1 ? { parents: n.seed.parents.slice(1) } : {}) } : { parents: n.seed.parents.map(({ had: _h, ...p }) => p) }), generation: n.seed.generation } : {}), ...(colours && !asCopy ? { colours } : {}), ...(n.seed?.pattern && !asCopy ? { pattern: n.seed.pattern } : {}) }])
     if (n.seed?.held) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'pause'), '')
     rmSync(birthFile(e), { force: true })
     ops.enableStart()
@@ -336,7 +339,7 @@ function readOnly(p: string): void {
   if (st.isDirectory()) { for (const f of readdirSync(p)) readOnly(join(p, f)); chmodSync(p, 0o550) } else chmodSync(p, 0o440)
 }
 
-function writable(p: string): void {
+export function writable(p: string): void {
   const st = lstatSync(p)
   if (!st.isDirectory()) return
   chmodSync(p, 0o750)
@@ -393,7 +396,7 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   const { diesAt, pausedMs } = lifeAt(readLives(e.keeperData).find((l) => l.lifeId === life.lifeId) ?? life, readPause(e.keeperData), end?.at ?? now)
   const entry: LifeEntry = {
     lifeId: life.lifeId, name, bornAt: life.bornAt, lifespanDays: life.lifespanDays, diesAt, mode: life.mode,
-    diedAt: end?.at ?? now, lastWords: end?.lastWords ?? null, archivePath: dest, ...(byHand ? { endReason: ENDED_BY_YOU } : {}), ...(lost ? { lost } : {}), ...(pausedMs ? { pausedMs } : {}),
+    diedAt: end?.at ?? now, lastWords: end?.lastWords ?? null, archivePath: dest, ...(byHand && !readEnding(e, life.lifeId)?.left ? { endReason: ENDED_BY_YOU } : {}), ...(lost ? { lost } : {}), ...(life.temp ? { temp: life.temp } : {}), ...(pausedMs ? { pausedMs } : {}),
     ...(e.offNow ? { off: e.offNow() } : {}), ...(life.back ? { back: life.back } : {}), ...(life.parents ? { parents: life.parents } : {}), ...(life.generation !== undefined ? { generation: life.generation } : {}), ...(life.mixed ? { mixed: life.mixed } : {}), ...(life.colours ? { colours: life.colours } : {}), ...(life.pattern ? { pattern: life.pattern } : {}), ...(life.toldFamily !== undefined ? { toldFamily: life.toldFamily } : {}),
   }
   rmSync(join(dest, 'life-entry.json'), { force: true })
@@ -473,16 +476,16 @@ const isThere = (p: string) => lstatSync(p, { throwIfNoEntry: false }) !== undef
 
 const ENDED_BY_YOU = 'ended by you'
 const endingFile = (e: Ending) => join(e.keeperData, 'ending.json')
-function readEnding(e: Ending, lifeId: number): { at: number } | null {
+function readEnding(e: Ending, lifeId: number): { at: number; left: boolean } | null {
   try {
     const v = JSON.parse(readFileSync(endingFile(e), 'utf8'))
-    return v && v.lifeId === lifeId && typeof v.at === 'number' ? { at: v.at } : null
+    return v && v.lifeId === lifeId && typeof v.at === 'number' ? { at: v.at, left: v.left === true } : null
   } catch { return null }
 }
 
 /** Ends the living creature's life now, with no last wake, once its name is given back: the same archive as a
  *  natural death. The intent is kept first, so an end cut short is finished by the next life check. */
-export async function endNow(e: LifeEnv, confirmName: unknown, /** asked for by one whom the person lets end lives: nobody types a name */ sure = false): Promise<number> {
+export async function endNow(e: LifeEnv, confirmName: unknown, /** asked for by one whom the person lets end lives: nobody types a name */ sure = false, /** it was here for some work, and that is done: its person did not end it */ left = false): Promise<number> {
   if (readBirth(e.keeperData)?.state === 'preparing') throw new Invalid('a birth is running')
   const life = readLives(e.keeperData).find((l) => l.diedAt === null)
   // life.json is not asked: the creature can delete it
@@ -490,7 +493,7 @@ export async function endNow(e: LifeEnv, confirmName: unknown, /** asked for by 
   const name = await lastName(e, life)
   const expected = name ?? `life ${life.lifeId}`
   if (!sure && (typeof confirmName !== 'string' || confirmName.trim() !== expected)) throw new Invalid(name ? 'type its name exactly to end its life' : `type "life ${life.lifeId}" to end its life`)
-  if (!readEnding(e, life.lifeId)) writeFileSync(endingFile(e), JSON.stringify({ lifeId: life.lifeId, at: e.clock() }))
+  if (!readEnding(e, life.lifeId)) writeFileSync(endingFile(e), JSON.stringify({ lifeId: life.lifeId, at: e.clock(), ...(left ? { left } : {}) }))
   await checkDeath(e)
   return life.lifeId
 }

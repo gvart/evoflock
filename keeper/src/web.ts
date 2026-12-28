@@ -349,7 +349,7 @@ class Watch {
         if (p.ok === false) break
         if (p.do === 'pause') { this.ownerPaused = true; this.until = typeof p.until === 'number' ? p.until : null; this.undone = null }
         if (p.do === 'resume') { if (this.paused || this.ownerPaused) this.pendingResume++; this.undone = null }
-        if (p.do === 'creature-end') { this.paused = false; this.pausedAt = null; this.ownerPaused = false; this.pendingResume = 0 }
+        if (p.do === 'creature-end' || p.do === 'temp-end') { this.paused = false; this.pausedAt = null; this.ownerPaused = false; this.pendingResume = 0 }
         break
       case 'paused': this.pauseBegan(e.at); break
       case 'resumed': this.pauseEnded(e.at); break
@@ -1079,7 +1079,7 @@ function makeSite(o: SiteOptions) {
       ...(last.pausedMs ? { pausedMs: last.pausedMs } : {}),
       daysLeft: last.diesAt === null ? null : Math.max(0, Math.ceil((last.diesAt - t) / DAY_MS)),
       state, lastWords: last.lastWords ?? (typeof ended?.lastWords === 'string' ? ended.lastWords : null),
-      ...(last.copyOf ? { copyOf: last.copyOf } : {}), ...(last.held ? { held: true as const } : {}), parents: last.parents ?? [], generation: last.generation ?? 1, ...(last.colours ? { colours: last.colours } : {}), ...(last.pattern ? { pattern: last.pattern } : {}),
+      ...(last.temp ? { temp: last.temp } : {}), ...(last.copyOf ? { copyOf: last.copyOf } : {}), ...(last.held ? { held: true as const } : {}), parents: last.parents ?? [], generation: last.generation ?? 1, ...(last.colours ? { colours: last.colours } : {}), ...(last.pattern ? { pattern: last.pattern } : {}),
     }
   }
   const lifeCache = new Map<number, Life>()
@@ -1092,7 +1092,7 @@ function makeSite(o: SiteOptions) {
     if (!o.keeperData) return []
     return readLives(o.keeperData).reverse().flatMap((l) => {
       const cached = lifeCache.get(l.lifeId)
-      if (cached && l.diedAt !== null) return [cached]
+      if (cached && l.diedAt !== null && cached.archivePath === l.archivePath) return [{ ...cached, ...(l.temp ? { temp: l.temp } : { temp: undefined }) }]
       if (l.lost) return [withoutBrain(l)]
       const b = brainOf(l)
       if (!b || !existsSync(b)) return []
@@ -1194,11 +1194,17 @@ function makeSite(o: SiteOptions) {
   /** Whether it was one of these addresses. */
   async function houseRoute(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
     const method = req.method ?? 'GET', at = /^\/api\/mix(?:\/([a-f0-9]{16})(\/help|\/into)?)?$/.exec(path)
-    const known = at ? (at[1] === undefined ? ['POST'] : at[2] === '/help' ? ['POST', 'DELETE'] : at[2] ? ['POST'] : ['GET', 'PUT', 'DELETE']) : path === '/api/family' || path === '/api/costs' || path === '/api/costs/days' ? ['GET'] : path === '/api/lab' ? ['PUT'] : []
+    const known = at ? (at[1] === undefined ? ['POST'] : at[2] === '/help' ? ['POST', 'DELETE'] : at[2] ? ['POST'] : ['GET', 'PUT', 'DELETE']) : path === '/api/family' || path === '/api/costs' || path === '/api/costs/days' ? ['GET'] : path === '/api/lab' ? ['PUT'] : path === '/api/temporary' ? ['GET', 'PUT'] : []
     if (!known.includes(method)) return false
     let b: Record<string, unknown> = {}
     if (method === 'POST' || method === 'PUT') try { b = obj(await readBody(req, MAX_MIX)) } catch (err) { json(res, 400, { ok: false, error: (err as Error).message }); return true }
     // `do` is first in the line: by it the helper takes a longer one
+    if (path === '/api/temporary') {
+      const r = await ask(method === 'GET' ? { do: 'temp-get' } : { do: 'temp-rule', days: b.days })
+      if (method === 'PUT') try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: 'temp-rule', ok: r.ok, days: typeof b.days === 'number' ? b.days : null, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+      if (r.ok && r.temporary) json(res, 200, r.temporary); else refusal(res, r)
+      return true
+    }
     const { do: _d, id: _i, ...said } = b, id = at?.[1] ?? '', make = (c: object) => c as HouseCommand
     const c: HouseCommand = path === '/api/family' ? { do: 'family-get' } : path === '/api/costs' ? { do: 'costs-get' } : path === '/api/costs/days' ? { do: 'costs-days', days: Number(new URL(req.url ?? '', 'http://x').searchParams.get('days') ?? 7) } : path === '/api/lab' ? make({ do: 'lab-set', ...said })
       : !id ? make({ do: 'mix-start', ...said }) : at![2] === '/help' ? (method === 'DELETE' ? { do: 'mix-help-stop', id } : make({ do: 'mix-help', id, ...said })) : at![2] ? make({ do: 'mix-into', id, ...said })
@@ -1476,6 +1482,16 @@ function makeSite(o: SiteOptions) {
     o.purposes.chooseAgent(o.siteId ?? 1, c.lifeId, is)
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: 'purpose-set', ok: true, category: is } }) } catch { /* it is kept */ }
     return json(res, 200, { ok: true })
+  }
+  /** One that is here only for some work: its person keeps it, or lets it go now. `life`: one that has left. */
+  async function temporaryRoute(req: IncomingMessage, res: ServerResponse) {
+    let b: Record<string, unknown>
+    try { b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    if ((b.keep === true) === (b.end === true)) return json(res, 400, { ok: false, error: 'say keep: true or end: true' })
+    const c = b.keep === true ? { do: 'temp-keep' as const, ...(b.life === undefined ? {} : { life: b.life }) } : { do: 'temp-end' as const }
+    const r = await ask(c)
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(typeof b.life === 'number' ? { life: b.life } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    return r.ok ? json(res, 200, { ok: true }) : json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
   }
   async function onTaskRoute(req: IncomingMessage, res: ServerResponse) {
     let b: Record<string, unknown>
@@ -1869,6 +1885,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('project-')) return json(res, 400, { ok: false, error: 'projects of a team have routes of their own' })
     if (/^(role|group|ask)-/.test(c.do)) return json(res, 400, { ok: false, error: 'roles and what waits for a yes have routes of their own' })
     if (/^(experiment|village)-/.test(c.do)) return json(res, 400, { ok: false, error: 'experiments have routes of their own' })
+    if (c.do.startsWith('temp-')) return json(res, 400, { ok: false, error: 'those that are here for some work have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     // what changes the whole computer is asked for on its own routes, which check more: never by a bare command
     if (c.do === 'erase' || c.do === 'upgrade') return json(res, 400, { ok: false, error: 'upgrading and erasing the house have routes of their own' })
@@ -2233,6 +2250,7 @@ function makeSite(o: SiteOptions) {
     }
     if (method === 'PUT' && path === '/api/bounds') return boundsRoute(req, res)
     if (method === 'PUT' && path === '/api/creature/on-task') return onTaskRoute(req, res)
+    if (method === 'POST' && path === '/api/creature/temporary') return temporaryRoute(req, res)
     if (method === 'PUT' && path === '/api/creature/room') return roomRoute(req, res)
     if (method === 'PUT' && path === '/api/creature/purpose') return purposeRoute(req, res)
     if (method === 'POST' && path === '/api/command') return command(req, res)
@@ -2480,6 +2498,7 @@ function makeSite(o: SiteOptions) {
       /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}),
       state: c?.state ?? 'empty', day: c?.day ?? null, ...(c?.colours ? { colours: c.colours } : {}), ...(c?.pattern ? { pattern: c.pattern } : {}),
       /** in a container: how much memory it may use, in GB, and whether this computer has enough for more */ ...(o.keeperData ? { room: { memoryGb: readRoom(o.keeperData), larger: totalmem() / 1024 / 1024 >= LARGE_FROM_MB } } : {}),
+      /** it is here only for some work: which, and when it leaves as things are now */ ...(c?.temp ? { temp: { work: c.temp.work, since: c.temp.since, leaves: c.temp.leaves ?? null } } : {}),
       /** it comes for tasks: whether it is made ready for that yet, and is here now */ ...(task ? { onTask: { minutes: task.minutes, ready: task.ready, here: !task.gone, agents: task.agents === true } } : {}),
       /** for a page over many: how it rests, until when, and whether it waits for its person */
       paused: c !== null && c.state !== 'dead' && (task ? task.held === true : pausedNow()), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,

@@ -6,6 +6,7 @@ import { DAYS, isZone, nextTime, tonight, type Repeat } from './job-times.ts'
 import type { Pace } from './project-time.ts'
 import { isObj, line, only, SETTLE_MS, text, type Cost, type Stretch as Paid } from './projects.ts'
 import { changed, readStamp, type PartKey, type Stamp } from './steady.ts'
+import type { Seen } from './temporary.ts'
 
 /** Jobs that one creature does alone for the owner (KEEPER_DATA/board/jobs.db): what should be done, who does it, what came
  *  of it, questions on the way, what should be different, and when it is done again. The web app and the board service each
@@ -528,6 +529,15 @@ export class Jobs {
   calls(me: Life): { work: boolean; run: number | null; ms: number } {
     const w = this.one<{ run: number; from_at: number }>("SELECT w.run, w.from_at FROM works w JOIN runs r ON r.id = w.run WHERE r.who = ? AND r.life = ? AND r.state = 'working' AND w.to_at IS NULL ORDER BY w.id DESC LIMIT 1", me.creature, me.life)
     return { work: this.goesOn(me), run: w?.run ?? null, ms: w ? this.now() - w.from_at : 0 }
+  }
+  /** What its work here says of one that is here only for some work: see temporary.ts. */
+  seenOf(me: Life): Omit<Seen, 'said'> {
+    const over = "('good', 'back', 'gone')"
+    const open = this.one(`SELECT 1 AS y FROM runs r JOIN jobs j ON j.id = r.job WHERE ((r.who = ? AND r.life = ?) OR (j.by_who = ? AND j.by_life = ?)) AND r.state NOT IN ${over}
+        AND NOT (r.state = 'ready' AND j.by_who IS NOT NULL)
+      UNION ALL SELECT 1 FROM jobs WHERE who = ? AND life = ? AND series = 'on' AND next_at IS NOT NULL LIMIT 1`, me.creature, me.life, me.creature, me.life, me.creature, me.life) !== undefined
+    const r = this.one<{ last: number; took: number }>("SELECT coalesce(max(since), 0) AS last, coalesce(max(CASE WHEN state = 'good' THEN ended_at END), 0) AS took FROM runs WHERE who = ? AND life = ?", me.creature, me.life)!
+    return { open, took: r.took, last: r.last }
   }
   /** Its time for this one is over: the owner gets how far it came, and can let it go on. */
   cut(run: number, minutes: number): void {
