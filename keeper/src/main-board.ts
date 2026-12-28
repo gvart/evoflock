@@ -1,3 +1,4 @@
+import { Evoflock } from './evoflock.ts'
 import { kindsBy } from './wants.ts'
 import { readOnTask } from './on-task.ts'
 import { existsSync } from 'node:fs'
@@ -61,7 +62,15 @@ const role = roleForCreature({ people, chat, board, ask: (c) => helper(c), how, 
 const projects = new Projects(join(keeperData, 'board', 'projects.db'), systemNow, people, () => chat)
 const project = projectForCreature({ projects, chat, how })
 // and how it asks its person for what it may not do yet
-const rights = rightsForCreature({ people, chat, projects, ask: (c) => helper(c) })
+/** What one is good at, in its own words: its three strongest skills. */
+const canDo = (id: number): string[] => {
+  let db
+  try { db = openBrain(join(pathsOf(roots, id).data, 'brain.db')); return db.prepare("SELECT text FROM nodes WHERE kind = 'skill' AND archived = 0 ORDER BY strength DESC, id LIMIT 3").all().map((r) => String(r.text).slice(0, 200)) } catch { return [] } finally { db?.close() }
+}
+// agents ask evoflock.com only for a list by a few words; no account is used for that
+const site = new Evoflock({ dir: keeperData, clock: systemNow, log: () => {} })
+const rights = rightsForCreature({ people, chat, projects, ask: (c) => helper(c), can: canDo,
+  find: async (words) => (await site.find({ q: words, tag: null, sort: 'downloads', page: null, official: null })).agents.map((a) => ({ ref: `@${a.maker}/${a.agent}`, name: a.name, about: a.tagline, official: a.official, tags: a.tags })) })
 // and the whiteboards it works on
 const whiteboards = new Whiteboards(join(keeperData, 'board', 'whiteboards.db'), systemNow, people, (to, d) => chat.tellBoard(to, d))
 const whiteboard = whiteboardForCreature({ whiteboards, chat, access: (id) => access(id), level: async (creature, board, level) => {
@@ -72,10 +81,7 @@ const whiteboard = whiteboardForCreature({ whiteboards, chat, access: (id) => ac
 } })
 // and the jobs it does alone; what is due begins here
 const jobs = new Jobs(join(keeperData, 'board', 'jobs.db'), systemNow, people, () => chat)
-const job = jobForCreature({ jobs, chat, how, called: (by, who, n) => projects.calledAgain(by, who, n), can: (id) => {
-  let db
-  try { db = openBrain(join(pathsOf(roots, id).data, 'brain.db')); return db.prepare("SELECT text FROM nodes WHERE kind = 'skill' AND archived = 0 ORDER BY strength DESC, id LIMIT 3").all().map((r) => String(r.text).slice(0, 200)) } catch { return [] } finally { db?.close() }
-} })
+const job = jobForCreature({ jobs, chat, how, called: (by, who, n) => projects.calledAgain(by, who, n), can: canDo })
 /** What the one who does a job is at this moment: see steady.ts. */
 const stampFor = async (id: number): Promise<Stamp | null> => {
   const at = id === 1 ? { data: creatureData, keeper: keeperData } : pathsOf(roots, id)

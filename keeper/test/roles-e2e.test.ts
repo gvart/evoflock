@@ -55,7 +55,7 @@ async function world() {
   const dataOf = (id: number) => (id === 1 ? e.dataDir : pathsOf(c.roots, id).data)
   const role = roleForCreature({ people, chat, board, mind: (id) => ({ brain: join(dataOf(id), 'brain.db'), hidden: [] }), ask: (x) => steward.handle(x), how: (id) => howIs(join(dataOf(id), 'brain.db'), existsSync(join(dataOf(id), 'control', 'pause')), now.t) })
   const projects = new Projects(join(keeperData, 'board', 'projects.db'), e.clock, people, () => chat)
-  const rights = rightsForCreature({ people, chat, projects, ask: (x) => steward.handle(x) }), project = projectForCreature({ projects, chat, how: (id) => howIs(join(dataOf(id), 'brain.db'), false, e.clock()) })
+  const rights = rightsForCreature({ people, chat, projects, ask: (x) => steward.handle(x), can: (id) => (id === 2 ? ['Reads a script aloud, calmly'] : []), find: async (words) => { if (words === 'down') throw new Error('evoflock.com does not answer'); return [{ ref: '@ada/vesper', name: 'Vesper', about: `Found for ${words}`, official: true, tags: ['voice'] }] } }), project = projectForCreature({ projects, chat, how: (id) => howIs(join(dataOf(id), 'brain.db'), false, e.clock()) })
   const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(keeperData), nameOf: people.name, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await role(id, req, res) || await rights(id, req, res) || await project(id, req, res) })
   const base = `http://127.0.0.1:${web.port}`, url = `http://127.0.0.1:${s.port}`
   const cookie = (await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"pw"}' })).headers.get('set-cookie')!.split(';')[0]!
@@ -452,7 +452,12 @@ test('it proposes a project: a yes starts it with the agent in charge, and the p
   assert.match((await use('propose_project', { name: 'Covers', team: [], why: 'Next.' })).text, /only has to press/)
   const again = (await w.call('GET', '/needs')).creatures.flatMap((c: any) => c.reasons.flatMap((x: any) => x.waits ?? [])).find((x: any) => x.permit)
   assert.equal((await w.call('POST', `/needs/${again.id}`, { yes: true, for: 'always' })).status, 200)
-  assert.match((await use('propose_project', { name: 'Music', team: [], why: 'Next.' })).text, /Your person lets you start projects: this is project \d+/)  // somebody else leads it, and what the person gave goes along: only files of its own
+  assert.match((await use('propose_project', { name: 'Music', team: [], why: 'Next.' })).text, /Your person lets you start projects: this is project \d+/)  // it looks who could do a piece of work: those it knows here, and those on evoflock.com for a few words
+  const found = (await use('find_agents', { words: 'voice over' })).text
+  assert.match(found, /Here:\n- Moss \(lives here\): Reads a script aloud, calmly/)
+  assert.match(found, /On evoflock\.com for "voice over"[^\n]*\n- @ada\/vesper, Vesper \(official\): Found for voice over \[voice\]/)
+  assert.match((await use('find_agents', { words: 'down' })).text, /evoflock\.com could not be asked: evoflock\.com does not answer\./)
+  // somebody else leads it, and what the person gave goes along: only files of its own
   const mine = w.chat.newFileId(), theirs = w.chat.newFileId()
   for (const f of [mine, theirs]) writeFileSync(w.chat.fileAt(f), 'x')
   const me = { creature: 1, life: 1 }, ask = async (body: object) => { const r = await fetch(`${w.url}/rights/project`, { method: 'POST', headers: { authorization: `Bearer ${wren.token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }); return [r.status, await r.json() as any] as const }

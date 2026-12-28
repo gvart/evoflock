@@ -13,7 +13,9 @@ import type { OwnTrials } from './trials.ts'
 
 /** How an agent asks for a permission it does not have: under /rights on the board's address, with the same token. It can only
  *  ask. The helper keeps the question, and a yes comes from the person's pages, which no agent has a token for. */
-export type RightsServe = { people: People; chat: Chat; projects: Projects; ask(c: AnyCommand): Promise<Result> }
+export type RightsServe = { people: People; chat: Chat; projects: Projects; ask(c: AnyCommand): Promise<Result>
+  /** what one is good at, in its own words */ can?(id: number): string[]
+  /** agents on evoflock.com for these words; it throws when the site cannot be asked */ find?(words: string): Promise<{ ref: string; name: string; about: string; official: boolean; tags: string[] }[]> }
 
 /** What it can ask for, by the words it uses for them; `go` is part of pause. */
 const HOUSE = ['born']
@@ -98,6 +100,14 @@ export function rightsForCreature(o: RightsServe) {
         if (!e.fits) throw new No(tooLittle(e.short), 409)
         const named = `${kind === 'train' ? 'practise with' : kind === 'bench' ? 'take the benchmark' : 'take the test'} “${t.name}”${kind === 'bench' && times > 1 ? `, ${times} times` : ''}`
         send(res, 200, asked(await access({ do: 'access-right-ask', creature: id, act: 'lab:take', on: ['lab:own'], named, why: b.why, lab: { ...take, most: mostOf(e), cost: costOf(e, l.model.name) } })))
+      } else if (what === 'GET /rights/agents') {
+        const words = (new URL(req.url ?? '/', 'http://x').searchParams.get('q') ?? '').replace(/\s+/g, ' ').trim().slice(0, 100)
+        if (!words) throw new No('say in a few words what you look for')
+        // those it knows: of any other it hears nothing, as everywhere else
+        const here = known.flatMap((x) => { const l = o.people.life(x); return l && !l.copy && !l.alone ? [{ id: x, name: nameOf(x), lives: o.people.comes?.(x) ? 'comes' : 'here', can: o.can?.(x) ?? [] }] : [] })
+        let site: Awaited<ReturnType<NonNullable<RightsServe['find']>>> | null = null, siteSaid: string | undefined
+        if (o.find) try { site = (await o.find(words)).slice(0, 12) } catch (err) { siteSaid = (err as Error).message.slice(0, 200) }
+        send(res, 200, { here, site, ...(siteSaid ? { siteSaid } : {}) })
       } else if (what === 'POST /rights/project') {
         const b = await readSmall(req, 16 * 1024)
         const lead = b.lead === undefined || b.lead === null ? id : whom(known, b.lead), most = b.most === undefined ? MOST : b.most
