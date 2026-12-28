@@ -24,6 +24,8 @@ export type ProjectContext = {
   log(payload: Record<string, unknown>): void
   /** who may use a connection of which kind now; null when that cannot be asked */
   kinds?(): Promise<Map<number, Set<string>> | null>
+  /** what tasks took, for the steps that somebody was called for */
+  callsCost?(jobs: number[]): { usd: number; week: number }
 }
 export type TeamProjects = ReturnType<typeof projectRoutes>
 
@@ -36,7 +38,7 @@ const asAsk = (w: Waiting): Ask => ({ id: w.id, creature: w.creature, at: w.at, 
 export function projectRoutes(c: ProjectContext) {
   let made: Projects | undefined
   /** Opened when it is first asked for. */
-  const projects = () => (made ??= new Projects(c.projectsDb, c.now, c.people, c.chat))
+  const projects = () => (made ??= Object.assign(new Projects(c.projectsDb, c.now, c.people, c.chat), c.callsCost ? { callsCost: (ids: number[]) => c.callsCost!(ids) } : {}))
 
   type Whole = ProjectView & { /** null when it is over, or there is no plan yet */ time: Time | null }
   /** With how long it will take. Hours and earlier work are read once for one answer. */
@@ -123,7 +125,7 @@ export function projectRoutes(c: ProjectContext) {
       return { ...asAsk(w), state, answeredAt: c.now(), say: state === 'no' ? String(why) : null }
     },
     /** One that an agent asked to start and to lead, after the person's yes. */
-    startFor: (lead: number, p: { name: string; about: string; team: number[]; most: number }): Whole => logged('made', null, () => projects().create({ ...p, lead, namesOk: true })),
+    startFor: (by: number, p: { name: string; about: string; team: number[]; most: number; lead?: number; files?: { id: string; name: string }[] }): Whole => logged('made', null, () => { const { files, lead, ...rest } = p; return projects().create({ ...rest, lead: lead ?? by, namesOk: true, ...(files?.length ? { files: files.map((f) => f.id) } : {}) }) }),
     all: projects,
     waiting: (): Waiting[] => projects().waiting(),
     list: (): ProjectView[] => projects().list(),

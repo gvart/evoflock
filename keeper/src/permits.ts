@@ -56,8 +56,8 @@ export const wantsTo = (a: AccessAsk, nameOf: NameOf): string => doing(whatOf(a,
 export function permitOf(a: AccessAsk, nameOf: NameOf): Permit {
   const r = a.right!, always = !ONLY_TODAY.includes(a.act), title = wantsTo(a, nameOf)
   if (r.project) {
-    const { team, most, about } = r.project, others = team.filter((id) => id !== a.creature)
-    return { title, always, once: true, can: [...(about ? [about] : []), `${others.length ? `Team: ${list(others.map((id) => nameIn(nameOf, id)))}. ` : ''}It leads and makes the plan.`, `At most $${most} or 10% of your plan’s week. You can change that when you see the plan.`], not: 'Nothing begins before you say yes to the plan.' }
+    const { team, most, about, lead, files } = r.project, others = team.filter((id) => id !== a.creature)
+    return { title, always, once: true, can: [...(about ? [about] : []), `${others.length ? `Team: ${list(others.map((id) => nameIn(nameOf, id)))}. ` : ''}${lead !== undefined && lead !== a.creature ? `${nameIn(nameOf, lead)} leads and makes the plan.` : 'It leads and makes the plan.'}`, ...(files?.length ? [`It gives the team ${files.length === 1 ? 'this file' : `these ${files.length} files`}: ${list(files.map((f) => f.name))}.`] : []), `At most $${most} or 10% of your plan’s week. You can change that when you see the plan.`], not: 'Nothing begins before you say yes to the plan.' }
   }
   if (r.lab) return { title, always, once: true, can: [r.lab.cost, r.lab.kind === 'train' ? 'It practises on paper, and what it learned waits for your yes in the lab.' : 'It answers on paper; nothing in its mind changes.'], not: 'It can’t start another one with this.' }
   if (a.act === 'self:model') return { title, always, can: ['From its next wake on. It gets no more money a day than you gave it.'], not: 'It can’t choose for others with this.' }

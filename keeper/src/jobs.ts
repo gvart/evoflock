@@ -161,6 +161,12 @@ export class Jobs {
   private who(l: Life, name: string | null): Who { return { id: l.creature, name: this.people.life(l.creature)?.id === l.life ? this.people.name(l.creature) : name } }
   private still(r: Run): boolean { return (r.state === 'given' || r.state === 'working') && this.now() - r.since > DAY }
 
+  /** What these tasks took together, as far as it is counted: for a project whose steps somebody was called for. */
+  usedBy(ids: number[]): { usd: number; week: number } {
+    let usd = 0, week = 0
+    for (const id of ids.slice(0, 500)) { const c = this.costOf('job', id); usd += c?.usd ?? 0; week += c?.week ?? 0 }
+    return { usd, week }
+  }
   private costOf(where: 'run' | 'job', id: number): JobCost | null {
     const c = this.one<{ usd: number; week: number; counted: number | null }>(`SELECT coalesce(sum(w.usd), 0) AS usd, coalesce(sum(w.week), 0) AS week, min(w.counted) AS counted FROM works w JOIN runs r ON r.id = w.run WHERE ${where === 'run' ? 'r.id' : 'r.job'} = ?`, id)!
     // a job often costs less than a cent

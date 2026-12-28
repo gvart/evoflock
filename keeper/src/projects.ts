@@ -192,8 +192,13 @@ export class Projects {
   private restingOn(s: Step): Step[] { return this.all<Step>('SELECT s.* FROM rests r JOIN steps s ON s.id = r.step WHERE r.on_step = ? ORDER BY s.n', s.id) }
   private used(p: Project): { usd: number; week: number; hours: number } {
     const r = this.one<{ usd: number; week: number; ms: number }>('SELECT coalesce(sum(usd), 0) AS usd, coalesce(sum(week), 0) AS week, coalesce(sum(awake), 0) AS ms FROM works WHERE project = ?', p.id)!
-    return { usd: r.usd, week: r.week, hours: r.ms / HOUR }
+    // whoever was called for a step works on a task of its own: what that took belongs to the project all the same
+    const jobs = this.callsCost ? this.all<{ job: number }>('SELECT c.job FROM step_calls c JOIN steps s ON s.id = c.step WHERE s.project = ?', p.id).map((x) => x.job) : []
+    const c = jobs.length ? this.callsCost!(jobs) : { usd: 0, week: 0 }
+    return { usd: r.usd + c.usd, week: r.week + c.week, hours: r.ms / HOUR }
   }
+  /** What tasks took, by their numbers. Set by whoever has the tasks. */
+  callsCost: ((jobs: number[]) => { usd: number; week: number }) | null = null
   /** What each project cost in the work that began since then, the dearest first. */
   costsSince(from: number): { id: number; name: string; usd: number }[] {
     return this.all<{ id: number; name: string; usd: number }>('SELECT p.id, p.name, sum(w.usd) AS usd FROM works w JOIN projects p ON p.id = w.project WHERE w.from_at >= ? GROUP BY p.id HAVING sum(w.usd) > 0 ORDER BY usd DESC, p.id DESC LIMIT 50', from)

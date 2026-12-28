@@ -607,6 +607,11 @@ test('a step can be the work of one that comes for a task: it is called when the
   assert.equal(((all.seenBy(me(1))!.projects[0] as { steps: { calls?: string }[] }).steps[1]!).calls, 'Fern')
   all.calledFor(c!.step, 7)
   assert.deepEqual([all.toCall(), all.get(p.id).steps[1]!.tries], [[], 1])
+  // what the task took counts for the project, and against what it may use
+  assert.equal(all.get(p.id).spent, 0)
+  all.callsCost = (jobs) => (assert.deepEqual(jobs, [7]), { usd: 1.25, week: 0.01 })
+  assert.deepEqual([all.get(p.id).spent, all.get(p.id).week], [1.25, 0.01])
+  all.callsCost = null
   // the lead calls it once more itself, for the same step
   all.calledAgain(me(1), 4, 8)
   all.calledAgain(me(2), 4, 9)
