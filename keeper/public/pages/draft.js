@@ -1,13 +1,16 @@
 // One draft: who it would be, what it can do, and everything for waking it in one place.   #/draft/<its mark>
+// How it is trained is its second tab, and each task has a page (draft-training.js).
 import { get, of, post } from '../lib/api.js'
 import { byId, refresh } from '../lib/house.js'
-import { chip, empty } from '../lib/parts.js'
+import { chip, empty, utabs } from '../lib/parts.js'
 import { pickOfDraft, signOf } from '../lib/purpose.js'
 import { when } from '../lib/time.js'
+import { atWork, lineOf } from '../lib/trainings.js'
 import { dialog, did, icon, pick, say, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { cannot } from './birth.js'
-import { bring, colourFor, drafted, inShort, madeBy, measure, partsIn, readAll, train } from './draft-parts.js'
+import { askToTrain, bring, colourFor, drafted, inShort, madeBy, measure, partsIn, readAll } from './draft-parts.js'
+import { buttons, load as loadTraining, stateChip, task, training } from './draft-training.js'
 import { letIt } from './on-task.js'
 import { go as toPublish } from './publish-parts.js'
 
@@ -90,20 +93,25 @@ ${s.wrong ? html`<p class="dr-bad" role="alert">${s.wrong}</p>` : ''}<button typ
 }
 
 export default {
-  css: true,
+  css: true, every: 4000,
   async load(cx) {
+    // while it is trained the page is asked anew every few seconds; what stands in the draft itself never changes
+    if (cx.data && !cx.data.none && !cx.again && cx.state.of === cx.sub[0]) return cx.sub[1] || cx.data.line ? { ...cx.data, ...await loadTraining(cx, cx.data.draft, lineOf) } : cx.data
+    cx.state.of = cx.sub[0]
     const [d, models] = await Promise.all([get(`/drafts/${encodeURIComponent(cx.sub[0] ?? '')}`, cx.signal).catch((err) => { if (err.status === 404) return null; throw err }), quiet(get('/models', cx.signal))])
-    return d ? { ...d, models: models?.models ?? [] } : { none: true }
+    return d ? { ...d, models: models?.models ?? [], ...await loadTraining(cx, d.draft, lineOf) } : { none: true }
   },
-  turn(cx) { cx.data = null; cx.state = {}; cx.el.scrollTop = 0; void cx.reload() },
+  // from one tab to the other the draft is known already
+  turn(cx) { if (cx.state.of !== cx.sub[0]) { cx.data = null; cx.state = {} } else cx.set({ all: false }); cx.el.scrollTop = 0; void cx.reload() },
   view(cx) {
-    const d = cx.data, back = html`<a class="tx dr-bk" href=${cx.href('agents', { sub: 'drafts' })}>${icon('back', 16)}Drafts</a>`
+    const d = cx.data, back = cx.sub[1] ? html`<a class="tx dr-bk" href=${cx.href('untried')}>${icon('back', 16)}Lab</a>` : html`<a class="tx dr-bk" href=${cx.href('agents', { sub: 'drafts' })}>${icon('back', 16)}Drafts</a>`
     if (!d) return ''
     if (d.none) return html`<div class="mainx">${back}<h1 class="vh">A draft</h1>${empty('This draft is not here any more', 'Its file was changed or deleted. The newest ones are in the list.', html`<a class="btn pri" href=${cx.href('agents', { sub: 'drafts' })}>To the drafts</a>`)}</div>`
-    const { draft, genome } = d, parts = partsIn(genome.genes, d.odd), skills = parts.find((p) => p.gene === 'skills')?.lines ?? [], more = parts.reduce((n, p) => n + p.lines.length, 0) > Math.min(3, skills.length) + (genome.genes.self ? 1 : 0), all = !!cx.state.all, writer = draft.by && byId(draft.by.id)
-    return html`<div class="mainx dr-pg">${back}<header class="dr-h">${drafted(draft.name, 64, genome.genes.look)}<div><div class="dr-t"><h1>${draft.name}</h1>${chip('Draft')}</div><p>${writer ? html`Written by <a href=${cx.href('home', { c: writer.id })}>${madeBy(draft).replace('Written by ', '')}</a>` : madeBy(draft)}, last changed ${at(draft.at)}</p>${draft.category ? html`<div class="ppk">${signOf(draft)}${pickOfDraft(draft, () => cx.reload())}</div>` : ''}</div><div class="tg"><button type="button" class="btn" ?disabled=${!!cx.state.busy} onclick=${() => void first(cx, (g) => measure(cx, g.id, draft.name))}>Measure it first</button><button type="button" class="btn" ?disabled=${!!cx.state.busy} onclick=${() => void did(() => train(cx, draft.id))}>Train it</button><button type="button" class="btn" onclick=${() => toPublish(cx, 'draft', draft.id)}>Publish it</button></div></header>
-<div class="dr-two"><div class="dr-col">${all ? html`<section class="k-card">${readAll(parts)}<button type="button" class="btn dr-less" onclick=${() => cx.set({ all: false })}>Show less</button></section>`
+    if (cx.sub[1] === 'task') return task(cx, d.draft, d.line, d.run)
+    const { draft, genome, line } = d, tab = cx.sub[1] === 'training', parts = partsIn(genome.genes, d.odd), skills = parts.find((p) => p.gene === 'skills')?.lines ?? [], more = parts.reduce((n, p) => n + p.lines.length, 0) > Math.min(3, skills.length) + (genome.genes.self ? 1 : 0), all = !!cx.state.all, writer = draft.by && byId(draft.by.id)
+    return html`<div class="mainx dr-pg">${back}<header class="dr-h">${drafted(draft.name, 64, genome.genes.look)}<div><div class="dr-t"><h1>${draft.name}</h1>${line && atWork(line) ? stateChip(line) : html`${chip('Draft')}${line ? stateChip(line) : ''}`}</div><p>${writer ? html`Written by <a href=${cx.href('home', { c: writer.id })}>${madeBy(draft).replace('Written by ', '')}</a>` : madeBy(draft)}, last changed ${at(draft.at)}</p>${draft.category ? html`<div class="ppk">${signOf(draft)}${pickOfDraft(draft, () => cx.reload())}</div>` : ''}</div><div class="tg">${tab && line ? buttons(cx, line) : html`<button type="button" class="btn" ?disabled=${!!cx.state.busy} onclick=${() => void first(cx, (g) => measure(cx, g.id, draft.name))}>Measure it first</button>${line ? '' : html`<button type="button" class="btn" ?disabled=${!!cx.state.busy} onclick=${() => void did(() => askToTrain(cx, draft))}>Train it</button>`}<button type="button" class="btn" onclick=${() => toPublish(cx, 'draft', draft.id)}>Publish it</button>`}</div></header>${utabs([{ name: 'Read and wake', to: cx.href('draft', { sub: draft.id }), on: !tab }, { name: 'Training', to: cx.href('draft', { sub: [draft.id, 'training'] }), on: tab }], `Pages of ${draft.name}`)}
+${tab ? training(cx, draft, line, d.run, { compare: draft.older.length ? () => void compare(cx) : null }) : html`<div class="dr-two"><div class="dr-col">${all ? html`<section class="k-card">${readAll(parts)}<button type="button" class="btn dr-less" onclick=${() => cx.set({ all: false })}>Show less</button></section>`
     : html`${genome.genes.self ? html`<section class="k-card"><h2 class="k-lb">Who it would be</h2><p class="k-vo dr-self">“${genome.genes.self}”</p></section>` : ''}<section class="k-card"><div class="dr-ch"><h2>What it can do</h2>${more ? html`<button type="button" class="btn" onclick=${() => cx.set({ all: true })}>Read all of it</button>` : ''}</div>${skills.length ? html`<ul class="dr-can">${skills.slice(0, 3).map((l) => html`<li class="k-vo">${l.text}</li>`)}</ul>` : html`<p class="sm">It names no skills. ${inShort(genome.genes.self, draft.name) ? 'What it does stands above.' : ''}</p>`}</section>`}
-${d.odd.length ? html`<p class="dr-odd">${icon('warn', 18)}<span>${d.odd.length === 1 ? 'One line is' : `${d.odd.length} lines are`} marked: a command, a link or something like an order. Read ${d.odd.length === 1 ? 'it' : 'them'} before you wake it.</span></p>` : ''}${others(cx)}<button type="button" class="tx dr-less" onclick=${() => void did(async () => { const g = await bring(draft.id), a = document.createElement('a'); a.href = `/api/genomes/${g.id}/file`; a.download = ''; a.click() })}>${icon('save', 16)}Save it as a file</button></div>${wakeCard(cx)}</div></div>`
+${d.odd.length ? html`<p class="dr-odd">${icon('warn', 18)}<span>${d.odd.length === 1 ? 'One line is' : `${d.odd.length} lines are`} marked: a command, a link or something like an order. Read ${d.odd.length === 1 ? 'it' : 'them'} before you wake it.</span></p>` : ''}${others(cx)}<button type="button" class="tx dr-less" onclick=${() => void did(async () => { const g = await bring(draft.id), a = document.createElement('a'); a.href = `/api/genomes/${g.id}/file`; a.download = ''; a.click() })}>${icon('save', 16)}Save it as a file</button></div>${wakeCard(cx)}</div>`}</div>`
   },
 }

@@ -32,6 +32,7 @@ import { CALLS_KEY, callsFrom, callTool } from "./calls.ts";
 import { JOBS_KEY, jobsFrom, jobTools } from "./jobs.ts";
 import { whiteboardsFrom, whiteboardTools } from "./whiteboards.ts";
 import { draftTool } from "./drafts.ts";
+import { trainTools } from "./train-tools.ts";
 import { BIG, NO_START_KEY, PROJECTS_KEY, projectsFrom, projectTools, startTool } from "./projects.ts";
 import { PLACE_KEY, placeFrom, placeTools } from "./place.ts";
 import { workTools } from "./place-work.ts";
@@ -326,6 +327,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   };
   if (projects) projectTools(server, brain, projects, sendThem, every);
   if (canStart && chat) draftTool(server, config.homeDir, () => clock.now());
+  if (canStart && chat && rights) trainTools(server, rights, { send: async (f, name) => (await sendFiles(chat, config, [f], name))[0]!, ask: (text, ask, files, brief) => brain.say(text, wakeId, { files, ask, brief }) });
   if (canStart) startTool(server, brain, allProjects, wakeId, () => { if (!projects) projectTools(server, brain, allProjects, sendThem, true); });
   const jobs = brain.state(JOBS_KEY) === "1" ? jobsFrom(process.env.JOB_URL, process.env.JOB_TOKEN) : null;
   if (jobs) jobTools(server, brain, jobs, sendThem);

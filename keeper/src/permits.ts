@@ -1,8 +1,8 @@
-import { ONLY_TODAY, type AccessAsk, type Grant, type Right } from './access.ts'
+import { ONLY_TODAY, TRAIN, type AccessAsk, type Grant, type Right } from './access.ts'
 import type { RoleTool } from './roles.ts'
 
 /** What a permission is, in words: for the person on the card with its buttons, and for whoever asked for it. */
-export type Permit = { /** what it wants to do, after "wants to" */ title: string; /** what a yes lets it do */ can: string[]; /** and what it does not */ not: string; /** a yes can also hold until it is taken back */ always: boolean; /** a yes that is not for always is for this one thing, not for a day */ once?: true }
+export type Permit = { /** what it wants to do, after "wants to" */ title: string; /** what a yes lets it do */ can: string[]; /** and what it does not */ not: string; /** a yes can also hold until it is taken back */ always: boolean; /** a yes that is not for always is for this one thing, not for a day */ once?: true; /** it is one yes for good, with limits that stand on the card: only for training drafts */ trains?: true }
 
 type NameOf = (id: number) => string | null
 type Words = { do(who: string, n: number, more: boolean): string; can?: string; not: string }
@@ -45,6 +45,7 @@ export function doing(w: What, nameOf: NameOf): string {
   if (w.act === 'self:model') return `think with ${w.named || 'any model you connected'}`
   if (w.act === 'work:start') return w.named ? `start the team project “${w.named}”` : 'start team projects'
   if (w.act === 'lab:take') return w.named || 'take a test in the lab'
+  if (w.act === TRAIN) return 'train its drafts in the lab'
   const tool = w.act.slice('agent:'.length)
   if (!isTool(tool)) return w.act
   const counted = ['born', 'breed', 'copy', 'end'].includes(tool), more = w.on.length > 1 || w.on[0]?.startsWith('maker:') === true
@@ -60,6 +61,7 @@ export function permitOf(a: AccessAsk, nameOf: NameOf): Permit {
     return { title, always, once: true, can: [...(about ? [about] : []), `${others.length ? `Team: ${list(others.map((id) => nameIn(nameOf, id)))}. ` : ''}${lead !== undefined && lead !== a.creature ? `${nameIn(nameOf, lead)} leads and makes the plan.` : 'It leads and makes the plan.'}`, ...(files?.length ? [`It gives the team ${files.length === 1 ? 'this file' : `these ${files.length} files`}: ${list(files.map((f) => f.name))}.`] : []), `At most $${most} or 10% of your plan’s week. You can change that when you see the plan.`], not: 'Nothing begins before you say yes to the plan.' }
   }
   if (r.lab) return { title, always, once: true, can: [r.lab.cost, r.lab.kind === 'train' ? 'It practises on paper, and what it learned waits for your yes in the lab.' : 'It answers on paper; nothing in its mind changes.'], not: 'It can’t start another one with this.' }
+  if (a.act === TRAIN) return { title, always: true, trains: true, can: ['You are asked once. It then measures its own drafts and writes them again, and you can watch.'], not: 'It can’t wake or publish one.' }
   if (a.act === 'self:model') return { title, always, can: ['From its next wake on. It gets no more money a day than you gave it.'], not: 'It can’t choose for others with this.' }
   const tool = a.act.slice('agent:'.length), t = isTool(tool) ? TOOLS[tool] : null
   return { title, always, can: t?.can ? [t.can] : [], not: t?.not ?? '' }

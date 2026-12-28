@@ -8,6 +8,7 @@ import type { Board } from './board.ts'
 import type { Result } from './helper.ts'
 import { doYours, type How } from './role-serve.ts'
 import { permitOf } from './permits.ts'
+import { TRAIN } from './access.ts'
 import { startOf } from './lab-own.ts'
 import type { TeamProjects } from './web-projects.ts'
 import { HOUSEKEEPER, PRESETS, TOOLS, type ActView, type RoleCommand, type Tool } from './roles.ts'
@@ -182,6 +183,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     const right = 'grant' in a ? a.grant.right : undefined
     // a project has news of its own
     if (yes && right?.project && !words) return
+    if (yes && 'grant' in a && a.grant.act === TRAIN) { try { house.chat()?.tellAnswer(a.creature, `${asked} Your person said yes, and it holds until they take it back.${words} The lab takes what you handed in, one after another, and you are told how each did. my_training shows where they stand.`, words !== '') } catch (err) { console.error('web: telling an answer', err) } return }
     if (yes && right?.lab) { try { house.chat()?.tellAnswer(a.creature, `${asked} Your person said yes, and it has begun.${words} It takes a while: go on with something else, and look with my_tests how it went.`, words !== '') } catch (err) { console.error('web: telling an answer', err) } return }
     const then = !yes ? ` Your person said no.${words}${words ? '' : ' Do not ask for it again today.'}`
       : 'grant' in a ? ` Your person said yes${right?.project ? '' : right?.always ? ', and it holds until they take it back' : ', for a day from now'}.${words} Go on with it.`

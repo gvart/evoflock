@@ -115,6 +115,8 @@ for (const [width, theme] of LOOKS) test(`the drafts are in the lab too, a new o
     const room = workIn(house).says(2, 'And one more.', [{ name: 'Quill.genome', text: draft('Quill', 'You are Quill. You write letters.', ['Asks whom it is for.']) }])
     await expect(list.getByRole('listitem')).toHaveCount(3, { timeout: 45_000 })
     await list.getByRole('button', { name: 'Train Quill' }).click()
+    // the agent that wrote it can be asked; by hand it is trained as before
+    await page.getByRole('dialog', { name: 'Train Quill' }).getByRole('button', { name: 'Train it myself' }).click()
     await expect(page).toHaveURL(/#\/version\/new\/g\/[a-z0-9]{12}$/)
     await expect(page.locator('#page')).toContainText('Quill')
     await page.evaluate((r) => { location.hash = `#/talk/${r}` }, room)

@@ -20,9 +20,9 @@ import { readLives, type LifeEntry } from './lives.ts'
 import { MAX_DAYS } from './spend.ts'
 import { boardNames, chosenName, ending, endSignal } from './brain-as.ts'
 import { childGenes, parseWhich } from './genes-read.ts'
-import { BORN_WITH, clean, genesMark, GIVEN, marksIn, only, parseGenes, parseSaid, type Genome, type Needs } from './genes.ts'
+import { BORN_WITH, clean, genesMark, GIVEN, marksIn, only, parseGenes, parseGenome, parseSaid, type Genome, type Needs } from './genes.ts'
 import { signGenome } from './genome-sign.ts'
-import { addGenome, bornFrom, checkGenome, forgetInGenomes, getGenome, isOurs, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
+import { addGenome, bornFrom, checkGenome, draftMark, forgetInGenomes, getGenome, isOurs, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, assign, formatOf, givens, givenTo, isPaid, isZone, PLAN, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, unassign, type ModelEntry } from './models.ts'
 import { KeyRefused, servedPictures, servedWindow } from './look.ts'
@@ -46,6 +46,8 @@ import { makeCatchUp } from './catch-up.ts'
 import { makeClaudeLab, onPlan, PLAN_MODELS, type RunClaude } from './claude-lab.ts'
 import { askOnce, estimateFor, labModel, type LabModels } from './lab-ask.ts'
 import { makeMixing } from './mixing.ts'
+import { readMachine } from './machine.ts'
+import { makeTrainings, type Trainings } from './trainings.ts'
 import { makeTrials, type Trials } from './trials.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
 import { makeAccess, type Access } from './access.ts'
@@ -100,7 +102,7 @@ export type StewardOptions = {
     /** where the small free model goes, and what runs it; without it there is none on this host */
     free?: Omit<FreeOptions, 'save' | 'test'> }
   /** for how many more copies this computer has memory now, and how many of them may be awake at once */
-  lab?: { room(): number; atOnce(free: boolean): number; /** how often it is looked how far a copy is; ms */ step?: number }
+  lab?: { room(): number; atOnce(free: boolean): number; /** how often it is looked how far a copy is; ms */ step?: number; /** how warm this computer is, in °C; null: nobody knows */ warmth?(): number | null }
   /** what is switched off for creatures, and keeps it so; without it nothing can be */
   binder?: Binder
   /** where the file of the whole house is made and unpacked; without it there is none */
@@ -969,6 +971,25 @@ export function makeSteward(o: StewardOptions) {
     broke: (id) => noMoney(o.models!.dir, id),
     spent: (creature, from) => readSpentIn(o.models!.dir, o.models!.relayPort, { creature, from, to: null }),
   } } : {}) }))
+  // ---- drafts that agents train
+  const trainingFile = join(o.roots.keeperData, 'trainings.json')
+  let trained: Trainings | null = null
+  /** Opened when first asked for. */
+  const trainings = (): Trainings => (trained ??= makeTrainings({
+    file: trainingFile, now: o.clock, lab: (c) => trials().handle(c),
+    drafts: async (creature) => {
+      const env = envFor(creature), r = env && await handle({ do: 'home-drafts' }, env)
+      if (!r?.ok) throw new Refused(r?.status ?? 404, r?.error ?? 'no such creature')
+      return (r.drafts ?? []).flatMap((d) => { try { return [parseGenome(JSON.parse(d.text))] } catch { return [] } })
+    },
+    bring: (g, by) => { const mark = draftMark(g); return listGenomes(o.roots.keeperData).find((x) => x.mark === mark && !x.from && x.wrote !== undefined) ?? addGenome(o.roots.keeperData, g, o.clock(), undefined, undefined, by) },
+    letGo: (id) => { try { if (!trials().resultsOfFile(id).length && !trials().benchedOfFile(id).length) removeGenome(o.roots.keeperData, id) } catch (err) { if (!(err instanceof Refused)) console.error('an earlier version of a draft:', (err as Error).message) } },
+    genes: (id) => { try { return getGenome(o.roots.keeperData, id) } catch { return null } },
+    life: (id) => { const l = lifeAt(id); return l && !l.alone ? l.life : null },
+    may: (id) => access().trains(id),
+    warmth: o.lab?.warmth ?? (() => readMachine(o.roots.keeperData, o.clock()).warmth),
+    week: () => claudeLab?.use(0).used?.week ?? null,
+  }))
   // ---- experiments with copies
   const labFile = join(o.roots.keeperData, 'lab.db')
   let lab: Experiments | null = null
@@ -1275,6 +1296,7 @@ export function makeSteward(o: StewardOptions) {
     if (typeof rest?.do === 'string' && rest.do.startsWith('mix-')) return mixing.handle(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('catch-')) return catchUp(rest).catch((err) => refused(String(rest.do), err))
     if (typeof rest?.do === 'string' && rest.do.startsWith('trial-')) { const r = await trials().handle(rest); return rest.do === 'trial-file' ? signed(r) : r }
+    if (typeof rest?.do === 'string' && rest.do.startsWith('training-')) try { return { ok: true, training: await trainings().handle(rest as unknown as Parameters<Trainings['handle']>[0]) } } catch (err) { return refused(String(rest.do), err) }
     if (rest?.do === 'family-get' || rest?.do === 'costs-get' || rest?.do === 'costs-days' || rest?.do === 'lab-set') return handleHouse(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('project-')) return handleProjects(rest, id)
     if (rest?.do === 'evolution-rules') try { setRules(o.roots.keeperData, rest); return { ok: true } } catch (err) { return failed('evolution-rules', err) }
@@ -1448,7 +1470,7 @@ export function makeSteward(o: StewardOptions) {
     /** Every few seconds: the experiment that runs goes on. */
     stepExperiments: async (): Promise<void> => { if (anyExperiments()) await experiments().tick() },
     /** Every half minute: a practice that is planned begins when its time has come. */
-    stepTrials: async (): Promise<void> => { if (existsSync(trialsFile)) await trials().tick() },
+    stepTrials: async (): Promise<void> => { if (existsSync(trialsFile)) await trials().tick(); if (existsSync(trainingFile)) await trainings().tick() },
     /** Those who came here with a file sleep until they are let go on: until then nothing new begins with anybody. */
     held: (): boolean => moving?.held() ?? false,
     settleMove: async (): Promise<void> => { await moving?.settle() },

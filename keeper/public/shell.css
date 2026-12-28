@@ -46,7 +46,7 @@ html, body { height: 100%; overflow: hidden }
 .sdlb > .tn, .sdlb > p { flex: 1; min-height: 36px; font-size: 14px; font-weight: 650; color: var(--t3) } .sdlb > p { display: flex; align-items: center; padding: 0 var(--sp-2) }
 .sdlb > .tn > .ic { display: none } .sdlb .sdct { flex: none }
 .sdpl { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-2); color: var(--t3) } .sdpl:hover { background: var(--raised); color: var(--t1) }
-.sddt { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--edge-hi) } .sddt.awake { background: var(--ok) } .sddt.w, .sddt.failed, .sddt.away { background: var(--warn) }
+.sddt { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--edge-hi) } .sddt.awake { background: var(--ok) } .sddt.on { background: var(--acc) } .sddt.w, .sddt.failed, .sddt.away { background: var(--warn) }
 .side .sdmo, .side .sddr:not([aria-current]) { color: var(--t3) } .side .sddr > .cr { opacity: .72 } .side .gap { flex: 1; min-height: 12px } .side .dotw { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn) } .side .dotw.nw { background: var(--acc) }
 /* what it is for, under its name */
 .ppz { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--t3); font-size: 14px; font-weight: 500; line-height: 1.3 } .ppz > .ic { flex: none } .ppt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }

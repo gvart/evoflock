@@ -1,20 +1,12 @@
 /* What the pages of the lab share (lab-parts.js). */
-.lpg { flex: 1 0 auto; display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: var(--sp-7); padding: var(--sp-5) var(--side) 0 }
-.lpg.lsd { grid-template-columns: 210px minmax(0, 1fr) clamp(270px, 24vw, 330px) }
-.lcl { position: sticky; top: 24px; align-self: start; display: flex; flex-direction: column; min-height: calc(100dvh - 64px - 40px) }
-.lcl h1 { margin-bottom: var(--sp-5); font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.1 }
-.lcl nav { display: flex; flex-direction: column; gap: var(--sp-1); margin-left: -12px }
-.lnv { display: flex; align-items: center; gap: var(--sp-3); min-height: 58px; padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-3); border-radius: var(--r-2); color: var(--t1) }
-.lnv > svg { flex: none; color: var(--t3) }
-.lnv b, .lnv .sm { display: block; line-height: 1.25 } .lnv b { font-size: 17px; font-weight: 650 }
-.lnv:hover { background: var(--surface); color: var(--t1) }
-.lnv[aria-current] { background: var(--acc-bg) } .lnv[aria-current] > svg { color: var(--acc) } .lnv[aria-current] .sm { color: var(--t2) }
-.lwt { display: block; font-size: 14px; font-weight: 650; line-height: 1.3; color: var(--warn) }
-.lhw { gap: var(--sp-2); margin-top: auto; padding-bottom: var(--sp-4) }
+.lpg { flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); padding: var(--sp-5) var(--side) 0 }
+.lpg.lsd { grid-template-columns: minmax(0, 1fr) clamp(270px, 26vw, 360px) }
+.k-tabs > .lfa { margin-left: auto }
+.lwt { font-size: 14px; font-weight: 650; line-height: 1.3; color: var(--warn) }
 .lct { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; padding-bottom: var(--sp-6) }
 /* the chat stands at the lower right */
 .lsc { padding-bottom: 96px }
-.lct-n { color: var(--t3); font-size: 14px; font-weight: 500 } .lnm .lct-n { display: none }
+.lct-n { color: var(--t3); font-size: 14px; font-weight: 500 }
 .lnm { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2) }
 .lnm a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); min-height: 62px; padding: var(--sp-1) 2px; border-radius: var(--r-2); background: var(--surface); color: var(--t2); font-size: 14px; font-weight: 600; text-align: center }
 .lnm a[aria-current] { background: var(--acc-bg); color: var(--t1) }
@@ -23,8 +15,8 @@
 .lgd { position: absolute; inset: 0; background-image: radial-gradient(var(--scan-on) 1.1px, transparent 1.2px); background-size: 24px 24px; opacity: .55 }
 .lcr { position: absolute; left: 14px; right: 14px; top: 14px; height: 22px; pointer-events: none; --c: var(--acc-past); background: linear-gradient(var(--c), var(--c)) 0 0 / 22px 2px, linear-gradient(var(--c), var(--c)) 0 0 / 2px 22px, linear-gradient(var(--c), var(--c)) 100% 0 / 22px 2px, linear-gradient(var(--c), var(--c)) 100% 0 / 2px 22px; background-repeat: no-repeat }
 .lcr.b { top: auto; bottom: 14px; transform: scaleY(-1) }
-/* no room for three beside each other: the third goes under the second */
-@media (max-width: 1180px) { .lpg, .lpg.lsd { grid-template-columns: 210px minmax(0, 1fr); gap: var(--sp-6) var(--sp-6) } .lsc { grid-column: 2 } .lsd > .lcl { grid-row: 1 / span 2 } .lsd > .lcl + .lct { padding-bottom: 0 } }
+/* no room for two beside each other: the second goes under the first */
+@media (max-width: 1000px) { .lpg.lsd { grid-template-columns: minmax(0, 1fr) } .lsd > .lct:first-child { padding-bottom: 0 } }
 
 .lhd { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5) } .lhd > div:first-child { flex: 1 1 320px; min-width: 0 } .lhd > .tg { gap: var(--sp-2) }
 .lkk { font-size: 15px; font-weight: 600; color: var(--acc) }
@@ -44,13 +36,10 @@
 .lqs h3 { margin-top: var(--sp-4); font-size: 14px; font-weight: 600; color: var(--t3) } .lqs p { margin-top: var(--sp-1); overflow-wrap: anywhere } .lqs .sf { font-size: 20px; line-height: 1.4 }
 @media (prefers-reduced-motion: reduce) { .lch button, .llm i { transition: none } }
 .lbk { gap: var(--sp-1); margin-left: -4px }
-/* In a wide window the lab's parts are one row of tabs under its name; the family and what others shared stand at its end */
-:root:not(.m) .lpg { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--sp-5) var(--sp-7) } :root:not(.m) .lpg.lsd { grid-template-columns: minmax(0, 1fr) clamp(270px, 24vw, 330px) }
-:root:not(.m) .lcl { grid-column: 1 / -1; grid-row: auto; position: relative; top: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; min-height: 0; border-bottom: 1px solid var(--line) }
-:root:not(.m) .lcl h1 { margin-bottom: var(--sp-1) } :root:not(.m) .lcl .lhw { grid-column: 2; grid-row: 1; margin: 0; padding-bottom: var(--sp-2) }
-:root:not(.m) .lcl nav { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 0 var(--sp-5); margin: 0 }
-:root:not(.m) .lcl .lnv { gap: var(--sp-2); min-height: 44px; margin-bottom: -1px; padding: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--t2) } :root:not(.m) .lcl .lnv > svg { display: none }
-:root:not(.m) .lcl .lnv > span { display: flex; align-items: center; gap: var(--sp-2) } :root:not(.m) .lcl .lnv b { font-size: var(--fs-2); font-weight: 600 }
-:root:not(.m) .lcl .lnv:hover { color: var(--t1) } :root:not(.m) .lcl .lnv[aria-current] { border-bottom-color: var(--t1); color: var(--t1) }
-:root:not(.m) .lcl .lnv:nth-child(6) { margin-left: auto } :root:not(.m) .lcl .lnv:nth-child(n+6) b { font-size: 15px }
-@media (max-width: 1180px) { :root:not(.m) .lpg.lsd { grid-template-columns: minmax(0, 1fr) } :root:not(.m) .lsc { grid-column: 1 } :root:not(.m) .lsd > .lcl { grid-row: auto } }
+
+/* the drafts that are trained (lib/trainings.js): one mark for each task */
+.tpp { display: flex; gap: 4px; min-width: 0 } .tpp > i { flex: 1 1 0; min-width: 3px; max-width: 44px; height: 9px; border-radius: 5px; background: var(--raised-2) } .tpp > .y { background: var(--ok) } .tpp > .n { background: none; box-shadow: inset 0 0 0 1.5px var(--danger) } .tpp > .on { background: var(--acc); animation: tpp 1.6s ease-in-out infinite } @keyframes tpp { 50% { opacity: .35 } }
+.m .tpp { gap: 2px } .m a.k-chip { min-height: 44px; border-radius: 22px } .tch { gap: var(--sp-1) } .tch:hover { color: var(--t1) }
+.tnw { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-1); color: var(--t2) } .tnw > i { flex: none; width: 8px; height: 8px; margin: 0 var(--sp-1); border-radius: 50%; background: var(--acc); box-shadow: 0 0 0 5px var(--on-bg) } .tnw.off > i { background: var(--t3); box-shadow: none }
+.tln { display: grid; grid-template-columns: minmax(84px, auto) minmax(0, 1fr) minmax(56px, auto); align-items: center; gap: var(--sp-2) var(--sp-4); font-size: var(--fs-1) } .tln > b:nth-child(3n) { text-align: right; font-variant-numeric: tabular-nums } .tln > .al { color: var(--t2); font-weight: 500 }
+@media (prefers-reduced-motion: reduce) { .tpp > .on { animation: none } }

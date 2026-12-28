@@ -91,3 +91,11 @@
 .dnas > i { position: absolute; left: 0; top: 0; bottom: 0; width: var(--at, 0px); background: linear-gradient(var(--acc), var(--acc)) 0 var(--mid) / 100% 2.5px no-repeat, var(--in, var(--surface)); opacity: 0; transition: width .14s ease-out, opacity .2s } .dnas.wr > i { opacity: 1 }
 .dnas > i::after { content: ''; position: absolute; right: -5px; top: calc(var(--mid) - 4px); width: 10px; height: 10px; border-radius: 50%; background: var(--acc) }
 @media (prefers-reduced-motion: reduce) { .dnas .stm { animation: none } .dnas > i { transition: none } }
+
+/* the limits of training: on the card that asks for the one yes, and in the box that changes them (pages/training-limits.js) */
+.tli { margin: 0 } .tli > div, .tlr { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-4); min-height: 44px; border-top: 1px solid var(--line) } .tli dt { color: var(--t2) } .tli dd { margin: 0; font-weight: 600 } .tlr { padding: var(--sp-1) 0 }
+/* two works side by side, to choose the better one */
+.ab2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4) } .ab2 > div { display: flex; flex-direction: column; justify-content: space-between; gap: var(--sp-3); min-width: 0 } .ab2 .btn { width: 100% } .m .ab2 { grid-template-columns: minmax(0, 1fr) }
+.abt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) } .abt > .sm { margin-left: auto }
+.chw { display: flex; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-2) 0 0; font: 500 15px/1.45 var(--f-text) } .chw > svg { flex: none; margin-top: 3px; color: var(--ok) }
+.abd { width: 100%; margin-top: var(--sp-2) } .abd > div { gap: var(--sp-1) } .abd b { display: flex; align-items: center; gap: var(--sp-1); color: var(--t2) } .abd .on b { color: var(--ok-t) }
