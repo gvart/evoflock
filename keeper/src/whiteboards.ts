@@ -3,6 +3,7 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { No, type Life, type People } from './chat.ts'
 import type { Fits, Looked } from './search.ts'
+import { makeRoom, tableSize, type Placed, type Rect } from './whiteboard-room.ts'
 
 /** Whiteboards: endless surfaces where creatures and their person put notes, shapes with arrows, pictures, documents,
  *  tables and sections, comment on them, and where a creature can say that something is ready to be looked at. One belongs
@@ -38,6 +39,7 @@ const YOU = 0
 export const MAY = ['only look', 'look and comment', 'change it and comment', 'change it, bring others and say what they may do'] as const
 
 type Row = Record<string, unknown>
+type Table = { title: string; cols: string[]; rows: string[][] }
 /** null: the person. */
 export type Who = Life | null
 export type By = { creature: number | null; name: string | null }
@@ -48,7 +50,7 @@ export type Change = { n: number; at: number; by: By; what: string; item: number
 export type Here = By & { at: number; x: number | null; y: number | null; doing: string }
 export type BoardView = {
   id: number; title: string; about: string; /** the one creature whose own it is */ own: number | null; /** a room of Talk it belongs to */ room: number | null
-  members: Member[]; /** who made it; `creature` null: the person */ maker: By; createdAt: number; closed: boolean; /** its person only looks */ watched?: true
+  members: Member[]; /** who made it; `creature` null: the person */ maker: By; createdAt: number; /** archived: it is kept, can be looked at, and nobody changes it */ closed: boolean; /** its person only looks */ watched?: true; /** the own one of a creature whose life is over: nobody needs it any more */ left?: true
   things: number; /** what waits for the person: sections said to be ready, and questions to them */ waiting: number
   /** changes since the person last looked */ fresh: number; changedAt: number; here: Here[]
   /** in the person's list: where its things lie, for a small picture of it */ look?: Look[]
@@ -85,6 +87,7 @@ CREATE TABLE IF NOT EXISTS seen (board_id INTEGER NOT NULL, who INTEGER NOT NULL
 CREATE TABLE IF NOT EXISTS here (board_id INTEGER NOT NULL, who INTEGER NOT NULL, life INTEGER NOT NULL, at INTEGER NOT NULL, x REAL, y REAL, doing TEXT NOT NULL, PRIMARY KEY (board_id, who, life));
 CREATE TABLE IF NOT EXISTS states (id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL REFERENCES boards(id), at INTEGER NOT NULL, things INTEGER NOT NULL, items TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS states_board ON states(board_id, id);
+CREATE TABLE IF NOT EXISTS deleted (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, last_item INTEGER NOT NULL, last_comment INTEGER NOT NULL);
 `
 
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
@@ -124,6 +127,13 @@ export class Whiteboards {
     const has = (table: string, col: string) => (this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === col)
     try { if (!has('members', 'by')) this.db.exec('ALTER TABLE members ADD COLUMN by INTEGER'); if (!has('changes', 'about')) this.db.exec('ALTER TABLE changes ADD COLUMN about INTEGER'); if (!has('changes', 'was')) this.db.exec('ALTER TABLE changes ADD COLUMN was INTEGER'); if (!has('members', 'room')) this.db.exec('ALTER TABLE members ADD COLUMN room INTEGER') } catch (err) { if (!/duplicate column/i.test((err as Error).message)) throw err }
     this.now = now; this.people = people; this.tell = tell
+    // tables from before they were as large as their words need
+    const old = () => (this.one('PRAGMA user_version')!.user_version as number) < 1
+    if (old()) this.tx(() => {
+      if (!old()) return
+      for (const b of this.all("SELECT DISTINCT board_id AS id FROM items WHERE kind = 'table' AND gone_at IS NULL")) { this.keepState(b.id as number); this.fitTables(b.id as number); this.run('UPDATE boards SET cursor = cursor + 1 WHERE id = ?', b.id as number) }
+      this.db.exec('PRAGMA user_version = 1')
+    })
   }
   close(): void { this.db.close() }
   private all(sql: string, ...a: (string | number | null)[]): Row[] { return this.db.prepare(sql).all(...a) as Row[] }
@@ -132,6 +142,11 @@ export class Whiteboards {
   private tx<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')
     try { const v = fn(); this.db.exec('COMMIT'); return v } catch (err) { this.db.exec('ROLLBACK'); throw err }
+  }
+  /** The number of a new one: never that of one that was deleted, which cards in Talk and questions may still name. */
+  private next(of: 'boards' | 'items' | 'comments'): number {
+    const gone = { boards: 'id', items: 'last_item', comments: 'last_comment' }[of]
+    return 1 + (this.one(`SELECT max(coalesce((SELECT max(id) FROM ${of}), 0), coalesce((SELECT max(${gone}) FROM deleted), 0)) AS n`)!.n as number)
   }
   private by(creature: unknown): By { return creature === YOU ? { creature: null, name: null } : { creature: creature as number, name: this.people.name(creature as number) } }
   /** A creature as it lives now; a copy is on no whiteboard. One that lives alone has only its own. */
@@ -156,7 +171,7 @@ export class Whiteboards {
   }
   private open(id: unknown): Row {
     const r = this.board(id)
-    if (r.closed_at !== null) throw new No('this whiteboard is closed', 409)
+    if (r.closed_at !== null) throw new No('this whiteboard is archived: nobody changes it until your person brings it back', 409)
     return r
   }
   private membersOf(id: number): Life[] {
@@ -165,6 +180,8 @@ export class Whiteboards {
   private ownOne(id: number): number | null { return (this.one('SELECT own FROM boards WHERE id = ?', id)?.own as number | null | undefined) ?? null }
   /** Whether its person only looks at it: the own one of a creature that lives alone, to whom nobody writes. */
   private watched(r: Row): boolean { return r.own !== null && this.people.life(r.own as number)?.alone === true }
+  /** Whether the creature whose own it is lives no more. */
+  private left(r: Row): boolean { return r.own !== null && this.me(r.own as number)?.life !== r.own_life }
   private hands(r: Row, who: Who): void { if (who === null && this.watched(r)) throw new No('it lives on its own, and nobody writes to it: you can look at its whiteboard', 409) }
   /** Whether this one is on it. */
   private on(id: number, who: Who): boolean {
@@ -183,7 +200,7 @@ export class Whiteboards {
     const me = who?.creature ?? YOU
     return {
       id, title: r.title as string, about: r.about as string, own: r.own as number | null, room: r.room as number | null,
-      members: this.all('SELECT creature, life, since, by, room FROM members WHERE board_id = ? ORDER BY creature', id).filter((m) => this.me(m.creature as number)?.life === m.life && (this.joins(m.creature as number) || r.own === m.creature)).map((m) => ({ creature: m.creature as number, name: this.people.name(m.creature as number), since: m.since as number, by: m.by === null ? null : this.by(m.by), ...(typeof m.room === 'number' ? { room: m.room } : {}) })), maker: this.by(r.by), createdAt: r.created_at as number, closed: r.closed_at !== null, ...(this.watched(r) ? { watched: true as const } : {}),
+      members: this.all('SELECT creature, life, since, by, room FROM members WHERE board_id = ? ORDER BY creature', id).filter((m) => this.me(m.creature as number)?.life === m.life && (this.joins(m.creature as number) || r.own === m.creature)).map((m) => ({ creature: m.creature as number, name: this.people.name(m.creature as number), since: m.since as number, by: m.by === null ? null : this.by(m.by), ...(typeof m.room === 'number' ? { room: m.room } : {}) })), maker: this.by(r.by), createdAt: r.created_at as number, closed: r.closed_at !== null, ...(this.watched(r) ? { watched: true as const } : {}), ...(this.left(r) ? { left: true as const } : {}),
       things: this.one('SELECT count(*) AS c FROM items WHERE board_id = ? AND gone_at IS NULL', id)!.c as number,
       waiting: (this.one("SELECT count(*) AS c FROM items WHERE board_id = ? AND gone_at IS NULL AND kind = 'section' AND json_extract(data, '$.ready') IS NOT NULL", id)!.c as number)
         + (this.one('SELECT count(*) AS c FROM comments WHERE board_id = ? AND id = root AND asks = 1 AND done_at IS NULL', id)!.c as number),
@@ -240,9 +257,9 @@ export class Whiteboards {
     if (by && !team.some((l) => l.creature === by.creature)) team.push(by)
     const room = d.room === undefined || d.room === null ? null : num(d.room, 'the room', 1, Number.MAX_SAFE_INTEGER)
     return this.tx(() => {
-      if ((this.one('SELECT count(*) AS c FROM boards WHERE closed_at IS NULL')!.c as number) >= MAX_BOARDS) throw new No(`there can be ${MAX_BOARDS} open whiteboards; close one first`, 409)
+      if ((this.one('SELECT count(*) AS c FROM boards WHERE closed_at IS NULL')!.c as number) >= MAX_BOARDS) throw new No(`there can be ${MAX_BOARDS} open whiteboards; archive one first`, 409)
       const now = this.now()
-      const id = Number(this.run('INSERT INTO boards (title, about, room, created_at, by, changed_at) VALUES (?, ?, ?, ?, ?, ?)', title, about, room, now, by?.creature ?? YOU, now))
+      const id = Number(this.run('INSERT INTO boards (id, title, about, room, created_at, by, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?)', this.next('boards'), title, about, room, now, by?.creature ?? YOU, now))
       for (const l of team) this.run('INSERT INTO members (board_id, creature, life, since, by) VALUES (?, ?, ?, ?, ?)', id, l.creature, l.life, now, by?.creature ?? YOU)
       this.note(id, by, 'made', null, title)
       for (const l of team) if (l.creature !== by?.creature) this.tell(l, { board: id, title, text: `${by ? this.people.name(by.creature) ?? 'Another one' : 'Your person'} put you on the whiteboard ${JSON.stringify(title)}${about ? `: ${about}` : ''}. Look at it with whiteboard_look.`, wakes: false })
@@ -257,7 +274,7 @@ export class Whiteboards {
       let r = this.one('SELECT * FROM boards WHERE own = ? AND own_life = ?', l.creature, l.life)
       if (!r) {
         const now = this.now(), name = this.people.name(creature)
-        const id = Number(this.run('INSERT INTO boards (title, own, own_life, created_at, by, changed_at) VALUES (?, ?, ?, ?, ?, ?)', name ? `${name}’s own` : 'Its own', l.creature, l.life, now, l.creature, now))
+        const id = Number(this.run('INSERT INTO boards (id, title, own, own_life, created_at, by, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?)', this.next('boards'), name ? `${name}’s own` : 'Its own', l.creature, l.life, now, l.creature, now))
         this.run('INSERT INTO members (board_id, creature, life, since, by) VALUES (?, ?, ?, ?, ?)', id, l.creature, l.life, now, l.creature)
         r = this.board(id)
       }
@@ -277,7 +294,7 @@ export class Whiteboards {
       return ids
     })
   }
-  /** Its title, what it is about, who is on it, whether it is closed. `by`: the creature that does it; null is the person.
+  /** Its title, what it is about, who is on it, whether it is archived (`closed`). `by`: the creature that does it; null is the person.
    *  `level`: what those who are added may do, for the words they are told; Access keeps it. */
   change(id: unknown, set: { title?: unknown; about?: unknown; add?: unknown; remove?: unknown; closed?: unknown; level?: number; /** those added are on it with this room of Talk, as one row */ via?: number }, by: Who = null): BoardView {
     const who = by ? this.people.name(by.creature) ?? 'Another one' : 'Your person', may = set.level === undefined ? '' : ` You may ${MAY[set.level]} there.`
@@ -310,11 +327,34 @@ export class Whiteboards {
       }
       if (set.closed !== undefined) {
         if (typeof set.closed !== 'boolean') throw new No('closed is true or false')
-        if (r.own !== null && set.closed) throw new No('a creature’s own whiteboard is not closed', 409)
-        this.run('UPDATE boards SET closed_at = ? WHERE id = ?', set.closed ? now : null, bid)
+        if (set.closed) this.goes(r)
+        if (set.closed !== (r.closed_at !== null)) {
+          this.run('UPDATE boards SET closed_at = ? WHERE id = ?', set.closed ? now : null, bid)
+          this.note(bid, by, set.closed ? 'archived' : 'brought back', null, '')
+          for (const l of this.membersOf(bid)) this.tell(l, { board: bid, title, text: set.closed ? `${who} archived the whiteboard ${JSON.stringify(title)}. It is kept as it is, and nobody works on it until your person brings it back.` : `${who} brought the whiteboard ${JSON.stringify(title)} back from the archive. You can work on it again.`, wakes: false })
+        }
       }
       this.touch(bid)
       return this.view(this.board(bid), null)
+    })
+  }
+
+  /** Refused for the own one of a creature that lives: that stays with it. */
+  private goes(r: Row): void { if (r.own !== null && !this.left(r)) throw new No('this is an agent’s own whiteboard: it stays as long as the agent lives', 409) }
+  /** The person deletes one, open or archived, with everything that was ever on it. Nothing brings it back. Those who were on
+   *  it are told. Gives back who that was, and the numbers of all things on it, for what is kept elsewhere for them. */
+  drop(id: unknown): { title: string; members: number[]; things: number[] } {
+    return this.tx(() => {
+      const r = this.board(id), bid = r.id as number, title = r.title as string
+      this.goes(r)
+      const on = this.membersOf(bid), members = [...new Set(this.all('SELECT creature FROM members WHERE board_id = ?', bid).map((m) => m.creature as number))]
+      const things = this.all('SELECT id FROM items WHERE board_id = ?', bid).map((i) => i.id as number)
+      this.run('INSERT INTO deleted VALUES (?, ?, ?, ?)', bid, this.now(), this.next('items') - 1, this.next('comments') - 1)
+      for (const t of ['app_states', 'drafts']) this.run(`DELETE FROM ${t} WHERE item_id IN (SELECT id FROM items WHERE board_id = ?)`, bid)
+      for (const t of ['comments', 'changes', 'states', 'seen', 'here', 'room_out', 'members', 'items']) this.run(`DELETE FROM ${t} WHERE board_id = ?`, bid)
+      this.run('DELETE FROM boards WHERE id = ?', bid)
+      for (const l of on) this.tell(l, { board: bid, title, text: `Your person deleted the whiteboard ${JSON.stringify(title)}, with everything on it.`, wakes: false })
+      return { title, members, things }
     })
   }
 
@@ -376,7 +416,10 @@ export class Whiteboards {
 
   // ---- what lies on one
   private item(r: Row): Item {
-    return { id: r.id as number, kind: r.kind as ItemKind, x: r.x as number, y: r.y as number, w: r.w as number, h: r.h as number, data: JSON.parse(r.data as string) as Record<string, unknown>, by: this.by(r.by), at: r.at as number, changedAt: r.changed_at as number, changedBy: this.by(r.changed_by) }
+    const data = JSON.parse(r.data as string) as Record<string, unknown>
+    // which part of its width each column of a table gets: worked out from its words, not kept
+    if (r.kind === 'table') data.fit = tableSize(data as Table, r.w as number, false).fit
+    return { id: r.id as number, kind: r.kind as ItemKind, x: r.x as number, y: r.y as number, w: r.w as number, h: r.h as number, data, by: this.by(r.by), at: r.at as number, changedAt: r.changed_at as number, changedBy: this.by(r.changed_by) }
   }
   private items(id: number): Item[] {
     // an app also says how often what was made in it was kept, so that who runs it sees when another hand changed it
@@ -475,8 +518,22 @@ export class Whiteboards {
     const t = kind === 'doc' || kind === 'section' || kind === 'table' || kind === 'app' ? data.title : kind === 'picture' ? data.caption || data.name : kind === 'line' ? data.label : data.text
     return typeof t === 'string' && t ? first(t) : ''
   }
-  /** A free place for a new thing: in a section, row by row; otherwise to the right of everything. */
-  private place(board: number, w: number, h: number, inside: unknown): { x: number; y: number } {
+  /** What lies around a thing that grew from `was` makes room for it. */
+  private room(board: number, id: number, was: Rect, into?: number): void {
+    const all = this.all('SELECT id, kind, x, y, w, h FROM items WHERE board_id = ? AND gone_at IS NULL', board) as unknown as Placed[]
+    for (const i of makeRoom(all.map((r) => ({ ...r })), id, was, into)) this.run('UPDATE items SET x = ?, y = ?, w = ?, h = ? WHERE id = ?', i.x, i.y, i.w, i.h, i.id)
+  }
+  /** Makes every table on it as large as its words need, from the top down. */
+  private fitTables(board: number): void {
+    for (const { id } of this.all("SELECT id FROM items WHERE board_id = ? AND kind = 'table' AND gone_at IS NULL ORDER BY y, x", board)) {
+      const r = this.one('SELECT * FROM items WHERE id = ?', id as number)!, was = { x: r.x as number, y: r.y as number, w: r.w as number, h: r.h as number }, s = tableSize(JSON.parse(r.data as string) as Table, was.w, true)
+      this.run('UPDATE items SET w = ?, h = ? WHERE id = ?', s.w, s.h, id as number)
+      this.room(board, id as number, was)
+    }
+  }
+  /** A free place for a new thing: in a section, row by row; otherwise to the right of everything. `under`: where the section
+   *  is full, under all that lies in it, and the section is to grow. */
+  private place(board: number, w: number, h: number, inside: unknown, under = false): { x: number; y: number } {
     const all = this.all("SELECT kind, x, y, w, h FROM items WHERE board_id = ? AND gone_at IS NULL AND kind <> 'line'", board).map((r) => ({ kind: r.kind as string, x: r.x as number, y: r.y as number, w: r.w as number, h: r.h as number }))
     const hits = (x: number, y: number, but?: unknown) => all.some((o) => o !== but && o.kind !== 'section' && x < o.x + o.w + 16 && x + w + 16 > o.x && y < o.y + o.h + 16 && y + h + 16 > o.y)
     if (inside !== undefined) {
@@ -484,6 +541,7 @@ export class Whiteboards {
       if (!s) throw new No('in is the number of a section on this whiteboard')
       const sx = s.x as number, sy = s.y as number, sw = s.w as number, sh = s.h as number
       for (let y = sy + 30; y + h <= sy + sh - 20; y += 20) for (let x = sx + 30; x + w <= sx + sw - 20; x += 20) if (!hits(x, y)) return { x, y }
+      if (under) return { x: sx + 30, y: Math.max(sy + 30, ...all.filter((o) => o.kind !== 'section' && o.x < sx + sw && o.x + o.w > sx && o.y >= sy && o.y < sy + sh).map((o) => o.y + o.h + 24)) }
       throw new No('that section is full: make it larger (w, h), or put this somewhere else', 409)
     }
     if (!all.length) return { x: 60, y: 200 }
@@ -499,11 +557,14 @@ export class Whiteboards {
       if ((this.one('SELECT count(*) AS c FROM items WHERE board_id = ? AND gone_at IS NULL', bid)!.c as number) >= MAX_ITEMS) throw new No(`a whiteboard holds up to ${MAX_ITEMS} things; take some away first`, 409)
       const html = kind === 'app' ? pageOf(d.html) : ''
       const data = this.dataOf(kind, kind === 'app' ? { title: d.title, size: html.length } : d, bid)
-      const w = kind === 'line' ? 0 : d.w === undefined ? SIZE[kind][0] : num(d.w, 'w', 40, 8000), h = kind === 'line' ? 0 : d.h === undefined ? SIZE[kind][1] : num(d.h, 'h', 30, 8000)
-      const at = kind === 'line' ? { x: 0, y: 0 } : d.x !== undefined && d.y !== undefined ? { x: num(d.x, 'x', -FAR, FAR), y: num(d.y, 'y', -FAR, FAR) } : this.place(bid, w, h, d.in)
+      const asked = { w: kind === 'line' ? 0 : d.w === undefined ? SIZE[kind][0] : num(d.w, 'w', 40, 8000), h: kind === 'line' ? 0 : d.h === undefined ? SIZE[kind][1] : num(d.h, 'h', 30, 8000) }
+      // a table is as large as its words need, whatever was asked for
+      const { w, h } = kind === 'table' ? tableSize(data as Table, d.w === undefined ? 0 : asked.w, true) : asked
+      const at = kind === 'line' ? { x: 0, y: 0 } : d.x !== undefined && d.y !== undefined ? { x: num(d.x, 'x', -FAR, FAR), y: num(d.y, 'y', -FAR, FAR) } : this.place(bid, w, h, d.in, kind === 'table')
       this.keepState(bid)
       const now = this.now(), me = who?.creature ?? YOU
-      const iid = Number(this.run('INSERT INTO items (board_id, kind, x, y, w, h, data, by, life, at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', bid, kind, at.x, at.y, w, h, JSON.stringify(data), me, who?.life ?? 0, now, now, me))
+      const iid = Number(this.run('INSERT INTO items (id, board_id, kind, x, y, w, h, data, by, life, at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', this.next('items'), bid, kind, at.x, at.y, w, h, JSON.stringify(data), me, who?.life ?? 0, now, now, me))
+      if (kind === 'table') this.room(bid, iid, { ...at, w: Math.min(w, asked.w), h: Math.min(h, asked.h) }, d.x === undefined && typeof d.in === 'number' ? d.in : undefined)
       if (kind === 'doc') this.run('INSERT INTO drafts VALUES (?, 1, ?, ?, ?, ?)', iid, data.title as string, data.text as string, me, now)
       if (kind === 'app') this.run('INSERT INTO drafts VALUES (?, 1, ?, ?, ?, ?)', iid, data.title as string, html, me, now)
       this.note(bid, who, 'put', iid, `${NAMES[kind]}${this.label(kind, data) ? `: ${this.label(kind, data)}` : ''}`)
@@ -549,13 +610,16 @@ export class Whiteboards {
         }
       }
       const nx = x === undefined ? r.x as number : num(x, 'x', -FAR, FAR), ny = y === undefined ? r.y as number : num(y, 'y', -FAR, FAR)
-      const nw = kind === 'line' || w === undefined ? r.w as number : num(w, 'w', 40, 8000), nh = kind === 'line' || h === undefined ? r.h as number : num(h, 'h', 30, 8000)
+      let nw = kind === 'line' || w === undefined ? r.w as number : num(w, 'w', 40, 8000), nh = kind === 'line' || h === undefined ? r.h as number : num(h, 'h', 30, 8000)
+      // the person may make a table as narrow as its words allow; the height always follows
+      if (kind === 'table') { const s = tableSize(data as Table, nw, who !== null && (told || w !== undefined)); nw = s.w; nh = s.h }
       // what lies in a section goes with it
       if (kind === 'section' && (nx !== r.x || ny !== r.y)) {
         this.run("UPDATE items SET x = x + ?, y = y + ? WHERE board_id = ? AND gone_at IS NULL AND kind NOT IN ('section', 'line') AND x >= ? AND y >= ? AND x + w <= ? AND y + h <= ?",
           nx - (r.x as number), ny - (r.y as number), bid, r.x as number, r.y as number, (r.x as number) + (r.w as number), (r.y as number) + (r.h as number))
       }
       this.run('UPDATE items SET x = ?, y = ?, w = ?, h = ?, data = ?, changed_at = ?, changed_by = ? WHERE id = ?', nx, ny, nw, nh, JSON.stringify(data), now, me, iid)
+      if (kind === 'table') this.room(bid, iid, { x: nx, y: ny, w: r.w as number, h: r.h as number })
       // many small moves by one hand are one line in what changed
       const last = this.one('SELECT n, by, what, item_id FROM changes WHERE board_id = ? ORDER BY n DESC LIMIT 1', bid)
       const what = told ? 'changed' : 'moved'
@@ -645,7 +709,7 @@ export class Whiteboards {
         const t = typeof d.thread === 'number' ? this.one('SELECT * FROM comments WHERE id = ? AND board_id = ? AND id = root', d.thread, bid) : undefined
         if (!t) throw new No('there is no such thread of comments here', 404)
         root = t.id as number
-        this.run('INSERT INTO comments (board_id, root, item_id, x, y, by, life, text, at, asks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', bid, root, t.item_id as number | null, t.x as number, t.y as number, me, who?.life ?? 0, text, now, who !== null && d.asks === true ? 1 : 0)
+        this.run('INSERT INTO comments (id, board_id, root, item_id, x, y, by, life, text, at, asks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', this.next('comments'), bid, root, t.item_id as number | null, t.x as number, t.y as number, me, who?.life ?? 0, text, now, who !== null && d.asks === true ? 1 : 0)
         // the person's answer is what a question waited for
         if (who === null) { this.run('UPDATE comments SET asks = 0 WHERE id = ?', root); for (const c of this.all('SELECT DISTINCT by FROM comments WHERE root = ? AND by <> 0', root)) wake.add(c.by as number) }
         else if (d.asks === true) this.run('UPDATE comments SET asks = 1, done_at = NULL WHERE id = ?', root)
@@ -653,7 +717,7 @@ export class Whiteboards {
       } else {
         on = d.item === undefined ? undefined : this.thing(bid, d.item)
         const x = on ? 0 : num(d.x ?? 0, 'x', -FAR, FAR), y = on ? 0 : num(d.y ?? 0, 'y', -FAR, FAR)
-        root = Number(this.run('INSERT INTO comments (board_id, root, item_id, x, y, by, life, text, at, asks) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?)', bid, on ? on.id as number : null, x, y, me, who?.life ?? 0, text, now, who !== null && d.asks === true ? 1 : 0))
+        root = Number(this.run('INSERT INTO comments (id, board_id, root, item_id, x, y, by, life, text, at, asks) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)', this.next('comments'), bid, on ? on.id as number : null, x, y, me, who?.life ?? 0, text, now, who !== null && d.asks === true ? 1 : 0))
         this.run('UPDATE comments SET root = id WHERE id = ?', root)
       }
       const about = on ? `${NAMES[on.kind as ItemKind]}${this.label(on.kind as ItemKind, JSON.parse(on.data as string) as Record<string, unknown>) ? ` ${JSON.stringify(this.label(on.kind as ItemKind, JSON.parse(on.data as string) as Record<string, unknown>))}` : ''} (number ${on.id})` : 'the whiteboard'
@@ -745,6 +809,7 @@ export class Whiteboards {
         this.run('INSERT INTO items (id, board_id, kind, x, y, w, h, data, by, life, at, changed_at, changed_by, gone_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL) ON CONFLICT (id) DO UPDATE SET x = excluded.x, y = excluded.y, w = excluded.w, h = excluded.h, data = excluded.data, changed_at = excluded.changed_at, changed_by = excluded.changed_by, gone_at = NULL',
           r.id as number, bid, r.kind as string, r.x as number, r.y as number, r.w as number, r.h as number, r.data as string, r.by as number, r.life as number, r.at as number, r.changed_at as number, r.changed_by as number)
       }
+      this.fitTables(bid)
       this.note(bid, null, 'put back', null, `as it was at ${new Date(s.at as number).toISOString().slice(0, 16).replace('T', ' ')}`)
     })
   }
@@ -792,6 +857,7 @@ export class Whiteboards {
       const kept = this.appState(id, who, item).state
       return `App [${i.id}] ${JSON.stringify(i.data.title)}, version ${i.data.version}.${kept === null ? ' Nothing was kept in it yet.' : `\nWhat was made in it and kept (its state, as JSON${kept.length > 30_000 ? `; the first 30000 of ${kept.length} characters` : ''}):\n${kept.slice(0, 30_000)}`}\nIts page:\n${this.appPage(id, who, item)?.html ?? ''}`
     }
+    delete i.data.fit
     return i.kind === 'doc' ? `Document [${i.id}] ${JSON.stringify(i.data.title)}, draft ${i.data.draft}:\n${i.data.text}` : JSON.stringify({ id: i.id, kind: i.kind, x: i.x, y: i.y, w: i.w, h: i.h, ...i.data })
   }
 }

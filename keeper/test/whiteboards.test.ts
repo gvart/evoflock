@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { No, type Life } from '../src/chat.ts'
 import { Whiteboards } from '../src/whiteboards.ts'
 
@@ -42,7 +43,7 @@ test('a whiteboard is there for those on it, and for nobody else', () => {
   w.all.change(b.id, { closed: true })
   assert.equal(w.all.list(null).length, 0)
   assert.equal(w.all.list(null, { closed: true }).length, 1)
-  no(() => w.all.put(b.id, null, { kind: 'note', text: 'late' }), /closed/, 409)
+  no(() => w.all.put(b.id, null, { kind: 'note', text: 'late' }), /archived/, 409)
 })
 
 test('things are put, find a free place, change, and go with their arrows', () => {
@@ -277,4 +278,71 @@ test('what waits for the person is told with who waits, until it is answered or 
   assert.deepEqual(w.all.waits().map((x) => x.text), ['Scenes'])
   w.all.change(b, { closed: true })
   assert.deepEqual(w.all.waits(), [])
+})
+
+test('an archived one is kept as it is and comes back; those on it are told, and nobody is woken', () => {
+  const w = world(), b = w.all.create({ title: 'Plan', team: [1, 2] }, null).id
+  w.all.put(b, w.me(1), { kind: 'note', text: 'A tide clock' })
+  w.news()
+  w.all.change(b, { closed: true })
+  assert.match(w.told[0]!.text, /archived the whiteboard "Plan"/)
+  assert.deepEqual(w.news(), [[1, false], [2, false]])
+  assert.equal(w.all.list(w.me(1)).length, 0)
+  no(() => w.all.put(b, w.me(1), { kind: 'note', text: 'late' }), /archived/, 409)
+  assert.equal(w.all.get(b, null)!.items.length, 1, 'the person can look at it')
+  w.all.change(b, { closed: false })
+  assert.deepEqual(w.news(), [[1, false], [2, false]])
+  assert.equal(w.all.list(w.me(1)).length, 1)
+})
+
+test('a deleted one is gone with all that was on it, and its numbers are not given again', () => {
+  const w = world(), keep = w.all.create({ title: 'Kept', team: [1] }, null).id, b = w.all.create({ title: 'Plan', team: [1, 2] }, null).id
+  const k = w.all.put(keep, null, { kind: 'note', text: 'stays' })
+  const n = w.all.put(b, w.me(1), { kind: 'note', text: 'A tide clock' }), app = w.all.put(b, w.me(1), { kind: 'app', title: 'Counter', html: '<p>1</p>' })
+  w.all.setAppState(b, null, app.id, { n: 1 })
+  const t = w.all.comment(b, w.me(1), { item: n.id, text: 'like this?', asks: true })
+  w.all.remove(b, null, n.id); w.all.see(b, null)
+  w.news()
+  assert.deepEqual(w.all.drop(b), { title: 'Plan', members: [1, 2], things: [n.id, app.id] })
+  assert.deepEqual(w.news(), [[1, false], [2, false]])
+  no(() => w.all.get(b, null), /no such whiteboard/, 404)
+  no(() => w.all.drop(b), /no such whiteboard/, 404)
+  assert.equal(w.all.waits().length, 0)
+  assert.equal(w.all.get(keep, null)!.items[0]!.id, k.id)
+  const next = w.all.create({ title: 'Next', team: [1] }, null).id
+  assert.ok(next > b)
+  assert.ok(w.all.put(next, null, { kind: 'note', text: 'new' }).id > app.id)
+  assert.ok(w.all.comment(next, w.me(1), { text: 'new' }).id > t.id)
+  // an agent's own stays as long as it lives, and can go after that
+  const own = w.all.ownOf(3)!
+  no(() => w.all.drop(own.id), /own/, 409)
+  no(() => w.all.change(own.id, { closed: true }), /own/, 409)
+  w.who.delete(3)
+  assert.equal(w.all.list(null).find((v) => v.id === own.id)!.left, true)
+  w.all.drop(own.id)
+})
+
+test('a table is as large as its words need, whoever makes or changes it, and so are those from before', () => {
+  const w = world(), b = w.all.create({ title: 'Plan', team: [1] }, null).id, words = 'extremely good, ten languages, slow here '.repeat(6)
+  const s = w.all.put(b, w.me(1), { kind: 'section', title: 'Voices', x: 0, y: 0, w: 500, h: 300 })
+  const t = w.all.put(b, w.me(1), { kind: 'table', title: 'Ways', cols: ['Way', 'State'], rows: [['This computer', 'Free']], in: s.id })
+  const under = w.all.put(b, w.me(1), { kind: 'note', text: 'below', x: 40, y: t.y + t.h + 10 })
+  const more = w.all.alter(b, w.me(1), t.id, { rows: [['This computer', words], ['A service', words]] })
+  assert.ok(more.h > t.h)
+  assert.equal(more.data.kept, undefined)
+  const now = () => w.all.get(b, null)!.items, it = (id: number) => now().find((i) => i.id === id)!
+  assert.ok(it(under.id).y >= more.y + more.h, 'what lay under it moved down')
+  assert.ok(it(s.id).h > 300, 'the section grew')
+  // the person pulls it narrower: it becomes higher, and the height cannot be made too small
+  const slim = w.all.alter(b, null, t.id, { w: 100, h: 40 })
+  assert.ok(slim.w < more.w && slim.w > 100 && slim.h > more.h)
+  // a full section takes one more table and grows
+  w.all.put(b, w.me(1), { kind: 'table', title: 'More', cols: ['A'], rows: [[words], [words], [words]], in: s.id })
+  // as it was kept before
+  const db = new DatabaseSync(join(w.dir, 'whiteboards.db'))
+  db.prepare('UPDATE items SET w = 300, h = 120 WHERE id = ?').run(t.id); db.exec('PRAGMA user_version = 0'); db.close()
+  const again = new Whiteboards(join(w.dir, 'whiteboards.db'), () => w.now.t, w.people), old = again.get(b, null)!.items.find((i) => i.id === t.id)!
+  assert.ok(old.h > 120 && old.w > 300)
+  assert.ok(!JSON.stringify(again.told(b, w.me(1))).includes('fit'))
+  again.close()
 })

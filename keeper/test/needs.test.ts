@@ -27,6 +27,22 @@ test('one that failed is listed until it is told to try again, and again when th
   assert.deepEqual(kinds({ unborn: 'no room' }), ['failed birth'])
 })
 
+test('what one used on a day can be called fine, and is then not told that day, also of one on a paired host', () => {
+  const day = { creature: 3, midnight: T0 - HOUR }
+  const [r] = reasonsOf({ ...calm, ...spent(2, 0.1), day })
+  assert.equal(r!.id, `u3-usual-${T0 - HOUR}`)
+  const one: One = { name: 'Pip', reasons: [r!], spent: { today: 2, usual: 0.1, of: null }, machine: [] }
+  const g = new Gathering(T0); g.add(3, one)
+  const there = readNeeds(JSON.parse(JSON.stringify(g.done())))!
+  const far = new Gathering(T0); far.addHost('h1', 'Attic', there, { online: true, at: T0 })
+  const list = far.done()
+  assert.equal(list.creatures[0]!.reasons[0]!.id, `h1:u3-usual-${T0 - HOUR}`)
+  const again = new Gathering(T0); again.addHost('h1', 'Attic', there, { online: true, at: T0 })
+  const quiet = again.done([{ id: `h1:u3-usual-${T0 - HOUR}`, until: T0 + DAY }])
+  // it is not among what was put off, as it doesn't come back
+  assert.deepEqual([quiet.count, quiet.later], [0, []])
+})
+
 test('one that spends a lot: near its limit, or twice what it usually does; not over cents', () => {
   assert.deepEqual(kinds(spent(2.4, null, 2.5)), ['spends limit'])
   assert.deepEqual(kinds(spent(2, 0.1, 2.5)), ['spends usual'])
@@ -227,6 +243,14 @@ test('what was called fine is not shown again, needs nobody, and comes back when
     const [r] = await odd()
     assert.deepEqual([r.text, r.act.kind, r.act.subject], ['One thing it did while asleep and never told.', 'unit', 'late.service (started)'])
     const { kind, subject } = r.act
+    assert.deepEqual([r.acts, r.did], [1, [{ kind, subject }]])
+    // all that stood on the card at once, and nothing newer than that
+    assert.equal((await call('POST', '/api/saidvsdid/fine', { upTo: at - 1 })).status, 404)
+    assert.equal((await call('POST', '/api/saidvsdid/fine', { upTo: 'now' })).status, 400)
+    const several = (await call('POST', '/api/saidvsdid/fine', { upTo: r.at })).body
+    assert.deepEqual([several.ids.length, await odd()], [1, []])
+    for (const x of several.ids) assert.equal((await call('DELETE', `/api/saidvsdid/fine/${x}`)).status, 200)
+    assert.equal((await odd()).length, 1)
     assert.equal((await call('POST', '/api/saidvsdid/fine', { kind, subject: 'other.service (started)' })).status, 404)
     assert.equal((await call('POST', '/api/saidvsdid/fine', { kind })).status, 400)
     const { id } = (await call('POST', '/api/saidvsdid/fine', { kind, subject })).body

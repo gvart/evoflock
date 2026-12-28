@@ -1,12 +1,13 @@
 // Whiteboards: all of them, and one open (#/whiteboards/12, and #/whiteboards/12/t/45 for one thing on it). Agents and the
 // person work on them together; each agent also has one of its own.
-import { get, patch, post } from '../lib/api.js'
+import { get, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, living, nameOf } from '../lib/house.js'
-import { band, empty } from '../lib/parts.js'
+import { band, empty, seg } from '../lib/parts.js'
 import { when } from '../lib/time.js'
 import { dialog, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { canGo, dots, moreOf, names } from './whiteboard-parts.js'
 import * as one from './whiteboard-surface.js'
 
 const fail = (err) => { if (err.status !== 401) say(err.message || 'That did not work.', { bad: true }) }
@@ -35,17 +36,18 @@ function small(b) {
 }
 const card = (cx, b) => html`<li key=${b.id}><a class=${`wbcd${b.closed ? ' cl' : ''}`} href=${cx.href('whiteboards', { sub: b.id })}>${small(b)}<b>${b.title}</b>${b.about ? html`<span class="wbca">${b.about}</span>` : ''}
 <span class="wbcm">${b.own !== null ? html`<span class="wbchip">Only ${nameOf(byId(b.own)) || 'it'} and you</span>` : b.members.length ? faces(b) : html`<span class="sm">Only you so far</span>`}<span class="sm">${b.things} thing${b.things === 1 ? '' : 's'} · ${when(b.changedAt)}</span></span>
-<span class="wbcs">${b.closed ? html`<span class="wbchip">Closed</span>` : ''}${b.here.length ? html`<span class="wbchip live"><i class="wblive"></i>${b.here.map((h) => h.name).join(', ')} ${b.here.length === 1 ? 'is' : 'are'} working</span>` : ''}${b.waiting ? html`<span class="wbchip warn">${b.waiting} wait${b.waiting === 1 ? 's' : ''} for you</span>` : ''}${b.fresh ? html`<span class="wbchip acc">${b.fresh} new</span>` : ''}</span></a>
-${b.own === null ? html`<button type="button" class="wbmo" aria-label=${`More: ${b.title}`} aria-expanded=${String(cx.state.more === b.id)} onclick=${() => cx.set({ more: cx.state.more === b.id ? null : b.id })}>${icon('more', 22, 3)}</button>${cx.state.more === b.id ? html`<button type="button" class="btn wbcl" onclick=${async () => { try { await patch(`/whiteboards/${b.id}`, { closed: !b.closed }); cx.state.more = null; say(b.closed ? 'Open again.' : 'Closed. It is kept, and can be opened again.'); void cx.reload() } catch (err) { fail(err) } }}>${b.closed ? 'Open again' : 'Close it'}</button>` : ''}` : ''}</li>`
+<span class="wbcs">${b.here.length ? html`<span class="wbchip live"><i class="wblive"></i>${names(b.here)} ${b.here.length === 1 ? 'is' : 'are'} working</span>` : ''}${b.waiting && !b.closed ? html`<span class="wbchip warn">${b.waiting} wait${b.waiting === 1 ? 's' : ''} for you</span>` : ''}${b.fresh ? html`<span class="wbchip acc">${b.fresh} new</span>` : ''}</span></a>
+${canGo(b) ? html`${dots(b, cx.state.more === b.id, () => cx.set({ more: cx.state.more === b.id ? null : b.id }))}${cx.state.more === b.id ? moreOf(b, () => cx.set({ more: null }), () => cx.reload(), () => cx.reload()) : ''}` : ''}</li>`
 
 function list(cx) {
-  const all = cx.data.whiteboards ?? [], shared = all.filter((b) => b.own === null), own = all.filter((b) => b.own !== null), closed = cx.state.closed === true
+  const every = cx.data.whiteboards ?? [], put = every.filter((b) => b.closed), closed = cx.state.closed === true && put.length > 0
+  const all = every.filter((b) => !b.closed), shared = closed ? put : all.filter((b) => b.own === null), own = all.filter((b) => b.own !== null)
   const without = living().filter((c) => cx.data.agents.some((a) => a.id === c.id) && !own.some((b) => b.own === c.id))
   return html`${band({ title: 'Whiteboards', line: 'Where you and your agents work things out together: plans, diagrams, documents, pictures.', right: html`<button type="button" class="btn pri" onclick=${() => make(cx)}>New whiteboard</button>` })}
 <div class="mainx wbl">
-${shared.length ? html`<ul class="wbgr" aria-label="Whiteboards">${shared.map((b) => card(cx, b))}</ul>` : empty(closed ? 'No whiteboard here' : 'No whiteboard yet', 'Make one, put agents on it, and ask them for a plan, a diagram or a draft. You see them work, comment on what they make, and say when it is good.', html`<button type="button" class="btn pri" onclick=${() => make(cx)}>New whiteboard</button>`)}
-<label class="wbsh"><input type="checkbox" ?checked=${closed} onchange=${(_e, c) => { cx.state.closed = c.checked; void cx.reload() }}>Show closed ones too</label>
-${own.length || without.length ? html`<h2 class="h2">Each agent’s own</h2><p class="sm wbol">A whiteboard only that agent and you see: where it keeps what it works out for itself.</p><ul class="wbgr" aria-label="Each agent’s own whiteboard">${own.map((b) => card(cx, b))}${without.map((c) => html`<li key=${`o${c.id}`}><button type="button" class="wbcd wbnew" onclick=${() => ownOf(cx, c)}>${creature(c, 40)}<b>${nameOf(c)}’s own</b><span class="sm">Nothing on it yet. Open it.</span></button></li>`)}</ul>` : ''}
+${put.length ? seg([[false, `Open · ${all.length}`], [true, `Archived · ${put.length}`]].map(([v, name]) => ({ name, on: closed === v, onclick: () => cx.set({ closed: v, more: null }) })), 'Which whiteboards') : ''}
+${shared.length ? html`<ul class="wbgr" aria-label=${closed ? 'Archived whiteboards' : 'Whiteboards'}>${shared.map((b) => card(cx, b))}</ul>` : empty('No whiteboard yet', 'Make one, put agents on it, and ask them for a plan, a diagram or a draft. You see them work, comment on what they make, and say when it is good.', html`<button type="button" class="btn pri" onclick=${() => make(cx)}>New whiteboard</button>`)}
+${!closed && (own.length || without.length) ? html`<h2 class="h2">Each agent’s own</h2><p class="sm wbol">A whiteboard only that agent and you see: where it keeps what it works out for itself.</p><ul class="wbgr" aria-label="Each agent’s own whiteboard">${own.map((b) => card(cx, b))}${without.map((c) => html`<li key=${`o${c.id}`}><button type="button" class="wbcd wbnew" onclick=${() => ownOf(cx, c)}>${creature(c, 40)}<b>${nameOf(c)}’s own</b><span class="sm">Nothing on it yet. Open it.</span></button></li>`)}</ul>` : ''}
 </div>`
 }
 
@@ -59,7 +61,7 @@ export default {
       catch (err) { if (err.status !== 404) throw err; location.replace(cx.href('canvas', { c: Number(cx.sub[1]) })) }
       return {}
     }
-    return cx.sub[0] ? one.load(cx) : get(`/whiteboards${cx.state.closed ? '?closed=1' : ''}`, cx.signal) },
+    return cx.sub[0] ? one.load(cx) : get('/whiteboards?closed=1', cx.signal) },
   view(cx) { return cx.sub[0] ? (cx.data.whiteboard && cx.sub[0] !== 'own' ? one.view(cx) : '') : (cx.data.whiteboards ? list(cx) : '') },
   drawn(cx) { if (cx.sub[0] && cx.sub[0] !== 'own') one.drawn(cx) },
   leave() { one.leave() },

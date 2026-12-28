@@ -1,13 +1,16 @@
 // What opens over a whiteboard: a document, a table, who is on it, how it was, sharing it in Talk, asking for changes.
-import { get, patch, post } from '../lib/api.js'
+import { del, get, patch, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
 import { when } from '../lib/time.js'
-import { dialog, say } from '../lib/ui.js'
+import { dialog, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
+const pic = (d, size = 16) => html`<svg class="ic" width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}/></svg>`
 const fail = (err) => { if (err.status !== 401) say(err.message || 'That did not work.', { bad: true }) }
-const who = (by) => (by.creature === null ? 'You' : by.name ?? `Creature ${by.creature}`)
+/** Who did something, or who is on it: one that has no name yet is told by its number. */
+export const who = (by) => (by.creature === null ? 'You' : by.name || nameOf(byId(by.creature)) || `Agent ${by.creature}`)
+export const names = (l) => l.map(who).join(', ')
 
 /** A document's words, drawn: headings, lists and paragraphs. Nothing in it is run. `was`: lines that were there before are plain, new ones are marked. */
 export function words(text, was = null) {
@@ -25,8 +28,31 @@ export function words(text, was = null) {
   return out
 }
 
+const BOX = 'M4 5h16v4H4zM6 9v10h12V9M10 13h4', BIN = 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', BACK = 'M9 7l-5 5 5 5M4 12h10a6 6 0 0 1 6 6'
+/** Puts one into the archive, or brings it back. `done`: shows how it is then. */
+export async function archive(b, on, done) {
+  try { await patch(`/whiteboards/${b.id}`, { closed: on }) } catch (err) { return fail(err) }
+  say(on ? 'Archived. It is kept as it is.' : 'It is back, and can be worked on again.', on ? { undo: () => archive(b, false, done) } : {})
+  await done()
+}
+/** Deletes one after a question, or archives it when that is enough. `gone`: after it was deleted. */
+export async function drop(b, done, gone) {
+  const n = b.things, does = await dialog({ label: 'Delete this whiteboard', safe: null, view: (close) => html`<h2 class="dlh">Delete “${b.title}”?</h2><p class="dlt">Everything on it goes too${n ? `: ${n} thing${n === 1 ? '' : 's'}, the comments and all earlier states` : ', with the comments and all earlier states'}. This can’t be undone.${b.closed ? '' : ' To only get it out of the way, archive it.'}</p>
+<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button>${b.closed ? '' : html`<button type="button" class="btn" onclick=${() => close('archive')}>Archive</button>`}<button type="button" class="btn red" onclick=${() => close('delete')}>Delete for good</button></div>` })
+  if (does === 'archive') return archive(b, true, done)
+  if (does !== 'delete') return
+  try { await del(`/whiteboards/${b.id}`) } catch (err) { return fail(err) }
+  say('Deleted.'); await gone()
+}
+/** What can be done with a whole whiteboard, under its three dots. An agent's own stays with it as long as it lives. */
+export const canGo = (b) => b.own === null || b.left === true
+export const moreOf = (b, shut, done, gone) => html`<div data-ui class="wbpop wbmm" role="group" aria-label=${`What to do with ${b.title}`} onkeydown=${(e) => { if (e.key === 'Escape') { e.stopPropagation(); shut() } }}>
+<button type="button" class="wbop" onclick=${() => { shut(); void archive(b, !b.closed, done) }}>${pic(b.closed ? BACK : BOX, 20)}<span><b>${b.closed ? 'Bring it back' : 'Archive'}</b><small>${b.closed ? 'It can be worked on again' : 'Out of the way, kept as it is'}</small></span></button>
+<button type="button" class="wbop del" onclick=${() => { shut(); void drop(b, done, gone) }}>${pic(BIN, 20)}<span><b>Delete</b><small>Gone for good, for everyone</small></span></button></div>`
+export const dots = (b, open, press, cls = 'wbmo') => html`<button type="button" data-ui class=${cls} aria-label=${`More: ${b.title}`} aria-expanded=${String(open)} onclick=${press}>${icon('more', 22, 3)}</button>`
+
 /** A document, to read, with its drafts and what changed since the one before; and to write. */
-export async function openDoc(cx, board, item, done, write = false) {
+export async function openDoc(cx, board, item, done, write = false, still = false) {
   let drafts = [], n = item.data.draft, edit = write, title = item.data.title, text = item.data.text, busy = false, diff = false
   try { drafts = (await get(`/whiteboards/${board}/items/${item.id}/drafts`)).drafts } catch { /* shown without them */ }
   const of = (k) => drafts.find((d) => d.n === k)
@@ -40,7 +66,7 @@ export async function openDoc(cx, board, item, done, write = false) {
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => { if (write) close(null); else { edit = false; draw() } }}>Not now</button><button type="button" class="btn" ?disabled=${busy} onclick=${() => keep(true)}>Keep as a new draft</button><button type="button" class="btn pri" ?disabled=${busy} onclick=${() => keep(false)}>Keep</button></div>`
     return html`<h2 class="dlh">${d.title}</h2><div class="wbdh"><label class="vh" for="wbdn">Which draft</label><select id="wbdn" class="fd" onchange=${(_e, s) => { n = Number(s.value); draw() }}>${(drafts.length ? drafts : [d]).map((x) => html`<option value=${x.n} ?selected=${x.n === n}>Draft ${x.n}${x.n === item.data.draft ? ', the newest' : ''}</option>`)}</select><span class="sm">${who(d.by)}, ${when(d.at)}</span>${before ? html`<label class="wbdc"><input type="checkbox" ?checked=${diff} onchange=${(_e, c) => { diff = c.checked; draw() }}>Mark what is new since draft ${n - 1}</label>` : ''}</div>
 <div class="wbpaper">${d.text.trim() ? words(d.text, diff && before ? before.text : null) : html`<p class="wbnone">Nothing written yet.</p>`}</div>
-<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Close</button>${n === item.data.draft ? html`<button type="button" class="btn pri" onclick=${() => { edit = true; draw() }}>Write in it</button>` : html`<button type="button" class="btn pri" ?disabled=${busy} onclick=${() => { title = d.title; text = d.text; void keep(true) }}>Make this the newest draft</button>`}</div>`
+<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Close</button>${still ? '' : n === item.data.draft ? html`<button type="button" class="btn pri" onclick=${() => { edit = true; draw() }}>Write in it</button>` : html`<button type="button" class="btn pri" ?disabled=${busy} onclick=${() => { title = d.title; text = d.text; void keep(true) }}>Make this the newest draft</button>`}</div>`
   } })
 }
 
@@ -73,9 +99,8 @@ export async function askChanges(cx, board, item, name, done) {
 }
 
 /** What one may do on a whiteboard: each level holds the ones before it. Access keeps them; this only shows and sets them. */
-export const LEVELS = [['Look', 'Sees everything, changes nothing'], ['Comment', 'Also comments and asks questions'], ['Edit', 'Also adds, changes and removes things'], ['Manage', 'Also brings others, says what they may do, renames and closes it']]
+export const LEVELS = [['Look', 'Sees everything, changes nothing'], ['Comment', 'Also comments and asks questions'], ['Edit', 'Also adds, changes and removes things'], ['Manage', 'Also brings others and says what they may do']]
 const ROOM = 'M21 12a8 8 0 0 1-11.800 7L4 20l1.200-4.500A8 8 0 1 1 21 12z', DOWN = 'M6 9l6 6 6-6', TICK = 'M5 12.500l4.500 4.500L19 7.500', PLUS = 'M12 5v14M5 12h14', LOCK = 'M7.500 10.500h9A2.500 2.500 0 0 1 19 13v5a2.500 2.500 0 0 1-2.500 2.500h-9A2.500 2.500 0 0 1 5 18v-5a2.500 2.500 0 0 1 2.500-2.500zM8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500'
-const pic = (d, size = 16) => html`<svg class="ic" width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}/></svg>`
 
 /** Who is on a whiteboard and what each may do there: bring someone, choose a level, take one off. Every press is kept at once. */
 export async function people(cx, b, done) {
@@ -86,14 +111,14 @@ export async function people(cx, b, done) {
     const send = async (body, said) => { if (busy) return; busy = true; draw(); try { cur = (await patch(`/whiteboards/${cur.id}`, body)).whiteboard; open = null; changed = true; if (said) say(said) } catch (err) { fail(err) } busy = false; draw() }
     const nameOfAgent = (id) => nameOf(byId(id)) || agents.find((a) => a.id === id)?.name || `Agent ${id}`
     const more = agents.filter((a) => !cur.members.some((m) => m.creature === a.id))
-    const sub = (m) => (cur.maker.creature === m.creature ? 'Made it' : m.by ? `Brought by ${m.by.creature === null ? 'you' : m.by.creature === m.creature ? 'itself' : m.by.name ?? 'another agent'}` : '')
+    const sub = (m) => (cur.maker.creature === m.creature ? 'Made it' : m.by ? `Brought by ${m.by.creature === null ? 'you' : m.by.creature === m.creature ? 'itself' : who(m.by)}` : '')
     // a room of Talk is one row: all who are on it with the room may do the same
     const R = cur.roomOn, inRoom = R ? cur.members.filter((m) => m.room !== undefined) : [], single = R ? cur.members.filter((m) => m.room === undefined) : cur.members
     const roomRow = () => { const lv = R.level, name = `The room ${R.name}`; return html`<li key="room"><div class="wbpr"><span class="wbrm" aria-hidden="true">${pic(ROOM, 20)}</span><span class="wbpn"><b>${R.name}</b><small>A room in Talk · ${inRoom.length ? inRoom.map((m) => nameOfAgent(m.creature)).join(', ') : 'nobody in it yet'}</small></span>
 <button type="button" class="wblv" aria-expanded=${String(open === 'room')} aria-label=${`${name} may ${LEVELS[lv][0].toLowerCase()}. Change it.`} onclick=${() => { open = open === 'room' ? null : 'room'; draw() }}>${LEVELS[lv][0]}${pic(DOWN)}</button></div>
 ${open === 'room' ? html`<div class="wbmn" role="group" aria-label=${`What ${name} may do`}>${LEVELS.map(([n, about], i) => html`<button type="button" class=${`wbop${i === lv ? ' on' : ''}`} key=${n} aria-pressed=${String(i === lv)} ?disabled=${busy} onclick=${() => (i === lv ? (open = null, draw()) : send({ roomLevel: i }, `Everyone in ${R.name} may ${n.toLowerCase()} now.`))}><span><b>${n}</b><small>${about}</small></span>${i === lv ? pic(TICK, 18) : ''}</button>`)}
 <button type="button" class="wbop off" ?disabled=${busy} onclick=${() => send({ room: null }, `${R.name} is not on it any more.`)}><span><b>Take the room off this whiteboard</b></span></button></div>` : ''}</li>` }
-    return html`<h2 class="dlh">Who is on this whiteboard</h2><p class="dlt">${cur.title} · made by ${cur.maker.creature === null ? 'you' : cur.maker.name ?? 'an agent'} · you see and change every whiteboard.</p>
+    return html`<h2 class="dlh">Who is on this whiteboard</h2><p class="dlt">${cur.title} · made by ${cur.maker.creature === null ? 'you' : who(cur.maker)} · you see and change every whiteboard.</p>
 <p class="lab wbdl" id="wbbr">Bring someone</p>${more.length ? html`<div class="wbbr" role="group" aria-labelledby="wbbr">${more.map((a) => html`<button type="button" class="wbadd" key=${a.id} ?disabled=${busy} aria-label=${`Bring ${a.name ?? `Agent ${a.id}`}`} onclick=${() => send({ add: [a.id], level: 1 }, `${a.name ?? `Agent ${a.id}`} is on it and may comment.`)}>${creature(byId(a.id) ?? { id: a.id }, 28)}<span>${a.name ?? `Agent ${a.id}`}</span>${pic(PLUS)}</button>`)}</div><p class="sm">Someone new may comment at first. Change it below.</p>` : html`<p class="sm">${agents.length ? 'Everyone who could be on it is.' : 'Nobody lives here yet who could be on it.'}</p>`}
 <ul class="wbpl" aria-label="On this whiteboard">${R ? roomRow() : ''}${single.map((m) => { const lv = m.level ?? 2, name = nameOfAgent(m.creature); return html`<li key=${m.creature}><div class="wbpr">${creature(byId(m.creature) ?? { id: m.creature }, 36)}<span class="wbpn"><b>${name}</b><small>${sub(m)}</small>${m.never ? html`<small class="wbcap">${pic(LOCK, 14)}Access closes whiteboards to it</small>` : m.asks ? html`<small class="wbcap">${pic(LOCK, 14)}Asks you before it changes anything</small>` : ''}</span>
 <button type="button" class="wblv" aria-expanded=${String(open === m.creature)} aria-label=${`${name} may ${LEVELS[lv][0].toLowerCase()}. Change it.`} onclick=${() => { open = open === m.creature ? null : m.creature; draw() }}>${LEVELS[lv][0]}${pic(DOWN)}</button></div>
@@ -117,7 +142,7 @@ export async function earlier(cx, S, shown, done) {
 export async function share(cx, b, item) {
   let rooms = []
   try { rooms = (await get('/chat')).rooms.filter((r) => !r.closed) } catch (err) { return fail(err) }
-  const name = (r) => r.name || (r.members ?? []).map((m) => nameOf(byId(m.creature)) || m.name || `Creature ${m.creature}`).join(', ') || nameOf(byId(r.creature)) || 'A room'
+  const name = (r) => r.name || (r.members ?? []).map((m) => nameOf(byId(m.creature)) || m.name || `Agent ${m.creature}`).join(', ') || nameOf(byId(r.creature)) || 'A room'
   let room = rooms[0]?.id ?? null, text = '', busy = false, whole = !item
   const label = item ? (item.data.title || item.data.text || item.data.caption || 'a thing').slice(0, 60).replace(/[\]\n]/g, ' ') : ''
   await dialog({ label: 'Share in Talk', view: (close, draw) => {
@@ -125,7 +150,7 @@ export async function share(cx, b, item) {
     return html`<h2 class="dlh">Share in Talk</h2>${rooms.length ? html`<label class="lab wbdl" for="wbsr">Where</label><select id="wbsr" class="fd wbdf" onchange=${(_e, s) => { room = Number(s.value); draw() }}>${rooms.map((x) => html`<option value=${x.id} ?selected=${x.id === room}>${name(x)}</option>`)}</select>
 ${item ? html`<fieldset class="wbfs"><legend class="lab">What</legend><label><input type="radio" name="wbwhat" ?checked=${whole} onchange=${() => { whole = true; draw() }}>The whole whiteboard</label><label><input type="radio" name="wbwhat" ?checked=${!whole} onchange=${() => { whole = false; draw() }}>Only “${label}”</label></fieldset>` : ''}
 <label class="lab wbdl" for="wbsx">Your words with it</label><input id="wbsx" class="fd wbdf" maxlength="500" value=${text} oninput=${(_e, t) => { text = t.value }}>
-${b.own !== null ? html`<p class="sm">This one is ${nameOf(byId(b.own)) || 'an agent'}’s own: others in the room see the card, but cannot open it.</p>` : missing.length ? html`<p class="sm">${missing.map((m) => nameOf(byId(m.creature)) || `Creature ${m.creature}`).join(', ')} ${missing.length === 1 ? 'is' : 'are'} put on the whiteboard too, to look. The room stands as one row under who is on it, where you say what it may do.</p>` : ''}` : html`<p class="dlt">There is no room in Talk yet to share it in.</p>`}
+${b.own !== null ? html`<p class="sm">This one is ${nameOf(byId(b.own)) || 'an agent'}’s own: others in the room see the card, but cannot open it.</p>` : missing.length ? html`<p class="sm">${missing.map((m) => nameOf(byId(m.creature)) || `Agent ${m.creature}`).join(', ')} ${missing.length === 1 ? 'is' : 'are'} put on the whiteboard too, to look. The room stands as one row under who is on it, where you say what it may do.</p>` : ''}` : html`<p class="dlt">There is no room in Talk yet to share it in.</p>`}
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button><button type="button" class="btn pri" ?disabled=${busy || room === null} onclick=${async () => {
       busy = true; draw()
       try {

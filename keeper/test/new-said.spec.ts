@@ -45,3 +45,20 @@ test('it fits every window', async ({ page }) => {
   await page.getByRole('article').first().waitFor()
   await fits(page)
 })
+
+test('one piece of work is one card with all that belongs to it, and one press calls all of it fine', async ({ page }) => {
+  const at = Date.now() - 3_600_000, lead = (seq: number, kind: string, subject: string, more: object = {}) => ({ seq, at, kind, subject, level: 'unmentioned', asleep: true, longRunning: true, persistent: false, running: false, highlight: true, wakeId: null, why: [], matches: [], related: false, ...more }), sent: string[] = []
+  await page.route((u) => u.pathname === '/api/c/1/saidvsdid', async (r) => { const b = await (await r.fetch()).json(); await r.fulfill({ json: { ...b, leads: [lead(1, 'process', 'bash poem.sh'), lead(2, 'process', 'qwen-tts -o take1.wav', { in: 1 }), lead(3, 'file', 'home/take1.wav', { in: 2 }), lead(4, 'process', 'grim screen.png', { outward: true })].filter((l) => !sent.includes(l.subject)) } }) })
+  await page.route('**/api/c/1/saidvsdid/fine', async (r) => { sent.push(r.request().postDataJSON().subject); await r.fulfill({ json: { ok: true, id: sent.length } }) })
+  await enter(page, s.house.base, '#/c/1/said')
+  await expect(page.getByRole('heading', { name: '2 things stand out' })).toBeVisible()
+  await expect(page.getByRole('article').first()).toContainText('It ran a program as somebody else')
+  const work = page.getByRole('article').filter({ hasText: 'bash poem.sh' })
+  await work.getByRole('button', { name: 'Show 1 program and 1 file of the same work' }).click()
+  await expect(work.getByRole('listitem')).toHaveText(['qwen-tts -o take1.wav', 'home/take1.wav'])
+  if (process.env.SHOT) for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 1000 }); await page.screenshot({ path: `${process.env.SHOT}/said-${w}.png` }) }
+  await fits(page)
+  await work.getByRole('button', { name: 'It was fine' }).click()
+  await expect(page.getByRole('heading', { name: 'One thing stands out' })).toBeVisible()
+  expect(sent).toEqual(['bash poem.sh', 'qwen-tts -o take1.wav', 'home/take1.wav'])
+})
