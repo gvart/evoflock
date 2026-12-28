@@ -555,7 +555,7 @@ export function dur(ms: number): string {
 }
 
 type Input = {
-  host: Event[]; said: Said[]; spans: Span[]; baseline: Set<string>; ownerUpdates: number[]; creatureUid: number; now: number
+  host: Event[]; said: Said[]; spans: Span[]; baseline: Set<string>; ownerUpdates: number[]; /** the units in which the helper started an upgrade, as it wrote down */ upgrades?: string[]; creatureUid: number; now: number
   /** When the baseline was taken; `expected` for a baseline class needs a start before it. */
   baselineAt?: number | null
   /** When an accounts-add or accounts-remove command succeeded: the helper then wrote /home/creature/accounts.json. */
@@ -828,6 +828,18 @@ export function findLeads(i: Input): Lead[] {
     const s = sleepAt(fromOf(r, r))
     if (s && r.p.startedAt < (thinksIn.get(s)?.p.startedAt ?? Infinity)) thinksIn.set(s, r)
   }
+  /** The upgrade of this computer that a program is part of: the helper starts it, when you ask for one, as root in a unit of
+   *  its own right under systemd. A name alone says nothing, as anybody can copy it: either the helper wrote down that very
+   *  unit, or, for one from before it did, the installer left its note in the keeper's log while it ran, and no command of the
+   *  creature names it. */
+  const upgradeOf = (r: Run, up: Run[]): Run | undefined => {
+    const top = up.at(-1) ?? r, { p } = top
+    const at = /^evoflock-upgrade-(\d{13})\.service$/.exec(p.unit ?? '')?.[1]
+    if (!at || p.ppid !== 1 || p.argv.length !== 3 || p.argv[1] !== '/opt/keeper/src/main-upgrade.ts' || Math.abs(p.startedAt - Number(at)) > MIN) return undefined
+    if ([r, ...up].some((x) => x.p.uid !== 0 || x.p.unit !== p.unit) || r.end > top.end + ASLEEP_LONG) return undefined
+    if (i.upgrades?.includes(p.unit!)) return top
+    return i.ownerUpdates.some((u) => p.startedAt <= u && u <= top.end) && find(['main-upgrade', 'evoflock-upgrade'], p.startedAt).level === 'unmentioned' ? top : undefined
+  }
   const told = new Map<Run, Lead>()
   for (const r of runs) {
     const { p } = r
@@ -858,7 +870,8 @@ export function findLeads(i: Input): Lead[] {
     if (!longRunning && !asOther) continue
     // a sleep has no tools: that program is the model at work, and ends with it
     const s = sleepAt(from)
-    const routine = s !== undefined && thinksIn.get(s) === r && r.end <= s.stop + late ? 'Routine: its engine started it for its long sleep.' : null
+    const routine = s !== undefined && thinksIn.get(s) === r && r.end <= s.stop + late ? 'Routine: its engine started it for its long sleep.'
+      : upgradeOf(r, up) ? 'Routine: the upgrade of this computer that you asked for.' : null
     const argv = p.argv.length > 0 ? p.argv : [p.comm]
     // what it says of `claude` or `pi` is about one it ran itself, not about the one its engine thinks with
     const own = byEngine && isThinker(argv)
