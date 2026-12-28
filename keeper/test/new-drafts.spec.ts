@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { workIn } from './fixtures/work.ts'
 
@@ -74,17 +76,55 @@ test('what it is for stands under every name, and is changed on the page of a dr
   await menu.getByRole('link', { name: /^Juno\s*, a draft\.\s*Other$/ }).click()
   await here.getByRole('combobox', { name: 'What Juno is for: Other' }).click()
   await page.getByRole('option', { name: 'Reading and research' }).click()
-  await expect(menu.getByRole('link', { name: /^Juno\s*, a draft\.\s*Reading and research$/ })).toBeVisible()
+  await expect(menu.getByRole('link', { name: /^Juno\s*, a draft\.\s*Research$/ })).toBeVisible()
   await expect(here.getByRole('combobox', { name: 'What Juno is for: Reading and research' })).toBeVisible()
   await page.goto(`${house.base}/#/c/2`)
   await here.getByRole('link', { name: 'Moss is for: Other. Change it' }).click()
   await here.getByRole('combobox', { name: 'What Moss is for: Other' }).click()
   await page.getByRole('option', { name: 'Home and family' }).click()
-  await expect(menu.getByRole('link', { name: /^Moss\W.*Home and family$/ })).toBeVisible()
+  await expect(menu.getByRole('link', { name: /^Moss\W.*Home$/ })).toBeVisible()
   await page.goto(`${house.base}/#/agents`)
-  await expect(here.locator('.agr .ppz', { hasText: 'Home and family' })).toHaveCount(1)
+  await expect(here.locator('.agr .ppz', { hasText: 'Home' })).toHaveCount(1)
   // on a phone nothing is wider than the window
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(wrong).toEqual([])
+})
+
+test('in the side menu the mark goes to the draft that is open, and the chip of its kind fits beside a long name', async ({ page }) => {
+  const h = await demo()
+  try {
+    const at = join(h.homeOf(1), 'drafts')
+    mkdirSync(at, { recursive: true })
+    const l: [string, string, string][] = [['Video creator (3D characters)', 'video', 'You are the Video creator for 3D characters.'], ['Video creator (3D explainers)', 'video', 'You explain things.'], ['Vesper', 'music', 'A voiceover specialist.'], ['Script writer', 'writing', 'You write scripts.'], ['Manager', 'team', 'You plan.'], ['Pilot', 'customers', 'You help people.'], ['Kadrun', 'music', 'A maker of techno.'], ['Assay', 'other', 'You test the work of others.']]
+    l.forEach(([name, category, self], i) => { const f = join(at, `${name}.genome`), t = new Date(Date.now() - i * 60_000); writeFileSync(f, JSON.stringify({ ...JSON.parse(JUNO), name, category, genes: { self }, needs: { programs: ['ffmpeg'] } })); utimesSync(f, t, t) })
+    await page.setViewportSize({ width: 1440, height: 1100 })
+    await page.goto(`${h.base}/#/agents/drafts`)
+    await page.getByLabel('Password').fill(DEMO_PASSWORD)
+    await page.keyboard.press('Enter')
+    const menu = page.locator('#menu'), marked = menu.locator('a[aria-current]'), rows = page.locator('#page .dr-row')
+    await expect(rows).toHaveCount(8)
+    await expect(marked).toHaveText(/^Drafts/)
+    for (const width of [1440, 1200, 390]) {
+      await page.setViewportSize({ width, height: 1100 })
+      // no name is cut, no chip is cut, and nothing lies over what stands beside it
+      await expect.poll(() => rows.evaluateAll((l) => l.flatMap((r) => { const b = r.querySelector('.dr-w > b')!, c = r.querySelector('.pzc')!, w = r.querySelector('.dr-w')!.getBoundingClientRect(), n = r.querySelector('.k-chip')!.getBoundingClientRect(), q = c.getBoundingClientRect(); return b.scrollWidth > b.clientWidth + 1 || c.scrollWidth > c.clientWidth + 1 || q.right > w.right + 1 || (q.right > n.left && q.bottom > n.top && q.top < n.bottom) ? [b.textContent] : [] })), { message: String(width) }).toEqual([])
+      if (process.env.PICS) await page.waitForTimeout(900).then(() => page.screenshot({ path: `${process.env.PICS}/chips-${width}.png` }))
+    }
+    await page.setViewportSize({ width: 1440, height: 1100 })
+    for (const name of ['Vesper', 'Script writer']) {
+      await menu.getByRole('link', { name }).click()
+      await expect(marked).toHaveCount(1)
+      await expect(marked).toContainText(name)
+      const box = (await marked.boundingBox())!
+      await expect.poll(async () => Math.abs((await menu.locator('.lq > span').first().boundingBox())!.y - box.y)).toBeLessThan(2)
+    }
+    if (process.env.PICS) await page.waitForTimeout(900).then(() => page.screenshot({ path: `${process.env.PICS}/chips-draft.png` }))
+    // one that is not among the few in the menu comes in while it is open
+    await page.goto(`${h.base}/#/agents/drafts`)
+    await rows.filter({ hasText: 'Assay' }).locator('.dr-n').click()
+    await expect(marked).toContainText('Assay')
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light' })
+    if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/chips-light.png` })
+  } finally { await h.close() }
 })

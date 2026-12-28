@@ -21,7 +21,7 @@ export function chipOf(d) {
 }
 function row(cx, d) {
   const s = cx.state, on = s.ticks.has(d.id), line = inShort(d.about, d.name), to = cx.href('draft', { sub: d.id })
-  const words = html`<span class="agb"><b class="el">${d.name}</b>${purpose(d)}</span><span class="el">${line || 'It doesn’t say what it does'}</span>`
+  const words = html`<b>${d.name}</b><span class="dr-ab">${purpose(d)}<span class="el">${line || 'It doesn’t say what it does'}</span></span>`
   return html`<li key=${d.id} class="dr-row">${s.several ? html`<button type="button" class="dr-n" role="checkbox" aria-checked=${String(on)} onclick=${() => { if (on) s.ticks.delete(d.id); else s.ticks.add(d.id); cx.draw() }}><span class=${`agk${on ? ' on' : ''}`}>${on ? icon('check', 18) : ''}</span><span class="dr-f">${drafted(d.name, 44)}</span><span class="dr-w">${words}</span></button>`
     : html`<a class="dr-n" href=${to}><span class="dr-f">${drafted(d.name, 44)}</span><span class="dr-w">${words}</span></a>`}${chipOf(d)}${s.several ? '' : html`<a class="btn" href=${to} aria-label=${`Wake ${d.name}`}>Wake</a>`}</li>`
 }
