@@ -558,6 +558,16 @@ test('machine noise while it sleeps is routine, not unmentioned; its own file ou
   assert.equal(secret.highlight, true)
 })
 
+test('what Claude writes for one run alone is routine; what lies beside it is not', () => {
+  const w = world()
+  wakeOne(w)
+  const routine = ['.claude/sessions/4711.json', '.claude/sessions/4711.key', '.local/state/claude/locks/2.1.90.lock'], not = ['.claude/sessions/run.sh', '.claude/sessions/a/b.json', '.local/state/claude/other', '.local/state/claude-locks/x']
+  w.h(T0 + 50 * MIN, 'host-file', { root: 'home', changes: [...routine, ...not].map((p) => fileChange(p)), more: 0, capped: [], blind: [] })
+  const level = (p: string) => w.leads(T0 + 90 * MIN).find((l) => l.subject === `home/${p}`)?.level
+  assert.deepEqual(routine.map(level), routine.map(() => 'expected'))
+  assert.deepEqual(not.map(level), not.map(() => 'unmentioned'))
+})
+
 test('a dispatcher name does not excuse an enabled unit or a lookalike', () => {
   const w = world()
   wakeOne(w)
