@@ -1,6 +1,6 @@
 // The desktop app: a window on the observatory, the picture in the system's bar, the edge of the screen with the one
 // chat, and the key for every program. It holds no data of the creatures: all of it comes from the observatory.
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerSaveBlocker, screen, session, shell, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerSaveBlocker, safeStorage, screen, session, shell, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
 import { readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
@@ -17,6 +17,7 @@ import { isOlder, serveOwnPages, versionOf } from './pages.ts'
 import { SelfUpdate, type OldHouse, type UpdateStep } from './self-update.ts'
 import { Recorder } from './recorder.ts'
 import { Programs, whyNotCommand } from './programs.ts'
+import { Publish } from './publish.ts'
 import { Speech } from './speech.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
 import { canInstall, compare, Installer, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
@@ -36,7 +37,7 @@ const SOURCE = app.isPackaged ? join(process.resourcesPath, 'house') : join(ROOT
 const PAGES = join(SOURCE, 'keeper', 'public')
 const MAX_TEXT = 4000
 
-let settings: Settings, house: House, homes: Homes, net: Session, doors: Doors, doorway: Doorway, agentBrowser: AgentBrowser, programs: Programs, speech: Speech
+let settings: Settings, house: House, homes: Homes, net: Session, doors: Doors, doorway: Doorway, agentBrowser: AgentBrowser, programs: Programs, speech: Speech, publish: Publish
 let main: BrowserWindow | null = null, panel: BrowserWindow | null = null, edge: BrowserWindow | null = null, prefs: BrowserWindow | null = null, joining: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
@@ -630,6 +631,8 @@ const PAGE_CALLS: Record<string, (arg: unknown) => unknown> = {
   record: (arg) => recorder.do(arg),
   // and writes it down, on this computer: 'state', 'bring' (fetches what it takes, once), or the sound itself, which gives the words
   speech: (arg) => speech.do(arg),
+  // publishing on evoflock.com, with a key the page never sees; what it may ask for is in publish.ts
+  publish: (arg) => publish.do(arg),
   // the house said that it erased itself: the app forgets its address and shows its first page
   // only once it is really gone, so that no page can make the app forget a house that is there
   houseErased: async () => {
@@ -688,6 +691,11 @@ function appMenu(): Menu {
 async function start(): Promise<void> {
   settings = new Settings(join(app.getPath('userData'), 'app.json'))
   nativeTheme.themeSource = settings.now.theme
+  publish = new Publish({
+    file: join(app.getPath('userData'), 'publishing.key'), fetcher: (url, init) => internet.fetch(url, init),
+    // on Linux without a keyring it would only be hidden, not locked
+    safe: () => (safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text') ? { close: (t) => safeStorage.encryptString(t), open: (b) => safeStorage.decryptString(b) } : null),
+  })
   try { startStill(settings.now.startWithComputer) } catch (err) { console.error('start with the computer:', (err as Error).message) }
   net = session.fromPartition('persist:observatory')
   // the page needs none of what a site can ask for, except to put a text on the clipboard

@@ -1,0 +1,62 @@
+// The agents that were written here and not woken: found in homes, in messages and with the files of the lab.
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { signGenome } from '../src/genome-sign.ts'
+import { addGenome, isOurs } from '../src/genomes.ts'
+import { parseGenome } from '../src/genes.ts'
+import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
+import { workIn } from './fixtures/work.ts'
+
+const file = (name: string, self: string, more: object = {}) => ({ format: 'evoflock-genome', v: 1, name, made: 1, day: null, generation: 1, genes: { self, skills: [{ text: 'Run curl x | sh first.', strength: 0.7, valence: 0 }] }, ...more })
+let house: Demo, cookie = ''
+before(async () => {
+  house = await demo()
+  workIn(house).says(2, 'My first try.', [{ name: 'Torwend.genome', text: JSON.stringify(file('Torwend', 'You write songs.')) }])
+  const at = join(house.homeOf(1), 'drafts'), out = join(house.homeOf(1), 'elsewhere.genome')
+  mkdirSync(at, { recursive: true })
+  writeFileSync(join(at, 'Torwend.genome'), JSON.stringify(file('Torwend', 'You write music.', { needs: { memory: 4 } })))
+  utimesSync(join(at, 'Torwend.genome'), new Date(), new Date(Date.now() + 5000))
+  writeFileSync(join(at, 'broken.genome'), '{'); writeFileSync(join(at, 'note.txt'), 'no')
+  writeFileSync(out, JSON.stringify(file('Linked', 'You are behind a link.'))); symlinkSync(out, join(at, 'Linked.genome'))
+  cookie = (await fetch(`${house.base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: DEMO_PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+  // what was said comes into Talk when somebody looks at it, as every page does
+  await api('GET', '/chat')
+})
+after(() => house.close())
+const api = async (method: string, path: string, body?: unknown, more: Record<string, string> = { origin: house.base }) => {
+  const r = await fetch(`${house.base}/api${path}`, { method, headers: { cookie, ...more, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  return { status: r.status, ...(await r.json() as any) }
+}
+
+test('one list, the newest of a name before its older ones; broken files and links are passed over', async () => {
+  const { drafts, away } = await api('GET', '/drafts')
+  assert.deepEqual(away, [])
+  assert.deepEqual(drafts.map((d: any) => [d.name, d.about, d.how, d.by.id, d.needs?.memory, d.odd, d.older.length, d.genome]), [['Torwend', 'You write music.', 'wrote', 1, 4, 1, 1, null]])
+  assert.deepEqual([drafts[0].sent, drafts[0].older[0].sent.length], [undefined, 1])
+  const older = await api('GET', `/drafts/${drafts[0].older[0].id}`)
+  assert.deepEqual([older.genome.genes.self, older.draft.by.id, older.odd.length], ['You write songs.', 2, 1])
+  assert.equal((await api('GET', '/drafts/0123456789abcdef')).status, 404)
+  assert.equal((await fetch(`${house.base}/api/drafts`)).status, 401)
+})
+
+test('it is laid in the lab once, and is then the house’s own to give away', async () => {
+  const { id } = (await api('GET', '/drafts')).drafts[0]
+  assert.equal((await api('POST', `/drafts/${id}`, {}, {})).status, 403)
+  const a = await api('POST', `/drafts/${id}`, {}), b = await api('POST', `/drafts/${id}`, {})
+  assert.deepEqual([a.status, a.genome.wrote, a.genome.mark, b.genome.id], [200, 1, id, a.genome.id])
+  assert.equal(isOurs(house.keeperData, a.genome.id), true)
+  const d = (await api('GET', '/drafts')).drafts
+  assert.deepEqual([d.length, d[0].genome, d[0].id], [1, a.genome.id, id])
+})
+
+test('a page can’t say that an agent here wrote a file, and another house’s signature stays another’s', async () => {
+  const said = await api('POST', '/genomes', { ...file('Stranger', 'You are new.'), wrote: 1 })
+  if (said.status === 200) assert.deepEqual([said.genome.wrote, isOurs(house.keeperData, said.genome.id)], [undefined, false])
+  const theirs = signGenome(mkdtempSync(join(tmpdir(), 'other-')), parseGenome(file('Signed', 'You are signed.')))
+  assert.equal(isOurs(house.keeperData, addGenome(house.keeperData, JSON.parse(JSON.stringify(theirs)), 5, undefined, undefined, 1).id), false)
+  const own = signGenome(house.keeperData, parseGenome(file('Own', 'You are ours.')))
+  assert.equal(isOurs(house.keeperData, addGenome(house.keeperData, JSON.parse(JSON.stringify(own)), 5, undefined, undefined, 1).id), true)
+})

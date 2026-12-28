@@ -145,7 +145,7 @@ test('a file from a stranger: what this house found out about it, the lines to l
   await expect(box.getByRole('listitem').filter({ hasText: 'Rain is good.' })).not.toContainText('order')
   for (const width of [1440, 640, 320]) { await page.setViewportSize({ width, height: 800 }); expect(await page.evaluate(() => { const d = document.querySelector('[role=dialog]')!; return d.scrollWidth <= d.clientWidth }), `${width}`).toBe(true) }
   await page.setViewportSize({ width: 1440, height: 900 })
-  // the lab needs a model that is not the Claude plan
+  // nobody is signed in to Claude here, so the lab gets a model that it can ask
   await page.route('**/api/models', async (r) => { const j = await (await r.fetch()).json(); await r.fulfill({ json: { ...j, models: [...j.models, { id: 'lab', name: 'Lab model', provider: 'local', usedBy: [] }] } }) })
   await box.getByRole('button', { name: 'Test it here' }).click()
   const who = page.getByRole('dialog', { name: 'Who takes which tests?' })

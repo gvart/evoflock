@@ -62,12 +62,19 @@ export const MAX_FOLDERS = 500
 type Op = { op: 'tree'; home: string; project: string } | { op: 'read'; home: string; project: string; parts: string[]; max: number } | { op: 'info'; home: string; projects: string[] }
   /** the folders that could be projects */
   | { op: 'folders'; home: string; work: string; max: number }
+  /** the agents that were written there and not woken: the .genome files in one folder, as they are, whatever their names */
+  | { op: 'drafts'; home: string; folder: string; maxFiles: number; maxBytes: number; maxAll: number }
   /** what a canvas holds now */
   | { op: 'look'; home: string; project: string; first: string; maxBytes: number }
   /** all of it in one answer: a line that says what is in it, then the files one after another */
   | { op: 'copy'; home: string; project: string; first: string; maxBytes: number; maxFiles: number }
 export type Look = { /** there is something, whatever it is */ some: boolean; /** its page, where there is one to copy */ page: { size: number; mtimeMs: number } | null; entries: TreeEntry[]; left: string[] }
 export type CopyHead = { files: { path: string; size: number }[]; /** what is no plain file, does not fit, or has a name that is never shown */ left: string[] }
+
+/** A .genome file in a home: its name, when it was written, and all of it. */
+export type HomeDraft = { name: string; at: number; text: string }
+/** Where draft_agent puts them (engine/src/drafts.ts), from the home. */
+export const DRAFTS = `${WORK}/drafts`
 
 /** The one function that touches the files. It runs in a node of its own, as the creature, so it uses nothing from
  *  outside itself but excludedName: both are sent as source. */
@@ -154,6 +161,28 @@ export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:p
     }
     look([a.work]); look([])
     return out
+  }
+  if (a.op === 'drafts') {
+    const parts = a.folder.split('/'), dir = folder(parts), found: { name: string; at: number }[] = []
+    if (!dir) return []
+    try {
+      const d = fs.opendirSync(dir)
+      try {
+        for (let e; names < 2 * MAX_TREE && (e = d.readSync());) {
+          names++
+          const st = /^[^.].*\.genome$/i.test(e.name) ? lst(path.join(dir, e.name)) : null
+          if (st?.isFile() && st.size <= a.maxBytes) found.push({ name: e.name, at: st.mtimeMs })
+        }
+      } finally { d.closeSync() }
+    } catch { return [] }
+    let room = a.maxAll
+    // the newest first: they are the ones that are looked for when there are too many
+    return found.sort((x, y) => y.at - x.at).slice(0, a.maxFiles).flatMap((f) => {
+      const b = get([...parts, f.name], Math.min(a.maxBytes, room))
+      if (!Buffer.isBuffer(b)) return []
+      room -= b.length
+      return [{ name: f.name, at: f.at, text: b.toString('utf8') }]
+    })
   }
   if (a.op === 'info') {
     return a.projects.map((id) => {

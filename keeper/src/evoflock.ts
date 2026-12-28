@@ -23,7 +23,15 @@ export type Stars = { stars: number; from: number }
 export type Confirm = { maker: string; agent: string; version: number; bench: string; model: string; seed: string; times: number; adds: number; low: number; high: number }
 /** What the site says to it: whether it fits what the maker measured, and how many others did or did not. */
 export type Confirmed = { fits: boolean; confirmed: number; differed: number }
-export type Shared = { name: string; slug: string; latest: number; page: string; downloads: number; stars: Stars | null }
+export type Shared = { name: string; slug: string; latest: number; page: string; downloads: number; stars: Stars | null
+  /** the rest is there once the site knows it. state: who sees it (off: its maker took it off for now) */ state?: State; why?: string; tagline?: string; category?: string; licence?: string; likes?: number; /** taken in the last 7 days */ week?: number; /** in each of the last 30 days; null: not counted so long yet */ month?: number[] | null; updated?: number }
+const STATES = ['public', 'hidden', 'closed', 'waits', 'off'] as const
+export type State = typeof STATES[number]
+/** One of them with all the site says about it. */
+export type SharedWhole = Shared & { text: string; example: Story['example']; tags: string[]; trend: { week: number; before: number | null; place: { at: number; of: number } | null } | null
+  grades: { bench: string; model: string; level: number; tries: number; confirmed: number; differed: number }[]
+  /** as the file of the newest version says */ benchmarks: { id: string; name: string; adds: number | null; low: number | null; high: number | null; model: string }[]
+  versions: { number: number; notes: string; made: number }[] }
 export type AccountView = { state: 'out' | 'waiting' | 'in'; username: string | null; page: string | null; since: number | null
   /** what the person says yes to, and where */ code: string | null; link: string | null; until: number | null
   /** why the last sign-in came to nothing, or ended */ trouble: string | null }
@@ -75,6 +83,8 @@ export function parseSaid(v: unknown): { story: Story; notes: string } {
   return { story: storyOf(s), notes: lines(o.notes, MOST.notes) }
 }
 const count = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 1e6 ? v : 0)
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
 /** An agent from what somebody has of it: its page's address, the app's own link, or @maker/agent. */
 export function refFrom(typed: unknown, base = SITE): Ref {
@@ -263,10 +273,28 @@ export class Evoflock {
   }
 
   // ---- agents
+  private sharedOf(a: Record<string, unknown>): Shared | null {
+    const slug = line(a.slug, 60), state = STATES.find((x) => x === a.state)
+    if (!NAME.test(slug)) return null
+    return { name: line(a.name, 80) || slug, slug, latest: count(a.latest) || 1, downloads: count(a.downloads), stars: starsOf(a.rating), page: `${this.base}/@${this.kept!.username}/${slug}`,
+      ...(state ? { state, ...(line(a.why, 500) ? { why: line(a.why, 500) } : {}), tagline: line(a.tagline, 200), category: line(a.category, 40), licence: line(a.licence, 40), likes: count(a.likes), week: count(a.week), month: Array.isArray(a.month) ? a.month.slice(-30).map(count) : null, updated: num(a.updated) ?? 0 } : {}) }
+  }
   /** What this person shared there. */
   async mine(): Promise<Shared[]> {
-    const v = await this.own('/api/me'), l = Array.isArray(v.agents) ? v.agents : []
-    return l.filter(isObj).flatMap((a) => { const slug = line(a.slug, 60); return NAME.test(slug) ? [{ name: line(a.name, 80) || slug, slug, latest: count(a.latest) || 1, downloads: count(a.downloads), stars: starsOf(a.rating), page: `${this.base}/@${this.kept!.username}/${slug}` }] : [] }).slice(0, 200)
+    const v = await this.own('/api/me')
+    return (Array.isArray(v.agents) ? v.agents : []).filter(isObj).flatMap((a) => this.sharedOf(a) ?? []).slice(0, 200)
+  }
+  /** One of them, with its versions and the words of its page. */
+  async one(slug: unknown): Promise<SharedWhole> {
+    if (typeof slug !== 'string' || !NAME.test(slug)) throw new NotDone('There is no such agent of yours.', 404)
+    const v = await this.own(`/api/mine/${slug}`), s = this.sharedOf(v)
+    if (!s) throw new NotDone(`${this.host} sent an answer that cannot be read.`, 502)
+    const t = isObj(v.trend) ? v.trend : null, at = t && isObj(t.place) ? t.place : null, l = (x: unknown) => (Array.isArray(x) ? x : []).filter(isObj)
+    return { ...s, text: typeof v.text === 'string' ? v.text.slice(0, 60_000) : '', example: storyOf({ example: v.example }).example, tags: tagsOf(v.tags, 6),
+      trend: t ? { week: count(t.week), before: num(t.before), place: at && count(at.at) ? { at: count(at.at), of: count(at.of) } : null } : null,
+      grades: l(v.grades).slice(0, 100).map((g) => ({ bench: line(g.bench, 40), model: line(g.model, 80), level: count(g.level), tries: count(g.tries), confirmed: count(g.confirmed), differed: count(g.differed) })),
+      benchmarks: l(v.benchmarks).slice(0, 40).map((b) => ({ id: line(b.id, 40), name: line(b.name, 80) || line(b.id, 40), adds: num(b.adds), low: num(b.low), high: num(b.high), model: line(isObj(b.on) ? b.on.id : '', 80) })),
+      versions: l(v.versions).slice(0, 500).flatMap((x) => (count(x.number) ? [{ number: count(x.number), notes: lines(x.notes, MOST.notes), made: num(x.made) ?? 0 }] : [])) }
   }
   private async look(ref: Ref): Promise<{ offer: Offer; sha256: string }> {
     const v = await this.json(`/api/agents/@${ref.maker}/${ref.agent}`)

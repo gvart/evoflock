@@ -92,7 +92,7 @@ async function sendShare(cx, genes, fileWith) {
 const MOST = { about: 600, job: 300, answer: 2000, model: 60, notes: 500 } // as on the site
 const cutTo = (t, n) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t)
 /** What it handed in, as plain text. */
-const answerOf = (r) => [r.title, r.about, r.text, r.items.map((i) => `- ${[i.title, i.about, i.note].filter(Boolean).join(', ')}`).join('\n')].filter(Boolean).join('\n\n').trim()
+export const answerOf = (r) => [r.title, r.about, r.text, r.items.map((i) => `- ${[i.title, i.about, i.note].filter(Boolean).join(', ')}`).join('\n')].filter(Boolean).join('\n\n').trim()
 /** What stands beside it on its page there: a note, one example of its work, and what is new. All of it can be left out. */
 function saying(cx, s) {
   const put = (more) => cx.set({ share: { ...cx.state.share, ...more } })

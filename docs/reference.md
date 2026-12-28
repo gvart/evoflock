@@ -1470,7 +1470,8 @@ and signs it again. The site takes it only when that is its newest version, so n
 | `GET /api/evoflock` | `state` (`out`, `waiting` or `in`), `username`, and while it waits the `code` and the `link` to open; `trouble`: why the last try came to nothing. Never the key |
 | `POST /api/evoflock/login` `{fresh}` | begins a sign-in, good for ten minutes; `fresh`: with making an account. `DELETE` calls it off |
 | `DELETE /api/evoflock` | signs out, here and there |
-| `GET /api/evoflock/mine` | what you shared, how often it was taken, and its stars |
+| `GET /api/evoflock/mine` | what you shared: who sees it (`state`: `public`, `off`, `hidden`, `closed` or `waits`), how often it was taken, also in the last 7 and on each of the last 30 days, and its stars |
+| `GET /api/evoflock/one?of=<agent>` | one of those, with its versions, the words of its page and the results of its benchmarks |
 | `GET /api/evoflock/agents?q=…&tag=…&sort=…&page=…&official=1` | the agents there; `sort` is `new`, `rating`, `downloads` or `likes`, and `official=1` gives only official ones |
 | `GET /api/evoflock/newer` | which of those you brought in have a newer version there |
 | `GET /api/evoflock/agent?at=…` | what the site says of an agent; `at` is its link, or `@maker/agent`, with `/v/3` for one version |
@@ -1484,6 +1485,23 @@ and signs it again. The site takes it only when that is its newest version, so n
 - **The site is asked only when you look:** when "Shared", the page of an agent, your account or the list of what was brought is open, and when you wake one more or are in the welcome, for the official ones. For newer versions it hears the names of the agents that came from there, and no more.
 - **What arrives is checked** against the SHA-256 the site gives for that version.
 - **What is kept:** the key, encrypted, in `KEEPER_DATA/evoflock`, with the key to it in `KEEPER_DATA/keys`. Both are in a backup.
+
+### Publishing from the app
+
+In the desktop app you publish an agent and look after it without going to the site. "Publish it" on a draft, "Give it away" on a genome and "New version" on something published lead to the same two steps:
+**read all of it**, as evoflock.com has it, with what was left out for you, and then **its page**: what it is good at, where people find it, the licence, some words about it and one example of its work.
+Nothing is public before you press "Publish".
+
+**One yes for each computer.** The first time, evoflock.com asks you whether the app on this computer may publish for you. The key it then gets stays in the desktop app, locked with the keychain of the system. On a
+computer that has nothing like that, it is good only until the app is closed. It never goes to the house, where the agents live, so no agent can publish anything, whatever it may do there. It can publish, change what a page says,
+take an agent off the site and put it back. It can't delete an agent for good, change your account or sign in as you. Take the yes back in the settings of the site.
+
+**What you read is what is published.** The app fetches the file from the site, shows that, and names its checksum when it publishes. If the file is another one by then, nothing is published.
+
+**Published** (`#/agents/published`) lists what you have there with its numbers, and "Manage" (`#/manage/<agent>`) shows one: how often it was taken on each of the last 30 days, its stars, what its benchmarks add, and its versions. There
+you change the words of its page and release a new version. "Take it off" hides it from everybody at once; copies that people took stay with them, and you can put it back with its stars. Deleting for good is only on the site.
+
+In a browser these pages show the same, and lead to the site for everything that changes something there. The site is asked when you open the page, and not otherwise.
 
 ## What waits for your yes
 
@@ -1780,8 +1798,29 @@ Ask an agent for something big and it makes a project of it by itself, without a
 
 **An agent, a draft or a helper.** Only somebody who was woken lives here.
 
-- **A draft** is an agent that is still a file. An agent writes one with its tool `draft_agent` and sends it to you. In the conversation it is a pale card with "Wake", "Look inside" and "Save file"; any `.genome` file that is sent looks like this. "Wake" puts the file with the others in the Lab and opens the page where you wake somebody from it.
+- **A draft** is an agent that was written and not woken yet. An agent writes one with its tool `draft_agent`, and it is in the app by itself: in the side menu, under Agents and in the Lab. See [Drafts](#drafts). One that is sent in Talk, as any
+  `.genome` file can be, is a card there that opens the draft; under an earlier version stands only the way to the newest.
 - **Temporary helpers** do a part of an agent's work and are gone after it. They remember nothing and can't be written to. The project's page says how many the agent started since it woke (`helpers` in `GET /api/creatures`), and the list of what it did in a wake says what a helper did.
+
+## Drafts
+
+Every agent that was written here and not woken is in the side menu by its name, on the page Agents, all of them under "Drafts" (`#/agents/drafts`), and in the Lab under "Drafts" (`#/untried`), where each can be measured and trained. A new one comes there by itself, within about
+a minute. They are gathered from the files in `drafts` in the home of an agent, those an agent sent you in Talk, what a practice kept, and
+`.genome` files you brought yourself. What you took from evoflock.com is under "Shared" in the Lab. Of one name only the newest is listed, with
+the earlier ones behind it: `draft_agent` keeps what it wrote before under the same name. The side menu leaves out those of whose name somebody lives here.
+
+A draft has a page of its own (`#/draft/<id>`). There you read all of it, with every line marked that has a command, a link or something like an order in it, compare it with its older ones, and
+- **wake it:** it comes for a task, or lives here. The programs and the memory it asks for are switched on already, and you can switch them off; everything else is off. "Choose several" on the list wakes more than one, each to come for tasks;
+- **measure it first,** with a benchmark, in the Lab, or **train it** there;
+- **save it as a file,** or **publish it,** see [Publishing from the app](#publishing-from-the-app).
+
+| Address | What it does |
+|---|---|
+| `GET /api/drafts` | `drafts`, the newest first: `id`, `name`, `at`, `by` (who wrote it), `how` (`wrote`, `grown` in a practice, or `brought`), `about`, `skills`, `needs`, `odd` (lines to look at twice), `tested`, `genome` (its file in the lab, if it is there) `sent` (its files in Talk) and `older`. `away` names those whose home could not be read. Kept for 20 seconds |
+| `GET /api/drafts/<id>` | `draft`, the whole file as `genome`, and its `odd` lines. The `id` comes from the name, the genes and the needs, so a copy has the same one |
+| `POST /api/drafts/<id>` | lays it with the files of the Lab, once, however often it is asked for; answers with that `genome` |
+
+A draft that an agent here wrote counts as this house's own when it is given away, and is signed with the house's key. A file that another house signed does not, whoever here had it.
 
 ## A backup, and moving house
 
