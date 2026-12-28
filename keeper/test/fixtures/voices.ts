@@ -29,6 +29,12 @@ export function voices(house: Demo, clock: () => number = Date.now) {
       db.prepare("INSERT INTO messages (direction, text, at, files, ask) VALUES ('out', ?, ?, ?, ?)").run(text, clock(), JSON.stringify(files.filter(Boolean)), JSON.stringify(choices.map((x, i) => ({ text: x.text, file: files[i]?.id ?? null }))))
       db.close()
     },
+    /** Asks its person several things at once, as its engine keeps them. */
+    questions: (id: number, text: string, parts: { text: string; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string }[]): void => {
+      const db = new DatabaseSync(join(house.dataOf(id), 'brain.db'))
+      db.prepare("INSERT INTO messages (direction, text, at, files, ask) VALUES ('out', ?, ?, '[]', ?)").run(text, clock(), JSON.stringify(parts.map((x) => ({ ...x, file: null, part: true }))))
+      db.close()
+    },
     /** Its engine asks for news, as one does that knows of rooms but not of words for one alone. */
     asks: (id: number): void => inChat((c) => { c.next(me(id), 0, 0) }),
     face: (id: number, word: number, face: string): void => inChat((c) => c.faceAs(me(id), own(c, id, word), face)),
