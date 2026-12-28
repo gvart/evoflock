@@ -471,6 +471,9 @@ test('it proposes a project: a yes starts it with the agent in charge, and the p
   // the card says who leads and what goes along
   await w.call('DELETE', `/access/grants/${(await w.call('GET', '/access/grid')).grants.find((g: any) => g.creature === 1 || g.who === 1)?.id ?? (await w.call('GET', '/access/grid')).grants[0].id}`)
   assert.equal((await ask({ name: 'Film two', team: [], lead: other.id, files: [mine], why: 'Again.' }))[1].state, 'waiting')
+  // to keep somebody is for the one that looks after the home to suggest, and nobody else
+  const keep = await use('suggest_keep', { agent: 'Moss', why: 'It did well.' })
+  assert.ok(keep.error); assert.match(keep.text, /looks after the home/)
   const last = (await w.call('GET', '/needs')).creatures.flatMap((c: any) => c.reasons.flatMap((x: any) => x.waits ?? [])).find((x: any) => x.permit?.title.includes('Film two'))
   assert.match(last.permit.can.join(' '), new RegExp(`${other.name} leads and makes the plan\\. It gives the team this file: example\\.mp4\\.`))
 })
