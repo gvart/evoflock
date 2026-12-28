@@ -455,3 +455,20 @@ test('it cannot call without end', () => {
   now.t += DAY + 1
   jobs.call(me(1), { who: 2, text: 'Tomorrow' })
 })
+
+test('the app calls one for a step of a project, in the name of whoever checks it, with files that are not the caller\'s own', () => {
+  const { jobs, chat, act, news, me, file, comes } = world()
+  const brief = file(null, 'brief.md')
+  no(() => jobs.callFor(me(1), me(2), 'Read it', [{ id: brief, name: 'brief.md', size: 1, type: 'text/markdown' }]), /cannot be called/, 409)
+  comes.set(2, true)
+  // more than an agent may have open itself
+  const ids = [1, 2, 3, 4].map(() => jobs.callFor(me(1), me(2), 'Read it aloud', [{ id: brief, name: 'brief.md', size: 1, type: 'text/markdown' }]))
+  assert.deepEqual(ids, [1, 2, 3, 4])
+  assert.ok(chat.file(brief, me(2)), 'it can read what came with it')
+  assert.deepEqual(jobs.get(1).by, { id: 1, name: 'Alba' })
+  act(2, 'take', { job: 1 })
+  const back = file(2, 'voice.mp3')
+  act(2, 'hand_in', { job: 1, title: 'Read', text: 'One take.', files: [back] })
+  assert.deepEqual(news(1), [['returned', 1, true]])
+  assert.ok(chat.file(back, me(1)))
+})

@@ -157,6 +157,17 @@ test('what is done shows what came of it, and an address of nothing says so', as
   await expect(page.getByRole('heading', { name: 'There is no such project' })).toBeVisible()
 })
 
+test('a step that somebody comes for says who comes, who checks it, and how often it went back', async ({ page }) => {
+  const p = work.projects.create({ name: 'A short film', about: 'Swifts', team: [1, 2], lead: 1, steps: [{ title: 'Read the script aloud', who: 1, after: [] }], start: true })
+  // nobody comes for a task in this house: as the app would answer if one did
+  await page.route(`**/team-projects/${p.id}`, async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const j = await (await r.fetch()).json(); const s = (j.project ?? j).steps[0]; s.calls = { id: 9, name: 'Wren' }; s.tries = 2; await r.fulfill({ json: j }) })
+  const wrong = await enter(page, `#/projects/${p.id}`)
+  await page.getByRole('button', { name: /Read the script aloud/ }).first().click()
+  await expect(page.getByText('Wren comes for this step')).toBeVisible()
+  await expect(page.getByText('Alba checks what it makes, and sent it back once.')).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
 for (const theme of ['dark', 'light']) test(`everything fits and can be read at each width, ${theme}`, async ({ page }) => {
   const wait = work.projects.create({ name: 'It waits for a plan', about: 'Something', team: [1, 2, 3], lead: 2, files: [work.file(null, 'a-rather-long-name-of-a-picture-of-the-balcony.png')] }).id, plan = planned('A rather long name for a book about birds of the balcony'), run = planned('It runs'); work.projects.start(run)
   work.step(2, 'hand_in', { project: run, step: 1, text: 'Twelve birds come by.' }); yes(run)
