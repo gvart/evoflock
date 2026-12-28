@@ -18,6 +18,8 @@ export type Creature = {
   needs: Need[]
   /** the newest message, when the creature wrote it */
   wrote: { text: string; at: number } | null
+  /** what its body is drawn from (bodyOf in keeper/public/lib/creature.js) */
+  body: { lifeId: number | null; colours: unknown; pattern: unknown; body: unknown }
   /** which picture of its canvas is the newest */
   drew: number | string | null
 }
@@ -64,6 +66,7 @@ export function creatureFrom(row: Row, now: Row | null, unread: number): Creatur
     id, name: str(row.name) ?? `Agent ${id}`, awake: awake && !paused, paused,
     tint: now ? tintOf(obj(now.mood)) : 'unknown',
     line: !now ? 'Can’t be reached' : paused ? 'Paused' : awake ? goal ?? 'Awake' : next !== null && next > at ? `Sleeps until ${clock(next, zone)}` : 'Asleep',
+    body: { lifeId: num(row.lifeId), colours: Array.isArray(row.colours) ? row.colours : null, pattern: row.pattern ?? null, body: row.body ?? null },
     unread, talks: row.mode !== 'alone', reachable: now !== null,
     needs: list(now?.alerts).filter((a) => a.level === 'danger' || a.kind === 'login').map((a) => ({ kind: String(a.kind), text: str(a.text) ?? 'Something needs a look.', security: a.security === true })),
     wrote: message.direction === 'out' && wroteAt !== null && wroteText ? { text: wroteText, at: wroteAt } : null,

@@ -4,7 +4,7 @@ import { asksFrom, creatureFrom, doneFrom, type Creature } from '../src/observat
 import { allPaused, heading, heads, news, waiting } from '../src/words.ts'
 
 const T = Date.UTC(2026, 11, 24, 12, 0)
-const one = (id: string, over: Partial<Creature> = {}): Creature => ({ id, name: `N${id}`, awake: false, paused: false, tint: 'unknown', line: '', unread: 0, talks: true, reachable: true, needs: [], wrote: null, drew: null, ...over })
+const one = (id: string, over: Partial<Creature> = {}): Creature => ({ id, name: `N${id}`, awake: false, paused: false, tint: 'unknown', line: '', unread: 0, talks: true, reachable: true, needs: [], wrote: null, drew: null, body: { lifeId: 1, colours: null, pattern: null, body: null }, ...over })
 const ok = (...creatures: Creature[]) => ({ status: 'ok' as const, creatures, asks: null, done: null })
 
 test('a creature is read from its two answers, with a time in its own zone', () => {
