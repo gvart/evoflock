@@ -80,6 +80,11 @@ const plain = (w, colour, awake, mix) => {
   const eye = (side) => (awake ? html`<i style=${`top:38%;${side}:29%;width:${px(w * 0.095)};height:${px(w * 0.135)};border-radius:50%`}></i>` : html`<i style=${`top:47%;${side}:24%;width:${px(w * 0.14)};height:${px(w * 0.035)};border-radius:3px`}></i>`)
   return html`<span class="cr-plain" style=${`background:${mix ? `linear-gradient(100deg,${colour} 56%,${mix} 57%)` : colour};box-shadow:inset -${s}px -${Math.round(s * 1.2)}px 0 rgba(0,0,0,.16),inset ${Math.round(s * 0.8)}px ${s}px 0 rgba(255,255,255,.26)`}>${eye('left')}${eye('right')}</span>`
 }
+/** Its body alone, as the text of an SVG: for the desktop app's menu, which has none of the pages' code. */
+export const bodyOf = (c) => {
+  const [colour, second] = coloursOf(c), pattern = patternOf(c), b = c.body
+  return drawBody({ c: colour, s: b?.shape ?? 'born', b: b?.sign ?? '', a: b?.second ?? '', g: '', f: c.awake ? 'awake' : 'asleep', w: 40, r: '', ...(second ? { m: second } : {}), ...(pattern !== 'plain' ? { p: pattern } : {}) }).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')
+}
 /** A creature, `w` wide. `c` is one of house.creatures; below 38 px it is drawn plain. Purely a picture: write its name and
  *  its state beside it, or give `label`. `colour` and `mix`: other colours than its own; a child that takes after two has a second one, `mix`.
  *  `mark`: 'gold' or 'crown', for one that lives long as it is. `pattern`: another one than its own; one that is gone has none. */
@@ -90,3 +95,7 @@ export function creature(c, w, o = {}) {
   const lit = awake && w >= 90 ? html`<span class="cgl" style=${`background:radial-gradient(closest-side,${colour},transparent)`}></span>` : ''
   return o.label ? html`<span class="cr" role="img" aria-label=${o.label} style=${box}>${lit}${inside}</span>` : html`<span class="cr" aria-hidden="true" style=${box}>${lit}${inside}</span>`
 }
+/** The colour one will have that nobody woke yet: always the same for a name. */
+export const colourFor = (name) => COLOURS[[...name.trim().toLowerCase()].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 7) % COLOURS.length]
+/** A draft of an agent, asleep. */
+export const drafted = (name, w, body) => creature(null, w, { colour: colourFor(name), body, awake: false })

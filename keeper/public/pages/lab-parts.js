@@ -11,6 +11,7 @@ import { clock, date, DAY, midnight } from '../lib/time.js'
 import { html } from '../lib/view.js'
 
 const PARTS = [
+  { name: 'untried', title: 'Drafts', line: 'Written, not woken yet', pic: 'M5 3h7l3 3v11H5zM12 3v3h3' },
   { name: 'lab', title: 'Breed', line: 'Make a better one', pic: 'M4 3c0 7 12 7 12 14M16 3c0 7-12 7-12 14M5.500 6h9M5.500 14h9' },
   { name: 'tests', title: 'Tests', line: 'See who can do what', pic: 'M4 10l4 4 8-9' },
   { name: 'train', title: 'Train', line: 'Get better at one thing', pic: 'M3 15l5-5 3 3 6-7M12 6h5v5' },
@@ -20,7 +21,7 @@ const PARTS = [
 ]
 /** These two belong to Breed: while one is open, Breed is marked too. */
 const INSIDE = ['family', 'shared']
-const waits = (p) => (p.name === 'train' && house.labWaits ? html`<span class="lwt">${house.labWaits} to decide</span>` : '')
+const waits = (p) => (p.name === 'untried' && house.drafts.length ? html`<span class="lct-n">${house.drafts.length}</span>` : p.name === 'train' && house.labWaits ? html`<span class="lwt">${house.labWaits} to decide</span>` : '')
 
 /** A page of the lab: labPage(cx, 'family', content, side). `now` is the entry that is marked: lab, tests, train, experiments
  *  or family. The page's h1 is here; what the content begins with is an h2. `side`: a column of its own at the right, under

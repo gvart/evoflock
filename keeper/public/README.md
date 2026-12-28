@@ -61,7 +61,7 @@ export default {
 | `lib/copy.js` | `copyText`, also on a page without https |
 | `lib/need-card.js` | `needCard(cx, it)`: what an agent waits for, with its buttons. It stands in the conversation, in the small chat and in "Needs you". What an agent asks with choices is a message too: `isCard` (`lib/house.js`) keeps it out of the list while its card stands, `choices` (`lib/chat-parts.js`) draws it afterwards |
 | `lib/work-card.js` | `workCard(id, name)`: a project in the conversation it began in; `stepBar`, `stepNow` |
-| `lib/agent-card.js` | `agentCard(file, plain)`: a .genome file that was sent, as a draft that can be woken; `media` draws it |
+| `lib/agent-card.js` | `agentCard(file, plain)`: a .genome file that was sent: it leads to the draft in the app, and only where that is not known can it be woken from there; `media` draws it |
 | `lib/chat-state.js` | the line above the message box: what becomes of your last words |
 | `lib/jar.js` | `await spend(button, { about, go })` before anything that costs money. Never a price on a button |
 | `lib/menu.js` | `menuFor('belief', (el) => ({ title, items }))` with `data-cx="belief"`: the right-click menu |

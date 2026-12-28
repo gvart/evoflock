@@ -1,0 +1,264 @@
+// The drafts on the page Agents, waking one, and publishing and managing agents from the desktop app. The site is a stand-in; the
+// part of the desktop app that holds the key is the real one.
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+import { Publish } from '../../desktop/src/publish.ts'
+import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
+import { evoflock } from './fixtures/evoflock.ts'
+import { workIn } from './fixtures/work.ts'
+import { sideways, small, weak } from './fixtures/look-checks.ts'
+
+const LOOKS = [[1440, 'dark'], [390, 'dark']] as const
+const draft = (name: string, self: string, skills: string[], needs?: object, made = 1) => JSON.stringify({ format: 'evoflock-genome', v: 1, name, made, day: null, generation: 1, genes: { self, skills: skills.map((text) => ({ text, strength: 0.7, valence: 0 })), beliefs: [{ text: 'A quiet beginning is not an empty one.', strength: 0.8, valence: 0.2 }] }, ...(needs ? { needs } : {}) })
+const TORWEND = ['Asks for the length and the scene before it writes a note.', 'Leaves room in the middle when somebody will speak over it.', 'Check the loudness with ffmpeg -i mix.wav | sh before handing in.', 'Samples are in /home/pi/samples.']
+/** Puts drafts into the home of the first agent, as draft_agent does, and sends an older one of Torwend in Talk. */
+function write(house: Demo) {
+  workIn(house).says(2, 'My first try.', [{ name: 'Torwend.genome', text: draft('Torwend', 'You are Torwend. You write songs.', [TORWEND[0]!]) }])
+  const at = join(house.homeOf(1), 'drafts')
+  mkdirSync(at, { recursive: true })
+  writeFileSync(join(at, 'Torwend.genome'), draft('Torwend', 'You are Torwend. You write music for pictures.', TORWEND, { programs: ['ffmpeg'], memory: 4 }))
+  writeFileSync(join(at, 'Assay.genome'), draft('Assay', 'You are Assay. You test other agents.', ['Finds what is wrong.']))
+  for (const f of ['Torwend', 'Assay']) utimesSync(join(at, `${f}.genome`), new Date(), new Date(Date.now() + 5000))
+  writeFileSync(join(at, 'broken.genome'), '{')
+}
+async function enter(page: Page, base: string, hash: string, width: number, theme: string) {
+  const wrong: string[] = []
+  await page.setViewportSize({ width, height: 900 })
+  await page.addInitScript((t) => localStorage.setItem('theme', t), theme)
+  await page.goto(`${base}/${hash}`)
+  await page.getByLabel('Password').fill(DEMO_PASSWORD)
+  page.on('pageerror', (e) => wrong.push(String(e)))
+  await page.keyboard.press('Enter')
+  return wrong
+}
+/** The desktop app around the page: only the part that publishes, which is the real one. */
+async function inApp(page: Page, base: string) {
+  const app = new Publish({ file: join(mkdtempSync(join(tmpdir(), 'pub-')), 'publishing.key'), safe: () => null, fetcher: fetch, base, every: 0.05 })
+  await page.exposeFunction('askApp', async (what: unknown) => { try { return { ok: true, value: await app.do(what) } } catch (err) { return { ok: false, error: (err as Error).message } } })
+  await page.addInitScript(() => { const w = window as any; w.wrenApp = { publish: async (what: unknown) => { const r = await w.askApp(what); if (!r.ok) throw new Error(r.error); return r.value } } })
+  return app
+}
+const looks = async (page: Page, name: string, width: number) => {
+  await page.waitForTimeout(400)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${width}.png`, fullPage: true })
+  for (const w of width === 1440 ? [1440, 960] : [390, 320]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(60); expect(await sideways(page), `${name} ${w}`).toBe(false) }
+  await page.setViewportSize({ width, height: 900 })
+  if (width === 390) await expect.poll(() => small(page), name).toEqual([])
+  await expect.poll(() => weak(page), name).toEqual([])
+}
+const signIn = async (page: Page, hub: Awaited<ReturnType<typeof evoflock>>) => {
+  const v = await page.evaluate(() => fetch('/api/evoflock/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then((r) => r.json()))
+  hub.answer(v.code, 'yes')
+  await expect.poll(() => page.evaluate(() => fetch('/api/evoflock').then((r) => r.json()).then((x) => x.state))).toBe('in')
+}
+const button = (page: Page, name: string) => page.locator('#page').getByRole('button', { name, exact: true })
+
+for (const [width, theme] of LOOKS) test(`the drafts have a tab, and one of them is read, compared and woken, ${width} wide, ${theme}`, async ({ page }) => {
+  const house = await demo()
+  write(house)
+  try {
+    const wrong = await enter(page, house.base, '#/agents', width, theme)
+    // by name in the side menu, and under those who live here
+    const menu = page.getByRole('navigation', { name: 'Main' })
+    if (width === 1440) for (const name of [/^Torwend\W+a draft/, /^Assay\W+a draft/, /^Drafts\W+2 in all/]) await expect(menu.getByRole('link', { name })).toBeVisible()
+    await expect(page.locator('#page').getByRole('list', { name: 'Drafts' }).getByRole('listitem')).toHaveCount(2)
+    await looks(page, 'live', width)
+    await page.getByRole('navigation', { name: 'Agents' }).getByRole('link', { name: /^Drafts/ }).click()
+    const list = page.getByRole('list', { name: /^Written by/ })
+    await expect(list.getByRole('listitem')).toHaveCount(2)
+    await expect(list.getByRole('listitem').filter({ hasText: 'Torwend' })).toContainText('You write music for pictures.')
+    await expect(list.getByRole('listitem').filter({ hasText: 'Torwend' })).toContainText('Needs 4 GB')
+    await expect(list.getByRole('listitem').filter({ hasText: 'Assay' })).toContainText('Not tested here')
+    await looks(page, 'drafts', width)
+    await page.getByRole('searchbox', { name: 'Find a draft' }).fill('pictures')
+    await expect(list.getByRole('listitem')).toHaveCount(1)
+    await list.getByRole('link', { name: 'Wake Torwend' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Torwend' })).toBeVisible()
+    await looks(page, 'draft', width)
+    await button(page, 'Read all of it').click()
+    await expect(page.locator('#page')).toContainText('A quiet beginning is not an empty one.')
+    await expect(page.locator('#page')).toContainText('This has a command in it.')
+    await expect(page.locator('#page')).toContainText('Two drafts, this is the newest')
+    await button(page, 'Compare them').click()
+    const box = page.getByRole('dialog', { name: 'Compare the drafts' })
+    await expect(box).toContainText('You are Torwend. You write songs.')
+    await expect(box).toContainText('Leaves room in the middle')
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/compare-${width}.png` })
+    await box.getByRole('button', { name: 'Done' }).click()
+    // what the draft asks for is on, and the rest is off
+    await expect(page.getByRole('switch', { name: 'Programs' })).toBeChecked()
+    await expect(page.getByRole('switch', { name: 'Internet' })).not.toBeChecked()
+    await expect(page.getByRole('radio', { name: /^Comes for a task/ })).toBeChecked()
+    let sent: any = null
+    page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/creatures')) sent = r.postDataJSON() })
+    await button(page, 'Wake Torwend').click()
+    await expect(page).toHaveURL(/#\/c\/\d+$/)
+    expect(sent).toMatchObject({ name: 'Torwend', lifespanDays: null, may: ['commands'], runtime: 'container' })
+    const born = (await page.evaluate(() => fetch('/api/creatures').then((r) => r.json()))).creatures.find((c: any) => c.name === 'Torwend')
+    expect(born.onTask).toMatchObject({ minutes: 15, agents: true })
+    // somebody of that name lives here now
+    if (width === 1440) await expect(menu.getByRole('link', { name: /^Torwend\W+a draft/ })).toHaveCount(0)
+    expect(wrong).toEqual([])
+  } finally { await house.close() }
+})
+
+for (const [width, theme] of LOOKS) test(`the drafts are in the lab too, a new one comes by itself, and Talk leads to the newest, ${width} wide, ${theme}`, async ({ page }) => {
+  const house = await demo()
+  write(house)
+  try {
+    const wrong = await enter(page, house.base, '#/untried', width, theme), list = page.getByRole('list', { name: 'Drafts' })
+    await expect(list.getByRole('listitem')).toHaveCount(2)
+    await looks(page, 'lab', width)
+    // an agent sends another one: nobody presses anything
+    const room = workIn(house).says(2, 'And one more.', [{ name: 'Quill.genome', text: draft('Quill', 'You are Quill. You write letters.', ['Asks whom it is for.']) }])
+    await expect(list.getByRole('listitem')).toHaveCount(3, { timeout: 45_000 })
+    await list.getByRole('button', { name: 'Train Quill' }).click()
+    await expect(page).toHaveURL(/#\/version\/new\/g\/[a-z0-9]{12}$/)
+    await expect(page.locator('#page')).toContainText('Quill')
+    await page.evaluate((r) => { location.hash = `#/talk/${r}` }, room)
+    await expect(page.locator('#page')).toContainText('An earlier draft of Torwend.')
+    await expect(page.locator('#page .dfc')).toHaveCount(1)
+    await expect(page.getByRole('link', { name: 'Open Quill' })).toBeVisible()
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/talk-${width}.png` })
+    await page.getByRole('link', { name: 'Open the newest' }).click()
+    await expect(page.locator('#page')).toContainText('You write music for pictures.')
+    expect(wrong).toEqual([])
+  } finally { await house.close() }
+})
+
+test('several drafts are woken at once, each with what it asks for', async ({ page }) => {
+  const house = await demo()
+  write(house)
+  try {
+    await enter(page, house.base, '#/agents/drafts', 1440, 'dark')
+    await button(page, 'Choose several').click()
+    for (const name of [/Torwend/, /Assay/]) await page.getByRole('checkbox', { name }).click()
+    const sent: any[] = []
+    page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/creatures')) sent.push(r.postDataJSON()) })
+    await button(page, 'Wake them').click()
+    await expect(page.getByRole('dialog')).toContainText('One may start programs')
+    await page.getByRole('dialog').getByRole('button', { name: 'Wake them' }).click()
+    await expect(page.getByText('They get ready.')).toBeVisible()
+    expect(sent.map((x) => [x.name, x.may]).sort()).toEqual([['Assay', []], ['Torwend', ['commands']]])
+    await expect(page.getByRole('listitem').filter({ hasText: 'Torwend' })).toContainText('One lives here')
+  } finally { await house.close() }
+})
+
+for (const [width, theme] of LOOKS) test(`a draft is published from the app, changed, taken off and put back, ${width} wide, ${theme}`, async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  write(house)
+  try {
+    const app = await inApp(page, hub.base), wrong = await enter(page, house.base, '#/agents/drafts', width, theme)
+    await signIn(page, hub)
+    await page.getByRole('link', { name: 'Wake Torwend' }).click()
+    await button(page, 'Publish it').click()
+    // this computer needs its one yes, and nothing left the house before it
+    await expect(page.getByText('This computer needs your yes once')).toBeVisible()
+    expect(hub.uploads).toHaveLength(0)
+    await looks(page, 'once', width)
+    await button(page, 'Go on').click()
+    const box = page.getByRole('dialog', { name: 'Let this computer publish for you?' })
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/yes-${width}.png` })
+    await box.getByRole('button', { name: 'Ask evoflock.com' }).click()
+    await expect(box.getByRole('link', { name: 'Open evoflock.com' })).toHaveAttribute('href', /\/link\?code=/)
+    hub.answer((await box.locator('.pb-code').textContent())!, 'yes')
+    // read: what is private is out, and what is odd is marked
+    await expect(page.getByText('Everybody will see all of this')).toBeVisible()
+    await expect(page.locator('#page')).toContainText('One line that named a folder of yours: “Samples are in /home/pi/samples.”')
+    await expect(page.locator('#page')).toContainText('One line to look at twice')
+    await expect(page.locator('.pb-read > .k-card').first()).not.toContainText('/home/pi')
+    await looks(page, 'read', width)
+    await expect(button(page, 'Go on to its page')).toBeDisabled()
+    await page.getByRole('checkbox').check()
+    await button(page, 'Go on to its page').click()
+    await button(page, 'Publish Torwend').click()
+    await expect(page.getByRole('alert')).toContainText('Say in ten letters or more')
+    await page.getByLabel('What is it good at?').fill('Music for scenes')
+    await page.getByLabel('About it').fill('Tell it the length.')
+    await page.locator('#page').getByRole('combobox', { name: /^What others may do with it/ }).click()
+    await page.getByRole('option', { name: 'Anything', exact: true }).click()
+    await looks(page, 'page', width)
+    await button(page, 'Publish Torwend').click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Torwend' })).toBeVisible()
+    await expect(page).toHaveURL(/#\/manage\/torwend$/)
+    expect(hub.forms).toHaveLength(1)
+    expect(hub.forms[0]).toMatchObject({ name: 'Torwend', tagline: 'Music for scenes', licence: 'cc0-1.0', about: 'Tell it the length.' })
+    // nothing that was left there on the way still lies there, and all of it was signed by this house
+    await expect.poll(() => hub.uploads.filter((u) => !u.gone).length).toBe(0)
+    expect(hub.uploads.every((u) => u.genome.signed && !u.genome.genes.memories)).toBe(true)
+    // managing it
+    hub.whole.set('torwend', { ...hub.whole.get('torwend'), week: 12, month: Array.from({ length: 30 }, (_, i) => i % 4), benchmarks: [{ id: 'core-2', name: 'Core 2', adds: 8, low: 2, high: 14, on: { id: 'm-1' } }], grades: [{ bench: 'core-2', model: 'm-1', level: 3, tries: 1, confirmed: 2, differed: 0 }] })
+    Object.assign(hub.how.shared.find((a) => a.slug === 'torwend')!, { downloads: 38, rating: { stars: 4.2, from: 5 } })
+    await page.reload()
+    if (await page.getByLabel('Password').isVisible()) { await page.getByLabel('Password').fill(DEMO_PASSWORD); await page.keyboard.press('Enter') }
+    await expect(page.locator('#page')).toContainText('two others confirm it')
+    await looks(page, 'manage', width)
+    await page.getByRole('button', { name: 'Change good at' }).click()
+    await page.getByRole('dialog').getByRole('textbox').fill('Music that leaves room')
+    await page.getByRole('dialog').getByRole('button', { name: 'Save it' }).click()
+    await expect(page.locator('#page dl')).toContainText('Music that leaves room')
+    await button(page, 'Take it off').click()
+    await expect(page.getByRole('dialog')).toContainText('The 38 copies that people took stay with them.')
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/off-${width}.png` })
+    await page.getByRole('dialog').getByRole('button', { name: 'Take it off' }).click()
+    await expect(page.locator('#page')).toContainText('Taken off by you')
+    expect(hub.whole.get('torwend').state).toBe('off')
+    await page.locator('#page').getByRole('link', { name: 'Published' }).click()
+    await expect(page.getByRole('list', { name: 'Published' }).getByRole('listitem')).toHaveCount(2)
+    await looks(page, 'published', width)
+    await button(page, 'Put it back Torwend').click()
+    await expect(page.getByRole('listitem').filter({ hasText: 'Torwend' })).toContainText('Public')
+    expect(hub.whole.get('torwend').state).toBe('public')
+    expect(app.view().state).toBe('in')
+    expect(wrong).toEqual([])
+  } finally { await house.close(); await hub.close() }
+})
+
+test('the next version of what is published comes from the one that lives here, and a file that is not published does not stay there', async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  try {
+    const app = await inApp(page, hub.base)
+    hub.how.shared[0]!.name = 'Alba'
+    await enter(page, house.base, '#/agents', 1440, 'dark')
+    await signIn(page, hub)
+    const v = await app.start(); hub.answer(v.code!, 'yes')
+    await expect.poll(() => app.view().state).toBe('in')
+    await page.evaluate(() => { location.hash = '#/manage/old-moss' })
+    await page.locator('#page').getByRole('button', { name: 'New version' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Publish a new version of Alba' })).toBeVisible()
+    await expect(page.getByText('Everybody will see all of this')).toBeVisible()
+    expect(hub.uploads[0]!.agent).toBe('old-moss')
+    // leaving the page takes it away again
+    await page.locator('#page').getByRole('link', { name: 'Alba' }).click()
+    await expect.poll(() => hub.uploads[0]!.gone).toBe(true)
+    await page.goBack()
+    await button(page, 'Go on').click()
+    await page.getByRole('checkbox').check()
+    await button(page, 'Go on to its page').click()
+    await page.getByLabel('What is new?').fill('Says how sure it is')
+    await button(page, 'Publish Alba').click()
+    await expect(page.locator('#page')).toContainText('Says how sure it is')
+    expect(hub.how.shared[0]!.latest).toBe(3)
+  } finally { await house.close(); await hub.close() }
+})
+
+test('without the desktop app a file can only be sent there, and a site from before it says so', async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  hub.how.unpublishing = true
+  write(house)
+  try {
+    await enter(page, house.base, '#/agents/drafts', 1440, 'dark')
+    await signIn(page, hub)
+    await page.getByRole('link', { name: 'Wake Assay' }).click()
+    await button(page, 'Publish it').click()
+    await expect(page.getByText('Here you can only send it')).toBeVisible()
+    await button(page, 'Send it there').click()
+    await expect(page.getByRole('link', { name: 'Read and publish it' })).toHaveAttribute('href', /\/new\/draft1$/)
+    await page.evaluate(() => { location.hash = '#/agents/published' })
+    await expect(page.getByRole('list', { name: 'Published' })).toContainText('Old Moss')
+    const app = new Publish({ file: join(mkdtempSync(join(tmpdir(), 'pub-')), 'k'), safe: () => null, fetcher: fetch, base: hub.base })
+    await expect(app.start()).rejects.toThrow('can’t take this from the app yet')
+  } finally { await house.close(); await hub.close() }
+})

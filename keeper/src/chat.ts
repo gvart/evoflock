@@ -869,6 +869,13 @@ export class Chat {
       .map((r) => ({ word: r.id as number, room: r.room_id as number, name: r.name as string, at: r.at as number, creature: r.creature === PERSON ? null : r.creature as number, by: r.by as string | null }))
   }
 
+  /** The files of agents that an agent sent, the newest first: `file` is where one lies. */
+  sentAgents(maxBytes: number, most: number): { file: string; at: number; creature: number; by: string | null }[] {
+    return this.all(`SELECT f.file_id, w.at, w.creature, w.name AS by FROM word_files f JOIN words w ON w.id = f.word_id JOIN files x ON x.id = f.file_id
+      WHERE w.gone_at IS NULL AND w.creature <> ? AND f.name LIKE '%.genome' AND x.size <= ? ORDER BY w.at DESC LIMIT ?`, PERSON, maxBytes, most)
+      .map((r) => ({ file: r.file_id as string, at: r.at as number, creature: r.creature as number, by: r.by as string | null }))
+  }
+
   // ---- commands to the house that the owner types in a room: no creature hears of them
   /** Whether one can be kept there; throws when not. */
   mayCommand(roomId: unknown): void { this.open(roomId) }

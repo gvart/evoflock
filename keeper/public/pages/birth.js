@@ -29,7 +29,7 @@ const blank = () => ({ at: 'job', agent: null, chosen: false, taken: null, prog:
 let s = blank(), fresh = false, offer = { agents: [], away: false }
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
-const cannot = (m) => (m.broken ? 'Its settings can’t be read.' : m.money?.varies ? 'It has no fixed price.' : m.money?.low ? 'Its limit is too low.' : m.test && !m.test.answered ? 'It didn’t answer when it was tested.' : m.test && !m.test.tools ? 'It can’t use tools.' : '')
+export const cannot = (m) => (m.broken ? 'Its settings can’t be read.' : m.money?.varies ? 'It has no fixed price.' : m.money?.low ? 'Its limit is too low.' : m.test && !m.test.answered ? 'It didn’t answer when it was tested.' : m.test && !m.test.tools ? 'It can’t use tools.' : '')
 const usd = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`
 const amounts = (m) => [m.money.day === null ? '' : `${usd(m.money.day)} a day`, m.money.week === null ? '' : `${usd(m.money.week)} a week`].filter(Boolean).join(' and ')
 const about = (m, signed) => cannot(m) || (m.id === 'claude' ? `Through your Claude plan. ${signed ? 'You are signed in.' : 'You sign it in right after it wakes.'}` : m.money ? `You pay for what it uses, at most ${amounts(m)}${m.usedBy.length ? ', together with the others' : ''}.` : m.provider === 'chatgpt' ? 'Through your ChatGPT plan. When that is used up, it sleeps.' : 'It costs nothing, and may think slowly.')

@@ -14,6 +14,7 @@
 .lct { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; padding-bottom: var(--sp-6) }
 /* the chat stands at the lower right */
 .lsc { padding-bottom: 96px }
+.lct-n { color: var(--t3); font-size: 14px; font-weight: 500 } .lnm .lct-n { display: none }
 .lnm { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2) }
 .lnm a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); min-height: 62px; padding: var(--sp-1) 2px; border-radius: var(--r-2); background: var(--surface); color: var(--t2); font-size: 14px; font-weight: 600; text-align: center }
 .lnm a[aria-current] { background: var(--acc-bg); color: var(--t1) }
@@ -51,5 +52,5 @@
 :root:not(.m) .lcl .lnv { gap: var(--sp-2); min-height: 44px; margin-bottom: -1px; padding: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--t2) } :root:not(.m) .lcl .lnv > svg { display: none }
 :root:not(.m) .lcl .lnv > span { display: flex; align-items: center; gap: var(--sp-2) } :root:not(.m) .lcl .lnv b { font-size: var(--fs-2); font-weight: 600 }
 :root:not(.m) .lcl .lnv:hover { color: var(--t1) } :root:not(.m) .lcl .lnv[aria-current] { border-bottom-color: var(--t1); color: var(--t1) }
-:root:not(.m) .lcl .lnv:nth-child(5) { margin-left: auto } :root:not(.m) .lcl .lnv:nth-child(n+5) b { font-size: 15px }
+:root:not(.m) .lcl .lnv:nth-child(6) { margin-left: auto } :root:not(.m) .lcl .lnv:nth-child(n+6) b { font-size: 15px }
 @media (max-width: 1180px) { :root:not(.m) .lpg.lsd { grid-template-columns: minmax(0, 1fr) } :root:not(.m) .lsc { grid-column: 1 } :root:not(.m) .lsd > .lcl { grid-row: auto } }

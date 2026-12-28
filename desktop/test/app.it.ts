@@ -282,7 +282,30 @@ test('the panel says who is awake and pauses all', async () => {
   const p = await page('panel.html')
   await p.waitForFunction(() => /awake/.test(document.getElementById('heading')!.textContent!))
   assert.equal(await p.textContent('#heading'), 'One is awake')
+  // the bodies are the pages' own drawings, not the plain stand-ins
+  await p.waitForFunction(() => { const rows = [...document.querySelectorAll('.who')]; return rows.length > 1 && rows.every((r) => r.querySelector<HTMLImageElement>('img.pic')?.naturalWidth) })
   await shot(p, 'panel')
+  // by keys, as in a system's menu: nothing is lit at first, the arrows go round, a letter finds its line
+  const lit = () => p.evaluate(() => { const a = document.activeElement; return a === document.body ? '' : a!.querySelector('.txt')?.textContent ?? a!.textContent })
+  assert.equal(await lit(), '')
+  // the menu may open under the pointer: it lights a line only once it moves
+  assert.deepEqual(await p.evaluate(() => {
+    const row = document.getElementById('write')!, is = () => document.activeElement === row
+    const move = (screenX: number) => { row.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, screenX, screenY: 9 })); return is() }
+    window.dispatchEvent(new Event('blur'))
+    const seen = [move(5), move(5), move(6)]
+    window.dispatchEvent(new Event('blur'))
+    return [...seen, is()]
+  }), [false, false, true, false])
+  await p.keyboard.press('ArrowUp')
+  assert.equal(await lit(), 'Quit Evoflock')
+  await p.keyboard.press('ArrowUp')
+  assert.equal(await lit(), 'This computer')
+  await p.keyboard.press('End')
+  await p.keyboard.press('ArrowDown')
+  assert.equal(await lit(), await p.evaluate(() => { const b = document.querySelector('button')!; return b.querySelector('.txt')?.textContent ?? b.textContent }))
+  await p.keyboard.press('w')
+  assert.equal(await lit(), 'Write to someone')
   const before = sent2.length
   await p.click('#pause')
   await until('Fern was paused', () => sent2.slice(before).some((c) => c.do === 'pause'))

@@ -15,13 +15,16 @@ Then it shows that observatory in a window of its own. The agents don't stop whe
   page from the house, as before. Links to other sites open in your browser. It has one size, as a
   program does: no zoom by keys, menu or pinch. A whiteboard still zooms.
 - **The picture in the system's bar** shows whether somebody is awake. An orange dot means that somebody wrote or needs you.
-  A press opens who is awake, what waits, and "Pause all". On Linux it is a plain menu.
+  A press of either mouse button opens one menu: what waits, who is awake, "Pause all" and the rest. The arrow keys, Return,
+  Escape and the first letter of a line work in it. On a Mac it is made of the system's glass (`vibrancy`). On Linux it is a plain menu.
 - **The edge of the screen.** With the window closed they look over the bottom edge. Press one to write to it. These are
   the same messages as in Talk.
 - **A key for every program:** Alt and Space (Option and Space on a Mac) opens the chat. You can choose another one.
 - **Links from [evoflock.com](https://evoflock.com):** "Open in Evoflock" on an agent's page (`evoflock://agents/@maker/agent`, or with `/v/3`), and two
   from its mixing table (`evoflock://mix/@maker/agent/@maker/agent`), open the app and show them. "New version" on a page of your own agent
   (`evoflock://version/@maker/agent`) opens the page where it is trained further. Nothing is brought in or started before you press the button.
+- **Publishing on evoflock.com.** Agents are published, changed and taken off the site from here. The key for that stays in this app, locked with the keychain of the system,
+  and never goes to the house where the agents live. evoflock.com asks you once for each computer.
 - **This computer** (the desktop app's own settings, Ctrl , or ⌘ ,): start with the computer, what happens when you close the window, what to be told about, light or dark,
   and new versions, which it gets by itself. The observatory's own settings page can show and change them too.
 

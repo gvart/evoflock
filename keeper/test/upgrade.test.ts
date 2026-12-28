@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Environments } from '../src/environments.ts'
-import { cleanVersioned, ERASER, erasesHere, isNameHere, isVersion, Newest, NoUpgrade, readUpgrade, startUpgrade, TOO_LONG_MS, upgradesHere, writeUpgrade } from '../src/upgrade.ts'
+import { cleanVersioned, ERASER, erasesHere, isNameHere, isVersion, Newest, NoUpgrade, readUpgrade, startUpgrade, TOO_LONG_MS, unitOfNote, upgradeNote, upgradesHere, writeUpgrade } from '../src/upgrade.ts'
 
 const dir = () => mkdtempSync(join(tmpdir(), 'upgrade-'))
 const T0 = 1_800_000_000_000
@@ -88,4 +88,9 @@ test('the newest release is asked for now and then, never waited for, and kept w
   await new Promise((r) => setTimeout(r, 10))
   assert.equal(n.get(), '0.12.0')
   assert.equal(calls, 2)
+})
+
+test('the note of an upgrade names its unit, and no other note does', () => {
+  assert.equal(unitOfNote(upgradeNote('0.19.0', T0)), `evoflock-upgrade-${T0}.service`)
+  assert.deepEqual(['host upgrade', `see ${upgradeNote('0.19.0', T0)}`, null].map(unitOfNote), [null, null, null])
 })

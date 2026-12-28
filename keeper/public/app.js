@@ -2,8 +2,8 @@
 import { loadAhead, watchLinks } from './lib/ahead.js'
 import { get, lookBack, onSignedOut } from './lib/api.js'
 import { loadChat, onChat, roomWith, startChat, stopChat, unread } from './lib/chat.js'
-import { colourOf, creature } from './lib/creature.js'
-import { choose, chosen, house, living, nameOf, onHouse, refresh, start, stateOf, stop, unset, waitsIn } from './lib/house.js'
+import { colourOf, creature, drafted } from './lib/creature.js'
+import { askDrafts, choose, chosen, house, living, nameOf, onHouse, refresh, start, stateOf, stop, unset, untried, waitsIn } from './lib/house.js'
 import { FEATURES, has, hiddenBy, onFeatures, saveFeatures, features } from './lib/features.js'
 import { initLook, onLook, size } from './lib/look.js'
 import { initMenu, menuFor } from './lib/menu.js'
@@ -55,7 +55,7 @@ function menu() {
   return side(at, own ? here.id : null, waits, warn, talks)
 }
 // ---- the menu at the side
-const WHITE = FEATURES.find((f) => f.id === 'white').icon, MOST = 8, RAIL = matchMedia('(max-width: 1180px)')
+const WHITE = FEATURES.find((f) => f.id === 'white').icon, MOST = 8, DRAFTS = 6, RAIL = matchMedia('(max-width: 1180px)')
 const opened = () => { try { const l = JSON.parse(localStorage.getItem('opened')); return Array.isArray(l) ? l.map(String) : [] } catch { return [] } }
 const noteOpened = (id) => { try { localStorage.setItem('opened', JSON.stringify([String(id), ...opened().filter((x) => x !== String(id))].slice(0, 24))) } catch { /* a browser that keeps nothing */ } }
 /** Who stands in the menu: everyone, as long as they fit; of more, the one that is open and those opened last, in their own order. */
@@ -68,6 +68,12 @@ function inMenu(cur) {
   const keep = new Set([...all].sort((a, b) => rank(a) - rank(b)).slice(0, MOST - 1))
   return { list: all.filter((c) => keep.has(c)), rest: all.length - keep.size }
 }
+/** The drafts, by name, under those who live here: the newest few, and the way to all of them. */
+function drafts(tip) {
+  const l = untried(), few = l.length <= DRAFTS ? l : l.slice(0, DRAFTS - 1), open = here?.route?.name === 'draft' ? here.sub[0] : null
+  if (!l.length) return ''
+  return html`<div class="sdlb"><a class="tn" href=${href('agents', { sub: 'drafts' })} data-tip=${tip('All drafts')}>${icon('M5 3h7l3 3v11H5zM12 3v3h3', 20)}<span class="sdtx">Drafts</span><span class="sdtx sdct">${l.length}<span class="vh"> in all</span></span></a></div>${few.map((d) => html`<a class="tn sddr" key=${d.id} href=${href('draft', { sub: d.id })} aria-current=${open === d.id ? 'page' : null} data-tip=${tip(`${d.name}, a draft`)}>${drafted(d.name, 26)}<span class="el">${d.name}</span><span class="vh">, a draft</span></a>`)}${few.length < l.length ? html`<a class="tn sdmo" href=${href('agents', { sub: 'drafts' })} data-tip=${tip(`${l.length - few.length} more drafts`)}>${icon('more', 20)}<span class="sdtx">${l.length - few.length} more<span class="vh"> drafts</span></span></a>` : ''}`
+}
 function side(at, cur, waits, warn, talks) {
   const on = (m) => (at === m || (m === 'talk' && at === 'boards') ? 'page' : null), rail = RAIL.matches, tip = (t) => (rail ? t : null)
   const item = (name, to, m, pic, mark = '') => html`<a class="tn" href=${to} aria-current=${on(m)} data-tip=${tip(name)}>${icon(pic, 20)}<span class="sdtx">${name}</span>${mark}</a>`
@@ -76,7 +82,7 @@ function side(at, cur, waits, warn, talks) {
   const needy = new Set((house.needs?.creatures ?? []).map((r) => String(r.id))), { list, rest } = inMenu(cur), n = living().filter((c) => !c.onTask).length
   const who = (c) => { const st = stateOf(c), asks = needy.has(String(c.id)); return html`<a class="tn" href=${href('home', { c: c.id })} data-cx="creature" data-id=${c.id} aria-current=${String(cur) === String(c.id) ? 'page' : null} data-tip=${tip(nameOf(c))}>${creature(c, 26)}<span class="el">${nameOf(c)}</span><span class=${`sddt ${asks ? 'w' : st.is}`} aria-hidden="true"></span><span class="vh">, ${asks ? 'needs you' : st.word}</span></a>` }
   const together = (has('white') ? 1 : 0) + (hiddenBy('lab') ? 0 : 1)
-  return html`<nav aria-label="Main" class="lqnav side">${LAYER}<div class="sdwm"><img src="icon.svg" alt="" width="28" height="28"><span class="sdtx">evoflock</span></div>${searchButton()}${item(has('talk') ? 'Talk' : 'Needs you', href(talks), 'talk', has('talk') ? 'talk' : 'inbox', waits ? waitMark(waits) : has('talk') ? fresh(unread(), on('talk')) : '')}${item('Work', href('work'), 'jobs', 'jobs', fresh(house.freshJobs, on('jobs')))}<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">Agents</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('birth')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${list.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${together ? html`<div class="sdlb"><p>Together</p></div>` : ''}${has('white') ? item('Whiteboards', href('whiteboards'), 'whiteboards', WHITE) : ''}${hiddenBy('lab') ? '' : item('Lab', href('lab'), 'lab', 'lab', fresh(house.labWaits, on('lab')))}<span class="gap"></span>${item('How it works', href('guide'), 'guide', 'ask')}<a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>`
+  return html`<nav aria-label="Main" class="lqnav side">${LAYER}<div class="sdwm"><img src="icon.svg" alt="" width="28" height="28"><span class="sdtx">evoflock</span></div>${searchButton()}${item(has('talk') ? 'Talk' : 'Needs you', href(talks), 'talk', has('talk') ? 'talk' : 'inbox', waits ? waitMark(waits) : has('talk') ? fresh(unread(), on('talk')) : '')}${item('Work', href('work'), 'jobs', 'jobs', fresh(house.freshJobs, on('jobs')))}<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">Agents</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('birth')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${list.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${drafts(tip)}${together ? html`<div class="sdlb"><p>Together</p></div>` : ''}${has('white') ? item('Whiteboards', href('whiteboards'), 'whiteboards', WHITE) : ''}${hiddenBy('lab') ? '' : item('Lab', href('lab'), 'lab', 'lab', fresh(house.labWaits, on('lab')))}<span class="gap"></span>${item('How it works', href('guide'), 'guide', 'ask')}<a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>`
 }
 function drawMenu() {
   if ($('pg').hidden) return
@@ -262,6 +268,7 @@ function signIn(words = '') {
   const b = box.querySelector('button'); b.disabled = false
   box.querySelector('input').focus()
 }
+let draftTimer = null
 async function enter() {
   // the page's code comes while the house is asked who lives here
   void read(location.hash)?.page?.load().catch(() => {})
@@ -270,6 +277,8 @@ async function enter() {
   signedIn = true
   $('pg').hidden = false; $('in').hidden = true
   void startChat()
+  void askDrafts()
+  draftTimer ??= setInterval(() => { if (signedIn && !document.hidden) void askDrafts() }, 30_000)
   await open(); drawMenu()
   void loadAhead({ busy: () => !signedIn || !here || here.busy, style: (route, mod) => (mod.css ? style(dressOf(mod, route), true) : null) })
 }

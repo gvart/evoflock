@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { gitAs, readAs, removeAs, resolveOwner, writeAs, writeTextLongAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
 import { birth, checkDeath, checkNewLife, currentLife, DAY_FILE, endCopy, endNow, isOver, OVER, setMode, startBirth, talkRefusal, toldFamily, type LifeEnv, type Handed, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
-import { checkProject, checkRel, homeAs, MAX_FILE, MAX_FOLDERS, WORK, type ProjectInfo, type TreeEntry } from './home-files.ts'
+import { checkProject, checkRel, DRAFTS, homeAs, homeLater, MAX_FILE, MAX_FOLDERS, WORK, type HomeDraft, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, NoMind, Refused, thinksWith, waits, type Lacking, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
 import type { FreeView } from './free-model.ts'
 import type { PlanView } from './chatgpt.ts'
@@ -34,7 +34,7 @@ import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersi
 
 import { CHANGES_IT, keepAsItIs, LOCK_FILE, lockOf, NEVER, parseLock, setLock, type LockCommand } from './lock.ts'
 import { getGenes, giveGenes, parseGenesCommand, type GenesCommand } from './genes-read.ts'
-import type { GenesView, Genome } from './genes.ts'
+import { MAX_GENOME, type GenesView, type Genome } from './genes.ts'
 import type { Origin } from './evoflock.ts'
 import type { Checked, Shown } from './genomes.ts'
 import type { Costs, Estimate, SpentDays } from './lab.ts'
@@ -53,7 +53,7 @@ export type Command =
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
   | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string; /** only from roles.ts, never from a page */ sure?: true } | { do: 'life-check' }
   | { do: 'creature-model'; model: unknown; limit?: unknown } | { do: 'creature-model-get' }
-  | { do: 'home-folders' } | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
+  | { do: 'home-folders' } | { do: 'home-drafts' } | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
   | VersionCommand | GenesCommand | BodyCommand | LockCommand
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
   /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
@@ -81,7 +81,7 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   /** Gives a new one all it may use, or what the one it is a copy of has. */
   unbound?: () => Promise<void>; /** what is switched off for it */ offNow?: () => string[] }
 /** The .genome files that were brought, answered by the steward. */
-export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown; /** where on evoflock.com it came from */ from?: Origin } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string } | { do: 'genome-give'; id: string; with?: unknown; name?: string; by?: string; licence?: string; edition?: number }
+export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown; /** where on evoflock.com it came from */ from?: Origin; /** the agent of this house that wrote it as a draft */ wrote?: number } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string } | { do: 'genome-give'; id: string; with?: unknown; name?: string; by?: string; licence?: string; edition?: number }
 /** Of more than one creature, answered by the steward: a mix, the family tree, today's costs and the limit of the lab. */
 export type HouseCommand = MixCommand | { do: 'family-get' } | { do: 'costs-get' } | { do: 'costs-days'; days: unknown } | { do: 'lab-set'; day: unknown }
 /** What the owner missed in a room, summed up by a saved model; answered by the steward. */
@@ -111,7 +111,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** a messa
   account?: { id: string; service: string; username: string }; /** whom it was not done for */ who?: number[]; /** whose accounts.json was written */ wrote?: { creature: number; do: 'accounts-add' | 'accounts-remove' }[]
   shared?: { accounts: { id: string; service: string; username: string; note?: string; who: { creature: number; /** its file has another secret, note or name for it */ differs?: true; /** its file has it no more */ missing?: true }[]; /** who has an entry of its name that was not given from here */ others: number[] }[]
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
-  projects?: ProjectInfo[]; folders?: string[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
+  projects?: ProjectInfo[]; folders?: string[]; drafts?: HomeDraft[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
   /** about the connections */ connect?: ConnectionAnswer
   /** about a creature on a paired computer and its model in the house */ far?: { entry?: FarEntry; limit?: Limit; token?: string; mind?: ThinksWith | null; /** of the token a creature here uses the connections of the house with */ mark?: string }
   /** what a creature may use */ bounds?: BoundsView
@@ -159,7 +159,7 @@ function parse(cmd: unknown): Command {
       return { do: 'creature-mode', mode: o.mode }
     case 'creature-model': only(['model', 'limit']); return { do: 'creature-model', model: o.model, limit: o.limit }
     case 'life-check': only([]); return { do: o.do }
-    case 'home-folders': only([]); return { do: 'home-folders' }
+    case 'home-folders': case 'home-drafts': only([]); return { do: o.do }
     case 'home-projects':
       only(['projects'])
       if (!Array.isArray(o.projects) || o.projects.length > 500) throw new Invalid('projects must be a list of folders')
@@ -460,6 +460,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         const folders = homeAs(owner, { op: 'folders', home: env.creatureHome, work: WORK, max: MAX_FOLDERS }) as string[]
         return { ok: true, folders: folders.filter((f) => { try { checkProject(f); return true } catch { return false } }) }
       }
+      case 'home-drafts': return { ok: true, drafts: await homeLater(owner, { op: 'drafts', home: env.creatureHome, folder: DRAFTS, maxFiles: 200, maxBytes: MAX_GENOME, maxAll: 12 * 1024 * 1024 }) as HomeDraft[] }
       case 'home-projects': return { ok: true, projects: homeAs(owner, { op: 'info', home: env.creatureHome, projects: c.projects }) as ProjectInfo[] }
       case 'home-tree': {
         const entries = homeAs(owner, { op: 'tree', home: env.creatureHome, project: c.project }) as TreeEntry[] | null

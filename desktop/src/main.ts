@@ -1,6 +1,6 @@
 // The desktop app: a window on the observatory, the picture in the system's bar, the edge of the screen with the one
 // chat, and the key for every program. It holds no data of the creatures: all of it comes from the observatory.
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerSaveBlocker, screen, session, shell, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerSaveBlocker, safeStorage, screen, session, shell, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
 import { readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
@@ -12,11 +12,12 @@ import { Doors, whyNot } from './doors.ts'
 import { Doorway } from './doorway.ts'
 import { Homes, type Join } from './homes.ts'
 import { House } from './house.ts'
-import { Observatory } from './observatory.ts'
+import { Observatory, type Creature } from './observatory.ts'
 import { isOlder, serveOwnPages, versionOf } from './pages.ts'
 import { SelfUpdate, type OldHouse, type UpdateStep } from './self-update.ts'
 import { Recorder } from './recorder.ts'
 import { Programs, whyNotCommand } from './programs.ts'
+import { Publish } from './publish.ts'
 import { Speech } from './speech.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
 import { canInstall, compare, Installer, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
@@ -36,7 +37,7 @@ const SOURCE = app.isPackaged ? join(process.resourcesPath, 'house') : join(ROOT
 const PAGES = join(SOURCE, 'keeper', 'public')
 const MAX_TEXT = 4000
 
-let settings: Settings, house: House, homes: Homes, net: Session, doors: Doors, doorway: Doorway, agentBrowser: AgentBrowser, programs: Programs, speech: Speech
+let settings: Settings, house: House, homes: Homes, net: Session, doors: Doors, doorway: Doorway, agentBrowser: AgentBrowser, programs: Programs, speech: Speech, publish: Publish
 let main: BrowserWindow | null = null, panel: BrowserWindow | null = null, edge: BrowserWindow | null = null, prefs: BrowserWindow | null = null, joining: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
@@ -292,22 +293,41 @@ function showPrefs(): void {
   panel?.hide()
 }
 
+/** The menu under the picture in the bar, the same for both buttons of the mouse. A window of our own: the system's menu takes
+ *  no colours and cuts a long warning off. On a Mac it is made of the computer's glass, which brings its corners and shadow. */
 function togglePanel(): void {
   if (panel?.isVisible()) { panel.hide(); return }
   // the press on the picture took the focus from the panel, which closed it: that press means "close"
   if (Date.now() - panelHiddenAt < 250) return
   if (!panel) {
-    panel = ownPage(new BrowserWindow({ width: 372, height: 420, show: false, frame: false, resizable: false, movable: false, skipTaskbar: true, transparent: true, alwaysOnTop: true, title: 'Evoflock', webPreferences: own }), 'panel.html')
+    panel = ownPage(new BrowserWindow({
+      width: 348, height: 420, show: false, frame: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, title: 'Evoflock', webPreferences: own,
+      ...(MAC ? { vibrancy: 'menu' as const, visualEffectState: 'active' as const, backgroundColor: '#00000000' } : { transparent: true }),
+    }), 'panel.html')
     panel.on('blur', () => panel?.hide())
     panel.on('hide', () => { panelHiddenAt = Date.now() })
   }
-  const at = tray!.getBounds(), { workArea: a } = screen.getDisplayMatching(at)
-  const [w, h] = panel.getSize() as [number, number]
-  const x = Math.round(Math.min(Math.max(at.x + at.width / 2 - w / 2, a.x + 8), a.x + a.width - w - 8))
-  const below = at.y < a.y + a.height / 2
-  panel.setPosition(x, below ? Math.max(at.y + at.height + 4, a.y + 4) : Math.min(at.y - h - 4, a.y + a.height - h - 4))
+  placePanel()
   panel.show()
   void house.refresh()
+}
+/** Under the picture, or above it where the bar is at the bottom; never taller than the screen. */
+function placePanel(tall?: number): void {
+  if (!panel || !tray) return
+  const at = tray.getBounds(), { workArea: a } = screen.getDisplayMatching(at)
+  const { width: w, height: was } = panel.getBounds()
+  const h = Math.min(Math.ceil(tall ?? was), 760, a.height - 8)
+  const x = Math.round(Math.min(Math.max(at.x + at.width / 2 - w / 2, a.x + 8), a.x + a.width - w - 8))
+  const below = at.y < a.y + a.height / 2
+  panel.setBounds({ x, y: Math.round(below ? Math.max(at.y + at.height + 4, a.y + 4) : Math.min(at.y - h - 4, a.y + a.height - h - 4)), width: w, height: h })
+}
+type BodyOf = (c: { id: string; awake: boolean } & Creature['body']) => string
+let bodyOf: Promise<BodyOf | null> | null = null
+/** An agent's body as the pages draw it, for a picture in the menu; '' when there is none, and the menu draws a plain one. */
+async function bodyPicture(id: string): Promise<string> {
+  bodyOf ??= import(pathToFileURL(join(PAGES, 'lib', 'creature.js')).href).then((m: { bodyOf: BodyOf }) => m.bodyOf, () => null)
+  const draw = await bodyOf, c = creaturesOf(house.look).find((x) => x.id === id)
+  try { return draw && c ? `data:image/svg+xml,${encodeURIComponent(draw({ id, awake: c.awake, ...c.body }))}` : '' } catch { return '' }
 }
 
 // ---------------------------------------------------------------- the edge of the screen: the one chat, without the window
@@ -351,6 +371,7 @@ function setKey(): void {
 
 // ---------------------------------------------------------------- the picture in the system's bar
 type State = ReturnType<typeof state>
+/** Only Linux: there the system draws the menu itself. */
 function trayMenu(s: State): Menu {
   const items: MenuItemConstructorOptions[] = [
     { label: s.heading, enabled: false },
@@ -365,7 +386,7 @@ function trayMenu(s: State): Menu {
     { label: 'Open Evoflock', click: () => showMain() },
     { label: 'This computer', click: showPrefs },
     { type: 'separator' },
-    { label: 'Quit', click: () => app.quit() },
+    { label: 'Quit Evoflock', click: () => app.quit() },
   ]
   return Menu.buildFromTemplate(items)
 }
@@ -590,7 +611,10 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
   choosing,
   lookForUpdate: async () => { await lookNow() },
   getUpdate: () => getUpdate(),
-  tall: (arg) => { if (panel && typeof arg === 'number' && arg > 80 && arg < 2000) { const [w, h] = panel.getSize() as [number, number]; const tall = Math.min(Math.ceil(arg), 640); if (h !== tall) panel.setSize(w, tall) } },
+  tall: (arg) => { if (typeof arg === 'number' && arg > 80 && arg < 9000) placePanel(arg) },
+  body: (arg) => bodyPicture(known(arg)),
+  closePanel: () => panel?.hide(),
+  quit: () => app.quit(),
 }
 /** The observatory's page comes over the network. It may see and change these choices, and that is all. */
 const PAGE_CALLS: Record<string, (arg: unknown) => unknown> = {
@@ -607,6 +631,8 @@ const PAGE_CALLS: Record<string, (arg: unknown) => unknown> = {
   record: (arg) => recorder.do(arg),
   // and writes it down, on this computer: 'state', 'bring' (fetches what it takes, once), or the sound itself, which gives the words
   speech: (arg) => speech.do(arg),
+  // publishing on evoflock.com, with a key the page never sees; what it may ask for is in publish.ts
+  publish: (arg) => publish.do(arg),
   // the house said that it erased itself: the app forgets its address and shows its first page
   // only once it is really gone, so that no page can make the app forget a house that is there
   houseErased: async () => {
@@ -665,6 +691,11 @@ function appMenu(): Menu {
 async function start(): Promise<void> {
   settings = new Settings(join(app.getPath('userData'), 'app.json'))
   nativeTheme.themeSource = settings.now.theme
+  publish = new Publish({
+    file: join(app.getPath('userData'), 'publishing.key'), fetcher: (url, init) => internet.fetch(url, init),
+    // on Linux without a keyring it would only be hidden, not locked
+    safe: () => (safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text') ? { close: (t) => safeStorage.encryptString(t), open: (b) => safeStorage.decryptString(b) } : null),
+  })
   try { startStill(settings.now.startWithComputer) } catch (err) { console.error('start with the computer:', (err as Error).message) }
   net = session.fromPartition('persist:observatory')
   // the page needs none of what a site can ask for, except to put a text on the clipboard
@@ -673,7 +704,7 @@ async function start(): Promise<void> {
   Menu.setApplicationMenu(appMenu())
   try {
     tray = new Tray(nativeImage.createFromPath(join(ROOT, 'assets', 'tray-asleep.png')))
-    if (process.platform !== 'linux') { tray.on('click', togglePanel); tray.on('right-click', () => tray!.popUpContextMenu(trayMenu(state()))) }
+    if (process.platform !== 'linux') { tray.on('click', togglePanel); tray.on('right-click', togglePanel) }
   } catch (err) { console.error('no picture in the bar:', (err as Error).message) } // the app works without it
   homes = new Homes({
     file: join(app.getPath('userData'), 'houses.json'), source: SOURCE, home: app.getPath('home'), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,

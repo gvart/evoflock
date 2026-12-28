@@ -6,11 +6,11 @@ import type { AddressInfo } from 'node:net'
 /** A second one, by another maker. Its file says what it worked with. */
 const OSLO = { name: 'Oslo', needs: { may: ['commands'], connections: ['github'] }, beliefs: [{ text: 'A job is done when it is checked.', strength: 0.9, valence: 0.1 }] }
 export const FILE = { format: 'evoflock-genome', v: 1, name: 'Marlow', about: 'Reads maps.', made: Date.UTC(2026, 11, 20), day: 40, generation: 2, genes: { nature: { curious: 90, careful: 20, playful: 60, talkative: 40, restless: 70 }, beliefs: [{ text: 'A map is a promise.', strength: 0.9, valence: 0.2 }], skills: [{ text: 'I find the short way.', strength: 0.8, valence: 0.3 }] } }
-type Upload = { genome: any; agent: string | null; story?: any; notes?: string }
+type Upload = { gone?: boolean; genome: any; agent: string | null; story?: any; notes?: string }
 
 export async function evoflock() {
-  const file = JSON.stringify(FILE), oslo = JSON.stringify({ ...FILE, name: OSLO.name, needs: OSLO.needs, genes: { ...FILE.genes, beliefs: OSLO.beliefs } }), uploads: Upload[] = [], names: string[] = [], keys = new Map<string, string>(), houses: unknown[] = [], confirms: Record<string, unknown>[] = [], codes = new Map<string, { code: string; answer: 'yes' | 'no' | null }>()
-  const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }], marlow: 2, asked: [] as string[], /** the ones by Evoflock itself: none, unless a test says so */ official: [] as string[], /** the house was removed on the site */ removed: false, /** a site from before it knew houses and tickets */ old: false, /** the tasks it chooses for a benchmark, and how many times it did */ seed: '5eed0001', tries: 0, /** it signs a receipt for each version */ receipts: true, /** what a receipt says that is not so */ lie: {} as Record<string, unknown> }
+  const file = JSON.stringify(FILE), oslo = JSON.stringify({ ...FILE, name: OSLO.name, needs: OSLO.needs, genes: { ...FILE.genes, beliefs: OSLO.beliefs } }), uploads: Upload[] = [], names: string[] = [], keys = new Map<string, string>(), houses: unknown[] = [], confirms: Record<string, unknown>[] = [], codes = new Map<string, { code: string; answer: 'yes' | 'no' | null; may: string }>(), may = new Map<string, string>(), forms: any[] = [], /** what its maker sees of an agent beside the short line */ whole = new Map<string, any>()
+  const how = { away: false, /** from before the app could publish */ unpublishing: false, /** somebody looks at a first agent before others see it */ waits: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, rating: { stars: 4.5, from: 2 } }] as { name: string; slug: string; latest: number; downloads: number; rating: { stars: number; from: number } | null }[], marlow: 2, asked: [] as string[], /** the ones by Evoflock itself: none, unless a test says so */ official: [] as string[], /** the house was removed on the site */ removed: false, /** a site from before it knew houses and tickets */ old: false, /** the tasks it chooses for a benchmark, and how many times it did */ seed: '5eed0001', tries: 0, /** it signs a receipt for each version */ receipts: true, /** what a receipt says that is not so */ lie: {} as Record<string, unknown> }
   /** its official benchmarks; `sends`: another file than the one it signed; `signedAs`: the signature is for another name */
   const benches: { text: string; sends?: string; signedAs?: string }[] = []
   let n = 0
@@ -23,15 +23,15 @@ export async function evoflock() {
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null, u = new URL(req.url!, 'http://x'), at = `${req.method} ${u.pathname}`
     const json = (status: number, v: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)) }
     if (how.away) return json(500, null)
-    if (at === 'POST /api/apps/start') { names.push(body.name); const secret = `secret-SENTINEL-${++n}`, code = `ABCD-EFG${'23456789'[n % 8]}`; codes.set(secret, { code, answer: null }); return json(200, { secret, code, page: 'https://evil.example/', seconds: 600, every: 5 }) }
+    if (at === 'POST /api/apps/start') { names.push(body.name); const secret = `secret-SENTINEL-${++n}`, code = `ABCD-EFG${'23456789'[n % 8]}`; codes.set(secret, { code, answer: null, may: how.unpublishing ? 'uploads' : body.may ?? 'uploads' }); return json(200, { secret, code, page: 'https://evil.example/', seconds: 600, every: 5 }) }
     if (at === 'POST /api/apps/token') {
       const c = codes.get(body.secret)
       if (!c) return json(200, { state: 'gone' })
       if (!c.answer) return json(200, { state: 'waiting' })
       codes.delete(body.secret)
       if (c.answer === 'no') return json(200, { state: 'no' })
-      const token = `evo_SENTINEL_${randomUUID()}`; keys.set(token, 'vera-v')
-      return json(200, { state: 'yes', token, username: 'vera-v' })
+      const token = `evo_SENTINEL_${randomUUID()}`; keys.set(token, 'vera-v'); may.set(token, c.may)
+      return json(200, { state: 'yes', token, username: 'vera-v', ...(how.unpublishing ? {} : { may: c.may }) })
     }
     if (at === 'GET /api/latest') { how.asked.push(u.searchParams.get('of')!); return json(200, { agents: u.searchParams.get('of')!.split(',').map((x) => ({ at: x, latest: x === '@ada-l/marlow' ? how.marlow : 1 })) }) }
     if (at === 'GET /api/agents') {
@@ -52,9 +52,10 @@ export async function evoflock() {
       return json(200, { name: 'Marlow', maker: 'ada-l', official: how.official.includes('marlow'), tagline: 'Reads maps and finds the short way', licence: 'cc-by-4.0', rating: { stars: 4.5, from: 12 }, tags: ['maps', 'travel'], downloads: 31, story: { about: 'Ask it before you book.\n\nWeak at timetables.', example: { job: 'Three days in Lisbon', answer: 'Day 1: the tram.\nDay 2: the river.', model: 'Qwen3.5 4B' } }, look: { sign: 'explorer', shape: 'calm', second: null, glow: null }, colour: '#7FD0C2', latest: how.marlow, versions: Array.from({ length: how.marlow }, (_, i) => how.marlow - i).map((number) => ({ number, made: FILE.made, notes: number === 2 ? 'Knows the sea too' : '', sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length, ...receipt({ maker: 'ada-l', agent: 'marlow', version: number, sha256: createHash('sha256').update(file).digest('hex'), made: FILE.made, house: false }) })) })
     }
     if (/^\/@ada-l\/marlow\/v\/\d\/file$/.test(u.pathname)) { res.writeHead(200); return res.end(how.broken ? file.replace('promise', 'command') : file) }
+    if (how.unpublishing && /^\/api\/(mine|uploads)\/./.test(u.pathname)) return json(404, null)
     const key = req.headers.authorization?.replace('Bearer ', '') ?? ''
     if (!keys.has(key)) return json(401, { error: 'This app is not signed in any more.' })
-    if (at === 'GET /api/me') return json(200, { username: 'vera-v', agents: how.shared })
+    if (at === 'GET /api/me') return json(200, { username: 'vera-v', agents: how.unpublishing ? how.shared : how.shared.map((a) => { const w = whole.get(a.slug) ?? {}; return { state: 'public', tagline: '', category: 'other', licence: 'cc0-1.0', likes: 0, week: w.week ?? 0, month: w.month ?? null, updated: 0, ...(w.state ? { state: w.state } : {}), ...a } }) })
     if (at === 'DELETE /api/apps/token') { keys.delete(key); return json(200, { ok: true }) }
     // as src/confirms.ts of the site: signed by a house it knows, and compared with what the maker measured (+12, from +7 to +17)
     if (at === 'POST /api/confirms' && !how.old) {
@@ -74,12 +75,36 @@ export async function evoflock() {
       if (!verify(null, Buffer.from('evoflock-house\nvera-v'), createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: String(body.key) }, format: 'jwk' }), Buffer.from(String(body.sig), 'base64url'))) return json(400, { error: 'This is not the key of the house that asks.' })
       houses.push(body.key); return json(200, { ok: true })
     }
-    if (at === 'POST /api/uploads') { uploads.push({ ...(body.genome ? body : { genome: body }), agent: u.searchParams.get('agent') }); return json(200, { review: `${base}/new/draft${uploads.length}` }) }
+    // as src/apps.ts of the site: leaving a file and publishing one need two different keys
+    const mine = /^\/api\/mine\/([\w-]+)(\/off)?$/.exec(u.pathname), left = /^\/api\/uploads\/draft(\d+)(\/publish)?$/.exec(u.pathname), wrong = () => json(403, { error: 'This key is not for that.' })
+    const view = (slug: string) => { const a = how.shared.find((x) => x.slug === slug); return a && { state: 'public', tagline: 'Knows what lasts', category: 'other', licence: 'cc0-1.0', likes: 1, week: 0, month: null, updated: FILE.made, text: '', example: null, tags: [], trend: { days: 7, week: 0, before: null, daily: null, place: null }, grades: [], benchmarks: [], versions: [{ number: a.latest, notes: '', made: FILE.made, sha256: 'x' }], ...whole.get(slug), ...a } }
+    if (mine) {
+      const a = view(mine[1]!)
+      if (!a) return json(404, { error: 'There is no such agent of yours.' })
+      if (req.method === 'PUT') { if (may.get(key) !== 'publish') return wrong(); whole.set(a.slug, { ...whole.get(a.slug), ...(mine[2] ? { state: body.off ? 'off' : 'public' } : body) }) }
+      return json(200, view(a.slug))
+    }
+    if (left) {
+      if (may.get(key) !== 'publish') return wrong()
+      const d = uploads[Number(left[1]) - 1]
+      if (!d || d.gone) return json(404, { error: 'This upload is not here any more. Upload the file again.' })
+      const old = d.agent ? view(d.agent) : null, isPrivate = (x: { text: string }) => x.text.includes('/home/'), skills = d.genome.genes.skills ?? [], genome = { ...d.genome, genes: { ...d.genome.genes, skills: skills.filter((x: { text: string }) => !isPrivate(x)) } }, sha256 = createHash('sha256').update(JSON.stringify(genome)).digest('hex')
+      if (req.method === 'DELETE') { d.gone = true; return json(200, { ok: true }) }
+      if (!left[2]) return json(200, { id: `draft${left[1]}`, sha256, genome, out: skills.filter(isPrivate).map((x: { text: string }) => ({ gene: 'skills', why: 'folder', text: x.text })), agent: old && { slug: old.slug, name: old.name, latest: old.latest }, form: { name: genome.name, tagline: old?.tagline ?? '', category: old?.category ?? 'music', tags: '', licence: genome.licence ?? 'cc-by-4.0', parents: '', notes: '', about: '', job: '', answer: '', model: '' }, waits: how.waits && !old, page: false })
+      if (body.read !== true || body.sha256 !== sha256) return json(409, { error: 'This is not the file that you read. Read it again first.' })
+      if (body.form.licence !== genome.licence || body.form.name !== genome.name) return json(409, { error: 'The signature does not cover that.' })
+      d.gone = true; forms.push(body.form)
+      const slug = old?.slug ?? genome.name.toLowerCase().replace(/ /g, '-')
+      if (old) how.shared.find((x) => x.slug === slug)!.latest++; else how.shared.push({ name: genome.name, slug, latest: 1, downloads: 0, rating: null })
+      whole.set(slug, { ...whole.get(slug), state: how.waits && !old ? 'waits' : 'public', tagline: body.form.tagline, category: body.form.category, text: body.form.about, versions: [{ number: (old?.latest ?? 0) + 1, notes: body.form.notes, made: Date.now(), sha256 }, ...(old?.versions ?? [])] })
+      return json(200, view(slug))
+    }
+    if (at === 'POST /api/uploads') { if ((may.get(key) ?? 'uploads') !== 'uploads') return wrong(); uploads.push({ ...(body.genome ? body : { genome: body }), agent: u.searchParams.get('agent') }); return json(200, { review: `${base}/new/draft${uploads.length}` }) }
     json(404, { error: 'not found' })
   })
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${(s.address() as AddressInfo).port}`
-  return { base, uploads, names, keys, houses, confirms, how, benches, /** the public key its receipts are signed with */ key: (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x,
+  return { base, uploads, forms, whole, may, names, keys, houses, confirms, how, benches, /** the public key its receipts are signed with */ key: (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x,
     answer(code: string, answer: 'yes' | 'no') { const c = [...codes.values()].find((x) => x.code === code); if (!c) throw new Error('no such code'); c.answer = answer },
     close: async () => { s.closeAllConnections(); await new Promise((r) => s.close(r)) } }
 }
