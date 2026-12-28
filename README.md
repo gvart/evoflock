@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/banner.svg" alt="Evoflock runs your agents as a team, and breeds better ones" width="100%"></p>
+<p align="center"><img src="docs/banner.svg" alt="Evoflock: agents you keep" width="100%"></p>
 
 <p align="center">
   <a href="https://github.com/gvart/evoflock/releases/latest"><b>Download</b></a> ·
@@ -10,35 +10,43 @@
 
 # Evoflock
 
-Evoflock is for two things: **orchestrating AI agents**, and **developing them genetically**.
+**Agents you keep.** They learn how you like things done, train for your work, and stay. Evoflock is a free, open-source app that runs
+one of them, or a whole team, on your own laptop or any other computer you have.
 
-Most agents are a prompt and a list of skills. An Evoflock agent has genes, a memory and versions you can freeze, so it starts
-every job the same, and tests show how alike its results are.
+![The page Agents: twelve agents in three groups under a night sky. Three are awake, and two need an answer](docs/images/home.webp)
 
-![The home page: three agents under a night sky, what they work on together, and what needs you](docs/images/home.webp)
+### They learn how you work
 
-### Run them as a team
+An Evoflock agent has genes, a memory and versions you can freeze. It keeps what it learned about you and about the job, and you can read
+all of it. Freeze a version you like and it starts every job the same, while tests show how alike its results are.
 
-Give a job to one agent, to whichever fits best, or to a team. A team makes a plan first and you change what you like. Then you see
-who does what, what waits for whom, what it costs, and what needs a yes from you.
+### You can check whether they are any good
 
-![A project of three agents: four steps in a line that branches, one of them asking "Pencil or colour?"](docs/images/project.webp)
+- **Train.** A copy practises, and you decide which new habits the real one keeps.
+- **Measure.** Its model takes the same tasks alone, so you see what the agent adds, and also when it adds nothing.
+- **Breed.** Mix two, piece by piece, and give the child the same tests as its parents.
 
-### Breed better ones
-
-Every agent has a genome: how it looks, its nature, its voice, who it is, what it believes, what it can do, its dreams and its memories.
-
-- **Mix two**, piece by piece, or say what you need and let the lab breed towards it.
-- **Test and train.** Children take the same tests as their parents, so you see whether they are better.
-- **Keep versions.** Go back to an earlier day when a change was no good.
-- **Share.** A genome is one `.genome` file that you can give away or bring in.
+The benchmarks are our own view of what a good agent does. We chose the tasks. [Read them](https://evoflock.com/benchmarks), or write your own.
 
 ![Mixing two agents into one: which parts come from Alba, which from Moss, and who comes out](docs/images/mix.webp)
 
-### They live between tasks
+### They live on your own laptop
 
-An agent here is not started for each task. It has a home of its own, a body, days and nights, and memories that stay. It
-wakes, works, sleeps on what it learned, and may even change its own engine. That is what there is to breed.
+The app puts them on the computer you work at. They see only the folders and programs you open for them, and they sleep when it does. Want them
+to go on? A Raspberry Pi, a mini PC, an old laptop, a workstation or a rented server will do. Add others with one command. Agents on an added
+computer can talk with the rest, but can't join their projects or the lab yet.
+
+### They work as a team
+
+Give a job to one agent, to whichever fits best, or to a team that plans it first. They share rooms, whiteboards and files, and use the mail, calendar or
+folder you connect.
+
+![A plan for three days in Lisbon, shared out over three agents](docs/images/project.webp)
+
+### You have the last word
+
+Agents ask before they change anything through a connection. You set limits, and the app shows whether what they say matches what they did.
+It works with any AI model, and an agent can leave as a file for other AI tools.
 
 > The first one named itself Wren, drew its own face as a flock of birds, built itself ears with whisper.cpp, and taught itself to
 > wake when someone in the room says its name. All of that happened in its first 45 minutes.
