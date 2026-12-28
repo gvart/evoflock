@@ -351,7 +351,7 @@ test('YouTube: a key of one\u2019s own, the sign-in at Google, and a video that 
     const link = page.getByRole('link', { name: 'Open Google\u2019s page' })
     const u = new URL((await link.getAttribute('href'))!), back = `${u.searchParams.get('redirect_uri')}?${new URLSearchParams({ state: u.searchParams.get('state')!, code: 'x' })}`
     expect(u.origin).toBe('https://accounts.google.com')
-    for (const width of [1440, 390]) { await page.setViewportSize({ width, height: 900 }); expect([await sideways(page), await weak(page), width < 960 ? await small(page) : []]).toEqual([false, [], []]) }
+    for (const width of [1440, 390]) { await page.setViewportSize({ width, height: 900 }); await expect.poll(async () => [await sideways(page), await weak(page), width < 960 ? await small(page) : []]).toEqual([false, [], []]) }
     await page.setViewportSize({ width: 1440, height: 900 })
     // the page of Google sends the browser back here; the first page goes on by itself
     const other = await context.newPage()

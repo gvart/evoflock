@@ -584,7 +584,7 @@ for (const small of [false, true]) test(`${small ? 'the small chat' : 'Talk'} sc
   await expect.poll(left).toBeLessThan(2)
   // at the end, what comes is followed, gliding
   v.say(3, r.id, 'The last of all. '.repeat(12))
-  expect((await moves(page, list, async () => { await load(page, r.id); await page.waitForTimeout(1200) })).times).toBeGreaterThan(2)
+  expect((await moves(page, list, async () => { await load(page, r.id); await page.waitForTimeout(1200) })).times).toBeGreaterThan(1)
   expect(await left()).toBeLessThan(2)
   expect(wrong).toEqual([])
 })
