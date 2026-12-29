@@ -106,7 +106,8 @@ async function world(t: TestContext, o: { canWall?: boolean } = {}) {
 test('a creature may do everything until its person switches something off, and its container is made as before', async (t) => {
   const w = await world(t)
   assert.deepEqual(await w.see(), { ok: true, bounds: { internet: true, commands: true, bare: false, unable: {}, doubts: [] } })
-  assert.doesNotMatch(w.last(), /CREATURE_WITHOUT|--dns|ANTHROPIC|:ro/)
+  // read-only are only the packages that all share
+  assert.doesNotMatch(w.last().replace(/-v \S+:\/opt\/packages:ro/, ''), /CREATURE_WITHOUT|--dns|ANTHROPIC|:ro/)
   assert.equal(w.wallState.up.length, 0)
 })
 
