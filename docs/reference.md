@@ -1964,7 +1964,7 @@ A draft that an agent here wrote counts as this house's own when it is given awa
 ## A backup, and moving house
 
 Under Settings, Environments, Backup, a home is saved in two ways: every night by itself, away from this computer, and in one file by hand. Both
-are encrypted, and a new house, where nobody has lived yet, starts from either with "I have a backup" on its first page. Every mind is also
+are encrypted, and a new house, where nobody has lived yet, starts from either with "Start from a backup" on its first page. Every mind is also
 copied each night to the same disk, which does not help when that disk breaks.
 
 ### Every night, by itself
