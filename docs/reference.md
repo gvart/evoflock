@@ -891,6 +891,8 @@ minutes of each other, and the results of one project. "Send answers" sends thos
 Once a question of Talk is answered, its address leads to the message.
 
 **Files open in the app.** A text, a table, a picture, a sound or a film that came with a result, a job or a project opens over the
+
+**A film plays with the app's own buttons**, the same on every computer: press the film or the round button to play or pause, drag the line to move in it, go 10 seconds back or on, play at 1, 1.5 or 2 times the speed, turn the sound off, put it in a small window that stays above other programs, save the file, or fill the whole screen. The name and size of the file stand on top. While it plays the buttons hide until you move the pointer over it. With the film chosen, the arrow keys go 5 seconds back or on, and the space bar plays or pauses.
 page, a `.md` file formatted (`fileLink` in `public/lib/media.js`). What the app can't show, such as a `.zip`, is saved.
 
 **What you answer.** An answer to one message tells the agent which: how that message begins (200 characters) and the names of its
@@ -1069,7 +1071,7 @@ pause took. `/api/now` has `pause.until` and `onCall`. The record is `pause.json
 **One day for many**: in `/api/many`, the step `{"creature":2,"do":"day","schedule":[…],"onCall":null}`. `null` leaves that as it
 is; its limits stay in any case, and `undo` gives each its own day back. `pause` takes `until` there too.
 
-**The box you write in** has two strands under your words: one in the colour of whom you write to, and a blue one for you. They wind around each other while nobody says anything. Yours lies flat as far as you wrote, and swings with your voice while you speak; the agent's carries beads while it is at work. Names of agents and drafts stand out in what you write. With "less motion" set on your computer the strands stand still. Pictures, videos, sounds and files are under the plus sign in Talk, and can be dropped or pasted into the box.
+**The box you write in** is plain while you type. While you speak, two strands show under it: one in the colour of whom you talk to, and a blue one that swings with your voice. Names of agents and drafts stand out in what you write. Pictures, videos, sounds and files are under the plus sign in Talk, and can be dropped or pasted into the box.
 
 **Your words come first.** What you write in Talk comes before everything else an agent has to do:
 

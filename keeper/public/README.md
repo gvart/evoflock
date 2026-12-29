@@ -53,12 +53,12 @@ export default {
 | `lib/creature.js` | `creature(c, width)` |
 | `lib/chat.js`, `edge.js` | the one chat; `talkTo` |
 | `lib/compose.js` | the box to write in: the form row, `tools` (what can be added), `tray` (what waits to be sent) |
-| `lib/strand.js` | the two strands under the words: at rest, writing, speaking, the agent at work |
+| `lib/strand.js` | the two strands under the words, only while you speak; `twist` draws two wound strands |
 | `lib/strands.js` | the same two strands as pictures of time: `fading` winds down towards an end |
 | `lib/temporary.js` | those that are here only for some work: `isTemp`, `stays` (when one leaves, keep it or let it go), `rule` |
 | `lib/purpose.js` | what an agent or a draft is for: its sign and title, and the list to change it |
 | `lib/rich.js` | `rich(text)` for words with form, `inline` for one line of them. Everything is escaped |
-| `lib/media.js` | `media(files)`: pictures, films, sounds and files of a message; `look` opens one large |
+| `lib/media.js` | `media(files)`: pictures, films, sounds and files of a message; `look` opens one large. A film has the app's own player (`.vpl`), never the browser's `controls` |
 | `lib/artifact.js` | `openText`: a long text or code beside the conversation, or over the page |
 | `lib/voice.js` | records a voice, through the app where there is one |
 | `lib/sounds.js` | `whole(src)` fetches a sound whole before it plays, and keeps it |
