@@ -91,6 +91,8 @@ test('what is for you comes first, then what is on the way, the rest is folded, 
   // a project is a place of its own in the menu
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Checkout rewrite/ })).toHaveAttribute('aria-current', 'page')
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Everything/ }).click()
+  await expect(card('Compare three hotels')).toHaveCount(1)
+  await expect(page.locator('#page > .body')).toHaveCount(1)
   await card('Compare three hotels').click()
   await page.getByRole('button', { name: 'Good, thanks' }).click()
   await page.locator('#page').getByRole('link', { name: 'Work', exact: true }).click()

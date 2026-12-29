@@ -16,7 +16,7 @@
 /* a finger needs more room than a mouse */
 .m :is(.ab2, .wtw) .vpb { min-width: 44px; height: 44px }
 /* two films beside each other leave their buttons less room than one */
-.ab2 .vpl, .wtw .vpl { container-type: inline-size } @container (max-width: 420px) { .vpr .vpb[aria-label^="Back"], .vpr .vpb[aria-label^="On 10"], .vpr .vps { display: none } }
+@container (max-width: 420px) { :is(.ab2, .wtw) :is(.vpb[aria-label^="Back"], .vpb[aria-label^="On 10"], .vps) { display: none } }
 /* nothing about the files that could be a hint; both are called A and B under them anyway */
 .ab2 .vpt, .wtw .vpt { display: none }
 label.lab.dr-gap { display: block }

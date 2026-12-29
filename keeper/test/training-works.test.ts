@@ -150,6 +150,6 @@ test('who has nothing in time is named, nobody is asked, and the pair counts for
   assert.equal(w.chat.questions().length, 0)
   assert.match(w.news.join('\n'), /the model alone had a picture that can be used after 5 minutes|the model alone had/)
   // its trainer gets the one there is, without a word about who made it in the file
-  for (let i = 0; i < 100 && !existsSync(join(w.home, 'works')); i++) await new Promise((r) => setTimeout(r, 20))
+  for (let i = 0; i < 100 && !existsSync(join(w.home, 'works', 'rainmaker-v1-1-draft.png')); i++) await new Promise((r) => setTimeout(r, 20))
   assert.deepEqual(readdirSync(join(w.home, 'works')), ['rainmaker-v1-1-draft.png'])
 })
