@@ -118,3 +118,10 @@ Something you need in `lib/` or a colour in `tokens.css`: add it at the end of t
 - No inline handlers or styles in markup made by hand (`innerHTML`): the server forbids them. `style="..."` in `html` is fine.
 - What is pressed reacts at once. `settle` and `answer` in `pages/home-needs.js` take a thing off the list that needs you (`leave` in `lib/house.js`) and bring it back with a message when the server refuses. What can't be undone stays, with “Working on it”, until the server has done it; a message that says it is done comes only then.
 - Tests: `test/new-<name>.spec.ts` against `demo()` (`test/fixtures/demo.ts`), as `test/new-look.spec.ts` does. Seed what your page needs in your own test.
+
+## Easy to read with a full home
+
+A home that is used holds dozens of agents, drafts, files and requests. Two rules keep its pages readable:
+
+- **Sizes come from `tokens.css`, never from a page.** Text is `--fs-0` to `--fs-7`, weight is `--fw-1` to `--fw-4`, and the height of a button or field is `--ctl`, `--ctl-m` or `--ctl-l`. In a window on a desk these are smaller (text 14 to 15 px and regular, controls 34 px); a phone (`:root.m`) has the larger ones. Don't write `font-size: 15px`, `font-weight: 600` or `height: 44px` in a page's styles.
+- **A list is a list of single lines.** `easy.css` says, for a window on a desk, how the lists of each page stand: one face, the name in full, one fact, one thing to press, 36 to 44 px a row. A new list gets its lines there, under `:root:not(.m)`.
