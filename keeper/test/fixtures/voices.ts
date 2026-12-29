@@ -30,6 +30,11 @@ export function voices(house: Demo, clock: () => number = Date.now) {
       db.prepare("INSERT INTO messages (direction, text, at, files, ask, brief) VALUES ('out', ?, ?, ?, ?, ?)").run(text, clock(), JSON.stringify([...files.filter(Boolean), ...more]), JSON.stringify(choices.map((x, i) => ({ text: x.text, file: files[i]?.id ?? null }))), brief && JSON.stringify(brief))
       db.close()
     },
+    /** Says something in a room with files of its own. */
+    send: (id: number, r: number, text: string, files: { name: string; data: string | Buffer }[]): void => inChat((c) => {
+      const l = files.map((x) => { const f = c.newFileId(), data = Buffer.from(x.data as string); writeFileSync(c.fileAt(f), data); return c.keep(f, me(id), x.name, data.length).id })
+      c.sayAs(me(id), { room: room(c, id, r), text, files: l })
+    }),
     /** Asks its person several things at once, as its engine keeps them. */
     questions: (id: number, text: string, parts: { text: string; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string; connect?: string }[]): void => {
       const db = new DatabaseSync(join(house.dataOf(id), 'brain.db'))

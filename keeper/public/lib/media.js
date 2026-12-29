@@ -1,7 +1,7 @@
 // What came with a message, inside it: pictures that open large, films and sounds that play, texts that open beside the chat.
 import { agentCard, isAgentFile } from './agent-card.js'
 import { isTeamFile, teamCard } from './team-card.js'
-import { isText, openText } from './artifact.js'
+import { isPage, isText, openText } from './artifact.js'
 import { changed, fileUrl, onChat } from './chat.js'
 import { textCard } from './rich.js'
 import { ahead, had, whole, whyNot } from './sounds.js'
@@ -73,7 +73,7 @@ export const opens = (f) => sort(f) !== 'file' || isText(f.name)
 /** Opens one over the page. `among`: the files it stands with, so that the arrows go on to the other pictures. */
 export async function openFile(f, among = [f]) {
   const kind = sort(f), pics = among.filter((x) => sort(x) === 'pic')
-  if (kind === 'file') return openText({ name: f.name, url: fileUrl(f.id) })
+  if (kind === 'file') return openText({ name: f.name, url: fileUrl(f.id), live: liveOf(f, among) })
   if (kind === 'pic') return look(pics, pics.indexOf(f))
   let off = null
   const shut = dialog({ label: f.name, wide: true, view: (close, again) => { off ??= onChat(again); return html`<h2 class="dlh">${f.name}</h2>${media([f])}<div class="dlb"><a class="btn" href=${fileUrl(f.id)} download=${f.name}>Save it</a><button type="button" class="btn pri" onclick=${() => close()}>Close</button></div>` } })
@@ -82,12 +82,14 @@ export async function openFile(f, among = [f]) {
 }
 /** A file by its name, to press: it opens here where it can, else it is saved. */
 export const fileLink = (f, inside, { among, cls = '' } = {}) => (opens(f) ? html`<button type="button" class=${`fop ${cls}`} aria-label=${`Open ${f.name}`} onclick=${() => void openFile(f, among)}>${inside}</button>` : html`<a class=${cls} href=${fileUrl(f.id)} download=${f.name} aria-label=${`Save ${f.name}`}>${inside}</a>`)
+/** What it takes to run a web page that was sent: itself, and what came with it, which it may load. */
+const liveOf = (f, among) => (isPage(f.name) ? { id: f.id, with: among.filter((x) => x !== f).map((x) => x.id) } : null)
 /** One file that is neither seen nor heard. */
-const plain = (f) => (isText(f.name) ? textCard({ name: f.name, url: fileUrl(f.id), line: weight(f.size) })
+const plain = (f, among = []) => (isText(f.name) ? textCard({ name: f.name, url: fileUrl(f.id), line: weight(f.size), live: liveOf(f, among) })
   : html`<a class="mcd" href=${fileUrl(f.id)} download=${f.name} aria-label=${`Save ${f.name}`}><span class="mci" aria-hidden="true">${icon('file', 22)}</span><span><b class="el">${f.name}</b><small>${weight(f.size)} · Save it</small></span></a>`)
-const card = (f) => (isAgentFile(f) ? agentCard(f, plain(f)) : isTeamFile(f) ? teamCard(f, plain(f)) : plain(f))
+const card = (f, among) => (isAgentFile(f) ? agentCard(f, plain(f)) : isTeamFile(f) ? teamCard(f, plain(f)) : plain(f, among))
 export function media(files) {
   if (!files.length) return ''
   const by = (k) => files.filter((f) => sort(f) === k), pics = by('pic')
-  return html`<div class="mda" key="media">${pics.length ? pictures(pics) : ''}${by('film').map(film)}${by('snd').map(sound)}${by('file').map((f) => html`<span class="mcw" key=${f.id}>${card(f)}</span>`)}</div>`
+  return html`<div class="mda" key="media">${pics.length ? pictures(pics) : ''}${by('film').map(film)}${by('snd').map(sound)}${by('file').map((f) => html`<span class="mcw" key=${f.id}>${card(f, files)}</span>`)}</div>`
 }

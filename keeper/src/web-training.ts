@@ -14,11 +14,11 @@ export function trainingRoutes(c: { ask(cmd: AnyCommand): Promise<Result>; chat(
     return r.ok && chat && await settlePicks(c.ask, chat, r) ? c.ask({ do: 'training-list' }) : r
   }
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> => {
-    const [, id, act] = /^\/api\/training(?:\/([0-9a-f]{12})\/(stop|go))?$/.exec(path) ?? [], method = req.method ?? 'GET'
+    const [, id, act] = /^\/api\/training(?:\/([0-9a-f]{12})\/(stop|go|again))?$/.exec(path) ?? [], method = req.method ?? 'GET'
     if (!/^\/api\/training(\/|$)/.test(path) || !(id ? method === 'POST' : path === '/api/training' && (method === 'GET' || method === 'PUT'))) return false
     if (method !== 'GET' && req.headers.origin === undefined) { c.json(res, 403, { ok: false, error: 'cross-origin request refused' }); return true }
     let r: Result
-    if (id) r = await c.ask({ do: act === 'go' ? 'training-go' : 'training-stop', id })
+    if (id) r = await c.ask({ do: act === 'go' ? 'training-go' : act === 'again' ? 'training-again' : 'training-stop', id })
     else if (method === 'PUT') {
       let b: { limits?: unknown; paused?: unknown }
       try { b = (await c.readBody(req) ?? {}) as typeof b } catch (err) { c.json(res, 400, { ok: false, error: (err as Error).message }); return true }

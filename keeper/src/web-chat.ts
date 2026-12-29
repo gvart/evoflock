@@ -6,7 +6,7 @@ import { Board } from './board.ts'
 import { REMOTE_BASE } from './board-server.ts'
 import { quotes, type CatchAnswer, type Heard } from './catch-up.ts'
 import { Chat, KINDS, No, type BrainWord, type Kind, type Life, type People, type RoomView, type WordView } from './chat.ts'
-import { sendFile, syncTalk, takeFile } from './chat-serve.ts'
+import { pageOf, sendFile, syncTalk, takeFile } from './chat-serve.ts'
 import type { CatchCommand, Command, Result } from './helper.ts'
 import { tiesOf, type Feelings } from './ties.ts'
 
@@ -34,6 +34,8 @@ export type ChatContext = {
   /** how long a page waits to hear that words got through; 2 seconds if left out */ patience?: number
   /** the name of a project that needs this room as it is */
   uses?(room: number): string | null
+  /** an address to run a page at, closed in, for the app itself and a short time; null: whoever asks is not the app */
+  live?(req: IncomingMessage, read: (rel: string) => Promise<Buffer | null>, page: string): string | null
   json(res: ServerResponse, status: number, body: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
 }
@@ -235,6 +237,12 @@ export function chatRoutes(c: ChatContext) {
       if (!file) throw new No('no such file', 404)
       sendFile(ch, req, res, file)
       return undefined
+    }
+    const run = /^\/files\/([a-f0-9]{24})\/live$/.exec(at)
+    if (method === 'POST' && run && c.live) {
+      const page = pageOf(ch, run[1]!, (await body()).with), url = c.live(req, page.read, page.name)
+      if (url === null) throw new No('cross-origin request refused', 403)
+      return { ok: true, url }
     }
     const r = /^\/rooms\/(\d{1,15})(\/messages|\/read|\/catch-up)?$/.exec(at)
     if (r) {
