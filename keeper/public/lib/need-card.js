@@ -20,6 +20,7 @@ import { fork, pill } from './strands.js'
 import { ago, date, when } from './time.js'
 import { did, icon, say } from './ui.js'
 import { html } from './view.js'
+import { programs } from './works.js'
 import { act, answer, answering, bringToLook, itWasFine, settle, wants, whereOf, wholeOf } from '../pages/home-needs.js'
 import { changeLimits, limitLines } from '../pages/training-limits.js'
 
@@ -129,11 +130,12 @@ ${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check
     // of a question in Talk no answer is the one to press; with a sound or a picture to each they stand one under the other
     if (w.which && w.files) {
       // two works, and nobody says whose is whose before the choice
-      const choose = async (x) => { await give(x, true); void askTraining() }
-      body = html`<div class="ab2">${w.options.slice(0, 2).map((x, i) => html`<div key=${x}>${w.files[i] ? media([w.files[i]]) : ''}${b(x, () => void choose(x), ' pri')}</div>`)}</div>`
+      const p = w.pair, choose = async (x) => { const why = words.trim(); await tell({ text: why ? `${x}, because ${why}` : x }, `${it.name} has your answer: ${x}.`); void askTraining() }
+      body = html`${p ? html`<div class="wmeta"><span>The lab made both, with the same model, ${programs(p.programs)}, and ${p.minutes} min each</span><b>Pair ${p.n} of ${p.of}</b></div>` : ''}<div class="ab2">${w.options.slice(0, 2).map((x, i) => html`<div key=${x}>${w.files[i] ? media([w.files[i]]) : ''}${b(x, () => void choose(x), ' pri')}</div>`)}</div><input class="fd wwhy" type="text" maxlength="900" aria-label="Why" placeholder="Why? If you like, before you choose" value=${words} ?disabled=${busy} oninput=${(_e, t) => { s.words = t.value }}>`
       acts = html`<div class="abt">${w.options.slice(2).map((x) => b(x, () => void choose(x)))}<span class="sm">You learn whose it was after you choose</span></div>`
     } else acts = w.files ? html`<ul class="chs">${w.options.map((x, i) => html`<li key=${x}><span>${x}</span>${w.files[i] ? media([w.files[i]]) : ''}${b('Pick it', () => give(x, true), '', false, `Pick it: ${x}`)}</li>`)}</ul>` : w.options.map((x, i) => b(x, () => give(x, true), i || w.from === 'talk' ? '' : ' pri'))
-    field = { label: w.options.length ? 'In my own words' : 'Your answer', send: () => give(words.trim()), wrong: 'Write your answer first.' }
+    // the reason has its own field there
+    if (!(w.which && w.files)) field = { label: w.options.length ? 'In my own words' : 'Your answer', send: () => give(words.trim()), wrong: 'Write your answer first.' }
   } else if (w?.answer === 'done') {
     const text = words.trim()
     acts = b('It’s done', () => tell({ done: true, ...(text ? { text } : {}) }, 'Marked as done.'), ' pri')
@@ -180,7 +182,7 @@ ${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check
     field && !wide && !w?.needsWhy ? html`<button key="own" type="button" class="btn qt" onclick=${own_}>${field.label}</button>` : null,
     canDecide(w) ? html`<button key="you" type="button" class="btn qt" ?disabled=${busy} onclick=${() => tell({ text: DECIDE }, `${it.name} decides, and tells you what it took.`)}>You decide</button>` : null,
     id && it.kind !== 'spends' ? html`<button key="later" type="button" class="btn qt" ?disabled=${busy} onclick=${() => void askTomorrow(cx, [it], { back })}>Ask me tomorrow</button>` : null,
-    w?.from === 'talk' && (!fold || boxed) ? html`<button key="none" type="button" class="btn qt" ?disabled=${busy} onclick=${() => tell({ aside: true }, 'You put it aside.')}>No answer needed</button>` : null,
+    w?.from === 'talk' && !(w.which && w.files) && (!fold || boxed) ? html`<button key="none" type="button" class="btn qt" ?disabled=${busy} onclick=${() => tell({ aside: true }, 'You put it aside.')}>No answer needed</button>` : null,
     shown ? html`<a key="place" class="btn qt" href=${place[1]}>${place[0]}</a>` : null,
     room ? html`<a key="room" class="btn qt" href=${cx.href('talk', { sub: [room.id, w ? w.id : it.key] })}>Open the conversation</a>` : null,
   ].filter(Boolean)

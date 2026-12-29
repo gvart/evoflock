@@ -1,7 +1,7 @@
 import type { Wants } from './wants.ts'
 import { changeMe, NOBODY, type AboutMe } from './about-me.ts'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, rmSync, statfsSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { oneLine } from './board.ts'
@@ -63,13 +63,13 @@ export type Kind = keyof typeof KINDS
 export type BrainWord = { id: number; direction: 'in' | 'out'; text: string; at: number; readAt: number | null; n?: number | null; files?: string | null; answers?: number | null; /** a question of the creature: what to choose from, as [{text, file}] */ ask?: string | null; /** what a question is about and what stands still until the answer, as {about, stops}; or {settles}: these words take that question back */ brief?: string | null }
 type Choice = { text: string; file: string | null; /** one of several questions that a creature asks its owner at once: what it would take, what can be pressed, whether the answer is a file, and who needs it */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string; /** the kind of a connection that the question asks for */ connect?: string }
 /** What a creature says of its question: the subject, and what cannot go on until it is answered. */
-export type Brief = { about?: string; stops?: string; /** two works of a draft that is trained: by this the lab knows whose is which (trainings.ts) */ which?: string }
+export type Brief = { about?: string; stops?: string; /** two works of a draft that is trained: by this the lab knows whose is which (trainings.ts) */ which?: string; /** the lab made them, never a creature: which pair of how many, and what both had alike */ pair?: { n: number; of: number; minutes: number; programs: string[] } }
 function briefOf(v: unknown): Brief & { settles?: number } {
   let b: Record<string, unknown> | null
   try { b = typeof v === 'string' ? JSON.parse(v) : null } catch { return {} }
   if (typeof b !== 'object' || b === null) return {}
   const about = line(b.about)?.slice(0, 60), stops = line(b.stops)?.slice(0, 200)
-  return { ...(about ? { about } : {}), ...(stops ? { stops } : {}), ...(typeof b.which === 'string' && /^[0-9a-f]{8}$/.test(b.which) ? { which: b.which } : {}), ...(Number.isSafeInteger(b.settles) ? { settles: b.settles as number } : {}) }
+  return { ...(about ? { about } : {}), ...(stops ? { stops } : {}), ...(typeof b.which === 'string' && /^[0-9a-f]{8}$/.test(b.which) ? { which: b.which } : {}), ...(b.pair ? { pair: b.pair as NonNullable<Brief['pair']> } : {}), ...(Number.isSafeInteger(b.settles) ? { settles: b.settles as number } : {}) }
 }
 const MAX_PARTS = 8
 /** What a creature gives to choose from; null when that is no list of answers. */
@@ -742,7 +742,7 @@ export class Chat {
         try { files = this.filesOf((JSON.parse(b.files ?? '[]') as { id: string }[]).map((f) => f.id), l) } catch { /* not its own, or gone: the words stand alone */ }
         const answers = b.answers ? this.one("SELECT word_id FROM feed WHERE creature = ? AND life = ? AND n = ? AND kind = 'said'", creature, l.life, b.answers)?.word_id as number | undefined : undefined
         // words that take a question back answer it: it waits no more
-        const { settles, ...brief } = briefOf(b.brief), settled = settles === undefined ? undefined : this.one('SELECT id FROM words WHERE room_id = ? AND brain_id = ? AND creature = ? AND life = ? AND ask IS NOT NULL ORDER BY id DESC LIMIT 1', roomId, settles, creature, l.life)?.id as number | undefined
+        const { settles, pair: _, ...brief } = briefOf(b.brief), settled = settles === undefined ? undefined : this.one('SELECT id FROM words WHERE room_id = ? AND brain_id = ? AND creature = ? AND life = ? AND ask IS NOT NULL ORDER BY id DESC LIMIT 1', roomId, settles, creature, l.life)?.id as number | undefined
         const ask = choicesOf(b.ask)
         link(this.put(room, l, { text: b.text, files, at: b.at, answers: settled ?? answers ?? null, ask, brief: ask ? brief : null }), b)
       }
@@ -817,7 +817,7 @@ export class Chat {
   // ---- a creature's question to the owner alone: answered by the owner's words to it, put aside, or taken back by itself
   private asksOf(w: Row): { open: boolean; chose: string | null } {
     const a = this.one('SELECT text, kind FROM words WHERE answers = ? AND (creature = 0 OR creature = ?) AND gone_at IS NULL ORDER BY id DESC LIMIT 1', w.id as number, w.creature as number)
-    const chose = a?.kind === 'said' ? (JSON.parse(w.ask as string) as Choice[]).find((c) => c.text === a.text)?.text ?? null : null
+    const chose = a?.kind === 'said' ? (JSON.parse(w.ask as string) as Choice[]).find((c) => c.text === a.text || (w.brief && briefOf(w.brief).which && String(a.text).startsWith(`${c.text}, `)))?.text ?? null : null
     return { open: !a && w.gone_at === null, chose }
   }
   /** Every one that still waits, of those who live, the newest first. */
@@ -830,6 +830,20 @@ export class Chat {
     const w = this.one("SELECT a.text FROM words w JOIN words a ON a.answers = w.id AND a.creature = 0 AND a.kind = 'said' AND a.gone_at IS NULL WHERE w.ask IS NOT NULL AND json_extract(w.brief, '$.which') = ? ORDER BY a.id DESC LIMIT 1", which)
     return w ? String(w.text) : null
   }
+  /** Two works that the lab made for a draft, asked in the room with the one that trains it. That one is not told: it could look at the
+   *  files, and hears of them when its person has chosen. */
+  askPair(creature: number, q: { text: string; answers: string[]; files: { name: string; data: Buffer }[]; brief: Brief }): void {
+    const l = this.me(creature)
+    if (!l) return
+    const files = q.files.map((f) => { const id = this.newFileId(); writeFileSync(this.fileAt(id), f.data, { mode: 0o640 }); return this.keep(id, null, f.name, f.data.length) })
+    this.tx(() => { this.put(this.room(this.roomWith(creature)), l, { text: q.text, files, ask: q.answers.map((text, i) => ({ text, file: files[i]?.id ?? null })), brief: q.brief }) })
+  }
+  /** Both files of such a question, as A and B; null when nobody was asked, or one of them is gone. */
+  pairOf(which: string): [FileRef, FileRef] | null {
+    const w = this.one("SELECT * FROM words WHERE ask IS NOT NULL AND gone_at IS NULL AND json_extract(brief, '$.which') = ? LIMIT 1", which), v = w && this.view(w), [a, b] = v?.ask?.map((o) => v.files.find((f) => f.id === o.file)) ?? []
+    return a && b ? [a, b] : null
+  }
+  asksPair(which: string): boolean { return this.one("SELECT 1 FROM words WHERE ask IS NOT NULL AND json_extract(brief, '$.which') = ? LIMIT 1", which) !== undefined }
   /** One of them; null when it doesn't wait any more. */
   question(id: number): WordView | null {
     const w = this.one("SELECT * FROM words WHERE id = ? AND kind = 'said' AND creature <> 0 AND ask IS NOT NULL", id)

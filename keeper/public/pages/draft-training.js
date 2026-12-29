@@ -8,6 +8,7 @@ import { chip, empty } from '../lib/parts.js'
 import { atWork, average, canAgain, choiceOf, chooseLink, doing, inTurn, newest, perRound, pips, right, roundsOf, scored, standing, verdict } from '../lib/trainings.js'
 import { ask, did, icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { board, liveWorks, pairs, scoreOf } from '../lib/works.js'
 import { askToTrain, trainerOf } from './draft-parts.js'
 
 const MOST = 8
@@ -64,13 +65,15 @@ function picks(cx, l) {
 }
 function changes(cx, l, compare) {
   const list = l.versions.toReversed(), was = (v) => l.versions.findLast((x) => x.n < v.n && x.own && !x.past)
-  const score = (v) => { if (!v.own) return v.state === 'runs' ? 'at work' : v.state === 'waits' ? 'waits' : 'not measured'; const a = average(v); if (v.whole === false) return `${a}, does not count`; if (v.past) return `${a} in an earlier exam`; const b = was(v) && average(was(v)); return b === undefined ? `${a}` : a === b ? `${a}, as before` : `${a}, ${a > b ? 'up' : 'down'} from ${b}` }
+  const score = (v) => { if (l.work && !v.own) return scoreOf(v, l); if (!v.own) return v.state === 'runs' ? 'at work' : v.state === 'waits' ? 'waits' : 'not measured'; const a = average(v); if (v.whole === false) return `${a}, does not count`; if (v.past) return `${a} in an earlier exam`; const b = was(v) && average(was(v)); return b === undefined ? `${a}` : a === b ? `${a}, as before` : `${a}, ${a > b ? 'up' : 'down'} from ${b}` }
   return html`<section class="k-card dt-wh"><h2>What changed</h2>${list.map((v) => html`<div class="dt-v" key=${v.n}><p><b>Version ${v.n}</b>${v.state === 'runs' ? chip('now', 'on') : ''}<span>${score(v)}</span></p>${v.whole === false ? html`<p class="sm">The lab had cut off a part of the tasks or of the draft, so this score says nothing.</p>` : ''}${v.note ? html`<p class="sm">${v.note}</p>` : ''}${v.added.map((x) => html`<p class="ad"><b>Added</b> <span class="sf">${x}</span></p>`)}${v.removed.map((x) => html`<p class="rm"><b>Taken out</b> <span class="sf">${x}</span></p>`)}${!v.note && !v.added.length && !v.removed.length ? html`<p class="sm">${v.n === 1 ? 'The first one' : 'No line changed'}</p>` : ''}</div>`)}${compare ? html`<button type="button" class="btn" onclick=${compare}>Compare two versions</button>` : ''}</section>`
 }
+/** One that is trained by its work: what is made now, what was chosen, and each pair. */
+const byWork = (cx, l) => html`${atWork(l) || inTurn(l) || newest(l).state === 'failed' ? html`<section class="k-card"><h2>Version ${newest(l).n}${l.now?.works ? `, pair ${l.now.works.pair} of ${l.now.works.of}` : ''}${atWork(l) ? ', right now' : ''}</h2>${l.now?.task ? html`<p class="sf">“${l.now.task}”</p>` : ''}${liveWorks(l)}<p class=${`tnw ${atWork(l) ? '' : 'off'}`}><i aria-hidden="true"></i>${standing(l)}</p></section>` : ''}${board(cx, l)}${pairs(l)}`
 /** The tab. `compare`: opens the box that shows two versions side by side, where there are two files. */
 export function training(cx, d, l, run, { compare }) {
   if (!l) { const c = trainerOf(d); return empty(`${d.name} was not trained here yet`, c ? `Ask ${nameOf(c)} to train it. You then see each task, both answers, and what every version adds to the model alone.` : 'The agent that wrote it does not live here. You can train it yourself in the lab.', html`<button type="button" class="btn pri" onclick=${() => void did(() => askToTrain(cx, d))}>Train it</button>`) }
-  return html`<p class="dt-aim"><span class="sm">It has to be good at</span><span class="sf">${l.skill}</span></p>${before(l)}<div class="dr-two dt-two"><div class="dr-col">${scores(cx, l)}${tasks(cx, l, run)}${picks(cx, l)}</div>${changes(cx, l, compare)}</div>`
+  return html`<p class="dt-aim"><span class="sm">It has to be good at</span><span class="sf">${l.skill}</span></p>${before(l)}<div class="dr-two dt-two"><div class="dr-col">${l.work ? byWork(cx, l) : ''}${scores(cx, l)}${l.work ? '' : tasks(cx, l, run)}${picks(cx, l)}</div>${changes(cx, l, compare)}</div>`
 }
 
 // ---- one task, with both answers

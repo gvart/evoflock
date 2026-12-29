@@ -1,4 +1,5 @@
 import { WORK_TESTS } from './trial-work.ts'
+import type { WorkKind } from './work-files.ts'
 
 /** The tests that are there from the first day. Each has ten tasks that are counted, and ten more of the same kind, `more`:
  *  those are for practice, and for a last look at the winner of a breeding, as whoever was chosen by some tasks looks better on
@@ -12,7 +13,7 @@ export type Look = { words: string[][]; never?: string[] } | { never: string[] }
 export type WorkFile = { name: string; text: string }
 /** `work`: it is not asked but done, by a copy that lives for it, with its tools. `files` lie in its home, and what it leaves in
  *  the files named in `result` is counted together with what it hands in. */
-export type Task = { ask: string; /** what it remembers besides, only for this task */ notes?: string[]; look: Look; work?: { files: WorkFile[]; result: string[] } }
+export type Task = { ask: string; /** what it remembers besides, only for this task */ notes?: string[]; look: Look; work?: { files: WorkFile[]; result: string[]; /** a film, a picture or a sound is made, which a person judges (training-works.ts): where its file goes in the lab, how long it may take, and the programs that are brought along, from whose home */ make?: { kind: WorkKind; to: string; minutes: number; programs: string[]; from: number } } }
 export type Test = { id: string; name: string; about: string; tasks: Task[]; more: Task[]; /** written here, when */ made?: number; /** the wish an AI wrote it from */ wish?: string; /** made of finished jobs */ jobs?: true; /** it was written to measure a draft that is trained here: whoever trains it must not see it, so it is offered to nobody */ exam?: true; /** its answers are as long as its tasks ask for, not one to five sentences */ free?: true }
 
 const half = (t: Task[]): Pick<Test, 'tasks' | 'more'> => ({ tasks: t.slice(0, 10), more: t.slice(10) })
