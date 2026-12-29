@@ -858,7 +858,7 @@ urgent first, with the sentence to show, and `counts` for each reason:
 | `odd` | something from Said vs did that can go on or run again, done while it slept and never told; or a program run as another person of the computer; or its record was changed | you call it fine. A changed record stays |
 | `asks` | something waits for your answer; see below. A call or an act of a role waits 7 days | you answer |
 | `spends` | with a model that has a price: since midnight it used 90% of its limit in money; or at least $1 and twice its usual day; or $5 where it has lived less than three days. With your plan: since midnight it used 10% of the week and twice its usual day (20% where three days are not known yet); or half of the five hours; or 90% of its part of the week | it is paused, or gets a limit today |
-| `wrote` | a message you have neither answered nor put aside; to read it is not enough | you write to it, or put it aside |
+| `wrote` | a message in plain words that asks you something, neither answered nor put aside; to read it is not enough | you write to it, or put it aside |
 
 **Two numbers for every page.** `count` says how many need you: the rows, and what is in `others`. Pages about agents show
 this one. The menu and the chats say how many *things* wait, as one agent can have several: `allWaiting` in
@@ -960,6 +960,9 @@ your files; what you left empty says "You decide.", and the agent goes on by its
 - The reason `spends` has an `id` too, for one day. `POST /api/needs/<id>` with `{"fine":true}` says that it is fine: it is not told again that day.
 - The reason `wrote` has an `id` of its own. `POST /api/needs/<id>` with `{"aside":true}` puts aside all that it wrote up to that message; what it writes later
   is in the list again. Without an `id` (its host has an older version) it can only be answered.
+- A message that only tells you something does not wait: Talk counts it as unread, and that is all. Whether one asks is read from its words (`keeper/src/asks-you.ts`):
+  a question mark in any language, outside of code, quotes, headings and links, or a request such as "please send me" in English, German and Russian.
+  In doubt it asks. The newest that only tells is in `news`, `{id, name, reason}` for each agent until you write to it, which is how Telegram passes it on.
 - A finished job, a finished part of a project and a finished experiment need no answer, so they are not in this list. The
   first two are marked `fresh` where they are.
 
