@@ -1,8 +1,8 @@
 // What every page of the new look is checked for, beside what it does.
 import type { Page } from '@playwright/test'
 
-/** Whether anything sticks out sideways. */
-export const sideways = (page: Page) => page.evaluate(() => [document.documentElement, document.querySelector('#page > .body')!].some((e) => e.scrollWidth > e.clientWidth))
+/** Whether anything sticks out sideways. Between two pages there is none for a moment, so it waits for one. */
+export const sideways = (page: Page) => page.evaluate(async () => { for (let i = 0; i < 100 && !document.querySelector('#page > .body'); i++) await new Promise((r) => setTimeout(r, 50)); return [document.documentElement, document.querySelector('#page > .body')!].some((e) => e.scrollWidth > e.clientWidth) })
 /** What is too small to press on a phone: under 44 pixels. Links inside a sentence may be. */
 export const small = (page: Page) => page.evaluate(() => [...document.querySelectorAll('#pg a, #pg button, #pg input')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && !e.classList.contains('skip') && !e.closest('p') && !e.matches('.vh, [type=checkbox], [type=radio]') && (r.height < 44 || r.width < 44) }).map((e) => e.textContent || e.id))
 /** Words that are too small, or too close in colour to what is under them. */
