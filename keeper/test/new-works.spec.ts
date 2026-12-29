@@ -107,7 +107,11 @@ test('the choice in Talk is blind, takes a reason, and says whose it was only af
   await card.getByLabel('Why').fill('it is calmer')
   await fits(page); expect(await bad(page)).toEqual([])
   await shot(page, 'card')
-  await page.setViewportSize({ width: 390, height: 844 }); await card.scrollIntoViewIfNeeded(); await fits(page); await shot(page, 'card-390'); await page.setViewportSize({ width: 1440, height: 900 })
+  await page.setViewportSize({ width: 390, height: 844 })
+  // the narrow page draws the card anew, so the one that was found can be gone; the reason that was typed stays
+  await expect(() => card.scrollIntoViewIfNeeded({ timeout: 1000 })).toPass()
+  await expect(card.getByLabel('Why')).toHaveValue('it is calmer')
+  await fits(page); await shot(page, 'card-390'); await page.setViewportSize({ width: 1440, height: 900 })
   await card.getByRole('button', { name: 'B is better' }).click()
   await expect(p.getByText('You chose the one by Vista, version 1. The other was by the model alone.')).toBeVisible({ timeout: 15_000 })
   await expect(p.locator('.abd > div').first()).toContainText('by the model alone')
