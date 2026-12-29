@@ -1092,6 +1092,8 @@ is; its limits stay in any case, and `undo` gives each its own day back. `pause`
 - Its model gave no answer: your words try it again after 1, 2, 4, 8 and then every 15 minutes.
 - Only these hold your words back: a pause, a plan that is used up, no sign-in, no model that works, and the minutes or the money you gave it for the day.
 
+What an agent is told when it wakes begins with your words, whole. The rest has a limit of 24,000 characters (12,000 for a model that holds fewer than 64,000 tokens). When it does not fit, what matters least is shortened first, and the agent is told near the beginning which parts were shortened and that all of it is in `wake-text.md` in its data folder until the wake ends. News from the Lab, projects and jobs that finds no room stays unread and comes during the wake.
+
 A message to one alone is always taken, also when that agent's computer is too busy to answer. It is kept in the house and brought in order, tried again after 3, 10, 30 and then every 60 seconds, later every 5 minutes, also after a restart. Until then it has
 `sending: "waits"` in the list of messages; `"lost"` means that it can't get there any more, for example because its life is over or it lives on its own now. Agents get a smaller share of the processor than the house when both need it, so the pages stay quick.
 
@@ -1477,17 +1479,30 @@ You sign in at the service itself, never here: the app keeps no password of thes
 
 | Kind | What you enter | What a creature can do |
 |---|---|---|
-| **YouTube** | a Client ID and Client secret of your own from Google, then you sign in with Google | `my_channel`, `find_videos`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
-| **Instagram and TikTok** | a key of Buffer, where you connected your accounts | `list_accounts`, `find_posts`, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
+| **YouTube** | a Client ID and Client secret of your own from Google, then you sign in with Google | `my_channel`, `find_videos`, the numbers with `video_numbers`, `where_viewers_leave` and `how_viewers_came`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
+| **Instagram and TikTok** | a key of Buffer, where you connected your accounts | `list_accounts`, `find_posts` with the numbers of each post, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
 
 **Setting up YouTube**, about five minutes, once:
 
 1. Open [Google's page](https://console.cloud.google.com/auth/overview/personal) with the Google account of the channel. Make a project if it asks for one, and choose **Personal**. Such an app works only for your own account, so Google checks nothing and the sign-in does not end after a week.
 2. Make a client of the type **Desktop app**. Copy the Client ID and the Client secret at once: Google shows the secret only then.
-3. Switch on **YouTube Data API v3** for the same project, in the library of APIs.
-4. In Evoflock: Connections, Add a connection, YouTube. Paste both, then **Sign in with Google**, choose the channel, and tick both boxes. If your browser is on another computer than Evoflock, it ends on a page that can't be reached: copy its address and paste it.
+3. Switch on **YouTube Data API v3** and **YouTube Analytics API** for the same project, in the library of APIs.
+4. In Evoflock: Connections, Add a connection, YouTube. Paste both, then **Sign in with Google**, choose the channel, and tick all three boxes. If your browser is on another computer than Evoflock, it ends on a page that can't be reached: copy its address and paste it.
 
 **Setting up Instagram and TikTok:** make an account at [Buffer](https://publish.buffer.com), which is free for three accounts, and connect Instagram and TikTok there. Instagram must be a business or creator account. Then make a key under Settings, API, that may read and write posts and files, and paste it in Evoflock. Both services let only programs that they have checked post for everyone to see. Buffer is one of them, Evoflock is not.
+
+**Learning from the numbers.** Looking at them needs no yes. The guide of both connections tells a creature how to use them: look about three days after a video is public, compare videos of about the same length, go to the place where people left, write down what was tried and what came of it, and change one thing in the next video. A few videos prove little, and it is told to say so.
+
+| | YouTube | Instagram and TikTok, through Buffer |
+|---|---|---|
+| Views, likes, comments, shares | yes | yes, as far as the service tells Buffer |
+| How long people watched on average | yes | yes, for videos |
+| Where in the video they leave, and what they watch again | yes, once enough people watched | no, only in the service's own app |
+| How they came, and what they searched for | yes | no |
+| How often a cover was seen and clicked | no, only in YouTube Studio | no |
+| How fresh | two to three days late | once a day |
+
+A sign-in from before 0.24.0 may not see how long people watch: sign in again on the page of the connection, and switch on the second API. Until then all the rest works. An agent sees numbers of the whole audience, never who watched, and nothing about money.
 
 - **What it can't do:** delete or change a video or a post, answer comments, or change your account. You take the sign-in back at [Google](https://myaccount.google.com/connections), or the key at Buffer.
 - **Made with AI.** A creature has to say whether a voice, a face or a scene looks real but was made by AI. You see the answer before your yes, and the service is told. For YouTube it also has to say whether the video is for children.
@@ -1539,6 +1554,42 @@ The third door, for a program that has a tool server of its own, such as Blender
 - **A creature sees the tools that server offers and can use one.** Nothing else of the protocol is passed on, and what the server asks in return (a model's answer, a file list) is turned down.
 - **Every use waits for your yes** while the creature asks first, also a tool that says it only reads: nobody here has looked at that server. The yes shows the tool and everything that goes in. With "On their own" there is no yes any more.
 - **What this does not prevent.** The tool server is a program on your computer with your rights, not Evoflock's: what its tools can do, a creature can do through them once you say yes. Blender's add-on has a tool that runs any Python in Blender, which is as much as running any program as you. So read what a yes shows, and think twice before "On their own" for such a program. Only start tool servers that you trust; the app does not check them. And as with every door: a house that someone else has taken over can ask the app for a tool use without asking you, so open programs only to a house you run yourself.
+
+### GitHub
+
+Press Connect GitHub, sign in on GitHub's own page and choose there which projects your agents may see. Then you are back, and tick who may use it.
+There is no key to copy. Connect a second account the same way: each stands by itself, with its own projects and its own ticks.
+If an agent may use two accounts that both reach the same organization, git takes the first of them for it.
+
+**What an agent can do.** It uses git as it knows it (`git clone https://github.com/owner/project`, commit, `git push`) and has tools to list its projects, read issues and
+pull requests, see how the checks went, open an issue or a pull request, and comment. Its commits carry your address without your mailbox (`<number>+<name>@users.noreply.github.com`),
+and pull requests and comments appear in your name at GitHub.
+
+**What it can never do,** whatever is set: push to the main branch, push tags, change or delete a branch that isn't its own, merge, or change files below `.github/workflows`.
+There is no tool for merging. Protect your main branch at GitHub too, as you would against a mistake of your own.
+
+**Each project has a setting** on the page of the connection. By itself: it opens pull requests alone. Asks you first: you see each one in Talk before it goes out.
+Only reads: it can clone and read, not push. A private project starts with By itself, a public one with Asks you first. **A push isn't asked about:**
+a branch pushed to a public project can be seen by everybody at once, and checks that run on every branch run for it. Choose Only reads where that matters.
+
+**Who holds the key.** Only your house. Git and the tools of an agent speak to a helper there (`keeper/src/github-git.ts`, `keeper/src/github-app.ts`), which reads what a push would change
+before GitHub gets it, and adds the key. evoflock.com finishes the sign-in and has the key made new every eight hours, because GitHub wants a secret for both that would be none in an app
+everybody can download. What it passes on is locked for your house, and it keeps nothing. Your projects never pass through it. If the site is away for longer than a key lasts, work at GitHub waits.
+A home brought back from a copy asks you to sign in again, because a key is made new only once.
+
+**To take it back,** remove the connection here, and at GitHub under [Applications](https://github.com/settings/installations).
+
+**With a key instead.** For a GitHub server of your own choose Use a key instead. That is the plain connection: calls to the API, no git, and one setting for all its projects.
+
+| Call | |
+|---|---|
+| `POST /api/connections/github`, `POST /api/connections/<id>/github` | begins a sign-in, new or again: `{url, state, direct}`. `direct`: the browser finds its way back by itself |
+| `GET /api/connections/github/<state>` | how far it is: `{made}`, the id of the connection or null, and `wrong` |
+| `POST /api/connections/signed` `{address}` | ends it with the address the browser came to. `GET /auth/github` does the same for the browser itself |
+| `GET /api/connections/<id>/projects` | its projects: `id`, `name`, `private`, `link`, `write` (your account may change it), `may` |
+| `PATCH /api/connections/<id>` `{projects: {"<id>": "alone" or "ask" or "look"}}` | the setting of single projects |
+
+Tested with a stand-in for GitHub and real git, not yet with a real account.
 
 ## Telegram on your phone
 
@@ -1858,12 +1909,12 @@ You say what should be done, one creature does it, and you get the result back: 
 ## Automatic jobs
 
 On the page Work, choose "When something happens" instead of "Now". Three tiles say it as a sentence: when, who, does what. Those there are stand on Work under "By themselves". You say once what should be done and by whom, and each time something happens outside, that is given as a job.
-Four things can start one: a call from another program (`call`), a new e-mail (`mail`), a new issue on GitHub (`issues`), and a new or changed file in a folder (`files`).
+These can start one: a call from another program (`call`), a new e-mail (`mail`), a new or changed file in a folder (`files`), a website that stops answering (`site`), and on GitHub a new issue (`issues`), a new pull request (`pulls`), a label that is put on (`labels`) and a build that failed (`builds`). Your home asks GitHub and the website from time to time, so nothing has to reach it from outside.
 
 | Address | What it does |
 |---|---|
-| `GET /api/starts` | all of them (`starts`), with how many jobs each began in the last 24 hours (`today`), the last five, and `trouble`: why nothing comes of it now, in words. `folders`: which can be chosen, or `null` when none is watched |
-| `POST /api/starts` `{kind, name, text, who, most}` | makes one. `text` is what should be done, `who` a creature's number or `"fit"`, `most` the most jobs in 24 hours, 10 unless you say otherwise. With `call` also `results`; with `mail` also `connection`, `from` (a list of addresses, or of what stands after the @), `subject` (words that must be in it) and `anyone`; with `issues` also `connection`, `repo` and `anyone`; with `files` also `folder`. For a `call` the answer has its `key`, this one time |
+| `GET /api/starts` | all of them (`starts`), with how many jobs each began in the last 24 hours (`today`), the last five, and `trouble`: why nothing comes of it now, in words. A `site` also has `down`: since when it is gone and what came instead, or `null`. `folders`: which can be chosen, or `null` when none is watched |
+| `POST /api/starts` `{kind, name, text, who, most}` | makes one. `text` is what should be done, `who` a creature's number or `"fit"`, `most` the most jobs in 24 hours, 10 unless you say otherwise. With `call` also `results`; with `mail` also `connection`, `from` (a list of addresses, or of what stands after the @), `subject` (words that must be in it) and `anyone`; with `issues` and `pulls` also `connection`, `repo` and `anyone`; with `labels` also `connection`, `repo` and `label`; with `builds` also `connection`, `repo` and `branch` (empty: the main one, `*`: every one); with `site` also `url` and `after` (for how many minutes it must be gone, 5 unless you say otherwise); with `files` also `folder`. For a `call` the answer has its `key`, this one time |
 | `PATCH /api/starts/<id>`, `DELETE /api/starts/<id>` | changes it, also `{on: false}`; deletes it. Its jobs stay |
 | `POST /api/starts/<id>/key` | a new key. The old one opens nothing from then on |
 
@@ -1879,10 +1930,16 @@ curl http://your-evoflock:8080/api/call/1 \
 - **What came of it** is at `GET /api/call/<id>/<job>` with the same key, if you allowed that: `state`, `done`, and the `result` without the content of its files. A key can start jobs and read results of its own, nothing else.
 - **What comes from outside is not your word.** The creature gets your text, and below it what came, each line marked with `>`, and is told that you did not write it. A model can still be misled by a text, so give such jobs to one that may do little: its connections ask you first unless you changed that, and it can be kept from the internet and from programs.
 - **E-mails** are looked for once a minute in the inbox of a connected mailbox, and stay unread. Only those from whoever is in `from` count, unless `anyone` is true. A sender can be faked, so this keeps adverts out but proves nothing. The text goes along, up to 20,000 characters with what is around it, and up to 10 files of 5 MB each, as copies. What cannot be passed on is named. An e-mail that is moved into the inbox counts as new. When more than 1,000 wait, the oldest are left out, and when the mail server counts its mails anew, it goes on from there.
-- **Issues** are asked for once a minute through a connection to GitHub, with a key that may read the project. Only issues of its owner, members and collaborators count, unless `anyone` is true. Pull requests don't count.
+- **Issues and pull requests** are asked for once a minute through a connection to GitHub that may read the project. Only those of its owner, members and collaborators count, unless `anyone` is true. A pull request goes along with what it says and its branches, not with the change itself. One that is still a draft counts, and is said to be one.
+- **A label** counts when it is put on an open issue or pull request. Only people who belong to the project can put one on, so with it you choose what is worth a job, also of what strangers wrote. Their text stays a stranger's text. A label that a form of the project gives to whatever a stranger writes with it doesn't count, but one that a program of the project puts on does. Taken off and put on again, it starts another job.
+- **A failed build** is a run of GitHub Actions that failed, could not start or took too long; other services that build are not seen. There is one job for a commit, and none for the same branch while the last one is not over, so an agent that tries to repair it doesn't call itself again and again. The job names the parts that failed, and links to the run. Builds of a stranger's copy of the project never count.
+- **What the connection needs** at GitHub: to read issues for `issues` and `labels`, pull requests for `pulls`, and actions for `builds`.
+- **A website** is asked once a minute, with 10 seconds to answer. An error of its own (500 and above), an expired certificate or no answer means that it is gone; a page that asks for a password or says "not found" is an answer. It must be gone at every look for as long as you said. That starts one job, and the next one comes only after it answered again for as long. A website that doesn't answer when you type it in can't be watched yet.
+- **Which websites:** also one in your own network, like `http://192.168.1.20:3000`. The home asks from its own computer, so that must reach it. For those, the certificate isn't checked, because most are made at home. Never asked are this computer itself (`localhost`; type the address it has in your network) and addresses like 169.254.169.254, where computers in a cloud get their keys. A website out on the internet is not followed when its name or a page that sends on leads into your network. Nothing that a website says is kept or passed on, and in the job its address ends before the `?`.
+- **When the home itself is offline,** a website out there doesn't count as gone. To find that out, it opens a connection to 1.1.1.1 or 9.9.9.9 and looks up evoflock.com or github.com, only when none of those websites answers.
 - **Files** are looked for every 15 seconds, right in the folder that is chosen: at most 20 in one job, each up to 100 MB, as copies. A file counts when it has stopped growing. Hidden files, empty ones, links and folders further down don't.
 - **The folder** that is watched is `WATCH_DIR` in the settings of the web service: `/etc/keeper-web.env` on a bare host, `observatory.env` with Docker, where the folder must also be a volume of the `observatory` service. The user `keeper` must be able to read it. Only this folder and those right in it can be chosen. A house that the desktop app set up has no such folder yet.
-- **The most in 24 hours** also holds for e-mails, issues and files, but nothing of those is lost: the next ones wait. What happens while one is switched off is left out.
+- **The most in 24 hours** holds for all of them, but only calls are refused: the others wait. What happens while one is switched off is left out.
 - The newest 100 jobs of each are kept. Older ones go with their results once they are over.
 - Keys are kept only as hashes, in `KEEPER_DATA/starts.db`. The pages use plain HTTP, so on a network that you don't trust, put something with HTTPS in front.
 
@@ -1955,10 +2012,30 @@ A draft has a page of its own (`#/draft/<id>`). There you read all of it, with e
 
 | Address | What it does |
 |---|---|
-| `GET /api/drafts` | `drafts`, the newest first: `id`, `name`, `at`, `by` (who wrote it), `how` (`wrote`, `grown` in a practice, or `brought`), `about`, `skills`, `needs`, `odd` (lines to look at twice), `tested`, `genome` (its file in the lab, if it is there) `sent` (its files in Talk), `category` and `older`. `away` names those whose home could not be read, and `broken` the files that can't be read as drafts: `name`, `at`, `by` and `why`; one is left out once a newer draft of its name can be read. Kept for 20 seconds |
-| `GET /api/drafts/<id>` | `draft`, the whole file as `genome`, and its `odd` lines. The `id` comes from the name, the genes and the needs, so a copy has the same one |
+| `GET /api/drafts` | `drafts`, the newest first: `id`, `name`, `at`, `by` (who wrote it), `how` (`wrote`, `grown` in a practice, or `brought`), `about`, `skills`, `needs`, `odd` (lines to look at twice), `files` (how many it brings), `tested`, `genome` (its file in the lab, if it is there) `sent` (its files in Talk), `category` and `older`. `away` names those whose home could not be read, and `broken` the files that can't be read as drafts: `name`, `at`, `by` and `why`; one is left out once a newer draft of its name can be read. Kept for 20 seconds |
+| `GET /api/drafts/<id>` | `draft`, the whole file as `genome`, and its `odd` lines. The `id` comes from the name, the genes, the needs and the files, so a copy has the same one |
 | `PUT /api/drafts/<id>` | `{"category": …}`: what it is for |
 | `POST /api/drafts/<id>` | lays it with the files of the Lab, once, however often it is asked for; answers with that `genome` |
+
+### The files a draft brings
+
+An agent that made programs for some work can give them to a draft, so that the new agent need not write them anew: `draft_agent` takes `files`, each a file or a whole folder in its home, with a few words on what it is.
+They are copied as they are at that moment. Links, hidden files, installed packages, archives, keys and notes to agents (`CLAUDE.md`, `AGENTS.md`) never come along, and the agent is told what stayed behind. One draft brings at most 200 files and 10 MB.
+
+- **You see them first.** The draft's page has "Files it brings", with a page of all of them (`#/draft/<id>/files`): programs, what they read, and each one to open and read. Recordings and films are not ticked, as they may be yours. A file in which there is a key, or a password that your home knows, can't be ticked.
+- **"Look twice"** stands at a file that asks a server, deletes files, starts words that it puts together itself, has something like a password in it, or can't be read at all, such as a finished program. This finds the plain cases only. No check can promise that a program does no harm.
+- **Your yes is for these files as they are.** "Its own files" on the draft's page is off until you allow them; if you wake the draft without a look, you are asked once. When the agent writes the draft again with a changed file, that is another draft, and you are asked again. Several drafts woken at once from the list come without their files.
+- **Where they are.** In the home of the new agent they lie in `files/`, under the same path as before, and `FILES.md` says what each is. It is told of them in each wake, and may change them. They can do what the agent can do, no more: without programs switched on they can't be started, and without the internet they don't get there.
+- **Packages** that a program needs (from npm or PyPI) don't come along. The agent fetches them itself, if you let it have the internet.
+- **They stay in this home for now.** A file you save or publish names no contents: whoever brings it in elsewhere gets the agent without its files.
+
+In a `.genome` file they stand under `files`, each with `path`, `size`, `sha256`, `run` (it is a program) and `about`, so the signature covers them. What is in them lies in the keeper's data, in `genomes/files`, by checksum, until no file of the Lab names it.
+
+| Address | What it does |
+|---|---|
+| `GET /api/genomes/<id>/files` | `files`, each with what was found: `sort` (`program`, `finished`, `media`, `text`, `picture`, `letters` or `other`), `odd` (`net`, `deletes`, `hidden`, `unread`, `key`), `stays` (not ticked at first) and `never` (`key`, or `gone` when it is not here any more); `mark`, which a yes has to name; and `ours`, whether they may come along |
+| `GET /api/genomes/<id>/files/<n>` | one of them, by its place in the list |
+| `POST /api/creatures` | with `"from": {"genome": "<id>", "files": {"mark": "…", "take": [0, 2]}}` it brings these; without `files` it brings none |
 
 A draft that an agent here wrote counts as this house's own when it is given away, and is signed with the house's key. A file that another house signed does not, whoever here had it.
 

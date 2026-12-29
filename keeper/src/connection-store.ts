@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { guideNow, kindOf, type Kind, type May, type Values } from './connection-kinds.ts'
 import { decide, type Rule } from './access-rules.ts'
 import type { Money } from './connection-uses.ts'
+import type { Projects } from './github-app.ts'
 import { makeDir } from './models.ts'
 import { keyFor, readSealed, writeSealed, type Place } from './seal.ts'
 
@@ -16,6 +17,7 @@ export type Connection = {
   given: { creature: number; life: number }[]
   /** in dollars: what the person says one use costs, and the most for a day. Counted by the relay */ money?: Money
   test?: { at: number; ok: boolean; say: string }
+  /** of GitHub: what may be done in single projects, by their numbers (github-app.ts) */ projects?: Projects
 }
 /** `free`: whom nobody needs to ask before they change something with a connection that may do so alone. Everybody else asks. */
 export type Store = { v: 1; kinds: Kind[]; connections: Connection[]; free?: { creature: number; life: number }[]
@@ -43,7 +45,8 @@ export function saveStore(dir: string, s: Store): void {
 /** What a creature may do with it now: the stricter of what the connection says and what it says of the creature. */
 export function mayNow(s: Store, c: Connection, creature: number): May {
   const life = c.given.find((g) => g.creature === creature)?.life
-  const own: May = c.may === 'alone' && !s.free?.some((f) => f.creature === creature && f.life === life) ? 'ask' : c.may
+  // where each project says whether to ask, that counts
+  const own: May = c.may === 'alone' && kindFor(c)?.signs !== 'github' && !s.free?.some((f) => f.creature === creature && f.life === life) ? 'ask' : c.may
   const act = policyOf(s, c, creature, life, 'act')
   // a policy never gives more than the connection does
   return act === null || act === 'allow' ? own : act === 'ask' ? (own === 'look' ? 'look' : 'ask') : 'look'

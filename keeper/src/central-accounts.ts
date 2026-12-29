@@ -56,6 +56,8 @@ function readCentral(dir: string): Central[] {
   if (old && now && !isDeepStrictEqual(old, now)) throw new Refused(500, 'there are two lists of accounts, an encrypted one and an older one, and they differ; move one of the two files away')
   return now ?? old ?? []
 }
+/** The passwords in it, to find them where they should not be. */
+export const centralSecrets = (dir: string): string[] => readCentral(dir).map((a) => a.secret)
 function save(dir: string, list: Central[]): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   chmodSync(dir, 0o700)

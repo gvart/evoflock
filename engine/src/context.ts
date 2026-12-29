@@ -79,11 +79,60 @@ export const SYSTEM: string = systemText(FIRST_NATURE);
 export const CANVAS =
   "You have a canvas: ~/canvas/index.html, a page of your own made of HTML, CSS and JavaScript, with anything beside it. It has no network. It is yours; use it or leave it.";
 
-const MAX_CHARS = 12_000;
+/** The most a wake is told, in characters, without what its person wrote: that is never shortened. */
+export const MAX_CHARS = 24_000;
+const SMALL_CHARS = 12_000; // for a model that holds little at once
+const SMALL_WINDOW = 64_000; // tokens
 const MAX_MEMORIES = 8;
-const MAX_SECTION = 2_000; // self and goals each
 
-const cap = (t: string) => (t.length > MAX_SECTION ? `${t.slice(0, MAX_SECTION - 1)}…` : t);
+/** A part of what a wake is told. One without `least` is always told whole. */
+type Part = {
+  text: string;
+  /** what it is called where it is said that it was shortened */
+  name?: string;
+  /** it may be shortened to so many characters, but no further */
+  least?: number;
+  /** it is never longer than this, also where there is room */
+  most?: number;
+  /** the tool that shows all of it, when there is one */
+  by?: string;
+  /** what is shortened first has the lowest number */
+  rank?: number;
+};
+
+const CUT = "\u2026 (shortened)";
+// at the end of a line or of a word, where one is near, and never within a character
+function shorten(text: string, max: number): string {
+  const s = text.slice(0, Math.max(0, max - CUT.length)).replace(/[\uD800-\uDBFF]$/, "");
+  const at = [s.lastIndexOf("\n"), s.lastIndexOf(" ")].find((n) => n > s.length * 0.8);
+  return `${at === undefined ? s : s.slice(0, at)}${CUT}`;
+}
+
+/** Puts the parts together within `max`. What matters least is shortened first, and what was shortened is said near the
+ *  beginning, with where to find it. Goes over `max` rather than leave out what has to be told. */
+export function fit(parts: Part[], max: number, keep?: (whole: string) => string | null): string {
+  const told = parts.map((p) => (p.most !== undefined && p.text.length > p.most ? shorten(p.text, p.most) : p.text));
+  const size = () => told.reduce((n, t) => n + t.length + 2, 0);
+  const cut = () => parts.filter((p, i) => told[i] !== p.text);
+  const order = parts.map((p, i) => ({ p, i })).filter(({ p }) => p.least !== undefined).sort((a, b) => (a.p.rank ?? 0) - (b.p.rank ?? 0));
+  if (cut().length > 0 || size() > max) {
+    const room = max - NOTE_ROOM;
+    for (const { p, i } of order) {
+      const over = size() - room;
+      if (over <= 0) break;
+      const to = Math.max(p.least!, told[i]!.length - over);
+      if (to < told[i]!.length) told[i] = shorten(p.text, to);
+    }
+  }
+  const short = cut();
+  if (short.length > 0) {
+    const file = keep?.(parts.map((p) => p.text).join("\n\n")) ?? null;
+    const names = short.map((p) => `${p.name}${p.by ? ` (${p.by} shows all of it)` : ""}`).join("; ");
+    told.splice(1, 0, `This text was too long to give you whole, so these parts are shortened: ${names}.${file ? ` All of it is in ${file} until this wake ends: read there what you need of them before you work on it.` : ""}`);
+  }
+  return told.join("\n\n");
+}
+const NOTE_ROOM = 600; // for the line that says what was shortened
 
 export function duration(ms: number): string {
   const min = Math.max(0, Math.round(ms / 60_000));
@@ -190,54 +239,62 @@ export function buildPrompt(i: {
   rooms?: boolean; // it has a chat with rooms: told of them and of what is new there
   wakeId: number;
   life: LifeFacts;
+  window?: number | null; // how many tokens its model holds, where that is known
+  keep?: (whole: string) => string | null; // keeps the text as it was before it was shortened, and says where
 }): string {
   const { brain } = i;
-  const head: string[] = [];
+  const parts: Part[] = [];
+  const head = { push: (text: string, o: Omit<Part, "text"> = {}) => void parts.push({ text, ...o }) };
   head.push(`It is ${localStamp(i.now, i.zone)} (${i.zone}). ${i.fresh ? "" : `You slept for ${duration(i.asleepMs)}. `}You woke because of: ${i.reason}.`);
   if (i.notice) head.push(`Notice: ${i.notice}`);
   if (i.interrupted) head.push(`Your last wake was cut off before you could rest. You were unconscious for about ${duration(i.asleepMs)}.`);
-  if (i.mind) head.push(i.mind);
-  if (i.canvas) head.push(i.canvas);
-  head.push(`Body: ${describeBody(i.body)}`);
+  // what its person said comes before everything else, and is always told whole
+  const unread = brain.unread();
+  if (unread.length > 0) head.push(`Unread messages from your person. Answer them first, with say, before anything else; then do what they ask:\n${unread.map((u) => `- ${u.line}`).join("\n")}`);
+  const person = i.rooms ? personLine(brain) : null;
+  if (person) head.push(person);
+  // the rooms tell the newest last, and keep to a length of their own
+  const rooms = i.rooms ? roomsSection(brain) : null;
+  if (rooms) head.push(rooms);
+  const last = i.fresh ? undefined : brain.lastWakes(3, "wake").filter((w) => w.id !== i.wakeId).slice(0, 2).find((w) => w.status !== "running" && w.note);
+  if (last?.note) head.push(`Your last note to yourself:\n${last.note}`, { name: "your last note to yourself", least: 2_000, rank: 9 });
   head.push(`${timeLine(i.now, i.endsAt, i.zone, i.energy)}${i.restMin === null ? "" : ` In this part of the day you rest at most ${i.restMin} min between wakes.`}`);
   if (i.day) head.push(i.day);
   if (i.lock) head.push(i.lock);
   if (i.bounds) head.push(i.bounds);
   if (i.lifespan) head.push(i.lifespan);
+  // what it was given to do
+  const { role, jobs, projects, connections, ...life } = i.life;
+  if (jobs) head.push(jobs, { name: "your jobs", by: "job with look", least: 2_000, rank: 8 });
+  if (projects) head.push(projects, { name: "your projects", by: "project_look", least: 2_000, rank: 7 });
+  if (role) head.push(role, { name: "your role", least: 1_000, rank: 6 });
+  if (i.work) head.push(i.work);
+  if (i.mind) head.push(i.mind);
+  if (i.canvas) head.push(i.canvas);
+  head.push(`Body: ${describeBody(i.body)}`);
   const m = brain.mood();
   head.push(`Mood: ${m.word} (valence ${m.valence.toFixed(2)}, arousal ${m.arousal.toFixed(2)})${m.cause ? `, because ${m.cause}` : ""}.`);
-  head.push(lifeSection(i.life));
+  head.push(lifeSection(life), { name: "your face, engine, accounts and board", least: 1_000, rank: 5 });
+  if (connections) head.push(connections, { name: "your connections", least: 1_000, rank: 4 });
   const prev = i.fresh ? undefined : brain.lastWakes(2).find((w) => w.id !== i.wakeId);
   if (prev?.kind === "sleep") {
     const settled = afterSleep(brain, prev.id);
-    if (settled) head.push(settled);
+    if (settled) head.push(settled, { name: "what settled in your sleep", least: 300, rank: 1 });
   }
-  const last = i.fresh ? undefined : brain.lastWakes(3, "wake").filter((w) => w.id !== i.wakeId).slice(0, 2).find((w) => w.status !== "running" && w.note);
-  if (last?.note) head.push(`Your last note to yourself:\n${last.note}`);
-  // messages come before the sections that can grow
-  const person = i.rooms ? personLine(brain) : null;
-  if (person) head.push(person);
-  const unread = brain.unread();
-  if (unread.length > 0) head.push(`Unread messages from your person. Answer them first, with say, before anything else; then do what they ask:\n${unread.map((u) => `- ${u.line}`).join("\n")}`);
-  if (i.work) head.push(i.work);
-  const rooms = i.rooms ? roomsSection(brain) : null;
-  if (rooms) head.push(rooms);
   const self = brain.self();
-  if (self) head.push(`Who you are, in your words:\n${cap(self)}`);
+  if (self) head.push(`Who you are, in your words:\n${self}`, { name: "who you are", least: 800, most: 3_000, rank: 2 });
   const voice = readVoice(brain.state(VOICE));
   if (voice.length) head.push(voiceText(voice));
   const goals = brain.goals("active");
-  if (goals.length > 0) head.push(`Your active goals:\n${cap(goals.map((g) => goalLine(g, brain.steps(g.id))).join("\n"))}`);
+  if (goals.length > 0) head.push(`Your active goals:\n${goals.map((g) => goalLine(g, brain.steps(g.id))).join("\n")}`, { name: "your goals", least: 1_000, most: 4_000, rank: 3 });
 
+  const words = unread.reduce((n, u) => n + u.line.length, 0);
+  const max = words + (i.window != null && i.window < SMALL_WINDOW ? SMALL_CHARS : MAX_CHARS);
   const cue = [ownNote(last?.note) ?? "", ...goals.map((g) => g.text), ...unread.map((u) => u.text)].join(" ");
   const mems = cue.trim() ? brain.recall(cue, { limit: MAX_MEMORIES, wakeId: i.wakeId }) : [];
-  const build = (n: number) => {
-    const parts = [...head];
-    if (n > 0) parts.push(`Things you remember:\n${mems.slice(0, n).map((x) => `- [${x.id}, ${x.kind}] ${x.text}`).join("\n")}`);
-    return parts.join("\n\n");
-  };
-  let n = mems.length;
-  let out = build(n);
-  while (out.length > MAX_CHARS && n > 0) out = build(--n);
-  return out.length > MAX_CHARS ? out.slice(0, MAX_CHARS) : out;
+  // recall brings any of them back, so those that find no room are left out without a word
+  let left = max - parts.reduce((n, p) => n + Math.min(p.text.length, p.most ?? Infinity) + 2, 0) - NOTE_ROOM;
+  const lines = mems.map((x) => `- [${x.id}, ${x.kind}] ${x.text}`).filter((l) => (left -= l.length + 1) >= 0);
+  if (lines.length > 0) head.push(`Things you remember:\n${lines.join("\n")}`);
+  return fit(parts, max, i.keep);
 }

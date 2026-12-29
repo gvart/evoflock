@@ -23,7 +23,7 @@ const keep = (v) => { try { localStorage.setItem('genome-licence', v) } catch { 
 /** Who it is about: {kind, id, name, creature, genome (its number in the lab)} */
 async function source(cx) {
   const [kind, id] = cx.sub
-  if (kind === 'draft') { const { draft } = await get(`/drafts/${encodeURIComponent(id ?? '')}`, cx.signal); return { kind, id, name: draft.name, category: draft.category, genome: draft.genome, back: { to: cx.href('draft', { sub: id }), name: draft.name } } }
+  if (kind === 'draft') { const { draft } = await get(`/drafts/${encodeURIComponent(id ?? '')}`, cx.signal); return { kind, id, name: draft.name, category: draft.category, genome: draft.genome, files: draft.files ?? 0, back: { to: cx.href('draft', { sub: id }), name: draft.name } } }
   if (kind === 'agent') { const c = byId(id); return c && !c.host ? { kind, id, name: CHOSEN.get(String(id))?.name ?? nameOf(c), category: c.category, creature: c, back: { to: cx.href('home', { c: c.id }), name: nameOf(c) } } : null }
   if (kind === 'file') { const { genome } = await get(`/genomes/${encodeURIComponent(id ?? '')}`, cx.signal); return { kind, id, name: genome.name, genome: id, back: { to: cx.href('genome', { sub: 'bring' }), name: 'Files' } } }
   return null
@@ -91,7 +91,7 @@ const needsOf = (n) => (n ? [...(n.programs ?? []).map((t) => `The program ${t}`
 function readStep(cx) {
   const s = cx.state, g = s.up.r.genome, odd = s.up.odd, needs = needsOf(g.needs), parts = [...partsIn(g.genes, odd), ...(needs.length ? [{ gene: 'needs', title: 'What it needs', lines: needs.map((text) => ({ text, odd: '' })) }] : [])]
   return html`<div class="dr-two pb-read"><section class="k-card"><div><h2>Everybody will see all of this</h2><p class="sm">Look for names of people. The app can’t tell them from other words.</p></div>${readAll(parts)}</section>
-<div class="dr-col"><section class="k-card"><h2>Left out for you</h2><ul class="pb-l"><li class="ok">${icon('check', 17)}<span>Memories and dreams. They never leave this computer.</span></li>${leftOut(s.up.r.out ?? [])}</ul></section>
+<div class="dr-col"><section class="k-card"><h2>Left out for you</h2><ul class="pb-l"><li class="ok">${icon('check', 17)}<span>Memories and dreams. They never leave this computer.</span></li>${cx.data.who.files ? html`<li class="ok">${icon('check', 17)}<span>${cx.data.who.files === 1 ? 'The file it brings' : `The ${cx.data.who.files} files it brings`}. Files of an agent can’t be published yet, so it goes without them.</span></li>` : ''}${leftOut(s.up.r.out ?? [])}</ul></section>
 ${odd.length ? html`<section class="k-card"><h2 class="pb-w">${icon('warn', 19)}${odd.length === 1 ? 'One line' : `${odd.length} lines`} to look at twice</h2><p class="sm">A command, a link or something like an order. People see this mark too, before they wake it.</p></section>` : ''}
 <label class="pb-tick"><input type="checkbox" checked=${s.ticked ? '' : null} onchange=${(_e, el) => cx.set({ ticked: el.checked })}><span>I read all of it. It is mine to share, and nothing in it is private.</span></label>
 <button type="button" class="btn pri go" ?disabled=${!s.ticked} onclick=${() => { cx.set({ step: 'page' }); cx.el.scrollTop = 0 }}>Go on to its page</button></div></div>`

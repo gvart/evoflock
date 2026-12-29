@@ -41,6 +41,6 @@ export const lackLines = (name: string, l: Lack): string[] => [
 /** Who may use a connection of which kind, from the list of all connections. */
 export function kindsBy(connections: { kind: string; usable: boolean; who: number[] }[]): Map<number, Set<string>> {
   const by = new Map<number, Set<string>>()
-  for (const c of connections) if (c.usable) for (const id of c.who) by.set(id, (by.get(id) ?? new Set()).add(c.kind))
+  for (const c of connections) if (c.usable) for (const id of c.who) by.set(id, (by.get(id) ?? new Set()).add(c.kind === 'githubapp' ? 'github' : c.kind))
   return by
 }

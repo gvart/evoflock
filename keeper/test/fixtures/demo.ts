@@ -18,7 +18,7 @@ import { makeSteward, type Steward, type StewardOptions } from '../../src/stewar
 import type { Places } from '../../src/house-parts.ts'
 import { moveIn } from '../../src/move-in.ts'
 import type { Binder, BoundsView } from '../../src/bounds-set.ts'
-import { hashPassword, startWeb, type Web } from '../../src/web.ts'
+import { hashPassword, startWeb, type Web, type WebOptions } from '../../src/web.ts'
 import { containerWorld } from './container.ts'
 import { lifeWorld } from './life.ts'
 import { createBrain } from './seed.ts'
@@ -96,7 +96,7 @@ function switches(): Binder {
 }
 
 /** `size`: how many live there, up to twelve; 0 is a house that was only just installed. `models`: what its models need more. */
-export async function demo(o: { telegram?: { api?: string; every?: number }; evoflock?: { base?: string; every?: number; keys?: string[] }; outside?: { watch?: string; every?: number; askEvery?: number }; port?: number; size?: number; /** nobody said yet who looks after the home */ asksHome?: boolean; timeZone?: string; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
+export async function demo(o: { telegram?: { api?: string; every?: number }; evoflock?: { base?: string; every?: number; keys?: string[] }; outside?: WebOptions['outside']; port?: number; size?: number; /** nobody said yet who looks after the home */ asksHome?: boolean; timeZone?: string; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
   const c = containerWorld(), { e } = lifeWorld(), { keeperData } = c.roots, clock = Date.now
   // whoever has agents was asked already who looks after the home, unless a test is about that
   if (o.size !== 0 && !o.asksHome) keepHome(keeperData, { later: true })
