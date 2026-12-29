@@ -332,3 +332,15 @@ test('the steps of one agent fit on a phone', async ({ page }) => {
   expect(await pale(page)).toEqual([])
   if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/phone.png` })
 })
+
+test('a step that waits for the lab says so, in the plan and on its card', async ({ page }) => {
+  const p = work.projects.create({ name: 'Nine drafts', about: 'Train them', team: [1, 2], lead: 1, steps: [{ title: 'Train the first two', who: 2, after: [] }], start: true })
+  const mine = (work.projects.seenBy({ creature: 2, life: 1 })!.projects as any[]).find((x) => x.name === 'Nine drafts').project
+  work.step(2, 'take', { project: mine, step: 1 })
+  work.step(2, 'wait', { project: mine, step: 1, drafts: ['Assay', 'Manager'] })
+  const wrong = await enter(page, `#/projects/${p.id}`)
+  await expect(page.getByText('Waits for the Lab: Assay and Manager').first()).toBeVisible()
+  await expect(page.getByText('Moss trains Assay and Manager in the Lab, and goes on by itself when the result is there.')).toBeVisible()
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/step-lab.png` })
+  expect(wrong).toEqual([])
+})

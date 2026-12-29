@@ -17,7 +17,7 @@ export type RightsClient = {
   agents(words: string): Promise<Record<string, unknown>>;
   tests(): Promise<unknown>;
   test(a: Record<string, unknown>): Promise<Record<string, unknown>>;
-  training(): Promise<unknown>;
+  training(draft?: string): Promise<unknown>;
   train(a: Record<string, unknown>): Promise<Record<string, unknown>>;
   which(a: Record<string, unknown>): Promise<Record<string, unknown>>;
 };
@@ -36,7 +36,7 @@ export function rightsFrom(url: string | undefined, token: string | undefined): 
     if (!r.ok) throw new Error(r.status === 404 && v?.error === "not found" ? "this cannot be asked for here. Say it to your person" : typeof v?.error === "string" ? v.error : `no answer (${r.status})`);
     return v;
   };
-  return { mine: () => ask(""), ask: (a) => ask("/ask", a), project: (a) => ask("/project", a), keep: (a) => ask("/keep", a), agents: (words) => ask(`/agents?q=${encodeURIComponent(words)}`), tests: () => ask("/tests"), test: (a) => ask("/test", a), training: () => ask("/training"), train: (a) => ask("/train", a), which: (a) => ask("/which", a) };
+  return { mine: () => ask(""), ask: (a) => ask("/ask", a), project: (a) => ask("/project", a), keep: (a) => ask("/keep", a), agents: (words) => ask(`/agents?q=${encodeURIComponent(words)}`), tests: () => ask("/tests"), test: (a) => ask("/test", a), training: (draft) => ask(`/training${draft === undefined ? "" : `?draft=${encodeURIComponent(draft)}`}`), train: (a) => ask("/train", a), which: (a) => ask("/which", a) };
 }
 
 const WAITS = "Your person was asked and only has to press a button. You are told what they say, also while you work, and you need not tell them where to press or ask again. Go on with something else until then, or rest: a yes wakes you.";

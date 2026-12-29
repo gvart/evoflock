@@ -187,3 +187,13 @@ test('how sure a result is: task by task, in one sentence, and measured again wi
   await expect(p.getByRole('listitem').filter({ hasText: 'Quill' })).toContainText(/2 rounds\s*26 of 40/)
   expect(wrong).toEqual([])
 })
+
+test('when the lab has used its part of the plan, the page says when training goes on, once at the top and on each draft that waits', async ({ page }) => {
+  const until = Date.now() + 2 * 60 * MIN, waits = (id: string, name: string) => line(id, name, [{ ...v(1, '', '', ''), own: undefined, alone: undefined, run: undefined, state: 'waits', until, why: 'The lab has used its part of the plan, and leaves the rest to the agents. It goes on by itself from 14:00.' }])
+  await mocked(page, { ...TRAINING, shut: until, lines: [waits('a', 'Assay'), waits('c', 'Quill')] })
+  const wrong = await enter(page, house.base, '#/untried', { width: 1440, height: 900 }), clock = await page.evaluate((t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), until)
+  await expect(here(page).getByText(`Training goes on by itself at ${clock}.`)).toHaveCount(1)
+  await expect(here(page).getByText(`It goes on at ${clock}`)).toHaveCount(2)
+  await shot(page, 'lab-shut')
+  expect(wrong).toEqual([])
+})

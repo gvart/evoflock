@@ -114,7 +114,7 @@ export function makeMixing(o: Mixing) {
     if (!q.a.length || !q.b.length) throw new Refused(409, 'there is nothing to compare: not both of them give something that they believe or like')
     const cost: Estimate = await estimateFor(models, m, [{ calls: 1, bytes: Buffer.byteLength(q.system + q.prompt), answer: USUAL, atMost: AT_MOST }])
     if (!go) return { ok: true, estimate: cost }
-    if (!cost.fits) throw new Refused(409, tooLittle(cost.short))
+    if (!cost.fits) throw new Refused(409, tooLittle(cost))
     if (d.help?.state === 'running') throw new Refused(409, 'this is being looked at already')
     const mine: Help = d.help = { state: 'running', model: m.id }, stop = d.stop = new AbortController()
     const over = (h: Partial<Help>) => { Object.assign(mine, h) }

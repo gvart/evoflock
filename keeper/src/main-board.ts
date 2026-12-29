@@ -63,7 +63,7 @@ const role = roleForCreature({ people, chat, board, ask: (c) => helper(c), how, 
 } })
 // and the projects it is in with others
 const projects = new Projects(join(keeperData, 'board', 'projects.db'), systemNow, people, () => chat)
-const project = projectForCreature({ projects, chat, how })
+const project = projectForCreature({ projects, chat, how, ask: (c) => helper(c) })
 // and how it asks its person for what it may not do yet
 /** What one is good at, in its own words: its three strongest skills. */
 const canDo = (id: number): string[] => {

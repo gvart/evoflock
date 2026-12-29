@@ -106,7 +106,7 @@ test('three pairs are made one after the other, chosen blind, and only then does
   await w.talk()
   const l2 = await w.line(), hidden = JSON.stringify(l2)
   for (const word of ['"a":', '"first"', '"own"', '"file"', '"run"']) assert.ok(!hidden.replace(/"tally":\{[^}]*\}/g, '').includes(word), `${word} in ${hidden}`)
-  const mine = JSON.stringify((await w.ok({ do: 'training-mine', by: w.id }) as any).training.mine)
+  const mine = JSON.stringify((await w.ok({ do: 'training-mine', by: w.id, draft: l2.name }) as any).training.mine)
   assert.ok(!mine.includes('Rain number') && mine.includes('waits for your person'), mine)
   const q = w.chat.questions(), [first] = q.toReversed() as any[]
   assert.deepEqual([q.length, first.files.map((f: any) => f.name), first.asks.pair], [3, ['A.mp4', 'B.mp4'], { n: 1, of: 3, minutes: 15, programs: ['ffmpeg', 'brush'] }])
