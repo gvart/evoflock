@@ -670,3 +670,22 @@ test('a result that waits for a yes carries what was handed in, and whoever is i
   assert.deepEqual([news(2), news(1)], [[['back', 1, true]], [['wants', 1, true]]])
   assert.equal(all.waiting().some((x) => x.kind === 'result'), false)
 })
+
+test('a step rests until the lab has a result: nobody is woken before, whoever does it can take it up earlier, and it goes on by itself', () => {
+  const { all, act, news, states } = world()
+  const p = all.create({ name: 'Nine drafts', team: [1, 2], lead: 1, steps: [{ title: 'Train', who: 2, after: [] }, { title: 'Write it up', who: 1, after: [0] }], start: true })
+  news(1); news(2)
+  act(2, 'take', { step: 1 })
+  assert.equal(act(2, 'wait', { step: 1, drafts: ['Assay', 'Manager'] }).working, false)
+  assert.deepEqual([states(p.id), all.get(p.id).steps[0]!.lab, news(2)], [['waits', 'waits'], ['Assay', 'Manager'], []])
+  assert.deepEqual((all.seenBy({ creature: 2, life: 1 }) as any).projects[0].steps[0].waitsForLab, ['Assay', 'Manager'])
+  no(() => act(2, 'hand_in', { step: 1, text: 'x' }), /rests until the lab/)
+  assert.deepEqual(all.labWaits().map((w) => [w.by.creature, w.drafts]), [[2, ['Assay', 'Manager']]])
+  // taken up before the result
+  act(2, 'take', { step: 1 })
+  assert.deepEqual([states(p.id)[0], all.labWaits()], ['working', []])
+  act(2, 'wait', { step: 1, drafts: ['Assay'] })
+  all.labThere(all.labWaits()[0]!.step, 'Assay: measured')
+  assert.deepEqual([states(p.id), all.get(p.id).steps[0]!.lab, news(2)], [['ready', 'waits'], null, [['lab', 1, true]]])
+  assert.deepEqual(all.labWaits(), [])
+})

@@ -26,6 +26,7 @@ import type { AccessAnswer } from './access.ts'
 import type { AskAnswer } from './asks.ts'
 import type { DoorAnswer } from './door-ask.ts'
 import type { HouseFile } from './moving.ts'
+import type { Copy, NightlyView } from './nightly.ts'
 import type { BoundsView } from './bounds-set.ts'
 import type { Cost, Stretch } from './projects.ts'
 import type { RoleAnswer } from './roles.ts'
@@ -124,6 +125,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** a messa
   /** about a creature on a paired computer and its model in the house */ far?: { entry?: FarEntry; limit?: Limit; token?: string; mind?: ThinksWith | null; /** of the token a creature here uses the connections of the house with */ mark?: string }
   /** what a creature may use */ bounds?: BoundsView
   /** the file of the whole house */ house?: HouseFile
+  /** how it is saved every night, and what copies are in a place that was looked at */ nightly?: NightlyView; copies?: Copy[]
   /** about the roles */ role?: RoleAnswer
   /** about who may reach what */ access?: AccessAnswer
   /** about the experiments */ experiment?: ExperimentAnswer

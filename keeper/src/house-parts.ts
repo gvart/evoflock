@@ -60,7 +60,8 @@ export type TarOptions = { who?: Owner | null; /** only these names in it */ nam
 
 /** All that is in a folder, as a tar. Files may change or go while it is read: a creature may be awake. */
 export async function* pack(dir: string, o: TarOptions = {}): AsyncGenerator<Buffer> {
-  const p = spawn('tar', ['-c', '-S', '--format=posix', '--one-file-system', '--ignore-failed-read', '-C', dir,
+  // in one order and without the times of reading: what did not change is the same bytes the next time
+  const p = spawn('tar', ['-c', '-S', '--format=posix', '--sort=name', '--pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime', '--one-file-system', '--ignore-failed-read', '-C', dir,
     '--anchored', '--no-wildcards', ...(o.without ?? []).map((f) => `--exclude=./${f}`),
     '--no-anchored', '--wildcards', ...(o.never ?? []).map((f) => `--exclude=${f}`),
     ...(o.names ? o.names.map((n) => `./${n}`) : ['.'])], { ...as(o.who), cwd: '/', env: { PATH, LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -105,7 +106,9 @@ export function liveDbs(keeperData: string): string[] {
 }
 /** What of the keeper's folder stays where it is: the password of this house, what it is paired with as somebody else's, what
  *  is made for a moment, and the free model, which is fetched again. */
-export const KEEPER_STAYS = ['moving', 'password.json', 'mirror', 'agent']
+export const KEEPER_STAYS = ['moving', 'password.json', 'mirror', 'agent', 'nightly.json', 'kept']
+/** Where this home saves itself every night, in the folders of the accounts and of the keys. */
+export const NIGHTLY_STAYS = ['nightly.enc', 'nightly.key']
 export const KEEPER_NEVER = ['*.db-wal', '*.db-shm', '*.db-journal', '*.gguf*', '*.tmp', ...HALVES]
 /** What is fetched again rather than carried: it may be made for another kind of processor. */
 export const HOME_WITHOUT = ['engine/node_modules', '.npm/_cacache']

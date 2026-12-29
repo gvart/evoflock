@@ -580,6 +580,9 @@ draft has to be good at. You are asked once, in Talk, with the limits on the car
 - **How sure a result is.** The page and `my_training` say for how many tasks only the draft was right, only the model alone, both, or neither, and one sentence that is worked out from that: for each task the draft's share of right answers less the model's; the mean of these; and a range around it (95 of 100, by Student, as if one more task had gone all the way for each side, less far with more rounds). A difference larger than the range is more than luck. "Measure again" (or `train_draft` with `again: true`) gives the newest version and the model alone the same tasks once more, without the practice, and adds the results up, up to five rounds. A task that was done several times counts once, with its average, as it says nothing about other tasks. Whoever looks again and again finds something by luck in the end, so from the second round on the range is 1.4 times as wide; two that are the same are then called different in at most about 6 of 100 trainings, over all rounds (tried with made-up ones). "At least 40 more answers" is an estimate: the difference stays as it is, and what changes from round to round gets smaller. When even five rounds could not settle it, it says so: that takes other tasks. The code is `keeper/src/sure.ts`.
 - **What you see.** Lab › Training (`#/untried`) shows what is measured right now, task by task, who comes next, and every draft with its score. The tab Training of a draft (`#/draft/<id>/training`) has the line of its versions, what was added and taken out in each, and the tasks; each task shows both answers and why one is right. In the side menu a blue dot marks a draft that is at work.
 - **Limits**, for all drafts together: how many at once (2), how much of a day's share of your plan (a quarter), and above which warmth of the computer nothing new begins (78 °C). What is used counts while a draft is measured; when the part of today is used up, the work stops where it is and goes on when your next day begins, by the clock of the computer that the agents live on. No one is asked a task again that was answered before. The count is careful: 480 questions stand for a day, or the rise of the plan's own number, whichever is less. "Pause all" holds everything, "Stop training" one draft; its agent is told.
+- **When it goes on.** Besides that, the whole Lab stops at its part of your plan (half of the five hours, 60 of 100 of the week), so that your agents keep the rest. Drafts then wait and go on by themselves. The page says from when, and so do `train_draft` and `my_training`.
+- **What its agent reads.** `my_training` is a short list: each draft with where it stands, when a waiting one goes on, and its last score. With `draft` it gives all of that one: every version, how sure the result is, and the practice.
+- **A project step can wait for the Lab.** `project_step` with `do: "wait"` and `drafts` (up to 20 names) lets a step rest until all of them have a result. Nobody is woken for it before; the step says "Waits for the Lab" under Work, and is looked at every minute. A draft that was stopped or could not be measured counts as there, and so does one whose pairs you have all chosen. The agent can take the step up earlier.
 - **Films, pictures and sounds are judged by you.** They can't be counted, so for those the draft is trained by its work: choose "By its work, by you" in the box "Train", or the agent gives `work` to `train_draft` (`kind`: `film`, `picture` or `sound`; `pairs`: 1, 3 or 5; `minutes` for one work: 5, 15 or 30; `programs`: folders of its own that both sides need, up to 5 with 2 GB together).
   - *How a pair is made.* For each version the lab writes new briefs from what the draft has to be good at. Behind each stands the form that both sides have to keep to, such as "(upright, 720 × 1280 pixels, 12 seconds)"; the lab does not measure whether they did. Each is made twice, by a copy with the draft and by the model alone, with the same model, the same programs (ffmpeg is always there) and the same time. The works are made one after the other, in an order that is thrown by dice, so that a small computer stays cool: 3 pairs of 15 minutes take up to 90 minutes. Neither side has the internet or a connection, so a voice that speaks needs its program in the agent's folder. A work is `work.mp4`, `work.png` or `work.mp3` of at most 20 MB.
   - *Blind.* You see both in Talk as A and B, and may say why before you choose. Until then neither a page nor the agent can find out whose is whose: which is A is thrown by dice, names and notes inside the files are taken out, the size is not shown, and the agent gets no file. What can be seen in the work itself stays, of course.
@@ -1980,10 +1983,58 @@ A draft that an agent here wrote counts as this house's own when it is given awa
 
 ## A backup, and moving house
 
-Under Settings, Environments, Backup, everything goes into one encrypted file. A new house, where nobody has lived yet, starts from it with "I have
-a backup" on its first page. Every mind is also copied each night, but to the same disk; the file is what helps when that disk breaks.
+Under Settings, Environments, Backup, a home is saved in two ways: every night by itself, away from this computer, and in one file by hand. Both
+are encrypted, and a new house, where nobody has lived yet, starts from either with "I have a backup" on its first page. Every mind is also
+copied each night to the same disk, which does not help when that disk breaks.
 
-**In the file:** everyone with mind, home folder, versions and history, also those whose lives are over; chats, boards, projects, tests and
+### Every night, by itself
+
+Choose where, choose a password, and that is it. The first night takes long, because everything is sent. After that only what changed is.
+
+| Where | What you need |
+|---|---|
+| **S3 storage** | MinIO, Amazon S3 or any other that speaks S3: its address, a bucket that is there already, an access key and its secret key. A folder, a region and the certificate of your own authority are under "Folder, region, own certificate" |
+| **Another home of yours** | a second computer with Evoflock that this one can reach. There: Backup, "Keep copies for another home", "Make a code". Paste that code here |
+
+With MinIO, use the address for programs (often port 9000), not the one of its web page. The key needs no more than this, for one bucket:
+
+```json
+{ "Version": "2012-10-17", "Statement": [
+  { "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ["arn:aws:s3:::my-bucket"] },
+  { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": ["arn:aws:s3:::my-bucket/*"] } ] }
+```
+
+- **When:** at 04:00, or the hour you choose, by the clock of the computer. If it was off then, as soon as it is back. When a night fails it is
+  tried again every hour, and after 30 hours without a copy it stands under what needs you.
+- **What stays:** the last copy of each of the last seven days, then one a week for four weeks. Older ones are deleted, with everything only they needed.
+- **A memory that you delete for good** stays in the copies made before, so it is gone from there after about five weeks.
+- **The password** has at least 12 characters. The home keeps the key it needs for saving, not the password. Without the password nobody can start
+  a home from the copies, you included, so write it down somewhere else.
+- **One home for each folder.** A second one that saves to the same place is asked first; when it takes over, the first one stops and says so.
+- **After a start from a copy** the new home does not go on saving by itself. Choose the place again, with the same password, and the older copies stay.
+- It works in small steps with rests between them, so that a small computer does not get hot.
+- **Whoever keeps the copies** sees how much there is and when it came, not what is in it. They can delete it, though. Someone with a key to the
+  storage can do that as well, so switch on versions of the bucket if you want to be safe from that.
+- **Keeping copies for another home** stops when less than 1 GB is free on that computer. "Stop" deletes them.
+
+**How it is stored:** everything is cut into pieces of 256 KB to 4 MB, at places that follow from what is in it, so something put in the middle
+of a large file changes only the pieces around it. Each piece is packed, sealed with AES-256-GCM and named by an HMAC of what is in it; a piece that is
+there already is not sent again. `config` holds the key, sealed with a key from the password by scrypt (N = 2^17, r = 8), `days/` has a list of pieces for
+each copy, and `owner` says which home saves there. A copy counts only once all of its pieces are there, and four of them are read back each night.
+
+| Address | What it does |
+|---|---|
+| `GET /api/nightly` | where it stands: `place` (without keys), `hour`, `running`, `last`, `failed`, `copies`, `stored`, `getting`, `lost`, and `keeps`, what is kept for another home |
+| `POST /api/nightly` `{place, password, over}` | tries the place and begins. `place` is `{kind: "s3", address, bucket, key, secret, folder, region, ca}` or `{kind: "home", code}`; `over: true` takes the place over from another home |
+| `PATCH /api/nightly` `{hour}`, `DELETE /api/nightly` | changes the hour; turns it off, and the copies stay |
+| `POST /api/nightly/now`, `/stop` | saves now; stops it until the next night |
+| `POST /api/nightly/look` `{place, password}`, `/fetch` `{id}` | in an empty house: the copies there, and gets one, which then is a file as below |
+| `POST /api/nightly/keep`, `DELETE` | the code for another home; ends it and deletes what came |
+| `/keep/copies/…` | where another home saves itself. Every request is signed with its code (AWS Signature Version 4) |
+
+### One file, by hand
+
+**In the file, and in every copy:** everyone with mind, home folder, versions and history, also those whose lives are over; chats, boards, projects, tests and
 the lab; models, accounts and connections **with their keys**, and what was spent. A model's or a connection's key works in the new house
 at once, so whoever has the file and its password can use them too.
 
@@ -2007,7 +2058,7 @@ only one of them.
   opens it, when there is too little room, and in a house where somebody lives or lived. All of it is checked before anything is written.
 - **Creature 1 of a Raspberry Pi,** which lives on the computer itself and not in a container, needs a house that is installed in the same way.
 - **Only open a file that you made yourself.** It becomes the whole house: its agents, keys and settings.
-- Nothing makes this file by itself. How old your last one is stands on the page.
+- Nothing makes this file by itself; that is what the nightly copies are for. How old your last one is stands on the page.
 
 **How it is closed:** AES-256-GCM in pieces of 1 MB, each with its place in the file, with a key from the password by scrypt (N = 2^17, r = 8).
 
