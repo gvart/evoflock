@@ -54,6 +54,11 @@ export function tallyOf(l: Work[]): Tally {
       : word !== 'about the same' ? `${who} won ${most} of ${of} pairs, more than luck.` : `${who} won ${most} of ${of} ${of === 1 ? 'pair' : 'pairs'}. Luck alone does that ${often(byLuck(most, of))}, so it says little yet.`
   return { own, alone, same, late: n((w) => !!w.late), open: n((w) => w.state === 'ready' || w.state === 'asks'), word, says }
 }
+/** For its trainer: how often a side delivered nothing. Such a pair counts for nobody, and still says that a draft does not finish. */
+export function missedOf(l: Work[]): { your_draft_delivered_nothing?: string; the_model_alone_delivered_nothing?: string } {
+  const all = l.filter((w) => w.state !== 'making').length, n = (s: Side) => l.filter((w) => w.late === s || w.late === 'both').length, own = n('own'), alone = n('alone'), says = (k: number) => `in ${k} of ${all} ${all === 1 ? 'pair' : 'pairs'}`
+  return { ...(own ? { your_draft_delivered_nothing: says(own) } : {}), ...(alone ? { the_model_alone_delivered_nothing: says(alone) } : {}) }
+}
 /** Nothing here says whose is whose before the choice, and neither which was made first, nor how long it took. */
 export const viewOf = (w: Work): WorkView => ({ id: w.id, state: w.state, ...(w.state === 'making' ? {} : { brief: w.brief }), ...(w.late ? { late: w.late } : {}), ...(w.chosen ? { chosen: w.chosen, a: w.a } : {}), ...(w.why ? { why: w.why } : {}), ...(w.doneAt ? { doneAt: w.doneAt } : {}) })
 
@@ -154,8 +159,8 @@ export function makeWorks(h: WorksHost) {
       w.chosen = chosen === 'a' ? w.a : chosen === 'b' ? other(w.a) : chosen
       if (why) w.why = why
       w.state = 'done'; w.doneAt = h.now()
-      const files = await hand(l, v, w), t = tallyOf(v.works!)
-      h.tell(l, `Your person chose between two ${NAMES[l.work?.kind ?? 'film']}s for “${w.brief}” (version ${v.n} of your draft “${l.name}”): ${w.chosen === 'own' ? 'the one by your draft' : w.chosen === 'alone' ? 'the one by the model alone' : w.chosen === 'same' ? 'both are the same to them' : w.chosen === 'none' ? 'neither is good' : 'they named none of the two'}.${w.why ? ` In their words: ${JSON.stringify(w.why)}` : ''}${files.length ? ` Both are in your home folder now, so look at them: ${files.join(' and ')}.` : ''}${v.state === 'done' && !t.open ? ` All pairs of this version are chosen: your draft ${t.own}, the model alone ${t.alone}${t.same ? `, no difference ${t.same}` : ''}. ${t.word === 'better' ? 'That is more than luck.' : t.word === 'worse' ? 'The model alone is better without the draft.' : 'That can still be luck.'} Write the draft again where you see why it lost, and hand it in with train_draft; the lab writes new briefs then.` : ''}`)
+      const files = await hand(l, v, w), t = tallyOf(v.works!), missed = missedOf(v.works!)
+      h.tell(l, `Your person chose between two ${NAMES[l.work?.kind ?? 'film']}s for “${w.brief}” (version ${v.n} of your draft “${l.name}”): ${w.chosen === 'own' ? 'the one by your draft' : w.chosen === 'alone' ? 'the one by the model alone' : w.chosen === 'same' ? 'both are the same to them' : w.chosen === 'none' ? 'neither is good' : 'they named none of the two'}.${w.why ? ` In their words: ${JSON.stringify(w.why)}` : ''}${files.length ? ` Both are in your home folder now, so look at them: ${files.join(' and ')}.` : ''}${v.state === 'done' && !t.open ? ` All pairs of this version are chosen: your draft ${t.own}, the model alone ${t.alone}${t.same ? `, no difference ${t.same}` : ''}. ${missed.your_draft_delivered_nothing ? `It delivered nothing ${missed.your_draft_delivered_nothing}. ` : ''}${t.word === 'better' ? 'That is more than luck.' : t.word === 'worse' ? 'The model alone is better without the draft.' : 'That can still be luck.'} Write the draft again where you see why it lost, and hand it in with train_draft; the lab writes new briefs then.` : ''}`)
       return l
     },
     now(l: Line, r: Run | null): WorksNow | null {
