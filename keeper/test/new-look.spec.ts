@@ -152,7 +152,10 @@ test('the menu at the side has the same places in every size, with the agents in
   await expect(page).toHaveURL(/#\/talk\/\d+$/)
   await main.getByRole('link', { name: /^Agents/ }).click()
   await expect(main.getByRole('link', { name: /^Agents/ })).toHaveAttribute('aria-current', 'page')
+  // the page before is there until this one has come
+  await expect(page.locator('#page h1')).toHaveCount(1)
   await page.getByRole('link', { name: 'Lab', exact: true }).click()
+  await expect(page.locator('#page h1')).toHaveCount(1)
   await expect(page.locator('#page h1')).toHaveText(/^Lab/)
   await expect(own).toHaveCount(0)
 })
