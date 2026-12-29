@@ -194,6 +194,8 @@ for (const [width, theme] of LOOKS) test(`a draft is published from the app, cha
     await expect(page.locator('#page')).toContainText('One line that named a folder of yours: “Samples are in /home/pi/samples.”')
     await expect(page.locator('#page')).toContainText('One line to look at twice')
     await expect(page.locator('.pb-read > .k-card').first()).not.toContainText('/home/pi')
+    // what it needs is in the file too, so it is read here
+    await expect(page.locator('.pb-read > .k-card').first()).toContainText(/What it needs.*The program ffmpeg.*4 GB of memory/s)
     await looks(page, 'read', width)
     await expect(button(page, 'Go on to its page')).toBeDisabled()
     await page.getByRole('checkbox').check()
