@@ -11,7 +11,7 @@ import { Chat } from '../src/chat.ts'
 import { pathsOf } from '../src/creatures.ts'
 import { briefing, briefsFrom } from '../src/training-briefs.ts'
 import { trainingNews } from '../src/training-news.ts'
-import { setOf, tallyOf, type Work } from '../src/training-works.ts'
+import { missedOf, setOf, tallyOf, type Work } from '../src/training-works.ts'
 import { bare, programFolder } from '../src/work-files.ts'
 import { works, type Copy } from './fixtures/works.ts'
 
@@ -45,8 +45,14 @@ test('what may be asked for, the briefs, and what the choices say', () => {
   assert.deepEqual(setOf({ pairs: 5, programs: ['~/programs/blender/'] }, { kind: 'sound', pairs: 1, minutes: 30, programs: [] }), { kind: 'sound', pairs: 5, minutes: 30, programs: ['programs/blender'] })
   for (const no of [{}, { kind: 'text' }, { kind: 'film', pairs: 2 }, { kind: 'film', minutes: 60 }, { kind: 'film', programs: ['a/x', 'b/x'] }]) assert.throws(() => setOf(no))
   for (const no of ['/etc', '../moss', 'a/../../b', '', '-rf', 'a\0b', '.ssh']) assert.throws(() => programFolder(no), Error, no)
-  assert.deepEqual(briefsFrom('Here: {"briefs":["A film  of rain.","a film of rain","Snow, 10 seconds.","Old one"]}', 2, ['Old one!']), ['A film of rain.', 'Snow, 10 seconds.'])
-  assert.throws(() => briefsFrom('{"briefs":["Old one"]}', 1, ['Old one']), /too few/)
+  const b = (brief: string, x: object = { width: 720, height: 1280, seconds: 12 }) => ({ brief, ...x }), from = (medium: 'film' | 'picture' | 'sound', want: number, had: string[], ...briefs: unknown[]) => briefsFrom(`Here: ${JSON.stringify({ briefs })}`, medium, want, had)
+  // the form that both keep to stands behind the words, and one that was asked before is known without it
+  assert.deepEqual(from('film', 2, ['Old one! (wide, 1280 × 720 pixels, 9 seconds)'], b('A film  of rain.'), b('a film of rain'), b('Old one'), b('Snow.', { width: 1280, height: 720, seconds: 10 })), ['A film of rain. (upright, 720 × 1280 pixels, 12 seconds)', 'Snow. (wide, 1280 × 720 pixels, 10 seconds)'])
+  assert.deepEqual([from('picture', 1, [], b('A cover.', { width: 1080, height: 1080 })), from('sound', 1, [], b('A bell.', { seconds: 5 }))], [['A cover. (square, 1080 × 1080 pixels)'], ['A bell. (5 seconds)']])
+  assert.throws(() => from('sound', 1, ['A bell. (7 seconds)'], b('A bell.')), /too few/)
+  // without a form, or with one that cannot be made, it is no brief
+  for (const no of ['A film of rain.', b('x', {}), b('x', { width: 721, height: 1280, seconds: 9 }), b('x', { width: 720, height: 1280 }), b('x', { width: 9000, height: 1280, seconds: 9 }), null]) assert.throws(() => from('film', 1, [], no), /too few/)
+  assert.match(briefing({ wish: 'x', medium: 'film', minutes: 5, want: 1, programs: [], had: [] }).prompt, /"width":1280,"height":720,"seconds":12/)
   assert.match(briefing({ wish: 'x', medium: 'sound', minutes: 5, want: 1, programs: [], had: [] }).prompt, /no spoken words/)
   assert.doesNotMatch(briefing({ wish: 'x', medium: 'sound', minutes: 5, want: 1, programs: ['programs/piper'], had: [] }).prompt, /no spoken words/)
   const l = (s: string): Work[] => [...s].map((c) => ({ id: 'x', brief: 'x', at: 0, first: 'own', a: 'own', state: c === 'w' ? 'asks' : 'done', ...(c === 'l' ? { late: 'own' } : c === 'w' ? {} : { chosen: ({ o: 'own', a: 'alone', s: 'same' } as const)[c as 'o'] }) }))
@@ -59,7 +65,7 @@ test('what may be asked for, the briefs, and what the choices say', () => {
 /** A house where the second agent trains drafts, and its person has said yes. */
 async function trainer(t: TestContext, plays: (c: Copy, own: boolean) => Promise<unknown>) {
   let n = 0
-  const w = await works(t, (c) => plays(c, c.mind.includes('Begins with rain.')), { hook: ({ system }) => (system.startsWith('You write briefs') ? JSON.stringify({ briefs: Array.from({ length: 5 }, () => `Rain number ${++n}, in ten seconds.`) }) : undefined) }), id = w.other, { keeperData } = w.roots
+  const w = await works(t, (c) => plays(c, c.mind.includes('Begins with rain.')), { hook: ({ system }) => (system.startsWith('You write briefs') ? JSON.stringify({ briefs: Array.from({ length: 5 }, () => ({ brief: `Rain number ${++n}, in ten seconds.`, width: 720, height: 1280, seconds: 10 })) }) : undefined) }), id = w.other, { keeperData } = w.roots
   await w.ok({ do: 'creature-model', creature: id, model: 'openrouter' })
   mkdirSync(join(keeperData, 'board'), { recursive: true })
   const home = join(pathsOf(w.roots, id).home, 'home'), send = (c: any, creature?: number) => w.s.handle(creature === undefined ? c : { ...c, creature })
@@ -149,6 +155,9 @@ test('who has nothing in time is named, nobody is asked, and the pair counts for
   await w.talk()
   assert.equal(w.chat.questions().length, 0)
   assert.match(w.news.join('\n'), /the model alone had a picture that can be used after 5 minutes|the model alone had/)
+  const said = (await w.ok({ do: 'training-mine', by: w.id }) as any).training.mine[0].versions[0]
+  assert.deepEqual([said.pairs[0].result, said.the_model_alone_delivered_nothing, said.your_draft_delivered_nothing], ['the model alone failed to deliver: it had nothing that can be used in time', 'in 1 of 1 pair', undefined])
+  assert.deepEqual(missedOf([{ state: 'done', late: 'own' }, { state: 'done', late: 'both' }, { state: 'done', chosen: 'own' }, { state: 'making' }] as Work[]), { your_draft_delivered_nothing: 'in 2 of 3 pairs', the_model_alone_delivered_nothing: 'in 1 of 3 pairs' })
   // its trainer gets the one there is, without a word about who made it in the file
   for (let i = 0; i < 100 && !existsSync(join(w.home, 'works', 'rainmaker-v1-1-draft.png')); i++) await new Promise((r) => setTimeout(r, 20))
   assert.deepEqual(readdirSync(join(w.home, 'works')), ['rainmaker-v1-1-draft.png'])

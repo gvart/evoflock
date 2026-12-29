@@ -55,7 +55,7 @@ export function standing(l, t = house.training) {
   if (l.stopped) return 'You stopped it'
   if (v.state === 'runs') return doing(l)
   if (v.state === 'waits') return { paused: 'Waits, as you paused all training', hot: 'Waits until the computer is cooler', plan: `Today’s part of your plan is used. It goes on ${nextDay(t)}`, asks: `Waits for your yes to ${l.trainer ?? 'its trainer'}` }[t?.holds] ?? (v.until > Date.now() ? `The Lab has used its part of your plan. It goes on ${goesOn(v.until)}` : v.why ? `Waits. ${v.why}` : 'Waits for its turn')
-  return v.state === 'done' ? l.work ? 'Made, and waits for you' : `Measured` : v.why ?? 'It could not be measured'
+  return v.state === 'done' ? l.work ? v.tally?.open ? 'Made, and waits for you' : 'Made' : `Measured` : v.why ?? 'It could not be measured'
 }
 /** Choose in Talk: the way to the one card that asks. */
 export const chooseLink = (href, l, room) => { const c = choiceOf(l); return c && room ? html`<a class="k-chip need tch" href=${href('talk', { sub: c.wait ? [room.id, c.wait.id] : room.id })}>Choose in Talk${icon('next', 14)}</a>` : '' }
