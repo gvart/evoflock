@@ -36,7 +36,7 @@ export type TelegramView = {
   /** also tells of jobs that are done */ jobs: boolean; /** tells only at these hours; null: at once */ at: Times | null; trouble: string | null
 }
 /** One thing to tell. Made only when it is sent: some of it has to be asked for. */
-type Item = { key: string; about: About; make(): Promise<{ say: Say; word?: number }> }
+type Item = { key: string; news?: true; about: About; make(): Promise<{ say: Say; word?: number }> }
 export type TelegramOptions = {
   /** KEEPER_DATA */ dir: string; call: HouseCall; log(payload: Record<string, unknown>): void
   /** for tests: another address in the place of Telegram's, and how often to look for something new */ api?: string; every?: number
@@ -241,10 +241,13 @@ export class Telegram {
     return r.status === 200 ? (r.body.jobs as JobView[]).filter((j) => j.run?.state === 'ready') : []
   }
   /** `open`: the keys of all that still waits, also of what is not to be told. */
-  private async itemsNow(): Promise<{ items: Item[]; open: Set<string>; unseen: Needs['unseen']; later: Set<string> }> {
+  private async itemsNow(): Promise<{ /** `news`: it only tells something */ items: Item[]; open: Set<string>; unseen: Needs['unseen']; later: Set<string> }> {
     const [n, done] = await Promise.all([this.needs(), this.doneJobs()])
-    const items = [
-      ...n.creatures.flatMap((r) => r.reasons.flatMap((x) => (x.kind === 'asks' ? (x.waits ?? []).map((w) => this.ofWait(w, r.id, r.name)) : [this.ofReason(x, r.id, r.name)]))),
+    // what one wrote is passed on with all before it, so what asks something is not told apart from what it wrote after that
+    const told = new Set(n.news.map((x) => String(x.id)))
+    const items: Item[] = [
+      ...n.news.map((x) => ({ ...this.ofReason(x.reason, x.id, x.name), ...(n.creatures.some((r) => String(r.id) === String(x.id) && r.reasons.some((y) => y.kind === 'wrote')) ? {} : { news: true as const }) })),
+      ...n.creatures.flatMap((r) => r.reasons.filter((x) => x.kind !== 'wrote' || !told.has(String(r.id))).flatMap((x) => (x.kind === 'asks' ? (x.waits ?? []).map((w) => this.ofWait(w, r.id, r.name)) : [this.ofReason(x, r.id, r.name)]))),
       ...n.others.map((w) => this.ofWait(w, w.creature?.id, w.creature?.name ?? w.project?.name ?? w.whiteboard?.title ?? 'Someone who is gone')),
       // a result that was seen on a page is no news
       ...done.filter((j) => this.state.jobs && j.run!.fresh).map((j) => this.ofJob(j)),
@@ -400,6 +403,7 @@ export class Telegram {
     let items: Item[] = []
     try { items = (await this.itemsNow()).items } catch (err) { console.error('telegram: what waits already', err) }
     this.count(items)
+    items = items.filter((i) => !i.news)
     this.save()
     this.o.log({ do: 'telegram-person', ok: true, name: this.state.person!.name })
     if (old && old.id !== from.id) await bot.say(old.id, { text: 'Evoflock is not connected to you here any more.' }).catch(() => {})
@@ -462,7 +466,7 @@ export class Telegram {
   }
 
   private async showNeeds(): Promise<void> {
-    const chat = this.state.person!.id, { items, unseen } = await this.itemsNow()
+    const chat = this.state.person!.id, { items: all, unseen } = await this.itemsNow(), items = all.filter((i) => !i.news)
     if (!items.length) { await this.bot!.say(chat, { text: !unseen.length ? 'Nothing needs you now.' : 'Nobody asked for you, but not everyone can be asked just now.' }); return }
     for (const i of items.slice(0, 10)) if (!await this.send(i)) await this.bot!.say(chat, { text: 'One thing can’t be shown now. Look at it in Evoflock.' })
     if (items.length > 10) await this.bot!.say(chat, { text: `And ${items.length - 10} more. You find them in Evoflock.` })
