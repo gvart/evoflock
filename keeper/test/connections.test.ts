@@ -280,7 +280,7 @@ test('a kind of one\'s own: its form, its use, and what is connected keeps the k
   assert.equal((await x.send({ do: 'connection-kind-remove', id: 'github' })).status, 404)
   // each built-in one is whole
   assert.equal(KINDS.length, 25)
-  assert.equal(new Set(KINDS.map((k) => k.id)).size, 24)
+  assert.equal(new Set(KINDS.map((k) => k.id)).size, 25)
   for (const k of KINDS) if (k.use && k.use.how !== 'tools') assert.ok(k.fields.some((f) => f.id === k.use!.secret) && (k.use.base || k.fields.some((f) => f.id === k.use!.address)), k.id)
 })
 
