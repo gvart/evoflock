@@ -8,6 +8,8 @@ import { fileOf, hasTools, isToolCall, readyTool, toolPlace, tryTools } from './
 import { Refused } from './formats.ts'
 import type { Held, HeldFiles } from './held-files.ts'
 import { api, lookAgain, mailOf, ownersOf, projectsOf } from './github-app.ts'
+import { secretsOfGrant } from './grants.ts'
+import { serviceKey } from './service-keys.ts'
 import { githubNews, newsAsk } from './github-news.ts'
 import { gitAddress, gitRoute } from './github-git.ts'
 import { partOf, sizeOfFile, Unsure, type At } from './tool-kit.ts'
@@ -42,7 +44,7 @@ const anyForm = (s: string) => [...s].map((c) => {
 }).join('')
 function hiderOf(c: Connection): (b: Buffer) => Buffer {
   const kind = kindFor(c), use = kind?.use
-  const secrets = (kind?.fields ?? []).filter(isSecret).map((f) => c.values[f.id]).filter((v): v is string => typeof v === 'string' && v !== '')
+  const secrets = (kind?.fields ?? []).filter(isSecret).map((f) => c.values[f.id]).filter((v): v is string => typeof v === 'string' && v !== '').concat(kind?.signs === 'service' || kind?.signs === 'github' ? secretsOfGrant(c.values.grant) : [])
   const coded = secrets.flatMap((s) => [s, ...(use?.user ? [`${c.values[use.user] ?? ''}:${s}`] : [])]).flatMap((s) => [Buffer.from(s).toString('base64').replace(/=+$/, ''), Buffer.from(s).toString('base64url')])
   if (!secrets.length) return (b) => b
   const plain = new RegExp(secrets.map(anyForm).join('|'), 'gi'), code = new RegExp(coded.map(literal).join('|'), 'g')
@@ -77,7 +79,9 @@ type Count = (looks: boolean, path: string, does?: Does) => (status: number | nu
 const NEVER_THERE = /^(ENOTFOUND|ECONNREFUSED|EAI_AGAIN)$/
 type How = { gone?: AbortSignal; ms?: number; free?: boolean; /** programs of a stranger may make this call: every one needs a yes, also one that only looks, as an address can carry something out */ each?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null; /** whether a branch is one that whoever calls pushed */ mine?: (repo: number, branch: string) => boolean }
 const inTime = (o: How) => { const late = AbortSignal.timeout(o.ms ?? MAX_MS); return { late, signal: AbortSignal.any([late, ...(o.gone ? [o.gone] : [])]) } }
-const atOf = (c: Connection, o: How, signal: AbortSignal): At => ({ values: c.values, signal, zone: o.zone ?? 'UTC', now: Date.now(), key: createHash('sha256').update(JSON.stringify([c.id, c.kind, c.values, o.who ?? ''])).digest('hex'), ...(o.held ? { held: o.held } : {}), ...(c.projects ? { projects: c.projects } : {}), ...(o.mine ? { mine: o.mine } : {}) })
+const atOf = (c: Connection, o: How, signal: AbortSignal): At => ({ values: c.values, signal, zone: o.zone ?? 'UTC', now: Date.now(), key: createHash('sha256').update(JSON.stringify([c.id, c.kind, c.values, o.who ?? ''])).digest('hex'), ...(o.held ? { held: o.held } : {}), ...(c.projects ? { projects: c.projects } : {}), ...(o.mine ? { mine: o.mine } : {}), ...(kindFor(c)?.signs === 'service' ? { fresh: (was?: string) => serviceKey(c.values, serviceOf(c), was) } : {}) })
+/** Whom somebody signed in at, for what is said about it. */
+const serviceOf = (c: Connection) => { const by = kindFor(c)?.by; return by === 'google' ? 'Google' : by === 'buffer' ? 'Buffer' : URL.parse(String(c.values.address))?.host ?? 'the service' }
 const codeOf = (err: unknown) => { const e = err as { code?: unknown; cause?: { code?: unknown } }; return String(e.cause?.code ?? e.code ?? '') }
 /** What went wrong while a tool was used, in words that hold nothing secret. */
 function wrongOf(c: Connection, err: unknown, late: AbortSignal, unsure: boolean): Refused {
@@ -367,6 +371,13 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
         if (what === 'projects') return json(res, { projects: await projectsOf(c.values, signal) })
         return json(res, { say: await tryTools(c.kind, atOf(c, {}, signal)) })
       } catch (err) { if (err instanceof Refused) throw err; throw new Refused(502, 'GitHub cannot be reached right now') }
+    }
+    // tried here too, for the same reason
+    const signed = /^\/signed\/([a-z0-9]{1,40})\/try$/.exec(address)?.[1]
+    if (signed) {
+      const c = readable().connections.find((x) => x.id === signed && kindFor(x)?.signs === 'service')
+      if (!c) throw new Refused(404, 'no such connection')
+      return json(res, await tryConnection(c, 20_000))
     }
     const a = asks()
     if (!a) throw new Refused(503, 'what waits for a yes cannot be read')

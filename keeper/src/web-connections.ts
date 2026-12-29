@@ -30,7 +30,7 @@ const PICTURES = '/api/connection-pictures', MAX_PICTURE = 1024 * 1024
 export const bringsPicture = (req: IncomingMessage, path: string) => req.method === 'POST' && path === PICTURES && /^application\/octet-stream\b/i.test(req.headers['content-type'] ?? '')
 
 /** Whether it answered: GET and POST /api/connections, PATCH and DELETE of one, POST .../sign to sign in at the service itself and POST /api/connections/signed {address} to end that, PUT .../creatures/<n> {give}, PUT /api/connections/creatures/<n> {asks}, POST .../test
- *  of a saved one and POST /api/connections/test of a form, POST /api/connections/github and .../<id>/github to sign in at GitHub, GET /api/connections/github/<state> of how far that is, GET .../projects of what it may work on there, GET .../uses?before= of what was done with one; the same without the last two for /api/connection-kinds. A
+ *  of a saved one and POST /api/connections/test of a form, POST /api/connections/github and .../<id>/github to sign in at GitHub, GET /api/connections/github/<state> of how far that is, POST /api/connections/in {kind, address?, trust?} and .../<id>/in to sign in at any other service with one press, GET /api/connections/in/<state>, GET .../projects of what it may work on there, GET .../uses?before= of what was done with one; the same without the last two for /api/connection-kinds. A
  *  picture for a kind is sent to POST /api/connection-pictures, which gives its name for `icon`. */
 export function connectionPages({ ask, json, readBody, withName, log, pictures, now, portHere, hereAt, far, farCreatures }: Needs) {
   /** The command an address and its body mean; null when there is none. */
@@ -38,16 +38,18 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
     if (method === 'POST' && path === '/api/connections') return { do: 'connection-add', set: body }
     if (method === 'POST' && path === '/api/connections/test') return { do: 'connection-test', set: body }
     if (method === 'POST' && path === '/api/connections/github') return { do: 'connection-github', origin: null }
+    if (method === 'POST' && path === '/api/connections/in') return { do: 'connection-in', origin: null, port: null, kind: body.kind, address: body.address, trust: body.trust }
     if (method === 'POST' && path === '/api/connections/signed') return { do: 'connection-signed', address: body.address }
     if (method === 'POST' && path === '/api/connection-kinds') return { do: 'connection-kind-add', set: body }
     const kind = new RegExp(`^/api/connection-kinds/${ID}$`).exec(path)?.[1]
     if (kind) return method === 'PATCH' ? { do: 'connection-kind-change', id: kind, set: body } : method === 'DELETE' ? { do: 'connection-kind-remove', id: kind } : null
     const asker = /^\/api\/connections\/creatures\/(\d{1,4})$/.exec(path)?.[1]
     if (asker) return method === 'PUT' ? { do: 'connection-asks', creature: Number(asker), asks: body.asks } : null
-    const [, id, test, sign, hub, creature] = new RegExp(`^/api/connections/${ID}(?:(/test)|(/sign)|(/github)|/creatures/(\\d{1,4}))?$`).exec(path) ?? []
+    const [, id, test, sign, hub, into, creature] = new RegExp(`^/api/connections/${ID}(?:(/test)|(/sign)|(/github)|(/in)|/creatures/(\\d{1,4}))?$`).exec(path) ?? []
     if (!id) return null
     if (sign) return method === 'POST' ? { do: 'connection-sign', id, port: null } : null
     if (hub) return method === 'POST' ? { do: 'connection-github', origin: null, id } : null
+    if (into) return method === 'POST' ? { do: 'connection-in', origin: null, port: null, id } : null
     if (test) return method === 'POST' ? { do: 'connection-test', id } : null
     if (creature) return method === 'PUT' ? { do: 'connection-give', id, creature: Number(creature), give: body.give } : null
     return method === 'PATCH' ? { do: 'connection-change', id, set: body } : method === 'DELETE' ? { do: 'connection-remove', id } : null
@@ -101,9 +103,9 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
         else json(res, 200, { uses: r.connect.uses.map(({ creature, gone, ...u }) => ({ ...u, creature: gone ? { id: creature, name: null, gone } : withName(creature) })) })
         return true
       }
-      const state = /^\/api\/connections\/github\/([\w-]{1,100})$/.exec(path)?.[1]
+      const [, where, state] = /^\/api\/connections\/(github|in)\/([\w-]{1,100})$/.exec(path) ?? []
       if (state) {
-        const r = await ask({ do: 'connection-github-state', state })
+        const r = await ask({ do: where === 'in' ? 'connection-in-state' : 'connection-github-state', state })
         if (!r.ok) failed(r)
         else json(res, 200, { made: r.connect!.made, ...(r.connect!.told ? { wrong: r.connect!.told } : {}) })
         return true
@@ -130,6 +132,7 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
     try { if (method !== 'DELETE' && !/\/(test|sign|github)$/.test(path) || path === '/api/connections/test') body = obj(await readBody(req)) } catch (err) { json(res, 400, { ok: false, error: (err as Error).message }); return true }
     const c = commandOf(method, path, body)!
     if (c.do === 'connection-sign') c.port = portHere?.(req) ?? null
+    if (c.do === 'connection-in') Object.assign(c, { port: portHere?.(req) ?? null, origin: hereAt?.(req) ?? null })
     if (c.do === 'connection-github') c.origin = hereAt?.(req) ?? null
     if (afar) {
       if (!far || (c.do !== 'connection-give' && c.do !== 'connection-asks')) { json(res, 404, { ok: false, error: 'no such creature' }); return true }
@@ -142,7 +145,7 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
     const x = r.connect?.about
     log({ do: c.do, ok: r.ok, ...(x ? { connection: x.name, kind: x.kind } : {}), ...(c.do === 'connection-give' ? { creature: afar ? `${afar[1]}:${afar[2]}` : c.creature, give: c.give === true } : c.do === 'connection-asks' ? { creature: afar ? `${afar[1]}:${afar[2]}` : c.creature, asks: c.asks === true } : {}), ...(r.error && !r.connect?.wrong ? { error: r.error } : {}) })
     if (!r.ok) failed(r)
-    else json(res, 200, { ok: true, ...(x ? { id: x.id } : {}), ...(r.connect?.kind ? { kind: r.connect.kind } : {}), ...(r.connect?.test ? { test: r.connect.test } : {}), ...(r.connect?.note ? { note: r.connect.note } : {}), ...(r.connect?.url ? { url: r.connect.url, direct: c.do === 'connection-sign' ? c.port !== null : c.do === 'connection-github' && c.origin !== null } : {}), ...(r.connect?.state ? { state: r.connect.state } : {}) })
+    else json(res, 200, { ok: true, ...(x ? { id: x.id } : {}), ...(r.connect?.kind ? { kind: r.connect.kind } : {}), ...(r.connect?.test ? { test: r.connect.test } : {}), ...(r.connect?.note ? { note: r.connect.note } : {}), ...(r.connect?.url ? { url: r.connect.url, direct: c.do === 'connection-in' ? r.connect.direct === true : c.do === 'connection-sign' ? c.port !== null : c.do === 'connection-github' && c.origin !== null } : {}), ...(r.connect?.state ? { state: r.connect.state } : {}), ...(c.do === 'connection-in' && r.connect?.made ? { made: r.connect.made } : {}) })
     return true
   }
 }

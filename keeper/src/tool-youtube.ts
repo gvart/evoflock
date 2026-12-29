@@ -1,7 +1,7 @@
 import { seenAs } from './file-types.ts'
 import { Refused } from './formats.ts'
 import { GOOGLE, tokenOf } from './google-sign.ts'
-import { answerOf, forgotten, partOf, remembered, sizeOf, sizeOfFile, Unsure, type At, type File, type Line, type Tool } from './tool-kit.ts'
+import { answerOf, forgotten, partOf, remembered, sizeOf, sizeOfFile, Unsure, withSecret, type At, type File, type Line, type Tool } from './tool-kit.ts'
 
 /** A channel on YouTube, by YouTube's own API and the person's own key. Nothing here can delete or change what is there. */
 type Obj = Record<string, any>
@@ -12,10 +12,13 @@ export const PAUSE = { ms: 2000 }
 const WHO: Record<string, string> = { private: 'Only you', unlisted: 'Everyone who has the link', public: 'Everyone' }
 
 async function access(at: At): Promise<string> {
+  if (at.fresh) return at.fresh()
   const { client, pass, grant } = at.values
   if (!grant) throw new Refused(422, 'nobody has signed in at Google yet. Sign in on the page of this connection')
   return remembered(at, 'access', async () => String((await tokenOf({ grant_type: 'refresh_token', client_id: String(client), client_secret: String(pass), refresh_token: String(grant) }, at.signal)).access_token), 45 * 60_000)
 }
+/** One question with the key; that of a sign-in with one press is made new once when it is not accepted. */
+const keyed = async (at: At, call: (key: string) => Promise<Response>) => (at.fresh ? withSecret(at, call) : call(await access(at)))
 const SAID: Record<string, string> = {
   quotaExceeded: 'the uses of YouTube for today are used up. They come back at midnight in California', uploadLimitExceeded: 'the channel has uploaded as many videos as YouTube allows for now. Try again tomorrow',
   youtubeSignupRequired: 'this Google account has no channel yet. Your person makes one on youtube.com', accessNotConfigured: '“YouTube Data API v3” is not switched on for this key. Your person switches it on in the Google Cloud console',
@@ -35,13 +38,13 @@ async function wrongOf(r: Response, at: At, said = SAID): Promise<Refused> {
   return new Refused(r.status === 404 ? 404 : r.status < 500 ? 422 : 502, said[reason] ?? `YouTube said no${words ? `: ${words}` : ` (${r.status})`}`)
 }
 async function get(at: At, path: string, q: Record<string, string>): Promise<Obj> {
-  const r = await fetch(`${GOOGLE.api}${path}?${new URLSearchParams(q)}`, { redirect: 'error', signal: at.signal, headers: { authorization: `Bearer ${await access(at)}` } })
+  const r = await keyed(at, (key) => fetch(`${GOOGLE.api}${path}?${new URLSearchParams(q)}`, { redirect: 'error', signal: at.signal, headers: { authorization: `Bearer ${key}` } }))
   if (!r.ok) throw await wrongOf(r, at)
   return JSON.parse((await sizeOf(r, 5_000_000)).toString('utf8')) as Obj
 }
 /** A report of the numbers, each row by the names of its columns. YouTube counts for two or three days before it shows something here. */
 async function report(at: At, q: Record<string, string>): Promise<Obj[]> {
-  const r = await fetch(`${GOOGLE.numbers}?${new URLSearchParams({ ids: 'channel==MINE', ...q })}`, { redirect: 'error', signal: at.signal, headers: { authorization: `Bearer ${await access(at)}` } })
+  const r = await keyed(at, (key) => fetch(`${GOOGLE.numbers}?${new URLSearchParams({ ids: 'channel==MINE', ...q })}`, { redirect: 'error', signal: at.signal, headers: { authorization: `Bearer ${key}` } }))
   if (!r.ok) throw await wrongOf(r, at, { ...SAID, ...NO_NUMBERS })
   const v = JSON.parse((await sizeOf(r, 5_000_000)).toString('utf8')) as Obj, names = (v.columnHeaders as Obj[] ?? []).map((c) => String(c.name))
   return (v.rows as unknown[][] ?? []).map((row) => Object.fromEntries(names.map((n, i) => [n, row[i]])))

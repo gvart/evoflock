@@ -1,6 +1,6 @@
 import { hub } from './doors.ts'
 import { Refused } from './formats.ts'
-import { answerOf, forgotten, remembered, sizeOf, Unsure, type At, type Result } from './tool-kit.ts'
+import { answerOf, forgotten, remembered, SIGN_AGAIN, sizeOf, Unsure, withSecret, type At, type Result } from './tool-kit.ts'
 
 /** A tool server, spoken to in its own protocol: the one of 2026-07-28, where every call stands by itself, or an older one,
  *  which begins with "initialize" and may keep a session. */
@@ -11,6 +11,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 type Schema = Record<string, unknown>
 export type McpTool = { name: string; about: string; input: Schema; /** it says of itself that it only reads */ reads: boolean; /** inputs that also go into a header: [path, header] */ heads: [string[], string][] }
 type Server = { era: 'new' | 'old'; version: string; session: string | null; says: string }
+/** The page offers the sign-in when it hears this. */
+export const WANTS_SIGN = 'it wants a sign-in on its own page. Connect it anew under “Tool server” with just a press, or look there for a key or token'
 type Reply = { status: number; headers: Headers; message: Record<string, unknown> | null; text: string }
 
 const b64 = (s: string) => `=?base64?${Buffer.from(s).toString('base64')}?=`
@@ -19,12 +21,12 @@ const headed = (s: string) => (/^[\x21-\x7e]([\x20-\x7e]*[\x21-\x7e])?$/.test(s)
 /** One message to it, and what it answers: as JSON, or in a stream that is read until the answer comes. */
 async function post(at: At, body: Record<string, unknown>, headers: Record<string, string>): Promise<Reply> {
   const { address, secret } = at.values
-  const r = await fetch(String(address), { method: 'POST', redirect: 'manual', signal: at.signal, headers: { 'user-agent': 'connection', 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers, ...(secret ? { authorization: `Bearer ${secret}` } : {}) }, body: JSON.stringify(body) })
+  const r = await withSecret(at, (key) => fetch(String(address), { method: 'POST', redirect: 'manual', signal: at.signal, headers: { 'user-agent': 'connection', 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers, ...(key ? { authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify(body) }))
   if (r.status >= 300 && r.status < 400) { await r.body?.cancel(); throw new Refused(502, 'it sends us to another address; that one has to be typed instead') }
   if (r.status === 401 || r.status === 403) {
     const page = /resource_metadata/i.test(r.headers.get('www-authenticate') ?? '')
     await r.body?.cancel()
-    throw new Refused(401, !secret && page ? 'it wants a sign-in on its own page, which is not possible here yet; look there for a key or token instead' : secret ? 'it does not accept the key' : 'it wants a key')
+    throw new Refused(401, at.fresh ? (r.status === 403 ? 'it does not allow this with the sign-in that your person gave' : `it does not accept the sign-in any more. ${SIGN_AGAIN}`) : !secret && page ? WANTS_SIGN : secret ? 'it does not accept the key' : 'it wants a key')
   }
   let message: Record<string, unknown> | null = null, text = ''
   const mine = (s: string) => { try { const v: unknown = JSON.parse(s); return isObj(v) && (v.id === body.id || (v.id === undefined || v.id === null) && isObj(v.error)) && ('result' in v || 'error' in v) ? v : null } catch { return null } }

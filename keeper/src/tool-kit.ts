@@ -11,7 +11,18 @@ export type File = { name: string; data: Buffer; held?: Held }
 export const sizeOfFile = (f: File): number => f.held?.size ?? f.data.length
 export const partOf = (f: File, from: number, length: number): Buffer => (f.held ? pieceOf(f.held.path, from, length) : f.data.subarray(from, from + length))
 /** `key`: of this connection as it is now and of who calls, for what is remembered between two calls. */
-export type At = { values: Values; signal: AbortSignal; zone: string; now: number; key: string; /** a large file that whoever calls handed over */ held?(id: string): Held | null; /** what the person set for single projects */ projects?: Record<string, May>; /** whether a branch there was pushed by whoever calls */ mine?(repo: number, branch: string): boolean }
+export type At = { values: Values; signal: AbortSignal; zone: string; now: number; key: string; /** the key of a sign-in as it is now; `was`: one that did not work any more */ fresh?(was?: string): Promise<string>; /** a large file that whoever calls handed over */ held?(id: string): Held | null; /** what the person set for single projects */ projects?: Record<string, May>; /** whether a branch there was pushed by whoever calls */ mine?(repo: number, branch: string): boolean }
+/** One call with the secret of a connection: what a person typed, or the key that a sign-in gave. That one is made new once when it is not accepted. */
+export async function withSecret(at: At, call: (secret: string) => Promise<Response>): Promise<Response> {
+  if (!at.fresh) return call(String(at.values.secret ?? ''))
+  const key = await at.fresh(), r = await call(key)
+  if (r.status !== 401) return r
+  const next = await at.fresh(key)
+  if (next === key) return r
+  await r.body?.cancel()
+  return call(next)
+}
+export const SIGN_AGAIN = 'Your person has to sign in again on the page of this connection'
 /** One line of what a person reads before they say yes. */
 export type Line = { name: string; value: string }
 /** `failed`: the tool ran, and says that it did not work. */

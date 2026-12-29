@@ -13,7 +13,7 @@ let timer = null
 export const stopSign = () => { clearTimeout(timer); timer = null }
 /** The sign-in of one that is saved. `after()`: told once it went through. */
 export function signPart(cx, x, after) {
-  if (!x.signs) return ''
+  if (x.signs !== 'google') return ''
   const s = cx.state.sign ?? {}, inside = !!x.values.grant, set = (o) => cx.set({ sign: { ...cx.state.sign, ...o } })
   const here = () => cx.sub[0] === x.id
   const done = async () => { stopSign(); cx.state.sign = undefined; await cx.reload(); after() }

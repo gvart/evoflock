@@ -16,6 +16,7 @@
 .cnb { flex: none; width: 44px; padding: 0 } .cnr .cnb, .cnh > button.cnb { background: none }
 .cng { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: var(--sp-3); margin-top: var(--sp-2) }
 .cnk { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; min-height: 76px; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-3); background: var(--surface); color: var(--t1) } .cnk:hover { background: var(--raised); color: var(--t1) } .cnk > span:last-child { min-width: 0 } .cnk b, .cnk .sm { display: block } .cnk b { font-weight: var(--fw-2) } .cnk .sm { color: var(--t2) }
+.cnpt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3) } .cnpt > .cng { flex: 1 0 100% }
 .cno { border: 2px dashed var(--edge); background: none }
 .cnc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 290px; gap: var(--sp-5); align-items: start }
 .cnc.two { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) }

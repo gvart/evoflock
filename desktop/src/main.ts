@@ -1,5 +1,6 @@
 // The desktop app: a window on the observatory, the picture in the system's bar, the edge of the screen with the one
 // chat, and the key for every program. It holds no data of the creatures: all of it comes from the observatory.
+import { Waits } from './way-back.ts'
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerSaveBlocker, safeStorage, screen, session, shell, Tray, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
 import { readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
@@ -111,7 +112,9 @@ function ownPage(w: BrowserWindow, page: string, hash = ''): BrowserWindow {
   void w.loadFile(join(ROOT, 'ui', page), hash ? { hash } : {})
   return w
 }
-function toBrowser(url: string): void { const u = forBrowser(url); if (u) void shell.openExternal(u) }
+const ways = new Waits()
+/** A sign-in that ends on this computer is waited for first, so that nothing has to be pasted. */
+function toBrowser(url: string): void { const u = forBrowser(url); if (u) void ways.for(u, settings.now.origin).finally(() => shell.openExternal(u)) }
 
 function makeMain(): BrowserWindow {
   const { bounds } = settings.now
