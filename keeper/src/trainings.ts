@@ -9,6 +9,8 @@ import { compare, cutAsk, cutGenes, cutTasks, isRight, upTo, type Change, type S
 import { dayEnd, dayStart } from './spend.ts'
 import { EASY, type Run, type TrialCommand } from './trials.ts'
 import type { Result } from './helper.ts'
+import { makeWorks, setOf, tallyOf, viewOf, type Tally, type Work, type WorkSet, type WorksHost, type WorksNow, type WorkView } from './training-works.ts'
+import type { WorkKind } from './work-files.ts'
 
 /** Drafts that agents train. The agent that wrote a draft hands in each version of it; the lab writes an exam for it once,
  *  gives the version and the model alone the same tasks, and keeps the scores. The trainer hears the score and sees other
@@ -22,23 +24,25 @@ const RANGE: Record<keyof Limits, [number, number]> = { atOnce: [1, 4], plan: [5
 /** A film, a voice or a piece of music that the person judges: which of two is better, without knowing whose is whose. */
 export type Pick = { id: string; brief: string; /** which one stands as A */ a: 'own' | 'alone'; at: number; /** words: the person answered without naming one */ chosen?: 'own' | 'alone' | 'same' | 'none' | 'words'; why?: string; doneAt?: number }
 type State = 'waits' | 'runs' | 'done' | 'failed' | 'stopped'
-type Version = { n: number; mark: string; genome: string; at: number; state: State; why?: string; /** what its trainer says it changed */ note: string; added: string[]; removed: string[]
+export type Version = { n: number; mark: string; genome: string; at: number; state: State; why?: string; /** what its trainer says it changed */ note: string; added: string[]; removed: string[]
   run?: string; doneAt?: number; /** 1 right, 0 not, null not marked, in the order of the tasks */ own?: (0 | 1 | null)[]; alone?: (0 | 1 | null)[]; /** against the model alone, and against the version before */ against?: Change; since?: Change; /** its scores are of an exam that is not the one of this draft any more: nothing newer can be held against them */ past?: true
   /** what was measured was whole: the tasks, and what the draft says. false: an earlier version of the app had cut some of it off, so the scores count for nothing. Left out: nobody looked yet */ whole?: boolean; picks?: Pick[]
-  /** how often it was measured, when more than once: `own` and `alone` then hold the marks of all rounds, one round after the other */ rounds?: number; /** the round that is asked for or under way, on top of what it has */ more?: { /** when it was asked for */ at: number; run?: string } }
-export type Line = { id: string; by: number; life: number; name: string; /** what it has to be good at, in its trainer's words */ skill: string; /** the exam, or a test of the lab that was named */ test?: string; /** the exam that was looked at, whether its tasks are whole */ checked?: string; /** the run that writes the exam */ writing?: string; /** an exam that was too easy, until the harder one is written */ after?: string; /** the lab wrote a harder one once, or cannot */ harder?: true; /** what the model alone did with the tasks for practice of this exam, before the draft was measured */ tried?: { right: number; of: number }
+  /** how often it was measured, when more than once: `own` and `alone` then hold the marks of all rounds, one round after the other */ rounds?: number; /** the round that is asked for or under way, on top of what it has */ more?: { /** when it was asked for */ at: number; run?: string }
+  /** trained by its work: each brief, made twice (training-works.ts), and how many of them there are to be */ works?: Work[]; want?: number }
+export type Line = { id: string; by: number; life: number; name: string; /** what it has to be good at, in its trainer's words */ skill: string; /** it is judged by what it makes, and by the person, not by an exam */ work?: WorkSet; /** the exam, or a test of the lab that was named */ test?: string; /** the exam that was looked at, whether its tasks are whole */ checked?: string; /** the run that writes the exam */ writing?: string; /** an exam that was too easy, until the harder one is written */ after?: string; /** the lab wrote a harder one once, or cannot */ harder?: true; /** what the model alone did with the tasks for practice of this exam, before the draft was measured */ tried?: { right: number; of: number }
   /** how many questions of which run are counted already */ counted?: { run: string; n: number }; versions: Version[]; /** the person stopped it */ stopped?: true }
 type News = { creature: number; life: number; text: string }
 type Kept = { v: 1; lines: Line[]; limits: Limits; paused?: true; /** what training took since `day` began: its questions, and by how much the plan's week rose meanwhile, by whomever. `seen`: that could be read */ used: { day: number; questions: number; week: number; seen?: true }; news: News[] }
 export type Holds = 'paused' | 'hot' | 'plan' | 'asks'
 /** A line as a page gets it, with what runs. */
-export type LineView = Omit<Line, 'versions'> & { versions: (Version & { /** both sides, task by task, and what can be said from it */ sure?: Counts & { says: string; more?: number | null } })[]; /** the model alone can already do what it is trained for */ hardly?: true; now?: { doing: string; done: number; of: number; task: string | null; own: (0 | 1 | null)[]; alone: (0 | 1 | null)[]; since: number }; tests?: { name: string; asked: number } }
-export type TrainingAnswer = { lines?: LineView[]; limits?: Limits; paused?: boolean; holds?: Holds | null; warmth?: number | null; /** percent of a day's share of the plan */ used?: number; /** when the next day begins, and with it a new share */ until?: number; news?: News[]; mine?: Mine[]; line?: LineView; /** the two that the person is to choose from */ pick?: Pick }
+export type LineView = Omit<Line, 'versions'> & { versions: (Omit<Version, 'works'> & { works?: WorkView[]; tally?: Tally; /** both sides, task by task, and what can be said from it */ sure?: Counts & { says: string; more?: number | null } })[]; /** the model alone can already do what it is trained for */ hardly?: true; now?: { doing: string; done: number; of: number; task: string | null; own: (0 | 1 | null)[]; alone: (0 | 1 | null)[]; since: number; works?: WorksNow }; tests?: { name: string; asked: number } }
+export type TrainingAnswer = { lines?: LineView[]; limits?: Limits; paused?: boolean; holds?: Holds | null; warmth?: number | null; /** percent of a day's share of the plan */ used?: number; /** when the next day begins, and with it a new share */ until?: number; /** drafts can be trained by their work too */ works?: true; news?: News[]; mine?: Mine[]; line?: LineView; /** the two that the person is to choose from */ pick?: Pick; /** a film, a picture or a sound, for Talk */ file?: { data: string; kind: WorkKind } }
 /** What a trainer is told about its draft: the scores, and its practice task by task. */
-export type Mine = { draft: string; for: string; state: string; versions: { version: number; right?: number; of?: number; alone?: number; means?: string; rounds?: number; only_draft_right?: number; only_model_alone_right?: number; both_right?: number; neither_right?: number; note: string }[]; /** before the draft was measured */ model_alone_before?: string; practice?: { task: string; answer: string | null; right: boolean; why: string | null }[]; chosen?: { brief: string; better: string; why?: string }[] }
-export type TrainingCommand = { do: 'training-list' } | { do: 'training-mine'; by: number } | { do: 'training-add'; by: number; draft: unknown; skill?: unknown; test?: unknown; note?: unknown; again?: unknown; try?: true } | { do: 'training-set'; limits?: unknown; paused?: unknown }
-  | { do: 'training-stop'; id: string } | { do: 'training-go'; id: string } | { do: 'training-again'; id: string } | { do: 'training-news' } | { do: 'training-pick'; by: number; draft: unknown; brief: unknown } | { do: 'training-picked'; id: string; chosen: unknown; why?: unknown }
+export type Mine = { draft: string; for: string; state: string; versions: { version: number; right?: number; of?: number; alone?: number; means?: string; rounds?: number; only_draft_right?: number; only_model_alone_right?: number; both_right?: number; neither_right?: number; note: string; /** trained by its work: what the person chose, pair by pair */ pairs?: { brief: string; result: string; why?: string }[] }[]; /** before the draft was measured */ model_alone_before?: string; practice?: { task: string; answer: string | null; right: boolean; why: string | null }[]; chosen?: { brief: string; better: string; why?: string }[] }
+export type TrainingCommand = { do: 'training-list' } | { do: 'training-mine'; by: number } | { do: 'training-add'; by: number; draft: unknown; skill?: unknown; test?: unknown; note?: unknown; again?: unknown; work?: unknown; try?: true } | { do: 'training-set'; limits?: unknown; paused?: unknown }
+  | { do: 'training-stop'; id: string } | { do: 'training-go'; id: string } | { do: 'training-again'; id: string } | { do: 'training-news' } | { do: 'training-pick'; by: number; draft: unknown; brief: unknown } | { do: 'training-picked'; id: string; chosen: unknown; why?: unknown } | { do: 'training-file'; id: string; side: unknown } | { do: 'training-asked'; id: string }
 
+type FileHost = { [K in 'give' | 'read' | 'remove']: WorksHost[K] }
 export type TrainingHost = {
   file: string; now(): number; /** where this computer stands: by that a day begins */ zone(): string
   /** the lab */ lab(c: TrialCommand): Promise<Result>
@@ -50,6 +54,7 @@ export type TrainingHost = {
   /** chance, from 0 to 1 */ random?(): number
   /** the person's yes to training: given, asked for, or neither */ may(creature: number): 'yes' | 'asks' | 'no'
   warmth(): number | null
+  /** where the works lie, for drafts that are trained by them */ works?: FileHost & { sweep(keep: ReadonlySet<string>): void }
   /** how much of the plan's week is used by everybody, 0 to 1; null: nobody knows */ week(): number | null
 }
 
@@ -74,7 +79,7 @@ const against = (v: Version): Change | undefined => { const s = v.own && v.alone
 /** How often each task was right, from 0 to 1. */
 const rates = (v: Version): Score => { const r = v.rounds ?? 1, n = v.own!.length / r; return Array.from({ length: n }, (_, i) => { const l = Array.from({ length: r }, (_, k) => v.own![k * n + i]).filter((x) => x !== null && x !== undefined); return l.length ? l.reduce((a: number, x) => a + x!, 0) / l.length : null }) }
 /** Where what goes on with a version is done. */
-const runIn = (l: Line, v: Version): string | undefined => l.writing ?? (v.more ? v.more.run : v.run)
+const runIn = (l: Line, v: Version): string | undefined => (l.work ? v.run : undefined) ?? l.writing ?? (v.more ? v.more.run : v.run)
 const over = (n: number | undefined) => ((n ?? 1) > 1 ? ` over ${n} rounds` : '')
 
 export function makeTrainings(h: TrainingHost) {
@@ -95,6 +100,9 @@ export function makeTrainings(h: TrainingHost) {
   const open = (l: Line) => l.versions.length > 0 && (last(l).state === 'waits' || last(l).state === 'runs')
   const tell = (l: Line, text: string) => { read().news.push({ creature: l.by, life: l.life, text }) }
   const runs = () => read().lines.filter((l) => l.versions.length && last(l).state === 'runs')
+
+  const none = (): never => { throw new Refused(409, 'films, pictures and sounds cannot be made for the lab on this host') }
+  const works = makeWorks({ now: h.now, random: h.random ?? Math.random, lab: h.lab, tell, give: h.works?.give ?? none, read: h.works?.read ?? none, remove: h.works?.remove ?? (() => {}) })
 
   // ---- what goes on
   /** Percent of a day's share of the plan that training took today. Nobody says what a question takes. Both of these are rather too
@@ -130,6 +138,7 @@ export function makeTrainings(h: TrainingHost) {
     if (!r) return fail('its run is not there any more.')
     if (r.state === 'stopped') { v.state = 'waits'; v.why = r.why; return }
     if (r.state !== 'done') return fail(`${r.why ?? 'it failed'}.`)
+    if (l.work) return works.took(l, r)
     if (r.kind === 'write') {
       if (l.after) await h.lab({ do: 'trial-test-remove', id: l.after })
       l.test = r.test!; delete l.after; delete l.writing; v.state = 'waits'; delete v.why
@@ -209,12 +218,13 @@ export function makeTrainings(h: TrainingHost) {
   }
   /** Takes what was measured away, so that it is measured anew. */
   function again(v: Version): void { for (const k of ['own', 'alone', 'against', 'since', 'run', 'doneAt', 'why', 'whole', 'rounds', 'more'] as const) delete v[k] }
-  /** What runs is stopped where it is, and goes on from there. */
-  async function rest(): Promise<void> { for (const l of runs()) { const v = last(l); await h.lab({ do: 'trial-stop', id: runIn(l, v)! }); v.state = 'waits' } }
+  /** What runs is stopped where it is, and goes on from there. A film that is half made cannot go on, so it is only stopped for the person, not for the plan. */
+  async function rest(all: boolean): Promise<void> { for (const l of runs()) if (all || !l.work) { const v = last(l); await h.lab({ do: 'trial-stop', id: runIn(l, v)! }); v.state = 'waits' } }
   async function begin(l: Line): Promise<void> {
     const v = last(l), own = (await h.lab({ do: 'trial-own', by: l.by })).trial?.own
     const no = (why: string) => { v.why = why }
     if (!own?.model) return no(own?.lacks ?? 'the lab cannot ask the model that its trainer thinks with')
+    if (l.work) { const why = await works.begin(l, own.model.id); return why === null ? undefined : no(why) }
     const id = runIn(l, v), had = id ? await runOf(id) : null, start = (c: object) => h.lab({ do: 'trial-start', model: own.model!.id, start: true, ...c } as unknown as TrialCommand)
     // it came to its end before it could be stopped, or is still being stopped
     if (had?.state === 'done' || had?.state === 'running') { v.state = 'runs'; return }
@@ -232,14 +242,15 @@ export function makeTrainings(h: TrainingHost) {
       count()
       const k = read()
       for (const l of runs()) try { await look(l) } catch (err) { console.error(`training of ${l.id}:`, (err as Error).message) }
-      for (const l of k.lines) if (l.versions.length && lives(l) && h.may(l.by) === 'yes') try { await mend(l); await harden(l) } catch (err) { console.error(`the exam of ${l.id}:`, (err as Error).message) }
-      if (holds() === 'plan') await rest()
+      for (const l of k.lines) if (l.versions.length && !l.work && lives(l) && h.may(l.by) === 'yes') try { await mend(l); await harden(l) } catch (err) { console.error(`the exam of ${l.id}:`, (err as Error).message) }
+      if (holds() === 'plan') await rest(false)
       for (const l of k.lines) if (open(l) && !l.stopped) {
         if (!lives(l)) { await halt(l, 'Its trainer does not live here any more.'); continue }
         if (h.may(l.by) === 'no') await halt(l, 'You did not allow this training.')
       }
       const next = k.lines.filter((l) => l.versions.length && last(l).state === 'waits' && !l.stopped && h.may(l.by) === 'yes').sort((a, b) => (last(a).more?.at ?? last(a).at) - (last(b).more?.at ?? last(b).at))
-      for (const l of next) { if (holds() || runs().length >= k.limits.atOnce) break; await begin(l) }
+      for (const l of next) { if (holds() || runs().length >= k.limits.atOnce) break; if (!(l.work && runs().some((x) => x.work))) await begin(l) }
+      if (k.lines.some((l) => l.work)) try { h.works?.sweep(works.files(k.lines)) } catch (err) { console.error('works that nobody needs any more:', (err as Error).message) }
       save()
     })().finally(() => { busy = null }))
   }
@@ -254,11 +265,17 @@ export function makeTrainings(h: TrainingHost) {
   // ---- for pages and for trainers
   async function view(l: Line): Promise<LineView> {
     const v = last(l), out: LineView = structuredClone(l)
+    for (const [i, x] of out.versions.entries()) if (l.versions[i]!.works) { x.works = l.versions[i]!.works!.map(viewOf); x.tally = tallyOf(l.versions[i]!.works!) }
+    // by the run one could find out whose work it is
+    if (l.work) { delete out.counted; for (const x of out.versions) delete x.run }
+    // nor does a page say of a pair that a trainer showed whose is whose, before it is chosen
+    for (const x of out.versions) if (x.picks) x.picks = x.picks.map((p) => { if (p.chosen) return p; const { a: _, ...rest } = p; return rest as Pick })
     for (const x of out.versions) { const s = x.own && x.alone && x.whole !== false && sureOf(x.own, x.alone, x.rounds); if (s) x.sure = { ...countsOf(x.own!, x.alone!), says: saySure(s), ...(s.more === undefined ? {} : { more: s.more }) } }
     if (hardly(l)) out.hardly = true
     if (v?.state !== 'runs') return out
     const r = await runOf(runIn(l, v)!).catch(() => null)
     if (!r) return out
+    if (l.work) return { ...out, now: { doing: r.kind === 'briefs' ? 'briefs' : 'works', done: 0, of: 0, task: r.kind === 'make' ? r.brief ?? null : null, own: [], alone: [], since: r.at, ...(r.kind === 'make' ? { works: works.now(l, r)! } : {}) } }
     const now = r.kind === 'measure' ? r.now : undefined, lane = (cell: { scores: Score } | null, doing: string): (0 | 1 | null)[] => (cell ? marks(cell.scores) : now?.doing === doing ? marks(now.scores) : [])
     return { ...out, now: { doing: r.kind === 'write' ? 'writing' : now?.doing ?? 'own', done: r.step.done, of: r.step.total, task: now ? now.asked[now.said.findIndex((x) => x === null)] ?? null : null, own: r.kind === 'measure' ? lane(r.own, 'own') : [], alone: r.kind === 'measure' ? lane(r.alone, 'alone') : [], since: r.at }, ...(r.kind === 'measure' ? { tests: { name: r.tests[0]!.name, asked: r.asked.length } } : {}) }
   }
@@ -268,7 +285,7 @@ export function makeTrainings(h: TrainingHost) {
       const v = last(l), done = l.versions.toReversed().find((x) => x.own && x.run && x.whole !== false), r = done && await runOf(done.run!).catch(() => null), cell = r?.kind === 'measure' ? r.practice : null
       const state = l.stopped ? 'your person stopped it' : v.state === 'waits' ? (h.may(by) !== 'yes' ? 'waits for a yes from your person' : hold === 'hot' ? 'waits: the computer is too warm' : hold === 'plan' ? 'waits: training has used its part of the plan for today' : hold === 'paused' ? 'waits: your person paused training' : `waits for its turn${v.why ? `: ${v.why}` : ''}`) : v.state === 'runs' ? 'is measured right now' : v.state === 'done' ? 'measured' : `${v.state}: ${v.why ?? ''}`
       const picks = l.versions.flatMap((x) => x.picks ?? []).filter((p) => p.chosen)
-      return { draft: l.name, for: l.skill, state, versions: l.versions.slice(-10).map((x) => ({ version: x.n, ...(x.own ? { right: right(x.own), of: x.own.length, alone: right(x.alone), ...sidesOf(x), means: x.whole === false ? 'does not count: the lab had cut something off' : x.past ? 'measured with another exam: do not compare it with the others' : `${wordOf(x.against)}. ${saySure(sureOf(x.own, x.alone ?? [], x.rounds) ?? { by: 0, give: 0, word: 'about the same', rounds: 1, more: null })}` } : {}), note: x.note })),
+      return { draft: l.name, for: l.skill, state, versions: l.versions.slice(-10).map((x) => ({ version: x.n, ...(x.own ? { right: right(x.own), of: x.own.length, alone: right(x.alone), ...sidesOf(x), means: x.whole === false ? 'does not count: the lab had cut something off' : x.past ? 'measured with another exam: do not compare it with the others' : `${wordOf(x.against)}. ${saySure(sureOf(x.own, x.alone ?? [], x.rounds) ?? { by: 0, give: 0, word: 'about the same', rounds: 1, more: null })}` } : {}), ...(l.work ? { pairs: (x.works ?? []).filter((w) => w.state !== 'making').map((w) => ({ brief: w.state === 'done' ? w.brief : 'you read it when your person has chosen', result: w.state !== 'done' ? 'waits for your person' : w.late ? w.late === 'both' ? 'neither had anything in time' : w.late === 'own' ? 'your draft had nothing in time' : 'the model alone had nothing in time' : w.chosen === 'own' ? 'your draft' : w.chosen === 'alone' ? 'the model alone' : w.chosen === 'same' ? 'both the same' : w.chosen === 'none' ? 'neither is good' : 'they named none', ...(w.why ? { why: w.why } : {}) })) } : {}), note: x.note })),
         ...(l.tried ? { model_alone_before: `${l.tried.right} of ${l.tried.of} tasks for practice right, before the draft was measured${hardly(l) ? '. The model alone can already do this. A draft will hardly help here' : ''}` } : {}),
         ...(cell && r?.kind === 'measure' ? { practice: r.practised.map((task, i) => ({ task, answer: cell.said[i] ? upTo(cell.said[i], 2000) : null, right: isRight(cell.scores[i] ?? 0), why: cell.why?.[i] ?? null })) } : {}),
         ...(picks.length ? { chosen: picks.map((p) => ({ brief: p.brief, better: p.chosen === 'own' ? 'your draft' : p.chosen === 'alone' ? 'the model alone' : p.chosen === 'same' ? 'both the same' : p.chosen === 'none' ? 'neither is good' : 'they named none', ...(p.why ? { why: p.why } : {}) })) } : {}) }
@@ -279,6 +296,7 @@ export function makeTrainings(h: TrainingHost) {
   /** The newest version takes the same tasks once more, and so does the model alone. What comes of it is added up. */
   async function once(l: Line): Promise<void> {
     const v = last(l)
+    if (l.work) return works.more(l)
     if (l.stopped) throw new Refused(409, 'the training of this draft is stopped')
     if (v.more) throw new Refused(409, `version ${v.n} is being measured again already`)
     if (v.state === 'waits' || v.state === 'runs') throw new Refused(409, `version ${v.n} is ${v.state === 'runs' ? 'measured right now' : 'waiting to be measured'}. Wait until that is done`)
@@ -296,7 +314,7 @@ export function makeTrainings(h: TrainingHost) {
     if (!g) throw new Refused(404, `you have no draft of the name “${name}”.${whichThere(name, has.map((x) => x.name), 'Your drafts are') || ' Write it with draft_agent first'}`)
     if (c.again !== undefined && typeof c.again !== 'boolean') throw new Refused(400, 'again must be true or false')
     if (c.again) {
-      if (c.skill !== undefined || c.test !== undefined) throw new Refused(400, 'again measures the same version with the same tasks: leave out skill and test')
+      if (c.skill !== undefined || c.test !== undefined || c.work !== undefined) throw new Refused(400, 'again measures the same version once more: leave out skill, test and work')
       if (!l) throw new Refused(409, 'this draft was not measured yet. Hand it in without again first')
       if (l.stopped) throw new Refused(409, 'your person stopped the training of this draft. Talk to them first')
       // a draft that was written anew since is another version, and must not be taken for the one that was measured
@@ -309,6 +327,9 @@ export function makeTrainings(h: TrainingHost) {
     }
     const skill = c.skill === undefined ? l?.skill : clean(c.skill, 'skill', 1000), note = clean(c.note ?? '', 'changed', 300, true)
     if (!skill) throw new Refused(400, 'say in skill what this draft has to be good at: the lab writes its exam from that')
+    if (c.work !== undefined && c.test !== undefined) throw new Refused(400, 'a draft is judged by its work or by a test, not by both')
+    const work = c.work === undefined ? (c.test === undefined ? l?.work : undefined) : setOf(c.work, l?.work)
+    if (work && !h.works) none()
     let test: string | undefined
     if (c.test !== undefined) {
       const own = (await h.lab({ do: 'trial-own', by: c.by })).trial?.own, word = String(c.test).trim().toLowerCase(), t = own?.tests.find((x) => x.kind === 'test' && (x.id === word || x.name.toLowerCase() === word))
@@ -321,7 +342,7 @@ export function makeTrainings(h: TrainingHost) {
     if (!l && k.lines.length >= MAX_LINES) throw new Refused(409, `${MAX_LINES} drafts are trained here already`)
     if (c.try) return null
     const f = h.bring(g, c.by), had = l?.versions.find((x) => x.mark === f.mark)
-    if (had && had === now && (now.state === 'done' || now.more) && (!test || test === l!.test)) throw new Refused(409, `version ${had.n} is this very text, and was measured: ${right(had.own)} of ${had.own!.length}. Write the draft again before you hand it in, or say again: true to have this version measured once more`)
+    if (had && had === now && (now.state === 'done' || now.more) && (!test || test === l!.test)) throw new Refused(409, `version ${had.n} is this very text, and was ${work ? 'made to the end' : `measured: ${right(had.own)} of ${had.own!.length}`}. Write the draft again before you hand it in, or say again: true to have this version ${work ? 'make more pairs' : 'measured once more'}`)
     if (!l) k.lines.push(l = { id: randomBytes(6).toString('hex'), by: c.by, life, name: g.name, skill, versions: [] })
     // another aim is another exam: the scores of before say nothing about it
     if (test ? test !== l.test : skill !== l.skill) {
@@ -329,7 +350,15 @@ export function makeTrainings(h: TrainingHost) {
       if (test) l.test = test
       for (const x of l.versions) if (x.own) x.past = true
     }
+    if (work?.kind !== l.work?.kind) {
+      // judged in another way: nothing of before can be held against it
+      delete l.writing; delete l.after; delete l.harder; delete l.tried; if (!test) delete l.test
+      for (const x of l.versions) if (x.own) x.past = true
+    }
+    if (work) l.work = work; else delete l.work
     Object.assign(l, { skill, name: g.name })
+    // pairs that are made already stay with the version that made them
+    if (now?.works && now.state !== 'done' && works.cut(now)) { now.state = 'done'; delete now.run; delete now.why }
     // a further round that did not begin or finish is left: this one is newer
     if (now?.more) { delete now.more; delete now.why; now.state = 'done' }
     // one that waits, failed or was stopped was never measured: this takes its place
@@ -352,7 +381,7 @@ export function makeTrainings(h: TrainingHost) {
     async handle(c: TrainingCommand): Promise<TrainingAnswer> {
       const k = read()
       switch (c.do) {
-        case 'training-list': return { lines: await Promise.all(k.lines.filter((l) => l.versions.length).map(view)), limits: k.limits, paused: k.paused === true, holds: holds() ?? (k.lines.some((l) => open(l) && !l.stopped && h.may(l.by) === 'asks') ? 'asks' : null), warmth: h.warmth(), used: usedNow(), until: dayEnd(h.now(), h.zone()) }
+        case 'training-list': return { lines: await Promise.all(k.lines.filter((l) => l.versions.length).map(view)), limits: k.limits, paused: k.paused === true, holds: holds() ?? (k.lines.some((l) => open(l) && !l.stopped && h.may(l.by) === 'asks') ? 'asks' : null), warmth: h.warmth(), used: usedNow(), until: dayEnd(h.now(), h.zone()), ...(h.works ? { works: true as const } : {}) }
         case 'training-mine': return { mine: await mine(c.by), limits: k.limits }
         case 'training-add': { const l = await add(c); return l ? { line: l } : {} }
         case 'training-set': {
@@ -363,7 +392,7 @@ export function makeTrainings(h: TrainingHost) {
             k.limits = { ...k.limits, ...v }
           }
           if (c.paused !== undefined) { if (typeof c.paused !== 'boolean') throw new Refused(400, 'paused must be true or false'); if (c.paused) k.paused = true; else delete k.paused }
-          if (c.paused === true) await rest()
+          if (c.paused === true) await rest(true)
           save()
           return { limits: k.limits, paused: k.paused === true }
         }
@@ -399,6 +428,8 @@ export function makeTrainings(h: TrainingHost) {
           save()
           return { pick }
         }
+        case 'training-file': return { file: await works.file(k.lines, c.id, c.side) }
+        case 'training-asked': return doneLine(works.asked(k.lines, c.id))
         case 'training-picked': {
           for (const l of k.lines) for (const v of l.versions) for (const p of v.picks ?? []) if (p.id === c.id && !p.chosen) {
             if (c.chosen !== 'a' && c.chosen !== 'b' && c.chosen !== 'same' && c.chosen !== 'none' && c.chosen !== 'words') throw new Refused(400, 'chosen is a, b, same, none or words')
@@ -408,6 +439,9 @@ export function makeTrainings(h: TrainingHost) {
             tell(l, `Your person answered which is better for “${p.brief}” (version ${v.n} of your draft “${l.name}”): ${p.chosen === 'own' ? 'the one by your draft' : p.chosen === 'alone' ? 'the one by the model alone' : p.chosen === 'same' ? 'both are the same to them' : p.chosen === 'none' ? 'neither is good' : 'they named none of the two'}.${p.why ? ` In their words: ${JSON.stringify(p.why)}` : ''}`)
             return doneLine(l)
           }
+          if (c.chosen !== 'a' && c.chosen !== 'b' && c.chosen !== 'same' && c.chosen !== 'none' && c.chosen !== 'words') throw new Refused(400, 'chosen is a, b, same, none or words')
+          const l = await works.picked(k.lines, c.id, c.chosen, c.why === undefined ? undefined : clean(c.why, 'why', 1000, true))
+          if (l) return doneLine(l)
           throw new Refused(404, 'nothing is to be chosen there')
         }
       }

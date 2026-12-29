@@ -6,7 +6,7 @@ import { nameOf, refresh } from './house.js'
 import { media } from './media.js'
 import { bare, inline } from './rich.js'
 import { clock, when } from './time.js'
-import { whose } from './trainings.js'
+import { makerOf, whose } from './trainings.js'
 import { did, icon } from './ui.js'
 import { html } from './view.js'
 import { workCard } from './work-card.js'
@@ -27,7 +27,7 @@ export function choices(m) {
   if (!m.asks || !m.ask.length) return ''
   const fileOf = (o) => o.file && m.files.find((x) => x.id === o.file), won = (o) => m.asks.chose === o.text, tick = html`${icon('check', 16)}`
   // two works of a draft in training: side by side, as they were chosen from, and whose is whose
-  if (m.asks.which) return html`<div class="ab2 abd">${m.ask.slice(0, 2).map((o) => { const f = fileOf(o); return html`<div key=${o.text} class=${won(o) ? 'on' : ''}>${f ? media([f]) : ''}<b>${won(o) ? tick : ''}${o.text.slice(0, 1)}</b></div>` })}</div>${whose(m.asks.which) ? html`<p class="chw">${tick}<span>${whose(m.asks.which)}</span></p>` : ''}`
+  if (m.asks.which) return html`<div class="ab2 abd">${m.ask.slice(0, 2).map((o) => { const f = fileOf(o); return html`<div key=${o.text} class=${won(o) ? 'on' : ''}>${f ? media([f]) : ''}<b>${won(o) ? tick : ''}${o.text.slice(0, 1)}${makerOf(m.asks.which, o.text.slice(0, 1)) ? html`<span class="by">by ${makerOf(m.asks.which, o.text.slice(0, 1))}</span>` : ''}</b></div>` })}</div>${whose(m.asks.which) ? html`<p class="chw">${tick}<span>${whose(m.asks.which)}</span></p>` : ''}`
   return html`<ul class="chs">${m.ask.map((o) => { const f = fileOf(o); return html`<li key=${o.text} class=${won(o) ? 'on' : ''}>${won(o) ? tick : ''}<span>${o.text}${won(o) ? html`<span class="vh">, your answer</span>` : ''}</span>${f ? media([f]) : ''}</li>` })}</ul>`
 }
 /** The files of a message that belong to no answer. */

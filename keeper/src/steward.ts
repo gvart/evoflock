@@ -49,6 +49,7 @@ import { makeClaudeLab, onPlan, PLAN_MODELS, type RunClaude } from './claude-lab
 import { askOnce, estimateFor, labModel, type LabModels } from './lab-ask.ts'
 import { makeMixing } from './mixing.ts'
 import { readMachine } from './machine.ts'
+import { bringPrograms, workFiles } from './work-files.ts'
 import { makeTrainings, type Trainings } from './trainings.ts'
 import { makeTrials, type Trials } from './trials.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
@@ -1098,6 +1099,7 @@ export function makeSteward(o: StewardOptions) {
     const s = (await readSpent(o.models!.dir, o.models!.relayPort))[m.id]
     return Math.max(0, Math.min(...(['day', 'week'] as const).map((k) => m.money![k] - (s ? s[k] + s.held[k] : 0))))
   }
+  const worksAt = workFiles(join(o.roots.keeperData, 'works'))
   const trialsFile = join(o.roots.keeperData, 'trials.db')
   let tried: Trials | null = null
   /** Tests, training and breeding. Opened when first asked for. */
@@ -1108,6 +1110,8 @@ export function makeSteward(o: StewardOptions) {
     knows: (id) => copies.knows(id, true),
     put: (id, f) => { const env = envFor(id)!; writeAs(env.owner ?? resolveOwner(env.dataDir), env.creatureHome, join(env.creatureHome, 'home', f.name), f.text) },
     read: (id, name) => { const env = envFor(id)!; return readAs(env.owner ?? resolveOwner(env.dataDir), env.creatureHome, join(env.creatureHome, 'home', name)) || null },
+    bring: async (id, from, folders, stop) => { const a = envFor(from), b = envFor(id)!; if (!a) throw new Refused(404, 'whoever has these programs does not live here any more'); await bringPrograms({ owner: a.owner ?? resolveOwner(a.dataDir), home: a.creatureHome }, { owner: b.owner ?? resolveOwner(b.dataDir), home: b.creatureHome }, folders, stop) },
+    take: (id, kind, to) => { const env = envFor(id)!; return worksAt.take(env.owner ?? resolveOwner(env.dataDir), env.creatureHome, kind, to) },
     broke: (id) => noMoney(o.models!.dir, id),
     spent: (creature, from) => readSpentIn(o.models!.dir, o.models!.relayPort, { creature, from, to: null }),
   } } : {}) }))
@@ -1128,6 +1132,7 @@ export function makeSteward(o: StewardOptions) {
     life: (id) => { const l = lifeAt(id); return l && !l.alone ? l.life : null },
     may: (id) => access().trains(id),
     warmth: o.lab?.warmth ?? (() => readMachine(o.roots.keeperData, o.clock()).warmth),
+    works: { ...worksAt, give: (creature, name, to) => { const env = envFor(creature); if (!env) throw new Refused(404, 'no such creature'); return worksAt.give(env.owner ?? resolveOwner(env.dataDir), env.creatureHome, name, to) }, sweep: (keep) => worksAt.sweep(keep, Date.now()) },
     week: () => claudeLab?.use(0).used?.week ?? null,
   }))
   // ---- experiments with copies

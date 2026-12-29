@@ -29,7 +29,8 @@ export const usedOf = (t) => Math.min(100, Math.round((t.used / t.limits.plan) *
 export const nextDay = (t) => (t?.until ? `at ${myClock(t.until)}` : 'tomorrow')
 /** What waits for the person to choose: the newest of them, with the card in Talk that asks for it. */
 export function choiceOf(l) {
-  const p = l.versions.flatMap((v) => v.picks ?? []).findLast((x) => !x.chosen)
+  // of the pairs that the lab made, the first one comes first
+  const p = l.versions.flatMap((v) => v.works ?? []).find((x) => x.state === 'asks' || x.state === 'ready') ?? l.versions.flatMap((v) => v.picks ?? []).findLast((x) => !x.chosen)
   if (!p) return null
   const w = (house.needs?.creatures ?? []).flatMap((r) => r.reasons.flatMap((x) => x.waits ?? [])).find((x) => x.which === p.id)
   return { pick: p, wait: w ?? null }
@@ -45,22 +46,25 @@ export function pips(marks, of, { now = false, label } = {}) {
 }
 const lasts = (ms) => (ms < 60_000 ? '' : `, for ${long(ms)} now`)
 /** What happens right now, in one line. */
-export const doing = (l) => `${{ writing: l.after ? 'The first exam was too easy, so the lab writes a harder one' : 'The lab writes its exam', own: newest(l).more ? 'Takes the same tasks once more' : 'Takes the tasks that count', alone: 'The model alone takes the same tasks', practice: 'Practises with other tasks' }[l.now?.doing] ?? 'Begins'}${l.now ? lasts(Date.now() - l.now.since) : ''}`
+export const doing = (l) => `${{ writing: l.after ? 'The first exam was too easy, so the lab writes a harder one' : 'The lab writes its exam', own: newest(l).more ? 'Takes the same tasks once more' : 'Takes the tasks that count', alone: 'The model alone takes the same tasks', practice: 'Practises with other tasks', briefs: 'The lab writes what both are to make', works: l.now?.works?.first === null ? 'One of the two is made' : 'The other one is made' }[l.now?.doing] ?? 'Begins'}${l.now ? lasts(Date.now() - l.now.since) : ''}`
 /** Why nothing goes on, or that something does. */
 export function standing(l, t = house.training) {
   const v = newest(l)
   if (l.stopped) return 'You stopped it'
   if (v.state === 'runs') return doing(l)
   if (v.state === 'waits') return { paused: 'Waits, as you paused all training', hot: 'Waits until the computer is cooler', plan: `Today’s part of your plan is used. It goes on ${nextDay(t)}`, asks: `Waits for your yes to ${l.trainer ?? 'its trainer'}` }[t?.holds] ?? (v.why ? `Waits. ${v.why}` : 'Waits for its turn')
-  return v.state === 'done' ? `Measured` : v.why ?? 'It could not be measured'
+  return v.state === 'done' ? l.work ? 'Made, and waits for you' : `Measured` : v.why ?? 'It could not be measured'
 }
 /** Choose in Talk: the way to the one card that asks. */
 export const chooseLink = (href, l, room) => { const c = choiceOf(l); return c && room ? html`<a class="k-chip need tch" href=${href('talk', { sub: c.wait ? [room.id, c.wait.id] : room.id })}>Choose in Talk${icon('next', 14)}</a>` : '' }
+/** A pair that was shown in Talk, once the lab says whose is whose: [its line, its version, the pair]; null before that. */
+function told(which) { for (const l of house.training?.lines ?? []) for (const v of l.versions) for (const p of [...(v.works ?? []), ...(v.picks ?? [])]) if (p.id === which && p.chosen) return [l, v, p]; return null }
 /** Of two works that were shown as A and B: what the person chose, and whose it was. '' while the lab does not say it. */
 export function whose(which) {
-  for (const l of house.training?.lines ?? []) for (const v of l.versions) for (const p of v.picks ?? []) if (p.id === which && p.chosen) {
-    const mine = `${l.name}, version ${v.n}`
-    return { own: `You chose the one by ${mine}. The other was by the model alone.`, alone: `You chose the one by the model alone. The other was by ${mine}.` }[p.chosen] ?? `${p.a === 'own' ? 'A' : 'B'} was by ${mine}, the other by the model alone.`
-  }
-  return ''
+  const [l, v, p] = told(which) ?? []
+  if (!p) return ''
+  const mine = `${l.name}, version ${v.n}`
+  return { own: `You chose the one by ${mine}. The other was by the model alone.`, alone: `You chose the one by the model alone. The other was by ${mine}.` }[p.chosen] ?? `${p.a === 'own' ? 'A' : 'B'} was by ${mine}, the other by the model alone.`
 }
+/** Who made A, or B; '' while the lab does not say it. */
+export function makerOf(which, letter) { const [l, , p] = told(which) ?? []; return !p ? '' : (letter === 'A') === (p.a === 'own') ? l.name : 'the model alone' }
