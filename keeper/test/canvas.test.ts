@@ -509,6 +509,7 @@ test('the versions, their pictures, and the small one on Now; an ended life show
     mkdirSync(join(dest, 'home')); writeFileSync(join(dest, 'home', 'owl.png'), 'owl')
     writeFileSync(join(s.k, 'lives.json'), JSON.stringify([{ ...LIFE, diedAt: T0, archivePath: dest }, { ...LIFE, lifeId: 2 }]))
     assert.deepEqual([(await body('/api/lives/1/canvas')).versions[0].id, (await body('/api/lives/1/canvas')).ended, (await get(`/api/lives/1/canvas/picture?version=${s.v.id}`)).status], [s.v.id, true, 200])
+    assert.deepEqual([(await get(`/api/canvas/picture?version=${s.v.id}`)).status, (await get('/api/canvas/picture?version=1')).status], [200, 404], 'the page of one that just came back asks for the last one of the life before')
     assert.deepEqual((await body('/api/lives/1/pictures')).pictures.map((x: any) => x.path), ['home/owl.png'])
     const owl = await get('/api/lives/1/picture?path=home/owl.png')
     assert.deepEqual([owl.status, owl.headers['content-type'], owl.body.toString()], [200, 'image/png', 'owl'])

@@ -2755,7 +2755,10 @@ function makeSite(o: SiteOptions) {
     try { return await readFile(join(dir, version, rel)) } catch { return null }
   }
   async function canvasPicture(res: ServerResponse, version: string | null, dir = canvasDir()) {
-    const data = await canvasFile(version ?? '', `../${version}.png`, dir)
+    const of = (from: string | null) => canvasFile(version ?? '', `../${version}.png`, from)
+    let data = await of(dir)
+    // one that has just come back: the page still shows what the life before left, and asks for its picture
+    if (!data && o.keeperData && dir === canvasDir()) { const before = readLives(o.keeperData).findLast((l) => l.diedAt && l.archivePath); if (before) data = await of(join(before.archivePath!, CANVAS_COPIES)) }
     if (!data) return json(res, 404, { error: 'no such picture' })
     res.writeHead(200, { 'content-type': 'image/png', 'content-length': String(data.length), 'cache-control': 'private, max-age=31536000, immutable' })
     return res.end(data)
