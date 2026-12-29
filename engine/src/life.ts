@@ -33,7 +33,7 @@ import { Asking, OFTEN_MS, SELDOM_MS } from "./purse.ts";
 import type { Left, Purse } from "./purse.ts";
 import { accountNames } from "./accounts.ts";
 import { ANSWERS_KEY, briefLine, HOLDS_KEY, retryAfter, STUMBLES_KEY, type Hold } from "./answer.ts";
-import { calledInRoom, calledToBoard, calledToJob, calledToWork, markHeard, pending, readParcel, Rooms } from "./chat.ts";
+import { calledInRoom, calledToBoard, calledToJob, calledToWork, markHeard, newsNow, pending, readParcel, Rooms, upTo } from "./chat.ts";
 import type { ChatClient, Extra } from "./chat.ts";
 import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
 import { OWN_MODEL_KEY, ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
@@ -54,6 +54,7 @@ const LIMIT_BACKOFF = [15, 30, 60, 120, 240].map((m) => m * MIN);
 const HEARTBEAT_MS = MIN;
 const ABANDON_MS = MIN; // a wake still running this long after abort is given up on
 const INBOX_SETTLE_MS = 2000;
+const WAKE_TEXT_FILE = "wake-text.md";
 const MAX_HEARD = 20; // words from rooms put into a running wake at once
 const COST_SAMPLE = 10; // wakes averaged to price one that ended without a cost
 const MIN_GUESS_USD = 0.05;
@@ -177,6 +178,12 @@ function readAt(file: string): number | null {
     return null;
   }
 }
+
+// what a wake's text tells of its rooms, or counts there; what found no room in it stays unread
+const toldNow = (brain: Brain): number[] => {
+  const { shown, left } = newsNow(brain);
+  return [...shown, ...left].map((h) => -h.id);
+};
 
 // a path in the home folder, written with ~ as the prompt says it
 function tilde(file: string): string {
@@ -612,6 +619,7 @@ export class Life {
     const system = withLock(work.length > 0 || inProject || hasJob || c.onCall || kind === "work" || this.place?.kind === "work" ? withWork(nature) : nature, c.lock ?? null);
     const lock = c.lock ? lockLine(c.lock, c.onCall, lockHome(c.dataDir)) : undefined;
     const without = boundsLine(bounds);
+    fs.rmSync(path.join(c.dataDir, WAKE_TEXT_FILE), { force: true }); // of a wake whose end nobody saw
     let prompt: string;
     let unreadIds: number[] = [];
     let given: Running["notice"];
@@ -635,8 +643,8 @@ export class Life {
       const interrupted = last.status === "interrupted" && last.kind === "wake";
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       const rooms = this.rooms !== null && !livesAlone(c.dataDir);
-      unreadIds = [...brain.unread().map((m) => m.id), ...(rooms ? pending(brain.db).map((h) => -h.id) : [])];
-      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, rooms, ...(rooms && this.d.projects && !this.place && !brief ? { work: [BIG_WORK, hiddenWork(brain, BIG), WHO_IS_AN_AGENT, hasDrafts(c.homeDir) ? TRAIN_IN_LAB : ""].filter(Boolean).join(" ") } : {}), wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lock, bounds: without, fresh, lifespan: lifeText.trim() || undefined });
+      unreadIds = [...brain.unread().map((m) => m.id), ...(rooms ? toldNow(brain) : [])];
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, rooms, ...(rooms && this.d.projects && !this.place && !brief ? { work: [BIG_WORK, hiddenWork(brain, BIG), WHO_IS_AN_AGENT, hasDrafts(c.homeDir) ? TRAIN_IN_LAB : ""].filter(Boolean).join(" ") } : {}), wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lock, bounds: without, fresh, lifespan: lifeText.trim() || undefined, window: this.mind?.contextWindow, keep: (whole) => this.keepText(c, w.id, whole) });
       this.outMs = null;
     }
     journal.write("prompt", w.id, { system, prompt });
@@ -655,6 +663,18 @@ export class Life {
       if (said !== null) this.taken(r);
       return said;
     } });
+  }
+
+  // what a wake is told, before it was shortened: it can read there what was left out, until the wake ends
+  private keepText(c: Config, wakeId: number, whole: string): string | null {
+    const file = path.join(c.dataDir, WAKE_TEXT_FILE);
+    try {
+      fs.writeFileSync(file, whole, { mode: 0o600 });
+      return tilde(file);
+    } catch (e) {
+      this.d.journal.write("wake-text-error", wakeId, { error: e instanceof Error ? e.message : String(e) });
+      return null;
+    }
   }
 
   // when a wake starting now must end: the window's run time per wake, never past the window's end.
@@ -973,6 +993,9 @@ export class Life {
 
   // never throws: a failure while closing a wake is journaled and the wake closed as 'error'
   private safeFinish(r: Running, end: End, readings: Usage[]): void {
+    try {
+      fs.rmSync(path.join(this.d.config().dataDir, WAKE_TEXT_FILE), { force: true });
+    } catch {}
     if (r.sleep) {
       try {
         this.finishSleep(r, end, readings);
@@ -1234,7 +1257,7 @@ export class Life {
     const file = path.join(c.dataDir, WAKE_INBOX_FILE);
     if (fs.existsSync(`${file}.given`)) return; // it is told with the next answer of its model, and marked read then
     r.offered ??= new Set();
-    const heard = this.rooms && !livesAlone(c.dataDir) ? pending(this.d.brain.db).filter((h) => !r.offered!.has(-h.id)).sort(personFirst).slice(0, MAX_HEARD) : [];
+    const heard = this.rooms && !livesAlone(c.dataDir) ? upTo(pending(this.d.brain.db).filter((h) => !r.offered!.has(-h.id)).sort(personFirst).slice(0, MAX_HEARD)) : [];
     const fresh = [...this.d.brain.unread().map((m) => ({ id: m.id, text: m.line, person: true })), ...heard.map((h) => ({ id: -h.id, text: h.line, room: true, person: h.person }))].filter((m) => !r.offered!.has(m.id));
     if (fresh.length === 0) return;
     let before: typeof fresh = [];

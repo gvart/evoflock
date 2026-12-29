@@ -15,7 +15,7 @@ import type { Body } from "../src/hardware.ts";
 import { describeBody } from "../src/hardware.ts";
 import type { FaceState } from "../src/face/server.ts";
 import { BIRTH } from "../src/birth.ts";
-import { SYSTEM } from "../src/context.ts";
+import { MAX_CHARS, SYSTEM } from "../src/context.ts";
 import { Life, WAKE_INBOX_FILE } from "../src/life.ts";
 import { SLEEP_SYSTEM } from "../src/sleep.ts";
 import { piAdapter } from "../src/adapter/pi.ts";
@@ -337,7 +337,7 @@ test("two days of scripted life: a fact saved on day one is in a day-two prompt"
   const day2 = s.requests.filter((_r, i) => s.brain.lastWakes(1000).reverse()[i]!.startedAt >= START + 24 * HOUR);
   assert.ok(day2.length > 0);
   assert.ok(day2.some((r) => r.prompt.includes("Miso")));
-  for (const r of s.requests) assert.ok(r.prompt.length <= 12_000);
+  for (const r of s.requests) assert.ok(r.prompt.length <= MAX_CHARS);
   const types = new Set(s.entries().map((e) => e.type));
   for (const t of ["prompt", "model-text", "decision", "wake-start", "wake-end"]) assert.ok(types.has(t), t);
 });
@@ -567,7 +567,7 @@ test("a huge self-description does not cut off a message", async () => {
   assert.equal(s.requests.length, 2);
   const p = s.requests[1]!.prompt;
   assert.match(p, /the message at the end/);
-  assert.ok(p.length <= 12_000);
+  assert.ok(p.length <= MAX_CHARS);
   assert.ok(p.indexOf("the message at the end") < p.indexOf("Who you are"));
 });
 
@@ -2498,4 +2498,44 @@ test("its person's words go on top of what waits for the running wake, and nothi
   await s.life.tick();
   assert.equal(deliver(file), null);
   await s.life.stop();
+});
+
+test("what is too long for a wake's text is shortened, told and kept to read; its person's words come first and whole", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const file = () => path.join(h.s!.dir, "wake-text.md");
+  let kept = "";
+  const s = (h.s = setup([
+    (r) => rests(h.s!.brain, h.s!.clock, 600, { note: `The film is half done. ${Array.from({ length: 3_000 }, (_, i) => `scene${i}`).join(" ")}. The key is in the blue folder.` })(r),
+    (r) => { kept = fs.readFileSync(file(), "utf8"); return rests(h.s!.brain, h.s!.clock, 600)(r); },
+  ]));
+  await s.step();
+  assert.ok(!fs.existsSync(file()), "a birth is told whole");
+  const words = `Please ${Array.from({ length: 500 }, (_, i) => `look${i}`).join(" ")} and call me at noon.`;
+  s.inbox("m.json", JSON.stringify({ text: words }));
+  s.clock.advance(MIN);
+  await s.step();
+  const p = s.requests[1]!.prompt;
+  assert.ok(p.includes(words), "all of the message");
+  assert.equal(s.brain.unread().length, 0);
+  assert.ok(p.indexOf(words) < p.indexOf("The film is half done."));
+  assert.match(p, /^It is .*\n\nThis text was too long to give you whole, so these parts are shortened: your last note to yourself\. All of it is in .*wake-text\.md until this wake ends/);
+  assert.match(p, /… \(shortened\)/);
+  assert.ok(p.length <= MAX_CHARS + words.length + 100, String(p.length));
+  assert.match(p, /You can stay up/, "what comes after the long part is still there");
+  assert.match(kept, /The key is in the blue folder\./);
+  assert.ok(!fs.existsSync(file()), "gone when the wake is over");
+});
+
+test("the parts that matter least are shortened first, and nothing that has to be told is cut", async () => {
+  const { fit } = await import("../src/context.ts");
+  const parts = [{ text: "Now." }, { text: "a ".repeat(5_000), name: "one", least: 500, rank: 2 }, { text: "b ".repeat(5_000), name: "two", by: "look", least: 500, rank: 1 }, { text: "The end." }];
+  assert.equal(fit(parts, 30_000), parts.map((p) => p.text).join("\n\n"));
+  const some = fit(parts, 15_000);
+  assert.ok(some.length <= 15_000);
+  assert.ok(some.includes(parts[1]!.text), "what matters more stays whole");
+  assert.match(some, /shortened: two \(look shows all of it\)\.\n/);
+  const least = fit(parts, 100);
+  assert.match(least, /shortened: one; two \(look shows all of it\)\./);
+  assert.ok(least.endsWith("The end."), "nothing that has to be told is cut, whatever the limit");
+  assert.doesNotMatch(fit([{ text: "Now." }, { text: "😀".repeat(400), name: "x", least: 101, rank: 1 }], 100), /\p{Surrogate}/u);
 });
