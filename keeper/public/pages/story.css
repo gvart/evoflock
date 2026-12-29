@@ -1,16 +1,16 @@
 @import url("story-parts.css");
 .sq { position: relative } .sq > .ic { position: absolute; left: 16px; top: 16px; color: var(--t3); pointer-events: none }
-.sq > .fd { width: 100%; height: 52px; padding-left: var(--sp-7); border-radius: var(--r-2); font-size: 17px }
+.sq > .fd { width: 100%; height: 52px; padding-left: var(--sp-7); border-radius: var(--r-2); font-size: var(--fs-3) }
 .shr, .shr:hover { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: var(--sp-5); align-items: center; width: 100%; padding: var(--sp-3); border: 0; border-radius: 22px; background: var(--surface); color: var(--t1); font: inherit; text-align: left; cursor: pointer }
 .shr[aria-pressed=true] { box-shadow: 0 0 0 2px var(--acc) } .shr.no { grid-template-columns: minmax(0, 1fr); padding: var(--sp-4) var(--sp-5) }
 .shr img { display: block; width: 100%; aspect-ratio: 8/5; object-fit: cover } .shr > span { min-width: 0 }
-.shr b { display: block; font-size: var(--fs-5); font-weight: 650; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere } .shr b + span { margin-top: var(--sp-1); font-size: 17px; color: var(--t2) }
+.shr b { display: block; font-size: var(--fs-5); font-weight: var(--fw-3); letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere } .shr b + span { margin-top: var(--sp-1); font-size: var(--fs-3); color: var(--t2) }
 .spg { padding: var(--sp-3) var(--sp-3) var(--sp-1) } .spj { --c: 20px minmax(0, 1fr) auto; --mc: 20px minmax(0, 1fr) auto; --h: 64px; border: 0; border-radius: 14px; padding: 0 var(--sp-3) } .m a.spj { padding: var(--sp-2) 0 }
-.spj[aria-pressed=true] { background: var(--surface) } .spj b { font-size: 17px; font-weight: 600 } .spj .sf { display: block; font-size: 15px; color: var(--t3) }
-.spi { font-weight: 700 } .snn { padding: var(--sp-5) var(--sp-3); color: var(--t2) }
-.sst { font-size: 14px; font-weight: 600 } .sab { font-size: var(--fs-3); line-height: 1.4; color: var(--t2) } .slw { display: block; margin: var(--sp-1) 0 0; font-size: var(--fs-4); line-height: 1.4; color: var(--t1) } a.slw:hover { color: var(--t1); text-decoration: underline; text-underline-offset: 4px }
-.stp .lab { margin-top: var(--sp-4) } .sfl { --c: minmax(0, 1fr) 18px; --mc: minmax(0, 1fr) 18px; --h: 46px; font-size: 15px } .sfl .ic { color: var(--t3) }
+.spj[aria-pressed=true] { background: var(--surface) } .spj b { font-size: var(--fs-3); font-weight: var(--fw-2) } .spj .sf { display: block; font-size: var(--fs-2); color: var(--t3) }
+.spi { font-weight: var(--fw-4) } .snn { padding: var(--sp-5) var(--sp-3); color: var(--t2) }
+.sst { font-size: var(--fs-1); font-weight: var(--fw-2) } .sab { font-size: var(--fs-3); line-height: 1.4; color: var(--t2) } .slw { display: block; margin: var(--sp-1) 0 0; font-size: var(--fs-4); line-height: 1.4; color: var(--t1) } a.slw:hover { color: var(--t1); text-decoration: underline; text-underline-offset: 4px }
+.stp .lab { margin-top: var(--sp-4) } .sfl { --c: minmax(0, 1fr) 18px; --mc: minmax(0, 1fr) 18px; --h: 46px; font-size: var(--fs-2) } .sfl .ic { color: var(--t3) }
 .stp .sgo { width: 100%; margin-top: var(--sp-4) } .sbk { margin-bottom: var(--sp-3) }
-.m .shr { grid-template-columns: 96px minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-3) } .m .shr.no { grid-template-columns: minmax(0, 1fr); padding: var(--sp-4) var(--sp-4) } .m .shr b { font-size: 20px } .m .shr b + span { font-size: 16px } .m .spg { padding: var(--sp-3) 0 var(--sp-1) } .m .sgo { min-height: 50px }
+.m .shr { grid-template-columns: 96px minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-3) } .m .shr.no { grid-template-columns: minmax(0, 1fr); padding: var(--sp-4) var(--sp-4) } .m .shr b { font-size: var(--fs-4) } .m .shr b + span { font-size: var(--fs-b) } .m .spg { padding: var(--sp-3) 0 var(--sp-1) } .m .sgo { min-height: 50px }
 @media (max-width: 1239px) { :root:not(.m) .shr:not(.no) { grid-template-columns: 110px minmax(0, 1fr); gap: var(--sp-3) } }
-.m .slw { display: flex; align-items: center; min-height: 44px }
+.m .slw { display: flex; align-items: center; min-height: var(--ctl) }

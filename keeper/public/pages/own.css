@@ -4,7 +4,7 @@
 .owg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); align-items: start }
 .owc { display: grid; gap: var(--sp-2); padding: var(--sp-4) var(--sp-5) var(--sp-5); border-radius: 22px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line) }
 .owh { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 32px } .owh .tx { display: inline-flex; align-items: center; gap: var(--sp-1) }
-.owb { font-size: 20px; font-weight: 650; letter-spacing: -.01em; overflow-wrap: anywhere }
-.owd { display: grid; gap: var(--sp-1); margin: 2px 0 0 } .owd > div { display: flex; justify-content: space-between; gap: var(--sp-4) } .owd dt { color: var(--t2) } .owd dd { margin: 0; font-weight: 600 }
+.owb { font-size: var(--fs-4); font-weight: var(--fw-3); letter-spacing: -.01em; overflow-wrap: anywhere }
+.owd { display: grid; gap: var(--sp-1); margin: 2px 0 0 } .owd > div { display: flex; justify-content: space-between; gap: var(--sp-4) } .owd dt { color: var(--t2) } .owd dd { margin: 0; font-weight: var(--fw-2) }
 .owc .dst { height: 18px; border-radius: var(--r-1); margin-top: var(--sp-1) } .owk { display: flex; justify-content: space-between }
 .m .owg, .owg:only-child { grid-template-columns: minmax(0, 1fr) } @media (max-width: 1240px) { .owg { grid-template-columns: minmax(0, 1fr) } }

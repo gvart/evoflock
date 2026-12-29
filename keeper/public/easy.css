@@ -1,0 +1,77 @@
+/* Easy reading. A home that is used holds dozens of agents, drafts, files and requests, so in a window on a desk every list
+   is a list of single lines: one face, one name in full, one fact, one thing to press. A phone keeps its larger rows.
+   The sizes come from tokens.css; this file says how the lists of each page stand. */
+
+/* ---- the menu at the side: a line per place */
+:root:not(.m) .side .tn { min-height: 34px; border-radius: 10px }
+:root:not(.m) .side .tn:has(.pzc) { min-height: 36px } :root:not(.m) .side .tn:has(.ppz:not(.pzc)) { min-height: 2.75rem }
+:root:not(.m) .side .tn:has(.plf) { min-height: 2.75rem }
+:root:not(.m) .side .sdnn:has(> .pzc) { display: flex; align-items: center; gap: var(--sp-2) } :root:not(.m) .side .sdnn:has(> .pzc) > .el { flex: 0 1 auto }
+:root:not(.m) .side .sdnn > .pzc { flex: none; margin: 0; height: 20px }
+:root:not(.m) .side .sdnn > .pzc > .ppt { max-width: 76px }
+:root:not(.m) .side .fnd { min-height: 36px } :root:not(.m) .sdlb > .tn, :root:not(.m) .sdlb > p { min-height: 30px }
+:root:not(.m) .sdpl { width: 30px; height: 30px }
+
+/* ---- Everything: what waits is a list, the oldest question first to the eye */
+:root:not(.m) .wy { grid-template-columns: minmax(0, 1fr); gap: 0 }
+:root:not(.m) .wyc { grid-template-columns: 36px 170px minmax(0, 1fr) auto; align-items: center; gap: 0 var(--sp-3); min-height: 2.5rem; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-1); background: none; box-shadow: none; border-top: 1px solid var(--line) }
+:root:not(.m) .wyc.w { box-shadow: none } :root:not(.m) .wyc:hover { background: var(--surface) } :root:not(.m) .wy > li:first-child > .wyc { border-top: 0 }
+:root:not(.m) .wyf { display: block; margin: 0; height: 30px } :root:not(.m) .wyf > :first-child, :root:not(.m) .wyf > :first-child svg { width: 34px; height: 30px } :root:not(.m) .wyf > :nth-child(n+2) { display: none }
+:root:not(.m) .wyc > b { font-size: var(--fs-2); font-weight: var(--fw-2); color: var(--need-t); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+:root:not(.m) .wyc:not(.w) > b { color: var(--acc) }
+:root:not(.m) .wyt { display: block; color: var(--t1); white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: none }
+:root:not(.m) .wyc > .sm { white-space: nowrap }
+:root:not(.m) .wk .wt { margin: 0 calc(-1 * var(--sp-3)) } :root:not(.m) .wtr { min-height: 52px; padding: 0 var(--sp-3); border-radius: var(--r-1) }
+:root:not(.m) .wtt b { font-size: var(--fs-2); font-weight: var(--fw-2) } :root:not(.m) .wtl { height: 2.75rem }
+:root:not(.m) .wk > section > h2, :root:not(.m) .dr-g h2, :root:not(.m) .agt h2 { font-size: var(--fs-3) }
+
+/* ---- Agents and drafts: one line each, the name in full; the hill is a strip, the list is the page */
+:root:not(.m) .agc, :root:not(.m) .agc.few { height: clamp(190px, 25vh, 240px) }
+:root:not(.m) .agr { grid-template-columns: minmax(0, 1fr); gap: 0 }
+:root:not(.m) .ewr { min-height: 2.5rem; padding: 2px var(--sp-3); border-radius: var(--r-1) } :root:not(.m) .agr > li + li > .ewr { box-shadow: 0 -1px 0 var(--line) }
+:root:not(.m) .ewr > .cr { transform: scale(.78); margin: -4px -4px }
+:root:not(.m) .agn { grid-template-columns: minmax(180px, 280px) minmax(0, 1fr); align-items: center; gap: 0 var(--sp-4) }
+:root:not(.m) .agn b { font-size: var(--fs-2); font-weight: var(--fw-2) }
+:root:not(.m) .dr-l { grid-template-columns: minmax(0, 1fr); margin-bottom: var(--sp-2) }
+:root:not(.m) .dr-row { padding: 0 } :root:not(.m) .dr-n { min-height: 2.5rem; padding: 2px var(--sp-2); border-radius: var(--r-1) }
+:root:not(.m) .dr-f { transform: scale(.78); margin: -4px } 
+:root:not(.m) .dr-w { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: center; gap: 0 var(--sp-4); flex: 1 }
+:root:not(.m) .dr-w b, :root:not(.m) .dr-w b.el { font-size: var(--fs-2); font-weight: var(--fw-2) }
+:root:not(.m) .dr-g { margin-top: var(--sp-3) }
+
+/* ---- Talk: the words get the room, in the font that reads fastest */
+@media (min-width: 1300px) { :root:not(.m) .tk8:not(.av) { grid-template-columns: minmax(0, 1fr) clamp(260px, 20vw, 300px); gap: 0 var(--sp-5) } :root:not(.m) .tk8:not(.av) .tkmn { --b: clamp(150px, 13vw, 200px) } :root:not(.m) .tk8:not(.av) .thb { max-width: 100%; margin-left: 0; margin-right: 0 } }
+:root:not(.m) .tl .tbu { max-width: min(88%, 720px); border-radius: 16px 16px 16px 6px } :root:not(.m) .tl > .mine .tbu { border-radius: 16px 16px 6px 16px }
+:root:not(.m) .tl .tbu .sf { font-family: var(--f-text); font-size: var(--fs-b); line-height: 1.5 }
+:root:not(.m) .fr8.tbu { padding: 6px var(--sp-3) } :root:not(.m) .fc8 .tbu { padding: var(--sp-2) var(--sp-3) var(--sp-3) }
+:root:not(.m) .tl > .far { padding: 2px 0 }
+
+/* ---- what floats over the foot of a page never covers its last line */
+:root:not(.m) #page > .body.long::after { content: ''; flex: none; height: 76px }
+
+/* ---- one frame: every page begins at the same left edge, with a title of the same size */
+:root:not(.m) .stf > .stl { padding-left: var(--side); padding-right: var(--side) }
+:root:not(.m) .stf > .stm, :root:not(.m) .stf.one > .stm { padding-left: var(--side); padding-right: var(--side) }
+:root:not(.m) .sth h1 { font-size: var(--fs-6) }
+:root:not(.m) #page h1 + p.sf, :root:not(.m) #page h1 ~ p.sf:not(.hnote) { font-family: var(--f-text) }
+
+/* ---- an agent's Now: the sky is a strip, what it does is the page */
+:root:not(.m) #page > .body > section.sky:has(> .hday) { height: 300px !important }
+:root:not(.m) section.sky:has(> .hday) > .hw > .cr { zoom: .72 } :root:not(.m) section.sky:has(> .hday) > .hw { bottom: 76px; gap: var(--sp-1) }
+
+/* ---- Lab, training: the name of a draft is read in full */
+:root:not(.m) .tr-hd, :root:not(.m) .tr-tb .un-l > li { grid-template-columns: minmax(0, 3fr) 84px minmax(0, 1.5fr) minmax(0, 1.2fr) 130px }
+:root:not(.m) .un-l > li { padding: 2px 0 } :root:not(.m) .un-l .dr-w { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-3) }
+:root:not(.m) .un-l .dr-w b.el, :root:not(.m) .un-l .dr-w b { white-space: normal; overflow: visible }
+
+/* ---- Whiteboards: four in a row, a smaller picture */
+:root:not(.m) .wbgr { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: var(--sp-3) }
+:root:not(.m) .wbcd { min-height: 0; gap: var(--sp-1); padding: var(--sp-4) var(--sp-4) var(--sp-3); border-radius: var(--r-2) }
+:root:not(.m) .wbcd b { font-size: var(--fs-3) } :root:not(.m) .wbcp { height: 104px; margin: -8px -8px 4px; border-radius: 10px }
+
+/* ---- lower fields and heads: one line of writing fits its field, and the head of a place is as tall on each of its pages */
+:root:not(.m) .ncf textarea { padding-top: 6px; padding-bottom: 6px; line-height: 20px }
+:root:not(.m) .own.big.plc > .ownw { min-height: 2.75rem }
+
+/* ---- an agent's Now: what it did today has the room for its words */
+@media (min-width: 1200px) { :root:not(.m) #page .hcols:not(.hteam):not(.hlow) { grid-template-columns: 1.15fr 1.5fr 1fr 1fr } }

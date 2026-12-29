@@ -2,6 +2,6 @@
 @import "./connections-forms.css";
 /* This app: its groups stand under each other in columns, so that a short one leaves no gap beside a long one */
 .aps { display: block; columns: 400px; column-gap: var(--sp-7) } .aps > section { break-inside: avoid; padding-bottom: var(--sp-5) }
-.apk .asr { min-height: 48px } .apk kbd { font: 600 15px var(--f-text); color: var(--t2) }
+.apk .asr { min-height: var(--ctl-l) } .apk kbd { font: var(--fw-2) var(--fs-2) var(--f-text); color: var(--t2) }
 .app { display: flex; flex-direction: column; gap: var(--sp-3); align-items: flex-start; max-width: 520px }
-.apw { flex-wrap: wrap } .apw > span:first-child { flex: 1 1 190px } .apw .bad { color: var(--t1); font-weight: 600 }
+.apw { flex-wrap: wrap } .apw > span:first-child { flex: 1 1 190px } .apw .bad { color: var(--t1); font-weight: var(--fw-2) }

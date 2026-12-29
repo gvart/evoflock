@@ -6,5 +6,5 @@
 .bkg h2 { margin-bottom: var(--sp-2) }
 .bkf { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-4); max-width: 520px }
 .bkn { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 640px; padding: var(--sp-4) var(--sp-5); border-radius: var(--r-3); background: var(--surface) }
-.bkn b { font-size: var(--fs-4); font-weight: 650 } .bkn .tr { margin: var(--sp-1) 0 }
-.bkl li { padding: var(--sp-2) 0; border-top: 1px solid var(--line); color: var(--t2) } .bkl b { color: var(--t1); font-weight: 600 }
+.bkn b { font-size: var(--fs-4); font-weight: var(--fw-3) } .bkn .tr { margin: var(--sp-1) 0 }
+.bkl li { padding: var(--sp-2) 0; border-top: 1px solid var(--line); color: var(--t2) } .bkl b { color: var(--t1); font-weight: var(--fw-2) }

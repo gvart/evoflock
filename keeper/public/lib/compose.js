@@ -6,7 +6,7 @@ import { sort, weight } from './media.js'
 import { rich } from './rich.js'
 import { byId, house, living, nameOf } from './house.js'
 import { colourOf } from './creature.js'
-import { strand, wrote } from './strand.js'
+import { strand } from './strand.js'
 import { icon } from './ui.js'
 import { html } from './view.js'
 import { micButton } from './voice.js'
@@ -80,7 +80,6 @@ export function field({ S, id, room, label, holds, draw, key, send }) {
 /** The strands under the words, for a room as roomOf() gives it. */
 export function strands(S, r) {
   const who = r.kind === 'one' ? [byId(r.creature) ?? { id: r.creature }] : r.members.map((m) => byId(m.creature) ?? { id: m.creature }), at = who.find((c) => c.awake)
-  requestAnimationFrame(() => { for (const f of document.querySelectorAll('form:has(.dnas)')) wrote(f) })
   return strand({ colour: colourOf(at ?? who[0]), works: !!at, voice: S.voice && !S.voice.file ? S.voice.bars : null })
 }
 /** The buttons beside it. `before`: what the page adds at the left; `few`: files are brought by that. */

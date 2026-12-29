@@ -1,7 +1,7 @@
 @import url("mind-parts.css");
 .bod.pk { cursor: pointer } .mdots { overflow: visible } .mdots .ddo { opacity: .5 } .mdots .ddd { opacity: .8 } .mdots .hal { opacity: .25 }
 .mac { gap: 0 var(--sp-4); margin-top: var(--sp-2) } .mac .del { color: var(--danger) }
-.gon p:first-child { font-size: 20px; font-weight: 650; line-height: 1.3 } .gon .sf { margin-top: var(--sp-2); font-size: var(--fs-4); color: var(--t3); text-decoration: line-through; overflow-wrap: anywhere } .gon .say { margin-top: var(--sp-3) } .gon:focus { outline: none }
+.gon p:first-child { font-size: var(--fs-4); font-weight: var(--fw-3); line-height: 1.3 } .gon .sf { margin-top: var(--sp-2); font-size: var(--fs-4); color: var(--t3); text-decoration: line-through; overflow-wrap: anywhere } .gon .say { margin-top: var(--sp-3) } .gon:focus { outline: none }
 .fate { margin-top: var(--sp-2); color: var(--t2) } .frm { margin-top: var(--sp-1) }
-.lnk { flex: none; display: flex; align-items: center; gap: var(--sp-1); color: var(--t3); font-size: 14px }
-.qte { display: block; margin-bottom: var(--sp-2); font-size: 20px; line-height: 1.35; color: var(--t1); overflow-wrap: anywhere }
+.lnk { flex: none; display: flex; align-items: center; gap: var(--sp-1); color: var(--t3); font-size: var(--fs-1) }
+.qte { display: block; margin-bottom: var(--sp-2); font-size: var(--fs-4); line-height: 1.35; color: var(--t1); overflow-wrap: anywhere }

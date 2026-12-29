@@ -641,6 +641,38 @@ test('a sound comes whole before it plays, however slowly, and a failure says wh
   await expect(page.getByRole('alert').getByText('This sound isn’t there any more.')).toBeVisible()
 })
 
+test('a film has the buttons of the app, not those of the browser: play, seek, speed, sound, save', async ({ page }) => {
+  const wrong = await enter(page)
+  await room(page)
+  await page.getByRole('button', { name: 'Add something' }).click()
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Any files' }).click()])
+  // a sound in a film's clothes: the browser plays it all the same
+  await chooser.setFiles([{ name: 'clip.mp4', mimeType: 'video/mp4', buffer: quiet(30) }])
+  await page.getByRole('button', { name: 'Send' }).click()
+  const film = page.getByRole('group', { name: 'Film clip.mp4' }), v = film.locator('video'), is = (k: string) => v.evaluate((e, key) => (e as any)[key], k)
+  await expect(film).toBeVisible()
+  expect(await v.getAttribute('controls')).toBeNull()
+  await expect(film.locator('.vpn')).toHaveText('0:00 / 0:30')
+  await film.getByRole('button', { name: 'Play clip.mp4' }).click()
+  await expect(film.getByRole('button', { name: 'Pause clip.mp4' })).toBeVisible()
+  expect(await is('paused')).toBe(false)
+  await film.getByRole('button', { name: 'On 10 seconds' }).click()
+  await expect.poll(() => is('currentTime')).toBeGreaterThanOrEqual(10)
+  await film.getByRole('button', { name: 'Back 10 seconds' }).click()
+  await expect.poll(() => is('currentTime')).toBeLessThan(10)
+  await film.getByRole('button', { name: 'Speed 1 times' }).click()
+  expect(await is('playbackRate')).toBe(1.5)
+  await film.getByRole('button', { name: 'Sound off' }).click()
+  expect(await is('muted')).toBe(true)
+  await expect(film.getByRole('button', { name: 'Sound on' })).toBeVisible()
+  await film.getByRole('slider', { name: 'Where in the film' }).fill('20')
+  await expect.poll(() => is('currentTime')).toBeGreaterThanOrEqual(20)
+  await film.getByRole('button', { name: 'Pause clip.mp4' }).click()
+  expect(await is('paused')).toBe(true)
+  await expect(film.getByRole('link', { name: 'Save clip.mp4' })).toHaveAttribute('download', 'clip.mp4')
+  expect(wrong).toEqual([])
+})
+
 test('one sound or film plays at a time, in the page or made in code, and a recording stops them', async ({ page }) => {
   await page.addInitScript(() => { Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => new AudioContext().createMediaStreamDestination().stream } }) })
   const wrong = await enter(page)
@@ -659,24 +691,16 @@ test('one sound or film plays at a time, in the page or made in code, and a reco
   expect(wrong).toEqual([])
 })
 
-test('your strand lies flat as far as you wrote, names stand out, and the strand of one at work carries beads', async ({ page }) => {
-  const wrong = await enter(page), box = page.locator('.cmp'), flat = () => box.locator('.dnas > i').evaluate((e) => [getComputedStyle(e).opacity, e.getBoundingClientRect().width])
+test('names stand out in what you write, and nothing is drawn under the words at rest', async ({ page }) => {
+  const wrong = await enter(page), box = page.locator('.cmp')
   await room(page)
-  await expect(box.locator('.dnas')).toHaveCount(1)
-  expect(await flat()).toEqual(['0', 0])
+  await expect(box.locator('.dnas')).toHaveCount(0)
   await words(page).fill('Ask Moss')
   await expect(box.locator('mark')).toHaveText(['Moss'])
   // the words under the box have the same place as those in it
   expect(await box.locator('.cmk > div').evaluate((e) => { const t = e.closest('.cmb')!.querySelector('textarea')!, a = getComputedStyle(e), b = getComputedStyle(t); return ['fontSize', 'lineHeight', 'fontFamily', 'fontWeight', 'paddingLeft', 'paddingTop', 'letterSpacing'].filter((k) => a[k as 'fontSize'] !== b[k as 'fontSize']) })).toEqual([])
-  await expect.poll(async () => (await flat())[0]).toBe('1')
-  const short = (await flat())[1] as number
-  await words(page).fill('Ask Moss whether it rains')
-  await expect.poll(async () => (await flat())[1] as number).toBeGreaterThan(short)
   await words(page).fill('Ask Mossy')
   await expect(box.locator('mark')).toHaveCount(0)
-  // Alba is at work
-  await expect(box.locator('.dnas.wk circle').first()).toBeAttached()
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  expect(await box.locator('.stm').evaluate((e) => getComputedStyle(e).animationName)).toBe('none')
+  await expect(box.locator('.dnas')).toHaveCount(0)
   expect(wrong).toEqual([])
 })
