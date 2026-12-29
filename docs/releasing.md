@@ -11,6 +11,9 @@
    the last number, `feat` and, before 1.0, `!` the middle one. The other kinds make no release by themselves.
 3. **Merging that pull request makes the release.** The [Release workflow](../.github/workflows/release.yml) packs the app on
    Windows, Mac and Linux, signs it where it has the keys, starts what it packed, and publishes it. Installed apps find it within a day.
+   **To wait less,** pack before the merge, for example while the last tests run: start the Release workflow by hand with `ahead`, on
+   a branch that has what `main` will have after the merge (that pull request squashed onto `main`). The merge then publishes those files, if nothing in the code has changed since. Otherwise it
+   packs as usual.
 
 **Without keys** the release is published all the same, and its notes say how to open the app. A Mac stops the first start until
 Open Anyway is pressed in System Settings, Privacy & Security, and the app there only tells about a new version, with a link.

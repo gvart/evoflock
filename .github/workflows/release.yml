@@ -2,6 +2,8 @@ name: Release
 
 # From the commits on main, release-please keeps one pull request open with the next version and what is new in it.
 # Merging that one makes a draft of the release here; it is packed, signed and tried on each system, and published.
+# Packing can be done ahead, before the merge: start this by hand on the branch of that pull request, with `ahead`. When nothing
+# in the code has changed since, the merge publishes those files at once, and nobody waits for one of GitHub's Macs.
 # Where there are no keys to sign with, the notes say how to open the app anyway (docs/releasing.md).
 on:
   push:
@@ -10,12 +12,15 @@ on:
     inputs:
       tag:
         description: Pack a release that is there as a draft once more, such as v0.1.0 (after adding the keys)
-        required: true
+      ahead:
+        description: Only pack what this branch has, for the release that is made from it soon
+        type: boolean
+        default: false
 
 permissions: {}
 
 concurrency:
-  group: release
+  group: release${{ inputs.ahead && '-ahead' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -35,24 +40,55 @@ jobs:
       - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc
         id: release
 
+  ready:
+    name: What was packed ahead
+    needs: version
+    if: ${{ needs.version.outputs.tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      # The same tree means the same files, to the last byte, and these workflows are among them. Everything else is packed anew.
+      - id: find
+        run: |
+          tree() { gh api "repos/$GH_REPO/git/commits/$1" --jq .tree.sha; }
+          want=$(tree "$GITHUB_SHA")
+          runs=$(gh api "repos/$GH_REPO/actions/workflows/release.yml/runs?event=workflow_dispatch&status=success&per_page=20" \
+            --jq '.workflow_runs[] | select(.head_repository.full_name == .repository.full_name and .head_branch != "main") | "\(.id) \(.head_sha)"')
+          while read -r run sha; do
+            [ -n "$run" ] && [ "$(tree "$sha")" = "$want" ] || continue
+            echo "packed ahead by run $run, from $sha"
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+            exit 0
+          done <<< "$runs"
+          echo "nothing was packed ahead for this code"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
   pack:
     name: Pack
-    needs: version
-    if: ${{ !cancelled() && (inputs.tag || needs.version.outputs.tag) }}
+    needs: [version, ready]
+    if: ${{ !cancelled() && !needs.ready.outputs.run && (inputs.tag || inputs.ahead || needs.version.outputs.tag) }}
     uses: ./.github/workflows/desktop.yml
     permissions:
       contents: read
     with:
-      tag: ${{ inputs.tag || needs.version.outputs.tag }}
+      tag: ${{ inputs.tag || needs.version.outputs.tag || github.sha }}
     secrets: inherit
 
   publish:
     name: Publish
-    needs: [version, pack]
-    if: ${{ !cancelled() && needs.pack.result == 'success' }}
+    needs: [version, ready, pack]
+    if: ${{ !cancelled() && !inputs.ahead && (needs.pack.result == 'success' || needs.ready.outputs.run) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
+      actions: read # what another run has packed
       contents: write
     env:
       TAG: ${{ inputs.tag || needs.version.outputs.tag }}
@@ -63,6 +99,8 @@ jobs:
         with:
           pattern: evoflock-*
           path: packed
+          run-id: ${{ needs.ready.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Add the files and publish it
         run: |
           # what is out is never changed: an app may be downloading it

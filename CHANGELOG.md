@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.21.0](https://github.com/gvart/evoflock/compare/v0.20.0...v0.21.0) (2026-12-29)
+
+
+### New
+
+* a colourful chip says what each agent is for, and the menu marks the open draft ([#278](https://github.com/gvart/evoflock/issues/278)) ([310688e](https://github.com/gvart/evoflock/commit/310688e94be2ba3da5f2e6486de4b2b4a9956e85))
+* a draft can ask for the internet and say why, and you allow it when you wake it ([#279](https://github.com/gvart/evoflock/issues/279)) ([05ed2d9](https://github.com/gvart/evoflock/commit/05ed2d94e39ea9ec35d5fd4d57ab363dd14a8665))
+* everything about a project or an agent is in one place, and the Lab is a flask at the top right ([#282](https://github.com/gvart/evoflock/issues/282)) ([2df14d7](https://github.com/gvart/evoflock/commit/2df14d735ab43e06f9dbf7ad4950c44834edff39))
+* what waits for you stands in the chats, and is answered where you write ([#273](https://github.com/gvart/evoflock/issues/273)) ([0ed4dca](https://github.com/gvart/evoflock/commit/0ed4dca5e0161a0c8b407e934388aa2ec3334949))
+
+
+### Fixed
+
+* “That’s fine” works again when an agent changed a file ([#277](https://github.com/gvart/evoflock/issues/277)) ([7d20c93](https://github.com/gvart/evoflock/commit/7d20c932445b61872e5c7a2423c06ce93a1a25b2))
+* drafts stand under who wrote them, and fewer are filed as Other ([#276](https://github.com/gvart/evoflock/issues/276)) ([6a88f67](https://github.com/gvart/evoflock/commit/6a88f677d17910d7af7dd6a806aac545f06f4657))
+* exams in the Lab can show a gain, and training keeps to its limit ([#281](https://github.com/gvart/evoflock/issues/281)) ([5072270](https://github.com/gvart/evoflock/commit/5072270217eb74dbaa97ec8d3b6c074deb8867bd))
+* what an agent needs is shown before you publish it ([#280](https://github.com/gvart/evoflock/issues/280)) ([fee982e](https://github.com/gvart/evoflock/commit/fee982e4a2d273279987c35066ab923d8e93cbce))
+
 ## [0.20.0](https://github.com/gvart/evoflock/compare/v0.19.0...v0.20.0) (2026-12-28)
 
 

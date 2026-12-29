@@ -13,7 +13,7 @@ export type WorkFile = { name: string; text: string }
 /** `work`: it is not asked but done, by a copy that lives for it, with its tools. `files` lie in its home, and what it leaves in
  *  the files named in `result` is counted together with what it hands in. */
 export type Task = { ask: string; /** what it remembers besides, only for this task */ notes?: string[]; look: Look; work?: { files: WorkFile[]; result: string[] } }
-export type Test = { id: string; name: string; about: string; tasks: Task[]; more: Task[]; /** written here, when */ made?: number; /** the wish an AI wrote it from */ wish?: string; /** made of finished jobs */ jobs?: true; /** it was written to measure a draft that is trained here: whoever trains it must not see it, so it is offered to nobody */ exam?: true }
+export type Test = { id: string; name: string; about: string; tasks: Task[]; more: Task[]; /** written here, when */ made?: number; /** the wish an AI wrote it from */ wish?: string; /** made of finished jobs */ jobs?: true; /** it was written to measure a draft that is trained here: whoever trains it must not see it, so it is offered to nobody */ exam?: true; /** its answers are as long as its tasks ask for, not one to five sentences */ free?: true }
 
 const half = (t: Task[]): Pick<Test, 'tasks' | 'more'> => ({ tasks: t.slice(0, 10), more: t.slice(10) })
 const w = (...groups: string[]): Look => ({ words: groups.map((g) => g.split('|')) })

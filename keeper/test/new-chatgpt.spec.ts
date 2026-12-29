@@ -119,7 +119,6 @@ test('the welcome offers the plan, and the first one can think with it', async (
     await press(page, 'Next')
     await expect(page.getByText('It can use tools')).toBeVisible({ timeout: 20_000 })
     await press(page, 'Next')
-    if (await page.getByLabel('What you call it').isVisible()) await page.locator('#page .btn.pri:visible').last().click()
     await title(page, 'What should Evo think with?')
     await expect(page.getByRole('radio', { name: /ChatGPT/ })).toBeChecked()
   } finally { await house.close(); await ai.close() }
