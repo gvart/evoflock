@@ -34,7 +34,7 @@ async function wake(cx) {
 const line = (ok, strong, text) => html`<li class=${ok ? 'ok' : 'no'}>${icon(ok ? 'check' : 'close', 17)}<span><b>${strong}</b> ${text}</span></li>`
 
 export default {
-  css: 'draft',
+  css: true,
   async load(cx) {
     const id = cx.sub[0] ?? ''
     try {
