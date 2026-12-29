@@ -16,7 +16,7 @@ const MAX_LARGE = 1024 * 1024 * 1024;
 const MAX_TEXT = 40_000;
 const MAX_TOLD = 20;
 
-export type Connection = { id: string; name: string; kind: string; may: "look" | "alone"; /** what changes something waits for a yes from its person */ asks?: boolean; /** it offers tools, such as those of a mailbox */ tools?: boolean; /** git itself goes over it, for what belongs to these at GitHub */ git?: { owners: string[]; email: string } };
+export type Connection = { id: string; name: string; kind: string; may: "look" | "alone"; /** what changes something waits for a yes from its person */ asks?: boolean; /** it offers tools, such as those of a mailbox */ tools?: boolean; /** git itself goes over it, for what belongs to these at GitHub */ git?: { names: string[]; email: string } };
 /** What it asked its person for, and what became of it. */
 export type Asked = { id: string; name: string; method: string; path: string; state: string; answeredAt: number | null; status: number | null; say: string | null };
 type Reply = { status: number; headers: Record<string, string>; body: string; waits?: string };
@@ -51,10 +51,10 @@ export function connectionsFrom(dataDir: string, name = ""): Connections | null 
   }
   /** So that git knows the way: what belongs to an account it was given goes over the relay, which adds the key. All else goes as before. */
   const tellGit = (list: Connection[]) => {
-    const file = gitFile(dataDir), all = list.filter((c) => /^[a-z0-9]{1,40}$/.test(c.id) && Array.isArray(c.git?.owners) && typeof c.git.email === "string");
+    const file = gitFile(dataDir), all = list.filter((c) => /^[a-z0-9]{1,40}$/.test(c.id) && Array.isArray(c.git?.names) && typeof c.git.email === "string");
     const word = (s: string) => `"${s.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/["\\]/g, "\\$&")}"`;
     const base = `${at.url}/connections/git/`, taken = new Set<string>(), out: string[] = [];
-    for (const c of all) for (const o of c.git!.owners) {
+    for (const c of all) for (const o of c.git!.names) {
       // of two that may work there, the first one is taken
       if (typeof o !== "string" || !/^[\w-]{1,100}$/.test(o) || taken.has(o.toLowerCase())) continue;
       taken.add(o.toLowerCase());

@@ -253,7 +253,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
     const mine = (s = store()) => s.connections.filter((c) => c.given.some((g) => g.creature === me) && kindFor(c)?.use && !closedFor(s, c, me))
     // an engine from before there were questions knows only look and alone, and leaves out what says anything else
     const about = (c: Connection, s = store()) => { const may = mayNow(s, c, me); return { id: c.id, name: c.name, kind: kindFor(c)!.name, ...(hasTools(c.kind) ? { tools: true } : {}), ...(may === 'ask' ? { may: 'alone', asks: true } : { may }) } }
-    if (address === '/connections' && req.method === 'GET') { const s = store(); return json(res, { connections: await Promise.all(mine(s).map(async (c) => ({ ...about(c, s), ...(kindFor(c)!.signs === 'github' ? { git: { owners: await ownersOf(c.values), email: mailOf(c.values) } } : {}) }))) }) }
+    if (address === '/connections' && req.method === 'GET') { const s = store(); return json(res, { connections: await Promise.all(mine(s).map(async (c) => ({ ...about(c, s), ...(kindFor(c)!.signs === 'github' ? { git: { names: await ownersOf(c.values), email: mailOf(c.values) } } : {}) }))) }) }
     const [, repos, below] = /^\/connections\/git\/([a-z0-9]{1,40})(\/.*)$/.exec(address) ?? []
     if (repos) return git(req, res, me, repos, below!, query, mine)
     if (/^\/connections\/asks(\/|$)/.test(address)) {

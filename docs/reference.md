@@ -1540,6 +1540,7 @@ The third door, for a program that has a tool server of its own, such as Blender
 
 Press Connect GitHub, sign in on GitHub's own page and choose there which projects your agents may see. Then you are back, and tick who may use it.
 There is no key to copy. Connect a second account the same way: each stands by itself, with its own projects and its own ticks.
+If an agent may use two accounts that both reach the same organization, git takes the first of them for it.
 
 **What an agent can do.** It uses git as it knows it (`git clone https://github.com/owner/project`, commit, `git push`) and has tools to list its projects, read issues and
 pull requests, see how the checks went, open an issue or a pull request, and comment. Its commits carry your address without your mailbox (`<number>+<name>@users.noreply.github.com`),
@@ -1555,6 +1556,7 @@ a branch pushed to a public project can be seen by everybody at once, and checks
 **Who holds the key.** Only your house. Git and the tools of an agent speak to a helper there (`keeper/src/github-git.ts`, `keeper/src/github-app.ts`), which reads what a push would change
 before GitHub gets it, and adds the key. evoflock.com finishes the sign-in and has the key made new every eight hours, because GitHub wants a secret for both that would be none in an app
 everybody can download. What it passes on is locked for your house, and it keeps nothing. Your projects never pass through it. If the site is away for longer than a key lasts, work at GitHub waits.
+A home brought back from a copy asks you to sign in again, because a key is made new only once.
 
 **To take it back,** remove the connection here, and at GitHub under [Applications](https://github.com/settings/installations).
 
