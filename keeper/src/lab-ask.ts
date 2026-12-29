@@ -31,7 +31,7 @@ export function planned(o: LabModels, m: ModelEntry, work: Work[], e: Estimate):
 export const estimateFor = async (o: LabModels, m: ModelEntry, work: Work[]): Promise<Estimate> =>
   planned(o, m, work, estimate(m, work, moneyOf(labLimit(o.dir), m.money ? await o.lab() : null), m.money ? await o.room(m) : 0))
 /** Why something cannot start, in words. */
-export const tooLittle = (short: Estimate['short']): string => (short === 'plan' ? 'The lab has used its part of your Claude plan for now, and leaves the rest to your agents. Try again later, or take another model.'
+export const tooLittle = ({ short, plan }: Pick<Estimate, 'short' | 'plan'>): string => (short === 'plan' ? `The lab has used its part of your Claude plan for now, and leaves the rest to your agents. ${plan?.from ? `It can go on from ${plan.from}` : 'Try again later'}, or take another model.`
   : short === 'lab' ? 'The lab has too little money left for today. More comes at midnight.' : 'This model has too little money left. Raise its limit, or take another one.')
 /** One question, with a token that is gone when it is answered. */
 export async function askOnce(o: LabModels, m: ModelEntry, q: Question, signal: AbortSignal): Promise<string> {

@@ -37,7 +37,7 @@ type Seen = { at: number; five: Window; week: Window }
 type Kept = { seen: Seen | null; asked: { from: number; n: number }; shut: number | null; copies: Record<string, string> }
 /** What a page is told before a start. `questions`: about how many. */
 export type PlanUse = { questions: number; /** parts of the plan that are used by everybody together, 0 to 1, and when that was seen; null: not known yet */ used: { five: number; week: number; at: number } | null
-  /** where the lab stops */ stops: typeof LAB_STOPS; /** it cannot begin before then */ until?: number }
+  /** where the lab stops */ stops: typeof LAB_STOPS; /** it cannot begin before then */ until?: number; /** the same, in the words of the clock of this house */ from?: string }
 
 export type Login = { kind: ClaudeKind; secret: string }
 /** Runs Claude Code once, away from everybody: what it printed, whether or not it went well. */
@@ -151,7 +151,7 @@ export function makeClaudeLab(o: { /** where the count is kept */ file: string; 
     /** What some work means for the plan. */
     use(questions: number): PlanUse {
       const s = seenNow(read()), until = shutUntil()
-      return { questions, used: s ? { five: now(s.five), week: now(s.week), at: s.at } : null, stops: LAB_STOPS, ...(until === null ? {} : { until }) }
+      return { questions, used: s ? { five: now(s.five), week: now(s.week), at: s.at } : null, stops: LAB_STOPS, ...(until === null ? {} : { until, from: when(until) }) }
     },
     // ---- copies that live for the lab and think with the plan themselves, each in its own home, which goes with it
     /** With which Claude it thinks; null: it is none of them. */
