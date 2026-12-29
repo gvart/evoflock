@@ -62,6 +62,9 @@ import type { BoundsCommand } from './bounds-set.ts'
 import { bringsPicture, connectionPages } from './web-connections.ts'
 import { doorPages } from './web-doors.ts'
 import { bringsHouse, housePages } from './web-house.ts'
+import { nightlyTrouble, readNightly } from './nightly.ts'
+import { nightlyPages } from './web-nightly.ts'
+import { keepFor } from './s3-serve.ts'
 import { readMachine } from './machine.ts'
 import { Environments, HERE, nameHere, placeHere, type Environment } from './environments.ts'
 import { erasesHere, isNameHere, isVersion, unitOfNote, versioned, type Newest } from './upgrade.ts'
@@ -204,10 +207,10 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
 }
 export type Web = { server: Server; port: number; /** reads every creature's log ahead of the first page, one at a time */ warm(): void; close(): Promise<void> }
 const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
-export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'unmentioned'; at: number | null; text: string }
+export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'nightly' | 'unmentioned'; at: number | null; text: string }
 /** How loud an alert is on Now: danger needs the owner, warn is worth a look. Security alerts cannot be put away. */
 const ALERT_LEVEL: Record<Alert['kind'], 'danger' | 'warn'> = {
-  chain: 'danger', tampered: 'danger', 'pause-undone': 'danger', unmentioned: 'danger', login: 'warn', gap: 'warn', sensors: 'warn', mirror: 'warn',
+  chain: 'danger', tampered: 'danger', 'pause-undone': 'danger', unmentioned: 'danger', login: 'warn', gap: 'warn', sensors: 'warn', mirror: 'warn', nightly: 'warn',
 }
 const SECURITY_ALERTS = new Set<Alert['kind']>(['chain', 'tampered', 'pause-undone'])
 export const withLevel = (a: Alert) => ({ ...a, level: ALERT_LEVEL[a.kind], security: SECURITY_ALERTS.has(a.kind) })
@@ -760,6 +763,11 @@ function makeSite(o: SiteOptions) {
     return null
   }
 
+  function nightlyAlert(): Alert | null {
+    const t = setupData ? nightlyTrouble(readNightly(setupData), now()) : null
+    return t && { kind: 'nightly', ...t }
+  }
+
   /** Only what can keep running or run again later, or was done as another person of the computer (other files and connections stay leads in the tab), and was not called fine. */
   function hotLeads(soon = false): Marked[] {
     const hot = leadsFor(ASLEEP_DAYS, soon).leads.filter((l) => l.highlight && (l.persistent || (LONG_KINDS.has(l.kind) && (l.kind !== 'process' || l.longRunning || l.outward))))
@@ -894,7 +902,7 @@ function makeSite(o: SiteOptions) {
     const alerts = watch.alerts(local)
     const c = chainAlert(soon)
     if (c) alerts.unshift(c)
-    for (const f of [gapAlert, sensorsAlert, mirrorAlert, ...(soon ? [] : [unmentionedAlert])]) {
+    for (const f of [gapAlert, sensorsAlert, mirrorAlert, nightlyAlert, ...(soon ? [] : [unmentionedAlert])]) {
       try { const a = f(); if (a) alerts.push(a) } catch (err) { console.error('web: alert', err) }
     }
     return alerts
@@ -1403,6 +1411,8 @@ function makeSite(o: SiteOptions) {
   } : {}
   const connectionRoute = connectionPages({ now, portHere, ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, ...farWays, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   const fileRoute = setupData ? housePages({ dir: join(setupData, 'moving'), ask, json, readBody, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
+  const keeping = setupData ? keepFor(join(setupData, 'kept'), now) : null
+  const nightlyRoute = keeping ? nightlyPages({ ask, json, readBody, keeping, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
   const experimentRoute = experimentPages({ ask, json, readBody, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
   const END_MAX = 5
@@ -1891,6 +1901,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('connection-')) return json(res, 400, { ok: false, error: 'connections have routes of their own' })
     if (c.do.startsWith('mix-') || c.do === 'family-get' || c.do.startsWith('costs-') || c.do === 'lab-set') return json(res, 400, { ok: false, error: 'mixing, the family and the costs have routes of their own' })
     if (c.do.startsWith('house-')) return json(res, 400, { ok: false, error: 'the file of the house has routes of its own' })
+    if (c.do.startsWith('nightly-')) return json(res, 400, { ok: false, error: 'the nightly copy has routes of its own' })
     if (c.do.startsWith('bounds-')) return json(res, 400, { ok: false, error: 'what it may use has a route of its own' })
     if (c.do.startsWith('catch-')) return json(res, 400, { ok: false, error: 'the chat has routes of its own' })
     if (c.do.startsWith('trial-')) return json(res, 400, { ok: false, error: 'the lab has routes of its own' })
@@ -2044,6 +2055,8 @@ function makeSite(o: SiteOptions) {
 
     // another program, which has a key of its own
     if (o.starts && await o.starts.outside(req, res, path)) return
+    // another home that saves itself here: each request is signed with the code it was given
+    if (ownModels && keeping && await keeping.route(req, res, path, url.searchParams)) return
     if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
       const origin = req.headers.origin
       if (origin !== undefined) {
@@ -2077,6 +2090,7 @@ function makeSite(o: SiteOptions) {
     if (ownModels && await connectionRoute(req, res, path, url.searchParams)) return
     if (ownModels && await houseRoute(req, res, path)) return
     if (ownModels && fileRoute && await fileRoute(req, res, path, url.searchParams)) return
+    if (ownModels && nightlyRoute && await nightlyRoute(req, res, path)) return
     if (ownModels && await trialRoutes.route(req, res, path, url.searchParams)) return
     if (ownModels && await experimentRoute(req, res, path)) return
     if (ownModels && roleRoutes && await roleRoutes.route(req, res, path, url.searchParams)) return

@@ -107,7 +107,7 @@ export async function demo(o: { telegram?: { api?: string; every?: number }; evo
   const places: Places = { roots: c.roots, one: { can: true, home: e.creatureHome, data: e.dataDir, env: join(c.root, 'creature.env') }, models: join(c.root, 'models'), accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections'), keys: join(c.root, 'creature-keys'), relay: join(c.root, 'relay') }
   // as at a restart of the whole house: what waits is unpacked while nothing here is open
   const again = async () => { await new Promise((r) => setTimeout(r, 200)); await web.close(); await moveIn(places, clock, () => {}); steward = here(); web = await page(web.port) }
-  const here = () => makeSteward({ move: { places, begin: () => void again(), spare: 1024 ** 2 }, binder: switches(), roots: c.roots, host: c.host, one, clock, owner: () => e.owner, models: { dir: join(c.root, 'models'), relayPort: 8091, lists: async () => [], ...o.models?.(join(c.root, 'models')) }, accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections') })
+  const here = () => makeSteward({ move: { places, begin: () => void again(), spare: 1024 ** 2, nightly: { rest: () => 0 } }, binder: switches(), roots: c.roots, host: c.host, one, clock, owner: () => e.owner, models: { dir: join(c.root, 'models'), relayPort: 8091, lists: async () => [], ...o.models?.(join(c.root, 'models')) }, accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections') })
   let steward = here()
   const homeOf = (id: number) => join(id === 1 ? e.creatureHome : pathsOf(c.roots, id).home, 'home')
   const dataOf = (id: number) => (id === 1 ? e.dataDir : pathsOf(c.roots, id).data)

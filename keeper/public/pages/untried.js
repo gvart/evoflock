@@ -7,7 +7,7 @@ import { byId, house, living, nameOf, takeDrafts, takeTraining } from '../lib/ho
 import { chip, empty } from '../lib/parts.js'
 import { purpose } from '../lib/purpose.js'
 import { when } from '../lib/time.js'
-import { atWork, choiceOf, chooseLink, doing, inTurn, lineOf, newest, nextDay, pips, right, roundsOf, scored, standing, usedOf, verdict } from '../lib/trainings.js'
+import { atWork, choiceOf, chooseLink, doing, goesOn, inTurn, lineOf, newest, nextDay, pips, right, roundsOf, scored, standing, usedOf, verdict } from '../lib/trainings.js'
 import { dialog, did, icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { inRow, liveWorks } from '../lib/works.js'
@@ -62,6 +62,7 @@ export default {
       !cx.data ? '' : r === null ? empty('This house can’t list drafts yet', 'It is older than this app. Update it, then they stand here.', html`<a class="btn" href=${cx.href('computers')}>Look at its version</a>`) : !l.length && !lines.length ? empty('No drafts', EMPTY) : [
         html`<h2 class="vh">Drafts in training</h2>`,
         HOLDS[t?.holds] ? note(HOLDS[t.holds], t.holds === 'paused' ? html`<button type="button" class="btn" onclick=${() => void pauseAll(cx, false)}>Go on</button>` : html`<button type="button" class="btn" onclick=${() => void changeLimits().then((x) => x && cx.reload())}>Change the limits</button>`) : '',
+        !t?.holds && t?.shut ? note(`The Lab has used its part of your plan, and leaves the rest to your agents. Training goes on by itself ${goesOn(t.shut)}.`) : '',
         ask ? note(`${nameOf(ask)} asks whether it may train its drafts.`, html`<a class="btn pri" href=${cx.href('talk', roomWith(ask.id) ? { sub: roomWith(ask.id).id } : {})}>Answer in Talk</a>`) : '',
         now.length || next.length ? html`<div class="tr-by">${who.map((id) => byId(id)).filter(Boolean).slice(0, 3).map((c) => creature(c, 30))}<p><b>${and(who.map((id) => nameOf(byId(id) ?? { id })))}</b> ${who.length === 1 ? 'trains' : 'train'} ${many(now.length + next.length, 'draft').toLowerCase()}. ${now.length ? `${many(now.length, 'is', 'are')} at work now${next.length ? `, ${many(next.length, 'waits its turn', 'wait their turn').toLowerCase()}` : ''}.` : 'None is at work now.'}</p>${limits}</div>` : lines.length ? html`<div class="tr-by"><p>Nothing is trained right now.</p>${limits}</div>` : '',
         now.length ? html`<div class="tr-2">${now.map((x) => live(cx, x, of(x)))}</div>` : '',
