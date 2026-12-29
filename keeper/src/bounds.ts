@@ -12,12 +12,14 @@ export type Bound = {
   at: number
   /** without commands it runs a build of its engine that it cannot change: which one */
   engine?: string
+  /** programs of somebody else came with it, from where: it never has the internet and may start programs at once */
+  strange?: string
   /** it was saved, but whoever runs has not been started again with it */
   waits?: true
 }
 export type Bounds = Record<string, Bound>
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const isBound = (v: unknown): v is Bound => isObj(v) && Array.isArray(v.off) && v.off.length > 0 && v.off.every((x) => OFF.includes(x as Off)) && (v.engine === undefined || (typeof v.engine === 'string' && /^[0-9a-f]{16}$/.test(v.engine)))
+const isBound = (v: unknown): v is Bound => isObj(v) && Array.isArray(v.off) && v.off.length > 0 && v.off.every((x) => OFF.includes(x as Off)) && (v.engine === undefined || (typeof v.engine === 'string' && /^[0-9a-f]{16}$/.test(v.engine))) && (v.strange === undefined || (typeof v.strange === 'string' && v.strange.length > 0 && v.strange.length <= 200))
 export const boundsFile = (dir = MODELS_DIR) => join(dir, 'bounds.json')
 
 /** Read anew each time. Throws when the file is there and makes no sense: then nobody knows what is off, and whoever asks must

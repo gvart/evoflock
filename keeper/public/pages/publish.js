@@ -15,6 +15,7 @@ import { bring, colourFor, measure, partsIn, readAll } from './draft-parts.js'
 import { creature } from '../lib/creature.js'
 import { CATEGORIES, CHOSEN, cut, desk, deskState, labelOf, leave, LICENCES, MOST, theYes, there, wasPressed } from './publish-parts.js'
 import { addsLine } from '../lib/adds.js'
+import { forAll, publicCard } from './draft-files.js'
 
 const GIVEN = 'look,nature,voice,self,beliefs,skills'
 const kept = () => { try { return localStorage.getItem('genome-licence') } catch { return null } }
@@ -36,7 +37,11 @@ const target = (cx) => { const d = cx.data, t = cx.state.as ?? cx.sub[2]; return
 async function fileOf(cx, licence) {
   const { who, account } = cx.data, t = target(cx), q = new URLSearchParams({ with: GIVEN, name: t?.name ?? who.name, licence, by: account.username, edition: String((t?.latest ?? 0) + 1) })
   if (who.kind === 'draft' && !who.genome) who.genome = (await bring(who.id)).id
-  if (who.kind !== 'agent') return get(`/genomes/${who.genome}/give?${q}`)
+  if (who.kind !== 'agent') {
+    if (who.brings === undefined) who.brings = await forAll(who.genome)
+    if (who.brings?.files && !cx.state.noFiles) q.set('files', who.brings.files)
+    return get(`/genomes/${who.genome}/give?${q}`)
+  }
   const choice = CHOSEN.get(String(who.id))
   if (choice) { q.set('with', choice.with); if (choice.version) q.set('version', choice.version) }
   const r = await fetch(of(who.id).url(`/genome?${q}`))
@@ -58,7 +63,11 @@ async function begin(cx) {
     const ours = cx.data.who.category
     cx.set({ busy: false, up: { id, r, odd, licence: r.genome.licence }, step: 'read', ticked: false, form: { ...r.form, ...(ours && ours !== 'other' && !target(cx) ? { category: ours } : {}), licence: r.genome.licence ?? 'cc-by-4.0', ...(s.form ?? TYPED.get(cx.sub.join('/'))) } })
     if (old) void desk('drop', { id: old }).catch(() => {})
-  } catch (err) { if (err.status !== 401) cx.set({ busy: false, wrong: err.message }) }
+  } catch (err) {
+    // a site from before there were files
+    if (/does not take files/.test(err.message) && !s.noFiles) { Object.assign(s, { noFiles: true, old: true, busy: false }); return begin(cx) }
+    if (err.status !== 401) cx.set({ busy: false, wrong: err.message })
+  }
 }
 const lacks = (cx) => { const f = cx.state.form, n = f.tagline.trim().length; return n < 10 ? 'Say in ten letters or more what it is good at.' : !CATEGORIES.some((c) => c.value === f.category) ? 'Choose where people find it.' : !f.job.trim() !== !f.answer.trim() ? 'An example needs the job and what it answered.' : '' }
 async function publish(cx) {
@@ -91,10 +100,10 @@ const needsOf = (n) => (n ? [...(n.programs ?? []).map((t) => `The program ${t}`
 function readStep(cx) {
   const s = cx.state, g = s.up.r.genome, odd = s.up.odd, needs = needsOf(g.needs), parts = [...partsIn(g.genes, odd), ...(needs.length ? [{ gene: 'needs', title: 'What it needs', lines: needs.map((text) => ({ text, odd: '' })) }] : [])]
   return html`<div class="dr-two pb-read"><section class="k-card"><div><h2>Everybody will see all of this</h2><p class="sm">Look for names of people. The app can’t tell them from other words.</p></div>${readAll(parts)}</section>
-<div class="dr-col"><section class="k-card"><h2>Left out for you</h2><ul class="pb-l"><li class="ok">${icon('check', 17)}<span>Memories and dreams. They never leave this computer.</span></li>${cx.data.who.files ? html`<li class="ok">${icon('check', 17)}<span>${cx.data.who.files === 1 ? 'The file it brings' : `The ${cx.data.who.files} files it brings`}. Files of an agent can’t be published yet, so it goes without them.</span></li>` : ''}${leftOut(s.up.r.out ?? [])}</ul></section>
+<div class="dr-col">${cx.data.who.brings ? html`${publicCard(cx, cx.data.who.brings, !!s.noFiles || !cx.data.who.brings.files)}${cx.data.who.brings.files && !s.old ? html`<button type="button" class="tx" ?disabled=${!!s.busy} onclick=${async () => { const up = s.up; s.noFiles = !s.noFiles; await begin(cx); if (s.up === up) cx.set({ noFiles: !s.noFiles }) }}>${s.busy ? 'Sending it…' : s.noFiles ? 'Publish it with its files' : 'Publish it without its files'}</button>` : s.old ? html`<p class="sm">evoflock.com doesn’t take files yet, so it goes without them.</p>` : ''}` : ''}<section class="k-card"><h2>Left out for you</h2><ul class="pb-l"><li class="ok">${icon('check', 17)}<span>Memories and dreams. They never leave this computer.</span></li>${leftOut(s.up.r.out ?? [])}</ul></section>
 ${odd.length ? html`<section class="k-card"><h2 class="pb-w">${icon('warn', 19)}${odd.length === 1 ? 'One line' : `${odd.length} lines`} to look at twice</h2><p class="sm">A command, a link or something like an order. People see this mark too, before they wake it.</p></section>` : ''}
-<label class="pb-tick"><input type="checkbox" checked=${s.ticked ? '' : null} onchange=${(_e, el) => cx.set({ ticked: el.checked })}><span>I read all of it. It is mine to share, and nothing in it is private.</span></label>
-<button type="button" class="btn pri go" ?disabled=${!s.ticked} onclick=${() => { cx.set({ step: 'page' }); cx.el.scrollTop = 0 }}>Go on to its page</button></div></div>`
+<label class="pb-tick"><input type="checkbox" checked=${s.ticked ? '' : null} onchange=${(_e, el) => cx.set({ ticked: el.checked })}><span>I read all of it${cx.data.who.brings?.files && !s.noFiles ? ', its files too' : ''}. It is mine to share, and nothing in it is private.</span></label>
+<button type="button" class="btn pri go" ?disabled=${!s.ticked || !!s.busy} onclick=${() => { cx.set({ step: 'page' }); cx.el.scrollTop = 0 }}>Go on to its page</button>${s.wrong ? html`<p class="dr-bad" role="alert">${s.wrong}</p>` : ''}</div></div>`
 }
 async function jobsFor(cx) { const { jobs } = await get('/jobs', cx.signal).catch(() => ({ jobs: [] })), w = cx.data.who; cx.set({ jobs: jobs.filter((j) => w.creature && String(j.who?.id) === String(w.id) && ['good', 'ready'].includes(j.run?.state) && j.run.result && answerOf(j.run.result)).slice(0, 30) }) }
 function pageStep(cx) {

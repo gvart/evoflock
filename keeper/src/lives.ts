@@ -35,6 +35,8 @@ export type LifeEntry = {
   back?: { creature: number; lifeId: number }
   /** what was switched off for it when its life ended; not there: not known */
   off?: string[]
+  /** whose programs lay in its home, when they were not of this house */
+  strange?: string
   /** whose genes were mixed into it while it lived */
   mixed?: { at: number; parents: Parent[] }[]
   /** it is here only for some work; not there for one that stays */
@@ -86,7 +88,7 @@ export function readLives(keeperData: string): LifeEntry[] {
       ...(Array.isArray(o.parents) ? { parents: o.parents as Parent[] } : {}), ...(isNum(o.generation) ? { generation: o.generation } : {}), ...(isNum(o.toldFamily) ? { toldFamily: o.toldFamily } : {}), ...(isColours(o.colours) ? { colours: o.colours } : {}), ...(isPattern(o.pattern) ? { pattern: o.pattern } : {}),
       ...(o.copyOf && typeof o.copyOf === 'object' ? { copyOf: o.copyOf as Parent } : {}), ...(o.held === true ? { held: true as const } : {}),
       ...(isBack(o.back) ? { back: { creature: o.back.creature, lifeId: o.back.lifeId } } : {}),
-      ...(Array.isArray(o.off) ? { off: o.off.filter((x) => typeof x === 'string') } : {}),
+      ...(Array.isArray(o.off) ? { off: o.off.filter((x) => typeof x === 'string') } : {}), ...(typeof o.strange === 'string' && o.strange ? { strange: o.strange } : {}),
       ...(Array.isArray(o.mixed) ? { mixed: o.mixed as LifeEntry['mixed'] } : {}),
       ...(isTemp(o.temp) ? { temp: { work: o.temp.work, since: o.temp.since, ...(isNum(o.temp.leaves) ? { leaves: o.temp.leaves } : {}), ...(isNum(o.temp.told) ? { told: o.temp.told } : {}), ...(isKeep(o.temp.keep) ? { keep: { at: o.temp.keep.at, why: o.temp.keep.why, ...(o.temp.keep.over === true ? { over: true as const } : {}) } } : {}), ...(o.temp.noted === true ? { noted: true as const } : {}), ...(o.temp.fine === true ? { fine: true as const } : {}) } } : {}), ...(isNum(o.erased) ? { erased: o.erased } : {}),
     }]

@@ -83,7 +83,7 @@ export function parseBack(from: unknown): BackOf | null {
 /** A home larger than this is not brought back. */
 const MOST_HOME = 2 * 1024 * 1024 * 1024
 /** Its whole mind and its files, from where they were put away when its life was over. Those stay as they are. In its turn. */
-export async function backFrom(env: HelperEnv, owner: Owner, b: BackOf, o: { keeperData: string; owed: ReadonlySet<string> }): Promise<{ seed: Seed & { whole: WholeMind }; name: string | null; off?: string[] }> {
+export async function backFrom(env: HelperEnv, owner: Owner, b: BackOf, o: { keeperData: string; owed: ReadonlySet<string> }): Promise<{ seed: Seed & { whole: WholeMind }; name: string | null; off?: string[]; strange?: string }> {
   const life = env.life ? readLives(env.life.keeperData).find((l) => l.lifeId === b.life) : undefined
   if (!life || life.copyOf) throw new Refused(404, 'no such life')
   if (life.diedAt === null) throw new Refused(409, 'its life is not over')
@@ -103,7 +103,7 @@ export async function backFrom(env: HelperEnv, owner: Owner, b: BackOf, o: { kee
     const has = existsSync(join(at, 'home'))
     if (has) await packHome({ uid: process.getuid!(), gid: process.getgid!() }, at, home, MOST_HOME)
     const look = bodyFrom(bodyNow(join(at, 'backups'))?.body)
-    return { name: life.name, ...(life.off ? { off: life.off } : {}), seed: {
+    return { name: life.name, ...(life.off ? { off: life.off } : {}), ...(life.strange ? { strange: life.strange } : {}), seed: {
       genes: look ? { look } : {}, parents: [{ creature: b.creature, lifeId: life.lifeId, name: life.name, version: null }, ...(life.parents ?? [])], generation: life.generation ?? 1,
       back: { creature: b.creature, lifeId: life.lifeId }, ...(life.colours ? { colours: life.colours } : {}), ...(life.pattern ? { pattern: life.pattern } : {}),
       whole: { file, marks, spoilt: false, ...(has ? { home } : {}), over },

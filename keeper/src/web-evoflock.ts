@@ -12,17 +12,22 @@ export function evoflockRoutes(c: { site: Evoflock; ask(cmd: AnyCommand): Promis
   const body = async (req: IncomingMessage, max?: number) => { try { return await c.readBody(req, max) } catch (err) { throw new NotDone((err as Error).message) } }
   /** Lays the file with those that were brought. The same version is there only once. */
   async function bring(typed: unknown) {
-    const { from, genome } = await s.fetch(typed), here = await c.ask({ do: 'genome-list' })
+    const { from, genome, pieces } = await s.fetch(typed), here = await c.ask({ do: 'genome-list' })
     const old = here.genomes?.find((g) => g.from?.maker === from.maker && g.from.agent === from.agent && g.from.version === from.version)
-    if (old) return { genome: old, again: true }
+    if (old) { await lay(pieces); return { genome: old, again: true } }
     // asked for the newest, and offered one from before what is here already: the answer is not the site's newest, whoever gave it
     const newest = Math.max(0, ...(here.genomes ?? []).flatMap((g) => (g.from?.maker === from.maker && g.from.agent === from.agent ? [g.from.version] : [])))
     if (refFrom(typed)?.version == null && from.version < newest) throw new NotDone(`Version ${from.version} was offered as the newest of this agent, but version ${newest} is here already. It was not taken. Try again later.`, 502)
     const r = await c.ask({ do: 'genome-add', genome, from })
     c.log({ do: 'genome-add', ok: r.ok, from: `@${from.maker}/${from.agent}`, ...(r.card ? { id: r.card.id } : {}), ...(r.error ? { error: r.error } : {}) })
     if (!r.ok || !r.card) throw new NotDone(r.error ?? 'the helper failed', r.status ?? 400)
+    await lay(pieces)
     return { genome: r.card }
   }
+  async function lay(pieces: { sha256: string; data: Buffer }[]) {
+    for (const p of pieces) { const r = await c.ask({ do: 'genome-piece-add', sha256: p.sha256, data: p.data.toString('base64') }); if (!r.ok) throw new NotDone(r.error ?? 'the helper failed', r.status ?? 400) }
+  }
+  const piece = async (sha256: string) => { const r = await c.ask({ do: 'genome-piece', sha256 }); if (!r.ok || r.data === undefined) throw new NotDone(r.error ?? 'the helper failed', r.status ?? 400); return Buffer.from(r.data, 'base64') }
   /** Sends what a finished benchmark of a brought agent came to, when it was taken on the tasks and the model its maker names. */
   async function confirm(run: unknown, genome: unknown) {
     if (typeof run !== 'string' || typeof genome !== 'string') throw new NotDone('run and genome must be named')
@@ -55,7 +60,7 @@ export function evoflockRoutes(c: { site: Evoflock; ask(cmd: AnyCommand): Promis
     'POST /marks': async (req) => { const g = obj(await body(req, MAX_GENOME + 1024)).genome; try { return { odd: oddOf(parseGenome(g)) } } catch (err) { throw new NotDone((err as Error).message) } },
     'POST /share': async (req, q) => {
       const v = await body(req, MAX_GENOME + 64 * 1024), o = obj(v)
-      const review = 'genome' in o ? await s.share(o.genome, q.get('agent'), parseSaid(o)) : await s.share(v, q.get('agent'))
+      const review = 'genome' in o ? await s.share(o.genome, q.get('agent'), parseSaid(o), piece) : await s.share(v, q.get('agent'), undefined, piece)
       // upload: by this the desktop app finds it on the site
       return { review, upload: review.slice(review.lastIndexOf('/') + 1) }
     },

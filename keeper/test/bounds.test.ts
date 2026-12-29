@@ -1,6 +1,7 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -342,4 +343,57 @@ test('who is brought back may do no more than it could at its end', async (t) =>
   assert.equal(r.ok, true, r.error)
   await helper.lastBirth
   assert.deepEqual(boundOf(w.models, r.creatureId!)!.off, ['internet'])
+})
+
+/** The .genome of somebody else, with one program, laid here as it comes from evoflock.com. */
+const TOOL = 'console.log(1)\n', TOOL_SHA = createHash('sha256').update(TOOL).digest('hex')
+async function stranger(w: Awaited<ReturnType<typeof world>>) {
+  const add = await w.s.handle({ do: 'genome-add', from: { maker: 'mara', agent: 'filmer', version: 1 }, genome: { format: 'evoflock-genome', v: 1, name: 'Filmer', made: 1, day: null, generation: 1, genes: { self: 'You film.' }, files: [{ path: 'a.mjs', size: TOOL.length, sha256: TOOL_SHA, run: true }] } })
+  assert.equal(add.ok, true, add.error)
+  const id = add.card!.id
+  assert.equal((await w.s.handle({ do: 'genome-files', id })).brings!.files[0]!.never, 'gone')
+  assert.equal((await w.s.handle({ do: 'genome-piece-add', sha256: TOOL_SHA, data: Buffer.from('other').toString('base64') })).status, 409)
+  assert.equal((await w.s.handle({ do: 'genome-piece-add', sha256: '0'.repeat(64), data: '' })).status, 404)
+  assert.equal((await w.s.handle({ do: 'genome-piece-add', sha256: TOOL_SHA, data: Buffer.from(TOOL).toString('base64') })).ok, true)
+  assert.equal((await w.s.handle({ do: 'genome-piece', sha256: TOOL_SHA })).status, 404, 'a stranger’s is not published as one’s own')
+  const { mark, ours, stranger: whose } = (await w.s.handle({ do: 'genome-files', id })).brings!
+  assert.deepEqual([ours, whose], [false, '@mara/filmer'])
+  const wake = async (may: string[], more: object = { trust: true }, of: object = {}) => { const r = await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', from: { genome: id, files: { mark, take: [0], ...more } }, may, ...of }); await helper.lastBirth; return r }
+  return { id, wake }
+}
+
+test('the programs of a stranger never have the internet: not at birth, not later, not in a copy or a successor', async (t) => {
+  const w = await world(t), { wake } = await stranger(w)
+  assert.match((await wake(['commands'], {})).error!, /only when you say that you trust them/)
+  assert.match((await wake(['internet', 'commands'])).error!, /never both/)
+  const r = await wake(['commands']), id = r.creatureId!, of = (x = id) => boundOf(w.models, x)
+  assert.equal(r.ok, true, r.error)
+  assert.deepEqual([of()!.off, of()!.strange], [['internet'], '@mara/filmer'])
+  assert.equal(readFileSync(join(pathsOf(w.roots, id).home, 'home/files/a.mjs'), 'utf8'), TOOL)
+  assert.deepEqual((await w.see(id)).bounds!.strange, '@mara/filmer')
+  // neither the page nor two steps one after the other open it
+  assert.match((await w.set({ internet: true }, id)).error!, /never both/)
+  assert.match((await w.set({ internet: true, commands: true }, id)).error!, /never both/)
+  assert.deepEqual(of()!.off, ['internet'])
+  // the one for the other, for whom the engine is there
+  execFileSync('rm', ['-rf', pathsOf(w.roots, id).engine]); w.git(w.root, 'clone', '-q', '-b', 'main', w.src, pathsOf(w.roots, id).engine)
+  const swapped = await w.set({ internet: true, commands: false }, id)
+  assert.equal(swapped.ok, true, swapped.error)
+  assert.deepEqual([of()!.off, of()!.strange], [['commands'], '@mara/filmer'])
+  assert.match((await w.set({ commands: true }, id)).error!, /never both/)
+  assert.equal((await w.set({ internet: false }, id)).ok, true)
+  assert.equal((await w.set({ commands: true }, id)).ok, true)
+  // what a copy starts with, and one who takes over the files
+  await w.binder.born(9, id)
+  assert.deepEqual([of(9)!.off, of(9)!.strange], [['internet'], '@mara/filmer'])
+  // a draft of its own is no less a stranger's
+  const own = await w.s.handle({ do: 'genome-add', wrote: id, genome: { format: 'evoflock-genome', v: 1, name: 'Child', made: 1, day: null, generation: 1, genes: { self: 'You film.' }, files: [{ path: 'b.mjs', size: TOOL.length, sha256: TOOL_SHA }] } })
+  assert.equal((await w.s.handle({ do: 'genome-files', id: own.card!.id })).brings!.stranger, '@mara/filmer')
+})
+
+test('where nothing keeps them from the internet, the programs of a stranger stay out; and never on this computer itself', async (t) => {
+  const w = await world(t, { canWall: false }), { id, wake } = await stranger(w)
+  assert.match((await wake(['commands'])).error!, /no firewall/)
+  assert.match((await wake(['commands'], { trust: true }, { runtime: undefined, creature: 1 })).error!, /only in a container/)
+  assert.equal((await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', from: { genome: id }, may: ['commands'] })).ok, true, 'without its files it is woken as ever')
 })

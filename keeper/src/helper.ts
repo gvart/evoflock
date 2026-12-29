@@ -39,7 +39,7 @@ import { CHANGES_IT, keepAsItIs, LOCK_FILE, lockOf, NEVER, parseLock, setLock, t
 import { getGenes, giveGenes, parseGenesCommand, type GenesCommand } from './genes-read.ts'
 import { MAX_GENOME, type GenesView, type Genome } from './genes.ts'
 import type { Origin } from './evoflock.ts'
-import type { Looked } from './brought.ts'
+import type { BroughtFile, Looked } from './brought.ts'
 import type { Checked, Shown } from './genomes.ts'
 import type { Costs, Estimate, SpentDays } from './lab.ts'
 import type { Family } from './family.ts'
@@ -86,9 +86,9 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   /** Gives a new one all it may use, or what the one it is a copy of has. */
   unbound?: () => Promise<void>; /** what is switched off for it */ offNow?: () => string[] }
 /** The files that an agent brings. `mark`: a yes names it, so that it is for these files alone. */
-export type Brings = { files: Looked[]; mark: string; /** made in this house: a person can let it take them along */ ours: boolean }
+export type Brings = { files: Looked[]; mark: string; /** made in this house: a person can let it take them along */ ours: boolean; /** else whose they are: they come along only with a stricter yes, and never where the internet is */ stranger?: string; /** what the version before this one brought, where it lies here */ before?: { version: number; files: BroughtFile[] } }
 /** The .genome files that were brought, answered by the steward. */
-export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown; /** where on evoflock.com it came from */ from?: Origin; /** the agent of this house that wrote it as a draft */ wrote?: number } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string } | /** the files it brings, each looked into; and one of them */ { do: 'genome-files'; id: string } | { do: 'genome-file'; id: string; n: number } | { do: 'genome-give'; id: string; with?: unknown; name?: string; by?: string; licence?: string; edition?: number }
+export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown; /** where on evoflock.com it came from */ from?: Origin; /** the agent of this house that wrote it as a draft */ wrote?: number } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string } | /** the files it brings, each looked into; and one of them */ { do: 'genome-files'; id: string } | { do: 'genome-file'; id: string; n: number } | { do: 'genome-give'; id: string; with?: unknown; name?: string; by?: string; licence?: string; edition?: number; /** which of its files go along: {mark, take} */ files?: unknown } | /** the contents of one file, by its checksum */ { do: 'genome-piece'; sha256: string } | { do: 'genome-piece-add'; sha256: string; data: string }
 /** Of more than one creature, answered by the steward: a mix, the family tree, today's costs and the limit of the lab. */
 export type HouseCommand = MixCommand | { do: 'family-get' } | { do: 'costs-get' } | { do: 'costs-days'; days: unknown } | { do: 'lab-set'; day: unknown }
 /** What the owner missed in a room, summed up by a saved model; answered by the steward. */
@@ -145,6 +145,8 @@ export type Result = { ok: boolean; error?: string; status?: number; /** a messa
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
 const OLD_MOST_PARTS = 8 // of a day, for an engine without kinds
+/** A file that an agent brings, up to 10 MB, as base64. */
+const PIECE = '{"do":"genome-piece-add",', MAX_PIECE = 14 * 1024 * 1024
 const BRINGS = ['{"do":"creature-new","heir":', '{"do":"door-answer",', '{"do":"genome-add",', '{"do":"mix-set",', '{"do":"trial-test-add",', '{"do":"trial-pack-add",', '{"do":"trial-start",', '{"do":"catch-up",', '{"do":"village-act",', '{"do":"role-clean",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, a test, what finished jobs show of all, what was said in a room, the paper of a copy, and what a role is about to read
 const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
 
@@ -554,7 +556,7 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
     socket.on('data', (chunk: string) => {
       if (done) return
       buf += chunk
-      const nl = buf.indexOf('\n'), max = BRINGS.some((b) => buf.startsWith(b)) ? MAX_BROUGHT : MAX_REQUEST
+      const nl = buf.indexOf('\n'), max = BRINGS.some((b) => buf.startsWith(b)) ? MAX_BROUGHT : buf.startsWith(PIECE) ? MAX_PIECE : MAX_REQUEST
       if (nl >= 0 && nl <= max) {
         let cmd: unknown
         try { cmd = JSON.parse(buf.slice(0, nl)) } catch { return reply({ ok: false, error: 'invalid JSON' }) }
