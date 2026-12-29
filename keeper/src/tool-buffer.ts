@@ -89,15 +89,24 @@ async function upload(at: At, organization: string, f: File): Promise<{ id: stri
   }
 }
 const POST = 'id status text externalLink sentAt dueAt channelId channelService error { message }'
-const posts = async (at: At, organization: string, channel: string, n: number): Promise<Obj[]> =>
-  ((await ask(at, `query($i: PostsInput!, $n: Int) { posts(input: $i, first: $n) { edges { node { ${POST} } } } }`, { i: { organizationId: organization, filter: { channelIds: [channel] } }, n })).posts?.edges as { node: Obj }[] ?? []).map((e) => e.node)
+const NUMBERS = 'metrics { type value unit } metricsUpdatedAt'
+const posts = async (at: At, organization: string, channel: string, n: number, more = ''): Promise<Obj[]> =>
+  ((await ask(at, `query($i: PostsInput!, $n: Int) { posts(input: $i, first: $n) { edges { node { ${POST} ${more} } } } }`, { i: { organizationId: organization, filter: { channelIds: [channel] } }, n })).posts?.edges as { node: Obj }[] ?? []).map((e) => e.node)
+/** What Buffer calls a number that needs its measure said. */
+const MEASURED: Record<string, string> = { averageTimeWatched: 'seconds_watched_on_average', totalTimeWatched: 'minutes_watched', engagementRate: 'percent_who_reacted' }
+/** null: Buffer has not looked at it yet, which it does once a day. */
+const numbersOf = (p: Obj) => (Array.isArray(p.metrics) && p.metricsUpdatedAt ? { ...Object.fromEntries((p.metrics as Obj[]).filter((m) => /^\w{1,40}$/.test(String(m?.type)) && typeof m.value === 'number').map((m) => [MEASURED[m.type] ?? String(m.type).replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), Number((m.value as number).toFixed(1))])), as_of: p.metricsUpdatedAt } : null)
 const viewOf = (p: Obj, x: Account) => ({ id: p.id, account: x.name, on: SERVICES[x.service], state: p.status, text: p.text, link: p.externalLink ?? null, at: p.sentAt ?? p.dueAt ?? null, ...(p.error?.message ? { error: plain(p.error.message) } : {}) })
 
 const line = (name: string, value: string): Line[] => [{ name, value }]
 export const BUFFERED: Tool[] = [
   { name: 'list_accounts', about: 'Shows the accounts on Instagram and TikTok that you can post to.', looks: true, input: {}, needs: [], async run(_a, at) { const l = await accounts(at); return answerOf(l.length ? { accounts: l.map((x) => ({ id: x.id, name: x.name, on: SERVICES[x.service], ...(x.trouble ? { trouble: x.trouble } : {}) })) } : { accounts: [], note: NONE }) } },
-  { name: 'find_posts', about: 'Shows the posts of an account that went through Buffer, with their link, or what went wrong.', looks: true, input: { account: { type: 'string', description: 'the id of an account, from list_accounts', maxLength: 100 } }, needs: ['account'],
-    async run(a, at) { const x = (await accounts(at)).find((y) => y.id === a.account); if (!x) throw new Refused(404, 'there is no such account; list_accounts shows their ids'); return answerOf({ posts: (await posts(at, x.organization, x.id, 20)).map((p) => viewOf(p, x)) }) } },
+  { name: 'find_posts', about: 'Shows the newest 20 posts of an account that went through Buffer, with their link or what went wrong, and their numbers: views, people reached, reactions, comments, shares, and for videos how long people watched on average.', looks: true, input: { account: { type: 'string', description: 'the id of an account, from list_accounts', maxLength: 100 } }, needs: ['account'],
+    async run(a, at) { const x = (await accounts(at)).find((y) => y.id === a.account); if (!x) throw new Refused(404, 'there is no such account; list_accounts shows their ids');
+      let l: Obj[], missing = ''
+      // the posts are worth showing without their numbers
+      try { l = await posts(at, x.organization, x.id, 20, NUMBERS) } catch (err) { if (!(err instanceof Refused) || err.status === 429 || err.message === KEY) throw err; l = await posts(at, x.organization, x.id, 20); missing = err.message }
+      return answerOf({ posts: l.map((p) => ({ ...viewOf(p, x), ...(p.status === 'sent' && !missing ? { numbers: numbersOf(p) } : {}) })), note: missing ? `The numbers could not be read: ${missing}` : `Buffer looks at the numbers once a day; null means not yet. A 0 can also mean that ${SERVICES[x.service]} did not say. Where in a video people leave is not shown for ${SERVICES[x.service]}: only its own app has that.` }) } },
   { name: 'post', about: 'Posts a video, or 1 to 10 pictures, on one account, for everyone to see. Your person sees it whole, and it goes out only after their yes.', looks: false, does: 'sends', files: true, large: true, always: true, wants: 'post on Instagram or TikTok',
     input: { account: { type: 'string', description: 'the id of an account, from list_accounts', maxLength: 100 }, text: { type: 'string', description: 'what stands under it, with its hashtags', maxLength: 2200 }, as: { type: 'string', description: 'only on Instagram: reel, post or story. A video is a reel and pictures are a post when left out', maxLength: 10 },
       made_with_ai: { type: 'boolean', description: 'true when a voice, a face or a scene in it looks real but was made or changed by AI: both services want to be told, and show it' } }, needs: ['account', 'made_with_ai'],

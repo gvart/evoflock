@@ -1481,17 +1481,30 @@ You sign in at the service itself, never here: the app keeps no password of thes
 
 | Kind | What you enter | What a creature can do |
 |---|---|---|
-| **YouTube** | a Client ID and Client secret of your own from Google, then you sign in with Google | `my_channel`, `find_videos`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
-| **Instagram and TikTok** | a key of Buffer, where you connected your accounts | `list_accounts`, `find_posts`, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
+| **YouTube** | a Client ID and Client secret of your own from Google, then you sign in with Google | `my_channel`, `find_videos`, the numbers with `video_numbers`, `where_viewers_leave` and `how_viewers_came`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
+| **Instagram and TikTok** | a key of Buffer, where you connected your accounts | `list_accounts`, `find_posts` with the numbers of each post, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
 
 **Setting up YouTube**, about five minutes, once:
 
 1. Open [Google's page](https://console.cloud.google.com/auth/overview/personal) with the Google account of the channel. Make a project if it asks for one, and choose **Personal**. Such an app works only for your own account, so Google checks nothing and the sign-in does not end after a week.
 2. Make a client of the type **Desktop app**. Copy the Client ID and the Client secret at once: Google shows the secret only then.
-3. Switch on **YouTube Data API v3** for the same project, in the library of APIs.
-4. In Evoflock: Connections, Add a connection, YouTube. Paste both, then **Sign in with Google**, choose the channel, and tick both boxes. If your browser is on another computer than Evoflock, it ends on a page that can't be reached: copy its address and paste it.
+3. Switch on **YouTube Data API v3** and **YouTube Analytics API** for the same project, in the library of APIs.
+4. In Evoflock: Connections, Add a connection, YouTube. Paste both, then **Sign in with Google**, choose the channel, and tick all three boxes. If your browser is on another computer than Evoflock, it ends on a page that can't be reached: copy its address and paste it.
 
 **Setting up Instagram and TikTok:** make an account at [Buffer](https://publish.buffer.com), which is free for three accounts, and connect Instagram and TikTok there. Instagram must be a business or creator account. Then make a key under Settings, API, that may read and write posts and files, and paste it in Evoflock. Both services let only programs that they have checked post for everyone to see. Buffer is one of them, Evoflock is not.
+
+**Learning from the numbers.** Looking at them needs no yes. The guide of both connections tells a creature how to use them: look about three days after a video is public, compare videos of about the same length, go to the place where people left, write down what was tried and what came of it, and change one thing in the next video. A few videos prove little, and it is told to say so.
+
+| | YouTube | Instagram and TikTok, through Buffer |
+|---|---|---|
+| Views, likes, comments, shares | yes | yes, as far as the service tells Buffer |
+| How long people watched on average | yes | yes, for videos |
+| Where in the video they leave, and what they watch again | yes, once enough people watched | no, only in the service's own app |
+| How they came, and what they searched for | yes | no |
+| How often a cover was seen and clicked | no, only in YouTube Studio | no |
+| How fresh | two to three days late | once a day |
+
+A sign-in from before 0.24.0 may not see how long people watch: sign in again on the page of the connection, and switch on the second API. Until then all the rest works. An agent sees numbers of the whole audience, never who watched, and nothing about money.
 
 - **What it can't do:** delete or change a video or a post, answer comments, or change your account. You take the sign-in back at [Google](https://myaccount.google.com/connections), or the key at Buffer.
 - **Made with AI.** A creature has to say whether a voice, a face or a scene looks real but was made by AI. You see the answer before your yes, and the service is told. For YouTube it also has to say whether the video is for children.
@@ -1898,12 +1911,12 @@ You say what should be done, one creature does it, and you get the result back: 
 ## Automatic jobs
 
 On the page Work, choose "When something happens" instead of "Now". Three tiles say it as a sentence: when, who, does what. Those there are stand on Work under "By themselves". You say once what should be done and by whom, and each time something happens outside, that is given as a job.
-Four things can start one: a call from another program (`call`), a new e-mail (`mail`), a new issue on GitHub (`issues`), and a new or changed file in a folder (`files`).
+These can start one: a call from another program (`call`), a new e-mail (`mail`), a new or changed file in a folder (`files`), a website that stops answering (`site`), and on GitHub a new issue (`issues`), a new pull request (`pulls`), a label that is put on (`labels`) and a build that failed (`builds`). Your home asks GitHub and the website from time to time, so nothing has to reach it from outside.
 
 | Address | What it does |
 |---|---|
-| `GET /api/starts` | all of them (`starts`), with how many jobs each began in the last 24 hours (`today`), the last five, and `trouble`: why nothing comes of it now, in words. `folders`: which can be chosen, or `null` when none is watched |
-| `POST /api/starts` `{kind, name, text, who, most}` | makes one. `text` is what should be done, `who` a creature's number or `"fit"`, `most` the most jobs in 24 hours, 10 unless you say otherwise. With `call` also `results`; with `mail` also `connection`, `from` (a list of addresses, or of what stands after the @), `subject` (words that must be in it) and `anyone`; with `issues` also `connection`, `repo` and `anyone`; with `files` also `folder`. For a `call` the answer has its `key`, this one time |
+| `GET /api/starts` | all of them (`starts`), with how many jobs each began in the last 24 hours (`today`), the last five, and `trouble`: why nothing comes of it now, in words. A `site` also has `down`: since when it is gone and what came instead, or `null`. `folders`: which can be chosen, or `null` when none is watched |
+| `POST /api/starts` `{kind, name, text, who, most}` | makes one. `text` is what should be done, `who` a creature's number or `"fit"`, `most` the most jobs in 24 hours, 10 unless you say otherwise. With `call` also `results`; with `mail` also `connection`, `from` (a list of addresses, or of what stands after the @), `subject` (words that must be in it) and `anyone`; with `issues` and `pulls` also `connection`, `repo` and `anyone`; with `labels` also `connection`, `repo` and `label`; with `builds` also `connection`, `repo` and `branch` (empty: the main one, `*`: every one); with `site` also `url` and `after` (for how many minutes it must be gone, 5 unless you say otherwise); with `files` also `folder`. For a `call` the answer has its `key`, this one time |
 | `PATCH /api/starts/<id>`, `DELETE /api/starts/<id>` | changes it, also `{on: false}`; deletes it. Its jobs stay |
 | `POST /api/starts/<id>/key` | a new key. The old one opens nothing from then on |
 
@@ -1919,10 +1932,16 @@ curl http://your-evoflock:8080/api/call/1 \
 - **What came of it** is at `GET /api/call/<id>/<job>` with the same key, if you allowed that: `state`, `done`, and the `result` without the content of its files. A key can start jobs and read results of its own, nothing else.
 - **What comes from outside is not your word.** The creature gets your text, and below it what came, each line marked with `>`, and is told that you did not write it. A model can still be misled by a text, so give such jobs to one that may do little: its connections ask you first unless you changed that, and it can be kept from the internet and from programs.
 - **E-mails** are looked for once a minute in the inbox of a connected mailbox, and stay unread. Only those from whoever is in `from` count, unless `anyone` is true. A sender can be faked, so this keeps adverts out but proves nothing. The text goes along, up to 20,000 characters with what is around it, and up to 10 files of 5 MB each, as copies. What cannot be passed on is named. An e-mail that is moved into the inbox counts as new. When more than 1,000 wait, the oldest are left out, and when the mail server counts its mails anew, it goes on from there.
-- **Issues** are asked for once a minute through a connection to GitHub that may see the project. Only issues of its owner, members and collaborators count, unless `anyone` is true. Pull requests don't count.
+- **Issues and pull requests** are asked for once a minute through a connection to GitHub that may read the project. Only those of its owner, members and collaborators count, unless `anyone` is true. A pull request goes along with what it says and its branches, not with the change itself. One that is still a draft counts, and is said to be one.
+- **A label** counts when it is put on an open issue or pull request. Only people who belong to the project can put one on, so with it you choose what is worth a job, also of what strangers wrote. Their text stays a stranger's text. A label that a form of the project gives to whatever a stranger writes with it doesn't count, but one that a program of the project puts on does. Taken off and put on again, it starts another job.
+- **A failed build** is a run of GitHub Actions that failed, could not start or took too long; other services that build are not seen. There is one job for a commit, and none for the same branch while the last one is not over, so an agent that tries to repair it doesn't call itself again and again. The job names the parts that failed, and links to the run. Builds of a stranger's copy of the project never count.
+- **What the connection needs** at GitHub: to read issues for `issues` and `labels`, pull requests for `pulls`, and actions for `builds`.
+- **A website** is asked once a minute, with 10 seconds to answer. An error of its own (500 and above), an expired certificate or no answer means that it is gone; a page that asks for a password or says "not found" is an answer. It must be gone at every look for as long as you said. That starts one job, and the next one comes only after it answered again for as long. A website that doesn't answer when you type it in can't be watched yet.
+- **Which websites:** also one in your own network, like `http://192.168.1.20:3000`. The home asks from its own computer, so that must reach it. For those, the certificate isn't checked, because most are made at home. Never asked are this computer itself (`localhost`; type the address it has in your network) and addresses like 169.254.169.254, where computers in a cloud get their keys. A website out on the internet is not followed when its name or a page that sends on leads into your network. Nothing that a website says is kept or passed on, and in the job its address ends before the `?`.
+- **When the home itself is offline,** a website out there doesn't count as gone. To find that out, it opens a connection to 1.1.1.1 or 9.9.9.9 and looks up evoflock.com or github.com, only when none of those websites answers.
 - **Files** are looked for every 15 seconds, right in the folder that is chosen: at most 20 in one job, each up to 100 MB, as copies. A file counts when it has stopped growing. Hidden files, empty ones, links and folders further down don't.
 - **The folder** that is watched is `WATCH_DIR` in the settings of the web service: `/etc/keeper-web.env` on a bare host, `observatory.env` with Docker, where the folder must also be a volume of the `observatory` service. The user `keeper` must be able to read it. Only this folder and those right in it can be chosen. A house that the desktop app set up has no such folder yet.
-- **The most in 24 hours** also holds for e-mails, issues and files, but nothing of those is lost: the next ones wait. What happens while one is switched off is left out.
+- **The most in 24 hours** holds for all of them, but only calls are refused: the others wait. What happens while one is switched off is left out.
 - The newest 100 jobs of each are kept. Older ones go with their results once they are over.
 - Keys are kept only as hashes, in `KEEPER_DATA/starts.db`. The pages use plain HTTP, so on a network that you don't trust, put something with HTTPS in front.
 
