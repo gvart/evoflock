@@ -11,6 +11,9 @@ test("a draft says what the agent has to have for its work, and leaves out what 
   const g = JSON.parse(fs.readFileSync(path.join(home, file), "utf8"));
   assert.deepEqual(g.needs, { connections: ["elevenlabs"], programs: ["ffmpeg"], references: ["a recording of the voice, one minute"] });
   assert.equal(g.genes.self, "You are Vesper. You read scripts aloud.");
+  // it only asks for the internet, with the reason: a person allows it
+  const net = JSON.parse(fs.readFileSync(path.join(home, writeDraft(home, { name: "Sorrel", self: "You are Sorrel.", needs: { internet: "finds free pictures" } }, 5)), "utf8"));
+  assert.deepEqual(net.needs, { internet: "finds free pictures", may: ["internet"] });
   const bare = JSON.parse(fs.readFileSync(path.join(home, writeDraft(home, { name: "Quill", self: "You are Quill.", needs: { programs: [] } }, 5)), "utf8"));
   assert.equal("needs" in bare, false);
 });

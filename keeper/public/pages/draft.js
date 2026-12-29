@@ -21,14 +21,21 @@ const and = (l) => l.join(', ').replace(/, ([^,]*)$/, ' and $1')
 const COUNT = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 
-/** What the person chose, else what the draft asks for. */
+/** What the person chose, else what the draft asks for. The internet is only asked for: no file switches it on. */
 function chosen(cx) {
   const s = cx.state, d = cx.data, n = d.genome.needs ?? {}, ok = d.models.filter((m) => !cannot(m))
-  return { comes: s.comes ?? true, days: s.days === undefined ? 90 : s.days, prog: s.prog ?? !!(n.programs?.length || n.may?.includes('commands')), net: s.net ?? !!n.may?.includes('internet'), memory: Number(s.memory ?? (n.memory > 2 ? 4 : 2)), model: ok.find((m) => m.id === s.model) ?? ok.find((m) => m.id === 'claude') ?? ok[0] ?? null, ok }
+  return { comes: s.comes ?? true, days: s.days === undefined ? 90 : s.days, prog: s.prog ?? !!(n.programs?.length || n.may?.includes('commands')), asks: !!n.may?.includes('internet'), net: s.net ?? false, memory: Number(s.memory ?? (n.memory > 2 ? 4 : 2)), model: ok.find((m) => m.id === s.model) ?? ok.find((m) => m.id === 'claude') ?? ok[0] ?? null, ok }
 }
+const why = (n) => (n?.internet ? `“${n.internet}”` : '')
 async function wake(cx) {
   const s = cx.state, { draft } = cx.data, c = chosen(cx), m = c.model
   if (s.busy || !m) return
+  if (c.asks && s.net === undefined) {
+    const how = await dialog({ label: `${draft.name} asks for the internet`, view: (close) => html`<h2 class="dlh">${draft.name} asks for the internet</h2><p class="dlt">${why(cx.data.genome.needs) || 'It doesn’t say why.'}</p><p class="sm">Without it, it can’t do that part of its work. You can change it later in its settings.</p><div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button><button type="button" class="btn" onclick=${() => close('no')}>Wake it without</button><button type="button" class="btn pri" onclick=${() => close('yes')}>Allow it and wake</button></div>` })
+    if (!how) return
+    c.net = how === 'yes'
+    cx.set({ net: c.net })
+  }
   cx.set({ busy: 'wake', wrong: '' })
   let id
   try {
@@ -87,7 +94,7 @@ function wakeCard(cx) {
   const programs = n.programs?.length ? `It works with ${and(n.programs)} on its computer` : n.may?.includes('commands') ? 'It asks for that' : quietly
   return html`<section class="k-card dr-wake"><h2>Wake ${name}</h2><div class="nv-opts" role="radiogroup" aria-label="How should it live?">${way(c.comes, 'Comes for a task', 'Starts when called, hands in and is gone again', true)}${way(!c.comes, 'Lives here', 'Has days of its own, and remembers', false)}</div>
 ${c.comes ? '' : html`<div class="dr-nd"><b>How long it lives</b>${pick({ label: 'How long it lives', value: String(c.days), options: LONG.map(([v, label]) => ({ value: String(v), label })), onchange: (v) => cx.set({ days: v === 'null' ? null : Number(v) }) })}</div>`}
-<h3 class="k-lb">What the draft says it needs</h3>${silent ? html`<p class="dr-odd">${icon('warn', 18)}<span>This draft doesn’t say what it needs. If its work takes programs or the internet, switch them on before you wake it.</span></p>` : ''}${need('prog', 'Programs', programs)}${need('net', 'Internet', n.may?.includes('internet') ? 'It asks for that' : quietly)}
+<h3 class="k-lb">What the draft says it needs</h3>${silent ? html`<p class="dr-odd">${icon('warn', 18)}<span>This draft doesn’t say what it needs. If its work takes programs or the internet, switch them on before you wake it.</span></p>` : ''}${need('prog', 'Programs', programs)}${need('net', 'Internet', c.asks ? `It asks for that${n.internet ? `: “${n.internet.replace(/\.$/, '')}”` : ''}${c.net ? '' : '. Off until you allow it'}` : quietly)}
 <div class="dr-nd"><span><b>Memory of its computer</b>${n.memory > 2 ? html`<span class="sm">Its work needs ${n.memory} GB</span>` : ''}</span>${pick({ label: 'Memory of its computer', value: String(c.memory), options: [{ value: '2', label: '2 GB' }, { value: '4', label: '4 GB' }], onchange: (v) => cx.set({ memory: v }) })}</div>
 <div class="dr-nd"><b>Thinks with</b>${c.ok.length ? pick({ label: 'Thinks with', value: c.model.id, options: c.ok.map((m) => ({ value: m.id, label: m.id === 'claude' ? 'Your Claude plan' : m.name })), onchange: (v) => cx.set({ model: v }) }) : html`<a class="tx" href=${cx.href('models')}>Connect a model</a>`}</div>
 ${n.connections?.length || n.references?.length ? html`<p class="sm">${[n.connections?.length && `It works with ${and(n.connections)}: you connect that on its page.`, n.references?.length && `With a task it wants from you: ${n.references.join('; ')}.`].filter(Boolean).join(' ')}</p>` : ''}
