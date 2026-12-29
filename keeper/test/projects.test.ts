@@ -689,3 +689,160 @@ test('a step rests until the lab has a result: nobody is woken before, whoever d
   assert.deepEqual([states(p.id), all.get(p.id).steps[0]!.lab, news(2)], [['ready', 'waits'], null, [['lab', 1, true]]])
   assert.deepEqual(all.labWaits(), [])
 })
+
+// T0 is a Thursday
+const DAY = 24 * 60 * MIN
+const CHANNEL = { name: 'Grow the channel', about: 'More people watch our films', team: [1], lead: 1, endless: true, rhythm: { days: ['mon', 'thu'], time: '09:00', zone: 'UTC', report: 'mon' } }
+const TRY = [{ title: 'Shorter titles', hope: 'more people press play' }, { title: 'Post at six', hope: 'more views in the first hour' }]
+/** One that runs, its list approved. */
+function endless() {
+  const w = world(), { id } = w.all.create(CHANNEL)
+  w.act(1, 'plan', { steps: TRY })
+  w.all.start(id)
+  w.news(1)
+  return { ...w, id }
+}
+
+test('a project without an end begins with a list of what to try, which waits for a yes', () => {
+  const { all, act, news, states, now } = world()
+  no(() => all.create({ ...CHANNEL, lead: null }), /needs an agent/, 409)
+  no(() => all.create({ ...CHANNEL, rhythm: { days: [] } }), /days must be/)
+  no(() => all.create({ ...CHANNEL, rhythm: { time: '25:00' } }), /time must be/)
+  no(() => all.create({ ...CHANNEL, rhythm: { zone: 'Moon' } }), /time zone/)
+  const p = all.create(CHANNEL)
+  assert.deepEqual([p.state, p.endless!.rhythm.days, p.endless!.turnAt], ['planning', ['mon', 'thu'], null])
+  assert.deepEqual(news(1), [['plan', null, true]])
+  act(1, 'plan', { steps: TRY })
+  assert.deepEqual(all.waiting().map((w) => [w.kind, w.yes]), [['plan', true]])
+  now.t += 30 * DAY
+  all.turns()
+  assert.deepEqual(news(1), [], 'nothing before the yes')
+  all.answer(all.waiting()[0]!.id, true, undefined)
+  assert.deepEqual([all.get(p.id).state, states(p.id)], ['running', ['waits', 'waits']])
+  assert.deepEqual(news(1), [['turn', null, true]], 'it begins at once')
+})
+
+test('what is tried ends with whether it helped, or is looked at again later, and the project is never done', () => {
+  const { all, act, me, now, id } = endless()
+  act(1, 'take', { step: 1 })
+  now.t += 20 * MIN
+  no(() => act(1, 'hand_in', { step: 1, text: 'Done', helped: 'yes' }), /say in learned/)
+  no(() => act(1, 'hand_in', { step: 1, text: 'Done', look_in: 0 }), /look_in/)
+  act(1, 'hand_in', { step: 1, text: 'Three titles are shorter.', look_in: 3 })
+  let s = all.get(id).steps.find((x) => x.n === 1)!
+  assert.deepEqual([s.state, s.helped, s.lookAt], ['done', null, now.t + 3 * DAY])
+  const due = () => (all.seenBy(me(1))!.projects[0]!.steps as { step: number; due?: boolean }[]).find((x) => x.step === 1)!.due
+  assert.equal(due(), false)
+  now.t += 3 * DAY
+  assert.equal(due(), true)
+  act(1, 'outcome', { step: 1, helped: 'yes', learned: 'Twice the views.' })
+  s = all.get(id).steps.find((x) => x.n === 1)!
+  assert.deepEqual([s.helped, s.learned, s.lookAt], ['yes', 'Twice the views.', null])
+  act(1, 'hand_in', { step: 2, text: 'Posted.', helped: 'no', learned: 'Same views.' })
+  const p = all.get(id)
+  assert.deepEqual([p.state, p.endless!.tried, p.endless!.helped, p.endless!.now], ['running', 2, 1, { tried: 2, helped: 1 }])
+  no(() => act(1, 'outcome', { step: 1 }), /say in helped/)
+})
+
+test('the list: new ones at the end or the top, in another order, and the owner\'s idea first', () => {
+  const { all, act, id } = endless(), open = () => all.get(id).steps.filter((s) => s.state === 'waits').map((s) => s.n)
+  act(1, 'add', { title: 'Ask viewers', hope: 'we know what they want' })
+  act(1, 'add', { title: 'Fix the intro', first: true })
+  assert.deepEqual(open(), [4, 1, 2, 3])
+  act(1, 'order', { order: [2, 3] })
+  assert.deepEqual(open(), [2, 3, 4, 1])
+  all.stepAdd(id, { title: 'My idea' })
+  assert.deepEqual(open(), [5, 2, 3, 4, 1])
+  no(() => act(1, 'order', { order: [] }), /order must be/)
+  no(() => act(1, 'drop', { step: 5 }), /your person wrote/, 403)
+})
+
+test('it is woken on its days, and one report a week is due with what the app has counted', () => {
+  const { all, act, news, chat, now, id, me } = endless()
+  // Thursday 00:00: next is this morning at nine
+  assert.equal(all.get(id).endless!.turnAt, T0 + 9 * 60 * MIN)
+  no(() => act(1, 'report', { text: 'All well' }), /no report is due/)
+  now.t = T0 + 9 * 60 * MIN
+  all.turns(); all.turns()
+  assert.deepEqual(news(1), [['turn', null, true]], 'once')
+  act(1, 'hand_in', { step: 1, text: 'Titles.', helped: 'yes', learned: 'Twice.' })
+  now.t = T0 + 4 * DAY + 9 * 60 * MIN
+  all.turns()
+  assert.deepEqual(news(1), [['report', null, true]], 'the report comes first, and is the turn of that day')
+  assert.deepEqual([(all.seenBy(me(1))!.projects[0]!.endless as { reportDue: { tried: number; helped: number } }).reportDue].map((r) => [r.tried, r.helped]), [[1, 1]])
+  act(1, 'report', { text: 'Shorter titles helped.' })
+  const r = all.get(id).endless!.reports[0]!
+  assert.deepEqual([r.text, r.tried, r.helped, all.get(id).endless!.now.tried], ['Shorter titles helped.', 1, 1, 0])
+  const said = chat.words(all.get(id).room).at(-1)!
+  assert.match(said.text, /Weekly report: Grow the channel.*\n\nShorter titles helped\./)
+  assert.deepEqual((said as unknown as { did: { project: number } }).did.project, id)
+  no(() => act(1, 'report', { text: 'Again' }), /no report is due/)
+})
+
+test('a missing report and one that nobody looks after wait for the owner', () => {
+  const { all, now, who, id } = endless()
+  now.t = T0 + 4 * DAY + 9 * 60 * MIN
+  all.turns()
+  assert.deepEqual(all.waiting(), [])
+  now.t += DAY + MIN
+  assert.deepEqual(all.waiting().map((w) => [w.kind, w.project]), [['still', id]])
+  who.get(1)!.dead = true
+  all.settle()
+  assert.ok(all.waiting().some((w) => w.kind === 'still' && w.id === `n${id}`))
+})
+
+test('its limits are for a week: used up it rests without a question, and goes on by itself', async () => {
+  const { all, act, now, id, news } = endless()
+  all.change(id, { most: 2 })
+  act(1, 'take', { step: 1 })
+  now.t += 10 * MIN
+  const stopped = await all.count(async (l) => l.map((w) => ({ id: w.id, usd: 3, counted: true })))
+  assert.equal(stopped.length, 1)
+  assert.deepEqual([all.get(id).state, all.get(id).why, all.waiting()], ['paused', 'money', []])
+  news(1)
+  now.t = T0 + 9 * 60 * MIN
+  all.turns()
+  assert.deepEqual([all.get(id).state, news(1)], ['paused', []])
+  now.t = T0 + 4 * DAY + 9 * 60 * MIN
+  all.turns()
+  assert.deepEqual([all.get(id).state, all.get(id).spent, news(1)], ['running', 0, [['report', null, true]]])
+  // a pause of the owner is not ended by the week
+  all.pause(id)
+  now.t += 7 * DAY
+  all.turns()
+  assert.equal(all.get(id).state, 'paused')
+})
+
+test('an agent can suggest one when it was asked, and it waits for a yes', () => {
+  const { all, me, chat, now, news } = world()
+  now.t += 30 * DAY
+  const v = { name: 'Keep the app healthy', endless: true, steps: [{ title: 'Read the errors', hope: 'fewer of them' }] }
+  no(() => all.startOwn(me(1), v, null), /has not asked you/, 403)
+  chat.say(chat.roomWith(1), { text: 'Look after the app from now on' })
+  const id = all.startOwn(me(1), v, null).id as number
+  assert.deepEqual([all.get(id).state, all.waiting().map((w) => w.kind)], ['planned', ['plan']])
+  no(() => all.startOwn(me(1), v, null), /of this name/, 409)
+  news(1)
+  all.start(id)
+  assert.deepEqual(news(1), [['turn', null, true]])
+})
+
+test('one with an older engine cannot look after a project without an end', () => {
+  const { all, chat, me } = world()
+  chat.next(me(1), 0, 0)
+  chat.knows(me(1), 'jobs only')
+  no(() => all.create(CHANNEL), /older engine/, 409)
+  chat.knows(me(1), 'jobs only endless')
+  assert.equal(all.create(CHANNEL).state, 'planning')
+})
+
+test('a step that waits for the lab rests in a project without an end, too', () => {
+  const { all, act, news, id } = endless()
+  act(1, 'take', { step: 1 })
+  act(1, 'wait', { step: 1, drafts: ['Assay'] })
+  no(() => act(1, 'hand_in', { step: 1, text: 'x' }), /until the lab/)
+  all.labThere(all.labWaits()[0]!.step, 'measured')
+  assert.deepEqual(news(1), [['lab', 1, true]])
+  act(1, 'take', { step: 1 })
+  assert.equal(all.get(id).steps.find((s) => s.n === 1)!.state, 'working')
+})

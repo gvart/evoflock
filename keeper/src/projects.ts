@@ -23,6 +23,8 @@ export type StepView = {
   result: string | null; files: FileRef[]; /** the last words about it: why it was sent back, or where it is stuck */ said: string | null; spent: number; /** of the plan's week, 0 to 1 */ week: number
   /** how long whoever planned it thinks it takes, in minutes */ minutes: number | null; /** worked on so far, in ms */ worked: number
   /** what there is of it before it is done */ progress: Progress | null; /** what the owner is asked now */ question: { text: string; options: string[] } | null; answers: { question: string; answer: string; at: number }[]
+  /** only in a project without an end: what should get better by it, */ hope: string | null; /** whether it did, once that was looked at, */ helped: Helped | null; /** what was learned from it, */ learned: string | null; /** and when it is looked at */ lookAt: number | null
+  /** the owner added it */ yours: boolean
   handedAt: number | null; /** a finished part that the owner has not seen */ fresh: boolean; /** nothing came of it for a day */ still: boolean
   /** the mark of the one who worked on it, as it was at its last stretch of work (steady.ts); null: not known */ made: string | null
 }
@@ -600,7 +602,7 @@ export class Projects {
     if (!isObj(v)) throw new No('a project must be an object')
     only(v, ['name', 'about', 'files', 'team', 'lead', 'steps', 'most', 'mostWeek', 'mostHours', 'show', 'start', 'namesOk', 'endless', 'rhythm'])
     // one text is enough: its first line is the name
-    const name = v.name === undefined && typeof v.about === 'string' ? short(line(v.about.trim().split('\n')[0], 'what they should make', MAX_ABOUT), MAX_NAME) : line(v.name, 'what they should make', MAX_NAME), about = text(v.about, 'what it is about', MAX_ABOUT), limits = this.limitsOf(v, null), show = this.showOf(v.show)
+    const name = v.name === undefined && typeof v.about === 'string' ? short(line(v.about.trim().split('\n')[0], 'what they should make', MAX_ABOUT), MAX_NAME) : line(v.name, 'what they should make', MAX_NAME), about = text(v.about, 'what it is about', MAX_ABOUT), limits = this.limitsOf(v, null), show = v.show === undefined && v.endless === true ? 'end' : this.showOf(v.show)
     const lead = v.lead === undefined || v.lead === null ? OWNER : this.living([v.lead])[0]!
     const team = this.living([...(Array.isArray(v.team) ? v.team : v.team === undefined ? [] : [null]), ...(lead.creature ? [lead.creature] : [])])
     if (!team.length) throw new No('choose who is in the team')
