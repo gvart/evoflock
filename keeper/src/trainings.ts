@@ -265,7 +265,7 @@ export function makeTrainings(h: TrainingHost) {
   const ownLines = (by: number): Line[] => { const life = h.life(by); return read().lines.filter((l) => l.by === by && l.life === life && l.versions.length > 0) }
   /** All of them, each in a few words. */
   const briefs = (by: number): Brief[] => ownLines(by).map((l) => {
-    const v = last(l), s = l.versions.findLast((x) => x.own && !x.past && x.whole !== false), made = v.works?.filter((w) => w.state !== 'making') ?? []
+    const v = last(l), s = l.versions.findLast((x) => x.own && !x.past && x.whole !== false), made = v.works?.filter((w) => w.state !== 'making' && !w.late) ?? []
     return { draft: l.name, state: stateOf(l), version: v.n, ...(s ? { score: { version: s.n, right: right(s.own), of: s.own!.length, alone: right(s.alone), means: wordOf(s.against) } } : {}), ...(made.length ? { pairs: `your person has chosen in ${made.filter((w) => w.state === 'done').length} of ${made.length}` } : {}) }
   })
   let busy: Promise<void> | null = null
