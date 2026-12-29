@@ -3,7 +3,9 @@
 import { href } from '../routes.js'
 import { get } from './api.js'
 import { changed } from './chat.js'
-import { clock, date, dayKey, long, when } from './time.js'
+import { pc, usd } from './jar.js'
+import { rich } from './rich.js'
+import { clock, date, DAY, dayKey, long, midnight, weekday, when } from './time.js'
 import { html } from './view.js'
 
 const OVER = ['done', 'ended'], EVERY = 6000
@@ -26,7 +28,19 @@ export const stepBar = (p, now) => html`<span class="wcb" role="img" aria-label=
 /** The step it is at: what needs the person first, then what is worked on, then what comes next. */
 export function stepNow(p) {
   const l = p.steps.filter((s) => s.state !== 'dropped'), by = (...states) => l.find((s) => states.includes(s.state))
-  return by('asks', 'shown', 'stuck') ?? by('working') ?? by('ready') ?? by('waits') ?? null
+  // of one without an end nothing is at work until it is taken from the list
+  return by('asks', 'shown', 'stuck') ?? by('working') ?? by('ready') ?? (p.endless ? l.find((s) => s.lab) : by('waits')) ?? null
+}
+/** "3 of 5 steps", or "12 tried, 7 helped" of one without an end. */
+export const farSays = (p) => (p.endless ? `${p.endless.tried} tried, ${p.endless.helped} helped` : `${p.done} of ${p.of} steps`)
+/** "today at 09:00", "tomorrow at 09:00", "on Monday at 09:00" */
+const next = (ms) => { const d = Math.round((midnight(ms) - midnight(Date.now())) / DAY); return `${d < 1 ? 'today' : d === 1 ? 'tomorrow' : d < 7 ? `on ${weekday(ms)}` : `on ${date(ms)}`} at ${clock(ms)}` }
+/** Of one without an end that does nothing now: when it goes on. */
+export function rests(p) {
+  const e = p.endless
+  if (!p.lead) return 'Nobody looks after it now'
+  if (p.state === 'paused') return p.why === 'money' ? `Its week is used up, it goes on ${next(e.reportAt)}` : 'On pause'
+  return e.turnAt > Date.now() ? `Rests, and goes on ${next(e.turnAt)}` : 'Goes on soon'
 }
 function far(p, s) {
   if (!s) return ''
@@ -39,10 +53,22 @@ function says(p) {
   const now = stepNow(p)
   if (p.state === 'done') return ['Done', 'ok', p.gives ?? 'All of it is done', `${p.endedAt - p.startedAt > 60_000 ? `Took ${long(p.endedAt - p.startedAt)}, done` : 'Done'} ${dayKey(p.endedAt) === dayKey(Date.now()) ? `at ${clock(p.endedAt)}` : `on ${date(p.endedAt)}`}`]
   if (p.state === 'ended') return ['Ended', '', 'You ended it', when(p.endedAt)]
+  if (p.endless && !now && ['running', 'paused'].includes(p.state)) return [p.state === 'paused' ? 'On pause' : 'Going on', p.state === 'paused' ? '' : 'acc', rests(p), '']
   if (p.state === 'paused') return ['On pause', '', now?.title ?? '', p.why === 'money' ? 'What it may use is used up' : 'Goes on when you say so']
+  if (p.endless && p.state === 'planning') return ['Begins', 'acc', 'It looks how things are', 'Then it writes down what it would try']
+  if (p.endless && p.state === 'planned') return ['Waits for your yes', 'warn', 'What it would try first', p.steps[0]?.title ?? '']
   if (p.state !== 'running') return ['Planned', '', 'It has not begun yet', '']
   const [word, tone] = { asks: ['Asks you', 'warn'], shown: ['Ready to look at', 'warn'], stuck: ['Is stuck', 'warn'] }[now?.state] ?? ['Going on', 'acc']
   return [word, tone, now?.title ?? '', now?.state === 'shown' ? p.gives ?? '' : now?.state === 'asks' ? now.question?.text ?? '' : far(p, now)]
+}
+
+/** The weekly report of a project without an end, as its agent sent it into the talk. */
+export function reportCard(m) {
+  const k = known.get(m.did.project)
+  if (!k) void ask(m.did.project)
+  const p = k?.p, r = p?.endless?.reports.find((x) => x.id === m.did.report), [first, ...rest] = m.text.split('\n\n'), name = first.replaceAll('*', '').replace(/^Weekly report: /, '')
+  const use = r ? [[r.spent, usd, 'used'], [r.week, pc, 'of the plan’s week'], [r.hours, (v) => `${Math.round(v * 10) / 10}`, 'hours awake']].filter(([v]) => v > 0) : []
+  return html`<article class="wcd rpc" aria-label=${`Weekly report: ${name}`}><p class="wch"><span class="wcw">Weekly report</span></p><h2>${p?.name ?? name}</h2><div class="sf">${rich(rest.join('\n\n'))}</div>${r ? html`<dl class="nes"><div><dt>tried</dt><dd>${r.tried}</dd></div><div><dt>helped</dt><dd>${r.helped}</dd></div>${use.map(([v, say, w]) => html`<div><dt>${w}</dt><dd>${say(v)}</dd></div>`)}</dl>` : ''}${k?.p === null ? '' : html`<div><a class="btn" href=${href('projects', { sub: m.did.project })}>Open the project</a></div>`}</article>`
 }
 
 export function workCard(id, name) {
@@ -52,6 +78,6 @@ export function workCard(id, name) {
   const p = k?.p
   if (!p) return html`<article class="wcd" data-work=${id} aria-label=${name}><h2>${name}</h2></article>`
   const [word, tone, now, sub] = says(p), over = p.state === 'done' || tone === 'warn'
-  return html`<article class="wcd" data-work=${id} aria-label=${`${p.name}, ${word}`}><p class="wch"><span class=${`wcw ${tone}`}>${word}</span><span>${p.done} of ${p.of} steps</span></p><h2>${p.name}</h2>${stepBar(p, stepNow(p))}
+  return html`<article class="wcd" data-work=${id} aria-label=${`${p.name}, ${word}`}><p class="wch"><span class=${`wcw ${tone}`}>${word}</span><span>${p.endless && !p.startedAt ? '' : farSays(p)}</span></p><h2>${p.name}</h2>${p.endless ? '' : stepBar(p, stepNow(p))}
 <div class="wcn"><div><b>${now}</b>${sub ? html`<span>${sub}</span>` : ''}</div><a class=${`btn${over ? ' pri' : ''}`} href=${href('projects', { sub: id })} aria-label=${`${over ? 'Look at it' : 'Open'}: ${p.name}`}>${over ? 'Look at it' : 'Open'}</a></div></article>`
 }

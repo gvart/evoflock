@@ -17,7 +17,7 @@ import { skeleton } from './lib/skeleton.js'
 import { did, icon, initUi, isPhone, keepFocus, say, still } from './lib/ui.js'
 import { initNative } from './lib/native.js'
 import { purpose } from './lib/purpose.js'
-import { stepNow } from './lib/work-card.js'
+import { farSays, rests, stepNow } from './lib/work-card.js'
 import { draw, html, raw } from './lib/view.js'
 import { allWaiting, entriesIn, fromBefore, stops } from './lib/waiting.js'
 import { initEdge, showEdge, talkTo } from './edge.js'
@@ -117,7 +117,7 @@ function marksOf(room) {
 const markOf = (m) => (m.n ? html`<span class=${`wtn${m.waits ? (m.hot ? '' : ' g') : ' nw'}`} aria-hidden="true">${m.n > 99 ? '99+' : m.n}</span>` : '')
 const saysOf = (m) => (m.waits ? `${m.n} waiting` : `${m.n} new`)
 /** What a project is at, under its name. */
-const lineAt = (x) => { const p = x.project; if (!p) return placeOf(x.room)?.says ?? ''; return p.state === 'planning' ? 'Makes the plan' : p.state === 'planned' ? 'The plan waits' : p.state === 'paused' ? 'On pause' : stepNow(p)?.title ?? `${p.done} of ${p.of} steps` }
+const lineAt = (x) => { const p = x.project; if (!p) return placeOf(x.room)?.says ?? ''; return p.state === 'planning' ? 'Makes the plan' : p.state === 'planned' ? (p.endless ? 'Its list waits' : 'The plan waits') : p.state === 'paused' ? 'On pause' : stepNow(p)?.title ?? (p.endless ? rests(p) : farSays(p)) }
 function side(at, cur, waits, warn, hot) {
   const on = (m) => (at === m ? 'page' : null), rail = RAIL.matches, tip = (t) => (rail ? t : null), talk = has('talk')
   const item = (name, to, m, pic, mark = '') => html`<a class="tn" href=${to} aria-current=${on(m)} data-tip=${tip(name)}>${icon(pic, 20)}<span class="sdtx">${name}</span>${mark}</a>`

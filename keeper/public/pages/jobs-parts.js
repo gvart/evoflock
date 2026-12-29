@@ -109,6 +109,8 @@ const DAY_NAMES = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thurs
 export const daysSay = (key) => (key === EACH ? 'Every day' : key === WORK ? 'On workdays' : key === END ? 'At weekends' : key.includes(',') ? `On ${and(key.split(',').map((d) => DAY_NAMES[d].slice(0, 3)))}` : `Every ${DAY_NAMES[key]}`)
 export const dayOptions = (now) => [...new Set([EACH, WORK, END, ...Object.keys(DAY_NAMES), now])].map((value) => ({ value, label: daysSay(value) }))
 export const repeatSays = (r) => `${daysSay(r.days.join())} at ${r.time}${r.zone === zoneHere() ? '' : ` (${r.zone.split('/').pop().replace(/_/g, ' ')})`}`
+/** The choices of when a project without an end is taken up, and when it reports. `set` gets what was changed. */
+export const rhythmPicks = (r, set, id = 'rt') => html`<label>Works on it ${pick({ value: r.days.join(), label: 'Works on it', options: dayOptions(r.days.join()), onchange: (v) => set({ days: v.split(',') }) })}</label><label>at ${timeField({ id, value: r.time, onchange: (v) => set({ time: v }) })}</label><label>Reports to you ${pick({ value: r.report, label: 'Reports to you', options: Object.keys(DAY_NAMES).map((value) => ({ value, label: daysSay(value).toLowerCase().replace(/ (.)/, (x) => x.toUpperCase()) })), onchange: (v) => set({ report: v }) })}</label>`
 const MOST = ['2', '4', '10', '20', '50', '']
 
 /** In what somebody's use is counted: dollars, parts of the plan's week, or hours awake where neither is known. */

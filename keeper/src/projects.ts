@@ -755,7 +755,8 @@ export class Projects {
         for (const l of fresh) this.join(p.id, l)
         // it was between two until now: whoever was in it goes along into the room
         if (this.chat().isBetweenTwo(p.room)) {
-          this.run('UPDATE projects SET room = ? WHERE id = ?', this.chat().openRoomLike(name, had.map((l) => l.creature)), p.id)
+          // nobody is left of those who were in it: then it is between the new one and the owner
+          this.run('UPDATE projects SET room = ? WHERE id = ?', !had.length && team.length === 1 ? this.chat().roomWith(team[0]!.creature) : this.chat().openRoomLike(name, had.map((l) => l.creature)), p.id)
           p = this.project(p.id)
         }
       }

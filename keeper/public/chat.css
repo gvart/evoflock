@@ -139,3 +139,5 @@ button.spl { width: 100%; border: 0; font: inherit; text-align: left; cursor: po
 /* in a card there is less room for the strands */
 .nc .frk { grid-template-columns: 64px minmax(0, 1fr) } .nc .frl { gap: var(--sp-2) } .nct2 { line-height: 0 }
 .m .frk, .m .nc .frk { grid-template-columns: minmax(0, 1fr) } .m .frs { display: none } .m .frl { gap: var(--sp-2) } .m .spl { flex-wrap: wrap; border-radius: 30px }
+/* the weekly report of a project without an end; its numbers stand on the project's page, too */
+.rpc { max-width: 640px } .nes { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-6); margin: 0 } .nes > div { display: flex; flex-direction: column-reverse } .nes dd { margin: 0; font: 650 var(--fs-5)/1.2 var(--f-title); color: var(--t1) } .nes dt { font-size: var(--fs-1); color: var(--t2) }

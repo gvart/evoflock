@@ -54,6 +54,8 @@ const pale = (page: Page) => page.evaluate(() => {
   }
   return out
 })
+/** Keeps a picture where SHOTS says, to look at. */
+const shot = async (page: Page, name: string) => { if (process.env.SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) } }
 const STEPS = [{ title: 'List the birds', who: 'Moss', after: [], minutes: 20 }, { title: 'Record their songs', who: 'Pip', after: [1], minutes: 40 }, { title: 'Draw each bird', who: 'Alba', after: [1], minutes: 60 }, { title: 'Put it together', who: 'Alba', after: [2, 3], minutes: 30 }]
 const planned = (name: string) => { const { id } = work.projects.create({ name, about: 'Birds, for the balcony', team: [1, 2, 3], lead: 1, most: 10 }); work.step(1, 'plan', { project: id, gives: 'A guide of 12 pages', steps: STEPS }); return id }
 const yes = (id: number) => { const w = work.projects.waiting().find((x) => x.kind === 'result' && x.project === id)!; work.projects.answer(w.id, true, undefined) }
@@ -342,5 +344,104 @@ test('a step that waits for the lab says so, in the plan and on its card', async
   await expect(page.getByText('Waits for the Lab: Assay and Manager').first()).toBeVisible()
   await expect(page.getByText('Moss trains Assay and Manager in the Lab, and goes on by itself when the result is there.')).toBeVisible()
   if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/step-lab.png` })
+  expect(wrong).toEqual([])
+})
+
+test('a project without an end: asked for on the page Work, and its first list waits for a yes', async ({ page }) => {
+  const wrong = await enter(page, '#/work/new/2')
+  await choose(page, 'When', 'Goes on, without an end')
+  await expect(page.getByText('Something to look after from now on')).toBeVisible()
+  await page.getByLabel(/What should/).fill('Keep tide-clock healthy: tests stay green and the oldest issues get answered')
+  await expect(page.getByText('Moss looks at it first and writes down what it would try')).toBeVisible()
+  await choose(page, 'Works on it', 'On workdays')
+  await choose(page, 'Reports to you', 'every Friday')
+  expect(await cramped(page, false)).toEqual([])
+  await shot(page, `form`)
+  await page.getByRole('button', { name: 'Begin', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Moss looks how things are' })).toBeVisible()
+  const id = Number(page.url().split('/').pop())
+  expect(work.projects.get(id).endless!.rhythm.report).toBe('fri')
+  work.step(2, 'plan', { steps: IDEAS })
+  await expect(page.getByRole('heading', { name: 'Moss would try this first' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('Should cut two minutes from every test run')).toBeVisible()
+  await shot(page, `first`)
+  // an idea of the owner is tried before the rest
+  await page.getByRole('button', { name: 'Add an idea' }).click()
+  await page.getByLabel('What should be tried?').fill('Warn before the certificate ends')
+  await page.getByLabel('What should get better by it?').fill('It ended by surprise in October')
+  await page.getByRole('button', { name: 'Add it' }).click()
+  await expect(page.locator('.nel > li').first()).toContainText('Warn before the certificate ends')
+  await expect(page.locator('.nel > li').first()).toContainText('Your idea')
+  await page.getByRole('button', { name: 'What to do with “Answer the three oldest issues”' }).click()
+  await page.getByRole('menuitem', { name: 'Try this first' }).click()
+  await expect(page.locator('.nel > li').first()).toContainText('Answer the three oldest issues')
+  expect([await cramped(page, false), await pale(page)]).toEqual([[], []])
+  await page.getByRole('button', { name: 'Begin', exact: true }).click()
+  await expect(page.getByText('Moss looks after it, since')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'To try next 4' })).toBeVisible()
+  expect(wrong).toEqual([])
+})
+const IDEAS = [{ title: 'Split the slow map test in two', hope: 'Should cut two minutes from every test run' }, { title: 'Answer the three oldest issues', hope: 'People should hear back within a week' }, { title: 'Update the date library', hope: 'Should end the two warnings about time zones' }]
+/** One that goes on, with something tried of each kind. */
+function goesOn(name: string, who = 2): number {
+  const { id } = work.projects.create({ name, about: `${name}, from now on`, team: [who], lead: who, most: 5, mostWeek: 0.1, mostHours: 10, endless: true, rhythm: { zone: 'UTC' } }), mine = { project: work.projects.seenBy({ creature: who, life: 1 })!.projects.find((p) => p.name === name)!.project }
+  work.step(who, 'plan', { ...mine, steps: [...IDEAS, { title: 'Run the slow tests side by side', hope: 'Half the time' }, { title: 'Shorter error texts', hope: 'Fewer issues' }, { title: 'A weekly update of small packages' }] })
+  work.projects.start(id)
+  work.step(who, 'hand_in', { ...mine, step: 4, text: 'Four at once.', helped: 'yes', learned: 'The test run went from 11 to 6 minutes. More than four at once makes it slower again.' })
+  work.step(who, 'hand_in', { ...mine, step: 5, text: 'Every text is one line now.', helped: 'no', learned: 'Nobody opened fewer issues. People need the file name, not fewer words.' })
+  work.step(who, 'hand_in', { ...mine, step: 6, text: 'Three updates went in without trouble.', look_in: 3 })
+  work.step(who, 'take', { ...mine, step: 1 })
+  work.step(who, 'progress', { ...mine, step: 1, done: 14, of: 22 })
+  work.weekOver(id)
+  work.step(who, 'report', { ...mine, text: 'Test runs are almost twice as fast: 6 minutes, down from 11. Shorter error texts did nothing, so I took them back.\n\nNext I look at the certificate.' })
+  return id
+}
+
+test('a project without an end while it goes on: now, next, what was tried, and the week', async ({ page }) => {
+  const id = goesOn('Keep the clock healthy', 3), wrong = await enter(page, `#/projects/${id}`)
+  const now = page.locator('.nnw')
+  await expect(now).toContainText('Split the slow map test in two')
+  await expect(now).toContainText('14 of 22 done')
+  await expect(page.getByRole('heading', { name: 'What was tried 3' })).toBeVisible()
+  const row = (t: string) => page.locator('.nel > li').filter({ hasText: t })
+  await expect(row('Run the slow tests')).toContainText('Helped')
+  await expect(row('Shorter error texts')).toContainText('Didn’t help')
+  await expect(row('A weekly update')).toContainText('Look again')
+  await expect(page.locator('.ner')).toContainText('almost twice as fast')
+  expect([await cramped(page, false), await pale(page)]).toEqual([[], []])
+  await shot(page, `goes`)
+  await page.getByRole('button', { name: 'Run the slow tests side by side' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Four at once.')
+  await page.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('button', { name: 'Read it' }).click()
+  await expect(page.getByRole('dialog')).toContainText('3 tried, 1 helped')
+  await page.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('button', { name: 'What happened' }).click()
+  await expect(page.locator('.jlg')).toContainText('Pip sent its report')
+  // the report is in the talk, with its numbers and the way back
+  await page.goto(`${house.base}/#/talk/${work.projects.get(id).room}`)
+  const card = page.getByRole('article', { name: 'Weekly report: Keep the clock healthy' })
+  await expect(card).toContainText('almost twice as fast')
+  await expect(card).toContainText('tried')
+  await shot(page, `report`)
+  await card.getByRole('link', { name: 'Open the project' }).click()
+  await expect(page).toHaveURL(new RegExp(`#/projects/${id}$`))
+  await page.goto(`${house.base}/#/work`)
+  await expect(page.getByRole('region', { name: 'At work' })).toContainText('Keep the clock healthy')
+  await shot(page, `work`)
+  work.step(3, 'hand_in', { step: 1, text: 'Split.', helped: 'yes', learned: 'Two minutes less.' })
+  await page.getByRole('button', { name: /^By themselves/ }).click({ timeout: 15_000 })
+  await expect(page.getByRole('list', { name: 'By themselves' })).toContainText('Keep the clock healthy', { timeout: 20_000 })
+  await shot(page, `work-rests`)
+  expect(wrong).toEqual([])
+})
+for (const theme of ['dark', 'light']) test(`a project without an end on a phone, ${theme}`, async ({ page }) => {
+  const id = goesOn(`Phone ${theme}`, 1), wrong = await enter(page, `#/projects/${id}`, { theme, width: 390, height: 844 })
+  await expect(page.locator('.nnw')).toContainText('Split the slow map test in two')
+  expect([await cramped(page, true), await pale(page)]).toEqual([[], []])
+  await shot(page, `phone-${theme}`)
+  work.projects.end(id)
+  await expect(page.getByText('You ended it on')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('heading', { name: 'Not tried any more 3' })).toBeVisible()
   expect(wrong).toEqual([])
 })
