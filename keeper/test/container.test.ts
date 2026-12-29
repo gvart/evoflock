@@ -120,3 +120,15 @@ test('a note made by the helper leaves its events writable by the keeper group',
   host.ops(e.id).note('born')
   assert.equal(statSync(join(p.keeper, 'events.db')).mode & 0o777, 0o660)
 })
+
+test('shared packages: every creature sees them read-only, and they are fetched where nobody lives, with nothing else of this computer', async () => {
+  const { roots, host, calls } = world(), e = addCreature(roots.keeperData, 1)
+  host.ops(e.id).creatureDir(pathsOf(roots, e.id).home); host.ops(e.id).enableStart()
+  assert.ok(calls.some((c) => c.args[0] === 'run' && c.args.join(' ').includes(`-v ${host.packages}:/opt/packages:ro`)))
+  assert.equal(statSync(host.packages).mode & 0o777, 0o755)
+  await host.fetch('/tmp/new', 'npm ci')
+  const run = calls.at(-1)!.args, mounts = run.flatMap((a, i) => (a === '-v' ? [run[i + 1]] : []))
+  assert.deepEqual(mounts, ['/dev/null:/usr/bin/git:ro', '/tmp/new:/out']); assert.deepEqual(run.slice(-3), ['sh', '-c', 'npm ci'])
+  for (const part of ['--rm', '--network creature-0', '--cap-drop=ALL', '--security-opt no-new-privileges', '--memory 2g']) assert.ok(run.join(' ').includes(part), part)
+  assert.ok(!run.includes('--env-file'))
+})

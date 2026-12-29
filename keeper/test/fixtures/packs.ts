@@ -1,0 +1,21 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { PackHost } from '../../src/shared-packages.ts'
+
+/** A pretended npm and pip: it does what the scripts say, with files from here. */
+export function fakePacks(o: { on?: string } = {}) {
+  const ran: string[] = [], npm = { resolved: 'https://registry.npmjs.org/', extra: {} as Record<string, string>, fail: '' }
+  const fetch: NonNullable<PackHost['fetch']> = async (dir, script) => {
+    ran.push(script)
+    const put = (p: string, b: string) => { mkdirSync(join(dir, p, '..'), { recursive: true }); writeFileSync(join(dir, p), b) }
+    if (npm.fail) { put('said', npm.fail); throw new Error('failed') }
+    if (script.includes('--package-lock-only')) {
+      const deps = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dependencies as Record<string, string>, one = (name: string, v: string) => ({ version: v === 'latest' ? '2.0.0' : v, resolved: `${npm.resolved}${name}/-/x.tgz`, integrity: 'sha512-abc', ...(name === 'built' ? { hasInstallScript: true } : {}) })
+      put('package-lock.json', JSON.stringify({ packages: { '': {}, ...Object.fromEntries(Object.entries(deps).map(([n, v]) => [`node_modules/${n}`, one(n, v)])), 'node_modules/common': one('common', '1.0.0') } }))
+    } else if (script.includes('npm ci')) for (const [p, x] of Object.entries((JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8')) as any).packages)) { if (p) { put(`${p}/index.js`, `${p} ${(x as any).version} `.repeat(200)); put(`${p}/package.json`, '{}') } }
+    else if (script.includes('--dry-run')) put('report.json', JSON.stringify({ install: [...script.matchAll(/'([A-Za-z-]+)(?:==([\d.]+))?'/g)].map((m) => ({ requested: true, metadata: { name: m[1], version: m[2] ?? '3.0' }, download_info: { url: `https://files.pythonhosted.org/${m[1]}-${o.on ?? 'x'}.whl`, archive_info: { hashes: { sha256: (o.on === 'arm' ? 'b' : 'a').repeat(64) } } } })) }))
+    else put('site/numpy/__init__.py', '# numpy\n'.repeat(200))
+    for (const [p, b] of Object.entries(npm.extra)) put(p, b)
+  }
+  return { fetch, ran, npm }
+}

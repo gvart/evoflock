@@ -32,6 +32,8 @@ export const OPEN_NET = { network: 'creature-0', subnet: '10.90.0.0/24', gateway
 /** Where the engine is that a creature without commands runs. Not under its home: node looks for modules in every folder
  *  above, and what lies in its home it can write. */
 export const FIXED = '/opt/engine'
+/** Where a creature sees the packages that all share. It can only read them. */
+export const PACKS = '/opt/packages'
 /** What is told to whoever cannot start programs, and closes the ways by which a file that it writes would be run. */
 export const FIXED_ENV = { PATH: '/usr/local/bin:/usr/bin:/bin', GIT_CONFIG_GLOBAL: '/dev/null', JITI_FS_CACHE: 'false', NODE_DISABLE_COMPILE_CACHE: '1' }
 /** What its program is told of what is switched off, and how it reaches Claude then. */
@@ -42,7 +44,7 @@ export const boundEnv = (b: Bound, gateway: string, relayPort: number): Record<s
 })
 
 /** How the creature's container is run: its own uid, two processors, 2 GB, its home and data, its secret file and its own network. */
-export function runArgs(p: CreaturePaths, e: CreatureEntry, o: { image: string; kind: Runner['kind']; memoryLimit: boolean; /** in GB; 2 when left out */ memoryGb?: number; bound?: Bound | null; /** the engine it cannot change */ fixed?: string; relayPort?: number }): string[] {
+export function runArgs(p: CreaturePaths, e: CreatureEntry, o: { image: string; kind: Runner['kind']; memoryLimit: boolean; /** in GB; 2 when left out */ memoryGb?: number; bound?: Bound | null; /** the engine it cannot change */ fixed?: string; /** the folder of the packages that all share */ packages?: string; relayPort?: number }): string[] {
   const b = o.bound ?? null, fixed = isOff(b, 'commands')
   if (fixed && !o.fixed) throw new Error('there is no engine for a creature without commands')
   return [
@@ -52,6 +54,7 @@ export function runArgs(p: CreaturePaths, e: CreatureEntry, o: { image: string; 
     // the host's screens are not its own
     ...(o.kind === 'podman' ? ['--security-opt', 'mask=/sys/class/drm'] : []),
     '-v', `${p.home}:${HOME}`, '-v', `${p.data}:${DATA}`, '--env-file', p.envFile,
+    ...(o.packages ? ['-v', `${o.packages}:${PACKS}:ro`] : []),
     '-e', `HOME=${HOME}`, '-e', `CREATURE_DATA=${DATA}`,
     ...(b ? Object.entries(boundEnv(b, p.gateway, o.relayPort ?? 8091)).flatMap(([k, v]) => ['-e', `${k}=${v}`]) : []),
     // the runtime's own name service would ask this computer's, outside of the creature's network
@@ -122,6 +125,7 @@ export function containerHost(o: ContainerHostOptions) {
     }
   }
   /** a fresh container from the image, in place of any earlier one */
+  const packs = join(o.roots.creaturesDir, 'packages')
   const create = (id: number) => {
     const e = entry(id)
     const p = pathsOf(o.roots, id)
@@ -130,7 +134,8 @@ export function containerHost(o: ContainerHostOptions) {
     quiet(['rm', '-f', p.name])
     if (isOff(b, 'internet')) { if (!o.wall) throw new Error('nothing here can keep it from the internet'); o.wall() }
     if (b?.engine && !existsSync(join(fixedDir(b.engine), 'src', 'main.ts'))) throw new Error('the engine that it cannot change is not there')
-    const cid = o.runner.run(runArgs(p, e, { image: o.image, kind: o.runner.kind, memoryLimit: o.memoryLimit, memoryGb: readRoom(p.keeper), bound: b, ...(b?.engine ? { fixed: fixedDir(b.engine) } : {}), ...(o.relayPort === undefined ? {} : { relayPort: o.relayPort }) })).trim()
+    mkdirSync(packs, { recursive: true, mode: 0o755 })
+    const cid = o.runner.run(runArgs(p, e, { packages: packs, image: o.image, kind: o.runner.kind, memoryLimit: o.memoryLimit, memoryGb: readRoom(p.keeper), bound: b, ...(b?.engine ? { fixed: fixedDir(b.engine) } : {}), ...(o.relayPort === undefined ? {} : { relayPort: o.relayPort }) })).trim()
     updateEntry(o.roots.keeperData, id, { enabled: true, containerId: cid || null })
   }
   const start = (id: number) => {
@@ -278,6 +283,14 @@ export function containerHost(o: ContainerHostOptions) {
 
   return {
     prepare,
+    /** Runs a script where nobody lives, on the open network, with only this folder, as /out. No git: a package that comes from
+     *  one would run what that says. */
+    fetch: async (dir: string, script: string): Promise<void> => {
+      const who = process.getuid?.() === 0 ? NOBODY : process.getuid!()
+      ensureNetwork(OPEN_NET)
+      await o.runner.runAsync(['run', '--rm', '--user', `${who}:${who}`, ...(o.memoryLimit ? ['--memory', '2g'] : []), ...BARE, '--network', OPEN_NET.network, '-w', '/tmp', '-v', '/dev/null:/usr/bin/git:ro', '-v', `${dir}:/out`, o.image, 'sh', '-c', script], { timeout: 900_000 })
+    },
+    packages: packs,
     /** The engine for whoever may not change it: made if it is not there yet, which takes a minute. */
     fixed: (): Promise<string> => (making ??= makeFixed().finally(() => { making = null })),
     /** which one that would be now; null without one to make it from */

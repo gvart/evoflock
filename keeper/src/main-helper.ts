@@ -304,6 +304,8 @@ setInterval(() => { if (!steward.held()) steward.keepLocked().catch((err) => con
 setInterval(() => { steward.settleMove().catch((err) => console.error('moving in:', err)) }, 5_000)
 // the whole home, saved away from here every night
 setInterval(() => { steward.stepNightly().catch((err) => console.error('the nightly copy:', err)) }, 60_000)
+// packages that nobody uses any more
+setInterval(() => { if (!steward.held()) try { steward.tidyPackages() } catch (err) { console.error('shared packages:', err) } }, 6 * 3600_000)
 // its end, when it has one: checked every minute
 setInterval(async () => {
   if (steward.held()) return
