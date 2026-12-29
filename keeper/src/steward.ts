@@ -65,6 +65,7 @@ import { endedSince } from './role-serve.ts'
 import { HOUSEKEEPER, makeRoles, type RoleAnswer, type Roles } from './roles.ts'
 import type { Words } from './words.ts'
 import { makeMoving, samePackages, type MoveOptions } from './moving.ts'
+import { makeNightly, type Nightly } from './nightly.ts'
 import type { Saved } from './house-save.ts'
 import { copyBrain } from './brain-as.ts'
 import { boundOf, isOff, OFF, saveBound, type Off } from './bounds.ts'
@@ -1134,6 +1135,7 @@ export function makeSteward(o: StewardOptions) {
     warmth: o.lab?.warmth ?? (() => readMachine(o.roots.keeperData, o.clock()).warmth),
     works: { ...worksAt, give: (creature, name, to) => { const env = envFor(creature); if (!env) throw new Refused(404, 'no such creature'); return worksAt.give(env.owner ?? resolveOwner(env.dataDir), env.creatureHome, name, to) }, sweep: (keep) => worksAt.sweep(keep, Date.now()) },
     week: () => claudeLab?.use(0).used?.week ?? null,
+    shut: (id) => (claudeLab && (id === CLAUDE || PLAN_MODELS.some((m) => m.id === id)) ? claudeLab.use(0).until ?? null : null),
   }))
   // ---- experiments with copies
   const labFile = join(o.roots.keeperData, 'lab.db')
@@ -1352,7 +1354,9 @@ export function makeSteward(o: StewardOptions) {
   }
   // ---- the whole house in one file
   const must = async (cmd: Record<string, unknown>) => { const r = await handleOne(cmd); if (!r.ok) throw new Error(r.error) }
+  let nightly: Nightly | null = null
   const moving = o.move ? makeMoving(o.move, {
+    nightly: () => nightly?.running() ?? false,
     clock: o.clock, roots: o.roots,
     guests: (move) => Promise.all(ids().filter(livesNow).map(async (id): Promise<Saved> => {
       const env = envFor(id)!, life = nowLiving(env), owner = env.owner ?? resolveOwner(env.dataDir)
@@ -1389,6 +1393,7 @@ export function makeSteward(o: StewardOptions) {
       ops.enableStart()
     }),
   }) : null
+  nightly = moving && makeNightly({ ...moving.nightly, ...o.move!.nightly })
 
   type Heir = { of: number; files: boolean; note: string }
   /** Whom a new one takes over from: somebody who lives here, and is no copy. */
@@ -1437,6 +1442,10 @@ export function makeSteward(o: StewardOptions) {
     if (typeof rest?.do === 'string' && rest.do.startsWith('house-')) {
       if (!moving) return { ok: false, error: 'this house cannot be saved in a file', status: 409 }
       try { return { ok: true, house: await moving.handle(rest) } } catch (err) { return refused(String(rest.do), err) }
+    }
+    if (typeof rest?.do === 'string' && rest.do.startsWith('nightly-')) {
+      if (!nightly) return { ok: false, error: 'this home cannot save itself', status: 409 }
+      try { return { ok: true, ...await nightly.handle(rest) } } catch (err) { return refused(String(rest.do), err) }
     }
     if (typeof rest?.do === 'string' && rest.do.startsWith('genome-')) return handleGenomes(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('mix-')) return mixing.handle(rest)
@@ -1634,6 +1643,8 @@ export function makeSteward(o: StewardOptions) {
     /** Those who came here with a file sleep until they are let go on: until then nothing new begins with anybody. */
     held: (): boolean => moving?.held() ?? false,
     settleMove: async (): Promise<void> => { await moving?.settle() },
+    /** Every minute: the whole home is saved away from here when its hour has come. */
+    stepNightly: async (): Promise<void> => { await nightly?.tick() },
     settleRoles: async (): Promise<void> => { if (anyRoles()) await roles().settle() },
     /** What waited for the end of a wake or sleep is done for each creature that is asleep now: a token and the restart it
      *  needs, and the end of its earlier model. At the helper's start, every creature gets its mind.json again, and one

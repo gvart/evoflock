@@ -9,6 +9,7 @@ import { ask, dialog, did, icon, pick, say, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame, leads } from './app-frame.js'
 import { AT, at } from './backup-parts.js'
+import { NIGHTLY } from './nightly.js'
 
 const names = (l) => (l.length < 2 ? l.join('') : l.length > 4 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
 const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
@@ -182,11 +183,14 @@ function add(cx) {
 <li><b>${p.many ? '3. They show up here, each under its own name' : '3. It shows up here'}</b>${p.many ? html`<p class="sm" role="status">${came.length ? `Here so far: ${names(came.map(nameOf))}.` : 'None of them is here yet.'}</p><button type="button" class="btn" onclick=${() => cx.set({ pair: null, adding: false })}>Done</button>` : html`<p class="sm">Then you can wake an agent on it.</p>`}</li></ol></section>`
 }
 
+/** `night`: when it was last saved by itself, 0 for never yet, null when nobody chose where */
+const backedUp = (s) => (typeof s?.night === 'number' ? `Everyone, saved every night. ${s.night ? `Last saved ${at(s.night)}.` : 'Not saved yet.'}` : s?.at ? `Everyone in one encrypted file. Last saved ${at(s.at)}.` : 'Everyone, encrypted: every night by itself, or in one file.')
+
 export default {
   css: true, every: 5000,
   async load(cx) {
     // when everyone was saved last: asked once, as the page asks for the rest every few seconds
-    if (cx.again || !cx.state.saved) cx.state.saved = await get(AT, cx.signal).then((r) => r.last ?? {}, (err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return {} })
+    if (cx.again || !cx.state.saved) cx.state.saved = await Promise.all([get(AT, cx.signal), get(NIGHTLY, cx.signal)]).then(([r, n]) => ({ ...r.last, night: n.place ? n.last?.at ?? 0 : null }), (err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return {} })
     let newest = null
     // what you set for each; a house from before there were environments has none, and shows the computers as they are
     cx.state.app ??= await Promise.resolve(window.wrenApp?.read?.()).then((a) => (a?.version ? { version: a.version, here: !!a.here } : null), () => null)
@@ -199,6 +203,6 @@ export default {
     const line = n === 1 ? 'The computers your agents run on. One, this computer.' : `The computers your agents run on. ${NUM[n] ?? n}, ${off ? `${off === 1 ? 'one' : off} can’t be reached` : hosts.some((h) => h.status !== 'online') ? 'one not heard from yet' : n === 2 ? 'both on' : 'all on'}.`
     const adding = cx.state.adding || !!cx.state.pair
     const right = alone ? '' : html`<button type="button" class="btn pri end" aria-expanded=${String(adding)} onclick=${() => cx.set(adding ? { adding: false, pair: null } : { adding: true })}>${icon('plus', 16, 2.2)}Add an environment</button>`
-    return frame(cx, { title: 'Environments', line, right, body: html`${(house.needs?.machine ?? []).map((m) => html`<p class="cpw2" role="status">${icon('warn', 18)}<span>${m.text}</span></p>`)}${cx.data.envs ? olderNote(cx) : ''}${adding ? add(cx) : ''}${rows(cx)}${alone ? html`<p class="sm" key="alone">This house keeps to one computer. Others can join a house that was set up with Evoflock’s own installation.</p>` : ''}<section>${leads(cx, 'backup', 'Backup', cx.state.saved?.at ? `Everyone in one encrypted file. Last saved ${at(cx.state.saved.at)}.` : 'Everyone in one encrypted file, to keep or to move.')}</section>` })
+    return frame(cx, { title: 'Environments', line, right, body: html`${(house.needs?.machine ?? []).map((m) => html`<p class="cpw2" role="status">${icon('warn', 18)}<span>${m.text}</span></p>`)}${cx.data.envs ? olderNote(cx) : ''}${adding ? add(cx) : ''}${rows(cx)}${alone ? html`<p class="sm" key="alone">This house keeps to one computer. Others can join a house that was set up with Evoflock’s own installation.</p>` : ''}<section>${leads(cx, 'backup', 'Backup', backedUp(cx.state.saved))}</section>` })
   },
 }
