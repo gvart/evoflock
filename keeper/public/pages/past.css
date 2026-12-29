@@ -1,5 +1,5 @@
 /* Past agents: a row for each, and the box that brings one back. */
 .pal { margin: 0; padding: 0; list-style: none } .pa { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--line) } .pa:first-child { border-top: 0 } .pa > .cr { flex: none }
-.pa-n { display: flex; flex: 1; flex-direction: column; min-width: 0 } .pa-n b { font-size: var(--fs-3); font-weight: 650 } .pa-n .sf { font-size: var(--fs-3); color: var(--t2) } .pa-b { display: flex; flex: none; gap: var(--sp-2) }
-.pa-f { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-3) } .pa-f label { font-weight: 600 } .pa-w { margin: var(--sp-3) 0 0; color: var(--danger-t) }
+.pa-n { display: flex; flex: 1; flex-direction: column; min-width: 0 } .pa-n b { font-size: var(--fs-3); font-weight: var(--fw-3) } .pa-n .sf { font-size: var(--fs-3); color: var(--t2) } .pa-b { display: flex; flex: none; gap: var(--sp-2) }
+.pa-f { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-3) } .pa-f label { font-weight: var(--fw-2) } .pa-w { margin: var(--sp-3) 0 0; color: var(--danger-t) }
 .m .pa { flex-wrap: wrap; gap: var(--sp-2) var(--sp-3) } .m .pa-b { width: 100% } .m .pa-b .btn { flex: 1 }

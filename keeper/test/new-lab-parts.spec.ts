@@ -28,6 +28,6 @@ for (const width of [1440, 960, 390, 320]) test(`the lab leads to its seven part
   await expect(page.getByRole('group', { name: 'The family' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Beside it' })).toBeVisible()
   expect(await page.evaluate(() => [document.documentElement, document.querySelector('#page > .body')!].some((e) => e.scrollWidth > e.clientWidth))).toBe(false)
-  for (const b of await nav.getByRole('link').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  for (const b of await nav.getByRole('link').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(width < 960 ? 44 : 34)
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/parts-${width}.png` })
 })

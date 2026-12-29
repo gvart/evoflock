@@ -5,6 +5,6 @@
 .shg { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: var(--sp-3) }
 .shc { display: grid; grid-template-columns: 124px minmax(0, 1fr); height: 100%; overflow: hidden; border-radius: 22px; background: var(--surface); color: var(--t1) } .shc:hover { box-shadow: 0 0 0 2px var(--acc) }
 .shp { display: grid; place-items: center; min-height: 132px; background: linear-gradient(#141A3A, color-mix(in srgb, var(--c) 34%, #141A3A) 76%, #191426 76%) }
-.sht { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; padding: var(--sp-3) var(--sp-4); overflow-wrap: anywhere } .sht b { font-size: var(--fs-4); font-weight: 650; letter-spacing: -.01em } .shl { line-height: 1.35; color: var(--t2) } .shw, .shh { display: flex; align-items: center; gap: var(--sp-1) } .shw { color: var(--warn) } .shh .ic { color: var(--ok) } .shw .ic, .shh .ic { flex: none }
+.sht { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; padding: var(--sp-3) var(--sp-4); overflow-wrap: anywhere } .sht b { font-size: var(--fs-4); font-weight: var(--fw-3); letter-spacing: -.01em } .shl { line-height: 1.35; color: var(--t2) } .shw, .shh { display: flex; align-items: center; gap: var(--sp-1) } .shw { color: var(--warn) } .shh .ic { color: var(--ok) } .shw .ic, .shh .ic { flex: none }
 .shm { margin-top: var(--sp-4); text-align: center }
 .m .shc { grid-template-columns: 104px minmax(0, 1fr) }

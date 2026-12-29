@@ -1,5 +1,5 @@
 /* What one agent practises */
 .pcp { gap: var(--sp-5) } .m .pcp { padding-bottom: var(--sp-6) }
 .pcr { display: grid; grid-template-columns: minmax(0, 1fr) 190px 110px; align-items: center; gap: var(--sp-2) var(--sp-5); min-height: 68px; padding: var(--sp-2) 0; border-top: 1px solid var(--line); color: var(--t1) } a.pcr:hover { background: var(--surface); color: var(--t1) } .pcr > svg { justify-self: end; margin-right: var(--sp-3) }
-.pcn { display: grid; min-width: 0 } .pcn b { font-size: 17px; font-weight: 650 } .pcn .w { color: var(--warn); font-weight: 600 } .pcs { display: grid; gap: var(--sp-2) } .pcs b { font-weight: 600 } .pcx { padding: var(--sp-3) 0; color: var(--t2) }
+.pcn { display: grid; min-width: 0 } .pcn b { font-size: var(--fs-3); font-weight: var(--fw-3) } .pcn .w { color: var(--warn); font-weight: var(--fw-2) } .pcs { display: grid; gap: var(--sp-2) } .pcs b { font-weight: var(--fw-2) } .pcx { padding: var(--sp-3) 0; color: var(--t2) }
 .m .pcr { grid-template-columns: minmax(0, 1fr) auto } .m .pcr > .pcs { grid-column: 1; grid-row: 2 } .m .pcr > :last-child { grid-column: 2; grid-row: 1 / 3 }

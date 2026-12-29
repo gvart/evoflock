@@ -9,7 +9,7 @@ const needs = () => ({ ...NEEDS(), total: 12 })
 /** Presses the one of this id in the picture: it is found with the mouse, as anybody would. */
 async function press(page: Page, id: number): Promise<void> {
   const box = (await page.locator('canvas.ewk').boundingBox())!
-  for (let y = box.y + box.height - 60; y > box.y + 120; y -= 24) for (let x = box.x + 24; x < box.x + box.width - 160; x += 30) {
+  for (let y = box.y + box.height - 60; y > box.y + 40; y -= 16) for (let x = box.x + 24; x < box.x + box.width - 160; x += 30) {
     await page.mouse.move(x, y)
     if (await page.locator('canvas.ewk').getAttribute('data-id') === String(id)) return page.mouse.click(x, y)
   }

@@ -1,17 +1,17 @@
 @import "./team-parts.css";
 .evh { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-3) var(--sp-5); margin-bottom: var(--sp-4) } .evh > div:first-child { flex: 1 1 260px }
-.evh h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15 } .evh p { margin-top: var(--sp-1); font-size: var(--fs-4); color: var(--t2) }
+.evh h1 { font-size: var(--fs-6); font-weight: var(--fw-3); letter-spacing: -.025em; line-height: 1.15 } .evh p { margin-top: var(--sp-1); font-size: var(--fs-4); color: var(--t2) }
 .evw { padding: var(--sp-5) var(--side) 110px }
 .evs { display: flex; flex-wrap: wrap; justify-content: space-around; align-items: flex-end; gap: var(--sp-6) var(--sp-3); min-height: 350px; padding: var(--sp-8) var(--sp-2) var(--sp-4); border-radius: 30px; background: linear-gradient(#0E1330, #3C2E60); color: #F5F2EA }
 .evc { display: grid; justify-items: center; gap: var(--sp-1); width: 200px; color: inherit; text-align: center; border-radius: var(--r-3) } .evc:hover { color: inherit } .evc:hover b { text-decoration: underline }
-.evc b { max-width: 100%; margin-top: var(--sp-3); font-size: 20px; font-weight: 650 } .evs .evc .sm { min-height: 42px; color: #E0DEE8 } .evs .evc .you { color: #FFB547; font-weight: 600 }
+.evc b { max-width: 100%; margin-top: var(--sp-3); font-size: var(--fs-4); font-weight: var(--fw-3) } .evs .evc .sm { min-height: 42px; color: #E0DEE8 } .evs .evc .you { color: #FFB547; font-weight: var(--fw-2) }
 .stg4 { display: flex; gap: var(--sp-1) } .stg4 i { width: 22px; height: 6px; border-radius: 3px; background: #5C5480 } .stg4 .o { background: #7FD8FF }
 .m .evs { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--sp-1); min-height: 0; padding: var(--sp-5) var(--sp-4) var(--sp-3) } .m .evc { grid-template-columns: 96px minmax(0, 1fr); justify-items: start; align-content: center; width: 100%; min-height: 112px; gap: 2px var(--sp-4); text-align: left }
 .m .evc .cr { grid-row: 1 / 4; place-self: center } .m .evc b { margin: 0 } .m .evs .evc .sm { min-height: 0 }
 .gal { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--sp-5) var(--sp-2) } .m .gal { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-5) var(--sp-1) }
-.gal > div { display: grid; justify-items: center; align-content: start; gap: 3px; text-align: center; font-size: 15px } .gal b { margin-top: var(--sp-2); font-weight: 600 } .gal .sm { align-self: start; min-height: 36px; line-height: 1.25 } .gal .g b { margin-top: var(--sp-4) }
+.gal > div { display: grid; justify-items: center; align-content: start; gap: 3px; text-align: center; font-size: var(--fs-2) } .gal b { margin-top: var(--sp-2); font-weight: var(--fw-2) } .gal .sm { align-self: start; min-height: 36px; line-height: 1.25 } .gal .g b { margin-top: var(--sp-4) }
 @media (max-width: 430px) { .m .gal { grid-template-columns: 1fr 1fr } }
 .alg { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-3) } .m .alg { grid-template-columns: minmax(0, 1fr) } @media (max-width: 1180px) { :root:not(.m) .alg { grid-template-columns: repeat(3, minmax(0, 1fr)) } }
-.alg li { padding: var(--sp-4); border-radius: var(--r-3); background: var(--surface) } .alg h2 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-3); font-weight: 650 } .alg .p { display: grid; place-items: center; height: 92px } .alg .sm { color: var(--t2) } .alg .p > span { display: flex; align-items: center; gap: var(--sp-3) }
+.alg li { padding: var(--sp-4); border-radius: var(--r-3); background: var(--surface) } .alg h2 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-3); font-weight: var(--fw-3) } .alg .p { display: grid; place-items: center; height: 92px } .alg .sm { color: var(--t2) } .alg .p > span { display: flex; align-items: center; gap: var(--sp-3) }
 .evq { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: var(--sp-5) var(--sp-7); margin-top: var(--sp-6) } .m .evq { grid-template-columns: minmax(0, 1fr) } .evq h2 { margin-bottom: var(--sp-2) }
-.evo { display: grid; gap: var(--sp-1) } .evo label { display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; cursor: pointer }
+.evo { display: grid; gap: var(--sp-1) } .evo label { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--ctl); cursor: pointer }
