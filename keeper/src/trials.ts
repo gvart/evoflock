@@ -434,7 +434,7 @@ export function makeTrials(file: string, o: TrialHost) {
   async function doBriefs(j: Job): Promise<void> {
     const r = j.run as Of<'briefs'>
     say(j, 'The lab writes what is to be made.')
-    r.briefs = await read(j, model(r.model), briefing(r), HELP, (s) => briefsFrom(s, r.want, r.had))
+    r.briefs = await read(j, model(r.model), briefing(r), HELP, (s) => briefsFrom(s, r.medium, r.want, r.had))
   }
   /** One work, by a copy that lives for it. Whoever makes it is called the same on both sides. */
   async function doMake(j: Job): Promise<void> {

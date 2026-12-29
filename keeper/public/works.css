@@ -20,3 +20,4 @@
 /* nothing about the files that could be a hint; both are called A and B under them anyway */
 .ab2 .vpt, .wtw .vpt { display: none }
 label.lab.dr-gap { display: block }
+.wms { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0; font-size: var(--fs-2); line-height: 1.45 } .wms b { font-weight: var(--fw-3) } .wms > svg { flex: none; margin-top: 2px; color: var(--danger) }
