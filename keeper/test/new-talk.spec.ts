@@ -671,8 +671,12 @@ test('a film has the buttons of the app, not those of the browser: play, seek, s
   await film.getByRole('button', { name: 'Pause clip.mp4' }).click()
   expect(await is('paused')).toBe(true)
   await expect(film.getByRole('link', { name: 'Save clip.mp4' })).toHaveAttribute('download', 'clip.mp4')
-  // beside an open page the chat is narrow: every button that stays is inside the film
-  for (const wide of [420, 330, 300, 260]) expect(await film.evaluate((e, w) => { (e as HTMLElement).style.width = `${w}px`; const r = e.getBoundingClientRect(); return [...e.querySelectorAll('.vpr > *')].filter((x) => x.getBoundingClientRect().right > r.right - 8).map((x) => x.getAttribute('aria-label') ?? x.className) }, wide), `${wide}`).toEqual([])
+  // beside an open page the chat is narrow: at every width, and for a film of over ten minutes, the buttons that stay are inside
+  expect(await film.evaluate((e) => {
+    const out: string[] = []; e.querySelector('.vpn')!.innerHTML = '10:34 <i>/ 12:45</i>'
+    for (const phone of [false, true]) { e.parentElement!.classList.toggle('m', phone); for (let w = 420; w >= 260; w -= 5) { (e as HTMLElement).style.width = `${w}px`; const r = e.getBoundingClientRect(); for (const x of e.querySelectorAll('.vpr > *')) if (x.getBoundingClientRect().right > r.right - 12) out.push(`${phone ? 'phone ' : ''}${w}: ${x.getAttribute('aria-label') ?? x.className}`) } }
+    return out
+  })).toEqual([])
   expect(wrong).toEqual([])
 })
 
