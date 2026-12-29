@@ -64,6 +64,7 @@ export function makeBench(db: DatabaseSync, h: BenchHost) {
     if (make) return [
       `You make a ${make.kind} alone, for somebody who will choose between yours and another one made for the same words. You are a copy that was made for this: when it is handed in, your time ends. Work as you really would, and use your tools.`,
       `What is wanted:\n${LINE}\n${task.ask}\n${LINE}`,
+      'What stands in brackets at the end of it is the form that both have to keep to exactly, as the two are looked at side by side.',
       `Leave it in your home folder as ${FILE[make.kind].name}: ${FILE[make.kind].says}, at most ${MAX_WORK / 1024 / 1024} MB. Only this one file counts.`,
       `You have ${make.minutes} minutes from when you were woken. What is not there then does not count, so make a simple whole one first, and a better one after that. Making a film can take longer than the film: try a few seconds first.`,
       `ffmpeg is on this computer.${make.programs.length ? ` In programs, in your home folder, is also: ${make.programs.map((p) => p.split('/').at(-1)).join(', ')}.` : ''} There is no internet.`,
