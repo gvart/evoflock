@@ -8,6 +8,7 @@ import { fileOf, hasTools, isToolCall, readyTool, toolPlace, tryTools } from './
 import { Refused } from './formats.ts'
 import type { Held, HeldFiles } from './held-files.ts'
 import { api, lookAgain, mailOf, ownersOf, projectsOf } from './github-app.ts'
+import { githubNews, newsAsk } from './github-news.ts'
 import { gitAddress, gitRoute } from './github-git.ts'
 import { partOf, sizeOfFile, Unsure, type At } from './tool-kit.ts'
 
@@ -350,12 +351,12 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       return json(res, of === null ? { today: all.today() } : { uses: all.of(of, before === null ? null : Number(before)) })
     }
     // what a person looks at of GitHub, asked here because here is the newest key
-    const [, one, what] = /^\/github\/([a-z0-9]{1,40})\/(projects|issues|try)$/.exec(address) ?? []
+    const [, one, what] = /^\/github\/([a-z0-9]{1,40})\/(projects|news|try)$/.exec(address) ?? []
     if (one) {
       const c = readable().connections.find((x) => x.id === one && kindFor(x)?.signs === 'github'), signal = AbortSignal.timeout(20_000)
       if (!c) throw new Refused(404, 'no such connection')
       try {
-        if (what === 'issues') return json(res, { issues: await api(c.values, signal, `/repos/${new URLSearchParams(query).get('project')!.split('/').map(encodeURIComponent).join('/')}/issues?state=all&sort=created&direction=desc&per_page=50`) })
+        if (what === 'news') return json(res, await githubNews((path) => api(c.values, signal, path), newsAsk(Object.fromEntries(new URLSearchParams(query)))))
         // what was just chosen there counts at once
         lookAgain(c.values)
         if (what === 'projects') return json(res, { projects: await projectsOf(c.values, signal) })
