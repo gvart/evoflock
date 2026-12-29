@@ -1,0 +1,9 @@
+/* Where the browser ends after a sign-in at another service (src/signed-page.ts). It stands alone: no menu, no script. */
+.sgn { min-height: 100vh; min-height: 100dvh; margin: 0; display: grid; place-items: center; padding: var(--sp-5); background: radial-gradient(90% 46% at 50% 112%, rgba(255, 185, 138, .42), rgba(217, 128, 122, .2) 42%, rgba(107, 66, 112, .1) 68%, transparent), var(--bg); color: var(--t1); font: 400 17px/1.55 var(--f-text); -webkit-font-smoothing: antialiased }
+.sgn > main { display: flex; flex-direction: column; align-items: center; max-width: 460px; text-align: center }
+.sgi { position: relative; width: 112px; height: 112px } .sgi > img { display: block; width: 112px; height: 112px; border-radius: 26px; box-shadow: 0 26px 60px -18px rgba(0, 0, 0, .7) }
+.sgi > svg { position: absolute; right: -12px; bottom: -12px; width: 44px; height: 44px; padding: 10px; box-sizing: border-box; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 5px var(--bg); fill: none; stroke: var(--bg); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round }
+.sgn h1 { margin: 38px 0 0; font: 700 40px/1.1 var(--f-title); letter-spacing: -.03em; text-wrap: balance } .sgn p { margin: 14px 0 0; color: var(--t2); text-wrap: pretty; overflow-wrap: anywhere } .sgn p + p { margin-top: 26px; color: var(--t3); font-size: 15px }
+.sgn.no .sgi > img { filter: saturate(.25) brightness(.8) } .sgn.no .sgi > svg { background: var(--warn) } .sgn.no { background: var(--bg) }
+@media (max-width: 480px) { .sgn h1 { font-size: 32px } }
+@media (prefers-reduced-motion: no-preference) { .sgn:not(.no) .sgi > svg { animation: sgn .5s cubic-bezier(.2, 1.4, .4, 1) .15s both } @keyframes sgn { from { transform: scale(0) } } }

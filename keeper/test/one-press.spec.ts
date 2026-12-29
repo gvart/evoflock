@@ -26,6 +26,10 @@ async function press(page: Page, name: string, role: 'link' | 'button' = 'link')
   const [there] = await Promise.all([page.waitForEvent('popup'), page.getByRole(role, { name, exact: true }).click()])
   await there.waitForURL(/auth\/in/)
   const said = await there.locator('body').innerText()
+  // it looks like the app: its own picture and letters came along
+  expect(await there.locator('img').evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true)
+  expect(await there.locator('h1').evaluate((h) => getComputedStyle(h).fontFamily)).toContain('Bricolage')
+  if (process.env.SHOTS) for (const [w, n] of [[1280, ''], [390, '-phone']] as const) { await there.setViewportSize({ width: w, height: 800 }); await there.waitForTimeout(700); await there.screenshot({ path: `${process.env.SHOTS}/signed${said.includes('did not work') ? '-no' : ''}${n}.png` }) }
   await there.close()
   return said
 }
@@ -37,7 +41,7 @@ test('YouTube: one press, its own page, and it stands there; the way with a key 
   await first.getByRole('link', { name: /YouTube/ }).click()
   await title(page, 'YouTube')
   await expect(page.locator('#page input')).toHaveCount(0)
-  expect(await press(page, 'Connect YouTube')).toContain('You are signed in')
+  expect(await press(page, 'Connect YouTube')).toMatch(/You are signed in[^]*Evoflock can reach YouTube now/)
   await title(page, 'Tide and Clock')
   await expect(page.getByRole('radio', { name: /Ask me before each post/ })).toBeChecked()
   // who may use it is asked first, and the question stays until one leaves, so that more than one can be ticked

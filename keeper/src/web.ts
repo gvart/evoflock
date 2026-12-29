@@ -17,6 +17,8 @@ import { farModel, isFarModel } from './far.ts'
 import { GITHUB_BACK } from './github-sign.ts'
 import { GOOGLE_BACK } from './google-sign.ts'
 import { SERVICE_BACK } from './service-sign.ts'
+import { signedPage } from './signed-page.ts'
+import { kindOf } from './connection-kinds.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
@@ -1367,10 +1369,8 @@ function makeSite(o: SiteOptions) {
     const what = SIGNED_BACK.some((p) => req.url!.startsWith(`${p}?`)) ? 'connection-signed' as const : 'model-plan-finish' as const
     const r: Result = state && req.url!.length <= 8000 ? await ask({ do: what, address: `http://127.0.0.1${req.url}` }) : { ok: false, error: 'This is not the end of a sign-in.' }
     if (r.ok) try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: what, ok: true } }) } catch { /* it ran */ }
-    const [title, line] = r.ok ? ['You are signed in', 'You can close this page and go back to Evoflock.'] : ['That did not work', r.error ?? 'Start the sign-in again.']
-    const safe = (s: string) => s.replace(/[&<>"']/g, (x) => `&#${x.charCodeAt(0)};`)
     res.writeHead(r.ok ? 200 : 400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
-    res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${safe(title)}</title><h1>${safe(title)}</h1><p>${safe(line)}</p></html>`)
+    res.end(signedPage(r.ok ? { what: kindOf(r.connect?.about?.kind)?.name } : { why: r.error ?? 'Start the sign-in again.' }))
   }
   async function modelNow(res: ServerResponse) {
     const r = await ask({ do: 'creature-model-get' })
