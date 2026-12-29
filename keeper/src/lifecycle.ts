@@ -1,4 +1,5 @@
 import { chmodSync, closeSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { BROUGHT, BROUGHT_NOTE, noteOf, type Bring } from './agent-files.ts'
 import { keepWants, type Wants } from './wants.ts'
 import { join } from 'node:path'
 import { brainState, chosenName, cleanName, closeBrain, endSignal, StillOpen, timeFor } from './brain-as.ts'
@@ -61,7 +62,7 @@ export type LifeEnv = {
   offNow?: () => string[]
 }
 /** The genes someone is born from, and whose they were. */
-export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number; /** what the file said it needs for its work */ wants?: Wants; /** it is a copy of the first of `parents` */ whole?: WholeMind
+export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number; /** what the file said it needs for its work */ wants?: Wants; /** the files that a person allowed it to bring */ brings?: Bring[]; /** it is a copy of the first of `parents` */ whole?: WholeMind
   /** which of `parents` gave it its look */ takesAfter?: number[]; colours?: string[]; pattern?: Pattern
   /** nobody's copy, but it lives as one: in their place, and nothing of it is kept */ guest?: true
   /** nothing wakes it until somebody lets it go on */ held?: true
@@ -267,6 +268,14 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
       const home = join(e.creatureHome, 'home')
       if (n.handed.pack) await unpackHome(e.owner, e.creatureHome, n.handed.pack)
       writeAs(e.owner, e.creatureHome, join(home, HANDED), n.handed.note, 0o600)
+    }
+    if (n.seed?.brings?.length) {
+      const home = join(e.creatureHome, 'home')
+      for (const f of n.seed.brings) {
+        const fd = openSync(f.from, 'r')
+        try { await writeLongAs(e.owner, e.creatureHome, join(home, BROUGHT, ...f.path.split('/')), fd, timeFor(f.size, 60_000), new AbortController().signal, f.run ? 0o755 : 0o644) } finally { closeSync(fd) }
+      }
+      writeAs(e.owner, e.creatureHome, join(home, BROUGHT_NOTE), noteOf(n.seed.brings))
     }
     const whole = n.seed?.whole
     const given = !whole && (n.seed !== undefined || n.name !== undefined || n.about !== undefined || n.nature !== undefined)

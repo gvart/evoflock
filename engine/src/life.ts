@@ -39,6 +39,7 @@ import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from ".
 import { OWN_MODEL_KEY, ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
 import { AT_JOB_KEY, jobLines, JOBS_KEY, keepJobs, type JobClient } from "./jobs.ts";
 import { callLines, keepCalls, type CallClient } from "./calls.ts";
+import { broughtLine } from "./draft-files.ts";
 import { hasDrafts, WHO_IS_AN_AGENT } from "./drafts.ts";
 import { TRAIN_IN_LAB } from "./train-tools.ts";
 import { AT_WORK_KEY, BIG, BIG_WORK, keepProjects, MOVED_KEY, projectLines, PROJECTS_KEY, type ProjectClient } from "./projects.ts";
@@ -618,7 +619,7 @@ export class Life {
     const nature = withBounds(systemText(readNature(brain.state(NATURE))), bounds);
     const system = withLock(work.length > 0 || inProject || hasJob || c.onCall || kind === "work" || this.place?.kind === "work" ? withWork(nature) : nature, c.lock ?? null);
     const lock = c.lock ? lockLine(c.lock, c.onCall, lockHome(c.dataDir)) : undefined;
-    const without = boundsLine(bounds);
+    const without = [boundsLine(bounds), broughtLine(c.homeDir)].filter(Boolean).join(" ");
     fs.rmSync(path.join(c.dataDir, WAKE_TEXT_FILE), { force: true }); // of a wake whose end nobody saw
     let prompt: string;
     let unreadIds: number[] = [];

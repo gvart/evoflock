@@ -93,15 +93,15 @@ function whatWentWrong(stderr: unknown, otherwise: string): Error {
 /** Writes a whole file as the creature: random temp name (O_EXCL, created with `mode`), then rename. `data` is a string or an open fd to copy from; a large one needs more time than `ms` has by itself. */
 export const writeAs = (o: Owner, root: string, path: string, data: string | number, mode = 0o644, ms?: number): void => { run(o, ['write', path, root, String(mode)], data, ms) }
 /** The same from an open file, for one that takes long: everybody else is answered meanwhile. `stop` ends it, with its reason. */
-export async function writeLongAs(o: Owner, root: string, path: string, fd: number, ms: number, stop: AbortSignal): Promise<void> {
+export async function writeLongAs(o: Owner, root: string, path: string, fd: number, ms: number, stop: AbortSignal, mode = 0o644): Promise<void> {
   stop.throwIfAborted()
-  await writeMeanwhile(o, root, path, fd, ms, stop)
+  await writeMeanwhile(o, root, path, fd, ms, stop, mode)
 }
 /** A short text, the same way: a computer that is busy holds up nobody else. */
 export const writeTextLongAs = (o: Owner, root: string, path: string, text: string, ms: number): Promise<void> => writeMeanwhile(o, root, path, text, ms)
-async function writeMeanwhile(o: Owner, root: string, path: string, data: number | string, ms: number, stop?: AbortSignal): Promise<void> {
+async function writeMeanwhile(o: Owner, root: string, path: string, data: number | string, ms: number, stop?: AbortSignal, mode = 0o644): Promise<void> {
   const late = AbortSignal.timeout(ms), signal = stop ? AbortSignal.any([late, stop]) : late
-  const p = spawn(process.execPath, ['-e', SCRIPT, 'write', path, root, String(0o644)], { uid: o.uid, gid: o.gid, env: { PATH }, stdio: [typeof data === 'number' ? data : 'pipe', 'ignore', 'pipe'], signal, killSignal: 'SIGKILL' })
+  const p = spawn(process.execPath, ['-e', SCRIPT, 'write', path, root, String(mode)], { uid: o.uid, gid: o.gid, env: { PATH }, stdio: [typeof data === 'number' ? data : 'pipe', 'ignore', 'pipe'], signal, killSignal: 'SIGKILL' })
   // it may end before it has read all: what went wrong is in its own words then
   if (typeof data === 'string') { p.stdin!.on('error', () => {}); p.stdin!.end(data) }
   let trouble = ''

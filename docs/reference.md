@@ -1992,10 +1992,30 @@ A draft has a page of its own (`#/draft/<id>`). There you read all of it, with e
 
 | Address | What it does |
 |---|---|
-| `GET /api/drafts` | `drafts`, the newest first: `id`, `name`, `at`, `by` (who wrote it), `how` (`wrote`, `grown` in a practice, or `brought`), `about`, `skills`, `needs`, `odd` (lines to look at twice), `tested`, `genome` (its file in the lab, if it is there) `sent` (its files in Talk), `category` and `older`. `away` names those whose home could not be read, and `broken` the files that can't be read as drafts: `name`, `at`, `by` and `why`; one is left out once a newer draft of its name can be read. Kept for 20 seconds |
-| `GET /api/drafts/<id>` | `draft`, the whole file as `genome`, and its `odd` lines. The `id` comes from the name, the genes and the needs, so a copy has the same one |
+| `GET /api/drafts` | `drafts`, the newest first: `id`, `name`, `at`, `by` (who wrote it), `how` (`wrote`, `grown` in a practice, or `brought`), `about`, `skills`, `needs`, `odd` (lines to look at twice), `files` (how many it brings), `tested`, `genome` (its file in the lab, if it is there) `sent` (its files in Talk), `category` and `older`. `away` names those whose home could not be read, and `broken` the files that can't be read as drafts: `name`, `at`, `by` and `why`; one is left out once a newer draft of its name can be read. Kept for 20 seconds |
+| `GET /api/drafts/<id>` | `draft`, the whole file as `genome`, and its `odd` lines. The `id` comes from the name, the genes, the needs and the files, so a copy has the same one |
 | `PUT /api/drafts/<id>` | `{"category": …}`: what it is for |
 | `POST /api/drafts/<id>` | lays it with the files of the Lab, once, however often it is asked for; answers with that `genome` |
+
+### The files a draft brings
+
+An agent that made programs for some work can give them to a draft, so that the new agent need not write them anew: `draft_agent` takes `files`, each a file or a whole folder in its home, with a few words on what it is.
+They are copied as they are at that moment. Links, hidden files, installed packages, archives, keys and notes to agents (`CLAUDE.md`, `AGENTS.md`) never come along, and the agent is told what stayed behind. One draft brings at most 200 files and 10 MB.
+
+- **You see them first.** The draft's page has "Files it brings", with a page of all of them (`#/draft/<id>/files`): programs, what they read, and each one to open and read. Recordings and films are not ticked, as they may be yours. A file in which there is a key, or a password that your home knows, can't be ticked.
+- **"Look twice"** stands at a file that asks a server, deletes files, starts words that it puts together itself, has something like a password in it, or can't be read at all, such as a finished program. This finds the plain cases only. No check can promise that a program does no harm.
+- **Your yes is for these files as they are.** "Its own files" on the draft's page is off until you allow them; if you wake the draft without a look, you are asked once. When the agent writes the draft again with a changed file, that is another draft, and you are asked again. Several drafts woken at once from the list come without their files.
+- **Where they are.** In the home of the new agent they lie in `files/`, under the same path as before, and `FILES.md` says what each is. It is told of them in each wake, and may change them. They can do what the agent can do, no more: without programs switched on they can't be started, and without the internet they don't get there.
+- **Packages** that a program needs (from npm or PyPI) don't come along. The agent fetches them itself, if you let it have the internet.
+- **They stay in this home for now.** A file you save or publish names no contents: whoever brings it in elsewhere gets the agent without its files.
+
+In a `.genome` file they stand under `files`, each with `path`, `size`, `sha256`, `run` (it is a program) and `about`, so the signature covers them. What is in them lies in the keeper's data, in `genomes/files`, by checksum, until no file of the Lab names it.
+
+| Address | What it does |
+|---|---|
+| `GET /api/genomes/<id>/files` | `files`, each with what was found: `sort` (`program`, `finished`, `media`, `text`, `picture`, `letters` or `other`), `odd` (`net`, `deletes`, `hidden`, `unread`, `key`), `stays` (not ticked at first) and `never` (`key`, or `gone` when it is not here any more); `mark`, which a yes has to name; and `ours`, whether they may come along |
+| `GET /api/genomes/<id>/files/<n>` | one of them, by its place in the list |
+| `POST /api/creatures` | with `"from": {"genome": "<id>", "files": {"mark": "…", "take": [0, 2]}}` it brings these; without `files` it brings none |
 
 A draft that an agent here wrote counts as this house's own when it is given away, and is signed with the house's key. A file that another house signed does not, whoever here had it.
 
