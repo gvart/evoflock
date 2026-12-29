@@ -1478,17 +1478,30 @@ You sign in at the service itself, never here: the app keeps no password of thes
 
 | Kind | What you enter | What a creature can do |
 |---|---|---|
-| **YouTube** | a Client ID and Client secret of your own from Google, then you sign in with Google | `my_channel`, `find_videos`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
-| **Instagram and TikTok** | a key of Buffer, where you connected your accounts | `list_accounts`, `find_posts`, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
+| **YouTube** | a Client ID and Client secret of your own from Google, then you sign in with Google | `my_channel`, `find_videos`, the numbers with `video_numbers`, `where_viewers_leave` and `how_viewers_came`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
+| **Instagram and TikTok** | a key of Buffer, where you connected your accounts | `list_accounts`, `find_posts` with the numbers of each post, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
 
 **Setting up YouTube**, about five minutes, once:
 
 1. Open [Google's page](https://console.cloud.google.com/auth/overview/personal) with the Google account of the channel. Make a project if it asks for one, and choose **Personal**. Such an app works only for your own account, so Google checks nothing and the sign-in does not end after a week.
 2. Make a client of the type **Desktop app**. Copy the Client ID and the Client secret at once: Google shows the secret only then.
-3. Switch on **YouTube Data API v3** for the same project, in the library of APIs.
-4. In Evoflock: Connections, Add a connection, YouTube. Paste both, then **Sign in with Google**, choose the channel, and tick both boxes. If your browser is on another computer than Evoflock, it ends on a page that can't be reached: copy its address and paste it.
+3. Switch on **YouTube Data API v3** and **YouTube Analytics API** for the same project, in the library of APIs.
+4. In Evoflock: Connections, Add a connection, YouTube. Paste both, then **Sign in with Google**, choose the channel, and tick all three boxes. If your browser is on another computer than Evoflock, it ends on a page that can't be reached: copy its address and paste it.
 
 **Setting up Instagram and TikTok:** make an account at [Buffer](https://publish.buffer.com), which is free for three accounts, and connect Instagram and TikTok there. Instagram must be a business or creator account. Then make a key under Settings, API, that may read and write posts and files, and paste it in Evoflock. Both services let only programs that they have checked post for everyone to see. Buffer is one of them, Evoflock is not.
+
+**Learning from the numbers.** Looking at them needs no yes. The guide of both connections tells a creature how to use them: look about three days after a video is public, compare videos of about the same length, go to the place where people left, write down what was tried and what came of it, and change one thing in the next video. A few videos prove little, and it is told to say so.
+
+| | YouTube | Instagram and TikTok, through Buffer |
+|---|---|---|
+| Views, likes, comments, shares | yes | yes, as far as the service tells Buffer |
+| How long people watched on average | yes | yes, for videos |
+| Where in the video they leave, and what they watch again | yes, once enough people watched | no, only in the service's own app |
+| How they came, and what they searched for | yes | no |
+| How often a cover was seen and clicked | no, only in YouTube Studio | no |
+| How fresh | two to three days late | once a day |
+
+A sign-in from before 0.24.0 may not see how long people watch: sign in again on the page of the connection, and switch on the second API. Until then all the rest works. An agent sees numbers of the whole audience, never who watched, and nothing about money.
 
 - **What it can't do:** delete or change a video or a post, answer comments, or change your account. You take the sign-in back at [Google](https://myaccount.google.com/connections), or the key at Buffer.
 - **Made with AI.** A creature has to say whether a voice, a face or a scene looks real but was made by AI. You see the answer before your yes, and the service is told. For YouTube it also has to say whether the video is for children.

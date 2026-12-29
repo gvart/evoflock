@@ -326,11 +326,11 @@ test('YouTube: a key of one\u2019s own, the sign-in at Google, and a video that 
   const was = { ...GOOGLE }, google = createServer((req, res) => {
     const u = new URL(req.url!, 'http://x'); req.resume()
     res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify(u.pathname === '/token' ? { access_token: 'SENTINEL-access', refresh_token: 'SENTINEL-grant', scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly' } : { items: [{ id: 'UC1', snippet: { title: 'Tide and Clock' } }] }))
+    res.end(JSON.stringify(u.pathname === '/token' ? { access_token: 'SENTINEL-access', refresh_token: 'SENTINEL-grant', scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly' } : { items: [{ id: 'UC1', snippet: { title: 'Tide and Clock' } }] }))
   })
   await new Promise<void>((r) => google.listen(0, '127.0.0.1', r))
   const there = `http://127.0.0.1:${(google.address() as AddressInfo).port}`
-  Object.assign(GOOGLE, { token: `${there}/token`, api: there })
+  Object.assign(GOOGLE, { token: `${there}/token`, api: there, numbers: `${there}/numbers` })
   try {
     const wrong = await enter(page, '#/connections/new')
     await expect(page.getByRole('link', { name: /Instagram/ })).toHaveCount(1)
@@ -359,6 +359,7 @@ test('YouTube: a key of one\u2019s own, the sign-in at Google, and a video that 
     await expect(other.getByText('You are signed in')).toBeVisible()
     await expect(page.getByText('Signed in at Google')).toBeVisible()
     await expect(page.getByText(/^Works, tried today/)).toBeVisible()
+    await expect(page.getByText('It works. The channel is “Tide and Clock”.', { exact: true })).toBeVisible()
     // or its address is pasted, when it could not be reached
     await button(page, 'Sign in again, or with another channel').click()
     await button(page, 'The page could not be reached').click()

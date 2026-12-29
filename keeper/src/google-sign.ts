@@ -3,9 +3,9 @@ import { Refused } from './formats.ts'
 
 /** The sign-in at Google for a YouTube channel, with the key a person made for themselves there. It ends in the browser at
  *  an address of this computer, or of none, and then the person pastes it. What it gives is kept as the secret `grant`. */
-export const GOOGLE = { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', api: 'https://www.googleapis.com/youtube/v3', upload: 'https://www.googleapis.com/upload/youtube/v3', video: 'https://youtu.be/' }
+export const GOOGLE = { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', api: 'https://www.googleapis.com/youtube/v3', upload: 'https://www.googleapis.com/upload/youtube/v3', video: 'https://youtu.be/', numbers: 'https://youtubeanalytics.googleapis.com/v2/reports' }
 export const GOOGLE_BACK = '/auth/google'
-const UPLOAD = 'https://www.googleapis.com/auth/youtube.upload', SEE = 'https://www.googleapis.com/auth/youtube.readonly'
+const UPLOAD = 'https://www.googleapis.com/auth/youtube.upload', SEE = 'https://www.googleapis.com/auth/youtube.readonly', NUMBERS = 'https://www.googleapis.com/auth/yt-analytics.readonly'
 const NOWHERE = 1456, OPEN_MS = 20 * 60_000
 const AGAIN = 'Start the sign-in again.'
 type Waiting = { connection: string; verifier: string; redirect: string; client: string; at: number }
@@ -26,7 +26,7 @@ export function beginSign(connection: string, client: string, port: number | nul
   for (const [k, w] of waiting) if (w.connection === connection || w.at < now - OPEN_MS) waiting.delete(k)
   const state = randomBytes(32).toString('base64url'), verifier = randomBytes(48).toString('base64url'), redirect = `http://127.0.0.1:${port ?? NOWHERE}${GOOGLE_BACK}`
   waiting.set(state, { connection, verifier, redirect, client, at: now })
-  return `${GOOGLE.auth}?${new URLSearchParams({ response_type: 'code', client_id: client, redirect_uri: redirect, scope: `${UPLOAD} ${SEE}`, state, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent' })}`
+  return `${GOOGLE.auth}?${new URLSearchParams({ response_type: 'code', client_id: client, redirect_uri: redirect, scope: `${UPLOAD} ${SEE} ${NUMBERS}`, state, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent' })}`
 }
 /** Ends one with the address the browser came to. `keyOf`: the client and its secret, as they are saved now. */
 export async function endSign(address: unknown, keyOf: (connection: string) => { client: string; pass: string } | null, now: number): Promise<{ connection: string; client: string; grant: string }> {
@@ -50,7 +50,7 @@ export async function endSign(address: unknown, keyOf: (connection: string) => {
     throw new Refused(502, 'Google cannot be reached from the computer Evoflock runs on. Check its internet, and start again.')
   }
   const scopes = String(t.scope ?? '').split(' ')
-  if (!scopes.includes(UPLOAD) || !scopes.includes(SEE)) throw new Refused(409, 'You are signed in, but did not allow all of it. Start again, and tick both boxes on Google’s page.')
+  if (![UPLOAD, SEE, NUMBERS].every((x) => scopes.includes(x))) throw new Refused(409, 'You are signed in, but did not allow all of it. Start again, and tick all three boxes on Google’s page.')
   if (typeof t.refresh_token !== 'string') throw new Refused(502, `Google sent no lasting sign-in. ${AGAIN}`)
   return { connection: w.connection, client: w.client, grant: t.refresh_token }
 }
