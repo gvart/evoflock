@@ -69,6 +69,7 @@ export const costsFrom = (ask: Ask, use: Use = () => null) => async (of: Stretch
 /** What is looked at every minute: who is gone, what is still owed, what the work costs. */
 export async function lookAfter(projects: Projects, ask: Ask, use?: Use): Promise<void> {
   projects.settle()
+  projects.turns()
   const stopped = await projects.count(costsFrom(ask, use))
   for (const { project, who } of stopped) for (const l of who) {
     // its engine tells it as well; one from before that goes on until its own limit

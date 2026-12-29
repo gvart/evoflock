@@ -310,6 +310,19 @@ export class Chat {
       return this.filesOf(files, me)
     })
   }
+  /** A report about a project, in its room or in the talk of the two. `did` says which, so that the way there stands below it. */
+  reportIn(me: Life, roomId: number, text: string, files: unknown, did: Row): FileRef[] {
+    return this.tx(() => {
+      const room = this.open(roomId), l = this.filesOf(files, me)
+      let id: number
+      if (room.kind === 'one') {
+        if (room.creature !== me.creature || room.life !== me.life) throw new No('this is not your talk', 409)
+        id = this.put(room, me, { text: this.textOf(text, false), files: l })
+      } else { this.sayIn(me, roomId, text, files); id = (this.one('SELECT max(id) AS id FROM words WHERE room_id = ? AND creature = ? AND life = ?', roomId, me.creature, me.life) as { id: number }).id }
+      this.run('UPDATE words SET did = ? WHERE id = ?', JSON.stringify(did), id)
+      return l
+    })
+  }
   /** The name of a file that a creature may have although it was not there when it was sent: a result it works with. */
   lent: ((id: string, by: Life) => string | null) | null = null
 
