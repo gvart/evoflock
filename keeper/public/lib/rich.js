@@ -40,10 +40,10 @@ function code(lines, lang) {
   const text = lines.join('\n'), name = `code.${ENDS[lang.toLowerCase()] ?? (/^\w{1,8}$/.test(lang) ? lang.toLowerCase() : 'txt')}`
   return lines.length > LONG ? textCard({ name, text }) : html`<pre tabindex="0"><code>${text}</code></pre>`
 }
-const NAMES = { py: 'Python', js: 'JavaScript', ts: 'TypeScript', kt: 'Kotlin', java: 'Java', go: 'Go', rs: 'Rust', rb: 'Ruby', sh: 'Shell script', yml: 'YAML', md: 'Document', txt: 'Text', csv: 'Table', tsv: 'Table', log: 'Log' }
+const NAMES = { py: 'Python', js: 'JavaScript', ts: 'TypeScript', kt: 'Kotlin', java: 'Java', go: 'Go', rs: 'Rust', rb: 'Ruby', sh: 'Shell script', yml: 'YAML', md: 'Document', txt: 'Text', csv: 'Table', tsv: 'Table', log: 'Log', html: 'Web page', htm: 'Web page' }
 const kindOf = (name) => { const e = /\.(\w+)$/.exec(name)?.[1]?.toLowerCase(); return NAMES[e] ?? e?.toUpperCase() ?? 'Text' }
 /** Something long that opens beside the chat. `text`: what is in it, else `url` to ask for it. */
-export const textCard = ({ name, text, url, line = '', title = name }) => html`<button type="button" class="mcd" aria-label=${`Open ${title}`} onclick=${() => openText({ name, text, url })}><span class="mci" aria-hidden="true">${icon('file', 22)}</span><span><b class="el">${title}</b><small>${kindOf(name)}${line ? ` · ${line}` : text === undefined ? '' : ` · ${text.split('\n').length} lines`}</small></span></button>`
+export const textCard = ({ name, text, url, line = '', title = name, live = null }) => html`<button type="button" class="mcd" aria-label=${`Open ${title}`} onclick=${() => openText({ name, text, url, live })}><span class="mci" aria-hidden="true">${icon(live ? 'page' : 'file', 22)}</span><span><b class="el">${title}</b><small>${kindOf(name)}${line ? ` · ${line}` : text === undefined ? '' : ` · ${text.split('\n').length} lines`}${live ? ' · Open it' : ''}</small></span></button>`
 
 /** The items of a list, and the lists in them. */
 function list(items) {

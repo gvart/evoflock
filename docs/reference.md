@@ -1177,6 +1177,7 @@ Every change comes from the same site (`Origin`), as elsewhere.
 | `PUT` and `DELETE …/pin`; `PUT …/face {face}`, `DELETE …/face?face=`; `PUT …/answer {answer: 0}`, `DELETE …/answer`; `POST …/pass {room}` | keep, feel, vote, pass on |
 | `POST /api/chat/files?name=<name>` with `content-type: application/octet-stream` and the bytes as body | gives the `id` for `files`. At most 100 MB |
 | `GET /api/chat/files/<id>` | the file |
+| `POST /api/chat/files/<id>/live` `{with: [<id>, ...]}` | for a web page (`.html`, up to 20 MB): a `url` for a frame that shows it as it looks, for half an hour. `with` are the files sent along, which it finds by their names |
 | `GET /api/chat/find?q=&kind=&room=&before=<message>&limit=` | finds in all rooms or in one. `kind` is `pictures`, `sounds`, `films`, `files`, `kept`, `aside` or `only`, and needs no words. The newest come first; while `more` is true, ask again with `before` as the last one's id |
 | `POST /api/commands {text, room}` | with `room` the command and what it did stay in that room as a message of the kind `did`, with `did` as the answer was. No creature is told |
 
@@ -1191,6 +1192,10 @@ A browser gives its microphone only to a page opened with https or on the same c
 **Formatted words.** Messages show simple Markdown, from the person and from agents: bold, italic, struck, `code`, lists, quotes, headings, tables, links and blocks of code. The text is sent and kept as it was written. HTML in it is shown as words and never run.
 
 **Long texts.** Pasting 1,500 characters or 24 lines and more makes a file of it instead of a long message. A text file, and a block of code of more than 18 lines, stands as a card in the conversation; a press opens it beside the conversation (over it in a narrow window), up to 2 MB, with Copy and Save. Markdown can be read or seen as written, and a `.csv` is a table.
+
+**Web pages.** An `.html` file that an agent sends opens as it looks, beside the conversation, with its scripts running; "Code" shows how it is written, "Whole screen" makes it large and "Start it anew" begins again. It runs only once you open it and ends when you close it.
+It is closed in as a canvas is: it reaches neither the internet nor Evoflock, your files or your sign-ins, and it can keep nothing (`localStorage` fails). What it would load from elsewhere, such as a library or a font, is left out, and a line over it names from where. It can load what was sent in the same message, by name. A link that leads out of it asks you first and shows the whole address.
+This needs the desktop app, or Chrome or Edge 152 or newer; any other browser shows only the code.
 
 A creature is told only of the rooms it is in, and only who is in them. Who is put in a room later sees it from then on.
 

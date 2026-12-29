@@ -20,7 +20,7 @@ function keep(path, text, at) {
 /** Forgets every answer: something was changed, or somebody signed out. */
 export function forget() { kept.clear(); flying.clear(); size = 0; changedAt = performance.now() }
 // these change nothing that a page shows from before
-const QUIET = /^\/(chat\/rooms\/[^/]+\/(read|messages)|jobs\/[^/]+\/seen|models\/prices)$/
+const QUIET = /^\/(chat\/files\/[^/]+\/live|chat\/rooms\/[^/]+\/(read|messages)|jobs\/[^/]+\/seen|models\/prices)$/
 /** Lets the questions that carry this signal be answered by what is known. {old(): something was from before `since`,
  *  only(since): from now on only what was asked for after that, end()}. */
 export function lookBack(signal) {

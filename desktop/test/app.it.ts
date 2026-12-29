@@ -158,6 +158,29 @@ test('the page may fill the whole screen, for a film, and a frame in it may not'
   assert.notEqual(await ask('f.contentDocument.documentElement'), 'whole')
 })
 
+test('a web page in the chat is shown as it looks, cut off from everything, and may fill the whole screen', async () => {
+  const p = await page(w.base)
+  const room = await p.evaluate(async () => {
+    const send = async (path: string, body: string, type = 'application/json') => (await fetch(`/api/chat${path}`, { method: 'POST', headers: { 'content-type': type }, body })).json()
+    const { room } = await send('/rooms', JSON.stringify({ name: 'Pages', members: [1, 2] }))
+    const { file } = await send('/files?name=plan.html', `<h1>A plan</h1><script>fetch('/api/chat').then(() => 'open', () => 'shut').then((x) => { document.body.append(x) })</script>`, 'application/octet-stream')
+    await send(`/rooms/${room.id}/messages`, JSON.stringify({ text: 'Look', files: [file.id] }))
+    await import('/lib/chat.js' as string).then((m) => m.loadChat())
+    location.hash = `#/talk/${room.id}`
+    return room.id as number
+  })
+  assert.ok(room)
+  await p.getByRole('button', { name: 'Open plan.html' }).click()
+  const inside = p.frameLocator('.avl iframe')
+  await inside.getByRole('heading', { name: 'A plan' }).waitFor()
+  await inside.getByText('shut').waitFor()
+  await shot(p, 'shared-page')
+  await p.getByRole('button', { name: 'Whole screen' }).click()
+  await until('the whole screen', () => p.evaluate(() => document.fullscreenElement?.classList.contains('avw') === true))
+  await p.evaluate(() => document.exitFullscreen())
+  await p.getByRole('region', { name: 'plan.html' }).getByRole('button', { name: 'Close' }).click()
+})
+
 test('the page can’t be led elsewhere: other addresses go to the person’s browser, and only web ones', async () => {
   const p = await page(w.base)
   await app.evaluate(({ shell }) => { const g = globalThis as unknown as { opened: string[] }; g.opened = []; shell.openExternal = async (u) => { g.opened.push(u) } })
