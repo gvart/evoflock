@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto'
 import type { May, Values } from './connection-kinds.ts'
 import { Refused } from './formats.ts'
-import { readSealed, writeSealed, type Place } from './seal.ts'
+import { grantFrom, keyNow, markOfGrant, type Grant } from './grants.ts'
 import { forgotten, remembered, sizeOf, Unsure } from './tool-kit.ts'
 
 /** How this home speaks to GitHub: with what the person allowed the app Evoflock there (github-sign.ts). It reaches only the
@@ -11,39 +10,15 @@ export const GITHUB = { web: 'https://github.com', api: 'https://api.github.com'
 export type Obj = Record<string, any>
 /** `main`: the branch that nobody but the person changes. `write`: the person themself may change it there. */
 export type Project = { id: number; name: string; private: boolean; main: string; link: string; write: boolean }
-/** What a sign-in gave. `until`: when the key ends; null: never */
-export type Grant = { key: string; next: string | null; until: number | null }
 
 const MB = 1024 * 1024, MAX_PROJECTS = 2000
-const AGENT = 'evoflock', EARLY_MS = 10 * 60_000
+const AGENT = 'evoflock'
 const plain = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
-const mark = (s: unknown) => createHash('sha256').update(String(s)).digest('hex')
 /** What is remembered of one sign-in. It is the same for whoever asks. */
-const about = (v: Values) => ({ key: `github ${mark(v.grant)}`, now: Date.now() })
+const about = (v: Values) => ({ key: `github ${markOfGrant(v.grant)}`, now: Date.now() })
 const AGAIN = 'the sign-in at GitHub has ended. Your person has to sign in again on the page of this connection'
 
-export function grantFrom(v: unknown): Grant | null {
-  try {
-    const g = (typeof v === 'string' ? JSON.parse(v) : v) as Obj
-    return typeof g?.key === 'string' && g.key && (g.next === null || typeof g.next === 'string') && (g.until === null || Number.isFinite(g.until)) ? { key: g.key, next: g.next, until: g.until } : null
-  } catch { return null }
-}
-/** The newest keys, by the mark of the sign-in they came from. Each makes the one before it worthless, so they are written down as
- *  soon as they are here: by the relay alone, in a file of its own, locked as the connections are. */
-let where: Place | null = null
-const newest = new Map<string, Grant>(), renewing = new Map<string, Promise<Grant>>()
-export function keepKeysIn(p: Place | null): void {
-  where = p
-  newest.clear()
-  if (p) try { for (const [k, g] of Object.entries((readSealed(p) ?? {}) as Obj)) { const x = grantFrom(g); if (x) newest.set(k, x) } } catch (err) { console.error('the newest keys for GitHub:', (err as Error).message) }
-}
-function keep(k: string, g: Grant): void {
-  newest.delete(k); newest.set(k, g)
-  while (newest.size > 200) newest.delete(newest.keys().next().value!)
-  // it still works until the next start
-  if (where) try { writeSealed(where, Object.fromEntries(newest)) } catch (err) { console.error('the newest keys for GitHub could not be saved:', (err as Error).message) }
-}
-async function renewed(k: string, g: Grant): Promise<Grant> {
+async function renewed(g: Grant): Promise<Grant> {
   if (!g.next) throw new Refused(422, AGAIN)
   let r: Response, x: Obj
   try {
@@ -53,21 +28,7 @@ async function renewed(k: string, g: Grant): Promise<Grant> {
   if (r.status === 422) throw new Refused(422, AGAIN)
   const got = r.ok ? grantFrom(x) : null
   if (!got) throw new Refused(502, 'evoflock.com could not renew the sign-in at GitHub. Try again later')
-  keep(k, got)
   return got
-}
-/** The key as it is now. `was`: one that GitHub did not accept any more. */
-async function keyNow(v: Values, was?: string): Promise<string> {
-  const k = mark(v.grant), g = newest.get(k) ?? grantFrom(v.grant)
-  if (!g) throw new Refused(409, 'nobody has signed in at GitHub for this connection yet')
-  if (was ? g.key !== was : g.until === null || g.until - EARLY_MS > Date.now()) return g.key
-  const going = renewing.get(k) ?? renewed(k, g).finally(() => renewing.delete(k))
-  renewing.set(k, going)
-  try { return (await going).key } catch (err) {
-    // the old one is good for some minutes yet
-    if (!was && g.until !== null && g.until - 30_000 > Date.now() && err instanceof Refused && err.status === 502) return g.key
-    throw err
-  }
 }
 const headers = (auth: string, more: Record<string, string> = {}) => ({ accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': AGENT, authorization: `Bearer ${auth}`, ...more })
 async function read(r: Response): Promise<any> {
@@ -90,10 +51,10 @@ export const lookAgain = (v: Values): void => forgotten(about(v), 'projects')
 
 /** One call with the key as it is now. When it ended before its time it is made new once. */
 export async function withKey(v: Values, call: (key: string) => Promise<Response>): Promise<Response> {
-  const key = await keyNow(v), r = await call(key)
+  const now = (was?: string) => keyNow(v.grant, 'GitHub', renewed, was), key = await now(), r = await call(key)
   if (r.status !== 401) return r
   await r.body?.cancel()
-  return call(await keyNow(v, key))
+  return call(await now(key))
 }
 /** Asks GitHub's API. It throws what is wrong. */
 export async function api(v: Values, signal: AbortSignal, path: string, body?: Obj, method = body ? 'POST' : 'GET'): Promise<any> {

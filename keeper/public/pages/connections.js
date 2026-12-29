@@ -16,7 +16,8 @@ import { madePart, moneyPart, usesOf } from './connections-uses.js'
 import { forgetKind, kindForm } from './connections-kind.js'
 import { logins } from './connections-logins.js'
 import { signPart, stopSign } from './connections-sign.js'
-import { connectGithub, githubGuide, githubPart, githubRules, isGithub, loadProjects, stopGithub, unwatch } from './connections-github.js'
+import { connectGithub, githubPart, githubRules, isGithub, loadProjects, unwatch } from './connections-github.js'
+import { againPart, alwaysSo, connectPress, forgetTyped, guideFold, pressKind, stopPress } from './connections-press.js'
 import { LOCKED, NOT_YET, guideText, mayForm, nameHere, names, valueField, whoForm, wrongOf } from './connections-parts.js'
 
 const WIDE = 4 // so many have a column each; with more, or on a phone, one is chosen
@@ -96,21 +97,28 @@ function asks(cx, x) {
 }
 /** An account at GitHub has no values to type: its projects stand there. */
 function github(cx, x) {
-  return html`<div class="cnc two" key="github"><div class="cnx">${githubPart(cx, x, () => test(cx, x))}${githubGuide(x.guide)}</div><aside class="cna"><section><h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => has(cx, x, c), (c, on) => give(cx, x, c, on), (c) => word(cx, x, c))}</section>${githubRules()}${madePart(cx, x)}</aside></div>`
+  return html`<div class="cnc two" key="github"><div class="cnx">${githubPart(cx, x, () => test(cx, x))}${guideFold(x.guide)}</div><aside class="cna"><section><h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => has(cx, x, c), (c, on) => give(cx, x, c, on), (c) => word(cx, x, c))}</section>${githubRules()}${madePart(cx, x)}</aside></div>`
+}
+/** One where somebody signed in: no values to type either, only what may be done with it. */
+function pressed(cx, x, may) {
+  const kind = cx.data.kinds.find((k) => k.id === x.kind)
+  const trust = async (v) => { if (await did(() => patch(`/connections/${x.id}`, { values: { trust: v } }), v ? 'Tools that only read need no yes any more.' : 'Every tool waits for what you allow here.')) await cx.reload(); else cx.draw() }
+  return html`<div class="cnc two" key="pressed"><div class="cnx"><section class="bx cnv"><h2 class="h2">What may they do with it?</h2>${may()}${x.fields.some((f) => f.id === 'trust') ? html`<label class="cny"><input type="checkbox" ?checked=${x.values.trust === true} onchange=${(e, el) => trust(el.checked)}><span>Believe it when it says that a tool only reads</span></label>` : ''}${x.values.owner && x.values.owner !== x.name ? html`<p class="sm">Signed in as ${x.values.owner}.</p>` : ''}${kind ? againPart(cx, x, kind, () => test(cx, x)) : ''}</section>${guideFold(x.guide)}</div><aside class="cna"><section><h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => has(cx, x, c), (c, on) => give(cx, x, c, on), (c) => word(cx, x, c))}</section>${asks(cx, x)}${kind ? alwaysSo(kind.press.always) : ''}${moneyPart(cx, x)}${madePart(cx, x)}</aside></div>`
 }
 function detail(cx) {
   const x = cx.data.connections.find((y) => y.id === cx.sub[0])
   if (!x) return html`<div class="none"><h1>This connection is gone</h1><p>It may have been removed.</p><a class="btn pri" href=${cx.href('connections')}>See all connections</a></div>`
   const d = cx.state.d ??= fresh(), set = (o) => cx.set({ d: { ...cx.state.d, ...o } }), t = x.test, secret = (f) => f.type === 'secret' || f.type === 'key'
+  const may = () => mayForm(d.may ?? x.may, async (may) => { set({ may }); await did(() => patch(`/connections/${x.id}`, { may }), 'Saved.'); await cx.reload(); set({ may: undefined }) }, x.always)
   const saveGuide = async () => { if (await did(() => patch(`/connections/${x.id}`, { guide: d.guide }), 'The guide is saved.')) { set({ guide: null, edit: false }); void cx.reload() } }
   const state = !x.usable ? '' : d.busy === 'test' ? html`<span class="mds" role="status">It is being tried</span>` : html`<span class=${`mds ${t ? (t.ok ? 'ok' : 'bad') : ''}`}>${t ? icon(t.ok ? 'check' : 'warn', 18, 2.2) : ''}${t ? `${t.ok ? 'Works' : 'Didn’t work'}, tried ${tried(t.at)}` : 'Not tried yet'}</span>`
   return html`<div class="cnp" key="one" data-cx="connection" data-id=${x.id}><div class="cnh">${back(cx.href('connections'), 'All connections')}${sign(x.icon, 58)}<div><h1>${x.name}</h1><p class="sm">${x.kindName}</p></div>${state}${x.usable ? html`<button type="button" class="btn" ?disabled=${!!d.busy} onclick=${() => test(cx, x)}>Try it</button>` : ''}<button type="button" class="btn cnb" aria-label=${`More for ${x.name}`} aria-haspopup="menu" onclick=${(e, b) => { const r = b.getBoundingClientRect(); openCx(b, r.left, r.bottom + 6) }}>•••</button></div>
 ${x.usable ? (t && !t.ok ? html`<p class="cnn">${icon('warn', 18)}<span>${t.say}</span></p>` : '') : html`<p class="cnn">${icon('warn', 18)}<span>${NOT_YET}</span></p>`}
-${x.signs === 'github' ? github(cx, x) : html`${signPart(cx, x, () => test(cx, x))}
+${x.signs === 'github' ? github(cx, x) : x.signs === 'service' ? pressed(cx, x, may) : html`${signPart(cx, x, () => test(cx, x))}
 <div class="cnc"><form class="bx cnv" novalidate onsubmit=${(e) => { e.preventDefault(); void saveValues(cx, x) }}><h2 class="h2">Values</h2>${x.fields.filter((f) => !f.made).map((f) => valueField(f, { value: d.values[f.id] ?? (secret(f) ? '' : x.values[f.id] ?? (f.type === 'yesno' ? false : '')), saved: secret(f) && x.values[f.id] ? x.values[f.id] : null, wrong: d.wrong[f.id] ?? '', set: (v) => set({ values: { ...cx.state.d.values, [f.id]: v }, wrong: { ...d.wrong, [f.id]: '' } }) }))}${d.fail ? html`<p class="aiw" role="alert">${d.fail}</p>` : ''}<button type="submit" class="btn pri" ?disabled=${!Object.keys(d.values).length || !!d.busy}>${Object.keys(d.values).length ? 'Save the changes' : 'Nothing changed'}</button><p class="sm">${LOCKED}</p></form>
 <section class="bx cnu"><div class="tg cngd"><h2 class="h2">Guide</h2><div class="sg" role="group" aria-label="Guide"><button type="button" class="ch" aria-pressed=${String(!d.edit)} onclick=${() => set({ edit: false })}>Read</button><button type="button" class="ch" aria-pressed=${String(d.edit)} onclick=${() => set({ edit: true, guide: d.guide ?? x.guide })}>Edit</button></div></div>
 ${d.edit ? html`<label class="vh" for="gd">Guide text</label><textarea id="gd" class="fd mn" maxlength="6000" spellcheck="false" value=${d.guide} oninput=${(e, el) => set({ guide: el.value })}></textarea><button type="button" class="btn pri" ?disabled=${d.guide === x.guide} onclick=${saveGuide}>Save the guide</button>` : html`<div class="cngt">${guideText(d.guide ?? x.guide)}</div>`}<p class="sm">The agent reads this first. It never holds a password or key.</p></section>
-<aside class="cna">${x.usable ? html`<section><h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => has(cx, x, c), (c, on) => give(cx, x, c, on), (c) => word(cx, x, c))}</section><section><h2 class="lab">What may they do with it?</h2>${mayForm(d.may ?? x.may, async (may) => { set({ may }); await did(() => patch(`/connections/${x.id}`, { may }), 'Saved.'); await cx.reload(); set({ may: undefined }) }, x.always)}</section>${asks(cx, x)}` : html`<p class="asn">When agents can use ${x.kindName} one day, you tick here who may.</p>`}</aside>${x.usable ? html`<div class="cnex">${moneyPart(cx, x)}${madePart(cx, x)}</div>` : ''}</div>`}</div>`
+<aside class="cna">${x.usable ? html`<section><h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => has(cx, x, c), (c, on) => give(cx, x, c, on), (c) => word(cx, x, c))}</section><section><h2 class="lab">What may they do with it?</h2>${may()}</section>${asks(cx, x)}` : html`<p class="asn">When agents can use ${x.kindName} one day, you tick here who may.</p>`}</aside>${x.usable ? html`<div class="cnex">${moneyPart(cx, x)}${madePart(cx, x)}</div>` : ''}</div>`}</div>`
 }
 
 const isNew = (cx) => cx.sub[0] === 'new' || cx.sub[0] === 'kind'
@@ -124,10 +132,10 @@ export default {
     return { ...l, kinds: k.kinds, uses, logins }
   },
   view(cx) {
-    if (cx.sub[0] === 'new') return isGithub(cx.sub) ? connectGithub(cx, back) : cx.sub[1] ? newForm(cx) : chooseKind(cx)
+    if (cx.sub[0] === 'new') { const p = pressKind(cx.data.kinds, cx.sub); return isGithub(cx.sub) ? connectGithub(cx, back) : p ? connectPress(cx, p, back) : cx.sub[1] ? newForm(cx) : chooseKind(cx) }
     if (cx.sub[0] === 'kind') return kindForm(cx)
     return cx.sub[0] ? detail(cx) : list(cx)
   },
-  turn(cx) { stopSign(); stopGithub(); unwatch(); Object.assign(cx.state, { sign: undefined, again: false, hub: undefined, pq: '' }); if (cx.sub[0] !== 'new' || !cx.sub[1]) forget(); if (cx.sub[0] !== 'kind') forgetKind(); if (!isNew(cx)) cx.state.d = undefined; cx.el.scrollTop = 0; void cx.reload() },
-  leave() { stopSign(); stopGithub(); unwatch(); forget(); forgetKind() },
+  turn(cx) { stopSign(); stopPress(); unwatch(); Object.assign(cx.state, { sign: undefined, again: false, hub: undefined, pq: '' }); if (cx.sub[0] !== 'new' || !cx.sub[1]) { forget(); forgetTyped() } if (cx.sub[0] !== 'kind') forgetKind(); if (!isNew(cx)) cx.state.d = undefined; cx.el.scrollTop = 0; void cx.reload() },
+  leave() { stopSign(); stopPress(); unwatch(); forget(); forgetTyped(); forgetKind() },
 }

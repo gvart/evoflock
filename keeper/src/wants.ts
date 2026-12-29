@@ -1,6 +1,6 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { kindOf } from './connection-kinds.ts'
+import { kindOf, outside } from './connection-kinds.ts'
 import type { Needs } from './genes.ts'
 
 /** What an agent has to have for its work, as the file said that it was woken from: kinds of connections, programs on
@@ -41,6 +41,6 @@ export const lackLines = (name: string, l: Lack): string[] => [
 /** Who may use a connection of which kind, from the list of all connections. */
 export function kindsBy(connections: { kind: string; usable: boolean; who: number[] }[]): Map<number, Set<string>> {
   const by = new Map<number, Set<string>>()
-  for (const c of connections) if (c.usable) for (const id of c.who) by.set(id, (by.get(id) ?? new Set()).add(c.kind === 'githubapp' ? 'github' : c.kind))
+  for (const c of connections) if (c.usable) for (const id of c.who) by.set(id, (by.get(id) ?? new Set()).add(outside(c.kind)))
   return by
 }

@@ -292,7 +292,7 @@ test('a mailbox is connected with its app password, and a mail that waits for a 
   try {
     const wrong = await enter(page, '#/connections')
     await page.getByRole('link', { name: 'Add a connection' }).click()
-    await expect(page.getByRole('link', { name: /Calendar/ })).toHaveCount(2)
+    await expect(page.getByRole('link', { name: /Calendar/ })).toHaveCount(3)
     await page.getByRole('link', { name: /E-mail/ }).click()
     await title(page, 'E-mail')
     await page.getByLabel('Name', { exact: true }).fill('Post')
@@ -335,6 +335,7 @@ test('YouTube: a key of one\u2019s own, the sign-in at Google, and a video that 
     const wrong = await enter(page, '#/connections/new')
     await expect(page.getByRole('link', { name: /Instagram/ })).toHaveCount(1)
     await page.getByRole('link', { name: /YouTube/ }).click()
+    await page.getByRole('link', { name: 'Use your own key' }).click()
     await title(page, 'YouTube')
     await expect(page.getByRole('link', { name: 'Open Google\u2019s page' })).toHaveAttribute('href', 'https://console.cloud.google.com/auth/overview/personal')
     await expect(page.getByText('Sign-in at Google')).toHaveCount(0)

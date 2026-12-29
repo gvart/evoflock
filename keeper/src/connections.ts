@@ -5,10 +5,12 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { callWith, tryConnection } from './connection-call.ts'
 import { mailFile, mailText, newMails, type MailNews, type MailText } from './connection-mail.ts'
-import { isSecret, kindOf, KINDS, type Field, type Kind, type May, type Use, type Value, type Values } from './connection-kinds.ts'
+import { isSecret, kindOf, KINDS, outside, type Field, type Kind, type May, type Use, type Value, type Values } from './connection-kinds.ts'
 import { settingOf, type Obj, type Project } from './github-app.ts'
 import { githubNews, newsAsk, newsQuery, type News, type NewsAsk, type NewsItem } from './github-news.ts'
 import { beginGithub, endGithub, GITHUB_BACK, madeGithub, sofar } from './github-sign.ts'
+import { secretsOfGrant } from './grants.ts'
+import { beginService, endService, madeService, SERVICE_BACK, serviceSofar } from './service-sign.ts'
 import { hasTools } from './connection-tools.ts'
 import { beginSign, endSign } from './google-sign.ts'
 import { linkOf } from './tool-calendar.ts'
@@ -36,6 +38,8 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-asks'; creature: number; asks: unknown; far?: FarPlace }
   /** a sign-in at GitHub: begun, with where the browser finds this house and which connection is signed in anew, and how far it is */
   | { do: 'connection-github'; origin: string | null; id?: string } | { do: 'connection-github-state'; state: string }
+  /** a sign-in at any other service with one press: begun, for a kind or for a connection that is signed in anew, and how far it is */
+  | { do: 'connection-in'; origin: string | null; port: number | null; id?: string; kind?: unknown; address?: unknown; trust?: unknown } | { do: 'connection-in-state'; state: string }
   /** the projects at GitHub that it may work on, and what may be done in each */
   | { do: 'connection-projects'; id: string }
   /** what is new there, for the owner's own use (starts.ts): it only looks */
@@ -53,7 +57,7 @@ export type ConnectionView = { id: string; name: string; kind: string; kindName:
   who: number[]; test: { at: number; ok: boolean; say: string } | null; money: Money | null; /** null: the relay does not say */ today: Today | null }
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
 export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May }
-export type ConnectionAnswer = { projects?: ProjectView[]; /** of a sign-in at GitHub */ state?: string; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+export type ConnectionAnswer = { projects?: ProjectView[]; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -74,6 +78,12 @@ const only = (o: Record<string, unknown>, keys: string[]) => { if (Object.keys(o
 const line = (v: unknown, what: string, max: number): string => {
   if (typeof v !== 'string' || !v.trim() || v.trim().length > max || CONTROL.test(v)) throw new Refused(400, `${what} must be 1 to ${max} printable characters`)
   return v.trim()
+}
+/** A name that no connection has yet. */
+function freeName(s: Store, wish: string): string {
+  let name = wish
+  for (let i = 2; s.connections.some((y) => y.name.toLowerCase() === name.toLowerCase()); i++) name = `${wish} ${i}`
+  return name
 }
 const newId = (c: string) => c + randomBytes(6).toString('hex')
 
@@ -137,7 +147,7 @@ function checkValues(kind: Kind, v: unknown, old?: Values): Values {
   // as it travels in a header or an address
   if (use && !wrong[use.secret] && typeof out[use.secret] === 'string' && use.how !== 'basic' && use.how !== 'tools' && !(use.how === 'path' ? /^[\w:-]+$/ : /^[\x21-\x7e]+$/).test(out[use.secret] as string)) wrong[use.secret] = 'A key has only letters, digits and signs, and no spaces.'
   // what a sign-in gave belongs to the values it was made with
-  if (old && kind.fields.every((f) => f.made || out[f.id] === old[f.id])) for (const f of kind.fields) if (f.made && old[f.id] !== undefined) out[f.id] = old[f.id]!
+  if (old && (kind.signs === 'service' || kind.signs === 'github') || old && kind.fields.every((f) => f.made || out[f.id] === old[f.id])) for (const f of kind.fields) if (f.made && old[f.id] !== undefined) out[f.id] = old[f.id]!
   if (!Object.keys(wrong).length) Object.assign(wrong, wrongTogether(kind.id, out))
   if (Object.keys(wrong).length) throw new Wrong(wrong)
   return out
@@ -259,25 +269,24 @@ export function letAllIn(dir: string, living: Home[]): void {
   for (const p of living) if (!p.over && connections.some((c) => givenTo(c, p))) try { letIn(dir, p) } catch (err) { console.error(`connections of creature ${p.id}:`, (err as Error).message) }
 }
 
-/** Outside this home, GitHub is one kind, whichever way it was connected. */
-export const outside = (kind: string) => (kind === 'githubapp' ? 'github' : kind)
 /** The kinds that a creature was given something of, and that there are here. Never one a person made: its name is theirs. */
 export const kindsOf = (dir: string, id: number, life: number | null): string[] => [...new Set(readStore(dir).connections.filter((c) => !c.own && givenTo(c, { id, life })).map((c) => outside(c.kind)))].sort()
 export const kindsHere = (dir: string): ReadonlySet<string> => new Set(readStore(dir).connections.map((c) => outside(c.kind)))
 /** Every password and key in there, so that they can be taken out of something. */
-export const connectionSecrets = (dir: string): string[] => readStore(dir).connections.flatMap((x) => (kindFor(x)?.fields ?? []).filter(isSecret).map((f) => x.values[f.id]).filter((v): v is string => typeof v === 'string' && v !== ''))
+export const connectionSecrets = (dir: string): string[] => readStore(dir).connections.flatMap((x) => (kindFor(x)?.fields ?? []).filter(isSecret).map((f) => x.values[f.id]).filter((v): v is string => typeof v === 'string' && v !== '').concat(secretsOfGrant(x.values.grant)))
 
 type AtRelay = { port: number; models: string }
 const sentenceOf = (m: string) => `${m[0]!.toUpperCase()}${m.slice(1)}${/[.!?]$/.test(m) ? '' : '.'}`
-/** What GitHub says, asked by the relay: a key there is renewed again and again, and only one can hold the newest. */
-async function atGithub(relay: AtRelay | undefined, x: Connection, what: string): Promise<Obj> {
+/** What a service says, asked by the relay: the key of a sign-in is renewed again and again, and only one can hold the newest. */
+const atGithub = (relay: AtRelay | undefined, x: Connection, what: string) => byRelay(relay, `github/${x.id}/${what}`, 'GitHub cannot be asked right now')
+async function byRelay(relay: AtRelay | undefined, what: string, silent: string): Promise<Obj> {
   let r: Response, v: Obj
   try {
     if (!relay) throw new Error('there is none')
-    r = await fetch(`http://127.0.0.1:${relay.port}/github/${x.id}/${what}`, { redirect: 'error', signal: AbortSignal.timeout(TEST_MS + 5000), headers: { authorization: `Bearer ${readDesk(relay.models).ask}` } })
+    r = await fetch(`http://127.0.0.1:${relay.port}/${what}`, { redirect: 'error', signal: AbortSignal.timeout(TEST_MS + 5000), headers: { authorization: `Bearer ${readDesk(relay.models).ask}` } })
     v = await r.json() as Obj
-  } catch { throw new Refused(503, 'GitHub cannot be asked right now') }
-  if (!r.ok) throw new Refused(r.status === 401 ? 503 : r.status, typeof v.error?.message === 'string' ? v.error.message : 'GitHub cannot be asked right now')
+  } catch { throw new Refused(503, silent) }
+  if (!r.ok) throw new Refused(r.status === 401 ? 503 : r.status, typeof v.error?.message === 'string' ? v.error.message : silent)
   return v
 }
 /** What the relay keeps of the uses. */
@@ -309,6 +318,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       only(v, ['kind', 'name', 'values', 'guide', 'may', 'money'])
       const kind = kindNow(v.kind)
       if (kind.signs === 'github') throw new Refused(400, 'this one is made by signing in at GitHub')
+      if (kind.signs === 'service') throw new Refused(400, 'this one is made by signing in there')
       const x: Connection = { id: newId('c'), name: v.name === undefined ? kind.name : line(v.name, 'the name', 60), kind: kind.id, ...(kind.group === 'own' ? { own: kind } : {}), guide: v.guide === undefined ? kind.guide : checkGuide(v.guide), values: checkValues(kind, v.values ?? {}), may: v.may === undefined ? 'look' : checkMay(v.may), given: [], ...(v.money === undefined || v.money === null ? {} : { money: checkMoney(v.money) }) }
       noSecretIn(kind, x)
       return x
@@ -401,7 +411,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       }
       case 'connection-test': {
         const x = c.id === undefined ? made(c.set) : known(), kind = itsKind(x)
-        const test = kind.signs === 'github' ? await atGithub(relay, x, 'try').then((v) => ({ ok: true, say: String(v.say) }), (err) => { if (!(err instanceof Refused)) throw err; return { ok: false, say: sentenceOf(err.message) } }) : await tryIt(x, kind)
+        const test = kind.signs === 'github' ? await atGithub(relay, x, 'try').then((v) => ({ ok: true, say: String(v.say) }), (err) => { if (!(err instanceof Refused)) throw err; return { ok: false, say: sentenceOf(err.message) } }) : kind.signs === 'service' ? await byRelay(relay, `signed/${x.id}/try`, 'It cannot be tried right now').then((v) => ({ ok: v.ok === true, say: String(v.say) })) : await tryIt(x, kind)
         if (c.id !== undefined) {
           // as it is now: it may have been changed meanwhile
           s = readStore(dir)
@@ -425,7 +435,43 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       case 'connection-github-state': {
         try { const w = sofar(c.state, now()); return yes({ made: w.made, ...(w.wrong ? { told: w.wrong } : {}) }) } catch (err) { throw err instanceof NotCalled ? new Refused(err.status, err.message) : err }
       }
+      case 'connection-in': {
+        const again = c.id === undefined ? null : known(), kind = again ? itsKind(again) : kindNow(c.kind)
+        if (kind.signs !== 'service') throw new Refused(400, 'nobody signs in with a press for this one')
+        const typed = kind.id === 'mcpapp' && !again, address = typed ? checkValue({ ...kind.fields.find((f) => f.id === 'address')!, made: undefined } as Field, c.address) : null
+        if (address && 'wrong' in address) throw new Wrong({ address: address.wrong })
+        if (!again && s.connections.length >= MAX_CONNECTIONS) throw new Refused(409, `there can be ${MAX_CONNECTIONS} connections`)
+        const at = address ? String(address.value) : again?.values.address === undefined ? undefined : String(again.values.address), trust = typed ? c.trust === true : again?.values.trust === true
+        const g = await beginService(kind, { origin: c.origin, port: c.port, of: again?.id ?? null, trust, ...(at ? { address: at } : {}) }, now).catch((err) => { throw err instanceof NotCalled ? new Refused(err.status, err.message) : err })
+        if (g) return yes({ url: g.url, state: g.state, direct: g.direct })
+        if (!typed) throw new Refused(409, 'It wants no sign-in any more.')
+        // nothing to sign in at: it is connected as one without a key
+        s = readStore(dir)
+        const plain = kindNow('mcp'), x: Connection = { id: newId('c'), name: freeName(s, new URL(at!).hostname.replace(/^(www|mcp|api)\./, '')), kind: plain.id, guide: plain.guide, values: { address: at!, ...(trust ? { trust } : {}) }, may: 'ask', given: [] }
+        save({ connections: [...s.connections, x] })
+        return yes({ about: about(x), made: x.id })
+      }
+      case 'connection-in-state': {
+        try { const w = serviceSofar(c.state, now()); return yes({ made: w.made, ...(w.wrong ? { told: w.wrong } : {}) }) } catch (err) { throw err instanceof NotCalled ? new Refused(err.status, err.message) : err }
+      }
       case 'connection-signed': {
+        if (typeof c.address === 'string' && c.address.includes(`${SERVICE_BACK}?`)) {
+          const got = await endService(c.address, now()).catch((err) => { throw err instanceof NotCalled ? new Refused(err.status, err.message) : err })
+          // as it is now: it may have been changed meanwhile
+          s = readStore(dir)
+          try {
+            const { user, owner } = got.values, same = user === undefined ? undefined : s.connections.find((y) => y.kind === got.kind && y.values.user === user), old = same ?? s.connections.find((y) => y.id === got.of)
+            if (got.of && !old) throw new Refused(409, 'This connection was removed meanwhile, so nothing was saved.')
+            if (got.of && old!.id !== got.of) throw new Refused(409, `You signed in as ${owner}, which is connected already as ${old!.name}.`)
+            if (got.of && user !== undefined && !same) throw new Refused(409, `You signed in as ${owner}, and this connection is for ${old!.values.owner}. Connect the other account by itself.`)
+            if (!old && s.connections.length >= MAX_CONNECTIONS) throw new Refused(409, `there can be ${MAX_CONNECTIONS} connections`)
+            const kind = kindNow(got.kind), x: Connection = old ? { ...old, values: { ...got.values, ...(kind.fields.some((f) => f.id === 'trust') && old.values.trust !== undefined ? { trust: old.values.trust } : {}) } } : { id: newId('c'), name: freeName(s, got.name), kind: kind.id, guide: kind.guide, values: got.values, may: 'ask', given: [] }
+            delete x.test
+            if (old) put(x); else save({ connections: [...s.connections, x] })
+            madeService(got.state, { made: x.id })
+            return yes({ about: about(x) })
+          } catch (err) { madeService(got.state, { wrong: err instanceof Refused ? err.message : 'It could not be saved.' }); throw err }
+        }
         if (typeof c.address === 'string' && c.address.includes(`${GITHUB_BACK}?`)) {
           let got: ReturnType<typeof endGithub>
           try { got = endGithub(c.address, now()) } catch (err) { throw err instanceof NotCalled ? new Refused(err.status, err.message) : err }
@@ -434,9 +480,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           if (got.of && old?.id !== got.of) throw new Refused(409, `You signed in as ${got.owner}, which is connected already as ${old!.name}.`)
           if (got.of && !same) throw new Refused(409, `You signed in as ${got.owner}, and this connection is for ${old!.values.owner}. Connect the other account by itself.`)
           if (!old && s.connections.length >= MAX_CONNECTIONS) throw new Refused(409, `there can be ${MAX_CONNECTIONS} connections`)
-          const kind = kindNow('githubapp'), free = (n: string) => !s.connections.some((y) => y.name.toLowerCase() === n.toLowerCase())
-          let name = got.owner
-          for (let i = 2; !free(name); i++) name = `${got.owner} ${i}`
+          const kind = kindNow('githubapp'), name = freeName(s, got.owner)
           const x: Connection = old ? { ...old, values: got.values } : { id: newId('c'), name, kind: kind.id, guide: kind.guide, values: got.values, may: 'alone', given: [] }
           delete x.test
           if (old) put(x); else save({ connections: [...s.connections, x] })
