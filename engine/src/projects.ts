@@ -28,6 +28,8 @@ export type ProjectClient = {
 };
 /** state: "" in no project, else "1"; with "lead" when it is in charge of one */
 export const PROJECTS_KEY = "projects";
+/** state: "1" when it is in charge of one without an end: only then it has the tool for those */
+export const ENDLESS_KEY = "projectsEndless";
 /** state: "1" while it is at a step: then a clock wakes it to go on, also on call */
 export const AT_WORK_KEY = "atWork";
 /** state: the last wake in which it did something in a project or a job of its person. */
@@ -81,6 +83,7 @@ export function keepProjects(brain: Brain, m: Mine | null): void {
   const set = (k: string, v: string) => (brain.state(k) ?? "") !== v && brain.setState(k, v);
   set(PROJECTS_KEY, !m ? "" : m.projects.some((p) => p.inCharge === "you") ? "lead" : "1");
   set(AT_WORK_KEY, m?.working ? "1" : "");
+  set(ENDLESS_KEY, m?.projects.some((p) => p.endless && p.inCharge === "you") ? "1" : "");
 }
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
@@ -282,6 +285,7 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
   reg("project_lead", "Look after a project you are in charge of while it runs. give: somebody else, or the same one again, does a step (who, and in text what helps them). back: something that was handed in should be different (say what in text). add: one more step (title, about, who, calls, takes, after, minutes). drop: take out a step that you added. In a project without an end, add puts something new to try on the list (title, about, hope), at the end or with first at the top.",
     { do: z.enum(["give", "back", "add", "drop"]), project, step: z.number().int().optional().describe("the number of the step; not for add"), who, text: z.string().max(1000).optional(), title: z.string().max(120).optional(), about: z.string().max(2000).optional(), after: after.describe("for add: the numbers of the steps it rests on"), minutes, calls, takes, hope, first: z.boolean().optional().describe("for add, only in a project without an end: try it before everything else") },
     async (a) => act(a));
+  if (!all && brain.state(ENDLESS_KEY) !== "1") return;
   reg("project_next", "For a project without an end that you are in charge of. outcome: whether something that was tried helped (step, helped, learned), or in how many days to look again (step, look_in). order: in which order the rest is tried (order). report: the weekly report for your person, when one is due (text, and files if a picture helps); it is sent to them with the numbers of the week, so do not send it again with say.",
     { do: z.enum(["outcome", "order", "report"]), project, step: z.number().int().optional().describe("for outcome: its number"), ...HELPED, order: z.array(z.number().int()).max(100).optional().describe("for order: the numbers of what is to be tried, the first one first; what you leave out comes after them"), text: z.string().max(2000).optional().describe("for report"), files: z.array(z.string()).max(20).optional().describe("for report: paths in your home") },
     async (a) => {
