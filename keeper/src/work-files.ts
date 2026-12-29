@@ -79,19 +79,57 @@ function sound(b: Buffer): Buffer | null {
 /** The file without anything that is only about it; null when it is not what it should be, or was not finished. */
 export function bare(kind: WorkKind, b: Buffer): Buffer | null { try { return { film, picture, sound }[kind](b) } catch { return null } }
 
+/** Its size and length, as the file itself says them. Read here and not played, as nothing that a copy made is opened by a program
+ *  of this computer. What cannot be read is left out. */
+export type Form = { width?: number; height?: number; seconds?: number }
+/** Samples in a frame of an MP3, its bitrates by the thousand, and its rates, for MPEG 1 and for 2 and 2.5. */
+const MP3_KBIT = [[0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]] as const, MP3_RATE = [44100, 48000, 32000] as const
+function mp3Seconds(b: Buffer): number | undefined {
+  let s = 0, at = 0
+  while (at + 4 <= b.length) {
+    const v = (b[at + 1]! >> 3) & 3, kbit = MP3_KBIT[v === 3 ? 0 : 1][b[at + 2]! >> 4], rate = MP3_RATE[(b[at + 2]! >> 2) & 3]
+    if (b[at] !== 0xff || (b[at + 1]! & 0xe6) !== 0xe2 || v === 1 || !kbit || !rate) return undefined
+    const hz = rate / (v === 3 ? 1 : v === 2 ? 2 : 4), samples = v === 3 ? 1152 : 576
+    at += Math.floor((samples / 8) * kbit * 1000 / hz) + ((b[at + 2]! >> 1) & 1)
+    // the first frame can hold notes about the others in place of sound
+    if (s > 0 || !/Xing|Info/.test(b.toString('latin1', 0, 200))) s += samples / hz; else s = 1e-9
+  }
+  return s || undefined
+}
+function filmForm(b: Buffer): Form {
+  const out: Form = {}, within = (type: string, from: number, to: number) => (boxes(b, from, to) ?? []).filter((x) => x.type === type), [moov] = within('moov', 0, b.length)
+  if (!moov) return out
+  const [mvhd] = within('mvhd', moov.body, moov.end)
+  if (mvhd) { const v1 = b[mvhd.body] === 1, at = mvhd.body + (v1 ? 20 : 12), scale = b.readUInt32BE(at), long = v1 ? Number(b.readBigUInt64BE(at + 4)) : b.readUInt32BE(at + 4); if (scale && long && long / scale < 86_400) out.seconds = long / scale }
+  for (const t of within('trak', moov.body, moov.end)) for (const k of within('tkhd', t.body, t.end)) {
+    // where it stands on the screen: turned by a quarter, its sides change places
+    const at = k.body + (b[k.body] === 1 ? 52 : 40), w = b.readUInt32BE(at + 36) / 65536, h = b.readUInt32BE(at + 40) / 65536, turned = b.readInt32BE(at) === 0 && b.readInt32BE(at + 4) !== 0
+    if (w && h && !out.width) Object.assign(out, { width: Math.round(turned ? h : w), height: Math.round(turned ? w : h) })
+  }
+  return out
+}
+export function formOf(kind: WorkKind, b: Buffer): Form {
+  try {
+    if (kind === 'film') return filmForm(b)
+    if (kind === 'picture') return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) }
+    const seconds = mp3Seconds(b)
+    return seconds ? { seconds } : {}
+  } catch { return {} }
+}
+
 const NAME = /^[0-9a-f]{12}$/
 /** Where the works lie between their making and the choice, on the side of the lab: nobody who lives here can read there. */
 export function workFiles(dir: string) {
   const at = (name: string) => { if (!NAME.test(name)) throw new Refused(400, 'bad name'); return join(dir, name) }
   return {
     /** Takes a work out of the home of whoever made it. null: there is none that can be used. */
-    async take(owner: Owner, home: string, kind: WorkKind, name: string): Promise<number | null> {
+    async take(owner: Owner, home: string, kind: WorkKind, name: string): Promise<{ size: number; form: Form } | null> {
       const r = await homeLater(owner, { op: 'read', home, project: WORK, parts: [FILE[kind].name], max: MAX_WORK })
       const b = Buffer.isBuffer(r) ? bare(kind, r) : null
       if (!b) return null
       mkdirSync(dir, { recursive: true, mode: 0o700 })
       writeFileSync(at(name), b, { mode: 0o600 })
-      return b.length
+      return { size: b.length, form: formOf(kind, b) }
     },
     read: (name: string): Promise<Buffer> => new Promise((done, no) => { const l: Buffer[] = []; createReadStream(at(name)).on('data', (x) => l.push(x as Buffer)).on('error', no).on('end', () => done(Buffer.concat(l))) }),
     /** Gives it to somebody who lives here, into its home. */

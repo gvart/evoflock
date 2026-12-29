@@ -1,3 +1,4 @@
+import { hasFfmpeg } from "../src/hardware.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -163,12 +164,12 @@ test("connection_tool: a tool by its name, with files, and what comes back; the 
 
 test("connection_tool: a file too large for a call is handed over before it, but only where the tool takes such files", async (t) => {
   const reply = (v: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: Buffer.from(JSON.stringify(v)).toString("base64") });
-  const answers: Record<string, unknown> = { "POST /connections/c1": reply({ name: "send_mail" }), "POST /connections/files?name=film.mp4&size=4194304": { id: "f1" }, "POST /connections/files?name=a.png&size=5": { id: "f2" } };
+  const answers: Record<string, unknown> = { "POST /connections/c1": reply({ name: "send_mail" }), "POST /connections/files?name=film.raw&size=4194304": { id: "f1" }, "POST /connections/files?name=a.png&size=5": { id: "f2" } };
   const w = await world(t, true, answers);
   w.brain.setState(CONNECTIONS_KEY, "1");
   const c = await w.client();
-  const call = async () => ((await c.callTool({ name: "connection_tool", arguments: { connection: "c1", tool: "upload_video", files: ["film.mp4", "a.png"] } })) as any).content[0].text as string;
-  fs.writeFileSync(path.join(w.home, "film.mp4"), Buffer.alloc(4 * 1024 * 1024, "x"));
+  const call = async () => ((await c.callTool({ name: "connection_tool", arguments: { connection: "c1", tool: "upload_video", files: ["film.raw", "a.png"] } })) as any).content[0].text as string;
+  fs.writeFileSync(path.join(w.home, "film.raw"), Buffer.alloc(4 * 1024 * 1024, "x"));
   fs.writeFileSync(path.join(w.home, "a.png"), SOUND);
   assert.match(await call(), /up to 3 MB together/);
   assert.deepEqual(w.seen.map((x) => x.body.path), ["/tools/upload_video"], "nothing was sent");
@@ -176,5 +177,8 @@ test("connection_tool: a file too large for a call is handed over before it, but
   await call();
   const [, , film, picture, made] = w.seen;
   assert.deepEqual([film!.auth, film!.body, picture!.url], ["Bearer tok", 4 * 1024 * 1024, "/connections/files?name=a.png&size=5"]);
-  assert.deepEqual(JSON.parse(Buffer.from(made!.body.body, "base64").toString()), { $files: [{ name: "film.mp4", held: "f1" }, { name: "a.png", held: "f2" }] });
+  assert.deepEqual(JSON.parse(Buffer.from(made!.body.body, "base64").toString()), { $files: [{ name: "film.raw", held: "f1" }, { name: "a.png", held: "f2" }] });
+  // a film goes nowhere before it was looked at, where that can be done
+  fs.renameSync(path.join(w.home, "film.raw"), path.join(w.home, "film.mp4"));
+  if (hasFfmpeg()) assert.match(((await c.callTool({ name: "connection_tool", arguments: { connection: "c1", tool: "upload_video", files: ["film.mp4"] } })) as any).content[0].text, /Nothing was sent\. Look at film\.mp4 with check_film first/);
 });

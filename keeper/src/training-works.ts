@@ -3,6 +3,7 @@ import type { FileRef } from './chat.ts'
 import { Refused } from './minds.ts'
 import { sureOfCounts } from './sure.ts'
 import type { Line, Version } from './trainings.ts'
+import { offForm } from './training-briefs.ts'
 import type { Run, TrialCommand } from './trials.ts'
 import type { Result } from './helper.ts'
 import { programFolder, type WorkKind } from './work-files.ts'
@@ -16,11 +17,11 @@ import { programFolder, type WorkKind } from './work-files.ts'
 export const KINDS: WorkKind[] = ['film', 'picture', 'sound']
 export type WorkSet = { kind: WorkKind; /** for each version */ pairs: number; /** for one work */ minutes: number; /** folders in the home of the trainer */ programs: string[] }
 type Side = 'own' | 'alone'
-type Made = { /** its file in the lab, until the choice */ file?: string; ms: number } | 'none'
+type Made = { /** its file in the lab, until the choice */ file?: string; ms: number; /** where it is not in the form that was asked for */ off?: string } | 'none'
 /** One brief, made twice. making: not both are there; ready: Talk has not asked yet; asks: it waits for the person; done: chosen, or there was nothing to choose. */
 export type Work = { id: string; brief: string; at: number; /** who made it first, and who stands as A: two throws of the dice */ first: Side; a: Side; own?: Made; alone?: Made; state: 'making' | 'ready' | 'asks' | 'done'; /** who had nothing in time */ late?: Side | 'both'; chosen?: Side | 'same' | 'none' | 'words'; why?: string; doneAt?: number }
 /** What a page and a trainer may know of it. */
-export type WorkView = Pick<Work, 'id' | 'state' | 'late' | 'chosen' | 'why' | 'doneAt'> & { /** once it can be seen in Talk */ brief?: string; /** only when it is chosen */ a?: Side; /** for a page, once it is chosen: A and B as they lie in Talk */ files?: [FileRef, FileRef] }
+export type WorkView = Pick<Work, 'id' | 'state' | 'late' | 'chosen' | 'why' | 'doneAt'> & { /** once it can be seen in Talk */ brief?: string; /** only when it is chosen */ a?: Side; /** for a page, once it is chosen: A and B as they lie in Talk */ files?: [FileRef, FileRef]; /** where A and B are not in the form that was asked for. Everybody can see that in them, so it says nothing of whose they are */ off?: [string | null, string | null] }
 export type Tally = { /** the draft was chosen so often, the model alone, and neither of them */ own: number; alone: number; same: number; late: number; open: number; word: 'better' | 'worse' | 'about the same'; says: string }
 export type WorksNow = { /** of how many pairs */ pair: number; of: number; /** how long the first work of this pair took, when it is there; ms */ first: number | null; since: number; minutes: number }
 
@@ -54,13 +55,16 @@ export function tallyOf(l: Work[]): Tally {
       : word !== 'about the same' ? `${who} won ${most} of ${of} pairs, more than luck.` : `${who} won ${most} of ${of} ${of === 1 ? 'pair' : 'pairs'}. Luck alone does that ${often(byLuck(most, of))}, so it says little yet.`
   return { own, alone, same, late: n((w) => !!w.late), open: n((w) => w.state === 'ready' || w.state === 'asks'), word, says }
 }
+const offOf = (w: Work, s: Side): string | null => { const m = w[s]; return m && m !== 'none' ? m.off ?? null : null }
+/** A and B. */
+const offs = (w: Work): { off?: [string | null, string | null] } => { const l: [string | null, string | null] = [offOf(w, w.a), offOf(w, other(w.a))]; return w.state !== 'making' && (l[0] || l[1]) ? { off: l } : {} }
 /** For its trainer: how often a side delivered nothing. Such a pair counts for nobody, and still says that a draft does not finish. */
-export function missedOf(l: Work[]): { your_draft_delivered_nothing?: string; the_model_alone_delivered_nothing?: string } {
-  const all = l.filter((w) => w.state !== 'making').length, n = (s: Side) => l.filter((w) => w.late === s || w.late === 'both').length, own = n('own'), alone = n('alone'), says = (k: number) => `in ${k} of ${all} ${all === 1 ? 'pair' : 'pairs'}`
-  return { ...(own ? { your_draft_delivered_nothing: says(own) } : {}), ...(alone ? { the_model_alone_delivered_nothing: says(alone) } : {}) }
+export function missedOf(l: Work[]): { your_draft_delivered_nothing?: string; the_model_alone_delivered_nothing?: string; your_draft_did_not_keep_to_the_form?: string } {
+  const all = l.filter((w) => w.state !== 'making').length, n = (s: Side) => l.filter((w) => w.late === s || w.late === 'both').length, own = n('own'), alone = n('alone'), off = l.flatMap((w) => (w.state === 'done' && offOf(w, 'own')) || []), says = (k: number) => `in ${k} of ${all} ${all === 1 ? 'pair' : 'pairs'}`
+  return { ...(own ? { your_draft_delivered_nothing: says(own) } : {}), ...(alone ? { the_model_alone_delivered_nothing: says(alone) } : {}), ...(off.length ? { your_draft_did_not_keep_to_the_form: `${says(off.length)}: ${off.slice(-3).join('; ')}` } : {}) }
 }
 /** Nothing here says whose is whose before the choice, and neither which was made first, nor how long it took. */
-export const viewOf = (w: Work): WorkView => ({ id: w.id, state: w.state, ...(w.state === 'making' ? {} : { brief: w.brief }), ...(w.late ? { late: w.late } : {}), ...(w.chosen ? { chosen: w.chosen, a: w.a } : {}), ...(w.why ? { why: w.why } : {}), ...(w.doneAt ? { doneAt: w.doneAt } : {}) })
+export const viewOf = (w: Work): WorkView => ({ id: w.id, state: w.state, ...(w.state === 'making' ? {} : { brief: w.brief }), ...(w.late ? { late: w.late } : {}), ...(w.chosen ? { chosen: w.chosen, a: w.a } : {}), ...(w.why ? { why: w.why } : {}), ...(w.doneAt ? { doneAt: w.doneAt } : {}), ...offs(w) })
 
 export type WorksHost = {
   now(): number; random(): number
@@ -104,7 +108,8 @@ export function makeWorks(h: WorksHost) {
     if (r.kind === 'briefs' && r.briefs) (v.works ??= []).push(...r.briefs.map((brief): Work => ({ id: id(4), brief, at: h.now(), first: side(), a: side(), state: 'making' })))
     else if (r.kind === 'make' && todo && 'w' in todo && r.brief === todo.w.brief) {
       const { w } = todo
-      w[todo.side] = r.made ? { file: r.to, ms: r.took ?? 0 } : 'none'
+      const off = r.made?.form && offForm(w.brief, r.made.form)
+      w[todo.side] = r.made ? { file: r.to, ms: r.took ?? 0, ...(off ? { off } : {}) } : 'none'
       if (w.own !== undefined && w.alone !== undefined) both(l, v, w)
     }
     if (!next(l)) finish(l)
@@ -160,7 +165,7 @@ export function makeWorks(h: WorksHost) {
       if (why) w.why = why
       w.state = 'done'; w.doneAt = h.now()
       const files = await hand(l, v, w), t = tallyOf(v.works!), missed = missedOf(v.works!)
-      h.tell(l, `Your person chose between two ${NAMES[l.work?.kind ?? 'film']}s for “${w.brief}” (version ${v.n} of your draft “${l.name}”): ${w.chosen === 'own' ? 'the one by your draft' : w.chosen === 'alone' ? 'the one by the model alone' : w.chosen === 'same' ? 'both are the same to them' : w.chosen === 'none' ? 'neither is good' : 'they named none of the two'}.${w.why ? ` In their words: ${JSON.stringify(w.why)}` : ''}${files.length ? ` Both are in your home folder now, so look at them: ${files.join(' and ')}.` : ''}${v.state === 'done' && !t.open ? ` All pairs of this version are chosen: your draft ${t.own}, the model alone ${t.alone}${t.same ? `, no difference ${t.same}` : ''}. ${missed.your_draft_delivered_nothing ? `It delivered nothing ${missed.your_draft_delivered_nothing}. ` : ''}${t.word === 'better' ? 'That is more than luck.' : t.word === 'worse' ? 'The model alone is better without the draft.' : 'That can still be luck.'} Write the draft again where you see why it lost, and hand it in with train_draft; the lab writes new briefs then.` : ''}`)
+      h.tell(l, `Your person chose between two ${NAMES[l.work?.kind ?? 'film']}s for “${w.brief}” (version ${v.n} of your draft “${l.name}”): ${w.chosen === 'own' ? 'the one by your draft' : w.chosen === 'alone' ? 'the one by the model alone' : w.chosen === 'same' ? 'both are the same to them' : w.chosen === 'none' ? 'neither is good' : 'they named none of the two'}.${w.why ? ` In their words: ${JSON.stringify(w.why)}` : ''}${offOf(w, 'own') ? ` Yours did not keep to the form that was asked for: ${offOf(w, 'own')}. Your person was told.` : ''}${files.length ? ` Both are in your home folder now, so look at them: ${files.join(' and ')}.` : ''}${v.state === 'done' && !t.open ? ` All pairs of this version are chosen: your draft ${t.own}, the model alone ${t.alone}${t.same ? `, no difference ${t.same}` : ''}. ${missed.your_draft_delivered_nothing ? `It delivered nothing ${missed.your_draft_delivered_nothing}. ` : ''}${t.word === 'better' ? 'That is more than luck.' : t.word === 'worse' ? 'The model alone is better without the draft.' : 'That can still be luck.'} Write the draft again where you see why it lost, and hand it in with train_draft; the lab writes new briefs then.` : ''}`)
       return l
     },
     now(l: Line, r: Run | null): WorksNow | null {

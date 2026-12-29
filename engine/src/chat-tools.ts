@@ -11,6 +11,7 @@ import type { Brain } from "./brain.ts";
 import { heardIn, ONLY_PERSON, roomOf, roomsNow } from "./chat.ts";
 import type { ChatClient, ChatFile } from "./chat.ts";
 import type { Config } from "./config.ts";
+import { lookedAt } from "./film-tools.ts";
 
 const MAX_FILES = 20;
 const MAX_FILE = 100 * 1024 * 1024;
@@ -31,6 +32,7 @@ export async function sendFiles(chat: ChatClient, config: Config, files: string[
     if (fs.realpathSync(p) === (fs.existsSync(config.accountsFile) ? fs.realpathSync(config.accountsFile) : null)) throw new Error("your passwords stay with you");
     return p;
   });
+  lookedAt(paths, config.homeDir);
   const out: ChatFile[] = [];
   for (const p of paths) out.push(await chat.upload(p, name ?? path.basename(p)));
   return out;
@@ -94,8 +96,10 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
     { text: z.string().min(1).max(4000), room: room.optional(), files: z.array(z.string()).max(MAX_FILES).optional(), answers: z.number().int().optional() },
     async (a) => {
       const to = a.room === undefined ? null : roomOf(brain, a.room);
-      const files = await sendFiles(chat, config, a.files ?? []);
       const named = namedFiles(a.text, home, a.files ?? []);
+      // a film that goes along by its name alone is looked at first too
+      if (!to) lookedAt(named, home);
+      const files = await sendFiles(chat, config, a.files ?? []);
       if (!to) {
         // what it writes about stands with the words, also when it forgot to attach it
         const along: ChatFile[] = [];
