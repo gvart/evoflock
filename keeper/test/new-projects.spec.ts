@@ -386,6 +386,8 @@ const IDEAS = [{ title: 'Split the slow map test in two', hope: 'Should cut two 
 const numberOf = (who: number, name: string) => ({ project: work.projects.seenBy({ creature: who, life: 1 })!.projects.find((p) => p.name === name)!.project })
 /** One that goes on, with something tried of each kind. */
 function goesOn(name: string, who = 2): number {
+  // an agent is at one step at a time: what the tests before left with it is over
+  for (const p of work.projects.list()) if (!['done', 'ended'].includes(p.state) && p.team.some((x) => x.id === who)) work.projects.end(p.id)
   const { id } = work.projects.create({ name, about: `${name}, from now on`, team: [who], lead: who, most: 5, mostWeek: 0.1, mostHours: 10, endless: true, rhythm: { zone: 'UTC' } }), mine = numberOf(who, name)
   work.step(who, 'plan', { ...mine, steps: [...IDEAS, { title: 'Run the slow tests side by side', hope: 'Half the time' }, { title: 'Shorter error texts', hope: 'Fewer issues' }, { title: 'A weekly update of small packages' }] })
   work.projects.start(id)
