@@ -46,12 +46,19 @@ const kindOf = (name) => { const e = /\.(\w+)$/.exec(name)?.[1]?.toLowerCase(); 
 /** Something long that opens beside the chat. `text`: what is in it, else `url` to ask for it. */
 export const textCard = ({ name, text, url, line = '', title = name, live = null }) => html`<button type="button" class="mcd" aria-label=${`Open ${title}`} onclick=${() => openText({ name, text, url, live })}><span class="mci" aria-hidden="true">${icon(live ? 'page' : 'file', 22)}</span><span><b class="el">${title}</b><small>${kindOf(name)}${line ? ` · ${line}` : text === undefined ? '' : ` · ${text.split('\n').length} lines`}${live ? ' · Open it' : ''}</small></span></button>`
 
-/** The items of a list, and the lists in them. */
+const numbered = (x) => /\d/.test(x.mark)
+/** The items of a list, and the lists in them. Points under a numbered line belong to it, also when they are not indented. */
 function list(items) {
-  const first = items[0], l = []
-  for (const it of items) { if (it.in > first.in && l.length) l.at(-1).kids.push(it); else l.push({ ...it, kids: [] }) }
-  const rows = l.map((x) => { const box = /^\[([ xX])\]\s+/.exec(x.text); return html`<li class=${box ? 'bxd' : null}>${box ? html`<span role="img" aria-label=${box[1] === ' ' ? 'to do' : 'done'}>${box[1] === ' ' ? '☐' : '☑'}</span> ` : ''}${inline(box ? x.text.slice(box[0].length) : x.text)}${x.kids.length ? list(x.kids) : ''}</li>` })
-  return /\d/.test(first.mark) ? html`<ol start=${parseInt(first.mark, 10)}>${rows}</ol>` : html`<ul>${rows}</ul>`
+  const first = items[0], ol = numbered(first), l = []
+  for (const [i, it] of items.entries()) {
+    if (l.length && (it.in > first.in || (ol && !numbered(it)))) l.at(-1).kids.push(it)
+    else if (!ol && numbered(it)) return [list(items.slice(0, i)), list(items.slice(i))]
+    else l.push({ ...it, kids: [] })
+  }
+  // The numbers are the ones that were written. The same one on every line means: count for me.
+  const nr = (x) => parseInt(x.mark, 10), count = !ol || l.every((x) => nr(x) === nr(first))
+  const rows = l.map((x) => { const box = /^\[([ xX])\]\s+/.exec(x.text); return html`<li class=${box ? 'bxd' : null} value=${count ? null : nr(x)}>${box ? html`<span role="img" aria-label=${box[1] === ' ' ? 'to do' : 'done'}>${box[1] === ' ' ? '☐' : '☑'}</span> ` : ''}${inline(box ? x.text.slice(box[0].length) : x.text)}${x.kids.length ? list(x.kids) : ''}</li>` })
+  return ol ? html`<ol start=${nr(first)}>${rows}</ol>` : html`<ul>${rows}</ul>`
 }
 /** All of what somebody wrote. A line of its own stays one, as it was typed. */
 export function rich(text) {

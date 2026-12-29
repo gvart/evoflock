@@ -268,6 +268,20 @@ test('words have form: typed as marks, put there by buttons and keys, and nothin
   expect(wrong).toEqual([])
 })
 
+test('numbers in a list are the ones that were written, whatever stands between them', async ({ page }) => {
+  const wrong = await enter(page), r = await room(page)
+  /** Every list of the newest message: what stands before each line of it, as the browser counts. */
+  const marks = () => front(page).locator('.rch').first().evaluate((x) => [...x.querySelectorAll('ol, ul')].map((l) => { let n = l.tagName === 'OL' ? (l as HTMLOListElement).start - 1 : NaN; return [...l.children].map((li) => (Number.isNaN(n) ? '•' : (n = li.hasAttribute('value') ? (li as HTMLLIElement).value : n + 1))).join(' ') }))
+  const say = async (text: string, last: string) => { v.say(1, r.id, text); await expect(front(page)).toContainText(last); return marks() }
+  // numbered headings with points under them that are not indented
+  expect(await say('1. **Take over**\n- a\n- b\n- c\n- d\n- e\n- f\n\n2. **Factory**\n\n3. **Channel**\n- g\n- h\n- the end', 'the end')).toEqual(['1', '• • • • • •', '2', '3', '• • •'])
+  expect(await say('1. One\n- a\n  - deeper\n- b\n2. Two\n   - c\n4. Four, it is done', 'it is done')).toEqual(['1 2 4', '• •', '•', '•'])
+  // the same number on every line means: count for me; points and then numbers are two lists
+  expect(await say('1. x\n1. y\n1. last of three', 'last of three')).toEqual(['1 2 3'])
+  expect(await say('- p\n- q\n1. r\n2. all of it', 'all of it')).toEqual(['• •', '1 2'])
+  expect(wrong).toEqual([])
+})
+
 test('a long text that is pasted comes along as a card, and opens beside the chat; so does an agent’s long code', async ({ page }) => {
   const wrong = await enter(page), r = await room(page), code = Array.from({ length: 40 }, (_, i) => `def tide_${i}(now):`).join('\n')
   // a short one goes into the box by itself
