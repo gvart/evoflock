@@ -5,15 +5,16 @@ import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gitEnv } from '../../engine/src/connections.ts'
-import { APP, github } from './fixtures/github.ts'
-import { WORD, world } from './fixtures/tools-world.ts'
+import { github, lockedFor } from './fixtures/github.ts'
+import { plain, WORD, world } from './fixtures/tools-world.ts'
 import { gitAddress, readPush, readReport } from '../src/github-git.ts'
-import { GITHUB } from '../src/github-app.ts'
+import { GITHUB, keepKeysIn } from '../src/github-app.ts'
+import { keyFor } from '../src/seal.ts'
 import { readStore, saveStore } from '../src/connection-store.ts'
 
 /** An agent with a connection to a stand-in GitHub, and git as its shell has it. */
 async function agent(t: TestContext, may = 'alone', more: object = {}) {
-  const hub = await github(t), x = await world(t, 'githubapp', APP, may, more)
+  const hub = await github(t), x = await world(t, 'githubapp', hub.signed, may, more)
   hub.add('gvart/tide-clock'); hub.add('gvart/evoflock', { private: false }); hub.add('gvart/elsewhere', { left: true }); hub.add('gvart/open', { left: true, private: false })
   const home = join(x.view, 'home'); mkdirSync(home)
   assert.ok(await x.its.list())
@@ -32,7 +33,7 @@ test('git works as it always does: clone, a branch of its own, push, push again,
   assert.equal((await x.git(at, 'config', 'remote.origin.url')).out.trim(), 'https://github.com/gvart/tide-clock')
   assert.doesNotMatch(readFileSync(x.file, 'utf8') + readFileSync(join(at, '.git', 'config'), 'utf8'), /SENTINEL|PRIVATE/)
   await x.commit(at, 'fix/clock')
-  assert.equal((await x.git(at, 'log', '-1', '--format=%an <%ae>')).out.trim(), 'Moss "the" first <9001+evoflock-ab12[bot]@users.noreply.github.com>')
+  assert.equal((await x.git(at, 'log', '-1', '--format=%an <%ae>')).out.trim(), 'Moss "the" first <4242+gvart@users.noreply.github.com>')
   let r = await x.git(at, 'push', '-u', 'origin', 'fix/clock'); assert.ok(r.ok, r.out)
   await x.commit(at, 'fix/clock')
   r = await x.git(at, 'push'); assert.ok(r.ok, r.out)
@@ -145,7 +146,26 @@ test('a key that ended is made new, and the jobs hear of new issues', async (t) 
   assert.equal((await x.test()).say, 'It works, with 2 projects.')
   x.hub.good.clear()
   assert.equal((await x.use('read_issue', { project: 'tide-clock', number: 3 })).text, 'By an hour')
+  assert.equal(x.hub.g.keys, 1)
+  // before it ends, once for all who ask at the same time, and kept over a new start
+  const s = readStore(x.dir), grant = (key: string, next: string, until: number) => { s.connections[0]!.values.grant = JSON.stringify({ key, next, until }); saveStore(x.dir, s) }
+  grant('SENTINEL-key-1', 'SENTINEL-next-1', Date.now() + 60_000)
+  await Promise.all([1, 2].map((number) => x.use('read_issue', { project: 'tide-clock', number })))
   assert.equal(x.hub.g.keys, 2)
+  const kept = join(x.w.m.root, 'github.sealed'), place = { file: kept, key: keyFor(x.dir, 'connections'), what: 'newest keys for GitHub' }
+  assert.doesNotMatch(readFileSync(kept, 'utf8'), /SENTINEL/)
+  keepKeysIn(null); keepKeysIn(place)
+  assert.equal((await x.use('read_issue', { project: 'tide-clock', number: 3 })).number, 3)
+  assert.equal(x.hub.g.keys, 2)
+  // the site is away: the old one does as long as it is good, and then it is said what is missing
+  x.hub.g.away = true
+  grant('SENTINEL-key-2', 'SENTINEL-next-2', Date.now() + 5 * 60_000)
+  assert.equal((await x.use('read_issue', { project: 'tide-clock', number: 3 })).number, 3)
+  grant('SENTINEL-key-2', 'SENTINEL-next-2', Date.now() - 1)
+  await assert.rejects(x.use('read_issue', { project: 'tide-clock', number: 3 }), /evoflock.com cannot be reached/)
+  x.hub.g.away = false; x.hub.g.next = 'another'
+  assert.match((await x.test()).say, /The sign-in at GitHub has ended/)
+  x.hub.g.next = 'SENTINEL-next-2'
   const r = await x.send({ do: 'connection-news', id: x.id, repo: 'gvart/tide-clock' })
   assert.deepEqual(r.connect!.news!.map((n) => [n.n, n.belongs]), [[3, true]])
   assert.equal((await x.send({ do: 'connection-add', set: { kind: 'githubapp', name: 'x', values: {} } })).ok, false)
@@ -160,4 +180,32 @@ test('what git sends is read as git writes it', () => {
   assert.throws(() => readPush(Buffer.from(line('push-cert\0x'))), /not possible/)
   assert.deepEqual([...readReport(Buffer.from(line(`\x01${line('unpack ok\n')}${line('ok refs/heads/x\n')}${line('ng refs/heads/y no\n')}0000`)))], ['refs/heads/x'])
   assert.equal(gitAddress('/a/../info/refs'), null)
+})
+
+test('signing in: what comes back opens only here and once, the same account stays one connection, another is a second one', async (t) => {
+  const x = await agent(t), begin = async (more: object = {}) => { const r = await x.send({ do: 'connection-github', origin: 'http://evoflock.local:8080', ...more }); assert.ok(r.ok, r.error); return { state: r.connect!.state!, u: new URL(r.connect!.url!) } }
+  const end = (u: URL, v: object) => x.w.m.s.handle({ do: 'connection-signed', address: lockedFor(u, v) })
+  const as = (login: string, id: number, key: string) => ({ login, id, choose: `${GITHUB.web}/apps/evoflock/installations/new`, grant: { key, next: null, until: null } })
+  const a = await begin()
+  assert.equal(a.u.pathname, '/connect/github')
+  assert.equal(a.u.searchParams.get('back'), 'http://evoflock.local:8080/auth/github')
+  assert.equal((await x.send({ do: 'connection-github-state', state: a.state })).connect!.made, null)
+  // what was locked for another time, or changed on the way, does not open
+  const b = await begin(), other = lockedFor(b.u, as('northwind', 5, 'SENTINEL-n')).replace(b.state, a.state)
+  assert.match((await x.w.m.s.handle({ do: 'connection-signed', address: other })).error!, /not complete/)
+  let r = await end(a.u, as('northwind', 5, 'SENTINEL-n')); assert.ok(r.ok, r.error); plain(r)
+  assert.equal(r.connect!.about!.name, 'northwind')
+  assert.equal((await x.send({ do: 'connection-github-state', state: a.state })).connect!.made, r.connect!.about!.id)
+  assert.match((await end(a.u, as('northwind', 5, 'SENTINEL-n'))).error!, /connected already/)
+  // the account that is there already is signed in anew, with all that was set
+  r = await end(b.u, as('gvart', 4242, 'SENTINEL-key-0')); assert.equal(r.connect!.about!.id, x.id)
+  const l = (await x.send({ do: 'connection-list' })).connect!.connections!
+  assert.deepEqual(l.map((c) => [c.name, c.who, c.values.grant]), [['It', [2], { set: true, end: null }], ['northwind', [], { set: true, end: null }]])
+  // on its page another account does not take the place of this one
+  assert.match((await end((await begin({ id: x.id })).u, as('northwind', 5, 'SENTINEL-n'))).error!, /connected already as northwind/)
+  assert.match((await end((await begin({ id: x.id })).u, as('third', 6, 'SENTINEL-n'))).error!, /for gvart/)
+  const no = await begin()
+  assert.match((await x.send({ do: 'connection-signed', address: `http://x/auth/github?error=access_denied&state=${no.state}` })).error!, /said no/)
+  assert.match((await x.send({ do: 'connection-github-state', state: no.state })).connect!.told!, /said no/)
+  for (const address of ['http://x/auth/github?state=nobody&box=x', 'http://x/auth/github?box=x', `http://x/auth/github?state=${no.state}`]) assert.equal((await x.send({ do: 'connection-signed', address })).ok, false)
 })

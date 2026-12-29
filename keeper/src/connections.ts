@@ -6,7 +6,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { callWith, tryConnection } from './connection-call.ts'
 import { mailFile, mailText, newMails, type MailNews, type MailText } from './connection-mail.ts'
 import { isSecret, kindOf, KINDS, type Field, type Kind, type May, type Use, type Value, type Values } from './connection-kinds.ts'
-import { api, lookAgain, projectsOf, settingOf, type Obj } from './github-app.ts'
+import { settingOf, type Obj, type Project } from './github-app.ts'
+import { beginGithub, endGithub, GITHUB_BACK, madeGithub, sofar } from './github-sign.ts'
 import { hasTools } from './connection-tools.ts'
 import { beginSign, endSign } from './google-sign.ts'
 import { linkOf } from './tool-calendar.ts'
@@ -32,6 +33,8 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-sign'; id: string; port: number | null } | { do: 'connection-signed'; address: unknown }
   /** whether this creature asks before it changes something, also where the connection would let it do so alone */
   | { do: 'connection-asks'; creature: number; asks: unknown; far?: FarPlace }
+  /** a sign-in at GitHub: begun, with where the browser finds this house and which connection is signed in anew, and how far it is */
+  | { do: 'connection-github'; origin: string | null; id?: string } | { do: 'connection-github-state'; state: string }
   /** the projects at GitHub that it may work on, and what may be done in each */
   | { do: 'connection-projects'; id: string }
   /** what is new there, for the owner's own use (starts.ts): it only looks */
@@ -51,7 +54,7 @@ export type ConnectionView = { id: string; name: string; kind: string; kindName:
 export type NewsItem = { n: number; at: number; title: string; text: string; by: string; belongs: boolean; open: boolean; link: string | null }
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
 export type ProjectView = { id: number; name: string; private: boolean; link: string; may: May }
-export type ConnectionAnswer = { projects?: ProjectView[]; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+export type ConnectionAnswer = { projects?: ProjectView[]; /** of a sign-in at GitHub */ state?: string; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -265,6 +268,19 @@ export const kindsHere = (dir: string): ReadonlySet<string> => new Set(readStore
 /** Every password and key in there, so that they can be taken out of something. */
 export const connectionSecrets = (dir: string): string[] => readStore(dir).connections.flatMap((x) => (kindFor(x)?.fields ?? []).filter(isSecret).map((f) => x.values[f.id]).filter((v): v is string => typeof v === 'string' && v !== ''))
 
+type AtRelay = { port: number; models: string }
+const sentenceOf = (m: string) => `${m[0]!.toUpperCase()}${m.slice(1)}${/[.!?]$/.test(m) ? '' : '.'}`
+/** What GitHub says, asked by the relay: a key there is renewed again and again, and only one can hold the newest. */
+async function atGithub(relay: AtRelay | undefined, x: Connection, what: string): Promise<Obj> {
+  let r: Response, v: Obj
+  try {
+    if (!relay) throw new Error('there is none')
+    r = await fetch(`http://127.0.0.1:${relay.port}/github/${x.id}/${what}`, { redirect: 'error', signal: AbortSignal.timeout(TEST_MS + 5000), headers: { authorization: `Bearer ${readDesk(relay.models).ask}` } })
+    v = await r.json() as Obj
+  } catch { throw new Refused(503, 'GitHub cannot be asked right now') }
+  if (!r.ok) throw new Refused(r.status === 401 ? 503 : r.status, typeof v.error?.message === 'string' ? v.error.message : 'GitHub cannot be asked right now')
+  return v
+}
 /** What the relay keeps of the uses. */
 async function ofRelay(relay: { port: number; models: string }, query: string): Promise<Record<string, unknown>> {
   try {
@@ -370,12 +386,10 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       case 'connection-projects': {
         const x = known()
         if (itsKind(x).signs !== 'github') throw new Refused(400, 'this one has no projects')
-        // what was just chosen at GitHub counts at once
-        lookAgain(x.values)
-        const all = await projectsOf(x.values, AbortSignal.timeout(TEST_MS)).catch((err) => { throw err instanceof NotCalled ? new Refused(err.status, err.message) : new Refused(502, 'GitHub cannot be reached right now') })
+        const all = (await atGithub(relay, x, 'projects')).projects as Project[]
         return yes({ about: about(x), projects: all.map((p) => ({ id: p.id, name: p.name, private: p.private, link: p.link, may: settingOf(x.projects, p) })) })
       }
-      case 'connection-news': { const x = known(); return yes({ about: about(x), news: await issuesOf(x, c.repo) }) }
+      case 'connection-news': { const x = known(); return yes({ about: about(x), news: await issuesOf(x, c.repo, relay) }) }
       case 'connection-mails': { const x = known(); return yes({ about: about(x), mails: await newMails(x, c.mark) }) }
       case 'connection-mail': { const x = known(); return yes({ about: about(x), ...(c.file === undefined ? { mail: await mailText(x, c.mail) } : { file: await mailFile(x, c.mail, c.file) }) }) }
       case 'connection-asks': {
@@ -388,7 +402,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       }
       case 'connection-test': {
         const x = c.id === undefined ? made(c.set) : known(), kind = itsKind(x)
-        const test = await tryIt(x, kind)
+        const test = kind.signs === 'github' ? await atGithub(relay, x, 'try').then((v) => ({ ok: true, say: String(v.say) }), (err) => { if (!(err instanceof Refused)) throw err; return { ok: false, say: sentenceOf(err.message) } }) : await tryIt(x, kind)
         if (c.id !== undefined) {
           // as it is now: it may have been changed meanwhile
           s = readStore(dir)
@@ -404,7 +418,32 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         if (!x.values.client || !x.values.pass) throw new Refused(409, 'Type the Client ID and the Client secret first.')
         return yes({ about: about(x), url: beginSign(x.id, String(x.values.client), c.port as number | null, now()) })
       }
+      case 'connection-github': {
+        const again = c.id === undefined ? null : known()
+        if (again && itsKind(again).signs !== 'github') throw new Refused(400, 'nobody signs in at GitHub for this one')
+        try { const g = beginGithub(c.origin, again?.id ?? null, now()); return yes({ url: g.url, state: g.state }) } catch (err) { throw err instanceof NotCalled ? new Refused(err.status, err.message) : err }
+      }
+      case 'connection-github-state': {
+        try { const w = sofar(c.state, now()); return yes({ made: w.made, ...(w.wrong ? { told: w.wrong } : {}) }) } catch (err) { throw err instanceof NotCalled ? new Refused(err.status, err.message) : err }
+      }
       case 'connection-signed': {
+        if (typeof c.address === 'string' && c.address.includes(`${GITHUB_BACK}?`)) {
+          let got: ReturnType<typeof endGithub>
+          try { got = endGithub(c.address, now()) } catch (err) { throw err instanceof NotCalled ? new Refused(err.status, err.message) : err }
+          // the same account is never there twice: what was given and set for it stays
+          const same = s.connections.find((y) => kindFor(y)?.signs === 'github' && y.values.user === got.values.user), old = same ?? s.connections.find((y) => y.id === got.of)
+          if (got.of && old?.id !== got.of) throw new Refused(409, `You signed in as ${got.owner}, which is connected already as ${old!.name}.`)
+          if (got.of && !same) throw new Refused(409, `You signed in as ${got.owner}, and this connection is for ${old!.values.owner}. Connect the other account by itself.`)
+          if (!old && s.connections.length >= MAX_CONNECTIONS) throw new Refused(409, `there can be ${MAX_CONNECTIONS} connections`)
+          const kind = kindNow('githubapp'), free = (n: string) => !s.connections.some((y) => y.name.toLowerCase() === n.toLowerCase())
+          let name = got.owner
+          for (let i = 2; !free(name); i++) name = `${got.owner} ${i}`
+          const x: Connection = old ? { ...old, values: got.values } : { id: newId('c'), name, kind: kind.id, guide: kind.guide, values: got.values, may: 'alone', given: [] }
+          delete x.test
+          if (old) put(x); else save({ connections: [...s.connections, x] })
+          madeGithub(got.state, x.id)
+          return yes({ about: about(x) })
+        }
         const got = await endSign(c.address, (id) => { const x = s.connections.find((y) => y.id === id); return x?.values.client && x.values.pass ? { client: String(x.values.client), pass: String(x.values.pass) } : null }, now()).catch((err) => { throw err instanceof NotCalled ? new Refused(err.status, err.message) : err })
         // as it is now: it may have been changed meanwhile
         s = readStore(dir)
@@ -436,13 +475,13 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
 const MAX_NEWS_TEXT = 20_000
 const str = (v: unknown, max: number) => { const s = typeof v === 'string' ? v : ''; return s.length > max ? `${s.slice(0, max)}…` : s }
 /** The newest issues of a project on GitHub, closed ones too. Pull requests are counted among them there, and are left out. */
-async function issuesOf(x: Connection, repo: unknown): Promise<NewsItem[]> {
+async function issuesOf(x: Connection, repo: unknown, relay?: AtRelay): Promise<NewsItem[]> {
   if (x.kind !== 'github' && x.kind !== 'githubapp') throw new Refused(409, `nothing can wait for news from ${kindFor(x)?.name ?? 'this'} yet`)
   if (typeof repo !== 'string' || !/^[\w-][\w.-]{0,99}\/[\w-][\w.-]{0,99}$/.test(repo)) throw new Refused(400, 'the project must be like owner/project')
-  if (x.kind === 'githubapp') return issuesIn(await api(x.values, AbortSignal.timeout(TEST_MS), `/repos/${repo}/issues?state=all&sort=created&direction=desc&per_page=50`).catch((err) => {
-    if (!(err instanceof NotCalled)) throw new Refused(502, `${x.name}: GitHub cannot be reached right now`)
+  if (x.kind === 'githubapp') return issuesIn((await atGithub(relay, x, `issues?project=${encodeURIComponent(repo)}`).catch((err) => {
+    if (!(err instanceof Refused)) throw err
     throw err.status === 404 || err.status === 410 ? new Refused(409, `there is no ${repo} with issues, or ${x.name} may not see it`) : new Refused(502, `${x.name}: ${err.message}`)
-  }))
+  })).issues)
   let r: Awaited<ReturnType<typeof callWith>>
   try { r = await callWith(x, { method: 'GET', path: `/repos/${repo}/issues?state=all&sort=created&direction=desc&per_page=50` }, { ms: TEST_MS, may: 'look' }) } catch (err) { if (err instanceof NotCalled) throw new Refused(502, `${x.name}: ${err.message}`); throw err }
   if (r.status === 401) throw new Refused(409, `${x.name} does not accept its key any more`)

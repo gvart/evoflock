@@ -7,7 +7,7 @@ import type { NewUse, Uses } from './connection-uses.ts'
 import { fileOf, hasTools, isToolCall, readyTool, toolPlace, tryTools } from './connection-tools.ts'
 import { Refused } from './formats.ts'
 import type { Held, HeldFiles } from './held-files.ts'
-import { botOf, ownersOf } from './github-app.ts'
+import { api, lookAgain, mailOf, ownersOf, projectsOf } from './github-app.ts'
 import { gitAddress, gitRoute } from './github-git.ts'
 import { partOf, sizeOfFile, Unsure, type At } from './tool-kit.ts'
 
@@ -253,7 +253,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
     const mine = (s = store()) => s.connections.filter((c) => c.given.some((g) => g.creature === me) && kindFor(c)?.use && !closedFor(s, c, me))
     // an engine from before there were questions knows only look and alone, and leaves out what says anything else
     const about = (c: Connection, s = store()) => { const may = mayNow(s, c, me); return { id: c.id, name: c.name, kind: kindFor(c)!.name, ...(hasTools(c.kind) ? { tools: true } : {}), ...(may === 'ask' ? { may: 'alone', asks: true } : { may }) } }
-    if (address === '/connections' && req.method === 'GET') { const s = store(); return json(res, { connections: await Promise.all(mine(s).map(async (c) => ({ ...about(c, s), ...(kindFor(c)!.signs === 'github' ? { git: { owners: await ownersOf(c.values), email: botOf(c.values).email } } : {}) }))) }) }
+    if (address === '/connections' && req.method === 'GET') { const s = store(); return json(res, { connections: await Promise.all(mine(s).map(async (c) => ({ ...about(c, s), ...(kindFor(c)!.signs === 'github' ? { git: { owners: await ownersOf(c.values), email: mailOf(c.values) } } : {}) }))) }) }
     const [, repos, below] = /^\/connections\/git\/([a-z0-9]{1,40})(\/.*)$/.exec(address) ?? []
     if (repos) return git(req, res, me, repos, below!, query, mine)
     if (/^\/connections\/asks(\/|$)/.test(address)) {
@@ -348,6 +348,19 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       if (!all) throw new Refused(503, 'what was done cannot be read')
       const q = new URLSearchParams(query), of = q.get('of'), before = q.get('before')
       return json(res, of === null ? { today: all.today() } : { uses: all.of(of, before === null ? null : Number(before)) })
+    }
+    // what a person looks at of GitHub, asked here because here is the newest key
+    const [, one, what] = /^\/github\/([a-z0-9]{1,40})\/(projects|issues|try)$/.exec(address) ?? []
+    if (one) {
+      const c = readable().connections.find((x) => x.id === one && kindFor(x)?.signs === 'github'), signal = AbortSignal.timeout(20_000)
+      if (!c) throw new Refused(404, 'no such connection')
+      try {
+        if (what === 'issues') return json(res, { issues: await api(c.values, signal, `/repos/${new URLSearchParams(query).get('project')!.split('/').map(encodeURIComponent).join('/')}/issues?state=all&sort=created&direction=desc&per_page=50`) })
+        // what was just chosen there counts at once
+        lookAgain(c.values)
+        if (what === 'projects') return json(res, { projects: await projectsOf(c.values, signal) })
+        return json(res, { say: await tryTools(c.kind, atOf(c, {}, signal)) })
+      } catch (err) { if (err instanceof Refused) throw err; throw new Refused(502, 'GitHub cannot be reached right now') }
     }
     const a = asks()
     if (!a) throw new Refused(503, 'what waits for a yes cannot be read')

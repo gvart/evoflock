@@ -101,7 +101,7 @@ export async function gitRoute(req: IncomingMessage, res: ServerResponse, to: { 
       ...(body ? { 'content-type': said('content-type') ?? `application/x-${service}-request`, ...(said('content-encoding') === 'gzip' ? { 'content-encoding': 'gzip' } : {}) } : {}), ...(key ? { authorization: `Basic ${Buffer.from(`x-access-token:${key}`).toString('base64')}` } : {}) }, ...(body ? { body: body as any, duplex: 'half' } : {}) } as RequestInit)
     // one that everybody can see, and that was not chosen here, is read as anybody reads it. What is sent can be sent only once: the first
     // question, a moment before, has seen to it that the key is good
-    return !p ? call(null) : body ? withKey(o.values, signal, once(call)) : withKey(o.values, signal, call)
+    return !p ? call(null) : body ? withKey(o.values, once(call)) : withKey(o.values, call)
   }
   const refused = async (r: Response) => {
     await r.body?.cancel()

@@ -1,28 +1,73 @@
-import { createSign } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import type { May, Values } from './connection-kinds.ts'
 import { Refused } from './formats.ts'
+import { readSealed, writeSealed, type Place } from './seal.ts'
 import { forgotten, remembered, sizeOf, Unsure } from './tool-kit.ts'
 
-/** How this home speaks to GitHub: as an app of its own there, which the person made with one press (github-sign.ts). Its
- *  private key makes a pass for ten minutes, and that a key for one hour, only for the projects the person chose. No answer of this
- *  file holds one of them. */
-export const GITHUB = { web: 'https://github.com', api: 'https://api.github.com' }
+/** How this home speaks to GitHub: with what the person allowed the app Evoflock there (github-sign.ts). It reaches only the
+ *  projects they chose. The key ends after some hours, and only evoflock.com can have it made new, because only the site has the secret of the
+ *  app. The keys themselves are here and nowhere else, and no answer of this file holds one. */
+export const GITHUB = { web: 'https://github.com', api: 'https://api.github.com', site: 'https://evoflock.com' }
 export type Obj = Record<string, any>
-/** `main`: the branch that nobody but the person changes. */
-export type Project = { id: number; name: string; private: boolean; main: string; link: string }
-type Home = { id: number; link: string; paused: boolean }
+/** `main`: the branch that nobody but the person changes. `write`: the person themself may change it there. */
+export type Project = { id: number; name: string; private: boolean; main: string; link: string; write: boolean }
+/** What a sign-in gave. `until`: when the key ends; null: never */
+export type Grant = { key: string; next: string | null; until: number | null }
 
-const MB = 1024 * 1024, MAX_PROJECTS = 1000
-const AGENT = 'evoflock'
-/** What is remembered of one app. It is the same for whoever asks. */
-const about = (v: Values) => ({ key: `github ${String(v.app)} ${String(v.key).slice(-60)}`, now: Date.now() })
+const MB = 1024 * 1024, MAX_PROJECTS = 2000
+const AGENT = 'evoflock', EARLY_MS = 10 * 60_000
 const plain = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+const mark = (s: unknown) => createHash('sha256').update(String(s)).digest('hex')
+/** What is remembered of one sign-in. It is the same for whoever asks. */
+const about = (v: Values) => ({ key: `github ${mark(v.grant)}`, now: Date.now() })
+const AGAIN = 'the sign-in at GitHub has ended. Your person has to sign in again on the page of this connection'
 
-/** What proves that it is this app, for a few minutes. A clock that is a little wrong does no harm. */
-function pass(v: Values): string {
-  const s = Math.floor(Date.now() / 1000), part = (x: object) => Buffer.from(JSON.stringify(x)).toString('base64url')
-  const text = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({ iat: s - 60, exp: s + 540, iss: String(v.app) })}`
-  return `${text}.${createSign('RSA-SHA256').update(text).sign(String(v.key)).toString('base64url')}`
+export function grantFrom(v: unknown): Grant | null {
+  try {
+    const g = (typeof v === 'string' ? JSON.parse(v) : v) as Obj
+    return typeof g?.key === 'string' && g.key && (g.next === null || typeof g.next === 'string') && (g.until === null || Number.isFinite(g.until)) ? { key: g.key, next: g.next, until: g.until } : null
+  } catch { return null }
+}
+/** The newest keys, by the mark of the sign-in they came from. Each makes the one before it worthless, so they are written down as
+ *  soon as they are here: by the relay alone, in a file of its own, locked as the connections are. */
+let where: Place | null = null
+const newest = new Map<string, Grant>(), renewing = new Map<string, Promise<Grant>>()
+export function keepKeysIn(p: Place | null): void {
+  where = p
+  newest.clear()
+  if (p) try { for (const [k, g] of Object.entries((readSealed(p) ?? {}) as Obj)) { const x = grantFrom(g); if (x) newest.set(k, x) } } catch (err) { console.error('the newest keys for GitHub:', (err as Error).message) }
+}
+function keep(k: string, g: Grant): void {
+  newest.delete(k); newest.set(k, g)
+  while (newest.size > 200) newest.delete(newest.keys().next().value!)
+  // it still works until the next start
+  if (where) try { writeSealed(where, Object.fromEntries(newest)) } catch (err) { console.error('the newest keys for GitHub could not be saved:', (err as Error).message) }
+}
+async function renewed(k: string, g: Grant): Promise<Grant> {
+  if (!g.next) throw new Refused(422, AGAIN)
+  let r: Response, x: Obj
+  try {
+    r = await fetch(`${GITHUB.site}/connect/github/renew`, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { 'content-type': 'application/json', 'user-agent': AGENT }, body: JSON.stringify({ next: g.next }) })
+    x = await r.json().catch(() => ({})) as Obj
+  } catch { throw new Refused(502, 'evoflock.com cannot be reached, and only it can renew the sign-in at GitHub. Try again later') }
+  if (r.status === 422) throw new Refused(422, AGAIN)
+  const got = r.ok ? grantFrom(x) : null
+  if (!got) throw new Refused(502, 'evoflock.com could not renew the sign-in at GitHub. Try again later')
+  keep(k, got)
+  return got
+}
+/** The key as it is now. `was`: one that GitHub did not accept any more. */
+async function keyNow(v: Values, was?: string): Promise<string> {
+  const k = mark(v.grant), g = newest.get(k) ?? grantFrom(v.grant)
+  if (!g) throw new Refused(409, 'nobody has signed in at GitHub for this connection yet')
+  if (was ? g.key !== was : g.until === null || g.until - EARLY_MS > Date.now()) return g.key
+  const going = renewing.get(k) ?? renewed(k, g).finally(() => renewing.delete(k))
+  renewing.set(k, going)
+  try { return (await going).key } catch (err) {
+    // the old one is good for some minutes yet
+    if (!was && g.until !== null && g.until - 30_000 > Date.now() && err instanceof Refused && err.status === 502) return g.key
+    throw err
+  }
 }
 const headers = (auth: string, more: Record<string, string> = {}) => ({ accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': AGENT, authorization: `Bearer ${auth}`, ...more })
 async function read(r: Response): Promise<any> {
@@ -39,76 +84,51 @@ function wrong(status: number, v: Obj, r: Response, changes: boolean): Refused {
   if (status === 403 && /not accessible by integration/i.test(said)) return new Refused(403, 'GitHub does not allow this with this connection')
   return new Refused(status === 401 ? 422 : status >= 400 ? status : 502, `GitHub said no${said ? `: ${said}` : ` (${status})`}`)
 }
-const GONE = 'GitHub does not know this app any more. Your person has to connect GitHub again'
-
-/** The account it was let into, or null as long as the person has not chosen any projects. There is never more than one: such an app is only
- *  for the account that made it. */
-export const homeOf = (v: Values, signal: AbortSignal, ms = 60_000): Promise<Home | null> => remembered(about(v), 'home', async () => {
-  const r = await fetch(`${GITHUB.api}/app/installations`, { redirect: 'error', signal, headers: headers(pass(v)) }), l = await read(r)
-  if (r.status === 401 || r.status === 404) throw new Refused(422, GONE)
-  if (!r.ok || !Array.isArray(l)) throw wrong(r.status, l, r, false)
-  const x = (l as Obj[]).find((y) => String(y.account?.login).toLowerCase() === String(v.owner).toLowerCase())
-  return x ? { id: Number(x.id), link: String(x.html_url), paused: !!x.suspended_at } : null
-}, ms)
 export const NOT_CHOSEN = 'No project is chosen at GitHub yet. Your person does that on the page of this connection'
-/** The key for the next hour. */
-const keyNow = (v: Values, signal: AbortSignal): Promise<string> => remembered(about(v), 'key', async () => {
-  const home = await homeOf(v, signal)
-  if (!home) { forgotten(about(v), 'home'); throw new Refused(409, NOT_CHOSEN) }
-  if (home.paused) throw new Refused(409, 'This app is suspended at GitHub. Your person can switch it on again there')
-  const r = await fetch(`${GITHUB.api}/app/installations/${home.id}/access_tokens`, { method: 'POST', redirect: 'error', signal, headers: headers(pass(v)) }), t = await read(r)
-  if (r.status === 404) { forgotten(about(v), 'home'); throw new Refused(409, NOT_CHOSEN) }
-  if (r.status === 401) throw new Refused(422, GONE)
-  if (!r.ok || typeof t.token !== 'string') throw wrong(r.status, t, r, false)
-  return t.token
-}, 50 * 60_000)
-const stale = (v: Values) => { for (const k of ['key', 'home', 'projects']) forgotten(about(v), k) }
 /** After the person changed something at GitHub, so that it counts at once. */
-export const lookAgain = stale
+export const lookAgain = (v: Values): void => forgotten(about(v), 'projects')
 
-/** One call with the key of this hour. One that ended before its time is made new once. */
-export async function withKey(v: Values, signal: AbortSignal, call: (key: string) => Promise<Response>): Promise<Response> {
-  const r = await call(await keyNow(v, signal))
+/** One call with the key as it is now. When it ended before its time it is made new once. */
+export async function withKey(v: Values, call: (key: string) => Promise<Response>): Promise<Response> {
+  const key = await keyNow(v), r = await call(key)
   if (r.status !== 401) return r
   await r.body?.cancel()
-  stale(v)
-  return call(await keyNow(v, signal))
+  return call(await keyNow(v, key))
 }
 /** Asks GitHub's API. It throws what is wrong. */
 export async function api(v: Values, signal: AbortSignal, path: string, body?: Obj, method = body ? 'POST' : 'GET'): Promise<any> {
-  const r = await withKey(v, signal, (k) => fetch(GITHUB.api + path, { method, redirect: method === 'GET' ? 'follow' : 'error', signal, headers: headers(k, body ? { 'content-type': 'application/json' } : {}), ...(body ? { body: JSON.stringify(body) } : {}) }))
+  const r = await withKey(v, (k) => fetch(GITHUB.api + path, { method, redirect: method === 'GET' ? 'follow' : 'error', signal, headers: headers(k, body ? { 'content-type': 'application/json' } : {}), ...(body ? { body: JSON.stringify(body) } : {}) }))
   const x = r.status === 204 ? {} : await read(r)
   if (!r.ok) throw wrong(r.status, x, r, method !== 'GET')
   return x
 }
 /** Reads anything there, as it comes. A redirect, such as to a log, is followed without the key. */
 export async function rawOf(v: Values, signal: AbortSignal, path: string, accept: string, max: number): Promise<{ type: string; body: Buffer }> {
-  let r = await withKey(v, signal, (k) => fetch(GITHUB.api + path, { redirect: 'manual', signal, headers: headers(k, { accept }) }))
+  let r = await withKey(v, (k) => fetch(GITHUB.api + path, { redirect: 'manual', signal, headers: headers(k, { accept }) }))
   const to = r.status >= 300 && r.status < 400 ? URL.parse(r.headers.get('location') ?? '') : null
-  if (to) { await r.body?.cancel(); r = to.origin === new URL(GITHUB.api).origin ? await withKey(v, signal, (k) => fetch(to, { redirect: 'error', signal, headers: headers(k, { accept }) })) : await fetch(to, { redirect: 'error', signal, headers: { 'user-agent': AGENT } }) }
+  if (to) { await r.body?.cancel(); r = to.origin === new URL(GITHUB.api).origin ? await withKey(v, (k) => fetch(to, { redirect: 'error', signal, headers: headers(k, { accept }) })) : await fetch(to, { redirect: 'error', signal, headers: { 'user-agent': AGENT } }) }
   if (!r.ok) throw wrong(r.status, await read(r), r, false)
   return { type: r.headers.get('content-type') ?? 'text/plain', body: await sizeOf(r, max) }
 }
-export const projectOf = (x: Obj): Project => ({ id: Number(x.id), name: String(x.full_name), private: x.private !== false, main: String(x.default_branch ?? 'main'), link: String(x.html_url) })
-/** Those the person chose for it at GitHub. */
+export const projectOf = (x: Obj): Project => ({ id: Number(x.id), name: String(x.full_name), private: x.private !== false, main: String(x.default_branch ?? 'main'), link: String(x.html_url), write: x.permissions?.push !== false })
+/** Those the person chose for Evoflock at GitHub, in their own account and in every organization. */
 export const projectsOf = (v: Values, signal: AbortSignal): Promise<Project[]> => remembered(about(v), 'projects', async () => {
-  const out: Project[] = []
-  for (let page = 1; out.length < MAX_PROJECTS; page++) {
-    const x = await api(v, signal, `/installation/repositories?per_page=100&page=${page}`), l = (x.repositories ?? []) as Obj[]
-    out.push(...l.map(projectOf))
-    if (l.length < 100) break
+  const out = new Map<number, Project>()
+  const pages = async (path: string, name: string, each: (x: Obj) => unknown) => {
+    for (let page = 1; page <= 20; page++) { const l = ((await api(v, signal, `${path}?per_page=100&page=${page}`))[name] ?? []) as Obj[]; for (const x of l) await each(x); if (l.length < 100) return }
   }
-  return out.sort((a, b) => a.name.localeCompare(b.name))
+  await pages('/user/installations', 'installations', (i) => (i.suspended_at || out.size >= MAX_PROJECTS ? undefined : pages(`/user/installations/${Number(i.id)}/repositories`, 'repositories', (x) => out.set(Number(x.id), projectOf(x)))))
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name))
 }, 60_000)
 
-/** What an agent may do in a project: change it by itself, ask before it opens or says something there, or only read. What the person did not
- *  set follows from who sees the project. It is kept by the number of the project, which stays when it gets another name. */
+/** What an agent may do in a project: change it by itself, ask before it opens or says something there, or only read. Where the person themself may
+ *  only read, so may the agent. What they did not set follows from who sees the project. It is kept by the number of the project, which stays when it gets another name. */
 export type Projects = Record<string, May>
-export const settingOf = (set: Projects | undefined, p: Pick<Project, 'id' | 'private'>): May => set?.[String(p.id)] ?? (p.private ? 'alone' : 'ask')
+export const settingOf = (set: Projects | undefined, p: Pick<Project, 'id' | 'private' | 'write'>): May => (!p.write ? 'look' : null) ?? set?.[String(p.id)] ?? (p.private ? 'alone' : 'ask')
 export const stricter = (a: May, b: May): May => (a === 'look' || b === 'look' ? 'look' : a === 'ask' || b === 'ask' ? 'ask' : 'alone')
 
-/** Whose name stands on what is done with git. */
-export const botOf = (v: Values): { name: string; email: string } => ({ name: `${v.slug}[bot]`, email: `${v.bot ? `${v.bot}+` : ''}${v.slug}[bot]@users.noreply.github.com` })
+/** What GitHub knows the person by, without their real address. */
+export const mailOf = (v: Values): string => `${v.user}+${v.owner}@users.noreply.github.com`
 /** Whose projects they are: git asks this connection for these. It never waits long, a wake stands behind it. */
 export async function ownersOf(v: Values): Promise<string[]> {
   const own = typeof v.owner === 'string' && v.owner ? [v.owner] : []

@@ -16,6 +16,8 @@ import { checkOther, claudeRoute } from './claude-way.ts'
 import { makeTill, PAID, type End, type Paid } from './till.ts'
 import { FAR_BASE, FAR_HEADER, farHost, farOf } from './far.ts'
 import { creatureWith } from './connection-store.ts'
+import { keepKeysIn } from './github-app.ts'
+import { keyFor } from './seal.ts'
 
 export { LAST_WAKE_MS, PAID } from './till.ts'
 
@@ -34,6 +36,8 @@ export type RelayOptions = {
   asks?: string
   /** the folder of the large files that such calls send; without it none is taken */
   files?: string
+  /** the file of the newest keys for GitHub (github-app.ts) */
+  github?: string
   /** the file of what was done with the connections; without it none that costs money is used */
   uses?: string
   /** what paid models cost; no other call touches it */
@@ -123,6 +127,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     if (!files && a && o.files !== undefined) try { files = heldFiles(o.files, () => openedAsks()?.held() ?? new Set(), o.clock?.now) } catch (err) { console.error('the folder for large files cannot be used:', (err as Error).message) }
     return files
   }
+  keepKeysIn(o.github && o.connections ? { file: o.github, key: keyFor(o.connections, 'connections'), what: 'newest keys for GitHub' } : null)
   const connections = o.connections === undefined ? null : connectionRoutes(o.connections, openedAsks, openedUses, () => { try { return readDesk(o.dir).timeZone } catch { return 'UTC' } }, openedFiles, o.patient)
   const claude = claudeRoute(o)
   /** theirs: it is what a provider said, in our words. With rules an error looks as in that format. */
@@ -366,7 +371,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       if (![creature, from, to ?? '0'].every((v) => /^\d{1,15}$/.test(v ?? ''))) throw new Refused(400, 'creature, from and to must be whole numbers')
       return tell(res, () => till.spentIn(Number(creature), Number(from), to === null ? null : Number(to)))
     }
-    if (connections && (/^\/asks(\/|$)/.test(address) || (address === '/uses' && req.method === 'GET'))) { fromHelper(); return connections.person(req, res, address, query) }
+    if (connections && (/^\/asks(\/|$)/.test(address) || (/^\/github\//.test(address) && req.method === 'GET') || (address === '/uses' && req.method === 'GET'))) { fromHelper(); return connections.person(req, res, address, query) }
     if (connections && /^\/doors\//.test(address)) { fromHelper(); return doorRoutes(hub, req, res, address) }
     if (connections && /^\/connections(\/|$)/.test(address)) {
       const me = token ? creatureWith(o.connections!, token) : null

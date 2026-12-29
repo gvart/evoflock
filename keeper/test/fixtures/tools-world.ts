@@ -27,7 +27,7 @@ export async function world(t: TestContext, kind: string, values: Record<string,
   await new Promise((r) => s.close(r))
   const w = accountsWorld({ relayPort })
   saveDesk(w.m.models, { timeZone: 'Europe/Berlin', ask: WORD })
-  const relay = await startRelay({ dir: w.m.models, connections: w.m.connections, port: relayPort, host: '127.0.0.1', keyOf: () => null, spend: untouched, asks: join(w.m.root, 'asks.db'), files: join(w.m.root, 'files'), uses: join(w.m.root, 'uses.db'), ...relayMore })
+  const relay = await startRelay({ dir: w.m.models, connections: w.m.connections, port: relayPort, host: '127.0.0.1', keyOf: () => null, spend: untouched, asks: join(w.m.root, 'asks.db'), files: join(w.m.root, 'files'), uses: join(w.m.root, 'uses.db'), github: join(w.m.root, 'github.sealed'), ...relayMore })
   t.after(() => relay.close())
   const send = async (c: Record<string, unknown>) => { const r = await w.m.s.handle(c); plain(r); return r }
   let id = 'c1a2b3c4d5e6'

@@ -1,6 +1,6 @@
 import type { TestContext } from 'node:test'
 import { execFileSync, spawn } from 'node:child_process'
-import { generateKeyPairSync, verify } from 'node:crypto'
+import { createCipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -10,16 +10,15 @@ import { join } from 'node:path'
 import { GITHUB } from '../../src/github-app.ts'
 
 /** A stand-in for GitHub: its API as far as we use it, and real git below it, which takes everything that is pushed. */
-const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs1', format: 'pem' } })
-export const PEM = privateKey.trim()
-export const APP = { owner: 'gvart', org: false, app: 77, slug: 'evoflock-ab12', bot: 9001, key: PEM }
-export type Repo = { id: number; full_name: string; private: boolean; default_branch: string; html_url: string; /** the person did not choose it */ left?: true }
+export type Repo = { id: number; full_name: string; private: boolean; default_branch: string; html_url: string; /** the person did not choose it */ left?: true; permissions?: { push: boolean } }
 const all = async (req: IncomingMessage) => { const l: Buffer[] = []; for await (const c of req) l.push(c as Buffer); return Buffer.concat(l) }
 const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'P', GIT_AUTHOR_EMAIL: 'p@x', GIT_COMMITTER_NAME: 'P', GIT_COMMITTER_EMAIL: 'p@x' }
 
 export async function github(t: Pick<TestContext, 'after'>) {
+  // no two are the same: what is remembered of one is not for the next
+  const FIRST = { key: `SENTINEL-key-${randomBytes(4).toString('hex')}`, next: 'SENTINEL-next-0', until: null as number | null }, signed = { owner: 'gvart', user: 4242, choose: 'https://github.com/apps/evoflock/installations/new', grant: JSON.stringify(FIRST) }
   const dir = mkdtempSync(join(tmpdir(), 'github-')), git = (repo: string, ...a: string[]) => execFileSync('git', ['-C', join(dir, `${repo}.git`), ...a], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-  const g = { repos: [] as Repo[], asked: [] as string[], keys: 0, /** these are good now */ good: new Set<string>(), installed: true, sent: [] as { path: string; body: any }[], git, at: '', dir, codes: new Map<string, object>() }
+  const g = { repos: [] as Repo[], asked: [] as string[], keys: 0, /** these are good now */ good: new Set<string>([FIRST.key]), next: FIRST.next, /** the site does not answer */ away: false, sent: [] as { path: string; body: any }[], git, at: '', dir, }
   const add = (full_name: string, more: Partial<Repo> = {}) => {
     const path = join(dir, `${full_name}.git`), work = mkdtempSync(join(dir, 'w-'))
     mkdirSync(path, { recursive: true })
@@ -49,17 +48,16 @@ export async function github(t: Pick<TestContext, 'after'>) {
       return void res.end(b.subarray(end + 4))
     }
     const word = auth.replace(/^Bearer /, ''), body = req.method === 'GET' ? null : JSON.parse((await all(req)).toString() || 'null')
-    const conversion = /^\/app-manifests\/([\w-]+)\/conversions$/.exec(u.pathname)?.[1]
-    if (conversion) { const v = g.codes.get(conversion); g.codes.delete(conversion); return v ? say(v, 201) : say({ message: 'Not Found' }, 404) }
-    if (u.pathname.startsWith('/users/')) return say({ id: APP.bot })
-    if (/^\/app\//.test(u.pathname)) {
-      const [h, c, s] = word.split('.')
-      if (!s || !verify('RSA-SHA256', Buffer.from(`${h}.${c}`), publicKey, Buffer.from(s, 'base64url')) || JSON.parse(Buffer.from(c!, 'base64url').toString()).iss !== '77') return say({ message: 'no' }, 401)
-      if (u.pathname === '/app/installations') return say(g.installed ? [{ id: 5, account: { login: 'gvart' }, html_url: `${g.at}/settings/installations/5`, suspended_at: null }] : [])
-      const key = `SENTINEL-key-${++g.keys}`; g.good.add(key); return say({ token: key }, 201)
+    // evoflock.com, which has a new key made
+    if (u.pathname === '/connect/github/renew') {
+      if (g.away) return void res.destroy()
+      if (body.next !== g.next) return say({ error: 'over' }, 422)
+      g.keys++; g.next = `SENTINEL-next-${g.keys}`; g.good.clear(); g.good.add(`SENTINEL-key-${g.keys}`)
+      return say({ key: `SENTINEL-key-${g.keys}`, next: g.next, until: Date.now() + 8 * 3600_000 })
     }
     if (!g.good.has(word)) return say({ message: 'Bad credentials' }, 401)
-    if (u.pathname === '/installation/repositories') return say({ repositories: g.repos.filter((r) => !r.left) })
+    if (u.pathname === '/user/installations') return say({ installations: [{ id: 5 }, { id: 6, suspended_at: 'x' }] })
+    if (u.pathname === '/user/installations/5/repositories') return say({ repositories: g.repos.filter((r) => !r.left) })
     const [, name, rest = ''] = /^\/repos\/([^/]+\/[^/]+)(\/.*)?$/.exec(u.pathname) ?? [], repo = g.repos.find((r) => r.full_name === name)
     if (u.pathname === '/search/issues') return say({ total_count: 1, items: [{ number: 3, title: u.searchParams.get('q'), state: 'open', user: { login: 'ann' } }] })
     if (!repo) return say({ message: 'Not Found' }, 404)
@@ -82,7 +80,15 @@ export async function github(t: Pick<TestContext, 'after'>) {
   await once(s.listen(0, '127.0.0.1'), 'listening')
   g.at = `http://127.0.0.1:${(s.address() as AddressInfo).port}`
   const was = { ...GITHUB }
-  Object.assign(GITHUB, { web: g.at, api: g.at })
+  Object.assign(GITHUB, { web: g.at, api: g.at, site: g.at })
   t.after(() => { Object.assign(GITHUB, was); s.close(); s.closeAllConnections(); rmSync(dir, { recursive: true, force: true }) })
-  return { ...g, g, add }
+  return { ...g, g, add, signed }
+}
+
+/** Locks what a sign-in gave as evoflock.com does (src/github.ts there), and gives the address the browser comes back to. */
+export function lockedFor(begun: URL, v: object): string {
+  const q = begun.searchParams, state = q.get('state')!, { publicKey, privateKey } = generateKeyPairSync('x25519')
+  const key = Buffer.from(hkdfSync('sha256', diffieHellman({ privateKey, publicKey: createPublicKey({ format: 'jwk', key: { kty: 'OKP', crv: 'X25519', x: q.get('lock')! } }) }), Buffer.alloc(0), `evoflock github ${state}`, 32)), iv = randomBytes(12), c = createCipheriv('aes-256-gcm', key, iv)
+  const box = Buffer.concat([Buffer.from(String(publicKey.export({ format: 'jwk' }).x), 'base64url'), iv, c.update(JSON.stringify(v), 'utf8'), c.final(), c.getAuthTag()])
+  return `${q.get('back')}?${new URLSearchParams({ state, box: box.toString('base64url') })}`
 }
