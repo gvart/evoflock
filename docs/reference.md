@@ -1088,6 +1088,8 @@ is; its limits stay in any case, and `undo` gives each its own day back. `pause`
 - Its model gave no answer: your words try it again after 1, 2, 4, 8 and then every 15 minutes.
 - Only these hold your words back: a pause, a plan that is used up, no sign-in, no model that works, and the minutes or the money you gave it for the day.
 
+What an agent is told when it wakes begins with your words, whole. The rest has a limit of 24,000 characters (12,000 for a model that holds fewer than 64,000 tokens). When it does not fit, what matters least is shortened first, and the agent is told near the beginning which parts were shortened and that all of it is in `wake-text.md` in its data folder until the wake ends. News from the Lab, projects and jobs that finds no room stays unread and comes during the wake.
+
 A message to one alone is always taken, also when that agent's computer is too busy to answer. It is kept in the house and brought in order, tried again after 3, 10, 30 and then every 60 seconds, later every 5 minutes, also after a restart. Until then it has
 `sending: "waits"` in the list of messages; `"lost"` means that it can't get there any more, for example because its life is over or it lives on its own now. Agents get a smaller share of the processor than the house when both need it, so the pages stay quick.
 
