@@ -200,6 +200,18 @@ test('the list over all creatures: who failed and who wrote, and nobody once tha
     assert.equal((await wrote()).length, 1)
     say('in', 'Yes, tell me.')
     assert.deepEqual(await wrote(), [])
+    // an answer that only tells something waits for nothing; it is there as news, for the phone
+    const news = async () => (await call('GET', '/api/needs')).body.news.map((n: any) => [n.id, n.name, n.reason.text])
+    say('out', 'All nine are trained.')
+    assert.deepEqual([(await call('GET', '/api/needs')).body.count, await wrote(), await news()], [0, [], [[1, 'Wren', 'All nine are trained.']]])
+    // a question stays one when more is told after it, also far down in a long message
+    say('out', `${'It went well. '.repeat(200)}Shall I publish them?`)
+    say('out', 'The last one is in your home now.')
+    assert.deepEqual([(await wrote()).map((r: any) => r.text.slice(0, 13)), await news()], [['It went well.'], [[1, 'Wren', 'The last one is in your home now.']]])
+    const aside = (await call('POST', `/api/needs/${(await wrote())[0].id}`, { aside: true })).body.needs
+    assert.deepEqual([aside.count, aside.news.length], [0, 1])
+    say('in', 'Thanks.')
+    assert.deepEqual([await wrote(), await news()], [[], []])
     assert.equal((await fetch(w.base + '/api/needs')).status, 401)
   } finally { await close() }
 })

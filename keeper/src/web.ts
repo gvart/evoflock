@@ -54,7 +54,8 @@ import { checkName } from './accounts.ts'
 import { finePayload, finesIn, forgetPayload, sameAct } from './fine.ts'
 import { moneySpent, paysNow, paysOf, planSpent, type Pays } from './plan-use.ts'
 import { isHome, readHome } from './home.ts'
-import { addHosts, Gathering, machineOf, ofBody, reasonsOf, wroteId, type Needs, type One, type Wait } from './needs.ts'
+import { asksYou } from './asks-you.ts'
+import { addHosts, Gathering, machineOf, newsOf, ofBody, reasonsOf, wroteId, type Needs, type One, type Wait } from './needs.ts'
 import { doMany, readSteps, type Doer, type Outcome } from './many.ts'
 import { versionHere } from './house-parts.ts'
 import { cutSteps, stepsOf, stepsText, versionBefore, type Span, type Step } from './steps.ts'
@@ -237,6 +238,7 @@ const LIST_CAP = 100
 const MOOD_ROWS = 500
 const DAY_WAKES = 200
 const VOICE_CAP = 300
+const ASKS_CAP = 20_000 // letters of the start, and of the end, in which a question is looked for
 const TODAY_PROJECTS = 30
 const TODAY_FILES = 20 // file names listed per wake; the count covers all
 const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -943,10 +945,12 @@ function makeSite(o: SiteOptions) {
       return {
         local, aliveAt: Number(state.aliveAt) || null, name: cleanName(state.name ?? null),
         cost: moneySpent(db, today), plan: pays === 'plan' ? planSpent(db, t, today, itsLimits()) : null, key: pays === 'money' && !local,
-        said: open > 0 ? one(`SELECT id, substr(text, 1, ${VOICE_CAP}) AS text, at FROM messages WHERE direction = 'out'${plainWords(db)} ORDER BY id DESC LIMIT 1`) as { id: number; text: string; at: number } | undefined : undefined,
+        said: open > 0 ? db.prepare(`SELECT id, substr(text, 1, ${ASKS_CAP}) || substr(substr(text, ${ASKS_CAP + 1}), -${ASKS_CAP}) AS text, at FROM messages WHERE direction = 'out'${plainWords(db)} ORDER BY id DESC LIMIT ?`).all(Math.min(open, 100)) as { id: number; text: string; at: number }[] : [],
       }
     })
     if (!b) return 'unreadable'
+    // only what asks something waits; the rest is read in Talk like any message
+    const asking = b.said.filter((m) => asksYou(m.text)), asked = asking[0], last = b.said[0], wid = (m: { id: number }) => wroteId(o.siteId ?? 1, m.id)
     const alerts = alertsNow(b.local, true).map(withLevel), kept = lockNow() !== null
     const hot = hotLeads(true)
     // what one piece of work started or wrote is told with it: counted once, and called fine with it
@@ -959,9 +963,9 @@ function makeSite(o: SiteOptions) {
       limited: lastDone(today, "json_extract(payload, '$.do') IN ('creature-model', 'limits') OR json_extract(payload, '$.set.quota') IS NOT NULL") !== null,
       odd: newest ? { count: new Set(works.map(sameAct)).size, at: Math.max(...hot.map((l) => l.at)), act: { kind: newest.kind, subject: newest.subject, seq: newest.seq, wakeId: newest.wakeId }, did: eachOnce(works).slice(0, 5).map((l) => ({ kind: l.kind, subject: l.subject.slice(0, 500), ...(partsOf.get(l) ? { parts: partsOf.get(l)! } : {}) })) } : null,
       asks: [...waits.map((w) => (kept && w.from === 'training' ? { ...w, onlyNo: true as const } : w)), ...bodyWaits(kept)].sort((a, b) => b.at - a.at),
-      wrote: b.said ? { count: open, at: b.said.at, text: b.said.text, id: wroteId(o.siteId ?? 1, b.said.id) } : null,
+      wrote: asked ? { count: asking.length, at: asked.at, text: asked.text.slice(0, VOICE_CAP), id: wid(asked) } : null,
     })
-    return { name: c?.name ?? b.name, reasons, spent, machine: machineOf(alerts) }
+    return { name: c?.name ?? b.name, reasons, ...(last && last !== asked ? { news: newsOf(last.at, last.text.slice(0, VOICE_CAP), wid(last)) } : {}), spent, machine: machineOf(alerts) }
   }
   /** A change of its body that waits for a word. One that is kept as it is can be told neither yes nor no. */
   function bodyWaits(kept: boolean): Wait[] {

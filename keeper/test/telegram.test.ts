@@ -95,6 +95,8 @@ test('what one writes next is told once, all of it, and can be put aside', async
   assert.ok(m.text.includes('One more thing.\n\nThe tide table') && m.text.endsWith('End.'), m.text)
   await looks()
   assert.equal(tg.said.filter((x) => x.text.startsWith('Moss wrote:')).length, 1)
+  // it asks nothing, so it doesn't count as waiting
+  assert.equal((await api('GET', '/needs')).count, 0)
   tg.press(m, 'Put aside')
   await until(() => m.text.endsWith('✓ You put it aside.'), 'it was not put aside')
   assert.equal((await api('GET', '/needs')).count, 0)
@@ -229,7 +231,7 @@ function madeUp(calls: Call[], o: { needsWhy?: boolean } = {}) {
   const waits = calls.map((c) => ({ id: c.id, from: o.needsWhy ? 'project' : 'call', what: 'result', at: 1, text: 'It wants to send something with Mail.', answer: 'yes', options: [], see: '/api/team-projects/1', ...(o.needsWhy ? { needsWhy: true, project: { id: 1, name: 'Boat', step: { id: 4, n: 1, title: 'Paint' } } } : { call: { connection: { name: 'Mail' }, method: 'POST', to: 'https://mail.example', path: '/send', headers: { 'x-to': 'bank' }, text: c.text, size: c.size, more: c.more, shown: c.shown ?? null } }) }))
   const answered: [string, any][] = [], state = { waits, unseen: [] as unknown[], gone: new Set<string>() }
   const call: HouseCall = async (_m, path, body) => {
-    if (path === '/needs') return { status: 200, body: { creatures: [{ id: 1, name: 'Alba', reasons: [{ kind: 'asks', what: 'yes', at: 1, text: '', waits: state.waits.filter((w) => !state.gone.has(w.id)) }] }], others: [], unseen: state.unseen } }
+    if (path === '/needs') return { status: 200, body: { creatures: [{ id: 1, name: 'Alba', reasons: [{ kind: 'asks', what: 'yes', at: 1, text: '', waits: state.waits.filter((w) => !state.gone.has(w.id)) }] }], others: [], news: [], unseen: state.unseen } }
     if (path === '/jobs') return { status: 200, body: { jobs: [] } }
     if (path === '/chat/me') return { status: 200, body: { quiet: false } }
     if (path === '/team-projects/1') return { status: 200, body: { project: { steps: [{ id: 4, result: 'The boat is red.', files: [] }] } } }
