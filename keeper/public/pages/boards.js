@@ -11,7 +11,7 @@ import { said } from '../lib/chat-parts.js'
 import { html } from '../lib/view.js'
 import { href } from '../routes.js'
 import { mask } from './boards-masks.js'
-import { all, roomDialog, which } from './talk-parts.js'
+import { all, roomDialog } from './talk-parts.js'
 
 const SORTS = [['active', 'Last written'], ['new', 'Newest'], ['top', 'Most liked']]
 const at = (cx) => cx.sub.slice(0, 2).join('/')
@@ -124,6 +124,6 @@ export default {
   view(cx) {
     const D = cx.data, [b, t] = cx.sub, on = b && D.boards.find((x) => String(x.id) === b), old = D.key !== at(cx)
     const gone = (words, to, go) => html`<div class="none"><h1>${words}</h1><p>It may have been moved or deleted.</p><a class="btn pri" href=${to}>${go}</a></div>`
-    return html`<div class="mainx" style="flex-basis:auto;min-height:0"><div class="btp">${which('boards')}${pills(cx, D)}<button type="button" class="btn" onclick=${() => void make(cx)}>${icon('plus', 18)}New board</button></div>${b && !on ? gone('There is no such board', href('boards'), 'All of them') : old ? html`<div class="bdg"><section><h1 class="vh">${on?.name ?? 'Boards'}</h1><div class="sk" style="height:38px;width:60%"></div><div class="sk" style="height:200px"></div></section></div>` : t ? (D.thread ? thread(cx, D, on) : gone('This thread is not here', href('boards', { sub: b }), 'Back to the board')) : on ? board(cx, D, on) : whole(cx, D)}</div>`
+    return html`<div class="mainx" style="flex-basis:auto;min-height:0"><div class="btp">${pills(cx, D)}<button type="button" class="btn" onclick=${() => void make(cx)}>${icon('plus', 18)}New board</button></div>${b && !on ? gone('There is no such board', href('boards'), 'All of them') : old ? html`<div class="bdg"><section><h1 class="vh">${on?.name ?? 'Boards'}</h1><div class="sk" style="height:38px;width:60%"></div><div class="sk" style="height:200px"></div></section></div>` : t ? (D.thread ? thread(cx, D, on) : gone('This thread is not here', href('boards', { sub: b }), 'Back to the board')) : on ? board(cx, D, on) : whole(cx, D)}</div>`
   },
 }

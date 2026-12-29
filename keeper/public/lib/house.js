@@ -14,6 +14,8 @@ export const house = {
   /** the agents that were written here and not woken, the newest first: `drafts` of GET /api/drafts */ drafts: [],
   /** GET /api/training: the drafts that agents train; null: this house is older than that */ training: null,
   /** GET /api/home: who looks after it, and whether that was asked; null: not known, or this house is older than that */ home: null,
+  /** GET /api/team-projects, newest first, and what waits in them; null: not known yet */ projects: null, projectWaits: [],
+  /** GET /api/whiteboards, those that are open; null: not known yet */ boards: null, /** GET /api/jobs */ jobs: [],
   /** GET /api/setup */ setup: null,
   /** the address of an agent on evoflock.com that was opened before the welcome was finished */ meant: null,
   loaded: false, offline: false, /** the list of who lives here was read at least once */ known: false,
@@ -30,6 +32,13 @@ export const untried = () => { const l = new Set(living().map((c) => named(nameO
 export const askTraining = () => get('/training').then(takeTraining, () => {})
 /** Asks who looks after the home. An older house knows nothing of it, and nobody is asked there. */
 export const askHome = () => get('/home').then(({ creature, later }) => { house.home = { creature, later }; tell() }, () => {})
+/** Takes the projects and whiteboards from what the house has just said: the menu and the head of each place show them. */
+/** An older house may not say yet who is in a project and where they talk: such a one is no place. */
+export function takeProjects(v) { if (!v?.projects) return; const r = { projects: v.projects.filter((p) => p.team && (p.room ?? null) !== null), waiting: v.waiting }, same = JSON.stringify([r.projects, r.waiting ?? []]) === JSON.stringify([house.projects, house.projectWaits]); if (!same) { house.projects = r.projects; house.projectWaits = r.waiting ?? []; tell() } }
+export function takeBoards(r) { if (!r?.whiteboards) return; const l = r.whiteboards.filter((b) => !b.closed); if (JSON.stringify(l) !== JSON.stringify(house.boards)) { house.boards = l; tell() } }
+/** Asks for both. They change seldom, so this is asked now and then, and a page that knows more says so. */
+/** One after the other: the house may be a small computer. */
+export async function askPlaces() { await get('/team-projects').then(takeProjects, () => {}); await get('/whiteboards').then(takeBoards, () => {}) }
 export const askDrafts = () => Promise.all([get('/drafts').then(takeDrafts, () => {}), askTraining()])
 /** Takes what is trained from what the house has just said. */
 export function takeTraining(r) { if (JSON.stringify(r) !== JSON.stringify(house.training)) { house.training = r; tell() } }
@@ -163,6 +172,7 @@ async function ask() {
     house.creatures = all.filter((c) => !c.copy); house.copies = all.filter((c) => c.copy)
     house.known = true
     takeNeeds(needs, asked)
+    if (jobs?.jobs) house.jobs = jobs.jobs
     house.freshJobs = (jobs?.jobs ?? []).filter((j) => j.run?.fresh && j.group !== 'needs').length
     house.labWaits = (trials?.runs ?? []).filter((r) => r.waits === true || r.state === 'waiting').length
     await askNow()

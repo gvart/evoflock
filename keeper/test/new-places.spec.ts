@@ -1,0 +1,160 @@
+// The menu by project and by agent: each place has its talk, its work and its whiteboards; Everything is all of them together;
+// and the Lab is a flask at the top right.
+import { expect, test, type Page } from '@playwright/test'
+import { demo, type Demo } from './fixtures/demo.ts'
+import { api, enter, open, sound } from './fixtures/team-pages.ts'
+import { workIn } from './fixtures/work.ts'
+
+let house: Demo, project = 0, room = 0
+test.beforeAll(async () => {
+  house = await demo()
+  const { projects, step } = workIn(house)
+  project = projects.create({ name: 'Birds on the balcony', about: 'Birds, for the balcony', team: [1, 2, 3], lead: 1, most: 10 }).id
+  step(1, 'plan', { project, gives: 'A guide of 12 pages', steps: [{ title: 'List the birds', who: 'Moss', after: [] }, { title: 'Draw each bird', who: 'Alba', after: [1] }] })
+  projects.start(project); room = projects.get(project).room!
+})
+test.afterAll(async () => { await house.close() })
+const menu = (page: Page) => page.getByRole('navigation', { name: 'Main' }), views = (page: Page, of: string) => page.getByRole('navigation', { name: `What you see of ${of}` }).getByRole('link')
+const flask = (page: Page) => page.locator('#flask a'), at = (page: Page) => flask(page).evaluate((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })
+
+test('a project has its talk, its work and its whiteboards, and its head stands still between them', async ({ page }) => {
+  const wrong = await enter(house, page, '#/work')
+  await menu(page).getByRole('link', { name: /^Birds on the balcony/ }).click()
+  const l = views(page, 'Birds on the balcony'), head = page.locator('#its .plc')
+  await expect(l).toHaveText(['Talk', 'Work 2', 'Whiteboards'])
+  await expect(page).toHaveURL(new RegExp(`#/talk/${room}$`))
+  await expect(page.locator('.body:not([inert]) #tw')).toHaveAttribute('placeholder', 'Write to everyone in Birds on the balcony')
+  const box = await head.boundingBox()
+  await l.nth(1).click()
+  await expect(page).toHaveURL(new RegExp(`#/projects/${project}$`))
+  await expect(page.getByRole('heading', { name: 'Birds on the balcony', level: 1 })).toHaveCount(1)
+  // one more thing for them, from the box at the foot
+  await page.getByLabel('What should they do?').fill('Ask the neighbours what they saw')
+  await page.getByRole('combobox', { name: /^Who does this/ }).click()
+  await page.getByRole('option', { name: 'Pip' }).click()
+  await page.getByRole('button', { name: 'Give it' }).click()
+  await expect(l.nth(1)).toHaveText('Work 3')
+  expect((await api(page, `/team-projects/${project}`)).project.steps.at(-1)).toMatchObject({ title: 'Ask the neighbours what they saw', who: { id: 3 } })
+  await expect(page.getByLabel('What should they do?')).toHaveValue('')
+  await l.nth(2).click()
+  await expect(page).toHaveURL(new RegExp(`#/whiteboards/in/${room}$`))
+  await expect(l.nth(2)).toHaveAttribute('aria-current', 'page')
+  expect(await head.boundingBox()).toEqual(box)
+  await expect(menu(page).getByRole('link', { name: /^Birds on the balcony/ })).toHaveAttribute('aria-current', 'page')
+  expect(wrong).toEqual([])
+})
+
+test('a whiteboard of a project stands beside its talk, or in the whole width; what is asked for there is said in the talk', async ({ page }) => {
+  const wrong = await enter(house, page, `#/whiteboards/in/${room}`)
+  await page.getByRole('button', { name: 'New whiteboard' }).first().click()
+  const box = page.getByRole('dialog', { name: 'A new whiteboard' })
+  await box.getByLabel('What it is called').fill('Which birds, and where')
+  await box.getByRole('button', { name: 'Make it' }).click()
+  await expect(page).toHaveURL(new RegExp(`#/whiteboards/in/${room}/\\d+$`))
+  await expect(page.getByRole('heading', { name: 'Which birds, and where', level: 1 })).toBeVisible()
+  // everybody of the project is on it, and it belongs to their room
+  const b = (await api(page, '/whiteboards')).whiteboards[0]
+  expect([b.room, b.members.map((m: any) => m.creature)]).toEqual([room, [1, 2, 3]])
+  const talk = page.getByRole('complementary', { name: 'The talk of this place' })
+  await talk.getByRole('textbox').fill('Which birds come in winter?')
+  await talk.getByRole('textbox').press('Enter')
+  await expect(talk.getByText('Which birds come in winter?')).toBeVisible()
+  await page.getByRole('link', { name: 'Whole width' }).click()
+  await expect(talk).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Which birds, and where', level: 1 })).toBeVisible()
+  await page.goBack()
+  await expect(talk.getByText('Which birds come in winter?')).toBeVisible()
+  await page.getByRole('link', { name: 'All whiteboards' }).click()
+  await expect(views(page, 'Birds on the balcony').nth(2)).toHaveText('Whiteboards 1')
+  await page.getByLabel('Ask for a whiteboard').fill('A plan of the balcony')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`#/talk/${room}$`))
+  await expect(page.locator('.body:not([inert])').getByText('A plan of the balcony')).toBeVisible()
+  await expect(page.locator('.body:not([inert])').getByText('Which birds come in winter?')).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
+test('an agent has the same three, a job there is for it alone, and what is about it stands behind a button', async ({ page }) => {
+  const wrong = await enter(house, page, '#/work')
+  await menu(page).getByRole('link', { name: /^Moss/ }).click()
+  const l = views(page, 'Moss')
+  await expect(l).toHaveText(['Talk', 'Work', 'Whiteboards'])
+  await l.nth(1).click()
+  await expect(page.getByRole('combobox', { name: /^Who does it/ })).toHaveCount(0)
+  await page.getByLabel('What should Moss do?').fill('Sort the seeds')
+  await page.getByRole('button', { name: 'Give it' }).click()
+  await expect(page.locator('.wtr').filter({ hasText: 'Sort the seeds' })).toBeVisible()
+  expect((await api(page, '/jobs')).jobs.map((j: any) => [j.who.id, j.text])).toEqual([[2, 'Sort the seeds']])
+  await expect(l.nth(1)).toHaveText('Work 1')
+  await expect(menu(page).getByRole('link', { name: /^Moss/ })).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('link', { name: 'About Moss' }).click()
+  await expect(page).toHaveURL(/#\/c\/2$/)
+  await page.getByRole('link', { name: 'Back to its talk' }).click()
+  await expect(l.nth(0)).toHaveAttribute('aria-current', 'page')
+  // all of it is in Everything too
+  await menu(page).getByRole('link', { name: /^Everything/ }).click()
+  await expect(page).toHaveURL(/#\/work$/)
+  await expect(page.locator('#page > .body')).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'At work' })).toContainText('Sort the seeds')
+  await expect(page.getByRole('region', { name: 'At work' })).toContainText('Birds on the balcony')
+  await expect(views(page, 'everything').nth(2)).toHaveText('Without you')
+  // addresses of before
+  await open(page, '#/talk/waiting')
+  await expect(page).toHaveURL(/#\/work$/)
+  await open(page, '#/projects')
+  await expect(page.locator('.pjr').getByRole('link', { name: /Birds on the balcony/ })).toBeVisible()
+  await expect(page.locator('.pjr').getByRole('link', { name: /Tide clock/ })).toBeVisible()
+  await open(page, '#/work/in/987654')
+  await expect(page.getByRole('heading', { name: 'No work of its own' })).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
+test('the Lab opens out of its flask, the cross stands where that was, and leads back to where one came from', async ({ page }) => {
+  const wrong = await enter(house, page, `#/projects/${project}`)
+  await expect(flask(page)).toHaveAttribute('aria-label', /^Lab/)
+  const where = await at(page), side = await menu(page).boundingBox()
+  await page.evaluate(() => { const w = window as unknown as { poured: number }; w.poured = 0; new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if ((n as Element).className === 'pour') w.poured++ }).observe(document.querySelector('.pcol')!, { childList: true }) })
+  await flask(page).click()
+  await expect(page.locator('#page h1')).toHaveText(/^Lab/)
+  await expect(page.locator('.pour')).toHaveCount(0)
+  await expect(flask(page)).toHaveAttribute('aria-label', /^Close the Lab/)
+  expect([await at(page), await menu(page).boundingBox()]).toEqual([where, side])
+  await page.getByRole('navigation', { name: 'The lab' }).getByRole('link', { name: 'Tests', exact: true }).click()
+  await expect(page).toHaveURL(/#\/tests$/)
+  expect(await at(page)).toEqual(where)
+  await flask(page).click()
+  await expect(page).toHaveURL(new RegExp(`#/projects/${project}$`))
+  await expect(page.locator('#page h1')).toHaveText('Birds on the balcony')
+  await expect(page.locator('.pour')).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { poured: number }).poured)).toBe(2)
+  // who wants no motion just sees the page
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await flask(page).click()
+  await expect(page.locator('#page h1')).toHaveText(/^Lab/)
+  expect(await page.evaluate(() => (window as unknown as { poured: number }).poured)).toBe(2)
+  expect(wrong).toEqual([])
+})
+
+test('on a phone there are lists of projects and agents, and each opens with its views', async ({ page }) => {
+  const wrong = await enter(house, page, '#/work', { width: 390, height: 844 })
+  await expect(menu(page).getByRole('link').locator('.el')).toHaveText(['Everything', 'Projects', 'Agents', 'More'])
+  await menu(page).getByRole('link', { name: /^Projects/ }).click()
+  await expect(page.locator('#page > .body')).toHaveCount(1)
+  await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible()
+  await page.locator('.pjr').getByRole('link', { name: /Birds on the balcony/ }).click()
+  await expect(views(page, 'Birds on the balcony')).toHaveCount(3)
+  const where = await at(page)
+  await views(page, 'Birds on the balcony').nth(1).click()
+  await expect(page.getByLabel('What should they do?')).toBeInViewport({ ratio: 1 })
+  expect(await at(page)).toEqual(where)
+  await page.getByRole('link', { name: 'All projects' }).click()
+  await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
+for (const theme of ['dark', 'light']) test(`the places fit every width, ${theme}`, async ({ page }) => {
+  test.setTimeout(90_000)
+  await enter(house, page, '#/work', { theme })
+  const own = (await api(page, '/chat')).rooms.find((r: any) => r.creature === 1).id
+  for (const h of ['#/work', '#/projects', `#/projects/${project}`, `#/work/in/${own}`, `#/whiteboards/in/${room}`]) { await open(page, h); await page.waitForTimeout(500); await sound(page) }
+})

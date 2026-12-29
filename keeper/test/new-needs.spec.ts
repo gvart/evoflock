@@ -27,6 +27,8 @@ async function open(page: Page, words: string) {
 const body = (page: Page) => page.locator('.body:not([inert])')
 /** In a conversation: the one that is open in the box, and the line where it was asked. */
 const dock = (page: Page) => body(page).getByRole('region', { name: 'What waits here' })
+/** All that waits, on the page Everything. */
+const waits = (page: Page) => body(page).getByRole('region', { name: 'Waits for you' }).getByRole('listitem')
 const line = (page: Page, words: string) => body(page).locator('.tnc').filter({ hasText: words }).getByRole('button')
 /** The conversation with one agent alone. */
 async function talkWith(page: Page, id: string) {
@@ -64,9 +66,9 @@ test('what an agent waits for has a line where it was asked, is answered in the 
   const here = body(page), it = dock(page).getByRole('article').filter({ hasText: 'board Harbour' })
   await expect(it).toBeInViewport({ ratio: 1 })
   await expect(line(page, 'board Harbour')).toHaveAttribute('aria-pressed', 'true')
-  // the rooms say how much waits, and so does the menu
-  await expect(here.getByRole('group', { name: 'Your rooms' }).getByRole('link', { name: /^Alba ?1 waiting/ })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Talk ?, ?\d waiting/ })).toBeVisible()
+  // the menu says how much waits, at its name and over everything
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Alba ?, 1 waiting/ })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Everything ?, ?\d waiting/ })).toBeVisible()
   await it.getByRole('button', { name: 'Add a word' }).click()
   await it.getByLabel('Add a word').fill('Only today')
   await it.getByRole('button', { name: 'Yes', exact: true }).click()
@@ -153,7 +155,7 @@ test('what an agent asks in Talk is answered in the box one after the other, by 
   await it.getByRole('button', { name: 'No answer needed' }).click()
   await expect(here.locator('.ncl', { hasText: 'Shall I go on?' })).toContainText('You put it aside')
   await expect(it).toHaveCount(0)
-  await expect(box).toHaveAttribute('placeholder', 'Say something to Pip')
+  await expect(box).toHaveAttribute('placeholder', 'Write to Pip')
   // a line that was answered opens as a message again, with what was chosen
   await here.locator('.wsk.ok', { hasText: 'Which sound for the bell?' }).click()
   await expect(here.locator('.chs li.on')).toContainText('B')
@@ -481,39 +483,30 @@ test('nobody is called fine while something could not be looked at; with nothing
 
 test('what was put off, and a note about the recording, can be found when nothing waits', async ({ page }) => {
   await change(page, '/needs', () => ({ ...NEEDS(), creatures: [], others: [], count: 0, later: [{ id: 'j9', until: Date.now() + 9e6, text: 'A lamp or a book?' }], machine: [{ level: 'warn', text: 'The last backup failed.' }] }))
-  await enter(page, house.base, '#/talk', { size: 'lab' })
-  await body(page).getByRole('button', { name: 'Waiting', exact: true }).click()
-  const all = body(page).getByRole('region', { name: 'All that waits' })
-  await expect(all.getByText('Nothing waits for you.')).toBeVisible()
-  await expect(all.getByText('The last backup failed.')).toBeVisible()
-  await expect(all.getByRole('button', { name: 'Bring it back' })).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(all).toHaveCount(0)
+  await enter(page, house.base, '#/work', { size: 'lab' })
+  await expect(waits(page)).toHaveCount(0)
+  await expect(body(page).getByText('The last backup failed.')).toBeVisible()
+  await expect(body(page).getByRole('button', { name: 'Bring it back' })).toBeVisible()
 })
 
-test('on a phone Talk lists the chats, those with something first, and all that waits is the other half of it', async ({ page }) => {
+test('on a phone all that waits stands on the first tab, each leads to its chat, and that tab leads back', async ({ page }) => {
   await change(page, '/needs', NEEDS)
   const wrong = await enter(page, house.base, '#/agents', { size: 'lab', width: 390, height: 844 })
-  const tabs = page.getByRole('navigation', { name: 'Main' }).getByRole('link'), here = body(page), chats = here.getByRole('list', { name: 'Your chats' }).getByRole('listitem')
+  const tabs = page.getByRole('navigation', { name: 'Main' }).getByRole('link'), here = body(page)
   await expect(tabs).toHaveCount(4)
-  await tabs.filter({ hasText: 'Talk' }).click()
-  // what belongs to no agent has a chat of its own, as nobody looks after this home
-  await expect(chats.first()).toContainText('Evoflock')
-  await expect(chats.nth(1)).toContainText('Moss')
-  await expect(chats.nth(1)).toContainText('3 waiting')
+  await tabs.filter({ hasText: 'Everything' }).click()
+  await here.getByRole('button', { name: 'Show all 6' }).click()
+  await expect(waits(page)).toHaveCount(6)
   expect(await unreadable(page)).toEqual([]); await fits(page, [320, 390, 640])
   await page.setViewportSize({ width: 390, height: 844 })
-  await here.getByRole('link', { name: /^Waiting/ }).click()
-  await expect(here.locator('.wal li')).toHaveCount(6)
-  expect(await unreadable(page)).toEqual([]); await fits(page, [320, 390, 640])
-  await page.setViewportSize({ width: 390, height: 844 })
-  await here.locator('.wal').getByRole('link', { name: /A lamp or a book/ }).click()
+  await waits(page).getByRole('link', { name: /A lamp or a book/ }).click()
   await expect(dock(page).getByRole('heading', { name: 'A lamp or a book?' })).toBeInViewport({ ratio: 1 })
   await expect(here.locator('#tw')).toHaveAttribute('placeholder', 'Or say it your way')
   // the talk ends over the box, however high it is
   await expect.poll(() => page.evaluate(() => { const l = [...document.querySelectorAll('.body:not([inert]) .tl > li')].at(-1)!.getBoundingClientRect(), b = document.querySelector('.body:not([inert]) .tcm')!.getBoundingClientRect(); const v = document.querySelector('#page > .body')!; return Math.round(l.bottom + v.scrollTop - v.scrollHeight + v.clientHeight - b.top) })).toBeLessThanOrEqual(0)
-  await here.getByRole('link', { name: '3 more waiting in other chats' }).click()
-  await expect(here.locator('.wal li')).toHaveCount(6)
+  // the first tab says how much waits everywhere, and leads back to it
+  await tabs.filter({ hasText: 'Everything, 6 waiting' }).click()
+  await expect(waits(page)).toHaveCount(5)
   expect(wrong).toEqual([])
 })
 
@@ -529,7 +522,9 @@ for (const size of [{ width: 1100, height: 800 }, { width: 390, height: 844 }]) 
   }
   for (const n of [2, 5, 1]) {
     await page.goto(`${house.base}/#/needs`)
-    await here.locator('.wal').getByRole('link', { name: asks(n) }).click()
+    const more = here.getByRole('button', { name: /^Show all/ })
+    if (n > 1 && await more.waitFor({ timeout: 2000 }).then(() => true, () => false)) await more.click()
+    await waits(page).getByRole('link', { name: asks(n) }).click()
     await stands(n)
     // it stays there while the page goes on being drawn
     await page.waitForTimeout(1200)
@@ -556,7 +551,7 @@ test('without the feature Talk what needs you is still in the menu', async ({ pa
   await change(page, '/setup', (b) => ({ ...b, features: ['auto', 'mind'] }))
   await enter(page, house.base, '#/agents', { size: 'lab' })
   const menu = page.getByRole('navigation', { name: 'Main' })
-  await expect(menu.getByRole('link', { name: 'Talk' })).toHaveCount(0)
+  await expect(menu.getByRole('link', { name: /^Alba/ })).toHaveAttribute('href', '#/c/1')
   await menu.getByRole('link', { name: /^Needs you/ }).click()
   await expect(cards(page)).toHaveCount(6)
   await expect(page.getByRole('link', { name: 'Open the conversation' })).toHaveCount(0)
@@ -565,7 +560,9 @@ test('without the feature Talk what needs you is still in the menu', async ({ pa
 for (const theme of ['dark', 'light']) test(`it fits every width and can be read, ${theme}`, async ({ page }) => {
   await change(page, '/needs', NEEDS)
   await enter(page, house.base, '#/talk/waiting', { size: 'lab', theme })
-  await expect(body(page).locator('.wal li')).toHaveCount(6)
+  await expect(page).toHaveURL(/#\/work$/)
+  await body(page).getByRole('button', { name: 'Show all 6' }).click()
+  await expect(waits(page)).toHaveCount(6)
   expect(await unreadable(page)).toEqual([]); await fits(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await talkWith(page, '2')

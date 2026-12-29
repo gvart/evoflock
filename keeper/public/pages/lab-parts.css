@@ -2,6 +2,8 @@
 .lpg { flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); padding: var(--sp-5) var(--side) 0 }
 .lpg.lsd { grid-template-columns: minmax(0, 1fr) clamp(270px, 26vw, 360px) }
 .k-tabs > .lfa { margin-left: auto }
+/* buttons beside the title are on some pages only: the tabs stay where they are */
+.lhx > .k-hdr { min-height: 48px }
 .lwt { font-size: 14px; font-weight: 650; line-height: 1.3; color: var(--warn) }
 .lct { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; padding-bottom: var(--sp-6) }
 /* the chat stands at the lower right */

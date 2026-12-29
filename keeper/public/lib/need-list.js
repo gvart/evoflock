@@ -66,7 +66,7 @@ function tagOf(e) {
   if (w.answer === 'words') return w.what === 'cannot' || w.what === 'stuck' ? 'Can’t go on' : w.options.length ? 'Pick one' : 'Your answer'
   return w.from === 'training' ? 'Keep it?' : w.from === 'whiteboard' || w.what === 'result' ? 'To look at' : w.what === 'plan' ? 'Start it?' : 'Yes or no'
 }
-export const face = (it) => (it.id === null ? '' : creature(byId(it.id) ?? { id: it.id, alive: false }, 30, it.kind === 'failed' ? { face: 'asleep' } : { awake: true }))
+export const face = (it, w = 30) => (it.id === null ? '' : creature(byId(it.id) ?? { id: it.id, alive: false }, w, it.kind === 'failed' ? { face: 'asleep' } : { awake: true }))
 
 const DOWN = 'M5 7.500l5 5 5-5'
 export function entryRow(cx, e, { onopen }) {

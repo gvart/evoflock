@@ -858,7 +858,7 @@ under Work, and "Ready" there, until you press "Good, thanks".
 **Where you answer.** In the chats. Each thing that waits stands in one of them (`placeFor` in `public/lib/waiting.js`): the room
 of its project, else the conversation with its agent, else the agent that looks after your home. Where nobody does, a chat
 called "Evoflock" (`#/talk/evoflock`) is there as long as something waits in it. A number on the chat, on the agent in the
-menu and on Talk says how much waits: amber when work stands still, grey when it goes on meanwhile.
+menu, on its project there and on Everything says how much waits: amber when work stands still, grey when it goes on meanwhile.
 
 The chat itself stays free. Where something was asked stands one line, and the box where you write has a slim line, "3 wait
 here". A press on either opens that one over the field, with its buttons, and arrows lead to the others; after an answer the next
@@ -867,12 +867,12 @@ with files or spoken. The small chat at the edge does the same. Once you answere
 you said and when: a message of the kind `did` with `answered`, written by `keepAnswer` in `src/web-chat.ts`. Only you see it, the
 agent hears your answer the way it did before.
 
-"7 waiting", beside "Find", opens the list over all chats (`#/talk/waiting`); on a phone it is the second half of Talk's first page,
-beside the chats. A line of it leads to its chat, with that one open: `#/talk/<room>/<id>`, with the id from `GET /api/needs`.
+All of it together stands first on the page Everything (`#/work`), under "Waits for you". A card of work leads to its job or its
+project, any other to its chat, with that one open: `#/talk/<room>/<id>`, with the id from `GET /api/needs`.
 What was put off until tomorrow, the hours at which your phone tells you, and notes about the recording itself, such as a backup
-that failed, stand under the list. Those notes are not counted, as there is nothing to answer.
+that failed, stand under the work. Those notes are not counted, as there is nothing to answer.
 
-There is no page "Needs you" any more. Its addresses still work: `#/needs` leads to the only thing that waits or to the list,
+There is no page "Needs you" any more. Its addresses still work: `#/needs` leads to the only thing that waits or to Everything,
 `#/needs/yes`, `questions`, `look` and `wrong` to the first of their kind, and `#/needs/c2` to the first of agent 2. Only in a
 house where Talk is switched off is the page still there, in the menu, as there is no chat to answer in.
 
@@ -1091,6 +1091,26 @@ moments, so show them on your own clock, wherever its day is. `reach` is `null` 
 
 An engine from before this is asked for nothing it does not know: being on call and more than 8 parts are refused until it is
 updated, and it gets its first task as a message.
+
+## The menu: everything, projects and agents
+
+Talk, Work and Whiteboards are not pages of their own. They are what you see of a place, and the menu is the list of places:
+
+| Place | Talk | Work | Whiteboards |
+|---|---|---|---|
+| **Everything** | | `#/work`: what waits for you, what is at work, what is finished | `#/whiteboards`: all of them |
+| **A project**, or a room of several | `#/talk/<room>` | `#/projects/<number>`: its steps. A room without a project has none | `#/whiteboards/in/<room>`: those of its room, and those only its members are on |
+| **An agent** | `#/talk/<room>` | `#/work/in/<room>`: its jobs, and what begins by itself | `#/whiteboards/in/<room>`: its own, and those it is on |
+
+- A project that one agent makes for itself is no place: its steps stand under the work of that agent. One that is over is on the page Projects (`#/projects`), with the rooms. "Open a room" is there too.
+- At the foot is the same box: write to them, say what should be done, or ask for a whiteboard. A job given in the place of an agent is for that agent, and one given in a project becomes its last step.
+- A whiteboard opened in a place stands beside the talk of that place; "Whole width" shows it alone.
+- "About Moss", in the place of an agent, leads to Now, Story, Mind, Versions and Settings.
+- "Without you", beside the whiteboards of Everything, is where the agents write to each other.
+- The **Lab** is the flask at the top right. It bubbles while a draft is trained. A cross stands in its place there, and leads back to where you were.
+- On a phone Projects and Agents are lists, and each opens with its three views.
+
+A feature that is switched off takes its view, or the flask, with it. `public/lib/places.js` says which place an address is of, `public/lib/place-head.js` draws its head.
 
 ## Search
 

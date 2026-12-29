@@ -60,13 +60,13 @@ test('without any work the page says what it is for, and an example is given by 
 
 test('what is for you comes first, then what is on the way, the rest is folded, and each leads to its page', async ({ page }) => {
   const { asks, ready, plan, run } = busy()
-  const wrong = await enter(page, '#/projects')
-  await expect(page.getByRole('heading', { name: '3 for you' })).toBeVisible()
-  // the menu says the same: what waits is under Talk, and only the result is new under Work.
-  // the house of this test has one more thing that waits, which is no work
+  const wrong = await enter(page, '#/work')
+  // the house of this test has one more thing that waits, which is no work: it stands with the rest
+  await expect(page.getByRole('region', { name: 'Waits for you' }).getByRole('listitem')).toHaveCount(4)
+  await expect(page.locator('.wyc').filter({ hasText: 'May I ask you something later' })).toContainText('When you have a moment')
+  // the menu says how much of it waits for an answer
   await page.goto(page.url().replace(/#.*/, '#/needs'))
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Work/ })).toContainText('1 new')
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Talk/ })).toHaveText('Talk, 3 waiting')
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Everything/ })).toHaveText('Everything, 3 waiting')
   await page.goto(page.url().replace(/#.*/, '#/work'))
   // while one page goes and the other comes, both are there
   await expect(page.locator('#page > .body')).toHaveCount(1)
@@ -85,14 +85,16 @@ test('what is for you comes first, then what is on the way, the rest is folded, 
   await fold('Not started').click()
   await expect(fold('By themselves')).toHaveAttribute('aria-expanded', 'false')
   await expect(page.locator('.wkr')).toContainText('Water the plants')
-  await expect(fold('Done')).toHaveCount(0)
+  await expect(fold('Finished')).toHaveCount(0)
   await track('Checkout rewrite').click()
   await expect(page).toHaveURL(new RegExp(`#/projects/${run}$`))
-  await page.locator('#page').getByRole('link', { name: 'Work', exact: true }).click()
+  // a project is a place of its own in the menu
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Checkout rewrite/ })).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Everything/ }).click()
   await card('Compare three hotels').click()
   await page.getByRole('button', { name: 'Good, thanks' }).click()
   await page.locator('#page').getByRole('link', { name: 'Work', exact: true }).click()
-  await fold('Done').click()
+  await fold('Finished').click()
   await expect(row(page, 'Compare three hotels')).toContainText('Done')
   await expect(row(page, 'Compare three hotels')).toContainText('$0.18')
   expect(wrong).toEqual([])
@@ -104,7 +106,7 @@ test('what is done does not stand in the way, and is still found', async ({ page
   await enter(page, '#/work')
   await expect(page.getByText('Review the data model')).toBeVisible()
   await expect(row(page, 'Old job')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Done 70' }).click()
+  await page.getByRole('button', { name: 'Finished 70' }).click()
   await expect(row(page, 'Old job')).toHaveCount(60)
   await page.getByRole('button', { name: 'Show all 70' }).click()
   await expect(row(page, 'Old job')).toHaveCount(70)

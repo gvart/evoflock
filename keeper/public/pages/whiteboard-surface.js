@@ -8,7 +8,7 @@ import { ago, when } from '../lib/time.js'
 import { ask, icon, isPhone, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { closes, load as frameIn } from './canvas-live.js'
-import { LEVELS, archive, askChanges, canGo, dots, earlier, moreOf, names, openDoc, people, share, tableOf, versionsOf, who } from './whiteboard-parts.js'
+import { LEVELS, archive, askChanges, boardSub, placeSub, canGo, dots, earlier, moreOf, names, openDoc, people, share, tableOf, versionsOf, who } from './whiteboard-parts.js'
 
 export const COLOURS = ['yellow', 'pink', 'green', 'blue', 'orange', 'violet', 'grey']
 const MIN_Z = 0.1, MAX_Z = 3
@@ -38,8 +38,9 @@ const itemOf = (cx, id) => items(cx).find((i) => i.id === id)
 const face = (by, w = 24) => (by.creature === null ? html`<span class="wbyou" style=${`width:${w}px;height:${w}px`} aria-hidden="true">${icon('people', Math.round(w * 0.7))}</span>` : creature(byId(by.creature) ?? { id: by.creature }, w))
 const tint = (by) => (by.creature === null ? 'var(--acc)' : colourOf(byId(by.creature) ?? { id: by.creature }))
 
+const toAll = (cx) => cx.href('whiteboards', placeSub(cx) === null ? {} : { sub: ['in', placeSub(cx)] })
 export async function load(cx) {
-  const id = Number(cx.sub[0])
+  const id = Number(boardSub(cx)[0])
   if (S.id !== id) { S = fresh(); S.id = id }
   const r = await get(`/whiteboards/${id}${S.cursor === undefined ? '' : `?cursor=${S.cursor}`}`, cx.signal)
   if (r.same) return cx.data
@@ -368,11 +369,11 @@ ${S.draft && now ? html`<div data-ui class="wbpop wbth" role="group" aria-label=
 ${sel && !fixed && S.edit === null && !S.drag && S.thread === null && !S.draft ? ctxBar(cx, sel) : ''}
 </div>
 
-<div data-ui class="wbbar wbtl"><a class="wbtool" href=${cx.href('whiteboards')} aria-label="All whiteboards" data-tip="All whiteboards">${pic('M15 6l-6 6 6 6', 20)}</a><h1>${b.title}</h1>${b.own !== null ? html`<span class="wbchip">Only ${nameOf(byId(b.own)) || 'it'} and you</span>` : ''}</div>
-<div data-ui class="wbbar wbtr">${b.own === null && !b.closed ? html`<button type="button" class="wbfaces" aria-label=${`On this whiteboard: ${names(b.members) || 'nobody yet'}. Change who.`} data-tip="Who is on it" onclick=${() => people(cx, b, () => again(cx))}>${b.members.slice(0, 5).map((m) => html`<span class=${here.some((h) => h.creature === m.creature) ? 'on' : ''} style=${`--k:${tint(m)}`}>${face(m, 28)}</span>`)}${b.members.length > 5 ? html`<small>+${b.members.length - 5}</small>` : ''}${b.members.length ? '' : html`<small>Put agents on it</small>`}</button><span class="wbsep"></span>` : ''}
+<div data-ui class="wbbar wbtl"><a class="wbtool" href=${toAll(cx)} aria-label="All whiteboards" data-tip="All whiteboards">${pic('M15 6l-6 6 6 6', 20)}</a><h1>${b.title}</h1>${b.own !== null ? html`<span class="wbchip">Only ${nameOf(byId(b.own)) || 'it'} and you</span>` : ''}</div>
+<div data-ui class="wbbar wbtr">${placeSub(cx) === null || innerWidth < 1180 ? '' : html`<a class="wbtb" href=${cx.href('whiteboards', { sub: b.id })}>Whole width</a><span class="wbsep"></span>`}${b.own === null && !b.closed ? html`<button type="button" class="wbfaces" aria-label=${`On this whiteboard: ${names(b.members) || 'nobody yet'}. Change who.`} data-tip="Who is on it" onclick=${() => people(cx, b, () => again(cx))}>${b.members.slice(0, 5).map((m) => html`<span class=${here.some((h) => h.creature === m.creature) ? 'on' : ''} style=${`--k:${tint(m)}`}>${face(m, 28)}</span>`)}${b.members.length > 5 ? html`<small>+${b.members.length - 5}</small>` : ''}${b.members.length ? '' : html`<small>Put agents on it</small>`}</button><span class="wbsep"></span>` : ''}
 <button type="button" class="wbtb" onclick=${() => earlier(cx, S, () => { fit(cx); cx.draw() }, () => again(cx))}>${pic('M12 3a9 9 0 1 0 .01 0M12 7v5l3 2', 18)}<span class="dk">As it was</span></button>
 ${b.closed ? '' : html`<button type="button" class="wbshare" onclick=${() => share(cx, b, sel && sel.kind !== 'line' ? sel : null)}>Share</button>`}${canGo(b) ? dots(b, S.more, () => { S.more = !S.more; cx.draw() }, 'wbtool') : ''}</div>
-${S.more ? moreOf(b, () => { S.more = false; cx.draw() }, () => again(cx), () => cx.go('whiteboards')) : ''}
+${S.more ? moreOf(b, () => { S.more = false; cx.draw() }, () => again(cx), () => cx.go(toAll(cx))) : ''}
 ${b.closed && now ? html`<div data-ui class="wbbar wbwas arc" role="status"><span>Archived. You can look at it; nobody changes it.</span><button type="button" class="btn pri" onclick=${() => archive(b, false, () => again(cx))}>Bring it back</button></div>` : ''}
 
 ${b.watched ? html`<p data-ui class="wbhint" role="status">It lives on its own, and nobody writes to it. You can look at its whiteboard.</p>` : ''}
@@ -424,7 +425,7 @@ export function drawn(cx) {
   if (!S.fitted && board(cx)) {
     S.fitted = true; first(cx)
     // an address that names one thing: that one is chosen and in the middle
-    const t = cx.sub[1] === 't' ? itemOf(cx, Number(cx.sub[2])) : null
+    const [, what, its] = boardSub(cx), t = what === 't' ? itemOf(cx, Number(its)) : null
     if (t && t.kind !== 'line') { S.sel = t.id; S.z = Math.max(MIN_Z, Math.min(1, (el.clientWidth - 200) / t.w, (el.clientHeight - 260) / t.h)); S.x = el.clientWidth / 2 - (t.x + t.w / 2) * S.z; S.y = el.clientHeight / 2 - (t.y + t.h / 2) * S.z }
     if (!board(cx).closed) void post(`/whiteboards/${S.id}/pointer`, {}).catch(() => {}); cx.draw()
   }

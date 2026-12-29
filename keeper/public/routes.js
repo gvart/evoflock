@@ -44,8 +44,8 @@ export function href(name, { c, sub } = {}) {
 const BECAME = { everyone: 'agents', morning: 'needs', inbox: 'needs' }
 // what is a view of the page Agents now
 const INTO = new Map([['team', []], ['team/day', ['days']], ['evolution', ['bodies']], ['agents/list', []]])
-// the three lists of before, and the form for a new job, are on the page Work; one job, one project and one that starts by itself keep their own
-const toWork = (part) => (['jobs', 'projects'].includes(part[0]) && !/^\d+$/.test(part[1] ?? '')) || (part[0] === 'starts' && part.length === 1)
+// the lists of jobs and of automatic jobs, and the form for a new job, are on the page Work; one job, one project and one that starts by itself keep their own
+const toWork = (part) => (part[0] === 'jobs' && !/^\d+$/.test(part[1] ?? '')) || (part[0] === 'projects' && part.length > 1 && !/^\d+$/.test(part[1])) || (part[0] === 'starts' && part.length === 1)
 const WAS = { now: 'home', project: 'files', saiddid: 'said', settings: 'own', all: 'agents', society: 'agents', nursery: 'birth', review: 'lives', setup: 'start', size: 'features' }
 /** Where an address of before leads: {page, id, sub}, `page` null for the chat with that creature. Null when it is none of those. */
 export function moved(hash) {

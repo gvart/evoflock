@@ -1,12 +1,15 @@
-// One project, #/projects/3: a job for a team; #/projects/3/<step> with that step chosen. All of them are on the page Work. First the plan, which waits for a yes; then who is at which step, what is there already, and
+// One project, #/projects/3: a job for a team; #/projects/3/<step> with that step chosen. All of them: #/projects (projects-list.js). First the plan, which waits for a yes; then who is at which step, what is there already, and
 // what the team wants to know.
 import { del, get, patch, post } from '../lib/api.js'
-import { byId, nameOf, stateOf } from '../lib/house.js'
+import { askPlaces, byId, house, nameOf, stateOf, takeProjects } from '../lib/house.js'
 import { creature } from '../lib/creature.js'
 import { pc, spend, took } from '../lib/jar.js'
 import { date, long, when } from '../lib/time.js'
 import { ask, dialog, icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { roomOf } from '../lib/chat.js'
+import { placeOf } from '../lib/places.js'
+import { listOf } from './projects-list.js'
 import { able, and, change, copy, face, files, filesOf, KINDS_OF, limitPicks, nameIn, paidBy, short, soon } from './jobs-parts.js'
 
 const YOU = 'you', OVER = ['done', 'ended'], BEFORE = ['planning', 'planned']
@@ -213,14 +216,27 @@ function sub(p) {
   const steps = `${p.done} of ${p.of} steps are done`
   return p.state === 'paused' ? `On pause. ${steps}. Nobody works on it.` : `${lead}. ${steps}. ${ready(p) ? `${ready(p)}.` : ''}`
 }
+/** One more thing for this team: a step at its end. */
+function askBox(cx, p) {
+  const s = cx.state, f = (s.more ??= { q: '', who: p.lead?.id ?? p.team[0]?.id ?? YOU }), l = [...p.team.map((x) => ({ value: x.id, label: nameIn(x) })), { value: YOU, label: 'You' }]
+  const go = async (e) => {
+    e.preventDefault()
+    const text = f.q.trim()
+    if (!text) return
+    const r = await change(cx, (b) => post(at(p, '/steps'), b), { body: { title: short(text, 116), about: text.length > 116 ? text : '', who: idOr(f.who), after: [] }, words: `${f.who === YOU ? 'You have' : `${nameOf(byId(f.who)) || 'It'} has`} it on the list.` })
+    if (r) { s.more = null; cx.set({ sel: r.project.steps.at(-1).id }) }
+  }
+  return html`<div class="wkf_"><form class="pjb" onsubmit=${go}><label class="vh" for="pjq">What should they do?</label><input id="pjq" maxlength="2000" autocomplete="off" placeholder="What should they do?" value=${f.q} oninput=${(_e, i) => { f.q = i.value; cx.draw() }}>${f.q.trim() ? pick({ value: f.who, label: 'Who does this', options: l, onchange: (v) => { f.who = v === YOU ? v : Number(v); cx.draw() } }) : ''}<button type="submit" class="btn pri" ?disabled=${!f.q.trim()}>Give it</button></form></div>`
+}
 async function end(cx, p) {
   if (await ask({ title: 'End this project?', text: 'Nobody goes on with it, and it can’t be started again. What is there already stays.', yes: 'End it', no: 'Keep it', red: true })) await change(cx, (b) => post(at(p, '/end'), b), { words: 'It is over.' })
 }
 function one(cx, p) {
   const w = cx.data.waiting, act = (word, words) => change(cx, (b) => post(at(p, `/${word}`), b), { words }), broke = p.why === 'money'
-  const talks = p.startedAt && !OVER.includes(p.state)
-  return html`<div class="mainx jbp" key=${`p${p.id}`}><header class="hdx"><div><a class="tx" href=${cx.href('work')}>${icon('back', 18)}Work</a><h1>${p.name}</h1><p class="ss">${sub(p)}</p></div><div class="tg">${talks && p.alone ? (byId(p.lead.id)?.alive ? html`<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: p.lead.id, about: short(p.name, 60) })}>Talk about it</button>` : '') : talks ? html`<a class="btn" href=${cx.href('talk', { sub: p.room })}>Their room</a>` : ''}${p.state === 'running' ? html`<button type="button" class="btn" onclick=${() => act('pause', 'It is on pause.')}>Pause</button>` : p.state === 'paused' && !broke ? html`<button type="button" class="btn pri" onclick=${() => act('go', 'It goes on.')}>Go on</button>` : ''}${OVER.includes(p.state) ? '' : html`<button type="button" class="btn" onclick=${() => end(cx, p)}>End it</button>`}</div></header>
-${p.about && short(p.about, 60) !== p.name ? html`<p class="jab">You asked: “${p.about}”</p>` : ''}${OVER.includes(p.state) ? files(p.files) : filesOf(p.files, (l) => change(cx, (b) => patch(at(p), b), { body: { files: l.map((f) => f.id) } }))}${p.state === 'planning' ? html`${w.map((x) => wants(cx, p, x))}${planning(cx, p)}` : p.state === 'planned' ? planned(cx, p, w) : running(cx, p, w)}</div>`
+  // the head of its place says its name and has its talk
+  const talks = p.startedAt && !OVER.includes(p.state), placed = !!placeOf(p.room)
+  return html`<div class="mainx jbp" key=${`p${p.id}`}><header class="hdx"><div>${p.alone || !placed ? html`<a class="tx" href=${p.alone && roomOf(p.room) ? cx.href('work', { sub: ['in', p.room] }) : cx.href('work')}>${icon('back', 18)}${p.alone && roomOf(p.room) ? `Work of ${nameIn(p.lead)}` : 'Work'}</a>` : ''}<h1 class=${placed && !p.alone ? 'vh' : ''}>${p.name}</h1><p class="ss">${sub(p)}</p></div><div class="tg">${talks && p.alone ? (byId(p.lead.id)?.alive ? html`<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: p.lead.id, about: short(p.name, 60) })}>Talk about it</button>` : '') : ''}${p.state === 'running' ? html`<button type="button" class="btn" onclick=${() => act('pause', 'It is on pause.')}>Pause</button>` : p.state === 'paused' && !broke ? html`<button type="button" class="btn pri" onclick=${() => act('go', 'It goes on.')}>Go on</button>` : ''}${OVER.includes(p.state) ? '' : html`<button type="button" class="btn" onclick=${() => end(cx, p)}>End it</button>`}</div></header>
+${p.about && short(p.about, 60) !== p.name ? html`<p class="jab">You asked: “${p.about}”</p>` : ''}${OVER.includes(p.state) ? files(p.files) : filesOf(p.files, (l) => change(cx, (b) => patch(at(p), b), { body: { files: l.map((f) => f.id) } }))}${p.state === 'planning' ? html`${w.map((x) => wants(cx, p, x))}${planning(cx, p)}` : p.state === 'planned' ? planned(cx, p, w) : running(cx, p, w)}${!p.alone && ['running', 'paused'].includes(p.state) ? askBox(cx, p) : ''}</div>`
 }
 
 const idOf = (cx) => (/^\d+$/.test(cx.sub[0] ?? '') ? Number(cx.sub[0]) : null)
@@ -228,11 +244,15 @@ const idOf = (cx) => (/^\d+$/.test(cx.sub[0] ?? '') ? Number(cx.sub[0]) : null)
 const seen = (cx) => { const p = cx.data?.project; if (p?.fresh) void post(at(p, '/seen')).catch(() => {}) }
 
 export default {
-  css: true, every: 5000,
+  css: true, every: 5000, title: (cx) => (idOf(cx) === null ? 'Projects' : cx.data?.project?.name ?? 'A project'),
   async load(cx) {
     const id = idOf(cx)
+    if (id === null) { const r = await get('/team-projects', cx.signal); takeProjects(r); return { id, all: r.projects } }
     try {
       const [d, l] = await Promise.all([get(`/team-projects/${id}`, cx.signal), cx.state.log ? get(`/team-projects/${id}/log`, cx.signal) : null])
+      // the menu and the head of its place say the same at once
+      const p = d.project, was = house.projects?.find((x) => x.id === p?.id), of = (x) => [x?.name, x?.state, x?.done, x?.of].join('|')
+      if (p && !p.alone && of(p) !== of(was)) void askPlaces()
       return { id, ...d, log: l?.log ?? null }
     } catch (err) { if (err.status === 404) return { id, project: null }; throw err }
   },
@@ -242,6 +262,7 @@ export default {
   view(cx) {
     const d = cx.data, id = idOf(cx)
     if (d.id !== id) return html`<h1 class="vh">Projects</h1><div class="wt"><div class="sk" style="height:34px;width:320px"></div><div class="sk" style="height:220px"></div></div>`
+    if (id === null) return listOf(cx, d.all)
     return d.project ? one(cx, d.project) : html`<div class="none"><h1>There is no such project</h1><p>The address may be from another house.</p><a class="btn pri" href=${cx.href('work')}>See all work</a></div>`
   },
 }

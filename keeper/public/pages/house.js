@@ -21,16 +21,16 @@ const known = (l, bad, words) => (!l ? '' : bad ? { line: bad === 1 ? 'One needs
 export default {
   css: true, every: 30_000,
   async load(cx) {
-    const [models, connections, costs, boards] = await Promise.all(['/models', '/connections', '/costs', '/whiteboards'].map((p) => quiet(get(p, cx.signal))))
-    return { models: models?.models ?? null, connections: connections?.connections ?? null, today: costs?.today ?? null, drawn: (boards?.whiteboards ?? []).filter((b) => b.waiting > 0).length }
+    const [models, connections, costs] = await Promise.all(['/models', '/connections', '/costs'].map((p) => quiet(get(p, cx.signal))))
+    return { models: models?.models ?? null, connections: connections?.connections ?? null, today: costs?.today ?? null }
   },
   view(cx) {
-    const all = living(), me = chosen(), { models, connections, today, drawn = 0 } = cx.data ?? {}, away = house.hosts.filter((h) => h.status === 'unreachable')
+    const all = living(), me = chosen(), { models, connections, today } = cx.data ?? {}, away = house.hosts.filter((h) => h.status === 'unreachable')
     const all_ = away.length ? `${away[0].name} doesn’t answer.` : !house.needs ? '' : house.needs.count || unseenLine(house.needs) ? `${needsHead(house.needs)}.` : 'All is well.'
     const line = !all.length ? 'Nobody lives here yet.' : size() === 'one' ? `${nameOf(me)} lives here. ${all_}` : `${all.length === 1 ? 'One agent' : `${num(all.length)} agents`} on ${house.hosts.length ? `${num(house.hosts.length + 1).toLowerCase()} computers` : 'this computer'}. ${all_}`
     const lab = house.labWaits
     return html`${band({ title: 'More', line })}<div class="mainx hsp">${searchButton('Search everywhere')}<nav aria-label="More" class="hsg">
-${has('white') ? tile(cx.href('whiteboards'), 'pen', 'Whiteboards', drawn ? `${drawn} ${drawn === 1 ? 'waits' : 'wait'} for you` : 'Work on one together', drawn > 0) : ''}${hiddenBy('lab') ? '' : tile(cx.href('lab'), 'mix', 'Lab', lab ? `${lab} ${lab === 1 ? 'waits' : 'wait'} for you` : has('lab') ? 'Breed, test, train' : 'Mix two, and the family', lab > 0)}${tile(cx.href('guide'), 'ask', 'How it works', 'Try each part, in a minute')}</nav>
+${hiddenBy('lab') ? '' : tile(cx.href('lab'), 'mix', 'Lab', lab ? `${lab} ${lab === 1 ? 'waits' : 'wait'} for you` : has('lab') ? 'Breed, test, train' : 'Mix two, and the family', lab > 0)}${tile(cx.href('guide'), 'ask', 'How it works', 'Try each part, in a minute')}</nav>
 <h2 class="lab">Settings</h2>
 ${settingsList(cx, { models: known(models, (models ?? []).filter((m) => m.warning || m.test?.answered === false).length, 'connected'), connections: known(connections, (connections ?? []).filter((c) => c.test?.ok === false).length, 'set up'), safety: today === null || today === undefined ? '' : `${usd(today)} today` })}</div>`
   },

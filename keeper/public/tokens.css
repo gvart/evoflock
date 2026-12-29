@@ -13,6 +13,7 @@
   --field: #0F1318;
   --quiet: #10151C;
   --nav: #10141A;
+  --lab-bg: #081C26;
   --t1: #F5F2EA;
   --t2: #C5CACD;
   --t3: #98A1A8;
@@ -70,6 +71,7 @@
 }
 [data-theme="light"] {
   color-scheme: light;
+  --lab-bg: #E4F1F6;
   --bg: #F7F6F2;
   --surface: #FFFFFF;
   --raised: #E9E7E0;

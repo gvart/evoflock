@@ -5,7 +5,7 @@ const OWN_WORK = ['/today', '/settings', '/evolution', '/creature/model']
 export const ASKS = {
   agents: ['/chat/ties', '/society/works', '/roles', '/family', '/drafts'], untried: ['/drafts', '/training'], work: ['/jobs', '/team-projects', '/starts', '/costs'], needs: ['/telegram'],
   whiteboards: ['/whiteboards?closed=1'], lab: ['/trials', '/models'], family: ['/family'], experiments: ['/experiments', '/models'],
-  house: ['/models', '/connections', '/costs', '/whiteboards'], app: ['/telegram', '/evoflock'], models: ['/models', '/plans/chatgpt'],
+  house: ['/models', '/connections', '/costs'], app: ['/telegram', '/evoflock'], models: ['/models', '/plans/chatgpt'],
   connections: ['/connections', '/connection-kinds'], access: ['/access/grid', '/roles'], computers: ['/house-file', '/environments', '/hosts'], temporary: ['/temporary'], new: ['/models', '/temporary'],
   home: OWN_WORK.map((p) => `/c/:c${p}`), own: ['/c/:c/settings', '/c/:c/creature/model', '/c/:c/steady'], story: ['/c/:c/projects', '/team-projects'],
   mind: ['/c/:c/brain/topics', '/c/:c/brain?live=1&after=0&limit=300', '/c/:c/brain', '/c/:c/wakes', '/c/:c/versions'], versions: ['/c/:c/versions', '/c/:c/now', '/family'],

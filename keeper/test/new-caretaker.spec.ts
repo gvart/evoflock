@@ -53,9 +53,8 @@ test('a home with agents is asked once, and one of them takes it on', async ({ p
   await expect(page).toHaveURL(/#\/talk\/\d+$/)
   await expect(menu(page).getByRole('link', { name: /^Moss.*Looks after your home/ })).toBeVisible()
   expect((await api(page, '/home')).creature).toBe(2)
-  // it stands first now, in the menu and in Talk, and nobody is asked again
+  // it stands first now in the menu, and nobody is asked again
   await expect(menu(page).locator('a[data-cx=creature]').first()).toContainText('Moss')
-  await expect(page.getByRole('group', { name: 'Your rooms' }).locator('a[data-cx=room]').first()).toContainText('Moss')
   await open(page, '#/agents')
   await expect(page.getByRole('link', { name: /^Who looks after your home\?/ })).toHaveCount(0)
   // its page says what it may do, and no page ends its life
@@ -89,8 +88,8 @@ test('later is an answer too, and it can be chosen under App settings', async ({
   await lastBirth
   await expect(menu(page).getByRole('link', { name: /^Evo.*Looks after your home/ })).toBeVisible({ timeout: 15_000 })
   // it begins its own talk, which is the first one
-  await open(page, '#/talk')
-  await page.getByRole('group', { name: 'Your rooms' }).getByRole('link', { name: 'Evo' }).click()
+  await menu(page).getByRole('link', { name: /^Evo/ }).click()
+  await expect(page).toHaveURL(/#\/talk\/\d+$/)
   await expect(page.locator('#page').getByText(/^What do you want to get done/)).toBeVisible()
   await shot(page, 'evo-talk')
   // started over it is somebody else, with the same name
@@ -147,7 +146,7 @@ test('somebody new in a team is started with the yes to it', async ({ page }) =>
   const v = voices(house), team = JSON.stringify({ format: 'evoflock-team', v: 1, members: [{ name: 'Alba', does: 'Leads it', from: 'here' }, { name: 'Tally', does: 'Adds up the invoices of March', from: 'new' }] })
   v.question(2, 'For this I would take these two.', [{ text: 'Go on with this team' }, { text: 'Change something' }], { about: 'The team' }, [{ name: 'team.team', data: Buffer.from(team) }])
   const wrong = await enter(house, page, '#/talk')
-  await page.getByRole('group', { name: 'Your rooms' }).getByRole('link', { name: /^Moss/ }).click()
+  await menu(page).getByRole('link', { name: /^Moss/ }).click()
   await page.locator('#page .tnc').getByRole('button', { name: /I would take these two/ }).click()
   await expect(page.locator('#page .tmc').first().getByRole('listitem').filter({ hasText: 'Tally' })).toContainText('New, for this work')
   await shot(page, 'evo-team')

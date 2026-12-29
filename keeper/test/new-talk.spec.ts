@@ -439,6 +439,7 @@ test('a "/" shows what the house can do, and what came of it', async ({ page }) 
 
 test('a room is opened, changed and closed; its words can still be found', async ({ page }) => {
   const wrong = await enter(page)
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Projects/ }).click()
   await page.getByRole('button', { name: 'Open a room' }).click()
   const box = page.getByRole('dialog')
   await box.getByRole('button', { name: 'Alba' }).click()

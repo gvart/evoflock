@@ -79,7 +79,7 @@ test('in the app only what one may want to copy can be selected, and a held key 
   await expect(page.locator('input:focus')).toHaveValue('moon')
   await page.keyboard.press('Escape')
   // links are neither dragged nor opened outside
-  const work = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Work/ })
+  const work = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Everything/ })
   expect(await work.evaluate((a) => { const c = getComputedStyle(a); return [c.cursor, c.getPropertyValue('-webkit-user-drag'), c.userSelect] })).toEqual(['default', 'none', 'none'])
   await work.click({ modifiers: ['ControlOrMeta'] })
   await expect(page).toHaveURL(/#\/work$/)
@@ -110,7 +110,7 @@ test('in the app on a Mac the page leaves room for the buttons of a window witho
   await page.setViewportSize({ width: 1440, height: 800 })
   await expect(name).toBeHidden()
   // the way back and forward
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Work', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Everything/ }).click()
   await expect(page).toHaveURL(/#\/work$/)
   await back.click()
   await expect(page).toHaveURL(/#\/c\/1$/)
@@ -126,7 +126,7 @@ test('in the app on a Mac the page leaves room for the buttons of a window witho
 
 test('the menu at the side has the same places in every size, with the agents in it', async ({ page }) => {
   await enter(page, '#/c/1', { size: 'one' })
-  const places = ['Talk', 'Work', 'Agents', 'Alba', 'Moss', 'Pip', 'Whiteboards', 'Lab', 'How it works', 'App settings'], own = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link')
+  const places = ['Everything', 'Projects', 'Tide clock', 'Agents', 'Alba', 'Moss', 'Pip', 'How it works', 'App settings'], own = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link')
   expect(await entries(page)).toEqual(places)
   for (const size of ['team', 'lab']) {
     await page.evaluate((s) => import('/lib/look.js' as string).then((m) => m.setSize(s)), size)
@@ -143,11 +143,17 @@ test('the menu at the side has the same places in every size, with the agents in
   await expect(main.getByRole('link', { name: /^Agents/ })).not.toHaveAttribute('aria-current')
   await expect(page.locator('#its').getByText('Alba', { exact: true })).toHaveCount(1)
   await expect(page.locator('#its').getByRole('link', { name: /^All/ })).toHaveCount(0)
+  // another one opens with its talk; what is about it stands behind a button there
   await main.getByRole('link', { name: /^Moss/ }).click()
+  await expect(page).toHaveURL(/#\/talk\/\d+$/)
+  await page.getByRole('link', { name: 'About Moss' }).click()
   await expect(page).toHaveURL(/#\/c\/2$/)
+  await page.getByRole('link', { name: 'Back to its talk' }).click()
+  await expect(page).toHaveURL(/#\/talk\/\d+$/)
   await main.getByRole('link', { name: /^Agents/ }).click()
   await expect(main.getByRole('link', { name: /^Agents/ })).toHaveAttribute('aria-current', 'page')
   await page.getByRole('link', { name: 'Lab', exact: true }).click()
+  await expect(page.locator('#page h1')).toHaveText(/^Lab/)
   await expect(own).toHaveCount(0)
 })
 
@@ -162,7 +168,7 @@ for (const width of [1440, 1100]) test(`the mark in the menu lies behind the pla
   }
   // it stays there while the pointer goes over the other places, which only get a quiet ground of their own
   const off = () => page.evaluate(() => { const nav = document.querySelector('#menu nav')!, a = nav.querySelector('a[aria-current]')!.getBoundingClientRect(), b = nav.querySelector('.lq > span')!.getBoundingClientRect(); return Math.abs(a.top - b.top) })
-  for (const name of [/^Talk/, /^Work/, /^App settings/]) {
+  for (const name of [/^Tide clock/, /^Everything/, /^App settings/]) {
     const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name })
     await link.hover()
     await page.waitForTimeout(450)
@@ -173,7 +179,7 @@ for (const width of [1440, 1100]) test(`the mark in the menu lies behind the pla
 
 test('on a phone there are four places, and the rest is under More', async ({ page }) => {
   await enter(page, '#/c/1/story', { size: 'team', width: 320, height: 700 })
-  expect(await page.getByRole('navigation', { name: 'Main' }).getByRole('link').locator('.el').allInnerTexts()).toEqual(['Agents', 'Work', 'Talk', 'More'])
+  expect(await page.getByRole('navigation', { name: 'Main' }).getByRole('link').locator('.el').allInnerTexts()).toEqual(['Everything', 'Projects', 'Agents', 'More'])
   await expect(page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link', { name: 'Story' })).toHaveAttribute('aria-current', 'page')
   const settings = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link', { name: 'Settings' })
   await settings.click()
@@ -181,7 +187,7 @@ test('on a phone there are four places, and the rest is under More', async ({ pa
   await expect(settings).toBeInViewport({ ratio: 0.99 })
   expect(await sideways(page)).toBe(false)
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'More' }).click()
-  await page.getByRole('link', { name: /^Lab/ }).click()
+  await page.locator('#page').getByRole('link', { name: /^Lab/ }).click()
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'More' })).toHaveAttribute('aria-current', 'page')
 })
 
@@ -236,7 +242,7 @@ test('addresses of before lead to the page that took their place', async ({ page
   await enter(page, '#/c/2/talk')
   await expect(page).toHaveURL(/#\/talk\/\d+$/)
   await expect(page.getByRole('heading', { name: 'Moss' }).first()).toBeVisible()
-  for (const [was, now] of [['#/all', '#/agents'], ['#/everyone/list', '#/agents'], ['#/team', '#/agents'], ['#/team/day', '#/agents/days'], ['#/evolution', '#/agents/bodies'], ['#/morning/asks', /^#\/talk/], ['#/inbox/yes', /^#\/talk/], ['#/c/2/now', '#/c/2'], ['#/story/3', '#/c/2/story'], ['#/c/1/settings', '#/c/1/own'], ['#/settings', '#/app'], ['#/society/boards', '#/agents'], ['#/nursery', '#/birth']] as const) {
+  for (const [was, now] of [['#/all', '#/agents'], ['#/everyone/list', '#/agents'], ['#/team', '#/agents'], ['#/team/day', '#/agents/days'], ['#/evolution', '#/agents/bodies'], ['#/morning/asks', /^#\/talk/], ['#/inbox/yes', '#/work'], ['#/c/2/now', '#/c/2'], ['#/story/3', '#/c/2/story'], ['#/c/1/settings', '#/c/1/own'], ['#/settings', '#/app'], ['#/society/boards', '#/agents'], ['#/nursery', '#/birth']] as const) {
     await page.evaluate((h) => { location.hash = h }, was)
     await expect.poll(() => new URL(page.url()).hash, was).toMatch(typeof now === 'string' ? new RegExp(`^${now}$`) : now)
     await settled(page)

@@ -28,3 +28,11 @@
 .wkhow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); margin: var(--sp-6) 0 0; padding: 0; list-style: none } .wkhow > li { gap: var(--sp-1) } .wkhow b { font: 600 var(--fs-3) var(--f-title) }
 .wkhn { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--sp-3); color: var(--t2) } .wkhn .k-num { font-size: var(--fs-5); color: var(--t3) }
 .m .wkhow { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); margin-top: var(--sp-5) } .m .wkhn { margin-bottom: var(--sp-1) }
+
+/* the box at the foot, as in Talk */
+.wk { min-height: 100% }
+.wk > section > h2 > small { margin-left: var(--sp-1); font-size: var(--fs-2); font-weight: 600; color: var(--t3) } .wko { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-5); color: var(--t2) } .wko p { margin: 0 }
+.wkf_ { position: sticky; bottom: 0; z-index: 3; margin: auto calc(-1 * var(--sp-2)) 0; padding: var(--sp-5) var(--sp-2) var(--sp-4); background: linear-gradient(transparent, var(--bg) 26px) } .wkf_ > .jnw { width: min(860px, 100% - 2 * max(0px, var(--chat, 60px) - 20px)); margin: 0 auto }
+.wkf_ .jbw { padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: 30px; background: var(--surface); box-shadow: 0 0 0 1.5px var(--edge-hi) } .wkf_ .jbw:focus-within { box-shadow: 0 0 0 2px var(--acc) } .wkf_ .jhn { padding: 0 var(--sp-4) } .wkf_ .jnw:not(.open) .jhn { display: none } .wkf_ .jtb { max-height: 40vh; overflow: auto }
+.m .wkf_ { bottom: calc(-12px); padding: var(--sp-4) var(--sp-2) var(--sp-3) } .m .wkf_ > .jnw { width: 100% } .m .wkf_ .jnw:not(.open) :is(.jbb, .xpre) { display: none } .m .wk .wkf_ .jnw:not(.open) .jbw textarea { min-height: 44px; height: 44px }
+.jbp:has(> .wkf_) { min-height: 100%; padding-bottom: 0 }

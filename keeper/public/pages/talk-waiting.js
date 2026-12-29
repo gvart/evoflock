@@ -1,17 +1,13 @@
-// The list of all that waits, over all chats: it opens over Talk, and on a phone it is half of the page that lists the chats.
-// Each line leads to its chat with that one open. Under it is what is about the list itself: what was put off, what could not
-// be asked, and when the phone tells of it.
+// What waits over all chats, for the page Work, where everything is: what is no work itself, and what is about the list: what
+// was put off, what could not be asked, and when the phone tells of it.
 import { get, patch } from '../lib/api.js'
 import { house } from '../lib/house.js'
 import { bringBack } from '../lib/need-card.js'
-import { face, PARTS, titleOf } from '../lib/need-list.js'
 import { allWaiting, linkTo, nameOfRoom, stops } from '../lib/waiting.js'
-import { ago } from '../lib/time.js'
 import { did, icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { href } from '../routes.js'
 import { unseenLine } from './home-needs.js'
-import { appMark } from './talk-parts.js'
 
 // ---- when the phone tells of it
 const HOURS = ['08:00', '18:00']
@@ -31,16 +27,18 @@ export function tellMe(t, set) {
 
 /** What is wrong with the recording itself, and belongs to no agent. */
 const notes = (danger) => (house.needs?.machine ?? []).filter((m) => (m.level === 'danger') === danger).map((m) => html`<p class=${`ntc ${danger ? 'danger' : 'warn'}`}>${icon('warn', 18)}<span>${m.text}</span></p>`)
-/** `pressed(href)`: told before a line is followed. */
-export function waitingList(S, draw, pressed = () => {}) {
-  const l = allWaiting(), later = house.needs?.later ?? [], dark = house.needs ? unseenLine(house.needs) : ''
-  if (S.phone === undefined) { S.phone = null; void askPhone().then((t) => { S.phone = t; draw() }, () => {}) }
-  return html`<div class="wal">${notes(true)}${PARTS.map(([id, name]) => { const has = l.filter((x) => x.e.part === id); return has.length ? html`<section key=${id} aria-label=${name}><h2 class=${id === 'stops' ? 'w' : ''}>${name}</h2><ul>${has.map(({ e, room }) => html`<li key=${e.key}><a class="wrw" href=${linkTo(e)} onclick=${() => pressed(linkTo(e))}>${e.items[0].id === null ? appMark(30) : face(e.items[0])}<span><b class="el">${titleOf(e)}</b><span class="el">${[nameOfRoom(room), e.at ? ago(e.at) : ''].filter(Boolean).join(', ')}</span></span>${icon('next', 16)}</a></li>`)}</ul></section>` : '' })}
-${l.length ? '' : html`<p class="wnn">${!house.needs ? 'The list isn’t here yet. It comes as soon as Evoflock answers.' : dark ? 'Nobody asked for you.' : 'Nothing waits for you.'}</p>`}
-${dark ? html`<p class="sm">${dark}</p>` : ''}${later.length ? html`<p class="sm">${later.length === 1 ? 'One thing waits' : `${later.length} things wait`} for later. <button type="button" class="tx" onclick=${() => void bringBack(later)}>Bring ${later.length === 1 ? 'it' : 'them'} back</button></p>` : ''}${notes(false)}${S.phone ? html`<div class="wfo">${tellMe(S.phone, (t) => { S.phone = t; draw() })}</div>` : ''}</div>`
+/** What is asked for in the chats and is not among these rows of work: with them, both would say the same. */
+export function others(rows) {
+  const there = new Set(rows.map((r) => `${r.to[0]}/${[r.to[1].sub].flat()[0]}`))
+  return allWaiting().filter((x) => { const w = x.e.items[0].wait; return !(w?.from === 'job' && there.has(`jobs/${w.job?.id}`)) && !(w?.from === 'project' && there.has(`projects/${w.project?.id}`)) })
 }
-/** The button with the number of all, over the list. Without any it is there while something else stands in the list. */
-export function waitingButton(open, press) {
-  const l = allWaiting(), n = house.needs, more = n && (n.later?.length || n.machine?.length || unseenLine(n))
-  return l.length || more || open ? html`<button type="button" class="pon wbt" aria-expanded=${String(open)} aria-haspopup="true" onclick=${press}>${l.length ? html`<span class=${`pnn ${stops(l.map((x) => x.e)) ? 'w' : 'g'}`}>${l.length}</span> waiting` : 'Waiting'}</button>` : ''
+export { linkTo, nameOfRoom, stops }
+/** What there is to say about what waits: what is wrong with the list itself, what was put off, and when the phone tells of it. `S`: where the page keeps things. */
+export function aboutWaits(S, draw) {
+  const later = house.needs?.later ?? [], dark = house.needs ? unseenLine(house.needs) : ''
+  if (S.phone === undefined) { S.phone = null; void askPhone().then((t) => { S.phone = t; draw() }, () => {}) }
+  const l = [...notes(true), ...notes(false)], put = later.length ? html`<p class="sm">${later.length === 1 ? 'One thing waits' : `${later.length} things wait`} for later. <button type="button" class="tx" onclick=${() => void bringBack(later)}>Bring ${later.length === 1 ? 'it' : 'them'} back</button></p>` : ''
+  // the phone is worth a word only where something waits
+  const phone = S.phone && (allWaiting().length || S.phone.person) ? tellMe(S.phone, (t) => { S.phone = t; draw() }) : ''
+  return l.length || dark || put || phone ? html`<div class="wko">${l}${dark ? html`<p class="sm">${dark}</p>` : ''}${put}${phone}</div>` : ''
 }

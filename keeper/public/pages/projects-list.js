@@ -1,0 +1,25 @@
+// All projects, and the rooms of several that are for none: what the menu shows the newest of (#/projects). On a phone this is
+// a tab of its own.
+import { roomOf } from '../lib/chat.js'
+import { has } from '../lib/features.js'
+import { living } from '../lib/house.js'
+import { empty } from '../lib/parts.js'
+import { crowd } from '../lib/place-head.js'
+import { OVER, placeOf, shared, toShared } from '../lib/places.js'
+import { when } from '../lib/time.js'
+import { html } from '../lib/view.js'
+import { entriesIn, mark } from '../lib/waiting.js'
+import { stepNow } from '../lib/work-card.js'
+import { openRoom } from './talk-parts.js'
+
+const says = (p) => (p.state === 'done' ? `Done ${when(p.endedAt)}` : p.state === 'ended' ? `Ended ${when(p.endedAt)}` : p.state === 'planning' ? 'The plan is being made' : p.state === 'planned' ? 'The plan waits for your yes' : p.state === 'paused' ? 'On pause' : `${p.done} of ${p.of} steps done${stepNow(p) ? `, now: ${stepNow(p).title}` : ''}`)
+function row(cx, x) {
+  const p = placeOf(x.room), w = has('talk') ? entriesIn(x.room) : [], r = roomOf(x.room), name = p?.name ?? x.project?.name ?? 'A room'
+  return html`<li key=${x.key}><a href=${x.to ?? toShared(x)}><span class="pjf">${p ? crowd(p, 32) : ''}</span><span><b class="el">${name}</b><span class="sm el">${x.project ? says(x.project) : p?.says ?? ''}</span></span>${w.length ? mark(w) : has('talk') && r?.unread ? html`<span class="pnn">${r.unread}<span class="vh"> new</span></span>` : ''}</a></li>`
+}
+export function listOf(cx, all) {
+  const l = shared(), going = l.filter((x) => x.project), rooms = l.filter((x) => !x.project), over = all.filter((p) => !p.alone && OVER.includes(p.state)).map((p) => ({ key: `p${p.id}`, room: p.room, project: p, to: cx.href('projects', { sub: p.id }) }))
+  const room = has('talk') && living().length > 1 ? html`<button type="button" class="btn" onclick=${() => void openRoom(cx)}>Open a room</button>` : '', fresh = has('team') ? html`<a class="btn pri" href=${cx.href('work', { sub: ['new', 'team'] })}>New project</a>` : ''
+  const part = (name, l_) => (l_.length ? html`<section><h2>${name}</h2><ul class="pjr">${l_.map((x) => row(cx, x))}</ul></section>` : '')
+  return html`<div class="mainx pjl"><header class="pjh"><h1>Projects</h1>${room}${fresh}</header>${going.length || rooms.length || over.length ? html`${part('Going on', going)}${part('Rooms', rooms)}${part('Over', over)}` : empty('No project yet', 'Something too large for one: several agents share the work. You see the plan before anything starts, and everything about it stands in one place.', fresh || room)}</div>`
+}

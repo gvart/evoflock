@@ -1,0 +1,84 @@
+// The places of the app: a project, a room of several, and each agent. Each is one room of Talk, and what is worked on and
+// drawn there belongs to it. `Everything` is all of them together.
+//
+//   placeOf(room)               {room, kind, project, creature, name, says, who}, or null when that is no place (any more)
+//   placeAt(name, sub, room)    which place an address is of: the id of its room, 'all' for Everything, or null
+//   inPlace(d, room)            of jobs, projects and automatic jobs those that belong there
+//   boardsIn(list, room)        its whiteboards
+//   shared()                    the projects and rooms of several, the newest first
+//   viewsOf(room)               what there is to see of it: [{id, name, to, n}], the first is what a press in the menu opens
+import { partsOf } from '../pages/work-rows.js'
+import { href } from '../routes.js'
+import { chat, openRooms, roomName, roomOf, roomWith } from './chat.js'
+import { has } from './features.js'
+import { byId, house, living, nameOf, stateOf } from './house.js'
+import { hereNow } from './parts.js'
+import { APP } from './waiting.js'
+
+export const OVER = ['done', 'ended']
+const same = (a, b) => String(a) === String(b)
+/** The project that a room of several is for: the one that goes on, or the last that was. */
+export function projectIn(room) { const l = (house.projects ?? []).filter((p) => !p.alone && same(p.room, room)); return l.find((p) => !OVER.includes(p.state)) ?? l[0] ?? null }
+const and = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
+
+export function placeOf(room) {
+  // the chat of the app itself has nothing but what waits
+  if (room === APP) return { room, kind: 'app', project: null, creature: null, name: 'Evoflock', says: 'What belongs to no agent', who: [] }
+  const r = roomOf(room), p = r?.kind === 'one' ? null : projectIn(room)
+  if (!r && !p) return null
+  if (r?.kind === 'one') {
+    const c = byId(r.creature)
+    if (!c) return null
+    const also = (house.projects ?? []).filter((x) => !x.alone && !OVER.includes(x.state) && x.team.some((w) => same(w.id, c.id))).map((x) => x.name)
+    const how = hereNow(c, stateOf(c))
+    return { room: r.id, kind: 'agent', project: null, creature: c, name: nameOf(c), says: `${how[0].toUpperCase()}${how.slice(1)}${also.length ? `, also in ${and(also.length > 2 ? [...also.slice(0, 2), `${also.length - 2} more`] : also)}` : ''}`, who: [c.id] }
+  }
+  const l = r ? r.members.map((m) => ({ id: m.creature, name: m.name })) : p.team
+  return { room: r?.id ?? p.room, kind: p ? 'project' : 'room', project: p, creature: null, name: r ? roomName(r) : p.name, says: l.length > 6 ? `${l.length} of them and you` : and([...l.map((m) => m.name ?? 'Someone'), 'you']), who: l.map((m) => m.id) }
+}
+/** `room`: the room that is open in Talk. One job and one that begins by itself are on their own, and so is a whiteboard in its whole width. */
+export function placeAt(name, sub = [], room = null) {
+  if (name === 'talk') return room
+  if (name === 'work' || name === 'whiteboards') return sub[0] === 'in' ? sub[1] ?? 'all' : name === 'work' || !sub[0] ? 'all' : null
+  if (name === 'boards') return 'all'
+  // what one agent does alone is a page further in, with a title of its own
+  return name === 'projects' && sub[0] ? (house.projects ?? []).find((p) => same(p.id, sub[0]) && !p.alone)?.room ?? null : null
+}
+
+export function inPlace(d, room) {
+  const r = roomOf(room), projects = (d.projects?.projects ?? []).filter((p) => same(p.room, room)), ids = new Set(projects.map((p) => p.id))
+  const mine = r?.kind === 'one' ? (w) => same(w, r.creature) : () => false
+  return { ...d, projects: d.projects && { projects, waiting: d.projects.waiting.filter((w) => ids.has(w.project)) }, jobs: d.jobs.filter((j) => mine((j.run?.who ?? j.who)?.id)), starts: d.starts && d.starts.filter((s) => mine(s.who)) }
+}
+/** Of a room of several: those it is on as a room, and those where everybody is of it. Of an agent: its own, and those it is on for itself. */
+export function boardsIn(list, room) {
+  const r = roomOf(room)
+  if (r?.kind === 'one') return list.filter((b) => (b.own !== null ? same(b.own, r.creature) : b.room === null && b.members.some((m) => same(m.creature, r.creature))))
+  const who = placeOf(room)?.who ?? []
+  return list.filter((b) => b.own === null && (same(b.room, room) || (b.room === null && b.members.length > 1 && b.members.every((m) => who.some((w) => same(w, m.creature))))))
+}
+
+/** The projects that are not over, the newest first, then the rooms of several that are for no project. */
+export function shared() {
+  const l = (house.projects ?? []).filter((p) => !p.alone && !OVER.includes(p.state)), used = new Set((house.projects ?? []).filter((p) => !p.alone).map((p) => String(p.room)))
+  const rooms = has('talk') ? openRooms().filter((r) => r.kind === 'room' && !used.has(String(r.id))) : []
+  return [...l.map((p) => ({ key: `p${p.id}`, room: p.room, project: p })), ...rooms.sort((a, b) => b.id - a.id).map((r) => ({ key: `r${r.id}`, room: r.id, project: null }))]
+}
+
+/** What goes on and waits, as the page Work counts it. */
+const busy = (room) => { const all = { jobs: house.jobs, projects: { projects: house.projects ?? [], waiting: house.projectWaits }, starts: null }, p = partsOf(room === 'all' ? all : inPlace(all, room)); return p.you.length + p.way.length }
+export function viewsOf(room) {
+  const all = room === 'all', p = all ? null : placeOf(room), boards = (house.boards ?? []), out = []
+  if (!all && (!p || p.kind === 'app')) return out
+  if (!all && has('talk') && roomOf(room)) out.push({ id: 'talk', name: 'Talk', to: href('talk', { sub: room }), n: 0 })
+  if (all) out.push({ id: 'work', name: 'Work', to: href('work'), n: busy('all') })
+  else if (p.kind === 'agent') out.push({ id: 'work', name: 'Work', to: href('work', { sub: ['in', room] }), n: busy(room) })
+  else if (p.project) out.push({ id: 'work', name: 'Work', to: href('projects', { sub: p.project.id }), n: OVER.includes(p.project.state) ? 0 : Math.max(0, p.project.of - p.project.done) })
+  if (has('white')) out.push({ id: 'whiteboards', name: 'Whiteboards', to: href('whiteboards', all ? {} : { sub: ['in', room] }), n: (all ? boards : boardsIn(boards, room)).length })
+  // where the agents write to each other
+  if (all && has('talk') && living().length > 1) out.push({ id: 'boards', name: 'Without you', to: href('boards'), n: 0 })
+  return out
+}
+/** What a press on an agent opens: its place, or its own page while it has none. */
+export function toAgent(id) { const r = chat.loaded && byId(id)?.alive ? roomWith(id) : null; return (r && has('talk') && viewsOf(r.id)[0]?.to) || href('home', { c: id }) }
+export const toShared = (s) => viewsOf(s.room)[0]?.to ?? href('projects')

@@ -20,7 +20,7 @@ test('the list: nothing yet, a new whiteboard with agents on it, and each agentâ
   const wrong = await enter(house, page, '#/whiteboards')
   await expect(page.getByRole('heading', { name: 'Whiteboards', level: 1 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'No whiteboard yet' })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Whiteboards' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: 'What you see of everything' }).getByRole('link', { name: 'Whiteboards' })).toHaveAttribute('aria-current', 'page')
   await page.getByRole('button', { name: 'New whiteboard' }).first().click()
   const box = page.getByRole('dialog', { name: 'A new whiteboard' })
   await expect(box.getByRole('button', { name: 'Make it' })).toBeDisabled()
