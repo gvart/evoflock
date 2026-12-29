@@ -67,6 +67,7 @@ import { doorPages } from './web-doors.ts'
 import { bringsHouse, housePages } from './web-house.ts'
 import { nightlyTrouble, readNightly } from './nightly.ts'
 import { nightlyPages } from './web-nightly.ts'
+import { packagePages } from './web-packages.ts'
 import { keepFor } from './s3-serve.ts'
 import { readMachine } from './machine.ts'
 import { Environments, HERE, nameHere, placeHere, type Environment } from './environments.ts'
@@ -1435,6 +1436,7 @@ function makeSite(o: SiteOptions) {
   const fileRoute = setupData ? housePages({ dir: join(setupData, 'moving'), ask, json, readBody, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
   const keeping = setupData ? keepFor(join(setupData, 'kept'), now) : null
   const nightlyRoute = keeping ? nightlyPages({ ask, json, readBody, keeping, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
+  const packageRoute = packagePages({ ask, json, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } })
   const experimentRoute = experimentPages({ ask, json, readBody, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
   const END_MAX = 5
@@ -1923,6 +1925,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('connection-')) return json(res, 400, { ok: false, error: 'connections have routes of their own' })
     if (c.do.startsWith('mix-') || c.do === 'family-get' || c.do.startsWith('costs-') || c.do === 'lab-set') return json(res, 400, { ok: false, error: 'mixing, the family and the costs have routes of their own' })
     if (c.do.startsWith('house-')) return json(res, 400, { ok: false, error: 'the file of the house has routes of its own' })
+    if (c.do.startsWith('packages-')) return json(res, 400, { ok: false, error: 'packages have routes of their own' })
     if (c.do.startsWith('nightly-')) return json(res, 400, { ok: false, error: 'the nightly copy has routes of its own' })
     if (c.do.startsWith('bounds-')) return json(res, 400, { ok: false, error: 'what it may use has a route of its own' })
     if (c.do.startsWith('catch-')) return json(res, 400, { ok: false, error: 'the chat has routes of its own' })
@@ -2113,6 +2116,7 @@ function makeSite(o: SiteOptions) {
     if (ownModels && await houseRoute(req, res, path)) return
     if (ownModels && fileRoute && await fileRoute(req, res, path, url.searchParams)) return
     if (ownModels && nightlyRoute && await nightlyRoute(req, res, path)) return
+    if (ownModels && await packageRoute(req, res, path)) return
     if (ownModels && await trialRoutes.route(req, res, path, url.searchParams)) return
     if (ownModels && await experimentRoute(req, res, path)) return
     if (ownModels && roleRoutes && await roleRoutes.route(req, res, path, url.searchParams)) return

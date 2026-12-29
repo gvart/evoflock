@@ -1,3 +1,4 @@
+import { readWant } from './shared-packages.ts'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { ACTIONS, COLS, decide, speaksOf, isAct, isThing, isWbLevel, rulesAbout, rulesOfCell, rulesOfLevel, type Cell, type Col, type Decision, type Effect, type Rule, type Sourced, type Tri, type WbLevel } from './access-rules.ts'
@@ -19,6 +20,7 @@ export type AccessAsk = { id: string; creature: number; life: number; act: strin
 /** What one asked for with ask_permission or propose_project. */
 export type Right = { /** all the things it is for, as a rule names them */ on: string[]; /** how often; null: as often as others may in a day */ times: number | null; why: string
   /** the project it wants to start and lead: a yes starts this one */ project?: { name: string; about: string; team: number[]; /** in dollars */ most: number; /** who leads it, when not whoever asks */ lead?: number; /** what belongs to it: files of whoever asks */ files?: { id: string; name: string }[] }
+  /** packages of npm and PyPI that the home would fetch for it. `each`: programs of somebody else lie in its home, so a yes is for these alone */ packages?: { npm?: string[]; python?: string[]; each?: true }
   /** what it wants to take in the lab: a yes begins this one */ lab?: LabTake
   /** the yes holds until it is taken back */ always?: true }
 /** A test, a benchmark or practice of the lab. `most`: in dollars, null where nothing is paid; `cost`: what the person reads about it. */
@@ -60,7 +62,7 @@ export type AccessCommand = { do: 'access-list' } | { do: 'access-grid' } | { do
   | { do: 'access-give'; policy: string; to: unknown; give: unknown } | { do: 'access-check'; creature: number; act: unknown; thing: unknown } | { do: 'access-rules'; creature: number }
   /** from the board, about one that it knows by its token */ | { do: 'access-of'; creature: number } | { do: 'access-ask'; creature: number; act: unknown; thing: unknown; named: unknown; bring?: unknown }
   /** a level on one whiteboard; null: none any more. The whiteboards say who may give what */ | { do: 'access-wb-set'; creature: number; board: unknown; level: unknown } | { do: 'access-wb-on'; board: unknown; creatures: unknown }
-  /** from an agent, for a permission of its own */ | { do: 'access-right-ask'; creature: number; act: unknown; on: unknown; named: unknown; times?: unknown; why: unknown; project?: unknown; lab?: unknown } | { do: 'access-right-mine'; creature: number }
+  /** from an agent, for a permission of its own */ | { do: 'access-right-ask'; creature: number; act: unknown; on: unknown; named: unknown; times?: unknown; why: unknown; project?: unknown; lab?: unknown; packages?: unknown } | { do: 'access-right-mine'; creature: number }
   /** counts one use of a grant for what is not done by a role; refused where there is none */ | { do: 'access-right-use'; creature: number; act: unknown; thing: unknown }
   /** from the person */ | { do: 'access-right-drop'; id: string } | { do: 'access-right-again'; id: string }
 /** What this file needs of the house. */
@@ -140,9 +142,11 @@ function checkMost(v: unknown): Most {
   return { percent, dollars }
 }
 /** To measure and practise its own drafts in the lab, one version after another: one yes for all of it, within the limits the person set. */
+/** That the home fetches packages for it, while it has no internet itself. */
+export const PACKAGES = 'home:packages'
 export const TRAIN = 'lab:train', DRAFTS_OF_ITS_OWN = 'lab:drafts'
 /** What an agent can ask for itself. Not how the computer or a board is dealt with: that reaches everyone at once. */
-const askable = (act: string) => act === 'self:model' || act === 'work:start' || act === 'lab:take' || act === TRAIN || (act.startsWith('agent:') && act !== 'agent:computer' && act !== 'agent:board')
+const askable = (act: string) => act === 'self:model' || act === 'work:start' || act === 'lab:take' || act === PACKAGES || act === TRAIN || (act.startsWith('agent:') && act !== 'agent:computer' && act !== 'agent:board')
 /** What makes or ends somebody is allowed by number, once when nobody said. */
 const COUNTED = ['agent:born', 'agent:breed', 'agent:copy', 'agent:end']
 /** So many projects a day it may start with a yes that stays. */
@@ -269,6 +273,8 @@ export function makeAccess(file: string, h: AccessHost) {
     const times = (c.times as number | null | undefined) ?? (COUNTED.includes(a) ? 1 : null), p = c.project
     if ((a === 'work:start') !== isObj(p)) throw new Refused(400, 'to start a project say which')
     if ((a === 'lab:take') !== isObj(c.lab)) throw new Refused(400, 'to take a test say which')
+    if ((a === PACKAGES) !== isObj(c.packages)) throw new Refused(400, 'say which packages')
+    if (isObj(c.packages)) return { on, times: null, why: line(c.why, 'why', 500), packages: { ...readWant(c.packages), ...(c.packages.each === true ? { each: true as const } : {}) } }
     if (isObj(c.lab)) return { on, times: null, why: line(c.why, 'why', 500), lab: readTake(c.lab) }
     if (!isObj(p)) return { on, times, why: line(c.why, 'why', 500) }
     const team = p.team, most = p.most
@@ -289,7 +295,7 @@ export function makeAccess(file: string, h: AccessHost) {
   function isMet(a: AccessAsk): boolean {
     const named = (t: string) => { const id = /^agent:(\d{1,9})$/.exec(t)?.[1]; return id === undefined ? [t] : namesOf(Number(id)) }
     // whom to bring onto a whiteboard is asked each time, and a project is one of its own
-    if (a.bring || a.right?.project || a.right?.lab) return false
+    if (a.bring || a.right?.project || a.right?.lab || a.right?.packages?.each) return false
     if (!a.right) return may(a.creature, a.act, named(a.thing))?.effect === 'allow'
     const each = a.right.on.map(named), g = grantFor(a.creature, a.act, each), times = a.right.times
     if (g && leftOf(g) >= (times ?? 1) && (times !== null || g.times === null)) return true
@@ -487,8 +493,8 @@ export function makeAccess(file: string, h: AccessHost) {
           sweep()
           if (decided(id, a, each)) throw new Refused(403, 'your person decided that you may not do this. Do not ask for it; say it to them if it matters')
           const had = grantFor(id, a, each)
-          if (had ? leftOf(had) >= (right.times ?? 1) : right.times === null && each.every((names) => sum(id, a, names).effect === 'allow')) return { already: true }
-          const k = read(), mine = k.asks.filter((x) => x.creature === id && x.life === l.life), key = [...right.on].sort().join(' '), like = mine.filter((x) => x.right && x.act === a && [...x.right.on].sort().join(' ') === key)
+          if (right.packages?.each) { /* a yes from before was for others */ } else if (had ? leftOf(had) >= (right.times ?? 1) : right.times === null && each.every((names) => sum(id, a, names).effect === 'allow')) return { already: true }
+          const k = read(), mine = k.asks.filter((x) => x.creature === id && x.life === l.life), key = [...right.on].sort().join(' '), like = mine.filter((x) => x.right && x.act === a && [...x.right.on].sort().join(' ') === key && JSON.stringify(x.right.packages) === JSON.stringify(right.packages))
           const waits = like.find((x) => x.state === 'waiting')
           if (waits) return { ask: waits }
           // a no to one project is no no to another, and one to a test that came with words may be about how it was asked
@@ -560,12 +566,12 @@ export function makeAccess(file: string, h: AccessHost) {
       if (a.state !== 'waiting') throw new Refused(409, 'this was answered already, or waits no more')
       // a training is many versions long: a yes for a day would stop it in the middle
       if (a.act === TRAIN && yes) always = true
-      if (always && (!yes || !a.right || ONLY_TODAY.includes(a.act))) throw new Refused(400, 'a yes to this holds for today only')
+      if (always && (!yes || !a.right || ONLY_TODAY.includes(a.act) || a.right.packages?.each)) throw new Refused(400, 'a yes to this holds for today only')
       const now = h.now(), right = a.right
       const next: AccessAsk = { ...a, state: yes ? 'done' : 'no', answeredAt: now, say: (!yes || right) && why ? line(why, 'why', 500) : null, ...(!yes && part ? { part: true as const } : {}), ...(right && always ? { right: { ...right, always: true as const } } : {}) }
       const asks = k.asks.map((x) => (x === a ? next : x))
       // a yes to one project or test starts that one, and is no permission for another
-      if (!yes || !right || right.lab || (right.project && !always)) { save({ ...k, asks }, true); return next }
+      if (!yes || !right || right.lab || ((right.project || right.packages) && !always)) { save({ ...k, asks }, true); return next }
       const g: Grant = { id: `a${a.id}`, creature: a.creature, life: a.life, act: a.act, on: right.project ? ['work:team'] : right.on, at: now, until: always ? null : now + DAY, times: right.project ? PROJECTS_A_DAY : right.times, used: right.project ? [now] : [], named: right.project ? '' : a.named }
       // the same once more takes the place of what there was
       const key = (x: Grant) => `${x.creature}@${x.life} ${x.act} ${[...x.on].sort().join(' ')}`

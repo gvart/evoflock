@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { DRAFTS_OF_ITS_OWN, TRAIN, type AccessAnswer, type AccessAsk, type AccessCommand } from './access.ts'
+import { DRAFTS_OF_ITS_OWN, PACKAGES, TRAIN, type AccessAnswer, type AccessAsk, type AccessCommand } from './access.ts'
 import { No, type Chat, type People } from './chat.ts'
 import type { Result } from './helper.ts'
 import type { AnyCommand } from './helper-client.ts'
@@ -89,6 +89,18 @@ export function rightsForCreature(o: RightsServe) {
           }
         }
         send(res, 200, asked(await access({ do: 'access-right-ask', creature: id, act, on, named, why: b.why, ...(b.times === undefined || act === 'self:model' ? {} : { times: b.times }) })))
+      } else if (what === 'POST /rights/packages') {
+        const b = await readSmall(req, 8 * 1024), want = { ...(b.npm === undefined ? {} : { npm: b.npm }), ...(b.python === undefined ? {} : { python: b.python }) }
+        const tell = (r: Result) => { const p = r.packs!; send(res, 200, p.whole ? { state: 'ready', sets: p.ready!.map((x) => ({ kind: x.kind, path: `${p.root}/${x.kind}/${x.id}`, packages: x.top.map((t) => `${t.name} ${t.version}`), more: x.more, ...(x.scripts.length ? { scripts: x.scripts } : {}) })) } : { state: 'fetching' }) }
+        const first = said(await o.ask({ do: 'packages-look', by: id, ...want })), p = first.packs!
+        // what is here is here for all, and asking for it again sends nothing out
+        if (p.whole || p.busy) return tell(first), true
+        if (p.may !== 'free') {
+          const names = [...(Array.isArray(b.npm) ? b.npm : []), ...(Array.isArray(b.python) ? b.python : [])] as string[], named = `the package${names.length === 1 ? '' : 's'} ${names.slice(0, 6).join(', ')}${names.length > 6 ? ` and ${names.length - 6} more` : ''}`
+          const a = await access({ do: 'access-right-ask', creature: id, act: PACKAGES, on: [PACKAGES], named, why: b.why, packages: { ...want, ...(p.may === 'each' ? { each: true } : {}) } })
+          if (!a.already) return send(res, 200, asked(a)), true
+        }
+        tell(said(await o.ask({ do: 'packages-fetch', by: id, ...want })))
       } else if (what === 'GET /rights/tests') {
         send(res, 200, grades(await lab(id)))
       } else if (what === 'POST /rights/test') {

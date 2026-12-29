@@ -1,4 +1,4 @@
-import { ONLY_TODAY, TRAIN, type AccessAsk, type Grant, type Right } from './access.ts'
+import { ONLY_TODAY, PACKAGES, TRAIN, type AccessAsk, type Grant, type Right } from './access.ts'
 import type { RoleTool } from './roles.ts'
 
 /** What a permission is, in words: for the person on the card with its buttons, and for whoever asked for it. */
@@ -45,6 +45,7 @@ export function doing(w: What, nameOf: NameOf): string {
   if (w.act === 'self:model') return `think with ${w.named || 'any model you connected'}`
   if (w.act === 'work:start') return w.named ? `start the team project “${w.named}”` : 'start team projects'
   if (w.act === 'lab:take') return w.named || 'take a test in the lab'
+  if (w.act === PACKAGES) return w.named ? `use ${w.named}` : 'use packages from npm and PyPI that this home fetches for it'
   if (w.act === TRAIN) return 'train its drafts in the lab'
   const tool = w.act.slice('agent:'.length)
   if (!isTool(tool)) return w.act
@@ -61,6 +62,7 @@ export function permitOf(a: AccessAsk, nameOf: NameOf): Permit {
     return { title, always, once: true, can: [...(about ? [about] : []), `${others.length ? `Team: ${list(others.map((id) => nameIn(nameOf, id)))}. ` : ''}${lead !== undefined && lead !== a.creature ? `${nameIn(nameOf, lead)} leads and makes the plan.` : 'It leads and makes the plan.'}`, ...(files?.length ? [`It gives the team ${files.length === 1 ? 'this file' : `these ${files.length} files`}: ${list(files.map((f) => f.name))}.`] : []), `At most $${most} or 10% of your plan’s week. You can change that when you see the plan.`], not: 'Nothing begins before you say yes to the plan.' }
   }
   if (r.lab) return { title, always, once: true, can: [r.lab.cost, r.lab.kind === 'train' ? 'It practises on paper, and what it learned waits for your yes in the lab.' : 'It answers on paper; nothing in its mind changes.'], not: 'It can’t start another one with this.' }
+  if (r.packages) return { title, always: !r.packages.each, once: true, can: ['The home fetches them once from npm or PyPI, with all that they need. No script of theirs runs while that happens.', 'npm and PyPI see the names, and that this home asks.'], not: 'It gets no internet with this. What a package does later, it can only do where this agent can.' }
   if (a.act === TRAIN) return { title, always: true, trains: true, can: ['You are asked once. It then measures its own drafts and writes them again, and you can watch.'], not: 'It can’t wake or publish one.' }
   if (a.act === 'self:model') return { title, always, can: ['From its next wake on. It gets no more money a day than you gave it.'], not: 'It can’t choose for others with this.' }
   const tool = a.act.slice('agent:'.length), t = isTool(tool) ? TOOLS[tool] : null

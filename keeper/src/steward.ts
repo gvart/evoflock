@@ -68,6 +68,8 @@ import { endedSince } from './role-serve.ts'
 import { HOUSEKEEPER, makeRoles, type RoleAnswer, type Roles } from './roles.ts'
 import type { Words } from './words.ts'
 import { makeMoving, samePackages, type MoveOptions } from './moving.ts'
+import { makePackages, type PackCommand } from './shared-packages.ts'
+import { PACKS } from './container.ts'
 import { makeNightly, type Nightly } from './nightly.ts'
 import type { Saved } from './house-save.ts'
 import { copyBrain } from './brain-as.ts'
@@ -1427,6 +1429,14 @@ export function makeSteward(o: StewardOptions) {
   // ---- the whole house in one file
   const must = async (cmd: Record<string, unknown>) => { const r = await handleOne(cmd); if (!r.ok) throw new Error(r.error) }
   let nightly: Nightly | null = null
+  const packs = makePackages({ dir: join(o.roots.keeperData, 'packages'), at: join(o.roots.creaturesDir, 'packages'), now: o.clock, on: `${process.platform}-${process.arch}`, life: (id) => { const env = envFor(id); return env && nowLiving(env) ? lifeOf(env) : null }, fetch: o.host.fetch ? (dir, script) => o.host.fetch!(dir, script) : null })
+  /** The packages that all share. Whoever has the internet could fetch them itself, so it is not asked for; else the names go out and programs come in, and the person says yes. */
+  async function handlePacks(c: Record<string, unknown>): Promise<Result> {
+    const by = typeof c.by === 'number' ? c.by : null, b = by === null || !o.binder || !envFor(by) ? null : o.binder.view(by, envFor(by)!)
+    if (b && !b.commands) throw new Refused(403, 'you can’t start programs now, so packages are of no use to you')
+    const a = await packs.handle(c as unknown as PackCommand)
+    return { ok: true, packs: { ...a, ...(by === null ? {} : { may: b?.strange ? 'each' : b && !b.internet ? 'ask' : 'free', root: b?.bare ? join(o.roots.creaturesDir, 'packages') : PACKS }) } }
+  }
   const moving = o.move ? makeMoving(o.move, {
     nightly: () => nightly?.running() ?? false,
     clock: o.clock, roots: o.roots,
@@ -1515,6 +1525,7 @@ export function makeSteward(o: StewardOptions) {
       if (!moving) return { ok: false, error: 'this house cannot be saved in a file', status: 409 }
       try { return { ok: true, house: await moving.handle(rest) } } catch (err) { return refused(String(rest.do), err) }
     }
+    if (typeof rest?.do === 'string' && rest.do.startsWith('packages-')) try { return await handlePacks(rest) } catch (err) { return refused(String(rest.do), err) }
     if (typeof rest?.do === 'string' && rest.do.startsWith('nightly-')) {
       if (!nightly) return { ok: false, error: 'this home cannot save itself', status: 409 }
       try { return { ok: true, ...await nightly.handle(rest) } } catch (err) { return refused(String(rest.do), err) }
@@ -1719,6 +1730,7 @@ export function makeSteward(o: StewardOptions) {
     held: (): boolean => moving?.held() ?? false,
     settleMove: async (): Promise<void> => { await moving?.settle() },
     /** Every minute: the whole home is saved away from here when its hour has come. */
+    tidyPackages: (): void => packs.tidy(),
     stepNightly: async (): Promise<void> => { await nightly?.tick() },
     settleRoles: async (): Promise<void> => { if (anyRoles()) await roles().settle() },
     /** What waited for the end of a wake or sleep is done for each creature that is asleep now: a token and the restart it
