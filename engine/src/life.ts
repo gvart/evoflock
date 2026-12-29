@@ -457,7 +457,7 @@ export class Life {
     // not on a board as far as it knows, and the board out of reach: there is nothing to say
     if (this.boardNews === null && !hasBoard(brain, older)) this.boardNews = undefined;
     // what it was given to use outside, asked in the same way; when nobody answers it keeps the tools it had
-    const connections = connectionsFrom(c.dataDir);
+    const connections = connectionsFrom(c.dataDir, brain.state("name") ?? "");
     const given = await connections?.list();
     if (given !== null) brain.setState(CONNECTIONS_KEY, given?.length ? "1" : "");
     // answers since its last wake that really happened
