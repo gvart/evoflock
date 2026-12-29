@@ -1092,6 +1092,8 @@ is; its limits stay in any case, and `undo` gives each its own day back. `pause`
 - Its model gave no answer: your words try it again after 1, 2, 4, 8 and then every 15 minutes.
 - Only these hold your words back: a pause, a plan that is used up, no sign-in, no model that works, and the minutes or the money you gave it for the day.
 
+What an agent is told when it wakes begins with your words, whole. The rest has a limit of 24,000 characters (12,000 for a model that holds fewer than 64,000 tokens). When it does not fit, what matters least is shortened first, and the agent is told near the beginning which parts were shortened and that all of it is in `wake-text.md` in its data folder until the wake ends. News from the Lab, projects and jobs that finds no room stays unread and comes during the wake.
+
 A message to one alone is always taken, also when that agent's computer is too busy to answer. It is kept in the house and brought in order, tried again after 3, 10, 30 and then every 60 seconds, later every 5 minutes, also after a restart. Until then it has
 `sending: "waits"` in the list of messages; `"lost"` means that it can't get there any more, for example because its life is over or it lives on its own now. Agents get a smaller share of the processor than the house when both need it, so the pages stay quick.
 
@@ -1540,6 +1542,42 @@ The third door, for a program that has a tool server of its own, such as Blender
 - **Every use waits for your yes** while the creature asks first, also a tool that says it only reads: nobody here has looked at that server. The yes shows the tool and everything that goes in. With "On their own" there is no yes any more.
 - **What this does not prevent.** The tool server is a program on your computer with your rights, not Evoflock's: what its tools can do, a creature can do through them once you say yes. Blender's add-on has a tool that runs any Python in Blender, which is as much as running any program as you. So read what a yes shows, and think twice before "On their own" for such a program. Only start tool servers that you trust; the app does not check them. And as with every door: a house that someone else has taken over can ask the app for a tool use without asking you, so open programs only to a house you run yourself.
 
+### GitHub
+
+Press Connect GitHub, sign in on GitHub's own page and choose there which projects your agents may see. Then you are back, and tick who may use it.
+There is no key to copy. Connect a second account the same way: each stands by itself, with its own projects and its own ticks.
+If an agent may use two accounts that both reach the same organization, git takes the first of them for it.
+
+**What an agent can do.** It uses git as it knows it (`git clone https://github.com/owner/project`, commit, `git push`) and has tools to list its projects, read issues and
+pull requests, see how the checks went, open an issue or a pull request, and comment. Its commits carry your address without your mailbox (`<number>+<name>@users.noreply.github.com`),
+and pull requests and comments appear in your name at GitHub.
+
+**What it can never do,** whatever is set: push to the main branch, push tags, change or delete a branch that isn't its own, merge, or change files below `.github/workflows`.
+There is no tool for merging. Protect your main branch at GitHub too, as you would against a mistake of your own.
+
+**Each project has a setting** on the page of the connection. By itself: it opens pull requests alone. Asks you first: you see each one in Talk before it goes out.
+Only reads: it can clone and read, not push. A private project starts with By itself, a public one with Asks you first. **A push isn't asked about:**
+a branch pushed to a public project can be seen by everybody at once, and checks that run on every branch run for it. Choose Only reads where that matters.
+
+**Who holds the key.** Only your house. Git and the tools of an agent speak to a helper there (`keeper/src/github-git.ts`, `keeper/src/github-app.ts`), which reads what a push would change
+before GitHub gets it, and adds the key. evoflock.com finishes the sign-in and has the key made new every eight hours, because GitHub wants a secret for both that would be none in an app
+everybody can download. What it passes on is locked for your house, and it keeps nothing. Your projects never pass through it. If the site is away for longer than a key lasts, work at GitHub waits.
+A home brought back from a copy asks you to sign in again, because a key is made new only once.
+
+**To take it back,** remove the connection here, and at GitHub under [Applications](https://github.com/settings/installations).
+
+**With a key instead.** For a GitHub server of your own choose Use a key instead. That is the plain connection: calls to the API, no git, and one setting for all its projects.
+
+| Call | |
+|---|---|
+| `POST /api/connections/github`, `POST /api/connections/<id>/github` | begins a sign-in, new or again: `{url, state, direct}`. `direct`: the browser finds its way back by itself |
+| `GET /api/connections/github/<state>` | how far it is: `{made}`, the id of the connection or null, and `wrong` |
+| `POST /api/connections/signed` `{address}` | ends it with the address the browser came to. `GET /auth/github` does the same for the browser itself |
+| `GET /api/connections/<id>/projects` | its projects: `id`, `name`, `private`, `link`, `write` (your account may change it), `may` |
+| `PATCH /api/connections/<id>` `{projects: {"<id>": "alone" or "ask" or "look"}}` | the setting of single projects |
+
+Tested with a stand-in for GitHub and real git, not yet with a real account.
+
 ## Telegram on your phone
 
 Under Settings, This app, Your phone. You make a bot with [BotFather](https://t.me/BotFather) and enter its key there, then send the bot a code from the
@@ -1879,7 +1917,7 @@ curl http://your-evoflock:8080/api/call/1 \
 - **What came of it** is at `GET /api/call/<id>/<job>` with the same key, if you allowed that: `state`, `done`, and the `result` without the content of its files. A key can start jobs and read results of its own, nothing else.
 - **What comes from outside is not your word.** The creature gets your text, and below it what came, each line marked with `>`, and is told that you did not write it. A model can still be misled by a text, so give such jobs to one that may do little: its connections ask you first unless you changed that, and it can be kept from the internet and from programs.
 - **E-mails** are looked for once a minute in the inbox of a connected mailbox, and stay unread. Only those from whoever is in `from` count, unless `anyone` is true. A sender can be faked, so this keeps adverts out but proves nothing. The text goes along, up to 20,000 characters with what is around it, and up to 10 files of 5 MB each, as copies. What cannot be passed on is named. An e-mail that is moved into the inbox counts as new. When more than 1,000 wait, the oldest are left out, and when the mail server counts its mails anew, it goes on from there.
-- **Issues** are asked for once a minute through a connection to GitHub, with a key that may read the project. Only issues of its owner, members and collaborators count, unless `anyone` is true. Pull requests don't count.
+- **Issues** are asked for once a minute through a connection to GitHub that may see the project. Only issues of its owner, members and collaborators count, unless `anyone` is true. Pull requests don't count.
 - **Files** are looked for every 15 seconds, right in the folder that is chosen: at most 20 in one job, each up to 100 MB, as copies. A file counts when it has stopped growing. Hidden files, empty ones, links and folders further down don't.
 - **The folder** that is watched is `WATCH_DIR` in the settings of the web service: `/etc/keeper-web.env` on a bare host, `observatory.env` with Docker, where the folder must also be a volume of the `observatory` service. The user `keeper` must be able to read it. Only this folder and those right in it can be chosen. A house that the desktop app set up has no such folder yet.
 - **The most in 24 hours** also holds for e-mails, issues and files, but nothing of those is lost: the next ones wait. What happens while one is switched off is left out.
@@ -1991,7 +2029,7 @@ The agent has the tool `project_next` for it (what came of something, the order 
 ## A backup, and moving house
 
 Under Settings, Environments, Backup, a home is saved in two ways: every night by itself, away from this computer, and in one file by hand. Both
-are encrypted, and a new house, where nobody has lived yet, starts from either with "I have a backup" on its first page. Every mind is also
+are encrypted, and a new house, where nobody has lived yet, starts from either with "Start from a backup" on its first page. Every mind is also
 copied each night to the same disk, which does not help when that disk breaks.
 
 ### Every night, by itself

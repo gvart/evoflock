@@ -16,6 +16,7 @@ import { madePart, moneyPart, usesOf } from './connections-uses.js'
 import { forgetKind, kindForm } from './connections-kind.js'
 import { logins } from './connections-logins.js'
 import { signPart, stopSign } from './connections-sign.js'
+import { connectGithub, githubGuide, githubPart, githubRules, isGithub, loadProjects, stopGithub, unwatch } from './connections-github.js'
 import { LOCKED, NOT_YET, guideText, mayForm, nameHere, names, valueField, whoForm, wrongOf } from './connections-parts.js'
 
 const WIDE = 4 // so many have a column each; with more, or on a phone, one is chosen
@@ -32,13 +33,15 @@ async function give(cx, x, c, on) {
   mark(undefined)
 }
 /** What one that has it may do with it. */
-const word = (cx, x, c) => (!has(cx, x, c) ? '' : c.old ? 'after its update' : x.may === 'look' ? 'only looks' : x.may === 'ask' || c.asks ? 'asks you first' : 'acts alone')
+const word = (cx, x, c) => (!has(cx, x, c) ? '' : c.old ? 'after its update' : x.signs === 'github' ? 'has it' : x.may === 'look' ? 'only looks' : x.may === 'ask' || c.asks ? 'asks you first' : 'acts alone')
 
 // ---- all of them
 function list(cx) {
   const { connections, creatures, kinds } = cx.data, s = cx.state, about = (x) => kinds.find((k) => k.id === x.kind)
   const group = (x) => about(x)?.group ?? 'own', groups = GROUPS.map(([id, name]) => ({ id, name, n: connections.filter((x) => group(x) === id).length })).filter((g) => g.n), q = (s.q ?? '').trim().toLowerCase()
   const rows = connections.filter((x) => (!s.group || group(x) === s.group) && `${x.name} ${x.kindName} ${about(x)?.about ?? ''}`.toLowerCase().includes(q))
+  // accounts of one service stand together, under its name
+  const services = [...new Set(rows.map((x) => x.kind))].map((kind) => ({ kind, all: rows.filter((x) => x.kind === kind), head: about({ kind })?.group === 'accounts' && about({ kind }).usable }))
   const one = isPhone() || creatures.length > WIDE, me = creatures.find((c) => String(c.id) === String(s.who ?? cx.creature?.id ?? house.chosen)) ?? creatures[0], cols = one ? (me ? [me] : []) : creatures
   const cell = (x, c) => html`<label class="cnt1" key=${`c-${c.id}`}><input type="checkbox" ?checked=${has(cx, x, c)} aria-label=${`${nameHere(c)} may use ${x.name}`} onchange=${(e, el) => give(cx, x, c, el.checked)}><span class="sm">${word(cx, x, c) || 'no'}</span></label>`
   const chips = [{ id: null, name: 'All', n: connections.length }, ...groups]
@@ -47,7 +50,7 @@ function list(cx) {
     ? html`${empty('Nothing is connected yet', 'An agent thinks, writes and makes files by itself. To post, build or play somewhere else it needs a connection.', html`<a class="btn pri" href=${cx.href('connections', { sub: 'new' })}>Add a connection</a>`)}${logins(cx)}`
     : html`<div class="tg cns" key="show">${groups.length > 1 ? html`<div role="group" aria-label="Show" class="cnch">${chips.map((g) => html`<button type="button" class="ch" aria-pressed=${String((s.group ?? null) === g.id)} onclick=${() => cx.set({ group: g.id })}>${g.name} <span>${g.n}</span></button>`)}</div>` : ''}<label class="vh" for="cq">Search connections</label><input id="cq" class="fd" type="search" placeholder="Search connections" value=${s.q ?? ''} oninput=${(e, el) => cx.set({ q: el.value })}></div>${choose}
 <section key="rows" class="cnls" style=${`--n:${cols.length || 1}`}>${one ? '' : html`<div class="cnrow cnhd" key="head"><span class="lab">Connection</span><span class="lab">What it gives</span>${cols.map((c) => html`<span class="cnn2">${byId(c.id) ? creature(byId(c.id), 26, { awake: true }) : ''}<span class="el">${nameHere(c)}</span></span>`)}<span></span></div>`}
-${rows.map((x) => html`<div class="cnrow" key=${x.id} data-cx="connection" data-id=${x.id}><a class="cnname" href=${cx.href('connections', { sub: x.id })}>${sign(x.icon, 42)}<span><b class="el">${x.name}</b>${x.name === x.kindName ? html`<span class="sm el mo">${about(x)?.about ?? ''}</span>` : html`<span class="sm el">${x.kindName}</span>`}${x.test && !x.test.ok ? html`<span class="sm cnbad">Didn’t work when it was tried</span>` : ''}</span></a><span class="el dk cnab">${about(x)?.about ?? ''}</span>${x.usable ? cols.map((c) => cell(x, c)) : html`<span class="sm cnall">Only kept here, not used yet</span>`}<a class="dk cngo" href=${cx.href('connections', { sub: x.id })} aria-label=${`Open ${x.name}`}>${icon('next', 20)}</a></div>`)}
+${services.map((v) => html`${v.head ? html`<div class="cnsv" key=${`s-${v.kind}`}><h2 class="lab">${v.all[0].kindName}</h2>${v.all.length > 1 ? html`<span class="sm">${v.all.length} accounts</span>` : ''}<a class="tx" href=${cx.href('connections', { sub: ['new', v.kind] })} aria-label=${`Another account of ${v.all[0].kindName}`}>Another account</a></div>` : ''}${v.all.map((x) => html`<div class="cnrow" key=${x.id} data-cx="connection" data-id=${x.id}><a class="cnname" href=${cx.href('connections', { sub: x.id })}>${sign(x.icon, 42)}<span><b class="el">${x.name}</b>${x.name === x.kindName ? html`<span class="sm el mo">${about(x)?.about ?? ''}</span>` : html`<span class="sm el">${x.kindName}</span>`}${x.test && !x.test.ok ? html`<span class="sm cnbad">Didn’t work when it was tried</span>` : ''}</span></a><span class="el dk cnab">${about(x)?.about ?? ''}</span>${x.usable ? cols.map((c) => cell(x, c)) : html`<span class="sm cnall">Only kept here, not used yet</span>`}<a class="dk cngo" href=${cx.href('connections', { sub: x.id })} aria-label=${`Open ${x.name}`}>${icon('next', 20)}</a></div>`)}`)}
 ${rows.length ? '' : html`<p class="asn" role="status">No connection like that yet.</p>`}</section>${logins(cx)}` })
 }
 
@@ -91,6 +94,10 @@ function asks(cx, x) {
   const set = async (c, v) => { mark(c, v); if (await did(() => put(`/connections/creatures/${c.id}`, { asks: v }), v ? `${nameHere(c)} asks you first now.` : `${nameHere(c)} doesn’t ask any more.`)) await cx.reload(); mark(c, undefined) }
   return html`<section><h2 class="lab">Ask me first</h2><p class="asn">Before it sends, pays or changes anything. This is for all its connections.</p><div class="cnw">${l.map((c) => html`<label key=${`a-${c.id}`}>${byId(c.id) ? creature(byId(c.id), 36, { awake: true }) : ''}<span class="el">${nameHere(c)}</span><span class="sm">${asking(c) ? 'asks you first' : 'acts alone'}</span><input type="checkbox" aria-label=${`${nameHere(c)} asks me first`} ?checked=${asking(c)} onchange=${(e, el) => set(c, el.checked)}></label>`)}</div></section>`
 }
+/** An account at GitHub has no values to type: its projects stand there. */
+function github(cx, x) {
+  return html`<div class="cnc two" key="github"><div class="cnx">${githubPart(cx, x, () => test(cx, x))}${githubGuide(x.guide)}</div><aside class="cna"><section><h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => has(cx, x, c), (c, on) => give(cx, x, c, on), (c) => word(cx, x, c))}</section>${githubRules()}${madePart(cx, x)}</aside></div>`
+}
 function detail(cx) {
   const x = cx.data.connections.find((y) => y.id === cx.sub[0])
   if (!x) return html`<div class="none"><h1>This connection is gone</h1><p>It may have been removed.</p><a class="btn pri" href=${cx.href('connections')}>See all connections</a></div>`
@@ -99,11 +106,11 @@ function detail(cx) {
   const state = !x.usable ? '' : d.busy === 'test' ? html`<span class="mds" role="status">It is being tried</span>` : html`<span class=${`mds ${t ? (t.ok ? 'ok' : 'bad') : ''}`}>${t ? icon(t.ok ? 'check' : 'warn', 18, 2.2) : ''}${t ? `${t.ok ? 'Works' : 'Didn’t work'}, tried ${tried(t.at)}` : 'Not tried yet'}</span>`
   return html`<div class="cnp" key="one" data-cx="connection" data-id=${x.id}><div class="cnh">${back(cx.href('connections'), 'All connections')}${sign(x.icon, 58)}<div><h1>${x.name}</h1><p class="sm">${x.kindName}</p></div>${state}${x.usable ? html`<button type="button" class="btn" ?disabled=${!!d.busy} onclick=${() => test(cx, x)}>Try it</button>` : ''}<button type="button" class="btn cnb" aria-label=${`More for ${x.name}`} aria-haspopup="menu" onclick=${(e, b) => { const r = b.getBoundingClientRect(); openCx(b, r.left, r.bottom + 6) }}>•••</button></div>
 ${x.usable ? (t && !t.ok ? html`<p class="cnn">${icon('warn', 18)}<span>${t.say}</span></p>` : '') : html`<p class="cnn">${icon('warn', 18)}<span>${NOT_YET}</span></p>`}
-${signPart(cx, x, () => test(cx, x))}
+${x.signs === 'github' ? github(cx, x) : html`${signPart(cx, x, () => test(cx, x))}
 <div class="cnc"><form class="bx cnv" novalidate onsubmit=${(e) => { e.preventDefault(); void saveValues(cx, x) }}><h2 class="h2">Values</h2>${x.fields.filter((f) => !f.made).map((f) => valueField(f, { value: d.values[f.id] ?? (secret(f) ? '' : x.values[f.id] ?? (f.type === 'yesno' ? false : '')), saved: secret(f) && x.values[f.id] ? x.values[f.id] : null, wrong: d.wrong[f.id] ?? '', set: (v) => set({ values: { ...cx.state.d.values, [f.id]: v }, wrong: { ...d.wrong, [f.id]: '' } }) }))}${d.fail ? html`<p class="aiw" role="alert">${d.fail}</p>` : ''}<button type="submit" class="btn pri" ?disabled=${!Object.keys(d.values).length || !!d.busy}>${Object.keys(d.values).length ? 'Save the changes' : 'Nothing changed'}</button><p class="sm">${LOCKED}</p></form>
 <section class="bx cnu"><div class="tg cngd"><h2 class="h2">Guide</h2><div class="sg" role="group" aria-label="Guide"><button type="button" class="ch" aria-pressed=${String(!d.edit)} onclick=${() => set({ edit: false })}>Read</button><button type="button" class="ch" aria-pressed=${String(d.edit)} onclick=${() => set({ edit: true, guide: d.guide ?? x.guide })}>Edit</button></div></div>
 ${d.edit ? html`<label class="vh" for="gd">Guide text</label><textarea id="gd" class="fd mn" maxlength="6000" spellcheck="false" value=${d.guide} oninput=${(e, el) => set({ guide: el.value })}></textarea><button type="button" class="btn pri" ?disabled=${d.guide === x.guide} onclick=${saveGuide}>Save the guide</button>` : html`<div class="cngt">${guideText(d.guide ?? x.guide)}</div>`}<p class="sm">The agent reads this first. It never holds a password or key.</p></section>
-<aside class="cna">${x.usable ? html`<section><h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => has(cx, x, c), (c, on) => give(cx, x, c, on), (c) => word(cx, x, c))}</section><section><h2 class="lab">What may they do with it?</h2>${mayForm(d.may ?? x.may, async (may) => { set({ may }); await did(() => patch(`/connections/${x.id}`, { may }), 'Saved.'); await cx.reload(); set({ may: undefined }) }, x.always)}</section>${asks(cx, x)}` : html`<p class="asn">When agents can use ${x.kindName} one day, you tick here who may.</p>`}</aside>${x.usable ? html`<div class="cnex">${moneyPart(cx, x)}${madePart(cx, x)}</div>` : ''}</div></div>`
+<aside class="cna">${x.usable ? html`<section><h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => has(cx, x, c), (c, on) => give(cx, x, c, on), (c) => word(cx, x, c))}</section><section><h2 class="lab">What may they do with it?</h2>${mayForm(d.may ?? x.may, async (may) => { set({ may }); await did(() => patch(`/connections/${x.id}`, { may }), 'Saved.'); await cx.reload(); set({ may: undefined }) }, x.always)}</section>${asks(cx, x)}` : html`<p class="asn">When agents can use ${x.kindName} one day, you tick here who may.</p>`}</aside>${x.usable ? html`<div class="cnex">${moneyPart(cx, x)}${madePart(cx, x)}</div>` : ''}</div>`}</div>`
 }
 
 const isNew = (cx) => cx.sub[0] === 'new' || cx.sub[0] === 'kind'
@@ -113,13 +120,14 @@ export default {
     menuFor('connection', (el) => { const x = cx.data?.connections?.find((y) => y.id === el.dataset.id); return x ? { title: x.name, items: items(cx, x) } : null })
     const one = cx.sub[0] && !isNew(cx) ? cx.sub[0] : null
     const [l, k, uses, logins] = await Promise.all([get('/connections', cx.signal), get('/connection-kinds', cx.signal), one ? usesOf(one, cx.signal) : undefined, get('/shared-accounts', cx.signal).catch((err) => { if (err.status === 401) throw err; return null })])
+    if (one && cx.state.hub?.id !== one && l.connections.find((x) => x.id === one)?.signs === 'github') void loadProjects(cx, one)
     return { ...l, kinds: k.kinds, uses, logins }
   },
   view(cx) {
-    if (cx.sub[0] === 'new') return cx.sub[1] ? newForm(cx) : chooseKind(cx)
+    if (cx.sub[0] === 'new') return isGithub(cx.sub) ? connectGithub(cx, back) : cx.sub[1] ? newForm(cx) : chooseKind(cx)
     if (cx.sub[0] === 'kind') return kindForm(cx)
     return cx.sub[0] ? detail(cx) : list(cx)
   },
-  turn(cx) { stopSign(); cx.state.sign = undefined; if (cx.sub[0] !== 'new' || !cx.sub[1]) forget(); if (cx.sub[0] !== 'kind') forgetKind(); if (!isNew(cx)) cx.state.d = undefined; cx.el.scrollTop = 0; void cx.reload() },
-  leave() { stopSign(); forget(); forgetKind() },
+  turn(cx) { stopSign(); stopGithub(); unwatch(); Object.assign(cx.state, { sign: undefined, again: false, hub: undefined, pq: '' }); if (cx.sub[0] !== 'new' || !cx.sub[1]) forget(); if (cx.sub[0] !== 'kind') forgetKind(); if (!isNew(cx)) cx.state.d = undefined; cx.el.scrollTop = 0; void cx.reload() },
+  leave() { stopSign(); stopGithub(); unwatch(); forget(); forgetKind() },
 }

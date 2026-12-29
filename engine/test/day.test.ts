@@ -200,7 +200,7 @@ test("a step that it can begin wakes it in its hours for work, but not in its fr
   assert.equal(w.wakes.length, 1);
   await w.run(2 * MIN);
   assert.deepEqual(w.wakes.map((x) => x.reason).slice(1), ["project"]);
-  assert.match(w.wakes[1]!.prompt, /Yours to do now: step 1, "Record"[^]*you can begin with step 1, "Record"/);
+  assert.match(w.wakes[1]!.prompt, /you can begin with step 1, "Record"[^]*Yours to do now: step 1, "Record"/);
   await w.run(5 * MIN);
   assert.equal(w.wakes.length, 2, "told once");
 

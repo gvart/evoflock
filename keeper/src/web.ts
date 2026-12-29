@@ -14,6 +14,7 @@ import type { Federation } from './federation.ts'
 import { Hosts, type PairRequest } from './pairing.ts'
 import { REMOTE_BASE, remoteId, remoteIds } from './board-server.ts'
 import { farModel, isFarModel } from './far.ts'
+import { GITHUB_BACK } from './github-sign.ts'
 import { GOOGLE_BACK } from './google-sign.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
@@ -1311,6 +1312,8 @@ function makeSite(o: SiteOptions) {
       return ['localhost', '127.0.0.1'].includes(u.hostname) && String(req.headers.origin).startsWith('http:') ? Number(u.port || 80) : null
     } catch { return null }
   }
+  /** Where the browser finds this house, as it said itself; the origin was compared with the host before. */
+  const hereAt = (req: IncomingMessage): string | null => { const o = req.headers.origin; return typeof o === 'string' && /^https?:\/\/[^/]{1,250}$/.test(o) ? o : null }
   async function planRoute(req: IncomingMessage, res: ServerResponse, what: string) {
     const method = req.method ?? 'GET'
     if (method === 'GET') {
@@ -1334,12 +1337,12 @@ function makeSite(o: SiteOptions) {
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
     return r
   }
-  /** Where OpenAI, or Google for a channel on YouTube, sends the browser after the sign-in. It may be another browser than the one that is logged in here, so nobody is
+  /** Where OpenAI, Google for a channel on YouTube, or evoflock.com for GitHub sends the browser after the sign-in. It may be another browser than the one that is logged in here, so nobody is
    *  asked for a login: the word in the address, which only this sign-in has, is what counts. */
   async function planBack(req: IncomingMessage, res: ServerResponse) {
     const state = new URL(req.url!, 'http://127.0.0.1').searchParams.get('state')
     // without one it is nobody's, and leaves no line in the log
-    const what = req.url!.startsWith(`${GOOGLE_BACK}?`) ? 'connection-signed' as const : 'model-plan-finish' as const
+    const what = req.url!.startsWith(`${GOOGLE_BACK}?`) || req.url!.startsWith(`${GITHUB_BACK}?`) ? 'connection-signed' as const : 'model-plan-finish' as const
     const r: Result = state && req.url!.length <= 8000 ? await ask({ do: what, address: `http://127.0.0.1${req.url}` }) : { ok: false, error: 'This is not the end of a sign-in.' }
     if (r.ok) try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: what, ok: true } }) } catch { /* it ran */ }
     const [title, line] = r.ok ? ['You are signed in', 'You can close this page and go back to Evoflock.'] : ['That did not work', r.error ?? 'Start the sign-in again.']
@@ -1409,7 +1412,7 @@ function makeSite(o: SiteOptions) {
       return { creature: remoteId(farHome, host, n), far: { host, life, ...(mark ? { mark } : {}) } }
     },
   } : {}
-  const connectionRoute = connectionPages({ now, portHere, ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, ...farWays, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
+  const connectionRoute = connectionPages({ now, portHere, hereAt, ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, ...farWays, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   const fileRoute = setupData ? housePages({ dir: join(setupData, 'moving'), ask, json, readBody, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
   const keeping = setupData ? keepFor(join(setupData, 'kept'), now) : null
   const nightlyRoute = keeping ? nightlyPages({ ask, json, readBody, keeping, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
@@ -2070,7 +2073,7 @@ function makeSite(o: SiteOptions) {
     if (method === 'POST' && path === '/login') return login(req, res)
     // a new host pairing: it proves it holds a code; no login, few tries
     if (method === 'POST' && path === '/api/hosts/accept' && fed) return accept(req, res)
-    if (method === 'GET' && ((path === '/auth/callback' && ownModels) || path === GOOGLE_BACK)) return planBack(req, res)
+    if (method === 'GET' && ((path === '/auth/callback' && ownModels) || path === GOOGLE_BACK || path === GITHUB_BACK)) return planBack(req, res)
     if (!authed(req)) return json(res, 401, { error: 'login required' })
     const plan = /^\/api\/plans\/chatgpt(\/\w+)?$/.exec(path)
     if (plan && ownModels) return planRoute(req, res, plan[1] ?? '')

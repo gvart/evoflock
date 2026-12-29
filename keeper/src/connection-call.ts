@@ -7,6 +7,8 @@ import type { NewUse, Uses } from './connection-uses.ts'
 import { fileOf, hasTools, isToolCall, readyTool, toolPlace, tryTools } from './connection-tools.ts'
 import { Refused } from './formats.ts'
 import type { Held, HeldFiles } from './held-files.ts'
+import { api, lookAgain, mailOf, ownersOf, projectsOf } from './github-app.ts'
+import { gitAddress, gitRoute } from './github-git.ts'
 import { partOf, sizeOfFile, Unsure, type At } from './tool-kit.ts'
 
 /** How a creature uses a connection: it says what to call, and the call is made here with the secret added. It gets the
@@ -20,7 +22,7 @@ const MAX_SENT = 5 * MB, MAX_ANSWER = 5 * MB
 // a file in an answer of a tool server takes a third more there
 const MAX_KEPT = 8 * MB
 const MAX_MS = 60_000
-const MAX_OPEN = 8, MAX_OWN = 2
+const MAX_OPEN = 8, MAX_OWN = 2, MAX_GIT = 4
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']
 // nothing that could change who is calling, or whom
 const MAY_SEND = /^(accept|accept-language|content-type|if-match|if-none-match|prefer|range|idempotency-key|notion-version|x-github-api-version|mcp-[a-z0-9-]{1,60})$/
@@ -72,9 +74,9 @@ class NeedsYes extends Error {
  *  or null when it never reached the service. It throws when the call may not be made. */
 type Count = (looks: boolean, path: string, does?: Does) => (status: number | null) => void
 const NEVER_THERE = /^(ENOTFOUND|ECONNREFUSED|EAI_AGAIN)$/
-type How = { gone?: AbortSignal; ms?: number; free?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null }
+type How = { gone?: AbortSignal; ms?: number; free?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null; /** whether a branch is one that whoever calls pushed */ mine?: (repo: number, branch: string) => boolean }
 const inTime = (o: How) => { const late = AbortSignal.timeout(o.ms ?? MAX_MS); return { late, signal: AbortSignal.any([late, ...(o.gone ? [o.gone] : [])]) } }
-const atOf = (c: Connection, o: How, signal: AbortSignal): At => ({ values: c.values, signal, zone: o.zone ?? 'UTC', now: Date.now(), key: createHash('sha256').update(JSON.stringify([c.id, c.kind, c.values, o.who ?? ''])).digest('hex'), ...(o.held ? { held: o.held } : {}) })
+const atOf = (c: Connection, o: How, signal: AbortSignal): At => ({ values: c.values, signal, zone: o.zone ?? 'UTC', now: Date.now(), key: createHash('sha256').update(JSON.stringify([c.id, c.kind, c.values, o.who ?? ''])).digest('hex'), ...(o.held ? { held: o.held } : {}), ...(c.projects ? { projects: c.projects } : {}), ...(o.mine ? { mine: o.mine } : {}) })
 const codeOf = (err: unknown) => { const e = err as { code?: unknown; cause?: { code?: unknown } }; return String(e.cause?.code ?? e.code ?? '') }
 /** What went wrong while a tool was used, in words that hold nothing secret. */
 function wrongOf(c: Connection, err: unknown, late: AbortSignal, unsure: boolean): Refused {
@@ -90,6 +92,7 @@ async function useTool(c: Connection, a: Call, may: May, o: How): Promise<Answer
   let ready, shown: AskShown | undefined
   try {
     ready = await readyTool(c.kind, a, at)
+    if (ready.only && !ready.looks) throw new Refused(403, SAY.look)
     if (!ready.looks && !o.free && (may === 'ask' || (may === 'alone' && ready.always))) shown = await ready.shows()
   } catch (err) { throw wrongOf(c, err, late, false) }
   if (shown) throw new NeedsYes(ready.call, { does: ready.does, shown })
@@ -215,6 +218,8 @@ const PIECE = 1024 * 1024
 /** What the relay answers below /connections. Read anew at every call: one that was taken back ends at once. `asks`: where
  *  calls wait for a yes; without it none that needs one is made. */
 export function connectionRoutes(dir: string, asks: () => Asks | null = () => null, uses: () => Uses | null = () => null, zone: () => string = () => 'UTC', files: () => HeldFiles | null = () => null, patient = PATIENT_MS) {
+  /** Whether it pushed that branch, in the life it is in. */
+  const mineOf = (creature: number, life: number) => (repo: number, branch: string) => { const by = uses()?.branches.ownerOf(repo, branch); return by?.creature === creature && by.life === life }
   const heldOf = (creature: number) => (id: string) => files()?.find(creature, id) ?? null
   /** Keeps a call that does more than look, or whose answer is kept in a file. Where money is counted, none is made that is not. */
   const counting = (c: Connection, who: Pick<NewUse, 'creature' | 'life' | 'ask'>, method: string, file: string | null): Count => (looks, path, does) => {
@@ -248,7 +253,9 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
     const mine = (s = store()) => s.connections.filter((c) => c.given.some((g) => g.creature === me) && kindFor(c)?.use && !closedFor(s, c, me))
     // an engine from before there were questions knows only look and alone, and leaves out what says anything else
     const about = (c: Connection, s = store()) => { const may = mayNow(s, c, me); return { id: c.id, name: c.name, kind: kindFor(c)!.name, ...(hasTools(c.kind) ? { tools: true } : {}), ...(may === 'ask' ? { may: 'alone', asks: true } : { may }) } }
-    if (address === '/connections' && req.method === 'GET') { const s = store(); return json(res, { connections: mine(s).map((c) => about(c, s)) }) }
+    if (address === '/connections' && req.method === 'GET') { const s = store(); return json(res, { connections: await Promise.all(mine(s).map(async (c) => ({ ...about(c, s), ...(kindFor(c)!.signs === 'github' ? { git: { names: await ownersOf(c.values), email: mailOf(c.values) } } : {}) }))) }) }
+    const [, repos, below] = /^\/connections\/git\/([a-z0-9]{1,40})(\/.*)$/.exec(address) ?? []
+    if (repos) return git(req, res, me, repos, below!, query, mine)
     if (/^\/connections\/asks(\/|$)/.test(address)) {
       const all = askable().of(me, markOf(token!))
       const kept = req.method === 'POST' ? all.find((x) => `/connections/asks/${x.id}/kept` === address) : undefined
@@ -291,7 +298,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       const s = store(), now = find(s)
       const call: Call = { method: v.method.toUpperCase(), path: v.path, headers: v.headers as Record<string, string> | undefined, ...(typeof v.body === 'string' ? { body: Buffer.from(v.body, 'base64') } : {}) }
       try {
-        const a = await callWith(now, call, { gone: gone.signal, may: mayNow(s, now, me), zone: zone(), who: `${me} ${lifeOf(now, me)}`, held: heldOf(me), count: counting(now, { creature: me, life: lifeOf(now, me) }, call.method, oneLine(v.file, 300)) })
+        const a = await callWith(now, call, { gone: gone.signal, may: mayNow(s, now, me), zone: zone(), who: `${me} ${lifeOf(now, me)}`, held: heldOf(me), mine: mineOf(me, lifeOf(now, me)), count: counting(now, { creature: me, life: lifeOf(now, me) }, call.method, oneLine(v.file, 300)) })
         how = String(a.status)
         json(res, { status: a.status, headers: a.headers, body: a.body.toString('base64') })
       } catch (err) {
@@ -308,6 +315,32 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
     }
   }
 
+  const pushing = new Map<number, number>()
+  /** git itself, for a connection to GitHub. What goes wrong is said in plain text: git shows that to whoever uses it. */
+  async function git(req: IncomingMessage, res: ServerResponse, me: number, id: string, below: string, query: string, mine: (s?: ReturnType<typeof readable>) => Connection[]): Promise<void> {
+    const from = Date.now(), calls = pushing.get(me) ?? 0
+    let how = 'refused'
+    pushing.set(me, calls + 1)
+    try {
+      if (calls >= MAX_GIT) throw new Refused(429, 'too many calls of git are open at once; try again in a moment')
+      const s = readable(), c = mine(s).find((x) => x.id === id && kindFor(x)?.signs === 'github'), to = gitAddress(below)
+      if (!c || !to) throw new Refused(404, c ? 'use git itself for this' : SAY.none)
+      const who = { creature: me, life: lifeOf(c, me) }
+      how = await gitRoute(req, res, to, query, { values: c.values, projects: c.projects, may: mayNow(s, c, me), me: who, branches: uses()?.branches ?? null, count: (what) => counting(c, who, 'PUSH', null)(false, what, 'changes') })
+    } catch (err) {
+      if (!(err instanceof Refused)) console.error('git:', codeOf(err) || (err as Error).name)
+      if (res.headersSent) return void res.destroy()
+      // not 401: git would ask for a password that there is not
+      res.writeHead(err instanceof Refused ? (err.status === 401 ? 403 : err.status) : 502, { 'content-type': 'text/plain; charset=utf-8', connection: 'close' })
+      res.end(`${err instanceof Refused ? err.message : 'GitHub could not be reached'}\n`)
+      req.resume()
+    } finally {
+      const left = pushing.get(me)! - 1
+      if (left) pushing.set(me, left); else pushing.delete(me)
+      console.log(`creature ${me}: connection ${id}: ${how} in ${Date.now() - from} ms`)
+    }
+  }
+
   /** The questions, for the person, through the helper: the relay has checked its word. */
   async function person(req: IncomingMessage, res: ServerResponse, address: string, query = ''): Promise<void> {
     if (address === '/uses') {
@@ -315,6 +348,19 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       if (!all) throw new Refused(503, 'what was done cannot be read')
       const q = new URLSearchParams(query), of = q.get('of'), before = q.get('before')
       return json(res, of === null ? { today: all.today() } : { uses: all.of(of, before === null ? null : Number(before)) })
+    }
+    // what a person looks at of GitHub, asked here because here is the newest key
+    const [, one, what] = /^\/github\/([a-z0-9]{1,40})\/(projects|issues|try)$/.exec(address) ?? []
+    if (one) {
+      const c = readable().connections.find((x) => x.id === one && kindFor(x)?.signs === 'github'), signal = AbortSignal.timeout(20_000)
+      if (!c) throw new Refused(404, 'no such connection')
+      try {
+        if (what === 'issues') return json(res, { issues: await api(c.values, signal, `/repos/${new URLSearchParams(query).get('project')!.split('/').map(encodeURIComponent).join('/')}/issues?state=all&sort=created&direction=desc&per_page=50`) })
+        // what was just chosen there counts at once
+        lookAgain(c.values)
+        if (what === 'projects') return json(res, { projects: await projectsOf(c.values, signal) })
+        return json(res, { say: await tryTools(c.kind, atOf(c, {}, signal)) })
+      } catch (err) { if (err instanceof Refused) throw err; throw new Refused(502, 'GitHub cannot be reached right now') }
     }
     const a = asks()
     if (!a) throw new Refused(503, 'what waits for a yes cannot be read')
@@ -346,7 +392,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
         else if (c.may === 'look') a.fail(r.id, 'gone', 'only looking is allowed with this connection now')
         // the person read where it goes; it goes nowhere else
         else if (placeOf(c) !== r.to) a.fail(r.id, 'gone', 'the connection has another address now')
-        else a.answered(r.id, await callWith(c, r.call, { free: true, ms: large.length ? LONG_MS : YES_MS, zone: zone(), who: `${r.creature} ${r.life}`, held: heldOf(r.creature), count: counting(c, { creature: r.creature, life: r.life, ask: r.id }, r.call.method, null) }))
+        else a.answered(r.id, await callWith(c, r.call, { free: true, ms: large.length ? LONG_MS : YES_MS, zone: zone(), who: `${r.creature} ${r.life}`, held: heldOf(r.creature), mine: mineOf(r.creature, r.life), count: counting(c, { creature: r.creature, life: r.life, ask: r.id }, r.call.method, null) }))
       } catch (err) { a.fail(r.id, 'failed', err instanceof Refused ? err.message : 'it could not be made'); if (!(err instanceof Refused)) console.error('a call after a yes:', (err as Error).message) }
       const done = a.get(r.id)!
       console.log(`creature ${r.creature}: connection ${r.connection}: ${r.id} after a yes: ${done.status ?? done.state} in ${Date.now() - from} ms`)

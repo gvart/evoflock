@@ -82,6 +82,49 @@ test("a long absence: the newest are told, the rest counted", () => {
   assert.match(s, /word 79 /);
 });
 
+test("eleven notes at once: those that find no room in the wake's text stay unread and are handed over in the wake", async () => {
+  const w = world();
+  const { dir, clock, brain, journal } = w;
+  const notes = Array.from({ length: 11 }, (_, i) => `Lab note ${i}. ${"x".repeat(1_200)} End of ${i}.`);
+  const file = path.join(dir, WAKE_INBOX_FILE);
+  const requests: WakeRequest[] = [];
+  const waiting = () => pending(brain.db).length;
+  const seen: { atStart: number; handed: string }[] = [];
+  let life: Life;
+  const script = async function* (req: WakeRequest) {
+    requests.push(req);
+    yield { type: "text" as const, text: "hello" };
+    if (requests.length === 2) {
+      const atStart = waiting();
+      await life.tick();
+      const handed = deliver(file) ?? "";
+      yield { type: "tool_result" as const, id: "t", output: "", isError: false };
+      yield { type: "text" as const, text: "read" };
+      seen.push({ atStart, handed });
+    }
+    brain.rest(req.wakeId, { note: "resting", nextWakeAt: clock.now() + 60 * MIN, deepNext: false });
+    yield { type: "end" as const, reason: "done" as const, costUsd: 0 };
+  };
+  const client = {} as ChatClient;
+  life = new Life({ brain, adapter: { run: script }, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: () => {}, chat: client });
+  await life.tick();
+  await life.settled();
+  const put = brain.db.prepare("INSERT INTO heard (n, kind, text, at) VALUES (?, 'note', ?, ?)");
+  notes.forEach((t, i) => put.run(100 + i, t, START));
+  clock.advance(61 * MIN);
+  await life.tick();
+  await life.settled();
+  const p = requests[1]!.prompt;
+  const told = notes.filter((t) => p.includes(t)), handed = notes.filter((t) => seen[0]!.handed.includes(t));
+  assert.ok(told.length >= 6, String(told.length));
+  assert.match(p, new RegExp(`${11 - told.length} more did not fit here`));
+  assert.equal(seen[0]!.atStart, 11 - told.length, "only what was told is read");
+  assert.deepEqual([...told, ...handed], notes, "each of them once, whole");
+  assert.ok(seen[0]!.handed.length < 10_000);
+  assert.equal(waiting(), 0);
+  assert.match(p, /You can stay up/);
+});
+
 test("changes: unread words are as if never said otherwise; read ones bring a note; a message still in the inbox is waited for", () => {
   const { brain } = world();
   take(brain, START, next([inRoom(1, "said", { by: "person", text: "a" }), inRoom(2, "said", { by: "person", text: "b" }), inRoom(3, "changed", { of: 1, text: "A", was: "a" }), inRoom(4, "gone", { of: 2, was: "b" })]), true);

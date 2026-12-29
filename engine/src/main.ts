@@ -27,6 +27,7 @@ import { purse } from "./purse.ts";
 import type { ModelAdapter, ModelEvent } from "./adapter/types.ts";
 import { canManage, detectBody } from "./hardware.ts";
 import { startFace } from "./face/server.ts";
+import { gitEnv } from "./connections.ts";
 import { Life, WAKE_END_FILE } from "./life.ts";
 import { engineHead, healthCheck, keepGood } from "./keep.ts";
 
@@ -112,7 +113,7 @@ const adapter: ModelAdapter =
     : mindAdapter(claudeAdapter({
         bin: process.env.CLAUDE_BIN || "claude",
         // its shell never holds the board's address or token: only the tool server needs them
-        env: modelEnv(process.env),
+        env: { ...modelEnv(process.env), ...gitEnv(dataDir) },
         mcpConfig: (wakeId) => ({ mcpServers: mcpServers(wakeId, true) }),
         settings: () => ({ hooks }),
         tools: claudeTools(bounds),
@@ -126,10 +127,10 @@ const adapter: ModelAdapter =
         mcpServers: (wakeId) => mcpServers(wakeId),
         wakeEndFile: path.join(dataDir, WAKE_END_FILE),
         bounds,
-        env: relayEnv(process.env),
+        env: { ...relayEnv(process.env), ...gitEnv(dataDir) },
       }), (mind, url, token) => claudeAdapter({
         bin: process.env.CLAUDE_BIN || "claude",
-        env: gatewayEnv(process.env, url, token, mind, path.join(dataDir, "claude")),
+        env: { ...gatewayEnv(process.env, url, token, mind, path.join(dataDir, "claude")), ...gitEnv(dataDir) },
         mcpConfig: (wakeId) => ({ mcpServers: mcpServers(wakeId, true) }),
         // its search is paid for apart from the model, and is not to be had here
         settings: () => ({ hooks, permissions: { deny: ["WebSearch"] } }),
