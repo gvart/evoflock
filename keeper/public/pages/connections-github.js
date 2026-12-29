@@ -22,6 +22,7 @@ export function connectGithub(cx, back) {
 }
 
 // ---- its projects, on the page of the connection
+const GLOBE = 'M3 10a7 7 0 1 0 14 0a7 7 0 1 0-14 0M3 10h14M10 3c-4 4-4 10 0 14c4-4 4-10 0-14'
 const MAY = [['alone', 'By itself'], ['ask', 'Asks you first'], ['look', 'Only reads']]
 /** Asks GitHub. Not with every look of the page at the house, because each one is a call there. */
 export async function loadProjects(cx, id) {
@@ -47,7 +48,7 @@ export function githubPart(cx, x, after) {
 ${h?.wrong ? html`<p class="aiw" role="alert">${h.wrong}</p>` : ''}
 ${!h ? html`<p class="asn" role="status">Asking GitHub for your projects</p>` : l && !l.length ? html`<div class="ghn"><p>GitHub shows Evoflock none of your projects yet. Choose there which ones your agents may see.</p>${choose('btn pri')}</div>` : ''}
 ${l?.length ? html`<p class="sm">May an agent open a pull request by itself? Merging is always yours.</p>` : ''}
-${shown.length ? html`<ul class="ghr">${shown.map((p) => html`<li key=${`p-${p.id}`}><a class="el" href=${p.link} target="_blank" rel="noopener" title=${p.name}>${owners.size > 1 ? p.name : p.name.split('/').at(-1)}</a><span class="sm">${p.private ? 'Private' : 'Public'}</span>${mayOf(p)}</li>`)}</ul>` : l?.length ? html`<p class="asn" role="status">No project like that.</p>` : ''}
+${shown.length ? html`<ul class="ghr">${shown.map((p) => html`<li key=${`p-${p.id}`}><div class="ghnm"><a class="el" href=${p.link} target="_blank" rel="noopener" title=${p.name}>${owners.size > 1 ? p.name : p.name.split('/').at(-1)}</a><span class=${`ghv${p.private ? ' in' : ''}`}>${icon(p.private ? 'lock' : GLOBE, 13)}<span>${p.private ? 'Private' : 'Public'}</span></span></div>${mayOf(p)}</li>`)}</ul>` : l?.length ? html`<p class="asn" role="status">No project like that.</p>` : ''}
 <div class="ghg">${l?.length ? choose('tx') : ''}${again ? press(cx, how(x.id, () => { cx.set({ again: false }); void loadProjects(cx, x.id); after() }), `Sign in as ${x.values.owner}`, 'btn') : html`<button type="button" class="tx" onclick=${() => cx.set({ again: true })}>Sign in again</button>`}</div></section>`
 }
 /** What stands beside them: the rules that nobody can switch off, and the guide. */
