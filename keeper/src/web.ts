@@ -80,7 +80,7 @@ import { isCategory, Purposes } from './purposes.ts'
 import { draftRoutes } from './web-drafts.ts'
 import { trainingRoutes } from './web-training.ts'
 import { evoflockRoutes } from './web-evoflock.ts'
-import { Starts } from './starts.ts'
+import { Starts, type StartsOptions } from './starts.ts'
 import { factsOf, steady } from './steady.ts'
 import { readOnTask } from './on-task.ts'
 import { startRoutes, type StartRoutes } from './web-starts.ts'
@@ -138,7 +138,7 @@ export type WebOptions = {
   /** For tests: another address in the place of evoflock.com, and how often it is asked whether somebody said yes. */
   evoflock?: { base?: string; every?: number; keys?: string[] }
   /** The folder whose new and changed files can start a job (WATCH_DIR); for tests also how often it is looked at. */
-  outside?: { watch?: string; every?: number; askEvery?: number }
+  outside?: Pick<StartsOptions, 'watch' | 'every' | 'askEvery' | 'self' | 'online'>
   /** The zone habits count days in; the Pi's system zone by default. */
   timeZone?: string
   /** KEEPER_DATA: setup.json, lives.json, birth.json and a password set in setup. Without it, setup counts as done and nobody's life is known. */

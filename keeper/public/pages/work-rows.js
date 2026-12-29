@@ -59,10 +59,10 @@ function ofProject(p, waiting) {
   return out
 }
 
-const COMES = { call: 'When a program calls', mail: 'When an e-mail comes', issues: 'When an issue is opened', files: 'When a file comes' }
+const COMES = { call: 'When a program calls', mail: 'When an e-mail comes', issues: 'When an issue is opened', pulls: 'When a pull request is opened', labels: 'When a label is put on', builds: 'When a build fails', site: 'When a website stops answering', files: 'When a file comes' }
 function ofStart(s) {
   const lost = s.on && (s.gone || s.trouble)
-  return { key: `a${s.id}`, s: lost ? 'w' : 'p', title: s.name, who: s.gone ? [] : [s.who === 'fit' ? FITS : { id: s.who, name: nameOf(byId(s.who)) }], how: !s.on ? 'Switched off' : s.gone ? 'Nobody does it now' : s.trouble ? 'Something is wrong' : COMES[s.kind], when: s.on && s.today ? `${s.today} today` : '', cost: '', to: ['starts', { sub: s.id }], at: s.last[0]?.at ?? s.createdAt, group: 'self', fresh: false }
+  return { key: `a${s.id}`, s: lost ? 'w' : 'p', title: s.name, who: s.gone ? [] : [s.who === 'fit' ? FITS : { id: s.who, name: nameOf(byId(s.who)) }], how: !s.on ? 'Switched off' : s.gone ? 'Nobody does it now' : s.trouble ? 'Something is wrong' : s.down ? 'It does not answer' : COMES[s.kind], when: s.on && s.today ? `${s.today} today` : '', cost: '', to: ['starts', { sub: s.id }], at: s.last[0]?.at ?? s.createdAt, group: 'self', fresh: false }
 }
 
 export const rowsOf = (d) => [...(d.projects?.projects ?? []).flatMap((p) => ofProject(p, d.projects.waiting)), ...d.jobs.map(ofJob), ...(d.starts ?? []).map(ofStart)]
