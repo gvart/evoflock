@@ -16,6 +16,7 @@ import { REMOTE_BASE, remoteId, remoteIds } from './board-server.ts'
 import { farModel, isFarModel } from './far.ts'
 import { GITHUB_BACK } from './github-sign.ts'
 import { GOOGLE_BACK } from './google-sign.ts'
+import { SERVICE_BACK } from './service-sign.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
@@ -1341,12 +1342,13 @@ function makeSite(o: SiteOptions) {
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
     return r
   }
-  /** Where OpenAI, Google for a channel on YouTube, or evoflock.com for GitHub sends the browser after the sign-in. It may be another browser than the one that is logged in here, so nobody is
+  const SIGNED_BACK: readonly string[] = [GOOGLE_BACK, GITHUB_BACK, SERVICE_BACK]
+  /** Where OpenAI, a service that somebody connects, or evoflock.com on its way sends the browser after the sign-in. It may be another browser than the one that is logged in here, so nobody is
    *  asked for a login: the word in the address, which only this sign-in has, is what counts. */
   async function planBack(req: IncomingMessage, res: ServerResponse) {
     const state = new URL(req.url!, 'http://127.0.0.1').searchParams.get('state')
     // without one it is nobody's, and leaves no line in the log
-    const what = req.url!.startsWith(`${GOOGLE_BACK}?`) || req.url!.startsWith(`${GITHUB_BACK}?`) ? 'connection-signed' as const : 'model-plan-finish' as const
+    const what = SIGNED_BACK.some((p) => req.url!.startsWith(`${p}?`)) ? 'connection-signed' as const : 'model-plan-finish' as const
     const r: Result = state && req.url!.length <= 8000 ? await ask({ do: what, address: `http://127.0.0.1${req.url}` }) : { ok: false, error: 'This is not the end of a sign-in.' }
     if (r.ok) try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: what, ok: true } }) } catch { /* it ran */ }
     const [title, line] = r.ok ? ['You are signed in', 'You can close this page and go back to Evoflock.'] : ['That did not work', r.error ?? 'Start the sign-in again.']
@@ -2077,7 +2079,7 @@ function makeSite(o: SiteOptions) {
     if (method === 'POST' && path === '/login') return login(req, res)
     // a new host pairing: it proves it holds a code; no login, few tries
     if (method === 'POST' && path === '/api/hosts/accept' && fed) return accept(req, res)
-    if (method === 'GET' && ((path === '/auth/callback' && ownModels) || path === GOOGLE_BACK || path === GITHUB_BACK)) return planBack(req, res)
+    if (method === 'GET' && ((path === '/auth/callback' && ownModels) || SIGNED_BACK.includes(path))) return planBack(req, res)
     if (!authed(req)) return json(res, 401, { error: 'login required' })
     const plan = /^\/api\/plans\/chatgpt(\/\w+)?$/.exec(path)
     if (plan && ownModels) return planRoute(req, res, plan[1] ?? '')

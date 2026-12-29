@@ -22,18 +22,22 @@ const OWN: Record<string, { tools: Tool[]; place(v: Values): string; test(at: At
   calendar: { tools: CALENDAR, place: (v) => `${v.address}${v.calendar ? `, only ${v.calendar}` : ''}`, test: tryCalendar },
   callink: { tools: LINK, place: (v) => linkOf(v.secret)?.host ?? '', test: tryLink },
   youtube: { tools: YOUTUBE, place: youtubePlace, test: tryYoutube },
+  youtubeapp: { tools: YOUTUBE, place: youtubePlace, test: tryYoutube },
+  gcal: { tools: CALENDAR, place: (v) => `Google Calendar of ${v.owner}`, test: tryCalendar },
+  bufferapp: { tools: BUFFERED, place: bufferPlace, test: tryBuffer },
   buffer: { tools: BUFFERED, place: bufferPlace, test: tryBuffer },
   githubapp: { tools: GITHUB_TOOLS, place: githubPlace, test: tryGithub },
   folder: { tools: FOLDER, place: folderPlace, test: tryFolder },
   browser: { tools: BROWSER, place: browserPlace, test: tryBrowser },
 }
 const MAX_LIST = 30_000, MAX_NAMED = 500
-/** Kinds whose tools a server names itself: one on the web, or one that the app on a person's computer started for a program. */
-const served = (kind: string) => kind === 'mcp' || kind === 'program'
+/** Kinds whose tools a server names itself: one on the web, with a key or where somebody signed in, or one that the app on a person's computer started for a program. */
+const signed = (kind: string) => kind === 'mcpapp' || kind === 'notionapp'
+const served = (kind: string) => kind === 'mcp' || kind === 'program' || signed(kind)
 export const hasTools = (kind: string) => served(kind) || Object.hasOwn(OWN, kind)
 export const isToolCall = (kind: string, path: string) => (kind === 'mcp' ? /^\/tools(\/|$)/.test(path) : hasTools(kind))
 /** Where its calls go, in words that hold no secret. null: it has an address like any other. */
-export const toolPlace = (kind: string, v: Values): string | null => (kind === 'program' ? `${String(v.program ?? 'A program')} on ${String(v.on ?? 'a computer')}` : Object.hasOwn(OWN, kind) ? OWN[kind]!.place(v) : null)
+export const toolPlace = (kind: string, v: Values): string | null => (kind === 'program' ? `${String(v.program ?? 'A program')} on ${String(v.on ?? 'a computer')}` : signed(kind) ? String(v.address) : Object.hasOwn(OWN, kind) ? OWN[kind]!.place(v) : null)
 
 export type Ready = { looks: boolean; /** it waits for a yes whatever is allowed */ always: boolean; /** where it may only look at what this call names */ only?: true; does: Does; /** the call as it is kept until somebody says yes */ call: Call; path: string; shows(): Promise<AskShown>; run(): Promise<Answer> }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)

@@ -32,7 +32,7 @@ export async function world(t: TestContext, kind: string, values: Record<string,
   const send = async (c: Record<string, unknown>) => { const r = await w.m.s.handle(c); plain(r); return r }
   let id = 'c1a2b3c4d5e6'
   // one that only a sign-in makes
-  if (kindOf(kind)?.signs === 'github') saveStore(w.m.connections, { ...readStore(w.m.connections), connections: [{ id, name: 'It', kind, guide: '', values: values as Values, may: may as May, given: [], ...more }] })
+  if (kindOf(kind)?.signs === 'github' || kindOf(kind)?.signs === 'service') saveStore(w.m.connections, { ...readStore(w.m.connections), connections: [{ id, name: 'It', kind, guide: '', values: values as Values, may: may as May, given: [], ...more }] })
   else {
     const r = await send({ do: 'connection-add', set: { kind, name: 'It', values, may, ...more } })
     assert.equal(r.ok, true, r.error)

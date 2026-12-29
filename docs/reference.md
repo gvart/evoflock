@@ -1429,7 +1429,7 @@ In container mode: `docker compose stop observatory`, then `docker compose run -
 
 ## Connections
 
-A connection is something a creature may use without having its password or key: a mailbox, a calendar, a service, a tool server, a folder on your own computer. It has a kind (23 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The addresses are:
+A connection is something a creature may use without having its password or key: a mailbox, a calendar, a service, a tool server, a folder on your own computer. It has a kind (many come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The addresses are:
 
 | Address | What it does |
 |---|---|
@@ -1458,6 +1458,27 @@ A connection is something a creature may use without having its password or key:
 - The engine has to be updated too. Until then a creature isn't told of its connections, and the answer to giving says so.
 - An older version of the observatory reads `ask` as `look`, so going back never allows more.
 
+### Just sign in
+
+For these you press Connect, sign in on the service's own page, and are back in Evoflock. There is no key to copy: **GitHub** (below), **YouTube**, **Instagram and TikTok** through Buffer, **Google Calendar**, **Notion**, and **any tool server** (MCP) that lets people sign in. The way with a key of your own is still there, under "Use a key instead".
+
+- **Who gets what.** The home itself signs in and keeps the keys, encrypted. No agent sees them, and evoflock.com gets none: it only says what Evoflock is registered as at Google and Buffer, and sends your browser on from Buffer, Notion and tool servers to your home. The code that comes by there is worth nothing without its other half, which never leaves the home. Is your home at an address on the open internet, evoflock.com asks first whether it is yours.
+- **Afterwards** the home makes its keys new by itself, at the service. evoflock.com isn't needed for that. `keeper-relay` keeps the newest in the same file as GitHub's; it is not part of a backup, so after moving to another computer you may have to sign in again.
+- **What they may do.** A new one starts with "Ask me before each change". Uploads and posts always wait for your yes. Signing in with the same Google or Buffer account again renews the one that is there; another account is a second connection. What you gave and set stays.
+- **Google Calendar** can be changed this way too, not only read, with the tools of a calendar (below). Google Calendar's own link still works for only reading.
+- **Notion** shows agents every page that you can open there. To share only some pages, use a key instead.
+- **A tool server** is known by its address. Evoflock asks it where to sign in and makes itself known there (OAuth with protected resource metadata, dynamic client registration or a client ID metadata document, and PKCE). One that wants no sign-in is connected at once. One that lets in only apps its maker knows says so, and needs a key.
+- **Google may warn** that it hasn't checked Evoflock yet: "Advanced", then "Go to Evoflock".
+- **The way back from Google** ends on your own computer. The desktop app waits there (port 1456, for 20 minutes) and brings you to your home, wherever it is. In a browser on another computer than your home, copy the address of the last page and paste it.
+- **What it was tried with:** stand-ins for Google, Buffer, Notion and tool servers. No real account was used yet.
+
+| | |
+|---|---|
+| `POST /api/connections/in` `{kind, address?, trust?}` | begins one: `{url, state, direct}`, or `{made}` for a tool server that wants no sign-in. `address` and `trust` are for `mcpapp` |
+| `POST /api/connections/<id>/in` | begins signing in again |
+| `GET /api/connections/in/<state>` | how far it is: `{made}` with the id of the connection, or `{wrong}` |
+| `GET /auth/in` | where the browser comes back; `POST /api/connections/signed` `{address}` does the same with a pasted address |
+
 ### E-mail, calendars and tool servers
 
 These four kinds offer tools. A creature names a tool and gives its inputs, and `keeper-relay` speaks the protocol. In a creature's engine the tool for it is `connection_tool`; its guide lists the tools with their inputs. With an older engine it uses the same paths with `connection_use`: `GET /tools` lists the tools, `GET /tools/<name>` shows one, and `POST /tools/<name>` with the inputs as JSON uses it.
@@ -1471,10 +1492,10 @@ These four kinds offer tools. A creature names a tool and gives its inputs, and 
 
 - **Your yes shows the thing itself.** Before a mail goes out you see from, to, subject, text and files. When a creature wants to delete, move or change something, the relay looks up which mail or event it means, so you don't depend on what the creature says of it.
 - **Mail.** The way to the server is always encrypted. Reading leaves a mail unread. Deleting moves it to the bin. If the server refuses one recipient, nothing is sent to anyone. If the connection breaks at the moment of sending, the answer says that nobody knows whether the mail went out, so that it isn't sent twice.
-- **Microsoft mailboxes** (Outlook, Hotmail, Microsoft 365) don't work: Microsoft takes no passwords from mail programs any more, and signing in on its page is not built yet.
-- **Google Calendar** takes no app password either, so it can only be read, by its link: in the calendar's settings, "Secret address in iCal format". Google can take hours to show a change there. Whoever has the link can read the calendar, so it is kept as a secret.
+- **Microsoft mailboxes** (Outlook, Hotmail, Microsoft 365) don't work: Microsoft takes no passwords from mail programs any more, and signing in on its page is not possible here yet.
+- **Google Calendar** takes no app password either. Sign in instead (above), or let agents only read it by its link: in the calendar's settings, "Secret address in iCal format". Google can take hours to show a change there. Whoever has the link can read the calendar, so it is kept as a secret.
 - **Calendars.** The password goes only to the server you entered, and for iCloud to its other servers. Repeating events are read as single dates. One single date of them can't be changed or deleted, only all of them together, and not their time. New repeating events and invitations are not possible.
-- **Tool servers** are reached over the web (streamable HTTP), with version 2026-07-28 of the protocol or the ones before it. Programs that run on your computer (stdio) and servers with only the old way (HTTP with SSE) are not. A server that wants you to sign in on its page needs a key instead. What a tool says of itself, that it only reads, counts only if you tick **Believe it when it says that a tool only reads**; until then each use waits for your yes. Files in an answer are kept in the creature's folder `received`.
+- **Tool servers** are reached over the web (streamable HTTP), with version 2026-07-28 of the protocol or the ones before it. Programs that run on your computer (stdio) and servers with only the old way (HTTP with SSE) are not. For a server that wants you to sign in on its page see "Just sign in" above. What a tool says of itself, that it only reads, counts only if you tick **Believe it when it says that a tool only reads**; until then each use waits for your yes. Files in an answer are kept in the creature's folder `received`.
 - An answer of a tool can be up to 5 MB, and files a creature sends up to 3 MB together. Tools that take large files, such as a video, take up to 1 GB each: see "YouTube, Instagram and TikTok".
 
 ### YouTube, Instagram and TikTok
@@ -1483,17 +1504,17 @@ You sign in at the service itself, never here: the app keeps no password of thes
 
 | Kind | What you enter | What a creature can do |
 |---|---|---|
-| **YouTube** | a Client ID and Client secret of your own from Google, then you sign in with Google | `my_channel`, `find_videos`, the numbers with `video_numbers`, `where_viewers_leave` and `how_viewers_came`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
-| **Instagram and TikTok** | a key of Buffer, where you connected your accounts | `list_accounts`, `find_posts` with the numbers of each post, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
+| **YouTube** | nothing, you sign in with Google. Or a Client ID and Client secret of your own from Google first | `my_channel`, `find_videos`, the numbers with `video_numbers`, `where_viewers_leave` and `how_viewers_came`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
+| **Instagram and TikTok** | nothing, you sign in at Buffer, where you connected your accounts. Or a key of Buffer | `list_accounts`, `find_posts` with the numbers of each post, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
 
-**Setting up YouTube**, about five minutes, once:
+**YouTube with a key of your own**, about five minutes, once. You only need it when you don't want to use Evoflock's:
 
 1. Open [Google's page](https://console.cloud.google.com/auth/overview/personal) with the Google account of the channel. Make a project if it asks for one, and choose **Personal**. Such an app works only for your own account, so Google checks nothing and the sign-in does not end after a week.
 2. Make a client of the type **Desktop app**. Copy the Client ID and the Client secret at once: Google shows the secret only then.
 3. Switch on **YouTube Data API v3** and **YouTube Analytics API** for the same project, in the library of APIs.
-4. In Evoflock: Connections, Add a connection, YouTube. Paste both, then **Sign in with Google**, choose the channel, and tick all three boxes. If your browser is on another computer than Evoflock, it ends on a page that can't be reached: copy its address and paste it.
+4. In Evoflock: Connections, Add a connection, YouTube, "Use your own key". Paste both, then **Sign in with Google**, choose the channel, and tick all three boxes. If your browser is on another computer than Evoflock, it ends on a page that can't be reached: copy its address and paste it.
 
-**Setting up Instagram and TikTok:** make an account at [Buffer](https://publish.buffer.com), which is free for three accounts, and connect Instagram and TikTok there. Instagram must be a business or creator account. Then make a key under Settings, API, that may read and write posts and files, and paste it in Evoflock. Both services let only programs that they have checked post for everyone to see. Buffer is one of them, Evoflock is not.
+**Setting up Instagram and TikTok:** make an account at [Buffer](https://publish.buffer.com), which is free for three accounts, and connect Instagram and TikTok there. Instagram must be a business or creator account. Then press "Connect with Buffer" in Evoflock, or make a key at Buffer under Settings, API, that may read and write posts and files, and paste it. Both services let only programs that they have checked post for everyone to see. Buffer is one of them, Evoflock is not.
 
 **Learning from the numbers.** Looking at them needs no yes. The guide of both connections tells a creature how to use them: look about three days after a video is public, compare videos of about the same length, go to the place where people left, write down what was tried and what came of it, and change one thing in the next video. A few videos prove little, and it is told to say so.
 

@@ -1,7 +1,8 @@
 import { createDecipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, type KeyObject } from 'node:crypto'
 import type { Values } from './connection-kinds.ts'
 import { Refused } from './formats.ts'
-import { GITHUB, grantFrom, type Obj } from './github-app.ts'
+import { GITHUB, type Obj } from './github-app.ts'
+import { grantFrom } from './grants.ts'
 
 /** Connecting GitHub with a press. The browser goes to evoflock.com, which has the app at GitHub and its secret, from there to
  *  GitHub, and comes back here. What it brings is locked for this home alone: its key was made here for this one time, and the site and

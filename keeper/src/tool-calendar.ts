@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { Refused } from './formats.ts'
 import { dayOf, escaped, eventsIn, momentIn, packedDay, packedTime, prop, readIcal, setProp, shownTime, typedTime, wallAt, writeIcal, type Comp, type Event } from './ical.ts'
-import { answerOf, remembered, sizeOf, Unsure, type At, type Line, type Tool } from './tool-kit.ts'
+import { answerOf, remembered, SIGN_AGAIN, sizeOf, Unsure, withSecret, type At, type Line, type Tool } from './tool-kit.ts'
 
 /** A calendar on a server (CalDAV), and one that is only read, by its secret link. */
 const DAY = 86_400_000
@@ -44,9 +44,9 @@ type Got = { status: number; url: URL; body: string; etag: string | null }
 /** The password goes to the server it was given for, and within iCloud, where each account lives on a server of its own. */
 const near = (from: URL, to: URL) => (to.protocol === 'https:' || to.origin === from.origin) && (to.hostname === from.hostname || [from, to].every((u) => u.hostname.endsWith('.icloud.com')))
 async function call(at: At, method: string, url: URL, more: { depth?: 0 | 1; body?: string; headers?: Record<string, string> } = {}): Promise<Got> {
-  const { user, secret } = at.values
+  const { user } = at.values
   for (let i = 0; ; i++) {
-    const r = await fetch(url, { method, redirect: 'manual', signal: at.signal, headers: { 'user-agent': 'connection', authorization: `Basic ${Buffer.from(`${user}:${secret}`).toString('base64')}`, ...(more.depth === undefined ? {} : { depth: String(more.depth) }), ...(more.body === undefined ? {} : { 'content-type': 'application/xml; charset=utf-8' }), ...more.headers }, ...(more.body === undefined ? {} : { body: more.body }) })
+    const r = await withSecret(at, (secret) => fetch(url, { method, redirect: 'manual', signal: at.signal, headers: { 'user-agent': 'connection', authorization: at.fresh ? `Bearer ${secret}` : `Basic ${Buffer.from(`${user}:${secret}`).toString('base64')}`, ...(more.depth === undefined ? {} : { depth: String(more.depth) }), ...(more.body === undefined ? {} : { 'content-type': 'application/xml; charset=utf-8' }), ...more.headers }, ...(more.body === undefined ? {} : { body: more.body }) }))
     if (r.status >= 300 && r.status < 400) {
       await r.body?.cancel()
       const to = URL.parse(r.headers.get('location') ?? '', url)
@@ -55,7 +55,8 @@ async function call(at: At, method: string, url: URL, more: { depth?: 0 | 1; bod
       continue
     }
     const body = (await sizeOf(r, MAX_READ)).toString('utf8')
-    if (r.status === 401) throw new Refused(401, 'the calendar server does not accept the name or password')
+    if (r.status === 401) throw new Refused(401, at.fresh ? `Google does not accept the sign-in any more. ${SIGN_AGAIN}` : 'the calendar server does not accept the name or password')
+    if (r.status === 403 && at.fresh && method === 'PROPFIND') throw new Refused(422, `Google does not let us into this calendar. ${SIGN_AGAIN}, and allow it there`)
     return { status: r.status, url, body, etag: r.headers.get('etag') }
   }
 }

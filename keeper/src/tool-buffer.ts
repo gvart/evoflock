@@ -1,6 +1,6 @@
 import { seenAs } from './file-types.ts'
 import { Refused } from './formats.ts'
-import { answerOf, partOf, remembered, sizeOf, sizeOfFile, Unsure, type At, type File, type Line, type Tool } from './tool-kit.ts'
+import { answerOf, partOf, remembered, SIGN_AGAIN, sizeOf, sizeOfFile, Unsure, withSecret, type At, type File, type Line, type Tool } from './tool-kit.ts'
 
 /** Instagram and TikTok through Buffer, a service for posting: both let only programs they have checked post for everyone to
  *  see, and Buffer is one of them. The person signs in to the accounts there; here is only the key of Buffer. */
@@ -8,19 +8,20 @@ export const BUFFER = { api: 'https://api.buffer.com', files: 'https://uploads.b
 type Obj = Record<string, any>
 const MB = 1024 * 1024, WHOLE = 16 * MB, PIECE = 16 * MB, MAX_FILM = 1000 * MB, MAX_PICTURE = 40 * MB
 const SERVICES: Record<string, string> = { instagram: 'Instagram', tiktok: 'TikTok' }
-const bearer = (at: At) => ({ authorization: `Bearer ${at.values.secret}` })
+const bearer = (key: string) => ({ authorization: `Bearer ${key}` })
 const plain = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
-const KEY = 'Buffer does not accept the key. Make a new one there under Settings, API, that may read and write posts and files'
+const TYPED = 'Buffer does not accept the key. Make a new one there under Settings, API, that may read and write posts and files', SIGNED = `Buffer does not accept the sign-in any more. ${SIGN_AGAIN}`
+const keyBad = (at: At) => (at.fresh ? SIGNED : TYPED)
 
 async function ask(at: At, query: string, variables: Obj = {}): Promise<Obj> {
-  const r = await fetch(BUFFER.api, { method: 'POST', redirect: 'error', signal: at.signal, headers: { ...bearer(at), 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) })
+  const r = await withSecret(at, (key) => fetch(BUFFER.api, { method: 'POST', redirect: 'error', signal: at.signal, headers: { ...bearer(key), 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) }))
   let v: Obj = {}
   try { v = JSON.parse((await sizeOf(r, 5 * MB)).toString('utf8')) as Obj } catch { /* no words then */ }
-  if (r.status === 401 || r.status === 403) throw new Refused(422, KEY)
+  if (r.status === 401 || r.status === 403) throw new Refused(422, keyBad(at))
   if (r.status === 429) throw new Refused(429, 'Buffer has answered as often as it does in a day for now. Try again later')
   const said = plain(v.errors?.[0]?.message)
   if (r.ok && v.data && !said) return v.data as Obj
-  if (/unauthori[sz]ed|unauthenticated|forbidden/i.test(`${v.errors?.[0]?.extensions?.code} ${said}`)) throw new Refused(422, KEY)
+  if (/unauthori[sz]ed|unauthenticated|forbidden/i.test(`${v.errors?.[0]?.extensions?.code} ${said}`)) throw new Refused(422, keyBad(at))
   // an answer that is an error of the service itself says nothing about what was done
   throw r.status >= 500 ? new Unsure(502, `Buffer has trouble${said ? `: ${said}` : ''}`) : new Refused(422, `Buffer said no${said ? `: ${said}` : ` (${r.status})`}`)
 }
@@ -51,8 +52,8 @@ function check(a: Obj, x: Account, files: File[]): { film: boolean; type: string
 }
 /** Hands a file to Buffer; the id it has there. Nothing is posted by it. */
 async function upload(at: At, organization: string, f: File): Promise<{ id: string; ready: boolean }> {
-  const size = sizeOfFile(f), meta = { ...bearer(at), 'tus-resumable': '1.0.0' }, about = { 'upload-length': String(size), 'upload-metadata': `filename ${Buffer.from(f.name).toString('base64')},organizationId ${Buffer.from(organization).toString('base64')}` }
-  const no = async (r: Response) => new Refused(r.status === 401 || r.status === 403 ? 422 : 502, r.status === 401 || r.status === 403 ? KEY : `Buffer did not take ${f.name}: ${plain((await sizeOf(r, 100_000).catch(() => Buffer.alloc(0))).toString('utf8')) || r.status}. Nothing was posted`)
+  const size = sizeOfFile(f), meta = { ...bearer(at.fresh ? await at.fresh() : String(at.values.secret)), 'tus-resumable': '1.0.0' }, about = { 'upload-length': String(size), 'upload-metadata': `filename ${Buffer.from(f.name).toString('base64')},organizationId ${Buffer.from(organization).toString('base64')}` }
+  const no = async (r: Response) => new Refused(r.status === 401 || r.status === 403 ? 422 : 502, r.status === 401 || r.status === 403 ? keyBad(at) : `Buffer did not take ${f.name}: ${plain((await sizeOf(r, 100_000).catch(() => Buffer.alloc(0))).toString('utf8')) || r.status}. Nothing was posted`)
   const done = async (r: Response) => { let v: Obj = {}; try { v = JSON.parse((await sizeOf(r, MB)).toString('utf8')) as Obj } catch { /* said below */ } if (typeof v.id !== 'string' || v.status === 'failed') throw new Refused(502, `Buffer cannot use ${f.name}. Nothing was posted`); return { id: v.id, ready: v.status !== 'processing' } }
   try {
     if (size <= WHOLE) {
@@ -105,7 +106,7 @@ export const BUFFERED: Tool[] = [
     async run(a, at) { const x = (await accounts(at)).find((y) => y.id === a.account); if (!x) throw new Refused(404, 'there is no such account; list_accounts shows their ids');
       let l: Obj[], missing = ''
       // the posts are worth showing without their numbers
-      try { l = await posts(at, x.organization, x.id, 20, NUMBERS) } catch (err) { if (!(err instanceof Refused) || err.status === 429 || err.message === KEY) throw err; l = await posts(at, x.organization, x.id, 20); missing = err.message }
+      try { l = await posts(at, x.organization, x.id, 20, NUMBERS) } catch (err) { if (!(err instanceof Refused) || err.status === 429 || err.message === keyBad(at)) throw err; l = await posts(at, x.organization, x.id, 20); missing = err.message }
       return answerOf({ posts: l.map((p) => ({ ...viewOf(p, x), ...(p.status === 'sent' && !missing ? { numbers: numbersOf(p) } : {}) })), note: missing ? `The numbers could not be read: ${missing}` : `Buffer looks at the numbers once a day; null means not yet. A 0 can also mean that ${SERVICES[x.service]} did not say. Where in a video people leave is not shown for ${SERVICES[x.service]}: only its own app has that.` }) } },
   { name: 'post', about: 'Posts a video, or 1 to 10 pictures, on one account, for everyone to see. Your person sees it whole, and it goes out only after their yes.', looks: false, does: 'sends', files: true, large: true, always: true, wants: 'post on Instagram or TikTok',
     input: { account: { type: 'string', description: 'the id of an account, from list_accounts', maxLength: 100 }, text: { type: 'string', description: 'what stands under it, with its hashtags', maxLength: 2200 }, as: { type: 'string', description: 'only on Instagram: reel, post or story. A video is a reel and pictures are a post when left out', maxLength: 10 },
@@ -138,4 +139,4 @@ export const BUFFERED: Tool[] = [
     } },
 ]
 export const bufferPlace = () => 'Instagram and TikTok, by buffer.com'
-export async function tryBuffer(at: At): Promise<string> { const l = await accounts(at); return l.length ? `It works. You can post to ${l.map((x) => `${x.name} on ${SERVICES[x.service]}`).join(', ')}.` : 'The key works, but no Instagram or TikTok account is connected at Buffer yet. Connect them there, then try it again.' }
+export async function tryBuffer(at: At): Promise<string> { const l = await accounts(at); return l.length ? `It works. You can post to ${l.map((x) => `${x.name} on ${SERVICES[x.service]}`).join(', ')}.` : 'It works, but no Instagram or TikTok account is connected at Buffer yet. Connect them there, then try it again.' }
