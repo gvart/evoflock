@@ -4,6 +4,7 @@ import path from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { atMost } from "./at-most.ts";
 
 /** Said in each wake, so that nobody is taken for an agent who is none. */
 export const WHO_IS_AN_AGENT = "Only somebody who was woken here is an agent. A file that describes one is a draft: make it with draft_agent, tell your person its name, and call it a draft until your person has woken it. Helpers that you start for a part of your work are temporary: they are gone after it, so call them temporary helpers, never agents.";
@@ -12,14 +13,14 @@ const DIR = "drafts";
 /** Whether it wrote some that are still there. */
 export function hasDrafts(homeDir: string): boolean { try { return fs.readdirSync(path.join(homeDir, DIR)).some((f) => f.endsWith(".genome")); } catch { return false; } }
 const line = (v: string) => v.replace(/\s+/g, " ").trim();
-const text = (max: number) => z.string().max(max).transform((v) => v.trim()).refine((v) => v.length > 0, "say something");
+const text = (max: number) => atMost(max).transform((v) => v.trim()).refine((v) => v.length > 0, "say something");
 const items = (l: string[]) => l.map((t) => ({ text: t, strength: 0.7, valence: 0 }));
 
 /** What agents are for, as on evoflock.com. */
 const CATEGORIES = ["team", "office", "research", "writing", "code", "travel", "home", "learning", "customers", "video", "music", "games", "other"] as const;
 
 const SHAPE = {
-  name: z.string().max(60).transform(line).refine((v) => v.length > 0, "give it a name"),
+  name: atMost(60).transform(line).refine((v) => v.length > 0, "give it a name"),
   self: text(4000).describe("who it is and what it is for, told to itself: You are ..."),
   category: z.enum(CATEGORIES).optional().describe("what it is for; your person tells agents apart by it. team: leads others. office: numbers, invoices, mail. video: pictures and video. music: music, voice and sound. other: when none fits"),
   voice: z.array(text(120)).max(4).optional().describe("how it speaks: up to 4 short lines"),

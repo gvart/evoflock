@@ -346,3 +346,81 @@ test('a draft whose lines were cut off takes the same exam again, and what chang
   assert.deepEqual([l!.versions[1]!.added, l!.versions[1]!.own], [[long], undefined])
   assert.deepEqual(w.did.filter((c) => c.do === 'trial-start').map((c) => [c.kind, c.test]), [['measure', 'exam-1']])
 })
+
+test('what is not clear is measured again with fresh answers, added up; a round that fails or is overtaken leaves what was there', async () => {
+  const w = pretend(), s = (k: number) => w.score(k).scores
+  const x = w.begin([w.line('Sorrel', { versions: [{ n: 1, mark: 'x', genome: 'g', at: 1, state: 'done', whole: true, note: '', added: [], removed: [], run: 'r0', own: s(11), alone: s(7) }] }), w.line('waits')])
+  w.runs.set('r0', { id: 'r0', kind: 'measure', state: 'done', tests: [{ id: 'exam-1', name: 'E' }], asked: [], practised: ['P?'], own: w.score(11), alone: w.score(7), practice: { scores: [0], said: ['No.'], why: [null] } })
+  let l = (await listed(x)).lines![0]!
+  assert.deepEqual([l.versions[0]!.sure!.own, l.versions[0]!.sure!.alone, l.versions[0]!.sure!.both, l.versions[0]!.sure!.neither, l.versions[0]!.against!.word], [4, 0, 7, 9, 'about the same'])
+  assert.match(l.versions[0]!.sure!.says, /At least \d+ more answers/)
+  await x.handle({ do: 'training-again', id: 'Sorrel' })
+  await assert.rejects(x.handle({ do: 'training-again', id: 'Sorrel' }), /measured again already/)
+  await assert.rejects(x.handle({ do: 'training-again', id: 'waits' }), /waiting to be measured/)
+  // what it had is seen meanwhile
+  assert.equal((await listed(x)).lines![0]!.versions[0]!.own!.length, 20)
+  await x.tick()
+  const run = () => [...w.runs.values()].findLast((r) => r.id !== 'r0' && w.did.some((c) => c.again) && r.kind === 'measure' && r.state === 'running')
+  const start = w.did.find((c) => c.again)
+  assert.deepEqual([start.kind, start.test, start.who], ['measure', 'exam-1', { genome: 'g' }])
+  for (const r of w.runs.values()) if (r.state === 'running') Object.assign(r, { state: 'done', own: w.score(12), alone: w.score(6) })
+  await x.tick(); await x.tick()
+  l = (await listed(x)).lines![0]!
+  const v = l.versions[0]!
+  assert.deepEqual([v.state, v.rounds, v.own!.length, v.own!.filter(Boolean).length, v.alone!.filter(Boolean).length, v.run, v.more], ['done', 2, 40, 23, 13, 'r0', undefined])
+  assert.match((await x.handle({ do: 'training-news' })).news!.map((n) => n.text).join('\n'), /measured version 1 of your draft “Sorrel” again: 23 of 40 right over 2 rounds, and the model alone 13/)
+  const mine = (await x.handle({ do: 'training-mine', by: 2 })).mine!.find((m) => m.draft === 'Sorrel')!
+  assert.deepEqual([mine.versions[0]!.rounds, mine.versions[0]!.only_draft_right, mine.versions[0]!.only_model_alone_right, mine.practice![0]!.answer], [2, 10, 0, 'No.'])
+  // a round that fails
+  await x.handle({ do: 'training-again', id: 'Sorrel' }); await x.tick()
+  Object.assign(run(), { state: 'failed', why: 'it broke' })
+  await x.tick()
+  assert.deepEqual([(await listed(x)).lines![0]!.versions[0]!.state, (await listed(x)).lines![0]!.versions[0]!.own!.length], ['done', 40])
+  // one that the person stops
+  await x.handle({ do: 'training-again', id: 'Sorrel' }); await x.tick()
+  await x.handle({ do: 'training-stop', id: 'Sorrel' })
+  assert.deepEqual([(await listed(x)).lines![0]!.versions[0]!.state, (await listed(x)).lines![0]!.versions[0]!.rounds], ['done', 2])
+  await assert.rejects(x.handle({ do: 'training-again', id: 'Sorrel' }), /stopped/)
+})
+
+test('an exam that stays too easy says so before the draft is measured, with what the model alone had', async () => {
+  const w = pretend(), x = w.begin([w.line('a', { test: undefined })])
+  await x.tick()
+  Object.assign(w.runs.get('r1'), { state: 'done', test: 'exam-2', tried: { right: 9, of: 10 } })
+  await x.tick()
+  let l = (await listed(x)).lines![0]!
+  assert.deepEqual([l.hardly, l.tried, l.versions[0]!.state], [true, { right: 9, of: 10 }, 'runs'])
+  assert.match((await x.handle({ do: 'training-news' })).news![0]!.text, /still had 9 of 10 right before the draft was measured.*will hardly help here/)
+  assert.match((await x.handle({ do: 'training-mine', by: 2 })).mine![0]!.model_alone_before!, /^9 of 10 .*hardly help here$/)
+  // what was measured says more than what was tried
+  Object.assign(w.runs.get('r2'), { state: 'done', own: w.score(20), alone: w.score(8) })
+  await x.tick()
+  l = (await listed(x)).lines![0]!
+  assert.equal(l.hardly, undefined)
+})
+
+test('an agent has its draft measured again, and is told what to do about a wrong name or a text that is too long', async (t) => {
+  const w = await trainer(t)
+  w.draft(['Answers at once.'], 1000, 'Video creator (explainers)')
+  await assert.rejects(w.me.train({ draft: 'Video creator explainers', skill: EXAM }), /no draft of the name “Video creator explainers”\. Did you mean “Video creator \(explainers\)”\?/)
+  await assert.rejects(w.me.train({ draft: 'Quill', skill: EXAM }), /Your drafts are: “Video creator \(explainers\)”/)
+  await assert.rejects(w.me.train({ draft: 'Video creator (explainers)', skill: 'x'.repeat(1034) }), /1034 characters, 34 too many/)
+  await assert.rejects(w.me.train({ draft: 'Video creator (explainers)', again: true }), /not measured yet/)
+  await w.me.train({ draft: 'Video creator (explainers)', skill: EXAM })
+  await assert.rejects(w.me.which({ draft: 'Video creator', brief: 'A film' }), /Did you mean “Video creator \(explainers\)”/)
+  await w.call('POST', `/needs/${(await w.cards())[0].id}`, { yes: true })
+  await w.call('PUT', '/training', { limits: { plan: 100 } })
+  await w.settle()
+  const before = w.asked()
+  assert.equal((await w.me.train({ draft: 'Video creator (explainers)', again: true })).version, 1)
+  await w.settle()
+  const v = (await w.call('GET', '/training')).lines[0].versions[0]
+  // both sides anew, and no practice
+  assert.deepEqual([v.rounds, v.own.length, v.sure.neither, w.asked() - before], [2, 40, 40, 40])
+  // the person may as well; a draft that says something else now is not that version
+  assert.equal((await w.call('POST', `/training/${(await w.call('GET', '/training')).lines[0].id}/again`, {})).status, 200)
+  await w.settle()
+  assert.equal((await w.call('GET', '/training')).lines[0].versions[0].rounds, 3)
+  w.draft(['Answers at once.', HABIT], 2000, 'Video creator (explainers)')
+  await assert.rejects(w.me.train({ draft: 'Video creator (explainers)', again: true }), /says something else now than version 1/)
+})

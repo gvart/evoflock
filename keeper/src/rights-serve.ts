@@ -106,7 +106,7 @@ export function rightsForCreature(o: RightsServe) {
       } else if (what === 'GET /rights/training') {
         send(res, 200, { drafts: said(await o.ask({ do: 'training-mine', by: id })).training!.mine })
       } else if (what === 'POST /rights/train') {
-        const b = await readSmall(req, 8 * 1024), c = { do: 'training-add' as const, by: id, draft: b.draft, ...(b.skill === undefined ? {} : { skill: b.skill }), ...(b.test === undefined ? {} : { test: b.test }), ...(b.changed === undefined ? {} : { note: b.changed }) }
+        const b = await readSmall(req, 8 * 1024), c = { do: 'training-add' as const, by: id, draft: b.draft, ...(b.skill === undefined ? {} : { skill: b.skill }), ...(b.test === undefined ? {} : { test: b.test }), ...(b.changed === undefined ? {} : { note: b.changed }), ...(b.again === undefined ? {} : { again: b.again }) }
         // looked at first: a question whose yes could begin nothing helps no one
         said(await o.ask({ ...c, try: true }))
         const a = await access({ do: 'access-right-ask', creature: id, act: TRAIN, on: [DRAFTS_OF_ITS_OWN], named: '', why: b.why || `To train ${String(b.draft)} and see how good it is.` })
