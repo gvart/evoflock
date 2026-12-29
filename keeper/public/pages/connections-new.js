@@ -25,6 +25,13 @@ function begin(cx, kind) {
   let name = kind.name
   for (let i = 2; cx.data.connections.some((x) => x.name.toLowerCase() === name.toLowerCase()); i++) name = `${kind.name} ${i}`
   form = { kind: kind.id, name, values: startOf(kind), guide: kind.guide, may: kind.always ? 'ask' : 'look', who: new Set(), wrong: {}, fail: '', tried: false, busy: false, done: null }
+  form.named = form.name
+}
+/** With several accounts of one service each is called by its address or user name, until somebody writes another name. */
+function nameFrom(cx, kind, f) {
+  if (f.name !== f.named || kind.group !== 'accounts') return
+  const by = kind.fields.find((x) => x.type === 'email') ?? kind.fields.find((x) => x.id === 'user'), v = String(f.values[by?.id] ?? '').trim().slice(0, 60)
+  if (v && !cx.data.connections.some((x) => x.name.toLowerCase() === v.toLowerCase())) f.name = f.named = v
 }
 async function save(cx, kind, anyway) {
   const f = form
@@ -64,7 +71,7 @@ export function newForm(cx) {
   const own = kind.own ? html`<a class="tx" href=${cx.href('connections', { sub: ['kind', kind.id] })}>Change this kind</a>` : ''
   return html`<form class="cnp" key="form" novalidate onsubmit=${(e) => { e.preventDefault(); void save(cx, kind, false) }}><div class="cnh">${back(cx.href('connections', { sub: 'new' }), 'Choose another kind')}${sign(kind.icon, 52)}<div><h1>${kind.name}</h1><p class="sm">${kind.about}</p></div>${own}</div>
 ${kind.usable ? '' : html`<p class="cnn">${icon('warn', 18)}<span>${NOT_YET}</span></p>`}
-<div class="cnc"><section class="bx cnv">${firstPart(kind)}<h2 class="h2">${kind.first ? 'Then fill this in' : 'Values'}</h2>${valueField({ id: '', name: 'Name', type: 'text', needed: true, hint: 'What you call it. The agents see this name.' }, { value: f.name, wrong: f.wrong[''] ?? '', set: (v) => set({ name: v, wrong: { ...f.wrong, '': '' } }) })}${kind.fields.filter((x) => !x.made).map((x) => valueField(x, { value: f.values[x.id], wrong: f.wrong[x.id] ?? '', set: (v) => { f.values[x.id] = v; set({ wrong: { ...f.wrong, [x.id]: '' } }) } }))}</section>
+<div class="cnc"><section class="bx cnv">${firstPart(kind)}<h2 class="h2">${kind.first ? 'Then fill this in' : 'Values'}</h2>${valueField({ id: '', name: 'Name', type: 'text', needed: true, hint: 'What you call it. The agents see this name.' }, { value: f.name, wrong: f.wrong[''] ?? '', set: (v) => set({ name: v, wrong: { ...f.wrong, '': '' } }) })}${kind.fields.filter((x) => !x.made).map((x) => valueField(x, { value: f.values[x.id], wrong: f.wrong[x.id] ?? '', set: (v) => { f.values[x.id] = v; nameFrom(cx, kind, f); set({ wrong: { ...f.wrong, [x.id]: '' } }) } }))}</section>
 <section class="bx cnu"><h2 class="h2"><label for="cg">Guide</label></h2><p class="sm">What it is and how to use it, in your words. The agent reads this first.</p><textarea id="cg" class="fd mn" maxlength="6000" spellcheck="false" value=${f.guide} oninput=${(e, el) => set({ guide: el.value })}></textarea></section>
 <section class="cna">${kind.usable ? html`<h2 class="lab">What may they do with it?</h2>${mayForm(f.may, (may) => set({ may }), kind.always)}${f.may === 'alone' ? html`<p class="asn">Whoever has to ask you first with everything still does. You can change that for each once it is connected.</p>` : ''}<h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => f.who.has(c.id), (c, on) => { if (on) f.who.add(c.id); else f.who.delete(c.id); cx.draw() })}` : ''}
 ${kind.group === 'accounts' ? html`<p class="cnn">${icon('warn', 18)}<span>Better not your own private account. What it does there shows your name.</span></p>` : ''}

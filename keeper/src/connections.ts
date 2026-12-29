@@ -53,7 +53,7 @@ export type ConnectionView = { id: string; name: string; kind: string; kindName:
 /** One thing that is new, such as an issue. `n` rises. `belongs`: whoever wrote it is one of the project's own people. */
 export type NewsItem = { n: number; at: number; title: string; text: string; by: string; belongs: boolean; open: boolean; link: string | null }
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
-export type ProjectView = { id: number; name: string; private: boolean; link: string; may: May }
+export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May }
 export type ConnectionAnswer = { projects?: ProjectView[]; /** of a sign-in at GitHub */ state?: string; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
@@ -387,7 +387,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         const x = known()
         if (itsKind(x).signs !== 'github') throw new Refused(400, 'this one has no projects')
         const all = (await atGithub(relay, x, 'projects')).projects as Project[]
-        return yes({ about: about(x), projects: all.map((p) => ({ id: p.id, name: p.name, private: p.private, link: p.link, may: settingOf(x.projects, p) })) })
+        return yes({ about: about(x), projects: all.map((p) => ({ id: p.id, name: p.name, private: p.private, link: p.link, write: p.write, may: settingOf(x.projects, p) })) })
       }
       case 'connection-news': { const x = known(); return yes({ about: about(x), news: await issuesOf(x, c.repo, relay) }) }
       case 'connection-mails': { const x = known(); return yes({ about: about(x), mails: await newMails(x, c.mark) }) }
