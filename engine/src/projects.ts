@@ -244,7 +244,7 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
   const HELPED = {
     helped: z.enum(["yes", "no", "unclear"]).optional().describe("only in a project without an end: whether what you hoped for came true, measured, not guessed"),
     learned: z.string().max(1000).optional().describe("only in a project without an end: how you know, and what to keep in mind the next time"),
-    look_in: z.number().int().min(1).max(90).optional().describe("only in a project without an end, in place of helped: in how many days it can be seen whether it helped"),
+    look_in: z.number().int().min(1).max(90).optional().describe("only in a project without an end, in place of helped: in how many days it can be seen whether it helped; numbers of a channel or a shop often come some days late"),
   };
   reg("project_look", "See a project you work on: its steps, who does each, how far they are and what came of those that are done.", { project }, async (a) => {
     const { projects: all } = await projects.read();

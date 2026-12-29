@@ -4,7 +4,7 @@
 import { nameOf, byId } from '../lib/house.js'
 import { pc, usd } from '../lib/jar.js'
 import { clock, date, DAY, HOUR, midnight, MIN, weekday, when } from '../lib/time.js'
-import { farSays, rests, stepNow } from '../lib/work-card.js'
+import { farSays, stepNow } from '../lib/work-card.js'
 import { daysSay, short } from './jobs-parts.js'
 
 export const FITS = { id: 'fit', name: 'Whoever fits best' }
@@ -83,7 +83,7 @@ export function partsOf(d) {
     else if (p.endless) {
       // at work while something is tried, else it begins again by itself
       const now = p.state === 'running' && stepNow(p), it = { ...one, note: farSays(p), round: true }
-      if (now) way.push({ ...it, s: 'g', how: short(now.title, 60), part: null }); else stay.push({ ...it, s: 'p', how: rests(p), group: 'self' })
+      if (now) way.push({ ...it, s: 'g', how: short(now.title, 60), part: null }); else stay.push({ ...it, s: 'p', how: !p.lead ? 'Nobody does it now' : p.state === 'running' ? 'Goes on' : p.why === 'money' ? 'Its week is used up' : 'On pause', when: p.state === 'running' ? coming(p.endless.turnAt) : p.why === 'money' ? coming(p.endless.reportAt) : '', group: 'self' })
     } else if (p.state === 'paused') later.push({ ...one, s: 'p', how: 'On pause' })
     // of what one does alone, the step it is at says more than a count
     else if (p.alone) way.push({ ...one, s: 'g', how: short(stepNow(p)?.title ?? p.name, 60), when: `${p.done} of ${p.of} steps`, part: p.of ? p.done / p.of : null, note: `from your talk, ${when(p.createdAt)}` })

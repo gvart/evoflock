@@ -740,7 +740,7 @@ test('what is tried ends with whether it helped, or is looked at again later, an
   assert.deepEqual([s.helped, s.learned, s.lookAt], ['yes', 'Twice the views.', null])
   act(1, 'hand_in', { step: 2, text: 'Posted.', helped: 'no', learned: 'Same views.' })
   const p = all.get(id)
-  assert.deepEqual([p.state, p.endless!.tried, p.endless!.helped, p.endless!.now], ['running', 2, 1, { tried: 2, helped: 1 }])
+  assert.deepEqual([p.state, p.endless!.tried, p.endless!.helped, { ...p.endless!.now }], ['running', 2, 1, { tried: 2, helped: 1 }])
   no(() => act(1, 'outcome', { step: 1 }), /say in helped/)
 })
 
@@ -789,6 +789,10 @@ test('a missing report and one that nobody looks after wait for the owner', () =
   who.get(1)!.dead = true
   all.settle()
   assert.ok(all.waiting().some((w) => w.kind === 'still' && w.id === `n${id}`))
+  // the next one has all of it, in a talk of its own
+  const p = all.change(id, { team: [2], lead: 2 })
+  assert.deepEqual([p.lead!.id, p.alone, p.steps.map((s) => s.who!.id)], [2, true, [2, 2]])
+  assert.ok(!all.waiting().some((w) => w.id === `n${id}`))
 })
 
 test('its limits are for a week: used up it rests without a question, and goes on by itself', async () => {
