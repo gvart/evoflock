@@ -2,7 +2,7 @@
 // the tab Talk opens the page. It shows the same rooms as the page Talk (lib/chat.js).
 import { answerTo, bringFiles, chat, draftOf, loadCommands, loadWords, onChat, openRooms, roomName, roomOf, roomWith, sendDraft, startChat, watch, words } from './lib/chat.js'
 import { chatState } from './lib/chat-state.js'
-import { aloud, answering, canWake, choices, commandList, didCard, others, quote, wakeNow } from './lib/chat-parts.js'
+import { aloud, answering, canWake, choices, commandList, didCard, others, quote, wakeNow, freshFrom, newLine } from './lib/chat-parts.js'
 import { field, strands, tools, tray } from './lib/compose.js'
 import { copyText } from './lib/copy.js'
 import { media } from './lib/media.js'
@@ -96,9 +96,14 @@ const shownOf = (l) => { let i = l.findIndex((m) => m.id === S.first); if (i < 0
 /** What waits has a line where it was asked, and is answered in the box. */
 function withAsks(l, asks) {
   const line_ = (it) => html`<div class="ldm" key=${`w${idOf(it)}`} style="--k:none">${lineOf(it, { on: isOpen(S, S.at, it), open: () => { wantWait(S, idOf(it)); paint() } })}</div>`
+  if (S.missed && S.fresh === null && chat.words.has(roomOf(S.at)?.id)) S.fresh = freshFrom(chat.words.get(roomOf(S.at).id), S.missed, roomOf(S.at).last)
+  let told = !S.missed || S.fresh === null
+  const mark = (id) => { if (!told && id >= S.fresh) { told = true; out.push(newLine('div')) } }
+  const put = (it) => { const m = /^k(\d+)$/.exec(idOf(it)); if (m) mark(Number(m[1])); out.push(line_(it)) }
   const rest = asks.toSorted((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)), out = []
-  for (const m of l) { while (rest.length && (rest[0].at ?? Infinity) < m.at) out.push(line_(rest.shift())); out.push(message(m)) }
-  return [...out, ...rest.map(line_)]
+  for (const m of l) { while (rest.length && (rest[0].at ?? Infinity) < m.at) put(rest.shift()); if (m.kind === 'said' && m.creature !== null) mark(m.id); out.push(message(m)) }
+  rest.forEach(put)
+  return out
 }
 /** Shows one that was said before, here when it is among those shown, else on the page. */
 function seek(id) { const e = root?.querySelector(`.ldm[data-id="${id}"]`); if (e) e.scrollIntoView({ block: 'nearest' }); else { location.hash = href('talk', { sub: [roomOf(S.at).id, id] }); shut(false) } }
@@ -122,7 +127,7 @@ function panel() {
 /** What a card needs of the place it stands in. */
 const CARDS = { draw: () => paint(), href, talkTo: ({ creature: id }) => { const r = roomWith(id); if (r) openHead(id_(r)) } }
 const closer = () => html`<button type="button" aria-label="Close" onclick=${() => shut()}>${icon(DOWN)}</button>`
-async function go(room) { stay.end = true; S.seen = false; await boxOf(CARDS, S, room, true).send(() => sendDraft(room)); if (S.open && S.at === String(room)) typing() }
+async function go(room) { stay.end = true; S.missed = 0; S.seen = false; await boxOf(CARDS, S, room, true).send(() => sendDraft(room)); if (S.open && S.at === String(room)) typing() }
 
 let root = null, drawn = 0, stay = stays()
 /** The heads' own place, and the column beside a whiteboard while the chat stands there. */
@@ -133,7 +138,7 @@ export function dock(el, room) {
   if (S.open && !docked) shut(false)
   root = docked = S.el = el; heads_.hidden = true
   dropVoice(S); leaveWait(S); stay = stays()
-  Object.assign(S, { open: true, list: false, at: String(room), first: null, feel: null, seen: false })
+  Object.assign(S, { open: true, list: false, at: String(room), first: null, feel: null, seen: false, missed: roomOf(room)?.unread ?? 0, fresh: null })
   watch(room); void loadCommands(); paint()
 }
 export function undock() {
@@ -166,6 +171,7 @@ const aboutThis = (r, about) => { const d = draftOf(r.id); if (about || !d.text.
 function openHead(i, about = '') {
   const r = roomOf(i)
   if (!r) return
+  if (!S.open || S.list || S.at !== String(i)) Object.assign(S, { missed: r.unread ?? 0, fresh: null })
   if (!S.open) S.last = document.activeElement
   if (S.at !== String(i)) { dropVoice(S); leaveWait(S); S.seen = false }
   if (!S.open || S.list || S.at !== String(i)) { stay = stays(); S.first = null }

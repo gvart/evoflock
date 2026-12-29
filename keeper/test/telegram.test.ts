@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Whiteboards } from '../src/whiteboards.ts'
-import { Telegram, type HouseCall } from '../src/telegram.ts'
+import { plain, Telegram, type HouseCall } from '../src/telegram.ts'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { BOT_KEY, telegram } from './fixtures/telegram.ts'
 import { workIn } from './fixtures/work.ts'
@@ -337,4 +337,8 @@ test('a mail is told as a mail, not as the call that sends it; with a file there
     assert.doesNotMatch(mail.text, /x-to|\{"to"|\/send/)
     assert.deepEqual([mail.buttons.map((b) => b.text), file.buttons.map((b) => b.text)], [['Yes', 'No'], ['No']])
   } finally { await end() }
+})
+
+test('formatted words come as plain letters', () => {
+  assert.equal(plain('**Done:** see [the film](https://example.com/f).\n\n- `one`\n- two\n\n# End\n2 * 3 * 4'), 'Done: see the film (https://example.com/f).\n\n• one\n• two\n\nEnd\n2 * 3 * 4')
 })

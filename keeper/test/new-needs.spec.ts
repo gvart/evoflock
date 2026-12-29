@@ -705,3 +705,17 @@ test('a card can be closed, and one that was refused is open again with what you
   await page.keyboard.press('Enter')
   await expect(poem.getByRole('button', { name: 'Close it' })).toBeFocused()
 })
+
+test('of a long question only the question stands out, its form is shown, and You decide stands there once', async ({ page }) => {
+  const wrong = await enter(page, house.base, '#/agents', { size: 'lab' })
+  voices(house).question(1, 'Which **draft** next? The plain model does the first one already.\n\n- **Script**: most to win\n- **Voice**: sounds flat', [{ text: 'Script' }, { text: 'You decide' }], { about: 'Drafts' })
+  const here = await talkWith(page, '1')
+  await here.locator('.tnc').filter({ hasText: 'Which draft next?' }).getByRole('button').click()
+  const it = dock(page).getByRole('article')
+  await expect(it.getByRole('heading')).toHaveText('Which draft next?')
+  await expect(it.locator('.rch li')).toHaveCount(2)
+  expect(await it.locator('.rch > p').evaluate((e) => getComputedStyle(e).fontWeight)).toBe('400')
+  await expect(it.getByRole('button', { name: 'You decide' })).toHaveCount(1)
+  await it.getByRole('button', { name: 'No answer needed' }).click()
+  expect(wrong).toEqual([])
+})

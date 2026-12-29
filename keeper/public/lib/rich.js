@@ -79,6 +79,19 @@ export function rich(text) {
   }
   return html`<div class="rch">${l}</div>`
 }
+/** A question as it is best read: [the question itself, what explains it]. Only a short one stands out; a long text is never bold. */
+export function askedIn(text) {
+  const t = text.trim(), even = (x) => x.split('**').length % 2 === 1 && x.split('`').length % 2 === 1
+  if (/^([-*+]\s|\d{1,9}[.)]\s|[#>|]|```|~~~)/.test(t)) return ['', t]
+  if (t.length <= 140 && !t.includes('\n')) return [t, '']
+  const m = /^[^\n]{1,180}?\?["”’')*_]*(?=\s|$)/.exec(t)
+  return m && even(m[0]) ? [m[0], t.slice(m[0].length).trim()] : ['', t]
+}
+/** The same, drawn. `head` makes the title of what stands out. */
+export function question(text, head = (x) => html`<p class="nct">${x}</p>`) {
+  const [q, rest] = askedIn(text)
+  return html`${q ? head(inline(q.replace(/^\*\*(.*)\*\*$/s, '$1'))) : ''}${rest ? rich(rest) : ''}`
+}
 export const table = (head, rows) => html`<div class="rtb" tabindex="0"><table><thead><tr>${head.map((c) => html`<th>${c}</th>`)}</tr></thead><tbody>${rows.map((r) => html`<tr>${head.map((_, i) => html`<td>${r[i] ?? ''}</td>`)}</tr>`)}</tbody></table></div>`
 /** The same without its marks, for a line that only tells of it. */
-export const bare = (text) => text.replace(/```\w*|\*\*|~~|`/g, '').replace(/^\s*(#{1,6}|>|[-*+])\s+/gm, '').replace(/\[([^\]\n]+)\]\(https?:[^)\s]+\)/g, '$1')
+export const bare = (text) => text.replace(/```\w*|\*\*|~~|`/g, '').replace(/(?<![\w*\\])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![\w*])/g, '$1').replace(/^\s*(#{1,6}|>|[-*+])\s+/gm, '').replace(/\[([^\]\n]+)\]\(https?:[^)\s]+\)/g, '$1')

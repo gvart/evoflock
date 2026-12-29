@@ -25,7 +25,7 @@
 .tyou { display: grid; place-items: center; flex: none; border-radius: 52% 48% 46% 54% / 60% 58% 42% 40%; background: var(--acc); color: var(--bg); font: var(--fw-4) var(--fs-3) var(--f-text) } .m .tyou { font-size: var(--fs-1) }
 .tk8 .tl, .tk8 .tno { max-width: calc(var(--b) + 760px); padding-left: var(--b) }
 .fr8 { min-height: var(--ctl); color: var(--t1); text-align: left; cursor: pointer } .frh { display: block; min-height: 24px; max-width: 100%; padding: 0; border: 0; background: none; font: var(--fw-1) var(--fs-1)/1.4 var(--f-text); text-align: left; cursor: pointer } .m .frh { min-height: var(--ctl) }
-.tl > .far { padding: var(--sp-1) 0 } .tl > .on { padding: var(--sp-3) 0 var(--sp-1) } .fc8:focus { outline: none } .fc8 .tbu > .sm b { font-size: var(--fs-2); font-weight: var(--fw-3); color: var(--t1) } .fc8 .tbu > .sm .new, .fr8 .new { margin: 0; font-size: var(--fs-1); font-weight: var(--fw-3); color: var(--acc) } .tkp { display: inline-grid; margin-left: var(--sp-1); vertical-align: -3px; color: var(--warn) }
+.tl > .far { padding: var(--sp-1) 0 } .tl > .on { padding: var(--sp-3) 0 var(--sp-1) } .fc8:focus { outline: none } .fc8 .tbu > .sm b { font-size: var(--fs-2); font-weight: var(--fw-3); color: var(--t1) } .tkp { display: inline-grid; margin-left: var(--sp-1); vertical-align: -3px; color: var(--warn) }
 .tbg { margin-top: 2px; font-size: var(--fs-2); line-height: 1.5; overflow-wrap: anywhere } .tbg i { font-style: normal; color: var(--t2-hi) }
 .tdy { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-1); font-weight: var(--fw-2); color: var(--t2-hi) } .tdy::before, .tdy::after { content: ""; flex: 1; height: 1px; background: var(--edge) }
 .tev { padding: var(--sp-2) 0; font-size: var(--fs-1); color: var(--t2-hi) } .tno { display: grid; gap: var(--sp-3); padding-top: var(--sp-6) } .tno .btn { justify-self: start }
@@ -115,6 +115,9 @@
    .wcl { display: grid; min-width: 0; margin: 0; padding: 0; list-style: none } .wcl li { min-width: 0 }
 .wrw { display: flex; align-items: center; gap: var(--sp-3); min-height: 56px; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-2); color: var(--t1); text-decoration: none } .wrw:hover { background: var(--press); color: var(--t1) } .wrw > .cr, .wrw > img, .wrw > svg, .wrw > .pnn { flex: none } .wrw > svg { color: var(--t3) } .wrw > span:not(.pnn, .wfc, .cr) { flex: 1; display: grid; min-width: 0 } .wrw b { font-weight: var(--fw-2); font-size: var(--fs-2) } .wrw b + .el { color: var(--t2-hi); font-size: var(--fs-1) }
 .wpl { padding-bottom: var(--sp-5) } .tpl { position: relative; display: flex; align-items: center; padding: var(--sp-4) var(--sp-4) var(--sp-3) var(--side) } .tpl h1 { flex: 1; font-size: 28px; font-weight: var(--fw-3); letter-spacing: -.025em } .wpl > .wcl { position: relative; padding: 0 calc(var(--side) - var(--sp-3)) } .wpl .wrw { min-height: 64px } .wfc { flex: none; display: grid; place-items: center; width: 56px }
+
+/* the line over what is new (chat.css) has no bead at its side */
+.tkph .tl > li.nwl8 { display: flex; padding: var(--sp-4) 0 var(--sp-3) var(--sp-7) } .tkph .tl > li.nwl8::before { content: none }
 
 /* what gets the focus by keyboard doesn't come to stand under the title or the box */
 .tkph .tl .wsk { scroll-margin: 100px 0 calc(var(--foot, 96px) + 96px) }

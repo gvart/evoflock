@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { asksFrom, creatureFrom, doneFrom, type Creature } from '../src/observatory.ts'
-import { allPaused, heading, heads, news, waiting } from '../src/words.ts'
+import { allPaused, heading, heads, news, plain, waiting } from '../src/words.ts'
 
 const T = Date.UTC(2026, 11, 24, 12, 0)
 const one = (id: string, over: Partial<Creature> = {}): Creature => ({ id, name: `N${id}`, awake: false, paused: false, tint: 'unknown', line: '', unread: 0, talks: true, reachable: true, needs: [], wrote: null, drew: null, body: { lifeId: 1, colours: null, pattern: null, body: null }, ...over })
@@ -81,4 +81,8 @@ test('a question, a finished job and a new picture are told once, and a question
   assert.deepEqual(news(after, after), [])
   assert.deepEqual(news({ ...before, asks: null, done: null }, { ...after, creatures: before.creatures }), []) // nothing to compare with
   assert.deepEqual(waiting([], ['ask r1'], asks).map((w) => [w.id, w.key, w.canPutAway]), [['2', 'ask r1', false], ['', 'ask q3-9', false]])
+})
+
+test('a notice shows formatted words as plain letters', () => {
+  assert.equal(plain('**Done:** see [the film](https://example.com/f).\n\n# End\n`x`'), 'Done: see the film.\nEnd\nx')
 })

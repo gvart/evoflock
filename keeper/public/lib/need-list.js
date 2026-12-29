@@ -10,7 +10,7 @@ import { creature } from './creature.js'
 import { byId } from './house.js'
 import { media } from './media.js'
 import { askTomorrow, aboutOf, cardHead, DECIDE, forget, needCard, stateOf, stopsLine } from './need-card.js'
-import { bare, inline } from './rich.js'
+import { bare, question, rich } from './rich.js'
 import { ago, MIN } from './time.js'
 import { icon, isPhone } from './ui.js'
 import { html } from './view.js'
@@ -97,7 +97,7 @@ function questions(cx, e, o) {
   const chip = (it, x, file) => { const on = of(it).on === x; return html`<button type="button" class="btn" key=${x} aria-pressed=${String(on)} aria-label=${file ? `Pick it: ${x}` : null} ?disabled=${busy} onclick=${() => press(it, x)}>${on ? icon('check', 14) : ''}${file ? (on ? 'Picked' : 'Pick it') : x}</button>` }
   return shell(cx, e, o, {
     line: '',
-    body: html`<ol class="nca">${e.items.map((it) => { const w = it.wait, q = of(it), id = `nq-${it.key}`; return html`<li key=${it.key}><p class="ncq" id=${`${id}-q`}>${inline(it.text)}</p>${stopsLine(w.stops)}${w.with ? media(w.with) : ''}
+    body: html`<ol class="nca">${e.items.map((it) => { const w = it.wait, q = of(it), id = `nq-${it.key}`; return html`<li key=${it.key}><div class="ncq"><div class="nqt" id=${`${id}-q`}>${question(it.text)}</div></div>${stopsLine(w.stops)}${w.with ? media(w.with) : ''}
 ${w.files ? html`<ul class="chs nco">${w.options.map((x, i) => html`<li key=${x}><span>${x}</span>${w.files[i] ? media([w.files[i]]) : ''}${chip(it, x, true)}</li>`)}</ul>` : w.options.length ? html`<div class="tg nco" role="group" aria-labelledby=${`${id}-q`}>${w.options.map((x) => chip(it, x))}</div>` : ''}
 ${s.own || !w.options.length ? html`<input id=${id} class="fd" type="text" maxlength="1000" aria-labelledby=${`${id}-q`} placeholder=${w.options.length ? 'In my own words' : 'Your answer'} value=${q.words} ?disabled=${busy} oninput=${(_e, t) => { q.words = t.value; if (t.value.trim()) q.on = null; cx.draw() }}>` : ''}</li>` })}</ol>`,
     acts: html`<button type="button" class="btn pri" ?disabled=${busy || !e.items.some(said)} onclick=${(x) => { if (x.detail < 2) void send(false) }}>Send answers</button>`,
@@ -117,7 +117,7 @@ function results(cx, e, o) {
   return shell(cx, e, o, {
     line: wait.project.name,
     body: html`<ul class="nca">${e.items.map((it) => { const r = it.wait.result, id = `nr-${it.key}`; return html`<li key=${it.key}><div class="ncq"><b>${it.wait.project.step?.title ?? it.text}</b>${it.name === name ? '' : html`<span class="sm">${it.name}</span>`}${s.to === it.key ? '' : html`<button type="button" class="btn" ?disabled=${busy} aria-label=${`Send it back: ${it.wait.project.step?.title ?? it.text}`} onclick=${() => { Object.assign(s, { to: it.key, bare: false }); cx.draw(); setTimeout(() => document.getElementById(id)?.focus(), 0) }}>Send it back</button>`}</div>
-${r?.text || r?.files.length ? html`<div class="ncr">${r.text ? html`<div class="tbg">${inline(r.text)}</div>` : ''}${r.files.length ? media(r.files) : ''}</div>` : html`<p class="sm">It gave no words with it.</p>`}
+${r?.text || r?.files.length ? html`<div class="ncr">${r.text ? html`<div class="tbg">${rich(r.text)}</div>` : ''}${r.files.length ? media(r.files) : ''}</div>` : html`<p class="sm">It gave no words with it.</p>`}
 ${s.to === it.key ? html`<form onsubmit=${(x) => { x.preventDefault(); void back(it) }}><div class="ncf"><textarea id=${id} rows="1" maxlength="1000" aria-label="What should change" placeholder="What should change" aria-describedby=${`${id}-e`} value=${stateOf(it.key).words} oninput=${(_e, t) => { stateOf(it.key).words = t.value; if (s.bare && t.value.trim()) s.bare = false; cx.draw() }}></textarea><button type="submit" class="btn pri" ?disabled=${busy}>Send</button></div><p id=${`${id}-e`} class="nwe" role="alert">${s.bare ? 'Say what should change, so that it can do better.' : ''}</p></form>` : ''}</li>` })}</ul>`,
     acts: html`<button type="button" class="btn pri" ?disabled=${busy} onclick=${(x) => { if (x.detail < 2) void all(cx, e, e.items.map((it) => [it, { yes: true }]), `You took ${n === 2 ? 'both' : `all ${n}`} results for “${wait.project.name}”.`, o) }}>${n === 2 ? 'Take both' : `Take all ${n}`}</button>`,
     foot: html`<a key="place" class="btn qt" href=${cx.href('projects', { sub: wait.project.id })}>Open the project</a>`,

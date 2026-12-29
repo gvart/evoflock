@@ -10,7 +10,7 @@ import { get } from '../lib/api.js'
 import { answerTo, changed, chat, bringFiles, draftOf, loadChat, loadCommands, loadWords, onChat, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
 import { opened, showBeside, shutText, view as textView } from '../lib/artifact.js'
 import { chatState } from '../lib/chat-state.js'
-import { aloud, answering, choices, commandList, didCard, others, quote } from '../lib/chat-parts.js'
+import { aloud, answering, choices, commandList, didCard, freshFrom, newLine, others, quote } from '../lib/chat-parts.js'
 import { colourOf, creature } from '../lib/creature.js'
 import { face, faces as FACES, faceSays } from '../lib/faces.js'
 import { field, FILM, PIC, strands, tools, tray } from '../lib/compose.js'
@@ -77,14 +77,16 @@ function moments(S) {
     out.splice(i < 0 ? out.length : i, 0, { id: `w${idOf(it)}`, it })
   }
   // where the new ones begin, by how many were not read when the room was opened
-  if (S.missed && S.fresh === null) { const n = l.filter((m) => m.kind === 'said' && m.creature !== null).slice(-S.missed); S.fresh = n.length === S.missed ? n[0].id : roomOf(S.room)?.kind === 'room' ? S.readTo + 1 : n[0]?.id ?? Infinity }
+  if (S.missed && S.fresh === null) S.fresh = freshFrom(chat.words.get(S.room), S.missed, roomOf(S.room)?.last, roomOf(S.room)?.kind === 'room' ? S.readTo + 1 : null)
   // a line where another day begins; none over a list that is all of today
   const all_ = [], today = dayKey(Date.now())
-  let day = today
-  for (const x of out) { const at = atOf(x), k = dayKey(at); if (k !== day) all_.push({ id: `d${k}`, day: k === today ? 'Today' : k === dayKey(Date.now() - DAY) ? 'Yesterday' : Date.now() - at < 6 * DAY ? weekday(at) : date(at) }); day = k; all_.push(x) }
+  let day = today, told = S.fresh === null
+  for (const x of out) { const at = atOf(x), k = dayKey(at); if (k !== day) all_.push({ id: `d${k}`, day: k === today ? 'Today' : k === dayKey(Date.now() - DAY) ? 'Yesterday' : Date.now() - at < 6 * DAY ? weekday(at) : date(at) }); day = k; if (!told && (x.m ? isNew(S, x.m) : x.it && asksNew(S, x.it))) { told = true; all_.push({ id: 'new', news: true }) } all_.push(x) }
   return { list: all_, asides, said: out.filter((x) => x.m) }
 }
 const isNew = (S, m) => S.fresh !== null && m.id >= S.fresh && m.creature !== null
+/** A question that waits has its line in the list, and can be the first that is new. */
+const asksNew = (S, it) => { const m = /^k(\d+)$/.exec(idOf(it)); return !!m && Number(m[1]) >= S.fresh }
 const front = (S, M) => M.said.find((x) => x.id === S.at) ?? M.said.at(-1) ?? null
 
 function go(cx, id) {
@@ -159,7 +161,7 @@ const felt = (m) => (m.faces.length ? html` <span class="tft" role="img" aria-la
 const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${aloud(m) ? media(m.files) : ''}${m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>` : ''}${choices(m)}${aloud(m) ? '' : media(others(m))}`}`
 function inFront(cx, S, M, x, up) {
   const m = x.m, to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m
-  return html`<div class="fc8" key="front" aria-current="true" tabindex="-1" data-cx="said" data-id=${m.id}><div class="tbu"><p class="sm"><b>${named(m)}</b> ${m.answers ? html`to ${to ? toWhom(to) : m.answers.name ?? 'you'} ` : ''}${when(m.at)}${m.about ? ` about “${m.about}”` : ''}${m.passed ? ', passed on' : ''}${m.editedAt ? ', said better' : ''}${m.aside ? ', aside' : ''}${alone(m)}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}</p>${spoken(cx, m)}</div>
+  return html`<div class="fc8" key="front" aria-current="true" tabindex="-1" data-cx="said" data-id=${m.id}><div class="tbu"><p class="sm"><b>${named(m)}</b> ${m.answers ? html`to ${to ? toWhom(to) : m.answers.name ?? 'you'} ` : ''}${when(m.at)}${m.about ? ` about “${m.about}”` : ''}${m.passed ? ', passed on' : ''}${m.editedAt ? ', said better' : ''}${m.aside ? ', aside' : ''}${alone(m)}${m.pinned ? star() : ''}</p>${spoken(cx, m)}</div>
 ${m.faces.length ? html`<ul class="tfa" aria-label="What they felt">${m.faces.map((f) => { const names = f.who.map((w) => (w === 0 ? 'you' : nameOf(byId(w)) || 'someone')); return html`<li key=${f.face}><button type="button" aria-pressed=${String(f.who.includes(0))} aria-label=${`${f.face}, ${all(names)}`} data-tip=${all(names)} onclick=${() => feel(cx, m, f.face)}>${face(f.face, 30)}<span>${f.who.length}</span></button></li>` })}</ul>` : ''}
 ${m.gone || roomOf(S.room)?.closed ? '' : html`<div class="tac"><button type="button" class="acb" onclick=${() => answer(cx, m)}>${icon('undo', 18)}Answer</button><button type="button" class="acb" aria-expanded=${String(S.menu === 'feel')} onclick=${() => open(cx, 'feel')}>${icon('smile', 18)}Feel</button><button type="button" class=${`acb${m.pinned ? ' on' : ''}`} aria-pressed=${String(m.pinned)} onclick=${() => keep(m)}>${icon('star', 18)}${m.pinned ? 'Kept' : 'Keep'}</button><button type="button" class="acb" aria-label="More" aria-expanded=${String(S.menu === 'more')} onclick=${() => open(cx, 'more')}>${icon('more', 18, 2.4)}</button>
 ${S.menu === 'feel' ? html`<div class=${`flo tff${up ? ' up' : ''}`} key="feel" role="group" aria-label="How it feels">${FACES.map((f) => html`<button type="button" aria-label=${`${f}, ${faceSays(f)}`} aria-pressed=${String(ownFace(m, f))} data-tip=${f} onclick=${() => feel(cx, m, f)}>${face(f, 34)}</button>`)}</div>` : ''}
@@ -169,13 +171,14 @@ function moment(cx, S, M, x, on, up) {
   const phone = isPhone()
   if (x.done) return html`<li class="tdi" key=${x.id}>${didCard(x.done)}</li>`
   if (x.it) return html`<li class="tnc" key=${x.id} data-id=${idOf(x.it)}>${lineOf(x.it, { on: isOpen(S, S.room, x.it), open: () => { openWait(cx, idOf(x.it)); cx.draw() } })}</li>`
+  if (x.news) return newLine()
   if (x.day) return html`<li class="tdy" key=${x.id}><span>${x.day}</span></li>`
   if (x.was) return html`<li class="tev" key=${x.id}>${events(x.was)}</li>`
   // a question that was answered is one line, until it is pressed; which of two works was whose is worth the room
   if (x.m.asks && !x.m.asks.open && !x.m.asks.which && !on && !x.m.gone) return html`<li class="tnc" key=${x.id} data-id=${x.id}><button type="button" class="wsk ok" onclick=${() => go(cx, x.id)}>${icon('check', 16)}<span class="el"><b>${named(x.m)}</b> asked: ${plain(x.m)}</span></button></li>`
   const m = x.m, side = M.asides.get(m.id) ?? [], has = m.gone ? '' : holds(m, side.length), to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m
   const bead = phone ? html`<span class="bn8" aria-hidden="true">${on ? who(m.creature, 40) : html`<i></i>`}</span>` : ''
-  const words_ = on ? inFront(cx, S, M, x, up) : html`<div class="fr8 tbu" key="far" data-cx="said" data-id=${m.id} onclick=${(e) => { if (!e.target.closest('a, button, video, input, pre, .rtb') && getSelection().isCollapsed) go(cx, m.id) }}><button type="button" class="sm frh" onclick=${() => go(cx, m.id)}>${named(m)}${to ? ` to ${toWhom(to)}` : ''}, ${when(m.at)}${has ? ` · ${has}` : ''}${alone(m)}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}${felt(m)}</button>${spoken(cx, m)}</div>`
+  const words_ = on ? inFront(cx, S, M, x, up) : html`<div class="fr8 tbu" key="far" data-cx="said" data-id=${m.id} onclick=${(e) => { if (!e.target.closest('a, button, video, input, pre, .rtb') && getSelection().isCollapsed) go(cx, m.id) }}><button type="button" class="sm frh" onclick=${() => go(cx, m.id)}>${named(m)}${to ? ` to ${toWhom(to)}` : ''}, ${when(m.at)}${has ? ` · ${has}` : ''}${alone(m)}${m.pinned ? star() : ''}${felt(m)}</button>${spoken(cx, m)}</div>`
   return html`<li key=${x.id} data-id=${x.id} class=${`${on ? 'on' : 'far'}${m.creature === null ? ' mine' : ''}`} style=${`--k:${m.creature === null ? 'var(--acc)' : colourOf(byId(m.creature) ?? { id: m.creature })}`}>${bead}${words_}${on && phone && !S.cat ? html`<div class="lin">${lens(S, m, roomOf(S.room), side)}</div>` : ''}</li>`
 }
 let me = null // how the person wants to be called
