@@ -7,7 +7,8 @@
 :root:not(.m) .side .tn:has(.pzc) { min-height: 36px } :root:not(.m) .side .tn:has(.ppz:not(.pzc)) { min-height: 2.75rem }
 :root:not(.m) .side .tn:has(.plf) { min-height: 2.75rem }
 :root:not(.m) .side .sdnn:has(> .pzc) { display: flex; align-items: center; gap: var(--sp-2) } :root:not(.m) .side .sdnn:has(> .pzc) > .el { flex: 0 1 auto }
-:root:not(.m) .side .sdnn > .pzc { flex: none; margin: 0; height: 20px }
+/* the word on the chip gives way before the name does: its sign stays */
+:root:not(.m) .side .sdnn > .pzc { flex: 0 1000 auto; display: block; min-width: 26px; margin: 0; height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 20px } :root:not(.m) .side .sdnn > .pzc > .pzi { display: inline-grid; vertical-align: middle; margin: -2px 6px 0 0 }
 :root:not(.m) .side .sdnn > .pzc > .ppt { max-width: 76px }
 :root:not(.m) .side .fnd { min-height: 36px } :root:not(.m) .sdlb > .tn, :root:not(.m) .sdlb > p { min-height: 30px }
 :root:not(.m) .sdpl { width: 30px; height: 30px }
