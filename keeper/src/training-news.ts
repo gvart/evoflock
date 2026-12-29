@@ -35,7 +35,7 @@ export async function askPairs(ask: Ask, chat: Pick<Chat, 'askPair' | 'asksPair'
       const no = files.find((f) => !f.ok)
       if (no) { console.error('training: two works could not be shown:', no.error); continue }
       const s = l.work, ext = EXT[s.kind]
-      chat.askPair(l.by, { text: `Which is better? “${w.brief}”`, answers: [...ANSWERS], files: files.map((f, k) => ({ name: `${'AB'[k]}.${ext}`, data: Buffer.from(f.training!.file!.data, 'base64') })), brief: { about: `Training ${l.name}`.slice(0, 60), which: w.id, pair: { n: i + 1, of: v.want ?? s.pairs, minutes: s.minutes, programs: ['ffmpeg', ...s.programs.map((p) => p.split('/').at(-1)!)] } } })
+      chat.askPair(l.by, { text: `Which is better? “${w.brief}”`, answers: [...ANSWERS], files: files.map((f, k) => ({ name: `${'AB'[k]}.${ext}`, data: Buffer.from(f.training!.file!.data, 'base64') })), brief: { about: `Training ${l.name}`.slice(0, 60), which: w.id, pair: { n: i + 1, of: v.want ?? s.pairs, minutes: s.minutes, programs: ['ffmpeg', ...s.programs.map((p) => p.split('/').at(-1)!)], ...(w.off ? { off: w.off } : {}) } } })
     }
     await ask({ do: 'training-asked', id: w.id })
   }

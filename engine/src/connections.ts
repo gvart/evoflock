@@ -4,6 +4,7 @@ import { Readable } from "node:stream";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { lookedAt } from "./film-tools.ts";
 
 // What it was given to use outside: a service, a tool server. It says what to call, and the password or key is added on
 // the way, so it never has one. Where to ask, and with which token, is in control/connect.json once it was given something.
@@ -198,6 +199,8 @@ export function connectionTools(server: McpServer, connections: Connections, hom
         if (st.size > MAX_LARGE) throw new Error("a file may be up to 1 GB");
         return { at: inHome(home, f), size: st.size };
       });
+      // what goes to YouTube is looked at first, like what goes to its person
+      lookedAt(given.map((f) => f.at), home);
       const files: ({ name: string; data: string } | { name: string; held: string })[] = [];
       if (given.reduce((n, f) => n + f.size, 0) <= MAX_SENT) for (const f of given) files.push({ name: path.basename(f.at), data: fs.readFileSync(f.at).toString("base64") });
       else {

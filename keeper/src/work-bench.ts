@@ -3,7 +3,7 @@ import type { Genome } from './genes.ts'
 import { Refused } from './minds.ts'
 import { MAX_PAPER, textOf } from './task-try.ts'
 import type { Task, WorkFile } from './trial-tasks.ts'
-import { FILE, MAX_WORK, type WorkKind } from './work-files.ts'
+import { FILE, MAX_WORK, type Form, type WorkKind } from './work-files.ts'
 
 /** Where a task of a test is really done. For each one a copy is born with the genes of whoever takes the test, finds the files
  *  of the task in its home, does it with its tools in one wake, and hands in a paper. Then its life is over, so nothing of one
@@ -24,7 +24,7 @@ export type BenchHost = {
   put(creature: number, f: WorkFile): void
   /** what is in a file of its home, or null when there is none that can be read */ read(creature: number, name: string): string | null
   /** Brings folders with programs from the home of another. */ bring?(creature: number, from: number, folders: string[], stop: AbortSignal): Promise<void>
-  /** Takes the film, picture or sound out of its home, into the lab; its size, or null when there is none that can be used. */ take?(creature: number, kind: WorkKind, to: string): Promise<number | null>
+  /** Takes the film, picture or sound out of its home, into the lab; what it is, or null when there is none that can be used. */ take?(creature: number, kind: WorkKind, to: string): Promise<{ size: number; form: Form } | null>
   /** wakes it. Answers why it cannot think now, if so */ go(creature: number): Promise<string | null>
   /** why it cannot think now */ broke(creature: number): Promise<string | null>
   asleep(creature: number): Promise<boolean>
@@ -34,7 +34,7 @@ export type BenchHost = {
 }
 export type Order = { name: string; genes: Genes; like: (number | null)[]; task: Task; model: string; free: boolean; day: number; stop: AbortSignal; /** what it cost, told once in any case */ paid(usd: number): void }
 /** What was handed in. `paper` null: nothing. `missed`: it never came to it, which says nothing about how good it is. */
-export type Done = { paper: string | null; files: { name: string; text: string | null }[]; missed: boolean; late: boolean; /** the size of what it made, when that was asked for; null: nothing that can be used */ made?: number | null; /** how long it was at it; ms */ took?: number }
+export type Done = { paper: string | null; files: { name: string; text: string | null }[]; missed: boolean; late: boolean; /** what it made, when that was asked for; null: nothing that can be used */ made?: { size: number; form: Form } | null; /** how long it was at it; ms */ took?: number }
 /** There is no money for it now. */
 export class NoMoney extends Refused { constructor(why: string) { super(409, why) } }
 
@@ -64,10 +64,10 @@ export function makeBench(db: DatabaseSync, h: BenchHost) {
     if (make) return [
       `You make a ${make.kind} alone, for somebody who will choose between yours and another one made for the same words. You are a copy that was made for this: when it is handed in, your time ends. Work as you really would, and use your tools.`,
       `What is wanted:\n${LINE}\n${task.ask}\n${LINE}`,
-      'What stands in brackets at the end of it is the form that both have to keep to exactly, as the two are looked at side by side.',
+      'What stands in brackets at the end of it is the form that both have to keep to exactly, as the two are looked at side by side. The lab measures it, and whoever chooses is told when a work has another one.',
       `Leave it in your home folder as ${FILE[make.kind].name}: ${FILE[make.kind].says}, at most ${MAX_WORK / 1024 / 1024} MB. Only this one file counts.`,
       `You have ${make.minutes} minutes from when you were woken. What is not there then does not count, so make a simple whole one first, and a better one after that. Making a film can take longer than the film: try a few seconds first.`,
-      `ffmpeg is on this computer.${make.programs.length ? ` In programs, in your home folder, is also: ${make.programs.map((p) => p.split('/').at(-1)).join(', ')}.` : ''} There is no internet.`,
+      `ffmpeg is on this computer.${make.programs.length ? ` In programs, in your home folder, is also: ${make.programs.map((p) => p.split('/').at(-1)).join(', ')}.` : ''}${make.kind === 'picture' ? '' : ' Before you hand it in, look at it with check_film, with the form in the brackets.'} There is no internet.`,
       'Whoever chooses must not know who made it: put no name of yours and no word on how it was made into the work.',
       'All you need is here. Do nothing outside of your home folder, and ask nobody: nobody can answer.',
       `When it is good as it stands, put one sentence on what you made on the paper with work_write, call work_ready, and then rest. This is one wake: you are not woken again.`,

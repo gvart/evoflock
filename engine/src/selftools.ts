@@ -1,5 +1,6 @@
 import { chatFrom, knownAs, type ChatClient } from "./chat.ts";
 import { chatTools, FORM, sendFiles } from "./chat-tools.ts";
+import { filmTools } from "./film-tools.ts";
 import { boardFrom, OWN_BOARDS_KEY, type BoardClient } from "./board.ts";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -163,6 +164,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       return "updated";
     });
 
+  filmTools(server, config);
   if (chat) chatTools(server, brain, chat, config, wakeId);
   else tool("say", `Say something to your person. They read it when they next look in. ${FORM}`,
     { text: z.string().min(1) },

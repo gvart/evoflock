@@ -9,14 +9,15 @@ import { workIn } from './fixtures/work.ts'
 
 let house: Demo
 const NOW = Date.now(), MIN = 60_000, SKILL = 'It makes films of ten seconds that show one thing.', BRIEF = 'Rain on a window, in ten seconds.'
+const OFF = '14.2 seconds instead of 10'
 const file = (name: string) => readFileSync(join(import.meta.dirname, 'fixtures', name))
 test.beforeAll(async () => {
   house = await demo()
   // one pair waits for the choice, made by the draft and by the model alone
-  const work = { id: 'aabbccdd', brief: BRIEF, at: NOW, first: 'own', a: 'alone', own: { ms: 1 }, alone: { ms: 1 }, state: 'asks' }
+  const work = { id: 'aabbccdd', brief: BRIEF, at: NOW, first: 'own', a: 'alone', own: { ms: 1 }, alone: { ms: 1, off: OFF }, state: 'asks' }
   writeFileSync(join(house.keeperData, 'trainings.json'), JSON.stringify({ v: 1, limits: { atOnce: 2, plan: 25, heat: 78 }, used: { day: '', week: 0, questions: 0 }, news: [], lines: [{ id: 'b'.repeat(12), by: 3, life: 1, name: 'Vista', skill: SKILL, work: { kind: 'film', pairs: 1, minutes: 15, programs: ['tools/blender'] }, versions: [{ n: 1, mark: 'x', genome: 'x', at: NOW, state: 'done', doneAt: NOW, note: '', added: [], removed: [], want: 1, works: [work] }] }] }))
   for (const [name, category] of [['Vista', 'video'], ['Juno', 'other']]) workIn(house).says(3, `Here is ${name}.`, [{ name: `${name}.genome`, text: JSON.stringify({ format: 'evoflock-genome', v: 1, name, category, made: 1, day: null, generation: 1, genes: { self: `You are ${name}. You make things.`, skills: [{ text: 'Show one thing at a time.', strength: 0.7, valence: 0 }] } }) }])
-  voices(house).pair(3, { text: `Which is better? “${BRIEF}”`, answers: ['A is better', 'B is better', 'Both the same', 'Neither is good'], files: [{ name: 'A.mp4', data: file('film-a.mp4') }, { name: 'B.mp4', data: file('film-b.mp4') }], brief: { about: 'Training Vista', which: 'aabbccdd', pair: { n: 1, of: 1, minutes: 15, programs: ['ffmpeg', 'blender'] } } })
+  voices(house).pair(3, { text: `Which is better? “${BRIEF}”`, answers: ['A is better', 'B is better', 'Both the same', 'Neither is good'], files: [{ name: 'A.mp4', data: file('film-a.mp4') }, { name: 'B.mp4', data: file('film-b.mp4') }], brief: { about: 'Training Vista', which: 'aabbccdd', pair: { n: 1, of: 1, minutes: 15, programs: ['ffmpeg', 'blender'], off: [OFF, null] } } })
 })
 test.afterAll(async () => { await house.close() })
 async function shot(page: Page, name: string) { if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/${name}.png` }) }
@@ -28,7 +29,7 @@ const w = (id: string, x: object) => ({ id: id.repeat(8), state: 'done', brief: 
 const TALLY = { own: 2, alone: 0, same: 0, late: 1, open: 0, word: 'about the same', says: 'The draft won 2 of 2 pairs. Luck alone does that 1 time in 4, so it says little yet.' }
 const version = <X extends object>(n: number, x: X) => ({ n, mark: 'x', genome: 'x', at: NOW - (9 - n) * 60 * MIN, state: 'done', doneAt: NOW - (9 - n) * 50 * MIN, note: '', added: [], removed: [], ...x })
 const first = version(1, { works: [w('1', { chosen: 'alone', a: 'own' }), w('2', { chosen: 'alone', a: 'own' }), w('3', { chosen: 'own', a: 'own' })], tally: { ...TALLY, own: 1, alone: 2, late: 0, says: 'The model alone won 2 of 3 pairs. Luck alone does that every second time, so it says little yet.' } })
-const second = version(2, { added: ['Begin with the end.'], works: [w('4', { chosen: 'own', a: 'alone', why: 'it stays on one thing' }), w('5', { chosen: 'own', a: 'own' }), w('6', { late: 'alone' })], tally: TALLY })
+const second = version(2, { added: ['Begin with the end.'], works: [w('4', { chosen: 'own', a: 'alone', why: 'it stays on one thing', off: [OFF, null] }), w('5', { chosen: 'own', a: 'own' }), w('6', { late: 'alone' })], tally: TALLY })
 const T = (x: object, versions: object[] = [first, second]) => ({ ok: true, works: true, limits: { atOnce: 2, plan: 25, heat: 78 }, paused: false, holds: null, warmth: 71.6, used: 9, until: new Date(NOW).setHours(24, 0, 0, 0), lines: [{ id: 'b'.repeat(12), by: 3, life: 1, name: 'Vista', skill: SKILL, work: { kind: 'film', pairs: 3, minutes: 15, programs: ['tools/blender'] }, versions, trainer: 'Pip', category: 'video', ...x }] })
 
 test('the box asks how it is judged, and what is chosen there goes to the trainer', async ({ page }) => {
@@ -88,6 +89,7 @@ for (const [width, height, theme] of [[1440, 900, 'dark'], [390, 844, 'light']] 
   await expect(p).toContainText('The model alone delivered nothing that can be used in 1 of 3 pairs. Such a pair counts for nobody.')
   await expect(p).toContainText(/The same for both\s*Same model\s*ffmpeg and blender\s*15 min each/)
   await expect(p.locator('.wpl video')).toHaveCount(4)
+  await expect(p.locator('.wof')).toHaveCount(1); await expect(p.locator('.wpl > li').first().locator('.wsd').first()).toContainText(`The model alone${OFF}`)
   await expect(p.locator('.wpl > li').first().locator('.wsd.on')).toContainText('Vista')
   await expect(p.locator('.dt-wh')).toContainText(/Version 2\s*2 of 2, 1 not delivered by the model alone/)
   await shot(page, `draft-${width}`); await p.locator('.wpl').scrollIntoViewIfNeeded(); await shot(page, `pairs-${width}`); await fits(page); expect(await bad(page)).toEqual([])
@@ -117,6 +119,8 @@ test('the choice in Talk is blind, takes a reason, and says whose it was only af
   const card = p.getByRole('article').filter({ hasText: 'Which is better?' })
   await expect(card).toContainText(/The lab made both, with the same model, ffmpeg and blender, and 15 min each\s*Pair 1 of 1/)
   await expect(card.locator('video')).toHaveCount(2)
+  // which one is not as it was asked for can be seen in it anyway, and says nothing of whose it is
+  await expect(card.locator('.ab2 > div').first()).toContainText(OFF); await expect(card.locator('.wof')).toHaveCount(1)
   for (const no of ['No answer needed', 'In my own words', 'You decide']) await expect(card.getByRole('button', { name: no })).toHaveCount(0)
   expect(await card.innerText()).not.toMatch(/model alone|by Vista/)
   await card.getByLabel('Why').fill('it is calmer')

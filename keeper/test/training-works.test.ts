@@ -9,10 +9,10 @@ import { writeDraft } from '../../engine/src/drafts.ts'
 import { peopleHere } from '../src/chat-serve.ts'
 import { Chat } from '../src/chat.ts'
 import { pathsOf } from '../src/creatures.ts'
-import { briefing, briefsFrom } from '../src/training-briefs.ts'
+import { briefing, briefsFrom, offForm } from '../src/training-briefs.ts'
 import { trainingNews } from '../src/training-news.ts'
-import { missedOf, setOf, tallyOf, type Work } from '../src/training-works.ts'
-import { bare, programFolder } from '../src/work-files.ts'
+import { missedOf, setOf, tallyOf, viewOf, type Work } from '../src/training-works.ts'
+import { bare, formOf, programFolder } from '../src/work-files.ts'
 import { works, type Copy } from './fixtures/works.ts'
 
 const film = (n: string) => readFileSync(join(import.meta.dirname, 'fixtures', `film-${n}.mp4`))
@@ -38,6 +38,27 @@ test('a file loses everything that is only about it, and one that is broken or s
   const frame = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x00]), Buffer.alloc(300, 7)]), tag = Buffer.concat([Buffer.from([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 8]), Buffer.from('Narrator')]), end = Buffer.concat([Buffer.from('TAGNarrator'), Buffer.alloc(117)])
   assert.ok(bare('sound', Buffer.concat([tag, frame, end]))!.equals(frame))
   assert.equal(bare('sound', Buffer.from('no sound at all')), null)
+})
+
+test('size and length are read from the file itself, and held against what stands behind the brief', () => {
+  assert.deepEqual(formOf('film', bare('film', film('a'))!), { seconds: 1, width: 320, height: 180 })
+  // the same film, turned by a quarter as phones store it
+  const turned = Buffer.from(film('a')), at = turned.indexOf('tkhd') + 4 + 40
+  for (const [i, n] of [0, 0x10000, 0, -0x10000, 0].entries()) turned.writeInt32BE(n, at + i * 4)
+  assert.deepEqual(formOf('film', turned), { seconds: 1, width: 180, height: 320 })
+  const head = Buffer.alloc(13, 1); head.writeUInt32BE(1080, 0); head.writeUInt32BE(1350, 4)
+  assert.deepEqual(formOf('picture', Buffer.concat([SIGN, chunk('IHDR', head), DATA])), { width: 1080, height: 1350 })
+  // MPEG 1, layer 3, 128 kbit, 44100: 417 bytes hold 1152 samples
+  const frame = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x00]), Buffer.alloc(413)])
+  assert.equal(Math.round(formOf('sound', Buffer.concat(Array(383).fill(frame))).seconds! * 100), 1000)
+  assert.deepEqual([formOf('sound', Buffer.from('no sound')), formOf('film', Buffer.from('no film'))], [{}, {}])
+  const brief = 'Rain (in 3 seconds). (upright, 720 × 1280 pixels, 12 seconds)'
+  assert.deepEqual([offForm(brief, { width: 720, height: 1280, seconds: 12.4 }), offForm(brief, {}), offForm('No form.', { seconds: 3 })], [null, null, null])
+  assert.equal(offForm(brief, { width: 1280, height: 720, seconds: 14.23 }), '1280 × 720 pixels instead of 720 × 1280, 14.2 seconds instead of 12')
+  // before the choice it stands with A and B, and tells the trainer nothing
+  const w: Work = { id: 'x', brief, at: 0, first: 'own', a: 'alone', own: { ms: 1, off: '9 seconds instead of 12' }, alone: { ms: 1 }, state: 'asks' }
+  assert.deepEqual([viewOf(w).off, viewOf({ ...w, state: 'making' }).off, missedOf([w])], [[null, '9 seconds instead of 12'], undefined, {}])
+  assert.deepEqual(missedOf([{ ...w, state: 'done', chosen: 'own' }]), { your_draft_did_not_keep_to_the_form: 'in 1 of 1 pair: 9 seconds instead of 12' })
 })
 
 test('what may be asked for, the briefs, and what the choices say', () => {
@@ -88,6 +109,7 @@ async function trainer(t: TestContext, plays: (c: Copy, own: boolean) => Promise
 }
 const done = async (c: Copy) => { await c.act({ do: 'write', text: 'A film.' }); await c.act({ do: 'ready' }) }
 
+const OFF = '320 × 180 pixels instead of 720 × 1280, 1 second instead of 10'
 test('three pairs are made one after the other, chosen blind, and only then does anybody learn whose they were', async (t) => {
   let at = 0, most = 0
   const w = await trainer(t, async (c, own) => {
@@ -105,7 +127,7 @@ test('three pairs are made one after the other, chosen blind, and only then does
   // both sides are told the same words, but for the brief
   const [a, b] = w.seen as [Copy, Copy]
   assert.equal(a.told, b.told)
-  assert.match(a.told, /You have 15 minutes/); assert.match(a.told, /work\.mp4/); assert.match(a.told, /is also: brush/)
+  assert.match(a.told, /You have 15 minutes/); assert.match(a.told, /work\.mp4/); assert.match(a.told, /look at it with check_film/); assert.match(a.told, /is also: brush/)
   assert.notEqual(a.mind.includes('Begins with rain.'), b.mind.includes('Begins with rain.'))
 
   // Talk asks, and nothing that a page or the trainer gets says whose is whose
@@ -115,7 +137,7 @@ test('three pairs are made one after the other, chosen blind, and only then does
   const mine = JSON.stringify((await w.ok({ do: 'training-mine', by: w.id, draft: l2.name }) as any).training.mine)
   assert.ok(!mine.includes('Rain number') && mine.includes('waits for your person'), mine)
   const q = w.chat.questions(), [first] = q.toReversed() as any[]
-  assert.deepEqual([q.length, first.files.map((f: any) => f.name), first.asks.pair], [3, ['A.mp4', 'B.mp4'], { n: 1, of: 3, minutes: 15, programs: ['ffmpeg', 'brush'] }])
+  assert.deepEqual([q.length, first.files.map((f: any) => f.name), first.asks.pair], [3, ['A.mp4', 'B.mp4'], { n: 1, of: 3, minutes: 15, programs: ['ffmpeg', 'brush'], off: [OFF, OFF] }])
   assert.ok(first.files.every((f: any) => w.chat.file(f.id, w.chat.me(w.id)) === null), 'the trainer can open the files before the choice')
   await w.talk()
   assert.equal(w.chat.questions().length, 3, 'it asked twice')
@@ -135,6 +157,8 @@ test('three pairs are made one after the other, chosen blind, and only then does
   assert.ok(readFileSync(join(w.home, 'works', 'rainmaker-v1-1-draft.mp4')).equals(same))
   assert.deepEqual(readdirSync(join(w.roots.keeperData, 'works')), [])
   assert.match(w.news.at(-1)!, /the one by your draft\. In their words: "it rains\."[\s\S]*All pairs of this version are chosen: your draft 3, the model alone 0/)
+
+  assert.match(w.news.at(-1)!, /Yours did not keep to the form that was asked for: 320 × 180 pixels instead of 720 × 1280/)
 
   // the same version makes more, with briefs that nobody has seen
   assert.match((await w.add({ skill: 'Films of rain.' })).error!, /this very text, and was made to the end/)

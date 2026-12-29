@@ -33,7 +33,7 @@ import { mixInto } from './versions.ts'
 import { gradeMark } from './steady.ts'
 import { versionHere } from './house-parts.ts'
 import { makeBench, NoMoney, type BenchHost } from './work-bench.ts'
-import { programFolder, type WorkKind } from './work-files.ts'
+import { programFolder, type Form, type WorkKind } from './work-files.ts'
 import { briefing, briefsFrom } from './training-briefs.ts'
 
 /** Tests that compare creatures, training, a check-up, and breeding towards a goal. Whoever takes a test is not woken for
@@ -89,7 +89,7 @@ export type Run = Base & (
   | { kind: 'write'; wish: string; test: string | null; exam?: true; /** an exam that was too easy: this one is harder */ after?: string; /** what the model alone did with its tasks for practice, before anybody was measured */ tried?: { right: number; of: number } }
   /** For a draft that is trained by its work (training-works.ts): what is to be made, and one work, made by a copy with the draft or by the model alone. */
   | { kind: 'briefs'; wish: string; medium: WorkKind; minutes: number; want: number; programs: string[]; /** those of before */ had: string[]; briefs: string[] | null }
-  | { kind: 'make'; who: Taker[]; by: number; medium: WorkKind; brief: string; minutes: number; programs: string[]; /** its file in the lab */ to: string; /** null: nothing that can be used was there in time */ made?: { size: number } | null; took?: number }
+  | { kind: 'make'; who: Taker[]; by: number; medium: WorkKind; brief: string; minutes: number; programs: string[]; /** its file in the lab */ to: string; /** null: nothing that can be used was there in time */ made?: { size: number; form?: Form } | null; took?: number }
   | { kind: 'plan'; goal: string; plan: { a: Whom; b: Whom; names: [string, string]; why: string; tests: string[]; wishes: string[] } | null })
 /** A task as a page shows it. right: null while it is not marked. */
 export type Lamp = { ask: string; said: string | null; right: boolean | null; why: string | null }
@@ -449,7 +449,7 @@ export function makeTrials(file: string, o: TrialHost) {
     try {
       const d = await call
       if (d.missed) throw new Refused(502, 'the copy did not wake for it; try again')
-      r.made = d.made ? { size: d.made } : null; r.took = d.took ?? 0; r.step.done = 1
+      r.made = d.made ?? null; r.took = d.took ?? 0; r.step.done = 1
     } catch (err) {
       j.stop.signal.throwIfAborted()
       if (err instanceof NoMoney) throw new Halt(err.message)

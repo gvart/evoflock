@@ -16,6 +16,9 @@ export const upTo = (pairs, minutes) => { const m = pairs * 2 * minutes; return 
 /** What both sides had alike, on the card and on the page. */
 export const programs = (l) => l.join(', ').replace(/, ([^,]*)$/, ' and $1')
 
+/** Under a work that is not in the form that was asked for: what it is instead. */
+export const offLine = (off, i) => (off?.[i] ? html`<p class="wof">${icon('warn', 14)}<span>${off[i]}</span></p>` : '')
+
 const won = (t) => `${t.own} of ${t.own + t.alone}`
 /** Who delivered nothing in a pair, and how often in a version: such a pair counts for nobody, and still has to be seen. */
 const nobody = { own: (l) => `${l.name} delivered nothing`, alone: () => 'The model alone delivered nothing', both: () => 'Neither delivered anything' }
@@ -75,7 +78,7 @@ ${more ? html`<div class="wmo"><button type="button" class="btn" onclick=${() =>
 }
 function side(l, w, k) {
   const own = (k === 0) === (w.a === 'own'), is = w.chosen === (own ? 'own' : 'alone')
-  return html`<div class=${`wsd${is ? ' on' : ''}`}>${w.files ? media([w.files[k]]) : ''}<span>${is ? icon('check', 14, 2.4) : ''}${own ? l.name : 'The model alone'}</span></div>`
+  return html`<div class=${`wsd${is ? ' on' : ''}`}>${w.files ? media([w.files[k]]) : ''}<span>${is ? icon('check', 14, 2.4) : ''}${own ? l.name : 'The model alone'}</span>${offLine(w.off, k)}</div>`
 }
 const SAID = { same: 'Both were the same to you.', none: 'Neither was good.', words: 'You answered in words, and named none of the two.' }
 /** Each pair of the newest version that was shown, with whose is whose once that is chosen. */
