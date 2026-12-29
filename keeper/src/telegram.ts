@@ -50,6 +50,8 @@ const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const HELP = 'I tell you here what needs you, and when a job is done.\n\n• Press a button to answer.\n• Reply to a message to answer it in your own words, or to write to whoever it is from.\n• Write anything else to give it to somebody as a job.\n\n/needs shows what needs you now, /jobs the jobs that are open.'
 const NO_YES = 'There is more to it than fits here. To say yes, look at it in Evoflock.'
 
+/** Telegram gets plain text, so the marks of formatted words go. A link keeps its address. */
+export const plain = (text: string): string => text.replace(/^\s*```.*$\n?/gm, '').replace(/\*\*([^\s*](?:[^]*?[^\s])?)\*\*/g, '$1').replace(/`([^`\n]+)`/g, '$1').replace(/^#{1,6}\s+/gm, '').replace(/^(\s*)[-*+]\s+/gm, '$1• ').replace(/\[([^\]\n]+)\]\((https?:[^)\s]+)\)/g, '$1 ($2)')
 const button = (text: string, data: string): Button => ({ text: cut(text, 60), callback_data: data })
 const rows = (l: Button[], n = 2): Button[][] => l.reduce<Button[][]>((a, b, i) => { if (i % n) a.at(-1)!.push(b); else a.push([b]); return a }, [])
 const sentence = (s: unknown): string => { const t = String(s ?? '').trim(); return t ? t[0]!.toUpperCase() + t.slice(1) + (/[.!?…]$/.test(t) ? '' : '.') : '' }
@@ -315,10 +317,10 @@ export class Telegram {
       const room = await this.roomOf(id), got = await this.o.call('GET', `/chat/rooms/${room}/messages?limit=30`), all = got.body.messages as WordView[]
       const from = Math.max(0, ...this.state.told.filter((t) => t.key !== `n:${r.id}` && String(t.about.creature) === String(id)).map((t) => t.word ?? 0)), mine = all.findLastIndex((w) => w.creature === null)
       const fresh = all.slice(mine + 1).filter((w) => w.kind === 'said' && !w.gone && w.id > from)
-      const text = fresh.map((w) => [w.text, ...(w.files.length ? [`(with ${w.files.map((f) => f.name).join(', ')}, which you find in Evoflock)`] : [])].filter(Boolean).join('\n')).join('\n\n')
+      const text = fresh.map((w) => [plain(w.text), ...(w.files.length ? [`(with ${w.files.map((f) => f.name).join(', ')}, which you find in Evoflock)`] : [])].filter(Boolean).join('\n')).join('\n\n')
       if (text) return { text, word: fresh.at(-1)!.id }
     } catch (err) { console.error('telegram: what was written', err) }
-    return { text: r.text }
+    return { text: plain(r.text) }
   }
   private async roomOf(id: Id): Promise<number> {
     const r = await this.o.call('GET', '/chat'), room = (r.body.rooms as { id: number; kind: string; creature: Id | null; closed: boolean }[] | undefined)?.find((x) => x.kind === 'one' && !x.closed && String(x.creature) === String(id))
@@ -328,7 +330,7 @@ export class Telegram {
   private ofWait(w: Shown, id: Id | undefined, name: string | null): Item {
     const who = name ?? (id === undefined ? 'Evoflock' : `Number ${id}`), about: About = { ...(id === undefined ? {} : { creature: id }), need: w.id, how: w.answer }
     return { key: `n:${w.id}`, about, make: async () => {
-      const head = `${who}${w.project && w.project.name !== who ? `, project “${w.project.name}”` : w.job ? `, job “${w.job.name}”` : w.whiteboard && w.whiteboard.title !== who ? `, whiteboard “${w.whiteboard.title}”` : ''}\n\n${w.text}${w.why ? `\n\nWhy: ${w.why}` : ''}`
+      const head = `${who}${w.project && w.project.name !== who ? `, project “${w.project.name}”` : w.job ? `, job “${w.job.name}”` : w.whiteboard && w.whiteboard.title !== who ? `, whiteboard “${w.whiteboard.title}”` : ''}\n\n${w.answer === 'words' ? plain(w.text) : w.text}${w.why ? `\n\nWhy: ${w.why}` : ''}`
       if (w.answer === 'look') return { say: { text: cut(`${head}\n\nSee to it in Evoflock.`, MAX_SAY) } }
       if (w.answer === 'words') return { say: { text: `${cut(head, MAX_SAY - 100)}\n\n${w.options.length ? 'Press one, or reply to this message in your own words.' : 'Reply to this message with your answer.'}`, buttons: rows(w.options.flatMap((x, i) => (fits(`o${i}:${w.id}`) ? [button(x, `o${i}:${w.id}`)] : [])), 1) } }
       if (w.answer === 'done') return { say: { text: `${cut(head, MAX_SAY - 100)}\n\nReply to this message if there is something to say about it.`, buttons: [[button('It’s done', `d:${w.id}`)]] } }
@@ -350,7 +352,7 @@ export class Telegram {
     if (w.from === 'body' || w.from === 'whiteboard') return { text: '', all: false }
     if (w.from === 'project') {
       const p = (await see()).project as ProjectView, step = p.steps.find((s) => s.id === w.project!.step?.id)
-      if (w.what === 'result') return { text: `${step?.result || 'It gave no words with it.'}${step?.files?.length ? `\n\nFiles, which you find in Evoflock: ${step.files.map((f) => f.name).join(', ')}` : ''}`, all: !step?.files?.length }
+      if (w.what === 'result') return { text: `${step?.result ? plain(step.result) : 'It gave no words with it.'}${step?.files?.length ? `\n\nFiles, which you find in Evoflock: ${step.files.map((f) => f.name).join(', ')}` : ''}`, all: !step?.files?.length }
       return { text: [...(p.gives ? [`You get: ${p.gives}`, ''] : []), ...p.steps.filter((s) => s.state !== 'dropped').map((s, i) => `${i + 1}. ${s.title} (${s.who?.name ?? 'you'}${s.minutes ? `, about ${s.minutes} min` : ''})`), '', mayUse(p)].join('\n'), all: true }
     }
     if (w.permit) return { text: ['If you say yes, for a day:', ...w.permit.can.map((x) => `• ${x}`), ...(w.permit.not ? ['', w.permit.not] : [])].join('\n'), all: true }
@@ -363,7 +365,7 @@ export class Telegram {
   private ofJob(j: JobView): Item {
     const r = j.run!, x = r.result
     return { key: `d:${r.id}-${r.since}`, about: { creature: r.who.id, job: { id: j.id, run: r.id } }, make: async () => {
-      const text = [`${r.who.name ?? 'Somebody'} has done “${callIt(j, 200)}”`, x?.title, x?.about, x?.text, x?.items.map((i) => `• ${[i.title, i.about, i.note].filter(Boolean).join(', ')}`).join('\n'), x?.files.length ? `Files, which you find in Evoflock: ${x.files.map((f) => f.name).join(', ')}` : ''].filter(Boolean).join('\n\n')
+      const text = [`${r.who.name ?? 'Somebody'} has done “${callIt(j, 200)}”`, x?.title, x?.about, x?.text ? plain(x.text) : '', x?.items.map((i) => `• ${[i.title, i.about, i.note].filter(Boolean).join(', ')}`).join('\n'), x?.files.length ? `Files, which you find in Evoflock: ${x.files.map((f) => f.name).join(', ')}` : ''].filter(Boolean).join('\n\n')
       return { say: { text: `${cut(text, MAX_SAY - 100)}\n\nIf something should be different, reply to this message.`, buttons: [[button('Good', `g:${j.id}:${r.id}`)]] } }
     } }
   }

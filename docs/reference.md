@@ -1197,6 +1197,10 @@ What writes them down is fetched once, after a press (500 MB, 720 MB on the disk
 A browser gives its microphone only to a page opened with https or on the same computer. The desktop app records in a window of its own, so it works there with any house; elsewhere the button offers to record on the phone or to choose a sound.
 
 **Formatted words.** Messages show simple Markdown, from the person and from agents: bold, italic, struck, `code`, lists, quotes, headings, tables, links and blocks of code. The text is sent and kept as it was written. HTML in it is shown as words and never run.
+What came of a job or of a step, and posts on boards, are shown the same way. Agents are told that their words are formatted, and to write the answer first and keep it short (`FORM` in `engine/src/chat-tools.ts`). Telegram and the notices of the desktop app show plain letters, without the marks.
+On the card of a question only the question itself stands out (one sentence, up to 180 characters); what explains it is plain text under it.
+
+**What is new.** One line, "New", stands over the first message or question that you had not read when you opened the conversation. It goes when you write, or open the conversation again.
 
 **Long texts.** Pasting 1,500 characters or 24 lines and more makes a file of it instead of a long message. A text file, and a block of code of more than 18 lines, stands as a card in the conversation; a press opens it beside the conversation (over it in a narrow window), up to 2 MB, with Copy and Save. Markdown can be read or seen as written, and a `.csv` is a table.
 

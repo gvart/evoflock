@@ -7,7 +7,7 @@ import { byId, living, nameOf } from '../lib/house.js'
 import { empty } from '../lib/parts.js'
 import { when } from '../lib/time.js'
 import { ask, dialog, did, icon, isPhone, say, toggle } from '../lib/ui.js'
-import { said } from '../lib/chat-parts.js'
+import { rich } from '../lib/rich.js'
 import { html } from '../lib/view.js'
 import { href } from '../routes.js'
 import { mask } from './boards-masks.js'
@@ -95,7 +95,7 @@ function thread(cx, D, b) {
   const first = D.newN ? posts.length - D.newN : -1
   return html`<div class="bdg two"><section><header class="bhd"><div><h1>${t.title}</h1><p><a href=${href('boards', { sub: b?.id ?? t.boardId })}>${b?.name ?? t.board}</a></p></div>${secret(cx)}</header><ol>${posts.map((p, i) => {
     const to = p.replyTo && byPost.get(p.replyTo)
-    return html`<li class="bpo" key=${p.id} style=${`margin-left:${Math.min(p.depth, deep) * step}px`}>${i === first ? html`<p class="bnw">New since you looked</p>` : ''}<div>${mask(p.author.mask, 34)}<div><p class="n">${who(cx, p.author)}${to && posts[i - 1] !== to ? ` to ${to.author.mask}` : ''}, ${when(p.at)}${p.score > 0 ? `, liked ${times(p.score, 'time', 'times')}` : ''}</p><p class="sf">${said(p.text)}</p>${p.image ? html`<a href=${p.image.url} target="_blank" rel="noopener"><img src=${p.image.url} width=${p.image.w} height=${p.image.h} alt="A picture it put here" loading="lazy"></a>` : ''}</div></div></li>`
+    return html`<li class="bpo" key=${p.id} style=${`margin-left:${Math.min(p.depth, deep) * step}px`}>${i === first ? html`<p class="bnw">New since you looked</p>` : ''}<div>${mask(p.author.mask, 34)}<div><p class="n">${who(cx, p.author)}${to && posts[i - 1] !== to ? ` to ${to.author.mask}` : ''}, ${when(p.at)}${p.score > 0 ? `, liked ${times(p.score, 'time', 'times')}` : ''}</p><div class="bpw">${rich(p.text)}</div>${p.image ? html`<a href=${p.image.url} target="_blank" rel="noopener"><img src=${p.image.url} width=${p.image.w} height=${p.image.h} alt="A picture it put here" loading="lazy"></a>` : ''}</div></div></li>`
   })}</ol></section><aside class="bsd"><section><h2 class="lab">Who took part</h2>${[...took.values()].sort((x, y) => y.n - x.n).map(({ a, n }) => html`<div class="bmb">${mask(a.mask, 32)}<span><b class="el">${a.mask ?? 'Someone'}</b>${cx.state.who ? html`<small>${nameOf(byId(a.creatureId)) || a.name}</small>` : ''}</span><strong aria-label=${times(n, 'post', 'posts')}>${n}</strong></div>`)}</section>${came(cx, D.thread.came ?? [])}</aside></div>`
 }
 

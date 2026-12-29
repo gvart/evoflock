@@ -57,7 +57,7 @@ export default {
 | `lib/strands.js` | the same two strands as pictures of time: `fading` winds down towards an end |
 | `lib/temporary.js` | those that are here only for some work: `isTemp`, `stays` (when one leaves, keep it or let it go), `rule` |
 | `lib/purpose.js` | what an agent or a draft is for: its sign and title, and the list to change it |
-| `lib/rich.js` | `rich(text)` for words with form, `inline` for one line of them. Everything is escaped |
+| `lib/rich.js` | `rich(text)` for words with form, `inline` for one line of them, `question(text)` for what an agent asks: only the question itself stands out. Everything is escaped. Whatever somebody wrote is drawn with `rich`: `.rch` gives it its letters (`--say`), so a page sets no font or size of its own |
 | `lib/media.js` | `media(files)`: pictures, films, sounds and files of a message; `look` opens one large. A film has the app's own player (`.vpl`), never the browser's `controls` |
 | `lib/artifact.js` | `openText`: a long text or code beside the conversation, or over the page. A web page that was sent (`live`) is shown as it looks, closed in |
 | `lib/voice.js` | records a voice, through the app where there is one |

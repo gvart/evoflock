@@ -14,6 +14,17 @@ import { workCard } from './work-card.js'
 /** Somebody's words, in one run: with links, bold words and shown whiteboards. All of a message with its lists and code: `rich`. */
 export const said = inline
 
+/** From which message on a room was not read yet, by how many were unread when it was opened. What an agent asks counts too.
+ *  Null while the newest are still on their way: the words of an earlier visit would put it over the wrong one. */
+export function freshFrom(l, missed, last, orElse = null) {
+  if (last && !(l.at(-1)?.id >= last.id)) return null
+  const n = l.filter((m) => m.kind === 'said' && m.creature !== null).slice(-missed)
+  return n.length === missed ? n[0].id : orElse ?? n[0]?.id ?? Infinity
+}
+/** The one line over the first that is new, in place of a mark on each. */
+const WAVE = `M0 3${' q3 -4 6 0 t6 0'.repeat(170)}`, wave = () => html`<svg aria-hidden="true"><path d=${WAVE} fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`
+export const newLine = (tag = 'li') => { const in_ = html`${wave()}<span>New</span>${wave()}`; return tag === 'li' ? html`<li class="nwl8" key="new">${in_}</li>` : html`<div class="nwl8" key="new">${in_}</div>` }
+
 /** Said aloud: the sound comes first, and under it the words that were written down. */
 export const aloud = (m) => m.files.some((f) => /^voice-[\d-]+\.(weba|m4a|ogg)$/.test(f.name))
 /** How a message begins, or what came with it: enough to know it again. */

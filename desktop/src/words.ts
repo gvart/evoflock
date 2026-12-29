@@ -31,6 +31,8 @@ export function waiting(cs: Creature[], away: string[], asks: Asked[] = []): Wai
 }
 
 export type Notice = { kind: 'wrote' | 'needs' | 'asks' | 'done' | 'drew'; /** whose; '' of nobody */ id: string; job?: number; title: string; body: string }
+/** A notice shows plain letters, so the marks of formatted words go. */
+export const plain = (text: string): string => text.replace(/^\s*```.*$\n?/gm, '').replace(/\*\*|`/g, '').replace(/^\s*(?:#{1,6}|>)\s+/gm, '').replace(/\[([^\]\n]+)\]\(https?:[^)\s]+\)/g, '$1').replace(/\n{2,}/g, '\n')
 /** What is new since the last look. The first look tells nothing: what was there before the app is not news. */
 export function news(before: Look, after: Look): Notice[] {
   if (before.status !== 'ok' || after.status !== 'ok') return []
@@ -42,14 +44,14 @@ export function news(before: Look, after: Look): Notice[] {
     if (!old?.reachable) return []
     const known = new Set(old.needs.map((n) => needKey(c.id, n)))
     return [
-      ...(c.wrote && c.wrote.at > (old.wrote?.at ?? 0) ? [{ kind: 'wrote' as const, id: c.id, title: `${c.name} wrote to you`, body: c.wrote.text }] : []),
+      ...(c.wrote && c.wrote.at > (old.wrote?.at ?? 0) ? [{ kind: 'wrote' as const, id: c.id, title: `${c.name} wrote to you`, body: plain(c.wrote.text) }] : []),
       ...c.needs.filter((n) => !known.has(needKey(c.id, n))).map((n) => ({ kind: 'needs' as const, id: c.id, title: `${c.name} needs you`, body: n.text })),
       ...(c.drew !== null && c.drew !== old.drew ? [{ kind: 'drew' as const, id: c.id, title: `${c.name} drew something new`, body: 'It is on its canvas.' }] : []),
     ]
   }),
   // a list that could not be read before has nothing to compare with
-  ...(before.asks ? after.asks ?? [] : []).filter((a) => !askedBefore.has(a.id)).map((a): Notice => ({ kind: 'asks', id: a.creature ?? '', title: `${a.name ?? 'Somebody'} asks you`, body: a.text })),
-  ...(before.done ? after.done ?? [] : []).filter((d) => !doneBefore.has(d.run)).map((d): Notice => ({ kind: 'done', id: d.creature, job: d.job, title: `${d.name} is done`, body: d.text }))]
+  ...(before.asks ? after.asks ?? [] : []).filter((a) => !askedBefore.has(a.id)).map((a): Notice => ({ kind: 'asks', id: a.creature ?? '', title: `${a.name ?? 'Somebody'} asks you`, body: plain(a.text) })),
+  ...(before.done ? after.done ?? [] : []).filter((d) => !doneBefore.has(d.run)).map((d): Notice => ({ kind: 'done', id: d.creature, job: d.job, title: `${d.name} is done`, body: plain(d.text) }))]
 }
 
 /** The heads on the edge of the screen: those that wrote first, then the awake ones. At most five, six when that is everybody. */

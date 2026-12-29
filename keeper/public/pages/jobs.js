@@ -3,6 +3,7 @@ import { get, patch, post } from '../lib/api.js'
 import { byId, nameOf, refresh } from '../lib/house.js'
 import { took } from '../lib/jar.js'
 import { when } from '../lib/time.js'
+import { rich } from '../lib/rich.js'
 import { icon, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { able, change, chips, clip, copy, dayOptions, face, files, keep, nameIn, remove, short, soon, timeField } from './jobs-parts.js'
@@ -19,7 +20,7 @@ function words(cx, { label, hold = '', go, send, open = true }) {
 }
 const undone = (cx, j, r, text) => html`<p class="jok" role="status"><span>${text}</span>${r.undo ? html`<button type="button" onclick=${() => does(cx, j, 'undo')}>Undo</button>` : ''}</p>`
 function outcome(o, old) {
-  return html`<div class=${old ? 'old' : ''} key="out">${o.text ? html`<div class="jtx" tabindex="0" role="region" aria-label="The text">${o.text}</div>` : ''}${o.items.length ? html`<ul class="jit">${o.items.map((i) => html`<li><span><b>${i.title}</b>${i.about ? html`<small>${i.about}</small>` : ''}</span>${i.note ? html`<b>${i.note}</b>` : ''}</li>`)}</ul>` : ''}${files(o.files)}</div>`
+  return html`<div class=${old ? 'old' : ''} key="out">${o.text ? html`<div class="jtx" tabindex="0" role="region" aria-label="The text">${rich(o.text)}</div>` : ''}${o.items.length ? html`<ul class="jit">${o.items.map((i) => html`<li><span><b>${i.title}</b>${i.about ? html`<small>${i.about}</small>` : ''}</span>${i.note ? html`<b>${i.note}</b>` : ''}</li>`)}</ul>` : ''}${files(o.files)}</div>`
 }
 function heading(j, r, st) {
   if (st === 'asks' && r.question) return r.question.text
@@ -87,7 +88,7 @@ ${open ? html`<button type="button" class="tx" aria-expanded=${String(S.edit !==
 ${over || (j.repeat && j.series === 'stopped') ? html`<button type="button" class="tx" onclick=${() => remove(cx, j)}>Take it off the list</button>` : ''}</div>${cost(j, r)}${made(cx, r)}
 ${S.edit !== undefined && open ? html`<form class="jed" onsubmit=${async (e) => { e.preventDefault(); if (S.edit.trim() && await change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { text: S.edit.trim() }, words: 'Changed.' })) cx.set({ edit: undefined }) }}><label for="je">What should be done</label><textarea id="je" class="fd" maxlength="4000" value=${S.edit} oninput=${(_e, t) => cx.set({ edit: t.value })}></textarea><div class="tg"><button type="submit" class="btn pri" ?disabled=${!S.edit.trim() || S.edit.trim() === j.text}>Keep it</button><button type="button" class="btn" onclick=${() => cx.set({ edit: undefined })}>Never mind</button></div></form>` : ''}
 ${h ? html`<section class="jhw" aria-label="How it did it">${h.wait ? html`<p class="sm" role="status">Looking it up…</p>` : h.error ? html`<p role="alert">${h.error}</p>` : html`${h.said.length ? html`<ol>${h.said.map((t) => html`<li>${t}</li>`)}</ol>` : ''}${h.seen.length ? html`<h3 class="lab">What the record shows</h3><ul>${h.seen.map((t) => html`<li>${t}</li>`)}</ul>` : ''}${!h.said.length && !h.seen.length ? html`<p>Nothing was noted.</p>` : ''}${h.whole ? '' : html`<p class="sm">A part of the record can’t be read any more.</p>`}${h.wakes.length ? html`<p class="tg">${h.wakes.map((w, i) => html`<a class="sm" href=${cx.href('wake', { c: w.creature, sub: w.wake })}>${h.wakes.length > 1 ? `The full record, part ${i + 1}` : 'The full record, for experts'}</a>`)}</p>` : ''}`}</section>` : ''}
-${S.said && turns.length > 1 ? html`<section class="jhw" aria-label="What was said"><ul class="jsd">${turns.map((t) => html`<li><small>${t.by === 'you' ? '' : `${n} `}${KIND[t.kind]}, ${when(t.at)}</small>${t.result && t !== turns.findLast((x) => x.result) ? html`<details class="jvo"><summary>${t.result.title}</summary>${outcome(t.result, true)}</details>` : html`${t.result?.title ?? t.text}${files(t.files)}`}</li>`)}</ul></section>` : ''}`
+${S.said && turns.length > 1 ? html`<section class="jhw" aria-label="What was said"><ul class="jsd">${turns.map((t) => html`<li><small>${t.by === 'you' ? '' : `${n} `}${KIND[t.kind]}, ${when(t.at)}</small>${t.result && t !== turns.findLast((x) => x.result) ? html`<details class="jvo"><summary>${t.result.title}</summary>${outcome(t.result, true)}</details>` : html`${t.result?.title ?? rich(t.text ?? '')}${files(t.files)}`}</li>`)}</ul></section>` : ''}`
 }
 async function how(cx, j, r) {
   if (cx.state.how) return cx.set({ how: null })

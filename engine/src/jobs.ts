@@ -132,7 +132,7 @@ export function jobNews(e: Record<string, unknown>): string | null {
 
 export function jobTools(server: McpServer, brain: Brain, jobs: JobClient, send: (files: string[]) => Promise<string[]>): void {
   server.registerTool("job", {
-    description: "Work on a job your person gave you. look: all that was said about it, whole. take: you begin with it. progress: how far you are, in text, or with done and of when you can count it. ask: something only your person can decide, in text, with options when it is a choice; then leave the job until they answer. hand_in: it is done; give what came of it as text, as a list of items or as files, whatever fits, and in how the 2 to 6 steps you really took, short and in plain words. cannot: it can't be done; say why in text.",
+    description: "Work on a job your person gave you. look: all that was said about it, whole. take: you begin with it. progress: how far you are, in text, or with done and of when you can count it. ask: something only your person can decide, in text, with options when it is a choice; then leave the job until they answer. hand_in: it is done; give what came of it as text, as a list of items or as files, whatever fits, and in how the 2 to 6 steps you really took, short and in plain words. The text is shown formatted, from simple Markdown such as lists, **bold**, headings and tables. cannot: it can't be done; say why in text.",
     inputSchema: {
       do: z.enum(["look", "take", "progress", "ask", "hand_in", "cannot"]),
       job: z.number().int().optional().describe("its number; needed only when you have more than one"),

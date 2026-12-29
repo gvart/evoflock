@@ -16,6 +16,7 @@ import { usd } from '../lib/jar.js'
 import { fileLink } from '../lib/media.js'
 import { startNew } from '../lib/team-card.js'
 import { long } from '../lib/time.js'
+import { rich } from '../lib/rich.js'
 import { dialog, did, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
@@ -128,7 +129,7 @@ export async function wholeOf(it) {
   if (w.from === 'project') {
     const { project: p } = await get(w.see.replace(/^\/api/, ''))
     const s = w.project.step && p.steps.find((x) => x.id === w.project.step.id)
-    if (w.what === 'result') return html`${s?.result ? html`<p class="sf nwq">${s.result}</p>` : html`<p class="dlt">It gave no words with it.</p>`}${files(s?.files)}`
+    if (w.what === 'result') return html`${s?.result ? html`<div class="nwq">${rich(s.result)}</div>` : html`<p class="dlt">It gave no words with it.</p>`}${files(s?.files)}`
     const plan = html`${p.gives ? html`<p class="dlt">You get: ${p.gives}</p>` : ''}<ol class="nwl">${p.steps.filter((x) => x.state !== 'dropped').map((x) => html`<li><b>${x.title}</b><span class="sm">${x.who?.name ?? 'You'}${x.minutes ? `, about ${long(x.minutes * 60_000)}` : ''}${x.after.length ? `, after step ${x.after.join(' and ')}` : ''}</span></li>`)}</ol>${p.most ? html`<p class="dlt">It may use up to ${usd(p.most)}.</p>` : html`<p class="dlt">It has no limit of its own for money.</p>`}`
     // the plan is what a yes is about; beside a question it is only there to look up
     return w.what === 'plan' ? plan : html`<details class="nwt"><summary>The whole plan</summary>${plan}</details>`
