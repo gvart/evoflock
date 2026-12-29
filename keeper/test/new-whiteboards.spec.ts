@@ -151,6 +151,46 @@ test('comments, asking, what is ready, a document with drafts, as it was, and a 
   w.close()
 })
 
+test('a document shows its bold words, code and links in form; Escape closes a comment wherever the keyboard is', async ({ page }) => {
+  const { w, me } = agents(), id = w.create({ title: 'Tickets', team: [1, 2] }, null).id
+  const text = '# Ticket 1\n**Priority:** high\nRun `npm test`, see https://example.org/a\n- **first** point\n```sh\nls **/*.ts\n```'
+  const doc = w.put(id, me(1), { kind: 'doc', title: 'Tickets', text, x: 60, y: 60 })
+  w.comment(id, me(2), { item: doc.id, text: 'Is this right?' })
+  const wrong = await enter(house, page, `#/whiteboards/${id}`)
+  // on the whiteboard: a link is only its words there, since a press moves or opens the document
+  const small = page.locator('.wbdoc')
+  await expect(small.locator('strong')).toHaveText(['Priority:', 'first'])
+  await expect(small.locator('code')).toHaveText(['npm test'])
+  await expect(small.locator('a')).toHaveCount(0)
+  await expect(small).not.toContainText('```')
+  // opened, to read
+  await page.getByRole('button', { name: 'Open the document' }).click()
+  const paper = page.getByRole('dialog', { name: 'Tickets' }).locator('.wbpaper')
+  await expect(paper.locator('p strong')).toHaveText(['Priority:'])
+  await expect(paper.locator('li strong')).toHaveText(['first'])
+  await expect(paper.locator('p code')).toHaveText(['npm test'])
+  await expect(paper.locator('pre')).toHaveText('ls **/*.ts')
+  await expect(paper.getByRole('link')).toHaveAttribute('href', 'https://example.org/a')
+  await page.keyboard.press('Escape')
+  await expect(paper).toHaveCount(0)
+  // Escape: the keyboard still on the mark, then in the box, then nowhere, then on a new comment
+  const mark = page.getByRole('button', { name: /1 comment, the first by Moss/ }), thread = page.getByRole('group', { name: 'Comments' })
+  await mark.click(); await expect(thread).toBeVisible()
+  await page.keyboard.press('Escape'); await expect(thread).toHaveCount(0); await expect(mark).toBeFocused()
+  await mark.click(); await thread.getByRole('button', { name: 'Settled' }).focus()
+  await page.keyboard.press('Escape'); await expect(thread).toHaveCount(0)
+  await mark.click(); await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+  await page.keyboard.press('Escape'); await expect(thread).toHaveCount(0)
+  // an archived one is only looked at, and its comments close the same way
+  w.change(id, { closed: true })
+  await expect(page.getByText(/^Archived\. You can look at it/)).toBeVisible()
+  await mark.click(); await expect(thread).toBeVisible()
+  await page.keyboard.press('Escape'); await expect(thread).toHaveCount(0)
+  await sound(page)
+  expect(wrong).toEqual([])
+  w.drop(id); w.close()
+})
+
 // what the browser says of the policy that closes an app in is as it should be; the last is this test's own script, which runs in every frame
 const closedIn = /ERR_NETWORK_ACCESS_REVOKED|Permissions-Policy|directive 'webrtc'|origin-keyed|Content Security Policy|Failed to load resource|read the 'localStorage' property/
 const APP = (name: string) => `<!doctype html><meta charset="utf-8"><title>${name}</title><h1>${name}</h1><button id="b">Count</button><output id="o">0</output><p id="net">asking</p>
