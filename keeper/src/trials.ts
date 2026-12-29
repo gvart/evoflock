@@ -348,7 +348,7 @@ export function makeTrials(file: string, o: TrialHost) {
     if (go !== undefined && typeof go !== 'boolean') throw new Refused(400, 'start must be true or false')
     const e = { ...await cost(parts, cap, later), time: timeOf(parts, least) }
     if (go && later && !e.fits) throw new Refused(409, e.short === 'lab' ? 'This costs more than the lab may spend in a day. Raise its limit, or say how much this may spend.' : 'This costs more than this model may spend in a day. Raise its limit, or take another one.')
-    if (go && !e.fits) throw new NotYet(409, tooLittle(e.short))
+    if (go && !e.fits) throw new NotYet(409, tooLittle(e))
     if (go && !later && live.size >= MAX_RUNNING) throw new NotYet(409, `${MAX_RUNNING} things run in the lab already; wait for one, or stop one`)
     return { e, go: go === true }
   }

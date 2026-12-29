@@ -134,7 +134,7 @@ test('three pairs are made one after the other, chosen blind, and only then does
   await w.talk()
   const l2 = await w.line(), hidden = JSON.stringify(l2)
   for (const word of ['"a":', '"first"', '"own"', '"file"', '"run"']) assert.ok(!hidden.replace(/"tally":\{[^}]*\}/g, '').includes(word), `${word} in ${hidden}`)
-  const mine = JSON.stringify((await w.ok({ do: 'training-mine', by: w.id }) as any).training.mine)
+  const mine = JSON.stringify((await w.ok({ do: 'training-mine', by: w.id, draft: l2.name }) as any).training.mine)
   assert.ok(!mine.includes('Rain number') && mine.includes('waits for your person'), mine)
   const q = w.chat.questions(), [first] = q.toReversed() as any[]
   assert.deepEqual([q.length, first.files.map((f: any) => f.name), first.asks.pair], [3, ['A.mp4', 'B.mp4'], { n: 1, of: 3, minutes: 15, programs: ['ffmpeg', 'brush'], off: [OFF, OFF] }])
@@ -179,7 +179,9 @@ test('who has nothing in time is named, nobody is asked, and the pair counts for
   await w.talk()
   assert.equal(w.chat.questions().length, 0)
   assert.match(w.news.join('\n'), /the model alone had a picture that can be used after 5 minutes|the model alone had/)
-  const said = (await w.ok({ do: 'training-mine', by: w.id }) as any).training.mine[0].versions[0]
+  const said = (await w.ok({ do: 'training-mine', by: w.id, draft: (await w.line()).name }) as any).training.mine[0].versions[0]
+  // a step that waits for this draft goes on: nothing is left to be chosen
+  assert.deepEqual((await w.ok({ do: 'training-waits', by: w.id, drafts: [(await w.line()).name] }) as any).training.waits.map((d: any) => d.open), [false])
   assert.deepEqual([said.pairs[0].result, said.the_model_alone_delivered_nothing, said.your_draft_delivered_nothing], ['the model alone failed to deliver: it had nothing that can be used in time', 'in 1 of 1 pair', undefined])
   assert.deepEqual(missedOf([{ state: 'done', late: 'own' }, { state: 'done', late: 'both' }, { state: 'done', chosen: 'own' }, { state: 'making' }] as Work[]), { your_draft_delivered_nothing: 'in 2 of 3 pairs', the_model_alone_delivered_nothing: 'in 1 of 3 pairs' })
   // its trainer gets the one there is, without a word about who made it in the file

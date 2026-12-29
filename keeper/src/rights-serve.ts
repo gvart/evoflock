@@ -100,18 +100,19 @@ export function rightsForCreature(o: RightsServe) {
         if (b.practise === true && !t.practice) throw new No('nobody can practise with this one', 409)
         const kind = b.practise === true ? 'train' as const : t.kind, times = b.times === undefined ? 1 : Number(b.times)
         const take = { kind, test: t.id, times, model: l.model.id, most: null, cost: '' }, e = said(await o.ask(startOf(id, take, false))).estimate!
-        if (!e.fits) throw new No(tooLittle(e.short), 409)
+        if (!e.fits) throw new No(tooLittle(e), 409)
         const named = `${kind === 'train' ? 'practise with' : kind === 'bench' ? 'take the benchmark' : 'take the test'} “${t.name}”${kind === 'bench' && times > 1 ? `, ${times} times` : ''}`
         send(res, 200, asked(await access({ do: 'access-right-ask', creature: id, act: 'lab:take', on: ['lab:own'], named, why: b.why, lab: { ...take, most: mostOf(e), cost: costOf(e, l.model.name) } })))
       } else if (what === 'GET /rights/training') {
-        send(res, 200, { drafts: said(await o.ask({ do: 'training-mine', by: id })).training!.mine })
+        const draft = new URL(req.url ?? '/', 'http://board').searchParams.get('draft'), t = said(await o.ask({ do: 'training-mine', by: id, ...(draft === null ? {} : { draft }) })).training!
+        send(res, 200, { drafts: t.mine ?? t.brief, ...(t.brief?.length ? { more: 'my_training with the name of one in draft gives all of it, with its practice' } : {}) })
       } else if (what === 'POST /rights/train') {
         const b = await readSmall(req, 8 * 1024), c = { do: 'training-add' as const, by: id, draft: b.draft, ...(b.skill === undefined ? {} : { skill: b.skill }), ...(b.test === undefined ? {} : { test: b.test }), ...(b.changed === undefined ? {} : { note: b.changed }), ...(b.again === undefined ? {} : { again: b.again }), ...(b.work === undefined ? {} : { work: b.work }) }
         // looked at first: a question whose yes could begin nothing helps no one
         said(await o.ask({ ...c, try: true }))
         const a = await access({ do: 'access-right-ask', creature: id, act: TRAIN, on: [DRAFTS_OF_ITS_OWN], named: '', why: b.why || `To train ${String(b.draft)} and see how good it is.` })
-        const l = said(await o.ask(c)).training!.line!
-        send(res, 200, { state: a.already ? 'queued' : 'asked', version: l.versions.at(-1)!.n, ...(l.work ? { work: true } : {}) })
+        const t = said(await o.ask(c)).training!, l = t.line!
+        send(res, 200, { state: a.already ? 'queued' : 'asked', version: l.versions.at(-1)!.n, ...(a.already && t.says ? { says: t.says } : {}), ...(l.work ? { work: true } : {}) })
       } else if (what === 'POST /rights/which') {
         const b = await readSmall(req), p = said(await o.ask({ do: 'training-pick', by: id, draft: b.draft, brief: b.brief })).training!.pick!
         send(res, 200, { id: p.id, first: p.a, answers: ANSWERS })
