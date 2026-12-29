@@ -329,3 +329,28 @@ test('refusals: no login, another origin, a file as JSON, a room for one on its 
   assert.equal((await w.call('GET', '/nothing')).status, 404)
   assert.equal(existsSync(join(w.keeperData, 'board', 'chat.db')), true)
 })
+
+test('a web page that was sent runs from an address of its own, closed in, and finds what was sent along', async () => {
+  const w = await world()
+  try {
+    const page = (await w.upload('week report.html', Buffer.from('<!doctype html><link rel=stylesheet href="css/look.css"><p>Hello</p>'))).file, css = (await w.upload('look.css', Buffer.from('p { color: red }'))).file
+    const other = (await w.upload('other.css', Buffer.from('x'))).file, words = (await w.upload('a.txt', Buffer.from('x'))).file
+    const ask = async (id: string, body: unknown, headers: Record<string, string> = { cookie: w.cookie, origin: w.base }) => { const r = await fetch(`${w.base}/api/chat/files/${id}/live`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json() as any) } }
+    assert.equal((await ask(page.id, {}, { origin: w.base })).status, 401)
+    assert.equal((await ask(page.id, {}, { cookie: w.cookie })).status, 403)
+    assert.equal((await ask(page.id, {}, { cookie: w.cookie, origin: 'http://evil.example' })).status, 403)
+    assert.equal((await ask(words.id, {})).status, 400)
+    assert.equal((await ask('0'.repeat(24), {})).status, 404)
+    const { url } = await ask(page.id, { with: [css.id, 7, 'nothing'] })
+    assert.match(url, /^\/canvas\/[0-9a-f]{32}\/1\/week%20report\.html$/)
+    // the address is all there is: no login goes along
+    const r = await fetch(w.base + url), text = await r.text(), rules = r.headers.get('content-security-policy')!
+    assert.match(text, /^<!doctype html><link.*<p>Hello<\/p>/)
+    assert.match(rules, /sandbox allow-scripts$/); assert.match(rules, /connect-src 'none'/); assert.doesNotMatch(rules, /allow-same-origin/)
+    const at = (rel: string) => fetch(new URL(rel, w.base + url))
+    assert.equal(await (await at('css/look.css')).text(), 'p { color: red }')
+    assert.equal((await at('other.css')).status, 404, `${other.name} was not sent along`)
+    // the file itself is still never run from its own address
+    assert.match((await fetch(`${w.base}/api/chat/files/${page.id}`, { headers: { cookie: w.cookie } })).headers.get('content-security-policy')!, /default-src 'none'; sandbox/)
+  } finally { await w.close() }
+})

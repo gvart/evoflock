@@ -1,6 +1,7 @@
 import { readWants } from './wants.ts'
 import { readRoom } from './room.ts'
 import { createReadStream, createWriteStream, renameSync, rmSync, statSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
@@ -10,6 +11,7 @@ import { openBrain, type BrainDb } from './brain-read.ts'
 import { Chat, MAX_FILE, No, type BrainWord, type FileRef, type Life, type People } from './chat.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { cleanName } from './brain-as.ts'
+import { canvasPath } from './canvas-serve.ts'
 import { readLives } from './lives.ts'
 import { readOnTask } from './on-task.ts'
 
@@ -79,6 +81,36 @@ export function sendFile(chat: Chat, req: IncomingMessage, res: ServerResponse, 
   }
   res.writeHead(head['content-range'] ? 206 : 200, { ...head, 'content-length': String(end - start + 1) })
   pipeline(createReadStream(path, { start, end }), res).catch(() => res.destroy())
+}
+
+/** The largest file that a page, or what it loads, may be. */
+const MAX_PAGE = 20_000_000
+/** At the end of a page that was sent: its frame can't lead anywhere, so a link out of it is told to the app, which asks the person.
+ *  A link to a file that came along stays in the frame. */
+const LINKS = `\n<script>addEventListener('click', (e) => {
+  const a = e.defaultPrevented ? null : e.composedPath().find((x) => x.localName === 'a' && x.href)
+  if (!a || typeof a.href !== 'string') return
+  if (a.href.startsWith(location.href.replace(/[^/]*([?#].*)?$/, ''))) return a.removeAttribute('target')
+  e.preventDefault()
+  if (/^https?:/.test(a.href)) parent.postMessage({ evoflock: 'open', url: a.href }, '*')
+})</script>\n`
+/** A web page that was sent, to be run closed in (canvas-serve.ts). `along`: the files sent with it, which it finds by their names;
+ *  a folder it writes before one is left out, since files are sent without theirs. */
+export function pageOf(chat: Chat, id: string, along: unknown): { name: string; read(rel: string): Promise<Buffer | null> } {
+  const page = chat.file(id, null)
+  if (!page) throw new No('no such file', 404)
+  if (!/\.html?$/i.test(page.name)) throw new No('it is not a web page')
+  if (page.size > MAX_PAGE) throw new No('it is too large to be shown', 413)
+  const name = canvasPath(encodeURIComponent(page.name)) === page.name ? page.name : 'page.html'
+  const files = new Map((Array.isArray(along) ? along.slice(0, 50) : []).flatMap((x) => { const f = typeof x === 'string' ? chat.file(x, null) : null; return f ? [[f.name, f] as const] : [] }))
+  return { name, async read(rel) {
+    const last = rel.split('/').at(-1)!, f = last === name ? page : files.get(last)
+    if (!f || f.size > MAX_PAGE) return null
+    try {
+      const data = await readFile(chat.fileAt(f.id))
+      return /\.html?$/i.test(last) ? Buffer.concat([data, Buffer.from(LINKS)]) : data
+    } catch { return null }
+  } }
 }
 
 const BODY = 64 * 1024

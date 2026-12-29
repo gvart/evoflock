@@ -10,6 +10,7 @@ export const canFocus = (box) => [...box.querySelectorAll(FOCUS)].filter((e) => 
 
 export const ICONS = {
   check: 'M4 10.5l4 4 8-9', warn: 'M10 3l8 14H2zM10 8v4M10 14.4v.2', next: 'M8 5l5 5-5 5', back: 'M12 5l-5 5 5 5', plus: 'M10 4v12M4 10h12', up: 'M10 15V5M5.5 9.5L10 5l4.500 4.500', close: 'M5 5l10 10M15 5L5 15',
+  page: 'M3 4h14v12H3zM3 7.500h14M5.500 5.750h.1M7.750 5.750h.1', again: 'M16 10a6 6 0 1 1-2-4.500M16 3.500v3h-3', whole: 'M4 8V4h4M16 8V4h-4M4 12v4h4M16 12v4h-4',
   open: 'M4 4h7M4 4v12h12V9M11 9l5-5M12 4h4v4', pen: 'M4 16l1-4 8-8 3 3-8 8z', copy: 'M7 7h9v9H7zM4 13V4h9', trash: 'M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10', talk: 'M3 4h14v9H8l-4 3v-3H3z', moon: 'M15 12A6.500 6.500 0 1 1 8.500 4a5 5 0 0 0 6.500 8z',
   versions: 'M3 10h14M6 10a1.500 1.500 0 1 0 .1 0M13 10a2.500 2.500 0 1 0 .1 0', mix: 'M5 3c0 7 10 7 10 14M15 3c0 7-10 7-10 14M6 6h8M6 14h8', lock: 'M5 9h10v8H5zM7 9V6a3 3 0 0 1 6 0v3', star: 'M10 3l2.200 4.500 5 .7-3.600 3.500.9 5-4.500-2.400L5.500 16.700l.9-5L2.800 8.200l5-.7z',
   undo: 'M8 5L3 10l5 5M3 10h9a4 4 0 0 1 4 4', compare: 'M7 4L3 8l4 4M3 8h9M13 8l4 4-4 4M17 12H8', bell: 'M10 3a4.500 4.500 0 0 0-4.500 4.500V11L4 14h12l-1.500-3V7.500A4.500 4.500 0 0 0 10 3zM8.500 16.500h3', smile: 'M10 3a7 7 0 1 0 .1 0M7.500 8v.5M12.500 8v.5M7 12c1.500 2 4.500 2 6 0',
