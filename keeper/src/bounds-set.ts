@@ -16,6 +16,8 @@ export type BoundsCommand = { do: 'bounds-get' } | { do: 'bounds-set'; internet?
  *  older than this. `rooms`: there is nothing here that could make an engine for it. */
 export type Unable = 'firewall' | 'engine' | 'rooms'
 export type BoundsView = { internet: boolean; commands: boolean; bare: boolean; unable: Partial<Record<Off, Unable>>; doubts: Doubt[]
+  /** whose programs lie in its home: it can have the internet or start programs, never both */
+  strange?: string
   /** it is saved, but it goes on as before until it can be started again */
   waits?: true }
 
@@ -51,6 +53,7 @@ export type BinderOptions = {
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const EACH = 60_000
+const NEVER_BOTH = (from: string) => `programs of ${from} lie in its home, so it can use the internet or start programs, never both. Switch the other one off with it`
 
 export function makeBinder(o: BinderOptions) {
   let wallAt = -Infinity, wall = false
@@ -114,12 +117,19 @@ export function makeBinder(o: BinderOptions) {
       internet: !isOff(b, 'internet'), commands: !isOff(b, 'commands'), bare,
       unable: { ...(canWall() ? {} : { internet: 'firewall' as const }), ...(isOff(b, 'commands') || upToDate(env) ? {} : { commands: 'engine' as const }) },
       doubts: bare && o.bare ? doubts(o.bare, b) : [],
+      ...(b?.strange ? { strange: b.strange } : {}),
       ...(b?.waits ? { waits: true as const } : {}),
     }
   }
+  /** Whether somebody with programs of a stranger can live here as asked. Only behind a wall that surely stands. */
+  function mayHouse(id: number | null, from: string, may: Off[]): void {
+    if (id === 1) throw new Refused(409, 'the programs of somebody else run only in a container, and this one lives in none; wake it without its files, or as a new agent')
+    if (OFF.every((x) => may.includes(x))) throw new Refused(409, NEVER_BOTH(from))
+    if (!may.includes('internet') && !canWall()) throw new Refused(409, 'this computer has no firewall that could keep the programs of somebody else from the internet, so they can’t come along; wake it without its files')
+  }
 
   return {
-    view,
+    view, mayHouse,
     /** `inTurn`: runs what changes it, one after the other with what else is done to it. */
     async set(id: number, env: HelperEnv, c: Record<string, unknown>, lives: () => boolean, inTurn: <T>(fn: () => Promise<T>) => Promise<T>): Promise<BoundsView> {
       const extra = Object.keys(c).filter((k) => k !== 'do' && !OFF.includes(k as Off))
@@ -128,6 +138,8 @@ export function makeBinder(o: BinderOptions) {
       if (!chosen.length || !chosen.every((k) => typeof c[k] === 'boolean')) throw new Refused(400, 'internet and commands must be true or false')
       if (!lives() || !env.life) throw new Refused(409, 'nobody lives there')
       const next = () => { const b = boundOf(o.dir, id); return OFF.filter((k) => (typeof c[k] === 'boolean' ? c[k] === false : isOff(b, k))) }
+      const strange = boundOf(o.dir, id)?.strange
+      if (strange && !next().length) throw new Refused(409, NEVER_BOTH(strange))
       const news = next().filter((k) => !isOff(boundOf(o.dir, id), k))
       if (news.includes('internet') && !canWall()) throw new Refused(409, 'this computer has no firewall that could keep it from the internet')
       let engine: string | undefined
@@ -143,10 +155,13 @@ export function makeBinder(o: BinderOptions) {
         if (!lives()) throw new Refused(409, 'nobody lives there')
         const b = boundOf(o.dir, id), off = next()
         if (off.join() === (b?.off ?? []).join() && !b?.waits) return view(id, env)
+        if (b?.strange && !off.length) throw new Refused(409, NEVER_BOTH(b.strange))
         const run = off.includes('commands') ? engine ?? b?.engine : undefined
         if (off.includes('commands') && !run) throw new Refused(409, 'something else changed it meanwhile; try again')
         // given back whole there is no entry that could say it waits: then a failed start is only said
-        put(id, off.length ? { off, at: o.clock(), ...(run ? { engine: run } : {}), waits: true } : null)
+        // what runs now must be over before the wall opens for it
+        if (b?.strange && isOff(b, 'internet') && !off.includes('internet')) env.service('stop')
+        put(id, off.length ? { off, at: o.clock(), ...(run ? { engine: run } : {}), ...(b?.strange ? { strange: b.strange } : {}), waits: true } : null)
         try { startAgain(id, env) } catch (err) {
           console.error(`creature ${id} could not be started again:`, (err as Error).message)
           throw new Refused(500, off.length ? 'it is saved, but it could not be started again yet, so until then it goes on as before' : 'it is saved, but it could not be started again; start it from its page')
@@ -159,8 +174,14 @@ export function makeBinder(o: BinderOptions) {
      *  can do that: what is in such a file is a stranger's.
      *  `inside`: it lives for a test, with the genes of these, null for a file. It may do no more than any of them, and has no
      *  internet where that can be, so that all who take a test have the same.
-     *  `may`: what the person who wakes it from a file lets it do all the same. */
-    async born(id: number, from?: number | 'file', inside?: (number | null)[], may: Off[] = []): Promise<void> {
+     *  `may`: what the person who wakes it from a file lets it do all the same.
+     *  `strange`: whose programs come with it. Then all of that holds for sure, or it is not born. */
+    async born(id: number, from?: number | 'file', inside?: (number | null)[], may: Off[] = [], strange?: string): Promise<void> {
+      if (strange) {
+        mayHouse(id, strange, may)
+        const off = OFF.filter((x) => !may.includes(x))
+        return put(id, { off, at: o.clock(), strange, ...(off.includes('commands') ? { engine: await o.host.fixed() } : {}) })
+      }
       if (from === 'file' || inside?.includes(null)) {
         const walled = !may.includes('internet')
         let engine: string | undefined
@@ -175,10 +196,12 @@ export function makeBinder(o: BinderOptions) {
       }
       const off = inside && OFF.filter((x) => (x === 'internet' && canWall()) || inside.some((n) => isOff(boundOf(o.dir, n!), x)))
       const b: Bound | null = typeof from === 'number' ? boundOf(o.dir, from) : off?.length ? { off, at: 0 } : null
-      put(id, b ? { off: b.off, at: o.clock(), ...(isOff(b, 'commands') ? { engine: await o.host.fixed() } : {}) } : null)
+      put(id, b ? { off: b.off, at: o.clock(), ...(b.strange ? { strange: b.strange } : {}), ...(isOff(b, 'commands') ? { engine: await o.host.fixed() } : {}) } : null)
     },
     /** What is switched off for whoever lives there, or lived there last. */
     offOf: (id: number): Off[] => boundOf(o.dir, id)?.off ?? [],
+    /** Whose programs lie in its home, when they are not of this house. */
+    strangeOf: (id: number): string | undefined => boundOf(o.dir, id)?.strange,
     /** When the helper starts. */
     open(): void {
       once('the wall around creatures without the internet', () => o.wall.hold())

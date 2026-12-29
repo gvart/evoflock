@@ -46,6 +46,8 @@ export type Sort = 'program' | 'finished' | 'media' | 'text' | 'picture' | 'lett
 /** What to look at twice. net: it asks a server. deletes: it deletes files. hidden: it starts what it puts together itself. unread: nobody can read it. key: something like a password or key in it. */
 export type FileOdd = 'net' | 'deletes' | 'hidden' | 'unread' | 'key'
 export type Looked = BroughtFile & { sort: Sort; odd: FileOdd[]; /** why it can't go along, whatever anybody ticks */ never?: 'key' | 'gone'; /** a person's own thing, perhaps: it goes only when it is ticked */ stays?: true }
+/** Whether it can be public: never what nobody can read, a recording, or anything with a key in it. */
+export const canBePublic = (f: Looked): boolean => !f.never && !f.stays && f.sort !== 'finished' && f.sort !== 'other'
 const starts = (b: Buffer, ...l: string[]) => l.some((x) => b.subarray(0, x.length / 2).toString('hex') === x)
 const EXT = /\.([a-z0-9]+)$/i
 const LETTERS = new Set(['ttf', 'otf', 'woff', 'woff2']), PICTURES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']), MEDIA = new Set(['mp3', 'ogg', 'oga', 'opus', 'wav', 'm4a', 'aac', 'flac', 'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'aiff', 'amr'])

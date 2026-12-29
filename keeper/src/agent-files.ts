@@ -42,7 +42,7 @@ export function sweepBlobs(keeperData: string, named: ReadonlySet<string>): void
 export type Bring = { path: string; from: string; size: number; run: boolean; about?: string }
 /** What a person allowed: the mark of the whole list as they saw it, and which of them, by their places in it, go along. */
 export function allowed(l: Looked[], v: unknown, keeperData: string): Bring[] {
-  const o = (typeof v === 'object' && v !== null ? v : {}) as { mark?: unknown; take?: unknown }
+  const { trust: _, ...o } = (typeof v === 'object' && v !== null ? v : {}) as { mark?: unknown; take?: unknown; trust?: unknown }
   if (Object.keys(o).some((k) => k !== 'mark' && k !== 'take') || typeof o.mark !== 'string' || !Array.isArray(o.take) || !o.take.every((n) => Number.isInteger(n) && n >= 0 && n < l.length)) throw new Refused(400, 'files must say which list was allowed (mark), and which of it goes along (take)')
   if (o.mark !== filesMark(l)) throw new Refused(409, 'its files are not the ones you allowed; look at them again')
   return [...new Set(o.take as number[])].map((n) => {

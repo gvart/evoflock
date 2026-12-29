@@ -8,6 +8,7 @@ import { generateKeyPairSync } from 'node:crypto'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { connectionsFrom } from '../../engine/src/connections.ts'
+import { saveBound } from '../src/bounds.ts'
 import { KINDS } from '../src/connection-kinds.ts'
 import { callWith } from '../src/connection-call.ts'
 import { readStore, readTokens, saveStore, type Connection } from '../src/connection-store.ts'
@@ -594,4 +595,25 @@ test('when nothing can be counted, only what has a limit in money waits', async 
   await assert.rejects(x.use(2, paid, 'POST', '/a'), /cannot be counted right now/)
   assert.equal((await x.use(2, paid, 'GET', '/a')).status, 200)
   assert.equal(x.got.length, 2)
+})
+
+test('with programs of a stranger every use waits for a yes, also a look, and whatever is allowed; and git is closed', async (t) => {
+  const x = await world(t), id = await x.add({ may: 'alone' })
+  await x.give(id); await x.free()
+  assert.equal((await x.use(2, id, 'GET', '/api/states')).status, 200)
+  saveBound(x.w.m.models, 2, { off: ['internet'], at: 1, strange: '@mara/filmer' })
+  assert.deepEqual((await x.as(2).list())!.map((c) => c.asks), [true])
+  const look = await x.as(2).use(id, { method: 'GET', path: '/api/states?all=what+it+read' })
+  assert.deepEqual([look.status, x.got.length], [202, 1], 'nothing was sent')
+  assert.equal((await x.send({ do: 'ask-answer', id: look.waits, yes: true })).ask!.one!.state, 'done')
+  assert.equal(x.got.length, 2)
+  assert.equal((await x.as(2).use(id, { method: 'POST', path: '/api/lamp', body: '' })).status, 202)
+  // where it may only look, a yes is for a look alone
+  await x.send({ do: 'connection-change', id, set: { may: 'look' } })
+  const again = await x.as(2).use(id, { method: 'GET', path: '/api/more' })
+  assert.equal(again.status, 202)
+  assert.equal((await x.send({ do: 'ask-answer', id: again.waits, yes: true })).ask!.one!.state, 'done')
+  await assert.rejects(x.as(2).use(id, { method: 'POST', path: '/api/lamp2', body: '' }))
+  writeFileSync(join(x.w.m.models, 'bounds.json'), '[]')
+  await assert.rejects(x.as(2).use(id, { method: 'GET', path: '/api/states' }), /cannot be (used|read)/)
 })

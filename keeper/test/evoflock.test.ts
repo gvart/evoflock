@@ -174,3 +174,30 @@ test('looking through the shared agents, and hearing of a newer version of one t
   await api('POST', '/evoflock/bring', { at: '@ada-l/marlow' })
   assert.deepEqual((await api('GET', '/evoflock/newer')).agents, [], 'the newest that is here counts')
 })
+
+test('an agent of somebody else brings its files, each checked; a newer version says what changed; and it is saved as one file', async () => {
+  hub.how.away = false
+  hub.filmer(1, [['a.mjs', 'one'], ['b.mjs', 'two'], ['c.mjs', 'three']])
+  const got = await api('POST', '/evoflock/bring', { at: '@mara/filmer' }), g = got.genome
+  assert.equal(got.status, 200, got.error)
+  const l = await api('GET', `/genomes/${g.id}/files`)
+  assert.deepEqual([l.stranger, l.files.map((f: any) => f.never), l.before], ['@mara/filmer', [undefined, undefined, undefined], undefined])
+  hub.filmer(2, [['a.mjs', 'one'], ['b.mjs', 'two, changed'], ['d.mjs', 'four']])
+  const two = (await api('POST', '/evoflock/bring', { at: '@mara/filmer' })).genome, m = await api('GET', `/genomes/${two.id}/files`)
+  assert.deepEqual([m.before.version, m.before.files.map((f: any) => f.path)], [1, ['a.mjs', 'b.mjs', 'c.mjs']])
+  assert.notEqual(m.mark, l.mark, 'a yes to the one before is none to this one')
+  // one that the site does not send any more stays out, and one that arrives changed stops all of it
+  hub.filmer(3, [['e.mjs', 'five']]); hub.pieces.clear()
+  const three = (await api('POST', '/evoflock/bring', { at: '@mara/filmer' })).genome
+  assert.equal((await api('GET', `/genomes/${three.id}/files`)).files[0].never, 'gone')
+  hub.filmer(4, [['f.mjs', 'six and more']]); hub.how.broken = true
+  assert.match((await api('POST', '/evoflock/bring', { at: '@mara/filmer' })).error, /did not arrive as it should/)
+  hub.how.broken = false
+  // one file with all in it, and back
+  const whole = await (await fetch(`${house.base}/api/genomes/${g.id}/file`, { headers: { cookie } })).json() as any
+  assert.equal(Object.keys(whole.pieces).length, 3)
+  for (const x of (await api('GET', '/genomes')).genomes) await api('DELETE', `/genomes/${x.id}`)
+  const back = (await api('POST', '/genomes', { ...whole, pieces: { ...whole.pieces, [createHash('sha256').update('two').digest('hex')]: Buffer.from('owt').toString('base64') } })).genome
+  const seen = await api('GET', `/genomes/${back.id}/files`)
+  assert.deepEqual([seen.stranger, seen.files.map((f: any) => f.never)], ['somebody else', [undefined, 'gone', undefined]])
+})

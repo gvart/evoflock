@@ -45,6 +45,7 @@ import { threadOf, whyEnded } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
 import { listBackups, readIndex } from './version-list.ts'
 import { versionsView } from './versions-view.ts'
+import { MAX_FILES } from './brought.ts'
 import { MAX_GENOME } from './genes.ts'
 import { parseGenesCommand, type GenesCommand } from './genes-read.ts'
 import { bodyHistory, bodyView, readRules } from './evolution.ts'
@@ -225,6 +226,8 @@ const DUPE_MS = 10_000 // the same text from one session this soon is a double s
 const LOCK_MS = 60_000
 const MAX_FAILS = 5
 const MAX_BODY = 64 * 1024
+/** a .genome with all that its agent brings in it */
+const MAX_WHOLE = 16 * 1024 * 1024
 const VERIFY_EVERY_MS = 30_000
 const PAGE_SIZE = 30
 const MAX_WAKE_EVENTS = 2000
@@ -1190,10 +1193,10 @@ function makeSite(o: SiteOptions) {
     if (c.do === 'genes-give') try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(c.with ? { with: c.with } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
     return sendGenome(res, r)
   }
-  function sendGenome(res: ServerResponse, r: Result) {
+  function sendGenome(res: ServerResponse, r: Result, more: object = {}) {
     if (!r.ok || !r.genome) return refusal(res, r)
     const name = r.genome.name.replace(/[/\\:*?"<>|\p{Cc}\p{Cf}]/gu, ' ').trim() || 'creature'
-    const data = Buffer.from(JSON.stringify(r.genome, null, 1))
+    const data = Buffer.from(JSON.stringify({ ...r.genome, ...more }, null, 1))
     res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(data.length), 'cache-control': 'no-store',
       'content-disposition': `attachment; filename="${name.replace(/[^ -~]/g, '_')}.genome"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (x) => `%${x.charCodeAt(0).toString(16).toUpperCase()}`)}.genome` })
     return res.end(data)
@@ -1201,8 +1204,20 @@ function makeSite(o: SiteOptions) {
   async function genomeChange(req: IncomingMessage, res: ServerResponse, id?: string) {
     let c: GenomeCommand
     // the command goes to the helper with its name first: by that it takes more than it does of any other
-    try { c = id === undefined ? { do: 'genome-add', genome: await readBody(req, MAX_GENOME + 64 * 1024) } : { do: 'genome-remove', id } } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    const pieces: [string, string][] = []
+    try {
+      if (id === undefined) {
+        const v = await readBody(req, MAX_WHOLE)
+        // a file that carries what its agent brings: the list in it is signed, and each of them is known by its checksum
+        const { pieces: p, ...genome } = typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {}
+        if (p !== undefined) for (const [sha, data] of Object.entries(obj(p))) { if (typeof data !== 'string') throw new Error('the files in it cannot be read'); pieces.push([sha, data]) }
+        if (pieces.length > MAX_FILES || Buffer.byteLength(JSON.stringify(genome)) > MAX_GENOME + 64 * 1024) throw new Error('this file is too large')
+        c = { do: 'genome-add', genome: p === undefined ? v : genome }
+      } else c = { do: 'genome-remove', id }
+    } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
     const r = await ask(c)
+    // one that does not fit the list stays out, and the list says so
+    if (r.ok) for (const [sha256, data] of pieces) await ask({ do: 'genome-piece-add', sha256, data })
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(r.card || id ? { id: r.card?.id ?? id } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
     return r.ok ? json(res, 200, r.card ? { ok: true, genome: r.card } : { ok: true }) : json(res, r.status ?? 400, { ok: false, error: r.error ?? 'the helper failed' })
   }
@@ -2238,7 +2253,7 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/genomes' && !o.scoped) { const r = await ask({ do: 'genome-list' }); return r.ok ? json(res, 200, { genomes: r.genomes ?? [] }) : refusal(res, r) }
       const gg = /^\/api\/genomes\/([a-z0-9]{12})\/give$/.exec(path)
       if (gg && !o.scoped) {
-        const q = url.searchParams, r = await ask({ do: 'genome-give', id: gg[1]!, ...(q.has('with') ? { with: q.get('with')!.split(',') } : {}), ...(q.has('name') ? { name: q.get('name')! } : {}), ...(q.has('by') ? { by: q.get('by')! } : {}), ...(q.has('licence') ? { licence: q.get('licence')! } : {}), ...(q.has('edition') ? { edition: Number(q.get('edition')) } : {}) })
+        const q = url.searchParams, r = await ask({ do: 'genome-give', id: gg[1]!, ...(q.has('with') ? { with: q.get('with')!.split(',') } : {}), ...(q.has('name') ? { name: q.get('name')! } : {}), ...(q.has('by') ? { by: q.get('by')! } : {}), ...(q.has('licence') ? { licence: q.get('licence')! } : {}), ...(q.has('edition') ? { edition: Number(q.get('edition')) } : {}), ...(q.has('files') ? { files: { mark: q.get('files')!.split(':')[0]!, take: (q.get('files')!.split(':')[1] || '').split(',').filter(Boolean).map(Number) } } : {}) })
         return r.ok ? json(res, 200, { genome: r.genome }) : refusal(res, r)
       }
       // the files that one brings along, and each of them to read: never as something the page would run
@@ -2255,7 +2270,12 @@ function makeSite(o: SiteOptions) {
       }
       const gf = /^\/api\/genomes\/([a-z0-9]{12})(\/file)?$/.exec(path)
       if (gf && !o.scoped) {
-        if (gf[2]) return genomeFile(res, { do: 'genome-get', id: gf[1]! })
+        if (gf[2]) {
+          // with what its agent brings in it, so that one file is all there is to give on
+          const r = await ask({ do: 'genome-get', id: gf[1]! }), l = r.genome?.files?.length ? await ask({ do: 'genome-files', id: gf[1]! }) : null, pieces: Record<string, string> = {}
+          for (const [n, f] of (l?.brings?.files ?? []).entries()) if (!f.never && !pieces[f.sha256]) { const p = await ask({ do: 'genome-file', id: gf[1]!, n }); if (p.ok && p.data !== undefined) pieces[f.sha256] = p.data }
+          return sendGenome(res, r, Object.keys(pieces).length ? { pieces } : {})
+        }
         const r = await ask({ do: 'genome-get', id: gf[1]! })
         return r.ok ? json(res, 200, { genome: r.genome, check: r.check }) : refusal(res, r)
       }

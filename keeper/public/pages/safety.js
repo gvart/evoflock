@@ -95,6 +95,7 @@ function may(b) {
   const has = b.internet && b.commands ? (b.bare ? 'Uses the internet, and controls the whole computer it lives on.' : 'Uses the internet and runs programs.')
     : b.commands ? 'Has no internet. It runs programs.' : b.internet ? 'Uses the internet. It can’t run programs or change its own code.' : 'Has no internet and can’t run programs. It reads and writes its own files.'
   const more = [
+    b.strange ? `Programs of ${b.strange} lie in its home, so it can have the internet or programs, never both. Every use of a connection is asked.` : '',
     b.waits ? 'It goes on as before until it can be started again, which is tried every half minute.' : '',
     b.bare && !(b.internet && b.commands) ? [BEFORE, b.doubts.includes('admin') ? 'It may still have admin rights there, and could undo this with them.' : '', b.doubts.includes('names') ? 'It can still look up the names of websites, but not open them.' : ''] : [],
     b.internet && b.unable.internet ? 'Its computer has no firewall that could keep it off the internet.' : '',
@@ -104,13 +105,15 @@ function may(b) {
 }
 const SHORT = 'It starts again right away, which cuts short what it is doing now.'
 async function allow(cx, c, what, on) {
+  // one of the two for the other, where programs of somebody else lie in its home
+  const other = on && cx.data.bounds[c.id].strange && cx.data.bounds[c.id][what === 'internet' ? 'commands' : 'internet'] ? (what === 'internet' ? 'commands' : 'internet') : null
   const b = cx.data.bounds[c.id], who = nameOf(c), net = what === 'internet'
-  const text = on ? `${SHORT}${!net && b.bare && b.internet ? ' It then controls the whole computer it lives on again.' : ''}`
+  const text = on ? `${SHORT}${other ? ` Programs of ${b.strange} lie in its home, so ${net ? 'it can’t run programs then' : 'it has no internet then'}.` : ''}${!net && b.bare && b.internet ? ' It then controls the whole computer it lives on again.' : ''}`
     : [SHORT, net ? 'It still thinks and talks to you, and the connections you gave it still work. Others on its boards may have the internet.' : 'It can still read and write files, but no longer change its own code. The first time this takes a minute.', b.bare ? 'It had full control of its computer until now, so what it set up there before can go on running.' : ''].filter(Boolean).join(' ')
   if (!await ask({ title: on ? (net ? `Let ${who} use the internet again?` : `Let ${who} run programs again?`) : net ? `Keep ${who} off the internet?` : `Stop ${who} from running programs?`, text, yes: on ? 'Let it' : net ? 'No internet' : 'No programs' })) return
   const now = (more) => cx.set({ changing: { ...cx.state.changing, [c.id]: more } })
   now(true)
-  const r = await did(() => of(c.id).put('/bounds', { [what]: on }), on ? (net ? `${who} can use the internet again.` : `${who} can run programs again.`) : net ? `${who} has no internet now.` : `${who} can’t run programs now.`)
+  const r = await did(() => of(c.id).put('/bounds', { [what]: on, ...(other ? { [other]: false } : {}) }), on ? (net ? `${who} can use the internet again.` : `${who} can run programs again.`) : net ? `${who} has no internet now.` : `${who} can’t run programs now.`)
   // also after a no: it may be saved, and only wait for its start
   const [id, seen] = r?.bounds ? [String(c.id), r.bounds] : await boundsOf(c)
   cx.data.bounds = { ...cx.data.bounds, [id]: seen }
@@ -136,6 +139,11 @@ export default {
     const first = living().slice(0, living().length > SHOWN + 1 ? SHOWN : SHOWN + 1)
     const [c, m, l, phone, site, minds, bounds] = await Promise.all([quiet(get('/costs', cx.signal)), quiet(get('/models', cx.signal)), quiet(get('/connections', cx.signal)), quiet(get('/telegram', cx.signal)), quiet(get('/evoflock', cx.signal)), Promise.all(first.map(async (x) => { const t = await quiet(of(x.id).get('/brain/topics', cx.signal)); return { c: x, n: t?.brain === 'ok' ? t.believes + t.remembers : null } })), Promise.all(shownOf(cx).map((x) => boundsOf(x, cx.signal)))])
     return { costs: c, models: m?.models ?? null, connections: l, phone, site, minds, bounds: Object.fromEntries(bounds) }
+  },
+  // whoever woke since then is asked about at once
+  drawn(cx) {
+    const news = cx.data ? shownOf(cx).filter((x) => cx.data.bounds[x.id] === undefined && !cx.asking?.has(x.id)) : []
+    if (news.length) { news.forEach((x) => (cx.asking ??= new Set()).add(x.id)); void Promise.all(news.map((x) => boundsOf(x, cx.signal))).then((l) => { if (!cx.signal.aborted) { Object.assign(cx.data.bounds, Object.fromEntries(l)); cx.draw() } }) }
   },
   view: (cx) => frame(cx, { title: 'Costs and safety', body: html`${stop(cx)}${tiles(cx)}${{ costs, reads, touches, knows }[cx.state.part]?.(cx) ?? ''}` }),
 }
