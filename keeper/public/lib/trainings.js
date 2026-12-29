@@ -2,7 +2,7 @@
 // What the house says is in house.training: { lines, limits, paused, holds, warmth, used } (GET /api/training).
 import { house } from './house.js'
 import { chip } from './parts.js'
-import { long } from './time.js'
+import { long, myClock } from './time.js'
 import { icon } from './ui.js'
 import { html } from './view.js'
 
@@ -14,8 +14,12 @@ export const newest = (l) => l.versions.at(-1)
 export const atWork = (l) => !!l && newest(l).state === 'runs'
 export const inTurn = (l) => !l.stopped && newest(l).state === 'waits'
 export const right = (l) => (l ?? []).filter((x) => x === 1).length
-/** The last version that has a score. */
-export const scored = (l) => l.versions.findLast((v) => v.own) ?? null
+/** The last version that has a score of the exam that counts now. */
+export const scored = (l) => l.versions.findLast((v) => v.own && !v.past) ?? null
+/** How much of today's part of the plan is used, in percent of that part. */
+export const usedOf = (t) => Math.min(100, Math.round((t.used / t.limits.plan) * 100))
+/** When a new day begins, by the clock of whoever reads it. An older house says no time. */
+export const nextDay = (t) => (t?.until ? `at ${myClock(t.until)}` : 'tomorrow')
 /** What waits for the person to choose: the newest of them, with the card in Talk that asks for it. */
 export function choiceOf(l) {
   const p = l.versions.flatMap((v) => v.picks ?? []).findLast((x) => !x.chosen)
@@ -34,13 +38,13 @@ export function pips(marks, of, { now = false, label } = {}) {
 }
 const lasts = (ms) => (ms < 60_000 ? '' : `, for ${long(ms)} now`)
 /** What happens right now, in one line. */
-export const doing = (l) => `${{ writing: 'The lab writes its exam', own: 'Takes the tasks that count', alone: 'The model alone takes the same tasks', practice: 'Practises with other tasks' }[l.now?.doing] ?? 'Begins'}${l.now ? lasts(Date.now() - l.now.since) : ''}`
+export const doing = (l) => `${{ writing: l.after ? 'The first exam was too easy, so the lab writes a harder one' : 'The lab writes its exam', own: 'Takes the tasks that count', alone: 'The model alone takes the same tasks', practice: 'Practises with other tasks' }[l.now?.doing] ?? 'Begins'}${l.now ? lasts(Date.now() - l.now.since) : ''}`
 /** Why nothing goes on, or that something does. */
 export function standing(l, t = house.training) {
   const v = newest(l)
   if (l.stopped) return 'You stopped it'
   if (v.state === 'runs') return doing(l)
-  if (v.state === 'waits') return { paused: 'Waits, as you paused all training', hot: 'Waits until the computer is cooler', plan: 'Waits until tomorrow, today’s part of your plan is used', asks: `Waits for your yes to ${l.trainer ?? 'its trainer'}` }[t?.holds] ?? (v.why ? `Waits. ${v.why}` : 'Waits for its turn')
+  if (v.state === 'waits') return { paused: 'Waits, as you paused all training', hot: 'Waits until the computer is cooler', plan: `Today’s part of your plan is used. It goes on ${nextDay(t)}`, asks: `Waits for your yes to ${l.trainer ?? 'its trainer'}` }[t?.holds] ?? (v.why ? `Waits. ${v.why}` : 'Waits for its turn')
   return v.state === 'done' ? `Measured` : v.why ?? 'It could not be measured'
 }
 /** Choose in Talk: the way to the one card that asks. */

@@ -1116,7 +1116,7 @@ export function makeSteward(o: StewardOptions) {
   let trained: Trainings | null = null
   /** Opened when first asked for. */
   const trainings = (): Trainings => (trained ??= makeTrainings({
-    file: trainingFile, now: o.clock, lab: (c) => trials().handle(c),
+    file: trainingFile, now: o.clock, zone: () => { const z = o.models && readDesk(o.models.dir).timeZone; return z && isZone(z) ? z : 'UTC' }, lab: (c) => trials().handle(c),
     drafts: async (creature) => {
       const env = envFor(creature), r = env && await handle({ do: 'home-drafts' }, env)
       if (!r?.ok) throw new Refused(r?.status ?? 404, r?.error ?? 'no such creature')

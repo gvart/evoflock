@@ -23,7 +23,7 @@ const line = (id: string, name: string, versions: object[], x: object = {}) => (
 const v = (n: number, own: string, alone: string, word: string, x: object = {}) => ({ n, mark: 'x', genome: 'x', at: NOW - (9 - n) * 60 * MIN, state: 'done', note: '', added: [], removed: [], run: `r${n}`, doneAt: NOW - (9 - n) * 50 * MIN, own: m(own), alone: m(alone), against: { word }, ...x })
 const ALONE = '11110111011010110100', ASKED = Array.from({ length: 20 }, (_, i) => (i === 3 ? 'One sum in this film budget is wrong. Find it, and say by how much.' : `Which row of table ${i + 1} does not add up?`))
 const TRAINING = {
-  ok: true, limits: { atOnce: 2, plan: 25, heat: 78 }, paused: false, holds: null, warmth: 71.6, used: 9,
+  ok: true, limits: { atOnce: 2, plan: 25, heat: 78 }, paused: false, holds: null, warmth: 71.6, used: 9, until: new Date(NOW).setHours(24, 0, 0, 0),
   lines: [
     line('a', 'Assay', [v(1, '01010101010101010100', ALONE, 'worse', { note: 'The first try.' }), v(2, '11110101011101010110', ALONE, 'about the same', { added: ['Say how sure you are.'] }), v(3, '11110111011111110110', ALONE, 'about the same', { added: ['Look for what is missing, not only for what is wrong.'], removed: ['Be brief.'] }), { ...v(4, '', '', ''), own: undefined, alone: undefined, doneAt: undefined, state: 'runs', added: ['Work out every total yourself before you believe one.'] }],
       { now: { doing: 'own', done: 3, of: 30, task: ASKED[3], own: m('110').concat(Array(17).fill(null)), alone: m(ALONE), since: NOW - 4 * MIN }, tests: { name: 'Exam', asked: 20 } }),
@@ -52,6 +52,7 @@ for (const [w, h, theme] of [[1440, 900, 'dark'], [390, 844, 'light']] as const)
   await expect(rows.filter({ hasText: 'Assay' })).toContainText(/16 of 20\s*Too close to call\s*alone 13/)
   await expect(rows.filter({ hasText: 'Vista' }).getByRole('link', { name: 'Choose in Talk' })).toBeVisible()
   await expect(rows.filter({ hasText: 'Juno' })).toContainText('Not measured here')
+  await expect(p.getByRole('button', { name: '72 °C, at most 2 at once, 36% of today’s part of your plan used' })).toBeVisible()
   await shot(page, `lab-${w}`)
   await fits(page)
   expect(await unreadable(page)).toEqual([])
