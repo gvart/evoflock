@@ -346,7 +346,7 @@ for (const old of [false, true]) test(old ? 'a site from before there were files
       await looks(page, 'files', 1440); await page.setViewportSize({ width: 390, height: 844 }); expect(await sideways(page)).toBe(false); await page.setViewportSize({ width: 1440, height: 900 })
       await button(page, 'Publish it without its files').click()
       await expect(card).toContainText('Its files stay here')
-      expect(last().files).toBeUndefined()
+      await expect.poll(() => last().files).toBeUndefined()
       await button(page, 'Publish it with its files').click()
       await expect(card).toContainText('Everybody gets these 2 files')
       await page.getByRole('checkbox', { name: /^I read all of it, its files too/ }).check()
