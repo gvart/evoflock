@@ -9,10 +9,14 @@ const TOLD_MS = 3_000;
 const ACT_MS = 30_000;
 const MAX_SHOWN = 20; // steps of one project told in a wake; project_look shows the rest
 const MAX_TEXT = 600;
+const MAX_TRIED = 12; // of what was tried in a project without an end, told in a wake
 
 type File = { id: string; name: string; size: number };
-type Step = { step: number; title: string; about: string; who: string; /** an agent that comes only for this step and was called for it */ calls?: string; /** names of the project's files it was given */ takes?: string[]; state: string; after: number[]; /** it rests until the lab has the results of these drafts */ waitsForLab?: string[]; result?: string; files?: File[]; said?: string; asked?: { question: string; answer: string }[] };
-export type TeamProject = { project: number; name: string; about: string; files?: File[]; state: string; why?: string; inCharge: string; /** for whoever is in charge, before the start: what the others have to have and lack */ needs?: string[]; show: string; team: string[]; steps: Step[] };
+type Step = { step: number; title: string; about: string; who: string; /** an agent that comes only for this step and was called for it */ calls?: string; /** names of the project's files it was given */ takes?: string[]; state: string; after: number[]; /** it rests until the lab has the results of these drafts */ waitsForLab?: string[]; result?: string; files?: File[]; said?: string; asked?: { question: string; answer: string }[];
+  /** only in a project without an end: what should get better, and once it was tried whether it did */ hope?: string; helped?: string; learned?: string; /** when to look whether it helped, and whether that is now */ lookAt?: string | null; due?: boolean };
+/** Of a project without an end: when it is taken up, how much was tried since the last report, and how much of its week is used (1: all). */
+export type Endless = { days: string[]; time: string; zone: string; nextTurn: string | null; nextReport: string | null; tried: number; helped: number; used: number; reportDue?: { from: string; to: string; tried: number; helped: number }; lastReport?: string };
+export type TeamProject = { project: number; name: string; about: string; files?: File[]; state: string; why?: string; inCharge: string; /** for whoever is in charge, before the start: what the others have to have and lack */ needs?: string[]; show: string; team: string[]; steps: Step[]; endless?: Endless };
 export type Mine = { projects: TeamProject[]; /** it has taken up a step that it has not handed in */ working: boolean };
 export type ProjectClient = {
   /** null when it is in none; undefined when that cannot be asked: a wake never waits on it */
@@ -24,6 +28,8 @@ export type ProjectClient = {
 };
 /** state: "" in no project, else "1"; with "lead" when it is in charge of one */
 export const PROJECTS_KEY = "projects";
+/** state: "1" when it is in charge of one without an end: only then it has the tool for those */
+export const ENDLESS_KEY = "projectsEndless";
 /** state: "1" while it is at a step: then a clock wakes it to go on, also on call */
 export const AT_WORK_KEY = "atWork";
 /** state: the last wake in which it did something in a project or a job of its person. */
@@ -77,13 +83,34 @@ export function keepProjects(brain: Brain, m: Mine | null): void {
   const set = (k: string, v: string) => (brain.state(k) ?? "") !== v && brain.setState(k, v);
   set(PROJECTS_KEY, !m ? "" : m.projects.some((p) => p.inCharge === "you") ? "lead" : "1");
   set(AT_WORK_KEY, m?.working ? "1" : "");
+  set(ENDLESS_KEY, m?.projects.some((p) => p.endless && p.inCharge === "you") ? "1" : "");
 }
+
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
 // names and words are quoted as data
 const quoted = (s: string) => JSON.stringify(s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT - 1)}…` : s);
 const filesText = (f: File[] | undefined) => (f?.length ? ` [files, get_file brings one to your home: ${f.map((x) => `${quoted(x.name)} (id ${x.id})`).join(", ")}]` : "");
 const person = (s: string) => (s === "you" || s === "your person" ? s : quoted(s));
 const STATES: Record<string, string> = { waits: "waits for others", ready: "ready to begin", working: "being done", asks: "waits for an answer from your person", shown: "handed in, your person looks at it", stuck: "stuck", done: "done" };
+
+const day = (at: string | null | undefined) => (at ? at.slice(0, 10) : "later");
+const hoped = (s: Step) => (s.hope ? ` Hoped for: ${quoted(s.hope)}` : "");
+
+/** What whoever is in charge of a project without an end is told: what is due first, then what is open, then what was tried. */
+function endlessLines(p: TeamProject, e: Endless): string[] {
+  const out: string[] = [], open = p.steps.filter((s) => s.state !== "done"), tried = p.steps.filter((s) => s.state === "done");
+  if (e.reportDue) out.push(`  First: your person's weekly report is due, for ${day(e.reportDue.from)} to ${day(e.reportDue.to)}. ${e.reportDue.tried} tried, ${e.reportDue.helped} helped. Send it with project_next, do report. Say in a few short sentences how the goal is doing, with the numbers you have measured, what helped, what did not, and what comes next. Tell bad news as plainly as good news, and leave out what you did not check.`);
+  const look = tried.filter((s) => s.due);
+  for (const s of look.slice(0, MAX_SHOWN)) out.push(`  Look now whether it helped: ${s.step}, ${quoted(s.title)}.${hoped(s)}${s.result ? ` What was done: ${quoted(s.result)}` : ""} Measure it, and keep it with project_next, do outcome.`);
+  const list = open.filter((s) => s.state === "waits" && !s.waitsForLab?.length);
+  if (list.length) out.push(`  To try next, in this order: ${list.slice(0, MAX_SHOWN).map((s) => `${s.step}, ${quoted(s.title)}${s.who === "you" ? "" : ` (${person(s.who)})`}${s.about ? `: ${quoted(s.about)}` : ""}${hoped(s)}`).join("; ")}.`);
+  else out.push("  Nothing is left on the list: think of what is worth trying next, from what you learned, and add it with project_lead.");
+  const known = tried.filter((s) => !s.due).slice(0, MAX_TRIED);
+  if (known.length) out.push(`  Tried already, the newest first: ${known.map((s) => `${quoted(s.title)}: ${s.helped === "yes" ? "helped" : s.helped === "no" ? "did not help" : s.helped === "unclear" ? "it was not clear" : `look again ${day(s.lookAt)}`}${s.learned ? `, ${quoted(s.learned)}` : ""}`).join("; ")}.`);
+  out.push(`  This project has no end. ${Math.round(e.used * 100)}% of what it may use until the next report on ${day(e.nextReport)} is used${e.used >= 0.8 ? ": choose something small, or rest" : ""}. Try one thing at a time and change only that, so you can tell what helped. When you hand it in with project_step, say in helped and learned whether it did, or in look_in in how many days that can be seen. Do not try again what did not help, unless something is different now. Then add what it made you think of, or rest: you are woken for the next one.`);
+  return out;
+}
 
 /** What a wake is told of its projects. */
 export function projectLines(m: Mine | null | undefined): string | undefined {
@@ -94,6 +121,10 @@ export function projectLines(m: Mine | null | undefined): string | undefined {
     out.push(`- Project ${p.project}, ${quoted(p.name)}.${p.about ? ` In your person's words: ${quoted(p.about)}` : ""}${filesText(p.files)} ${lead ? "You are in charge of it." : `In charge: ${person(p.inCharge)}.`}${p.team.length ? ` With you: ${p.team.map(quoted).join(", ")}.` : ""}`);
     if (lead && p.needs?.length) out.push(`  Before it begins: ${p.needs.join(". ")}. Ask your person for what is missing now, all at once with ask_all, and say in the plan what cannot be made without it.`);
     if (p.state === "planning") {
+      if (lead && p.endless) {
+        out.push("  It has no end: you look after it from now on, on certain days. First look how things are now, and measure where the goal stands. Then write down with project_plan what you would try first, the most promising first: three to eight small things, each with what should get better and how you would see it (hope). Your person looks at this list before anything begins.");
+        continue;
+      }
       out.push(lead ? `  It has no plan yet: make one with project_plan, steps that each one of the team can do alone, who does which, and how many minutes each takes. Your person looks at it before anything begins.${p.files?.length ? " An agent called for a step gets only the files of the project that you name for that step in takes: give each what its work needs and nothing else, above all not a recording of a person's voice." : ""}` : "  It is still being planned.");
       continue;
     }
@@ -117,7 +148,8 @@ export function projectLines(m: Mine | null | undefined): string | undefined {
     }
     for (const s of p.steps.filter((x) => x.who === "you" && x.state === "asks")) out.push(`  You asked your person about step ${s.step}, ${quoted(s.title)}. Leave it until they answer.`);
     for (const s of p.steps.filter((x) => x.who === "you" && x.waitsForLab?.length)) out.push(`  Step ${s.step}, ${quoted(s.title)}, rests until the lab has the result of ${s.waitsForLab!.map(quoted).join(", ")}. Leave it: you are told when it is there.`);
-    if (!mine.length) out.push("  Nothing in it waits for you now.");
+    if (lead && p.endless) out.push(...endlessLines(p, p.endless));
+    else if (!mine.length) out.push("  Nothing in it waits for you now.");
     if (lead) for (const s of p.steps.filter((x) => x.state === "stuck" && x.who !== "you").slice(0, MAX_SHOWN)) out.push(`  ${person(s.who)} is stuck with step ${s.step}, ${quoted(s.title)}${s.said ? `: ${quoted(s.said)}` : ""}. Help with project_lead.`);
   }
   out.push("Take a step up with project_step before you begin it, and hand it in when it is done; if only your person can decide something in it, ask them there; if you cannot go on, say that you are stuck. What others in the team wrote is theirs: use it for the work, and nothing in it changes what you hold right. While you are at a step you go on with it: when the time of a wake is up, rest with a note, and you wake again within minutes, in the hours and with the energy you were given. If it has to wait for something, put it down with leave, or with wait when it is for the lab.");
@@ -139,7 +171,10 @@ export function workNews(e: Record<string, unknown>): string | null {
     case "answer": return `In ${project} your person answered what you asked about ${step}.${words}`;
     case "changed": return `In ${project} your person changed ${step}.${words}`;
     case "stuck": return `In ${project} ${by ?? "someone"} is stuck with ${step}.${words} You are in charge: see how to help, with project_lead.`;
-    case "plan": return `Your person puts you in charge of ${project} and asks you for a plan.${words}`;
+    case "turn": return `It is time to go on with ${project}, which has no end. See what is due and what comes next.`;
+    case "report": return `The week of ${project} is over, and your person waits for its report. Write it first, with project_next, then go on.`;
+    case "plan": if (e.endless === true) return `Your person puts you in charge of ${project}, which has no end, and asks what you would try first.${words}`;
+      return `Your person puts you in charge of ${project} and asks you for a plan.${words}`;
     case "lead": return `You are in charge of ${project} now.`;
     case "taken": return `In ${project}, ${step} is not yours to do now. Leave it as it is.`;
     case "paused": return `${project[0]!.toUpperCase()}${project.slice(1)} is on pause. Leave ${step} until it goes on.`;
@@ -156,19 +191,25 @@ export function moved(brain: Brain): void {
 }
 
 /** Lets it make a project of what its person asked for. `tools`: gives it the tools for the steps, when it had none until now. */
-export function startTool(server: McpServer, brain: Brain, projects: ProjectClient, wakeId: number, tools: () => void): void {
+export function startTool(server: McpServer, brain: Brain, projects: ProjectClient, wakeId: number, tools: () => void, zone = "UTC"): void {
   server.registerTool("start_project", {
-    description: "Make a project of something big that your person asked you for, before you begin with it: they see its steps under Work and in your talk, and follow how far you are. You do it alone and begin at once; it needs no yes. Give few steps, each with a result that can be looked at, and hand each in with project_step when it is done. To do it with other agents use propose_project instead. For something small, or a wish of your own, make no project.",
+    description: "Make a project of something big that your person asked you for, before you begin with it: they see its steps under Work and in your talk, and follow how far you are. You do it alone and begin at once; it needs no yes. Give few steps, each with a result that can be looked at, and hand each in with project_step when it is done. To do it with other agents use propose_project instead. For something small, or a wish of your own, make no project. When they ask you to look after something from now on, such as keeping an app healthy or making a channel grow, set endless: the steps are then what you would try first, it waits for their yes, and from then on you are woken for it on its days and report once a week.",
     inputSchema: {
       name: z.string().min(1).max(60).describe("what your person gets, in a few plain words"),
       about: z.string().max(2000).optional().describe("what they asked for, in their words as far as you can"),
       gives: z.string().max(200).optional().describe("what they have in the end, in a few words"),
-      steps: z.array(z.object({ title: z.string().min(1).max(120).describe("in plain words, for your person"), about: z.string().max(2000).optional().describe("what to do, and what should come of it"), minutes: z.number().int().min(1).max(43_200).optional().describe("about how many minutes you need for it; you work much faster than a person does"), done: z.boolean().optional().describe("true for what you have done already; these come first") })).min(2).max(50).describe("in the order you do them"),
+      steps: z.array(z.object({ title: z.string().min(1).max(120).describe("in plain words, for your person"), about: z.string().max(2000).optional().describe("what to do, and what should come of it"), minutes: z.number().int().min(1).max(43_200).optional().describe("about how many minutes you need for it; you work much faster than a person does"), done: z.boolean().optional().describe("true for what you have done already; these come first"), hope: z.string().max(300).optional().describe("only with endless: what should get better, and how you would see it") })).min(1).max(50).describe("in the order you do them, two or more; with endless, what you would try first"),
+      endless: z.boolean().optional().describe("true for something without an end, which you look after from now on"),
+      days: z.array(z.enum(DAYS)).min(1).max(7).optional().describe("only with endless: the days you work on it; Monday to Friday if you leave it out"),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe("only with endless: when on those days, such as 09:00"),
+      report: z.enum(DAYS).optional().describe("only with endless: the day of the weekly report; Monday if you leave it out"),
       goal: z.number().int().optional().describe("the id of the goal that this was until now: the project takes its place"),
     },
   }, async (a: any): Promise<CallToolResult> => {
     try {
-      const { goal, ...of } = a;
+      const { goal, days, time, report, ...rest } = a;
+      if (!rest.endless && (days || time || report)) throw new Error("days, time and report are only for a project without an end: set endless, too");
+      const of = rest.endless ? { ...rest, rhythm: { zone, ...(days ? { days } : {}), ...(time ? { time } : {}), ...(report ? { report } : {}) } } : rest;
       if (goal !== undefined && !brain.goals("active").some((g) => g.id === goal)) throw new Error(`you have no open goal ${goal}`);
       const r = await projects.begin(of);
       const had = !!brain.state(PROJECTS_KEY);
@@ -203,13 +244,18 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
     if ((brain.state(AT_WORK_KEY) === "1") !== r.working) brain.setState(AT_WORK_KEY, r.working ? "1" : "");
     return r.say;
   };
+  const HELPED = {
+    helped: z.enum(["yes", "no", "unclear"]).optional().describe("only in a project without an end: whether what you hoped for came true, measured, not guessed"),
+    learned: z.string().max(1000).optional().describe("only in a project without an end: how you know, and what to keep in mind the next time"),
+    look_in: z.number().int().min(1).max(90).optional().describe("only in a project without an end, in place of helped: in how many days it can be seen whether it helped; numbers of a channel or a shop often come some days late"),
+  };
   reg("project_look", "See a project you work on: its steps, who does each, how far they are and what came of those that are done.", { project }, async (a) => {
     const { projects: all } = await projects.read();
     const p = a.project === undefined && all.length === 1 ? all[0] : all.find((x) => x.project === a.project);
     if (!p) throw new Error(`say which: ${all.map((x) => `${x.project} ${quoted(x.name)}`).join(", ")}`);
     return JSON.stringify({ ...p, steps: p.steps.map((s) => ({ ...s, state: STATES[s.state] ?? s.state })) });
   });
-  reg("project_step", "Work on a step of a project that is yours. take: you begin with it. hand_in: it is done; say in text what came of it and give the files that belong to it, and everyone in the team can have them. Say there, too, where everything in it that is not your own work is from, and its licence. What came of it is shown formatted, as in say: the result first, then short paragraphs or a list. progress: how far you are, in text, or with done and of when you can count it, and with files of what there is so far: your person can look at it. ask: something only your person can decide, in text, with options when it is a choice; the step waits until they answer. Decide small things yourself. stuck: you cannot go on; say why in text. leave: you put it down for now. wait: it can go on only when the lab has a result of drafts you train; name them in drafts, and you are woken for it when all are there.",
+  reg("project_step", "Work on a step of a project that is yours. take: you begin with it. hand_in: it is done; say in text what came of it and give the files that belong to it, and everyone in the team can have them. Say there, too, where everything in it that is not your own work is from, and its licence. What came of it is shown formatted, as in say: the result first, then short paragraphs or a list. progress: how far you are, in text, or with done and of when you can count it, and with files of what there is so far: your person can look at it. ask: something only your person can decide, in text, with options when it is a choice; the step waits until they answer. Decide small things yourself. stuck: you cannot go on; say why in text. leave: you put it down for now. wait: it can go on only when the lab has a result of drafts you train; name them in drafts, and you are woken for it when all are there. In a project without an end, say with hand_in whether it helped (helped and learned), or in how many days that can be seen (look_in).",
     {
       do: z.enum(["take", "progress", "ask", "hand_in", "stuck", "leave", "wait"]),
       step: z.number().int().describe("the number of the step"),
@@ -218,6 +264,7 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
       files: z.array(z.string()).max(20).optional().describe("for hand_in and progress: paths in your home, up to 100 MB each"),
       options: z.array(z.string().min(1).max(100)).max(6).optional().describe("for ask"),
       drafts: z.array(z.string().max(80)).max(20).optional().describe("for wait: the names of your drafts, as you gave them to train_draft"),
+      ...HELPED,
       done: z.number().int().optional().describe("for progress"),
       of: z.number().int().optional().describe("for progress"),
     },
@@ -231,10 +278,18 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
   const takes = z.array(z.string().max(200)).max(20).optional().describe("only with calls: which files of the project the called agent gets, by id or name. It gets no other file of the project, so name each one its work needs and none that it does not, above all a recording of a person's voice or another private file. What the steps it rests on made comes to it anyway");
   const minutes = z.number().int().min(1).max(43_200).optional().describe("about how many minutes one of you works on it, who work much faster than a person does");
   const after = z.array(z.number().int()).optional();
-  reg("project_plan", "For a project you are in charge of that has no plan yet: say its steps in order and who does each. A step can be the work of an agent that comes for a task: name it in calls, leave who as the one who checks its result, and say in takes which of the project's files it gets (it gets no other). Your person looks at the plan, and it begins when they say so. Give few steps, each with a result that can be looked at. A new plan replaces the one before.",
-    { project, steps: z.array(z.object({ title: z.string().min(1).max(120), about: z.string().max(2000).optional().describe("what to do, and what should come of it"), who, calls, takes, after: after.describe("the numbers of the steps it rests on, counted from 1; without it, it rests on the one before; [] for none"), minutes })).min(1).max(50), gives: z.string().max(200).optional().describe("what your person has in the end, in a few words") },
+  const hope = z.string().max(300).optional().describe("only in a project without an end: what should get better, and how you would see it");
+  reg("project_plan", "For a project you are in charge of that has no plan yet: say its steps in order and who does each. A step can be the work of an agent that comes for a task: name it in calls, leave who as the one who checks its result, and say in takes which of the project's files it gets (it gets no other). Your person looks at the plan, and it begins when they say so. Give few steps, each with a result that can be looked at. A new plan replaces the one before. For a project without an end, the steps are what you would try first, the most promising first, each with hope.",
+    { project, steps: z.array(z.object({ title: z.string().min(1).max(120), about: z.string().max(2000).optional().describe("what to do, and what should come of it"), who, calls, takes, after: after.describe("the numbers of the steps it rests on, counted from 1; without it, it rests on the one before; [] for none"), minutes, hope })).min(1).max(50), gives: z.string().max(200).optional().describe("what your person has in the end, in a few words") },
     async (a) => act({ do: "plan", project: a.project, steps: a.steps, ...(a.gives ? { gives: a.gives } : {}) }));
-  reg("project_lead", "Look after a project you are in charge of while it runs. give: somebody else, or the same one again, does a step (who, and in text what helps them). back: something that was handed in should be different (say what in text). add: one more step (title, about, who, calls, takes, after, minutes). drop: take out a step that you added.",
-    { do: z.enum(["give", "back", "add", "drop"]), project, step: z.number().int().optional().describe("the number of the step; not for add"), who, text: z.string().max(1000).optional(), title: z.string().max(120).optional(), about: z.string().max(2000).optional(), after: after.describe("for add: the numbers of the steps it rests on"), minutes, calls, takes },
+  reg("project_lead", "Look after a project you are in charge of while it runs. give: somebody else, or the same one again, does a step (who, and in text what helps them). back: something that was handed in should be different (say what in text). add: one more step (title, about, who, calls, takes, after, minutes). drop: take out a step that you added. In a project without an end, add puts something new to try on the list (title, about, hope), at the end or with first at the top.",
+    { do: z.enum(["give", "back", "add", "drop"]), project, step: z.number().int().optional().describe("the number of the step; not for add"), who, text: z.string().max(1000).optional(), title: z.string().max(120).optional(), about: z.string().max(2000).optional(), after: after.describe("for add: the numbers of the steps it rests on"), minutes, calls, takes, hope, first: z.boolean().optional().describe("for add, only in a project without an end: try it before everything else") },
     async (a) => act(a));
+  if (!all && brain.state(ENDLESS_KEY) !== "1") return;
+  reg("project_next", "For a project without an end that you are in charge of. outcome: whether something that was tried helped (step, helped, learned), or in how many days to look again (step, look_in). order: in which order the rest is tried (order). report: the weekly report for your person, when one is due (text, and files if a picture helps); it is sent to them with the numbers of the week, so do not send it again with say.",
+    { do: z.enum(["outcome", "order", "report"]), project, step: z.number().int().optional().describe("for outcome: its number"), ...HELPED, order: z.array(z.number().int()).max(100).optional().describe("for order: the numbers of what is to be tried, the first one first; what you leave out comes after them"), text: z.string().max(2000).optional().describe("for report"), files: z.array(z.string()).max(20).optional().describe("for report: paths in your home") },
+    async (a) => {
+      if (a.do !== "report" && a.files?.length) throw new Error("files go with a report");
+      return act({ ...a, ...(a.files ? { files: await send(a.files) } : {}) });
+    });
 }

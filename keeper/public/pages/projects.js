@@ -11,14 +11,15 @@ import { html } from '../lib/view.js'
 import { roomOf } from '../lib/chat.js'
 import { placeOf } from '../lib/places.js'
 import { listOf } from './projects-list.js'
+import { endlessFirst, endlessGoes, endlessPlanning, endlessSub, endlessWants } from './projects-endless.js'
 import { able, and, change, copy, face, files, filesOf, KINDS_OF, limitPicks, nameIn, paidBy, short, soon } from './jobs-parts.js'
 
 const YOU = 'you', OVER = ['done', 'ended'], BEFORE = ['planning', 'planned']
 const BOOK = 'M4 4h5a3 3 0 0 1 3 3v9a2 2 0 0 0-2-2H4zM16 4h-1a3 3 0 0 0-3 3v9a2 2 0 0 1 2-2h2z'
-const at = (p, more = '') => `/team-projects/${p.id}${more}`
+export const at = (p, more = '') => `/team-projects/${p.id}${more}`
 const lane = (s) => String(s.who?.id ?? YOU)
-const here = (p) => p.steps.filter((s) => s.state !== 'dropped')
-const who = (x, w) => (x ? face(x, w, { awake: true }) : html`<span class="jyo" aria-hidden="true" style=${`width:${w}px;height:${Math.round(w * 0.92)}px`}>${icon('smile', Math.round(w * 0.7))}</span>`)
+export const here = (p) => p.steps.filter((s) => s.state !== 'dropped')
+export const who = (x, w) => (x ? face(x, w, { awake: true }) : html`<span class="jyo" aria-hidden="true" style=${`width:${w}px;height:${Math.round(w * 0.92)}px`}>${icon('smile', Math.round(w * 0.7))}</span>`)
 
 /** In which column each step stands: after all it rests on, and one below another in nobody's lane. */
 function columns(steps) {
@@ -97,7 +98,7 @@ function sentence(p, s) {
   return s.state === 'stuck' ? s.said ?? '' : s.state === 'shown' ? 'It waits for your yes.' : s.question?.text ?? ''
 }
 // what the agents of a plan have to have, as their files say: a missing connection first, with the way to connect it
-function needsBox(p) {
+export function needsBox(p) {
   const rows = (p.needs ?? []).flatMap(({ who, lack }) => { const n = who.name ?? 'An agent'; return [
     ...lack.connections.filter((c) => c.has === false).map((c) => ({ no: true, text: html`<b>${n}</b> needs ${c.name}, and may use no such connection yet.`, kind: c })),
     ...(lack.memory?.has ? [{ no: true, text: html`<b>${n}</b> needs ${lack.memory.needs} GB of memory, and may use ${lack.memory.has}. Give it more on its page, under Memory.` }] : []),
@@ -126,8 +127,8 @@ async function leaveOut(cx, p, s) {
 
 // ---- what is there already
 const share = (s) => html`<b>${s.title}</b>${s.result ? html`<div class="jres">${rich(s.result)}</div>` : s.progress?.text ? html`<div class="jres">${rich(s.progress.text)}</div>` : ''}${files(s.files.length ? s.files : s.progress?.files ?? [])}<small>${nameIn(s.who)}${s.state === 'done' ? '' : ', not finished'}${s.made ? `, mark ${s.made}` : ''}</small>`
-const something = (s) => s.result || s.files.length || s.progress?.text || s.progress?.files?.length
-function look(cx, p, one) {
+export const something = (s) => s.result || s.files.length || s.progress?.text || s.progress?.files?.length
+export function look(cx, p, one) {
   const l = one ? [one] : here(p)
   void dialog({ label: one ? one.title : 'What is there so far', wide: true, view: (close) => html`<div class="jbp"><h2 class="dlh">${one ? one.title : `${p.name}, ${p.done} of ${p.of} steps`}</h2><div class=${`spd${one ? ' one' : ''}`}>${l.map((s) => (something(s) ? html`<div>${share(s)}</div>` : html`<div class="e"><span>${s.title}<br>${nameIn(s.who)}, ${says(p, s).replace(/^[A-Z]/, (x) => x.toLowerCase())}</span></div>`))}</div><div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button></div></div>` })
 }
@@ -141,9 +142,9 @@ const ready = (p) => {
 const waits = (p) => (p.time?.waits ? `It needs you ${p.time.waits === 1 ? 'once' : `${p.time.waits} times`} on the way.` : '')
 const USED = { money: 'spent', plan: 'week', time: 'hours' }
 /** In what it is counted: by who is in it now, and by what was used so far. */
-const kindsOf = (p) => { const l = paidBy(p.team.map((x) => x.id)), was = Object.keys(USED).filter((k) => p[USED[k]] > 0); return new Set(p.team.some((x) => byId(x.id)?.pays) ? [...l, ...was] : was.length ? was : l) }
+export const kindsOf = (p) => { const l = paidBy(p.team.map((x) => x.id)), was = Object.keys(USED).filter((k) => p[USED[k]] > 0); return new Set(p.team.some((x) => byId(x.id)?.pays) ? [...l, ...was] : was.length ? was : l) }
 const usedUp = (p) => Object.keys(USED).some((k) => p[KINDS_OF[k]] !== null && p[KINDS_OF[k]] <= p[USED[k]])
-const purse = (cx, p, id) => limitPicks(kindsOf(p), (k) => p[KINDS_OF[k]], (k) => (BEFORE.includes(p.state) ? 0 : p[USED[k]]), (k, v) => change(cx, (b) => patch(at(p), b), { body: { most: p.most, mostWeek: p.mostWeek, mostHours: p.mostHours, [KINDS_OF[k]]: v } }), id)
+export const purse = (cx, p, id) => limitPicks(kindsOf(p), (k) => p[KINDS_OF[k]], (k) => (BEFORE.includes(p.state) ? 0 : p[USED[k]]), (k, v) => change(cx, (b) => patch(at(p), b), { body: { most: p.most, mostWeek: p.mostWeek, mostHours: p.mostHours, [KINDS_OF[k]]: v } }), id)
 function gets(cx, p) {
   const l = here(p), any = l.some(something), open = !OVER.includes(p.state)
   return html`<aside class="jgt"><h2 class="lab">${open ? 'What you get' : 'What you got'}</h2>${any ? html`<button type="button" class="bok" onclick=${() => look(cx, p)} aria-label="Look inside"><b>${short(p.name, 60)}</b><span>${p.done} of ${p.of} steps</span></button>` : html`<div class="nob" aria-hidden="true">${icon(BOOK, 54, 1.2)}</div>`}
@@ -154,11 +155,13 @@ function gets(cx, p) {
 // ---- what waits for the person
 const typed = (cx, k) => cx.state.words?.[k] ?? ''
 const type = (cx, k) => (_e, t) => cx.set({ words: { ...cx.state.words, [k]: t.value } })
-function field(cx, w, { label, go, send, must = true, more = '' }) {
+export function field(cx, w, { label, go, send, must = true, more = '' }) {
   const k = `${w.kind}${w.id}`, id = `w${k}`
   return html`<form class="jwf" onsubmit=${async (e) => { e.preventDefault(); const text = typed(cx, k).trim(); if (must && !text) return; if (await send(text)) cx.set({ words: { ...cx.state.words, [k]: '' }, no: null }) }}><label class="vh" for=${id}>${label}</label><input id=${id} class="fd" maxlength="1000" placeholder=${label} value=${typed(cx, k)} oninput=${type(cx, k)}><button type="submit" class="btn pri" ?disabled=${must && !typed(cx, k).trim()}>${go}</button>${more}</form>`
 }
-function wants(cx, p, w) {
+export function wants(cx, p, w) {
+  const its = p.endless && w.kind === 'still' && !w.step ? endlessWants(cx, p, w) : null
+  if (its) return its
   const s = w.step && p.steps.find((x) => x.id === w.step.id), x = { id: w.creature, name: nameOf(byId(w.creature)) || 'Somebody' }, n = x.name, yes = (b, words) => change(cx, (v) => post(`/asks/${w.id}`, v), { body: b, words })
   const box = (say, inside, more = '') => html`<section class="askb" key=${`${w.kind}${w.id}`}>${who(w.kind === 'yours' ? null : x, 46)}<div class="jsx"><p class="jas">${say}</p>${more}</div>${inside}</section>`
   if (w.kind === 'question') { const answer = (text) => change(cx, (b) => post(at(p, `/steps/${s.id}/answer`), b), { body: { text }, words: `${n} goes on with it.` }); return box(`${n} asks: ${s.question?.text ?? w.text}`, html`${w.options.length ? html`<div class="tg">${w.options.map((o, i) => html`<button type="button" class=${`btn${i ? '' : ' pri'}`} onclick=${() => answer(o)}>${o}</button>`)}</div>` : ''}${field(cx, w, { label: w.options.length ? 'Or in your own words' : 'Your answer', go: 'Answer', send: answer })}`, html`<p class="sm">About “${s.title}”</p>`) }
@@ -171,7 +174,7 @@ function wants(cx, p, w) {
 }
 
 // ---- before the start
-const leads = (cx, p) => pick({ value: p.lead?.id ?? YOU, label: 'In charge', options: [...p.team.map((x) => ({ value: x.id, label: nameIn(x) })), { value: YOU, label: 'You' }], onchange: (v) => change(cx, (b) => patch(at(p), b), { body: { lead: idOr(v) } }) })
+export const leads = (cx, p) => pick({ value: p.lead?.id ?? YOU, label: 'In charge', options: [...p.team.map((x) => ({ value: x.id, label: nameIn(x) })), { value: YOU, label: 'You' }], onchange: (v) => change(cx, (b) => patch(at(p), b), { body: { lead: idOr(v) } }) })
 function planning(cx, p) {
   const c = byId(p.lead?.id), n = nameIn(p.lead), s = stateOf(c)
   const now = s.is === 'paused' ? `${n} is on pause. It makes the plan when the pause is over.` : s.is === 'awake' ? `${n} is awake. This takes a few minutes.` : `${n} has to wake up for this, so it takes a few minutes. In its hours for sleep it waits.`
@@ -201,8 +204,8 @@ function result(p) {
   const l = here(p), end = l.filter((s) => s.state === 'done' && something(s) && !l.some((x) => x.after.includes(s.n)))
   return end.length ? html`<div class="ppr"><span class="pk">${who(end[0].who, 76)}</span><h2>${p.gives ?? p.name}</h2><p class="by">Made by ${and([...new Set(l.map((s) => (s.who ? nameIn(s.who) : 'you')))])}</p>${end.map((s) => html`<div key=${s.id}>${end.length > 1 ? html`<b>${s.title}</b>` : ''}${s.result ? html`<div class="jtx" tabindex="0" role="region" aria-label=${s.title}>${rich(s.result)}</div>` : ''}${files(s.files)}</div>`)}</div>${end.some((s) => s.result) ? html`<div class="tg jun"><button type="button" class="tx" onclick=${() => copy(end.map((s) => s.result).filter(Boolean).join('\n\n'))}>Copy</button></div>` : ''}` : ''
 }
-const WHAT = { 'handed over': 'A new agent took over the work', began: (n) => `${n} made a project of what you asked`, made: 'You made the project', planned: (n) => `${n} made a plan`, 'no plan': 'You asked for another plan', started: 'You started it', paused: 'You paused it', money: 'What it may use was used up', 'goes on': 'It went on', ended: 'You ended it', changed: 'You changed it', added: (n) => `${n} added a step`, dropped: (n) => `${n} left a step out`, gave: (n) => `${n} passed it on`, took: (n) => `${n} took it up`, 'waits for the lab': (n) => `${n} waits for the Lab`, lab: 'The Lab has the result', 'handed in': (n) => `${n} handed it in`, left: (n) => `${n} put it down`, asked: (n) => `${n} asked you`, answered: 'You answered', stuck: (n) => `${n} is stuck`, back: (n) => `${n} sent it back`, did: 'You did your step', yes: 'You said yes', done: 'All is done', 'let go': (n) => `${n} had no step left and is out of the team`, gone: 'Somebody of the team is not there any more' }
-function log(cx, p) {
+const WHAT = { 'handed over': 'A new agent took over the work', began: (n) => `${n} made a project of what you asked`, made: 'You made the project', planned: (n) => `${n} made a plan`, 'no plan': 'You asked for another plan', started: 'You started it', paused: 'You paused it', money: 'What it may use was used up', 'goes on': 'It went on', ended: 'You ended it', changed: 'You changed it', added: (n) => `${n} added a step`, dropped: (n) => `${n} left a step out`, gave: (n) => `${n} passed it on`, took: (n) => `${n} took it up`, 'waits for the lab': (n) => `${n} waits for the Lab`, lab: 'The Lab has the result', 'handed in': (n) => `${n} handed it in`, left: (n) => `${n} put it down`, asked: (n) => `${n} asked you`, answered: 'You answered', stuck: (n) => `${n} is stuck`, back: (n) => `${n} sent it back`, did: 'You did your step', yes: 'You said yes', done: 'All is done', 'let go': (n) => `${n} had no step left and is out of the team`, gone: 'Somebody of the team is not there any more', 'looks later': (n) => `${n} looks at it again later`, 'helped yes': 'It helped', 'helped no': 'It didn’t help', 'helped unclear': 'Nobody can say if it helped', reported: (n) => `${n} sent its report`, 'new week': 'A new week began, and it went on' }
+export function log(cx, p) {
   const l = cx.data.log
   return html`<div class="jlg"><button type="button" class="tx" aria-expanded=${String(!!cx.state.log)} onclick=${() => { cx.set({ log: !cx.state.log }); if (cx.state.log) void cx.reload() }}>What happened</button>${cx.state.log && l ? html`<ol>${l.map((x) => { const f = WHAT[x.what] ?? x.what, s = p.steps.find((y) => y.n === x.step), n = x.by ? nameIn(x.by) : x.app ? 'The app' : 'You'; return html`<li><small>${when(x.at)}</small><span>${typeof f === 'function' ? f(n) : f}${s ? `: ${s.title}` : ''}${x.words && x.words !== s?.title ? html`<i>“${x.words}”</i>` : ''}</span></li>` })}</ol>` : ''}</div>`
 }
@@ -211,6 +214,7 @@ function running(cx, p, w) {
   return html`${w.map((x) => wants(cx, p, x))}<div class=${`jrn${p.alone ? ' solo' : ''}`}><div class="jrm">${over ? result(p) : ''}${p.alone ? stepList(cx, p) : html`${isPhone() ? html`<h2 class="lnh">Who does what</h2>` : ''}<div class="lnb">${board(cx, p, true)}</div>${stepBox(cx, p, selected(cx, p))}`}${over ? '' : html`<div class="tg jmr">${adds(cx, p)}</div>`}${log(cx, p)}</div>${gets(cx, p)}</div>`
 }
 function sub(p) {
+  if (p.endless) return endlessSub(p)
   const lead = p.alone ? `${nameIn(p.lead)} does it` : p.lead ? `${nameIn(p.lead)} is in charge` : 'You are in charge'
   if (p.state === 'planning') return `${lead}. The plan comes first.`
   if (p.state === 'planned') return `${lead}. It has not started.`
@@ -239,7 +243,7 @@ function one(cx, p) {
   // the head of its place says its name and has its talk
   const talks = p.startedAt && !OVER.includes(p.state), placed = !!placeOf(p.room)
   return html`<div class="mainx jbp" key=${`p${p.id}`}><header class="hdx"><div>${p.alone || !placed ? html`<a class="tx" href=${p.alone && roomOf(p.room) ? cx.href('work', { sub: ['in', p.room] }) : cx.href('work')}>${icon('back', 18)}${p.alone && roomOf(p.room) ? `Work of ${nameIn(p.lead)}` : 'Work'}</a>` : ''}<h1 class=${placed && !p.alone ? 'vh' : ''}>${p.name}</h1><p class="ss">${sub(p)}</p></div><div class="tg">${talks && p.alone ? (byId(p.lead.id)?.alive ? html`<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: p.lead.id, about: short(p.name, 60) })}>Talk about it</button>` : '') : ''}${p.state === 'running' ? html`<button type="button" class="btn" onclick=${() => act('pause', 'It is on pause.')}>Pause</button>` : p.state === 'paused' && !broke ? html`<button type="button" class="btn pri" onclick=${() => act('go', 'It goes on.')}>Go on</button>` : ''}${OVER.includes(p.state) ? '' : html`<button type="button" class="btn" onclick=${() => end(cx, p)}>End it</button>`}</div></header>
-${p.about && short(p.about, 60) !== p.name ? html`<p class="jab">You asked: “${p.about}”</p>` : ''}${OVER.includes(p.state) ? files(p.files) : filesOf(p.files, (l) => change(cx, (b) => patch(at(p), b), { body: { files: l.map((f) => f.id) } }))}${p.state === 'planning' ? html`${w.map((x) => wants(cx, p, x))}${planning(cx, p)}` : p.state === 'planned' ? planned(cx, p, w) : running(cx, p, w)}${!p.alone && ['running', 'paused'].includes(p.state) ? askBox(cx, p) : ''}</div>`
+${p.about && short(p.about, 60) !== p.name ? html`<p class="jab">You asked: “${p.about}”</p>` : ''}${OVER.includes(p.state) ? files(p.files) : filesOf(p.files, (l) => change(cx, (b) => patch(at(p), b), { body: { files: l.map((f) => f.id) } }))}${p.state === 'planning' ? html`${w.map((x) => wants(cx, p, x))}${p.endless ? endlessPlanning(cx, p) : planning(cx, p)}` : p.endless ? (p.state === 'planned' ? endlessFirst(cx, p, w) : endlessGoes(cx, p, w)) : p.state === 'planned' ? planned(cx, p, w) : running(cx, p, w)}${!p.endless && !p.alone && ['running', 'paused'].includes(p.state) ? askBox(cx, p) : ''}</div>`
 }
 
 const idOf = (cx) => (/^\d+$/.test(cx.sub[0] ?? '') ? Number(cx.sub[0]) : null)

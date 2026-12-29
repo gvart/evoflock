@@ -40,7 +40,7 @@ const asked = ({ e, room }) => html`<li key=${`e${e.key}`}><a class=${`wyc ${e.p
 /** One thing on its way: whoever does it walks along the line, as far as it is. */
 function track(cx, r) {
   const m = menuOf(r), at = Math.round(Math.max(0, Math.min(1, r.part ?? 0)) * 100)
-  return html`<li key=${r.key}><a class="wtr" data-cx=${m['data-cx']} data-id=${m['data-id']} href=${cx.href(...r.to)}><span class="wtt"><b class="el">${r.title}</b><span class="sm el">${[namesOf(r), r.note].filter(Boolean).join(', ')}</span></span><span class="wtl"><u style=${`width:${at}%`}></u><span class="wtw" style=${`left:${at}%;--at:-${at}%`}>${r.who.slice(0, 3).map((w) => whoIs(w, 46))}</span>${icon(FLAG, 22)}</span><span class="wth"><span class="el" title=${r.how}>${r.how}</span><span class="sm">${r.when}</span></span></a></li>`
+  return html`<li key=${r.key}><a class="wtr" data-cx=${m['data-cx']} data-id=${m['data-id']} href=${cx.href(...r.to)}><span class="wtt"><b class="el">${r.title}</b><span class="sm el">${[namesOf(r), r.note].filter(Boolean).join(', ')}</span></span><span class="wtl"><u style=${`width:${at}%`}></u><span class="wtw" style=${`left:${at}%;--at:-${at}%`}>${r.who.slice(0, 3).map((w) => whoIs(w, 46))}</span>${icon(r.round ? LOOP : FLAG, 22)}</span><span class="wth"><span class="el" title=${r.how}>${r.how}</span><span class="sm">${r.when}</span></span></a></li>`
 }
 const FLAG = 'M5 18V3h9l-2 3.500 2 3.500H5'
 const LOOP = 'M4 9a6.500 6.500 0 0 1 11.500-2.500L17 8M17 4v4h-4M16 11a6.500 6.500 0 0 1-11.500 2.500L3 12M3 16v-4h4', SOME_CARDS = 5

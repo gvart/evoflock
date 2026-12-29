@@ -4,7 +4,7 @@
 import { nameOf, byId } from '../lib/house.js'
 import { pc, usd } from '../lib/jar.js'
 import { clock, date, DAY, HOUR, midnight, MIN, weekday, when } from '../lib/time.js'
-import { stepNow } from '../lib/work-card.js'
+import { farSays, stepNow } from '../lib/work-card.js'
 import { daysSay, short } from './jobs-parts.js'
 
 export const FITS = { id: 'fit', name: 'Whoever fits best' }
@@ -42,9 +42,11 @@ function ofProject(p, waiting) {
   const one = (key, s, title, who, how, at, o = {}) => ({ key: `${group}${key}`, s, title, who, how, when: s === 'w' || s === 'g' ? age(at) : '', cost: '', to, at, group, fresh: false, ...o })
   if (OVER.includes(p.state)) return [one('', 'd', p.name, p.team, p.state === 'done' ? 'Done' : 'Ended early', p.endedAt, { when: when(p.endedAt), cost: cost(p.spent, p.week), group: 'over', fresh: p.fresh > 0 })]
   if (p.state === 'planning') { const still = w.find((x) => x.kind === 'still'); return [one('plan', still ? 'w' : 'g', 'Make the plan', [p.lead], still ? ASKS.still : 'Thinks about it', still?.at ?? p.createdAt)] }
-  if (p.state === 'planned') { const plan = w.find((x) => x.kind === 'plan'); return [one('plan', 'w', p.of ? 'Start the plan?' : 'Write the steps', p.of ? p.team : [null], p.of ? `Your yes, ${p.of} ${p.of === 1 ? 'step' : 'steps'}` : ASKS.yours, plan?.at ?? p.createdAt)] }
+  if (p.state === 'planned') { const plan = w.find((x) => x.kind === 'plan'); return [one('plan', 'w', p.of ? (p.endless ? 'Begin with this list?' : 'Start the plan?') : 'Write the steps', p.of ? p.team : [null], p.of ? (p.endless ? 'Your yes' : `Your yes, ${p.of} ${p.of === 1 ? 'step' : 'steps'}`) : ASKS.yours, plan?.at ?? p.createdAt)] }
   const all = p.steps.filter((s) => s.state !== 'dropped'), out = w.filter((x) => !x.step).map((x) => one(x.kind, 'w', x.kind === 'money' ? 'Give it more, or end it' : p.name, p.team, ASKS[x.kind], x.at))
   for (const s of all) {
+    // what waits for its turn in one without an end is on its page
+    if (p.endless && s.state === 'waits' && !s.lab) continue
     const need = w.find((x) => x.step?.id === s.id), ends = p.time?.steps.find((x) => x.step === s.n)?.ends, o = { cost: cost(s.spent, s.week), to: ['projects', { sub: [p.id, s.id] }], fresh: s.fresh }
     const is = (k, how, at, more) => out.push(one(`s${s.id}`, k, s.title, [s.who], how, at, { ...o, ...more }))
     if (need) is('w', ASKS[need.kind], need.at)
@@ -73,16 +75,20 @@ const late = (a, b) => b.at - a.at
  *  on its way, however many steps it has; only a step that is for you stands for itself. */
 export function partsOf(d) {
   const rows = rowsOf(d), step = (r) => /^p\d/.test(r.group), names = new Map((d.projects?.projects ?? []).map((p) => [`p${p.id}`, p]))
-  const way = rows.filter((r) => r.s === 'g' && !step(r)), later = rows.filter((r) => r.s === 'p' && !step(r) && r.group !== 'self')
+  const way = rows.filter((r) => r.s === 'g' && !step(r)), stay = [], later = rows.filter((r) => r.s === 'p' && !step(r) && r.group !== 'self')
   for (const p of names.values()) {
     if (OVER.includes(p.state) || p.state === 'planned') continue
     const waits = rows.some((r) => r.group === `p${p.id}` && r.s === 'w'), one = { key: `whole${p.id}`, title: p.name, who: p.state === 'planning' ? [p.lead] : p.team, when: '', cost: cost(p.spent, p.week), to: ['projects', { sub: p.id }], at: p.startedAt ?? p.createdAt, fresh: p.fresh > 0 }
     if (p.state === 'planning') { if (!waits) way.push({ ...one, s: 'g', how: 'Makes the plan', part: null }) }
-    else if (p.state === 'paused') later.push({ ...one, s: 'p', how: 'On pause' })
+    else if (p.endless) {
+      // at work while something is tried, else it begins again by itself
+      const now = p.state === 'running' && stepNow(p), it = { ...one, note: farSays(p), round: true }
+      if (now) way.push({ ...it, s: 'g', how: short(now.title, 60), part: null }); else stay.push({ ...it, s: 'p', how: !p.lead ? 'Nobody does it now' : p.state === 'running' ? 'Goes on' : p.why === 'money' ? 'Its week is used up' : 'On pause', when: p.state === 'running' ? coming(p.endless.turnAt) : p.why === 'money' ? coming(p.endless.reportAt) : '', group: 'self' })
+    } else if (p.state === 'paused') later.push({ ...one, s: 'p', how: 'On pause' })
     // of what one does alone, the step it is at says more than a count
     else if (p.alone) way.push({ ...one, s: 'g', how: short(stepNow(p)?.title ?? p.name, 60), when: `${p.done} of ${p.of} steps`, part: p.of ? p.done / p.of : null, note: `from your talk, ${when(p.createdAt)}` })
     else way.push({ ...one, s: 'g', how: `${p.done} of ${p.of} steps`, part: p.of ? p.done / p.of : null })
   }
   const you = rows.filter((r) => 'wr'.includes(r.s)).map((r) => { const p = names.get(r.group); return p && p.name !== r.title ? { ...r, title: `${p.name}: ${r.title}` } : r })
-  return { you: you.sort((a, b) => (a.s === b.s ? late(a, b) : a.s === 'w' ? -1 : 1)), way: way.sort((a, b) => (b.part ?? 0) - (a.part ?? 0) || late(a, b)), self: rows.filter((r) => r.s === 'p' && r.group === 'self'), later, done: rows.filter((r) => r.s === 'd' && !step(r)).sort(late), any: rows.length > 0 }
+  return { you: you.sort((a, b) => (a.s === b.s ? late(a, b) : a.s === 'w' ? -1 : 1)), way: way.sort((a, b) => (b.part ?? 0) - (a.part ?? 0) || late(a, b)), self: [...stay, ...rows.filter((r) => r.s === 'p' && r.group === 'self')], later, done: rows.filter((r) => r.s === 'd' && !step(r)).sort(late), any: rows.length > 0 }
 }

@@ -46,7 +46,7 @@ export function projectRoutes(c: ProjectContext) {
     const days = new Map<number, Day | null>()
     const day = (id: number) => { if (!days.has(id)) days.set(id, c.day(id)); return days.get(id)! }
     let paces: Pace[] | undefined
-    return views.map((v) => ({ ...v, time: ['planned', 'running', 'paused'].includes(v.state) && v.of > v.done ? timeOf(projects().tasks(v.id), paces ??= [...projects().paces(), ...c.paces()], day, c.now()) : null }))
+    return views.map((v) => ({ ...v, time: !v.endless && ['planned', 'running', 'paused'].includes(v.state) && v.of > v.done ? timeOf(projects().tasks(v.id), paces ??= [...projects().paces(), ...c.paces()], day, c.now()) : null }))
   }
   const whole = (v: ProjectView): Whole => timed([v])[0]!
   async function fit(text: unknown): Promise<{ team: Fit[]; lead: number }> {

@@ -9,10 +9,10 @@ import { OVER, placeOf, shared, toShared } from '../lib/places.js'
 import { when } from '../lib/time.js'
 import { html } from '../lib/view.js'
 import { entriesIn, mark } from '../lib/waiting.js'
-import { stepNow } from '../lib/work-card.js'
+import { farSays, rests, stepNow } from '../lib/work-card.js'
 import { openRoom } from './talk-parts.js'
 
-const says = (p) => (p.state === 'done' ? `Done ${when(p.endedAt)}` : p.state === 'ended' ? `Ended ${when(p.endedAt)}` : p.state === 'planning' ? 'The plan is being made' : p.state === 'planned' ? 'The plan waits for your yes' : p.state === 'paused' ? 'On pause' : `${p.done} of ${p.of} steps done${stepNow(p) ? `, now: ${stepNow(p).title}` : ''}`)
+const says = (p) => (p.state === 'done' ? `Done ${when(p.endedAt)}` : p.state === 'ended' ? `Ended ${when(p.endedAt)}` : p.state === 'planning' ? (p.endless ? 'It looks what to try first' : 'The plan is being made') : p.state === 'planned' ? `${p.endless ? 'The list' : 'The plan'} waits for your yes` : p.state === 'paused' ? (p.endless ? rests(p) : 'On pause') : `${farSays(p)}${p.endless ? '' : ' done'}${stepNow(p) ? `, now: ${stepNow(p).title}` : ''}`)
 function row(cx, x) {
   const p = placeOf(x.room), w = has('talk') ? entriesIn(x.room) : [], r = roomOf(x.room), name = p?.name ?? x.project?.name ?? 'A room'
   return html`<li key=${x.key}><a href=${x.to ?? toShared(x)}><span class="pjf">${p ? crowd(p, 32) : ''}</span><span><b class="el">${name}</b><span class="sm el">${x.project ? says(x.project) : p?.says ?? ''}</span></span>${w.length ? mark(w) : has('talk') && r?.unread ? html`<span class="pnn">${r.unread}<span class="vh"> new</span></span>` : ''}</a></li>`

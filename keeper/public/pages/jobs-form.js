@@ -6,10 +6,10 @@ import { creature } from '../lib/creature.js'
 import { byId, nameOf, stateOf } from '../lib/house.js'
 import { ask, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { able, and, carry, change, chips, clip, dayOptions, daysSay, EACH, KINDS_OF, limitPicks, nameIn, paidBy, timeField, zoneHere } from './jobs-parts.js'
+import { able, and, carry, change, chips, clip, dayOptions, daysSay, EACH, KINDS_OF, limitPicks, nameIn, paidBy, rhythmPicks, timeField, zoneHere } from './jobs-parts.js'
 
 // ---- the new job: kept while the app is open, so that a look at another page loses nothing
-const D = { q: '', who: null, each: [], cannot: [], when: 'now', days: EACH, time: '07:30', files: [], fit: null, team: null, teamOwn: null, lead: null, most: 4, mostWeek: 0.1, mostHours: 10, show: 'each' }
+const D = { q: '', who: null, each: [], cannot: [], when: 'now', days: EACH, time: '07:30', files: [], fit: null, team: null, teamOwn: null, lead: null, most: 4, mostWeek: 0.1, mostHours: 10, show: 'each', rhythm: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], time: '09:00', report: 'mon' } }
 const TEAM = 'team', FIT = 'fit', SEVERAL = 'several'
 /** In the place of one agent every job is for that one. */
 let only = null
@@ -21,6 +21,12 @@ function who() {
   if (l.length === 1) return l[0].id
   return l.some((c) => String(c.id) === String(D.who)) ? Number(D.who) : FIT
 }
+/** What goes on without an end is looked after by one that stays, alone or in charge of a team. */
+const canStay = () => { const w = who(); return feature('auto') && w !== SEVERAL && !byId(w)?.onTask }
+const endless = () => D.when === 'endless' && canStay()
+/** 'now' where what was chosen does not go with whom it goes to. */
+const whenNow = () => (D.when === 'endless' && !canStay() ? 'now' : D.when)
+const REST = { label: 'Goes on, without an end', value: 'endless' }
 let asked = 0, timer = 0
 /** Asks whom the words fit, a moment after the last letter. It costs nothing: no model is asked. */
 function fits(cx) {
@@ -50,6 +56,7 @@ function crew(label, ids, flip, l = able()) {
 const flipped = (l, id) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id])
 function hint() {
   const w = who(), c = byId(w), n = nameOf(c)
+  if (endless() && w !== TEAM) return !D.q.trim() ? 'Something to look after from now on, such as an app that stays healthy or a channel that grows.' : w === FIT && !D.fit?.id ? D.fit?.error ?? '' : `${w === FIT ? nameIn(D.fit) : n} looks at it first and writes down what it would try. Nothing begins before you have seen that list.`
   if (w === TEAM) return D.q.trim() ? '' : 'Something too large for one: they share the work, and you see the plan before anything starts.'
   if (w === SEVERAL) return ''
   if (!D.q.trim()) return 'Something to find, write, sort, plan or watch.'
@@ -64,8 +71,9 @@ async function give(cx) {
   const text = D.q.trim(), w = who(), several = w === SEVERAL, ids = several ? eachIds() : []
   if (!text || (several && !ids.length)) return
   if (w === TEAM) return plan(cx)
+  if (endless()) return stay(cx)
   if (ids.length > MANY && !await ask({ title: `Give it to ${ids.length} agents?`, text: `Each of them does all of it, so it costs about ${ids.length} times as much as one.`, yes: `Give it to ${ids.length}`, no: 'Not yet' })) return
-  const body = { text, who: several ? ids : w, zone: zoneHere(), ...(D.files.length ? { files: D.files.map((f) => f.id) } : {}), ...(D.when === 'again' ? { repeat: { days: D.days.split(','), time: D.time, zone: zoneHere() } } : { when: D.when }) }
+  const body = { text, who: several ? ids : w, zone: zoneHere(), ...(D.files.length ? { files: D.files.map((f) => f.id) } : {}), ...(D.when === 'again' ? { repeat: { days: D.days.split(','), time: D.time, zone: zoneHere() } } : { when: whenNow() }) }
   const r = await change(cx, (b) => post('/jobs', b), { body, words: ({ job, jobs }) => (jobs ? `${and(jobs.slice(0, 3).map((x) => nameIn(x.who)).concat(jobs.length > 3 ? [`${jobs.length - 3} more`] : []))} ${jobs.length > 1 ? 'have' : 'has'} it.` : `${nameIn(job.who)} has it.`) })
   if (!r) return
   Object.assign(D, { q: '', files: [], fit: null, when: 'now', ...(several ? { who: null, each: [], cannot: [] } : {}) })
@@ -74,6 +82,19 @@ async function give(cx) {
   // back does not lead to the form as it was filled in
   if (cx.sub[0] === 'new') location.replace(cx.href('work'))
 }
+
+const goesOn = () => ({ endless: true, rhythm: { ...D.rhythm, zone: zoneHere() } })
+/** A project without an end, for one agent. */
+async function stay(cx) {
+  const w = who(), one = w === FIT ? D.fit?.id : w
+  if (!one) return
+  const r = await change(cx, (b) => post('/team-projects', b), { body: { about: D.q.trim(), ...(D.files.length ? { files: D.files.map((f) => f.id) } : {}), team: [one], lead: one, most: D.most, mostWeek: D.mostWeek, mostHours: D.mostHours, ...goesOn() } })
+  if (!r) return
+  Object.assign(D, { q: '', files: [], fit: null, when: 'now' })
+  cx.go('projects', { sub: r.project.id })
+}
+const uses = (cx, ids) => html`<label>${endless() ? 'May use each week' : 'May use'} ${limitPicks(paidBy(ids), (k) => D[KINDS_OF[k]], () => 0, (k, v) => { D[KINDS_OF[k]] = v; cx.draw() })}</label>`
+const rhythm = (cx) => rhythmPicks(D.rhythm, (o) => { Object.assign(D.rhythm, o); cx.draw() })
 
 // ---- several, each on its own
 const eachIds = () => { const l = able(); return D.each.filter((id) => l.some((c) => c.id === id)) }
@@ -91,7 +112,7 @@ const leadId = () => { const t = teamIds(); return D.lead === 'you' ? 'you' : t.
 async function plan(cx) {
   const team = teamIds(), lead = leadId()
   if (!team.length) return
-  const r = await change(cx, (b) => post('/team-projects', b), { body: { about: D.q.trim(), ...(D.files.length ? { files: D.files.map((f) => f.id) } : {}), team, lead: lead === 'you' ? null : lead, most: D.most, mostWeek: D.mostWeek, mostHours: D.mostHours, show: D.show } })
+  const r = await change(cx, (b) => post('/team-projects', b), { body: { about: D.q.trim(), ...(D.files.length ? { files: D.files.map((f) => f.id) } : {}), team, lead: lead === 'you' ? null : lead, most: D.most, mostWeek: D.mostWeek, mostHours: D.mostHours, show: D.show, ...(endless() && lead !== 'you' ? goesOn() : {}) } })
   if (!r) return
   Object.assign(D, { q: '', files: [], team: null, teamOwn: null, lead: null })
   cx.go('projects', { sub: r.project.id })
@@ -99,11 +120,11 @@ async function plan(cx) {
 function teamBox(cx) {
   const ids = teamIds(), lead = leadId()
   if (!D.team && !D.teamOwn) return html`<p class="sm" role="status">Looking who fits…</p>`
-  const boss = lead === 'you' ? null : byId(lead)
+  const boss = lead === 'you' ? null : byId(lead), stays = endless() && !!boss
   return html`<section class="jtb"><h2>Who works on it</h2><p class="sm">These fit best. Press one to take it in or leave it out.</p>
 ${crew('The team', ids, (id) => { D.teamOwn = flipped(ids, id); cx.draw() }, inTeam())}
-<div class="tg jst"><label>In charge ${pick({ value: lead, label: 'In charge', options: [...ids.map((id) => ({ value: id, label: nameOf(byId(id)) })), { value: 'you', label: 'You' }], onchange: (v) => { D.lead = v === 'you' ? v : Number(v); cx.draw() } })}</label><label>May use ${limitPicks(paidBy(ids), (k) => D[KINDS_OF[k]], () => 0, (k, v) => { D[KINDS_OF[k]] = v; cx.draw() })}</label><label>Shows you ${pick({ value: D.show, label: 'Shows you', options: [{ value: 'each', label: 'every finished step' }, { value: 'end', label: 'only the end' }], onchange: (v) => { D.show = v; cx.draw() } })}</label></div>
-<div class="tg jgo"><p>${!ids.length ? 'Take in at least one.' : boss ? `${nameOf(boss)} wakes up and makes the plan: who does what, and in which order. Nothing else starts before you have seen it.` : 'You write the steps yourself, and start it when you are ready.'}</p><button type="button" class="btn pri big" ?disabled=${!ids.length} onclick=${() => plan(cx)}>${boss ? 'Make the plan' : 'Write the plan'}</button></div></section>`
+<div class="tg jst"><label>In charge ${pick({ value: lead, label: 'In charge', options: [...ids.map((id) => ({ value: id, label: nameOf(byId(id)) })), { value: 'you', label: 'You' }], onchange: (v) => { D.lead = v === 'you' ? v : Number(v); cx.draw() } })}</label>${feature('auto') && boss ? html`<label>Goes on ${pick({ value: stays ? 'endless' : 'done', label: 'Goes on', options: [{ value: 'done', label: 'until it is done' }, { value: 'endless', label: 'without an end' }], onchange: (v) => { Object.assign(D, v === 'endless' ? { when: v, show: 'end' } : { when: 'now', show: 'each' }); cx.draw() } })}</label>` : ''}${stays ? rhythm(cx) : ''}${uses(cx, ids)}<label>Shows you ${pick({ value: D.show, label: 'Shows you', options: [{ value: 'each', label: 'every finished step' }, { value: 'end', label: stays ? 'the weekly report' : 'only the end' }], onchange: (v) => { D.show = v; cx.draw() } })}</label></div>
+<div class="tg jgo"><p>${!ids.length ? 'Take in at least one.' : stays ? `${nameOf(boss)} looks at it first and writes down what the team would try. Nothing begins before you have seen that list.` : boss ? `${nameOf(boss)} wakes up and makes the plan: who does what, and in which order. Nothing else starts before you have seen it.` : 'You write the steps yourself, and start it when you are ready.'}</p><button type="button" class="btn pri big" ?disabled=${!ids.length} onclick=${() => plan(cx)}>${stays ? 'Begin' : boss ? 'Make the plan' : 'Write the plan'}</button></div></section>`
 }
 const EXAMPLES = { one: ['Find a train to Hamburg on Friday', 'Shorten this text to one page', 'Every morning: what is new about my subject?'], team: ['A small book about the birds on my balcony', 'A website for my café', 'A party for 20 people'] }
 /** What is asked, by whom and when. `bare`: there is no work yet, so examples stand under it. */
@@ -112,8 +133,8 @@ export function form(cx, bare, who_ = null) {
   const open = !!cx.state.asks || !!D.q.trim(), says = only === null ? 'What should be done?' : `What should ${nameOf(byId(only))} do?`
   const w = who(), team = w === TEAM, several = w === SEVERAL, has = !!D.q.trim(), n = several ? eachIds().length : 1
   return html`<div class=${`jnw${open ? ' open' : ''}`} onfocusin=${() => { if (!cx.state.asks) cx.set({ asks: true }) }}><form class="jbw" onsubmit=${(e) => { e.preventDefault(); void give(cx) }}><label class="vh" for="jq">${says}</label><textarea id="jq" rows="1" maxlength=${team ? 2000 : 4000} placeholder=${says} value=${D.q} oninput=${(_e, t) => { D.q = t.value; cx.draw(); fits(cx) }} onkeydown=${(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void give(cx) } }}></textarea>
-<div class="jbb">${clip(D.files, cx.draw)}${whoPick(cx)}${team ? '' : html`${pick({ value: D.when, label: 'When', options: [{ value: 'now', label: 'Now' }, { value: 'tonight', label: 'Tonight' }, ...(feature('auto') ? [{ value: 'again', label: 'Again and again' }, { value: 'event', label: 'When something happens' }] : [])], onchange: (v) => { if (v === 'event') { Object.assign(carry, { text: D.q, who: several ? null : w }); D.q = ''; return cx.go('starts', { sub: 'new' }) } D.when = v; cx.draw() } })}<button type="submit" class="btn pri jgv" ?disabled=${!has || !n || (D.when === 'again' && !D.time)}>Give it${several && n > 1 ? ` to ${n}` : ''}</button>`}</div>${chips(D.files, cx.draw)}</form>
-<div class="tg jhn">${!team && D.when === 'again' ? html`${pick({ value: D.days, label: 'On which days', options: dayOptions(D.days), onchange: (v) => { D.days = v; cx.draw() } })}<label class="vh" for="jt">At what time</label>${timeField({ id: 'jt', value: D.time, onchange: (v) => { D.time = v; cx.draw() } })}` : ''}<p role="status">${hint()}</p></div>
+<div class="jbb">${clip(D.files, cx.draw)}${whoPick(cx)}${team ? '' : html`${pick({ value: whenNow(), label: 'When', options: [{ value: 'now', label: 'Now' }, { value: 'tonight', label: 'Tonight' }, ...(feature('auto') ? [{ value: 'again', label: 'Again and again' }, ...(canStay() ? [REST] : []), { value: 'event', label: 'When something happens' }] : [])], onchange: (v) => { if (v === 'event') { Object.assign(carry, { text: D.q, who: several ? null : w }); D.q = ''; return cx.go('starts', { sub: 'new' }) } D.when = v; cx.draw() } })}<button type="submit" class="btn pri jgv" ?disabled=${!has || !n || (D.when === 'again' && !D.time) || (endless() && w === FIT && !D.fit?.id)}>${endless() ? 'Begin' : 'Give it'}${several && n > 1 ? ` to ${n}` : ''}</button>`}</div>${chips(D.files, cx.draw)}</form>
+<div class="tg jhn">${!team && endless() ? html`<div class="tg jst">${rhythm(cx)}${uses(cx, [w === FIT ? D.fit?.id : w])}</div>` : ''}${!team && D.when === 'again' ? html`${pick({ value: D.days, label: 'On which days', options: dayOptions(D.days), onchange: (v) => { D.days = v; cx.draw() } })}<label class="vh" for="jt">At what time</label>${timeField({ id: 'jt', value: D.time, onchange: (v) => { D.time = v; cx.draw() } })}` : ''}<p role="status">${hint()}</p></div>
 ${!has && (team || bare) ? html`<div class="xpre" role="group" aria-label="Examples">${EXAMPLES[team ? 'team' : 'one'].map((t) => html`<button type="button" onclick=${() => { D.q = t; cx.draw(); fits(cx); cx.el.querySelector('#jq')?.focus() }}>${t}</button>`)}</div>` : ''}${several ? eachBox(cx) : team && has ? teamBox(cx) : ''}</div>`
 }
 /** #/work/new/2, #/work/new/2,5,7, /team and /fit come with somebody chosen, and what follows is what should be done. */

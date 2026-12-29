@@ -65,7 +65,7 @@ export const ON_CALL =
   "You are on call: no clock wakes you, only a message from your person. Do what they ask, tell them what came of it, and rest. You then sleep until they write again, however long you say you want to rest.";
 
 /** With the line above, for one that is in a project with others. */
-export const ON_CALL_PROJECT = " A step of a project that you can begin wakes you too, and you go on waking until you have handed it in.";
+export const ON_CALL_PROJECT = " A step of a project that you can begin wakes you too, and so does the time of a project without an end; you go on waking until you have handed it in.";
 
 /** With the first line, for one that has a job. */
 export const ON_CALL_JOB = " So does a job your person gives you, and you go on waking until you have handed it in or asked them something.";
