@@ -27,10 +27,10 @@ function begin(cx, kind) {
   form = { kind: kind.id, name, values: startOf(kind), guide: kind.guide, may: kind.always ? 'ask' : 'look', who: new Set(), wrong: {}, fail: '', tried: false, busy: false, done: null }
   form.named = form.name
 }
-/** With several accounts of one service each is called by its address or user name, until somebody writes another name. */
+/** So that several accounts of one service can be told apart: a mailbox is called by its address, a second account by its user name, until somebody writes another name. */
 function nameFrom(cx, kind, f) {
   if (f.name !== f.named || kind.group !== 'accounts') return
-  const by = kind.fields.find((x) => x.type === 'email') ?? kind.fields.find((x) => x.id === 'user'), v = String(f.values[by?.id] ?? '').trim().slice(0, 60)
+  const by = kind.fields.find((x) => x.type === 'email') ?? (cx.data.connections.some((x) => x.kind === kind.id) ? kind.fields.find((x) => x.id === 'user') : null), v = String(f.values[by?.id] ?? '').trim().slice(0, 60)
   if (v && !cx.data.connections.some((x) => x.name.toLowerCase() === v.toLowerCase())) f.name = f.named = v
 }
 async function save(cx, kind, anyway) {
