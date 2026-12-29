@@ -21,3 +21,6 @@
 .ab2 .vpt, .wtw .vpt { display: none }
 label.lab.dr-gap { display: block }
 .wms { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0; font-size: var(--fs-2); line-height: 1.45 } .wms b { font-weight: var(--fw-3) } .wms > svg { flex: none; margin-top: 2px; color: var(--danger) }
+/* under a work that is not in the form that was asked for */
+.wsd { align-content: start }
+.wof { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: var(--fs-1); line-height: 1.4; color: var(--need-t) } .wof > svg { flex: none; margin-top: 1px }

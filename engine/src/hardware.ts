@@ -53,6 +53,9 @@ const defaultDiskFreeMb = (): number => {
   }
 };
 
+/** The program for sound and film is where programs are looked for. */
+export const hasFfmpeg = (list: (dir: string) => string[] = defaultList, env: Record<string, string | undefined> = process.env): boolean => (env.PATH ?? "").split(":").some((dir) => dir !== "" && list(dir).includes("ffmpeg"));
+
 export function detectBody(
   read: (path: string) => string | null = defaultRead,
   list: (dir: string) => string[] = defaultList,
@@ -94,7 +97,7 @@ export function detectBody(
     audioOut: pcm.some((l) => /playback/i.test(l)),
     microphone: pcm.some((l) => /capture/i.test(l)),
     camera,
-    ffmpeg: (env.PATH ?? "").split(":").some((dir) => dir !== "" && list(dir).includes("ffmpeg")),
+    ffmpeg: hasFfmpeg(list, env),
     desktop: env.WAYLAND_DISPLAY
       ? { kind: "wayland", display: env.WAYLAND_DISPLAY }
       : env.DISPLAY
@@ -119,7 +122,7 @@ export function describeBody(b: Body): string {
   if (b.audioOut) parts.push("You can make sound.");
   if (b.microphone) parts.push("You can hear through a microphone.");
   if (b.camera) parts.push("You have a camera.");
-  if (b.ffmpeg) parts.push("The program ffmpeg is here, for sound and film; ffprobe says what is in a file. Nothing here films or generates moving pictures: those come from your person or a connected service, so say in a plan what cannot be made. Try a film on its first seconds, and make one at a time.");
+  if (b.ffmpeg) parts.push("The program ffmpeg is here, for sound and film; ffprobe says what is in a file. Nothing here films or generates moving pictures: those come from your person or a connected service, so say in a plan what cannot be made. Try a film on its first seconds, and make one at a time. Before you hand over a film, look at it with check_film.");
   if (b.desktop) {
     const v = b.desktop.kind === "wayland" ? "WAYLAND_DISPLAY" : "DISPLAY";
     parts.push(`A desktop session (${b.desktop.kind}, ${b.desktop.display}) is running: programs you open with ${v}=${b.desktop.display} appear on your screen.`);

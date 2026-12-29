@@ -1,6 +1,6 @@
 import { Refused } from './minds.ts'
 import type { Asked } from './trial-marks.ts'
-import type { WorkKind } from './work-files.ts'
+import type { Form, WorkKind } from './work-files.ts'
 
 /** What a draft that is trained by its work is asked to make. The lab writes this anew for each version, and whoever trains the
  *  draft reads it only when its person has chosen, so that nobody can write for it. */
@@ -35,6 +35,15 @@ export function keepTo(medium: WorkKind, v: Record<string, unknown>): string | n
   }
   if (k.seconds) { if (!whole(s, k.seconds)) return null; out.push(`${s} seconds`) }
   return `(${out.join(', ')})`
+}
+/** So much may a length differ: a cut falls on a picture, and a sound ends a little later than its film. */
+const NEAR_S = 0.5
+/** Where a work is not in the form that its brief asked for, such as "14.2 seconds instead of 12"; null when it is, or nobody can say. */
+export function offForm(brief: string, f: Form): string | null {
+  const asked = KEPT.exec(brief)?.[0] ?? '', size = /(\d+) × (\d+) pixels/.exec(asked), long = /(\d+) seconds/.exec(asked), out: string[] = []
+  if (size && f.width && f.height && (f.width !== Number(size[1]) || f.height !== Number(size[2]))) out.push(`${f.width} × ${f.height} pixels instead of ${size[1]} × ${size[2]}`)
+  if (long && f.seconds && Math.abs(f.seconds - Number(long[1])) > NEAR_S) out.push(`${Math.round(f.seconds * 10) / 10} ${Math.round(f.seconds * 10) === 10 ? 'second' : 'seconds'} instead of ${long[1]}`)
+  return out.join(', ') || null
 }
 export function briefsFrom(said: string, medium: WorkKind, want: number, had: string[]): string[] {
   const at = said.indexOf('{'), v = JSON.parse(said.slice(at, said.lastIndexOf('}') + 1)) as { briefs?: unknown }, seen = new Set(had.map((x) => even(x.replace(KEPT, ''))))
