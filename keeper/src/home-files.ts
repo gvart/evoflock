@@ -64,6 +64,8 @@ type Op = { op: 'tree'; home: string; project: string } | { op: 'read'; home: st
   | { op: 'folders'; home: string; work: string; max: number }
   /** the agents that were written there and not woken: the .genome files in one folder, as they are, whatever their names */
   | { op: 'drafts'; home: string; folder: string; maxFiles: number; maxBytes: number; maxAll: number }
+  /** the copies of the files that its drafts bring along, by their checksums */
+  | { op: 'blobs'; home: string; folder: string; names: string[]; maxBytes: number }
   /** what a canvas holds now */
   | { op: 'look'; home: string; project: string; first: string; maxBytes: number }
   /** all of it in one answer: a line that says what is in it, then the files one after another */
@@ -183,6 +185,16 @@ export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:p
       room -= b.length
       return [{ name: f.name, at: f.at, text: b.toString('utf8') }]
     })
+  }
+  if (a.op === 'blobs') {
+    const parts = a.folder.split('/'), files: { path: string; size: number }[] = [], data: Buffer[] = []
+    let room = a.maxBytes
+    for (const n of a.names) {
+      const b = /^[0-9a-f]{64}$/.test(n) ? get([...parts, n], room) : null
+      if (!Buffer.isBuffer(b)) continue
+      files.push({ path: n, size: b.length }); data.push(b); room -= b.length
+    }
+    return Buffer.concat([Buffer.from(JSON.stringify({ files, left: [] }) + '\n'), ...data])
   }
   if (a.op === 'info') {
     return a.projects.map((id) => {

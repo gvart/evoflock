@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { sweepBlobs } from './agent-files.ts'
+import type { BroughtFile } from './brought.ts'
 import { parseOrigin, type Origin } from './evoflock.ts'
 import { canonical, cardOf, parseGenome, without, type Benched, type Card, type Gene, type Genome, type Needs, type Tested } from './genes.ts'
 import { oddOf, type OddLine } from './genome-check.ts'
@@ -28,8 +30,8 @@ export type Shown = Card & { id: string; /** when it was brought */ at: number; 
 /** What this house finds out about a file: beside it, as the file itself is only what somebody says. */
 export type Checked = { signer: Signer | null; odd: OddLine[]; /** its tests, taken again here */ tests: Tested[]; /** and the benchmarks it took here */ benchmarks: Benched[]; /** null: not known */ needs: { model?: Needs['model']; connections: { kind: string; name: string; here: boolean }[]; may?: Needs['may']; programs?: string[]; references?: string[]; memory?: number } | null }
 
-/** The same for two files that would make the same agent: its name, its genes, and what it has to have. */
-export const draftMark = (g: Genome): string => createHash('sha256').update(canonical(JSON.parse(JSON.stringify({ name: g.name, genes: g.genes, needs: g.needs ?? null })))).digest('hex').slice(0, 16)
+/** The same for two files that would make the same agent: its name, its genes, what it has to have, and the files it brings. */
+export const draftMark = (g: Genome): string => createHash('sha256').update(canonical(JSON.parse(JSON.stringify({ name: g.name, genes: g.genes, needs: g.needs ?? null, ...(g.files?.length ? { files: g.files } : {}) })))).digest('hex').slice(0, 16)
 
 const idsIn = (keeperData: string) => (existsSync(dirOf(keeperData)) ? readdirSync(dirOf(keeperData)).filter((f) => f.endsWith('.json') && ID.test(f.slice(0, -5))).map((f) => f.slice(0, -5)) : [])
 function read(keeperData: string, id: string): Kept { return JSON.parse(readFileSync(fileOf(keeperData, id), 'utf8')) as Kept }
@@ -87,6 +89,13 @@ export function checkGenome(keeperData: string, id: string): Pick<Checked, 'sign
 export function removeGenome(keeperData: string, id: unknown): void {
   getGenome(keeperData, id)
   rmSync(fileOf(keeperData, id as string))
+  sweepBlobs(keeperData, new Set(all(keeperData).flatMap(([, k]) => (k.genome.files ?? []).map((f) => f.sha256))))
+}
+/** The files that one brings along, and which agents here may still have those that do not lie here yet. */
+export function broughtBy(keeperData: string, id: unknown): { files: BroughtFile[]; ours: boolean; writers: number[] } {
+  const files = getGenome(keeperData, id).files ?? [], mine = read(keeperData, id as string), want = new Set(files.map((f) => f.sha256))
+  const writers = [mine, ...all(keeperData).map(([, k]) => k).filter((k) => k.genome.files?.some((f) => want.has(f.sha256)))].flatMap((k) => (k.wrote !== undefined ? [k.wrote] : []))
+  return { files, ours: isOurs(keeperData, id as string), writers: [...new Set(writers)] }
 }
 
 // ---- who was born with what

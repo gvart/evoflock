@@ -19,6 +19,7 @@ export function openUses(file: string, o: { zone(): string; now(): number }) {
   const db = new DatabaseSync(file)
   db.exec(`PRAGMA busy_timeout = 2000; PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;
     CREATE TABLE IF NOT EXISTS uses (id INTEGER PRIMARY KEY, creature INTEGER NOT NULL, life INTEGER NOT NULL, connection TEXT NOT NULL, at INTEGER NOT NULL, does TEXT, method TEXT NOT NULL, path TEXT NOT NULL, file TEXT, status INTEGER, cost INTEGER NOT NULL, ask TEXT);
+    CREATE TABLE IF NOT EXISTS branches (repo INTEGER NOT NULL, branch TEXT NOT NULL, creature INTEGER NOT NULL, life INTEGER NOT NULL, PRIMARY KEY (repo, branch)) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS uses_connection ON uses(connection, at)`)
   const today = () => dayStart(o.now(), o.zone())
   const spent = (connection: string) => (db.prepare('SELECT coalesce(sum(cost), 0) AS n FROM uses WHERE connection = ? AND at >= ?').get(connection, today()) as { n: number }).n
@@ -46,6 +47,12 @@ export function openUses(file: string, o: { zone(): string; now(): number }) {
     },
     /** The newest first. `before`: the id of the last one that is known already. */
     of: (connection: string, before: number | null): UseView[] => (db.prepare('SELECT id, creature, life, at, does, method, path, file, status, cost FROM uses WHERE connection = ? AND id < ? ORDER BY id DESC LIMIT ?').all(connection, before ?? Number.MAX_SAFE_INTEGER, MAX_LIST) as UseView[]).map((r) => ({ ...r, cost: usd(r.cost) })),
+    /** Who pushed which branch of a project at GitHub: nobody else changes it. */
+    branches: {
+      ownerOf: (repo: number, branch: string) => (db.prepare('SELECT creature, life FROM branches WHERE repo = ? AND branch = ?').get(repo, branch) as { creature: number; life: number } | undefined) ?? null,
+      own: (repo: number, branch: string, by: { creature: number; life: number }): void => { db.prepare('INSERT OR REPLACE INTO branches (repo, branch, creature, life) VALUES (?, ?, ?, ?)').run(repo, branch, by.creature, by.life) },
+      drop: (repo: number, branch: string): void => { db.prepare('DELETE FROM branches WHERE repo = ? AND branch = ?').run(repo, branch) },
+    },
     close: () => db.close(),
   }
 }

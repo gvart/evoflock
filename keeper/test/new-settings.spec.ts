@@ -32,7 +32,7 @@ test('features are kept by the house: one that is off is hidden on every device,
   await expect(page.getByRole('heading', { level: 1, name: 'Features' })).toBeVisible()
   await expect(page.getByText('7 of 7 switched on')).toBeVisible()
   // the knob sits in the middle of its switch, however high a control is here
-  expect(await page.locator('#page .sw').evaluateAll((l) => l.map((b) => { const a = b.getBoundingClientRect(), k = b.firstElementChild!.getBoundingClientRect(); return Math.round(a.top + a.height / 2 - k.top - k.height / 2) }))).toEqual(Array(7).fill(0))
+  expect(await page.locator('#page .sw').evaluateAll((l) => l.map((b) => { const a = b.getBoundingClientRect(), k = b.firstElementChild!.getBoundingClientRect(); return Math.abs(Math.round(a.top + a.height / 2 - k.top - k.height / 2)) }))).toEqual(Array(7).fill(0))
   await expect(page.getByRole('button', { name: 'Breed and test' })).toHaveAttribute('aria-pressed', 'true')
   await talk.click()
   await expect(talk).toHaveAttribute('aria-checked', 'false')

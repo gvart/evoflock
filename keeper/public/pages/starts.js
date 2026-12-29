@@ -35,7 +35,7 @@ function formOf(cx, s) {
   return cx.state.form
 }
 /** The connections that this kind can go through. */
-const through = (cx, kind) => (cx.data.connections ?? []).filter((c) => c.kind === { mail: 'mail', issues: 'github' }[kind])
+const through = (cx, kind) => (cx.data.connections ?? []).filter((c) => ({ mail: ['mail'], issues: ['githubapp', 'github'] })[kind]?.includes(c.kind))
 const senders = (f) => f.from.split(/[\s,;]+/).map((x) => x.replace(/^@/, '')).filter(Boolean)
 async function save(cx, s) {
   const f = cx.state.form, wrong = {}, hub = f.connection ?? through(cx, f.kind)[0]?.id
