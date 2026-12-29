@@ -168,6 +168,9 @@ test('a key that ended is made new, and the jobs hear of new issues', async (t) 
   x.hub.g.next = 'SENTINEL-next-2'
   const r = await x.send({ do: 'connection-news', id: x.id, repo: 'gvart/tide-clock' })
   assert.deepEqual(r.connect!.news!.map((n) => [n.n, n.belongs]), [[3, true]])
+  const p = await x.send({ do: 'connection-news', id: x.id, repo: 'gvart/tide-clock', what: 'pulls' })
+  assert.deepEqual([p.connect!.upTo, p.connect!.news!.map((n) => [n.number, n.from, n.into])], [12, [[12, 'fix/clock', 'main']]])
+  assert.match((await x.send({ do: 'connection-news', id: x.id, repo: 'gvart/tide-clock', what: 'label', label: 'nope' })).error!, /there is no label "nope" in gvart\/tide-clock/)
   assert.equal((await x.send({ do: 'connection-add', set: { kind: 'githubapp', name: 'x', values: {} } })).ok, false)
 })
 

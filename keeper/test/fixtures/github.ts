@@ -66,6 +66,7 @@ export async function github(t: Pick<TestContext, 'after'>) {
     const cmp = /^\/compare\/(.+)\.\.\.(.+)$/.exec(rest)
     if (cmp) { const [a, b] = [cmp[1]!, cmp[2]!].map(decodeURIComponent) as [string, string]; const n = Number(git(repo.full_name, 'rev-list', '--count', `${a}..${b}`)); return say({ ahead_by: n, files: n ? [{ filename: 'x', additions: 3, deletions: 1 }] : [] }) }
     if (rest === '/pulls' && body) return say({ number: 12, html_url: `${repo.html_url}/pull/12` }, 201)
+    if (rest === '/pulls') return say([{ number: 12, title: 'Show summer time', body: 'It was late', user: { login: 'gvart' }, author_association: 'OWNER', state: 'open', created_at: '2026-12-29T10:00:00Z', head: { ref: 'fix/clock' }, base: { ref: 'main' } }])
     if (rest === '/pulls/12') return say({ number: 12, title: body?.title ?? 'T', state: body?.state ?? 'open', head: { ref: 'fix/clock', sha: 'abc', repo: { id: repo.id } }, base: { ref: 'main' }, html_url: `${repo.html_url}/pull/12` })
     if (rest === '/pulls/13') return say({ number: 13, title: 'T', state: 'open', head: { ref: 'theirs', sha: 'abc', repo: { id: repo.id } }, base: { ref: 'main' } })
     if (rest === '/commits/abc/check-runs') return say({ check_runs: [{ name: 'tests', status: 'completed', conclusion: 'failure', html_url: 'l' }] })

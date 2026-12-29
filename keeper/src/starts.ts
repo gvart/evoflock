@@ -6,23 +6,26 @@ import { pipeline } from 'node:stream/promises'
 import { No, type Chat, type FileRef, type Life, type People } from './chat.ts'
 import type { NewMail } from './connection-mail.ts'
 import type { ConnectionAnswer, ConnectionCommand } from './connections.ts'
+import { PROJECT, type NewsAsk } from './github-news.ts'
 import type { Result } from './helper.ts'
 import type { Came, JobView } from './jobs.ts'
 import { HIDDEN, isObj, line, only, text } from './projects.ts'
+import { online, visit, type Visit } from './site-visit.ts'
 
-/** What starts a job by itself (KEEPER_DATA/starts.db): a call from another program, a new e-mail, a new issue on GitHub, a new
- *  or changed file in a folder. The owner says once what should be done and by whom; each time it happens, that is given as a job.
+/** What starts a job by itself (KEEPER_DATA/starts.db): a call from another program, a new e-mail, something on
+ *  GitHub (an issue, a pull request, a label, a build that failed), a website that stops answering, a new or changed file in a folder. The owner says once what should be done and by whom; each time it happens, that is given as a job.
  *
  *  What comes from outside is never taken for the owner's words (Jobs.give), and each start has a most for a day, as jobs
  *  cost money and others decide how often something happens. What is over that is not lost: it waits, but for a call, which
  *  is told so. What happens while a start is off is left out. */
 
-export type Kind = 'call' | 'mail' | 'issues' | 'files'
+export type Kind = 'call' | 'mail' | 'issues' | 'pulls' | 'labels' | 'builds' | 'site' | 'files'
 export type StartView = {
   id: number; kind: Kind; name: string; text: string; who: number | 'fit'; /** whoever it was for lives no more */ gone: boolean; on: boolean; most: number; createdAt: number
   /** call: the program may read what came of its jobs */ results?: boolean
-  /** mail, issues */ connection?: string; /** also what strangers wrote: people who do not belong to the project, or who are not in `from` */ anyone?: boolean
-  /** issues */ repo?: string
+  /** mail and what is on GitHub */ connection?: string; /** also what strangers wrote: people who do not belong to the project, or who are not in `from` */ anyone?: boolean
+  /** what is on GitHub */ repo?: string; /** labels */ label?: string; /** builds: '' is the main one, '*' every one */ branch?: string
+  /** site */ url?: string; /** for how many minutes it must be gone */ after?: number; /** it is gone now, and that was told */ down?: { since: number; why: string } | null
   /** mail: whose mails count, as addresses or what stands after the @ */ from?: string[]; /** words that must be in the subject */ subject?: string
   /** files: below the folder that is watched; '' is that itself */ folder?: string
   /** jobs in the last 24 hours */ today: number; /** why nothing comes of it now */ trouble: string | null; last: { at: number; title: string; job: number }[]
@@ -33,13 +36,20 @@ export type StartsOptions = {
   /** the helper, which has the connections */ send(c: ConnectionCommand): Promise<Result>
   /** the folder whose files can start something; without it none can */ watch?: string
   log(payload: Record<string, unknown>): void
-  /** for tests: how often folders are looked at, and how often a service is asked */ every?: number; askEvery?: number
+  /** for tests: how often folders are looked at, and how often a service is asked */ every?: number; askEvery?: number; /** for tests: this computer counts as one at home, and whether there is an internet */ self?: boolean; online?(): Promise<boolean>
 }
 type Row = { id: number; kind: Kind; name: string; text: string; who: number; life: number; is_on: number; most: number; opts: string; mark: string; key: string | null; trouble: string | null; created_at: number }
-type Opts = { results?: boolean; connection?: string; repo?: string; anyone?: boolean; from?: string[]; subject?: string; folder?: string }
+type Opts = { results?: boolean; connection?: string; repo?: string; anyone?: boolean; from?: string[]; subject?: string; folder?: string; label?: string; branch?: string; url?: string; after?: number }
+/** Of a website: whether it stands at home, how often in a row it did not answer and did again, and since when it is gone. `told`: that began its job. */
+type SiteMark = { inside: boolean; at: number; fails: number; back: number; since: number; why: string; told: boolean }
+/** Of builds: those that had failed already, and up to when they had. */
+type BuildMark = { since: number; seen: string[] }
 type Marks = Record<string, string>
 /** Something that happened. `key`: the same one is not taken twice. */
 type Event = { key: string | null; title: string; text: string; link: string | null; files: FileRef[] }
+
+/** `alone`: this home was not on the internet when it was asked */
+type Visited = Visit & { url: string; alone?: true }
 
 const DAY = 86_400_000, EVERY = 15_000, ASK_EVERY = 60_000
 const MAX_STARTS = 50, MAX_WORDS = 4000, KEEP_EVENTS = 1000, LAST = 5
@@ -60,8 +70,16 @@ const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 const oneLine = (s: string, max: number) => { const l = s.replace(HIDDEN, ' ').replace(/\s+/g, ' ').trim(); return l.length > max ? `${l.slice(0, max - 1)}…` : l }
 const clean = (s: string) => s.replace(/\r\n?/g, '\n').replace(HIDDEN, ' ').trim()
 const bool = (v: unknown, what: string): boolean => { if (typeof v !== 'boolean') throw new No(`${what} must be true or false`); return v }
-const OF_KIND: Record<Kind, string[]> = { call: ['results'], mail: ['connection', 'from', 'subject', 'anyone'], issues: ['connection', 'repo', 'anyone'], files: ['folder'] }
+const OF_KIND: Record<Kind, string[]> = { call: ['results'], mail: ['connection', 'from', 'subject', 'anyone'], issues: ['connection', 'repo', 'anyone'], pulls: ['connection', 'repo', 'anyone'], labels: ['connection', 'repo', 'label'], builds: ['connection', 'repo', 'branch'], site: ['url', 'after'], files: ['folder'] }
 const isKind = (v: unknown): v is Kind => typeof v === 'string' && Object.hasOwn(OF_KIND, v)
+/** What is asked of GitHub. A label is only put on by the project's own people, and a build of a stranger's copy never counts. */
+const HUB: Kind[] = ['issues', 'pulls', 'labels', 'builds'], onHub = (k: Kind) => HUB.includes(k)
+/** A job that is not over yet. */
+const AT_IT = ['given', 'working', 'asks', 'later']
+/** A computer that slept, or was off, has not seen how it was meanwhile. */
+const SLEPT = 5 * 60_000, MAX_AFTER = 1440, KEEP_SEEN = 300
+/** What a site is called: never what stands after a ?, which may be a key. */
+const siteName = (url: string) => { const u = new URL(url); return `${u.host}${u.pathname === '/' ? '' : u.pathname}` }
 const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`
 
 export class Starts {
@@ -115,8 +133,8 @@ export class Starts {
   private gone(r: Row): boolean { return r.who !== ANY && this.o.people.life(r.who)?.id !== r.life }
   private today(r: Row): number { return this.one<{ n: number }>('SELECT count(*) AS n FROM events WHERE start = ? AND at > ?', r.id, this.o.now() - DAY)!.n }
   private view(r: Row): StartView {
-    const { folder, ...opts } = JSON.parse(r.opts) as Opts
-    return { id: r.id, kind: r.kind, name: r.name, text: r.text, who: r.who === ANY ? 'fit' : r.who, gone: this.gone(r), on: r.is_on === 1, most: r.most, createdAt: r.created_at, ...opts, ...(folder === undefined ? {} : { folder }), today: this.today(r), trouble: r.is_on ? r.trouble : null,
+    const { folder, ...opts } = JSON.parse(r.opts) as Opts, site = r.kind === 'site' ? JSON.parse(r.mark) as SiteMark : null
+    return { id: r.id, kind: r.kind, name: r.name, text: r.text, who: r.who === ANY ? 'fit' : r.who, gone: this.gone(r), on: r.is_on === 1, most: r.most, createdAt: r.created_at, ...opts, ...(folder === undefined ? {} : { folder }), ...(site ? { down: r.is_on && site.told ? { since: site.since, why: site.why } : null } : {}), today: this.today(r), trouble: r.is_on ? r.trouble : null,
       last: this.all<{ at: number; title: string; job: number }>('SELECT at, title, job FROM events WHERE start = ? ORDER BY id DESC LIMIT ?', r.id, LAST).map((e) => ({ ...e })) }
   }
   list(): StartView[] { return this.all<Row>('SELECT * FROM starts ORDER BY id DESC').map((r) => this.view(r)) }
@@ -140,11 +158,25 @@ export class Starts {
   }
   private opts(v: Record<string, unknown>, kind: Kind, had: Opts): Opts {
     if (kind === 'call') return { results: bool(v.results ?? had.results ?? false, 'results') }
-    if (kind === 'issues') {
-      const connection = v.connection ?? had.connection, repo = typeof v.repo === 'string' ? v.repo.trim().replace(/^https?:\/\/[^/]+\//, '').replace(/(\.git|\/issues)?\/*$/, '') : had.repo
+    if (onHub(kind)) {
+      const connection = v.connection ?? had.connection, repo = typeof v.repo === 'string' ? v.repo.trim().replace(/^https?:\/\/[^/]+\//, '').replace(/(\.git|\/(issues|pulls|actions|labels))?\/*$/, '') : had.repo
       if (typeof connection !== 'string') throw new No('say through which connection')
-      if (typeof repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new No('the project must be like owner/project')
+      if (typeof repo !== 'string' || !PROJECT.test(repo)) throw new No('the project must be like owner/project')
+      if (kind === 'labels') { const label = line(v.label ?? had.label, 'the label', 100); return { connection, repo, label } }
+      if (kind === 'builds') {
+        const branch = typeof (v.branch ?? had.branch ?? '') === 'string' ? String(v.branch ?? had.branch ?? '').trim() : null
+        if (branch === null || branch.length > 200 || (branch !== '*' && /[\s~^:?*[\\\u0000-\u001f\u007f]/.test(branch))) throw new No('that is not the name of a branch')
+        return { connection, repo, branch }
+      }
       return { connection, repo, anyone: bool(v.anyone ?? had.anyone ?? false, 'anyone') }
+    }
+    if (kind === 'site') {
+      const given = v.url ?? had.url, u = typeof given === 'string' && given.length <= 500 && /^https?:\/\//i.test(given.trim()) ? URL.parse(given.trim()) : null, after = v.after ?? had.after ?? 5
+      if (!u?.hostname) throw new No('the address must begin with https:// or http://')
+      if (u.username || u.password) throw new No('leave out the name and the password: they would not be locked')
+      if (typeof after !== 'number' || !Number.isInteger(after) || after < 1 || after > MAX_AFTER) throw new No(`after must be 1 to ${MAX_AFTER} minutes`)
+      u.hash = ''
+      return { url: u.href, after }
     }
     if (kind === 'mail') {
       const connection = v.connection ?? had.connection, anyone = bool(v.anyone ?? had.anyone ?? false, 'anyone'), given = v.from ?? had.from ?? []
@@ -163,13 +195,20 @@ export class Starts {
   }
   /** How things are now: only what comes after that starts something. */
   private async markNow(kind: Kind, o: Opts, id?: number): Promise<string> {
-    if (kind === 'issues') return String(Math.max(0, ...(await this.issues(o)).map((n) => n.n)))
+    if (kind === 'builds') { const { news } = await this.news(o, 'builds'); return JSON.stringify({ since: Math.max(0, ...news.map((n) => n.at)), seen: news.map((n) => `${n.n}.${n.attempt}`) } satisfies BuildMark) }
+    if (kind === 'labels') await this.news(o, 'label')
+    if (onHub(kind)) return String((await this.news(o, kind as NewsAsk['what'])).upTo)
+    if (kind === 'site') {
+      const r = await visit(o.url!, { self: this.o.self ?? false })
+      if (!r.ok) throw new No(`${siteName(o.url!)} does not answer now: ${r.why}. It can be watched as soon as it does`, 409)
+      return JSON.stringify({ inside: r.inside, at: this.o.now(), fails: 0, back: 0, since: 0, why: '', told: false } satisfies SiteMark)
+    }
     if (kind === 'mail') return (await this.connect({ do: 'connection-mails', id: o.connection!, mark: null })).mails!.mark
     if (kind === 'files') { if (id !== undefined) this.before.delete(id); return JSON.stringify(this.filesIn(this.at(o.folder!))) }
     return ''
   }
   async add(v: unknown): Promise<{ start: StartView; key?: string }> {
-    if (!isObj(v) || !isKind(v.kind)) throw new No('kind must be call, mail, issues or files')
+    if (!isObj(v) || !isKind(v.kind)) throw new No('kind must be call, mail, issues, pulls, labels, builds, site or files')
     const kind = v.kind, x = await this.read(v, kind), mark = await this.markNow(kind, x.opts), key = kind === 'call' ? this.newKey() : undefined
     if (this.one<{ n: number }>('SELECT count(*) AS n FROM starts')!.n >= MAX_STARTS) throw new No(`there can be ${MAX_STARTS} of them`, 409)
     const id = Number(this.run('INSERT INTO starts (kind, name, text, who, life, is_on, most, opts, mark, key, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)', kind, x.name, x.text, x.who, x.life, x.most, JSON.stringify(x.opts), mark, key ? hash(key) : null, this.o.now()).lastInsertRowid)
@@ -180,7 +219,7 @@ export class Starts {
     if (!isObj(v)) throw new No('say what to change')
     return this.turn(async () => {
       const r = this.row(id), x = await this.read(v, r.kind, r), on = v.on === undefined ? r.is_on === 1 : bool(v.on, 'on')
-      const opts = JSON.stringify(x.opts), where = (o: Opts) => JSON.stringify([o.connection, o.repo, o.folder])
+      const opts = JSON.stringify(x.opts), where = (o: Opts) => JSON.stringify([o.connection, o.repo, o.folder, o.label, o.branch, o.url])
       const anew = on && (!r.is_on || where(x.opts) !== where(JSON.parse(r.opts) as Opts)), mark = anew ? await this.markNow(r.kind, x.opts, r.id) : r.mark
       this.run('UPDATE starts SET name = ?, text = ?, who = ?, life = ?, most = ?, opts = ?, is_on = ?, mark = ?, trouble = NULL WHERE id = ?', x.name, x.text, x.who, x.life, x.most, opts, on ? 1 : 0, mark, r.id)
       this.held.delete(r.id); this.failed.delete(r.id)
@@ -248,29 +287,85 @@ export class Starts {
   async look(): Promise<void> {
     const ask = this.o.now() - this.asked >= (this.o.askEvery ?? ASK_EVERY)
     if (ask) this.asked = this.o.now()
-    for (const { id } of this.all<{ id: number }>("SELECT id FROM starts WHERE is_on = 1 AND kind != 'call' ORDER BY id")) await this.turn(async () => {
+    const rows = this.all<Row>("SELECT * FROM starts WHERE is_on = 1 AND kind != 'call' ORDER BY id"), sites = ask ? await this.visits(rows.filter((r) => r.kind === 'site')) : new Map<number, Visited>()
+    for (const { id } of rows) await this.turn(async () => {
+      if (this.closed) return
       const r = this.one<Row>('SELECT * FROM starts WHERE id = ? AND is_on = 1', id)
-      if (this.closed || !r || (r.kind !== 'files' && !ask)) return
+      if (!r || (r.kind !== 'files' && !ask)) return
       let trouble: string | null = null
-      try { await (r.kind === 'issues' ? this.lookIssues(r) : r.kind === 'mail' ? this.lookMail(r) : this.lookFiles(r)) } catch (err) {
+      try { await (onHub(r.kind) ? this.lookHub(r) : r.kind === 'site' ? this.lookSite(r, sites.get(id)) : r.kind === 'mail' ? this.lookMail(r) : this.lookFiles(r)) } catch (err) {
         if (!(err instanceof No)) console.error('starts:', err)
         trouble = err instanceof No ? err.message : 'it failed; the log has the details'
       }
       if (trouble !== r.trouble) this.run('UPDATE starts SET trouble = ? WHERE id = ?', trouble, id)
     }).catch((err) => console.error('starts:', err))
   }
+  /** All sites at once, and before anybody's turn: one that answers late must not hold up a program that calls. */
+  private async visits(rows: Row[]): Promise<Map<number, Visited>> {
+    const got = await Promise.all(rows.map(async (r): Promise<[number, Visited]> => { const { url } = JSON.parse(r.opts) as Opts, { inside } = JSON.parse(r.mark) as SiteMark; return [r.id, { url: url!, ...(await visit(url!, { inside, self: this.o.self ?? false })) }] }))
+    // that a site out there does not answer says something of it only when this home is on the internet itself
+    if (got.some(([, v]) => !v.ok && !v.inside) && !got.some(([, v]) => v.ok && !v.inside) && !await (this.o.online ?? online)()) for (const [, v] of got) if (!v.inside) v.alone = true
+    return new Map(got)
+  }
   private async connect(c: ConnectionCommand): Promise<ConnectionAnswer> {
     const r = await this.o.send(c).catch(() => null)
     if (!r?.ok || !r.connect) throw new No(r?.error ?? 'the connections cannot be reached right now', r?.status ?? 502)
     return r.connect
   }
-  private async issues(o: Opts) { return (await this.connect({ do: 'connection-news', id: o.connection!, repo: o.repo })).news! }
-  private async lookIssues(r: Row): Promise<void> {
-    const o = JSON.parse(r.opts) as Opts, from = Number(r.mark)
-    for (const n of (await this.issues(o)).filter((x) => x.n > from)) {
-      if (n.open && (o.anyone || n.belongs)) await this.happened(r, { key: `${o.repo}#${n.n}`, title: `Issue ${n.n} in ${o.repo}: ${n.title}`, text: `Written by ${n.by}\n\n${n.text}`, link: n.link, files: [] })
+  private async news(o: Opts, what: NewsAsk['what'], more: { after?: number; run?: number } = {}) {
+    const c = await this.connect({ do: 'connection-news', id: o.connection!, repo: o.repo, what, label: o.label, branch: o.branch, ...more })
+    return { news: c.news!, upTo: c.upTo! }
+  }
+  private keep(r: Row, mark: string): void { if (mark !== r.mark) this.run('UPDATE starts SET mark = ? WHERE id = ?', mark, r.id) }
+  private async lookHub(r: Row): Promise<void> {
+    if (r.kind === 'builds') return this.lookBuilds(r)
+    const o = JSON.parse(r.opts) as Opts, from = Number(r.mark), { news, upTo } = await this.news(o, r.kind as NewsAsk['what'], { after: from })
+    for (const n of news.filter((x) => x.n > from)) {
+      const what = n.pull ? 'Pull request' : 'Issue', by = [...(r.kind === 'labels' ? [`Label ${o.label} put on by ${n.put}`] : []), `Written by ${n.by}`, ...(n.from ? [`From ${n.from} into ${n.into}`] : []), ...(n.draft ? ['Still a draft'] : [])].join('\n')
+      if (n.open && (o.anyone || n.belongs)) await this.happened(r, { key: r.kind === 'labels' ? `${o.repo} label ${n.n}` : `${o.repo}#${n.n}`, title: `${r.kind === 'labels' ? `${o.label} on ${what.toLowerCase()}` : what} ${n.number} in ${o.repo}: ${n.title}`, text: `${by}\n\n${n.text}`, link: n.link, files: [] })
       this.run('UPDATE starts SET mark = ? WHERE id = ?', String(n.n), r.id)
     }
+    if (upTo > from) this.run('UPDATE starts SET mark = ? WHERE id = ?', String(upTo), r.id)
+  }
+  /** Whether the last job whose key begins so is not over yet. */
+  private atIt(r: Row, key: string): boolean {
+    const last = this.one<{ job: number }>('SELECT job FROM events WHERE start = ? AND substr(key, 1, ?) = ? ORDER BY id DESC LIMIT 1', r.id, key.length, key)
+    if (!last) return false
+    try { return AT_IT.includes(this.o.jobs.get(last.job).state) } catch (err) { if (err instanceof No) return false; throw err }
+  }
+  /** One job for a commit, and one at a time for a branch: whoever repairs it pushes, and that may fail again. */
+  private async lookBuilds(r: Row): Promise<void> {
+    const o = JSON.parse(r.opts) as Opts, mark = JSON.parse(r.mark) as BuildMark
+    for (const n of (await this.news(o, 'builds')).news) {
+      const id = `${n.n}.${n.attempt}`, branch = `${o.repo} ${n.branch}@`
+      if (n.at < mark.since || mark.seen.includes(id)) continue
+      if (n.belongs && !this.atIt(r, branch)) {
+        if (this.gone(r)) throw new No('whoever did this is not there any more; choose somebody else', 409)
+        this.room(r)
+        // which parts of it failed helps, and is no reason to wait
+        const parts = await this.news(o, 'build', { run: n.n }).then((x) => x.news[0]?.text ?? '', (err) => { if (err instanceof No) return ''; throw err })
+        await this.happened(r, { key: `${branch}${n.commit}`, title: `${n.title} failed on ${n.branch} in ${o.repo}`, text: `Branch: ${n.branch}\nCommit: ${n.commit}\nStarted by ${n.by}${n.attempt! > 1 ? `, try ${n.attempt}` : ''}${parts ? `\n\nWhat failed:\n${parts}` : ''}\n\nWhat the commit says:\n${n.text}`, link: n.link, files: [] })
+      }
+      mark.seen = [...mark.seen, id].slice(-KEEP_SEEN)
+      this.keep(r, JSON.stringify(mark))
+    }
+  }
+
+  /** A site that is gone begins one job, once it was gone for as long as was said; the next one only after it was back for as long. */
+  private async lookSite(r: Row, v: Visited | undefined): Promise<void> {
+    const o = JSON.parse(r.opts) as Opts, m = JSON.parse(r.mark) as SiteMark, now = this.o.now()
+    // it was changed or switched on just now, and is looked at the next time
+    if (!v || v.url !== o.url) return
+    if (now - m.at > SLEPT) { m.back = 0; if (!m.told) m.fails = 0 }
+    m.at = now
+    if (v.alone) { this.keep(r, JSON.stringify({ ...m, back: 0, ...(m.told ? {} : { fails: 0 }) })); throw new No('this home is not on the internet right now, so nobody can say whether the website answers') }
+    if (v.ok) { m.back++; if (!m.told || m.back > o.after!) { m.fails = 0; m.told = false } } else { if (!m.fails) m.since = now; m.fails++; m.back = 0; m.why = v.why }
+    this.keep(r, JSON.stringify(m))
+    if (v.ok || m.told || m.fails <= o.after!) return
+    const name = siteName(o.url!)
+    // one that is still at it from the last time is enough
+    if (!this.atIt(r, 'down ')) await this.happened(r, { key: `down ${m.since}`, title: `${name} does not answer`, text: `It has not answered since ${new Date(m.since).toISOString().slice(0, 16).replace('T', ' ')} UTC. It was asked ${m.fails} times, about once a minute.\nWhat came instead: ${m.why}.`, link: o.url!.split('?')[0]!, files: [] })
+    this.keep(r, JSON.stringify({ ...m, told: true }))
   }
 
   private async lookMail(r: Row): Promise<void> {

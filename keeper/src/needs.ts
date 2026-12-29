@@ -45,9 +45,11 @@ export type Facts = {
   limited: boolean
   /** what waits for an answer, the newest first */
   asks: Wait[]
-  /** neither answered nor put aside; read or not */ wrote: { count: number; at: number; text: string; /** to put it aside */ id: string } | null
+  /** what asks something, neither answered nor put aside; read or not */ wrote: { count: number; at: number; text: string; /** to put it aside */ id: string } | null
 }
-export type One = { name: string | null; reasons: Reason[]; spent: Spent; /** about the machine and the record, not about it */ machine: (Alert & { level: string })[] }
+/** The newest it wrote since you last did, where that only tells you something: it is told, and waits for nothing. */
+export type News = Reason & { kind: 'wrote' }
+export type One = { name: string | null; reasons: Reason[]; news?: News; spent: Spent; /** about the machine and the record, not about it */ machine: (Alert & { level: string })[] }
 
 type Id = number | string
 export type Row = { id: Id; name: string | null; host: string | null; level: Reason['level']; at: number | null; reasons: Reason[]; spent: Spent; /** from a host that does not answer now: when it last did */ seenAt?: number }
@@ -57,7 +59,7 @@ type Machine = { kind: string; level: string; at: number | null; text: string; c
 type Unseen = { id?: Id; host?: string; name: string | null; what?: 'calls' | 'asks' | 'training' | 'projects' | 'jobs' | 'whiteboards' | 'talk' | 'temporary'; why: 'unreadable' | 'unreachable' | 'old' }
 /** What waits and belongs to none of the rows, as whoever it was about is dead or cannot be read. */
 type Loose = Shown & { creature: { id: Id; name: string | null } | null; host: string | null }
-export type Needs = { creatures: Row[]; others: Loose[]; /** how many need you: the one number for every page */ count: number; /** how many things wait for a yes or no */ yes: number; counts: Record<Kind, number>; /** all that live */ total: number; spentToday: number; machine: Machine[]; /** of whom nobody knows whether they need something */ unseen: Unseen[]; /** put off by the person, and until when; not in the list */ later: Later[]; at: number }
+export type Needs = { creatures: Row[]; others: Loose[]; /** what they wrote that asks nothing: in no row and no number */ news: { id: Id; name: string | null; reason: News }[]; /** how many need you: the one number for every page */ count: number; /** how many things wait for a yes or no */ yes: number; counts: Record<Kind, number>; /** all that live */ total: number; spentToday: number; machine: Machine[]; /** of whom nobody knows whether they need something */ unseen: Unseen[]; /** put off by the person, and until when; not in the list */ later: Later[]; at: number }
 
 const MIN = 60_000
 const STOPPED_AFTER = 20 * MIN // as the page has it: its program says once a minute that it runs
@@ -126,7 +128,7 @@ export function without(v: Needs, ids: ReadonlySet<string>): Needs {
 
 export class Gathering {
   private readonly v: Needs
-  constructor(at: number) { this.v = { creatures: [], others: [], count: 0, yes: 0, counts: { failed: 0, odd: 0, asks: 0, spends: 0, wrote: 0 }, total: 0, spentToday: 0, machine: [], unseen: [], later: [], at } }
+  constructor(at: number) { this.v = { creatures: [], others: [], news: [], count: 0, yes: 0, counts: { failed: 0, odd: 0, asks: 0, spends: 0, wrote: 0 }, total: 0, spentToday: 0, machine: [], unseen: [], later: [], at } }
 
   /** Begins with a list that is there already. */
   take(v: Needs): void { Object.assign(this.v, { ...v, counts: { ...v.counts }, later: [] }) }
@@ -136,6 +138,7 @@ export class Gathering {
     if (o === 'unreadable') { this.v.unseen.push({ id, name, why: o }); return }
     this.v.spentToday += o.spent.today
     for (const a of o.machine) this.machine({ kind: a.kind, level: a.level, at: a.at, text: a.text, creatures: [id] })
+    if (o.news) this.v.news.push({ id, name: o.name, reason: o.news })
     if (!o.reasons.length) return
     const reasons = [...o.reasons].sort((a, b) => RANK[a.level] - RANK[b.level])
     this.v.creatures.push({ id, name: o.name, host: null, level: reasons[0]!.level, at: reasons[0]!.at, reasons, spent: o.spent })
@@ -158,6 +161,7 @@ export class Gathering {
       const reasons = r.reasons.filter((x) => x.kind !== 'wrote' || open(global(r.id)) > 0).map((x) => (x.kind === 'wrote' ? { ...x, id: `${host}:${x.id ?? wroteId(r.id, 0)}` } : x.waits ? { ...x, waits: x.waits.map((w) => ({ ...w, id: `${host}:${w.id}`, see: seeBody(global(r.id)) })) } : x.id ? { ...x, id: `${host}:${x.id}` } : x)), first = reasons[0]
       if (first) this.v.creatures.push({ ...r, reasons, level: first.level, at: first.at, id: global(r.id), host, ...(state.online || state.at === null ? {} : { seenAt: state.at }) })
     }
+    for (const x of said.news) if (open(global(x.id)) > 0) this.v.news.push({ ...x, id: global(x.id), reason: { ...x.reason, id: `${host}:${x.reason.id}` } })
     for (const m of said.machine) this.v.machine.push({ ...m, creatures: m.creatures.map(global) })
     for (const u of said.unseen) this.v.unseen.push({ ...u, ...(u.id === undefined ? {} : { id: global(u.id) }), host })
   }
@@ -189,6 +193,7 @@ export class Gathering {
   }
 }
 
+export const newsOf = (at: number, text: string, id: string): News => ({ kind: 'wrote', what: 'message', level: 'info', at, text, id })
 /** What one wrote, up to a message; 0: all of it, where a host does not say which. */
 export const wroteId = (creature: Id, message: number) => `w${creature}-${message}`
 /** What it used on one day, which the person can call fine: it is then not told again that day. */
@@ -212,7 +217,9 @@ export function readNeeds(v: unknown): Needs | null {
     && v.machine.every((m) => isObj(m) && Array.isArray(m.creatures)) && v.unseen.every((u) => isObj(u) && (u.id === undefined || id(u)))
   if (!good) return null
   const said = v as unknown as Needs
-  return { ...said, others: [], creatures: said.creatures.map((r) => ({ ...r, reasons: r.reasons.map(({ waits, id: of, ...x }) => ({ ...x, ...(typeof of === 'string' && /^(?:w\d{1,4}-\d{1,15}|u\d{1,4}-[a-z-]{1,12}-\d{1,16})$/.test(of) ? { id: of } : {}), ...(waits ? { waits: bodyOf(r.id, waits) } : {}) })) })) }
+  // a host from before this told of all that was written in the rows
+  const news = (Array.isArray(v.news) ? v.news : []).flatMap((x): Needs['news'] => { const r = isObj(x) && isObj(x.reason) ? x.reason : null; return isObj(x) && id(x) && r && typeof r.text === 'string' && typeof r.at === 'number' && typeof r.id === 'string' && /^w\d{1,4}-\d{1,15}$/.test(r.id) ? [{ id: x.id as number, name: typeof x.name === 'string' ? x.name : null, reason: newsOf(r.at, r.text, r.id) }] : [] })
+  return { ...said, others: [], news, creatures: said.creatures.map((r) => ({ ...r, reasons: r.reasons.map(({ waits, id: of, ...x }) => ({ ...x, ...(typeof of === 'string' && /^(?:w\d{1,4}-\d{1,15}|u\d{1,4}-[a-z-]{1,12}-\d{1,16})$/.test(of) ? { id: of } : {}), ...(waits ? { waits: bodyOf(r.id, waits) } : {}) })) })) }
 }
 
 export function addHosts(g: Gathering, fed: Federation, open?: (id: string) => number): void {
