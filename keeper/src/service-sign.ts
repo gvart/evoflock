@@ -11,7 +11,7 @@ import { BUFFER } from './tool-buffer.ts'
  *  by evoflock.com, which only sends it on: the code alone is worth nothing, because the other half (the verifier) never leaves here. */
 export const SERVICE_BACK = '/auth/in'
 export const BUFFER_SIGN = { auth: 'https://auth.buffer.com/auth', token: 'https://auth.buffer.com/token' }
-const TUBE = ['https://www.googleapis.com/auth/youtube.upload', 'https://www.googleapis.com/auth/youtube.readonly', 'https://www.googleapis.com/auth/yt-analytics.readonly'], CALENDAR = 'https://www.googleapis.com/auth/calendar'
+const TUBE = ['https://www.googleapis.com/auth/youtube.upload', 'https://www.googleapis.com/auth/youtube.readonly', 'https://www.googleapis.com/auth/yt-analytics.readonly'], CALENDAR = ['calendarlist.readonly', 'events.freebusy', 'events.readonly', 'events'].map((x) => `https://www.googleapis.com/auth/calendar.${x}`)
 const NOWHERE = 1456, OPEN_MS = 60 * 60_000, MAX_OPEN = 50, ASK_MS = 10_000
 const AGAIN = 'Press Connect again.'
 type Waiting = {
@@ -106,7 +106,7 @@ export async function beginService(kind: Kind, o: { origin: unknown; port: unkno
   const address = kind.id === 'notionapp' ? SERVICE_AT.notion : o.address
   if (by === 'google') {
     const tube = kind.id === 'youtubeapp'
-    to = { auth: GOOGLE.auth, app: { token: GOOGLE.token, ...(await appAt('google', name)) }, scopes: tube ? TUBE : ['openid', 'email', CALENDAR] }
+    to = { auth: GOOGLE.auth, app: { token: GOOGLE.token, ...(await appAt('google', name)) }, scopes: tube ? TUBE : ['openid', 'email', ...CALENDAR] }
     more = { access_type: 'offline', prompt: tube ? 'consent' : 'consent select_account' }
   } else if (by === 'buffer') to = { auth: BUFFER_SIGN.auth, app: { token: BUFFER_SIGN.token, ...(await appAt('buffer', name)) }, scopes: ['posts:read', 'posts:write', 'account:read', 'assets:read', 'assets:write', 'offline_access'] }
   else {
@@ -141,7 +141,7 @@ async function whoIs(w: Waiting, key: string, all: Obj): Promise<{ owner: string
     let id: Obj | null = null
     try { id = JSON.parse(Buffer.from(String(all.id_token).split('.')[1]!, 'base64url').toString('utf8')) } catch { /* said below */ }
     if (typeof id?.sub !== 'string' || !/^[^\s@/]+@[^\s@/]+$/.test(String(id.email))) throw none(`Google did not say whose calendar it is. ${AGAIN}`)
-    return { user: id.sub, owner: String(id.email), address: `${SERVICE_AT.calendar}${encodeURIComponent(String(id.email))}/user` }
+    return { user: id.sub, owner: String(id.email), address: SERVICE_AT.calendar }
   }
   if (w.kind === 'bufferapp') {
     const a = (await jsonAt(BUFFER.api, { method: 'POST', headers: { ...mine, 'content-type': 'application/json' }, body: JSON.stringify({ query: 'query { account { id email } }' }) })).body?.data?.account

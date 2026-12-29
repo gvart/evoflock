@@ -55,7 +55,7 @@ export async function signIns() {
     if (p === '/.well-known/oauth-authorization-server') return json({ issuer: s.at, authorization_endpoint: `${s.at}/s/auth`, token_endpoint: `${s.at}/s/token`, registration_endpoint: `${s.at}/register`, code_challenge_methods_supported: ['S256'], scopes_supported: ['read', 'offline_access'], token_endpoint_auth_methods_supported: ['none'], ...s.meta })
     if (p === '/register') { const v = JSON.parse(body); s.registered.push(v); return json({ client_id: `app-${s.registered.length}`, token_endpoint_auth_method: v.token_endpoint_auth_method }, 201) }
     if (p === '/mcp' && !good.has(key)) return json({}, 401, { 'www-authenticate': s.resource ? `Bearer resource_metadata="${s.at}/.well-known/oauth-protected-resource/mcp", scope="read write"` : 'Bearer' })
-    if (p === '/mcp' || p === '/plain') {
+    if (p === '/mcp' || p === '/plain' || (p === '/calendar' && good.has(key))) {
       const { id, method, params } = JSON.parse(body); s.calls.push(method)
       if (method === 'server/discover') return json({ jsonrpc: '2.0', id, result: { supportedVersions: ['2026-07-28'] } })
       if (method === 'tools/list') return json({ jsonrpc: '2.0', id, result: { tools: [{ name: 'search', description: 'Finds pages.', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }] } })
@@ -67,10 +67,6 @@ export async function signIns() {
     if (p === '/g/api/channels') return json({ items: s.who.id ? [{ id: s.who.id, snippet: { title: s.who.title }, statistics: {}, contentDetails: { relatedPlaylists: { uploads: 'UU1' } } }] : [] })
     if (p === '/g/numbers') return json({})
     if (p === '/buffer') { const { query } = JSON.parse(body); return json(query.includes('channels(') ? { data: { channels: [{ id: 'ch1', name: 'tide', displayName: 'Tide', service: 'instagram' }] } } : { data: { account: { id: s.who.buffer, email: s.who.mail, organizations: [{ id: 'o1' }] } } }) }
-    if (p.startsWith('/cal/') && req.method === 'PROPFIND') {
-      const mine = `/cal/${encodeURIComponent(s.who.mail)}/`, one = (href: string, props: string) => `<D:response><D:href>${href}</D:href><D:propstat><D:prop>${props}</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
-      return void res.writeHead(207, { 'content-type': 'application/xml' }).end(`<D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">${p === `${mine}user` ? one(p, `<C:calendar-home-set><D:href>${mine}</D:href></C:calendar-home-set>`) : one(`${mine}events/`, '<D:displayname>Robin</D:displayname><D:resourcetype><D:collection/><C:calendar/></D:resourcetype>')}</D:multistatus>`)
-    }
     return json({}, 404)
   }
   const server = createServer((req, res) => { void (async () => { const l: Buffer[] = []; for await (const c of req) l.push(c as Buffer); await answer(req, res, new URL(req.url!, s.at), Buffer.concat(l).toString()) })().catch(() => res.destroy()) })
@@ -78,7 +74,7 @@ export async function signIns() {
   s.at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const was = [GITHUB, GOOGLE, BUFFER, BUFFER_SIGN, SERVICE_AT].map((o) => [o, { ...o }] as const)
   Object.assign(GITHUB, { site: s.at }); Object.assign(GOOGLE, { auth: `${s.at}/g/auth`, token: `${s.at}/g/token`, api: `${s.at}/g/api`, numbers: `${s.at}/g/numbers` })
-  Object.assign(BUFFER, { api: `${s.at}/buffer` }); Object.assign(BUFFER_SIGN, { auth: `${s.at}/b/auth`, token: `${s.at}/b/token` }); Object.assign(SERVICE_AT, { notion: `${s.at}/mcp`, calendar: `${s.at}/cal/` })
+  Object.assign(BUFFER, { api: `${s.at}/buffer` }); Object.assign(BUFFER_SIGN, { auth: `${s.at}/b/auth`, token: `${s.at}/b/token` }); Object.assign(SERVICE_AT, { notion: `${s.at}/mcp`, calendar: `${s.at}/calendar` })
   return Object.assign(s, {
     /** What a browser does: it opens the address, and gives where it ends in this house. */
     async walk(url: string): Promise<string> { for (let to = url; ;) { const r = await fetch(to, { redirect: 'manual' }); await r.body?.cancel(); to = new URL(r.headers.get('location')!, to).href; if (new URL(to).pathname === '/auth/in') return to } },

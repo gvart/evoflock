@@ -116,6 +116,9 @@ test('YouTube and Google Calendar: with the app of Evoflock, one connection per 
   const cal = await h.press({ kind: 'gcal' }); assert.ok(cal.ok, cal.error); await h.has(cal.connect!.about!.id)
   assert.equal(cal.connect!.about!.name, 'robin@example.org')
   const seen = await h.tried(cal.connect!.about!.id); assert.ok(seen.ok, seen.say)
+  assert.match(h.s.asked.at(-1)!.searchParams.get('scope')!, /^openid email .*calendar\.events$/)
+  // Google is believed when it says that a tool only reads
+  assert.match((await h.use(cal.connect!.about!.id, 'search', { q: 'dentist' })).text, /found dentist/)
   h.s.ended = true; h.s.forget()
   assert.match((await h.tried(id)).say, /sign.in.*(ended|again)/i)
   assert.deepEqual([...kindsHere(h.x.dir)].filter((k) => /tube|cal/.test(k)).sort(), ['calendar', 'youtube'])
