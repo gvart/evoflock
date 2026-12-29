@@ -8,6 +8,7 @@ import { bar } from '../lib/parts.js'
 import { clock, DAY, date, minuteOf } from '../lib/time.js'
 import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { farSays, rests } from '../lib/work-card.js'
 import { answerButtons, needsHead, rowsOf, unseenLine } from './home-needs.js'
 
 export const isTeam = () => size() === 'team' && living().length > 1
@@ -36,7 +37,7 @@ function together(cx, t) {
   const open = (t.projects ?? []).filter((p) => NEXT[p.state]).sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running') || b.createdAt - a.createdAt)
   if (!t.projects) return html`<p class="hno">This can’t be shown now.</p>`
   if (!open.length) return html`<p class="hno">Nothing together yet. Give the team one big thing, and they share the work.</p><a class="tx" href=${cx.href('jobs', { sub: ['new', 'team'] })}>Give them a job together</a>`
-  return html`${open.slice(0, 2).map((p) => { const s = p.steps.find((x) => x.state !== 'done' && x.state !== 'dropped'); return html`<a class="hgoal" key=${p.id} href=${cx.href('projects', { sub: p.id })}><p class="sf">${p.name}</p>${p.of ? bar(p.done / p.of) : ''}<p>${NEXT[p.state](s)}</p>${p.of ? html`<p class="sm">${p.done} of ${p.of} steps done</p>` : ''}</a>` })}${open.length > 2 ? html`<a class="tx" href=${cx.href('projects')}>${open.length - 2} more</a>` : ''}`
+  return html`${open.slice(0, 2).map((p) => { const s = p.steps.find((x) => x.state !== 'done' && x.state !== 'dropped'), e = p.endless; return html`<a class="hgoal" key=${p.id} href=${cx.href('projects', { sub: p.id })}><p class="sf">${p.name}</p>${p.of && !e ? bar(p.done / p.of) : ''}<p>${e && !s && p.state === 'running' ? `${rests(p)}.` : NEXT[p.state](s)}</p>${e && p.startedAt ? html`<p class="sm">${farSays(p)}</p>` : p.of && !e ? html`<p class="sm">${p.done} of ${p.of} steps done</p>` : ''}</a>` })}${open.length > 2 ? html`<a class="tx" href=${cx.href('projects')}>${open.length - 2} more</a>` : ''}`
 }
 function better(cx, t) {
   if (!t.better) return html`<p class="hno">This can’t be shown now.</p>`

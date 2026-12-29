@@ -330,7 +330,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   if (projects) projectTools(server, brain, projects, sendThem, every);
   if (canStart && chat) draftTool(server, config.homeDir, () => clock.now());
   if (canStart && chat && rights) trainTools(server, rights, { send: async (f, name) => (await sendFiles(chat, config, [f], name))[0]!, ask: (text, ask, files, brief) => brain.say(text, wakeId, { files, ask, brief }) });
-  if (canStart) startTool(server, brain, allProjects, wakeId, () => { if (!projects) projectTools(server, brain, allProjects, sendThem, true); });
+  if (canStart) startTool(server, brain, allProjects, wakeId, () => { if (!projects) projectTools(server, brain, allProjects, sendThem, true); }, localZone(config.timeZone));
   const jobs = brain.state(JOBS_KEY) === "1" ? jobsFrom(process.env.JOB_URL, process.env.JOB_TOKEN) : null;
   if (jobs) jobTools(server, brain, jobs, sendThem);
   const calls = brain.state(CALLS_KEY) === "1" ? callsFrom(process.env.JOB_URL, process.env.JOB_TOKEN) : null;

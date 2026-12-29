@@ -62,3 +62,25 @@ test("a question to its person: left alone while it waits, told with the answer 
 test("files its person gave with a project are named, with how to get them", () => {
   assert.match(projectLines(mine({ files: [{ id: "a1", name: "garden.jpg", size: 1 }] }))!, /\[files, get_file brings one to your home: "garden\.jpg" \(id a1\)\] In charge/);
 });
+
+const endless = { days: ["mon"], time: "09:00", zone: "UTC", nextTurn: "2027-01-05T09:00:00Z", nextReport: "2027-01-08T09:00:00Z", tried: 2, helped: 1, used: 0.3 };
+
+test("a project without an end: what is due comes first, then what to try, then what was learned", () => {
+  const steps = [step(1, { who: "you", title: "Shorter titles", hope: "more people press play" }), step(2, { who: "you", state: "done", title: "New thumbnail", result: "two videos", helped: "not known yet", due: true, lookAt: "2027-01-01T00:00:00Z" }), step(3, { who: "you", state: "done", title: "Post at six", helped: "no", learned: "same views \"as\" before" })];
+  const all = projectLines(mine({ inCharge: "you", steps, endless: { ...endless, reportDue: { from: "2026-12-25T00:00:00Z", to: "2027-01-01T00:00:00Z", tried: 2, helped: 1 } } }))!;
+  const at = (r: RegExp) => { const i = all.search(r); assert.ok(i >= 0, `${r} in ${all}`); return i; };
+  const order = [at(/weekly report is due, for 2026-12-25 to 2027-01-01\. 2 tried, 1 helped/), at(/Look now whether it helped: 2, "New thumbnail"/), at(/To try next, in this order: 1, "Shorter titles" Hoped for: "more people press play"/), at(/Tried already.*"Post at six": did not help, "same views \\"as\\" before"/), at(/no end\. 30% of what it may use until the next report on 2027-01-08/)];
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.doesNotMatch(all, /Nothing in it waits for you now/);
+  assert.match(projectLines(mine({ inCharge: "you", endless: { ...endless, used: 0.9 } }))!, /Nothing is left on the list.*\n.*90%.*choose something small, or rest/);
+  // one who only helps in it is told of its own part
+  assert.match(projectLines(mine({ inCharge: "Moss", endless }))!, /Nothing in it waits for you now/);
+  assert.match(projectLines(mine({ state: "planning", inCharge: "you", endless }))!, /no end.*measure where the goal stands.*project_plan/);
+});
+
+test("news of a project without an end", () => {
+  assert.match(workNews({ what: "turn", name: "G", endless: true })!, /time to go on with the project "G"/);
+  assert.match(workNews({ what: "report", name: "G", endless: true })!, /week of the project "G" is over.*report/);
+  assert.match(workNews({ what: "plan", name: "G", endless: true })!, /what you would try first/);
+  assert.match(workNews({ what: "plan", name: "G" })!, /asks you for a plan/);
+});

@@ -38,6 +38,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 - [Jobs for one creature](#jobs-for-one-creature)
 - [Projects with a team](#projects-with-a-team)
 - [What one agent does alone](#what-one-agent-does-alone)
+- [A project without an end](#a-project-without-an-end)
 - [A backup, and moving house](#a-backup-and-moving-house)
 
 ## Versions, and deleting a memory
@@ -2041,6 +2042,32 @@ In a `.genome` file they stand under `files`, each with `path`, `size`, `sha256`
 | `POST /api/creatures` | with `"from": {"genome": "<id>", "files": {"mark": "…", "take": [0, 2]}}` it brings these; without `files` it brings none |
 
 A draft that an agent here wrote counts as this house's own when it is given away, and is signed with the house's key. A file that another house signed does not, whoever here had it.
+
+## A project without an end
+
+Some work is never done: an app that has to stay healthy, a channel that should grow. You say what it is about, and an agent looks after it from now on. It tries one thing at a time, looks whether that helped, keeps what it learned, and sends you one short report a week.
+
+**You begin one** under Work: write the goal, and in "When" choose "Goes on, without an end". You choose on which days and at what time it is taken up, on which day the report comes, and how much it may use each week. For a team, "Goes on" has the same choice. An agent can suggest one too, when you ask it to look after something from now on.
+
+**First comes a list.** The agent looks how things are now and writes down what it would try first, each with what should get better. Nothing begins before you say "Begin". You can change the list, add ideas, or ask for another one.
+
+**Then it goes on by itself.** At its time it wakes, looks whether what it tried before has helped, takes the next thing from the list, adds what it learned, and rests. Its page shows what it does now, what comes next, and what was tried: "Helped", "Didn't help", "Not clear", or the day it looks again. That can take days, as numbers often come late. An idea of yours is tried before the rest, and the menu beside each one has "Try this first".
+
+**The weekly report** comes into your talk with the agent (or the team's room): a few sentences from the agent, and how much was tried, helped and used, counted by the app and not by the agent. The first one comes at least three days after the start. All of them stay on the page. A report that is a day late waits for you as "Stands still".
+
+**What it may use is for one week**, from one report to the next. When it is used up the work rests, nobody asks you anything, and it goes on by itself with the next week. As everywhere it is looked at once a minute, so it can use a little more than its limit. You can pause it or end it at any time.
+
+**When its agent is gone**, everything that was tried and learned stays, and you choose who goes on with it.
+
+| | |
+|---|---|
+| `POST /api/team-projects` `{"about":"…","team":[2],"lead":2,"endless":true,"rhythm":{"days":["mon","thu"],"time":"09:00","zone":"Europe/Berlin","report":"mon"}}` | makes one. Without `rhythm`: Monday to Friday at 09:00, report on Monday. With one agent and nobody else it lives in your talk with it. `show` is `end` (only the report) unless you say `each` |
+| `PATCH /api/team-projects/<id>` `{"rhythm":{"time":"14:00"}}` | changes when; what you leave out stays |
+| `POST …/steps` `{"title":"…","hope":"…"}` | your idea, tried next. `hope` is what should get better |
+| `PATCH …/steps/<step>` `{"first":true}` | this one is tried first |
+| `GET /api/team-projects/<id>` | `endless`: `rhythm`, `turnAt`, `reportAt`, `tried`, `helped`, `now` (this week) and `reports`, the newest first. Each step has `hope`, `helped` (`yes`, `no`, `unclear` or null), `learned` and `lookAt`. The newest 60 that were tried are in it |
+
+The agent has the tool `project_next` for it (what came of something, the order of the list, the report) and says with `project_step` whether something helped. An agent looks after at most three that it suggested itself. One with an older engine has to be updated first.
 
 ## A backup, and moving house
 

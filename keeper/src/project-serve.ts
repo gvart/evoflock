@@ -90,6 +90,7 @@ export async function lookAtLab(projects: Projects, ask: Ask): Promise<void> {
 /** What is looked at every minute: who is gone, what is still owed, what the work costs. */
 export async function lookAfter(projects: Projects, ask: Ask, use?: Use): Promise<void> {
   projects.settle()
+  projects.turns()
   await lookAtLab(projects, ask)
   const stopped = await projects.count(costsFrom(ask, use))
   for (const { project, who } of stopped) for (const l of who) {
