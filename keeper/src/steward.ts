@@ -22,7 +22,7 @@ import { boardNames, chosenName, ending, endSignal } from './brain-as.ts'
 import { childGenes, parseWhich } from './genes-read.ts'
 import { BORN_WITH, clean, genesMark, GIVEN, marksIn, only, parseGenes, parseGenome, parseSaid, type Genome, type Needs } from './genes.ts'
 import { signGenome } from './genome-sign.ts'
-import { addGenome, bornFrom, checkGenome, draftMark, forgetInGenomes, getGenome, isOurs, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
+import { addGenome, bornFrom, broughtBy, checkGenome, draftMark, forgetInGenomes, getGenome, isOurs, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, assign, formatOf, givens, givenTo, isPaid, isZone, PLAN, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, unassign, type ModelEntry } from './models.ts'
 import { KeyRefused, servedPictures, servedWindow } from './look.ts'
@@ -31,7 +31,10 @@ import { probe } from './model-probe.ts'
 import { chatGPT, type ChatGPTOptions } from './chatgpt.ts'
 import { freeModel, type FreeOptions } from './free-model.ts'
 import { envSecret, envWith, envWithout } from './claude-auth.ts'
-import { centralFor, centralNames, handleCentral, sweep } from './central-accounts.ts'
+import { allowed, COPIES, haveBlob, keepBlob, readBlob } from './agent-files.ts'
+import { filesMark, lookInto, MAX_FILE_BYTES, type Looked } from './brought.ts'
+import { homeLater } from './home-files.ts'
+import { centralFor, centralNames, centralSecrets, handleCentral, sweep } from './central-accounts.ts'
 import { kindOf } from './connection-kinds.ts'
 import { connectionSecrets, handleConnections, kindsHere, kindsOf, letAllIn, letInFar, takeBack, type Home } from './connections.ts'
 import { NoAnswer, readAs, removeAs, resolveOwner, writeAs } from './creature-fs.ts'
@@ -672,6 +675,34 @@ export function makeSteward(o: StewardOptions) {
       throw new Refused(400, 'unknown command')
     } catch (err) { return failed(String(c.do), err) }
   }
+  // ---- the files that travel with an agent
+  /** Passwords and keys that this house knows: a file with one of them never goes along. */
+  function knownSecrets(): string[] {
+    const from = (what: string, read: () => string[]) => { try { return read() } catch (err) { console.error(`${what} could not be read:`, (err as Error).message); throw new Refused(500, 'the files could not be checked for your passwords, so none of them can go along now') } }
+    return [...(o.accounts ? from('the accounts', () => centralSecrets(o.accounts!)) : []), ...(o.connections ? from('the connections', () => connectionSecrets(o.connections!)) : []), ...from('the sign-in', () => { const l = houseLogin(); return l ? [l.secret] : [] })]
+  }
+  /** What one brings along, each file looked into. What does not lie here yet is brought from the home of whoever wrote the draft. */
+  async function lookAlong(id: unknown): Promise<{ files: Looked[]; ours: boolean }> {
+    const dir = o.roots.keeperData, { files, ours, writers } = broughtBy(dir, id)
+    if (!files.length) return { files: [], ours }
+    for (const w of writers) {
+      const lack = files.filter((f) => !haveBlob(dir, f)), env = lack.length && ids().includes(w) ? envFor(w) : null
+      if (!env) continue
+      const r = await homeLater(env.owner ?? resolveOwner(env.dataDir), { op: 'blobs', home: env.creatureHome, folder: COPIES, names: [...new Set(lack.map((f) => f.sha256))], maxBytes: MAX_FILE_BYTES }).catch((err: Error) => { console.error('the files of a draft could not be read:', err.message); return null })
+      if (!Buffer.isBuffer(r)) continue
+      const nl = r.indexOf(10), got = JSON.parse(r.toString('utf8', 0, nl)) as { files: { path: string; size: number }[] }
+      let at = nl + 1
+      for (const g of got.files) { const f = lack.find((x) => x.sha256 === g.path); if (f) keepBlob(dir, f, r.subarray(at, at + g.size)); at += g.size }
+    }
+    const secrets = knownSecrets()
+    return { ours, files: files.map((f): Looked => { const b = readBlob(dir, f); return b ? lookInto(f, b, secrets) : { ...f, sort: 'other', odd: [], never: 'gone' } }) }
+  }
+  /** What of it a person allowed. */
+  async function takeAlong(id: string, yes: unknown) {
+    const { files, ours } = await lookAlong(id)
+    if (!ours) throw new Refused(409, 'the files of an agent that was not made in this home can’t be taken along yet; wake it without them')
+    return allowed(files, yes, o.roots.keeperData)
+  }
   // ---- genes
   /** The genes for a birth, from a file that was brought or from a creature here: as it is now, a version, or a life that is over. */
   async function seedFrom(v: unknown): Promise<Seed> {
@@ -685,11 +716,12 @@ export function makeSteward(o: StewardOptions) {
       if (chosen !== undefined || Object.keys(from).length > 1) throw new Refused(400, 'a mix says by itself what goes along')
       return mixing.seed(from.mix)
     }
-    if (typeof from.genome === 'string' && Object.keys(from).length === 1) {
+    if (typeof from.genome === 'string' && Object.keys(from).every((k) => k === 'genome' || k === 'files')) {
+      const brings = from.files === undefined ? [] : await takeAlong(from.genome, from.files)
       const g = getGenome(o.roots.keeperData, from.genome)
       const mine = only(g, chosen === undefined ? [...BORN_WITH, 'memories'] : genes)
       const wants = wantsOf(g.needs)
-      return { genes: mine, parents: [{ creature: null, lifeId: null, name: g.name, version: null, had: marksIn(mine) }], generation: g.generation + 1, ...(wants ? { wants } : {}) }
+      return { genes: mine, parents: [{ creature: null, lifeId: null, name: g.name, version: null, had: marksIn(mine) }], generation: g.generation + 1, ...(wants ? { wants } : {}), ...(brings.length ? { brings } : {}) }
     }
     if (typeof from.creature !== 'number' || Object.keys(from).some((k) => !['creature', 'version', 'life'].includes(k))) throw new Refused(400, 'from must name a genome, or a creature and maybe its version or life')
     const { creature } = from, env = envFor(creature), which = parseWhich(from)
@@ -1247,13 +1279,24 @@ export function makeSteward(o: StewardOptions) {
     const { needs } = g
     return { ...checkGenome(o.roots.keeperData, id), tests, benchmarks, needs: needs && here ? { ...(needs.model ? { model: needs.model } : {}), connections: (needs.connections ?? []).map((kind) => ({ kind, name: kindOf(kind)?.name ?? kind, here: here!.has(kind) })), ...(needs.may ? { may: needs.may } : {}), ...(needs.programs ? { programs: needs.programs } : {}), ...(needs.references ? { references: needs.references } : {}), ...(needs.memory ? { memory: needs.memory } : {}) } : null }
   }
-  function handleGenomes(c: Record<string, unknown>): Result {
+  async function handleGenomes(c: Record<string, unknown>): Promise<Result> {
     try {
-      const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', ...(c.do === 'genome-add' ? ['genome', 'from', 'wrote'] : c.do === 'genome-list' ? [] : c.do === 'genome-give' ? ['id', 'with', 'name', 'by', 'licence', 'edition'] : ['id'])].includes(k))
+      const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', ...(c.do === 'genome-add' ? ['genome', 'from', 'wrote'] : c.do === 'genome-list' ? [] : c.do === 'genome-file' ? ['id', 'n'] : c.do === 'genome-give' ? ['id', 'with', 'name', 'by', 'licence', 'edition'] : ['id'])].includes(k))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       switch (c.do) {
         case 'genome-list': return { ok: true, genomes: listGenomes(dir) }
-        case 'genome-add': return { ok: true, card: addGenome(dir, c.genome, o.clock(), c.from, undefined, typeof c.wrote === 'number' ? c.wrote : undefined) }
+        case 'genome-add': {
+          const card = addGenome(dir, c.genome, o.clock(), c.from, undefined, typeof c.wrote === 'number' ? c.wrote : undefined)
+          // its files are copied now, while whoever wrote it still has them
+          await lookAlong(card.id).catch((err: Error) => console.error('the files of a draft:', err.message))
+          return { ok: true, card }
+        }
+        case 'genome-files': { const { files, ours } = await lookAlong(c.id); return { ok: true, brings: { files, ours, mark: filesMark(files) } } }
+        case 'genome-file': {
+          const f = getGenome(dir, c.id).files?.[c.n as number], b = f && readBlob(dir, f)
+          if (!f || !b) throw new Refused(404, 'this file is not here')
+          return { ok: true, data: b.toString('base64'), size: b.length }
+        }
         case 'genome-get': { const genome = getGenome(dir, c.id); return { ok: true, genome, check: checked(c.id as string, genome) } }
         case 'genome-remove': removeGenome(dir, c.id); return { ok: true }
         // a new version that was practised here, to give away as this house's own: with what it did here, never with what a file said
@@ -1261,7 +1304,7 @@ export function makeSteward(o: StewardOptions) {
           const g = getGenome(dir, c.id), id = c.id as string
           if (!isOurs(dir, id)) throw new Refused(409, 'only a version that was made here can be given away as yours; this file is somebody else\'s')
           if (c.name !== undefined && (typeof c.name !== 'string' || !clean(c.name, 80))) throw new Refused(400, 'name must be a few words')
-          const { signed: _s, tests: _t, benchmarks: _b, by: _by, licence: _l, edition: _e, ...rest } = g
+          const { signed: _s, tests: _t, benchmarks: _b, by: _by, licence: _l, edition: _e, files: _f, ...rest } = g // its files stay in this home
           let genome: Genome = { ...rest, ...(c.name !== undefined ? { name: clean(c.name as string, 80) } : {}), made: o.clock(), genes: only(g, c.with === undefined ? GIVEN : parseGenes(c.with)), ...parseSaid(c) }
           if (existsSync(trialsFile)) try {
             const tests = trials().resultsOfFile(id), benchmarks = trials().benchedOfFile(id)

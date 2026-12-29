@@ -2220,6 +2220,18 @@ function makeSite(o: SiteOptions) {
         const q = url.searchParams, r = await ask({ do: 'genome-give', id: gg[1]!, ...(q.has('with') ? { with: q.get('with')!.split(',') } : {}), ...(q.has('name') ? { name: q.get('name')! } : {}), ...(q.has('by') ? { by: q.get('by')! } : {}), ...(q.has('licence') ? { licence: q.get('licence')! } : {}), ...(q.has('edition') ? { edition: Number(q.get('edition')) } : {}) })
         return r.ok ? json(res, 200, { genome: r.genome }) : refusal(res, r)
       }
+      // the files that one brings along, and each of them to read: never as something the page would run
+      const gb = /^\/api\/genomes\/([a-z0-9]{12})\/files(?:\/(\d{1,3}))?$/.exec(path)
+      if (gb && !o.scoped) {
+        const r = await ask(gb[2] === undefined ? { do: 'genome-files', id: gb[1]! } : { do: 'genome-file', id: gb[1]!, n: Number(gb[2]) })
+        if (!r.ok) return refusal(res, r)
+        if (gb[2] === undefined) return json(res, 200, r.brings)
+        const g = await ask({ do: 'genome-get', id: gb[1]! }), name = g.genome?.files?.[Number(gb[2])]?.path.split('/').at(-1) ?? 'file', data = Buffer.from(r.data ?? '', 'base64'), t = contentType(name), picture = t.type.startsWith('image/')
+        const type = picture ? t.type : isText(data) ? 'text/plain; charset=utf-8' : 'application/octet-stream'
+        res.writeHead(200, { 'content-type': type, 'content-length': String(data.length), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox",
+          'content-disposition': `${type === 'application/octet-stream' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}` })
+        return res.end(data)
+      }
       const gf = /^\/api\/genomes\/([a-z0-9]{12})(\/file)?$/.exec(path)
       if (gf && !o.scoped) {
         if (gf[2]) return genomeFile(res, { do: 'genome-get', id: gf[1]! })

@@ -10,7 +10,7 @@ import { BENCHES, benchTasks, SEED, type Bench, type PartTasks } from './bench-t
 import { dice } from './trial-work.ts'
 import { asksOf, benchOf, briefsOf, isBad, packBriefs, packTasks, readPack, type Category, type Pack } from './bench-pack.ts'
 import { clean, GIVEN, hadOf, markOf, MAX_BENCHED, parseGenome, TICKET, type Benched, type Genome, type Item, type Tested } from './genes.ts'
-import { addGenome, listGenomes, type Parent } from './genomes.ts'
+import { addGenome, getGenome, isOurs, listGenomes, type Parent } from './genomes.ts'
 import { refused, type HelperEnv, type Result } from './helper.ts'
 import { estimate, moneyOf, type Estimate, type LabMoney, type Work } from './lab.ts'
 import { labModel, planned as withPlan, tooLittle, type LabModels } from './lab-ask.ts'
@@ -1125,7 +1125,9 @@ export function makeTrials(file: string, o: TrialHost) {
     // a version is what can be given away: memories and dreams stay where they were, so a grade of this file is a grade of what goes out
     const kept = Object.fromEntries(Object.entries(genes).filter(([k]) => (GIVEN as string[]).includes(k))) as Genome['genes']
     const file = taker.key.startsWith('g ') ? listGenomes(o.keeperData).find((g) => g.id === taker.key.slice(2)) : undefined
-    const card = addGenome(o.keeperData, { format: 'evoflock-genome', v: 1, name: taker.name ?? 'Unnamed', made: o.clock(), day: null, generation: taker.generation, genes: { ...kept, skills: [...(genes.skills ?? []), ...skills] } }, o.clock(), file?.from, r.id)
+    // the programs its work takes go on with it; those of somebody else's agent do not
+    const files = file && !file.from && isOurs(o.keeperData, file.id) ? getGenome(o.keeperData, file.id).files : undefined
+    const card = addGenome(o.keeperData, { format: 'evoflock-genome', v: 1, name: taker.name ?? 'Unnamed', made: o.clock(), day: null, generation: taker.generation, genes: { ...kept, skills: [...(genes.skills ?? []), ...skills] }, ...(files?.length ? { files } : {}) }, o.clock(), file?.from, r.id)
     r.kept = `genome@${card.id}`; r.keptAt = o.clock()
     write(r)
     return { ok: true, card }

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { parseBrought, type BroughtFile } from './brought.ts'
 import { bodyFrom, type Body } from './evolve.ts'
 import { COMMON, NameGuard } from './masks.ts'
 import { Invalid } from './settings.ts'
@@ -59,6 +60,7 @@ export type Genome = {
   /** which of the files of this creature it is, counted by its maker */ edition?: number
   /** the checksum (SHA-256) of the file of the version before it on the site where agents are shared: so versions form a chain, and none can be put in between or in front */ prev?: string
   /** what it worked with where it is from */ needs?: Needs
+  /** the files it brings along, each by its checksum: agent-files.ts */ files?: BroughtFile[]
   /** the key of the house it is from, and its signature: genome-sign.ts */ signed?: { key: string; sig: string }
 }
 /** The kinds of the connections it was given, never their names or accounts; what it thought with; and which of the two it could use there. */
@@ -275,6 +277,8 @@ export function parseGenome(v: unknown): Genome {
       return { text: clean(x.text), strength: share(x.strength, 0, 0.5), valence: share(x.valence, -1, 0), ...(x.kind !== undefined ? { kind: x.kind as Item['kind'] } : {}), ...(k === 'dreams' && x.reason ? { reason: clean(x.reason as string) } : {}) }
     })
   }
+  let files: BroughtFile[] | undefined
+  if (v.files !== undefined) { try { files = parseBrought(v.files, clean) } catch (err) { throw no((err as Error).message) } }
   let tests: Tested[] | undefined
   if (v.tests !== undefined) {
     if (!Array.isArray(v.tests) || v.tests.length > MAX_TESTED) throw no('its tests')
@@ -315,7 +319,7 @@ export function parseGenome(v: unknown): Genome {
   const s = v.signed
   if (s !== undefined && !(isObj(s) && typeof s.key === 'string' && /^[\w-]{43}$/.test(s.key) && typeof s.sig === 'string' && /^[\w-]{86}$/.test(s.sig))) throw no('its signature')
   const num = (x: unknown, lo: number, hi: number) => (Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi ? x as number : null)
-  return { format: FORMAT, v: 1, name, made: num(v.made, 0, 8.64e15) ?? 0, day: num(v.day, 1, 1e6), generation: num(v.generation, 1, 1e6) ?? 1, genes, ...(tests?.length ? { tests } : {}), ...(benchmarks?.length ? { benchmarks } : {}), ...said, ...(v.prev !== undefined ? { prev: v.prev as string } : {}), ...(needs ? { needs } : {}), ...(isObj(s) ? { signed: { key: s.key as string, sig: s.sig as string } } : {}) }
+  return { format: FORMAT, v: 1, name, made: num(v.made, 0, 8.64e15) ?? 0, day: num(v.day, 1, 1e6), generation: num(v.generation, 1, 1e6) ?? 1, genes, ...(tests?.length ? { tests } : {}), ...(benchmarks?.length ? { benchmarks } : {}), ...said, ...(v.prev !== undefined ? { prev: v.prev as string } : {}), ...(needs ? { needs } : {}), ...(files?.length ? { files } : {}), ...(isObj(s) ? { signed: { key: s.key as string, sig: s.sig as string } } : {}) }
 }
 
 export function cardOf(g: Genome): Card {
