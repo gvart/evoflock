@@ -40,7 +40,14 @@ test('YouTube: one press, its own page, and it stands there; the way with a key 
   expect(await press(page, 'Connect YouTube')).toContain('You are signed in')
   await title(page, 'Tide and Clock')
   await expect(page.getByRole('radio', { name: /Ask me before each post/ })).toBeChecked()
-  await page.locator('.cnw input').first().check()
+  // who may use it is asked first, and the question stays until one leaves, so that more than one can be ticked
+  const ask = page.locator('.cnfw')
+  await expect(ask).toContainText('None can yet')
+  if (process.env.SHOTS) for (const [w, n] of [[1440, 'who-first'], [390, 'who-first-phone']] as const) { await page.setViewportSize({ width: w, height: 900 }); await page.screenshot({ path: `${process.env.SHOTS}/${n}.png`, scale: 'css' }) }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await ask.locator('input').first().check()
+  await expect(ask).toContainText('You can change that here')
+  await expect(page.locator('.cnw')).toHaveCount(1)
   const [c] = await list(page)
   expect([c!.kind, c!.values.grant, c!.values.user]).toEqual(['youtubeapp', { set: true, end: null }, 'UC1'])
   // no at Google changes nothing, and says so
