@@ -302,6 +302,8 @@ setInterval(() => { if (!steward.held()) steward.settleRoles().catch((err) => co
 setInterval(() => { if (!steward.held()) steward.keepLocked().catch((err) => console.error('kept as it is:', err)) }, 5_000)
 // whoever came here with a file of a whole house
 setInterval(() => { steward.settleMove().catch((err) => console.error('moving in:', err)) }, 5_000)
+// the whole home, saved away from here every night
+setInterval(() => { steward.stepNightly().catch((err) => console.error('the nightly copy:', err)) }, 60_000)
 // its end, when it has one: checked every minute
 setInterval(async () => {
   if (steward.held()) return

@@ -79,14 +79,42 @@ export type Writer = {
   drop(): void
 }
 
-export async function writeHouse(file: string, password: string): Promise<Writer> {
+const partsBy = (put: (b: Buffer) => Promise<void>): Writer['part'] => async (head, from) => {
+  const h = Buffer.from(JSON.stringify(head))
+  let n = 0
+  await put(Buffer.concat([u32(h.length), h]))
+  for await (const b of Buffer.isBuffer(from) ? [from] : from ?? []) { if (!b.length) continue; n += b.length; await put(u32(b.length)); await put(b) }
+  await put(u32(0))
+  return n
+}
+/** One long row of bytes, as a file has it inside, of parts that somebody else kept. */
+export async function* rowOf(parts: AsyncIterable<{ head: Head; data: AsyncIterable<Buffer> }>): AsyncGenerator<Buffer> {
+  for await (const { head, data } of parts) {
+    const h = Buffer.from(JSON.stringify(head))
+    yield Buffer.concat([u32(h.length), h])
+    for await (const b of data) if (b.length) { yield u32(b.length); yield b }
+    yield u32(0)
+  }
+  yield u32(0)
+}
+
+async function sealedInto(file: string, password: string) {
   const salt = randomBytes(32), key = await derive(password, salt, COST)
   const header = Buffer.from(JSON.stringify({ kdf: 'scrypt', ...COST, salt: salt.toString('base64') }))
   const out = createWriteStream(file, { flags: 'wx', mode: 0o640, flush: true })
   out.write(Buffer.concat([MAGIC, u32(header.length), header, checkOf(key, header)]))
   // quick rather than small: on a small computer this is what takes the time
-  const zip = createGzip({ level: 3 })
-  const done = pipeline(zip, sealer(contentKey(key, header)), out)
+  return { zip: createGzip({ level: 3 }), sealing: sealer(contentKey(key, header)), out }
+}
+/** A file of such a row, as if the home had been saved in it. */
+export async function fileOfRow(file: string, password: string, row: AsyncIterable<Buffer>): Promise<void> {
+  const { zip, sealing, out } = await sealedInto(file, password)
+  await pipeline(row, zip, sealing, out)
+}
+
+export async function writeHouse(file: string, password: string): Promise<Writer> {
+  const { zip, sealing, out } = await sealedInto(file, password)
+  const done = pipeline(zip, sealing, out)
   let trouble: Error | null = null
   done.catch((err: Error) => { trouble = err })
   const put = async (b: Buffer) => {
@@ -94,18 +122,7 @@ export async function writeHouse(file: string, password: string): Promise<Writer
     // when the disk is full nothing drains any more
     if (!zip.write(b)) await Promise.race([once(zip, 'drain'), done])
   }
-  return {
-    async part(head, from) {
-      const h = Buffer.from(JSON.stringify(head))
-      let n = 0
-      await put(Buffer.concat([u32(h.length), h]))
-      for await (const b of Buffer.isBuffer(from) ? [from] : from ?? []) { if (!b.length) continue; n += b.length; await put(u32(b.length)); await put(b) }
-      await put(u32(0))
-      return n
-    },
-    async end() { zip.end(u32(0)); await done },
-    drop() { zip.destroy(new Error('given up')) },
-  }
+  return { part: partsBy(put), async end() { zip.end(u32(0)); await done }, drop() { zip.destroy(new Error('given up')) } }
 }
 
 /** The key of a file, from its password. With it the file can be read again later without the password. */

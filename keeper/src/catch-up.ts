@@ -113,7 +113,7 @@ export function makeCatchUp(o: CatchUp) {
     const had = jobs.get(id)
     if (had && had.a.state !== 'failed') return { ok: true, estimate: cost, catch: had.a }
     if (!c.start) return { ok: true, estimate: cost }
-    if (!cost.fits) throw new Refused(409, tooLittle(cost.short))
+    if (!cost.fits) throw new Refused(409, tooLittle(cost))
     if ([...jobs.values()].filter((j) => j.a.state === 'running').length >= AT_ONCE) throw new Refused(409, 'other summaries are being made; try again in a minute')
     const mine: Job = { at: o.clock(), stop: new AbortController(), a: { id, state: 'running', model: m.id, leftOut } }
     jobs.delete(id)
