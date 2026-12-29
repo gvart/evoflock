@@ -3,10 +3,11 @@
 //
 // What an agent waits for has one line where it was asked, and is answered in the box where you write (lib/waiting.js).
 //
-// #/talk, #/talk/<room>, #/talk/<room>/<message>, #/talk/<room>/<what waits for you, by its id in house.needs>,
-// #/talk/waiting (the list of all that waits) and #/talk/evoflock (what belongs to no agent). On a phone #/talk lists the chats.
+// #/talk, #/talk/<room>, #/talk/<room>/<message>, #/talk/<room>/<what waits for you, by its id in house.needs> and
+// #/talk/evoflock (what belongs to no agent). On a phone #/talk lists the chats. Over it stands the head of its place
+// (lib/place-head.js), with what `tools` gives.
 import { get } from '../lib/api.js'
-import { answerTo, changed, chat, bringFiles, draftOf, loadChat, loadCommands, loadWords, onChat, openRooms, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
+import { answerTo, changed, chat, bringFiles, draftOf, loadChat, loadCommands, loadWords, onChat, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
 import { opened, showBeside, shutText, view as textView } from '../lib/artifact.js'
 import { chatState } from '../lib/chat-state.js'
 import { aloud, answering, choices, commandList, didCard, others, quote } from '../lib/chat-parts.js'
@@ -19,6 +20,7 @@ import { media } from '../lib/media.js'
 import { bare, rich } from '../lib/rich.js'
 import { menuFor } from '../lib/menu.js'
 import { hereNow } from '../lib/parts.js'
+import { placeOf } from '../lib/places.js'
 import { stays } from '../lib/stay.js'
 import { date, dayKey, DAY, weekday, when } from '../lib/time.js'
 import { did, icon, isPhone, say } from '../lib/ui.js'
@@ -26,18 +28,17 @@ import { draw, html } from '../lib/view.js'
 import { href } from '../routes.js'
 import { braid } from './talk-braid.js'
 import { catchUp, holds, lens, missed, SPARK } from './talk-lens.js'
-import { all, appMark, closedRoom, faces, findDialog, homeRoom, inOrder, night, openRoom, passOn, pills, roomDialog, rooms, which, who } from './talk-parts.js'
-import { waitingButton, waitingList } from './talk-waiting.js'
+import { all, appMark, closedRoom, faces, findDialog, homeRoom, inOrder, night, openRoom, passOn, roomDialog, rooms, who } from './talk-parts.js'
 import { dropVoice, voiceRow } from '../lib/voice.js'
 import { staysSoon } from '../lib/temporary.js'
-import { allWaiting, APP, boxOf, entriesIn, idOf, isOpen, leaveWait, lineOf, linesIn, mark, said as saidThere, stops, wantWait } from '../lib/waiting.js'
+import { APP, boxOf, entriesIn, idOf, isOpen, leaveWait, lineOf, linesIn, mark, said as saidThere, stops, wantWait } from '../lib/waiting.js'
 
 const kept = { get: () => { try { return localStorage.getItem('room') } catch { return null } }, set: (id) => { try { localStorage.setItem('room', String(id)) } catch { /* private window */ } } }
 
 /** Goes into the room that the address names, or the one that was open last. */
 function seat(cx) {
-  const S = cx.state, [at, word] = cx.sub, all_ = at === 'waiting', name = all_ ? undefined : at, l = rooms(), want = name === undefined ? null : roomOf(name)
-  S.app = name === APP; S.list = isPhone() && name === undefined && l.length > 0 ? (all_ ? 'waiting' : 'chats') : ''; S.all = all_ && !S.list
+  const S = cx.state, [name, word] = cx.sub, l = rooms(), want = name === undefined ? null : roomOf(name)
+  S.app = name === APP; S.list = isPhone() && name === undefined && l.length > 0 ? 'chats' : ''
   S.gone = name !== undefined && !S.app && (!want || want.closed)
   const r = S.gone || S.app || S.list ? null : want ?? (S.room && l.find((x) => x.id === S.room)) ?? l.find((x) => String(x.id) === kept.get()) ?? homeRoom() ?? l.find((x) => x.unread) ?? l[0] ?? null
   if (r?.id !== S.room) {
@@ -203,7 +204,7 @@ const whom = (r) => html`<span class="cmf" aria-hidden="true">${(r.kind === 'one
 function composer(cx, S, r) {
   const B = boxOf(cx, S, r.id), d = draftOf(r.id), phone = isPhone(), re = d.answers && chat.words.get(r.id)?.find((m) => m.id === d.answers), again = () => { cx.draw(); box(cx) }, onlyTo = d.only === null ? '' : r.members?.find((m) => String(m.creature) === String(d.only))?.name ?? 'one of them'
   const tag = (text, drop) => html`<button type="button" class="tgx" aria-label=${`${text}, take it away`} onclick=${() => { drop(); again() }}><span class="el">${text}</span>${icon('close', 14, 2.2)}</button>`
-  const to = d.edit ? 'Say it better' : B.hint ? B.hint : d.only !== null ? `Only ${onlyTo} gets this` : phone ? 'Say something' : `Say something to ${r.kind === 'one' ? roomName(r) : r.members.length > 4 ? 'all of them' : all(r.members.map((m) => m.name))}`
+  const to = d.edit ? 'Say it better' : B.hint ? B.hint : d.only !== null ? `Only ${onlyTo} gets this` : r.kind === 'one' ? `Write to ${roomName(r)}` : `Write to everyone in ${placeOf(r.id)?.name ?? roomName(r)}`
   const after = () => { Object.assign(S, { fresh: Infinity, at: null, cat: null, card: null, seek: null, go: 'end' }); saidThere(S); cx.draw() }
   const go_ = async () => { S.at = null; S.seen = false; S.stay.end = true; const was = S.wait?.key; if (await B.send(() => sendDraft(r.id))) { const more_ = S.wait.key !== was || !!B.hint; after(); if (more_) S.wait.was = true; cx.draw() } box(cx) }
   const key = (e) => { if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !d.text) { e.preventDefault(); step(cx, e.key === 'ArrowUp' ? -1 : 1) } else if (e.key === 'Escape' && (d.edit || d.answers || d.about || d.only !== null)) { e.preventDefault(); e.stopPropagation(); if (d.edit) d.text = ''; Object.assign(d, { edit: null, answers: null, about: '', only: null }); cx.draw() } }
@@ -304,7 +305,6 @@ function keys(cx) {
   return (e) => {
     const S = cx.state
     if (e.key === 'Escape' && opened() && !S.menu && !S.poll && !document.querySelector('#top .dlv')) return shutText()
-    if (e.key === 'Escape' && S.all && !document.querySelector('#top .dlv')) return cx.set({ all: false })
     if (e.key === 'Escape' && (S.menu || S.poll || S.cat) && !document.querySelector('#top .dlv')) { const k = S.menu; Object.assign(S, k ? { menu: '' } : S.poll ? { poll: null } : { cat: null }); cx.draw() }
   }
 }
@@ -313,25 +313,27 @@ const drops = (cx) => {
   return { over: (e) => { if (!has(e)) return; e.preventDefault(); if (!S.drag) cx.set({ drag: true }) }, leave: (e, el) => { if (S.drag && !el.contains(e.relatedTarget)) cx.set({ drag: false }) }, drop: (e) => { if (!has(e)) return; e.preventDefault(); S.drag = false; void bringFiles(S.room, e.dataTransfer.files); cx.draw() } }
 }
 
-/** On a phone the chats are a list of their own, those with something that waits first; its other half is all that waits. */
-function chats(cx, S) {
-  const l = allWaiting(), n = l.length, waits = S.list === 'waiting', order = [...inOrder().map((r) => ({ r, w: entriesIn(r.id) }))].sort((a, b) => (b.w.length > 0) - (a.w.length > 0) || stops(b.w) - stops(a.w)), app = entriesIn(APP)
+/** On a phone all chats are a list of their own too, those with something that waits first. */
+function chats(cx) {
+  const order = [...inOrder().map((r) => ({ r, w: entriesIn(r.id) }))].sort((a, b) => (b.w.length > 0) - (a.w.length > 0) || stops(b.w) - stops(a.w)), app = entriesIn(APP)
   const row = (key, to, pic, name, line, end) => html`<li key=${key}><a class="wrw" href=${to}><span class="wfc">${pic}</span><span><b class="el">${name}</b><span class="el">${line}</span></span>${end}</a></li>`
   const last = (r) => (r.last ? `${r.last.creature === null && r.last.kind === 'said' ? 'You: ' : ''}${r.last.kind === 'said' ? plain(r.last) : event(r.last)}` : about(r))
-  return html`<div class="tkph wpl">${night()}<header class="tpl"><h1>Talk</h1><button type="button" class="rnd" aria-label="Find" onclick=${() => void find(cx)}>${icon('find', 21)}</button><button type="button" class="rnd" aria-label="Open a room" onclick=${() => void openRoom(cx)}>${icon('plus', 21)}</button></header>${which('talk')}
-<nav class="sg wsg" aria-label="What is listed"><a class="ch" href=${href('talk')} aria-current=${waits ? null : 'page'}>Chats</a><a class="ch" href=${href('talk', { sub: 'waiting' })} aria-current=${waits ? 'page' : null}>Waiting ${n ? html`<span class=${`pnn ${stops(l.map((x) => x.e)) ? 'w' : 'g'}`}>${n}</span>` : ''}</a></nav>
-${waits ? waitingList(S, cx.draw) : html`<ul class="wcl" aria-label="Your chats">${app.length ? row(APP, href('talk', { sub: APP }), appMark(30), 'Evoflock', app[0].items[0].text, mark(app)) : ''}${order.map(({ r, w }) => row(r.id, href('talk', { sub: r.id }), faces(r, r.kind === 'one' ? 38 : 21), roomName(r), w.length ? bare(w[0].items[0].text) : last(r), w.length ? mark(w) : r.unread ? html`<span class="pnn">${r.unread > 99 ? '99+' : r.unread}<span class="vh"> new</span></span>` : ''))}</ul>`}</div>`
+  return html`<div class="tkph wpl">${night()}<header class="tpl"><h1>Talk</h1><button type="button" class="rnd" aria-label="Find" onclick=${() => void find(cx)}>${icon('find', 21)}</button><button type="button" class="rnd" aria-label="Open a room" onclick=${() => void openRoom(cx)}>${icon('plus', 21)}</button></header>
+<ul class="wcl" aria-label="Your chats">${app.length ? row(APP, href('talk', { sub: APP }), appMark(30), 'Evoflock', app[0].items[0].text, mark(app)) : ''}${order.map(({ r, w }) => row(r.id, href('talk', { sub: r.id }), faces(r, r.kind === 'one' ? 38 : 21), roomName(r), w.length ? bare(w[0].items[0].text) : last(r), w.length ? mark(w) : r.unread ? html`<span class="pnn">${r.unread > 99 ? '99+' : r.unread}<span class="vh"> new</span></span>` : ''))}</ul></div>`
 }
-const toChats = () => html`<a class="rnd wbk" href=${href('talk')} aria-label="All chats">${icon('back', 22)}</a>`
-/** How much waits in the other chats, over the one that is open. */
-const elsewhere = (room) => { const l = allWaiting().filter((x) => String(x.room) !== String(room)).map((x) => x.e); return l.length ? html`<a class="wel" href=${href('talk', { sub: 'waiting' })} aria-label=${`${l.length} more waiting in other chats`}>${mark(l)}</a>` : '' }
-const over_ = (cx, S) => html`${waitingButton(!!S.all, () => cx.set({ all: !S.all }))}${S.all ? html`<section class="wpp" key="wpp" aria-label="All that waits">${waitingList(S, cx.draw, (to) => { S.all = false; if (to === location.hash) seat(cx); cx.draw() })}</section>` : ''}`
+/** What stands in the head of the place while its talk is open. */
+function tools_(cx) {
+  const S = cx.state, r = S.room && !S.app && !S.gone && !S.list ? roomOf(S.room) : null, phone = isPhone()
+  if (!r) return ''
+  const canCatch = S.missed > 0 && S.fresh !== null && S.fresh !== Infinity && !S.cat, b = (name, pic, go_) => html`<button type="button" class="rnd" aria-label=${name} data-tip=${name} onclick=${go_}>${icon(pic, 21)}</button>`
+  return html`${canCatch ? phone ? b('Catch me up', SPARK, () => void catchUp(S, r.id, S.fresh - 1)) : html`<button type="button" class="pon acc" onclick=${() => void catchUp(S, r.id, S.fresh - 1)}>${icon(SPARK, 18)}Catch me up</button>` : ''}${r.kind === 'room' ? b('Who is in this room, and its name', 'people', () => void change(cx, r)) : ''}${b('Find', 'find', () => void find(cx))}`
+}
 /** What waits and belongs to no agent, in a home that nobody looks after: a chat without words. */
 function itself(cx, S, phone) {
-  const B = boxOf(cx, S, APP), l = linesIn(APP), title = html`<h1 class="el">Evoflock</h1>`, says = 'What belongs to no agent'
+  const B = boxOf(cx, S, APP), l = linesIn(APP), title = html`<h1 class="vh">Evoflock</h1>`
   const words_ = html`${l.length ? html`<ol class="tl">${l.map((it) => html`<li class="tnc" key=${it.key} data-id=${idOf(it)}>${lineOf(it, { on: isOpen(S, APP, it), open: () => { wantWait(S, idOf(it)); cx.draw() } })}</li>`)}</ol>` : html`<div class="tno"><p class="tbg">Nothing waits here.</p></div>`}`, foot = html`<div class="tcm" key="app"><div class="cmp bare">${B.html}</div></div>`
-  return phone ? html`<div class="tkph"><header class="tph">${night()}<div class="tpt">${toChats()}<div>${title}<p class="sm el">${says}</p></div>${elsewhere(APP)}</div></header>${words_}${foot}</div>`
-    : html`<div class="tk8">${night()}<div class="ttp">${which('talk')}${pills(cx, APP)}${over_(cx, S)}</div><div class="tkmn"><div class="tti">${title}<span class="sm el">${says}</span></div><section class="tks" aria-label="What waits" tabindex="0"><div class="tkn">${words_}</div></section>${foot}</div></div>`
+  return phone ? html`<div class="tkph">${title}${words_}${foot}</div>`
+    : html`<div class="tk8">${night()}<div class="tkmn">${title}<section class="tks" aria-label="What waits" tabindex="0"><div class="tkn">${words_}</div></section>${foot}</div></div>`
 }
 
 export default {
@@ -346,8 +348,6 @@ export default {
     const S = cx.state
     S.off = onChat(() => { if (S.draw && !S.room && !S.gone && rooms().length) seat(cx); cx.draw() })
     S.keys = keys(cx); document.addEventListener('keydown', S.keys)
-    // a press beside the list of what waits closes it
-    S.away = (e) => { if (S.all && !e.target.closest('.wpp, .wbt')) cx.set({ all: false }) }; document.addEventListener('pointerdown', S.away)
     S.listen = setInterval(() => void listen(cx), 5000); setTimeout(() => void listen(cx), 400)
     // on a phone the whole page scrolls
     S.roll = () => { if (isPhone()) scrolled(cx, cx.el) }; cx.el.addEventListener('scroll', S.roll, { passive: true })
@@ -357,27 +357,27 @@ export default {
     menuFor('said', (e) => { const m = chat.words.get(S.room)?.find((x) => x.id === Number(e.dataset.id)); return m && !m.gone && { title: `${named(m)}, ${when(m.at)}`, items: [{ icon: 'undo', text: 'Answer', key: 'a', do: () => { go(cx, m.id); answer(cx, m) } }, { icon: 'star', text: m.pinned ? 'Don’t keep it' : 'Keep it', key: 'k', do: () => keep(m) }, { icon: 'copy', text: 'Copy the words', key: 'c', do: () => void copyText(m.text) }, '-', ...more(cx, m)] } })
     menuFor('room', (e) => { const r = roomOf(e.dataset.id); return r?.kind === 'room' && { title: roomName(r), items: [{ icon: 'people', text: 'Who is in it, its name', key: 'w', do: () => void change(cx, r) }] } })
   },
-  leave(cx) { const S = cx.state; leaveWait(S); showBeside(null); removeEventListener('resize', S.beside); S.off?.(); dropVoice(S); clearInterval(S.listen); document.removeEventListener('keydown', S.keys); document.removeEventListener('pointerdown', S.away); cx.el.removeEventListener('scroll', S.roll); watch(null) },
-  turn(cx) { seat(cx); write(cx); setTimeout(() => cx.el.querySelector('.pon[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), 0) },
+  leave(cx) { const S = cx.state; leaveWait(S); showBeside(null); removeEventListener('resize', S.beside); S.off?.(); dropVoice(S); clearInterval(S.listen); document.removeEventListener('keydown', S.keys); cx.el.removeEventListener('scroll', S.roll); watch(null) },
+  turn(cx) { seat(cx); write(cx); },
   drawn(cx) { place(cx) },
+  tools: tools_,
   view(cx) {
     const phone = isPhone()
     // a window that was made wide has no page that only lists the chats
     if (!!cx.state.list !== (phone && !['', undefined].includes(cx.state.list)) || (phone && !cx.sub[0] && !cx.state.list && rooms().length)) seat(cx)
     const S = cx.state, r = S.room ? roomOf(S.room) : null
-    if (S.list) return chats(cx, S)
+    if (S.list) return chats(cx)
     if (S.app) return itself(cx, S, phone)
-    if (S.gone || !r) return html`<div class=${phone ? 'tkph' : 'tk8'}>${night()}<div class="ttp">${which('talk')}${pills(cx, S.room)}</div><div class="none">${S.gone ? html`<h1>This room is not open</h1><p>It may have been closed. What was said there is kept.</p><a class="btn pri" href=${href('talk')}>Your other rooms</a>` : html`<h1>Nobody to talk to yet</h1><p>When somebody lives here, you talk to them on this page.</p><a class="btn pri" href=${href('birth')}>Wake the first one</a>`}</div></div>`
+    if (S.gone || !r) return html`<div class=${phone ? 'tkph' : 'tk8'}>${night()}<div class="none">${S.gone ? html`<h1>This room is not open</h1><p>It may have been closed. What was said there is kept.</p><a class="btn pri" href=${href('talk')}>Your other rooms</a>` : html`<h1>Nobody to talk to yet</h1><p>When somebody lives here, you talk to them on this page.</p><a class="btn pri" href=${href('birth')}>Wake the first one</a>`}</div></div>`
     const M = moments(S), x = M && front(S, M), i = x ? M.said.indexOf(x) : -1, n = M?.said.length ?? 0, D = drops(cx), last = M?.said.at(-1)?.m
-    const canCatch = S.missed > 0 && S.fresh !== null && S.fresh !== Infinity && !S.cat, cat = () => void catchUp(S, r.id, S.fresh - 1), back = () => { go(cx, M.said.at(-1).id) }
-    const settle = r.kind === 'room' ? html`<button type="button" class="rnd" aria-label="Who is in this room, and its name" data-tip="Who is in it, its name" onclick=${() => void change(cx, r)}>${icon('people', 21)}</button>` : ''
+    const back = () => { go(cx, M.said.at(-1).id) }
     const over = S.drag ? html`<div class="tdr" key="drag"><span class="dpo" aria-hidden="true"><i></i><i></i><i></i>${icon('plus', 54, 1.8)}</span><b>Let go, and ${r.kind === 'one' ? `${roomName(r)} gets them` : 'everyone here gets them'}</b><span>Pictures, videos, sounds or any files</span></div>` : ''
     const news = html`<p class="vh" aria-live="polite">${last && last.creature !== null && isNew(S, last) ? `${named(last)}: ${plain(last)}` : ''}</p><p class="vh" role="status">${lately(S)}</p>`
     const jumpTo = (id) => { if (phone) S.cat = null; void jump(cx, id) }
-    if (phone) return html`<div class="tkph" ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}><header class="tph">${night()}<div class="tpt">${toChats()}<div><h1 class="el">${roomName(r)}</h1><p class="sm el">${about(r)}</p></div>${settle}${canCatch ? html`<button type="button" class="rnd" aria-label="Catch me up" onclick=${cat}>${icon(SPARK, 21)}</button>` : ''}<button type="button" class="rnd" aria-label="Find" onclick=${() => void find(cx)}>${icon('find', 21)}</button>${elsewhere(r.id)}</div></header>${news}${S.cat ? html`<div class="tcp">${missed(S, jumpTo)}</div>` : ''}${list(cx, S, M)}${composer(cx, S, r)}${over}</div>`
+    if (phone) return html`<div class="tkph" ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}><h1 class="vh">${roomName(r)}</h1>${news}${S.cat ? html`<div class="tcp">${missed(S, jumpTo)}</div>` : ''}${list(cx, S, M)}${composer(cx, S, r)}${over}</div>`
     const long = opened()
-    return html`<div class=${`tk8${long ? ' av' : ''}`} ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}>${night()}<div class="ttp">${which('talk')}${pills(cx, S.room)}${canCatch ? html`<button type="button" class="pon acc" onclick=${cat}>${icon(SPARK, 18)}Catch me up</button>` : ''}<button type="button" class="pon" onclick=${() => void find(cx)}>${icon('find', 18)}Find</button>${over_(cx, S)}</div>${news}
-<div class="tkmn"><div class="tti"><h1 class="el">${roomName(r)}</h1><span class="sm el">${about(r)}</span>${settle}<span class="tud">${n && (!S.stay.end || i < n - 1) ? html`<button type="button" class="tx" onclick=${back}>To now</button>` : ''}<button type="button" class="rnd" aria-label="One back" ?disabled=${i <= 0} onclick=${() => step(cx, -1)}>${icon('M5 12l5-5 5 5')}</button><button type="button" class="rnd" aria-label="One on" ?disabled=${i >= n - 1} onclick=${() => step(cx, 1)}>${icon('M5 8l5 5 5-5')}</button></span></div>
+    return html`<div class=${`tk8${long ? ' av' : ''}`} ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}>${night()}${news}
+<div class="tkmn"><h1 class="vh">${roomName(r)}</h1><div class="tti"><span class="tud">${n && (!S.stay.end || i < n - 1) ? html`<button type="button" class="tx" onclick=${back}>To now</button>` : ''}<button type="button" class="rnd" aria-label="One back" ?disabled=${i <= 0} onclick=${() => step(cx, -1)}>${icon('M5 12l5-5 5 5')}</button><button type="button" class="rnd" aria-label="One on" ?disabled=${i >= n - 1} onclick=${() => step(cx, 1)}>${icon('M5 8l5 5 5-5')}</button></span></div>
 <section class="tks" key=${`l${r.id}`} aria-label="What was said" tabindex="0" onscroll=${(e, el) => scrolled(cx, el)} onkeydown=${(e) => { if (typing(e) || e.target.closest('.flo')) return; const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (d) { e.preventDefault(); step(cx, d) } else if (e.key === 'End' && n) { e.preventDefault(); back() } else if (e.key === 'Home' && n) { e.preventDefault(); go(cx, M.said[0].id) } }}><div class="tkn"><div class="tkb" data-own aria-hidden="true"></div>${list(cx, S, M)}</div></section>${composer(cx, S, r)}</div>
 ${long ? html`<div class="tsa" key="text">${textView(long, shutText)}</div>` : html`<div class="tsd" key="lens"><section class="ln8" aria-label="What belongs to it">${S.cat ? missed(S, jumpTo) : x ? lens(S, x.m, r, M.asides.get(x.id) ?? []) : ''}</section>${here(cx, S, r)}</div>`}${over}</div>`
   },

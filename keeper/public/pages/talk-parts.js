@@ -4,17 +4,12 @@ import { chat, loadChat, openRooms, roomName, words } from '../lib/chat.js'
 import { creature } from '../lib/creature.js'
 import { byId, living as alive, nameOf } from '../lib/house.js'
 import { when } from '../lib/time.js'
-import { APP, entriesIn, mark } from '../lib/waiting.js'
 import { ask, dialog, did, icon, say } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
-import { href } from '../routes.js'
 
 const STARS = raw(Array.from({ length: 110 }, (_, i) => `<circle cx="${(i * 211 + 37) % 1440}" cy="${(i * 107 + ((i * i) % 23) + 10) % 480}" r="${(0.7 + (i % 4) * 0.35).toFixed(2)}" opacity="${(0.25 + (i % 5) * 0.13).toFixed(2)}"/>`).join(''))
 /** The night over the whole page. */
 export const night = () => html`<div class="tksky" aria-hidden="true"><svg width="100%" height="100%" viewBox="0 0 1440 836" preserveAspectRatio="xMidYMin slice"><g class="st">${STARS}</g></svg><svg width="100%" height="100%" viewBox="0 0 1440 430" preserveAspectRatio="none"><path class="h1" d="M0 300Q240 236 520 288T1010 270T1440 286V430H0z"/><path class="h2" d="M0 342Q360 316 720 340T1440 330V430H0z"/></svg></div>`
-
-/** With you, or without you. A house of one has nobody who talks without you. */
-export const which = (on) => html`<nav aria-label="Which talk" class="twt" data-z="23"><a href=${href('talk')} aria-current=${on === 'talk' ? 'page' : null}><b>With you</b><span>your rooms</span></a><a href=${href('boards')} aria-current=${on === 'boards' ? 'page' : null}><b>Without you</b><span>you only listen</span></a></nav>`
 
 export const rooms = () => openRooms().filter((r) => r.kind === 'room' || byId(r.creature)?.alive)
 /** Whose home it is first, then the rooms of several, then each agent alone. */
@@ -25,12 +20,6 @@ export const homeRoom = () => rooms().find((r) => rank(r) === 0) ?? null
 export const openRoom = async (cx) => { const id = await roomDialog(); if (id) cx.go('talk', { sub: id }) }
 /** The mark of the app itself, for its own chat. */
 export const appMark = (w) => html`<img src="icon.svg" alt="" width=${w} height=${w}>`
-/** Your rooms, each with how much waits in it, else with how much is new. `on`: the room that is open. */
-export function pills(cx, on) {
-  const room = (r) => { const at = r.id === on, fresh = at ? 0 : r.unread, waits = entriesIn(r.id); return html`<a class="pon" key=${r.id} data-id=${r.id} data-cx="room" href=${href('talk', { sub: r.id })} aria-current=${at ? 'page' : null}>${faces(r, 24)}${roomName(r)}${waits.length ? mark(waits) : fresh ? html`<span class="pnn">${fresh > 99 ? '99+' : fresh}<span class="vh"> new</span></span>` : ''}</a>` }
-  const app = entriesIn(APP)
-  return html`<div class="tps8" role="group" aria-label="Your rooms">${app.length || on === APP ? html`<a class="pon" key=${APP} href=${href('talk', { sub: APP })} aria-current=${on === APP ? 'page' : null}>${appMark(24)}Evoflock${mark(app)}</a>` : ''}${inOrder().map(room)}<button type="button" class="pon" aria-label="Open a room" data-tip="Open a room" onclick=${() => void openRoom(cx)}>${icon('plus')}</button></div>`
-}
 /** "Alba, Moss and Pip" */
 export const all = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 export const you = (w, h = Math.round(w * 0.92)) => html`<span class="tyou" aria-hidden="true" style=${`width:${w}px;height:${h}px`}>${w > 36 ? 'You' : ''}</span>`

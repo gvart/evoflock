@@ -57,3 +57,13 @@
 /* what the team of a plan has to have before it starts */
 .jbp .jnd { padding-top: var(--sp-4); border-top: 1px solid var(--line) } .jnd ul { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; gap: var(--sp-2) }
 .jnd li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); font-size: 15px; color: var(--t2) } .jnd li > span { flex: 1; min-width: 220px } .jnd li b { color: var(--t1) } .jnd li.no { color: var(--t1) } .jnd li.no > svg { color: var(--warn, #d9a441) }
+
+/* the box at the foot: one more thing for this team */
+.wkf_ { position: sticky; bottom: 0; z-index: 3; margin: auto calc(-1 * var(--sp-2)) 0; padding: var(--sp-5) var(--sp-2) var(--sp-4); background: linear-gradient(transparent, var(--bg) 26px) } .m .wkf_ { bottom: -12px; padding: var(--sp-4) var(--sp-2) var(--sp-3) }
+.pjb { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); width: min(760px, 100% - 2 * max(0px, var(--chat, 60px) - 20px)); margin: 0 auto; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); border-radius: 30px; background: var(--surface); box-shadow: 0 0 0 1.5px var(--edge-hi) } .m .pjb { width: 100% } .pjb:focus-within { box-shadow: 0 0 0 2px var(--acc) }
+.pjb input { flex: 1 1 200px; min-width: 0; height: 44px; border: 0; outline: 0; background: none; color: var(--t1); font: 500 16px var(--f-text) } .pjb input::placeholder { color: var(--t3); opacity: 1 }
+/* all of them */
+.pjl { gap: var(--sp-5) } .pjh { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3) } .pjh > h1 { flex: 1; font-size: var(--fs-6); font-weight: 700; line-height: 1.15 } .m .pjh > h1 { flex: 1 0 100%; font-size: var(--fs-5) }
+.pjl h2 { margin-bottom: var(--sp-2); font-size: var(--fs-4); font-weight: 650 } .pjr { display: grid; margin: 0; padding: 0; list-style: none } .pjr > li + li { border-top: 1px solid var(--line) }
+.pjr a { display: flex; align-items: center; gap: var(--sp-4); min-height: 72px; margin: 0 calc(-1 * var(--sp-3)); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-2); color: var(--t1) } .pjr a:hover { background: var(--surface) } .pjf { flex: none; display: grid; place-items: center; width: 76px } .pjr a > span:nth-child(2) { flex: 1; min-width: 0; display: grid } .pjr b { font-size: 17px; font-weight: 650 } .pjr .el { overflow: hidden }
+.jbp:has(> .wkf_) { min-height: 100%; padding-bottom: 0 }

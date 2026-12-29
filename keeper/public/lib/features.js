@@ -6,12 +6,12 @@ import { house } from './house.js'
 /** [{id, name, line, where it shows, icon}] in the order they are listed. */
 export const FEATURES = [
   { id: 'breed', name: 'Breeding', line: 'Mix two agents into a new one, and see the family.', where: 'In the Lab, and on Agents', icon: 'M6 2.500c0 5 8 5 8 10v5M14 2.500c0 5-8 5-8 10v5M7.500 5h5M7.500 15h5' },
-  { id: 'auto', name: 'Automatic jobs', line: 'Jobs that start by themselves: at a time, by e-mail, by an event.', where: 'Under Work', icon: 'M10 3a7 7 0 1 0 .1 0M10 6v4l3 2' },
-  { id: 'team', name: 'Team projects', line: 'Several agents share one job, with a plan first.', where: 'Under Work', icon: 'M6 7a2.300 2.300 0 1 0 .1 0M14 7a2.300 2.300 0 1 0 .1 0M10 14a2.300 2.300 0 1 0 .1 0' },
-  { id: 'talk', name: 'Talk', line: 'Rooms where you and your agents write to each other.', where: 'In the menu', icon: 'talk' },
-  { id: 'white', name: 'Whiteboards', line: 'Boards to sketch and plan on, together with agents.', where: 'In the menu', icon: 'M3 4h14v10H3zM7 17l1.500-3M13 17l-1.500-3M7 8h4M7 11h2.500' },
+  { id: 'auto', name: 'Automatic jobs', line: 'Jobs that start by themselves: at a time, by e-mail, by an event.', where: 'Under Everything', icon: 'M10 3a7 7 0 1 0 .1 0M10 6v4l3 2' },
+  { id: 'team', name: 'Team projects', line: 'Several agents share one job, with a plan first.', where: 'Projects, in the menu', icon: 'M6 7a2.300 2.300 0 1 0 .1 0M14 7a2.300 2.300 0 1 0 .1 0M10 14a2.300 2.300 0 1 0 .1 0' },
+  { id: 'talk', name: 'Talk', line: 'Rooms where you and your agents write to each other.', where: 'In every project and agent', icon: 'talk' },
+  { id: 'white', name: 'Whiteboards', line: 'Boards to sketch and plan on, together with agents.', where: 'In every project and agent', icon: 'M3 4h14v10H3zM7 17l1.500-3M13 17l-1.500-3M7 8h4M7 11h2.500' },
   { id: 'mind', name: 'Story and mind', line: 'Each agent’s days, memories and beliefs.', where: 'Under each agent', icon: 'M5 3h7l3 3v11H5zM12 3v3h3M8 10h4M8 13h3' },
-  { id: 'lab', name: 'Lab', line: 'Tests, practice, benchmarks and experiments.', where: 'In the menu', icon: 'lab' },
+  { id: 'lab', name: 'Lab', line: 'Tests, practice, benchmarks and experiments.', where: 'The flask at the top right', icon: 'lab' },
 ]
 const ALL = FEATURES.map((f) => f.id)
 /** The three starts: what each switches on. Breeding is in every one: it is what only Evoflock has. */

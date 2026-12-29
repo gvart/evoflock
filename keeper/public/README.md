@@ -31,6 +31,7 @@ export default {
   finds: true,         // finds its own place in its scroll when it is drawn (Talk); leave out, and it opens at its top, or where you left it
   async load(cx) { return get('/jobs', cx.signal) }, // throws: the page says so itself, with "Try again"
   view(cx) { return html`${band({ title: 'Jobs', line: 'What you asked for.' })}<div class="mainx">...</div>` },
+  // title(cx), tools(cx): its title where one page has several, and its buttons in the head of its place
   // also: enter(cx) once it is in the window, drawn(cx) after each drawing, leave(cx), turn(cx) when only cx.sub changed
 }
 ```
@@ -64,6 +65,8 @@ export default {
 | `lib/playing.js` | only one sound or film plays at a time, by itself; a `new Audio()` needs `aloud(el)`, and `hush()` pauses what plays |
 | `lib/copy.js` | `copyText`, also on a page without https |
 | `lib/waiting.js` | what waits, in the chats: `placeFor(it)` gives its room, `entriesIn(room)` and `allWaiting()` what is there, `mark` the number on a chat, `boxOf` the slim line or the open one over the field, `lineOf` the line where it was asked |
+| `lib/places.js`, `lib/place-head.js` | a place is a project, a room or an agent, by the id of its room, and `'all'` is Everything: `placeOf`, `viewsOf` (its Talk, Work and Whiteboards), `placeAt` (which place an address is of). `app.js` draws the head over the page, so a page in a place has only a hidden `h1`; its buttons come from `tools(cx)` |
+| `lib/pour.js` | the way into the Lab and out of it, from the flask |
 | `lib/need-card.js` | `needCard(cx, it)`: what an agent waits for, with its buttons. It stands in the box of a conversation, large and small, and on the page of a house without Talk. What an agent asks with choices is a message too: `isCard` (`lib/house.js`) keeps it out of the list while its card stands, `choices` (`lib/chat-parts.js`) draws it afterwards |
 | `lib/work-card.js` | `workCard(id, name)`: a project in the conversation it began in; `stepBar`, `stepNow` |
 | `lib/agent-card.js` | `agentCard(file, plain)`: a .genome file that was sent: it leads to the draft in the app, and only where that is not known can it be woken from there; `media` draws it |
@@ -95,7 +98,7 @@ The letters travel with the app (`fonts.css`, `fonts/`, all under the Open Font 
 
 Shared parts begin with `k-` and are in `base.css`, with their functions in `lib/parts.js`: `head({ title, line, right, tabs })` is the head of a page, with its title in the menu's own word; `utabs` are the pages of one place, the open one underlined; `seg` are the views of one page; `chip(word, kind, pic)` is a state (`ok`, `need`, `on`); `note(kind, text)` is a message from the app (`ask`, `setup`, `failed`); `.k-card`, `.k-lb`, `.k-num`, `.k-seat`. One colour means one thing: ivory is pressed, blue is on, amber is an agent that needs you, green is fine, red can't be undone.
 
-The title of a page is the word the menu has for it (Agents, Talk, Work), and what changes, such as a count, is the line under it. The open view of a page is a pill in a small group (`.sg` with `.ch`, or `seg`), never blue: blue says that something is on, live or new, amber that an agent needs you, green that all is fine, red that it can't be undone. Trouble with a computer is a quiet card (`.ntc.warn`, `note('setup')`), not amber.
+The title of a page is the word the menu has for it (Projects, Agents, App settings), and what changes, such as a count, is the line under it. The open view of a page is a pill in a small group (`.sg` with `.ch`, or `seg`), never blue: blue says that something is on, live or new, amber that an agent needs you, green that all is fine, red that it can't be undone. Trouble with a computer is a quiet card (`.ntc.warn`, `note('setup')`), not amber.
 
 The sky follows the clock of whoever looks (`data-sky` on `<html>`: dawn, day, dusk, night, set in `app.js`), in the dark look; use the `--sky-` and `--hill-` colours and it comes by itself. A page about one agent has `--me`, the agent's colour, on `#page`, and a little of it at its top. A transition takes `var(--t-settle)` or `var(--t-hop)`. A gap, padding or margin is one of the eight steps (`--sp-1` to `--sp-8`; 1 to 3 px stay for fine adjustments), and whatever floats over the page has the one shadow, `--lift-shadow` (`--lift` adds the hairline).
 

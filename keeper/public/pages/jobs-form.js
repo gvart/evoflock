@@ -11,9 +11,12 @@ import { able, and, carry, change, chips, clip, dayOptions, daysSay, EACH, KINDS
 // ---- the new job: kept while the app is open, so that a look at another page loses nothing
 const D = { q: '', who: null, each: [], cannot: [], when: 'now', days: EACH, time: '07:30', files: [], fit: null, team: null, teamOwn: null, lead: null, most: 4, mostWeek: 0.1, mostHours: 10, show: 'each' }
 const TEAM = 'team', FIT = 'fit', SEVERAL = 'several'
+/** In the place of one agent every job is for that one. */
+let only = null
 /** Whom it goes to: what was chosen, or the only one there is, or whoever fits best. */
 function who() {
   const l = able()
+  if (only !== null) return only
   if ((D.who === TEAM || D.who === SEVERAL) && l.length > 1) return D.who
   if (l.length === 1) return l[0].id
   return l.some((c) => String(c.id) === String(D.who)) ? Number(D.who) : FIT
@@ -37,7 +40,7 @@ const choose = (cx, w) => { D.who = w; if (w === TEAM) D.teamOwn = D.lead = null
 
 function whoPick(cx) {
   const l = able()
-  return l.length < 2 ? '' : pick({ value: who(), label: 'Who does it', options: [{ value: FIT, label: 'Whoever fits best' }, ...(feature('team') ? [{ value: TEAM, label: 'A team, together' }] : []), { value: SEVERAL, label: 'Several, each on its own' }, ...l.map((c) => ({ value: c.id, label: nameOf(c) }))], onchange: (v) => choose(cx, [FIT, TEAM, SEVERAL].includes(v) ? v : Number(v)) })
+  return l.length < 2 || only !== null ? '' : pick({ value: who(), label: 'Who does it', options: [{ value: FIT, label: 'Whoever fits best' }, ...(feature('team') ? [{ value: TEAM, label: 'A team, together' }] : []), { value: SEVERAL, label: 'Several, each on its own' }, ...l.map((c) => ({ value: c.id, label: nameOf(c) }))], onchange: (v) => choose(cx, [FIT, TEAM, SEVERAL].includes(v) ? v : Number(v)) })
 }
 /** Those who are taken in, to press; with many here, only them, and a list for one more. */
 function crew(label, ids, flip, l = able()) {
@@ -69,7 +72,7 @@ async function give(cx) {
   cx.set({ which: 'all' })
   cx.el.querySelector('#jq')?.focus()
   // back does not lead to the form as it was filled in
-  if (cx.sub.length) location.replace(cx.href('work'))
+  if (cx.sub[0] === 'new') location.replace(cx.href('work'))
 }
 
 // ---- several, each on its own
@@ -104,9 +107,11 @@ ${crew('The team', ids, (id) => { D.teamOwn = flipped(ids, id); cx.draw() }, inT
 }
 const EXAMPLES = { one: ['Find a train to Hamburg on Friday', 'Shorten this text to one page', 'Every morning: what is new about my subject?'], team: ['A small book about the birds on my balcony', 'A website for my café', 'A party for 20 people'] }
 /** What is asked, by whom and when. `bare`: there is no work yet, so examples stand under it. */
-export function form(cx, bare) {
+export function form(cx, bare, who_ = null) {
+  only = who_
+  const open = !!cx.state.asks || !!D.q.trim(), says = only === null ? 'What should be done?' : `What should ${nameOf(byId(only))} do?`
   const w = who(), team = w === TEAM, several = w === SEVERAL, has = !!D.q.trim(), n = several ? eachIds().length : 1
-  return html`<div class="jnw"><form class="jbw" onsubmit=${(e) => { e.preventDefault(); void give(cx) }}><label class="vh" for="jq">What should be done?</label><textarea id="jq" rows="1" maxlength=${team ? 2000 : 4000} placeholder=${innerWidth < 1500 ? 'What should be done?' : 'What should be done? For example: find a train to Hamburg on Friday'} value=${D.q} oninput=${(_e, t) => { D.q = t.value; cx.draw(); fits(cx) }} onkeydown=${(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void give(cx) } }}></textarea>
+  return html`<div class=${`jnw${open ? ' open' : ''}`} onfocusin=${() => { if (!cx.state.asks) cx.set({ asks: true }) }}><form class="jbw" onsubmit=${(e) => { e.preventDefault(); void give(cx) }}><label class="vh" for="jq">${says}</label><textarea id="jq" rows="1" maxlength=${team ? 2000 : 4000} placeholder=${says} value=${D.q} oninput=${(_e, t) => { D.q = t.value; cx.draw(); fits(cx) }} onkeydown=${(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void give(cx) } }}></textarea>
 <div class="jbb">${clip(D.files, cx.draw)}${whoPick(cx)}${team ? '' : html`${pick({ value: D.when, label: 'When', options: [{ value: 'now', label: 'Now' }, { value: 'tonight', label: 'Tonight' }, ...(feature('auto') ? [{ value: 'again', label: 'Again and again' }, { value: 'event', label: 'When something happens' }] : [])], onchange: (v) => { if (v === 'event') { Object.assign(carry, { text: D.q, who: several ? null : w }); D.q = ''; return cx.go('starts', { sub: 'new' }) } D.when = v; cx.draw() } })}<button type="submit" class="btn pri jgv" ?disabled=${!has || !n || (D.when === 'again' && !D.time)}>Give it${several && n > 1 ? ` to ${n}` : ''}</button>`}</div>${chips(D.files, cx.draw)}</form>
 <div class="tg jhn">${!team && D.when === 'again' ? html`${pick({ value: D.days, label: 'On which days', options: dayOptions(D.days), onchange: (v) => { D.days = v; cx.draw() } })}<label class="vh" for="jt">At what time</label>${timeField({ id: 'jt', value: D.time, onchange: (v) => { D.time = v; cx.draw() } })}` : ''}<p role="status">${hint()}</p></div>
 ${!has && (team || bare) ? html`<div class="xpre" role="group" aria-label="Examples">${EXAMPLES[team ? 'team' : 'one'].map((t) => html`<button type="button" onclick=${() => { D.q = t; cx.draw(); fits(cx); cx.el.querySelector('#jq')?.focus() }}>${t}</button>`)}</div>` : ''}${several ? eachBox(cx) : team && has ? teamBox(cx) : ''}</div>`

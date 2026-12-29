@@ -18,7 +18,7 @@ test('who comes for a task stands apart on the page of all, and gets a task on i
   const card = page.getByRole('list', { name: 'Come for a task' }).getByRole('listitem')
   await expect(card).toContainText('Ready')
   await expect(card).toContainText('No task yet')
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByText('Moss')).toHaveCount(0)
+  await expect(page.locator('#menu a[data-cx=creature]').filter({ hasText: 'Moss' })).toHaveCount(0)
   await card.getByRole('link', { name: 'Give Moss a task' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Moss comes when you call it' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Call Moss' })).toBeDisabled()

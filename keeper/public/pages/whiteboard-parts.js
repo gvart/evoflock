@@ -9,6 +9,9 @@ import { html } from '../lib/view.js'
 const pic = (d, size = 16) => html`<svg class="ic" width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}/></svg>`
 const fail = (err) => { if (err.status !== 401) say(err.message || 'That did not work.', { bad: true }) }
 /** Who did something, or who is on it: one that has no name yet is told by its number. */
+/** An address of one place begins with `in` and its room; what follows is as everywhere. */
+export const boardSub = (cx) => (cx.sub[0] === 'in' ? cx.sub.slice(2) : cx.sub)
+export const placeSub = (cx) => (cx.sub[0] === 'in' ? cx.sub[1] ?? null : null)
 export const who = (by) => (by.creature === null ? 'You' : by.name || nameOf(byId(by.creature)) || `Agent ${by.creature}`)
 export const names = (l) => l.map(who).join(', ')
 

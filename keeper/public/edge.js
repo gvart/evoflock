@@ -125,7 +125,30 @@ const closer = () => html`<button type="button" aria-label="Close" onclick=${() 
 async function go(room) { stay.end = true; S.seen = false; await boxOf(CARDS, S, room, true).send(() => sendDraft(room)); if (S.open && S.at === String(room)) typing() }
 
 let root = null, drawn = 0, stay = stays()
+/** The heads' own place, and the column beside a whiteboard while the chat stands there. */
+let heads_ = null, docked = null
+/** Shows this room in a column of a page: always open, and without the heads. */
+export function dock(el, room) {
+  if (docked === el && S.at === String(room)) return
+  if (S.open && !docked) shut(false)
+  root = docked = S.el = el; heads_.hidden = true
+  dropVoice(S); leaveWait(S); stay = stays()
+  Object.assign(S, { open: true, list: false, at: String(room), first: null, feel: null, seen: false })
+  watch(room); void loadCommands(); paint()
+}
+export function undock() {
+  if (!docked) return
+  dropVoice(S); leaveWait(S); watch(null)
+  docked = null; root = S.el = heads_; S.open = false; S.at = null; heads_.hidden = isPhone(); paint()
+}
 function now() {
+  if (docked) {
+    if (!docked.isConnected) return
+    draw(docked, html`<section class="ldp" aria-label="Talk">${panel()}</section>`)
+    const k = docked.querySelector('.ldl')
+    if (k) stay.drawn(k, k.querySelectorAll('.ldm'), { room: S.at, last: chat.words.get(roomOf(S.at)?.id)?.at(-1)?.id })
+    return
+  }
   if (!root || root.hidden) return
   root.className = `ldg${S.open ? ' op' : ''}`
   draw(root, html`<div class="ldh" role="group" aria-label="Talk to">${heads()}</div><section class="ldp" aria-label="Talk" ?inert=${!S.open}>${S.open ? panel() : ''}</section>`)
@@ -150,7 +173,7 @@ function openHead(i, about = '') {
   keep(); watch(r.id); void loadCommands(); paint(); typing()
 }
 function shut(back = true) {
-  if (!S.open) return
+  if (!S.open || docked) return
   const at = S.at
   S.open = false; leaveWait(S); dropVoice(S); watch(null); paint()
   if (back) setTimeout(() => (S.last?.isConnected && S.last !== document.body ? S.last : root.querySelector(`.ldf[data-id="${CSS.escape(at ?? '')}"]`) ?? root.querySelector('.ldf'))?.focus({ preventScroll: true }), 60)
@@ -159,14 +182,15 @@ function shut(back = true) {
 export async function talkTo({ creature: c, room, about = '' } = {}) {
   if (!chat.loaded) await startChat()
   const r = room !== undefined ? roomOf(room) : c !== undefined ? roomWith(c) : null
-  if (isPhone() || root.hidden) { if (r) { aboutThis(r, about); chat.write = r.id } location.hash = href('talk', r ? { sub: r.id } : {}); return }
+  if (docked && r && id_(r) === S.at) { aboutThis(r, about); paint(); return typing() }
+  if (isPhone() || docked || root.hidden) { if (r) { aboutThis(r, about); chat.write = r.id } location.hash = href('talk', r ? { sub: r.id } : {}); return }
   if (r) openHead(id_(r), about); else openList()
 }
 /** The page Talk is the same chat, large: the heads make room for it. */
-export const showEdge = (on) => { if (!root) return; const hide = !on || isPhone(); if (hide && S.open) shut(false); root.hidden = hide; if (!hide) paint() }
+export const showEdge = (on) => { if (!heads_) return; const hide = !on || isPhone() || !!docked; if (hide && S.open) shut(false); heads_.hidden = hide; if (!hide) paint() }
 
 export function initEdge(at) {
-  root = at; S.draw = paint; S.el = at
+  root = heads_ = at; S.draw = paint; S.el = at
   menuFor('head', (e) => { const i = e.dataset.id, r = roomOf(i); return r && { title: roomName(r), items: [{ icon: 'talk', text: 'Write', key: 'w', do: () => openHead(i) }, ...(r.kind === 'one' ? [{ icon: 'next', text: `Go to ${roomName(r)}`, key: 'g', do: () => { location.hash = href('home', { c: r.creature }) } }] : []), { icon: 'pin', text: S.pinned.has(i) ? 'Let it go from the edge' : 'Keep it at the edge', key: 'k', do: () => pin(i) }, '-', { icon: 'close', text: 'Close it', key: 'c', do: () => close(i) }, { icon: 'bell', text: 'Keep it away', do: () => close(i, 'away') }] } })
   menuFor('word', (e) => { const m = chat.words.get(roomOf(S.at)?.id)?.find((x) => x.id === Number(e.dataset.id)); return m && { title: `${m.creature === null ? 'You' : m.name}, ${when(m.at)}`, items: [{ icon: 'undo', text: 'Answer', key: 'a', do: () => { answerTo(m); paint(); typing() } }, { icon: 'smile', text: 'Give it a face', key: 'g', do: () => { S.feel = m.id; paint(); setTimeout(() => root.querySelector('.ldi.all button')?.focus(), 80) } }, { icon: 'star', text: m.pinned ? 'Don’t keep it' : 'Keep it', key: 'k', do: () => void did(() => words.pin(m.room, m.id, !m.pinned)) }, { icon: 'copy', text: 'Copy the words', key: 'c', do: () => void copyText(m.text) }] } })
   onChat(paint); onHouse(paint)

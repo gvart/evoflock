@@ -47,7 +47,7 @@ export const linkTo = (e) => href('talk', { sub: [placeFor(e.items[0]), idOf(e.i
 export function fromBefore(at) {
   const l = allWaiting(), its = /^c(.+)$/.exec(at ?? ''), kinds = { questions: ['calm', 'stops'], yes: ['stops'], look: ['look'], wrong: ['know', 'stops'] }[{ failed: 'wrong', odd: 'wrong', spends: 'wrong', wrote: 'questions' }[at] ?? at]
   const one = its ? l.find((x) => x.e.items.some((i) => String(i.id) === its[1])) : kinds ? l.find((x) => kinds.includes(x.e.part)) : l.length === 1 ? l[0] : null
-  return one ? linkTo(one.e) : href('talk', { sub: l.length ? 'waiting' : undefined })
+  return one ? linkTo(one.e) : href('work')
 }
 
 // ---- in the box
