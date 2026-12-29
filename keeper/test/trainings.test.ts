@@ -71,7 +71,11 @@ test('a draft is trained: one yes, an exam its trainer never sees, and a second 
   assert.match((await w.news()).at(-1)!, /measured version 1 of your draft “Assay”: 0 of 20 right, and the model alone 0\. That is too close/)
 
   // its practice, and not one of the tasks that count
-  const [mine] = ((await w.me.training()) as any).drafts
+  const list = await w.me.training() as any
+  assert.deepEqual(list.drafts, [{ draft: 'Assay', state: 'measured', version: 1, score: { version: 1, right: 0, of: 20, alone: 0, means: 'too close to the model alone to call' } }])
+  assert.match(list.more, /with the name of one/)
+  await assert.rejects(w.me.training('Asay'), /does not know a draft “Asay” of yours.*Assay/s)
+  const [mine] = ((await w.me.training('assay')) as any).drafts
   assert.deepEqual([mine.state, mine.practice.length, mine.practice[0].answer, mine.practice[0].right], ['measured', 10, 'Red.', false])
   assert.match(JSON.stringify(mine), /Practice color/)
   assert.doesNotMatch(JSON.stringify([mine, await w.me.tests()]), /Counted color|New color|Blue exam/)
@@ -80,7 +84,7 @@ test('a draft is trained: one yes, an exam its trainer never sees, and a second 
   // the next version: no second question, the same tasks, and the model alone isn't asked again
   w.draft(['Answers at once.', HABIT], 2000)
   const before = w.asked()
-  assert.deepEqual(await w.me.train({ draft: 'Assay', changed: 'It says blue now.' }), { state: 'queued', version: 2 })
+  assert.deepEqual(await w.me.train({ draft: 'Assay', changed: 'It says blue now.' }), { state: 'queued', version: 2, says: 'waits for its turn' })
   await w.settle()
   const line = (await w.call('GET', '/training')).lines[0], two = line.versions[1]
   assert.deepEqual([two.state, two.own.filter(Boolean).length, two.against.word, two.since.word, two.added, two.removed, two.note], ['done', 20, 'better', 'better', [HABIT], [], 'It says blue now.'])
@@ -201,9 +205,27 @@ function pretend(o: { zone?: string; week?: () => number | null } = {}) {
   const score = (k: number) => ({ scores: Array.from({ length: 20 }, (_, i) => (i < k ? 1 : 0)) })
   const line = (id: string, x: object = {}) => ({ id, by: 2, life: 1, name: id, skill: 'It counts.', test: 'exam-1', versions: [{ n: 1, mark: 'x', genome: 'g', at: 1, state: 'waits', note: '', added: [], removed: [] }], ...x })
   const begin = (lines: object[], used: object = { day: '2026-12-29', week: 0, questions: 0 }) => { writeFileSync(file, JSON.stringify({ v: 1, limits: { atOnce: 2, plan: 25, heat: 78 }, used, news: [], lines })); return makeTrainings(h) }
-  return { at, runs, did, kept, files, exams, score, line, begin }
+  return { h, at, runs, did, kept, files, exams, score, line, begin }
 }
 const listed = async (x: ReturnType<typeof makeTrainings>) => x.handle({ do: 'training-list' })
+
+test('when the lab has used its part of the plan, the page and the trainer hear when it goes on, and it does so by itself', async () => {
+  const w = pretend(), noon = w.at.now, open = noon + 3 * 3_600_000
+  let shut: number | null = open
+  w.h.shut = () => shut
+  const x = w.begin([w.line('a'), w.line('b')])
+  await x.tick()
+  let l = await listed(x)
+  assert.deepEqual([l.shut, l.lines![0]!.versions[0]!.state, l.lines![0]!.versions[0]!.until, w.runs.size], [open, 'waits', open, 0])
+  assert.match(l.lines![0]!.versions[0]!.why!, /used its part of the plan.*It goes on by itself from \d\d:\d\d\.$/)
+  const said = async () => (await x.handle({ do: 'training-mine', by: 2 })).brief![0]!.state
+  assert.match(await said(), /^waits: the lab has used its part of the plan\. It goes on by itself from \d\d:\d\d\. You need not do anything/)
+  assert.deepEqual((await x.handle({ do: 'training-waits', by: 2, drafts: ['A', 'zz'] })).waits!.map((d) => [d.draft, d.open]), [['a', true], ['zz', false]])
+  shut = null; w.at.now = open + 60_000
+  await x.tick()
+  l = await listed(x)
+  assert.deepEqual([l.shut, l.lines![0]!.versions[0]!.state, l.lines![0]!.versions[0]!.until], [undefined, 'runs', undefined])
+})
 
 test('the questions of training count while it runs; at the limit it stops where it is, and goes on when the day of this computer is over', async () => {
   const w = pretend(), x = w.begin([w.line('a')])
@@ -369,7 +391,7 @@ test('what is not clear is measured again with fresh answers, added up; a round 
   const v = l.versions[0]!
   assert.deepEqual([v.state, v.rounds, v.own!.length, v.own!.filter(Boolean).length, v.alone!.filter(Boolean).length, v.run, v.more], ['done', 2, 40, 23, 13, 'r0', undefined])
   assert.match((await x.handle({ do: 'training-news' })).news!.map((n) => n.text).join('\n'), /measured version 1 of your draft “Sorrel” again: 23 of 40 right over 2 rounds, and the model alone 13/)
-  const mine = (await x.handle({ do: 'training-mine', by: 2 })).mine!.find((m) => m.draft === 'Sorrel')!
+  const mine = (await x.handle({ do: 'training-mine', by: 2, draft: 'Sorrel' })).mine!.find((m) => m.draft === 'Sorrel')!
   assert.deepEqual([mine.versions[0]!.rounds, mine.versions[0]!.only_draft_right, mine.versions[0]!.only_model_alone_right, mine.practice![0]!.answer], [2, 10, 0, 'No.'])
   // a round that fails
   await x.handle({ do: 'training-again', id: 'Sorrel' }); await x.tick()
@@ -391,7 +413,7 @@ test('an exam that stays too easy says so before the draft is measured, with wha
   let l = (await listed(x)).lines![0]!
   assert.deepEqual([l.hardly, l.tried, l.versions[0]!.state], [true, { right: 9, of: 10 }, 'runs'])
   assert.match((await x.handle({ do: 'training-news' })).news![0]!.text, /still had 9 of 10 right before the draft was measured.*will hardly help here/)
-  assert.match((await x.handle({ do: 'training-mine', by: 2 })).mine![0]!.model_alone_before!, /^9 of 10 .*hardly help here$/)
+  assert.match((await x.handle({ do: 'training-mine', by: 2, draft: 'a' })).mine![0]!.model_alone_before!, /^9 of 10 .*hardly help here$/)
   // what was measured says more than what was tried
   Object.assign(w.runs.get('r2'), { state: 'done', own: w.score(20), alone: w.score(8) })
   await x.tick()

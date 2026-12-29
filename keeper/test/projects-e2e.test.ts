@@ -36,6 +36,10 @@ import { lifeWorld } from './fixtures/life.ts'
 
 const MINUTE = 60_000
 
+/** the lab, as far as a step that waits for it asks */
+const drafts = new Map<string, boolean>()
+const labSays = (l: string[]) => ({ ok: true, training: { waits: l.map((d) => (drafts.has(d) ? { draft: d, open: drafts.get(d)!, says: drafts.get(d) ? 'waits for its turn' : 'measured' } : { draft: d, open: false, says: 'the lab does not know it. It knows “Assay”' })) } }) as any
+
 async function world() {
   const c = containerWorld()
   const { e, now } = lifeWorld()
@@ -55,7 +59,7 @@ async function world() {
   // two processes, two connections to the same file: the page's own is made by startWeb
   const projects = new Projects(join(keeperData, 'board', 'projects.db'), e.clock, people, () => chat)
   const dataOf = (id: number) => (id === 1 ? e.dataDir : pathsOf(c.roots, id).data)
-  const project = projectForCreature({ projects, chat, how: (id) => howIs(join(dataOf(id), 'brain.db'), existsSync(join(dataOf(id), 'control', 'pause')), now.t) })
+  const project = projectForCreature({ projects, chat, ask: async (x) => (x.do === 'training-waits' ? labSays(x.drafts as string[]) : { ok: false, error: 'not here' }), how: (id) => howIs(join(dataOf(id), 'brain.db'), existsSync(join(dataOf(id), 'control', 'pause')), now.t) })
   const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(keeperData), nameOf: people.name, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await project(id, req, res) })
   const base = `http://127.0.0.1:${web.port}`, url = `http://127.0.0.1:${s.port}`
   const cookie = (await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"pw"}' })).headers.get('set-cookie')!.split(';')[0]!
@@ -118,6 +122,7 @@ async function world() {
   /** what the relay would say each stretch of work cost */
   const prices = { usd: 0, asked: 0 }
   const look = () => lookAfter(projects, async (x: AnyCommand, creature?: number) => {
+    if (x.do === 'training-waits') return labSays(x.drafts as string[])
     if (x.do !== 'project-spent') return steward.handle(creature === undefined ? x : { ...x, creature })
     prices.asked++
     return { ok: true, workCosts: x.of.map((s) => ({ id: s.id, usd: prices.usd, counted: true })) }
@@ -319,4 +324,28 @@ test('something big its person asked of one alone: a project at once, seen under
   assert.equal(woke.filter(Boolean).length, 1)
   assert.match(woke.find(Boolean)!, /You are at: step 1, "Collect the dates"/)
   assert.deepEqual((await w.call('GET', `/team-projects/${p.id}`)).project.steps.map((s: any) => s.state), ['done', 'working', 'waits'])
+})
+
+test('a step that waits for the lab rests, wakes nobody, and is handed back when the result is there', async () => {
+  const made = await w.call('POST', '/team-projects', { name: 'Train them', about: 'The drafts.', team: [3], lead: null, start: true, steps: [{ title: 'Train Assay', who: 3, after: [] }] })
+  assert.equal(made.status, 200, made.error)
+  const at = made.project.id, state = async () => { const [s] = (await w.call('GET', `/team-projects/${at}`)).project.steps; return [s.state, s.lab] }
+  drafts.set('Assay', true).set('Juno', false)
+  const told = await fern.minute(), project = Number(/Project (\d+), "Train them"/.exec(told)?.[1])
+  assert.match(told, /Train Assay/)
+  {
+    const wait = (l: string[]) => fern.use('project_step', { project, step: 1, do: 'wait', drafts: l })
+    assert.match((await wait(['Asay'])).text, /"Asay": the lab does not know it\. It knows “Assay”/)
+    assert.match((await wait(['Juno'])).text, /nothing to wait for: "Juno": measured/)
+    const r = await wait(['Assay', 'Juno'])
+    assert.equal(r.error, false, r.text)
+    assert.match(r.text, /rests until the lab has the result of "Assay"/)
+  }
+  assert.deepEqual(await state(), ['waits', ['Assay']])
+  await w.look()
+  assert.deepEqual([await state(), await fern.minute()], [['waits', ['Assay']], ''])
+  drafts.set('Assay', false)
+  await w.look()
+  assert.deepEqual(await state(), ['ready', null])
+  assert.match(await fern.minute(), /the lab has what step 1, "Train Assay" waited for, and you can go on with it\. "Assay: measured"/)
 })

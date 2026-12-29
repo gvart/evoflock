@@ -9,12 +9,23 @@ import { readSmall, type How } from './role-serve.ts'
 
 /** The projects of a team as its creatures reach them: under /project on the board's address, with the same token. One that is
  *  in none gets the answer of any address that is not there. */
-export type ProjectServe = { projects: Projects; chat: Chat; how(id: number): How }
+export type ProjectServe = { projects: Projects; chat: Chat; how(id: number): How; /** the lab, for a step that waits for it */ ask?: (c: AnyCommand) => Promise<Result> }
 
 const MAX_BODY = 256 * 1024
 const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
 
 export function projectForCreature(o: ProjectServe) {
+  /** The drafts of its own among these that have no result yet. */
+  async function inLab(id: number, drafts: unknown): Promise<string[]> {
+    if (!o.ask) throw new No('a step cannot wait for the lab here', 409)
+    if (!Array.isArray(drafts) || !drafts.length || drafts.length > 20) throw new No('say in drafts which of your drafts it waits for: 1 to 20 names')
+    const r = await o.ask({ do: 'training-waits', by: id, drafts })
+    if (!r.ok) throw new No(r.status && r.status < 500 ? r.error ?? 'that was refused' : 'the lab does not answer right now', r.status ?? 503)
+    const l = r.training!.waits!, no = l.find((x) => /^the lab does not know it/.test(x.says)), left = l.filter((x) => x.open)
+    if (no) throw new No(`${JSON.stringify(no.draft)}: ${no.says}`, 404)
+    if (!left.length) throw new No(`there is nothing to wait for: ${l.map((x) => `${JSON.stringify(x.draft)}: ${x.says}`).join('; ')}. my_training shows the results`, 409)
+    return [...new Set(left.map((x) => x.draft))]
+  }
   o.chat.lent = (id, by) => o.projects.lends(id, by)
   return async function route(id: number, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const path = new URL(req.url ?? '/', 'http://board').pathname
@@ -36,6 +47,7 @@ export function projectForCreature(o: ProjectServe) {
       if (what === 'GET /project') send(res, 200, seen)
       else if (what === 'POST /project/do') {
         const b = await readSmall(req, MAX_BODY), h = o.how(id)
+        if (b.do === 'wait') b.drafts = await inLab(id, b.drafts)
         send(res, 200, o.projects.act(me, b, h.state === 'awake' && h.since ? Date.parse(h.since) : null))
       } else throw new No('not found', 404)
     } catch (err) {
@@ -66,9 +78,19 @@ export const costsFrom = (ask: Ask, use: Use = () => null) => async (of: Stretch
   })
 }
 
+/** Steps that wait for the lab go on when all their drafts have a result, or never will. */
+export async function lookAtLab(projects: Projects, ask: Ask): Promise<void> {
+  for (const w of projects.labWaits()) {
+    const r = await ask({ do: 'training-waits', by: w.by.creature, drafts: w.drafts })
+    if (!r.ok) { console.error(`step ${w.step}: the lab did not say how its drafts stand:`, r.error); continue }
+    const l = r.training!.waits!
+    if (!l.some((x) => x.open)) projects.labThere(w.step, l.map((x) => `${x.draft}: ${x.says}`).join('; '))
+  }
+}
 /** What is looked at every minute: who is gone, what is still owed, what the work costs. */
 export async function lookAfter(projects: Projects, ask: Ask, use?: Use): Promise<void> {
   projects.settle()
+  await lookAtLab(projects, ask)
   const stopped = await projects.count(costsFrom(ask, use))
   for (const { project, who } of stopped) for (const l of who) {
     // its engine tells it as well; one from before that goes on until its own limit
