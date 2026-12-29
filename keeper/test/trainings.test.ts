@@ -3,7 +3,8 @@
 // The real steward, lab, relay, web service and board service; only the model is a stand-in.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeDraft } from '../../engine/src/drafts.ts'
 import { rightsFrom } from '../../engine/src/rights.ts'
@@ -18,13 +19,13 @@ import { Projects } from '../src/projects.ts'
 import { rightsForCreature } from '../src/rights-serve.ts'
 import { writeSetup } from '../src/setup.ts'
 import { readChoice, trainingNews } from '../src/training-news.ts'
-import { changesOf } from '../src/trainings.ts'
+import { changesOf, makeTrainings, type TrainingHost } from '../src/trainings.ts'
 import { hashPassword, startWeb } from '../src/web.ts'
 import { HABIT, lab } from './fixtures/trials-lab.ts'
 
 const EXAM = 'It says blue whenever a color is asked for.'
-async function trainer(t: any, warmth: { is: number | null } = { is: 60 }) {
-  const w = await lab(t, ({ system }) => (system.startsWith('You write small tests') ? JSON.stringify({ name: 'Blue exam', about: 'It asks for a color.', tasks: Array.from({ length: 20 }, (_, i) => ({ ask: i < 10 ? `Counted color ${i}?` : `Practice color ${i}?`, look: { words: [['blue']] } })) }) : undefined), { lab: { room: () => 4, atOnce: () => 2, warmth: () => warmth.is } })
+async function trainer(t: any, warmth: { is: number | null } = { is: 60 }, hook: (q: { system: string; prompt: string }) => string | undefined = () => undefined) {
+  const w = await lab(t, (q) => hook(q) ?? (({ system }) => (system.startsWith('You write small tests') ? JSON.stringify({ name: 'Blue exam', about: 'It asks for a color.', tasks: Array.from({ length: 20 }, (_, i) => ({ ask: i < 10 ? `Counted color ${i}?` : `Practice color ${i}?`, look: { words: [['blue']] } })) }) : undefined))(q), { lab: { room: () => 4, atOnce: () => 2, warmth: () => warmth.is } })
   const { keeperData } = w.roots, id = w.other
   writeSetup(keeperData, { setupDone: true, passwordChanged: true, choices: {} })
   await w.ok({ do: 'creature-model', creature: id, model: 'openrouter' })
@@ -110,7 +111,7 @@ test('it waits while the computer is hot or the person paused it, runs no more a
   assert.deepEqual([await see(), w.asked()], [['hot', 0], 0])
   assert.match(((await w.me.training()) as any).drafts[0].state, /too warm/)
   assert.equal((await w.call('PUT', '/training', { limits: { atOnce: 9 } })).status, 400)
-  assert.equal((await w.call('PUT', '/training', { limits: { atOnce: 1 }, paused: true })).status, 200)
+  assert.equal((await w.call('PUT', '/training', { limits: { atOnce: 1, plan: 100 }, paused: true })).status, 200)
   w.warmth.is = 60
   await w.settle()
   assert.deepEqual(await see(), ['paused', 0])
@@ -153,4 +154,135 @@ test('what an answer means, and what changed between two versions', () => {
   for (const [said, chosen, why] of [['A is better', 'a', ''], ['B is better, the rain comes first', 'b', 'the rain comes first'], ['b', 'b', ''], ['I like A because of the end', 'a', 'of the end'], ['Both the same', 'same', ''], ['Neither is good. Too loud', 'none', 'Too loud'], ['A bit slow, both of them', 'words', 'A bit slow, both of them'], ['Actually make a new one', 'words', 'Actually make a new one']]) assert.deepEqual(readChoice(said!), { chosen, why }, said)
   const g = (self: string, skills: string[]) => ({ genes: { self, skills: skills.map((text) => ({ text, strength: 1, valence: 0 })) } }) as any
   assert.deepEqual(changesOf(g('You are kind. Be brief.', ['Sings.']), g('You are kind.', ['Sings.', 'Counts.'])), { added: ['Counts.'], removed: ['Be brief.'] })
+})
+
+/** An exam whose tasks ask for `what`: the model alone always says Red, so it knows the easy ones. */
+const examOf = (name: string, what: string) => JSON.stringify({ name, about: 'It asks for a color.', tasks: Array.from({ length: 20 }, (_, i) => ({ ask: `${name} ${i < 10 ? 'counted' : 'practice'} ${i}?`, look: { words: [[what]] } })) })
+const moreOf = (name: string, what: string, prompt: string) => JSON.stringify({ tasks: Array.from({ length: 15 }, (_, i) => ({ ask: `${name} more ${prompt.split(`${name} more`).length}-${i}?`, look: { words: [[what]] } })) })
+
+test('an exam that the model alone can do is written anew, and harder, before anybody is measured with it', async (t) => {
+  let easy = 0, tried = 0
+  const w = await trainer(t, { is: 60 }, ({ system, prompt }) => {
+    if (system.startsWith('You write small tests')) { if (!prompt.includes('far too easy')) { easy++; return examOf('Easy', 'red') } assert.match(prompt, /Easy practice 10\?/); assert.doesNotMatch(prompt, /Easy counted/); return examOf('Hard', 'blue') }
+    if (system.startsWith('You write more tasks')) return prompt.includes('Hard counted') ? moreOf('Hard', 'blue', prompt) : moreOf('Easy', 'red', prompt)
+    if (/(Easy|Hard) practice/.test(prompt)) tried++
+    assert.doesNotMatch(prompt, /^Easy (counted|more)/, 'a draft took the easy exam')
+    return undefined
+  })
+  w.draft([HABIT], 1000)
+  await w.me.train({ draft: 'Assay', skill: EXAM })
+  await w.call('POST', `/needs/${(await w.cards())[0].id}`, { yes: true })
+  await w.settle()
+  const [v] = (await w.call('GET', '/training')).lines[0].versions
+  assert.deepEqual([v.state, v.own.filter(Boolean).length, v.alone.filter(Boolean).length, v.against.word, easy, tried], ['done', 20, 0, 'better', 1, 30], v.why)
+})
+
+/** The lines and limits of training, with a lab that only pretends: each run is what the test says it is. */
+function pretend(o: { zone?: string; week?: () => number | null } = {}) {
+  const at = { now: Date.UTC(2026, 11, 29, 20) }, runs = new Map<string, any>(), did: any[] = [], file = join(mkdtempSync(join(tmpdir(), 'tr-')), 'trainings.json'), kept = new Set(['exam-1'])
+  let n = 0
+  const h: TrainingHost = {
+    file, now: () => at.now, zone: () => o.zone ?? 'Europe/Berlin', warmth: () => 60, week: o.week ?? (() => null), life: () => 1, may: () => 'yes', genes: () => ({ genes: {} }) as any, letGo: () => {}, drafts: async () => [], bring: () => ({}) as any,
+    lab: async (c: any) => {
+      did.push(c)
+      if (c.do === 'trial-own') return { ok: true, trial: { own: { model: { id: 'm', name: 'M' }, tests: [{ id: 'named', name: 'Named', kind: 'test' }] } } } as any
+      if (c.do === 'trial-get') return runs.has(c.id) ? { ok: true, trial: { run: runs.get(c.id) } } as any : { ok: false, status: 404, error: 'gone' }
+      if (c.do === 'trial-stop') { runs.get(c.id).state = 'stopped'; return { ok: true } }
+      if (c.do === 'trial-more') { runs.get(c.id).state = 'running'; return { ok: true, trial: { run: runs.get(c.id) } } as any }
+      if (c.do === 'trial-test-remove') { kept.delete(c.id); return { ok: true } }
+      const r = { id: `r${++n}`, kind: c.kind, state: 'running', calls: 0, model: 'm', tests: c.test ? [{ id: c.test, name: 'Exam' }] : [], own: null, alone: null, practised: [], asked: [], step: { done: 0, total: 0 } }
+      runs.set(r.id, r)
+      return { ok: true, trial: { run: r } } as any
+    },
+  }
+  const score = (k: number) => ({ scores: Array.from({ length: 20 }, (_, i) => (i < k ? 1 : 0)) })
+  const line = (id: string, x: object = {}) => ({ id, by: 2, life: 1, name: id, skill: 'It counts.', test: 'exam-1', versions: [{ n: 1, mark: 'x', genome: 'g', at: 1, state: 'waits', note: '', added: [], removed: [] }], ...x })
+  const begin = (lines: object[], used: object = { day: '2026-12-29', week: 0, questions: 0 }) => { writeFileSync(file, JSON.stringify({ v: 1, limits: { atOnce: 2, plan: 25, heat: 78 }, used, news: [], lines })); return makeTrainings(h) }
+  return { at, runs, did, kept, score, line, begin }
+}
+const listed = async (x: ReturnType<typeof makeTrainings>) => x.handle({ do: 'training-list' })
+
+test('the questions of training count while it runs; at the limit it stops where it is, and goes on when the day of this computer is over', async () => {
+  const w = pretend(), x = w.begin([w.line('a')])
+  await x.tick()
+  w.runs.get('r1').calls = 60
+  await x.tick(); await x.tick()
+  let l = await listed(x)
+  // 60 of 480, and nothing twice
+  assert.deepEqual([l.used, l.holds, l.lines![0]!.versions[0]!.state, l.until], [13, null, 'runs', Date.UTC(2026, 11, 29, 23)])
+  w.runs.get('r1').calls = 121
+  await x.tick()
+  l = await listed(x)
+  assert.deepEqual([l.used, l.holds, l.lines![0]!.versions[0]!.state, w.runs.get('r1').state], [25, 'plan', 'waits', 'stopped'])
+  w.at.now = Date.UTC(2026, 11, 29, 22, 59)
+  await x.tick()
+  assert.equal((await listed(x)).holds, 'plan')
+  // midnight in Berlin, an hour before it is that in UTC
+  w.at.now = Date.UTC(2026, 11, 29, 23, 0, 30)
+  await x.tick()
+  l = await listed(x)
+  assert.deepEqual([l.used, l.holds, l.lines![0]!.versions[0]!.state, w.runs.get('r1').state], [0, null, 'runs', 'running'])
+  w.runs.get('r1').calls = 125
+  await x.tick()
+  assert.equal(w.did.filter((c) => c.do === 'trial-start').length, 1)
+  assert.equal((await listed(x)).used, 1)
+})
+
+test('what the agents use of the plan meanwhile is not taken for training, and what the plan says beats the guess', async () => {
+  let week = 0.1
+  const w = pretend({ week: () => week }), x = w.begin([w.line('a')])
+  await x.tick()
+  // somebody makes a film: the week rises by a tenth, while the lab asked ten questions
+  week = 0.2; w.runs.get('r1').calls = 10
+  await x.tick()
+  assert.deepEqual([(await listed(x)).used, (await listed(x)).holds], [2, null])
+  const y = pretend({ week: () => 0.1 }), z = y.begin([y.line('a')])
+  await z.tick(); await z.tick()
+  // many small questions, and the plan did not move by one percent
+  y.runs.get('r1').calls = 300
+  await z.tick()
+  assert.deepEqual([(await listed(z)).used, (await listed(z)).holds], [7, null])
+})
+
+test('a draft that was measured with an exam that is too easy gets a harder one, once; one with a test that was named keeps it', async () => {
+  const w = pretend(), s = (k: number) => w.score(k).scores, done = (n: number, x: object = {}) => ({ n, mark: 'x', genome: 'g', at: n, state: 'done', note: '', added: [], removed: [], run: `old${n}`, own: s(20), alone: s(19), against: { by: 5, give: 9, word: 'about the same' }, ...x })
+  const x = w.begin([w.line('easy', { versions: [done(1), done(2)] }), w.line('named', { test: 'named', versions: [done(1)] }), w.line('fine', { versions: [done(1, { alone: s(4), against: { by: 80, give: 20, word: 'better' } })] })])
+  await x.tick()
+  let l = (await listed(x)).lines!
+  assert.deepEqual(l.map((y) => y.versions.at(-1)!.state), ['runs', 'done', 'done'])
+  assert.deepEqual([l[0]!.versions[0]!.past, l[0]!.versions[1]!.own, w.did.find((c) => c.do === 'trial-start')], [true, undefined, { do: 'trial-start', model: 'm', start: true, kind: 'write', wish: 'It counts.', exam: true, after: 'exam-1' }])
+  assert.match((await x.handle({ do: 'training-news' })).news![0]!.text, /too easy: the model alone had 19 of 20 right/)
+  Object.assign(w.runs.get('r1'), { state: 'done', test: 'exam-2' })
+  await x.tick(); await x.tick()
+  const run = [...w.runs.values()].at(-1)
+  assert.deepEqual([run.kind, run.tests[0].id, w.kept.has('exam-1')], ['measure', 'exam-2', false])
+  // the model does this one too: it is said, and that is the end of it
+  Object.assign(run, { state: 'done', own: w.score(20), alone: w.score(20) })
+  await x.tick(); await x.tick()
+  l = (await listed(x)).lines!
+  assert.deepEqual([l[0]!.versions[1]!.state, l[0]!.versions[1]!.past, l[0]!.versions[1]!.since, w.did.filter((c) => c.kind === 'write').length], ['done', undefined, undefined, 1])
+  assert.match((await x.handle({ do: 'training-news' })).news!.at(-1)!.text, /20 of 20 right, and the model alone 20\. .*does nearly all of this by itself/)
+})
+
+test('one that is stopped in the middle asks nobody again what was answered', async (t) => {
+  const w = await trainer(t)
+  w.draft([HABIT], 1000)
+  await w.me.train({ draft: 'Assay', skill: EXAM })
+  await w.call('POST', `/needs/${(await w.cards())[0].id}`, { yes: true })
+  const now = async () => (await w.call('GET', '/training')).lines[0]
+  for (let i = 0; !(await now()).test; i++) { assert.ok(i < 400); await w.s.stepTrials(); await new Promise((r) => setTimeout(r, 10)) }
+  const before = w.asked()
+  w.at.hang = 30
+  for (let i = 0; !((await now()).now?.own.filter((x: any) => x !== null).length >= 5); i++) { assert.ok(i < 400); await w.s.stepTrials(); await new Promise((r) => setTimeout(r, 5)) }
+  await w.call('PUT', '/training', { paused: true })
+  await new Promise((r) => setTimeout(r, 200))
+  const half = w.asked() - before
+  assert.ok(half < 20, `${half} were asked`)
+  w.at.hang = 0
+  await w.call('PUT', '/training', { paused: false })
+  await w.settle()
+  const l = await now()
+  assert.deepEqual([l.versions[0].state, l.versions[0].own.filter(Boolean).length], ['done', 20], l.versions[0].why)
+  // only those that were on their way when it was stopped are asked twice
+  assert.ok(w.asked() - before <= 50 + 4, `${w.asked() - before} questions`)
 })

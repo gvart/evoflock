@@ -78,6 +78,7 @@ function weekOf(now: number, zone: string): Span {
 }
 
 export const dayStart = (now: number, zone: string): number => dayOf(now, zone).start
+export const dayEnd = (now: number, zone: string): number => dayOf(now, zone).end
 export const weekStart = (now: number, zone: string): number => weekOf(now, zone).start // Monday
 
 /** NaN is neither over a limit nor under it, so it must not get as far as a comparison. */

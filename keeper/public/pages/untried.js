@@ -7,7 +7,7 @@ import { byId, house, nameOf, takeDrafts, takeTraining } from '../lib/house.js'
 import { chip, empty } from '../lib/parts.js'
 import { purpose } from '../lib/purpose.js'
 import { when } from '../lib/time.js'
-import { atWork, choiceOf, chooseLink, doing, inTurn, lineOf, newest, pips, right, scored, standing, verdict } from '../lib/trainings.js'
+import { atWork, choiceOf, chooseLink, doing, inTurn, lineOf, newest, nextDay, pips, right, scored, standing, usedOf, verdict } from '../lib/trainings.js'
 import { dialog, did, icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { askToTrain, inShort, madeBy } from './draft-parts.js'
@@ -52,9 +52,9 @@ export default {
     const r = cx.data?.r, t = cx.data?.t, l = r?.drafts ?? [], lines = t?.lines ?? [], of = (x) => l.find((d) => lineOf(d, lines) === x) ?? null
     const now = lines.filter(atWork), next = lines.filter(inTurn).sort((a, b) => newest(a).at - newest(b).at), who = [...new Set([...now, ...next].map((x) => x.by))]
     const right_ = r === null || !cx.data ? '' : html`${t && (lines.length || t.paused) ? html`<button type="button" class="btn" onclick=${() => void pauseAll(cx, !t.paused)}>${icon(t.paused ? 'M7 4l9 6-9 6z' : 'M7 5v10M13 5v10', 18)}${t.paused ? 'Go on with all' : 'Pause all'}</button>` : ''}${l.length ? html`<button type="button" class="btn pri" onclick=${() => void choose(cx, l)}>${icon('plus', 18)}Train a draft</button>` : ''}`
-    const HOLDS = { paused: 'All training is paused.', hot: `The computer has ${t?.warmth} °C. Training goes on below ${t?.limits.heat} °C.`, plan: `Training has used its part of your plan for today, ${t?.limits.plan}% of a day. It goes on tomorrow.` }
+    const HOLDS = { paused: 'All training is paused.', hot: `The computer has ${t?.warmth} °C. Training goes on below ${t?.limits.heat} °C.`, plan: `Training has used its part of your plan for today. It goes on by itself ${nextDay(t)}.` }
     const ask = t?.holds === 'asks' && next[0] ? byId(next[0].by) : null
-    const limits = t && (t.warmth !== null || lines.length) ? html`<button type="button" class="tx tr-li" onclick=${() => void changeLimits().then((x) => x && cx.reload())}>${t.warmth === null ? '' : `${Math.round(t.warmth)} °C, `}at most ${t.limits.atOnce} at once, ${t.used}% of ${t.limits.plan}% of the plan today</button>` : ''
+    const limits = t && (t.warmth !== null || lines.length) ? html`<button type="button" class="tx tr-li" onclick=${() => void changeLimits().then((x) => x && cx.reload())}>${t.warmth === null ? '' : `${Math.round(t.warmth)} °C, `}at most ${t.limits.atOnce} at once, ${usedOf(t)}% of today’s part of your plan used</button>` : ''
     return labPage(cx, 'untried', [
       house.labWaits ? note(`${many(house.labWaits, 'practice', 'practices')} of those who live here ${house.labWaits === 1 ? 'waits' : 'wait'} for your decision.`, html`<a class="btn" href=${cx.href('train')}>Decide</a>`) : '',
       !cx.data ? '' : r === null ? empty('This house can’t list drafts yet', 'It is older than this app. Update it, then they stand here.', html`<a class="btn" href=${cx.href('computers')}>Look at its version</a>`) : !l.length && !lines.length ? empty('No drafts', EMPTY) : [

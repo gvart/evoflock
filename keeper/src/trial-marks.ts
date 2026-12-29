@@ -215,9 +215,10 @@ const asProof = (p: Proof) => ({ accepted: p.good, acceptedAtOnce: p.once, asked
 const shows = (p: Proof | undefined): p is Proof => !!p && (p.good > 0 || p.changed.length > 0 || p.cannot.length > 0)
 
 const LOOK = '"look" says how the answer is counted: {"judge":"one or two sentences that say what gets full points, half, and none"}; or, only where the right answer is a certain word or number, {"words":[["8","eight"]]}, with one list for each thing that has to be there and in it all ways to write it.'
-export const writing = (wish: string): Asked => ({
+/** `easy`: tasks of a set that was too easy, as the model alone did nearly all of them right: beside those nobody can show what they add. */
+export const writing = (wish: string, easy: string[] = []): Asked => ({
   system: `You write small tests that show whether somebody can do something. ${JSON_ONLY}`,
-  prompt: `Somebody wants to know who can do this:\n${block(wish)}\n\nWrite ${2 * PER_TEST + 4} small tasks for it, all of the same kind and about equally hard, but each about something else. Whoever takes it has no tools and answers in one to five sentences. A task must not say what it looks for. It must be hard enough that some fail.\n`
+  prompt: `Somebody wants to know who can do this:\n${block(wish)}\n\nWrite ${2 * PER_TEST + 4} small tasks for it, all of the same kind and about equally hard, but each about something else. Whoever takes it has no tools and answers in one to five sentences. A task must not say what it looks for. It must be hard enough that some fail.\n${easy.length ? `\nAnother set was far too easy: somebody clever who knew nothing of this wish did nearly all of it well. These were in it:\n${block(easy)}\nMake the new ones much harder, and none of them one of these. Each asks for judgement or knowledge that only somebody with experience in this has, or for several things at once of which one is easily missed. Being fluent and sensible must not be enough: name in "judge" the exact things that have to be there, and give none of the points where the most important one is missing. Somebody who is really good at it must still be able to do it in one to five sentences.\n\n` : ''}`
     + '"ask" is what is said to them. "notes" (may be left out) is a list of things they are given to remember for it. ' + LOOK + '\n'
     + 'Give the test a name of two to four words and one short sentence about it, all in the language of the wish.\n{"name":"…","about":"…","tasks":[{"ask":"…","look":{"judge":"…"}}]}',
 })
@@ -233,8 +234,8 @@ export const alike = (test: Pick<Test, 'name' | 'about' | 'more'>, n: number, ha
     + `"ask" is what is said to them. "notes" is a list of things they are given to remember for it; leave it out where the tasks above have none. ${LOOK} Count them as the tasks above are counted, and check each right answer.\n{"tasks":[{"ask":"…","look":{"judge":"…"}}]}`,
 })
 export const added = (said: string, had: string[]): Task[] => fresh(jsonIn(said).tasks, had)
-export function written(said: string): Pick<Test, 'name' | 'about' | 'tasks' | 'more'> {
-  const o = jsonIn(said), good = fresh(o.tasks)
+export function written(said: string, had: string[] = []): Pick<Test, 'name' | 'about' | 'tasks' | 'more'> {
+  const o = jsonIn(said), good = fresh(o.tasks, had)
   if (good.length < 2 * PER_TEST) throw new Invalid(`the model wrote only ${good.length} tasks that can be used, and ${2 * PER_TEST} are needed; try again, or take another model`)
   return { name: line(o.name, 60) ?? 'New test', about: line(o.about, 200) ?? '', tasks: good.slice(0, PER_TEST), more: good.slice(PER_TEST, 2 * PER_TEST) }
 }
