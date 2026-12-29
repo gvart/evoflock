@@ -1,6 +1,6 @@
 // GitHub: one press, GitHub's own pages, and back. Then what may happen in each project.  #/connections/new/github
 import { get, patch, post } from '../lib/api.js'
-import { did, icon } from '../lib/ui.js'
+import { did, icon, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { field, sentence } from './connections-forms.js'
 import { sign } from './connections-brands.js'
@@ -81,13 +81,13 @@ export function githubPart(cx, x, after) {
   const h = cx.state.hub?.id === x.id ? cx.state.hub : null, l = h?.projects, q = (cx.state.pq ?? '').trim().toLowerCase(), shown = (l ?? []).filter((p) => p.name.toLowerCase().includes(q))
   const owners = new Set((l ?? []).map((p) => p.name.split('/')[0])), again = cx.state.again
   const choose = (cls) => html`<a class=${cls} href=${x.values.choose} target="_blank" rel="noopener" onclick=${() => watch(cx, x.id)}>Choose projects at GitHub${icon('open', 16)}</a>`
-  return html`<section class="bx cnv ghl" key="projects"><div class="tg"><div><h2 class="h2">Projects</h2><p class="sm">May an agent open a pull request by itself? Merging is always yours.</p></div>${l?.length ? choose('btn') : ''}</div>
+  const mayOf = (p) => (p.write === false ? html`<span class="sm ghw">Only reads, set at GitHub</span>` : pick({ value: p.may, options: MAY.map(([value, label]) => ({ value, label })), label: p.name, onchange: (k) => setMay(cx, x, p, k) }))
+  return html`<section class="bx cnv ghl" key="projects"><div class="tg"><div><h2 class="h2">Projects${l?.length ? html` <span class="sm">${l.length}</span>` : ''}</h2></div>${(l?.length ?? 0) > 12 ? html`<label class="vh" for="pq">Search projects</label><input id="pq" class="fd" type="search" placeholder="Search projects" value=${cx.state.pq ?? ''} oninput=${(e, el) => cx.set({ pq: el.value })}>` : ''}</div>
 ${h?.wrong ? html`<p class="aiw" role="alert">${h.wrong}</p>` : ''}
 ${!h ? html`<p class="asn" role="status">Asking GitHub for your projects</p>` : l && !l.length ? html`<div class="ghn"><p>GitHub shows Evoflock none of your projects yet. Choose there which ones your agents may see.</p>${choose('btn pri')}</div>` : ''}
-${(l?.length ?? 0) > 12 ? html`<label class="vh" for="pq">Search projects</label><input id="pq" class="fd" type="search" placeholder="Search projects" value=${cx.state.pq ?? ''} oninput=${(e, el) => cx.set({ pq: el.value })}>` : ''}
-${shown.length ? html`<ul class="ghr">${shown.map((p) => html`<li key=${`p-${p.id}`}><a class="el" href=${p.link} target="_blank" rel="noopener" title=${p.name}>${owners.size > 1 ? p.name : p.name.split('/').at(-1)}</a><span class="sm">${p.private ? 'Private' : 'Public'}</span>${p.write === false ? html`<span class="sm ghw">Only reads, your account may not change it</span>` : html`<div class="sg" role="group" aria-label=${p.name}>${MAY.map(([k, t]) => html`<button type="button" class="ch" aria-pressed=${String(p.may === k)} onclick=${() => p.may !== k && setMay(cx, x, p, k)}>${t}</button>`)}</div>`}</li>`)}</ul>` : l?.length ? html`<p class="asn" role="status">No project like that.</p>` : ''}
-${l?.length ? html`<p class="sm">New private projects start with “By itself”, public ones with “Asks you first”.</p>` : ''}
-<div class="ghg">${again ? press(cx, x.id, `Sign in as ${x.values.owner}`, () => { cx.set({ again: false }); void loadProjects(cx, x.id); after() }, 'btn') : html`<button type="button" class="tx" onclick=${() => cx.set({ again: true })}>Sign in again</button>`}</div></section>`
+${l?.length ? html`<p class="sm">May an agent open a pull request by itself? Merging is always yours.</p>` : ''}
+${shown.length ? html`<ul class="ghr">${shown.map((p) => html`<li key=${`p-${p.id}`}><a class="el" href=${p.link} target="_blank" rel="noopener" title=${p.name}>${owners.size > 1 ? p.name : p.name.split('/').at(-1)}</a><span class="sm">${p.private ? 'Private' : 'Public'}</span>${mayOf(p)}</li>`)}</ul>` : l?.length ? html`<p class="asn" role="status">No project like that.</p>` : ''}
+<div class="ghg">${l?.length ? choose('tx') : ''}${again ? press(cx, x.id, `Sign in as ${x.values.owner}`, () => { cx.set({ again: false }); void loadProjects(cx, x.id); after() }, 'btn') : html`<button type="button" class="tx" onclick=${() => cx.set({ again: true })}>Sign in again</button>`}</div></section>`
 }
 /** What stands beside them: the rules that nobody can switch off, and the guide. */
 export const githubRules = () => always()
