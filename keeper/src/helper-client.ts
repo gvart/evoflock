@@ -8,6 +8,7 @@ import type { AccountCommand, CatchCommand, ClaudeCommand, Command, FarCommand, 
 import type { RoleCommand } from './roles.ts'
 import type { MoveCommand } from './moving.ts'
 import type { NightlyCommand } from './nightly.ts'
+import type { PackCommand } from './shared-packages.ts'
 import type { TrainingCommand } from './trainings.ts'
 import type { TrialCommand } from './trials.ts'
 import type { ExperimentCommand } from './experiments.ts'
@@ -19,7 +20,7 @@ import { TAKES_LONG } from './versions.ts'
 
 import type { EraseCommand, UpgradeCommand } from './upgrade.ts'
 
-export type AnyCommand = TempCommand | HomeCommand | RoomCommand | UpgradeCommand | EraseCommand | AccessCommand | Command | CatchCommand | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | HouseCommand | ConnectionCommand | RoleCommand | ExperimentCommand | TrialCommand | TrainingCommand | AskCommand | DoorCommand | ProjectCommand | BoundsCommand | MoveCommand | NightlyCommand | FarCommand | TaskCommand
+export type AnyCommand = PackCommand | TempCommand | HomeCommand | RoomCommand | UpgradeCommand | EraseCommand | AccessCommand | Command | CatchCommand | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | HouseCommand | ConnectionCommand | RoleCommand | ExperimentCommand | TrialCommand | TrainingCommand | AskCommand | DoorCommand | ProjectCommand | BoundsCommand | MoveCommand | NightlyCommand | FarCommand | TaskCommand
 
 /** What sends one JSON line to the helper's socket and gives back the one it answers. */
 export function helperClient(socketPath: string) {

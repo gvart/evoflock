@@ -401,3 +401,14 @@ test('what the person decided cannot be asked for, and some things only for toda
   await w.a.handle({ do: 'access-grid-set', to: { creature: 1 }, col: 'agents', set: 'no' })
   await assert.rejects(ask({ act: 'agent:wake', on: ['agent:2'] }), no(403, /decided/))
 })
+
+test('packages: each set is a question of its own, and with programs of somebody else a yes is only for these', async (t) => {
+  const w = world(t), pack = (packages: object) => w.a.handle({ do: 'access-right-ask', creature: 1, act: 'home:packages', on: ['home:packages'], named: 'the package x', why: 'x', packages })
+  const one = (await pack({ npm: ['a'] })).ask!, two = (await pack({ npm: ['b'] })).ask!
+  assert.notEqual(one.id, two.id); assert.equal((await pack({ npm: ['a'] })).ask!.id, one.id)
+  w.a.answer(one.id, true, undefined); assert.ok((await pack({ npm: ['a'] })).ask, 'a yes to these is no permission for more')
+  w.a.answer(two.id, true, undefined, false, true); assert.equal((await pack({ npm: ['c'] })).already, true)
+  const strange = (await pack({ npm: ['c'], each: true })).ask!
+  assert.throws(() => w.a.answer(strange.id, true, undefined, false, true), no(400, /today only/)); assert.equal(w.a.answer(strange.id, true, undefined).state, 'done')
+  await assert.rejects(pack({ npm: ['file:/etc'] }), no(400)); await assert.rejects(w.a.handle({ do: 'access-right-ask', creature: 1, act: 'home:packages', on: ['home:packages'], named: '', why: 'x' }), no(400, /which packages/))
+})

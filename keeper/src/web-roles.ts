@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AccessCommand } from './access.ts'
 import type { TrialCommand } from './trials.ts'
+import type { PackCommand } from './shared-packages.ts'
 import { askText, type Ask, type AskCommand } from './asks.ts'
 import { seenAs } from './file-types.ts'
 import { No, type Chat, type People } from './chat.ts'
@@ -16,7 +17,7 @@ import { HOUSEKEEPER, PRESETS, TOOLS, type ActView, type RoleCommand, type Tool 
 /** The addresses for roles, for what waits for a yes, and for commands. The helper decides all of it; here it gets names,
  *  and what the person did is kept in the log. */
 type Needs = {
-  ask(c: RoleCommand | AskCommand | AccessCommand | TrialCommand): Promise<Result>
+  ask(c: PackCommand | RoleCommand | AskCommand | AccessCommand | TrialCommand): Promise<Result>
   json(res: ServerResponse, status: number, v: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
   /** in the log of the page for all, and in the one of the creature it was done to */
@@ -184,6 +185,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     // a project has news of its own
     if (yes && right?.project && !words) return
     if (yes && 'grant' in a && a.grant.act === TRAIN) { try { house.chat()?.tellAnswer(a.creature, `${asked} Your person said yes, and it holds until they take it back.${words} The lab takes what you handed in, one after another, and you are told how each did. my_training shows where they stand.`, words !== '') } catch (err) { console.error('web: telling an answer', err) } return }
+    if (yes && right?.packages) { try { house.chat()?.tellAnswer(a.creature, `${asked} Your person said yes${right.always ? ', and it holds until they take it back' : ''}.${words} The home fetches them now: call use_packages with the same names again to have them.`, true) } catch (err) { console.error('web: telling an answer', err) } return }
     if (yes && right?.lab) { try { house.chat()?.tellAnswer(a.creature, `${asked} Your person said yes, and it has begun.${words} It takes a while: go on with something else, and look with my_tests how it went.`, words !== '') } catch (err) { console.error('web: telling an answer', err) } return }
     const then = !yes ? ` Your person said no.${words}${words ? '' : ' Do not ask for it again today.'}`
       : 'grant' in a ? ` Your person said yes${right?.project ? '' : right?.always ? ', and it holds until they take it back' : ', for a day from now'}.${words} Go on with it.`
@@ -232,6 +234,11 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     const lab = r.ok && b.yes === true && one && 'grant' in one ? one.grant.right?.lab : undefined
     if (lab) {
       const begun = await ask(startOf(one!.creature, lab, true))
+      if (!begun.ok) { await ask({ do: 'access-right-again', id }); return failure(begun) }
+    }
+    const packs = r.ok && b.yes === true && one && 'grant' in one ? one.grant.right?.packages : undefined
+    if (packs) {
+      const { each: _, ...want } = packs, begun = await ask({ do: 'packages-fetch', by: one!.creature, ...want })
       if (!begun.ok) { await ask({ do: 'access-right-again', id }); return failure(begun) }
     }
     if (r.ok && r.ask?.yours && one && 'act' in one) {
