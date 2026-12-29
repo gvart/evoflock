@@ -1,5 +1,6 @@
 // A house with three creatures, their brains, logs and words, behind the real web API and the real steward. Page tests
 // use it, and `npm run demo` starts it for whoever builds a page. No engine runs: a creature answers nothing by itself.
+import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -23,6 +24,8 @@ import { hashPassword, startWeb, type Web, type WebOptions } from '../../src/web
 import { containerWorld } from './container.ts'
 import { lifeWorld } from './life.ts'
 import { createBrain } from './seed.ts'
+import { startRelay } from '../../src/relay.ts'
+import { untouched } from './spend.ts'
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
 export const DEMO_PASSWORD = 'pw'
@@ -101,18 +104,18 @@ function switches(): Binder {
 }
 
 /** `size`: how many live there, up to twelve; 0 is a house that was only just installed. `models`: what its models need more. */
-export async function demo(o: { telegram?: { api?: string; every?: number }; evoflock?: { base?: string; every?: number; keys?: string[] }; outside?: WebOptions['outside']; port?: number; size?: number; /** nobody said yet who looks after the home */ asksHome?: boolean; timeZone?: string; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
+export async function demo(o: { /** the port of a real relay, so that connections work as in a house; without one nothing goes out */ relay?: number; telegram?: { api?: string; every?: number }; evoflock?: { base?: string; every?: number; keys?: string[] }; outside?: WebOptions['outside']; port?: number; size?: number; /** nobody said yet who looks after the home */ asksHome?: boolean; timeZone?: string; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
   const c = containerWorld(), { e } = lifeWorld(), { keeperData } = c.roots, clock = Date.now
   // whoever has agents was asked already who looks after the home, unless a test is about that
   if (o.size !== 0 && !o.asksHome) keepHome(keeperData, { later: true })
   writeSetup(keeperData, { setupDone: o.size !== 0, passwordChanged: o.size !== 0, choices: {} })
-  mkdirSync(join(c.root, 'models'), { recursive: true }); saveDesk(join(c.root, 'models'), { timeZone: 'UTC', ask: 'demo' })
+  mkdirSync(join(c.root, 'models'), { recursive: true }); saveDesk(join(c.root, 'models'), { timeZone: 'UTC', ask: o.relay ? randomBytes(32).toString('hex') : 'demo' })
   const life = { ...e, clock }
   const one: helper.HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock, owner: e.owner, life: { keeperData, livesDir: life.livesDir, ops: life.ops }, mind: { dir: join(c.root, 'models'), creature: 1, url: 'http://127.0.0.1:8091/v1', readEnv: () => readSecret(join(c.root, 'creature.env')), writeEnv: (t) => writeSecret(join(c.root, 'creature.env'), t), ready: () => true } }
   const places: Places = { roots: c.roots, one: { can: true, home: e.creatureHome, data: e.dataDir, env: join(c.root, 'creature.env') }, models: join(c.root, 'models'), accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections'), keys: join(c.root, 'creature-keys'), relay: join(c.root, 'relay') }
   // as at a restart of the whole house: what waits is unpacked while nothing here is open
   const again = async () => { await new Promise((r) => setTimeout(r, 200)); await web.close(); await moveIn(places, clock, () => {}); steward = here(); web = await page(web.port) }
-  const here = () => makeSteward({ move: { places, begin: () => void again(), spare: 1024 ** 2, nightly: { rest: () => 0 } }, binder: switches(), roots: c.roots, host: c.host, one, clock, owner: () => e.owner, models: { dir: join(c.root, 'models'), relayPort: 8091, lists: async () => [], ...o.models?.(join(c.root, 'models')) }, accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections') })
+  const here = () => makeSteward({ move: { places, begin: () => void again(), spare: 1024 ** 2, nightly: { rest: () => 0 } }, binder: switches(), roots: c.roots, host: c.host, one, clock, owner: () => e.owner, models: { dir: join(c.root, 'models'), relayPort: o.relay ?? 8091, lists: async () => [], ...o.models?.(join(c.root, 'models')) }, accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections') })
   let steward = here()
   const homeOf = (id: number) => join(id === 1 ? e.creatureHome : pathsOf(c.roots, id).home, 'home')
   const dataOf = (id: number) => (id === 1 ? e.dataDir : pathsOf(c.roots, id).data)
@@ -131,6 +134,7 @@ export async function demo(o: { telegram?: { api?: string; every?: number }; evo
   const page = (port: number) => startWeb({ port, host: '127.0.0.1', passwordHash: hashPassword(DEMO_PASSWORD), clock, ...(o.timeZone ? { timeZone: o.timeZone } : {}), ...(o.telegram ? { telegram: o.telegram } : {}), ...(o.evoflock ? { evoflock: o.evoflock } : {}), ...(o.outside ? { outside: o.outside } : {}), ...(o.publicDir ? { publicDir: o.publicDir } : {}),
     ...localWeb({ keeperData, creatureData: e.dataDir, socketPath: '/nonexistent', creatureUid: e.owner.uid, roots: c.roots, send: (cmd, creature) => steward.handle(creature === undefined ? cmd : { ...cmd, creature }) }) })
   let web = await page(o.port ?? 0)
+  if (o.relay) await startRelay({ dir: join(c.root, 'models'), connections: join(c.root, 'connections'), port: o.relay, host: '127.0.0.1', keyOf: () => null, spend: untouched, asks: join(c.root, 'asks.db'), files: join(c.root, 'files'), uses: join(c.root, 'uses.db'), github: join(c.root, 'github.sealed') })
   if (lives.length > 1) {
     const chat = new Chat(join(keeperData, 'board', 'chat.db'), clock, peopleHere(c.roots, e.dataDir, true, clock))
     const room = chat.openRoom('Tide clock', lives.slice(0, 3).map((_, i) => i + 1))
@@ -152,6 +156,8 @@ export async function demo(o: { telegram?: { api?: string; every?: number }; evo
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const d = await demo({ port: Number(process.env.PORT ?? 8099), size: Number(process.env.SIZE ?? 3) })
+  const d = await demo({ port: Number(process.env.PORT ?? 8099), size: Number(process.env.SIZE ?? 3), ...(process.env.RELAY ? { relay: Number(process.env.RELAY) } : {}) })
   console.log(`${d.base}  password: ${DEMO_PASSWORD}`)
+  // for test/fixtures/try-github.ts, which does what an agent does
+  if (process.env.RELAY) console.log(`its data: ${d.dataOf(2)}`)
 }
