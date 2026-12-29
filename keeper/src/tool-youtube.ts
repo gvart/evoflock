@@ -151,7 +151,9 @@ function stretches(p: Point[], length: number, way: 1 | -1) {
   }
   return out.sort((a, b) => b.by - a.by).slice(0, 5).map((x) => ({ from: clock(x.from * length), to: clock(x.to * length), percent_of_views: round(x.by * 100, 1) }))
 }
-/** Twenty-one of the hundred points, and all of the first few: most leave there. */
+/** Without the parts that are watched again: after one of those the number falls, and nobody left. */
+const lowest = (p: Point[]): Point[] => { let low = Infinity; return p.map((q) => ({ ...q, share: (low = Math.min(low, q.share)) })) }
+/** About a quarter of the hundred points, and all of the first few: most leave there. */
 const shownPoint = (_: Point, i: number, l: Point[]) => i < 5 || i % 5 === 4 || i === l.length - 1
 const SOURCES: Record<string, string> = {
   ADVERTISING: 'advertising', ANNOTATION: 'a note on another video', END_SCREEN: 'the end of another video', EXT_URL: 'another website or app', HASHTAGS: 'a hashtag', LIVE_REDIRECT: 'a live stream', NO_LINK_EMBEDDED: 'a player on another website', NO_LINK_OTHER: 'a direct link, or not known', NOTIFICATION: 'a notification or mail of YouTube',
@@ -196,7 +198,7 @@ export const YOUTUBE: Tool[] = [
         .map((r): Point => ({ to: Number(r.elapsedVideoTimeRatio), share: Number(r.audienceWatchRatio), others: typeof r.relativeRetentionPerformance === 'number' ? r.relativeRetentionPerformance : null })).filter((r) => Number.isFinite(r.to) && Number.isFinite(r.share)).sort((q, r) => q.to - r.to)
       if (!p.length || !x.length) return answerOf({ ...head, note: NONE_YET })
       const after = (s: number) => (x.length > s ? { [`after_${s}_seconds`]: round(p.find((q) => q.to * x.length >= s)!.share * 100, 1) } : {})
-      return answerOf({ ...head, percent_still_watching: { ...after(3), ...after(30), halfway: round(p.find((q) => q.to >= 0.5)?.share! * 100, 1), at_the_end: round(p.at(-1)!.share * 100, 1) }, most_leave: stretches(p, x.length, -1), watched_again: stretches(p, x.length, 1),
+      return answerOf({ ...head, percent_still_watching: { ...after(3), ...after(30), halfway: round(p.find((q) => q.to >= 0.5)?.share! * 100, 1), at_the_end: round(p.at(-1)!.share * 100, 1) }, most_leave: stretches(lowest(p), x.length, -1), watched_again: stretches(p, x.length, 1),
         curve: p.filter(shownPoint).map((q) => ({ at: clock(q.to * x.length), percent: round(q.share * 100, 1), against_others: round(q.others, 2) })),
         note: 'percent is out of all views, and goes over 100 where people watch a part again. against_others compares with videos of about the same length on YouTube: 0.5 is usual, 1 is the best, 0 the worst. The numbers say where people left, not why: look at the video at that time.' })
     } },
