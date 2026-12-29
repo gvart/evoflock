@@ -24,7 +24,7 @@ import { clashesOf, isGone, type Side } from './mix.ts'
 import { CLAUDE, formatOf, givenTo, labLimit, readDesk, tempToken, type ModelEntry } from './models.ts'
 import { most } from './money.ts'
 import { plainReason } from './settings.ts'
-import { added as addedTasks, alike, bear, briefSheet, checked, checking, compare, compared, comparing, deciding, invented, inventing, isRight, judged, judging, line, mustBe, nameless, parseTest, PER_TEST, planned, planning, pointsOf, proofFrom, rightOf, sheet, taught, teaching, whyOf, worth, writing, written, type Asked, type Change, type Finding, type Score } from './trial-marks.ts'
+import { cutTasks, isShort, upTo, added as addedTasks, alike, bear, briefSheet, checked, checking, compare, compared, comparing, deciding, invented, inventing, isRight, judged, judging, line, mustBe, nameless, parseTest, PER_TEST, planned, planning, pointsOf, proofFrom, rightOf, sheet, taught, teaching, whyOf, worth, writing, written, type Asked, type Change, type Finding, type Score } from './trial-marks.ts'
 import { PAID } from './till.ts'
 import type { Proof } from './jobs.ts'
 import { isWork, TESTS, type Task, type Test } from './trial-tasks.ts'
@@ -132,7 +132,7 @@ export type TrialHost = {
 
 const MAX_RUNS = 200, MAX_RUNNING = 4, MAX_TESTS = 100, MAX_TAKERS = 20
 /** Tokens: what an answer usually takes, and the most it may, with what is thought first. */
-const ANSWER = { usual: 200, most: 4000 }, BRIEF = { usual: 1500, most: 8000 }, KEPT_BRIEF = 12_000, HELP = { usual: 700, most: 8000 }, WRITE = { usual: 4500, most: 16_000 }, MARK = { usual: 1000, most: 8000 }
+const ANSWER = { usual: 200, most: 4000 }, BRIEF = { usual: 1500, most: 8000 }, KEPT_BRIEF = 40_000, HELP = { usual: 700, most: 8000 }, WRITE = { usual: 4500, most: 16_000 }, MARK = { usual: 1000, most: 8000 }
 /** New tasks for a last look at what was learned: so many, so many in one call, and so many calls at most. */
 const FRESH = 30, AT_ONCE = 15, WRITES = 5
 /** So many more tasks count in an exam for a draft: with ten alone hardly any difference could be told from luck. */
@@ -145,10 +145,12 @@ const HARDER = 2
  *  so many times as much on it. */
 const DOES = { calls: 10, bytes: 50_000, answer: 700 }, SHARE = 4
 /** An answer an AI reads is short; work is not, so fewer go into one call. */
-const MARKS = { asked: 10, done: 3 }, READS = 8000, KEPT_WORK = 4000
+const MARKS = { asked: 10, done: 3 }, READS = 20_000, KEPT_WORK = 4000
 /** So many tasks for practice it takes to train with a test, or to be sure of the winner of a breeding. */
 const PRACTICE = 3
-const CALL_MS = 270_000, TOKEN_MS = 240_000, LANES = 4, TRIES = 3, KEPT_SAID = 1000
+const CALL_MS = 270_000, TOKEN_MS = 240_000, LANES = 4, TRIES = 3, KEPT_SAID = 4000, KEPT_RESULT = 1000
+/** The longest answer that is marked: more than a model may write in one. */
+const WHOLE = 20_000
 /** So many of ten may stay without an answer, or a mark; with more nobody can say how good it was. */
 const VOID = 0.2
 /** These end a piece of work for now; it can go on when there is money. */
@@ -221,10 +223,12 @@ export function makeTrials(file: string, o: TrialHost) {
   const practised = (l: Test[], what: string): void => { const t = l.find((x) => x.more.length < PRACTICE); if (t) throw new Refused(409, `“${t.name}” has too few tasks for ${what}: beside those that count it takes ${PRACTICE} others`) }
   const testsOf = (v: unknown, max: number): Test[] => {
     if (!Array.isArray(v) || !v.length || v.length > max || new Set(v).size < v.length) throw new Refused(400, `tests must name 1 to ${max} tests`)
-    return v.map(test)
+    return v.map((id) => fit(test(id)))
   }
+  /** One of before whose tasks were cut off when it was made shows nothing about whoever takes it. */
+  const fit = (t: Test): Test => { const n = cutTasks(t); if (n) throw new Refused(409, `${n} of the tasks of “${t.name}” were cut off when it was made, by an earlier version of the app, so nobody can do them well. Make this test again`); return t }
   const named = (l: Test[]): Named[] => l.map(({ id, name }) => ({ id, name }))
-  function addTest(t: Pick<Test, 'name' | 'about' | 'tasks' | 'more' | 'jobs' | 'exam'>, wish?: string): Test {
+  function addTest(t: Pick<Test, 'name' | 'about' | 'tasks' | 'more' | 'jobs' | 'exam' | 'free'>, wish?: string): Test {
     if (own().filter((x) => !!x.exam === !!t.exam).length >= MAX_TESTS) throw new Refused(409, `there are ${MAX_TESTS} tests of your own already; remove one first`)
     const x: Test = { id: newId(), ...t, made: o.clock(), ...(wish ? { wish } : {}) }
     db.prepare('INSERT INTO tests (id, at, data) VALUES (?, ?, ?)').run(x.id, x.made!, JSON.stringify(x))
@@ -412,7 +416,7 @@ export function makeTrials(file: string, o: TrialHost) {
       if (d.missed) return { said: null, counts: null }
       const files = d.files.map((f) => `${f.name}:\n${f.text ?? '(there is no such file)'}`), none = d.paper === null && d.files.every((f) => f.text === null)
       if (none) return { said: d.late ? 'It did not finish in time.' : 'It handed in nothing.', counts: '', none: d.late ? 'Its time was over, and nothing was handed in.' : 'It handed in nothing.' }
-      return { said: clean([d.paper ?? '(Nothing is on the paper.)', ...files].join('\n\n'), READS), counts: clean(d.files.length ? d.files.map((f) => f.text ?? '').join('\n') : d.paper ?? '', READS) }
+      return { said: upTo([d.paper ?? '(Nothing is on the paper.)', ...files].join('\n\n'), READS), counts: upTo(d.files.length ? d.files.map((f) => f.text ?? '').join('\n') : d.paper ?? '', READS) }
     } catch (err) {
       j.stop.signal.throwIfAborted()
       if (err instanceof NoMoney) throw new Halt(err.message)
@@ -420,7 +424,7 @@ export function makeTrials(file: string, o: TrialHost) {
     }
   }
   /** Somebody takes the tasks of a test. `more`: what they hold to besides. `seen`: where whoever watches can see it happen. */
-  async function take(j: Job, who: { name: string | null; genes: Genes; /** the creatures it has them from, null for a file; all that the run is about when left out */ like?: (number | null)[] }, tasks: Task[], more: string[] = [], seen?: Seen): Promise<Cell> {
+  async function take(j: Job, who: { name: string | null; genes: Genes; /** its answers are as long as the task asks for */ free?: boolean; /** the creatures it has them from, null for a file; all that the run is about when left out */ like?: (number | null)[] }, tasks: Task[], more: string[] = [], seen?: Seen): Promise<Cell> {
     const { run: r } = j, m = model(r.model)
     // strong enough to be among what it is told in any case
     const having = (strength: number) => (more.length ? { ...who.genes, skills: [...more.map((x): Item => ({ text: x, strength, valence: 0 })), ...(who.genes.skills ?? [])] } : who.genes), genes = having(99)
@@ -432,18 +436,18 @@ export function makeTrials(file: string, o: TrialHost) {
         r.step.done++
         if (d.counts !== null) counts.set(i, d.counts)
         if (d.none) none.set(i, d.none)
-        if (seen) { seen.said[i] = d.said && clean(d.said, kept); seen.scores[i] = d.said === null || d.none ? 0 : worth(task.look, d.counts!); seen.why[i] = d.said === null ? MISSED : d.none ?? whyOf(task.look, d.counts!) }
+        if (seen) { seen.said[i] = d.said && upTo(d.said, kept); seen.scores[i] = d.said === null || d.none ? 0 : worth(task.look, d.counts!); seen.why[i] = d.said === null ? MISSED : d.none ?? whyOf(task.look, d.counts!) }
         save(j)
         return d.said
       }
       // it answered this one before it was stopped; an answer that was kept only in part is asked for again
       const before = r.kind === 'measure' ? seen?.said[i] : null
-      if (before && before.length < KEPT_SAID - 1) { r.step.done++; return before }
-      const q = sheet(who.name, genes, task, o.gone), a = await ask(j, m, q, ANSWER.most) || await ask(j, m, q, ANSWER.most)
+      if (before && !isShort(before)) { r.step.done++; return before }
+      const q = sheet(who.name, genes, task, o.gone, who.free), a = await ask(j, m, q, ANSWER.most) || await ask(j, m, q, ANSWER.most)
       r.step.done++
-      if (seen) { seen.said[i] = a ? clean(a, KEPT_SAID) : null; seen.scores[i] = a ? worth(task.look, a) : 0; seen.why[i] = a ? whyOf(task.look, a) : NO_ANSWER }
+      if (seen) { seen.said[i] = a ? upTo(a, KEPT_SAID) : null; seen.scores[i] = a ? worth(task.look, a) : 0; seen.why[i] = a ? whyOf(task.look, a) : NO_ANSWER }
       // of a long answer whose last line counts, the end is kept
-      return a ? 'result' in task.look && a.length > 4000 ? `${clean(a.slice(0, 3000), 3000)}\n…\n${clean(a.slice(-900), 900)}` : clean(a, 4000) : null
+      return a ? 'result' in task.look && a.length > 4000 ? `${clean(a.slice(0, 3000), 3000)}\n…\n${clean(a.slice(-900), 900)}` : upTo(a, WHOLE) : null
     })
     const empty = said.filter((x) => x === null).length
     if (empty > tasks.length * VOID) throw new Refused(502, `${real ? `the copies did not wake for ${empty} of ${tasks.length} tasks; try again` : `the model gave no answer to ${empty} of ${tasks.length} tasks; take another one`}`)
@@ -460,7 +464,7 @@ export function makeTrials(file: string, o: TrialHost) {
     if (scores.filter((x) => x === null).length > tasks.length * VOID) throw new Refused(502, 'the answers could not be marked; let another model read them')
     scores.forEach((x, i) => { if (x === null && said[i] !== null) why[i] = 'Nobody could mark this answer, so it does not count as right.' })
     save(j)
-    return { ...pointsOf(scores), right: rightOf(scores), scores, why, said: said.map((x, i) => (x === null ? null : 'result' in tasks[i]!.look && x.length > kept ? `${clean(x, kept - 300)}\n…\n${clean(x.slice(-250), 250)}` : clean(x, kept))) }
+    return { ...pointsOf(scores), right: rightOf(scores), scores, why, said: said.map((x, i) => (x === null ? null : 'result' in tasks[i]!.look && x.length > KEPT_RESULT ? `${clean(x, KEPT_RESULT - 300)}\n…\n${clean(x.slice(-250), 250)}` : upTo(x, kept))) }
   }
   const say = (j: Job, words: string, total = 0) => { j.run.step = { done: 0, total, say: words }; save(j) }
   const size = (l: Test[], which: 'tasks' | 'more' = 'tasks') => l.reduce((n, t) => n + t[which].length, 0)
@@ -577,7 +581,7 @@ export function makeTrials(file: string, o: TrialHost) {
     const pairs = r.pairs ?? [], m = model(r.model)
     if (!pairs.length) return
     say(j, 'They do the briefs.', new Set(pairs.filter((p) => p.alone === null).map((p) => p.n)).size + pairs.filter((p) => p.own === null).length + (r.judged?.by === 'ai' ? pairs.length * 2 : 0))
-    const made = async (q: Asked): Promise<string | null> => { const a = await ask(j, m, q, BRIEF.most) || await ask(j, m, q, BRIEF.most); r.step.done++; return a ? clean(a, KEPT_BRIEF) : null }
+    const made = async (q: Asked): Promise<string | null> => { const a = await ask(j, m, q, BRIEF.most) || await ask(j, m, q, BRIEF.most); r.step.done++; return a ? upTo(a, KEPT_BRIEF) : null }
     const briefs = [...new Map(pairs.map((p) => [p.n, p])).values()]
     await each(briefs.filter((b) => b.alone === null), lanes(m), async (b) => { const a = await made(briefSheet(null, {}, b, o.gone)); for (const p of pairs) if (p.n === b.n) p.alone = a; save(j) })
     await each(pairs.filter((p) => p.own === null), lanes(m), async (p) => { p.own = await made(briefSheet(r.who[p.who]!.name, mind(r.id, p.who), p, o.gone)); save(j) })
@@ -757,20 +761,20 @@ export function makeTrials(file: string, o: TrialHost) {
       say(j, easy.length ? 'Harder tasks are written.' : 'The tasks are written.')
       const t = await exam(j, r, easy.map((x) => x.ask))
       say(j, 'The model alone tries the tasks for practice.', t.more.length)
-      const alone = await take(j, { name: null, genes: {}, like: [null] }, t.more)
-      if (rightOf(alone.scores) < EASY * t.more.length || n >= HARDER) { r.test = addTest({ ...t, exam: true }, r.wish).id; return }
+      const alone = await take(j, { name: null, genes: {}, like: [null], free: true }, t.more)
+      if (rightOf(alone.scores) < EASY * t.more.length || n >= HARDER) { r.test = addTest({ ...t, exam: true, free: true }, r.wish).id; return }
       easy = t.more
     }
   }
   async function exam(j: Job, r: Of<'write'>, easy: string[]): Promise<Pick<Test, 'name' | 'about' | 'tasks' | 'more'>> {
-    const t = await read(j, model(r.model), writing(r.wish, easy), WRITE, (s) => written(s, easy))
-    const had = [...easy, ...t.tasks.map((x) => x.ask), ...t.more.map((x) => x.ask)], more = await read(j, model(r.model), alike({ name: t.name, about: t.about, more: t.tasks }, EXAM_MORE, had), WRITE, (s) => { const l = addedTasks(s, had); if (l.length < EXAM_MORE / 2) throw new Refused(502, 'the model wrote too few tasks that can be used; try again'); return l })
+    const t = await read(j, model(r.model), writing(r.wish, easy, true), WRITE, (s) => written(s, easy))
+    const had = [...easy, ...t.tasks.map((x) => x.ask), ...t.more.map((x) => x.ask)], more = await read(j, model(r.model), alike({ name: t.name, about: t.about, more: t.tasks }, EXAM_MORE, had, true), WRITE, (s) => { const l = addedTasks(s, had); if (l.length < EXAM_MORE / 2) throw new Refused(502, 'the model wrote too few tasks that can be used; try again'); return l })
     return { ...t, tasks: [...t.tasks, ...more.slice(0, EXAM_MORE)] }
   }
   /** What the model alone did with these very tasks before, marked by the same judge. */
   const aloneOf = (r: Pick<Of<'measure'>, 'id' | 'tests' | 'model' | 'judge'>): Cell | null => { for (const x of all()) if (x.kind === 'measure' && x.id !== r.id && x.alone && x.tests[0]!.id === r.tests[0]!.id && x.model === r.model && x.judge === r.judge) return x.alone; return null }
   async function doMeasure(j: Job): Promise<void> {
-    const r = j.run as Of<'measure'>, t = test(r.tests[0]!.id), who = { name: r.who[0]!.name, genes: mind(r.id, 0), like: [null] }
+    const r = j.run as Of<'measure'>, t = test(r.tests[0]!.id), who = { name: r.who[0]!.name, genes: mind(r.id, 0), like: [null], free: t.free === true }
     r.alone ??= aloneOf(r)
     const left = r.half ?? r.now
     delete r.half
@@ -779,7 +783,7 @@ export function makeTrials(file: string, o: TrialHost) {
       say(j, words, tasks.length)
       const none = () => tasks.map(() => null)
       r.now = left?.doing === doing ? left : { doing, asked: tasks.map((x) => x.ask), scores: none(), said: none(), why: none() }
-      r[doing] = await take(j, doing === 'alone' ? { name: null, genes: {}, like: [null] } : who, tasks, [], r.now)
+      r[doing] = await take(j, doing === 'alone' ? { name: null, genes: {}, like: [null], free: t.free === true } : who, tasks, [], r.now)
       save(j)
     }
   }
@@ -834,7 +838,7 @@ export function makeTrials(file: string, o: TrialHost) {
         return answer(who.flatMap((w) => taking(m, judge, w.genes, tests, 1)), () => begin({ ...base(who.flatMap((w) => w.of)), kind, tests: named(tests), who: who.map((w) => taker(w, m)), cells: who.map(() => tests.map(() => null)) }, who.map((w) => w.genes), doTest))
       }
       case 'train': {
-        const t = test(c.test)
+        const t = fit(test(c.test))
         practised([t], 'practice')
         const w = await practising(c.who, c.apart), trainer = c.trainer === undefined ? m : model(c.trainer), goal = c.goal === undefined ? Math.ceil(t.tasks.length * 0.9) : mustBe(c.goal, 1, t.tasks.length, 'goal'), rounds = c.rounds === undefined ? 5 : mustBe(c.rounds, 1, 20, 'rounds')
         const parts = training(m, judge, trainer, w.genes, t, rounds, true), one = training(m, judge, trainer, w.genes, t, 1, true), when = whenOf(c.when), proof = w.apart ? null : proofOf(c.jobs, w.of[0]!), r: Of<'train'> = { ...base(w.of), kind, tests: named([t]), who: [taker(w)], trainer: trainer.id, ...(w.apart ? { apart: true as const } : {}), goal, left: rounds, asked: t.tasks.map((x) => x.ask), ...(proof ? { jobs: proof } : {}), rounds: [], lessons: [], tries: [], fresh: null }
@@ -887,7 +891,7 @@ export function makeTrials(file: string, o: TrialHost) {
         return answer([...who.flatMap((w) => taking(m, m, w.genes, tests, times)), ...(bare ? taking(m, m, {}, tests, times) : []), ...extra], () => begin({ ...base(who.flatMap((w) => w.of)), kind, bench: { id: b.id, name: b.name }, ...(kept ? { pack: kept.sum, category: kept.pack.category } : {}), ...(pairs.length ? { pairs, judged: by === 'ai' ? { by, model: clean(`${judge.provider}/${judge.modelId}`, 80).replace(/\s+/g, ' ') || judge.id } : { by } } : {}), seed, ...(c.ticket ? { ticket: c.ticket as string } : {}), times, parts: named(tests), with: clean(`${m.provider}/${m.modelId}`, 80).replace(/\s+/g, ' ') || m.id, who: who.map((w) => taker(w, m)), bare: bare ? row() : null, cells: who.map(row), method: 2, on: { id: clean(m.modelId, 80).replace(/\s+/g, ' ') || m.id, provider: m.provider }, via: onPlan(m) || m.provider === 'chatgpt' ? 'plan' : m.provider === 'local' ? 'local' : 'key', ...(APP ? { app: APP } : {}) }, who.map((w) => w.genes), doBench))
       }
       case 'measure': {
-        const t = test(c.test), w = await whom(c.who), tests = named([t]), alone = aloneOf({ id: '', tests, model: m.id, judge: judge.id })
+        const t = fit(test(c.test)), w = await whom(c.who), tests = named([t]), alone = aloneOf({ id: '', tests, model: m.id, judge: judge.id })
         return answer(measuring(m, judge, w.genes, t, { own: null, alone, practice: null }), () => begin({ ...base(w.of), kind, tests, who: [taker(w, m)], asked: t.tasks.map((x) => x.ask), practised: t.more.map((x) => x.ask), own: null, alone, practice: null }, [w.genes], doMeasure))
       }
       case 'write': {
