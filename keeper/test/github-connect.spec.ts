@@ -104,6 +104,7 @@ test('each project has its own setting, who may use it is ticked, and signing in
   await press(page)
   await title(page, 'gvart')
   const row = (name: string) => page.locator('.ghr > li', { hasText: name })
+  await expect(row('tide-clock').locator('.ghv')).toHaveText('Private'); await expect(row('evoflock').locator('.ghv')).toHaveText('Public')
   await expect(row('tide-clock').getByRole('combobox')).toHaveText('By itself')
   await expect(row('evoflock').getByRole('combobox')).toHaveText('Asks you first')
   await expect(row('somebody-elses').getByRole('combobox')).toHaveCount(0)
