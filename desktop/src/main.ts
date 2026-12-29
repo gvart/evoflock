@@ -704,9 +704,10 @@ async function start(): Promise<void> {
   })
   try { startStill(settings.now.startWithComputer) } catch (err) { console.error('start with the computer:', (err as Error).message) }
   net = session.fromPartition('persist:observatory')
-  // the page needs none of what a site can ask for, except to put a text on the clipboard
-  net.setPermissionRequestHandler((_w, what, done) => done(what === 'clipboard-sanitized-write'))
-  net.setPermissionCheckHandler((_w, what) => what === 'clipboard-sanitized-write')
+  // the page needs none of what a site can ask for, except to put a text on the clipboard, and a film on the whole screen: only
+  // the page itself, never what an agent drew in it
+  net.setPermissionRequestHandler((_w, what, done, d) => done(what === 'clipboard-sanitized-write' || (what === 'fullscreen' && d.isMainFrame)))
+  net.setPermissionCheckHandler((_w, what, _from, d) => what === 'clipboard-sanitized-write' || (what === 'fullscreen' && d.isMainFrame))
   Menu.setApplicationMenu(appMenu())
   try {
     tray = new Tray(nativeImage.createFromPath(join(ROOT, 'assets', 'tray-asleep.png')))

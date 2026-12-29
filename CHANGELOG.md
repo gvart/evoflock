@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.22.0](https://github.com/gvart/evoflock/compare/v0.21.0...v0.22.0) (2026-12-29)
+
+
+### New
+
+* every screen is easier to read with a full home ([#287](https://github.com/gvart/evoflock/issues/287)) ([2d69fe0](https://github.com/gvart/evoflock/commit/2d69fe02f34875078a4ac4fa3c0e076134a46fed))
+
+
+### Fixed
+
+* a film in Talk fills the whole screen in the desktop app, too ([#289](https://github.com/gvart/evoflock/issues/289)) ([e8a54ed](https://github.com/gvart/evoflock/commit/e8a54ed6739e348755b7b7146e1dd6a8650fcc4a))
+* in the side menu an agent's name stays whole beside its chip ([#288](https://github.com/gvart/evoflock/issues/288)) ([97337bd](https://github.com/gvart/evoflock/commit/97337bded0b0a79990cdbdadf9be6bc52680fd30))
+* the knob of a switch sits in its middle again ([#293](https://github.com/gvart/evoflock/issues/293)) ([7f4f712](https://github.com/gvart/evoflock/commit/7f4f712c6439f8c1b0fd37ab07009c12aefde416))
+* the Lab never cuts a task or a draft, and measures again what it had cut ([#285](https://github.com/gvart/evoflock/issues/285)) ([55da36f](https://github.com/gvart/evoflock/commit/55da36ff975686229939d06b285e3c20c0b1643b))
+
 ## [0.21.0](https://github.com/gvart/evoflock/compare/v0.20.0...v0.21.0) (2026-12-29)
 
 
