@@ -40,7 +40,12 @@ async function wake(cx) {
   if (cx.data.genome.files?.length && s.files === undefined) {
     cx.set({ busy: 'files', wrong: '' })
     let how
-    try { how = (await look(cx)).ours ? await askFiles(cx) : 'no' } catch (err) { if (err.status !== 401) cx.set({ busy: null, wrong: err.message }); return }
+    try {
+      const b = await look(cx)
+      // files of somebody else have a page and a stricter yes of their own
+      if (!b.ours) { cx.set({ busy: null }); return cx.go('brings', { sub: b.id }) }
+      how = await askFiles(cx)
+    } catch (err) { if (err.status !== 401) cx.set({ busy: null, wrong: err.message }); return }
     cx.set({ busy: null })
     if (how === 'see') cx.go('draft', { sub: [draft.id, 'files'] })
     if (how === null || how === 'see') return

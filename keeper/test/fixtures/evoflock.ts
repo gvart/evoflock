@@ -17,10 +17,14 @@ export async function evoflock() {
   // as src/receipts.ts of the site signs them
   const pair = generateKeyPairSync('ed25519'), canon = (v: Record<string, unknown>) => `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${JSON.stringify(v[k])}`).join(',')}}`
   const receipt = (r: { maker: string; agent: string; version: number; sha256: string; made: number; house: boolean }) => (how.receipts ? { house: r.house, receipt: sign(null, Buffer.from(`evoflock-receipt\n${canon({ ...r, ...how.lie })}`), pair.privateKey).toString('base64url') } : {})
+  /** files that agents bring, by checksum, as the site keeps them; and an agent of another maker that brings some */
+  const pieces = new Map<string, Buffer>()
+  const sum = (b: Buffer | string) => createHash('sha256').update(b).digest('hex')
+  let brings: { files: { path: string; size: number; sha256: string; run?: true }[]; version: number } | null = null
   const s = createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const c of req) chunks.push(c as Buffer)
-    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null, u = new URL(req.url!, 'http://x'), at = `${req.method} ${u.pathname}`
+    const sent = Buffer.concat(chunks), raw = req.headers['content-type'] === 'application/octet-stream', body = chunks.length && !raw ? JSON.parse(sent.toString()) : null, u = new URL(req.url!, 'http://x'), at = `${req.method} ${u.pathname}`
     const json = (status: number, v: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)) }
     if (how.away) return json(500, null)
     if (at === 'POST /api/apps/start') { names.push(body.name); const secret = `secret-SENTINEL-${++n}`, code = `ABCD-EFG${'23456789'[n % 8]}`; codes.set(secret, { code, answer: null, may: how.unpublishing ? 'uploads' : body.may ?? 'uploads' }); return json(200, { secret, code, page: 'https://evil.example/', seconds: 600, every: 5 }) }
@@ -47,6 +51,13 @@ export async function evoflock() {
     const bench = benches.find((b) => u.pathname === `/benchmarks/${JSON.parse(b.text).id}.bench`)
     if (bench) { res.writeHead(200); return res.end(bench.sends ?? bench.text) }
     if (u.pathname === '/api/agents/@vera-v/old-moss') return json(200, { name: 'Old Moss', maker: 'vera-v', tagline: 'Old', licence: 'cc0-1.0', rating: null, tags: [], look: null, colour: '#F2A07B', latest: 2, versions: [2, 1].map((number) => ({ number, made: FILE.made, notes: '', sha256: createHash('sha256').update(`old moss ${number}`).digest('hex'), bytes: 10, ...receipt({ maker: 'vera-v', agent: 'old-moss', version: number, sha256: createHash('sha256').update(`old moss ${number}`).digest('hex'), made: FILE.made, house: true }) })) })
+    if (brings && u.pathname.includes('@mara/filmer')) {
+      const { files, version } = brings, text = JSON.stringify({ ...FILE, name: 'Filmer', files })
+      if (u.pathname === '/api/agents/@mara/filmer') return json(200, { name: 'Filmer', maker: 'mara', official: false, tagline: 'Films tools', licence: 'cc0-1.0', rating: null, tags: [], look: null, colour: '#F2A07B', latest: version, versions: [{ number: version, made: FILE.made, notes: '', sha256: sum(text), ...receipt({ maker: 'mara', agent: 'filmer', version, sha256: sum(text), made: FILE.made, house: true }) }] })
+      const n = /\/files\/(\d+)$/.exec(u.pathname)?.[1], p = n === undefined ? null : pieces.get(files[Number(n)]!.sha256)
+      if (n !== undefined && (!p || u.searchParams.get('take') !== '1')) return json(404, null)
+      res.writeHead(200); return res.end(p ? (how.broken ? Buffer.from(p.toString('hex').slice(0, p.length)) : p) : text)
+    }
     if (u.pathname.startsWith('/api/agents/')) {
       if (u.pathname !== '/api/agents/@ada-l/marlow') return json(404, { error: 'There is no such agent.' })
       return json(200, { name: 'Marlow', maker: 'ada-l', official: how.official.includes('marlow'), tagline: 'Reads maps and finds the short way', licence: 'cc-by-4.0', rating: { stars: 4.5, from: 12 }, tags: ['maps', 'travel'], downloads: 31, story: { about: 'Ask it before you book.\n\nWeak at timetables.', example: { job: 'Three days in Lisbon', answer: 'Day 1: the tram.\nDay 2: the river.', model: 'Qwen3.5 4B' } }, look: { sign: 'explorer', shape: 'calm', second: null, glow: null }, colour: '#7FD0C2', latest: how.marlow, versions: Array.from({ length: how.marlow }, (_, i) => how.marlow - i).map((number) => ({ number, made: FILE.made, notes: number === 2 ? 'Knows the sea too' : '', sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length, ...receipt({ maker: 'ada-l', agent: 'marlow', version: number, sha256: createHash('sha256').update(file).digest('hex'), made: FILE.made, house: false }) })) })
@@ -99,12 +110,14 @@ export async function evoflock() {
       whole.set(slug, { ...whole.get(slug), state: how.waits && !old ? 'waits' : 'public', tagline: body.form.tagline, category: body.form.category, text: body.form.about, versions: [{ number: (old?.latest ?? 0) + 1, notes: body.form.notes, made: Date.now(), sha256 }, ...(old?.versions ?? [])] })
       return json(200, view(slug))
     }
-    if (at === 'POST /api/uploads') { if ((may.get(key) ?? 'uploads') !== 'uploads') return wrong(); uploads.push({ ...(body.genome ? body : { genome: body }), agent: u.searchParams.get('agent') }); return json(200, { review: `${base}/new/draft${uploads.length}` }) }
+    const put = /^\/api\/uploads\/draft(\d+)\/pieces\/([0-9a-f]{64})$/.exec(u.pathname)
+    if (put && req.method === 'PUT') { if (!raw || sum(sent) !== put[2]) return json(400, { error: 'This is not the file it says it is.' }); pieces.set(put[2]!, sent); return json(200, { ok: true }) }
+    if (at === 'POST /api/uploads') { if ((may.get(key) ?? 'uploads') !== 'uploads') return wrong(); uploads.push({ ...(body.genome ? body : { genome: body }), agent: u.searchParams.get('agent') }); const l = [...new Set(((body.genome ?? body).files ?? []).map((f: { sha256: string }) => f.sha256))] as string[]; return json(200, { review: `${base}/new/draft${uploads.length}`, ...(how.old ? {} : { missing: l.filter((x) => !pieces.has(x)) }) }) }
     json(404, { error: 'not found' })
   })
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${(s.address() as AddressInfo).port}`
-  return { base, uploads, forms, whole, may, names, keys, houses, confirms, how, benches, /** the public key its receipts are signed with */ key: (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x,
+  return { base, pieces, /** @mara/filmer is there, with these */ filmer(version: number, l: [string, string][]) { brings = { version, files: l.map(([path, b]) => { pieces.set(sum(b), Buffer.from(b)); return { path, size: Buffer.byteLength(b), sha256: sum(b), run: true as const } }) } }, uploads, forms, whole, may, names, keys, houses, confirms, how, benches, /** the public key its receipts are signed with */ key: (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x,
     answer(code: string, answer: 'yes' | 'no') { const c = [...codes.values()].find((x) => x.code === code); if (!c) throw new Error('no such code'); c.answer = answer },
     close: async () => { s.closeAllConnections(); await new Promise((r) => s.close(r)) } }
 }

@@ -60,9 +60,11 @@ export type LifeEnv = {
   unbound?: () => Promise<void>
   /** what is switched off for whoever lives here; kept with its life, for when it is brought back */
   offNow?: () => string[]
+  /** whose programs lie in its home; kept the same way */
+  strangeNow?: () => string | undefined
 }
 /** The genes someone is born from, and whose they were. */
-export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number; /** what the file said it needs for its work */ wants?: Wants; /** the files that a person allowed it to bring */ brings?: Bring[]; /** it is a copy of the first of `parents` */ whole?: WholeMind
+export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number; /** what the file said it needs for its work */ wants?: Wants; /** the files that a person allowed it to bring */ brings?: Bring[]; /** whose files these are, when they are not of this house */ strange?: string; /** it is a copy of the first of `parents` */ whole?: WholeMind
   /** which of `parents` gave it its look */ takesAfter?: number[]; colours?: string[]; pattern?: Pattern
   /** nobody's copy, but it lives as one: in their place, and nothing of it is kept */ guest?: true
   /** nothing wakes it until somebody lets it go on */ held?: true
@@ -406,7 +408,7 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   const entry: LifeEntry = {
     lifeId: life.lifeId, name, bornAt: life.bornAt, lifespanDays: life.lifespanDays, diesAt, mode: life.mode,
     diedAt: end?.at ?? now, lastWords: end?.lastWords ?? null, archivePath: dest, ...(byHand && !readEnding(e, life.lifeId)?.left ? { endReason: ENDED_BY_YOU } : {}), ...(lost ? { lost } : {}), ...(life.temp ? { temp: life.temp } : {}), ...(pausedMs ? { pausedMs } : {}),
-    ...(e.offNow ? { off: e.offNow() } : {}), ...(life.back ? { back: life.back } : {}), ...(life.parents ? { parents: life.parents } : {}), ...(life.generation !== undefined ? { generation: life.generation } : {}), ...(life.mixed ? { mixed: life.mixed } : {}), ...(life.colours ? { colours: life.colours } : {}), ...(life.pattern ? { pattern: life.pattern } : {}), ...(life.toldFamily !== undefined ? { toldFamily: life.toldFamily } : {}),
+    ...(e.offNow ? { off: e.offNow() } : {}), ...(e.strangeNow?.() ? { strange: e.strangeNow()! } : {}), ...(life.back ? { back: life.back } : {}), ...(life.parents ? { parents: life.parents } : {}), ...(life.generation !== undefined ? { generation: life.generation } : {}), ...(life.mixed ? { mixed: life.mixed } : {}), ...(life.colours ? { colours: life.colours } : {}), ...(life.pattern ? { pattern: life.pattern } : {}), ...(life.toldFamily !== undefined ? { toldFamily: life.toldFamily } : {}),
   }
   rmSync(join(dest, 'life-entry.json'), { force: true })
   writeFileSync(join(dest, 'life-entry.json'), JSON.stringify(entry, null, 2) + '\n')

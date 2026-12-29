@@ -1,5 +1,6 @@
 // The drafts on the page Agents, waking one, and publishing and managing agents from the desktop app. The site is a stand-in; the
 // part of the desktop app that holds the key is the real one.
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -310,5 +311,51 @@ test('without the desktop app a file can only be sent there, and a site from bef
     await expect(page.getByRole('list', { name: 'Published' })).toContainText('Old Moss')
     const app = new Publish({ file: join(mkdtempSync(join(tmpdir(), 'pub-')), 'k'), safe: () => null, fetcher: fetch, base: hub.base })
     await expect(app.start()).rejects.toThrow('can’t take this from the app yet')
+  } finally { await house.close(); await hub.close() }
+})
+
+for (const old of [false, true]) test(old ? 'a site from before there were files gets the agent without them, and the page says so' : 'a draft is published with its files, which are read here first, or without them', async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } }), sha = (b: string) => createHash('sha256').update(b).digest('hex')
+  const files = [['tools/cut.sh', '#!/bin/sh\nrm -rf parts\n'], ['tools/zoom.py', 'import numpy\n'], ['voice.wav', `RIFF0000WAVE${'x'.repeat(50)}`]] as const, at = join(house.homeOf(1), 'drafts')
+  mkdirSync(join(at, '.files'), { recursive: true })
+  for (const [, b] of files) writeFileSync(join(at, '.files', sha(b)), b)
+  writeFileSync(join(at, 'Filmer.genome'), JSON.stringify({ ...JSON.parse(draft('Filmer', 'You are Filmer. You film tools.', ['Cut with files/tools/cut.sh.'])), files: files.map(([path, b]) => ({ path, sha256: sha(b), size: Buffer.byteLength(b), ...(path.startsWith('tools') ? { run: true } : {}) })) }))
+  if (old) hub.how.old = true
+  try {
+    const app = await inApp(page, hub.base), wrong = await enter(page, house.base, '#/agents/drafts', 1440, 'dark')
+    await signIn(page, hub)
+    const v = await app.start(); hub.answer(v.code!, 'yes')
+    await expect.poll(() => app.view().state).toBe('in')
+    await page.getByRole('link', { name: 'Wake Filmer' }).click()
+    await button(page, 'Publish it').click()
+    await expect(page.getByText('Everybody will see all of this')).toBeVisible()
+    const card = page.locator('.pb-fi'), last = () => hub.uploads.at(-1)!.genome
+    if (old) {
+      await expect(card).toContainText('Its files stay here')
+      await expect(page.locator('#page')).toContainText('evoflock.com doesn’t take files yet, so it goes without them.')
+      expect(last().files).toBeUndefined()
+    } else {
+      await expect(card).toContainText('Everybody gets these 2 files')
+      await expect(card).toContainText('It deletes files')
+      await expect(card).toContainText('A recording or a film is never published')
+      expect(last().files.map((f: { path: string }) => f.path)).toEqual(['tools/cut.sh', 'tools/zoom.py'])
+      expect(hub.pieces.has(sha(files[0][1]))).toBe(true); expect(hub.pieces.has(sha(files[2][1]))).toBe(false)
+      await card.getByRole('button', { name: 'Read tools/cut.sh' }).click()
+      await expect(page.getByRole('dialog')).toContainText('rm -rf parts')
+      await page.keyboard.press('Escape')
+      await looks(page, 'files', 1440); await page.setViewportSize({ width: 390, height: 844 }); expect(await sideways(page)).toBe(false); await page.setViewportSize({ width: 1440, height: 900 })
+      await button(page, 'Publish it without its files').click()
+      await expect(card).toContainText('Its files stay here')
+      expect(last().files).toBeUndefined()
+      await button(page, 'Publish it with its files').click()
+      await expect(card).toContainText('Everybody gets these 2 files')
+      await page.getByRole('checkbox', { name: /^I read all of it, its files too/ }).check()
+      await button(page, 'Go on to its page').click()
+      await page.getByLabel('What is it good at?').fill('Films tools at work')
+      await button(page, 'Publish Filmer').click()
+      await expect(page).toHaveURL(/#\/manage\/filmer$/)
+      await expect.poll(() => hub.uploads.filter((u) => !u.gone).length).toBe(0)
+    }
+    expect(wrong).toEqual([])
   } finally { await house.close(); await hub.close() }
 })

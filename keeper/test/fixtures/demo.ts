@@ -11,12 +11,13 @@ import * as helper from '../../src/helper.ts'
 import { localWeb } from '../../src/local-web.ts'
 import { keepHome } from '../../src/home.ts'
 import { EventLog } from '../../src/log.ts'
-import { readSecret, writeSecret } from '../../src/minds.ts'
+import { readSecret, Refused, writeSecret } from '../../src/minds.ts'
 import { saveDesk } from '../../src/models.ts'
 import { writeSetup } from '../../src/setup.ts'
 import { makeSteward, type Steward, type StewardOptions } from '../../src/steward.ts'
 import type { Places } from '../../src/house-parts.ts'
 import { moveIn } from '../../src/move-in.ts'
+import type { Off } from '../../src/bounds.ts'
 import type { Binder, BoundsView } from '../../src/bounds-set.ts'
 import { hashPassword, startWeb, type Web, type WebOptions } from '../../src/web.ts'
 import { containerWorld } from './container.ts'
@@ -82,13 +83,17 @@ export type Demo = { keeperData: string; base: string; web: Web; places: Places;
 
 /** What is switched off, as the pages see it: nothing is really kept from anyone here. */
 function switches(): Binder {
-  const off = new Map<number, Set<string>>()
-  const view = (id: number): BoundsView => ({ internet: !off.get(id)?.has('internet'), commands: !off.get(id)?.has('commands'), bare: id === 1, unable: id === 3 && !off.get(3)?.has('commands') ? { commands: 'engine' } : {}, doubts: id === 1 ? ['before'] : [] })
+  const off = new Map<number, Set<string>>(), strange = new Map<number, string>()
+  const both = (l: unknown[]) => { if (l.length > 1) throw new Refused(409, 'it can use the internet or start programs, never both') }
+  const view = (id: number): BoundsView => ({ internet: !off.get(id)?.has('internet'), commands: !off.get(id)?.has('commands'), bare: id === 1, unable: id === 3 && !off.get(3)?.has('commands') ? { commands: 'engine' } : {}, doubts: id === 1 ? ['before'] : [], ...(strange.has(id) ? { strange: strange.get(id)! } : {}) })
   return {
-    view, offOf: () => [], born: async (id) => { off.delete(id) }, open: () => {}, hold: () => {}, keep: async () => {},
+    view, offOf: (id) => [...off.get(id) ?? []] as Off[], strangeOf: (id) => strange.get(id), mayHouse: (id, _from, may) => { if (id === 1) throw new Refused(409, 'the programs of somebody else run only in a container'); both(may) },
+    born: async (id, _from, _inside, may = [], whose) => { off.delete(id); strange.delete(id); if (whose) { both(may); strange.set(id, whose); off.set(id, new Set(['internet', 'commands'].filter((x) => !may.includes(x as Off)))) } },
+    open: () => {}, hold: () => {}, keep: async () => {},
     set: async (id, _env, c) => {
       const s = new Set(off.get(id))
       for (const k of ['internet', 'commands']) if (typeof c[k] === 'boolean') { if (c[k]) s.delete(k); else s.add(k) }
+      if (strange.has(id) && !s.size) both(['internet', 'commands'])
       off.set(id, s)
       return view(id)
     },

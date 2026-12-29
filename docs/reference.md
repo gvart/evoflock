@@ -2029,7 +2029,7 @@ They are copied as they are at that moment. Links, hidden files, installed packa
 - **Your yes is for these files as they are.** "Its own files" on the draft's page is off until you allow them; if you wake the draft without a look, you are asked once. When the agent writes the draft again with a changed file, that is another draft, and you are asked again. Several drafts woken at once from the list come without their files.
 - **Where they are.** In the home of the new agent they lie in `files/`, under the same path as before, and `FILES.md` says what each is. It is told of them in each wake, and may change them. They can do what the agent can do, no more: without programs switched on they can't be started, and without the internet they don't get there.
 - **Packages** that a program needs (from npm or PyPI) don't come along. The agent fetches them itself, if you let it have the internet.
-- **They stay in this home for now.** A file you save or publish names no contents: whoever brings it in elsewhere gets the agent without its files.
+- **They go along when you publish the draft,** see [Files of a published agent](#files-of-a-published-agent). "Save it as a file" puts them in the file too.
 
 In a `.genome` file they stand under `files`, each with `path`, `size`, `sha256`, `run` (it is a program) and `about`, so the signature covers them. What is in them lies in the keeper's data, in `genomes/files`, by checksum, until no file of the Lab names it.
 
@@ -2037,9 +2037,27 @@ In a `.genome` file they stand under `files`, each with `path`, `size`, `sha256`
 |---|---|
 | `GET /api/genomes/<id>/files` | `files`, each with what was found: `sort` (`program`, `finished`, `media`, `text`, `picture`, `letters` or `other`), `odd` (`net`, `deletes`, `hidden`, `unread`, `key`), `stays` (not ticked at first) and `never` (`key`, or `gone` when it is not here any more); `mark`, which a yes has to name; and `ours`, whether they may come along |
 | `GET /api/genomes/<id>/files/<n>` | one of them, by its place in the list |
-| `POST /api/creatures` | with `"from": {"genome": "<id>", "files": {"mark": "…", "take": [0, 2]}}` it brings these; without `files` it brings none |
+| `POST /api/creatures` | with `"from": {"genome": "<id>", "files": {"mark": "…", "take": [0, 2]}}` it brings these; without `files` it brings none. Files of somebody else need `"trust": true` too |
 
 A draft that an agent here wrote counts as this house's own when it is given away, and is signed with the house's key. A file that another house signed does not, whoever here had it.
+
+### Files of a published agent
+
+**When you publish.** The page "Read all of it" lists the files that everybody gets, and each opens to be read. Recordings, films, finished programs and files with a key in them can't be public, and the page says which stay here. "Publish it without its files" sends the agent alone. On evoflock.com the first agent of a maker that brings programs waits until somebody there has looked at it.
+Only the pieces that evoflock.com does not have yet are sent: each file is kept once, by its checksum, so a new version with one changed program sends that program. An agent that lives here, unlike a draft, is published without files.
+
+**When you bring in one of somebody else.** Its files come into the Lab with it, each checked against its checksum. Nothing starts. "Wake someone from it" leads to a page of the files (`#/brings/<id>`): each one to read, the marks "Look twice", and what these programs could reach. A newer version says which files are new, changed or gone, and your yes is asked anew.
+Allowing them takes a tick at "I trust @maker enough to run these programs in my home". Or wake it without its files.
+
+**What these programs may do is less than for your own agents.** This holds from the first start, and also for its copies and children, and for drafts it writes:
+- **Never programs and the internet at once.** Such an agent has one or the other. Under Costs and safety, switching one on switches the other off. The reason: what a program can read (your words, the files you give, the sign-in of its model) must not leave.
+- **Every use of a connection waits for your yes,** also one that only looks, whatever its rules say. Git is closed to it.
+- **Only in a room of its own.** It can't live on the computer itself, and it is not born where the wall can't be put up for sure.
+
+**What no check can promise:**
+- The marks find plain cases. A program that hides what it does can pass all of them, and also whoever looks at it on evoflock.com.
+- The signature and the receipt say who sent the files and that nothing changed on the way. They don't say that the files are harmless.
+- What such an agent hands to your other agents, a file or a message, those can use with all that they may do. Read a program before you let another agent run it.
 
 ## A backup, and moving house
 

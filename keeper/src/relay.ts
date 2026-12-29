@@ -128,7 +128,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     return files
   }
   keepKeysIn(o.github && o.connections ? { file: o.github, key: keyFor(o.connections, 'connections'), what: 'newest keys for GitHub' } : null)
-  const connections = o.connections === undefined ? null : connectionRoutes(o.connections, openedAsks, openedUses, () => { try { return readDesk(o.dir).timeZone } catch { return 'UTC' } }, openedFiles, o.patient)
+  const connections = o.connections === undefined ? null : connectionRoutes(o.connections, openedAsks, openedUses, () => { try { return readDesk(o.dir).timeZone } catch { return 'UTC' } }, openedFiles, o.patient, (id) => !!boundOf(o.dir, id)?.strange)
   const claude = claudeRoute(o)
   /** theirs: it is what a provider said, in our words. With rules an error looks as in that format. */
   const refuse = (res: ServerResponse, rules: FormatRules | undefined, status: number, message: string, more: { headers?: OutgoingHttpHeaders; theirs?: Kind } = {}) => {

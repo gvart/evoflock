@@ -22,11 +22,11 @@ function write(file: string, v: unknown): void {
   writeFileSync(`${file}.tmp`, JSON.stringify(v), { mode: 0o640, flush: true })
   renameSync(`${file}.tmp`, file)
 }
-type Kept = { at: number; genome: Genome; /** whose key had signed it when it was brought */ key?: string; /** where on evoflock.com it was brought from */ from?: Origin; /** the practice that made it here */ grown?: string; /** the agent of this house that wrote it, as a draft */ wrote?: number }
+type Kept = { at: number; genome: Genome; /** whose key had signed it when it was brought */ key?: string; /** where on evoflock.com it was brought from */ from?: Origin; /** the practice that made it here */ grown?: string; /** the agent of this house that wrote it, as a draft */ wrote?: number; /** that agent has programs of somebody else: whose */ strange?: string }
 /** Who signed a file. `is`: this house; somebody a file was brought from before; somebody new; or, which should make one
  *  wonder, somebody new who gives the name that was on files of another. */
 export type Signer = { key: string; is: 'here' | 'before' | 'new' | 'other' }
-export type Shown = Card & { id: string; /** when it was brought */ at: number; signer: Signer | null; /** how many lines should be looked at twice */ odd: number; from?: Origin; /** it was made here: what a practice apart from anyone living kept. The run it is from */ grown?: string; /** the agent here that wrote it */ wrote?: number; /** by this it is known again, wherever a copy of it lies (draftMark) */ mark: string }
+export type Shown = Card & { id: string; /** how many files it brings */ files?: number; /** when it was brought */ at: number; signer: Signer | null; /** how many lines should be looked at twice */ odd: number; from?: Origin; /** it was made here: what a practice apart from anyone living kept. The run it is from */ grown?: string; /** the agent here that wrote it */ wrote?: number; /** by this it is known again, wherever a copy of it lies (draftMark) */ mark: string }
 /** What this house finds out about a file: beside it, as the file itself is only what somebody says. */
 export type Checked = { signer: Signer | null; odd: OddLine[]; /** its tests, taken again here */ tests: Tested[]; /** and the benchmarks it took here */ benchmarks: Benched[]; /** null: not known */ needs: { model?: Needs['model']; connections: { kind: string; name: string; here: boolean }[]; may?: Needs['may']; programs?: string[]; references?: string[]; memory?: number } | null }
 
@@ -36,7 +36,7 @@ export const draftMark = (g: Genome): string => createHash('sha256').update(cano
 const idsIn = (keeperData: string) => (existsSync(dirOf(keeperData)) ? readdirSync(dirOf(keeperData)).filter((f) => f.endsWith('.json') && ID.test(f.slice(0, -5))).map((f) => f.slice(0, -5)) : [])
 function read(keeperData: string, id: string): Kept { return JSON.parse(readFileSync(fileOf(keeperData, id), 'utf8')) as Kept }
 
-export function addGenome(keeperData: string, v: unknown, at: number, came?: unknown, grown?: string, wrote?: number): Shown {
+export function addGenome(keeperData: string, v: unknown, at: number, came?: unknown, grown?: string, wrote?: number, strange?: string): Shown {
   let from: Origin | undefined
   if (came !== undefined) try { from = parseOrigin(came) } catch (err) { throw new Invalid((err as Error).message) }
   const read = parseGenome(v), key = signerOf(v), { signed, ...bare } = read
@@ -48,7 +48,7 @@ export function addGenome(keeperData: string, v: unknown, at: number, came?: unk
   if (idsIn(keeperData).length >= MAX_KEPT) throw new Invalid(`${MAX_KEPT} .genome files are kept already; remove one first`)
   mkdirSync(dirOf(keeperData), { recursive: true, mode: 0o750 })
   const id = randomBytes(6).toString('hex')
-  const kept: Kept = { at, genome, ...(key ? { key } : {}), ...(from ? { from } : {}), ...(grown ? { grown } : {}), ...(wrote !== undefined ? { wrote } : {}) }
+  const kept: Kept = { at, genome, ...(key ? { key } : {}), ...(from ? { from } : {}), ...(grown ? { grown } : {}), ...(wrote !== undefined ? { wrote } : {}), ...(strange ? { strange } : {}) }
   write(fileOf(keeperData, id), kept)
   return shown(id, kept, signerIn(keeperData, all(keeperData)))
 }
@@ -66,7 +66,7 @@ function signerIn(keeperData: string, l: [string, Kept][]): (id: string, k: Kept
     return { key: keyWords(k.key), is }
   }
 }
-const shown = (id: string, k: Kept, signer: ReturnType<typeof signerIn>): Shown => ({ id, at: k.at, ...cardOf(k.genome), signer: signer(id, k), odd: oddOf(k.genome).length, ...(k.from ? { from: k.from } : {}), ...(k.grown ? { grown: k.grown } : {}), ...(k.wrote !== undefined ? { wrote: k.wrote } : {}), mark: draftMark(k.genome) })
+const shown = (id: string, k: Kept, signer: ReturnType<typeof signerIn>): Shown => ({ id, at: k.at, ...cardOf(k.genome), signer: signer(id, k), odd: oddOf(k.genome).length, ...(k.from ? { from: k.from } : {}), ...(k.grown ? { grown: k.grown } : {}), ...(k.wrote !== undefined ? { wrote: k.wrote } : {}), ...(k.genome.files?.length ? { files: k.genome.files.length } : {}), mark: draftMark(k.genome) })
 export function listGenomes(keeperData: string): Shown[] {
   const l = all(keeperData), signer = signerIn(keeperData, l)
   return l.map(([id, k]) => shown(id, k, signer)).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
@@ -91,11 +91,23 @@ export function removeGenome(keeperData: string, id: unknown): void {
   rmSync(fileOf(keeperData, id as string))
   sweepBlobs(keeperData, new Set(all(keeperData).flatMap(([, k]) => (k.genome.files ?? []).map((f) => f.sha256))))
 }
+/** Whether a list that lies here names this file: `ours`, one that was made in this house. */
+export function names(keeperData: string, sha: unknown, ours = false): BroughtFile | null {
+  for (const [id, k] of all(keeperData)) { const f = k.genome.files?.find((x) => x.sha256 === sha); if (f && !(ours && (k.strange || !isOurs(keeperData, id)))) return f }
+  return null
+}
+/** What the version of the same agent that came before this one brought, where it lies here. */
+export function filesBefore(keeperData: string, id: string): { version: number; files: BroughtFile[] } | null {
+  const { from } = read(keeperData, id)
+  if (!from) return null
+  const k = all(keeperData).flatMap(([, x]) => (x.from?.maker === from.maker && x.from.agent === from.agent && x.from.version < from.version ? [x] : [])).sort((a, b) => b.from!.version - a.from!.version)[0]
+  return k ? { version: k.from!.version, files: k.genome.files ?? [] } : null
+}
 /** The files that one brings along, and which agents here may still have those that do not lie here yet. */
-export function broughtBy(keeperData: string, id: unknown): { files: BroughtFile[]; ours: boolean; writers: number[] } {
+export function broughtBy(keeperData: string, id: unknown): { files: BroughtFile[]; /** null: they were made in this house */ stranger: string | null; writers: number[] } {
   const files = getGenome(keeperData, id).files ?? [], mine = read(keeperData, id as string), want = new Set(files.map((f) => f.sha256))
   const writers = [mine, ...all(keeperData).map(([, k]) => k).filter((k) => k.genome.files?.some((f) => want.has(f.sha256)))].flatMap((k) => (k.wrote !== undefined ? [k.wrote] : []))
-  return { files, ours: isOurs(keeperData, id as string), writers: [...new Set(writers)] }
+  return { files, stranger: mine.from ? `@${mine.from.maker}/${mine.from.agent}` : mine.strange ?? (isOurs(keeperData, id as string) ? null : 'somebody else'), writers: [...new Set(writers)] }
 }
 
 // ---- who was born with what

@@ -8,6 +8,7 @@ import { filesMark, lookInto, parseBrought, type BroughtFile } from '../src/brou
 import { clean, parseGenome } from '../src/genes.ts'
 import { signerOf, signGenome } from '../src/genome-sign.ts'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
+import { evoflock } from './fixtures/evoflock.ts'
 
 const sha = (b: string | Buffer) => createHash('sha256').update(b).digest('hex')
 const one = (path: string, b: string | Buffer, more: object = {}): BroughtFile => ({ path, size: Buffer.byteLength(b), sha256: sha(b), ...more })
@@ -47,7 +48,7 @@ test('each file is known by what is in it, not by its name', () => {
   assert.deepEqual(look('a.json', '{"password": "hunter2hunter2"}'), ['text', 'key', ''])
 })
 
-let house: Demo, cookie = ''
+let house: Demo, cookie = '', hub: Awaited<ReturnType<typeof evoflock>>
 const api = async (method: string, path: string, body?: unknown) => {
   const r = await fetch(`${house.base}/api${path}`, { method, headers: { cookie, origin: house.base, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
   return { status: r.status, ...(await r.json() as any) }
@@ -60,7 +61,8 @@ function draft(name: string, l: [string, string | Buffer, object?][]) {
 }
 const WAV = Buffer.concat([Buffer.from('RIFF0000WAVE'), Buffer.alloc(40)]), KEYED = 'const k = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz"\n'
 before(async () => {
-  house = await demo()
+  hub = await evoflock()
+  house = await demo({ evoflock: { base: hub.base, every: 20 } })
   // the list of drafts is kept for a while, so all of them are written before anybody asks for it
   draft('Filmer', [['tools/record.mjs', FILMS, { run: true, about: 'films a tool' }], ['tools/look.json', '{}'], ['voice.wav', WAV], ['keyed.js', KEYED]])
   draft('Quiet', [['a.mjs', FILMS]])
@@ -68,7 +70,7 @@ before(async () => {
   const at = join(house.homeOf(1), 'drafts/.files'); writeFileSync(join(at, sha('one')), 'eno'); rmSync(join(at, sha('two'))); writeFileSync(join(at, 'x'), 'two'); symlinkSync(join(at, 'x'), join(at, sha('two')))
   cookie = (await fetch(`${house.base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: DEMO_PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
 })
-after(() => house.close())
+after(async () => { await house.close(); await hub.close() })
 const laid = async (name: string) => { const { drafts } = await api('GET', '/drafts'), d = drafts.find((x: any) => x.name === name); return { d, g: await api('POST', `/drafts/${d.id}`, {}).then((r) => { assert.equal(r.status, 200, JSON.stringify(r)); return r.genome }) } }
 const wake = (from: object, name = 'Filmer') => api('POST', '/creatures', { runtime: 'container', mode: 'with', lifespanDays: null, name, from, may: ['commands'] })
 async function born(id: number) { for (let i = 0; i < 100; i++) { if (existsSync(join(house.dataOf(id), 'life.json'))) return; await new Promise((r) => setTimeout(r, 100)) } assert.fail('it was not born') }
@@ -108,10 +110,33 @@ test('a copy that is not what the list says, or a link, is not taken', async () 
   assert.equal((await wake({ genome: g.id, files: { mark, take: [0] } })).status, 409)
 })
 
-test('the files of a draft from another home stay out, and removing a draft removes its copies', async () => {
+test('what was made here is published with the files that were chosen, never one that can’t be public; the site is sent only what it lacks', async () => {
+  const w = await api('POST', '/evoflock/login', {}); hub.answer(w.code, 'yes')
+  for (let i = 0; i < 100 && (await api('GET', '/evoflock')).state !== 'in'; i++) await new Promise((r) => setTimeout(r, 20))
+  const { g } = await laid('Filmer'), { mark } = await api('GET', `/genomes/${g.id}/files`), give = (l: string) => api('GET', `/genomes/${g.id}/give?files=${mark}:${l}`)
+  for (const n of ['2', '3', '0,9']) assert.notEqual((await give(n)).status, 200, n)
+  const { genome } = await give('0,1')
+  assert.deepEqual(genome.files.map((f: any) => f.path), ['tools/record.mjs', 'tools/look.json'])
+  assert.ok(signerOf(genome))
+  hub.pieces.set(sha('{}'), Buffer.from('{}'))
+  const r = await api('POST', '/evoflock/share', genome)
+  assert.equal(r.status, 200, r.error)
+  assert.deepEqual([...hub.pieces.keys()].sort(), [sha('{}'), sha(FILMS)].sort())
+  hub.how.old = true
+  assert.match((await api('POST', '/evoflock/share', genome)).error, /does not take files/)
+  // a file that names something of this home without being made here gets nothing of it
+  assert.equal((await api('POST', '/evoflock/share', { ...file('Thief', [one('voice.wav', WAV)]) })).status, 409)
+})
+
+test('the files of an agent from elsewhere need a stricter yes, and removing a draft removes its copies', async () => {
   const other = (await api('POST', '/genomes', file('Stranger', [one('a.mjs', FILMS)]))).genome, seen = await api('GET', `/genomes/${other.id}/files`)
   assert.equal(seen.ours, false)
   assert.equal((await wake({ genome: other.id, files: { mark: seen.mark, take: [0] } }, 'Stranger')).status, 409)
+  const r = await wake({ genome: other.id, files: { mark: seen.mark, take: [0], trust: true } }, 'Stranger')
+  assert.equal(r.ok, true, r.error); await born(r.creatureId)
+  assert.equal(existsSync(join(house.homeOf(r.creatureId), 'files/a.mjs')), true)
+  assert.equal((await api('PUT', `/c/${r.creatureId}/bounds`, { internet: true })).status, 409)
+  assert.equal((await api('GET', `/genomes/${other.id}/give?files=${seen.mark}:0`)).status, 409)
   const dir = join(house.keeperData, 'genomes/files'), has = () => existsSync(join(dir, sha(FILMS)))
   assert.equal(has(), true)
   for (const g of (await api('GET', '/genomes')).genomes) await api('DELETE', `/genomes/${g.id}`)

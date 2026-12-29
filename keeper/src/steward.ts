@@ -22,7 +22,7 @@ import { boardNames, chosenName, ending, endSignal } from './brain-as.ts'
 import { childGenes, parseWhich } from './genes-read.ts'
 import { BORN_WITH, clean, genesMark, GIVEN, marksIn, only, parseGenes, parseGenome, parseSaid, type Genome, type Needs } from './genes.ts'
 import { signGenome } from './genome-sign.ts'
-import { addGenome, bornFrom, broughtBy, checkGenome, draftMark, forgetInGenomes, getGenome, isOurs, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
+import { addGenome, bornFrom, broughtBy, checkGenome, draftMark, forgetInGenomes, filesBefore, getGenome, isOurs, listGenomes, names, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, assign, formatOf, givens, givenTo, isPaid, isZone, PLAN, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, unassign, type ModelEntry } from './models.ts'
 import { KeyRefused, servedPictures, servedWindow } from './look.ts'
@@ -32,7 +32,7 @@ import { chatGPT, type ChatGPTOptions } from './chatgpt.ts'
 import { freeModel, type FreeOptions } from './free-model.ts'
 import { envSecret, envWith, envWithout } from './claude-auth.ts'
 import { allowed, COPIES, haveBlob, keepBlob, readBlob } from './agent-files.ts'
-import { filesMark, lookInto, MAX_FILE_BYTES, type Looked } from './brought.ts'
+import { canBePublic, filesMark, lookInto, MAX_FILE_BYTES, type BroughtFile, type Looked } from './brought.ts'
 import { homeLater } from './home-files.ts'
 import { centralFor, centralNames, centralSecrets, handleCentral, sweep } from './central-accounts.ts'
 import { kindOf } from './connection-kinds.ts'
@@ -152,8 +152,8 @@ export function makeSteward(o: StewardOptions) {
     const lives = ids().flatMap((n) => { const k = envFor(n)?.life?.keeperData; return k === undefined ? [] : readLives(k).filter((l) => n !== id || l.diedAt !== null).map((l) => l.name) })
     return [...now, ...lives, ...(st ? await boardNames({ uid: st.uid, gid: st.gid }, board) : [])].filter((n) => n !== null)
   }
-  const unbound = (id: number, from?: number | 'file', inside?: (number | null)[], may?: Off[]) => (o.binder ? { unbound: () => o.binder!.born(id, from, inside, may) } : {})
-  const offNow = (id: number) => (o.binder ? { offNow: () => o.binder!.offOf(id) } : {})
+  const unbound = (id: number, from?: number | 'file', inside?: (number | null)[], may?: Off[], strange?: string) => (o.binder ? { unbound: () => o.binder!.born(id, from, inside, may, strange) } : {})
+  const offNow = (id: number) => (o.binder ? { offNow: () => o.binder!.offOf(id), strangeNow: () => o.binder!.strangeOf(id) } : {})
   function envFor(id: number): HelperEnv | null {
     if (id === 1) return { ...o.one, others: () => othersOf(1), gone: () => gone, ...unbound(1), ...offNow(1) }
     const e = readRegistry(o.roots.keeperData).find((c) => c.id === id)
@@ -683,9 +683,9 @@ export function makeSteward(o: StewardOptions) {
     return [...(o.accounts ? from('the accounts', () => centralSecrets(o.accounts!)) : []), ...(o.connections ? from('the connections', () => connectionSecrets(o.connections!)) : []), ...from('the sign-in', () => { const l = houseLogin(); return l ? [l.secret] : [] })]
   }
   /** What one brings along, each file looked into. What does not lie here yet is brought from the home of whoever wrote the draft. */
-  async function lookAlong(id: unknown): Promise<{ files: Looked[]; ours: boolean }> {
-    const dir = o.roots.keeperData, { files, ours, writers } = broughtBy(dir, id)
-    if (!files.length) return { files: [], ours }
+  async function lookAlong(id: unknown): Promise<{ files: Looked[]; stranger: string | null }> {
+    const dir = o.roots.keeperData, { files, stranger, writers } = broughtBy(dir, id)
+    if (!files.length) return { files: [], stranger }
     for (const w of writers) {
       const lack = files.filter((f) => !haveBlob(dir, f)), env = lack.length && ids().includes(w) ? envFor(w) : null
       if (!env) continue
@@ -696,13 +696,16 @@ export function makeSteward(o: StewardOptions) {
       for (const g of got.files) { const f = lack.find((x) => x.sha256 === g.path); if (f) keepBlob(dir, f, r.subarray(at, at + g.size)); at += g.size }
     }
     const secrets = knownSecrets()
-    return { ours, files: files.map((f): Looked => { const b = readBlob(dir, f); return b ? lookInto(f, b, secrets) : { ...f, sort: 'other', odd: [], never: 'gone' } }) }
+    return { stranger, files: files.map((f): Looked => { const b = readBlob(dir, f); return b ? lookInto(f, b, secrets) : { ...f, sort: 'other', odd: [], never: 'gone' } }) }
   }
   /** What of it a person allowed. */
   async function takeAlong(id: string, yes: unknown) {
-    const { files, ours } = await lookAlong(id)
-    if (!ours) throw new Refused(409, 'the files of an agent that was not made in this home can’t be taken along yet; wake it without them')
-    return allowed(files, yes, o.roots.keeperData)
+    const { files, stranger } = await lookAlong(id), brings = allowed(files, yes, o.roots.keeperData)
+    if (stranger && brings.length) {
+      if ((yes as { trust?: unknown }).trust !== true) throw new Refused(409, `these files are from ${stranger}, so they come along only when you say that you trust them (trust)`)
+      if (!o.binder) throw new Refused(409, 'nothing here can keep the programs of somebody else from the internet, so they can’t come along; wake it without its files')
+    }
+    return { brings, ...(stranger && brings.length ? { strange: stranger } : {}) }
   }
   // ---- genes
   /** The genes for a birth, from a file that was brought or from a creature here: as it is now, a version, or a life that is over. */
@@ -718,11 +721,11 @@ export function makeSteward(o: StewardOptions) {
       return mixing.seed(from.mix)
     }
     if (typeof from.genome === 'string' && Object.keys(from).every((k) => k === 'genome' || k === 'files')) {
-      const brings = from.files === undefined ? [] : await takeAlong(from.genome, from.files)
+      const { brings, strange } = from.files === undefined ? { brings: [], strange: undefined } : await takeAlong(from.genome, from.files)
       const g = getGenome(o.roots.keeperData, from.genome)
       const mine = only(g, chosen === undefined ? [...BORN_WITH, 'memories'] : genes)
       const wants = wantsOf(g.needs)
-      return { genes: mine, parents: [{ creature: null, lifeId: null, name: g.name, version: null, had: marksIn(mine) }], generation: g.generation + 1, ...(wants ? { wants } : {}), ...(brings.length ? { brings } : {}) }
+      return { genes: mine, parents: [{ creature: null, lifeId: null, name: g.name, version: null, had: marksIn(mine) }], generation: g.generation + 1, ...(wants ? { wants } : {}), ...(brings.length ? { brings } : {}), ...(strange ? { strange } : {}) }
     }
     if (typeof from.creature !== 'number' || Object.keys(from).some((k) => !['creature', 'version', 'life'].includes(k))) throw new Refused(400, 'from must name a genome, or a creature and maybe its version or life')
     const { creature } = from, env = envFor(creature), which = parseWhich(from)
@@ -811,7 +814,7 @@ export function makeSteward(o: StewardOptions) {
     coming.add(key)
     let whole: WholeMind | undefined, begun = false
     try {
-      const { seed, name, off: off0 } = await inTurn(b.creature, () => backFrom(env, env.owner ?? resolveOwner(env.dataDir), b, {
+      const { seed, name, off: off0, strange } = await inTurn(b.creature, () => backFrom(env, env.owner ?? resolveOwner(env.dataDir), b, {
         keeperData: o.roots.keeperData, owed: new Set(readOwed(o.roots.keeperData).filter((k) => k.left.includes(b.creature)).flatMap((k) => k.marks)),
       }))
       const { over } = seed.whole
@@ -821,7 +824,7 @@ export function makeSteward(o: StewardOptions) {
       const work = readLives(env.life!.keeperData).find((l) => l.lifeId === b.life)?.temp?.work
       const life = { ...n, ...(name === null ? {} : { name }), ...(work === undefined ? {} : { temp: work, lifespanDays: null, mode: 'with' }) }, free = inhabited(env) === false && !!env.life && readBirth(env.life.keeperData)?.state !== 'preparing'
       // what was switched off for it stays so. Where nobody knows any more, all of it is
-      const off = off0 ?? (free && o.binder ? o.binder.offOf(b.creature) : OFF), born = (e: HelperEnv, at: number): HelperEnv => ({ ...e, seed, ...unbound(at, 'file', undefined, OFF.filter((x) => !off.includes(x))) })
+      const off = off0 ?? (free && o.binder ? o.binder.offOf(b.creature) : OFF), born = (e: HelperEnv, at: number): HelperEnv => ({ ...e, seed, ...unbound(at, 'file', undefined, OFF.filter((x) => !off.includes(x)), strange) })
       const r = free ? await run(b.creature, life, born(await asked(n.model, n.limit, env), b.creature)) : await inNewPlace(life, born)
       if (!r.ok) return r
       begun = true // from here the birth sees to it
@@ -1283,17 +1286,35 @@ export function makeSteward(o: StewardOptions) {
   }
   async function handleGenomes(c: Record<string, unknown>): Promise<Result> {
     try {
-      const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', ...(c.do === 'genome-add' ? ['genome', 'from', 'wrote'] : c.do === 'genome-list' ? [] : c.do === 'genome-file' ? ['id', 'n'] : c.do === 'genome-give' ? ['id', 'with', 'name', 'by', 'licence', 'edition'] : ['id'])].includes(k))
+      const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', ...(c.do === 'genome-add' ? ['genome', 'from', 'wrote'] : c.do === 'genome-list' ? [] : c.do === 'genome-file' ? ['id', 'n'] : c.do === 'genome-piece' ? ['sha256'] : c.do === 'genome-piece-add' ? ['sha256', 'data'] : c.do === 'genome-give' ? ['id', 'with', 'name', 'by', 'licence', 'edition', 'files'] : ['id'])].includes(k))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       switch (c.do) {
         case 'genome-list': return { ok: true, genomes: listGenomes(dir) }
         case 'genome-add': {
-          const card = addGenome(dir, c.genome, o.clock(), c.from, undefined, typeof c.wrote === 'number' ? c.wrote : undefined)
+          // what somebody writes who has a stranger's programs is no less a stranger's
+          const wrote = typeof c.wrote === 'number' ? c.wrote : undefined, card = addGenome(dir, c.genome, o.clock(), c.from, undefined, wrote, wrote === undefined ? undefined : o.binder?.strangeOf(wrote))
           // its files are copied now, while whoever wrote it still has them
           await lookAlong(card.id).catch((err: Error) => console.error('the files of a draft:', err.message))
           return { ok: true, card }
         }
-        case 'genome-files': { const { files, ours } = await lookAlong(c.id); return { ok: true, brings: { files, ours, mark: filesMark(files) } } }
+        case 'genome-files': {
+          const { files, stranger } = await lookAlong(c.id), before = files.length ? filesBefore(dir, c.id as string) : null
+          return { ok: true, brings: { files, ours: !stranger, ...(stranger ? { stranger } : {}), ...(before ? { before } : {}), mark: filesMark(files) } }
+        }
+        // one that was made here, by its checksum, for the site: only what may be public
+        case 'genome-piece': {
+          const f = names(dir, c.sha256, true), b = f && readBlob(dir, f)
+          if (!f || !b) throw new Refused(404, 'this file is not here')
+          if (!canBePublic(lookInto(f, b, knownSecrets()))) throw new Refused(409, `${f.path} can’t be public`)
+          return { ok: true, data: b.toString('base64'), size: b.length }
+        }
+        // one that belongs to a file that was brought: what it is says its checksum, and nobody has to be believed
+        case 'genome-piece-add': {
+          const f = names(dir, c.sha256)
+          if (!f) throw new Refused(404, 'no agent here brings this file')
+          if (typeof c.data !== 'string' || !keepBlob(dir, f, Buffer.from(c.data, 'base64'))) throw new Refused(409, `${f.path} did not arrive as it should be`)
+          return { ok: true }
+        }
         case 'genome-file': {
           const f = getGenome(dir, c.id).files?.[c.n as number], b = f && readBlob(dir, f)
           if (!f || !b) throw new Refused(404, 'this file is not here')
@@ -1306,8 +1327,16 @@ export function makeSteward(o: StewardOptions) {
           const g = getGenome(dir, c.id), id = c.id as string
           if (!isOurs(dir, id)) throw new Refused(409, 'only a version that was made here can be given away as yours; this file is somebody else\'s')
           if (c.name !== undefined && (typeof c.name !== 'string' || !clean(c.name, 80))) throw new Refused(400, 'name must be a few words')
-          const { signed: _s, tests: _t, benchmarks: _b, by: _by, licence: _l, edition: _e, files: _f, ...rest } = g // its files stay in this home
-          let genome: Genome = { ...rest, ...(c.name !== undefined ? { name: clean(c.name as string, 80) } : {}), made: o.clock(), genes: only(g, c.with === undefined ? GIVEN : parseGenes(c.with)), ...parseSaid(c) }
+          const { signed: _s, tests: _t, benchmarks: _b, by: _by, licence: _l, edition: _e, files: _f, ...rest } = g
+          // its files stay in this home, but for those that the person chose, and that may be public
+          let along: BroughtFile[] = []
+          if (c.files !== undefined) {
+            const { files, stranger } = await lookAlong(id), l = allowed(files, c.files, dir), not = files.find((f) => l.some((x) => x.path === f.path) && !canBePublic(f))
+            if (stranger && l.length) throw new Refused(409, `its files are from ${stranger}, so they can’t be given away as yours`)
+            if (not) throw new Refused(409, `${not.path} can’t be public`)
+            along = g.files!.filter((f) => l.some((x) => x.path === f.path))
+          }
+          let genome: Genome = { ...rest, ...(c.name !== undefined ? { name: clean(c.name as string, 80) } : {}), made: o.clock(), genes: only(g, c.with === undefined ? GIVEN : parseGenes(c.with)), ...parseSaid(c), ...(along.length ? { files: along } : {}) }
           if (existsSync(trialsFile)) try {
             const tests = trials().resultsOfFile(id), benchmarks = trials().benchedOfFile(id)
             // the file took them itself: a grade names these genes when all of the file goes along, and not when only a part does
@@ -1542,7 +1571,8 @@ export function makeSteward(o: StewardOptions) {
       const brought = seed?.parents.some((p) => p.creature === null) ?? false
       // what the person who wakes it lets it do from the start, though it is from a file
       if (may !== undefined && !(brought && Array.isArray(may) && may.every((x) => OFF.includes(x)))) return { ok: false, status: 400, error: 'may must be a list of internet and commands, for someone from a file' }
-      const born = (env: HelperEnv, at: number): HelperEnv => (seed ? { ...env, seed, ...(brought ? unbound(at, 'file', undefined, may as Off[] | undefined) : {}) } : env)
+      const born = (env: HelperEnv, at: number): HelperEnv => (seed ? { ...env, seed, ...(brought ? unbound(at, 'file', undefined, may as Off[] | undefined, seed.strange) : {}) } : env)
+      if (seed?.strange) try { o.binder!.mayHouse(runtime === 'container' ? null : id, seed.strange, (may as Off[] | undefined) ?? []) } catch (err) { return failed('a birth', err) }
       if (runtime !== undefined && runtime !== 'bare' && runtime !== 'container') return { ok: false, error: 'runtime must be bare or container' }
       if (runtime === 'container' && (cmd as Record<string, unknown>).creature === undefined) {
         if (heir === undefined) return inNewPlace(n, born)
@@ -1552,7 +1582,9 @@ export function makeSteward(o: StewardOptions) {
           thinks(n.model as string | undefined)
           handed = await handOver(h)
         } catch (err) { return failed('a birth', err) }
-        const r = await inNewPlace(n, (env, at) => ({ ...born(env, at), handed }))
+        // the files of the one before come along, and with them what may be done with a stranger's
+        const strange = handed.pack ? o.binder?.strangeOf((heir as Heir).of) : undefined, off = strange ? o.binder!.offOf((heir as Heir).of) : []
+        const r = await inNewPlace(n, (env, at) => ({ ...born(env, at), ...(strange ? unbound(at, 'file', undefined, OFF.filter((x) => !off.includes(x)), strange) : {}), handed }))
         if (!r.ok && handed.pack) rmSync(handed.pack, { force: true })
         return r
       }

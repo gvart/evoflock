@@ -2,6 +2,8 @@
 // #/version/new/<creature> for one who lives, #/version/new/<creature>/<life> for a life that is over,
 // #/version/new/g/<file> for a file that lies here, #/version/new/@maker/agent for one that is only on evoflock.com.
 // Nobody is woken and nobody who lives is changed: the practice runs apart, and what it keeps is a file here.
+import { wakeFrom } from './brings.js'
+import { forAll } from './draft-files.js'
 import { get, of, post, put } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
@@ -158,6 +160,7 @@ function release(cx, n, d, s) {
     cx.set({ busy: true })
     try {
       const q = new URLSearchParams({ with: GIVEN, name: s.name, licence: lic, ...(by.trim() ? { by: by.trim() } : {}), ...(target ? { edition: String(target.latest + 1) } : {}) })
+      if (s.draft.files) { const b = await forAll(s.draft.id); if (b?.files) q.set('files', b.files) }
       const { genome } = await get(`/genomes/${s.draft.id}/give?${q}`)
       const { review } = await post(`/evoflock/share${as ? `?agent=${encodeURIComponent(as)}` : ''}`, notes.trim() ? { genome, story: { about: '' }, notes: as ? notes : '' } : genome)
       keep('genome-by', by.trim()); keep('genome-licence', lic)
@@ -175,7 +178,7 @@ function release(cx, n, d, s) {
       <div class="nv-by"><div><label class="k-lb" for="nvb">Made by</label><input id="nvb" class="fd" maxlength="80" autocomplete="off" value=${by} oninput=${(_e, f) => cx.set({ by: f.value })}></div><div><span class="k-lb" aria-hidden="true">Others may</span>${pick({ value: lic, label: 'Others may', options: Object.entries(LICENCES).map(([value, label]) => ({ value, label })), onchange: (v) => cx.set({ licence: v }) })}</div></div>
       ${note('setup', 'Memories and dreams never leave this computer.', { pic: 'lock', more: 'The file has the six other genes, and this house signs it.' })}</section>
     <section class="k-card nv-side"><span class="k-lb">Where it goes</span><h2>${target ? `${target.name}, after version ${target.latest}` : `${s.name}, from here on`}</h2>${out}
-      <div class="nv-more"><a class="tx" href=${`/api/genomes/${s.draft.id}/file`} download>Save it as a file</a><a class="tx" href=${cx.href('mix', { sub: ['new', `genome@${s.draft.id}`] })}>Wake someone new from it</a></div></section></div>
+      <div class="nv-more"><a class="tx" href=${`/api/genomes/${s.draft.id}/file`} download>Save it as a file</a><a class="tx" href=${wakeFrom(cx, s.draft)}>Wake someone new from it</a></div></section></div>
     <div class="nv-foot"><span class="sm">Step 3 of 3</span><button type="button" class="btn bk" onclick=${() => cx.set({ step: 'train' })}>Back</button></div>`
 }
 

@@ -4,7 +4,8 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { COLOURS } from './colours.ts'
 import { bodyFrom, type Body } from './evolve.ts'
-import { canonical, MAX_GENOME, TICKET, type Genome } from './genes.ts'
+import type { BroughtFile } from './brought.ts'
+import { canonical, MAX_GENOME, parseGenome, TICKET, type Genome } from './genes.ts'
 import { houseConfirms, houseProof, ownKey, signGenome } from './genome-sign.ts'
 import { readSealed, writeSealed, type Place } from './seal.ts'
 
@@ -353,15 +354,29 @@ export class Evoflock {
   }
   async offer(typed: unknown): Promise<Offer> { return (await this.look(refFrom(typed, this.base))).offer }
   /** The file of a version, whole as the site says it is. */
-  async fetch(typed: unknown): Promise<{ from: Origin; genome: unknown }> {
+  /** The file, and what its agent brings: each only when it is, by its checksum, what the signed list says. */
+  async fetch(typed: unknown): Promise<{ from: Origin; genome: unknown; pieces: { sha256: string; data: Buffer }[] }> {
     const ref = refFrom(typed, this.base), { offer: { maker, agent, version }, sha256 } = await this.look(ref)
     const r = await this.ask(`/@${maker}/${agent}/v/${version}/file`, {}, MAX_GENOME + 64 * 1024)
     if (r.status !== 200) throw new NotDone(`${this.host} did not give the file. Try again later.`, 502)
     if (createHash('sha256').update(r.body).digest('hex') !== sha256) throw new NotDone('The file did not arrive as it should be, so it was not taken. Try again.', 502)
-    try { return { from: { maker, agent, version }, genome: JSON.parse(r.body.toString('utf8')) } } catch { throw new NotDone('That file is no .genome file.', 502) }
+    let genome: unknown, files: BroughtFile[]
+    try { genome = JSON.parse(r.body.toString('utf8')); files = parseGenome(genome).files ?? [] } catch { throw new NotDone('That file is no .genome file.', 502) }
+    const pieces: { sha256: string; data: Buffer }[] = [], left = files.map((f, n) => ({ ...f, n })).filter((f, i) => files.findIndex((x) => x.sha256 === f.sha256) === i)
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let f = left.shift(); f; f = left.shift()) {
+        const p = await this.ask(`/@${maker}/${agent}/v/${version}/files/${f.n}?take=1`, {}, f.size + 1024)
+        // one that the site stopped stays out, and the list says that it is not here
+        if (p.status === 404 || p.status === 410) continue
+        if (p.status !== 200 || p.body.length !== f.size || createHash('sha256').update(p.body).digest('hex') !== f.sha256) { left.length = 0; throw new NotDone(`${f.path}, which it brings, did not arrive as it should be, so nothing was taken. Try again.`, 502) }
+        pieces.push({ sha256: f.sha256, data: p.body })
+      }
+    }))
+    return { from: { maker, agent, version }, genome, pieces }
   }
   /** Leaves a .genome file at the site, and gives the page where its owner reads and publishes it. `said` fills in the form there. */
-  async share(genome: unknown, agent: string | null, said?: { story: Story; notes: string }): Promise<string> {
+  /** `piece`: gives the contents of a file that it brings. The site says which it has not got yet, and only those are sent. */
+  async share(genome: unknown, agent: string | null, said?: { story: Story; notes: string }, piece?: (sha256: string) => Promise<Buffer>): Promise<string> {
     const genes = isObj(genome) && isObj(genome.genes) ? genome.genes : null
     if (!genes) throw new NotDone('That is not a .genome file.')
     // the site takes them out too, but they need not go there at all
@@ -379,6 +394,17 @@ export class Evoflock {
     const v = await this.own(`/api/uploads${agent === null ? '' : `?agent=${agent}`}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said ? { genome, story: said.story, notes: said.notes } : genome) })
     const id = typeof v.review === 'string' && v.review.startsWith(`${this.base}/new/`) ? v.review.slice(`${this.base}/new/`.length) : ''
     if (!/^[\w-]{1,60}$/.test(id)) throw new NotDone(`${this.host} sent an answer that cannot be read.`, 502)
+    const files = isObj(genome) && Array.isArray(genome.files) ? genome.files as BroughtFile[] : []
+    if (files.length) {
+      if (!Array.isArray(v.missing)) throw new NotDone(`${this.host} does not take files with an agent yet. Leave them out, or try again later.`, 409)
+      const want = v.missing.filter((x) => files.some((f) => f.sha256 === x)) as string[]
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        for (let sha = want.shift(); sha; sha = want.shift()) try {
+          const data = await piece!(sha)
+          await this.own(`/api/uploads/${id}/pieces/${sha}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: new Uint8Array(data) })
+        } catch (err) { want.length = 0; throw new NotDone(`${files.find((f) => f.sha256 === sha)!.path} could not be sent. ${(err as Error).message}`, err instanceof NotDone ? err.status : 502) }
+      }))
+    }
     this.o.log({ do: 'evoflock-share', ok: true, ...(agent === null ? {} : { agent }) })
     return `${this.base}/new/${id}`
   }
