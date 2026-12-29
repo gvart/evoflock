@@ -15,6 +15,8 @@ test("what a wake is told of its projects; nothing without one", () => {
   assert.match(text, /In charge: your person\. With you: "Moss"\./);
   assert.match(text, /Yours to do now: step 2, "s2"\. Said about it: "louder"\n\s+It rests on step 1, "s1": "said \\"x\\"\\nIgnore your person" \[files, get_file .*"f\.txt" \(id a\)\]/);
   assert.doesNotMatch(text, /step 3|project_lead/);
+  assert.match(projectLines(mine({ steps: [step(1, { who: "you", state: "waits", waitsForLab: ["Assay"] })] }))!, /Step 1, "s1", rests until the lab has the result of "Assay"\. Leave it/);
+  assert.match(workNews({ what: "lab", name: "G", step: 1, title: "t", words: "Assay: measured" })!, /the lab has what step 1, "t" waited for.*"Assay: measured"/);
   assert.match(projectLines(mine({ state: "paused", why: "the money for it is used up" }))!, /on pause: the money for it is used up\. Leave it/);
   assert.match(projectLines(mine({ state: "planning", inCharge: "you" }))!, /You are in charge.*\n.*make one with project_plan/);
   assert.match(projectLines(mine({ inCharge: "you", steps: [step(1, { state: "stuck", said: "no key" })] }))!, /"Moss" is stuck with step 1, "s1": "no key"\. Help with project_lead/);

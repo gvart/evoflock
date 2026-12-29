@@ -1134,6 +1134,7 @@ export function makeSteward(o: StewardOptions) {
     warmth: o.lab?.warmth ?? (() => readMachine(o.roots.keeperData, o.clock()).warmth),
     works: { ...worksAt, give: (creature, name, to) => { const env = envFor(creature); if (!env) throw new Refused(404, 'no such creature'); return worksAt.give(env.owner ?? resolveOwner(env.dataDir), env.creatureHome, name, to) }, sweep: (keep) => worksAt.sweep(keep, Date.now()) },
     week: () => claudeLab?.use(0).used?.week ?? null,
+    shut: (id) => (claudeLab && (id === CLAUDE || PLAN_MODELS.some((m) => m.id === id)) ? claudeLab.use(0).until ?? null : null),
   }))
   // ---- experiments with copies
   const labFile = join(o.roots.keeperData, 'lab.db')
