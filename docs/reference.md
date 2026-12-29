@@ -1091,6 +1091,8 @@ is; its limits stay in any case, and `undo` gives each its own day back. `pause`
 - Its model gave no answer: your words try it again after 1, 2, 4, 8 and then every 15 minutes.
 - Only these hold your words back: a pause, a plan that is used up, no sign-in, no model that works, and the minutes or the money you gave it for the day.
 
+What an agent is told when it wakes begins with your words, whole. The rest has a limit of 24,000 characters (12,000 for a model that holds fewer than 64,000 tokens). When it does not fit, what matters least is shortened first, and the agent is told near the beginning which parts were shortened and that all of it is in `wake-text.md` in its data folder until the wake ends. News from the Lab, projects and jobs that finds no room stays unread and comes during the wake.
+
 A message to one alone is always taken, also when that agent's computer is too busy to answer. It is kept in the house and brought in order, tried again after 3, 10, 30 and then every 60 seconds, later every 5 minutes, also after a restart. Until then it has
 `sending: "waits"` in the list of messages; `"lost"` means that it can't get there any more, for example because its life is over or it lives on its own now. Agents get a smaller share of the processor than the house when both need it, so the pages stay quick.
 
@@ -1999,10 +2001,58 @@ A draft that an agent here wrote counts as this house's own when it is given awa
 
 ## A backup, and moving house
 
-Under Settings, Environments, Backup, everything goes into one encrypted file. A new house, where nobody has lived yet, starts from it with "I have
-a backup" on its first page. Every mind is also copied each night, but to the same disk; the file is what helps when that disk breaks.
+Under Settings, Environments, Backup, a home is saved in two ways: every night by itself, away from this computer, and in one file by hand. Both
+are encrypted, and a new house, where nobody has lived yet, starts from either with "Start from a backup" on its first page. Every mind is also
+copied each night to the same disk, which does not help when that disk breaks.
 
-**In the file:** everyone with mind, home folder, versions and history, also those whose lives are over; chats, boards, projects, tests and
+### Every night, by itself
+
+Choose where, choose a password, and that is it. The first night takes long, because everything is sent. After that only what changed is.
+
+| Where | What you need |
+|---|---|
+| **S3 storage** | MinIO, Amazon S3 or any other that speaks S3: its address, a bucket that is there already, an access key and its secret key. A folder, a region and the certificate of your own authority are under "Folder, region, own certificate" |
+| **Another home of yours** | a second computer with Evoflock that this one can reach. There: Backup, "Keep copies for another home", "Make a code". Paste that code here |
+
+With MinIO, use the address for programs (often port 9000), not the one of its web page. The key needs no more than this, for one bucket:
+
+```json
+{ "Version": "2012-10-17", "Statement": [
+  { "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ["arn:aws:s3:::my-bucket"] },
+  { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": ["arn:aws:s3:::my-bucket/*"] } ] }
+```
+
+- **When:** at 04:00, or the hour you choose, by the clock of the computer. If it was off then, as soon as it is back. When a night fails it is
+  tried again every hour, and after 30 hours without a copy it stands under what needs you.
+- **What stays:** the last copy of each of the last seven days, then one a week for four weeks. Older ones are deleted, with everything only they needed.
+- **A memory that you delete for good** stays in the copies made before, so it is gone from there after about five weeks.
+- **The password** has at least 12 characters. The home keeps the key it needs for saving, not the password. Without the password nobody can start
+  a home from the copies, you included, so write it down somewhere else.
+- **One home for each folder.** A second one that saves to the same place is asked first; when it takes over, the first one stops and says so.
+- **After a start from a copy** the new home does not go on saving by itself. Choose the place again, with the same password, and the older copies stay.
+- It works in small steps with rests between them, so that a small computer does not get hot.
+- **Whoever keeps the copies** sees how much there is and when it came, not what is in it. They can delete it, though. Someone with a key to the
+  storage can do that as well, so switch on versions of the bucket if you want to be safe from that.
+- **Keeping copies for another home** stops when less than 1 GB is free on that computer. "Stop" deletes them.
+
+**How it is stored:** everything is cut into pieces of 256 KB to 4 MB, at places that follow from what is in it, so something put in the middle
+of a large file changes only the pieces around it. Each piece is packed, sealed with AES-256-GCM and named by an HMAC of what is in it; a piece that is
+there already is not sent again. `config` holds the key, sealed with a key from the password by scrypt (N = 2^17, r = 8), `days/` has a list of pieces for
+each copy, and `owner` says which home saves there. A copy counts only once all of its pieces are there, and four of them are read back each night.
+
+| Address | What it does |
+|---|---|
+| `GET /api/nightly` | where it stands: `place` (without keys), `hour`, `running`, `last`, `failed`, `copies`, `stored`, `getting`, `lost`, and `keeps`, what is kept for another home |
+| `POST /api/nightly` `{place, password, over}` | tries the place and begins. `place` is `{kind: "s3", address, bucket, key, secret, folder, region, ca}` or `{kind: "home", code}`; `over: true` takes the place over from another home |
+| `PATCH /api/nightly` `{hour}`, `DELETE /api/nightly` | changes the hour; turns it off, and the copies stay |
+| `POST /api/nightly/now`, `/stop` | saves now; stops it until the next night |
+| `POST /api/nightly/look` `{place, password}`, `/fetch` `{id}` | in an empty house: the copies there, and gets one, which then is a file as below |
+| `POST /api/nightly/keep`, `DELETE` | the code for another home; ends it and deletes what came |
+| `/keep/copies/…` | where another home saves itself. Every request is signed with its code (AWS Signature Version 4) |
+
+### One file, by hand
+
+**In the file, and in every copy:** everyone with mind, home folder, versions and history, also those whose lives are over; chats, boards, projects, tests and
 the lab; models, accounts and connections **with their keys**, and what was spent. A model's or a connection's key works in the new house
 at once, so whoever has the file and its password can use them too.
 
@@ -2026,7 +2076,7 @@ only one of them.
   opens it, when there is too little room, and in a house where somebody lives or lived. All of it is checked before anything is written.
 - **Creature 1 of a Raspberry Pi,** which lives on the computer itself and not in a container, needs a house that is installed in the same way.
 - **Only open a file that you made yourself.** It becomes the whole house: its agents, keys and settings.
-- Nothing makes this file by itself. How old your last one is stands on the page.
+- Nothing makes this file by itself; that is what the nightly copies are for. How old your last one is stands on the page.
 
 **How it is closed:** AES-256-GCM in pieces of 1 MB, each with its place in the file, with a key from the password by scrypt (N = 2^17, r = 8).
 

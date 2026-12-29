@@ -1,4 +1,6 @@
 @import "./connections-forms.css";
+@import "./birth-parts.css";
+@import "./backup.css";
 /* A house that starts from a file (arrive.js) */
 .arv { display: flex; flex-direction: column; gap: var(--sp-4); width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: 8vh var(--sp-5) var(--sp-8) }
 .arv > h1 { font-size: clamp(30px, 3.4vw, 44px); font-weight: var(--fw-3); letter-spacing: -.035em; line-height: 1.08; outline: none; overflow-wrap: anywhere }

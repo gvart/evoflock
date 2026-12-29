@@ -185,7 +185,7 @@ function absent(cx, n, d) {
   return html`${head({ title: `New version of ${t?.name ?? n.agent}`, stays: false })}<div class="mainx nv"><div class="nv-two"><section class="nv-col nv-none"><span class="k-seat" style="width:124px;height:114px">${creature(null, 92, { awake: false })}</span>
       <h2>${t?.name ?? n.agent} is not on this computer.</h2><p>So the new version starts from the file on evoflock.com${t?.latest ? `, version ${t.latest}` : ''}.</p>
       ${t ? html`<div><button type="button" class="btn pri go" onclick=${bring}>Bring ${t.latest ? `version ${t.latest}` : 'it'} in and go on</button></div>` : note('failed', 'Evoflock can’t be reached, or has no such agent.', { action: html`<button type="button" class="btn" onclick=${() => cx.reload()}>Try again</button>` })}
-      <a class="tx" href=${cx.href('arrive')}>I have a backup of that house</a></section>
+      <a class="tx" href=${cx.href('arrive')}>Start from a backup of that house</a></section>
     <section class="k-card nv-side"><span class="k-lb">What the file carries</span><h2>Six of its eight genes</h2><ul class="nv-genes">${['Look', 'Nature', 'Voice', 'Who it is', 'Beliefs', 'What it can do'].map((g) => html`<li>${icon('check', 16)}<b>${g}</b></li>`)}${['Memories', 'Dreams'].map((g) => html`<li class="no"><i aria-hidden="true"></i><span>${g}</span><span class="sm">never sent</span></li>`)}</ul>
       <p class="sm">Practice and the benchmark work the same. What it remembered stays where it lived. A backup of that house brings it along.</p></section></div></div>`
 }

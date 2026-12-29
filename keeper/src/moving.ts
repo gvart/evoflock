@@ -7,7 +7,8 @@ import { readAs, writeAs, type Owner } from './creature-fs.ts'
 import type { Roots } from './creatures.ts'
 import { BadFile, DAMAGED, openKey, readHouse } from './house-file.ts'
 import { accounts, ARRIVED, COMING, FAILED, MADE, markerFile, movingDir, SETTLING, isLater, versionHere, type Manifest, type Marker, type Places } from './house-parts.ts'
-import { saveHouse, type Saved } from './house-save.ts'
+import { saveHouse, saveInto, type Saved } from './house-save.ts'
+import type { NightlyOptions } from './nightly.ts'
 import { Refused } from './minds.ts'
 import { MODELS_DIR } from './models.ts'
 import { readArrived, writeJson, type Arrived } from './move-in.ts'
@@ -52,6 +53,8 @@ export type MoveOptions = {
   /** starts everything here again, and with that what waits is unpacked first */
   begin(): void
   spare?: number
+  /** for tests: another store, and no rests */
+  nightly?: Pick<NightlyOptions, 'rest' | 'store'>
 }
 /** What the steward knows of those who live here. */
 export type Home = {
@@ -68,6 +71,8 @@ export type Home = {
   where(id: number): { data: string; owner: Owner } | null
   /** gets the packages of its engine and starts its program */
   ready(id: number): Promise<void>
+  /** whether the home is saving itself for the night right now (nightly.ts): one at a time */
+  nightly?(): boolean
 }
 
 const day = (ms: number) => new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
@@ -190,7 +195,7 @@ export function makeMoving(o: MoveOptions, h: Home) {
         case 'house-save': {
           const secret = password(c.password)
           if (typeof c.moving !== 'boolean') throw new Refused(400, 'moving must be true or false')
-          if (saving) throw new Refused(409, 'the house is being saved already')
+          if (saving || h.nightly?.()) throw new Refused(409, saving ? 'the house is being saved already' : 'the home is being saved for the night right now; try again when that is done')
           if (!h.used()) throw new Refused(409, 'nobody lives here yet')
           if (readArrived(p)?.enable.length) throw new Refused(409, 'those who moved in are not at home yet; try again in some minutes')
           void save(secret, c.moving)
@@ -216,6 +221,16 @@ export function makeMoving(o: MoveOptions, h: Home) {
       }
       return view()
     },
+    /** What the nightly copy needs of this. */
+    nightly: {
+      places: p, clock: () => h.clock(), empty, used: () => h.used(), busy: () => saving !== null || existsSync(at(ARRIVED)), ...(o.spare === undefined ? {} : { spare: o.spare }),
+      async save(open, seen, stop) {
+        const creatures = await h.guests(false), when = h.clock(), gone = h.gone()
+        folder()
+        await saveInto({ places: p, at: when, moving: false, creatures, gone, stop, seen, ...(o.spare === undefined ? {} : { spare: o.spare }) }, () => open({ at: when, gone, creatures: creatures.map(({ id, name, uid, bornAt, awake, colours }) => ({ id, name, uid, bornAt, awake, ...(colours ? { colours } : {}) })) }))
+      },
+      came: (secret) => { rmSync(at(FAILED), { force: true }); folder(); void look(secret) },
+    } satisfies NightlyOptions as NightlyOptions,
     /** While those who came here sleep, nothing else begins with them. */
     held: (): boolean => existsSync(at(ARRIVED)),
     /** Every few seconds: whoever came gets what its program needs, and goes on when its person said so. */

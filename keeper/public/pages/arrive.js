@@ -5,8 +5,10 @@ import { creature } from '../lib/creature.js'
 import { byId, nameOf, refresh } from '../lib/house.js'
 import { did, icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { answers } from './birth-parts.js'
 import { AT, large, moment, said } from './backup-parts.js'
 import { field } from './connections-forms.js'
+import { freshPlace, missing, NIGHTLY, placeFields, placeOf } from './nightly.js'
 
 const PIECE = 8 * 1024 * 1024
 // an upload goes on while this page is drawn again
@@ -37,11 +39,11 @@ async function bring(cx, file) {
     cx.el.querySelector('#arp')?.focus()
   } catch (err) { up = null; cx.set({ wrong: err.name === 'AbortError' ? '' : err instanceof TypeError ? 'The house can’t be reached. Try again.' : said(err.message) }) }
 }
-const leave = async (cx) => { up?.stop.abort(); const r = await did(() => del(`${AT}/bring`)); if (r) { cx.data = r; cx.set({ pass: '', wrong: '' }) } }
+const leave = async (cx) => { up?.stop.abort(); const r = await did(() => del(`${AT}/bring`)); if (r) { cx.data = { ...r, nightly: cx.data.nightly }; cx.set({ pass: '', wrong: '' }) } }
 async function open(cx) {
   if (!cx.state.pass) return cx.set({ wrong: 'Type the password of the file.' })
   cx.set({ wrong: '' })
-  try { cx.data = await post(`${AT}/open`, { password: cx.state.pass }); cx.draw() } catch (err) { cx.set({ wrong: said(err.message) }) }
+  try { cx.data = { ...await post(`${AT}/open`, { password: cx.state.pass }), nightly: cx.data.nightly }; cx.draw() } catch (err) { cx.set({ wrong: said(err.message) }) }
 }
 async function moveIn(cx) {
   if (going) return
@@ -56,16 +58,36 @@ async function moveIn(cx) {
     if (r.status === 401 || h?.arrived || h?.failed) return location.reload()
   }
 }
-async function go(cx) { const r = await did(() => post(`${AT}/go`), 'They go on.'); if (r) { cx.data = r; cx.draw(); void refresh() } }
+async function go(cx) { const r = await did(() => post(`${AT}/go`), 'They go on.'); if (r) { cx.data = { ...r, nightly: cx.data.nightly }; cx.draw(); void refresh() } }
 
 const bar = (part, words) => html`<div class="aid"><span class="tr" role="img" aria-label=${words}><span style=${`width:${Math.round(part * 100)}%`}></span></span><p class="sm">${words}</p></div>`
 const wrong = (words) => (words ? html`<p class="btx" role="alert" key="wrong">${icon('warn', 18)}<span>${words}</span></p>` : '')
 const page = (title, line, body) => html`<div class="arv"><h1>${title}</h1><p class="sf" role="status">${line}</p>${body}</div>`
 const back = (cx) => html`<a class="tx" href=${cx.href('start')}>${icon('back', 16, 2)}Back to the welcome</a>`
 
-const choose = (cx, d) => page('Start from a backup', 'Bring the file that you saved in your other house. Everyone in it moves in here.', html`${wrong(cx.state.wrong || (d.failed ? `They could not move in. ${said(d.failed)}` : ''))}
+/** Where a home was saved every night: what is typed, and then its copies. */
+async function lookThere(cx) {
+  const s = cx.state.far, set = (o) => { Object.assign(s, o); cx.draw() }
+  const wrong = missing(s) || !s.pass ? { ...missing(s), ...(s.pass ? {} : { pass: 'Type the password of the copies.' }) } : null
+  set({ wrong, fail: '' })
+  if (wrong) return cx.el.querySelector('[aria-invalid]')?.focus()
+  set({ busy: true })
+  try { const r = await post(`${NIGHTLY}/look`, { place: placeOf(s), password: s.pass }); set({ busy: false, copies: r.copies, pick: r.copies[0]?.id ?? '' }); cx.el.querySelector('h1')?.focus() } catch (err) { set({ busy: false, fail: said(err.message) }) }
+}
+async function fetchCopy(cx) {
+  const s = cx.state.far
+  if (s.busy) return
+  Object.assign(s, { busy: true, fail: '' }); cx.draw()
+  try { await post(`${NIGHTLY}/fetch`, { id: s.pick }); cx.state.far = null; await cx.reload() } catch (err) { Object.assign(s, { busy: false, fail: said(err.message) }); cx.draw() }
+}
+const far = (cx) => { const s = cx.state.far, set = (o) => { Object.assign(s, o, { wrong: null, fail: '' }); cx.draw() }
+  if (s.copies) return page('Which copy?', 'The newest is usually the one you want.', html`<form novalidate onsubmit=${(e) => { e.preventDefault(); void fetchCopy(cx) }}>${wrong(s.fail)}${answers({ name: 'copy', label: 'Copies', value: s.pick, list: s.copies.map((c) => ({ id: c.id, name: moment(c.at), line: `${c.names.slice(0, 4).join(', ')}${c.names.length > 4 ? ` and ${c.names.length - 4} more` : ''} · ${large(c.size)}` })), onpick: (pick) => set({ pick }) })}<div class="tg"><button type="submit" class="btn pri" ?disabled=${s.busy}>Get this one</button><button type="button" class="tx" onclick=${() => set({ copies: null })}>Back</button></div></form>`)
+  return page('Where was it saved?', 'The same place and password as in your other home.', html`<form novalidate onsubmit=${(e) => { e.preventDefault(); void lookThere(cx) }}>${placeFields(s, set, { back: true })}${field({ id: 'ni-pass', label: 'Password of the copies', type: 'password', value: s.pass, wrong: s.wrong?.pass, max: 200, oninput: (pass) => set({ pass }) })}${wrong(s.fail)}<div class="tg"><button type="submit" class="btn pri" ?disabled=${s.busy}>${s.busy ? 'Looking…' : 'Look there'}</button><button type="button" class="tx" onclick=${() => cx.set({ far: null })}>Back</button></div></form>`) }
+const fetching = (cx, g) => page('Getting your home', 'You can leave this page open. Nothing here changes yet.', html`${bar(g.of ? g.have / g.of : 0, `${large(g.have)} of ${large(g.of)}`)}<button type="button" class="tx" onclick=${async () => { await did(() => post(`${NIGHTLY}/stop`)); await cx.reload() }}>Stop</button>`)
+
+const choose = (cx, d) => page('Start from a backup', 'Bring the file that you saved in your other house. Everyone in it moves in here.', html`${wrong(cx.state.wrong || (d.nightly.lost ? `The copy did not arrive. ${said(d.nightly.lost)}` : d.failed ? `They could not move in. ${said(d.failed)}` : ''))}
 ${up ? html`${bar(up.have / up.size, `${large(up.have)} of ${large(up.size)}`)}<button type="button" class="tx" onclick=${() => leave(cx)}>Stop</button>`
-  : html`<label class=${`ard${cx.state.over ? ' on' : ''}`} ondragover=${(e) => { e.preventDefault(); if (!cx.state.over) cx.set({ over: true }) }} ondragleave=${() => cx.set({ over: false })} ondrop=${(e) => { e.preventDefault(); cx.state.over = false; void bring(cx, e.dataTransfer.files[0]) }}><b>Choose the file</b><span class="sm">Its name ends in .evoflock. You can also drop it here.</span><input type="file" class="vh" onchange=${(_e, el) => { const f = el.files[0]; el.value = ''; void bring(cx, f) }}></label>${back(cx)}`}`)
+  : html`<label class=${`ard${cx.state.over ? ' on' : ''}`} ondragover=${(e) => { e.preventDefault(); if (!cx.state.over) cx.set({ over: true }) }} ondragleave=${() => cx.set({ over: false })} ondrop=${(e) => { e.preventDefault(); cx.state.over = false; void bring(cx, e.dataTransfer.files[0]) }}><b>Choose the file</b><span class="sm">Its name ends in .evoflock. You can also drop it here.</span><input type="file" class="vh" onchange=${(_e, el) => { const f = el.files[0]; el.value = ''; void bring(cx, f) }}></label><button type="button" class="btn" onclick=${() => cx.set({ far: { ...freshPlace(), pass: '', wrong: null, fail: d.nightly.lost ? said(d.nightly.lost) : '', copies: null } })}>It was saved every night</button>${back(cx)}`}`)
 
 const locked = (cx, d) => { const c = d.coming; return c.reading
   ? page('Reading the file', 'All of it is checked before anything here changes.', html`${bar(c.bytes / c.size, `${large(c.bytes)} of ${large(c.size)}`)}`)
@@ -84,7 +106,7 @@ ${w.length ? html`<p class="sm">${d.arrived.go ? '' : 'Make sure they don’t al
 
 export default {
   css: true, every: 1_500, fresh: true,
-  load: (cx) => get(AT, cx.signal),
+  async load(cx) { const [file, nightly] = await Promise.all([get(AT, cx.signal), get(NIGHTLY, cx.signal)]); return { ...file, nightly } },
   drawn(cx) {
     // the step that comes next is read out, and has the keys
     const d = cx.data, step = d && `${!!d.arrived}${!!d.coming?.holds}${!!d.coming}`
@@ -96,8 +118,8 @@ export default {
     const d = cx.data
     if (going) return page('They are moving in', 'This can take some minutes. The page comes back by itself, and may ask for the password of this house.', html`<p class="aib"><span class="spn"></span><span>Unpacking</span></p>`)
     if (d.arrived) return here(cx, d)
-    if (cx.state.came) return page('Everyone is at home', 'They go on with their lives.', html`<div class="tg"><a class="btn pri" href="#/">Go home</a></div>`)
+    if (cx.state.came) return page('Everyone is at home', 'They go on with their lives. This home is not saved every night yet, even if the old one was.', html`<div class="tg"><a class="btn pri" href="#/">Go home</a><a class="btn" href=${cx.href('backup')}>Save it every night</a></div>`)
     if (!d.empty) return page('Somebody lives here already', 'A file can only be brought to a house where nobody lived yet.', html`<div class="tg"><a class="btn pri" href="#/">Go home</a><a class="btn" href=${cx.href('backup')}>Save this house</a></div>`)
-    return d.coming?.holds ? who(cx, d) : d.coming ? locked(cx, d) : choose(cx, d)
+    return d.nightly.getting ? fetching(cx, d.nightly.getting) : d.coming?.holds ? who(cx, d) : d.coming ? locked(cx, d) : cx.state.far ? far(cx) : choose(cx, d)
   },
 }
