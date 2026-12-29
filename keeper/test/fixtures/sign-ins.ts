@@ -13,7 +13,7 @@ import { BUFFER } from '../../src/tool-buffer.ts'
 export async function signIns() {
   const s = {
     at: '', apps: { google: { id: '482-app.apps.googleusercontent.com', secret: 'SENTINEL-app-secret' }, buffer: { id: 'buffer-app' } } as Record<string, unknown>,
-    /** who says yes there */ who: { id: 'UC1', title: 'Tide and Clock', mail: 'robin@example.org', sub: '77', buffer: 'b1' }, no: false, scope: null as string | null,
+    /** who says yes there */ who: { id: 'UC1', title: 'Tide and Clock', mail: 'robin@example.org', sub: '77', buffer: 'b1' }, no: false, /** no key to renew it with */ once: false, scope: null as string | null,
     /** of the tool server */ meta: {} as Record<string, unknown>, about: {} as Record<string, unknown>, iss: null as string | null, lasts: 3600, resource: true,
     tokens: [] as Record<string, string>[], registered: [] as Record<string, any>[], asked: [] as URL[], stolen: false, calls: [] as string[], ended: false, down: false,
   }
@@ -42,7 +42,8 @@ export async function signIns() {
       const x = live.get(q.code ?? q.refresh_token ?? '')
       if (s.ended || !x || x.client !== q.client_id) { s.stolen = s.stolen || !s.ended; return json({ error: 'invalid_grant', error_description: 'SENTINEL' }, 400) }
       if (q.code && (createHash('sha256').update(q.code_verifier ?? '').digest('base64url') !== x.challenge || q.redirect_uri !== x.redirect)) return json({ error: 'invalid_grant' }, 400)
-      const google = p === '/g/token', access = `SENTINEL-access-${++n}`, next = google && q.refresh_token ? undefined : `SENTINEL-next-${n}`
+      // without prompt=consent the real ones give a key for an hour, and none to renew it with
+      const google = p === '/g/token', access = `SENTINEL-access-${++n}`, next = (google && q.refresh_token) || (q.code && (s.once || !s.asked.at(-1)!.searchParams.get('prompt')?.includes('consent'))) ? undefined : `SENTINEL-next-${n}`
       if (google && q.client_secret !== 'SENTINEL-app-secret') return json({ error: 'invalid_client' }, 401)
       if (!google || q.code) live.delete(q.code ?? q.refresh_token!)
       if (x.access) good.delete(x.access)

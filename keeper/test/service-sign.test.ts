@@ -129,8 +129,10 @@ test('Buffer: one press, and what goes wrong is said', async (t) => {
   const no = await h.press({ kind: 'bufferapp' }); assert.match(no.error!, /You said no/)
   assert.match((await h.x.send({ do: 'connection-in-state', state: no.state })).connect!.told!, /You said no/)
   h.s.no = false
+  // nothing to renew it with: it would end within the hour, so it is not taken
+  h.s.once = true; assert.match((await h.press({ kind: 'bufferapp' })).error!, /no lasting sign-in/); h.s.once = false
   const r = await h.press({ kind: 'bufferapp' }); assert.ok(r.ok, r.error); await h.has(r.connect!.about!.id)
-  assert.equal(h.s.tokens[0]!.client_secret, undefined)
+  assert.equal(h.s.tokens[0]!.client_secret, undefined); assert.equal(h.s.asked.at(-1)!.searchParams.get('prompt'), 'consent')
   assert.match((await h.tried(r.connect!.about!.id)).say, /Tide/)
   h.s.forget(); assert.match((await h.use(r.connect!.about!.id, 'list_accounts')).text, /Tide/)
   // its address opened twice, by somebody else, or without a word of ours

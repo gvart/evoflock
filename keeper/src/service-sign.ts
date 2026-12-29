@@ -108,8 +108,11 @@ export async function beginService(kind: Kind, o: { origin: unknown; port: unkno
     const tube = kind.id === 'youtubeapp'
     to = { auth: GOOGLE.auth, app: { token: GOOGLE.token, ...(await appAt('google', name)) }, scopes: tube ? TUBE : ['openid', 'email', ...CALENDAR] }
     more = { access_type: 'offline', prompt: tube ? 'consent' : 'consent select_account' }
-  } else if (by === 'buffer') to = { auth: BUFFER_SIGN.auth, app: { token: BUFFER_SIGN.token, ...(await appAt('buffer', name)) }, scopes: ['posts:read', 'posts:write', 'account:read', 'assets:read', 'assets:write', 'offline_access'] }
-  else {
+  } else if (by === 'buffer') {
+    to = { auth: BUFFER_SIGN.auth, app: { token: BUFFER_SIGN.token, ...(await appAt('buffer', name)) }, scopes: ['posts:read', 'posts:write', 'account:read', 'assets:read', 'assets:write', 'offline_access'] }
+    // without it Buffer gives a key for one hour and nothing to renew it with
+    more.prompt = 'consent'
+  } else {
     const found = await serverApp(address!, redirect)
     if (!found) return null
     to = found
@@ -173,8 +176,9 @@ export async function endService(given: unknown, now: number): Promise<Ended> {
     if (w.app.token === GOOGLE.token) {
       const got = String(all.scope ?? '').split(' '), needs = w.scopes.filter((s) => s.startsWith('https:'))
       if (!needs.every((s) => got.includes(s))) throw new Refused(409, `You are signed in, but did not allow all of it. ${AGAIN.slice(0, -1)}, and tick every box on Google’s page.`)
-      if (!grant.next) throw new Refused(502, `Google sent no lasting sign-in. ${AGAIN}`)
     }
+    // it would end within the hour, and nobody would know why
+    if (w.kind !== 'mcpapp' && grant.until !== null && !grant.next) throw new Refused(502, `${w.name} sent no lasting sign-in. ${AGAIN}`)
     const who = await whoIs(w, grant.key, all).catch((err) => { throw err instanceof Refused ? err : new Refused(502, `${w.name} cannot be reached right now. ${AGAIN}`) })
     const signed: Signed = { ...grant, ...w.app }, line = (s: string) => s.replace(/[\p{C}\u2028\u2029]+/gu, ' ').trim().slice(0, 60)
     const host = w.kind === 'mcpapp' ? new URL(w.address!).hostname.replace(/^(www|mcp|api)\./, '') : w.name
