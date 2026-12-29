@@ -16,7 +16,7 @@ const MAX_LARGE = 1024 * 1024 * 1024;
 const MAX_TEXT = 40_000;
 const MAX_TOLD = 20;
 
-export type Connection = { id: string; name: string; kind: string; may: "look" | "alone"; /** what changes something waits for a yes from its person */ asks?: boolean; /** it offers tools, such as those of a mailbox */ tools?: boolean };
+export type Connection = { id: string; name: string; kind: string; may: "look" | "alone"; /** what changes something waits for a yes from its person */ asks?: boolean; /** it offers tools, such as those of a mailbox */ tools?: boolean; /** git itself goes over it, for what belongs to these at GitHub */ git?: { owners: string[]; email: string } };
 /** What it asked its person for, and what became of it. */
 export type Asked = { id: string; name: string; method: string; path: string; state: string; answeredAt: number | null; status: number | null; say: string | null };
 type Reply = { status: number; headers: Record<string, string>; body: string; waits?: string };
@@ -36,8 +36,12 @@ export type Connections = {
 
 const isConnection = (v: any): v is Connection => typeof v?.id === "string" && typeof v.name === "string" && typeof v.kind === "string" && (v.may === "look" || v.may === "alone");
 
-/** null when it was never given one */
-export function connectionsFrom(dataDir: string): Connections | null {
+/** What git reads first of all, below whatever the agent sets for itself. While it is not there, git does without. */
+const gitFile = (dataDir: string) => path.join(dataDir, "control", "git.config");
+export const gitEnv = (dataDir: string): NodeJS.ProcessEnv => ({ GIT_CONFIG_SYSTEM: gitFile(dataDir), GIT_TERMINAL_PROMPT: "0" });
+
+/** null when it was never given one. `name`: whose name stands on what it commits */
+export function connectionsFrom(dataDir: string, name = ""): Connections | null {
   let at: { url: string; token: string };
   try {
     at = JSON.parse(fs.readFileSync(path.join(dataDir, "control", "connect.json"), "utf8"));
@@ -45,6 +49,25 @@ export function connectionsFrom(dataDir: string): Connections | null {
   } catch {
     return null;
   }
+  /** So that git knows the way: what belongs to an account it was given goes over the relay, which adds the key. All else goes as before. */
+  const tellGit = (list: Connection[]) => {
+    const file = gitFile(dataDir), all = list.filter((c) => /^[a-z0-9]{1,40}$/.test(c.id) && Array.isArray(c.git?.owners) && typeof c.git.email === "string");
+    const word = (s: string) => `"${s.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/["\\]/g, "\\$&")}"`;
+    const base = `${at.url}/connections/git/`, taken = new Set<string>(), out: string[] = [];
+    for (const c of all) for (const o of c.git!.owners) {
+      // of two that may work there, the first one is taken
+      if (typeof o !== "string" || !/^[\w-]{1,100}$/.test(o) || taken.has(o.toLowerCase())) continue;
+      taken.add(o.toLowerCase());
+      out.push(`[url ${word(`${base}${c.id}/${o}/`)}]`, ...[...new Set([o, o.toLowerCase()])].flatMap((n) => ["https://github.com/", "http://github.com/", "git@github.com:", "ssh://git@github.com/"].map((s) => `\tinsteadOf = ${word(`${s}${n}/`)}`)));
+    }
+    try {
+      if (!out.length) return fs.rmSync(file, { force: true });
+      const text = `[include]\n\tpath = /etc/gitconfig\n[user]\n\tname = ${word(name || "An agent")}\n\temail = ${word(all[0]!.git!.email)}\n[http ${word(base)}]\n\textraHeader = ${word(`Authorization: Bearer ${at.token}`)}\n${out.join("\n")}\n`;
+      if (fs.existsSync(file) && fs.readFileSync(file, "utf8") === text) return;
+      fs.writeFileSync(`${file}.tmp`, text, { mode: 0o600 });
+      fs.renameSync(`${file}.tmp`, file);
+    } catch { /* git goes on as it was */ }
+  };
   const ask = async (p: string, ms: number, body?: unknown): Promise<any> => {
     const r = await fetch(`${at.url}/connections${p}`, {
       method: body === undefined ? "GET" : "POST",
@@ -61,7 +84,9 @@ export function connectionsFrom(dataDir: string): Connections | null {
     async list() {
       try {
         const v = await ask("", LIST_MS);
-        return Array.isArray(v?.connections) ? v.connections.filter(isConnection) : null;
+        const list: Connection[] | null = Array.isArray(v?.connections) ? v.connections.filter(isConnection) : null;
+        if (list) tellGit(list);
+        return list;
       } catch {
         return null;
       }

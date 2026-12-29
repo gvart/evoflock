@@ -271,7 +271,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
   function passOn(req: IncomingMessage, res: ServerResponse, token: string | undefined, body: Buffer | null, rules?: FormatRules) {
     if (!o.door || !token) return refuse(res, rules, 503, SAYS.away)
     const headers: OutgoingHttpHeaders = { authorization: `Bearer ${token}`, 'accept-encoding': 'identity' }
-    for (const h of ['content-type', 'accept', ...(body ? [] : ['content-length']), ...(rules?.pass ?? [])]) { const v = req.headers[h]; if (typeof v === 'string' && /^[\x20-\x7e]{1,2000}$/.test(v)) headers[h] = v }
+    for (const h of ['content-type', 'accept', ...(/^\/connections\/git\//.test(req.url ?? '') ? ['content-encoding', 'git-protocol'] : []), ...(body ? [] : ['content-length']), ...(rules?.pass ?? [])]) { const v = req.headers[h]; if (typeof v === 'string' && /^[\x20-\x7e]{1,2000}$/.test(v)) headers[h] = v }
     if (body) headers['content-length'] = body.length
     const up = httpRequest(new URL(`/far${req.url}`, o.door), { method: req.method, agent: false, headers })
     let answered = false

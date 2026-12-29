@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { callWith, tryConnection } from './connection-call.ts'
 import { mailFile, mailText, newMails, type MailNews, type MailText } from './connection-mail.ts'
 import { isSecret, kindOf, KINDS, type Field, type Kind, type May, type Use, type Value, type Values } from './connection-kinds.ts'
+import { api, lookAgain, projectsOf, settingOf, type Obj } from './github-app.ts'
 import { hasTools } from './connection-tools.ts'
 import { beginSign, endSign } from './google-sign.ts'
 import { linkOf } from './tool-calendar.ts'
@@ -31,6 +32,8 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-sign'; id: string; port: number | null } | { do: 'connection-signed'; address: unknown }
   /** whether this creature asks before it changes something, also where the connection would let it do so alone */
   | { do: 'connection-asks'; creature: number; asks: unknown; far?: FarPlace }
+  /** the projects at GitHub that it may work on, and what may be done in each */
+  | { do: 'connection-projects'; id: string }
   /** what is new there, for the owner's own use (starts.ts): it only looks */
   | { do: 'connection-news'; id: string; repo: unknown }
   /** `mark`: up to where it was looked before; null: only where it is now */
@@ -47,7 +50,8 @@ export type ConnectionView = { id: string; name: string; kind: string; kindName:
 /** One thing that is new, such as an issue. `n` rises. `belongs`: whoever wrote it is one of the project's own people. */
 export type NewsItem = { n: number; at: number; title: string; text: string; by: string; belongs: boolean; open: boolean; link: string | null }
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
-export type ConnectionAnswer = { connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+export type ProjectView = { id: number; name: string; private: boolean; link: string; may: May }
+export type ConnectionAnswer = { projects?: ProjectView[]; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -253,9 +257,11 @@ export function letAllIn(dir: string, living: Home[]): void {
   for (const p of living) if (!p.over && connections.some((c) => givenTo(c, p))) try { letIn(dir, p) } catch (err) { console.error(`connections of creature ${p.id}:`, (err as Error).message) }
 }
 
+/** Outside this home, GitHub is one kind, whichever way it was connected. */
+export const outside = (kind: string) => (kind === 'githubapp' ? 'github' : kind)
 /** The kinds that a creature was given something of, and that there are here. Never one a person made: its name is theirs. */
-export const kindsOf = (dir: string, id: number, life: number | null): string[] => [...new Set(readStore(dir).connections.filter((c) => !c.own && givenTo(c, { id, life })).map((c) => c.kind))].sort()
-export const kindsHere = (dir: string): ReadonlySet<string> => new Set(readStore(dir).connections.map((c) => c.kind))
+export const kindsOf = (dir: string, id: number, life: number | null): string[] => [...new Set(readStore(dir).connections.filter((c) => !c.own && givenTo(c, { id, life })).map((c) => outside(c.kind)))].sort()
+export const kindsHere = (dir: string): ReadonlySet<string> => new Set(readStore(dir).connections.map((c) => outside(c.kind)))
 /** Every password and key in there, so that they can be taken out of something. */
 export const connectionSecrets = (dir: string): string[] => readStore(dir).connections.flatMap((x) => (kindFor(x)?.fields ?? []).filter(isSecret).map((f) => x.values[f.id]).filter((v): v is string => typeof v === 'string' && v !== ''))
 
@@ -287,6 +293,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       if (!isObj(v)) throw new Refused(400, 'a connection must be an object')
       only(v, ['kind', 'name', 'values', 'guide', 'may', 'money'])
       const kind = kindNow(v.kind)
+      if (kind.signs === 'github') throw new Refused(400, 'this one is made by signing in at GitHub')
       const x: Connection = { id: newId('c'), name: v.name === undefined ? kind.name : line(v.name, 'the name', 60), kind: kind.id, ...(kind.group === 'own' ? { own: kind } : {}), guide: v.guide === undefined ? kind.guide : checkGuide(v.guide), values: checkValues(kind, v.values ?? {}), may: v.may === undefined ? 'look' : checkMay(v.may), given: [], ...(v.money === undefined || v.money === null ? {} : { money: checkMoney(v.money) }) }
       noSecretIn(kind, x)
       return x
@@ -318,7 +325,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         const old = known(), kind = itsKind(old)
         if (!isObj(c.set)) throw new Refused(400, 'what to change must be an object')
         const v = c.set
-        only(v, ['name', 'values', 'guide', 'may', 'money'])
+        only(v, ['name', 'values', 'guide', 'may', 'money', 'projects'])
         const x: Connection = { ...old, ...(v.name === undefined ? {} : { name: line(v.name, 'the name', 60) }), ...(v.guide === undefined ? {} : { guide: checkGuide(v.guide) }), ...(v.may === undefined ? {} : { may: checkMay(v.may) }), ...(v.values === undefined ? {} : { values: checkValues(kind, v.values, old.values) }) }
         alone(x.name, x.id)
         noSecretIn(kind, x)
@@ -326,6 +333,10 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         // whoever has this page could otherwise send the saved secret to a server of their own
         for (const f of kind.fields.filter((f) => f.type === 'web' || f.where)) if (x.values[f.id] !== old.values[f.id]) for (const k of kind.fields.filter(isSecret)) if (old.values[k.id] !== undefined && !typed(k)) throw new Wrong({ [k.id]: `${k.name}: the saved one belongs to the old address. Type it again.` })
         if (v.values !== undefined) delete x.test
+        if (v.projects !== undefined) {
+          if (kind.signs !== 'github' || !isObj(v.projects) || Object.keys(v.projects).length > 1000 || !Object.keys(v.projects).every((k) => /^\d{1,15}$/.test(k))) throw new Refused(400, 'projects must say for the number of a project what may be done there')
+          x.projects = { ...old.projects, ...Object.fromEntries(Object.entries(v.projects).map(([k, m]) => [k, checkMay(m)])) }
+        }
         if (v.money === null) delete x.money
         else if (v.money !== undefined) x.money = checkMoney(v.money)
         put(x)
@@ -355,6 +366,14 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         if (!relay) throw new Refused(503, 'what was made with it cannot be read right now')
         const here = living(), all = (await ofRelay(relay, `?of=${x.id}${c.before === undefined ? '' : `&before=${c.before}`}`)).uses as UseView[]
         return yes({ about: about(x), uses: all.map(({ life, ...u }) => ({ ...u, ...(here.some((p) => p.id === u.creature && p.life === life) || (u.creature >= FAR_BASE && x.given.some((g) => g.creature === u.creature && g.life === life)) ? {} : { gone: true as const }) })) })
+      }
+      case 'connection-projects': {
+        const x = known()
+        if (itsKind(x).signs !== 'github') throw new Refused(400, 'this one has no projects')
+        // what was just chosen at GitHub counts at once
+        lookAgain(x.values)
+        const all = await projectsOf(x.values, AbortSignal.timeout(TEST_MS)).catch((err) => { throw err instanceof NotCalled ? new Refused(err.status, err.message) : new Refused(502, 'GitHub cannot be reached right now') })
+        return yes({ about: about(x), projects: all.map((p) => ({ id: p.id, name: p.name, private: p.private, link: p.link, may: settingOf(x.projects, p) })) })
       }
       case 'connection-news': { const x = known(); return yes({ about: about(x), news: await issuesOf(x, c.repo) }) }
       case 'connection-mails': { const x = known(); return yes({ about: about(x), mails: await newMails(x, c.mark) }) }
@@ -418,8 +437,12 @@ const MAX_NEWS_TEXT = 20_000
 const str = (v: unknown, max: number) => { const s = typeof v === 'string' ? v : ''; return s.length > max ? `${s.slice(0, max)}…` : s }
 /** The newest issues of a project on GitHub, closed ones too. Pull requests are counted among them there, and are left out. */
 async function issuesOf(x: Connection, repo: unknown): Promise<NewsItem[]> {
-  if (x.kind !== 'github') throw new Refused(409, `nothing can wait for news from ${kindFor(x)?.name ?? 'this'} yet`)
+  if (x.kind !== 'github' && x.kind !== 'githubapp') throw new Refused(409, `nothing can wait for news from ${kindFor(x)?.name ?? 'this'} yet`)
   if (typeof repo !== 'string' || !/^[\w-][\w.-]{0,99}\/[\w-][\w.-]{0,99}$/.test(repo)) throw new Refused(400, 'the project must be like owner/project')
+  if (x.kind === 'githubapp') return issuesIn(await api(x.values, AbortSignal.timeout(TEST_MS), `/repos/${repo}/issues?state=all&sort=created&direction=desc&per_page=50`).catch((err) => {
+    if (!(err instanceof NotCalled)) throw new Refused(502, `${x.name}: GitHub cannot be reached right now`)
+    throw err.status === 404 || err.status === 410 ? new Refused(409, `there is no ${repo} with issues, or ${x.name} may not see it`) : new Refused(502, `${x.name}: ${err.message}`)
+  }))
   let r: Awaited<ReturnType<typeof callWith>>
   try { r = await callWith(x, { method: 'GET', path: `/repos/${repo}/issues?state=all&sort=created&direction=desc&per_page=50` }, { ms: TEST_MS, may: 'look' }) } catch (err) { if (err instanceof NotCalled) throw new Refused(502, `${x.name}: ${err.message}`); throw err }
   if (r.status === 401) throw new Refused(409, `${x.name} does not accept its key any more`)
@@ -427,6 +450,10 @@ async function issuesOf(x: Connection, repo: unknown): Promise<NewsItem[]> {
   let v: unknown
   try { v = JSON.parse(r.body.toString('utf8')) } catch { /* said below */ }
   if (r.status !== 200 || !Array.isArray(v)) throw new Refused(502, r.status === 403 || r.status === 429 ? `${x.name} answers no more for now: it was asked too often, or the key may not see this` : `${x.name} answered with an error (${r.status})`)
+  return issuesIn(v)
+}
+function issuesIn(v: Obj[]): NewsItem[] {
+  if (!Array.isArray(v)) throw new Refused(502, 'GitHub answered with something else')
   return v.filter(isObj).filter((i) => i.pull_request === undefined && Number.isSafeInteger(i.number)).map((i): NewsItem => ({ n: i.number as number, at: Date.parse(String(i.created_at)) || 0, title: str(i.title, 300), text: str(i.body, MAX_NEWS_TEXT), by: str(isObj(i.user) ? i.user.login : '', 100),
     belongs: ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(String(i.author_association)), open: i.state === 'open', link: typeof i.html_url === 'string' && /^https?:\/\/[\x21-\x7e]{1,500}$/.test(i.html_url) ? i.html_url : null })).reverse()
 }
