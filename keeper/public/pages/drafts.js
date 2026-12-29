@@ -15,6 +15,7 @@ export function chipOf(d) {
   const n = d.needs ?? {}
   if (living().some((c) => nameOf(c).trim().toLowerCase() === d.name.trim().toLowerCase())) return chip('One lives here', 'ok')
   if (n.memory > 2) return chip(`Needs ${n.memory} GB`, 'need')
+  if (d.files) return chip('Brings files', 'need')
   if (n.programs?.length) return chip('Needs programs', 'need')
   if (n.may?.includes('internet')) return chip('Needs Internet', 'need')
   return d.tested ? chip('Tested here', 'ok') : chip('Not tested here')
@@ -28,7 +29,7 @@ function row(cx, d) {
 /** Wakes all that are ticked, one after the other, each with what its draft asks for. */
 async function wakeAll(cx, l) {
   const prog = l.filter((d) => d.needs?.programs?.length || d.needs?.may?.includes('commands')).length, asks = l.filter((d) => d.needs?.may?.includes('internet')), net = asks.length, s = cx.state
-  if (!await ask({ title: l.length === 1 ? `Wake ${l[0].name}?` : `Wake ${l.length} agents?`, text: `They come for a task: each starts when you or an agent calls it, hands in and is gone again. First each wakes once to get ready, and that uses your model. ${prog ? `${prog === l.length ? 'They' : prog === 1 ? 'One' : prog} may start programs, as ${prog === 1 ? 'its draft asks' : 'their drafts ask'}. ` : ''}${net ? `${net === l.length && net > 1 ? 'All of them ask' : `${asks.map((d) => d.name).join(', ').replace(/, ([^,]*)$/, ' and $1')} ${net === 1 ? 'asks' : 'ask'}`} for the internet, and with your yes ${net === 1 ? 'gets' : 'get'} it. ` : 'None of them gets the internet. '}You can change all of it later.`, yes: l.length === 1 ? 'Wake it' : 'Wake them' })) return
+  if (!await ask({ title: l.length === 1 ? `Wake ${l[0].name}?` : `Wake ${l.length} agents?`, text: `They come for a task: each starts when you or an agent calls it, hands in and is gone again. First each wakes once to get ready, and that uses your model. ${prog ? `${prog === l.length ? 'They' : prog === 1 ? 'One' : prog} may start programs, as ${prog === 1 ? 'its draft asks' : 'their drafts ask'}. ` : ''}${net ? `${net === l.length && net > 1 ? 'All of them ask' : `${asks.map((d) => d.name).join(', ').replace(/, ([^,]*)$/, ' and $1')} ${net === 1 ? 'asks' : 'ask'}`} for the internet, and with your yes ${net === 1 ? 'gets' : 'get'} it. ` : 'None of them gets the internet. '}${l.some((d) => d.files) ? `${l.filter((d) => d.files).map((d) => d.name).join(', ').replace(/, ([^,]*)$/, ' and $1')} would bring files. This way they stay behind: to let them come along, wake that one from its own page. ` : ''}You can change all of it later.`, yes: l.length === 1 ? 'Wake it' : 'Wake them' })) return
   cx.set({ waking: true })
   const bad = []
   for (const d of l) try {
