@@ -10,9 +10,10 @@ import { tryYoutube, YOUTUBE, youtubePlace } from './tool-youtube.ts'
 import { answerOf, inputsOf, sizeOfFile, type At, type File, type Line, type Tool } from './tool-kit.ts'
 import { BROWSER, browserPlace, tryBrowser } from './tool-browser.ts'
 import { FOLDER, folderPlace, tryFolder } from './tool-folder.ts'
+import { GITHUB_TOOLS, githubPlace, tryGithub } from './tool-github.ts'
 import { MAIL, mailPlace, tryMail } from './tool-mail.ts'
 import { mcpSays, mcpTool, mcpTools, useMcp } from './tool-mcp.ts'
-import type { Values } from './connection-kinds.ts'
+import type { May, Values } from './connection-kinds.ts'
 
 /** Connections that offer tools: GET /tools shows them, POST /tools/<name> uses one, with its inputs as JSON. That is the same
  *  for a mailbox, a calendar and any tool server. */
@@ -22,6 +23,7 @@ const OWN: Record<string, { tools: Tool[]; place(v: Values): string; test(at: At
   callink: { tools: LINK, place: (v) => linkOf(v.secret)?.host ?? '', test: tryLink },
   youtube: { tools: YOUTUBE, place: youtubePlace, test: tryYoutube },
   buffer: { tools: BUFFERED, place: bufferPlace, test: tryBuffer },
+  githubapp: { tools: GITHUB_TOOLS, place: githubPlace, test: tryGithub },
   folder: { tools: FOLDER, place: folderPlace, test: tryFolder },
   browser: { tools: BROWSER, place: browserPlace, test: tryBrowser },
 }
@@ -33,7 +35,7 @@ export const isToolCall = (kind: string, path: string) => (kind === 'mcp' ? /^\/
 /** Where its calls go, in words that hold no secret. null: it has an address like any other. */
 export const toolPlace = (kind: string, v: Values): string | null => (kind === 'program' ? `${String(v.program ?? 'A program')} on ${String(v.on ?? 'a computer')}` : Object.hasOwn(OWN, kind) ? OWN[kind]!.place(v) : null)
 
-export type Ready = { looks: boolean; /** it waits for a yes whatever is allowed */ always: boolean; does: Does; /** the call as it is kept until somebody says yes */ call: Call; path: string; shows(): Promise<AskShown>; run(): Promise<Answer> }
+export type Ready = { looks: boolean; /** it waits for a yes whatever is allowed */ always: boolean; /** where it may only look at what this call names */ only?: true; does: Does; /** the call as it is kept until somebody says yes */ call: Call; path: string; shows(): Promise<AskShown>; run(): Promise<Answer> }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const FILES = '$files'
 
@@ -82,7 +84,7 @@ export async function readyTool(kind: string, a: Call, at: At): Promise<Ready> {
   if (a.method === 'GET' && (path === '/tools' || name)) return { looks: true, always: false, does: 'changes', path, call: { method: 'GET', path }, shows: async () => ({ lines: [] }), run: () => list(kind, at, name) }
   if (a.method !== 'POST' || !name) throw new Refused(400, how)
   const { inputs, files, given } = read(a.body, at)
-  let looks: boolean, always = false, does: Does, use: () => Promise<Awaited<ReturnType<Tool['run']>>>, lines: () => Promise<Line[]>, wants: string | undefined, kept: Record<string, unknown>
+  let looks: boolean, always = false, only = false, does: Does, use: () => Promise<Awaited<ReturnType<Tool['run']>>>, lines: () => Promise<Line[]>, wants: string | undefined, kept: Record<string, unknown>
   if (served(kind)) {
     if (files.length) throw new Refused(400, 'the tools of this server take no files; give what is in it as an input')
     const t = await mcpTool(at, name)
@@ -96,13 +98,17 @@ export async function readyTool(kind: string, a: Call, at: At): Promise<Ready> {
     if (files.length && !t.files) throw new Refused(400, `${t.name} takes no files`)
     if (!t.large && files.some((f) => f.held)) throw new Refused(413, `${t.name} takes files up to 3 MB together`)
     const v = inputsOf(t, inputs)
-    looks = t.looks; always = t.always === true; does = t.does ?? 'changes'; use = () => t.run(v, at, files); lines = async () => linesOf(v, (await t.shows?.(v, at, files)) ?? {}, files)
+    looks = t.looks; always = t.always === true
+    const there: May = t.may ? await t.may(v, at) : 'alone'
+    if (there === 'look') only = true
+    if (there === 'ask') always = true
+    does = t.does ?? 'changes'; use = () => t.run(v, at, files); lines = async () => linesOf(v, (await t.shows?.(v, at, files)) ?? {}, files)
     wants = t.wants
     kept = { ...v, ...(files.length ? { [FILES]: given[FILES] } : {}) }
   }
   const to = `/tools/${encodeURIComponent(name)}`
   return {
-    looks, always, does, path: to, call: { method: 'POST', path: to, headers: {}, body: Buffer.from(JSON.stringify(kept)) },
+    looks, always, ...(only ? { only: true as const } : {}), does, path: to, call: { method: 'POST', path: to, headers: {}, body: Buffer.from(JSON.stringify(kept)) },
     shows: async () => ({ tool: word(name), ...(wants ? { wants } : {}), lines: await lines(), ...(files.some((f) => seenAs(f.name)) ? { files: files.flatMap((f, n) => { const type = seenAs(f.name); return type ? [{ n, name: f.name, type, size: sizeOfFile(f) }] : [] }) } : {}) }),
     async run() { const r = await use(); return { status: r.failed ? 500 : 200, headers: { 'content-type': r.type }, body: r.body, ...(r.say ? { say: r.say } : {}) } },
   }

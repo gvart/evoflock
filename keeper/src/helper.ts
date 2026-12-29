@@ -26,6 +26,7 @@ import type { AccessAnswer } from './access.ts'
 import type { AskAnswer } from './asks.ts'
 import type { DoorAnswer } from './door-ask.ts'
 import type { HouseFile } from './moving.ts'
+import type { Copy, NightlyView } from './nightly.ts'
 import type { BoundsView } from './bounds-set.ts'
 import type { Cost, Stretch } from './projects.ts'
 import type { RoleAnswer } from './roles.ts'
@@ -38,6 +39,7 @@ import { CHANGES_IT, keepAsItIs, LOCK_FILE, lockOf, NEVER, parseLock, setLock, t
 import { getGenes, giveGenes, parseGenesCommand, type GenesCommand } from './genes-read.ts'
 import { MAX_GENOME, type GenesView, type Genome } from './genes.ts'
 import type { Origin } from './evoflock.ts'
+import type { Looked } from './brought.ts'
 import type { Checked, Shown } from './genomes.ts'
 import type { Costs, Estimate, SpentDays } from './lab.ts'
 import type { Family } from './family.ts'
@@ -83,8 +85,10 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   disconnect?: () => void
   /** Gives a new one all it may use, or what the one it is a copy of has. */
   unbound?: () => Promise<void>; /** what is switched off for it */ offNow?: () => string[] }
+/** The files that an agent brings. `mark`: a yes names it, so that it is for these files alone. */
+export type Brings = { files: Looked[]; mark: string; /** made in this house: a person can let it take them along */ ours: boolean }
 /** The .genome files that were brought, answered by the steward. */
-export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown; /** where on evoflock.com it came from */ from?: Origin; /** the agent of this house that wrote it as a draft */ wrote?: number } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string } | { do: 'genome-give'; id: string; with?: unknown; name?: string; by?: string; licence?: string; edition?: number }
+export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown; /** where on evoflock.com it came from */ from?: Origin; /** the agent of this house that wrote it as a draft */ wrote?: number } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string } | /** the files it brings, each looked into; and one of them */ { do: 'genome-files'; id: string } | { do: 'genome-file'; id: string; n: number } | { do: 'genome-give'; id: string; with?: unknown; name?: string; by?: string; licence?: string; edition?: number }
 /** Of more than one creature, answered by the steward: a mix, the family tree, today's costs and the limit of the lab. */
 export type HouseCommand = MixCommand | { do: 'family-get' } | { do: 'costs-get' } | { do: 'costs-days'; days: unknown } | { do: 'lab-set'; day: unknown }
 /** What the owner missed in a room, summed up by a saved model; answered by the steward. */
@@ -121,6 +125,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** a messa
   /** about a creature on a paired computer and its model in the house */ far?: { entry?: FarEntry; limit?: Limit; token?: string; mind?: ThinksWith | null; /** of the token a creature here uses the connections of the house with */ mark?: string }
   /** what a creature may use */ bounds?: BoundsView
   /** the file of the whole house */ house?: HouseFile
+  /** how it is saved every night, and what copies are in a place that was looked at */ nightly?: NightlyView; copies?: Copy[]
   /** about the roles */ role?: RoleAnswer
   /** about who may reach what */ access?: AccessAnswer
   /** about the experiments */ experiment?: ExperimentAnswer
@@ -135,7 +140,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** a messa
   family?: Family; costs?: Costs; spentDays?: SpentDays
   catch?: CatchAnswer
   /** about tests, training and breeding */ trial?: TrialAnswer; /** about the drafts that agents train */ training?: TrainingAnswer
-  genes?: GenesView; genome?: Genome; genomes?: Shown[]; card?: Shown; /** what this house found out about a file */ check?: Checked }
+  genes?: GenesView; genome?: Genome; genomes?: Shown[]; brings?: Brings; card?: Shown; /** what this house found out about a file */ check?: Checked }
 
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024

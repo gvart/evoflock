@@ -14,6 +14,7 @@ import type { Federation } from './federation.ts'
 import { Hosts, type PairRequest } from './pairing.ts'
 import { REMOTE_BASE, remoteId, remoteIds } from './board-server.ts'
 import { farModel, isFarModel } from './far.ts'
+import { GITHUB_BACK } from './github-sign.ts'
 import { GOOGLE_BACK } from './google-sign.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
@@ -63,6 +64,9 @@ import type { BoundsCommand } from './bounds-set.ts'
 import { bringsPicture, connectionPages } from './web-connections.ts'
 import { doorPages } from './web-doors.ts'
 import { bringsHouse, housePages } from './web-house.ts'
+import { nightlyTrouble, readNightly } from './nightly.ts'
+import { nightlyPages } from './web-nightly.ts'
+import { keepFor } from './s3-serve.ts'
 import { readMachine } from './machine.ts'
 import { Environments, HERE, nameHere, placeHere, type Environment } from './environments.ts'
 import { erasesHere, isNameHere, isVersion, unitOfNote, versioned, type Newest } from './upgrade.ts'
@@ -205,10 +209,10 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
 }
 export type Web = { server: Server; port: number; /** reads every creature's log ahead of the first page, one at a time */ warm(): void; close(): Promise<void> }
 const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
-export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'unmentioned'; at: number | null; text: string }
+export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'nightly' | 'unmentioned'; at: number | null; text: string }
 /** How loud an alert is on Now: danger needs the owner, warn is worth a look. Security alerts cannot be put away. */
 const ALERT_LEVEL: Record<Alert['kind'], 'danger' | 'warn'> = {
-  chain: 'danger', tampered: 'danger', 'pause-undone': 'danger', unmentioned: 'danger', login: 'warn', gap: 'warn', sensors: 'warn', mirror: 'warn',
+  chain: 'danger', tampered: 'danger', 'pause-undone': 'danger', unmentioned: 'danger', login: 'warn', gap: 'warn', sensors: 'warn', mirror: 'warn', nightly: 'warn',
 }
 const SECURITY_ALERTS = new Set<Alert['kind']>(['chain', 'tampered', 'pause-undone'])
 export const withLevel = (a: Alert) => ({ ...a, level: ALERT_LEVEL[a.kind], security: SECURITY_ALERTS.has(a.kind) })
@@ -762,6 +766,11 @@ function makeSite(o: SiteOptions) {
     return null
   }
 
+  function nightlyAlert(): Alert | null {
+    const t = setupData ? nightlyTrouble(readNightly(setupData), now()) : null
+    return t && { kind: 'nightly', ...t }
+  }
+
   /** Only what can keep running or run again later, or was done as another person of the computer (other files and connections stay leads in the tab), and was not called fine. */
   function hotLeads(soon = false): Marked[] {
     const hot = leadsFor(ASLEEP_DAYS, soon).leads.filter((l) => l.highlight && (l.persistent || (LONG_KINDS.has(l.kind) && (l.kind !== 'process' || l.longRunning || l.outward))))
@@ -896,7 +905,7 @@ function makeSite(o: SiteOptions) {
     const alerts = watch.alerts(local)
     const c = chainAlert(soon)
     if (c) alerts.unshift(c)
-    for (const f of [gapAlert, sensorsAlert, mirrorAlert, ...(soon ? [] : [unmentionedAlert])]) {
+    for (const f of [gapAlert, sensorsAlert, mirrorAlert, nightlyAlert, ...(soon ? [] : [unmentionedAlert])]) {
       try { const a = f(); if (a) alerts.push(a) } catch (err) { console.error('web: alert', err) }
     }
     return alerts
@@ -1307,6 +1316,8 @@ function makeSite(o: SiteOptions) {
       return ['localhost', '127.0.0.1'].includes(u.hostname) && String(req.headers.origin).startsWith('http:') ? Number(u.port || 80) : null
     } catch { return null }
   }
+  /** Where the browser finds this house, as it said itself; the origin was compared with the host before. */
+  const hereAt = (req: IncomingMessage): string | null => { const o = req.headers.origin; return typeof o === 'string' && /^https?:\/\/[^/]{1,250}$/.test(o) ? o : null }
   async function planRoute(req: IncomingMessage, res: ServerResponse, what: string) {
     const method = req.method ?? 'GET'
     if (method === 'GET') {
@@ -1330,12 +1341,12 @@ function makeSite(o: SiteOptions) {
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
     return r
   }
-  /** Where OpenAI, or Google for a channel on YouTube, sends the browser after the sign-in. It may be another browser than the one that is logged in here, so nobody is
+  /** Where OpenAI, Google for a channel on YouTube, or evoflock.com for GitHub sends the browser after the sign-in. It may be another browser than the one that is logged in here, so nobody is
    *  asked for a login: the word in the address, which only this sign-in has, is what counts. */
   async function planBack(req: IncomingMessage, res: ServerResponse) {
     const state = new URL(req.url!, 'http://127.0.0.1').searchParams.get('state')
     // without one it is nobody's, and leaves no line in the log
-    const what = req.url!.startsWith(`${GOOGLE_BACK}?`) ? 'connection-signed' as const : 'model-plan-finish' as const
+    const what = req.url!.startsWith(`${GOOGLE_BACK}?`) || req.url!.startsWith(`${GITHUB_BACK}?`) ? 'connection-signed' as const : 'model-plan-finish' as const
     const r: Result = state && req.url!.length <= 8000 ? await ask({ do: what, address: `http://127.0.0.1${req.url}` }) : { ok: false, error: 'This is not the end of a sign-in.' }
     if (r.ok) try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: what, ok: true } }) } catch { /* it ran */ }
     const [title, line] = r.ok ? ['You are signed in', 'You can close this page and go back to Evoflock.'] : ['That did not work', r.error ?? 'Start the sign-in again.']
@@ -1405,8 +1416,10 @@ function makeSite(o: SiteOptions) {
       return { creature: remoteId(farHome, host, n), far: { host, life, ...(mark ? { mark } : {}) } }
     },
   } : {}
-  const connectionRoute = connectionPages({ now, portHere, ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, ...farWays, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
+  const connectionRoute = connectionPages({ now, portHere, hereAt, ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, ...farWays, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   const fileRoute = setupData ? housePages({ dir: join(setupData, 'moving'), ask, json, readBody, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
+  const keeping = setupData ? keepFor(join(setupData, 'kept'), now) : null
+  const nightlyRoute = keeping ? nightlyPages({ ask, json, readBody, keeping, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
   const experimentRoute = experimentPages({ ask, json, readBody, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
   const END_MAX = 5
@@ -1895,6 +1908,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('connection-')) return json(res, 400, { ok: false, error: 'connections have routes of their own' })
     if (c.do.startsWith('mix-') || c.do === 'family-get' || c.do.startsWith('costs-') || c.do === 'lab-set') return json(res, 400, { ok: false, error: 'mixing, the family and the costs have routes of their own' })
     if (c.do.startsWith('house-')) return json(res, 400, { ok: false, error: 'the file of the house has routes of its own' })
+    if (c.do.startsWith('nightly-')) return json(res, 400, { ok: false, error: 'the nightly copy has routes of its own' })
     if (c.do.startsWith('bounds-')) return json(res, 400, { ok: false, error: 'what it may use has a route of its own' })
     if (c.do.startsWith('catch-')) return json(res, 400, { ok: false, error: 'the chat has routes of its own' })
     if (c.do.startsWith('trial-')) return json(res, 400, { ok: false, error: 'the lab has routes of its own' })
@@ -2048,6 +2062,8 @@ function makeSite(o: SiteOptions) {
 
     // another program, which has a key of its own
     if (o.starts && await o.starts.outside(req, res, path)) return
+    // another home that saves itself here: each request is signed with the code it was given
+    if (ownModels && keeping && await keeping.route(req, res, path, url.searchParams)) return
     if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
       const origin = req.headers.origin
       if (origin !== undefined) {
@@ -2061,7 +2077,7 @@ function makeSite(o: SiteOptions) {
     if (method === 'POST' && path === '/login') return login(req, res)
     // a new host pairing: it proves it holds a code; no login, few tries
     if (method === 'POST' && path === '/api/hosts/accept' && fed) return accept(req, res)
-    if (method === 'GET' && ((path === '/auth/callback' && ownModels) || path === GOOGLE_BACK)) return planBack(req, res)
+    if (method === 'GET' && ((path === '/auth/callback' && ownModels) || path === GOOGLE_BACK || path === GITHUB_BACK)) return planBack(req, res)
     if (!authed(req)) return json(res, 401, { error: 'login required' })
     const plan = /^\/api\/plans\/chatgpt(\/\w+)?$/.exec(path)
     if (plan && ownModels) return planRoute(req, res, plan[1] ?? '')
@@ -2081,6 +2097,7 @@ function makeSite(o: SiteOptions) {
     if (ownModels && await connectionRoute(req, res, path, url.searchParams)) return
     if (ownModels && await houseRoute(req, res, path)) return
     if (ownModels && fileRoute && await fileRoute(req, res, path, url.searchParams)) return
+    if (ownModels && nightlyRoute && await nightlyRoute(req, res, path)) return
     if (ownModels && await trialRoutes.route(req, res, path, url.searchParams)) return
     if (ownModels && await experimentRoute(req, res, path)) return
     if (ownModels && roleRoutes && await roleRoutes.route(req, res, path, url.searchParams)) return
@@ -2223,6 +2240,18 @@ function makeSite(o: SiteOptions) {
       if (gg && !o.scoped) {
         const q = url.searchParams, r = await ask({ do: 'genome-give', id: gg[1]!, ...(q.has('with') ? { with: q.get('with')!.split(',') } : {}), ...(q.has('name') ? { name: q.get('name')! } : {}), ...(q.has('by') ? { by: q.get('by')! } : {}), ...(q.has('licence') ? { licence: q.get('licence')! } : {}), ...(q.has('edition') ? { edition: Number(q.get('edition')) } : {}) })
         return r.ok ? json(res, 200, { genome: r.genome }) : refusal(res, r)
+      }
+      // the files that one brings along, and each of them to read: never as something the page would run
+      const gb = /^\/api\/genomes\/([a-z0-9]{12})\/files(?:\/(\d{1,3}))?$/.exec(path)
+      if (gb && !o.scoped) {
+        const r = await ask(gb[2] === undefined ? { do: 'genome-files', id: gb[1]! } : { do: 'genome-file', id: gb[1]!, n: Number(gb[2]) })
+        if (!r.ok) return refusal(res, r)
+        if (gb[2] === undefined) return json(res, 200, r.brings)
+        const g = await ask({ do: 'genome-get', id: gb[1]! }), name = g.genome?.files?.[Number(gb[2])]?.path.split('/').at(-1) ?? 'file', data = Buffer.from(r.data ?? '', 'base64'), t = contentType(name), picture = t.type.startsWith('image/')
+        const type = picture ? t.type : isText(data) ? 'text/plain; charset=utf-8' : 'application/octet-stream'
+        res.writeHead(200, { 'content-type': type, 'content-length': String(data.length), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox",
+          'content-disposition': `${type === 'application/octet-stream' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}` })
+        return res.end(data)
       }
       const gf = /^\/api\/genomes\/([a-z0-9]{12})(\/file)?$/.exec(path)
       if (gf && !o.scoped) {

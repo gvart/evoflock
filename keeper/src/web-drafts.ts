@@ -15,7 +15,7 @@ import { isCategory, type Purposes } from './purposes.ts'
 export type Draft = { /** draftMark: the same wherever a copy lies */ id: string; name: string; at: number
   /** the agent here that wrote it; null: a practice made it, or the person brought it */ by: { id: number; name: string | null } | null
   /** wrote: by an agent here; grown: in a practice here; brought: by the person */ how: 'wrote' | 'grown' | 'brought'; /** what it is for */ category: Category
-  about: string | null; skills: number; needs: Needs | null; /** lines to look at twice */ odd: number
+  about: string | null; /** how many files it brings along */ files?: number; skills: number; needs: Needs | null; /** lines to look at twice */ odd: number
   /** it took a test or a benchmark here */ tested: boolean; /** its file in the lab, once it is there */ genome: string | null; /** the files it was sent with in Talk */ sent?: string[]; older: { id: string; at: number; sent?: string[] }[] }
 type One = Omit<Draft, 'older' | 'category'> & { file: Genome; /** what it says of itself */ says?: Category }
 
@@ -31,7 +31,7 @@ export function draftRoutes(c: {
   purposes: Purposes; readBody(req: IncomingMessage): Promise<unknown>
   json(res: ServerResponse, status: number, v: unknown): void; log(payload: Record<string, unknown>): void
 }) {
-  const oneOf = (g: Genome, x: Pick<One, 'at' | 'by' | 'how'> & { genome?: string; tested?: boolean; sent?: string[]; says?: Category }): One => ({ id: draftMark(g), name: g.name, about: g.genes.self ?? null, skills: g.genes.skills?.length ?? 0, needs: g.needs ?? null, odd: oddOf(g).length, file: g, genome: null, tested: false, ...x })
+  const oneOf = (g: Genome, x: Pick<One, 'at' | 'by' | 'how'> & { genome?: string; tested?: boolean; sent?: string[]; says?: Category }): One => ({ id: draftMark(g), name: g.name, about: g.genes.self ?? null, ...(g.files?.length ? { files: g.files.length } : {}), skills: g.genes.skills?.length ?? 0, needs: g.needs ?? null, odd: oddOf(g).length, file: g, genome: null, tested: false, ...x })
   // its category stands beside the genome, which has no place for it
   type Read = { g: Genome; says?: Category } | { name: string | null; why: string }
   const read = (text: string): Read => {

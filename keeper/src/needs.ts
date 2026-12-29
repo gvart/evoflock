@@ -64,7 +64,7 @@ export type Needs = { creatures: Row[]; others: Loose[]; /** what they wrote tha
 const MIN = 60_000
 const STOPPED_AFTER = 20 * MIN // as the page has it: its program says once a minute that it runs
 const TRY_MS = 10 * MIN // told to wake, it has this long to do so before it is listed again
-const MACHINE = new Set<Alert['kind']>(['gap', 'sensors', 'mirror'])
+const MACHINE = new Set<Alert['kind']>(['gap', 'sensors', 'mirror', 'nightly'])
 const NEAR = 0.9, TWICE = 2, MUCH = 1, MUCH_NEW = 5
 const RANK = { danger: 0, warn: 1, info: 2 }
 

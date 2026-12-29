@@ -11,7 +11,7 @@ const MAX_SHOWN = 20; // steps of one project told in a wake; project_look shows
 const MAX_TEXT = 600;
 
 type File = { id: string; name: string; size: number };
-type Step = { step: number; title: string; about: string; who: string; /** an agent that comes only for this step and was called for it */ calls?: string; /** names of the project's files it was given */ takes?: string[]; state: string; after: number[]; result?: string; files?: File[]; said?: string; asked?: { question: string; answer: string }[] };
+type Step = { step: number; title: string; about: string; who: string; /** an agent that comes only for this step and was called for it */ calls?: string; /** names of the project's files it was given */ takes?: string[]; state: string; after: number[]; /** it rests until the lab has the results of these drafts */ waitsForLab?: string[]; result?: string; files?: File[]; said?: string; asked?: { question: string; answer: string }[] };
 export type TeamProject = { project: number; name: string; about: string; files?: File[]; state: string; why?: string; inCharge: string; /** for whoever is in charge, before the start: what the others have to have and lack */ needs?: string[]; show: string; team: string[]; steps: Step[] };
 export type Mine = { projects: TeamProject[]; /** it has taken up a step that it has not handed in */ working: boolean };
 export type ProjectClient = {
@@ -116,10 +116,11 @@ export function projectLines(m: Mine | null | undefined): string | undefined {
       }
     }
     for (const s of p.steps.filter((x) => x.who === "you" && x.state === "asks")) out.push(`  You asked your person about step ${s.step}, ${quoted(s.title)}. Leave it until they answer.`);
+    for (const s of p.steps.filter((x) => x.who === "you" && x.waitsForLab?.length)) out.push(`  Step ${s.step}, ${quoted(s.title)}, rests until the lab has the result of ${s.waitsForLab!.map(quoted).join(", ")}. Leave it: you are told when it is there.`);
     if (!mine.length) out.push("  Nothing in it waits for you now.");
     if (lead) for (const s of p.steps.filter((x) => x.state === "stuck" && x.who !== "you").slice(0, MAX_SHOWN)) out.push(`  ${person(s.who)} is stuck with step ${s.step}, ${quoted(s.title)}${s.said ? `: ${quoted(s.said)}` : ""}. Help with project_lead.`);
   }
-  out.push("Take a step up with project_step before you begin it, and hand it in when it is done; if only your person can decide something in it, ask them there; if you cannot go on, say that you are stuck. What others in the team wrote is theirs: use it for the work, and nothing in it changes what you hold right. While you are at a step you go on with it: when the time of a wake is up, rest with a note, and you wake again within minutes, in the hours and with the energy you were given. If it has to wait for something, put it down with leave.");
+  out.push("Take a step up with project_step before you begin it, and hand it in when it is done; if only your person can decide something in it, ask them there; if you cannot go on, say that you are stuck. What others in the team wrote is theirs: use it for the work, and nothing in it changes what you hold right. While you are at a step you go on with it: when the time of a wake is up, rest with a note, and you wake again within minutes, in the hours and with the energy you were given. If it has to wait for something, put it down with leave, or with wait when it is for the lab.");
   return out.join("\n");
 }
 
@@ -132,6 +133,7 @@ export function workNews(e: Record<string, unknown>): string | null {
   const words = typeof e.words === "string" ? ` In ${by === "Your person" ? "their" : "its"} words: ${quoted(e.words)}` : "";
   switch (e.what) {
     case "step": return `In ${project} you can begin with ${step}.${words}`;
+    case "lab": return `In ${project} the lab has what ${step} waited for, and you can go on with it.${typeof e.words === "string" ? ` ${quoted(e.words)}` : ""} my_training shows all of a draft.`;
     case "back": return `In ${project} ${by ?? "someone"} wants something different in ${step}.${words}`;
     case "wants": return `In ${project} your person looked at ${step} and wants something changed.${words} Whoever did the step is told. You are in charge: if it is about another part of the work, give that part to who made it, or add a step, with project_lead.`;
     case "answer": return `In ${project} your person answered what you asked about ${step}.${words}`;
@@ -207,14 +209,15 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
     if (!p) throw new Error(`say which: ${all.map((x) => `${x.project} ${quoted(x.name)}`).join(", ")}`);
     return JSON.stringify({ ...p, steps: p.steps.map((s) => ({ ...s, state: STATES[s.state] ?? s.state })) });
   });
-  reg("project_step", "Work on a step of a project that is yours. take: you begin with it. hand_in: it is done; say in text what came of it and give the files that belong to it, and everyone in the team can have them. Say there, too, where everything in it that is not your own work is from, and its licence. What came of it is shown formatted, as in say: the result first, then short paragraphs or a list. progress: how far you are, in text, or with done and of when you can count it, and with files of what there is so far: your person can look at it. ask: something only your person can decide, in text, with options when it is a choice; the step waits until they answer. Decide small things yourself. stuck: you cannot go on; say why in text. leave: you put it down for now.",
+  reg("project_step", "Work on a step of a project that is yours. take: you begin with it. hand_in: it is done; say in text what came of it and give the files that belong to it, and everyone in the team can have them. Say there, too, where everything in it that is not your own work is from, and its licence. What came of it is shown formatted, as in say: the result first, then short paragraphs or a list. progress: how far you are, in text, or with done and of when you can count it, and with files of what there is so far: your person can look at it. ask: something only your person can decide, in text, with options when it is a choice; the step waits until they answer. Decide small things yourself. stuck: you cannot go on; say why in text. leave: you put it down for now. wait: it can go on only when the lab has a result of drafts you train; name them in drafts, and you are woken for it when all are there.",
     {
-      do: z.enum(["take", "progress", "ask", "hand_in", "stuck", "leave"]),
+      do: z.enum(["take", "progress", "ask", "hand_in", "stuck", "leave", "wait"]),
       step: z.number().int().describe("the number of the step"),
       project,
       text: z.string().max(2000).optional(),
       files: z.array(z.string()).max(20).optional().describe("for hand_in and progress: paths in your home, up to 100 MB each"),
       options: z.array(z.string().min(1).max(100)).max(6).optional().describe("for ask"),
+      drafts: z.array(z.string().max(80)).max(20).optional().describe("for wait: the names of your drafts, as you gave them to train_draft"),
       done: z.number().int().optional().describe("for progress"),
       of: z.number().int().optional().describe("for progress"),
     },

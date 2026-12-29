@@ -5,6 +5,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { claudeAway, makeClaudeLab, PLAN_MODELS, PlanFull, readSaid, type Login, type RunClaude } from '../src/claude-lab.ts'
+import { tooLittle } from '../src/lab-ask.ts'
 import { planRefuses, planSays, TOKEN } from './fixtures/claude.ts'
 import { lab, says, TIDE } from './fixtures/trials-lab.ts'
 
@@ -30,6 +31,7 @@ test('the lab stops at its part of the five hours, and of the week, and goes on 
   await w.lab.ask(SONNET, Q, never)
   await assert.rejects(w.lab.ask(SONNET, Q, never), (err: Error) => err instanceof PlanFull && /leaves the rest to your agents\. It can go on from 14:00/.test(err.message))
   assert.equal(w.lab.use(1).until, T0 + HOUR)
+  assert.match(tooLittle({ short: 'plan', plan: w.lab.use(1) }), /It can go on from 14:00, or take another model\.$/)
   assert.match((await w.lab.mayWake())!, /used its part/)
   w.at.now = T0 + HOUR + 1
   used.five = 0; used.week = 0.6

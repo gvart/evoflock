@@ -18,7 +18,7 @@ export type ProjectState = 'planning' | 'planned' | 'running' | 'paused' | 'done
 export type StepState = 'waits' | 'ready' | 'working' | 'asks' | 'shown' | 'stuck' | 'done' | 'dropped'
 export type Who = { id: number; name: string | null }
 export type StepView = {
-  id: number; n: number; title: string; about: string; /** null: the owner */ who: Who | null; /** an agent that comes only for this step, called when it can begin; whoever does the step checks what it made and hands it in */ calls: Who | null; /** which of the project's files the one called gets; it gets no other of them */ takes: FileRef[]; /** how often it was called for it */ tries: number; state: StepState; since: number; /** the numbers of the steps it rests on */ after: number[]
+  id: number; n: number; title: string; about: string; /** null: the owner */ who: Who | null; /** an agent that comes only for this step, called when it can begin; whoever does the step checks what it made and hands it in */ calls: Who | null; /** which of the project's files the one called gets; it gets no other of them */ takes: FileRef[]; /** how often it was called for it */ tries: number; state: StepState; /** it waits for the results of these drafts in the lab */ lab: string[] | null; since: number; /** the numbers of the steps it rests on */ after: number[]
   result: string | null; files: FileRef[]; /** the last words about it: why it was sent back, or where it is stuck */ said: string | null; spent: number; /** of the plan's week, 0 to 1 */ week: number
   /** how long whoever planned it thinks it takes, in minutes */ minutes: number | null; /** worked on so far, in ms */ worked: number
   /** what there is of it before it is done */ progress: Progress | null; /** what the owner is asked now */ question: { text: string; options: string[] } | null; answers: { question: string; answer: string; at: number }[]
@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS handovers (id INTEGER PRIMARY KEY, of INTEGER NOT NUL
 const COLUMNS: [table: string, name: string, type: string][] = [
   ['projects', 'plan', 'INTEGER NOT NULL DEFAULT 1'], /* the owner changed the plan: it is not made anew over that */ ['projects', 'own', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'gives', 'TEXT'], ['projects', 'files', "TEXT NOT NULL DEFAULT '[]'"], ['projects', 'seen_at', 'INTEGER NOT NULL DEFAULT 0'],
   /* the owner gave its last step to somebody else, while there was only a plan */ ['team', 'spare', 'INTEGER NOT NULL DEFAULT 0'],
+  /* the drafts in the lab whose results it waits for, as a list of names; null: none */ ['steps', 'lab', 'TEXT'],
   ['steps', 'minutes', 'INTEGER'], ['steps', 'progress', 'TEXT'], ['steps', 'handed_at', 'INTEGER'],
   /* an agent that comes for a task is called for this step: who, and the job of the last call (null: to be called, 0: it could not be) */ ['steps', 'calls', 'INTEGER'], ['steps', 'calls_life', 'INTEGER'], ['steps', 'called', 'INTEGER'], /* which of the project's files the one called for it gets: their ids */ ['steps', 'takes', "TEXT NOT NULL DEFAULT '[]'"],
   /* what its doer was then: see steady.ts */ ['works', 'made', 'TEXT'],
@@ -88,7 +89,7 @@ const COLUMNS: [table: string, name: string, type: string][] = [
 ]
 type Row = Record<string, unknown>
 type Project = { id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; most_week: number | null; most_hours: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number }
-type Step = { calls: number | null; calls_life: number | null; called: number | null; takes: string; id: number; project: number; n: number; title: string; about: string; who: number; who_life: number; state: StepState; result: string | null; result_by: number | null; files: string; said: string | null; said_by: number | null; up: number; given: number; by: number; since: number; minutes: number | null; progress: string | null; handed_at: number | null }
+type Step = { lab: string | null; calls: number | null; calls_life: number | null; called: number | null; takes: string; id: number; project: number; n: number; title: string; about: string; who: number; who_life: number; state: StepState; result: string | null; result_by: number | null; files: string; said: string | null; said_by: number | null; up: number; given: number; by: number; since: number; minutes: number | null; progress: string | null; handed_at: number | null }
 type Asked = { id: number; text: string; options: string; answer: string | null; answered_at: number | null }
 type Draft = { title: string; about: string; who: Life; after: number[]; minutes: number | null; calls: Life | null; /** as said: ids or names of the project's files */ takes: string[] }
 /** A step for which an agent that comes for a task is to be called now: by whom, with which words and files. */
@@ -120,6 +121,7 @@ const minutesIn = (v: unknown): number | null => {
 const same = (a: Life, b: Life) => a.creature === b.creature && a.life === b.life
 const doer = (s: Step): Life => ({ creature: s.who, life: s.who_life })
 const leadOf = (p: Project): Life => ({ creature: p.lead, life: p.lead_life })
+const labOf = (s: Step): string[] | null => (s.lab === null ? null : JSON.parse(s.lab) as string[])
 const over = (s: Step) => s.state === 'done' || s.state === 'dropped'
 const cents = (n: number) => Math.round(n * 100) / 100
 
@@ -234,7 +236,7 @@ export class Projects {
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
       plan: p.plan, gives: p.gives, fresh: steps.filter((s) => this.isNew(p, s)).length, still: this.noPlan(p),
       alone: this.alone(p), room: p.room, createdAt: p.created_at, startedAt: p.started_at, endedAt: p.ended_at, done: here.filter((s) => s.state === 'done').length, of: here.length,
-      steps: steps.map((s) => ({ id: s.id, n: s.n, title: s.title, about: s.about, who: this.whoIn(p, doer(s)), calls: s.calls === null ? null : { id: s.calls, name: this.people.name(s.calls) }, takes: this.taken(p, s), tries: s.calls === null ? 0 : (this.one('SELECT count(*) AS n FROM step_calls WHERE step = ?', s.id) as { n: number }).n, state: s.state, since: s.since, after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), result: s.result, files: JSON.parse(s.files) as FileRef[], said: s.said, spent: cents(cost.get(s.id)?.usd ?? 0), week: Math.round((cost.get(s.id)?.week ?? 0) * 1000) / 1000, made: made.get(s.id) ?? null,
+      steps: steps.map((s) => ({ id: s.id, n: s.n, title: s.title, about: s.about, who: this.whoIn(p, doer(s)), calls: s.calls === null ? null : { id: s.calls, name: this.people.name(s.calls) }, takes: this.taken(p, s), tries: s.calls === null ? 0 : (this.one('SELECT count(*) AS n FROM step_calls WHERE step = ?', s.id) as { n: number }).n, state: s.state, lab: labOf(s), since: s.since, after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), result: s.result, files: JSON.parse(s.files) as FileRef[], said: s.said, spent: cents(cost.get(s.id)?.usd ?? 0), week: Math.round((cost.get(s.id)?.week ?? 0) * 1000) / 1000, made: made.get(s.id) ?? null,
         minutes: s.minutes, worked: this.worked(s), progress: s.progress === null ? null : JSON.parse(s.progress) as Progress, question: s.state === 'asks' ? this.asks(s) : null, answers: this.answers(s).map((a) => ({ question: a.text, answer: a.answer!, at: a.answered_at! })), handedAt: s.handed_at, fresh: this.isNew(p, s), still: this.still(p, s) })),
     }
   }
@@ -295,7 +297,7 @@ export class Projects {
     this.run('INSERT INTO owed (creature, life, room, data) VALUES (?, ?, ?, ?)', to.creature, to.life, p.room,
       JSON.stringify({ what, project: n, name: p.name, ...(x.step ? { step: x.step.n, title: x.step.title } : {}), ...(x.words ? { words: x.words } : {}), ...(by ? { by } : {}), wakes: x.wakes === true }))
   }
-  private setStep(s: Step, state: StepState): void { this.run('UPDATE steps SET state = ?, since = ? WHERE id = ?', state, this.now(), s.id) }
+  private setStep(s: Step, state: StepState): void { this.run('UPDATE steps SET state = ?, since = ?, lab = NULL WHERE id = ?', state, this.now(), s.id) }
   private setState(p: Project, state: ProjectState, why: Project['why'] = null): void {
     this.run('UPDATE projects SET state = ?, why = ?, ended_at = ? WHERE id = ?', state, why, OPEN.includes(state) ? null : this.now(), p.id)
   }
@@ -305,7 +307,7 @@ export class Projects {
   private stopWork(s: Step): void { this.run('UPDATE works SET to_at = ? WHERE step = ? AND to_at IS NULL', this.now(), s.id) }
 
   /** A step is ready for whoever does it. `quiet`: that one, who works alone, is awake and hears it as the answer to what it did. */
-  private hand(p: Project, s: Step, by: Life | null, what: 'step' | 'back' | 'answer' = 'step', said: string | null = null, quiet = false): void {
+  private hand(p: Project, s: Step, by: Life | null, what: 'step' | 'back' | 'answer' | 'lab' = 'step', said: string | null = null, quiet = false): void {
     this.setStep(s, 'ready')
     this.run(`UPDATE steps SET up = 0${what === 'back' ? ', called = NULL' : ''} WHERE id = ?`, s.id)
     if (!quiet) this.tell(p, doer(s), what, { step: s, words: said, by, wakes: true })
@@ -314,7 +316,7 @@ export class Projects {
   private advance(id: number, by: Life | null, quiet = false): void {
     const p = this.project(id)
     if (p.state !== 'running') return
-    for (const s of this.steps(p)) if (s.state === 'waits' && this.restsOn(s).every(over)) this.hand(p, s, by, 'step', null, quiet)
+    for (const s of this.steps(p)) if (s.state === 'waits' && s.lab === null && this.restsOn(s).every(over)) this.hand(p, s, by, 'step', null, quiet)
     const all = this.steps(p)
     if (all.every(over) && all.some((s) => s.state === 'done')) {
       this.setState(p, 'done')
@@ -460,7 +462,7 @@ export class Projects {
     const next = this.stepOf(p, s.id)
     this.note(p, by, 'gave', next, `${to.creature === PERSON ? 'you' : this.nameIn(p, to) ?? `number ${to.creature}`}${said ? `: ${said}` : ''}`)
     this.replanned(p, by)
-    if (s.state === 'waits' || s.state === 'shown') return
+    if ((s.state === 'waits' && s.lab === null) || s.state === 'shown') return
     if (p.state === 'running') this.hand(p, next, by, 'step', said)
     else this.setStep(next, 'ready')
   }
@@ -871,7 +873,7 @@ export class Projects {
       const name = (l: Life) => (l.creature === PERSON ? 'your person' : same(l, me) ? 'you' : team.some((t) => same(t, l)) ? this.nameIn(p, l) ?? 'a newcomer' : 'someone')
       const read = (t: string | null, by: number | null) => (t === null || by === PERSON || by === me.creature ? t : chat.readableFor(me, t))
       return { project: p.mine, name: p.name, about: p.about, ...(p.files === '[]' ? {} : { files: (JSON.parse(p.files) as FileRef[]).map((f) => ({ id: f.id, name: chat.readableFor(me, f.name), size: f.size })) }), state: p.state, ...(p.why === 'money' ? { why: 'what it may use is used up' } : {}), inCharge: name(leadOf(p)), ...(same(leadOf(p), me) && ['planning', 'planned'].includes(p.state) ? (() => { const l = this.needsOf(p).filter((n) => n.who.id !== me.creature).flatMap((n) => lackLines(n.who.name ?? 'an agent', n.lack)); return l.length ? { needs: l } : {} })() : {}), show: p.show, team: team.filter((l) => !same(l, me)).map(name),
-        steps: this.steps(p).filter((s) => s.state !== 'dropped').map((s) => ({ step: s.n, title: read(s.title, s.by), about: read(s.about, s.by), who: name(doer(s)), state: s.state, after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), ...(s.calls === null ? {} : { calls: this.people.name(s.calls) ?? 'an agent', takes: this.taken(p, s).map((f) => chat.readableFor(me, f.name)) }),
+        steps: this.steps(p).filter((s) => s.state !== 'dropped').map((s) => ({ step: s.n, title: read(s.title, s.by), about: read(s.about, s.by), who: name(doer(s)), state: s.state, after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), ...(s.lab === null ? {} : { waitsForLab: labOf(s)!.map((d) => read(d, s.who)) }), ...(s.calls === null ? {} : { calls: this.people.name(s.calls) ?? 'an agent', takes: this.taken(p, s).map((f) => chat.readableFor(me, f.name)) }),
           ...(s.minutes === null ? {} : { minutes: s.minutes }), ...(() => { const a = this.answers(s); return a.length ? { asked: a.map((x) => ({ question: read(x.text, s.who), answer: x.answer })) } : {} })(),
           ...(s.result === null ? {} : { result: read(s.result, s.result_by) }), ...(s.files === '[]' ? {} : { files: (JSON.parse(s.files) as FileRef[]).map((f) => ({ id: f.id, name: chat.readableFor(me, f.name), size: f.size })) }), ...(s.said === null ? {} : { said: read(s.said, s.said_by) }) })) }
     }) }
@@ -895,7 +897,7 @@ export class Projects {
       const s = this.byNumber(p, v.step)
       if (!same(doer(s), me)) throw new No('somebody else does this step', 403)
       if (p.state !== 'running') throw new No(p.why === 'money' ? 'what this project may use is used up: leave it until your person gives it more' : 'this project does not run now', 409)
-      if (!states.includes(s.state)) throw new No(s.state === 'waits' ? 'this step waits for others before it' : s.state === 'shown' ? 'you handed it in; your person looks at it' : over(s) ? 'this step is over' : s.state === 'asks' ? 'you asked your person something about it; you are told when they answer' : s.state === 'stuck' ? 'you said you are stuck with it; whoever helps you will tell you' : s.state === 'working' ? 'you are at it already' : 'take it up first', 409)
+      if (!states.includes(s.state)) throw new No(s.lab !== null ? 'this step rests until the lab has a result; take it up first if you want to go on before that' : s.state === 'waits' ? 'this step waits for others before it' : s.state === 'shown' ? 'you handed it in; your person looks at it' : over(s) ? 'this step is over' : s.state === 'asks' ? 'you asked your person something about it; you are told when they answer' : s.state === 'stuck' ? 'you said you are stuck with it; whoever helps you will tell you' : s.state === 'working' ? 'you are at it already' : 'take it up first', 409)
       return s
     }
     const say = (t: string) => ({ ok: true, say: t, working: this.workingOn(me) !== undefined })
@@ -913,7 +915,8 @@ export class Projects {
     }
     switch (what) {
       case 'take': return this.tx(() => {
-        const s = mineStep(['ready']), at = this.workingOn(me)
+        // one that waits for the lab can be taken up before that
+        const s = mineStep(this.byNumber(p, v.step).lab === null ? ['ready'] : ['waits']), at = this.workingOn(me)
         if (at) throw new No(`you are at another step: ${JSON.stringify(at.title)}. Hand it in or leave it first`, 409)
         if (this.broke(p)) throw new No('what this project may use is used up: leave it until your person gives it more', 409)
         if ((this.one('SELECT count(*) AS n FROM works WHERE step = ?', s.id) as { n: number }).n >= MAX_TAKEN) throw new No('you took this step up very often; say where you are stuck', 429)
@@ -923,6 +926,16 @@ export class Projects {
         return say('It is yours. Hand it in when it is done.')
       })
       case 'leave': return this.tx(() => { const s = mineStep(['working']); this.stopWork(s); this.setStep(s, 'ready'); this.note(p, me, 'left', s); return say('You left it for now. It waits for you.') })
+      // the names were looked up in the lab before this
+      case 'wait': return this.tx(() => {
+        const s = mineStep(['ready', 'working']), drafts = v.drafts as string[]
+        this.stopWork(s)
+        this.setStep(s, 'waits')
+        this.run('UPDATE steps SET lab = ? WHERE id = ?', JSON.stringify(drafts), s.id)
+        this.note(p, me, 'waits for the lab', s, drafts.join(', '))
+        const next = this.alone(p) ? this.goOn(me) : null
+        return say(`Step ${s.n} rests until the lab has the result of ${drafts.map((d) => JSON.stringify(d)).join(', ')}. Nothing in it is yours to do until then; you are woken for it, so do not look again and again.${next ? ` ${next}` : ''}`)
+      })
       case 'hand_in': {
         const s = mineStep(['ready', 'working']), result = text(v.text, 'what came of it', MAX_RESULT)
         if (!result) throw new No('say in a few words what came of it')
@@ -1074,6 +1087,18 @@ export class Projects {
   }
 
   // ---- looked at every minute
+  /** The steps that wait for the lab, with whose drafts those are. */
+  labWaits(): { step: number; by: Life; drafts: string[] }[] { return this.all<Step>("SELECT s.* FROM steps s JOIN projects p ON p.id = s.project WHERE s.lab IS NOT NULL AND s.state = 'waits' AND p.state = 'running'").map((s) => ({ step: s.id, by: doer(s), drafts: labOf(s)! })) }
+  /** The lab has what a step waited for: whoever does it can go on. */
+  labThere(step: number, said: string): void {
+    this.tx(() => {
+      const s = this.one<Step>("SELECT * FROM steps WHERE id = ? AND lab IS NOT NULL AND state = 'waits'", step), p = s && this.project(s.project)
+      if (!p || p.state !== 'running') return
+      this.note(p, null, 'lab', s, labOf(s)!.join(', '))
+      if (this.restsOn(s).every(over)) this.hand(p, s, null, 'lab', short(said, MAX_SAID))
+      else this.setStep(s, 'waits')
+    })
+  }
   /** Whoever has died, lives on its own now, or comes only for tasks, is in no team any more; and what is still owed is told. */
   settle(): void {
     const gone = (l: Life) => { const x = this.people.life(l.creature); return x !== undefined && (x === null || x.id !== l.life || x.alone || !!this.people.comes?.(l.creature)) }

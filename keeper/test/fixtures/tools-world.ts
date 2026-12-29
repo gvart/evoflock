@@ -7,6 +7,8 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { connectionsFrom } from '../../../engine/src/connections.ts'
 import type { AskView } from '../../src/connection-asks.ts'
+import { kindOf, type May, type Values } from '../../src/connection-kinds.ts'
+import { readStore, saveStore } from '../../src/connection-store.ts'
 import { pathsOf } from '../../src/creatures.ts'
 import { saveDesk } from '../../src/models.ts'
 import { startRelay } from '../../src/relay.ts'
@@ -25,23 +27,28 @@ export async function world(t: TestContext, kind: string, values: Record<string,
   await new Promise((r) => s.close(r))
   const w = accountsWorld({ relayPort })
   saveDesk(w.m.models, { timeZone: 'Europe/Berlin', ask: WORD })
-  const relay = await startRelay({ dir: w.m.models, connections: w.m.connections, port: relayPort, host: '127.0.0.1', keyOf: () => null, spend: untouched, asks: join(w.m.root, 'asks.db'), files: join(w.m.root, 'files'), uses: join(w.m.root, 'uses.db'), ...relayMore })
+  const relay = await startRelay({ dir: w.m.models, connections: w.m.connections, port: relayPort, host: '127.0.0.1', keyOf: () => null, spend: untouched, asks: join(w.m.root, 'asks.db'), files: join(w.m.root, 'files'), uses: join(w.m.root, 'uses.db'), github: join(w.m.root, 'github.sealed'), ...relayMore })
   t.after(() => relay.close())
   const send = async (c: Record<string, unknown>) => { const r = await w.m.s.handle(c); plain(r); return r }
-  const r = await send({ do: 'connection-add', set: { kind, name: 'It', values, may, ...more } })
-  assert.equal(r.ok, true, r.error)
-  const id = r.connect!.about!.id
+  let id = 'c1a2b3c4d5e6'
+  // one that only a sign-in makes
+  if (kindOf(kind)?.signs === 'github') saveStore(w.m.connections, { ...readStore(w.m.connections), connections: [{ id, name: 'It', kind, guide: '', values: values as Values, may: may as May, given: [], ...more }] })
+  else {
+    const r = await send({ do: 'connection-add', set: { kind, name: 'It', values, may, ...more } })
+    assert.equal(r.ok, true, r.error)
+    id = r.connect!.about!.id
+  }
   await send({ do: 'connection-give', id, creature: 2, give: true })
   /** nobody has to ask */
   const free = () => send({ do: 'connection-asks', creature: 2, asks: false })
   const { token } = JSON.parse(readFileSync(join(pathsOf(w.m.roots, 2).data, 'control', 'connect.json'), 'utf8')), dir = join(w.m.root, 'view')
   mkdirSync(join(dir, 'control'), { recursive: true })
   writeFileSync(join(dir, 'control', 'connect.json'), JSON.stringify({ url: `http://127.0.0.1:${relay.port}`, token }))
-  const its = connectionsFrom(dir)!
+  const its = connectionsFrom(dir, 'Moss "the" first')!
   const raw = async (method: string, path: string, body?: unknown) => { const r = await its.use(id, { method, path, ...(body === undefined ? {} : { body: Buffer.from(JSON.stringify(body)).toString('base64') }) }), bytes = Buffer.from(r.body, 'base64'); plain(bytes.toString('latin1')); return { ...r, bytes } }
   const use = async (tool: string, a: object = {}) => { const r = await raw('POST', `/tools/${tool}`, a); if (r.waits) return { waits: r.waits }; const text = r.bytes.toString(); return r.headers['content-type'] === 'application/json' ? JSON.parse(text) : { status: r.status, text } }
   const person = async (path: string, body?: object) => { const r = await fetch(`http://127.0.0.1:${relay.port}/asks${path}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${WORD}` }, ...(body ? { body: JSON.stringify(body) } : {}) }); const v = await r.json() as { asks: AskView[]; ask: AskView }; plain(v); return v }
   const test = async () => (await send({ do: 'connection-test', id })).connect!.test!
   const uses = async () => (await send({ do: 'connection-uses', id })).connect!.uses!.map((u) => [u.does, u.path, u.status])
-  return { w, relay, id, its, send, free, raw, use, person, test, uses, dir: w.m.connections }
+  return { w, relay, id, its, send, free, raw, use, person, test, uses, view: dir, dir: w.m.connections }
 }

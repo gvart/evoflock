@@ -31,6 +31,7 @@ export function stepNow(p) {
 function far(p, s) {
   if (!s) return ''
   const g = s.progress, on = g?.of ? `${g.done} of ${g.of}` : ''
+  if (s.lab) return 'Waits for a result of the Lab'
   if (s.state === 'working') return g ? [on || g.text, when(g.at)].filter(Boolean).join(', ') : 'Works on it'
   return s.state === 'ready' ? (s.who ? 'Begins soon' : 'It is your turn') : ''
 }

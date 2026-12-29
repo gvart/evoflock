@@ -1,5 +1,5 @@
 import type { Does } from './connection-asks.ts'
-import type { Values } from './connection-kinds.ts'
+import type { May, Values } from './connection-kinds.ts'
 import { Refused } from './formats.ts'
 import { pieceOf, type Held } from './held-files.ts'
 
@@ -11,7 +11,7 @@ export type File = { name: string; data: Buffer; held?: Held }
 export const sizeOfFile = (f: File): number => f.held?.size ?? f.data.length
 export const partOf = (f: File, from: number, length: number): Buffer => (f.held ? pieceOf(f.held.path, from, length) : f.data.subarray(from, from + length))
 /** `key`: of this connection as it is now and of who calls, for what is remembered between two calls. */
-export type At = { values: Values; signal: AbortSignal; zone: string; now: number; key: string; /** a large file that whoever calls handed over */ held?(id: string): Held | null }
+export type At = { values: Values; signal: AbortSignal; zone: string; now: number; key: string; /** a large file that whoever calls handed over */ held?(id: string): Held | null; /** what the person set for single projects */ projects?: Record<string, May>; /** whether a branch there was pushed by whoever calls */ mine?(repo: number, branch: string): boolean }
 /** One line of what a person reads before they say yes. */
 export type Line = { name: string; value: string }
 /** `failed`: the tool ran, and says that it did not work. */
@@ -19,6 +19,7 @@ export type Result = { body: Buffer; type: string; failed?: true; /** what came 
 export type Tool = {
   name: string; about: string; /** it only reads */ looks: boolean; does?: Does; input: Record<string, Input>; needs: string[]; /** it takes files */ files?: true; /** what it wants, after "It wants to" */ wants?: string; /** also those too large to come with the call */ large?: true
   /** each use waits for a yes, also where the connection may be used without one: what it does is seen by everyone */ always?: true
+  /** how far whoever calls may go with what these inputs name, such as one project: the stricter of this and of what the connection says holds */ may?(a: Record<string, unknown>, at: At): Promise<May>
   run(a: Record<string, unknown>, at: At, files: File[]): Promise<Result>
   /** For the person: what stands in the place of an input that says little by itself, such as an id. null leaves one out. */
   shows?(a: Record<string, unknown>, at: At, files: File[]): Promise<Record<string, string | Line[] | null>>
