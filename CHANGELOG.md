@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.23.0](https://github.com/gvart/evoflock/compare/v0.22.0...v0.23.0) (2026-12-29)
+
+
+### New
+
+* a web page that an agent sends opens in the chat as it looks ([#291](https://github.com/gvart/evoflock/issues/291)) ([c88f951](https://github.com/gvart/evoflock/commit/c88f951172cbe51ec4390cbe8ff58282e4e4bda4))
+* agents are trained by the films, pictures and sounds they make ([#295](https://github.com/gvart/evoflock/issues/295)) ([746b9b5](https://github.com/gvart/evoflock/commit/746b9b552d7d3b467622078dda288775f453444d))
+* the Lab says how sure a result is, measures again, and names what was meant ([#292](https://github.com/gvart/evoflock/issues/292)) ([a5648dc](https://github.com/gvart/evoflock/commit/a5648dcad161d758b629546079477293f948adbd))
+
+
+### Fixed
+
+* documents on whiteboards show bold and code, and Escape closes a comment ([#290](https://github.com/gvart/evoflock/issues/290)) ([621cdbb](https://github.com/gvart/evoflock/commit/621cdbbec90611a279f6c71675d046432acfd79a))
+
 ## [0.22.0](https://github.com/gvart/evoflock/compare/v0.21.0...v0.22.0) (2026-12-29)
 
 
