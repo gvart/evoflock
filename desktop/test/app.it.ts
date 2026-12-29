@@ -148,6 +148,16 @@ test('"select all" in the menu takes the text one is in, never the whole page', 
   await p.evaluate(() => document.getElementById('copy-me')!.remove())
 })
 
+test('the page may fill the whole screen, for a film, and a frame in it may not', async () => {
+  await page(w.base)
+  const ask = (of: string) => app.evaluate(async ({ BrowserWindow }, [base, js]) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith(base!))!.webContents.executeJavaScript(js!, true) as Promise<string>, [w.base, `(async () => {
+    const f = document.createElement('iframe'); f.allow = 'fullscreen'; document.body.append(f)
+    const el = ${of}; const said = await Promise.race([el.requestFullscreen().then(() => 'whole', () => 'refused'), new Promise((r) => setTimeout(r, 4000, 'no answer'))])
+    if (document.fullscreenElement) await document.exitFullscreen(); f.remove(); return said })()`])
+  assert.equal(await ask('document.body'), 'whole')
+  assert.notEqual(await ask('f.contentDocument.documentElement'), 'whole')
+})
+
 test('the page can’t be led elsewhere: other addresses go to the person’s browser, and only web ones', async () => {
   const p = await page(w.base)
   await app.evaluate(({ shell }) => { const g = globalThis as unknown as { opened: string[] }; g.opened = []; shell.openExternal = async (u) => { g.opened.push(u) } })
