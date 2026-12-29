@@ -112,20 +112,20 @@ function student(df: number): number {
 const mean = (l: number[]) => l.reduce((a, b) => a + b, 0) / l.length
 /** How far off the mean of these may be. As if one more of the best and of the worst had been seen: ten right answers do not
  *  prove that the eleventh is right. */
-function off(l: number[], lo: number, hi: number): number {
+export function offOf(l: number[], lo: number, hi: number): number {
   const all = [...l, lo, hi], m = mean(all)
   return student(all.length - 1) * Math.sqrt(all.reduce((a, x) => a + (x - m) ** 2, 0) / (all.length - 1) / all.length)
 }
 export type Score = (number | null)[]
 const real = (s: Score) => s.filter((x) => x !== null)
 /** Points of 100, and give or take how many. Another ten tasks of the kind would come out within that, 19 times of 20. */
-export const pointsOf = (s: Score): { points: number; give: number } => { const l = real(s); return { points: Math.round(mean(l) * 100), give: Math.min(100, Math.ceil(off(l, 0, 1) * 100)) } }
+export const pointsOf = (s: Score): { points: number; give: number } => { const l = real(s); return { points: Math.round(mean(l) * 100), give: Math.min(100, Math.ceil(offOf(l, 0, 1) * 100)) } }
 export type Change = { by: number; give: number; word: 'better' | 'worse' | 'about the same' }
 /** The same tasks, answered before and after: task by task, as some are harder than others. */
 export function compare(before: Score, after: Score): Change | null {
   const d = before.flatMap((x, i) => { const y = after[i]; return x === null || y === null || y === undefined ? [] : [y - x] })
   if (!d.length) return null
-  const by = mean(d), give = off(d, -1, 1)
+  const by = mean(d), give = offOf(d, -1, 1)
   return { by: Math.round(by * 100), give: Math.ceil(give * 100), word: Math.abs(by) <= give ? 'about the same' : by > 0 ? 'better' : 'worse' }
 }
 

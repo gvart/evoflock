@@ -25,3 +25,8 @@ test("a draft says what it is for, and saying only that anew keeps no earlier on
   assert.equal(JSON.parse(fs.readFileSync(path.join(home, file), "utf8")).category, "writing");
   assert.deepEqual(fs.readdirSync(path.join(home, "drafts")), ["Quill.genome"]);
 });
+
+test("a text that is too long is told by how much", async () => {
+  const { atMost } = await import("../src/at-most.ts"), r = atMost(1000).safeParse("x".repeat(1034));
+  assert.equal(r.error?.issues[0]?.message, "1034 characters, 34 too many (at most 1000)");
+});

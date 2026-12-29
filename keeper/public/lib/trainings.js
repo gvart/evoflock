@@ -14,6 +14,13 @@ export const newest = (l) => l.versions.at(-1)
 export const atWork = (l) => !!l && newest(l).state === 'runs'
 export const inTurn = (l) => !l.stopped && newest(l).state === 'waits'
 export const right = (l) => (l ?? []).filter((x) => x === 1).length
+/** How often a version was measured: its marks are those of all rounds. */
+export const roundsOf = (v) => v?.rounds ?? 1
+/** Tasks of one round, and how many of them were right on average. */
+export const perRound = (v) => v.own.length / roundsOf(v)
+export const average = (v, l = v.own) => Math.round((right(l) / roundsOf(v)) * 10) / 10
+/** Whether another round can be added: only to the newest version, once it is measured. */
+export const canAgain = (l) => { const v = newest(l); return !l.stopped && v.state === 'done' && !!v.sure && !v.past && roundsOf(v) < 5 }
 /** The last version that has a score of the exam that counts now. */
 export const scored = (l) => l.versions.findLast((v) => v.own && !v.past) ?? null
 /** How much of today's part of the plan is used, in percent of that part. */
@@ -38,7 +45,7 @@ export function pips(marks, of, { now = false, label } = {}) {
 }
 const lasts = (ms) => (ms < 60_000 ? '' : `, for ${long(ms)} now`)
 /** What happens right now, in one line. */
-export const doing = (l) => `${{ writing: l.after ? 'The first exam was too easy, so the lab writes a harder one' : 'The lab writes its exam', own: 'Takes the tasks that count', alone: 'The model alone takes the same tasks', practice: 'Practises with other tasks' }[l.now?.doing] ?? 'Begins'}${l.now ? lasts(Date.now() - l.now.since) : ''}`
+export const doing = (l) => `${{ writing: l.after ? 'The first exam was too easy, so the lab writes a harder one' : 'The lab writes its exam', own: newest(l).more ? 'Takes the same tasks once more' : 'Takes the tasks that count', alone: 'The model alone takes the same tasks', practice: 'Practises with other tasks' }[l.now?.doing] ?? 'Begins'}${l.now ? lasts(Date.now() - l.now.since) : ''}`
 /** Why nothing goes on, or that something does. */
 export function standing(l, t = house.training) {
   const v = newest(l)

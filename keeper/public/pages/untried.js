@@ -7,7 +7,7 @@ import { byId, house, living, nameOf, takeDrafts, takeTraining } from '../lib/ho
 import { chip, empty } from '../lib/parts.js'
 import { purpose } from '../lib/purpose.js'
 import { when } from '../lib/time.js'
-import { atWork, choiceOf, chooseLink, doing, inTurn, lineOf, newest, nextDay, pips, right, scored, standing, usedOf, verdict } from '../lib/trainings.js'
+import { atWork, choiceOf, chooseLink, doing, inTurn, lineOf, newest, nextDay, pips, right, roundsOf, scored, standing, usedOf, verdict } from '../lib/trainings.js'
 import { dialog, did, icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { askToTrain, inShort, madeBy } from './draft-parts.js'
@@ -31,7 +31,7 @@ ${of ? html`<div class="tln"><b>The draft</b>${lane(n?.own ?? [], n?.doing === '
 /** How one draft stands, as a row. */
 function row(cx, d, l) {
   const v = l && newest(l), s = l && scored(l), room = l && roomWith(l.by), choice = l && choiceOf(l), to = cx.href('draft', { sub: l ? [d.id, 'training'] : d.id }), busy = cx.state.busy
-  const measured = s ? html`${pips(s.own, s.own.length)}<b>${right(s.own)} of ${s.own.length}</b>` : html`<span class="sm">${!l ? 'Not measured here' : choice || v.picks?.length ? many((v.picks ?? []).length, 'pair', 'pairs') + ' for you to judge' : standing(l)}</span>`
+  const measured = s ? html`${roundsOf(s) > 1 ? html`<span class="sm">${roundsOf(s)} rounds</span>` : pips(s.own, s.own.length)}<b>${right(s.own)} of ${s.own.length}</b>` : html`<span class="sm">${!l ? 'Not measured here' : choice || v.picks?.length ? many((v.picks ?? []).length, 'pair', 'pairs') + ' for you to judge' : standing(l)}</span>`
   const says = choice && room ? chooseLink(cx.href, l, room) : s ? html`${verdict(s)}<span class="sm">alone ${right(s.alone)}</span>` : l ? chip(l.stopped ? 'Stopped' : v.state === 'failed' ? 'Not measured' : v.state === 'runs' ? 'At work' : 'Waits', v.state === 'runs' ? 'on' : '') : html`<button type="button" class="btn" ?disabled=${!!busy} aria-label=${`Train ${d.name}`} onclick=${async () => { cx.set({ busy: d.id }); await did(() => askToTrain(cx, d)); cx.set({ busy: null }) }}>Train</button>`
   return html`<li key=${d.id}><a class="dr-n" href=${to}><span class="dr-f">${drafted(d.name, 40)}</span><span class="dr-w"><b class="el">${d.name}</b>${purpose(d)}</span></a><span class="tr-v">${l ? `Version ${s?.n ?? v.n}` : ''}</span><span class="tr-m">${measured}</span><span class="tr-s">${says}</span><span class="tr-t">${l ? when(v.doneAt ?? v.at) : madeBy(d)}</span></li>`
 }
