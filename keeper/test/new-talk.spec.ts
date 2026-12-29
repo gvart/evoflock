@@ -233,7 +233,7 @@ test('pictures are brought with “Add something”, stand in the message, and o
 test('words have form: typed as marks, put there by buttons and keys, and nothing in them becomes markup', async ({ page }) => {
   const wrong = await enter(page)
   await room(page)
-  await words(page).fill('# Tides\nThe **tower** is _late_, `x * y`, snake_case_name.\n- one\n  - two\n1. first\n\n> said Moss\n\n| Clock | Late |\n|---|---|\n| Tower | <img src=x onerror=alert(1)> |\n\n[here](https://example.com/a) [not](javascript:alert(1))')
+  await words(page).fill('# Tides\nThe **tower** is _late_, `x * y`, snake_case_name.\n- one\n  - two\n1. first\n\n> said Moss\n\n| Clock | Late |\n|---|---|\n| [Tower](https://example.com/t) | <img src=x onerror=alert(1)> |\n\n[here](https://example.com/a) [not](javascript:alert(1))')
   await words(page).press('Enter')
   const said = front(page).locator('.rch').first()
   await expect(said.getByRole('heading', { name: 'Tides' })).toBeVisible()
@@ -244,7 +244,8 @@ test('words have form: typed as marks, put there by buttons and keys, and nothin
   await expect(said.locator('ul ul li')).toHaveText('two')
   await expect(said.locator('blockquote')).toHaveText('said Moss')
   await expect(said.getByRole('cell', { name: '<img src=x onerror=alert(1)>' })).toBeVisible()
-  await expect(said.getByRole('link')).toHaveCount(1)
+  await expect(said.getByRole('link')).toHaveCount(2)
+  await expect(said.getByRole('cell').getByRole('link', { name: 'Tower' })).toHaveAttribute('href', 'https://example.com/t')
   await expect(said.getByRole('link', { name: 'here' })).toHaveAttribute('href', 'https://example.com/a')
   // the keys and the buttons put the marks
   await words(page).fill('tower')

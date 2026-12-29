@@ -64,7 +64,7 @@ export function rich(text) {
     if (f) { const s = []; for (i++; i < lines.length && !lines[i].trim().startsWith(f[1]); i++) s.push(lines[i]); i++; l.push(code(s, f[2])); continue }
     if (RULE.test(x)) { l.push(html`<hr>`); i++; continue }
     if (x.startsWith('>')) { const s = []; for (; i < lines.length && lines[i].startsWith('>'); i++) s.push(lines[i].replace(/^>\s?/, '')); l.push(html`<blockquote>${rich(s.join('\n'))}</blockquote>`); continue }
-    if (ROW.test(x) && SPLIT.test(lines[i + 1] ?? '')) { const head = cells(x), s = []; for (i += 2; i < lines.length && ROW.test(lines[i]); i++) s.push(cells(lines[i])); l.push(table(head.map(inline), s.map((r) => r.map(inline)))); continue }
+    if (ROW.test(x) && SPLIT.test(lines[i + 1] ?? '')) { const head = cells(x), s = []; for (i += 2; i < lines.length && ROW.test(lines[i]); i++) s.push(cells(lines[i])); l.push(table(head.map((c) => inline(c)), s.map((r) => r.map((c) => inline(c))))); continue }
     if (ITEM.test(x)) {
       const s = []
       for (; i < lines.length; i++) {
