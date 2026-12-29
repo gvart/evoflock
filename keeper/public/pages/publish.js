@@ -86,8 +86,10 @@ function leftOut(out) {
   const l = out.filter((o) => o.why !== 'memories')
   return l.map((o) => html`<li class="ok">${icon('check', 17)}<span>${(o.count ?? 1) > 1 ? `${o.count} lines` : 'One line'} ${LEFT[o.why] ?? 'that is private'}${o.text ? html`: <span class="sf">“${cut(o.text, 120)}”</span>` : '.'}</span></li>`)
 }
+/** What the file says it has to have: everybody can read that too. */
+const needsOf = (n) => (n ? [...(n.programs ?? []).map((t) => `The program ${t}`), ...(n.references ?? []).map((t) => `From whoever gives it work: ${t}`), ...(n.internet ? [`The internet: ${n.internet}`] : []), ...(n.memory ? [`${n.memory} GB of memory`] : [])] : [])
 function readStep(cx) {
-  const s = cx.state, g = s.up.r.genome, odd = s.up.odd, parts = partsIn(g.genes, odd)
+  const s = cx.state, g = s.up.r.genome, odd = s.up.odd, needs = needsOf(g.needs), parts = [...partsIn(g.genes, odd), ...(needs.length ? [{ gene: 'needs', title: 'What it needs', lines: needs.map((text) => ({ text, odd: '' })) }] : [])]
   return html`<div class="dr-two pb-read"><section class="k-card"><div><h2>Everybody will see all of this</h2><p class="sm">Look for names of people. The app can’t tell them from other words.</p></div>${readAll(parts)}</section>
 <div class="dr-col"><section class="k-card"><h2>Left out for you</h2><ul class="pb-l"><li class="ok">${icon('check', 17)}<span>Memories and dreams. They never leave this computer.</span></li>${leftOut(s.up.r.out ?? [])}</ul></section>
 ${odd.length ? html`<section class="k-card"><h2 class="pb-w">${icon('warn', 19)}${odd.length === 1 ? 'One line' : `${odd.length} lines`} to look at twice</h2><p class="sm">A command, a link or something like an order. People see this mark too, before they wake it.</p></section>` : ''}
