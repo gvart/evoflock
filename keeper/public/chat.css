@@ -11,7 +11,6 @@
 
 /* where the ones begin that were not read yet: one line over the first of them (`newLine` in lib/chat-parts.js) */
 .nwl8 { display: flex; align-items: center; gap: var(--sp-3); margin: 0; padding: var(--sp-4) 0 var(--sp-3); color: var(--acc); font: var(--fw-2) var(--fs-1)/1.4 var(--f-text); list-style: none } .nwl8 svg { flex: 1; min-width: 0; height: 6px; overflow: hidden; opacity: .7 }
-.tkph .tl > li.nwl8 { display: flex; padding: var(--sp-4) 0 var(--sp-3) var(--sp-7) } .tkph .tl > li.nwl8::before { content: none }
 
 /* what came with a message */
 .mda { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; font-family: var(--f-text) } * + .mda { margin-top: var(--sp-2) }
