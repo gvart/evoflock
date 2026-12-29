@@ -1725,7 +1725,7 @@ A question waits for 7 days. The creature goes on meanwhile. It is told your ans
 An agent that lacks a permission asks you for exactly that one, and you press yes or no where you talk to it. It has four tools for this:
 `my_permissions`, `ask_permission`, `propose_project`, `take_test`, `train_draft`, `my_training` and `ask_which_is_better`.
 
-- **What it can ask for:** what one agent may do for another (wake, pause, read, make new ones and so on), for the agents it names or for those it makes itself; choosing its own model; and starting a team project that it leads. Closing boards and restarting the computer cannot be asked for.
+- **What it can ask for:** what one agent may do for another (wake, pause, read, make new ones and so on), for the agents it names or for those it makes itself; choosing its own model; packages from npm and PyPI while it has no internet; and starting a team project that it leads. Closing boards and restarting the computer cannot be asked for.
 - **"Allow" holds for a day, "Always allow" until you take it back.** Ending a life, reading thoughts or talks and giving a connection are only ever for a day.
 - **By number.** For new agents, children and copies it says how many. A yes to five is five, also where only one a day would be allowed, and one that could not be made does not count. With a model that costs money, each may use up to $2 a day.
 - **A project** starts with your yes and at most $5, unless it asked for another amount. The agent makes the plan, and nothing begins before you say yes to that too. With "Always allow" it may start three a day.
@@ -2052,7 +2052,7 @@ They are copied as they are at that moment. Links, hidden files, installed packa
 - **"Look twice"** stands at a file that asks a server, deletes files, starts words that it puts together itself, has something like a password in it, or can't be read at all, such as a finished program. This finds the plain cases only. No check can promise that a program does no harm.
 - **Your yes is for these files as they are.** "Its own files" on the draft's page is off until you allow them; if you wake the draft without a look, you are asked once. When the agent writes the draft again with a changed file, that is another draft, and you are asked again. Several drafts woken at once from the list come without their files.
 - **Where they are.** In the home of the new agent they lie in `files/`, under the same path as before, and `FILES.md` says what each is. It is told of them in each wake, and may change them. They can do what the agent can do, no more: without programs switched on they can't be started, and without the internet they don't get there.
-- **Packages** that a program needs (from npm or PyPI) don't come along. The agent fetches them itself, if you let it have the internet.
+- **Packages** that a program needs (from npm or PyPI) don't come along. The agent gets them with `use_packages`, also without the internet, see [Shared packages](#shared-packages).
 - **They go along when you publish the draft,** see [Files of a published agent](#files-of-a-published-agent). "Save it as a file" puts them in the file too.
 
 In a `.genome` file they stand under `files`, each with `path`, `size`, `sha256`, `run` (it is a program) and `about`, so the signature covers them. What is in them lies in the keeper's data, in `genomes/files`, by checksum, until no file of the Lab names it.
@@ -2108,6 +2108,22 @@ Some work is never done: an app that has to stay healthy, a channel that should 
 | `GET /api/team-projects/<id>` | `endless`: `rhythm`, `turnAt`, `reportAt`, `tried`, `helped`, `now` (this week) and `reports`, the newest first. Each step has `hope`, `helped` (`yes`, `no`, `unclear` or null), `learned` and `lookAt`. The newest 60 that were tried are in it |
 
 The agent has the tool `project_next` for it (what came of something, the order of the list, the report) and says with `project_step` whether something helped. An agent looks after at most three that it suggested itself. One with an older engine has to be updated first.
+
+## Shared packages
+
+Programs often need packages from npm (Node) or PyPI (Python). An agent asks for them with `use_packages`: the home fetches them once, and every agent that needs the same ones uses the same copy. In the agent's folder they work as after `npm install`, or as a Python of its own (`.venv/bin/python`). An agent on a paired computer can't use this yet.
+
+- **Who is asked.** An agent with the internet gets them at once, as it could fetch them itself. One without the internet leads to a question, with what it needs and why: "Allow" is for these packages, "Always allow" for all it asks for later. With programs of somebody else you are asked for each set, and there is no "always". What is here already comes without a question. An agent that may not start programs gets none.
+- **The programs still have no internet.** Only the home goes out, and only to npm and PyPI. They see the names, and that this home asks.
+- **Nothing runs while they are fetched.** Many packages have a script that runs when they are installed, which is how most harmful ones begin. It is left out. A few packages don't work without it, and the agent and the page say so. From PyPI only finished packages come (wheels); one that would have to be built here is refused.
+- **Exact versions.** Each package is kept with its version and checksum, so it is the same next month. A version younger than three days is passed over, since most stolen packages are found by then. An agent that names no version gets the one that is here already.
+- **Nobody can change them.** The folder is read-only for all agents, and each set stands by itself: another version for one agent changes nothing for the others. The same file in two sets is kept once.
+- **Another processor.** A backup has the list with versions and checksums, not the packages. A home that moved to another computer fetches the same versions again, made for its processor, when an agent asks for them.
+- **Settings, Environments, Shared packages** shows them, their size and who uses them. You can remove any; an agent that needs it asks again. What nobody uses any more goes after 30 days. One set can have up to 3 GB.
+
+What this can't promise: a package is a program by somebody else. Its checksum says that it is the one from npm or PyPI, not that it is harmless. When a program uses it, it can do what that agent can do, and no more.
+
+They are fetched in a container where nobody lives, so a home without containers can't do this. `GET /api/packages` lists them, `DELETE /api/packages/<id>` removes one set, and `DELETE /api/packages/unused` all that nobody uses.
 
 ## A backup, and moving house
 

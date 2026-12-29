@@ -1,0 +1,12 @@
+@import "./app-frame.css";
+/* The packages that all agents share (packages.js) */
+.pkg { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: var(--sp-6) var(--sp-7); align-items: start }
+.pkl, .pkr { margin: 0; padding: 0; list-style: none }
+.pkl li { display: grid; grid-template-columns: minmax(0, 1fr) 48px 72px 96px auto; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--line) } .pkl li:first-child { border-top: 0 }
+.pkn { display: flex; flex-wrap: wrap; gap: 0 var(--sp-4); min-width: 0; overflow-wrap: anywhere } .pkn b { font-weight: var(--fw-3) } .pkn p { flex: 1 0 100%; margin: 2px 0 0 }
+.pkw { display: flex; gap: var(--sp-2); color: var(--need-t); font-size: var(--fs-1); line-height: 1.45 } .pkw .ic { flex: none; margin-top: 1px }
+.pkw.box { margin: var(--sp-5) 0 0; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-3); background: var(--need-bg); color: var(--t1); font-size: var(--fs-2) } .pkw.box .ic { color: var(--need-t) }
+.pkf { display: flex; flex-wrap: wrap; gap: var(--sp-1) } .pkf a { display: inline-flex } :root.m .pkf a { align-items: center; justify-content: center; min-width: var(--ctl); min-height: var(--ctl) }
+.pkr { display: grid; gap: var(--sp-3); margin-top: var(--sp-3); font-size: var(--fs-2); line-height: 1.45 } .pkr li { display: flex; gap: var(--sp-2) } .pkr .ic { flex: none; margin-top: 2px; color: var(--ok) } .pkr b { font-weight: var(--fw-3) }
+@media (max-width: 1240px) { .pkg { grid-template-columns: minmax(0, 1fr) } }
+@media (max-width: 700px) { .pkl li { grid-template-columns: auto auto 1fr auto } .pkn { grid-column: 1 / -1 } .pkf { justify-content: flex-start } }

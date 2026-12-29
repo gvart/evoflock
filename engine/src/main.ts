@@ -92,7 +92,7 @@ const nudgePath = path.join(engineDir, "src", "nudge.ts");
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 // it can ask its person for what it may not do yet, unless it lives on its own
 const mayAsk = () => !!boardEnv.BOARD_URL && brain.state("chat") === "1" && readLife(dataDir)?.mode !== "alone";
-const rightsEnv = (all: boolean): Record<string, string> => (mayAsk() ? { RIGHTS_URL: boardEnv.BOARD_URL!, RIGHTS_TOKEN: boardEnv.BOARD_TOKEN!, ...(all ? { RIGHTS_ALL: "1" } : {}) } : {});
+const rightsEnv = (all: boolean): Record<string, string> => (mayAsk() ? { RIGHTS_URL: boardEnv.BOARD_URL!, RIGHTS_TOKEN: boardEnv.BOARD_TOKEN!, ...(bounds.commands ? { RIGHTS_PACKAGES: "1" } : {}), ...(all ? { RIGHTS_ALL: "1" } : {}) } : {});
 /** `roomy`: its model has room for every tool that it could be allowed to use in the middle of a wake. */
 const mcpServers = (wakeId: number, roomy = false) => ({
   self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv(), ...rightsEnv(roomy), ...roleEnv(roomy && mayAsk()), ...placeEnv(), ...projectEnv(), ...jobEnv(), ...whiteboardEnv() } },

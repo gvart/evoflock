@@ -179,11 +179,14 @@ test('seven days and four weeks stay, and only what they need', async () => {
   assert.ok(ages[10]! >= 25 && ages[10]! <= 36, String(ages))
   assert.ok(have.every((x) => Number(x.slice(0, 13)) % DAY === 9 * 3_600_000), 'the last of its day')
 
-  const store = memory(), k = await opened(store), same = randomBytes(2_000_000), n = () => [...store.all.keys()].filter((x) => x.startsWith('pieces/')).length
-  for (let i = 0; i < 9; i++) await save(store, k, (start + i) * DAY, [same, randomBytes(300_000)])
-  await save(store, k, (start + 8) * DAY + 1, [same, randomBytes(300_000)])
-  const before = n(), left = (await tidy(store, k, { mine: 'me' }))!
-  assert.equal(before - n(), 10 - left.ids.length)
+  const store = memory(), k = await opened(store), same = randomBytes(2_000_000), empty = new Map(store.all), pieces = (s: typeof store) => [...s.all.keys()].filter((x) => x.startsWith('pieces/')).sort()
+  const nights = [...Array(9).keys()].map((i) => ({ at: (start + i) * DAY, data: [same, randomBytes(300_000)] })).concat({ at: (start + 8) * DAY + 1, data: [same, randomBytes(300_000)] })
+  for (const x of nights) await save(store, k, x.at, x.data)
+  const left = (await tidy(store, k, { mine: 'me' }))!, only = memory()
+  for (const [name, b] of empty) only.all.set(name, b)
+  // as if there had never been another night: how many pieces one night is cut into differs with what is in it
+  for (const x of nights) if (left.ids.some((i) => Number(i.slice(0, 13)) === x.at)) await save(only, k, x.at, x.data)
+  assert.ok(left.ids.length < nights.length); assert.deepEqual(pieces(store), pieces(only))
   assert.equal(left.stored, (await store.list('pieces/')).reduce((s, f) => s + f.size, 0))
   for (const d of await daysIn(store, k)) for await (const p of readBack(store, k, d.id)) await all(p.data)
   assert.equal(await tidy(store, k, { mine: 'me' }), null)

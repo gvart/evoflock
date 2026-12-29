@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import type { PackageReply } from "./packages.ts";
 
 // What it may not do yet, it can ask for. It can only ask: the question is kept on the host, and a yes comes from its
 // person's own pages.
@@ -20,6 +21,7 @@ export type RightsClient = {
   training(draft?: string): Promise<unknown>;
   train(a: Record<string, unknown>): Promise<Record<string, unknown>>;
   which(a: Record<string, unknown>): Promise<Record<string, unknown>>;
+  packages(a: Record<string, unknown>): Promise<PackageReply>;
 };
 
 export function rightsFrom(url: string | undefined, token: string | undefined): RightsClient | null {
@@ -36,10 +38,10 @@ export function rightsFrom(url: string | undefined, token: string | undefined): 
     if (!r.ok) throw new Error(r.status === 404 && v?.error === "not found" ? "this cannot be asked for here. Say it to your person" : typeof v?.error === "string" ? v.error : `no answer (${r.status})`);
     return v;
   };
-  return { mine: () => ask(""), ask: (a) => ask("/ask", a), project: (a) => ask("/project", a), keep: (a) => ask("/keep", a), agents: (words) => ask(`/agents?q=${encodeURIComponent(words)}`), tests: () => ask("/tests"), test: (a) => ask("/test", a), training: (draft) => ask(`/training${draft === undefined ? "" : `?draft=${encodeURIComponent(draft)}`}`), train: (a) => ask("/train", a), which: (a) => ask("/which", a) };
+  return { mine: () => ask(""), ask: (a) => ask("/ask", a), project: (a) => ask("/project", a), keep: (a) => ask("/keep", a), agents: (words) => ask(`/agents?q=${encodeURIComponent(words)}`), tests: () => ask("/tests"), test: (a) => ask("/test", a), training: (draft) => ask(`/training${draft === undefined ? "" : `?draft=${encodeURIComponent(draft)}`}`), train: (a) => ask("/train", a), which: (a) => ask("/which", a), packages: (a) => ask("/packages", a) };
 }
 
-const WAITS = "Your person was asked and only has to press a button. You are told what they say, also while you work, and you need not tell them where to press or ask again. Go on with something else until then, or rest: a yes wakes you.";
+export const WAITS = "Your person was asked and only has to press a button. You are told what they say, also while you work, and you need not tell them where to press or ask again. Go on with something else until then, or rest: a yes wakes you.";
 
 export function rightsTools(server: McpServer, rights: RightsClient, send: (files: string[]) => Promise<string[]> = async () => { throw new Error("files cannot be sent from here"); }): void {
   const reg = (name: string, description: string, shape: z.ZodRawShape, fn: (a: any) => Promise<string>) =>
