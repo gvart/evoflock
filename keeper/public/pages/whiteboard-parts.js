@@ -3,6 +3,7 @@ import { del, get, patch, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
 import { when } from '../lib/time.js'
+import { inline } from '../lib/rich.js'
 import { dialog, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
@@ -15,19 +16,24 @@ export const placeSub = (cx) => (cx.sub[0] === 'in' ? cx.sub[1] ?? null : null)
 export const who = (by) => (by.creature === null ? 'You' : by.name || nameOf(byId(by.creature)) || `Agent ${by.creature}`)
 export const names = (l) => l.map(who).join(', ')
 
-/** A document's words, drawn: headings, lists and paragraphs. Nothing in it is run. `was`: lines that were there before are plain, new ones are marked. */
+/** The line that begins or ends a piece of code. */
+export const FENCE = /^\s*```[^`]*$/
+/** A document's words, drawn: headings, lists, paragraphs, code, and what is bold or a link in them. Nothing in it is run. `was`: lines that were there before are plain, new ones are marked. */
 export function words(text, was = null) {
   const old = was === null ? null : new Set(was.split('\n').map((l) => l.trim()).filter(Boolean)), out = []
-  let list = null
+  let list = null, code = null
   const mark = (l) => (old && !old.has(l.trim()) ? 'new' : null)
   for (const raw of text.split('\n')) {
+    if (FENCE.test(raw)) { if (code) { out.push(html`<pre tabindex="0"><code>${code}</code></pre>`); code = null } else { if (list) { out.push(html`<ul>${list}</ul>`); list = null } code = [] } continue }
+    if (code) { code.push(html`<span class=${mark(raw)}>${`${raw}\n`}</span>`); continue }
     const l = raw.trimEnd(), h = /^(#{1,3})\s+(.*)$/.exec(l), li = /^\s*(?:[-*]|\d+[.)])\s+(.*)$/.exec(l)
-    if (li) { (list ??= []).push(html`<li class=${mark(l)}>${li[1]}</li>`); continue }
+    if (li) { (list ??= []).push(html`<li class=${mark(l)}>${inline(li[1])}</li>`); continue }
     if (list) { out.push(html`<ul>${list}</ul>`); list = null }
     if (!l.trim()) continue
-    out.push(h ? (h[1].length === 1 ? html`<h3 class=${mark(l)}>${h[2]}</h3>` : html`<h4 class=${mark(l)}>${h[2]}</h4>`) : html`<p class=${mark(l)}>${l}</p>`)
+    out.push(h ? (h[1].length === 1 ? html`<h3 class=${mark(l)}>${inline(h[2])}</h3>` : html`<h4 class=${mark(l)}>${inline(h[2])}</h4>`) : html`<p class=${mark(l)}>${inline(l)}</p>`)
   }
   if (list) out.push(html`<ul>${list}</ul>`)
+  if (code) out.push(html`<pre tabindex="0"><code>${code}</code></pre>`)
   return out
 }
 
@@ -65,7 +71,7 @@ export async function openDoc(cx, board, item, done, write = false, still = fals
       busy = true; draw()
       try { await patch(`/whiteboards/${board}/items/${item.id}`, { title: title.trim() || item.data.title, text, ...(asNew ? { draft: true } : {}) }); await done(); close(true) } catch (err) { fail(err); busy = false; draw() }
     }
-    if (edit) return html`<h2 class="dlh">Write the document</h2><label class="lab wbdl" for="wbdt">Its title</label><input id="wbdt" class="fd wbdf" maxlength="80" value=${title} oninput=${(_e, t) => { title = t.value }}><label class="lab wbdl" for="wbdx">Its words</label><textarea id="wbdx" class="fd wbdx" maxlength="60000" value=${text} oninput=${(_e, t) => { text = t.value }}></textarea><p class="sm">A line that begins with # is a heading, one that begins with - is a point of a list.</p>
+    if (edit) return html`<h2 class="dlh">Write the document</h2><label class="lab wbdl" for="wbdt">Its title</label><input id="wbdt" class="fd wbdf" maxlength="80" value=${title} oninput=${(_e, t) => { title = t.value }}><label class="lab wbdl" for="wbdx">Its words</label><textarea id="wbdx" class="fd wbdx" maxlength="60000" value=${text} oninput=${(_e, t) => { text = t.value }}></textarea><p class="sm">A line that begins with # is a heading, one that begins with - is a point of a list, and words between ** and ** are bold.</p>
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => { if (write) close(null); else { edit = false; draw() } }}>Not now</button><button type="button" class="btn" ?disabled=${busy} onclick=${() => keep(true)}>Keep as a new draft</button><button type="button" class="btn pri" ?disabled=${busy} onclick=${() => keep(false)}>Keep</button></div>`
     return html`<h2 class="dlh">${d.title}</h2><div class="wbdh"><label class="vh" for="wbdn">Which draft</label><select id="wbdn" class="fd" onchange=${(_e, s) => { n = Number(s.value); draw() }}>${(drafts.length ? drafts : [d]).map((x) => html`<option value=${x.n} ?selected=${x.n === n}>Draft ${x.n}${x.n === item.data.draft ? ', the newest' : ''}</option>`)}</select><span class="sm">${who(d.by)}, ${when(d.at)}</span>${before ? html`<label class="wbdc"><input type="checkbox" ?checked=${diff} onchange=${(_e, c) => { diff = c.checked; draw() }}>Mark what is new since draft ${n - 1}</label>` : ''}</div>
 <div class="wbpaper">${d.text.trim() ? words(d.text, diff && before ? before.text : null) : html`<p class="wbnone">Nothing written yet.</p>`}</div>

@@ -12,20 +12,21 @@ const INLINE = new RegExp([
   String.raw`\*\*(?<bold>[^\s*](?:[^]*?[^\s])?)\*\*`, String.raw`~~(?<gone>[^\s~](?:[^\n]*?[^\s])?)~~`, String.raw`(?<![\w*\\])\*(?<it>[^\s*](?:[^*\n]*?[^\s*])?)\*(?![\w*])`, String.raw`(?<![\w\\])_(?<it2>[^\s_](?:[^_\n]*?[^\s_])?)_(?!\w)`,
 ].join('|'), 'g')
 const out = (to, what) => html`<a href=${to} target="_blank" rel="noopener noreferrer">${what}</a>`
-/** One run of words, without paragraphs or lists. */
-export function inline(text) {
+/** One run of words, without paragraphs or lists. `links` false: a link is only its words, where a press means something else. */
+export function inline(text, links = true) {
   const l = []
   let at = 0
   for (const m of text.matchAll(INLINE)) {
     const g = m.groups
     l.push(text.slice(at, m.index)); at = m.index + m[0].length
-    if (g.board) l.push(html`<a class="wbshown" href=${`#/whiteboards/${g.board}${g.thing ? `/t/${g.thing}` : ''}`}><span aria-hidden="true">${icon('pen', 22)}</span><span><b>${g.name}</b><small>${g.thing ? 'On a whiteboard' : 'Whiteboard'} · Open it</small></span></a>`)
+    if (!links && (g.board || g.to || g.url)) l.push(g.name ?? (g.to ? inline(g.label, false) : g.url))
+    else if (g.board) l.push(html`<a class="wbshown" href=${`#/whiteboards/${g.board}${g.thing ? `/t/${g.thing}` : ''}`}><span aria-hidden="true">${icon('pen', 22)}</span><span><b>${g.name}</b><small>${g.thing ? 'On a whiteboard' : 'Whiteboard'} · Open it</small></span></a>`)
     else if (g.code !== undefined) l.push(html`<code>${g.code.trim() || g.code}</code>`)
     else if (g.to) l.push(out(g.to, inline(g.label)))
     else if (g.url) l.push(out(g.url, g.url))
-    else if (g.bold) l.push(html`<strong>${inline(g.bold)}</strong>`)
-    else if (g.gone) l.push(html`<s>${inline(g.gone)}</s>`)
-    else l.push(html`<em>${inline(g.it ?? g.it2)}</em>`)
+    else if (g.bold) l.push(html`<strong>${inline(g.bold, links)}</strong>`)
+    else if (g.gone) l.push(html`<s>${inline(g.gone, links)}</s>`)
+    else l.push(html`<em>${inline(g.it ?? g.it2, links)}</em>`)
   }
   l.push(text.slice(at))
   return l
@@ -63,7 +64,7 @@ export function rich(text) {
     if (f) { const s = []; for (i++; i < lines.length && !lines[i].trim().startsWith(f[1]); i++) s.push(lines[i]); i++; l.push(code(s, f[2])); continue }
     if (RULE.test(x)) { l.push(html`<hr>`); i++; continue }
     if (x.startsWith('>')) { const s = []; for (; i < lines.length && lines[i].startsWith('>'); i++) s.push(lines[i].replace(/^>\s?/, '')); l.push(html`<blockquote>${rich(s.join('\n'))}</blockquote>`); continue }
-    if (ROW.test(x) && SPLIT.test(lines[i + 1] ?? '')) { const head = cells(x), s = []; for (i += 2; i < lines.length && ROW.test(lines[i]); i++) s.push(cells(lines[i])); l.push(table(head.map(inline), s.map((r) => r.map(inline)))); continue }
+    if (ROW.test(x) && SPLIT.test(lines[i + 1] ?? '')) { const head = cells(x), s = []; for (i += 2; i < lines.length && ROW.test(lines[i]); i++) s.push(cells(lines[i])); l.push(table(head.map((c) => inline(c)), s.map((r) => r.map((c) => inline(c))))); continue }
     if (ITEM.test(x)) {
       const s = []
       for (; i < lines.length; i++) {

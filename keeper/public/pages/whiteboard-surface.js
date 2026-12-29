@@ -4,11 +4,12 @@
 import { del, get, of, patch, post, put } from '../lib/api.js'
 import { colourOf, creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
+import { inline } from '../lib/rich.js'
 import { ago, when } from '../lib/time.js'
 import { ask, icon, isPhone, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { closes, load as frameIn } from './canvas-live.js'
-import { LEVELS, archive, askChanges, boardSub, placeSub, canGo, dots, earlier, moreOf, names, openDoc, people, share, tableOf, versionsOf, who } from './whiteboard-parts.js'
+import { FENCE, LEVELS, archive, askChanges, boardSub, placeSub, canGo, dots, earlier, moreOf, names, openDoc, people, share, tableOf, versionsOf, who } from './whiteboard-parts.js'
 
 export const COLOURS = ['yellow', 'pink', 'green', 'blue', 'orange', 'violet', 'grey']
 const MIN_Z = 0.1, MAX_Z = 3
@@ -259,6 +260,14 @@ function key(cx, e) {
 }
 
 // ---- comments
+/** Escape closes the open comment wherever the keyboard is: on its mark, in the box, or nowhere after it was sent. */
+let keys = null
+function onEscape(cx, e) {
+  if (e.key !== 'Escape' || e.defaultPrevented || (S.thread === null && !S.draft)) return
+  const at = document.activeElement, lost = !at || at === document.body || at.closest('.wbth')
+  S.thread = null; S.draft = null; cx.draw()
+  if (lost) surf(cx)?.focus()
+}
 const sendComment = async (cx, input, body) => {
   const text = input.value.trim(); if (!text) return
   const r = await go(cx, () => post(`/whiteboards/${S.id}/comments`, { ...body, text }))
@@ -277,7 +286,7 @@ ${still(cx) ? '' : html`${field(cx, { thread: t.id }, 'Answer, or @ an agent')}
 
 // ---- drawn
 const textOf = (cx, i, k = 'text') => (S.edit === i.id ? html`<textarea class="wbed" aria-label=${`The words of this ${NAMES[i.kind].toLowerCase()}`} maxlength=${k === 'title' ? 80 : 2000} onkeydown=${(e) => { if (e.key === 'Escape') { e.stopPropagation(); void endEdit(cx, false) } if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || k === 'title' || i.kind === 'shape')) { e.preventDefault(); void endEdit(cx, true) } }} onblur=${() => { if (S.edit === i.id) void endEdit(cx, true) }}>${i.data[k]}</textarea>` : i.data[k])
-const lines = (text, n) => text.split('\n').filter((l) => l.trim()).slice(0, n)
+const lines = (text, n) => text.split('\n').filter((l) => l.trim() && !FENCE.test(l)).slice(0, n)
 function thing(cx, i) {
   const d = i.data, sel = S.sel === i.id, box = `left:${i.x}px;top:${i.y}px;width:${i.w}px;height:${i.h}px`
   const label = `${NAMES[i.kind]}${d.title || d.text || d.caption ? `: ${String(d.title || d.text || d.caption).slice(0, 80)}` : ''}, by ${who(i.by)}`
@@ -296,7 +305,7 @@ ${grip}</section>`
     case 'text': return html`<div class=${cls(`wbtext s-${d.size}`)} key=${i.id} data-item=${i.id} tabindex="0" role="group" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}>${textOf(cx, i)}${grip}</div>`
     case 'shape': return html`<div class=${cls(`wbshape h-${d.shape} c-${d.color}`)} key=${i.id} data-item=${i.id} tabindex="0" role="group" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}><i aria-hidden="true"></i><span>${textOf(cx, i)}</span>${grip}</div>`
     case 'picture': return html`<figure class=${cls('wbpic')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus}><img src=${`/api/chat/files/${d.file}`} alt=${d.caption || d.name} draggable="false" loading="lazy">${d.caption ? html`<figcaption>${d.caption}</figcaption>` : ''}${grip}</figure>`
-    case 'doc': return html`<article class=${cls('wbdoc')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}><p class="wbdk">Document · draft ${d.draft}</p><h3>${d.title}</h3>${lines(d.text, 9).map((l) => html`<p>${l.replace(/^#+\s*/, '')}</p>`)}${d.text ? '' : html`<p class="wbnone">Nothing written yet.</p>`}${grip}</article>`
+    case 'doc': return html`<article class=${cls('wbdoc')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}><p class="wbdk">Document · draft ${d.draft}</p><h3>${d.title}</h3>${lines(d.text, 9).map((l) => html`<p>${inline(l.replace(/^#+\s*/, ''), false)}</p>`)}${d.text ? '' : html`<p class="wbnone">Nothing written yet.</p>`}${grip}</article>`
     case 'table': return html`<div class=${cls('wbtab')} key=${i.id} data-item=${i.id} tabindex="0" role="group" aria-label=${label} style=${`left:${i.x}px;top:${i.y}px;width:${i.w}px`} onfocus=${focus} ondblclick=${dbl}>${d.title ? html`<h3>${d.title}</h3>` : ''}<table>${d.fit ? html`<colgroup>${d.fit.map((f) => html`<col style=${`width:${f * 100}%`}>`)}</colgroup>` : ''}<thead><tr>${d.cols.map((c) => html`<th scope="col">${c}</th>`)}</tr></thead><tbody>${d.rows.map((r) => html`<tr>${r.map((c) => html`<td>${c}</td>`)}</tr>`)}</tbody></table>${grip}</div>`
     case 'app': { const r = S.was ? null : S.run.get(i.id); return html`<article class=${cls('wbapp')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}><p class="wbdk">App · version ${d.version}${r ? html` · <b>running</b>` : ''}</p><h3>${d.title}</h3>${r ? html`<div data-own class="wbrun" key=${`r${r.n}`} data-run=${i.id}></div>` : html`<div class="wbidle">${pic('M8 6l-5 6 5 6M16 6l5 6-5 6M13.500 4l-3 16', 44)}<p>An app ${i.by.creature === null ? 'you put here' : `${who(i.by)} made`}. It runs closed in: it can’t reach the network or this app.</p></div>`}${grip}</article>` }
     case 'page': { const c = byId(d.creature), r = S.was ? null : S.run.get(i.id); return html`<figure class=${cls('wbpic wbpage')} key=${i.id} data-item=${i.id} tabindex="0" aria-label=${label} style=${box} onfocus=${focus} ondblclick=${dbl}>${r ? html`<div data-own class="wbrun" key=${`r${r.n}`} data-run=${i.id}></div>` : d.page ? html`<img src=${`/api/c/${d.creature}/canvas/picture?version=${d.page.id}`} alt=${`The page ${nameOf(c)} made for itself`} draggable="false" loading="lazy">` : html`<p class="wbnone">Its page is empty now.</p>`}<figcaption>The page ${nameOf(c) || 'it'} made for itself</figcaption>${grip}</figure>` }
@@ -418,6 +427,7 @@ export function drawn(cx) {
     }
   }
   if (!hearing) { hearing = (e) => bridge(cx, e); addEventListener('message', hearing) }
+  if (!keys) { keys = (e) => onEscape(cx, e); document.addEventListener('keydown', keys) }
   for (const box of cx.el.querySelectorAll('.wbrun')) {
     const id = Number(box.dataset.run), r = S.run.get(id)
     if (r && !box.firstChild) frameIn(box, r.url, `${itemOf(cx, id)?.data.title ?? 'Its page'}, running`, () => S.run.get(id) === r)
@@ -434,5 +444,6 @@ export function leave() {
   clearTimeout(S.keyT)
   for (const [id, r] of S.run) if (r.t) void keep(S.id, id, r)
   if (hearing) { removeEventListener('message', hearing); hearing = null }
+  if (keys) { document.removeEventListener('keydown', keys); keys = null }
   S = fresh()
 }
