@@ -318,6 +318,20 @@ test('a mailbox is connected with its app password, and a mail that waits for a 
     await expect(box.getByText('is Friday at ten good?')).toBeVisible()
     await expect(box.getByText('/tools/send_mail')).toHaveCount(0)
     await expect(box.getByRole('button', { name: 'Yes', exact: true })).toBeEnabled()
+    // what the service itself asks: its words, and its own answers on the buttons
+    const text = 'It wants to go on with “Delete event”, and Google Calendar asks you to confirm that.'
+    Object.assign(ask, { does: 'changes', connection: { id: 'x', name: 'Google Calendar', kind: 'Google Calendar' }, to: 'https://calendarmcp.googleapis.com/mcp/v1', choices: [{ value: 'ALLOW_ONCE', label: 'Allow once' }, { value: 'ALLOW_TOOL_ALWAYS', label: 'Always allow' }], no: 'Deny', why: null,
+      shown: { tool: 'Delete event', lines: [{ name: 'Google Calendar asks', value: 'Delete **Lunch with Sam**?', rich: true }, { name: 'Event Id', value: 'e1' }] } })
+    Object.assign(wait, { text, why: null })
+    let said: unknown
+    await page.route('**/api/needs/c1', (r) => { said = r.request().postDataJSON(); return r.fulfill({ status: 409, json: { ok: false, error: 'not now' } }) })
+    await page.reload()
+    await expect(box.locator('strong, b').filter({ hasText: /^Lunch with Sam$/ })).toBeVisible()
+    for (const name of ['Deny', 'Always allow']) await expect(box.getByRole('button', { name, exact: true })).toBeEnabled()
+    await expect(box.getByRole('button', { name: /^(Yes|No)$/ })).toHaveCount(0)
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/service-asks.png` })
+    await box.getByRole('button', { name: 'Allow once', exact: true }).click()
+    await expect.poll(() => said).toEqual({ yes: true, choice: 'ALLOW_ONCE' })
     expect(wrong).toEqual([])
   } finally { for (const f of ends) await f() }
 })

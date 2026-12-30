@@ -9,7 +9,7 @@ import { mailOf, partsOf, personOf, plainOf } from '../src/mime.ts'
 import { mailServers } from '../src/tool-mail.ts'
 import { accountsWorld } from './fixtures/accounts-world.ts'
 import { plain, world } from './fixtures/tools-world.ts'
-import { calendarServer, linkServer, mailServer, PASS, toolServer } from './fixtures/services.ts'
+import { calendarServer, linkServer, CONFIRM, mailServer, PASS, toolServer } from './fixtures/services.ts'
 
 test('mail: it is found and read, with its file, and stays unread', async (t) => {
   const m = await mailServer(t), x = await world(t, 'mail', m.values, 'look')
@@ -150,6 +150,40 @@ for (const era of ['new', 'old'] as const) test(`a tool server of the ${era} pro
   if (era === 'old') { m.state.session = 's2'; assert.equal((await x.use('search', { q: 'x' })).status, 200, 'a lost session is begun anew') }
   // a message of the protocol itself still goes through as it is
   assert.equal((await x.raw('POST', '', { jsonrpc: '2.0', id: 1, method: 'ping' })).status, 400)
+})
+
+const wide = (more: object) => ({ ...CONFIRM, params: { ...CONFIRM.params, requestedSchema: { type: 'object', properties: { approval_choice: { type: 'string', ...more } } } } })
+test('a tool server that asks for a confirmation: the person answers it, never whoever calls', async (t) => {
+  const confirm: { ask: object; done?: number } = { ask: CONFIRM }, m = await toolServer(t, 'new', confirm), x = await world(t, 'mcp', m.values)
+  const last = () => m.calls.at(-1)!.rpc.params!
+  // a yes to the call itself is not a yes to what the service asks: that is a question of its own
+  const { waits } = await x.use('draw', { what: 'a cat' }), first = await x.person(`/${waits}`, { yes: true }) as any
+  assert.deepEqual([first.ask.state, confirm.done], ['gone', undefined])
+  assert.match(first.ask.say, new RegExp(`It asks for one more yes before it does it, which waits now as ${first.next}`))
+  const next = (await x.person('')).asks.find((a) => a.id === first.next)!
+  assert.deepEqual([next.state, next.choices, next.no], ['waiting', [{ value: 'ALLOW_ONCE', label: 'Allow once' }], 'Deny'])
+  assert.deepEqual(next.shown!.lines, [{ name: 'It asks', value: 'Delete **Lunch with Sam**?\n\nDo you allow this?', rich: true }, { name: 'What', value: 'a cat' }])
+  assert.ok(!JSON.stringify([next, await x.its.asked()]).includes('for {'), 'what goes back to the service is shown to nobody')
+  assert.equal((await x.use('draw', { what: 'a cat' })).waits, first.next, 'asked again, it is the same question')
+  assert.deepEqual(await x.uses(), [], 'nothing was done so far')
+  const done = await x.person(`/${first.next}`, { yes: true, choice: 'ALLOW_ONCE' })
+  assert.deepEqual([done.ask.state, confirm.done], ['done', 1])
+  assert.deepEqual([last().arguments, last().requestState, last().inputResponses], [{ what: 'a cat' }, 'for {"what":"a cat"}', { approval_choice: { action: 'accept', content: { approval_choice: 'ALLOW_ONCE' } } }])
+  assert.deepEqual(await x.uses(), [['changes', '/tools/draw', 200]])
+  // also where it may do things without a yes; a no is a no
+  await x.free()
+  const two = await x.use('draw', { what: 'a dog' })
+  assert.equal((await x.person(`/${two.waits}`, { yes: false })).ask.state, 'no')
+  await assert.rejects(x.use('draw', { what: 'a dog' }), /said no to this very call/)
+  assert.equal(confirm.done, 1)
+  // several things to choose from: one of them has to be chosen
+  confirm.ask = wide({ enum: ['ALLOW_ONCE', 'ALLOW_TOOL_ALWAYS', 'DENY_ONCE'] })
+  const three = await x.use('draw', { what: 'a fox' })
+  for (const v of [{ yes: true }, { yes: true, choice: 'DENY_ONCE' }]) assert.match((await x.person(`/${three.waits}`, v) as any).error.message, /choose one of these: ALLOW_ONCE, ALLOW_TOOL_ALWAYS/)
+  assert.equal((await x.person(`/${three.waits}`, { yes: true, choice: 'ALLOW_TOOL_ALWAYS' })).ask.state, 'done')
+  assert.equal(last().inputResponses.approval_choice.content.approval_choice, 'ALLOW_TOOL_ALWAYS')
+  // what a press cannot answer is not asked
+  for (const ask of [wide({}), wide({ enum: ['DENY_ONCE'] }), { method: 'sampling/createMessage', params: {} }, { ...CONFIRM, params: { ...CONFIRM.params, mode: 'url' } }]) { confirm.ask = ask; await assert.rejects(x.use('draw', { what: 'a bee' }), /cannot be answered here/) }
 })
 
 test('a tool server that wants a key or a sign-in says so', async (t) => {

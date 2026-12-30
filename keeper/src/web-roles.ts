@@ -189,7 +189,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     if (yes && right?.lab) { try { house.chat()?.tellAnswer(a.creature, `${asked} Your person said yes, and it has begun.${words} It takes a while: go on with something else, and look with my_tests how it went.`, words !== '') } catch (err) { console.error('web: telling an answer', err) } return }
     const then = !yes ? ` Your person said no.${words}${words ? '' : ' Do not ask for it again today.'}`
       : 'grant' in a ? ` Your person said yes${right?.project ? '' : right?.always ? ', and it holds until they take it back' : ', for a day from now'}.${words} Go on with it.`
-      : a.state === 'failed' ? ` Your person said yes, but it could not be done${a.say ? `: ${a.say}` : '.'}${words}`
+      : a.state === 'failed' || a.state === 'gone' ? ` Your person said yes, but it could not be done${a.say ? `: ${a.say}` : '.'}${words}`
       : a.state === 'running' ? ` Your person said yes, and it is on its way now, which can take some minutes. You are told when it is over; do not send it again.${words}`
       : ` Your person said yes, and it is done${a.say ? `: ${a.say}` : '.'}${words}`
     try { house.chat()?.tellAnswer(a.creature, asked + then, yes || words !== '') } catch (err) { console.error('web: telling an answer', err) }
@@ -219,7 +219,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
         return { status: err.status, body: { ok: false, error: err.message, ...err.more } }
       }
     }
-    let r = await ask({ do: 'ask-answer', id, yes: b.yes, ...(b.why === undefined ? {} : { why: b.why }), ...(b.part === true ? { part: true } : {}), ...(b.for === undefined ? {} : { for: b.for }) })
+    let r = await ask({ do: 'ask-answer', id, yes: b.yes, ...(b.why === undefined ? {} : { why: b.why }), ...(b.choice === undefined ? {} : { choice: b.choice }), ...(b.part === true ? { part: true } : {}), ...(b.for === undefined ? {} : { for: b.for }) })
     let one = r.ask?.one
     const project = r.ok && b.yes === true && one && 'grant' in one ? one.grant.right?.project : undefined
     if (project) try {
@@ -247,7 +247,8 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
       if (a) one = { ...one, state: a.state, say: a.say, act: a }
     }
     log({ do: 'ask-answer', ok: r.ok, yes: b.yes === true, ...(one ? { creature: one.creature, ...('call' in one ? { connection: one.call.connection.name } : 'act' in one ? { tool: one.act.tool, target: one.act.target } : {}) } : {}), ...(r.error ? { error: r.error } : {}) })
-    if (r.ok && one) tell(one, b.yes === true, b.why)
+    // the service asks for one more yes: whoever asked is told after that
+    if (r.ok && one && !r.ask?.next) tell(one, b.yes === true, b.why)
     if (r.ok && one?.state === 'running') void follow(id).catch((err) => console.error('web: a call that goes on', err))
     if (r.ok && b.yes === true && one && 'grant' in one) await settle()
     return r.ok && one ? { status: 200, body: { ok: true, ask: asked(one) } } : failure(r)

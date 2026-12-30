@@ -12,7 +12,7 @@ import { secretsOfGrant } from './grants.ts'
 import { serviceKey } from './service-keys.ts'
 import { githubNews, newsAsk } from './github-news.ts'
 import { gitAddress, gitRoute } from './github-git.ts'
-import { partOf, sizeOfFile, Unsure, type At } from './tool-kit.ts'
+import { AsksBack, partOf, sizeOfFile, Unsure, type At, type Back } from './tool-kit.ts'
 
 /** How a creature uses a connection: it says what to call, and the call is made here with the secret added. It gets the
  *  answer with the secret taken out, should the service repeat it. What it reads from here must not tell of anything
@@ -71,13 +71,15 @@ class NeedsYes extends Error {
   readonly call: Call
   /** of a tool: what it does, and how a person reads it */
   readonly tool: { does: Does; shown: AskShown } | undefined
-  constructor(call: Call, tool?: { does: Does; shown: AskShown }) { super('it needs a yes'); this.call = call; this.tool = tool }
+  /** the service itself asks before it does it */
+  readonly back: Back | undefined
+  constructor(call: Call, tool?: { does: Does; shown: AskShown }, back?: Back) { super('it needs a yes'); this.call = call; this.tool = tool; this.back = back }
 }
 /** What is told of a call that is about to be made: whether it only looks. What it gives back hears how it went: the status,
  *  or null when it never reached the service. It throws when the call may not be made. */
 type Count = (looks: boolean, path: string, does?: Does) => (status: number | null) => void
 const NEVER_THERE = /^(ENOTFOUND|ECONNREFUSED|EAI_AGAIN)$/
-type How = { gone?: AbortSignal; ms?: number; free?: boolean; /** programs of a stranger may make this call: every one needs a yes, also one that only looks, as an address can carry something out */ each?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null; /** whether a branch is one that whoever calls pushed */ mine?: (repo: number, branch: string) => boolean }
+type How = { gone?: AbortSignal; ms?: number; free?: boolean; /** programs of a stranger may make this call: every one needs a yes, also one that only looks, as an address can carry something out */ each?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null; /** whether a branch is one that whoever calls pushed */ mine?: (repo: number, branch: string) => boolean; /** the person's answer to what the service asked when this call was made before */ back?: { asked: Back; choice: string } }
 const inTime = (o: How) => { const late = AbortSignal.timeout(o.ms ?? MAX_MS); return { late, signal: AbortSignal.any([late, ...(o.gone ? [o.gone] : [])]) } }
 const atOf = (c: Connection, o: How, signal: AbortSignal): At => ({ values: c.values, signal, zone: o.zone ?? 'UTC', now: Date.now(), key: createHash('sha256').update(JSON.stringify([c.id, c.kind, c.values, o.who ?? ''])).digest('hex'), ...(o.held ? { held: o.held } : {}), ...(c.projects ? { projects: c.projects } : {}), ...(o.mine ? { mine: o.mine } : {}), ...(kindFor(c)?.signs === 'service' ? { fresh: (was?: string) => serviceKey(c.values, serviceOf(c), was) } : {}) })
 /** Whom somebody signed in at, for what is said about it. */
@@ -105,10 +107,16 @@ async function useTool(c: Connection, a: Call, may: May, o: How): Promise<Answer
   if (may === 'look' && !ready.looks) throw new Refused(403, SAY.look)
   const ended = o.count?.(ready.looks, ready.path, ready.does)
   try {
-    const r = await ready.run()
+    const r = await ready.run(o.back)
     ended?.(r.status)
     return r.body.length > MAX_KEPT ? { status: 502, headers: { 'content-type': 'text/plain' }, body: Buffer.from(SAY.big) } : { ...r, body: hiderOf(c)(r.body) }
   } catch (err) {
+    if (err instanceof AsksBack) {
+      // it was not done yet, and only the person answers this: whoever calls never sees it
+      ended?.(null)
+      const s = await ready.shows(), hide = (v: string) => hiderOf(c)(Buffer.from(v)).toString('utf8')
+      throw new NeedsYes(ready.call, { does: ready.does, shown: { ...s, wants: `go on with “${s.tool}”, and ${c.name} asks you to confirm that`, lines: [{ name: `${c.name} asks`, value: hide(err.says), rich: true }, ...s.lines] } }, err.back)
+    }
     // refused, or never there: nothing was done. After anything else nobody knows
     const unsure = !ready.looks && (err instanceof Refused ? err instanceof Unsure : !NEVER_THERE.test(codeOf(err)))
     if (!unsure) ended?.(null)
@@ -312,9 +320,9 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
         json(res, { status: a.status, headers: a.headers, body: a.body.toString('base64') })
       } catch (err) {
         if (!(err instanceof NeedsYes)) throw err
-        const ask = askable().put({ creature: me, life: lifeOf(now, me), mark: markOf(token!), connection: now.id, name: now.name, kind: kindFor(now)!.name, does: err.tool?.does ?? doesOf(now, err.call.method), shown: err.tool?.shown, to: placeOf(now), why: oneLine(v.why, 500), call: err.call })
+        const ask = askable().put({ creature: me, life: lifeOf(now, me), mark: markOf(token!), connection: now.id, name: now.name, kind: kindFor(now)!.name, does: err.tool?.does ?? doesOf(now, err.call.method), shown: err.tool?.shown, to: placeOf(now), why: oneLine(v.why, 500), call: err.call, back: err.back })
         how = `waits for a yes (${ask})`
-        json(res, { status: 202, headers: {}, waits: ask, body: Buffer.from(`This waits for a yes from your person, as ${ask}. Nothing was sent. Do not send it again: when they say yes it is made just as you gave it, and you are told what came of it.`).toString('base64') })
+        json(res, { status: 202, headers: {}, waits: ask, body: Buffer.from(`This waits for a yes from your person, as ${ask}. ${err.back ? 'The service itself asks for it, and nothing was done yet' : 'Nothing was sent'}. Do not send it again: when they say yes it is made just as you gave it, and you are told what came of it.`).toString('base64') })
       }
     } finally {
       const left = open.get(me)! - 1
@@ -400,17 +408,29 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
     if (typeof v.yes !== 'boolean') throw new Refused(400, 'yes must be true or false')
     const late = () => new Refused(409, 'this was answered already, or waits no more')
     if (!v.yes) { if (!a.refuse(r.id, oneLine(v.why, 500))) throw late(); files()?.done(heldIn(r.call.body)); return json(res, { ask: a.view(a.get(r.id)!) }) }
+    const asked = r.back, picked = asked?.choices.find((x) => x.value === v.choice) ?? (v.choice === undefined && asked?.choices.length === 1 ? asked.choices[0] : undefined)
+    if (asked && !picked && r.state === 'waiting') throw new Refused(400, `choose one of these: ${asked.choices.map((x) => x.label).join(', ')}`)
     if (!a.claim(r.id)) throw late()
+    let next: string | null = null
     const from = Date.now(), large = heldIn(r.call.body)
     const made = (async () => {
       try {
         const c = stillHas(r)
         if (!c) a.fail(r.id, 'gone', 'the connection was taken back, or it lives no more')
-        else if (c.may === 'look' && !fromElsewhere(r.creature)) a.fail(r.id, 'gone', 'only looking is allowed with this connection now')
+        else if (c.may === 'look' && !asked && !fromElsewhere(r.creature)) a.fail(r.id, 'gone', 'only looking is allowed with this connection now')
         // the person read where it goes; it goes nowhere else
         else if (placeOf(c) !== r.to) a.fail(r.id, 'gone', 'the connection has another address now')
-        else a.answered(r.id, await callWith(c, r.call, { ...(c.may === 'look' ? { may: 'look' as const } : { free: true }), ms: large.length ? LONG_MS : YES_MS, zone: zone(), who: `${r.creature} ${r.life}`, held: heldOf(r.creature), mine: mineOf(r.creature, r.life), count: counting(c, { creature: r.creature, life: r.life, ask: r.id }, r.call.method, null) }))
-      } catch (err) { a.fail(r.id, 'failed', err instanceof Refused ? err.message : 'it could not be made'); if (!(err instanceof Refused)) console.error('a call after a yes:', (err as Error).message) }
+        else a.answered(r.id, await callWith(c, r.call, { ...(c.may === 'look' ? { may: 'look' as const } : { free: true }), ms: large.length ? LONG_MS : YES_MS, zone: zone(), who: `${r.creature} ${r.life}`, held: heldOf(r.creature), mine: mineOf(r.creature, r.life), count: counting(c, { creature: r.creature, life: r.life, ask: r.id }, r.call.method, null), ...(asked ? { back: { asked, choice: picked!.value } } : {}) }))
+      } catch (e) {
+        let err = e
+        if (err instanceof NeedsYes && err.back) try {
+          // the same call waits once more, now with what the service asks
+          a.fail(r.id, 'gone', `${r.name} asks for one more yes before it does it`)
+          next = a.put({ ...r, does: err.tool!.does, shown: err.tool!.shown, call: err.call, back: err.back })
+          a.fail(r.id, 'gone', `${r.name} asks for one more yes before it does it, which waits now as ${next}`)
+          return
+        } catch (e2) { err = e2 }
+        a.fail(r.id, 'failed', err instanceof Refused ? err.message : 'it could not be made'); if (!(err instanceof Refused)) console.error('a call after a yes:', (err as Error).message) }
       const done = a.get(r.id)!
       console.log(`creature ${r.creature}: connection ${r.connection}: ${r.id} after a yes: ${done.status ?? done.state} in ${Date.now() - from} ms`)
       files()?.done(large)
@@ -422,7 +442,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       await Promise.race([made, new Promise((go) => { timer = setTimeout(go, patient) })])
       clearTimeout(timer)
     }
-    json(res, { ask: a.view(a.get(r.id)!) })
+    json(res, { ask: a.view(a.get(r.id)!), ...(next ? { next } : {}) })
   }
   return { creature, person }
 }
