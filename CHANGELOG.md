@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.25.0](https://github.com/gvart/evoflock/compare/v0.24.0...v0.25.0) (2026-12-30)
+
+
+### New
+
+* removing YouTube or Google Calendar ends the access at Google ([#325](https://github.com/gvart/evoflock/issues/325)) ([f8a88ca](https://github.com/gvart/evoflock/commit/f8a88ca8f5e3cd3b9638b1273df5b9003b22db8f))
+
+
+### Fixed
+
+* what a tool server asks before it acts is shown to you ([#327](https://github.com/gvart/evoflock/issues/327)) ([0be047a](https://github.com/gvart/evoflock/commit/0be047ae01d1010e0744d3c50c6a9c57242f4c09))
+
 ## [0.24.0](https://github.com/gvart/evoflock/compare/v0.23.0...v0.24.0) (2026-12-29)
 
 
