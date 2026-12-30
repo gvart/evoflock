@@ -11,6 +11,8 @@ import { evoflock } from './fixtures/evoflock.ts'
 import { workIn } from './fixtures/work.ts'
 import { sideways, small, weak } from './fixtures/look-checks.ts'
 import { benchRun, lab, taker } from './fixtures/lab-page.ts'
+import { peopleHere } from '../src/chat-serve.ts'
+import { makePublications } from '../src/publications.ts'
 
 const LOOKS = [[1440, 'dark'], [390, 'dark']] as const
 const draft = (name: string, self: string, skills: string[], needs?: object, made = 1) => JSON.stringify({ format: 'evoflock-genome', v: 1, name, made, day: null, generation: 1, genes: { self, skills: skills.map((text) => ({ text, strength: 0.7, valence: 0 })), beliefs: [{ text: 'A quiet beginning is not an empty one.', strength: 0.8, valence: 0.2 }] }, ...(needs ? { needs } : {}) })
@@ -283,6 +285,52 @@ for (const [width, theme] of LOOKS) test(`a draft is published from the app, cha
   } finally { await house.close(); await hub.close() }
 })
 
+for (const [width, theme] of LOOKS) test(`what an agent prepared for the page of its draft waits for a review, fills the steps, and is sent back with a word, ${width} wide, ${theme}`, async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  write(house)
+  const kept = makePublications(join(house.keeperData, 'board', 'publications.json'), Date.now), life = peopleHere(house.places.roots, house.places.one.data, true, Date.now).life(1)!.id
+  kept.put(1, life, { draft: 'Torwend', tagline: 'Writes music that leaves room for a voice', category: 'music', about: '## How to ask it\n\nTell it the length and the scene.', example: { job: 'Thirty seconds for a rainy street', answer: 'A slow piano, and room in the middle.', model: '' }, notes: '', note: 'The example is from practice in the lab.' })
+  try {
+    await inApp(page, hub.base)
+    const wrong = await enter(page, house.base, '#/agents/drafts', width, theme)
+    await signIn(page, hub)
+    const waits = page.getByRole('list', { name: 'Waiting for your review' })
+    await expect(waits).toContainText('Torwend')
+    await looks(page, 'review-list', width)
+    await waits.getByRole('button', { name: 'Review it' }).click()
+    await button(page, 'Go on').click()
+    const box = page.getByRole('dialog', { name: 'Let this computer publish for you?' })
+    await box.getByRole('button', { name: 'Ask evoflock.com' }).click()
+    hub.answer((await box.locator('.pb-code').textContent())!, 'yes')
+    // the steps say whose words they hold, and the person still reads and ticks alone
+    const by = page.locator('.pb-by')
+    await expect(by).toContainText(/Written by .+/); await expect(by).toContainText('The example is from practice in the lab.'); await expect(by).toContainText('Only you can publish.')
+    await expect(page.getByRole('checkbox')).not.toBeChecked()
+    await looks(page, 'review-read', width)
+    await page.getByRole('checkbox').check()
+    await button(page, 'Go on to its page').click()
+    await expect(page.getByLabel('What is it good at?')).toHaveValue('Writes music that leaves room for a voice')
+    await expect(page.getByRole('radio', { name: 'Music and sound' })).toBeChecked()
+    await expect(page.getByLabel('About it', { exact: true })).toHaveValue(/Tell it the length and the scene\./)
+    await button(page, 'Go on to proof').click()
+    await expect(page.locator('.pb-ok')).toContainText('Thirty seconds for a rainy street')
+    expect(hub.forms).toHaveLength(0)
+    // sent back: the agent hears the word, and the draft waits no more
+    await by.getByRole('button', { name: 'Send back' }).click()
+    await by.getByRole('button', { name: 'Send it back' }).click()
+    await expect(by.getByRole('alert')).toContainText('Say what it should change.')
+    await by.getByLabel('What should it change?').fill('Say where it is weak.')
+    await looks(page, 'review-back', width)
+    await by.getByRole('button', { name: 'Send it back' }).click()
+    await expect(page.locator('.cxt')).toContainText('Sent back to')
+    await expect.poll(() => kept.all()[0]!.state).toBe('back')
+    expect(kept.all()[0]!.said).toBe('Say where it is weak.')
+    await page.goto(`${house.base}/#/agents/drafts`)
+    await expect(page.getByRole('list', { name: 'Drafts' }).or(page.locator('.dr-l')).first()).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Waiting for your review' })).toHaveCount(0)
+    expect(wrong).toEqual([])
+  } finally { await house.close(); await hub.close() }
+})
 test('a draft is measured on the page that publishes it: how far it is stands there, and the file is made anew when it is done', async ({ page }) => {
   const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
   write(house)

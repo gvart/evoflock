@@ -16,8 +16,8 @@ export const ACTIONS = {
   agent: ['how', 'story', 'thoughts', 'talks', 'remind', 'wake', 'pause', 'rest', 'stop', 'limits', 'room', 'energy', 'restart', 'model', 'computer', 'join', 'board', 'connection', 'save', 'back', 'born', 'breed', 'copy', 'end'],
   /** a project of a team, begun by an agent that leads it. Nothing speaks of it before the person was asked */
   work: ['start'],
-  /** a test, a benchmark or practice of the lab, taken by itself. Asked for one by one */
-  lab: ['take', 'train'],
+  /** a test, a benchmark or practice of the lab, taken by itself. Asked for one by one. `prepare`: writing the words for the page of a draft of its own, which its person reads and publishes */
+  lab: ['take', 'train', 'prepare'],
   /** packages of npm and PyPI that the home fetches for an agent without the internet */
   home: ['packages'],
 } as const

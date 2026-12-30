@@ -1,4 +1,5 @@
 // The tab Drafts of the page Agents: those that were written and not woken yet, the newest draft of each.
+import { go as toPublish } from './publish-parts.js'
 import { post } from '../lib/api.js'
 import { living, nameOf, refresh, untried } from '../lib/house.js'
 import { chip, empty } from '../lib/parts.js'
@@ -59,7 +60,10 @@ export function draftsView(cx) {
   const q = (s.find ?? '').trim().toLowerCase(), l = d.drafts.filter((x) => !q || `${x.name} ${x.about ?? ''}`.toLowerCase().includes(q)), on = l.filter((x) => s.ticks.has(x.id))
   const groups = new Map()
   for (const x of l) groups.set(madeBy(x), [...(groups.get(madeBy(x)) ?? []), x])
-  return html`<div class="dr-top"><p class="sm">A draft is an agent that you have not woken yet. It costs nothing until you do.</p><label class="vh" for="drq">Find a draft</label><input id="drq" class="fd" type="search" autocomplete="off" placeholder="Name or skill" value=${s.find ?? ''} oninput=${(_e, i) => cx.set({ find: i.value })}>${d.drafts.length > 1 ? html`<button type="button" class="btn" aria-pressed=${String(!!s.several)} onclick=${() => { s.ticks.clear(); cx.set({ several: !s.several }) }}>${s.several ? 'Choose none' : 'Choose several'}</button>` : ''}</div>
+  // what an agent prepared for evoflock.com waits for the person: nothing goes there without them
+  const waits = d.drafts.filter((x) => x.prepared?.state === 'waiting')
+  const review = waits.length ? html`<section class="dr-g"><h2>Waiting for your review</h2><p class="sm">Prepared for evoflock.com by the agent that wrote them. Nothing is public until you publish it.</p><ul class="dr-l" aria-label="Waiting for your review">${waits.map((x) => html`<li key=${x.id} class="dr-rv"><div><b>${x.name}</b><span class="sm">${x.by?.name ? `${x.by.name} prepared its publication.` : 'Its publication is prepared.'}</span></div><button type="button" class="btn" onclick=${() => toPublish(cx, 'draft', x.id)}>Review it</button></li>`)}</ul></section>` : ''
+  return html`${review}<div class="dr-top"><p class="sm">A draft is an agent that you have not woken yet. It costs nothing until you do.</p><label class="vh" for="drq">Find a draft</label><input id="drq" class="fd" type="search" autocomplete="off" placeholder="Name or skill" value=${s.find ?? ''} oninput=${(_e, i) => cx.set({ find: i.value })}>${d.drafts.length > 1 ? html`<button type="button" class="btn" aria-pressed=${String(!!s.several)} onclick=${() => { s.ticks.clear(); cx.set({ several: !s.several }) }}>${s.several ? 'Choose none' : 'Choose several'}</button>` : ''}</div>
 ${l.length ? [...groups].map(([name, all]) => html`<section class="dr-g" key=${name}><h2>${name}</h2><ul class="dr-l" aria-label=${name}>${all.map((x) => row(cx, x))}</ul></section>`) : html`<p class="ewp" role="status">No draft has that name or says that of itself.</p>`}
 ${d.drafts.some((x) => x.older.length) ? html`<p class="sm">Only the newest draft of each stands here. Older ones are on its page.</p>` : ''}${broken}${away}
 ${on.length ? html`<div class="ewa" role="group" aria-label="All that are chosen"><b role="status">${on.length} chosen</b><button type="button" class="btn pri" ?disabled=${!!s.waking} onclick=${() => void wakeAll(cx, on)}>${s.waking ? 'Waking them…' : on.length === 1 ? 'Wake it' : 'Wake them'}</button></div>` : ''}`

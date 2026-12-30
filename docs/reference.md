@@ -1710,6 +1710,21 @@ In the desktop app you publish an agent and look after it without going to the s
 3. **Proof it works.** One example of its work, taken from a job it finished: the job, what it answered, when, how long it took, in how many steps and which files it made. You choose whether time, steps and the names of the files are shown. The model it thought with is chosen from the models connected here. Its grade is measured on this page: "Measure it now" asks which benchmark and which model, the page says how many answers are in, and you can go on meanwhile. An agent that lives here is measured on the page Benchmarks.
 
 "Save and publish later" keeps what you filled in on this computer; the file does not stay on the site.
+
+#### When an agent prepared it
+
+An agent that wrote a draft can also write what its page says: what it is good at, where people find it, the text of the
+page, one example of its work, and a note to you. It uses the tool `prepare_publication` for that. The first time it asks
+you, on a card, whether it may prepare publications of its drafts; one yes holds until you take it back under Access, and
+nothing is kept before that yes.
+
+Such a draft stands under Agents, Drafts, at the top, as "Waiting for your review", and its own page says so too.
+"Review it" opens the same three steps, filled in with the agent's words and marked "Written by" with its name and its
+note. You read, change what you like, and tick "I read all of it" yourself. Then you publish, or you press "Send back" and
+say what it should change: the agent is told your words and can hand in a new one.
+
+No agent can publish. The key for evoflock.com is kept by the desktop app alone, and what an agent prepared never leaves
+the house before you press Publish.
 Nothing is public before you press "Publish".
 
 **One yes for each computer.** The first time, evoflock.com asks you whether the app on this computer may publish for you. The key it then gets stays in the desktop app, locked with the keychain of the system. On a

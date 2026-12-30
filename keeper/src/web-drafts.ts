@@ -8,6 +8,7 @@ import { draftMark, type Shown } from './genomes.ts'
 import type { AnyCommand } from './helper-client.ts'
 import type { Result } from './helper.ts'
 import { isCategory, type Purposes } from './purposes.ts'
+import { MOST, type Prepared, type Publications } from './publications.ts'
 
 /** The agents that were written here and not woken: /api/drafts. They lie in three places, and nobody would look for them there:
  *  in the home of the agent that wrote them, in the messages it sent them with, and with the files of the lab (what a practice
@@ -16,7 +17,8 @@ export type Draft = { /** draftMark: the same wherever a copy lies */ id: string
   /** the agent here that wrote it; null: a practice made it, or the person brought it */ by: { id: number; name: string | null } | null
   /** wrote: by an agent here; grown: in a practice here; brought: by the person */ how: 'wrote' | 'grown' | 'brought'; /** what it is for */ category: Category
   about: string | null; /** how many files it brings along */ files?: number; skills: number; needs: Needs | null; /** lines to look at twice */ odd: number
-  /** it took a test or a benchmark here */ tested: boolean; /** its file in the lab, once it is there */ genome: string | null; /** the files it was sent with in Talk */ sent?: string[]; older: { id: string; at: number; sent?: string[] }[] }
+  /** it took a test or a benchmark here */ tested: boolean; /** its file in the lab, once it is there */ genome: string | null; /** the files it was sent with in Talk */ sent?: string[]
+  /** the agent that wrote it prepared what its page says, and it waits to be read or was sent back */ prepared?: { state: Prepared['state']; at: number }; older: { id: string; at: number; sent?: string[] }[] }
 type One = Omit<Draft, 'older' | 'category'> & { file: Genome; /** what it says of itself */ says?: Category }
 
 /** A file that calls itself one and can't be read as one: `name` is what it says it is called, or its file's name. */
@@ -29,6 +31,7 @@ export function draftRoutes(c: {
   /** who lives in this house, and may have written some */ writers(): { id: number; name: string | null; life: number | null }[]
   ask(cmd: AnyCommand, creature?: number): Promise<Result>; chat(): Chat | null; now(): number
   purposes: Purposes; readBody(req: IncomingMessage): Promise<unknown>
+  /** what agents prepared for the pages of their drafts */ publications?: Publications
   json(res: ServerResponse, status: number, v: unknown): void; log(payload: Record<string, unknown>): void
 }) {
   const oneOf = (g: Genome, x: Pick<One, 'at' | 'by' | 'how'> & { genome?: string; tested?: boolean; sent?: string[]; says?: Category }): One => ({ id: draftMark(g), name: g.name, about: g.genes.self ?? null, ...(g.files?.length ? { files: g.files.length } : {}), skills: g.genes.skills?.length ?? 0, needs: g.needs ?? null, odd: oddOf(g).length, file: g, genome: null, tested: false, ...x })
@@ -84,13 +87,20 @@ export function draftRoutes(c: {
     return kept!.found
   }
   const brief = (x: One) => ({ id: x.id, at: x.at, ...(x.sent ? { sent: x.sent } : {}) })
+  /** What its writer prepared for its page, while that writer lives the life it wrote it in. */
+  const preparedOf = (x: Pick<One, 'name' | 'by' | 'how'>): Prepared | null => {
+    if (!c.publications || x.how !== 'wrote' || !x.by) return null
+    const w = c.writers().find((y) => y.id === x.by!.id)
+    return w ? c.publications.of(w.id, w.life, x.name) : null
+  }
+  const told = (p: Prepared | null) => (p && p.state !== 'done' ? { prepared: { state: p.state, at: p.at } } : {})
   const key = (name: string) => name.normalize('NFKC').trim().toLowerCase()
   function listed({ all }: Found): Draft[] {
     const by = new Map<string, One[]>()
     for (const x of all.values()) by.set(key(x.name), [...(by.get(key(x.name)) ?? []), x])
     return [...by.values()].map((l): Draft => {
       const [{ file: _, says, ...first }, ...older] = l.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)) as [One, ...One[]]
-      return { ...first, category: c.purposes.ofDraft(first.name, first.about, says), older: older.map(brief) }
+      return { ...first, ...told(preparedOf(first)), category: c.purposes.ofDraft(first.name, first.about, says), older: older.map(brief) }
     }).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
   }
   /** One that was written well since is no news any more, and a copy of one is said once. */
@@ -100,11 +110,11 @@ export function draftRoutes(c: {
     for (const b of broken.sort((x, y) => y.at - x.at)) if (!said.has(key(b.name)) && !((good.get(key(b.name)) ?? -1) >= b.at)) said.set(key(b.name), b)
     return [...said.values()]
   }
-  async function one(id: string): Promise<{ draft: Draft; genome: Genome; odd: OddLine[] } | null> {
+  async function one(id: string): Promise<{ draft: Draft; genome: Genome; odd: OddLine[]; prepared?: Prepared } | null> {
     const f = await found(), x = f.all.get(id) ?? (await found(true)).all.get(id)
     if (!x) return null
-    const { file: genome, says, ...rest } = x
-    return { draft: { ...rest, category: c.purposes.ofDraft(x.name, x.about, says), older: [...(await found()).all.values()].filter((y) => y.id !== id && key(y.name) === key(x.name)).sort((a, b) => b.at - a.at).map(brief) }, genome, odd: oddOf(genome) }
+    const { file: genome, says, ...rest } = x, p = preparedOf(x)
+    return { ...(p ? { prepared: p } : {}), draft: { ...rest, ...told(p), category: c.purposes.ofDraft(x.name, x.about, says), older: [...(await found()).all.values()].filter((y) => y.id !== id && key(y.name) === key(x.name)).sort((a, b) => b.at - a.at).map(brief) }, genome, odd: oddOf(genome) }
   }
   /** Lays it with the files of the lab, where it can be woken, measured and given away from. Once, however often it is asked for. */
   async function bring(id: string): Promise<{ status: number; genome?: Shown; error?: string }> {
@@ -120,6 +130,22 @@ export function draftRoutes(c: {
 
   /** Whether it was one of these addresses. */
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> => {
+    const said = /^\/api\/drafts\/([0-9a-f]{16})\/prepared$/.exec(path)
+    if (said && req.method === 'POST') {
+      if (req.headers.origin === undefined) { c.json(res, 403, { ok: false, error: 'cross-origin request refused' }); return true }
+      try {
+        const b = await c.readBody(req) as { back?: unknown; done?: unknown } | null, x = await one(said[1]!), p = x?.prepared
+        if (!x || !p || !c.publications) { c.json(res, 404, { ok: false, error: 'Nothing was prepared for this draft.' }); return true }
+        const note = typeof b?.back === 'string' ? b.back.replace(/\s+/g, ' ').trim().slice(0, MOST.said) : ''
+        if (b?.done !== true && !note) { c.json(res, 400, { ok: false, error: 'Say what it should change.' }); return true }
+        c.publications.say(p.by, p.draft, b?.done === true ? 'done' : 'back', note)
+        // the one that wrote it hears what became of it
+        try { c.chat()?.tellAnswer(p.by, b?.done === true ? `Your person published ${p.draft} with what you prepared for its page, changed where they liked.` : `Your person read what you prepared for the page of ${p.draft} and sent it back: “${note}” Change it and hand it in again with prepare_publication.`, b?.done !== true) } catch (err) { console.error('web: telling of a publication', err) }
+        c.log({ do: 'publication-said', ok: true, draft: said[1], state: b?.done === true ? 'done' : 'back' })
+        c.json(res, 200, { ok: true })
+      } catch (err) { console.error('web: drafts', err); c.json(res, 500, { ok: false, error: 'it failed; the log has the details' }) }
+      return true
+    }
     const m = /^\/api\/drafts(?:\/([0-9a-f]{16}))?$/.exec(path), method = req.method ?? 'GET'
     if (!m || !(method === 'GET' || ((method === 'POST' || method === 'PUT') && m[1]))) return false
     if (method !== 'GET' && req.headers.origin === undefined) { c.json(res, 403, { ok: false, error: 'cross-origin request refused' }); return true }
