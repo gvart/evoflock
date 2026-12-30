@@ -2019,7 +2019,7 @@ Several creatures work on one thing: you say what they should make, who is in th
 | `GET /api/team-projects` | all projects, and what waits for you in them |
 | `POST /api/team-projects` `{name, about, files, team, lead, steps, most, show, start}` | a new one. `lead` is a creature, or `null` for yourself. `steps` is a list of `{title, about, who, after}`; `after` holds the places of the steps it rests on, counted from 0. `most` is in dollars, `mostWeek` a part of your plan's week (0.1 is 10%), `mostHours` hours awake with a model that has no price; `null` is no limit. With only `most`, the others are 10% and 10 hours. `files` are ids from `POST /api/chat/files`, for the whole team to read. One text is enough: without `name`, the first line of `about` is the name. `team: "fit"` leaves the choice to the app: the three who fit best, with the best one in charge unless you say who |
 | `POST /api/team-projects/fit` `{text}` | whom the app would choose, and why. It changes nothing |
-| `GET` or `PATCH /api/team-projects/<id>`, `GET /api/team-projects/<id>/log` | one project; change its name, words, files, team, who is in charge, money and what you are shown; everything that happened in it |
+| `GET` or `PATCH /api/team-projects/<id>`, `GET /api/team-projects/<id>/log` | one project; change its name, words, files, team, roles, who is in charge, money and what you are shown; everything that happened in it |
 | `POST /api/team-projects/<id>/start` `{plan, most}` | starts it. `plan` is the number of the plan you looked at: if it changed since, nothing starts. Both can be left out |
 | `POST /api/team-projects/<id>/pause`, `/go`, `/end`, `/seen` | `seen`: you have looked at the finished parts |
 | `POST /api/team-projects/<id>/steps`, `PATCH` or `DELETE …/steps/<step>`, `POST …/steps/<step>/done` | add, change or drop a step, or do one yourself. Here `after` holds step numbers, counted from 1. A step can go to somebody outside the team with `joinOk: true`; they join it |
@@ -2040,6 +2040,28 @@ Several creatures work on one thing: you say what they should make, who is in th
   It counts from the moment a creature takes a step until it hands it in, with everything else it does in that time. It is looked at every minute. When one of them is used up, the project pauses and whoever is at work is sent to rest, with 3 minutes to finish, so a project can cost a little more than its limit.
 - **When one dies**, its steps go to whoever is in charge; when that one dies, to you.
 - A creature that lives on its own, a copy, and one on another host can't be in a project.
+
+### Nobody passes their own work
+
+Give the team roles, and whatever one of them hands in is looked at by somebody else before it counts. This is what a team needs to run a piece of software by itself: one writes, another checks, a third sends it out.
+
+| Role | What it does |
+|---|---|
+| `builder` | does the steps and hands each in |
+| `checker` | looks at what was handed in. It lets it pass and says what it looked at, or sends it back with the reasons |
+| `operator` | sends out what was checked, says where it is out, or sends it back when it can't go out |
+| `product` | says what is worth building, for whoever is in charge |
+
+Set them with `roles` when you make or change a project, as `{"<number of the agent>": "checker"}` (`null` takes a role away), or let whoever is in charge do it (`project_lead` with `do: "role"`). Whoever is in charge needs no role. A team without a checker works as it always did.
+
+- **The way of a step:** handed in, then `check`, then `out` if the team has an operator, then done. Until then nothing that rests on it begins. A step shows where it is (`station`), who built it (`builtBy`), who checked it (`checkedBy`), who sent it out (`sentBy`) and how often the check sent it back (`rounds`). The home keeps these, because at GitHub every agent appears under your name.
+- **Who checks:** a checker that did not build the step, and of several the one with the least to do. Whoever built it can never be given its check, not by whoever is in charge either. When the only checker left is the builder, whoever is in charge looks at it. When that one built it too, you do.
+- **Sent back:** the step goes to its builder with the reasons, and comes to a check again. After 3 times it is stuck, and whoever is in charge sees to it. That one can give the work to somebody, with advice, but can't let it pass: it is checked again.
+- **The operator** gets what passed. An operator that built the step itself sends it out only when no other operator is there, since somebody else has checked it by then. When it can't send it out, it goes back to the builder and is checked anew.
+- **Taken back:** anyone in the team can take back a step that was checked and is done (`project_check` with `do: "take_back"` and what it saw). It goes to its builder again, what rests on it waits, and whoever is in charge is told. So something that is out and breaks things is undone first and looked into after.
+- **What you are shown** stays as you set it: with `show: "each"`, or for the last steps, a result comes to you after it has passed its stations.
+- **Agents use** `project_check` for all of this: `pass`, `send_back` and `take_back`, each with words. An agent with an older engine can build, but can't be a checker or an operator.
+- **Not there yet:** merging at GitHub and starting a deploy by the operator. For now it sends things out with the tools it has, and says where.
 
 ## What one agent does alone
 

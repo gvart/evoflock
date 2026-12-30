@@ -13,11 +13,11 @@ const MAX_TEXT = 600;
 const MAX_TRIED = 12; // of what was tried in a project without an end, told in a wake
 
 type File = { id: string; name: string; size: number };
-type Step = { step: number; title: string; about: string; who: string; /** an agent that comes only for this step and was called for it */ calls?: string; /** names of the project's files it was given */ takes?: string[]; state: string; after: number[]; /** it rests until the lab has the results of these drafts */ waitsForLab?: string[]; /** it was put aside for now, and why */ aside?: string; result?: string; files?: File[]; said?: string; asked?: { question: string; answer: string }[];
+type Step = { step: number; title: string; about: string; who: string; /** it was handed in and is with somebody else now: to be checked, or to be sent out */ station?: "check" | "out"; /** who did the work */ builtBy?: string; /** how often a check sent it back */ rounds?: number; /** an agent that comes only for this step and was called for it */ calls?: string; /** names of the project's files it was given */ takes?: string[]; state: string; after: number[]; /** it rests until the lab has the results of these drafts */ waitsForLab?: string[]; /** it was put aside for now, and why */ aside?: string; result?: string; files?: File[]; said?: string; asked?: { question: string; answer: string }[];
   /** only in a project without an end: what should get better, and once it was tried whether it did */ hope?: string; helped?: string; learned?: string; /** when to look whether it helped, and whether that is now */ lookAt?: string | null; due?: boolean };
 /** Of a project without an end: when it is taken up, how much was tried since the last report, and how much of its week is used (1: all). */
 export type Endless = { days: string[]; time: string; zone: string; nextTurn: string | null; nextReport: string | null; tried: number; helped: number; used: number; reportDue?: { from: string; to: string; tried: number; helped: number }; lastReport?: string };
-export type TeamProject = { project: number; name: string; about: string; files?: File[]; state: string; why?: string; inCharge: string; /** for whoever is in charge, before the start: what the others have to have and lack */ needs?: string[]; show: string; team: string[]; steps: Step[]; endless?: Endless };
+export type TeamProject = { project: number; name: string; about: string; files?: File[]; state: string; why?: string; inCharge: string; /** for whoever is in charge, before the start: what the others have to have and lack */ needs?: string[]; show: string; team: string[]; /** what it is in this team, and what the others are, by name */ role?: string; roles?: Record<string, string>; steps: Step[]; endless?: Endless };
 export type Mine = { projects: TeamProject[]; /** it has taken up a step that it has not handed in */ working: boolean };
 export type ProjectClient = {
   /** null when it is in none; undefined when that cannot be asked: a wake never waits on it */
@@ -113,6 +113,16 @@ function endlessLines(p: TeamProject, e: Endless): string[] {
   return out;
 }
 
+const ROLE: Record<string, string> = {
+  builder: "You are a builder here: you do the steps given to you, and hand each in to be checked.",
+  checker: "You are a checker here: you look at what others hand in, and let it pass or send it back with reasons.",
+  operator: "You are the operator here: you send out what was checked, watch that it holds, and take it back when it does not. You do not write the product itself.",
+  product: "You look after what is worth building here: you turn wishes into things that can be built and checked, for whoever is in charge.",
+};
+const ROLE_OF: Record<string, string> = { builder: "builds", checker: "checks", operator: "sends out and watches", product: "says what is worth building" };
+const CHECK = "Look at the work itself, not at what is said about it: run it, try what was asked for and what could break, and read the change. Then use project_check: pass, with what you looked at and tried, or send_back, with every reason at once and plain enough to act on without asking you. Do not fix it yourself: then nobody would have checked your fix. When in doubt, send it back.";
+const OUT = "Send it out the way this project does it, see that it arrived and holds, then use project_check: pass, with where it is out and what you saw there. If it cannot go out as it is, or breaks things, take it back first and use send_back with what you saw: it is built and checked again.";
+
 /** What a wake is told of its projects. */
 export function projectLines(m: Mine | null | undefined): string | undefined {
   if (!m?.projects.length) return undefined;
@@ -137,8 +147,11 @@ export function projectLines(m: Mine | null | undefined): string | undefined {
       out.push(`  It is on pause${p.why ? `: ${p.why}` : ""}. Leave it until it goes on.`);
       continue;
     }
+    if (p.roles) out.push(`  ${ROLE[p.role ?? ""] ?? ""}${Object.keys(p.roles).length ? `${p.role ? " " : ""}The others: ${Object.entries(p.roles).map(([n, r]) => `${quoted(n)} ${ROLE_OF[r] ?? r}`).join(", ")}.` : ""} In this team nobody passes their own work: what is handed in is checked by somebody else before it counts.`);
     const mine = p.steps.filter((s) => s.who === "you" && (s.state === "ready" || s.state === "working"));
     for (const s of mine.slice(0, MAX_SHOWN)) {
+      if (s.station === "check") { out.push(`  Yours to check now: step ${s.step}, ${quoted(s.title)}, built by ${person(s.builtBy ?? "someone")}.${s.about ? ` It was to be: ${quoted(s.about)}` : ""}${s.result ? ` They say: ${quoted(s.result)}` : ""}${filesText(s.files)}${s.rounds ? ` It was sent back ${s.rounds} time${s.rounds === 1 ? "" : "s"} already.` : ""} ${CHECK}`); continue; }
+      if (s.station === "out") { out.push(`  Yours to send out now: step ${s.step}, ${quoted(s.title)}, built by ${person(s.builtBy ?? "someone")} and checked.${s.result ? ` They say: ${quoted(s.result)}` : ""} ${OUT}`); continue; }
       out.push(`  ${s.state === "working" ? "You are at" : "Yours to do now"}: step ${s.step}, ${quoted(s.title)}.${s.about ? ` ${quoted(s.about)}` : ""}${s.said ? ` Said about it: ${quoted(s.said)}` : ""}`);
       if (s.calls) out.push(`    ${s.calls} comes only for this step and was called for it${s.takes?.length ? ` with ${s.takes.map(quoted).join(", ")}` : ""}: do not make it yourself. Its result comes to you as a message. Check that against what was asked and against the example your person gave, and that it says where everything that is not its own work is from, and its licence: without that, call it again and ask for it. If something is wrong, call it again with call_agent and say exactly what should be different, at most twice; after that, ask your person. If it is right, hand the step in with project_step and its files.`);
       for (const a of s.asked ?? []) out.push(`    You asked: ${quoted(a.question)} Your person answered: ${quoted(a.answer)}`);
@@ -169,6 +182,12 @@ export function workNews(e: Record<string, unknown>): string | null {
     case "step": return `In ${project} you can begin with ${step}.${words}`;
     case "lab": return `In ${project} the lab has what ${step} waited for, and you can go on with it.${typeof e.words === "string" ? ` ${quoted(e.words)}` : ""} my_training shows all of a draft.`;
     case "back": return `In ${project} ${by ?? "someone"} wants something different in ${step}.${words}`;
+    case "check": return `In ${project} ${by ?? "someone"} handed in ${step}, and you check it.${words} ${CHECK}`;
+    case "out": return e.wakes === false ? `In ${project} ${step} is out.${words}` : `In ${project} ${step} was checked, and you send it out.${typeof e.words === "string" ? ` What the check looked at: ${quoted(e.words)}` : ""} ${OUT}`;
+    case "passed": return `In ${project} ${step} passed the check of ${by ?? "someone"}.${words}`;
+    case "rounds": return `In ${project} ${step} did not pass the check several times. Leave it: whoever is in charge sees how to go on, and tells you.${words}`;
+    case "undone": return `In ${project} ${by ?? "someone"} took ${step} back after it was done.${words} Whoever built it is told. You are in charge: see whether more has to be taken back, and what it means for the rest.`;
+    case "role": return typeof e.words !== "string" || e.words === "none" ? `In ${project} you have no fixed role any more.` : `In ${project} ${by === "Your person" ? "your person" : by ?? "whoever is in charge"} made you ${e.words === "operator" ? "the operator" : `a ${e.words}`}. ${ROLE[e.words] ?? ""}`;
     case "wants": return `In ${project} your person looked at ${step} and wants something changed.${words} Whoever did the step is told. You are in charge: if it is about another part of the work, give that part to who made it, or add a step, with project_lead.`;
     case "answer": return `In ${project} your person answered what you asked about ${step}.${words}`;
     case "changed": return `In ${project} your person changed ${step}.${words}`;
@@ -274,6 +293,9 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
       if (a.do !== "hand_in" && a.do !== "progress" && a.files?.length) throw new Error("files go with hand_in or progress");
       return act({ ...a, ...(a.files ? { files: await send(a.files) } : {}) });
     });
+  reg("project_check", "In a team where nobody passes their own work: say what came of a step that is with you to check, or to send out. pass: at a check, the work does what was asked and you say in text what you looked at and tried; when sending out, it is out and you say where, and what you saw there. send_back: it is not good yet; say in text every reason at once, plain enough to act on without asking you, and it goes back to whoever built it. take_back: a step that was checked and is done breaks things now; say in text what you saw. Anyone in the team may take back, and should do so before looking for the cause. You cannot pass work you built yourself.",
+    { do: z.enum(["pass", "send_back", "take_back"]), step: z.number().int().describe("the number of the step"), project, text: atMost(2000).describe("what you looked at, or the reasons") },
+    async (a) => act(a));
   if (!all && brain.state(PROJECTS_KEY) !== "lead") return;
   const who = z.string().optional().describe("a name from the team, \"your person\", or leave it out for yourself");
   const calls = z.string().max(60).optional().describe("the name of an agent that comes for a task (see call_agent), if the step is its work: it is called with the files when the step can begin, and whoever does the step checks what it made and hands it in");
@@ -284,8 +306,8 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
   reg("project_plan", "For a project you are in charge of that has no plan yet: say its steps in order and who does each. A step can be the work of an agent that comes for a task: name it in calls, leave who as the one who checks its result, and say in takes which of the project's files it gets (it gets no other). Your person looks at the plan, and it begins when they say so. Give few steps, each with a result that can be looked at. A new plan replaces the one before. For a project without an end, the steps are what you would try first, the most promising first, each with hope.",
     { project, steps: z.array(z.object({ title: z.string().min(1).max(120), about: z.string().max(2000).optional().describe("what to do, and what should come of it"), who, calls, takes, after: after.describe("the numbers of the steps it rests on, counted from 1; without it, it rests on the one before; [] for none"), minutes, hope })).min(1).max(50), gives: z.string().max(200).optional().describe("what your person has in the end, in a few words") },
     async (a) => act({ do: "plan", project: a.project, steps: a.steps, ...(a.gives ? { gives: a.gives } : {}) }));
-  reg("project_lead", "Look after a project you are in charge of while it runs. give: somebody else, or the same one again, does a step (who, and in text what helps them). back: something that was handed in should be different (say what in text). add: one more step (title, about, who, calls, takes, after, minutes). drop: take out a step that you added. In a project without an end, add puts something new to try on the list (title, about, hope), at the end or with first at the top.",
-    { do: z.enum(["give", "back", "add", "drop"]), project, step: z.number().int().optional().describe("the number of the step; not for add"), who, text: z.string().max(1000).optional(), title: z.string().max(120).optional(), about: z.string().max(2000).optional(), after: after.describe("for add: the numbers of the steps it rests on"), minutes, calls, takes, hope, first: z.boolean().optional().describe("for add, only in a project without an end: try it before everything else") },
+  reg("project_lead", "Look after a project you are in charge of while it runs. give: somebody else, or the same one again, does a step (who, and in text what helps them). role: say what somebody in the team is (who, role): once somebody is a checker, everything that is handed in is checked by another one than who built it before it counts, and you cannot let a failed check pass yourself; an operator sends out what was checked. back: something that was handed in should be different (say what in text). add: one more step (title, about, who, calls, takes, after, minutes). drop: take out a step that you added. In a project without an end, add puts something new to try on the list (title, about, hope), at the end or with first at the top.",
+    { do: z.enum(["give", "back", "add", "drop", "role"]), project, role: z.enum(["builder", "checker", "operator", "product", "none"]).optional().describe("for role"), step: z.number().int().optional().describe("the number of the step; not for add"), who, text: z.string().max(1000).optional(), title: z.string().max(120).optional(), about: z.string().max(2000).optional(), after: after.describe("for add: the numbers of the steps it rests on"), minutes, calls, takes, hope, first: z.boolean().optional().describe("for add, only in a project without an end: try it before everything else") },
     async (a) => act(a));
   if (!all && brain.state(ENDLESS_KEY) !== "1") return;
   reg("project_next", "For a project without an end that you are in charge of. outcome: whether something that was tried helped (step, helped, learned), or in how many days to look again (step, look_in). order: in which order the rest is tried (order). report: the weekly report for your person, when one is due (text, and files if a picture helps); it is sent to them with the numbers of the week, so do not send it again with say.",
