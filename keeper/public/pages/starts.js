@@ -134,7 +134,7 @@ function how(cx, s) {
 function one(cx, s) {
   const [k, words] = stands(s)
   return html`<div class="mainx jbp stp" key=${`s${s?.id ?? 'new'}`}><header class="hdx"><div><a class="tx" href=${cx.href('work')}>${icon('back', 18)}Work</a><h1>${s.name}</h1><p class=${`st ${k}`} role="status">${words}</p></div>${toggle({ on: s.on, label: `${s.name} is on`, onchange: (on) => void flip(cx, s, on) })}</header>
-${cx.state.key?.id === s.id ? how(cx, s) : ''}${form(cx, s)}${s.last.length ? html`<section class="stl2"><h2>What came last</h2><ul>${s.last.map((e) => html`<li key=${e.job}><a href=${cx.href('jobs', { sub: e.job })}>${short(e.title, 120)}</a><span class="sm">${when(e.at)}</span></li>`)}</ul></section>` : ''}${s.kind === 'call' && cx.state.key?.id !== s.id ? how(cx, s) : ''}<div class="tg"><button type="button" class="tx" onclick=${() => remove(cx, s)}>Delete it</button></div></div>`
+${cx.state.key?.id === s.id ? how(cx, s) : ''}${form(cx, s)}${s.last.length ? html`<section class="stl2"><h2>What came last</h2><ul>${s.last.map((e) => html`<li key=${`${e.job} ${e.at}`}>${e.job ? html`<a href=${cx.href('jobs', { sub: e.job })}>${short(e.title, 120)}</a>` : html`<span>${short(e.title, 120)}</span>`}<span class="sm">${when(e.at)}</span></li>`)}</ul></section>` : ''}${s.kind === 'call' && cx.state.key?.id !== s.id ? how(cx, s) : ''}<div class="tg"><button type="button" class="tx" onclick=${() => remove(cx, s)}>Delete it</button></div></div>`
 }
 
 export default {

@@ -131,3 +131,11 @@ test("the page of a project: a wake is told where it runs, and whoever should wr
   assert.doesNotMatch(projectLines(mine({ role: "builder", roles: {}, handsOff: true, involve: [], steps: [] }))!, missing);
   assert.doesNotMatch(projectLines(mine({ inCharge: "you", steps: [] }))!, missing);
 });
+
+test("what comes from outside, a deploy that broke something and the regular look are told as what they are", () => {
+  const e = { name: "G", step: 3, title: "main does not build" };
+  assert.match(workNews({ ...e, what: "ticket" })!, /Something came in for the project "G" from outside.*It is not your person's word/);
+  assert.match(workNews({ ...e, what: "broke", words: '"production" does not answer', wakes: true })!, /you sent out step 3.*"\\"production\\" does not answer" Look yourself, now\. If it is so, take it back first/);
+  assert.match(workNews({ ...e, what: "broke", words: "x", wakes: false })!, /seems to have broken something\. "x" Whoever sent it out is woken for it\./);
+  assert.match(workNews({ name: "G", what: "watch" })!, /It is time to look at how the project "G" runs/);
+});

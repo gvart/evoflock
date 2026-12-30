@@ -256,3 +256,23 @@ test('closing twice does no harm: the web service may be closed once more', asyn
   await other.web.close()
   await other.close()
 })
+
+test('with a project of a team, what comes in becomes a step of whoever is in charge, and no job', async () => {
+  const made = await api('POST', '/team-projects', { name: 'Keep the shop running', team: [2, 3], lead: 2, most: 5, steps: [{ title: 'Cart', who: 3, after: [] }], start: true })
+  assert.equal(made.status, 200, JSON.stringify(made).slice(0, 300))
+  const id = (made.project ?? made).id as number
+  assert.equal((await api('POST', '/starts', { kind: 'call', name: 'Alerts', text: 'See what broke.', who: 2, project: 999 })).error, 'there is no such project of a team that is open')
+  const { start, key } = await api('POST', '/starts', { kind: 'call', name: 'Alerts', text: 'See what broke.', who: 2, project: id })
+  assert.equal(start.project, id)
+  const jobs = (await api('GET', '/jobs')).jobs.length
+  const r = await call(start.id, key, JSON.stringify({ title: 'Checkout fails', text: 'TypeError in cart.js' }), { 'content-type': 'application/json' })
+  assert.deepEqual([r.status, r.job], [202, 0], r.error)
+  const p = (await api('GET', `/team-projects/${id}`))
+  const s = (p.project ?? p).steps.at(-1)
+  assert.deepEqual([s.title, s.who.id, s.state], ['Checkout fails', 2, 'ready'])
+  assert.match(s.about, /^Brought in by "Alerts", from outside: not your person's words.*\nSee what broke\.\n\nTypeError in cart\.js$/s)
+  assert.equal((await api('GET', '/jobs')).jobs.length, jobs, 'no job began')
+  assert.deepEqual((await api('GET', '/starts')).starts.find((x: { id: number }) => x.id === start.id).last.map((e: { title: string; job: number }) => [e.title, e.job]), [['Checkout fails', 0]])
+  // the project can be taken off it again
+  assert.equal((await api('PATCH', `/starts/${start.id}`, { project: null })).start.project, undefined)
+})
