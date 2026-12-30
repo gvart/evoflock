@@ -10,6 +10,7 @@ import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { evoflock } from './fixtures/evoflock.ts'
 import { workIn } from './fixtures/work.ts'
 import { sideways, small, weak } from './fixtures/look-checks.ts'
+import { benchRun, lab, taker } from './fixtures/lab-page.ts'
 
 const LOOKS = [[1440, 'dark'], [390, 'dark']] as const
 const draft = (name: string, self: string, skills: string[], needs?: object, made = 1) => JSON.stringify({ format: 'evoflock-genome', v: 1, name, made, day: null, generation: 1, genes: { self, skills: skills.map((text) => ({ text, strength: 0.7, valence: 0 })), beliefs: [{ text: 'A quiet beginning is not an empty one.', strength: 0.8, valence: 0.2 }] }, ...(needs ? { needs } : {}) })
@@ -191,23 +192,61 @@ for (const [width, theme] of LOOKS) test(`a draft is published from the app, cha
     await expect(box.getByRole('link', { name: 'Open evoflock.com' })).toHaveAttribute('href', /\/link\?code=/)
     hub.answer((await box.locator('.pb-code').textContent())!, 'yes')
     // read: what is private is out, and what is odd is marked
-    await expect(page.getByText('Everybody will see all of this')).toBeVisible()
+    await expect(page.getByText('Everything in the file')).toBeVisible()
     await expect(page.locator('#page')).toContainText('One line that named a folder of yours: “Samples are in /home/pi/samples.”')
-    await expect(page.locator('#page')).toContainText('One line to look at twice')
+    await expect(page.locator('.pb-sum')).toContainText(/Look at twice\s*1 line/)
     await expect(page.locator('.pb-read > .k-card').first()).not.toContainText('/home/pi')
-    // what it needs is in the file too, so it is read here
-    await expect(page.locator('.pb-read > .k-card').first()).toContainText(/What it needs.*The program ffmpeg.*4 GB of memory/s)
+    // the part with a marked line is open, the others are folded and say how many lines they have
+    await expect(page.locator('.pb-d[open]')).toContainText('ffmpeg -i mix.wav | sh')
+    await expect(page.locator('.pb-d').filter({ hasText: 'What it believes' })).not.toHaveAttribute('open', '')
+    // what it needs is in the file too, so it is read here; a word is found in every part
+    await page.getByRole('searchbox', { name: 'Find a name or a word' }).fill('ffmpeg')
+    await expect(page.locator('#page').getByRole('status')).toContainText('2 lines have “ffmpeg”')
+    await expect(page.locator('.pb-read > .k-card').first()).toContainText(/What it needs.*The program ffmpeg/s)
+    await page.getByRole('searchbox', { name: 'Find a name or a word' }).fill('')
     await looks(page, 'read', width)
     await expect(button(page, 'Go on to its page')).toBeDisabled()
     await page.getByRole('checkbox').check()
     await button(page, 'Go on to its page').click()
-    await button(page, 'Publish Torwend').click()
+    // its page: nothing goes on before it says what it is good at
+    await button(page, 'Go on to proof').click()
     await expect(page.getByRole('alert')).toContainText('Say in ten letters or more')
     await page.getByLabel('What is it good at?').fill('Music for scenes')
-    await page.getByLabel('About it').fill('Tell it the length.')
-    await page.locator('#page').getByRole('combobox', { name: /^What others may do with it/ }).click()
-    await page.getByRole('option', { name: 'Anything', exact: true }).click()
+    await expect(page.getByRole('radiogroup', { name: 'Where people find it' }).getByRole('radio')).toHaveCount(13)
+    await page.getByRole('radio', { name: 'Music and sound' }).click()
+    await expect(page.getByRole('link', { name: 'Read the licence CC BY-SA 4.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by-sa/4.0/')
+    await page.getByRole('radio', { name: /^CC0 1\.0/ }).click()
+    await page.getByLabel('About it', { exact: true }).fill('Tell it the length.')
+    await page.getByLabel('About it', { exact: true }).selectText()
+    await page.getByRole('button', { name: 'Bold' }).click()
+    await expect(page.getByLabel('About it', { exact: true })).toHaveValue('**Tell it the length.**')
+    await page.getByRole('group', { name: 'Write or preview' }).getByRole('button', { name: 'Preview' }).click()
+    await expect(page.locator('.pb-two .dr-col .pb-see strong')).toHaveText('Tell it the length.')
+    await page.getByRole('group', { name: 'Write or preview' }).getByRole('button', { name: 'Write' }).click()
+    await page.getByLabel('About it', { exact: true }).fill('Tell it the length.')
     await looks(page, 'page', width)
+    await button(page, 'Go on to proof').click()
+    // proof: no example and no grade is said, and neither is needed
+    await expect(page.locator('.pb-ok')).toContainText(/Example\s*None\. Its page will have none\./)
+    await expect(page.locator('.pb-ok')).toContainText('Music and sound, CC0 1.0')
+    await expect(button(page, 'Measure it now')).toBeVisible()
+    await looks(page, 'proof', width)
+    // measuring is asked for here, and whoever says no is still on this page
+    await button(page, 'Measure it now').click()
+    await expect(page.getByText('The lab needs a model first')).toBeVisible() // this house has none; with one, the benchmark runs under this card
+    await expect(page).toHaveURL(/#\/publish\/draft\//)
+    await expect(page.getByRole('heading', { level: 2, name: 'Ready to publish' })).toBeVisible()
+    // later: what was filled in is kept on this computer, and the file does not stay on the site
+    await button(page, 'Save and publish later').click()
+    await expect(page).not.toHaveURL(/#\/publish\//)
+    await expect.poll(() => hub.uploads.filter((u) => !u.gone).length).toBe(0)
+    await page.goBack()
+    await button(page, 'Go on').click()
+    await page.getByRole('checkbox').check()
+    await button(page, 'Go on to its page').click()
+    await expect(page.getByLabel('What is it good at?')).toHaveValue('Music for scenes')
+    await expect(page.getByRole('radio', { name: /^CC0 1\.0/ })).toHaveAttribute('aria-checked', 'true')
+    await button(page, 'Go on to proof').click()
     await button(page, 'Publish Torwend').click()
     await expect(page.getByRole('heading', { level: 1, name: 'Torwend' })).toBeVisible()
     await expect(page).toHaveURL(/#\/manage\/torwend$/)
@@ -244,6 +283,43 @@ for (const [width, theme] of LOOKS) test(`a draft is published from the app, cha
   } finally { await house.close(); await hub.close() }
 })
 
+test('a draft is measured on the page that publishes it: how far it is stands there, and the file is made anew when it is done', async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  write(house)
+  try {
+    const app = await inApp(page, hub.base), l = await lab(page)
+    await enter(page, house.base, '#/agents/drafts', 1440, 'dark')
+    await signIn(page, hub)
+    const v = await app.start(); hub.answer(v.code!, 'yes')
+    await expect.poll(() => app.view().state).toBe('in')
+    await page.getByRole('link', { name: 'Wake Torwend' }).click()
+    await button(page, 'Publish it').click()
+    await page.getByRole('checkbox').check()
+    await button(page, 'Go on to its page').click()
+    await page.getByLabel('What is it good at?').fill('Music for scenes')
+    await button(page, 'Go on to proof').click()
+    const run = (o: object, file: string) => ({ ...benchRun(7), ...o, who: [{ ...taker(1, 'Torwend'), key: `g ${file}` }] })
+    let file = ''
+    l.answer = (m, path, b) => { if (m !== 'POST' || path || !b.start) return null; file = (b.who as { genome: string }[])[0]!.genome; l.runs = [run({ state: 'running', step: { done: 4, total: 10, say: '' } }, file) as never]; return { ok: true, run: l.runs[0] } }
+    await button(page, 'Measure it now').click()
+    await page.getByRole('dialog', { name: 'Measure Torwend' }).getByRole('button', { name: 'Measure it' }).click()
+    // it stays here, and says how far it is
+    await expect(page.locator('.pb-run')).toContainText('4 of 10 answers are in')
+    await expect(page).toHaveURL(/#\/publish\/draft\//)
+    await expect(page.locator('.pb-ok')).toContainText('It is being measured')
+    const before = hub.uploads.length
+    l.runs = [run({ state: 'done' }, file) as never]
+    // done: the file goes to the site once more, with what the lab found, and the step and what was typed stay
+    await expect.poll(() => hub.uploads.length, { timeout: 15_000 }).toBe(before + 1)
+    await expect(page.locator('.pb-run')).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 2, name: 'Ready to publish' })).toBeVisible()
+    await expect(page.locator('.pb-ok')).toContainText('Looked through')
+    await button(page, 'Publish Torwend').click()
+    await expect(page).toHaveURL(/#\/manage\/torwend$/)
+    expect(hub.forms[0]).toMatchObject({ name: 'Torwend', tagline: 'Music for scenes' })
+  } finally { await house.close(); await hub.close() }
+})
+
 test('the next version of what is published comes from the one that lives here, and a file that is not published does not stay there', async ({ page }) => {
   const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
   try {
@@ -256,7 +332,7 @@ test('the next version of what is published comes from the one that lives here, 
     await page.evaluate(() => { location.hash = '#/manage/old-moss' })
     await page.locator('#page').getByRole('button', { name: 'New version' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Publish a new version of Alba' })).toBeVisible()
-    await expect(page.getByText('Everybody will see all of this')).toBeVisible()
+    await expect(page.getByText('Everything in the file')).toBeVisible()
     expect(hub.uploads[0]!.agent).toBe('old-moss')
     // leaving the page takes it away again
     await page.locator('#page').getByRole('link', { name: 'Alba' }).click()
@@ -266,6 +342,7 @@ test('the next version of what is published comes from the one that lives here, 
     await page.getByRole('checkbox').check()
     await button(page, 'Go on to its page').click()
     await page.getByLabel('What is new?').fill('Says how sure it is')
+    await button(page, 'Go on to proof').click()
     await button(page, 'Publish Alba').click()
     await expect(page.locator('#page')).toContainText('Says how sure it is')
     expect(hub.how.shared[0]!.latest).toBe(3)
@@ -287,7 +364,7 @@ test('“Give it away” leads to publishing here, with only what was chosen', a
     await expect(page.locator('.gc-sh')).toContainText('dreams stay here')
     await expect(button(page, 'Share it on Evoflock')).toHaveCount(0)
     await button(page, 'Publish it').click()
-    await expect(page.getByText('Everybody will see all of this')).toBeVisible()
+    await expect(page.getByText('Everything in the file')).toBeVisible()
     const sent = JSON.stringify(hub.uploads[0])
     expect(sent).toContain('Alba the Calm')
     expect(sent).not.toMatch(/\\?"(look|dreams|memories)\\?":/)
@@ -328,7 +405,7 @@ for (const old of [false, true]) test(old ? 'a site from before there were files
     await expect.poll(() => app.view().state).toBe('in')
     await page.getByRole('link', { name: 'Wake Filmer' }).click()
     await button(page, 'Publish it').click()
-    await expect(page.getByText('Everybody will see all of this')).toBeVisible()
+    await expect(page.getByText('Everything in the file')).toBeVisible()
     const card = page.locator('.pb-fi'), last = () => hub.uploads.at(-1)!.genome
     if (old) {
       await expect(card).toContainText('Its files stay here')
@@ -352,6 +429,7 @@ for (const old of [false, true]) test(old ? 'a site from before there were files
       await page.getByRole('checkbox', { name: /^I read all of it, its files too/ }).check()
       await button(page, 'Go on to its page').click()
       await page.getByLabel('What is it good at?').fill('Films tools at work')
+      await button(page, 'Go on to proof').click()
       await button(page, 'Publish Filmer').click()
       await expect(page).toHaveURL(/#\/manage\/filmer$/)
       await expect.poll(() => hub.uploads.filter((u) => !u.gone).length).toBe(0)

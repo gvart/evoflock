@@ -6,9 +6,13 @@ import { dialog, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 export { CATEGORIES } from '../lib/purpose.js'
 
-export const LICENCES = [['cc-by-4.0', 'Anything, if they name me'], ['cc0-1.0', 'Anything'], ['cc-by-sa-4.0', 'Anything, if they name me and share alike'], ['cc-by-nc-4.0', 'Anything but earn money, if they name me']].map(([value, label]) => ({ value, label }))
+/** The licences of evoflock.com by their own names, what each allows in one line, and where its text is. */
+export const LICENCES = [['cc-by-4.0', 'CC BY 4.0', 'Attribution', 'Use and change it, also for money. Name the maker.', 'by/4.0'], ['cc-by-sa-4.0', 'CC BY-SA 4.0', 'ShareAlike', 'The same, and what is made of it keeps this licence.', 'by-sa/4.0'], ['cc-by-nc-4.0', 'CC BY-NC 4.0', 'NonCommercial', 'Use and change it, but not to earn money.', 'by-nc/4.0'], ['cc0-1.0', 'CC0 1.0', 'Public domain', 'No conditions at all.', 'zero/1.0']]
+  .map(([value, label, word, says, at]) => ({ value, label, word, says, link: `https://creativecommons.org/${at === 'zero/1.0' ? 'publicdomain' : 'licenses'}/${at}/` }))
+export const CHOOSER = 'https://creativecommons.org/chooser/'
+export { CATEGORY_TILES } from '../lib/purpose.js'
 export const labelOf = (list, v) => list.find((x) => x.value === v)?.label ?? ''
-export const MOST = { tagline: 160, about: 600, job: 300, answer: 2000, model: 60, notes: 500 } // as on the site
+export const MOST = { tagline: 160, about: 600, page: 8000, job: 300, answer: 2000, model: 60, notes: 500 } // as on the site; a longer text becomes its whole page there
 export const cut = (t, n) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t)
 
 /** The desktop app, when this page runs in it and it can publish. */
