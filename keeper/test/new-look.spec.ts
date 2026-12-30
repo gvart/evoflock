@@ -139,7 +139,7 @@ test('the menu at the side has the same places in every size, with the agents in
   await expect(own.filter({ hasText: 'Mind' })).toHaveAttribute('aria-current', 'page')
   // in the menu the one that is open is marked, with how it is; its name stands once at the head of the page
   const main = page.getByRole('navigation', { name: 'Main' })
-  await expect(main.getByRole('link', { name: /^Alba\s*, awake\.\s*Other$/ })).toHaveAttribute('aria-current', 'page')
+  await expect(main.getByRole('link', { name: /^Alba\s*, awake\.$/ })).toHaveAttribute('aria-current', 'page')
   await expect(main.getByRole('link', { name: /^Agents/ })).not.toHaveAttribute('aria-current')
   await expect(page.locator('#its').getByText('Alba', { exact: true })).toHaveCount(1)
   await expect(page.locator('#its').getByRole('link', { name: /^All/ })).toHaveCount(0)

@@ -24,10 +24,11 @@ export const CATEGORIES = ALL.map(([value, label]) => ({ value, label }))
 
 const known = (x) => ALL.find(([k]) => k === x?.category)
 const hued = (p) => (p[3] === null ? null : `--hue:${p[3]}`)
-/** A small chip in the colour of its kind. Nothing for one of a house that is older than this app and does not say it. */
+/** A small chip in the colour of its kind. Nothing for one that nobody gave a purpose (“Other”), or whose house is older than this app
+ *  and does not say it. */
 export function purpose(x) {
   const p = known(x)
-  return p ? html`<span class=${`ppz pzc${p[3] === null ? ' no' : ''}`} style=${hued(p)} title=${p[1]}><span class="pzi">${icon(p[4], 13, 2)}</span>${p[2]}</span>` : ''
+  return p && p[0] !== 'other' ? html`<span class="ppz pzc" style=${hued(p)} title=${p[1]}><span class="pzi">${icon(p[4], 13, 2)}</span>${p[2]}</span>` : ''
 }
 /** Only its sign, beside a list that has the name. */
 export const signOf = (x) => { const p = known(x); return p ? html`<span class=${`pzc${p[3] === null ? ' no' : ''} pzo`} style=${hued(p)}><span class="pzi">${icon(p[4], 17, 1.8)}</span></span>` : '' }

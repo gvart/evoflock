@@ -220,7 +220,7 @@ test('an app runs in place after a press, closed in; its maker’s change runs b
   // its maker changes it
   w.alter(id, me(1), app.id, { html: APP('two') })
   await expect(frame.getByRole('heading', { name: 'two' })).toBeVisible({ timeout: 12_000 })
-  await expect(page.locator('.wbs').getByText('App · version 2')).toBeVisible()
+  await expect(page.locator('.wbs').getByText('App, version 2')).toBeVisible()
   await page.getByRole('button', { name: 'Versions' }).click()
   const box = page.getByRole('dialog', { name: 'Versions of Tide clock' })
   await expect(box.getByText('On the whiteboard now')).toBeVisible()
@@ -293,7 +293,7 @@ test('who is on it: bring someone, say what it may do, take it off; Access has t
   await open(page, `#/whiteboards/${id}`)
   await page.getByRole('button', { name: /On this whiteboard: Alba\. Change who/ }).click()
   const box = page.getByRole('dialog', { name: 'Who is on this whiteboard' })
-  await expect(box).toContainText('Lisbon plan · made by you')
+  await expect(box).toContainText('Lisbon plan, made by you')
   // who is on it without a level changes it, as before there were levels
   await expect(box.getByRole('button', { name: 'Alba may edit. Change it.' })).toBeVisible()
   // someone new may comment at first
@@ -320,7 +320,7 @@ test('who is on it: bring someone, say what it may do, take it off; Access has t
   await open(page, '#/access')
   await page.getByRole('button', { name: /^Pip, Whiteboards:/ }).click()
   const side = page.getByRole('region', { name: 'Pip, Whiteboards' })
-  await expect(side.getByRole('button', { name: /^It is on · \d+$/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(side.getByRole('button', { name: /^It is on: \d+$/ })).toHaveAttribute('aria-pressed', 'true')
   const level = side.getByLabel('What Pip may do on Lisbon plan')
   await expect(level).toHaveValue('0')
   await level.selectOption('3')
@@ -364,7 +364,7 @@ test('a room of Talk is one row; a changed level has a way back; an agent that a
   await page.getByRole('button', { name: /On this whiteboard: Alba, Moss, Pip\. Change who/ }).click()
   const box = page.getByRole('dialog', { name: 'Who is on this whiteboard' }), list = box.getByRole('list', { name: 'On this whiteboard' })
   await expect(list.getByRole('listitem')).toHaveCount(2)
-  await expect(list).toContainText('A room in Talk · Moss, Pip')
+  await expect(list).toContainText('A room in Talk: Moss, Pip')
   await sound(page)
   await box.getByRole('button', { name: 'The room Trip may look. Change it.' }).click()
   await box.getByRole('group', { name: 'What The room Trip may do' }).getByRole('button', { name: /^Comment/ }).click()
@@ -417,7 +417,7 @@ test('archive and delete: from the list and from an open one; an archived one is
   await page.getByRole('button', { name: /^Archive/ }).click()
   await expect(page.getByText('Archived. It is kept as it is.')).toBeVisible()
   await expect(page.getByRole('link', { name: /Old harbour/ })).toHaveCount(0)
-  await page.getByRole('button', { name: /^Archived · 1$/ }).click()
+  await page.getByRole('button', { name: /^Archived 1$/ }).click()
   await page.getByRole('list', { name: 'Archived whiteboards' }).getByRole('link', { name: /Old harbour/ }).click()
   // to look at: no tools, no ask box, nothing to change
   await expect(page.getByText('Archived. You can look at it; nobody changes it.')).toBeVisible()

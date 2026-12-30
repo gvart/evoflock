@@ -178,13 +178,13 @@ const saysOf = (m, q) => { const v = from(q.answer); return v === 'none' ? (q.cl
 function stage(cx, Q) {
   const m = cx.data.mix, c = colours(cx), at = cx.state.at, x = (i) => (Q.length < 2 ? 60 : 38 + (44 * i) / (Q.length - 1))
   const knot = (q, i, small) => html`<button type="button" class=${small ? 'mx-kn' : 'mx-vnd'} aria-current=${i === at ? 'step' : null} aria-label=${`${q.name}: ${saysOf(m, q)}`} onclick=${() => go(cx, i)} style=${small ? null : `left:${x(i)}%`}>${dot(from(q.answer), c, i === at ? (small ? 24 : 30) : q.clash ? (small ? 12 : 16) : small ? 16 : 20, i === at)}${small ? '' : html`<span class=${`mx-vlb${i % 2 ? ' dn' : ''}`}>${q.name}</span>`}</button>`
-  if (isPhone()) return html`<section class="mx-stg" aria-label="The two, and who comes out"><div class="mx-grd" aria-hidden="true"></div><div class="mx-pr">${parent(cx, 0)}${parent(cx, 1)}</div><svg aria-hidden="true" viewBox="0 0 100 40" preserveAspectRatio="none"><path d="M24 0C24 24 50 14 50 40" stroke=${c.a}></path>${m.b ? html`<path d="M76 0C76 24 50 14 50 40" stroke=${c.b}></path>` : ''}</svg><div class="mx-ch">${child(cx, 76)}</div><div class="mx-ks">${Q.map((q, i) => knot(q, i, true))}</div></section>`
-  return html`<section class="mx-stg" aria-label="The two, and who comes out"><div class="mx-grd" aria-hidden="true"></div><svg aria-hidden="true" viewBox="0 0 100 260" preserveAspectRatio="none"><path d="M22 62C29 62 27 130 34 130" stroke=${c.a}></path>${m.b ? html`<path d="M22 198C29 198 27 130 34 130" stroke=${c.b}></path>` : ''}<path d="M34 130H92" class="ln"></path></svg>${parent(cx, 0)}${parent(cx, 1)}${Q.map((q, i) => knot(q, i, false))}<span class="mx-ch">${child(cx, 104)}</span></section>`
+  if (isPhone()) return html`<section class="mx-stg" aria-label="The two, and who comes out"><div class="mx-pr">${parent(cx, 0)}${parent(cx, 1)}</div><svg aria-hidden="true" viewBox="0 0 100 40" preserveAspectRatio="none"><path d="M24 0C24 24 50 14 50 40" stroke=${c.a}></path>${m.b ? html`<path d="M76 0C76 24 50 14 50 40" stroke=${c.b}></path>` : ''}</svg><div class="mx-ch">${child(cx, 76)}</div><div class="mx-ks">${Q.map((q, i) => knot(q, i, true))}</div></section>`
+  return html`<section class="mx-stg" aria-label="The two, and who comes out"><svg aria-hidden="true" viewBox="0 0 100 260" preserveAspectRatio="none"><path d="M22 62C29 62 27 130 34 130" stroke=${c.a}></path>${m.b ? html`<path d="M22 198C29 198 27 130 34 130" stroke=${c.b}></path>` : ''}<path d="M34 130H92" class="ln"></path></svg>${parent(cx, 0)}${parent(cx, 1)}${Q.map((q, i) => knot(q, i, false))}<span class="mx-ch">${child(cx, 104)}</span></section>`
 }
 
 function cards(cx, q) {
   const m = cx.data.mix, c = colours(cx), now = q.answer, quote = (t) => ({ text: t, quote: true })
-  const one = (v, title, gift) => html`<button type="button" class="mx-cd" aria-pressed=${String(now === v)} onclick=${() => answer(cx, q, v)}><span>${dot(v, c, 18)}<b>${title}</b>${now === v ? icon('check', 20, 2.6) : ''}</span><span class="sf">${gift.quote ? `“${gift.text}”` : gift.text}</span>${gift.more ? html`<span class="sm">${gift.more}</span>` : ''}</button>`
+  const one = (v, title, gift) => html`<button type="button" class="mx-cd" aria-pressed=${String(now === v)} onclick=${() => answer(cx, q, v)}><span>${dot(v, c, 18)}<b>${title}</b>${now === v ? icon('check', 20, 2.6) : ''}</span><span class=${gift.quote ? 'sf' : 'lead'}>${gift.quote ? `“${gift.text}”` : gift.text}</span>${gift.more ? html`<span class="sm">${gift.more}</span>` : ''}</button>`
   if (q.clash) return html`<div role="group" aria-label=${q.title} class="mx-cs">${one('a', m.a.name, quote(q.texts.a))}${q.text ? one('new', 'In new words', quote(q.text)) : ''}${one('both', 'It finds out', { text: 'It lives with both, and decides one day' })}${one('b', m.b.name, quote(q.texts.b))}</div>`
   const g = GENES[q.gene]
   // who has nothing of it has nothing to choose
@@ -218,7 +218,7 @@ function whoText(m) {
 }
 function outcome(cx) {
   const m = cx.data.mix, s = cx.state, w = whoText(m), into = m.into.includes(s.into) ? s.into : 'new', busy = s.busy, h = m.help, advised = m.clashes.filter((c) => c.advice)
-  return html`<section class="mot"><h2 class="lab">Who comes out</h2><p class="sf mx-wh" role="status"><b>${w.kind}</b> ${w.say}</p><p class="sm">${w.takes}</p>
+  return html`<section class="mot"><h2 class="lab">Who comes out</h2><p class="lead mx-wh" role="status"><b>${w.kind}</b> ${w.say}</p><p class="sm">${w.takes}</p>
 ${m.into.length ? html`<div class="mx-mk"><label for="mi">Make</label>${pick({ id: 'mi', label: 'Make', value: into, style: 'flex:1', options: [{ value: 'new', label: 'Someone new' }, ...m.into.map((x) => ({ value: x, label: `Change ${m[x].name}` }))], onchange: (v) => cx.set({ into: v }) })}</div>` : ''}
 ${into === 'new' ? html`<a class="btn pri mx-go" href=${cx.href('newborn', { sub: ['mix', s.id] })}>${m.b ? 'Join them' : 'Start it'}</a>` : html`<button type="button" class="btn pri mx-go" ?disabled=${busy} onclick=${() => void join(cx, into)}>${busy ? 'Joining…' : `Join into ${m[into].name}`}</button><p class="sm">Today is saved first, so you can go back.</p>${m[into === 'a' ? 'b' : 'a']?.parent.creature === null ? html`<p class="sm">The other one is from a file that somebody made. ${m[into].name} takes it for its own thoughts, and keeps its internet and programs. So read the file first.</p>` : ''}`}
 <div class="tg mx-su"><button type="button" class="tx" onclick=${() => void change(cx, { genes: Object.fromEntries(m.questions.map((q) => [q.gene, null])), clashes: Object.fromEntries(m.clashes.map((c) => [c.id, null])) })}>Suggested answers</button><button type="button" class="tx" onclick=${() => luck(cx)}>Surprise me</button></div>
@@ -246,7 +246,7 @@ export default {
     // answering one question can take another one away
     s.at = Math.min(s.at, Q.length)
     const line = `Everything is answered already. Change what you like, then press “${verb}”.`, more = html`<a class="tx mx-how" href=${cx.href('guide')}>${icon('ask', 18)}Show me how it works</a><a class="btn" href=${cx.href('lab')}>Close</a>`
-    return html`${isPhone() ? band({ title, line, right: more }) : ''}<div class="mx-pg">${isPhone() ? '' : html`<header><div><h1>${title}</h1><p class="sf">${line}</p></div>${more}</header>`}
+    return html`${isPhone() ? band({ title, line, right: more }) : ''}<div class="mx-pg">${isPhone() ? '' : html`<header><div><h1>${title}</h1><p class="lead">${line}</p></div>${more}</header>`}
 ${stage(cx, Q)}<div class="mx-cl"><section>${s.at < Q.length ? question(cx, Q) : result(cx, Q)}</section>${outcome(cx)}</div></div>`
   },
 }

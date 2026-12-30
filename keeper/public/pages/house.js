@@ -14,7 +14,7 @@ import { needsHead, unseenLine } from './home-needs.js'
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const N = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve']
 const num = (n) => N[n] ?? String(n)
-const tile = (to, pic, name, line, warn = false) => html`<a class="hst" href=${to}>${icon(pic, 26)}<b>${name}</b><span class=${`sm${warn ? ' w' : ''}`}>${line}</span></a>`
+const tile = (to, pic, name, line, warn = false) => html`<a class="hst" href=${to}>${icon(pic, 20)}<span><b>${name}</b><span class=${`sm${warn ? ' w' : ''}`}>${line}</span></span></a>`
 /** "4 connected", or that one of them needs a look. */
 const known = (l, bad, words) => (!l ? '' : bad ? { line: bad === 1 ? 'One needs a look' : `${bad} need a look`, warn: true } : l.length ? `${l.length} ${words}` : 'None yet')
 

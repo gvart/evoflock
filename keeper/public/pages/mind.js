@@ -5,7 +5,7 @@ import { house, nameOf } from '../lib/house.js'
 import { clock, date, DAY, dayKey, when } from '../lib/time.js'
 import { isPhone, slider } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { BODY, dots, everything, fit, glass, keyOf, lastSleep, many, mindPage, move, movedBeliefs, placeOf, quiet, readable, SCAN, seed } from './mind-parts.js'
+import { BODY, dots, everything, fit, glass, keyOf, lastSleep, many, mindPage, move, movedBeliefs, placeOf, quiet, readable } from './mind-parts.js'
 
 const LEAST = 17
 /** How wide each topic is, on every day by the same measure: {of(used)}. */
@@ -98,7 +98,7 @@ export default {
     return mindPage(cx, {
       at: 'mind', sum: sentence(cx, scan), counts: day,
       help: sorted ? `A bigger circle means it thinks about it more.${scan.unsorted && now ? ` ${many(scan.unsorted, 'memory has', 'memories have')} no topic yet.` : ''} Press one to look inside.` : 'Every circle will be a topic. The bigger it is, the more it thinks about it.',
-      centre: html`${glass(html`<div class="bod">${BODY}${sorted ? inside : ''}${SCAN}</div>${sorted ? '' : html`<div class="pic1">${inside}</div>`}`)}${sorted && last > 0 ? html`<div class="mdy"><span aria-hidden="true">${dayName(scan.days[0].at)}</span>${slider({ value: i, min: 0, max: last, label: 'The day that is shown', says: label, oninput: (v) => cx.set({ day: v >= last ? null : v }) })}<b>${label}</b></div>` : ''}`,
+      centre: html`${glass(html`<div class="bod">${BODY}${sorted ? inside : ''}</div>${sorted ? '' : html`<div class="pic1">${inside}</div>`}`)}${sorted && last > 0 ? html`<div class="mdy"><span aria-hidden="true">${dayName(scan.days[0].at)}</span>${slider({ value: i, min: 0, max: last, label: 'The day that is shown', says: label, oninput: (v) => cx.set({ day: v >= last ? null : v }) })}<b>${label}</b></div>` : ''}`,
       chosen: sorted ? opened(cx, scan, day, now, topic) : '',
       under: night(cx),
     })

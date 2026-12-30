@@ -28,7 +28,7 @@ import { did, icon, isPhone, say } from '../lib/ui.js'
 import { draw, html } from '../lib/view.js'
 import { href } from '../routes.js'
 import { braid } from './talk-braid.js'
-import { catchUp, holds, lens, missed, SPARK } from './talk-lens.js'
+import { catchUp, holds, lens, missed } from './talk-lens.js'
 import { all, appMark, closedRoom, faces, findDialog, homeRoom, inOrder, night, openRoom, passOn, roomDialog, rooms, who } from './talk-parts.js'
 import { dropVoice, voiceRow } from '../lib/voice.js'
 import { staysSoon } from '../lib/temporary.js'
@@ -179,7 +179,7 @@ function moment(cx, S, M, x, on, up) {
   if (x.m.asks && !x.m.asks.open && !x.m.asks.which && !on && !x.m.gone) return html`<li class="tnc" key=${x.id} data-id=${x.id}><button type="button" class="wsk ok" onclick=${() => go(cx, x.id)}>${icon('check', 16)}<span class="el"><b>${named(x.m)}</b> asked: ${plain(x.m)}</span></button></li>`
   const m = x.m, side = M.asides.get(m.id) ?? [], has = m.gone ? '' : holds(m, side.length), to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m
   const bead = phone ? html`<span class="bn8" aria-hidden="true">${on ? who(m.creature, 40) : html`<i></i>`}</span>` : ''
-  const words_ = on ? inFront(cx, S, M, x, up) : html`<div class="fr8 tbu" key="far" data-cx="said" data-id=${m.id} onclick=${(e) => { if (!e.target.closest('a, button, video, input, pre, .rtb') && getSelection().isCollapsed) go(cx, m.id) }}><button type="button" class="sm frh" onclick=${() => go(cx, m.id)}>${named(m)}${to ? ` to ${toWhom(to)}` : ''}, ${when(m.at)}${has ? ` · ${has}` : ''}${alone(m)}${m.pinned ? star() : ''}${felt(m)}</button>${spoken(cx, m)}</div>`
+  const words_ = on ? inFront(cx, S, M, x, up) : html`<div class="fr8 tbu" key="far" data-cx="said" data-id=${m.id} onclick=${(e) => { if (!e.target.closest('a, button, video, input, pre, .rtb') && getSelection().isCollapsed) go(cx, m.id) }}><button type="button" class="sm frh" onclick=${() => go(cx, m.id)}>${named(m)}${to ? ` to ${toWhom(to)}` : ''}, ${when(m.at)}${has ? `, ${has}` : ''}${alone(m)}${m.pinned ? star() : ''}${felt(m)}</button>${spoken(cx, m)}</div>`
   return html`<li key=${x.id} data-id=${x.id} class=${`${on ? 'on' : 'far'}${m.creature === null ? ' mine' : ''}`} style=${`--k:${m.creature === null ? 'var(--acc)' : colourOf(byId(m.creature) ?? { id: m.creature })}`}>${bead}${words_}${on && phone && !S.cat ? html`<div class="lin">${lens(S, m, roomOf(S.room), side)}</div>` : ''}</li>`
 }
 let me = null // how the person wants to be called
@@ -330,7 +330,7 @@ function tools_(cx) {
   const S = cx.state, r = S.room && !S.app && !S.gone && !S.list ? roomOf(S.room) : null, phone = isPhone()
   if (!r) return ''
   const canCatch = S.missed > 0 && S.fresh !== null && S.fresh !== Infinity && !S.cat, b = (name, pic, go_) => html`<button type="button" class="rnd" aria-label=${name} data-tip=${name} onclick=${go_}>${icon(pic, 21)}</button>`
-  return html`${canCatch ? phone ? b('Catch me up', SPARK, () => void catchUp(S, r.id, S.fresh - 1)) : html`<button type="button" class="pon acc" onclick=${() => void catchUp(S, r.id, S.fresh - 1)}>${icon(SPARK, 18)}Catch me up</button>` : ''}${r.kind === 'room' ? b('Who is in this room, and its name', 'people', () => void change(cx, r)) : ''}${b('Find', 'find', () => void find(cx))}`
+  return html`${canCatch ? phone ? b('Catch me up', 'lines', () => void catchUp(S, r.id, S.fresh - 1)) : html`<button type="button" class="pon acc" onclick=${() => void catchUp(S, r.id, S.fresh - 1)}>${icon('lines', 18)}Catch me up</button>` : ''}${r.kind === 'room' ? b('Who is in this room, and its name', 'people', () => void change(cx, r)) : ''}${b('Find', 'find', () => void find(cx))}`
 }
 /** What waits and belongs to no agent, in a home that nobody looks after: a chat without words. */
 function itself(cx, S, phone) {

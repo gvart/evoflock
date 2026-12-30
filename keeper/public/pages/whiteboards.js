@@ -10,7 +10,7 @@ import { byId, living, nameOf, takeBoards } from '../lib/house.js'
 import { empty, seg } from '../lib/parts.js'
 import { boardsIn, placeOf } from '../lib/places.js'
 import { when } from '../lib/time.js'
-import { dialog, icon, isPhone, say } from '../lib/ui.js'
+import { dialog, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { boardSub, canGo, dots, moreOf, names, placeSub } from './whiteboard-parts.js'
 import * as one from './whiteboard-surface.js'
@@ -40,7 +40,7 @@ function small(b) {
   return html`<span class="wbcp" aria-hidden="true"><svg viewBox=${`${x - pad} ${y - pad} ${w + 2 * pad} ${h + 2 * pad}`} preserveAspectRatio="xMidYMid meet">${l.map((i) => html`<rect class=${`wbm-${i.kind}${i.color ? ` wbm-${i.color}` : ''}`} x=${i.x} y=${i.y} width=${i.w} height=${i.h} rx=${Math.min(i.w, i.h) * 0.06}></rect>`)}</svg></span>`
 }
 const card = (cx, b) => html`<li key=${b.id}><a class=${`wbcd${b.closed ? ' cl' : ''}`} href=${cx.href('whiteboards', { sub: placeSub(cx) === null ? b.id : ['in', placeSub(cx), b.id] })}>${small(b)}<b>${b.title}</b>${b.about ? html`<span class="wbca">${b.about}</span>` : ''}
-<span class="wbcm">${b.own !== null ? html`<span class="wbchip">Only ${nameOf(byId(b.own)) || 'it'} and you</span>` : b.members.length ? faces(b) : html`<span class="sm">Only you so far</span>`}<span class="sm">${b.things} thing${b.things === 1 ? '' : 's'} · ${when(b.changedAt)}</span></span>
+<span class="wbcm">${b.own !== null ? html`<span class="wbchip">Only ${nameOf(byId(b.own)) || 'it'} and you</span>` : b.members.length ? faces(b) : html`<span class="sm">Only you so far</span>`}<span class="sm">${b.things} thing${b.things === 1 ? '' : 's'}, ${when(b.changedAt)}</span></span>
 <span class="wbcs">${b.here.length ? html`<span class="wbchip live"><i class="wblive"></i>${names(b.here)} ${b.here.length === 1 ? 'is' : 'are'} working</span>` : ''}${b.waiting && !b.closed ? html`<span class="wbchip warn">${b.waiting} wait${b.waiting === 1 ? 's' : ''} for you</span>` : ''}${b.fresh ? html`<span class="wbchip acc">${b.fresh} new</span>` : ''}</span></a>
 ${canGo(b) ? html`${dots(b, cx.state.more === b.id, () => cx.set({ more: cx.state.more === b.id ? null : b.id }))}${cx.state.more === b.id ? moreOf(b, () => cx.set({ more: null }), () => cx.reload(), () => cx.reload()) : ''}` : ''}</li>`
 
@@ -62,7 +62,7 @@ function list(cx) {
   const fresh = html`<button type="button" class="btn pri" onclick=${() => make(cx)}>New whiteboard</button>`, ownOnes = own.length || without.length
   const mine = html`${own.map((b) => card(cx, b))}${without.map((c) => html`<li key=${`o${c.id}`}><button type="button" class="wbcd wbnew" onclick=${() => ownOf(cx, c)}>${creature(c, 40)}<b>${nameOf(c)}’s own</b><span class="sm">Nothing on it yet. Open it.</span></button></li>`)}`
   return html`<div class="mainx wbl"><h1 class="vh">Whiteboards</h1>
-<div class="wblh">${put.length ? seg([[false, `Open · ${all.length}`], [true, `Archived · ${put.length}`]].map(([v, name]) => ({ name, on: closed === v, onclick: () => cx.set({ closed: v, more: null }) })), 'Which whiteboards') : html`<p class="sm">${p ? (one_ ? `Where ${p.name} works things out, alone or with you.` : `Where you and ${p.name} work things out together.`) : 'Where you and your agents work things out together: plans, diagrams, documents, pictures.'}</p>`}${shared.length || (one_ && ownOnes) ? fresh : ''}</div>
+<div class="wblh">${put.length ? seg([[false, `Open ${all.length}`], [true, `Archived ${put.length}`]].map(([v, name]) => ({ name, on: closed === v, onclick: () => cx.set({ closed: v, more: null }) })), 'Which whiteboards') : html`<p class="sm">${p ? (one_ ? `Where ${p.name} works things out, alone or with you.` : `Where you and ${p.name} work things out together.`) : 'Where you and your agents work things out together: plans, diagrams, documents, pictures.'}</p>`}${shared.length || (one_ && ownOnes) ? fresh : ''}</div>
 ${shared.length || (one_ && !closed && ownOnes) ? html`<ul class="wbgr" aria-label=${closed ? 'Archived whiteboards' : 'Whiteboards'}>${shared.map((b) => card(cx, b))}${one_ && !closed ? mine : ''}</ul>` : empty('No whiteboard yet', 'Make one, put agents on it, and ask them for a plan, a diagram or a draft. You see them work, comment on what they make, and say when it is good.', fresh)}
 ${!one_ && !closed && ownOnes ? html`<h2 class="h2">Each agent’s own</h2><p class="sm wbol">A whiteboard only that agent and you see: where it keeps what it works out for itself.</p><ul class="wbgr" aria-label="Each agent’s own whiteboard">${mine}</ul>` : ''}
 ${p && has('talk') && roomOf(room) && !roomOf(room).closed ? html`<form class="wbfo" onsubmit=${(e, f) => { e.preventDefault(); void askFor(cx, roomOf(room).id, f) }}><label class="vh" for="wbfq">Ask for a whiteboard</label><input id="wbfq" type="text" maxlength="4000" autocomplete="off" placeholder="Ask for a plan, a diagram or a draft"><button type="submit" class="rnd snb" aria-label="Ask" ?disabled=${!!cx.state.busy}>${icon('up', 21)}</button></form>` : ''}</div>`

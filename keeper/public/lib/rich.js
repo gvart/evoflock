@@ -20,7 +20,7 @@ export function inline(text, links = true) {
     const g = m.groups
     l.push(text.slice(at, m.index)); at = m.index + m[0].length
     if (!links && (g.board || g.to || g.url)) l.push(g.name ?? (g.to ? inline(g.label, false) : g.url))
-    else if (g.board) l.push(html`<a class="wbshown" href=${`#/whiteboards/${g.board}${g.thing ? `/t/${g.thing}` : ''}`}><span aria-hidden="true">${icon('pen', 22)}</span><span><b>${g.name}</b><small>${g.thing ? 'On a whiteboard' : 'Whiteboard'} · Open it</small></span></a>`)
+    else if (g.board) l.push(html`<a class="wbshown" href=${`#/whiteboards/${g.board}${g.thing ? `/t/${g.thing}` : ''}`}><span aria-hidden="true">${icon('pen', 22)}</span><span><b>${g.name}</b><small>${g.thing ? 'On a whiteboard' : 'Whiteboard'}, open it</small></span></a>`)
     else if (g.code !== undefined) l.push(html`<code>${g.code.trim() || g.code}</code>`)
     else if (g.to) l.push(out(g.to, inline(g.label)))
     else if (g.url) l.push(out(g.url, g.url))
@@ -44,7 +44,7 @@ function code(lines, lang) {
 const NAMES = { py: 'Python', js: 'JavaScript', ts: 'TypeScript', kt: 'Kotlin', java: 'Java', go: 'Go', rs: 'Rust', rb: 'Ruby', sh: 'Shell script', yml: 'YAML', md: 'Document', txt: 'Text', csv: 'Table', tsv: 'Table', log: 'Log', html: 'Web page', htm: 'Web page' }
 const kindOf = (name) => { const e = /\.(\w+)$/.exec(name)?.[1]?.toLowerCase(); return NAMES[e] ?? e?.toUpperCase() ?? 'Text' }
 /** Something long that opens beside the chat. `text`: what is in it, else `url` to ask for it. */
-export const textCard = ({ name, text, url, line = '', title = name, live = null }) => html`<button type="button" class="mcd" aria-label=${`Open ${title}`} onclick=${() => openText({ name, text, url, live })}><span class="mci" aria-hidden="true">${icon(live ? 'page' : 'file', 22)}</span><span><b class="el">${title}</b><small>${kindOf(name)}${line ? ` · ${line}` : text === undefined ? '' : ` · ${text.split('\n').length} lines`}${live ? ' · Open it' : ''}</small></span></button>`
+export const textCard = ({ name, text, url, line = '', title = name, live = null }) => html`<button type="button" class="mcd" aria-label=${`Open ${title}`} onclick=${() => openText({ name, text, url, live })}><span class="mci" aria-hidden="true">${icon(live ? 'page' : 'file', 22)}</span><span><b class="el">${title}</b><small>${kindOf(name)}${line ? `, ${line}` : text === undefined ? '' : `, ${text.split('\n').length} lines`}${live ? ', open it' : ''}</small></span></button>`
 
 const numbered = (x) => /\d/.test(x.mark)
 /** The items of a list, and the lists in them. Points under a numbered line belong to it, also when they are not indented. */

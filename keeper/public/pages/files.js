@@ -151,7 +151,7 @@ function body(cx, f, mode) {
     const live = cx.state.live
     if (closes.in === false) return html`<p class="big">Chrome and Edge 152 or newer can show it as it looks. This browser can’t close such a page in, so it shows only the source.</p>`
     if (live?.none) return html`<p class="big">${live.none}</p>`
-    return live?.url ? html`<div class="tg flh"><span class="sm"><b class="on">Live</b> · closed in: it can’t reach the network or this app</span><button type="button" class="btn red" onpointerdown=${() => cease(cx)} onclick=${() => cease(cx)}>Stop</button></div><div data-own class="flv" key=${live.url}></div>` : html`<div class="sk" style="height:300px"></div>`
+    return live?.url ? html`<div class="tg flh"><span class="sm"><b class="on">Live</b>, closed in: it can’t reach the network or this app</span><button type="button" class="btn red" onpointerdown=${() => cease(cx)} onclick=${() => cease(cx)}>Stop</button></div><div data-own class="flv" key=${live.url}></div>` : html`<div class="sk" style="height:300px"></div>`
   }
   const d = cx.state.doc
   if (d?.path !== f.path || (d.none === undefined && d.text === undefined)) return html`<div class="sk" style="height:200px"></div>`

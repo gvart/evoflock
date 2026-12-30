@@ -94,13 +94,23 @@ The house may be far away and busy. So a page never waits for what is known alre
 
 `tokens.css` names more than colours: text sizes `--fs-1` to `--fs-7` (14, 15, 17, 20, 24, 32, 44), distances `--sp-1` to `--sp-8` (4 to 64), corners `--r-1` (8), `--r-2` (14), `--r-3` (22), `--r-pill` and `--r-pebble` (where a creature sits), `--lift` for what lies over the page, and `--t-settle`, `--t-hop`, `--t-breathe` for motion. A page takes its sizes from these and adds none of its own.
 
-The letters travel with the app (`fonts.css`, `fonts/`, all under the Open Font License): `--f-title` for titles (every `h1` has it), `--f-text` for reading, `--f-voice` for what an agent says (`.sf`, `.k-vo`). Never name a font yourself.
+The letters travel with the app (`fonts.css`, `fonts/`, all under the Open Font License): `--f-title` for titles (every `h1` has it), `--f-text` for reading, `--f-voice` for what an agent wrote or said, and nothing else (`.sf`, `.k-vo`). A sentence of the app under a title is `.lead`, in the reading font. Never name a font yourself.
 
 Shared parts begin with `k-` and are in `base.css`, with their functions in `lib/parts.js`: `head({ title, line, right, tabs })` is the head of a page, with its title in the menu's own word; `utabs` are the pages of one place, the open one underlined; `seg` are the views of one page; `chip(word, kind, pic)` is a state (`ok`, `need`, `on`); `note(kind, text)` is a message from the app (`ask`, `setup`, `failed`); `.k-card`, `.k-lb`, `.k-num`, `.k-seat`. One colour means one thing: ivory is pressed, blue is on, amber is an agent that needs you, green is fine, red can't be undone.
 
 The title of a page is the word the menu has for it (Projects, Agents, App settings), and what changes, such as a count, is the line under it. The open view of a page is a pill in a small group (`.sg` with `.ch`, or `seg`), never blue: blue says that something is on, live or new, amber that an agent needs you, green that all is fine, red that it can't be undone. Trouble with a computer is a quiet card (`.ntc.warn`, `note('setup')`), not amber.
 
 The sky follows the clock of whoever looks (`data-sky` on `<html>`: dawn, day, dusk, night, set in `app.js`), in the dark look; use the `--sky-` and `--hill-` colours and it comes by itself. A page about one agent has `--me`, the agent's colour, on `#page`, and a little of it at its top. A transition takes `var(--t-settle)` or `var(--t-hop)`. A gap, padding or margin is one of the eight steps (`--sp-1` to `--sp-8`; 1 to 3 px stay for fine adjustments), and whatever floats over the page has the one shadow, `--lift-shadow` (`--lift` adds the hairline).
+
+What makes an app look as if nobody had thought about it, and is not used here:
+
+- no small label over a title that repeats the open tab, no words in spaced capitals;
+- no sparkle for “made with AI”: an icon shows the thing (`chip` a model, `lines` a summary, `people` whoever fits);
+- no glow round a button, a card or a chosen thing: a choice is a line and a tint. Only an agent that is awake has a halo;
+- no coloured stripe down the side of a card, no corner marks, dot grids or scan lines as decoration;
+- no badge that says nothing (“Other”), no row of zeros on an empty page;
+- a list of questions or places is lines, not a grid of cards with an icon on top;
+- facts beside each other are joined by a comma or stand apart, not by “ · ”.
 
 Something you need in `lib/` or a colour in `tokens.css`: add it at the end of the file in a small change, and don't alter what others use.
 

@@ -30,7 +30,7 @@ export function bodyOf(cx, c, d) {
   const e = d.by.get(String(c.id)) ?? null, n = e?.stage ?? 0
   return html`<a class="evc" key=${c.id} data-cx="creature" data-id=${c.id} href=${e?.last?.taken === null ? cx.href('access', { sub: 'log' }) : cx.href('body', { c: c.id })}>${creature(c, isPhone() ? 72 : 92, { body: e?.body ?? c.body, mark: e?.marks?.at(-1) })}<b class="el">${nameOf(c)}</b><span class="stg4" role="img" aria-label=${`${n} of 4 changes`}>${[0, 1, 2, 3].map((i) => html`<i class=${i < n ? 'o' : ''}></i>`)}</span><span class="sm">${next(e, d.locks.get(String(c.id)), d.rules.who)}</span></a>`
 }
-const head = (title, line, right) => (isPhone() ? band({ title, line }) : html`<header class="evh"><div><h1>${title}</h1><p class="sf">${line}</p></div>${right}</header>`)
+const head = (title, line, right) => (isPhone() ? band({ title, line }) : html`<header class="evh"><div><h1>${title}</h1><p class="lead">${line}</p></div>${right}</header>`)
 const page = (top, body) => (isPhone() ? html`${top}<div class="mainx">${body}</div>` : html`<div class="evw">${top}${body}</div>`)
 
 /** Everything a body can have. */

@@ -13,7 +13,7 @@ import { hill } from '../lib/parts.js'
 import { icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { chosen, form } from './jobs-form.js'
-import { able, copy, face, remove, short, SPARK } from './jobs-parts.js'
+import { able, copy, face, remove, short } from './jobs-parts.js'
 import { aboutWaits, linkTo, nameOfRoom, others } from './talk-waiting.js'
 import { appMark } from './talk-parts.js'
 import { FITS, partsOf, WORDS } from './work-rows.js'
@@ -22,7 +22,7 @@ const PICS = { w: 'ask', r: 'eye', g: 'jobs', p: 'day', d: 'check' }
 /** So many rows at first where there are very many. */
 const SOME = 60
 
-const whoIs = (w, size) => (w === FITS ? html`<span class="wku">${icon(SPARK, 20)}</span>` : w ? face(w, size, { awake: true }) : html`<span class="wku">${icon('smile', 22)}</span>`)
+const whoIs = (w, size) => (w === FITS ? html`<span class="wku">${icon('people', 20)}</span>` : w ? face(w, size, { awake: true }) : html`<span class="wku">${icon('smile', 22)}</span>`)
 const namesOf = (r) => r.who.map((w) => (w ? w.name ?? `Agent ${w.id}` : 'You')).join(', ')
 function row(cx, r) {
   const names = namesOf(r)

@@ -36,7 +36,7 @@ async function home(cx, on) {
 
 /** Where each of the five hangs in the sky, in hundredths of the width and height. */
 const SPOTS = [[18, 58], [32, 30], [50, 16], [68, 30], [82, 58]]
-const PIC = { who: 'smile', memory: 'file', model: 'M10 2l2 6 6 2-6 2-2 6-2-6-6-2 6-2z', reach: 'M10 3a7 7 0 1 0 .1 0M3 10h14M10 3c-4 4-4 10 0 14c4-4 4-10 0-14', code: 'M7 6l-4 4 4 4M13 6l4 4-4 4' }
+const PIC = { who: 'smile', memory: 'file', model: 'chip', reach: 'M10 3a7 7 0 1 0 .1 0M3 10h14M10 3c-4 4-4 10 0 14c4-4 4-10 0-14', code: 'M7 6l-4 4 4 4M13 6l4 4-4 4' }
 const SHORT = { who: 'Character', memory: 'Memory', model: 'Model', reach: 'Reach', code: 'Program' }
 /** One of the five as a round lock: whole and green when it is fixed, dashed when it moves. */
 const lock = (cx, p, i, now) => html`<button type="button" class=${`sdr ${p.fixed ? 'on' : ''}`} key=${p.key} style=${`left:${SPOTS[i]?.[0] ?? 50}%;top:${SPOTS[i]?.[1] ?? 50}%`} aria-pressed=${String(p === now)} onclick=${() => cx.set({ part: p.key })}><i>${icon(PIC[p.key] ?? 'check', 24)}</i><b>${SHORT[p.key] ?? p.title}</b><span class="sds">${p.fixed ? 'Stays' : 'Can change'}</span></button>`

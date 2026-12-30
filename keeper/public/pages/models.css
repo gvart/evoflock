@@ -24,6 +24,6 @@
 .mas li > span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--edge); font-size: var(--fs-1); color: var(--t2) }
 .mas [aria-current] { color: var(--t1) } .mas [aria-current] > span { background: var(--acc); box-shadow: none; color: var(--bg) } .mas .past > span { background: var(--press); box-shadow: none }
 .maq { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0 }
-.maq h1 { font-size: var(--fs-7); font-weight: var(--fw-3); letter-spacing: -.03em; line-height: 1.12 } .maq > div > .sf { margin-top: var(--sp-1); font-size: var(--fs-4); color: var(--t2) }
-.m .mab { display: block; padding-top: 0 } .m .mas { display: none } .m .maq h1 { font-size: var(--fs-6) } .m .maq > div > .sf { font-size: var(--fs-3) }
+.maq h1 { font-size: var(--fs-7); font-weight: var(--fw-3); letter-spacing: -.03em; line-height: 1.12 } .maq > div > .lead { margin-top: var(--sp-1); font-size: var(--fs-4); color: var(--t2) }
+.m .mab { display: block; padding-top: 0 } .m .mas { display: none } .m .maq h1 { font-size: var(--fs-6) } .m .maq > div > .lead { font-size: var(--fs-3) }
 .dlg .aif { max-width: none; margin-top: var(--sp-3) } .dlg .aip2 { margin-top: 0 } .dlg .aiw, .dlg .aid { margin-top: var(--sp-3) }

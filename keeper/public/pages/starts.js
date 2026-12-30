@@ -4,10 +4,10 @@ import { del, get, patch, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf, refresh } from '../lib/house.js'
 import { when } from '../lib/time.js'
-import { ask, icon, pick, say, toggle } from '../lib/ui.js'
+import { ask, icon, pick, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { field, sentence } from './connections-forms.js'
-import { able, carry, change, copy, short, SPARK } from './jobs-parts.js'
+import { able, carry, change, copy, short } from './jobs-parts.js'
 
 const CIRCLE = 'M10 3a7 7 0 1 0 .1 0'
 /** What can begin a job, as it is chosen first: its key, the word on its button. What happens on GitHub is chosen after that. */
@@ -107,7 +107,7 @@ function form(cx, s) {
   const f = formOf(cx, s), set = (o) => { Object.assign(f, o); cx.draw() }, l = able(), [head, picture, todo, called] = KINDS[f.kind], does = l.find((c) => String(c.id) === String(f.who)), then = html`<span class="stv" aria-hidden="true">${icon('next', 24)}</span>`, needs = where(cx, f, set, s)
   return html`<form key=${`f${f.key}`} novalidate onsubmit=${(e) => { e.preventDefault(); if (!cx.state.busy) void save(cx, s) }}>
 <div class="st3"><section class="stt_ on"><span class="stp_" key=${f.kind}>${icon(picture, 54, 1.3)}</span><h2>${head}</h2>${s ? '' : html`<div class="stk_" role="radiogroup" aria-label="When does it start?">${TILES.map(([k, name]) => html`<button type="button" role="radio" key=${k} aria-checked=${String(k === 'hub' ? onHub(f.kind) : f.kind === k)} onclick=${() => { if (k !== 'hub' || !onHub(f.kind)) set({ kind: k === 'hub' ? 'issues' : k, wrong: {}, connection: null }) }}>${name}</button>`)}</div>`}</section>${then}
-<section class="stt_">${does ? creature(does, 104, { awake: true }) : html`<span class="stp_">${icon(SPARK, 54, 1.3)}</span>`}${pick({ value: f.who, id: 'sw', label: 'Who does it', options: [{ value: 'fit', label: 'Whoever fits best' }, ...l.map((c) => ({ value: c.id, label: nameOf(c) }))], onchange: (v) => { f.wrong.who = ''; set({ who: v === 'fit' ? v : Number(v) }) } })}${f.wrong.who ? html`<p class="aiw" role="alert">${f.wrong.who}</p>` : ''}</section>${then}
+<section class="stt_">${does ? creature(does, 104, { awake: true }) : html`<span class="stp_">${icon('people', 54, 1.3)}</span>`}${pick({ value: f.who, id: 'sw', label: 'Who does it', options: [{ value: 'fit', label: 'Whoever fits best' }, ...l.map((c) => ({ value: c.id, label: nameOf(c) }))], onchange: (v) => { f.wrong.who = ''; set({ who: v === 'fit' ? v : Number(v) }) } })}${f.wrong.who ? html`<p class="aiw" role="alert">${f.wrong.who}</p>` : ''}</section>${then}
 <section class="stt_ stw_"><h2><label for="st">does this</label></h2><textarea id="st" maxlength="4000" placeholder=${todo} aria-invalid=${f.wrong.text ? 'true' : null} aria-describedby=${f.wrong.text ? 'st-w' : null} value=${f.text} oninput=${(_e, t) => { f.wrong.text = ''; set({ text: t.value }) }}></textarea>${f.wrong.text ? html`<p id="st-w" class="aiw" role="alert">${f.wrong.text}</p>` : ''}</section></div>
 ${needs ? html`<section class="stn">${needs}</section>` : ''}
 <div class="ste"><p class="sm">At most ${f.most === 1 ? '1 job' : `${f.most} jobs`} in 24 hours. A text from a stranger can mislead a model, so choose one that can’t do much harm.</p><button type="button" class="btn" aria-expanded=${String(!!f.open)} onclick=${() => set({ open: !f.open })}>More</button><button type="submit" class="btn pri big" ?disabled=${cx.state.busy || cannot(cx, f)}>${cx.state.busy ? 'One moment…' : s ? 'Keep it' : 'Switch it on'}</button></div>

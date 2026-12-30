@@ -53,7 +53,6 @@
 :root:not(.m) .stf > .stl { padding-left: var(--side); padding-right: var(--side) }
 :root:not(.m) .stf > .stm, :root:not(.m) .stf.one > .stm { padding-left: var(--side); padding-right: var(--side) }
 :root:not(.m) .sth h1 { font-size: var(--fs-6) }
-:root:not(.m) #page h1 + p.sf, :root:not(.m) #page h1 ~ p.sf:not(.hnote) { font-family: var(--f-text) }
 
 /* ---- an agent's Now: the sky is a strip, what it does is the page */
 :root:not(.m) #page > .body > section.sky:has(> .hday) { height: 300px !important }

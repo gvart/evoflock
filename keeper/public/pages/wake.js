@@ -139,7 +139,7 @@ function arrows(cx) {
 function days(cx) {
   const n = across(), l = Array.from({ length: n }).reduce((a) => [a.length ? dayBefore(a[0]) : endOf(cx), ...a], []), on = dayOf(cx), counts = l.map((d) => ofDay(cx, d).length), top = Math.max(6, ...counts), high = isPhone() ? 66 : 82
   const [back, next] = arrows(cx)
-  return html`<div class="wds">${isPhone() ? '' : back}<div class="wdb" role="group" aria-label="Days">${l.map((d, i) => html`<button key=${d} type="button" aria-label=${`${nameDay(d)}, ${some(counts[i], 'wake')}`} data-tip=${`${date(d + DAY / 2)}, ${some(counts[i], 'wake')}`} aria-pressed=${String(d === on)} onclick=${() => press(cx, d)}><i class=${counts[i] ? '' : 'no'} style=${`height:${counts[i] ? Math.round(8 + (counts[i] / top) * high) : 4}px`}></i>${d === today() ? (isPhone() ? 'Now' : 'Today') : weekday(d + DAY / 2).slice(0, innerWidth < 380 ? 2 : 3)}</button>`)}</div>${isPhone() ? '' : next}</div>`
+  return html`<div class="wds">${isPhone() ? '' : back}<div class="wdb" role="group" aria-label="Days">${l.map((d, i) => html`<button key=${d} type="button" aria-label=${`${nameDay(d)}, ${some(counts[i], 'wake')}`} data-tip=${`${date(d + DAY / 2)}, ${some(counts[i], 'wake')}`} aria-pressed=${String(d === on)} onclick=${() => press(cx, d)}><i class=${counts[i] ? '' : 'no'} style=${`height:${counts[i] ? Math.round(8 + (counts[i] / top) * high) : 4}px`}></i><span class="wdn"><b>${d === today() ? 'Today' : weekday(d + DAY / 2).slice(0, 3)}</b><b>${d === today() && isPhone() ? 'Now' : weekday(d + DAY / 2).slice(0, 1)}</b></span></button>`)}</div>${isPhone() ? '' : next}</div>`
 }
 function main(cx, cur) {
   const day = dayOf(cx), l = ofDay(cx, day)

@@ -54,8 +54,8 @@
   --key: #F5F2EA;
   --key-hi: #FFFFFF;
   --key-t: #0C0F14;
-  --key-sh: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 30px -8px rgba(245, 242, 234, .28);
-  --key-sh-hi: 0 1px 2px rgba(0, 0, 0, .4), 0 14px 40px -6px rgba(245, 242, 234, .5);
+  --key-sh: 0 1px 2px rgba(0, 0, 0, .4);
+  --key-sh-hi: 0 2px 6px rgba(0, 0, 0, .5);
   --tone: rgba(245, 242, 234, .1);
   --tone-hi: rgba(245, 242, 234, .17);
   --stop: rgba(255, 110, 110, .15);
@@ -123,8 +123,8 @@
   --key: #14181C;
   --key-hi: #2B323A;
   --key-t: #FFFFFF;
-  --key-sh: 0 8px 20px -8px rgba(12, 15, 20, .45);
-  --key-sh-hi: 0 12px 26px -8px rgba(12, 15, 20, .55);
+  --key-sh: 0 1px 2px rgba(12, 15, 20, .3);
+  --key-sh-hi: 0 2px 6px rgba(12, 15, 20, .35);
   --tone: rgba(20, 24, 28, .08);
   --tone-hi: rgba(20, 24, 28, .14);
   --stop: rgba(179, 38, 30, .1);

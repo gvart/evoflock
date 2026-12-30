@@ -5,7 +5,7 @@ export const KIND = { docker: 'Docker', 'linux-vm': 'Small Linux of its own', sy
 /** Your name for it, else the computer's own. */
 export const titleOf = (e) => e.name ?? e.called
 /** What it is, in one line: its kind and the machine. */
-export const whatOf = (e) => [KIND[e.kind], e.machine?.model].filter(Boolean).join(' · ')
+export const whatOf = (e) => [KIND[e.kind], e.machine?.model].filter(Boolean).join(', ')
 /** By name, the one new agents start in first. */
 export const inOrder = (l) => [...l].sort((a, b) => Number(!!b.default) - Number(!!a.default) || titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true }))
 

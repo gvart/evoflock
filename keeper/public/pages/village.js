@@ -1,7 +1,7 @@
 // Two villages, one difference: whether everyone sees who gave. What is shown is only what was written down as it happened.
 import { get, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
-import { byId, nameOf, refresh } from '../lib/house.js'
+import { nameOf, refresh } from '../lib/house.js'
 import { did, icon, isPhone, pick, toggle } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
 import { again, away, found, held, isOver, looks, others, runTo, stopIt } from './experiments.js'
@@ -91,7 +91,7 @@ function village(cx, r) {
     // of a day that is not over, the day before is what is known
     const eve = s?.part === 'evening' ? s.c : r.chapters.findLast((c) => c.day < (s?.day ?? 1) && c.shared[v] !== null), share = eve?.shared[v]
     return html`<section class=${`vi-vi ${s?.part ?? 'night'}`} aria-label=${r.setup.rules[v].text}><i class="vi-sk am" aria-hidden="true"></i><i class="vi-sk no" aria-hidden="true"></i><i class="vi-sk ev" aria-hidden="true"></i><i class="vi-su" aria-hidden="true"></i>${LAND}${r.setup.place === 'well' ? WELL : TABLE}
-      <div class="vi-hd"><div><h3>${r.setup.rules[v].text}</h3><p class="sf">${s ? s.p.villages[v].line : 'The copies are still on their way.'}</p></div>${share !== null && share !== undefined ? html`<b>${share}%<small>shared on day ${eve.day}</small></b>` : ''}</div>
+      <div class="vi-hd"><div><h3>${r.setup.rules[v].text}</h3><p class="lead">${s ? s.p.villages[v].line : 'The copies are still on their way.'}</p></div>${share !== null && share !== undefined ? html`<b>${share}%<small>shared on day ${eve.day}</small></b>` : ''}</div>
       <div class="vi-pl">${who.map((x) => { const [l, t] = spots[x.n] ?? [50, 90], q = says.get(x.n), shy = hides.has(x.n), gone = x.state === 'gone'; return html`<button type="button" class=${`vi-c ${joy.has(x.n) ? 'joy' : ''} ${gone ? 'gone' : ''}`} key=${x.n} aria-pressed=${String(sel === x)} aria-label=${`${x.name}, ${v ? 'second' : 'first'} village${has.get(x.n) === false ? `, without ${stuff}` : ''}`} onclick=${() => put(x)} style=${`left:${shy ? l + (l < 50 ? -5 : 5) : l}%;top:${t}%;width:${Math.max(44, size)}px;z-index:${Math.round(t)}`}>${looks(x.of, x.n, size, { face: s?.part === 'evening' && dry.has(x.n) ? 'asleep' : joy.has(x.n) ? 'happy' : 'awake' })}${has.has(x.n) ? html`<i class=${`vi-dr ${r.setup.place === 'well' ? 'w' : ''} ${has.get(x.n) ? 'y' : ''}`}></i>` : ''}${q === '?' || (q && r.setup.size > 8) ? html`<span class="vi-q" aria-hidden="true" key=${key}>${q === '?' ? '?' : '…'}</span>` : ''}<span class="vi-n" aria-hidden="true">${x.name}</span></button>` })}
       ${gives.slice(0, 12).map((g, k) => { const [f, t] = g.who.map((n) => spots[n] ?? [50, 90]); return f && t ? html`<i class=${`vi-fl ${r.setup.place === 'well' ? 'w' : ''}`} aria-hidden="true" key=${`${key} ${g.deeds[0]}`} style=${`--x0:${f[0]}%;--y0:${f[1] - 12}%;--x1:${t[0]}%;--y1:${t[1] - 14}%;--ym:${Math.min(f[1], t[1]) - 30}%;--d:${(0.3 + k * 0.25).toFixed(2)}s`}></i>` : '' })}</div></section>`
   }

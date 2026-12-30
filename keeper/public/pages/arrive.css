@@ -4,7 +4,7 @@
 /* A house that starts from a file (arrive.js) */
 .arv { display: flex; flex-direction: column; gap: var(--sp-4); width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: 8vh var(--sp-5) var(--sp-8) }
 .arv > h1 { font-size: clamp(30px, 3.4vw, 44px); font-weight: var(--fw-3); letter-spacing: -.035em; line-height: 1.08; outline: none; overflow-wrap: anywhere }
-.arv > .sf { font-size: var(--fs-4); line-height: 1.45; color: var(--t2) }
+.arv > .lead { font-size: var(--fs-4); line-height: 1.45; color: var(--t2) }
 .arv > .tx { align-self: flex-start }
 .ard { display: grid; justify-items: center; gap: var(--sp-2); padding: var(--sp-6) var(--sp-4); border: 2px dashed var(--edge-hi); border-radius: var(--r-3); text-align: center; cursor: pointer }
 .ard:hover, .ard.on { border-color: var(--acc); background: var(--surface) } .ard:focus-within { outline: 2px solid var(--acc); outline-offset: 3px }

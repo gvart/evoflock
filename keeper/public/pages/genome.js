@@ -11,7 +11,7 @@ import { icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { bringView, giveView } from './genome-card.js'
 import { toolsView, WITH } from './genome-tools.js'
-import { around, bodyWords, corners, cut, head, isHere, nature, natureWords, over, quiet, sure } from './versions-parts.js'
+import { around, bodyWords, cut, head, isHere, nature, natureWords, over, quiet, sure } from './versions-parts.js'
 
 const LOOKS = { look: ['Look', 'It grows into what it does.'], nature: ['Nature', 'Sleep moves each side a little, never much in one night.'], voice: ['Voice', 'How it speaks, in a few lines of its own.'], self: ['Who it is', 'It writes this itself, and writes it again when it changes.'], beliefs: ['Beliefs', 'What it holds to be true, the surest first.'], skills: ['What it can do', 'What it learned to do, the surest first.'], dreams: ['Dreams', 'Its goals, and the questions that it carries.'], memories: ['Memories', 'What it went through, the clearest first.'] }
 const STAYS = { secret: 'Stays here: it holds something secret', folder: 'Stays here: it names a folder or a machine', name: 'Stays here: it names somebody' }
@@ -35,7 +35,7 @@ const helix = (colour) => html`<svg class="gn-hx" aria-hidden="true" viewBox="0 
 
 function opened(cx, g) {
   const d = cx.data, me = cx.creature, [name, line] = LOOKS[g.gene], all = cx.state.all === g.gene, l = all ? g.items : g.items.slice(0, FIRST), stay = g.items.filter((x) => x.stays).length
-  return html`<h2 class="gn-h">${name}</h2><p class="sf vs-say">${line}</p>
+  return html`<h2 class="gn-h">${name}</h2><p class="lead vs-say">${line}</p>
 ${g.gene === 'look' ? html`<div class="gn-pic">${creature({ ...me, body: g.body ?? null }, 128, { awake: true })}</div><p>${short(g, d)}.</p><a class="tx" href=${cx.href('body')}>How it grew</a>` : ''}
 ${g.gene === 'nature' ? html`<h3 class="lab">${d.nature.born ? 'Now, and when it was born' : 'Now'}</h3>${nature(d.nature.now, d.nature.born, 'When it was born')}` : ''}
 ${g.items.length ? html`<h3 class="lab">${g.gene === 'nature' ? 'What it likes' : 'What is in it'}</h3><ul>${l.map((x) => html`<li class="gn-i"><p class="sf">${x.text}</p>${x.stays ? html`<p class="sm gn-st">${icon('lock', 15)}${STAYS[x.stays]}</p>` : x.kind === 'goal' ? html`<p class="sm">Its goal</p>` : x.strength !== undefined && ['beliefs', 'skills'].includes(g.gene) ? html`<p class="sm">${sure(x.strength)}</p>` : ''}${fromOf(d, x)}</li>`)}</ul>${g.items.length > FIRST ? html`<button type="button" class="tx" onclick=${() => cx.set({ all: all ? null : g.gene })}>${all ? 'Show fewer' : `Show all ${g.items.length}`}</button>` : ''}${stay && g.gene !== 'memories' ? html`<p class="sm">${n(stay, 'part of it', 'parts of it')} never ${stay === 1 ? 'goes' : 'go'} along to anybody.</p>` : ''}` : ['look', 'nature'].includes(g.gene) ? '' : html`<p class="vs-no">Nothing is written down here yet. It comes with its nights.</p>`}
@@ -63,6 +63,6 @@ export default {
     if (tab === 'bring') return bringView(cx)
     const at = d.genes.find((g) => g.gene === cx.sub[0]) ?? d.genes.find((g) => g.gene === 'nature')
     const to = (g) => { location.replace(cx.href('genome', { sub: g })); if (isPhone()) requestAnimationFrame(() => cx.el.querySelector('.gn-one')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })) }
-    return html`${head(cx, `Eight genes make ${nameOf(me)}. They can be passed on, one by one or all together.`, { more: html`<a class="tx" href=${cx.href('genome', { sub: 'bring' })}>Bring one in</a>` })}<div class="mainx vs-main"><div class="gn-two"><section class="vs-stage gn-stage" aria-label="Its genes"><div class="vs-dots" aria-hidden="true"></div>${corners}<div class="gn-in">${helix(colourOf(me))}<div class="gn-rows">${d.genes.map((g) => html`<button type="button" class="gn-b" key=${g.gene} aria-pressed=${String(g === at)} onclick=${() => to(g.gene)}><span><b>${LOOKS[g.gene][0]}</b><span class="el">${short(g, d)}</span></span></button>`)}</div></div></section><section class="gn-one" aria-live="polite">${opened(cx, at)}</section></div></div>`
+    return html`${head(cx, `Eight genes make ${nameOf(me)}. They can be passed on, one by one or all together.`, { more: html`<a class="tx" href=${cx.href('genome', { sub: 'bring' })}>Bring one in</a>` })}<div class="mainx vs-main"><div class="gn-two"><section class="vs-stage gn-stage" aria-label="Its genes"><div class="gn-in">${helix(colourOf(me))}<div class="gn-rows">${d.genes.map((g) => html`<button type="button" class="gn-b" key=${g.gene} aria-pressed=${String(g === at)} onclick=${() => to(g.gene)}><span><b>${LOOKS[g.gene][0]}</b><span class="el">${short(g, d)}</span></span></button>`)}</div></div></section><section class="gn-one" aria-live="polite">${opened(cx, at)}</section></div></div>`
   },
 }

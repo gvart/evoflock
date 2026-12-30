@@ -49,7 +49,7 @@ export default {
     const { tests, models, full, last, writes } = cx.data, rows = rowsOf([...full.values()]), st = cx.state
     const pages = pagesOf(tests), at = Math.min(st.page ?? 0, pages.length - 1), { list: shown, work } = pages[at], busy = last?.state === 'running'
     const took = rows.filter((r) => shown.some((t) => r.cells[t.id])), never = rows.filter((r) => r.now && !took.includes(r)), test = shown.find((t) => t.id === st.test) ?? null, row = took.find((r) => r.key === st.row && test && r.cells[test.id]) ?? null
-    if (!rows.length) return labPage(cx, 'tests', [head({ over: 'Tests', title: 'Who can do what?' }), empty('Nobody lives here yet', 'As soon as somebody does, you can see here what it is good at.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`)])
+    if (!rows.length) return labPage(cx, 'tests', [head({ title: 'Who can do what?' }), empty('Nobody lives here yet', 'As soon as somebody does, you can see here what it is good at.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`)])
     const fresh = shown.find((t) => t.id === st.fresh && !rows.some((r) => r.cells[t.id]))
     const any = rows.some((r) => Object.keys(r.cells).length), can = !busy && !!models.length
     const right = html`<button type="button" class="btn" aria-expanded=${String(!!st.more)} onclick=${() => cx.set({ more: !st.more })}>More</button><button type="button" class="btn pri" ?disabled=${!can} onclick=${() => take(cx, tests, models, { only: work ? shown.filter((t) => !t.own).map((t) => t.id) : null })}>${busy ? 'They take the tests' : any ? 'Test them again' : 'Test them'}</button>`
@@ -60,7 +60,7 @@ export default {
     const face = (r, w) => (r.creature ? creature(r.creature, w, { awake: !!r.creature.awake && r.now }) : html`<span class="xt-no" aria-hidden="true" style=${`background:${colourOf(null)}`}></span>`), about = (t) => cx.set({ row: null, test: t === test && !row ? null : t.id, task: 0 }), phone = isPhone()
     const some = st.all ? never : never.slice(0, phone ? 11 : 22)
     const content = [
-      head({ over: 'Tests', title: 'Who can do what?', line: work ? 'A copy lives for each task and does it with files and tools. This takes minutes for each.' : '', right }), more,
+      head({ title: 'Who can do what?', line: work ? 'A copy lives for each task and does it with files and tools. This takes minutes for each.' : '', right }), more,
       models.length ? '' : noBrain(),
       fresh ? note(html`<b>“${fresh.name}” is ready.</b> Here are its tasks. Nobody has taken it yet.`, html`<button type="button" class="btn pri" ?disabled=${busy || !models.length} onclick=${() => take(cx, tests, models, { only: [fresh.id] })}>Let them take it</button>`) : '',
       busy ? note(html`<b>They take the tests.</b> ${last.step.total ? `${last.step.done} of ${last.step.total} tasks are done.` : ''} Only copies take them. The real ones notice nothing.`, html`<button type="button" class="btn" onclick=${() => did(() => post(`/trials/${last.id}/stop`), 'Stopped. What is done stays.').then(() => cx.reload())}>Stop it</button>`)

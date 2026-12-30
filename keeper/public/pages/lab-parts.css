@@ -14,14 +14,13 @@
 .lnm a[aria-current] { background: var(--acc-bg); color: var(--t1) }
 
 .lgl { position: relative; flex: none; overflow: hidden; border-radius: var(--r-3); background: var(--scan-glass) }
-.lgd { position: absolute; inset: 0; background-image: radial-gradient(var(--scan-on) 1.1px, transparent 1.2px); background-size: 24px 24px; opacity: .55 }
-.lcr { position: absolute; left: 14px; right: 14px; top: 14px; height: 22px; pointer-events: none; --c: var(--acc-past); background: linear-gradient(var(--c), var(--c)) 0 0 / 22px 2px, linear-gradient(var(--c), var(--c)) 0 0 / 2px 22px, linear-gradient(var(--c), var(--c)) 100% 0 / 22px 2px, linear-gradient(var(--c), var(--c)) 100% 0 / 2px 22px; background-repeat: no-repeat }
-.lcr.b { top: auto; bottom: 14px; transform: scaleY(-1) }
+
+
 /* no room for two beside each other: the second goes under the first */
 @media (max-width: 1000px) { .lpg.lsd { grid-template-columns: minmax(0, 1fr) } .lsd > .lct:first-child { padding-bottom: 0 } }
 
 .lhd { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5) } .lhd > div:first-child { flex: 1 1 320px; min-width: 0 } .lhd > .tg { gap: var(--sp-2) }
-.lkk { font-size: var(--fs-2); font-weight: var(--fw-2); color: var(--acc) }
+
 .lhd h2 { margin-top: 2px; font-size: var(--fs-6); font-weight: var(--fw-3); letter-spacing: -.025em; line-height: 1.15; overflow-wrap: anywhere }
 .lss { margin-top: var(--sp-1); font-size: var(--fs-3); line-height: 1.38; color: var(--t2) }
 .m .lhd { flex-direction: column; align-items: stretch } .m .lhd > div:first-child { flex: none } .m .lhd h2 { font-size: var(--fs-5) } .m .lss { font-size: var(--fs-3) }

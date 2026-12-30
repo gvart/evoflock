@@ -72,14 +72,14 @@ test('what it is for stands under every name, and is changed on the page of a dr
   // the menu asks for drafts now and then
   await page.goto(`${house.base}/#/agents`)
   await page.reload()
-  await expect(menu.getByRole('link', { name: /^Moss\W.*Other$/ })).toBeVisible()
-  await menu.getByRole('link', { name: /^Juno\s*, a draft\.\s*Other$/ }).click()
+  await expect(menu.getByRole('link', { name: /^Moss\W/ })).toBeVisible()
+  await menu.getByRole('link', { name: /^Juno\s*, a draft\.\s*$/ }).click()
   await here.getByRole('combobox', { name: 'What Juno is for: Other' }).click()
   await page.getByRole('option', { name: 'Reading and research' }).click()
   await expect(menu.getByRole('link', { name: /^Juno\s*, a draft\.\s*Research$/ })).toBeVisible()
   await expect(here.getByRole('combobox', { name: 'What Juno is for: Reading and research' })).toBeVisible()
   await page.goto(`${house.base}/#/c/2`)
-  await here.getByRole('link', { name: 'Moss is for: Other. Change it' }).click()
+  await here.getByRole('link', { name: 'Say what it is for' }).click()
   await here.getByRole('combobox', { name: 'What Moss is for: Other' }).click()
   await page.getByRole('option', { name: 'Home and family' }).click()
   await expect(menu.getByRole('link', { name: /^Moss\W.*Home$/ })).toBeVisible()
@@ -104,11 +104,13 @@ test('in the side menu the mark goes to the draft that is open, and the chip of 
     await page.keyboard.press('Enter')
     const menu = page.locator('#menu'), marked = menu.locator('a[aria-current]'), rows = page.locator('#page .dr-row')
     await expect(rows).toHaveCount(8)
+    // the one that is for nothing in particular has no chip
+    await expect(rows.locator('.pzc')).toHaveCount(7)
     await expect(marked).toHaveText(/^Drafts/)
     for (const width of [1440, 1200, 390]) {
       await page.setViewportSize({ width, height: 1100 })
       // no name is cut, no chip is cut, and nothing lies over what stands beside it
-      await expect.poll(() => rows.evaluateAll((l) => l.flatMap((r) => { const b = r.querySelector('.dr-w > b')!, c = r.querySelector('.pzc')!, w = r.querySelector('.dr-w')!.getBoundingClientRect(), n = r.querySelector('.k-chip')!.getBoundingClientRect(), q = c.getBoundingClientRect(); return b.scrollWidth > b.clientWidth + 1 || c.scrollWidth > c.clientWidth + 1 || q.right > w.right + 1 || (q.right > n.left && q.bottom > n.top && q.top < n.bottom) ? [b.textContent] : [] })), { message: String(width) }).toEqual([])
+      await expect.poll(() => rows.evaluateAll((l) => l.flatMap((r) => { const b = r.querySelector('.dr-w > b')!, c = r.querySelector('.pzc'), w = r.querySelector('.dr-w')!.getBoundingClientRect(), n = r.querySelector('.k-chip')!.getBoundingClientRect(), q = c?.getBoundingClientRect(); return b.scrollWidth > b.clientWidth + 1 || c && q && (c.scrollWidth > c.clientWidth + 1 || q.right > w.right + 1 || (q.right > n.left && q.bottom > n.top && q.top < n.bottom)) ? [b.textContent] : [] })), { message: String(width) }).toEqual([])
       if (process.env.PICS) await page.waitForTimeout(900).then(() => page.screenshot({ path: `${process.env.PICS}/chips-${width}.png` }))
     }
     await page.setViewportSize({ width: 1440, height: 1100 })

@@ -429,7 +429,7 @@ test('a hundred environments: found by typing when an agent is started, and a li
   const wrong = await enter(page, '#/birth/4')
   // it starts in the one for new ones, under the computer's name
   const field = page.getByRole('button', { name: 'Runs in: studio-mac' })
-  await expect(field).toContainText('Small Linux of its own · MacBook Pro')
+  await expect(field).toContainText('Small Linux of its own, MacBook Pro')
   await expect(page.getByRole('radio', { name: /^Without walls/ })).toHaveCount(0)
   await field.click()
   await expect(page.getByRole('option')).toHaveCount(100)
@@ -571,7 +571,7 @@ test('environments say their version: an older one is upgraded after a question,
   await page.getByRole('dialog').getByRole('button', { name: 'Upgrade', exact: true }).click()
   await expect(card('attic').getByText('Upgrading to 0.12.0…')).toBeVisible()
   // and where it stands, as far as that is seen from here
-  await expect(card('attic')).toContainText(/Asking attic|Fetching and installing · just started/)
+  await expect(card('attic')).toContainText(/Asking attic|Fetching and installing, just started/)
   expect(asked).toEqual([['/api/environments/h1/upgrade', { version: '0.12.0' }]])
   // one from before it could say its version: the command to run there
   await card('cellar').getByRole('button', { name: 'How to upgrade cellar' }).click()
