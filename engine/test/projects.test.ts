@@ -107,3 +107,9 @@ test("in a team where nobody passes their own work, a wake is told its role and 
   assert.match(workNews({ name: "G", what: "role", words: "operator", by: "person" })!, /your person made you the operator\. You are the operator here/);
   assert.match(workNews({ name: "G", what: "role", words: "none" })!, /no fixed role any more/);
 });
+
+test("a step that is a pull request: the checker is asked for the commit, the operator is told what to merge", () => {
+  const at = { who: "you", state: "ready", builtBy: "Moss", pullRequest: "gvart/tide-clock#12" };
+  assert.match(projectLines(mine({ role: "checker", roles: {}, steps: [step(1, { ...at, station: "check" })] }))!, /Its work is the pull request gvart\/tide-clock#12: get that branch with git.*give in commit the commit you checked \(git rev-parse HEAD, all 40 characters\): only that one is sent out/);
+  assert.match(projectLines(mine({ role: "operator", roles: {}, steps: [step(1, { ...at, station: "out", checkedAt: "c".repeat(40) })] }))!, /the pull request gvart\/tide-clock#12, checked at cccccccccccc: merge it with merge_pull_request.*start_workflow/);
+});

@@ -1608,8 +1608,20 @@ If an agent may use two accounts that both reach the same organization, git take
 pull requests, see how the checks went, open an issue or a pull request, and comment. Its commits carry your address without your mailbox (`<number>+<name>@users.noreply.github.com`),
 and pull requests and comments appear in your name at GitHub.
 
-**What it can never do,** whatever is set: push to the main branch, push tags, change or delete a branch that isn't its own, merge, or change files below `.github/workflows`.
-There is no tool for merging. Protect your main branch at GitHub too, as you would against a mistake of your own.
+**What it can never do,** whatever is set: push to the main branch, push tags, change or delete a branch that isn't its own, merge its own work, or change files below `.github/workflows`.
+Protect your main branch at GitHub too, as you would against a mistake of your own.
+
+**What a team can do.** In a team where [nobody passes their own work](#nobody-passes-their-own-work), three more tools work, each only for the one the team's rules allow:
+
+| Tool | Who | What it does |
+|---|---|---|
+| `merge_pull_request` | the operator the step came to | merges a pull request into the main branch, at exactly the commit the checker looked at. Refused when anything was pushed since, when a check failed or still runs, or when it goes into another branch |
+| `start_workflow` | an operator | starts a workflow that can be started by hand, such as your deploy, with its inputs |
+| `revert_pull_request` | anyone in the team, for 30 days after it went out | opens the pull request that undoes one and merges it at once. If GitHub wants its checks first, it is merged as soon as they are through |
+
+An agent alone, or a team without a checker, can use none of them. The project's setting holds here too: with "Asks you first" you see each merge, start and revert in Talk before it happens.
+Which pull request was checked, at which commit, and for whom, is said by the home's projects and nobody else. The relay, which makes the calls, hears it within the moment a check passes.
+Agents still can't change your build files: GitHub would run a changed one from any branch at once, with your project's secrets. To start workflows, the GitHub App needs the right "Actions: read and write".
 
 **Each project has a setting** on the page of the connection. By itself: it opens pull requests alone. Asks you first: you see each one in Talk before it goes out.
 Only reads: it can clone and read, not push. A private project starts with By itself, a public one with Asks you first. **A push isn't asked about:**
@@ -2063,7 +2075,8 @@ Set them with `roles` when you make or change a project, as `{"<number of the ag
 - **Taken back:** anyone in the team can take back a step that was checked and is done (`project_check` with `do: "take_back"` and what it saw). It goes to its builder again, what rests on it waits, and whoever is in charge is told. So something that is out and breaks things is undone first and looked into after.
 - **What you are shown** stays as you set it: with `show: "each"`, or for the last steps, a result comes to you after it has passed its stations.
 - **Agents use** `project_check` for all of this: `pass`, `send_back` and `take_back`, each with words. An agent with an older engine can build, but can't be a checker or an operator.
-- **Not there yet:** merging at GitHub and starting a deploy by the operator. For now it sends things out with the tools it has, and says where.
+- **A step that is a pull request:** the builder hands it in with `pull_request` (`owner/project#12`, or its address). The checker then has to say which commit it checked (`commit`, all 40 characters), and only that commit can be merged, by the operator the step went to. Sent back or taken back, it has to be checked again before anything is merged. See [GitHub](#github) for the tools.
+- **Not there yet:** changing build files, and looking by itself whether a deploy held.
 
 ## What one agent does alone
 

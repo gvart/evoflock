@@ -12,7 +12,7 @@ import { secretsOfGrant } from './grants.ts'
 import { serviceKey } from './service-keys.ts'
 import { githubNews, newsAsk } from './github-news.ts'
 import { gitAddress, gitRoute } from './github-git.ts'
-import { AsksBack, partOf, sizeOfFile, Unsure, type At, type Back } from './tool-kit.ts'
+import { AsksBack, partOf, sizeOfFile, Unsure, type At, type Back, type Delivers } from './tool-kit.ts'
 
 /** How a creature uses a connection: it says what to call, and the call is made here with the secret added. It gets the
  *  answer with the secret taken out, should the service repeat it. What it reads from here must not tell of anything
@@ -77,11 +77,18 @@ class NeedsYes extends Error {
 }
 /** What is told of a call that is about to be made: whether it only looks. What it gives back hears how it went: the status,
  *  or null when it never reached the service. It throws when the call may not be made. */
+/** What the home's projects allow at GitHub: see Delivers. */
+export type Delivery = { passes: { repo: string; number: number; commit: string; creature: number; life: number }[]; undo: { repo: string; number: number; creature: number; life: number }[]; operators: { creature: number; life: number }[] }
+function deliveryFrom(v: Record<string, unknown>): Delivery {
+  const int = (x: unknown) => typeof x === 'number' && Number.isInteger(x) && x >= 0, list = (x: unknown) => (Array.isArray(x) ? x.slice(0, 2000) as Record<string, unknown>[] : [])
+  const who = (x: Record<string, unknown>) => x !== null && typeof x === 'object' && int(x.creature) && int(x.life), at = (x: Record<string, unknown>) => who(x) && typeof x.repo === 'string' && /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(x.repo) && int(x.number)
+  return { passes: list(v.passes).filter((x) => at(x) && typeof x.commit === 'string' && /^[0-9a-f]{40}$/.test(x.commit)) as Delivery['passes'], undo: list(v.undo).filter(at) as Delivery['undo'], operators: list(v.operators).filter(who) as Delivery['operators'] }
+}
 type Count = (looks: boolean, path: string, does?: Does) => (status: number | null) => void
 const NEVER_THERE = /^(ENOTFOUND|ECONNREFUSED|EAI_AGAIN)$/
-type How = { gone?: AbortSignal; ms?: number; free?: boolean; /** programs of a stranger may make this call: every one needs a yes, also one that only looks, as an address can carry something out */ each?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null; /** whether a branch is one that whoever calls pushed */ mine?: (repo: number, branch: string) => boolean; /** the person's answer to what the service asked when this call was made before */ back?: { asked: Back; choice: string } }
+type How = { gone?: AbortSignal; ms?: number; free?: boolean; /** programs of a stranger may make this call: every one needs a yes, also one that only looks, as an address can carry something out */ each?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null; /** whether a branch is one that whoever calls pushed */ mine?: (repo: number, branch: string) => boolean; delivery?: Delivers; /** the person's answer to what the service asked when this call was made before */ back?: { asked: Back; choice: string } }
 const inTime = (o: How) => { const late = AbortSignal.timeout(o.ms ?? MAX_MS); return { late, signal: AbortSignal.any([late, ...(o.gone ? [o.gone] : [])]) } }
-const atOf = (c: Connection, o: How, signal: AbortSignal): At => ({ values: c.values, signal, zone: o.zone ?? 'UTC', now: Date.now(), key: createHash('sha256').update(JSON.stringify([c.id, c.kind, c.values, o.who ?? ''])).digest('hex'), ...(o.held ? { held: o.held } : {}), ...(c.projects ? { projects: c.projects } : {}), ...(o.mine ? { mine: o.mine } : {}), ...(kindFor(c)?.signs === 'service' ? { fresh: (was?: string) => serviceKey(c.values, serviceOf(c), was) } : {}) })
+const atOf = (c: Connection, o: How, signal: AbortSignal): At => ({ values: c.values, signal, zone: o.zone ?? 'UTC', now: Date.now(), key: createHash('sha256').update(JSON.stringify([c.id, c.kind, c.values, o.who ?? ''])).digest('hex'), ...(o.held ? { held: o.held } : {}), ...(c.projects ? { projects: c.projects } : {}), ...(o.mine ? { mine: o.mine } : {}), ...(o.delivery ? { delivery: o.delivery } : {}), ...(kindFor(c)?.signs === 'service' ? { fresh: (was?: string) => serviceKey(c.values, serviceOf(c), was) } : {}) })
 /** Whom somebody signed in at, for what is said about it. */
 const serviceOf = (c: Connection) => { const by = kindFor(c)?.by; return by === 'google' ? 'Google' : by === 'buffer' ? 'Buffer' : URL.parse(String(c.values.address))?.host ?? 'the service' }
 const codeOf = (err: unknown) => { const e = err as { code?: unknown; cause?: { code?: unknown } }; return String(e.cause?.code ?? e.code ?? '') }
@@ -238,6 +245,19 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
   /** Whether it pushed that branch, in the life it is in. */
   const mineOf = (creature: number, life: number) => (repo: number, branch: string) => { const by = uses()?.branches.ownerOf(repo, branch); return by?.creature === creature && by.life === life }
   const heldOf = (creature: number) => (id: string) => files()?.find(creature, id) ?? null
+  /** What the teams allow at GitHub, as the home told it last; and the pull requests that take one back, which were made here. It is not kept: the home says it again every half minute. */
+  let delivery: Delivery = { passes: [], undo: [], operators: [] }
+  const reverts = new Map<string, { commit: string; creature: number; life: number }>()
+  const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  const deliveryOf = (creature: number, life: number): Delivers => {
+    const me = (x: { creature: number; life: number }) => x.creature === creature && x.life === life
+    return {
+      passed: (repo, number) => delivery.passes.find((x) => me(x) && x.number === number && sameRepo(x.repo, repo))?.commit ?? (() => { const r = reverts.get(`${repo.toLowerCase()}#${number}`); return r && me(r) ? r.commit : null })(),
+      undoes: (repo, number) => delivery.undo.some((x) => me(x) && x.number === number && sameRepo(x.repo, repo)),
+      operator: delivery.operators.some(me),
+      allow: (repo, number, commit) => { if (reverts.size >= 200) reverts.delete(reverts.keys().next().value!); reverts.set(`${repo.toLowerCase()}#${number}`, { commit, creature, life }) },
+    }
+  }
   /** Keeps a call that does more than look, or whose answer is kept in a file. Where money is counted, none is made that is not. */
   const counting = (c: Connection, who: Pick<NewUse, 'creature' | 'life' | 'ask'>, method: string, file: string | null): Count => (looks, path, does) => {
     if (looks && !file) return () => {}
@@ -315,7 +335,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       const s = store(), now = find(s)
       const call: Call = { method: v.method.toUpperCase(), path: v.path, headers: v.headers as Record<string, string> | undefined, ...(typeof v.body === 'string' ? { body: Buffer.from(v.body, 'base64') } : {}) }
       try {
-        const a = await callWith(now, call, { gone: gone.signal, may: mayNow(s, now, me), each: fromElsewhere(me), zone: zone(), who: `${me} ${lifeOf(now, me)}`, held: heldOf(me), mine: mineOf(me, lifeOf(now, me)), count: counting(now, { creature: me, life: lifeOf(now, me) }, call.method, oneLine(v.file, 300)) })
+        const a = await callWith(now, call, { gone: gone.signal, may: mayNow(s, now, me), each: fromElsewhere(me), zone: zone(), who: `${me} ${lifeOf(now, me)}`, held: heldOf(me), mine: mineOf(me, lifeOf(now, me)), delivery: deliveryOf(me, lifeOf(now, me)), count: counting(now, { creature: me, life: lifeOf(now, me) }, call.method, oneLine(v.file, 300)) })
         how = String(a.status)
         json(res, { status: a.status, headers: a.headers, body: a.body.toString('base64') })
       } catch (err) {
@@ -361,6 +381,10 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
 
   /** The questions, for the person, through the helper: the relay has checked its word. */
   async function person(req: IncomingMessage, res: ServerResponse, address: string, query = ''): Promise<void> {
+    if (address === '/delivery') {
+      delivery = deliveryFrom(await bodyOf(req, 512 * 1024))
+      return json(res, {})
+    }
     if (address === '/uses') {
       const all = uses()
       if (!all) throw new Refused(503, 'what was done cannot be read')
@@ -420,7 +444,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
         else if (c.may === 'look' && !asked && !fromElsewhere(r.creature)) a.fail(r.id, 'gone', 'only looking is allowed with this connection now')
         // the person read where it goes; it goes nowhere else
         else if (placeOf(c) !== r.to) a.fail(r.id, 'gone', 'the connection has another address now')
-        else a.answered(r.id, await callWith(c, r.call, { ...(c.may === 'look' ? { may: 'look' as const } : { free: true }), ms: large.length ? LONG_MS : YES_MS, zone: zone(), who: `${r.creature} ${r.life}`, held: heldOf(r.creature), mine: mineOf(r.creature, r.life), count: counting(c, { creature: r.creature, life: r.life, ask: r.id }, r.call.method, null), ...(asked ? { back: { asked, choice: picked!.value } } : {}) }))
+        else a.answered(r.id, await callWith(c, r.call, { ...(c.may === 'look' ? { may: 'look' as const } : { free: true }), ms: large.length ? LONG_MS : YES_MS, zone: zone(), who: `${r.creature} ${r.life}`, held: heldOf(r.creature), mine: mineOf(r.creature, r.life), delivery: deliveryOf(r.creature, r.life), count: counting(c, { creature: r.creature, life: r.life, ask: r.id }, r.call.method, null), ...(asked ? { back: { asked, choice: picked!.value } } : {}) }))
       } catch (e) {
         let err = e
         if (err instanceof NeedsYes && err.back) try {

@@ -18,7 +18,7 @@ export async function github(t: Pick<TestContext, 'after'>) {
   // no two are the same: what is remembered of one is not for the next
   const FIRST = { key: `SENTINEL-key-${randomBytes(4).toString('hex')}`, next: 'SENTINEL-next-0', until: null as number | null }, signed = { owner: 'gvart', user: 4242, choose: 'https://github.com/apps/evoflock/installations/new', grant: JSON.stringify(FIRST) }
   const dir = mkdtempSync(join(tmpdir(), 'github-')), git = (repo: string, ...a: string[]) => execFileSync('git', ['-C', join(dir, `${repo}.git`), ...a], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-  const g = { repos: [] as Repo[], asked: [] as string[], keys: 0, /** these are good now */ good: new Set<string>([FIRST.key]), next: FIRST.next, /** the site does not answer */ away: false, sent: [] as { path: string; body: any }[], git, at: '', dir, }
+  const g = { repos: [] as Repo[], asked: [] as string[], keys: 0, /** these are good now */ good: new Set<string>([FIRST.key]), next: FIRST.next, /** the site does not answer */ away: false, sent: [] as { path: string; body: any }[], git, at: '', dir, /** pull requests that a team sends out, by number: what each is at, and how its checks went */ pulls: {} as Record<number, { sha: string; merged?: boolean; base?: string; checks?: [string, string][]; /** GitHub does not merge it yet */ held?: string }> }
   const add = (full_name: string, more: Partial<Repo> = {}) => {
     const path = join(dir, `${full_name}.git`), work = mkdtempSync(join(dir, 'w-'))
     mkdirSync(path, { recursive: true })
@@ -59,12 +59,30 @@ export async function github(t: Pick<TestContext, 'after'>) {
     if (u.pathname === '/user/installations') return say({ installations: [{ id: 5 }, { id: 6, suspended_at: 'x' }] })
     if (u.pathname === '/user/installations/5/repositories') return say({ repositories: g.repos.filter((r) => !r.left) })
     const [, name, rest = ''] = /^\/repos\/([^/]+\/[^/]+)(\/.*)?$/.exec(u.pathname) ?? [], repo = g.repos.find((r) => r.full_name === name)
+    if (u.pathname === '/graphql') {
+      g.sent.push({ path: 'POST /graphql', body })
+      const of = Number(String(body.variables.id).slice(3)), sha = 'd'.repeat(40)
+      if (!g.pulls[of]?.merged) return say({ errors: [{ message: 'Pull request is not merged' }] })
+      g.pulls[of + 1] = { sha, ...(g.pulls[of]!.held ? { held: g.pulls[of]!.held } : {}) }
+      return say({ data: { revertPullRequest: { revertPullRequest: { number: of + 1, url: `https://x/pull/${of + 1}`, headRefOid: sha } } } })
+    }
     if (u.pathname === '/search/issues') return say({ total_count: 1, items: [{ number: 3, title: u.searchParams.get('q'), state: 'open', user: { login: 'ann' } }] })
     if (!repo) return say({ message: 'Not Found' }, 404)
     if (body) g.sent.push({ path: `${req.method} ${u.pathname}`, body })
     if (!rest) return say(repo)
     const cmp = /^\/compare\/(.+)\.\.\.(.+)$/.exec(rest)
     if (cmp) { const [a, b] = [cmp[1]!, cmp[2]!].map(decodeURIComponent) as [string, string]; const n = Number(git(repo.full_name, 'rev-list', '--count', `${a}..${b}`)); return say({ ahead_by: n, files: n ? [{ filename: 'x', additions: 3, deletions: 1 }] : [] }) }
+    const sent = /^\/pulls\/(\d+)(\/merge)?$/.exec(rest), one = sent ? g.pulls[Number(sent[1])] : undefined
+    if (one && sent![2]) {
+      if (one.held) return say({ message: one.held }, 405)
+      if (body.sha !== one.sha) return say({ message: 'Head branch was modified. Review and try the merge again.' }, 409)
+      one.merged = true
+      return say({ merged: true, sha: 'e'.repeat(40) })
+    }
+    if (one) return say({ number: Number(sent![1]), node_id: `PR_${sent![1]}`, title: 'Show summer time', state: one.merged ? 'closed' : 'open', merged: one.merged === true, head: { ref: 'fix/clock', sha: one.sha, repo: { id: repo.id } }, base: { ref: one.base ?? 'main' }, html_url: `${repo.html_url}/pull/${sent![1]}` })
+    const checked = /^\/commits\/([0-9a-f]{40})\/(check-runs|status)$/.exec(rest), its = checked ? Object.values(g.pulls).find((x) => x.sha === checked[1]) : undefined
+    if (its) return say(checked![2] === 'status' ? { statuses: [] } : { check_runs: (its.checks ?? [['tests', 'success']]).map(([name, s]) => ({ name, status: ['queued', 'in_progress'].includes(s) ? s : 'completed', conclusion: ['queued', 'in_progress'].includes(s) ? null : s })) })
+    if (/^\/actions\/workflows\/[\w.-]+\/dispatches$/.test(rest) && body) { res.writeHead(204); return void res.end() }
     if (rest === '/pulls' && body) return say({ number: 12, html_url: `${repo.html_url}/pull/12` }, 201)
     if (rest === '/pulls') return say([{ number: 12, title: 'Show summer time', body: 'It was late', user: { login: 'gvart' }, author_association: 'OWNER', state: 'open', created_at: '2026-12-29T10:00:00Z', head: { ref: 'fix/clock' }, base: { ref: 'main' } }])
     if (rest === '/pulls/12') return say({ number: 12, title: body?.title ?? 'T', state: body?.state ?? 'open', head: { ref: 'fix/clock', sha: 'abc', repo: { id: repo.id } }, base: { ref: 'main' }, html_url: `${repo.html_url}/pull/12` })

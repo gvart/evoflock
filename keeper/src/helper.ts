@@ -105,7 +105,7 @@ export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknow
 export type AccountCommand = { do: 'account-list' } | { do: 'account-add'; account: unknown } | { do: 'account-change'; id: string; set: unknown } | { do: 'account-remove'; id: string }
   | { do: 'account-give'; id: string; creature: number; give: unknown }
 /** For the projects of a team, answered by the steward. `project-rest`: it did paid work for one whose money is used up. */
-export type ProjectCommand = { do: 'project-spent'; of: Stretch[] } | { do: 'project-rest'; why: string }
+export type ProjectCommand = { do: 'project-spent'; of: Stretch[] } | { do: 'project-rest'; why: string } | /** what the teams may send out at GitHub, passed on to the relay, which makes the calls there */ { do: 'project-delivery'; set: Record<string, unknown> }
 /** What was spent with each model, in dollars, as the relay counts it: by the id of its entry, then by creature. `day` and
  *  `week` hold the open calls too; `held` is what of today and of this week is kept for last wakes; `broken` is what today's broken answers may have cost. */
 export type Spent = Record<string, { day: number; week: number; held: { day: number; week: number }; open: number; broken: number; creatures: Record<string, { day: number; week: number }> }>
