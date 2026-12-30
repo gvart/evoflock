@@ -1459,7 +1459,7 @@ A connection is something a creature may use without having its password or key:
 - With `alone`, a creature can do whatever that account can, also make a new key there and read it. Give a key with few rights.
 - **A limit in money** is `money: {each, day}` in dollars: what one use costs, as you say it, and the most for a day. Services tell their prices in too many ways to read them, so the relay counts `each` for every call that does more than look, for all creatures together, and refuses the next one when the day has no room for it. It begins again at midnight. A call that the service refused, or that never reached it, costs nothing; when nobody knows, it counts. What the service really takes can be different, so set a limit there too. `null` takes the limit away.
 - **What was made with it** lists calls that did more than look, and every answer that was kept in a file with `save_as`. A creature with an older engine doesn't say the name of the file. What a creature downloads in another way, with its shell for example, is not in the list.
-- **Kept, but not usable yet:** Bluesky, Reddit, Spotify, Suno and private keys for computers. They can't be given to a creature. For those, an account with its password still works as before.
+- **Kept, but not usable yet:** Reddit, Spotify, Suno and private keys for computers. They can't be given to a creature. For those, an account with its password still works as before.
 - The creature on the machine itself has sudo and could read all of this. Creatures in containers can't.
 - The engine has to be updated too. Until then a creature isn't told of its connections, and the answer to giving says so.
 - An older version of the observatory reads `ask` as `look`, so going back never allows more.
@@ -1518,6 +1518,7 @@ You sign in at the service itself, never here: the app keeps no password of thes
 |---|---|---|
 | **YouTube** | nothing, you sign in with Google. Or a Client ID and Client secret of your own from Google first | `my_channel`, `find_videos`, the numbers with `video_numbers`, `where_viewers_leave` and `how_viewers_came`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
 | **Instagram and TikTok** | nothing, you sign in at Buffer, where you connected your accounts. Or a key of Buffer | `list_accounts`, `find_posts` with the numbers of each post, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
+| **Bluesky** | your name there, such as `robin.bsky.social`, and an [app password](https://bsky.app/settings/app-passwords) | `my_account`, `find_posts` and `read_answers`, and after your yes `post`: up to 300 letters, also with up to 4 pictures (2 MB each) or one video (mp4, 300 MB), or as an answer to a post |
 
 **YouTube with a key of your own**, about five minutes, once. You only need it when you don't want to use Evoflock's:
 
@@ -1527,6 +1528,8 @@ You sign in at the service itself, never here: the app keeps no password of thes
 4. In Evoflock: Connections, Add a connection, YouTube, "Use your own key". Paste both, then **Sign in with Google**, choose the channel, and tick all three boxes. If your browser is on another computer than Evoflock, it ends on a page that can't be reached: copy its address and paste it.
 
 **Setting up Instagram and TikTok:** make an account at [Buffer](https://publish.buffer.com), which is free for three accounts, and connect Instagram and TikTok there. Instagram must be a business or creator account. Then press "Connect with Buffer" in Evoflock, or make a key at Buffer under Settings, API, that may read and write posts and files, and paste it. Both services let only programs that they have checked post for everyone to see. Buffer is one of them, Evoflock is not.
+
+**Setting up Bluesky:** open [App passwords](https://bsky.app/settings/app-passwords) in Bluesky's settings, make one, and paste it with your name. It can't change your account, and you delete it there to take it back. Don't use the password of the account: "Try it" tells you when it looks like that one. Only accounts at bsky.social work so far, not those on a server of one's own. A sign-in with one press is not there yet: Bluesky ends it after two weeks for apps like Evoflock. Agents have to say what is to be seen in each picture and video, for people who can't see it. It was tried with a stand-in for Bluesky, not with a real account yet.
 
 **Learning from the numbers.** Looking at them needs no yes. The guide of both connections tells a creature how to use them: look about three days after a video is public, compare videos of about the same length, go to the place where people left, write down what was tried and what came of it, and change one thing in the next video. A few videos prove little, and it is told to say so.
 

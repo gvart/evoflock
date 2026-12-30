@@ -6,6 +6,7 @@ import { CALENDAR, LINK, linkOf, tryCalendar, tryLink } from './tool-calendar.ts
 import { seenAs } from './file-types.ts'
 import { heldId, nameOfFile } from './held-files.ts'
 import { BUFFERED, bufferPlace, tryBuffer } from './tool-buffer.ts'
+import { blueskyPlace, ON_BLUESKY, tryBluesky } from './tool-bluesky.ts'
 import { tryYoutube, YOUTUBE, youtubePlace } from './tool-youtube.ts'
 import { answerOf, inputsOf, sizeOfFile, type At, type Back, type File, type Line, type Tool } from './tool-kit.ts'
 import { BROWSER, browserPlace, tryBrowser } from './tool-browser.ts'
@@ -25,6 +26,7 @@ const OWN: Record<string, { tools: Tool[]; place(v: Values): string; test(at: At
   youtubeapp: { tools: YOUTUBE, place: youtubePlace, test: tryYoutube },
   bufferapp: { tools: BUFFERED, place: bufferPlace, test: tryBuffer },
   buffer: { tools: BUFFERED, place: bufferPlace, test: tryBuffer },
+  bluesky: { tools: ON_BLUESKY, place: blueskyPlace, test: tryBluesky },
   githubapp: { tools: GITHUB_TOOLS, place: githubPlace, test: tryGithub },
   folder: { tools: FOLDER, place: folderPlace, test: tryFolder },
   browser: { tools: BROWSER, place: browserPlace, test: tryBrowser },
