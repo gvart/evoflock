@@ -121,3 +121,13 @@ test("a project that was handed over: a wake is told that its person is not aske
   assert.doesNotMatch(projectLines(mine({ steps: [] }))!, /handed this over/);
   assert.equal(workNews({ name: "G", what: "involve", words: "1. before anything costs money" }), 'Your person changed where they want to be asked in the project "G". From now on: 1. before anything costs money');
 });
+
+test("the page of a project: a wake is told where it runs, and whoever should write it that it is missing", () => {
+  const page = { repo: "gvart/tide-clock", how: "npm test", places: [{ name: "staging", url: "https://staging.tide-clock.dev/" }, { name: "production" }], errors: "Sentry" };
+  assert.match(projectLines(mine({ page, steps: [] }))!, /How it works is written down, and project_look shows all of it\. Its code: github\.com\/gvart\/tide-clock\. It runs at: "staging" https:\/\/staging\.tide-clock\.dev\/, "production"\. Its errors: "Sentry" Go by it/);
+  const missing = /Nobody has written down yet how this project works\..*project_page/;
+  assert.match(projectLines(mine({ inCharge: "you", handsOff: true, involve: [], steps: [] }))!, missing);
+  assert.match(projectLines(mine({ role: "operator", roles: {}, page: { repo: "a/b", places: [] }, steps: [] }))!, missing);
+  assert.doesNotMatch(projectLines(mine({ role: "builder", roles: {}, handsOff: true, involve: [], steps: [] }))!, missing);
+  assert.doesNotMatch(projectLines(mine({ inCharge: "you", steps: [] }))!, missing);
+});

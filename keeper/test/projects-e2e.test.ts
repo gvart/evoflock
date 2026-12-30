@@ -158,7 +158,7 @@ test('the person makes a project and puts one in charge: it wakes, plans, and th
   })
   assert.match(told, /You woke because of: project/)
   assert.match(told, /Project 1, "A bird guide"\. In your person's words: "The birds of our garden, on two pages\." You are in charge of it\. With you: "Moss"\./)
-  assert.deepEqual(await alba.tools(), ['project_look', 'project_step', 'project_check', 'project_plan', 'project_lead'])
+  assert.deepEqual(await alba.tools(), ['project_look', 'project_step', 'project_page', 'project_check', 'project_plan', 'project_lead'])
   assert.equal(await moss.minute(), '', 'nobody else wakes for a plan')
   const { asks } = await w.call('GET', '/asks')
   assert.deepEqual([asks.length, asks[0].creature.name, asks[0].work.kind], [1, 'Alba', 'plan'])
@@ -181,7 +181,7 @@ test('the person makes a project and puts one in charge: it wakes, plans, and th
 
 test('each does its step; a no comes back to it, a yes lets the next begin, with the files of the one before', async () => {
   const told = await moss.minute(async () => {
-    assert.deepEqual(await moss.tools(), ['project_look', 'project_step', 'project_check'])
+    assert.deepEqual(await moss.tools(), ['project_look', 'project_step', 'project_page', 'project_check'])
     assert.equal((await moss.use('project_step', { do: 'take', step: 1 })).error, false)
     writeFileSync(join(moss.home, 'calls.txt'), 'tweet')
     const r = await moss.use('project_step', { do: 'hand_in', step: 1, text: 'Seven mornings', files: ['calls.txt'] })

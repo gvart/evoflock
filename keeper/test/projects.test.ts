@@ -1097,3 +1097,24 @@ test('handing a running project over lets go what waited for a yes, and taking i
   act(2, 'hand_in', { step: 2, text: 'Paying.' })
   assert.deepEqual(all.waiting().map((w) => w.kind), ['result'])
 })
+
+test('the page of a project: whoever is in charge or sends things out writes down how it works, and everyone reads it', () => {
+  const { all, act, me } = world()
+  const p = all.start(all.create({ ...SHOP, page: { repo: 'https://github.com/gvart/tide-clock.git' } }).id)
+  assert.deepEqual(p.page, { repo: 'gvart/tide-clock', how: null, places: [], errors: null, at: T0, by: null })
+  no(() => act(2, 'page', { page: { how: 'npm test' } }), /only whoever is in charge, or the operator/, 403)
+  const staging = { name: 'staging', url: 'https://staging.tide-clock.dev', deploys: 'by itself after a merge', look: 'the front page and /health', back: 'start rollback.yml' }
+  act(4, 'page', { page: { how: 'npm ci, then npm test. Nothing counts before the tests pass.', places: [staging, { name: 'production', url: 'https://tide-clock.dev/' }], errors: 'Sentry, project tide-clock' } })
+  const g = all.get(p.id).page!
+  assert.deepEqual([g.repo, g.by?.name, g.places.map((x) => [x.name, x.url, x.back]), g.errors], ['gvart/tide-clock', 'Fern', [['staging', 'https://staging.tide-clock.dev/', 'start rollback.yml'], ['production', 'https://tide-clock.dev/', null]], 'Sentry, project tide-clock'], 'what was not given stays')
+  // one part replaces only that part; an empty text takes it away
+  act(1, 'page', { page: { errors: '' } })
+  assert.deepEqual([all.get(p.id).page!.errors, all.get(p.id).page!.how, all.get(p.id).page!.by?.name], [null, 'npm ci, then npm test. Nothing counts before the tests pass.', 'Alba'])
+  for (const [page, m] of [[{ repo: 'tide-clock' }, /like owner\/project/], [{ places: [{ name: 'x', url: 'http://x.dev' }] }, /begin with https/], [{ places: [{ name: 'a' }, { name: 'A' }] }, /same name/], [{ places: Array(6).fill({ name: 'a' }) }, /up to 5/], [{ secret: 'x' }, /unexpected fields/], [null, /give what you know/]] as const) no(() => act(1, 'page', { page }), m)
+  // the builder reads it, without what is empty
+  const seen = (all.seenBy(me(2))!.projects[0] as any).page
+  assert.deepEqual([seen.repo, seen.places[1], 'errors' in seen], ['gvart/tide-clock', { name: 'production', url: 'https://tide-clock.dev/' }, false])
+  // their person changes any word of it, or takes it away
+  assert.equal(all.change(p.id, { page: { how: 'make test' } }).page!.how, 'make test')
+  assert.equal(all.change(p.id, { page: null }).page, null)
+})

@@ -2078,6 +2078,16 @@ Set them with `roles` when you make or change a project, as `{"<number of the ag
 - **A step that is a pull request:** the builder hands it in with `pull_request` (`owner/project#12`, or its address). The checker then has to say which commit it checked (`commit`, all 40 characters), and only that commit can be merged, by the operator the step went to. Sent back or taken back, it has to be checked again before anything is merged. See [GitHub](#github) for the tools.
 - **Not there yet:** changing build files, and looking by itself whether a deploy held.
 
+### The page of a project
+
+A team that looks after something has to know how it works: where the code is, how it is built and tried, and where it runs. That is written down once, in the project, so that no agent has to find it out twice.
+
+- **What is on it** (`page`): `repo` (`owner/project` at GitHub), `how` (up to 6,000 characters in plain words: commands, what has to pass before a change counts, what to keep away from), up to 5 `places` such as staging and production, and `errors` (where its errors are seen).
+- **A place** has a `name`, and what is known of `url` (must begin with `https://`), `deploys` (how something gets there), `look` (what to look at after something went out) and `back` (how to go back to what ran before).
+- **Who writes it:** whoever is in charge, or the operator, with `project_page`, after reading the project itself. An agent in one of those roles is told when the page is missing: in a project you handed over, or one that names a `repo`. A builder that finds something out tells them.
+- **You can change every word** with `page` when you make or change the project. Each part you give replaces that part, `places` is always the whole list, and `"page": null` takes it away.
+- **Everyone in the team reads it** in each wake, in short, and whole with `project_look`.
+
 ### Told, not asked
 
 Hand a project over with `handsOff: true`, and its team stops asking you. You talk once, and then you are told what happened.
