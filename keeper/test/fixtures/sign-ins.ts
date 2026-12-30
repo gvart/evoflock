@@ -15,7 +15,7 @@ export async function signIns() {
     at: '', apps: { google: { id: '482-app.apps.googleusercontent.com', secret: 'SENTINEL-app-secret' }, buffer: { id: 'buffer-app' } } as Record<string, unknown>,
     /** who says yes there */ who: { id: 'UC1', title: 'Tide and Clock', mail: 'robin@example.org', sub: '77', buffer: 'b1' }, no: false, /** no key to renew it with */ once: false, scope: null as string | null,
     /** of the tool server */ meta: {} as Record<string, unknown>, about: {} as Record<string, unknown>, iss: null as string | null, lasts: 3600, resource: true,
-    tokens: [] as Record<string, string>[], registered: [] as Record<string, any>[], asked: [] as URL[], stolen: false, calls: [] as string[], ended: false, down: false,
+    tokens: [] as Record<string, string>[], registered: [] as Record<string, any>[], asked: [] as URL[], revoked: [] as string[], stolen: false, calls: [] as string[], ended: false, down: false,
   }
   let n = 0
   const live = new Map<string, { access: string; client: string; challenge: string; redirect: string }>(), good = new Set<string>()
@@ -35,6 +35,13 @@ export async function signIns() {
       if (s.no) back.searchParams.set('error', 'access_denied'); else back.searchParams.set('code', code)
       if (p === '/s/auth' && (s.iss ?? s.meta.authorization_response_iss_parameter_supported)) back.searchParams.set('iss', s.iss ?? s.at)
       return void res.writeHead(302, { location: back.href }).end()
+    }
+    if (p === '/g/revoke') {
+      const was = new URLSearchParams(body).get('token')!, x = live.get(was); s.revoked.push(was)
+      if (s.down) return void res.destroy()
+      if (!x) return json({ error: 'invalid_token' }, 400)
+      live.delete(was); good.delete(x.access)
+      return json({})
     }
     if (p.endsWith('/token')) {
       const q = Object.fromEntries(new URLSearchParams(body)); s.tokens.push(q)
@@ -74,7 +81,7 @@ export async function signIns() {
   await once(server.listen(0, '127.0.0.1'), 'listening')
   s.at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const was = [GITHUB, GOOGLE, BUFFER, BUFFER_SIGN, SERVICE_AT].map((o) => [o, { ...o }] as const)
-  Object.assign(GITHUB, { site: s.at }); Object.assign(GOOGLE, { auth: `${s.at}/g/auth`, token: `${s.at}/g/token`, api: `${s.at}/g/api`, numbers: `${s.at}/g/numbers` })
+  Object.assign(GITHUB, { site: s.at }); Object.assign(GOOGLE, { auth: `${s.at}/g/auth`, token: `${s.at}/g/token`, revoke: `${s.at}/g/revoke`, api: `${s.at}/g/api`, numbers: `${s.at}/g/numbers` })
   Object.assign(BUFFER, { api: `${s.at}/buffer` }); Object.assign(BUFFER_SIGN, { auth: `${s.at}/b/auth`, token: `${s.at}/b/token` }); Object.assign(SERVICE_AT, { notion: `${s.at}/mcp`, calendar: `${s.at}/calendar` })
   return Object.assign(s, {
     /** What a browser does: it opens the address, and gives where it ends in this house. */

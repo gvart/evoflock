@@ -12,7 +12,8 @@ import { beginGithub, endGithub, GITHUB_BACK, madeGithub, sofar } from './github
 import { secretsOfGrant } from './grants.ts'
 import { beginService, endService, madeService, SERVICE_BACK, serviceSofar } from './service-sign.ts'
 import { hasTools } from './connection-tools.ts'
-import { beginSign, endSign } from './google-sign.ts'
+import { beginSign, endSign, revokeAt } from './google-sign.ts'
+import { signedFrom } from './service-keys.ts'
 import { linkOf } from './tool-calendar.ts'
 import { mailServers } from './tool-mail.ts'
 import type { Money, Today, UseView } from './connection-uses.ts'
@@ -367,7 +368,11 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         put(x)
         return yes({ about: about(x) })
       }
-      case 'connection-remove': { const x = known(); save({ connections: s.connections.filter((y) => y !== x) }); return yes({ about: about(x) }) }
+      case 'connection-remove': {
+        const x = known(), by = kindFor(x), grant = signedFrom(x.values.grant), key = by?.signs === 'google' ? x.values.grant : by?.by === 'google' ? grant?.next ?? grant?.key : undefined
+        save({ connections: s.connections.filter((y) => y !== x) })
+        return yes({ about: about(x), ...(typeof key === 'string' && key && !(await revokeAt(key)) ? { note: 'Google could not be told that this ends. Remove Evoflock at myaccount.google.com/connections too.' } : {}) })
+      }
       case 'connection-give': {
         const x = known()
         if (typeof c.give !== 'boolean') throw new Refused(400, 'give must be true or false')
