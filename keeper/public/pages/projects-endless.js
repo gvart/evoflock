@@ -10,6 +10,7 @@ import { bar, chip } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
 import { date, DAY, midnight, weekday, when } from '../lib/time.js'
 import { ask, dialog, icon, pick } from '../lib/ui.js'
+import { isTeam, teamSide, workOf } from './projects-team.js'
 import { html } from '../lib/view.js'
 import { rests } from '../lib/work-card.js'
 import { able, change, files, KINDS_OF, nameIn, rhythmPicks, short, soon, zoneHere } from './jobs-parts.js'
@@ -120,12 +121,12 @@ function used(p) {
 const numbers = (l) => html`<dl class="nes">${l.map(([n, w]) => html`<div><dt>${w}</dt><dd>${n}</dd></div>`)}</dl>`
 function reports(p) {
   const l = p.endless.reports.filter((r) => r.text !== null)
-  void dialog({ label: 'All reports', wide: true, view: (close) => html`<div class="jbp nex"><h2 class="dlh">Reports</h2>${l.map((r) => html`<article key=${r.id}><h3>${date(r.from)} to ${date(r.at)}</h3><p class="sm">${r.tried} tried, ${r.helped} helped</p><div>${rich(r.text)}</div>${files(r.files)}</article>`)}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button></div></div>` })
+  void dialog({ label: 'All reports', wide: true, view: (close) => html`<div class="jbp nex"><h2 class="dlh">Reports</h2>${l.map((r) => html`<article key=${r.id}><h3>${date(r.from)} to ${date(r.at)}</h3><p class="sm">${r.tried} tried, ${r.helped} helped</p><div>${rich(r.text)}</div>${files(r.files)}${workOf(null, p, r.work)}</article>`)}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button></div></div>` })
 }
 function side(cx, p, open) {
   const e = p.endless, r = e.reports.find((x) => x.text !== null), over = OVER.includes(p.state)
   return html`<aside class="nea2"><h2 class="lab">${over ? 'In all' : 'This week'}</h2>${numbers(over ? [[e.tried, 'tried'], [e.helped, 'helped']] : [[e.now.tried, 'tried'], [e.now.helped, 'helped'], [open, 'open']])}${over ? '' : html`<div class="neu">${used(p)}</div><div class="nec">${settings(cx, p)}</div>`}
-${r ? html`<section class="ner"><p class="neq"><span class="lab">Report</span><span class="sm">${when(r.writtenAt)}</span></p><div class="nex1">${rich(r.text)}</div><button type="button" class="tx" onclick=${() => reports(p)}>${e.reports.filter((x) => x.text !== null).length > 1 ? 'Read all reports' : 'Read it'}</button></section>` : over ? '' : html`<p class="sm">The first report comes ${soon(e.reportAt)}.</p>`}</aside>`
+${r ? html`<section class="ner"><p class="neq"><span class="lab">Report</span><span class="sm">${when(r.writtenAt)}</span></p><div class="nex1">${rich(r.text)}</div><button type="button" class="tx" onclick=${() => reports(p)}>${e.reports.filter((x) => x.text !== null).length > 1 ? 'Read all reports' : 'Read it'}</button></section>` : over ? '' : html`<p class="sm">The first report comes ${soon(e.reportAt)}.</p>`}${isTeam(p) ? teamSide(cx, p, !over) : ''}</aside>`
 }
 export function endlessGoes(cx, p, w) {
   const l = here(p), open = l.filter((s) => s.state !== 'done'), over = OVER.includes(p.state), next = open.filter((s) => over || !busy(s)), asked = new Set(w.map((x) => x.step?.id))
