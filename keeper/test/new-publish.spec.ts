@@ -366,9 +366,12 @@ test('an example shows a picture or a sound that is read here, and a film by its
     await expect(page.locator('.pb-prev').getByRole('alert')).toContainText('must begin with https://')
     expect(hub.forms).toHaveLength(0)
     await page.getByLabel('A film of it, by its address').fill('https://www.youtube.com/watch?v=abc')
+    // a site that says yes and keeps neither is not taken at its word
+    hub.how.plain = true
     await button(page, 'Publish Torwend').click()
     await expect(page).toHaveURL(/#\/manage\/torwend$/)
-    const sent = hub.whole.get('torwend') as any
+    await expect(page.locator('.cxt')).toContainText('The picture and the film of its example were not kept by evoflock.com')
+    const sent = hub.changes.get('torwend')
     expect(sent.example).toMatchObject({ job: 'Thirty seconds for a rainy street', film: 'https://www.youtube.com/watch?v=abc' })
     // drawn anew as WebP, so nothing of the file's own notes goes along
     expect(Buffer.from(sent.example.picture, 'base64').subarray(8, 12).toString()).toBe('WEBP')

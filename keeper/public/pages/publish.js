@@ -104,7 +104,12 @@ async function publish(cx) {
     let text = ''
     // its text as a whole page, and what the example shows besides words, go in one change after it is there
     const m = f.job.trim() ? s.media : null, film = f.job.trim() ? (f.film ?? '').trim() : '', more = m || film ? { example: { job: f.job, answer: f.answer, model: f.model, ...(film ? { film } : {}), ...(m ? { [m.kind]: m.data } : {}) } } : {}
-    if (whole || m || film) try { await desk('change', { slug: r.slug, page: { ...(whole ? { text: f.about } : {}), ...more } }) } catch (err) { text = ` ${whole ? 'The text of its page' : 'The picture, sound or film of its example'} was not saved (${err.message}); add it under “Manage”.` }
+    if (whole || m || film) try {
+      const got = (await desk('change', { slug: r.slug, page: { ...(whole ? { text: f.about } : {}), ...more } }))?.example ?? {}
+      // a site that doesn't know them yet says yes and keeps none, so its answer is read
+      const lost = [m && got.media?.kind !== m.kind ? `The ${m.kind}` : '', film && !got.film ? 'The film' : ''].filter(Boolean)
+      if (lost.length) text = ` ${lost.join(' and ').replace(' and The', ' and the')} of its example ${lost.length > 1 ? 'were' : 'was'} not kept by evoflock.com, so the page shows the example without.`
+    } catch (err) { text = ` ${whole ? 'The text of its page' : 'The picture, sound or film of its example'} was not saved (${err.message}); add it under “Manage”.` }
     say(`${r.state === 'waits' ? `${r.name} is there. Somebody at evoflock.com looks at it before others see it.` : `${r.name} is public now.`}${text}`, text ? { bad: true } : undefined)
     cx.go('manage', { sub: r.slug })
   } catch (err) { if (id !== s.up?.id) void desk('drop', { id }).catch(() => {}); if (err.status !== 401) cx.set({ busy: false, wrong: err.message }) }
