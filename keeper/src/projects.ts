@@ -33,6 +33,7 @@ export type StepView = {
   handedAt: number | null; /** a finished part that the owner has not seen */ fresh: boolean; /** nothing came of it for a day */ still: boolean
   /** the mark of the one who worked on it, as it was at its last stretch of work (steady.ts); null: not known */ made: string | null
   /** where it is after it was handed in; null: with whoever does it, or over */ station: Station | null; /** who did the work, */ builtBy: Who | null; /** who looked at it and let it pass, */ checkedBy: Who | null; /** who sent it out; all null in a team without a checker */ sentBy: Who | null; /** how often the check sent it back since somebody in charge last saw to it */ rounds: number
+  /** the pull request that carries its work, as owner/project#12, */ pull: string | null; /** and the commit of it that was checked */ commit: string | null
 }
 /** A project without an end: when the one in charge takes it up, and on which day of the week it reports, at the same time. A week of its limits goes from one report to the next. */
 export type Rhythm = Repeat & { report: Day }
@@ -106,6 +107,7 @@ const COLUMNS: [table: string, name: string, type: string][] = [
   ['projects', 'plan', 'INTEGER NOT NULL DEFAULT 1'], /* the owner changed the plan: it is not made anew over that */ ['projects', 'own', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'gives', 'TEXT'], ['projects', 'files', "TEXT NOT NULL DEFAULT '[]'"], ['projects', 'seen_at', 'INTEGER NOT NULL DEFAULT 0'],
   /* the owner gave its last step to somebody else, while there was only a plan */ ['team', 'spare', 'INTEGER NOT NULL DEFAULT 0'],
   /* nobody passes their own work: what each is in the team, where a handed-in step is, and who built, checked and sent it out */ ['team', 'role', 'TEXT'], ['steps', 'station', 'TEXT'], ['steps', 'built_by', 'INTEGER'], ['steps', 'built_life', 'INTEGER'], ['steps', 'checked_by', 'INTEGER'], ['steps', 'checked_life', 'INTEGER'], ['steps', 'out_by', 'INTEGER'], ['steps', 'out_life', 'INTEGER'], ['steps', 'rounds', 'INTEGER NOT NULL DEFAULT 0'],
+  /* the pull request that carries its work, as owner/project#12, and the commit of it that was checked */ ['steps', 'pull', 'TEXT'], ['steps', 'commit_sha', 'TEXT'],
   /* the drafts in the lab whose results it waits for, as a list of names; null: none */ ['steps', 'lab', 'TEXT'],
   /* it was put aside for now, and why; it rests until somebody takes it up again */ ['steps', 'aside', 'TEXT'],
   ['steps', 'minutes', 'INTEGER'], ['steps', 'progress', 'TEXT'], ['steps', 'handed_at', 'INTEGER'],
@@ -117,7 +119,7 @@ const COLUMNS: [table: string, name: string, type: string][] = [
 ]
 type Row = Record<string, unknown>
 type Project = { id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; most_week: number | null; most_hours: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number; endless: number; rhythm: string | null; turn_at: number | null; report_at: number | null; week_from: number }
-type Step = { station: Station | null; built_by: number | null; built_life: number | null; checked_by: number | null; checked_life: number | null; out_by: number | null; out_life: number | null; rounds: number; lab: string | null; aside: string | null; hope: string | null; helped: Helped | null; helped_at: number | null; learned: string | null; look_at: number | null; place: number; calls: number | null; calls_life: number | null; called: number | null; takes: string; id: number; project: number; n: number; title: string; about: string; who: number; who_life: number; state: StepState; result: string | null; result_by: number | null; files: string; said: string | null; said_by: number | null; up: number; given: number; by: number; since: number; minutes: number | null; progress: string | null; handed_at: number | null }
+type Step = { pull: string | null; commit_sha: string | null; station: Station | null; built_by: number | null; built_life: number | null; checked_by: number | null; checked_life: number | null; out_by: number | null; out_life: number | null; rounds: number; lab: string | null; aside: string | null; hope: string | null; helped: Helped | null; helped_at: number | null; learned: string | null; look_at: number | null; place: number; calls: number | null; calls_life: number | null; called: number | null; takes: string; id: number; project: number; n: number; title: string; about: string; who: number; who_life: number; state: StepState; result: string | null; result_by: number | null; files: string; said: string | null; said_by: number | null; up: number; given: number; by: number; since: number; minutes: number | null; progress: string | null; handed_at: number | null }
 type Asked = { id: number; text: string; options: string; answer: string | null; answered_at: number | null }
 type Draft = { title: string; about: string; who: Life; after: number[]; minutes: number | null; calls: Life | null; /** as said: ids or names of the project's files */ takes: string[]; hope: string | null }
 /** A step for which an agent that comes for a task is to be called now: by whom, with which words and files. */
@@ -150,6 +152,17 @@ const hopeOf = (v: unknown): string | null => text(v, 'what should get better', 
 const same = (a: Life, b: Life) => a.creature === b.creature && a.life === b.life
 const doer = (s: Step): Life => ({ creature: s.who, life: s.who_life })
 const leadOf = (p: Project): Life => ({ creature: p.lead, life: p.lead_life })
+/** A pull request as owner/project#12, from that or from its address. */
+function pullOf(v: unknown): string | null {
+  if (v === undefined || v === null || v === '') return null
+  const m = typeof v === 'string' ? /^(?:https:\/\/github\.com\/)?([\w.-]{1,100}\/[\w.-]{1,100})(?:#|\/pull\/)(\d{1,9})\/?$/.exec(v.trim()) : null
+  if (!m) throw new No('pull_request must be like owner/project#12, or its address at github.com')
+  return `${m[1]}#${Number(m[2])}`
+}
+function commitOf(v: unknown, pull: string): string {
+  if (typeof v !== 'string' || !/^[0-9a-f]{40}$/i.test(v.trim())) throw new No(`this step is the pull request ${pull}: say in commit which commit of it you checked, all 40 characters (git rev-parse HEAD). Only that commit is sent out`)
+  return v.trim().toLowerCase()
+}
 const builder = (s: Step): Life | null => (s.built_by === null ? null : { creature: s.built_by, life: s.built_life! })
 const labOf = (s: Step): string[] | null => (s.lab === null ? null : JSON.parse(s.lab) as string[])
 const over = (s: Step) => s.state === 'done' || s.state === 'dropped'
@@ -281,7 +294,7 @@ export class Projects {
       plan: p.plan, gives: p.gives, fresh: steps.filter((s) => this.isNew(p, s)).length, still: this.noPlan(p),
       endless: this.endlessOf(p), alone: this.alone(p), room: p.room, createdAt: p.created_at, startedAt: p.started_at, endedAt: p.ended_at, done: p.endless ? this.counts(p).tried : here.filter((s) => s.state === 'done').length, of: here.length,
       steps: steps.map((s) => ({ id: s.id, n: s.n, title: s.title, about: s.about, who: this.whoIn(p, doer(s)), calls: s.calls === null ? null : { id: s.calls, name: this.people.name(s.calls) }, takes: this.taken(p, s), tries: s.calls === null ? 0 : (this.one('SELECT count(*) AS n FROM step_calls WHERE step = ?', s.id) as { n: number }).n, state: s.state, lab: labOf(s), aside: s.aside, since: s.since, after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), result: s.result, files: JSON.parse(s.files) as FileRef[], said: s.said, spent: cents(cost.get(s.id)?.usd ?? 0), week: Math.round((cost.get(s.id)?.week ?? 0) * 1000) / 1000, made: made.get(s.id) ?? null,
-        minutes: s.minutes, worked: this.worked(s), progress: s.progress === null ? null : JSON.parse(s.progress) as Progress, question: s.state === 'asks' ? this.asks(s) : null, answers: this.answers(s).map((a) => ({ question: a.text, answer: a.answer!, at: a.answered_at! })), hope: s.hope, helped: s.helped, learned: s.learned, lookAt: s.look_at, yours: s.by === PERSON, handedAt: s.handed_at, fresh: this.isNew(p, s), still: this.still(p, s), station: s.station, builtBy: s.built_by === null ? null : this.whoIn(p, builder(s)!), checkedBy: s.checked_by === null ? null : this.whoIn(p, { creature: s.checked_by, life: s.checked_life! }), sentBy: s.out_by === null ? null : this.whoIn(p, { creature: s.out_by, life: s.out_life! }), rounds: s.rounds })),
+        minutes: s.minutes, worked: this.worked(s), progress: s.progress === null ? null : JSON.parse(s.progress) as Progress, question: s.state === 'asks' ? this.asks(s) : null, answers: this.answers(s).map((a) => ({ question: a.text, answer: a.answer!, at: a.answered_at! })), hope: s.hope, helped: s.helped, learned: s.learned, lookAt: s.look_at, yours: s.by === PERSON, handedAt: s.handed_at, fresh: this.isNew(p, s), still: this.still(p, s), station: s.station, builtBy: s.built_by === null ? null : this.whoIn(p, builder(s)!), checkedBy: s.checked_by === null ? null : this.whoIn(p, { creature: s.checked_by, life: s.checked_life! }), sentBy: s.out_by === null ? null : this.whoIn(p, { creature: s.out_by, life: s.out_life! }), rounds: s.rounds, pull: s.pull, commit: s.commit_sha })),
     }
   }
   /** Of one without an end: what is open, in the order in which it is tried, and what was tried last, the newest first. */
@@ -399,6 +412,16 @@ export class Projects {
   private needsYes(p: Project, s: Step): boolean { return p.show === 'each' || (!p.endless && !this.restingOn(s).some((x) => x.state !== 'dropped')) }
 
   // ---- nobody passes their own work
+  /** What the teams allow at GitHub now, for the relay, which makes the calls there: which pull request may be merged by whom, at which commit; which may be taken back by whom; and who sends things out. */
+  delivery(): { passes: (Life & { repo: string; number: number; commit: string })[]; undo: (Life & { repo: string; number: number })[]; operators: Life[] } {
+    const at = (pull: string) => { const [repo, n] = pull.split('#'); return { repo: repo!, number: Number(n) } }
+    const passes = this.all<Step>("SELECT s.* FROM steps s JOIN projects p ON p.id = s.project WHERE p.state = 'running' AND s.station = 'out' AND s.pull IS NOT NULL AND s.commit_sha IS NOT NULL AND s.checked_by IS NOT NULL AND s.state IN ('ready', 'working')")
+      .filter((s) => !(s.checked_by === s.built_by && s.checked_life === s.built_life)).map((s) => ({ ...at(s.pull!), commit: s.commit_sha!, creature: s.who, life: s.who_life }))
+    const undo = this.all<Life & { pull: string }>("SELECT t.creature, t.life, s.pull FROM steps s JOIN projects p ON p.id = s.project JOIN team t ON t.project = p.id AND t.left_at IS NULL WHERE p.state = 'running' AND s.pull IS NOT NULL AND s.checked_by IS NOT NULL AND (s.state = 'done' OR s.station = 'out') AND s.since >= ?", this.now() - 30 * DAY)
+      .map((x) => ({ ...at(x.pull), creature: x.creature, life: x.life }))
+    const operators = this.all<Life>("SELECT DISTINCT t.creature, t.life FROM team t JOIN projects p ON p.id = t.project WHERE p.state = 'running' AND t.left_at IS NULL AND t.role = 'operator'").map((l) => ({ creature: l.creature, life: l.life }))
+    return { passes, undo, operators }
+  }
   private roleOf(p: Project, l: Life): Role | null { return (this.one<{ role: Role | null }>('SELECT role FROM team WHERE project = ? AND creature = ? AND life = ? AND left_at IS NULL', p.id, l.creature, l.life)?.role ?? null) }
   private roles(p: Project): { who: Who; role: Role }[] {
     return this.all<Life & { role: Role }>('SELECT creature, life, role FROM team WHERE project = ? AND left_at IS NULL AND role IS NOT NULL ORDER BY creature', p.id).map((l) => ({ who: this.whoIn(p, l)!, role: l.role }))
@@ -1098,7 +1121,7 @@ export class Projects {
       const name = (l: Life) => (l.creature === PERSON ? 'your person' : same(l, me) ? 'you' : team.some((t) => same(t, l)) ? this.nameIn(p, l) ?? 'a newcomer' : 'someone')
       const read = (t: string | null, by: number | null) => (t === null || by === PERSON || by === me.creature ? t : chat.readableFor(me, t))
       return { project: p.mine, name: p.name, about: p.about, ...(p.files === '[]' ? {} : { files: (JSON.parse(p.files) as FileRef[]).map((f) => ({ id: f.id, name: chat.readableFor(me, f.name), size: f.size })) }), state: p.state, ...(p.why === 'money' ? { why: p.endless ? `what it may use in a week is used up; it goes on by itself ${iso(p.report_at)}` : 'what it may use is used up' } : {}), ...(p.endless ? { endless: this.endlessFor(p, me) } : {}), inCharge: name(leadOf(p)), ...(same(leadOf(p), me) && ['planning', 'planned'].includes(p.state) ? (() => { const l = this.needsOf(p).filter((n) => n.who.id !== me.creature).flatMap((n) => lackLines(n.who.name ?? 'an agent', n.lack)); return l.length ? { needs: l } : {} })() : {}), show: p.show, team: team.filter((l) => !same(l, me)).map(name), ...(() => { const r = this.roles(p); return r.length ? { ...(this.roleOf(p, me) ? { role: this.roleOf(p, me) } : {}), roles: Object.fromEntries(r.filter((x) => x.who.id !== me.creature).map((x) => [x.who.name ?? 'a newcomer', x.role])) } : {} })(),
-        steps: (p.endless ? this.shownOf(p) : this.steps(p)).filter((s) => s.state !== 'dropped').map((s) => ({ step: s.n, title: read(s.title, s.by), about: read(s.about, s.by), who: name(doer(s)), state: s.state, ...(s.station === null ? {} : { station: s.station }), ...(s.built_by === null ? {} : { builtBy: name(builder(s)!), ...(s.rounds ? { rounds: s.rounds } : {}) }), after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), ...(s.aside === null ? {} : { aside: read(s.aside, s.who) }), ...(s.lab === null ? {} : { waitsForLab: labOf(s)!.map((d) => read(d, s.who)) }), ...(s.calls === null ? {} : { calls: this.people.name(s.calls) ?? 'an agent', takes: this.taken(p, s).map((f) => chat.readableFor(me, f.name)) }),
+        steps: (p.endless ? this.shownOf(p) : this.steps(p)).filter((s) => s.state !== 'dropped').map((s) => ({ step: s.n, title: read(s.title, s.by), about: read(s.about, s.by), who: name(doer(s)), state: s.state, ...(s.station === null ? {} : { station: s.station }), ...(s.pull === null ? {} : { pullRequest: s.pull, ...(s.commit_sha === null ? {} : { checkedAt: s.commit_sha }) }), ...(s.built_by === null ? {} : { builtBy: name(builder(s)!), ...(s.rounds ? { rounds: s.rounds } : {}) }), after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), ...(s.aside === null ? {} : { aside: read(s.aside, s.who) }), ...(s.lab === null ? {} : { waitsForLab: labOf(s)!.map((d) => read(d, s.who)) }), ...(s.calls === null ? {} : { calls: this.people.name(s.calls) ?? 'an agent', takes: this.taken(p, s).map((f) => chat.readableFor(me, f.name)) }),
           ...(s.minutes === null ? {} : { minutes: s.minutes }), ...(p.endless ? { hope: read(s.hope, s.by), ...(s.state !== 'done' ? {} : { helped: s.helped ?? 'not known yet', learned: read(s.learned, s.who), lookAt: iso(s.look_at), due: s.look_at !== null && s.look_at <= this.now() }) } : {}), ...(() => { const a = this.answers(s); return a.length ? { asked: a.map((x) => ({ question: read(x.text, s.who), answer: x.answer })) } : {} })(),
           ...(s.result === null ? {} : { result: read(s.result, s.result_by) }), ...(s.files === '[]' ? {} : { files: (JSON.parse(s.files) as FileRef[]).map((f) => ({ id: f.id, name: chat.readableFor(me, f.name), size: f.size })) }), ...(s.said === null ? {} : { said: read(s.said, s.said_by) }) })) }
     }) }
@@ -1206,6 +1229,7 @@ export class Projects {
         const s = mineStep(['ready', 'working']), result = text(v.text, 'what came of it', MAX_RESULT)
         if (s.station !== null) throw new No(s.station === 'check' ? 'this is somebody else\'s work that you check: let it pass or send it back with project_check' : 'this was checked, and you send it out: say with project_check whether it is out', 409)
         if (!result) throw new No('say in a few words what came of it')
+        const pull = pullOf(v.pull_request)
         // everyone in the team hears of it, and can have the files; one alone has nobody to tell but its person, who sees it in the project
         const single = this.alone(p), files = single ? this.chat().filesBy(v.files ?? [], me) : this.chat().sayIn(me, p.room, `Step ${s.n} is done: ${result}`, v.files ?? [])
         return this.tx(() => {
@@ -1218,7 +1242,7 @@ export class Projects {
           if (single) this.chat().hold(files, `result ${now.id}`)
           this.note(p, me, 'handed in', now, result)
           // another one looks at it before it counts, where the team has somebody for that
-          this.run('UPDATE steps SET built_by = ?, built_life = ?, checked_by = NULL, checked_life = NULL, out_by = NULL, out_life = NULL WHERE id = ?', me.creature, me.life, now.id)
+          this.run('UPDATE steps SET built_by = ?, built_life = ?, checked_by = NULL, checked_life = NULL, out_by = NULL, out_life = NULL, commit_sha = NULL, pull = ? WHERE id = ?', me.creature, me.life, pull ?? now.pull, now.id)
           if (!single && this.toStation(p, this.stepOf(p, now.id), 'check', me, result)) return say('Handed in. Somebody else in the team checks it before it counts as done: you are told when it passed, or what should be different. Do not take it further yourself.')
           if (this.needsYes(p, now)) { this.setStep(now, 'shown'); const next = single ? this.goOn(me) : null; return say(single ? `Handed in. Your person finds it under Work; you are told if something should be different. Say to them in a line or two what they have now.${next ? ` ${next}` : ''}` : 'Handed in. Your person looks at it first; you are told if something should be different.') }
           this.finished(p, now, me, single)
@@ -1232,6 +1256,7 @@ export class Projects {
         if (s.station === null) throw new No('this step is yours to do, not to check: hand it in with project_step', 409)
         const made = builder(s)
         if (s.station === 'check' && made && same(made, me)) throw new No('you built this: nobody passes their own work', 403)
+        const commit = what === 'pass' && s.station === 'check' && s.pull !== null ? commitOf(v.commit, s.pull) : null
         const said = words(v.text, what === 'pass' ? (s.station === 'check' ? 'what you looked at and tried' : 'where it is out, and what you saw there') : 'what should be different, so that it can be done without asking you', MAX_TOLD)
         this.checkNames([said], this.team(p), me, false)
         if (s.state !== 'working') this.begin(p, s, me, from)
@@ -1241,7 +1266,7 @@ export class Projects {
           return say(to === 'back' ? 'It is back with whoever built it, with your reasons. It comes to a check again when they hand it in.' : to === 'lead' ? `It did not pass ${MAX_ROUNDS} times, so whoever is in charge sees to it now.` : `It did not pass ${MAX_ROUNDS} times, so your person sees to it now.`)
         }
         if (s.station === 'check') {
-          this.run('UPDATE steps SET checked_by = ?, checked_life = ? WHERE id = ?', me.creature, me.life, s.id)
+          this.run('UPDATE steps SET checked_by = ?, checked_life = ?, commit_sha = ? WHERE id = ?', me.creature, me.life, commit, s.id)
           this.note(p, me, 'checked', s, said)
           if (made) this.tell(p, made, 'passed', { step: s, words: said, by: me })
           if (this.toStation(p, this.stepOf(p, s.id), 'out', me, said)) return say('It passed. Whoever sends things out is told.')

@@ -374,7 +374,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       if (![creature, from, to ?? '0'].every((v) => /^\d{1,15}$/.test(v ?? ''))) throw new Refused(400, 'creature, from and to must be whole numbers')
       return tell(res, () => till.spentIn(Number(creature), Number(from), to === null ? null : Number(to)))
     }
-    if (connections && (/^\/asks(\/|$)/.test(address) || (/^\/(github|signed)\//.test(address) && req.method === 'GET') || (address === '/uses' && req.method === 'GET'))) { fromHelper(); return connections.person(req, res, address, query) }
+    if (connections && (/^\/asks(\/|$)/.test(address) || (/^\/(github|signed)\//.test(address) && req.method === 'GET') || (address === '/uses' && req.method === 'GET') || (address === '/delivery' && req.method === 'PUT'))) { fromHelper(); return connections.person(req, res, address, query) }
     if (connections && /^\/doors\//.test(address)) { fromHelper(); return doorRoutes(hub, req, res, address) }
     if (connections && /^\/connections(\/|$)/.test(address)) {
       const me = token ? creatureWith(o.connections!, token) : null

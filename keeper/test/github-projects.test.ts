@@ -213,3 +213,74 @@ test('signing in: what comes back opens only here and once, the same account sta
   assert.match((await x.send({ do: 'connection-github-state', state: no.state })).connect!.told!, /said no/)
   for (const address of ['http://x/auth/github?state=nobody&box=x', 'http://x/auth/github?box=x', `http://x/auth/github?state=${no.state}`]) assert.equal((await x.send({ do: 'connection-signed', address })).ok, false)
 })
+
+// ---- what a team sends out
+const SHA = 'a'.repeat(40)
+/** What the home's projects tell the relay: creature 2, in its first life, is who the test's agent is. */
+const tells = async (x: { relay: { port: number } }, d: object) => assert.equal((await fetch(`http://127.0.0.1:${x.relay.port}/delivery`, { method: 'PUT', headers: { authorization: `Bearer ${WORD}`, 'content-type': 'application/json' }, body: JSON.stringify(d) })).status, 200)
+const me = { creature: 2, life: 1 }
+
+test('only what somebody else checked is merged, at the commit that was checked, and only by whoever it came to', async (t) => {
+  const x = await agent(t), pr = { project: 'gvart/tide-clock', number: 20 }
+  x.hub.g.pulls[20] = { sha: SHA }
+  await assert.rejects(x.use('merge_pull_request', pr), /was not checked for you to send out.*Nobody merges their own work/)
+  // nobody but the home says what was checked
+  assert.equal((await fetch(`http://127.0.0.1:${x.relay.port}/delivery`, { method: 'PUT', headers: { authorization: 'Bearer wrong' }, body: '{}' })).status, 401)
+  await tells(x, { passes: [{ ...pr, repo: 'gvart/tide-clock', commit: SHA, creature: 3, life: 1 }, { repo: 'gvart/tide-clock', number: 20, commit: 'short', ...me }], undo: [], operators: [] })
+  await assert.rejects(x.use('merge_pull_request', pr), /was not checked for you/, 'it came to another one, and a commit that is not whole counts for nothing')
+  await tells(x, { passes: [{ repo: 'gvart/tide-clock', number: 20, commit: SHA, ...me }], undo: [], operators: [] })
+  // something was pushed after the check
+  x.hub.g.pulls[20] = { sha: 'b'.repeat(40) }
+  await assert.rejects(x.use('merge_pull_request', pr), /changed since it was checked: it was checked at aaaaaaaaaaaa and is at bbbbbbbbbbbb now.*checked again/)
+  x.hub.g.pulls[20] = { sha: SHA, checks: [['tests', 'failure'], ['lint', 'success']] }
+  await assert.rejects(x.use('merge_pull_request', pr), /its checks failed: tests\./)
+  x.hub.g.pulls[20] = { sha: SHA, checks: [['tests', 'in_progress']] }
+  await assert.rejects(x.use('merge_pull_request', pr), /its checks still run: tests\. Rest/)
+  x.hub.g.pulls[20] = { sha: SHA, base: 'release' }
+  await assert.rejects(x.use('merge_pull_request', pr), /only what goes into main/)
+  x.hub.g.pulls[20] = { sha: SHA }
+  await assert.rejects(x.use('merge_pull_request', { ...pr, method: 'force' }), /squash, merge or rebase/)
+  const done = await x.use('merge_pull_request', pr)
+  assert.deepEqual([done.merged, done.into], [true, 'main'])
+  assert.deepEqual(x.hub.sent.at(-1), { path: 'PUT /repos/gvart/tide-clock/pulls/20/merge', body: { sha: SHA, merge_method: 'squash' } })
+  assert.equal((await x.use('merge_pull_request', pr)).note, 'it was merged already')
+  assert.deepEqual((await x.uses()).filter((u) => u[0] === 'changes').map((u) => u[2]), [200, 200], 'what was refused changed nothing')
+})
+
+test('a public project asks its person before a merge, and a workflow is started only by whoever sends things out', async (t) => {
+  const x = await agent(t), pr = { project: 'gvart/evoflock', number: 20 }
+  x.hub.g.pulls[20] = { sha: SHA }
+  await tells(x, { passes: [{ repo: 'gvart/evoflock', number: 20, commit: SHA, ...me }], undo: [], operators: [] })
+  const { waits } = await x.use('merge_pull_request', pr)
+  const ask = (await x.person('')).asks.find((a) => a.id === waits)!
+  assert.match(JSON.stringify(ask.shown), /Checked at.*aaaaaaaaaaaa/)
+  const run = { project: 'gvart/tide-clock', workflow: 'deploy.yml', inputs: '{"environment":"staging"}' }
+  await assert.rejects(x.use('start_workflow', run), /only whoever sends things out in a team/)
+  await tells(x, { passes: [], undo: [], operators: [me] })
+  await assert.rejects(x.use('start_workflow', { ...run, workflow: '../x.yml' }), /name of its file/)
+  await assert.rejects(x.use('start_workflow', { ...run, inputs: '[1]' }), /names with texts/)
+  assert.equal((await x.use('start_workflow', run)).started, 'deploy.yml')
+  assert.deepEqual(x.hub.sent.at(-1), { path: 'POST /repos/gvart/tide-clock/actions/workflows/deploy.yml/dispatches', body: { ref: 'main', inputs: { environment: 'staging' } } })
+})
+
+test('anyone in the team takes back what went out: a pull request undoes it and is merged at once, or as soon as GitHub lets it', async (t) => {
+  const x = await agent(t), pr = { project: 'gvart/tide-clock', number: 20 }
+  x.hub.g.pulls[20] = { sha: SHA, merged: true }
+  await assert.rejects(x.use('revert_pull_request', pr), /went out through a team you are in/)
+  await tells(x, { passes: [], undo: [{ repo: 'gvart/tide-clock', number: 20, ...me }], operators: [] })
+  const r = await x.use('revert_pull_request', { ...pr, why: 'The page shows an error.' })
+  assert.deepEqual([r.taken_back, r.by, r.merged], [20, 21, true])
+  assert.deepEqual(x.hub.sent.slice(-3).map((s) => s.path), ['POST /graphql', 'POST /repos/gvart/tide-clock/issues/21/comments', 'PUT /repos/gvart/tide-clock/pulls/21/merge'])
+  assert.equal(x.hub.sent.at(-3)!.body.variables.id, 'PR_20')
+  // one that is not merged has nothing to take back
+  x.hub.g.pulls[30] = { sha: SHA }
+  await tells(x, { passes: [], undo: [{ repo: 'gvart/tide-clock', number: 30, ...me }], operators: [] })
+  await assert.rejects(x.use('revert_pull_request', { ...pr, number: 30 }), /was not merged/)
+  // GitHub wants its checks first: then it can be merged later without a check of its own, and by nobody else
+  x.hub.g.pulls[30] = { sha: SHA, merged: true, held: 'Required status check "tests" is expected.' }
+  const late = await x.use('revert_pull_request', { ...pr, number: 30 })
+  assert.deepEqual([late.by, late.merged], [31, false])
+  assert.match(late.note, /does not merge it yet.*merge_pull_request/)
+  delete x.hub.g.pulls[31]!.held
+  assert.equal((await x.use('merge_pull_request', { ...pr, number: 31 })).merged, true)
+})

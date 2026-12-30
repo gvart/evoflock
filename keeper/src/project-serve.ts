@@ -9,7 +9,7 @@ import { readSmall, type How } from './role-serve.ts'
 
 /** The projects of a team as its creatures reach them: under /project on the board's address, with the same token. One that is
  *  in none gets the answer of any address that is not there. */
-export type ProjectServe = { projects: Projects; chat: Chat; how(id: number): How; /** the lab, for a step that waits for it */ ask?: (c: AnyCommand) => Promise<Result> }
+export type ProjectServe = { projects: Projects; chat: Chat; how(id: number): How; /** something was done in a project: who may send out what can be different now */ changed?: () => Promise<void>; /** the lab, for a step that waits for it */ ask?: (c: AnyCommand) => Promise<Result> }
 
 const MAX_BODY = 256 * 1024
 const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
@@ -48,7 +48,10 @@ export function projectForCreature(o: ProjectServe) {
       else if (what === 'POST /project/do') {
         const b = await readSmall(req, MAX_BODY), h = o.how(id)
         if (b.do === 'wait') b.drafts = await inLab(id, b.drafts)
-        send(res, 200, o.projects.act(me, b, h.state === 'awake' && h.since ? Date.parse(h.since) : null))
+        const r = o.projects.act(me, b, h.state === 'awake' && h.since ? Date.parse(h.since) : null)
+        // before it hears that it worked: whoever is told next may act on it at once
+        await o.changed?.()
+        send(res, 200, r)
       } else throw new No('not found', 404)
     } catch (err) {
       if (!(err instanceof No)) console.error('project:', err)
@@ -59,6 +62,18 @@ export function projectForCreature(o: ProjectServe) {
 }
 
 type Ask = (c: AnyCommand, creature?: number) => Promise<Result>
+/** Tells the relay, which makes the calls at GitHub, what the teams allow there now. It keeps that only in its head, so it is said again and again. It never throws: a relay that is not there is told the next time. */
+export function tellDelivery(projects: Pick<Projects, 'delivery'>, relay: string, word: () => string | undefined): () => Promise<void> {
+  return async () => {
+    try {
+      const ask = word()
+      if (!ask) return
+      const r = await fetch(`${relay}/delivery`, { method: 'PUT', redirect: 'error', signal: AbortSignal.timeout(3000), headers: { authorization: `Bearer ${ask}`, 'content-type': 'application/json' }, body: JSON.stringify(projects.delivery()) })
+      await r.body?.cancel()
+      if (!r.ok) console.error(`projects: the relay did not take what the teams may send out (${r.status})`)
+    } catch (err) { console.error('projects: the relay could not be told what the teams may send out:', (err as Error).message) }
+  }
+}
 /** What a stretch took of a plan, or of its time, by the brain of the one who worked; null when that cannot be read. */
 export type Use = (w: Stretch) => StretchUse | null
 export const useFrom = (brainOf: (creature: number) => string, now: () => number): Use => (w) => {
