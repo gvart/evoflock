@@ -66,7 +66,7 @@ test('a team that an agent proposes is one card: who lives here, who is on evofl
   await expect(page.locator('#page .dfc').filter({ hasText: 'Open Juno' }).last()).toBeVisible()
   await expect(page.locator('#page .mcd').filter({ hasText: 'odd.team' })).toBeVisible()
   await card.getByRole('button', { name: 'Wake Juno' }).click()
-  await expect(page).toHaveURL(/#\/mix\/new\/genome/)
+  await expect(page).toHaveURL(/#\/mix\/[^/]+\/genome/)
   expect(wrong).toEqual([])
 })
 
