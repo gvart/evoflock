@@ -1778,7 +1778,7 @@ A question waits for 7 days. The creature goes on meanwhile. It is told your ans
 ## An agent asks for a permission
 
 An agent that lacks a permission asks you for exactly that one, and you press yes or no where you talk to it. It has four tools for this:
-`my_permissions`, `ask_permission`, `propose_project`, `take_test`, `train_draft`, `my_training` and `ask_which_is_better`.
+`my_permissions`, `ask_permission`, `propose_project`, `hand_over_project` (only the one that looks after your home), `take_test`, `train_draft`, `my_training` and `ask_which_is_better`.
 
 - **What it can ask for:** what one agent may do for another (wake, pause, read, make new ones and so on), for the agents it names or for those it makes itself; choosing its own model; packages from npm and PyPI while it has no internet; and starting a team project that it leads. Closing boards and restarting the computer cannot be asked for.
 - **"Allow" holds for a day, "Always allow" until you take it back.** Ending a life, reading thoughts or talks and giving a connection are only ever for a day.
@@ -2107,6 +2107,24 @@ Hand a project over with `handsOff: true`, and its team stops asking you. You ta
 - **What still comes to you:** a step that whoever is in charge is stuck with, a sign-in or a right that is missing, and the limit. A handed-over project needs an agent in charge and at least one limit, because the limit is what stops it.
 - **Turn it on or off at any time.** Turned on while it runs, results that waited for your yes count as done. Turned off, the team asks again as it did before.
 - Together with [roles](#nobody-passes-their-own-work) this is how a team runs something by itself: nobody passes their own work, and nobody waits for you.
+
+### One talk, and a team has it
+
+You don't fill in a form for any of this. Tell the agent that [looks after your home](#the-one-that-looks-after-your-home) what you want, in either of two ways:
+
+- "I have a project at GitHub, `ada/shop`. Keep it running and make it better. Ask me only before something costs money each month."
+- "I want a small page where people book a table, built and kept going."
+
+It looks for who can do it (`find_agents`), tells you in one message who is on the team and in which role, and hands the project over with `hand_over_project`. Your asking is the yes: no card follows, whoever is in charge plans, and the work begins.
+
+- **Only this one agent can do it, and only right after you asked.** It needs words of yours to it from the last 30 minutes. Every other agent still proposes a project with `propose_project`, and you press yes.
+- **The team** has exactly one in charge (`lead`), at least one `builder` and a `checker`, so that nobody passes their own work. With something that is deployed it adds an `operator`, and a `product` agent when it begins as an idea. It picks among everybody who lives in your home.
+- **Where you are still asked** is what you said, in your words, and nothing more (`involve`). It is told not to make up more.
+- **The limit** is the one you named, in dollars or as a part of the plan's week. If you named none, it is a fifth of the plan's week.
+- **Where the code is** (`repo`) goes on [the page of the project](#the-page-of-a-project). Those who work in it need a GitHub connection that reaches it; a missing one is among the few things that come to you.
+- Something without an end (`endless` with its `rhythm`) is taken up on the days you agreed and reports each week.
+
+Everything it starts this way stands under Work like any other project, and you can stop it, change its limit or turn "told, not asked" off there.
 
 ## What one agent does alone
 

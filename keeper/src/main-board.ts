@@ -28,6 +28,7 @@ import { trainingNews } from './training-news.ts'
 import { finishHandOvers } from './hand-over.ts'
 import { costsFrom, lookAfter, projectForCreature, tellDelivery, useFrom } from './project-serve.ts'
 import { visit } from './site-visit.ts'
+import { isHome, readHome } from './home.ts'
 import { whiteboardForCreature } from './whiteboard-serve.ts'
 import { Whiteboards } from './whiteboards.ts'
 import { Jobs } from './jobs.ts'
@@ -86,7 +87,7 @@ const canDo = (id: number): string[] => {
 }
 // agents ask evoflock.com only for a list by a few words; no account is used for that
 const site = new Evoflock({ dir: keeperData, clock: systemNow, log: () => {} })
-const rights = rightsForCreature({ people, chat, projects, ask: (c) => helper(c), can: canDo, publications: makePublications(join(keeperData, 'board', 'publications.json'), systemNow),
+const rights = rightsForCreature({ people, chat, projects, ask: (c) => helper(c), can: canDo, home: (id) => { try { return isHome(readHome(keeperData), id, people.life(id)?.id) } catch { return false } }, publications: makePublications(join(keeperData, 'board', 'publications.json'), systemNow),
   find: async (words) => (await site.find({ q: words, tag: null, sort: 'downloads', page: null, official: null })).agents.map((a) => ({ ref: `@${a.maker}/${a.agent}`, name: a.name, about: a.tagline, official: a.official, tags: a.tags })) })
 // and the whiteboards it works on
 const whiteboards = new Whiteboards(join(keeperData, 'board', 'whiteboards.db'), systemNow, people, (to, d) => chat.tellBoard(to, d))

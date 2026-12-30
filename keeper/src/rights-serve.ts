@@ -18,6 +18,7 @@ import type { OwnTrials } from './trials.ts'
 export type RightsServe = { people: People; chat: Chat; projects: Projects; ask(c: AnyCommand): Promise<Result>
   /** what agents prepared for the pages of their drafts */ publications?: Publications
   /** what one is good at, in its own words */ can?(id: number): string[]
+  /** whether it is the one that looks after the home: it hands projects over to teams when its person asks it to */ home?(id: number): boolean
   /** agents on evoflock.com for these words; it throws when the site cannot be asked */ find?(words: string): Promise<{ ref: string; name: string; about: string; official: boolean; tags: string[] }[]> }
 
 /** What it can ask for, by the words it uses for them; `go` is part of pause. */
@@ -27,6 +28,8 @@ const ASKED_MS = 30 * 60_000
 const MAX_WHO = 10
 /** The most a project may cost when it does not say. */
 const MOST = 5
+/** Of the plan's week, for a project that was handed over without a limit being named: a fifth. */
+const HAND_WEEK = 0.2
 const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
 
 export function rightsForCreature(o: RightsServe) {
@@ -171,6 +174,30 @@ export function rightsForCreature(o: RightsServe) {
         await access({ do: 'access-right-use', creature: id, act: 'work:start', thing: 'work:team' })
         const p = o.projects.create({ name: b.name, about: b.about ?? '', team, lead, most, namesOk: true, ...(files.length ? { files: files.map((f) => f.id) } : {}) })
         send(res, 200, { state: 'started', project: p.id, led: lead === id })
+      } else if (what === 'POST /rights/hand-over') {
+        // one talk, and a team has it from then on: the person's words to the agent that looks after their home are the yes
+        const b = await readSmall(req, 32 * 1024), life = o.people.life(id)
+        if (!life || !o.home?.(id)) throw new No('only the agent that looks after the home hands a project over to a team. Propose it to your person with propose_project instead', 403)
+        if (Date.now() - o.chat.lastSaidNear({ creature: id, life: life.id }) >= ASKED_MS) throw new No('your person did not just ask you for this. Hand a project over only right after they said so in your talk; otherwise ask them first', 409)
+        if (!Array.isArray(b.team) || b.team.length < 2 || b.team.length > 20) throw new No('a team that works by itself needs at least two agents: nobody passes their own work')
+        // whoever looks after the home knows everybody who lives in it
+        const all = o.people.ids().filter((x) => x !== id && o.people.life(x))
+        const roles: Record<string, string> = {}, team: number[] = []
+        for (const m of b.team as unknown[]) {
+          const x = (typeof m === 'object' && m !== null ? m : {}) as Record<string, unknown>, who = whom(all, x.who)
+          if (team.includes(who)) throw new No('somebody is in the team twice')
+          team.push(who)
+          if (x.role !== undefined && x.role !== 'lead') roles[String(who)] = String(x.role)
+        }
+        const leads = (b.team as Record<string, unknown>[]).filter((x) => x.role === 'lead')
+        if (leads.length !== 1) throw new No('say who is in charge: exactly one of the team has the role lead')
+        const lead = whom(all, leads[0]!.who)
+        if (!Object.values(roles).includes('checker')) throw new No('the team needs a checker: without one nobody looks at the work before it counts')
+        if (!Object.values(roles).includes('builder')) throw new No('the team needs a builder')
+        const files = b.files === undefined ? [] : o.chat.filesBy(b.files, { creature: id, life: life.id }).map((f) => f.id)
+        const limits = b.most === undefined && b.mostWeek === undefined ? { mostWeek: HAND_WEEK } : { ...(b.most === undefined ? {} : { most: b.most }), ...(b.mostWeek === undefined ? {} : { mostWeek: b.mostWeek }) }
+        const p = o.projects.create({ name: b.name, about: b.about ?? '', team, lead, ...limits, roles, handsOff: true, involve: b.involve ?? [], namesOk: true, ...(b.repo === undefined ? {} : { page: { repo: b.repo } }), ...(b.endless === true ? { endless: true, rhythm: b.rhythm } : {}), ...(files.length ? { files } : {}) })
+        send(res, 200, { state: 'started', project: p.id, lead: nameOf(lead), limits })
       } else throw new No('not found', 404)
     } catch (err) {
       if (!(err instanceof No)) console.error('rights:', err)
