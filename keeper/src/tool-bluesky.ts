@@ -17,8 +17,8 @@ type Session = { key: string; did: string; handle: string; /** the server that h
 const said = async (r: Response): Promise<Obj> => { const b = await sizeOf(r, 5 * MB); try { const v: unknown = JSON.parse(b.toString('utf8')); return typeof v === 'object' && v ? v as Obj : {} } catch { return {} } }
 const session = (at: At): Promise<Session> => remembered(at, 'session', async () => {
   const r = await fetch(`${BLUESKY.entry}/xrpc/com.atproto.server.createSession`, { method: 'POST', redirect: 'error', signal: at.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identifier: nameOf(at), password: String(at.values.secret ?? '').trim() }) }), v = await said(r)
-  if (v.error === 'AuthFactorTokenRequired') throw new Refused(422, 'Bluesky wants a code by mail for this password, so it is the one of your account. Make an app password there under Settings, Privacy and security, and use that')
-  if (r.status === 401 || r.status === 400) throw new Refused(422, 'Bluesky does not know this name with this password. The name looks like robin.bsky.social, and the password is an app password, made under Settings, Privacy and security')
+  if (v.error === 'AuthFactorTokenRequired') throw new Refused(401, 'Bluesky wants a code by mail for this password, so it is the one of your account. Make an app password there under Settings, Privacy and security, and use that')
+  if (r.status === 401 || r.status === 400) throw new Refused(401, 'Bluesky does not know this name with this password. The name looks like robin.bsky.social, and the password is an app password, made under Settings, Privacy and security')
   if (r.status === 429) throw new Refused(429, 'Bluesky lets nobody sign in this often. Try again later')
   if (!r.ok || typeof v.accessJwt !== 'string' || typeof v.did !== 'string') throw new Refused(502, `Bluesky has trouble (${r.status}). Try again later`)
   if (v.active === false) throw new Refused(409, 'This account is switched off at Bluesky')

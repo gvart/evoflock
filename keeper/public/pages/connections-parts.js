@@ -14,7 +14,7 @@ export const MAY = [['look', 'Only look', 'Read, never change anything.'], ['ask
 export const wrongOf = (f, said) => { const t = String(said ?? ''); return sentence(t.startsWith(`${f.name}: `) ? t.slice(f.name.length + 2) : t) }
 
 /** One value. `saved`: a secret that is kept already, of which only its end is known. */
-export function valueField(f, { value, set, wrong = '', saved = null }) {
+export function valueField(f, { value, set, wrong = '', saved = null, plain = false }) {
   const id = `cv-${f.id}`, hint = saved ? `Type a new one to replace it. The old one is never shown.${saved.kind ? ` It is of the kind ${saved.kind}.` : ''}` : f.hint ? sentence(f.hint) : ''
   const by = [hint ? `${id}-h` : '', wrong ? `${id}-w` : ''].filter(Boolean).join(' ') || null, holder = saved ? `••••••••${saved.end ?? ''}` : null
   const input = (type, mode = null) => html`<input id=${id} class="fd" type=${type} inputmode=${mode} value=${value ?? ''} placeholder=${holder} autocomplete=${type === 'password' ? 'new-password' : 'off'} autocapitalize="none" spellcheck="false" aria-invalid=${wrong ? 'true' : null} aria-describedby=${by} oninput=${(e, el) => set(el.value)}>`
@@ -22,7 +22,7 @@ export function valueField(f, { value, set, wrong = '', saved = null }) {
     : f.type === 'choice' ? pick({ id, label: f.name, value: value ?? '', options: f.needed ? f.options : [{ value: '', label: 'None' }, ...f.options], onchange: set, style: 'width:100%' })
       : f.type === 'key' ? html`<textarea id=${id} class="fd mn" rows="5" placeholder=${holder ?? '-----BEGIN PRIVATE KEY-----'} autocomplete="off" autocapitalize="none" spellcheck="false" aria-invalid=${wrong ? 'true' : null} aria-describedby=${by} value=${value ?? ''} oninput=${(e, el) => set(el.value)}></textarea>`
         : input(f.type === 'secret' ? 'password' : 'text', { web: 'url', email: 'email', number: 'decimal', money: 'decimal' }[f.type])
-  return html`<div class="cnf" key=${id}><div><label for=${id}>${f.name}</label><span class="sm">${typeName(f.type)}${f.needed ? '' : ', if there is one'}</span></div>${what}${wrong ? html`<p id=${`${id}-w`} class="aiw" role="alert">${wrong}</p>` : ''}${hint ? html`<p id=${`${id}-h`} class="sm">${hint}</p>` : ''}</div>`
+  return html`<div class="cnf" key=${id}><div><label for=${id}>${f.name}</label>${plain ? (f.needed ? '' : html`<span class="sm">if there is one</span>`) : html`<span class="sm">${typeName(f.type)}${f.needed ? '' : ', if there is one'}</span>`}</div>${what}${wrong ? html`<p id=${`${id}-w`} class="aiw" role="alert">${wrong}</p>` : ''}${hint ? html`<p id=${`${id}-h`} class="sm">${hint}</p>` : ''}</div>`
 }
 /** What a form begins with. */
 export const startOf = (kind) => Object.fromEntries(kind.fields.filter((f) => !f.made).map((f) => [f.id, f.type === 'yesno' ? false : f.type === 'choice' && f.needed ? f.options[0] : f.start ?? '']))

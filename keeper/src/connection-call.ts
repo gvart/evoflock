@@ -124,11 +124,11 @@ async function useTool(c: Connection, a: Call, may: May, o: How): Promise<Answer
   }
 }
 /** Whether a connection with tools can be reached and lets us in, in words for the person. */
-export async function tryConnection(c: Connection, ms: number): Promise<{ ok: boolean; say: string }> {
+export async function tryConnection(c: Connection, ms: number): Promise<{ ok: boolean; say: string; field?: string }> {
   const { late, signal } = inTime({ ms })
   try { return { ok: true, say: hiderOf(c)(Buffer.from(await tryTools(c.kind, atOf(c, { who: `try ${Date.now()}` }, signal)))).toString('utf8') } } catch (err) {
     const m = wrongOf(c, err, late, false).message
-    return { ok: false, say: `${m[0]!.toUpperCase()}${m.slice(1)}${/[.!?]$/.test(m) ? '' : '.'}` }
+    return { ok: false, say: `${m[0]!.toUpperCase()}${m.slice(1)}${/[.!?]$/.test(m) ? '' : '.'}`, ...(err instanceof Refused && err.status === 401 ? { field: 'secret' } : {}) }
   }
 }
 /** Makes one call. `may`: what is allowed now, or else what the connection says; `free`: anything, for a test by a person or
