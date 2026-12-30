@@ -881,3 +881,127 @@ test('a step that waits for the lab rests in a project without an end, too', () 
   act(1, 'take', { step: 1 })
   assert.equal(all.get(id).steps.find((s) => s.n === 1)!.state, 'working')
 })
+
+// ---- nobody passes their own work
+/** Alba leads, Moss builds, Pip checks, Fern sends out. */
+const SHOP = { name: 'A shop', team: [1, 2, 3, 4], lead: 1, most: 5, show: 'end', roles: { 2: 'builder', 3: 'checker', 4: 'operator' }, steps: [{ title: 'Cart', who: 2, after: [] }, { title: 'Pay', who: 2, after: [0] }] }
+const step = (all: Projects, id: number, n: number) => all.get(id).steps[n - 1]!
+
+test('what a builder hands in goes to a checker and then to the operator, and the home keeps who did what', () => {
+  const { all, act, news, states } = world()
+  const p = all.start(all.create(SHOP).id)
+  assert.deepEqual(p.roles.map((r) => [r.who.name, r.role]), [['Moss', 'builder'], ['Pip', 'checker'], ['Fern', 'operator']])
+  news(2); news(3); news(4)
+  act(2, 'take', { step: 1 })
+  assert.match(String(act(2, 'hand_in', { step: 1, text: 'The cart adds and removes.' }).say), /Somebody else in the team checks it/)
+  assert.deepEqual([states(p.id), step(all, p.id, 1).station, step(all, p.id, 1).who?.name, step(all, p.id, 1).builtBy?.name], [['ready', 'waits'], 'check', 'Pip', 'Moss'], 'the next step does not begin on unchecked work')
+  assert.deepEqual(news(3), [['check', 1, true]])
+  no(() => act(2, 'pass', { step: 1, text: 'Fine.' }), /somebody else does this step/, 403)
+  no(() => act(3, 'hand_in', { step: 1, text: 'Done.' }), /project_check/)
+  no(() => act(3, 'pass', { step: 1 }), /say what you looked at/)
+  act(3, 'take', { step: 1 })
+  assert.match(String(act(3, 'pass', { step: 1, text: 'Ran the tests and tried it by hand.' }).say), /Whoever sends things out is told/)
+  assert.deepEqual([step(all, p.id, 1).station, step(all, p.id, 1).who?.name, step(all, p.id, 1).checkedBy?.name], ['out', 'Fern', 'Pip'])
+  assert.deepEqual([news(2), news(4)], [[['passed', 1, false]], [['out', 1, true]]])
+  assert.match(String(act(4, 'pass', { step: 1, text: 'Merged, and the page answers.' }).say), /out, and done/)
+  const s = step(all, p.id, 1)
+  assert.deepEqual([s.state, s.station, s.who?.name, s.builtBy?.name, s.checkedBy?.name, s.sentBy?.name], ['done', null, 'Moss', 'Moss', 'Pip', 'Fern'])
+  assert.deepEqual(states(p.id), ['done', 'ready'])
+  // the last step is shown to their person after the stations, as in any project
+  act(2, 'hand_in', { step: 2, text: 'Paying works.' })
+  act(3, 'pass', { step: 2, text: 'Paid with a test card.' })
+  assert.match(String(act(4, 'pass', { step: 2, text: 'Merged.' }).say), /Your person looks at it/)
+  assert.deepEqual([step(all, p.id, 2).state, all.waiting().map((w) => [w.kind, w.creature])], ['shown', [['result', 2]]])
+  all.answer(all.waiting()[0]!.id, true, undefined)
+  assert.equal(all.get(p.id).state, 'done')
+  assert.ok(all.get(p.id).steps.every((x) => x.checkedBy?.name === 'Pip'))
+})
+
+test('a check sends work back with reasons, and after three rounds whoever is in charge sees to it', () => {
+  const { all, act, news } = world()
+  const p = all.start(all.create(SHOP).id)
+  news(1); news(2); news(3)
+  for (let i = 1; i <= 2; i++) {
+    act(2, 'hand_in', { step: 1, text: `Try ${i}.` })
+    no(() => act(3, 'send_back', { step: 1 }), /say what should be different/)
+    assert.match(String(act(3, 'send_back', { step: 1, text: 'An empty cart breaks the page.' }).say), /back with whoever built it/)
+    const s = step(all, p.id, 1)
+    assert.deepEqual([s.state, s.station, s.who?.name, s.rounds, s.said, s.checkedBy], ['ready', null, 'Moss', i, 'An empty cart breaks the page.', null])
+  }
+  assert.deepEqual(news(2).filter((n) => n[0] === 'back').length, 2)
+  act(2, 'hand_in', { step: 1, text: 'Try 3.' })
+  assert.match(String(act(3, 'send_back', { step: 1, text: 'Still breaks.' }).say), /whoever is in charge sees to it/)
+  assert.deepEqual([step(all, p.id, 1).state, step(all, p.id, 1).who?.name, step(all, p.id, 1).rounds], ['stuck', 'Moss', 0])
+  assert.deepEqual(news(1), [['stuck', 1, true]])
+  assert.deepEqual(all.waiting(), [], 'their person is not asked')
+  // whoever is in charge cannot let it pass: it can only give the work to somebody, and that is checked again
+  no(() => act(1, 'pass', { step: 1, text: 'Good enough.' }), /somebody else does this step/, 403)
+  act(1, 'give', { step: 1, who: 'Moss', text: 'Guard the empty cart first.' })
+  act(2, 'hand_in', { step: 1, text: 'Try 4.' })
+  assert.equal(step(all, p.id, 1).station, 'check')
+})
+
+test('whoever built it never checks it, also when the step is given around or the checker goes', () => {
+  const { all, act, news } = world()
+  // two checkers, and one of them builds this time
+  const p = all.start(all.create({ ...SHOP, roles: { 2: 'checker', 3: 'checker' }, steps: [{ title: 'Cart', who: 2, after: [] }, { title: 'Pay', who: 4, after: [] }, { title: 'Open', who: 1, after: [0, 1] }] }).id)
+  act(2, 'hand_in', { step: 1, text: 'The cart.' })
+  assert.equal(step(all, p.id, 1).who?.name, 'Pip', 'the other checker, not the builder')
+  no(() => act(1, 'give', { step: 1, who: 'Moss' }), /nobody passes their own work/)
+  // without an operator it is done after the check
+  act(3, 'pass', { step: 1, text: 'Tried it.' })
+  assert.deepEqual([step(all, p.id, 1).state, step(all, p.id, 1).sentBy], ['done', null])
+  // the checker with the least to do gets the next one; when it leaves the team, the other one has it
+  act(4, 'hand_in', { step: 2, text: 'Paying.' })
+  const first = step(all, p.id, 2).who!
+  news(2); news(3)
+  all.change(p.id, { team: [1, 2, 3, 4].filter((id) => id !== first.id) })
+  const other = step(all, p.id, 2).who!
+  assert.deepEqual([first.name, other.name, step(all, p.id, 2).station], ['Moss', 'Pip', 'check'])
+  assert.deepEqual(news(3), [['check', 2, true]])
+  // no checker left but the builder: whoever is in charge looks, and when that one built it, their person
+  all.change(p.id, { roles: { 3: null } })
+  assert.deepEqual([step(all, p.id, 2).who?.name, step(all, p.id, 2).station], ['Alba', 'check'])
+  act(1, 'pass', { step: 2, text: 'Looked at it.' })
+  assert.equal(step(all, p.id, 2).checkedBy?.name, 'Alba')
+})
+
+test('a team without a checker works as before, and only one in the team who is in charge gives roles', () => {
+  const { all, act, news, chat, me } = world()
+  const p = all.start(all.create({ ...SHOP, roles: undefined }).id)
+  assert.deepEqual(p.roles, [])
+  act(2, 'hand_in', { step: 1, text: 'The cart.' })
+  assert.deepEqual([step(all, p.id, 1).state, step(all, p.id, 1).station, step(all, p.id, 1).checkedBy], ['done', null, null])
+  no(() => act(2, 'take_back', { step: 1, text: 'It broke.' }), /only what was checked/)
+  no(() => act(2, 'role', { who: 'Pip', role: 'checker' }), /not in charge/, 403)
+  no(() => act(1, 'role', { who: 'Pip', role: 'boss' }), /a role is one of/)
+  news(3)
+  // one that hears with an engine from before this cannot check
+  no(() => act(1, 'role', { who: 'Pip', role: 'checker' }), /older engine/)
+  chat.knows(me(3), 'jobs only endless stations')
+  act(1, 'role', { who: 'Pip', role: 'checker' })
+  assert.deepEqual(news(3), [['role', null, false]])
+  act(2, 'hand_in', { step: 2, text: 'Paying.' })
+  assert.deepEqual([step(all, p.id, 2).station, step(all, p.id, 2).who?.name], ['check', 'Pip'])
+  no(() => all.create({ ...SHOP, roles: { 6: 'checker' } }), /only somebody in the team/)
+})
+
+test('anyone in the team takes back what is out and breaks things, and it is checked again', () => {
+  const { all, act, news } = world()
+  const p = all.start(all.create({ ...SHOP, steps: [{ title: 'Cart', who: 2, after: [] }, { title: 'Pay', who: 2, after: [0] }] }).id)
+  act(2, 'hand_in', { step: 1, text: 'The cart.' })
+  act(3, 'pass', { step: 1, text: 'Tried it.' })
+  // the operator can refuse to send it out: then it is checked anew
+  act(4, 'send_back', { step: 1, text: 'The build fails on main.' })
+  assert.deepEqual([step(all, p.id, 1).who?.name, step(all, p.id, 1).checkedBy, step(all, p.id, 1).rounds], ['Moss', null, 0])
+  act(2, 'hand_in', { step: 1, text: 'The cart, build fixed.' })
+  act(3, 'pass', { step: 1, text: 'Build is green.' })
+  act(4, 'pass', { step: 1, text: 'Merged.' })
+  news(1); news(2)
+  no(() => act(3, 'take_back', { step: 1 }), /say what broke/)
+  act(3, 'take_back', { step: 1, text: 'The page shows an error since it went out.' })
+  const s = step(all, p.id, 1)
+  assert.deepEqual([s.state, s.who?.name, s.checkedBy, s.sentBy, s.said], ['ready', 'Moss', null, null, 'The page shows an error since it went out.'])
+  assert.deepEqual([news(1), news(2)], [[['undone', 1, true]], [['taken', 2, false], ['back', 1, true]]])
+  assert.equal(step(all, p.id, 2).state, 'waits', 'what rests on it waits again')
+})

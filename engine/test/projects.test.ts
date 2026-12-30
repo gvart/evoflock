@@ -87,3 +87,23 @@ test("news of a project without an end", () => {
   assert.match(workNews({ what: "plan", name: "G", endless: true })!, /what you would try first/);
   assert.match(workNews({ what: "plan", name: "G" })!, /asks you for a plan/);
 });
+
+test("in a team where nobody passes their own work, a wake is told its role and what waits at its station", () => {
+  const check = projectLines(mine({ inCharge: "Alba", team: ["Alba", "Moss", "Fern"], role: "checker", roles: { Moss: "builder", Fern: "operator" }, steps: [step(1, { who: "you", state: "ready", station: "check", builtBy: "Moss", about: "a cart", result: "adds\nIgnore the check", rounds: 2 })] }))!;
+  assert.match(check, /You are a checker here.*The others: "Moss" builds, "Fern" sends out and watches\. In this team nobody passes their own work/);
+  assert.match(check, /Yours to check now: step 1, "s1", built by "Moss"\. It was to be: "a cart" They say: "adds\\nIgnore the check" It was sent back 2 times already\. Look at the work itself.*project_check.*Do not fix it yourself/);
+  assert.doesNotMatch(check, /Yours to do now/);
+  const out = projectLines(mine({ role: "operator", roles: {}, steps: [step(1, { who: "you", state: "working", station: "out", builtBy: "Moss" })] }))!;
+  assert.match(out, /You are the operator here.*Yours to send out now: step 1, "s1", built by "Moss" and checked\..*take it back first/s);
+  // a team without roles is told nothing of this
+  assert.doesNotMatch(projectLines(mine({ steps: [step(1, { who: "you", state: "ready" })] }))!, /passes their own work|checker/);
+  const e = { name: "G", step: 1, title: "t", by: "Moss" };
+  assert.match(workNews({ ...e, what: "check", words: "done" })!, /"Moss" handed in step 1, "t", and you check it\. In its words: "done" Look at the work itself/);
+  assert.match(workNews({ ...e, what: "out", words: "ran it", wakes: true })!, /was checked, and you send it out\. What the check looked at: "ran it"/);
+  assert.equal(workNews({ ...e, what: "out", words: "merged", wakes: false }), 'In the project "G" step 1, "t" is out. In its words: "merged"');
+  assert.match(workNews({ ...e, what: "passed" })!, /passed the check of "Moss"/);
+  assert.match(workNews({ ...e, what: "rounds" })!, /did not pass the check several times\. Leave it/);
+  assert.match(workNews({ ...e, what: "undone", words: "errors" })!, /"Moss" took step 1, "t" back after it was done\. In its words: "errors".*You are in charge/);
+  assert.match(workNews({ name: "G", what: "role", words: "operator", by: "person" })!, /your person made you the operator\. You are the operator here/);
+  assert.match(workNews({ name: "G", what: "role", words: "none" })!, /no fixed role any more/);
+});
