@@ -29,12 +29,12 @@ async function jsonAt(url: string, init: RequestInit = {}): Promise<{ status: nu
   try { const v: unknown = JSON.parse(text); return { status: r.status, body: isObj(v) ? v : null } } catch { return { status: r.status, body: null } }
 }
 /** What evoflock.com is registered as at the services. It is no secret: every app that is installed somewhere shows it. */
-async function appAt(service: 'google' | 'buffer', name: string): Promise<{ client: string; pass?: string }> {
+async function appAt(service: 'google' | 'buffer' | 'canva', name: string): Promise<{ client: string; pass?: string }> {
   let v: Obj | null
   try { v = (await jsonAt(`${GITHUB.site}/connect/apps`)).body } catch { v = null }
   if (!v) throw new Refused(502, 'evoflock.com cannot be reached to begin the sign-in. Try again later, or use a key of your own')
   const a = v[service], ok = (x: unknown): x is string => typeof x === 'string' && /^[\x21-\x7e]{1,300}$/.test(x)
-  if (!isObj(a) || !ok(a.id) || (service === 'google' && !ok(a.secret))) throw new Refused(409, `Evoflock is not registered at ${name} yet. Use a key of your own instead`)
+  if (!isObj(a) || !ok(a.id) || (service === 'google' && !ok(a.secret))) throw new Refused(409, `Evoflock is not registered at ${name} yet.${service === 'canva' ? '' : ' Use a key of your own instead'}`)
   return { client: a.id, ...(service === 'google' ? { pass: a.secret } : {}) }
 }
 
@@ -48,7 +48,7 @@ const same = (a: unknown, b: string) => String(a).replace(/\/$/, '') === b.repla
 const quoted = (h: string, name: string) => new RegExp(`\\b${name}="([^"]{1,2000})"`, 'i').exec(h)?.[1]
 const words = (v: unknown): string[] => (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string' && /^[\x21\x23-\x5b\x5d-\x7e]{1,200}$/.test(x))
 /** Where one signs in for a tool server, as this house is known there from now on; null when it wants no sign-in. */
-async function serverApp(address: string, redirect: string, only?: readonly string[]): Promise<Pick<Waiting, 'auth' | 'app' | 'scopes' | 'iss' | 'named'> | null> {
+async function serverApp(address: string, redirect: string, only?: readonly string[], ours?: { client: string; token: string }): Promise<Pick<Waiting, 'auth' | 'app' | 'scopes' | 'iss' | 'named'> | null> {
   const at = new URL(address), tell = (why: string) => new Refused(409, why)
   let r: Response
   try {
@@ -75,13 +75,13 @@ async function serverApp(address: string, redirect: string, only?: readonly stri
   const auth = good(m?.authorization_endpoint, at), token = good(m?.token_endpoint, at)
   if (!m || !auth || !token) throw tell('It wants a sign-in, but not in a way that Evoflock knows. Ask its maker for a key, and use that instead')
   if (!words(m.code_challenge_methods_supported).includes('S256')) throw tell('Its sign-in is not safe enough: it does not protect what comes back (PKCE). Use a key instead')
-  const can = words(m.scopes_supported), asked = quoted(head, 'scope')?.split(' ').filter(Boolean) ?? words(about?.scopes_supported)
-  const scopes = [...new Set([...(only ? asked.filter((x) => only.includes(x)) : asked), ...(can.includes('offline_access') ? ['offline_access'] : [])])]
+  const can = words(m.scopes_supported), asked = quoted(head, 'scope')?.split(' ').filter(Boolean) ?? words(about?.scopes_supported), some = only ? asked.filter((x) => only.includes(x)) : asked, wanted = ours && only && !some.length ? only : some
+  const scopes = [...new Set([...wanted, ...(can.includes('offline_access') ? ['offline_access'] : [])])]
   const resource = about ? String(about.resource) : at.href.replace(/#.*$/, ''), ways = words(m.token_endpoint_auth_methods_supported), register = good(m.registration_endpoint, at)
   // some register only apps they know, and take the page where Evoflock says who it is
   const known = m.client_id_metadata_document_supported === true && redirect === `${GITHUB.site}/connect/back` ? { client: `${GITHUB.site}/connect/client.json` } : null
-  let app: { client: string; pass?: string; basic?: true } | null = known
-  if (register) {
+  let app: { client: string; pass?: string; basic?: true } | null = ours ? { client: ours.client } : known
+  if (register && !ours) {
     const way = !ways.length || ways.includes('none') ? 'none' : ways.includes('client_secret_post') ? 'client_secret_post' : 'client_secret_basic'
     let v: Obj | null = null
     try { v = (await jsonAt(register, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Evoflock', client_uri: GITHUB.site, redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: way, ...(scopes.length ? { scope: scopes.join(' ') } : {}) }) })).body } catch { /* said below */ }
@@ -91,7 +91,7 @@ async function serverApp(address: string, redirect: string, only?: readonly stri
     } else if (!known) throw new Refused(502, `${at.host} did not let Evoflock begin a sign-in. Try again later, or use a key instead`)
   }
   if (!app) throw tell('It lets in only apps that its maker knows, and Evoflock is not one of them yet. Ask for a key, and use that instead')
-  return { auth, scopes, iss: String(m.issuer), ...(m.authorization_response_iss_parameter_supported === true ? { named: true as const } : {}), app: { token, resource, ...app } }
+  return { auth, scopes, iss: String(m.issuer), ...(m.authorization_response_iss_parameter_supported === true ? { named: true as const } : {}), app: { token: ours?.token ?? token, resource, ...app } }
 }
 
 // ---- there and back
@@ -116,7 +116,7 @@ export async function beginService(kind: Kind, o: { origin: unknown; port: unkno
     // without it Buffer gives a key for one hour and nothing to renew it with
     more.prompt = 'consent'
   } else {
-    const found = await serverApp(address!, redirect, kind.scopes)
+    const found = await serverApp(address!, redirect, kind.scopes, kind.known ? { client: (await appAt('canva', name)).client, token: `${GITHUB.site}/connect/canva/token` } : undefined)
     if (!found) return null
     to = found
     if (to.scopes.includes('offline_access')) more.prompt = 'consent'

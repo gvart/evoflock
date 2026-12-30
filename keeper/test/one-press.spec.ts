@@ -37,7 +37,7 @@ async function press(page: Page, name: string, role: 'link' | 'button' = 'link')
 test('YouTube: one press, its own page, and it stands there; the way with a key of one’s own is one step further', async ({ page }) => {
   const wrong = await enter(page, '#/connections/new')
   const first = page.locator('.cnpt', { hasText: 'Just sign in' })
-  await expect(first.locator('.cnk')).toHaveCount(13)
+  await expect(first.locator('.cnk')).toHaveCount(14)
   await expect(first.locator('h3')).toHaveText(['Videos and posts', 'Plans and notes', 'Code and websites', 'Anything else'])
   await first.getByRole('link', { name: /YouTube/ }).click()
   await title(page, 'YouTube')

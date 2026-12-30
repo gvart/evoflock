@@ -3,7 +3,7 @@ import { Refused } from './formats.ts'
 import { keyNow, type Grant } from './grants.ts'
 
 /** Keys of services where a person signed in with one press (service-sign.ts): Google, Buffer, and every tool server that knows OAuth.
- *  Unlike GitHub's they are made new by the house itself, at the service, and nothing goes through evoflock.com. */
+ *  Unlike GitHub's they are made new by the house itself, at the service, and nothing goes through evoflock.com, but for Canva: it wants a secret for that which only evoflock.com has. */
 type Obj = Record<string, any>
 /** What is kept of a sign-in, as the secret `grant`, beside the keys. `token`: where a new key comes from. `resource`: the tool server it is for. */
 export type Signed = Grant & { token: string; client: string; pass?: string; /** it wants the pass in a header */ basic?: true; resource?: string }

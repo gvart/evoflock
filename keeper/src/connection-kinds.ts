@@ -22,6 +22,7 @@ export type Kind = {
   at?: keyof typeof SERVICE_AT
   /** tools that cost money: whatever is said of these, each use of one waits for a yes */ pays?: readonly string[]
   /** all that is asked for there, of what it offers: some offer much more than agents need */ scopes?: readonly string[]
+  /** it knows only apps that a person registered there, and wants a secret of them: evoflock.com has that, and adds it to each key asked for */ known?: true
   /** the browser comes back to this computer itself, not by evoflock.com, which that service would not let through */ local?: true
   /** where it stands among those with a press */ part?: 'posts' | 'plans' | 'code'
   /** what the page with the one press says. `own`: the kind that does the same with a key of one's own */
@@ -68,6 +69,7 @@ const IN_CALENDAR = guide('A calendar.', [WITH_TOOLS, 'find_events shows what is
 export const SERVICE_AT = {
   notion: 'https://mcp.notion.com/mcp', calendar: 'https://calendarmcp.googleapis.com/mcp/v1', fal: 'https://mcp.fal.ai/mcp-relay', linear: 'https://mcp.linear.app/mcp', jira: 'https://mcp.atlassian.com/v2/mcp',
   sentry: 'https://mcp.sentry.dev/mcp', vercel: 'https://mcp.vercel.com', cloudflare: 'https://mcp.cloudflare.com/mcp', supabase: 'https://mcp.supabase.com/mcp',
+  canva: 'https://api.canva.com/connect/v1/mcp',
 }
 /** What a sign-in with one press leaves behind: whose it is, and the sign-in itself. */
 const SIGNED = (who: string): Field[] => [text('owner', who, { made: true }), text('user', 'Number of the account', { needed: false, made: true }), secret('Sign-in', undefined, { id: 'grant', made: true })]
@@ -96,6 +98,11 @@ const PRESSED: readonly Kind[] = [
     ['Find a model with recommend_model or search_models, look at its inputs with get_model_schema, and at its price with get_pricing.', 'submit_job starts a long one, such as a film. check_job says how far it is, get_job_result where the result lies. Download that into your folder: the address may not last.'],
     ['Every run costs your person money. Say what it will cost, as far as get_pricing tells, before you ask for it.', 'Try with a short or small one first, and make no second one of the same without a reason.', 'Use only pictures, music and voices that your person may use.'],
     'Sign in and say yes.', 'Each run costs money, from your account at fal. Set a limit there too.', { always: true, pays: ['run_model', 'submit_job'] }),
+  served('canva', 'posts', 'Canva', 'Make and change designs', 'The designs of your person at Canva: posts, covers, presentations and more.',
+    ['Look at a design before you change it.', 'When your person has a brand kit there, use it.', 'Export what is finished, and download it into your folder: the address may not last.'],
+    ['Change a copy when the design is not your own.', 'Making something new can use up credits of your person’s plan. Say so before you make many.', 'Do not go through all designs and folders without being asked: Canva does not want that.'],
+    'Sign in and say yes.', 'Agents then reach every design that you can open there. Some of what they make uses up credits of your plan.',
+    { known: true, scopes: ['profile:read', 'design:meta:read', 'design:content:read', 'design:content:write', 'folder:read', 'folder:write', 'asset:read', 'asset:write', 'brandkit:read', 'brandtemplate:meta:read', 'brandtemplate:content:read', 'comment:read'] }),
   served('linear', 'plans', 'Linear', 'Issues and projects', 'The issues and projects of your person’s team in Linear.', ['Look whether there is an issue already before you make a new one.'], ['The whole team sees what you write, under your person’s name.'],
     'Choose the workspace and say yes.', 'What agents write there carries your name.'),
   served('jira', 'plans', 'Jira', 'Issues and team pages', 'The issues of your person’s team in Jira, and its pages in Confluence.', ['Look whether there is an issue already before you make a new one.'], ['The whole team sees what you write, under your person’s name.'],
