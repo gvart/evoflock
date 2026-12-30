@@ -32,6 +32,7 @@ import { rightsFrom, rightsTools, WAITS } from "./rights.ts";
 import { OWN_MODEL_KEY, ownModelTool, ROLE_KEY, rolesFrom, roleTools } from "./roles.ts";
 import { CALLS_KEY, callsFrom, callTool } from "./calls.ts";
 import { JOBS_KEY, jobsFrom, jobTools } from "./jobs.ts";
+import { rulesTool } from "./rules.ts";
 import { whiteboardsFrom, whiteboardTools } from "./whiteboards.ts";
 import { draftTool } from "./drafts.ts";
 import { trainTools } from "./train-tools.ts";
@@ -112,6 +113,8 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       brain.reviseBelief(a.id, a.text, a.why, wakeId);
       return "revised";
     });
+
+  rulesTool(server, brain, same);
 
   tool("link", "Tie two memories together by their ids, so one brings the other to mind.",
     { from: z.number().int(), to: z.number().int(), kind: z.enum(linkKinds) },

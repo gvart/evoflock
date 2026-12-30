@@ -147,13 +147,13 @@
 /* The scale every page takes its sizes from. Before this only colours had names; a page that needs a size, a distance, a corner,
    a depth or a speed takes one of these, and adds none of its own. */
 :root {
-  --f-text: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --f-title: 'Bricolage Grotesque', Inter, system-ui, sans-serif;
+  --f-text: Nunito, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --f-title: 'Bricolage Grotesque', Nunito, system-ui, sans-serif;
   --f-voice: Fraunces, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
   /* text: small print and labels, text, lead, title of a card, a number that matters, title of a page, title of a board */
   --fs-0: 13px; --fs-1: 14px; --fs-2: 14px; --fs-b: 14px; --fs-3: 15px; --fs-4: 17px; --fs-5: 20px; --fs-6: 24px; --fs-7: 32px;
   /* how heavy: a word that stands out in a line, a name or a label, a title, a number that matters */
-  --fw-1: 500; --fw-2: 520; --fw-3: 600; --fw-4: 650;
+  --fw-1: 560; --fw-2: 580; --fw-3: 660; --fw-4: 710;
   /* how tall something is that you press or write in */
   --ctl: 34px; --ctl-m: 36px; --ctl-l: 38px;
   /* distances */
@@ -174,4 +174,4 @@
 [data-sky="dusk"]:not([data-theme="light"]) { --sky-1: #160F33; --sky-1b: #1C1439; --sky-2: #382450; --sky-3: #6E3A52; --sky-4: #8A4A48; --hill-1: #3A2440; --hill-2: #1D1528 }
 /* a phone is held and touched: there the text and what you press keep their larger sizes */
 :root { /* words that are read and not only seen: what somebody wrote (.rch in chat.css) */ --say: 15px }
-:root.m { --say: 16px; --fs-0: 13px; --fs-1: 14px; --fs-2: 15px; --fs-b: 16px; --fs-3: 17px; --fs-4: 20px; --fs-5: 24px; --fs-6: 32px; --fs-7: 44px; --fw-2: 600; --fw-3: 650; --fw-4: 700; --ctl: 44px; --ctl-m: 46px; --ctl-l: 48px }
+:root.m { --say: 16px; --fs-0: 13px; --fs-1: 14px; --fs-2: 15px; --fs-b: 16px; --fs-3: 17px; --fs-4: 20px; --fs-5: 24px; --fs-6: 32px; --fs-7: 44px; --fw-2: 620; --fw-3: 680; --fw-4: 730; --ctl: 44px; --ctl-m: 46px; --ctl-l: 48px }

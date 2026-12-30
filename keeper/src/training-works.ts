@@ -139,6 +139,12 @@ export function makeWorks(h: WorksHost) {
     const open = (v.works ?? []).filter((w) => w.state === 'ready' || w.state === 'asks').length
     if (open) h.tell(l, `The lab made ${open === 1 ? 'a pair' : `${open} pairs`} of ${NAMES[l.work!.kind]}s for version ${v.n} of your draft “${l.name}”. Your person looks at them in Talk, without knowing whose is whose. You are told what they chose, and get the files then. Do not ask them which they like, and do not guess whose is whose.`)
   }
+  /** What to do next: a draft that won stays as it is, since every change begins the count anew. */
+  function afterAll(l: Line, t: Tally, v: Version): string {
+    if (t.own <= t.alone) return 'Write the draft again where you see why it did not win, and hand it in with train_draft; the lab writes new briefs then.'
+    if (t.word === 'better') return 'Leave the draft as it is, and tell your person how it stands.'
+    return `It won, so leave the draft as it is: a changed one is a new version, and its count begins anew. ${(v.works ?? []).length + l.work!.pairs <= MAX_PAIRS ? 'To be surer, have this version make more pairs: train_draft with again: true.' : 'It has as many pairs as a version can have; tell your person how it stands.'}`
+  }
   const find = (lines: Line[], id: unknown): { l: Line; v: Version; w: Work } | null => { for (const l of lines) for (const v of l.versions) for (const w of v.works ?? []) if (w.id === id) return { l, v, w }; return null }
   return {
     begin, took,
@@ -165,7 +171,7 @@ export function makeWorks(h: WorksHost) {
       if (why) w.why = why
       w.state = 'done'; w.doneAt = h.now()
       const files = await hand(l, v, w), t = tallyOf(v.works!), missed = missedOf(v.works!)
-      h.tell(l, `Your person chose between two ${NAMES[l.work?.kind ?? 'film']}s for “${w.brief}” (version ${v.n} of your draft “${l.name}”): ${w.chosen === 'own' ? 'the one by your draft' : w.chosen === 'alone' ? 'the one by the model alone' : w.chosen === 'same' ? 'both are the same to them' : w.chosen === 'none' ? 'neither is good' : 'they named none of the two'}.${w.why ? ` In their words: ${JSON.stringify(w.why)}` : ''}${offOf(w, 'own') ? ` Yours did not keep to the form that was asked for: ${offOf(w, 'own')}. Your person was told.` : ''}${files.length ? ` Both are in your home folder now, so look at them: ${files.join(' and ')}.` : ''}${v.state === 'done' && !t.open ? ` All pairs of this version are chosen: your draft ${t.own}, the model alone ${t.alone}${t.same ? `, no difference ${t.same}` : ''}. ${missed.your_draft_delivered_nothing ? `It delivered nothing ${missed.your_draft_delivered_nothing}. ` : ''}${t.word === 'better' ? 'That is more than luck.' : t.word === 'worse' ? 'The model alone is better without the draft.' : 'That can still be luck.'} Write the draft again where you see why it lost, and hand it in with train_draft; the lab writes new briefs then.` : ''}`)
+      h.tell(l, `Your person chose between two ${NAMES[l.work?.kind ?? 'film']}s for “${w.brief}” (version ${v.n} of your draft “${l.name}”): ${w.chosen === 'own' ? 'the one by your draft' : w.chosen === 'alone' ? 'the one by the model alone' : w.chosen === 'same' ? 'both are the same to them' : w.chosen === 'none' ? 'neither is good' : 'they named none of the two'}.${w.why ? ` In their words: ${JSON.stringify(w.why)}` : ''}${offOf(w, 'own') ? ` Yours did not keep to the form that was asked for: ${offOf(w, 'own')}. Your person was told.` : ''}${files.length ? ` Both are in your home folder now, so look at them: ${files.join(' and ')}.` : ''}${v.state === 'done' && !t.open ? ` All pairs of this version are chosen: your draft ${t.own}, the model alone ${t.alone}${t.same ? `, no difference ${t.same}` : ''}. ${missed.your_draft_delivered_nothing ? `It delivered nothing ${missed.your_draft_delivered_nothing}. ` : ''}${t.word === 'better' ? 'That is more than luck.' : t.word === 'worse' ? 'The model alone is better without the draft.' : 'That can still be luck.'} ${afterAll(l, t, v)}` : ''}`)
       return l
     },
     now(l: Line, r: Run | null): WorksNow | null {
