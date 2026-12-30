@@ -3,7 +3,7 @@
 import { get, of, post } from '../lib/api.js'
 import { chat, loadChat, roomWith, send } from '../lib/chat.js'
 import { coloursOf, creature, GONE, patternOf } from '../lib/creature.js'
-import { byId, house, nameOf, refresh } from '../lib/house.js'
+import { byId, house, refresh } from '../lib/house.js'
 import { empty, sky } from '../lib/parts.js'
 import { DAY, when } from '../lib/time.js'
 import { icon, isPhone, pick, say } from '../lib/ui.js'
@@ -87,7 +87,7 @@ async function reply(cx, form) {
 // ---- drawing
 function scene(cx, { title, line, body, colours, pattern, from, awake, merge }) {
   const m = isPhone()
-  return sky(m ? 300 : 400, html`<div class="nb-top"><h1>${title}</h1><p class="sf">${line}</p></div>${merge ? html`<div class="nb-two" aria-hidden="true" style=${`--a:${from[0]};--b:${from[1]}`}><span class="n1"></span><span class="n2"></span></div>` : ''}<div class=${`nb-kid${merge ? ' new' : ''}`}>${creature(null, m ? 96 : 150, { colour: colours[0], mix: colours[1], pattern: pattern ?? 'plain', body, awake })}</div>`)
+  return sky(m ? 300 : 400, html`<div class="nb-top"><h1>${title}</h1><p class="lead">${line}</p></div>${merge ? html`<div class="nb-two" aria-hidden="true" style=${`--a:${from[0]};--b:${from[1]}`}><span class="n1"></span><span class="n2"></span></div>` : ''}<div class=${`nb-kid${merge ? ' new' : ''}`}>${creature(null, m ? 96 : 150, { colour: colours[0], mix: colours[1], pattern: pattern ?? 'plain', body, awake })}</div>`)
 }
 function form(cx) {
   const d = cx.data, s = cx.state, name = s.name ?? d.name ?? '', known = name.trim(), names = list(d.parents.map((p) => p.name))

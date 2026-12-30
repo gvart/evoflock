@@ -3,7 +3,7 @@ import { addsLine } from '../lib/adds.js'
 import { of, get } from '../lib/api.js'
 import { creature, sideOf } from '../lib/creature.js'
 import { hiddenBy } from '../lib/features.js'
-import { byId, handedWords, house, living, livesWords, nameOf, refresh, stateOf, tooHot } from '../lib/house.js'
+import { byId, handedWords, house, livesWords, nameOf, refresh, stateOf, tooHot } from '../lib/house.js'
 import { bar, dayLine, deeds, hereNow, sky } from '../lib/parts.js'
 import { CATEGORIES, purpose } from '../lib/purpose.js'
 import { ago, clock, date, DAY, long, morning, when } from '../lib/time.js'
@@ -43,7 +43,7 @@ function news(cx, me) {
   if (!me.alive || !l?.taken || Date.now() - l.at > 2 * DAY || seenAt(me) >= l.at || cx.state.seen >= l.at || !GREW[l.what]) return ''
   const seen = () => { cx.state.seen = l.at; try { localStorage.setItem(seenKey(me), String(l.at)) } catch { /* private window */ } cx.draw() }
   const back = async () => { if (await did(() => of(me.id).post('/command', { do: 'body-keep', at: l.at }), `${nameOf(me)} keeps its old body. It is not changed again for 14 nights.`)) { seen(); await refresh(); cx.reload() } }
-  return html`<div class="hnew" role="group" aria-label="Its body has changed"><h2>New: ${GREW[l.what](l.to)}</h2><p class="sf">${WHY[l.why] ?? ''}</p><div class="tg"><button type="button" class="btn pri" onclick=${seen}>Lovely</button><button type="button" class="btn" onclick=${back}>Not this one</button><a class="tx" href=${cx.href('body')}>Why</a></div></div>`
+  return html`<div class="hnew" role="group" aria-label="Its body has changed"><h2>New: ${GREW[l.what](l.to)}</h2><p class="lead">${WHY[l.why] ?? ''}</p><div class="tg"><button type="button" class="btn pri" onclick=${seen}>Lovely</button><button type="button" class="btn" onclick=${back}>Not this one</button><a class="tx" href=${cx.href('body')}>Why</a></div></div>`
 }
 
 /** What can't wait, over everything else: the computer is away, or somebody can't wake. */
@@ -58,7 +58,6 @@ function alarm(cx, me, s, failed) {
 /** A computer that is too hot makes everybody on it slow, and nothing else says why. */
 const heat = () => tooHot().map((m) => html`<div class="halarm" key=${`hot${m.name}`} role="status">${icon('warn', 22, 2)}<p><b>${m.name} is too hot, ${m.warmth} °C, so everything on it goes slower.</b> Give it more air or a fan, or pause an agent for a while.</p></div>`)
 
-const TINT = (v) => (v == null ? 'var(--t1)' : v > 0.35 ? 'var(--mood-a)' : v < -0.1 ? 'var(--mood-c)' : 'var(--mood-b)')
 function saying(me, s, n) {
   const next = n?.nextWakeAt && n.nextWakeAt > Date.now() ? clock(n.nextWakeAt) : null, w = n?.wake
   if (s.is === 'awake') return `${w ? `${long(Date.now() - w.startedAt)} in.` : 'It just woke up.'}${next ? ` It wakes again at ${next}.` : ''}`
@@ -86,7 +85,7 @@ function alive(cx, me, s, rows) {
   const team = isTeam(), mine = rows.filter((r) => r.items.length)
   const paused = s.is === 'paused', heading = HEAD[s.is] ?? (me.longSleep ? 'is in its long sleep' : 'is resting')
   return html`<div class=${`hcols${team ? ' hteam' : ''}`}>
-<section><h1>${name} ${heading}</h1>${me.home ? html`<p class="hwk">Looks after your home</p>` : ''}${me.category && !me.temp && !me.home ? html`<a class="hfor" href=${cx.href('own')} aria-label=${`${name} is for: ${CATEGORIES.find((x) => x.value === me.category)?.label}. Change it`}>${purpose(me)}</a>` : ''}${me.temp ? html`<p class="hwk">Here for: ${me.temp.work}</p>${stays(me, () => { cx.draw(); cx.reload() })}` : ''}<p class="hsub">${saying(me, s, n)}<br>${n?.mood ? html`Feeling <em class="sf" style=${`color:${TINT(n.mood.valence)}`}>${n.mood.label}</em>${life ? ' · ' : ''}` : ''}${life ? html`<a href=${cx.href('life')}>${life}</a>` : ''}${model ? html`<br>Thinks with <a href=${cx.href('model')} aria-label=${`Thinks with ${model}, change it`}>${model}</a>` : ''}${handedWords(me) ? html`<br>${handedWords(me)}` : ''}${livesWords(me) ? html`<br>${livesWords(me)}` : ''}</p>
+<section><h1>${name} ${heading}</h1>${me.home ? html`<p class="hwk">Looks after your home</p>` : ''}${me.category && !me.temp && !me.home ? html`<a class="hfor" href=${cx.href('own')} aria-label=${me.category === 'other' ? null : `${name} is for: ${CATEGORIES.find((x) => x.value === me.category)?.label}. Change it`}>${me.category === 'other' ? html`<span class="tx">Say what it is for</span>` : purpose(me)}</a>` : ''}${me.temp ? html`<p class="hwk">Here for: ${me.temp.work}</p>${stays(me, () => { cx.draw(); cx.reload() })}` : ''}<p class="hsub">${saying(me, s, n)}<br>${n?.mood ? html`Feeling ${n.mood.label}${life ? '. ' : ''}` : ''}${life ? html`<a href=${cx.href('life')}>${life}</a>` : ''}${model ? html`<br>Thinks with <a href=${cx.href('model')} aria-label=${`Thinks with ${model}, change it`}>${model}</a>` : ''}${handedWords(me) ? html`<br>${handedWords(me)}` : ''}${livesWords(me) ? html`<br>${livesWords(me)}` : ''}</p>
 ${note ? html`<p id="nt" class=${`sf hnote${all ? '' : ' cl'}`}>“${note}”</p>${note.length > 180 ? html`<button type="button" class="tx" aria-expanded=${String(!!all)} aria-controls="nt" onclick=${() => cx.set({ all: !all })}>${all ? 'Show less' : 'Read all'}</button>` : ''}` : ''}
 <div class="tg hbtn">${paused ? html`<button type="button" class="btn pri" onclick=${() => act(cx, me, { do: 'resume' }, `${name} is off pause.`)}>End the pause</button>` : html`<a class="btn pri" href=${cx.href('jobs', { sub: ['new', me.id] })}>Give ${name} a job</a>`}<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: me.id })}>Write to ${name}</button></div>
 ${paused ? '' : html`<div class="tg">${s.is === 'awake' ? '' : html`<button type="button" class="tx" onclick=${() => act(cx, me, { do: 'wake-now' }, `${name} wakes up in a moment.`)}>Wake it now</button>`}<button type="button" class="tx" onclick=${() => pauseIt(cx, me)}>Pause it for a while</button></div>`}</section>

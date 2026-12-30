@@ -39,17 +39,16 @@ function stop(cx) {
 <div class="tg">${still ? html`<button type="button" class=${`btn${every ? ' pri' : ''}`} ?disabled=${cx.state.busy} onclick=${() => all(cx, 'resume')}>Let ${still === 1 ? 'it' : 'them'} go on</button>` : ''}${every ? '' : html`<button type="button" class="btn pri" ?disabled=${cx.state.busy} onclick=${() => all(cx, 'pause')}>${here.length === 1 ? 'Pause it' : some ? 'Pause the others too' : 'Pause everyone'}</button>`}</div><div class="sfc" aria-hidden="true">${crowd.map((c, i) => creature(c, 40 + ((i * 7) % 4) * 9, { awake: !resting(c) && !!c.awake }))}</div></section>`
 }
 
-// ---- the four questions, each a tile; the pressed one is open below them
-const jar = (part) => html`<span class="sfj" aria-hidden="true"><i style=${`height:${Math.round(Math.max(0, Math.min(1, part)) * 100)}%`}></i></span>`
+// ---- the four questions, each a line; the pressed one is open below them
 function tiles(cx) {
   const { costs: c, models, connections: l } = cx.data, used = [...new Set((models ?? []).filter((m) => m.usedBy.length && m.provider !== 'local').map((m) => m.provider))], bare = living().filter((x) => x.runtime === 'bare').length, yes = house.needs?.counts?.asks ?? 0, given = l?.connections.filter((x) => x.who.length).length ?? 0
   const all = [
-    ['costs', jar(typeof c?.lab?.limit === 'number' && c.lab.limit > 0 ? 1 - c.lab.today / c.lab.limit : 1), !c || c.today === null ? 'Costs not known' : `${usd(c.today)} today`, typeof c?.lab?.limit === 'number' ? `The lab stops at ${usd(c.lab.limit)}` : ''],
-    ['reads', icon('eye', 44, 1.4), !models ? 'Not known now' : !models.some((m) => m.usedBy.length) ? 'Nobody thinks with a model yet' : used.length ? `${used.length === 1 ? 'One company reads' : `${used.length} companies read`} your words` : 'No company reads your words', used.length ? 'Those whose models you use' : given || cx.data.phone?.person ? 'Only services you connected get something' : 'All stays on your computers'],
-    ['touches', icon('M10 3l6 2v5c0 4-3 6-6 7c-3-1-6-3-6-7V5zM7.500 10l2 2 3.500-4', 44, 1.4), bare ? `${bare === 1 ? 'One lives' : `${bare} live`} on the computer itself` : 'Each has a room of its own', yes ? `${yes} wait for your yes` : given ? `${given} ${given === 1 ? 'account' : 'accounts'} in their hands` : 'No accounts in their hands'],
-    ['knows', icon('M10 17c-4 0-6-2-6-5 0-1.500.5-2 .5-3.500C4.500 5 7 3 10 3s5.500 2 5.500 5.500c0 1.500.5 2 .5 3.500 0 3-2 5-6 5zM8 8.500c0-3 4-3 4-.5 0 1.500-2 1.500-2 3M10 13.500v.1', 44, 1.4), 'They remember what you say', 'Read or delete any of it'],
+    ['costs', !c || c.today === null ? 'Costs not known' : `${usd(c.today)} today`, typeof c?.lab?.limit === 'number' ? `The lab stops at ${usd(c.lab.limit)}` : ''],
+    ['reads', !models ? 'Not known now' : !models.some((m) => m.usedBy.length) ? 'Nobody thinks with a model yet' : used.length ? `${used.length === 1 ? 'One company reads' : `${used.length} companies read`} your words` : 'No company reads your words', used.length ? 'Those whose models you use' : given || cx.data.phone?.person ? 'Only services you connected get something' : 'All stays on your computers'],
+    ['touches', bare ? `${bare === 1 ? 'One lives' : `${bare} live`} on the computer itself` : 'Each has a room of its own', yes ? `${yes} wait for your yes` : given ? `${given} ${given === 1 ? 'account' : 'accounts'} in their hands` : 'No accounts in their hands'],
+    ['knows', 'They remember what you say', 'Read or delete any of it'],
   ]
-  return html`<div class="sfq" role="group" aria-label="What you can look at">${all.map(([k, pic, title, line]) => html`<button type="button" key=${k} aria-expanded=${String(cx.state.part === k)} onclick=${() => cx.set({ part: cx.state.part === k ? null : k })}><span class=${`sfp ${k}`}>${pic}</span><b>${title}</b><span class="sm">${line}</span></button>`)}</div>`
+  return html`<div class="sfq" role="group" aria-label="What you can look at">${all.map(([k, title, line]) => html`<button type="button" key=${k} aria-expanded=${String(cx.state.part === k)} onclick=${() => cx.set({ part: cx.state.part === k ? null : k })}><b>${title}</b><span class="sm">${line}</span>${icon('next', 18)}</button>`)}</div>`
 }
 function knows(cx) {
   const list = cx.data.minds, rest = living().length - list.length

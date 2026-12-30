@@ -21,7 +21,7 @@
 .tkn { position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: 100%; padding: var(--sp-7) 0 var(--sp-5) }
 .tkb { position: absolute; inset: 0 auto 0 0; width: calc(var(--b) - 16px); pointer-events: none } .tkb > svg { position: absolute; inset: 0; overflow: visible }
 .bst { fill: none; stroke-width: 3; stroke-linecap: round; opacity: .6 } .tkth { fill: none; stroke: var(--t2); stroke-width: 1.7; stroke-dasharray: 1 6; stroke-linecap: round; opacity: .8 } .tkth.hot { stroke: var(--t1); stroke-width: 3; stroke-dasharray: none; opacity: 1 }
-.bbd { position: absolute; border-radius: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 4px var(--sky-1) } .bfc { position: absolute; transform: translate(-50%, -50%); filter: drop-shadow(0 0 20px var(--k)) }
+.bbd { position: absolute; border-radius: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 4px var(--sky-1) } .bfc { position: absolute; transform: translate(-50%, -50%) }
 .tyou { display: grid; place-items: center; flex: none; border-radius: 52% 48% 46% 54% / 60% 58% 42% 40%; background: var(--acc); color: var(--bg); font: var(--fw-4) var(--fs-3) var(--f-text) } .m .tyou { font-size: var(--fs-1) }
 .tk8 .tl, .tk8 .tno { max-width: calc(var(--b) + 760px); padding-left: var(--b) }
 .fr8 { min-height: var(--ctl); color: var(--t1); text-align: left; cursor: pointer } .frh { display: block; min-height: 24px; max-width: 100%; padding: 0; border: 0; background: none; font: var(--fw-1) var(--fs-1)/1.4 var(--f-text); text-align: left; cursor: pointer } .m .frh { min-height: var(--ctl) }

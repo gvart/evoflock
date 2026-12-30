@@ -62,7 +62,7 @@ async function go(cx) { const r = await did(() => post(`${AT}/go`), 'They go on.
 
 const bar = (part, words) => html`<div class="aid"><span class="tr" role="img" aria-label=${words}><span style=${`width:${Math.round(part * 100)}%`}></span></span><p class="sm">${words}</p></div>`
 const wrong = (words) => (words ? html`<p class="btx" role="alert" key="wrong">${icon('warn', 18)}<span>${words}</span></p>` : '')
-const page = (title, line, body) => html`<div class="arv"><h1>${title}</h1><p class="sf" role="status">${line}</p>${body}</div>`
+const page = (title, line, body) => html`<div class="arv"><h1>${title}</h1><p class="lead" role="status">${line}</p>${body}</div>`
 const back = (cx) => html`<a class="tx" href=${cx.href('start')}>${icon('back', 16, 2)}Back to the welcome</a>`
 
 /** Where a home was saved every night: what is typed, and then its copies. */
@@ -81,7 +81,7 @@ async function fetchCopy(cx) {
   try { await post(`${NIGHTLY}/fetch`, { id: s.pick }); cx.state.far = null; await cx.reload() } catch (err) { Object.assign(s, { busy: false, fail: said(err.message) }); cx.draw() }
 }
 const far = (cx) => { const s = cx.state.far, set = (o) => { Object.assign(s, o, { wrong: null, fail: '' }); cx.draw() }
-  if (s.copies) return page('Which copy?', 'The newest is usually the one you want.', html`<form novalidate onsubmit=${(e) => { e.preventDefault(); void fetchCopy(cx) }}>${wrong(s.fail)}${answers({ name: 'copy', label: 'Copies', value: s.pick, list: s.copies.map((c) => ({ id: c.id, name: moment(c.at), line: `${c.names.slice(0, 4).join(', ')}${c.names.length > 4 ? ` and ${c.names.length - 4} more` : ''} · ${large(c.size)}` })), onpick: (pick) => set({ pick }) })}<div class="tg"><button type="submit" class="btn pri" ?disabled=${s.busy}>Get this one</button><button type="button" class="tx" onclick=${() => set({ copies: null })}>Back</button></div></form>`)
+  if (s.copies) return page('Which copy?', 'The newest is usually the one you want.', html`<form novalidate onsubmit=${(e) => { e.preventDefault(); void fetchCopy(cx) }}>${wrong(s.fail)}${answers({ name: 'copy', label: 'Copies', value: s.pick, list: s.copies.map((c) => ({ id: c.id, name: moment(c.at), line: `${c.names.slice(0, 4).join(', ')}${c.names.length > 4 ? ` and ${c.names.length - 4} more` : ''}, ${large(c.size)}` })), onpick: (pick) => set({ pick }) })}<div class="tg"><button type="submit" class="btn pri" ?disabled=${s.busy}>Get this one</button><button type="button" class="tx" onclick=${() => set({ copies: null })}>Back</button></div></form>`)
   return page('Where was it saved?', 'The same place and password as in your other home.', html`<form novalidate onsubmit=${(e) => { e.preventDefault(); void lookThere(cx) }}>${placeFields(s, set, { back: true })}${field({ id: 'ni-pass', label: 'Password of the copies', type: 'password', value: s.pass, wrong: s.wrong?.pass, max: 200, oninput: (pass) => set({ pass }) })}${wrong(s.fail)}<div class="tg"><button type="submit" class="btn pri" ?disabled=${s.busy}>${s.busy ? 'Looking…' : 'Look there'}</button><button type="button" class="tx" onclick=${() => cx.set({ far: null })}>Back</button></div></form>`) }
 const fetching = (cx, g) => page('Getting your home', 'You can leave this page open. Nothing here changes yet.', html`${bar(g.of ? g.have / g.of : 0, `${large(g.have)} of ${large(g.of)}`)}<button type="button" class="tx" onclick=${async () => { await did(() => post(`${NIGHTLY}/stop`)); await cx.reload() }}>Stop</button>`)
 

@@ -16,7 +16,7 @@
 .gl { display: flex; flex-direction: column; justify-content: space-between; gap: var(--sp-5); max-height: 640px }
 .gno { font-size: var(--fs-1); color: var(--t2-hi) }
 .gl h1 { margin-top: var(--sp-1); font-size: clamp(34px, 3.4vw, 46px); font-weight: var(--fw-3); letter-spacing: -.035em; line-height: 1.08 }
-.gl .sf { margin-top: var(--sp-4); font-size: var(--fs-4); line-height: 1.42; color: var(--t2-hi) }
+.gl .lead { margin-top: var(--sp-4); font-size: var(--fs-4); line-height: 1.42; color: var(--t2-hi) }
 .gl .todo { margin-top: var(--sp-5); font-size: var(--fs-3); font-weight: var(--fw-3); line-height: 1.35; color: var(--acc) }
 .gnv { display: flex; align-items: center; gap: var(--sp-3) } .gnv > span { flex: 1; min-width: 0 } .gnv .tx { white-space: normal; line-height: 1.2 } .gnv .btn { flex: none; min-height: 52px; min-width: 96px } .gnv .pri { min-width: 132px }
 .gsy { min-height: 54px; margin-top: var(--sp-3); padding-right: 170px; font-size: var(--fs-4); font-weight: var(--fw-2); line-height: 1.35 }
@@ -105,8 +105,8 @@
 .sl .gtw { bottom: 84px } .sl .gtn { flex: 0 1 160px } .sl .gtn button { width: min(150px, 100%); height: calc(var(--h) - 172px); border-radius: 75px 75px 14px 14px } .sl .gdm { border-radius: 70px 70px 12px 12px } .sl .gtn > b { margin-top: var(--sp-1); font-size: var(--fs-b) }
 
 /* a phone */
-.m .gh { padding-top: var(--sp-1) } .m .gh .gdt { position: absolute; left: var(--side); right: var(--side); top: 46px; gap: 0 } .m .gdt a { flex: 1; min-width: 0; padding: 0; background: none !important } .m .gdt a::before { content: ""; width: 100%; height: 5px; margin-right: var(--sp-1); border-radius: 3px; background: var(--check) } .m .gdt a:has(svg)::before { background: var(--ok) } .m .gdt a[aria-current]::before { height: 9px; border-radius: 5px; background: var(--acc) } .m .gtk { display: none } .m .gdn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-.m .gg { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-7) var(--side) 0 } .m .gl { display: contents } .m .gno { display: none } .m .gl h1 { margin: 0; font-size: var(--fs-5); letter-spacing: -.03em } .m .gl .sf { margin-top: var(--sp-2); font-size: var(--fs-3); line-height: 1.38 } .m .gsy { min-height: var(--ctl-m); margin: var(--sp-2) 0 0; padding: 0; font-size: var(--fs-3) }
+.m .gh { padding-top: var(--sp-1); padding-right: 60px } .m .gh .gdt { position: absolute; left: var(--side); right: var(--side); top: 46px; gap: 0 } .m .gdt a { flex: 1; min-width: 0; padding: 0; background: none !important } .m .gdt a::before { content: ""; width: 100%; height: 5px; margin-right: var(--sp-1); border-radius: 3px; background: var(--check) } .m .gdt a:has(svg)::before { background: var(--ok) } .m .gdt a[aria-current]::before { height: 9px; border-radius: 5px; background: var(--acc) } .m .gtk { display: none } .m .gdn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.m .gg { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-7) var(--side) 0 } .m .gl { display: contents } .m .gno { display: none } .m .gl h1 { margin: 0; font-size: var(--fs-5); letter-spacing: -.03em } .m .gl .lead { margin-top: var(--sp-2); font-size: var(--fs-3); line-height: 1.38 } .m .gsy { min-height: var(--ctl-m); margin: var(--sp-2) 0 0; padding: 0; font-size: var(--fs-3) }
 .m .gr, .m .gr.below { --h: 392px; order: 1 } .m .gr.below { --h: 324px } .m .gct { margin-top: var(--sp-2) } .m .gtoy { border-radius: var(--r-3) }
 .m .gnv { position: sticky; bottom: -12px; z-index: 8; order: 2; margin: 0 calc(-1 * var(--side)); padding: var(--sp-2) var(--side) var(--sp-3); background: var(--bg); border-top: 1px solid var(--line) } .m .gnv .btn { min-height: var(--ctl-l); min-width: 84px } .m .gd { padding-bottom: 0 }
 @media (max-width: 359px) { .gvn:not([aria-pressed=true]) b { opacity: 0 } .gdc { bottom: 12% } }

@@ -22,7 +22,7 @@ test('a benchmark shows for each, and for the model alone, how many tasks were r
   // what was right only sometimes is told apart from right and from wrong, and each time is shown
   // the grade under each name is what it adds to the model alone, and with which model is said
   const adds = page.getByRole('region', { name: 'What each adds' })
-  await expect(adds.getByRole('heading', { name: /^With standin-2026-11 · the model alone has \d+ points$/ })).toBeVisible()
+  await expect(adds.getByRole('heading', { name: /^With standin-2026-11, the model alone has \d+ points$/ })).toBeVisible()
   // who adds most stands first; one whose range reaches zero is no better and no worse, and is said so
   await expect(adds.getByRole('listitem').first()).toContainText(/^Alba\s*Adds \d+ points\s*give or take \d+/)
   await expect(adds.getByRole('listitem').nth(1)).toContainText(/^Moss\s*No clear difference\s*between −\d+ and \+\d+/)
@@ -78,7 +78,7 @@ test('grades with another model are a list of their own, and runs of before stan
   await page.getByRole('group', { name: 'Model' }).getByRole('button', { name: 'standin-2026-11' }).click()
   await expect(page.getByRole('region', { name: 'What each adds' }).getByRole('heading')).toContainText('With standin-2026-11')
   const before = page.getByRole('region', { name: 'Old method' })
-  await expect(before).toContainText('Alba, Moss · Core ·')
+  await expect(before).toContainText('Alba, Moss, Core,')
   await before.getByRole('button', { name: 'Look at it' }).click()
   await expect(page.locator('#page')).toContainText('Old method. This run is from before')
   await expect(page.getByRole('region', { name: 'What each adds' })).toHaveCount(0)
@@ -207,8 +207,8 @@ test('briefs are judged blind, two results side by side, and the result says how
   await box.getByRole('button', { name: 'Show the result' }).click()
   const got = page.getByRole('region', { name: 'Judged briefs' })
   await expect(got.getByRole('heading')).toContainText('judged by you')
-  await expect(got.getByRole('listitem').first()).toContainText(/^Alba\s*2 of 2\s*briefs where its work was preferred · 0 the model alone · 0 equal/)
-  await expect(got.getByRole('listitem').nth(1)).toContainText(/^Moss\s*1 of 2\s*briefs where its work was preferred · 0 the model alone · 1 equal/)
+  await expect(got.getByRole('listitem').first()).toContainText(/^Alba\s*2 of 2\s*briefs where its work was preferred, 0 the model alone, 0 equal/)
+  await expect(got.getByRole('listitem').nth(1)).toContainText(/^Moss\s*1 of 2\s*briefs where its work was preferred, 0 the model alone, 1 equal/)
   await expect(got.getByRole('listitem').first()).toContainText('No clear difference: a split like this could be chance.')
   await expect(got).toContainText('never added to the points')
   await expect(page.getByRole('status').filter({ hasText: 'for your judgement' })).toHaveCount(0)
@@ -238,7 +238,7 @@ test('an agent from evoflock.com takes its maker’s tasks again here, and the s
   // what its maker measured is offered to be taken again; a file that is not from the site is not
   const check = page.getByRole('region', { name: 'Check what others measured' })
   await expect(check.getByRole('listitem')).toHaveCount(1)
-  await expect(check.getByRole('listitem')).toContainText(`Marlow by @ada-l · ${mine.bench.name} with ${mine.on!.id} · its maker measured +12, between +7 and +17`)
+  await expect(check.getByRole('listitem')).toContainText(`Marlow by @ada-l: ${mine.bench.name} with ${mine.on!.id}, its maker measured +12, between +7 and +17`)
   await check.getByRole('button', { name: 'Take it again' }).click()
   const box = page.getByRole('dialog', { name: 'Take it again' })
   await expect(box).toContainText('Nothing is sent to evoflock.com until you say so.')

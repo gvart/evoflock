@@ -1,6 +1,6 @@
 // Training, the first page of the lab: which drafts are trained right now, by whom and on what, who comes next, and how each
 // draft stands against the model alone. An agent trains its own drafts (keeper/src/trainings.ts); this page only looks and holds.
-import { get, post, put } from '../lib/api.js'
+import { get, put } from '../lib/api.js'
 import { roomWith } from '../lib/chat.js'
 import { creature, drafted } from '../lib/creature.js'
 import { byId, house, living, nameOf, takeDrafts, takeTraining } from '../lib/house.js'
@@ -13,7 +13,7 @@ import { html } from '../lib/view.js'
 import { inRow, liveWorks } from '../lib/works.js'
 import { askToTrain, inShort, madeBy } from './draft-parts.js'
 import { EMPTY } from './drafts.js'
-import { around, head, labPage, note } from './lab-parts.js'
+import { around, labPage, note } from './lab-parts.js'
 import { changeLimits } from './training-limits.js'
 
 const many = (n, one, more = `${one}s`) => `${['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'][n] ?? n} ${n === 1 ? one : more}`
@@ -26,7 +26,7 @@ function live(cx, l, d) {
   const v = newest(l), of = l.tests?.asked ?? 0, to = d ? cx.href('draft', { sub: [d.id, 'training'] }) : null, n = l.now
   const lane = (marks, now, word) => html`${pips(marks, of, { now })}<b>${marks.length ? `${right(marks)} of ${marks.filter((x) => x !== null).length}` : word}</b>`
   return html`<section class="k-card tr-lv" key=${l.id} aria-label=${`${l.name}, at work`}><header>${drafted(l.name, 48)}<div><h3 class="el">${l.name}</h3><p>${purpose(l)}<span>Version ${v.n}${n?.works ? `, pair ${n.works.pair} of ${n.works.of}` : n && n.doing !== 'writing' && of ? `, task ${Math.min(n.own.length && n.doing === 'own' ? n.own.filter((x) => x !== null).length + 1 : n.done + 1, n.of)} of ${n.doing === 'own' ? of : n.of}` : ''}</span></p></div>${to ? html`<a class="btn" href=${to} aria-label=${`Watch ${l.name}`}>Watch</a>` : ''}</header>
-<p class="sf tr-q">${n?.task ? `“${n.task}”` : n?.doing === 'writing' ? 'Twenty tasks that nobody who trains it will see.' : n?.doing === 'briefs' ? 'Something new for each pair, which nobody who trains it sees before you chose.' : 'The next task is on its way.'}</p>
+<p class=${`${n?.task ? 'sf' : 'lead'} tr-q`}>${n?.task ? `“${n.task}”` : n?.doing === 'writing' ? 'Twenty tasks that nobody who trains it will see.' : n?.doing === 'briefs' ? 'Something new for each pair, which nobody who trains it sees before you chose.' : 'The next task is on its way.'}</p>
 ${of ? html`<div class="tln"><b>The draft</b>${lane(n?.own ?? [], n?.doing === 'own', 'Next')}<span class="al">Model alone</span>${lane(n?.alone ?? [], n?.doing === 'alone', 'Next')}</div>` : liveWorks(l)}<p class="tnw"><i aria-hidden="true"></i>${doing(l)}</p></section>`
 }
 /** How one draft stands, as a row. */

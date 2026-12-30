@@ -26,7 +26,7 @@ const SIGNS = {
   window: ['#8FB8F0', 'M3 5h18v14H3zM3 9h18M6 7h.01M9 7h.01', 'line'],
   app: ['#C7A6F0', 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7', 'line'],
   folder: ['#E8C46C', 'M3 6h6l2 2h10v11H3z', 'line'],
-  spark: ['#7FC8E8', 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z', 'line'],
+  spark: ['#7FC8E8', 'M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5', 'line'],
   mail: ['#6C8FE9', 'M3 6h18v12H3zM3 7l9 7 9-7', 'line'],
   calendar: ['#D98B6A', 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M8 14h.1M12 14h.1M16 14h.1', 'line'],
   key: ['#E3B87A', 'M14.500 9.500a4.500 4.500 0 1 0-4 4.470L12 15.500h2v2h2v2h3.500V16l-5.300-5.300z', 'line'],
@@ -40,7 +40,7 @@ const SIGNS = {
   phone: ['#A5ABB3', 'M7 3h10v18H7zM11 18h2', 'line'],
 }
 /** The signs a kind of one's own can have: [name, what it shows] */
-export const OWN = [['spark', 'Spark'], ['web', 'World'], ['mail', 'Letter'], ['calendar', 'Calendar'], ['key', 'Key'], ['server', 'Server'], ['bird', 'Bird'], ['music', 'Music'], ['film', 'Film'], ['box', 'Box'], ['phone', 'Phone']]
+export const OWN = [['spark', 'Plug'], ['web', 'World'], ['mail', 'Letter'], ['calendar', 'Calendar'], ['key', 'Key'], ['server', 'Server'], ['bird', 'Bird'], ['music', 'Music'], ['film', 'Film'], ['box', 'Box'], ['phone', 'Phone']]
 const INK = '#101319', LIGHT = '#FFFFFE'
 /** The sign of a service on its tile: sign('github', 46). One that is not known here gets the plain spark. */
 export function sign(name, size = 46) {

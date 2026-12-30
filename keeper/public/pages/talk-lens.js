@@ -9,12 +9,11 @@ import { byId, hearsAt, nameOf } from '../lib/house.js'
 import { askable, spend, tooLittle } from '../lib/jar.js'
 import { media } from '../lib/media.js'
 import { rich } from '../lib/rich.js'
-import { clock, when } from '../lib/time.js'
+import { when } from '../lib/time.js'
 import { did, icon, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { all, who } from './talk-parts.js'
 
-export const SPARK = 'M10 2.500l1.700 5.300 5.300 1.700-5.300 1.700L10 16.500l-1.700-5.300L3 9.500l5.300-1.700z'
 /** What a message has besides its words and what came with it: "a question for all, 2 aside" */
 export const holds = (m, asides = 0) => [m.ask && !m.asks ? 'a question for all' : '', asides ? `${asides} aside` : ''].filter(Boolean).join(', ')
 function places(S, m) {
@@ -80,7 +79,7 @@ async function sum(S, b) {
 }
 export function missed(S, jump) {
   const c = S.cat, many = c.models?.length > 1
-  return html`<section class="lca" key="cat"><h2 class="h2">${icon(SPARK, 21)}<span>While you were away</span></h2>${!c.lines ? html`<div class="sk" style="height:140px"></div>` : c.lines.map((l) => html`<button type="button" class="cab" onclick=${() => jump(l.message)}><span class="sf">${l.text}</span>${icon('next', 18)}</button>`)}
+  return html`<section class="lca" key="cat"><h2 class="h2">${icon('lines', 21)}<span>While you were away</span></h2>${!c.lines ? html`<div class="sk" style="height:140px"></div>` : c.lines.map((l) => html`<button type="button" class="cab" onclick=${() => jump(l.message)}><span class="sf">${l.text}</span>${icon('next', 18)}</button>`)}
 ${c.lines && !c.lines.length && !c.wrong ? html`<p class="sm">Nothing was said that you haven’t read.</p>` : ''}${c.wrong ? html`<p class="twr" role="alert">${c.wrong}</p>` : ''}${c.summed && c.leftOut ? html`<p class="sm">${c.leftOut} older messages were too many to sum up.</p>` : ''}
 ${c.lines?.length && c.model && !c.summed ? html`<p class="sm">These are their own words. ${c.models.find((m) => m.id === c.model)?.name} can read all of it and say it in a few lines.</p>` : ''}<div class="tg lcb">${c.lines?.length && c.model && !c.summed ? html`${many ? pick({ label: 'Which model sums it up', value: c.model, options: c.models.map((m) => ({ value: m.id, label: m.name })), onchange: (v) => { c.model = v; S.draw() } }) : ''}<button type="button" class="btn" ?disabled=${c.busy} onclick=${(e, b) => void sum(S, b)}>${c.busy ? 'Reading it …' : 'Sum it up'}</button>` : ''}<button type="button" class="tx" onclick=${() => { S.cat = null; S.draw() }}>Close</button></div></section>`
 }

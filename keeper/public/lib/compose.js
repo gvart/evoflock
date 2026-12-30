@@ -18,7 +18,7 @@ export function tray(room, draw) {
   if (!d.files.length && !d.going.length) return ''
   const see = (f) => (sort(f) === 'pic' ? html`<span class="tyi"><img src=${fileUrl(f.id)} alt=${f.name}></span>` : sort(f) === 'film' ? html`<span class="tyi"><video src=${fileUrl(f.id)} preload="metadata" muted aria-label=${f.name}></video>${icon('play', 20, 2)}</span>`
     : f.head ? html`<button type="button" class="tyh" aria-label=${`Open ${f.name}`} onclick=${() => openText({ name: f.name, url: fileUrl(f.id) })}><span>${f.head}</span><b>Pasted</b></button>`
-      : html`<span class="tyf"><b class="el">${f.name}</b><small>${sort(f) === 'snd' ? 'Sound' : isText(f.name) ? 'Text' : 'File'} · ${weight(f.size)}</small></span>`)
+      : html`<span class="tyf"><b class="el">${f.name}</b><small>${sort(f) === 'snd' ? 'Sound' : isText(f.name) ? 'Text' : 'File'}, ${weight(f.size)}</small></span>`)
   return html`<ul class="tyr" key="tray" aria-label="What comes along">${d.files.map((f, i) => html`<li key=${f.id} data-tip=${f.name}>${see(f)}<button type="button" class="tyx" aria-label=${`Take out ${f.name}`} onclick=${() => { d.files.splice(i, 1); draw() }}>${icon('close', 12, 2.6)}</button></li>`)}${d.going.map((f, i) => html`<li key=${`g${i}`}><span class="tyf"><b class="el">${f.name}</b><small>${f.part ? `${Math.round(f.part * 100)}%` : 'On its way'}</small><i style=${`width:${Math.round(f.part * 100)}%`}></i></span><button type="button" class="tyx" aria-label=${`Stop ${f.name}`} onclick=${() => f.drop?.()}>${icon('close', 12, 2.6)}</button></li>`)}</ul><p class="vh" role="status">${d.coming ? `${d.coming} on the way` : d.files.length === 1 ? d.files[0].name : `${d.files.length} files`}</p>`
 }
 

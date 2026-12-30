@@ -18,7 +18,7 @@ import { END, film } from './start-film.js'
 const LOOK = { colour: '#F7D35E', body: { shape: 'friend2', sign: 'friend' } }
 const WAYS = ['Short answers', 'Explain why', 'Show me a draft first', 'Suggest better ways', 'Only facts with a source']
 /** How it can think: [id, name, line, icon, colour]. */
-const MINDS = [['plan', 'A plan I already pay for', 'ChatGPT or Claude', 'star', '#F7D35E'], ['key', 'A key', 'From any maker of models, or one on your own computer', 'M12 4a4 4 0 1 0 .1 0M9.500 10.500L4 16v1h3v-2h2M12.500 7.500v.1', '#8B98E0'], ['free', 'I have none of these', 'A small, free one. Good for a first look, slow with big work', 'M10 3l1.800 5.200L17 10l-5.200 1.800L10 17l-1.800-5.200L3 10l5.200-1.800z', '#A9C85A']]
+const MINDS = [['plan', 'A plan I already pay for', 'ChatGPT or Claude', 'star', '#F7D35E'], ['key', 'A key', 'From any maker of models, or one on your own computer', 'M12 4a4 4 0 1 0 .1 0M9.500 10.500L4 16v1h3v-2h2M12.500 7.500v.1', '#8B98E0'], ['free', 'I have none of these', 'A small, free one. Good for a first look, slow with big work', 'screen', '#A9C85A']]
 const PLANS = [['chatgpt', 'ChatGPT', 'With your Go, Plus, Pro or Business plan'], ['claude', 'Claude', 'With your Claude plan']]
 const TINT = { chatgpt: '#7FD0C2', claude: '#D97757', openai: '#7FD0C2', gemini: '#8E75B2', openrouter: '#8FC7E8', ollama: '#B7D36A', server: '#8BA0B5' }
 
@@ -100,7 +100,7 @@ ${house.setup?.passwordChanged === false ? html`<div class="sfd"><label for="pas
 // ---- the first picture
 const intro = (cx) => { const lives = lived()
   return html`<div class="flm" onpointerdown=${() => reel?.skip()}><canvas class="flc" data-own role="img" aria-label="A star falls, and somebody wakes. It gets a job. Two more come, and each does a part of it. Two of them are mixed, and their child does the same job faster. Then there are many, on a small world."></canvas>
-<header class="shd"><b>Evoflock</b>${seen ? '' : html`<button type="button" class="tx" onclick=${skip}>Skip</button>`}</header><div class=${`flt ${seen ? 'on' : ''}`}><h1>Agents you keep.</h1><p class="sf">They learn how you like things done, train for your work, and stay. Run one of them, or a whole team, on your own laptop.</p>
+<header class="shd"><b>Evoflock</b>${seen ? '' : html`<button type="button" class="tx" onclick=${skip}>Skip</button>`}</header><div class=${`flt ${seen ? 'on' : ''}`}><h1>Agents you keep.</h1><p class="lead">They learn how you like things done, train for your work, and stay. Run one of them, or a whole team, on your own laptop.</p>
 <div class="tg" ?inert=${!seen}>${lives ? html`<a class="btn pri" href="#/">Go home</a>` : html`<a class="btn pri" href=${cx.href('start', { sub: 1 })}>Begin</a>`}${lives ? '' : html`<a class="btn" href=${cx.href('start', { sub: 'account' })}>I have an account</a>`}<a class="btn" href=${cx.href('guide')}>See how it works</a></div>${lives ? '' : html`<p class="sm">Two short steps. You can change almost everything later.${isPhone() ? ' They live on a computer that stays on. The phone is your window to it.' : ''}</p><p class="sm">Moving from another computer? <a href=${cx.href('arrive')}>Start from a backup</a>.</p>`}</div></div>` }
 
 // ---- the account on evoflock.com. The person says yes to a code there, in a browser of their own; this page asks until they did
@@ -140,7 +140,7 @@ function account(cx) {
   const title = inside ? `Hello, @${d.username}` : makes ? 'Make an account' : 'Welcome back'
   const line = inside ? 'You are signed in. Next you set up this computer, in two short steps.' : wrong || (waits ? `${makes ? 'Make your account' : 'Sign in'} on ${site} in your browser. It shows you a code. If it is this one, say yes there.` : d && !busy ? d.trouble ?? 'That code is not good any more.' : 'One moment…')
   return html`<div class="flm" onpointerdown=${() => reel?.skip()}><canvas class="flc" data-own role="img" aria-label="Many of them, on a small world."></canvas>
-<header class="shd"><b>Evoflock</b></header><div class="flt on"><h1>${title}</h1><p class="sf" role="status">${line}</p>${waits ? html`<p class="fcd" role="status">${d.code}</p>` : ''}
+<header class="shd"><b>Evoflock</b></header><div class="flt on"><h1>${title}</h1><p class="lead" role="status">${line}</p>${waits ? html`<p class="fcd" role="status">${d.code}</p>` : ''}
 <div class="tg">${inside ? html`<a class="btn pri" href=${on}>Go on</a>` : html`${waits ? html`<a class="btn pri" href=${d.link} target="_blank" rel="noopener">Open ${site}</a>` : busy || !acc ? '' : html`<button type="button" class="btn pri" onclick=${() => void signIn({ again: true })}>${wrong ? 'Try again' : 'Get a new code'}</button>`}<a class="btn qt bk" href=${cx.href('start')}>Back</a>`}</div>
 ${inside ? html`<p class="sm">Agents that live on another computer don’t come with your account. <a href=${cx.href('arrive')}>Bring them with a backup</a>.</p>` : html`<p class="sm">${waits ? 'This page goes on by itself. ' : ''}${makes ? html`You have one already? <button type="button" class="tx" ?disabled=${busy} onclick=${() => void signIn({ fresh: false })}>Sign in</button>` : html`No account yet? <button type="button" class="tx" ?disabled=${busy} onclick=${() => void signIn({ fresh: true })}>Make one</button>`}, or <a href=${on}>go on without</a>.</p>`}</div></div>`
 }

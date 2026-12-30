@@ -210,7 +210,7 @@ function adding(cx) {
   const all = living(), who = signer(cx)
   return html`<div class="mah"><b>Connect a model</b><a class="btn" href=${cx.href('models')}>${ai.step === 'done' || ai.step === 'test' ? 'Close' : 'Cancel'}</a></div>
 <div class="mab"><ol class="mas" aria-label="Steps">${ai.steps.map((x, i) => html`<li key=${x.id} class=${x.past ? 'past' : null} aria-current=${x.on ? 'step' : null}><span>${x.past ? '✓' : i + 1}</span>${x.name}</li>`)}</ol>
-<div class="maq"><div><p class="mo sm">Step ${ai.steps.findIndex((x) => x.on) + 1} of ${ai.steps.length}</p><h1>${ai.title}</h1><p class="sf">${ai.line}</p></div>
+<div class="maq"><div><p class="mo sm">Step ${ai.steps.findIndex((x) => x.on) + 1} of ${ai.steps.length}</p><h1>${ai.title}</h1><p class="lead">${ai.line}</p></div>
 ${ai.step === 'connect' && ai.maker === 'claude' && all.length > 1 && all.some((c) => c.host) ? html`<div class="aif"><span class="lab">Who signs in with a plan</span>${pick({ label: 'Who signs in', value: who?.id, options: all.map((c) => ({ value: c.id, label: nameOf(c) })), onchange: (v) => (cx.sub[2] ? cx.go('models', { sub: ['new', 'claude', v] }) : cx.set({ signer: v })) })}</div>` : ''}
 <div key="ai">${ai.view()}</div></div></div>`
 }

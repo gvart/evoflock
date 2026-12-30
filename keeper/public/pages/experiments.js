@@ -62,7 +62,7 @@ function differs({ who: [a, b], told }) {
 
 function choosing(cx, { runs, form, models }) {
   const all = here()
-  if (!all.length && !cx.state.way) return labPage(cx, 'experiments', [head({ over: 'Experiments', title: 'Try it two ways, and keep the better one' }), empty('Nobody lives here yet', 'As soon as somebody does, copies of it can try things for you.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`)])
+  if (!all.length && !cx.state.way) return labPage(cx, 'experiments', [head({ title: 'Try it two ways, and keep the better one' }), empty('Nobody lives here yet', 'As soon as somebody does, copies of it can try things for you.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`)])
   if (!cx.state.way) Object.assign(cx.state, preset(WAYS.some((w) => w.id === cx.sub[1]) ? cx.sub[1] : 'lead'), { times: 1, rounds: 5, more: false, pop: false, word: '' })
   const st = cx.state, task = st.task.trim(), most = form.task.who, d = differs(st), names = [...new Set(st.who.flat())]
   const why = !task ? 'Say what they should do.' : st.who.some((w) => !w.length) ? 'Somebody has to be on each side.' : !st.better.length ? 'Say what counts as good.' : ''
@@ -79,7 +79,7 @@ function choosing(cx, { runs, form, models }) {
     <div class="ex-cw">${who.length ? who.map((k) => html`<button type="button" key=${k} aria-label=${`Take ${called(k)} out of ${'AB'[i]}`} onclick=${() => change({ who: side(i, who.filter((v) => v !== k)) })}>${pic(k, w)}${who.length < 5 ? html`<span>${called(k).replace(/^The (\w+) one$/, '$1')}</span>` : ''}</button>`) : html`<p>Nobody yet. Pick somebody below.</p>`}</div></div>` }
   const go = runs.filter((r) => !isOver(r))
   return labPage(cx, 'experiments', [
-    head({ over: 'Experiments', title: 'Try it two ways, and keep the better one', line: 'Copies do the same job side by side. You see which way works before the real ones do it.' }),
+    head({ title: 'Try it two ways, and keep the better one', line: 'Copies do the same job side by side. You see which way works before the real ones do it.' }),
     models.length ? '' : noBrain(),
     go.slice(0, 3).map((r) => note(html`<b>${r.question}</b> ${r.line}`, html`<a class="btn" href=${runTo(cx, r)}>Watch</a>`)),
     html`<div class="ex-pr" role="group" aria-label="What do you want to know?">${WAYS.map((w) => html`<button type="button" aria-pressed=${String(w.id === st.way)} onclick=${() => cx.set(preset(w.id))}>${w.name}</button>`)}<a href=${cx.href('village')}>Just for fun: do they share?</a></div>`,

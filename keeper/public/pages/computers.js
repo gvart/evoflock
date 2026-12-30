@@ -47,7 +47,7 @@ async function raise(cx, list) {
 function running(e) {
   const min = Math.max(0, Math.floor((Date.now() - e.upgrade.at) / 60_000)), time = min < 1 ? 'just started' : `${min} min`
   const what = e.status === 'online' || e.here ? 'Fetching and installing' : 'Starting anew'
-  return min >= 25 ? `${time}, longer than usual. It gives up after 45 minutes and says why.` : `${what} · ${time}`
+  return min >= 25 ? `${time}, longer than usual. It gives up after 45 minutes and says why.` : `${what}, ${time}`
 }
 /** The button, or the words, for how one gets the newer version. `open`: shows the command for it. */
 function upgradeOf(cx, e, open, small = false) {
@@ -121,7 +121,7 @@ function parting(cx, e, title) {
 function row(cx, e) {
   const h = e.here ? null : cx.data.hosts.find((x) => x.id === e.id) ?? null, title = titleOf(e), who = whoIn(e), open = cx.state.at === e.id
   const [is, , word] = STATE[e.status] ?? STATE.unknown, to = want(cx), old = isOlder(e, to), m = e.here ? cx.data.here ?? e.machine : e.machine
-  const what = [WHAT[e.kind], m?.model ?? (e.here ? null : e.url ? new URL(e.url).hostname : null)].filter(Boolean).join(' · ')
+  const what = [WHAT[e.kind], m?.model ?? (e.here ? null : e.url ? new URL(e.url).hostname : null)].filter(Boolean).join(', ')
   return html`<article class=${`evr${open ? ' open' : ''}`} key=${e.id}><div class="evh">
 <span class=${`evd ${is}`} role="img" aria-label=${word}></span>
 <div class="evn"><div class="evt"><h2>${title}</h2>${e.here && !e.plain ? chip('The house runs here') : ''}${e.default && cx.data.hosts.length ? chip('New agents start here', 'on') : ''}${e.full ? chip('Full', 'need') : ''}${e.status === 'online' ? '' : chip(word, e.status === 'unreachable' ? 'need' : '')}${e.upgrade?.state === 'failed' ? chip('The upgrade did not work', 'need') : ''}</div>${what ? html`<p class="sm">${what}</p>` : ''}</div>

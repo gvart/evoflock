@@ -9,7 +9,7 @@ import { html } from '../lib/view.js'
 import { doing } from './genome-tools.js'
 import { wakeFrom } from './brings.js'
 import { canDesk, go as toPublish } from './publish-parts.js'
-import { at, bodyWords, corners, count, cut, head, natureWords } from './versions-parts.js'
+import { at, bodyWords, count, cut, head, natureWords } from './versions-parts.js'
 
 const NAMES = { look: 'Look', nature: 'Nature', voice: 'Voice', self: 'Who it is', beliefs: 'Beliefs', skills: 'Can do', dreams: 'Dreams', memories: 'Memories' }
 const ORDER = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth']
@@ -57,7 +57,7 @@ export function giveView(cx) {
     } catch (err) { say(err instanceof TypeError ? 'Evoflock can’t be reached.' : err.message, { bad: true }) }
   }
   const lost = cx.sub[1] && !d.version
-  return html`${head(cx, d.version ? `As it was on ${at(d.version)}.` : 'Its genes, to give to somebody else.', { title: `Give ${nameOf(cx.creature)}’s genes away` })}<div class="mainx vs-main"><div class="gn-two gc-two"><section class="vs-stage gn-stage gc-stage"><div class="vs-dots" aria-hidden="true"></div>${corners}${card(cx, c)}</section><section>${doing(cx, 'give')}${lost ? html`<p class="vs-no">That day is not there any more.</p>` : ''}
+  return html`${head(cx, d.version ? `As it was on ${at(d.version)}.` : 'Its genes, to give to somebody else.', { title: `Give ${nameOf(cx.creature)}’s genes away` })}<div class="mainx vs-main"><div class="gn-two gc-two"><section class="vs-stage gn-stage gc-stage">${card(cx, c)}</section><section>${doing(cx, 'give')}${lost ? html`<p class="vs-no">That day is not there any more.</p>` : ''}
 <label for="gn" class="lab gc-l">Its name on the card</label><input id="gn" class="fd gc-n" maxlength="80" autocomplete="off" value=${c.name} oninput=${(_e, f) => cx.set({ name: f.value })}>
 <fieldset class="gc-f"><legend class="lab">What goes along</legend>${d.genes.map((g) => { const k = goes(g), stay = g.items.length - g.items.filter((x) => !x.stays).length; return html`<label><input type="checkbox" checked=${c.genes.has(g.gene) ? '' : null} ?disabled=${!k} onchange=${() => tap(g.gene)}><span>${g.gene === 'skills' ? 'What it can do' : NAMES[g.gene]}<span class="sm">${!k ? 'Nothing that can go along' : g.gene === 'memories' && c.genes.has('memories') ? html`<span class="gc-w">They can hold things about you. <a href=${cx.href('genome', { sub: 'memories' })}>Read them first</a></span>` : [['beliefs', 'skills', 'dreams', 'memories'].includes(g.gene) && `${k} ${k === 1 ? 'part' : 'parts'}`, stay && `${stay} ${stay === 1 ? 'stays' : 'stay'} here`].filter(Boolean).join(', ')}</span></span></label>` })}</fieldset>
 <div class="gc-by"><div><label for="gb" class="lab">Made by</label><input id="gb" class="fd" maxlength="80" autocomplete="off" placeholder="Your name, if you like" value=${said.by} oninput=${(_e, f) => cx.set({ by: f.value })}></div><div><label for="gv" class="lab">Version</label><input id="gv" class="fd" inputmode="numeric" maxlength="7" autocomplete="off" value=${said.edition} aria-invalid=${odd ? 'true' : null} oninput=${(_e, f) => cx.set({ edition: f.value })}></div><div><label for="gl" class="lab">What others may do with it</label>${pick({ id: 'gl', label: 'What others may do with it', value: said.licence, style: 'width:100%', options: [{ value: '', label: 'I don’t say' }, ...Object.entries(LICENCES).map(([value, label]) => ({ value, label }))], onchange: (licence) => cx.set({ licence }) })}</div></div>

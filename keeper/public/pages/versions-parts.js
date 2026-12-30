@@ -18,7 +18,7 @@ const TABS = [['versions', 'Line'], ['body', 'Body'], ['genome', 'Genes'], ['com
 export function head(cx, line, { title = `${nameOf(cx.creature)}’s versions`, more = '' } = {}) {
   const tabs = views(TABS.filter(([p]) => p !== 'checkup' || isHere(cx.id)).map(([p, name]) => ({ name, to: cx.href(p), on: cx.route.name === p })), 'Versions', true)
   return isPhone() ? html`${band({ title, line, who: cx.creature })}<div class="vs-tabs">${tabs}</div>${more ? html`<div class="vs-more">${more}</div>` : ''}`
-    : html`<header class="vs-head"><div>${cx.route.name === 'versions' ? '' : html`<a class="tx vs-up" href=${cx.href('versions')}>${icon('back', 16, 2)}Versions</a>`}<h1>${title}</h1><p class="sf">${line}</p></div>${more}</header>`
+    : html`<header class="vs-head"><div>${cx.route.name === 'versions' ? '' : html`<a class="tx vs-up" href=${cx.href('versions')}>${icon('back', 16, 2)}Versions</a>`}<h1>${title}</h1><p class="lead">${line}</p></div>${more}</header>`
 }
 
 /** What stands around one of them that is on its way (see app.js). */
@@ -104,7 +104,6 @@ export const lines = (l) => html`<ul class="vs-ch">${l.map((x) => html`<li><span
 
 // ---- the line of its life
 const side = () => Math.max(40, (innerWidth - 1600) / 2)
-export const corners = html`<span class="vs-cor" aria-hidden="true"></span><span class="vs-cor b" aria-hidden="true"></span><span class="vs-cor c" aria-hidden="true"></span><span class="vs-cor d" aria-hidden="true"></span>`
 /** Where each version stands: in the order of time, at least 48 px apart, so that each can be pressed. */
 export function places(versions, { left = 110, right = 90 } = {}) {
   const list = [...versions].reverse(), W = innerWidth - 2 * side(), step = Math.max(48, Math.min(190, (W - left - right) / Math.max(1, list.length)))

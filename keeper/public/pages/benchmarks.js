@@ -30,7 +30,7 @@ function chart(r) {
   const sc = scaleOf(l.map((x) => x.g.adds)), alone = r.grades.bare?.all, span = (a) => `left:${sc.at(a.low)};width:calc(${sc.at(a.high)} - ${sc.at(a.low)})`
   const words = (r.grades.between ?? []).map((x) => { const a = r.who[x.a].name ?? 'No name', b = r.who[x.b].name ?? 'No name', c = x.change; return c.word === 'about the same' ? html`<p>${a} against ${b}: <b>no clear difference.</b> Their results are too close to name a winner.</p>` : html`<p>${c.word === 'better' ? b : a} is better than ${c.word === 'better' ? a : b}, by ${Math.abs(c.by)} points, give or take ${c.give}.</p>` })
   return html`<section class="xb-g" aria-label="What each adds">
-    <h2>With ${modelOf(r)}${alone ? html`<span class="sm"> · the model alone has ${alone.points} points</span>` : ''}</h2>
+    <h2>With ${modelOf(r)}${alone ? html`<span class="sm">, the model alone has ${alone.points} points</span>` : ''}</h2>
     <div class="xb-gx" aria-hidden="true"><span>0 is the model alone</span><span class="xb-gl">${sc.ticks.map((t) => html`<i class=${t === 0 ? 'z' : ''} style=${`left:${sc.at(t)}`}>${signed(t)}</i>`)}</span><span>Points</span></div>
     <ul>${l.map(({ w, g, c }) => html`<li key=${w.key}><span class="xb-w">${c ? creature(c, 42, { awake: false }) : html`<span class="xb-no" aria-hidden="true">${icon('M4 10h12M10 4v12', 18)}</span>`}<span><b>${w.name ?? 'No name'}</b><span class=${`xb-v2 ${g.adds.word === 'about the same' ? '' : 'on'}`}>${g.adds.word === 'about the same' ? 'No clear difference' : `${g.adds.word === 'better' ? 'Adds' : 'Takes'} ${Math.abs(g.adds.adds)} ${Math.abs(g.adds.adds) === 1 ? 'point' : 'points'}`}</span><span class="sm">${g.adds.word === 'about the same' ? `between ${signed(g.adds.low)} and ${signed(g.adds.high)}` : `give or take ${Math.max(g.adds.high - g.adds.adds, g.adds.adds - g.adds.low)}`}</span></span></span>
       <span class=${`xb-gb ${g.adds.word === 'about the same' ? '' : 'on'}`} aria-hidden="true"><i class="z" style=${`left:${sc.at(0)}`}></i><i class="r" style=${span(g.adds)}></i><i class="d" style=${`left:${sc.at(g.adds.adds)}`}></i></span>
@@ -40,12 +40,12 @@ function chart(r) {
 }
 /** The same benchmark with other models, each as a list of its own: what somebody adds to one model says nothing of another. */
 const others = (r, runs, pick) => { const l = [...new Map(runs.filter((x) => x.method === 2 && x.bench.id === r.bench.id && modelOf(x) !== modelOf(r) && x.grades.who.some((g) => g.adds)).map((x) => [modelOf(x), x]).reverse()).values()]
-  return l.length ? html`<section class="xb-o" aria-label="With other models"><h2>The same benchmark with other models</h2><p class="sm">Each model is a list of its own. They are never put into one order.</p>${l.map((x) => html`<div class="xb-ob" key=${x.id}><h3>${modelOf(x)}${x.grades.bare?.all ? html`<span class="sm"> · alone it has ${x.grades.bare.all.points} points</span>` : ''}</h3>
+  return l.length ? html`<section class="xb-o" aria-label="With other models"><h2>The same benchmark with other models</h2><p class="sm">Each model is a list of its own. They are never put into one order.</p>${l.map((x) => html`<div class="xb-ob" key=${x.id}><h3>${modelOf(x)}${x.grades.bare?.all ? html`<span class="sm">, alone it has ${x.grades.bare.all.points} points</span>` : ''}</h3>
     <ul>${x.who.map((w, i) => (x.grades.who[i].adds ? html`<li><b>${w.name ?? 'No name'}</b><span>${addsLine(x.grades.who[i].adds)}</span></li>` : ''))}</ul><button type="button" class="btn" onclick=${() => pick(x.id)}>Look at it</button></div>`)}</section>` : '' }
 /** Runs of before the grade said what somebody adds: kept, and kept apart. */
 const olds = (runs, r, pick) => { const l = runs.filter((x) => x.method !== 2 && x.id !== r.id && x.grades.who.some((g) => g.all))
   return l.length ? html`<section class="xb-o old" aria-label="Old method"><h2>Old method</h2><p class="sm">Grades from before the app said what somebody adds. Their points depend mostly on the model, so they are kept and not compared.</p>
-    <ul>${l.map((x) => html`<li key=${x.id}><span>${x.who.map((w) => w.name ?? 'No name').join(', ')} · ${x.bench.name} · ${date(x.at)}</span><button type="button" class="btn" onclick=${() => pick(x.id)}>Look at it</button></li>`)}</ul></section>` : '' }
+    <ul>${l.map((x) => html`<li key=${x.id}><span>${x.who.map((w) => w.name ?? 'No name').join(', ')}, ${x.bench.name}, ${date(x.at)}</span><button type="button" class="btn" onclick=${() => pick(x.id)}>Look at it</button></li>`)}</ul></section>` : '' }
 /** The rows of a run: each who took it, and last the model alone. */
 const rowsOf = (r) => [...r.who.map((w, i) => ({ key: `w${i}`, name: w.name ?? 'No name', creature: w.parents[0]?.creature != null ? byId(w.parents[0].creature) : null, ...(w.mark ? { line: `Mark ${w.mark}` } : {}), n: i, grade: r.grades.who[i], cells: r.cells[i] })), ...(r.bare ? [{ key: 'bare', name: 'The model alone', line: 'With nobody’s thoughts', bare: true, grade: r.grades.bare, cells: r.bare }] : [])]
 const when = (at) => `${date(at)}, ${clock(at)}`
@@ -58,7 +58,7 @@ const theirsOf = (brought) => brought.flatMap((g) => (g.from ? (g.benchmarks ?? 
 const repeatOf = (r, brought) => theirsOf(brought).find(({ g, b }) => r.who.some((w) => w.key === `g ${g.id}`) && b.id === r.bench.id && b.seed === r.seed) ?? null
 const checks = (cx, brought, models, busy) => { const l = theirsOf(brought)
   return l.length ? html`<section class="xb-o" aria-label="Check what others measured"><h2>Check what others measured</h2><p class="sm">An agent from evoflock.com comes with what its maker measured. Take the same tasks with it here, and the site counts you as one who got about the same, or as one who got something else.</p>
-    <ul>${l.map(({ g, b }) => html`<li key=${`${g.id} ${b.id} ${b.on.id}`}><span><b>${g.name}</b> by @${g.from.maker} · ${b.name} with ${b.on.id} · its maker measured ${range(b)}</span><button type="button" class="btn" ?disabled=${busy || !models.length} onclick=${() => again(cx, g, b, models)}>Take it again</button></li>`)}</ul></section>` : '' }
+    <ul>${l.map(({ g, b }) => html`<li key=${`${g.id} ${b.id} ${b.on.id}`}><span><b>${g.name}</b> by @${g.from.maker}: ${b.name} with ${b.on.id}, its maker measured ${range(b)}</span><button type="button" class="btn" ?disabled=${busy || !models.length} onclick=${() => again(cx, g, b, models)}>Take it again</button></li>`)}</ul></section>` : '' }
 /** What a run that took a maker's tasks again came to, and the way to tell the site. */
 function repeated(cx, r, brought, sent) {
   const x = repeatOf(r, brought), i = x ? r.who.findIndex((w) => w.key === `g ${x.g.id}`) : -1, mine = x && r.grades.who[i]?.adds, said = sent[r.id]
@@ -109,7 +109,7 @@ export default {
       list.length > 1 ? chips({ label: 'Which run', items: list.map((x) => ({ value: x.id, name: `${full.get(x.id).bench.name}, ${when(x.at)}` })), on: (v) => v === r.id, onpick: pick }) : '',
       fair && sames.length > 1 ? html`<div class="xb-m">${seg(sames.map((x) => ({ name: modelOf(x), on: modelOf(x) === modelOf(r), onclick: () => pick(x.id) })), 'Model')}</div>` : '',
       repeated(cx, r, brought, sent),
-      fair ? html`<div class="xb-k">${chip(`${r.bench.name} · ${r.asks.reduce((n, l) => n + l.length, 0)} tasks`)}${chip(r.times === 1 ? 'each taken once' : `each taken ${r.times} times`)}${r.via ? chip(VIA[r.via]) : ''}${chip(when(r.at))}</div>` : '',
+      fair ? html`<div class="xb-k">${chip(`${r.bench.name}, ${r.asks.reduce((n, l) => n + l.length, 0)} tasks`)}${chip(r.times === 1 ? 'each taken once' : `each taken ${r.times} times`)}${r.via ? chip(VIA[r.via]) : ''}${chip(when(r.at))}</div>` : '',
       r.judging?.open ? note(html`<b>${r.judging.open === 1 ? 'One look waits' : `${r.judging.open} looks wait`} for your judgement.</b> Each brief was done by ${r.who.length === 1 ? rows[0].name : 'each of them'} and by the model alone. You see the two results without names, and say which is better.`, html`<button type="button" class="btn pri" onclick=${() => judge(cx, r)}>Judge them</button>`) : '',
       fair ? chart(r) : '',
       fair ? briefs(r) : '',
@@ -150,7 +150,7 @@ function briefs(r) {
   if (!l.length) return ''
   return html`<section class="xb-g xb-j" aria-label="Judged briefs"><h2>Judged briefs ${chip(BY(r.judged), 'need')}</h2>
     <p class="sm">Work without a right answer, laid beside what the model alone made of it, without names, twice with the sides swapped. A judged result is weaker proof than a rule, so it is never added to the points.</p>
-    <ul class="xb-jl">${l.map(({ name, b }) => html`<li key=${name}><b>${name}</b><span class="xb-jn">${b.chosen} of ${b.of}</span><span>briefs where its work was preferred · ${b.against} the model alone · ${b.equal} equal</span>
+    <ul class="xb-jl">${l.map(({ name, b }) => html`<li key=${name}><b>${name}</b><span class="xb-jn">${b.chosen} of ${b.of}</span><span>briefs where its work was preferred, ${b.against} the model alone, ${b.equal} equal</span>
       <span class="xb-jb" aria-hidden="true">${[...Array(b.chosen).fill('on'), ...Array(b.equal).fill('eq'), ...Array(b.against).fill('no')].map((c) => html`<i class=${c}></i>`)}</span><span class="sm">${PREFERS[b.word](name)}</span></li>`)}</ul></section>`
 }
 /** Two results side by side, and which is better. Nobody is told whose they are before all are judged, and what was said stays. */

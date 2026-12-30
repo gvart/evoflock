@@ -37,11 +37,11 @@ export function labPage(cx, now, content, side = null, { deep = false, right = '
 /** What stands around one of them that is on its way (see app.js). */
 export const around = (now) => (cx, body) => labPage(cx, now, body)
 
-/** The glass that things are looked at on, with its corners. */
-export const glass = (inside, { height, label } = {}) => html`<div class="lgl" style=${height ? `height:${height}px` : ''} role=${label ? 'group' : null} aria-label=${label ?? null}><i class="lgd" aria-hidden="true"></i><i class="lcr" aria-hidden="true"></i><i class="lcr b" aria-hidden="true"></i>${inside}</div>`
+/** The glass that things are looked at on. */
+export const glass = (inside, { height, label } = {}) => html`<div class="lgl" style=${height ? `height:${height}px` : ''} role=${label ? 'group' : null} aria-label=${label ?? null}>${inside}</div>`
 
-/** What the content of a page begins with: a word over it, or the way back ({to, name}), the title, one line, and buttons. */
-export const head = ({ over, back, title, line, right = '' }) => html`<header class="lhd"><div>${back ? html`<a class="tx lbk" href=${back.to}>${icon('back', 18)}${back.name}</a>` : html`<p class="lkk">${over}</p>`}<h2>${title}</h2>${line ? html`<p class="lss">${line}</p>` : ''}</div>${right ? html`<div class="tg">${right}</div>` : ''}</header>`
+/** What the content of a page begins with: the way back ({to, name}), the title, one line, and buttons. */
+export const head = ({ back, title, line, right = '' }) => html`<header class="lhd"><div>${back ? html`<a class="tx lbk" href=${back.to}>${icon('back', 18)}${back.name}</a>` : ''}<h2>${title}</h2>${line ? html`<p class="lss">${line}</p>` : ''}</div>${right ? html`<div class="tg">${right}</div>` : ''}</header>`
 /** Something that goes on or waits, with a button beside it. */
 export const note = (text, right = '', bad = false) => html`<div class=${`lnn${bad ? ' bad' : ''}`} role="status">${bad ? icon('warn', 18) : ''}<p>${text}</p>${right}</div>`
 /** Small tasks as lamps: lit is right, crossed is wrong, dark is still open. Pressed, its answer is shown by the page. */

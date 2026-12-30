@@ -115,10 +115,8 @@ export function wordsIn(text, wide) {
 }
 
 // ---- the frame
-export const SCAN = html`<span aria-hidden="true" class="scn"></span>`
 export const BODY = raw('<span aria-hidden="true" class="shl"></span>')
-/** `right`: false where something of ours stands in that corner. */
-export const glass = (inside, { corner = true, list = false } = {}) => html`<div class=${`stg${list ? ' ls' : ''}`}><div aria-hidden="true" class="grd"></div><span aria-hidden="true" class="crn dk"><i></i><i></i><i></i>${corner ? html`<i style="right:14px;top:14px;border-width:2px 2px 0 0"></i>` : ''}</span>${inside}</div>`
+export const glass = (inside, { list = false } = {}) => html`<div class=${`stg${list ? ' ls' : ''}`}>${inside}</div>`
 export const pictureOrList = (list, set) => html`<div class="sg" role="group" aria-label="Show as"><button type="button" class="ch" aria-pressed=${String(!list)} onclick=${() => set(false)}>Picture</button><button type="button" class="ch" aria-pressed=${String(list)} onclick=${() => set(true)}>List</button></div>`
 /** The chips and the search field under the glass. chips: [{key, name, n}] */
 export const filters = ({ chips, on, pick, q, search, label }) => html`<div class="tg mft"><div role="group" aria-label="Show">${chips.map((c) => html`<button type="button" class="ch" key=${c.key} aria-pressed=${String(on === c.key)} onclick=${() => pick(c.key)}>${c.name}${c.n === null ? '' : html` <span>${c.n}</span>`}</button>`)}</div><label class="vh" for="mq">${label}</label><input id="mq" class="fd" type="search" placeholder="Search" autocomplete="off" value=${q} oninput=${(_e, i) => search(i.value)}></div>`

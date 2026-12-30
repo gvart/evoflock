@@ -8,7 +8,7 @@ import { clock, date, DAY, midnight, weekday, when } from '../lib/time.js'
 import { ask, icon, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
-export const SPARK = 'M10 3l1.800 5.200L17 10l-5.200 1.800L10 17l-1.800-5.200L3 10l5.200-1.800z', CLIP = 'M13 6l-6 6a2 2 0 0 0 3 3l6-6a4 4 0 0 0-6-6l-6 6'
+export const CLIP = 'M13 6l-6 6a2 2 0 0 0 3 3l6-6a4 4 0 0 0-6-6l-6 6'
 export const short = (s, n = 90) => { const l = String(s ?? '').replace(/\s+/g, ' ').trim(); return l.length > n ? `${l.slice(0, n - 1).trimEnd()}…` : l }
 export const and = (l) => (l.length < 2 ? l[0] ?? '' : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
 export const nameIn = (who) => who?.name ?? (who ? `Agent ${who.id}` : 'You')
@@ -108,7 +108,6 @@ export const EACH = 'mon,tue,wed,thu,fri,sat,sun', WORK = 'mon,tue,wed,thu,fri',
 const DAY_NAMES = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' }
 export const daysSay = (key) => (key === EACH ? 'Every day' : key === WORK ? 'On workdays' : key === END ? 'At weekends' : key.includes(',') ? `On ${and(key.split(',').map((d) => DAY_NAMES[d].slice(0, 3)))}` : `Every ${DAY_NAMES[key]}`)
 export const dayOptions = (now) => [...new Set([EACH, WORK, END, ...Object.keys(DAY_NAMES), now])].map((value) => ({ value, label: daysSay(value) }))
-export const repeatSays = (r) => `${daysSay(r.days.join())} at ${r.time}${r.zone === zoneHere() ? '' : ` (${r.zone.split('/').pop().replace(/_/g, ' ')})`}`
 /** The choices of when a project without an end is taken up, and when it reports. `set` gets what was changed. */
 export const rhythmPicks = (r, set, id = 'rt') => html`<label>Works on it ${pick({ value: r.days.join(), label: 'Works on it', options: dayOptions(r.days.join()), onchange: (v) => set({ days: v.split(',') }) })}</label><label>at ${timeField({ id, value: r.time, onchange: (v) => set({ time: v }) })}</label><label>Reports to you ${pick({ value: r.report, label: 'Reports to you', options: Object.keys(DAY_NAMES).map((value) => ({ value, label: daysSay(value).toLowerCase().replace(/ (.)/, (x) => x.toUpperCase()) })), onchange: (v) => set({ report: v }) })}</label>`
 const MOST = ['2', '4', '10', '20', '50', '']

@@ -59,8 +59,6 @@ export function deeds(w) {
   // when the rest was in a wake that is not over is not known: that it is now, is
   return out.map((d) => ({ now, ...d, wake: w.id }))
 }
-/** Where a reason of /needs is seen to. */
-export const reasonTo = (r, id, href) => ({ asks: href('needs', { sub: `c${id}` }), odd: href('said', { c: id }), wrote: null, failed: r.what === 'login' ? href('models') : href('limits', { c: id }), spends: href('limits', { c: id }) })[r.kind]
 /** "rests until 18:20" */
 export function hereNow(c, s) {
   if (c.onTask) return s.word
