@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.1](https://github.com/gvart/evoflock/compare/v0.25.0...v0.25.1) (2026-12-30)
+
+
+### Fixed
+
+* take the signs of a generated look out of the app ([#328](https://github.com/gvart/evoflock/issues/328)) ([05d83e1](https://github.com/gvart/evoflock/commit/05d83e19d3e214f8b304ede7ba23a93799cbfa73))
+
 ## [0.25.0](https://github.com/gvart/evoflock/compare/v0.24.0...v0.25.0) (2026-12-30)
 
 
