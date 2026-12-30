@@ -13,7 +13,7 @@ const MAX_TEXT = 600;
 const MAX_TRIED = 12; // of what was tried in a project without an end, told in a wake
 
 type File = { id: string; name: string; size: number };
-type Step = { step: number; title: string; about: string; who: string; /** it was handed in and is with somebody else now: to be checked, or to be sent out */ station?: "check" | "out"; /** who did the work */ builtBy?: string; /** how often a check sent it back */ rounds?: number; /** the pull request that carries its work, as owner/project#12, and the commit of it that was checked */ pullRequest?: string; checkedAt?: string; /** an agent that comes only for this step and was called for it */ calls?: string; /** names of the project's files it was given */ takes?: string[]; state: string; after: number[]; /** it rests until the lab has the results of these drafts */ waitsForLab?: string[]; /** it was put aside for now, and why */ aside?: string; result?: string; files?: File[]; said?: string; asked?: { question: string; answer: string }[];
+type Step = { step: number; title: string; about: string; who: string; /** it was handed in and is with somebody else now: to be checked, or to be sent out */ station?: "check" | "out"; /** who did the work */ builtBy?: string; /** how often a check sent it back */ rounds?: number; /** the pull request that carries its work, as account/project#12, and the commit of it that was checked */ pullRequest?: string; checkedAt?: string; /** an agent that comes only for this step and was called for it */ calls?: string; /** names of the project's files it was given */ takes?: string[]; state: string; after: number[]; /** it rests until the lab has the results of these drafts */ waitsForLab?: string[]; /** it was put aside for now, and why */ aside?: string; result?: string; files?: File[]; said?: string; asked?: { question: string; answer: string }[];
   /** only in a project without an end: what should get better, and once it was tried whether it did */ hope?: string; helped?: string; learned?: string; /** when to look whether it helped, and whether that is now */ lookAt?: string | null; due?: boolean };
 /** Of a project without an end: when it is taken up, how much was tried since the last report, and how much of its week is used (1: all). */
 export type Endless = { days: string[]; time: string; zone: string; nextTurn: string | null; nextReport: string | null; tried: number; helped: number; used: number; reportDue?: { from: string; to: string; tried: number; helped: number }; lastReport?: string };
@@ -284,7 +284,7 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
       text: atMost(2000).optional().describe("up to 2000 characters; for progress up to 200"),
       files: z.array(z.string()).max(20).optional().describe("for hand_in and progress: paths in your home, up to 100 MB each"),
       options: z.array(z.string().min(1).max(100)).max(6).optional().describe("for ask"),
-      pull_request: z.string().max(300).optional().describe("for hand_in: the pull request with this work, like owner/project#12 or its address"),
+      pull_request: z.string().max(300).optional().describe("for hand_in: the pull request with this work, like account/project#12 or its address"),
       drafts: z.array(z.string().max(80)).max(20).optional().describe("for wait: the names of your drafts, as you gave them to train_draft"),
       ...HELPED,
       done: z.number().int().optional().describe("for progress"),
