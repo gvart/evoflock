@@ -2108,6 +2108,18 @@ Hand a project over with `handsOff: true`, and its team stops asking you. You ta
 - **Turn it on or off at any time.** Turned on while it runs, results that waited for your yes count as done. Turned off, the team asks again as it did before.
 - Together with [roles](#nobody-passes-their-own-work) this is how a team runs something by itself: nobody passes their own work, and nobody waits for you.
 
+### What you see of such a team
+
+A project with roles, or one that was handed over, opens as a board by where each ticket is: **Next**, **Being built**, **Being checked**, **Going out** and **Live**. A ticket says who has it, who built and checked it, and how often it was sent back. Press one to read it.
+
+Beside the board:
+
+- **The team**, each with its role and what it does right now.
+- **Where you are involved**: your sentences, each with "Remove", and a field to add one. "Ask me as every team does" turns "told, not asked" off; a team that still asks has "Tell me, don't ask me" there.
+- **How it runs**: the places from the project's page, and whether they answered after the last change.
+- **The week in numbers**: how much went out and was taken back, and for each of the team how much it handed in, checked, sent back and sent out. The home counts these from its own notes (`work` in the project), not from what the team says. A project without an end has them for each weekly report too (`work` in a report).
+- **Decided without you**, the newest first. "Ask me next time" puts the decision into your sentences as "Ask me before: …", so the team asks you about it from then on.
+
 ### One talk, and a team has it
 
 You don't fill in a form for any of this. Tell the agent that [looks after your home](#the-one-that-looks-after-your-home) what you want, in either of two ways:

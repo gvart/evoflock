@@ -11,6 +11,7 @@ import { html } from '../lib/view.js'
 import { roomOf } from '../lib/chat.js'
 import { placeOf } from '../lib/places.js'
 import { listOf } from './projects-list.js'
+import { isTeam, teamBoard, teamSide } from './projects-team.js'
 import { endlessFirst, endlessGoes, endlessPlanning, endlessSub, endlessWants } from './projects-endless.js'
 import { able, and, change, copy, face, files, filesOf, KINDS_OF, limitPicks, nameIn, paidBy, short, soon } from './jobs-parts.js'
 
@@ -215,6 +216,8 @@ export function log(cx, p) {
 }
 function running(cx, p, w) {
   const over = OVER.includes(p.state)
+  // a team that runs it by itself: every ticket by where it is, and beside it the team, where you are asked, and the week
+  if (isTeam(p)) return html`${w.map((x) => wants(cx, p, x))}<div class="jrn tm"><div class="jrm">${over ? result(p) : ''}${teamBoard(p, cx.state.sel ? selected(cx, p) : null, (s) => cx.set({ sel: s.id, form: null }))}${cx.state.sel ? stepBox(cx, p, selected(cx, p)) : ''}${over ? '' : html`<div class="tg jmr">${adds(cx, p)}</div>`}${log(cx, p)}</div><div class="tsa">${teamSide(cx, p, !over)}${gets(cx, p)}</div></div>`
   return html`${w.map((x) => wants(cx, p, x))}<div class=${`jrn${p.alone ? ' solo' : ''}`}><div class="jrm">${over ? result(p) : ''}${p.alone ? stepList(cx, p) : html`${isPhone() ? html`<h2 class="lnh">Who does what</h2>` : ''}<div class="lnb">${board(cx, p, true)}</div>${stepBox(cx, p, selected(cx, p))}`}${over ? '' : html`<div class="tg jmr">${adds(cx, p)}</div>`}${log(cx, p)}</div>${gets(cx, p)}</div>`
 }
 function sub(p) {

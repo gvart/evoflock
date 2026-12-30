@@ -44,11 +44,17 @@ export type StepView = {
 export type Rhythm = Repeat & { report: Day }
 export type Helped = 'yes' | 'no' | 'unclear'
 /** One week of it: what came of it, counted here, and what the one in charge says about it (null: not written yet). */
-export type Report = { id: number; from: number; at: number; text: string | null; writtenAt: number | null; files: FileRef[]; tried: number; helped: number; spent: number; week: number; hours: number }
+/** What a team with roles did in a stretch of time, counted by the home from its own notes and not by the team. */
+export type TeamWork = { from: number; /** how often something went out, and was taken back */ out: number; back: number; /** tickets that came in from outside */ came: number; /** how often a place did not answer after something went out */ broke: number
+  members: { who: Who; role: Role | 'lead' | null; /** handed in to be checked */ built: number; /** said that a piece of work is good */ passed: number; /** sent a piece of work back */ sentBack: number; /** sent out */ sent: number }[]
+  /** what it decided without its person, the newest first */ decided: { id: number; at: number; by: Who | null; step: number | null; text: string }[] }
+export type Report = { id: number; from: number; at: number; text: string | null; writtenAt: number | null; files: FileRef[]; tried: number; helped: number; spent: number; week: number; hours: number; /** of a team with roles */ work: TeamWork | null }
 export type Endless = { rhythm: Rhythm; /** when it is taken up next; null before it starts */ turnAt: number | null; /** when the next report is due, and a new week of its limits begins */ reportAt: number | null; /** since it began */ tried: number; helped: number; /** in this week so far */ now: { tried: number; helped: number }; /** the newest first */ reports: Report[] }
 export type Progress = { at: number; text: string; done: number | null; of: number | null; files: FileRef[] }
 export type ProjectView = {
   id: number; name: string; about: string; /** what the owner gave with it, for the whole team */ files: FileRef[]; state: ProjectState; /** why it is paused */ why: 'person' | 'money' | null; /** null: the owner is in charge */ lead: Who | null; team: Who[]; /** who has which role; without a checker nothing is checked by another one */ roles: { who: Who; role: Role }[]
+  /** of a team with roles: what it did in the last seven days, or in this week of one without an end */ work: TeamWork | null
+  /** what the looks after the last sending out found */ runs: { looking: number; last: { what: 'held' | 'does not answer'; at: number; step: number | null } | null }
   /** the team is told and not asked: the plan begins by itself and no result waits for a yes. Only what `involve` names comes to the owner, in their own words, */ /** how the thing it looks after works; null: nobody wrote that down */ page: Page | null; handsOff: boolean; involve: string[]; /** and what it decided without them, the newest first */ decided: { id: number; at: number; by: Who | null; step: number | null; text: string }[]
   show: 'each' | 'end'; /** the most it may cost, in dollars */ most: number | null; spent: number; /** what those who work on it have to have, as their files said, and which connection of that is missing */ needs: { who: Who; lack: Lack }[]; /** whose work costs nothing that is counted: a plan, or a model without a price */ uncounted: Who[]
   /** what those on a plan may use of its week for it, 0 to 1, and used */ mostWeek: number | null; week: number; /** for those of whom neither money nor a plan says anything: how long they may be awake for it, in hours, and were */ mostHours: number | null; hours: number
@@ -300,7 +306,7 @@ export class Projects {
     const cost = new Map(this.all<{ step: number; usd: number; week: number }>('SELECT step, sum(usd) AS usd, sum(week) AS week FROM works WHERE project = ? AND step IS NOT NULL GROUP BY step', p.id).map((r) => [r.step, r]))
     const made = new Map(this.all<{ step: number; made: string }>('SELECT step, made FROM works WHERE project = ? AND step IS NOT NULL AND made IS NOT NULL ORDER BY id', p.id).map((r) => [r.step, readStamp(r.made)?.mark ?? null]))
     return {
-      id: p.id, name: p.name, about: p.about, files: JSON.parse(p.files) as FileRef[], state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), roles: this.roles(p), page: this.pageOf(p), handsOff: p.hands_off === 1, involve: JSON.parse(p.involve) as string[], decided: this.all<{ id: number; at: number; by: number; by_life: number; step: number | null; text: string }>('SELECT * FROM decided WHERE project = ? ORDER BY id DESC LIMIT ?', p.id, SHOWN_DECIDED).map((d) => ({ id: d.id, at: d.at, by: this.whoIn(p, { creature: d.by, life: d.by_life }), step: d.step, text: d.text })), show: p.show, most: p.most, spent: cents(used.usd), mostWeek: p.most_week, week: Math.round(used.week * 1000) / 1000, mostHours: p.most_hours, hours: Math.round(used.hours * 10) / 10,
+      id: p.id, name: p.name, about: p.about, files: JSON.parse(p.files) as FileRef[], state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), roles: this.roles(p), page: this.pageOf(p), handsOff: p.hands_off === 1, involve: JSON.parse(p.involve) as string[], decided: this.all<{ id: number; at: number; by: number; by_life: number; step: number | null; text: string }>('SELECT * FROM decided WHERE project = ? ORDER BY id DESC LIMIT ?', p.id, SHOWN_DECIDED).map((d) => ({ id: d.id, at: d.at, by: this.whoIn(p, { creature: d.by, life: d.by_life }), step: d.step, text: d.text })), work: this.workOf(p, p.endless && p.week_from ? p.week_from : this.now() - 7 * DAY, this.now() + 1), runs: this.runsOf(p), show: p.show, most: p.most, spent: cents(used.usd), mostWeek: p.most_week, week: Math.round(used.week * 1000) / 1000, mostHours: p.most_hours, hours: Math.round(used.hours * 10) / 10,
       needs: this.needsOf(p),
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
       plan: p.plan, gives: p.gives, fresh: steps.filter((s) => this.isNew(p, s)).length, still: this.noPlan(p),
@@ -317,7 +323,22 @@ export class Projects {
     return this.one<{ tried: number; helped: number }>("SELECT count(CASE WHEN handed_at >= ?2 THEN 1 END) AS tried, count(CASE WHEN helped = 'yes' AND helped_at >= ?2 THEN 1 END) AS helped FROM steps WHERE project = ?1 AND state IN ('done', 'shown')", p.id, since)!
   }
   private reportsOf(p: Project, many: number): Report[] {
-    return this.all('SELECT * FROM reports WHERE project = ? ORDER BY id DESC LIMIT ?', p.id, many).map((r) => ({ id: r.id as number, from: r.from_at as number, at: r.at as number, text: r.text as string | null, writtenAt: r.written_at as number | null, files: JSON.parse(r.files as string) as FileRef[], tried: r.tried as number, helped: r.helped as number, spent: cents(r.usd as number), week: Math.round((r.week as number) * 1000) / 1000, hours: Math.round((r.hours as number) * 10) / 10 }))
+    return this.all('SELECT * FROM reports WHERE project = ? ORDER BY id DESC LIMIT ?', p.id, many).map((r) => ({ id: r.id as number, from: r.from_at as number, at: r.at as number, text: r.text as string | null, writtenAt: r.written_at as number | null, files: JSON.parse(r.files as string) as FileRef[], tried: r.tried as number, helped: r.helped as number, spent: cents(r.usd as number), week: Math.round((r.week as number) * 1000) / 1000, hours: Math.round((r.hours as number) * 10) / 10, work: this.workOf(p, r.from_at as number, r.at as number) }))
+  }
+  /** Counted from the notes of the project between two moments; null where nobody has a role and nothing was handed over. */
+  private workOf(p: Project, from: number, to: number): TeamWork | null {
+    const roles = new Map(this.all<{ creature: number; role: Role }>('SELECT creature, role FROM team WHERE project = ? AND role IS NOT NULL', p.id).map((r) => [r.creature, r.role]))
+    if (!roles.size && p.hands_off !== 1) return null
+    const rows = this.all<{ by: number | null; what: string; n: number }>('SELECT by, what, count(*) AS n FROM log WHERE project = ? AND at >= ? AND at < ? GROUP BY by, what', p.id, from, to)
+    const n = (what: string, by?: number) => rows.filter((r) => r.what === what && (by === undefined || r.by === by)).reduce((a, r) => a + r.n, 0), lead = leadOf(p)
+    return { from, out: n('sent out'), back: n('taken back'), came: n('came in'), broke: n('does not answer'),
+      members: this.team(p).map((l) => ({ who: this.whoIn(p, l)!, role: roles.get(l.creature) ?? (lead?.creature === l.creature ? 'lead' as const : null), built: n('to check', l.creature), passed: n('checked', l.creature), sentBack: n('not passed', l.creature), sent: n('sent out', l.creature) })),
+      decided: this.all<{ id: number; at: number; by: number; by_life: number; step: number | null; text: string }>('SELECT * FROM decided WHERE project = ? AND at >= ? AND at < ? ORDER BY id DESC LIMIT ?', p.id, from, to, SHOWN_DECIDED).map((d) => ({ id: d.id, at: d.at, by: this.whoIn(p, { creature: d.by, life: d.by_life }), step: d.step, text: d.text })) }
+  }
+  /** Whether what went out last still answers: how many looks are still to come, and what the last one found. */
+  private runsOf(p: Project): { looking: number; last: { what: 'held' | 'does not answer'; at: number; step: number | null } | null } {
+    const last = this.one<{ what: 'held' | 'does not answer'; at: number; step: number | null }>("SELECT what, at, step FROM log WHERE project = ? AND what IN ('held', 'does not answer') ORDER BY id DESC LIMIT 1", p.id)
+    return { looking: (this.one('SELECT count(DISTINCT step) AS n FROM looks WHERE project = ?', p.id) as { n: number }).n, last: last ? { what: last.what, at: last.at, step: last.step } : null }
   }
   private endlessOf(p: Project): Endless | null {
     return p.endless ? { rhythm: JSON.parse(p.rhythm!) as Rhythm, turnAt: p.turn_at, reportAt: p.report_at, ...this.counts(p), now: this.counts(p, p.week_from), reports: this.reportsOf(p, REPORTS) } : null

@@ -907,6 +907,9 @@ test('what a builder hands in goes to a checker and then to the operator, and th
   const s = step(all, p.id, 1)
   assert.deepEqual([s.state, s.station, s.who?.name, s.builtBy?.name, s.checkedBy?.name, s.sentBy?.name], ['done', null, 'Moss', 'Moss', 'Pip', 'Fern'])
   assert.deepEqual(states(p.id), ['done', 'ready'])
+  // the home counts the week from its own notes, not from what the team says
+  const w = all.get(p.id).work!
+  assert.deepEqual([w.out, w.back, w.members.map((m) => [m.who.name, m.role, m.built, m.passed, m.sentBack, m.sent])], [1, 0, [['Alba', 'lead', 0, 0, 0, 0], ['Moss', 'builder', 1, 0, 0, 0], ['Pip', 'checker', 0, 1, 0, 0], ['Fern', 'operator', 0, 0, 0, 1]]])
   // the last step is shown to their person after the stations, as in any project
   act(2, 'hand_in', { step: 2, text: 'Paying works.' })
   act(3, 'pass', { step: 2, text: 'Paid with a test card.' })
