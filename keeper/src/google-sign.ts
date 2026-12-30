@@ -3,7 +3,7 @@ import { Refused } from './formats.ts'
 
 /** The sign-in at Google for a YouTube channel, with the key a person made for themselves there. It ends in the browser at
  *  an address of this computer, or of none, and then the person pastes it. What it gives is kept as the secret `grant`. */
-export const GOOGLE = { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', api: 'https://www.googleapis.com/youtube/v3', upload: 'https://www.googleapis.com/upload/youtube/v3', video: 'https://youtu.be/', numbers: 'https://youtubeanalytics.googleapis.com/v2/reports' }
+export const GOOGLE = { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', revoke: 'https://oauth2.googleapis.com/revoke', api: 'https://www.googleapis.com/youtube/v3', upload: 'https://www.googleapis.com/upload/youtube/v3', video: 'https://youtu.be/', numbers: 'https://youtubeanalytics.googleapis.com/v2/reports' }
 export const GOOGLE_BACK = '/auth/google'
 const UPLOAD = 'https://www.googleapis.com/auth/youtube.upload', SEE = 'https://www.googleapis.com/auth/youtube.readonly', NUMBERS = 'https://www.googleapis.com/auth/yt-analytics.readonly'
 const NOWHERE = 1456, OPEN_MS = 20 * 60_000
@@ -19,6 +19,15 @@ export async function tokenOf(body: Record<string, string>, signal: AbortSignal)
   if (v.error === 'invalid_grant') throw new Refused(422, 'the sign-in at Google has ended. Sign in again on the page of this connection')
   if (v.error === 'invalid_client' || v.error === 'unauthorized_client') throw new Refused(422, 'Google does not know this Client ID and Client secret together. Copy both again')
   throw new Refused(502, `Google did not accept that${typeof v.error === 'string' && /^[a-z_]{1,40}$/.test(v.error) ? ` (${v.error})` : ''}`)
+}
+
+/** Ends at Google what a sign-in allowed, for a connection that is removed: YouTube's rules want it at once. False when Google did not
+ *  take it. One that has ended already is fine. As Google ties it to the account and the app, other sign-ins of the same account end too. */
+export async function revokeAt(token: string): Promise<boolean> {
+  try {
+    const r = await fetch(GOOGLE.revoke, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000), headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token }) })
+    return r.ok || (await r.json().catch(() => null) as { error?: unknown } | null)?.error === 'invalid_token'
+  } catch { return false }
 }
 
 /** Begins one: the address to open. `port`: where the browser finds this house on its own computer, or null. */

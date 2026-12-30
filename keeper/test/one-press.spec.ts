@@ -41,6 +41,8 @@ test('YouTube: one press, its own page, and it stands there; the way with a key 
   await first.getByRole('link', { name: /YouTube/ }).click()
   await title(page, 'YouTube')
   await expect(page.locator('#page input')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'YouTube Terms of Service' })).toBeVisible()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tube-new.png`, scale: 'css' })
   expect(await press(page, 'Connect YouTube')).toMatch(/You are signed in[^]*Evoflock can reach YouTube now/)
   await title(page, 'Tide and Clock')
   await expect(page.getByRole('radio', { name: /Ask me before each post/ })).toBeChecked()
@@ -63,6 +65,13 @@ test('YouTube: one press, its own page, and it stands there; the way with a key 
   await press(page, 'Sign in at Google')
   await expect(page.getByRole('button', { name: 'Sign in again' })).toBeVisible()
   expect(await list(page)).toHaveLength(1)
+  // removing it says what ends, and Google is told
+  await page.getByRole('button', { name: 'More for Tide and Clock' }).click()
+  await page.getByRole('menuitem', { name: 'Remove it' }).click()
+  await expect(page.getByRole('dialog')).toContainText('access at Google ends too')
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove it' }).click()
+  await expect.poll(async () => (await list(page)).length).toBe(0)
+  expect(s.revoked).toHaveLength(1)
   // an agent asks for "youtube"
   await page.goto(`${house.base}/#/connections/new/youtube`)
   await page.getByRole('link', { name: 'Use your own key' }).click()

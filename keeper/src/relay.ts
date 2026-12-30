@@ -15,8 +15,8 @@ import { boundOf, isOff } from './bounds.ts'
 import { checkOther, claudeRoute } from './claude-way.ts'
 import { makeTill, PAID, type End, type Paid } from './till.ts'
 import { FAR_BASE, FAR_HEADER, farHost, farOf } from './far.ts'
-import { creatureWith } from './connection-store.ts'
-import { keepKeysIn } from './grants.ts'
+import { creatureWith, readStore } from './connection-store.ts'
+import { forgetGone, keepKeysIn } from './grants.ts'
 import { keyFor } from './seal.ts'
 
 export { LAST_WAKE_MS, PAID } from './till.ts'
@@ -128,6 +128,9 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     return files
   }
   keepKeysIn(o.github && o.connections ? { file: o.github, key: keyFor(o.connections, 'connections'), what: 'newest keys for GitHub' } : null)
+  // the keys of a connection that was removed go with it, within a minute
+  const clean = () => { try { forgetGone(() => readStore(o.connections!).connections.map((c) => c.values.grant)) } catch (err) { console.error('the keys of removed connections:', (err as Error).message) } }
+  const cleaning = o.connections === undefined ? undefined : setInterval(clean, 60_000).unref()
   const connections = o.connections === undefined ? null : connectionRoutes(o.connections, openedAsks, openedUses, () => { try { return readDesk(o.dir).timeZone } catch { return 'UTC' } }, openedFiles, o.patient, (id) => !!boundOf(o.dir, id)?.strange)
   const claude = claudeRoute(o)
   /** theirs: it is what a provider said, in our words. With rules an error looks as in that format. */
@@ -546,7 +549,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     server.once('error', reject)
     server.listen(o.port, o.host ?? '0.0.0.0', () => {
       const addr = server.address()
-      resolve({ port: typeof addr === 'object' && addr ? addr.port : o.port, close: () => new Promise<void>((done) => { till.close(); claude.close(); asks?.close(); asks = null; uses?.close(); uses = null; server.close(() => done()); server.closeAllConnections(); for (const up of running) up.destroy() }) })
+      resolve({ port: typeof addr === 'object' && addr ? addr.port : o.port, close: () => new Promise<void>((done) => { clearInterval(cleaning); till.close(); claude.close(); asks?.close(); asks = null; uses?.close(); uses = null; server.close(() => done()); server.closeAllConnections(); for (const up of running) up.destroy() }) })
     })
   })
 }

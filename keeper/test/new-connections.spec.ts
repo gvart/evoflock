@@ -330,7 +330,7 @@ test('YouTube: a key of one\u2019s own, the sign-in at Google, and a video that 
   })
   await new Promise<void>((r) => google.listen(0, '127.0.0.1', r))
   const there = `http://127.0.0.1:${(google.address() as AddressInfo).port}`
-  Object.assign(GOOGLE, { token: `${there}/token`, api: there, numbers: `${there}/numbers` })
+  Object.assign(GOOGLE, { token: `${there}/token`, revoke: `${there}/revoke`, api: there, numbers: `${there}/numbers` })
   try {
     const wrong = await enter(page, '#/connections/new')
     await expect(page.getByRole('link', { name: /Instagram/ })).toHaveCount(1)

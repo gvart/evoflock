@@ -74,7 +74,7 @@ async function google(t: TestContext) {
     return fail(res, 404, {})
   })
   const was = { ...GOOGLE }, pause = PAUSE.ms
-  Object.assign(GOOGLE, { token: `${at}/token`, api: `${at}/api`, upload: `${at}/upload`, numbers: `${at}/numbers` }); PAUSE.ms = 5
+  Object.assign(GOOGLE, { token: `${at}/token`, revoke: `${at}/revoke`, api: `${at}/api`, upload: `${at}/upload`, numbers: `${at}/numbers` }); PAUSE.ms = 5
   t.after(() => { Object.assign(GOOGLE, was); PAUSE.ms = pause })
   return g
 }

@@ -82,9 +82,16 @@ async function rename(cx, x) {
   const ok = await dialog({ label: 'What do you call it?', view: (close, redraw) => html`<h2 class="dlh">What do you call it?</h2><form novalidate onsubmit=${async (e) => { e.preventDefault(); try { if (!name.trim()) throw new Error('Give it a name.'); await patch(`/connections/${x.id}`, { name: name.trim() }); close(true) } catch (err) { fail = sentence(err.message); redraw() } }}>${field({ id: 'crn', label: 'Name', value: name, max: 60, wrong: fail, hint: 'The agents see this name.', oninput: (v) => { name = v; fail = ''; redraw() } })}<div class="dlb"><button type="button" class="btn" onclick=${() => close()}>Keep it as it is</button><button type="submit" class="btn pri">Save</button></div></form>` })
   if (ok) void cx.reload()
 }
+const atGoogle = (x) => ['youtubeapp', 'gcal', 'youtube'].includes(x.kind)
+/** What removing ends elsewhere: Google ends all that one account allowed Evoflock, and nobody here knows which accounts are the same. */
+const endsToo = (cx, x) => {
+  if (!atGoogle(x)) return 'The account itself stays as it is.'
+  const more = x.kind === 'youtube' ? [] : cx.data.connections.filter((y) => y.id !== x.id && (y.kind === 'youtubeapp' || y.kind === 'gcal'))
+  return `Evoflock’s access at Google ends too, and your account stays as it is.${more.length ? ` If ${names(more.map((y) => y.name))} ${more.length === 1 ? 'uses' : 'use'} the same Google account, you sign in there again.` : ''}`
+}
 async function remove(cx, x) {
   const who = x.who.map(nameHere)
-  if (await ask({ title: `Remove ${x.name}?`, text: `Its key is deleted here${who.length ? `, and ${names(who)} can’t use it any more` : ''}. The account itself stays as it is.`, yes: 'Remove it', no: 'Keep it', red: true }) && await did(() => del(`/connections/${x.id}`), `${x.name} is removed.`)) { if (cx.sub[0]) cx.go('connections'); else void cx.reload() }
+  if (await ask({ title: `Remove ${x.name}?`, text: `Its key is deleted here${who.length ? `, and ${names(who)} can’t use it any more` : ''}. ${endsToo(cx, x)}`, yes: 'Remove it', no: 'Keep it', red: true }) && await did(() => del(`/connections/${x.id}`), (r) => `${x.name} is removed.${r?.note ? ` ${r.note}` : ''}`)) { if (cx.sub[0]) cx.go('connections'); else void cx.reload() }
 }
 const items = (cx, x) => [!cx.sub[0] && { icon: 'open', text: 'Open it', do: () => cx.go('connections', { sub: x.id }) }, x.usable && { icon: 'play', text: 'Try it', key: 't', do: () => { cx.state.d ??= fresh(); void test(cx, x) } }, { icon: 'pen', text: 'Rename it', do: () => rename(cx, x) }, '-', { icon: 'trash', text: 'Remove it', bad: true, do: () => remove(cx, x) }].filter(Boolean)
 function asks(cx, x) {

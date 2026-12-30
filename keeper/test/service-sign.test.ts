@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { kindsHere } from '../src/connections.ts'
 import { KINDS } from '../src/connection-kinds.ts'
-import { keepKeysIn } from '../src/grants.ts'
+import { forgetGone, keepKeysIn } from '../src/grants.ts'
 import { signIns } from './fixtures/sign-ins.ts'
 import { plain, world } from './fixtures/tools-world.ts'
 
@@ -49,6 +49,9 @@ test('Notion: one press, nothing registered before, and the key is made new by t
   h.s.forget()
   await Promise.all([1, 2].map((i) => h.use(id, 'search', { q: String(i) })))
   assert.deepEqual([h.s.stolen, h.s.tokens.length - before], [false, 2])
+  // the keys of a connection that is gone are kept no longer
+  const kept = () => readFileSync(join(h.x.w.m.root, 'github.sealed'), 'latin1'), full = kept(); assert.equal(full.includes('SENTINEL'), false)
+  forgetGone(() => ['another one', undefined]); assert.ok(kept().length < full.length)
   // the same after a new start of the relay
   h.s.forget(); keepKeysIn({ file: join(h.x.w.m.root, 'github.sealed'), key: undefined } as never)
   t.diagnostic(readFileSync(join(h.x.w.m.root, 'github.sealed'), 'latin1').includes('SENTINEL') ? 'open' : 'sealed')
@@ -122,6 +125,14 @@ test('YouTube and Google Calendar: with the app of Evoflock, one connection per 
   h.s.ended = true; h.s.forget()
   assert.match((await h.tried(id)).say, /sign.in.*(ended|again)/i)
   assert.deepEqual([...kindsHere(h.x.dir)].filter((k) => /tube|cal/.test(k)).sort(), ['calendar', 'youtube'])
+  // removing it ends it at Google too, also when that cannot be reached or was over already
+  const n = h.s.revoked.length, two = (await h.list()).find((x) => x.name === 'Second')!.id
+  h.s.down = true
+  const off = await h.x.send({ do: 'connection-remove', id: two }); assert.ok(off.ok); assert.match(off.connect!.note!, /myaccount\.google\.com/)
+  h.s.down = false
+  const gone = await h.x.send({ do: 'connection-remove', id: cal.connect!.about!.id }); assert.deepEqual([gone.ok, gone.connect!.note], [true, undefined]); plain(gone)
+  assert.equal(h.s.revoked.length, n + 2); assert.match(h.s.revoked.at(-1)!, /^SENTINEL-next-/)
+  assert.deepEqual((await h.list()).map((x) => x.id), [id])
 })
 
 test('Buffer: one press, and what goes wrong is said', async (t) => {

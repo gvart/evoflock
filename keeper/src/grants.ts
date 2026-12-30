@@ -31,6 +31,14 @@ function keep(k: string, g: Grant): void {
   // it still works until the next start
   if (where) try { writeSealed(where, Object.fromEntries(newest)) } catch (err) { console.error('the newest keys of sign-ins could not be saved:', (err as Error).message) }
 }
+/** Forgets the keys of sign-ins that no connection has any more, as after removing it. `grants`: the ones that are still there. */
+export function forgetGone(grants: () => unknown[]): void {
+  if (!newest.size) return
+  const here = new Set(grants().map(markOfGrant)), gone = [...newest.keys()].filter((k) => !here.has(k))
+  if (!gone.length) return
+  for (const k of gone) newest.delete(k)
+  if (where) writeSealed(where, Object.fromEntries(newest))
+}
 /** The key as it is now. `renew` makes a new one. `was`: one that the service did not accept any more. */
 export async function keyNow(grant: unknown, name: string, renew: (g: Grant) => Promise<Grant>, was?: string): Promise<string> {
   const k = markOfGrant(grant), g = newest.get(k) ?? grantFrom(grant)
