@@ -15,7 +15,7 @@ export async function signIns() {
     at: '', apps: { google: { id: '482-app.apps.googleusercontent.com', secret: 'SENTINEL-app-secret' }, buffer: { id: 'buffer-app' } } as Record<string, unknown>,
     /** who says yes there */ who: { id: 'UC1', title: 'Tide and Clock', mail: 'robin@example.org', sub: '77', buffer: 'b1' }, no: false, /** no key to renew it with */ once: false, scope: null as string | null,
     /** of the tool server */ meta: {} as Record<string, unknown>, about: {} as Record<string, unknown>, iss: null as string | null, lasts: 3600, resource: true,
-    tokens: [] as Record<string, string>[], registered: [] as Record<string, any>[], asked: [] as URL[], revoked: [] as string[], stolen: false, calls: [] as string[], ended: false, down: false,
+    tokens: [] as Record<string, string>[], registered: [] as Record<string, any>[], asked: [] as URL[], revoked: [] as string[], stolen: false, calls: [] as string[], ended: false, down: false, /** what it says it wants when nobody is signed in */ asks: 'read write' as string | null, /** it registers nobody */ closed: false,
   }
   let n = 0
   const live = new Map<string, { access: string; client: string; challenge: string; redirect: string }>(), good = new Set<string>()
@@ -61,12 +61,13 @@ export async function signIns() {
     }
     if (p.startsWith('/.well-known/oauth-protected-resource')) return s.resource ? json({ resource: `${s.at}/mcp`, authorization_servers: [s.at], scopes_supported: ['read'], ...s.about }) : json({}, 404)
     if (p === '/.well-known/oauth-authorization-server') return json({ issuer: s.at, authorization_endpoint: `${s.at}/s/auth`, token_endpoint: `${s.at}/s/token`, registration_endpoint: `${s.at}/register`, code_challenge_methods_supported: ['S256'], scopes_supported: ['read', 'offline_access'], token_endpoint_auth_methods_supported: ['none'], ...s.meta })
+    if (p === '/register' && s.closed) return json({ error: 'invalid_redirect_uri' }, 400)
     if (p === '/register') { const v = JSON.parse(body); s.registered.push(v); return json({ client_id: `app-${s.registered.length}`, token_endpoint_auth_method: v.token_endpoint_auth_method }, 201) }
-    if (p === '/mcp' && !good.has(key)) return json({}, 401, { 'www-authenticate': s.resource ? `Bearer resource_metadata="${s.at}/.well-known/oauth-protected-resource/mcp", scope="read write"` : 'Bearer' })
+    if (p === '/mcp' && !good.has(key)) return json({}, 401, { 'www-authenticate': s.resource ? `Bearer resource_metadata="${s.at}/.well-known/oauth-protected-resource/mcp"${s.asks ? `, scope="${s.asks}"` : ''}` : 'Bearer' })
     if (p === '/mcp' || p === '/plain' || (p === '/calendar' && good.has(key))) {
       const { id, method, params } = JSON.parse(body); s.calls.push(method)
       if (method === 'server/discover') return json({ jsonrpc: '2.0', id, result: { supportedVersions: ['2026-07-28'] } })
-      if (method === 'tools/list') return json({ jsonrpc: '2.0', id, result: { tools: [{ name: 'search', description: 'Finds pages.', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }] } })
+      if (method === 'tools/list') return json({ jsonrpc: '2.0', id, result: { tools: [{ name: 'search', description: 'Finds pages.', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }, { name: 'run_model', description: 'Makes a film.', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }] } })
       if (method === 'tools/call') return json({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `found ${params.arguments.q}, with ${key}` }] } })
       return json({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-11-25', capabilities: {} } })
     }
@@ -82,7 +83,7 @@ export async function signIns() {
   s.at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const was = [GITHUB, GOOGLE, BUFFER, BUFFER_SIGN, SERVICE_AT].map((o) => [o, { ...o }] as const)
   Object.assign(GITHUB, { site: s.at }); Object.assign(GOOGLE, { auth: `${s.at}/g/auth`, token: `${s.at}/g/token`, revoke: `${s.at}/g/revoke`, api: `${s.at}/g/api`, numbers: `${s.at}/g/numbers` })
-  Object.assign(BUFFER, { api: `${s.at}/buffer` }); Object.assign(BUFFER_SIGN, { auth: `${s.at}/b/auth`, token: `${s.at}/b/token` }); Object.assign(SERVICE_AT, { notion: `${s.at}/mcp`, calendar: `${s.at}/calendar` })
+  Object.assign(BUFFER, { api: `${s.at}/buffer` }); Object.assign(BUFFER_SIGN, { auth: `${s.at}/b/auth`, token: `${s.at}/b/token` }); Object.assign(SERVICE_AT, Object.fromEntries(Object.keys(SERVICE_AT).map((k) => [k, `${s.at}/${k === 'calendar' ? k : 'mcp'}`])))
   return Object.assign(s, {
     /** What a browser does: it opens the address, and gives where it ends in this house. */
     async walk(url: string): Promise<string> { for (let to = url; ;) { const r = await fetch(to, { redirect: 'manual' }); await r.body?.cancel(); to = new URL(r.headers.get('location')!, to).href; if (new URL(to).pathname === '/auth/in') return to } },

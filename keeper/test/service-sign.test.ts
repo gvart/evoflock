@@ -154,6 +154,37 @@ test('Buffer: one press, and what goes wrong is said', async (t) => {
   assert.equal((await h.x.send({ do: 'connection-change', id: r.connect!.about!.id, set: { values: { grant: 'typed' } } })).ok, false)
 })
 
+test('services with a tool server of their own: each has its address, asks for no more than it needs, and what costs money waits', async (t) => {
+  const h = await house(t), made = async (kind: string, more = {}) => { const r = await h.press({ kind, ...more }); assert.ok(r.ok, r.error); return { id: r.connect!.about!.id, q: h.s.asked.at(-1)!.searchParams, name: r.connect!.about!.name } }
+  assert.deepEqual(KINDS.filter((k) => k.at).map((k) => k.id), ['notionapp', 'fal', 'linear', 'jira', 'sentry', 'vercel', 'cloudflare', 'supabase'])
+  // an address from outside is not taken in place of its own
+  const lin = await made('linear', { address: 'https://elsewhere.example/mcp', trust: true })
+  assert.deepEqual([lin.name, lin.q.get('redirect_uri'), (await h.list())[0]!.values.address], ['Linear', `${h.s.at}/connect/back`, `${h.s.at}/mcp`])
+  await h.has(lin.id); h.x.free()
+  assert.match((await h.use(lin.id, 'search', { q: 'tide' })).text, /found tide/)
+  // of all that Atlassian offers only what agents need, and back to this computer itself, as other addresses are not let through there
+  h.s.resource = true; h.s.about = { scopes_supported: ['read:jira:agent-interface', 'delete:jira:agent-interface', 'read:trello:agent-interface', 'offline_access'] }; h.s.asks = null
+  const jira = await made('jira', { port: 8080 })
+  assert.deepEqual([jira.q.get('scope'), jira.q.get('redirect_uri')], ['read:jira:agent-interface offline_access', 'http://127.0.0.1:8080/auth/in'])
+  const far = await h.begin({ kind: 'jira' }); assert.equal(far.connect!.direct, false); assert.match(new URL(far.connect!.url!).searchParams.get('redirect_uri')!, /127\.0\.0\.1:1456/)
+  h.s.about = {}; h.s.asks = 'read write'
+  // one that registers nobody, but reads who Evoflock is on its own page
+  h.s.closed = true; assert.match((await h.begin({ kind: 'vercel' })).error!, /did not let Evoflock begin/)
+  h.s.meta = { client_id_metadata_document_supported: true }
+  assert.equal((await made('vercel')).q.get('client_id'), `${h.s.at}/connect/client.json`)
+  assert.match((await h.begin({ kind: 'jira' })).error!, /did not let Evoflock begin/)
+  h.s.closed = false; h.s.meta = {}
+  // fal says of its run that it only reads: it costs money, so it waits also where agents may act alone
+  const fal = await made('fal'); await h.has(fal.id)
+  assert.equal((await h.x.send({ do: 'connection-change', id: fal.id, set: { may: 'alone' } })).ok, true)
+  assert.match((await h.use(fal.id, 'search', { q: 'model' })).text, /found model/)
+  const run = await h.x.its.use(fal.id, { method: 'POST', path: '/tools/run_model', body: Buffer.from('{"q":"film"}').toString('base64') })
+  assert.ok(run.waits, 'a run waits for a yes')
+  // elsewhere the same word is believed
+  assert.match((await h.use(lin.id, 'run_model', { q: 'x' })).text, /found x/)
+  assert.equal([...kindsHere(h.x.dir)].includes('linear'), true)
+})
+
 test('every kind with a press leads to one with a key that is there', () => {
   for (const k of KINDS.filter((x) => x.signs === 'service')) { assert.ok(k.press && k.by, k.id); if (k.press.own) assert.ok(KINDS.some((y) => y.id === k.press!.own!.kind), k.id) }
 })

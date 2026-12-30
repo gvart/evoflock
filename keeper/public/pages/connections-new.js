@@ -9,12 +9,16 @@ import { LOCKED, NOT_YET, mayForm, nameHere, names, startOf, valueField, whoForm
 
 const signs = (k) => k.signs === 'github' || k.signs === 'service'
 const PARTS = [['press', 'Just sign in', 'Press Connect, sign in there, done.', signs], ['key', 'With a key or password', 'You copy it from the service.', (k) => !signs(k) && !k.own], ['own', 'Your own kinds', '', (k) => k.own]]
+/** What those with a press are for, so that a long list is quickly read. */
+const FOR = [['posts', 'Videos and posts'], ['plans', 'Plans and notes'], ['code', 'Code and websites'], [undefined, 'Anything else']]
 export const back = (href, words) => html`<a href=${href} aria-label=${words} class="btn cnb">${icon('back', 20, 2)}</a>`
 
 export function chooseKind(cx) {
-  const q = (cx.state.kq ?? '').trim().toLowerCase(), all = cx.data.kinds.filter((k) => !k.app && !k.old && `${k.name} ${k.about}`.toLowerCase().includes(q))
+  const q = (cx.state.kq ?? '').trim().toLowerCase()
+  const tiles = (l) => html`<div class="cng">${l.map((k) => html`<a class="cnk" key=${k.id} href=${cx.href('connections', { sub: ['new', k.id] })}>${sign(k.icon, 44)}<span><b class="el">${k.name}</b><span class="sm el">${k.about}</span>${k.usable ? '' : html`<span class="sm">Only kept, not used yet</span>`}</span></a>`)}</div>`
+  const all = cx.data.kinds.filter((k) => !k.app && !k.old && `${k.name} ${k.about}`.toLowerCase().includes(q))
   return html`<div class="cnp"><div class="cnh">${back(cx.href('connections'), 'All connections')}<h1>What do you want to connect?</h1><label class="vh" for="ck">Search</label><input id="ck" class="fd" type="search" placeholder="Search" value=${cx.state.kq ?? ''} oninput=${(e, el) => cx.set({ kq: el.value })}></div>
-${PARTS.map(([g, name, line, is]) => { const l = all.filter(is); return l.length ? html`<section key=${g} class="cnpt"><h2 class="h2">${name}</h2>${line ? html`<span class="sm">${line}</span>` : ''}<div class="cng">${l.map((k) => html`<a class="cnk" key=${k.id} href=${cx.href('connections', { sub: ['new', k.id] })}>${sign(k.icon, 44)}<span><b class="el">${k.name}</b><span class="sm el">${k.about}</span>${k.usable ? '' : html`<span class="sm">Only kept, not used yet</span>`}</span></a>`)}</div></section>` : '' })}
+${PARTS.map(([g, name, line, is]) => { const l = all.filter(is); return l.length ? html`<section key=${g} class="cnpt"><h2 class="h2">${name}</h2>${line ? html`<span class="sm">${line}</span>` : ''}${g === 'press' ? FOR.map(([p, words]) => { const some = l.filter((k) => k.part === p).sort((a, b) => (b.signs === 'github') - (a.signs === 'github')); return some.length ? html`<h3 class="lab" key=${words}>${words}</h3>${tiles(some)}` : '' }) : tiles(l)}</section>` : '' })}
 ${all.length ? '' : html`<p class="asn" role="status">No service like that here. You can make a kind of your own for it.</p>`}
 <a class="cnk cno" key="else" href=${cx.href('connections', { sub: 'kind' })}>${sign('spark', 44)}<span><b>Something else</b><span class="sm">Make your own kind: an icon, a form and a guide.</span></span></a></div>`
 }
