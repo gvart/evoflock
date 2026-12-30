@@ -1038,3 +1038,62 @@ test('a step carries its pull request, the check says which commit it saw, and o
   all.pause(p.id)
   assert.deepEqual(all.delivery(), { passes: [], undo: [], operators: [] })
 })
+
+// ---- told, not asked
+/** Handed over: Alba plans and leads, nobody waits for a yes. */
+const HANDED = { name: 'A shop', about: 'Keep the shop running', team: [1, 2, 3], lead: 1, most: 5, handsOff: true, involve: ['Ask me before anything costs money each month'], roles: { 2: 'builder', 3: 'checker' } }
+
+test('a project that was handed over begins with its plan, and no result waits for a yes', () => {
+  const { all, act, news, states } = world()
+  no(() => all.create({ ...HANDED, lead: null, steps: [{ title: 'Cart', who: 2, after: [] }] }), /needs an agent in charge/)
+  no(() => all.create({ ...HANDED, most: undefined }), /needs a limit/)
+  no(() => all.create({ ...HANDED, involve: 'everything' }), /a list of up to 20 sentences/)
+  const p = all.create(HANDED)
+  assert.deepEqual([p.state, p.handsOff, p.involve], ['planning', true, ['Ask me before anything costs money each month']])
+  news(2)
+  assert.match(String(act(1, 'plan', { steps: [{ title: 'Cart', who: 'Moss' }, { title: 'Pay', who: 'Moss' }] }).say), /begins at once: your person is told, not asked/)
+  assert.deepEqual([all.get(p.id).state, states(p.id), all.waiting()], ['running', ['ready', 'waits'], []])
+  assert.deepEqual(news(2), [['step', 1, true]])
+  act(2, 'hand_in', { step: 1, text: 'The cart.' })
+  act(3, 'pass', { step: 1, text: 'Tried it.' })
+  act(2, 'hand_in', { step: 2, text: 'Paying.' })
+  act(3, 'pass', { step: 2, text: 'Paid with a test card.' })
+  assert.deepEqual([all.get(p.id).state, states(p.id), all.waiting()], ['done', ['done', 'done'], []], 'the last step, too, is done without a yes')
+})
+
+test('only their own words bring a question to them; everything else is decided and kept for them to read', () => {
+  const { all, act, me, news } = world()
+  const p = all.create(HANDED)
+  act(1, 'plan', { steps: [{ title: 'Cart', who: 'Moss' }, { title: 'Pay', who: 'Moss' }] })
+  assert.deepEqual([all.seenBy(me(2))!.projects[0]!.handsOff, all.seenBy(me(2))!.projects[0]!.involve], [true, HANDED.involve])
+  no(() => act(2, 'ask', { step: 1, text: 'Blue or green buttons?' }), /is not asked in this project: decide it yourself.*only about this, in their words: 1\. "Ask me before anything costs money each month" If one of these/)
+  no(() => act(2, 'ask', { step: 1, text: 'Blue or green buttons?', rule: 2 }), /is not asked in this project/)
+  no(() => act(2, 'decide', { step: 1 }), /say what you decided/)
+  act(2, 'decide', { step: 1, text: 'Green buttons: they match the logo.' })
+  act(1, 'decide', { text: 'Moss builds, Pip checks, for the whole project.' })
+  assert.deepEqual(all.get(p.id).decided.map((d) => [d.by?.name, d.step, d.text]), [['Alba', null, 'Moss builds, Pip checks, for the whole project.'], ['Moss', 1, 'Green buttons: they match the logo.']])
+  // what they named still reaches them
+  act(2, 'ask', { step: 1, text: 'The payment service costs 20 dollars a month. Take it?', rule: 1 })
+  assert.deepEqual(all.waiting().map((w) => [w.kind, w.creature]), [['question', 2]])
+  // "ask me next time": one more sentence of theirs, and the team hears it
+  news(1); news(2); news(3)
+  const more = all.change(p.id, { involve: [...HANDED.involve, 'Ask me before the colours change'] })
+  assert.equal(more.involve.length, 2)
+  assert.deepEqual([news(1), news(3)], [[['involve', null, false]], [['involve', null, false]]])
+  // in a project as it always was, a decision can be kept too, and a question needs no rule
+  const usual = all.start(all.create({ ...SHOP, roles: undefined }).id)
+  act(2, 'ask', { project: 2, step: 1, text: 'Which currency?' })
+  assert.deepEqual([usual.handsOff, usual.involve, usual.decided], [false, [], []])
+})
+
+test('handing a running project over lets go what waited for a yes, and taking it back asks again', () => {
+  const { all, act } = world()
+  const p = all.start(all.create({ ...SHOP, roles: undefined, show: 'each' }).id)
+  act(2, 'hand_in', { step: 1, text: 'The cart.' })
+  assert.equal(all.waiting().length, 1)
+  all.change(p.id, { handsOff: true })
+  assert.deepEqual([all.waiting(), all.get(p.id).steps.map((s) => s.state)], [[], ['done', 'ready']])
+  all.change(p.id, { handsOff: false })
+  act(2, 'hand_in', { step: 2, text: 'Paying.' })
+  assert.deepEqual(all.waiting().map((w) => w.kind), ['result'])
+})
