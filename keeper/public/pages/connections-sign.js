@@ -8,6 +8,22 @@ const out = (href, words, cls = 'btn') => html`<a class=${cls} href=${href} targ
 /** What comes before the form, with the way there. */
 export const firstPart = (kind) => (!kind.first ? '' : html`<section class="cnfs" key="first"><h3 class="h2">${kind.first.title}</h3><p>${kind.first.text}</p><p>${out(kind.first.link.url, kind.first.link.name)}</p>${kind.first.more ? html`<p class="sm">${kind.first.more}</p>` : ''}</section>`)
 
+// where a server of one's own makes its keys: the way there needs the address that was typed
+const OWN = { homeassistant: ['Make a key in Home Assistant', 'It is in your profile there, under Security: a long-lived access token.', '/profile/security'], mastodon: ['Make a key at your Mastodon server', 'It is in the settings there, under Development: a new application, then its access token.', '/settings/applications/new'] }
+const siteOf = (v) => { try { const u = new URL(String(v ?? '').trim()); return /^https?:$/.test(u.protocol) && u.hostname.length > 3 ? u.origin : null } catch { return null } }
+/** The same as one step of the short form. */
+export function firstStep(kind, address) {
+  const own = OWN[kind.id], at = own && siteOf(address)
+  if (own) return html`<b>${own[0]}.</b> ${own[1]}${at ? html`<span class="cnsl">${out(at + own[2], 'Open the page with the keys')}</span>` : ''}`
+  return kind.first ? html`<b>${kind.first.title}.</b> ${kind.first.text}${kind.first.more ? ` ${kind.first.more}` : ''}<span class="cnsl">${out(kind.first.link.url, kind.first.link.name)}</span>` : ''
+}
+const AT = [[/@(gmail|googlemail)\.com$/i, 'Google', 'https://myaccount.google.com/apppasswords'], [/@(icloud|me|mac)\.com$/i, 'Apple', 'https://account.apple.com/account/manage'], [/@fastmail\.(com|fm)$/i, 'Fastmail', 'https://app.fastmail.com/settings/security/tokens'], [/@(yahoo\.[a-z.]+|ymail\.com)$/i, 'Yahoo', 'https://login.yahoo.com/account/security']]
+/** Where a mail service makes app passwords, as soon as its address says which one it is. */
+export function appPassword(address) {
+  const at = AT.find(([re]) => re.test(String(address ?? '').trim()))
+  return html`<b>Make an app password at your mail service.</b> Not the password of your account.${at ? html`<span class="cnsl">${out(at[2], `Open it at ${at[1]}`)}</span>` : ''}`
+}
+
 const GOOGLE = /^https:\/\/accounts\.google\.com\//
 let timer = null
 export const stopSign = () => { clearTimeout(timer); timer = null }

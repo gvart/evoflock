@@ -1435,7 +1435,9 @@ In container mode: `docker compose stop observatory`, then `docker compose run -
 
 ## Connections
 
-A connection is something a creature may use without having its password or key: a mailbox, a calendar, a service, a tool server, a folder on your own computer. It has a kind (many come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The addresses are:
+A connection is something a creature may use without having its password or key: a mailbox, a calendar, a service, a tool server, a folder on your own computer. It has a kind (many come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. With a service that wants a key, the form is short: how to get the key with a link to the right page, the fields it needs, and one button, **Check and save**. The key is tried at the service first. If it is refused, that stands at its field and nothing is saved. If it works, you see whose key it is or what is left of your plan, where the service says so, and a warning if the key may do more than agents need. If the service can't be reached, you can still keep it. A name of your own, the guide and what agents may do wait under **More settings**.
+
+The addresses are:
 
 | Address | What it does |
 |---|---|
@@ -1447,7 +1449,7 @@ A connection is something a creature may use without having its password or key:
 | `PUT /api/connections/<id>/creatures/<n>` `{give}` | gives it or takes it back |
 | `PUT /api/connections/creatures/<n>` `{asks}` | whether this creature has to ask you before it changes something with any of them; yes, until you say no |
 | `GET /api/connections/<id>/uses?before=<id>` | what was made with it, the newest first: who, when, what was called, the `file` the answer was kept in, and the cost. Kept for 60 days |
-| `POST /api/connections/test` with a form, `POST /api/connections/<id>/test` | makes one call that changes nothing |
+| `POST /api/connections/test` with a form, `POST /api/connections/<id>/test` | makes one call that changes nothing. `test` says `ok` and `say`, and where known `field` (whose value was refused) and `warn` |
 
 - **How a creature uses one.** It says which path to call. `keeper-relay` adds the secret, makes the call, and takes the secret out of the answer should the service repeat it. A call goes only to the address of that connection, and a redirect is told, not followed. The creature knows the relay by a token of its own in `control/connect.json`, which opens only what it was given.
 - **What it may do.** `look`: only calls that read, by their method, and for Telegram, Notion and tool servers by a list of what reads. `ask`: it may look by itself, and each call that changes, sends, pays or deletes waits for your yes. `alone`: everything.

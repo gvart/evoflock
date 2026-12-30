@@ -4,6 +4,7 @@ import { statSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { callWith, tryConnection } from './connection-call.ts'
+import { foundIn, tooLittle } from './connection-found.ts'
 import { mailFile, mailText, newMails, type MailNews, type MailText } from './connection-mail.ts'
 import { isSecret, kindOf, KINDS, outside, type Field, type Kind, type May, type Use, type Value, type Values } from './connection-kinds.ts'
 import { settingOf, type Obj, type Project } from './github-app.ts'
@@ -64,7 +65,7 @@ export type ConnectionAnswer = { projects?: ProjectView[]; /** of a sign-in with
   /** those of paired computers that do not ask first */ farFree?: number[]
   /** `gone`: whoever did it lives no more */ uses?: (Omit<UseView, 'life'> & { gone?: true })[]
   /** the oldest first */ news?: NewsItem[]; /** how far that was looked */ upTo?: number; mails?: MailNews; mail?: MailText; /** in base64 */ file?: string
-  /** which one a command was about */ about?: { id: string; name: string; kind: string }; test?: { ok: boolean; say: string }; /** by field, what is wrong with it */ wrong?: Record<string, string>; note?: string; /** where a person signs in */ url?: string }
+  /** which one a command was about */ about?: { id: string; name: string; kind: string }; test?: Tried; /** by field, what is wrong with it */ wrong?: Record<string, string>; note?: string; /** where a person signs in */ url?: string }
 /** A creature that lives here, its data folder, and where it reaches the relay. */
 export type Home = Place & { data: string; relay: string | null; /** it lives on a paired computer, which keeps its way in: here only the mark of its token is known, when one was made now */ far?: { mark?: string } }
 /** A creature of a paired computer, as the house is told of it for one command: which life it is in, and the mark of the token its computer made for it. */
@@ -277,6 +278,8 @@ export const kindsHere = (dir: string): ReadonlySet<string> => new Set(readStore
 export const connectionSecrets = (dir: string): string[] => readStore(dir).connections.flatMap((x) => (kindFor(x)?.fields ?? []).filter(isSecret).map((f) => x.values[f.id]).filter((v): v is string => typeof v === 'string' && v !== '').concat(secretsOfGrant(x.values.grant)))
 
 type AtRelay = { port: number; models: string }
+/** `field`: where the wrong value stands, if that is known. `warn`: it works, but could be better */
+export type Tried = { ok: boolean; say: string; field?: string; warn?: string }
 const sentenceOf = (m: string) => `${m[0]!.toUpperCase()}${m.slice(1)}${/[.!?]$/.test(m) ? '' : '.'}`
 /** What a service says, asked by the relay: the key of a sign-in is renewed again and again, and only one can hold the newest. */
 const atGithub = (relay: AtRelay | undefined, x: Connection, what: string) => byRelay(relay, `github/${x.id}/${what}`, 'GitHub cannot be asked right now')
@@ -416,14 +419,14 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       }
       case 'connection-test': {
         const x = c.id === undefined ? made(c.set) : known(), kind = itsKind(x)
-        const test = kind.signs === 'github' ? await atGithub(relay, x, 'try').then((v) => ({ ok: true, say: String(v.say) }), (err) => { if (!(err instanceof Refused)) throw err; return { ok: false, say: sentenceOf(err.message) } }) : kind.signs === 'service' ? await byRelay(relay, `signed/${x.id}/try`, 'It cannot be tried right now').then((v) => ({ ok: v.ok === true, say: String(v.say) })) : await tryIt(x, kind)
+        const { field, warn, ...test }: Tried = kind.signs === 'github' ? await atGithub(relay, x, 'try').then((v) => ({ ok: true, say: String(v.say) }), (err) => { if (!(err instanceof Refused)) throw err; return { ok: false, say: sentenceOf(err.message) } }) : kind.signs === 'service' ? await byRelay(relay, `signed/${x.id}/try`, 'It cannot be tried right now').then((v) => ({ ok: v.ok === true, say: String(v.say) })) : await tryIt(x, kind)
         if (c.id !== undefined) {
           // as it is now: it may have been changed meanwhile
           s = readStore(dir)
           const then = s.connections.find((y) => y.id === x.id)
           if (then && JSON.stringify(then.values) === JSON.stringify(x.values)) put({ ...then, test: { at: now(), ...test } })
         }
-        return yes({ about: about(x), test })
+        return yes({ about: about(x), test: { ...test, ...(warn ? { warn } : {}), ...(field && kind.fields.some((f) => f.id === field && !f.made) ? { field } : {}) } })
       }
       case 'connection-sign': {
         const x = known()
@@ -542,14 +545,14 @@ async function newsOf(x: Connection, v: Record<string, unknown>, relay?: AtRelay
 }
 
 /** One call that changes nothing, and what it says of the address and the secret. */
-async function tryIt(x: Connection, kind: Kind): Promise<{ ok: boolean; say: string }> {
+async function tryIt(x: Connection, kind: Kind): Promise<Tried> {
   if (!kind.use) return { ok: false, say: `${kind.name} cannot be tried: nothing can use it yet.` }
   if (hasTools(x.kind)) return tryConnection(x, TEST_MS)
   try {
     const r = await callWith(x, { method: 'GET', path: kind.test ?? '' }, { ms: TEST_MS, free: true })
-    if (r.status === 401 || r.status === 403) return { ok: false, say: 'It answers, but it does not accept the password or key.' }
+    if (r.status === 401 || r.status === 403) { const little = tooLittle(x.kind, r.body.toString('utf8')); return little ? { ok: false, say: little } : { ok: false, say: 'It answers, but it does not accept the password or key.', ...(r.status === 401 ? { field: 'secret' } : {}) } }
     if (kind.test === undefined) return r.status < 500 ? { ok: true, say: 'It answers. Whether the key is right shows when it is used.' } : { ok: false, say: `It answers with an error (${r.status}).` }
-    if (r.status >= 200 && r.status < 300) return { ok: true, say: 'It works.' }
+    if (r.status >= 200 && r.status < 300) return { ok: true, ...foundIn(x.kind, r.body.toString('utf8')) }
     return { ok: false, say: r.status >= 300 && r.status < 400 ? 'It sends us to another address. Type that one instead.' : `It answers with an error (${r.status}).` }
   } catch (err) {
     if (err instanceof NotCalled) return { ok: false, say: `No answer: ${err.message}.` }
