@@ -1018,7 +1018,7 @@ test('a step carries its pull request, the check says which commit it saw, and o
   no(() => act(3, 'pass', { step: 1, text: 'Tried it.', commit: 'abc1234' }), /all 40 characters/)
   act(3, 'pass', { step: 1, text: 'Tried it.', commit: C.toUpperCase() })
   assert.deepEqual(all.delivery().passes, [{ repo: 'gvart/tide-clock', number: 12, commit: C, ...me(4) }], 'for whoever sends it out, and nobody else')
-  assert.equal(all.seenBy(me(4))!.projects[0]!.steps[0]!.checkedAt, C)
+  assert.equal((all.seenBy(me(4))!.projects[0] as any).steps[0].checkedAt, C)
   // the operator sends it back: nothing may be merged until it is checked again, and the pull request stays with the step
   act(4, 'send_back', { step: 1, text: 'It does not build.' })
   assert.deepEqual(all.delivery().passes, [])
