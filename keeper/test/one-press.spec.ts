@@ -37,7 +37,8 @@ async function press(page: Page, name: string, role: 'link' | 'button' = 'link')
 test('YouTube: one press, its own page, and it stands there; the way with a key of one’s own is one step further', async ({ page }) => {
   const wrong = await enter(page, '#/connections/new')
   const first = page.locator('.cnpt', { hasText: 'Just sign in' })
-  await expect(first.locator('.cnk')).toHaveCount(6)
+  await expect(first.locator('.cnk')).toHaveCount(13)
+  await expect(first.locator('h3')).toHaveText(['Videos and posts', 'Plans and notes', 'Code and websites', 'Anything else'])
   await first.getByRole('link', { name: /YouTube/ }).click()
   await title(page, 'YouTube')
   await expect(page.locator('#page input')).toHaveCount(0)
@@ -124,7 +125,10 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]] as const) test(`th
     await page.screenshot({ path: `${process.env.SHOTS ?? info.outputDir}/${name}-${theme}.png`, fullPage: true })
   }
   await page.locator('.cnpt').first().waitFor(); await look('list')
-  for (const k of ['youtubeapp', 'mcpapp']) { await page.goto(`${house.base}/#/connections/new/${k}`); await page.locator('.ghs').waitFor(); await look(k) }
+  for (const k of ['youtubeapp', 'supabase', 'mcpapp']) { await page.goto(`${house.base}/#/connections/new/${k}`); await page.locator('.ghs').waitFor(); await look(k) }
+  await page.goto(`${house.base}/#/connections/new/fal`)
+  await press(page, 'Connect fal')
+  await expect(page.getByRole('radio', { name: /Ask me before each run/ })).toBeChecked(); await look('fal')
   await page.goto(`${house.base}/#/connections/new/notionapp`)
   await press(page, 'Connect Notion')
   await expect(page.getByRole('radio', { name: /Ask me before each change/ })).toBeChecked(); await look('notion')

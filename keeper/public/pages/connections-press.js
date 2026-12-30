@@ -57,7 +57,7 @@ export const guideFold = (text) => html`<details class="ghd"><summary>What the a
 
 // ---- the services
 const PLACES = { google: 'Google', buffer: 'Buffer' }, hostOf = (a) => { try { return new URL(a).host } catch { return 'its page' } }
-const howOf = (kind, more) => ({ look: '/connections/in', back: '/auth/in', caught: kind.by === 'google', place: PLACES[kind.by] ?? (kind.id === 'notionapp' ? 'Notion' : 'its page'), ...more })
+const howOf = (kind, more) => ({ look: '/connections/in', back: '/auth/in', caught: kind.by === 'google' || !!kind.local, place: PLACES[kind.by] ?? (kind.at ? kind.name : 'its page'), ...more })
 /** The kind that an address means. An agent asks for "youtube": where a press is enough, that comes first, and the key is one step further. */
 export function pressKind(kinds, sub) {
   if (sub[0] !== 'new' || sub[2] === 'key') return null
@@ -95,6 +95,6 @@ export function connectPress(cx, kind, back) {
 }
 /** Signing in again, on the page of the connection. */
 export function againPart(cx, x, kind, after) {
-  const place = kind.by === 'mcp' && kind.id !== 'notionapp' ? hostOf(x.values.address) : howOf(kind).place
+  const place = kind.by === 'mcp' && !kind.at ? hostOf(x.values.address) : howOf(kind).place
   return html`<div class="ghg">${cx.state.again ? press(cx, howOf(kind, { key: x.id, path: `/connections/${x.id}/in`, body: {}, place, made: () => { cx.set({ again: false }); after() } }), `Sign in at ${place}`, 'btn') : html`<button type="button" class="tx" onclick=${() => cx.set({ again: true })}>Sign in again</button>`}</div>`
 }

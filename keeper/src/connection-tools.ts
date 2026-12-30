@@ -13,7 +13,7 @@ import { FOLDER, folderPlace, tryFolder } from './tool-folder.ts'
 import { GITHUB_TOOLS, githubPlace, tryGithub } from './tool-github.ts'
 import { MAIL, mailPlace, tryMail } from './tool-mail.ts'
 import { mcpSays, mcpTool, mcpTools, useMcp } from './tool-mcp.ts'
-import type { May, Values } from './connection-kinds.ts'
+import { isPlaced, kindOf, type May, type Values } from './connection-kinds.ts'
 
 /** Connections that offer tools: GET /tools shows them, POST /tools/<name> uses one, with its inputs as JSON. That is the same
  *  for a mailbox, a calendar and any tool server. */
@@ -31,9 +31,11 @@ const OWN: Record<string, { tools: Tool[]; place(v: Values): string; test(at: At
 }
 const MAX_LIST = 30_000, MAX_NAMED = 500
 /** Kinds whose tools a server names itself: one on the web, with a key or where somebody signed in, or one that the app on a person's computer started for a program. */
-const signed = (kind: string) => kind === 'mcpapp' || kind === 'notionapp' || kind === 'gcal'
+const signed = (kind: string) => kind === 'mcpapp' || kind === 'gcal' || isPlaced(kind)
 /** Whether it is believed when it says that a tool only reads: a server somebody ticked, and those whose address and maker came with the app. */
-const believed = (kind: string, v: Values) => v.trust === true || kind === 'notionapp' || kind === 'gcal'
+const believed = (kind: string, v: Values) => v.trust === true || kind === 'gcal' || isPlaced(kind)
+/** Whether a tool that a server names only reads. What costs money never does, whatever it says of itself. */
+const onlyReads = (kind: string, v: Values, t: { name: string; reads: boolean }) => believed(kind, v) && t.reads && !kindOf(kind)?.pays?.includes(t.name)
 const served = (kind: string) => kind === 'mcp' || kind === 'program' || signed(kind)
 export const hasTools = (kind: string) => served(kind) || Object.hasOwn(OWN, kind)
 export const isToolCall = (kind: string, path: string) => (kind === 'mcp' ? /^\/tools(\/|$)/.test(path) : hasTools(kind))
@@ -71,7 +73,7 @@ export function fileOf(body: Buffer | undefined, at: At, n: number): File { cons
 /** The list of its tools. Where all of it is too long to read, only names, and each can be looked at by itself. */
 async function list(kind: string, at: At, one?: string): Promise<Answer> {
   const said = served(kind) ? await mcpSays(at) : ''
-  const all = served(kind) ? (await mcpTools(at)).map((t) => ({ name: t.name, about: t.about, ...(believed(kind, at.values) && t.reads ? { looks: true } : {}), inputs: t.input }))
+  const all = served(kind) ? (await mcpTools(at)).map((t) => ({ name: t.name, about: t.about, ...(onlyReads(kind, at.values, t) ? { looks: true } : {}), inputs: t.input }))
     : OWN[kind]!.tools.map((t) => ({ name: t.name, about: t.about, ...(t.looks ? { looks: true } : {}), ...(t.files ? { takes_files: true } : {}), ...(t.large ? { takes_large_files: true } : {}), ...(t.always ? { always_needs_a_yes: true } : {}), inputs: { type: 'object', properties: t.input, required: t.needs } }))
   const give = (v: unknown): Answer => { const r = answerOf(v); return { status: 200, headers: { 'content-type': r.type }, body: r.body } }
   if (one !== undefined) { const t = all.find((x) => x.name === one); if (!t) throw new Refused(404, `there is no tool ${JSON.stringify(one.slice(0, 100))}`); return give(t) }
@@ -95,7 +97,8 @@ export async function readyTool(kind: string, a: Call, at: At): Promise<Ready> {
     const t = await mcpTool(at, name)
     name = t.name
     // what a server says of itself is only believed where the person said so
-    looks = believed(kind, at.values) && t.reads
+    looks = onlyReads(kind, at.values, t)
+    always = !looks && kindOf(kind)?.always === true
     does = 'changes'; use = (back) => useMcp(at, t, inputs, back); lines = async () => linesOf(inputs, {}, []); kept = inputs
   } else {
     const t = OWN[kind]!.tools.find((x) => x.name === name)
