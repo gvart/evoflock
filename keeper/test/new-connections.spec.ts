@@ -129,13 +129,13 @@ test('a tick that did not work is taken back', async ({ page }) => {
 })
 
 test('what nothing can use yet is only kept, and says so', async ({ page }) => {
-  await enter(page, '#/connections/new/bluesky')
+  await enter(page, '#/connections/new/reddit')
   await expect(page.getByText('No agent can use it yet.')).toBeVisible()
   await expect(page.getByRole('checkbox')).toHaveCount(0)
   await page.getByLabel('User name').fill('robin')
   await page.locator('#cv-secret').fill('SENTINEL-pass')
   await button(page, 'Lock it away').click()
-  await title(page, 'Bluesky is kept')
+  await title(page, 'Reddit is kept')
   await page.getByRole('link', { name: 'See all connections' }).click()
   await expect(page.getByText('Only kept here, not used yet')).toBeVisible()
   await expect(page.getByRole('checkbox')).toHaveCount(0)
@@ -178,7 +178,7 @@ test('a kind of one’s own: made, looked at while it is made, used, and changed
 for (const [width, theme] of [[1440, 'dark'], [1000, 'light'], [390, 'dark'], [360, 'light']] as const) test(`${width} px, ${theme}: nothing sideways, everything can be read and pressed`, async ({ page }) => {
   const wrong = await enter(page, '#/connections', { width, theme })
   const { id } = await add(page, { name: 'A house with quite a long name for a list' })
-  await add(page, { kind: 'bluesky', name: 'Blue', values: { user: 'robin', secret: KEY } })
+  await add(page, { kind: 'reddit', name: 'Red', values: { user: 'robin', secret: KEY } })
   await call(page, 'PUT', `/connections/${id}/creatures/1`, { give: true })
   for (const at of ['', '/new', '/new/github', '/new/key', '/kind', `/${id}`]) {
     await page.goto(`${house.base}/#/connections${at}`); await page.reload()
