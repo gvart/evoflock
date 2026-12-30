@@ -27,7 +27,6 @@ import { teamNews } from './team-news.ts'
 import { trainingNews } from './training-news.ts'
 import { finishHandOvers } from './hand-over.ts'
 import { costsFrom, lookAfter, projectForCreature, tellDelivery, useFrom } from './project-serve.ts'
-import { MODELS_DIR, readDesk } from './models.ts'
 import { whiteboardForCreature } from './whiteboard-serve.ts'
 import { Whiteboards } from './whiteboards.ts'
 import { Jobs } from './jobs.ts'
@@ -66,7 +65,7 @@ const role = roleForCreature({ people, chat, board, ask: (c) => helper(c), how, 
 } })
 // and the projects it is in with others
 const projects = new Projects(join(keeperData, 'board', 'projects.db'), systemNow, people, () => chat)
-const delivery = tellDelivery(projects, `http://127.0.0.1:${Number(process.env.RELAY_PORT ?? 8091)}`, () => { try { return readDesk(MODELS_DIR).ask } catch { return undefined } })
+const delivery = tellDelivery(projects, (c) => helper(c))
 const project = projectForCreature({ projects, chat, how, ask: (c) => helper(c), changed: delivery })
 // what the person changed in a team is seen here, and a relay that started anew hears it again
 setInterval(() => { void delivery() }, 30_000).unref()

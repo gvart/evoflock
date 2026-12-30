@@ -1,27 +1,20 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
-import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { tellDelivery } from '../src/project-serve.ts'
 
-test('the relay is told what the teams may send out, with the word of the home, and a relay that is away breaks nothing', async (t) => {
-  const got: { path: string; word: string; body: unknown }[] = []
-  const s = createServer((req, res) => { const l: Buffer[] = []; req.on('data', (b: Buffer) => l.push(b)); req.on('end', () => { got.push({ path: `${req.method} ${req.url}`, word: req.headers.authorization ?? '', body: JSON.parse(Buffer.concat(l).toString()) }); res.writeHead(got.length === 2 ? 500 : 200); res.end('{}') }) })
-  await once(s.listen(0, '127.0.0.1'), 'listening')
-  t.after(() => { s.close(); s.closeAllConnections() })
-  const said = t.mock.method(console, 'error', () => {})
+test('what the teams may send out goes to the relay through the helper, and a relay that is away breaks nothing', async (t) => {
+  const got: unknown[] = [], said = t.mock.method(console, 'error', () => {})
   const d = { passes: [{ repo: 'a/b', number: 1, commit: 'c'.repeat(40), creature: 4, life: 1 }], undo: [], operators: [{ creature: 4, life: 1 }] }
-  let word: string | undefined = 'the word'
-  const tell = tellDelivery({ delivery: () => d }, `http://127.0.0.1:${(s.address() as AddressInfo).port}`, () => word)
+  let answer: () => Promise<{ ok: boolean; error?: string }> = async () => ({ ok: true })
+  const tell = tellDelivery({ delivery: () => d }, async (c) => { got.push(c); return answer() })
   await tell()
-  assert.deepEqual(got, [{ path: 'PUT /delivery', word: 'Bearer the word', body: d }])
-  // the relay says no, there is no word, or nothing listens: nobody who works in a project hears of it
+  assert.deepEqual(got, [{ do: 'project-delivery', set: d }])
+  assert.equal(said.mock.callCount(), 0)
+  // the relay says no, or nobody answers: whoever works in a project hears nothing of it
+  answer = async () => ({ ok: false, error: 'the relay cannot be reached right now' })
   await tell()
-  assert.match(String(said.mock.calls.at(-1)!.arguments[0]), /did not take what the teams may send out \(500\)/)
-  word = undefined
+  assert.match(said.mock.calls.at(-1)!.arguments.join(' '), /did not take what the teams may send out: the relay cannot be reached/)
+  answer = async () => { throw new Error('no helper') }
   await tell()
-  assert.equal(got.length, 2)
-  await tellDelivery({ delivery: () => d }, 'http://127.0.0.1:1', () => 'w')()
-  assert.match(String(said.mock.calls.at(-1)!.arguments[0]), /could not be told/)
+  assert.match(said.mock.calls.at(-1)!.arguments.join(' '), /could not be told.*no helper/)
 })

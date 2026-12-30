@@ -670,6 +670,15 @@ export function makeSteward(o: StewardOptions) {
           return { id: w.id, usd, counted: usd > 0 || priced(w.creature) }
         })) }
       }
+      if (c.do === 'project-delivery') {
+        // only this one knows the word the relay takes it by
+        if (!o.models || !isObj(c.set)) throw new Refused(400, 'set must say what the teams may send out')
+        let r: Response
+        try { r = await fetch(`http://127.0.0.1:${o.models.relayPort}/delivery`, { method: 'PUT', redirect: 'error', signal: AbortSignal.timeout(3000), headers: { authorization: `Bearer ${readDesk(o.models.dir).ask}`, 'content-type': 'application/json' }, body: JSON.stringify(c.set) }) } catch { throw new Refused(503, 'the relay cannot be reached right now') }
+        await r.body?.cancel()
+        if (!r.ok) throw new Refused(502, `the relay did not take it (${r.status})`)
+        return { ok: true }
+      }
       if (c.do === 'project-rest') {
         await restNow(id)
         if (typeof c.why === 'string') noteTo(id, c.why.slice(0, 300))

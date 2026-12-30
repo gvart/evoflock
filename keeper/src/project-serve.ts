@@ -62,15 +62,12 @@ export function projectForCreature(o: ProjectServe) {
 }
 
 type Ask = (c: AnyCommand, creature?: number) => Promise<Result>
-/** Tells the relay, which makes the calls at GitHub, what the teams allow there now. It keeps that only in its head, so it is said again and again. It never throws: a relay that is not there is told the next time. */
-export function tellDelivery(projects: Pick<Projects, 'delivery'>, relay: string, word: () => string | undefined): () => Promise<void> {
+/** Tells the relay, which makes the calls at GitHub, what the teams allow there now, through the helper: only that one has the word the relay takes it by. The relay keeps it only in its head, so it is said again and again. It never throws: a relay that is not there is told the next time. */
+export function tellDelivery(projects: Pick<Projects, 'delivery'>, ask: Ask): () => Promise<void> {
   return async () => {
     try {
-      const ask = word()
-      if (!ask) return
-      const r = await fetch(`${relay}/delivery`, { method: 'PUT', redirect: 'error', signal: AbortSignal.timeout(3000), headers: { authorization: `Bearer ${ask}`, 'content-type': 'application/json' }, body: JSON.stringify(projects.delivery()) })
-      await r.body?.cancel()
-      if (!r.ok) console.error(`projects: the relay did not take what the teams may send out (${r.status})`)
+      const r = await ask({ do: 'project-delivery', set: projects.delivery() })
+      if (!r.ok) console.error('projects: the relay did not take what the teams may send out:', r.error)
     } catch (err) { console.error('projects: the relay could not be told what the teams may send out:', (err as Error).message) }
   }
 }

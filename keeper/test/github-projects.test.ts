@@ -216,8 +216,8 @@ test('signing in: what comes back opens only here and once, the same account sta
 
 // ---- what a team sends out
 const SHA = 'a'.repeat(40)
-/** What the home's projects tell the relay: creature 2, in its first life, is who the test's agent is. */
-const tells = async (x: { relay: { port: number } }, d: object) => assert.equal((await fetch(`http://127.0.0.1:${x.relay.port}/delivery`, { method: 'PUT', headers: { authorization: `Bearer ${WORD}`, 'content-type': 'application/json' }, body: JSON.stringify(d) })).status, 200)
+/** What the home's projects tell the relay, through the helper: creature 2, in its first life, is who the test's agent is. */
+const tells = async (x: { send(c: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> }, d: object) => { const r = await x.send({ do: 'project-delivery', set: d }); assert.equal(r.ok, true, r.error) }
 const me = { creature: 2, life: 1 }
 
 test('only what somebody else checked is merged, at the commit that was checked, and only by whoever it came to', async (t) => {
