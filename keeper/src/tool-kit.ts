@@ -24,7 +24,7 @@ export async function withSecret(at: At, call: (secret: string) => Promise<Respo
 }
 export const SIGN_AGAIN = 'Your person has to sign in again on the page of this connection'
 /** One line of what a person reads before they say yes. */
-export type Line = { name: string; value: string }
+export type Line = { name: string; value: string; /** words of the service itself, which can have a form */ rich?: true }
 /** `failed`: the tool ran, and says that it did not work. */
 export type Result = { body: Buffer; type: string; failed?: true; /** what came of it, for the person */ say?: string }
 export type Tool = {
@@ -35,6 +35,10 @@ export type Tool = {
   /** For the person: what stands in the place of an input that says little by itself, such as an id. null leaves one out. */
   shows?(a: Record<string, unknown>, at: At, files: File[]): Promise<Record<string, string | Line[] | null>>
 }
+/** What a service asks in the middle of a call, before it does it. The person answers that, never whoever calls. `state` goes back
+ *  to the service just as it came; `field`: where the choice goes, null when a plain yes is all it wants. */
+export type Back = { state?: string; key: string; field: string | null; choices: { value: string; label: string }[]; /** how it calls a no */ no?: string }
+export class AsksBack extends Error { readonly back: Back; readonly says: string; constructor(back: Back, says: string) { super('it asks something back'); this.back = back; this.says = says } }
 /** It went wrong, and nobody knows whether it was done. */
 export class Unsure extends Refused {}
 export const answerOf = (v: unknown): Result => ({ body: Buffer.from(JSON.stringify(v)), type: 'application/json' })

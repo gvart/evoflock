@@ -1,6 +1,6 @@
 import { hub } from './doors.ts'
 import { Refused } from './formats.ts'
-import { answerOf, forgotten, remembered, SIGN_AGAIN, sizeOf, Unsure, withSecret, type At, type Result } from './tool-kit.ts'
+import { answerOf, AsksBack, forgotten, remembered, SIGN_AGAIN, sizeOf, Unsure, withSecret, type At, type Back, type Result } from './tool-kit.ts'
 
 /** A tool server, spoken to in its own protocol: the one of 2026-07-28, where every call stands by itself, or an older one,
  *  which begins with "initialize" and may keep a session. */
@@ -52,7 +52,7 @@ const plain = (v: unknown, max: number) => String(v ?? '').replace(/\p{Cc}+/gu, 
 function send(at: At, s: Server, method: string, params: Record<string, unknown>, more: Record<string, string> = {}): Promise<Reply> {
   const name: Record<string, string> = typeof params.name === 'string' ? { 'mcp-name': headed(params.name) } : {}, id = ++count
   if (s.era === 'old') return post(at, { jsonrpc: '2.0', id, method, params }, { 'mcp-protocol-version': s.version, ...(s.session ? { 'mcp-session-id': s.session } : {}) })
-  return post(at, { jsonrpc: '2.0', id, method, params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': s.version, 'io.modelcontextprotocol/clientInfo': ME, 'io.modelcontextprotocol/clientCapabilities': {} } } }, { 'mcp-protocol-version': s.version, 'mcp-method': method, ...name, ...more })
+  return post(at, { jsonrpc: '2.0', id, method, params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': s.version, 'io.modelcontextprotocol/clientInfo': ME, 'io.modelcontextprotocol/clientCapabilities': { elicitation: { form: {} } } } } }, { 'mcp-protocol-version': s.version, 'mcp-method': method, ...name, ...more })
 }
 /** Finds out which protocol it speaks, and begins with an older one. */
 const greet = (at: At): Promise<Server> => remembered(at, 'mcp', async () => {
@@ -123,15 +123,36 @@ export async function mcpTool(at: At, name: string): Promise<McpTool> {
   if (one) return one
   throw new Refused(404, `it has no tool ${JSON.stringify(name.slice(0, 100))}; it has ${all.slice(0, 60).map((t) => t.name).join(', ')}${all.length > 60 ? ` and ${all.length - 60} more` : ''}`)
 }
-export async function useMcp(at: At, t: McpTool, a: Record<string, unknown>): Promise<Result> {
+const NO = /^(deny|decline|reject|refuse|cancel|no)([^a-z]|$)/i
+/** What it asks before it goes on, where that is one choice of a few: only then can a person answer it with a press. */
+function askedBack(r: Record<string, unknown>): AsksBack {
+  const no = () => new Refused(422, 'it asks something back in the middle of the call that cannot be answered here')
+  const all = isObj(r.inputRequests) ? Object.entries(r.inputRequests) : [], [key, q] = all[0] ?? [], p = isObj(q) && q.method === 'elicitation/create' && isObj(q.params) ? q.params : null
+  if (r.resultType !== 'input_required' || all.length !== 1 || !p || (p.mode !== undefined && p.mode !== 'form') || !isObj(p.requestedSchema)) throw no()
+  if (r.requestState !== undefined && (typeof r.requestState !== 'string' || r.requestState.length > 256 * 1024)) throw no()
+  const fields = Object.entries(isObj(p.requestedSchema.properties) ? p.requestedSchema.properties : {}), [field, f] = fields[0] ?? []
+  let choices = [{ value: 'yes', label: 'Yes' }]
+  if (fields.length) {
+    if (fields.length > 1 || !isObj(f) || f.type !== 'string') throw no()
+    const names = Array.isArray(f.enumNames) ? f.enumNames : []
+    choices = Array.isArray(f.enum) ? f.enum.map((v, i) => ({ value: v as string, label: plain(names[i] ?? v, 80) })) : Array.isArray(f.oneOf) ? f.oneOf.map((x) => (isObj(x) ? { value: x.const as string, label: plain(x.title ?? x.const, 80) } : { value: '', label: '' })) : []
+    if (!choices.length || choices.length > 8 || !choices.every((c) => typeof c.value === 'string' && c.value && c.value.length <= 200 && c.label)) throw no()
+  }
+  const yes = choices.filter((c) => !NO.test(c.value)), not = choices.find((c) => NO.test(c.value))
+  if (!yes.length) throw no()
+  const title = isObj(f) ? plain(f.title, 500) : '', says = [typeof p.message === 'string' ? p.message.trim().slice(0, 4000) : '', title].filter((x, i, l) => x && l.indexOf(x) === i).join('\n\n')
+  return new AsksBack({ ...(r.requestState === undefined ? {} : { state: r.requestState as string }), key: key!, field: field ?? null, choices: yes, ...(not ? { no: not.label } : {}) }, says || 'It asks for a yes, and does not say more.')
+}
+/** `back`: what it asked when this very call was made before, with the choice of the person. */
+export async function useMcp(at: At, t: McpTool, a: Record<string, unknown>, back?: { asked: Back; choice: string }): Promise<Result> {
   const heads = Object.fromEntries(t.heads.flatMap(([path, h]) => { const v = path.reduce<unknown>((x, k) => (isObj(x) ? x[k] : undefined), a); return typeof v === 'string' || typeof v === 'boolean' || Number.isSafeInteger(v) ? [[`mcp-param-${h}`, headed(String(v))]] : [] }))
   let r: Record<string, unknown>
-  try { r = await request(at, 'tools/call', { name: t.name, arguments: a }, heads) } catch (err) {
+  try { r = await request(at, 'tools/call', { name: t.name, arguments: a, ...(back ? { ...(back.asked.state === undefined ? {} : { requestState: back.asked.state }), inputResponses: { [back.asked.key]: { action: 'accept', content: back.asked.field === null ? {} : { [back.asked.field]: back.choice } } } } : {}) }, heads) } catch (err) {
     // its tools may be others by now: the next call asks for them again
     if (err instanceof Refused && err.status === 400) forgotten(at, 'tools')
     throw err instanceof Refused && err.status === 502 ? new Unsure(502, err.message) : err
   }
-  if (r.resultType !== undefined && r.resultType !== 'complete') throw new Refused(422, 'it asks something back in the middle of the call, which is not possible here')
+  if (r.resultType !== undefined && r.resultType !== 'complete') throw askedBack(r)
   const said: string[] = [], parts: { type: string; data: string }[] = []
   for (const c of Array.isArray(r.content) ? r.content : []) {
     if (!isObj(c)) continue

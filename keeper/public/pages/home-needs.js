@@ -122,7 +122,9 @@ export async function wholeOf(it) {
     // a mail, an event or a tool reads as what it is, not as the call that makes it
     if (c.shown) {
       const long = (v) => v.length > 200 || v.includes('\n')
-      return html`${seenFiles(w.id, c.shown.files)}<dl class="nwd"><div><dt>Through</dt><dd>${c.connection.name}<span class="sm"> ${c.to}</span></dd></div><div><dt>Does</dt><dd>${c.shown.tool}</dd></div>${c.shown.lines.filter((l) => !long(l.value)).map((l) => html`<div><dt>${l.name}</dt><dd>${l.value}</dd></div>`)}</dl>${c.shown.lines.filter((l) => long(l.value)).map((l) => html`<h3 class="lab nwh">${l.name}</h3><pre class="nwp" tabindex="0">${l.value}</pre>`)}${cutOff}`
+      // what the service itself asks comes first, in its own form
+      const lines = c.shown.lines.filter((l) => !l.rich)
+      return html`${c.shown.lines.filter((l) => l.rich).map((l) => html`<h3 class="lab nwh">${l.name}</h3><div class="nwq">${rich(l.value)}</div>`)}${seenFiles(w.id, c.shown.files)}<dl class="nwd"><div><dt>Through</dt><dd>${c.connection.name}<span class="sm"> ${c.to}</span></dd></div><div><dt>Does</dt><dd>${c.shown.tool}</dd></div>${lines.filter((l) => !long(l.value)).map((l) => html`<div><dt>${l.name}</dt><dd>${l.value}</dd></div>`)}</dl>${lines.filter((l) => long(l.value)).map((l) => html`<h3 class="lab nwh">${l.name}</h3><pre class="nwp" tabindex="0">${l.value}</pre>`)}${cutOff}`
     }
     return html`<dl class="nwd"><div><dt>Through</dt><dd>${c.connection.name}</dd></div><div><dt>To</dt><dd class="mn">${c.method} ${c.to}${c.path}</dd></div>${Object.entries(c.headers ?? {}).map(([k, v]) => html`<div><dt>${k}</dt><dd class="mn">${v}</dd></div>`)}</dl>${c.text ? html`<pre class="mn nwp" tabindex="0">${c.text}</pre>` : c.size ? html`<p class="sm">${c.size} bytes that are not text.</p>` : ''}${cutOff}`
   }
@@ -147,6 +149,9 @@ export async function wholeOf(it) {
 }
 /** Whether there is more to it than its sentence. */
 export const wants = (it) => !!it.wait?.call || !!it.wait?.see && ['project', 'training', 'body'].includes(it.wait?.from)
+/** What says yes to it: one button, or one for each thing that the service itself lets you choose. */
+export const yesesOf = (w, word = 'Yes') => (w.call?.choices ? w.call.choices.map((c) => [c.label, { yes: true, choice: c.value }]) : [[word, { yes: true }]])
+export const noOf = (w, word = 'No') => w.call?.no ?? word
 const NOES = { training: 'Throw it away', body: 'Not this one' }, YESES = { training: 'Keep them', body: 'Yes, let it' }
 /** Shows all of a question and takes the answer. */
 async function look(cx, it, o) {
@@ -158,11 +163,11 @@ async function look(cx, it, o) {
     const refuse = () => { if (w.needsWhy && !why.trim()) { bare = true; again(); document.getElementById('nwy')?.focus(); return } close({ yes: false }) }
     return html`<h2 class="dlh">${it.name}</h2><p class="dlt">${w.text}</p>${it.why ? html`<p class="sf nwq">“${it.why}”</p>` : ''}${whole ?? ''}
 ${w.from === 'training' || w.from === 'body' ? '' : html`<label class="nwf"><span>${w.needsWhy ? 'If not, what should change?' : 'A word with it, if you like'}</span><textarea id="nwy" class="fd" rows="2" maxlength="500" aria-describedby="nwe" oninput=${(e, t) => { why = t.value; if (bare && why.trim()) { bare = false; again() } }}></textarea></label><p id="nwe" class="nwe" role="alert">${bare ? 'Say what should change, so that it can do better.' : ''}</p>`}
-<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Later</button><button type="button" class="btn" onclick=${refuse}>${NOES[w.from] ?? 'No'}</button>${w.onlyNo ? '' : html`<button type="button" class="btn pri" onclick=${() => close({ yes: true })}>${YESES[w.from] ?? 'Yes'}</button>`}</div>${w.onlyNo ? html`<p class="sm nwo">It is kept as it is, so nothing can be added.</p>` : ''}`
+<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Later</button><button type="button" class="btn" onclick=${refuse}>${noOf(w, NOES[w.from])}</button>${w.onlyNo ? '' : yesesOf(w, YESES[w.from]).map(([text, body], i) => html`<button type="button" class=${i ? 'btn' : 'btn pri'} onclick=${() => close(body)}>${text}</button>`)}</div>${w.onlyNo ? html`<p class="sm nwo">It is kept as it is, so nothing can be added.</p>` : ''}`
   } })
   if (!got) return
   const reason = why.trim(), plain = w.from === 'training' || w.from === 'body'
-  await answer(cx, it, { yes: got.yes, ...(reason && !plain ? { why: reason } : {}) }, got.yes ? `You said yes to ${it.name}.` : `You said no to ${it.name}.`, o)
+  await answer(cx, it, { ...got, ...(reason && !plain ? { why: reason } : {}) }, got.yes ? `You said yes to ${it.name}.` : `You said no to ${it.name}.`, o)
 }
 async function words(cx, it, o) {
   const w = it.wait, done = w.answer === 'done'

@@ -7,7 +7,7 @@ import { seenAs } from './file-types.ts'
 import { heldId, nameOfFile } from './held-files.ts'
 import { BUFFERED, bufferPlace, tryBuffer } from './tool-buffer.ts'
 import { tryYoutube, YOUTUBE, youtubePlace } from './tool-youtube.ts'
-import { answerOf, inputsOf, sizeOfFile, type At, type File, type Line, type Tool } from './tool-kit.ts'
+import { answerOf, inputsOf, sizeOfFile, type At, type Back, type File, type Line, type Tool } from './tool-kit.ts'
 import { BROWSER, browserPlace, tryBrowser } from './tool-browser.ts'
 import { FOLDER, folderPlace, tryFolder } from './tool-folder.ts'
 import { GITHUB_TOOLS, githubPlace, tryGithub } from './tool-github.ts'
@@ -40,7 +40,7 @@ export const isToolCall = (kind: string, path: string) => (kind === 'mcp' ? /^\/
 /** Where its calls go, in words that hold no secret. null: it has an address like any other. */
 export const toolPlace = (kind: string, v: Values): string | null => (kind === 'program' ? `${String(v.program ?? 'A program')} on ${String(v.on ?? 'a computer')}` : signed(kind) ? String(v.address) : Object.hasOwn(OWN, kind) ? OWN[kind]!.place(v) : null)
 
-export type Ready = { looks: boolean; /** it waits for a yes whatever is allowed */ always: boolean; /** where it may only look at what this call names */ only?: true; does: Does; /** the call as it is kept until somebody says yes */ call: Call; path: string; shows(): Promise<AskShown>; run(): Promise<Answer> }
+export type Ready = { looks: boolean; /** it waits for a yes whatever is allowed */ always: boolean; /** where it may only look at what this call names */ only?: true; does: Does; /** the call as it is kept until somebody says yes */ call: Call; path: string; shows(): Promise<AskShown>; /** `back`: the answer of a person to what the service asked when it was made before */ run(back?: { asked: Back; choice: string }): Promise<Answer> }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const FILES = '$files'
 
@@ -89,14 +89,14 @@ export async function readyTool(kind: string, a: Call, at: At): Promise<Ready> {
   if (a.method === 'GET' && (path === '/tools' || name)) return { looks: true, always: false, does: 'changes', path, call: { method: 'GET', path }, shows: async () => ({ lines: [] }), run: () => list(kind, at, name) }
   if (a.method !== 'POST' || !name) throw new Refused(400, how)
   const { inputs, files, given } = read(a.body, at)
-  let looks: boolean, always = false, only = false, does: Does, use: () => Promise<Awaited<ReturnType<Tool['run']>>>, lines: () => Promise<Line[]>, wants: string | undefined, kept: Record<string, unknown>
+  let looks: boolean, always = false, only = false, does: Does, use: (back?: { asked: Back; choice: string }) => Promise<Awaited<ReturnType<Tool['run']>>>, lines: () => Promise<Line[]>, wants: string | undefined, kept: Record<string, unknown>
   if (served(kind)) {
     if (files.length) throw new Refused(400, 'the tools of this server take no files; give what is in it as an input')
     const t = await mcpTool(at, name)
     name = t.name
     // what a server says of itself is only believed where the person said so
     looks = believed(kind, at.values) && t.reads
-    does = 'changes'; use = () => useMcp(at, t, inputs); lines = async () => linesOf(inputs, {}, []); kept = inputs
+    does = 'changes'; use = (back) => useMcp(at, t, inputs, back); lines = async () => linesOf(inputs, {}, []); kept = inputs
   } else {
     const t = OWN[kind]!.tools.find((x) => x.name === name)
     if (!t) throw new Refused(404, `there is no tool ${JSON.stringify(name.slice(0, 100))}; there are ${OWN[kind]!.tools.map((x) => x.name).join(', ')}`)
@@ -115,7 +115,7 @@ export async function readyTool(kind: string, a: Call, at: At): Promise<Ready> {
   return {
     looks, always, ...(only ? { only: true as const } : {}), does, path: to, call: { method: 'POST', path: to, headers: {}, body: Buffer.from(JSON.stringify(kept)) },
     shows: async () => ({ tool: word(name), ...(wants ? { wants } : {}), lines: await lines(), ...(files.some((f) => seenAs(f.name)) ? { files: files.flatMap((f, n) => { const type = seenAs(f.name); return type ? [{ n, name: f.name, type, size: sizeOfFile(f) }] : [] }) } : {}) }),
-    async run() { const r = await use(); return { status: r.failed ? 500 : 200, headers: { 'content-type': r.type }, body: r.body, ...(r.say ? { say: r.say } : {}) } },
+    async run(back) { const r = await use(back); return { status: r.failed ? 500 : 200, headers: { 'content-type': r.type }, body: r.body, ...(r.say ? { say: r.say } : {}) } },
   }
 }
 /** Tries it out without changing anything, and says what is there. It throws what is wrong. */

@@ -9,8 +9,8 @@ import type { ActView, Roles } from './roles.ts'
 /** What waits for a person's yes, in one list: calls over a connection, which the relay keeps and makes, and what a role
  *  asks for, which the helper does. */
 export type Ask = { id: string; creature: number; at: number; state: AskView['state'] | ActView['state']; answeredAt: number | null; say: string | null } & ({ call: AskView } | { act: ActView } | /** something a policy lets it do after a yes; whoever asked tries again */ { grant: AccessAsk } | /** about a project of a team; web-projects.ts has them */ { work: Waiting })
-export type AskAnswer = { asks?: Ask[]; /** the relay does not answer: calls may wait that are not in the list */ away?: true; one?: Ask; body?: string; /** a piece of a file of a call; data in base64 */ piece?: { name: string; size: number; data: string }; /** as RoleAnswer has it */ yours?: true }
-export type AskCommand = { do: 'ask-list' } | /** closes what needs no answer any more, as the person allowed it in another way; `asks` has them */ { do: 'ask-met' } | { do: 'ask-answer'; id: string; yes: unknown; why?: unknown; /** a no to this one question only */ part?: unknown; /** `always`: a yes that holds until it is taken back; else for a day */ for?: unknown } | { do: 'ask-body'; id: string } | /** a piece of a file, from that byte on */ { do: 'ask-file'; id: string; n: number; from: number }
+export type AskAnswer = { asks?: Ask[]; /** the relay does not answer: calls may wait that are not in the list */ away?: true; one?: Ask; /** the service asks for one more yes before it does it: the question that waits for that */ next?: string; body?: string; /** a piece of a file of a call; data in base64 */ piece?: { name: string; size: number; data: string }; /** as RoleAnswer has it */ yours?: true }
+export type AskCommand = { do: 'ask-list' } | /** closes what needs no answer any more, as the person allowed it in another way; `asks` has them */ { do: 'ask-met' } | { do: 'ask-answer'; id: string; yes: unknown; why?: unknown; /** where the service itself lets the person choose */ choice?: unknown; /** a no to this one question only */ part?: unknown; /** `always`: a yes that holds until it is taken back; else for a day */ for?: unknown } | { do: 'ask-body'; id: string } | /** a piece of a file, from that byte on */ { do: 'ask-file'; id: string; n: number; from: number }
 
 const LIST_MS = 3000, YES_MS = 60_000
 const ofCall = (v: AskView): Ask => ({ id: v.id, creature: v.creature, at: v.at, state: v.state, answeredAt: v.answeredAt, say: v.say, call: v })
@@ -53,7 +53,11 @@ export function makeAsks(relay: { port: number; models: string } | null, roles: 
           if (c.for === 'always' && !id.startsWith('g')) throw new Refused(400, 'a yes to this holds only once')
           if (act) { const a = await roles().answer(Number(act), c.yes, c.why); return { one: ofAct(a.act!), ...(a.yours ? { yours: true as const } : {}) } }
           if (access && /^g[0-9a-f]{12}$/.test(id)) return { one: ofGrant(access().answer(id, c.yes, c.why, c.part === true, c.for === 'always')) }
-          if (call) return { one: ofCall((await ofRelay(`/${id}`, YES_MS, { yes: c.yes, ...(c.why ? { why: c.why } : {}) })).ask as AskView) }
+          if (c.choice !== undefined && (typeof c.choice !== 'string' || c.choice.length > 200)) throw new Refused(400, 'choice must be one of those that were offered')
+          if (call) {
+            const v = await ofRelay(`/${id}`, YES_MS, { yes: c.yes, ...(c.why ? { why: c.why } : {}), ...(c.choice === undefined ? {} : { choice: c.choice }) })
+            return { one: ofCall(v.ask as AskView), ...(typeof v.next === 'string' ? { next: v.next } : {}) }
+          }
           throw new Refused(404, 'no such question')
         }
         case 'ask-body': {

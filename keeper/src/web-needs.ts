@@ -159,7 +159,7 @@ async function answer(a: Answering, need: string, b: Record<string, unknown>): P
     return said(b.text === TRAIN ? { draft: await a.temp!.draft(w.creature, w.life) } : {})
   }
   if (host) { const r = a.host(host, need.slice(host.length + 1), b); if (!r) throw none(); return r }
-  if (ask && a.asks) { yesOf(b, ['why', 'part', 'for']); return a.asks(ask, b) }
+  if (ask && a.asks) { yesOf(b, ['why', 'part', 'for', 'choice']); return a.asks(ask, b) }
   if (trial && a.training) return a.training(trial, yesOf(b))
   if (creature) {
     const r = a.body(Number(creature), Number(at), yesOf(b))

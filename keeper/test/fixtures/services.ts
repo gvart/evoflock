@@ -127,8 +127,10 @@ const TOOLS = [
   { name: 'wrong', description: 'Has a mark where none may be.', inputSchema: { type: 'object', properties: { l: { type: 'array', items: { type: 'string', 'x-mcp-header': 'X' } } } } },
 ]
 type Rpc = { id?: number; method: string; params?: Record<string, any> }
-/** `era`: what it speaks. An old one keeps a session, and answers in a stream. */
-export async function toolServer(t: After, era: 'new' | 'old') {
+/** What Google's servers ask before they delete something, or let somebody from outside in. */
+export const CONFIRM = { method: 'elicitation/create', params: { mode: 'form', message: 'Delete **Lunch with Sam**?', requestedSchema: { type: 'object', properties: { approval_choice: { type: 'string', title: 'Do you allow this?', enum: ['ALLOW_ONCE', 'DENY_ONCE'], enumNames: ['Allow once', 'Deny'] } }, required: ['approval_choice'] } } }
+/** `era`: what it speaks. An old one keeps a session, and answers in a stream. `confirm`: what it asks before it draws. */
+export async function toolServer(t: After, era: 'new' | 'old', confirm?: { ask: object; done?: number }) {
   const calls: { rpc: Rpc; headers: IncomingMessage['headers'] }[] = [], state = { session: 's1' }
   const url = await web(t, (req, body): Said => {
     const rpc = JSON.parse(body) as Rpc, { id, method, params = {} } = rpc
@@ -150,6 +152,12 @@ export async function toolServer(t: After, era: 'new' | 'old') {
     if (method === 'tools/list') return say({ result: params.cursor ? { tools: TOOLS.slice(2) } : { tools: TOOLS.slice(0, 2), nextCursor: 'more' } })
     if (method !== 'tools/call') return say({ error: { code: -32601, message: 'no such method' } })
     if (params.name === 'search') return say({ result: { content: [{ type: 'text', text: `found ${params.arguments.q}, not ${PASS}` }] } })
+    if (params.name === 'draw' && confirm) {
+      // as Google does it: without the capability it says no, and the state holds only for these very inputs
+      if (!params._meta['io.modelcontextprotocol/clientCapabilities']?.elicitation?.form) return say({ error: { code: -32021, message: 'needs elicitation' } })
+      if (params.requestState !== `for ${JSON.stringify(params.arguments)}`) return say({ result: { resultType: 'input_required', inputRequests: { approval_choice: confirm.ask }, requestState: `for ${JSON.stringify(params.arguments)}` } })
+      confirm.done = (confirm.done ?? 0) + 1
+    }
     if (params.name === 'draw') return say({ result: { content: [{ type: 'text', text: 'Here.' }, { type: 'image', mimeType: 'image/png', data: 'AAEC' }] } })
     if (params.name === 'asks') return say({ result: { resultType: 'input_required', inputRequests: {} } })
     return say({ result: { isError: true, content: [{ type: 'text', text: 'no luck' }] } })
