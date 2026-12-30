@@ -141,6 +141,7 @@ test('without projects the page leads to choosing them, and a mailbox takes the 
   await page.goto(`${house.base}/#/connections/new/mail`)
   await page.getByLabel('Address', { exact: true }).fill('hello@tideclock.example')
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('hello@tideclock.example')
+  await page.getByText('More settings').click()
   await page.getByLabel('Name', { exact: true }).fill('Shop')
   await page.getByLabel('Address', { exact: true }).fill('orders@tideclock.example')
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Shop')
