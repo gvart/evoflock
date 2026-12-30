@@ -23,7 +23,7 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '')
 const NAME = /^[a-z0-9](?:-?[a-z0-9]){0,40}$/, UPLOAD = /^[\w-]{1,60}$/, SUM = /^[0-9a-f]{64}$/
 const MAX_ANSWER = 4 * 1024 * 1024, TIMEOUT = 30_000
-const FORM = ['name', 'tagline', 'category', 'tags', 'licence', 'parents', 'notes', 'about', 'job', 'answer', 'model'], PAGE = ['tagline', 'category', 'text', 'example']
+const FORM = ['name', 'tagline', 'category', 'tags', 'licence', 'parents', 'notes', 'about', 'job', 'answer', 'model', 'took', 'steps', 'made'], PAGE = ['tagline', 'category', 'text', 'example']
 const OLD = 'evoflock.com can’t take this from the app yet. Publish on the site itself for now.'
 
 const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v)

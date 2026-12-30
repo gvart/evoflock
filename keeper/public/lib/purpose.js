@@ -21,6 +21,8 @@ const ALL = [
   ['other', 'Other', 'Other', null, 'M4 10a1 1 0 1 0 2 0 1 1 0 1 0-2 0M9 10a1 1 0 1 0 2 0 1 1 0 1 0-2 0M14 10a1 1 0 1 0 2 0 1 1 0 1 0-2 0'],
 ]
 export const CATEGORIES = ALL.map(([value, label]) => ({ value, label }))
+/** The same, as tiles to choose from: the short word and the sign. */
+export const CATEGORY_TILES = ALL.map(([value, label, word, , sign]) => ({ value, label, word, sign }))
 
 const known = (x) => ALL.find(([k]) => k === x?.category)
 const hued = (p) => (p[3] === null ? null : `--hue:${p[3]}`)

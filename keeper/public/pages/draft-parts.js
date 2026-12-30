@@ -30,8 +30,8 @@ export function partsIn(genes, odd = []) {
 export const readAll = (parts) => parts.map((p) => html`<section class="dr-part" key=${p.gene}><h3>${p.title}${['skills', 'beliefs'].includes(p.gene) ? html` <span>${p.lines.length}</span>` : ''}</h3>${p.lines.map((l) => html`<p class=${l.odd ? 'odd' : ''}>${l.odd ? icon('warn', 17) : ''}<span class="sf">${l.text}${l.odd ? html`<span class="sm">This ${l.odd}.</span>` : ''}</span></p>`)}</section>`)
 
 // ---- measuring it, before anybody wakes
-/** Asks which benchmark, and with which model. Gives the run, or null. */
-export async function measure(cx, genome, name) {
+/** Asks which benchmark, and with which model. Gives the run, or null. `stay`: the page that asked shows how it goes itself. */
+export async function measure(cx, genome, name, stay = false) {
   let benches, models
   try { [{ benches }, models] = await Promise.all([get('/trials', cx.signal), brains(cx.signal)]) } catch (err) { if (err.name !== 'AbortError' && err.status !== 401) say(err.message, { bad: true }); return null }
   if (!models.length) { say('The lab needs a model first. Connect one under Settings, Models.', { bad: true }); return null }
@@ -44,7 +44,7 @@ export async function measure(cx, genome, name) {
 <div class="dr-gap">${brainPick(models, redraw, 'Which model answers')}</div><p class="sm dr-gap">That is about ${2 * b.tasks * st.times} questions to the model. What they take is said before it starts.</p>
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button><button type="button" class="btn pri" onclick=${async (_e, btn) => { const r = await begin(btn, '/trials', { kind: 'bench', bench: b.id, model: brainOf(models), who: [{ genome }], times: st.times }, 'Measure it'); if (r) close(r) }}>Measure it</button></div>`
   } })
-  if (run) cx.go('benchmarks')
+  if (run && !stay) cx.go('benchmarks')
   return run
 }
 /** Lays it with the files of the lab and goes on to training it there. */

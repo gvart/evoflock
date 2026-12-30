@@ -14,7 +14,7 @@ import { html } from '../lib/view.js'
 import { begin, brainOf, brainPick, brains } from './lab-parts.js'
 
 const STEPS = [['start', 'Start from'], ['train', 'Train and measure'], ['release', 'Release']]
-const LICENCES = { 'cc0-1.0': 'Anything', 'cc-by-4.0': 'Anything, if they name me', 'cc-by-sa-4.0': 'Anything, if they name me and share alike', 'cc-by-nc-4.0': 'Anything but earn money, if they name me' }
+const LICENCES = { 'cc0-1.0': 'CC0 1.0, no conditions', 'cc-by-4.0': 'CC BY 4.0, name the maker', 'cc-by-sa-4.0': 'CC BY-SA 4.0, name the maker and share alike', 'cc-by-nc-4.0': 'CC BY-NC 4.0, not for business' }
 const GIVEN = 'look,nature,voice,self,beliefs,skills', NOTES = 500, PRACTICE = 3
 const kept = (k) => { try { return localStorage.getItem(k) ?? '' } catch { return '' } }
 const keep = (k, v) => { try { localStorage.setItem(k, v) } catch { /* private window */ } }
