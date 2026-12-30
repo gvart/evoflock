@@ -63,3 +63,13 @@
 .pb-bk { display: grid; gap: 6px; max-width: 560px }
 .pb-bk textarea { width: 100% }
 @media (max-width: 640px) { .pb-by { grid-template-columns: 22px minmax(0, 1fr) } .pb-by > .btn { grid-column: 2; justify-self: start } }
+
+/* a picture, a sound or a film's address with the example */
+.pb-mm { display: grid; gap: 8px }
+.pb-ma { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.pb-ma label.btn { position: relative; cursor: pointer }
+.pb-mp { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center }
+.pb-mp canvas { max-width: 220px; max-height: 160px; min-width: 48px; min-height: 48px; border-radius: var(--r-m, 12px); image-rendering: auto }
+.pb-mp audio { width: min(100%, 320px) }
+.pb-mp > div { display: grid; gap: 4px; justify-items: start; min-width: 0 }
+@media (max-width: 640px) { .pb-mp { grid-template-columns: minmax(0, 1fr) } .pb-mp canvas { max-width: 100% } }

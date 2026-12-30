@@ -331,6 +331,51 @@ for (const [width, theme] of LOOKS) test(`what an agent prepared for the page of
     expect(wrong).toEqual([])
   } finally { await house.close(); await hub.close() }
 })
+test('an example shows a picture or a sound that is read here, and a film by its address; all of it goes to the site after the agent', async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  write(house)
+  const kept = makePublications(join(house.keeperData, 'board', 'publications.json'), Date.now), life = peopleHere(house.places.roots, house.places.one.data, true, Date.now).life(1)!.id
+  kept.put(1, life, { draft: 'Torwend', tagline: 'Writes music that leaves room for a voice', category: 'music', about: '', example: { job: 'Thirty seconds for a rainy street', answer: 'A slow piano, and room in the middle.', model: '' }, notes: '', note: '' })
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  try {
+    await inApp(page, hub.base)
+    const wrong = await enter(page, house.base, '#/agents/drafts', 1440, 'dark')
+    await signIn(page, hub)
+    await page.getByRole('list', { name: 'Waiting for your review' }).getByRole('button', { name: 'Review it' }).click()
+    await button(page, 'Go on').click()
+    const box = page.getByRole('dialog', { name: 'Let this computer publish for you?' })
+    await box.getByRole('button', { name: 'Ask evoflock.com' }).click()
+    hub.answer((await box.locator('.pb-code').textContent())!, 'yes')
+    await page.getByRole('checkbox').check()
+    await button(page, 'Go on to its page').click()
+    await button(page, 'Go on to proof').click()
+    const add = page.getByLabel('Add a picture or a sound')
+    // a film is not taken as a file, and something else neither
+    await add.setInputFiles({ name: 'clip.mp4', mimeType: 'video/mp4', buffer: Buffer.from('film') })
+    await expect(page.locator('.pb-mm').getByRole('alert')).toContainText('A film is shown by its address.')
+    await add.setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: png })
+    await expect(page.getByRole('img', { name: 'The picture cover.png' })).toBeVisible()
+    await expect(page.locator('.pb-mm').getByRole('alert')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Take it out' }).click()
+    await page.getByLabel('Add a picture or a sound').setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: png })
+    await expect(page.getByRole('img', { name: 'The picture cover.png' })).toBeVisible()
+    await expect.poll(() => page.locator('#pb-cv').evaluate((c: HTMLCanvasElement) => [c.width, c.height])).toEqual([1, 1])
+    await page.getByLabel('A film of it, by its address').fill('youtube.com/watch?v=abc')
+    await looks(page, 'proof-media', 1440)
+    await button(page, 'Publish Torwend').click()
+    await expect(page.locator('.pb-prev').getByRole('alert')).toContainText('must begin with https://')
+    expect(hub.forms).toHaveLength(0)
+    await page.getByLabel('A film of it, by its address').fill('https://www.youtube.com/watch?v=abc')
+    await button(page, 'Publish Torwend').click()
+    await expect(page).toHaveURL(/#\/manage\/torwend$/)
+    const sent = hub.whole.get('torwend') as any
+    expect(sent.example).toMatchObject({ job: 'Thirty seconds for a rainy street', film: 'https://www.youtube.com/watch?v=abc' })
+    // drawn anew as WebP, so nothing of the file's own notes goes along
+    expect(Buffer.from(sent.example.picture, 'base64').subarray(8, 12).toString()).toBe('WEBP')
+    await expect.poll(() => kept.all()[0]!.state).toBe('done')
+    expect(wrong).toEqual([])
+  } finally { await house.close(); await hub.close() }
+})
 test('a draft is measured on the page that publishes it: how far it is stands there, and the file is made anew when it is done', async ({ page }) => {
   const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
   write(house)

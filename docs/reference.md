@@ -1711,6 +1711,12 @@ In the desktop app you publish an agent and look after it without going to the s
 
 "Save and publish later" keeps what you filled in on this computer; the file does not stay on the site.
 
+An example can also show what the agent made. "Add a picture or a sound" takes one PNG, JPEG or WebP picture or one MP3
+sound; for a draft that was trained by its works, "From the Lab" offers the works you chose there. A picture is made small
+here (up to 1600 points wide and 700 KB) and a sound may have 2 MB; both lose the notes inside the file that say where and
+with what they were made. evoflock.com keeps that one file and shows it under the example. A film is not kept there: put
+it on YouTube or a place like it and paste its address, and the page links to it.
+
 #### When an agent prepared it
 
 An agent that wrote a draft can also write what its page says: what it is good at, where people find it, the text of the

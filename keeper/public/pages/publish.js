@@ -18,6 +18,8 @@ import { creature } from '../lib/creature.js'
 import { brainOf, brains } from './lab-parts.js'
 import { CATEGORIES, CATEGORY_TILES, CHOOSER, CHOSEN, cut, desk, deskState, labelOf, leave, LICENCES, MOST, theYes, there, wasPressed } from './publish-parts.js'
 import { addsLine } from '../lib/adds.js'
+import { filmWrong, fromLab, labWorks, mediaFrom, showPicture } from './publish-media.js'
+import { askTraining, house } from '../lib/house.js'
 import { forAll, publicCard } from './draft-files.js'
 
 const GIVEN = 'look,nature,voice,self,beliefs,skills'
@@ -80,7 +82,7 @@ async function begin(cx, again = false) {
     if (err.status !== 401) cx.set({ busy: false, wrong: err.message })
   }
 }
-const lacks = (cx, page = false) => { const f = cx.state.form, n = f.tagline.trim().length; return n < 10 ? 'Say in ten letters or more what it is good at.' : !CATEGORIES.some((c) => c.value === f.category) ? 'Choose where people find it.' : !page && !f.job.trim() !== !f.answer.trim() ? 'An example needs the job and what it answered.' : '' }
+const lacks = (cx, page = false) => { const f = cx.state.form, n = f.tagline.trim().length; return !page && filmWrong(f.film) ? filmWrong(f.film) : n < 10 ? 'Say in ten letters or more what it is good at.' : !CATEGORIES.some((c) => c.value === f.category) ? 'Choose where people find it.' : !page && !f.job.trim() !== !f.answer.trim() ? 'An example needs the job and what it answered.' : '' }
 /** A text that is long, or has parts that the site fills in, is its whole page there; a short one is the note of its maker. */
 const isPage = (cx) => { const t = cx.state.form.about; return !cx.state.up.r.page && (t.length > MOST.about || /^::[a-z]/m.test(t)) }
 async function publish(cx) {
@@ -100,7 +102,9 @@ async function publish(cx) {
     clearTimeout(s.timer)
     s.up = null
     let text = ''
-    if (whole) try { await desk('change', { slug: r.slug, page: { text: f.about } }) } catch (err) { text = ` The text of its page was not saved (${err.message}); write it under “Manage”.` }
+    // its text as a whole page, and what the example shows besides words, go in one change after it is there
+    const m = f.job.trim() ? s.media : null, film = f.job.trim() ? (f.film ?? '').trim() : '', more = m || film ? { example: { job: f.job, answer: f.answer, model: f.model, ...(film ? { film } : {}), ...(m ? { [m.kind]: m.data } : {}) } } : {}
+    if (whole || m || film) try { await desk('change', { slug: r.slug, page: { ...(whole ? { text: f.about } : {}), ...more } }) } catch (err) { text = ` ${whole ? 'The text of its page' : 'The picture, sound or film of its example'} was not saved (${err.message}); add it under “Manage”.` }
     say(`${r.state === 'waits' ? `${r.name} is there. Somebody at evoflock.com looks at it before others see it.` : `${r.name} is public now.`}${text}`, text ? { bad: true } : undefined)
     cx.go('manage', { sub: r.slug })
   } catch (err) { if (id !== s.up?.id) void desk('drop', { id }).catch(() => {}); if (err.status !== 401) cx.set({ busy: false, wrong: err.message }) }
@@ -231,11 +235,20 @@ function proofStep(cx) {
   const take = (id) => { const j = s.jobs.find((x) => String(x.id) === id); Object.assign(f, j ? { job: cut(j.text.replace(/\s+/g, ' ').trim(), MOST.job), answer: cut(answerOf(j.run.result), MOST.answer), model: s.model ?? '' } : { job: '', answer: '', model: id === 'own' ? s.model ?? '' : '' }); cx.set({ own: id !== '', from: id, facts: j ? factsOf(j) : null, show: { time: true, made: true } }) }
   const choices = [{ value: '', label: 'None' }, ...(s.jobs ?? []).map((j) => ({ value: String(j.id), label: cut(j.text.replace(/\s+/g, ' ').trim(), 60) })), { value: 'own', label: 'Write one' }], own = s.own || f.job || f.answer, x = s.facts, show = s.show ?? {}
   const names = [...new Set([...(s.models ?? []), ...bench.map((b) => b.on?.id).filter(Boolean), ...(f.model ? [f.model] : [])])], tick = (k, label) => html`<label class="pb-tk"><input type="checkbox" checked=${show[k] ? '' : null} onchange=${(_e, el) => cx.set({ show: { ...show, [k]: el.checked } })}><span>${label}</span></label>`
+  if (s.lab === undefined) { s.lab = true; if (d.who.kind === 'draft' && !house.training) void askTraining().then(() => cx.draw()) }
+  const works = d.who.kind === 'draft' ? labWorks({ name: d.who.name, by: d.who.by }).filter((w) => !/^video\//.test(w.type)) : [], m = s.media
+  const taken = async (make) => { cx.set({ mediaBusy: true, mediaWrong: '' }); try { const got = await make(); if (s.media?.url) URL.revokeObjectURL(s.media.url); cx.set({ media: got, mediaBusy: false }) } catch (err) { cx.set({ mediaBusy: false, mediaWrong: err.message }) } }
+  const shows = html`<div class="pb-f pb-mm"><span class="pb-lab" id="pb-sl">What it made, to show</span>
+${m ? html`<div class="pb-mp">${m.kind === 'picture' ? html`<canvas id="pb-cv" role="img" aria-label=${`The picture ${m.name}`}></canvas>` : html`<audio controls preload="metadata" src=${m.url} aria-label=${`The sound ${m.name}`}></audio>`}<div><b class="el">${m.name}</b><button type="button" class="tx" onclick=${() => { if (m.url) URL.revokeObjectURL(m.url); cx.set({ media: null }) }}>Take it out</button></div></div>`
+  : html`<div class="pb-ma"><label class="btn">${icon('plus', 16)}${s.mediaBusy ? 'Reading it…' : 'Add a picture or a sound'}<input class="vh" type="file" accept="image/png,image/jpeg,image/webp,audio/mpeg,.mp3" ?disabled=${!!s.mediaBusy} onchange=${(_e, el) => { const file = el.files?.[0]; el.value = ''; if (file) void taken(() => mediaFrom(file, file.name)) }}></label>${works.length ? pick({ label: 'A work from the Lab', value: '', options: [{ value: '', label: 'From the Lab' }, ...works.map((w) => ({ value: w.id, label: `Version ${w.version}: ${w.name}` }))], onchange: (id) => { const w = works.find((y) => y.id === id); if (w) void taken(() => fromLab(w)) } }) : ''}</div>`}
+${s.mediaWrong ? html`<p class="dr-bad" role="alert">${s.mediaWrong}</p>` : ''}
+<label for="pb-film">A film of it, by its address</label><input id="pb-film" class="fd" type="url" inputmode="url" maxlength="300" autocomplete="off" placeholder="https://" value=${f.film ?? ''} oninput=${(_e, el) => set('film')(el.value)}>
+<p class="sm">One picture or one sound is kept on evoflock.com, small and without its hidden notes. A film stays where you put it, such as YouTube, and its page links there.</p></div>`
   const example = html`<section class="k-card"><div class="dr-ch"><h2>An example of its work</h2>${pick({ label: 'An example of its work', value: s.from ?? (own ? 'own' : ''), options: choices, onchange: take })}</div>
 ${own ? html`${x ? html`<ul class="pb-fx">${[['day', date(x.at)], ...(x.took ? [['pause', `Took ${took(x.took)}`]] : []), ...(x.steps ? [['lines', things(x.steps, 'step')]] : []), ...(x.made.length ? [['file', `Made ${things(x.made.length, 'file')}`]] : [])].map(([pic, words]) => html`<li>${icon(pic, 16)}${words}</li>`)}</ul>` : ''}
 ${field('job', 'The job you gave it', 2)}${field('answer', 'What it answered', 6)}${x?.made.length ? html`<ul class="pb-mk" aria-label="What it made">${x.made.map((n) => html`<li>${icon('file', 15)}${n}</li>`)}</ul>` : ''}
 <div class="pb-f pb-md"><span class="pb-lab" id="pb-ml">The model it thought with</span>${names.length ? pick({ id: 'pb-model', label: 'The model it thought with', value: f.model, options: [{ value: '', label: 'Not said' }, ...names], onchange: set('model') }) : html`<span class="sm">No model is connected here, so none is named.</span>`}</div>
-${x && (x.took || x.steps || x.made.length) ? html`<div class="pb-tks"><span class="k-lb">Show on its page</span>${x.took || x.steps ? tick('time', 'Time and steps') : ''}${x.made.length ? tick('made', 'Names of the files it made') : ''}</div>` : ''}<p class="sm">Everybody will read this. Take out names and anything private.</p>` : html`<p class="sm">None yet. One job with its answer says more than any description.</p>`}</section>`
+${shows}${x && (x.took || x.steps || x.made.length) ? html`<div class="pb-tks"><span class="k-lb">Show on its page</span>${x.took || x.steps ? tick('time', 'Time and steps') : ''}${x.made.length ? tick('made', 'Names of the files it made') : ''}</div>` : ''}<p class="sm">Everybody will read this. Take out names and anything private.</p>` : html`<p class="sm">None yet. One job with its answer says more than any description.</p>`}</section>`
   const grade = html`<section class="k-card"><div class="dr-ch"><h2>Its grade</h2>${d.who.genome ? html`<button type="button" class="btn" onclick=${() => void measureHere(cx)}>${bench.length || going.length ? 'Measure with another model' : 'Measure it now'}</button>` : html`<a class="btn" href=${cx.href('benchmarks')}>To the benchmarks</a>`}</div>
 ${bench.length ? html`<ul class="pb-g">${bench.map((b) => html`<li><span><b>${b.name}</b><span class="sm">${addsLine(b)}${b.on ? `, with ${b.on.id}` : ''}</span></span><strong class="k-num">${plus(b.adds)}</strong></li>`)}</ul>` : ''}
 ${going.map((r) => html`<div class="pb-run" role="status"><div><b>${r.title}</b><span class="sm">${r.step.total ? `${r.step.done} of ${r.step.total} answers are in` : r.step.say || 'It begins'}</span></div><div class="pb-bar"><i style=${`width:${r.step.total ? Math.round((r.step.done / r.step.total) * 100) : 3}%`}></i></div></div>`)}
@@ -268,6 +281,7 @@ export default {
   },
   drawn(cx) {
     const d = cx.data, s = cx.state
+    showPicture(s.media)
     if (!d || d.none || s.begun) return
     s.begun = true; s.key = cx.sub.join('/')
     // pressed for this on another page, and nothing is missing: the file goes without another question
