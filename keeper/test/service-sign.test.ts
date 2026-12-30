@@ -156,7 +156,7 @@ test('Buffer: one press, and what goes wrong is said', async (t) => {
 
 test('services with a tool server of their own: each has its address, asks for no more than it needs, and what costs money waits', async (t) => {
   const h = await house(t), made = async (kind: string, more = {}) => { const r = await h.press({ kind, ...more }); assert.ok(r.ok, r.error); return { id: r.connect!.about!.id, q: h.s.asked.at(-1)!.searchParams, name: r.connect!.about!.name } }
-  assert.deepEqual(KINDS.filter((k) => k.at).map((k) => k.id), ['notionapp', 'fal', 'linear', 'jira', 'sentry', 'vercel', 'cloudflare', 'supabase'])
+  assert.deepEqual(KINDS.filter((k) => k.at).map((k) => k.id), ['notionapp', 'fal', 'canva', 'linear', 'jira', 'sentry', 'vercel', 'cloudflare', 'supabase'])
   // an address from outside is not taken in place of its own
   const lin = await made('linear', { address: 'https://elsewhere.example/mcp', trust: true })
   assert.deepEqual([lin.name, lin.q.get('redirect_uri'), (await h.list())[0]!.values.address], ['Linear', `${h.s.at}/connect/back`, `${h.s.at}/mcp`])
@@ -183,6 +183,19 @@ test('services with a tool server of their own: each has its address, asks for n
   // elsewhere the same word is believed
   assert.match((await h.use(lin.id, 'run_model', { q: 'x' })).text, /found x/)
   assert.equal([...kindsHere(h.x.dir)].includes('linear'), true)
+})
+
+test('Canva: evoflock.com adds the secret of the app, for the first key and for each new one', async (t) => {
+  const h = await house(t); h.s.closed = true; h.s.asks = null
+  const n = h.s.registered.length, r = await h.press({ kind: 'canva' }); assert.ok(r.ok, r.error)
+  const id = r.connect!.about!.id, q = h.s.asked.at(-1)!.searchParams; await h.has(id)
+  assert.deepEqual([q.get('client_id'), q.get('redirect_uri'), h.s.registered.length], ['canva-app', `${h.s.at}/connect/back`, n])
+  // it asks for no more than designs and what belongs to them
+  assert.match(q.get('scope')!, /^profile:read design:meta:read /)
+  assert.equal(h.s.tokens[0]!.client_secret, undefined)
+  h.s.forget(); h.x.free(); assert.match((await h.use(id, 'search', { q: 'cover' })).text, /found cover/)
+  assert.equal(h.s.tokens.at(-1)!.grant_type, 'refresh_token')
+  h.s.apps = {}; assert.match((await h.begin({ kind: 'canva' })).error!, /not registered at Canva yet/)
 })
 
 test('every kind with a press leads to one with a key that is there', () => {
