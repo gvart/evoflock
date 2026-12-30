@@ -17,7 +17,7 @@ type Step = { step: number; title: string; about: string; who: string; /** it wa
   /** only in a project without an end: what should get better, and once it was tried whether it did */ hope?: string; helped?: string; learned?: string; /** when to look whether it helped, and whether that is now */ lookAt?: string | null; due?: boolean };
 /** Of a project without an end: when it is taken up, how much was tried since the last report, and how much of its week is used (1: all). */
 export type Endless = { days: string[]; time: string; zone: string; nextTurn: string | null; nextReport: string | null; tried: number; helped: number; used: number; reportDue?: { from: string; to: string; tried: number; helped: number }; lastReport?: string };
-export type TeamProject = { project: number; name: string; about: string; files?: File[]; state: string; why?: string; inCharge: string; /** for whoever is in charge, before the start: what the others have to have and lack */ needs?: string[]; show: string; team: string[]; /** what it is in this team, and what the others are, by name */ role?: string; roles?: Record<string, string>; steps: Step[]; endless?: Endless };
+export type TeamProject = { project: number; name: string; about: string; files?: File[]; state: string; why?: string; inCharge: string; /** for whoever is in charge, before the start: what the others have to have and lack */ needs?: string[]; show: string; /** their person is told and not asked; only what these words of theirs name comes to them */ handsOff?: boolean; involve?: string[]; team: string[]; /** what it is in this team, and what the others are, by name */ role?: string; roles?: Record<string, string>; steps: Step[]; endless?: Endless };
 export type Mine = { projects: TeamProject[]; /** it has taken up a step that it has not handed in */ working: boolean };
 export type ProjectClient = {
   /** null when it is in none; undefined when that cannot be asked: a wake never waits on it */
@@ -113,6 +113,7 @@ function endlessLines(p: TeamProject, e: Endless): string[] {
   return out;
 }
 
+const HANDS_OFF = "Your person handed this over: they are told, not asked. No plan and no result waits for their yes, and a question to them is refused. Decide what comes up yourselves, the careful way when you are not sure, and keep each decision they would want to know of with project_step, do decide: what you decided and why. They read these later, and can say \"ask me next time\".";
 const ROLE: Record<string, string> = {
   builder: "You are a builder here: you do the steps given to you, and hand each in to be checked.",
   checker: "You are a checker here: you look at what others hand in, and let it pass or send it back with reasons.",
@@ -147,6 +148,7 @@ export function projectLines(m: Mine | null | undefined): string | undefined {
       out.push(`  It is on pause${p.why ? `: ${p.why}` : ""}. Leave it until it goes on.`);
       continue;
     }
+    if (p.handsOff) out.push(`  ${HANDS_OFF} ${p.involve?.length ? `Only this comes to them, in their own words: ${p.involve.map((r, i) => `${i + 1}. ${quoted(r)}`).join(" ")} When one of these applies, ask with project_step, do ask, and give its number in rule.` : "They named nothing they want to be asked about."}`);
     if (p.roles) out.push(`  ${ROLE[p.role ?? ""] ?? ""}${Object.keys(p.roles).length ? `${p.role ? " " : ""}The others: ${Object.entries(p.roles).map(([n, r]) => `${quoted(n)} ${ROLE_OF[r] ?? r}`).join(", ")}.` : ""} In this team nobody passes their own work: what is handed in is checked by somebody else before it counts.`);
     const mine = p.steps.filter((s) => s.who === "you" && (s.state === "ready" || s.state === "working"));
     for (const s of mine.slice(0, MAX_SHOWN)) {
@@ -187,6 +189,7 @@ export function workNews(e: Record<string, unknown>): string | null {
     case "passed": return `In ${project} ${step} passed the check of ${by ?? "someone"}.${words}`;
     case "rounds": return `In ${project} ${step} did not pass the check several times. Leave it: whoever is in charge sees how to go on, and tells you.${words}`;
     case "undone": return `In ${project} ${by ?? "someone"} took ${step} back after it was done.${words} Whoever built it is told. You are in charge: see whether more has to be taken back, and what it means for the rest.`;
+    case "involve": return `Your person changed where they want to be asked in ${project}. From now on: ${typeof e.words === "string" ? e.words : "nothing"}`;
     case "role": return typeof e.words !== "string" || e.words === "none" ? `In ${project} you have no fixed role any more.` : `In ${project} ${by === "Your person" ? "your person" : by ?? "whoever is in charge"} made you ${e.words === "operator" ? "the operator" : `a ${e.words}`}. ${ROLE[e.words] ?? ""}`;
     case "wants": return `In ${project} your person looked at ${step} and wants something changed.${words} Whoever did the step is told. You are in charge: if it is about another part of the work, give that part to who made it, or add a step, with project_lead.`;
     case "answer": return `In ${project} your person answered what you asked about ${step}.${words}`;
@@ -276,10 +279,11 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
     if (!p) throw new Error(`say which: ${all.map((x) => `${x.project} ${quoted(x.name)}`).join(", ")}`);
     return JSON.stringify({ ...p, steps: p.steps.map((s) => ({ ...s, state: STATES[s.state] ?? s.state })) });
   });
-  reg("project_step", "Work on a step of a project that is yours. take: you begin with it. hand_in: it is done; say in text what came of it and give the files that belong to it, and everyone in the team can have them. If its work is a pull request at GitHub, give it in pull_request: in a team with a checker, that is what is checked, merged and sent out. Say there, too, where everything in it that is not your own work is from, and its licence. What came of it is shown formatted, as in say: the result first, then short paragraphs or a list. progress: how far you are, in text, or with done and of when you can count it, and with files of what there is so far: your person can look at it. ask: something only your person can decide, in text, with options when it is a choice; the step waits until they answer. Decide small things yourself. stuck: you cannot go on; say why in text. leave: you put it down. With the reason in text, such as \"your person said not now\", it is put aside: it rests, and you are not told to do it, until you take it up again or your person wants it. Without text it stays yours to do next. wait: it can go on only when the lab has a result of drafts you train; name them in drafts, and you are woken for it when all are there. In a project without an end, say with hand_in whether it helped (helped and learned), or in how many days that can be seen (look_in).",
+  reg("project_step", "Work on a step of a project that is yours. take: you begin with it. hand_in: it is done; say in text what came of it and give the files that belong to it, and everyone in the team can have them. If its work is a pull request at GitHub, give it in pull_request: in a team with a checker, that is what is checked, merged and sent out. Say there, too, where everything in it that is not your own work is from, and its licence. What came of it is shown formatted, as in say: the result first, then short paragraphs or a list. progress: how far you are, in text, or with done and of when you can count it, and with files of what there is so far: your person can look at it. ask: something only your person can decide, in text, with options when it is a choice; the step waits until they answer. Decide small things yourself. decide: in a project where your person is not asked, keep what you decided without them and why, in text, so that they can read it later. stuck: you cannot go on; say why in text. leave: you put it down. With the reason in text, such as \"your person said not now\", it is put aside: it rests, and you are not told to do it, until you take it up again or your person wants it. Without text it stays yours to do next. wait: it can go on only when the lab has a result of drafts you train; name them in drafts, and you are woken for it when all are there. In a project without an end, say with hand_in whether it helped (helped and learned), or in how many days that can be seen (look_in).",
     {
-      do: z.enum(["take", "progress", "ask", "hand_in", "stuck", "leave", "wait"]),
-      step: z.number().int().describe("the number of the step"),
+      do: z.enum(["take", "progress", "ask", "decide", "hand_in", "stuck", "leave", "wait"]),
+      step: z.number().int().optional().describe("the number of the step; only decide can go without"),
+      rule: z.number().int().min(1).max(20).optional().describe("for ask, in a project where your person is told and not asked: the number of their sentence that says they want to be asked about this"),
       project,
       text: atMost(2000).optional().describe("up to 2000 characters; for progress up to 200"),
       files: z.array(z.string()).max(20).optional().describe("for hand_in and progress: paths in your home, up to 100 MB each"),
@@ -292,6 +296,7 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
     },
     async (a) => {
       if (a.do !== "hand_in" && a.do !== "progress" && a.files?.length) throw new Error("files go with hand_in or progress");
+      if (a.do !== "decide" && a.step === undefined) throw new Error("say which step, by its number");
       return act({ ...a, ...(a.files ? { files: await send(a.files) } : {}) });
     });
   reg("project_check", "In a team where nobody passes their own work: say what came of a step that is with you to check, or to send out. pass: at a check, the work does what was asked and you say in text what you looked at and tried; when sending out, it is out and you say where, and what you saw there. send_back: it is not good yet; say in text every reason at once, plain enough to act on without asking you, and it goes back to whoever built it. take_back: a step that was checked and is done breaks things now; say in text what you saw. Anyone in the team may take back, and should do so before looking for the cause. You cannot pass work you built yourself.",

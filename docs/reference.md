@@ -2078,6 +2078,17 @@ Set them with `roles` when you make or change a project, as `{"<number of the ag
 - **A step that is a pull request:** the builder hands it in with `pull_request` (`owner/project#12`, or its address). The checker then has to say which commit it checked (`commit`, all 40 characters), and only that commit can be merged, by the operator the step went to. Sent back or taken back, it has to be checked again before anything is merged. See [GitHub](#github) for the tools.
 - **Not there yet:** changing build files, and looking by itself whether a deploy held.
 
+### Told, not asked
+
+Hand a project over with `handsOff: true`, and its team stops asking you. You talk once, and then you are told what happened.
+
+- **The plan begins by itself** as soon as whoever is in charge has made it. No result waits for your yes, also not the last one. `show` counts for nothing here.
+- **Your own words say where you still are.** Give them in `involve`, a list of up to 20 sentences such as "Ask me before anything costs money each month". A question from the team reaches you only when it names one of these sentences (`project_step` with `do: "ask"` and `rule`). Every other question is refused, and the agent is told to decide.
+- **What it decided without you** is kept with the reason (`project_step` with `do: "decide"`), and stands in the project as `decided`, the newest first. If one of these should have been yours, add a sentence to `involve` with `PATCH /api/team-projects/<id>`. The team hears the new list at once.
+- **What still comes to you:** a step that whoever is in charge is stuck with, a sign-in or a right that is missing, and the limit. A handed-over project needs an agent in charge and at least one limit, because the limit is what stops it.
+- **Turn it on or off at any time.** Turned on while it runs, results that waited for your yes count as done. Turned off, the team asks again as it did before.
+- Together with [roles](#nobody-passes-their-own-work) this is how a team runs something by itself: nobody passes their own work, and nobody waits for you.
+
 ## What one agent does alone
 
 Ask an agent for something big and it makes a project of it by itself, without a question to you: the steps stand under Work, and a card in your conversation shows which step it is at. What takes less than about half an hour it just does.
