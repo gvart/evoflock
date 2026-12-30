@@ -46,6 +46,14 @@ export const STUCK_NOTE = "I was stopped: the same tool call failed 10 times in 
 /** The note when it wrote one itself. */
 export const ownNote = (note: string | null | undefined): string | null => (note && note !== MINIMAL_NOTE && note !== STUCK_NOTE ? note : null);
 
+/** Whether two notes say nearly the same: most of their words are in both. */
+const ALIKE = 0.6;
+function alike(a: Set<string>, b: Set<string>): boolean {
+  let both = 0;
+  for (const w of a) if (b.has(w)) both++;
+  return both > 0 && both / (a.size + b.size - both) >= ALIKE;
+}
+
 const OTHER_WAKES = "otherWakes"; // state: ids of wakes that did not think with Claude
 const NEW_STRENGTH = 0.5;
 const LINK_WEIGHT = 0.3;
@@ -197,7 +205,9 @@ export class Brain {
     for (const id of nodeIds) st.run(wakeId, id, now);
   }
 
-  recall(cue: string, opts: { limit?: number; wakeId?: number; restoreMatch?: number } = {}): Memory[] {
+  /** `told`: what stands beside the memories anyway, its last note. Of notes that say the same, that one or else the best is
+   *  enough, so the others leave their place to something else. */
+  recall(cue: string, opts: { limit?: number; wakeId?: number; restoreMatch?: number; told?: string } = {}): Memory[] {
     const tokens = cue.match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
     if (tokens.length === 0) return [];
     const query = tokens.map((t) => `"${t}"`).join(" OR ");
@@ -254,7 +264,21 @@ export class Brain {
       frontier = next;
     }
 
-    const top = [...scored.values()].sort((a, b) => b.score - a.score).slice(0, opts.limit ?? 5);
+    const limit = opts.limit ?? 5, top: { row: Row; score: number }[] = [];
+    let read: { row: Row; score: number } | undefined;
+    const notes = opts.told === undefined ? null : [new Set(words(opts.told))];
+    for (const t of [...scored.values()].sort((a, b) => b.score - a.score)) {
+      if (top.length >= limit) break;
+      if (notes && t.row.kind === "episode") {
+        const has = new Set(words(t.row.text));
+        const as = notes.findIndex((n) => alike(n, has));
+        // the last note itself is read with this wake as well, only not twice
+        if (as === 0) read ??= t;
+        if (as >= 0) continue;
+        notes.push(has);
+      }
+      top.push(t);
+    }
     const touch = this.db.prepare(
       "UPDATE nodes SET strength = strength + 0.1 * (1 - strength), last_used_at = ? WHERE id = ? RETURNING *",
     );
@@ -262,7 +286,7 @@ export class Brain {
     if (own) this.db.exec("BEGIN");
     let out: Memory[];
     try {
-      out = top.map((t) => {
+      out = (read ? [...top, read] : top).map((t) => {
         if (t.row.archived === 1) {
           // only an archived memory that is really returned comes back
           this.db.prepare("UPDATE nodes SET archived = 0, archived_at = NULL, strength = ? WHERE id = ?").run(t.row.strength, t.row.id);
@@ -276,6 +300,7 @@ export class Brain {
       throw e;
     }
     if (opts.wakeId !== undefined) this.use(opts.wakeId, out.map((m) => m.id));
+    if (read) out.pop();
     this.journal.write("memory-recalled", opts.wakeId ?? null, { cue, ids: out.map((m) => m.id) });
     return out;
   }

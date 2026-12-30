@@ -5,6 +5,7 @@ import { z } from "zod";
 // Whiteboards: endless surfaces it shares with its person and with others, and one of its own. They are kept on the host;
 // what lies on one is told in words, since it cannot see the surface.
 const ACT_MS = 30_000;
+const LIST_MS = 3_000; // a wake does not wait longer for it
 
 /** What a new one is told once, where there are whiteboards. */
 export const WHITEBOARD =
@@ -30,16 +31,22 @@ const ALONE =
   "put: a new thing of a kind. note (text, color), text (text, size), shape (text, shape, color), line (an arrow: from and to are numbers of things, label), doc (a document: title, text in Markdown), section (a named area: title, w, h), table (title, cols, rows; it is made as large as its words need, and what lies around it moves over), app (title, file: a path in your home to one HTML page with its styles and scripts in it; it runs live on the whiteboard, closed in, so it reaches no network and no other file: a tool, a game, a chart, a prototype, anything a page can be. A page can keep a state on the whiteboard: it sends parent.postMessage({evoflock: 'save', state: anyJSON}, '*') whenever something changed, and asks once at its start with parent.postMessage({evoflock: 'load'}, '*'); the answer comes as a message event whose data is {evoflock: 'state', state}, with state null when nothing was kept yet. look with thing shows you the kept state). Without x and y it finds a free place; in: the number of a section to put it into. " +
   "change: a thing by its number (the same fields; for an app a new file makes its next version, state sets what it keeps). remove: take a thing away. comment: a remark on a thing or a place.";
 
-export type WhiteboardClient = { act(a: Record<string, unknown>): Promise<string> };
+export type WhiteboardClient = { act(a: Record<string, unknown>): Promise<string>; /** those it is on, a line for each, for the beginning of a wake; undefined when there is nothing to say, or no answer soon */ mine(): Promise<string | undefined> };
 
 export function whiteboardsFrom(url: string | undefined, token: string | undefined): WhiteboardClient | null {
   if (!url || !token) return null;
+  const act = async (a: Record<string, unknown>, ms = ACT_MS): Promise<string> => {
+      const r = await fetch(`${url}/whiteboard/do`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(a), signal: AbortSignal.timeout(ms) });
+    const v: any = await r.json().catch(() => ({}));
+    if (!r.ok || typeof v?.say !== "string") throw new Error(typeof v?.error === "string" ? v.error : r.status === 404 ? "there are no whiteboards here" : `no answer (${r.status})`);
+    return v.say;
+  };
   return {
-    async act(a) {
-      const r = await fetch(`${url}/whiteboard/do`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(a), signal: AbortSignal.timeout(ACT_MS) });
-      const v: any = await r.json().catch(() => ({}));
-      if (!r.ok || typeof v?.say !== "string") throw new Error(typeof v?.error === "string" ? v.error : r.status === 404 ? "there are no whiteboards here" : `no answer (${r.status})`);
-      return v.say;
+    act: (a) => act(a),
+    async mine() {
+      const l = (await act({ do: "list" }, LIST_MS).catch(() => "")).split("\n");
+      // only its own, with nothing on it: it was told of that one
+      return l.length < 2 || (l.length === 2 && /, 0 things$/.test(l[1]!)) ? undefined : l.join("\n");
     },
   };
 }

@@ -29,7 +29,7 @@ export const stepBar = (p, now) => html`<span class="wcb" role="img" aria-label=
 export function stepNow(p) {
   const l = p.steps.filter((s) => s.state !== 'dropped'), by = (...states) => l.find((s) => states.includes(s.state))
   // of one without an end nothing is at work until it is taken from the list
-  return by('asks', 'shown', 'stuck') ?? by('working') ?? by('ready') ?? (p.endless ? l.find((s) => s.lab) : by('waits')) ?? null
+  return by('asks', 'shown', 'stuck') ?? by('working') ?? by('ready') ?? (p.endless ? l.find((s) => s.lab) : l.find((s) => s.state === 'waits' && !s.aside) ?? by('waits')) ?? null
 }
 /** "3 of 5 steps", or "12 tried, 7 helped" of one without an end. */
 export const farSays = (p) => (p.endless ? `${p.endless.tried} tried, ${p.endless.helped} helped` : `${p.done} of ${p.of} steps`)
@@ -46,6 +46,7 @@ function far(p, s) {
   if (!s) return ''
   const g = s.progress, on = g?.of ? `${g.done} of ${g.of}` : ''
   if (s.lab) return 'Waits for a result of the Lab'
+  if (s.aside) return 'Put aside for now'
   if (s.state === 'working') return g ? [on || g.text, when(g.at)].filter(Boolean).join(', ') : 'Works on it'
   return s.state === 'ready' ? (s.who ? 'Begins soon' : 'It is your turn') : ''
 }

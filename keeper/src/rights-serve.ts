@@ -117,7 +117,7 @@ export function rightsForCreature(o: RightsServe) {
         send(res, 200, asked(await access({ do: 'access-right-ask', creature: id, act: 'lab:take', on: ['lab:own'], named, why: b.why, lab: { ...take, most: mostOf(e), cost: costOf(e, l.model.name) } })))
       } else if (what === 'GET /rights/training') {
         const draft = new URL(req.url ?? '/', 'http://board').searchParams.get('draft'), t = said(await o.ask({ do: 'training-mine', by: id, ...(draft === null ? {} : { draft }) })).training!
-        send(res, 200, { drafts: t.mine ?? t.brief, ...(t.brief?.length ? { more: 'my_training with the name of one in draft gives all of it, with its practice' } : {}) })
+        send(res, 200, { drafts: t.mine ?? t.brief, ...(t.brief?.length ? { more: 'my_training with the name of one in draft shows how its versions did; with part: practice its tasks for practice' } : {}) })
       } else if (what === 'POST /rights/train') {
         const b = await readSmall(req, 8 * 1024), c = { do: 'training-add' as const, by: id, draft: b.draft, ...(b.skill === undefined ? {} : { skill: b.skill }), ...(b.test === undefined ? {} : { test: b.test }), ...(b.changed === undefined ? {} : { note: b.changed }), ...(b.again === undefined ? {} : { again: b.again }), ...(b.work === undefined ? {} : { work: b.work }) }
         // looked at first: a question whose yes could begin nothing helps no one

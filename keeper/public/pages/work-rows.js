@@ -46,7 +46,7 @@ function ofProject(p, waiting) {
   const all = p.steps.filter((s) => s.state !== 'dropped'), out = w.filter((x) => !x.step).map((x) => one(x.kind, 'w', x.kind === 'money' ? 'Give it more, or end it' : p.name, p.team, ASKS[x.kind], x.at))
   for (const s of all) {
     // what waits for its turn in one without an end is on its page
-    if (p.endless && s.state === 'waits' && !s.lab) continue
+    if (p.endless && s.state === 'waits' && !s.lab && !s.aside) continue
     const need = w.find((x) => x.step?.id === s.id), ends = p.time?.steps.find((x) => x.step === s.n)?.ends, o = { cost: cost(s.spent, s.week), to: ['projects', { sub: [p.id, s.id] }], fresh: s.fresh }
     const is = (k, how, at, more) => out.push(one(`s${s.id}`, k, s.title, [s.who], how, at, { ...o, ...more }))
     if (need) is('w', ASKS[need.kind], need.at)
@@ -55,7 +55,7 @@ function ofProject(p, waiting) {
     else if (s.state === 'working' || s.state === 'stuck') is('g', s.state === 'stuck' ? ASKS.stuck : part(s.progress, 'Working on it'), s.since, ends ? { when: `until ${coming(ends)}` } : {})
     else {
       const on = all.filter((x) => s.after.includes(x.n) && x.state !== 'done')
-      is('p', on.length ? `After ${on.length > 1 ? `${on.length} others` : `“${short(on[0].title, 30)}”`}` : 'Begins soon', s.since)
+      is('p', s.aside ? 'Put aside' : on.length ? `After ${on.length > 1 ? `${on.length} others` : `“${short(on[0].title, 30)}”`}` : 'Begins soon', s.since)
     }
   }
   return out

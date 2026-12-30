@@ -156,7 +156,7 @@ test('three pairs are made one after the other, chosen blind, and only then does
   assert.deepEqual(readdirSync(join(w.home, 'works')).sort(), [1, 2, 3].flatMap((n) => [`rainmaker-v1-${n}-alone.mp4`, `rainmaker-v1-${n}-draft.mp4`]))
   assert.ok(readFileSync(join(w.home, 'works', 'rainmaker-v1-1-draft.mp4')).equals(same))
   assert.deepEqual(readdirSync(join(w.roots.keeperData, 'works')), [])
-  assert.match(w.news.at(-1)!, /the one by your draft\. In their words: "it rains\."[\s\S]*All pairs of this version are chosen: your draft 3, the model alone 0/)
+  assert.match(w.news.at(-1)!, /the one by your draft\. In their words: "it rains\."[\s\S]*All pairs of this version are chosen: your draft 3, the model alone 0\. That can still be luck\. It won, so leave the draft as it is.*again: true/)
 
   assert.match(w.news.at(-1)!, /Yours did not keep to the form that was asked for: 320 × 180 pixels instead of 720 × 1280/)
 

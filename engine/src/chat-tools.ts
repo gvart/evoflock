@@ -113,7 +113,7 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
       return text(`said in ${JSON.stringify(to.name)}${only ? `, ${ONLY_PERSON}` : ""}${left}`);
     });
 
-  tool("propose_team", "Before a piece of work that takes several agents: show your person the team you would do it with, as one card, and ask whether to go on with it. Look first who is there with find_agents. Take those who live here or come for a task first, then one from evoflock.com. For work that comes only once take somebody new who is here for it alone (from: new), and write a draft only of one that is needed again and again. Somebody new is started with your person's yes; one from evoflock.com or a draft they bring in or wake on the card. Until then it is nobody, and can be in no project. After their yes, propose the project with those who are here.",
+  tool("propose_team", "Before a piece of work that takes several agents: show your person the team you would do it with, as one card, and ask whether to go on with it. Look first who is there with find_agents. Take those who live here or come for a task first, then one from evoflock.com. For work that comes only once take somebody new who is here for it alone (from: new), and write a draft only of one that is needed again and again. Somebody new is started with your person's yes; one from evoflock.com or a draft they bring in or wake on the card. Until then it is nobody, and can be in no project. If somebody is missing after their yes you are told who, and again when all are here. After their yes, propose the project with those who are here.",
     {
       text: z.string().min(1).max(1000).describe("what the team is for and what you ask, in a sentence or two"),
       members: z.array(z.object({

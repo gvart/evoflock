@@ -78,11 +78,10 @@ test("a simulated month shows strengthening, forgetting, daily sleep and traceab
   assert.ok(tide.created_at <= clock.now() - 7 * 24 * HOUR);
   assert.ok(tide.strength > 0.8, `tide strength ${tide.strength}`);
   assert.ok(tide.last_used_at > clock.now() - 24 * HOUR, "still being recalled at the end");
-  // the seed is outcompeted by the episodes and fades by decay, never by deletion
+  // notes that all say the same no longer take every place in what a wake is told, so what it knows of the project stays
   assert.ok(seed, "the seed is never deleted");
-  assert.ok(seed.strength < 0.5, "the seed faded below its start strength");
-  assert.ok(seed.strength < tide.strength);
-  if (seed.archived === 1) assert.ok(one("SELECT 1 AS x FROM changes WHERE subject = 'node' AND subject_id = ? AND action = 'archived'", String(seed.id)));
+  assert.equal(seed.archived, 0);
+  assert.ok(seed.strength > 0.5, `the seed is still told: ${seed.strength}`);
 
   const kettle = one("SELECT * FROM nodes WHERE text LIKE 'Blue kettle%'");
   assert.equal(kettle.archived, 1);

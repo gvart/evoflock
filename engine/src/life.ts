@@ -138,6 +138,8 @@ export type LifeDeps = {
   canvasDir?: string;
   /** there are whiteboards on this host: a new one is told of its own, and of no canvas */
   whiteboards?: boolean;
+  /** asked before each wake which ones it is on */
+  boards?: { mine(): Promise<string | undefined> } | null;
 };
 
 export type EngineStart = { version: string | null; startedAt: number; cause: "asked" | "other" };
@@ -214,6 +216,7 @@ export class Life {
   private jobs: string | undefined = undefined;
   private projects: string | undefined = undefined;
   private place: Place | null = null;
+  private boards: string | undefined = undefined;
   private lastDecision = "";
   private lastBeat = 0;
   private started: EngineStart;
@@ -481,6 +484,7 @@ export class Life {
     const place = await this.d.place?.mine();
     if (place !== undefined || !this.d.place) brain.setState(PLACE_KEY, place ? (place.kind ?? "1") : "");
     this.place = place ?? null;
+    this.boards = this.place ? undefined : await this.d.boards?.mine();
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode, brief);
   }
 
@@ -645,7 +649,7 @@ export class Life {
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       const rooms = this.rooms !== null && !livesAlone(c.dataDir);
       unreadIds = [...brain.unread().map((m) => m.id), ...(rooms ? toldNow(brain) : [])];
-      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, rooms, ...(rooms && this.d.projects && !this.place && !brief ? { work: [BIG_WORK, hiddenWork(brain, BIG), WHO_IS_AN_AGENT, hasDrafts(c.homeDir) ? TRAIN_IN_LAB : ""].filter(Boolean).join(" ") } : {}), wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lock, bounds: without, fresh, lifespan: lifeText.trim() || undefined, window: this.mind?.contextWindow, keep: (whole) => this.keepText(c, w.id, whole) });
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, boards: this.boards, rooms, ...(rooms && this.d.projects && !this.place && !brief ? { work: [BIG_WORK, hiddenWork(brain, BIG), WHO_IS_AN_AGENT, hasDrafts(c.homeDir) ? TRAIN_IN_LAB : ""].filter(Boolean).join(" ") } : {}), wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lock, bounds: without, fresh, lifespan: lifeText.trim() || undefined, window: this.mind?.contextWindow, keep: (whole) => this.keepText(c, w.id, whole) });
       this.outMs = null;
     }
     journal.write("prompt", w.id, { system, prompt });

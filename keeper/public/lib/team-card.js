@@ -2,6 +2,7 @@
 // is from. Those who live here have their face; one from evoflock.com or a draft is drawn pale, with the way to bring it in.
 import { href } from '../routes.js'
 import { get, post } from './api.js'
+import { isAgentFile, wakeFile } from './agent-card.js'
 import { changed, jsonIn } from './chat.js'
 import { creature, GONE } from './creature.js'
 import { living, nameOf, refresh } from './house.js'
@@ -19,14 +20,15 @@ async function look(f) {
   changed()
 }
 const line = (v, max) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
-/** One of the team: checked as it comes from a file that an agent wrote. */
-function member(m) {
+const hereNow = (name) => living().find((c) => nameOf(c).toLowerCase() === name.toLowerCase()) ?? null
+/** One of the team: checked as it comes from a file that an agent wrote. `among`: what was sent with it, the drafts too. */
+function member(m, among) {
   const name = line(m?.name, 60), does = line(m?.does, 200), ref = /^@([a-z0-9][a-z0-9-]{0,59})\/([a-z0-9][a-z0-9-]{0,79})$/i.exec(typeof m?.ref === 'string' ? m.ref : '')
   if (!name) return ''
-  const here = ['here', 'new'].includes(m.from) ? living().find((c) => nameOf(c).toLowerCase() === name.toLowerCase()) : null
-  const where = here ? (here.onTask ? 'Comes for a task' : 'Lives here') : m.from === 'site' && ref ? 'On evoflock.com' : m.from === 'draft' ? 'Draft' : m.from === 'new' ? 'New, for this work' : 'Not here'
+  const here = hereNow(name), file = !here && m.from === 'draft' && typeof m.file === 'string' ? among.find((f) => isAgentFile(f) && f.name === m.file) : null
+  const where = here ? (here.onTask ? 'Comes for a task' : 'Lives here') : m.from === 'site' && ref ? 'On evoflock.com' : m.from === 'draft' ? 'Draft, not awake yet' : m.from === 'new' ? 'New, for this work' : 'Not here'
   return html`<li key=${name}><span class=${here ? 'tmp' : 'tmp dfp'} aria-hidden="true">${here ? creature(here, 40) : m.from === 'new' ? creature({ id: 0 }, 40, { colour: '#B7D36A', awake: true }) : creature({ id: 0 }, 40, { colour: GONE, awake: false })}</span><span class="tmw"><b>${name}</b><span class="dft">${where}</span><span class="sm">${does}</span></span>
-${!here && m.from === 'site' && ref ? html`<a class="btn" href=${href('agent', { sub: [`@${ref[1]}`, ref[2]] })}>Look at it</a>` : !here && m.from === 'draft' ? html`<span class="sm tmn">Open it on its card here.</span>` : ''}</li>`
+${!here && m.from === 'site' && ref ? html`<a class="btn" href=${href('agent', { sub: [`@${ref[1]}`, ref[2]] })}>Look at it</a>` : !here && m.from === 'draft' ? file ? html`<button type="button" class="btn" onclick=${() => wakeFile(file)}>Wake ${name}</button>` : html`<span class="sm tmn">Wake it on its card here.</span>` : ''}</li>`
 }
 
 /** The yes to a team, as the tool propose_team asks for it. */
@@ -48,11 +50,12 @@ export async function startNew(files, answer) {
 }
 
 /** `plain`: what is shown for a file that turns out to be something else. */
-export function teamCard(f, plain) {
+export function teamCard(f, plain, among = []) {
   if (!known.has(f.id)) void look(f)
   const v = known.get(f.id)
   if (!v) return plain
-  const rows = v.members.slice(0, 12).map(member).filter(Boolean)
+  const rows = v.members.slice(0, 12).map((m) => member(m, among)).filter(Boolean)
   if (!rows.length) return plain
-  return html`<article class="dfc tmc" aria-label="A team that is proposed"><div class="dfh"><b>The team</b><span class="dft">${rows.length === 1 ? 'One agent' : `${rows.length} agents`}</span></div><ul>${rows}</ul></article>`
+  const away = v.members.slice(0, 12).filter((m) => ['draft', 'site'].includes(m?.from) && line(m.name, 60) && !hereNow(line(m.name, 60))).length
+  return html`<article class="dfc tmc" aria-label="A team that is proposed"><div class="dfh"><b>The team</b><span class="dft">${rows.length === 1 ? 'One agent' : `${rows.length} agents`}${away ? `, ${away} not here yet` : ''}</span></div><ul>${rows}</ul></article>`
 }

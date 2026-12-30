@@ -55,7 +55,7 @@ export function whiteboardForCreature(o: WhiteboardServe) {
     switch (what) {
       case 'list': {
         const mine = own(), all = w.list(me).filter((v) => sees(v.id))
-        return [w.joins(me.creature) ? 'The whiteboards you are on:' : 'Your whiteboard:', ...all.map((v) => `  ${v.id}: ${JSON.stringify(v.title)}${v.id === mine ? ' (your own: only you and your person see it)' : ` with ${v.members.filter((m) => m.creature !== me.creature).map((m) => m.name ?? `number ${m.creature}`).join(', ') || 'your person'}`}, ${v.things} thing${v.things === 1 ? '' : 's'}${v.fresh ? `, ${v.fresh} change${v.fresh === 1 ? '' : 's'} since you looked` : ''}${v.id === mine ? '' : `; you may ${MAY[levelOn(v.id)]}`}`)].join('\n')
+        return [w.joins(me.creature) ? 'The whiteboards you are on:' : 'Your whiteboard:', ...all.map((v) => `  ${v.id}: ${JSON.stringify(v.title)}${v.id === mine ? ' (your own: only you and your person see it)' : ` with ${v.members.filter((m) => m.creature !== me.creature).map((m) => m.name ?? `number ${m.creature}`).join(', ') || 'your person'}`}, ${v.things} thing${v.things === 1 ? '' : 's'}${v.fresh ? `, ${v.fresh} change${v.fresh === 1 ? '' : 's'} since you looked` : ''}${v.id === mine ? '' : `; you may ${MAY[levelOn(v.id)]}`}${v.about ? `. For: ${JSON.stringify(v.about.length > 160 ? `${v.about.slice(0, 159)}…` : v.about)}` : ''}`)].join('\n')
       }
       case 'look': {
         if (typeof at !== 'number' || !sees(at)) throw new No('there is no such whiteboard', 404)
