@@ -1999,6 +1999,8 @@ These can start one: a call from another program (`call`), a new e-mail (`mail`)
 | `PATCH /api/starts/<id>`, `DELETE /api/starts/<id>` | changes it, also `{on: false}`; deletes it. Its jobs stay |
 | `POST /api/starts/<id>/key` | a new key. The old one opens nothing from then on |
 
+**For a team instead of one agent:** give `project`, the number of a team project that is open, and what comes in becomes a step of that project in place of a job. Whoever is in charge of it gets the step, with what came from outside marked as such, and shares it out. In a project without an end it goes to the top of the list. So a failed build (`builds`), a website that stops answering (`site`), a new issue or an alert that another program sends (`call`) reach the team that looks after the thing. Such a start shows no job; `{"project": null}` takes the project off it again.
+
 A program calls this address, with the key and no login:
 
 ```bash
@@ -2087,6 +2089,13 @@ A team that looks after something has to know how it works: where the code is, h
 - **Who writes it:** whoever is in charge, or the operator, with `project_page`, after reading the project itself. An agent in one of those roles is told when the page is missing: in a project you handed over, or one that names a `repo`. A builder that finds something out tells them.
 - **You can change every word** with `page` when you make or change the project. Each part you give replaces that part, `places` is always the whole list, and `"page": null` takes it away.
 - **Everyone in the team reads it** in each wake, in short, and whole with `project_look`.
+
+### Watching what went out
+
+- **The look after something went out.** When the operator says a step is out, the home looks at every place on the project's page that has an address: after 1, 5 and 15 minutes. Three looks with an answer, and the log says it held. Two looks in a row without one (a minute apart), and the operator is woken with what the home saw, and told to take it back first and look for the cause after. Whoever is in charge hears of it too. An answer of 400 to 499 counts as an answer, as it does for [automatic jobs](#automatic-jobs).
+- **A regular look.** Each time a project without an end is taken up, its operator is woken as well: to see whether it answers where it runs, what errors came in where the page says they are seen, and whether the last builds and deploys went through.
+- **What comes in from outside** reaches the team through an automatic job with `project`: see there.
+- **Errors** (Sentry and the like) are read by the operator on its regular look, with the connection it has. There is no start for a new error yet; until then, let the error service open an issue at GitHub, or call a `call` start.
 
 ### Told, not asked
 

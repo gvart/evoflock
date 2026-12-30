@@ -27,6 +27,7 @@ import { teamNews } from './team-news.ts'
 import { trainingNews } from './training-news.ts'
 import { finishHandOvers } from './hand-over.ts'
 import { costsFrom, lookAfter, projectForCreature, tellDelivery, useFrom } from './project-serve.ts'
+import { visit } from './site-visit.ts'
 import { whiteboardForCreature } from './whiteboard-serve.ts'
 import { Whiteboards } from './whiteboards.ts'
 import { Jobs } from './jobs.ts'
@@ -70,6 +71,13 @@ const project = projectForCreature({ projects, chat, how, ask: (c) => helper(c),
 // what the person changed in a team is seen here, and a relay that started anew hears it again
 setInterval(() => { void delivery() }, 30_000).unref()
 void delivery()
+// a moment after something went out, the places it runs at are looked at
+let visiting = false
+setInterval(() => {
+  if (visiting) return
+  visiting = true
+  void (async () => { for (const l of projects.dueLooks()) { const r = await visit(l.url).catch((err: Error) => ({ ok: false, why: err.message })); projects.looked(l.id, r.ok, r.why) } })().catch((err) => console.error('projects: a look after something went out failed:', (err as Error).message)).finally(() => { visiting = false })
+}, 20_000).unref()
 // and how it asks its person for what it may not do yet
 /** What one is good at, in its own words: its three strongest skills. */
 const canDo = (id: number): string[] => {

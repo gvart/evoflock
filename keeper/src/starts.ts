@@ -28,18 +28,20 @@ export type StartView = {
   /** site */ url?: string; /** for how many minutes it must be gone */ after?: number; /** it is gone now, and that was told */ down?: { since: number; why: string } | null
   /** mail: whose mails count, as addresses or what stands after the @ */ from?: string[]; /** words that must be in the subject */ subject?: string
   /** files: below the folder that is watched; '' is that itself */ folder?: string
+  /** what comes in becomes a step of this team project, for whoever is in charge of it, and no job */ project?: number
   /** jobs in the last 24 hours */ today: number; /** why nothing comes of it now */ trouble: string | null; last: { at: number; title: string; job: number }[]
 }
 export type StartsOptions = {
   db: string; now(): number; chat(): Chat; people: People
   jobs: { check(text: string, who: unknown, namesOk: unknown): Life | null; begin(v: { text: string; who: number | 'fit'; files: FileRef[] }, came: Came): Promise<JobView>; get(id: number): JobView }
   /** the helper, which has the connections */ send(c: ConnectionCommand): Promise<Result>
+  /** the projects of teams, which can take what comes in as a step: its number there */ tickets?: { add(project: number, v: { title: string; text: string; link: string | null; from: string }): number; has(project: number): boolean }
   /** the folder whose files can start something; without it none can */ watch?: string
   log(payload: Record<string, unknown>): void
   /** for tests: how often folders are looked at, and how often a service is asked */ every?: number; askEvery?: number; /** for tests: this computer counts as one at home, and whether there is an internet */ self?: boolean; online?(): Promise<boolean>
 }
 type Row = { id: number; kind: Kind; name: string; text: string; who: number; life: number; is_on: number; most: number; opts: string; mark: string; key: string | null; trouble: string | null; created_at: number }
-type Opts = { results?: boolean; connection?: string; repo?: string; anyone?: boolean; from?: string[]; subject?: string; folder?: string; label?: string; branch?: string; url?: string; after?: number }
+type Opts = { /** what comes in goes to this project of a team as a step, in place of a job for one agent */ project?: number; results?: boolean; connection?: string; repo?: string; anyone?: boolean; from?: string[]; subject?: string; folder?: string; label?: string; branch?: string; url?: string; after?: number }
 /** Of a website: whether it stands at home, how often in a row it did not answer and did again, and since when it is gone. `told`: that began its job. */
 type SiteMark = { inside: boolean; at: number; fails: number; back: number; since: number; why: string; told: boolean }
 /** Of builds: those that had failed already, and up to when they had. */
@@ -146,7 +148,7 @@ export class Starts {
 
   /** What was said of one, checked; `had`: what stays when nothing is said of it. */
   private async read(v: Record<string, unknown>, kind: Kind, had?: Row): Promise<{ name: string; text: string; who: number; life: number; most: number; opts: Opts }> {
-    only(v, ['name', 'text', 'who', 'on', 'most', 'namesOk', ...OF_KIND[kind], ...(had ? [] : ['kind'])])
+    only(v, ['name', 'text', 'who', 'on', 'most', 'namesOk', 'project', ...OF_KIND[kind], ...(had ? [] : ['kind'])])
     const words = v.text === undefined && had ? had.text : text(v.text, 'what should be done', MAX_WORDS)
     if (!words) throw new No('say what should be done')
     const name = v.name === undefined && had ? had.name : line(v.name, 'the name', 60), most = v.most ?? had?.most ?? 10
@@ -154,7 +156,9 @@ export class Starts {
     const who = v.who ?? (had ? (had.who === ANY ? 'fit' : had.who) : 'fit')
     // one that lives no more must not be in the way of switching it off
     const l = had && v.who === undefined && v.text === undefined ? { creature: had.who, life: had.life } : this.o.jobs.check(words, who, v.namesOk) ?? { creature: ANY, life: 0 }
-    return { name, text: words, who: l.creature, life: l.life, most, opts: this.opts(v, kind, had ? JSON.parse(had.opts) as Opts : {}) }
+    const was = had ? JSON.parse(had.opts) as Opts : {}, project = v.project === null ? undefined : v.project ?? was.project
+    if (project !== undefined && (typeof project !== 'number' || !this.o.tickets?.has(project))) throw new No('there is no such project of a team that is open')
+    return { name, text: words, who: l.creature, life: l.life, most, opts: { ...this.opts(v, kind, was), ...(project === undefined ? {} : { project }) } }
   }
   private opts(v: Record<string, unknown>, kind: Kind, had: Opts): Opts {
     if (kind === 'call') return { results: bool(v.results ?? had.results ?? false, 'results') }
@@ -249,6 +253,14 @@ export class Starts {
     if (this.gone(r)) throw new No('whoever did this is not there any more; choose somebody else', 409)
     this.room(r)
     const title = oneLine(e.title, MAX_TITLE)
+    const { project } = JSON.parse(r.opts) as Opts
+    if (project !== undefined) {
+      // a team sees to it: whoever is in charge gets it as a step, and shares it out. It counts as job 0
+      if (!this.o.tickets) throw new No('the projects of teams cannot be reached', 503)
+      this.o.tickets.add(project, { title, text: `${r.text}\n\n${clean(e.text)}`.slice(0, MAX_CAME), link: e.link, from: r.name })
+      this.run('INSERT INTO events (start, key, at, title, job) VALUES (?, ?, ?, ?, 0)', r.id, e.key, this.o.now(), title)
+      return { job: 0, again: false }
+    }
     const job = await this.o.jobs.begin({ text: r.text, who: r.who === ANY ? 'fit' : r.who, files: e.files }, { start: r.id, name: r.name, title, text: clean(e.text), link: e.link })
     this.run('INSERT INTO events (start, key, at, title, job) VALUES (?, ?, ?, ?, ?)', r.id, e.key, this.o.now(), title, job.id)
     this.run('DELETE FROM events WHERE start = ? AND id <= (SELECT id FROM events WHERE start = ? ORDER BY id DESC LIMIT 1 OFFSET ?)', r.id, r.id, KEEP_EVENTS)
