@@ -1,3 +1,4 @@
+import { makePublications } from './publications.ts'
 import { kindsBy } from './wants.ts'
 import { LARGE_FROM_MB, readRoom } from './room.ts'
 import { totalmem } from 'node:os'
@@ -3170,6 +3171,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     writers: () => list().flatMap((c) => { const v = siteOf(c.id)?.short(); return v && !v.copy && v.state !== 'empty' && v.state !== 'dead' ? [{ id: c.id, name: v.name, life: v.lifeId }] : [] }),
     ask: (c, creature) => o.send(creature === undefined ? c : { ...c, creature } as AnyCommand).catch((err): Result => ({ ok: false, status: 502, error: err instanceof Error ? err.message : String(err) })),
     chat: () => chat?.chat() ?? null, now: o.clock ?? systemNow, purposes: purposes!, readBody, json: say, log: ownerLog,
+    publications: makePublications(join(o.keeperData, 'board', 'publications.json'), o.clock ?? systemNow),
   }) : undefined
   const training = o.keeperData && !mtls ? trainingRoutes({
     ask: (c) => o.send(c).catch((err): Result => ({ ok: false, status: 502, error: err instanceof Error ? err.message : String(err) })),

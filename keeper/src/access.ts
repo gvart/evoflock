@@ -145,8 +145,10 @@ function checkMost(v: unknown): Most {
 /** That the home fetches packages for it, while it has no internet itself. */
 export const PACKAGES = 'home:packages'
 export const TRAIN = 'lab:train', DRAFTS_OF_ITS_OWN = 'lab:drafts'
+/** To write what the page of a draft of its own says on evoflock.com, for its person to read: it never publishes. One yes, until it is taken back. */
+export const PREPARE = 'lab:prepare'
 /** What an agent can ask for itself. Not how the computer or a board is dealt with: that reaches everyone at once. */
-const askable = (act: string) => act === 'self:model' || act === 'work:start' || act === 'lab:take' || act === PACKAGES || act === TRAIN || (act.startsWith('agent:') && act !== 'agent:computer' && act !== 'agent:board')
+const askable = (act: string) => act === 'self:model' || act === 'work:start' || act === 'lab:take' || act === PACKAGES || act === TRAIN || act === PREPARE || (act.startsWith('agent:') && act !== 'agent:computer' && act !== 'agent:board')
 /** What makes or ends somebody is allowed by number, once when nobody said. */
 const COUNTED = ['agent:born', 'agent:breed', 'agent:copy', 'agent:end']
 /** So many projects a day it may start with a yes that stays. */
@@ -565,7 +567,7 @@ export function makeAccess(file: string, h: AccessHost) {
       if (!a) throw new Refused(404, 'no such question')
       if (a.state !== 'waiting') throw new Refused(409, 'this was answered already, or waits no more')
       // a training is many versions long: a yes for a day would stop it in the middle
-      if (a.act === TRAIN && yes) always = true
+      if ((a.act === TRAIN || a.act === PREPARE) && yes) always = true
       if (always && (!yes || !a.right || ONLY_TODAY.includes(a.act) || a.right.packages?.each)) throw new Refused(400, 'a yes to this holds for today only')
       const now = h.now(), right = a.right
       const next: AccessAsk = { ...a, state: yes ? 'done' : 'no', answeredAt: now, say: (!yes || right) && why ? line(why, 'why', 500) : null, ...(!yes && part ? { part: true as const } : {}), ...(right && always ? { right: { ...right, always: true as const } } : {}) }

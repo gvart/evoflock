@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { DRAFTS_OF_ITS_OWN, PACKAGES, TRAIN, type AccessAnswer, type AccessAsk, type AccessCommand } from './access.ts'
+import { DRAFTS_OF_ITS_OWN, PACKAGES, PREPARE, TRAIN, type AccessAnswer, type AccessAsk, type AccessCommand } from './access.ts'
 import { No, type Chat, type People } from './chat.ts'
 import type { Result } from './helper.ts'
 import type { AnyCommand } from './helper-client.ts'
@@ -7,6 +7,7 @@ import { costOf, mostOf, startOf } from './lab-own.ts'
 import { tooLittle } from './lab-ask.ts'
 import { grantText, wantsTo } from './permits.ts'
 import type { Projects } from './projects.ts'
+import { BadPublication, readPrepared, type Publications } from './publications.ts'
 import { readSmall } from './role-serve.ts'
 import type { MyRole } from './roles.ts'
 import { ANSWERS } from './training-news.ts'
@@ -15,6 +16,7 @@ import type { OwnTrials } from './trials.ts'
 /** How an agent asks for a permission it does not have: under /rights on the board's address, with the same token. It can only
  *  ask. The helper keeps the question, and a yes comes from the person's pages, which no agent has a token for. */
 export type RightsServe = { people: People; chat: Chat; projects: Projects; ask(c: AnyCommand): Promise<Result>
+  /** what agents prepared for the pages of their drafts */ publications?: Publications
   /** what one is good at, in its own words */ can?(id: number): string[]
   /** agents on evoflock.com for these words; it throws when the site cannot be asked */ find?(words: string): Promise<{ ref: string; name: string; about: string; official: boolean; tags: string[] }[]> }
 
@@ -125,6 +127,19 @@ export function rightsForCreature(o: RightsServe) {
         const a = await access({ do: 'access-right-ask', creature: id, act: TRAIN, on: [DRAFTS_OF_ITS_OWN], named: '', why: b.why || `To train ${String(b.draft)} and see how good it is.` })
         const t = said(await o.ask(c)).training!, l = t.line!
         send(res, 200, { state: a.already ? 'queued' : 'asked', version: l.versions.at(-1)!.n, ...(a.already && t.says ? { says: t.says } : {}), ...(l.work ? { work: true } : {}) })
+      } else if (what === 'POST /rights/publication') {
+        if (!o.publications || !me) throw new No('publications cannot be prepared here', 409)
+        let p: ReturnType<typeof readPrepared>
+        const b = await readSmall(req, 32 * 1024)
+        try { p = readPrepared(b) } catch (err) { if (err instanceof BadPublication) throw new No(err.message, 400); throw err }
+        // one yes for all its drafts, and nothing is kept before it: the person reads only what they allowed to be written
+        const a = await access({ do: 'access-right-ask', creature: id, act: PREPARE, on: [DRAFTS_OF_ITS_OWN], named: '', why: typeof b.why === 'string' && b.why.trim() ? b.why : `To write what the page of ${p.draft} says, for you to read before you publish it.` })
+        if (!a.already) return send(res, 200, { state: 'asked' }), true
+        const was = o.publications.of(id, me.life, p.draft)
+        o.publications.put(id, me.life, p)
+        send(res, 200, { state: 'ready', ...(was ? { again: true } : {}) })
+      } else if (what === 'GET /rights/publications') {
+        send(res, 200, { publications: o.publications && me ? o.publications.all().filter((x) => x.by === id && x.life === me.life).map((x) => ({ draft: x.draft, state: x.state === 'back' ? 'sent back' : x.state === 'done' ? 'published' : 'waits to be read', ...(x.said ? { said: x.said } : {}), at: new Date(x.at).toISOString() })) : [] })
       } else if (what === 'POST /rights/which') {
         const b = await readSmall(req), p = said(await o.ask({ do: 'training-pick', by: id, draft: b.draft, brief: b.brief })).training!.pick!
         send(res, 200, { id: p.id, first: p.a, answers: ANSWERS })

@@ -27,7 +27,7 @@ const keep = (v) => { try { localStorage.setItem('genome-licence', v) } catch { 
 /** Who it is about: {kind, id, name, creature, genome (its number in the lab)} */
 async function source(cx) {
   const [kind, id] = cx.sub
-  if (kind === 'draft') { const { draft } = await get(`/drafts/${encodeURIComponent(id ?? '')}`, cx.signal); return { kind, id, name: draft.name, category: draft.category, genome: draft.genome, files: draft.files ?? 0, back: { to: cx.href('draft', { sub: id }), name: draft.name } } }
+  if (kind === 'draft') { const { draft, prepared } = await get(`/drafts/${encodeURIComponent(id ?? '')}`, cx.signal); return { kind, id, by: draft.by, ...(prepared && prepared.state !== 'done' ? { prepared } : {}), name: draft.name, category: draft.category, genome: draft.genome, files: draft.files ?? 0, back: { to: cx.href('draft', { sub: id }), name: draft.name } } }
   if (kind === 'agent') { const c = byId(id); return c && !c.host ? { kind, id, name: CHOSEN.get(String(id))?.name ?? nameOf(c), category: c.category, creature: c, back: { to: cx.href('home', { c: c.id }), name: nameOf(c) } } : null }
   if (kind === 'file') { const { genome } = await get(`/genomes/${encodeURIComponent(id ?? '')}`, cx.signal); return { kind, id, name: genome.name, genome: id, back: { to: cx.href('genome', { sub: 'bring' }), name: 'Files' } } }
   return null
@@ -70,7 +70,9 @@ async function begin(cx, again = false) {
     // what was typed stays when it is sent once more; what it is for here counts more than the guess of the site
     const ours = cx.data.who.category
     const was = s.form ?? TYPED.get(cx.sub.join('/')) ?? keptFor(cx.sub.join('/'))?.form
-    cx.set({ busy: false, up: { id, r, odd, licence: r.genome.licence }, ...(again && s.up ? {} : { step: 'read', ticked: false }), form: { ...r.form, ...(ours && ours !== 'other' && !target(cx) ? { category: ours } : {}), licence: r.genome.licence ?? 'cc-by-4.0', ...was } })
+    // what the agent that wrote it prepared stands in the form; what the person typed since counts more
+    const p = cx.data.who.prepared, theirs = p?.state === 'waiting' ? { tagline: p.tagline, ...(p.category ? { category: p.category } : {}), about: p.about, ...(p.example ? p.example : {}), ...(p.notes ? { notes: p.notes } : {}) } : {}
+    cx.set({ busy: false, up: { id, r, odd, licence: r.genome.licence }, ...(again && s.up ? {} : { step: 'read', ticked: false }), form: { ...r.form, ...(ours && ours !== 'other' && !target(cx) ? { category: ours } : {}), licence: r.genome.licence ?? 'cc-by-4.0', ...theirs, ...was } })
     if (old) void desk('drop', { id: old }).catch(() => {})
   } catch (err) {
     // a site from before there were files
@@ -94,6 +96,7 @@ async function publish(cx) {
     const r = await desk('publish', { id, read: s.up.id, form: { ...f, name: s.up.r.genome.name, ...(whole ? { about: '' } : {}), ...(x && show.time && x.took ? { took: String(x.took) } : {}), ...(x && show.time && x.steps ? { steps: String(x.steps) } : {}), ...(x && show.made && x.made.length ? { made: cut(x.made.join(', '), 300) } : {}) } })
     if (id !== s.up.id) void desk('drop', { id: s.up.id }).catch(() => {})
     keep(f.licence); TYPED.delete(s.key); forget(s.key)
+    if (cx.data.who.prepared?.state === 'waiting') void post(`/drafts/${cx.data.who.id}/prepared`, { done: true }).catch(() => {})
     clearTimeout(s.timer)
     s.up = null
     let text = ''
@@ -101,6 +104,24 @@ async function publish(cx) {
     say(`${r.state === 'waits' ? `${r.name} is there. Somebody at evoflock.com looks at it before others see it.` : `${r.name} is public now.`}${text}`, text ? { bad: true } : undefined)
     cx.go('manage', { sub: r.slug })
   } catch (err) { if (id !== s.up?.id) void desk('drop', { id }).catch(() => {}); if (err.status !== 401) cx.set({ busy: false, wrong: err.message }) }
+}
+/** The agent that wrote the draft hears what to change, and what it prepared waits no more. */
+async function sendBack(cx) {
+  const s = cx.state, who = cx.data.who, note = (s.back ?? '').trim()
+  if (!note) return cx.set({ backWrong: 'Say what it should change.' })
+  try { await post(`/drafts/${who.id}/prepared`, { back: note }) } catch (err) { return cx.set({ backWrong: err.message }) }
+  TYPED.delete(s.key); forget(s.key)
+  say(`Sent back to ${who.by?.name ?? 'the agent that wrote it'}. It is told what you said.`)
+  location.hash = who.back.to.replace(/^[^#]*#/, '#')
+}
+/** Whose words stand in the form, with what that one wants looked at, and the way to send them back. */
+function writtenBy(cx) {
+  const s = cx.state, who = cx.data.who, p = who.prepared, name = who.by?.name ?? 'The agent that wrote it'
+  if (!p) return ''
+  if (p.state === 'back') return html`<section class="pb-by" role="note">${icon('undo', 18)}<div><b>You sent back what ${name} prepared</b><p class="sm">${p.said ? `You said: “${p.said}” ` : ''}What it writes next stands here. Until then the form is yours to fill in.</p></div></section>`
+  return html`<section class="pb-by" role="note">${icon('pen', 18)}<div><b>Written by ${name}, ${date(p.at)}</b><p class="sm">The words on “Its page” and the example are its draft. Read them and change what you like. Only you can publish.</p>${p.note ? html`<p class="sf">“${p.note}”</p>` : ''}
+${s.backOpen ? html`<label class="pb-bk"><span class="k-lb">What should it change?</span><textarea class="fd" rows="2" maxlength="500" oninput=${(e) => { s.back = e.target.value; if (s.backWrong) cx.set({ backWrong: '' }) }}>${s.back ?? ''}</textarea></label>${s.backWrong ? html`<p class="bad sm" role="alert">${s.backWrong}</p>` : ''}<div class="pb-nav"><button class="btn" onclick=${() => void sendBack(cx)}>Send it back</button><button class="tx" onclick=${() => cx.set({ backOpen: false, backWrong: '' })}>Keep reading</button></div>` : ''}</div>
+${s.backOpen ? '' : html`<button class="btn sm" onclick=${() => cx.set({ backOpen: true })}>Send back</button>`}</section>`
 }
 /** Keeps what was filled in on this computer and leaves. Nothing is public, and the file on the site is dropped as on every leaving. */
 function later(cx) {
@@ -261,6 +282,6 @@ export default {
     if (d.none) return html`<div class="mainx"><h1 class="vh">Publish</h1>${empty('There is nothing to publish here', 'This agent or draft is not here any more.', html`<a class="btn pri" href=${cx.href('agents', { sub: 'drafts' })}>To the drafts</a>`)}</div>`
     const on = s.up ? s.step : null, t = on ? target(cx) : null
     return html`<div class="mainx dr-pg"><a class="tx dr-bk" href=${d.who.back.to}>${icon('back', 16)}${d.who.back.name}</a><header class="dr-h">${creature(d.who.creature ?? null, 48, d.who.creature ? {} : { colour: colourFor(d.who.name), awake: false })}<div><h1>Publish ${t ? `a new version of ${t.name}` : d.who.name}</h1></div><span class="pb-no">${icon('lock', 16)}Nothing is public yet</span></header>${on ? steps(cx, on) : ''}
-${on === 'read' ? readStep(cx) : on === 'page' ? pageStep(cx) : on === 'proof' ? proofStep(cx) : gate(cx)}</div>`
+${on ? writtenBy(cx) : ''}${on === 'read' ? readStep(cx) : on === 'page' ? pageStep(cx) : on === 'proof' ? proofStep(cx) : gate(cx)}</div>`
   },
 }

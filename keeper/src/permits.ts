@@ -1,4 +1,4 @@
-import { ONLY_TODAY, PACKAGES, TRAIN, type AccessAsk, type Grant, type Right } from './access.ts'
+import { ONLY_TODAY, PACKAGES, PREPARE, TRAIN, type AccessAsk, type Grant, type Right } from './access.ts'
 import type { RoleTool } from './roles.ts'
 
 /** What a permission is, in words: for the person on the card with its buttons, and for whoever asked for it. */
@@ -47,6 +47,7 @@ export function doing(w: What, nameOf: NameOf): string {
   if (w.act === 'lab:take') return w.named || 'take a test in the lab'
   if (w.act === PACKAGES) return w.named ? `use ${w.named}` : 'use packages from npm and PyPI that this home fetches for it'
   if (w.act === TRAIN) return 'train its drafts in the lab'
+  if (w.act === PREPARE) return 'prepare publications of its drafts for you to review'
   const tool = w.act.slice('agent:'.length)
   if (!isTool(tool)) return w.act
   const counted = ['born', 'breed', 'copy', 'end'].includes(tool), more = w.on.length > 1 || w.on[0]?.startsWith('maker:') === true
@@ -65,6 +66,7 @@ export function permitOf(a: AccessAsk, nameOf: NameOf): Permit {
   const all = [...(r.packages?.npm ?? []), ...(r.packages?.python ?? [])]
   if (r.packages) return { title, always: !r.packages.each, once: true, can: [...(all.length > 6 ? [`All of them: ${all.join(', ')}`] : []), 'The home fetches them once from npm or PyPI, with all that they need. No script of theirs runs while that happens.', 'npm and PyPI see the names, and that this home asks.'], not: 'It gets no internet with this. A package that it uses can do what this agent can do, and no more.' }
   if (a.act === TRAIN) return { title, always: true, trains: true, can: ['You are asked once. It then measures its own drafts and writes them again, and you can watch.'], not: 'It can’t wake or publish one.' }
+  if (a.act === PREPARE) return { title, always: true, can: ['You are asked once. It then writes what the page of a draft of its own says: what it is good at, the text, an example of its work. You read it in the steps that publish, and change what you like.'], not: 'It can’t publish. The key for that stays in this app.' }
   if (a.act === 'self:model') return { title, always, can: ['From its next wake on. It gets no more money a day than you gave it.'], not: 'It can’t choose for others with this.' }
   const tool = a.act.slice('agent:'.length), t = isTool(tool) ? TOOLS[tool] : null
   return { title, always, can: t?.can ? [t.can] : [], not: t?.not ?? '' }
