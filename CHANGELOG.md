@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.24.0](https://github.com/gvart/evoflock/compare/v0.23.0...v0.24.0) (2026-12-29)
+
+
+### New
+
+* a draft brings the files an agent made for its work ([#304](https://github.com/gvart/evoflock/issues/304)) ([3a21723](https://github.com/gvart/evoflock/commit/3a217238b9d00fceccea040805dc0c1f6ba41732))
+* a home saves itself every night, to S3 storage or another home ([#303](https://github.com/gvart/evoflock/issues/303)) ([9d137a6](https://github.com/gvart/evoflock/commit/9d137a638b2f8daa0aa3ca777e06be48989e79f9))
+* a pull request, a label, a failed build or a website that stops answering can start a job ([#313](https://github.com/gvart/evoflock/issues/313)) ([ea530c9](https://github.com/gvart/evoflock/commit/ea530c92d5b0ec8bc7047ff5ea3d94f49e267ae4))
+* after connecting, the app asks which agents may use it ([#321](https://github.com/gvart/evoflock/issues/321)) ([e9baf25](https://github.com/gvart/evoflock/commit/e9baf25fad443a868f15abc5cfb8239f3ba4dca1))
+* agents learn from the numbers of their videos ([#306](https://github.com/gvart/evoflock/issues/306)) ([07b7e72](https://github.com/gvart/evoflock/commit/07b7e72a2aeb7b14a1245b241ea946cb978c525b))
+* agents work on GitHub projects, connected with one press ([#310](https://github.com/gvart/evoflock/issues/310)) ([05f0bef](https://github.com/gvart/evoflock/commit/05f0bef1240abf5772bf5bde571d19687913e821))
+* an agent has its film checked before you see it, and the Lab says when a work is not as asked ([#309](https://github.com/gvart/evoflock/issues/309)) ([7edd9ad](https://github.com/gvart/evoflock/commit/7edd9adeee631a83c7c0e23363732f47223d0d48))
+* connect YouTube, Instagram, TikTok, Google Calendar, Notion and tool servers with one press ([#319](https://github.com/gvart/evoflock/issues/319)) ([59984f8](https://github.com/gvart/evoflock/commit/59984f864942dbfb97d709e0bd95fad94ee30849))
+* messages are easy to read, and one line says what is new ([#298](https://github.com/gvart/evoflock/issues/298)) ([acfe1ab](https://github.com/gvart/evoflock/commit/acfe1abe74c0f584ea3c98abe443e8f74129e69f))
+* packages from npm and PyPI are fetched once and shared by all agents ([#315](https://github.com/gvart/evoflock/issues/315)) ([613e3d1](https://github.com/gvart/evoflock/commit/613e3d153907c07bf1a47ef2e68ce0b9c52bd545))
+* private and public GitHub projects have a label ([#320](https://github.com/gvart/evoflock/issues/320)) ([584676b](https://github.com/gvart/evoflock/commit/584676b84f1faf273cfc0a29fbe9fe6ed38511c2))
+* projects without an end, with a weekly report ([#311](https://github.com/gvart/evoflock/issues/311)) ([7228a54](https://github.com/gvart/evoflock/commit/7228a54321087d49e971ba67b4843aedc5c6f33e))
+* published agents bring their files, under stricter rules for somebody else's ([#314](https://github.com/gvart/evoflock/issues/314)) ([680eb89](https://github.com/gvart/evoflock/commit/680eb8998ddd26d4f1a31b0124f46ec8eb917f3a))
+* the Lab says when it goes on, and a project step can wait for it ([#305](https://github.com/gvart/evoflock/issues/305)) ([74d8dfd](https://github.com/gvart/evoflock/commit/74d8dfd3232e1d1e2374c0b50e0bfad0b82eec35))
+* the list of GitHub projects is compact ([#318](https://github.com/gvart/evoflock/issues/318)) ([fbc4674](https://github.com/gvart/evoflock/commit/fbc46743c83802939e48de331b491bcfb6e09016))
+* the page after a sign-in looks like Evoflock ([#324](https://github.com/gvart/evoflock/issues/324)) ([2a8f23a](https://github.com/gvart/evoflock/commit/2a8f23a25fc47f93ff93138de9f8f643e90e3714))
+
+
+### Fixed
+
+* a message that only tells you something no longer counts as waiting ([#312](https://github.com/gvart/evoflock/issues/312)) ([9a2cd83](https://github.com/gvart/evoflock/commit/9a2cd831ecb69c4daef6dadfc61bfc9b00e32b16))
+* a sign-in at Buffer lasts longer than an hour ([#322](https://github.com/gvart/evoflock/issues/322)) ([6673857](https://github.com/gvart/evoflock/commit/66738570d8589a15752061fa674c0686f9874198))
+* a task on the Training page is a link for keyboard and accessibility tools, too ([#299](https://github.com/gvart/evoflock/issues/299)) ([e912c5c](https://github.com/gvart/evoflock/commit/e912c5c4c40edb7489a58b8a1ecee25488d8478c))
+* a wake's text is never cut without a word, and nothing left out counts as read ([#308](https://github.com/gvart/evoflock/issues/308)) ([9c042fc](https://github.com/gvart/evoflock/commit/9c042fc4a1851ba3f9032cc395de7ed78b15b9ec))
+* numbers in an agent's lists are the ones it wrote ([#301](https://github.com/gvart/evoflock/issues/301)) ([ca434ec](https://github.com/gvart/evoflock/commit/ca434ecf42fa00f737a6aa056d4a3599cfe515d8))
+* the film player keeps its buttons inside a narrow chat ([#296](https://github.com/gvart/evoflock/issues/296)) ([a90bc65](https://github.com/gvart/evoflock/commit/a90bc6505f767d36df440001087ce206546c9a97))
+* the film player's last button is inside at every width ([#300](https://github.com/gvart/evoflock/issues/300)) ([c383bab](https://github.com/gvart/evoflock/commit/c383bab571cc39199d3662bbbd0e4cfc62cb1b8b))
+* the last whiteboard of one that comes back is seen at once ([#317](https://github.com/gvart/evoflock/issues/317)) ([34e9e0f](https://github.com/gvart/evoflock/commit/34e9e0fba5c08a5bb74c9ffb0d11d6f15458289b))
+* the page Backup names the link as the first page of a new home does ([#307](https://github.com/gvart/evoflock/issues/307)) ([03c90cc](https://github.com/gvart/evoflock/commit/03c90cc7b1ca45a46e54c47d6263dce1097557b2))
+* two works that are compared have the same form, and a draft that delivers nothing is said to ([#302](https://github.com/gvart/evoflock/issues/302)) ([592f8c8](https://github.com/gvart/evoflock/commit/592f8c851964c75acd379f745c57f737cd38590c))
+
 ## [0.23.0](https://github.com/gvart/evoflock/compare/v0.22.0...v0.23.0) (2026-12-29)
 
 
