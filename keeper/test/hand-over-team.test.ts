@@ -1,0 +1,53 @@
+// One talk with the agent that looks after the home, and a team has the project from then on: the real rights service.
+import assert from 'node:assert/strict'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { startBoardServer } from '../src/board-server.ts'
+import { creatureOfToken, ensureToken } from '../src/board-tokens.ts'
+import { Board } from '../src/board.ts'
+import { peopleHere } from '../src/chat-serve.ts'
+import { Chat } from '../src/chat.ts'
+import { Projects } from '../src/projects.ts'
+import { rightsForCreature } from '../src/rights-serve.ts'
+import { demo } from './fixtures/demo.ts'
+
+test('the agent that looks after the home hands a project over to a team right after its person asked, and nobody else can', async (t) => {
+  const d = await demo({ size: 4 }), dir = join(d.keeperData, 'hand-test')
+  mkdirSync(dir)
+  const people = peopleHere(d.places.roots, d.places.one.data, true, Date.now), board = new Board(join(dir, 'board.db'), Date.now), chat = new Chat(join(dir, 'chat.db'), Date.now, people), projects = new Projects(join(dir, 'projects.db'), Date.now, people, () => chat)
+  const rights = rightsForCreature({ people, chat, projects, ask: (x) => d.steward().handle(x as never), home: (id) => id === 1 })
+  const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(d.keeperData), nameOf: people.name, also: (id, req, res) => rights(id, req, res) })
+  t.after(async () => { await s.close(); await d.close() })
+  const hand = async (id: number, body: object) => { const r = await fetch(`http://127.0.0.1:${s.port}/rights/hand-over`, { method: 'POST', headers: { authorization: `Bearer ${ensureToken(d.keeperData, id)}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json() as any) } }
+  for (const id of [1, 2, 3, 4]) chat.knows({ creature: id, life: people.life(id)!.id }, 'jobs only endless stations')
+  const shop = { name: 'The shop', about: 'Keep the shop running and make it better.', repo: 'ada/shop', team: [{ who: 2, role: 'lead' }, { who: 3, role: 'builder' }, { who: 4, role: 'checker' }], involve: ['Ask me before anything costs money each month'] }
+
+  // nobody asked: the person's words are the yes, so without them nothing begins
+  const early = await hand(1, shop)
+  assert.equal(early.status, 409, JSON.stringify(early)); assert.match(early.error, /did not just ask/)
+  chat.say(chat.roomWith(1), { text: 'I have a shop at GitHub. Keep it running, ask me only before it costs money.' })
+  // only the one that looks after the home
+  chat.say(chat.roomWith(2), { text: 'Hello.' })
+  const other = await hand(2, shop)
+  assert.equal(other.status, 403); assert.match(other.error, /looks after the home/)
+  // a team that nobody checks is no team
+  assert.match((await hand(1, { ...shop, team: [{ who: 2, role: 'lead' }] })).error, /at least two/)
+  assert.match((await hand(1, { ...shop, team: [{ who: 2, role: 'lead' }, { who: 3, role: 'builder' }] })).error, /checker/)
+  assert.match((await hand(1, { ...shop, team: [{ who: 2, role: 'lead' }, { who: 4, role: 'checker' }] })).error, /builder/)
+  assert.match((await hand(1, { ...shop, team: [{ who: 3, role: 'builder' }, { who: 4, role: 'checker' }] })).error, /in charge/)
+  assert.equal(projects.list().length, 0)
+
+  const made = await hand(1, shop)
+  assert.deepEqual([made.status, made.state, made.limits], [200, 'started', { mostWeek: 0.2 }], JSON.stringify(made))
+  const p = projects.get(made.project) as any
+  assert.deepEqual([p.state, p.handsOff, p.involve, p.lead.id, p.page.repo, p.team.map((m: any) => m.id), p.roles.map((r: any) => [r.who.id, r.role])], ['planning', true, shop.involve, 2, 'ada/shop', [2, 3, 4], [[3, 'builder'], [4, 'checker']]])
+  // the plan of the one in charge begins the work: no yes in between
+  const me = (id: number) => ({ creature: id, life: people.life(id)!.id })
+  projects.act(me(2), { do: 'plan', steps: [{ title: 'Read the code', who: people.name(3) }] }, null)
+  assert.equal(projects.get(made.project).state, 'running')
+  // a limit of their own, and one without an end
+  const blog = await hand(1, { name: 'The blog', about: 'A post each week.', team: [{ who: 2, role: 'lead' }, { who: 3, role: 'builder' }, { who: 4, role: 'checker' }], most: 20, endless: true, rhythm: { days: ['mon'], time: '09:00', zone: 'Europe/Berlin', report: 'fri' } })
+  assert.deepEqual([blog.status, blog.limits], [200, { most: 20 }], JSON.stringify(blog))
+  assert.deepEqual((projects.get(blog.project) as any).endless.rhythm.days, ['mon'])
+})

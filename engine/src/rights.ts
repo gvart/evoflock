@@ -13,6 +13,8 @@ export type RightsClient = {
   mine(): Promise<unknown>;
   ask(a: Record<string, unknown>): Promise<Record<string, unknown>>;
   project(a: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** a project goes to a team that runs it by itself */
+  handOver(a: Record<string, unknown>): Promise<Record<string, unknown>>;
   /** suggests to keep one that is here only for some work */
   keep(a: Record<string, unknown>): Promise<Record<string, unknown>>;
   agents(words: string): Promise<Record<string, unknown>>;
@@ -41,7 +43,7 @@ export function rightsFrom(url: string | undefined, token: string | undefined): 
     if (!r.ok) throw new Error(r.status === 404 && v?.error === "not found" ? "this cannot be asked for here. Say it to your person" : typeof v?.error === "string" ? v.error : `no answer (${r.status})`);
     return v;
   };
-  return { publication: (a) => ask("/publication", a), publications: () => ask("/publications"), mine: () => ask(""), ask: (a) => ask("/ask", a), project: (a) => ask("/project", a), keep: (a) => ask("/keep", a), agents: (words) => ask(`/agents?q=${encodeURIComponent(words)}`), tests: () => ask("/tests"), test: (a) => ask("/test", a), training: (draft) => ask(`/training${draft === undefined ? "" : `?draft=${encodeURIComponent(draft)}`}`), train: (a) => ask("/train", a), which: (a) => ask("/which", a), packages: (a) => ask("/packages", a) };
+  return { publication: (a) => ask("/publication", a), publications: () => ask("/publications"), mine: () => ask(""), ask: (a) => ask("/ask", a), project: (a) => ask("/project", a), handOver: (a) => ask("/hand-over", a), keep: (a) => ask("/keep", a), agents: (words) => ask(`/agents?q=${encodeURIComponent(words)}`), tests: () => ask("/tests"), test: (a) => ask("/test", a), training: (draft) => ask(`/training${draft === undefined ? "" : `?draft=${encodeURIComponent(draft)}`}`), train: (a) => ask("/train", a), which: (a) => ask("/which", a), packages: (a) => ask("/packages", a) };
 }
 
 export const WAITS = "Your person was asked and only has to press a button. You are told what they say, also while you work, and you need not tell them where to press or ask again. Go on with something else until then, or rest: a yes wakes you.";
@@ -94,6 +96,24 @@ export function rightsTools(server: McpServer, rights: RightsClient, send: (file
     async (a) => {
       await rights.keep(a);
       return "Your person was asked. They choose on the card; you need not ask again.";
+    });
+  reg("hand_over_project", "Only for the one that looks after the home, and only right after your person asked for it in your talk: hand a project over to a team that runs it by itself. Use it when they say they have a project and want something done with it for good, or that they want something built and kept going. Their asking is the yes: no card follows, the one in charge plans, and the work begins. So before you call it, find the team with find_agents, and tell your person in one message who is on it and in which role, what it may use, and that they will be told, not asked. Every team needs one lead, at least one builder and a checker, because nobody passes their own work; with a project that is deployed, an operator too. Put into involve, in their own words, only what they said they want to be asked about; do not make up more. Give the limit they named, or leave it out for a fifth of the plan's week.",
+    {
+      name: z.string().min(1).max(60).describe("what the team looks after or builds, in a few plain words"),
+      about: z.string().max(2000).describe("what your person wants, in their words as far as you can: the goal, what it must do, what it must never do"),
+      team: z.array(z.object({ who: z.union([z.string(), z.number().int()]).describe("a name or number"), role: z.enum(["lead", "builder", "checker", "operator", "product"]) })).min(2).max(20),
+      repo: z.string().max(200).optional().describe("if it is at GitHub: like account/project. Those of the team who work in it need a GitHub connection that reaches it"),
+      involve: z.array(z.string().min(1).max(300)).max(20).optional().describe("your person's own sentences about where they want to be asked"),
+      endless: z.boolean().optional().describe("true when it has no end: something that is kept going and made better, week after week"),
+      rhythm: z.object({ days: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).min(1).max(7), time: z.string().describe("like 09:00"), zone: z.string().describe("like Europe/Berlin"), report: z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]).describe("the day of the weekly report") }).optional().describe("with endless: on which days the team takes it up"),
+      most: z.number().positive().max(1000).optional().describe("the most it may cost in dollars, if your person named one"),
+      mostWeek: z.number().positive().max(1).optional().describe("the most of the plan's week it may use, from 0 to 1, if your person named one"),
+      files: z.array(z.string()).max(20).optional().describe("paths in your home of what your person gave you for it"),
+    },
+    async (a) => {
+      const { files, ...rest } = a as { files?: string[] } & Record<string, unknown>;
+      const r = await rights.handOver({ ...rest, ...(files?.length ? { files: await send(files) } : {}) });
+      return `It is handed over, as project ${String(r.project)}. ${JSON.stringify(String(r.lead))} is in charge and is asked for a plan now; the work begins with that plan, and nobody waits for a yes. Tell your person in a line or two that it runs, who is on it, and where they see it: under Work.`;
     });
   reg("propose_project", "Propose a project that is done together with others. Your person sees it on a card and presses yes or no. After a yes whoever leads it makes the plan with project_plan, and they look at that before anyone begins. You lead it yourself, or name in lead somebody of the team who is better at leading: then you have gathered what is needed, and they plan and look after the work. Give in files everything your person gave you for it, their example to follow above all: the whole team can open them, and whoever is called for a step gets them.",
     {
