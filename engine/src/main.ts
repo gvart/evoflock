@@ -1,5 +1,6 @@
 import { claudeTools, readBounds } from "./bounds.ts";
 import { boardFrom, hasBoard, modelEnv } from "./board.ts";
+import { whiteboardsFrom } from "./whiteboards.ts";
 import { chatFrom } from "./chat.ts";
 import { OWN_MODEL_KEY, ROLE_KEY, rolesFrom } from "./roles.ts";
 import { CALLS_KEY, callsFrom } from "./calls.ts";
@@ -161,6 +162,7 @@ const life = new Life({ brain, adapter, config, clock, journal, body: { ...detec
   bounds,
   canvasDir: path.join(os.homedir(), "canvas"),
   whiteboards: !!boardEnv.BOARD_URL,
+  boards: whiteboardsFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   board: boardFrom(process.env),
   chat: chatFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   roles: rolesFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),

@@ -690,6 +690,37 @@ test('a step rests until the lab has a result: nobody is woken before, whoever d
   assert.deepEqual(all.labWaits(), [])
 })
 
+test('a step that is put aside with a reason is nobody’s to do now, until its doer or the owner takes it up again', () => {
+  const { all, act, news, states } = world()
+  const p = all.create({ ...GUIDE, start: true }), step = () => all.get(p.id).steps[1]!
+  news(1)
+  act(1, 'take', { step: 2 })
+  assert.match((act(1, 'leave', { step: 2 }) as any).say, /still yours/)
+  assert.deepEqual([step().state, step().aside], ['ready', null])
+  assert.match((act(1, 'leave', { step: 2, text: 'My person said not now.' }) as any).say, /Step 2 is put aside/)
+  assert.deepEqual([step().state, step().aside, (all.seenBy({ creature: 1, life: 1 }) as any).projects[0].steps[1].aside], ['waits', 'My person said not now.', 'My person said not now.'])
+  // the others going on does not bring it back, and nobody is told of it
+  act(2, 'hand_in', { step: 1, text: 'Seven recordings.' })
+  all.answer(all.waiting()[0]!.id, true, undefined)
+  assert.deepEqual([states(p.id), news(1)], [['done', 'waits', 'waits'], []])
+  no(() => act(1, 'hand_in', { step: 2, text: 'x' }), /put this step aside; take it up first/)
+  act(1, 'take', { step: 2 })
+  assert.deepEqual([step().state, step().aside], ['working', null])
+  act(1, 'leave', { step: 2, text: 'Waits for paper.' })
+  no(() => all.stepChange(p.id, step().id, { on: 'yes' }), /on is true/)
+  all.stepChange(p.id, step().id, { on: true })
+  assert.deepEqual([step().state, step().aside, news(1)], ['ready', null, [['step', 2, true]]])
+  no(() => all.stepChange(p.id, step().id, { on: true }), /was not put aside/, 409)
+})
+
+test('a question about a step may be as long as its tool says', () => {
+  const { all, act } = world()
+  const p = all.create({ ...GUIDE, start: true })
+  no(() => act(1, 'ask', { step: 2, text: 'x'.repeat(2001) }), /up to 2000 characters/)
+  act(1, 'ask', { step: 2, text: 'x'.repeat(2000) })
+  assert.equal(all.get(p.id).steps[1]!.question!.text.length, 2000)
+})
+
 // T0 is a Thursday
 const DAY = 24 * 60 * MIN
 const CHANNEL = { name: 'Grow the channel', about: 'More people watch our films', team: [1], lead: 1, endless: true, rhythm: { days: ['mon', 'thu'], time: '09:00', zone: 'UTC', report: 'mon' } }

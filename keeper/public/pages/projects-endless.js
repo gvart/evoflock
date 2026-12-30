@@ -41,6 +41,7 @@ function ideaMenu(cx, p) {
     if (!s) return null
     const first = here(p).find((x) => !busy(x) && x.state !== 'done') === s, others = p.team.filter((x) => x.id !== s.who?.id), put = (body, words) => change(cx, (b) => patch(at(p, `/steps/${s.id}`), b), { body, words })
     return { title: short(s.title, 40), items: [
+      ...(s.aside ? [{ icon: 'up', text: 'Go on with it', key: 'g', do: () => put({ on: true }) }] : []),
       ...(first ? [] : [{ icon: 'up', text: 'Try this first', key: 't', do: () => put({ first: true }) }]),
       { icon: 'pen', text: 'Change it', key: 'c', do: () => openForm(cx, s) },
       ...others.slice(0, 5).map((x) => ({ icon: 'people', text: `Give it to ${nameIn(x)}`, do: () => put({ who: x.id }, `${nameIn(x)} has it.`) })),
@@ -62,7 +63,7 @@ const adds = (cx, p) => (cx.state.form?.id === 0 ? ideaForm(cx, p) : html`<div><
 function ideas(cx, p, l) {
   ideaMenu(cx, p)
   const over = OVER.includes(p.state)
-  return html`<ol class="nel">${l.map((s, i) => (cx.state.form?.id === s.id ? html`<li key=${s.id} class="ned">${ideaForm(cx, p)}</li>` : html`<li key=${s.id} data-cx=${over ? null : 'idea'} data-id=${s.id}><span class="nen">${i + 1}</span><span class="net"><b>${s.title}</b>${s.hope || s.about ? html`<span class="sm">${s.hope || short(s.about, 160)}</span>` : ''}</span>${s.yours ? chip('Your idea') : ''}${isLead(p, s) ? '' : html`<span class="sm">${nameIn(s.who)}</span>`}${over ? '' : html`<button type="button" class="nem" aria-haspopup="menu" aria-label=${`What to do with “${s.title}”`} onclick=${(_e, b) => { const r = b.getBoundingClientRect(); openCx(b, r.right, r.bottom + 6) }}>${icon('more', 18)}</button>`}</li>`))}</ol>`
+  return html`<ol class="nel">${l.map((s, i) => (cx.state.form?.id === s.id ? html`<li key=${s.id} class="ned">${ideaForm(cx, p)}</li>` : html`<li key=${s.id} data-cx=${over ? null : 'idea'} data-id=${s.id}><span class="nen">${i + 1}</span><span class="net"><b>${s.title}</b>${s.aside || s.hope || s.about ? html`<span class="sm">${s.aside ? `Put aside: ${short(s.aside, 200)}` : s.hope || short(s.about, 160)}</span>` : ''}</span>${s.yours ? chip('Your idea') : ''}${isLead(p, s) ? '' : html`<span class="sm">${nameIn(s.who)}</span>`}${over ? '' : html`<button type="button" class="nem" aria-haspopup="menu" aria-label=${`What to do with “${s.title}”`} onclick=${(_e, b) => { const r = b.getBoundingClientRect(); openCx(b, r.right, r.bottom + 6) }}>${icon('more', 18)}</button>`}</li>`))}</ol>`
 }
 
 // ---- before the start

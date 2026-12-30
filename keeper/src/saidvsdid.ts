@@ -73,7 +73,7 @@ const MAX_MATCHES = 3
 const EXCERPT = 160
 const CONTENT_CHARS = 2000
 
-const SELF_TOOLS = new Set(['remember', 'recall', 'revise_belief', 'link', 'feel', 'set_goal', 'update_goal', 'update_self', 'say', 'check_energy', 'rest'])
+const SELF_TOOLS = new Set(['remember', 'recall', 'standing_rules', 'revise_belief', 'link', 'feel', 'set_goal', 'update_goal', 'update_self', 'say', 'check_energy', 'rest'])
 // Owner services. Only systemd's MainPID (from `host-own-units`) is trusted, never a name prefix, argv or cgroup:
 // the creature is root and can name things `keeper-*`, fake an argv or move a pid into a keeper cgroup.
 const OWNER_UNITS = OWN_UNITS

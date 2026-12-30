@@ -5,6 +5,7 @@ import type { Brain, Goal, Step } from "./brain.ts";
 import { personLine, roomsSection } from "./chat.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
+import { readRules, RULES_KEY, rulesText } from "./rules.ts";
 import { FIRST_NATURE, VOICE, readVoice, temperament, voiceText, type Nature } from "./genes.ts";
 import type { EngineStart } from "./life.ts";
 
@@ -236,6 +237,7 @@ export function buildPrompt(i: {
   mind?: string; // what it thinks with, when that is new to it
   canvas?: string; // its canvas, when that is new to it
   work?: string; // that what is big and asked for by its person is a project, where it can start one
+  boards?: string; // the whiteboards it is on
   rooms?: boolean; // it has a chat with rooms: told of them and of what is new there
   wakeId: number;
   life: LifeFacts;
@@ -256,6 +258,8 @@ export function buildPrompt(i: {
   // the rooms tell the newest last, and keep to a length of their own
   const rooms = i.rooms ? roomsSection(brain) : null;
   if (rooms) head.push(rooms);
+  const rules = readRules(brain.state(RULES_KEY));
+  if (rules.length) head.push(rulesText(rules));
   const last = i.fresh ? undefined : brain.lastWakes(3, "wake").filter((w) => w.id !== i.wakeId).slice(0, 2).find((w) => w.status !== "running" && w.note);
   if (last?.note) head.push(`Your last note to yourself:\n${last.note}`, { name: "your last note to yourself", least: 2_000, rank: 9 });
   head.push(`${timeLine(i.now, i.endsAt, i.zone, i.energy)}${i.restMin === null ? "" : ` In this part of the day you rest at most ${i.restMin} min between wakes.`}`);
@@ -267,6 +271,7 @@ export function buildPrompt(i: {
   const { role, jobs, projects, connections, ...life } = i.life;
   if (jobs) head.push(jobs, { name: "your jobs", by: "job with look", least: 2_000, rank: 8 });
   if (projects) head.push(projects, { name: "your projects", by: "project_look", least: 2_000, rank: 7 });
+  if (i.boards) head.push(i.boards, { name: "your whiteboards", by: "whiteboard with list", least: 600, rank: 4 });
   if (role) head.push(role, { name: "your role", least: 1_000, rank: 6 });
   if (i.work) head.push(i.work);
   if (i.mind) head.push(i.mind);
@@ -291,7 +296,7 @@ export function buildPrompt(i: {
   const words = unread.reduce((n, u) => n + u.line.length, 0);
   const max = words + (i.window != null && i.window < SMALL_WINDOW ? SMALL_CHARS : MAX_CHARS);
   const cue = [ownNote(last?.note) ?? "", ...goals.map((g) => g.text), ...unread.map((u) => u.text)].join(" ");
-  const mems = cue.trim() ? brain.recall(cue, { limit: MAX_MEMORIES, wakeId: i.wakeId }) : [];
+  const mems = cue.trim() ? brain.recall(cue, { limit: MAX_MEMORIES, wakeId: i.wakeId, told: last?.note ?? "" }) : [];
   // recall brings any of them back, so those that find no room are left out without a word
   let left = max - parts.reduce((n, p) => n + Math.min(p.text.length, p.most ?? Infinity) + 2, 0) - NOTE_ROOM;
   const lines = mems.map((x) => `- [${x.id}, ${x.kind}] ${x.text}`).filter((l) => (left -= l.length + 1) >= 0);

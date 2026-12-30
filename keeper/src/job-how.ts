@@ -7,7 +7,7 @@ import type { Step } from './steps.ts'
 const NAMED = 3
 const SAID_NAME = 60
 // how it lives and thinks, and what it does with the job itself: nothing of that is a step of the work
-const ITS_OWN = /^(job|rest|check_energy|say|ask_person|ask_all|take_back_question|rooms|remember|recall|revise_belief|link|feel|set_goal|step|update_goal|update_self|choose_name|save_account|remove_account|put_face|answer_question|get_file|.*_boards?|(project|room|board|team|place|connection)_.*|TodoWrite|ToolSearch|Task.*|Agent)$/
+const ITS_OWN = /^(job|rest|check_energy|say|ask_person|ask_all|take_back_question|rooms|remember|recall|standing_rules|revise_belief|link|feel|set_goal|step|update_goal|update_self|choose_name|save_account|remove_account|put_face|answer_question|get_file|.*_boards?|(project|room|board|team|place|connection)_.*|TodoWrite|ToolSearch|Task.*|Agent)$/
 const plain = (s: string) => s.replace(/\p{C}+/gu, ' ').replace(/\s+/g, ' ').trim()
 const cut = (s: string) => (s.length > SAID_NAME ? `${s.slice(0, SAID_NAME - 1)}…` : s)
 const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } }

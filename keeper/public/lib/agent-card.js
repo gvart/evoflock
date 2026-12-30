@@ -26,6 +26,14 @@ async function bring(k) {
   const there = k.brought && (await get('/genomes')).genomes.find((g) => g.id === k.brought.id)
   return there || (k.brought = (await post('/genomes', k.v)).genome)
 }
+/** To the page where it is woken, with its file. */
+export const wakeFile = (f) => did(async () => {
+  if (!known.get(f.id)?.v) await look(f)
+  const k = known.get(f.id)
+  if (!k?.v) throw new Error('The file of this draft can’t be read now. Try again in a minute.')
+  const g = await bring(k)
+  go('mix', { sub: ['new', `genome@${g.id}`] })
+})
 /** The beginning of who it is, without the name, which stands above it. */
 const first = (t) => { const s = t.replace(/\s+/g, ' ').replace(/^You are [^.,]{1,60}\. /, '').trim(); return s.length > 160 ? `${s.slice(0, 159)}…` : s }
 const go = (name, o) => { location.hash = href(name, o) }
@@ -44,9 +52,8 @@ export function agentCard(f, plain) {
   // what its file says it has to have: names as they stand there, the wake page says what of it is here
   const n = k.v.needs, list = (l) => (Array.isArray(l) ? l.filter((x) => typeof x === 'string' && x).slice(0, 6) : [])
   const needs = [[...list(n?.connections), ...list(n?.programs), ...(list(n?.may).includes('internet') ? ['the internet'] : [])].join(', '), list(n?.references).length ? `from you: ${list(n.references).join('; ')}` : ''].filter(Boolean).join('. ')
-  const wake = () => did(async () => { const g = await bring(k); go('mix', { sub: ['new', `genome@${g.id}`] }) })
   const inside = () => did(async () => { const g = await bring(k); await (await import('../pages/genome-card.js')).read({ go }, g) })
   if (at) return html`<article class="dfc" aria-label=${`${name}, a draft of an agent`}><div class="dfh"><span class="dfp" aria-hidden="true">${drafted(name, 48)}</span><b>${name}</b><span class="dft">Draft</span></div>${about ? html`<p class="sf">${about}</p>` : ''}<p class="sm">It is in the side menu, under Agents and in the Lab. It costs nothing until you wake it.</p>${needs ? html`<p class="sm dfn">Needs ${needs}.</p>` : ''}<div class="tg"><a class="btn pri" href=${href('draft', { sub: at.id })}>Open ${name}</a></div></article>`
   return html`<article class="dfc" aria-label=${`${name}, a draft of an agent`}><div class="dfh"><span class="dfp" aria-hidden="true">${creature({ id: 0 }, 48, { colour: GONE, awake: false })}</span><b>${name}</b><span class="dft">Draft</span></div><p class="sm">Still a file. Nobody lives there until you wake it.</p>${about ? html`<p class="sf">${about}</p>` : ''}${can ? html`<p class="sm">${can} ${can === 1 ? 'skill' : 'skills'}</p>` : ''}
-${needs ? html`<p class="sm dfn">Needs ${needs}.</p>` : ''}<div class="tg"><button type="button" class="btn pri" onclick=${wake}>Wake ${name}</button><button type="button" class="btn" onclick=${inside}>Look inside</button><a class="btn" href=${fileUrl(f.id)} download=${f.name}>${icon('save', 18)}Save file</a></div></article>`
+${needs ? html`<p class="sm dfn">Needs ${needs}.</p>` : ''}<div class="tg"><button type="button" class="btn pri" onclick=${() => wakeFile(f)}>Wake ${name}</button><button type="button" class="btn" onclick=${inside}>Look inside</button><a class="btn" href=${fileUrl(f.id)} download=${f.name}>${icon('save', 18)}Save file</a></div></article>`
 }

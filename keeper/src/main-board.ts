@@ -22,6 +22,7 @@ import { howIs, roleForCreature } from './role-serve.ts'
 import { pathsOf } from './creatures.ts'
 import { Projects } from './projects.ts'
 import { rightsForCreature } from './rights-serve.ts'
+import { teamNews } from './team-news.ts'
 import { trainingNews } from './training-news.ts'
 import { finishHandOvers } from './hand-over.ts'
 import { costsFrom, lookAfter, projectForCreature, useFrom } from './project-serve.ts'
@@ -94,6 +95,7 @@ const stampFor = async (id: number): Promise<Stamp | null> => {
   return stampOf(steady(factsOf({ brain: join(at.data, 'brain.db'), data: at.data, backups: join(at.keeper, 'backups'), reach, calm: m.ok && m.mind?.model?.calm === true }), systemNow()))
 }
 setInterval(() => { try { jobs.settle() } catch (err) { console.error('jobs:', (err as Error).message) } }, 15_000)
+setInterval(() => { try { teamNews(chat, people) } catch (err) { console.error('teams:', (err as Error).message) } }, 5000)
 let training = false
 setInterval(() => {
   if (training) return

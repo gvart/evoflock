@@ -1,10 +1,11 @@
 import type { Wants } from './wants.ts'
 import { changeMe, NOBODY, type AboutMe } from './about-me.ts'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { oneLine } from './board.ts'
+import { TEAM_ABOUT, TEAM_YES, type TeamYes } from './team-news.ts'
 
 /** The one chat of the house (KEEPER_DATA/board/chat.db): a room with each creature alone, and rooms with several, which
  *  only the owner makes. The web app and the board service each hold it open.
@@ -140,6 +141,8 @@ CREATE TABLE IF NOT EXISTS can (creature INTEGER NOT NULL, life INTEGER NOT NULL
 CREATE TABLE IF NOT EXISTS held (file_id TEXT NOT NULL REFERENCES files(id), by TEXT NOT NULL, PRIMARY KEY (file_id, by));
 /* more room for its files than everyone has */
 CREATE TABLE IF NOT EXISTS more_room (creature INTEGER PRIMARY KEY, life INTEGER NOT NULL, bytes INTEGER NOT NULL);
+/* teams that were said yes to, and what their agent heard of who is missing (team-news.ts); done: all of it */
+CREATE TABLE IF NOT EXISTS teams (word_id INTEGER PRIMARY KEY REFERENCES words(id), done INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS met (a INTEGER NOT NULL, a_life INTEGER NOT NULL, b INTEGER NOT NULL, b_life INTEGER NOT NULL, how TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (a, a_life, b, b_life));
 `
 
@@ -147,6 +150,8 @@ CREATE TABLE IF NOT EXISTS met (a INTEGER NOT NULL, a_life INTEGER NOT NULL, b I
 const line = (v: unknown): string | null => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim() || null : null)
 const someFiles = (l: FileRef[]) => (l.length ? { files: l.map((f) => f.name) } : {})
 const excerpt = (t: string, n = 120) => { const s = t.replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s }
+/** So long after the yes to a team it is looked whether all of it are here. */
+const TEAM_WAITS = 14 * 86_400_000
 const FILE_ID = /^[a-f0-9]{24}$/
 /** A file's own name, without its folders or anything that is not to be seen. */
 export function fileName(v: unknown): string {
@@ -577,7 +582,7 @@ export class Chat {
   postsFor(): number[] { return this.all('SELECT DISTINCT r.creature FROM posts p JOIN words w ON w.id = p.word_id JOIN rooms r ON r.id = w.room_id WHERE p.lost IS NULL AND r.closed_at IS NULL').map((r) => r.creature as number) }
   /** It never reached the creature: as if it had not been said. */
   unsay(id: number): void {
-    this.tx(() => { for (const s of ['DELETE FROM posts WHERE word_id = ?', 'DELETE FROM feed WHERE word_id = ?', 'DELETE FROM word_files WHERE word_id = ?', 'DELETE FROM words WHERE id = ?']) this.run(s, id) })
+    this.tx(() => { for (const s of ['DELETE FROM teams WHERE word_id = ?', 'DELETE FROM posts WHERE word_id = ?', 'DELETE FROM feed WHERE word_id = ?', 'DELETE FROM word_files WHERE word_id = ?', 'DELETE FROM words WHERE id = ?']) this.run(s, id) })
   }
 
   /** The owner's own words, said better. What was there before is kept. */
@@ -856,6 +861,14 @@ export class Chat {
     const w = this.one("SELECT * FROM words WHERE ask IS NOT NULL AND gone_at IS NULL AND json_extract(brief, '$.which') = ? LIMIT 1", which), v = w && this.view(w), [a, b] = v?.ask?.map((o) => v.files.find((f) => f.id === o.file)) ?? []
     return a && b ? [a, b] : null
   }
+  teams(): TeamYes[] {
+    return this.all(`SELECT w.id, w.creature, w.life, f.file_id, t.done FROM words w JOIN words a ON a.answers = w.id AND a.creature = 0 AND a.kind = 'said' AND a.gone_at IS NULL AND a.text = ?
+      JOIN word_files f ON f.word_id = w.id AND f.name LIKE '%.team' LEFT JOIN teams t ON t.word_id = w.id
+      WHERE w.ask IS NOT NULL AND w.gone_at IS NULL AND json_extract(w.brief, '$.about') = ? AND a.at > ? AND coalesce(t.done, 0) = 0 GROUP BY w.id ORDER BY w.id`, TEAM_YES, TEAM_ABOUT, this.now() - TEAM_WAITS)
+      .filter((r) => this.people.life(r.creature as number)?.id === r.life).map((r) => ({ id: r.id as number, creature: r.creature as number, file: r.file_id as string, told: r.done !== null }))
+  }
+  teamText(file: string): string | null { try { return statSync(this.fileAt(file)).size > 64 * 1024 ? null : readFileSync(this.fileAt(file), 'utf8') } catch { return null } }
+  teamTold(id: number, done: boolean): void { this.run('INSERT INTO teams VALUES (?, ?) ON CONFLICT DO UPDATE SET done = excluded.done', id, done ? 1 : 0) }
   asksPair(which: string): boolean { return this.one("SELECT 1 FROM words WHERE ask IS NOT NULL AND json_extract(brief, '$.which') = ? LIMIT 1", which) !== undefined }
   /** One of them; null when it doesn't wait any more. */
   question(id: number): WordView | null {

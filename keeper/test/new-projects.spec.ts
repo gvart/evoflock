@@ -382,6 +382,32 @@ test('a project without an end: asked for on the page Work, and its first list w
   expect(wrong).toEqual([])
 })
 const IDEAS = [{ title: 'Split the slow map test in two', hope: 'Should cut two minutes from every test run' }, { title: 'Answer the three oldest issues', hope: 'People should hear back within a week' }, { title: 'Update the date library', hope: 'Should end the two warnings about time zones' }]
+test('a step that was put aside says why, and goes on with a press', async ({ page }) => {
+  const p = work.projects.create({ name: 'Posters', about: 'For the fair', team: [2], lead: 2, steps: [{ title: 'Print them', who: 2, after: [] }], start: true })
+  const mine = numberOf(2, 'Posters'), step = () => work.projects.get(p.id).steps[0]!
+  work.step(2, 'leave', { ...mine, step: 1, text: 'You said: not before the fair has a date.' })
+  const wrong = await enter(page, `#/projects/${p.id}`), box = page.locator('.jsp')
+  await expect(box).toContainText('Moss put it aside: “You said: not before the fair has a date.”')
+  await expect(page.getByText('Put aside for now').first()).toBeVisible()
+  await shot(page, 'aside')
+  await box.getByRole('button', { name: 'Go on with it' }).click()
+  await expect(box).not.toContainText('put it aside')
+  expect([step().state, step().aside]).toEqual(['ready', null])
+  expect(wrong).toEqual([])
+})
+
+test('an idea that was put aside says so in the list, and is taken up from its menu', async ({ page }) => {
+  const id = goesOn('Quiet channel', 2), mine = numberOf(2, 'Quiet channel')
+  work.step(2, 'leave', { ...mine, step: 1, text: 'Not this week.' })
+  const wrong = await enter(page, `#/projects/${id}`), row = page.locator('.nel > li').filter({ hasText: 'Put aside: Not this week.' })
+  await expect(row).toHaveCount(1)
+  await shot(page, 'aside-idea')
+  await row.locator('.nem').click()
+  await page.getByRole('menuitem', { name: /Go on with it/ }).click()
+  await expect(page.locator('.nnw')).toContainText('Split the slow map test in two')
+  expect(wrong).toEqual([])
+})
+
 /** The number by which an agent knows a project it is in. */
 const numberOf = (who: number, name: string) => ({ project: work.projects.seenBy({ creature: who, life: 1 })!.projects.find((p) => p.name === name)!.project })
 /** One that goes on, with something tried of each kind. */
