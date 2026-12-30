@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.26.0](https://github.com/gvart/evoflock/compare/v0.25.1...v0.26.0) (2026-12-30)
+
+
+### New
+
+* an agent prepares the publication of its draft, and its person reviews it ([#335](https://github.com/gvart/evoflock/issues/335)) ([8ffdde3](https://github.com/gvart/evoflock/commit/8ffdde32f43112653782aec173b073734150777b))
+* an example shows a picture or a sound, and a film by its address ([#336](https://github.com/gvart/evoflock/issues/336)) ([88f5e6a](https://github.com/gvart/evoflock/commit/88f5e6aaee237a80d4c136ae00ec7a114e404e19))
+* Nunito as the font for reading, in place of Inter ([#330](https://github.com/gvart/evoflock/issues/330)) ([7175368](https://github.com/gvart/evoflock/commit/717536864d245d13850d269c72ae430223d38003))
+* publishing in three steps: what goes public, its page, proof it works ([#334](https://github.com/gvart/evoflock/issues/334)) ([983caf0](https://github.com/gvart/evoflock/commit/983caf03b3f2934ec411100eaa64439f81e5b601))
+
+
+### Fixed
+
+* a short tab is wide enough for a finger on a phone ([#333](https://github.com/gvart/evoflock/issues/333)) ([b4d4471](https://github.com/gvart/evoflock/commit/b4d4471a5388d8aa969b3d6770800e6875f15c29))
+* standing rules, missing team members and steps put aside ([#332](https://github.com/gvart/evoflock/issues/332)) ([b3f9044](https://github.com/gvart/evoflock/commit/b3f90445bd7e350bd954fa3b210e9aecef6a671d))
+
 ## [0.25.1](https://github.com/gvart/evoflock/compare/v0.25.0...v0.25.1) (2026-12-30)
 
 
