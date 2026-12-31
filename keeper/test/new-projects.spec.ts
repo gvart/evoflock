@@ -549,7 +549,7 @@ test('a project shows what its connections say about it: a tab each, parts with 
   await page.route('**/api/extension-strips**', (route) => route.fulfill({ json: { strips: [github, linear()] } }))
   await page.route('**/api/extension-choices**', (route) => { if (route.request().method() === 'POST') { sent.push(route.request().postDataJSON()); joined = true; return route.fulfill({ json: { ok: true } }) } return route.fulfill({ json: { choices: [{ key: 'project', name: 'Project in Linear', options: [{ value: 'p1', show: 'Tide clock' }, { value: 'p2', show: 'Harbour page' }], chosen: null, old: false }] } }) })
   const wrong = await enter(page, `#/projects/${id}`)
-  const strip = page.getByRole('region', { name: 'Connections of this project' })
+  const strip = page.getByRole('region', { name: 'Extensions of this project' })
   await expect(strip.getByRole('heading', { name: 'Code' })).toBeVisible()
   await expect(strip).toContainText('Wait for you2'); await expect(strip).toContainText('The last builds are fine')
   await expect(strip.getByRole('link', { name: 'fix: the clock shows summer time' })).toHaveAttribute('href', 'https://github.com/gvart/tide-clock/pull/48')

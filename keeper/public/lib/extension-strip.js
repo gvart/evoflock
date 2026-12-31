@@ -49,7 +49,7 @@ export function stripCard(strips, o = {}) {
   const parts = s.needs.length ? [] : s.parts.map((p) => partOf(s, p, now)).filter(Boolean), old = s.parts.some((p) => p.old)
   const empty = !s.needs.length && s.parts.length > 0 && s.parts.every((p) => !p.items.length)
   const tabs = strips.length > 1 ? html`<div class="sg" role="group" aria-label="Which connection">${strips.map((x) => html`<button type="button" class="ch" key=${x.connection.id} aria-pressed=${String(x === s)} onclick=${() => o.pick?.(x.connection.id)}>${o.sign?.(x.connection.icon, 18) ?? ''}${strips.filter((y) => y.extension === x.extension).length > 1 ? `${x.name}, ${x.connection.name}` : x.name}</button>`)}</div>` : ''
-  return html`<section class="k-up k-strip" aria-label="Connections of this project"><div class="k-in">${tabs}${whose({ sign: o.sign?.(s.connection.icon, 22) ?? '', name: s.panel.name, from: s.connection.name === s.name ? s.name : `${s.name}, ${s.connection.name}`, right: old ? html`<span class="k-chip">As it was</span>` : '', head: 2 })}
+  return html`<section class="k-up k-strip" aria-label="Extensions of this project"><div class="k-in">${tabs}${whose({ sign: o.sign?.(s.connection.icon, 22) ?? '', name: s.panel.name, from: s.connection.name === s.name ? s.name : `${s.name}, ${s.connection.name}`, right: old ? html`<span class="k-chip">As it was</span>` : '', head: 2 })}
 ${s.needs.length ? needsOf(s, o) : empty && s.panel.empty ? html`<p class="k-tm">${s.panel.empty}</p>` : parts.length ? parts : html`<p class="k-tm">${s.connection.name} did not answer.</p>`}</div></section>`
 }
 

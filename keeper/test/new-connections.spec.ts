@@ -39,7 +39,7 @@ const add = (page: Page, o: Record<string, unknown> = {}) => call(page, 'POST', 
 test('connecting something: what is wrong stands at its field, a refused key says so, then it is given and can be taken back', async ({ page }) => {
   const wrong = await enter(page, '#/connections')
   await expect(page.getByText('Nothing is connected yet')).toBeVisible()
-  await page.getByRole('link', { name: 'Add a connection' }).click()
+  await page.getByRole('link', { name: 'Add an extension' }).click()
   await title(page, 'What do you want to connect?')
   await page.getByLabel('Search', { exact: true }).fill('light')
   await expect(page.locator('.cnk')).toHaveCount(2)
@@ -159,7 +159,7 @@ test('what nothing can use yet is only kept, and says so', async ({ page }) => {
   await page.locator('#cv-secret').fill('SENTINEL-pass')
   await button(page, 'Lock it away').click()
   await title(page, 'Reddit is kept')
-  await page.getByRole('link', { name: 'See all connections' }).click()
+  await page.getByRole('link', { name: 'See all extensions' }).click()
   await expect(page.getByText('Only kept here, not used yet')).toBeVisible()
   await expect(page.getByRole('checkbox')).toHaveCount(0)
 })
@@ -314,7 +314,7 @@ test('a mailbox is connected with its app password, and a mail that waits for a 
   const ends: (() => unknown)[] = [], { values } = await mailServer({ after: (f) => { ends.push(f) } })
   try {
     const wrong = await enter(page, '#/connections')
-    await page.getByRole('link', { name: 'Add a connection' }).click()
+    await page.getByRole('link', { name: 'Add an extension' }).click()
     await expect(page.getByRole('link', { name: /Calendar/ })).toHaveCount(3)
     await page.getByRole('link', { name: /E-mail/ }).click()
     await title(page, 'E-mail')
@@ -478,7 +478,7 @@ test('an extension from a repository: the sheet says what it reaches before your
     if (m === 'DELETE') { gone.push(new URL(route.request().url()).pathname); listed = false; return route.fulfill({ json: { ok: true } }) }
     return route.fulfill({ json: { extensions: listed ? [{ id: 'paperless', name: 'Paperless', version: '1.2.0', maker: 'mira-k', about: null, from, at: Date.now(), reaches: ['paperless.mira.example'], connected: 0, adds: [] }] : [] } })
   })
-  await page.reload(); await page.locator('#page h1').waitFor()
+  await page.goto(`${house.base}/#/findmore`); await page.locator('#page h1').waitFor()
   const part = page.locator('section', { has: page.getByRole('heading', { name: 'From a repository' }) })
   // one whose file is wrong: only what is wrong, and nothing to add
   await part.getByLabel('Repository at GitHub').fill('mira-k/broken'); await part.getByRole('button', { name: 'Look at it' }).click()
