@@ -15,7 +15,7 @@ const PIC = {
 }
 /** The six settings: [page, name, what is behind it]. */
 const SIX = [
-  ['models', 'Models', 'What they think with'], ['connections', 'Connections', 'What they can reach'], ['access', 'Access', 'Who may do what, and helpers'],
+  ['models', 'Models', 'What they think with'], ['connections', 'Extensions', 'What they can reach'], ['access', 'Access', 'Who may do what, and helpers'],
   ['computers', 'Environments', 'Where they run, and backup'], ['safety', 'Costs and safety', 'What it costs, who reads what'], ['app', 'This app', 'Look, phone, account, password'],
 ]
 /** The pages behind one of the six. */

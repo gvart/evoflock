@@ -1,0 +1,12 @@
+{
+  "extension": 1,
+  "id": "cloudflare",
+  "name": "Cloudflare",
+  "version": "0.1.0",
+  "maker": "Evoflock",
+  "about": "Websites, domains, Workers",
+  "connect": { "sign": "mcp", "at": "https://mcp.cloudflare.com/mcp" },
+  "reaches": ["mcp.cloudflare.com"],
+  "guide": "The account of your person at Cloudflare: domains, Workers, storage and more. search finds the right call of its API, execute makes it. Look at how something is set before you change it, and tell your person what it was, so that it can be put back. A wrong change to a domain takes websites and mail offline.",
+  "leave": { "page": "https://dash.cloudflare.com/?to=/profile/access-management/authorization" }
+}

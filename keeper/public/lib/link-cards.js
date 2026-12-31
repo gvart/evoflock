@@ -1,4 +1,4 @@
-// Links in a chat that belong to something connected become its card (docs/plugins.md). The home says which link is which
+// Links in a chat that belong to something connected become its card (docs/extensions.md). The home says which link is which
 // card and what it shows; a link of nothing connected, or one whose service is silent, stays the plain link it is.
 import { html } from './view.js'
 import { get } from './api.js'
@@ -19,7 +19,7 @@ export function linksIn(text) {
   return l
 }
 /** What is known of a link now; asks the home when nothing is, and calls `again` once it answered. `ask`: for a test. */
-export function cardOfLink(link, again, ask = (l) => get(`/plugin-card?link=${encodeURIComponent(l)}`)) {
+export function cardOfLink(link, again, ask = (l) => get(`/extension-card?link=${encodeURIComponent(l)}`)) {
   const k = known.get(link), now = Date.now()
   if (k && (k.wait || now - k.at < AGAIN)) return k.card ?? null
   known.set(link, { wait: true, card: k?.card ?? null })
@@ -32,7 +32,7 @@ export function cardOfLink(link, again, ask = (l) => get(`/plugin-card?link=${en
  *  does what a button says, where the page can. */
 export function linkCards(text, again, { sign = null, press = null, ask } = {}) {
   const cards = linksIn(text).slice(0, MAX).map((link) => cardOfLink(link, again, ask)).filter(Boolean)
-  return cards.length ? html`<div class="k-lcs">${cards.map((c) => html`<div key=${`${c.plugin}-${c.item.link}`}>${card({ show: c.show, buttons: c.buttons }, c.item, { sign: sign?.(c.connection.icon, 22) ?? '', name: c.name, from: c.connection.name === c.name ? '' : c.connection.name, old: c.old, ...(press ? { press } : {}) })}</div>`)}</div>` : ''
+  return cards.length ? html`<div class="k-lcs">${cards.map((c) => html`<div key=${`${c.extension}-${c.item.link}`}>${card({ show: c.show, buttons: c.buttons }, c.item, { sign: sign?.(c.connection.icon, 22) ?? '', name: c.name, from: c.connection.name === c.name ? '' : c.connection.name, old: c.old, ...(press ? { press } : {}) })}</div>`)}</div>` : ''
 }
 /** For a test: nothing is known any more. */
 export const forgetCards = () => known.clear()

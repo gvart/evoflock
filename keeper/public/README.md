@@ -118,7 +118,7 @@ How a thing stands is drawn with the parts of `lib/drawn.js`, which `lib/parts.j
 
 What the cards of Agents and an agent's Now share is in `pages/agent-parts.js`: `hours({ parts, now })` draws a day as 24 parts with a line at now, `planNow` says it in words, and `gradeOf` gives the one result of the Lab that is fair to show. Up to eight agents are cards (`pages/agents-cards.js`), more are the crowd and a list.
 
-A card that a plugin describes is drawn by `card(card, item, o)` of `lib/blocks.js` from the blocks of `docs/plugins.md`: media at the top, whose it is, then the blocks in the plugin's order, numbers and small facts beside each other, up to three buttons and the link to the service. Pictures come only through the home (`o.src`), only https addresses are opened, and a block without a value is left out. `test/blocks.test.ts` draws every card of every plugin in `keeper/plugins`; the blocks `places`, `rows`, `scenes`, `sound`, `spend` and `table` are not drawn yet.
+A card that an extension describes is drawn by `card(card, item, o)` of `lib/blocks.js` from the blocks of `docs/extensions.md`: media at the top, whose it is, then the blocks in the extension's order, numbers and small facts beside each other, up to three buttons and the link to the service. Pictures come only through the home (`o.src`), only https addresses are opened, and a block without a value is left out. `test/blocks.test.ts` draws every card of every extension in `keeper/extensions`; the blocks `places`, `rows`, `scenes`, `sound`, `spend` and `table` are not drawn yet.
 
 Something you need in `lib/` or a colour in `tokens.css`: add it at the end of the file in a small change, and don't alter what others use.
 

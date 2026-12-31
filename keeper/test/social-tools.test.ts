@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { kindOf } from '../src/connection-kinds.ts'
-import type { Plugin } from '../src/plugin.ts'
+import type { Extension } from '../src/extension.ts'
 import { heldFiles } from '../src/held-files.ts'
 import { GOOGLE } from '../src/google-sign.ts'
 import { BUFFER, together } from '../src/tool-buffer.ts'
@@ -92,9 +92,9 @@ async function tube(t: TestContext, may = 'ask', more: { patient?: number } = {}
   const until = async (id: string) => { for (let i = 0; ; i++) { const a = (await x.person('')).asks.find((y) => y.id === id)!; if (a.state !== 'running') return a; if (i > 200) throw new Error('it never ends'); await new Promise((r) => setTimeout(r, 20)) } }
   return { ...x, g, sign, file, until, held: () => { try { return readdirSync(join(x.w.m.root, 'files')) } catch { return [] } } }
 }
-/** Every read of a plugin that comes with the app finds what it picks in what the tools really answer. */
-async function fills(plugin: string, use: (tool: string, input?: object) => Promise<any>, known: Record<string, string>) {
-  const p = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'plugins', plugin, 'evoflock-plugin.json'), 'utf8')) as Plugin
+/** Every read of an extension that comes with the app finds what it picks in what the tools really answer. */
+async function fills(extension: string, use: (tool: string, input?: object) => Promise<any>, known: Record<string, string>) {
+  const p = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'extensions', extension, 'evoflock-extension.json'), 'utf8')) as Extension
   assert.equal(p.connect.sign === 'app' && p.guide, p.connect.sign === 'app' && kindOf(p.connect.kind)!.guide, 'agents are told the same')
   const at = (v: any, path: string) => path.split('.').reduce((o, k) => o?.[k], v)
   for (const [name, r] of Object.entries(p.reads!)) for (const read of [r].flat()) {

@@ -1566,7 +1566,7 @@ A sign-in from before 0.24.0 may not see how long people watch: sign in again on
 
 A creature lives in its own small Linux, in a container or on another computer, and sees nothing of your laptop. With the desktop app you can open single folders of your laptop for it. Every door is closed until you open it.
 
-- **Opening one.** In the desktop app: "This computer" (Ctrl , or ⌘ ,), "What agents may use on this computer", "Choose a folder". The system's own dialog asks which one. It starts as "Only read"; "Read and change" is a second step. The folder then shows up in the house under Connections as "Folder on your computer", given to nobody: there you choose which creatures get it, as with every connection.
+- **Opening one.** In the desktop app: "This computer" (Ctrl , or ⌘ ,), "What agents may use on this computer", "Choose a folder". The system's own dialog asks which one. It starts as "Only read"; "Read and change" is a second step. The folder then shows up in the house under Extensions as "Folder on your computer", given to nobody: there you choose which creatures get it, as with every connection.
 - **Who decides.** The list of open folders is kept by the app on that computer, not in the house. The house only knows a door by a key and a short name, not its full path. At every call the app itself checks which folder is meant and whether it may be changed. A house that was taken over therefore gets no further than what you opened in the app. `look`, `ask` and `alone` in the house work on top of that, and every creature asks before a change until you say otherwise.
 - **How it travels.** Nothing reaches into your computer. The app asks the house every few seconds what waits for it (`POST /api/doors/next` `{computer, wait}`), does it and answers (`POST /api/doors/answer` `{computer, id, answer}`), with the login of the page. So it is the same where the creatures live. When the laptop is off or asleep, or the app is closed, a call is refused with "that computer cannot be reached", and nothing is done later behind your back.
 - **What a creature can do:** `list_folder`, `read_file` (text, in parts of 400 lines), `get_file` (any file up to 1 MB), `find_files` (by name or by words in them), and where you allowed changes `write_file` (text up to 1 MB), `make_folder`, `move` and `delete`.
@@ -1580,7 +1580,7 @@ A creature lives in its own small Linux, in a container or on another computer, 
 
 ### A browser window on your own computer
 
-The second door: a browser window that belongs to your creatures. Switch it on in the app under "What agents may use on this computer", "A browser window of their own". It shows up in the house under Connections as "Browser window on your computer", given to nobody.
+The second door: a browser window that belongs to your creatures. Switch it on in the app under "What agents may use on this computer", "A browser window of their own". It shows up in the house under Extensions as "Browser window on your computer", given to nobody.
 
 - **It is not your browser.** The window has a session of its own that is kept in memory only. It knows none of your logins, cookies or saved passwords, and forgets everything when you switch it off or the app ends. Your own browser can't be reached from here at all.
 - **What a creature can do:** `open_page` shows a page as text with its links, fields and buttons, each with a number; `read_more`, `follow_link`, `back` and `picture` look further. `type` and `press` fill in a field and press a button. Reading needs no yes; `type` and `press` wait for yours while the creature asks first, and your yes shows the page and the name of the field or button.
@@ -1592,7 +1592,7 @@ The second door: a browser window that belongs to your creatures. Switch it on i
 
 ### A program on your own computer
 
-The third door, for a program that has a tool server of its own, such as Blender with an add-on like [`blender-mcp`](https://github.com/ahujasid/blender-mcp). In the app, under "What agents may use on this computer", "Programs", you give it a name and the command that starts its tool server (for that add-on: `uvx blender-mcp`, with Blender open and the add-on connected). It shows up in the house under Connections as "Blender on your computer", given to nobody.
+The third door, for a program that has a tool server of its own, such as Blender with an add-on like [`blender-mcp`](https://github.com/ahujasid/blender-mcp). In the app, under "What agents may use on this computer", "Programs", you give it a name and the command that starts its tool server (for that add-on: `uvx blender-mcp`, with Blender open and the add-on connected). It shows up in the house under Extensions as "Blender on your computer", given to nobody.
 
 - **Only you name the command, and only in the app.** It can't be typed, seen or changed in the house's pages, by a creature or by the house itself: the house learns the name you gave, never the command. The app starts exactly those words, without a shell, so `|`, `;`, `>` and the like are refused, and `$HOME` is not filled in.
 - **It is started when a creature first uses it,** in an empty folder of its own in the app's data, and stopped when you remove it or the app ends. The list shows whether it runs, and what it last said when it ended.

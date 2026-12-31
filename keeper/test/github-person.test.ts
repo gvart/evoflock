@@ -57,10 +57,10 @@ test('try again starts the failed jobs of a build, and only of one that failed',
   assert.deepEqual(hub.sent.map((s) => s.path), ['POST /repos/gvart/tide-clock/actions/runs/7/rerun-failed-jobs'])
 })
 
-test('no agent has these, and every button of the plugin names one that takes what it gives', () => {
+test('no agent has these, and every button of the extension names one that takes what it gives', () => {
   const agents = new Set(GITHUB_TOOLS.map((x) => x.name))
   assert.deepEqual(GITHUB_PERSON.filter((x) => agents.has(x.name)), [])
-  const { cards } = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'plugins', 'github', 'evoflock-plugin.json'), 'utf8'))
+  const { cards } = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'extensions', 'github', 'evoflock-extension.json'), 'utf8'))
   const buttons = cards.flatMap((c: any) => c.buttons).filter((b: any) => b.tool)
   assert.deepEqual(buttons.map((b: any) => b.tool).sort(), ['merge', 'take_back', 'try_again'])
   for (const b of buttons) { const tool = GITHUB_PERSON.find((x) => x.name === b.tool)!; assert.deepEqual(Object.keys(b.input).sort(), [...tool.needs].sort()) }

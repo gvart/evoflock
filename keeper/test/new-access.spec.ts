@@ -12,15 +12,15 @@ test('one grid: a square is pressed and set, one thing is set apart, and followi
   const grid = page.getByRole('region', { name: 'Who may do what' })
   // before anything is set, everybody follows Everyone, who may what they could before
   await expect(grid.getByRole('button', { name: 'Everyone, Boards: Yes' })).toBeVisible()
-  await expect(grid.getByRole('button', { name: 'Alba, Connections: Yes, follows Everyone' })).toBeVisible()
+  await expect(grid.getByRole('button', { name: 'Alba, Extensions: Yes, follows Everyone' })).toBeVisible()
   await expect(grid.getByRole('button', { name: 'Alba, Other agents: Never, follows Everyone' })).toBeVisible()
 
   // Alba asks before she uses a connection
-  await grid.getByRole('button', { name: /^Alba, Connections/ }).click()
-  const panel = page.getByRole('region', { name: 'Alba, Connections' })
+  await grid.getByRole('button', { name: /^Alba, Extensions/ }).click()
+  const panel = page.getByRole('region', { name: 'Alba, Extensions' })
   await expect(panel.getByText('Follows Everyone. Change it here to set Alba apart.')).toBeVisible()
   await panel.getByRole('group', { name: 'For every connection' }).getByRole('button', { name: 'Ask first' }).click()
-  await expect(grid.getByRole('button', { name: 'Alba, Connections: Asks first' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(grid.getByRole('button', { name: 'Alba, Extensions: Asks first' })).toHaveAttribute('aria-pressed', 'true')
   await expect(panel.getByText('Set for Alba alone.')).toBeVisible()
   await expect(panel.getByLabel('This square as rules')).toContainText('"connection:act"')
 
@@ -38,9 +38,9 @@ test('one grid: a square is pressed and set, one thing is set apart, and followi
   expect(kept.rows.find((r: { creature?: { id: number } }) => r.creature?.id === 1).cells.connections).toMatchObject({ own: true, from: 'own', all: 'ask' })
 
   // and Alba follows again
-  await grid.getByRole('button', { name: /^Alba, Connections/ }).click()
+  await grid.getByRole('button', { name: /^Alba, Extensions/ }).click()
   await panel.getByRole('button', { name: 'Follow Everyone again' }).click()
-  await expect(grid.getByRole('button', { name: 'Alba, Connections: Yes, follows Everyone' })).toBeVisible()
+  await expect(grid.getByRole('button', { name: 'Alba, Extensions: Yes, follows Everyone' })).toBeVisible()
   await sound(page)
   expect(wrong).toEqual([])
 })

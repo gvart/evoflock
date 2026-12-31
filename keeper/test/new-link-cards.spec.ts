@@ -7,8 +7,8 @@ test.beforeAll(async () => { house = await demo(); v = voices(house, () => Date.
 test.afterAll(async () => { await house.close() })
 
 const PULL = 'https://github.com/gvart/tide-clock/pull/48'
-/** What the home answers for a link of a connected GitHub: the plugin's own card, with what its reads picked. */
-const CARD = { plugin: 'github', name: 'GitHub', card: 0, connection: { id: 'c1', name: 'gvart', icon: 'github' }, old: false, at: Date.now(),
+/** What the home answers for a link of a connected GitHub: the extension's own card, with what its reads picked. */
+const CARD = { extension: 'github', name: 'GitHub', card: 0, connection: { id: 'c1', name: 'gvart', icon: 'github' }, old: false, at: Date.now(),
   show: [{ title: '{title}' }, { chip: '{state}' }, { text: '{from} into {into}' }, { person: '{by}' }, { checks: '{checks}' }, { number: '{files}', name: 'Files' }, { number: '{added}', name: 'Lines added' }, { number: '{removed}', name: 'Lines removed' }],
   buttons: [{ name: 'See the changes', open: `${PULL}/files` }, { name: 'Open at GitHub', open: '{link}' }],
   item: { link: PULL, title: 'fix: the clock shows <b>summer</b> time', state: 'Open', from: 'fix/summer', into: 'main', by: 'Robin', files: 3, added: 41, removed: 12,
@@ -16,7 +16,7 @@ const CARD = { plugin: 'github', name: 'GitHub', card: 0, connection: { id: 'c1'
 
 test('a link of something connected becomes its card under the message; any other link stays a link', async ({ page }) => {
   const asked: string[] = []
-  await page.route('**/api/plugin-card?*', (route) => { const u = new URL(route.request().url()), link = u.searchParams.get('link')!; if (u.pathname !== '/api/plugin-card') return route.fulfill({ status: 404 }); asked.push(link); return route.fulfill({ json: { card: link === PULL ? CARD : null } }) })
+  await page.route('**/api/extension-card?*', (route) => { const u = new URL(route.request().url()), link = u.searchParams.get('link')!; if (u.pathname !== '/api/extension-card') return route.fulfill({ status: 404 }); asked.push(link); return route.fulfill({ json: { card: link === PULL ? CARD : null } }) })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`${house.base}/#/talk`)
   await page.getByLabel('Password').fill(DEMO_PASSWORD)

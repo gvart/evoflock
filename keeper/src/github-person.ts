@@ -1,6 +1,6 @@
 import { api, findProject, type Obj, type Project } from './github-app.ts'
 import { Refused } from './formats.ts'
-import { checkState } from './plugin-read.ts'
+import { checkState } from './extension-read.ts'
 import { answerOf, type At, type Tool } from './tool-kit.ts'
 
 /** What the buttons of a GitHub card do when the person presses them: merge, try a build again, take back what was merged. It is
