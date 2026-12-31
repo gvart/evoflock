@@ -182,7 +182,7 @@ test('a plan says before the start what its agents have to have, and leads to co
   await page.route(`**/team-projects/${p.id}`, async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const j = await (await r.fetch()).json(); expect(j.project.needs).toEqual([]); j.project.needs = [{ who: { id: 2, name: 'Moss' }, lack: { connections: [{ kind: 'elevenlabs', name: 'ElevenLabs', has: false }, { kind: 'replicate', name: 'Replicate', has: true }], programs: ['ffmpeg'], references: ['a recording of the voice'] } }]; await r.fulfill({ json: j }) })
   const wrong = await enter(page, `#/projects/${p.id}`)
   const box = page.locator('.jnd')
-  await expect(box.getByRole('listitem')).toHaveText([/Moss needs ElevenLabs, and may use no such connection yet\./, /Moss uses the program ffmpeg on its computer\./, /Moss wants from you: a recording of the voice\./])
+  await expect(box.getByRole('listitem')).toHaveText([/Moss needs ElevenLabs, and may not use this extension yet\./, /Moss uses the program ffmpeg on its computer\./, /Moss wants from you: a recording of the voice\./])
   await expect(box.getByRole('link', { name: 'Connect ElevenLabs' })).toHaveAttribute('href', '#/connections/new/elevenlabs')
   expect(await cramped(page, false)).toEqual([])
   expect(wrong).toEqual([])
@@ -232,7 +232,7 @@ test('a file of a project opens inside the app, also where the house is older an
     await box.getByRole('button', { name: /^Close/ }).click()
     await expect(box).toHaveCount(0)
   }
-  await page.locator('#page').getByRole('link', { name: /Cut it short/ }).click()
+  await page.locator('#page').getByRole('link', { name: 'Look at it: A quiet film' }).click()
   await reads('report.md', 'What was cut')
   await page.goto(page.url().replace(/#.*/, `#/projects/${p.id}`))
   await reads('report.md', 'What was cut')
@@ -282,11 +282,13 @@ test('a team on a plan is held by the plan’s week, and one with a model withou
   expect(await cramped(page, false)).toEqual([])
 })
 
-test('what an agent does alone is a list of steps, a line in Work, and a card in the talk that follows it', async ({ page }) => {
+test('what an agent does alone is a list of steps, a card in Work, and a card in the talk that follows it', async ({ page }) => {
+  // with more than six going on, the rest are lines
+  for (const p of work.projects.list()) if (!['done', 'ended'].includes(p.state)) work.projects.end(p.id)
   const { id, room, project } = work.alone(2, GARDEN)
   work.step(2, 'progress', { project, step: 2, done: 3, of: 5, text: 'The pages for photos' })
   const wrong = await enter(page, `#/projects/${id}`)
-  await expect(page.locator('.hdx .ss')).toContainText('Moss does it. 1 of 3 steps are done.')
+  await expect(page.locator('.pjc .ss')).toContainText('Moss does it. 1 of 3 steps are done.')
   const steps = page.locator('.sls > li')
   await expect(steps).toHaveCount(3)
   await expect(steps.nth(1)).toHaveClass(/on/)
@@ -298,10 +300,11 @@ test('what an agent does alone is a list of steps, a line in Work, and a card in
   expect(await cramped(page, false)).toEqual([])
   expect(await pale(page)).toEqual([])
   await page.goto(`${house.base}/#/work`)
-  const line = page.locator('.wtr').filter({ hasText: GARDEN.name })
+  const line = page.locator('li.pjc').filter({ hasText: GARDEN.name })
   await expect(line).toContainText('Draw the pages')
   await expect(line).toContainText('1 of 3 steps')
-  await expect(line).toContainText('Moss, from your talk')
+  await expect(line).toContainText('from your talk')
+  await expect(line).toContainText('Moss alone')
   if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/work.png` })
 
   await page.goto(`${house.base}/#/talk/${room}`)
@@ -457,11 +460,11 @@ test('a project without an end while it goes on: now, next, what was tried, and 
   await card.getByRole('link', { name: 'Open the project' }).click()
   await expect(page).toHaveURL(new RegExp(`#/projects/${id}$`))
   await page.goto(`${house.base}/#/work`)
-  await expect(page.getByRole('region', { name: 'At work' })).toContainText('Keep the clock healthy')
+  await expect(page.getByRole('region', { name: 'Projects' })).toContainText('Keep the clock healthy')
   await shot(page, `work`)
   work.step(3, 'hand_in', { ...numberOf(3, 'Keep the clock healthy'), step: 1, text: 'Split.', helped: 'yes', learned: 'Two minutes less.' })
-  await page.getByRole('button', { name: /^By themselves/ }).click({ timeout: 15_000 })
-  await expect(page.getByRole('list', { name: 'By themselves' })).toContainText('Keep the clock healthy', { timeout: 20_000 })
+  // while it rests its card says when it goes on
+  await expect(page.locator('li.pjc').filter({ hasText: 'Keep the clock healthy' })).toContainText(/Rests, and goes on|Goes on soon/, { timeout: 20_000 })
   await shot(page, `work-rests`)
   expect(wrong).toEqual([])
 })
