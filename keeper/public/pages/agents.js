@@ -1,5 +1,5 @@
-// Agents: everyone who lives here on one page. The living crowd stands on top, each group in its place; below it the same ones
-// as a list, their days or their bodies (#/agents, /days, /bodies). Beside them stand the drafts that nobody woke yet (/drafts),
+// Agents: everyone who lives here on one page. A few are cards (agents-cards.js). With more, the living crowd stands on top, each
+// group in its place, and below it the same ones as a list; also their days or their bodies (#/agents, /days, /bodies). Beside them stand the drafts that nobody woke yet (/drafts),
 // what is on evoflock.com (/published) and those whose life is over (/past, once /ended). A press opens a card.
 import { get, of, patch } from '../lib/api.js'
 import { askLine } from '../lib/caretaker.js'
@@ -11,6 +11,7 @@ import { purpose } from '../lib/purpose.js'
 import { dialog, did, icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { card, moodOf, open, shut, tiesOf } from './agents-card.js'
+import { agentCard, askGrades, FEW, keeperLine } from './agents-cards.js'
 import { foundBy, lookFor, stopLooking } from './agents-find.js'
 import { dayPaint } from './day-paint.js'
 import { draftsView, newestDrafts } from './drafts.js'
@@ -29,6 +30,10 @@ const viewOf = (cx) => (['bodies', 'days', 'past', 'drafts', 'published'].includ
 const to = (cx, v) => cx.href('agents', v === 'list' ? {} : { sub: v })
 const same = (a, b) => String(a) === String(b)
 const all = () => house.creatures.filter((c) => c.alive || c.birth)
+/** Few enough for a card each: then there is no crowd. */
+const few = () => residents().filter((c) => !isTemp(c)).length <= FEW
+/** The cards are for looking; whoever looks for one or chooses several gets the lines. */
+const asCards = (cx) => few() && !cx.state.several && !(cx.state.find ?? '').trim()
 const needing = () => new Map(rowsOf(house.needs).filter((r) => r.spent).map((r, i) => [String(r.id), { ...r, at: i }]))
 
 // ---- which of them
@@ -58,13 +63,28 @@ function places(cx) {
 /** Whether each group has its own place in the crowd: not on a phone, and not when there are too many to stand beside each other. */
 const apart = (l) => l.length > 1 && !isPhone() && innerWidth / l.length > 150
 
+/** "4 agents, 1 awake, one needs you" */
+function counted(cx) {
+  const l = all().filter((c) => !comes(c) && !isTemp(c)), called = all().some(comes), work = all().filter(isTemp).length, up = all().filter((c) => !comes(c) && c.awake).length, n = house.needs?.count ?? 0
+  return html`${called ? (l.length === 1 ? 'One lives here' : `${l.length} live here`) : l.length === 1 ? 'One agent' : `${l.length} agents`}${work ? (l.length ? `, ${work} more for some work` : '') : ''}, ${up === 0 ? 'all rest' : `${up} awake`}${n ? html`, <a href=${cx.href('needs')}>${n === 1 ? 'one needs you' : `${n} need you`}</a>` : ''}`
+}
+const finder = (cx) => html`<label class="vh" for="ewq">Find one</label><input id="ewq" class="fd" type="search" autocomplete="off" placeholder="Name, skill or work" value=${cx.state.find ?? ''} oninput=${(_e, i) => find(cx, i.value)}>`
+const adds = (cx) => html`${living().length > 1 ? html`<a class="btn agx" href=${cx.href('mix')} aria-label="Breed two">${icon('mix')}<span>Breed two</span></a>` : ''}<a class="btn pri" href=${cx.href('new')} aria-label="New agent">${icon('plus')}<span>New agent</span></a>`
+/** The groups as a row of pills, when there is no crowd to stand in. */
+function groupRow(cx) {
+  const l = groupsOf(cx), s = cx.state
+  if (!l.length) return ''
+  const of = (g) => all().filter((c) => !comes(c) && (g ? isIn(g, c) : !l.some((x) => isIn(x, c)))).length, pill = (id, name, n) => html`<span key=${`g${id}`}><button type="button" class="agi" aria-pressed=${String(s.group === id)} onclick=${() => cx.set({ group: s.group === id ? null : id, card: null })}><span class="el">${name}</span> ${n}</button></span>`
+  return html`<div class="agn_ row in" role="group" aria-label="Groups">${l.filter(of).map((g) => pill(g.id, g.name, of(g)))}${of(null) ? pill('none', 'No group', of(null)) : ''}</div>`
+}
+
 function top(cx, view, needs) {
-  const l = all().filter((c) => !comes(c) && !isTemp(c)), called = all().some(comes), work = all().filter(isTemp).length, up = all().filter((c) => !comes(c) && c.awake).length, n = house.needs?.count ?? 0, s = cx.state, gs = places(cx), wide = apart(gs), small = view !== 'list'
+  const l = all().filter((c) => !comes(c) && !isTemp(c)), s = cx.state, gs = places(cx), wide = apart(gs), small = view !== 'list'
   const set = (id) => cx.set({ group: s.group === id ? null : id, card: null })
   const add = l.length > 5 ? html`<button type="button" class="agi" onclick=${() => groupBox(cx, null)}>${icon('plus', 18)}Group</button>` : ''
   const names = gs.map((g) => html`<span key=${`g${g.id}`} style=${wide ? `flex-grow:${g.wide.toFixed(4)}` : null}><button type="button" class="agi" aria-pressed=${String(s.group === g.id)} onclick=${() => set(g.id)}><span class="el">${g.name}</span> ${g.n}</button></span>`)
   return html`<section class=${`agc${small ? ' low' : ''}${l.length < 6 ? ' few' : ''}`} aria-label="All of them">${sky(0, '', 'The night they live in')}<canvas class="ewk" key="heap" role="img" data-cx="creature" aria-label=${`All ${residents().length} of them in one crowd. The list below shows the same as text.`}></canvas>
-<header class="agh"><div><h1>Agents</h1><p>${called ? (l.length === 1 ? 'One lives here' : `${l.length} live here`) : l.length === 1 ? 'One agent' : `${l.length} agents`}${work ? (l.length ? `, ${work} more for some work` : '') : ''}, ${up === 0 ? 'all rest' : `${up} awake`}${n ? html`, <a href=${cx.href('needs')}>${n === 1 ? 'one needs you' : `${n} need you`}</a>` : ''}</p></div><label class="vh" for="ewq">Find one</label><input id="ewq" class="fd" type="search" autocomplete="off" placeholder="Name, skill or work" value=${s.find ?? ''} oninput=${(_e, i) => find(cx, i.value)}>${living().length > 1 ? html`<a class="btn agx" href=${cx.href('mix')}>${icon('mix')}Breed two</a>` : ''}<a class="btn pri" href=${cx.href('new')} aria-label="New agent">${icon('plus')}<span>New agent</span></a></header>
+<header class="agh"><div><h1>Agents</h1><p>${counted(cx)}</p></div>${finder(cx)}${adds(cx)}</header>
 ${wide ? html`<div class="agn_" role="group" aria-label="Groups">${names}</div>` : ''}</section>${!wide && gs.length ? html`<div class="agn_ row" role="group" aria-label="Groups">${names}${add}</div>` : ''}`
 }
 function find(cx, v) {
@@ -76,7 +96,7 @@ function find(cx, v) {
 /** Over the list: which of them it shows, how, and choosing several. */
 function listHead(cx, view) {
   const s = cx.state, g = groupsOf(cx).find((x) => x.id === s.group), q = (s.find ?? '').trim(), n = all().length
-  return html`<div class="agt"><h2>${view === 'past' ? 'Past agents' : s.group === 'none' ? 'In no group' : g ? g.name : q ? 'Found' : view === 'list' && all().some(comes) ? 'Live here' : 'Everyone'}</h2>${g ? html`<button type="button" class="tx" onclick=${() => groupBox(cx, g)}>Change this group</button>` : n > 5 && view === 'list' && !isPhone() ? html`<button type="button" class="tx" onclick=${() => groupBox(cx, null)}>${icon('plus', 18)}New group</button>` : ''}<span class="agsp"></span>
+  return html`<div class="agt"><h2 class=${asCards(cx) && view === 'list' && !g ? 'vh' : ''}>${view === 'past' ? 'Past agents' : s.group === 'none' ? 'In no group' : g ? g.name : q ? 'Found' : view === 'list' && all().some(comes) ? 'Live here' : 'Everyone'}</h2>${g ? html`<button type="button" class="tx" onclick=${() => groupBox(cx, g)}>Change this group</button>` : n > 5 && view === 'list' && !isPhone() ? html`<button type="button" class="tx" onclick=${() => groupBox(cx, null)}>${icon('plus', 18)}New group</button>` : ''}<span class="agsp"></span>
 <nav class="sg" aria-label="Show">${VIEWS.map(([k, t]) => html`<a class="ch" href=${to(cx, k)} aria-current=${view === k ? 'page' : null}>${t}</a>`)}</nav>${view === 'list' && n > 1 ? html`<button type="button" class="btn agv" aria-pressed=${String(!!s.several)} onclick=${() => { if (s.several) s.ticks.clear(); cx.set({ several: !s.several, card: null }) }}>${isPhone() ? icon('check', 20) : ''}<span class=${isPhone() ? 'vh' : ''}>Choose several</span></button>` : ''}</div>`
 }
 
@@ -93,10 +113,16 @@ function caller(cx, c, needs, why) {
   const words = html`<span><b class="el">${name}</b>${purpose(c)}<span class=${`k-chip ${works ? 'on' : ''}`}>${chip}</span></span><span class=${need && !why ? `el ${need.tone}` : 'el'}>${why ?? need?.text ?? (works && at ? at.text : c.lastTitle ?? 'Waits for its first task')}</span><span class="sm">${cameSo(cx.data.jobs, c.id)}</span>`
   return html`<li key=${c.id} class=${`otc${works ? '' : ' off'}`} data-cx="creature" data-id=${c.id}>${s.several ? html`<button type="button" class="ewr" role="checkbox" aria-checked=${String(on)} onclick=${() => { if (on) s.ticks.delete(c.id); else s.ticks.add(c.id); cx.draw() }}><span class=${`agk${on ? ' on' : ''}`}>${on ? icon('check', 18) : ''}</span>${creature(c, 46, { awake: works })}<span class="agn"><b class="el">${name}</b><span class="el">${chip}</span></span></button>` : html`${creature(c, 46, { awake: works })}<a class="otn" href=${cx.href('home', { c: c.id })}>${words}</a><a class="btn" href=${works && at ? cx.href('jobs', { sub: at.id }) : cx.href('home', { c: c.id })} aria-label=${works && at ? `Watch ${name}` : `Give ${name} a task`}>${works && at ? 'Watch' : 'Give a task'}</a>`}</li>`
 }
+/** A card for each; the one that looks after the home is a line under them, unless it is the only one. */
+function cards(cx, l, needs) {
+  const own = l.length > 1 ? l.find((c) => c.home) : null, need = (c) => needs.get(String(c.id))
+  askGrades(cx, l)
+  return html`<ul class="axg" aria-label="Agents">${l.filter((c) => c !== own).map((c) => agentCard(cx, c, need(c)))}</ul>${own ? keeperLine(cx, own, need(own)) : ''}`
+}
 function list(cx, needs, { q, by, list: hit }) {
   const s = cx.state, k = q && s.skills?.q === (s.find ?? '').trim() ? s.skills : null, waits = q.length > 1 && !k, away = k?.unread ?? [], here = hit.filter((c) => !comes(c) && !isTemp(c)), called = hit.filter(comes), work = hit.filter((c) => isTemp(c) && !comes(c))
   const says = !q ? '' : waits ? 'Looking at what they can do.' : k?.failed ? 'What they can do can’t be looked at just now.' : `${k?.found.length ? 'Best first, by their jobs, tests and what they know.' : ''}${away.length ? ` ${listed(away.map((x) => x.name ?? 'One'))} could not be looked at: ${away.length > 1 ? 'their computers don’t' : 'its computer doesn’t'} say what ${away.length > 1 ? 'they know' : 'it knows'}.` : ''}`
-  return html`<p class="sm agf" role="status">${says}</p>${here.length ? html`<ul class="agr" aria-label="Agents">${here.map((c) => row(cx, c, needs, by.get(c.id)?.why))}</ul>` : waits || called.length || work.length ? '' : html`<p class="ewp">${q ? 'Nobody has that name, did that lately or is good at it.' : 'Nobody just now.'}</p>`}${work.length ? html`<div class="oth"><h2>Here for some work</h2><p>They leave a day after it is done. <a href=${cx.href('temporary')}>What happens then</a></p></div><ul class="agr" aria-label="Here for some work">${work.map((c) => row(cx, c, needs, by.get(c.id)?.why))}</ul>` : ''}${called.length ? html`<div class="oth"><h2>Come for a task</h2><p>They start when called, hand in the result and are gone again.</p></div><ul class="otg" aria-label="Come for a task">${called.map((c) => caller(cx, c, needs, by.get(c.id)?.why))}</ul>` : ''}${q || cx.state.several ? '' : newestDrafts(cx)}${together(cx)}`
+  return html`<p class="sm agf" role="status">${says}</p>${here.length ? asCards(cx) ? cards(cx, here, needs) : html`<ul class="agr" aria-label="Agents">${here.map((c) => row(cx, c, needs, by.get(c.id)?.why))}</ul>` : waits || called.length || work.length ? '' : html`<p class="ewp">${q ? 'Nobody has that name, did that lately or is good at it.' : 'Nobody just now.'}</p>`}${work.length ? html`<div class="oth"><h2>Here for some work</h2><p>They leave a day after it is done. <a href=${cx.href('temporary')}>What happens then</a></p></div><ul class="agr" aria-label="Here for some work">${work.map((c) => row(cx, c, needs, by.get(c.id)?.why))}</ul>` : ''}${called.length ? html`<div class="oth"><h2>Come for a task</h2><p>They start when called, hand in the result and are gone again.</p></div><ul class="otg" aria-label="Come for a task">${called.map((c) => caller(cx, c, needs, by.get(c.id)?.why))}</ul>` : ''}${q || cx.state.several ? '' : newestDrafts(cx)}${together(cx)}`
 }
 /** What is done with all that are ticked. */
 function together(cx) {
@@ -160,7 +186,8 @@ export default {
     if (view === 'drafts' || view === 'published') return files(cx, view)
     if (!all().length && view !== 'past') return nobody(cx)
     const now = chosen(cx, needs), ready = cx.data?.view === view, body = !ready ? waiting() : view === 'list' ? list(cx, needs, now) : view === 'bodies' ? bodies(cx, now.list) : view === 'days' ? days(cx, now.list) : past(cx)
-    return html`<div class="ag">${top(cx, view, needs)}${s.card ? card(cx) : ''}<div class="agm">${utabs(tabs(cx, view), 'Agents')}${view === 'list' ? askLine(cx) : ''}${listHead(cx, view)}${body}</div></div>`
+    const small = few()
+    return html`<div class=${`ag${small ? ' small' : ''}`}>${small ? head({ title: 'Agents', line: counted(cx), right: html`${finder(cx)}${adds(cx)}`, tabs: tabs(cx, view), label: 'Agents' }) : top(cx, view, needs)}${s.card ? card(cx) : ''}<div class="agm">${small ? groupRow(cx) : utabs(tabs(cx, view), 'Agents')}${view === 'list' ? askLine(cx) : ''}${listHead(cx, view)}${body}</div></div>`
   },
   drawn(cx) {
     const s = cx.state
