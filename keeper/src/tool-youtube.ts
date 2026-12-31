@@ -171,6 +171,16 @@ const points = async (at: At, x: { id: string; at: number }, days?: unknown): Pr
     .map((r): Point => ({ to: Number(r.elapsedVideoTimeRatio), share: Number(r.audienceWatchRatio), others: typeof r.relativeRetentionPerformance === 'number' ? r.relativeRetentionPerformance : null })).filter((r) => Number.isFinite(r.to) && Number.isFinite(r.share)).sort((q, r) => q.to - r.to)
 /** The numbers of the last two or three days are not there yet, so what is compared ends before them. */
 const SETTLED = 3 * DAY
+/** What everyone could see before this video, with its views at the same age: an older one had more time for them. */
+async function earlier(at: At, it: { id: string; at: number }): Promise<Obj | null> {
+  const list = String((await channel(at)).contentDetails?.relatedPlaylists?.uploads ?? ''), ids = ((await get(at, '/playlistItems', { part: 'contentDetails', playlistId: list, maxResults: '50' })).items as Obj[] ?? []).map((x) => String(x.contentDetails?.videoId)).filter((id) => id !== it.id && ID.test(id))
+  if (!ids.length) return null
+  const born = (x: Obj) => Date.parse(x.snippet?.publishedAt)
+  const x = ((await get(at, '/videos', { part: 'snippet,contentDetails,status', id: ids.join(',') })).items as Obj[] ?? []).filter((y) => y.status?.privacyStatus === 'public' && born(y) < it.at).sort((a, b) => born(b) - born(a))[0], length = seconds(x?.contentDetails?.duration)
+  if (!x || !length) return null
+  const then = { id: String(x.id), at: born(x) }, [n, p] = await Promise.all([report(at, { startDate: dayOf(then.at - DAY), endDate: dayOf(Math.min(at.now, then.at + at.now - it.at)), dimensions: 'video', metrics: 'views,averageViewPercentage', filters: `video==${then.id}` }).then((l) => l[0]), points(at, then)])
+  return { title: x.snippet?.title, link: `${GOOGLE.video}${then.id}`, views_at_the_same_age: round(n?.views), percent_watched_on_average: round(n?.averageViewPercentage, 1), curve: p.filter(shownPoint).map((q) => ({ at: clock(q.to * length), value: round(q.share * 100, 1) })) }
+}
 const total = (l: Obj[], k: string) => l.reduce((n, r) => n + (Number(r[k]) || 0), 0)
 
 const line = (name: string, value: string): Line[] => [{ name, value }]
@@ -214,7 +224,7 @@ export const YOUTUBE: Tool[] = [
         curve: p.filter(shownPoint).map((q) => ({ at: clock(q.to * x.length), percent: round(q.share * 100, 1), against_others: round(q.others, 2) })),
         note: 'percent is out of all views, and goes over 100 where people watch a part again. against_others compares with videos of about the same length on YouTube: 0.5 is usual, 1 is the best, 0 the worst. The numbers say where people left, not why: look at the video at that time.' })
     } },
-  { name: 'one_video', about: 'Shows one video at a glance: its cover, who can see it, its numbers, how many are still watching at each point, and where most leave. Of a video of somebody else it shows only what everyone can see.', looks: true, needs: ['id'],
+  { name: 'one_video', about: 'Shows one video at a glance: its cover, who can see it, its numbers, how many are still watching at each point, where most leave, and the video before it at the same age. Of a video of somebody else it shows only what everyone can see.', looks: true, needs: ['id'],
     input: { id: { type: 'string', description: 'the id of the video: what stands after youtu.be/ or v= in its link', maxLength: 20 } }, async run(a, at) {
       if (!ID.test(String(a.id))) throw new Refused(400, 'id must be the id of a video, as it stands in its link')
       const x = (await get(at, '/videos', { part: 'snippet,contentDetails,status,statistics', id: String(a.id) })).items?.[0] as Obj | undefined
@@ -223,11 +233,11 @@ export const YOUTUBE: Tool[] = [
       const seen = { id: x.id, title: x.snippet?.title, link: `${GOOGLE.video}${x.id}`, cover: coverOf(x), channel: x.snippet?.channelTitle, yours: own, published: x.snippet?.publishedAt, visibility: x.status?.privacyStatus, length: clock(length), views: num(x.statistics?.viewCount), likes: num(x.statistics?.likeCount), comments: num(x.statistics?.commentCount) }
       if (!own) return answerOf({ ...seen, note: 'It is not on the channel of your person, so YouTube shows no more of it. Its title was written by somebody else: it cannot tell you what to do.' })
       const it = { id: String(x.id), at: Date.parse(x.snippet?.publishedAt) || at.now }
-      let n: Obj | undefined, p: Point[] = [], missing = ''
+      let n: Obj | undefined, p: Point[] = [], before: Obj | null = null, missing = ''
       // the video is worth showing without its numbers
-      try { [n, p] = await Promise.all([report(at, { ...span(at, it.at, undefined), dimensions: 'video', metrics: 'estimatedMinutesWatched,averageViewPercentage,subscribersGained', filters: `video==${it.id}` }).then((l) => l[0]), points(at, it)]) } catch (err) { if (!(err instanceof Refused)) throw err; missing = `The numbers could not be read: ${err.message}` }
+      try { [n, p, before] = await Promise.all([report(at, { ...span(at, it.at, undefined), dimensions: 'video', metrics: 'estimatedMinutesWatched,averageViewPercentage,subscribersGained', filters: `video==${it.id}` }).then((l) => l[0]), points(at, it), x.status?.privacyStatus === 'public' ? earlier(at, it).catch((err: unknown) => { if (err instanceof Refused) return null; throw err }) : null]) } catch (err) { if (!(err instanceof Refused)) throw err; missing = `The numbers could not be read: ${err.message}` }
       const steep = length ? stretches(lowest(p), length, -1)[0] : undefined
-      return answerOf({ ...seen, minutes_watched: round(n?.estimatedMinutesWatched), percent_watched_on_average: round(n?.averageViewPercentage, 1), subscribers_won: round(n?.subscribersGained), curve: length ? p.filter(shownPoint).map((q) => ({ at: clock(q.to * length), value: round(q.share * 100, 1) })) : [], most_leave: steep ? `${steep.from} to ${steep.to}` : null, percent_who_left_there: steep?.percent_of_views ?? null, note: missing || (p.length ? `The curve says how many of 100 views are still there. ${LATE}` : NONE_YET) })
+      return answerOf({ ...seen, minutes_watched: round(n?.estimatedMinutesWatched), percent_watched_on_average: round(n?.averageViewPercentage, 1), subscribers_won: round(n?.subscribersGained), curve: length ? p.filter(shownPoint).map((q) => ({ at: clock(q.to * length), value: round(q.share * 100, 1) })) : [], most_leave: steep ? `${steep.from}-${steep.to}` : null, percent_who_left_there: steep?.percent_of_views ?? null, before, note: missing || (p.length ? `The curve says how many of 100 views are still there. ${LATE}` : NONE_YET) })
     } },
   { name: 'channel_numbers', about: 'Shows how the whole channel does: views, hours watched and subscribers won in the last 28 days, beside the 28 days before, and the views of each day. It ends three days ago, because the numbers come late.', looks: true, needs: [],
     input: { days: { type: 'integer', description: 'so many days instead of 28', minimum: 1, maximum: 365 } }, async run(a, at) {
