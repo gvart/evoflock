@@ -2275,6 +2275,35 @@ What this can't promise: a package is a program by somebody else. Its checksum s
 
 They are fetched in a container where nobody lives, so a home without containers can't do this. `GET /api/packages` lists them, `DELETE /api/packages/<id>` removes one set, and `DELETE /api/packages/unused` all that nobody uses.
 
+## Extensions that change the app
+
+An extension can change Evoflock itself, not only add a service. The first kind is built: a look, which gives the app other
+colours and corners. Pages of the app's blocks, whole screens and screens with code of their own in a closed frame follow.
+
+**Settings, This app, Extensions for your app** (`#/changes`) lists the looks this home keeps. "Add a look from a file" takes an
+extension's file (`evoflock-extension.json`) that has a `look`:
+
+```json
+{ "name": "Paper look", "look": { "dark": { "bg": "#1D1B17", "surface": "#262320", "r-3": "10px" }, "light": { "bg": "#F4EFE4" } } }
+```
+
+- A look is a list of values and nothing else. A name is one of the app's colours (`bg`, `surface`, `raised`, `line`, `t1` to
+  `t3`, `acc`, `ok`, `warn`, `danger`, `key`, the sky and the hills; `keeper/src/look-rules.ts` has all of them) or a corner
+  (`r-1`, `r-2`, `r-3`). A colour is written as `#RRGGBB`, a corner as a length up to 16, 24 and 32 px. No code runs and
+  nothing is fetched.
+- The home refuses a look that is hard to use, and says why in sentences: text under 4.5 to 1 on its ground, words on a button
+  that can't be read, or green, amber, red and blue that look alike, since each of them means one thing.
+- **You try it first.** A new look shows only in the window you are in, with a bar that counts down. After 30 seconds the app
+  goes back by itself, so a look that turns out badly can't stay. "Keep it" switches it on for every device; one look is on at
+  a time. "Switch off" brings the app's own look back.
+- **Open without extensions.** The button on the same page, the address `#/plain`, and in the desktop app the View menu or
+  Shift+Ctrl+E (Shift+Command+E on a Mac) show the app as it is by itself, in that window. Nothing is removed. The desktop app
+  handles the key itself, so nothing inside the page can stand in its way.
+
+For other programs: `GET /api/looks` gives `{ list, on }`, `POST /api/looks` takes the file and answers with `problems` when it
+is refused, `PUT /api/looks/on` takes `{ "id": … }` or `{ "id": null }`, `DELETE /api/looks/<id>` removes one. The looks are in
+`app-looks.json` beside the home's settings, so a backup takes them along.
+
 ## A backup, and moving house
 
 Under Settings, Environments, Backup, a home is saved in two ways: every night by itself, away from this computer, and in one file by hand. Both

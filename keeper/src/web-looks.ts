@@ -1,0 +1,70 @@
+import { randomBytes } from 'node:crypto'
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { join } from 'node:path'
+import { baseOf, factsOf, problems, tidy, type Facts, type Look } from './look-rules.ts'
+
+/** A look that an extension gave the app, as the home keeps it. `by`: where it came from: a file the person added, an agent of
+ *  this home, or a repository. The home writes this down itself; a file can't say it of itself. */
+export type Kept = { id: string; name: string; by: { kind: 'file' | 'agent' | 'repository'; name?: string }; look: Look; added: number }
+type State = { list: Kept[]; /** the one that is on, on every device; none: the app's own look */ on: string | null }
+const FILE = 'app-looks.json', MOST = 30, NAME = 60
+
+export function readLooks(dir: string): State {
+  try {
+    const v = JSON.parse(readFileSync(join(dir, FILE), 'utf8')) as State, list = Array.isArray(v.list) ? v.list : []
+    return { list, on: list.some((x) => x.id === v.on) ? v.on : null }
+  } catch { return { list: [], on: null } }
+}
+function write(dir: string, s: State): void { const tmp = join(dir, `${FILE}.tmp`); writeFileSync(tmp, JSON.stringify(s, null, 1), { mode: 0o600 }); renameSync(tmp, join(dir, FILE)) }
+
+type Needs = {
+  /** where the home keeps what is only its own (setup.json is there too) */
+  dir: string
+  /** the app's tokens.css, for its own values */
+  tokens(): string
+  now(): number
+  json(res: ServerResponse, status: number, v: unknown): void
+  readBody(req: IncomingMessage): Promise<unknown>
+  log(payload: Record<string, unknown>): void
+}
+const AT = '/api/looks'
+
+/** Looks of extensions. GET /api/looks: all of them and which is on. POST /api/looks {name, look}: checks one and keeps it,
+ *  switched off: the page lets the person try it first. PUT /api/looks/on {id}: which is on (null: the app's own).
+ *  DELETE /api/looks/<id>. Only values are kept, never code; look-rules.ts says which. */
+export function lookPages({ dir, tokens, now, json, readBody, log }: Needs) {
+  let base: ReturnType<typeof baseOf> | null = null
+  const own = () => (base ??= baseOf(tokens()))
+  const shown = (s: State): { list: (Kept & { facts: Facts })[]; on: string | null } => ({ list: s.list.map((x) => ({ ...x, facts: factsOf(x.look, own()) })), on: s.on })
+  const note = (payload: Record<string, unknown>) => { try { log(payload) } catch { /* it is done */ } }
+  return async function route(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+    if (path !== AT && !path.startsWith(`${AT}/`)) return false
+    const id = path.slice(AT.length + 1), s = readLooks(dir)
+    if (req.method === 'GET' && !id) json(res, 200, shown(s))
+    else if (req.method === 'POST' && !id) {
+      let d: Record<string, unknown>
+      try { const v = await readBody(req); if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object'); d = v as Record<string, unknown> } catch { json(res, 400, { ok: false, error: 'This is not a file of an extension.' }); return true }
+      const name = typeof d.name === 'string' ? d.name.replace(/\s+/g, ' ').trim().slice(0, NAME) : ''
+      const wrong = [...(name ? [] : ['It has no name.']), ...(d.look === undefined ? ['It has no look: nothing in it changes colours or corners.'] : problems(d.look, own()))]
+      if (wrong.length) { json(res, 400, { ok: false, error: wrong[0], problems: wrong }); return true }
+      if (s.list.length >= MOST) { json(res, 409, { ok: false, error: `A home keeps ${MOST} looks at most. Remove one first.` }); return true }
+      const kept: Kept = { id: randomBytes(8).toString('hex'), name, by: { kind: 'file' }, look: tidy(d.look as Look), added: now() }
+      write(dir, { ...s, list: [...s.list, kept] })
+      note({ do: 'look-add', id: kept.id, name })
+      json(res, 200, { ...shown(readLooks(dir)), added: kept.id })
+    } else if (req.method === 'PUT' && id === 'on') {
+      let to: unknown
+      try { to = ((await readBody(req)) as { id?: unknown } | null)?.id } catch { to = undefined }
+      if (to !== null && !s.list.some((x) => x.id === to)) { json(res, 404, { ok: false, error: 'There is no such look any more.' }); return true }
+      write(dir, { ...s, on: to as string | null })
+      note({ do: 'look-on', id: to })
+      json(res, 200, shown(readLooks(dir)))
+    } else if (req.method === 'DELETE' && /^[0-9a-f]{16}$/.test(id)) {
+      write(dir, { list: s.list.filter((x) => x.id !== id), on: s.on === id ? null : s.on })
+      note({ do: 'look-remove', id })
+      json(res, 200, shown(readLooks(dir)))
+    } else json(res, 404, { ok: false, error: 'not found' })
+    return true
+  }
+}
