@@ -68,7 +68,8 @@ export default {
 | `lib/places.js`, `lib/place-head.js` | a place is a project, a room or an agent, by the id of its room, and `'all'` is Everything: `placeOf`, `viewsOf` (its Talk, Work and Whiteboards), `placeAt` (which place an address is of). `app.js` draws the head over the page, so a page in a place has only a hidden `h1`; its buttons come from `tools(cx)` |
 | `lib/pour.js` | the way into the Lab and out of it, from the flask |
 | `lib/need-card.js` | `needCard(cx, it)`: what an agent waits for, with its buttons. It stands in the box of a conversation, large and small, and on the page of a house without Talk. What an agent asks with choices is a message too: `isCard` (`lib/house.js`) keeps it out of the list while its card stands, `choices` (`lib/chat-parts.js`) draws it afterwards |
-| `lib/work-card.js` | `workCard(id, name)`: a project in the conversation it began in; `stepBar`, `stepNow` |
+| `lib/work-card.js` | `workCard(id, name)`: a project in the conversation it began in, as a card; `stepNow` |
+| `pages/talk-cards.js` | cards of Talk: `jobCard` (a job of the one you talk with), `askCard` (a question, answered on the card), `workCards` (films, pictures and files under the words they came with; in a talk with one agent only) |
 | `lib/agent-card.js` | `agentCard(file, plain)`: a .genome file that was sent: it leads to the draft in the app, and only where that is not known can it be woken from there; `media` draws it |
 | `goesOn` in `lib/chat-parts.js` | a room of more is a list like Slack's: a face, the name in the agent's colour (`.gnm`) and the time over what one says in a row, large and small. A talk with one alone keeps its bubbles and the braid |
 | `lib/chat-state.js` | the line above the message box: what becomes of your last words |

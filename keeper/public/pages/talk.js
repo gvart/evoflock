@@ -29,6 +29,7 @@ import { draw, html } from '../lib/view.js'
 import { href } from '../routes.js'
 import { braid } from './talk-braid.js'
 import { catchUp, holds, lens, missed } from './talk-lens.js'
+import { askCard, isWork, jobCard, jobsIn, loadJobs, workCards } from './talk-cards.js'
 import { all, appMark, closedRoom, faces, findDialog, homeRoom, inOrder, night, openRoom, passOn, roomDialog, rooms, who } from './talk-parts.js'
 import { dropVoice, voiceRow } from '../lib/voice.js'
 import { staysSoon } from '../lib/temporary.js'
@@ -61,7 +62,7 @@ function seat(cx) {
 const openWait = (cx, id) => { wantWait(cx.state, id); cx.state.seek = id }
 const first = (cx, id) => loadWords(id).then(() => { cx.state.lost = '' }, (err) => { if (cx.state.room === id && err.status !== 401) { cx.state.lost = err.message; cx.draw() } })
 
-const atOf = (x) => (x.m ?? x.done ?? x.it ?? x.was[0]).at ?? Date.now()
+const atOf = (x) => (x.job ? x : x.m ?? x.done ?? x.it ?? x.was[0]).at ?? Date.now()
 /** What is in the list: things said, and in between who came and went. What was said aside is beside its message. */
 function moments(S) {
   const l = chat.words.get(S.room)?.filter((m) => !isCard(m))
@@ -75,18 +76,25 @@ function moments(S) {
     else out.push({ id: m.id, was: [m] })
   }
   // what waits stands where it was asked; an answer leaves its own words, or a line that says what you did
-  for (const it of linesIn(S.room).toSorted((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))) {
+  const jobs = jobsIn(S.room), waits = linesIn(S.room).toSorted((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))
+  // what a job waits for stands on its card
+  for (const x of jobs) x.it = waits.find((it) => String(it.wait?.job?.id) === String(x.job.id))
+  for (const x of jobs) { const i = out.findIndex((y) => atOf(y) > x.at); out.splice(i < 0 ? out.length : i, 0, x) }
+  const own = waits.filter((it) => !jobs.some((x) => x.it === it)), few = new Set(own.filter((it) => it.wait).slice(-MOST_ASKED))
+  for (const it of own) {
     const i = it.at === null || it.at === undefined ? -1 : out.findIndex((x) => atOf(x) > it.at)
-    out.splice(i < 0 ? out.length : i, 0, { id: `w${idOf(it)}`, it })
+    out.splice(i < 0 ? out.length : i, 0, { id: `w${idOf(it)}`, it, whole: few.has(it) })
   }
   // where the new ones begin, by how many were not read when the room was opened
   if (S.missed && S.fresh === null) S.fresh = freshFrom(chat.words.get(S.room), S.missed, roomOf(S.room)?.last, roomOf(S.room)?.kind === 'room' ? S.readTo + 1 : null)
   // a line where another day begins; none over a list that is all of today
   const all_ = [], today = dayKey(Date.now())
   let day = today, told = S.fresh === null
-  for (const x of out) { const at = atOf(x), k = dayKey(at); if (k !== day) all_.push({ id: `d${k}`, day: k === today ? 'Today' : k === dayKey(Date.now() - DAY) ? 'Yesterday' : Date.now() - at < 6 * DAY ? weekday(at) : date(at) }); day = k; if (!told && (x.m ? isNew(S, x.m) : x.it && asksNew(S, x.it))) { told = true; all_.push({ id: 'new', news: true }) } all_.push(x) }
+  for (const x of out) { const at = atOf(x), k = dayKey(at); if (k !== day) all_.push({ id: `d${k}`, day: k === today ? 'Today' : k === dayKey(Date.now() - DAY) ? 'Yesterday' : Date.now() - at < 6 * DAY ? weekday(at) : date(at) }); day = k; if (!told && (x.m ? isNew(S, x.m) : x.it && !x.job && asksNew(S, x.it))) { told = true; all_.push({ id: 'new', news: true }) } all_.push(x) }
   return { list: all_, asides, said: out.filter((x) => x.m) }
 }
+/** So many questions stand there whole; of more, the older ones are a line each. */
+const MOST_ASKED = 3
 const isNew = (S, m) => S.fresh !== null && m.id >= S.fresh && m.creature !== null
 /** A question that waits has its line in the list, and can be the first that is new. */
 const asksNew = (S, it) => { const m = /^k(\d+)$/.exec(idOf(it)); return !!m && Number(m[1]) >= S.fresh }
@@ -161,7 +169,10 @@ const alone = (m) => (m.only ? html` <b class="tol">only to ${m.creature === nul
 const star = () => html`<span role="img" aria-label="Kept" class="tkp">${icon('star', 16, 2)}</span>`
 /** The faces on one that is not in front: small, to look at. */
 const felt = (m) => (m.faces.length ? html` <span class="tft" role="img" aria-label=${`Felt: ${m.faces.map((f) => f.face).join(', ')}`}>${m.faces.slice(0, 4).map((f) => face(f.face, 20))}</span>` : '')
-const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${aloud(m) ? media(m.files) : ''}${m.did?.report ? reportCard(m) : m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>${linkCards(m.text, () => cx.draw(), { sign })}` : ''}${choices(m)}${aloud(m) ? '' : media(others(m))}`}`
+const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${aloud(m) ? media(m.files) : ''}${m.did?.report ? reportCard(m) : m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>${linkCards(m.text, () => cx.draw(), { sign })}` : ''}${choices(m)}${aloud(m) || isWork(m) ? '' : media(others(m))}`}`
+/** What an agent sent stands under its words as cards; without words the cards are all there is. */
+const worksOf = (cx, m) => (isWork(m) ? workCards(m, { keep: () => keep(m), change: () => answer(cx, m) }) : '')
+const wordless = (m) => isWork(m) && !m.text && !m.answers
 /** What can be done with the one in front; `small`: only the signs, in a room on a wide window. */
 function acts(cx, S, m, up, small) {
   const b = (text, pic, go_, o = {}) => html`<button type="button" class=${`acb${o.on ? ' on' : ''}`} aria-label=${text} data-tip=${small ? text : null} aria-pressed=${o.pressed ?? null} aria-expanded=${o.open ?? null} onclick=${go_}>${icon(pic, 18, o.thick)}${small || o.bare ? '' : text}</button>`
@@ -174,7 +185,7 @@ const feltBy = (cx, m, w = 30) => (m.faces.length ? html`<ul class="tfa" aria-la
 const touches = (S, m) => !m.gone && !roomOf(S.room)?.closed
 function inFront(cx, S, M, x, up) {
   const m = x.m, to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m
-  return html`<div class="fc8" key="front" aria-current="true" tabindex="-1" data-cx="said" data-id=${m.id}><div class="tbu"><p class="sm"><b>${named(m)}</b> ${m.answers ? html`to ${to ? toWhom(to) : m.answers.name ?? 'you'} ` : ''}${when(m.at)}${told(m)}${alone(m)}${m.pinned ? star() : ''}</p>${spoken(cx, m)}</div>
+  return html`<div class="fc8" key="front" aria-current="true" tabindex="-1" data-cx="said" data-id=${m.id}><div class=${wordless(m) ? 'vh' : 'tbu'}><p class="sm"><b>${named(m)}</b> ${m.answers ? html`to ${to ? toWhom(to) : m.answers.name ?? 'you'} ` : ''}${when(m.at)}${told(m)}${alone(m)}${m.pinned ? star() : ''}</p>${spoken(cx, m)}</div>${worksOf(cx, m)}
 ${feltBy(cx, m)}
 ${touches(S, m) ? acts(cx, S, m, up, false) : ''}</div>`
 }
@@ -193,7 +204,11 @@ function inRoom(cx, S, M, x, on, up, was) {
 function moment(cx, S, M, x, on, up, was) {
   const phone = isPhone()
   if (x.done) return html`<li class="tdi" key=${x.id}>${didCard(x.done)}</li>`
-  if (x.it) return html`<li class="tnc" key=${x.id} data-id=${idOf(x.it)}>${lineOf(x.it, { on: isOpen(S, S.room, x.it), open: () => { openWait(cx, idOf(x.it)); cx.draw() } })}</li>`
+  if (x.job || x.it) {
+    // the one that is open in the box is a line meanwhile, so that it stands there once
+    const { it } = x, on_ = !!it && isOpen(S, S.room, it), open_ = () => { openWait(cx, idOf(it)); cx.draw() }
+    return html`<li class="tnc" key=${x.id} data-id=${it ? idOf(it) : x.id}>${on_ || (!x.job && !x.whole) ? lineOf(it, { on: on_, open: open_ }) : x.job ? jobCard(cx, x, it, open_) : askCard(cx, it, open_)}</li>`
+  }
   if (x.news) return newLine()
   if (x.day) return html`<li class="tdy" key=${x.id}><span>${x.day}</span></li>`
   if (x.was) return html`<li class="tev" key=${x.id}>${events(x.was)}</li>`
@@ -202,7 +217,7 @@ function moment(cx, S, M, x, on, up, was) {
   if (roomOf(S.room)?.kind === 'room') return inRoom(cx, S, M, x, on, up, was)
   const m = x.m, side = M.asides.get(m.id) ?? [], has = m.gone ? '' : holds(m, side.length), to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m
   const bead = phone ? html`<span class="bn8" aria-hidden="true">${on ? who(m.creature, 40) : html`<i></i>`}</span>` : ''
-  const words_ = on ? inFront(cx, S, M, x, up) : html`<div class="fr8 tbu" key="far" data-cx="said" data-id=${m.id} onclick=${(e) => { if (!e.target.closest('a, button, video, input, pre, .rtb') && getSelection().isCollapsed) go(cx, m.id) }}><button type="button" class="sm frh" onclick=${() => go(cx, m.id)}>${named(m)}${to ? ` to ${toWhom(to)}` : ''}, ${when(m.at)}${has ? `, ${has}` : ''}${alone(m)}${m.pinned ? star() : ''}${felt(m)}</button>${spoken(cx, m)}</div>`
+  const words_ = on ? inFront(cx, S, M, x, up) : html`<div class=${wordless(m) ? 'fr8 twn' : 'fr8 tbu'} key="far" data-cx="said" data-id=${m.id} onclick=${(e) => { if (!e.target.closest('a, button, video, input, pre, .rtb') && getSelection().isCollapsed) go(cx, m.id) }}><button type="button" class="sm frh" onclick=${() => go(cx, m.id)}>${named(m)}${to ? ` to ${toWhom(to)}` : ''}, ${when(m.at)}${has ? `, ${has}` : ''}${alone(m)}${m.pinned ? star() : ''}${felt(m)}</button>${spoken(cx, m)}</div>${worksOf(cx, m)}`
   return html`<li key=${x.id} data-id=${x.id} class=${`${on ? 'on' : 'far'}${m.creature === null ? ' mine' : ''}`} style=${`--k:${m.creature === null ? 'var(--acc)' : colourOf(byId(m.creature) ?? { id: m.creature })}`}>${bead}${words_}${on && phone && !S.cat ? html`<div class="lin">${lens(S, m, roomOf(S.room), side)}</div>` : ''}</li>`
 }
 let me = null // how the person wants to be called
@@ -215,7 +230,7 @@ function hello(S) {
 function list(cx, S, M) {
   if (S.lost && !M) return html`<div class="tno" role="alert"><p>${S.lost}</p><button type="button" class="btn" onclick=${() => { S.lost = ''; cx.draw(); void first(cx, S.room) }}>Try again</button></div>`
   if (!M) return html`<div class="tno"><span class="vh" role="status">Loading</span><div class="sk" style="height:26px;width:60%"></div><div class="sk" style="height:26px;width:80%"></div><div class="sk" style="height:60px"></div></div>`
-  if (!M.said.length) return html`<div class="tno">${M.list.map((x) => (x.done ? didCard(x.done) : x.was ? html`<p class="sm">${events(x.was)}</p>` : ''))}${hello(S)}<ol class="tnl">${M.list.filter((x) => x.it).map((x) => moment(cx, S, M, x, false, false))}</ol></div>`
+  if (!M.said.length) return html`<div class="tno">${M.list.map((x) => (x.done ? didCard(x.done) : x.was ? html`<p class="sm">${events(x.was)}</p>` : ''))}${hello(S)}<ol class="tnl">${M.list.filter((x) => x.it || x.job).map((x) => moment(cx, S, M, x, false, false))}</ol></div>`
   const f = M.said.indexOf(front(S, M)), n = M.said.length
   return html`<ol class="tl">${M.list.map((x, k) => { const i = M.said.indexOf(x); return moment(cx, S, M, x, i === f, i >= n - 2 && n > 3, M.list[k - 1]?.m) })}</ol>`
 }
@@ -369,12 +384,15 @@ export default {
   async load(cx) {
     if (!chat.loaded) { await loadChat(); if (!chat.loaded) throw new Error('Evoflock can’t be reached.') }
     void loadCommands(); cx.state.draw = cx.draw; cx.state.el = cx.el
+    // with the first words, so that nothing moves once they stand; a home that is slow with them is not waited for
+    await Promise.race([loadJobs(), new Promise((r) => { setTimeout(r, 600) })])
     seat(cx)
     return {}
   },
   enter(cx) {
     const S = cx.state
     S.off = onChat(() => { if (S.draw && !S.room && !S.gone && rooms().length) seat(cx); cx.draw() })
+    S.jobs = setInterval(() => { if (!document.hidden && roomOf(S.room)?.kind === 'one') void loadJobs() }, 5000)
     S.keys = keys(cx); document.addEventListener('keydown', S.keys)
     S.listen = setInterval(() => void listen(cx), 5000); setTimeout(() => void listen(cx), 400)
     // on a phone the whole page scrolls
@@ -385,7 +403,7 @@ export default {
     menuFor('said', (e) => { const m = chat.words.get(S.room)?.find((x) => x.id === Number(e.dataset.id)); return m && !m.gone && { title: `${named(m)}, ${when(m.at)}`, items: [{ icon: 'undo', text: 'Answer', key: 'a', do: () => { go(cx, m.id); answer(cx, m) } }, { icon: 'star', text: m.pinned ? 'Don’t keep it' : 'Keep it', key: 'k', do: () => keep(m) }, { icon: 'copy', text: 'Copy the words', key: 'c', do: () => void copyText(m.text) }, '-', ...more(cx, m)] } })
     menuFor('room', (e) => { const r = roomOf(e.dataset.id); return r?.kind === 'room' && { title: roomName(r), items: [{ icon: 'people', text: 'Who is in it, its name', key: 'w', do: () => void change(cx, r) }] } })
   },
-  leave(cx) { const S = cx.state; leaveWait(S); showBeside(null); removeEventListener('resize', S.beside); S.off?.(); dropVoice(S); clearInterval(S.listen); document.removeEventListener('keydown', S.keys); cx.el.removeEventListener('scroll', S.roll); watch(null) },
+  leave(cx) { const S = cx.state; leaveWait(S); showBeside(null); removeEventListener('resize', S.beside); S.off?.(); dropVoice(S); clearInterval(S.listen); clearInterval(S.jobs); document.removeEventListener('keydown', S.keys); cx.el.removeEventListener('scroll', S.roll); watch(null) },
   turn(cx) { seat(cx); write(cx); },
   drawn(cx) { place(cx) },
   tools: tools_,

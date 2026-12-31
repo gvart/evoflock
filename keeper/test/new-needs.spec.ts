@@ -29,7 +29,8 @@ const body = (page: Page) => page.locator('.body:not([inert])')
 const dock = (page: Page) => body(page).getByRole('region', { name: 'What waits here' })
 /** All that waits, on the page Everything. */
 const waits = (page: Page) => body(page).getByRole('region', { name: 'Waits for you' }).getByRole('listitem')
-const line = (page: Page, words: string) => body(page).locator('.tnc').filter({ hasText: words }).getByRole('button')
+/** What opens it in the box: a button on its card, or the line it is while it is open. */
+const line = (page: Page, words: string) => body(page).locator('.tnc').filter({ hasText: words }).locator('.wsk, [aria-expanded]')
 /** The conversation with one agent alone. */
 async function talkWith(page: Page, id: string) {
   const room = await page.evaluate(async (who) => (await (await fetch('/api/chat')).json()).rooms.find((r: { kind: string; creature: unknown }) => r.kind === 'one' && String(r.creature) === who).id, id)
@@ -566,7 +567,7 @@ for (const theme of ['dark', 'light']) test(`it fits every width and can be read
   expect(await unreadable(page)).toEqual([]); await fits(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await talkWith(page, '2')
-  await expect(page.locator('.body:not([inert]) .tnc [aria-pressed]')).toHaveCount(3)
+  await expect(page.locator('.body:not([inert]) .tnc').locator('.wsk:not(.ok), [aria-expanded]')).toHaveCount(3)
   expect(await unreadable(page)).toEqual([]); await fits(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await line(page, 'May I pause Pip').click()
@@ -710,7 +711,7 @@ test('of a long question only the question stands out, its form is shown, and Yo
   const wrong = await enter(page, house.base, '#/agents', { size: 'lab' })
   voices(house).question(1, 'Which **draft** next? The plain model does the first one already.\n\n- **Script**: most to win\n- **Voice**: sounds flat', [{ text: 'Script' }, { text: 'You decide' }], { about: 'Drafts' })
   const here = await talkWith(page, '1')
-  await here.locator('.tnc').filter({ hasText: 'Which draft next?' }).getByRole('button').click()
+  await line(page, 'Which draft next?').click()
   const it = dock(page).getByRole('article')
   await expect(it.getByRole('heading')).toHaveText('Which draft next?')
   await expect(it.locator('.rch li')).toHaveCount(2)
