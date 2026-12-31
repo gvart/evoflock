@@ -17,7 +17,7 @@
 .nx.k-in h2 { font-size: var(--fs-4); font-weight: var(--fw-3) } .nx .k-out { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 32px } .m .nx .k-out { min-height: var(--ctl) }
 .nx .k-acts > span { display: none } .nx .k-out { margin-left: auto }
 /* the ivory pill is for the likely act only: these stay quiet also where they stand alone */
-.nx .sgn { display: grid; flex: none; place-items: center } .nxl + .tr { margin-top: var(--sp-2) }
+.nxl + .tr { margin-top: var(--sp-2) }
 .nx .k-acts > .nxp:first-child { background: var(--tone); color: var(--t1) }
 @media (max-width: 1240px) { :root:not(.m) .nx3 { grid-template-columns: repeat(2, minmax(0, 1fr)) } :root:not(.m) .nx3 > div:nth-child(3) { grid-column: 1 / -1; display: block; columns: 2; column-gap: 20px } :root:not(.m) .nx3 > div:nth-child(3) > .nx { break-inside: avoid; margin-bottom: 20px } :root:not(.m) .nxb > .qt { display: none } }
 .m .nxh { min-height: 0 } .m .nxf { flex-wrap: wrap; gap: var(--sp-3); padding: var(--sp-5) var(--side) var(--sp-4) } .m .nxn h1 { font-size: var(--fs-6) } .m .nxn p { font-size: var(--fs-1) } .m .nxb { width: 100% } .m .nxb > .btn { flex: 1; min-width: 0; white-space: normal }

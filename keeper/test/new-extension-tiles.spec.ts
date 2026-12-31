@@ -23,6 +23,9 @@ test('Home shows a tile for the widget of each connected extension: its answer, 
   await page.getByLabel('Password').fill(DEMO_PASSWORD)
   await page.keyboard.press('Enter')
   const github = page.getByRole('link', { name: 'GitHub: 2 wait for you' })
+  // its sign stands in the middle of its box, also when no page of Extensions was open before
+  const off = await github.locator('.sgn').evaluate((e) => { const b = e.getBoundingClientRect(), p = e.querySelector('svg')!.getBoundingClientRect(); return [p.left + p.width / 2 - b.left - b.width / 2, p.top + p.height / 2 - b.top - b.height / 2] })
+  expect(Math.max(...off.map(Math.abs))).toBeLessThan(1)
   await expect(github).toBeVisible()
   await expect(github).toContainText('fix: the clock shows summer time, feat: tides for two harbours')
   await expect(github).toHaveAttribute('href', '#/connections')
