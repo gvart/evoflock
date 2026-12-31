@@ -7,16 +7,19 @@ test.beforeAll(async () => { house = await demo(); v = voices(house, () => Date.
 test.afterAll(async () => { await house.close() })
 
 const PULL = 'https://github.com/gvart/tide-clock/pull/48'
+const SHOT = 'https://opengraph.githubassets.com/1/gvart/tide-clock/pull/48', PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
 /** What the home answers for a link of a connected GitHub: the extension's own card, with what its reads picked. */
 const CARD = { extension: 'github', name: 'GitHub', card: 0, connection: { id: 'c1', name: 'gvart', icon: 'github' }, old: false, at: Date.now(),
-  show: [{ title: '{title}' }, { chip: '{state}' }, { text: '{from} into {into}' }, { person: '{by}' }, { checks: '{checks}' }, { number: '{files}', name: 'Files' }, { number: '{added}', name: 'Lines added' }, { number: '{removed}', name: 'Lines removed' }],
-  buttons: [{ name: 'See the changes', open: `${PULL}/files` }, { name: 'Open at GitHub', open: '{link}' }],
-  item: { link: PULL, title: 'fix: the clock shows <b>summer</b> time', state: 'Open', from: 'fix/summer', into: 'main', by: 'Robin', files: 3, added: 41, removed: 12,
+  show: [{ picture: '{shot}' }, { title: '{title}' }, { chip: '{state}' }, { text: '{from} into {into}' }, { person: '{by}' }, { checks: '{checks}' }, { number: '{files}', name: 'Files' }, { number: '{added}', name: 'Lines added' }, { number: '{removed}', name: 'Lines removed' }],
+  buttons: [{ name: 'See the changes', open: `${PULL}/files` }, { name: 'Explain it to me', job: 'Read this pull request and tell me what it changes: {link}' }, { name: 'Merge', tool: 'merge', input: { number: '{number}' } }, { name: 'Open at GitHub', open: '{link}' }],
+  item: { link: PULL, shot: SHOT, title: 'fix: the clock shows <b>summer</b> time', state: 'Open', from: 'fix/summer', into: 'main', by: 'Robin', files: 3, added: 41, removed: 12,
     checks: [{ name: 'lint', state: 'passed' }, { name: 'types', state: 'passed' }, { name: 'build', state: 'passed' }, { name: 'unit tests', state: 'running' }, { name: 'e2e', state: '' }] } }
 
 test('a link of something connected becomes its card under the message; any other link stays a link', async ({ page }) => {
   const asked: string[] = []
   await page.route('**/api/extension-card?*', (route) => { const u = new URL(route.request().url()), link = u.searchParams.get('link')!; if (u.pathname !== '/api/extension-card') return route.fulfill({ status: 404 }); asked.push(link); return route.fulfill({ json: { card: link === PULL ? CARD : null } }) })
+  const pictures: string[] = []
+  await page.route('**/api/extension-picture?*', (route) => { const u = new URL(route.request().url()); pictures.push(`${u.searchParams.get('extension')} ${u.searchParams.get('at')}`); return route.fulfill({ contentType: 'image/png', body: PNG }) })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`${house.base}/#/talk`)
   await page.getByLabel('Password').fill(DEMO_PASSWORD)
@@ -34,6 +37,15 @@ test('a link of something connected becomes its card under the message; any othe
   await expect(card.getByText('unit tests, running')).toBeVisible()
   await expect(card.getByRole('link', { name: 'See the changes' })).toHaveAttribute('href', `${PULL}/files`)
   await expect(card.getByRole('link', { name: 'Open at GitHub' })).toHaveAttribute('href', PULL)
+  // its picture comes through the home, asked by the extension it belongs to
+  await expect(card.locator('.k-media img')).toHaveAttribute('src', `/api/extension-picture?extension=github&at=${encodeURIComponent(SHOT)}`)
+  expect(pictures).toEqual([`github ${SHOT}`])
+  // a button that gives work writes into the box and sends nothing; one that would change something at the service is not offered yet
+  await expect(card.getByRole('button', { name: 'Merge' })).toHaveCount(0)
+  await card.getByRole('button', { name: 'Explain it to me' }).click()
+  await expect(page.locator('#tw')).toHaveValue(`Read this pull request and tell me what it changes: ${PULL}`)
+  await expect(page.locator('#tw')).toBeFocused()
+  await expect(page.locator('.tl > li[data-id]')).toHaveCount(1)
   // the words keep their links, and the card stays inside the column
   await expect(page.getByRole('link', { name: 'https://example.com/docs' })).toBeVisible()
   expect(asked.sort()).toEqual([PULL, 'https://example.com/docs'].sort())

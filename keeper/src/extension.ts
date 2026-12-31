@@ -64,7 +64,7 @@ export const RIGHTS = ['agents', 'work', 'cards', 'job'] as const
 /** Where a screen of an extension stands. */
 export const PLACES = ['menu', 'project', 'agent'] as const
 /** Pages no extension replaces, hides, renames or moves: the first start, what agents ask and spend, who may do what, extensions themselves, safety and the backup. */
-export const KEPT = ['start', 'arrive', 'needs', 'access', 'connections', 'changes', 'safety', 'costs', 'backup', 'account'] as const
+export const KEPT = ['start', 'arrive', 'needs', 'access', 'connections', 'changes', 'safety', 'costs', 'backup', 'account', 'experimental'] as const
 /** A page of the extension: parts as in a panel, or one of the frame's own files. `replaces`: the app's page it stands in for. */
 export type Screen = { id: string; name: string; place: (typeof PLACES)[number]; parts?: Part[]; frame?: string; empty?: string; replaces?: string }
 /** The menu, Home and words as the extension arranges them. Every name is a page of the app; the kept ones stay where they are. */

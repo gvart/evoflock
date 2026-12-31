@@ -116,6 +116,17 @@ How the home will treat these (not built yet):
 
 What the home will do by itself, so extensions need not say it: `todo` also takes a Markdown text and finds its `- [ ]` lines; `priority` 4 is the most urgent; a label may be a plain text; `live` finds an agent's work by the link; `burn` says "50 or more" when an answer is full; `progress` without a number shows the time so far; calls of one card with the same `job` are one item and its price counts once; a row in a strip, tile or @ whose link belongs to a card is drawn as that card made small; a text of digits becomes a number where the tool wants one.
 
+## Pictures and buttons, as they work now
+
+- A picture or short film of a card never comes from the service to the page. The page asks the home
+  (`GET /api/extension-picture?extension=<id>&at=<address>`), and the home fetches it only when the address is https and
+  its host is among the extension's `reaches`, sends nothing of a sign-in, follows it at most three times and only to
+  such hosts, and passes on PNG, JPEG, WebP, GIF, AVIF, MP4 or WebM of up to 8 MB. No SVG. A name that leads into the
+  home's own network gets nothing.
+- A button with `job` writes its words into the box of the chat it stands in. The person reads, changes and sends
+  them; nothing starts by the press alone.
+- A button with `tool` is not offered yet. A button shows only where pressing it does something.
+
 ## What only reads
 
 A read is asked by the home itself, for the person, without a yes. So it may only use a tool that its server marks as reading,

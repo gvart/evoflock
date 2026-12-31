@@ -2,6 +2,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ConnectionCommand, FarPlace } from './connections.ts'
 import type { Result } from './helper.ts'
 import { isPicture, readPicture, savePicture } from './kind-pictures.ts'
+import { join } from 'node:path'
+import { pictureAt, type Loose } from './extension-picture.ts'
+import { builtIn } from './extension-reads.ts'
+import type { Extension } from './extension.ts'
+
+let known: Extension[] | null = null, loose: Loose = {}
+/** The extensions whose pictures are fetched: those that come with the app, or for a test the given ones (and how loosely they are asked). */
+export const usePictureExtensions = (list: Extension[] | null, o: Loose = {}): void => { known = list; loose = o }
+const extensionsHere = (): Extension[] => (known ??= builtIn(join(import.meta.dirname, '..', 'extensions')).extensions)
 
 /** The addresses for connections. A secret goes to the helper and never comes back; only the fields named here are passed on. */
 type Needs = {
@@ -86,6 +95,14 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
     const afar = /\/creatures\/(h\d{1,6})(?::|%3[aA])(\d{1,4})$/.exec(at)
     const path = afar ? at.slice(0, afar.index) + '/creatures/1' : at
     if (path === PICTURES || path.startsWith(`${PICTURES}/`)) { await picture(req, res, path); return true }
+    // GET /api/extension-picture?extension=<id>&at=<address>: a picture or short film of a card, fetched by the home and only from a host that extension names
+    if (path === '/api/extension-picture') {
+      if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
+      const of = extensionsHere().find((x) => x.id === q.get('extension')), p = of ? await pictureAt(q.get('at') ?? '', of.reaches, loose) : null
+      if (!p) { json(res, 404, { ok: false, error: 'no such picture' }); return true }
+      res.writeHead(200, { 'content-type': p.type, 'content-length': String(p.data.length), 'cache-control': 'private, max-age=600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
+      res.end(p.data); return true
+    }
     // GET /api/extension-card?link=…: what a link shows as a card of something that is connected; { card: null } when it is a plain link
     if (path === '/api/extension-card') {
       if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
