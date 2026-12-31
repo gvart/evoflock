@@ -145,7 +145,7 @@ test('what one did in the lab stands on its first page: what it adds to its mode
   await enter(page, house.base, '#/c/2/home')
   const lab = card(page, 'How it does in tests')
   await expect(lab.getByText('In the lab now: Moss: Admits a gap, 3 of 10')).toBeVisible()
-  await expect(lab.locator('.k-num')).toHaveText('Against its model aloneThe samegive or take 9, Core, harder')
+  await expect(lab.locator('.k-fig')).toHaveText('Against its model aloneThe samegive or take 9, Core, harder')
   await expect(lab).toContainText('with claude-sonnet')
   await expect(lab.getByRole('link', { name: /Names its source/ })).toContainText('7 of 10 right, better than 4 before')
   await expect(lab.getByRole('link', { name: /waits for your yes/ })).toBeVisible()
