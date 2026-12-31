@@ -19,7 +19,7 @@ const SIX = [
   ['computers', 'Environments', 'Where they run, and backup'], ['safety', 'Costs and safety', 'What it costs, who reads what'], ['app', 'This app', 'Look, phone, account, password'],
 ]
 /** The pages behind one of the six. */
-const UNDER = { backup: 'computers', packages: 'computers', costs: 'safety', features: 'app', phone: 'app', account: 'app', temporary: 'app' }
+const UNDER = { backup: 'computers', packages: 'computers', costs: 'safety', features: 'app', changes: 'app', phone: 'app', account: 'app', temporary: 'app' }
 
 /** Something about the computers that needs a look, or nothing. */
 export function trouble() {

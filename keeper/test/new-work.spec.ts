@@ -51,7 +51,7 @@ test('without any work the page says what it is for, and an example is given by 
   await expect(page.getByText(/^\w+ would take it\./)).toBeVisible()
   await choose(page, 'Who does it', 'Moss')
   await what(page).press('Control+Enter')
-  await expect(page.locator('.wtr').filter({ hasText: /train to Hamburg/ })).toContainText('On its list')
+  await expect(page.locator('.wjl').filter({ hasText: /train to Hamburg/ })).toContainText('On its list')
   await expect(what(page)).toHaveValue('')
   await expect(what(page)).toBeFocused()
   expect(work.jobs.list().map((j) => j.who.id)).toEqual([2])
@@ -62,7 +62,7 @@ test('what is for you comes first, then what is on the way, the rest is folded, 
   const { asks, ready, plan, run } = busy()
   const wrong = await enter(page, '#/work')
   // the house of this test has one more thing that waits, which is no work: it stands with the rest
-  await expect(page.getByRole('region', { name: 'Waits for you' }).getByRole('listitem')).toHaveCount(4)
+  await expect(page.getByRole('region', { name: 'Waits for you' }).getByRole('listitem')).toHaveCount(3)
   await expect(page.locator('.wyc').filter({ hasText: 'May I ask you something later' })).toContainText('When you have a moment')
   // the menu says how much of it waits for an answer
   await page.goto(page.url().replace(/#.*/, '#/needs'))
@@ -70,13 +70,16 @@ test('what is for you comes first, then what is on the way, the rest is folded, 
   await page.goto(page.url().replace(/#.*/, '#/work'))
   // while one page goes and the other comes, both are there
   await expect(page.locator('#page > .body')).toHaveCount(1)
-  const card = (name: string) => page.locator('.wyc').filter({ hasText: name }), track = (name: string) => page.locator('.wtr').filter({ hasText: name })
+  const card = (name: string) => page.locator('.wyc').filter({ hasText: name }), line = (name: string) => page.locator('.wjl').filter({ hasText: name }), project = (name: string) => page.locator('.pjc').filter({ hasText: name })
   await expect(card('Review the data model')).toContainText('Your answer')
   await expect(card('Compare three hotels')).toContainText('Look at the result')
-  await expect(card('Docs in German')).toContainText('Your yes, 2 steps')
-  await expect(track('flaky tests')).toContainText('80% done')
-  await expect(track('Checkout rewrite')).toContainText('0 of 2 steps')
-  expect(await page.locator('.wyc, .wtr').evaluateAll((l) => l.map((e) => e.getAttribute('href')))).toEqual(expect.arrayContaining([`#/jobs/${asks}`, `#/jobs/${ready}`, `#/projects/${plan}`, `#/projects/${run}`]))
+  await expect(project('Docs in German')).toContainText('Waits for you')
+  await expect(project('Docs in German')).toContainText('The plan needs your yes')
+  await expect(project('Docs in German').getByRole('link', { name: 'See the plan: Docs in German' })).toBeVisible()
+  await expect(line('flaky tests')).toContainText('80% done')
+  await expect(project('Checkout rewrite').locator('.k-segs')).toHaveAttribute('aria-label', '0 of 2 steps done')
+  await expect(project('Checkout rewrite')).toContainText('Read how it works')
+  expect(await page.locator('.wyc, .wjl, .pjc h3 a').evaluateAll((l) => l.map((e) => e.getAttribute('href')))).toEqual(expect.arrayContaining([`#/jobs/${asks}`, `#/jobs/${ready}`, `#/projects/${plan}`, `#/projects/${run}`]))
   // the folds: one is open at a time
   const fold = (name: string) => page.getByRole('button', { name: new RegExp(`^${name} \\d`) })
   await expect(page.locator('.wkr')).toHaveCount(0)
@@ -86,7 +89,7 @@ test('what is for you comes first, then what is on the way, the rest is folded, 
   await expect(fold('By themselves')).toHaveAttribute('aria-expanded', 'false')
   await expect(page.locator('.wkr')).toContainText('Water the plants')
   await expect(fold('Finished')).toHaveCount(0)
-  await track('Checkout rewrite').click()
+  await project('Checkout rewrite').getByRole('link', { name: 'Checkout rewrite', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`#/projects/${run}$`))
   // a project is a place of its own in the menu
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Checkout rewrite/ })).toHaveAttribute('aria-current', 'page')
@@ -96,10 +99,34 @@ test('what is for you comes first, then what is on the way, the rest is folded, 
   await card('Compare three hotels').click()
   await page.getByRole('button', { name: 'Good, thanks' }).click()
   await page.locator('#page').getByRole('link', { name: 'Work', exact: true }).click()
-  await fold('Finished').click()
-  await expect(row(page, 'Compare three hotels')).toContainText('Done')
-  await expect(row(page, 'Compare three hotels')).toContainText('$0.18')
+  // what was done today stays among the jobs of today, older ones are folded
+  await expect(line('Compare three hotels')).toContainText('Done, $0.18')
+  await expect(fold('Finished')).toHaveCount(0)
   expect(wrong).toEqual([])
+})
+
+test('a project is a card that shows how it stands, whose words are the newest, and what can be done', async ({ page }) => {
+  const make = (name: string, steps: object[], who = 1) => { const { id } = work.projects.create({ name, about: name, team: [1, 2, 3], lead: who, most: 10 }); work.step(who, 'plan', { project: work.projects.seenBy({ creature: who, life: 1 })!.projects.find((p) => p.name === name)!.project, gives: 'It runs', steps }); work.projects.start(id); return id }
+  const id = make('Tide film', [{ title: 'Script', who: 'Alba', after: [] }, { title: 'Voice', who: 'Moss', after: [1] }, { title: 'Post', who: 'Pip', after: [2] }]), card = page.locator('.pjc').filter({ hasText: 'Tide film' })
+  work.step(1, 'hand_in', { project: id, step: 1, text: 'It opens on the **moon**, and takes six minutes. The rest is short.', files: [work.file(1, 'moon.png')] })
+  const wrong = await enter(page, '#/work')
+  await expect(card).toContainText('Waits for you')
+  await expect(card.getByRole('link', { name: 'Look at it: Tide film' })).toHaveAttribute('href', `#/projects/${id}`)
+  work.projects.answer(work.projects.waiting().find((x) => x.project === id)!.id, true, undefined)
+  await expect(card.locator('.k-steps > .ok')).toHaveText('Script', { timeout: 12_000 })
+  await expect(card.locator('.k-says')).toHaveText('Alba It opens on the moon, and takes six minutes.')
+  await expect(card.locator('.k-tag')).toHaveText('Script')
+  await card.getByRole('button', { name: 'Pause' }).click()
+  await expect(card).toContainText('On pause')
+  expect(work.projects.get(id).state).toBe('paused')
+  await card.getByRole('button', { name: 'Go on' }).click()
+  await expect(card.getByRole('button', { name: 'Pause' })).toBeVisible()
+  // six are cards, the others are lines
+  for (let i = 0; i < 7; i++) make(`Small thing ${i}`, [{ title: 'Do it', who: 'Alba', after: [] }])
+  await expect(page.locator('.pjc')).toHaveCount(6, { timeout: 12_000 })
+  await expect(page.getByRole('list', { name: 'More projects' }).getByRole('listitem')).toHaveCount(2)
+  // the made-up picture is none, and the browser says so
+  expect(wrong.filter((x) => !/Failed to load/.test(x))).toEqual([])
 })
 
 test('what is done does not stand in the way, and is still found', async ({ page }) => {
@@ -125,7 +152,7 @@ test('several who are chosen each get the job, or none does', async ({ page }) =
   await expect(page.getByText('so you get 2 results to compare.')).toBeVisible()
   await what(page).fill('Name the new boat')
   await page.getByRole('button', { name: 'Give it to 2' }).click()
-  await expect(page.locator('.wtr').filter({ hasText: 'Name the new boat' })).toHaveCount(2)
+  await expect(page.locator('.wjl').filter({ hasText: 'Name the new boat' })).toHaveCount(2)
   await expect(page).toHaveURL(/#\/work$/)
   await expect(who).toHaveCount(0)
   expect(work.jobs.list().map((j) => j.who.id).sort()).toEqual([1, 2])
@@ -155,7 +182,7 @@ for (const theme of ['dark', 'light']) test(`everything fits and can be read at 
     await page.setViewportSize({ width, height })
     for (const hash of ['#/work', '#/work/new/1,2,3', '#/work/new/team']) {
       await page.evaluate((h) => { location.hash = h }, hash)
-      await expect(page.locator('.wtr').filter({ hasText: 'quiet hotels' })).toBeVisible()
+      await expect(page.locator('.wjl').filter({ hasText: 'quiet hotels' })).toBeVisible()
       await page.waitForTimeout(250)
       expect(await sideways(page), `${hash} at ${width}`).toBe(false)
       if (width < 960) expect(await small(page), `${hash} at ${width}`).toEqual([])

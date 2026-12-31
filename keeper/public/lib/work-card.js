@@ -3,7 +3,11 @@
 import { href } from '../routes.js'
 import { get } from './api.js'
 import { changed } from './chat.js'
+import { creature } from './creature.js'
+import { live, num, says as voice, segs, steps, whose } from './drawn.js'
+import { byId, nameOf } from './house.js'
 import { pc, usd } from './jar.js'
+import { chip } from './parts.js'
 import { rich } from './rich.js'
 import { clock, date, DAY, dayKey, long, midnight, weekday, when } from './time.js'
 import { html } from './view.js'
@@ -23,8 +27,6 @@ async function ask(id) {
   if (p !== null && !OVER.includes(p?.state)) setTimeout(() => { if (document.querySelector(`[data-work="${id}"]`)) void ask(id) }, EVERY)
 }
 
-/** One piece for each step: green when it is done, blue where it is now. */
-export const stepBar = (p, now) => html`<span class="wcb" role="img" aria-label=${`${p.done} of ${p.of} steps done`}>${p.steps.filter((s) => s.state !== 'dropped').map((s) => html`<i class=${s.state === 'done' ? 'y' : s === now ? 'n' : ''}></i>`)}</span>`
 /** The step it is at: what needs the person first, then what is worked on, then what comes next. */
 export function stepNow(p) {
   const l = p.steps.filter((s) => s.state !== 'dropped'), by = (...states) => l.find((s) => states.includes(s.state))
@@ -69,16 +71,27 @@ export function reportCard(m) {
   if (!k) void ask(m.did.project)
   const p = k?.p, r = p?.endless?.reports.find((x) => x.id === m.did.report), [first, ...rest] = m.text.split('\n\n'), name = first.replaceAll('*', '').replace(/^Weekly report: /, '')
   const use = r ? [[r.spent, usd, 'used'], [r.week, pc, 'of the plan’s week'], [r.hours, (v) => `${Math.round(v * 10) / 10}`, 'hours awake']].filter(([v]) => v > 0) : []
-  return html`<article class="wcd rpc" aria-label=${`Weekly report: ${name}`}><p class="wch"><span class="wcw">Weekly report</span></p><h2>${p?.name ?? name}</h2><div class="sf">${rich(rest.join('\n\n'))}</div>${r ? html`<dl class="nes"><div><dt>tried</dt><dd>${r.tried}</dd></div><div><dt>helped</dt><dd>${r.helped}</dd></div>${use.map(([v, say, w]) => html`<div><dt>${w}</dt><dd>${say(v)}</dd></div>`)}</dl>` : ''}${k?.p === null ? '' : html`<div><a class="btn" href=${href('projects', { sub: m.did.project })}>Open the project</a></div>`}</article>`
+  const lead = p?.lead
+  return html`<article class="k-up rpc" aria-label=${`Weekly report: ${name}`}><div class="k-in">${whose({ sign: lead ? creature(byId(lead.id) ?? { id: lead.id }, 22) : '', name: lead ? nameIn(lead) : 'Weekly report', from: lead ? 'weekly report' : '' })}<h3>${p?.name ?? name}</h3>${r ? html`<div class="k-nums">${num('Tried', r.tried, `${r.helped} helped`, r.helped ? 'ok' : '')}${use.map(([v, say, w]) => num('Used', say(v), w === 'used' ? 'this week' : w))}</div>` : ''}<div class="sf">${rich(rest.join('\n\n'))}</div>${k?.p === null ? '' : html`<div class="k-acts"><a class="btn xs" href=${href('projects', { sub: m.did.project })}>Open the project</a></div>`}</div></article>`
 }
 
+const nameIn = (who) => nameOf(byId(who.id)) || who.name || 'Someone'
+/** The way of a project: its steps by name where they are few and short, else one piece for each. Only what goes on right now pulses. */
+const SHORT = 16, FEW = 5
+function way(p, now, on) {
+  const l = p.steps.filter((s) => s.state !== 'dropped'), state = (s) => (s.state === 'done' ? 'ok' : s === now ? 'go' : '')
+  if (!l.length) return ''
+  return html`<div class=${on ? 'wpw' : 'wpw calm'}>${l.length <= FEW && l.every((s) => s.title.length <= SHORT) ? steps(l.map((s) => ({ name: s.title, state: state(s) }))) : segs(l.map(state), `${p.done} of ${p.of} steps done`)}</div>`
+}
 export function workCard(id, name) {
   const k = known.get(id)
   if (!k) void ask(id)
   if (k?.p === null) return html`<p class="ncl">“${name}” is not there any more.</p>`
   const p = k?.p
-  if (!p) return html`<article class="wcd" data-work=${id} aria-label=${name}><h2>${name}</h2></article>`
-  const [word, tone, now, sub] = says(p), over = p.state === 'done' || tone === 'warn'
-  return html`<article class="wcd" data-work=${id} aria-label=${`${p.name}, ${word}`}><p class="wch"><span class=${`wcw ${tone}`}>${word}</span><span>${p.endless && !p.startedAt ? '' : farSays(p)}</span></p><h2>${p.name}</h2>${p.endless ? '' : stepBar(p, stepNow(p))}
-<div class="wcn"><div><b>${now}</b>${sub ? html`<span>${sub}</span>` : ''}</div><a class=${`btn${over ? ' pri' : ''}`} href=${href('projects', { sub: id })} aria-label=${`${over ? 'Look at it' : 'Open'}: ${p.name}`}>${over ? 'Look at it' : 'Open'}</a></div></article>`
+  if (!p) return html`<article class="k-up wpc" data-work=${id} aria-label=${name}><div class="k-in"><h3>${name}</h3></div></article>`
+  const [word, tone, now, sub] = says(p), over = p.state === 'done' || tone === 'warn', at = stepNow(p), who = p.lead, to = href('projects', { sub: id }), asks = at?.state === 'asks' && !!at.who && p.state === 'running'
+  const right = tone === 'acc' ? live(word) : chip(word, { warn: 'need', ok: 'ok' }[tone] ?? '')
+  return html`<article class="k-up wpc" data-work=${id} aria-label=${`${p.name}, ${word}`}><div class="k-in">${whose({ sign: who ? creature(byId(who.id) ?? { id: who.id }, 22) : '', name: who ? nameIn(who) : 'You', from: p.startedAt ? `project, started ${when(p.startedAt)}` : 'project', right })}<h3>${p.name}</h3>${p.endless ? '' : way(p, at, tone === 'acc')}
+<div class="k-ck"><p><span><b>${now}</b></span><span>${p.endless && !p.startedAt ? '' : farSays(p)}</span></p></div>${asks && sub ? voice(creature(byId(at.who.id) ?? { id: at.who.id }, 22), nameIn(at.who), sub) : sub ? html`<p class="k-tx">${sub}</p>` : ''}
+<div class="k-acts">${over ? html`<a class="btn xs" href=${to} aria-label=${`Look at it: ${p.name}`}>Look at it</a><span></span>` : html`<span></span><a class="k-out" href=${to} aria-label=${`Open: ${p.name}`}>the project<span aria-hidden="true"> →</span></a>`}</div></div></article>`
 }

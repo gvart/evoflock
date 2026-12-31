@@ -1,23 +1,19 @@
 @import "./app-frame.css";
+@import "./settings-cards.css";
 @import "./connections-forms.css";
 @import "./birth-parts.css";
 /* The whole house in one file: saving it (backup.js) */
-.bkg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: var(--sp-6) var(--sp-7); align-items: start }
-.bkg h2 { margin-bottom: var(--sp-2) }
+.bkg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 20px; align-items: start } .bks { display: grid; gap: 20px; min-width: 0 }
 .bkf { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-4); max-width: 520px }
-.bkn { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 640px; padding: var(--sp-4) var(--sp-5); border-radius: var(--r-3); background: var(--surface) }
 .bkn b { font-size: var(--fs-4); font-weight: var(--fw-3) } .bkn .tr { margin: var(--sp-1) 0 }
-.bkl li { padding: var(--sp-2) 0; border-top: 1px solid var(--line); color: var(--t2) } .bkl b { color: var(--t1); font-weight: var(--fw-2) }
+.bkl { margin: 0; padding: 0; list-style: none } .bkl li { padding: var(--sp-2) 0; border-top: 1px solid var(--line); color: var(--t2); font-size: var(--fs-1); line-height: 1.45 } .bkl li:first-child { padding-top: 0; border-top: 0 } .bkl b { color: var(--t1); font-weight: var(--fw-2) }
 /* what is saved every night (nightly.js) */
-.bks { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0 }
-.nis { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 640px } .nis > .h2 { margin: 0 }
 .nif { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--sp-3) var(--sp-4); width: 100% }
-.nis textarea.fd, .arv textarea.fd { width: 100%; height: auto; min-height: 84px; padding: var(--sp-2) var(--sp-3); font-family: var(--f-mono, monospace); font-size: var(--fs-1); overflow-wrap: anywhere }
-.nid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); margin: 0 } .nid dt { color: var(--t2); font-size: var(--fs-1) } .nid dd { margin: 2px 0 0; font-size: var(--fs-3); font-weight: var(--fw-3) }
-.nir { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--line) } .nir > span:first-child { min-width: 0 } .nir b { display: block; font-weight: var(--fw-2); overflow-wrap: anywhere } .nir .sm { display: block; overflow-wrap: anywhere } .nir + .nir { margin-top: calc(-1 * var(--sp-4)) }
-.nir > .cs, .nir > :last-child:not(span) { flex: none }
-.nib { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-3); background: var(--warn-bg); color: var(--t1) } .nib > svg { flex: none; color: var(--warn) } .nib > div { flex: 1; min-width: 0 } .nib p { margin: 2px 0 0; color: var(--t2) } .nib > .btn { flex: none }
+#ni-mine, .bkf textarea.fd, .arv textarea.fd { width: 100%; height: auto; min-height: 84px; padding: var(--sp-2) var(--sp-3); font-family: var(--f-mono, monospace); font-size: var(--fs-1); overflow-wrap: anywhere }
+.nir { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3) } .nir > span:first-child { min-width: 0 } .nir b { display: block; font-size: var(--fs-2); font-weight: var(--fw-2); overflow-wrap: anywhere } .nir .sm { display: block; overflow-wrap: anywhere } .nir > .cs { flex: none }
+.nbx { display: grid; gap: var(--sp-3); padding: var(--sp-3) 14px; border-radius: var(--r-2); background: var(--raised) }
+.nib { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-2); background: var(--need-bg); color: var(--t1) } .nib > svg { flex: none; color: var(--warn) } .nib > div { flex: 1; min-width: 0 } .nib p { margin: 2px 0 0; color: var(--t2) } .nib > .btn { flex: none }
 .nig { display: flex; flex-direction: column; gap: var(--sp-2) } .nig b { font-weight: var(--fw-3) }
-.nih { margin: var(--sp-2) 0 calc(-1 * var(--sp-2)); font-size: var(--fs-2); font-weight: var(--fw-3) }
-.nic li { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--line) }
-.m .nid { grid-template-columns: repeat(2, minmax(0, 1fr)) } .m .nib { flex-wrap: wrap } .m .bks .tx, .m .arv .tx { min-width: 44px }
+.nih { margin: 0 0 var(--sp-1); font-size: var(--fs-2); font-weight: var(--fw-3) }
+.nic { margin: 0 0 var(--sp-2); padding: 0; list-style: none } .nic li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 36px; border-top: 1px solid var(--line); font-size: var(--fs-1) } .nic li:first-child { border-top: 0 } .nic li > span + span { color: var(--t3) }
+.m .nib { flex-wrap: wrap } .m .bks .tx, .m .arv .tx { min-width: 44px }
