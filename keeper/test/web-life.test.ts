@@ -35,7 +35,7 @@ test('setup: status with Claude checked by the helper, each step kept, a new pas
     const cookie = await login(w)
     w.onSend.fn = (c: any) => { w.reply.next = c.do === 'claude-status' ? { ok: true, claude: { state: 'not-connected', kind: null, checkedAt: T0 } } : { ok: true } }
     let s = await json(w, '/api/setup', cookie)
-    assert.deepEqual(s, { setupDone: false, features: null, choices: {}, passwordChanged: false, claude: { state: 'not-connected', kind: null, checkedAt: T0 } })
+    assert.deepEqual(s, { setupDone: false, features: null, experimental: [], choices: {}, passwordChanged: false, claude: { state: 'not-connected', kind: null, checkedAt: T0 } })
     assert.equal(JSON.stringify(s).includes('TOKEN'), false)
     assert.equal((await json(w, '/api/now', cookie)).setupDone, false)
     const step = async (step: string, data: unknown) => post(w, '/api/setup', { step, data }, { cookie })
@@ -62,6 +62,12 @@ test('setup: status with Claude checked by the helper, each step kept, a new pas
     assert.equal((await step('features', { features: [] })).status, 200)
     s = await json(w, '/api/setup', cookie)
     assert.deepEqual([s.features, s.setupDone, s.choices.nightStartHour], [[], true, 23])
+    // what is still being tried is off until it is switched on, and only what there is can be
+    for (const experimental of ['panels', undefined, null, ['other']]) assert.equal((await step('experimental', { experimental })).status, 400)
+    assert.deepEqual(((await (await step('experimental', { experimental: ['panels', 'panels'] })).json()) as any).setup.experimental, ['panels'])
+    assert.deepEqual((await json(w, '/api/setup', cookie)).features, [], 'the features stay as they were')
+    assert.equal((await step('experimental', { experimental: [] })).status, 200)
+    assert.deepEqual((await json(w, '/api/setup', cookie)).experimental, [])
     // and all of them are on again
     assert.equal((await step('features', { features: null })).status, 200)
     assert.equal((await json(w, '/api/setup', cookie)).features, null)

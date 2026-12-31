@@ -2305,6 +2305,30 @@ For other programs: `GET /api/looks` gives `{ list, on }`, `POST /api/looks` tak
 is refused, `PUT /api/looks/on` takes `{ "id": … }` or `{ "id": null }`, `DELETE /api/looks/<id>` removes one. The looks are in
 `app-looks.json` beside the home's settings, so a backup takes them along.
 
+## Experimental
+
+App settings have a tab **Experimental**: what is still being tried, a card each with its own switch. All of it is off until you
+switch it on. The home keeps the choice, so it holds on every device, and an agent is offered only what is on: it hears of a
+change with its next look into the chat, within a minute. Switching one off only hides it; what an agent made with it stays as
+a file. What is here can change or go away with an update.
+
+**Agents build their own controls in the chat.** Sometimes a question does not fit buttons: a choice among many pictures, an
+order to drag, a range on a timeline. With this switched on an agent has one more tool, `ask_with_controls`: a `question`, and
+a `page`, an `.html` file it wrote, with `tall` (160 to 420 px), `about`, `stops` and `files` the page shows. The page stands
+under the agent's words in a talk with it, in the same closed frame as a web page it sends: nothing from the internet loads,
+and it reaches nothing of the app or the home. Its address carries your colours (`look`, `bg`, `text`, `quiet`, `line`, `acc`),
+so it can look like part of the app.
+
+When you have chosen, the page hands the app an answer in words. The app shows those words in a row of its own, "Your answer,
+as … will read it", and only "Send it" sends them, as your answer to the question. A page cannot hand something over while you
+are not in it, and it can never answer a request for a permission, spend money or change access: those stay questions of the
+app. "Answer in words" answers as for any question, and "Open beside the chat" shows the page large, with its code.
+
+Only the newest of such questions that still waits runs; an older one, one in a room of several, and one in the small chat is
+the question as a card, with its page as a file that opens beside the chat. With the switch off, and in a browser that cannot close a page
+in, it is a question with a file. An agent is refused a page that never hands an answer back, loads something from the
+internet, or is larger than 500 kB.
+
 ## A backup, and moving house
 
 Under Settings, Environments, Backup, a home is saved in two ways: every night by itself, away from this computer, and in one file by hand. Both

@@ -17,7 +17,8 @@ import { face, faces as FACES, faceSays } from '../lib/faces.js'
 import { field, FILM, PIC, strands, tools, tray } from '../lib/compose.js'
 import { copyText } from '../lib/copy.js'
 import { byId, house, isCard, nameOf, stateOf } from '../lib/house.js'
-import { media } from '../lib/media.js'
+import { media, openFile } from '../lib/media.js'
+import { hasPanel, panel } from '../lib/panel.js'
 import { bare, rich } from '../lib/rich.js'
 import { menuFor } from '../lib/menu.js'
 import { hereNow } from '../lib/parts.js'
@@ -33,6 +34,7 @@ import { askCard, isWork, jobCard, jobsIn, loadJobs, workCards } from './talk-ca
 import { all, appMark, closedRoom, faces, findDialog, homeRoom, inOrder, night, openRoom, passOn, roomDialog, rooms, who } from './talk-parts.js'
 import { dropVoice, voiceRow } from '../lib/voice.js'
 import { staysSoon } from '../lib/temporary.js'
+import { answer as answerWait } from './home-needs.js'
 import { APP, boxOf, entriesIn, idOf, isOpen, leaveWait, lineOf, linesIn, mark, said as saidThere, stops, wantWait } from '../lib/waiting.js'
 
 import { linkCards } from '../lib/link-cards.js'
@@ -81,9 +83,12 @@ function moments(S) {
   for (const x of jobs) x.it = waits.find((it) => String(it.wait?.job?.id) === String(x.job.id))
   for (const x of jobs) { const i = out.findIndex((y) => atOf(y) > x.at); out.splice(i < 0 ? out.length : i, 0, x) }
   const own = waits.filter((it) => !jobs.some((x) => x.it === it)), few = new Set(own.filter((it) => it.wait).slice(-MOST_ASKED))
+  // controls an agent built for its question (lib/panel.js) run for the newest such question only, in a talk with one agent
+  const asked = (it) => (it.wait?.from === 'talk' ? chat.words.get(S.room).find((m) => `k${m.id}` === it.wait.id && hasPanel(m)) : null)
+  const withPanel = roomOf(S.room)?.kind === 'room' ? null : own.findLast((it) => few.has(it) && asked(it))
   for (const it of own) {
     const i = it.at === null || it.at === undefined ? -1 : out.findIndex((x) => atOf(x) > it.at)
-    out.splice(i < 0 ? out.length : i, 0, { id: `w${idOf(it)}`, it, whole: few.has(it) })
+    out.splice(i < 0 ? out.length : i, 0, { id: `w${idOf(it)}`, it, whole: few.has(it), ...(it === withPanel ? { panel: asked(it) } : {}) })
   }
   // where the new ones begin, by how many were not read when the room was opened
   if (S.missed && S.fresh === null) S.fresh = freshFrom(chat.words.get(S.room), S.missed, roomOf(S.room)?.last, roomOf(S.room)?.kind === 'room' ? S.readTo + 1 : null)
@@ -172,6 +177,12 @@ const felt = (m) => (m.faces.length ? html` <span class="tft" role="img" aria-la
 /** A button of a card that gives work: its words go into the box of that chat, for the person to read, change and send. Nothing starts by the press alone. */
 const giveJob = (cx, m, text) => { const d = draftOf(m.room); d.text = d.text?.trim() ? `${d.text.trimEnd()}\n${text}` : text; cx.draw(); box(cx) }
 const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${aloud(m) ? media(m.files) : ''}${m.did?.report ? reportCard(m) : m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>${linkCards(m.text, () => cx.draw(), { sign, job: (words) => giveJob(cx, m, words) })}` : ''}${choices(m)}${aloud(m) || isWork(m) ? '' : media(others(m))}`}`
+/** A question with controls the agent built for it (lib/panel.js), in place of its card: the page runs closed in, and what the
+ *  person chose there is sent as their answer from the app's own row. */
+const panelOf = (cx, it, m, open_) => panel(m, {
+  sign: who(m.creature, 22), name: it.name, ask: html`<div class="tbg sf">${rich(it.text)}</div>`, draw: () => cx.draw(), words: open_, beside: (f) => void openFile(f, m.files),
+  send: (text) => answerWait(cx, it, { text }, `${it.name} has your answer: ${text.length > 80 ? `${text.slice(0, 79)}…` : text}`),
+})
 /** What an agent sent stands under its words as cards; without words the cards are all there is. */
 const worksOf = (cx, m) => (isWork(m) ? workCards(m, { keep: () => keep(m), change: () => answer(cx, m) }) : '')
 const wordless = (m) => isWork(m) && !m.text && !m.answers
@@ -209,7 +220,7 @@ function moment(cx, S, M, x, on, up, was) {
   if (x.job || x.it) {
     // the one that is open in the box is a line meanwhile, so that it stands there once
     const { it } = x, on_ = !!it && isOpen(S, S.room, it), open_ = () => { openWait(cx, idOf(it)); cx.draw() }
-    return html`<li class="tnc" key=${x.id} data-id=${it ? idOf(it) : x.id}>${on_ || (!x.job && !x.whole) ? lineOf(it, { on: on_, open: open_ }) : x.job ? jobCard(cx, x, it, open_) : askCard(cx, it, open_)}</li>`
+    return html`<li class="tnc" key=${x.id} data-id=${it ? idOf(it) : x.id}>${on_ || (!x.job && !x.whole) ? lineOf(it, { on: on_, open: open_ }) : x.job ? jobCard(cx, x, it, open_) : x.panel ? panelOf(cx, it, x.panel, open_) : askCard(cx, it, open_)}</li>`
   }
   if (x.news) return newLine()
   if (x.day) return html`<li class="tdy" key=${x.id}><span>${x.day}</span></li>`

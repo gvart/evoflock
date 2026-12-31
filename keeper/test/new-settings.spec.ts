@@ -251,7 +251,7 @@ test('the limits: its part of the plan, and how long it is awake at a time witho
 
 test('six settings, with what belongs to one of them behind it; one agent has its own five', async ({ page }) => {
   const wrong = await enter(page, '#/app'), list = page.getByRole('navigation', { name: 'Settings', exact: true }), at = page.locator('#page')
-  await expect(list.getByRole('link').locator('b')).toHaveText(['Models', 'Extensions', 'Access', 'Environments', 'Costs and safety', 'This app'])
+  await expect(list.getByRole('link').locator('b')).toHaveText(['Models', 'Extensions', 'Access', 'Environments', 'Costs and safety', 'This app', 'Experimental'])
   for (const [open, title] of [['Change: Features', 'Features'], ['Open: Your phone', 'Your phone'], ['Open: Evoflock account', 'Evoflock account']] as const) {
     await at.getByRole('link', { name: open }).click()
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
@@ -500,10 +500,10 @@ test('a setting that is slow or doesn’t come leaves the list where it is', asy
   await page.route('**/api/connections', async (r) => { await held; await r.fulfill({ status: 500, json: { error: 'It broke.' } }) })
   await page.locator('.stl').getByRole('link', { name: 'Extensions' }).click()
   await expect(page.locator('.stm [role=status]').getByText('Loading')).toBeAttached()
-  await expect(page.locator('.stl').getByRole('link')).toHaveCount(6)
+  await expect(page.locator('.stl').getByRole('link')).toHaveCount(7)
   let_()
   await expect(page.getByRole('heading', { name: 'This page didn’t load' })).toBeFocused()
-  await expect(page.locator('.stl').getByRole('link')).toHaveCount(6)
+  await expect(page.locator('.stl').getByRole('link')).toHaveCount(7)
 })
 
 test('the house is erased from its computer: said what goes, the name typed first, and only where the house can do it', async ({ page }) => {

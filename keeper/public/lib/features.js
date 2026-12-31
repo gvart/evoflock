@@ -48,3 +48,24 @@ export async function saveFeatures(l) {
   show(to)
   try { await post('/setup', { step: 'features', data: { features: to } }) } catch (err) { show(was); throw err }
 }
+
+// ---- what is still being tried. Each is off until the person switches it on, for every device; agents are offered only what is on
+/** [{id, name, facts: [[what, words]]}] in the order they are listed. */
+export const EXPERIMENTS = [
+  { id: 'panels', name: 'Agents build their own controls in the chat', facts: [
+    ['What it adds', 'A picker, a small tool or a live view an agent makes for one question, when the app’s cards are not enough'],
+    ['Where it runs', 'In a closed frame: no internet, nothing of your app or home'],
+    ['What comes back', 'What you choose, as your line in the chat'],
+  ] },
+]
+const CAN_TRY = EXPERIMENTS.map((x) => x.id)
+/** The experimental features that are on. */
+export const trying = () => (Array.isArray(house.setup?.experimental) ? CAN_TRY.filter((x) => house.setup.experimental.includes(x)) : [])
+export const tries = (id) => trying().includes(id)
+/** Shows this choice at once, and has the house keep it. When that fails it is as it was, and this throws. */
+export async function saveTrying(l) {
+  const was = house.setup?.experimental ?? [], to = CAN_TRY.filter((x) => l.includes(x))
+  const show = (v) => { if (house.setup) house.setup.experimental = v; for (const fn of listeners) fn() }
+  show(to)
+  try { await post('/setup', { step: 'experimental', data: { experimental: to } }) } catch (err) { show(was); throw err }
+}

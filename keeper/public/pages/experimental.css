@@ -1,0 +1,16 @@
+@import "./app-frame.css";
+/* Experimental: a card for each thing that is still being tried */
+.xpg { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: var(--sp-5); align-items: start; max-width: 1040px }
+.xpl, .xpo { display: grid; gap: var(--sp-5); margin: 0; padding: 0; list-style: none } .xpl > .k-up { background: var(--surface) }
+.xpm { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 7px; background: var(--raised); color: var(--acc) }
+.xps { display: flex; align-items: center; gap: var(--sp-2); flex: none; margin-left: auto } .xph { margin: 0; font-size: var(--fs-4); font-weight: var(--fw-3); line-height: 1.25 }
+.xpd { display: flex; align-items: flex-start; gap: var(--sp-4) } .xpd dl { flex: 1; min-width: 0; margin: 0 } .xpd dl > div { display: flex; gap: var(--sp-3); padding: 9px 0; border-top: 1px solid var(--line) }
+.xpd dt { flex: none; width: 130px; color: var(--t3) } .xpd dd { flex: 1; min-width: 0; margin: 0 }
+.xpp { display: grid; gap: 5px; flex: none; width: 150px; padding: var(--sp-2); border-radius: var(--r-1); background: var(--raised) }
+.xpp > i { height: 10px; width: 70%; border-radius: 5px; background: var(--edge) } .xpp > .me { justify-self: end; width: 55%; background: var(--acc); opacity: .6 } .xpp > .s { width: 45% }
+.xpp > span { display: flex; gap: 4px } .xpp b { flex: 1; height: 30px; border-radius: 6px; background: var(--edge) } .xpp b.on { background: var(--ok); opacity: .75 }
+.xpa { display: flex; gap: var(--sp-2) }
+.xpn { display: grid; gap: var(--sp-2); padding: var(--sp-4) 18px; border: 1.5px dashed var(--edge); border-radius: var(--r-3) } .xpn p { margin: 0; color: var(--t2) }
+.xpo ul { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none } .xpo li { display: flex; align-items: flex-start; gap: var(--sp-2) } .xpo li > .ic { flex: none; margin-top: 2px; color: var(--t3) }
+.xpo .check > .ic { color: var(--ok-t) } .xpo .warn > .ic { color: var(--need-t) }
+.m .xpg { grid-template-columns: minmax(0, 1fr) } .m .xpd { flex-direction: column } .m .xpd dl > div { flex-direction: column; gap: 2px } .m .xpd dt { width: auto }

@@ -316,6 +316,28 @@ test('a question says what it is about and what stands still, brings the file it
   assert.equal((await mine()).some((x: any) => x.kind === 'wrote'), false)
 })
 
+test('controls of its own: offered once the person switched them on, and the question names its page', async () => {
+  const step = async (experimental: string[]) => (await fetch(`${w.base}/api/setup`, { method: 'POST', headers: { cookie: w.cookie, origin: w.base, 'content-type': 'application/json' }, body: JSON.stringify({ step: 'experimental', data: { experimental } }) })).status
+  const one = (await w.call('GET', '')).rooms.find((r: any) => r.kind === 'one' && r.creature === 3).id
+  writeFileSync(join(pip.home, 'pick.html'), '<!doctype html><button onclick="parent.postMessage({ evoflock: \'answer\', text: \'Shots 1 and 2\' }, \'*\')">Use these</button>')
+  await pip.minute()
+  assert.match((await pip.use('ask_with_controls', { question: 'Which shots stay?', page: 'pick.html' })).text, /not found|unknown|no such/i, 'not offered while it is off')
+  assert.equal(await step(['panels']), 200)
+  await pip.minute() // its engine hears it with its next call
+  assert.equal(pip.brain.state('tries'), '["panels"]')
+  assert.match((await pip.use('ask_with_controls', { question: 'Which shots stay?', page: 'pick.html', tall: 240, about: 'Trailer' })).text, /^asked as question \d+, with your controls/)
+  const m = (await w.call('GET', `/rooms/${one}/messages`)).messages.find((x: any) => x.text === 'Which shots stay?')
+  assert.deepEqual([m.asks.open, m.asks.about, m.asks.tall, m.asks.panel], [true, 'Trailer', 240, m.files[0].id])
+  assert.equal(m.files[0].name, 'pick.html')
+  // answered like any question, in the words the page handed to the app
+  await w.call('POST', `/rooms/${one}/messages`, { text: 'Shots 1 and 2', answers: m.id })
+  assert.equal((await w.call('GET', `/rooms/${one}/messages`)).messages.find((x: any) => x.text === 'Which shots stay?').asks.open, false)
+  // switched off again: the next call says so, and the tool is gone
+  assert.equal(await step([]), 200)
+  await pip.minute()
+  assert.equal(pip.brain.state('tries'), '[]')
+})
+
 test('refusals: no login, another origin, a file as JSON, a room for one on its own, a message its helper refuses', async () => {
   assert.equal((await fetch(`${w.base}/api/chat`)).status, 401)
   const bad = await fetch(`${w.base}/api/chat/files?name=x`, { method: 'POST', headers: { cookie: w.cookie, 'content-type': 'application/octet-stream', origin: 'http://evil.example' }, body: 'x' })

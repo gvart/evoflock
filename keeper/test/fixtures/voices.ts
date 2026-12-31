@@ -30,6 +30,13 @@ export function voices(house: Demo, clock: () => number = Date.now) {
       db.prepare("INSERT INTO messages (direction, text, at, files, ask, brief) VALUES ('out', ?, ?, ?, ?, ?)").run(text, clock(), JSON.stringify([...files.filter(Boolean), ...more]), JSON.stringify(choices.map((x, i) => ({ text: x.text, file: files[i]?.id ?? null }))), brief && JSON.stringify(brief))
       db.close()
     },
+    /** Asks through controls it built itself, as ask_with_controls keeps it: the page is the first file, and the question names it. */
+    controls: (id: number, text: string, page: string, tall = 240, also: { name: string; data: Buffer }[] = []): void => {
+      const files = inChat((c) => [{ name: 'pick.html', data: Buffer.from(page) }, ...also].map((x) => { const f = c.newFileId(); writeFileSync(c.fileAt(f), x.data); return c.keep(f, me(id), x.name, x.data.length) }))
+      const db = new DatabaseSync(join(house.dataOf(id), 'brain.db'))
+      db.prepare("INSERT INTO messages (direction, text, at, files, ask, brief) VALUES ('out', ?, ?, ?, '[]', ?)").run(text, clock(), JSON.stringify(files), JSON.stringify({ panel: files[0]!.id, tall }))
+      db.close()
+    },
     /** Says something in a room with files of its own. */
     send: (id: number, r: number, text: string, files: { name: string; data: string | Buffer }[]): void => inChat((c) => {
       const l = files.map((x) => { const f = c.newFileId(), data = Buffer.from(x.data as string); writeFileSync(c.fileAt(f), data); return c.keep(f, me(id), x.name, data.length).id })

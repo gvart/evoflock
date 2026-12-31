@@ -22,7 +22,7 @@ const MAX_NOTES_CHARS = 8_000; // notes told at once; Claude Code hands over no 
 export type ChatFile = { id: string; name: string; type: string; size: number };
 export type Room = { room: number; name: string; with: string[] };
 export type ChatEvent = { n: number; kind: string; at: number } & Record<string, unknown>;
-export type Next = { events: ChatEvent[]; seen: number; more: boolean; rooms: Room[]; /** what its person says of themselves; not there from an older chat */ person?: unknown };
+export type Next = { events: ChatEvent[]; seen: number; more: boolean; rooms: Room[]; /** what its person says of themselves; not there from an older chat */ person?: unknown; /** what is still being tried and that its person switched on, such as panels */ tries?: string[] };
 /** What came with a message: its number, what it is about or answers, its files. */
 export type Extra = { n?: number | null; about?: string | null; files?: ChatFile[] };
 
@@ -382,6 +382,8 @@ export class Rooms {
         if (rooms !== (brain.state("rooms") ?? "[]")) brain.setState("rooms", rooms);
         const person = v.person === undefined ? null : JSON.stringify(v.person);
         if (person !== null && person !== brain.state("person")) brain.setState("person", person);
+        const tries = JSON.stringify(Array.isArray(v.tries) ? v.tries : []);
+        if (tries !== (brain.state("tries") ?? "[]")) brain.setState("tries", tries);
         if (v.more && seen === v.seen) wait = 0;
       }
       const known = v === "none" ? "" : "1";
