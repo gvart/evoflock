@@ -114,7 +114,7 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
       if (projects) {
         const r = await ask({ do: 'connection-projects', id: projects })
         if (!r.ok || !r.connect?.projects) failed(r)
-        else json(res, 200, { projects: r.connect.projects })
+        else json(res, 200, { projects: r.connect.projects, bot: r.connect.bot ?? null })
         return true
       }
       if (path !== '/api/connections') return false
