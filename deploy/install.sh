@@ -239,7 +239,7 @@ systemctl restart "${enable[@]}"
 say "done"
 scale=$(node -e 'try { console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).utilizationScale ?? "") } catch { console.log("") }' /var/lib/creature/config.json)
 if [[ $scale != 1 && $scale != 100 ]]; then
-  echo "NOTE: utilizationScale is not set in /var/lib/creature/config.json. Until it is, a creature that signed in with a plan cannot tell how much of it is used (docs/pi-setup.md step 6). Creatures with other models do not need it."
+  echo "NOTE: utilizationScale is not set in /var/lib/creature/config.json. A creature that signed in with a plan then tells the scale from the readings (docs/pi-setup.md step 6). Creatures with other models do not need it."
 fi
 [[ -x /opt/pi/node_modules/.bin/pi ]] || echo "WARNING: Pi, the program for most models, could not be downloaded. Run this again to get it; everything else works."
 cat <<EOF

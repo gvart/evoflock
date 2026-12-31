@@ -45,8 +45,16 @@ test("parses both scales to 0..1", () => {
   assert.equal(b.week.used, 0.07);
 });
 
-test("a null scale or malformed event gives null", () => {
-  assert.equal(parseUsage(info(0.4, 0.1), null, NOW), null);
+test("without a scale it is told from the readings: above 1 is a percent, up to 1 a part of the whole", () => {
+  const a = parseUsage(info(0.4, 0.1), null, NOW);
+  assert.deepEqual([a?.fiveHour.used, a?.week.used], [0.4, 0.1]);
+  const b = parseUsage(info(14, 69), null, NOW);
+  assert.deepEqual([b?.fiveHour.used, b?.week.used], [0.14, 0.69]);
+  const c = parseUsage(info(0.5, 69), null, NOW);
+  assert.deepEqual([c?.fiveHour.used, c?.week.used], [0.005, 0.69], "one window above 1 says both are percents");
+});
+
+test("a malformed event gives null", () => {
   assert.equal(parseUsage(null, 1, NOW), null);
   assert.equal(parseUsage("x", 1, NOW), null);
   assert.equal(parseUsage({}, 1, NOW), null);

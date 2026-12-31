@@ -149,7 +149,7 @@ Then confirm: `systemctl is-enabled creature.service` says `disabled`, `systemct
 
 This matters for a creature with a Claude login. One with another model has a limit of its own, in time or money, and needs none of this. The observatory wakes a creature without it too; only `birth-check` (step 7) refuses.
 
-Until `utilizationScale` is set, the engine can't read the plan's usage numbers, so the 70% five-hour and 85% weekly reserves that protect your own use of the plan are **not checked at all**; only its own wake time against each window's share holds it back. Do not wake a creature with a Claude login before it is set.
+While `utilizationScale` is not set, the engine tells the scale from the readings themselves: a number above 1 is a percent, anything up to 1 a part of the whole (which is what the plan reports today). So the 70% five-hour and 85% weekly reserves, and the limits of projects, count without it, also in a home in a container, which never had this setting. Set it by hand when you want to be sure: if the plan ever reported percents, a use of 1% or less would be read as far too much until it rises above 1.
 
 1. Use Claude Code on your personal plan for a while first (a few real prompts), so the five-hour and weekly utilization are above 0. With every reading at 0 the scale can't be told.
 2. On the Pi, run the probe (`node probe/claude-probe.ts`) with a Claude login of yours in its environment, and fill in `docs/probe-results.md`. Readings like `0.23` mean scale `1`; readings like `23` mean scale `100`.
