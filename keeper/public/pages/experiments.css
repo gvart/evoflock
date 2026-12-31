@@ -1,5 +1,8 @@
 @import url("lab-parts.css");
 @import url("who-pick.css");
+@import url("lab-cards.css");
+/* those that go on */
+.ex-go2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 20px }
 /* Experiments: two sides on their islands, two rooms while it goes on, two results at the end. */
 .ex-h { display: block; margin-bottom: var(--sp-2); font-size: var(--fs-3); font-weight: var(--fw-3) }
 .ex-pr { display: flex; flex-wrap: wrap; gap: var(--sp-2) } .ex-pr > * { display: inline-flex; align-items: center; min-height: var(--ctl); padding: var(--sp-1) var(--sp-4); border: 0; border-radius: 22px; background: var(--surface); color: var(--t2); font: var(--fw-2) var(--fs-2) var(--f-text); text-align: left; cursor: pointer } .ex-pr > :hover { background: var(--raised) } .ex-pr [aria-pressed=true] { background: var(--acc-bg); color: var(--t1) }

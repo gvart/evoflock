@@ -145,7 +145,7 @@ function drawFlask() {
   if (hide) return
   // on a phone a page inside another has its whole first line for itself
   el.classList.toggle('deep', isPhone() && !lab && !headHere() && (here.sub.length > 0 || here.route.menu === 'settings'))
-  draw(el, lab ? html`<a class="flb on" key="x" href=${before} aria-label="Close the Lab, back to where you were" data-tip="Close the Lab">${icon('close', 22)}</a>` : html`<a class=${`flb${busy ? ' busy' : ''}`} key="f" href=${href('untried')} aria-label=${`Lab${busy ? ', drafts are trained now' : ''}${n ? `, ${n} to decide` : ''}`} data-tip="Lab">${FLASK}${n ? html`<span class="flq" aria-hidden="true">${n}</span>` : ''}</a>`)
+  draw(el, lab ? html`<a class="flb on" key="x" href=${before} aria-label="Close the Lab, back to where you were" data-tip="Close the Lab">${icon('close', 22)}</a>` : html`<a class=${`flb${busy ? ' busy' : ''}`} key="f" href=${href('lab-now')} aria-label=${`Lab${busy ? ', drafts are trained now' : ''}${n ? `, ${n} to decide` : ''}`} data-tip="Lab">${FLASK}${n ? html`<span class="flq" aria-hidden="true">${n}</span>` : ''}</a>`)
 }
 function drawMenu() {
   if ($('pg').hidden) return
