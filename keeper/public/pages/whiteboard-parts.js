@@ -44,13 +44,16 @@ export async function archive(b, on, done) {
   say(on ? 'Archived. It is kept as it is.' : 'It is back, and can be worked on again.', on ? { undo: () => archive(b, false, done) } : {})
   await done()
 }
+/** Those being deleted: an open one is not asked for again while its page is left. */
+export const leaving = new Set()
 /** Deletes one after a question, or archives it when that is enough. `gone`: after it was deleted. */
 export async function drop(b, done, gone) {
   const n = b.things, does = await dialog({ label: 'Delete this whiteboard', safe: null, view: (close) => html`<h2 class="dlh">Delete “${b.title}”?</h2><p class="dlt">Everything on it goes too${n ? `: ${n} thing${n === 1 ? '' : 's'}, the comments and all earlier states` : ', with the comments and all earlier states'}. This can’t be undone.${b.closed ? '' : ' To only get it out of the way, archive it.'}</p>
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button>${b.closed ? '' : html`<button type="button" class="btn" onclick=${() => close('archive')}>Archive</button>`}<button type="button" class="btn red" onclick=${() => close('delete')}>Delete for good</button></div>` })
   if (does === 'archive') return archive(b, true, done)
   if (does !== 'delete') return
-  try { await del(`/whiteboards/${b.id}`) } catch (err) { return fail(err) }
+  leaving.add(b.id)
+  try { await del(`/whiteboards/${b.id}`) } catch (err) { leaving.delete(b.id); return fail(err) }
   say('Deleted.'); await gone()
 }
 /** What can be done with a whole whiteboard, under its three dots. An agent's own stays with it as long as it lives. */

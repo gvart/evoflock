@@ -475,6 +475,8 @@ test('archive and delete: from the list and from an open one; an archived one is
   await box.getByRole('button', { name: 'Not now' }).click()
   await page.getByRole('button', { name: 'More: Old harbour' }).click()
   await page.getByRole('button', { name: /^Delete/ }).click()
+  // the answer takes longer than the page waits between two looks: it does not ask for what is gone
+  await page.route(`**/api/whiteboards/${id}`, async (r) => { if (r.request().method() !== 'DELETE') return r.fallback(); const response = await r.fetch(); await new Promise((ok) => setTimeout(ok, 3000)); await r.fulfill({ response }) })
   await box.getByRole('button', { name: 'Delete for good' }).click()
   await expect(page.getByRole('heading', { name: 'Whiteboards', level: 1 })).toBeVisible()
   await expect(page.getByRole('link', { name: /Second harbour/ })).toBeVisible()
