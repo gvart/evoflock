@@ -16,7 +16,7 @@ export type Json = string | number | boolean | null | Json[] | { [name: string]:
  *  `items: "."`: the answer itself is the list. An answer of a tool server is taken from its structured content first.
  *  `not`: items where a picked field has one of these values are left out.
  *  `words`: what a value of a field is called, and its colour: `{ "state": { "READY": ["Online", "ok"] } }`. */
-export type Read = { tool?: string; get?: string; own?: 'calls'; not?: Record<string, string[]>; words?: Record<string, Record<string, string | [string, (typeof TONES)[number]]>>; input?: Record<string, Json>; items?: string; pick: Record<string, string>; every?: string; look?: string; keep?: boolean }
+export type Read = { tool?: string; get?: string; own?: 'calls'; not?: Record<string, string[]>; words?: Record<string, Record<string, string | [string, (typeof TONES)[number]]>>; input?: Record<string, Json>; items?: string; pick: Record<string, string>; /** a list inside each item, with its own names: `"people": { "from": "attendees", "pick": { "name": "displayName|email", "state": "responseStatus" } }` */ lists?: Record<string, { from: string; pick: Record<string, string> }>; every?: string; look?: string; keep?: boolean }
 export const BLOCKS = ['title', 'text', 'chip', 'person', 'number', 'picture', 'film', 'progress', 'curve', 'table', 'change', 'time', 'phone', 'places', 'page', 'checks', 'sound',
   'media', 'cover', 'gallery', 'compare', 'people', 'date', 'countdown', 'timeline', 'bars', 'diff', 'steps', 'code', 'rows', 'spend', 'todo', 'scenes', 'stages', 'labels', 'priority', 'live'] as const
 /** One thing that is drawn: `{ "chip": "{state}" }`. `name` is said beside a number, a curve or a progress. `mark`: a place on a
@@ -34,7 +34,10 @@ export const BLOCKS = ['title', 'text', 'chip', 'person', 'number', 'picture', '
  *  A picture or film at another host is fetched by the home, and only when that host is among `reaches`. */
 export type Block = Partial<Record<(typeof BLOCKS)[number], string>> & { name?: string; mark?: string; end?: string; /** what a `change` became */ to?: string; /** the small picture over the edge of a `cover` */ icon?: string; before?: string; than?: string; /** it is shown only when this field says yes or holds something: `{ "chip": "Merged", "if": "merged" }` */ if?: string }
 /** `open` a link, start a `job` with a sentence, or use a `tool`: one that changes something waits for a yes like any other. */
-export type Button = { name: string; open?: string; job?: string; tool?: string; input?: Record<string, Json> }
+/** `open` may also be one picked field, such as `{call}`: it is opened only when it is an https address, and the button is left out
+ *  when the field is empty. `if`: the button is there only while this field says yes or holds something. A card has up to three
+ *  buttons, and one more when one of them opens `{link}`. */
+export type Button = { name: string; open?: string; job?: string; tool?: string; input?: Record<string, Json>; if?: string }
 /** `link`: which addresses become this card, such as `https://linear.app/team/issue/{id}`, where a `*` stands for anything. What is in braces goes to the read. */
 /** A card belongs to a `link`, or to an agent's `call` of one of these tools. `decode`: a part of the link that hides others:
  *  base64 of words with spaces between, named in their order. A `{name}` that ends the link takes the rest of the path.
@@ -42,7 +45,7 @@ export type Button = { name: string; open?: string; job?: string; tool?: string;
  *  is asked before the yes (a price), the others after it. `read`: one or several; what a later one picks wins.
  *  `every`: how often it is asked again while the card is on the screen. `joins`: cards of any plugin that say the same here,
  *  such as `{ "commit": "{sha}" }`, are drawn as one chain. */
-export type Card = { link?: string; call?: string[]; takes?: Record<string, string>; gives?: Record<string, string>; read: string | string[]; show: Block[]; buttons?: Button[]; decode?: Record<string, string[]>; every?: string; joins?: Record<string, string> }
+export type Card = { link?: string; call?: string[]; takes?: Record<string, string>; gives?: Record<string, string>; read: string | string[]; show: Block[]; buttons?: Button[]; decode?: Record<string, string[]>; every?: string; joins?: Record<string, string>; /** the items of another read as one field of the card: `"lists": { "slides": "pages" }` and then `{ "gallery": "{slides}" }` */ lists?: Record<string, string> }
 export type Part = { name: string; read: string; show: (typeof PANEL)[number]; by?: string; names?: Record<string, string>; /** the line that stands there when nothing came */ empty?: string }
 export const PANEL = ['list', 'board', 'numbers', 'curve', /** items with their picture or film: the read picks `picture` or `film` */ 'gallery', 'timeline', 'bars', 'spend', /** two weeks of small covers with their state */ 'calendar', /** what is open per day, from counts the home kept */ 'burn'] as const, WIDGET = ['number', 'count', 'list', 'curve', 'gallery', 'timeline', 'bars', 'spend', 'burn'] as const
 export type Connect = { sign: 'mcp'; at: string; /** another address of the same server, where reads are asked */ reads?: string } | { sign: 'key'; base: string; how: 'bearer' | 'header'; header?: string; hint?: string } | /** nothing to sign in to: only with a program */ { sign: 'none' }
@@ -66,7 +69,7 @@ export type Plugin = {
   widget?: { name: string; read: string; show: (typeof WIDGET)[number]; by?: string; names?: Record<string, string>; empty?: string }
   /** something that happens there starts a job: an item that was not there before, or one whose fields changed */
   /** `before`: so many minutes before the time in the field `at`, from the list already held */
-  starts?: ({ id: string; name: string; read: string; when: 'new' | 'changed' | 'before'; at?: string; minutes?: number } | /** one that the app has already, by its name in starts.ts: only a plugin that comes with the app */ { id: string; name: string; own: string })[]
+  starts?: ({ id: string; name: string; read: string; when: 'new' | 'changed' | 'before'; at?: string; minutes?: number; /** with "changed": only these fields count, so that an address that is new every hour starts nothing */ of?: string[] } | /** one that the app has already, by its name in starts.ts: only a plugin that comes with the app */ { id: string; name: string; own: string })[]
   /** what a person chooses once, at the sign-in or when the strip joins a project, such as an organization: reads get it by its name in braces */
   choose?: Record<string, { name: string; read: string; value: string; show: string; per?: 'connection' | 'project' }>
   /** while such an item runs, what agents ask their person waits, and the chat says until when. `if`: only items where this field says so */
@@ -152,7 +155,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
     for (const [i, r] of (Array.isArray(ways) ? ways : [ways]).entries()) {
     const at = Array.isArray(ways) ? `reads.${name}.${i}` : `reads.${name}`
     if (!isObj(r)) { bad(at, 'a read is needed'); continue }
-    keys(r, at, ['tool', 'get', 'own', 'not', 'words', 'input', 'items', 'pick', 'every', 'look', 'keep'])
+    keys(r, at, ['tool', 'get', 'own', 'not', 'words', 'input', 'items', 'pick', 'lists', 'every', 'look', 'keep'])
     if ([r.tool, r.get, r.own].filter((x) => x !== undefined).length !== 1) bad(at, 'one of tool, get or own')
     if (r.own !== undefined && r.own !== 'calls') bad(`${at}.own`, '"calls"')
     if (r.tool !== undefined && (!byTools || typeof r.tool !== 'string' || !TOOL.test(r.tool))) bad(`${at}.tool`, byTools ? 'the name of a tool' : 'only a tool server has tools: use get')
@@ -163,6 +166,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
     const pick = isObj(r.pick) ? Object.entries(r.pick) : []
     if (!pick.length || pick.length > LIMITS.fields) bad(`${at}.pick`, `1 to ${LIMITS.fields} fields are needed`)
     for (const [k, p] of pick) if (!WORD.test(k) || typeof p !== 'string' || !PATH.test(p)) bad(`${at}.pick.${k}`, 'a name with a path such as assignee.name')
+    if (r.lists !== undefined) { if (!isObj(r.lists) || Object.keys(r.lists).length > 3) bad(`${at}.lists`, 'up to 3 names with from and pick'); else for (const [k, l] of Object.entries(r.lists)) { const inner = isObj(l) && isObj(l.pick) ? Object.entries(l.pick) : []; if (!WORD.test(k) || pick.some(([f]) => f === k) || !isObj(l) || typeof l.from !== 'string' || !PATH.test(l.from) || !inner.length || inner.length > 8 || !inner.every(([f, q]) => WORD.test(f) && typeof q === 'string' && PATH.test(q))) bad(`${at}.lists.${k}`, 'a name of its own, with from (a path to the list) and pick (up to 8 names with a path each)'); else pick.push([k, l.from]) } }
     for (const k of ['every', 'look'] as const) {
       const s = seconds(r[k])
       if (r[k] !== undefined && (s === null || s < LIMITS.least)) bad(`${at}.${k}`, 'such as 5m, 1h or 1d, and no more often than 1m')
@@ -190,7 +194,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
   cards.forEach((card, i) => {
     const at = `cards.${i}`
     if (!isObj(card)) return bad(at, 'a card is needed')
-    keys(card, at, ['link', 'call', 'takes', 'gives', 'read', 'show', 'buttons', 'decode', 'every', 'joins'])
+    keys(card, at, ['link', 'call', 'takes', 'gives', 'read', 'show', 'buttons', 'decode', 'every', 'joins', 'lists'])
     if ((card.link === undefined) === (card.call === undefined)) bad(at, 'either a link or a call')
     const link = card.link === undefined ? '' : text(card, 'link', at, 300), vars = named(link)
     if (card.call !== undefined) {
@@ -207,7 +211,9 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
     if (card.call === undefined) vars.push('link')
     const names = Array.isArray(card.read) ? card.read : [card.read], from = [...vars, ...chosen]
     if (!names.length || names.length > 4) bad(`${at}.read`, '1 to 4 reads')
-    for (const n of names.slice(0, 4)) { const r = read(n, `${at}.read`); from.push(...(r?.picks ?? [])); for (const w of r?.wants ?? []) if (!vars.includes(w)) bad(`${at}.read`, `the read wants {${w}}, which the ${card.call === undefined ? 'link' : 'call'} does not give`) }
+    // a later read may want what an earlier one picked: an issue's team, then the states of that team
+    for (const n of names.slice(0, 4)) { const r = read(n, `${at}.read`); for (const w of r?.wants ?? []) if (!from.includes(w)) bad(`${at}.read`, `the read wants {${w}}, which neither the ${card.call === undefined ? 'link' : 'call'} nor an earlier read gives`); from.push(...(r?.picks ?? [])) }
+    if (card.lists !== undefined) { if (!isObj(card.lists) || Object.keys(card.lists).length > 3) bad(`${at}.lists`, 'up to 3 names with a read each'); else for (const [k, n] of Object.entries(card.lists)) { const r = read(n, `${at}.lists.${k}`); if (!WORD.test(k) || from.includes(k)) bad(`${at}.lists.${k}`, 'a name of its own: small letters, digits and "_"'); else if (r) { if (!r.many) bad(`${at}.lists.${k}`, 'the read must answer with items'); for (const w of r.wants) if (!from.includes(w)) bad(`${at}.lists.${k}`, `the read wants {${w}}, which is not known here`); from.push(k) } } }
     if (card.joins !== undefined) { if (!isObj(card.joins) || Object.keys(card.joins).length > 3) bad(`${at}.joins`, 'up to 3 names with a text each'); else for (const [k, x] of Object.entries(card.joins)) { if (!WORD.test(k) || typeof x !== 'string' || x.length > 100) bad(`${at}.joins.${k}`, 'a name with a text such as {sha}'); else filled(x, `${at}.joins.${k}`, from) } }
     const show = list(card.show, `${at}.show`, LIMITS.blocks)
     if (!show.length) bad(`${at}.show`, 'at least one block is needed')
@@ -216,14 +222,17 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
       if (!isObj(b) || kinds.length !== 1 || !(BLOCKS as readonly string[]).includes(kinds[0]!) || typeof b[kinds[0]!] !== 'string') return bad(`${at}.show.${j}`, `one of ${BLOCKS.join(', ')}, with a text`)
       filled(b[kinds[0]!] as string, `${at}.show.${j}`, from); text(b, 'name', `${at}.show.${j}`, 40, false)
       if (b.if !== undefined && !from.includes(String(b.if))) bad(`${at}.show.${j}.if`, `a field that is known here: ${from.join(', ')}`)
-      for (const k of ['mark', 'end', 'to', 'icon', 'before', 'than'] as const) { const of = { mark: ['curve', 'bars'], end: ['time', 'countdown'], to: ['change'], icon: ['cover'], before: ['number'], than: ['curve'] }[k]; if (b[k] !== undefined && !of.includes(kinds[0]!)) bad(`${at}.show.${j}.${k}`, `only ${of.join(' and ')} take it`); else filled(text(b, k, `${at}.show.${j}`, 80, false), `${at}.show.${j}.${k}`, from) }
+      for (const k of ['mark', 'end', 'to', 'icon', 'before', 'than'] as const) { const of = { mark: ['curve', 'bars'], end: ['time', 'countdown', 'bars'], to: ['change'], icon: ['cover'], before: ['number'], than: ['curve'] }[k]; if (b[k] !== undefined && !of.includes(kinds[0]!)) bad(`${at}.show.${j}.${k}`, `only ${of.join(' and ')} take it`); else filled(text(b, k, `${at}.show.${j}`, 80, false), `${at}.show.${j}.${k}`, from) }
     })
-    list(card.buttons, `${at}.buttons`, LIMITS.buttons).forEach((b, j) => {
+    const buttons = list(card.buttons, `${at}.buttons`, LIMITS.buttons + 1)
+    if (buttons.length > LIMITS.buttons && !buttons.some((b) => isObj(b) && b.open === '{link}')) bad(`${at}.buttons`, `up to ${LIMITS.buttons}, and one more only when one opens {link}`)
+    buttons.forEach((b, j) => {
       const here = `${at}.buttons.${j}`
       if (!isObj(b)) return bad(here, 'a button is needed')
-      keys(b, here, ['name', 'open', 'job', 'tool', 'input']); text(b, 'name', here, 30)
+      keys(b, here, ['name', 'open', 'job', 'tool', 'input', 'if']); text(b, 'name', here, 30)
+      if (b.if !== undefined && !from.includes(String(b.if))) bad(`${here}.if`, `a field that is known here: ${from.join(', ')}`)
       if (['open', 'job', 'tool'].filter((k) => b[k] !== undefined).length !== 1) return bad(here, 'one of open, job or tool')
-      if (b.open !== undefined) { const s = text(b, 'open', here, 300); filled(s, `${here}.open`, from); if (s && s !== '{link}' && !web(s.replace(/[{}]/g, 'x'))) bad(`${here}.open`, 'an https address, or {link}') }
+      if (b.open !== undefined) { const s = text(b, 'open', here, 300); filled(s, `${here}.open`, from); if (s && !/^\{[^{}]+\}$/.test(s) && !web(s.replace(/[{}]/g, 'x'))) bad(`${here}.open`, 'an https address, or one field such as {link}') }
       if (b.job !== undefined) filled(text(b, 'job', here, 300), `${here}.job`, from)
       if (b.tool !== undefined) { if (!byTools || typeof b.tool !== 'string' || !TOOL.test(b.tool)) bad(`${here}.tool`, 'the name of a tool: only a tool server or a program has tools'); for (const n of input(b.input, `${here}.input`)) if (!from.includes(n) && !free.includes(n)) bad(`${here}.input`, `{${n}} is not known here`) }
       else if (b.input !== undefined) bad(`${here}.input`, 'only a tool takes an input')
@@ -256,7 +265,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
   list(v.starts, 'starts', LIMITS.starts).forEach((s, i) => {
     const at = `starts.${i}`
     if (!isObj(s)) return bad(at, 'an id, a name, a read and when are needed')
-    keys(s, at, ['id', 'name', 'read', 'when', 'at', 'minutes', 'own']); text(s, 'name', at, 60)
+    keys(s, at, ['id', 'name', 'read', 'when', 'at', 'minutes', 'own', 'of']); text(s, 'name', at, 60)
     if (typeof s.id !== 'string' || !WORD.test(s.id) || ids.has(s.id)) bad(`${at}.id`, 'a name of its own: small letters, digits and "_"'); else ids.add(s.id)
     if (s.own !== undefined) { if (from !== 'app' || typeof s.own !== 'string' || !WORD.test(s.own) || s.read !== undefined || s.when !== undefined) bad(`${at}.own`, 'the name of a start that the app has, without read and when: only in a plugin that comes with the app'); return }
     const r = read(s.read, `${at}.read`, 'timed')
@@ -264,6 +273,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
     if (s.when !== 'new' && s.when !== 'changed' && s.when !== 'before') bad(`${at}.when`, '"new", "changed" or "before"')
     if (s.when === 'before') { if (r && !r.picks.includes(String(s.at))) bad(`${at}.at`, 'the field with the time, which the read picks'); if (!Number.isInteger(s.minutes) || (s.minutes as number) < 1 || (s.minutes as number) > 1440) bad(`${at}.minutes`, '1 to 1440') }
     else if (s.at !== undefined || s.minutes !== undefined) bad(`${at}.at`, 'only "before" takes at and minutes')
+    if (s.of !== undefined && (s.when !== 'changed' || !Array.isArray(s.of) || !s.of.length || s.of.length > 10 || (r && !s.of.every((f) => r.picks.includes(String(f)))))) bad(`${at}.of`, 'only "changed" takes it: up to 10 fields that the read picks')
   })
   if (v.choose !== undefined) {
     if (!isObj(v.choose) || chosen.length > LIMITS.chosen) bad('choose', `up to ${LIMITS.chosen} names with what is chosen`)

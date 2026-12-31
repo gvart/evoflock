@@ -103,6 +103,19 @@ How the home will treat these (not built yet):
 - In a project's strip the home says which agent a pull request or an issue belongs to, where it knows.
 - Undo (the value from before a change) and what a connection spent against a limit are kept by the home. Not in the format yet.
 
+## Round four: lists, conditions, and the part that reads
+
+- A read's `lists` names a list inside each item and gives its fields our names: `"people": { "from": "attendees", "pick": { "name": "displayName|email", "state": "responseStatus" } }`. Up to 3 per read, 50 entries each.
+- A card's `lists` puts the items of another read into one field: `"lists": { "files": "pr_files" }`, then `{ "diff": "{files}" }`. Good for an answer that is a bare list.
+- A later read of a card may want what an earlier one picked (an issue's team, then that team's states).
+- A button takes `if` like a block. `open` may be one picked field such as `{call}`; it opens only an https address and is left out when empty. Three buttons, plus one more when one opens `{link}`.
+- A start with `"when": "changed"` takes `of`, the fields that count. Use it when an address in the item is new every hour.
+- `bars` takes `end`: the length of a bar is then the time between its value and `end`.
+
+`keeper/src/plugin-reads.ts` is the part that asks the services. It never asks more often than a read says and never more than once a minute, two askers share one call, a connection is asked at most 2,000 times a day, a failed call gives back the last good answer marked as old and waits longer each time, three failures in a row are reported, and removing a connection erases everything it borrowed. It is not wired into the home yet.
+
+What the home will do by itself, so plugins need not say it: `todo` also takes a Markdown text and finds its `- [ ]` lines; `priority` 4 is the most urgent; a label may be a plain text; `live` finds an agent's work by the link; `burn` says "50 or more" when an answer is full; `progress` without a number shows the time so far; calls of one card with the same `job` are one item and its price counts once; a row in a strip, tile or @ whose link belongs to a card is drawn as that card made small; a text of digits becomes a number where the tool wants one.
+
 ## What only reads
 
 A read is asked by the home itself, for the person, without a yes. So it may only use a tool that its server marks as reading,

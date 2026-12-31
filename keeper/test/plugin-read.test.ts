@@ -60,3 +60,11 @@ test('a check passed, failed or runs, however the service says it; a later answe
   assert.deepEqual([of({ status: 'completed', conclusion: 'success' }), of({ status: 'completed', conclusion: 'skipped' }), of({ status: 'completed', conclusion: 'timed_out' }), of({ status: 'in_progress', conclusion: null }), of({ status: 'queued' }), of({ state: 'READY' }), of({ state: 'ERROR' }), of({ state: 'BUILDING' }), of({})], ['passed', 'passed', 'failed', 'running', 'running', 'passed', 'failed', 'running', 'running'])
   assert.deepEqual(merged({ film: 'a.mp4', state: 'done' }, undefined, { film: '', state: 'final', picture: null }), { film: 'a.mp4', state: 'final' })
 })
+test('a list inside an item gets its own names, and only named fields count for what changed', () => {
+  const read = { items: 'items', pick: { id: 'id', title: 'summary' }, lists: { people: { from: 'attendees', pick: { name: 'displayName|email', state: 'responseStatus' } } } }
+  assert.deepEqual(shape(read, { items: [{ id: 'e1', summary: 'Call', attendees: [{ email: 'mira@example.com', responseStatus: 'accepted', secret: 1 }, { displayName: 'Jon' }] }, { id: 'e2', summary: 'Alone' }] }).items,
+    [{ id: 'e1', title: 'Call', people: [{ name: 'mira@example.com', state: 'accepted' }, { name: 'Jon' }] }, { id: 'e2', title: 'Alone' }])
+  const a = news(null, [{ id: 'p', edited: '10:00', cover: 'https://x.example/a?sig=1' }], ['edited']).mark
+  assert.deepEqual(news(a, [{ id: 'p', edited: '10:00', cover: 'https://x.example/a?sig=2' }], ['edited']).changed, [])
+  assert.equal(news(a, [{ id: 'p', edited: '11:00', cover: 'https://x.example/a?sig=2' }], ['edited']).changed.length, 1)
+})
