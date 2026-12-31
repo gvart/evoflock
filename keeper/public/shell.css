@@ -237,3 +237,8 @@ html, body { height: 100%; overflow: hidden }
 #page[data-lab] { --bg: var(--lab-bg) } :root:not(.m) #page > .body:has(> :is(.mainx, .k-hd)) { scrollbar-gutter: stable }
 @media (prefers-reduced-motion: reduce) { .flk { transition: none } .flb:hover .flk { transform: none } .busy .fb1, .busy .fb2 { animation: none; opacity: 1 } }
 @media (max-width: 1180px) { .side .plf { width: auto } .side .plf > :nth-child(n+3) { display: none } }
+/* the bar of a look that is tried, or of a window without extensions (lib/own-look.js): it lies over the page, at its top */
+.olb { font-family: var(--f-text); font-size: var(--fs-b); line-height: 1.45; color: var(--t1); position: fixed; z-index: 60; top: var(--sp-3); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-3); width: max-content; max-width: calc(100% - 24px); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-3); background: var(--raised); box-shadow: var(--lift) }
+.olb[hidden] { display: none } .olw { flex: 1; min-width: 0 } .olw b, .olw .sm { display: block } .olw b { font-weight: var(--fw-2) } .olb .btn { flex: none }
+.olr { position: relative; display: grid; place-items: center; flex: none; width: 40px; height: 40px } .olr svg { position: absolute; inset: 0 } .olr b { font-family: var(--f-title); font-size: var(--fs-2); font-weight: var(--fw-4); font-variant-numeric: tabular-nums }
+.mac:not(.full) .olb { top: 44px } .m .olb { flex-wrap: wrap; width: auto; left: 12px; right: 12px; transform: none }
