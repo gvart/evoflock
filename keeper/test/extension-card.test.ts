@@ -15,7 +15,7 @@ test('a link becomes the card of a signed-in service: asked where its key is, on
   const made = await x.w.m.s.handle({ do: 'connection-signed', address: await s.walk(b.connect!.url!) }); assert.ok(made.ok, made.error)
   const id = made.connect!.about!.id
   const extension = { extension: 1, id: 'pages', name: 'Pages', version: '1.0.0', maker: 'A test', connect: { sign: 'mcp', at: `${s.at}/mcp` }, reaches: [new URL(s.at).hostname], guide: 'Pages of a stand-in.',
-    reads: { page: { tool: 'search', input: { q: '{id}' }, pick: { title: 'title', gone: 'gone' } } }, cards: [{ link: 'https://pages.example/p/{id}', read: 'page', show: [{ title: '{title}' }], buttons: [{ name: 'Archive', tool: 'run_model', input: { q: 'archive {id}' } }, { name: 'Open', open: '{link}' }, { name: 'Gone', tool: 'run_model', input: {}, if: 'gone' }] }] } as unknown as Extension
+    reads: { page: { tool: 'search', input: { q: '{id}' }, pick: { title: 'title', gone: 'gone' } }, all: { tool: 'search', input: { q: 'all' }, pick: { title: 'title' }, every: '5m' } }, widget: { name: 'Pages', read: 'all', show: 'list', empty: 'No pages yet.' }, cards: [{ link: 'https://pages.example/p/{id}', read: 'page', show: [{ title: '{title}' }], buttons: [{ name: 'Archive', tool: 'run_model', input: { q: 'archive {id}' } }, { name: 'Open', open: '{link}' }, { name: 'Gone', tool: 'run_model', input: {}, if: 'gone' }] }] } as unknown as Extension
   // a stand-in lives at http, which a real extension may not name: everything else of it holds
   assert.deepEqual(problems(extension).map((p) => p.at).filter((at) => !/^connect|^reaches/.test(at)), [])
   useExtensions([extension])
@@ -44,9 +44,13 @@ test('a link becomes the card of a signed-in service: asked where its key is, on
   assert.equal((await x.send({ do: 'connection-card', link: 7 })).ok, false)
   // the plain tool server beside it is not Notion's: an address decides, not a kind
   assert.equal(got.connection.id === x.id, false)
+  // Home's tile: the widget of the extension for this connection, asked where the key is
+  const tiles = await x.send({ do: 'connection-tiles' }); assert.ok(tiles.ok, tiles.error); plain(tiles)
+  assert.deepEqual(tiles.connect!.tiles!.map((t) => [t.extension, t.connection.id, t.widget.name, t.widget.show, t.old]), [['pages', id, 'Pages', 'list', false]])
   // removed: nothing of it is left, and its links are plain links again
   assert.ok((await x.send({ do: 'connection-remove', id })).ok)
   assert.equal(await card('https://pages.example/p/tide-clock'), null)
+  assert.deepEqual((await x.send({ do: 'connection-tiles' })).connect!.tiles, [])
 })
 
 test('what a person does by pressing is no tool of an agent: asked for as an agent asks, it does not exist', async () => {

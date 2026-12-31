@@ -135,6 +135,17 @@ What the home will do by itself, so extensions need not say it: `todo` also take
   They are no tools of an agent, and a press reaches none of an agent's tools.
 - A button shows only where pressing it does something.
 
+## The tile on Home, as it works now
+
+The `widget` of an extension is a tile on Home for each connection of it (`GET /api/extension-tiles`,
+`keeper/public/lib/extension-tiles.js`). A tile says its answer in one sentence, one line under it, and one small
+drawing: `list` ("2 wait for you" with the first two titles), `count` (how many, and how many by the field in `by`),
+`number` and `curve` (the first of `names` large, the others under it, a curve from `days`), `bars` (the sum, the
+bars oldest first; nothing but zeros says `empty` in words), `timeline` ("Free until 14:00", "Now: …") and `gallery`
+(up to four pictures, through the home). `spend` and `burn` get no tile yet. A widget whose read needs something
+chosen first, such as an organization, gets none until that can be chosen. A service that is silent shows what it said
+last, marked "As it was". Each tile opens Extensions.
+
 ## What only reads
 
 A read is asked by the home itself, for the person, without a yes. So it may only use a tool that its server marks as reading,
