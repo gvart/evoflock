@@ -79,3 +79,5 @@ export const seg = (items, label = 'Show') => html`<div class="k-seg" role="grou
 export const chip = (word, kind = '', pic = null) => html`<span class=${`k-chip ${kind}`}>${pic === 'dot' ? html`<i aria-hidden="true"></i>` : pic ? icon(pic, 13) : ''}${word}</span>`
 /** A message from the app. kind: ask (an agent needs you), setup (something to set up), failed. `more`: a second, quieter sentence. */
 export const note = (kind, text, { more = '', pic = kind === 'failed' ? 'warn' : 'gear', action = '' } = {}) => html`<div class=${`k-note ${kind}`} role=${kind === 'failed' ? 'alert' : null}>${kind === 'ask' ? '' : icon(pic, 20)}<span><b>${text}</b>${more ? html` <span>${more}</span>` : ''}</span>${action}</div>`
+// how a thing stands, drawn: whose, live, segs, steps, chain, bars, curve2, ring, leaf, daybar, num, says, tick, av (lib/drawn.js)
+export * from './drawn.js'

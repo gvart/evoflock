@@ -25,6 +25,9 @@ import type { Place } from './central-accounts.ts'
 import type { Result } from './helper.ts'
 import { Refused } from './minds.ts'
 import { Refused as NotCalled } from './formats.ts'
+import { askFor, fits } from './plugin-ask.ts'
+import { builtIn, cardItem, cardOf, Reads } from './plugin-reads.ts'
+import type { Plugin } from './plugin.ts'
 import { Sealed } from './seal.ts'
 import { Invalid } from './settings.ts'
 
@@ -52,6 +55,8 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-mail'; id: string; mail: string; file?: number }
   /** what was done with it, the newest first */
   | { do: 'connection-uses'; id: string; before?: number }
+  /** what a link shows as a card of a connection's plugin (docs/plugins.md); `fresh`: ask the service now */
+  | { do: 'connection-card'; link: string; fresh?: boolean }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
 /** How a value is shown: a secret only by its end, and a short one not even by that. */
 export type Shown = Value | { set: true; end: string | null; kind?: string }
@@ -59,7 +64,9 @@ export type ConnectionView = { id: string; name: string; kind: string; kindName:
   who: number[]; test: { at: number; ok: boolean; say: string } | null; money: Money | null; /** null: the relay does not say */ today: Today | null }
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
 export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May; /** as whom agents work there: as the app Evoflock, or in the person's name */ by: By }
-export type ConnectionAnswer = { projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+/** A link as the card of a plugin: which plugin and which of its cards, what its reads picked, and whether the service was silent so that this is what it said before. */
+export type CardView = { plugin: string; name: string; card: number; /** what the plugin's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
+export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -283,11 +290,11 @@ export type Tried = { ok: boolean; say: string; field?: string; warn?: string }
 const sentenceOf = (m: string) => `${m[0]!.toUpperCase()}${m.slice(1)}${/[.!?]$/.test(m) ? '' : '.'}`
 /** What a service says, asked by the relay: the key of a sign-in is renewed again and again, and only one can hold the newest. */
 const atGithub = (relay: AtRelay | undefined, x: Connection, what: string) => byRelay(relay, `github/${x.id}/${what}`, 'GitHub cannot be asked right now')
-async function byRelay(relay: AtRelay | undefined, what: string, silent: string): Promise<Obj> {
+async function byRelay(relay: AtRelay | undefined, what: string, silent: string, send?: unknown): Promise<Obj> {
   let r: Response, v: Obj
   try {
     if (!relay) throw new Error('there is none')
-    r = await fetch(`http://127.0.0.1:${relay.port}/${what}`, { redirect: 'error', signal: AbortSignal.timeout(TEST_MS + 5000), headers: { authorization: `Bearer ${readDesk(relay.models).ask}` } })
+    r = await fetch(`http://127.0.0.1:${relay.port}/${what}`, { redirect: 'error', signal: AbortSignal.timeout(TEST_MS + 5000), headers: { authorization: `Bearer ${readDesk(relay.models).ask}`, ...(send === undefined ? {} : { 'content-type': 'application/json' }) }, ...(send === undefined ? {} : { method: 'POST', body: JSON.stringify(send) }) })
     v = await r.json() as Obj
   } catch { throw new Refused(503, silent) }
   if (!r.ok) throw new Refused(r.status === 401 ? 503 : r.status, typeof v.error?.message === 'string' ? v.error.message : silent)
@@ -304,6 +311,28 @@ async function ofRelay(relay: { port: number; models: string }, query: string): 
 }
 
 /** One command about the connections. `creature`: whom one is given to or taken from. No answer holds a secret. */
+/** The plugins that come with the app, read once, and what was read for them of each home's services. That is kept only
+ *  while the helper runs: nothing borrowed from a service is written down here. */
+let plugins: Plugin[] | null = null
+const pluginsHere = () => (plugins ??= builtIn(join(import.meta.dirname, '..', 'plugins')).plugins)
+/** Other plugins than those that come with the app: for a test now, and for those from a repository later. null: the app's own again. */
+export const usePlugins = (list: Plugin[] | null): void => { plugins = list; readers.clear() }
+const readers = new Map<string, { reads: Reads; relay?: AtRelay }>()
+function readerOf(dir: string, relay: AtRelay | undefined) {
+  let r = readers.get(dir)
+  if (!r) {
+    const mine: { reads: Reads; relay?: AtRelay } = { reads: new Reads({ ask: async (id, asking) => {
+      const x = readStore(dir).connections.find((y) => y.id === id), signs = x && kindFor(x)?.signs
+      if (!x) throw new Refused(404, 'no such connection')
+      // one that was signed in to has its newest key at the relay, so it is asked there
+      return signs === 'service' || signs === 'github' ? (await byRelay(mine.relay, `read/${x.id}`, 'it cannot be asked right now', asking)).answer : askFor(x, asking)
+    } }) }
+    readers.set(dir, r = mine)
+  }
+  r.relay = relay
+  return r.reads
+}
+
 export async function handleConnections(dir: string, living: () => Home[], c: Record<string, unknown>, creature: number, now: () => number, relay?: { port: number; models: string }): Promise<Result> {
   const yes = (a: ConnectionAnswer): Result => ({ ok: true, connect: a })
   const about = (x: Connection) => ({ id: x.id, name: x.name, kind: x.kind })
@@ -378,6 +407,8 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       case 'connection-remove': {
         const x = known(), by = kindFor(x), grant = signedFrom(x.values.grant), key = by?.signs === 'google' ? x.values.grant : by?.by === 'google' ? grant?.next ?? grant?.key : undefined
         save({ connections: s.connections.filter((y) => y !== x) })
+        // what was borrowed from its service goes with it, at once
+        readers.get(dir)?.reads.erase(x.id)
         return yes({ about: about(x), ...(typeof key === 'string' && key && !(await revokeAt(key)) ? { note: 'Google could not be told that this ends. Remove Evoflock at myaccount.google.com/connections too.' } : {}) })
       }
       case 'connection-give': {
@@ -420,6 +451,17 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         if (p.life === null) throw new Refused(500, 'the record of who lives here cannot be read, so nothing was changed')
         save({ free: [...(s.free ?? []).filter((f) => f.creature !== creature), ...(c.asks ? [] : [{ creature, life: p.life }])] })
         return yes({})
+      }
+      case 'connection-card': {
+        if (typeof c.link !== 'string' || c.link.length > 2000) throw new Refused(400, 'link must be an address')
+        for (const x of s.connections) {
+          const found = cardOf(pluginsHere().filter((p) => fits(p, x)), c.link)
+          if (!found) continue
+          const got = await cardItem(readerOf(dir, relay), x.id, found.plugin, found.card, found.vars, { fresh: c.fresh === true })
+          const drawn = found.plugin.cards![found.card]!
+          return yes({ card: got && { plugin: found.plugin.id, name: found.plugin.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, item: got.item, old: got.old, at: got.at } })
+        }
+        return yes({ card: null })
       }
       case 'connection-test': {
         const x = c.id === undefined ? made(c.set) : known(), kind = itsKind(x)
