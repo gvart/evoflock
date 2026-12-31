@@ -59,7 +59,7 @@ for (const [width, height, theme] of [[1440, 900, 'dark'], [390, 844, 'light']] 
   const now = { doing: 'works', done: 0, of: 0, task: 'A kettle that begins to boil.', own: [], alone: [], since: NOW - 6 * MIN, works: { pair: 2, of: 3, first: 9 * MIN, since: NOW - 6 * MIN, minutes: 15 } }
   await change(page, '/training', () => T({ now }, [first, version(2, { state: 'runs', doneAt: undefined, want: 3, works: [w('4', { state: 'asks' }), { id: '55555555', state: 'making' }], tally: { ...TALLY, own: 0, late: 0, open: 1, says: 'Nothing is chosen yet.' } })]))
   const wrong = await enter(page, house.base, '#/untried', { width, height, theme }), p = here(page), live = p.getByRole('region', { name: 'Vista, at work' })
-  await expect(live).toContainText('Version 2, pair 2 of 3')
+  await expect(live).toContainText(/version 2, by Pip\s*Pair 2 of 3/)
   await expect(live).toContainText('A kettle that begins to boil.')
   await expect(live).toContainText(/First work\s*Done\s*Second work\s*6 of 15 min/)
   await expect(live).toContainText('The other one is made, for 6 min now')

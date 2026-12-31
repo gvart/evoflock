@@ -8,6 +8,7 @@ import { ask, did, icon, pick, say } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
 import { change } from './jobs-parts.js'
 import { anew, around, begin, brainOf, brainPick, brains, coming, head, here, labPage, noBrain, note, paced, soon, turned } from './lab-parts.js'
+import { experimentCard } from './lab-cards.js'
 import { finder } from './who-pick.js'
 
 const GROUND = raw('<svg class="ex-gr" aria-hidden="true" viewBox="0 0 800 400" preserveAspectRatio="none"><path d="M0 230C140 170 260 220 400 196S660 160 800 214V400H0z" fill="rgb(36,62,78)"></path><path d="M0 268C180 230 420 226 800 262V400H0z" fill="rgb(45,84,76)"></path><path d="M0 330C220 290 560 290 800 326V400H0z" fill="rgb(53,98,84)"></path></svg>')
@@ -81,7 +82,7 @@ function choosing(cx, { runs, form, models }) {
   return labPage(cx, 'experiments', [
     head({ title: 'Try it two ways, and keep the better one', line: 'Copies do the same job side by side. You see which way works before the real ones do it.' }),
     models.length ? '' : noBrain(),
-    go.slice(0, 3).map((r) => note(html`<b>${r.question}</b> ${r.line}`, html`<a class="btn" href=${runTo(cx, r)}>Watch</a>`)),
+    go.length ? html`<div class="ex-go2">${go.slice(0, 3).map((r) => experimentCard(cx, r))}</div>` : '',
     html`<div class="ex-pr" role="group" aria-label="What do you want to know?">${WAYS.map((w) => html`<button type="button" aria-pressed=${String(w.id === st.way)} onclick=${() => cx.set(preset(w.id))}>${w.name}</button>`)}<a href=${cx.href('village')}>Just for fun: do they share?</a></div>`,
     html`<div class="ex-2c"><div class="ex-m">
       <div><label class="ex-h" for="exj">What should they do?</label><input id="exj" class="fd ex-j" maxlength="2000" value=${st.task} oninput=${(e, i) => change({ task: i.value })}></div>
