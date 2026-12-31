@@ -9,7 +9,7 @@ import { ago, when } from '../lib/time.js'
 import { ask, icon, isPhone, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { closes, load as frameIn } from './canvas-live.js'
-import { FENCE, LEVELS, archive, askChanges, boardSub, placeSub, canGo, dots, earlier, moreOf, names, openDoc, people, share, tableOf, versionsOf, who } from './whiteboard-parts.js'
+import { FENCE, LEVELS, archive, askChanges, boardSub, placeSub, canGo, dots, earlier, leaving, moreOf, names, openDoc, people, share, tableOf, versionsOf, who } from './whiteboard-parts.js'
 
 export const COLOURS = ['yellow', 'pink', 'green', 'blue', 'orange', 'violet', 'grey']
 const MIN_Z = 0.1, MAX_Z = 3
@@ -42,6 +42,7 @@ const tint = (by) => (by.creature === null ? 'var(--acc)' : colourOf(byId(by.cre
 const toAll = (cx) => cx.href('whiteboards', placeSub(cx) === null ? {} : { sub: ['in', placeSub(cx)] })
 export async function load(cx) {
   const id = Number(boardSub(cx)[0])
+  if (leaving.has(id) && cx.data?.whiteboard?.id === id) return cx.data
   if (S.id !== id) { S = fresh(); S.id = id }
   const r = await get(`/whiteboards/${id}${S.cursor === undefined ? '' : `?cursor=${S.cursor}`}`, cx.signal)
   if (r.same) return cx.data
