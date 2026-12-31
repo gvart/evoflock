@@ -2,11 +2,13 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { readdirSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
+import { kindOf } from '../src/connection-kinds.ts'
+import type { Plugin } from '../src/plugin.ts'
 import { heldFiles } from '../src/held-files.ts'
 import { GOOGLE } from '../src/google-sign.ts'
 import { BUFFER } from '../src/tool-buffer.ts'
@@ -56,7 +58,7 @@ async function google(t: TestContext) {
       if (q.dimensions === 'insightTrafficSourceDetail') return table(['insightTrafficSourceDetail', 'views'], [['tide clock', 700]])
       return table(['views'], [[1204]])
     }
-    if (u.pathname === '/api/videos') return { items: u.searchParams.get('id')!.split(',').filter((id) => id !== 'nobody1').map((id) => ({ id, contentDetails: { duration: 'PT1M40S' }, snippet: { title: 'One', channelId: id === 'others1' ? 'UC2' : 'UC1', publishedAt: new Date(Date.now() - 10 * 86_400_000 - 5000).toISOString() }, status: { privacyStatus: g.seen, uploadStatus: 'processed' }, statistics: { viewCount: '3' }, processingDetails: { processingStatus: 'succeeded' } })) }
+    if (u.pathname === '/api/videos') return { items: u.searchParams.get('id')!.split(',').filter((id) => id !== 'nobody1').map((id) => ({ id, contentDetails: { duration: 'PT1M40S' }, snippet: { title: 'One', channelTitle: 'Tide and Clock', thumbnails: { medium: { url: 'https://i.ytimg.com/vi/x/mqdefault.jpg' } }, channelId: id === 'others1' ? 'UC2' : 'UC1', publishedAt: new Date(Date.now() - 10 * 86_400_000 - 5000).toISOString() }, status: { privacyStatus: g.seen, uploadStatus: 'processed' }, statistics: { viewCount: '3' }, processingDetails: { processingStatus: 'succeeded' } })) }
     if (u.pathname === '/upload/videos' && req.method === 'POST') { g.meta = { ...JSON.parse(body.toString()), size: Number(req.headers['x-upload-content-length']), type: req.headers['x-upload-content-type'] }; res.writeHead(200, { location: g.elsewhere ? 'http://127.0.0.2:9/x' : `${at}/upload/videos?upload_id=1` }); return void res.end() }
     if (u.pathname === '/upload/videos') {
       if (g.slow) await new Promise((r) => setTimeout(r, g.slow))
@@ -89,6 +91,18 @@ async function tube(t: TestContext, may = 'ask', more: { patient?: number } = {}
   const file = (name: string, data: Buffer) => { const f = join(x.w.m.root, name); writeFileSync(f, data); return f }
   const until = async (id: string) => { for (let i = 0; ; i++) { const a = (await x.person('')).asks.find((y) => y.id === id)!; if (a.state !== 'running') return a; if (i > 200) throw new Error('it never ends'); await new Promise((r) => setTimeout(r, 20)) } }
   return { ...x, g, sign, file, until, held: () => { try { return readdirSync(join(x.w.m.root, 'files')) } catch { return [] } } }
+}
+/** Every read of a plugin that comes with the app finds what it picks in what the tools really answer. */
+async function fills(plugin: string, use: (tool: string, input?: object) => Promise<any>, known: Record<string, string>) {
+  const p = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'plugins', plugin, 'evoflock-plugin.json'), 'utf8')) as Plugin
+  assert.equal(p.connect.sign === 'app' && p.guide, p.connect.sign === 'app' && kindOf(p.connect.kind)!.guide, 'agents are told the same')
+  const at = (v: any, path: string) => path.split('.').reduce((o, k) => o?.[k], v)
+  for (const [name, r] of Object.entries(p.reads!)) for (const read of [r].flat()) {
+    const v = await use(read.tool!, Object.fromEntries(Object.entries(read.input ?? {}).map(([k, x]) => [k, typeof x === 'string' ? x.replace(/\{(\w+)\}/g, (_, n: string) => known[n]!) : x])))
+    const from = read.items ? at(v, read.items) as any[] : [v]
+    assert.ok(from.length, `${name} has something`)
+    for (const [k, path] of Object.entries(read.pick)) assert.ok(from.some((x) => at(x, path) !== undefined), `${name}.${k}: ${path}`)
+  }
 }
 const SAID = { title: 'How a tide clock works', description: 'Here is why.', tags: ['tide', 'clock work'], made_with_ai: true, made_for_kids: false }
 
@@ -175,7 +189,7 @@ test('YouTube: one video at a glance, the channel beside the weeks before, and v
   const x = await tube(t)
   await (await x.sign()).end()
   const v = await x.use('one_video', { id: 'vid1234' })
-  assert.deepEqual([v.yours, v.link, v.length, v.most_leave, v.percent_who_left_there, v.minutes_watched, v.curve.at(-1)], [true, 'https://youtu.be/vid1234', '1:40', '0:07 to 0:12', 39.2, 3230, { at: '1:40', percent: 40.2 }])
+  assert.deepEqual([v.yours, v.link, v.length, v.most_leave, v.percent_who_left_there, v.minutes_watched, v.curve.at(-1)], [true, 'https://youtu.be/vid1234', '1:40', '0:07 to 0:12', 39.2, 3230, { at: '1:40', value: 40.2 }])
   const before = x.g.reports.length, other = await x.use('one_video', { id: 'others1' })
   assert.deepEqual([other.yours, 'curve' in other, x.g.reports.length], [false, false, before], 'nobody else’s numbers are asked for')
   await assert.rejects(x.use('one_video', { id: 'nobody1' }), /no such video/)
@@ -184,12 +198,13 @@ test('YouTube: one video at a glance, the channel beside the weeks before, and v
   x.g.days = [[day(3), 100, 120, 5, 1], [day(30), 80, 60, 2, 0], [day(31), 40, 60, 1, 3]]
   const c = await x.use('channel_numbers')
   assert.deepEqual([c.from, c.to, c.views, c.hours_watched, c.subscribers_won, c.before], [day(30), day(3), 180, 3, 6, { views: 40, hours_watched: 1, subscribers_won: -2 }])
-  assert.deepEqual([c.per_day.length, c.per_day[0], c.per_day[1].views, c.per_day.at(-1)], [28, { at: day(30), views: 80 }, 0, { at: day(3), views: 100 }])
+  assert.deepEqual([c.per_day.length, c.per_day[0], c.per_day[1].value, c.per_day.at(-1)], [28, { at: day(30), value: 80 }, 0, { at: day(3), value: 100 }])
   assert.equal((await x.use('video_numbers', { days_old: 3 })).videos.length, 0, 'it is private')
   x.g.seen = 'public'
   assert.equal((await x.use('video_numbers', { days_old: 3 })).videos.length, 1)
   assert.equal((await x.use('video_numbers', { days_old: 11 })).videos.length, 0)
   assert.deepEqual([(await x.use('find_videos', { words: 'ONE' })).videos.length, (await x.use('find_videos', { words: 'one two' })).videos.length], [1, 0])
+  await fills('youtube', x.use, { id: 'vid1234', q: 'one' })
   x.g.noNumbers = { error: { errors: [{ reason: 'accessNotConfigured' }] } }
   const bare = await x.use('one_video', { id: 'vid1234' })
   assert.deepEqual([bare.title, bare.curve], ['One', []]); assert.match(bare.note, /could not be read/)
@@ -366,13 +381,16 @@ test('Instagram and TikTok: one post on two accounts is one, and all parts of th
   b.plan = [{ id: 'p1', status: 'scheduled', channelId: 'ch1', text: 'Spring tide', dueAt: ago(-1) }, { id: 'p2', status: 'scheduled', channelId: 'ch1', text: 'Neap tide', dueAt: ago(-3) }]
   const l = (await x.use('recent_posts')).posts
   assert.deepEqual(l.map((p: any) => [p.id, p.state, p.on, p.views]), [['p2', 'planned', 'Instagram', null], ['p1', 'planned', 'Instagram', null], ['a4', 'failed', 'TikTok', null], ['a1', 'out', 'Instagram, TikTok', 400], ['a3', 'out', 'Instagram', 5000]])
-  assert.deepEqual([l[3].cover, l[3].places.map((p: any) => [p.on, p.views, p.seconds_watched])], ['https://files.example/a.jpg', [['Instagram', 100, 7], ['TikTok', 300, 7]]])
+  assert.deepEqual([l[3].cover, l[3].places.map((p: any) => [p.place, p.number, p.seconds_watched])], ['https://files.example/a.jpg', [['Instagram', 100, 7], ['TikTok', 300, 7]]])
   assert.deepEqual((await x.use('recent_posts', { days_old: 1 })).posts.map((p: any) => p.id), ['a1', 'a3'])
   assert.deepEqual((await x.use('recent_posts', { words: 'moon' })).posts.map((p: any) => p.id), ['a4'])
   for (const code of ['Cx_1-a', '73']) assert.equal((await x.use('one_post', { code })).id, 'a1')
+  assert.equal((await x.use('one_post', { id: 'a2' })).id, 'a1', 'the id at any of its places')
+  await assert.rejects(x.use('one_post', {}), /not among the latest posts/)
   await assert.rejects(x.use('one_post', { code: 'other' }), /not among the latest posts/)
   const w = await x.use('this_week')
   assert.deepEqual([w.posts, w.views, w.best.text, w.next.text], [1, 400, 'Low tide in one minute #reels', 'Spring tide'])
+  await fills('buffer', x.use, { id: 'a1', code: '73', q: 'tide' })
   assert.equal(b.asked, 1, 'its free plan answers about a thousand times a month')
 })
 

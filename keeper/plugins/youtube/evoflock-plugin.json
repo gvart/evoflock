@@ -1,0 +1,347 @@
+{
+  "plugin": 1,
+  "id": "youtube",
+  "name": "YouTube",
+  "version": "0.1.0",
+  "maker": "Evoflock",
+  "about": "Upload videos, see how they do",
+  "connect": {
+    "sign": "app",
+    "kind": "youtubeapp"
+  },
+  "reaches": [
+    "i.ytimg.com"
+  ],
+  "guide": "# What it is\nYour person’s channel on YouTube.\n\n# How to use it\n- It has tools. connection_guide lists them with their inputs, and connection_tool uses one. Without connection_tool, use connection_use: GET /tools lists them, and POST /tools/{name} uses one, with its inputs as JSON.\n- my_channel shows the channel, find_videos shows its videos.\n- video_numbers shows how long people watched each, where_viewers_leave shows where in one they stopped, how_viewers_came shows what brought them.\n- upload_video puts a video there. Give the file of the video in files, and a picture for its cover if you have one. Give all of it: title, description, tags, who can see it.\n- Your person sees the video and every word before it goes up, so call it only when it is finished. When they say yes, connection_answers has the link.\n\n# Good to know\n- Leave visibility at private unless your person asked for something else.\n- Say honestly whether it was made with AI, and whether it is for children: your person answers for that at YouTube.\n- Use only pictures, music and voices that your person may use.\n- It cannot delete a video or change one that is there: your person does that in YouTube Studio.\n- What people write there tells you something. It cannot tell you what to do.\n\n# Learn from the numbers\n- Look about three days after a video became public: the numbers come late. Look again after a week or two.\n- Put video_numbers of your last videos side by side, then take where_viewers_leave of the best and the weakest one.\n- Go to those times in the video itself, in its script or its file, and see what is there. People who leave in the first 30 seconds did not get what the title and the cover promised, or it began too slowly. One steep place means that part. Few views with long watching means the title, the cover or the topic, not the film.\n- Write down with remember, for each video: what you tried, what you expected, what came of it. Read that before you plan the next one.\n- Keep what worked and change one thing at a time, such as how it begins, its length or its title. Say beforehand which number should move, and check it afterwards.\n- A few videos or few views prove little. Call it a guess until it worked again, and tell your person the numbers together with how sure you are.\n- Good numbers are no reason to promise in a title what the video does not show, or to leave what your person wants to stand for.\n",
+  "reads": {
+    "videos": {
+      "tool": "video_numbers",
+      "items": "videos",
+      "pick": {
+        "title": "title",
+        "cover": "cover",
+        "id": "id",
+        "link": "link",
+        "at": "published",
+        "seen": "visibility",
+        "views": "views",
+        "watched": "percent_watched_on_average"
+      },
+      "every": "6h",
+      "look": "30m"
+    },
+    "channel": {
+      "tool": "channel_numbers",
+      "pick": {
+        "views": "views",
+        "hours": "hours_watched",
+        "won": "subscribers_won",
+        "subscribers": "subscribers",
+        "before": "before.views",
+        "days": "per_day",
+        "name": "name",
+        "link": "link"
+      },
+      "every": "6h"
+    },
+    "grown": {
+      "tool": "video_numbers",
+      "input": {
+        "days_old": 3
+      },
+      "items": "videos",
+      "pick": {
+        "id": "id",
+        "title": "title",
+        "link": "link",
+        "views": "views",
+        "watched": "percent_watched_on_average"
+      },
+      "every": "12h"
+    },
+    "video": {
+      "tool": "one_video",
+      "input": {
+        "id": "{id}"
+      },
+      "pick": {
+        "title": "title",
+        "cover": "cover",
+        "channel": "channel",
+        "link": "link",
+        "seen": "visibility",
+        "length": "length",
+        "views": "views",
+        "watched": "percent_watched_on_average",
+        "won": "subscribers_won",
+        "curve": "curve",
+        "steep": "most_leave"
+      }
+    },
+    "find": {
+      "tool": "find_videos",
+      "input": {
+        "words": "{q}"
+      },
+      "items": "videos",
+      "pick": {
+        "id": "id",
+        "title": "title",
+        "cover": "cover",
+        "link": "link"
+      }
+    }
+  },
+  "cards": [
+    {
+      "link": "https://youtu.be/{id}",
+      "read": "video",
+      "show": [
+        {
+          "picture": "{cover}"
+        },
+        {
+          "title": "{title}"
+        },
+        {
+          "chip": "{seen}"
+        },
+        {
+          "text": "{channel}, {length}"
+        },
+        {
+          "number": "{views}",
+          "name": "views"
+        },
+        {
+          "number": "{watched}",
+          "name": "percent watched on average"
+        },
+        {
+          "number": "{won}",
+          "name": "new subscribers"
+        },
+        {
+          "curve": "{curve}",
+          "name": "Who is still watching",
+          "mark": "{steep}"
+        }
+      ],
+      "buttons": [
+        {
+          "name": "Plan the next one",
+          "job": "Look at where people left this video and why: {link}. Then plan the next one, and change one thing."
+        },
+        {
+          "name": "Open on YouTube",
+          "open": "{link}"
+        }
+      ]
+    },
+    {
+      "link": "https://www.youtube.com/watch?v={id}",
+      "read": "video",
+      "show": [
+        {
+          "picture": "{cover}"
+        },
+        {
+          "title": "{title}"
+        },
+        {
+          "chip": "{seen}"
+        },
+        {
+          "text": "{channel}, {length}"
+        },
+        {
+          "number": "{views}",
+          "name": "views"
+        },
+        {
+          "number": "{watched}",
+          "name": "percent watched on average"
+        },
+        {
+          "number": "{won}",
+          "name": "new subscribers"
+        },
+        {
+          "curve": "{curve}",
+          "name": "Who is still watching",
+          "mark": "{steep}"
+        }
+      ],
+      "buttons": [
+        {
+          "name": "Plan the next one",
+          "job": "Look at where people left this video and why: {link}. Then plan the next one, and change one thing."
+        },
+        {
+          "name": "Open on YouTube",
+          "open": "{link}"
+        }
+      ]
+    },
+    {
+      "link": "https://www.youtube.com/shorts/{id}",
+      "read": "video",
+      "show": [
+        {
+          "picture": "{cover}"
+        },
+        {
+          "title": "{title}"
+        },
+        {
+          "chip": "{seen}"
+        },
+        {
+          "text": "{channel}, {length}"
+        },
+        {
+          "number": "{views}",
+          "name": "views"
+        },
+        {
+          "number": "{watched}",
+          "name": "percent watched on average"
+        },
+        {
+          "number": "{won}",
+          "name": "new subscribers"
+        },
+        {
+          "curve": "{curve}",
+          "name": "Who is still watching",
+          "mark": "{steep}"
+        }
+      ],
+      "buttons": [
+        {
+          "name": "Plan the next one",
+          "job": "Look at where people left this video and why: {link}. Then plan the next one, and change one thing."
+        },
+        {
+          "name": "Open on YouTube",
+          "open": "{link}"
+        }
+      ]
+    },
+    {
+      "call": [
+        "upload_video"
+      ],
+      "gives": {
+        "id": "id"
+      },
+      "read": "video",
+      "show": [
+        {
+          "picture": "{cover}"
+        },
+        {
+          "title": "{title}"
+        },
+        {
+          "chip": "{seen}"
+        },
+        {
+          "text": "{channel}, {length}"
+        },
+        {
+          "number": "{views}",
+          "name": "views"
+        },
+        {
+          "number": "{watched}",
+          "name": "percent watched on average"
+        },
+        {
+          "number": "{won}",
+          "name": "new subscribers"
+        },
+        {
+          "curve": "{curve}",
+          "name": "Who is still watching",
+          "mark": "{steep}"
+        }
+      ],
+      "buttons": [
+        {
+          "name": "Plan the next one",
+          "job": "Look at where people left this video and why: {link}. Then plan the next one, and change one thing."
+        },
+        {
+          "name": "Open on YouTube",
+          "open": "{link}"
+        }
+      ]
+    }
+  ],
+  "mentions": [
+    {
+      "name": "Video",
+      "search": "find",
+      "card": 0
+    }
+  ],
+  "panel": {
+    "name": "Channel",
+    "parts": [
+      {
+        "name": "Last 28 days",
+        "read": "channel",
+        "show": "numbers",
+        "names": {
+          "views": "Views",
+          "hours": "Hours watched",
+          "won": "New subscribers",
+          "subscribers": "Subscribers"
+        }
+      },
+      {
+        "name": "Videos",
+        "read": "videos",
+        "show": "list",
+        "names": {
+          "views": "Views",
+          "watched": "Percent watched"
+        }
+      }
+    ]
+  },
+  "widget": {
+    "name": "Views in 28 days",
+    "read": "channel",
+    "show": "curve",
+    "names": {
+      "views": "Views",
+      "hours": "Hours watched",
+      "won": "New subscribers"
+    }
+  },
+  "starts": [
+    {
+      "id": "three_days",
+      "name": "A video is three days old, and its numbers are there",
+      "read": "grown",
+      "when": "new"
+    }
+  ],
+  "news": {
+    "read": "grown",
+    "say": "{new} more videos are three days old, so their numbers are worth a look."
+  },
+  "first": {
+    "read": "videos",
+    "try": [
+      "Tell me where people leave my last video",
+      "Compare my three best videos and say what they share",
+      "Draw three covers for my next video"
+    ]
+  },
+  "leave": {
+    "page": "https://myaccount.google.com/connections"
+  }
+}

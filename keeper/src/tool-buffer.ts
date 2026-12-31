@@ -104,8 +104,8 @@ const DAY = 86_400_000
 const STATE: Record<string, string> = { scheduled: 'planned', needs_approval: 'waiting at Buffer', sending: 'on its way', sent: 'out', error: 'failed' }
 /** of several places, the one that says most about the whole post */
 const FIRST = ['failed', 'on its way', 'waiting at Buffer', 'planned', 'out']
-type Place = { on: string; account: string; state: string; at: string | null; link: string | null; views: number | null; seconds_watched: number | null; likes: number | null; comments: number | null; error?: string }
-type Together = { id: string; text: string; cover: string | null; state: string; at: string | null; link: string | null; on: string; views: number | null; places: Place[] }
+type Place = { place: string; account: string; state: string; at: string | null; link: string | null; /** views */ number: number | null; seconds_watched: number | null; likes: number | null; comments: number | null; error?: string }
+type Together = { id: string; /** of the post at each place */ ids: string[]; text: string; cover: string | null; state: string; at: string | null; link: string | null; on: string; views: number | null; places: Place[] }
 /** The words without hashtags: those are often different for each service. */
 const words = (s: unknown) => String(s ?? '').toLowerCase().replace(/#[\p{L}\p{N}_]+/gu, ' ').replace(/\s+/g, ' ').trim()
 const when = (p: Obj) => Date.parse(String(p.sentAt ?? p.dueAt ?? ''))
@@ -118,11 +118,11 @@ export function together(all: { p: Obj; x: Account }[]): Together[] {
     if (near) near.push(one); else groups.push([one])
   }
   return groups.map((g) => {
-    const places = g.map(({ p, x }): Place => { const n = numbersOf(p) as Record<string, number> | null, of = (k: string) => (typeof n?.[k] === 'number' ? n[k] : null); return { on: SERVICES[x.service]!, account: x.name, state: STATE[String(p.status)] ?? String(p.status), at: p.sentAt ?? p.dueAt ?? null, link: p.externalLink ?? null, views: of('views'), seconds_watched: of('seconds_watched_on_average'), likes: of('likes') ?? of('reactions'), comments: of('comments'), ...(p.error?.message ? { error: plain(p.error.message) } : {}) } })
+    const places = g.map(({ p, x }): Place => { const n = numbersOf(p) as Record<string, number> | null, of = (k: string) => (typeof n?.[k] === 'number' ? n[k] : null); return { place: SERVICES[x.service]!, account: x.name, state: STATE[String(p.status)] ?? String(p.status), at: p.sentAt ?? p.dueAt ?? null, link: p.externalLink ?? null, number: of('views'), seconds_watched: of('seconds_watched_on_average'), likes: of('likes') ?? of('reactions'), comments: of('comments'), ...(p.error?.message ? { error: plain(p.error.message) } : {}) } })
     const cover = g.map(({ p }) => String(p.assets?.[0]?.thumbnail ?? '')).find((u) => u.startsWith('https://')) ?? null
     // the last one that goes out: before that the post is not out everywhere
     const last = [...places].sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1)!
-    return { id: String(g[0]!.p.id), text: plain(g[0]!.p.text), cover, state: FIRST.find((s) => places.some((y) => y.state === s)) ?? places[0]!.state, at: last.at, link: places.find((y) => y.link)?.link ?? null, on: [...new Set(places.map((y) => y.on))].join(', '), views: adds(places.map((y) => y.views)), places }
+    return { id: String(g[0]!.p.id), ids: g.map(({ p }) => String(p.id)), text: plain(g[0]!.p.text), cover, state: FIRST.find((s) => places.some((y) => y.state === s)) ?? places[0]!.state, at: last.at, link: places.find((y) => y.link)?.link ?? null, on: [...new Set(places.map((y) => y.place))].join(', '), views: adds(places.map((y) => y.number)), places }
   }).sort((a, b) => String(b.at).localeCompare(String(a.at)))
 }
 /** What went out and what is planned, on all accounts. Buffer counts every question, on its free plan about 1,000 a month for an
@@ -140,7 +140,7 @@ const recent = (at: At): Promise<{ posts: Together[]; note: string }> => remembe
     try { v = await both(NUMBERS) } catch (err) { if (!(err instanceof Refused) || err.status === 429 || err.message === keyBad(at)) throw err; v = await both(''); missing = err.message }
     for (const e of [...(v.out?.edges ?? []), ...(v.plan?.edges ?? [])] as { node: Obj }[]) { const x = l.find((y) => y.id === e.node.channelId); if (x) found.push({ p: e.node, x }) }
   }
-  return { posts: together(found), note: missing ? `The numbers could not be read: ${missing}` : 'views are those of all places together; the places count differently, so never compare one with the other. Buffer looks at the numbers once a day.' }
+  return { posts: together(found), note: missing ? `The numbers could not be read: ${missing}` : 'number is the views at a place. views are those of all places together; the places count differently, so never compare one with the other. Buffer looks at the numbers once a day.' }
 }, 10 * 60_000)
 /** What names a post in its link at Instagram or TikTok. */
 const codeOf = (link: string | null) => /\/(?:reels?|p|tv|video|photo)\/([\w-]+)/.exec(link ?? '')?.[1] ?? null
@@ -157,8 +157,8 @@ export const BUFFERED: Tool[] = [
   { name: 'recent_posts', about: 'Shows what went out lately and what is planned, on all accounts together, the latest first. The same post on several accounts is one, with its state and numbers at each place.', looks: true, needs: [],
     input: { words: { type: 'string', description: 'only those with these words', maxLength: 100 }, days_old: { type: 'integer', description: 'only those that are out everywhere since at least so many days', minimum: 1, maximum: 365 } },
     async run(a, at) { const { posts: l, note } = await recent(at), w = String(a.words ?? '').toLowerCase().split(/\s+/).filter(Boolean); return answerOf({ posts: l.filter((p) => w.every((y) => p.text.toLowerCase().includes(y)) && (a.days_old === undefined || (p.state === 'out' && at.now - Date.parse(String(p.at)) >= Number(a.days_old) * DAY))), note }) } },
-  { name: 'one_post', about: 'Shows one of the latest posts by its link, with its state and numbers at each place where it is.', looks: true, needs: ['code'], input: { code: { type: 'string', description: 'what names it in its link, after /reel/, /p/ or /video/', maxLength: 60 } },
-    async run(a, at) { const { posts: l, note } = await recent(at), p = l.find((x) => x.places.some((y) => codeOf(y.link) === a.code)); if (!p) throw new Refused(404, 'it is not among the latest posts that went out through Buffer; recent_posts shows them'); return answerOf({ ...p, note }) } },
+  { name: 'one_post', about: 'Shows one of the latest posts by its link or its id, with its state and numbers at each place where it is.', looks: true, needs: [], input: { id: { type: 'string', description: 'its id, from post or recent_posts', maxLength: 100 }, code: { type: 'string', description: 'what names it in its link, after /reel/, /p/ or /video/', maxLength: 60 } },
+    async run(a, at) { const { posts: l, note } = await recent(at), p = l.find((x) => (a.id ? x.ids.includes(String(a.id)) : x.places.some((y) => a.code && codeOf(y.link) === a.code))); if (!p) throw new Refused(404, 'it is not among the latest posts that went out through Buffer; recent_posts shows them'); return answerOf({ ...p, note }) } },
   { name: 'this_week', about: 'Shows the last seven days: how many posts went out, their views together, the best one, and what is planned next.', looks: true, input: {}, needs: [],
     async run(_a, at) {
       const { posts: l, note } = await recent(at), t = (p: Together) => Date.parse(String(p.at)), out = l.filter((p) => p.state === 'out' && at.now - t(p) < 7 * DAY), best = out.filter((p) => p.views !== null).sort((a, b) => b.views! - a.views!)[0], next = l.filter((p) => p.state === 'planned' && t(p) >= at.now).at(-1)
