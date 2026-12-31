@@ -1086,6 +1086,8 @@ pause took. `/api/now` has `pause.until` and `onCall`. The record is `pause.json
 **One day for many**: in `/api/many`, the step `{"creature":2,"do":"day","schedule":[…],"onCall":null}`. `null` leaves that as it
 is; its limits stay in any case, and `undo` gives each its own day back. `pause` takes `until` there too.
 
+**A chat with several agents** is a list: each has its face and its name in its own colour over what it says, and yours stand on blue. What one says within five minutes stands under one name; the time of each comes when the pointer is on it, with Answer, Feel and More. A chat with one agent has bubbles, yours to the right.
+
 **The box you write in** is plain while you type. While you speak, two strands show under it: one in the colour of whom you talk to, and a blue one that swings with your voice. Names of agents and drafts stand out in what you write. Pictures, videos, sounds and files are under the plus sign in Talk, and can be dropped or pasted into the box.
 
 **Your words come first.** What you write in Talk comes before everything else an agent has to do:
@@ -1519,8 +1521,8 @@ You sign in at the service itself, never here: the app keeps no password of thes
 
 | Kind | What you enter | What a creature can do |
 |---|---|---|
-| **YouTube** | nothing, you sign in with Google. Or a Client ID and Client secret of your own from Google first | `my_channel`, `find_videos`, the numbers with `video_numbers`, `where_viewers_leave` and `how_viewers_came`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
-| **Instagram and TikTok** | nothing, you sign in at Buffer, where you connected your accounts. Or a key of Buffer | `list_accounts`, `find_posts` with the numbers of each post, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
+| **YouTube** | nothing, you sign in with Google. Or a Client ID and Client secret of your own from Google first | `my_channel`, `find_videos`, the numbers with `video_numbers`, `where_viewers_leave` and `how_viewers_came`, one video at a glance with `one_video`, the whole channel beside the weeks before with `channel_numbers`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
+| **Instagram and TikTok** | nothing, you sign in at Buffer, where you connected your accounts. Or a key of Buffer | `list_accounts`, `find_posts` with the numbers of each post, what is out and planned on all accounts with `recent_posts`, `one_post` and `this_week`, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
 | **Bluesky** | your name there, such as `robin.bsky.social`, and an [app password](https://bsky.app/settings/app-passwords) | `my_account`, `find_posts` and `read_answers`, and after your yes `post`: up to 300 letters, also with up to 4 pictures (2 MB each) or one video (mp4, 300 MB), or as an answer to a post |
 
 **YouTube with a key of your own**, about five minutes, once. You only need it when you don't want to use Evoflock's:
@@ -1605,8 +1607,13 @@ There is no key to copy. Connect a second account the same way: each stands by i
 If an agent may use two accounts that both reach the same organization, git takes the first of them for it.
 
 **What an agent can do.** It uses git as it knows it (`git clone https://github.com/owner/project`, commit, `git push`) and has tools to list its projects, read issues and
-pull requests, see how the checks went, open an issue or a pull request, and comment. Its commits carry your address without your mailbox (`<number>+<name>@users.noreply.github.com`),
-and pull requests and comments appear in your name at GitHub.
+pull requests, see how the checks went, open an issue or a pull request, and comment. What it makes there is Evoflock's.
+
+**Whose name it carries.** Commits, pull requests and comments show `evoflock[bot]` at GitHub, and in the history of the project each commit has the name of the agent that made it.
+So you see at once what came from an agent, you can approve its pull requests yourself, and Evoflock appears among the contributors once its commits are on the main branch.
+Would you rather have it look like your own work in a project, choose "You" under "Shown as" on the page of the connection. Then all of it carries your name and your address without your mailbox
+(`<number>+<name>@users.noreply.github.com`). A change counts for what is made from then on. It starts with the next wake of an agent for commits, and at once for everything else.
+While evoflock.com has no key of the app (`GITHUB_APP_KEY`), or a home speaks to a site from before this, everything is done in your name and the choice isn't shown.
 
 **What it can never do,** whatever is set: push to the main branch, push tags, change or delete a branch that isn't its own, merge its own work, or change files below `.github/workflows`.
 Protect your main branch at GitHub too, as you would against a mistake of your own.
@@ -1630,6 +1637,8 @@ a branch pushed to a public project can be seen by everybody at once, and checks
 **Who holds the key.** Only your house. Git and the tools of an agent speak to a helper there (`keeper/src/github-git.ts`, `keeper/src/github-app.ts`), which reads what a push would change
 before GitHub gets it, and adds the key. evoflock.com finishes the sign-in and has the key made new every eight hours, because GitHub wants a secret for both that would be none in an app
 everybody can download. What it passes on is locked for your house, and it keeps nothing. Your projects never pass through it. If the site is away for longer than a key lasts, work at GitHub waits.
+To work as Evoflock the house gets another key there, for one project and one hour, when an agent changes something: the site first asks GitHub whether you may push to that project yourself.
+These keys are never written down. If the site can't be reached then, the push or the pull request is refused and the agent is told why; nothing goes out in your name instead. Reading still uses your own sign-in.
 A home brought back from a copy asks you to sign in again, because a key is made new only once.
 
 **To take it back,** remove the connection here, and at GitHub under [Applications](https://github.com/settings/installations).
@@ -1641,10 +1650,11 @@ A home brought back from a copy asks you to sign in again, because a key is made
 | `POST /api/connections/github`, `POST /api/connections/<id>/github` | begins a sign-in, new or again: `{url, state, direct}`. `direct`: the browser finds its way back by itself |
 | `GET /api/connections/github/<state>` | how far it is: `{made}`, the id of the connection or null, and `wrong` |
 | `POST /api/connections/signed` `{address}` | ends it with the address the browser came to. `GET /auth/github` does the same for the browser itself |
-| `GET /api/connections/<id>/projects` | its projects: `id`, `name`, `private`, `link`, `write` (your account may change it), `may` |
+| `GET /api/connections/<id>/projects` | its projects: `id`, `name`, `private`, `link`, `write` (your account may change it), `may`, `by` (`app` or `me`), and beside them `bot`, what Evoflock is called at GitHub, or null |
 | `PATCH /api/connections/<id>` `{projects: {"<id>": "alone" or "ask" or "look"}}` | the setting of single projects |
+| `PATCH /api/connections/<id>` `{by: {"<id>": "app" or "me"}}` | whose name GitHub shows in single projects |
 
-Tested with a stand-in for GitHub and real git, not yet with a real account.
+Signing in, clone, push and a pull request were tried with a real account. Working as `evoflock[bot]` was tried with a stand-in for GitHub and real git only.
 
 ## Telegram on your phone
 
@@ -2077,7 +2087,7 @@ Set them with `roles` when you make or change a project, as `{"<number of the ag
 - **Taken back:** anyone in the team can take back a step that was checked and is done (`project_check` with `do: "take_back"` and what it saw). It goes to its builder again, what rests on it waits, and whoever is in charge is told. So something that is out and breaks things is undone first and looked into after.
 - **What you are shown** stays as you set it: with `show: "each"`, or for the last steps, a result comes to you after it has passed its stations.
 - **Agents use** `project_check` for all of this: `pass`, `send_back` and `take_back`, each with words. An agent with an older engine can build, but can't be a checker or an operator.
-- **A step that is a pull request:** the builder hands it in with `pull_request` (`owner/project#12`, or its address). The checker then has to say which commit it checked (`commit`, all 40 characters), and only that commit can be merged, by the operator the step went to. Sent back or taken back, it has to be checked again before anything is merged. See [GitHub](#github) for the tools.
+- **A step that is a pull request:** the builder hands it in with `pull_request` (`owner/project#12`, or its address). The checker then has to say which commit it checked (`commit`, all 40 characters), and only that commit can be merged, by the operator the step went to. Sent back or taken back, it has to be checked again before anything is merged. The check still holds while the operator asks you about the step or puts it aside, for example while a merge waits for your yes. See [GitHub](#github) for the tools.
 - **Not there yet:** changing build files, and looking by itself whether a deploy held.
 
 ### The page of a project

@@ -27,12 +27,18 @@ const MAY = [['alone', 'By itself'], ['ask', 'Asks you first'], ['look', 'Only r
 /** Asks GitHub. Not with every look of the page at the house, because each one is a call there. */
 export async function loadProjects(cx, id) {
   const keep = (hub) => { if (cx.sub[0] === id) cx.set({ hub }) }
-  try { keep({ id, projects: (await get(`/connections/${id}/projects`)).projects }) } catch (err) { if (err.status !== 401) keep({ id, projects: cx.state.hub?.id === id ? cx.state.hub.projects : null, wrong: sentence(err.message) }) }
+  try { keep({ id, ...(await get(`/connections/${id}/projects`)) }) } catch (err) { if (err.status !== 401) keep({ id, projects: cx.state.hub?.id === id ? cx.state.hub.projects : null, wrong: sentence(err.message) }) }
 }
 async function setMay(cx, x, p, may) {
   const put = (v) => { const h = cx.state.hub; cx.set({ hub: { ...h, projects: h.projects.map((y) => (y.id === p.id ? { ...y, may: v } : y)) } }) }, short = p.name.split('/').at(-1)
   put(may)
   if (!await did(() => patch(`/connections/${x.id}`, { projects: { [p.id]: may } }), may === 'alone' ? `Agents open pull requests in ${short} by themselves. You merge.` : may === 'ask' ? `Agents ask you before each pull request in ${short}.` : `Agents only read ${short}.`)) put(p.may)
+}
+const BY = [['app', 'Evoflock'], ['me', 'You']]
+async function setBy(cx, x, p, by) {
+  const put = (v) => { const h = cx.state.hub; cx.set({ hub: { ...h, projects: h.projects.map((y) => (y.id === p.id ? { ...y, by: v } : y)) } }) }, short = p.name.split('/').at(-1)
+  put(by)
+  if (!await did(() => patch(`/connections/${x.id}`, { by: { [p.id]: by } }), by === 'app' ? `Agents work as Evoflock in ${short}.` : `Agents work in your name in ${short}.`)) put(p.by)
 }
 let watching = null
 /** Back from choosing projects at GitHub: they are looked at again. */
@@ -43,12 +49,13 @@ export function githubPart(cx, x, after) {
   const h = cx.state.hub?.id === x.id ? cx.state.hub : null, l = h?.projects, q = (cx.state.pq ?? '').trim().toLowerCase(), shown = (l ?? []).filter((p) => p.name.toLowerCase().includes(q))
   const owners = new Set((l ?? []).map((p) => p.name.split('/')[0])), again = cx.state.again
   const choose = (cls) => html`<a class=${cls} href=${x.values.choose} target="_blank" rel="noopener" onclick=${() => watch(cx, x.id)}>Choose projects at GitHub${icon('open', 16)}</a>`
+  const byOf = (p) => (!h.bot ? '' : p.write === false ? html`<span></span>` : pick({ value: p.by, options: BY.map(([value, label]) => ({ value, label })), label: `${p.name}, shown at GitHub as`, onchange: (k) => setBy(cx, x, p, k) }))
   const mayOf = (p) => (p.write === false ? html`<span class="sm ghw">Only reads, set at GitHub</span>` : pick({ value: p.may, options: MAY.map(([value, label]) => ({ value, label })), label: p.name, onchange: (k) => setMay(cx, x, p, k) }))
   return html`<section class="bx cnv ghl" key="projects"><div class="tg"><div><h2 class="h2">Projects${l?.length ? html` <span class="sm">${l.length}</span>` : ''}</h2></div>${(l?.length ?? 0) > 12 ? html`<label class="vh" for="pq">Search projects</label><input id="pq" class="fd" type="search" placeholder="Search projects" value=${cx.state.pq ?? ''} oninput=${(e, el) => cx.set({ pq: el.value })}>` : ''}</div>
 ${h?.wrong ? html`<p class="aiw" role="alert">${h.wrong}</p>` : ''}
 ${!h ? html`<p class="asn" role="status">Asking GitHub for your projects</p>` : l && !l.length ? html`<div class="ghn"><p>GitHub shows Evoflock none of your projects yet. Choose there which ones your agents may see.</p>${choose('btn pri')}</div>` : ''}
 ${l?.length ? html`<p class="sm">May an agent open a pull request by itself? Merging is always yours.</p>` : ''}
-${shown.length ? html`<ul class="ghr">${shown.map((p) => html`<li key=${`p-${p.id}`}><div class="ghnm"><a class="el" href=${p.link} target="_blank" rel="noopener" title=${p.name}>${owners.size > 1 ? p.name : p.name.split('/').at(-1)}</a><span class=${`ghv${p.private ? ' in' : ''}`}>${icon(p.private ? 'lock' : GLOBE, 13)}<span>${p.private ? 'Private' : 'Public'}</span></span></div>${mayOf(p)}</li>`)}</ul>` : l?.length ? html`<p class="asn" role="status">No project like that.</p>` : ''}
+${shown.length ? html`${h.bot ? html`<div class="ghh" aria-hidden="true"><span>Shown as</span><span>Pull requests</span></div>` : ''}<ul class=${`ghr${h.bot ? ' by' : ''}`}>${shown.map((p) => html`<li key=${`p-${p.id}`}><div class="ghnm"><a class="el" href=${p.link} target="_blank" rel="noopener" title=${p.name}>${owners.size > 1 ? p.name : p.name.split('/').at(-1)}</a><span class=${`ghv${p.private ? ' in' : ''}`}>${icon(p.private ? 'lock' : GLOBE, 13)}<span>${p.private ? 'Private' : 'Public'}</span></span></div>${byOf(p)}${mayOf(p)}</li>`)}</ul>` : l?.length ? html`<p class="asn" role="status">No project like that.</p>` : ''}
 <div class="ghg">${l?.length ? choose('tx') : ''}${again ? press(cx, how(x.id, () => { cx.set({ again: false }); void loadProjects(cx, x.id); after() }), `Sign in as ${x.values.owner}`, 'btn') : html`<button type="button" class="tx" onclick=${() => cx.set({ again: true })}>Sign in again</button>`}</div></section>`
 }
 /** What stands beside them: the rules that nobody can switch off, and the guide. */

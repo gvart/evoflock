@@ -175,6 +175,51 @@ test('a key that ended is made new, and the jobs hear of new issues', async (t) 
   assert.equal((await x.send({ do: 'connection-add', set: { kind: 'githubapp', name: 'x', values: {} } })).ok, false)
 })
 
+test('agents work as the app Evoflock, and in the name of the person where that is set', async (t) => {
+  const x = await agent(t), by = async (cwd: string) => (await x.git(cwd, 'log', '-1', '--format=%an <%ae>')).out.trim(), pr = { branch: 'fix/clock', title: 'fix: summer time', description: 'It was late.' }
+  x.hub.g.app = { made: [] }
+  // from here on another sign-in, so that nothing is remembered of the site before
+  const s = readStore(x.dir); s.connections[0]!.values.grant = JSON.stringify({ key: 'SENTINEL-second', next: null, until: null }); x.hub.good.add('SENTINEL-second'); saveStore(x.dir, s)
+  assert.ok(await x.its.list())
+  const at = await x.clone('gvart/tide-clock'); await x.commit(at, 'fix/clock')
+  assert.equal(await by(at), 'Moss "the" first <99+evoflock[bot]@users.noreply.github.com>')
+  assert.ok((await x.git(at, 'push', 'origin', 'fix/clock')).ok)
+  assert.equal((await x.use('open_pull_request', { project: 'tide-clock', ...pr })).number, 12)
+  await x.use('comment', { project: 'tide-clock', number: 12, text: 'Hi' })
+  assert.deepEqual([x.hub.g.as, x.hub.g.app.made], [['app', 'app', 'app'], ['gvart/tide-clock']], 'one key for an hour')
+  assert.match((await x.git(at, 'push', 'origin', 'fix/clock:main')).out, /nobody but your person changes main/)
+  // what the app wrote counts as the person's own, what another program wrote does not
+  assert.deepEqual((await x.send({ do: 'connection-news', id: x.id, repo: 'gvart/tide-clock' })).connect!.news!.map((n) => [n.n, n.belongs]), [[4, false], [5, true]])
+  // in the name of the person: the commit, the push and the pull request
+  for (const bad of [{ 100: 'x' }, { a: 'me' }, []]) assert.equal((await x.send({ do: 'connection-change', id: x.id, set: { by: bad } })).ok, false)
+  assert.ok((await x.send({ do: 'connection-change', id: x.id, set: { by: { 100: 'me' } } })).ok)
+  const seen = (await x.send({ do: 'connection-projects', id: x.id })).connect!
+  assert.deepEqual([seen.bot, seen.projects!.map((p) => [p.name, p.by])], ['evoflock[bot]', [['gvart/evoflock', 'app'], ['gvart/tide-clock', 'me']]])
+  assert.ok(await x.its.list()); x.hub.g.as.length = 0
+  await x.commit(at, 'fix/clock')
+  assert.equal(await by(at), 'Moss "the" first <4242+gvart@users.noreply.github.com>')
+  assert.ok((await x.git(at, 'push', 'origin', 'fix/clock')).ok); await x.use('comment', { project: 'tide-clock', number: 12, text: 'Hi' })
+  const other = await x.clone('gvart/evoflock'); await x.commit(other, 'mine')
+  assert.equal(await by(other), 'Moss "the" first <99+evoflock[bot]@users.noreply.github.com>')
+  assert.ok((await x.git(other, 'push', 'origin', 'mine')).ok)
+  assert.deepEqual(x.hub.g.as, ['me', 'me', 'app'])
+})
+
+test('no key of the app: without the site nothing is done in another name, and a site that makes none leaves it as it was', async (t) => {
+  const x = await agent(t), at = await x.clone('gvart/tide-clock'), say = () => x.use('comment', { project: 'tide-clock', number: 3, text: 'Hi' })
+  await x.commit(at, 'mine'); assert.ok((await x.git(at, 'push', 'origin', 'mine')).ok); await say()
+  assert.deepEqual(x.hub.g.as, ['me', 'me'])
+  x.hub.g.app = { made: [], no: 403 }
+  await assert.rejects(say(), /may not work in gvart\/tide-clock under its own name.*in their name, on the page of this connection/)
+  x.hub.g.app.no = 502; await assert.rejects(say(), /only it can give you the key/)
+  x.hub.g.away = true; await assert.rejects(say(), /only it can give you the key/)
+  assert.match((await x.git(at, 'push', 'origin', 'mine:mine2')).out, /only it can give you the key/)
+  assert.deepEqual(x.hub.g.as, ['me', 'me'])
+  // a key that GitHub takes no more is asked for anew, once
+  x.hub.g.away = false; delete x.hub.g.app.no; await say(); x.hub.good.delete('SENTINEL-app-100-1'); await say()
+  assert.deepEqual([x.hub.g.app.made.length, x.hub.g.as.at(-1)], [2, 'app'])
+})
+
 test('what git sends is read as git writes it', () => {
   const o = 'a'.repeat(40), z = '0'.repeat(40), line = (s: string) => (s.length + 4).toString(16).padStart(4, '0') + s
   const b = Buffer.from(`${line(`${z} ${o} refs/heads/x\0 report-status side-band-64k`)}${line(`${o} ${z} refs/heads/y`)}0000PACK`)

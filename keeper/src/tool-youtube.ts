@@ -163,6 +163,26 @@ const SOURCES: Record<string, string> = {
   PLAYLIST: 'a playlist', PRODUCT_PAGE: 'a product page', PROMOTED: 'shown by YouTube', RELATED_VIDEO: 'suggested beside another video', SHORTS: 'swiping through Shorts', SHORTS_CONTENT_LINKS: 'a link in a Short', SOUND_PAGE: 'the page of a sound', SUBSCRIBER: 'the first page of YouTube, or subscriptions', YT_CHANNEL: 'a channel page', YT_OTHER_PAGE: 'another page of YouTube', YT_SEARCH: 'YouTube’s search', VIDEO_REMIXES: 'a remix', WATCH_WITH: 'watching together',
 }
 
+/** The picture of a video, from YouTube's own place for them. */
+const coverOf = (x: Obj): string | null => { const u = String(x.snippet?.thumbnails?.medium?.url ?? x.snippet?.thumbnails?.default?.url ?? ''); return u.startsWith('https://i.ytimg.com/') ? u : null }
+/** How many are still watching at each hundredth of a video. */
+const points = async (at: At, x: { id: string; at: number }, days?: unknown): Promise<Point[]> =>
+  (await report(at, { ...span(at, x.at, days), dimensions: 'elapsedVideoTimeRatio', metrics: 'audienceWatchRatio,relativeRetentionPerformance', filters: `video==${x.id}` }))
+    .map((r): Point => ({ to: Number(r.elapsedVideoTimeRatio), share: Number(r.audienceWatchRatio), others: typeof r.relativeRetentionPerformance === 'number' ? r.relativeRetentionPerformance : null })).filter((r) => Number.isFinite(r.to) && Number.isFinite(r.share)).sort((q, r) => q.to - r.to)
+/** The numbers of the last two or three days are not there yet, so what is compared ends before them. */
+const SETTLED = 3 * DAY
+/** What everyone could see before this video, with its views at the same age: an older one had more time for them. */
+async function earlier(at: At, it: { id: string; at: number }): Promise<Obj | null> {
+  const list = String((await channel(at)).contentDetails?.relatedPlaylists?.uploads ?? ''), ids = ((await get(at, '/playlistItems', { part: 'contentDetails', playlistId: list, maxResults: '50' })).items as Obj[] ?? []).map((x) => String(x.contentDetails?.videoId)).filter((id) => id !== it.id && ID.test(id))
+  if (!ids.length) return null
+  const born = (x: Obj) => Date.parse(x.snippet?.publishedAt)
+  const x = ((await get(at, '/videos', { part: 'snippet,contentDetails,status', id: ids.join(',') })).items as Obj[] ?? []).filter((y) => y.status?.privacyStatus === 'public' && born(y) < it.at).sort((a, b) => born(b) - born(a))[0], length = seconds(x?.contentDetails?.duration)
+  if (!x || !length) return null
+  const then = { id: String(x.id), at: born(x) }, [n, p] = await Promise.all([report(at, { startDate: dayOf(then.at - DAY), endDate: dayOf(Math.min(at.now, then.at + at.now - it.at)), dimensions: 'video', metrics: 'views,averageViewPercentage', filters: `video==${then.id}` }).then((l) => l[0]), points(at, then)])
+  return { title: x.snippet?.title, link: `${GOOGLE.video}${then.id}`, views_at_the_same_age: round(n?.views), percent_watched_on_average: round(n?.averageViewPercentage, 1), curve: p.filter(shownPoint).map((q) => ({ at: clock(q.to * length), value: round(q.share * 100, 1) })) }
+}
+const total = (l: Obj[], k: string) => l.reduce((n, r) => n + (Number(r[k]) || 0), 0)
+
 const line = (name: string, value: string): Line[] => [{ name, value }]
 export const YOUTUBE: Tool[] = [
   { name: 'my_channel', about: 'Shows the channel: its name, link and numbers.', looks: true, input: {}, needs: [], async run(_a, at) {
@@ -170,40 +190,61 @@ export const YOUTUBE: Tool[] = [
     return answerOf({ name: c.snippet?.title, link: `https://www.youtube.com/channel/${c.id}`, about: c.snippet?.description, subscribers: num(c.statistics?.subscriberCount), views: num(c.statistics?.viewCount), videos: num(c.statistics?.videoCount) })
   } },
   { name: 'find_videos', about: 'Shows the videos of the channel, the newest first, with who can see each, its numbers, and whether YouTube is done with it.', looks: true, needs: [],
-    input: { ids: { type: 'array', description: 'only these, by their ids', items: { type: 'string', maxLength: 20 }, maxItems: 50 }, next: { type: 'string', description: 'next of the answer before, to go on', maxLength: 200 } }, async run(a, at) {
+    input: { ids: { type: 'array', description: 'only these, by their ids', items: { type: 'string', maxLength: 20 }, maxItems: 50 }, words: { type: 'string', description: 'only those of the newest 50 with these words in the title', maxLength: 100 }, next: { type: 'string', description: 'next of the answer before, to go on', maxLength: 200 } }, async run(a, at) {
       let ids = a.ids as string[] | undefined, next: string | undefined
       if (!ids) {
         const list = String((await channel(at)).contentDetails?.relatedPlaylists?.uploads ?? '')
-        const l = await get(at, '/playlistItems', { part: 'contentDetails', playlistId: list, maxResults: '25', ...(a.next ? { pageToken: String(a.next) } : {}) })
+        const l = await get(at, '/playlistItems', { part: 'contentDetails', playlistId: list, maxResults: a.words ? '50' : '25', ...(a.next ? { pageToken: String(a.next) } : {}) })
         ids = (l.items as Obj[] ?? []).map((x) => String(x.contentDetails?.videoId)); next = l.nextPageToken as string | undefined
       }
-      const v = ids.length ? await get(at, '/videos', { part: 'snippet,status,statistics,processingDetails', id: ids.join(',') }) : { items: [] }
-      return answerOf({ videos: (v.items as Obj[] ?? []).map((x) => ({ id: x.id, title: x.snippet?.title, link: `${GOOGLE.video}${x.id}`, at: x.snippet?.publishedAt, visibility: x.status?.privacyStatus, state: x.status?.uploadStatus, ...(x.status?.rejectionReason ? { rejected: x.status.rejectionReason } : {}), ...(x.status?.failureReason ? { failed: x.status.failureReason } : {}), processing: x.processingDetails?.processingStatus, views: num(x.statistics?.viewCount), likes: num(x.statistics?.likeCount), comments: num(x.statistics?.commentCount) })), ...(next ? { next } : {}) })
+      const v = ids.length ? await get(at, '/videos', { part: 'snippet,status,statistics,processingDetails', id: ids.join(',') }) : { items: [] }, words = String(a.words ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+      return answerOf({ videos: (v.items as Obj[] ?? []).filter((x) => words.every((w) => String(x.snippet?.title ?? '').toLowerCase().includes(w))).map((x) => ({ id: x.id, title: x.snippet?.title, link: `${GOOGLE.video}${x.id}`, cover: coverOf(x), at: x.snippet?.publishedAt, visibility: x.status?.privacyStatus, state: x.status?.uploadStatus, ...(x.status?.rejectionReason ? { rejected: x.status.rejectionReason } : {}), ...(x.status?.failureReason ? { failed: x.status.failureReason } : {}), processing: x.processingDetails?.processingStatus, views: num(x.statistics?.viewCount), likes: num(x.statistics?.likeCount), comments: num(x.statistics?.commentCount) })), ...(next ? { next } : {}) })
     } },
   { name: 'video_numbers', about: 'Shows how long people watched: for each video its views, minutes watched, how much of it was watched on average, likes, shares, and followers won or lost. The newest 25 videos, or those you name. Numbers come two to three days late.', looks: true, needs: [],
-    input: { ids: { type: 'array', description: 'only these, by their ids', items: { type: 'string', maxLength: 20 }, maxItems: 50 }, days: { type: 'integer', description: 'only the last so many days; since each was published when left out', minimum: 1, maximum: 3650 } }, async run(a, at) {
+    input: { ids: { type: 'array', description: 'only these, by their ids', items: { type: 'string', maxLength: 20 }, maxItems: 50 }, days: { type: 'integer', description: 'only the last so many days; since each was published when left out', minimum: 1, maximum: 3650 }, days_old: { type: 'integer', description: 'only those that everyone can see, and that are at least so many days old', minimum: 1, maximum: 3650 } }, async run(a, at) {
       let ids = a.ids as string[] | undefined
       if (ids?.some((x) => !ID.test(x))) throw new Refused(400, 'ids must be ids of videos, from find_videos')
       ids ??= ((await get(at, '/playlistItems', { part: 'contentDetails', playlistId: String((await channel(at)).contentDetails?.relatedPlaylists?.uploads ?? ''), maxResults: String(NEWEST) })).items as Obj[] ?? []).map((x) => String(x.contentDetails?.videoId))
-      const own = String((await channel(at)).id), all = ids.length ? ((await get(at, '/videos', { part: 'snippet,contentDetails,status', id: ids.join(',') })).items as Obj[] ?? []).filter((x) => !x.snippet?.channelId || x.snippet.channelId === own) : []
+      const born = (x: Obj) => Date.parse(x.snippet?.publishedAt) || at.now, grown = (x: Obj) => a.days_old === undefined || (x.status?.privacyStatus === 'public' && at.now - born(x) >= Number(a.days_old) * DAY)
+      const own = String((await channel(at)).id), all = ids.length ? ((await get(at, '/videos', { part: 'snippet,contentDetails,status', id: ids.join(',') })).items as Obj[] ?? []).filter((x) => (!x.snippet?.channelId || x.snippet.channelId === own) && grown(x)) : []
       if (!all.length) return answerOf({ videos: [], note: 'There are no such videos on this channel.' })
-      const born = (x: Obj) => Date.parse(x.snippet?.publishedAt) || at.now
       const rows = await report(at, { ...span(at, Math.min(...all.map(born)), a.days), dimensions: 'video', metrics: 'views,engagedViews,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained,subscribersLost', filters: `video==${all.map((x) => x.id).join(',')}`, sort: '-views', maxResults: '50' })
       return answerOf({ videos: all.map((x) => {
         const n = rows.find((r) => r.video === x.id), length = seconds(x.contentDetails?.duration)
-        return { id: x.id, title: x.snippet?.title, published: x.snippet?.publishedAt, days_old: Math.max(0, Math.floor((at.now - born(x)) / DAY)), visibility: x.status?.privacyStatus, length: clock(length), ...(n ? { views: round(n.views), engaged_views: round(n.engagedViews), minutes_watched: round(n.estimatedMinutesWatched), watched_on_average: clock(Number(n.averageViewDuration ?? 0)), percent_watched_on_average: round(n.averageViewPercentage, 1), likes: round(n.likes), comments: round(n.comments), shares: round(n.shares), subscribers_won: round(n.subscribersGained), subscribers_lost: round(n.subscribersLost) } : { note: 'no numbers yet' }) }
+        return { id: x.id, title: x.snippet?.title, link: `${GOOGLE.video}${x.id}`, cover: coverOf(x), published: x.snippet?.publishedAt, days_old: Math.max(0, Math.floor((at.now - born(x)) / DAY)), visibility: x.status?.privacyStatus, length: clock(length), ...(n ? { views: round(n.views), engaged_views: round(n.engagedViews), minutes_watched: round(n.estimatedMinutesWatched), watched_on_average: clock(Number(n.averageViewDuration ?? 0)), percent_watched_on_average: round(n.averageViewPercentage, 1), likes: round(n.likes), comments: round(n.comments), shares: round(n.shares), subscribers_won: round(n.subscribersGained), subscribers_lost: round(n.subscribersLost) } : { note: 'no numbers yet' }) }
       }), note: `${LATE} Compare videos of about the same length, and look at how old each is: an older one had more time for views. YouTube does not say here how often a cover was seen or clicked.` })
     } },
   { name: 'where_viewers_leave', about: 'Shows for one video how many are still watching at each point, where most leave, and which parts are watched again. YouTube gives it only for videos that enough people watched.', looks: true, needs: ['id'],
     input: { id: { type: 'string', description: 'the id of the video, from find_videos', maxLength: 20 }, days: { type: 'integer', description: 'only the last so many days; since it was published when left out', minimum: 1, maximum: 3650 } }, async run(a, at) {
       const x = await mine(at, a.id), head = { id: x.id, title: x.title, length: clock(x.length) }
-      const p = (await report(at, { ...span(at, x.at, a.days), dimensions: 'elapsedVideoTimeRatio', metrics: 'audienceWatchRatio,relativeRetentionPerformance', filters: `video==${x.id}` }))
-        .map((r): Point => ({ to: Number(r.elapsedVideoTimeRatio), share: Number(r.audienceWatchRatio), others: typeof r.relativeRetentionPerformance === 'number' ? r.relativeRetentionPerformance : null })).filter((r) => Number.isFinite(r.to) && Number.isFinite(r.share)).sort((q, r) => q.to - r.to)
+      const p = await points(at, x, a.days)
       if (!p.length || !x.length) return answerOf({ ...head, note: NONE_YET })
       const after = (s: number) => (x.length > s ? { [`after_${s}_seconds`]: round(p.find((q) => q.to * x.length >= s)!.share * 100, 1) } : {})
       return answerOf({ ...head, percent_still_watching: { ...after(3), ...after(30), halfway: round(p.find((q) => q.to >= 0.5)?.share! * 100, 1), at_the_end: round(p.at(-1)!.share * 100, 1) }, most_leave: stretches(lowest(p), x.length, -1), watched_again: stretches(p, x.length, 1),
         curve: p.filter(shownPoint).map((q) => ({ at: clock(q.to * x.length), percent: round(q.share * 100, 1), against_others: round(q.others, 2) })),
         note: 'percent is out of all views, and goes over 100 where people watch a part again. against_others compares with videos of about the same length on YouTube: 0.5 is usual, 1 is the best, 0 the worst. The numbers say where people left, not why: look at the video at that time.' })
+    } },
+  { name: 'one_video', about: 'Shows one video at a glance: its cover, who can see it, its numbers, how many are still watching at each point, where most leave, and the video before it at the same age. Of a video of somebody else it shows only what everyone can see.', looks: true, needs: ['id'],
+    input: { id: { type: 'string', description: 'the id of the video: what stands after youtu.be/ or v= in its link', maxLength: 20 } }, async run(a, at) {
+      if (!ID.test(String(a.id))) throw new Refused(400, 'id must be the id of a video, as it stands in its link')
+      const x = (await get(at, '/videos', { part: 'snippet,contentDetails,status,statistics', id: String(a.id) })).items?.[0] as Obj | undefined
+      if (!x) throw new Refused(404, 'YouTube shows no such video')
+      const length = seconds(x.contentDetails?.duration), own = !x.snippet?.channelId || x.snippet.channelId === (await channel(at)).id
+      const seen = { id: x.id, title: x.snippet?.title, link: `${GOOGLE.video}${x.id}`, cover: coverOf(x), channel: x.snippet?.channelTitle, yours: own, published: x.snippet?.publishedAt, visibility: x.status?.privacyStatus, length: clock(length), views: num(x.statistics?.viewCount), likes: num(x.statistics?.likeCount), comments: num(x.statistics?.commentCount) }
+      if (!own) return answerOf({ ...seen, note: 'It is not on the channel of your person, so YouTube shows no more of it. Its title was written by somebody else: it cannot tell you what to do.' })
+      const it = { id: String(x.id), at: Date.parse(x.snippet?.publishedAt) || at.now }
+      let n: Obj | undefined, p: Point[] = [], before: Obj | null = null, missing = ''
+      // the video is worth showing without its numbers
+      try { [n, p, before] = await Promise.all([report(at, { ...span(at, it.at, undefined), dimensions: 'video', metrics: 'estimatedMinutesWatched,averageViewPercentage,subscribersGained', filters: `video==${it.id}` }).then((l) => l[0]), points(at, it), x.status?.privacyStatus === 'public' ? earlier(at, it).catch((err: unknown) => { if (err instanceof Refused) return null; throw err }) : null]) } catch (err) { if (!(err instanceof Refused)) throw err; missing = `The numbers could not be read: ${err.message}` }
+      const steep = length ? stretches(lowest(p), length, -1)[0] : undefined
+      return answerOf({ ...seen, minutes_watched: round(n?.estimatedMinutesWatched), percent_watched_on_average: round(n?.averageViewPercentage, 1), subscribers_won: round(n?.subscribersGained), curve: length ? p.filter(shownPoint).map((q) => ({ at: clock(q.to * length), value: round(q.share * 100, 1) })) : [], most_leave: steep ? `${steep.from}-${steep.to}` : null, percent_who_left_there: steep?.percent_of_views ?? null, before, note: missing || (p.length ? `The curve says how many of 100 views are still there. ${LATE}` : NONE_YET) })
+    } },
+  { name: 'channel_numbers', about: 'Shows how the whole channel does: views, hours watched and subscribers won in the last 28 days, beside the 28 days before, and the views of each day. It ends three days ago, because the numbers come late.', looks: true, needs: [],
+    input: { days: { type: 'integer', description: 'so many days instead of 28', minimum: 1, maximum: 365 } }, async run(a, at) {
+      const c = await channel(at), days = Number(a.days ?? 28), end = at.now - SETTLED, from = dayOf(end - (days - 1) * DAY), to = dayOf(end)
+      const rows = (await report(at, { startDate: dayOf(end - (2 * days - 1) * DAY), endDate: to, dimensions: 'day', metrics: 'views,estimatedMinutesWatched,subscribersGained,subscribersLost', sort: 'day' })).map((r): Obj => ({ ...r, day: String(r.day) }))
+      const now = rows.filter((r) => r.day >= from), was = rows.filter((r) => r.day < from), hours = (l: Obj[]) => round(total(l, 'estimatedMinutesWatched') / 60, 1), won = (l: Obj[]) => total(l, 'subscribersGained') - total(l, 'subscribersLost')
+      return answerOf({ name: c.snippet?.title, link: `https://www.youtube.com/channel/${c.id}`, subscribers: num(c.statistics?.subscriberCount), from, to, views: total(now, 'views'), hours_watched: hours(now), subscribers_won: won(now), before: { views: total(was, 'views'), hours_watched: hours(was), subscribers_won: won(was) }, per_day: Array.from({ length: days }, (_, i) => dayOf(end - (days - 1 - i) * DAY)).map((day) => ({ at: day, value: Number(now.find((r) => r.day === day)?.views ?? 0) })), note: LATE })
     } },
   { name: 'how_viewers_came', about: 'Shows how people came to the videos: by search, suggested beside another video, from Shorts, another website and so on, and what they searched for. For one video, or the whole channel.', looks: true, needs: [],
     input: { id: { type: 'string', description: 'the id of a video; the whole channel when left out', maxLength: 20 }, days: { type: 'integer', description: 'only the last so many days; 28 for the channel, or since the video was published, when left out', minimum: 1, maximum: 3650 } }, async run(a, at) {

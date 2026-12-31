@@ -3,13 +3,13 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { May, Values } from './connection-kinds.ts'
 import { Refused } from './formats.ts'
-import { api, findProject, GITHUB, projectOf, settingOf, stricter, withKey, type Obj, type Project, type Projects } from './github-app.ts'
+import { api, byOf, findProject, GITHUB, projectOf, settingOf, stricter, withKey, type Bys, type Project, type Projects } from './github-app.ts'
 
 /** git over the relay: an agent clones, fetches and pushes with the git it knows, and the key is added here. What it pushes is read before
  *  it goes on. It may make branches and change those it made. The main branch, tags and the branches of others stay as they are,
  *  whatever it was told and whatever a project is set to. */
 export type Branches = { ownerOf(repo: number, branch: string): { creature: number; life: number } | null; own(repo: number, branch: string, by: { creature: number; life: number }): void; drop(repo: number, branch: string): void }
-export type GitCall = { values: Values; projects: Projects | undefined; /** by the connection and the policies */ may: May; me: { creature: number; life: number }; branches: Branches | null; /** told before a push goes on; it gives back who hears how that went */ count(what: string): (status: number | null) => void }
+export type GitCall = { values: Values; projects: Projects | undefined; /** as whom it works in single projects */ by?: Bys | undefined; /** by the connection and the policies */ may: May; me: { creature: number; life: number }; branches: Branches | null; /** told before a push goes on; it gives back who hears how that went */ count(what: string): (status: number | null) => void }
 const ADDRESS = /^\/([\w-]{1,100})\/([\w.-]{1,100}?)(?:\.git)?\/(info\/refs|git-upload-pack|git-receive-pack)$/
 const MAX_HEAD = 1024 * 1024, MAX_SAID = 4 * 1024 * 1024
 const LONG_MS = 60 * 60_000
@@ -101,7 +101,8 @@ export async function gitRoute(req: IncomingMessage, res: ServerResponse, to: { 
       ...(body ? { 'content-type': said('content-type') ?? `application/x-${service}-request`, ...(said('content-encoding') === 'gzip' ? { 'content-encoding': 'gzip' } : {}) } : {}), ...(key ? { authorization: `Basic ${Buffer.from(`x-access-token:${key}`).toString('base64')}` } : {}) }, ...(body ? { body: body as any, duplex: 'half' } : {}) } as RequestInit)
     // one that everybody can see, and that was not chosen here, is read as anybody reads it. What is sent can be sent only once: the first
     // question, a moment before, has seen to it that the key is good
-    return !p ? call(null) : body ? withKey(o.values, once(call)) : withKey(o.values, call)
+    const as = pushes && p && byOf(o.by, p.id) === 'app' ? p : null
+    return !p ? call(null) : body ? withKey(o.values, once(call), as) : withKey(o.values, call, as)
   }
   const refused = async (r: Response) => {
     await r.body?.cancel()

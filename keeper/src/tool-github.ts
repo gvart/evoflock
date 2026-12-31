@@ -1,4 +1,4 @@
-import { api, findProject, NOT_CHOSEN, projectsOf, rawOf, settingOf, type Obj, type Project } from './github-app.ts'
+import { api, byOf, findProject, NOT_CHOSEN, projectsOf, rawOf, settingOf, type Obj, type Project } from './github-app.ts'
 import type { May, Values } from './connection-kinds.ts'
 import { Refused } from './formats.ts'
 import { answerOf, type At, type Line, type Tool } from './tool-kit.ts'
@@ -23,6 +23,8 @@ const inProject = async (a: Obj, at: At): Promise<May> => settingOf(at.projects,
 const issue = (i: Obj) => ({ number: i.number, title: i.title, state: i.state, by: i.user?.login, at: i.created_at, labels: (i.labels ?? []).map((l: any) => l?.name ?? l), comments: i.comments, ...(i.pull_request ? { is_pull_request: true } : {}), link: i.html_url })
 const said = (c: Obj) => ({ id: c.id, by: c.user?.login, at: c.created_at ?? c.submitted_at, text: cut(c.body, 8000), ...(c.path ? { file: c.path, line: c.line ?? c.original_line } : {}), ...(c.state ? { says: String(c.state).toLowerCase() } : {}) })
 const branchOf = (v: unknown) => String(v).trim().replace(/^refs\/heads\//, '')
+/** As whom something is written there: the project, when it is the app Evoflock and not the person. */
+const asApp = (at: At, p: Project) => (byOf(at.by, p.id) === 'app' ? p : null)
 const at2 = (p: Project, rest: string) => `/repos/${p.name}${rest}`
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 
@@ -90,7 +92,7 @@ export const GITHUB_TOOLS: Tool[] = [
     async run(a, at) {
       const p = await projectFor(a, at), branch = branchOf(a.branch), into = branchOf(a.into ?? p.main)
       owned(p, branch, at)
-      const x = await api(at.values, at.signal, at2(p, '/pulls'), { title: a.title, body: a.description, head: branch, base: into, draft: a.draft === true })
+      const x = await api(at.values, at.signal, at2(p, '/pulls'), { title: a.title, body: a.description, head: branch, base: into, draft: a.draft === true }, 'POST', asApp(at, p))
       return { ...answerOf({ number: x.number, link: x.html_url }), say: `Pull request ${x.number}: ${x.html_url}` }
     } },
   { name: 'change_pull_request', about: 'Changes the title or the description of a pull request of yours, or closes it. New commits you push with git are in it by themselves.', looks: false, does: 'changes', wants: 'change a pull request', needs: ['project', 'number'],
@@ -100,20 +102,20 @@ export const GITHUB_TOOLS: Tool[] = [
     async run(a, at) {
       const { p } = await ownPull(a, at), set = { ...(a.title === undefined ? {} : { title: a.title }), ...(a.description === undefined ? {} : { body: a.description }), ...(a.close === true ? { state: 'closed' } : {}) }
       if (!Object.keys(set).length) throw new Refused(400, 'give a title, a description or close')
-      const x = await api(at.values, at.signal, at2(p, `/pulls/${a.number}`), set, 'PATCH')
+      const x = await api(at.values, at.signal, at2(p, `/pulls/${a.number}`), set, 'PATCH', asApp(at, p))
       return answerOf({ number: x.number, state: x.state, link: x.html_url })
     } },
   { name: 'open_issue', about: 'Writes a new issue in a project.', looks: false, does: 'sends', wants: 'open an issue', needs: ['project', 'title', 'text'],
     input: { project: PROJECT, title: { type: 'string', description: 'its title', maxLength: 250 }, text: { type: 'string', description: 'what it says', maxLength: TEXT } },
     may: inProject,
     async shows(a, at) { return { project: seen(await projectFor(a, at)) } },
-    async run(a, at) { const p = await projectFor(a, at), x = await api(at.values, at.signal, at2(p, '/issues'), { title: a.title, body: a.text }); return { ...answerOf({ number: x.number, link: x.html_url }), say: `Issue ${x.number}: ${x.html_url}` } } },
+    async run(a, at) { const p = await projectFor(a, at), x = await api(at.values, at.signal, at2(p, '/issues'), { title: a.title, body: a.text }, 'POST', asApp(at, p)); return { ...answerOf({ number: x.number, link: x.html_url }), say: `Issue ${x.number}: ${x.html_url}` } } },
   { name: 'comment', about: 'Says something below an issue or a pull request, or answers a remark on a line of a pull request.', looks: false, does: 'sends', wants: 'write a comment', needs: ['project', 'number', 'text'],
     input: { project: PROJECT, number: NUMBER, text: { type: 'string', description: 'what you say', maxLength: TEXT }, answers: { type: 'integer', description: 'the id of a remark in on_lines of read_pull_request, to answer right there', minimum: 1 } },
     may: inProject,
     async shows(a, at) { return { project: seen(await projectFor(a, at)), number: await titled(a, at), answers: a.answers ? 'a remark on one of its lines' : null } },
     async run(a, at) {
-      const p = await projectFor(a, at), x = await api(at.values, at.signal, at2(p, a.answers ? `/pulls/${a.number}/comments/${a.answers}/replies` : `/issues/${a.number}/comments`), { body: a.text })
+      const p = await projectFor(a, at), x = await api(at.values, at.signal, at2(p, a.answers ? `/pulls/${a.number}/comments/${a.answers}/replies` : `/issues/${a.number}/comments`), { body: a.text }, 'POST', asApp(at, p))
       return { ...answerOf({ id: x.id, link: x.html_url }), say: `Said: ${x.html_url}` }
     } },
   // ---- what a team sends out: only what somebody else has checked, and only by whoever does that in the team (see projects.ts)
@@ -136,7 +138,7 @@ export const GITHUB_TOOLS: Tool[] = [
       if (failed.length) throw new Refused(409, `its checks failed: ${failed.map(([c]) => String(c).slice(0, 60)).slice(0, 5).join(', ')}. Send the step back with project_check and say which`)
       if (running.length) throw new Refused(409, `its checks still run: ${running.map(([c]) => String(c).slice(0, 60)).slice(0, 5).join(', ')}. Rest and look again in a few minutes`)
       const repo = await get(''), method = a.method ?? (repo.allow_squash_merge !== false ? 'squash' : repo.allow_merge_commit !== false ? 'merge' : 'rebase')
-      const r = await api(at.values, at.signal, at2(p, `/pulls/${n}/merge`), { sha: commit, merge_method: method }, 'PUT')
+      const r = await api(at.values, at.signal, at2(p, `/pulls/${n}/merge`), { sha: commit, merge_method: method }, 'PUT', asApp(at, p))
       return { ...answerOf({ merged: r.merged !== false, commit: r.sha, into: p.main, note: 'It is in. See that it holds where it runs, then say so with project_check' }), say: `Merged pull request ${n} of ${p.name}` }
     } },
   { name: 'start_workflow', about: 'Starts a workflow of a project by hand, such as the one that deploys it or the one that puts an earlier version back. Only for whoever sends things out in a team. It must be a workflow that can be started by hand (workflow_dispatch). Look how it went with read, at /actions/runs.', looks: false, does: 'changes', wants: 'start a workflow', needs: ['project', 'workflow'],
@@ -149,7 +151,7 @@ export const GITHUB_TOOLS: Tool[] = [
       if (!/^[\w.-]{1,200}\.ya?ml$/.test(file)) throw new Refused(400, 'workflow must be the name of its file, such as deploy.yml')
       let inputs: Obj = {}
       if (a.inputs !== undefined) { try { inputs = JSON.parse(String(a.inputs)) } catch { throw new Refused(400, 'inputs must be JSON') } if (typeof inputs !== 'object' || inputs === null || Array.isArray(inputs) || Object.values(inputs).some((v) => typeof v !== 'string')) throw new Refused(400, 'inputs must be names with texts') }
-      await api(at.values, at.signal, at2(p, `/actions/workflows/${encodeURIComponent(file)}/dispatches`), { ref: branchOf(a.branch ?? p.main), inputs })
+      await api(at.values, at.signal, at2(p, `/actions/workflows/${encodeURIComponent(file)}/dispatches`), { ref: branchOf(a.branch ?? p.main), inputs }, 'POST', asApp(at, p))
       return { ...answerOf({ started: file, on: branchOf(a.branch ?? p.main), note: `It takes a moment to appear. See how it goes with read, path /actions/workflows/${file}/runs?per_page=3` }), say: `Started ${file} of ${p.name}` }
     } },
   { name: 'revert_pull_request', about: 'Takes back a pull request that your team sent out and that breaks things: it opens a pull request that undoes it, and merges that at once. Anyone in the team may do this, and should before looking for the cause. Say so in the project too, with project_check and take_back, so that the work is built and checked again.', looks: false, does: 'changes', wants: 'take back a pull request', needs: ['project', 'number'],
@@ -161,14 +163,14 @@ export const GITHUB_TOOLS: Tool[] = [
       if (!at.delivery?.undoes(p.name, n) && !at.delivery?.passed(p.name, n)) throw new Refused(403, 'only a pull request that went out through a team you are in can be taken back here. For anything else, tell your person')
       const x = await api(at.values, at.signal, at2(p, `/pulls/${n}`))
       if (!x.merged) throw new Refused(409, 'this pull request was not merged, so there is nothing to take back')
-      const g = await api(at.values, at.signal, '/graphql', { query: 'mutation($id: ID!, $title: String) { revertPullRequest(input: { pullRequestId: $id, title: $title }) { revertPullRequest { number url headRefOid } } }', variables: { id: x.node_id, title: `Revert "${String(x.title).slice(0, 200)}"` } })
+      const g = await api(at.values, at.signal, '/graphql', { query: 'mutation($id: ID!, $title: String) { revertPullRequest(input: { pullRequestId: $id, title: $title }) { revertPullRequest { number url headRefOid } } }', variables: { id: x.node_id, title: `Revert "${String(x.title).slice(0, 200)}"` } }, 'POST', asApp(at, p))
       const made = g?.data?.revertPullRequest?.revertPullRequest
       if (!made?.number) throw new Refused(502, `GitHub could not make the pull request that takes it back${g?.errors?.[0]?.message ? `: ${String(g.errors[0].message).slice(0, 200)}` : ''}. Take it back with git instead: git revert on a branch of your own, and a pull request`)
       // it puts back what was there, and was checked, before: it needs no check of its own
       at.delivery!.allow(p.name, Number(made.number), String(made.headRefOid))
-      if (a.why) await api(at.values, at.signal, at2(p, `/issues/${made.number}/comments`), { body: String(a.why) }).catch(() => null)
+      if (a.why) await api(at.values, at.signal, at2(p, `/issues/${made.number}/comments`), { body: String(a.why) }, 'POST', asApp(at, p)).catch(() => null)
       try {
-        const r = await api(at.values, at.signal, at2(p, `/pulls/${made.number}/merge`), { sha: made.headRefOid, merge_method: 'squash' }, 'PUT')
+        const r = await api(at.values, at.signal, at2(p, `/pulls/${made.number}/merge`), { sha: made.headRefOid, merge_method: 'squash' }, 'PUT', asApp(at, p))
         return { ...answerOf({ taken_back: n, by: made.number, merged: r.merged !== false, link: made.url }), say: `Took back pull request ${n} of ${p.name}` }
       } catch (err) {
         if (!(err instanceof Refused) || err.status >= 500) throw err

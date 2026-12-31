@@ -1022,6 +1022,14 @@ test('a step carries its pull request, the check says which commit it saw, and o
   act(3, 'pass', { step: 1, text: 'Tried it.', commit: C.toUpperCase() })
   assert.deepEqual(all.delivery().passes, [{ repo: 'gvart/tide-clock', number: 12, commit: C, ...me(4) }], 'for whoever sends it out, and nobody else')
   assert.equal((all.seenBy(me(4))!.projects[0] as any).steps[0].checkedAt, C)
+  // while the merge waits for the person's yes, the one who sends it out may put the step aside or ask about it: the check still holds
+  act(4, 'leave', { step: 1, text: 'The merge waits for a yes.' })
+  assert.equal(all.delivery().passes.length, 1, 'put aside, still checked')
+  act(4, 'take', { step: 1 })
+  act(4, 'ask', { step: 1, text: 'May I merge it?' })
+  assert.equal(all.delivery().passes.length, 1, 'asked about, still checked')
+  all.stepAnswer(p.id, all.get(p.id).steps[0]!.id, { text: 'Yes.' })
+  assert.equal(all.delivery().passes.length, 1)
   // the operator sends it back: nothing may be merged until it is checked again, and the pull request stays with the step
   act(4, 'send_back', { step: 1, text: 'It does not build.' })
   assert.deepEqual(all.delivery().passes, [])

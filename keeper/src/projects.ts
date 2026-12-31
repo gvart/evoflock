@@ -499,7 +499,8 @@ export class Projects {
   /** What the teams allow at GitHub now, for the relay, which makes the calls there: which pull request may be merged by whom, at which commit; which may be taken back by whom; and who sends things out. */
   delivery(): { passes: (Life & { repo: string; number: number; commit: string })[]; undo: (Life & { repo: string; number: number })[]; operators: Life[] } {
     const at = (pull: string) => { const [repo, n] = pull.split('#'); return { repo: repo!, number: Number(n) } }
-    const passes = this.all<Step>("SELECT s.* FROM steps s JOIN projects p ON p.id = s.project WHERE p.state = 'running' AND s.station = 'out' AND s.pull IS NOT NULL AND s.commit_sha IS NOT NULL AND s.checked_by IS NOT NULL AND s.state IN ('ready', 'working')")
+    // a merge can wait for the person's yes; whoever sends it out may ask them about the step or put it aside meanwhile, and the check still holds
+    const passes = this.all<Step>("SELECT s.* FROM steps s JOIN projects p ON p.id = s.project WHERE p.state = 'running' AND s.station = 'out' AND s.pull IS NOT NULL AND s.commit_sha IS NOT NULL AND s.checked_by IS NOT NULL AND (s.state IN ('ready', 'working', 'asks') OR (s.state = 'waits' AND s.aside IS NOT NULL))")
       .filter((s) => !(s.checked_by === s.built_by && s.checked_life === s.built_life)).map((s) => ({ ...at(s.pull!), commit: s.commit_sha!, creature: s.who, life: s.who_life }))
     const undo = this.all<Life & { pull: string }>("SELECT t.creature, t.life, s.pull FROM steps s JOIN projects p ON p.id = s.project JOIN team t ON t.project = p.id AND t.left_at IS NULL WHERE p.state = 'running' AND s.pull IS NOT NULL AND s.checked_by IS NOT NULL AND (s.state = 'done' OR s.station = 'out') AND s.since >= ?", this.now() - 30 * DAY)
       .map((x) => ({ ...at(x.pull), creature: x.creature, life: x.life }))
