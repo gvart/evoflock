@@ -35,7 +35,7 @@ const PAGES = {
 const OF = new Map(Object.entries(PAGES).flatMap(([f, l]) => l.map((p) => [p, f])))
 /** The feature a page belongs to when that one is switched off, as one of FEATURES; null when the page is to be seen. */
 export function hiddenBy(page) {
-  const f = page === 'lab' ? (has('lab') || has('breed') ? null : 'lab') : OF.get(page)
+  const f = page === 'lab' || page === 'lab-now' ? (has('lab') || has('breed') ? null : 'lab') : OF.get(page)
   return f && !has(f) ? FEATURES.find((x) => x.id === f) : null
 }
 
