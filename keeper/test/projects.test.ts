@@ -1193,3 +1193,24 @@ test('whoever sends things out is woken to look at how it runs, as often as a pr
   assert.equal(all.get(p.id).steps[0]!.n, n, 'before what was on the list')
   void act
 })
+
+test('a team that was handed a project without an end goes on by itself: the next on the list begins when nobody is at anything', () => {
+  const { all, act, news, states } = world()
+  const p = all.create({ ...HANDED, endless: true, rhythm: { zone: 'UTC' } })
+  act(1, 'plan', { steps: [{ title: 'Fix the history file', who: 'Moss' }, { title: 'Fix the symbols', who: 'Moss' }, { title: 'Write the report', who: 'Alba' }] })
+  // the first begins with the plan, and one at a time
+  assert.deepEqual([all.get(p.id).state, states(p.id)], ['running', ['ready', 'waits', 'waits']])
+  news(1); news(2); news(3)
+  act(2, 'hand_in', { step: 1, text: 'It keeps the file.', helped: 'yes', learned: 'Unreadable is not empty.' })
+  assert.deepEqual(states(p.id), ['ready', 'waits', 'waits'], 'while it is checked nothing else begins')
+  act(3, 'pass', { step: 1, text: 'Tried it with a broken file.' })
+  // nobody had to hand it out: the builder is woken for the next one
+  assert.deepEqual(states(p.id), ['ready', 'waits', 'done'])
+  assert.ok(news(2).some((n) => n[0] === 'step' && n[1] === 2 && n[2] === true), 'the builder is woken for step 2')
+  act(2, 'hand_in', { step: 2, text: 'Symbols count.', helped: 'yes', learned: 'Compare after trimming only spaces.' })
+  news(1)
+  act(3, 'pass', { step: 2, text: 'Tried 35 against 3.5.' })
+  // what is left belongs to whoever is in charge: it is woken to go on, and nothing is handed to it
+  assert.deepEqual(states(p.id).filter((s) => s !== 'done'), ['waits'])
+  assert.ok(news(1).some((n) => n[0] === 'turn' && n[2] === true), 'whoever is in charge is woken for its turn')
+})
