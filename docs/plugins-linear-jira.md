@@ -1,6 +1,6 @@
 # What Linear and Jira offer
 
-For `keeper/plugins/linear`, and for the plugin of Jira, which waits for the format (below). Looked up on 2026-12-31 in Linear's and
+For `keeper/plugins/linear` and `keeper/plugins/jira`. Looked up on 2026-12-31 in Linear's and
 Atlassian's documentation and in what other clients publish about these servers. Both list their tools only to somebody who signed
 in, and nobody has signed in there from Evoflock yet. So the marks for reading and the names in the answers are to be checked with a
 real account.
@@ -18,7 +18,9 @@ real account.
 - How the new names are written (capitals) is a guess: the list has them in small letters only. Their inputs are partly objects.
 - `list_issues` takes `assignee: "me"`, one `state` (a kind such as `started`, a name or an id), `label`, `query` and `limit`.
 - An issue's `id` in the answers is its key, such as `WEB-214`, and `status` is plain text. That `assignee` is a plain name is not seen.
-- One state only can be asked for, so the tile counts what has begun. The board shows finished ones too.
+- One state only can be asked for, so finished ones are left out by their kind (`statusType`), which is not seen either. Without it
+  they would be counted too.
+- That `list_projects` answers with `projects`, each with `id` and `name`, is not seen.
 - `https://mcp.linear.app/mcp/readonly` is the same server without the tools that change something.
 
 ## Jira
@@ -31,16 +33,19 @@ real account.
 | Shown at once: `getAccessibleAtlassianResources`, `atlassianUserInfo`, `searchJiraIssuesUsingJql`, `getJiraIssue`, `listJiraIssueComments` | Shown at once: `createJiraIssue`, `editJiraIssue`, `transitionJiraIssue`, `addOrEditJiraIssueComment` |
 | Through `executeRead`: `listJiraProjects`, `listJiraIssueTransitions`, `listJiraStatuses`, `listJiraBoards`, `getJiraBoardSprintData` and more | Through `executeWrite`: `createJiraIssueLink`, `manageJiraSprint`, `watchJiraIssue` and more |
 
-- Every tool wants a `cloudId`, the number of the site, which `getAccessibleAtlassianResources` gives. So a read needs a value that is
-  chosen once, at the sign-in.
-- A link has the site as the first part of its host: `https://<site>.atlassian.net/browse/SHOP-482`. A card's link cannot say that yet.
+- Every tool wants a `cloudId`, the number of the site, which `getAccessibleAtlassianResources` gives. So a site is
+  chosen once, at the sign-in. Whether the answer itself is the list, as the plugin takes it, is not seen.
+- `listJiraProjects` is not among the tools shown at once, so reads go to the address with `?tools=all`. What it answers with is not
+  seen: the plugin looks at `values` and `projects`.
+- A link has the site as the first part of its host: `https://<site>.atlassian.net/browse/SHOP-482`.
 - A search answers with `issues.nodes[]`, the fields of each below `fields` (`summary`, `status.name`, `assignee`). One issue was seen in
   two different forms, so a card is better filled by a search for its key.
-- What comes from a link or from `@` goes into Jira's query language. Its `"` and `\` must be made harmless first.
-- People report to Atlassian that a search gives only five issues and no way to the next ones (JRACLOUD-99221).
+- What comes from a link or from `@` goes into Jira's query language. The home only lets harmless letters through (docs/plugins.md).
+- People report to Atlassian that a search gives only five issues and no way to the next ones (JRACLOUD-99221). Until that is
+  mended, the tile and the strip can show too few.
 - Deleting is switched off at Atlassian unless an administrator allows it, and our sign-in does not ask for it.
 
-What the plugin will ask, once the format can say it:
+What the plugin asks:
 
 | For | Query |
 | --- | --- |
