@@ -59,6 +59,13 @@ test('an event: its day, its time, how long until it, and the day around it', ()
   assert.match(out, /<i>THU<\/i><b>31<\/b>/); assert.match(out, /14:00 to 14:45/); assert.match(out, /aria-label="in 38 minutes"/); assert.match(out, />Printer<\/span>/); assert.doesNotMatch(out, /No time/)
   assert.doesNotMatch(text(card(c, { ...item, start: '2026-12-31T12:00:00Z' }, o)), /k-ring/, 'what has begun counts down no more')
 })
+test('a button is drawn only where pressing it does something', () => {
+  const c = { show: [{ title: '{title}' }], buttons: [{ name: 'Explain', job: 'Explain {title}' }, { name: 'Merge', tool: 'merge' }] }, names = (x: object) => [...text(card(c, { title: 'T' }, { ...o, ...x })).matchAll(/<button[^>]*>([^<]+)</g)].map((m) => m[1])
+  assert.deepEqual(names({}), [], 'no page to press on, no buttons')
+  assert.deepEqual(names({ press: () => {} }), ['Explain', 'Merge'])
+  assert.deepEqual(names({ press: () => {}, can: (b: { job?: string }) => b.job !== undefined }), ['Explain'])
+})
+
 test('bars of times: each as long as it took, the oldest on the left, whatever order the service gave', () => {
   const c = { show: [{ bars: '{last}', end: 'end', name: 'The last builds here' }] }
   const last = [{ value: '2026-12-31T12:00:00Z', end: '2026-12-31T12:01:00Z', state: 'failure' }, { value: '2026-12-31T10:00:00Z', end: '2026-12-31T10:02:00Z', state: 'success' }]

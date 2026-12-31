@@ -36,6 +36,7 @@ import { staysSoon } from '../lib/temporary.js'
 import { APP, boxOf, entriesIn, idOf, isOpen, leaveWait, lineOf, linesIn, mark, said as saidThere, stops, wantWait } from '../lib/waiting.js'
 
 import { linkCards } from '../lib/link-cards.js'
+import { put } from '../lib/blocks.js'
 import { sign } from './connections-brands.js'
 const kept = { get: () => { try { return localStorage.getItem('room') } catch { return null } }, set: (id) => { try { localStorage.setItem('room', String(id)) } catch { /* private window */ } } }
 
@@ -169,7 +170,9 @@ const alone = (m) => (m.only ? html` <b class="tol">only to ${m.creature === nul
 const star = () => html`<span role="img" aria-label="Kept" class="tkp">${icon('star', 16, 2)}</span>`
 /** The faces on one that is not in front: small, to look at. */
 const felt = (m) => (m.faces.length ? html` <span class="tft" role="img" aria-label=${`Felt: ${m.faces.map((f) => f.face).join(', ')}`}>${m.faces.slice(0, 4).map((f) => face(f.face, 20))}</span>` : '')
-const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${aloud(m) ? media(m.files) : ''}${m.did?.report ? reportCard(m) : m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>${linkCards(m.text, () => cx.draw(), { sign })}` : ''}${choices(m)}${aloud(m) || isWork(m) ? '' : media(others(m))}`}`
+/** A button of a card that gives work: its words go into the box of that chat, for the person to read, change and send. Nothing starts by the press alone. */
+const giveJob = (cx, m, b, item) => { const d = draftOf(m.room), text = put(b.job, item); if (!text) return; d.text = d.text?.trim() ? `${d.text.trimEnd()}\n${text}` : text; cx.draw(); box(cx) }
+const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${aloud(m) ? media(m.files) : ''}${m.did?.report ? reportCard(m) : m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>${linkCards(m.text, () => cx.draw(), { sign, can: (b) => typeof b.job === 'string', press: (b, item) => giveJob(cx, m, b, item) })}` : ''}${choices(m)}${aloud(m) || isWork(m) ? '' : media(others(m))}`}`
 /** What an agent sent stands under its words as cards; without words the cards are all there is. */
 const worksOf = (cx, m) => (isWork(m) ? workCards(m, { keep: () => keep(m), change: () => answer(cx, m) }) : '')
 const wordless = (m) => isWork(m) && !m.text && !m.answers

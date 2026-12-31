@@ -102,7 +102,8 @@ export function card(c, item, o = {}) {
   }
   const buttons = (c.buttons ?? []).filter((b) => isObj(b) && shown(b, item)).map((b) => {
     if (b.open !== undefined) { const to = https(put(b.open, item)); return !to ? '' : b.open === '{link}' ? { link: html`<a class="k-out" href=${to} target="_blank" rel="noopener noreferrer">${b.name}<span aria-hidden="true"> →</span></a>` } : html`<a class="btn xs" href=${to} target="_blank" rel="noopener noreferrer" title=${new URL(to).hostname}>${b.name}</a>` }
-    return o.press ? html`<button type="button" class="btn xs" onclick=${() => o.press(b, item)}>${b.name}</button>` : ''
+    // a button shows only where pressing it does something: `can` says which the page can do
+    return o.press && (o.can?.(b) ?? true) ? html`<button type="button" class="btn xs" onclick=${() => o.press(b, item)}>${b.name}</button>` : ''
   }).filter((d) => d !== '')
   const out = buttons.find((d) => d.link)?.link ?? '', acts = buttons.filter((d) => !d.link).slice(0, 3)
   return html`<article class=${`k-up${o.old ? ' old' : ''}`}>${media}<div class="k-in">${whose({ sign: o.sign ?? '', name: o.name ?? '', from: o.from ?? '', right: o.old ? html`<span class="k-chip">As it was</span>` : o.running ? live(o.running) : '' })}${body}${acts.length || out ? html`<div class="k-acts">${acts}<span></span>${out}</div>` : ''}</div></article>`
