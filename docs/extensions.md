@@ -5,7 +5,7 @@ that shows in the app. The home asks the service, and the app draws what came wi
 Evoflock. The connections that come with the app are extensions too, in `keeper/extensions/<id>/`.
 
 This page is the contract. The format and its checker are in `keeper/src/extension.ts`; `keeper/extensions/linear/` is an example.
-What is built of it so far: the format and the checker. Nothing reads, draws or installs an extension yet.
+What is built of it so far is told at the end of this page, under "From a repository" and the notes before it.
 
 ## The parts
 
@@ -221,3 +221,30 @@ is chosen. When what is chosen for the whole connection changes, the choices per
 `show` `gallery`, as up to four pictures) and the sentences of `try`. A press on a sentence puts it into the chat box of an
 agent that may use the connection; nothing is sent by the press. Not built: the switches per added thing that the drawing
 shows.
+
+## From a repository
+
+An extension lives in a public repository at GitHub as `evoflock-extension.json`, at the top or in a folder. On the page
+Extensions, under "From a repository", a person types `owner/name` (also `owner/name@tag` or `owner/name@branch#folder`,
+or pastes the address of the repository or folder). The home then:
+
+1. asks GitHub which commit that is, and fetches the file at exactly that commit (only `api.github.com` and
+   `raw.githubusercontent.com` are asked, without any sign-in, at most 256 KB);
+2. checks it as a stranger's file. A file with something wrong is shown with what is wrong, and can't be added;
+3. shows one sheet: who made it, the version and the commit, the hosts it reaches, the tool server it works with, the
+   tools it reads by itself, the tools it uses with a yes, and what it adds to the app;
+4. after "Add it", fetches the same commit again, checks it again where it is kept (the sealed list of connections), and
+   keeps the file. Nothing is fetched again by itself: a later push changes nothing in the home.
+
+What holds for one from a repository:
+
+- It works with a tool server that the person connected by signing in at the address the file names (`connect.sign`
+  `mcp`). The app's own sign-ins are refused, and it never stands in for an extension of the app.
+- Its cards, tile, strip and first things are drawn by the app. A button that changes something asks first and names the
+  tool it uses.
+- Its program, its frame and its changes to the app's own screens stay off for now. The sheet says so.
+- Removing it erases what was remembered for it. Up to 30 can be kept.
+
+Not built yet: asking again when a newer version reaches further (adding the same one again replaces it after a new
+sheet), a list of extensions to find, the closed box for programs, and signing in to a service that only the file names.
+To try yours before it is public: there is no way yet but a public repository.

@@ -128,3 +128,37 @@ test('where a service names only one team, nobody is asked', async (t) => {
   assert.deepEqual(r.connect!.choices!.map((c) => [c.chosen, c.options.length]), [['t1', 1]])
   assert.equal((await x.send({ do: 'connection-tiles' })).connect!.tiles!.length, 1)
 })
+
+test('an extension from a repository is kept with its commit, checked again where it is kept, and goes when removed', async (t) => {
+  const { readFileSync } = await import('node:fs'), { join } = await import('node:path')
+  const x = await world(t, 'mcpapp', { address: 'https://tools.example/mcp' })
+  const linear = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'extensions', 'linear', 'evoflock-extension.json'), 'utf8'))
+  const paper = { ...linear, id: 'paperless', name: 'Paperless', maker: 'mira-k', connect: { ...linear.connect, at: 'https://tools.example/mcp' }, reaches: ['tools.example'] }
+  const from = { owner: 'mira-k', repo: 'evoflock-paperless', commit: 'c'.repeat(40), path: '' }
+  const add = (file: unknown, f: unknown = from) => x.send({ do: 'connection-extension-add', from: f, file } as any)
+  const list = async () => { const r = await x.send({ do: 'connection-extensions' }); assert.ok(r.ok, r.error); plain(r); return r.connect!.extensions! }
+  const before = (await list()).length
+  assert.ok(before > 5 && (await list()).every((e) => e.from === null), 'the app’s own are listed, from no repository')
+  // what is wrong with it, a name of the app's own, a place that is none: refused
+  assert.equal((await add(JSON.stringify({ ...paper, reaches: ['*'] }))).status, 400)
+  assert.equal((await add('not json')).status, 400); assert.equal((await add(7)).status, 400)
+  assert.equal((await add(JSON.stringify({ ...paper, id: 'linear' }))).status, 409)
+  assert.equal((await add(JSON.stringify(paper), { ...from, commit: 'main' })).status, 400)
+  assert.equal((await add(JSON.stringify(paper), { ...from, path: '../x' })).status, 400)
+  const github = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'extensions', 'github', 'evoflock-extension.json'), 'utf8'))
+  assert.equal((await add(JSON.stringify({ ...github, id: 'hub2' }))).status, 400, 'the sign-in of the app itself is not for a stranger')
+  assert.equal((await list()).length, before)
+  const done = await add(JSON.stringify(paper)); assert.ok(done.ok, done.error)
+  const mine = (await list()).find((e) => e.id === 'paperless')!
+  assert.deepEqual([mine.name, mine.maker, mine.from, mine.reaches, mine.connected, typeof mine.at], ['Paperless', 'mira-k', from, ['tools.example'], 1, 'number'])
+  assert.ok(mine.adds.includes('a tile on Home'))
+  // a newer commit of the same one replaces it
+  assert.ok((await add(JSON.stringify({ ...paper, version: '9.9.9' }), { ...from, commit: 'd'.repeat(40) })).ok)
+  assert.deepEqual((await list()).filter((e) => e.from).map((e) => [e.id, e.version, e.from!.commit[0]]), [['paperless', '9.9.9', 'd']])
+  // the connection's list says what it adds, and removing takes that away again
+  assert.equal((await x.send({ do: 'connection-list' })).connect!.connections!.find((c) => c.id === x.id)!.adds!.name, 'Paperless')
+  assert.equal((await x.send({ do: 'connection-extension-remove', id: 'linear' })).status, 404, 'one of the app is not removed')
+  assert.ok((await x.send({ do: 'connection-extension-remove', id: 'paperless' })).ok)
+  assert.equal((await list()).length, before)
+  assert.equal((await x.send({ do: 'connection-list' })).connect!.connections!.find((c) => c.id === x.id)!.adds, undefined)
+})
