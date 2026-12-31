@@ -6,7 +6,7 @@ test.beforeAll(async () => { house = await demo() })
 test.afterAll(async () => { await house.close() })
 
 /** Signs in and waits for the page. Anything the browser complains about later fails the test. */
-async function enter(page: Page, hash = '#/', o: { size?: string; theme?: string; width?: number; height?: number } = {}): Promise<string[]> {
+async function enter(page: Page, hash = '#/c/1', o: { size?: string; theme?: string; width?: number; height?: number } = {}): Promise<string[]> {
   const wrong: string[] = []
   await page.setViewportSize({ width: o.width ?? 1440, height: o.height ?? 900 })
   await page.addInitScript(([size, theme]) => { if (size) localStorage.setItem('size', size); if (theme) localStorage.setItem('theme', theme) }, [o.size, o.theme])
@@ -23,13 +23,16 @@ const settled = (page: Page) => expect(page.locator('#page > .body')).toHaveCoun
 const sideways = (page: Page) => page.evaluate(() => [document.documentElement, document.querySelector('#page > .body')!].some((e) => e.scrollWidth > e.clientWidth))
 const entries = (page: Page) => page.getByRole('navigation', { name: 'Main' }).getByRole('link').allInnerTexts().then((t) => t.map((x) => x.split(/[\n,]/)[0]!.replace(/\s*\d+.*$/, '').trim()).filter(Boolean))
 
-test('a wrong password says so, the right one opens the creature that lives here', async ({ page }) => {
+test('a wrong password says so, the right one opens Home, where the creature that lives here is', async ({ page }) => {
   await page.goto(`${house.base}/new`)
   await page.getByLabel('Password').fill('nope')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('alert')).not.toBeEmpty()
   await page.getByLabel('Password').fill(DEMO_PASSWORD)
   await page.keyboard.press('Enter')
+  // the app opens on Home, and whoever lives here is one press away
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  await page.getByRole('list', { name: 'Your home now' }).getByRole('link', { name: /^Alba,/ }).click()
   await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
   await expect(page.getByText('Draw a tide clock')).toBeVisible()
   await expect(page).toHaveTitle('Alba · Evoflock')
@@ -126,7 +129,7 @@ test('in the app on a Mac the page leaves room for the buttons of a window witho
 
 test('the menu at the side has the same places in every size, with the agents in it', async ({ page }) => {
   await enter(page, '#/c/1', { size: 'one' })
-  const places = ['Everything', 'Projects', 'Tide clock', 'Agents', 'Alba', 'Moss', 'Pip', 'How it works', 'App settings'], own = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link')
+  const places = ['Home', 'Everything', 'Projects', 'Tide clock', 'Agents', 'Alba', 'Moss', 'Pip', 'How it works', 'App settings'], own = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link')
   expect(await entries(page)).toEqual(places)
   for (const size of ['team', 'lab']) {
     await page.evaluate((s) => import('/lib/look.js' as string).then((m) => m.setSize(s)), size)
@@ -303,7 +306,7 @@ test('nothing scrolls sideways, from a small phone to a wide screen; narrow wind
 })
 
 test('on a phone everything that can be pressed is large enough, and Talk is a tab', async ({ page }) => {
-  await enter(page, '#/', { width: 390, height: 844 })
+  await enter(page, '#/c/1', { width: 390, height: 844 })
   // a button of 44 px can be measured as 43.99997 while the page comes in
   const small = await page.evaluate(() => [...document.querySelectorAll('#pg a, #pg button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && !e.classList.contains('skip') && !e.closest('p') && (r.height < 43.5 || r.width < 43.5) }).map((e) => e.textContent))
   expect(small).toEqual([])
@@ -339,7 +342,7 @@ test('when the server is gone the page stays, and says that it is old', async ({
 
 for (const [theme, ivory] of [['dark', 'rgb(245, 242, 234)'], ['light', 'rgb(20, 24, 28)']] as const) {
   test(`buttons are pills of one look on every page, and the main one leads on with an arrow: ${theme}`, async ({ page }) => {
-    await enter(page, '#/', { theme })
+    await enter(page, '#/c/1', { theme })
     const main = page.getByRole('link', { name: 'Give Alba a job' })
     await expect(main).toHaveCSS('background-color', ivory)
     expect(await main.evaluate((e) => getComputedStyle(e, '::after').width)).toBe('32px')

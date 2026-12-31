@@ -73,7 +73,7 @@ test('a body that changed shows one card; Lovely puts it away for good, and Not 
   const at = Date.now() - 3_600_000, sent: any[] = [], old = { sign: null, shape: null, second: null, glow: null }
   await change(page, '/c/1/evolution', () => ({ evolution: { body: old, last: { at, what: 'glow', to: 'sunrise', why: 'mood', before: old, body: old, taken: true } } }))
   await page.route('**/api/c/1/command', (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }) })
-  await enter(page, house.base, '#/')
+  await enter(page, house.base, '#/c/1')
   const card = page.getByRole('group', { name: 'Its body has changed' })
   await expect(card.getByRole('heading', { name: 'New: a sunrise glow' })).toBeVisible()
   await expect(card.getByRole('link', { name: 'Why' })).toHaveAttribute('href', '#/c/1/body')
@@ -99,7 +99,7 @@ test('what it said in a wake that is not over has its time; what else it did the
 
 test('when its computer doesn’t answer, the page says since when and can ask again', async ({ page }) => {
   await change(page, '/creatures', (b) => ({ hosts: [{ id: 'h1', name: 'The attic', status: 'unreachable', lastSeen: Date.now() - 3_600_000 }], creatures: b.creatures.map((c: any) => (c.id === 1 ? { ...c, host: 'h1' } : c)) }))
-  await enter(page, house.base, '#/')
+  await enter(page, house.base, '#/c/1')
   await expect(page.getByRole('heading', { name: 'Alba can’t be reached' })).toBeVisible()
   await expect(page.getByRole('alert').getByText('The attic hasn’t answered since')).toBeVisible()
   await page.getByRole('button', { name: 'Try again' }).click()
@@ -125,7 +125,7 @@ for (const theme of ['dark', 'light']) test(`its Now fits every width and can be
 test('it says where an agent lives and what it may do there, and that a computer is too hot', async ({ page }) => {
   let here: object = { name: 'greenpi', warmth: 61, feels: 'fine' }, manages: boolean | null = true
   await change(page, '/creatures', (b) => ({ ...b, here, creatures: b.creatures.map((c: any) => (c.id === 1 ? { ...c, manages } : c)) }))
-  await enter(page, house.base, '#/')
+  await enter(page, house.base, '#/c/1')
   await expect(page.getByText('It lives on greenpi itself and may manage it.')).toBeVisible()
   await expect(page.getByText('too hot')).toHaveCount(0)
   manages = false; here = { name: null, warmth: 88, feels: 'hot' }

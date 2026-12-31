@@ -1,0 +1,13 @@
+/* Home: tiles in columns of their own height. */
+.fr{padding:var(--sp-5) var(--side) var(--sp-6)}
+.fr-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:var(--sp-4);align-items:start;margin:0;padding:0;list-style:none}
+.fr-t{color:var(--t1);text-decoration:none;transition:border-color var(--t-settle)}
+.fr-t:hover{border-color:var(--edge)}
+.fr-t:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
+.fr-b{display:flex;flex-direction:column;gap:3px;min-width:0}
+.fr-b>b{font-family:var(--f-title);font-size:var(--fs-5);font-weight:var(--fw-4);line-height:1.15;letter-spacing:-.02em;overflow-wrap:anywhere}
+.fr-b>span{color:var(--t3);font-size:var(--fs-1);line-height:1.4}
+.fr-q{flex:none;color:var(--t3);font-size:var(--fs-1)}
+.fr-m{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl-l);padding:0 var(--sp-3);color:var(--acc);font-size:var(--fs-1);font-weight:var(--fw-2);text-decoration:none}
+.m .fr{padding:var(--sp-4) var(--side) var(--sp-5)}.m .fr-g{grid-template-columns:minmax(0,1fr)}
+@media (prefers-reduced-motion:reduce){.fr-t{transition:none}}
