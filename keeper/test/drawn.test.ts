@@ -39,8 +39,9 @@ test('a ring, a leaf, a day and a number', () => {
   assert.match(d, /left:33.3%;width:12.5%/); assert.match(d, /left:calc\(45.8% \+ 7px\)">Printer/); assert.match(d, /right:calc\(25% \+ 7px\)">Dentist/, 'a name near the end stands before its block')
   assert.match(d, /<u aria-hidden="true" data-css="left:25%">/); assert.equal(d.match(/:00<\/span>/g)!.length, 6)
   assert.doesNotMatch(text(daybar([], { now: 20 })), /<u /)
-  assert.equal(text(num('Views', '1,284', '18% more than your last', 'ok')), '<div class="k-num"><span>Views</span><b>1,284</b><small class="ok">18% more than your last</small></div>')
+  assert.equal(text(num('Views', '1,284', '18% more than your last', 'ok')), '<div class="k-fig"><span>Views</span><b class="k-num">1,284</b><small class="ok">18% more than your last</small></div>')
   assert.doesNotMatch(text(num('Views', '0')), /small/)
+  assert.match(text(whose({ name: 'Backup', head: 2 })), /<h2>Backup<\/h2>/)
 })
 test('what a stranger wrote stays a text', () => {
   const bad = '<img src=x onerror=alert(1)>'
