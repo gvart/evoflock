@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { baseOf, problems as lookProblems, type Look } from './look-rules.ts'
 /** An extension: one file of facts about a service, `evoflock-extension.json`, kept with the app or in anybody's repository. It says how
  *  to connect, what to read there, and where that shows in the app. The home asks the service, and the app draws what came with its
  *  own blocks. An extension may bring a program of its own, which runs in a closed box (`Program`). This file is the format and its checker; nothing here asks anybody anything.
@@ -16,7 +19,7 @@ export type Json = string | number | boolean | null | Json[] | { [name: string]:
  *  `items: "."`: the answer itself is the list. An answer of a tool server is taken from its structured content first.
  *  `not`: items where a picked field has one of these values are left out.
  *  `words`: what a value of a field is called, and its colour: `{ "state": { "READY": ["Online", "ok"] } }`. */
-export type Read = { tool?: string; get?: string; own?: 'calls'; not?: Record<string, string[]>; words?: Record<string, Record<string, string | [string, (typeof TONES)[number]]>>; input?: Record<string, Json>; items?: string; pick: Record<string, string>; /** a list inside each item, with its own names: `"people": { "from": "attendees", "pick": { "name": "displayName|email", "state": "responseStatus" } }` */ lists?: Record<string, { from: string; pick: Record<string, string> }>; every?: string; look?: string; keep?: boolean }
+export type Read = { tool?: string; get?: string; /** what the home holds itself: its record of calls, or its agents, work, what waits and projects */ own?: (typeof OWN)[number]; not?: Record<string, string[]>; words?: Record<string, Record<string, string | [string, (typeof TONES)[number]]>>; input?: Record<string, Json>; items?: string; pick: Record<string, string>; /** a list inside each item, with its own names: `"people": { "from": "attendees", "pick": { "name": "displayName|email", "state": "responseStatus" } }` */ lists?: Record<string, { from: string; pick: Record<string, string> }>; every?: string; look?: string; keep?: boolean }
 export const BLOCKS = ['title', 'text', 'chip', 'person', 'number', 'picture', 'film', 'progress', 'curve', 'table', 'change', 'time', 'phone', 'places', 'page', 'checks', 'sound',
   'media', 'cover', 'gallery', 'compare', 'people', 'date', 'countdown', 'timeline', 'bars', 'diff', 'steps', 'code', 'rows', 'spend', 'todo', 'scenes', 'stages', 'labels', 'priority', 'live'] as const
 /** One thing that is drawn: `{ "chip": "{state}" }`. `name` is said beside a number, a curve or a progress. `mark`: a place on a
@@ -48,18 +51,30 @@ export type Button = { name: string; open?: string; job?: string; tool?: string;
 export type Card = { link?: string; call?: string[]; takes?: Record<string, string>; gives?: Record<string, string>; read: string | string[]; show: Block[]; buttons?: Button[]; decode?: Record<string, string[]>; every?: string; joins?: Record<string, string>; /** the items of another read as one field of the card: `"lists": { "slides": "pages" }` and then `{ "gallery": "{slides}" }` */ lists?: Record<string, string> }
 export type Part = { name: string; read: string; show: (typeof PANEL)[number]; by?: string; names?: Record<string, string>; /** the line that stands there when nothing came */ empty?: string }
 export const PANEL = ['list', 'board', 'numbers', 'curve', /** items with their picture or film: the read picks `picture` or `film` */ 'gallery', 'timeline', 'bars', 'spend', /** two weeks of small covers with their state */ 'calendar', /** what is open per day, from counts the home kept */ 'burn'] as const, WIDGET = ['number', 'count', 'list', 'curve', 'gallery', 'timeline', 'bars', 'spend', 'burn'] as const
-export type Connect = { sign: 'mcp'; at: string; /** another address of the same server, where reads are asked */ reads?: string } | { sign: 'key'; base: string; how: 'bearer' | 'header'; header?: string; hint?: string } | /** nothing to sign in to: only with a program */ { sign: 'none' }
+export type Connect = /** it signs in nowhere: it changes the app itself */ { sign: 'home' } | { sign: 'mcp'; at: string; /** another address of the same server, where reads are asked */ reads?: string } | { sign: 'key'; base: string; how: 'bearer' | 'header'; header?: string; hint?: string } | /** nothing to sign in to: only with a program */ { sign: 'none' }
   | /** the app's own tools for a kind of connection-kinds.ts: only an extension that comes with the app */ { sign: 'app'; kind: string }
 /** A program that an extension brings: a tool server that is spoken to through its input and output. It runs in a box of its own, never
  *  where an agent lives, so it sees no sign-in of a model and no file of the home. Out of the box it reaches the hosts in `reaches`
  *  and nothing else. `run`: node or python3 and a file of `files`. `files`: each path below the extension's folder with its sha256, so
  *  that a yes covers exactly what was seen. `packages`: what the home fetches for it, each with its exact version. */
+/** What the home holds itself and a read may ask for. All but "calls" are the person's own things. */
+export const OWN = ['calls', 'agents', 'work', 'waits', 'projects'] as const
+/** What an extension's own page in the closed frame may ask the home for. "job" asks to start one: the app itself then asks the person. */
+export const RIGHTS = ['agents', 'work', 'cards', 'job'] as const
+/** Where a screen of an extension stands. */
+export const PLACES = ['menu', 'project', 'agent'] as const
+/** Pages no extension replaces, hides, renames or moves: the first start, what agents ask and spend, who may do what, extensions themselves, safety and the backup. */
+export const KEPT = ['start', 'arrive', 'needs', 'access', 'connections', 'changes', 'safety', 'costs', 'backup', 'account'] as const
+/** A page of the extension: parts as in a panel, or one of the frame's own files. `replaces`: the app's page it stands in for. */
+export type Screen = { id: string; name: string; place: (typeof PLACES)[number]; parts?: Part[]; frame?: string; empty?: string; replaces?: string }
+/** The menu, Home and words as the extension arranges them. Every name is a page of the app; the kept ones stay where they are. */
+export type Arrange = { menu?: { order?: string[]; hide?: string[]; names?: Record<string, string> }; home?: { order?: string[]; hide?: string[] }; first?: string; words?: Record<string, string> }
 export type Program = { run: string[]; files: Record<string, string>; packages?: { npm?: string[]; python?: string[] } }
 export type Extension = {
   extension: 1; id: string; name: string; version: string; maker: string; about?: string
   connect: Connect
   /** every host that is called for it */ reaches: string[]
-  /** what agents are told about the service */ guide: string
+  /** what agents are told about the service; one that only changes the app may leave it out */ guide?: string
   program?: Program
   /** a read, or up to three ways to ask the same: the first whose tool the server has is used. All pick the same fields */
   reads?: Record<string, Read | Read[]>; cards?: Card[]
@@ -81,10 +96,13 @@ export type Extension = {
   /** the line an agent gets when it wakes: `{new}` since it looked, `{count}` in all */ news?: { read: string; say: string }
   /** right after the sign-in: what is shown, and things to try */ first?: { read: string; try?: string[]; show?: 'list' | 'gallery' }
   /** where a person removes Evoflock at the service */ leave?: { page: string }
+  /** values for the app's own colours and corners, dark and light: look-rules.ts says which and how far */ look?: Look
+  arrange?: Arrange; screens?: Screen[]
+  /** its own pages, shown only in the closed frame: files by sha256, and what they may ask the home for */ frame?: { files: Record<string, string>; rights?: (typeof RIGHTS)[number][] }
 }
 export type Problem = { at: string; says: string }
 
-export const LIMITS = { file: 200_000, guide: 6000, reads: 40, cards: 20, blocks: 12, buttons: 3, mentions: 5, starts: 10, parts: 3, chosen: 5, onScreen: 15, hosts: 10, fields: 20, least: 60, files: 200, packages: 30 }
+export const LIMITS = { file: 200_000, guide: 6000, reads: 40, cards: 20, blocks: 12, buttons: 3, mentions: 5, starts: 10, parts: 3, screens: 5, arranged: 40, words: 40, chosen: 5, onScreen: 15, hosts: 10, fields: 20, least: 60, files: 200, packages: 30 }
 const ID = /^[a-z][a-z0-9-]{1,39}$/, WORD = /^[a-z][a-z0-9_]{0,29}$/, TOOL = /^[\w.-]{1,80}$/, ONE = '[\\w-]+(\\.[\\w-]+){0,7}', PATH = new RegExp(`^${ONE}(\\|${ONE}){0,3}$`), FREE = ['today', 'tomorrow', 'now'], VERSION = /^\d+\.\d+\.\d+$/, HOST = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/, EVERY = /^(\d{1,4})(m|h|d)$/
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 /** every text in something, however deep */
@@ -96,16 +114,17 @@ export const seconds = (every: unknown): number | null => { const m = typeof eve
 const web = (v: unknown): URL | null => { try { const u = new URL(String(v)); return u.protocol === 'https:' && !u.username && !u.password && HOST.test(u.hostname) ? u : null } catch { return null } }
 
 /** Everything that is wrong with what an extension file says, in the words its maker reads. An empty list: it is an extension. */
-export function problems(v: unknown, from: 'app' | 'repository' = 'repository'): Problem[] {
+/** `base`: the app's own colours (baseOf of look-rules.ts). Without it a look is only checked for its form. */
+export function problems(v: unknown, from: 'app' | 'repository' = 'repository', base?: Required<Look>): Problem[] {
   const out: Problem[] = [], bad = (at: string, says: string) => void out.push({ at, says })
   if (!isObj(v)) return [{ at: '', says: 'the file must hold one object' }]
   const keys = (o: Record<string, unknown>, at: string, known: readonly string[]) => { for (const k of Object.keys(o)) if (!known.includes(k)) bad(`${at}${at && '.'}${k}`, 'this is not known. Is it misspelled?') }
   const text = (o: Record<string, unknown>, k: string, at: string, max: number, needed = true): string => { const x = o[k]; if (x === undefined && !needed) return ''; if (typeof x !== 'string' || !x.trim() || x.length > max) { bad(`${at}${at && '.'}${k}`, `a text of up to ${max} letters is needed`); return '' } return x }
   const list = (x: unknown, at: string, max: number): unknown[] => { if (x === undefined) return []; if (!Array.isArray(x) || x.length > max) { bad(at, `a list of up to ${max} is needed`); return [] } return x }
-  keys(v, '', ['extension', 'id', 'name', 'version', 'maker', 'about', 'connect', 'reaches', 'guide', 'program', 'reads', 'cards', 'mentions', 'panel', 'widget', 'starts', 'choose', 'busy', 'pins', 'save', 'news', 'first', 'leave'])
+  keys(v, '', ['extension', 'id', 'name', 'version', 'maker', 'about', 'connect', 'reaches', 'guide', 'program', 'reads', 'cards', 'mentions', 'panel', 'widget', 'starts', 'choose', 'busy', 'pins', 'save', 'news', 'first', 'leave', 'look', 'arrange', 'screens', 'frame'])
   if (v.extension !== 1) bad('extension', 'it must be 1, the number of this format')
   if (typeof v.id !== 'string' || !ID.test(v.id)) bad('id', 'small letters, digits and "-", beginning with a letter, 2 to 40 long')
-  text(v, 'name', '', 40); text(v, 'maker', '', 60); text(v, 'about', '', 80, false); text(v, 'guide', '', LIMITS.guide)
+  text(v, 'name', '', 40); text(v, 'maker', '', 60); text(v, 'about', '', 80, false); text(v, 'guide', '', LIMITS.guide, !(isObj(v.connect) && v.connect.sign === 'home'))
   if (typeof v.version !== 'string' || !VERSION.test(v.version)) bad('version', 'three numbers such as 1.0.0')
 
   const hosts = list(v.reaches, 'reaches', LIMITS.hosts).filter((h): h is string => { const ok = typeof h === 'string' && HOST.test(h); if (!ok) bad('reaches', `${JSON.stringify(h)} is no name of a host: no address in numbers, no "*", no localhost`); return ok })
@@ -119,8 +138,9 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
     if (c.how === 'header' && (typeof c.header !== 'string' || !/^[A-Za-z][\w-]{0,59}$/.test(c.header))) bad('connect.header', 'the name of the header is needed')
   } else if (c.sign === 'none') { keys(c, 'connect', ['sign']); if (v.program === undefined) bad('connect.sign', 'only an extension with a program signs in nowhere') }
   else if (c.sign === 'app') { keys(c, 'connect', ['sign', 'kind']); if (from !== 'app') bad('connect.sign', 'only an extension that comes with the app uses the app’s own tools'); if (typeof c.kind !== 'string' || !/^[a-z]{2,30}$/.test(c.kind)) bad('connect.kind', 'the kind of connection is needed') }
-  else bad('connect.sign', '"mcp" for a tool server, "key", or "none" with a program')
-  if (!hosts.length && !(isObj(c) && (c.sign === 'none' || c.sign === 'app'))) bad('reaches', 'name at least one host')
+  else if (c.sign === 'home') { keys(c, 'connect', ['sign']); if (v.program !== undefined) bad('program', 'an extension that only changes the app runs no program: its own pages go into frame') }
+  else bad('connect.sign', '"mcp" for a tool server, "key", "none" with a program, or "home" for one that only changes the app')
+  if (!hosts.length && !(isObj(c) && (c.sign === 'none' || c.sign === 'app' || c.sign === 'home'))) bad('reaches', 'name at least one host')
   const g = v.program
   if (g !== undefined) {
     if (!isObj(g)) bad('program', 'what is run, and its files, are needed')
@@ -157,7 +177,10 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
     if (!isObj(r)) { bad(at, 'a read is needed'); continue }
     keys(r, at, ['tool', 'get', 'own', 'not', 'words', 'input', 'items', 'pick', 'lists', 'every', 'look', 'keep'])
     if ([r.tool, r.get, r.own].filter((x) => x !== undefined).length !== 1) bad(at, 'one of tool, get or own')
-    if (r.own !== undefined && r.own !== 'calls') bad(`${at}.own`, '"calls"')
+    if (r.own !== undefined && !(OWN as readonly unknown[]).includes(r.own)) bad(`${at}.own`, `one of ${OWN.join(', ')}`)
+    // a program that reaches hosts could carry the person's own things out of the home
+    if (r.own !== undefined && r.own !== 'calls' && isObj(g) && hosts.length) bad(`${at}.own`, 'an extension whose program reaches hosts does not read the home’s own things')
+    if (isObj(c) && c.sign === 'home' && r.own === undefined) bad(at, 'an extension that only changes the app reads only the home’s own things: use own')
     if (r.tool !== undefined && (!byTools || typeof r.tool !== 'string' || !TOOL.test(r.tool))) bad(`${at}.tool`, byTools ? 'the name of a tool' : 'only a tool server has tools: use get')
     if (r.get !== undefined && ((byTools && !own) || typeof r.get !== 'string' || !/^\/[\x21-\x7e]{0,300}$/.test(r.get) || r.get.includes('..'))) bad(`${at}.get`, byTools ? 'a tool server is asked with tool' : 'a path that begins with "/"')
     const asked = [...input(r.input, `${at}.input`), ...(typeof r.get === 'string' ? named(r.get) : [])], wants = asked.filter((n) => !free.includes(n))
@@ -308,23 +331,82 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
     if (!isObj(v.first)) bad('first', 'a read is needed')
     else { keys(v.first, 'first', ['read', 'try', 'show']); read(v.first.read, 'first.read', 'alone'); if (v.first.show !== undefined && v.first.show !== 'list' && v.first.show !== 'gallery') bad('first.show', '"list" or "gallery"'); list(v.first.try, 'first.try', 3).forEach((t, i) => { if (typeof t !== 'string' || !t.trim() || t.length > 120) bad(`first.try.${i}`, 'a sentence of up to 120 letters') }) }
   }
+  // the app's own screens: what is changed is named here, so that it can be shown before the yes and put back
+  const page = (x: unknown): x is string => typeof x === 'string' && /^[a-z][a-z0-9-]{0,29}$/.test(x), kept = (x: string) => (KEPT as readonly string[]).includes(x)
+  if (v.look !== undefined) {
+    if (!isObj(v.look)) bad('look', 'values for dark, for light, or for both')
+    else if (base) for (const says of lookProblems(v.look, base)) bad('look', says)
+    else { keys(v.look, 'look', ['dark', 'light']); for (const side of ['dark', 'light']) if (v.look[side] !== undefined && (!isObj(v.look[side]) || !Object.values(v.look[side] as object).every((x) => typeof x === 'string' && /^(#[0-9a-fA-F]{6}|\d{1,2}px)$/.test(x)))) bad(`look.${side}`, 'names with a colour such as #1A2B3C or a corner such as 12px') }
+  }
+  if (v.arrange !== undefined) {
+    const a = v.arrange
+    if (!isObj(a)) bad('arrange', 'menu, home, first or words')
+    else {
+      keys(a, 'arrange', ['menu', 'home', 'first', 'words'])
+      const pages = (x: unknown, at: string, move: boolean) => list(x, at, LIMITS.arranged).forEach((n, i) => { if (!page(n)) bad(`${at}.${i}`, 'the name of a page of the app'); else if (!move && kept(n)) bad(`${at}.${i}`, `"${n}" stays as the app has it`) })
+      for (const k of ['menu', 'home'] as const) {
+        const m = a[k]
+        if (m === undefined) continue
+        if (!isObj(m)) { bad(`arrange.${k}`, 'order, hide' + (k === 'menu' ? ' or names' : '')); continue }
+        keys(m, `arrange.${k}`, k === 'menu' ? ['order', 'hide', 'names'] : ['order', 'hide']); pages(m.order, `arrange.${k}.order`, true); pages(m.hide, `arrange.${k}.hide`, false)
+        if (m.names !== undefined) { if (!isObj(m.names) || Object.keys(m.names).length > LIMITS.arranged) bad(`arrange.${k}.names`, 'pages with what each is called'); else for (const [n, w] of Object.entries(m.names)) if (!page(n) || kept(n) || typeof w !== 'string' || !w.trim() || w.length > 30) bad(`arrange.${k}.names.${n}`, kept(n) ? `"${n}" keeps its name` : 'a page with a name of up to 30 letters') }
+      }
+      if (a.first !== undefined && (!page(a.first) || ['start', 'arrive'].includes(a.first as string))) bad('arrange.first', 'the name of a page of the app')
+      if (a.words !== undefined) { if (!isObj(a.words) || Object.keys(a.words).length > LIMITS.words) bad('arrange.words', `up to ${LIMITS.words} words of the app with what stands in their place`); else for (const [w, to] of Object.entries(a.words)) if (!w.trim() || w.length > 60 || typeof to !== 'string' || !to.trim() || to.length > 60) bad(`arrange.words.${w.slice(0, 20)}`, 'a word or line of up to 60 letters, and the one that stands in its place') }
+    }
+  }
+  const framed = isObj(v.frame) && isObj(v.frame.files) ? Object.keys(v.frame.files) : []
+  if (v.frame !== undefined) {
+    const f = v.frame
+    if (!isObj(f)) bad('frame', 'its files are needed')
+    else {
+      keys(f, 'frame', ['files', 'rights'])
+      const files = isObj(f.files) ? Object.entries(f.files) : []
+      if (!files.length || files.length > LIMITS.files) bad('frame.files', `1 to ${LIMITS.files} files with their sha256 are needed`)
+      for (const [path, sum] of files) if (!/^[\w-][\w.-]*(\/[\w-][\w.-]*){0,7}$/.test(path) || typeof sum !== 'string' || !/^[0-9a-f]{64}$/.test(sum)) bad(`frame.files.${path}`, 'a path below the extension without "..", and its sha256 in small letters')
+      list(f.rights, 'frame.rights', RIGHTS.length).forEach((x, i) => { if (!(RIGHTS as readonly unknown[]).includes(x)) bad(`frame.rights.${i}`, `one of ${RIGHTS.join(', ')}`) })
+      if (isObj(g) && hosts.length && Array.isArray(f.rights) && f.rights.some((x) => x !== 'job')) bad('frame.rights', 'an extension whose program reaches hosts does not see the home’s own things')
+    }
+  }
+  const stands = new Set<string>(), sids = new Set<string>()
+  list(v.screens, 'screens', LIMITS.screens).forEach((x, i) => {
+    const at = `screens.${i}`
+    if (!isObj(x)) return bad(at, 'an id, a name, a place and its parts are needed')
+    keys(x, at, ['id', 'name', 'place', 'parts', 'frame', 'empty', 'replaces']); text(x, 'name', at, 30); text(x, 'empty', at, 120, false)
+    if (typeof x.id !== 'string' || !WORD.test(x.id) || sids.has(x.id)) bad(`${at}.id`, 'a name of its own: small letters, digits and "_"'); else sids.add(x.id)
+    if (!(PLACES as readonly unknown[]).includes(x.place)) bad(`${at}.place`, `one of ${PLACES.join(', ')}`)
+    if ((x.parts === undefined) === (x.frame === undefined)) bad(at, 'either parts, or one file of the frame')
+    if (x.parts !== undefined) { const parts = list(x.parts, `${at}.parts`, 6); if (!parts.length) bad(`${at}.parts`, 'at least one part'); parts.forEach((q, j) => place(`${at}.parts.${j}`, q, PANEL)) }
+    if (x.frame !== undefined && (typeof x.frame !== 'string' || !framed.includes(x.frame) || !/\.html$/.test(x.frame))) bad(`${at}.frame`, 'one of the files of frame, a page that ends in .html')
+    if (x.replaces !== undefined) {
+      if (!page(x.replaces)) bad(`${at}.replaces`, 'the name of a page of the app')
+      else if (kept(x.replaces)) bad(`${at}.replaces`, `"${x.replaces}" is never replaced`)
+      else if (stands.has(x.replaces)) bad(`${at}.replaces`, 'one screen stands in for a page')
+      else stands.add(x.replaces)
+      if (x.place !== 'menu') bad(`${at}.replaces`, 'only a screen of the menu stands in for a page')
+    }
+  })
   if (v.leave !== undefined) { if (!isObj(v.leave)) bad('leave', 'a page is needed'); else { keys(v.leave, 'leave', ['page']); if (!web(v.leave.page)) bad('leave.page', 'an address that begins with https://') } }
   return out
 }
+
+let look_: Required<Look> | undefined
+/** The app's own colours, read once from its tokens. */
+const ownLook = (): Required<Look> => (look_ ??= baseOf(readFileSync(join(import.meta.dirname, '..', 'public', 'tokens.css'), 'utf8')))
 
 /** The text of an extension file as an extension, or what is wrong with it. */
 export function readExtension(file: string, from: 'app' | 'repository' = 'repository'): { extension: Extension } | { problems: Problem[] } {
   if (file.length > LIMITS.file) return { problems: [{ at: '', says: `the file is larger than ${LIMITS.file} letters` }] }
   let v: unknown
   try { v = JSON.parse(file) } catch (e) { return { problems: [{ at: '', says: `it is no JSON: ${(e as Error).message}` }] } }
-  const found = problems(v, from)
+  const found = problems(v, from, isObj(v) && v.look !== undefined ? ownLook() : undefined)
   return found.length ? { problems: found } : { extension: v as Extension }
 }
 
 /** What a person is shown before an extension from a repository is taken in, and again when a newer version changed one of these. */
 export function reach(p: Extension) {
   const reads = Object.values(p.reads ?? {}).flat(), sort = (l: (string | undefined)[]) => [...new Set(l.filter((x): x is string => !!x))].sort()
-  return { hosts: [...p.reaches].sort(), sign: p.connect.sign, at: p.connect.sign === 'mcp' ? p.connect.at : p.connect.sign === 'key' ? p.connect.base : p.connect.sign === 'app' ? p.connect.kind : null, program: p.program ?? null, alone: sort(reads.map((r) => r.tool ?? r.get)), reads: p.connect.sign === 'mcp' ? p.connect.reads ?? null : null, changes: sort([...(p.cards ?? []).flatMap((c) => (c.buttons ?? []).map((b) => b.tool)), p.save?.tool]), holds: !!p.busy, guide: p.guide }
+  return { hosts: [...(p.reaches ?? [])].sort(), sign: p.connect.sign, at: p.connect.sign === 'mcp' ? p.connect.at : p.connect.sign === 'key' ? p.connect.base : p.connect.sign === 'app' ? p.connect.kind : null, program: p.program ?? null, alone: sort(reads.map((r) => r.tool ?? r.get)), reads: p.connect.sign === 'mcp' ? p.connect.reads ?? null : null, changes: sort([...(p.cards ?? []).flatMap((c) => (c.buttons ?? []).map((b) => b.tool)), p.save?.tool]), holds: !!p.busy, guide: p.guide ?? '', /** the home's own things it reads */ own: sort(reads.map((r) => r.own)), /** what it changes of the app itself */ app: { look: p.look ?? null, arrange: p.arrange ?? null, screens: (p.screens ?? []).map((x) => ({ id: x.id, name: x.name, place: x.place, replaces: x.replaces ?? null, frame: x.frame ?? null })), frame: p.frame ? { files: p.frame.files, rights: [...(p.frame.rights ?? [])].sort() } : null } }
 }
 /** Whether a newer version reaches further than the one a person said yes to. */
 export const reachesMore = (was: Extension, now: Extension): boolean => JSON.stringify(reach(was)) !== JSON.stringify(reach(now))

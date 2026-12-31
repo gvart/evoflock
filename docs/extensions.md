@@ -122,6 +122,33 @@ A read is asked by the home itself, for the person, without a yes. So it may onl
 or a path that is asked with GET, and never a tool that costs money. A read with `every` wants nothing in braces; the others are
 asked when a card or a search needs them.
 
+## Changing the app itself
+
+An extension can also change the app's own screens. Every change is named in the file, so a person sees it before the
+yes, can switch each one off, and removing the extension puts the app back as it was. Such an extension may connect to
+nothing: `"connect": { "sign": "home" }`, with `"reaches": []` and no guide. It then reads only the home's own things.
+
+- `look`: values for the app's own colours and corners, `{ "dark": { "acc": "#7AA2F7" }, "light": { … } }`. Only names
+  the app has, a colour as `#RRGGBB` or a corner as `12px`. Text that reads worse than 4.5 to 1 on its ground is refused,
+  and so are green, amber, red and blue that come too close to each other. `keeper/src/look-rules.ts` holds the rule.
+- `arrange`: `menu` with `order`, `hide` and `names`, `home` with `order` and `hide` for its tiles, `first` for the
+  page the app opens on, and `words`, up to 40 words of the app with what stands in their place.
+- `screens`: up to 5 pages of its own, `{ "id", "name", "place", "parts" }`. `place` is `menu`, `project` or `agent`.
+  `parts` are the same as in a panel, up to 6, drawn by the app from blocks. With `replaces` a screen of the menu stands
+  in for one page of the app, one screen per page, and the person always has "Show the original" on it.
+- `frame`: pages the extension wrote itself, `{ "files": { "page.html": "<sha256>" }, "rights": [ … ] }`. They are
+  shown only in the closed frame, never inside the app's page, also when an agent of the home made them. A screen names
+  one with `"frame": "page.html"` in place of `parts`. The frame has no network. It asks the home, and only for what
+  `rights` name: `agents`, `work`, `cards` (a project's cards) and `job` (ask to start a job, which the app itself
+  then asks the person about).
+- A read may ask for the home's own things with `"own"`: `calls` as before, and `agents`, `work`, `waits`, `projects`.
+  The install sheet names each. An extension whose program reaches hosts gets none of them, and no right but `job`,
+  because it could carry them out of the home.
+- Never replaced, hidden, renamed or covered, whatever a file says: the first start and starting from a backup, what
+  agents ask of you, Access, Extensions, Safety, Costs, Backup and your Evoflock account.
+- Who made an extension (an agent of this home and when, or a repository at a commit) is written by the home beside
+  it. A file cannot say it: `made` in a file is refused like any unknown name.
+
 ## A program
 
 An extension may bring a tool server of its own: `"program": { "run": ["node", "server.js"], "files": { "server.js": "<sha256>" } }`.
