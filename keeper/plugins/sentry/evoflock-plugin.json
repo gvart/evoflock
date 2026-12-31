@@ -1,0 +1,44 @@
+{
+  "plugin": 1,
+  "id": "sentry",
+  "name": "Sentry",
+  "version": "0.1.0",
+  "maker": "Evoflock",
+  "about": "See what breaks",
+  "connect": { "sign": "mcp", "at": "https://mcp.sentry.dev/mcp" },
+  "reaches": ["mcp.sentry.dev"],
+  "guide": "The errors that your person’s programs report to Sentry. Begin with the newest or most frequent errors, and read one whole before you say what causes it. search_issues lists them, get_issue_details shows one with its lines of code. When your fix is online, look again whether the error still comes before you call it solved. An error can hold data of the people who use the program. Take none of it to other places.",
+  "reads": {
+    "orgs": { "tool": "find_organizations", "items": "organizations", "pick": { "id": "slug", "title": "slug", "link": "webUrl" }, "every": "1d" },
+    "issue": {
+      "tool": "get_issue_details",
+      "input": { "organizationSlug": "{org}", "issueId": "{id}" },
+      "pick": {
+        "title": "issue.title",
+        "state": "issue.status",
+        "times": "issue.occurrences",
+        "people": "issue.usersImpacted",
+        "place": "issue.culprit",
+        "last": "issue.lastSeen",
+        "owner": "issue.assignedTo",
+        "project": "issue.project",
+        "cause": "seer.rootCause"
+      },
+      "keep": false
+    }
+  },
+  "cards": [
+    {
+      "link": "https://sentry.io/organizations/{org}/issues/{id}/*",
+      "read": "issue",
+      "show": [{ "title": "{title}" }, { "chip": "{state}" }, { "number": "{times}", "name": "Times" }, { "number": "{people}", "name": "People" }, { "text": "{place}" }, { "text": "{cause}", "name": "Likely cause" }],
+      "buttons": [
+        { "name": "Look into it", "job": "Find out what causes this error, and tell me before you change anything: {link}" },
+        { "name": "Mark as solved", "tool": "update_issue", "input": { "organizationSlug": "{org}", "issueId": "{id}", "status": "resolved" } },
+        { "name": "Open in Sentry", "open": "{link}" }
+      ]
+    }
+  ],
+  "first": { "read": "orgs", "try": ["Which errors are new since yesterday?", "What breaks most often, and why?", "Which error touches the most people?"] },
+  "leave": { "page": "https://sentry.io/settings/account/authorizations/" }
+}

@@ -1,0 +1,48 @@
+{
+  "plugin": 1,
+  "id": "vercel",
+  "name": "Vercel",
+  "version": "0.1.0",
+  "maker": "Evoflock",
+  "about": "Websites and their logs",
+  "connect": { "sign": "mcp", "at": "https://mcp.vercel.com" },
+  "reaches": ["mcp.vercel.com"],
+  "guide": "The websites of your person on Vercel: projects, versions that went online, and their logs. When a site does not work, look at its newest version and its log before you change anything. list_deployments shows the versions, get_deployment_build_logs why one failed, get_runtime_errors what breaks while people use it. What goes online there is seen by everyone.",
+  "reads": {
+    "versions": {
+      "tool": "list_deployments",
+      "input": { "limit": 20 },
+      "items": "deployments",
+      "pick": { "id": "uid", "title": "name", "state": "readyState", "what": "meta.githubCommitMessage", "by": "creator.username", "where": "target", "made": "created", "link": "inspectorUrl" },
+      "every": "5m"
+    },
+    "live": {
+      "tool": "list_deployments",
+      "input": { "limit": 20, "target": "production" },
+      "items": "deployments",
+      "pick": { "id": "uid", "title": "name", "state": "readyState", "what": "meta.githubCommitMessage", "by": "creator.username", "where": "target", "made": "created", "link": "inspectorUrl" },
+      "every": "5m"
+    },
+    "failed": {
+      "tool": "list_deployments",
+      "input": { "limit": 20, "state": "ERROR" },
+      "items": "deployments",
+      "pick": { "id": "uid", "title": "name", "state": "readyState", "what": "meta.githubCommitMessage", "by": "creator.username", "where": "target", "made": "created", "link": "inspectorUrl" },
+      "every": "5m"
+    },
+    "version": { "tool": "get_deployment", "input": { "idOrUrl": "dpl_{id}" }, "pick": { "title": "name", "state": "readyState", "what": "meta.githubCommitMessage", "by": "creator.username", "where": "target", "wrong": "errorMessage" } }
+  },
+  "cards": [
+    {
+      "link": "https://vercel.com/*/*/{id}",
+      "read": "version",
+      "show": [{ "title": "{title}" }, { "chip": "{state}" }, { "chip": "{where}" }, { "text": "{what}" }, { "person": "{by}" }, { "text": "{wrong}", "name": "What went wrong" }],
+      "buttons": [{ "name": "Ask an agent about it", "job": "Look at this version and its log, and tell me whether it works: {link}" }, { "name": "Open in Vercel", "open": "{link}" }]
+    }
+  ],
+  "panel": { "name": "Versions", "read": "versions", "show": "list" },
+  "widget": { "name": "Sites", "read": "live", "show": "list" },
+  "starts": [{ "id": "failed", "name": "A version could not be built", "read": "failed", "when": "new" }],
+  "news": { "read": "versions", "say": "{new} new versions at Vercel since you looked." },
+  "first": { "read": "versions", "try": ["Are all my sites online?", "What went online this week?", "Why did the last failed version fail?"] }
+}

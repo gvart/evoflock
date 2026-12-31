@@ -1,0 +1,34 @@
+{
+  "plugin": 1,
+  "id": "supabase",
+  "name": "Supabase",
+  "version": "0.1.0",
+  "maker": "Evoflock",
+  "about": "Databases of your projects",
+  "connect": { "sign": "mcp", "at": "https://mcp.supabase.com/mcp" },
+  "reaches": ["mcp.supabase.com"],
+  "guide": "The projects of your person at Supabase: databases, functions and logs. Look at the tables before you ask them something, and ask for only as many rows as you need. Change a table with a migration (apply_migration), not with a loose command. get_issues says what is unsafe or slow, query_logs what went wrong in the last day. What is deleted in a database is gone. Say so when you ask for a yes. It can hold data of other people. Take none of it to other places.",
+  "reads": {
+    "projects": { "tool": "list_projects", "items": "projects", "pick": { "id": "id", "title": "name", "state": "status", "region": "region" }, "every": "10m" },
+    "project": { "tool": "get_project", "input": { "id": "{id}" }, "pick": { "title": "name", "state": "status", "region": "region", "since": "created_at" } }
+  },
+  "cards": [
+    {
+      "link": "https://supabase.com/dashboard/project/{id}",
+      "read": "project",
+      "show": [{ "title": "{title}" }, { "chip": "{state}" }, { "text": "{region}" }],
+      "buttons": [{ "name": "Look for problems", "job": "Look at the problems Supabase reports for this database, and tell me which one to solve first. Change nothing: {link}" }, { "name": "Open in Supabase", "open": "{link}" }]
+    },
+    {
+      "link": "https://supabase.com/dashboard/project/{id}/*",
+      "read": "project",
+      "show": [{ "title": "{title}" }, { "chip": "{state}" }, { "text": "{region}" }],
+      "buttons": [{ "name": "Look for problems", "job": "Look at the problems Supabase reports for this database, and tell me which one to solve first. Change nothing: {link}" }, { "name": "Open in Supabase", "open": "{link}" }]
+    }
+  ],
+  "panel": { "name": "Databases", "read": "projects", "show": "list" },
+  "widget": { "name": "Databases", "read": "projects", "show": "count", "by": "state" },
+  "starts": [{ "id": "state", "name": "A database stopped, paused or came back", "read": "projects", "when": "changed" }],
+  "first": { "read": "projects", "try": ["Are my databases healthy?", "What is unsafe in my databases?", "Which tables does my project have?"] },
+  "leave": { "page": "https://supabase.com/dashboard/account/me" }
+}
