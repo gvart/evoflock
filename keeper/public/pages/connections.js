@@ -8,6 +8,7 @@ import { empty } from '../lib/parts.js'
 import { DAY, date, dayKey } from '../lib/time.js'
 import { ask, dialog, did, icon, isPhone, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { goesToo } from '../lib/extension-tiles.js'
 import { frame } from './app-frame.js'
 import { field, sentence } from './connections-forms.js'
 import { sign } from './connections-brands.js'
@@ -89,9 +90,11 @@ const endsToo = (cx, x) => {
   const more = x.kind === 'youtube' ? [] : cx.data.connections.filter((y) => y.id !== x.id && (y.kind === 'youtubeapp' || y.kind === 'gcal'))
   return `Evoflock’s access at Google ends too, and your account stays as it is.${more.length ? ` If ${names(more.map((y) => y.name))} ${more.length === 1 ? 'uses' : 'use'} the same Google account, you sign in there again.` : ''}`
 }
+/** Where Evoflock is taken off at the service itself, which removing here does not do. */
+const leaveAt = (x) => (/^https:\/\//.test(x.adds?.leave ?? '') ? html` To take Evoflock off at ${x.adds.name} as well, <a class="tx" href=${x.adds.leave} target="_blank" rel="noopener noreferrer">open its page for that</a>.` : '')
 async function remove(cx, x) {
   const who = x.who.map(nameHere)
-  if (await ask({ title: `Remove ${x.name}?`, text: `Its key is deleted here${who.length ? `, and ${names(who)} can’t use it any more` : ''}. ${endsToo(cx, x)}`, yes: 'Remove it', no: 'Keep it', red: true }) && await did(() => del(`/connections/${x.id}`), (r) => `${x.name} is removed.${r?.note ? ` ${r.note}` : ''}`)) { if (cx.sub[0]) cx.go('connections'); else void cx.reload() }
+  if (await ask({ title: `Remove ${x.name}?`, text: html`Its key is deleted here${who.length ? `, and ${names(who)} can’t use it any more` : ''}. ${goesToo(x)}${endsToo(cx, x)}${leaveAt(x)}`, yes: 'Remove it', no: 'Keep it', red: true }) && await did(() => del(`/connections/${x.id}`), (r) => `${x.name} is removed.${r?.note ? ` ${r.note}` : ''}`)) { if (cx.sub[0]) cx.go('connections'); else void cx.reload() }
 }
 const items = (cx, x) => [!cx.sub[0] && { icon: 'open', text: 'Open it', do: () => cx.go('connections', { sub: x.id }) }, x.usable && { icon: 'play', text: 'Try it', key: 't', do: () => { cx.state.d ??= fresh(); void test(cx, x) } }, { icon: 'pen', text: 'Rename it', do: () => rename(cx, x) }, '-', { icon: 'trash', text: 'Remove it', bad: true, do: () => remove(cx, x) }].filter(Boolean)
 function asks(cx, x) {

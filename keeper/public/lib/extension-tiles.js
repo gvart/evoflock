@@ -63,3 +63,6 @@ export function tilesNow(again, { sign = null, ask = () => get('/extension-tiles
 }
 /** For a test: nothing is known any more. */
 export const forgetTiles = () => { held = []; raw_ = []; at = 0; asking = false }
+
+/** What leaves the app with it: what its extension showed. */
+export const goesToo = (x) => { const a = x.adds, l = a ? [a.cards && 'its links in chats are plain links again', a.tile && `the tile “${a.tile}” leaves Home`].filter(Boolean) : []; return l.length ? `${l.join(', and ').replace(/^./, (c) => c.toUpperCase())}. What it showed is deleted here. ` : '' }
