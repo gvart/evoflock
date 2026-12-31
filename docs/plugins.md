@@ -77,6 +77,30 @@ How the home will treat these (not built yet):
 - A button with a tool always waits for a yes, whatever the server says of that tool. Only what `reads` name is asked without one.
 - Agents may leave one line at a link (a lesson). The app keeps it, also after the connection is gone, and shows it on the
   card and in lists. This is a part of the app, not of a plugin.
+- More in the format since: `busy.not`, a block's `if` (a chip that shows only when a field says yes), the block `sound`,
+  `gallery` for a panel and for `first`, and `empty`, the line of a panel or widget when nothing came.
+- The richer blocks: `media`, `cover` (with `icon`), `gallery`, `compare`, `people`, `date`, `countdown`, `timeline`, `bars`,
+  `diff`, `steps`, `code`, `rows`, `spend`, `todo`; `change` takes `to`. A panel and a widget can show `gallery`, `timeline`,
+  `bars` and `spend`. `plugin.ts` says what list each takes. `words` on a read says what a value is called and its colour
+  (`ok`, `warn`, `bad`, `calm`). A read of a card of a link may want `{link}`. A button's input may use what was chosen.
+- Also `scenes`, `stages`, `labels`, `priority`, `live`; a `number` takes `before`, a `curve` takes `than` and a `mark` that is
+  a stretch; a panel can show `calendar` and `burn`.
+- An answer that is an object around exactly one list is taken as that list where `items` is ".". A read that fails for a
+  start, a strip or a tile is tried again at its next time and shows in the connection's health after three failures; it
+  never starts a job and never looks like zero.
+- A time may be ISO or a number of milliseconds or seconds. A `progress` of something that runs shows its time so far
+  against how long such runs took in this home, never a made-up percentage.
+- Two cards belong to one chain when a name of `joins` is the same in both, or the one's value stands as a whole word in
+  the other's.
+- Not there yet: a picture of a website taken by the home (`site`), values set in a card before a call (`choices`).
+- The first pieces of the engine are in `keeper/src/plugin-read.ts`: filling braces, picking, which link is which card, what is
+  new, whether a check passed. Nothing calls them yet.
+- `busy` and a start `before` skip items whose time is empty (events of whole days).
+- The answers for all pins of a read are one list. The block `page` drops tags that wrap a text.
+- A card: a read that fails counts as empty, and a card none of whose reads answered is shown as a plain link. A later read
+  that came back without a field does not take away what an earlier one or the call gave. A card stops asking again once
+  its picture or film is there or its checks have all ended. A read that wants something the call did not give is left out.
+- In a project's strip the home says which agent a pull request or an issue belongs to, where it knows.
 - Undo (the value from before a change) and what a connection spent against a limit are kept by the home. Not in the format yet.
 
 ## What only reads
