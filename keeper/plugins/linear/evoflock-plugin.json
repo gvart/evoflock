@@ -2,7 +2,7 @@
   "plugin": 1,
   "id": "linear",
   "name": "Linear",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "maker": "Evoflock",
   "about": "Issues and projects",
   "connect": { "sign": "mcp", "at": "https://mcp.linear.app/mcp" },
@@ -12,19 +12,20 @@
     "project": { "name": "Project in Linear", "read": "projects", "value": "id", "show": "name", "per": "project" }
   },
   "reads": {
-    "mine": { "tool": "list_issues", "input": {"assignee": "me", "limit": 50, "orderBy": "updatedAt"}, "items": "issues", "pick": {"id": "id", "title": "title", "state": "status", "kind": "statusType", "owner": "assignee", "link": "url"}, "every": "5m", "not": {"kind": ["completed", "canceled", "duplicate"]} },
+    "mine": { "tool": "list_issues", "input": {"assignee": "me", "limit": 50, "orderBy": "updatedAt"}, "items": "issues", "pick": {"id": "id", "title": "title", "state": "status", "kind": "statusType", "owner": "assignee", "link": "url", "priority": "priority.value|priority", "labels": "labels"}, "every": "5m", "not": {"kind": ["completed", "canceled", "duplicate"]}, "words": {"priority": {"1": "4", "2": "3", "3": "2", "4": "1"}} },
     "labelled": { "tool": "list_issues", "input": {"label": "evoflock", "limit": 50}, "items": "issues", "pick": {"id": "id", "title": "title", "state": "status", "kind": "statusType", "link": "url"}, "every": "5m", "not": {"kind": ["completed", "canceled", "duplicate"]} },
-    "issue": { "tool": "get_issue", "input": {"id": "{id}"}, "pick": {"title": "title", "state": "status", "owner": "assignee"} },
-    "find": { "tool": "list_issues", "input": {"query": "{q}", "limit": 8}, "items": "issues", "pick": {"id": "id", "title": "title", "state": "status", "link": "url"} },
+    "issue": { "tool": "get_issue", "input": {"id": "{id}"}, "pick": {"title": "title", "state": "status", "owner": "assignee", "priority": "priority.value|priority", "labels": "labels"}, "words": {"priority": {"1": "4", "2": "3", "3": "2", "4": "1"}} },
+    "find": { "tool": "list_issues", "input": {"query": "{q}", "limit": 8}, "items": "issues", "pick": {"id": "id", "title": "title", "state": "status", "link": "url", "priority": "priority.value|priority", "labels": "labels"}, "words": {"priority": {"1": "4", "2": "3", "3": "2", "4": "1"}} },
     "projects": { "tool": "list_projects", "input": {"limit": 50}, "items": "projects", "pick": {"id": "id", "name": "name"} },
-    "strip": { "tool": "list_issues", "input": {"project": "{project}", "limit": 50, "orderBy": "updatedAt"}, "items": "issues", "not": {"kind": ["canceled", "duplicate"]}, "pick": {"id": "id", "title": "title", "state": "status", "kind": "statusType", "owner": "assignee", "link": "url"}, "every": "5m" }
+    "strip": { "tool": "list_issues", "input": {"project": "{project}", "limit": 50, "orderBy": "updatedAt"}, "items": "issues", "not": {"kind": ["canceled", "duplicate"]}, "pick": {"id": "id", "title": "title", "state": "status", "kind": "statusType", "owner": "assignee", "link": "url", "priority": "priority.value|priority", "labels": "labels"}, "every": "5m", "words": {"priority": {"1": "4", "2": "3", "3": "2", "4": "1"}} },
+    "open": { "tool": "list_issues", "input": {"project": "{project}", "limit": 50, "orderBy": "updatedAt"}, "items": "issues", "not": {"kind": ["completed", "canceled", "duplicate"]}, "pick": {"id": "id", "title": "title", "state": "status", "kind": "statusType"}, "every": "1h" }
   },
   "cards": [
-    { "link": "https://linear.app/*/issue/{id}/*", "read": "issue", "show": [{"text": "{id}"}, {"title": "{title}"}, {"chip": "{state}"}, {"person": "{owner}", "name": "Owner"}], "buttons": [{"name": "Give to an agent", "job": "Work on the issue {id} in Linear, “{title}”: {link}"}, {"name": "Open in Linear", "open": "{link}"}] }
+    { "link": "https://linear.app/*/issue/{id}/*", "read": "issue", "show": [{"text": "{id}"}, {"title": "{title}"}, {"priority": "{priority}"}, {"labels": "{labels}"}, {"chip": "{state}"}, {"person": "{owner}", "name": "Owner"}, {"live": "{link}"}], "buttons": [{"name": "Give to an agent", "job": "Work on the issue {id} in Linear, “{title}”: {link}"}, {"name": "Open in Linear", "open": "{link}"}], "joins": {"issue": "{id}"} }
   ],
   "mentions": [{"name": "Issue", "search": "find", "card": 0}],
-  "panel": { "name": "Issues", "read": "strip", "show": "board", "by": "state" },
-  "widget": { "name": "Your open issues", "read": "mine", "show": "count", "by": "state" },
+  "panel": { "name": "Issues", "parts": [{"name": "Issues", "read": "strip", "show": "board", "by": "state"}, {"name": "Open per day", "read": "open", "show": "burn"}], "empty": "No issues in this project yet." },
+  "widget": { "name": "Your open issues", "read": "mine", "show": "count", "by": "state", "empty": "No open issues are yours." },
   "starts": [
     { "id": "given", "name": "An issue was given to me", "read": "mine", "when": "new" },
     { "id": "labelled", "name": "An issue got the label “evoflock”", "read": "labelled", "when": "new" }

@@ -40,7 +40,7 @@ test('a read is a tool or a path, never both, and is asked by itself only when i
 })
 test('a card takes what it shows from its link and its read', () => {
   assert.deepEqual(after((p) => { p.cards[0].show = [{ text: '{secret}' }] }), ['cards.0.show.0'])
-  assert.deepEqual(after((p) => { p.cards[0] = { ...p.cards[0], link: 'https://linear.app/*/issue/*', show: [{ title: '{title}' }], buttons: [] } }), ['cards.0.read'])
+  assert.deepEqual(after((p) => { p.cards[0] = { ...p.cards[0], link: 'https://linear.app/*/issue/*', show: [{ title: '{title}' }], buttons: [], joins: undefined } }), ['cards.0.read'])
   assert.deepEqual(after((p) => { p.cards[0].link = 'https://{id}.example.com/x' }), ['cards.0.link'])
   assert.deepEqual(after((p) => { p.cards[0].show = [{ html: '<b>' }] }), ['cards.0.show.0'])
   assert.deepEqual(after((p) => { p.cards[0].buttons = [{ name: 'Go', open: 'javascript:alert(1)' }] }), ['cards.0.buttons.0.open'])
