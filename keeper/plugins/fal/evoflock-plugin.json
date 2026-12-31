@@ -2,7 +2,7 @@
   "plugin": 1,
   "id": "fal",
   "name": "fal",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "maker": "Evoflock",
   "about": "Make films and pictures",
   "connect": {
@@ -65,6 +65,12 @@
       },
       "pick": {
         "state": "status"
+      },
+      "not": {
+        "state": [
+          "COMPLETED",
+          "completed"
+        ]
       }
     },
     "result": {
@@ -77,6 +83,14 @@
         "film": "video.url|videos.0.url|result.video.url|output.video.url",
         "picture": "images.0.url|image.url|result.images.0.url|output.images.0.url",
         "sound": "audio.url|audio_file.url|result.audio.url|output.audio.url"
+      },
+      "lists": {
+        "pictures": {
+          "from": "images|result.images|output.images",
+          "pick": {
+            "picture": "url"
+          }
+        }
       }
     },
     "made": {
@@ -91,7 +105,8 @@
         "tool": "tool",
         "id": "id",
         "film": "answer.video.url|answer.videos.0.url|answer.result.video.url|answer.output.video.url",
-        "picture": "answer.images.0.url|answer.image.url|answer.result.images.0.url|answer.output.images.0.url"
+        "picture": "answer.images.0.url|answer.image.url|answer.result.images.0.url|answer.output.images.0.url",
+        "job": "input.request_id|answer.request_id"
       },
       "not": {
         "tool": [
@@ -102,7 +117,6 @@
           "get_pricing",
           "estimate_cost",
           "check_job",
-          "get_job_result",
           "upload_file",
           "cancel_job"
         ]
@@ -140,11 +154,13 @@
     {
       "call": [
         "submit_job",
-        "run_model"
+        "run_model",
+        "get_job_result"
       ],
       "takes": {
         "id": "endpoint_id",
-        "prompt": "input.prompt"
+        "prompt": "input.prompt",
+        "job": "request_id"
       },
       "gives": {
         "job": "request_id",
@@ -167,6 +183,9 @@
         },
         {
           "title": "{prompt}"
+        },
+        {
+          "compare": "{pictures}"
         },
         {
           "sound": "{sound}"
@@ -197,6 +216,15 @@
         {
           "name": "Change it",
           "job": "Make this again with {id} at fal, changed: “{prompt}”. Ask me what should be different, and say the price before you start."
+        },
+        {
+          "name": "Stop",
+          "tool": "cancel_job",
+          "input": {
+            "endpoint_id": "{id}",
+            "request_id": "{job}"
+          },
+          "if": "state"
         }
       ]
     }

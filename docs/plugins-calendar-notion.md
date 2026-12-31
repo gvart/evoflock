@@ -18,8 +18,8 @@ From `tools/list` of `calendarmcp.googleapis.com/mcp/v1`, which answers without 
   in a short form (not checked). So a link to an event in a second calendar gets no card.
 - "A new item" would also be an event that merely comes within the 7 days, so there is no start for new events.
 - An event marked as free holds no questions (`busy.not`). Google leaves the field empty for an ordinary event, which counts as busy.
-- Left out until the format can say it: who said yes (Google names it `displayName` and `responseStatus`), the hours around an
-  event on its card, and a button to join the call.
+- An event's card shows the hours around it from the list of the next 7 days, so it costs no further request. An event later than
+  that has none. "Moved or changed" looks at the title, the times and the place, not at who answered.
 
 ## Notion
 
@@ -33,10 +33,8 @@ the names in the answers (`results`, `metadata.type`, `page_last_edited_at`), ar
 - Recent pages are those that were opened, not those that changed. Sorting a search by the last change needs a Business plan at
   Notion. So the start and the news come from the pages that a person pins to a project.
 - `notion-fetch` answers with one page, which counts as a list of one (`items: "."`).
-- The covers are asked by a read of their own (`shelf`), only when somebody looks. In `pinned` they would make a page look changed:
-  Notion signs the addresses of uploaded pictures anew. The hosts of covers in `reaches` are from memory and to be checked; a
-  cover from any other host is left out.
-- Left out until the format can say it: the checkboxes of a page with how many are done.
+- Notion signs the addresses of uploaded pictures anew, so "a pinned page changed" looks only at the title and the time of the last
+  edit. The hosts of covers in `reaches` are from memory and to be checked; a cover from any other host is left out.
 - Save to Notion makes a new page. Without a place given, Notion puts it among the person's private pages.
 - Newer documentation calls the lists `notion-list-pages` with a `source`; the older names still work for those who know them.
 - Links are `app.notion.com/p/…` since June 2026; `www.notion.so/…` still opens.

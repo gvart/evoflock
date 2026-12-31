@@ -17,3 +17,4 @@ Its tool server is `https://api.canva.com/connect/v1/mcp`. The names below were 
 - The address of a picture ends after about 15 minutes, so it must be fetched together with the read.
 - `read-design` can open an editing transaction. A read never asks for that.
 - There is no line of news: Canva does not want that designs are gone through without being asked.
+- The pages of a design come from `get-design-pages`, with the fields of [Canva's docs](https://www.canva.dev/docs/mcp/tools/get-design-pages/). Its pictures end soon too.
