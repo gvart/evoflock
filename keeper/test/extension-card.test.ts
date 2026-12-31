@@ -15,7 +15,7 @@ test('a link becomes the card of a signed-in service: asked where its key is, on
   const made = await x.w.m.s.handle({ do: 'connection-signed', address: await s.walk(b.connect!.url!) }); assert.ok(made.ok, made.error)
   const id = made.connect!.about!.id
   const extension = { extension: 1, id: 'pages', name: 'Pages', version: '1.0.0', maker: 'A test', connect: { sign: 'mcp', at: `${s.at}/mcp` }, reaches: [new URL(s.at).hostname], guide: 'Pages of a stand-in.',
-    reads: { page: { tool: 'search', input: { q: '{id}' }, pick: { title: 'title', gone: 'gone' } }, all: { tool: 'search', input: { q: 'all' }, pick: { title: 'title' }, every: '5m' } }, widget: { name: 'Pages', read: 'all', show: 'list', empty: 'No pages yet.' }, cards: [{ link: 'https://pages.example/p/{id}', read: 'page', show: [{ title: '{title}' }], buttons: [{ name: 'Archive', tool: 'run_model', input: { q: 'archive {id}' } }, { name: 'Open', open: '{link}' }, { name: 'Gone', tool: 'run_model', input: {}, if: 'gone' }] }] } as unknown as Extension
+    reads: { page: { tool: 'search', input: { q: '{id}' }, pick: { title: 'title', gone: 'gone' } }, all: { tool: 'search', input: { q: 'all' }, pick: { title: 'title' }, every: '5m' } }, first: { read: 'all', try: ['Sum up my pages'] }, widget: { name: 'Pages', read: 'all', show: 'list', empty: 'No pages yet.' }, cards: [{ link: 'https://pages.example/p/{id}', read: 'page', show: [{ title: '{title}' }], buttons: [{ name: 'Archive', tool: 'run_model', input: { q: 'archive {id}' } }, { name: 'Open', open: '{link}' }, { name: 'Gone', tool: 'run_model', input: {}, if: 'gone' }] }] } as unknown as Extension
   // a stand-in lives at http, which a real extension may not name: everything else of it holds
   assert.deepEqual(problems(extension).map((p) => p.at).filter((at) => !/^connect|^reaches/.test(at)), [])
   useExtensions([extension])
@@ -49,8 +49,12 @@ test('a link becomes the card of a signed-in service: asked where its key is, on
   assert.deepEqual(tiles.connect!.tiles!.map((t) => [t.extension, t.connection.id, t.widget.name, t.widget.show, t.old]), [['pages', id, 'Pages', 'list', false]])
   // the list says what the extension adds for this connection, so that removing can say what goes with it
   const listed = (await x.send({ do: 'connection-list' })).connect!.connections!
-  assert.deepEqual(listed.find((c) => c.id === id)!.adds, { name: 'Pages', cards: true, tile: 'Pages', leave: null, chooses: false })
+  assert.deepEqual(listed.find((c) => c.id === id)!.adds, { name: 'Pages', cards: true, tile: 'Pages', leave: null, chooses: false, first: true })
   assert.equal(listed.find((c) => c.id === x.id)!.adds, undefined)
+  // its page shows the person's own things there, and sentences to try
+  const first = await x.send({ do: 'connection-first', id }); assert.ok(first.ok, first.error); plain(first)
+  assert.deepEqual([first.connect!.first!.extension, first.connect!.first!.show, first.connect!.first!.try, first.connect!.first!.old], ['pages', 'list', ['Sum up my pages'], false])
+  assert.equal((await x.send({ do: 'connection-first', id: x.id })).connect!.first, null)
   // removed: nothing of it is left, and its links are plain links again
   assert.ok((await x.send({ do: 'connection-remove', id })).ok)
   assert.equal(await card('https://pages.example/p/tide-clock'), null)

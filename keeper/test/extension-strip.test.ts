@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error a page's file, without types
-import { chooseHere, forgetStrips, stripCard, stripsNow } from '../public/lib/extension-strip.js'
+import { chooseHere, firstCard, forgetStrips, stripCard, stripsNow } from '../public/lib/extension-strip.js'
 // @ts-expect-error a page's file, without types
 import { text } from '../public/lib/view.js'
 
@@ -54,4 +54,18 @@ test('the strips of a project are asked once, what can be chosen only where a ch
   assert.deepEqual(sent, [{ connection: 'c-linear', project: 7, name: 'project', value: 'p1' }])
   stripsNow(7, null, () => drew++, o); await new Promise((r) => setTimeout(r, 10))
   assert.equal(asks, 2)
+})
+
+test('a connection’s page shows the person’s own things there and sentences to try', () => {
+  const f = { extension: 'youtube', name: 'YouTube', show: 'gallery', items: [{ title: 'How a tide <clock> works', picture: 'https://i.ytimg.com/a.jpg' }, { title: 'Low tide', picture: 'https://i.ytimg.com/b.jpg' }], more: false, old: false, try: ['Tell me where people leave my last video'] }
+  const said: string[] = [], t = text(firstCard(f, { picture: (e: string, at: string) => `/api/extension-picture?extension=${e}&at=${encodeURIComponent(at)}`, say: (w: string) => said.push(w) }))
+  assert.match(t, /<h2>From YouTube<\/h2><span>2 of yours<\/span>/)
+  assert.match(t, /<img alt="" src="\/api\/extension-picture\?extension=youtube&amp;at=https%3A%2F%2Fi\.ytimg\.com%2Fa\.jpg"[^>]*><span>How a tide &lt;clock&gt; works<\/span>/)
+  assert.match(t, /Try saying[^]*<button type="button" class="btn xs"[^>]*>Tell me where people leave my last video<\/button>/)
+  // nobody may use it yet: the sentences are shown, and what to do first
+  assert.match(text(firstCard(f, {})), /<span class="k-chip"[^>]*>Tell me where[^]*Tick an agent that may use it, then press one\./)
+  // a list, and one without pictures, are lines; nothing at all is no card
+  assert.match(text(firstCard({ ...f, show: 'list', items: [{ id: 1, number: 48, title: 'fix: summer time', link: 'https://github.com/a/b/pull/48' }] }, {})), /<ul class="k-rows"><li[^>]*><span class="k-mono">#48<\/span><a href="https:\/\/github\.com\/a\/b\/pull\/48"/)
+  assert.match(text(firstCard(f, { picture: () => null })), /<ul class="k-rows">/)
+  assert.equal(firstCard({ ...f, items: [], try: [] }, {}), ''); assert.equal(firstCard(null), '')
 })

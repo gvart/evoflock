@@ -64,12 +64,14 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-choices'; id: string; project?: number } | { do: 'connection-choose'; id: string; name: string; value: string; project?: number }
   /** what the panels of connected extensions show in one project of the home. `repo`: its repository at GitHub as its page names it */
   | { do: 'connection-strips'; project: number; repo?: string | null }
+  /** right after a sign-in: the person's own things there, and sentences to try */
+  | { do: 'connection-first'; id: string }
   /** the signed-in person pressed a button of a link's card. `seen`: the input as the card they looked at would give it */
   | { do: 'connection-press'; link: string; button: number; seen: unknown }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
 /** How a value is shown: a secret only by its end, and a short one not even by that. */
 export type Shown = Value | { set: true; end: string | null; kind?: string }
-export type ConnectionView = { /** what its extension adds to the app now, so that removing can say what goes: the widget's name, whether links become cards, and where one removes Evoflock at the service */ adds?: { name: string; cards: boolean; tile: string | null; leave: string | null; /** something is chosen once for it, such as an organization */ chooses: boolean }; id: string; name: string; kind: string; kindName: string; icon: string; fields: Field[]; guide: string; may: May; usable: boolean; signs?: Kind['signs']; always?: true; values: Record<string, Shown>
+export type ConnectionView = { /** what its extension adds to the app now, so that removing can say what goes: the widget's name, whether links become cards, and where one removes Evoflock at the service */ adds?: { name: string; cards: boolean; tile: string | null; leave: string | null; /** something is chosen once for it, such as an organization */ chooses: boolean; /** it shows the person's own things on its page */ first: boolean }; id: string; name: string; kind: string; kindName: string; icon: string; fields: Field[]; guide: string; may: May; usable: boolean; signs?: Kind['signs']; always?: true; values: Record<string, Shown>
   who: number[]; test: { at: number; ok: boolean; say: string } | null; money: Money | null; /** null: the relay does not say */ today: Today | null }
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
 export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May; /** as whom agents work there: as the app Evoflock, or in the person's name */ by: By }
@@ -81,8 +83,10 @@ export type ChoiceView = { key: string; name: string; options: { value: string; 
 /** The panel of an extension for one connection in one project. `needs`: what must be chosen for this project first; then no part is read. A part that never answered is left out. */
 export type StripView = { extension: string; name: string; connection: { id: string; name: string; icon: string }; panel: { name: string; empty?: string }; needs: { key: string; name: string }[]
   parts: { name: string; show: string; by?: string; names?: Record<string, string>; empty?: string; items: Record<string, unknown>[]; more: boolean; old: boolean }[] }
+/** What a connection's page shows of the person's own things at the service, with sentences to try on an agent. */
+export type FirstView = { extension: string; name: string; show: 'list' | 'gallery'; items: Record<string, unknown>[]; more: boolean; old: boolean; try: string[] }
 export type CardView = { extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
-export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; choices?: ChoiceView[]; strips?: StripView[]; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; choices?: ChoiceView[]; strips?: StripView[]; /** null: its extension shows nothing at first, something is still to choose, or the service is silent */ first?: FirstView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -400,7 +404,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           connections: s.connections.map((x) => {
             const k = kindFor(x)
             const p = extensionsHere().find((e) => fits(e, x))
-            return { ...about(x), ...(p && (p.cards?.length || p.widget || choosable(p).length) ? { adds: { name: p.name, cards: !!p.cards?.some((c) => c.link), tile: p.widget?.name ?? null, leave: p.leave?.page ?? null, chooses: choosable(p).length > 0 } } : {}), kindName: k?.name ?? x.kind, icon: k?.icon ?? 'spark', fields: k?.fields ?? [], guide: x.guide, may: x.may, usable: !!k?.use, ...(k?.signs ? { signs: k.signs } : {}), ...(k?.always ? { always: true as const } : {}),
+            return { ...about(x), ...(p && (p.cards?.length || p.widget || p.first || choosable(p).length) ? { adds: { first: !!p.first, name: p.name, cards: !!p.cards?.some((c) => c.link), tile: p.widget?.name ?? null, leave: p.leave?.page ?? null, chooses: choosable(p).length > 0 } } : {}), kindName: k?.name ?? x.kind, icon: k?.icon ?? 'spark', fields: k?.fields ?? [], guide: x.guide, may: x.may, usable: !!k?.use, ...(k?.signs ? { signs: k.signs } : {}), ...(k?.always ? { always: true as const } : {}),
               values: Object.fromEntries((k?.fields ?? []).flatMap((f) => (x.values[f.id] === undefined ? [] : [[f.id, shown(f, x.values[f.id]!)]]))), who: [...here.filter((p) => givenTo(x, p)).map((p) => p.id), ...x.given.filter((g) => g.creature >= FAR_BASE).map((g) => g.creature)], test: x.test ?? null, money: x.money ?? null, today: today && (today[x.id] ?? { uses: 0, cost: 0 }) }
           }),
           creatures: here.map((p) => ({ creature: p.id, asks: !s.free?.some((f) => f.creature === p.id && (p.life === null || f.life === p.life)), ...(knows(p) ? {} : { old: true as const }) })),
@@ -537,6 +541,14 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         // another organization has other repositories and boards: what was chosen per project under the old one is asked again
         put(project ? { ...x, joined: { ...x.joined, [project]: now } } : (({ joined: _, ...rest }) => ({ ...rest, chosen: now }))(x))
         return yes({ about: about(x) })
+      }
+      case 'connection-first': {
+        const x = known(), p = extensionsHere().find((e) => e.first && fits(e, x))
+        if (!p) return yes({ about: about(x), first: null })
+        try {
+          const got = await readerOf(dir, relay).get(x.id, p, p.first!.read, await chosenFor(x, p))
+          return yes({ about: about(x), first: { extension: p.id, name: p.name, show: p.first!.show ?? 'list', items: got.items.slice(0, 12), more: got.more || got.items.length > 12, old: got.old === true, try: p.first!.try ?? [] } })
+        } catch { return yes({ about: about(x), first: null }) }
       }
       case 'connection-strips': {
         const project = numbered(c.project)

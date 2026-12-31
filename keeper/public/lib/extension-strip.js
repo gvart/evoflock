@@ -53,6 +53,15 @@ export function stripCard(strips, o = {}) {
 ${s.needs.length ? needsOf(s, o) : empty && s.panel.empty ? html`<p class="k-tm">${s.panel.empty}</p>` : parts.length ? parts : html`<p class="k-tm">${s.connection.name} did not answer.</p>`}</div></section>`
 }
 
+/** The person's own things at a service on its connection's page: a few lines or pictures, and sentences to try. `say(words)`: what a press on a sentence does; without it they are only shown. `picture(extension, at)`: the address of a picture through the home. */
+export function firstCard(f, o = {}) {
+  if (!f || (!f.items.length && !f.try.length)) return ''
+  const now = o.now ?? Date.now(), shots = f.show === 'gallery' ? f.items.map((x) => ({ at: o.picture?.(f.extension, x.picture), title: words(x.title) })).filter((x) => x.at).slice(0, 4) : []
+  const things = !f.items.length ? '' : shots.length ? html`<ul class="k-covers">${shots.map((x) => html`<li key=${x.at}><img alt="" src=${x.at} loading="lazy"><span>${x.title}</span></li>`)}</ul>` : rows(f.items.slice(0, 5), now)
+  const tries = f.try.length ? html`<div class="k-part"><h3 class="k-ph">Try saying</h3><p class="k-cols">${f.try.map((t) => (o.say ? html`<button type="button" class="btn xs" key=${t} onclick=${() => o.say(t)}>${t}</button>` : html`<span class="k-chip" key=${t}>${t}</span>`))}</p>${o.say ? '' : html`<p class="k-tm">Tick an agent that may use it, then press one.</p>`}</div>` : ''
+  return html`<section class="k-up k-strip" aria-label=${`From ${f.name}`}><div class="k-in">${whose({ sign: o.sign ?? '', name: `From ${f.name}`, from: f.items.length ? `${some(f.items.length, f.more)} of yours` : '', right: f.old ? html`<span class="k-chip">As it was</span>` : '', head: 2 })}${things ? html`<div class="k-part">${things}</div>` : ''}${tries}</div></section>`
+}
+
 const held = new Map()
 /** A project's strips as they are known now; asked again when older than a minute, and `again` is called when they changed. */
 export function stripsNow(project, repo, again, { ask = () => get(`/extension-strips?project=${project}${repo ? `&repo=${encodeURIComponent(repo)}` : ''}`), list = (id) => get(`/extension-choices?connection=${encodeURIComponent(id)}&project=${project}`) } = {}) {

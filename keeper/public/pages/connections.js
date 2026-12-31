@@ -9,6 +9,9 @@ import { DAY, date, dayKey } from '../lib/time.js'
 import { ask, dialog, did, icon, isPhone, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { forgetTiles, goesToo } from '../lib/extension-tiles.js'
+import { firstCard } from '../lib/extension-strip.js'
+import { pictureOf } from '../lib/link-cards.js'
+import { chat, roomWith, startChat, typed } from '../lib/chat.js'
 import { frame } from './app-frame.js'
 import { field, sentence } from './connections-forms.js'
 import { sign } from './connections-brands.js'
@@ -124,6 +127,16 @@ function pressed(cx, x, may) {
 async function loadChoices(cx, id) {
   try { const r = await get(`/extension-choices?connection=${encodeURIComponent(id)}`); if (cx.sub[0] === id) cx.set({ which: { id, choices: r.choices } }) } catch (err) { if (err.status !== 401 && cx.sub[0] === id) cx.set({ which: { id, choices: [] } }) }
 }
+/** The person's own things at the service, asked beside the page. A sentence to try goes into the chat box of an agent that may use the connection: nothing is sent by the press. */
+async function loadFirst(cx, id) {
+  try { const r = await get(`/extension-first?connection=${encodeURIComponent(id)}`); if (cx.sub[0] === id) cx.set({ own: { id, first: r.first } }) } catch (err) { if (err.status !== 401 && cx.sub[0] === id) cx.set({ own: { id, first: null } }) }
+}
+function ownThings(cx, x) {
+  const o = cx.state.own, c = cx.data.creatures.find((y) => has(cx, x, y) && byId(y.id)?.alive)
+  if (!x.adds?.first || o?.id !== x.id || !o.first) return ''
+  const say = c && (async (words) => { if (!chat.loaded) await startChat(); const r = roomWith(c.id); if (r) typed(r.id, words); await cx.talkTo({ creature: c.id }) })
+  return firstCard(o.first, { sign: sign(x.icon, 22), picture: pictureOf, say })
+}
 function whichOne(cx, x) {
   const w = cx.state.which
   if (!x.adds?.chooses || w?.id !== x.id || !w.choices.length) return ''
@@ -145,6 +158,7 @@ function detail(cx) {
 ${x.usable ? (t && !t.ok ? html`<p class="cnn">${icon('warn', 18)}<span>${t.say}</span></p>` : '') : html`<p class="cnn">${icon('warn', 18)}<span>${NOT_YET}</span></p>`}
 ${whoFirst(cx, x)}
 ${whichOne(cx, x)}
+${ownThings(cx, x)}
 ${x.signs === 'github' ? github(cx, x) : x.signs === 'service' ? pressed(cx, x, may) : html`${signPart(cx, x, () => test(cx, x))}
 <div class="cnc"><form class="bx cnv" novalidate onsubmit=${(e) => { e.preventDefault(); void saveValues(cx, x) }}><h2 class="h2">Values</h2>${x.fields.filter((f) => !f.made).map((f) => valueField(f, { value: d.values[f.id] ?? (secret(f) ? '' : x.values[f.id] ?? (f.type === 'yesno' ? false : '')), saved: secret(f) && x.values[f.id] ? x.values[f.id] : null, wrong: d.wrong[f.id] ?? '', set: (v) => set({ values: { ...cx.state.d.values, [f.id]: v }, wrong: { ...d.wrong, [f.id]: '' } }) }))}${d.fail ? html`<p class="aiw" role="alert">${d.fail}</p>` : ''}<button type="submit" class="btn pri" ?disabled=${!Object.keys(d.values).length || !!d.busy}>${Object.keys(d.values).length ? 'Save the changes' : 'Nothing changed'}</button><p class="sm">${LOCKED}</p></form>
 <section class="bx cnu"><div class="tg cngd"><h2 class="h2">Guide</h2><div class="sg" role="group" aria-label="Guide"><button type="button" class="ch" aria-pressed=${String(!d.edit)} onclick=${() => set({ edit: false })}>Read</button><button type="button" class="ch" aria-pressed=${String(d.edit)} onclick=${() => set({ edit: true, guide: d.guide ?? x.guide })}>Edit</button></div></div>
@@ -160,6 +174,7 @@ export default {
     const one = cx.sub[0] && !isNew(cx) ? cx.sub[0] : null
     const [l, k, uses, logins] = await Promise.all([get('/connections', cx.signal), get('/connection-kinds', cx.signal), one ? usesOf(one, cx.signal) : undefined, get('/shared-accounts', cx.signal).catch((err) => { if (err.status === 401) throw err; return null })])
     if (one && cx.state.hub?.id !== one && l.connections.find((x) => x.id === one)?.signs === 'github') void loadProjects(cx, one)
+    if (one && cx.state.own?.id !== one && l.connections.find((x) => x.id === one)?.adds?.first) void loadFirst(cx, one)
     if (one && cx.state.which?.id !== one && l.connections.find((x) => x.id === one)?.adds?.chooses) void loadChoices(cx, one)
     return { ...l, kinds: k.kinds, uses, logins }
   },
@@ -168,6 +183,6 @@ export default {
     if (cx.sub[0] === 'kind') return kindForm(cx)
     return cx.sub[0] ? detail(cx) : list(cx)
   },
-  turn(cx) { stopSign(); stopPress(); unwatch(); Object.assign(cx.state, { sign: undefined, again: false, hub: undefined, which: undefined, pq: '', first: undefined }); if (cx.sub[0] !== 'new' || !cx.sub[1]) { forget(); forgetTyped() } if (cx.sub[0] !== 'kind') forgetKind(); if (!isNew(cx)) cx.state.d = undefined; cx.el.scrollTop = 0; void cx.reload() },
+  turn(cx) { stopSign(); stopPress(); unwatch(); Object.assign(cx.state, { sign: undefined, again: false, hub: undefined, which: undefined, own: undefined, pq: '', first: undefined }); if (cx.sub[0] !== 'new' || !cx.sub[1]) { forget(); forgetTyped() } if (cx.sub[0] !== 'kind') forgetKind(); if (!isNew(cx)) cx.state.d = undefined; cx.el.scrollTop = 0; void cx.reload() },
   leave() { stopSign(); stopPress(); unwatch(); forget(); forgetTyped(); forgetKind() },
 }
