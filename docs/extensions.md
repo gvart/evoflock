@@ -40,7 +40,7 @@ for an agent.
 
 | Part | What it says |
 | --- | --- |
-| `connect.sign: "app"` with `kind` | the app's own tools and sign-in of a kind in `connection-kinds.ts` (YouTube, Buffer, GitHub). Only in an extension that comes with the app. Its reads may be a `tool` or a path to `get` |
+| `connect.sign: "app"` with `kind` | the app's own tools and sign-in of a kind in `connection-kinds.ts` (YouTube, Buffer, GitHub). Only in an extension that comes with the app. Its reads may be a `tool` or a path to `get`. At GitHub such a path is a search or lies in a project the person chose, and it is only read for their own screen, never for an agent |
 | `connect.reads` | another address of the same tool server, where reads are asked (Cloudflare) |
 | `choose` | what a person chooses once, `per` `connection` (an organization) or `project` (a repository, a board). A read gets it by its name in braces and can still be asked by itself |
 | `pins` | what a person pins to a project, found with a read that takes `{q}`. Reads get each as `{pinned}` |

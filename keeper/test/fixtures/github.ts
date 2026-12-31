@@ -92,11 +92,17 @@ export async function github(t: Pick<TestContext, 'after'>) {
       one.merged = true
       return say({ merged: true, sha: 'e'.repeat(40) })
     }
-    if (one) return say({ number: Number(sent![1]), node_id: `PR_${sent![1]}`, title: 'Show summer time', state: one.merged ? 'closed' : 'open', merged: one.merged === true, head: { ref: 'fix/clock', sha: one.sha, repo: { id: repo.id } }, base: { ref: one.base ?? 'main' }, html_url: `${repo.html_url}/pull/${sent![1]}` })
+    if (one) return say({ number: Number(sent![1]), node_id: `PR_${sent![1]}`, title: 'Show summer time', state: one.merged ? 'closed' : 'open', merged: one.merged === true, merged_at: one.merged ? '2026-12-31T10:00:00Z' : null, mergeable: one.merged ? null : !one.held, head: { ref: 'fix/clock', sha: one.sha, repo: { id: repo.id } }, base: { ref: one.base ?? 'main' }, html_url: `${repo.html_url}/pull/${sent![1]}` })
     const checked = /^\/commits\/([0-9a-f]{40})\/(check-runs|status)$/.exec(rest), its = checked ? Object.values(g.pulls).find((x) => x.sha === checked[1]) : undefined
     if (its) return say(checked![2] === 'status' ? { statuses: [] } : { check_runs: (its.checks ?? [['tests', 'success']]).map(([name, s]) => ({ name, status: ['queued', 'in_progress'].includes(s) ? s : 'completed', conclusion: ['queued', 'in_progress'].includes(s) ? null : s })) })
+    // what the extension's cards and lists read by their paths
+    const ofPull = /^\/commits\/pull%2F(\d+)%2Fhead\/check-runs$/.exec(rest), pulled = ofPull ? g.pulls[Number(ofPull[1])] : undefined
+    if (pulled) return say({ check_runs: (pulled.checks ?? [['tests', 'success']]).map(([name, conclusion]) => ({ name, status: 'completed', conclusion })) })
+    if (/^\/pulls\/\d+\/files$/.test(rest)) return say([{ filename: 'clock.ts', additions: 3, deletions: 1 }])
+    if (/^\/actions\/runs\/\d+\/jobs$/.test(rest)) return say({ jobs: [{ name: 'tests', status: 'completed', conclusion: 'failure' }] })
+    if (rest === '/actions/runs') return say({ workflow_runs: Object.entries(g.runs).map(([id, r]) => ({ id: Number(id), display_title: r.name, ...r })) })
     const built = /^\/actions\/runs\/(\d+)(\/rerun-failed-jobs)?$/.exec(rest), build = built ? g.runs[Number(built[1])] : undefined
-    if (build) return built![2] ? say({}, 201) : say(build)
+    if (build) return built![2] ? say({}, 201) : say({ id: Number(built![1]), ...build })
     if (/^\/actions\/workflows\/[\w.-]+\/dispatches$/.test(rest) && body) { res.writeHead(204); return void res.end() }
     if (rest === '/pulls' && body) return say({ number: 12, html_url: `${repo.html_url}/pull/12` }, 201)
     if (rest === '/pulls') return say([{ number: 12, title: 'Show summer time', body: 'It was late', user: { login: 'gvart' }, author_association: 'OWNER', state: 'open', created_at: '2026-12-29T10:00:00Z', head: { ref: 'fix/clock' }, base: { ref: 'main' } }])

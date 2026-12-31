@@ -9,7 +9,7 @@ import { PARTS } from './tool-mcp.ts'
  *  this way: a tool that changes something is refused before it is called, whatever the connection allows an agent. */
 export async function askFor(c: Connection, a: Asking, ms = 20_000): Promise<unknown> {
   const call = 'tool' in a ? { method: 'POST', path: `/tools/${encodeURIComponent(a.tool)}`, body: Buffer.from(JSON.stringify(a.input ?? {})) } : { method: 'GET', path: a.get }
-  const r = await callWith(c, call, { ms, may: 'look' })
+  const r = await callWith(c, call, { ms, may: 'look', reads: true })
   if (r.status !== 200) throw new Refused(502, `it answered with an error (${r.status})`)
   let text = r.body.toString('utf8')
   if (r.headers['content-type'] === PARTS) { try { text = String(JSON.parse(text).text ?? '') } catch { /* then the words as they are */ } }
