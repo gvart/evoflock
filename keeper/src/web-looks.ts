@@ -6,7 +6,7 @@ import { baseOf, factsOf, problems, tidy, type Facts, type Look } from './look-r
 
 /** A look that an extension gave the app, as the home keeps it. `by`: where it came from: a file the person added, an agent of
  *  this home, or a repository. The home writes this down itself; a file can't say it of itself. */
-export type Kept = { id: string; name: string; by: { kind: 'file' | 'agent' | 'repository'; name?: string }; look: Look; added: number }
+export type Kept = { id: string; name: string; by: { kind: 'file' | 'agent' | 'repository'; name?: string }; look: Look; added: number; /** the extension it came with, so that removing that extension takes it along */ extension?: string }
 type State = { list: Kept[]; /** the one that is on, on every device; none: the app's own look */ on: string | null }
 const FILE = 'app-looks.json', MOST = 30, NAME = 60
 
@@ -17,6 +17,24 @@ export function readLooks(dir: string): State {
   } catch { return { list: [], on: null } }
 }
 function write(dir: string, s: State): void { const tmp = join(dir, `${FILE}.tmp`); writeFileSync(tmp, JSON.stringify(s, null, 1), { mode: 0o600 }); renameSync(tmp, join(dir, FILE)) }
+
+/** For whoever installs an extension: keeps its look, switched off, and answers the id it is kept under, or what is wrong with it.
+ *  A look that the same extension brought before is replaced, and stays on if it was. `base`: the app's own values (baseOf). */
+export function putLook(dir: string, base: Required<Look>, look: unknown, o: { name: string; by: Kept['by']['kind']; from?: string; extension: string; now: number }): { id: string } | { problems: string[] } {
+  const wrong = problems(look, base)
+  if (wrong.length) return { problems: wrong }
+  const s = readLooks(dir), was = s.list.find((x) => x.extension === o.extension), rest = s.list.filter((x) => x !== was)
+  if (rest.length >= MOST) return { problems: [`A home keeps ${MOST} looks at most. Remove one first.`] }
+  const kept: Kept = { id: was?.id ?? randomBytes(8).toString('hex'), name: o.name.replace(/\s+/g, ' ').trim().slice(0, NAME) || 'A look', by: { kind: o.by, ...(o.from ? { name: o.from.slice(0, 120) } : {}) }, look: tidy(look as Look), added: o.now, extension: o.extension }
+  write(dir, { list: [...rest, kept], on: s.on })
+  return { id: kept.id }
+}
+/** Takes away every look that an extension brought. If one of them was on, the app has its own look again. */
+export function removeOf(dir: string, extension: string): number {
+  const s = readLooks(dir), gone = s.list.filter((x) => x.extension === extension)
+  if (gone.length) write(dir, { list: s.list.filter((x) => x.extension !== extension), on: gone.some((x) => x.id === s.on) ? null : s.on })
+  return gone.length
+}
 
 type Needs = {
   /** where the home keeps what is only its own (setup.json is there too) */

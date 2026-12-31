@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { baseOf, contrast, factsOf, problems, READABLE, tidy } from '../src/look-rules.ts'
-import { lookPages, readLooks } from '../src/web-looks.ts'
+import { lookPages, putLook, readLooks, removeOf } from '../src/web-looks.ts'
 
 const CSS = readFileSync(join(import.meta.dirname, '../public/tokens.css'), 'utf8'), base = baseOf(CSS)
 const PAPER = { light: { bg: '#F4EFE4', surface: '#FBF7EE', raised: '#E9E1D0', t1: '#2B2A26', t2: '#45423B', t3: '#5C574D', acc: '#1F5F78', key: '#2B2A26', 'r-3': '12px' } }
@@ -96,4 +96,18 @@ test('what is not a look is refused with sentences, and nothing of it is kept', 
     assert.equal((await h.ask('DELETE', '/nope')).status, 404)
     assert.deepEqual(readLooks(h.dir), { list: [], on: null })
   } finally { h.close() }
+})
+
+test('an installer keeps the look of an extension, replaces it with a newer one, and takes it away with the extension', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'looks-')), who = { name: 'Paper look', by: 'repository' as const, from: 'mira-k/evoflock-paper@0a1b2c3', extension: 'paper', now: 5 }
+  const a = putLook(dir, base, PAPER, who)
+  assert.ok('id' in a)
+  assert.deepEqual(readLooks(dir).list[0]!.by, { kind: 'repository', name: 'mira-k/evoflock-paper@0a1b2c3' })
+  assert.ok('problems' in putLook(dir, base, { dark: { bg: 'url(x)' } }, { ...who, extension: 'bad' }))
+  // a newer version of the same extension takes the place of the old one
+  const b = putLook(dir, base, { dark: { 'r-3': '12px' } }, { ...who, now: 9 })
+  assert.deepEqual(b, a); assert.equal(readLooks(dir).list.length, 1); assert.deepEqual(readLooks(dir).list[0]!.look, { dark: { 'r-3': '12px' } })
+  putLook(dir, base, PAPER, { ...who, extension: 'other', name: 'Other' })
+  assert.equal(removeOf(dir, 'paper'), 1); assert.equal(removeOf(dir, 'paper'), 0)
+  assert.deepEqual(readLooks(dir).list.map((x) => x.extension), ['other'])
 })
