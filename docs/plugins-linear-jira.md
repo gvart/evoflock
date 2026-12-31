@@ -21,7 +21,8 @@ real account.
 - One state only can be asked for, so finished ones are left out by their kind (`statusType`), which is not seen either. Without it
   they would be counted too.
 - That `list_projects` answers with `projects`, each with `id` and `name`, is not seen.
-- `priority` counts from 1 (urgent) to 4 (low), with 0 for none; Jira gives a name such as `High`. Labels are plain texts. Neither is seen.
+- `priority` counts from 1 (urgent) to 4 (low), with 0 for none; Jira gives a name such as `High`. The files turn both into
+  1 to 4 bars, 4 for the most urgent. Labels are plain texts. None of this is seen.
 - `https://mcp.linear.app/mcp/readonly` is the same server without the tools that change something.
 
 ## Jira
