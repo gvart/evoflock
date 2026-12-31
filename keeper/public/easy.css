@@ -41,7 +41,7 @@
 :root:not(.m) .dr-g { margin-top: var(--sp-3) }
 
 /* ---- Talk: the words get the room, in the font that reads fastest */
-@media (min-width: 1300px) { :root:not(.m) .tk8:not(.av) { grid-template-columns: minmax(0, 1fr) clamp(260px, 20vw, 300px); gap: 0 var(--sp-5) } :root:not(.m) .tk8:not(.av) .tkmn { --b: clamp(150px, 13vw, 200px) } :root:not(.m) .tk8:not(.av) .thb { max-width: 100%; margin-left: 0; margin-right: 0 } }
+@media (min-width: 1300px) { :root:not(.m) .tk8:not(.av) { grid-template-columns: minmax(0, 1fr) clamp(260px, 20vw, 300px); gap: 0 var(--sp-5) } :root:not(.m) .tk8:not(.av, .grp) .tkmn { --b: clamp(150px, 13vw, 200px) } :root:not(.m) .tk8:not(.av) .thb { max-width: 100%; margin-left: 0; margin-right: 0 } }
 :root:not(.m) .tl .tbu { max-width: min(88%, 720px); border-radius: 16px 16px 16px 6px } :root:not(.m) .tl > .mine .tbu { border-radius: 16px 16px 6px 16px }
 :root:not(.m) .fr8.tbu { padding: 6px var(--sp-3) } :root:not(.m) .fc8 .tbu { padding: var(--sp-2) var(--sp-3) var(--sp-3) }
 :root:not(.m) .tl > .far { padding: 2px 0 }
