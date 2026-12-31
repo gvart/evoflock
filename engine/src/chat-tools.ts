@@ -19,7 +19,7 @@ const MAX_SEEN = 5 * 1024 * 1024; // a picture up to this size is shown as it is
 const SEEN = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 /** An agent's own controls in the chat: how tall they may stand (px), how large the page and the answer may be. */
-/** The names of the app's colours and corners that a look may set, as the home checks them (keeper/src/look-rules.ts). */
+/** The names of the app's colours and corners that a look may set, as the home checks them, in its look rules. */
 const LOOK_COLOURS = ["bg", "surface", "raised", "raised-2", "press", "line", "edge", "edge-hi", "field", "quiet", "nav", "t1", "t2", "t3", "acc", "acc-hi", "ok", "warn", "danger", "key", "key-hi", "key-t", "sky-1", "sky-2", "sky-3", "sky-4", "hill-1", "hill-2"];
 const LOOK_CORNERS: Record<string, number> = { "r-1": 16, "r-2": 24, "r-3": 32 };
 const PANEL_TALL = [160, 420] as const, PANEL_PAGE = 500_000, PANEL_ANSWER = 1000, VIEW_FEED = 4000;
