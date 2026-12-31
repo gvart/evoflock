@@ -12,6 +12,7 @@ import { answerOf, inputsOf, sizeOfFile, type At, type Back, type File, type Lin
 import { BROWSER, browserPlace, tryBrowser } from './tool-browser.ts'
 import { FOLDER, folderPlace, tryFolder } from './tool-folder.ts'
 import { GITHUB_TOOLS, githubPlace, tryGithub } from './tool-github.ts'
+import { GITHUB_PERSON } from './github-person.ts'
 import { MAIL, mailPlace, tryMail } from './tool-mail.ts'
 import { mcpSays, mcpTool, mcpTools, useMcp } from './tool-mcp.ts'
 import { isPlaced, kindOf, type May, type Values } from './connection-kinds.ts'
@@ -85,7 +86,11 @@ async function list(kind: string, at: At, one?: string): Promise<Answer> {
 }
 
 /** Understands a call before anything is done: whether it only looks, what it does, and how it is made. */
-export async function readyTool(kind: string, a: Call, at: At): Promise<Ready> {
+/** What only the signed-in person does, by pressing a button on a card: never among the tools an agent is shown or may use. */
+const PERSON: Record<string, Tool[]> = { githubapp: GITHUB_PERSON }
+
+/** `person`: the signed-in person pressed a button. Of a kind's own tools only those made for that are then found. */
+export async function readyTool(kind: string, a: Call, at: At, person = false): Promise<Ready> {
   const how = 'GET /tools shows the tools, and POST /tools/<name> uses one, with its inputs as a JSON object', path = a.path.split('?')[0]!
   if (path.includes('#') || path.length > 1000) throw new Refused(400, how)
   let name: string | undefined
@@ -103,8 +108,8 @@ export async function readyTool(kind: string, a: Call, at: At): Promise<Ready> {
     always = !looks && kindOf(kind)?.always === true
     does = 'changes'; use = (back) => useMcp(at, t, inputs, back); lines = async () => linesOf(inputs, {}, []); kept = inputs
   } else {
-    const t = OWN[kind]!.tools.find((x) => x.name === name)
-    if (!t) throw new Refused(404, `there is no tool ${JSON.stringify(name.slice(0, 100))}; there are ${OWN[kind]!.tools.map((x) => x.name).join(', ')}`)
+    const mine = person ? PERSON[kind] ?? [] : OWN[kind]!.tools, t = mine.find((x) => x.name === name)
+    if (!t) throw new Refused(404, person ? 'this button does nothing here' : `there is no tool ${JSON.stringify(name.slice(0, 100))}; there are ${mine.map((x) => x.name).join(', ')}`)
     if (files.length && !t.files) throw new Refused(400, `${t.name} takes no files`)
     if (!t.large && files.some((f) => f.held)) throw new Refused(413, `${t.name} takes files up to 3 MB together`)
     const v = inputsOf(t, inputs)

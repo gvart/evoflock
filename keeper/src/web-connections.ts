@@ -103,6 +103,15 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
       res.writeHead(200, { 'content-type': p.type, 'content-length': String(p.data.length), 'cache-control': 'private, max-age=600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
       res.end(p.data); return true
     }
+    // POST /api/extension-press { link, button, seen }: the person pressed a button of a card and said yes; `seen` is its input as their card gives it
+    if (path === '/api/extension-press') {
+      if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'only POST' }); return true }
+      const b = await readBody(req).catch(() => null) as Record<string, unknown> | null
+      const r = b ? await ask({ do: 'connection-press', link: String(b.link ?? ''), button: Number(b.button), seen: b.seen ?? {} }) : null
+      if (!r?.ok || !r.connect?.pressed) json(res, r?.status && r.status >= 400 ? r.status : 502, { ok: false, error: r?.error ?? 'it could not be done' })
+      else json(res, 200, { ok: true, ...r.connect.pressed })
+      return true
+    }
     // GET /api/extension-card?link=…: what a link shows as a card of something that is connected; { card: null } when it is a plain link
     if (path === '/api/extension-card') {
       if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }

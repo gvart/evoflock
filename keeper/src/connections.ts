@@ -25,7 +25,8 @@ import type { Place } from './central-accounts.ts'
 import type { Result } from './helper.ts'
 import { Refused } from './minds.ts'
 import { Refused as NotCalled } from './formats.ts'
-import { askFor, fits } from './extension-ask.ts'
+import { askFor, fits, pressFor, type Pressed } from './extension-ask.ts'
+import { fill } from './extension-read.ts'
 import { builtIn, cardItem, cardOf, Reads } from './extension-reads.ts'
 import type { Extension } from './extension.ts'
 import { Sealed } from './seal.ts'
@@ -57,6 +58,8 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-uses'; id: string; before?: number }
   /** what a link shows as a card of a connection's extension (docs/extensions.md); `fresh`: ask the service now */
   | { do: 'connection-card'; link: string; fresh?: boolean }
+  /** the signed-in person pressed a button of a link's card. `seen`: the input as the card they looked at would give it */
+  | { do: 'connection-press'; link: string; button: number; seen: unknown }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
 /** How a value is shown: a secret only by its end, and a short one not even by that. */
 export type Shown = Value | { set: true; end: string | null; kind?: string }
@@ -66,7 +69,7 @@ export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: bool
 export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May; /** as whom agents work there: as the app Evoflock, or in the person's name */ by: By }
 /** A link as the card of an extension: which extension and which of its cards, what its reads picked, and whether the service was silent so that this is what it said before. */
 export type CardView = { extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
-export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -462,6 +465,30 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           return yes({ card: got && { extension: found.extension.id, name: found.extension.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, item: got.item, old: got.old, at: got.at } })
         }
         return yes({ card: null })
+      }
+      case 'connection-press': {
+        // only the page of the signed-in person sends this, after they said yes on the card. What is done is what the extension's
+        // button says, filled here from what the service said last (asked again when that is older than the read allows): the page chooses the button, never the tool or its input
+        if (typeof c.link !== 'string' || c.link.length > 2000 || !Number.isInteger(c.button)) throw new Refused(400, 'a link and the number of its button')
+        for (const x of s.connections) {
+          const found = cardOf(extensionsHere().filter((p) => fits(p, x)), c.link)
+          if (!found) continue
+          const b = found.extension.cards![found.card]!.buttons?.[c.button as number]
+          if (!b || typeof b.tool !== 'string') throw new Refused(400, 'this button does nothing here')
+          const got = await cardItem(readerOf(dir, relay), x.id, found.extension, found.card, found.vars, { fresh: true })
+          if (!got || got.old) throw new Refused(503, `${x.name} does not answer right now, so nothing was done`)
+          const on = b.if === undefined || (got.item[b.if] !== undefined && got.item[b.if] !== null && got.item[b.if] !== '' && got.item[b.if] !== false && got.item[b.if] !== 'false')
+          if (!on) throw new Refused(409, 'this can no longer be done. Look at it again')
+          const input = fill(b.input ?? {}, got.item as Parameters<typeof fill>[1])
+          // what was pushed, moved or changed since the person looked is never acted on unseen
+          if (JSON.stringify(input) !== JSON.stringify(c.seen)) throw new Refused(409, 'it changed since you looked. Look at it again, then press')
+          const signs = kindFor(x)?.signs, send = { tool: b.tool, input }
+          const r = (signs === 'service' || signs === 'github' ? await byRelay(relay, `press/${x.id}`, 'it cannot be done right now', send) : await pressFor(x, send)) as Pressed
+          readerOf(dir, relay).erase(x.id)
+          const made = (r.answer as { link?: unknown } | null)?.link
+          return yes({ pressed: { says: typeof r.says === 'string' ? r.says.slice(0, 300) : '', link: typeof made === 'string' && /^https:\/\//.test(made) ? made.slice(0, 2000) : null } })
+        }
+        throw new Refused(404, 'this link belongs to nothing that is connected')
       }
       case 'connection-test': {
         const x = c.id === undefined ? made(c.set) : known(), kind = itsKind(x)

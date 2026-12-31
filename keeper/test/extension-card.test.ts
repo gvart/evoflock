@@ -15,14 +15,29 @@ test('a link becomes the card of a signed-in service: asked where its key is, on
   const made = await x.w.m.s.handle({ do: 'connection-signed', address: await s.walk(b.connect!.url!) }); assert.ok(made.ok, made.error)
   const id = made.connect!.about!.id
   const extension = { extension: 1, id: 'pages', name: 'Pages', version: '1.0.0', maker: 'A test', connect: { sign: 'mcp', at: `${s.at}/mcp` }, reaches: [new URL(s.at).hostname], guide: 'Pages of a stand-in.',
-    reads: { page: { tool: 'search', input: { q: '{id}' }, pick: { title: 'title' } } }, cards: [{ link: 'https://pages.example/p/{id}', read: 'page', show: [{ title: '{title}' }] }] } as unknown as Extension
+    reads: { page: { tool: 'search', input: { q: '{id}' }, pick: { title: 'title', gone: 'gone' } } }, cards: [{ link: 'https://pages.example/p/{id}', read: 'page', show: [{ title: '{title}' }], buttons: [{ name: 'Archive', tool: 'run_model', input: { q: 'archive {id}' } }, { name: 'Open', open: '{link}' }, { name: 'Gone', tool: 'run_model', input: {}, if: 'gone' }] }] } as unknown as Extension
   // a stand-in lives at http, which a real extension may not name: everything else of it holds
   assert.deepEqual(problems(extension).map((p) => p.at).filter((at) => !/^connect|^reaches/.test(at)), [])
   useExtensions([extension])
   const card = async (link: string, fresh = false) => { const r = await x.send({ do: 'connection-card', link, ...(fresh ? { fresh } : {}) }); assert.ok(r.ok, r.error); plain(r); return r.connect!.card }
   const got = (await card('https://pages.example/p/tide-clock'))!
   assert.deepEqual([got.extension, got.name, got.card, got.connection.id, got.connection.name, got.item.id, got.item.link, got.old], ['pages', 'Pages', 0, id, 'Notion', 'tide-clock', 'https://pages.example/p/tide-clock', false])
-  assert.deepEqual([got.show, got.buttons], [[{ title: '{title}' }], []])
+  assert.equal(got.buttons.length, 3)
+  // the person presses a button: done where the key is, with the input the home fills itself from what the service says now
+  const press = (button: unknown, seen: unknown, link = 'https://pages.example/p/tide-clock') => x.send({ do: 'connection-press', link, button, seen } as any)
+  const before = s.calls.filter((m) => m === 'tools/call').length
+  const done = await press(0, { q: 'archive tide-clock' }); assert.ok(done.ok, done.error); plain(done)
+  assert.deepEqual(done.connect!.pressed, { says: '', link: null })
+  assert.equal(s.calls.filter((m) => m === 'tools/call').length, before + 1, 'done once; what it looked at a moment ago is not asked again')
+  // what the page saw is not what is there now: nothing is done
+  const after = s.calls.filter((m) => m === 'tools/call').length
+  assert.equal((await press(0, { q: 'archive another-page' })).status, 409)
+  assert.equal((await press(0, { q: 'archive tide-clock', also: 'this' })).status, 409)
+  assert.equal(s.calls.filter((m) => m === 'tools/call').length, after + 1, 'it only looked again, since a press forgets what was held')
+  // a button that opens something, one that does not exist, one whose condition does not hold, a link of nothing connected
+  assert.equal((await press(1, {})).status, 400); assert.equal((await press(9, {})).status, 400); assert.equal((await press('0', {})).status, 400)
+  assert.equal((await press(2, {})).status, 409)
+  assert.equal((await press(0, { q: 'archive tide-clock' }, 'https://elsewhere.example/p/tide-clock')).status, 404)
   // a link of nothing that is connected, and one that only looks like it
   assert.equal(await card('https://elsewhere.example/p/tide-clock'), null)
   assert.equal(await card('http://pages.example/p/tide-clock'), null)
@@ -32,4 +47,11 @@ test('a link becomes the card of a signed-in service: asked where its key is, on
   // removed: nothing of it is left, and its links are plain links again
   assert.ok((await x.send({ do: 'connection-remove', id })).ok)
   assert.equal(await card('https://pages.example/p/tide-clock'), null)
+})
+
+test('what a person does by pressing is no tool of an agent: asked for as an agent asks, it does not exist', async () => {
+  const { readyTool } = await import('../src/connection-tools.ts')
+  const call = { method: 'POST', path: '/tools/merge', headers: {}, body: Buffer.from('{}') }
+  await assert.rejects(readyTool('githubapp', call as any, {} as any), /there is no tool "merge"/)
+  await assert.rejects(readyTool('githubapp', { ...call, path: '/tools/open_pull_request' } as any, {} as any, true), /this button does nothing here/, 'and a press reaches no tool of an agent')
 })

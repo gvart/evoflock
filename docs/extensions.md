@@ -125,7 +125,15 @@ What the home will do by itself, so extensions need not say it: `todo` also take
   home's own network gets nothing.
 - A button with `job` writes its words into the box of the chat it stands in. The person reads, changes and sends
   them; nothing starts by the press alone.
-- A button with `tool` is not offered yet. A button shows only where pressing it does something.
+- A button with `tool` changes something at the service, so it asks first, under the card: "Merge at GitHub, in your
+  name?". After the yes the page sends only the link, the number of the button and the input as its card shows it
+  (`POST /api/extension-press`). The home takes the tool and its input from the extension's file, fills the input from
+  what the service said last, and does nothing when that differs from what the person saw, when the button's `if` no
+  longer holds, or when the service is silent. It is done where the sign-in lives, in the person's own name, whatever
+  agents may do with that connection. What came of it, or why it was refused, stands under the card.
+- For the app's own kinds only tools made for a person's press exist this way (GitHub: merge, try again, take back).
+  They are no tools of an agent, and a press reaches none of an agent's tools.
+- A button shows only where pressing it does something.
 
 ## What only reads
 
