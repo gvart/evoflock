@@ -423,8 +423,19 @@ export class Projects {
   /** What can begin now begins, and a project whose steps are all done is done. */
   private advance(id: number, by: Life | null, quiet = false): void {
     const p = this.project(id)
-    // in one without an end whoever is in charge takes up what comes next, and it is never done
-    if (p.state !== 'running' || p.endless) return
+    if (p.state !== 'running') return
+    if (p.endless) {
+      // in one without an end whoever is in charge takes up what comes next, and it is never done. A team that was handed it
+      // goes on by itself: when nobody is at anything, the next on the list that belongs to somebody else begins, one at a time,
+      // or whoever is in charge is woken to say what comes next
+      if (p.hands_off !== 1) return
+      const all = this.steps(p), lead = leadOf(p)
+      if (all.some((s) => !over(s) && (s.station !== null || ['ready', 'working', 'asks', 'shown', 'stuck'].includes(s.state)))) return
+      const next = all.filter((s) => s.state === 'waits' && s.lab === null && s.aside === null && this.restsOn(s).every(over)).sort((a, b) => a.place - b.place || a.n - b.n)[0]
+      if (next && lead && !same(doer(next), lead)) { this.hand(p, next, by, 'step', null, quiet); this.note(p, null, 'gave', next, this.nameIn(p, doer(next))) }
+      else if (by === null && !quiet && lead && all.some((s) => s.state === 'done') && this.workingOn(lead)?.project !== p.id) this.tell(p, lead, 'turn', { wakes: true })
+      return
+    }
     for (const s of this.steps(p)) if (s.state === 'waits' && s.lab === null && s.aside === null && this.restsOn(s).every(over)) this.hand(p, s, by, 'step', null, quiet)
     const all = this.steps(p)
     if (all.every(over) && all.some((s) => s.state === 'done')) {
