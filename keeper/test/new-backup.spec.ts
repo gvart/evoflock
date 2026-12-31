@@ -147,7 +147,7 @@ for (const [width, theme] of [[1440, 'dark'], [390, 'light']] as const) test(`${
   await page.getByRole('option', { name: '02:00' }).click()
   await expect(page.getByRole('combobox', { name: /When it is saved: 02:00/ })).toBeVisible()
   await page.goto(`${old.base}/#/computers`)
-  await expect(page.getByText(/Everyone, saved every night\. Last saved/)).toBeVisible()
+  await expect(page.getByRole('img', { name: 'The last night: The first copy is there' })).toBeVisible()
   await there.reload()
   await expect(there.getByText(/Last one came/)).toBeVisible()
 

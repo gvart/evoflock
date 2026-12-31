@@ -33,7 +33,7 @@ test('the list: nothing yet, a new whiteboard with agents on it, and each agentâ
   await expect(page.getByRole('heading', { name: 'Nothing lies here yet' })).toBeVisible()
   await expect(page.getByRole('button', { name: /On this whiteboard: Alba, Moss/ })).toBeVisible()
   await page.getByRole('link', { name: 'All whiteboards' }).click()
-  const card = page.getByRole('list', { name: 'Whiteboards' }).getByRole('link', { name: /The Lighthouse Keeper/ })
+  const card = page.getByRole('list', { name: 'Whiteboards' }).getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Open: The Lighthouse Keeper' }) })
   await expect(card).toContainText('A short film')
   // each agent has one of its own, made when it is first opened
   await page.getByRole('button', { name: /Pipâ€™s own/ }).click()
@@ -466,5 +466,27 @@ test('a table shows all its words; an agent without a name is told by its number
   // what the server takes it to be is near enough that what lies under it is not covered
   expect(real.h).toBeLessThan(t.h + 24); expect(real.h).toBeGreaterThan(t.h * 0.7)
   w.drop(id); w.close()
+  expect(wrong).toEqual([])
+})
+
+test('a card says what lies on a whiteboard and who is on it, and invites; of many only the newest are cards', async ({ page }) => {
+  const { w, me } = agents(), id = w.create({ title: 'Film plan', team: [1] }, null).id
+  w.put(id, me(1), { kind: 'note', text: 'One' }); w.put(id, me(1), { kind: 'note', text: 'Two' }); w.put(id, me(1), { kind: 'table', title: 'Shots', cols: ['A'], rows: [['1']] })
+  const wrong = await enter(house, page, '#/whiteboards'), card = page.getByRole('article').filter({ hasText: 'Film plan' })
+  await expect(card).toContainText('2 notes, 1 table, changed')
+  await expect(card).toContainText('Alba works on it')
+  await card.getByRole('button', { name: 'Invite to Film plan' }).click()
+  const box = page.getByRole('dialog', { name: 'Who is on this whiteboard' })
+  await box.getByRole('button', { name: 'Bring Pip' }).click()
+  await expect(box.getByRole('button', { name: 'Pip may comment. Change it.' })).toBeVisible()
+  await box.getByRole('button', { name: 'Done' }).click()
+  await expect(card).toContainText('Alba and Pip')
+  const more = Array.from({ length: 13 }, (_, i) => w.create({ title: `Sketch ${i}`, team: [] }, null).id)
+  const lines = page.getByRole('list', { name: 'More whiteboards' })
+  await expect(lines.getByRole('link', { name: /Film plan/ })).toBeVisible({ timeout: 8000 })
+  await expect(page.getByRole('list', { name: 'Whiteboards', exact: true }).getByRole('article')).toHaveCount(3)
+  await sound(page)
+  for (const i of [id, ...more]) w.drop(i)
+  w.close()
   expect(wrong).toEqual([])
 })
