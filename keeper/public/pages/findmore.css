@@ -1,0 +1,3 @@
+@import "./connections.css";
+/* Extensions, Find more */
+.xfm { display: grid; gap: var(--sp-5); max-width: 860px }

@@ -20,6 +20,7 @@ import { madePart, moneyPart, usesOf } from './connections-uses.js'
 import { forgetKind, kindForm } from './connections-kind.js'
 import { logins } from './connections-logins.js'
 import { fromRepository } from './connections-repo.js'
+import { extensionTabs } from './extensions-tabs.js'
 import { signPart, stopSign } from './connections-sign.js'
 import { connectGithub, githubPart, githubRules, isGithub, loadProjects, unwatch } from './connections-github.js'
 import { againPart, alwaysSo, connectPress, forgetTyped, guideFold, pressKind, stopPress } from './connections-press.js'
@@ -52,7 +53,7 @@ function list(cx) {
   const cell = (x, c) => html`<label class="cnt1" key=${`c-${c.id}`}><input type="checkbox" ?checked=${has(cx, x, c)} aria-label=${`${nameHere(c)} may use ${x.name}`} onchange=${(e, el) => give(cx, x, c, el.checked)}><span class="sm">${word(cx, x, c) || 'no'}</span></label>`
   const chips = [{ id: null, name: 'All', n: connections.length }, ...groups]
   const choose = one && creatures.length > 1 ? html`<div class="tg cnwho" key="who"><span class="asn">Who may use it</span>${creatures.length <= WIDE ? html`<div role="group" aria-label="Agent" class="tg">${creatures.map((c) => html`<button type="button" class="ch" aria-pressed=${String(c === me)} onclick=${() => cx.set({ who: c.id })}>${byId(c.id) ? creature(byId(c.id), 22, { awake: true }) : ''}${nameHere(c)}</button>`)}</div>` : pick({ label: 'Agent', value: me?.id, options: creatures.map((c) => ({ value: c.id, label: nameHere(c) })), onchange: (v) => cx.set({ who: v }) })}</div>` : ''
-  return frame(cx, { title: 'What they can reach', line: 'Accounts, services and keys. Set one up once, then tick who gets it.', right: connections.length ? html`<a class="btn pri" href=${cx.href('connections', { sub: 'new' })}>Add a connection</a>` : '', body: !connections.length
+  return frame(cx, { tabs: extensionTabs(cx, 'services'), title: 'What they can reach', line: 'Accounts, services and keys. Set one up once, then tick who gets it.', right: connections.length ? html`<a class="btn pri" href=${cx.href('connections', { sub: 'new' })}>Add a connection</a>` : '', body: !connections.length
     ? html`${empty('Nothing is connected yet', 'An agent thinks, writes and makes files by itself. To post, build or play somewhere else it needs a connection.', html`<a class="btn pri" href=${cx.href('connections', { sub: 'new' })}>Add a connection</a>`)}${logins(cx)}${fromRepository(cx)}`
     : html`<div class="tg cns" key="show">${groups.length > 1 ? html`<div role="group" aria-label="Show" class="cnch">${chips.map((g) => html`<button type="button" class="ch" aria-pressed=${String((s.group ?? null) === g.id)} onclick=${() => cx.set({ group: g.id })}>${g.name} <span>${g.n}</span></button>`)}</div>` : ''}<label class="vh" for="cq">Search connections</label><input id="cq" class="fd" type="search" placeholder="Search connections" value=${s.q ?? ''} oninput=${(e, el) => cx.set({ q: el.value })}></div>${choose}
 <section key="rows" class="cnls" style=${`--n:${cols.length || 1}`}>${one ? '' : html`<div class="cnrow cnhd" key="head"><span class="lab">Connection</span><span class="lab">What it gives</span>${cols.map((c) => html`<span class="cnn2">${byId(c.id) ? creature(byId(c.id), 26, { awake: true }) : ''}<span class="el">${nameHere(c)}</span></span>`)}<span></span></div>`}

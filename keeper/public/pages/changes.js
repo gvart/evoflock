@@ -6,6 +6,7 @@ import { ago } from '../lib/time.js'
 import { ask, did, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
+import { extensionTabs } from './extensions-tabs.js'
 
 /** How many values a look can set: the colours and corners that keeper/src/look-rules.ts names, for dark and for light. */
 const CAN_SET = 62
@@ -49,7 +50,7 @@ export default {
   view(cx) {
     const { list } = looks(), wrong = cx.state.wrong, bare = plain()
     const add = html`<label class="btn${list.length ? '' : ' pri'} xcf">Add a look from a file<input type="file" class="vh" accept=".json,application/json" onchange=${(e, el) => void pickFile(cx, el)}></label>`
-    return frame(cx, { title: 'Extensions for your app', line: list.length ? 'What changes how Evoflock looks. A change is tried first and goes back by itself unless you keep it.' : 'Extensions can change how Evoflock itself looks.', body: html`<div class="xcg">
+    return frame(cx, { title: 'Extensions', tabs: extensionTabs(cx, 'app'), line: list.length ? 'What changes how Evoflock looks. A change is tried first and goes back by itself unless you keep it.' : 'Extensions can change how Evoflock itself looks.', body: html`<div class="xcg">
 <section key="list">${wrong ? html`<div class="xcx" role="alert" key="wrong">${icon('warn', 18)}<div><b>It was not added.</b><ul>${wrong.map((w) => html`<li key=${w}>${w}</li>`)}</ul></div><button type="button" class="btn" onclick=${() => cx.set({ wrong: null })}>Close</button></div>` : ''}
 ${list.length ? html`<ul class="xcl" key="cards">${list.map(card)}</ul><div class="xct" key="add">${add}</div>` : html`<div class="xce" key="none"><p class="lead">None yet. A look gives the app other colours and corners. You try it for half a minute, and it stays only when you keep it.</p>${add}</div>`}</section>
 <section key="rules"><h2 class="h2">What a look can do</h2><ul class="xcr"><li>${icon('check', 16)}<span><b>Colours and corners only.</b> It is a list of values. No code runs, and nothing is fetched.</span></li><li>${icon('check', 16)}<span><b>Always readable.</b> One whose text can’t be read well is refused, and so is one where green, amber, red and blue look alike.</span></li><li>${icon('check', 16)}<span><b>Easy to undo.</b> Switch it off here, or open the app without extensions.</span></li></ul>

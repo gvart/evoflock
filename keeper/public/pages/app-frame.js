@@ -19,7 +19,10 @@ const SIX = [
   ['computers', 'Environments', 'Where they run, and backup'], ['safety', 'Costs and safety', 'What it costs, who reads what'], ['app', 'This app', 'Look, phone, account, password'],
 ]
 /** The pages behind one of the six. */
-const UNDER = { backup: 'computers', packages: 'computers', costs: 'safety', features: 'app', changes: 'app', phone: 'app', account: 'app', temporary: 'app' }
+const UNDER = { backup: 'computers', packages: 'computers', costs: 'safety', features: 'app', phone: 'app', account: 'app', temporary: 'app' }
+
+/** Pages that are tabs of one of them: it is marked in the list, and there is no way back over the title. */
+const TAB_OF = { changes: 'connections', findmore: 'connections' }
 
 /** Something about the computers that needs a look, or nothing. */
 export function trouble() {
@@ -28,7 +31,7 @@ export function trouble() {
 }
 /** The list of the six; `now`: what is known of some of them at the moment, {models: '4 connected'} or {models: {line, warn}}. */
 export function settingsList(cx, now = {}) {
-  const at = UNDER[cx.route.name] ?? cx.route.name, bad = trouble()
+  const at = UNDER[cx.route.name] ?? TAB_OF[cx.route.name] ?? cx.route.name, bad = trouble()
   return html`<nav aria-label="Settings" class="lnvs">${SIX.map(([p, name, what]) => {
     const n = p === 'computers' && bad ? { line: bad, warn: true } : typeof now[p] === 'string' ? { line: now[p] } : now[p] ?? {}
     return html`<a class="lnv" key=${p} href=${cx.href(p)} aria-current=${p === cx.route.name ? 'page' : p === at ? 'true' : null}><span>${icon(PIC[p], 21)}</span><span><b>${name}</b>${isPhone() || n.warn ? html`<span class="sm" style=${n.warn ? 'color:var(--warn)' : ''}>${n.line || what}</span>` : ''}</span></a>`
@@ -40,9 +43,9 @@ export const leads = (cx, to, name, line, word = 'Open') => html`<div class="asr
 /** What stands around a page that is on its way, or that didn't come: the list stays in its place. */
 export const around = (cx, body) => html`<div class=${`stf${cx.route.creature ? ' one' : ''}`}>${isPhone() || cx.route.creature ? '' : list(cx)}<div class="stm" key="page">${body}</div></div>`
 const list = (cx) => html`<div class="stl" key="list" data-still><p class="stt">App settings</p>${settingsList(cx)}</div>`
-export function frame(cx, { title, line = '', right = '', body }) {
+export function frame(cx, { title, line = '', right = '', tabs = '', body }) {
   const phone = isPhone(), page = cx.route.name, own = !!cx.route.creature, up = UNDER[page]
   const back = own ? (page === 'own' ? null : ['own', 'Settings']) : up ? [up, SIX.find(([p]) => p === up)[1]] : phone ? ['house', 'More'] : null
   return html`<div class=${`stf${own ? ' one' : ''}`}>${phone || own ? '' : list(cx)}
-<div class="stm" key="page"><header class="sth">${back ? html`<a class="tx stb" href=${cx.href(back[0], own ? { c: cx.id } : {})}>${icon('back', 16, 2)}${back[1]}</a>` : ''}<div><h1>${title}</h1>${line ? html`<p class="stw">${line}</p>` : ''}</div>${right ? html`<div class="tg str">${right}</div>` : ''}</header>${body}</div></div>`
+<div class="stm" key="page"><header class="sth">${back ? html`<a class="tx stb" href=${cx.href(back[0], own ? { c: cx.id } : {})}>${icon('back', 16, 2)}${back[1]}</a>` : ''}<div><h1>${title}</h1>${line ? html`<p class="stw">${line}</p>` : ''}</div>${right ? html`<div class="tg str">${right}</div>` : ''}</header>${tabs}${body}</div></div>`
 }
