@@ -1,4 +1,5 @@
 @import "./app-frame.css";
+@import "./settings-cards.css";
 .cpa { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5); border: 2px dashed var(--edge); border-radius: var(--r-3) } .cpa ol { display: flex; flex-direction: column; gap: var(--sp-4) } .cpa li > b { font-weight: var(--fw-2) }
 .cpk { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-2); background: var(--surface) } .cpk code { flex: 1; min-width: 0; font-size: var(--fs-1); line-height: 1.55; overflow-wrap: anywhere }
 .cpw2 { display: flex; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-3); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--warn); overflow-wrap: anywhere } .cpw2 svg { flex: none; margin-top: 2px; color: var(--warn) }
@@ -7,10 +8,14 @@
 .cpm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) }
 /* versions and upgrades */
 .cpf.ok { color: var(--ok) }
-.cpn { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-3); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--warn) } .cpn .cpf { margin: 0; padding: 3px var(--sp-2); font-size: var(--fs-1); font-weight: var(--fw-2) } .cpn p { flex: 1 1 320px; min-width: 0; display: grid; gap: 2px } .cpn b { font-weight: var(--fw-2); overflow-wrap: anywhere }
+.cpn { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-3); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line) } .cpn .cpf { margin: 0; padding: 3px var(--sp-2); font-size: var(--fs-1); font-weight: var(--fw-2) } .cpn p { flex: 1 1 320px; min-width: 0; display: grid; gap: 2px } .cpn b { font-weight: var(--fw-2); overflow-wrap: anywhere }
 .cpu { min-height: 38px; padding: 0 var(--sp-4); font-size: var(--fs-1); white-space: nowrap }
 .cpr { display: inline-grid; gap: var(--sp-1); min-width: 150px; font-size: var(--fs-1); font-weight: var(--fw-2) } .cpr small { font-size: var(--fs-1); font-weight: 400; color: var(--t2) } .cpr i { height: 6px; border-radius: 3px; background: var(--press); overflow: hidden } .cpr i::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--acc); animation: cpr 1.6s ease-in-out infinite alternate }
 @keyframes cpr { to { transform: translateX(150%) } } @media (prefers-reduced-motion: reduce) { .cpr i::after { animation: none } }
+/* a few: a card for each, and one for the backup. An opened one is as wide as the page */
+.evcs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 20px; align-items: start; margin-bottom: var(--sp-5) } .evk1.open { grid-column: 1 / -1; border-color: var(--edge-hi) }
+.evdk { display: flex; align-items: center; gap: 10px; color: var(--t3); font-size: var(--fs-1) } .evdk > :nth-child(2) { flex: 1 } .evdk .full .tr > span { background: var(--need) }
+.evk1 .evw { flex: none; color: var(--t2); font-size: var(--fs-1) } .evk1 .evp { margin: 0 18px } .evk1 .evt:empty { display: none } .evk1 .eva { justify-content: flex-start }
 /* one row for each */
 .evl { display: grid; gap: var(--sp-3); margin-bottom: var(--sp-5) }
 .evr { border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface); transition: border-color var(--t-settle) } .evr.open { border-color: var(--edge-hi) }
@@ -19,7 +24,7 @@
 .evn { flex: 1.5 1 240px; min-width: 0 } .evt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2) } .evt h2 { min-width: 0; font-family: var(--f-title); font-size: var(--fs-4); font-weight: var(--fw-3); line-height: 1.3; overflow-wrap: anywhere } .evn .sm { overflow-wrap: anywhere }
 .evw { flex: 1 1 170px; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-2) } .evc { display: flex; flex: none } .evc > * + * { margin-left: -8px }
 .evv { flex: .9 1 190px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-2) } .evv b { font-weight: var(--fw-2); font-variant-numeric: tabular-nums }
-.eva { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2) } .evm { min-height: 40px; padding: 0 var(--sp-3) 0 var(--sp-4); gap: var(--sp-1); font-size: var(--fs-1) } .evi { display: grid; transition: transform var(--t-hop) } .evm[aria-expanded=false] .evi { transform: rotate(180deg) }
+.eva { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2) } .evm { min-height: 40px; padding: 0 var(--sp-3) 0 var(--sp-4); gap: var(--sp-1); font-size: var(--fs-1) } .evi { display: grid; transition: transform var(--t-hop) } [aria-expanded=false] > .evi { transform: rotate(180deg) }
 .evp { margin: 0 var(--sp-5); padding-bottom: var(--sp-5) } .evg { display: flex; flex-wrap: wrap; gap: var(--sp-5) var(--sp-7); padding: var(--sp-5) 0; border-top: 1px solid var(--line) }
 .evs { flex: 1 1 300px; min-width: 0; display: grid; gap: var(--sp-4); align-content: start } .evf { display: grid; gap: var(--sp-2); font-weight: var(--fw-2) } .evf .fd { width: 100%; font-weight: 400 } .evf .cs, .evf .csb { width: 100% } .evf .csb { justify-content: space-between }
 .evo { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4) } .evo b { font-weight: var(--fw-2) }

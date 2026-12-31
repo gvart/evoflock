@@ -61,11 +61,6 @@
 :root:not(.m) .un-l > li { padding: 2px 0 } :root:not(.m) .un-l .dr-w { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-3) }
 :root:not(.m) .un-l .dr-w b.el, :root:not(.m) .un-l .dr-w b { white-space: normal; overflow: visible }
 
-/* ---- Whiteboards: four in a row, a smaller picture */
-:root:not(.m) .wbgr { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: var(--sp-3) }
-:root:not(.m) .wbcd { min-height: 0; gap: var(--sp-1); padding: var(--sp-4) var(--sp-4) var(--sp-3); border-radius: var(--r-2) }
-:root:not(.m) .wbcd b { font-size: var(--fs-3) } :root:not(.m) .wbcp { height: 104px; margin: -8px -8px 4px; border-radius: 10px }
-
 /* ---- lower fields and heads: one line of writing fits its field, and the head of a place is as tall on each of its pages */
 :root:not(.m) .ncf textarea { padding-top: 6px; padding-bottom: 6px; line-height: 20px }
 :root:not(.m) .own.big.plc > .ownw { min-height: 2.75rem }
