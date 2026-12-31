@@ -27,13 +27,57 @@ What is built of it so far: the format and the checker. Nothing reads, draws or 
 | `first` | what the page shows right after the sign-in, and up to three things to try |
 | `leave` | the page at the service where a person removes Evoflock |
 
-Blocks: `title`, `text`, `chip`, `person`, `number`, `picture`, `film`, `progress`, `curve`, `table`, `change`. A block that is
+Blocks: `title`, `text`, `chip`, `person`, `number`, `picture`, `film`, `progress`, `curve`, `table`, `change`, `time`, `phone`,
+`places`, `page`, `checks`. A block that is
 missing is added to the app for everybody, never drawn by one plugin for itself.
 
 What stands in braces is filled from the link of a card or from what a read picked. There are no conditions and no loops.
 
 A button opens a link, starts a job with a sentence, or uses a tool. A tool that changes something waits for a yes, as it does
 for an agent.
+
+## More parts, asked for by the first connections
+
+| Part | What it says |
+| --- | --- |
+| `connect.sign: "app"` with `kind` | the app's own tools and sign-in of a kind in `connection-kinds.ts` (YouTube, Buffer, GitHub). Only in a plugin that comes with the app. Its reads may be a `tool` or a path to `get` |
+| `connect.reads` | another address of the same tool server, where reads are asked (Cloudflare) |
+| `choose` | what a person chooses once, `per` `connection` (an organization) or `project` (a repository, a board). A read gets it by its name in braces and can still be asked by itself |
+| `pins` | what a person pins to a project, found with a read that takes `{q}`. Reads get each as `{pinned}` |
+| `busy` | a read with fields where an item starts and ends: while one runs, what agents ask their person waits |
+| `save` | a button under an agent's answer. Its tool gets `{title}` and `{text}` |
+| a read as a list | up to three ways to ask the same. The first whose tool the server has is used |
+| `read.own: "calls"` | asks nobody: what the home wrote down of this connection's calls (tool, at, price, file, input, answer) |
+| `read.look` | asked again when somebody looks, at most that often. `every` and `look` may stand together |
+| `read.not` | items where a picked field has one of these values are left out |
+| `read.items: "."` | the answer itself is the list |
+| `{today}`, `{tomorrow}`, `{now}` | filled by the home, in the person's time zone |
+| `pick` | a path may walk through a list by a number (`videos.0.title`) and name a second place, `start.dateTime\|start.date` |
+| `card.call`, `takes`, `gives` | a card that belongs to an agent's call of a tool, not to a link. A read that wants only what the call takes is asked before the yes (a price), the others after it |
+| `card.read` as a list | up to four reads fill one card. What a later one picks wins |
+| `card.every` | how often it is asked again while the card is on the screen |
+| `card.decode` | a part of the link that hides others (Google's `eid`) |
+| `card.joins` | cards of any plugin that say the same here, such as `{ "commit": "{sha}" }`, are drawn as one chain |
+| `panel.parts` | up to three lists in one strip |
+| `names` on a panel or a widget | what a picked field is called. Fields show in the order of `pick`, the first one large |
+| `starts[].when: "before"` with `at` and `minutes` | so long before a time in the list already held |
+| `starts[].own` | a start that the app has already (`starts.ts`). Only in a plugin that comes with the app |
+| more blocks | `time` (with `end`), `phone`, `places`, `page`, `checks`; a `curve` takes `mark` |
+
+How the home will treat these (not built yet):
+
+- An answer of a tool server is taken from its structured content first, then from its text as JSON.
+- A card whose read answers with items takes the first one. A block whose value came back empty is left out.
+- A `{name}` that ends a link takes the rest of the path. A host of a link may begin with `*.`: it is matched, never called.
+- A mention fills its card from the item that was picked.
+- A value from a link or from what somebody typed that is put into a longer text (a query such as `key = "{key}"`) may hold
+  letters, digits, spaces and `. _ : @ / -`. Anything else is refused. It is never put into something a tool runs as code.
+- A picture or film is fetched by the home together with the read, from hosts in `reaches` only, and that copy is shown.
+- `keep: false`: held in memory until the next asking, never written down.
+- A button with a tool always waits for a yes, whatever the server says of that tool. Only what `reads` name is asked without one.
+- Agents may leave one line at a link (a lesson). The app keeps it, also after the connection is gone, and shows it on the
+  card and in lists. This is a part of the app, not of a plugin.
+- Undo (the value from before a change) and what a connection spent against a limit are kept by the home. Not in the format yet.
 
 ## What only reads
 

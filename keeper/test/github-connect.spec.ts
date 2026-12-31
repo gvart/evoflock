@@ -23,15 +23,15 @@ test.beforeEach(async () => {
 test.afterEach(async () => { GITHUB.site = was; site.closeAllConnections(); await new Promise((r) => site.close(r)); await house.close() })
 
 const PROJECTS = [
-  { id: 100, name: 'gvart/tide-clock', private: true, link: 'https://github.com/gvart/tide-clock', write: true, may: 'alone' },
-  { id: 101, name: 'gvart/evoflock', private: false, link: 'https://github.com/gvart/evoflock', write: true, may: 'ask' },
-  { id: 102, name: 'gvart/somebody-elses', private: false, link: 'https://github.com/gvart/somebody-elses', write: false, may: 'look' },
+  { id: 100, name: 'gvart/tide-clock', private: true, link: 'https://github.com/gvart/tide-clock', write: true, may: 'alone', by: 'app' },
+  { id: 101, name: 'gvart/evoflock', private: false, link: 'https://github.com/gvart/evoflock', write: true, may: 'ask', by: 'me' },
+  { id: 102, name: 'gvart/somebody-elses', private: false, link: 'https://github.com/gvart/somebody-elses', write: false, may: 'look', by: 'app' },
 ]
 /** The helper that asks GitHub isn't there in the demo, so its answer is made up. */
 async function enter(page: Page, hash: string, o: { width?: number; theme?: string; projects?: () => unknown[] } = {}): Promise<string[]> {
   const wrong: string[] = []
   await page.setViewportSize({ width: o.width ?? 1440, height: 900 })
-  await page.route('**/api/connections/*/projects', (r) => r.fulfill({ json: { projects: (o.projects ?? (() => PROJECTS))() } }))
+  await page.route('**/api/connections/*/projects', (r) => r.fulfill({ json: { bot: 'evoflock[bot]', projects: (o.projects ?? (() => PROJECTS))() } }))
   await page.addInitScript((t) => { localStorage.setItem('theme', t); localStorage.setItem('size', 'team') }, o.theme ?? 'dark')
   await page.goto(`${house.base}/${hash}`)
   page.on('pageerror', (e) => wrong.push(String(e)))
@@ -103,16 +103,19 @@ test('each project has its own setting, who may use it is ticked, and signing in
   const wrong = await enter(page, '#/connections/new/github')
   await press(page)
   await title(page, 'gvart')
-  const row = (name: string) => page.locator('.ghr > li', { hasText: name })
+  const row = (name: string) => page.locator('.ghr > li', { has: page.getByRole('link', { name, exact: true }) })
   await expect(row('tide-clock').locator('.ghv')).toHaveText('Private'); await expect(row('evoflock').locator('.ghv')).toHaveText('Public')
-  await expect(row('tide-clock').getByRole('combobox')).toHaveText('By itself')
-  await expect(row('evoflock').getByRole('combobox')).toHaveText('Asks you first')
+  const may = (name: string) => row(name).getByRole('combobox', { name: /^gvart\/[\w-]+:/ }), by = (name: string) => row(name).getByRole('combobox', { name: /shown at GitHub as/ })
+  await expect(may('tide-clock')).toHaveText('By itself'); await expect(by('tide-clock')).toHaveText('Evoflock')
+  await expect(may('evoflock')).toHaveText('Asks you first'); await expect(by('evoflock')).toHaveText('You')
   await expect(row('somebody-elses').getByRole('combobox')).toHaveCount(0)
-  const sent = page.waitForRequest((r) => r.method() === 'PATCH')
-  await row('tide-clock').getByRole('combobox').click()
-  await page.getByRole('option', { name: 'Only reads' }).click()
-  expect((await sent).postDataJSON()).toEqual({ projects: { 100: 'look' } })
-  await expect(row('tide-clock').getByRole('combobox')).toHaveText('Only reads')
+  const change = async (click: () => Promise<void>) => { const sent = page.waitForRequest((r) => r.method() === 'PATCH'); await click(); return (await sent).postDataJSON() }
+  await may('tide-clock').click()
+  expect(await change(() => page.getByRole('option', { name: 'Only reads' }).click())).toEqual({ projects: { 100: 'look' } })
+  await expect(may('tide-clock')).toHaveText('Only reads')
+  await by('tide-clock').click()
+  expect(await change(() => page.getByRole('option', { name: 'You', exact: true }).click())).toEqual({ by: { 100: 'me' } })
+  await expect(by('tide-clock')).toHaveText('You')
   await page.locator('.cnw input').first().check()
   await expect.poll(async () => (await list(page))[0]!.who.length).toBe(1)
   await expect(page.getByRole('link', { name: 'Choose projects at GitHub' })).toHaveAttribute('href', 'https://github.com/apps/evoflock/installations/new')
@@ -157,8 +160,8 @@ for (const [name, o] of [['dark', {}], ['light', { theme: 'light' }], ['phone', 
   }
   await look('connect'); await press(page); await expect(page.locator('.ghr > li')).toHaveCount(3); await look('account')
   // a full account: slim lines, and the search finds one
-  const many = Array.from({ length: 34 }, (_, i) => ({ id: 200 + i, name: `gvart/${['tide-clock', 'orders', 'config-server-configuration-repository', 'notes'][i % 4]}-${i}`, private: i % 3 === 0, link: 'https://github.com/gvart/x', write: true, may: i % 3 ? 'ask' : 'alone' }))
-  await page.unroute('**/api/connections/*/projects'); await page.route('**/api/connections/*/projects', (r) => r.fulfill({ json: { projects: many } }))
+  const many = Array.from({ length: 34 }, (_, i) => ({ id: 200 + i, name: `gvart/${['tide-clock', 'orders', 'config-server-configuration-repository', 'notes'][i % 4]}-${i}`, private: i % 3 === 0, link: 'https://github.com/gvart/x', write: true, may: i % 3 ? 'ask' : 'alone', by: i % 5 ? 'app' : 'me' }))
+  await page.unroute('**/api/connections/*/projects'); await page.route('**/api/connections/*/projects', (r) => r.fulfill({ json: { bot: 'evoflock[bot]', projects: many } }))
   await page.reload(); await expect(page.locator('.ghr > li')).toHaveCount(34)
   if (!o.width) expect((await page.locator('.ghr > li').nth(1).boundingBox())!.height).toBeLessThan(40)
   await look('many'); await page.getByLabel('Search projects').fill('orders-1'); await expect(page.locator('.ghr > li')).toHaveCount(3)

@@ -18,7 +18,7 @@ export async function github(t: Pick<TestContext, 'after'>) {
   // no two are the same: what is remembered of one is not for the next
   const FIRST = { key: `SENTINEL-key-${randomBytes(4).toString('hex')}`, next: 'SENTINEL-next-0', until: null as number | null }, signed = { owner: 'gvart', user: 4242, choose: 'https://github.com/apps/evoflock/installations/new', grant: JSON.stringify(FIRST) }
   const dir = mkdtempSync(join(tmpdir(), 'github-')), git = (repo: string, ...a: string[]) => execFileSync('git', ['-C', join(dir, `${repo}.git`), ...a], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-  const g = { repos: [] as Repo[], asked: [] as string[], keys: 0, /** these are good now */ good: new Set<string>([FIRST.key]), next: FIRST.next, /** the site does not answer */ away: false, sent: [] as { path: string; body: any }[], git, at: '', dir, /** pull requests that a team sends out, by number: what each is at, and how its checks went */ pulls: {} as Record<number, { sha: string; merged?: boolean; base?: string; checks?: [string, string][]; /** GitHub does not merge it yet */ held?: string }> }
+  const g = { repos: [] as Repo[], asked: [] as string[], keys: 0, /** these are good now */ good: new Set<string>([FIRST.key]), next: FIRST.next, /** the site does not answer */ away: false, sent: [] as { path: string; body: any }[], /** the site makes keys of the app itself: for which projects it did, or why not */ app: null as null | { made: string[]; no?: number }, /** as whom each change came: the app in one project, or the person */ as: [] as string[], git, at: '', dir, /** pull requests that a team sends out, by number: what each is at, and how its checks went */ pulls: {} as Record<number, { sha: string; merged?: boolean; base?: string; checks?: [string, string][]; /** GitHub does not merge it yet */ held?: string }> }
   const add = (full_name: string, more: Partial<Repo> = {}) => {
     const path = join(dir, `${full_name}.git`), work = mkdtempSync(join(dir, 'w-'))
     mkdirSync(path, { recursive: true })
@@ -35,7 +35,8 @@ export async function github(t: Pick<TestContext, 'after'>) {
     const m = /^\/([\w-]+\/[\w.-]+)\.git(\/.*)$/.exec(u.pathname)
     if (m) {
       const key = /^x-access-token:(.+)$/.exec(Buffer.from(auth.replace(/^Basic /, ''), 'base64').toString())?.[1], repo = g.repos.find((r) => r.full_name === m[1])
-      if (!repo || (key ? !g.good.has(key) || repo.left : repo.private || m[2]!.includes('receive'))) { res.writeHead(401, { 'www-authenticate': 'Basic' }); return void res.end() }
+      if (!repo || (key ? !(g.good.has(key) || key.startsWith(`SENTINEL-app-${repo.id}-`)) || repo.left : repo.private || m[2]!.includes('receive'))) { res.writeHead(401, { 'www-authenticate': 'Basic' }); return void res.end() }
+      if (req.method === 'POST' && m[2]!.includes('receive')) g.as.push(key!.startsWith('SENTINEL-app-') ? 'app' : 'me')
       const p = spawn('git', ['http-backend'], { env: { PATH: process.env.PATH, GIT_PROJECT_ROOT: dir, GIT_HTTP_EXPORT_ALL: '1', PATH_INFO: u.pathname, QUERY_STRING: u.search.slice(1), REQUEST_METHOD: req.method, CONTENT_TYPE: req.headers['content-type'] ?? '', REMOTE_USER: 'x', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', ...(req.headers['content-encoding'] ? { HTTP_CONTENT_ENCODING: String(req.headers['content-encoding']) } : {}), ...(req.headers['git-protocol'] ? { GIT_PROTOCOL: String(req.headers['git-protocol']) } : {}) } as NodeJS.ProcessEnv })
       p.stdin.on('error', () => {})
       req.pipe(p.stdin)
@@ -55,7 +56,19 @@ export async function github(t: Pick<TestContext, 'after'>) {
       g.keys++; g.next = `SENTINEL-next-${g.keys}`; g.good.clear(); g.good.add(`SENTINEL-key-${g.keys}`)
       return say({ key: `SENTINEL-key-${g.keys}`, next: g.next, until: Date.now() + 8 * 3600_000 })
     }
+    if (u.pathname === '/connect/github/app') {
+      if (g.away) return void res.destroy()
+      if (req.method === 'GET') return g.app ? say({ name: 'evoflock[bot]' }) : say({ error: 'Not found' }, 404)
+      if (!g.app) return say({ error: 'not switched on' }, 503)
+      if (g.app.no) return say({ error: 'x' }, g.app.no)
+      if (!g.good.has(body.key)) return say({ error: 'it is over' }, 422)
+      const repo = g.repos.find((r) => r.full_name === body.project)!, key = `SENTINEL-app-${repo.id}-${g.app.made.push(body.project)}`
+      g.good.add(key)
+      return say({ key, until: Date.now() + 3600_000 })
+    }
     if (!g.good.has(word)) return say({ message: 'Bad credentials' }, 401)
+    if (u.pathname === '/users/evoflock%5Bbot%5D') return say({ id: 99, login: 'evoflock[bot]', type: 'Bot' })
+    if (body) g.as.push(word.startsWith('SENTINEL-app-') ? 'app' : 'me')
     if (u.pathname === '/user/installations') return say({ installations: [{ id: 5 }, { id: 6, suspended_at: 'x' }] })
     if (u.pathname === '/user/installations/5/repositories') return say({ repositories: g.repos.filter((r) => !r.left) })
     const [, name, rest = ''] = /^\/repos\/([^/]+\/[^/]+)(\/.*)?$/.exec(u.pathname) ?? [], repo = g.repos.find((r) => r.full_name === name)
@@ -90,6 +103,7 @@ export async function github(t: Pick<TestContext, 'after'>) {
     if (rest === '/commits/abc/check-runs') return say({ check_runs: [{ name: 'tests', status: 'completed', conclusion: 'failure', html_url: 'l' }] })
     if (rest === '/commits/abc/status') return say({ statuses: [] })
     if (/^\/(pulls|issues)\/\d+\/(comments|reviews)(\/\d+\/replies)?$/.test(rest)) return body ? say({ id: 8, html_url: 'https://x/8' }, 201) : say([{ id: 7, user: { login: 'ann' }, body: 'Please add a test', path: 'x', line: 4 }])
+    if (rest === '/issues' && !body && g.app) return say([{ number: 5, title: 'Seen by an agent', body: 'B', user: { login: 'evoflock[bot]', type: 'Bot' }, author_association: 'NONE', state: 'open', created_at: '2026-12-29T10:00:00Z' }, { number: 4, title: 'S', body: 'B', user: { login: 'other[bot]' }, author_association: 'NONE', state: 'open', created_at: '2026-12-29T10:00:00Z' }])
     if (rest === '/issues') return body ? say({ number: 4, html_url: 'https://x/4' }, 201) : say([{ number: 3, title: 'It is late', body: 'By an hour', user: { login: 'gvart' }, author_association: 'OWNER', state: 'open', created_at: '2026-12-29T10:00:00Z', html_url: 'https://github.com/x/3' }])
     if (/^\/issues\/\d+$/.test(rest)) return say({ number: 3, title: 'It is late', body: 'By an hour', state: 'open', user: { login: 'gvart' } })
     if (rest === '/contents/README.md') { res.writeHead(200, { 'content-type': 'text/plain' }); return void res.end('Hello\n') }

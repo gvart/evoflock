@@ -7,7 +7,7 @@ import { callWith, tryConnection } from './connection-call.ts'
 import { foundIn, tooLittle } from './connection-found.ts'
 import { mailFile, mailText, newMails, type MailNews, type MailText } from './connection-mail.ts'
 import { isSecret, kindOf, KINDS, outside, type Field, type Kind, type May, type Use, type Value, type Values } from './connection-kinds.ts'
-import { settingOf, type Obj, type Project } from './github-app.ts'
+import { byOf, settingOf, type By, type Obj, type Project } from './github-app.ts'
 import { githubNews, newsAsk, newsQuery, type News, type NewsAsk, type NewsItem } from './github-news.ts'
 import { beginGithub, endGithub, GITHUB_BACK, madeGithub, sofar } from './github-sign.ts'
 import { secretsOfGrant } from './grants.ts'
@@ -58,8 +58,8 @@ export type Shown = Value | { set: true; end: string | null; kind?: string }
 export type ConnectionView = { id: string; name: string; kind: string; kindName: string; icon: string; fields: Field[]; guide: string; may: May; usable: boolean; signs?: Kind['signs']; always?: true; values: Record<string, Shown>
   who: number[]; test: { at: number; ok: boolean; say: string } | null; money: Money | null; /** null: the relay does not say */ today: Today | null }
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
-export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May }
-export type ConnectionAnswer = { projects?: ProjectView[]; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May; /** as whom agents work there: as the app Evoflock, or in the person's name */ by: By }
+export type ConnectionAnswer = { projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -354,7 +354,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         const old = known(), kind = itsKind(old)
         if (!isObj(c.set)) throw new Refused(400, 'what to change must be an object')
         const v = c.set
-        only(v, ['name', 'values', 'guide', 'may', 'money', 'projects'])
+        only(v, ['name', 'values', 'guide', 'may', 'money', 'projects', 'by'])
         const x: Connection = { ...old, ...(v.name === undefined ? {} : { name: line(v.name, 'the name', 60) }), ...(v.guide === undefined ? {} : { guide: checkGuide(v.guide) }), ...(v.may === undefined ? {} : { may: checkMay(v.may) }), ...(v.values === undefined ? {} : { values: checkValues(kind, v.values, old.values) }) }
         alone(x.name, x.id)
         noSecretIn(kind, x)
@@ -365,6 +365,10 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         if (v.projects !== undefined) {
           if (kind.signs !== 'github' || !isObj(v.projects) || Object.keys(v.projects).length > 1000 || !Object.keys(v.projects).every((k) => /^\d{1,15}$/.test(k))) throw new Refused(400, 'projects must say for the number of a project what may be done there')
           x.projects = { ...old.projects, ...Object.fromEntries(Object.entries(v.projects).map(([k, m]) => [k, checkMay(m)])) }
+        }
+        if (v.by !== undefined) {
+          if (kind.signs !== 'github' || !isObj(v.by) || Object.keys(v.by).length > 1000 || !Object.entries(v.by).every(([k, b]) => /^\d{1,15}$/.test(k) && (b === 'app' || b === 'me'))) throw new Refused(400, 'by must say for the number of a project app or me')
+          x.by = { ...old.by, ...v.by as Record<string, By> }
         }
         if (v.money === null) delete x.money
         else if (v.money !== undefined) x.money = checkMoney(v.money)
@@ -403,8 +407,8 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       case 'connection-projects': {
         const x = known()
         if (itsKind(x).signs !== 'github') throw new Refused(400, 'this one has no projects')
-        const all = (await atGithub(relay, x, 'projects')).projects as Project[]
-        return yes({ about: about(x), projects: all.map((p) => ({ id: p.id, name: p.name, private: p.private, link: p.link, write: p.write, may: settingOf(x.projects, p) })) })
+        const got = await atGithub(relay, x, 'projects'), all = got.projects as Project[]
+        return yes({ about: about(x), projects: all.map((p) => ({ id: p.id, name: p.name, private: p.private, link: p.link, write: p.write, may: settingOf(x.projects, p), by: byOf(x.by, p.id) })), bot: typeof got.bot === 'string' ? got.bot : null })
       }
       case 'connection-news': { const x = known(); return yes({ about: about(x), ...(await newsOf(x, { project: c.repo, what: c.what, label: c.label, branch: c.branch, after: c.after, run: c.run }, relay)) }) }
       case 'connection-mails': { const x = known(); return yes({ about: about(x), mails: await newMails(x, c.mark) }) }
