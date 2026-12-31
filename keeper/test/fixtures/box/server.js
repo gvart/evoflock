@@ -8,6 +8,7 @@ process.stdin.setEncoding('utf8').on('data', (s) => {
     if (m.method === 'initialize') { say({ jsonrpc: '2.0', id: 99, method: 'sampling/createMessage', params: {} }); say({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'tides', version: '1' } } }) }
     else if (m.method === 'tools/list') say({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'tide_at', annotations: { readOnlyHint: true }, inputSchema: { type: 'object' } }, { name: 'set_harbour', inputSchema: { type: 'object' } }, { name: 'bad name!' }] } })
     else if (m.method === 'tools/call' && m.params.name === 'tide_at') { process.stdout.write('not json at all\n'); say({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify({ tides: [{ at: m.params.arguments.day, high: 3.2 }] }) }] } }) }
+    else if (m.method === 'tools/call' && m.params.name === 'set_harbour') say({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify({ harbour: m.params.arguments.name }) }] } })
     else if (m.method === 'tools/call' && m.params.name === 'sleep') { /* never answers */ }
     else if (m.method === 'tools/call' && m.params.name === 'flood') process.stdout.write('x'.repeat(3 * 1024 * 1024))
     else if (m.id !== undefined) say({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `no tool ${m.params?.name}` } })

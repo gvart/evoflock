@@ -148,7 +148,7 @@ const MAX_REQUEST = 16 * 1024
 const OLD_MOST_PARTS = 8 // of a day, for an engine without kinds
 /** A file that an agent brings, up to 10 MB, as base64. */
 const PIECE = '{"do":"genome-piece-add",', MAX_PIECE = 14 * 1024 * 1024
-const BRINGS = ['{"do":"creature-new","heir":', '{"do":"door-answer",', '{"do":"genome-add",', '{"do":"mix-set",', '{"do":"trial-test-add",', '{"do":"trial-pack-add",', '{"do":"trial-start",', '{"do":"catch-up",', '{"do":"village-act",', '{"do":"role-clean",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, a test, what finished jobs show of all, what was said in a room, the paper of a copy, and what a role is about to read
+const BRINGS = ['{"do":"creature-new","heir":', '{"do":"door-answer",', '{"do":"genome-add",', '{"do":"mix-set",', '{"do":"trial-test-add",', '{"do":"trial-pack-add",', '{"do":"trial-start",', '{"do":"catch-up",', '{"do":"village-act",', '{"do":"role-clean",', '{"do":"connection-extension-add",', '{"do":"connection-extension-file",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, a test, what finished jobs show of all, what was said in a room, the paper of a copy, what a role is about to read, and the file of an extension from a repository with the files of its program, one at a time
 const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
 
 

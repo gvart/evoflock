@@ -1,6 +1,7 @@
 import { FAR_BASE } from './far.ts'
 import { randomBytes } from 'node:crypto'
-import { statSync } from 'node:fs'
+import { chmodSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { callWith, tryConnection } from './connection-call.ts'
@@ -25,8 +26,9 @@ import type { Place } from './central-accounts.ts'
 import type { Result } from './helper.ts'
 import { Refused } from './minds.ts'
 import { Refused as NotCalled } from './formats.ts'
-import { askFor, fits, pressFor, type Pressed } from './extension-ask.ts'
-import { fill } from './extension-read.ts'
+import { askFor, BOXED, boxedId, fits, pressFor, type Pressed } from './extension-ask.ts'
+import type { Boxes } from './extension-box.ts'
+import { answerOf, fill } from './extension-read.ts'
 import { builtIn, cardItem, cardOf, Reads } from './extension-reads.ts'
 import { readExtension, type Extension } from './extension.ts'
 import { Sealed } from './seal.ts'
@@ -67,7 +69,7 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   /** right after a sign-in: the person's own things there, and sentences to try */
   | { do: 'connection-first'; id: string }
   /** the extensions of this home: those of the app and those from repositories. Taking one in: the file as it was fetched at that commit, checked again here. Removing: only one from a repository */
-  | { do: 'connection-extensions' } | { do: 'connection-extension-add'; from: unknown; file: unknown } | { do: 'connection-extension-remove'; id: string }
+  | { do: 'connection-extensions' } | { do: 'connection-extension-add'; from: unknown; file: unknown } | /** one file of its program, in base64 */ { do: 'connection-extension-file'; id: string; path: string; data: string } | { do: 'connection-extension-remove'; id: string }
   /** the signed-in person pressed a button of a link's card. `seen`: the input as the card they looked at would give it */
   | { do: 'connection-press'; link: string; button: number; seen: unknown }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
@@ -355,10 +357,29 @@ export const addsOf = (p: Extension): string[] => [p.cards?.some((c) => c.link) 
 /** Other extensions than those that come with the app: for a test now, and for those from a repository later. null: the app's own again. */
 export const useExtensions = (list: Extension[] | null): void => { extensions = list; readers.clear() }
 const readers = new Map<string, { reads: Reads; relay?: AtRelay }>()
+let boxes: Boxes | null = null
+/** Where the programs of extensions run. null, as it is until this is called: no program runs, and an extension that is only a program shows nothing. */
+export const useBoxes = (b: Boxes | null): void => { boxes?.end(); boxes = b }
+/** Where the files of the programs are kept: below the connections, by extension and commit, for nobody to write but the helper. */
+const programDir = (dir: string, i: Installed): string => join(dir, 'programs', i.id, i.from.commit)
+/** One use of a tool of an extension's program, in its box. `look`: only a tool that the program itself marks as reading. */
+async function inBox(dir: string, s: Store, id: string, tool: string, input: unknown, look: boolean): Promise<unknown> {
+  const i = (s.installed ?? []).find((y) => boxedId(y.id) === id), e = i && installedOf(s).find((y) => y.id === i.id)
+  if (!boxes || !i || !e?.program) throw new Refused(404, 'no such program runs here')
+  const at = programDir(dir, i)
+  // what the home would have to fetch for it, or what it would reach, is not there yet: it is not run half
+  if (e.program.packages?.npm?.length || e.program.packages?.python?.length) throw new Refused(409, 'its program needs packages, which are not fetched for programs yet')
+  try {
+    if (look && !(await boxes.tools(i.id, at, e.program)).some((t) => t.name === tool && t.reads)) throw new Refused(403, `its program does not say that ${tool} only reads`)
+    return answerOf(await boxes.use(i.id, at, e.program, tool, input))
+  } catch (err) { if (err instanceof Refused) throw err; throw new Refused(502, (err as Error).message.slice(0, 300)) }
+}
 function readerOf(dir: string, relay: AtRelay | undefined) {
   let r = readers.get(dir)
   if (!r) {
     const mine: { reads: Reads; relay?: AtRelay } = { reads: new Reads({ ask: async (id, asking) => {
+      // an extension's own program answers in its box: only a tool that it marks as reading is used for a read
+      if (id.startsWith('x-')) { if (!('tool' in asking)) throw new Refused(400, 'a program is asked by its tools'); return inBox(dir, readStore(dir), id, asking.tool, asking.input, true) }
       const x = readStore(dir).connections.find((y) => y.id === id), signs = x && kindFor(x)?.signs
       if (!x) throw new Refused(404, 'no such connection')
       // one that was signed in to has its newest key at the relay, so it is asked there
@@ -378,6 +399,9 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
     // the app's own come first: where two fit one connection, a stranger's never stands in for the app's
     const extensionsHere = (): Extension[] => { const own = ownExtensions(); return [...own, ...installedOf(s).filter((e) => !own.some((o) => o.id === e.id))] }
     const stranger = (p: Extension) => !ownExtensions().includes(p)
+    /** What stands in for a connection where an extension has only a program: one each, kept nowhere. Only while programs may run here. */
+    const places = (): Connection[] => [...s.connections, ...(boxes ? installedOf(s).filter((e) => e.connect.sign === 'none' && e.program && !ownExtensions().some((o) => o.id === e.id)).map((e): Connection => ({ id: boxedId(e.id), name: e.name, kind: BOXED, guide: '', values: {}, may: 'look', given: [] })) : [])]
+    const iconOf = (x: Connection): string => (x.kind === BOXED ? 'spark' : itsKind(x).icon)
     const save = (next: Partial<Store>) => { s = { ...s, ...next }; saveStore(dir, s) }
     const known = (): Connection => { const x = s.connections.find((y) => y.id === c.id); if (!x) throw new Refused(404, 'no such connection'); return x }
     const put = (x: Connection) => save({ connections: s.connections.map((y) => (y.id === x.id ? x : y)) })
@@ -513,22 +537,22 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       }
       case 'connection-card': {
         if (typeof c.link !== 'string' || c.link.length > 2000) throw new Refused(400, 'link must be an address')
-        for (const x of s.connections) {
+        for (const x of places()) {
           const found = cardOf(extensionsHere().filter((p) => fits(p, x)), c.link)
           if (!found) continue
           const got = await cardItem(readerOf(dir, relay), x.id, found.extension, found.card, { ...await chosenFor(x, found.extension), ...found.vars }, { fresh: c.fresh === true })
           const drawn = found.extension.cards![found.card]!
-          return yes({ card: got && { ...(stranger(found.extension) ? { stranger: true as const } : {}), extension: found.extension.id, name: found.extension.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, item: got.item, old: got.old, at: got.at } })
+          return yes({ card: got && { ...(stranger(found.extension) ? { stranger: true as const } : {}), extension: found.extension.id, name: found.extension.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: iconOf(x) }, item: got.item, old: got.old, at: got.at } })
         }
         return yes({ card: null })
       }
       case 'connection-tiles': {
         // each asked by itself and at once: one service that is slow or silent keeps no other tile from Home
-        const all = s.connections.flatMap((x) => extensionsHere().filter((p) => p.widget && fits(p, x)).map((p) => ({ x, p })))
+        const all = places().flatMap((x) => extensionsHere().filter((p) => p.widget && fits(p, x)).map((p) => ({ x, p })))
         const tiles = await Promise.all(all.slice(0, 20).map(async ({ x, p }): Promise<TileView | null> => {
           try {
             const got = await readerOf(dir, relay).get(x.id, p, p.widget!.read, await chosenFor(x, p))
-            return { extension: p.id, name: p.name, connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, widget: { name: p.widget!.name, show: p.widget!.show, ...(p.widget!.by ? { by: p.widget!.by } : {}), ...(p.widget!.names ? { names: p.widget!.names } : {}), ...(p.widget!.empty ? { empty: p.widget!.empty } : {}) }, items: got.items.slice(0, 30), more: got.more || got.items.length > 30, old: got.old === true, at: got.at }
+            return { extension: p.id, name: p.name, connection: { id: x.id, name: x.name, icon: iconOf(x) }, widget: { name: p.widget!.name, show: p.widget!.show, ...(p.widget!.by ? { by: p.widget!.by } : {}), ...(p.widget!.names ? { names: p.widget!.names } : {}), ...(p.widget!.empty ? { empty: p.widget!.empty } : {}) }, items: got.items.slice(0, 30), more: got.more || got.items.length > 30, old: got.old === true, at: got.at }
           } catch { return null /* never answered, or it needs something chosen first: no tile, rather than a wrong one */ }
         }))
         return yes({ tiles: tiles.filter((t): t is TileView => t !== null) })
@@ -576,7 +600,27 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         const e = got.extension, had = (s.installed ?? []).filter((i) => i.id !== e.id)
         if (ownExtensions().some((o) => o.id === e.id)) throw new Refused(409, `"${e.id}" is the name of an extension that comes with the app`)
         if (had.length >= MAX_INSTALLED) throw new Refused(400, `up to ${MAX_INSTALLED} extensions from repositories`)
-        save({ installed: [...had, { id: e.id, from: { owner: f.owner, repo: f.repo, commit: f.commit, path: f.path }, file: c.file, at: now() }] })
+        const mine: Installed = { id: e.id, from: { owner: f.owner, repo: f.repo, commit: f.commit, path: f.path }, file: c.file, at: now() }
+        // the files of its program are kept as they were fetched at that commit, and only if each is the one the file names
+        const old = (s.installed ?? []).find((i) => i.id === e.id)
+        boxes?.end(e.id)
+        if (old) rmSync(join(dir, 'programs', old.id), { recursive: true, force: true })
+        save({ installed: [...had, mine] })
+        return yes({ extensions: [] })
+      }
+      case 'connection-extension-file': {
+        // one file of the program of an extension that was just taken in: kept only if it is the one the extension's file names
+        const i = (s.installed ?? []).find((y) => y.id === c.id), e = i && installedOf(s).find((y) => y.id === i.id), sum = typeof c.path === 'string' ? e?.program?.files[c.path] : undefined
+        if (!i || !e || sum === undefined || !Object.hasOwn(e.program!.files, c.path as string)) throw new Refused(404, 'no such file of a program')
+        const data = typeof c.data === 'string' && c.data.length <= 800_000 ? Buffer.from(c.data, 'base64') : null
+        if (!data || createHash('sha256').update(data).digest('hex') !== sum) throw new Refused(400, `the program’s file ${c.path} is not the one its extension names`)
+        const to = join(programDir(dir, i), c.path as string)
+        mkdirSync(join(to, '..'), { recursive: true })
+        rmSync(to, { force: true })
+        writeFileSync(to, data, { flag: 'wx' })
+        // read by nobody's account in the box, written by nobody but the helper, whatever the helper's own mask is
+        chmodSync(to, 0o444)
+        for (let d = join(to, '..'); d.startsWith(join(dir, 'programs')); d = join(d, '..')) chmodSync(d, 0o755)
         return yes({ extensions: [] })
       }
       case 'connection-extension-remove': {
@@ -585,6 +629,9 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         const e = installedOf(s).find((y) => y.id === i.id)
         // what it showed of the services is erased with it
         if (e) for (const x of s.connections.filter((y) => fits(e, y))) readers.get(dir)?.reads.erase(x.id)
+        boxes?.end(i.id)
+        rmSync(join(dir, 'programs', i.id), { recursive: true, force: true })
+        if (e) readers.get(dir)?.reads.erase(boxedId(i.id))
         save({ installed: (s.installed ?? []).filter((y) => y !== i) })
         return yes({ extensions: [] })
       }
@@ -599,20 +646,20 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       case 'connection-strips': {
         const project = numbered(c.project)
         if (!project || (c.repo != null && (typeof c.repo !== 'string' || !/^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(c.repo)))) throw new Refused(400, 'the number of a project, and its repository as owner/name')
-        const all = s.connections.flatMap((x) => extensionsHere().filter((p) => p.panel && fits(p, x)).map((p) => ({ x, p })))
+        const all = places().flatMap((x) => extensionsHere().filter((p) => p.panel && fits(p, x)).map((p) => ({ x, p })))
         const strips = await Promise.all(all.slice(0, 20).map(async ({ x, p }): Promise<StripView> => {
           const panel = p.panel!, parts = 'parts' in panel ? panel.parts : [panel], vars = await chosenFor(x, p), needs: StripView['needs'] = []
           for (const [key, ch] of choosable(p)) if (vars[key] === undefined) needs.push({ key, name: ch.name })
           for (const [key, ch] of choosable(p, true)) {
             // GitHub's repository is the one the project's own page names, unless another was chosen here
-            const v = x.joined?.[project]?.[key]?.value ?? (itsKind(x).signs === 'github' && key === 'repo' && typeof c.repo === 'string' ? c.repo : undefined)
+            const v = x.joined?.[project]?.[key]?.value ?? (x.kind !== BOXED && itsKind(x).signs === 'github' && key === 'repo' && typeof c.repo === 'string' ? c.repo : undefined)
             if (v === undefined) needs.push({ key, name: ch.name }); else vars[key] = v
           }
           const reader = readerOf(dir, relay)
           const read = needs.length ? [] : await Promise.all(parts.map(async (part): Promise<StripView['parts'][number] | null> => {
             try { const got = await reader.get(x.id, p, part.read, vars); return { name: part.name, show: part.show, ...(part.by ? { by: part.by } : {}), ...(part.names ? { names: part.names } : {}), ...(part.empty ? { empty: part.empty } : {}), items: got.items.slice(0, 50), more: got.more || got.items.length > 50, old: got.old === true } } catch { return null }
           }))
-          return { extension: p.id, name: p.name, connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, panel: { name: panel.name, ...(panel.empty ? { empty: panel.empty } : {}) }, needs, parts: read.filter((r): r is StripView['parts'][number] => r !== null) }
+          return { extension: p.id, name: p.name, connection: { id: x.id, name: x.name, icon: iconOf(x) }, panel: { name: panel.name, ...(panel.empty ? { empty: panel.empty } : {}) }, needs, parts: read.filter((r): r is StripView['parts'][number] => r !== null) }
         }))
         return yes({ strips })
       }
@@ -620,7 +667,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         // only the page of the signed-in person sends this, after they said yes on the card. What is done is what the extension's
         // button says, filled here from what the service said last (asked again when that is older than the read allows): the page chooses the button, never the tool or its input
         if (typeof c.link !== 'string' || c.link.length > 2000 || !Number.isInteger(c.button)) throw new Refused(400, 'a link and the number of its button')
-        for (const x of s.connections) {
+        for (const x of places()) {
           const found = cardOf(extensionsHere().filter((p) => fits(p, x)), c.link)
           if (!found) continue
           const b = found.extension.cards![found.card]!.buttons?.[c.button as number]
@@ -633,7 +680,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           // what was pushed, moved or changed since the person looked is never acted on unseen
           if (JSON.stringify(input) !== JSON.stringify(c.seen)) throw new Refused(409, 'it changed since you looked. Look at it again, then press')
           const signs = kindFor(x)?.signs, send = { tool: b.tool, input }
-          const r = (signs === 'service' || signs === 'github' ? await byRelay(relay, `press/${x.id}`, 'it cannot be done right now', send) : await pressFor(x, send)) as Pressed
+          const r = (x.kind === BOXED ? { says: '', answer: await inBox(dir, s, x.id, b.tool, input, false) } : signs === 'service' || signs === 'github' ? await byRelay(relay, `press/${x.id}`, 'it cannot be done right now', send) : await pressFor(x, send)) as Pressed
           readerOf(dir, relay).erase(x.id)
           const made = (r.answer as { link?: unknown } | null)?.link
           return yes({ pressed: { says: typeof r.says === 'string' ? r.says.slice(0, 300) : '', link: typeof made === 'string' && /^https:\/\//.test(made) ? made.slice(0, 2000) : null } })

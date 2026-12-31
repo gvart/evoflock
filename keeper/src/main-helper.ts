@@ -1,4 +1,6 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
+import { Boxes } from './extension-box.ts'
+import { useBoxes } from './connections.ts'
 import { accessSync, chownSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { availableParallelism, freemem } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -184,6 +186,8 @@ const firstConfig = (() => { try { const c = JSON.parse(readFileSync(join(dataDi
 const keeperGid = process.getgid!()
 const memoryLimit = (() => { try { return /\bmemory\b/.test(readFileSync('/sys/fs/cgroup/cgroup.controllers', 'utf8')) } catch { return false } })()
 if (!memoryLimit) console.error('the kernel has no memory controller: creatures in containers run without a memory limit')
+// programs of extensions from repositories: only where it is switched on by hand, until one has run in a real container of every kind of home
+if (process.env.EXTENSION_PROGRAMS === 'on') useBoxes(new Boxes({ runtime: RUNTIME, image: IMAGE, memoryLimit, env: runtimeEnv() }))
 const WALL_FILE = join(roots.envDir, RULES)
 const wall = makeWall({ dir: MODELS_DIR, keeperData, ports: [BOARD_PORT, RELAY_PORT], bareUid: process.env.BARE_HOST === 'off' ? null : owner.uid, raise: (rules) => { mkdirSync(roots.envDir, { recursive: true, mode: 0o700 }); raise(WALL_FILE, rules) } })
 const containers = containerHost({
