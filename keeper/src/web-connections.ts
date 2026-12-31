@@ -103,6 +103,12 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
       res.writeHead(200, { 'content-type': p.type, 'content-length': String(p.data.length), 'cache-control': 'private, max-age=600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
       res.end(p.data); return true
     }
+    // GET /api/extension-tiles: what the widgets of connected extensions show on Home
+    if (path === '/api/extension-tiles') {
+      if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
+      const r = await ask({ do: 'connection-tiles' })
+      json(res, 200, { tiles: r.ok ? r.connect?.tiles ?? [] : [] }); return true
+    }
     // POST /api/extension-press { link, button, seen }: the person pressed a button of a card and said yes; `seen` is its input as their card gives it
     if (path === '/api/extension-press') {
       if (req.method !== 'POST') { json(res, 405, { ok: false, error: 'only POST' }); return true }

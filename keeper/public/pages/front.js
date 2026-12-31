@@ -11,6 +11,8 @@ import { html } from '../lib/view.js'
 import { farSays, stepNow } from '../lib/work-card.js'
 import { clock, date } from '../lib/time.js'
 import { isTeam, loadTeam } from './home-team.js'
+import { tilesNow } from '../lib/extension-tiles.js'
+import { sign } from './connections-brands.js'
 
 /** So many agents and projects get a tile; the others are one press away. */
 const SOME = 9
@@ -80,7 +82,7 @@ export default {
       trainings: () => lines.map((l) => training(cx, l)),
       better: () => few(team?.better).map((b) => better(cx, b)),
       planned: () => few(team?.planned).map((r) => planned(cx, r)),
-      extensions: () => brought.map((t) => tile(`x${t.key}`, t.to, t.label, t.inner)),
+      extensions: () => [...brought, ...tilesNow(() => cx.draw(), { sign })].map((t) => tile(`x${t.key}`, t.to, t.label, t.inner ?? html`${whose(t.whose)}${big(t.answer, t.line)}${t.drawn ?? ''}`)),
     }
     return html`${head({ title: 'Home', line })}<div class="mainx fr"><ul class="fr-g" aria-label="Your home now">${KINDS.map((k) => by[k]())}</ul></div>`
   },

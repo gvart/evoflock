@@ -58,6 +58,8 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-uses'; id: string; before?: number }
   /** what a link shows as a card of a connection's extension (docs/extensions.md); `fresh`: ask the service now */
   | { do: 'connection-card'; link: string; fresh?: boolean }
+  /** what the widgets of connected extensions show on Home */
+  | { do: 'connection-tiles' }
   /** the signed-in person pressed a button of a link's card. `seen`: the input as the card they looked at would give it */
   | { do: 'connection-press'; link: string; button: number; seen: unknown }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
@@ -68,8 +70,10 @@ export type ConnectionView = { id: string; name: string; kind: string; kindName:
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
 export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May; /** as whom agents work there: as the app Evoflock, or in the person's name */ by: By }
 /** A link as the card of an extension: which extension and which of its cards, what its reads picked, and whether the service was silent so that this is what it said before. */
+/** The widget of an extension for one connection, as Home shows it: what it is, and what its read picked. `old`: the service was silent, so this is what it said before. */
+export type TileView = { extension: string; name: string; connection: { id: string; name: string; icon: string }; widget: { name: string; show: string; by?: string; names?: Record<string, string>; empty?: string }; items: Record<string, unknown>[]; more: boolean; old: boolean; at: number }
 export type CardView = { extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
-export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -465,6 +469,17 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           return yes({ card: got && { extension: found.extension.id, name: found.extension.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, item: got.item, old: got.old, at: got.at } })
         }
         return yes({ card: null })
+      }
+      case 'connection-tiles': {
+        // each asked by itself and at once: one service that is slow or silent keeps no other tile from Home
+        const all = s.connections.flatMap((x) => extensionsHere().filter((p) => p.widget && fits(p, x)).map((p) => ({ x, p })))
+        const tiles = await Promise.all(all.slice(0, 20).map(async ({ x, p }): Promise<TileView | null> => {
+          try {
+            const got = await readerOf(dir, relay).get(x.id, p, p.widget!.read)
+            return { extension: p.id, name: p.name, connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, widget: { name: p.widget!.name, show: p.widget!.show, ...(p.widget!.by ? { by: p.widget!.by } : {}), ...(p.widget!.names ? { names: p.widget!.names } : {}), ...(p.widget!.empty ? { empty: p.widget!.empty } : {}) }, items: got.items.slice(0, 30), more: got.more || got.items.length > 30, old: got.old === true, at: got.at }
+          } catch { return null /* never answered, or it needs something chosen first: no tile, rather than a wrong one */ }
+        }))
+        return yes({ tiles: tiles.filter((t): t is TileView => t !== null) })
       }
       case 'connection-press': {
         // only the page of the signed-in person sends this, after they said yes on the card. What is done is what the extension's

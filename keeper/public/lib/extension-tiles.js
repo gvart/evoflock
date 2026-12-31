@@ -1,0 +1,65 @@
+// The widgets of connected extensions as tiles of Home (docs/extensions.md, `widget`). The home asks the services; this file
+// says each tile's answer in one sentence, a line under it and one small drawing, as CLAUDE.md asks of a tile.
+import { html } from './view.js'
+import { get } from './api.js'
+import { bars, curve2 } from './drawn.js'
+import { ms } from './blocks.js'
+import { pictureOf } from './link-cards.js'
+
+const low = (s) => String(s ?? '').replace(/^Your /, '').replace(/^./, (c) => c.toLowerCase())
+const count = (n) => new Intl.NumberFormat('en').format(n)
+const words = (v) => (typeof v === 'number' ? count(v) : typeof v === 'string' ? v.trim().slice(0, 80) : '')
+const two = (n) => String(n).padStart(2, '0'), hour = (t) => { const d = new Date(t); return `${two(d.getHours())}:${two(d.getMinutes())}` }
+const day = (t, now) => { const d = new Date(t), n = new Date(now); return d.toDateString() === n.toDateString() ? 'today' : d.toDateString() === new Date(now + 86_400_000).toDateString() ? 'tomorrow' : d.toLocaleDateString('en', { weekday: 'long' }) }
+
+/** The answer, the line under it and the small drawing of one widget; null when its kind is not drawn on Home yet. */
+function says(t, now) {
+  const w = t.widget, l = t.items, n = l.length, some = `${count(n)}${t.more ? ' or more' : ''}`
+  const none = { answer: w.empty || `Nothing in ${low(w.name)}`, line: '' }
+  if (w.show === 'list') return n ? { answer: `${some} ${low(w.name)}`, line: l.slice(0, 2).map((x) => words(x.title)).filter(Boolean).join(', ') } : none
+  if (w.show === 'count') {
+    if (!n) return none
+    const by = new Map(); for (const x of l) { const k = words(x[w.by]) || 'other'; by.set(k, (by.get(k) ?? 0) + 1) }
+    return { answer: `${some} ${low(w.name)}`, line: [...by].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, c]) => `${c} ${k}`).join(', ') }
+  }
+  if (w.show === 'number' || w.show === 'curve') {
+    const x = l[0], names = Object.entries(w.names ?? {}), [first, ...rest] = names
+    if (!x || !first || words(x[first[0]]) === '' || x[first[0]] === 0) return none
+    const points = Array.isArray(x.days) ? x.days.map(Number).filter(Number.isFinite) : []
+    return { answer: `${words(x[first[0]])} ${low(first[1])}`, line: [low(w.name), ...rest.map(([k, name]) => (words(x[k]) ? `${name.toLowerCase()} ${words(x[k])}` : '')).filter(Boolean)].join(', '), drawn: w.show === 'curve' && points.length > 2 ? curve2(points, { height: 44, label: `${w.name}, day by day` }) : '' }
+  }
+  if (w.show === 'bars') {
+    const values = [...l].sort((a, b) => (ms(a.at) || 0) - (ms(b.at) || 0)).map((x) => Number(x.value) || 0), sum = values.reduce((a, b) => a + b, 0)
+    return sum ? { answer: `${count(sum)} ${low(w.name)}`, line: `most in one: ${count(Math.max(...values))}`, drawn: bars(values, { height: 36, label: `${w.name}, one bar each` }) } : none
+  }
+  if (w.show === 'timeline') {
+    const next = l.map((x) => ({ x, start: ms(x.start), end: ms(x.end) })).filter((e) => Number.isFinite(e.start) && (Number.isFinite(e.end) ? e.end : e.start) > now).sort((a, b) => a.start - b.start)[0]
+    if (!next) return none
+    const on = next.start <= now, when = `${day(next.start, now)}, ${hour(next.start)}${Number.isFinite(next.end) ? ` to ${hour(next.end)}` : ''}`
+    return { answer: on ? `Now: ${words(next.x.title) || 'something'}` : day(next.start, now) === 'today' ? `Free until ${hour(next.start)}` : `Nothing more today`, line: on ? `until ${hour(next.end)}` : `${words(next.x.title) || 'Next'}, ${when}` }
+  }
+  if (w.show === 'gallery') {
+    const shots = l.map((x) => pictureOf(t.extension, x.picture)).filter(Boolean).slice(0, 4)
+    return n ? { answer: `${some} ${low(w.name)}`, line: words(l[0].title), drawn: shots.length ? html`<span class="k-shots" aria-hidden="true">${shots.map((at) => html`<img alt="" src=${at} loading="lazy">`)}</span>` : '' } : none
+  }
+  return null
+}
+/** One tile for Home: { key, to, label, whose, answer, line, drawn }. `sign(icon, size)` draws the connection's sign. */
+export function tileOf(t, { sign = null, now = Date.now() } = {}) {
+  const s = says(t, now)
+  if (!s) return null
+  const from = t.connection.name === t.name ? '' : t.connection.name
+  return { key: `${t.extension}-${t.connection.id}`, to: '#/connections', label: `${t.name}: ${s.answer}`, whose: { sign: sign?.(t.connection.icon, 22) ?? '', name: t.name, from, right: t.old ? html`<span class="k-chip">As it was</span>` : '' }, answer: s.answer, line: s.line, drawn: s.drawn ?? '' }
+}
+
+let held = [], raw_ = [], at = 0, asking = false
+/** The tiles as they are known now. Asks the home again when they are older than a minute and calls `again` when they changed. */
+export function tilesNow(again, { sign = null, ask = () => get('/extension-tiles') } = {}) {
+  if (!asking && Date.now() - at > 60_000) {
+    asking = true
+    Promise.resolve().then(ask).then((r) => r?.tiles ?? [], () => raw_).then((raw) => { const changed = JSON.stringify(raw) !== JSON.stringify(raw_); held = raw.map((t) => tileOf(t, { sign })).filter(Boolean); raw_ = raw; at = Date.now(); asking = false; if (changed) again?.() })
+  }
+  return held
+}
+/** For a test: nothing is known any more. */
+export const forgetTiles = () => { held = []; raw_ = []; at = 0; asking = false }
