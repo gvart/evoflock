@@ -7,6 +7,8 @@ import { av, bars, curve2, daybar, leaf, live, num, ring, says, segs, segWords, 
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 const has = (v) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)
 const listOf = (v) => (Array.isArray(v) ? v.filter(isObj).slice(0, 50) : [])
+/** What somebody wrote in Markdown, as the words a reader would see: no notes to machines, no addresses, no signs around words. */
+const bare = (s) => s.replace(/<!--[^]*?(-->|$)/g, '').replace(/!?\[([^\]\n]*)\]\([^()\s]*\)/g, '$1').replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/^_(.+)_$/gm, '$1').replace(/^#{1,6} +/gm, '').replace(/\n{3,}/g, '\n\n').trim()
 /** A text of an extension with its braces filled from the item. One name in braces alone gives the value as it is, a list too. */
 export function put(s, item) {
   if (typeof s !== 'string') return undefined
@@ -38,7 +40,7 @@ export function than(now, before, name = 'before') {
 /** What each block draws. It gets its value, the block, the item and the surroundings, and gives nothing when there is nothing. */
 const DRAW = {
   title: (v) => html`<h3>${String(v)}</h3>`,
-  text: (v) => html`<p class="k-tx">${String(v)}</p>`,
+  text: (v) => { const t = bare(String(v)); return t ? html`<p class="k-tx">${t}</p>` : '' },
   page: (v) => html`<p class="k-tx k-vo">${String(v).replace(/<\/?(page|content|properties)[^>]*>/g, '').replace(/^\s*[-*] \[[ xX]\] .*$/gm, '').replace(/^\s*[#>*-]+\s*/gm, '').replace(/\n{2,}/g, '\n').trim().slice(0, 280)}${String(v).length > 280 ? '…' : ''}</p>`,
   chip: (v, b, item, o) => { const f = /^\{([^{}]*)\}$/.exec(b.chip)?.[1], kind = TONE[o.tones?.[f]] ?? ''; return html`<span class=${`k-chip ${kind}`}>${String(v)}</span>` },
   person: (v, b) => html`<p class="k-pe">${av(String(v), 'var(--tone-hi)', 22)}<span>${b.name ? `${b.name}: ` : ''}<b>${String(v)}</b></span></p>`,

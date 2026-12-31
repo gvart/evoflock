@@ -27,6 +27,8 @@ test('a project’s strip: each part with its count and its lines, links only to
 })
 
 test('a strip that is empty or waits says so in one sentence', () => {
+  const silent = text(stripCard([{ ...GITHUB, parts: GITHUB.parts.map((p) => ({ ...p, items: [], old: true })) }], { now: NOW }))
+  assert.match(silent, /gvart did not answer\./); assert.doesNotMatch(silent, /Nothing waits|are fine|As it was/)
   assert.equal(stripCard([]), ''); assert.equal(stripCard(null), '')
   const none = text(stripCard([{ ...GITHUB, parts: GITHUB.parts.map((p) => ({ ...p, items: [] })) }]))
   assert.match(none, /Nothing waits for you, and the last builds are fine/); assert.doesNotMatch(none, /<ul/)

@@ -21,12 +21,13 @@ const rows = (l, now, state) => html`<ul class="k-rows">${l.slice(0, ROWS).map((
 
 /** One part of a panel; null when its kind is not drawn in a project yet. */
 export function partOf(strip, part, now = Date.now()) {
-  const l = part.items, head = (count) => html`<h3 class="k-ph">${part.name}${count ? html`<span>${count}</span>` : ''}</h3>`, none = html`<p class="k-tm">${part.empty || `Nothing in ${part.name.toLowerCase()}`}</p>`
+  const l = part.items, head = (count) => html`<h3 class="k-ph">${part.name}${count ? html`<span>${count}</span>` : ''}</h3>`, none = html`<p class="k-tm">${part.old ? `${strip.connection?.name ?? 'It'} did not answer.` : part.empty || `Nothing in ${part.name.toLowerCase()}`}</p>`
   if (part.show === 'list') return html`<div class="k-part" key=${part.name}>${head(l.length ? some(l.length, part.more) : '')}${l.length ? rows(l, now) : none}</div>`
   if (part.show === 'board') {
     const by = new Map(); for (const x of l) { const k = words(x[part.by]) || 'Other'; by.set(k, (by.get(k) ?? 0) + 1) }
     return html`<div class="k-part" key=${part.name}>${head(l.length ? some(l.length, part.more) : '')}${l.length ? html`<p class="k-cols">${[...by].map(([k, n]) => html`<span class="k-chip" key=${k}>${n} ${part.names?.[k] ?? k}</span>`)}</p>${rows(l, now, (x) => words(x[part.by]))}` : none}</div>`
   }
+  if (part.old && !l.length) return html`<div class="k-part" key=${part.name}>${head('')}${none}</div>`
   const s = says({ extension: strip.extension, widget: part, items: l, more: part.more }, now)
   return s ? html`<div class="k-part" key=${part.name}>${head('')}<p class="k-pb"><b>${s.answer}</b>${s.line ? html`<small>${s.line}</small>` : ''}</p>${s.drawn ?? ''}</div>` : null
 }
@@ -46,11 +47,11 @@ function needsOf(strip, o) {
 export function stripCard(strips, o = {}) {
   if (!strips?.length) return ''
   const now = o.now ?? Date.now(), s = strips.find((x) => x.connection.id === o.tab) ?? strips[0]
-  const parts = s.needs.length ? [] : s.parts.map((p) => partOf(s, p, now)).filter(Boolean), old = s.parts.some((p) => p.old)
+  const parts = s.needs.length ? [] : s.parts.map((p) => partOf(s, p, now)).filter(Boolean), old = s.parts.some((p) => p.old && p.items.length), silent = s.parts.some((p) => p.old && !p.items.length)
   const empty = !s.needs.length && s.parts.length > 0 && s.parts.every((p) => !p.items.length)
   const tabs = strips.length > 1 ? html`<div class="sg" role="group" aria-label="Which connection">${strips.map((x) => html`<button type="button" class="ch" key=${x.connection.id} aria-pressed=${String(x === s)} onclick=${() => o.pick?.(x.connection.id)}>${o.sign?.(x.connection.icon, 18) ?? ''}${strips.filter((y) => y.extension === x.extension).length > 1 ? `${x.name}, ${x.connection.name}` : x.name}</button>`)}</div>` : ''
   return html`<section class="k-up k-strip" aria-label="Extensions of this project"><div class="k-in">${tabs}${whose({ sign: o.sign?.(s.connection.icon, 22) ?? '', name: s.panel.name, from: s.connection.name === s.name ? s.name : `${s.name}, ${s.connection.name}`, right: old ? html`<span class="k-chip">As it was</span>` : '', head: 2 })}
-${s.needs.length ? needsOf(s, o) : empty && s.panel.empty ? html`<p class="k-tm">${s.panel.empty}</p>` : parts.length ? parts : html`<p class="k-tm">${s.connection.name} did not answer.</p>`}</div></section>`
+${s.needs.length ? needsOf(s, o) : empty && !silent && s.panel.empty ? html`<p class="k-tm">${s.panel.empty}</p>` : parts.length ? parts : html`<p class="k-tm">${s.connection.name} did not answer.</p>`}</div></section>`
 }
 
 /** The person's own things at a service on its connection's page: a few lines or pictures, and sentences to try. `say(words)`: what a press on a sentence does; without it they are only shown. `picture(extension, at)`: the address of a picture through the home. */
@@ -59,7 +60,7 @@ export function firstCard(f, o = {}) {
   const now = o.now ?? Date.now(), shots = f.show === 'gallery' ? f.items.map((x) => ({ at: o.picture?.(f.extension, x.picture), title: words(x.title) })).filter((x) => x.at).slice(0, 4) : []
   const things = !f.items.length ? '' : shots.length ? html`<ul class="k-covers">${shots.map((x) => html`<li key=${x.at}><img alt="" src=${x.at} loading="lazy"><span>${x.title}</span></li>`)}</ul>` : rows(f.items.slice(0, 5), now)
   const tries = f.try.length ? html`<div class="k-part"><h3 class="k-ph">Try saying</h3><p class="k-cols">${f.try.map((t) => (o.say ? html`<button type="button" class="btn xs" key=${t} onclick=${() => o.say(t)}>${t}</button>` : html`<span class="k-chip" key=${t}>${t}</span>`))}</p>${o.say ? '' : html`<p class="k-tm">Tick an agent that may use it, then press one.</p>`}</div>` : ''
-  return html`<section class="k-up k-strip" aria-label=${`From ${f.name}`}><div class="k-in">${whose({ sign: o.sign ?? '', name: `From ${f.name}`, from: f.items.length ? `${some(f.items.length, f.more)} of yours` : '', right: f.old ? html`<span class="k-chip">As it was</span>` : '', head: 2 })}${things ? html`<div class="k-part">${things}</div>` : ''}${tries}</div></section>`
+  return html`<section class="k-up k-strip" aria-label=${`From ${f.name}`}><div class="k-in">${whose({ sign: o.sign ?? '', name: `From ${f.name}`, from: f.items.length ? `${some(f.items.length, f.more)} of yours` : '', right: f.old && f.items.length ? html`<span class="k-chip">As it was</span>` : '', head: 2 })}${things ? html`<div class="k-part">${things}</div>` : ''}${tries}</div></section>`
 }
 
 const held = new Map()

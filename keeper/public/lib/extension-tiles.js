@@ -46,10 +46,11 @@ export function says(t, now) {
 }
 /** One tile for Home: { key, to, label, whose, answer, line, drawn }. `sign(icon, size)` draws the connection's sign. */
 export function tileOf(t, { sign = null, now = Date.now() } = {}) {
-  const s = says(t, now)
+  // silence is not "nothing": only a service that answered can say that there is nothing
+  const known = says(t, now), s = known && t.old && !t.items.length ? { answer: `${t.name} did not answer`, line: 'It is asked again in a while' } : known
   if (!s) return null
   const from = t.connection.name === t.name ? '' : t.connection.name
-  return { key: `${t.extension}-${t.connection.id}`, to: '#/connections', label: `${t.name}: ${s.answer}`, whose: { sign: sign?.(t.connection.icon, 22) ?? '', name: t.name, from, right: t.old ? html`<span class="k-chip">As it was</span>` : '' }, answer: s.answer, line: s.line, drawn: s.drawn ?? '' }
+  return { key: `${t.extension}-${t.connection.id}`, to: '#/connections', label: `${t.name}: ${s.answer}`, whose: { sign: sign?.(t.connection.icon, 22) ?? '', name: t.name, from, right: t.old && t.items.length ? html`<span class="k-chip">As it was</span>` : '' }, answer: s.answer, line: s.line, drawn: s.drawn ?? '' }
 }
 
 let held = [], raw_ = [], at = 0, asking = false
