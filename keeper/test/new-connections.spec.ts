@@ -462,3 +462,40 @@ test('a connection’s page shows your own things there, and a sentence to try g
   await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('textarea')].map((t) => (t as HTMLTextAreaElement).value))).toContain('Tell me why the last build failed')
   expect(wrong).toEqual([])
 })
+
+test('an extension from a repository: the sheet says what it reaches before your yes, it is added at that commit, listed, and removed', async ({ page }) => {
+  const wrong = await enter(page, '#/connections')
+  const from = { owner: 'mira-k', repo: 'evoflock-paperless', commit: 'c0ffee1'.padEnd(40, '0'), path: '' }
+  const sent: unknown[] = [], gone: string[] = []
+  let listed = false
+  await page.route('**/api/extension-look**', (route) => (new URL(route.request().url()).searchParams.get('from') === 'mira-k/broken'
+    ? route.fulfill({ json: { from, about: null, reach: null, adds: [], problems: [{ at: 'reaches.0', says: 'a host by its full name' }] } })
+    : route.fulfill({ json: { from, about: { id: 'paperless', name: 'Paperless', version: '1.2.0', maker: 'mira-k', about: null }, adds: ['cards for links in chats', 'a tile on Home'], problems: [],
+      reach: { hosts: ['paperless.mira.example'], sign: 'mcp', at: 'https://paperless.mira.example/mcp', program: { files: {} }, alone: ['get_document', 'list_documents'], reads: null, changes: ['add_tag'], holds: false, guide: 'Your person’s scanned letters and bills.', own: [], app: { look: null, arrange: null, screens: [], frame: null } } } })))
+  await page.route('**/api/extensions**', async (route) => {
+    const m = route.request().method()
+    if (m === 'POST') { sent.push(route.request().postDataJSON()); listed = true; return route.fulfill({ json: { ok: true, id: 'paperless' } }) }
+    if (m === 'DELETE') { gone.push(new URL(route.request().url()).pathname); listed = false; return route.fulfill({ json: { ok: true } }) }
+    return route.fulfill({ json: { extensions: listed ? [{ id: 'paperless', name: 'Paperless', version: '1.2.0', maker: 'mira-k', about: null, from, at: Date.now(), reaches: ['paperless.mira.example'], connected: 0, adds: [] }] : [] } })
+  })
+  await page.reload(); await page.locator('#page h1').waitFor()
+  const part = page.locator('section', { has: page.getByRole('heading', { name: 'From a repository' }) })
+  // one whose file is wrong: only what is wrong, and nothing to add
+  await part.getByLabel('Repository at GitHub').fill('mira-k/broken'); await part.getByRole('button', { name: 'Look at it' }).click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toContainText('It can’t be added'); await expect(dlg).toContainText('a host by its full name'); await expect(dlg.getByRole('button', { name: 'Add it' })).toHaveCount(0)
+  await dlg.getByRole('button', { name: 'Close' }).click()
+  await part.getByLabel('Repository at GitHub').fill('mira-k/evoflock-paperless'); await part.getByRole('button', { name: 'Look at it' }).click()
+  await expect(dlg).toContainText('Not checked by Evoflock'); await expect(dlg).toContainText('mira-k, at github.com/mira-k/evoflock-paperless')
+  await expect(dlg).toContainText('fixed to commit c0ffee1'); await expect(dlg).toContainText('paperless.mira.example and nothing else'); await expect(dlg).toContainText('add_tag')
+  await expect(dlg).toContainText('Programs from repositories do not run yet')
+  await dlg.screenshot({ path: '/tmp/install-sheet.png' })
+  await dlg.getByRole('button', { name: 'Add it' }).click()
+  await expect(part).toContainText('github.com/mira-k/evoflock-paperless at c0ffee1, nothing connected for it yet')
+  expect(sent).toEqual([{ from: 'mira-k/evoflock-paperless', commit: from.commit }])
+  await part.getByRole('button', { name: 'Remove Paperless' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove it' }).click()
+  await expect(part.getByRole('button', { name: 'Remove Paperless' })).toHaveCount(0)
+  expect(gone).toEqual(['/api/extensions/paperless'])
+  expect(wrong).toEqual([])
+})

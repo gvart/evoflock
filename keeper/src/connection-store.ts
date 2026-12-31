@@ -25,7 +25,9 @@ export type Connection = {
   joined?: Record<string, Record<string, { value: string; show: string }>>
 }
 /** `free`: whom nobody needs to ask before they change something with a connection that may do so alone. Everybody else asks. */
-export type Store = { v: 1; kinds: Kind[]; connections: Connection[]; free?: { creature: number; life: number }[]
+/** An extension taken in from a repository: where it came from, at which commit, and its file as it was then. Nothing of it is fetched again by itself. */
+export type Installed = { id: string; from: { owner: string; repo: string; commit: string; path: string }; file: string; at: number }
+export type Store = { v: 1; kinds: Kind[]; connections: Connection[]; free?: { creature: number; life: number }[]; installed?: Installed[]
   /** what the policies say about connections (access.ts), written by the helper at every change of them: for everyone, and for
    *  each who lived here then. Left out: as before there were policies */
   access?: { all: Rule[]; of: { creature: number; life: number; rules: Rule[] }[] } }

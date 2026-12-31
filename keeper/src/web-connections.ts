@@ -5,10 +5,15 @@ import { isPicture, readPicture, savePicture } from './kind-pictures.ts'
 import { join } from 'node:path'
 import { pictureAt, type Loose } from './extension-picture.ts'
 import { builtIn } from './extension-reads.ts'
+import { lookAt, type Ask } from './extension-fetch.ts'
+import { addsOf } from './connections.ts'
 import type { Extension } from './extension.ts'
 
 let known: Extension[] | null = null, loose: Loose = {}
 /** The extensions whose pictures are fetched: those that come with the app, or for a test the given ones (and how loosely they are asked). */
+let askGitHub: Ask | undefined
+/** For tests only: who answers in GitHub's place when an extension is looked at. */
+export const useRepositories = (ask: Ask | undefined): void => { askGitHub = ask }
 export const usePictureExtensions = (list: Extension[] | null, o: Loose = {}): void => { known = list; loose = o }
 const extensionsHere = (): Extension[] => (known ??= builtIn(join(import.meta.dirname, '..', 'extensions')).extensions)
 
@@ -98,7 +103,8 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
     // GET /api/extension-picture?extension=<id>&at=<address>: a picture or short film of a card, fetched by the home and only from a host that extension names
     if (path === '/api/extension-picture') {
       if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
-      const of = extensionsHere().find((x) => x.id === q.get('extension')), p = of ? await pictureAt(q.get('at') ?? '', of.reaches, loose) : null
+      // one from a repository is known to the helper, which keeps them
+      const of = extensionsHere().find((x) => x.id === q.get('extension')) ?? (await ask({ do: 'connection-extensions' })).connect?.extensions?.find((x) => x.from && x.id === q.get('extension')), p = of ? await pictureAt(q.get('at') ?? '', of.reaches, loose) : null
       if (!p) { json(res, 404, { ok: false, error: 'no such picture' }); return true }
       res.writeHead(200, { 'content-type': p.type, 'content-length': String(p.data.length), 'cache-control': 'private, max-age=600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
       res.end(p.data); return true
@@ -118,6 +124,32 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
       if (!r.ok) json(res, r.status && r.status >= 400 ? r.status : 502, { ok: false, error: r.error ?? 'it could not be done' })
       else json(res, 200, b ? { ok: true } : { choices: r.connect?.choices ?? [] })
       return true
+    }
+    // GET /api/extension-look?from=<owner/name or its address>: an extension of a repository, looked at and checked, with what it reaches. Nothing is kept
+    if (path === '/api/extension-look') {
+      if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
+      try {
+        const l = await lookAt(q.get('from') ?? '', { ask: askGitHub })
+        json(res, 200, { from: l.from, about: l.about ?? null, reach: l.reach ?? null, adds: l.extension ? addsOf(l.extension) : [], problems: l.problems })
+      } catch (err) { const status = (err as { status?: number }).status; json(res, status && status >= 400 ? status : 502, { ok: false, error: status ? (err as Error).message : 'it could not be looked at' }) }
+      return true
+    }
+    // GET /api/extensions: all of this home. POST { from, commit }: take in the one that was looked at, at that very commit. DELETE /api/extensions/<id>: one from a repository goes
+    if (path === '/api/extensions' || path.startsWith('/api/extensions/')) {
+      const id = path.slice('/api/extensions/'.length)
+      if (path === '/api/extensions' && req.method === 'GET') { const r = await ask({ do: 'connection-extensions' }); json(res, r.ok ? 200 : 502, r.ok ? { extensions: r.connect?.extensions ?? [] } : { ok: false, error: r.error }); return true }
+      if (path === '/api/extensions' && req.method === 'POST') {
+        const b = await readBody(req).catch(() => null) as Record<string, unknown> | null
+        try {
+          const l = await lookAt(String(b?.from ?? ''), { ask: askGitHub, commit: String(b?.commit ?? '') })
+          if (!l.extension) { json(res, 400, { ok: false, error: `it can't be taken in: ${l.problems[0]?.says ?? 'something is wrong with its file'}` }); return true }
+          const r = await ask({ do: 'connection-extension-add', from: l.from, file: JSON.stringify(l.extension) })
+          json(res, r.ok ? 200 : r.status && r.status >= 400 ? r.status : 502, r.ok ? { ok: true, id: l.extension.id } : { ok: false, error: r.error })
+        } catch (err) { const status = (err as { status?: number }).status; json(res, status && status >= 400 ? status : 502, { ok: false, error: status ? (err as Error).message : 'it could not be taken in' }) }
+        return true
+      }
+      if (id && /^[a-z0-9-]{1,60}$/.test(id) && req.method === 'DELETE') { const r = await ask({ do: 'connection-extension-remove', id }); json(res, r.ok ? 200 : r.status && r.status >= 400 ? r.status : 502, r.ok ? { ok: true } : { ok: false, error: r.error }); return true }
+      json(res, 405, { ok: false, error: 'not this way' }); return true
     }
     // GET /api/extension-first?connection=<id>: the person's own things at the service, as its page shows them, and sentences to try
     if (path === '/api/extension-first') {

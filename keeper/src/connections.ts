@@ -19,7 +19,7 @@ import { linkOf } from './tool-calendar.ts'
 import { mailServers } from './tool-mail.ts'
 import type { Money, Today, UseView } from './connection-uses.ts'
 import { readDesk } from './models.ts'
-import { kindFor, markOf, readStore, readTokens, saveStore, saveToken, type Connection, type Store } from './connection-store.ts'
+import { kindFor, markOf, readStore, readTokens, saveStore, saveToken, type Connection, type Installed, type Store } from './connection-store.ts'
 import { readAs, writeAs, type Owner } from './creature-fs.ts'
 import type { Place } from './central-accounts.ts'
 import type { Result } from './helper.ts'
@@ -28,7 +28,7 @@ import { Refused as NotCalled } from './formats.ts'
 import { askFor, fits, pressFor, type Pressed } from './extension-ask.ts'
 import { fill } from './extension-read.ts'
 import { builtIn, cardItem, cardOf, Reads } from './extension-reads.ts'
-import type { Extension } from './extension.ts'
+import { readExtension, type Extension } from './extension.ts'
 import { Sealed } from './seal.ts'
 import { Invalid } from './settings.ts'
 
@@ -66,6 +66,8 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-strips'; project: number; repo?: string | null }
   /** right after a sign-in: the person's own things there, and sentences to try */
   | { do: 'connection-first'; id: string }
+  /** the extensions of this home: those of the app and those from repositories. Taking one in: the file as it was fetched at that commit, checked again here. Removing: only one from a repository */
+  | { do: 'connection-extensions' } | { do: 'connection-extension-add'; from: unknown; file: unknown } | { do: 'connection-extension-remove'; id: string }
   /** the signed-in person pressed a button of a link's card. `seen`: the input as the card they looked at would give it */
   | { do: 'connection-press'; link: string; button: number; seen: unknown }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
@@ -85,8 +87,10 @@ export type StripView = { extension: string; name: string; connection: { id: str
   parts: { name: string; show: string; by?: string; names?: Record<string, string>; empty?: string; items: Record<string, unknown>[]; more: boolean; old: boolean }[] }
 /** What a connection's page shows of the person's own things at the service, with sentences to try on an agent. */
 export type FirstView = { extension: string; name: string; show: 'list' | 'gallery'; items: Record<string, unknown>[]; more: boolean; old: boolean; try: string[] }
-export type CardView = { extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
-export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; choices?: ChoiceView[]; strips?: StripView[]; /** null: its extension shows nothing at first, something is still to choose, or the service is silent */ first?: FirstView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+/** An extension as the page lists it. `from`: the repository it was taken from, null for one that comes with the app. `connected`: how many connections it works with now. */
+export type ExtensionView = { id: string; name: string; version: string; maker: string; about: string | null; from: Installed['from'] | null; at: number | null; reaches: string[]; connected: number; adds: string[] }
+export type CardView = { /** it is from a repository and not checked by Evoflock: a button's question names the tool it uses */ stranger?: true; extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
+export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; choices?: ChoiceView[]; strips?: StripView[]; extensions?: ExtensionView[]; /** null: its extension shows nothing at first, something is still to choose, or the service is silent */ first?: FirstView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -334,7 +338,20 @@ async function ofRelay(relay: { port: number; models: string }, query: string): 
 /** The extensions that come with the app, read once, and what was read for them of each home's services. That is kept only
  *  while the helper runs: nothing borrowed from a service is written down here. */
 let extensions: Extension[] | null = null
-const extensionsHere = () => (extensions ??= builtIn(join(import.meta.dirname, '..', 'extensions')).extensions)
+const ownExtensions = () => (extensions ??= builtIn(join(import.meta.dirname, '..', 'extensions')).extensions)
+const MAX_INSTALLED = 30
+const parsed = new Map<string, Extension | null>()
+/** Those taken in from repositories, read from their kept files. One that this version of the app no longer accepts is left out, not half used. */
+function installedOf(s: Store): Extension[] {
+  return (s.installed ?? []).flatMap((i) => {
+    const key = `${i.id} ${i.from.commit} ${i.file.length}`
+    if (!parsed.has(key)) { const got = readExtension(i.file, 'repository'); parsed.set(key, 'extension' in got && got.extension.id === i.id ? got.extension : null); if (parsed.size > 200) parsed.delete(parsed.keys().next().value!) }
+    const e = parsed.get(key)
+    return e ? [e] : []
+  })
+}
+/** In words, what an extension adds to the app. */
+export const addsOf = (p: Extension): string[] => [p.cards?.some((c) => c.link) && 'cards for links in chats', p.widget && 'a tile on Home', p.panel && 'a card on a project’s page', p.first && 'your own things on its page', p.mentions && '@ in the chat box', p.starts?.length && `${p.starts.length === 1 ? 'a way' : `${p.starts.length} ways`} to start work`].filter((x): x is string => typeof x === 'string')
 /** Other extensions than those that come with the app: for a test now, and for those from a repository later. null: the app's own again. */
 export const useExtensions = (list: Extension[] | null): void => { extensions = list; readers.clear() }
 const readers = new Map<string, { reads: Reads; relay?: AtRelay }>()
@@ -358,6 +375,9 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
   const about = (x: Connection) => ({ id: x.id, name: x.name, kind: x.kind })
   try {
     let s = readStore(dir)
+    // the app's own come first: where two fit one connection, a stranger's never stands in for the app's
+    const extensionsHere = (): Extension[] => { const own = ownExtensions(); return [...own, ...installedOf(s).filter((e) => !own.some((o) => o.id === e.id))] }
+    const stranger = (p: Extension) => !ownExtensions().includes(p)
     const save = (next: Partial<Store>) => { s = { ...s, ...next }; saveStore(dir, s) }
     const known = (): Connection => { const x = s.connections.find((y) => y.id === c.id); if (!x) throw new Refused(404, 'no such connection'); return x }
     const put = (x: Connection) => save({ connections: s.connections.map((y) => (y.id === x.id ? x : y)) })
@@ -498,7 +518,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           if (!found) continue
           const got = await cardItem(readerOf(dir, relay), x.id, found.extension, found.card, { ...await chosenFor(x, found.extension), ...found.vars }, { fresh: c.fresh === true })
           const drawn = found.extension.cards![found.card]!
-          return yes({ card: got && { extension: found.extension.id, name: found.extension.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, item: got.item, old: got.old, at: got.at } })
+          return yes({ card: got && { ...(stranger(found.extension) ? { stranger: true as const } : {}), extension: found.extension.id, name: found.extension.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, item: got.item, old: got.old, at: got.at } })
         }
         return yes({ card: null })
       }
@@ -541,6 +561,32 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         // another organization has other repositories and boards: what was chosen per project under the old one is asked again
         put(project ? { ...x, joined: { ...x.joined, [project]: now } } : (({ joined: _, ...rest }) => ({ ...rest, chosen: now }))(x))
         return yes({ about: about(x) })
+      }
+      case 'connection-extensions': {
+        const view = (p: Extension, i: Installed | null): ExtensionView => ({ id: p.id, name: p.name, version: p.version, maker: p.maker, about: p.about ?? null, from: i?.from ?? null, at: i?.at ?? null, reaches: [...(p.reaches ?? [])].sort(), connected: s.connections.filter((x) => fits(p, x)).length, adds: addsOf(p) })
+        return yes({ extensions: extensionsHere().map((p) => view(p, stranger(p) ? s.installed?.find((i) => i.id === p.id) ?? null : null)) })
+      }
+      case 'connection-extension-add': {
+        const f = c.from
+        if (!isObj(f) || typeof f.owner !== 'string' || typeof f.repo !== 'string' || typeof f.commit !== 'string' || typeof f.path !== 'string' || !/^[0-9a-f]{40}$/.test(f.commit) || ![f.owner, f.repo].every((n) => /^[\w.-]{1,100}$/.test(n as string)) || !/^[\w./-]{0,400}$/.test(f.path) || f.path.includes('..')) throw new Refused(400, 'where it is from: owner, repo, commit and path')
+        if (typeof c.file !== 'string') throw new Refused(400, 'its file as text')
+        // checked here again, as a stranger's: the page and the web server are not believed about it
+        const got = readExtension(c.file, 'repository')
+        if ('problems' in got) throw new Refused(400, `it can't be taken in: ${got.problems.slice(0, 3).map((p) => `${p.at || 'the file'}: ${p.says}`).join('; ')}`)
+        const e = got.extension, had = (s.installed ?? []).filter((i) => i.id !== e.id)
+        if (ownExtensions().some((o) => o.id === e.id)) throw new Refused(409, `"${e.id}" is the name of an extension that comes with the app`)
+        if (had.length >= MAX_INSTALLED) throw new Refused(400, `up to ${MAX_INSTALLED} extensions from repositories`)
+        save({ installed: [...had, { id: e.id, from: { owner: f.owner, repo: f.repo, commit: f.commit, path: f.path }, file: c.file, at: now() }] })
+        return yes({ extensions: [] })
+      }
+      case 'connection-extension-remove': {
+        const i = (s.installed ?? []).find((y) => y.id === c.id)
+        if (!i) throw new Refused(404, 'no such extension from a repository')
+        const e = installedOf(s).find((y) => y.id === i.id)
+        // what it showed of the services is erased with it
+        if (e) for (const x of s.connections.filter((y) => fits(e, y))) readers.get(dir)?.reads.erase(x.id)
+        save({ installed: (s.installed ?? []).filter((y) => y !== i) })
+        return yes({ extensions: [] })
       }
       case 'connection-first': {
         const x = known(), p = extensionsHere().find((e) => e.first && fits(e, x))

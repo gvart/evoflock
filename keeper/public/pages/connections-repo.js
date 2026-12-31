@@ -1,0 +1,49 @@
+// Extensions from somebody's repository at GitHub: looked at first, with all it reaches on one sheet, then taken in at
+// that very commit (docs/extensions.md, "From a repository"). Those of the app need none of this.
+import { del, get, post } from '../lib/api.js'
+import { ask, dialog, did, icon, say } from '../lib/ui.js'
+import { html } from '../lib/view.js'
+import { sentence } from './connections-forms.js'
+
+const short = (from) => `github.com/${from.owner}/${from.repo}${from.path ? `/${from.path}` : ''}`
+const mono = (l) => l.map((t) => html`<code class="k-mono" key=${t}>${t}</code> `)
+const row = (name, value) => html`<div class="cnrr"><dt>${name}</dt><dd>${value}</dd></div>`
+
+/** What a person reads before the yes. Without problems: everything it reaches and adds. With them: only what is wrong. */
+export function sheet(l, close) {
+  const r = l.reach, a = l.about, app = r && (r.app.look || r.app.arrange || r.app.screens.length || r.app.frame)
+  if (!a) return html`<h2 class="dlh">It can’t be added</h2><p class="dlt">The file at ${short(l.from)} is not as an extension must be.</p><ul class="cnrp">${l.problems.slice(0, 8).map((p) => html`<li key=${`${p.at} ${p.says}`}><code class="k-mono">${p.at || 'the file'}</code> ${p.says}</li>`)}</ul>${l.problems.length > 8 ? html`<p class="sm">and ${l.problems.length - 8} more</p>` : ''}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(false)}>Close</button></div>`
+  return html`<h2 class="dlh">Add “${a.name}”?</h2><p class="cnn">${icon('warn', 18)}<span>Not checked by Evoflock. Read this before you say yes.</span></p>
+<dl class="cnrs">${row('Made by', `${a.maker}, at ${short(l.from)}`)}${row('Version', html`${a.version}, fixed to commit <code class="k-mono">${l.from.commit.slice(0, 7)}</code>`)}
+${row('It reaches', r.hosts.length ? html`${mono(r.hosts)}and nothing else` : 'nothing outside your connections')}${r.at ? row('Works with', html`a tool server you connect at <code class="k-mono">${r.at}</code>`) : ''}
+${r.alone.length ? row('Reads by itself', mono(r.alone)) : ''}${r.changes.length ? row('Changes, with your yes', html`${mono(r.changes)}<span class="sm">Each time it asks, and names the tool.</span>`) : ''}
+${row('Adds to the app', l.adds.length ? sentence(l.adds.join(', ')) : 'Nothing you see yet.')}</dl>
+${r.program ? html`<p class="sm">${icon('lock', 16)} It brings a program. Programs from repositories do not run yet, so this part stays off.</p>` : ''}${app ? html`<p class="sm">${icon('lock', 16)} It wants to change the app’s own screens. From a repository that part stays off for now.</p>` : ''}
+<p class="sm">It is drawn by the app, with the app’s own parts. Removing it erases what it remembered.</p>
+<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(false)}>Not now</button><button type="button" class="btn pri" onclick=${() => close(true)}>Add it</button></div>`
+}
+
+async function look(cx) {
+  const from = (cx.state.repo ?? '').trim()
+  if (!from || cx.state.looking) return
+  cx.set({ looking: true })
+  try {
+    const l = await get(`/extension-look?from=${encodeURIComponent(from)}`)
+    cx.set({ looking: false })
+    if (!(await dialog({ label: l.about ? `Add ${l.about.name}?` : 'It can’t be added', wide: true, safe: false, view: (close) => sheet(l, close) })) || !l.about) return
+    // taken in at the commit that was on the sheet, whatever the branch says by now
+    if (await did(() => post('/extensions', { from, commit: l.from.commit }), `${l.about.name} is added.`)) { cx.set({ repo: '' }); await cx.reload() }
+  } catch (err) { cx.set({ looking: false }); if (err.status !== 401) say(sentence(err.message), { bad: true }) }
+}
+async function remove(cx, e) {
+  if (!(await ask({ title: `Remove ${e.name}?`, text: `What it showed leaves the app, and what it remembered is erased. ${e.connected ? 'Your connection stays.' : ''}`, yes: 'Remove it', no: 'Keep it', red: true }))) return
+  if (await did(() => del(`/extensions/${e.id}`), `${e.name} is removed.`)) await cx.reload()
+}
+
+/** The part of the page for extensions from repositories: a field for the place, and those that were taken in. */
+export function fromRepository(cx) {
+  const mine = (cx.data.extensions ?? []).filter((e) => e.from), s = cx.state
+  return html`<section class="bx cnrb" key="repo"><h2 class="h2">From a repository</h2><p class="sm">Anybody can write an extension and keep it at GitHub. You see what it reaches before you add it.</p>
+<form class="cnrf" novalidate onsubmit=${(e) => { e.preventDefault(); void look(cx) }}><label class="vh" for="cnrp">Repository at GitHub</label><input id="cnrp" class="fd" type="text" autocomplete="off" spellcheck="false" placeholder="owner/name, or its address at GitHub" value=${s.repo ?? ''} oninput=${(_e, el) => cx.set({ repo: el.value })}><button type="submit" class="btn" ?disabled=${!(s.repo ?? '').trim() || !!s.looking}>${s.looking ? 'Looking…' : 'Look at it'}</button></form>
+${mine.length ? html`<ul class="cnrl">${mine.map((e) => html`<li key=${e.id}><span><b>${e.name}</b> <span class="sm">${e.version}, by ${e.maker}</span><span class="sm el">${short(e.from)} at <code class="k-mono">${e.from.commit.slice(0, 7)}</code>, ${e.connected ? `works with ${e.connected === 1 ? 'one connection' : `${e.connected} connections`}` : 'nothing connected for it yet'}</span></span><button type="button" class="btn" aria-label=${`Remove ${e.name}`} onclick=${() => remove(cx, e)}>Remove</button></li>`)}</ul>` : ''}</section>`
+}
