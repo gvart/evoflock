@@ -147,7 +147,8 @@ for (const [width, theme] of [[1440, 'dark'], [390, 'light']] as const) test(`${
   await page.getByRole('option', { name: '02:00' }).click()
   await expect(page.getByRole('combobox', { name: /When it is saved: 02:00/ })).toBeVisible()
   await page.goto(`${old.base}/#/computers`)
-  await expect(page.getByRole('img', { name: 'The last night: The first copy is there' })).toBeVisible()
+  // the page before it may still be on its way out, with the same picture on it
+  await expect(page.locator('section').filter({ has: page.getByRole('link', { name: 'Open: Backup' }) }).getByRole('img', { name: 'The last night: The first copy is there' })).toBeVisible()
   await there.reload()
   await expect(there.getByText(/Last one came/)).toBeVisible()
 
