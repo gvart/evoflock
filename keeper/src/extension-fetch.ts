@@ -2,6 +2,7 @@
  *  taken in, and a later push changes nothing here. Only api.github.com and raw.githubusercontent.com are asked, without
  *  any sign-in: the repository must be public, and GitHub learns nothing of the home but that somebody asked. */
 import { Refused } from './formats.ts'
+import { createHash } from 'node:crypto'
 import { readExtension, reach, type Extension, type Problem } from './extension.ts'
 
 export const FILE = 'evoflock-extension.json'
@@ -10,7 +11,7 @@ export type From = { owner: string; repo: string; /** the commit's full name */ 
 /** What a person is shown before it is taken in. `problems`: why it can't be; then nothing else of it is told. */
 export type Looked = { from: From; extension?: Extension; reach?: ReturnType<typeof reach>; about?: { id: string; name: string; version: string; maker: string; about: string | null }; problems: Problem[] }
 /** One question to GitHub: the status and the text, cut at the limit. */
-export type Ask = (address: string, accept: string) => Promise<{ status: number; text: string }>
+export type Ask = (address: string, accept: string, most?: number) => Promise<{ status: number; text: string; /** the same as bytes, for files that are no text */ data?: Buffer }>
 
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,98}[A-Za-z0-9_])?$/, REF = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/, PART = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/
 /** What a person typed or pasted as a place: "owner/name", "owner/name@v1.2", "owner/name@main#folder", or the address of the repository or of a folder in it at github.com. */
@@ -39,14 +40,15 @@ export function placeOf(typed: string): { owner: string; repo: string; ref: stri
   return { owner, repo, ref, path }
 }
 
-const asked: Ask = async (address, accept) => {
+const asked: Ask = async (address, accept, most = LIMITS.bytes) => {
   const r = await fetch(address, { headers: { accept, 'user-agent': 'evoflock' }, redirect: 'error', signal: AbortSignal.timeout(LIMITS.ms) })
   const length = Number(r.headers.get('content-length'))
-  if (length > LIMITS.bytes) { await r.body?.cancel(); return { status: 413, text: '' } }
+  if (length > most) { await r.body?.cancel(); return { status: 413, text: '' } }
   const parts: Uint8Array[] = []
   let size = 0
-  if (r.body) for await (const b of r.body as unknown as AsyncIterable<Uint8Array>) { size += b.length; if (size > LIMITS.bytes) { await r.body.cancel().catch(() => {}); return { status: 413, text: '' } } parts.push(b) }
-  return { status: r.status, text: Buffer.concat(parts).toString('utf8') }
+  if (r.body) for await (const b of r.body as unknown as AsyncIterable<Uint8Array>) { size += b.length; if (size > most) { await r.body.cancel().catch(() => {}); return { status: 413, text: '' } } parts.push(b) }
+  const data = Buffer.concat(parts)
+  return { status: r.status, text: data.toString('utf8'), data }
 }
 
 /** The extension at a place, looked at and checked, with what it reaches. Nothing is kept. `commit`: look at exactly this one, as when it is taken in after the person said yes. */
@@ -71,4 +73,25 @@ export async function lookAt(typed: string, o: { ask?: Ask; commit?: string } = 
   if ('problems' in read) return { from, problems: read.problems.slice(0, 50) }
   const e = read.extension
   return { from, extension: e, reach: reach(e), about: { id: e.id, name: e.name, version: e.version, maker: e.maker, about: e.about ?? null }, problems: [] }
+}
+
+export const PROGRAM = { fileBytes: 512 * 1024, allBytes: 4 * 1024 * 1024 }
+/** The files of an extension's program at the commit it was looked at, each one as its sha256 in the extension's file says.
+ *  One that is missing, larger than allowed or another than was named ends it: then none is given. */
+export async function filesAt(from: From, files: Record<string, string>, o: { ask?: Ask } = {}): Promise<Record<string, Buffer>> {
+  const ask = o.ask ?? asked, out: Record<string, Buffer> = {}
+  let all = 0
+  if (!/^[0-9a-f]{40}$/.test(from.commit)) throw new Refused(400, 'a commit by its full name')
+  for (const [path, sum] of Object.entries(files)) {
+    if (!/^[\w-][\w.-]*(\/[\w-][\w.-]*){0,7}$/.test(path)) throw new Refused(400, `${path} is no path below the extension`)
+    const r = await ask(`https://raw.githubusercontent.com/${from.owner}/${from.repo}/${from.commit}/${from.path ? `${from.path}/` : ''}${path}`, '*/*', PROGRAM.fileBytes).catch(() => { throw new Refused(502, 'GitHub did not answer') })
+    if (r.status === 404) throw new Refused(404, `the program’s file ${path} is not in the repository at that commit`)
+    if (r.status === 413) throw new Refused(400, `the program’s file ${path} is larger than ${PROGRAM.fileBytes / 1024} KB`)
+    if (r.status !== 200) throw new Refused(502, `GitHub did not give ${path}`)
+    const data = r.data ?? Buffer.from(r.text, 'utf8')
+    if (data.length > PROGRAM.fileBytes || (all += data.length) > PROGRAM.allBytes) throw new Refused(400, 'the program is larger than 4 MB')
+    if (createHash('sha256').update(data).digest('hex') !== sum) throw new Refused(400, `the program’s file ${path} is not the one its extension names`)
+    out[path] = data
+  }
+  return out
 }

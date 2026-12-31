@@ -248,3 +248,11 @@ What holds for one from a repository:
 Not built yet: asking again when a newer version reaches further (adding the same one again replaces it after a new
 sheet), a list of extensions to find, the closed box for programs, and signing in to a service that only the file names.
 To try yours before it is public: there is no way yet but a public repository.
+
+The closed box is written, and not switched on yet: `keeper/src/extension-box.ts` runs a program in a container made for
+it with no network at all, no capability, nobody's account, a root it cannot write, a small `/tmp`, one processor, half a
+GB and 64 processes; only its own files are mounted, to read, and they are compared with their sha256 each time it
+starts. It is spoken to as a tool server, one message a line; what it asks of the home by itself gets no answer; one that
+floods or falls silent is ended. `filesAt` in `extension-fetch.ts` fetches its files at the commit. Still to do before a
+program runs in a home: keeping the files when an extension is added, giving its tools to reads and buttons, the hosts in
+`reaches` (until then a program reaches nothing), packages, and one real run in a container.

@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { FILE, lookAt, placeOf, type Ask } from '../src/extension-fetch.ts'
+import { createHash } from 'node:crypto'
+import { FILE, filesAt, lookAt, placeOf, PROGRAM, type Ask } from '../src/extension-fetch.ts'
 
 const SHA = 'a'.repeat(40), OTHER = 'b'.repeat(40)
 const linear = readFileSync(join(import.meta.dirname, '..', 'extensions', 'linear', FILE), 'utf8')
@@ -48,4 +49,19 @@ test('what GitHub does not give is said in plain words', async () => {
   await assert.rejects(lookAt('gvart/none', { ask: at(200, 404) }), /has no evoflock-extension\.json at its top/)
   await assert.rejects(lookAt('gvart/none', { ask: async () => { throw new Error('offline') } }), /GitHub did not answer/)
   assert.match((await lookAt('gvart/big', { ask: at(200, 413) })).problems[0]!.says, /larger than 256 KB/)
+})
+
+test('the files of a program are taken at the commit, and only as their sha256 says', async () => {
+  const from = { owner: 'mira-k', repo: 'tides', commit: SHA, path: 'ext' }, code = Buffer.from([0, 255, 10, 13, 200]), sum = (b: Buffer) => createHash('sha256').update(b).digest('hex')
+  const asked: string[] = [], ask = (data: Buffer, status = 200): Ask => async (address) => { asked.push(address); return { status, text: data.toString('utf8'), data } }
+  const got = await filesAt(from, { 'server.js': sum(code), 'lib/tide.py': sum(code) }, { ask: ask(code) })
+  assert.deepEqual(asked, [`https://raw.githubusercontent.com/mira-k/tides/${SHA}/ext/server.js`, `https://raw.githubusercontent.com/mira-k/tides/${SHA}/ext/lib/tide.py`])
+  assert.ok(got['server.js']!.equals(code), 'bytes stay bytes')
+  await assert.rejects(filesAt(from, { 'server.js': sum(Buffer.from('other')) }, { ask: ask(code) }), /is not the one its extension names/)
+  await assert.rejects(filesAt(from, { 'server.js': sum(code) }, { ask: ask(code, 404) }), /is not in the repository at that commit/)
+  await assert.rejects(filesAt(from, { 'server.js': sum(code) }, { ask: ask(code, 413) }), /larger than 512 KB/)
+  await assert.rejects(filesAt(from, { '../server.js': sum(code) }, { ask: ask(code) }), /no path below/)
+  await assert.rejects(filesAt({ ...from, commit: 'main' }, { 'server.js': sum(code) }, { ask: ask(code) }), /full name/)
+  const big = Buffer.alloc(PROGRAM.fileBytes)
+  await assert.rejects(filesAt(from, Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`f${i}.js`, sum(big)])), { ask: ask(big) }), /larger than 4 MB/)
 })
