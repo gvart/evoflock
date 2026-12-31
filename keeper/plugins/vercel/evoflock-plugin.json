@@ -30,7 +30,19 @@
         "link": "inspectorUrl",
         "sha": "meta.githubCommitSha"
       },
-      "every": "5m"
+      "every": "5m",
+      "words": {
+        "state": {
+          "READY": ["Ready", "ok"],
+          "BUILDING": ["Building", "calm"],
+          "INITIALIZING": ["Building", "calm"],
+          "QUEUED": ["Waiting", "calm"],
+          "ERROR": ["Could not be built", "bad"],
+          "CANCELED": ["Stopped", "calm"],
+          "BLOCKED": ["Blocked", "warn"]
+        },
+        "where": { "production": ["Everyone sees it", "warn"], "staging": ["For trying", "calm"], "preview": ["For trying", "calm"] }
+      }
     },
     "live": {
       "tool": "list_deployments",
@@ -47,7 +59,19 @@
         "link": "inspectorUrl",
         "sha": "meta.githubCommitSha"
       },
-      "every": "5m"
+      "every": "5m",
+      "words": {
+        "state": {
+          "READY": ["Online", "ok"],
+          "BUILDING": ["Building", "calm"],
+          "INITIALIZING": ["Building", "calm"],
+          "QUEUED": ["Waiting", "calm"],
+          "ERROR": ["Could not be built", "bad"],
+          "CANCELED": ["Stopped", "calm"],
+          "BLOCKED": ["Blocked", "warn"]
+        },
+        "where": { "production": ["Everyone sees it", "warn"], "staging": ["For trying", "calm"], "preview": ["For trying", "calm"] }
+      }
     },
     "failed": {
       "tool": "list_deployments",
@@ -64,7 +88,19 @@
         "link": "inspectorUrl",
         "sha": "meta.githubCommitSha"
       },
-      "every": "5m"
+      "every": "5m",
+      "words": {
+        "state": {
+          "READY": ["Ready", "ok"],
+          "BUILDING": ["Building", "calm"],
+          "INITIALIZING": ["Building", "calm"],
+          "QUEUED": ["Waiting", "calm"],
+          "ERROR": ["Could not be built", "bad"],
+          "CANCELED": ["Stopped", "calm"],
+          "BLOCKED": ["Blocked", "warn"]
+        },
+        "where": { "production": ["Everyone sees it", "warn"], "staging": ["For trying", "calm"], "preview": ["For trying", "calm"] }
+      }
     },
     "here": {
       "tool": "list_deployments",
@@ -81,7 +117,19 @@
         "link": "inspectorUrl",
         "sha": "meta.githubCommitSha"
       },
-      "every": "5m"
+      "every": "5m",
+      "words": {
+        "state": {
+          "READY": ["Ready", "ok"],
+          "BUILDING": ["Building", "calm"],
+          "INITIALIZING": ["Building", "calm"],
+          "QUEUED": ["Waiting", "calm"],
+          "ERROR": ["Could not be built", "bad"],
+          "CANCELED": ["Stopped", "calm"],
+          "BLOCKED": ["Blocked", "warn"]
+        },
+        "where": { "production": ["Everyone sees it", "warn"], "staging": ["For trying", "calm"], "preview": ["For trying", "calm"] }
+      }
     },
     "back_to": {
       "tool": "list_deployments",
@@ -98,7 +146,19 @@
         "link": "inspectorUrl",
         "sha": "meta.githubCommitSha"
       },
-      "every": "5m"
+      "every": "5m",
+      "words": {
+        "state": {
+          "READY": ["Ready", "ok"],
+          "BUILDING": ["Building", "calm"],
+          "INITIALIZING": ["Building", "calm"],
+          "QUEUED": ["Waiting", "calm"],
+          "ERROR": ["Could not be built", "bad"],
+          "CANCELED": ["Stopped", "calm"],
+          "BLOCKED": ["Blocked", "warn"]
+        },
+        "where": { "production": ["Everyone sees it", "warn"], "staging": ["For trying", "calm"], "preview": ["For trying", "calm"] }
+      }
     },
     "version": {
       "tool": "get_deployment",
@@ -113,12 +173,35 @@
         "sha": "meta.githubCommitSha",
         "address": "url",
         "made": "createdAt|created"
+      },
+      "words": {
+        "state": {
+          "READY": ["Ready", "ok"],
+          "BUILDING": ["Building", "calm"],
+          "INITIALIZING": ["Building", "calm"],
+          "QUEUED": ["Waiting", "calm"],
+          "ERROR": ["Could not be built", "bad"],
+          "CANCELED": ["Stopped", "calm"],
+          "BLOCKED": ["Blocked", "warn"]
+        },
+        "where": { "production": ["Everyone sees it", "warn"], "staging": ["For trying", "calm"], "preview": ["For trying", "calm"] }
       }
     },
     "to": {
       "tool": "get_deployment",
       "input": { "idOrUrl": "{deployment}", "teamId": "{team}" },
-      "pick": { "title": "name", "state": "readyState", "what": "meta.githubCommitMessage", "by": "creator.username", "made": "createdAt|created" }
+      "pick": { "title": "name", "state": "readyState", "what": "meta.githubCommitMessage", "by": "creator.username", "made": "createdAt|created" },
+      "words": {
+        "state": {
+          "READY": ["Ready", "ok"],
+          "BUILDING": ["Building", "calm"],
+          "INITIALIZING": ["Building", "calm"],
+          "QUEUED": ["Waiting", "calm"],
+          "ERROR": ["Could not be built", "bad"],
+          "CANCELED": ["Stopped", "calm"],
+          "BLOCKED": ["Blocked", "warn"]
+        }
+      }
     }
   },
   "cards": [
@@ -133,7 +216,8 @@
         { "person": "{by}" },
         { "time": "{made}" },
         { "text": "{address}", "name": "Address" },
-        { "text": "{wrong}", "name": "What went wrong" }
+        { "text": "{wrong}", "name": "What went wrong" },
+        { "live": "{link}" }
       ],
       "buttons": [
         { "name": "Ask an agent about it", "job": "Look at this version and its log, and tell me whether it works: {link}" },
@@ -157,9 +241,13 @@
   ],
   "panel": {
     "name": "Versions",
-    "parts": [{ "name": "Newest", "read": "here", "show": "list" }, { "name": "Can go back to", "read": "back_to", "show": "list" }]
+    "parts": [
+      { "name": "Newest", "read": "here", "show": "list", "empty": "Nothing was built here yet." },
+      { "name": "Can go back to", "read": "back_to", "show": "list", "empty": "There is no older version to go back to." }
+    ],
+    "empty": "Nothing was built here yet."
   },
-  "widget": { "name": "Sites", "read": "live", "show": "list" },
+  "widget": { "name": "Sites", "read": "live", "show": "list", "empty": "No site is online yet." },
   "starts": [{ "id": "failed", "name": "A version could not be built", "read": "failed", "when": "new" }],
   "news": { "read": "versions", "say": "{new} new versions at Vercel since you looked." },
   "first": { "read": "live", "try": ["Are all my sites online?", "What went online this week?", "Why did the last failed version fail?"] }

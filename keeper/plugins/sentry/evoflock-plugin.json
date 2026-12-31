@@ -37,7 +37,21 @@
         "last": "lastSeen",
         "link": "url"
       },
-      "every": "5m"
+      "every": "5m",
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
+      }
     },
     "back": {
       "tool": "search_issues",
@@ -55,7 +69,21 @@
         "last": "lastSeen",
         "link": "url"
       },
-      "every": "5m"
+      "every": "5m",
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
+      }
     },
     "here": {
       "tool": "search_issues",
@@ -73,7 +101,21 @@
         "last": "lastSeen",
         "link": "url"
       },
-      "every": "5m"
+      "every": "5m",
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
+      }
     },
     "back_here": {
       "tool": "search_issues",
@@ -98,21 +140,37 @@
         "last": "lastSeen",
         "link": "url"
       },
-      "every": "5m"
+      "every": "5m",
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
+      }
     },
     "up": {
       "tool": "find_uptime_monitors",
       "input": { "organizationSlug": "{organization}", "projectSlug": "{program}" },
       "items": "monitors",
       "pick": { "id": "id", "title": "name", "state": "uptimeStatus", "address": "url", "link": "webUrl" },
-      "every": "5m"
+      "every": "5m",
+      "words": { "state": { "ok": ["Online", "ok"], "failed": ["Down", "bad"], "unknown": ["Not known yet", "calm"] } }
     },
     "monitors": {
       "tool": "find_uptime_monitors",
       "input": { "organizationSlug": "{organization}", "projectSlug": "all", "limit": 99 },
       "items": "monitors",
       "pick": { "id": "id", "state": "uptimeStatus", "title": "name", "address": "url", "link": "webUrl" },
-      "every": "5m"
+      "every": "5m",
+      "words": { "state": { "ok": ["Online", "ok"], "failed": ["Down", "bad"], "unknown": ["Not known yet", "calm"] } }
     },
     "search": {
       "tool": "search_issues",
@@ -129,6 +187,20 @@
         "first": "firstSeen",
         "last": "lastSeen",
         "link": "url"
+      },
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
       }
     },
     "issue": {
@@ -136,7 +208,7 @@
       "input": { "organizationSlug": "{org}", "issueId": "{id}" },
       "pick": {
         "title": "issue.title",
-        "state": "issue.status",
+        "state": "issue.substatus|issue.status",
         "times": "issue.occurrences",
         "people": "issue.usersImpacted",
         "place": "issue.culprit",
@@ -147,14 +219,28 @@
         "id": "issue.shortId",
         "first": "issue.firstSeen"
       },
-      "keep": false
+      "keep": false,
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
+      }
     },
     "mine": {
       "tool": "get_issue_details",
       "input": { "organizationSlug": "{organization}", "issueId": "{id}" },
       "pick": {
         "title": "issue.title",
-        "state": "issue.status",
+        "state": "issue.substatus|issue.status",
         "times": "issue.occurrences",
         "people": "issue.usersImpacted",
         "place": "issue.culprit",
@@ -165,22 +251,62 @@
         "id": "issue.shortId",
         "first": "issue.firstSeen"
       },
+      "keep": false,
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
+      }
+    },
+    "hours": {
+      "tool": "search_errors",
+      "input": { "organizationSlug": "{organization}", "query": "", "period": "24h", "timeSeries": { "axes": [{ "yAxis": "count()" }], "interval": "1h" } },
+      "items": "timeSeries.series.0.buckets",
+      "pick": { "at": "time", "value": "value" },
+      "every": "5m"
+    },
+    "chart": {
+      "tool": "render_issue_chart",
+      "input": { "issueUrl": "{link}", "period": "24h" },
+      "pick": { "hours": "series.0.values", "released": "annotations.0.time", "version": "annotations.0.title" }
+    },
+    "lines": {
+      "tool": "get_event_stacktrace",
+      "input": { "organizationSlug": "{org}", "issueId": "{id}" },
+      "pick": { "frames": "thread.stacktrace.frames|stacktrace.frames" },
+      "keep": false
+    },
+    "my_lines": {
+      "tool": "get_event_stacktrace",
+      "input": { "organizationSlug": "{organization}", "issueId": "{id}" },
+      "pick": { "frames": "thread.stacktrace.frames|stacktrace.frames" },
       "keep": false
     }
   },
   "cards": [
     {
       "link": "https://*.sentry.io/issues/{id}",
-      "read": "mine",
+      "read": ["mine", "chart", "my_lines"],
       "show": [
         { "title": "{title}" },
         { "chip": "{state}" },
         { "number": "{times}", "name": "Times" },
         { "number": "{people}", "name": "People" },
-        { "text": "{place}" },
-        { "time": "{first}", "name": "First seen" },
-        { "time": "{last}", "name": "Last seen" },
-        { "text": "{cause}", "name": "Likely cause" }
+        { "bars": "{hours}", "name": "Last 24 hours", "mark": "{released}" },
+        { "text": "{version}", "name": "Went online" },
+        { "code": "{frames}" },
+        { "text": "{cause}", "name": "Likely cause" },
+        { "live": "{link}" },
+        { "time": "{last}", "name": "Last seen" }
       ],
       "buttons": [
         { "name": "Look into it", "job": "Find out what causes this error, and tell me before you change anything: {link}" },
@@ -192,16 +318,18 @@
     },
     {
       "link": "https://*.sentry.io/issues/{id}/*",
-      "read": "mine",
+      "read": ["mine", "chart", "my_lines"],
       "show": [
         { "title": "{title}" },
         { "chip": "{state}" },
         { "number": "{times}", "name": "Times" },
         { "number": "{people}", "name": "People" },
-        { "text": "{place}" },
-        { "time": "{first}", "name": "First seen" },
-        { "time": "{last}", "name": "Last seen" },
-        { "text": "{cause}", "name": "Likely cause" }
+        { "bars": "{hours}", "name": "Last 24 hours", "mark": "{released}" },
+        { "text": "{version}", "name": "Went online" },
+        { "code": "{frames}" },
+        { "text": "{cause}", "name": "Likely cause" },
+        { "live": "{link}" },
+        { "time": "{last}", "name": "Last seen" }
       ],
       "buttons": [
         { "name": "Look into it", "job": "Find out what causes this error, and tell me before you change anything: {link}" },
@@ -213,16 +341,18 @@
     },
     {
       "link": "https://sentry.io/organizations/{org}/issues/{id}",
-      "read": "issue",
+      "read": ["issue", "chart", "lines"],
       "show": [
         { "title": "{title}" },
         { "chip": "{state}" },
         { "number": "{times}", "name": "Times" },
         { "number": "{people}", "name": "People" },
-        { "text": "{place}" },
-        { "time": "{first}", "name": "First seen" },
-        { "time": "{last}", "name": "Last seen" },
-        { "text": "{cause}", "name": "Likely cause" }
+        { "bars": "{hours}", "name": "Last 24 hours", "mark": "{released}" },
+        { "text": "{version}", "name": "Went online" },
+        { "code": "{frames}" },
+        { "text": "{cause}", "name": "Likely cause" },
+        { "live": "{link}" },
+        { "time": "{last}", "name": "Last seen" }
       ],
       "buttons": [
         { "name": "Look into it", "job": "Find out what causes this error, and tell me before you change anything: {link}" },
@@ -234,16 +364,18 @@
     },
     {
       "link": "https://sentry.io/organizations/{org}/issues/{id}/*",
-      "read": "issue",
+      "read": ["issue", "chart", "lines"],
       "show": [
         { "title": "{title}" },
         { "chip": "{state}" },
         { "number": "{times}", "name": "Times" },
         { "number": "{people}", "name": "People" },
-        { "text": "{place}" },
-        { "time": "{first}", "name": "First seen" },
-        { "time": "{last}", "name": "Last seen" },
-        { "text": "{cause}", "name": "Likely cause" }
+        { "bars": "{hours}", "name": "Last 24 hours", "mark": "{released}" },
+        { "text": "{version}", "name": "Went online" },
+        { "code": "{frames}" },
+        { "text": "{cause}", "name": "Likely cause" },
+        { "live": "{link}" },
+        { "time": "{last}", "name": "Last seen" }
       ],
       "buttons": [
         { "name": "Look into it", "job": "Find out what causes this error, and tell me before you change anything: {link}" },
@@ -258,12 +390,7 @@
       "takes": { "org": "organizationSlug", "id": "issueId" },
       "gives": { "before": "changes.status.from", "after": "changes.status.to" },
       "read": "issue",
-      "show": [
-        { "title": "{title}" },
-        { "text": "{before}", "name": "Before" },
-        { "text": "{after}", "name": "Now" },
-        { "number": "{people}", "name": "People" }
-      ],
+      "show": [{ "title": "{title}" }, { "change": "{before}", "to": "{after}" }, { "number": "{people}", "name": "People" }],
       "joins": { "error": "{id}" }
     }
   ],
@@ -271,12 +398,25 @@
   "panel": {
     "name": "Errors",
     "parts": [
-      { "name": "Open", "read": "here", "show": "list", "names": { "times": "Times", "people": "People", "last": "Last seen" } },
-      { "name": "Came back", "read": "back_here", "show": "list", "names": { "times": "Times", "people": "People", "last": "Last seen" } },
-      { "name": "Is it up?", "read": "up", "show": "list" }
-    ]
+      {
+        "name": "Open",
+        "read": "here",
+        "show": "list",
+        "names": { "times": "Times", "people": "People", "last": "Last seen" },
+        "empty": "No error is open."
+      },
+      {
+        "name": "Came back",
+        "read": "back_here",
+        "show": "list",
+        "names": { "times": "Times", "people": "People", "last": "Last seen" },
+        "empty": "None came back."
+      },
+      { "name": "Is it up?", "read": "up", "show": "list", "empty": "No address is watched at Sentry." }
+    ],
+    "empty": "Quiet: no open error here, and every address answers."
   },
-  "widget": { "name": "New errors today", "read": "fresh", "show": "list", "names": { "times": "Times", "people": "People", "last": "Last seen" } },
+  "widget": { "name": "Errors, last 24 hours", "read": "hours", "show": "bars", "empty": "Quiet for 24 hours" },
   "starts": [
     { "id": "new", "name": "A new error came up", "read": "fresh", "when": "new" },
     { "id": "back", "name": "An error came back", "read": "back", "when": "new" },

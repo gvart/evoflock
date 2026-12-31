@@ -10,21 +10,69 @@
   "guide": "The projects of your person at Supabase: databases, functions and logs. Look at the tables before you ask them something, and ask for only as many rows as you need. Change a table with a migration (apply_migration), not with a loose command. get_issues says what is unsafe or slow, query_logs what went wrong in the last day. What is deleted in a database is gone. Say so when you ask for a yes. It can hold data of other people. Take none of it to other places.",
   "choose": { "database": { "name": "Database", "read": "projects", "value": "id", "show": "title", "per": "project" } },
   "reads": {
-    "projects": { "tool": "list_projects", "items": "projects", "pick": { "id": "id", "title": "name", "state": "status", "region": "region" }, "every": "10m" },
-    "project": { "tool": "get_project", "input": { "id": "{id}" }, "pick": { "title": "name", "state": "status", "region": "region", "since": "created_at" } },
+    "projects": {
+      "tool": "list_projects",
+      "items": "projects",
+      "pick": { "id": "id", "title": "name", "state": "status", "region": "region" },
+      "every": "10m",
+      "words": {
+        "state": {
+          "ACTIVE_HEALTHY": ["Healthy", "ok"],
+          "ACTIVE_UNHEALTHY": ["Not well", "bad"],
+          "INACTIVE": ["Asleep", "calm"],
+          "PAUSING": ["Falls asleep", "calm"],
+          "COMING_UP": ["Starts", "calm"],
+          "RESTORING": ["Wakes up", "calm"],
+          "GOING_DOWN": ["Stops", "warn"],
+          "INIT_FAILED": ["Could not start", "bad"],
+          "PAUSE_FAILED": ["Could not pause", "bad"],
+          "RESTORE_FAILED": ["Could not wake", "bad"],
+          "UPGRADING": ["Is updated", "calm"],
+          "REMOVED": ["Removed", "calm"],
+          "UNKNOWN": ["Not known", "calm"]
+        }
+      }
+    },
+    "project": {
+      "tool": "get_project",
+      "input": { "id": "{id}" },
+      "pick": { "title": "name", "state": "status", "region": "region", "since": "created_at" },
+      "words": {
+        "state": {
+          "ACTIVE_HEALTHY": ["Healthy", "ok"],
+          "ACTIVE_UNHEALTHY": ["Not well", "bad"],
+          "INACTIVE": ["Asleep", "calm"],
+          "PAUSING": ["Falls asleep", "calm"],
+          "COMING_UP": ["Starts", "calm"],
+          "RESTORING": ["Wakes up", "calm"],
+          "GOING_DOWN": ["Stops", "warn"],
+          "INIT_FAILED": ["Could not start", "bad"],
+          "PAUSE_FAILED": ["Could not pause", "bad"],
+          "RESTORE_FAILED": ["Could not wake", "bad"],
+          "UPGRADING": ["Is updated", "calm"],
+          "REMOVED": ["Removed", "calm"],
+          "UNKNOWN": ["Not known", "calm"]
+        }
+      }
+    },
     "problems": {
       "tool": "get_issues",
       "input": { "project_id": "{database}", "type": "all", "severity": "warning" },
       "items": "issues",
       "pick": { "id": "id", "title": "title", "state": "severity", "kind": "category", "count": "affected_count" },
-      "every": "1h"
+      "every": "1h",
+      "words": {
+        "state": { "critical": ["Urgent", "bad"], "warning": ["Look at it", "warn"], "info": ["Good to know", "calm"] },
+        "kind": { "security": "Safety", "performance": "Speed", "health": "Health" }
+      }
     },
     "functions": {
       "tool": "list_edge_functions",
       "input": { "project_id": "{database}" },
       "items": "functions",
       "pick": { "id": "id", "title": "name", "state": "status", "version": "version" },
-      "every": "1h"
+      "every": "1h",
+      "words": { "state": { "ACTIVE": ["Runs", "ok"], "REMOVED": ["Removed", "calm"], "THROTTLED": ["Slowed down", "warn"] } }
     }
   },
   "cards": [
@@ -62,11 +110,18 @@
   "panel": {
     "name": "Database",
     "parts": [
-      { "name": "Problems", "read": "problems", "show": "list", "names": { "count": "Places", "kind": "Kind" } },
-      { "name": "Functions", "read": "functions", "show": "list", "names": { "version": "Version" } }
-    ]
+      {
+        "name": "Problems",
+        "read": "problems",
+        "show": "list",
+        "names": { "count": "Places", "kind": "Kind" },
+        "empty": "Nothing is unsafe or slow."
+      },
+      { "name": "Functions", "read": "functions", "show": "list", "names": { "version": "Version" }, "empty": "No functions here." }
+    ],
+    "empty": "Nothing is unsafe or slow in this database."
   },
-  "widget": { "name": "Databases", "read": "projects", "show": "count", "by": "state" },
+  "widget": { "name": "Databases", "read": "projects", "show": "list", "empty": "No database yet." },
   "starts": [{ "id": "state", "name": "A database stopped, paused or came back", "read": "projects", "when": "changed" }],
   "first": { "read": "projects", "try": ["Are my databases healthy?", "What is unsafe in my databases?", "Which tables does my project have?"] },
   "leave": { "page": "https://supabase.com/dashboard/account/me" }
