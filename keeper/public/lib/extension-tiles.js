@@ -13,7 +13,7 @@ const two = (n) => String(n).padStart(2, '0'), hour = (t) => { const d = new Dat
 const day = (t, now) => { const d = new Date(t), n = new Date(now); return d.toDateString() === n.toDateString() ? 'today' : d.toDateString() === new Date(now + 86_400_000).toDateString() ? 'tomorrow' : d.toLocaleDateString('en', { weekday: 'long' }) }
 
 /** The answer, the line under it and the small drawing of one widget; null when its kind is not drawn on Home yet. */
-function says(t, now) {
+export function says(t, now) {
   const w = t.widget, l = t.items, n = l.length, some = `${count(n)}${t.more ? ' or more' : ''}`
   const none = { answer: w.empty || `Nothing in ${low(w.name)}`, line: '' }
   if (w.show === 'list') return n ? { answer: `${some} ${low(w.name)}`, line: l.slice(0, 2).map((x) => words(x.title)).filter(Boolean).join(', ') } : none

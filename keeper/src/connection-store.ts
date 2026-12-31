@@ -21,6 +21,8 @@ export type Connection = {
   /** and as whom agents work there: as the app Evoflock, or in the name of the person */ by?: Bys
   /** what the person chose for all of it where its extension asks (`choose`, per connection): an organization, a team, by the extension's name for it. `show`: what it was called then */
   chosen?: Record<string, { value: string; show: string }>
+  /** and what was chosen for single projects of the home, by their numbers: a repository, a board */
+  joined?: Record<string, Record<string, { value: string; show: string }>>
 }
 /** `free`: whom nobody needs to ask before they change something with a connection that may do so alone. Everybody else asks. */
 export type Store = { v: 1; kinds: Kind[]; connections: Connection[]; free?: { creature: number; life: number }[]

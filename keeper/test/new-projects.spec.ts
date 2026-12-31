@@ -534,3 +534,32 @@ test('a project that a team runs by itself: tickets by where they are, the team 
   expect(await pale(page)).toEqual([])
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/team-phone.png`, fullPage: true })
 })
+
+test('a project shows what its connections say about it: a tab each, parts with their lines, and a choice where one is open', async ({ page }) => {
+  const { id } = work.projects.create({ name: 'Tide clock', about: 'A clock for the harbour', team: [1, 2], lead: 1, steps: [{ title: 'Draw the dial', who: 1, after: [] }], start: true })
+  const sent: unknown[] = []
+  let joined = false
+  const at = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+  const github = { extension: 'github', name: 'GitHub', connection: { id: 'c-gh', name: 'gvart', icon: 'github' }, panel: { name: 'Code', empty: 'Nothing waits for you, and the last builds are fine' }, needs: [], parts: [
+    { name: 'Wait for you', show: 'list', empty: 'Nothing waits for your review', more: false, old: false, items: [{ id: 1, number: 48, title: 'fix: the clock shows summer time', by: 'robin', at: at(6), link: 'https://github.com/gvart/tide-clock/pull/48' }, { id: 2, number: 47, title: 'feat: a tide table for Lisbon', by: 'echo', at: at(120), link: 'https://github.com/gvart/tide-clock/pull/47' }] },
+    { name: 'Still open', show: 'list', empty: 'Nothing else is open', more: false, old: false, items: [{ id: 3, number: 49, title: 'fix: zone is undefined', by: 'robin', at: at(2), link: 'https://github.com/gvart/tide-clock/pull/49' }] },
+    { name: 'Failed builds', show: 'list', empty: 'The last builds are fine', more: false, old: false, items: [] }] }
+  const linear = () => ({ extension: 'linear', name: 'Linear', connection: { id: 'c-ln', name: 'Linear', icon: 'linear' }, panel: { name: 'Issues', empty: 'No issues in this project yet.' }, needs: joined ? [] : [{ key: 'project', name: 'Project in Linear' }],
+    parts: joined ? [{ name: 'Issues', show: 'board', by: 'state', more: false, old: false, items: [{ id: 'a', title: 'Clock is one hour late', state: 'In Progress', owner: 'Robin' }, { id: 'b', title: 'Page about low tide', state: 'Todo', owner: 'Echo' }, { id: 'c', title: 'A zone for Lisbon', state: 'Todo' }] }] : [] })
+  await page.route('**/api/extension-strips**', (route) => route.fulfill({ json: { strips: [github, linear()] } }))
+  await page.route('**/api/extension-choices**', (route) => { if (route.request().method() === 'POST') { sent.push(route.request().postDataJSON()); joined = true; return route.fulfill({ json: { ok: true } }) } return route.fulfill({ json: { choices: [{ key: 'project', name: 'Project in Linear', options: [{ value: 'p1', show: 'Tide clock' }, { value: 'p2', show: 'Harbour page' }], chosen: null, old: false }] } }) })
+  const wrong = await enter(page, `#/projects/${id}`)
+  const strip = page.getByRole('region', { name: 'Connections of this project' })
+  await expect(strip.getByRole('heading', { name: 'Code' })).toBeVisible()
+  await expect(strip).toContainText('Wait for you2'); await expect(strip).toContainText('The last builds are fine')
+  await expect(strip.getByRole('link', { name: 'fix: the clock shows summer time' })).toHaveAttribute('href', 'https://github.com/gvart/tide-clock/pull/48')
+  await strip.screenshot({ path: '/tmp/project-strip.png' })
+  // the other connection waits for a choice of this project
+  await strip.getByRole('button', { name: 'Linear' }).click()
+  await strip.getByLabel('Which project in linear belongs to this project?').selectOption('p1')
+  await expect(strip).toContainText('1 In Progress'); await expect(strip).toContainText('Clock is one hour late')
+  expect(sent).toEqual([{ connection: 'c-ln', project: id, name: 'project', value: 'p1' }])
+  await strip.screenshot({ path: '/tmp/project-strip-linear.png' })
+  expect(await cramped(page, false)).toEqual([])
+  expect(wrong).toEqual([])
+})

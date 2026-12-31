@@ -7,7 +7,9 @@ import { pc, spend, took } from '../lib/jar.js'
 import { ago, date, long, when } from '../lib/time.js'
 import { chip, whose } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
-import { ask, dialog, icon, isPhone, pick } from '../lib/ui.js'
+import { ask, dialog, did, icon, isPhone, pick } from '../lib/ui.js'
+import { chooseHere, stripCard, stripsNow } from '../lib/extension-strip.js'
+import { sign } from './connections-brands.js'
 import { html } from '../lib/view.js'
 import { roomOf } from '../lib/chat.js'
 import { placeOf } from '../lib/places.js'
@@ -247,6 +249,11 @@ function askBox(cx, p) {
 async function end(cx, p) {
   if (await ask({ title: 'End this project?', text: 'Nobody goes on with it, and it can’t be started again. What is there already stays.', yes: 'End it', no: 'Keep it', red: true })) await change(cx, (b) => post(at(p, '/end'), b), { words: 'It is over.' })
 }
+/** What the connections of the person show for this project: asked beside the page, once a minute. */
+function strip(cx, p) {
+  const again = () => cx.draw(), h = stripsNow(p.id, p.page?.repo ?? null, again)
+  return stripCard(h.strips, { sign, tab: cx.state.tab, pick: (tab) => cx.set({ tab }), choices: h.choices, choose: (s, name, value) => void did(() => chooseHere(p.id, s, name, value, again), 'Chosen for this project.') })
+}
 function one(cx, p) {
   const w = cx.data.waiting
   // the head of its place says its name and has its talk
@@ -257,7 +264,7 @@ function one(cx, p) {
   const asked = p.about && short(p.about, 60) !== p.name ? html`<p class="jab">You asked: “${p.about}”</p>` : '', given = OVER.includes(p.state) ? files(p.files) : filesOf(p.files, (l) => change(cx, (b) => patch(at(p), b), { body: { files: l.map((f) => f.id) } }))
   const more = asked || given ? html`<div class="pjf_">${asked}${given}</div>` : ''
   return html`<div class="mainx jbp" key=${`p${p.id}`}>${projectTop(cx, p, w, { back, line: sub(p), hidden: placed && !p.alone, acts, more })}
-${p.state === 'planning' ? html`${w.map((x) => wants(cx, p, x))}${p.endless ? endlessPlanning(cx, p) : planning(cx, p)}` : p.endless ? (p.state === 'planned' ? endlessFirst(cx, p, w) : endlessGoes(cx, p, w)) : p.state === 'planned' ? planned(cx, p, w) : running(cx, p, w)}${!p.endless && !p.alone && ['running', 'paused'].includes(p.state) ? askBox(cx, p) : ''}</div>`
+${p.state === 'planning' ? html`${w.map((x) => wants(cx, p, x))}${p.endless ? endlessPlanning(cx, p) : planning(cx, p)}` : p.endless ? (p.state === 'planned' ? endlessFirst(cx, p, w) : endlessGoes(cx, p, w)) : p.state === 'planned' ? planned(cx, p, w) : running(cx, p, w)}${!p.endless && !p.alone && ['running', 'paused'].includes(p.state) ? askBox(cx, p) : ''}${OVER.includes(p.state) ? '' : strip(cx, p)}</div>`
 }
 
 const idOf = (cx) => (/^\d+$/.test(cx.sub[0] ?? '') ? Number(cx.sub[0]) : null)

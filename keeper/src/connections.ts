@@ -61,7 +61,9 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   /** what the widgets of connected extensions show on Home */
   | { do: 'connection-tiles' }
   /** what a person chooses once for a connection (an organization, a team), with what its service offers; and their choice */
-  | { do: 'connection-choices'; id: string } | { do: 'connection-choose'; id: string; name: string; value: string }
+  | { do: 'connection-choices'; id: string; project?: number } | { do: 'connection-choose'; id: string; name: string; value: string; project?: number }
+  /** what the panels of connected extensions show in one project of the home. `repo`: its repository at GitHub as its page names it */
+  | { do: 'connection-strips'; project: number; repo?: string | null }
   /** the signed-in person pressed a button of a link's card. `seen`: the input as the card they looked at would give it */
   | { do: 'connection-press'; link: string; button: number; seen: unknown }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
@@ -76,8 +78,11 @@ export type ProjectView = { id: number; name: string; private: boolean; link: st
 export type TileView = { extension: string; name: string; connection: { id: string; name: string; icon: string }; widget: { name: string; show: string; by?: string; names?: Record<string, string>; empty?: string }; items: Record<string, unknown>[]; more: boolean; old: boolean; at: number }
 /** One thing to choose for a connection. `chosen`: its value, also when the service offers only one and so nobody was asked. `old`: the service is silent, these are the ones it named before. */
 export type ChoiceView = { key: string; name: string; options: { value: string; show: string }[]; chosen: string | null; old: boolean }
+/** The panel of an extension for one connection in one project. `needs`: what must be chosen for this project first; then no part is read. A part that never answered is left out. */
+export type StripView = { extension: string; name: string; connection: { id: string; name: string; icon: string }; panel: { name: string; empty?: string }; needs: { key: string; name: string }[]
+  parts: { name: string; show: string; by?: string; names?: Record<string, string>; empty?: string; items: Record<string, unknown>[]; more: boolean; old: boolean }[] }
 export type CardView = { extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
-export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; choices?: ChoiceView[]; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; choices?: ChoiceView[]; strips?: StripView[]; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -353,7 +358,8 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
     const known = (): Connection => { const x = s.connections.find((y) => y.id === c.id); if (!x) throw new Refused(404, 'no such connection'); return x }
     const put = (x: Connection) => save({ connections: s.connections.map((y) => (y.id === x.id ? x : y)) })
     /** What an extension lets a person choose once for the whole connection, in the order of its file: a later one may want an earlier one. */
-    const choosable = (p: Extension) => Object.entries(p.choose ?? {}).filter(([, ch]) => ch.per !== 'project')
+    const choosable = (p: Extension, project = false) => Object.entries(p.choose ?? {}).filter(([, ch]) => (ch.per === 'project') === project)
+    const numbered = (v: unknown): number | undefined => { if (v === undefined) return undefined; if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 1e9) throw new Refused(400, 'project must be the number of a project'); return v as number }
     const offered = async (x: Connection, p: Extension, ch: NonNullable<Extension['choose']>[string], vars: Record<string, string>) => {
       const got = await readerOf(dir, relay).get(x.id, p, ch.read, vars)
       const options = got.items.flatMap((i) => (typeof i[ch.value] === 'string' || typeof i[ch.value] === 'number' ? [{ value: String(i[ch.value]), show: String(i[ch.show] ?? i[ch.value]).slice(0, 80) }] : [])).slice(0, 100)
@@ -504,11 +510,12 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         return yes({ tiles: tiles.filter((t): t is TileView => t !== null) })
       }
       case 'connection-choices': {
-        const x = known(), p = extensionsHere().find((e) => fits(e, x)), vars: Record<string, string> = {}, choices: ChoiceView[] = []
-        for (const [key, ch] of p ? choosable(p) : []) {
+        const x = known(), p = extensionsHere().find((e) => fits(e, x)), project = numbered(c.project), vars: Record<string, string> = project && p ? await chosenFor(x, p) : {}, choices: ChoiceView[] = []
+        const mine = project ? x.joined?.[project] : x.chosen
+        for (const [key, ch] of p ? choosable(p, !!project) : []) {
           // one that can't be asked yet (the one before it is open, or the service is silent) is shown without options, not left out
           const { options, old } = await offered(x, p!, ch, vars).catch(() => ({ options: [], old: true }))
-          const had = x.chosen?.[key], chosen = had ? had.value : options.length === 1 && !old ? options[0]!.value : null
+          const had = mine?.[key], chosen = had ? had.value : options.length === 1 && !old && !project ? options[0]!.value : null
           if (chosen !== null) vars[key] = chosen
           choices.push({ key, name: ch.name, options: had && !options.some((o) => o.value === had.value) ? [{ value: had.value, show: had.show }, ...options] : options, chosen, old })
         }
@@ -516,17 +523,40 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       }
       case 'connection-choose': {
         // only one of those the service itself names for this sign-in can be chosen: the page sends a value, never an address or a field
-        const x = known(), p = extensionsHere().find((e) => fits(e, x)), all = p ? choosable(p) : [], n = all.findIndex(([k]) => k === c.name)
+        const x = known(), p = extensionsHere().find((e) => fits(e, x)), project = numbered(c.project), all = p ? choosable(p, !!project) : [], n = all.findIndex(([k]) => k === c.name)
         if (!p || n < 0 || typeof c.value !== 'string') throw new Refused(400, 'nothing by this name is chosen for it')
-        const vars: Record<string, string> = {}
-        for (const [k] of all.slice(0, n)) { const v = x.chosen?.[k]?.value ?? (await chosenFor(x, p))[k]; if (v === undefined) throw new Refused(409, `choose ${p.choose![k]!.name.toLowerCase()} first`); vars[k] = v }
+        const whole = await chosenFor(x, p), mine = project ? x.joined?.[project] : x.chosen, vars: Record<string, string> = project ? { ...whole } : {}
+        if (project) for (const [k, ch] of choosable(p)) if (whole[k] === undefined) throw new Refused(409, `choose ${ch.name.toLowerCase()} for ${x.name} first`)
+        for (const [k] of all.slice(0, n)) { const v = mine?.[k]?.value ?? (project ? undefined : whole[k]); if (v === undefined) throw new Refused(409, `choose ${p.choose![k]!.name.toLowerCase()} first`); vars[k] = v }
         const { options, old } = await offered(x, p, all[n]![1], vars).catch(() => ({ options: [], old: true }))
         const o = options.find((y) => y.value === c.value)
         if (!o) throw new Refused(old ? 503 : 400, old ? `${x.name} does not answer right now` : `${x.name} names no such one`)
         // what depends on it was chosen for the one before, so it is asked again
-        const later = all.slice(n + 1).map(([k]) => k), kept = Object.fromEntries(Object.entries(x.chosen ?? {}).filter(([k]) => !later.includes(k)))
-        put({ ...x, chosen: { ...kept, [c.name as string]: o } })
+        const later = all.slice(n + 1).map(([k]) => k), kept = Object.fromEntries(Object.entries(mine ?? {}).filter(([k]) => !later.includes(k))), now = { ...kept, [c.name as string]: o }
+        if (project && !x.joined?.[project] && Object.keys(x.joined ?? {}).length >= 500) throw new Refused(400, 'it is joined to too many projects')
+        // another organization has other repositories and boards: what was chosen per project under the old one is asked again
+        put(project ? { ...x, joined: { ...x.joined, [project]: now } } : (({ joined: _, ...rest }) => ({ ...rest, chosen: now }))(x))
         return yes({ about: about(x) })
+      }
+      case 'connection-strips': {
+        const project = numbered(c.project)
+        if (!project || (c.repo != null && (typeof c.repo !== 'string' || !/^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(c.repo)))) throw new Refused(400, 'the number of a project, and its repository as owner/name')
+        const all = s.connections.flatMap((x) => extensionsHere().filter((p) => p.panel && fits(p, x)).map((p) => ({ x, p })))
+        const strips = await Promise.all(all.slice(0, 20).map(async ({ x, p }): Promise<StripView> => {
+          const panel = p.panel!, parts = 'parts' in panel ? panel.parts : [panel], vars = await chosenFor(x, p), needs: StripView['needs'] = []
+          for (const [key, ch] of choosable(p)) if (vars[key] === undefined) needs.push({ key, name: ch.name })
+          for (const [key, ch] of choosable(p, true)) {
+            // GitHub's repository is the one the project's own page names, unless another was chosen here
+            const v = x.joined?.[project]?.[key]?.value ?? (itsKind(x).signs === 'github' && key === 'repo' && typeof c.repo === 'string' ? c.repo : undefined)
+            if (v === undefined) needs.push({ key, name: ch.name }); else vars[key] = v
+          }
+          const reader = readerOf(dir, relay)
+          const read = needs.length ? [] : await Promise.all(parts.map(async (part): Promise<StripView['parts'][number] | null> => {
+            try { const got = await reader.get(x.id, p, part.read, vars); return { name: part.name, show: part.show, ...(part.by ? { by: part.by } : {}), ...(part.names ? { names: part.names } : {}), ...(part.empty ? { empty: part.empty } : {}), items: got.items.slice(0, 50), more: got.more || got.items.length > 50, old: got.old === true } } catch { return null }
+          }))
+          return { extension: p.id, name: p.name, connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, panel: { name: panel.name, ...(panel.empty ? { empty: panel.empty } : {}) }, needs, parts: read.filter((r): r is StripView['parts'][number] => r !== null) }
+        }))
+        return yes({ strips })
       }
       case 'connection-press': {
         // only the page of the signed-in person sends this, after they said yes on the card. What is done is what the extension's

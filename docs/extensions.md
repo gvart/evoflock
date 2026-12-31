@@ -210,3 +210,9 @@ card that stays where a card stood, and paused starts.
 choice), and only one of those can be chosen. Where the service names only one, nobody is asked. Reads of cards and of the
 widget get the choice by its name in braces; while one is open, the widget shows no tile. A later choice may want an
 earlier one, and is asked again when that one changes. Not built yet: `per` `project`.
+
+`panel` works: a project's page shows one card for its connections, a tab per connected extension that has a panel, and
+under it the parts with their counts and lines. Drawn so far: `list`, `board`, and what a tile draws (`count`, `number`,
+`curve`, `bars`, `timeline`, `gallery`); a part of another kind is left out. A choice `per` `project` is asked on that
+card and kept per project of the home; GitHub's `repo` is the repository the project's own page names, unless another one
+is chosen. When what is chosen for the whole connection changes, the choices per project are asked again.
