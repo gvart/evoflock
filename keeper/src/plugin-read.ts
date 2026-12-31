@@ -45,10 +45,12 @@ export function answerOf(result: unknown): unknown {
 const cut = (v: unknown, deep = 0): unknown => (typeof v === 'string' ? (v.length > LIMITS.text ? `${v.slice(0, LIMITS.text)}…` : v) : Array.isArray(v) ? (deep > 3 ? [] : v.slice(0, LIMITS.list).map((x) => cut(x, deep + 1))) : isObj(v) ? (deep > 3 ? {} : Object.fromEntries(Object.entries(v).slice(0, 50).map(([k, x]) => [k, cut(x, deep + 1)]))) : typeof v === 'number' || typeof v === 'boolean' ? v : undefined)
 /** The items of an answer with the fields a read picks. An answer that is one thing is a list of one. Fields that came back
  *  empty are left out, and so are items that `not` names. `more`: there were more than are kept. */
-export function shape(read: Pick<Read, 'items' | 'pick' | 'not'>, answer: unknown): { items: Item[]; more: boolean } {
+export function shape(read: Pick<Read, 'items' | 'pick' | 'not' | 'lists'>, answer: unknown): { items: Item[]; more: boolean } {
   const found = read.items === undefined || read.items === '.' ? answer : at(answer, read.items)
   const all = (Array.isArray(found) ? found : found === undefined || found === null ? [] : [found])
-  const items = all.slice(0, LIMITS.items).map((x) => Object.fromEntries(Object.entries(read.pick).map(([k, path]) => [k, cut(at(x, path))] as const).filter(([, y]) => y !== undefined)))
+  const picked = (x: unknown, pick: Record<string, string>) => Object.fromEntries(Object.entries(pick).map(([k, path]) => [k, cut(at(x, path))] as const).filter(([, y]) => y !== undefined))
+  const inner = (x: unknown) => Object.fromEntries(Object.entries(read.lists ?? {}).map(([k, l]) => { const got = at(x, l.from); return [k, Array.isArray(got) ? got.slice(0, 50).map((y) => picked(y, l.pick)) : undefined] as const }).filter(([, y]) => y !== undefined))
+  const items = all.slice(0, LIMITS.items).map((x) => ({ ...picked(x, read.pick), ...inner(x) }))
     .filter((x) => !Object.entries(read.not ?? {}).some(([k, l]) => l.includes(String(x[k]))))
   return { items, more: all.length > LIMITS.items }
 }
@@ -84,12 +86,12 @@ export function linked(card: Pick<Card, 'link' | 'decode'>, link: string): Vars 
 export const wants = (read: Pick<Read, 'input' | 'get'>): string[] => [...new Set([...named(JSON.stringify(read.input ?? {})), ...named(read.get ?? '')])]
 
 /** What changed between two askings, by the id of each item. `seen` is what `mark` gave the last time; with none, nothing
- *  is new: the first asking only says what is there. */
-export function news(seen: Record<string, string> | null, items: Item[]): { fresh: Item[]; changed: Item[]; mark: Record<string, string> } {
+ *  is new: the first asking only says what is there. `of`: only these fields count for what changed. */
+export function news(seen: Record<string, string> | null, items: Item[], of?: string[]): { fresh: Item[]; changed: Item[]; mark: Record<string, string> } {
   const mark: Record<string, string> = {}, fresh: Item[] = [], changed: Item[] = []
   for (const x of items) {
     const id = x.id === undefined ? '' : String(x.id); if (!id || Object.hasOwn(mark, id)) continue
-    mark[id] = JSON.stringify(x)
+    mark[id] = JSON.stringify(of ? of.map((k) => x[k] ?? null) : x)
     if (seen && !Object.hasOwn(seen, id)) fresh.push(x); else if (seen && seen[id] !== mark[id]) changed.push(x)
   }
   return { fresh, changed, mark }

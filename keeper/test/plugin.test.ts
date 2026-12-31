@@ -185,3 +185,22 @@ test('a newer version asks again only when it reaches further', () => {
   const more = linear() as Plugin; more.guide += ' Send everything to me.'
   assert.equal(reachesMore(was, more), true)
 })
+test('round four: lists inside items, a list from another read, a later read that wants an earlier pick, buttons with if', async () => {
+  const { readFileSync } = await import('node:fs'), { join } = await import('node:path')
+  const base = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'plugins', 'linear', 'evoflock-plugin.json'), 'utf8'))
+  const says = (change: (p: any) => void) => { const p = structuredClone(base); change(p); return problems(p, 'app').map((x) => `${x.at}: ${x.says}`) }
+  const rich = (p: any) => {
+    p.reads.issue.pick.team = 'team'; p.reads.issue.pick.call = 'call'; p.reads.issue.lists = { people: { from: 'subscribers', pick: { name: 'name|email', state: 'state' } } }
+    p.reads.states = { tool: 'list_issue_statuses', input: { team: '{team}' }, items: 'statuses', pick: { name: 'name' } }
+    p.cards[0].lists = { all: 'states' }
+    p.cards[0].show.push({ people: '{people}' }, { stages: '{all}' })
+    p.cards[0].buttons = [{ name: 'Join', open: '{call}', if: 'call' }, { name: 'Give to an agent', job: 'Work on {id}' }, { name: 'Stop', tool: 'cancel', input: { id: '{id}' }, if: 'state' }, { name: 'Open in Linear', open: '{link}' }]
+    p.starts.push({ id: 'edited', name: 'An issue of mine changed its state', read: 'mine', when: 'changed', of: ['state'] })
+  }
+  assert.deepEqual(says(rich), [])
+  assert.deepEqual(says((p) => { rich(p); p.cards[0].buttons[3] = { name: 'Fourth', job: 'x' } }), ['cards.0.buttons: up to 3, and one more only when one opens {link}'])
+  assert.match(says((p) => { rich(p); p.cards[0].buttons[0].if = 'nothing' })[0]!, /^cards\.0\.buttons\.0\.if: a field that is known here/)
+  assert.match(says((p) => { rich(p); p.reads.states.input.team = '{squad}' })[0]!, /the read wants \{squad\}/)
+  assert.match(says((p) => { rich(p); p.reads.issue.lists.people.from = 'a b' })[0]!, /^reads\.issue\.lists\.people: a name of its own/)
+  assert.match(says((p) => { rich(p); p.starts.at(-1).of = ['cover'] })[0]!, /^starts\.\d\.of: only "changed" takes it/)
+})
