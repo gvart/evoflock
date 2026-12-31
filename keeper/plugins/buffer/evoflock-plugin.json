@@ -2,7 +2,7 @@
   "plugin": 1,
   "id": "buffer",
   "name": "Instagram and TikTok",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "maker": "Evoflock",
   "about": "Post, through Buffer",
   "connect": {
@@ -16,8 +16,8 @@
       "tool": "recent_posts",
       "items": "posts",
       "pick": {
-        "text": "text",
-        "cover": "cover",
+        "title": "text",
+        "picture": "cover",
         "id": "id",
         "at": "at",
         "state": "state",
@@ -27,7 +27,31 @@
         "places": "places"
       },
       "every": "6h",
-      "look": "1h"
+      "look": "1h",
+      "words": {
+        "state": {
+          "out": [
+            "Out",
+            "ok"
+          ],
+          "planned": [
+            "Planned",
+            "calm"
+          ],
+          "failed": [
+            "It did not go out",
+            "bad"
+          ],
+          "on its way": [
+            "On its way",
+            "calm"
+          ],
+          "waiting at Buffer": [
+            "Waits at Buffer",
+            "warn"
+          ]
+        }
+      }
     },
     "week": {
       "tool": "this_week",
@@ -69,6 +93,30 @@
         "at": "at",
         "views": "views",
         "places": "places"
+      },
+      "words": {
+        "state": {
+          "out": [
+            "Out",
+            "ok"
+          ],
+          "planned": [
+            "Planned",
+            "calm"
+          ],
+          "failed": [
+            "It did not go out",
+            "bad"
+          ],
+          "on its way": [
+            "On its way",
+            "calm"
+          ],
+          "waiting at Buffer": [
+            "Waits at Buffer",
+            "warn"
+          ]
+        }
       }
     },
     "sent": {
@@ -84,6 +132,30 @@
         "views": "views",
         "places": "places",
         "link": "link"
+      },
+      "words": {
+        "state": {
+          "out": [
+            "Out",
+            "ok"
+          ],
+          "planned": [
+            "Planned",
+            "calm"
+          ],
+          "failed": [
+            "It did not go out",
+            "bad"
+          ],
+          "on its way": [
+            "On its way",
+            "calm"
+          ],
+          "waiting at Buffer": [
+            "Waits at Buffer",
+            "warn"
+          ]
+        }
       }
     },
     "find": {
@@ -282,11 +354,11 @@
       {
         "name": "Out and planned",
         "read": "posts",
-        "show": "board",
-        "by": "state",
+        "show": "calendar",
         "names": {
           "views": "Views"
-        }
+        },
+        "empty": "Nothing went out in two weeks, and nothing is planned."
       }
     ]
   },
@@ -298,7 +370,8 @@
       "views": "Views",
       "best": "Best post",
       "next": "Next"
-    }
+    },
+    "empty": "Nothing went out this week."
   },
   "starts": [
     {
@@ -318,6 +391,7 @@
       "Show me my best posts and say why they worked",
       "Make an upright clip from my last video",
       "Plan three posts for next week"
-    ]
+    ],
+    "show": "gallery"
   }
 }

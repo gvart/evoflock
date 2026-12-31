@@ -104,7 +104,7 @@ const DAY = 86_400_000
 const STATE: Record<string, string> = { scheduled: 'planned', needs_approval: 'waiting at Buffer', sending: 'on its way', sent: 'out', error: 'failed' }
 /** of several places, the one that says most about the whole post */
 const FIRST = ['failed', 'on its way', 'waiting at Buffer', 'planned', 'out']
-type Place = { place: string; account: string; state: string; at: string | null; link: string | null; /** views */ number: number | null; seconds_watched: number | null; likes: number | null; comments: number | null; error?: string }
+type Place = { place: string; account: string; state: string; at: string | null; link: string | null; /** views */ number: number | null; /** the middle one of the views of the account's other posts, when there are at least three */ usual: number | null; seconds_watched: number | null; likes: number | null; comments: number | null; error?: string }
 type Together = { id: string; /** of the post at each place */ ids: string[]; text: string; cover: string | null; state: string; at: string | null; link: string | null; on: string; views: number | null; places: Place[] }
 /** The words without hashtags: those are often different for each service. */
 const words = (s: unknown) => String(s ?? '').toLowerCase().replace(/#[\p{L}\p{N}_]+/gu, ' ').replace(/\s+/g, ' ').trim()
@@ -117,8 +117,9 @@ export function together(all: { p: Obj; x: Account }[]): Together[] {
     const said = words(one.p.text), near = said ? groups.find((g) => words(g[0]!.p.text) === said && Math.abs(when(g[0]!.p) - when(one.p)) <= 2 * DAY && !g.some((o) => o.x.id === one.x.id)) : undefined
     if (near) near.push(one); else groups.push([one])
   }
+  const usual = (x: Account, not: Obj) => { const l = all.filter((o) => o.x.id === x.id && o.p.id !== not.id && o.p.status === 'sent').map((o) => (numbersOf(o.p) as Record<string, number> | null)?.views).filter((n) => typeof n === 'number').sort((a, b) => a - b), m = l.length >> 1; return l.length < 3 ? null : l.length % 2 ? l[m]! : Math.round((l[m - 1]! + l[m]!) / 2) }
   return groups.map((g) => {
-    const places = g.map(({ p, x }): Place => { const n = numbersOf(p) as Record<string, number> | null, of = (k: string) => (typeof n?.[k] === 'number' ? n[k] : null); return { place: SERVICES[x.service]!, account: x.name, state: STATE[String(p.status)] ?? String(p.status), at: p.sentAt ?? p.dueAt ?? null, link: p.externalLink ?? null, number: of('views'), seconds_watched: of('seconds_watched_on_average'), likes: of('likes') ?? of('reactions'), comments: of('comments'), ...(p.error?.message ? { error: plain(p.error.message) } : {}) } })
+    const places = g.map(({ p, x }): Place => { const n = numbersOf(p) as Record<string, number> | null, of = (k: string) => (typeof n?.[k] === 'number' ? n[k] : null); return { place: SERVICES[x.service]!, account: x.name, state: STATE[String(p.status)] ?? String(p.status), at: p.sentAt ?? p.dueAt ?? null, link: p.externalLink ?? null, number: of('views'), usual: usual(x, p), seconds_watched: of('seconds_watched_on_average'), likes: of('likes') ?? of('reactions'), comments: of('comments'), ...(p.error?.message ? { error: plain(p.error.message) } : {}) } })
     const cover = g.map(({ p }) => String(p.assets?.[0]?.thumbnail ?? '')).find((u) => u.startsWith('https://')) ?? null
     // the last one that goes out: before that the post is not out everywhere
     const last = [...places].sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1)!
@@ -140,7 +141,7 @@ const recent = (at: At): Promise<{ posts: Together[]; note: string }> => remembe
     try { v = await both(NUMBERS) } catch (err) { if (!(err instanceof Refused) || err.status === 429 || err.message === keyBad(at)) throw err; v = await both(''); missing = err.message }
     for (const e of [...(v.out?.edges ?? []), ...(v.plan?.edges ?? [])] as { node: Obj }[]) { const x = l.find((y) => y.id === e.node.channelId); if (x) found.push({ p: e.node, x }) }
   }
-  return { posts: together(found), note: missing ? `The numbers could not be read: ${missing}` : 'number is the views at a place. views are those of all places together; the places count differently, so never compare one with the other. Buffer looks at the numbers once a day.' }
+  return { posts: together(found), note: missing ? `The numbers could not be read: ${missing}` : 'number is the views at a place, and usual what other posts of that account have. views are those of all places together; the places count differently, so never compare one with the other. Buffer looks at the numbers once a day.' }
 }, 10 * 60_000)
 /** What names a post in its link at Instagram or TikTok. */
 const codeOf = (link: string | null) => /\/(?:reels?|p|tv|video|photo)\/([\w-]+)/.exec(link ?? '')?.[1] ?? null
