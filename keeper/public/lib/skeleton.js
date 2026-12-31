@@ -36,7 +36,7 @@ const WHOLE = ['band', 'home', 'crowd'] // from edge to edge, with a sky
 const LIKE = {
   home: 'home', agents: 'crowd', work: 'work', needs: 'needs',
   house: 'band', whiteboards: 'band', day: 'band', practice: 'band', lives: 'band', boards: 'band',
-  own: 'cards', draft: 'cards', publish: 'cards', manage: 'cards', models: 'cards', shared: 'cards', computers: 'cards', temporary: 'cards', new: 'cards', safety: 'rows', benchmarks: 'cards', tests: 'cards',
+  own: 'cards', draft: 'cards', publish: 'cards', manage: 'cards', models: 'cards', shared: 'cards', computers: 'cards', temporary: 'cards', new: 'cards', safety: 'rows', benchmarks: 'cards', 'lab-now': 'cards', untried: 'cards', tests: 'cards',
   mind: 'look', beliefs: 'look', memories: 'look', versions: 'look', compare: 'look', body: 'look', family: 'look', canvas: 'look', lab: 'look', costs: 'look', wake: 'look',
 }
 /** The shape of the page with this name. `wt` says to everything else that the page is still coming. */

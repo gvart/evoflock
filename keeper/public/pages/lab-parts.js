@@ -12,9 +12,11 @@ import { clock, date, DAY, midnight } from '../lib/time.js'
 import { html } from '../lib/view.js'
 
 const PARTS = [
+  { name: 'lab-now', title: 'Now', line: 'What goes on, and what came of it', pic: 'eye' },
   { name: 'untried', title: 'Training', line: 'Drafts get better before they wake', pic: 'M3 15l5-5 3 3 6-7M12 6h5v5' },
   { name: 'lab', title: 'Breed', line: 'Make a better one', pic: 'M4 3c0 7 12 7 12 14M16 3c0 7-12 7-12 14M5.500 6h9M5.500 14h9' },
   { name: 'tests', title: 'Tests', line: 'See who can do what', pic: 'M4 10l4 4 8-9' },
+  { name: 'benchmarks', title: 'Benchmarks', line: 'What each adds to its model', pic: 'star' },
   { name: 'experiments', title: 'Experiments', line: 'Try two ways', pic: 'M8 3v5l-4.500 7.500A1.500 1.500 0 0 0 5 17.500h10a1.500 1.500 0 0 0 1.500-2L12 8V3M7 3h6' },
   { name: 'family', title: 'Family', line: 'Who comes from whom', pic: 'M10 4v5M5 16v-3.500h10V16M10 9v3.500' },
   { name: 'shared', title: 'Shared', line: 'Made by others', pic: 'M10 3a7 7 0 1 0 .1 0M3.500 8h13M3.500 12h13M10 3c-4.500 4-4.500 10 0 14c4.500-4 4.500-10 0-14' },
@@ -23,15 +25,15 @@ const PARTS = [
 const TRAIN = { name: 'untried', title: 'Train', line: 'Get better at one thing' }
 const waits = (p) => { if (p.name !== 'untried') return ''; const n = (house.training?.lines ?? []).filter(atWork).length; return html`${n ? html`<span class="lct-n">${n} now</span>` : ''}${house.labWaits ? html`<span class="lwt">${house.labWaits} to decide</span>` : ''}` }
 
-/** A page of the lab: labPage(cx, 'family', content, side). `now` is the entry that is marked: untried, lab, tests, train,
- *  experiments, family or shared. The page's h1 is here; what the content begins with is an h2. `side`: a column of its own at the
+/** A page of the lab: labPage(cx, 'family', content, side). `now` is the entry that is marked: lab-now, untried, lab, tests,
+ *  benchmarks, train, experiments, family or shared. `line`: what is so right now, in place of what the part is for. The page's h1 is here; what the content begins with is an h2. `side`: a column of its own at the
  *  right, under the content on a phone. `right`: buttons beside the title. `deep`: one step further in, such as one training; on
  *  a phone it has the whole window. */
-export function labPage(cx, now, content, side = null, { deep = false, right = '' } = {}) {
+export function labPage(cx, now, content, side = null, { deep = false, right = '', line = null } = {}) {
   const at = now === 'train' ? TRAIN : PARTS.find((p) => p.name === now), on = (p) => (p.name !== at.name ? null : at === TRAIN ? 'true' : 'page'), title = html`Lab<span class="vh">: ${at.title}</span>`
   if (isPhone() && deep) return html`<div class="mainx"><h1 class="vh">${title}</h1>${content}${side ?? ''}</div>`
-  if (isPhone()) return html`${band({ title, line: at.line })}<div class="mainx"><nav aria-label="The lab" class="lnm">${PARTS.map((p) => html`<a href=${href(p.name)} aria-current=${on(p)}>${icon(p.pic, 21)}<span>${p.title}</span>${waits(p)}</a>`)}</nav>${right ? html`<div class="tg">${right}</div>` : ''}${content}${side ?? ''}</div>`
-  return html`<header class="k-hd lhx" data-still><div class="k-hdr"><div class="k-hdt lcl"><h1>${title}</h1></div>${right ? html`<div class="k-hda">${right}</div>` : ''}</div><nav class="k-tabs" aria-label="The lab">${PARTS.map((p) => html`<a href=${href(p.name)} class=${p.name === 'family' ? 'lfa' : ''} aria-current=${on(p)}>${p.title}${waits(p)}</a>`)}</nav></header><div class=${`lpg${side ? ' lsd' : ''}`}><div class="lct">${content}</div>${side ? html`<div class="lct lsc">${side}</div>` : ''}</div>`
+  if (isPhone()) return html`${band({ title, line: line ?? at.line })}<div class="mainx"><nav aria-label="The lab" class="lnm">${PARTS.map((p) => html`<a href=${href(p.name)} aria-current=${on(p)}>${icon(p.pic, 21)}<span>${p.title}</span>${waits(p)}</a>`)}</nav>${right ? html`<div class="tg">${right}</div>` : ''}${content}${side ?? ''}</div>`
+  return html`<header class="k-hd lhx" data-still><div class="k-hdr"><div class="k-hdt lcl"><h1>${title}</h1><p>${line ?? at.line}</p></div>${right ? html`<div class="k-hda">${right}</div>` : ''}</div><nav class="k-tabs" aria-label="The lab">${PARTS.map((p) => html`<a href=${href(p.name)} class=${p.name === 'family' ? 'lfa' : ''} aria-current=${on(p)}>${p.title}${waits(p)}</a>`)}</nav></header><div class=${`lpg${side ? ' lsd' : ''}`}><div class="lct">${content}</div>${side ? html`<div class="lct lsc">${side}</div>` : ''}</div>`
 }
 
 /** What stands around one of them that is on its way (see app.js). */

@@ -83,7 +83,7 @@ const stateOf = (l) => (!l.length || l.every((x) => x === null) ? 'open' : l.eve
 const SAYS = { open: 'still open', right: 'right every time', sometimes: 'right only sometimes', wrong: 'wrong' }
 
 export default {
-  css: true, around: around('tests'), every: 4000,
+  css: true, around: around('benchmarks'), every: 4000,
   async load(cx) {
     const had = cx.data?.full ?? new Map(), [{ runs, benches }, models, brought, sent] = await Promise.all([get('/trials', cx.signal), cx.data?.models ?? brains(cx.signal), get('/genomes', cx.signal).then((v) => v.genomes ?? [], () => []), get('/evoflock/confirms', cx.signal).then((v) => v.sent ?? {}, () => ({}))])
     const mine = runs.filter((r) => r.kind === 'bench').sort((a, b) => b.at - a.at).slice(0, RUNS)
@@ -92,17 +92,17 @@ export default {
   },
   view(cx) {
     const { benches, models, full, list, brought, sent } = cx.data, st = cx.state, last = list[0], busy = last?.state === 'running'
-    const back = { to: cx.href('tests'), name: 'Tests' }, title = 'What does each agent add?'
+    const title = 'What does each agent add?'
     const right = html`<button type="button" class="btn pri" ?disabled=${busy || !models.length || !benches.length} onclick=${() => take(cx, benches, models)}>${busy ? 'It is running' : 'Run a benchmark'}</button>`
-    if (!here().length) return labPage(cx, 'tests', [head({ back, title }), empty('Nobody lives here yet', 'As soon as somebody does, a benchmark says how good it is.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`)])
+    if (!here().length) return labPage(cx, 'benchmarks', [head({ title }), empty('Nobody lives here yet', 'As soon as somebody does, a benchmark says how good it is.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`)])
     const line = 'A strong model has many points by itself. So the grade is what somebody adds to its model alone, on the same new tasks, taken three times and marked by rules.'
-    if (!list.length) return labPage(cx, 'tests', [head({ back, title, line, right }), models.length ? '' : noBrain(), empty('No benchmark was run yet', 'A run shows how many tasks somebody gets right every time, and what it adds to the model it thinks with.'), checks(cx, brought, models, false)])
+    if (!list.length) return labPage(cx, 'benchmarks', [head({ title, line, right }), models.length ? '' : noBrain(), empty('No benchmark was run yet', 'A run shows how many tasks somebody gets right every time, and what it adds to the model it thinks with.'), checks(cx, brought, models, false)])
     const r = full.get(st.run) ?? full.get(last.id), rows = rowsOf(r), row = rows.find((x) => x.key === st.row) ?? rows[0], part = Math.min(st.part ?? 0, r.parts.length - 1)
     const choose = (x, k) => () => cx.set({ row: x.key, part: k, task: 0 }), pick = (v) => cx.set({ run: v, row: null, part: 0, task: 0 })
     const fair = r.method === 2, runs = list.map((x) => full.get(x.id)), sames = [...new Map(runs.filter((x) => x.method === 2 && x.bench.id === r.bench.id).map((x) => [modelOf(x), x]).reverse()).values()].reverse()
     const cellOf = (x, k) => { const g = x.grade.parts[k]; return g ? html`<b>${g.right}</b><span class="sm"> of ${g.of}</span>` : html`<span class="sm">open</span>` }
     const content = [
-      head({ back, title, line, right }),
+      head({ title, line, right }),
       models.length ? '' : noBrain(),
       busy ? note(html`<b>They take the benchmark.</b> ${last.step.total ? `${last.step.done} of ${last.step.total} answers are in.` : ''} Only copies take it. The real ones notice nothing.`, html`<button type="button" class="btn" onclick=${() => did(() => post(`/trials/${last.id}/stop`), 'Stopped. What is done stays.').then(() => cx.reload())}>Stop it</button>`)
         : last.state !== 'done' ? note(html`<b>${last.state === 'failed' ? 'It could not go on' : 'It stopped'}.</b> ${last.why ?? ''} It goes on with the same tasks.`, html`<button type="button" class="btn" onclick=${(e, b) => begin(b, `/trials/${last.id}/more`, {}, 'Go on').then((x) => x && cx.reload())}>Go on</button>`, last.state === 'failed') : '',
@@ -122,7 +122,7 @@ export default {
       fair ? others(r, runs, pick) : '', checks(cx, brought, models, busy), olds(runs, r, pick),
       r.method === 2 ? html`<p class="sm xb-f">Compare grades only when the benchmark and the model are the same. With another model the points are other points.</p>` : html`<p class="sm xb-f"><b>Old method.</b> This run is from before grades said what somebody adds to its model. Its points depend mostly on the model, so do not compare them with newer runs.</p>`,
     ]
-    return labPage(cx, 'tests', content, one(cx, r, row, part))
+    return labPage(cx, 'benchmarks', content, one(cx, r, row, part))
   },
 }
 

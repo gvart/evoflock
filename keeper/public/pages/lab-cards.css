@@ -1,0 +1,16 @@
+/* The cards of the lab (lab-cards.js). What they share with every other card is in base.css. */
+.lcx-c .k-in { gap: 14px } .lcx-c h3.lcx-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere } .lcx-c .k-who > .cr { flex: none }
+.lcx-c .k-num > :is(span, small) { font-size: var(--fs-1) } .lcx-c .k-num { flex: 1 1 82px } .lcx-c .k-num > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis } .lcx-c .k-nums { gap: var(--sp-3) var(--sp-4); align-items: flex-start }
+.lcx-i { display: grid; flex: none; color: var(--t2) } .lcx-w { flex: none; color: var(--t3); font-size: var(--fs-1) }
+.lcx-u { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px var(--sp-4); margin: 0; color: var(--t3); font-size: var(--fs-1); line-height: 1.45 } .lcx-u b { color: var(--t1); font-weight: var(--fw-3) } .lcx-u > span + span > b { margin-left: var(--sp-3) } div > .lcx-u { margin-top: 7px } .lcx-z > span { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
+.lcx-q { margin: 0; color: var(--t2); font-size: var(--fs-1); line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere } .lcx-q > span { color: var(--t1); font-weight: var(--fw-3) }
+.lcx-b { margin: 0; font-size: var(--fs-3); line-height: 1.4; color: var(--t2) } .lcx-c .k-says { overflow-wrap: anywhere }
+.lcx-c .ab2 { gap: 10px } .lcx-c .ab2 .vpl { aspect-ratio: 4 / 3 } .lcx-c .ab2 > div { position: relative; justify-content: flex-start; gap: var(--sp-1) } .lcx-a { left: var(--sp-2); top: var(--sp-2); font-size: var(--fs-1); pointer-events: none }
+.lcx-c .k-segs > .need { background: var(--need) } .lcx-c .k-segs { min-width: 0 } .lcx-c .k-segs > i { min-width: 2px } .lcx-c .k-steps { flex-wrap: wrap }
+.lcx-o { display: inline-flex; align-items: center; gap: 4px; margin-left: auto } .lcx-o:hover { text-decoration: underline } .m .lcx-o { min-height: var(--ctl) }
+.lcx-h h3 { font: var(--fw-4) var(--fs-5)/1.2 var(--f-title); overflow-wrap: anywhere } .lcx-h p { margin: 3px 0 0; color: var(--t2); font-size: var(--fs-1) } .lcx-h .ok { color: var(--ok-t) } .lcx-h .need { color: var(--need-t) }
+.lcx-p { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-1) } .lcx-p > li { display: grid; grid-template-columns: minmax(0, 1fr) auto 64px; gap: 4px var(--sp-3) } .lcx-p b { font-weight: var(--fw-3) } .lcx-p b + span { color: var(--t3); text-align: right }
+.lcx-l { position: relative; grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--tone-hi) } .lcx-l > i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--acc) } .lcx-l > u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--t1) }
+.lcx-f { display: flex; align-items: center; justify-content: center; gap: var(--sp-3); color: var(--t3) } .lcx-f > i { width: 50px; height: 46px; border: 2px dashed var(--edge); border-radius: var(--r-pebble) }
+/* two films in one card: what is needed to see them, the rest is on the large one */
+@container (max-width: 260px) { .lcx-c .vpb:not(:first-child):not(:last-child), .lcx-c .vpo { display: none } }

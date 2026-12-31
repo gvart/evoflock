@@ -7,12 +7,13 @@ import { byId, house, living, nameOf, takeDrafts, takeTraining } from '../lib/ho
 import { chip, empty } from '../lib/parts.js'
 import { purpose } from '../lib/purpose.js'
 import { when } from '../lib/time.js'
-import { atWork, choiceOf, chooseLink, doing, goesOn, inTurn, lineOf, newest, nextDay, pips, right, roundsOf, scored, standing, usedOf, verdict } from '../lib/trainings.js'
+import { atWork, choiceOf, chooseLink, goesOn, inTurn, lineOf, newest, nextDay, pips, right, roundsOf, scored, standing, usedOf, verdict } from '../lib/trainings.js'
 import { dialog, did, icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { inRow, liveWorks } from '../lib/works.js'
+import { inRow } from '../lib/works.js'
 import { askToTrain, inShort, madeBy } from './draft-parts.js'
 import { EMPTY } from './drafts.js'
+import { trainingCard } from './lab-cards.js'
 import { around, labPage, note } from './lab-parts.js'
 import { changeLimits } from './training-limits.js'
 
@@ -21,14 +22,6 @@ const and = (l) => l.join(', ').replace(/, ([^,]*)$/, ' and $1')
 const missing = (err) => { if (err.status === 404) return null; throw err }
 const pauseAll = (cx, paused) => did(() => put('/training', { paused }), paused ? 'All training waits. What was measured is kept.' : 'It goes on.').then(() => cx.reload())
 
-/** One that is measured right now: its task, and both side by side. */
-function live(cx, l, d) {
-  const v = newest(l), of = l.tests?.asked ?? 0, to = d ? cx.href('draft', { sub: [d.id, 'training'] }) : null, n = l.now
-  const lane = (marks, now, word) => html`${pips(marks, of, { now })}<b>${marks.length ? `${right(marks)} of ${marks.filter((x) => x !== null).length}` : word}</b>`
-  return html`<section class="k-card tr-lv" key=${l.id} aria-label=${`${l.name}, at work`}><header>${drafted(l.name, 48)}<div><h3 class="el">${l.name}</h3><p>${purpose(l)}<span>Version ${v.n}${n?.works ? `, pair ${n.works.pair} of ${n.works.of}` : n && n.doing !== 'writing' && of ? `, task ${Math.min(n.own.length && n.doing === 'own' ? n.own.filter((x) => x !== null).length + 1 : n.done + 1, n.of)} of ${n.doing === 'own' ? of : n.of}` : ''}</span></p></div>${to ? html`<a class="btn" href=${to} aria-label=${`Watch ${l.name}`}>Watch</a>` : ''}</header>
-<p class=${`${n?.task ? 'sf' : 'lead'} tr-q`}>${n?.task ? `“${n.task}”` : n?.doing === 'writing' ? 'Twenty tasks that nobody who trains it will see.' : n?.doing === 'briefs' ? 'Something new for each pair, which nobody who trains it sees before you chose.' : 'The next task is on its way.'}</p>
-${of ? html`<div class="tln"><b>The draft</b>${lane(n?.own ?? [], n?.doing === 'own', 'Next')}<span class="al">Model alone</span>${lane(n?.alone ?? [], n?.doing === 'alone', 'Next')}</div>` : liveWorks(l)}<p class="tnw"><i aria-hidden="true"></i>${doing(l)}</p></section>`
-}
 /** How one draft stands, as a row. */
 function row(cx, d, l) {
   const v = l && newest(l), s = l && scored(l), room = l && roomWith(l.by), choice = l && choiceOf(l), w = l?.work ? inRow(l) : null, to = cx.href('draft', { sub: l ? [d.id, 'training'] : d.id }), busy = cx.state.busy
@@ -65,7 +58,7 @@ export default {
         !t?.holds && t?.shut ? note(`The Lab has used its part of your plan, and leaves the rest to your agents. Training goes on by itself ${goesOn(t.shut)}.`) : '',
         ask ? note(`${nameOf(ask)} asks whether it may train its drafts.`, html`<a class="btn pri" href=${cx.href('talk', roomWith(ask.id) ? { sub: roomWith(ask.id).id } : {})}>Answer in Talk</a>`) : '',
         now.length || next.length ? html`<div class="tr-by">${who.map((id) => byId(id)).filter(Boolean).slice(0, 3).map((c) => creature(c, 30))}<p><b>${and(who.map((id) => nameOf(byId(id) ?? { id })))}</b> ${who.length === 1 ? 'trains' : 'train'} ${many(now.length + next.length, 'draft').toLowerCase()}. ${now.length ? `${many(now.length, 'is', 'are')} at work now${next.length ? `, ${many(next.length, 'waits its turn', 'wait their turn').toLowerCase()}` : ''}.` : 'None is at work now.'}</p>${limits}</div>` : lines.length ? html`<div class="tr-by"><p>Nothing is trained right now.</p>${limits}</div>` : '',
-        now.length ? html`<div class="tr-2">${now.map((x) => live(cx, x, of(x)))}</div>` : '',
+        now.length ? html`<div class="tr-2">${now.map((x) => trainingCard(cx, x, of(x), t))}</div>` : '',
         next.length ? html`<div class="tr-nx"><span class="sm">Next</span>${next.slice(0, 6).map((x) => { const d = of(x), inside = html`${drafted(x.name, 22)}${x.name}, version ${newest(x).n}`; return d ? html`<a class="k-chip" href=${cx.href('draft', { sub: [d.id, 'training'] })} key=${x.id}>${inside}</a>` : html`<span class="k-chip" key=${x.id}>${inside}</span>` })}</div>` : '',
         l.length ? html`<div class="tr-tb"><div class="tr-hd" aria-hidden="true"><span>All drafts</span><span></span><span>Done right, or chosen by you</span><span>Against the model alone</span><span>Last trained</span></div><ul class="un-l" aria-label="Drafts">${[...l].map((d) => [d, lineOf(d, lines)]).sort((a, b) => !!b[1] - !!a[1]).map(([d, x]) => row(cx, d, x))}</ul></div>` : '',
       ],

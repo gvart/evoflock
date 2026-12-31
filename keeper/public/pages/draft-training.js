@@ -19,11 +19,12 @@ export const sidesOf = (r) => { const side = (k) => r[k] ?? (r.now?.doing === k 
 const mark = (side, i) => { const s = side?.scores[i]; return s === null || s === undefined ? null : s >= 0.7 }
 const word = (m, on) => (m === null ? on ? 'At work' : 'Not yet' : m ? 'Right' : 'Not right')
 
+/** Stops one after asking; `then` once it is stopped. */
+export async function stopTraining(l, then) { if (await ask({ title: `Stop training ${l.name}?`, text: `${l.trainer ?? 'Its trainer'} is told, and trains it no further until you let it. What was measured stays.`, yes: 'Stop training', no: 'Let it go on' })) await did(() => post(`/training/${l.id}/stop`, {}), 'Stopped.').then(then) }
 /** What the person can do with the training: stop it, let it go on, or say something to the one that trains it. */
 export function buttons(cx, l) {
   const c = byId(l.by), again = () => cx.reload(), v = newest(l), off = l.stopped || v.state === 'failed' || v.state === 'stopped'
-  const stop = async () => { if (await ask({ title: `Stop training ${l.name}?`, text: `${l.trainer ?? 'Its trainer'} is told, and trains it no further until you let it. What was measured stays.`, yes: 'Stop training', no: 'Let it go on' })) await did(() => post(`/training/${l.id}/stop`, {}), 'Stopped.').then(again) }
-  return html`${off ? html`<button type="button" class="btn" onclick=${() => void did(() => post(`/training/${l.id}/go`, {}), 'It goes on.').then(again)}>${l.stopped ? 'Let it go on' : 'Try it again'}</button>` : html`<button type="button" class="btn" onclick=${() => void stop()}>Stop training</button>`}${c?.alive ? html`<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: c.id, about: `the training of ${l.name}` })}>${icon('talk', 18)}Tell ${nameOf(c)} something</button>` : ''}`
+  return html`${off ? html`<button type="button" class="btn" onclick=${() => void did(() => post(`/training/${l.id}/go`, {}), 'It goes on.').then(again)}>${l.stopped ? 'Let it go on' : 'Try it again'}</button>` : html`<button type="button" class="btn" onclick=${() => void stopTraining(l, again)}>Stop training</button>`}${c?.alive ? html`<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: c.id, about: `the training of ${l.name}` })}>${icon('talk', 18)}Tell ${nameOf(c)} something</button>` : ''}`
 }
 export const stateChip = (l) => (atWork(l) ? chip('In training', 'on', 'dot') : l.stopped ? chip('Training stopped') : inTurn(l) ? chip('Waits for its turn') : '')
 
