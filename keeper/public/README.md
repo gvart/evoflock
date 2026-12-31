@@ -113,6 +113,10 @@ What makes an app look as if nobody had thought about it, and is not used here:
 - a list of questions or places is lines, not a grid of cards with an icon on top;
 - facts beside each other are joined by a comma or stand apart, not by “ · ”.
 
+How a thing stands is drawn with the parts of `lib/drawn.js`, which `lib/parts.js` gives on: `whose` (the first line of a card), `live`, `segs` with `segWords`, `steps`, `chain`, `bars`, `curve2`, `ring`, `leaf`, `daybar`, `num`, `says`, `tick`, `av`. A card that shows the thing itself is `.k-up` with `.k-in` inside, media first; a small button is `.btn.xs`. They take plain values, so they can be tried without a browser (`test/drawn.test.ts`). Only what runs moves (`.k-run`, `--t-pulse`).
+
+A card that a plugin describes is drawn by `card(card, item, o)` of `lib/blocks.js` from the blocks of `docs/plugins.md`: media at the top, whose it is, then the blocks in the plugin's order, numbers and small facts beside each other, up to three buttons and the link to the service. Pictures come only through the home (`o.src`), only https addresses are opened, and a block without a value is left out. `test/blocks.test.ts` draws every card of every plugin in `keeper/plugins`; the blocks `places`, `rows`, `scenes`, `sound`, `spend` and `table` are not drawn yet.
+
 Something you need in `lib/` or a colour in `tokens.css`: add it at the end of the file in a small change, and don't alter what others use.
 
 ## Rules

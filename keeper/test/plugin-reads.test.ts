@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { builtIn, LIMITS, Reads, type Asking, type Kept } from '../src/plugin-reads.ts'
+import { builtIn, cardItem, cardOf, LIMITS, Reads, type Asking, type Kept } from '../src/plugin-reads.ts'
 import type { Plugin } from '../src/plugin.ts'
 
 const { plugins, bad } = builtIn(join(import.meta.dirname, '..', 'plugins'))
@@ -92,4 +92,24 @@ test('a connection is asked only so often in a day', async () => {
   assert.equal((await h.reads.get('c1', linear, 'issue', { id: 'TID-x' })).says, 'it was asked too often today')
   h.t.now += 86_400_000; await h.reads.get('c1', linear, 'issue', { id: 'TID-y' })
   assert.equal(h.asked.length, LIMITS.day + 1)
+})
+test('a link finds its card, and the card gets all its reads gave, a later one with what an earlier one picked', async () => {
+  const found = cardOf(plugins, 'https://linear.app/tide/issue/TID-31/clock-is-one-hour-late')!
+  assert.deepEqual([found.plugin.id, found.card, found.vars.id], ['linear', 0, 'TID-31'])
+  assert.equal(cardOf(plugins, 'https://example.com/tide/issue/TID-31'), null)
+  assert.equal(cardOf(plugins, 'http://linear.app/tide/issue/TID-31/x'), null)
+  const p = structuredClone(linear) as any
+  p.reads.issue.pick.team = 'team'; p.reads.states = { tool: 'list_issue_statuses', input: { team: '{team}' }, items: 'statuses', pick: { name: 'name' } }
+  p.reads.more = { tool: 'get_more', input: { id: '{id}' }, pick: { title: 'title', extra: 'extra' } }
+  p.cards[0].read = ['issue', 'more']; p.cards[0].lists = { all: 'states' }
+  let down = ''
+  const h = home((a) => { const t = (a as any).tool; if (t === down) throw new Error('down'); return t === 'get_issue' ? { title: 'Clock is one hour late', status: 'Todo', team: 'TID' } : t === 'get_more' ? { title: '', extra: 'x' } : { statuses: [{ name: 'Todo' }, { name: 'Done' }] } })
+  const got = (await cardItem(h.reads, 'c1', p, 0, found.vars))!
+  assert.deepEqual([got.item.title, got.item.extra, got.item.all, got.old], ['Clock is one hour late', 'x', [{ name: 'Todo' }, { name: 'Done' }], false])
+  assert.deepEqual(h.asked.at(-1), { tool: 'list_issue_statuses', input: { team: 'TID' } })
+  // a later read that fails takes nothing away; a first one that gives nothing means no card
+  down = 'get_more'; h.t.now += 10 * MIN
+  assert.equal((await cardItem(h.reads, 'c2', p, 0, found.vars))!.item.extra, undefined)
+  down = 'get_issue'
+  assert.equal(await cardItem(h.reads, 'c3', p, 0, found.vars), null)
 })

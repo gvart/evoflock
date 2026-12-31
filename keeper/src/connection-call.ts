@@ -11,6 +11,7 @@ import { api, appSecrets, botOf, lookAgain, mailsOf, ownersOf, projectsOf } from
 import { secretsOfGrant } from './grants.ts'
 import { serviceKey } from './service-keys.ts'
 import { githubNews, newsAsk } from './github-news.ts'
+import { askFor, askingOf } from './plugin-ask.ts'
 import { gitAddress, gitRoute } from './github-git.ts'
 import { AsksBack, partOf, sizeOfFile, Unsure, type At, type Back, type Delivers } from './tool-kit.ts'
 
@@ -410,6 +411,13 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       const c = readable().connections.find((x) => x.id === signed && kindFor(x)?.signs === 'service')
       if (!c) throw new Refused(404, 'no such connection')
       return json(res, await tryConnection(c, 20_000))
+    }
+    // what a plugin reads of a service a person signed in to: asked here, where its newest key is, and only ever by looking
+    const reader = /^\/read\/([a-z0-9]{1,40})$/.exec(address)?.[1]
+    if (reader && req.method === 'POST') {
+      const c = readable().connections.find((x) => x.id === reader && ['service', 'github'].includes(kindFor(x)?.signs ?? ''))
+      if (!c) throw new Refused(404, 'no such connection')
+      return json(res, { answer: await askFor(c, askingOf(await bodyOf(req, 64 * 1024))) })
     }
     const a = asks()
     if (!a) throw new Refused(503, 'what waits for a yes cannot be read')
