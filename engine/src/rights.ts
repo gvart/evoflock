@@ -102,7 +102,7 @@ export function rightsTools(server: McpServer, rights: RightsClient, send: (file
       name: z.string().min(1).max(60).describe("what the team looks after or builds, in a few plain words"),
       about: z.string().max(2000).describe("what your person wants, in their words as far as you can: the goal, what it must do, what it must never do"),
       team: z.array(z.object({ who: z.union([z.string(), z.number().int()]).describe("a name or number"), role: z.enum(["lead", "builder", "checker", "operator", "product"]) })).min(2).max(20),
-      repo: z.string().max(200).optional().describe("if it is at GitHub: like account/project. Those of the team who work in it need a GitHub connection that reaches it"),
+      repo: z.string().max(200).optional().describe("if it is at GitHub: like account/project. Those of the team who work in it need a GitHub connection that reaches it; you need none yourself. That you cannot open it says nothing: a private project answers \"not found\" to everyone without a connection. So do not tell your person or the team that GitHub is missing because of that; the one in charge finds out with its first step"),
       involve: z.array(z.string().min(1).max(300)).max(20).optional().describe("your person's own sentences about where they want to be asked"),
       endless: z.boolean().optional().describe("true when it has no end: something that is kept going and made better, week after week"),
       rhythm: z.object({ days: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).min(1).max(7), time: z.string().describe("like 09:00"), zone: z.string().describe("like Europe/Berlin"), report: z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]).describe("the day of the weekly report") }).optional().describe("with endless: on which days the team takes it up"),
@@ -113,7 +113,7 @@ export function rightsTools(server: McpServer, rights: RightsClient, send: (file
     async (a) => {
       const { files, ...rest } = a as { files?: string[] } & Record<string, unknown>;
       const r = await rights.handOver({ ...rest, ...(files?.length ? { files: await send(files) } : {}) });
-      return `It is handed over, as project ${String(r.project)}. ${JSON.stringify(String(r.lead))} is in charge and is asked for a plan now; the work begins with that plan, and nobody waits for a yes. Tell your person in a line or two that it runs, who is on it, and where they see it: under Work.`;
+      return `It is handed over, as project ${String(r.project)}. ${JSON.stringify(String(r.lead))} is in charge and is asked for a plan now; the work begins with that plan, and nobody waits for a yes. Tell your person in a line or two that it runs, who is on it, and where they see it: under Work. Ask them nothing more unless the team cannot go on without it: whether the team reaches the code is for the one in charge to find out, not for you to guess.`;
     });
   reg("propose_project", "Propose a project that is done together with others. Your person sees it on a card and presses yes or no. After a yes whoever leads it makes the plan with project_plan, and they look at that before anyone begins. You lead it yourself, or name in lead somebody of the team who is better at leading: then you have gathered what is needed, and they plan and look after the work. Give in files everything your person gave you for it, their example to follow above all: the whole team can open them, and whoever is called for a step gets them.",
     {
