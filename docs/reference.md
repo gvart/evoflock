@@ -1612,7 +1612,8 @@ pull requests, see how the checks went, open an issue or a pull request, and com
 **Whose name it carries.** Commits, pull requests and comments show `evoflock[bot]` at GitHub, and in the history of the project each commit has the name of the agent that made it.
 So you see at once what came from an agent, you can approve its pull requests yourself, and Evoflock appears among the contributors once its commits are on the main branch.
 Would you rather have it look like your own work in a project, choose "You" under "Shown as" on the page of the connection. Then all of it carries your name and your address without your mailbox
-(`<number>+<name>@users.noreply.github.com`). A change counts for what is made from then on. It starts with the next wake of an agent for commits, and at once for everything else.
+(`<number>+<name>@users.noreply.github.com`). A pull request by `evoflock[bot]` ends with a line that names you ("For @name, by an agent of theirs in Evoflock."), so that others in a shared
+project know who is behind it, also when you approve it yourself. An agent can't leave it out. A change counts for what is made from then on. It starts with the next wake of an agent for commits, and at once for everything else.
 While evoflock.com has no key of the app (`GITHUB_APP_KEY`), or a home speaks to a site from before this, everything is done in your name and the choice isn't shown.
 
 **What it can never do,** whatever is set: push to the main branch, push tags, change or delete a branch that isn't its own, merge its own work, or change files below `.github/workflows`.
@@ -1654,7 +1655,7 @@ A home brought back from a copy asks you to sign in again, because a key is made
 | `PATCH /api/connections/<id>` `{projects: {"<id>": "alone" or "ask" or "look"}}` | the setting of single projects |
 | `PATCH /api/connections/<id>` `{by: {"<id>": "app" or "me"}}` | whose name GitHub shows in single projects |
 
-Signing in, clone, push and a pull request were tried with a real account. Working as `evoflock[bot]` was tried with a stand-in for GitHub and real git only.
+Signing in, clone, push and a pull request were tried with a real account. As `evoflock[bot]`, a push and a draft pull request were tried with a real account too; merging and starting workflows only with a stand-in for GitHub.
 
 ## Telegram on your phone
 
