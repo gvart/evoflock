@@ -86,6 +86,14 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
     const afar = /\/creatures\/(h\d{1,6})(?::|%3[aA])(\d{1,4})$/.exec(at)
     const path = afar ? at.slice(0, afar.index) + '/creatures/1' : at
     if (path === PICTURES || path.startsWith(`${PICTURES}/`)) { await picture(req, res, path); return true }
+    // GET /api/plugin-card?link=…: what a link shows as a card of something that is connected; { card: null } when it is a plain link
+    if (path === '/api/plugin-card') {
+      if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
+      const r = await ask({ do: 'connection-card', link: q.get('link') ?? '', ...(q.get('fresh') === '1' ? { fresh: true } : {}) })
+      if (!r.ok || r.connect?.card === undefined) json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
+      else json(res, 200, { card: r.connect.card })
+      return true
+    }
     if (!/^\/api\/connection(s|-kinds)(\/|$)/.test(path)) return false
     const method = req.method ?? 'GET'
     const failed = (r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed', ...(r.connect?.wrong ? { wrong: r.connect.wrong } : {}) })

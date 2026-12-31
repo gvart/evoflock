@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { answerOf, fill, fillPath, news, shape, type Item, type Vars } from './plugin-read.ts'
+import { answerOf, fill, fillPath, linked, merged, news, shape, type Item, type Vars } from './plugin-read.ts'
 import { LIMITS as FORMAT, readPlugin, seconds, type Plugin, type Problem, type Read } from './plugin.ts'
 
 /** The plugins that come with the app, one folder each. One that does not hold is left out and named, so that a slip in one
@@ -15,6 +15,28 @@ export function builtIn(dir: string): { plugins: Plugin[]; bad: { id: string; pr
     if ('plugin' in got && got.plugin.id === id) plugins.push(got.plugin); else bad.push({ id, problems: 'problems' in got ? got.problems : [{ at: 'id', says: `the folder is called ${id}` }] })
   }
   return { plugins, bad }
+}
+
+/** The card a link belongs to, among the plugins that are connected: the first whose pattern fits, with what the link gives. */
+export function cardOf(plugins: Plugin[], link: string): { plugin: Plugin; card: number; vars: Vars } | null {
+  for (const plugin of plugins) for (const [card, c] of (plugin.cards ?? []).entries()) { const vars = linked(c, link); if (vars) return { plugin, card, vars } }
+  return null
+}
+/** Everything a card shows, from its reads in their order: a later one may want what an earlier one picked, and never wipes
+ *  it. A read that fails leaves the card with what the others gave; when the first one gives nothing at all, there is no
+ *  card, and the link stays a plain link. `lists` puts the items of another read into one field. */
+export async function cardItem(reads: Reads, connection: string, plugin: Plugin, card: number, vars: Vars, o: { fresh?: boolean } = {}): Promise<{ item: Item; old: boolean; at: number } | null> {
+  const c = plugin.cards?.[card]
+  if (!c) return null
+  let item: Item = { ...vars }, old = false, at = 0, any = false
+  for (const [i, name] of (Array.isArray(c.read) ? c.read : [c.read]).entries()) {
+    let got: Got
+    try { got = await reads.get(connection, plugin, name, item, o) } catch { if (i === 0) return null; continue }
+    if (got.items[0]) { item = merged(item, got.items[0]); any = true } else if (i === 0) return null
+    old ||= !!got.old; at = Math.max(at, got.at)
+  }
+  for (const [field, name] of Object.entries(c.lists ?? {})) { try { const got = await reads.get(connection, plugin, name, item, o); if (got.items.length) item[field] = got.items; old ||= !!got.old } catch { /* the card stands without it */ } }
+  return any ? { item, old, at } : null
 }
 
 /** What a read gave: its items, when they were asked, and how sure that is. `old`: the service did not answer this time, so
