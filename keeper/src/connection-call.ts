@@ -11,7 +11,7 @@ import { api, appSecrets, botOf, lookAgain, mailsOf, ownersOf, projectsOf } from
 import { secretsOfGrant } from './grants.ts'
 import { serviceKey } from './service-keys.ts'
 import { githubNews, newsAsk } from './github-news.ts'
-import { askFor, askingOf } from './extension-ask.ts'
+import { askFor, askingOf, pressFor } from './extension-ask.ts'
 import { gitAddress, gitRoute } from './github-git.ts'
 import { AsksBack, partOf, sizeOfFile, Unsure, type At, type Back, type Delivers } from './tool-kit.ts'
 
@@ -87,7 +87,7 @@ function deliveryFrom(v: Record<string, unknown>): Delivery {
 }
 type Count = (looks: boolean, path: string, does?: Does) => (status: number | null) => void
 const NEVER_THERE = /^(ENOTFOUND|ECONNREFUSED|EAI_AGAIN)$/
-type How = { gone?: AbortSignal; ms?: number; free?: boolean; /** programs of a stranger may make this call: every one needs a yes, also one that only looks, as an address can carry something out */ each?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null; /** whether a branch is one that whoever calls pushed */ mine?: (repo: number, branch: string) => boolean; delivery?: Delivers; /** the person's answer to what the service asked when this call was made before */ back?: { asked: Back; choice: string } }
+type How = { /** the signed-in person pressed a button of a card and said yes there: done in their name, whatever agents may do with this connection */ person?: boolean; gone?: AbortSignal; ms?: number; free?: boolean; /** programs of a stranger may make this call: every one needs a yes, also one that only looks, as an address can carry something out */ each?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null; /** whether a branch is one that whoever calls pushed */ mine?: (repo: number, branch: string) => boolean; delivery?: Delivers; /** the person's answer to what the service asked when this call was made before */ back?: { asked: Back; choice: string } }
 const inTime = (o: How) => { const late = AbortSignal.timeout(o.ms ?? MAX_MS); return { late, signal: AbortSignal.any([late, ...(o.gone ? [o.gone] : [])]) } }
 const atOf = (c: Connection, o: How, signal: AbortSignal): At => ({ values: c.values, signal, zone: o.zone ?? 'UTC', now: Date.now(), key: createHash('sha256').update(JSON.stringify([c.id, c.kind, c.values, o.who ?? ''])).digest('hex'), ...(o.held ? { held: o.held } : {}), ...(c.projects ? { projects: c.projects } : {}), ...(c.by ? { by: c.by } : {}), ...(o.mine ? { mine: o.mine } : {}), ...(o.delivery ? { delivery: o.delivery } : {}), ...(kindFor(c)?.signs === 'service' ? { fresh: (was?: string) => serviceKey(c.values, serviceOf(c), was) } : {}) })
 /** Whom somebody signed in at, for what is said about it. */
@@ -106,13 +106,14 @@ async function useTool(c: Connection, a: Call, may: May, o: How): Promise<Answer
   const { late, signal } = inTime(o), at = atOf(c, o, signal)
   let ready, shown: AskShown | undefined
   try {
-    ready = await readyTool(c.kind, a, at)
+    ready = await readyTool(c.kind, a, at, o.person === true)
     if (ready.only && !ready.looks) throw new Refused(403, SAY.look)
-    if (o.each && !(may === 'look' && !ready.looks) && a.method !== 'GET') shown = await ready.shows()
+    if (o.person) shown = undefined
+    else if (o.each && !(may === 'look' && !ready.looks) && a.method !== 'GET') shown = await ready.shows()
     else if (!ready.looks && !o.free && (may === 'ask' || (may === 'alone' && ready.always))) shown = await ready.shows()
   } catch (err) { throw wrongOf(c, err, late, false) }
   if (shown) throw new NeedsYes(ready.call, { does: ready.does, shown })
-  if (may === 'look' && !ready.looks) throw new Refused(403, SAY.look)
+  if (!o.person && may === 'look' && !ready.looks) throw new Refused(403, SAY.look)
   const ended = o.count?.(ready.looks, ready.path, ready.does)
   try {
     const r = await ready.run(o.back)
@@ -418,6 +419,13 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       const c = readable().connections.find((x) => x.id === reader && ['service', 'github'].includes(kindFor(x)?.signs ?? ''))
       if (!c) throw new Refused(404, 'no such connection')
       return json(res, { answer: await askFor(c, askingOf(await bodyOf(req, 64 * 1024))) })
+    }
+    // a button of a card that the signed-in person pressed: done here, where the newest key is, in their own name
+    const presser = /^\/press\/([a-z0-9]{1,40})$/.exec(address)?.[1]
+    if (presser && req.method === 'POST') {
+      const c = readable().connections.find((x) => x.id === presser && ['service', 'github'].includes(kindFor(x)?.signs ?? ''))
+      if (!c) throw new Refused(404, 'no such connection')
+      return json(res, await pressFor(c, await bodyOf(req, 64 * 1024)))
     }
     const a = asks()
     if (!a) throw new Refused(503, 'what waits for a yes cannot be read')

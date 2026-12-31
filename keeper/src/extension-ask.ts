@@ -28,3 +28,21 @@ export function askingOf(v: Record<string, unknown>): Asking {
   if (typeof v.get === 'string' && v.get.startsWith('/') && v.get.length <= 2000) return { get: v.get }
   throw new Refused(400, 'a tool with its input, or a path to get')
 }
+
+/** What came of a press: in words for the person, and what the service answered. */
+export type Pressed = { says: string; answer: unknown }
+/** Does what a button of a card says, for the signed-in person who pressed it and said yes: in their own name, and only where
+ *  connections are used. Of the app's own kinds only the tools made for a person's press are found (connection-tools.ts);
+ *  no agent's call ever comes this way. */
+export async function pressFor(c: Connection, v: Record<string, unknown>, ms = 30_000): Promise<Pressed> {
+  if (typeof v.tool !== 'string' || !/^[\w.:-]{1,100}$/.test(v.tool) || typeof v.input !== 'object' || v.input === null || Array.isArray(v.input)) throw new Refused(400, 'a tool with its input')
+  let r
+  try { r = await callWith(c, { method: 'POST', path: `/tools/${encodeURIComponent(v.tool)}`, body: Buffer.from(JSON.stringify(v.input)) }, { ms, person: true }) }
+  catch (err) { if (err instanceof Refused) throw err; throw new Refused(409, (err as Error).constructor.name === 'NeedsYes' ? `${c.name} wants you to confirm this itself. Do it there` : 'it could not be done') }
+  let text = r.body.toString('utf8')
+  if (r.headers['content-type'] === PARTS) { try { text = String(JSON.parse(text).text ?? '') } catch { /* then the words as they are */ } }
+  if (r.status !== 200) throw new Refused(502, text.trim().slice(0, 300) || `it answered with an error (${r.status})`)
+  let answer: unknown = text
+  try { answer = JSON.parse(text) } catch { /* words */ }
+  return { says: r.say ?? '', answer }
+}

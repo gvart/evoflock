@@ -1,8 +1,8 @@
 // Links in a chat that belong to something connected become its card (docs/extensions.md). The home says which link is which
 // card and what it shows; a link of nothing connected, or one whose service is silent, stays the plain link it is.
 import { html } from './view.js'
-import { get } from './api.js'
-import { card } from './blocks.js'
+import { get, post } from './api.js'
+import { card, put } from './blocks.js'
 
 const MAX = 3, KEEP = 300, AGAIN = 60_000
 /** link -> { card, at } once the home answered, { wait } while it is asked */
@@ -30,11 +30,33 @@ export function cardOfLink(link, again, ask = (l) => get(`/extension-card?link=$
 }
 /** Where the page gets a picture of a card: from the home, which asks only a host the extension names. */
 export const pictureOf = (extension, at) => (typeof at === 'string' && /^https:\/\//.test(at) ? `/api/extension-picture?extension=${encodeURIComponent(extension)}&at=${encodeURIComponent(at)}` : '')
-/** The cards under what somebody wrote: up to three. `sign(icon, size)` draws a connection's sign; `press(button, item)`
- *  does what a button says, where the page can. */
-export function linkCards(text, again, { sign = null, press = null, can = null, ask } = {}) {
+/** What a button with a tool is given, as the card on the screen fills it: the home compares it with what the service says now. */
+export const seenInput = (v, item) => (typeof v === 'string' ? put(v, item) : Array.isArray(v) ? v.map((x) => seenInput(x, item)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, seenInput(x, item)])) : v)
+/** After a press the card is asked for again, and stands as it was until the home answered. */
+const stale = (link) => { const k = known.get(link); if (k) known.set(link, { card: k.card ?? null, at: 0 }) }
+const pill = (cls, words, fn) => html`<button type="button" class=${cls} onclick=${fn}>${words}</button>`
+/** link -> how a press stands: { ask: n } the person is asked, { busy: n } it is being done, { said, bad } what came of it */
+const pressed = new Map()
+/** The cards under what somebody wrote: up to three. `sign(icon, size)` draws a connection's sign. `job(words)`: what the page
+ *  does with a button that gives work; without it such buttons are not shown. A button that changes something at the service asks
+ *  first, under the card, and says there what came of it. `send`: for a test. */
+export function linkCards(text, again, { sign = null, job = null, ask, send = (b) => post('/extension-press', b) } = {}) {
   const cards = linksIn(text).slice(0, MAX).map((link) => cardOfLink(link, again, ask)).filter(Boolean)
-  return cards.length ? html`<div class="k-lcs">${cards.map((c) => html`<div key=${`${c.extension}-${c.item.link}`}>${card({ show: c.show, buttons: c.buttons }, c.item, { sign: sign?.(c.connection.icon, 22) ?? '', name: c.name, from: c.connection.name === c.name ? '' : c.connection.name, old: c.old, src: (at) => pictureOf(c.extension, at), ...(press ? { press } : {}), ...(can ? { can } : {}) })}</div>`)}</div>` : ''
+  const one = (c) => {
+    const link = c.item.link, st = pressed.get(link) ?? {}, set = (v) => { pressed.set(link, v); if (pressed.size > KEEP) pressed.delete(pressed.keys().next().value); again?.() }
+    const n = st.ask ?? st.busy, b = Number.isInteger(n) ? c.buttons[n] : null
+    const go = async () => {
+      set({ busy: n })
+      try { const r = await send({ link, button: n, seen: seenInput(b.input ?? {}, c.item) }); stale(link); set({ said: r?.says || `${b.name}: done`, made: r?.link ?? null }) }
+      catch (err) { stale(link); set({ said: String(err?.message ?? 'It could not be done.'), bad: true }) }
+    }
+    const press = (x) => { if (typeof x.job === 'string') { const words = put(x.job, c.item); if (words) job(words) } else set({ ask: c.buttons.indexOf(x) }) }
+    const under = b && st.ask !== undefined ? html`<p class="k-yes" role="group" aria-label=${b.name}><span>${b.name} at ${c.name}, in your name?</span>${pill('btn xs pri', `Yes, ${b.name.toLowerCase()}`, go)}${pill('btn xs', 'No', () => set({}))}</p>`
+      : b && st.busy !== undefined ? html`<p class="k-yes" role="status"><span class="k-live"><i aria-hidden="true"></i>${b.name}</span></p>`
+      : st.said ? html`<p class=${`k-yes ${st.bad ? 'bad' : 'ok'}`} role="status"><span>${st.bad ? 'Not done: ' : ''}${st.said}</span>${st.made ? html`<a class="k-out" href=${st.made} target="_blank" rel="noopener noreferrer">Open it<span aria-hidden="true"> →</span></a>` : ''}</p>` : ''
+    return html`<div key=${`${c.extension}-${link}`}>${card({ show: c.show, buttons: c.buttons }, c.item, { sign: sign?.(c.connection.icon, 22) ?? '', name: c.name, from: c.connection.name === c.name ? '' : c.connection.name, old: c.old, src: (at) => pictureOf(c.extension, at), press, can: (x) => (typeof x.job === 'string' ? !!job : typeof x.tool === 'string' && !c.old && st.busy === undefined) })}${under}</div>`
+  }
+  return cards.length ? html`<div class="k-lcs">${cards.map(one)}</div>` : ''
 }
 /** For a test: nothing is known any more. */
-export const forgetCards = () => known.clear()
+export const forgetCards = () => { known.clear(); pressed.clear() }

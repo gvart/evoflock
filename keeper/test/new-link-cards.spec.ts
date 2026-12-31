@@ -12,7 +12,7 @@ const SHOT = 'https://opengraph.githubassets.com/1/gvart/tide-clock/pull/48', PN
 const CARD = { extension: 'github', name: 'GitHub', card: 0, connection: { id: 'c1', name: 'gvart', icon: 'github' }, old: false, at: Date.now(),
   show: [{ picture: '{shot}' }, { title: '{title}' }, { chip: '{state}' }, { text: '{from} into {into}' }, { person: '{by}' }, { checks: '{checks}' }, { number: '{files}', name: 'Files' }, { number: '{added}', name: 'Lines added' }, { number: '{removed}', name: 'Lines removed' }],
   buttons: [{ name: 'See the changes', open: `${PULL}/files` }, { name: 'Explain it to me', job: 'Read this pull request and tell me what it changes: {link}' }, { name: 'Merge', tool: 'merge', input: { number: '{number}' } }, { name: 'Open at GitHub', open: '{link}' }],
-  item: { link: PULL, shot: SHOT, title: 'fix: the clock shows <b>summer</b> time', state: 'Open', from: 'fix/summer', into: 'main', by: 'Robin', files: 3, added: 41, removed: 12,
+  item: { link: PULL, number: '48', shot: SHOT, title: 'fix: the clock shows <b>summer</b> time', state: 'Open', from: 'fix/summer', into: 'main', by: 'Robin', files: 3, added: 41, removed: 12,
     checks: [{ name: 'lint', state: 'passed' }, { name: 'types', state: 'passed' }, { name: 'build', state: 'passed' }, { name: 'unit tests', state: 'running' }, { name: 'e2e', state: '' }] } }
 
 test('a link of something connected becomes its card under the message; any other link stays a link', async ({ page }) => {
@@ -40,15 +40,26 @@ test('a link of something connected becomes its card under the message; any othe
   // its picture comes through the home, asked by the extension it belongs to
   await expect(card.locator('.k-media img')).toHaveAttribute('src', `/api/extension-picture?extension=github&at=${encodeURIComponent(SHOT)}`)
   expect(pictures).toEqual([`github ${SHOT}`])
-  // a button that gives work writes into the box and sends nothing; one that would change something at the service is not offered yet
-  await expect(card.getByRole('button', { name: 'Merge' })).toHaveCount(0)
+  // a button that changes something at the service asks first, does nothing on "No", and says what came of a yes
+  const presses: unknown[] = []
+  await page.route('**/api/extension-press', (route) => { presses.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true, says: 'Merged pull request 48 of gvart/tide-clock', link: null } }) })
+  const under = page.locator('.k-lcs .k-yes')
+  await card.getByRole('button', { name: 'Merge' }).click()
+  await expect(under).toContainText('Merge at GitHub, in your name?')
+  await under.getByRole('button', { name: 'No' }).click()
+  await expect(under).toHaveCount(0); expect(presses).toEqual([])
+  await card.getByRole('button', { name: 'Merge' }).click()
+  await under.getByRole('button', { name: 'Yes, merge' }).click()
+  await expect(under).toHaveText('Merged pull request 48 of gvart/tide-clock')
+  expect(presses).toEqual([{ link: PULL, button: 2, seen: { number: '48' } }])
+  // a button that gives work writes into the box and sends nothing
   await card.getByRole('button', { name: 'Explain it to me' }).click()
   await expect(page.locator('#tw')).toHaveValue(`Read this pull request and tell me what it changes: ${PULL}`)
   await expect(page.locator('#tw')).toBeFocused()
   await expect(page.locator('.tl > li[data-id]')).toHaveCount(1)
   // the words keep their links, and the card stays inside the column
   await expect(page.getByRole('link', { name: 'https://example.com/docs' })).toBeVisible()
-  expect(asked.sort()).toEqual([PULL, 'https://example.com/docs'].sort())
+  expect([...new Set(asked)].sort()).toEqual([PULL, 'https://example.com/docs'].sort())
   const box = (await card.boundingBox())!
   expect(box.width).toBeLessThanOrEqual(460)
   await page.locator('.k-lcs').screenshot({ path: '/tmp/link-card.png' })
