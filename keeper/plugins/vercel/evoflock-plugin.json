@@ -172,7 +172,9 @@
         "wrong": "errorMessage",
         "sha": "meta.githubCommitSha",
         "address": "url",
-        "made": "createdAt|created"
+        "made": "createdAt|created",
+        "project": "project.id|projectId",
+        "candidate": "isRollbackCandidate"
       },
       "words": {
         "state": {
@@ -221,6 +223,12 @@
       ],
       "buttons": [
         { "name": "Ask an agent about it", "job": "Look at this version and its log, and tell me whether it works: {link}" },
+        {
+          "name": "Go back to this version",
+          "if": "candidate",
+          "tool": "request_rollback",
+          "input": { "projectId": "{project}", "deploymentId": "dpl_{id}", "teamId": "{team}" }
+        },
         { "name": "Open in Vercel", "open": "{link}" }
       ],
       "every": "1m",

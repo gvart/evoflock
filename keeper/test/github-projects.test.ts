@@ -185,6 +185,12 @@ test('agents work as the app Evoflock, and in the name of the person where that 
   assert.equal(await by(at), 'Moss "the" first <99+evoflock[bot]@users.noreply.github.com>')
   assert.ok((await x.git(at, 'push', 'origin', 'fix/clock')).ok)
   assert.equal((await x.use('open_pull_request', { project: 'tide-clock', ...pr })).number, 12)
+  // who is behind it stands in it, once, and stays when the agent writes it anew
+  const line = 'For @gvart, by an agent of theirs in Evoflock.', words = `It was late.\n\n---\n${line}`
+  assert.equal(x.hub.sent.at(-1)!.body.body, words)
+  for (const description of ['It was late.', words]) { await x.use('change_pull_request', { project: 'tide-clock', number: 12, description }); assert.equal(x.hub.sent.at(-1)!.body.body, words) }
+  await x.use('change_pull_request', { project: 'tide-clock', number: 12, title: 'T' }); assert.deepEqual(x.hub.sent.at(-1)!.body, { title: 'T' })
+  x.hub.g.as.splice(2)
   await x.use('comment', { project: 'tide-clock', number: 12, text: 'Hi' })
   assert.deepEqual([x.hub.g.as, x.hub.g.app.made], [['app', 'app', 'app'], ['gvart/tide-clock']], 'one key for an hour')
   assert.match((await x.git(at, 'push', 'origin', 'fix/clock:main')).out, /nobody but your person changes main/)
@@ -198,11 +204,15 @@ test('agents work as the app Evoflock, and in the name of the person where that 
   assert.ok(await x.its.list()); x.hub.g.as.length = 0
   await x.commit(at, 'fix/clock')
   assert.equal(await by(at), 'Moss "the" first <4242+gvart@users.noreply.github.com>')
-  assert.ok((await x.git(at, 'push', 'origin', 'fix/clock')).ok); await x.use('comment', { project: 'tide-clock', number: 12, text: 'Hi' })
+  assert.ok((await x.git(at, 'push', 'origin', 'fix/clock')).ok); await x.use('change_pull_request', { project: 'tide-clock', number: 12, description: 'Mine' })
+  assert.equal(x.hub.sent.at(-1)!.body.body, 'Mine')
   const other = await x.clone('gvart/evoflock'); await x.commit(other, 'mine')
   assert.equal(await by(other), 'Moss "the" first <99+evoflock[bot]@users.noreply.github.com>')
   assert.ok((await x.git(other, 'push', 'origin', 'mine')).ok)
   assert.deepEqual(x.hub.g.as, ['me', 'me', 'app'])
+  // where the person is asked first, they read that line before they say yes
+  const r = await x.use('open_pull_request', { project: 'evoflock', branch: 'mine', title: 'T', description: 'D' }), ask = (await x.person('')).asks.find((a) => a.id === r.waits)!
+  assert.equal(ask.shown!.lines.find((l) => l.name === 'Last line')?.value, line)
 })
 
 test('no key of the app: without the site nothing is done in another name, and a site that makes none leaves it as it was', async (t) => {
@@ -317,6 +327,7 @@ test('anyone in the team takes back what went out: a pull request undoes it and 
   assert.deepEqual([r.taken_back, r.by, r.merged], [20, 21, true])
   assert.deepEqual(x.hub.sent.slice(-3).map((s) => s.path), ['POST /graphql', 'POST /repos/gvart/tide-clock/issues/21/comments', 'PUT /repos/gvart/tide-clock/pulls/21/merge'])
   assert.equal(x.hub.sent.at(-3)!.body.variables.id, 'PR_20')
+  assert.equal(x.hub.sent.at(-3)!.body.variables.body, 'Reverts #20')
   // one that is not merged has nothing to take back
   x.hub.g.pulls[30] = { sha: SHA }
   await tells(x, { passes: [], undo: [{ repo: 'gvart/tide-clock', number: 30, ...me }], operators: [] })
