@@ -68,12 +68,12 @@
 
 /* the parts of the page as cards: what is there, what it may use, the week, the team */
 .jbp .pjk { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; padding: var(--sp-4) 18px 18px; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface) } .jbp .pjk > .tx { align-self: flex-start } .jbp .pjk > .neh { margin: 0 }
-.jbp .jgt { display: grid; gap: 18px; min-width: 0 } .jbp .jmp { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) } .jbp .pjk .k-num > small { font-size: var(--fs-1) } .jbp .pjk .k-num > span { font-size: var(--fs-1) }
+.jbp .jgt { display: grid; gap: 18px; min-width: 0 } .jbp .jmp { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) }
 .jbp .pjl_ { display: grid; margin: 0; padding: 0; list-style: none } .jbp .pjl_ > li + li { border-top: 1px solid var(--line) } .jbp .pjl_ button { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 44px; padding: var(--sp-2) 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer } .jbp .pjl_ button:hover b { text-decoration: underline; text-underline-offset: 3px } .jbp .pjl_ b { display: block; font-size: var(--fs-2); font-weight: var(--fw-2); overflow-wrap: anywhere } .jbp .pjl_ button > span { min-width: 0 }
 .jbp .pjl_ i { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 50% } .jbp .pjl_ .ok { background: var(--ok); color: var(--bg) } .jbp .pjl_ .go { border: 3px solid var(--acc) }
 .jbp .pjb_ { align-self: flex-start; gap: var(--sp-1); margin: -4px 0 -6px -4px }
 .jbp .jrm > .jsp:not(.in) { padding: var(--sp-4) 18px; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface) } .jbp .jrm > .lnl { padding: 0 }
 .jbp .sls { border: 1px solid var(--line) }
-.jbp .pjf_ { display: grid; gap: var(--sp-1); min-width: 0; margin-top: -8px } .jbp .pjk .k-nums { gap: var(--sp-3) } .jbp .pjk .k-num > :is(span, small) { font-family: var(--f-text); letter-spacing: 0 }
+.jbp .pjf_ { display: grid; gap: var(--sp-1); min-width: 0; margin-top: -8px } .jbp .pjk .k-nums { gap: var(--sp-3) }
 /* a team that runs it by itself has much beside the board: these two stand under it */
 :root:not(.m) .jbp .jrm > .jgt { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start }
