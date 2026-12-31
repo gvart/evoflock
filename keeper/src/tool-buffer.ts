@@ -1,6 +1,6 @@
 import { seenAs } from './file-types.ts'
 import { Refused } from './formats.ts'
-import { answerOf, partOf, remembered, SIGN_AGAIN, sizeOf, sizeOfFile, Unsure, withSecret, type At, type File, type Line, type Tool } from './tool-kit.ts'
+import { answerOf, forgotten, partOf, remembered, SIGN_AGAIN, sizeOf, sizeOfFile, Unsure, withSecret, type At, type File, type Line, type Tool } from './tool-kit.ts'
 
 /** Instagram and TikTok through Buffer, a service for posting: both let only programs they have checked post for everyone to
  *  see, and Buffer is one of them. The person signs in to the accounts there; here is only the key of Buffer. */
@@ -99,6 +99,52 @@ const MEASURED: Record<string, string> = { averageTimeWatched: 'seconds_watched_
 const numbersOf = (p: Obj) => (Array.isArray(p.metrics) && p.metricsUpdatedAt ? { ...Object.fromEntries((p.metrics as Obj[]).filter((m) => /^\w{1,40}$/.test(String(m?.type)) && typeof m.value === 'number').map((m) => [MEASURED[m.type] ?? String(m.type).replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), Number((m.value as number).toFixed(1))])), as_of: p.metricsUpdatedAt } : null)
 const viewOf = (p: Obj, x: Account) => ({ id: p.id, account: x.name, on: SERVICES[x.service], state: p.status, text: p.text, link: p.externalLink ?? null, at: p.sentAt ?? p.dueAt ?? null, ...(p.error?.message ? { error: plain(p.error.message) } : {}) })
 
+const DAY = 86_400_000
+/** in the words of the app; a draft is nobody's news */
+const STATE: Record<string, string> = { scheduled: 'planned', needs_approval: 'waiting at Buffer', sending: 'on its way', sent: 'out', error: 'failed' }
+/** of several places, the one that says most about the whole post */
+const FIRST = ['failed', 'on its way', 'waiting at Buffer', 'planned', 'out']
+type Place = { place: string; account: string; state: string; at: string | null; link: string | null; /** views */ number: number | null; seconds_watched: number | null; likes: number | null; comments: number | null; error?: string }
+type Together = { id: string; /** of the post at each place */ ids: string[]; text: string; cover: string | null; state: string; at: string | null; link: string | null; on: string; views: number | null; places: Place[] }
+/** The words without hashtags: those are often different for each service. */
+const words = (s: unknown) => String(s ?? '').toLowerCase().replace(/#[\p{L}\p{N}_]+/gu, ' ').replace(/\s+/g, ' ').trim()
+const when = (p: Obj) => Date.parse(String(p.sentAt ?? p.dueAt ?? ''))
+const adds = (l: (number | null)[]) => (l.some((n) => n !== null) ? l.reduce<number>((a, n) => a + (n ?? 0), 0) : null)
+/** One post is often sent to each account by itself. Those with the same words, at most two days apart and on different accounts, are one. */
+export function together(all: { p: Obj; x: Account }[]): Together[] {
+  const groups: { p: Obj; x: Account }[][] = []
+  for (const one of [...all].sort((a, b) => (when(a.p) || 0) - (when(b.p) || 0) || (String(a.p.id) < String(b.p.id) ? -1 : 1))) {
+    const said = words(one.p.text), near = said ? groups.find((g) => words(g[0]!.p.text) === said && Math.abs(when(g[0]!.p) - when(one.p)) <= 2 * DAY && !g.some((o) => o.x.id === one.x.id)) : undefined
+    if (near) near.push(one); else groups.push([one])
+  }
+  return groups.map((g) => {
+    const places = g.map(({ p, x }): Place => { const n = numbersOf(p) as Record<string, number> | null, of = (k: string) => (typeof n?.[k] === 'number' ? n[k] : null); return { place: SERVICES[x.service]!, account: x.name, state: STATE[String(p.status)] ?? String(p.status), at: p.sentAt ?? p.dueAt ?? null, link: p.externalLink ?? null, number: of('views'), seconds_watched: of('seconds_watched_on_average'), likes: of('likes') ?? of('reactions'), comments: of('comments'), ...(p.error?.message ? { error: plain(p.error.message) } : {}) } })
+    const cover = g.map(({ p }) => String(p.assets?.[0]?.thumbnail ?? '')).find((u) => u.startsWith('https://')) ?? null
+    // the last one that goes out: before that the post is not out everywhere
+    const last = [...places].sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1)!
+    return { id: String(g[0]!.p.id), ids: g.map(({ p }) => String(p.id)), text: plain(g[0]!.p.text), cover, state: FIRST.find((s) => places.some((y) => y.state === s)) ?? places[0]!.state, at: last.at, link: places.find((y) => y.link)?.link ?? null, on: [...new Set(places.map((y) => y.place))].join(', '), views: adds(places.map((y) => y.number)), places }
+  }).sort((a, b) => String(b.at).localeCompare(String(a.at)))
+}
+/** What went out and what is planned, on all accounts. Buffer counts every question, on its free plan about 1,000 a month for an
+ *  account, so all of it is asked at once, and what several parts of the app want is asked once. */
+const recent = (at: At): Promise<{ posts: Together[]; note: string }> => remembered(at, 'recent', async () => {
+  const l = await remembered(at, 'accounts for a day', () => accounts(at), DAY)
+  if (!l.length) { forgotten(at, 'accounts for a day'); return { posts: [], note: NONE } }
+  const found: { p: Obj; x: Account }[] = []
+  let missing = ''
+  for (const organization of new Set(l.map((x) => x.organization))) {
+    const channelIds = l.filter((x) => x.organization === organization).map((x) => x.id)
+    const both = (more: string) => ask(at, `query($out: PostsInput!, $plan: PostsInput!) { out: posts(input: $out, first: 40) { edges { node { ${POST} assets { thumbnail } ${more} } } } plan: posts(input: $plan, first: 20) { edges { node { ${POST} assets { thumbnail } } } } }`, {
+      out: { organizationId: organization, sort: [{ field: 'dueAt', direction: 'desc' }], filter: { channelIds, status: ['sent', 'sending', 'error'] } }, plan: { organizationId: organization, sort: [{ field: 'dueAt', direction: 'asc' }], filter: { channelIds, status: ['scheduled', 'needs_approval'] } } })
+    let v: Obj
+    try { v = await both(NUMBERS) } catch (err) { if (!(err instanceof Refused) || err.status === 429 || err.message === keyBad(at)) throw err; v = await both(''); missing = err.message }
+    for (const e of [...(v.out?.edges ?? []), ...(v.plan?.edges ?? [])] as { node: Obj }[]) { const x = l.find((y) => y.id === e.node.channelId); if (x) found.push({ p: e.node, x }) }
+  }
+  return { posts: together(found), note: missing ? `The numbers could not be read: ${missing}` : 'number is the views at a place. views are those of all places together; the places count differently, so never compare one with the other. Buffer looks at the numbers once a day.' }
+}, 10 * 60_000)
+/** What names a post in its link at Instagram or TikTok. */
+const codeOf = (link: string | null) => /\/(?:reels?|p|tv|video|photo)\/([\w-]+)/.exec(link ?? '')?.[1] ?? null
+
 const line = (name: string, value: string): Line[] => [{ name, value }]
 export const BUFFERED: Tool[] = [
   { name: 'list_accounts', about: 'Shows the accounts on Instagram and TikTok that you can post to.', looks: true, input: {}, needs: [], async run(_a, at) { const l = await accounts(at); return answerOf(l.length ? { accounts: l.map((x) => ({ id: x.id, name: x.name, on: SERVICES[x.service], ...(x.trouble ? { trouble: x.trouble } : {}) })) } : { accounts: [], note: NONE }) } },
@@ -108,6 +154,16 @@ export const BUFFERED: Tool[] = [
       // the posts are worth showing without their numbers
       try { l = await posts(at, x.organization, x.id, 20, NUMBERS) } catch (err) { if (!(err instanceof Refused) || err.status === 429 || err.message === keyBad(at)) throw err; l = await posts(at, x.organization, x.id, 20); missing = err.message }
       return answerOf({ posts: l.map((p) => ({ ...viewOf(p, x), ...(p.status === 'sent' && !missing ? { numbers: numbersOf(p) } : {}) })), note: missing ? `The numbers could not be read: ${missing}` : `Buffer looks at the numbers once a day; null means not yet. A 0 can also mean that ${SERVICES[x.service]} did not say. Where in a video people leave is not shown for ${SERVICES[x.service]}: only its own app has that.` }) } },
+  { name: 'recent_posts', about: 'Shows what went out lately and what is planned, on all accounts together, the latest first. The same post on several accounts is one, with its state and numbers at each place.', looks: true, needs: [],
+    input: { words: { type: 'string', description: 'only those with these words', maxLength: 100 }, days_old: { type: 'integer', description: 'only those that are out everywhere since at least so many days', minimum: 1, maximum: 365 } },
+    async run(a, at) { const { posts: l, note } = await recent(at), w = String(a.words ?? '').toLowerCase().split(/\s+/).filter(Boolean); return answerOf({ posts: l.filter((p) => w.every((y) => p.text.toLowerCase().includes(y)) && (a.days_old === undefined || (p.state === 'out' && at.now - Date.parse(String(p.at)) >= Number(a.days_old) * DAY))), note }) } },
+  { name: 'one_post', about: 'Shows one of the latest posts by its link or its id, with its state and numbers at each place where it is.', looks: true, needs: [], input: { id: { type: 'string', description: 'its id, from post or recent_posts', maxLength: 100 }, code: { type: 'string', description: 'what names it in its link, after /reel/, /p/ or /video/', maxLength: 60 } },
+    async run(a, at) { const { posts: l, note } = await recent(at), p = l.find((x) => (a.id ? x.ids.includes(String(a.id)) : x.places.some((y) => a.code && codeOf(y.link) === a.code))); if (!p) throw new Refused(404, 'it is not among the latest posts that went out through Buffer; recent_posts shows them'); return answerOf({ ...p, note }) } },
+  { name: 'this_week', about: 'Shows the last seven days: how many posts went out, their views together, the best one, and what is planned next.', looks: true, input: {}, needs: [],
+    async run(_a, at) {
+      const { posts: l, note } = await recent(at), t = (p: Together) => Date.parse(String(p.at)), out = l.filter((p) => p.state === 'out' && at.now - t(p) < 7 * DAY), best = out.filter((p) => p.views !== null).sort((a, b) => b.views! - a.views!)[0], next = l.filter((p) => p.state === 'planned' && t(p) >= at.now).at(-1)
+      return answerOf({ posts: out.length, views: adds(out.map((p) => p.views)), best: best ? { text: best.text, link: best.link, cover: best.cover, views: best.views } : null, next: next ? { text: next.text, at: next.at, on: next.on } : null, note })
+    } },
   { name: 'post', about: 'Posts a video, or 1 to 10 pictures, on one account, for everyone to see. Your person sees it whole, and it goes out only after their yes.', looks: false, does: 'sends', files: true, large: true, always: true, wants: 'post on Instagram or TikTok',
     input: { account: { type: 'string', description: 'the id of an account, from list_accounts', maxLength: 100 }, text: { type: 'string', description: 'what stands under it, with its hashtags', maxLength: 2200 }, as: { type: 'string', description: 'only on Instagram: reel, post or story. A video is a reel and pictures are a post when left out', maxLength: 10 },
       made_with_ai: { type: 'boolean', description: 'true when a voice, a face or a scene in it looks real but was made or changed by AI: both services want to be told, and show it' } }, needs: ['account', 'made_with_ai'],
@@ -117,6 +173,7 @@ export const BUFFERED: Tool[] = [
     },
     async run(a, at, files) {
       const x = await accountOf(a, at), { film, type } = check(a, x, files), sent: { id: string; ready: boolean }[] = []
+      forgotten(at, 'recent')
       for (const f of files) sent.push(await upload(at, x.organization, f))
       const input = { channelId: x.id, text: a.text ?? '', schedulingType: 'automatic', mode: 'shareNow', needsApproval: false, aiAssisted: a.made_with_ai, assets: sent.map(({ id }) => (film ? { video: { id } } : { image: { id } })),
         metadata: x.service === 'instagram' ? { instagram: { type, shouldShareToFeed: type !== 'story', isAiGenerated: a.made_with_ai } } : { tiktok: { isAiGenerated: a.made_with_ai } } }

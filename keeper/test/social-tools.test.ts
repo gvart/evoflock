@@ -2,11 +2,13 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { readdirSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
+import { kindOf } from '../src/connection-kinds.ts'
+import type { Plugin } from '../src/plugin.ts'
 import { heldFiles } from '../src/held-files.ts'
 import { GOOGLE } from '../src/google-sign.ts'
 import { BUFFER } from '../src/tool-buffer.ts'
@@ -31,7 +33,7 @@ async function server(t: TestContext, answer: (req: IncomingMessage, res: Server
 const fail = (res: ServerResponse, status: number, v: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)) }
 
 async function google(t: TestContext) {
-  const g = { tokens: [] as Record<string, string>[], meta: null as any, got: Buffer.alloc(0), pieces: [] as string[], cover: null as Buffer | null, scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly', reports: [] as Record<string, string>[], noNumbers: null as unknown, young: false, broken: 0, slow: 0, ended: false, mute: false, made: 'asked', elsewhere: false }
+  const g = { tokens: [] as Record<string, string>[], meta: null as any, got: Buffer.alloc(0), pieces: [] as string[], cover: null as Buffer | null, scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly', reports: [] as Record<string, string>[], noNumbers: null as unknown, days: [] as unknown[][], seen: 'private', young: false, broken: 0, slow: 0, ended: false, mute: false, made: 'asked', elsewhere: false }
   const at = await server(t, async (req, res, u) => {
     const body = await all(req), bearer = req.headers.authorization
     if (u.pathname === '/token') {
@@ -50,12 +52,13 @@ async function google(t: TestContext) {
       if (g.young) return table([], [])
       // as YouTube gives it: a hundred points; many leave between 7 and 11 seconds, and one part is watched again
       if (q.dimensions === 'elapsedVideoTimeRatio') return table(['elapsedVideoTimeRatio', 'audienceWatchRatio', 'relativeRetentionPerformance'], Array.from({ length: 100 }, (_, i) => [(i + 1) / 100, i < 7 ? 1 - i * 0.005 : i < 11 ? 0.97 - (i - 6) * 0.08 : i === 60 ? 0.75 : 0.6 - i * 0.002, 0.4]))
-      if (q.dimensions === 'video') return table(['video', ...q.metrics!.split(',')], [['vid1234', 1204, 1100, 3230, 41, 41.234, 30, 4, 5, 6, 1]])
+      if (q.dimensions === 'day') return table(['day', ...q.metrics!.split(',')], g.days)
+      if (q.dimensions === 'video') { const n: Record<string, number> = { views: 1204, engagedViews: 1100, estimatedMinutesWatched: 3230, averageViewDuration: 41, averageViewPercentage: 41.234, likes: 30, comments: 4, shares: 5, subscribersGained: 6, subscribersLost: 1 }, l = q.metrics!.split(','); return table(['video', ...l], [['vid1234', ...l.map((k) => n[k])]]) }
       if (q.dimensions === 'insightTrafficSourceType') return table(['insightTrafficSourceType', 'views', 'estimatedMinutesWatched'], [['YT_SEARCH', 900, 2000], ['SOMETHING_NEW', 304, 1230]])
       if (q.dimensions === 'insightTrafficSourceDetail') return table(['insightTrafficSourceDetail', 'views'], [['tide clock', 700]])
       return table(['views'], [[1204]])
     }
-    if (u.pathname === '/api/videos') return { items: u.searchParams.get('id')!.split(',').filter((id) => id !== 'nobody1').map((id) => ({ id, contentDetails: { duration: 'PT1M40S' }, snippet: { title: 'One', channelId: id === 'others1' ? 'UC2' : 'UC1', publishedAt: new Date(Date.now() - 10 * 86_400_000 - 5000).toISOString() }, status: { privacyStatus: 'private', uploadStatus: 'processed' }, statistics: { viewCount: '3' }, processingDetails: { processingStatus: 'succeeded' } })) }
+    if (u.pathname === '/api/videos') return { items: u.searchParams.get('id')!.split(',').filter((id) => id !== 'nobody1').map((id) => ({ id, contentDetails: { duration: 'PT1M40S' }, snippet: { title: 'One', channelTitle: 'Tide and Clock', thumbnails: { medium: { url: 'https://i.ytimg.com/vi/x/mqdefault.jpg' } }, channelId: id === 'others1' ? 'UC2' : 'UC1', publishedAt: new Date(Date.now() - 10 * 86_400_000 - 5000).toISOString() }, status: { privacyStatus: g.seen, uploadStatus: 'processed' }, statistics: { viewCount: '3' }, processingDetails: { processingStatus: 'succeeded' } })) }
     if (u.pathname === '/upload/videos' && req.method === 'POST') { g.meta = { ...JSON.parse(body.toString()), size: Number(req.headers['x-upload-content-length']), type: req.headers['x-upload-content-type'] }; res.writeHead(200, { location: g.elsewhere ? 'http://127.0.0.2:9/x' : `${at}/upload/videos?upload_id=1` }); return void res.end() }
     if (u.pathname === '/upload/videos') {
       if (g.slow) await new Promise((r) => setTimeout(r, g.slow))
@@ -88,6 +91,18 @@ async function tube(t: TestContext, may = 'ask', more: { patient?: number } = {}
   const file = (name: string, data: Buffer) => { const f = join(x.w.m.root, name); writeFileSync(f, data); return f }
   const until = async (id: string) => { for (let i = 0; ; i++) { const a = (await x.person('')).asks.find((y) => y.id === id)!; if (a.state !== 'running') return a; if (i > 200) throw new Error('it never ends'); await new Promise((r) => setTimeout(r, 20)) } }
   return { ...x, g, sign, file, until, held: () => { try { return readdirSync(join(x.w.m.root, 'files')) } catch { return [] } } }
+}
+/** Every read of a plugin that comes with the app finds what it picks in what the tools really answer. */
+async function fills(plugin: string, use: (tool: string, input?: object) => Promise<any>, known: Record<string, string>) {
+  const p = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'plugins', plugin, 'evoflock-plugin.json'), 'utf8')) as Plugin
+  assert.equal(p.connect.sign === 'app' && p.guide, p.connect.sign === 'app' && kindOf(p.connect.kind)!.guide, 'agents are told the same')
+  const at = (v: any, path: string) => path.split('.').reduce((o, k) => o?.[k], v)
+  for (const [name, r] of Object.entries(p.reads!)) for (const read of [r].flat()) {
+    const v = await use(read.tool!, Object.fromEntries(Object.entries(read.input ?? {}).map(([k, x]) => [k, typeof x === 'string' ? x.replace(/\{(\w+)\}/g, (_, n: string) => known[n]!) : x])))
+    const from = read.items ? at(v, read.items) as any[] : [v]
+    assert.ok(from.length, `${name} has something`)
+    for (const [k, path] of Object.entries(read.pick)) assert.ok(from.some((x) => at(x, path) !== undefined), `${name}.${k}: ${path}`)
+  }
 }
 const SAID = { title: 'How a tide clock works', description: 'Here is why.', tags: ['tide', 'clock work'], made_with_ai: true, made_for_kids: false }
 
@@ -168,6 +183,31 @@ test('YouTube: how long people watch, where they leave and how they came, withou
   assert.equal((await x.use('video_numbers')).videos[0].note, 'no numbers yet')
   assert.match((await x.use('how_viewers_came')).note, /no numbers/)
   assert.equal((await x.person('')).asks.length, 0, 'looking needs no yes')
+})
+
+test('YouTube: one video at a glance, the channel beside the weeks before, and videos old enough to look at', async (t) => {
+  const x = await tube(t)
+  await (await x.sign()).end()
+  const v = await x.use('one_video', { id: 'vid1234' })
+  assert.deepEqual([v.yours, v.link, v.length, v.most_leave, v.percent_who_left_there, v.minutes_watched, v.curve.at(-1)], [true, 'https://youtu.be/vid1234', '1:40', '0:07 to 0:12', 39.2, 3230, { at: '1:40', value: 40.2 }])
+  const before = x.g.reports.length, other = await x.use('one_video', { id: 'others1' })
+  assert.deepEqual([other.yours, 'curve' in other, x.g.reports.length], [false, false, before], 'nobody else’s numbers are asked for')
+  await assert.rejects(x.use('one_video', { id: 'nobody1' }), /no such video/)
+  await assert.rejects(x.use('one_video', { id: 'vid1;a==b' }), /must be the id/)
+  const day = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString().slice(0, 10)
+  x.g.days = [[day(3), 100, 120, 5, 1], [day(30), 80, 60, 2, 0], [day(31), 40, 60, 1, 3]]
+  const c = await x.use('channel_numbers')
+  assert.deepEqual([c.from, c.to, c.views, c.hours_watched, c.subscribers_won, c.before], [day(30), day(3), 180, 3, 6, { views: 40, hours_watched: 1, subscribers_won: -2 }])
+  assert.deepEqual([c.per_day.length, c.per_day[0], c.per_day[1].value, c.per_day.at(-1)], [28, { at: day(30), value: 80 }, 0, { at: day(3), value: 100 }])
+  assert.equal((await x.use('video_numbers', { days_old: 3 })).videos.length, 0, 'it is private')
+  x.g.seen = 'public'
+  assert.equal((await x.use('video_numbers', { days_old: 3 })).videos.length, 1)
+  assert.equal((await x.use('video_numbers', { days_old: 11 })).videos.length, 0)
+  assert.deepEqual([(await x.use('find_videos', { words: 'ONE' })).videos.length, (await x.use('find_videos', { words: 'one two' })).videos.length], [1, 0])
+  await fills('youtube', x.use, { id: 'vid1234', q: 'one' })
+  x.g.noNumbers = { error: { errors: [{ reason: 'accessNotConfigured' }] } }
+  const bare = await x.use('one_video', { id: 'vid1234' })
+  assert.deepEqual([bare.title, bare.curve], ['One', []]); assert.match(bare.note, /could not be read/)
 })
 
 test('YouTube: without the numbers the channel still works, and it is said what is missing', async (t) => {
@@ -262,7 +302,7 @@ test('large files: only for who may, within limits, and gone when nothing waits 
 })
 
 async function buffer(t: TestContext) {
-  const b = { posts: [] as any[], files: [] as { name: string; organization: string; data: Buffer }[], channels: [{ id: 'ch1', name: 'tide', displayName: 'Tide', service: 'instagram' }, { id: 'ch2', name: 'tidetok', service: 'tiktok' }, { id: 'ch3', name: 'x', service: 'twitter' }, { id: 'ch4', name: 'gone', service: 'tiktok', isDisconnected: true }] as any[], notReady: 0, state: 'sent', lost: 0, numbers: 'yes' as 'yes' | 'not yet' | 'no' }
+  const b = { out: [] as any[], plan: [] as any[], asked: 0, posts: [] as any[], files: [] as { name: string; organization: string; data: Buffer }[], channels: [{ id: 'ch1', name: 'tide', displayName: 'Tide', service: 'instagram' }, { id: 'ch2', name: 'tidetok', service: 'tiktok' }, { id: 'ch3', name: 'x', service: 'twitter' }, { id: 'ch4', name: 'gone', service: 'tiktok', isDisconnected: true }] as any[], notReady: 0, state: 'sent', lost: 0, numbers: 'yes' as 'yes' | 'not yet' | 'no' }
   let open: { size: number; name: string; organization: string; data: Buffer } | null = null
   const about = (req: IncomingMessage) => { const m = Object.fromEntries(String(req.headers['upload-metadata']).split(',').map((x) => x.split(' ')).map(([k, v]) => [k, Buffer.from(v!, 'base64').toString()])); return { size: Number(req.headers['upload-length']), name: m.filename!, organization: m.organizationId! } }
   const at = await server(t, async (req, res, u) => {
@@ -286,6 +326,7 @@ async function buffer(t: TestContext) {
       if (b.notReady && b.notReady-- > 1) return { data: { createPost: { __typename: 'InvalidInputError', message: 'asset is still processing' } } }
       b.posts.push(i); return { data: { createPost: { __typename: 'PostActionSuccess', post: { id: `p${b.posts.length}` } } } }
     }
+    if (query.includes('plan: posts(')) { b.asked++; const nodes = (l: any[]) => ({ edges: l.map((node) => ({ node })) }); return { data: { out: nodes(b.out), plan: nodes(b.plan) } } }
     if (query.includes('metrics') && b.numbers === 'no') return { errors: [{ message: 'metrics are not for this key' }] }
     const said = !query.includes('metrics') ? {} : b.numbers === 'yes' ? { metricsUpdatedAt: '2026-12-29T04:00:00Z', metrics: [{ type: 'views', value: 3310, unit: 'count' }, { type: 'averageTimeWatched', value: 7.4567, unit: 'count' }, { type: 'engagementRate', value: 4.25, unit: 'percentage' }] } : { metricsUpdatedAt: null, metrics: null }
     if (query.includes('posts(')) return { data: { posts: { edges: b.posts.map((p, n) => ({ node: { id: `p${n + 1}`, status: b.state, text: p.text, ...said, ...(b.state === 'sent' ? { externalLink: 'https://www.instagram.com/reel/1' } : { error: { message: 'the video is too long' } }) } })).reverse() } } }
@@ -326,6 +367,31 @@ test('Instagram and TikTok: through Buffer, each post after a yes, with its file
   assert.deepEqual([no.state, no.say], ['failed', 'tidetok on TikTok did not take it: the video is too long'])
   assert.deepEqual([b.posts[1].assets, b.posts[1].metadata, b.files.length], [[{ image: { id: 'as2' } }, { image: { id: 'as3' } }], { tiktok: { isAiGenerated: false } }, 3])
   assert.equal((await x.use('find_posts', { account: 'ch1' })).posts[0].error, 'the video is too long')
+})
+
+test('Instagram and TikTok: one post on two accounts is one, and all parts of the app ask Buffer once', async (t) => {
+  const b = await buffer(t), x = await world(t, 'buffer', { secret: 'SENTINEL-buffer-key' }, 'look')
+  const ago = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString(), n = (views: number) => ({ metricsUpdatedAt: ago(0), metrics: [{ type: 'views', value: views }, { type: 'averageTimeWatched', value: 7 }] })
+  b.out = [
+    { id: 'a1', status: 'sent', channelId: 'ch1', text: 'Low tide in one minute #reels', sentAt: ago(2), externalLink: 'https://www.instagram.com/reel/Cx_1-a/', assets: [{ thumbnail: 'https://files.example/a.jpg' }], ...n(100) },
+    { id: 'a2', status: 'sent', channelId: 'ch2', text: 'Low tide in one minute #fyp', sentAt: ago(1.5), externalLink: 'https://www.tiktok.com/@tide/video/73', ...n(300) },
+    { id: 'a3', status: 'sent', channelId: 'ch1', text: 'Low tide in one minute', sentAt: ago(20), ...n(5000) },
+    { id: 'a4', status: 'error', channelId: 'ch2', text: 'Moon', dueAt: ago(1), error: { message: 'too long' } },
+  ]
+  b.plan = [{ id: 'p1', status: 'scheduled', channelId: 'ch1', text: 'Spring tide', dueAt: ago(-1) }, { id: 'p2', status: 'scheduled', channelId: 'ch1', text: 'Neap tide', dueAt: ago(-3) }]
+  const l = (await x.use('recent_posts')).posts
+  assert.deepEqual(l.map((p: any) => [p.id, p.state, p.on, p.views]), [['p2', 'planned', 'Instagram', null], ['p1', 'planned', 'Instagram', null], ['a4', 'failed', 'TikTok', null], ['a1', 'out', 'Instagram, TikTok', 400], ['a3', 'out', 'Instagram', 5000]])
+  assert.deepEqual([l[3].cover, l[3].places.map((p: any) => [p.place, p.number, p.seconds_watched])], ['https://files.example/a.jpg', [['Instagram', 100, 7], ['TikTok', 300, 7]]])
+  assert.deepEqual((await x.use('recent_posts', { days_old: 1 })).posts.map((p: any) => p.id), ['a1', 'a3'])
+  assert.deepEqual((await x.use('recent_posts', { words: 'moon' })).posts.map((p: any) => p.id), ['a4'])
+  for (const code of ['Cx_1-a', '73']) assert.equal((await x.use('one_post', { code })).id, 'a1')
+  assert.equal((await x.use('one_post', { id: 'a2' })).id, 'a1', 'the id at any of its places')
+  await assert.rejects(x.use('one_post', {}), /not among the latest posts/)
+  await assert.rejects(x.use('one_post', { code: 'other' }), /not among the latest posts/)
+  const w = await x.use('this_week')
+  assert.deepEqual([w.posts, w.views, w.best.text, w.next.text], [1, 400, 'Low tide in one minute #reels', 'Spring tide'])
+  await fills('buffer', x.use, { id: 'a1', code: '73', q: 'tide' })
+  assert.equal(b.asked, 1, 'its free plan answers about a thousand times a month')
 })
 
 test('Instagram and TikTok: a wrong key is said without saying it', async (t) => {

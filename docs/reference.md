@@ -1519,8 +1519,8 @@ You sign in at the service itself, never here: the app keeps no password of thes
 
 | Kind | What you enter | What a creature can do |
 |---|---|---|
-| **YouTube** | nothing, you sign in with Google. Or a Client ID and Client secret of your own from Google first | `my_channel`, `find_videos`, the numbers with `video_numbers`, `where_viewers_leave` and `how_viewers_came`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
-| **Instagram and TikTok** | nothing, you sign in at Buffer, where you connected your accounts. Or a key of Buffer | `list_accounts`, `find_posts` with the numbers of each post, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
+| **YouTube** | nothing, you sign in with Google. Or a Client ID and Client secret of your own from Google first | `my_channel`, `find_videos`, the numbers with `video_numbers`, `where_viewers_leave` and `how_viewers_came`, one video at a glance with `one_video`, the whole channel beside the weeks before with `channel_numbers`, and after your yes `upload_video` with title, description, tags, cover and who can see it: `private` unless it says otherwise |
+| **Instagram and TikTok** | nothing, you sign in at Buffer, where you connected your accounts. Or a key of Buffer | `list_accounts`, `find_posts` with the numbers of each post, what is out and planned on all accounts with `recent_posts`, `one_post` and `this_week`, and after your yes `post`: one video, or 1 to 10 pictures, seen by everyone |
 | **Bluesky** | your name there, such as `robin.bsky.social`, and an [app password](https://bsky.app/settings/app-passwords) | `my_account`, `find_posts` and `read_answers`, and after your yes `post`: up to 300 letters, also with up to 4 pictures (2 MB each) or one video (mp4, 300 MB), or as an answer to a post |
 
 **YouTube with a key of your own**, about five minutes, once. You only need it when you don't want to use Evoflock's:
