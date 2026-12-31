@@ -4,6 +4,7 @@ import { caretaker } from '../lib/caretaker.js'
 import { house, nameOf } from '../lib/house.js'
 import { features, FEATURES, setOf } from '../lib/features.js'
 import { setTheme, theme } from '../lib/look.js'
+import { seen } from '../lib/own-look.js'
 import { did, isPhone, keys, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { beginDesktop, desktopFirst, desktopKey, desktopVersions, endDesktop, themeToo } from './app-desktop.js'
@@ -33,7 +34,8 @@ export default {
     const n = features().length, phone = isPhone(), { tg, site } = cx.data
     return frame(cx, { title: 'This app', line: 'How it looks, and what is only for you.', body: html`<div class="asg aps">
 ${desktopFirst(cx)}<section><h2 class="h2">Look</h2><div class="asr"><span><b>Light or dark</b><span class="sm">Only on this device.</span></span>${pick({ label: 'Light or dark', value: theme() === 'system' ? cx.state.desk?.prefs.theme ?? 'system' : theme(), options: [{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Like the computer' }], onchange: (t) => { setTheme(t); themeToo(cx, t) } })}</div>
-${leads(cx, 'features', 'Features', `${n === FEATURES.length ? 'All' : n} of ${FEATURES.length} switched on${setOf() ? `: ${setOf().name.toLowerCase()}` : ''}. On every device.`, 'Change')}</section>
+${leads(cx, 'features', 'Features', `${n === FEATURES.length ? 'All' : n} of ${FEATURES.length} switched on${setOf() ? `: ${setOf().name.toLowerCase()}` : ''}. On every device.`, 'Change')}
+${leads(cx, 'changes', 'Extensions for your app', seen() ? `${seen().name} gives it its look.` : 'Other colours and corners, from an extension.')}</section>
 <section><h2 class="h2">You</h2>${leads(cx, 'phone', 'Your phone', tg?.person ? 'Connected through Telegram.' : 'Reach them from Telegram.')}${leads(cx, 'account', 'Evoflock account', site?.state === 'in' ? 'Signed in. You can share agents.' : 'For sharing agents with others.')}</section>
 ${password(cx)}
 ${phone && !cx.state.desk ? '' : html`<section class="apk"><h2 class="h2">Keys</h2>${desktopKey(cx)}${phone ? '' : keys.map(([k, what]) => html`<div class="asr"><span>${what}</span><kbd>${k}</kbd></div>`)}</section>`}

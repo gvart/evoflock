@@ -1612,7 +1612,8 @@ pull requests, see how the checks went, open an issue or a pull request, and com
 **Whose name it carries.** Commits, pull requests and comments show `evoflock[bot]` at GitHub, and in the history of the project each commit has the name of the agent that made it.
 So you see at once what came from an agent, you can approve its pull requests yourself, and Evoflock appears among the contributors once its commits are on the main branch.
 Would you rather have it look like your own work in a project, choose "You" under "Shown as" on the page of the connection. Then all of it carries your name and your address without your mailbox
-(`<number>+<name>@users.noreply.github.com`). A change counts for what is made from then on. It starts with the next wake of an agent for commits, and at once for everything else.
+(`<number>+<name>@users.noreply.github.com`). A pull request by `evoflock[bot]` ends with a line that names you ("For @name, by an agent of theirs in Evoflock."), so that others in a shared
+project know who is behind it, also when you approve it yourself. An agent can't leave it out. A change counts for what is made from then on. It starts with the next wake of an agent for commits, and at once for everything else.
 While evoflock.com has no key of the app (`GITHUB_APP_KEY`), or a home speaks to a site from before this, everything is done in your name and the choice isn't shown.
 
 **What it can never do,** whatever is set: push to the main branch, push tags, change or delete a branch that isn't its own, merge its own work, or change files below `.github/workflows`.
@@ -1654,7 +1655,7 @@ A home brought back from a copy asks you to sign in again, because a key is made
 | `PATCH /api/connections/<id>` `{projects: {"<id>": "alone" or "ask" or "look"}}` | the setting of single projects |
 | `PATCH /api/connections/<id>` `{by: {"<id>": "app" or "me"}}` | whose name GitHub shows in single projects |
 
-Signing in, clone, push and a pull request were tried with a real account. Working as `evoflock[bot]` was tried with a stand-in for GitHub and real git only.
+Signing in, clone, push and a pull request were tried with a real account. As `evoflock[bot]`, a push and a draft pull request were tried with a real account too; merging and starting workflows only with a stand-in for GitHub.
 
 ## Telegram on your phone
 
@@ -2274,6 +2275,35 @@ Programs often need packages from npm (Node) or PyPI (Python). An agent asks for
 What this can't promise: a package is a program by somebody else. Its checksum says that it is the one from npm or PyPI, not that it is harmless. When a program uses it, it can do what that agent can do, and no more.
 
 They are fetched in a container where nobody lives, so a home without containers can't do this. `GET /api/packages` lists them, `DELETE /api/packages/<id>` removes one set, and `DELETE /api/packages/unused` all that nobody uses.
+
+## Extensions that change the app
+
+An extension can change Evoflock itself, not only add a service. The first kind is built: a look, which gives the app other
+colours and corners. Pages of the app's blocks, whole screens and screens with code of their own in a closed frame follow.
+
+**Settings, This app, Extensions for your app** (`#/changes`) lists the looks this home keeps. "Add a look from a file" takes an
+extension's file (`evoflock-extension.json`) that has a `look`:
+
+```json
+{ "name": "Paper look", "look": { "dark": { "bg": "#1D1B17", "surface": "#262320", "r-3": "10px" }, "light": { "bg": "#F4EFE4" } } }
+```
+
+- A look is a list of values and nothing else. A name is one of the app's colours (`bg`, `surface`, `raised`, `line`, `t1` to
+  `t3`, `acc`, `ok`, `warn`, `danger`, `key`, the sky and the hills; `keeper/src/look-rules.ts` has all of them) or a corner
+  (`r-1`, `r-2`, `r-3`). A colour is written as `#RRGGBB`, a corner as a length up to 16, 24 and 32 px. No code runs and
+  nothing is fetched.
+- The home refuses a look that is hard to use, and says why in sentences: text under 4.5 to 1 on its ground, words on a button
+  that can't be read, or green, amber, red and blue that look alike, since each of them means one thing.
+- **You try it first.** A new look shows only in the window you are in, with a bar that counts down. After 30 seconds the app
+  goes back by itself, so a look that turns out badly can't stay. "Keep it" switches it on for every device; one look is on at
+  a time. "Switch off" brings the app's own look back.
+- **Open without extensions.** The button on the same page, the address `#/plain`, and in the desktop app the View menu or
+  Shift+Ctrl+E (Shift+Command+E on a Mac) show the app as it is by itself, in that window. Nothing is removed. The desktop app
+  handles the key itself, so nothing inside the page can stand in its way.
+
+For other programs: `GET /api/looks` gives `{ list, on }`, `POST /api/looks` takes the file and answers with `problems` when it
+is refused, `PUT /api/looks/on` takes `{ "id": … }` or `{ "id": null }`, `DELETE /api/looks/<id>` removes one. The looks are in
+`app-looks.json` beside the home's settings, so a backup takes them along.
 
 ## A backup, and moving house
 
