@@ -2,7 +2,7 @@
   "plugin": 1,
   "id": "jira",
   "name": "Jira",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "maker": "Evoflock",
   "about": "Issues and team pages",
   "connect": { "sign": "mcp", "at": "https://mcp.atlassian.com/v2/mcp", "reads": "https://mcp.atlassian.com/v2/mcp?tools=all" },
@@ -15,18 +15,19 @@
   "reads": {
     "sites": { "tool": "getAccessibleAtlassianResources", "items": ".", "pick": {"id": "cloudId|id", "name": "name", "link": "url"} },
     "projects": { "tool": "listJiraProjects", "input": {"cloudId": "{site}"}, "items": "values|projects", "pick": {"key": "key", "name": "name"} },
-    "mine": { "tool": "searchJiraIssuesUsingJql", "input": {"cloudId": "{site}", "jql": "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC", "maxResults": 50}, "items": "issues.nodes|issues", "pick": {"id": "key", "title": "fields.summary", "state": "fields.status.name", "kind": "fields.issuetype.name", "owner": "fields.assignee.displayName", "link": "webUrl"}, "every": "5m" },
-    "strip": { "tool": "searchJiraIssuesUsingJql", "input": {"cloudId": "{site}", "jql": "project = \"{project}\" AND (statusCategory != Done OR updated >= -14d) ORDER BY updated DESC", "maxResults": 50}, "items": "issues.nodes|issues", "pick": {"id": "key", "title": "fields.summary", "state": "fields.status.name", "kind": "fields.issuetype.name", "owner": "fields.assignee.displayName", "link": "webUrl"}, "every": "5m" },
+    "mine": { "tool": "searchJiraIssuesUsingJql", "input": {"cloudId": "{site}", "jql": "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC", "maxResults": 50, "fields": ["summary", "status", "issuetype", "priority", "labels", "assignee"]}, "items": "issues.nodes|issues", "pick": {"id": "key", "title": "fields.summary", "state": "fields.status.name", "kind": "fields.issuetype.name", "owner": "fields.assignee.displayName", "link": "webUrl", "priority": "fields.priority.name", "labels": "fields.labels"}, "every": "5m" },
+    "strip": { "tool": "searchJiraIssuesUsingJql", "input": {"cloudId": "{site}", "jql": "project = \"{project}\" AND (statusCategory != Done OR updated >= -14d) ORDER BY updated DESC", "maxResults": 50, "fields": ["summary", "status", "issuetype", "priority", "labels", "assignee"]}, "items": "issues.nodes|issues", "pick": {"id": "key", "title": "fields.summary", "state": "fields.status.name", "kind": "fields.issuetype.name", "owner": "fields.assignee.displayName", "link": "webUrl", "priority": "fields.priority.name", "labels": "fields.labels"}, "every": "5m" },
     "labelled": { "tool": "searchJiraIssuesUsingJql", "input": {"cloudId": "{site}", "jql": "labels = evoflock AND statusCategory != Done ORDER BY updated DESC", "maxResults": 50}, "items": "issues.nodes|issues", "pick": {"id": "key", "title": "fields.summary", "state": "fields.status.name", "kind": "fields.issuetype.name", "owner": "fields.assignee.displayName", "link": "webUrl"}, "every": "5m" },
-    "issue": { "tool": "searchJiraIssuesUsingJql", "input": {"cloudId": "{site}", "jql": "key = \"{key}\"", "maxResults": 1}, "items": "issues.nodes|issues", "pick": {"id": "key", "title": "fields.summary", "state": "fields.status.name", "kind": "fields.issuetype.name", "owner": "fields.assignee.displayName", "link": "webUrl"} },
-    "find": { "tool": "searchJiraIssuesUsingJql", "input": {"cloudId": "{site}", "jql": "text ~ \"{q}*\" ORDER BY updated DESC", "maxResults": 8}, "items": "issues.nodes|issues", "pick": {"id": "key", "title": "fields.summary", "state": "fields.status.name", "kind": "fields.issuetype.name", "owner": "fields.assignee.displayName", "link": "webUrl"} }
+    "issue": { "tool": "searchJiraIssuesUsingJql", "input": {"cloudId": "{site}", "jql": "key = \"{key}\"", "maxResults": 1, "fields": ["summary", "status", "issuetype", "priority", "labels", "assignee"]}, "items": "issues.nodes|issues", "pick": {"id": "key", "title": "fields.summary", "state": "fields.status.name", "kind": "fields.issuetype.name", "owner": "fields.assignee.displayName", "link": "webUrl", "priority": "fields.priority.name", "labels": "fields.labels"} },
+    "find": { "tool": "searchJiraIssuesUsingJql", "input": {"cloudId": "{site}", "jql": "text ~ \"{q}*\" ORDER BY updated DESC", "maxResults": 8, "fields": ["summary", "status", "issuetype", "priority", "labels", "assignee"]}, "items": "issues.nodes|issues", "pick": {"id": "key", "title": "fields.summary", "state": "fields.status.name", "kind": "fields.issuetype.name", "owner": "fields.assignee.displayName", "link": "webUrl", "priority": "fields.priority.name", "labels": "fields.labels"} },
+    "open": { "tool": "searchJiraIssuesUsingJql", "input": {"cloudId": "{site}", "jql": "project = \"{project}\" AND statusCategory != Done ORDER BY updated DESC", "maxResults": 50}, "items": "issues.nodes|issues", "pick": {"id": "key", "title": "fields.summary", "state": "fields.status.name"}, "every": "1h" }
   },
   "cards": [
-    { "link": "https://*.atlassian.net/browse/{key}", "read": "issue", "show": [{"text": "{key}"}, {"title": "{title}"}, {"chip": "{state}"}, {"text": "{kind}"}, {"person": "{owner}", "name": "Owner"}], "buttons": [{"name": "Give to an agent", "job": "Work on the issue {key} in Jira, “{title}”: {link}"}, {"name": "Open in Jira", "open": "{link}"}] }
+    { "link": "https://*.atlassian.net/browse/{key}", "read": "issue", "show": [{"text": "{key}"}, {"title": "{title}"}, {"priority": "{priority}"}, {"labels": "{labels}"}, {"chip": "{state}"}, {"text": "{kind}"}, {"person": "{owner}", "name": "Owner"}, {"live": "{link}"}], "buttons": [{"name": "Give to an agent", "job": "Work on the issue {key} in Jira, “{title}”: {link}"}, {"name": "Open in Jira", "open": "{link}"}], "joins": {"issue": "{key}"} }
   ],
   "mentions": [{"name": "Issue", "search": "find", "card": 0}],
-  "panel": { "name": "Issues", "read": "strip", "show": "board", "by": "state" },
-  "widget": { "name": "Your open issues", "read": "mine", "show": "count", "by": "state" },
+  "panel": { "name": "Issues", "parts": [{"name": "Issues", "read": "strip", "show": "board", "by": "state"}, {"name": "Open per day", "read": "open", "show": "burn"}], "empty": "No issues in this project yet." },
+  "widget": { "name": "Your open issues", "read": "mine", "show": "count", "by": "state", "empty": "No open issues are yours." },
   "starts": [
     { "id": "given", "name": "An issue was given to me", "read": "mine", "when": "new" },
     { "id": "labelled", "name": "An issue got the label “evoflock”", "read": "labelled", "when": "new" }

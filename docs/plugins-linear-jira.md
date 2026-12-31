@@ -21,6 +21,7 @@ real account.
 - One state only can be asked for, so finished ones are left out by their kind (`statusType`), which is not seen either. Without it
   they would be counted too.
 - That `list_projects` answers with `projects`, each with `id` and `name`, is not seen.
+- `priority` counts from 1 (urgent) to 4 (low), with 0 for none; Jira gives a name such as `High`. Labels are plain texts. Neither is seen.
 - `https://mcp.linear.app/mcp/readonly` is the same server without the tools that change something.
 
 ## Jira
@@ -43,6 +44,7 @@ real account.
 - What comes from a link or from `@` goes into Jira's query language. The home only lets harmless letters through (docs/plugins.md).
 - People report to Atlassian that a search gives only five issues and no way to the next ones (JRACLOUD-99221). Until that is
   mended, the tile and the strip can show too few.
+- People also report that the `fields` one asks for are not always followed (JRACLOUD-99274), so priority and labels may be missing.
 - Deleting is switched off at Atlassian unless an administrator allows it, and our sign-in does not ask for it.
 
 What the plugin asks:
@@ -51,6 +53,10 @@ What the plugin asks:
 | --- | --- |
 | Mine: tile, first minute, news | `assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC` |
 | The strip of a project | `project = "{project}" AND (statusCategory != Done OR updated >= -14d) ORDER BY updated DESC` |
+| Open per day | `project = "{project}" AND statusCategory != Done ORDER BY updated DESC`, every hour. The home keeps the count |
 | A card | `key = "{key}"` |
 | `@` | `text ~ "{q}*" ORDER BY updated DESC` |
 | Start by a label | `labels = evoflock AND statusCategory != Done` |
+
+The states of an issue as segments (`stages`) are drawn but not in the files: the list of states wants the team or the project of the
+issue, which only the card's first read knows.
