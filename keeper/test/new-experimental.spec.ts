@@ -104,3 +104,52 @@ test('controls of an agent: a file while it is off; switched on they run closed 
   expect(said.at(-1).text).toBe('Shots 1 and 2, in this order. 0:29.')
   expect(said.find((m: any) => m.text.startsWith('Which shots')).asks.open).toBe(false)
 })
+
+// as an agent writes it: it draws from the newest feed alone
+const MONITOR = `<!doctype html><meta charset="utf-8"><style>body{margin:0;padding:14px;font:15px sans-serif}</style><p id="now">Nothing cut yet</p>
+<script>const q = new URLSearchParams(location.search); document.body.style.background = '#' + q.get('bg'); document.body.style.color = '#' + q.get('text')
+addEventListener('message', (e) => { if (e.data?.evoflock === 'feed') now.textContent = 'Shot ' + e.data.data.shot + ' of ' + e.data.data.of })
+parent.postMessage({ evoflock: 'answer', text: 'I answer for you' }, '*')</script>`
+
+test('a live view of an agent stays over the writing field, shows what it is fed, folds, and is gone when taken down', async ({ page }) => {
+  await enter(page, '#/talk')
+  await api(page, 'POST', '/setup', { step: 'experimental', data: { experimental: ['panels'] } })
+  v.view(3, 'Cutting the trailer now. The view shows the shot I am on.', MONITOR)
+  const one = (await api(page, 'GET', '/chat')).rooms.find((r: any) => r.kind === 'one' && r.creature === 3).id
+  await page.evaluate(() => import('/lib/house.js' as string).then((m) => m.refresh()))
+  await page.evaluate(() => import('/lib/features.js' as string).then((m) => m.saveTrying(['panels'])))
+  await page.evaluate((id) => import('/lib/chat.js' as string).then((m) => m.loadWords(id)), one)
+  await page.evaluate((id) => { location.hash = `#/talk/${id}` }, one)
+  const view = page.getByRole('region', { name: 'Live view by Pip' }), frame = view.frameLocator('iframe')
+  await expect(view).toBeVisible()
+  await expect(view).toContainText('Waits for its first news')
+  await expect(frame.locator('#now')).toHaveText('Nothing cut yet')
+  expect(await view.locator('iframe').getAttribute('sandbox')).toBe('allow-scripts')
+  expect((await view.locator('.lvf').boundingBox())!.height).toBeCloseTo(220, -1)
+  // over the writing field, and its words stand in the chat as any
+  expect((await view.boundingBox())!.y).toBeLessThan((await page.locator('#tw').boundingBox())!.y)
+  await expect(page.locator('#page')).toContainText('Cutting the trailer now.')
+  // fed: the page hears it within a few seconds; nothing in the view is an answer
+  v.feed(3, { shot: 3, of: 7 })
+  await expect(frame.locator('#now')).toHaveText('Shot 3 of 7')
+  await expect(view).toContainText('Live')
+  await expect(page.locator('#page')).not.toContainText('I answer for you')
+  await looks(page, 'live-view')
+  // folded it keeps its line, and opened again it draws from the newest news
+  await view.getByRole('button', { name: 'Fold' }).click()
+  await expect(view.locator('iframe')).toHaveCount(0)
+  v.feed(3, { shot: 5, of: 7 })
+  await view.getByRole('button', { name: 'Show it' }).click()
+  await expect(frame.locator('#now')).toHaveText('Shot 5 of 7')
+  // taken down by the agent: gone from here, its page stays a file in the chat
+  v.feed(3, { shot: 7, of: 7 }, true)
+  await expect(view).toHaveCount(0)
+  await expect(page.locator('#page')).toContainText('monitor.html')
+  // a new view begins unfed; switched off, none is pinned
+  v.view(3, 'Rendering the second cut.', MONITOR, 180)
+  await page.evaluate((id) => import('/lib/chat.js' as string).then((m) => m.loadWords(id)), one)
+  await expect(view).toBeVisible()
+  await expect(frame.locator('#now')).toHaveText('Nothing cut yet')
+  await page.evaluate(() => import('/lib/features.js' as string).then((m) => m.saveTrying([])))
+  await expect(view).toHaveCount(0)
+})

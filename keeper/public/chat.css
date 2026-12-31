@@ -152,3 +152,5 @@ button.spl { width: 100%; border: 0; font: inherit; text-align: left; cursor: po
 .qpf > iframe { display: block; width: 100%; height: 100%; border: 0 } .qpf.wt > .sk { position: absolute; inset: var(--sp-3) }
 .qpa { display: grid; gap: var(--sp-1); padding: 10px var(--sp-3); border-radius: var(--r-2); background: var(--raised) } .qpa > p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap }
 .qpb { display: flex; flex-wrap: wrap; gap: var(--sp-2) } .qp .sm { margin: 0 }
+/* a live view an agent built, over the writing field (lib/live-view.js) */
+.lv { max-width: 640px; margin: 0 0 var(--sp-2); background: var(--surface) } .lv .k-who .sm { color: var(--t3) }

@@ -34,6 +34,8 @@ export type ChatClient = {
   file(id: string): Promise<{ name: string; type: string; body: ReadableStream<Uint8Array> }>;
   face(message: number, face: string): Promise<unknown>;
   answer(message: number, answer: string): Promise<{ answers: { answer: string; from: string[] }[] }>;
+  /** what its live view shows now; done takes the view down */
+  feed(data: unknown, done: boolean): Promise<unknown>;
 };
 
 export function chatFrom(url: string | undefined, token: string | undefined): ChatClient | null {
@@ -66,6 +68,7 @@ export function chatFrom(url: string | undefined, token: string | undefined): Ch
     },
     face: (message, face) => post("/face", { message, face }),
     answer: (message, answer) => post("/answer", { message, answer }),
+    feed: (data, done) => post("/view", { data, ...(done ? { done } : {}) }),
   };
 }
 

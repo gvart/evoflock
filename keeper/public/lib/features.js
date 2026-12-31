@@ -56,6 +56,7 @@ export const EXPERIMENTS = [
     ['What it adds', 'A picker, a small tool or a live view an agent makes for one question, when the app’s cards are not enough'],
     ['Where it runs', 'In a closed frame: no internet, nothing of your app or home'],
     ['What comes back', 'What you choose, as your line in the chat'],
+    ['While it works', 'A view it feeds can stay over the writing field, only to look at'],
   ] },
 ]
 const CAN_TRY = EXPERIMENTS.map((x) => x.id)

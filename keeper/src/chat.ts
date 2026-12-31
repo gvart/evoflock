@@ -53,7 +53,7 @@ export type RoomView = {
 export type WordView = {
   id: number; room: number; kind: 'said' | 'came' | 'went' | 'named' | 'closed' | 'did'; creature: number | null; name: string | null; text: string; at: number
   editedAt: number | null; gone: boolean; answers: { id: number; name: string | null; text: string; /** the names of what came with it */ files?: string[] } | null; aside: boolean; about: string | null; passed: boolean
-  files: FileRef[]; faces: { face: string; who: number[] }[]; ask: { text: string; who: number[]; /** of a creature's question: the file that goes with this answer */ file?: string; /** one of several questions asked at once, see Choice */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string; connect?: string }[] | null; /** of a creature's question to the owner: whether it still waits, and which answer was chosen, null for other words */ asks?: { open: boolean; chose: string | null } & Brief; pinned: boolean; /** to one alone: its place has not taken it yet, or never will */ sending?: 'waits' | 'lost'; readBy: number[]
+  files: FileRef[]; faces: { face: string; who: number[] }[]; /** of a creature's words that are no question: one of their files is a page that stays over the writing field while it works */ shows?: { view: string; tall: number }; ask: { text: string; who: number[]; /** of a creature's question: the file that goes with this answer */ file?: string; /** one of several questions asked at once, see Choice */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string; connect?: string }[] | null; /** of a creature's question to the owner: whether it still waits, and which answer was chosen, null for other words */ asks?: { open: boolean; chose: string | null } & Brief; pinned: boolean; /** to one alone: its place has not taken it yet, or never will */ sending?: 'waits' | 'lost'; readBy: number[]
   /** in a room: between the owner and this one alone; the others there know nothing of it */ only: { creature: number; name: string | null } | null
   /** of a command that the owner typed there: what the house answered */ did: Record<string, unknown> | null
 }
@@ -64,17 +64,22 @@ export type Kind = keyof typeof KINDS
 export type BrainWord = { id: number; direction: 'in' | 'out'; text: string; at: number; readAt: number | null; n?: number | null; files?: string | null; answers?: number | null; /** a question of the creature: what to choose from, as [{text, file}] */ ask?: string | null; /** what a question is about and what stands still until the answer, as {about, stops}; or {settles}: these words take that question back */ brief?: string | null }
 type Choice = { text: string; file: string | null; /** one of several questions that a creature asks its owner at once: what it would take, what can be pressed, whether the answer is a file, and who needs it */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string; /** the kind of a connection that the question asks for */ connect?: string }
 /** What a creature says of its question: the subject, and what cannot go on until it is answered. */
-export type Brief = { about?: string; stops?: string; /** controls of its own for this question: the id of the page among the message's files, and how tall it stands in the chat */ panel?: string; tall?: number; /** two works of a draft that is trained: by this the lab knows whose is which (trainings.ts) */ which?: string; /** the lab made them, never a creature: which pair of how many, and what both had alike */ pair?: { n: number; of: number; minutes: number; programs: string[]; /** where A and B are not in the form that was asked for */ off?: [string | null, string | null] } }
+export type Brief = { about?: string; stops?: string; /** controls of its own for this question: the id of the page among the message's files, and how tall it stands in the chat */ panel?: string; tall?: number; /** not a question: a page of its own that stays over the writing field while it works, fed by it (feedAs) */ view?: string; /** two works of a draft that is trained: by this the lab knows whose is which (trainings.ts) */ which?: string; /** the lab made them, never a creature: which pair of how many, and what both had alike */ pair?: { n: number; of: number; minutes: number; programs: string[]; /** where A and B are not in the form that was asked for */ off?: [string | null, string | null] } }
 function briefOf(v: unknown): Brief & { settles?: number } {
   let b: Record<string, unknown> | null
   try { b = typeof v === 'string' ? JSON.parse(v) : null } catch { return {} }
   if (typeof b !== 'object' || b === null) return {}
   const about = line(b.about)?.slice(0, 60), stops = line(b.stops)?.slice(0, 200)
   return { ...(about ? { about } : {}), ...(stops ? { stops } : {}), ...(typeof b.which === 'string' && /^[0-9a-f]{8}$/.test(b.which) ? { which: b.which } : {}), ...(b.pair ? { pair: b.pair as NonNullable<Brief['pair']> } : {}), ...(Number.isSafeInteger(b.settles) ? { settles: b.settles as number } : {}),
-    ...(typeof b.panel === 'string' && /^[0-9a-f]{24}$/.test(b.panel) ? { panel: b.panel, tall: Math.min(PANEL_TALL[1], Math.max(PANEL_TALL[0], Number.isFinite(b.tall) ? Math.round(b.tall as number) : 320)) } : {}) }
+    ...(typeof b.panel === 'string' && /^[0-9a-f]{24}$/.test(b.panel) ? { panel: b.panel, tall: tallOf(b.tall, 320) } : typeof b.view === 'string' && /^[0-9a-f]{24}$/.test(b.view) ? { view: b.view, tall: tallOf(b.tall, 220) } : {}) }
 }
 /** How tall an agent's own controls may stand in the chat, in px. */
 export const PANEL_TALL = [160, 420] as const
+const tallOf = (v: unknown, usual: number) => Math.min(PANEL_TALL[1], Math.max(PANEL_TALL[0], Number.isFinite(v) ? Math.round(v as number) : usual))
+/** The most an agent may feed its live view at once, as JSON. */
+export const VIEW_FEED = 4000
+/** What an agent fed its live view last: n counts the feeds since the view was shown, done says that it took the view down. */
+export type Fed = { life: number; data: unknown; n: number; at: number; done: boolean }
 const MAX_PARTS = 8
 /** What a creature gives to choose from; null when that is no list of answers. */
 function choicesOf(v: unknown): Choice[] | null {
@@ -286,6 +291,20 @@ export class Chat {
   tries(): string[] {
     const v = this.one("SELECT value FROM meta WHERE key = 'tries'")?.value
     try { const l = typeof v === 'string' ? JSON.parse(v) as unknown : []; return Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string') : [] } catch { return [] }
+  }
+  /** A creature feeds its live view, or takes it down. Only the newest stands. */
+  feedAs(me: Life, d: { data?: unknown; done?: unknown }): { n: number } {
+    if (!this.tries().includes('panels')) throw new No('your person has switched live views off', 409)
+    const text = JSON.stringify(d.data ?? null)
+    if (text.length > VIEW_FEED) throw new No(`that is over ${VIEW_FEED} letters as JSON: feed the view only what it shows now`, 413)
+    const had = this.fed(me.creature), n = (had?.life === me.life ? had.n : 0) + 1
+    this.run('INSERT INTO meta VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value', `view:${me.creature}`, JSON.stringify({ life: me.life, data: d.data ?? null, n, at: this.now(), done: d.done === true } satisfies Fed))
+    return { n }
+  }
+  /** What a creature fed its live view last, or null. */
+  fed(creature: number): Fed | null {
+    const v = this.one('SELECT value FROM meta WHERE key = ?', `view:${creature}`)?.value
+    try { return typeof v === 'string' ? JSON.parse(v) as Fed : null } catch { return null }
   }
   setTries(l: readonly string[]): void { this.run("INSERT INTO meta VALUES ('tries', ?) ON CONFLICT DO UPDATE SET value = excluded.value", JSON.stringify(l)) }
   // ---- what the owner says of themselves
@@ -771,7 +790,9 @@ export class Chat {
         // words that take a question back answer it: it waits no more
         const { settles, pair: _, ...brief } = briefOf(b.brief), settled = settles === undefined ? undefined : this.one('SELECT id FROM words WHERE room_id = ? AND brain_id = ? AND creature = ? AND life = ? AND ask IS NOT NULL ORDER BY id DESC LIMIT 1', roomId, settles, creature, l.life)?.id as number | undefined
         const ask = choicesOf(b.ask)
-        link(this.put(room, l, { text: b.text, files, at: b.at, answers: settled ?? answers ?? null, ask, brief: ask ? brief : null }), b)
+        // a new live view begins unfed
+        if (!ask && brief.view) this.run('DELETE FROM meta WHERE key = ?', `view:${creature}`)
+        link(this.put(room, l, { text: b.text, files, at: b.at, answers: settled ?? answers ?? null, ask, brief: ask ? brief : brief.view ? { view: brief.view, tall: brief.tall } : null }), b)
       }
     })
   }
@@ -788,7 +809,7 @@ export class Chat {
       editedAt: w.edited_at as number | null, gone, answers: a && { id: a.id as number, name: toPerson(a.name, a.creature), text: a.gone_at === null ? excerpt(a.text as string) : '', ...(a.gone_at === null ? someFiles(this.filesIn(a.id as number)) : {}) }, aside: w.aside === 1, about: w.about as string | null, passed: w.passed === 1,
       files: gone ? [] : this.filesIn(id), faces: [...group<string>(this.all('SELECT creature, face FROM faces WHERE word_id = ? ORDER BY at', id), 'face')].map(([face, who]) => ({ face, who })),
       ask: stands && (JSON.parse(w.ask as string) as (string | Choice)[]).map((o, i) => (typeof o === 'string' ? { text: o, who: stands.get(i) ?? [] } : { text: o.text, who: [], ...(o.file ? { file: o.file } : {}), ...(o.part ? { part: true as const, ...(o.suggest ? { suggest: o.suggest } : {}), ...(o.choices ? { choices: o.choices } : {}), ...(o.many ? { many: true as const } : {}), ...(o.wants ? { wants: o.wants } : {}), ...(o.by ? { by: o.by } : {}), ...(o.connect ? { connect: o.connect } : {}) } : {}) })),
-      ...(w.ask && w.creature !== PERSON ? { asks: { ...this.asksOf(w), ...briefOf(w.brief) } } : {}), pinned: w.pinned_at !== null,
+      ...(w.ask && w.creature !== PERSON ? { asks: { ...this.asksOf(w), ...briefOf(w.brief) } } : {}), ...(!w.ask && w.creature !== PERSON && w.brief && !gone ? (({ view, tall }) => (view ? { shows: { view, tall: tall! } } : {}))(briefOf(w.brief)) : {}), pinned: w.pinned_at !== null,
       only: only === null ? null : { creature: only, name: (this.one('SELECT name FROM members WHERE room_id = ? AND creature = ? AND life = ? AND left_at IS NOT NULL', w.room_id as number, only, w.only_life as number)?.name as string | null | undefined) ?? this.people.name(only) },
       did: w.did ? JSON.parse(w.did as string) as Record<string, unknown> : null,
       ...(post ? { sending: post.lost === null ? 'waits' as const : 'lost' as const } : {}),

@@ -37,6 +37,15 @@ export function voices(house: Demo, clock: () => number = Date.now) {
       db.prepare("INSERT INTO messages (direction, text, at, files, ask, brief) VALUES ('out', ?, ?, ?, '[]', ?)").run(text, clock(), JSON.stringify(files), JSON.stringify({ panel: files[0]!.id, tall }))
       db.close()
     },
+    /** Shows a live view, as show_live_view keeps it: words that are no question, whose first file is the page. */
+    view: (id: number, text: string, page: string, tall = 220): void => {
+      const files = inChat((c) => [{ name: 'monitor.html', data: Buffer.from(page) }].map((x) => { const f = c.newFileId(); writeFileSync(c.fileAt(f), x.data); return c.keep(f, me(id), x.name, x.data.length) }))
+      const db = new DatabaseSync(join(house.dataOf(id), 'brain.db'))
+      db.prepare("INSERT INTO messages (direction, text, at, files, brief) VALUES ('out', ?, ?, ?, ?)").run(text, clock(), JSON.stringify(files), JSON.stringify({ view: files[0]!.id, tall }))
+      db.close()
+    },
+    /** Feeds its live view, or takes it down, as feed_live_view does. */
+    feed: (id: number, data: unknown, done = false): void => { inChat((c) => c.feedAs(me(id), { data, done })) },
     /** Says something in a room with files of its own. */
     send: (id: number, r: number, text: string, files: { name: string; data: string | Buffer }[]): void => inChat((c) => {
       const l = files.map((x) => { const f = c.newFileId(), data = Buffer.from(x.data as string); writeFileSync(c.fileAt(f), data); return c.keep(f, me(id), x.name, data.length).id })

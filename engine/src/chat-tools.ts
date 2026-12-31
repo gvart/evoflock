@@ -19,7 +19,7 @@ const MAX_SEEN = 5 * 1024 * 1024; // a picture up to this size is shown as it is
 const SEEN = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 /** An agent's own controls in the chat: how tall they may stand (px), how large the page and the answer may be. */
-const PANEL_TALL = [160, 420] as const, PANEL_PAGE = 500_000, PANEL_ANSWER = 1000;
+const PANEL_TALL = [160, 420] as const, PANEL_PAGE = 500_000, PANEL_ANSWER = 1000, VIEW_FEED = 4000;
 /** What is still being tried and switched on by its person, as the chat last said. */
 export function triesNow(brain: Brain): string[] {
   try { const l = JSON.parse(brain.state("tries") ?? "[]") as unknown; return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : []; } catch { return []; }
@@ -183,21 +183,42 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
     });
 
   // still being tried: there only where its person switched it on (the chat says so with each call)
+  /** An agent's own page for the chat: where it lies, read and found fit to stand in a closed frame. */
+  const ownPage = (a: { page: string }): { at: string; src: string } => {
+    if (!/\.html?$/i.test(a.page)) throw new Error("page must be an .html file");
+    const at = path.resolve(home, String(a.page).replace(/^~(?=\/|$)/, os.homedir()));
+    const st = fs.statSync(at, { throwIfNoEntry: false });
+    if (!st?.isFile()) throw new Error(`there is no file ${a.page}`);
+    if (st.size > PANEL_PAGE) throw new Error(`the page is over ${PANEL_PAGE / 1000} kB: keep pictures and data in files of their own`);
+    const src = fs.readFileSync(at, "utf8");
+    const out = /<(?:script|link|img|iframe|video|audio|source)\b[^>]*\b(?:src|href)\s*=\s*["']?\s*(?:https?:)?\/\//i.exec(src);
+    if (out) throw new Error(`nothing from the internet loads in the page, and it has ${out[0].slice(0, 80)}: put it inside the page or give it as a file`);
+    return { at, src };
+  };
   if (triesNow(brain).includes("panels")) tool("ask_with_controls", `Ask your person something through controls you built yourself, when the buttons of ask_person and ask_all cannot hold it: a choice among many things with pictures, an order to drag, a range on a timeline, a small tool to set something. Not for a yes or no, and never for a permission, a payment or anything that changes what you may do: those stay questions in words. page is a web page of yours (.html in your home), complete in itself: styles and scripts stand inside it, and nothing from the internet loads there, no fonts and no libraries. Files you give in files are found by the page under their bare names. It stands in the conversation in a closed frame as wide as the chat (280 to 640 px) and as tall as you say, and reaches nothing but itself. Its address carries your person’s colours, read them with new URLSearchParams(location.search): look is dark or light, and bg, text, quiet, line and acc are six hex letters each (the background to paint, the words, small print, lines, and the one colour for what is on). Use them and a plain sans-serif, so it looks like part of their app. When your person has chosen, the page calls parent.postMessage({ evoflock: "answer", text: "…" }, "*") with the answer in plain words, exactly as you want to read it, up to ${PANEL_ANSWER} letters; it may call it again when they change their mind. Your person sees those words and sends them: they come to you as their answer. The question must stand alone, as the page may not be shown: then they answer it in words.`,
     { question: z.string().min(1).max(1000).describe("the question itself, as one short sentence with a question mark, and under it after an empty line what the answer should say, so that it can be answered in words too"), page: z.string().min(1).describe("the path of the .html page in your home"), tall: z.number().int().min(PANEL_TALL[0]).max(PANEL_TALL[1]).optional().describe("how tall it stands, in px; 320 when you leave it out"), about, stops, files: z.array(z.string()).max(MAX_FILES - 1).optional().describe("what the page shows: pictures, sounds, data") },
     async (a) => {
-      if (!/\.html?$/i.test(a.page)) throw new Error("page must be an .html file");
-      const at = path.resolve(home, String(a.page).replace(/^~(?=\/|$)/, os.homedir()));
-      const st = fs.statSync(at, { throwIfNoEntry: false });
-      if (!st?.isFile()) throw new Error(`there is no file ${a.page}`);
-      if (st.size > PANEL_PAGE) throw new Error(`the page is over ${PANEL_PAGE / 1000} kB: keep pictures and data in files of their own`);
-      const src = fs.readFileSync(at, "utf8");
+      const { at, src } = ownPage(a);
       if (!/postMessage\s*\(/.test(src) || !/evoflock/.test(src)) throw new Error('the page never hands an answer back: it must call parent.postMessage({ evoflock: "answer", text }, "*")');
-      const out = /<(?:script|link|img|iframe|video|audio|source)\b[^>]*\b(?:src|href)\s*=\s*["']?\s*(?:https?:)?\/\//i.exec(src);
-      if (out) throw new Error(`nothing from the internet loads in the page, and it has ${out[0].slice(0, 80)}: put it inside the page or give it as a file`);
       const files = await sendFiles(chat, config, [at, ...(a.files ?? [])]);
       const id = brain.say(a.question, wakeId, { files, ask: [], brief: { ...briefOf(a), panel: files[0]!.id, tall: a.tall ?? 320 } });
       return text(`asked as question ${id}, with your controls; it waits for your person`);
+    });
+  if (triesNow(brain).includes("panels")) tool("show_live_view", `Show your person a live view of work that takes a while, when words and a bar cannot show it: frames as they are cut, a map being filled, a table that grows. page is a web page of yours (.html in your home), built as for ask_with_controls: complete in itself, nothing from the internet, your person’s colours in its address. It stays over the writing field of your conversation, as wide as the chat and as tall as you say, until you take it down. It is only looked at: nothing in it is an answer, and it cannot ask. You feed it with feed_live_view; the page hears each feed as a message whose data is { evoflock: "feed", data }, with addEventListener("message", …), and must draw from the newest feed alone, as it may be opened late or again. Until the first feed it shows what it holds itself. says is one sentence said with it. A new view replaces your older one.`,
+    { page: z.string().min(1).describe("the .html file in your home"), says: z.string().min(1).max(300).describe("one sentence: what is running and what the view shows"), tall: z.number().int().min(PANEL_TALL[0]).max(PANEL_TALL[1]).optional().describe("its height in px, 220 when left out"), files: z.array(z.string()).max(8).optional().describe("files the page shows, found by it under their bare names") },
+    async (a) => {
+      const { at, src } = ownPage(a);
+      if (!/addEventListener\s*\(\s*["'`]message/.test(src) && !/onmessage/.test(src)) throw new Error('the page never listens for what you feed it: addEventListener("message", (e) => { if (e.data?.evoflock === "feed") draw(e.data.data) })');
+      const files = await sendFiles(chat, config, [at, ...(a.files ?? [])]);
+      brain.say(a.says, wakeId, { files, brief: { view: files[0]!.id, tall: a.tall ?? 220 } });
+      return text("the view stands over the writing field; feed it with feed_live_view, and take it down with done when the work is over");
+    });
+  if (triesNow(brain).includes("panels")) tool("feed_live_view", `Feed your live view: data is what it shows now, whole, not what changed (up to ${VIEW_FEED} letters as JSON), such as { "step": 3, "of": 7, "now": "shot 4", "left": 41 }. The page gets it within a few seconds while your person looks. With done the view is taken down: say what came of the work in words, with say.`,
+    { data: z.record(z.string(), z.unknown()).describe("what the view shows now"), done: z.boolean().optional().describe("the work is over: take the view down") },
+    async (a) => {
+      if (JSON.stringify(a.data).length > VIEW_FEED) throw new Error(`that is over ${VIEW_FEED} letters as JSON: feed only what the view shows now`);
+      await chat.feed(a.data, a.done === true);
+      return text(a.done ? "taken down" : "fed");
     });
 
   tool("take_back_question", "Take back a question of yours that waits for your person and needs no answer any more: they settled it in other words of the conversation, or it does not matter now. It leaves their list. Do this as soon as you see it, as they should never be asked what they have told you. Without question you are told which ones you asked.",

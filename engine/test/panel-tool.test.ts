@@ -36,6 +36,7 @@ test("an agent is offered its own controls only where its person switched them o
   for (const [tries, there] of [[null, false], ["[]", false], ["not json", false], ['["other"]', false], ['["panels"]', true]] as const) {
     const w = await world(tries);
     assert.equal((await w.client.listTools()).tools.some((t) => t.name === "ask_with_controls"), there, String(tries));
+    assert.deepEqual((await w.client.listTools()).tools.map((t) => t.name).filter((n) => /live_view/.test(n)), there ? ["show_live_view", "feed_live_view"] : [], String(tries));
   }
   const w = await world('["panels", 3]');
   assert.deepEqual(triesNow(w.brain), ["panels"]);
