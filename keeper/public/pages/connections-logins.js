@@ -41,7 +41,7 @@ const word = (a, c) => { const has = a.who.find((w) => w.id === c.id); return c.
 export const logins = (cx) => {
   const d = cx.data.logins
   if (!d) return ''
-  return html`<section class="lg" key="logins" aria-labelledby="lgh"><div class="lgt"><div><h2 class="h2" id="lgh">Logins they type in themselves</h2><p class="asn">For sites with no connection. Whoever has a tick gets the password and can post without asking you.</p></div><button type="button" class="btn" onclick=${() => form(cx)}>Add a login</button></div>
+  return html`<section class="lg" key="logins" aria-labelledby="lgh"><div class="lgt"><div><h2 class="h2" id="lgh">Logins they type in themselves</h2><p class="asn">For sites with no extension. Whoever has a tick gets the password and can post without asking you.</p></div><button type="button" class="btn" onclick=${() => form(cx)}>Add a login</button></div>
 ${d.accounts.map((a) => html`<div class="bx lga" key=${a.id} role="group" aria-label=${titled(a)}><div class="lgn">${icon('lock', 20)}<span><b class="el">${a.service}</b><span class="sm el">${a.username}</span></span><button type="button" class="tx" aria-label=${`Change ${titled(a)}`} onclick=${() => form(cx, a)}>Change</button><button type="button" class="tx" aria-label=${`Remove ${titled(a)}`} onclick=${() => remove(cx, a)}>Remove</button></div>${a.note ? html`<p class="sm">${a.note}</p>` : ''}${whoForm(d.creatures, (c) => a.who.some((w) => w.id === c.id), (c, on) => give(cx, a, c, on), (c) => word(a, c))}</div>`)}
 ${d.own.length ? html`<div class="lgo"><h3 class="lab">Made by themselves</h3>${d.own.map((a) => html`<p><b>${nameHere(a.creature)}</b> ${a.service}, ${a.username}${a.note ? html`<span class="sm">${a.note}</span>` : ''}</p>`)}</div>` : ''}</section>`
 }

@@ -72,7 +72,7 @@ test('one press connects an account, a second one stands beside it, and nothing 
   await title(page, 'northwind')
   expect((await list(page)).map((x) => x.name)).toEqual(['gvart', 'northwind'])
   expect(JSON.stringify(await list(page))).not.toContain('SENTINEL')
-  await page.getByRole('link', { name: 'All connections' }).click()
+  await page.getByRole('link', { name: 'All extensions' }).click()
   await expect(page.locator('.cnsv')).toContainText('2 accounts')
   await expect(page.locator('.cnrow .cnname')).toHaveCount(2)
   expect(wrong).toEqual([])
