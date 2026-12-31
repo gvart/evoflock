@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { guideNow, kindOf, type Kind, type May, type Values } from './connection-kinds.ts'
 import { decide, type Rule } from './access-rules.ts'
 import type { Money } from './connection-uses.ts'
-import type { Projects } from './github-app.ts'
+import type { Bys, Projects } from './github-app.ts'
 import { makeDir } from './models.ts'
 import { keyFor, readSealed, writeSealed, type Place } from './seal.ts'
 
@@ -18,6 +18,7 @@ export type Connection = {
   /** in dollars: what the person says one use costs, and the most for a day. Counted by the relay */ money?: Money
   test?: { at: number; ok: boolean; say: string }
   /** of GitHub: what may be done in single projects, by their numbers (github-app.ts) */ projects?: Projects
+  /** and as whom agents work there: as the app Evoflock, or in the name of the person */ by?: Bys
 }
 /** `free`: whom nobody needs to ask before they change something with a connection that may do so alone. Everybody else asks. */
 export type Store = { v: 1; kinds: Kind[]; connections: Connection[]; free?: { creature: number; life: number }[]

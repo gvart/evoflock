@@ -7,7 +7,7 @@ import type { NewUse, Uses } from './connection-uses.ts'
 import { fileOf, hasTools, isToolCall, readyTool, toolPlace, tryTools } from './connection-tools.ts'
 import { Refused } from './formats.ts'
 import type { Held, HeldFiles } from './held-files.ts'
-import { api, lookAgain, mailOf, ownersOf, projectsOf } from './github-app.ts'
+import { api, appSecrets, botOf, lookAgain, mailsOf, ownersOf, projectsOf } from './github-app.ts'
 import { secretsOfGrant } from './grants.ts'
 import { serviceKey } from './service-keys.ts'
 import { githubNews, newsAsk } from './github-news.ts'
@@ -44,7 +44,7 @@ const anyForm = (s: string) => [...s].map((c) => {
 }).join('')
 function hiderOf(c: Connection): (b: Buffer) => Buffer {
   const kind = kindFor(c), use = kind?.use
-  const secrets = (kind?.fields ?? []).filter(isSecret).map((f) => c.values[f.id]).filter((v): v is string => typeof v === 'string' && v !== '').concat(kind?.signs === 'service' || kind?.signs === 'github' ? secretsOfGrant(c.values.grant) : [])
+  const secrets = (kind?.fields ?? []).filter(isSecret).map((f) => c.values[f.id]).filter((v): v is string => typeof v === 'string' && v !== '').concat(kind?.signs === 'service' || kind?.signs === 'github' ? secretsOfGrant(c.values.grant) : [], kind?.signs === 'github' ? appSecrets(c.values) : [])
   const coded = secrets.flatMap((s) => [s, ...(use?.user ? [`${c.values[use.user] ?? ''}:${s}`] : [])]).flatMap((s) => [Buffer.from(s).toString('base64').replace(/=+$/, ''), Buffer.from(s).toString('base64url')])
   if (!secrets.length) return (b) => b
   const plain = new RegExp(secrets.map(anyForm).join('|'), 'gi'), code = new RegExp(coded.map(literal).join('|'), 'g')
@@ -88,7 +88,7 @@ type Count = (looks: boolean, path: string, does?: Does) => (status: number | nu
 const NEVER_THERE = /^(ENOTFOUND|ECONNREFUSED|EAI_AGAIN)$/
 type How = { gone?: AbortSignal; ms?: number; free?: boolean; /** programs of a stranger may make this call: every one needs a yes, also one that only looks, as an address can carry something out */ each?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null; /** whether a branch is one that whoever calls pushed */ mine?: (repo: number, branch: string) => boolean; delivery?: Delivers; /** the person's answer to what the service asked when this call was made before */ back?: { asked: Back; choice: string } }
 const inTime = (o: How) => { const late = AbortSignal.timeout(o.ms ?? MAX_MS); return { late, signal: AbortSignal.any([late, ...(o.gone ? [o.gone] : [])]) } }
-const atOf = (c: Connection, o: How, signal: AbortSignal): At => ({ values: c.values, signal, zone: o.zone ?? 'UTC', now: Date.now(), key: createHash('sha256').update(JSON.stringify([c.id, c.kind, c.values, o.who ?? ''])).digest('hex'), ...(o.held ? { held: o.held } : {}), ...(c.projects ? { projects: c.projects } : {}), ...(o.mine ? { mine: o.mine } : {}), ...(o.delivery ? { delivery: o.delivery } : {}), ...(kindFor(c)?.signs === 'service' ? { fresh: (was?: string) => serviceKey(c.values, serviceOf(c), was) } : {}) })
+const atOf = (c: Connection, o: How, signal: AbortSignal): At => ({ values: c.values, signal, zone: o.zone ?? 'UTC', now: Date.now(), key: createHash('sha256').update(JSON.stringify([c.id, c.kind, c.values, o.who ?? ''])).digest('hex'), ...(o.held ? { held: o.held } : {}), ...(c.projects ? { projects: c.projects } : {}), ...(c.by ? { by: c.by } : {}), ...(o.mine ? { mine: o.mine } : {}), ...(o.delivery ? { delivery: o.delivery } : {}), ...(kindFor(c)?.signs === 'service' ? { fresh: (was?: string) => serviceKey(c.values, serviceOf(c), was) } : {}) })
 /** Whom somebody signed in at, for what is said about it. */
 const serviceOf = (c: Connection) => { const by = kindFor(c)?.by; return by === 'google' ? 'Google' : by === 'buffer' ? 'Buffer' : URL.parse(String(c.values.address))?.host ?? 'the service' }
 const codeOf = (err: unknown) => { const e = err as { code?: unknown; cause?: { code?: unknown } }; return String(e.cause?.code ?? e.code ?? '') }
@@ -290,7 +290,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
     const mine = (s = store()) => s.connections.filter((c) => c.given.some((g) => g.creature === me) && kindFor(c)?.use && !closedFor(s, c, me))
     // an engine from before there were questions knows only look and alone, and leaves out what says anything else
     const about = (c: Connection, s = store()) => { const may = mayNow(s, c, me) === 'alone' && fromElsewhere(me) ? 'ask' : mayNow(s, c, me); return { id: c.id, name: c.name, kind: kindFor(c)!.name, ...(hasTools(c.kind) ? { tools: true } : {}), ...(may === 'ask' ? { may: 'alone', asks: true } : { may }) } }
-    if (address === '/connections' && req.method === 'GET') { const s = store(); return json(res, { connections: await Promise.all(mine(s).map(async (c) => ({ ...about(c, s), ...(kindFor(c)!.signs === 'github' ? { git: { names: await ownersOf(c.values), email: mailOf(c.values) } } : {}) }))) }) }
+    if (address === '/connections' && req.method === 'GET') { const s = store(); return json(res, { connections: await Promise.all(mine(s).map(async (c) => ({ ...about(c, s), ...(kindFor(c)!.signs === 'github' ? { git: await Promise.all([ownersOf(c.values), mailsOf(c.values, c.by)]).then(([names, m]) => ({ names, ...m })) } : {}) }))) }) }
     const [, repos, below] = /^\/connections\/git\/([a-z0-9]{1,40})(\/.*)$/.exec(address) ?? []
     if (repos) return git(req, res, me, repos, below!, query, mine)
     if (/^\/connections\/asks(\/|$)/.test(address)) {
@@ -364,7 +364,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       if (!c || !to) throw new Refused(404, c ? 'use git itself for this' : SAY.none)
       if (fromElsewhere(me)) throw new Refused(403, 'git is closed to you, as programs of somebody else lie in your home; use the tools of this connection, and your person is asked about each use')
       const who = { creature: me, life: lifeOf(c, me) }
-      how = await gitRoute(req, res, to, query, { values: c.values, projects: c.projects, may: mayNow(s, c, me), me: who, branches: uses()?.branches ?? null, count: (what) => counting(c, who, 'PUSH', null)(false, what, 'changes') })
+      how = await gitRoute(req, res, to, query, { values: c.values, projects: c.projects, by: c.by, may: mayNow(s, c, me), me: who, branches: uses()?.branches ?? null, count: (what) => counting(c, who, 'PUSH', null)(false, what, 'changes') })
     } catch (err) {
       if (!(err instanceof Refused)) console.error('git:', codeOf(err) || (err as Error).name)
       if (res.headersSent) return void res.destroy()
@@ -397,10 +397,10 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       const c = readable().connections.find((x) => x.id === one && kindFor(x)?.signs === 'github'), signal = AbortSignal.timeout(20_000)
       if (!c) throw new Refused(404, 'no such connection')
       try {
-        if (what === 'news') return json(res, await githubNews((path) => api(c.values, signal, path), newsAsk(Object.fromEntries(new URLSearchParams(query)))))
+        if (what === 'news') return json(res, await githubNews((path) => api(c.values, signal, path), newsAsk(Object.fromEntries(new URLSearchParams(query))), (await botOf(c.values, signal))?.name))
         // what was just chosen there counts at once
         lookAgain(c.values)
-        if (what === 'projects') return json(res, { projects: await projectsOf(c.values, signal) })
+        if (what === 'projects') return json(res, await Promise.all([projectsOf(c.values, signal), botOf(c.values, signal)]).then(([projects, bot]) => ({ projects, bot: bot?.name ?? null })))
         return json(res, { say: await tryTools(c.kind, atOf(c, {}, signal)) })
       } catch (err) { if (err instanceof Refused) throw err; throw new Refused(502, 'GitHub cannot be reached right now') }
     }

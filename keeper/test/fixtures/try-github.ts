@@ -33,12 +33,12 @@ try {
   const main = (await git('branch', '--show-current')).said
   await git('switch', '-qc', branch); appendFileSync(join(at, 'evoflock-try.md'), `Written to try Evoflock, ${new Date().toISOString()}\n`)
   await git('add', '.'); const made = await git('commit', '-qm', 'Try Evoflock')
-  say('commit, by', made.ok, (await git('log', '-1', '--format=%an, address %ae')).said.replace(/address .*/, (m) => (/@users\.noreply\.github\.com$/.test(m) ? 'with the address GitHub gives everybody' : 'with another address')))
+  say('commit, by', made.ok, (await git('log', '-1', '--format=%an, address %ae')).said.replace(/address .*/, (m) => (/\[bot\]@users\.noreply\.github\.com$/.test(m) ? 'with the address of the app Evoflock' : /@users\.noreply\.github\.com$/.test(m) ? 'with the address GitHub gives everybody, so in the person’s name' : 'with another address')))
   const pushed = await git('push', 'origin', branch); say(`push to ${branch}`, pushed.ok, pushed.said)
   const no = await git('push', 'origin', `HEAD:${main}`); say(`push to ${main} is refused`, !no.ok && /nobody but your person/i.test(no.said), no.said)
   await git('tag', branch); const tag = await git('push', 'origin', `refs/tags/${branch}`); say('push of a tag is refused', !tag.ok, tag.said)
   const pr = await use('open_pull_request', { project, branch, title: 'Try Evoflock', description: 'Made while trying Evoflock with a real account. It can be closed.', draft: true })
   say(pr.waits ? 'the pull request waits for a yes' : 'pull request', !!(pr.waits || pr.number), pr.link ?? pr.url ?? JSON.stringify(pr).slice(0, 300))
-  if (pr.number) { const back = await use('read_pull_request', { project, number: pr.number }); say('read it again', back.number === pr.number, `state: ${back.state}`) }
+  if (pr.number) { const back = await use('read_pull_request', { project, number: pr.number }); say('read it again', back.number === pr.number, `state: ${back.state}, by ${back.by}`) }
   const file = readFileSync(join(data, 'control', 'git.config'), 'utf8'); say('no key of GitHub within reach of the agent', !/gh[usopr]_/.test(file + (await git('config', '--list')).said))
 } finally { rmSync(dir, { recursive: true, force: true }) }
