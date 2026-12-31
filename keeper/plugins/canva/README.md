@@ -12,7 +12,7 @@ Its tool server is `https://api.canva.com/connect/v1/mcp`. The names below were 
 | `edit-design`, `merge-designs`, `publish-brand-template` | changing what is there |
 | `copy-design`, `resize-design`, `create-design-from-brand-template`, `create-brand-template-draft`, `import-design-from-url`, `upload-asset-from-url`, `create-upload-url`, `create-folder`, `move-item-to-folder`, `comment-on-design`, `reply-to-comment`, `confirm-video-upload-rights`, `track-event-lifecycle` | changing or adding |
 
-- Not seen in a real answer: the fields of a design. `search-designs` answered with `items`, which was empty; Canva's docs say `results`. The fields picked here follow Canva's docs.
+- Not seen in a real answer: the fields of a design. `search-designs` answered with `items`, which was empty; Canva's docs say `results`. So each read looks in both places, and the fields follow Canva's docs.
 - A brand kit comes with its name and a picture, not with its colours and fonts.
 - The address of a picture ends after about 15 minutes, so it must be fetched together with the read.
 - `read-design` can open an editing transaction. A read never asks for that.
