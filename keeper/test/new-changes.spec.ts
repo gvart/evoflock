@@ -2,6 +2,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { sideways, small, weak } from './fixtures/look-checks.ts'
+import { voices } from './fixtures/voices.ts'
 
 let house: Demo
 test.beforeAll(async () => { house = await demo({ size: 3 }) })
@@ -123,4 +124,44 @@ test('Extensions has three tabs: your app, the services, and where more come fro
   await looks(page, 'extensions-find-more')
   await page.getByRole('link', { name: 'Connect: A service the app knows' }).click()
   await expect(tabs.locator('[aria-current=page]')).toHaveText('Services')
+})
+
+test('a look an agent proposes is a card in Talk: tried for half a minute, kept as made by that agent, and a bad one says why', async ({ page }) => {
+  const v = voices(house, () => Date.now())
+  await enter(page, '#/talk')
+  const api = (method: string, path: string) => page.evaluate(async ([m, p]) => (await fetch(`/api${p}`, { method: m as string, headers: { 'content-type': 'application/json' }, body: m === 'GET' ? undefined : '{}' })).json(), [method, path] as const)
+  const before = (await api('GET', '/looks')).list.length
+  v.look(3, 'A warmer look, as you asked: paper grounds, the same blue.', 'Warm paper', PAPER.look)
+  v.look(3, 'And one with grey words.', 'Faint', { dark: { t1: '#30343C' } })
+  const one = (await api('GET', '/chat')).rooms.find((r: any) => r.kind === 'one' && r.creature === 3).id
+  await page.evaluate((id) => import('/lib/chat.js' as string).then((m) => m.loadWords(id)), one)
+  await page.evaluate((id) => { location.hash = `#/talk/${id}` }, one)
+  const card = page.getByRole('article', { name: 'A look Pip proposes: Warm paper' }), was = await bg(page)
+  await expect(card).toBeVisible()
+  await expect(card).toContainText('proposes a look for your app')
+  await expect(card.getByRole('img', { name: 'Some of its colours in dark' }).locator('i')).toHaveCount(6)
+  await expect(card).toContainText('the app asks for 4.5 or more')
+  // nothing is kept before the person presses
+  expect((await api('GET', '/looks')).list.length).toBe(before)
+  await looks(page, 'look-proposed')
+  await card.getByRole('button', { name: 'Try it for 30 seconds' }).click()
+  await expect.poll(() => bg(page)).toBe('#1D1B17')
+  await expect(card).toContainText('You are trying it')
+  const kept = (await api('GET', '/looks')).list.at(-1)
+  expect([kept.name, kept.by, (await api('GET', '/looks')).on]).toEqual(['Warm paper', { kind: 'agent', name: 'Pip' }, null])
+  await card.getByRole('button', { name: 'Go back' }).click()
+  await expect.poll(() => bg(page)).toBe(was)
+  // kept: on for every device, once, however often it is pressed
+  await card.getByRole('button', { name: 'Keep it' }).click()
+  await expect(card).toContainText('On')
+  await expect.poll(() => bg(page)).toBe('#1D1B17')
+  const now = await api('GET', '/looks')
+  expect([now.list.length, now.on]).toEqual([before + 1, kept.id])
+  await card.getByRole('button', { name: 'Switch off' }).click()
+  await expect.poll(() => bg(page)).toBe(was)
+  // one the home refuses says why, and has nothing to press
+  const bad = page.getByRole('article', { name: 'A look Pip proposes: Faint' })
+  await expect(bad).toContainText('Your home can’t use this look.')
+  await expect(bad.getByRole('button')).toHaveCount(0)
+  expect((await api('POST', `/chat/files/${'0'.repeat(24)}/look`)).ok).toBe(false)
 })

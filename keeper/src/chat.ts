@@ -748,6 +748,8 @@ export class Chat {
     return this.all('SELECT f.id, w.name, f.type, f.size FROM word_files w JOIN files f ON f.id = w.file_id WHERE w.word_id = ? ORDER BY w.pos', wordId) as unknown as FileRef[]
   }
   /** A file, for the owner, or for a creature that was given it or sent it. */
+  /** Which creature gave a file to the chat; null: the person, or no such file. */
+  fileFrom(id: string): number | null { const c = FILE_ID.test(id) ? this.one('SELECT creature FROM files WHERE id = ?', id)?.creature as number | undefined : undefined; return c === undefined || c === PERSON ? null : c }
   file(id: string, by: Life | null): FileRef | null {
     if (!FILE_ID.test(id) || !existsSync(this.fileAt(id))) return null
     const f = this.one('SELECT id, name, type, size, creature, life FROM files WHERE id = ?', id)

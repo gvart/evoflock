@@ -19,6 +19,9 @@ const MAX_SEEN = 5 * 1024 * 1024; // a picture up to this size is shown as it is
 const SEEN = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 /** An agent's own controls in the chat: how tall they may stand (px), how large the page and the answer may be. */
+/** The names of the app's colours and corners that a look may set, as the home checks them (keeper/src/look-rules.ts). */
+const LOOK_COLOURS = ["bg", "surface", "raised", "raised-2", "press", "line", "edge", "edge-hi", "field", "quiet", "nav", "t1", "t2", "t3", "acc", "acc-hi", "ok", "warn", "danger", "key", "key-hi", "key-t", "sky-1", "sky-2", "sky-3", "sky-4", "hill-1", "hill-2"];
+const LOOK_CORNERS: Record<string, number> = { "r-1": 16, "r-2": 24, "r-3": 32 };
 const PANEL_TALL = [160, 420] as const, PANEL_PAGE = 500_000, PANEL_ANSWER = 1000, VIEW_FEED = 4000;
 /** What is still being tried and switched on by its person, as the chat last said. */
 export function triesNow(brain: Brain): string[] {
@@ -144,6 +147,26 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
       brain.say(a.text, wakeId, { files, ask: [{ text: "Go on with this team", file: null }, { text: "Change something", file: null }], brief: { about: "The team", stops: "The work begins when you have said yes to the team." } });
       const later = members.filter((m) => m.from === "site" || m.from === "draft").length, fresh = members.filter((m) => m.from === "new").length;
       return text(`asked; it waits for your person.${later ? ` ${later === 1 ? "One of them is" : `${later} of them are`} not here yet: your person brings or wakes them on the card, and only then can they be in a project.` : ""}${fresh ? ` ${fresh === 1 ? "One is" : `${fresh} are`} started for this work with their yes; look with find_agents who is there before you propose the project.` : ""} Rest until they answer.`);
+    });
+
+  tool("propose_look", `Propose another look for your person’s app: other colours and corners, for dark and for light. It stands in your conversation as a card that shows the colours; your person tries it for half a minute, keeps it or leaves it, and nothing changes before. Use it when they ask for it or it clearly serves them, such as larger contrast or the colours of their project; not on your own for taste. look has dark and light, each with only the names you change: colours as #RRGGBB (${LOOK_COLOURS.join(", ")}) and corners as a length (r-1 up to 16px, r-2 up to 24px, r-3 up to 32px). Their home refuses a look that is hard to read: the texts t1, t2 and t3 need 4.5 to 1 on bg, surface and raised, the words on a button (key-t on key) too, and acc (on), ok (fine), warn (needs you) and danger (broken) must stay visible on a card and apart from each other in hue. Set both sides when you change a ground or a text.`,
+    {
+      name: z.string().min(1).max(60).describe("what the look is called, such as Warm paper"),
+      text: z.string().min(1).max(600).describe("one or two sentences: what you changed and why"),
+      look: z.object({ dark: z.record(z.string(), z.string()).optional(), light: z.record(z.string(), z.string()).optional() }),
+    },
+    async (a) => {
+      const sides = Object.entries(a.look).filter(([, v]) => v && Object.keys(v).length) as [string, Record<string, string>][];
+      if (!sides.length) throw new Error("the look changes nothing: name at least one colour or corner in dark or light");
+      for (const [side, v] of sides) for (const [k, val] of Object.entries(v)) {
+        if (k in LOOK_CORNERS ? !(/^\d{1,2}px$/.test(val) && parseInt(val, 10) <= LOOK_CORNERS[k]!) : !(LOOK_COLOURS.includes(k) && /^#[0-9a-fA-F]{6}$/.test(val))) throw new Error(`${side}.${k}: ${k in LOOK_CORNERS ? `a corner is a length up to ${LOOK_CORNERS[k]}px` : LOOK_COLOURS.includes(k) ? "a colour is written as #RRGGBB" : "the app has no such name"}`);
+      }
+      const dir = path.join(home, "drafts"), at = path.join(dir, `${a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "look"}.look`);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(at, `${JSON.stringify({ format: "evoflock-look", v: 1, name: a.name.trim(), look: Object.fromEntries(sides) }, null, 1)}\n`);
+      const files = await sendFiles(chat, config, [at]);
+      brain.say(a.text, wakeId, { files });
+      return text("proposed as a card in your conversation. Your person tries it, keeps it or leaves it; if their home finds it hard to read, the card says why, and you can propose it again with that mended.");
     });
 
   tool("ask_person", "Ask your person something you need an answer to. It stands in your conversation as a card of its own and waits until they answer, so ask one thing per call; for several things that you need before a piece of work, use ask_all. choices are answers they can press, where it is a choice; each may have a file of yours, such as two sounds or pictures to pick between. They can always answer in their own words, and the card has a button You decide already, so give neither as a choice. Their answer comes as a message that says what it answers; go on with other things meanwhile. When they answer You decide, take what you would pick yourself and tell them what it was. When they settle it in other words of the conversation, take the question back with take_back_question.",

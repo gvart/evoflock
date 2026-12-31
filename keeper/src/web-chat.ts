@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isQuiet } from './about-me.ts'
 import type { Afar } from './afar.ts'
@@ -36,6 +36,8 @@ export type ChatContext = {
   uses?(room: number): string | null
   /** an address to run a page at, closed in, for the app itself and a short time; null: whoever asks is not the app */
   live?(req: IncomingMessage, read: (rel: string) => Promise<Buffer | null>, page: string): string | null
+  /** what a look is like that an agent proposed in a file, and with `keep` the home keeps it (web-looks.ts proposed) */
+  look?(raw: Buffer, o: { file: string; from: string | null; keep: boolean }): unknown
   json(res: ServerResponse, status: number, body: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
 }
@@ -237,6 +239,14 @@ export function chatRoutes(c: ChatContext) {
       if (!file) throw new No('no such file', 404)
       sendFile(ch, req, res, file)
       return undefined
+    }
+    const lk = /^\/files\/([a-f0-9]{24})\/look$/.exec(at)
+    if ((method === 'GET' || method === 'POST') && lk && c.look) {
+      const file = ch.file(lk[1]!, null), from = ch.fileFrom(lk[1]!)
+      if (!file || from === null || !/\.look$/i.test(file.name)) throw new No('no such look', 404)
+      if (file.size > 64 * 1024) throw new No('that file is too large for a look', 413)
+      const by = c.people.name(from)
+      return { ok: true, from: by, creature: from, ...(c.look(readFileSync(ch.fileAt(file.id)), { file: file.id, from: by, keep: method === 'POST' }) as object) }
     }
     const fed = /^\/views\/(\d{1,9})$/.exec(at)
     if (method === 'GET' && fed) { const v = ch.fed(Number(fed[1])); return { ok: true, fed: v && { data: v.data, n: v.n, at: v.at, done: v.done } } }

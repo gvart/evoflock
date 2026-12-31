@@ -2300,6 +2300,11 @@ extension's file (`evoflock-extension.json`) that has a `look`:
 - **Open without extensions.** The button on the same page, the address `#/plain`, and in the desktop app the View menu or
   Shift+Ctrl+E (Shift+Command+E on a Mac) show the app as it is by itself, in that window. Nothing is removed. The desktop app
   handles the key itself, so nothing inside the page can stand in its way.
+- **An agent can propose one.** Ask an agent for a warmer look, more contrast or your project's colours, and it answers with a
+  card in your talk (its tool `propose_look`): its name, six of its colours in dark and in light, and how well its text reads.
+  "Try it for 30 seconds" shows it in that window and goes back by itself, "Keep it" switches it on for every device. The
+  home keeps the look only once you press one of the two, as "Made by an agent" with the agent's name. A look the home
+  refuses says why on the card and has nothing to press. An agent cannot switch a look on.
 
 For other programs: `GET /api/looks` gives `{ list, on }`, `POST /api/looks` takes the file and answers with `problems` when it
 is refused, `PUT /api/looks/on` takes `{ "id": … }` or `{ "id": null }`, `DELETE /api/looks/<id>` removes one. The looks are in

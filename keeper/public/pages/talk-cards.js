@@ -11,6 +11,7 @@ import { aboutOf, canDecide, DECIDE, wordOf } from '../lib/need-card.js'
 import { chip, live, num, says, segs, whose } from '../lib/parts.js'
 import { bare, question } from '../lib/rich.js'
 import { isTeamFile } from '../lib/team-card.js'
+import { isLookFile } from '../lib/look-card.js'
 import { ago, clock, DAY, dayKey, long, when } from '../lib/time.js'
 import { did, icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -151,7 +152,7 @@ function headOf(f) {
   if (/\.(md|markdown|txt)$/i.test(f.name)) return html`<p class="k-tx k-vo">${short(t, 280)}</p>`
   return html`<pre class="k-cd k-mono" aria-label="How it begins">${t.trimEnd().split(/\r?\n/).slice(0, LINES).map((x, i) => html`<span><i>${i + 1}</i>${x.slice(0, 160)}\n</span>`)}</pre>`
 }
-const agents = (f) => isAgentFile(f) || isTeamFile(f)
+const agents = (f) => isAgentFile(f) || isTeamFile(f) || isLookFile(f)
 /** Whether what came with a message stands under it as cards. In a room of more it stays in the row of who sent it, and what
  *  belongs to answers or was said aloud stays in the message. */
 export const isWork = (m) => m.creature !== null && !m.gone && !m.asks && m.files.length > 0 && roomOf(m.room)?.kind === 'one' && !m.files.some((f) => /^voice-[\d-]+\.(weba|m4a|ogg)$/.test(f.name))
