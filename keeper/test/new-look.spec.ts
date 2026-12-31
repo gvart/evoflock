@@ -151,7 +151,8 @@ test('the menu at the side has the same places in every size, with the agents in
   await expect(page).toHaveURL(/#\/talk\/\d+$/)
   await page.getByRole('link', { name: 'About Moss' }).click()
   await expect(page).toHaveURL(/#\/c\/2$/)
-  await page.getByRole('link', { name: 'Back to its talk' }).click()
+  // the page that slides away can have the same link for a moment
+  await page.locator('#page > .body:not([inert])').getByRole('link', { name: 'Back to its talk' }).click()
   await expect(page).toHaveURL(/#\/talk\/\d+$/)
   await main.getByRole('link', { name: /^Agents/ }).click()
   await expect(main.getByRole('link', { name: /^Agents/ })).toHaveAttribute('aria-current', 'page')
