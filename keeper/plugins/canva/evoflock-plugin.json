@@ -2,7 +2,7 @@
   "plugin": 1,
   "id": "canva",
   "name": "Canva",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "maker": "Evoflock",
   "about": "Make and change designs",
   "connect": {
@@ -72,6 +72,19 @@
         "picture": "thumbnail.url"
       },
       "every": "1d"
+    },
+    "pages": {
+      "tool": "get-design-pages",
+      "input": {
+        "design_id": "{id}",
+        "limit": 12,
+        "user_intent": "Show the person their own designs"
+      },
+      "items": "items|pages",
+      "pick": {
+        "title": "page_number|index",
+        "picture": "thumbnail.url"
+      }
     }
   },
   "cards": [
@@ -81,6 +94,9 @@
       "show": [
         {
           "media": "{picture}"
+        },
+        {
+          "gallery": "{slides}"
         },
         {
           "title": "{title}"
@@ -96,14 +112,21 @@
           "job": "Export this Canva design and put the file here: {link}"
         },
         {
+          "name": "Other sizes",
+          "job": "Make this Canva design in other sizes, as copies. Ask me first which sizes I need: {link}"
+        },
+        {
           "name": "Change a copy",
-          "job": "Copy this Canva design and change the copy. Ask me first what should be different, or which sizes I need: {link}"
+          "job": "Copy this Canva design and change the copy. Ask me first what should be different: {link}"
         },
         {
           "name": "Open in Canva",
           "open": "{link}"
         }
-      ]
+      ],
+      "lists": {
+        "slides": "pages"
+      }
     }
   ],
   "mentions": [
