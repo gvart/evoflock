@@ -73,9 +73,12 @@ test('an organization or team is chosen once for a connection: only one the serv
   const id = made.connect!.about!.id
   const of = (q: string): Extension => ({ extension: 1, id: 'pages', name: 'Pages', version: '1.0.0', maker: 'A test', connect: { sign: 'mcp', at: `${s.at}/mcp` }, reaches: [new URL(s.at).hostname], guide: 'Pages of a stand-in.',
     reads: { teams: { tool: 'search', input: { q }, items: 'teams', pick: { id: 'id', title: 'name' } }, all: { tool: 'search', input: { q: 'all of {team}' }, pick: { title: 'title' }, every: '5m' } },
-    choose: { team: { name: 'Team', read: 'teams', value: 'id', show: 'title', per: 'connection' } }, widget: { name: 'Pages', read: 'all', show: 'list', empty: 'No pages yet.' } }) as unknown as Extension
-  assert.deepEqual(problems(of('list-teams')).map((p) => p.at).filter((at) => !/^connect|^reaches/.test(at)), [])
-  useExtensions([of('list-teams')])
+    choose: { team: { name: 'Team', read: 'teams', value: 'id', show: 'title', per: 'connection' }, board: { name: 'Board', read: 'boards', value: 'id', show: 'title', per: 'project' } }, widget: { name: 'Pages', read: 'all', show: 'list', empty: 'No pages yet.' },
+    panel: { name: 'Pages', parts: [{ name: 'Here', read: 'here', show: 'list', empty: 'Nothing here.' }], empty: 'Nothing here.' } }) as unknown as Extension
+  const more = { boards: { tool: 'search', input: { q: 'list-teams as boards of {team}' }, items: 'teams', pick: { id: 'id', title: 'name' } }, here: { tool: 'search', input: { q: 'here {team} {board}' }, pick: { title: 'title' }, every: '5m' } }
+  const whole = { ...of('list-teams'), reads: { ...of('list-teams').reads, ...more } } as unknown as Extension
+  assert.deepEqual(problems(whole).map((p) => p.at).filter((at) => !/^connect|^reaches/.test(at)), [])
+  useExtensions([whole])
   const choices = async () => { const r = await x.send({ do: 'connection-choices', id }); assert.ok(r.ok, r.error); plain(r); return r.connect!.choices! }
   const tiles = async () => (await x.send({ do: 'connection-tiles' })).connect!.tiles!.length
   // two teams and none chosen: the page asks, and Home shows no tile of the wrong team
@@ -88,6 +91,21 @@ test('an organization or team is chosen once for a connection: only one the serv
   const done = await choose('team', 't2'); assert.ok(done.ok, done.error)
   assert.equal((await choices())[0]!.chosen, 't2')
   assert.equal(await tiles(), 1)
+  // a project's strip: its board is chosen per project, and until then nothing is read for it
+  const strips = async (project: unknown) => { const r = await x.send({ do: 'connection-strips', project } as any); assert.ok(r.ok, r.error); plain(r); return r.connect!.strips! }
+  assert.deepEqual((await strips(7)).map((v) => [v.extension, v.connection.id, v.panel.name, v.needs, v.parts.length]), [['pages', id, 'Pages', [{ key: 'board', name: 'Board' }], 0]])
+  const forProject = await x.send({ do: 'connection-choices', id, project: 7 }); assert.ok(forProject.ok, forProject.error)
+  assert.deepEqual(forProject.connect!.choices!.map((c) => [c.key, c.options.length, c.chosen]), [['board', 2, null]])
+  assert.equal((await x.send({ do: 'connection-choose', id, name: 'board', value: 't1' })).status, 400, 'a board is of a project')
+  assert.equal((await x.send({ do: 'connection-choose', id, name: 'board', value: 't9', project: 7 })).status, 400)
+  assert.ok((await x.send({ do: 'connection-choose', id, name: 'board', value: 't1', project: 7 })).ok)
+  assert.deepEqual((await strips(7)).map((v) => [v.needs, v.parts.map((p) => [p.name, p.show, p.empty, p.old])]), [[[], [['Here', 'list', 'Nothing here.', false]]]])
+  assert.equal((await strips(8))[0]!.needs.length, 1, 'another project has its own')
+  assert.equal((await x.send({ do: 'connection-strips', project: 'x' } as any)).status, 400)
+  assert.equal((await x.send({ do: 'connection-strips', project: 7, repo: 'not a repository' })).status, 400)
+  // another team: what was chosen per project under the old one is asked again
+  assert.ok((await choose('team', 't1')).ok)
+  assert.equal((await strips(7))[0]!.needs.length, 1)
   // the plain tool server beside it has nothing to choose
   assert.deepEqual((await x.send({ do: 'connection-choices', id: x.id })).connect!.choices, [])
 })

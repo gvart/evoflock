@@ -114,10 +114,16 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
       if (req.method !== 'GET' && req.method !== 'POST') { json(res, 405, { ok: false, error: 'only GET and POST' }); return true }
       const b = req.method === 'POST' ? await readBody(req).catch(() => null) as Record<string, unknown> | null : null
       if (req.method === 'POST' && !b) { json(res, 400, { ok: false, error: 'a connection, a name and a value' }); return true }
-      const r = b ? await ask({ do: 'connection-choose', id: String(b.connection ?? ''), name: String(b.name ?? ''), value: String(b.value ?? '') }) : await ask({ do: 'connection-choices', id: q.get('connection') ?? '' })
+      const r = b ? await ask({ do: 'connection-choose', id: String(b.connection ?? ''), name: String(b.name ?? ''), value: String(b.value ?? ''), ...(b.project === undefined ? {} : { project: Number(b.project) }) }) : await ask({ do: 'connection-choices', id: q.get('connection') ?? '', ...(q.get('project') ? { project: Number(q.get('project')) } : {}) })
       if (!r.ok) json(res, r.status && r.status >= 400 ? r.status : 502, { ok: false, error: r.error ?? 'it could not be done' })
       else json(res, 200, b ? { ok: true } : { choices: r.connect?.choices ?? [] })
       return true
+    }
+    // GET /api/extension-strips?project=<number>&repo=<owner/name>: what the panels of connected extensions show in one project
+    if (path === '/api/extension-strips') {
+      if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
+      const r = await ask({ do: 'connection-strips', project: Number(q.get('project')), repo: q.get('repo') || null })
+      json(res, 200, { strips: r.ok ? r.connect?.strips ?? [] : [] }); return true
     }
     // POST /api/extension-press { link, button, seen }: the person pressed a button of a card and said yes; `seen` is its input as their card gives it
     if (path === '/api/extension-press') {
