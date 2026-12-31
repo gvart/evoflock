@@ -2,7 +2,7 @@
   "plugin": 1,
   "id": "canva",
   "name": "Canva",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "maker": "Evoflock",
   "about": "Make and change designs",
   "connect": {
@@ -80,7 +80,7 @@
       "read": "design",
       "show": [
         {
-          "picture": "{picture}"
+          "media": "{picture}"
         },
         {
           "title": "{title}"
@@ -92,16 +92,16 @@
       ],
       "buttons": [
         {
-          "name": "Open in Canva",
-          "open": "{link}"
-        },
-        {
           "name": "Bring it here",
           "job": "Export this Canva design and put the file here: {link}"
         },
         {
           "name": "Change a copy",
-          "job": "Copy this Canva design and change the copy. Ask me first what should be different: {link}"
+          "job": "Copy this Canva design and change the copy. Ask me first what should be different, or which sizes I need: {link}"
+        },
+        {
+          "name": "Open in Canva",
+          "open": "{link}"
         }
       ]
     }
@@ -116,12 +116,14 @@
   "panel": {
     "name": "Designs",
     "read": "recent",
-    "show": "list"
+    "show": "gallery",
+    "empty": "No designs yet."
   },
   "widget": {
     "name": "Last changed designs",
     "read": "recent",
-    "show": "list"
+    "show": "gallery",
+    "empty": "No designs yet."
   },
   "first": {
     "read": "recent",
@@ -129,7 +131,8 @@
       "Make a cover for my next video with my brand kit",
       "Make a square version of my newest design",
       "Check my newest presentation for mistakes"
-    ]
+    ],
+    "show": "gallery"
   },
   "leave": {
     "page": "https://www.canva.com/settings"
