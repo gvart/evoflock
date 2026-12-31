@@ -2,7 +2,7 @@
   "plugin": 1,
   "id": "fal",
   "name": "fal",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "maker": "Evoflock",
   "about": "Make films and pictures",
   "connect": {
@@ -75,7 +75,8 @@
       },
       "pick": {
         "film": "video.url|videos.0.url|result.video.url|output.video.url",
-        "picture": "images.0.url|image.url|result.images.0.url|output.images.0.url"
+        "picture": "images.0.url|image.url|result.images.0.url|output.images.0.url",
+        "sound": "audio.url|audio_file.url|result.audio.url|output.audio.url"
       }
     },
     "made": {
@@ -88,7 +89,9 @@
         "model": "input.endpoint_id",
         "at": "at",
         "tool": "tool",
-        "id": "id"
+        "id": "id",
+        "film": "answer.video.url|answer.videos.0.url|answer.result.video.url|answer.output.video.url",
+        "picture": "answer.images.0.url|answer.image.url|answer.result.images.0.url|answer.output.images.0.url"
       },
       "not": {
         "tool": [
@@ -146,7 +149,8 @@
       "gives": {
         "job": "request_id",
         "film": "video.url|videos.0.url|result.video.url|output.video.url",
-        "picture": "images.0.url|image.url|result.images.0.url|output.images.0.url"
+        "picture": "images.0.url|image.url|result.images.0.url|output.images.0.url",
+        "sound": "audio.url|audio_file.url|result.audio.url|output.audio.url"
       },
       "read": [
         "price",
@@ -156,16 +160,22 @@
       "every": "1m",
       "show": [
         {
-          "film": "{film}"
+          "media": "{film}"
         },
         {
-          "picture": "{picture}"
+          "media": "{picture}"
         },
         {
           "title": "{prompt}"
         },
         {
-          "chip": "{state}"
+          "sound": "{sound}"
+        },
+        {
+          "text": "{id}"
+        },
+        {
+          "progress": "{state}"
         },
         {
           "number": "{price}",
@@ -175,13 +185,18 @@
           "text": "{currency} for each {unit}"
         },
         {
-          "text": "{id}"
+          "spend": "{job}",
+          "name": "This run"
         }
       ],
       "buttons": [
         {
           "name": "Make variations",
           "job": "Make two variations of this with {id} at fal: “{prompt}”. Ask me what should be different, and say the price before you start."
+        },
+        {
+          "name": "Change it",
+          "job": "Make this again with {id} at fal, changed: “{prompt}”. Ask me what should be different, and say the price before you start."
         }
       ]
     }
@@ -206,12 +221,29 @@
   },
   "panel": {
     "name": "Made with fal",
+    "parts": [
+      {
+        "name": "Results",
+        "read": "made",
+        "show": "gallery",
+        "names": {
+          "price": "Cost",
+          "model": "Model",
+          "at": "When"
+        }
+      },
+      {
+        "name": "This week",
+        "read": "made",
+        "show": "spend"
+      }
+    ],
+    "empty": "Nothing was made here yet."
+  },
+  "widget": {
+    "name": "fal this week",
     "read": "made",
-    "show": "list",
-    "names": {
-      "price": "Cost",
-      "model": "Model",
-      "at": "When"
-    }
+    "show": "spend",
+    "empty": "Nothing was spent at fal this week."
   }
 }
