@@ -308,7 +308,7 @@ test('what an agent does alone is a list of steps, a card in Work, and a card in
   if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/work.png` })
 
   await page.goto(`${house.base}/#/talk/${room}`)
-  const card = page.locator('#page .wcd').filter({ hasText: GARDEN.name })
+  const card = page.locator('#page .wpc').filter({ hasText: GARDEN.name })
   await expect(card).toContainText('Going on')
   await expect(card).toContainText('Draw the pages')
   await expect(card).toContainText('3 of 5')
@@ -455,7 +455,7 @@ test('a project without an end while it goes on: now, next, what was tried, and 
   await page.goto(`${house.base}/#/talk/${work.projects.get(id).room}`)
   const card = page.getByRole('article', { name: 'Weekly report: Keep the clock healthy' })
   await expect(card).toContainText('almost twice as fast')
-  await expect(card).toContainText('tried')
+  await expect(card).toContainText('Tried')
   await shot(page, `report`)
   await card.getByRole('link', { name: 'Open the project' }).click()
   await expect(page).toHaveURL(new RegExp(`#/projects/${id}$`))
