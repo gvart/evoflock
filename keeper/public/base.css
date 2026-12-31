@@ -178,7 +178,7 @@ input[type=search]{appearance:none;-webkit-appearance:none}input::-webkit-search
 .k-av{display:grid;place-items:center;flex:none;border-radius:50%;color:#101319;font-weight:var(--fw-4)}.k-av+.k-av{margin-left:-8px;box-shadow:0 0 0 2px var(--surface)}
 .k-mono{font:500 var(--fs-0)/1.55 ui-monospace,'SF Mono',Menlo,Consolas,monospace}.k-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .btn.xs{min-height:32px;padding:0 13px;font-size:var(--fs-1)}.m .btn.xs{min-height:var(--ctl)}
-/* the blocks of a card that a plugin names (lib/blocks.js) */
+/* the blocks of a card that an extension names (lib/blocks.js) */
 .k-tx{margin:0;color:var(--t2);font-size:var(--fs-1);line-height:1.45}.k-tx.k-vo{font-size:var(--fs-3);line-height:1.4}.k-in>.k-chip{align-self:flex-start}.k-tm{margin:0;color:var(--t2);font-size:var(--fs-1)}
 .k-pe,.k-pp,.k-df,.k-chg,.k-lbs{display:flex;align-items:center;gap:var(--sp-2);min-width:0;margin:0;font-size:var(--fs-1);color:var(--t2)}.k-pp>span:first-child{display:flex;flex:none}.k-lbs{flex-wrap:wrap}
 .k-pr,.k-cv,.k-ck,.k-td{display:grid;gap:6px}.k-pr small,.k-cv small{color:var(--t3);font-size:var(--fs-0)}.k-ck>p,.k-td>p{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);margin:0;font-size:var(--fs-1);color:var(--t2)}.k-ck>p>span+span{color:var(--t3)}

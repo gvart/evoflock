@@ -30,7 +30,7 @@ const COLS = [
   { id: 'boards', name: 'Boards', one: 'board', many: 'boards', may: 'read and post on', asks: 'posting on or founding' },
   { id: 'talk', name: 'Talk', one: 'room', many: 'rooms', may: 'read and write in', asks: 'writing in' },
   { id: 'whiteboards', name: 'Whiteboards', one: 'whiteboard', many: 'whiteboards', may: 'put things on and comment on', asks: 'changing, commenting on or making' },
-  { id: 'connections', name: 'Connections', one: 'connection', many: 'connections', may: 'use', asks: 'using' },
+  { id: 'connections', name: 'Extensions', one: 'connection', many: 'connections', may: 'use', asks: 'using' },
   { id: 'agents', name: 'Other agents' },
   { id: 'model', name: 'Its own model', one: 'model', many: 'models' },
 ]

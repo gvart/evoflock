@@ -1,0 +1,428 @@
+{
+  "extension": 1,
+  "id": "sentry",
+  "name": "Sentry",
+  "version": "0.1.0",
+  "maker": "Evoflock",
+  "about": "See what breaks",
+  "connect": { "sign": "mcp", "at": "https://mcp.sentry.dev/mcp" },
+  "reaches": ["mcp.sentry.dev"],
+  "guide": "The errors that your person’s programs report to Sentry. Begin with the newest or most frequent errors, and read one whole before you say what causes it. search_issues lists them, get_issue_details shows one with its lines of code. When your fix is online, look again whether the error still comes before you call it solved. An error can hold data of the people who use the program. Take none of it to other places.",
+  "choose": {
+    "organization": { "name": "Organization", "read": "orgs", "value": "id", "show": "title", "per": "connection" },
+    "program": { "name": "Project at Sentry", "read": "programs", "value": "id", "show": "title", "per": "project" }
+  },
+  "reads": {
+    "orgs": { "tool": "find_organizations", "items": "organizations", "pick": { "id": "slug", "title": "slug", "link": "webUrl" }, "every": "1d" },
+    "programs": {
+      "tool": "find_projects",
+      "input": { "organizationSlug": "{organization}" },
+      "items": "projects",
+      "pick": { "id": "slug", "title": "slug" },
+      "every": "1d"
+    },
+    "fresh": {
+      "tool": "search_issues",
+      "input": { "organizationSlug": "{organization}", "query": "is:unresolved firstSeen:-24h", "sort": "new", "period": "24h", "limit": 20 },
+      "items": "issues",
+      "pick": {
+        "id": "shortId",
+        "title": "title",
+        "state": "substatus|status",
+        "times": "occurrences",
+        "people": "usersImpacted",
+        "place": "culprit",
+        "project": "projectSlug",
+        "first": "firstSeen",
+        "last": "lastSeen",
+        "link": "url"
+      },
+      "every": "5m",
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
+      }
+    },
+    "back": {
+      "tool": "search_issues",
+      "input": { "organizationSlug": "{organization}", "query": "is:unresolved is:regressed", "sort": "date", "period": "7d", "limit": 20 },
+      "items": "issues",
+      "pick": {
+        "id": "shortId",
+        "title": "title",
+        "state": "substatus|status",
+        "times": "occurrences",
+        "people": "usersImpacted",
+        "place": "culprit",
+        "project": "projectSlug",
+        "first": "firstSeen",
+        "last": "lastSeen",
+        "link": "url"
+      },
+      "every": "5m",
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
+      }
+    },
+    "here": {
+      "tool": "search_issues",
+      "input": { "organizationSlug": "{organization}", "query": "is:unresolved", "sort": "date", "period": "7d", "limit": 20, "projectSlugOrId": "{program}" },
+      "items": "issues",
+      "pick": {
+        "id": "shortId",
+        "title": "title",
+        "state": "substatus|status",
+        "times": "occurrences",
+        "people": "usersImpacted",
+        "place": "culprit",
+        "project": "projectSlug",
+        "first": "firstSeen",
+        "last": "lastSeen",
+        "link": "url"
+      },
+      "every": "5m",
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
+      }
+    },
+    "back_here": {
+      "tool": "search_issues",
+      "input": {
+        "organizationSlug": "{organization}",
+        "query": "is:unresolved is:regressed",
+        "sort": "date",
+        "period": "7d",
+        "limit": 20,
+        "projectSlugOrId": "{program}"
+      },
+      "items": "issues",
+      "pick": {
+        "id": "shortId",
+        "title": "title",
+        "state": "substatus|status",
+        "times": "occurrences",
+        "people": "usersImpacted",
+        "place": "culprit",
+        "project": "projectSlug",
+        "first": "firstSeen",
+        "last": "lastSeen",
+        "link": "url"
+      },
+      "every": "5m",
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
+      }
+    },
+    "up": {
+      "tool": "find_uptime_monitors",
+      "input": { "organizationSlug": "{organization}", "projectSlug": "{program}" },
+      "items": "monitors",
+      "pick": { "id": "id", "title": "name", "state": "uptimeStatus", "address": "url", "link": "webUrl" },
+      "every": "5m",
+      "words": { "state": { "ok": ["Online", "ok"], "failed": ["Down", "bad"], "unknown": ["Not known yet", "calm"] } }
+    },
+    "monitors": {
+      "tool": "find_uptime_monitors",
+      "input": { "organizationSlug": "{organization}", "projectSlug": "all", "limit": 99 },
+      "items": "monitors",
+      "pick": { "id": "id", "state": "uptimeStatus", "title": "name", "address": "url", "link": "webUrl" },
+      "every": "5m",
+      "words": { "state": { "ok": ["Online", "ok"], "failed": ["Down", "bad"], "unknown": ["Not known yet", "calm"] } }
+    },
+    "search": {
+      "tool": "search_issues",
+      "input": { "organizationSlug": "{organization}", "query": "is:unresolved {q}", "sort": "date", "period": "30d", "limit": 10 },
+      "items": "issues",
+      "pick": {
+        "id": "shortId",
+        "title": "title",
+        "state": "substatus|status",
+        "times": "occurrences",
+        "people": "usersImpacted",
+        "place": "culprit",
+        "project": "projectSlug",
+        "first": "firstSeen",
+        "last": "lastSeen",
+        "link": "url"
+      },
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
+      }
+    },
+    "issue": {
+      "tool": "get_issue_details",
+      "input": { "organizationSlug": "{org}", "issueId": "{id}" },
+      "pick": {
+        "title": "issue.title",
+        "state": "issue.substatus|issue.status",
+        "times": "issue.occurrences",
+        "people": "issue.usersImpacted",
+        "place": "issue.culprit",
+        "last": "issue.lastSeen",
+        "owner": "issue.assignedTo",
+        "project": "issue.project",
+        "cause": "seer.rootCause",
+        "id": "issue.shortId",
+        "first": "issue.firstSeen"
+      },
+      "keep": false,
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
+      }
+    },
+    "mine": {
+      "tool": "get_issue_details",
+      "input": { "organizationSlug": "{organization}", "issueId": "{id}" },
+      "pick": {
+        "title": "issue.title",
+        "state": "issue.substatus|issue.status",
+        "times": "issue.occurrences",
+        "people": "issue.usersImpacted",
+        "place": "issue.culprit",
+        "last": "issue.lastSeen",
+        "owner": "issue.assignedTo",
+        "project": "issue.project",
+        "cause": "seer.rootCause",
+        "id": "issue.shortId",
+        "first": "issue.firstSeen"
+      },
+      "keep": false,
+      "words": {
+        "state": {
+          "new": ["New", "warn"],
+          "regressed": ["Came back", "bad"],
+          "escalating": ["Grows", "bad"],
+          "ongoing": ["Open", "calm"],
+          "unresolved": ["Open", "calm"],
+          "resolved": ["Solved", "ok"],
+          "ignored": ["Set aside", "calm"],
+          "archived_until_escalating": ["Set aside", "calm"],
+          "archived_forever": ["Set aside", "calm"],
+          "archived_until_condition_met": ["Set aside", "calm"]
+        }
+      }
+    },
+    "hours": {
+      "tool": "search_errors",
+      "input": { "organizationSlug": "{organization}", "query": "", "period": "24h", "timeSeries": { "axes": [{ "yAxis": "count()" }], "interval": "1h" } },
+      "items": "timeSeries.series.0.buckets",
+      "pick": { "at": "time", "value": "value" },
+      "every": "5m"
+    },
+    "chart": {
+      "tool": "render_issue_chart",
+      "input": { "issueUrl": "{link}", "period": "24h" },
+      "pick": { "hours": "series.0.values", "released": "annotations.0.time", "version": "annotations.0.title" }
+    },
+    "lines": {
+      "tool": "get_event_stacktrace",
+      "input": { "organizationSlug": "{org}", "issueId": "{id}" },
+      "pick": { "frames": "thread.stacktrace.frames|stacktrace.frames" },
+      "keep": false
+    },
+    "my_lines": {
+      "tool": "get_event_stacktrace",
+      "input": { "organizationSlug": "{organization}", "issueId": "{id}" },
+      "pick": { "frames": "thread.stacktrace.frames|stacktrace.frames" },
+      "keep": false
+    }
+  },
+  "cards": [
+    {
+      "link": "https://*.sentry.io/issues/{id}",
+      "read": ["mine", "chart", "my_lines"],
+      "show": [
+        { "title": "{title}" },
+        { "chip": "{state}" },
+        { "number": "{times}", "name": "Times" },
+        { "number": "{people}", "name": "People" },
+        { "bars": "{hours}", "name": "Last 24 hours" },
+        { "text": "{version}", "name": "Went online" },
+        { "code": "{frames}" },
+        { "text": "{cause}", "name": "Likely cause" },
+        { "live": "{link}" },
+        { "time": "{last}", "name": "Last seen" }
+      ],
+      "buttons": [
+        { "name": "Look into it", "job": "Find out what causes this error, and tell me before you change anything: {link}" },
+        { "name": "Mark as solved", "tool": "update_issue", "input": { "issueUrl": "{link}", "status": "resolved" } },
+        { "name": "Open in Sentry", "open": "{link}" }
+      ],
+      "every": "1m",
+      "joins": { "error": "{id}" }
+    },
+    {
+      "link": "https://*.sentry.io/issues/{id}/*",
+      "read": ["mine", "chart", "my_lines"],
+      "show": [
+        { "title": "{title}" },
+        { "chip": "{state}" },
+        { "number": "{times}", "name": "Times" },
+        { "number": "{people}", "name": "People" },
+        { "bars": "{hours}", "name": "Last 24 hours" },
+        { "text": "{version}", "name": "Went online" },
+        { "code": "{frames}" },
+        { "text": "{cause}", "name": "Likely cause" },
+        { "live": "{link}" },
+        { "time": "{last}", "name": "Last seen" }
+      ],
+      "buttons": [
+        { "name": "Look into it", "job": "Find out what causes this error, and tell me before you change anything: {link}" },
+        { "name": "Mark as solved", "tool": "update_issue", "input": { "issueUrl": "{link}", "status": "resolved" } },
+        { "name": "Open in Sentry", "open": "{link}" }
+      ],
+      "every": "1m",
+      "joins": { "error": "{id}" }
+    },
+    {
+      "link": "https://sentry.io/organizations/{org}/issues/{id}",
+      "read": ["issue", "chart", "lines"],
+      "show": [
+        { "title": "{title}" },
+        { "chip": "{state}" },
+        { "number": "{times}", "name": "Times" },
+        { "number": "{people}", "name": "People" },
+        { "bars": "{hours}", "name": "Last 24 hours" },
+        { "text": "{version}", "name": "Went online" },
+        { "code": "{frames}" },
+        { "text": "{cause}", "name": "Likely cause" },
+        { "live": "{link}" },
+        { "time": "{last}", "name": "Last seen" }
+      ],
+      "buttons": [
+        { "name": "Look into it", "job": "Find out what causes this error, and tell me before you change anything: {link}" },
+        { "name": "Mark as solved", "tool": "update_issue", "input": { "issueUrl": "{link}", "status": "resolved" } },
+        { "name": "Open in Sentry", "open": "{link}" }
+      ],
+      "every": "1m",
+      "joins": { "error": "{id}" }
+    },
+    {
+      "link": "https://sentry.io/organizations/{org}/issues/{id}/*",
+      "read": ["issue", "chart", "lines"],
+      "show": [
+        { "title": "{title}" },
+        { "chip": "{state}" },
+        { "number": "{times}", "name": "Times" },
+        { "number": "{people}", "name": "People" },
+        { "bars": "{hours}", "name": "Last 24 hours" },
+        { "text": "{version}", "name": "Went online" },
+        { "code": "{frames}" },
+        { "text": "{cause}", "name": "Likely cause" },
+        { "live": "{link}" },
+        { "time": "{last}", "name": "Last seen" }
+      ],
+      "buttons": [
+        { "name": "Look into it", "job": "Find out what causes this error, and tell me before you change anything: {link}" },
+        { "name": "Mark as solved", "tool": "update_issue", "input": { "issueUrl": "{link}", "status": "resolved" } },
+        { "name": "Open in Sentry", "open": "{link}" }
+      ],
+      "every": "1m",
+      "joins": { "error": "{id}" }
+    },
+    {
+      "call": ["update_issue"],
+      "takes": { "org": "organizationSlug", "id": "issueId" },
+      "gives": { "before": "changes.status.from", "after": "changes.status.to" },
+      "read": "issue",
+      "show": [{ "title": "{title}" }, { "change": "{before}", "to": "{after}" }, { "number": "{people}", "name": "People" }],
+      "joins": { "error": "{id}" }
+    }
+  ],
+  "mentions": [{ "name": "Errors", "search": "search", "card": 0 }],
+  "panel": {
+    "name": "Errors",
+    "parts": [
+      {
+        "name": "Open",
+        "read": "here",
+        "show": "list",
+        "names": { "times": "Times", "people": "People", "last": "Last seen" },
+        "empty": "No error is open."
+      },
+      {
+        "name": "Came back",
+        "read": "back_here",
+        "show": "list",
+        "names": { "times": "Times", "people": "People", "last": "Last seen" },
+        "empty": "None came back."
+      },
+      { "name": "Is it up?", "read": "up", "show": "list", "empty": "No address is watched at Sentry." }
+    ],
+    "empty": "Quiet: no open error here, and every address answers."
+  },
+  "widget": { "name": "Errors, last 24 hours", "read": "hours", "show": "bars", "empty": "Quiet for 24 hours" },
+  "starts": [
+    { "id": "new", "name": "A new error came up", "read": "fresh", "when": "new" },
+    { "id": "back", "name": "An error came back", "read": "back", "when": "new" },
+    { "id": "up", "name": "A site went down or came back", "read": "monitors", "when": "changed" }
+  ],
+  "news": { "read": "fresh", "say": "{new} new errors at Sentry since you looked." },
+  "first": { "read": "fresh", "try": ["Which errors are new since yesterday?", "What breaks most often, and why?", "Which error touches the most people?"] },
+  "leave": { "page": "https://sentry.io/settings/account/authorizations/" }
+}

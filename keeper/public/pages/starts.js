@@ -83,13 +83,13 @@ function where(cx, f, set, s) {
   if (f.kind === 'call') return ''
   const l = through(cx, f.kind), by = l.length > 1 ? row('hub', 'Through', '', pick({ value: f.connection ?? l[0].id, label: 'Through', options: l.map((c) => ({ value: c.id, label: c.name })), onchange: (v) => set({ connection: v }) })) : ''
   if (f.kind === 'mail') {
-    if (!l.length) return html`<p class="ain">Connect a mailbox first. <a class="tx" href=${cx.href('connections')}>Open Connections</a></p>`
+    if (!l.length) return html`<p class="ain">Connect a mailbox first. <a class="tx" href=${cx.href('connections')}>Open Extensions</a></p>`
     return html`${by}${row('any', 'From everybody', f.anyone ? 'Every e-mail starts a job, one from a stranger or an advert too.' : 'Off: only e-mails of the people you name start a job.', toggle({ on: f.anyone, label: 'E-mails from everybody', onchange: (v) => { f.wrong.from = ''; set({ anyone: v }) } }))}
 ${f.anyone ? '' : field({ id: 'sf', label: 'From whom', value: f.from, holder: 'ann@example.org, example.com', max: 5000, wrong: f.wrong.from, oninput: (v) => { f.wrong.from = ''; set({ from: v }) } })}${field({ id: 'ss', label: 'Only with these words in the subject', value: f.subject, holder: 'Leave it empty for all', max: 200, oninput: (v) => set({ subject: v }) })}
 <p class="sm">Only the inbox counts. The e-mails stay unread, and their files go along. A sender can be faked, so a name is no proof.</p>`
   }
   if (onHub(f.kind)) {
-    if (!l.length) return html`<p class="ain">Connect GitHub first, with an account that may read the project. <a class="tx" href=${cx.href('connections')}>Open Connections</a></p>`
+    if (!l.length) return html`<p class="ain">Connect GitHub first, with an account that may read the project. <a class="tx" href=${cx.href('connections')}>Open Extensions</a></p>`
     const things = f.kind === 'pulls' ? 'pull requests' : 'issues'
     return html`${s ? '' : row('hap', 'What happens', '', html`<div class="stk_" role="radiogroup" aria-label="What happens">${HUB.map(([k, name]) => html`<button type="button" role="radio" key=${k} aria-checked=${String(f.kind === k)} onclick=${() => set({ kind: k, wrong: {} })}>${name}</button>`)}</div>`)}${by}${field({ id: 'sr', label: 'The project', value: f.repo, holder: 'owner/project', max: 200, wrong: f.wrong.repo, oninput: (v) => { f.wrong.repo = ''; set({ repo: v }) } })}
 ${f.kind === 'labels' ? html`${field({ id: 'sl', label: 'Which label', value: f.label, holder: 'for-robin', max: 100, wrong: f.wrong.label, oninput: (v) => { f.wrong.label = ''; set({ label: v }) } })}<p class="sm">On an issue or a pull request. You choose what is worth a job by putting the label on.</p>`

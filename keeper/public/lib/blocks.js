@@ -1,4 +1,4 @@
-// A card that a plugin describes, drawn with the app's own parts: the blocks of docs/plugins.md. A plugin names blocks and
+// A card that an extension describes, drawn with the app's own parts: the blocks of docs/extensions.md. An extension names blocks and
 // fields; what they look like is decided here and nowhere else. Everything is text until it is drawn, pictures come only
 // through the home (`src`), and a block whose value is empty is left out. Needs no browser: test/blocks.test.ts.
 import { html } from './view.js'
@@ -7,7 +7,7 @@ import { av, bars, curve2, daybar, leaf, live, num, ring, says, segs, segWords, 
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 const has = (v) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)
 const listOf = (v) => (Array.isArray(v) ? v.filter(isObj).slice(0, 50) : [])
-/** A text of a plugin with its braces filled from the item. One name in braces alone gives the value as it is, a list too. */
+/** A text of an extension with its braces filled from the item. One name in braces alone gives the value as it is, a list too. */
 export function put(s, item) {
   if (typeof s !== 'string') return undefined
   const whole = /^\{([^{}]*)\}$/.exec(s)
@@ -45,7 +45,11 @@ const DRAW = {
   number: (v, b, item) => num(b.name ?? '', short(v), ...than(v, put(b.before, item), 'the one before')),
   progress: (v, b, item, o) => { const x = Number(v); return Number.isFinite(x) ? html`<div class="k-pr"><span class="tr" role="img" aria-label=${`${Math.round(Math.min(1, x > 1 ? x / 100 : x) * 100)} percent${b.name ? ` of ${b.name}` : ''}`}><span style=${`width:${Math.round(Math.max(0, Math.min(1, x > 1 ? x / 100 : x)) * 100)}%`}></span></span>${b.name ? html`<small>${b.name}</small>` : ''}</div>` : o.since ? html`<div class="k-pr">${live(`${String(v)}, ${span(o.since, o.now ?? Date.now())} so far`)}</div>` : html`<div class="k-pr">${live(String(v))}</div>` },
   curve: (v, b, item) => { const pts = (l) => (Array.isArray(l) ? l.map((x) => (isObj(x) ? Number(x.value) : Number(x))).filter(Number.isFinite).slice(0, 400) : []), a = pts(v), c = pts(put(b.than, item)); if (a.length < 2) return ''; const stretch = /^(\d+):(\d\d)-(\d+):(\d\d)$/.exec(String(put(b.mark, item) ?? '')), end = Number(item.length) || 0; return html`<div class="k-cv">${curve2(a, { than: c.length > 1 ? c : null, band: stretch && end ? [(Number(stretch[1]) * 60 + Number(stretch[2])) / end, (Number(stretch[3]) * 60 + Number(stretch[4])) / end] : null, label: b.name ?? null })}${b.name ? html`<small>${b.name}${c.length > 1 ? ', dashed: the one before' : ''}</small>` : ''}</div>` },
-  bars: (v, b) => { const l = (Array.isArray(v) ? v : []).slice(0, 60).map((x) => (isObj(x) ? { value: Number(x.value) || 0, state: stateOf(x.state) || (x.state === 'calm' ? 'calm' : '') } : { value: Number(x) || 0 })); return l.length ? html`<div class="k-cv">${bars(l, { label: b.name ?? null })}${b.name ? html`<small>${b.name}</small>` : ''}</div>` : '' },
+  bars: (v, b) => {
+    // with `end` a bar is as long as the time from its value to that field; bars that say when they were stand oldest first
+    const long = (x) => (typeof b.end === 'string' ? Math.max(0, (ms(x[b.end]) - ms(x.value)) / 1000) || 0 : Number(x.value) || 0), when = (x) => ms(isObj(x) ? x.at ?? (typeof b.end === 'string' ? x.value : '') : '')
+    const all = (Array.isArray(v) ? v : []).slice(0, 60), timed = all.length > 0 && all.every((x) => Number.isFinite(when(x)))
+    const l = (timed ? [...all].sort((x, y) => when(x) - when(y)) : all).map((x) => (isObj(x) ? { value: long(x), state: stateOf(x.state) || (x.state === 'calm' ? 'calm' : '') } : { value: Number(x) || 0 })); return l.length ? html`<div class="k-cv">${bars(l, { label: b.name ?? null })}${b.name ? html`<small>${b.name}</small>` : ''}</div>` : '' },
   checks: (v) => { const l = listOf(v), s = l.map((x) => stateOf(x.state)), run = l.find((x) => stateOf(x.state) === 'go') ?? l.find((x) => stateOf(x.state) === 'no'); return l.length ? html`<div class="k-ck">${segs(s, segWords(s))}<p><span><b>${s.filter((x) => x === 'ok').length} of ${s.length}</b> passed</span>${run ? html`<span>${String(run.name ?? '')}, ${stateOf(run.state) === 'go' ? 'running' : 'failed'}</span>` : ''}</p></div>` : '' },
   stages: (v, b, item) => { const l = listOf(v), now = String(item.state ?? ''), at = l.findIndex((x) => x.now === true || String(x.name) === now); return l.length ? steps(l.slice(0, 6).map((x, i) => ({ name: String(x.name ?? ''), state: at < 0 ? '' : i < at ? 'ok' : i === at ? 'go' : '' }))) : '' },
   steps: (v) => { const l = listOf(v); const last = l.findLastIndex((x) => has(x.at)); return l.length ? steps(l.slice(0, 6).map((x, i) => ({ name: String(x.name ?? ''), state: has(x.at) ? (i === last && i < l.length - 1 ? 'go' : 'ok') : '' }))) : '' },
@@ -78,7 +82,7 @@ const top = (kind, v, b, item, o) => {
 const kindOf = (b) => Object.keys(b).find((k) => !['name', 'mark', 'end', 'if', 'to', 'icon', 'before', 'than'].includes(k))
 const shown = (b, item) => b.if === undefined || (has(item[b.if]) && item[b.if] !== false && item[b.if] !== 'false')
 
-/** One card. `card`: the plugin's (show, buttons). `item`: what its reads picked, with `link`. `o`: `sign` (drawn), `name` and
+/** One card. `card`: the extension's (show, buttons). `item`: what its reads picked, with `link`. `o`: `sign` (drawn), `name` and
  *  `from` for its first line, `running` (a word, when something goes on), `tones` (field to ok, warn, bad or calm), `src`
  *  (an address of a picture as the home serves it, or nothing), `working` (who works on a link), `press(button, input)`,
  *  `zone`, `now`, `since`, and `old` when the service did not answer and this is what it said before. */

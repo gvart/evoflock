@@ -15,7 +15,7 @@ test('the house has what its size needs, and each row leads somewhere', async ({
   // the same six in every size of the app
   for (const size of ['team', 'lab', 'one']) {
     await page.evaluate((s) => import('/lib/look.js' as string).then((m) => m.setSize(s)), size)
-    await expect.poll(() => names('Settings')).toEqual(['Models', 'Connections', 'Access', 'Environments', 'Costs and safety', 'This app'])
+    await expect.poll(() => names('Settings')).toEqual(['Models', 'Extensions', 'Access', 'Environments', 'Costs and safety', 'This app'])
   }
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Environments' }).click()
   await expect(page).toHaveURL(/#\/computers$/)

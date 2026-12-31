@@ -25,9 +25,9 @@ import type { Place } from './central-accounts.ts'
 import type { Result } from './helper.ts'
 import { Refused } from './minds.ts'
 import { Refused as NotCalled } from './formats.ts'
-import { askFor, fits } from './plugin-ask.ts'
-import { builtIn, cardItem, cardOf, Reads } from './plugin-reads.ts'
-import type { Plugin } from './plugin.ts'
+import { askFor, fits } from './extension-ask.ts'
+import { builtIn, cardItem, cardOf, Reads } from './extension-reads.ts'
+import type { Extension } from './extension.ts'
 import { Sealed } from './seal.ts'
 import { Invalid } from './settings.ts'
 
@@ -55,7 +55,7 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-mail'; id: string; mail: string; file?: number }
   /** what was done with it, the newest first */
   | { do: 'connection-uses'; id: string; before?: number }
-  /** what a link shows as a card of a connection's plugin (docs/plugins.md); `fresh`: ask the service now */
+  /** what a link shows as a card of a connection's extension (docs/extensions.md); `fresh`: ask the service now */
   | { do: 'connection-card'; link: string; fresh?: boolean }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
 /** How a value is shown: a secret only by its end, and a short one not even by that. */
@@ -64,8 +64,8 @@ export type ConnectionView = { id: string; name: string; kind: string; kindName:
   who: number[]; test: { at: number; ok: boolean; say: string } | null; money: Money | null; /** null: the relay does not say */ today: Today | null }
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
 export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May; /** as whom agents work there: as the app Evoflock, or in the person's name */ by: By }
-/** A link as the card of a plugin: which plugin and which of its cards, what its reads picked, and whether the service was silent so that this is what it said before. */
-export type CardView = { plugin: string; name: string; card: number; /** what the plugin's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
+/** A link as the card of an extension: which extension and which of its cards, what its reads picked, and whether the service was silent so that this is what it said before. */
+export type CardView = { extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
 export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
@@ -311,12 +311,12 @@ async function ofRelay(relay: { port: number; models: string }, query: string): 
 }
 
 /** One command about the connections. `creature`: whom one is given to or taken from. No answer holds a secret. */
-/** The plugins that come with the app, read once, and what was read for them of each home's services. That is kept only
+/** The extensions that come with the app, read once, and what was read for them of each home's services. That is kept only
  *  while the helper runs: nothing borrowed from a service is written down here. */
-let plugins: Plugin[] | null = null
-const pluginsHere = () => (plugins ??= builtIn(join(import.meta.dirname, '..', 'plugins')).plugins)
-/** Other plugins than those that come with the app: for a test now, and for those from a repository later. null: the app's own again. */
-export const usePlugins = (list: Plugin[] | null): void => { plugins = list; readers.clear() }
+let extensions: Extension[] | null = null
+const extensionsHere = () => (extensions ??= builtIn(join(import.meta.dirname, '..', 'extensions')).extensions)
+/** Other extensions than those that come with the app: for a test now, and for those from a repository later. null: the app's own again. */
+export const useExtensions = (list: Extension[] | null): void => { extensions = list; readers.clear() }
 const readers = new Map<string, { reads: Reads; relay?: AtRelay }>()
 function readerOf(dir: string, relay: AtRelay | undefined) {
   let r = readers.get(dir)
@@ -455,11 +455,11 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       case 'connection-card': {
         if (typeof c.link !== 'string' || c.link.length > 2000) throw new Refused(400, 'link must be an address')
         for (const x of s.connections) {
-          const found = cardOf(pluginsHere().filter((p) => fits(p, x)), c.link)
+          const found = cardOf(extensionsHere().filter((p) => fits(p, x)), c.link)
           if (!found) continue
-          const got = await cardItem(readerOf(dir, relay), x.id, found.plugin, found.card, found.vars, { fresh: c.fresh === true })
-          const drawn = found.plugin.cards![found.card]!
-          return yes({ card: got && { plugin: found.plugin.id, name: found.plugin.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, item: got.item, old: got.old, at: got.at } })
+          const got = await cardItem(readerOf(dir, relay), x.id, found.extension, found.card, found.vars, { fresh: c.fresh === true })
+          const drawn = found.extension.cards![found.card]!
+          return yes({ card: got && { extension: found.extension.id, name: found.extension.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, item: got.item, old: got.old, at: got.at } })
         }
         return yes({ card: null })
       }

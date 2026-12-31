@@ -43,7 +43,7 @@ A tile on Home is the same card, smaller: whose it is, one big sentence that is 
 
 - Sizes, colours, corners and motion come from `keeper/public/tokens.css`. A page adds none of its own.
 - Shared parts are `k-` classes in `keeper/public/base.css` with their functions in `keeper/public/lib/parts.js`. A drawing from layer 3 that a second page needs becomes a shared part there, added at the end in a small change; a page does not keep its own copy.
-- The blocks a plugin can name are listed in `docs/plugins.md`. A screen of the app that shows the same kind of thing uses the same block, so a pull request looks the same in a chat, on Home and in a project.
+- The blocks an extension can name are listed in `docs/extensions.md`. A screen of the app that shows the same kind of thing uses the same block, so a pull request looks the same in a chat, on Home and in a project.
 - New screens are drawn in Claude Design first and built after Vladlen has seen them.
 
 ### Still holds from before

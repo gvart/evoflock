@@ -6,7 +6,7 @@ import { cardOfLink, forgetCards, linkCards, linksIn } from '../public/lib/link-
 import { text } from '../public/lib/view.js'
 
 const tick = () => new Promise((r) => setTimeout(r, 5))
-const CARD = { plugin: 'linear', name: 'Linear', card: 0, show: [{ title: '{title}' }, { chip: '{state}' }], buttons: [{ name: 'Open in Linear', open: '{link}' }], connection: { id: 'c1', name: 'Tide team', icon: 'linear' }, item: { title: 'Clock is one hour late', state: 'Todo', link: 'https://linear.app/t/issue/TID-31' }, old: false, at: 1 }
+const CARD = { extension: 'linear', name: 'Linear', card: 0, show: [{ title: '{title}' }, { chip: '{state}' }], buttons: [{ name: 'Open in Linear', open: '{link}' }], connection: { id: 'c1', name: 'Tide team', icon: 'linear' }, item: { title: 'Clock is one hour late', state: 'Todo', link: 'https://linear.app/t/issue/TID-31' }, old: false, at: 1 }
 
 test('the links of a text: https only, each once, without the end of the sentence', () => {
   assert.deepEqual(linksIn('See https://linear.app/t/issue/TID-31. And (https://github.com/a/b/pull/4), http://plain.example/x, https://linear.app/t/issue/TID-31!\nhttps://en.wikipedia.org/wiki/Tide_(disambiguation)'),
@@ -32,5 +32,5 @@ test('a link is asked once, drawn when the home answered, and a plain link stays
   forgetCards(); asked.length = 0
   linkCards([1, 2, 3, 4, 5].map((n) => `https://linear.app/t/issue/TID-${n}`).join(' '), () => {}, o); await tick()
   assert.equal(asked.length, 3)
-  assert.equal(cardOfLink('https://linear.app/t/issue/TID-1', () => {}, ask)?.plugin, 'linear')
+  assert.equal(cardOfLink('https://linear.app/t/issue/TID-1', () => {}, ask)?.extension, 'linear')
 })

@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import { card, ms, put, than } from '../public/lib/blocks.js'
 // @ts-expect-error a page's file, without types
 import { text } from '../public/lib/view.js'
-import { builtIn } from '../src/plugin-reads.ts'
-import { BLOCKS } from '../src/plugin.ts'
+import { builtIn } from '../src/extension-reads.ts'
+import { BLOCKS } from '../src/extension.ts'
 
-const src = (v: unknown) => (typeof v === 'string' && v.startsWith('https://') ? `/api/plugin-picture?at=${encodeURIComponent(v)}` : undefined)
+const src = (v: unknown) => (typeof v === 'string' && v.startsWith('https://') ? `/api/extension-picture?at=${encodeURIComponent(v)}` : undefined)
 const NOW = Date.parse('2026-12-31T13:22:00Z'), o = { name: 'GitHub', from: 'gvart/tide-clock', src, now: NOW, zone: 'UTC' }
 
 test('braces: a whole value as it is, a sentence only when all of it is known', () => {
@@ -45,7 +45,7 @@ test('media fills the top and comes only through the home; a todo is found in a 
   const item = { title: 'Launch plan', cover: 'https://img.example/c.jpg', icon: 'L', p: 3, labels: ['bug', { name: 'web' }], was: 'Todo', state: 'Done',
     body: '<page># Plan\n- [x] Film the clock\n- [x] Write the page\n- [ ] Choose the day\nWe launch on a weekend.</page>', slides: [{ picture: 'https://img.example/1.jpg', title: 'One' }, { picture: 'http://plain.example/2.jpg' }, { picture: 'https://img.example/3.jpg' }] }
   const out = text(card(c, item, o))
-  assert.match(out, /^<article class="k-up"><div class="k-media cover"><img alt="" src="\/api\/plugin-picture\?at=https%3A%2F%2Fimg.example%2Fc.jpg"><span class="k-ico" aria-hidden="true">L<\/span><\/div><div class="k-in">/)
+  assert.match(out, /^<article class="k-up"><div class="k-media cover"><img alt="" src="\/api\/extension-picture\?at=https%3A%2F%2Fimg.example%2Fc.jpg"><span class="k-ico" aria-hidden="true">L<\/span><\/div><div class="k-in">/)
   assert.match(out, /<b>2 of 3<\/b> done/); assert.equal(out.match(/class="k-tick/g)!.length, 3)
   assert.equal(out.match(/<figure>/g)!.length, 2, 'a picture that is not https is left out'); assert.doesNotMatch(out, /plain\.example|img\.example\/1/)
   assert.match(out, /aria-label="Priority 3 of 4"/); assert.match(out, /<span class="k-chip">bug<\/span><span class="k-chip">web<\/span>/); assert.match(out, /became <\/span><span class="k-chip on">Done/)
@@ -59,12 +59,20 @@ test('an event: its day, its time, how long until it, and the day around it', ()
   assert.match(out, /<i>THU<\/i><b>31<\/b>/); assert.match(out, /14:00 to 14:45/); assert.match(out, /aria-label="in 38 minutes"/); assert.match(out, />Printer<\/span>/); assert.doesNotMatch(out, /No time/)
   assert.doesNotMatch(text(card(c, { ...item, start: '2026-12-31T12:00:00Z' }, o)), /k-ring/, 'what has begun counts down no more')
 })
-test('every card of every plugin that comes with the app can be drawn, from nothing and from nonsense', () => {
-  const { plugins } = builtIn(join(import.meta.dirname, '..', 'plugins'))
+test('bars of times: each as long as it took, the oldest on the left, whatever order the service gave', () => {
+  const c = { show: [{ bars: '{last}', end: 'end', name: 'The last builds here' }] }
+  const last = [{ value: '2026-12-31T12:00:00Z', end: '2026-12-31T12:01:00Z', state: 'failure' }, { value: '2026-12-31T10:00:00Z', end: '2026-12-31T10:02:00Z', state: 'success' }]
+  const rects = [...text(card(c, { last }, o)).matchAll(/<rect class="(\w*)"[^>]* height="(\d+)"/g)].map((m) => [m[1], Number(m[2])])
+  assert.deepEqual(rects, [['ok', 36], ['no', 18]])
+  assert.match(text(card({ show: [{ bars: '{n}' }] }, { n: [1, 2] }, o)), /height="18"[^]*height="36"/, 'plain numbers stay as they came')
+})
+
+test('every card of every extension that comes with the app can be drawn, from nothing and from nonsense', () => {
+  const { extensions } = builtIn(join(import.meta.dirname, '..', 'extensions'))
   const source = readFileSync(join(import.meta.dirname, '..', 'public', 'lib', 'blocks.js'), 'utf8')
   const drawn = BLOCKS.filter((b) => new RegExp(`\\b${b}: \\(|'${b}'|DRAW\\.${b} =`).test(source))
   const used = new Set<string>()
-  for (const p of plugins) for (const c of p.cards ?? []) {
+  for (const p of extensions) for (const c of p.cards ?? []) {
     for (const b of c.show) used.add(Object.keys(b).find((k) => (BLOCKS as readonly string[]).includes(k))!)
     const names = [...JSON.stringify(c).matchAll(/\{([a-z0-9_]+)\}/g)].map((m) => m[1]!)
     for (const fill of [() => undefined, () => '<img src=x onerror=alert(1)>', () => [{ name: '<img src=x>', state: 'failed', value: 'NaN', start: 'x' }], () => -1, () => ({ a: 1 })]) {
@@ -72,6 +80,6 @@ test('every card of every plugin that comes with the app can be drawn, from noth
       assert.match(out, /^<article class="k-up/); assert.doesNotMatch(out, /<img src=x|NaN|undefined|\[object/, `${p.id}: ${out}`)
     }
   }
-  // said plainly, so that nobody finds out on a screen: which blocks the app's own plugins use and nothing draws yet
+  // said plainly, so that nobody finds out on a screen: which blocks the app's own extensions use and nothing draws yet
   assert.deepEqual([...used].filter((b) => !drawn.includes(b as never)).sort(), ['places', 'rows', 'scenes', 'sound', 'spend', 'table'].filter((b) => used.has(b)))
 })

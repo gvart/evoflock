@@ -251,7 +251,7 @@ test('the limits: its part of the plan, and how long it is awake at a time witho
 
 test('six settings, with what belongs to one of them behind it; one agent has its own five', async ({ page }) => {
   const wrong = await enter(page, '#/app'), list = page.getByRole('navigation', { name: 'Settings', exact: true }), at = page.locator('#page')
-  await expect(list.getByRole('link').locator('b')).toHaveText(['Models', 'Connections', 'Access', 'Environments', 'Costs and safety', 'This app'])
+  await expect(list.getByRole('link').locator('b')).toHaveText(['Models', 'Extensions', 'Access', 'Environments', 'Costs and safety', 'This app'])
   for (const [open, title] of [['Change: Features', 'Features'], ['Open: Your phone', 'Your phone'], ['Open: Evoflock account', 'Evoflock account']] as const) {
     await at.getByRole('link', { name: open }).click()
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
@@ -483,7 +483,7 @@ test('from one setting to the next only what is inside changes: the list keeps i
     await page.waitForTimeout(800)
     return page.evaluate((f) => { const w = window as unknown as { seen: Set<string>; el: Element | null }; return { seen: [...w.seen], same: w.el === document.querySelector(f) } }, frame)
   }
-  for (const [name, title] of [['Connections', 'What they can reach'], ['Access', 'Access'], ['Environments', 'Environments'], ['Costs and safety', 'Costs and safety'], ['This app', 'This app'], ['Models', '']] as const) {
+  for (const [name, title] of [['Extensions', 'What they can reach'], ['Access', 'Access'], ['Environments', 'Environments'], ['Costs and safety', 'Costs and safety'], ['This app', 'This app'], ['Models', '']] as const) {
     const r = await go(() => list.getByRole('link', { name }).click(), '.stl')
     expect(r.seen, name).toHaveLength(1)
     expect(r.same, name).toBe(true)
@@ -498,7 +498,7 @@ test('a setting that is slow or doesn’t come leaves the list where it is', asy
   let let_ = () => {}
   const held = new Promise<void>((r) => { let_ = r })
   await page.route('**/api/connections', async (r) => { await held; await r.fulfill({ status: 500, json: { error: 'It broke.' } }) })
-  await page.locator('.stl').getByRole('link', { name: 'Connections' }).click()
+  await page.locator('.stl').getByRole('link', { name: 'Extensions' }).click()
   await expect(page.locator('.stm [role=status]').getByText('Loading')).toBeAttached()
   await expect(page.locator('.stl').getByRole('link')).toHaveCount(6)
   let_()
