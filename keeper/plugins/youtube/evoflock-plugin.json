@@ -2,7 +2,7 @@
   "plugin": 1,
   "id": "youtube",
   "name": "YouTube",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "maker": "Evoflock",
   "about": "Upload videos, see how they do",
   "connect": {
@@ -19,7 +19,7 @@
       "items": "videos",
       "pick": {
         "title": "title",
-        "cover": "cover",
+        "picture": "cover",
         "id": "id",
         "link": "link",
         "at": "published",
@@ -28,7 +28,23 @@
         "watched": "percent_watched_on_average"
       },
       "every": "6h",
-      "look": "30m"
+      "look": "30m",
+      "words": {
+        "seen": {
+          "public": [
+            "Everyone can see it",
+            "ok"
+          ],
+          "unlisted": [
+            "Whoever has the link",
+            "calm"
+          ],
+          "private": [
+            "Only you",
+            "calm"
+          ]
+        }
+      }
     },
     "channel": {
       "tool": "channel_numbers",
@@ -75,7 +91,28 @@
         "watched": "percent_watched_on_average",
         "won": "subscribers_won",
         "curve": "curve",
-        "steep": "most_leave"
+        "steep": "most_leave",
+        "at": "published",
+        "last": "before.title",
+        "last_views": "before.views_at_the_same_age",
+        "last_watched": "before.percent_watched_on_average",
+        "last_curve": "before.curve"
+      },
+      "words": {
+        "seen": {
+          "public": [
+            "Everyone can see it",
+            "ok"
+          ],
+          "unlisted": [
+            "Whoever has the link",
+            "calm"
+          ],
+          "private": [
+            "Only you",
+            "calm"
+          ]
+        }
       }
     },
     "find": {
@@ -98,7 +135,7 @@
       "read": "video",
       "show": [
         {
-          "picture": "{cover}"
+          "media": "{cover}"
         },
         {
           "title": "{title}"
@@ -110,20 +147,26 @@
           "text": "{channel}, {length}"
         },
         {
+          "time": "{at}"
+        },
+        {
           "number": "{views}",
-          "name": "views"
+          "name": "Views",
+          "before": "{last_views}"
         },
         {
           "number": "{watched}",
-          "name": "percent watched on average"
+          "name": "Percent watched",
+          "before": "{last_watched}"
         },
         {
           "number": "{won}",
-          "name": "new subscribers"
+          "name": "New subscribers"
         },
         {
           "curve": "{curve}",
           "name": "Who is still watching",
+          "than": "{last_curve}",
           "mark": "{steep}"
         }
       ],
@@ -131,6 +174,10 @@
         {
           "name": "Plan the next one",
           "job": "Look at where people left this video and why: {link}. Then plan the next one, and change one thing."
+        },
+        {
+          "name": "Compare",
+          "job": "Compare this video with the one before it: how it begins, where people leave, how they came. Say what to keep and what to change: {link}"
         },
         {
           "name": "Open on YouTube",
@@ -143,7 +190,7 @@
       "read": "video",
       "show": [
         {
-          "picture": "{cover}"
+          "media": "{cover}"
         },
         {
           "title": "{title}"
@@ -155,20 +202,26 @@
           "text": "{channel}, {length}"
         },
         {
+          "time": "{at}"
+        },
+        {
           "number": "{views}",
-          "name": "views"
+          "name": "Views",
+          "before": "{last_views}"
         },
         {
           "number": "{watched}",
-          "name": "percent watched on average"
+          "name": "Percent watched",
+          "before": "{last_watched}"
         },
         {
           "number": "{won}",
-          "name": "new subscribers"
+          "name": "New subscribers"
         },
         {
           "curve": "{curve}",
           "name": "Who is still watching",
+          "than": "{last_curve}",
           "mark": "{steep}"
         }
       ],
@@ -176,6 +229,10 @@
         {
           "name": "Plan the next one",
           "job": "Look at where people left this video and why: {link}. Then plan the next one, and change one thing."
+        },
+        {
+          "name": "Compare",
+          "job": "Compare this video with the one before it: how it begins, where people leave, how they came. Say what to keep and what to change: {link}"
         },
         {
           "name": "Open on YouTube",
@@ -188,7 +245,7 @@
       "read": "video",
       "show": [
         {
-          "picture": "{cover}"
+          "media": "{cover}"
         },
         {
           "title": "{title}"
@@ -200,20 +257,26 @@
           "text": "{channel}, {length}"
         },
         {
+          "time": "{at}"
+        },
+        {
           "number": "{views}",
-          "name": "views"
+          "name": "Views",
+          "before": "{last_views}"
         },
         {
           "number": "{watched}",
-          "name": "percent watched on average"
+          "name": "Percent watched",
+          "before": "{last_watched}"
         },
         {
           "number": "{won}",
-          "name": "new subscribers"
+          "name": "New subscribers"
         },
         {
           "curve": "{curve}",
           "name": "Who is still watching",
+          "than": "{last_curve}",
           "mark": "{steep}"
         }
       ],
@@ -221,6 +284,10 @@
         {
           "name": "Plan the next one",
           "job": "Look at where people left this video and why: {link}. Then plan the next one, and change one thing."
+        },
+        {
+          "name": "Compare",
+          "job": "Compare this video with the one before it: how it begins, where people leave, how they came. Say what to keep and what to change: {link}"
         },
         {
           "name": "Open on YouTube",
@@ -238,7 +305,7 @@
       "read": "video",
       "show": [
         {
-          "picture": "{cover}"
+          "media": "{cover}"
         },
         {
           "title": "{title}"
@@ -250,20 +317,26 @@
           "text": "{channel}, {length}"
         },
         {
+          "time": "{at}"
+        },
+        {
           "number": "{views}",
-          "name": "views"
+          "name": "Views",
+          "before": "{last_views}"
         },
         {
           "number": "{watched}",
-          "name": "percent watched on average"
+          "name": "Percent watched",
+          "before": "{last_watched}"
         },
         {
           "number": "{won}",
-          "name": "new subscribers"
+          "name": "New subscribers"
         },
         {
           "curve": "{curve}",
           "name": "Who is still watching",
+          "than": "{last_curve}",
           "mark": "{steep}"
         }
       ],
@@ -271,6 +344,10 @@
         {
           "name": "Plan the next one",
           "job": "Look at where people left this video and why: {link}. Then plan the next one, and change one thing."
+        },
+        {
+          "name": "Compare",
+          "job": "Compare this video with the one before it: how it begins, where people leave, how they came. Say what to keep and what to change: {link}"
         },
         {
           "name": "Open on YouTube",
@@ -303,11 +380,12 @@
       {
         "name": "Videos",
         "read": "videos",
-        "show": "list",
+        "show": "gallery",
         "names": {
           "views": "Views",
           "watched": "Percent watched"
-        }
+        },
+        "empty": "Your first video shows up here."
       }
     ]
   },
@@ -319,7 +397,8 @@
       "views": "Views",
       "hours": "Hours watched",
       "won": "New subscribers"
-    }
+    },
+    "empty": "Views show up three days after a video is out."
   },
   "starts": [
     {
@@ -339,7 +418,8 @@
       "Tell me where people leave my last video",
       "Compare my three best videos and say what they share",
       "Draw three covers for my next video"
-    ]
+    ],
+    "show": "gallery"
   },
   "leave": {
     "page": "https://myaccount.google.com/connections"
