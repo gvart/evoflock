@@ -2085,7 +2085,7 @@ Set them with `roles` when you make or change a project, as `{"<number of the ag
 - **Taken back:** anyone in the team can take back a step that was checked and is done (`project_check` with `do: "take_back"` and what it saw). It goes to its builder again, what rests on it waits, and whoever is in charge is told. So something that is out and breaks things is undone first and looked into after.
 - **What you are shown** stays as you set it: with `show: "each"`, or for the last steps, a result comes to you after it has passed its stations.
 - **Agents use** `project_check` for all of this: `pass`, `send_back` and `take_back`, each with words. An agent with an older engine can build, but can't be a checker or an operator.
-- **A step that is a pull request:** the builder hands it in with `pull_request` (`owner/project#12`, or its address). The checker then has to say which commit it checked (`commit`, all 40 characters), and only that commit can be merged, by the operator the step went to. Sent back or taken back, it has to be checked again before anything is merged. See [GitHub](#github) for the tools.
+- **A step that is a pull request:** the builder hands it in with `pull_request` (`owner/project#12`, or its address). The checker then has to say which commit it checked (`commit`, all 40 characters), and only that commit can be merged, by the operator the step went to. Sent back or taken back, it has to be checked again before anything is merged. The check still holds while the operator asks you about the step or puts it aside, for example while a merge waits for your yes. See [GitHub](#github) for the tools.
 - **Not there yet:** changing build files, and looking by itself whether a deploy held.
 
 ### The page of a project
