@@ -3,6 +3,7 @@
 // ahead (lib/ahead.js), begins with what is known.
 //
 // A page gets the shape that LIKE names for it, or draws its own with `wait(cx)`. For a part of a page: `rowsWait(4)`, `cardsWait(3)`.
+import { living } from './house.js'
 import { night } from './parts.js'
 import { isPhone } from './ui.js'
 import { html } from './view.js'
@@ -41,6 +42,7 @@ const LIKE = {
 }
 /** The shape of the page with this name. `wt` says to everything else that the page is still coming. */
 export function skeleton(name) {
-  const like = LIKE[name] ?? 'rows'
+  // a few agents are cards, many are a crowd
+  const like = name === 'agents' && living().length <= 8 ? 'cards' : LIKE[name] ?? 'rows'
   return html`<div class=${`wt skeleton${WHOLE.includes(like) ? ' whole' : ''}`} role="status"><span class="vh">Loading</span><div class="skx" aria-hidden="true">${SHAPES[like]()}</div></div>`
 }

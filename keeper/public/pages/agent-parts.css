@@ -1,0 +1,4 @@
+/* An agent's day in 24 parts, with a line at now (pages/agent-parts.js) */
+.hrs { position: relative; display: flex; gap: 2px; height: 8px } .hrs > i { flex: 1; border-radius: 4px; background: var(--edge) } .hrs > .sleep { background: var(--day-sleep) } .hrs > .rest { background: var(--day-rest) } .hrs > .work { background: var(--day-work) } .hrs > .anything { background: var(--day-any) }
+.hrs > u { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--t1) }
+.hrw { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-3); margin-top: calc(-1 * var(--sp-2)); color: var(--t3); font-size: var(--fs-1) } .hrw > span { display: inline-flex; align-items: center; gap: 6px } .hrw i { width: 8px; height: 8px; border-radius: 50% }

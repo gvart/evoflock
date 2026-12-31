@@ -9,7 +9,7 @@ import { around, frame, some, tabs } from './story-parts.js'
 
 const DAYS = 14, MOST = 5
 /** Stands out: never explained, or done for no goal that it told of. What was called fine doesn't. */
-const odd = (l) => !l.fine && (l.level === 'unmentioned' || (l.level === 'untold' && (l.related === false || l.highlight)))
+export const odd = (l) => !l.fine && (l.level === 'unmentioned' || (l.level === 'untold' && (l.related === false || l.highlight)))
 const bare = (l) => (l.kind === 'unit' ? l.subject.replace(/ \(pid [^()]*\)$/, '') : l.subject)
 const gone = (l) => / \(removed\)$/.test(l.subject)
 

@@ -6,44 +6,62 @@ let house: Demo
 test.beforeAll(async () => { house = await demo() })
 test.afterAll(async () => { await house.close() })
 
-const DAY = 86_400_000
-const run = (id: string, creature: number, name: string, more: object) => ({ id, kind: 'train', at: Date.now() - DAY, state: 'done', title: `${name}: Names its source`, test: 'Names its source', creature, goal: 9, of: 10, right: 8, before: 5, spent: 0.2, step: { say: '', done: 1, of: 1 }, ...more })
-async function team(page: Page): Promise<void> {
+const PLAN = [['00:00', '07:00', 'sleep'], ['07:00', '09:00', 'rest'], ['09:00', '18:00', 'work'], ['18:00', '22:00', 'anything'], ['22:00', '00:00', 'sleep']].map(([start, end, kind]) => ({ start, end, kind, profile: 'p1' }))
+/** Alba is at a job, has a planned day, topics in its mind, and its computer saw what it did. */
+async function busy(page: Page): Promise<void> {
+  const at = Date.now()
   await change(page, '/needs', NEEDS)
-  await change(page, '/team-projects', () => ({ waiting: [], projects: [{ id: 4, name: 'A guide to the birds here', state: 'running', createdAt: 1, done: 3, of: 5, steps: [{ title: 'Read', who: { name: 'Pip' }, state: 'done' }, { title: 'write page 5', who: { name: 'Moss' }, state: 'working' }] }] }))
-  const at = Date.now(), mark = (right: number, days: number) => ({ right, of: 10, at: at - days * DAY }), night = new Date(); night.setUTCHours(26, 0, 0, 0)
-  await change(page, '/trials', (b) => ({ ...b, runs: [run('aaaaaaaaaaaa', 1, 'Alba', { kept: 'v1' }), run('cccccccccccc', 3, 'Pip', { state: 'running', right: undefined }), run('dddddddddddd', 2, 'Moss', { state: 'planned', when: night.getTime() - (night.getTime() - at > DAY ? DAY : 0), right: undefined, before: undefined })] }))
-  await change(page, '/trials/progress', () => ({ ok: true, progress: [
-    { creature: 1, tests: [{ test: 'source-1', name: 'Names its source', now: mark(8, 0), before: mark(5, 8), change: { by: 30, give: 20, word: 'better' } }] },
-    { creature: 2, tests: [{ test: 'gap-1', name: 'Admits a gap', now: mark(6, 0), before: mark(5, 8), change: { by: 10, give: 20, word: 'about the same' } }] }] }))
-  await page.route('**/api/trials/aaaaaaaaaaaa', (r) => r.fulfill({ json: { ok: true, run: { id: 'aaaaaaaaaaaa', kept: 'v1', lessons: [{ id: 'l1', text: 'Say where it is from.' }, { id: 'l2', text: 'x', off: true }] } } }))
+  await change(page, '/jobs', () => ({ waiting: [], fresh: 1, jobs: [
+    { id: 5, text: 'Cut the film about the tide clock', state: 'working', who: { id: 1, name: 'Alba' }, run: { who: { id: 1, name: 'Alba' }, takenAt: at - 3_000_000, progress: { done: 3, of: 6, text: 'scenes cut' } } },
+    { id: 4, text: 'Write the script', state: 'ready', fresh: true, who: { id: 1, name: 'Alba' }, result: { title: 'The script of the film' } }] }))
+  await change(page, '/c/1/settings', (b) => (b.settings ? { ...b, settings: { ...b.settings, schedule: PLAN } } : b))
+  await change(page, '/c/1/brain/topics', (b) => ({ ...b, believes: 2, remembers: 40, topics: [{ id: 1, name: 'Your films', memories: 30, used: 9, fading: 0 }, { id: 2, name: 'Tide clocks', memories: 12, used: 3, fading: 0 }, { id: 3, name: 'Asleep', memories: 1, used: 0, fading: 0 }] }))
+  await change(page, '/c/1/saidvsdid', (b) => ({ ...b, leads: Array.from({ length: 24 }, (_, i) => ({ seq: i, at: at - i * 3_600_000, kind: 'process', subject: `p${i}`, level: i === 2 ? 'unmentioned' : 'reported', fine: false, why: [] })) }))
+  await change(page, '/c/1/creature/model', () => ({ model: { id: 'claude', name: 'Claude' }, limit: { kind: 'usage' }, waiting: false, before: null }))
+  await change(page, '/c/1/now', (b) => ({ ...b, energy: { ...b.energy, ownWeek: 0.2 } }))
 }
+const card = (page: Page, name: string) => page.locator('#page section.nx').filter({ has: page.getByRole('heading', { name, exact: true }) })
 
-test('a team: first what they do together, then who got better and through what, then what needs you', async ({ page }) => {
-  await team(page)
+test('its Now is about it alone: what it is at, its day, its mind, what it said and did, and its model', async ({ page }) => {
+  await busy(page)
   const wrong = await enter(page, house.base, '#/c/1')
   await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Give Alba a job' })).toBeVisible()
-  await expect(page.getByText('A guide to the birds here')).toBeVisible()
-  await expect(page.getByText('Next: Moss, write page 5')).toBeVisible()
-  const better = page.getByRole('link', { name: /Alba: Names its source/ })
-  await expect(better).toContainText('Through one new habit')
-  await expect(better).toContainText('8 of 10')
-  await expect(better).toContainText('3 more')
-  // one task more can be luck
-  await expect(page.getByText('Moss: Admits a gap')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: /Moss practises: Names its source/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Pip: Names its source' })).toBeVisible()
-  const heads = await page.locator('#page h2').allInnerTexts()
-  expect(heads.slice(0, 5)).toEqual(['Working on together', 'Who got better', 'Practising now', 'Tonight, while you sleep', '3 need you'])
+  await expect(page.getByRole('link', { name: 'Give Alba a job' })).toHaveAttribute('href', '#/jobs/new/1')
+  // its name stands once, with its pages under it
+  await expect(page.locator('#its')).toBeEmpty()
+  await expect(page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link')).toHaveText(['Now', 'Story', 'Mind', 'Versions', 'Settings'])
+  const now = card(page, 'Now')
+  await expect(now).toContainText('Cut the film about the tide clock')
+  await expect(now).toContainText('Step 4 of 6')
+  await expect(now.getByRole('img', { name: '3 of 6 done' }).locator('.ok')).toHaveCount(3)
+  await expect(now.getByRole('link', { name: 'Watch it' })).toHaveAttribute('href', '#/jobs/5')
+  await expect(card(page, 'Ready for you').getByRole('link', { name: 'The script of the film' })).toHaveAttribute('href', '#/jobs/4')
+  await expect(card(page, 'Its day').locator('.hrs > i')).toHaveCount(24)
+  await expect(card(page, 'Its day').locator('.hrs > .work')).toHaveCount(9)
+  await expect(card(page, 'Mind')).toContainText('42 memories, 3 topics')
+  await expect(card(page, 'Mind').getByRole('listitem')).toHaveCount(2)
+  await expect(card(page, 'Said and did')).toContainText('19 of 20 as it said')
+  await expect(page.locator('.nx').filter({ hasText: 'through your plan' })).toContainText('20% of the week')
+  // nothing of the others: that is on Home
+  for (const name of ['Working on together', 'Who got better']) await expect(page.getByText(name)).toHaveCount(0)
+  await expect(page.getByText('May I ask you something later?')).toHaveCount(0)
   expect(wrong).toEqual([])
 })
 
+test('what nobody knows yet is said in a sentence, without a drawing of nothing', async ({ page }) => {
+  await enter(page, house.base, '#/c/2')
+  await expect(card(page, 'Mind')).toContainText('It sorts what it knows into topics in its long sleep')
+  await expect(card(page, 'How it does in tests')).toContainText('Not tested yet')
+  await expect(card(page, 'Its day')).toContainText('Say what its hours are for')
+  await expect(card(page, 'Its day').locator('.hrs')).toHaveCount(0)
+  await expect(card(page, 'Said and did')).toHaveCount(0)
+})
+
 test('who can’t wake is over everything, once; the rest is answered where it stands', async ({ page }) => {
-  await team(page)
+  await change(page, '/needs', NEEDS)
   const sent: unknown[] = []
   await page.route('**/api/needs/p7', (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true, needs: NEEDS() } }) })
-  await enter(page, house.base, '#/c/1')
+  await enter(page, house.base, '#/c/2')
   await expect(page.getByRole('alert').getByText('It is signed out of its model')).toBeVisible()
   await expect(page.getByText('It is signed out of its model')).toHaveCount(1)
   await page.getByRole('button', { name: 'No, Moss' }).click()
@@ -96,10 +114,10 @@ test('just one, and one of many, keep their own page; with many only its own nee
   await expect(page.getByText('Working on together')).toHaveCount(0)
 })
 
-for (const theme of ['dark', 'light']) test(`home of a team fits every width and can be read, ${theme}`, async ({ page }) => {
-  await team(page)
+for (const theme of ['dark', 'light']) test(`its Now fits every width and can be read, ${theme}`, async ({ page }) => {
+  await busy(page)
   await enter(page, house.base, '#/c/1', { theme })
-  await expect(page.getByText('A guide to the birds here')).toBeVisible()
+  await expect(card(page, 'Said and did')).toBeVisible()
   expect(await unreadable(page)).toEqual([])
   await fits(page)
 })
@@ -125,9 +143,10 @@ test('what one did in the lab stands on its first page: what it adds to its mode
     benched: [{ ...bench, name: 'Core, harder', word: 'about the same', adds: 1, low: -8, high: 10 }, { ...bench, name: 'Core', method: undefined, word: null }],
     tested: [{ test: 'gap-1', name: 'Names its source', about: '', now: { right: 7, of: 10, at }, before: { right: 4, of: 10, at: at - 9 }, change: { word: 'better' } }] } } }))
   await enter(page, house.base, '#/c/2/home')
-  const lab = page.getByRole('heading', { name: 'How it does in tests' }).locator('..')
+  const lab = card(page, 'How it does in tests')
   await expect(lab.getByText('In the lab now: Moss: Admits a gap, 3 of 10')).toBeVisible()
-  await expect(lab.getByRole('link', { name: /Core, harder/ })).toContainText('No clear difference to the model alone, with claude-sonnet')
+  await expect(lab.locator('.k-fig')).toHaveText('Against its model aloneThe samegive or take 9, Core, harder')
+  await expect(lab).toContainText('with claude-sonnet')
   await expect(lab.getByRole('link', { name: /Names its source/ })).toContainText('7 of 10 right, better than 4 before')
   await expect(lab.getByRole('link', { name: /waits for your yes/ })).toBeVisible()
   await expect(lab).not.toContainText('75')

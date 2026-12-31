@@ -139,7 +139,7 @@ test('the menu at the side has the same places in every size, with the agents in
   expect(await own.allInnerTexts()).toEqual(['Now', 'Story', 'Mind', 'Versions', 'Settings'])
   await own.filter({ hasText: 'Mind' }).click()
   await expect(page).toHaveURL(/#\/c\/1\/mind$/)
-  await expect(own.filter({ hasText: 'Mind' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('#its').getByRole('link', { name: 'Mind' })).toHaveAttribute('aria-current', 'page')
   // in the menu the one that is open is marked, with how it is; its name stands once at the head of the page
   const main = page.getByRole('navigation', { name: 'Main' })
   await expect(main.getByRole('link', { name: /^Alba\s*, awake\.$/ })).toHaveAttribute('aria-current', 'page')
@@ -151,7 +151,8 @@ test('the menu at the side has the same places in every size, with the agents in
   await expect(page).toHaveURL(/#\/talk\/\d+$/)
   await page.getByRole('link', { name: 'About Moss' }).click()
   await expect(page).toHaveURL(/#\/c\/2$/)
-  await page.getByRole('link', { name: 'Back to its talk' }).click()
+  // the page that slides away can have the same link for a moment
+  await page.locator('#page > .body:not([inert])').getByRole('link', { name: 'Back to its talk' }).click()
   await expect(page).toHaveURL(/#\/talk\/\d+$/)
   await main.getByRole('link', { name: /^Agents/ }).click()
   await expect(main.getByRole('link', { name: /^Agents/ })).toHaveAttribute('aria-current', 'page')
@@ -234,8 +235,10 @@ test('a page opens under its address, back goes back, and an address of nothing 
   await expect(page.locator('#page h1')).toBeFocused()
   await page.goBack()
   await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
-  await page.locator('#page').getByRole('link', { name: /^Moss/ }).click()
-  await expect(page.getByRole('heading', { name: /^Moss/ })).toBeVisible()
+  await page.locator('#menu').getByRole('link', { name: /^Moss/ }).click()
+  // from the menu it opens with its talk, and what is about it is behind a button there
+  await page.getByRole('link', { name: 'About Moss' }).click()
+  await expect(page.getByRole('heading', { name: /^Moss is/ })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Pages of Moss' })).toBeVisible()
   await page.evaluate(() => { location.hash = '#/nowhere' })
   await expect(page.getByRole('heading', { name: 'There is no such page' })).toBeVisible()
@@ -280,7 +283,7 @@ test('pausing works from the page, and can be ended there', async ({ page }) => 
 
 test('a right click and Shift F10 open the same menu, and Escape gives the focus back', async ({ page }) => {
   await enter(page)
-  const moss = page.locator('#page').getByRole('link', { name: /^Moss/ })
+  const moss = page.locator('#menu').getByRole('link', { name: /^Moss/ })
   await moss.click({ button: 'right' })
   await expect(page.getByRole('menuitem', { name: 'Its story' })).toBeVisible()
   await page.keyboard.press('Escape')
