@@ -43,9 +43,14 @@ function parseWindow(w: unknown, scale: 1 | 100): { used: number; resetsAt: numb
 }
 
 export function parseUsage(rateLimitInfo: unknown, scale: 1 | 100 | null, now: number): Usage {
-  if (scale === null || !isObj(rateLimitInfo) || !isObj(rateLimitInfo.unifiedWindows)) return null;
-  const fiveHour = parseWindow(rateLimitInfo.unifiedWindows.five_hour, scale);
-  const week = parseWindow(rateLimitInfo.unifiedWindows.seven_day, scale);
+  if (!isObj(rateLimitInfo) || !isObj(rateLimitInfo.unifiedWindows)) return null;
+  // Nobody set the scale (a home in a container never had it, so its limits counted nothing): tell it from the readings.
+  // Anything above 1 can only be a percent; up to 1 it is read as a part of the whole, which is what the plan reports today.
+  const five = rateLimitInfo.unifiedWindows.five_hour, seven = rateLimitInfo.unifiedWindows.seven_day;
+  const over = (w: unknown) => isObj(w) && typeof w.utilization === "number" && w.utilization > 1;
+  const by = scale ?? (over(five) || over(seven) ? 100 : 1);
+  const fiveHour = parseWindow(five, by);
+  const week = parseWindow(seven, by);
   return fiveHour && week ? { fiveHour, week, at: now } : null;
 }
 
