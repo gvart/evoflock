@@ -113,6 +113,8 @@ What makes an app look as if nobody had thought about it, and is not used here:
 - a list of questions or places is lines, not a grid of cards with an icon on top;
 - facts beside each other are joined by a comma or stand apart, not by “ · ”.
 
+How a thing stands is drawn with the parts of `lib/drawn.js`, which `lib/parts.js` gives on: `whose` (the first line of a card), `live`, `segs` with `segWords`, `steps`, `chain`, `bars`, `curve2`, `ring`, `leaf`, `daybar`, `num`, `says`, `tick`, `av`. A card that shows the thing itself is `.k-up` with `.k-in` inside, media first; a small button is `.btn.xs`. They take plain values, so they can be tried without a browser (`test/drawn.test.ts`). Only what runs moves (`.k-run`, `--t-pulse`).
+
 Something you need in `lib/` or a colour in `tokens.css`: add it at the end of the file in a small change, and don't alter what others use.
 
 ## Rules
