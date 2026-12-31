@@ -2,6 +2,7 @@
  *  to connect, what to read there, and where that shows in the app. The home asks the service, and the app draws what came with its
  *  own blocks. A plugin may bring a program of its own, which runs in a closed box (`Program`). This file is the format and its checker; nothing here asks anybody anything.
  *  docs/plugins.md says the same in words. */
+export const TONES = ['ok', 'warn', 'bad', 'calm'] as const
 export type Json = string | number | boolean | null | Json[] | { [name: string]: Json }
 /** A question to the service that only reads. `tool`: of its tool server. `get`: a path below its address. `items`: where the
  *  list is in the answer. `pick`: which fields are taken of each item (or of the answer), by paths such as `assignee.name`.
@@ -13,15 +14,25 @@ export type Json = string | number | boolean | null | Json[] | { [name: string]:
  *  asked by itself.
  *  `own: "calls"` asks nobody: it reads what the home wrote down of this connection's calls (tool, at, price, file, input, answer).
  *  `items: "."`: the answer itself is the list. An answer of a tool server is taken from its structured content first.
- *  `not`: items where a picked field has one of these values are left out. */
-export type Read = { tool?: string; get?: string; own?: 'calls'; not?: Record<string, string[]>; input?: Record<string, Json>; items?: string; pick: Record<string, string>; every?: string; look?: string; keep?: boolean }
-export const BLOCKS = ['title', 'text', 'chip', 'person', 'number', 'picture', 'film', 'progress', 'curve', 'table', 'change', 'time', 'phone', 'places', 'page', 'checks'] as const
+ *  `not`: items where a picked field has one of these values are left out.
+ *  `words`: what a value of a field is called, and its colour: `{ "state": { "READY": ["Online", "ok"] } }`. */
+export type Read = { tool?: string; get?: string; own?: 'calls'; not?: Record<string, string[]>; words?: Record<string, Record<string, string | [string, (typeof TONES)[number]]>>; input?: Record<string, Json>; items?: string; pick: Record<string, string>; every?: string; look?: string; keep?: boolean }
+export const BLOCKS = ['title', 'text', 'chip', 'person', 'number', 'picture', 'film', 'progress', 'curve', 'table', 'change', 'time', 'phone', 'places', 'page', 'checks', 'sound',
+  'media', 'cover', 'gallery', 'compare', 'people', 'date', 'countdown', 'timeline', 'bars', 'diff', 'steps', 'code', 'rows', 'spend', 'todo', 'scenes', 'stages', 'labels', 'priority', 'live'] as const
 /** One thing that is drawn: `{ "chip": "{state}" }`. `name` is said beside a number, a curve or a progress. `mark`: a place on a
  *  curve, such as a time. `end`: when a `time` ends. `curve` takes a picked list of numbers or of `{ at, value }`; `places` a
  *  picked list of `{ place, state, number, link }`; `phone` an upright picture or film; `page` a text in Markdown, cut short; `checks` a picked list of `{ name, state }` with
- *  passed, failed or running. A block whose value came back empty is left out.
+ *  passed, failed or running. A block whose value came back empty is left out. The richer ones: `media` (one large film or
+ *  picture at the top, playing silently), `cover` (a wide picture with an `icon`), `gallery` and `compare` (lists of
+ *  `{ picture | film, title }`; in compare one is picked), `people` (`{ name, picture, state }` as faces), `date` (a calendar
+ *  leaf), `countdown` (a ring until a time), `timeline` (`{ title, start, end }` on a day), `bars` (`{ value, state, at }`),
+ *  `diff` (`{ name, added, removed }`), `steps` (`{ name, at }`, the way of a thing in one line), `code` (`{ line, text, mark }`),
+ *  `rows` (a small table of a database), `spend` (the home's record of a week against the limit), `todo` (`{ text, done }`), `scenes` (small pictures of a film at
+ *  their times, under a curve), `stages` (`{ name, now }`, the states of a thing as segments), `labels` (`{ name, colour }`),
+ *  `priority` (0 to 4 as bars), `live` (one line of what an agent does with it now, from the home). A `number` takes `before`
+ *  to say how it compares, a `curve` takes `than` for a second, dashed line, and its `mark` may be a stretch, `0:07-0:12`.
  *  A picture or film at another host is fetched by the home, and only when that host is among `reaches`. */
-export type Block = Partial<Record<(typeof BLOCKS)[number], string>> & { name?: string; mark?: string; end?: string }
+export type Block = Partial<Record<(typeof BLOCKS)[number], string>> & { name?: string; mark?: string; end?: string; /** what a `change` became */ to?: string; /** the small picture over the edge of a `cover` */ icon?: string; before?: string; than?: string; /** it is shown only when this field says yes or holds something: `{ "chip": "Merged", "if": "merged" }` */ if?: string }
 /** `open` a link, start a `job` with a sentence, or use a `tool`: one that changes something waits for a yes like any other. */
 export type Button = { name: string; open?: string; job?: string; tool?: string; input?: Record<string, Json> }
 /** `link`: which addresses become this card, such as `https://linear.app/team/issue/{id}`, where a `*` stands for anything. What is in braces goes to the read. */
@@ -32,8 +43,8 @@ export type Button = { name: string; open?: string; job?: string; tool?: string;
  *  `every`: how often it is asked again while the card is on the screen. `joins`: cards of any plugin that say the same here,
  *  such as `{ "commit": "{sha}" }`, are drawn as one chain. */
 export type Card = { link?: string; call?: string[]; takes?: Record<string, string>; gives?: Record<string, string>; read: string | string[]; show: Block[]; buttons?: Button[]; decode?: Record<string, string[]>; every?: string; joins?: Record<string, string> }
-export type Part = { name: string; read: string; show: (typeof PANEL)[number]; by?: string; names?: Record<string, string> }
-export const PANEL = ['list', 'board', 'numbers', 'curve'] as const, WIDGET = ['number', 'count', 'list', 'curve'] as const
+export type Part = { name: string; read: string; show: (typeof PANEL)[number]; by?: string; names?: Record<string, string>; /** the line that stands there when nothing came */ empty?: string }
+export const PANEL = ['list', 'board', 'numbers', 'curve', /** items with their picture or film: the read picks `picture` or `film` */ 'gallery', 'timeline', 'bars', 'spend', /** two weeks of small covers with their state */ 'calendar', /** what is open per day, from counts the home kept */ 'burn'] as const, WIDGET = ['number', 'count', 'list', 'curve', 'gallery', 'timeline', 'bars', 'spend', 'burn'] as const
 export type Connect = { sign: 'mcp'; at: string; /** another address of the same server, where reads are asked */ reads?: string } | { sign: 'key'; base: string; how: 'bearer' | 'header'; header?: string; hint?: string } | /** nothing to sign in to: only with a program */ { sign: 'none' }
   | /** the app's own tools for a kind of connection-kinds.ts: only a plugin that comes with the app */ { sign: 'app'; kind: string }
 /** A program that a plugin brings: a tool server that is spoken to through its input and output. It runs in a box of its own, never
@@ -51,21 +62,21 @@ export type Plugin = {
   reads?: Record<string, Read | Read[]>; cards?: Card[]
   /** what @ in the chat box offers: `search` is a read that takes `{q}` */ mentions?: { name: string; search: string; card: number }[]
   /** `names`: what a picked field is called. Fields show in the order of `pick`, the first one large. */
-  panel?: Part | /** up to three lists in one strip */ { name: string; parts: Part[] }
-  widget?: { name: string; read: string; show: (typeof WIDGET)[number]; by?: string; names?: Record<string, string> }
+  panel?: Part | /** up to three lists in one strip. `empty`: one line when none of them holds anything */ { name: string; parts: Part[]; empty?: string }
+  widget?: { name: string; read: string; show: (typeof WIDGET)[number]; by?: string; names?: Record<string, string>; empty?: string }
   /** something that happens there starts a job: an item that was not there before, or one whose fields changed */
   /** `before`: so many minutes before the time in the field `at`, from the list already held */
   starts?: ({ id: string; name: string; read: string; when: 'new' | 'changed' | 'before'; at?: string; minutes?: number } | /** one that the app has already, by its name in starts.ts: only a plugin that comes with the app */ { id: string; name: string; own: string })[]
   /** what a person chooses once, at the sign-in or when the strip joins a project, such as an organization: reads get it by its name in braces */
   choose?: Record<string, { name: string; read: string; value: string; show: string; per?: 'connection' | 'project' }>
   /** while such an item runs, what agents ask their person waits, and the chat says until when. `if`: only items where this field says so */
-  busy?: { read: string; start: string; end: string; if?: string }
+  busy?: { read: string; start: string; end: string; if?: string; /** items where a field has one of these values do not count */ not?: Record<string, string[]> }
   /** what a person pins to a project, found with a read that takes `{q}`: reads then get each as `{pinned}` */
   pins?: { name: string; search: string; max?: number }
   /** a button under an agent's answer: the tool gets `{title}` and `{text}` */
   save?: { name: string; tool: string; input: Record<string, Json> }
   /** the line an agent gets when it wakes: `{new}` since it looked, `{count}` in all */ news?: { read: string; say: string }
-  /** right after the sign-in: what is shown, and things to try */ first?: { read: string; try?: string[] }
+  /** right after the sign-in: what is shown, and things to try */ first?: { read: string; try?: string[]; show?: 'list' | 'gallery' }
   /** where a person removes Evoflock at the service */ leave?: { page: string }
 }
 export type Problem = { at: string; says: string }
@@ -141,7 +152,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
     for (const [i, r] of (Array.isArray(ways) ? ways : [ways]).entries()) {
     const at = Array.isArray(ways) ? `reads.${name}.${i}` : `reads.${name}`
     if (!isObj(r)) { bad(at, 'a read is needed'); continue }
-    keys(r, at, ['tool', 'get', 'own', 'not', 'input', 'items', 'pick', 'every', 'look', 'keep'])
+    keys(r, at, ['tool', 'get', 'own', 'not', 'words', 'input', 'items', 'pick', 'every', 'look', 'keep'])
     if ([r.tool, r.get, r.own].filter((x) => x !== undefined).length !== 1) bad(at, 'one of tool, get or own')
     if (r.own !== undefined && r.own !== 'calls') bad(`${at}.own`, '"calls"')
     if (r.tool !== undefined && (!byTools || typeof r.tool !== 'string' || !TOOL.test(r.tool))) bad(`${at}.tool`, byTools ? 'the name of a tool' : 'only a tool server has tools: use get')
@@ -159,6 +170,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
     }
     if (r.keep !== undefined && typeof r.keep !== 'boolean') bad(`${at}.keep`, 'true or false')
     if (r.not !== undefined) { if (!isObj(r.not)) bad(`${at}.not`, 'fields with the values that are left out'); else for (const [f, l] of Object.entries(r.not)) if (!pick.some(([k]) => k === f) || !Array.isArray(l) || !l.length || l.length > 20 || !l.every((x) => typeof x === 'string' && x.length <= 80)) bad(`${at}.not.${f}`, 'a field that is picked, with up to 20 values') }
+    if (r.words !== undefined) { if (!isObj(r.words)) bad(`${at}.words`, 'fields with what their values are called'); else for (const [f, m] of Object.entries(r.words)) if (!pick.some(([k]) => k === f) || !isObj(m) || Object.keys(m).length > 30 || !Object.values(m).every((w) => (typeof w === 'string' && w.length <= 40) || (Array.isArray(w) && w.length === 2 && typeof w[0] === 'string' && w[0].length <= 40 && (TONES as readonly unknown[]).includes(w[1])))) bad(`${at}.words.${f}`, `a field that is picked, with a word for each value, or a word and one of ${TONES.join(', ')}`) }
     const first = reads.get(name), now = pick.map(([k]) => k)
     if (i > 0) { if (first && (first.picks.length !== now.length || now.some((k) => !first.picks.includes(k)) || first.alone !== ((r.every !== undefined || r.look !== undefined) && !wants.length) || first.many !== (r.items !== undefined) || wants.some((w) => !first.wants.includes(w)) || first.wants.length !== wants.length)) bad(at, 'every way picks the same fields, wants the same and is asked as often'); continue }
     reads.set(name, { picks: now, wants, alone: (r.every !== undefined || r.look !== undefined) && !wants.length, timed: r.every !== undefined && !wants.length, many: r.items !== undefined })
@@ -192,17 +204,19 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
     }
     if (link && (!web(link.replace(/[*{}]/g, 'x')) || /[*{}]/.test((link.split('/')[2] ?? '').replace(/^\*\./, '')))) bad(`${at}.link`, 'an https address, with * and {names} only after the host, or a host that begins with "*."')
     if (vars.some((n) => !WORD.test(n))) bad(`${at}.link`, 'names in braces: small letters, digits and "_"')
-    const names = Array.isArray(card.read) ? card.read : [card.read], from = [...vars, 'link']
+    if (card.call === undefined) vars.push('link')
+    const names = Array.isArray(card.read) ? card.read : [card.read], from = [...vars, ...chosen]
     if (!names.length || names.length > 4) bad(`${at}.read`, '1 to 4 reads')
     for (const n of names.slice(0, 4)) { const r = read(n, `${at}.read`); from.push(...(r?.picks ?? [])); for (const w of r?.wants ?? []) if (!vars.includes(w)) bad(`${at}.read`, `the read wants {${w}}, which the ${card.call === undefined ? 'link' : 'call'} does not give`) }
     if (card.joins !== undefined) { if (!isObj(card.joins) || Object.keys(card.joins).length > 3) bad(`${at}.joins`, 'up to 3 names with a text each'); else for (const [k, x] of Object.entries(card.joins)) { if (!WORD.test(k) || typeof x !== 'string' || x.length > 100) bad(`${at}.joins.${k}`, 'a name with a text such as {sha}'); else filled(x, `${at}.joins.${k}`, from) } }
     const show = list(card.show, `${at}.show`, LIMITS.blocks)
     if (!show.length) bad(`${at}.show`, 'at least one block is needed')
     show.forEach((b, j) => {
-      const kinds = isObj(b) ? Object.keys(b).filter((k) => !['name', 'mark', 'end'].includes(k)) : []
+      const kinds = isObj(b) ? Object.keys(b).filter((k) => !['name', 'mark', 'end', 'if', 'to', 'icon', 'before', 'than'].includes(k)) : []
       if (!isObj(b) || kinds.length !== 1 || !(BLOCKS as readonly string[]).includes(kinds[0]!) || typeof b[kinds[0]!] !== 'string') return bad(`${at}.show.${j}`, `one of ${BLOCKS.join(', ')}, with a text`)
       filled(b[kinds[0]!] as string, `${at}.show.${j}`, from); text(b, 'name', `${at}.show.${j}`, 40, false)
-      for (const k of ['mark', 'end'] as const) { if (b[k] !== undefined && (k === 'mark' ? kinds[0] !== 'curve' : kinds[0] !== 'time')) bad(`${at}.show.${j}.${k}`, k === 'mark' ? 'only a curve has a mark' : 'only a time has an end'); else filled(text(b, k, `${at}.show.${j}`, 80, false), `${at}.show.${j}.${k}`, from) }
+      if (b.if !== undefined && !from.includes(String(b.if))) bad(`${at}.show.${j}.if`, `a field that is known here: ${from.join(', ')}`)
+      for (const k of ['mark', 'end', 'to', 'icon', 'before', 'than'] as const) { const of = { mark: ['curve', 'bars'], end: ['time', 'countdown'], to: ['change'], icon: ['cover'], before: ['number'], than: ['curve'] }[k]; if (b[k] !== undefined && !of.includes(kinds[0]!)) bad(`${at}.show.${j}.${k}`, `only ${of.join(' and ')} take it`); else filled(text(b, k, `${at}.show.${j}`, 80, false), `${at}.show.${j}.${k}`, from) }
     })
     list(card.buttons, `${at}.buttons`, LIMITS.buttons).forEach((b, j) => {
       const here = `${at}.buttons.${j}`
@@ -211,7 +225,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
       if (['open', 'job', 'tool'].filter((k) => b[k] !== undefined).length !== 1) return bad(here, 'one of open, job or tool')
       if (b.open !== undefined) { const s = text(b, 'open', here, 300); filled(s, `${here}.open`, from); if (s && s !== '{link}' && !web(s.replace(/[{}]/g, 'x'))) bad(`${here}.open`, 'an https address, or {link}') }
       if (b.job !== undefined) filled(text(b, 'job', here, 300), `${here}.job`, from)
-      if (b.tool !== undefined) { if (!byTools || typeof b.tool !== 'string' || !TOOL.test(b.tool)) bad(`${here}.tool`, 'the name of a tool: only a tool server or a program has tools'); for (const n of input(b.input, `${here}.input`)) if (!from.includes(n)) bad(`${here}.input`, `{${n}} is not known here`) }
+      if (b.tool !== undefined) { if (!byTools || typeof b.tool !== 'string' || !TOOL.test(b.tool)) bad(`${here}.tool`, 'the name of a tool: only a tool server or a program has tools'); for (const n of input(b.input, `${here}.input`)) if (!from.includes(n) && !free.includes(n)) bad(`${here}.input`, `{${n}} is not known here`) }
       else if (b.input !== undefined) bad(`${here}.input`, 'only a tool takes an input')
     })
   })
@@ -226,10 +240,12 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
   const place = (k: string, p: unknown, shows: readonly string[]) => {
     if (p === undefined) return
     if (!isObj(p)) return bad(k, 'a name, a read and what it shows are needed')
-    if (k === 'panel' && p.parts !== undefined) { keys(p, k, ['name', 'parts']); text(p, 'name', k, 30); const parts = list(p.parts, 'panel.parts', LIMITS.parts); if (!parts.length) bad('panel.parts', 'at least one part'); return parts.forEach((x, i) => place(`panel.parts.${i}`, x, shows)) }
-    keys(p, k, ['name', 'read', 'show', 'by', 'names']); text(p, 'name', k, 30)
+    if (k === 'panel' && p.parts !== undefined) { keys(p, k, ['name', 'parts', 'empty']); text(p, 'name', k, 30); text(p, 'empty', k, 120, false); const parts = list(p.parts, 'panel.parts', LIMITS.parts); if (!parts.length) bad('panel.parts', 'at least one part'); return parts.forEach((x, i) => place(`panel.parts.${i}`, x, shows)) }
+    keys(p, k, ['name', 'read', 'show', 'by', 'names', 'empty']); text(p, 'name', k, 30); text(p, 'empty', k, 120, false)
     const r = read(p.read, `${k}.read`, 'alone')
     if (typeof p.show !== 'string' || !shows.includes(p.show)) bad(`${k}.show`, `one of ${shows.join(', ')}`)
+    if (p.show === 'gallery' && r && !r.picks.includes('picture') && !r.picks.includes('film')) bad(`${k}.read`, 'a gallery needs a read that picks picture or film')
+    if (p.show === 'spend' && r && typeof p.read === 'string' && !(Array.isArray((v.reads as Record<string, unknown>)[p.read]) ? [] : [(v.reads as Record<string, any>)[p.read]]).some((x) => x?.own === 'calls')) bad(`${k}.read`, 'spend needs a read of the home’s own record: "own": "calls"')
     const needsBy = p.show === 'board' || p.show === 'count'
     if (needsBy !== (p.by !== undefined)) bad(`${k}.by`, needsBy ? 'say by which field' : 'only board and count take it')
     else if (needsBy && r && !r.picks.includes(String(p.by))) bad(`${k}.by`, 'the read does not pick this field')
@@ -264,7 +280,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
   }
   if (v.busy !== undefined) {
     if (!isObj(v.busy)) bad('busy', 'a read, and the fields where an item starts and ends')
-    else { keys(v.busy, 'busy', ['read', 'start', 'end', 'if']); const r = read(v.busy.read, 'busy.read', 'timed'); if (r && !r.many) bad('busy.read', 'the read must answer with items'); for (const k of ['start', 'end', 'if']) if ((k !== 'if' || v.busy[k] !== undefined) && r && !r.picks.includes(String(v.busy[k]))) bad(`busy.${k}`, 'a field that the read picks') }
+    else { keys(v.busy, 'busy', ['read', 'start', 'end', 'if', 'not']); const r = read(v.busy.read, 'busy.read', 'timed'); if (r && !r.many) bad('busy.read', 'the read must answer with items'); for (const k of ['start', 'end', 'if']) if ((k !== 'if' || v.busy[k] !== undefined) && r && !r.picks.includes(String(v.busy[k]))) bad(`busy.${k}`, 'a field that the read picks'); if (v.busy.not !== undefined) { if (!isObj(v.busy.not)) bad('busy.not', 'fields with the values that do not count'); else for (const [f, l] of Object.entries(v.busy.not)) if ((r && !r.picks.includes(f)) || !Array.isArray(l) || !l.length || l.length > 20 || !l.every((x) => typeof x === 'string' && x.length <= 80)) bad(`busy.not.${f}`, 'a field that is picked, with up to 20 values') } }
   }
   if (v.pins !== undefined) {
     if (!isObj(v.pins)) bad('pins', 'a name and a search are needed')
@@ -280,7 +296,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository'):
   }
   if (v.first !== undefined) {
     if (!isObj(v.first)) bad('first', 'a read is needed')
-    else { keys(v.first, 'first', ['read', 'try']); read(v.first.read, 'first.read', 'alone'); list(v.first.try, 'first.try', 3).forEach((t, i) => { if (typeof t !== 'string' || !t.trim() || t.length > 120) bad(`first.try.${i}`, 'a sentence of up to 120 letters') }) }
+    else { keys(v.first, 'first', ['read', 'try', 'show']); read(v.first.read, 'first.read', 'alone'); if (v.first.show !== undefined && v.first.show !== 'list' && v.first.show !== 'gallery') bad('first.show', '"list" or "gallery"'); list(v.first.try, 'first.try', 3).forEach((t, i) => { if (typeof t !== 'string' || !t.trim() || t.length > 120) bad(`first.try.${i}`, 'a sentence of up to 120 letters') }) }
   }
   if (v.leave !== undefined) { if (!isObj(v.leave)) bad('leave', 'a page is needed'); else { keys(v.leave, 'leave', ['page']); if (!web(v.leave.page)) bad('leave.page', 'an address that begins with https://') } }
   return out
