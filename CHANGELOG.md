@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.27.0](https://github.com/gvart/evoflock/compare/v0.26.0...v0.27.0) (2026-12-31)
+
+
+### New
+
+* a short form that checks a key while it saves ([#342](https://github.com/gvart/evoflock/issues/342)) ([51903ed](https://github.com/gvart/evoflock/commit/51903eddabf7638c3d18ce9ba05f3a5dd53b4d2f))
+* a team merges, deploys and takes back, only what was checked ([#344](https://github.com/gvart/evoflock/issues/344)) ([b9f3111](https://github.com/gvart/evoflock/commit/b9f3111de8a4be75234040a48ef4b957c45ca20c))
+* a team watches what it sent out, and what comes in from outside becomes a ticket ([#347](https://github.com/gvart/evoflock/issues/347)) ([544c606](https://github.com/gvart/evoflock/commit/544c606dd66cf960a13af69bd0c6fac9c9621760))
+* a video beside the one before it, and posts as a calendar ([#375](https://github.com/gvart/evoflock/issues/375)) ([dd2c9a3](https://github.com/gvart/evoflock/commit/dd2c9a317cab697fd1191836d8b87f67622c0f4d))
+* agents post on Bluesky ([#340](https://github.com/gvart/evoflock/issues/340)) ([b6c484d](https://github.com/gvart/evoflock/commit/b6c484d065abf98f016e14296d7cc2c44b56d966))
+* agents work at GitHub as Evoflock, not in your name ([#358](https://github.com/gvart/evoflock/issues/358)) ([e989c00](https://github.com/gvart/evoflock/commit/e989c0034a87b6466b740e29f2bf0d9cea65c80a))
+* Calendar and Notion plugins with cards, briefs, waiting questions and pinned pages ([#363](https://github.com/gvart/evoflock/issues/363)) ([cb18af2](https://github.com/gvart/evoflock/commit/cb18af2378466633f6f43c6372a2a61fc88d9564))
+* chats with several agents read like a list, with a face and a name for each ([#365](https://github.com/gvart/evoflock/issues/365)) ([56fa1f2](https://github.com/gvart/evoflock/commit/56fa1f2ec73f1e32ba96c2a2a3b5aebfab2d82ef))
+* connect Canva by signing in ([#341](https://github.com/gvart/evoflock/issues/341)) ([f0e01be](https://github.com/gvart/evoflock/commit/f0e01beb816ef64039b12c4bef7f722a12314df0))
+* connect fal, Linear, Jira, Sentry, Vercel, Cloudflare and Supabase with one press ([#339](https://github.com/gvart/evoflock/issues/339)) ([1cd6247](https://github.com/gvart/evoflock/commit/1cd6247f3da872e83d1c846f2915d4c0c2235acc))
+* fal's card from the price to the film, and what was made ([#362](https://github.com/gvart/evoflock/issues/362)) ([711ccb4](https://github.com/gvart/evoflock/commit/711ccb4715ec8f34bd7b11b4f7dc840a5e06b817))
+* galleries, large media and the week's spending for fal and Canva ([#369](https://github.com/gvart/evoflock/issues/369)) ([3527b0d](https://github.com/gvart/evoflock/commit/3527b0d4dd21074a50c40c09c23804534a26575b))
+* GitHub cards say draft or merged, and show labels and the jobs of a build ([#371](https://github.com/gvart/evoflock/issues/371)) ([be3934c](https://github.com/gvart/evoflock/commit/be3934c2cdb8f726794197624c1e35a66a8388dc))
+* Google Calendar and Notion show the day as a timeline and pages with their covers ([#368](https://github.com/gvart/evoflock/issues/368)) ([493999c](https://github.com/gvart/evoflock/commit/493999ca2138ac8e7f93587a7864602846393fb2))
+* Google Calendar shows who said yes and joins a call, Notion shows its checkboxes ([#376](https://github.com/gvart/evoflock/issues/376)) ([d0c9a5e](https://github.com/gvart/evoflock/commit/d0c9a5eb441b7f1620c974baef887bafbbfeef30))
+* hand a project over and be told, not asked ([#345](https://github.com/gvart/evoflock/issues/345)) ([2ed5724](https://github.com/gvart/evoflock/commit/2ed5724b2e83fdf7549b58be696620e9d738e70b))
+* issue cards of Linear and Jira show labels, priority and who works on it ([#367](https://github.com/gvart/evoflock/issues/367)) ([297983a](https://github.com/gvart/evoflock/commit/297983afeb730900f20f5e4ea98a01e347d78535))
+* Linear's issue card shows where the issue stands among its team's states ([#379](https://github.com/gvart/evoflock/issues/379)) ([9b57504](https://github.com/gvart/evoflock/commit/9b57504ef45138ca1343184ae95a9b14669df384))
+* one talk with the home's agent hands a project over to a team ([#348](https://github.com/gvart/evoflock/issues/348)) ([b081811](https://github.com/gvart/evoflock/commit/b081811371e203695d5c2facb0f2dde348ec9787))
+* pages of a Canva design, and several pictures and Stop for a run at fal ([#377](https://github.com/gvart/evoflock/issues/377)) ([b1d2bb5](https://github.com/gvart/evoflock/commit/b1d2bb54b93fffaacc8408d4cca40561680e904c))
+* plugins can say what the first connections need ([#359](https://github.com/gvart/evoflock/issues/359)) ([6f398db](https://github.com/gvart/evoflock/commit/6f398db2df43a9812103554f727a0297061214ca))
+* plugins for Sentry, Vercel, Cloudflare and Supabase ([#354](https://github.com/gvart/evoflock/issues/354)) ([7a7325e](https://github.com/gvart/evoflock/commit/7a7325ea7ae74fee1c2c6dce2d82fe2159b45706))
+* reading from services for plugins, and lists and conditions in the format ([#372](https://github.com/gvart/evoflock/issues/372)) ([ea7f753](https://github.com/gvart/evoflock/commit/ea7f753319c41c8012c11e21240421f0ba68b0e5))
+* richer blocks for plugins, and the first pieces of their reading ([#364](https://github.com/gvart/evoflock/issues/364)) ([12cc6d4](https://github.com/gvart/evoflock/commit/12cc6d44cf534efbf2589841d7961f06d0a6a4b9))
+* richer cards of Sentry, Vercel and Supabase ([#374](https://github.com/gvart/evoflock/issues/374)) ([768d3b3](https://github.com/gvart/evoflock/commit/768d3b359cd8b97c65d9f882fa0a5f67d6be4f32))
+* roles in a team, and nobody passes their own work ([#343](https://github.com/gvart/evoflock/issues/343)) ([9aeb894](https://github.com/gvart/evoflock/commit/9aeb89445f02873873acd4096213571e338aa4db))
+* the format of plugins and its checker ([#352](https://github.com/gvart/evoflock/issues/352)) ([35aedca](https://github.com/gvart/evoflock/commit/35aedcaf4e875fc7ae54265d46cf6ca1c9156842))
+* the page of a project says how it works and where it runs ([#346](https://github.com/gvart/evoflock/issues/346)) ([bfa8528](https://github.com/gvart/evoflock/commit/bfa8528c2663be2201f79c49ad52aaca820b4812))
+* the plugin file of GitHub ([#355](https://github.com/gvart/evoflock/issues/355)) ([fa179d6](https://github.com/gvart/evoflock/commit/fa179d6cbaff8629c9defc19adf3cc6ed15c49df))
+* the plugins of fal and Canva ([#357](https://github.com/gvart/evoflock/issues/357)) ([4cd2857](https://github.com/gvart/evoflock/commit/4cd2857e3d7e4ae1fcec2eb35a95894d4d4f3c04))
+* the plugins of Google Calendar and Notion ([#356](https://github.com/gvart/evoflock/issues/356)) ([40cc015](https://github.com/gvart/evoflock/commit/40cc01575af0d2a32a1c9b820cb34ff6b4b81e0b))
+* the plugins of Linear and Jira ([#361](https://github.com/gvart/evoflock/issues/361)) ([8b16a47](https://github.com/gvart/evoflock/commit/8b16a4727881b75f33bea893d8df1c39c6e08242))
+* the screen of a team that runs a project, with what it decided without you ([#349](https://github.com/gvart/evoflock/issues/349)) ([4e093a6](https://github.com/gvart/evoflock/commit/4e093a6daed7d6ae352e2a2ceb76bec3be0b04ad))
+* YouTube, Instagram and TikTok plugins, with a video, the channel and a post at a glance ([#360](https://github.com/gvart/evoflock/issues/360)) ([7382c17](https://github.com/gvart/evoflock/commit/7382c17bfbe242c64dd51fc8175999a1cfff12b2))
+
+
+### Fixed
+
+* a checked pull request stays checked while its merge waits for a yes ([#353](https://github.com/gvart/evoflock/issues/353)) ([d263512](https://github.com/gvart/evoflock/commit/d2635124074234f2a6835ea1982854b2f77a2fd3))
+* a limit on the plan's use counts in every home, without a setting made by hand ([#350](https://github.com/gvart/evoflock/issues/350)) ([03f0994](https://github.com/gvart/evoflock/commit/03f099442310091546f6ba86c30f12a76f9390db))
+* a team that was handed a project goes on by itself after each step ([#351](https://github.com/gvart/evoflock/issues/351)) ([d220eae](https://github.com/gvart/evoflock/commit/d220eae11b7c5918a1c6608bc055d079e052e04f))
+* comments on a whiteboard stay in sight and are answered ([#366](https://github.com/gvart/evoflock/issues/366)) ([3e8c80b](https://github.com/gvart/evoflock/commit/3e8c80b357f4928cb4e4d9a8b577f26360b9ce43))
+* publishing says so when the site did not keep an example's picture, sound or film ([#337](https://github.com/gvart/evoflock/issues/337)) ([67c14c8](https://github.com/gvart/evoflock/commit/67c14c8cc35038d5244ec2bc27178875cf7705b8))
+* the names in group chats no longer restyle the connections page ([#382](https://github.com/gvart/evoflock/issues/382)) ([497b223](https://github.com/gvart/evoflock/commit/497b2232c14a9c307baf41b9dda607b49abc3b07))
+
 ## [0.26.0](https://github.com/gvart/evoflock/compare/v0.25.1...v0.26.0) (2026-12-30)
 
 
