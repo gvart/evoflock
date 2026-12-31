@@ -36,16 +36,17 @@ export function newsAsk(v: Record<string, unknown>): NewsAsk {
 }
 export const newsQuery = (a: NewsAsk): string => new URLSearchParams(Object.entries(a).filter(([, v]) => v !== undefined).map(([k, v]): [string, string] => [k, String(v)])).toString()
 
-const ofIssue = (i: Obj): NewsItem => ({ n: i.number, number: i.number, at: time(i.created_at), title: str(i.title, 300), text: str(i.body, MAX_TEXT), by: login(i.user), belongs: OWN.includes(String(i.author_association)), open: i.state === 'open', link: link(i.html_url), ...(i.pull_request ? { pull: true as const } : {}), ...(i.draft === true ? { draft: true as const } : {}) })
+/** `ours`: what Evoflock is called there. It writes only for people who may change the project themselves. */
+const ofIssue = (i: Obj, ours?: string): NewsItem => ({ n: i.number, number: i.number, at: time(i.created_at), title: str(i.title, 300), text: str(i.body, MAX_TEXT), by: login(i.user), belongs: OWN.includes(String(i.author_association)) || (ours !== undefined && login(i.user) === ours), open: i.state === 'open', link: link(i.html_url), ...(i.pull_request ? { pull: true as const } : {}), ...(i.draft === true ? { draft: true as const } : {}) })
 const upTo = (l: NewsItem[]) => Math.max(0, ...l.map((x) => x.n))
 
 /** The newest of it, the oldest first. */
-export async function githubNews(read: Read, a: NewsAsk): Promise<News> {
+export async function githubNews(read: Read, a: NewsAsk, ours?: string): Promise<News> {
   const at = `/repos/${a.project}`, newest = 'state=all&sort=created&direction=desc&per_page=50', numbered = (l: Obj[], key = 'number') => l.filter((i) => Number.isSafeInteger(i[key]))
   // pull requests are counted among the issues there
-  if (a.what === 'issues') { const l = numbered(listed(await read(`${at}/issues?${newest}`))); return { news: l.filter((i) => i.pull_request === undefined).map(ofIssue).reverse(), upTo: Math.max(0, ...l.map((i) => i.number)) } }
+  if (a.what === 'issues') { const l = numbered(listed(await read(`${at}/issues?${newest}`))); return { news: l.filter((i) => i.pull_request === undefined).map((i) => ofIssue(i, ours)).reverse(), upTo: Math.max(0, ...l.map((i) => i.number)) } }
   if (a.what === 'pulls') {
-    const news = numbered(listed(await read(`${at}/pulls?${newest}`))).map((p): NewsItem => ({ ...ofIssue(p), pull: true, from: str(p.head?.label ?? p.head?.ref, 250), into: str(p.base?.ref, 250) })).reverse()
+    const news = numbered(listed(await read(`${at}/pulls?${newest}`))).map((p): NewsItem => ({ ...ofIssue(p, ours), pull: true, from: str(p.head?.label ?? p.head?.ref, 250), into: str(p.base?.ref, 250) })).reverse()
     return { news, upTo: upTo(news) }
   }
   if (a.what === 'label') { await read(`${at}/labels/${encodeURIComponent(a.label!)}`); return { news: [], upTo: 0 } }
@@ -58,7 +59,7 @@ export async function githubNews(read: Read, a: NewsAsk): Promise<News> {
       if (l.length < EVENTS || a.after === undefined || l.some((e) => e.id <= a.after!)) break
     }
     const news = all.filter((e) => e.event === 'labeled' && String(e.label?.name ?? '').toLowerCase() === want && isObj(e.issue) && Number.isSafeInteger(e.issue.number)).map((e): NewsItem => {
-      const i = ofIssue(e.issue), put = login(e.actor)
+      const i = ofIssue(e.issue, ours), put = login(e.actor)
       // only the project's own people can put one on, but for a form that gives its label to whatever a stranger writes with it
       return { ...i, n: e.id, at: time(e.created_at), put, belongs: i.belongs || put !== i.by }
     })

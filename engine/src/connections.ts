@@ -17,7 +17,7 @@ const MAX_LARGE = 1024 * 1024 * 1024;
 const MAX_TEXT = 40_000;
 const MAX_TOLD = 20;
 
-export type Connection = { id: string; name: string; kind: string; may: "look" | "alone"; /** what changes something waits for a yes from its person */ asks?: boolean; /** it offers tools, such as those of a mailbox */ tools?: boolean; /** git itself goes over it, for what belongs to these at GitHub */ git?: { names: string[]; email: string } };
+export type Connection = { id: string; name: string; kind: string; may: "look" | "alone"; /** what changes something waits for a yes from its person */ asks?: boolean; /** it offers tools, such as those of a mailbox */ tools?: boolean; /** git itself goes over it, for what belongs to these at GitHub */ git?: { names: string[]; email: string; /** these projects get another address on what is committed there */ other?: { email: string; projects: string[] } } };
 /** What it asked its person for, and what became of it. */
 export type Asked = { id: string; name: string; method: string; path: string; state: string; answeredAt: number | null; status: number | null; say: string | null };
 type Reply = { status: number; headers: Record<string, string>; body: string; waits?: string };
@@ -61,9 +61,17 @@ export function connectionsFrom(dataDir: string, name = ""): Connections | null 
       taken.add(o.toLowerCase());
       out.push(`[url ${word(`${base}${c.id}/${o}/`)}]`, ...[...new Set([o, o.toLowerCase()])].flatMap((n) => ["https://github.com/", "http://github.com/", "git@github.com:", "ssh://git@github.com/"].map((s) => `\tinsteadOf = ${word(`${s}${n}/`)}`)));
     }
+    // the first project a copy came from decides which address its commits carry (git 2.36 and later; an older one takes the first for all)
+    const other = all.map((c) => c.git!.other).filter((o) => typeof o?.email === "string" && Array.isArray(o.projects)), more: string[] = [], files = new Map<string, string>();
+    for (const [i, o] of other.entries()) {
+      const its = `${file}.${i}`;
+      for (const p of o!.projects) if (typeof p === "string" && /^[\w-]{1,100}\/[\w.-]{1,100}$/.test(p)) for (const s of ["https://github.com/", "git@github.com:", "ssh://git@github.com/"]) for (const end of ["", ".git"]) more.push(`[includeIf ${word(`hasconfig:remote.*.url:${s}${p}${end}`)}]\n\tpath = ${word(its)}`);
+      files.set(its, `[user]\n\temail = ${word(o!.email)}\n`);
+    }
     try {
       if (!out.length) return fs.rmSync(file, { force: true });
-      const text = `[include]\n\tpath = /etc/gitconfig\n[user]\n\tname = ${word(name || "An agent")}\n\temail = ${word(all[0]!.git!.email)}\n[http ${word(base)}]\n\textraHeader = ${word(`Authorization: Bearer ${at.token}`)}\n${out.join("\n")}\n`;
+      for (const [f, text] of files) if (!fs.existsSync(f) || fs.readFileSync(f, "utf8") !== text) fs.writeFileSync(f, text, { mode: 0o600 });
+      const text = `[include]\n\tpath = /etc/gitconfig\n[user]\n\tname = ${word(name || "An agent")}\n\temail = ${word(all[0]!.git!.email)}\n[http ${word(base)}]\n\textraHeader = ${word(`Authorization: Bearer ${at.token}`)}\n${[...out, ...more].join("\n")}\n`;
       if (fs.existsSync(file) && fs.readFileSync(file, "utf8") === text) return;
       fs.writeFileSync(`${file}.tmp`, text, { mode: 0o600 });
       fs.renameSync(`${file}.tmp`, file);
