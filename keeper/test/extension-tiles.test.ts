@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error a page's file, without types
-import { forgetTiles, tileOf, tilesNow } from '../public/lib/extension-tiles.js'
+import { forgetTiles, goesToo, tileOf, tilesNow } from '../public/lib/extension-tiles.js'
 // @ts-expect-error a page's file, without types
 import { html, text } from '../public/lib/view.js'
 
@@ -49,4 +49,10 @@ test('Home asks for the tiles once a minute, shows what it has meanwhile, and dr
   forgetTiles()
   tilesNow(() => drawn++, { ask: async () => { throw new Error('down') } }); await new Promise((r) => setTimeout(r, 5))
   assert.deepEqual(tilesNow(() => drawn++, { ask }), [], 'a home that does not answer is no tile and no error')
+})
+
+test('before a connection is removed, the question says what leaves the app with it', async () => {
+  assert.equal(goesToo({ adds: { name: 'GitHub', cards: true, tile: 'Wait for you', leave: null } }), 'Its links in chats are plain links again, and the tile “Wait for you” leaves Home. What it showed is deleted here. ')
+  assert.equal(goesToo({ adds: { name: 'Buffer', cards: false, tile: 'Posts this week', leave: null } }), 'The tile “Posts this week” leaves Home. What it showed is deleted here. ')
+  assert.equal(goesToo({}), '')
 })

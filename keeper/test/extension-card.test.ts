@@ -47,6 +47,10 @@ test('a link becomes the card of a signed-in service: asked where its key is, on
   // Home's tile: the widget of the extension for this connection, asked where the key is
   const tiles = await x.send({ do: 'connection-tiles' }); assert.ok(tiles.ok, tiles.error); plain(tiles)
   assert.deepEqual(tiles.connect!.tiles!.map((t) => [t.extension, t.connection.id, t.widget.name, t.widget.show, t.old]), [['pages', id, 'Pages', 'list', false]])
+  // the list says what the extension adds for this connection, so that removing can say what goes with it
+  const listed = (await x.send({ do: 'connection-list' })).connect!.connections!
+  assert.deepEqual(listed.find((c) => c.id === id)!.adds, { name: 'Pages', cards: true, tile: 'Pages', leave: null })
+  assert.equal(listed.find((c) => c.id === x.id)!.adds, undefined)
   // removed: nothing of it is left, and its links are plain links again
   assert.ok((await x.send({ do: 'connection-remove', id })).ok)
   assert.equal(await card('https://pages.example/p/tide-clock'), null)

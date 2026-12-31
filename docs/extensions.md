@@ -200,3 +200,8 @@ it brings a program. A newer version asks again only when one of these changed (
 
 What was made here stays. What was remembered of the service is erased. Cards turn grey, starts pause, and a step that needs it
 asks in the chat.
+
+As it works now: before a connection is removed, the question says what leaves the app with it (its links in chats are
+plain links again, its tile leaves Home) and links to the page of `leave`, where Evoflock is taken off at the service
+itself. With the removal everything the home held of the service's answers is erased at once. Not built yet: the grey
+card that stays where a card stood, and paused starts.
