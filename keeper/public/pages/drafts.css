@@ -73,3 +73,8 @@
 .pb-mp audio { width: min(100%, 320px) }
 .pb-mp > div { display: grid; gap: 4px; justify-items: start; min-width: 0 }
 @media (max-width: 640px) { .pb-mp { grid-template-columns: minmax(0, 1fr) } .pb-mp canvas { max-width: 100% } }
+/* Published agents as cards of their own height, in the look of CLAUDE.md. */
+.pb-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: var(--sp-4); align-items: start; margin: var(--sp-4) 0; padding: 0; list-style: none }
+.pb-to { color: inherit; text-decoration: none } .pb-to:hover { text-decoration: underline }
+.pb-since { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin: 0; padding: var(--sp-3); border-radius: var(--r-2); background: var(--raised); font-size: var(--fs-1) } .pb-since b { color: var(--need-t); font-weight: var(--fw-3) } .pb-since span { flex: 1 1 180px; color: var(--t2) }
+.m .pb-cards .pb-to, .m .pb-cards .k-out { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 44px; min-height: 44px }

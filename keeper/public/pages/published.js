@@ -2,7 +2,8 @@
 // opened, and at no other time.
 import { get } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
-import { chip, empty } from '../lib/parts.js'
+import { nameOf } from '../lib/house.js'
+import { bars, chip, empty, num, whose } from '../lib/parts.js'
 import { date } from '../lib/time.js'
 import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -31,16 +32,18 @@ async function details(cx, a) {
 }
 export const publishedRight = (cx) => { const d = cx.data?.site; return html`${d?.account?.page ? html`<a class="tx" href=${d.account.page} target="_blank" rel="noopener">Your page there${icon('open', 16)}</a>` : ''}<a class="btn pri" href=${cx.href('agents', { sub: 'drafts' })}>${icon('plus', 18)}Publish ${d?.agents?.length ? 'another' : 'one'}</a>` }
 
-/** Taken on each of the last 30 days, as a line. */
-function line(l) {
-  const w = 120, h = 30, most = Math.max(1, ...l), at = l.map((x, i) => `${((i * w) / (l.length - 1)).toFixed(1)},${(h - 3 - (x / most) * (h - 7)).toFixed(1)}`).join(' ')
-  return html`<svg class="pb-line" width=${w} height=${h} viewBox=${`0 0 ${w} ${h}`} role="img" aria-label=${`Taken ${sum(l)} times in the last 30 days`}><polyline points=${at}></polyline></svg>`
-}
-function row(cx, a, username) {
-  const c = livingAs(a.name), [word, kind] = seenBy(a), more = a.state !== 'off' && a.since > 0, s = cx.state
-  const act = a.state === 'off' ? html`<button type="button" class="btn" ?disabled=${!!s.busy} onclick=${async () => { cx.set({ busy: true }); const r = await setOff(a, false, username); if (r) Object.assign(a, { state: r.state }); cx.set({ busy: false }) }}>Put it back<span class="vh"> ${a.name}</span></button>`
-    : more ? html`<button type="button" class="btn" onclick=${() => go(cx, 'agent', c.id, a.slug)}>New version<span class="vh"> of ${a.name}</span></button>` : html`<a class="btn" href=${cx.href('manage', { sub: a.slug })}>Manage<span class="vh"> ${a.name}</span></a>`
-  return html`<li key=${a.slug} class="pb-row"><span class="dr-f">${faceOf(a, 48)}</span><a class="pb-nm" href=${cx.href('manage', { sub: a.slug })}><b class="el">${a.name}</b><span class="sm">${`Version ${a.latest}${a.whole?.versions[0]?.made ? `, ${date(a.whole.versions[0].made)}` : ''}`}</span></a><span class="pb-sp">${a.month?.length > 1 ? line(a.month) : ''}</span><span class="pb-n"><b>${a.downloads}</b><span class="sm">taken</span></span><span class="pb-n"><b>${a.stars ? a.stars.stars.toFixed(1) : 'None'}</b><span class="sm">${a.stars ? `from ${things(a.stars.from, 'person', 'people')}` : 'no stars yet'}</span></span><span class="pb-ch">${more ? chip(`${a.since} new ${a.since === 1 ? 'thing' : 'things'} learned since`, 'on') : chip(word, kind)}</span><span class="pb-act">${act}</span></li>`
+/** One published agent as a card: whose it is, how often it was taken against the week before, a bar for each day, and what to do. */
+function card(cx, a, username) {
+  const c = livingAs(a.name), [word, kind] = seenBy(a), off = a.state === 'off', more = !off && a.since > 0, s = cx.state, m = a.month ?? [], made = a.whole?.versions[0]?.made
+  const week = sum(m.slice(-7)), before = sum(m.slice(-14, -7)), than = m.length < 14 ? `${a.downloads} in all` : week === before ? `${week} in the last 7 days, as in the 7 before` : `${week} in the last 7 days, ${Math.abs(week - before)} ${week > before ? 'more' : 'fewer'} than in the 7 before`
+  const taken = m.length > 1 ? num('Taken in 30 days', sum(m), than, m.length >= 14 && week > before ? 'ok' : '') : num('Taken', a.downloads, 'in all')
+  const stars = num('Stars', a.stars ? a.stars.stars.toFixed(1) : 'None', a.stars ? `from ${things(a.stars.from, 'person', 'people')}` : 'nobody rated it yet')
+  const back = html`<button type="button" class="btn" ?disabled=${!!s.busy} onclick=${async () => { cx.set({ busy: true }); const r = await setOff(a, false, username); if (r) Object.assign(a, { state: r.state }); cx.set({ busy: false }) }}>Put it back<span class="vh"> ${a.name}</span></button>`
+  const manage = html`<a class="btn" href=${cx.href('manage', { sub: a.slug })}>Manage<span class="vh"> ${a.name}</span></a>`, page = a.page ?? a.whole?.page
+  const out = page ? html`<span></span><a class="k-out" href=${page} target="_blank" rel="noopener">Its page<span class="vh"> of ${a.name}</span> ${icon('open', 16)}</a>` : ''
+  const head = whose({ sign: faceOf(a, 22), name: html`<a class="pb-to" href=${cx.href('manage', { sub: a.slug })}>${a.name}</a>`, from: `version ${a.latest}${made ? `, ${date(made)}` : ''}`, right: chip(word, kind) })
+  if (off) return html`<li key=${a.slug} class="k-up old"><div class="k-in">${head}<p class="k-tx">${`Not on evoflock.com now. ${a.downloads === 1 ? 'One copy that was taken stays' : `The ${a.downloads} copies that were taken stay`} with those who took ${a.downloads === 1 ? 'it' : 'them'}.`}</p><div class="k-acts">${back}${manage}</div></div></li>`
+  return html`<li key=${a.slug} class="k-up"><div class="k-in">${head}<div class="k-nums">${taken}${stars}</div>${m.length > 1 ? bars(m, { height: 36, label: `Taken on each of the last ${m.length} days, ${sum(m)} times in all` }) : ''}${more ? html`<p class="pb-since"><b>Not published yet</b><span>${`${a.since} new ${a.since === 1 ? 'thing' : 'things'} ${c ? nameOf(c) : a.name} learned since this version.`}</span></p>` : ''}<div class="k-acts">${more ? html`<button type="button" class="btn" onclick=${() => go(cx, 'agent', c.id, a.slug)}>New version<span class="vh"> of ${a.name}</span></button>` : ''}${manage}${out}</div></div></li>`
 }
 export function publishedView(cx) {
   const d = cx.data.site, again = html`<button type="button" class="btn pri" onclick=${async () => { cx.data.site = await loadPublished(cx); cx.draw() }}>Try again</button>`
@@ -50,5 +53,5 @@ export function publishedView(cx) {
   const l = d.agents, counted = l.filter((a) => a.month), rated = l.filter((a) => a.stars), from = sum(rated.map((a) => a.stars.from)), known = l.filter((a) => a.whole), grades = known.flatMap((a) => a.whole.grades), good = grades.filter((g) => g.confirmed > g.differed).length
   const tile = (label, n, text) => html`<section class="k-card"><h2 class="k-lb">${label}</h2><p class="k-num">${n}</p><p class="sm">${text}</p></section>`
   return html`<div class="pb-tiles">${tile('Taken in 30 days', counted.length ? sum(counted.map((a) => sum(a.month))) : 'Not counted', counted.length ? `${sum(l.map((a) => a.week ?? 0))} of them in the last 7 days` : 'The site counts by day from now on')}${tile('Stars', from ? (sum(rated.map((a) => a.stars.stars * a.stars.from)) / from).toFixed(1) : 'None', from ? `from ${things(from, 'person', 'people')}` : 'Nobody rated one yet')}${tile('Results others confirmed', good, grades.length ? `of ${grades.length} that you measured` : 'You have not measured any of them')}</div>
-<ul class="pb-list" aria-label="Published">${l.map((a) => row(cx, a, d.account.username))}</ul><p class="sm">The numbers are asked for when you open this page. evoflock.com is not told anything about your agents that live here.</p>`
+<ul class="pb-cards" aria-label="Published">${l.map((a) => card(cx, a, d.account.username))}</ul><p class="sm">The numbers are asked for when you open this page. evoflock.com is not told anything about your agents that live here.</p>`
 }

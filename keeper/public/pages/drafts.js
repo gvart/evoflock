@@ -2,7 +2,9 @@
 import { go as toPublish } from './publish-parts.js'
 import { post } from '../lib/api.js'
 import { living, nameOf, refresh, untried } from '../lib/house.js'
-import { chip, empty } from '../lib/parts.js'
+import { creature } from '../lib/creature.js'
+import { chip, empty, steps, whose } from '../lib/parts.js'
+import { date } from '../lib/time.js'
 import { purpose } from '../lib/purpose.js'
 import { ask, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -62,7 +64,7 @@ export function draftsView(cx) {
   for (const x of l) groups.set(madeBy(x), [...(groups.get(madeBy(x)) ?? []), x])
   // what an agent prepared for evoflock.com waits for the person: nothing goes there without them
   const waits = d.drafts.filter((x) => x.prepared?.state === 'waiting')
-  const review = waits.length ? html`<section class="dr-g"><h2>Waiting for your review</h2><p class="sm">Prepared for evoflock.com by the agent that wrote them. Nothing is public until you publish it.</p><ul class="dr-l" aria-label="Waiting for your review">${waits.map((x) => html`<li key=${x.id} class="dr-rv"><div><b>${x.name}</b><span class="sm">${x.by?.name ? `${x.by.name} prepared its publication.` : 'Its publication is prepared.'}</span></div><button type="button" class="btn" onclick=${() => toPublish(cx, 'draft', x.id)}>Review it</button></li>`)}</ul></section>` : ''
+  const review = waits.length ? html`<section class="dr-g"><h2>Waiting for your review</h2><p class="sm">Prepared for evoflock.com by the agent that wrote them. Nothing is public until you publish it.</p><ul class="pb-cards" aria-label="Waiting for your review">${waits.map((x) => { const c = x.by?.name ? living().find((y) => nameOf(y) === x.by.name) : null; return html`<li key=${x.id} class="k-up"><div class="k-in">${whose({ sign: c ? creature(c, 22) : drafted(x.name, 22), name: x.by?.name ?? x.name, from: `prepared this, ${date(x.prepared.at)}`, right: html`<span class="k-chip need">Needs you</span>` })}<h3>${`The page of ${x.name} is ready for your review`}</h3>${steps([{ name: 'Prepared', state: 'ok' }, { name: 'Your review', state: 'go' }, { name: 'Published' }])}<div class="k-acts"><button type="button" class="btn" onclick=${() => toPublish(cx, 'draft', x.id)}>Review it<span class="vh"> ${x.name}</span></button></div></div></li>` })}</ul></section>` : ''
   return html`${review}<div class="dr-top"><p class="sm">A draft is an agent that you have not woken yet. It costs nothing until you do.</p><label class="vh" for="drq">Find a draft</label><input id="drq" class="fd" type="search" autocomplete="off" placeholder="Name or skill" value=${s.find ?? ''} oninput=${(_e, i) => cx.set({ find: i.value })}>${d.drafts.length > 1 ? html`<button type="button" class="btn" aria-pressed=${String(!!s.several)} onclick=${() => { s.ticks.clear(); cx.set({ several: !s.several }) }}>${s.several ? 'Choose none' : 'Choose several'}</button>` : ''}</div>
 ${l.length ? [...groups].map(([name, all]) => html`<section class="dr-g" key=${name}><h2>${name}</h2><ul class="dr-l" aria-label=${name}>${all.map((x) => row(cx, x))}</ul></section>`) : html`<p class="ewp" role="status">No draft has that name or says that of itself.</p>`}
 ${d.drafts.some((x) => x.older.length) ? html`<p class="sm">Only the newest draft of each stands here. Older ones are on its page.</p>` : ''}${broken}${away}
