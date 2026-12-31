@@ -22,8 +22,6 @@
 :root:not(.m) .wyc:not(.w) > b { color: var(--acc) }
 :root:not(.m) .wyt { display: block; color: var(--t1); white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: none }
 :root:not(.m) .wyc > .sm { white-space: nowrap }
-:root:not(.m) .wk .wt { margin: 0 calc(-1 * var(--sp-3)) } :root:not(.m) .wtr { min-height: 52px; padding: 0 var(--sp-3); border-radius: var(--r-1) }
-:root:not(.m) .wtt b { font-size: var(--fs-2); font-weight: var(--fw-2) } :root:not(.m) .wtl { height: 2.75rem }
 :root:not(.m) .wk > section > h2, :root:not(.m) .dr-g h2, :root:not(.m) .agt h2 { font-size: var(--fs-3) }
 
 /* ---- Agents and drafts: one line each, the name in full; the hill is a strip, the list is the page */
@@ -62,11 +60,6 @@
 :root:not(.m) .tr-hd, :root:not(.m) .tr-tb .un-l > li { grid-template-columns: minmax(0, 3fr) 84px minmax(0, 1.5fr) minmax(0, 1.2fr) 130px }
 :root:not(.m) .un-l > li { padding: 2px 0 } :root:not(.m) .un-l .dr-w { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-3) }
 :root:not(.m) .un-l .dr-w b.el, :root:not(.m) .un-l .dr-w b { white-space: normal; overflow: visible }
-
-/* ---- Whiteboards: four in a row, a smaller picture */
-:root:not(.m) .wbgr { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: var(--sp-3) }
-:root:not(.m) .wbcd { min-height: 0; gap: var(--sp-1); padding: var(--sp-4) var(--sp-4) var(--sp-3); border-radius: var(--r-2) }
-:root:not(.m) .wbcd b { font-size: var(--fs-3) } :root:not(.m) .wbcp { height: 104px; margin: -8px -8px 4px; border-radius: 10px }
 
 /* ---- lower fields and heads: one line of writing fits its field, and the head of a place is as tall on each of its pages */
 :root:not(.m) .ncf textarea { padding-top: 6px; padding-bottom: 6px; line-height: 20px }

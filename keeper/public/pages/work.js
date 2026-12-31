@@ -1,21 +1,22 @@
-// Everything (#/work), and the work of one agent (#/work/in/<its room>): what is for you, then who is on the way with what, and folded below it what begins by itself, what comes later and what
-// is done; and the form for something new. A press opens it: jobs.js, projects.js, starts.js.
+// Everything (#/work), and the work of one agent (#/work/in/<its room>): what is for you, then each project as a card (project-card.js), the jobs of today as lines, and folded below them what
+// begins by itself, what comes later and what is done; and the form for something new. A press opens it: jobs.js, projects.js, starts.js.
 import { get } from '../lib/api.js'
 import { menuFor } from '../lib/menu.js'
 import { usd } from '../lib/jar.js'
 import { roomOf } from '../lib/chat.js'
 import { has } from '../lib/features.js'
-import { house, nameOf, takeProjects } from '../lib/house.js'
+import { byId, house, nameOf, takeProjects } from '../lib/house.js'
 import { face as faceOf, titleOf } from '../lib/need-list.js'
 import { inPlace, placeOf } from '../lib/places.js'
-import { ago } from '../lib/time.js'
-import { hill } from '../lib/parts.js'
+import { ago, clock, dayKey } from '../lib/time.js'
+import { hill, live, segs } from '../lib/parts.js'
 import { icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { chosen, form } from './jobs-form.js'
 import { able, copy, face, remove, short } from './jobs-parts.js'
 import { aboutWaits, linkTo, nameOfRoom, others } from './talk-waiting.js'
 import { appMark } from './talk-parts.js'
+import { projectCard } from './project-card.js'
 import { FITS, partsOf, WORDS } from './work-rows.js'
 
 const PICS = { w: 'ask', r: 'eye', g: 'jobs', p: 'day', d: 'check' }
@@ -37,18 +38,43 @@ function forYou(cx, r) {
 /** What is asked in a chat and is no work: it is answered there. */
 const HOW_ = { stops: 'Your answer', calm: 'When you have a moment', look: 'Look at it', know: 'Good to know' }
 const asked = ({ e, room }) => html`<li key=${`e${e.key}`}><a class=${`wyc ${e.part === 'stops' ? 'w' : 'r'}`} href=${linkTo(e)}><span class="wyf">${e.items[0].id === null ? appMark(54) : faceOf(e.items[0], 64)}${icon(e.part === 'look' ? 'eye' : 'ask', 24)}</span><b>${HOW_[e.part]}</b><span class="wyt">${titleOf(e)}</span><span class="sm">${[nameOfRoom(room), e.at ? ago(e.at) : ''].filter(Boolean).join(', ')}</span></a></li>`
-/** One thing on its way: whoever does it walks along the line, as far as it is. */
-function track(cx, r) {
-  const m = menuOf(r), at = Math.round(Math.max(0, Math.min(1, r.part ?? 0)) * 100)
-  return html`<li key=${r.key}><a class="wtr" data-cx=${m['data-cx']} data-id=${m['data-id']} href=${cx.href(...r.to)}><span class="wtt"><b class="el">${r.title}</b><span class="sm el">${[namesOf(r), r.note].filter(Boolean).join(', ')}</span></span><span class="wtl"><u style=${`width:${at}%`}></u><span class="wtw" style=${`left:${at}%;--at:-${at}%`}>${r.who.slice(0, 3).map((w) => whoIs(w, 46))}</span>${icon(r.round ? LOOP : FLAG, 22)}</span><span class="wth"><span class="el" title=${r.how}>${r.how}</span><span class="sm">${r.when}</span></span></a></li>`
+const OVER = ['done', 'ended'], LOOP = 'M4 9a6.500 6.500 0 0 1 11.500-2.500L17 8M17 4v4h-4M16 11a6.500 6.500 0 0 1-11.500 2.500L3 12M3 16v-4h4', SOME_CARDS = 5
+/** So many projects are cards; the rest are lines below them. */
+const CARDS = 6, PIECES = 12
+/** How far a job is, drawn: a piece for each part it counts, or for each tenth where there are many. */
+function far(r) {
+  const g = r.job?.run?.progress
+  if (r.s !== 'g' || !g?.of) return ''
+  const n = Math.min(g.of, PIECES), done = Math.floor((g.done / g.of) * n)
+  return segs(Array.from({ length: n }, (_, i) => (i < done ? 'ok' : i === done ? 'go' : '')))
 }
-const FLAG = 'M5 18V3h9l-2 3.500 2 3.500H5'
-const LOOP = 'M4 9a6.500 6.500 0 0 1 11.500-2.500L17 8M17 4v4h-4M16 11a6.500 6.500 0 0 1-11.500 2.500L3 12M3 16v-4h4', SOME_CARDS = 5
-function list(cx, p, asks) {
-  const s = cx.state, all = [...asks.filter((x) => x.e.part === 'stops').map(asked), ...p.you.map((r) => forYou(cx, r)), ...asks.filter((x) => x.e.part !== 'stops').map(asked)], cards = s.cards ? all : all.slice(0, SOME_CARDS)
+/** One job, or a project that has no card, as a line. */
+function line(cx, r) {
+  const m = menuOf(r), awake = r.s === 'g' && r.who.some((w) => byId(w?.id)?.awake)
+  return html`<li key=${r.key}><a class="wjl" data-cx=${m['data-cx']} data-id=${m['data-id']} href=${cx.href(...r.to)}><span class="wjf">${r.who.slice(0, 3).map((w) => whoIs(w, 24))}</span><b class="el">${namesOf(r)}</b><span class="wjt el">${r.title}</span><span class="wjh">${far(r)}<span class="el" title=${r.how}>${r.how}</span></span><span class="wjw sm el">${r.when}</span><span class="wje">${r.s === 'd' ? html`<i class="ok">${icon('check', 16, 2.4)}</i><span class="vh">Done</span>` : awake ? live(html`<span class="vh">at work now</span>`) : ''}</span></a></li>`
+}
+const whole = (r) => /^whole/.test(r.key), ofIt = (r) => /^p\d/.test(r.group ?? '')
+/** Beside each other as many as fit, each as high as it is, with no holes below the short ones. */
+function columns(l) {
+  const n = isPhone() ? 1 : Math.max(1, Math.min(l.length, 3, Math.floor((innerWidth - 330) / 320)))
+  return Array.from({ length: n }, (_, i) => l.filter((_x, j) => j % n === i))
+}
+/** The page in its parts: which projects are cards, and what stands as a line. */
+function sorted(d, p) {
+  const waiting = d.projects?.waiting ?? [], waits = (x) => waiting.filter((w) => w.project === x.id), rank = (x) => (waits(x).length ? 0 : x.state === 'done' ? 1 : x.state === 'paused' ? 3 : 2)
+  const open = (d.projects?.projects ?? []).filter((x) => !OVER.includes(x.state) || (x.state === 'done' && x.fresh > 0)).sort((a, b) => rank(a) - rank(b) || b.id - a.id), cards = open.slice(0, CARDS), rest = new Set(open.slice(CARDS).map((x) => `whole${x.id}`)), shown = new Set(cards.map((x) => `p${x.id}`)), today = dayKey(Date.now())
+  const single = (r) => !whole(r), now_ = (r) => r.at && dayKey(r.at) === today
+  // what begins today says so by its hour alone
+  const soon = p.later.filter((r) => single(r) && r.job?.nextAt && dayKey(r.job.nextAt) === today).map((r) => ({ ...r, how: 'Begins later today' })), isNow = (r) => r.job && now_(r), done = p.done.filter(isNow).map((r) => ({ ...r, how: [r.how, r.cost].filter(Boolean).join(', ') })), left = p.done.filter((r) => !isNow(r) && !shown.has(r.key))
+  return { cards: cards.map((x) => [x, waits(x)]), many: open.length, more: [...p.way, ...p.later, ...p.self].filter((r) => rest.has(r.key)), you: p.you.filter((r) => !(ofIt(r) && shown.has(r.group))),
+    jobs: [...p.way.filter(single), ...soon, ...done], self: p.self.filter(single), later: p.later.filter((r) => single(r) && !soon.some((x) => x.key === r.key)), done: left }
+}
+function list(cx, d, parts, asks) {
+  const s = cx.state, p = sorted(d, parts), all = [...asks.filter((x) => x.e.part === 'stops').map(asked), ...p.you.map((r) => forYou(cx, r)), ...asks.filter((x) => x.e.part !== 'stops').map(asked)], few = s.cards ? all : all.slice(0, SOME_CARDS)
   const folds = [['self', 'By themselves', LOOP], ['later', 'Not started', 'day'], ['done', 'Finished', 'check']].filter(([k]) => p[k].length), open = folds.find(([k]) => k === s.open), l = open ? p[open[0]] : [], some = s.more ? l : l.slice(0, SOME)
-  return html`${all.length ? html`<section aria-label="Waits for you"><h2>Waits for you <small>${all.length}</small></h2><ul class="wy">${cards}</ul>${cards.length < all.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ cards: true })}>Show all ${all.length}</button>` : ''}</section>` : ''}
-<section aria-label="At work"><h2>${p.way.length ? html`At work <small>${p.way.length}</small>` : 'Nobody works on anything just now'}</h2>${p.way.length ? html`<ul class="wt">${p.way.map((r) => track(cx, r))}</ul>` : ''}</section>
+  return html`${all.length ? html`<section aria-label="Waits for you"><h2>Waits for you <small>${all.length}</small></h2><ul class="wy">${few}</ul>${few.length < all.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ cards: true })}>Show all ${all.length}</button>` : ''}</section>` : ''}
+${p.many ? html`<section aria-label="Projects"><h2>Projects <small>${p.many}</small></h2><div class="wpj">${columns(p.cards).map((l, i) => html`<ul key=${i}>${l.map(([x, w]) => projectCard(cx, x, w))}</ul>`)}</div>${p.more.length ? html`<ul class="wjs" aria-label="More projects">${p.more.map((r) => line(cx, r))}</ul>` : ''}</section>` : ''}
+${p.jobs.length ? html`<section aria-label="Jobs today"><h2>Jobs today <small>${p.jobs.length}</small></h2><ul class="wjs">${p.jobs.map((r) => line(cx, r))}</ul></section>` : p.many ? '' : html`<p class="sm">Nobody works on anything just now.</p>`}
 ${folds.length ? html`<section class="wf"><div>${folds.map(([k, name, pic]) => html`<button type="button" aria-expanded=${String(s.open === k)} onclick=${() => cx.set({ open: s.open === k ? null : k, more: false })}>${icon(pic, 20)}<span class="el">${name}</span><span class="sm">${p[k].length}</span></button>`)}</div>
 ${open ? html`<ul aria-label=${open[1]}>${some.map((r) => row(cx, r))}</ul>${some.length < l.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ more: true })}>Show all ${l.length}</button>` : ''}` : ''}</section>` : ''}`
 }
@@ -81,7 +107,7 @@ export default {
   },
   turn(cx) { chosen(cx); cx.el.scrollTop = 0; cx.draw(); void cx.reload() },
   title: (cx) => (cx.sub[0] === 'in' ? 'Work' : 'Everything'),
-  tools: (cx) => (cx.sub[0] !== 'in' && cx.data?.spent ? html`<a class="wks_" href=${cx.href('costs')}>${usd(Math.round(cx.data.spent * 100) / 100)} today</a>` : ''),
+  tools: (cx) => (cx.sub[0] === 'in' ? '' : html`${cx.data?.spent ? html`<a class="wks_" href=${cx.href('costs')}>${usd(Math.round(cx.data.spent * 100) / 100)} today</a>` : ''}${has('team') && able().length > 1 && cx.sub[0] !== 'new' ? html`<a class="btn pri end" href=${cx.href('work', { sub: ['new', 'team'] })}>New project</a>` : ''}`),
   view(cx) {
     const room = cx.sub[0] === 'in' ? cx.sub[1] : null, its = room === null ? null : placeOf(room)?.creature ?? null, d = room === null ? cx.data : inPlace(cx.data, room), p = partsOf(d), asks = room === null && has('talk') ? others(p.you) : [], h1 = html`<h1 class="vh">Work</h1>`
     if (room !== null && !its) return html`<div class="none"><h1>No work of its own</h1><p>${roomOf(room) ? 'Work belongs to an agent or to a project. Here they only talk.' : 'There is no such place any more. What was said there is kept.'}</p><a class="btn pri" href=${roomOf(room) && has('talk') ? cx.href('talk', { sub: room }) : cx.href('work')}>${roomOf(room) && has('talk') ? 'Go to their talk' : 'See everything'}</a></div>`
@@ -90,6 +116,6 @@ export default {
     const box = can ? form(cx, !p.any, its?.id ?? null) : '', new_ = cx.sub[0] === 'new'
     // the box stands at the foot as in Talk; over it, while there is nothing yet or a job is being written with a team, there is room
     return html`<div class="mainx jbp wk">${h1}${any && !new_ ? '' : box}
-${d.missing.length ? html`<p class="sm" role="status">The ${d.missing.join(' and the ')} can’t be shown just now.</p>` : ''}${any ? list(cx, p, asks) : HOW}${room === null && has('talk') ? aboutWaits(cx.state, cx.draw) : ''}${any && !new_ && box ? html`<div class="wkf_">${box}</div>` : ''}</div>`
+${d.missing.length ? html`<p class="sm" role="status">The ${d.missing.join(' and the ')} can’t be shown just now.</p>` : ''}${any ? list(cx, d, p, asks) : HOW}${room === null && has('talk') ? aboutWaits(cx.state, cx.draw) : ''}${any && !new_ && box ? html`<div class="wkf_">${box}</div>` : ''}</div>`
   },
 }

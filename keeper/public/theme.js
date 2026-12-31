@@ -10,4 +10,10 @@
   el.classList.toggle('mac', !!window.wrenApp?.mac)
   // in the app the page behaves as a program does (native.css, lib/native.js)
   el.classList.toggle('desk', !!window.wrenApp)
+  // the look an extension gave the app (lib/own-look.js keeps it here): only colours and short lengths, and not in a window that was opened without extensions
+  try {
+    if (location.hash === '#/plain') sessionStorage.setItem('plain', '1')
+    const look = sessionStorage.getItem('plain') === '1' ? null : JSON.parse(get('own-look') ?? 'null')?.[el.dataset.theme]
+    for (const k of Object.keys(look ?? {})) if (/^[a-z0-9-]{1,12}$/.test(k) && /^(#[0-9a-fA-F]{6}|\d{1,2}px)$/.test(look[k])) el.style.setProperty('--' + k, look[k])
+  } catch { /* nothing kept, or not as it should be: the app's own look */ }
 })()

@@ -72,6 +72,7 @@ import { bringsHouse, housePages } from './web-house.ts'
 import { nightlyTrouble, readNightly } from './nightly.ts'
 import { nightlyPages } from './web-nightly.ts'
 import { packagePages } from './web-packages.ts'
+import { lookPages } from './web-looks.ts'
 import { keepFor } from './s3-serve.ts'
 import { readMachine } from './machine.ts'
 import { Environments, HERE, nameHere, placeHere, type Environment } from './environments.ts'
@@ -1439,6 +1440,7 @@ function makeSite(o: SiteOptions) {
   const fileRoute = setupData ? housePages({ dir: join(setupData, 'moving'), ask, json, readBody, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
   const keeping = setupData ? keepFor(join(setupData, 'kept'), now) : null
   const nightlyRoute = keeping ? nightlyPages({ ask, json, readBody, keeping, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
+  const lookRoute = setupData ? lookPages({ dir: setupData, tokens: () => readFileSync(join(publicDir, 'tokens.css'), 'utf8'), now, json, readBody, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
   const packageRoute = packagePages({ ask, json, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } })
   const experimentRoute = experimentPages({ ask, json, readBody, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
@@ -2120,6 +2122,7 @@ function makeSite(o: SiteOptions) {
     if (ownModels && fileRoute && await fileRoute(req, res, path, url.searchParams)) return
     if (ownModels && nightlyRoute && await nightlyRoute(req, res, path)) return
     if (ownModels && await packageRoute(req, res, path)) return
+    if (ownModels && lookRoute && await lookRoute(req, res, path)) return
     if (ownModels && await trialRoutes.route(req, res, path, url.searchParams)) return
     if (ownModels && await experimentRoute(req, res, path)) return
     if (ownModels && roleRoutes && await roleRoutes.route(req, res, path, url.searchParams)) return
