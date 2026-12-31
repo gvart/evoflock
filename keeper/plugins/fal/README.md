@@ -10,6 +10,7 @@ Its tool server is `https://mcp.fal.ai/mcp-relay`. The tools are those of [fal's
 | `run_model`, `submit_job` | make something | **costs money**, never a read |
 | `upload_file`, `cancel_job` | bring a file, stop a run | changing |
 
-- Its docs name no tool that lists past runs or money spent. So the gallery, the week in the panel and the widget read the home's own record of its calls. A run that `submit_job` started gets its film from a later `get_job_result`: the home has to put the two together by `request_id`.
+- Its docs name no tool that lists past runs or money spent. So the gallery, the week in the panel and the widget read the home's own record of its calls. A run that `submit_job` started gets its film from a later `get_job_result`: both carry the same `job` (fal's `request_id`), so they are one item and the price counts once.
 - The card of a run is made by the call: the price before the yes, the state while it runs, then the film or picture. What comes out has another shape for each kind of model, so `film`, `picture` and `sound` look in the usual places.
 - `get_pricing` tells the price of a unit, such as a second, not of the whole run.
+- The docs name only `COMPLETED` as a state of `check_job`. The read leaves that one out, so a state stands on the card, and the button Stop, only while the run goes on.

@@ -128,6 +128,28 @@ test('what is made in an app is kept with it, read by its maker, and changed by 
   no(() => w.all.setAppState(b, null, w.all.put(b, null, { kind: 'note', text: 'n' }).id, {}), /only an app keeps a state/)
 })
 
+test('a comment of the person that names nobody wakes the one it concerns, who is told where to answer', () => {
+  const w = world(), b = w.all.create({ title: 'Plan', team: [1, 2, 3] }, null).id
+  const doc = w.all.put(b, w.me(2), { kind: 'doc', title: 'Scenario', text: 'The lamp turns.' })
+  w.news()
+  const t = w.all.comment(b, null, { item: doc.id, text: 'Too short.' })
+  assert.deepEqual(t.told, [2], 'who put it')
+  const [one, two] = [w.told.find((x) => x.to === 1)!, w.told.find((x) => x.to === 2)!]
+  assert.match(two.text, new RegExp(`Answer in that thread: whiteboard with do: comment, board: ${b}, thread: ${t.id}\\.`))
+  assert.doesNotMatch(one.text, /Answer in that thread/)
+  assert.deepEqual(w.news(), [[1, false], [2, true], [3, false]])
+  assert.match(w.all.thingTold(b, w.me(2), doc.id), /Comments on it[^]*your person: Too short\./)
+  // it answers there, which wakes nobody; the next word of the person wakes it again
+  assert.deepEqual(w.all.comment(b, w.me(2), { thread: t.id, text: 'Longer now.' }).told, [])
+  assert.deepEqual(w.all.comment(b, null, { thread: t.id, text: 'Better.' }).told, [2])
+  w.all.alter(b, w.me(3), doc.id, { text: 'The lamp turns. The sea is dark.' })
+  assert.deepEqual(w.all.comment(b, null, { item: doc.id, text: 'Good.' }).told, [3], 'who changed it last')
+  assert.deepEqual(w.all.comment(b, null, { item: doc.id, text: 'Good.' }, [3]).told, [2], 'one that may not comment cannot answer')
+  assert.deepEqual(w.all.comment(b, null, { item: doc.id, text: '@Alba look' }).told, [1])
+  assert.deepEqual(w.all.comment(b, null, { x: 1, y: 1, text: 'Hello' }).told, [1], 'nobody made anything here: the first on it')
+  assert.deepEqual(w.all.comment(w.all.create({ title: 'Mine' }, null).id, null, { x: 1, y: 1, text: 'Note' }).told, [])
+})
+
 test('comments: the person wakes whom they name, creatures wake nobody', () => {
   const w = world(), b = w.all.create({ title: 'Plan', team: [1, 2, 3] }, null).id
   const n = w.all.put(b, w.me(3), { kind: 'note', text: 'Dark enough?' })

@@ -59,5 +59,6 @@ What the plugin asks:
 | `@` | `text ~ "{q}*" ORDER BY updated DESC` |
 | Start by a label | `labels = evoflock AND statusCategory != Done` |
 
-The states of an issue as segments (`stages`) are drawn but not in the files: the list of states wants the team or the project of the
-issue, which only the card's first read knows.
+The states of an issue as segments (`stages`): Linear's card asks for the states of the issue's team with `list_issue_statuses`. That it
+answers with `name` and `type` for each, and that an issue names its team, is not seen. Jira's card has none yet: what `listJiraStatuses`
+wants to be given stands in no document, so that waits for the first sign-in.

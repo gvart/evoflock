@@ -19,7 +19,7 @@ export function linksIn(text) {
   return l
 }
 /** What is known of a link now; asks the home when nothing is, and calls `again` once it answered. `ask`: for a test. */
-export function cardOfLink(link, again, ask = (l) => get(`/api/plugin-card?link=${encodeURIComponent(l)}`)) {
+export function cardOfLink(link, again, ask = (l) => get(`/plugin-card?link=${encodeURIComponent(l)}`)) {
   const k = known.get(link), now = Date.now()
   if (k && (k.wait || now - k.at < AGAIN)) return k.card ?? null
   known.set(link, { wait: true, card: k?.card ?? null })
