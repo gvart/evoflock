@@ -96,7 +96,7 @@ for (const [width, theme] of [[1440, 'dark'], [390, 'light']] as const) test(`${
   await young.steward().settleMove()
   await heading(page, 'Everyone is at home')
   await page.locator('#page').getByRole('link', { name: 'Go home' }).click()
-  await heading(page, /Alba/)
+  await heading(page, 'Home')
   expect(wrong).toEqual([])
 })
 
