@@ -17,7 +17,7 @@ export function chooseKind(cx) {
   const q = (cx.state.kq ?? '').trim().toLowerCase()
   const tiles = (l) => html`<div class="cng">${l.map((k) => html`<a class="cnk" key=${k.id} href=${cx.href('connections', { sub: ['new', k.id] })}>${sign(k.icon, 44)}<span><b class="el">${k.name}</b><span class="sm el">${k.about}</span>${k.usable ? '' : html`<span class="sm">Only kept, not used yet</span>`}</span></a>`)}</div>`
   const all = cx.data.kinds.filter((k) => !k.app && !k.old && `${k.name} ${k.about}`.toLowerCase().includes(q))
-  return html`<div class="cnp"><div class="cnh">${back(cx.href('connections'), 'All connections')}<h1>What do you want to connect?</h1><label class="vh" for="ck">Search</label><input id="ck" class="fd" type="search" placeholder="Search" value=${cx.state.kq ?? ''} oninput=${(e, el) => cx.set({ kq: el.value })}></div>
+  return html`<div class="cnp"><div class="cnh">${back(cx.href('connections'), 'All extensions')}<h1>What do you want to connect?</h1><label class="vh" for="ck">Search</label><input id="ck" class="fd" type="search" placeholder="Search" value=${cx.state.kq ?? ''} oninput=${(e, el) => cx.set({ kq: el.value })}></div>
 ${PARTS.map(([g, name, line, is]) => { const l = all.filter(is); return l.length ? html`<section key=${g} class="cnpt"><h2 class="h2">${name}</h2>${line ? html`<span class="sm">${line}</span>` : ''}${g === 'press' ? FOR.map(([p, words]) => { const some = l.filter((k) => k.part === p).sort((a, b) => (b.signs === 'github') - (a.signs === 'github')); return some.length ? html`<h3 class="lab" key=${words}>${words}</h3>${tiles(some)}` : '' }) : tiles(l)}</section>` : '' })}
 ${all.length ? '' : html`<p class="asn" role="status">No service like that here. You can make a kind of your own for it.</p>`}
 <a class="cnk cno" key="else" href=${cx.href('connections', { sub: 'kind' })}>${sign('spark', 44)}<span><b>Something else</b><span class="sm">Make your own kind: an icon, a form and a guide.</span></span></a></div>`
@@ -44,7 +44,7 @@ async function save(cx, kind, anyway) {
   const show = (o) => { if (form === f) { Object.assign(f, o); cx.draw() } }
   const stop = (o) => { show({ busy: false, ...o }); cx.el.querySelector('.cnp [aria-invalid]')?.focus() }
   if (!f.name.trim()) return stop({ wrong: { '': 'Give it a name.' } })
-  if (cx.data.connections.some((x) => x.name.toLowerCase() === f.name.trim().toLowerCase())) return stop({ wrong: { '': 'You have a connection of this name already.' } })
+  if (cx.data.connections.some((x) => x.name.toLowerCase() === f.name.trim().toLowerCase())) return stop({ wrong: { '': 'You have an extension of this name already.' } })
   const set = { kind: kind.id, name: f.name.trim(), values: f.values, guide: f.guide, may: f.may }
   let found = null
   show({ busy: true, wrong: {}, fail: '', tried: false })
@@ -93,7 +93,7 @@ export function newForm(cx) {
   if (f.done) {
     const d = f.done
     if (simple(kind)) return checked(cx, kind, d)
-    return html`<section class="cnd" key="done">${sign(kind.icon, 84)}<h1 tabindex="-1">${d.name} is ${kind.usable ? 'connected' : 'kept'}</h1><p class="lead">${kind.usable ? (d.given.length ? `${names(d.given)} ${d.note ? (d.given.length === 1 ? 'has it now.' : 'have it now.') : 'can use it from the next wake.'}` : 'Nobody has it yet. Tick someone when you like.') : NOT_YET}</p>${d.note ? html`<p class="asn">${sentence(d.note)}</p>` : ''}${d.bad.map((b) => html`<p class="aiw" role="alert">${sentence(b)}</p>`)}<div class="tg"><a class="btn pri" href=${cx.href('connections')}>See all connections</a><a class="btn" href=${cx.href('connections', { sub: d.id })}>Look at this one</a></div></section>`
+    return html`<section class="cnd" key="done">${sign(kind.icon, 84)}<h1 tabindex="-1">${d.name} is ${kind.usable ? 'connected' : 'kept'}</h1><p class="lead">${kind.usable ? (d.given.length ? `${names(d.given)} ${d.note ? (d.given.length === 1 ? 'has it now.' : 'have it now.') : 'can use it from the next wake.'}` : 'Nobody has it yet. Tick someone when you like.') : NOT_YET}</p>${d.note ? html`<p class="asn">${sentence(d.note)}</p>` : ''}${d.bad.map((b) => html`<p class="aiw" role="alert">${sentence(b)}</p>`)}<div class="tg"><a class="btn pri" href=${cx.href('connections')}>See all extensions</a><a class="btn" href=${cx.href('connections', { sub: d.id })}>Look at this one</a></div></section>`
   }
   if (simple(kind)) return keyForm(cx, kind)
   const own = kind.own ? html`<a class="tx" href=${cx.href('connections', { sub: ['kind', kind.id] })}>Change this kind</a>` : ''

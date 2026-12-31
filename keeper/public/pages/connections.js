@@ -19,7 +19,6 @@ import { back, chooseKind, forget, newForm } from './connections-new.js'
 import { madePart, moneyPart, usesOf } from './connections-uses.js'
 import { forgetKind, kindForm } from './connections-kind.js'
 import { logins } from './connections-logins.js'
-import { fromRepository } from './connections-repo.js'
 import { extensionTabs } from './extensions-tabs.js'
 import { signPart, stopSign } from './connections-sign.js'
 import { connectGithub, githubPart, githubRules, isGithub, loadProjects, unwatch } from './connections-github.js'
@@ -53,12 +52,12 @@ function list(cx) {
   const cell = (x, c) => html`<label class="cnt1" key=${`c-${c.id}`}><input type="checkbox" ?checked=${has(cx, x, c)} aria-label=${`${nameHere(c)} may use ${x.name}`} onchange=${(e, el) => give(cx, x, c, el.checked)}><span class="sm">${word(cx, x, c) || 'no'}</span></label>`
   const chips = [{ id: null, name: 'All', n: connections.length }, ...groups]
   const choose = one && creatures.length > 1 ? html`<div class="tg cnwho" key="who"><span class="asn">Who may use it</span>${creatures.length <= WIDE ? html`<div role="group" aria-label="Agent" class="tg">${creatures.map((c) => html`<button type="button" class="ch" aria-pressed=${String(c === me)} onclick=${() => cx.set({ who: c.id })}>${byId(c.id) ? creature(byId(c.id), 22, { awake: true }) : ''}${nameHere(c)}</button>`)}</div>` : pick({ label: 'Agent', value: me?.id, options: creatures.map((c) => ({ value: c.id, label: nameHere(c) })), onchange: (v) => cx.set({ who: v }) })}</div>` : ''
-  return frame(cx, { tabs: extensionTabs(cx, 'services'), title: 'What they can reach', line: 'Accounts, services and keys. Set one up once, then tick who gets it.', right: connections.length ? html`<a class="btn pri" href=${cx.href('connections', { sub: 'new' })}>Add a connection</a>` : '', body: !connections.length
-    ? html`${empty('Nothing is connected yet', 'An agent thinks, writes and makes files by itself. To post, build or play somewhere else it needs a connection.', html`<a class="btn pri" href=${cx.href('connections', { sub: 'new' })}>Add a connection</a>`)}${logins(cx)}${fromRepository(cx)}`
-    : html`<div class="tg cns" key="show">${groups.length > 1 ? html`<div role="group" aria-label="Show" class="cnch">${chips.map((g) => html`<button type="button" class="ch" aria-pressed=${String((s.group ?? null) === g.id)} onclick=${() => cx.set({ group: g.id })}>${g.name} <span>${g.n}</span></button>`)}</div>` : ''}<label class="vh" for="cq">Search connections</label><input id="cq" class="fd" type="search" placeholder="Search connections" value=${s.q ?? ''} oninput=${(e, el) => cx.set({ q: el.value })}></div>${choose}
-<section key="rows" class="cnls" style=${`--n:${cols.length || 1}`}>${one ? '' : html`<div class="cnrow cnhd" key="head"><span class="lab">Connection</span><span class="lab">What it gives</span>${cols.map((c) => html`<span class="cnn2">${byId(c.id) ? creature(byId(c.id), 26, { awake: true }) : ''}<span class="el">${nameHere(c)}</span></span>`)}<span></span></div>`}
+  return frame(cx, { tabs: extensionTabs(cx, 'services'), title: 'What they can reach', line: 'Accounts, services and keys. Set one up once, then tick who gets it.', right: connections.length ? html`<a class="btn pri" href=${cx.href('connections', { sub: 'new' })}>Add an extension</a>` : '', body: !connections.length
+    ? html`${empty('Nothing is connected yet', 'An agent thinks, writes and makes files by itself. To post, build or play somewhere else it needs an extension.', html`<a class="btn pri" href=${cx.href('connections', { sub: 'new' })}>Add an extension</a>`)}${logins(cx)}`
+    : html`<div class="tg cns" key="show">${groups.length > 1 ? html`<div role="group" aria-label="Show" class="cnch">${chips.map((g) => html`<button type="button" class="ch" aria-pressed=${String((s.group ?? null) === g.id)} onclick=${() => cx.set({ group: g.id })}>${g.name} <span>${g.n}</span></button>`)}</div>` : ''}<label class="vh" for="cq">Search extensions</label><input id="cq" class="fd" type="search" placeholder="Search extensions" value=${s.q ?? ''} oninput=${(e, el) => cx.set({ q: el.value })}></div>${choose}
+<section key="rows" class="cnls" style=${`--n:${cols.length || 1}`}>${one ? '' : html`<div class="cnrow cnhd" key="head"><span class="lab">Extension</span><span class="lab">What it gives</span>${cols.map((c) => html`<span class="cnn2">${byId(c.id) ? creature(byId(c.id), 26, { awake: true }) : ''}<span class="el">${nameHere(c)}</span></span>`)}<span></span></div>`}
 ${services.map((v) => html`${v.head ? html`<div class="cnsv" key=${`s-${v.kind}`}><h2 class="lab">${v.all[0].kindName}</h2>${v.all.length > 1 ? html`<span class="sm">${v.all.length} accounts</span>` : ''}<a class="tx" href=${cx.href('connections', { sub: ['new', v.kind] })} aria-label=${`Another account of ${v.all[0].kindName}`}>Another account</a></div>` : ''}${v.all.map((x) => html`<div class="cnrow" key=${x.id} data-cx="connection" data-id=${x.id}><a class="cnname" href=${cx.href('connections', { sub: x.id })}>${sign(x.icon, 42)}<span><b class="el">${x.name}</b>${x.name === x.kindName ? html`<span class="sm el mo">${about(x)?.about ?? ''}</span>` : html`<span class="sm el">${x.kindName}</span>`}${x.test && !x.test.ok ? html`<span class="sm cnbad">Didn’t work when it was tried</span>` : ''}</span></a><span class="el dk cnab">${about(x)?.about ?? ''}</span>${x.usable ? cols.map((c) => cell(x, c)) : html`<span class="sm cnall">Only kept here, not used yet</span>`}<a class="dk cngo" href=${cx.href('connections', { sub: x.id })} aria-label=${`Open ${x.name}`}>${icon('next', 20)}</a></div>`)}`)}
-${rows.length ? '' : html`<p class="asn" role="status">No connection like that yet.</p>`}</section>${logins(cx)}${fromRepository(cx)}` })
+${rows.length ? '' : html`<p class="asn" role="status">No extension like that yet.</p>`}</section>${logins(cx)}` })
 }
 
 // ---- one of them
@@ -108,7 +107,7 @@ function asks(cx, x) {
   // shown at once, also while an older answer still comes in, and taken back when it did not work
   const asking = (c) => cx.state.asking?.[c.id] ?? c.asks, mark = (c, v) => { const { [c.id]: _, ...rest } = cx.state.asking ?? {}; cx.set({ asking: v === undefined ? rest : { ...rest, [c.id]: v } }) }
   const set = async (c, v) => { mark(c, v); if (await did(() => put(`/connections/creatures/${c.id}`, { asks: v }), v ? `${nameHere(c)} asks you first now.` : `${nameHere(c)} doesn’t ask any more.`)) await cx.reload(); mark(c, undefined) }
-  return html`<section><h2 class="lab">Ask me first</h2><p class="asn">Before it sends, pays or changes anything. This is for all its connections.</p><div class="cnw">${l.map((c) => html`<label key=${`a-${c.id}`}>${byId(c.id) ? creature(byId(c.id), 36, { awake: true }) : ''}<span class="el">${nameHere(c)}</span><span class="sm">${asking(c) ? 'asks you first' : 'acts alone'}</span><input type="checkbox" aria-label=${`${nameHere(c)} asks me first`} ?checked=${asking(c)} onchange=${(e, el) => set(c, el.checked)}></label>`)}</div></section>`
+  return html`<section><h2 class="lab">Ask me first</h2><p class="asn">Before it sends, pays or changes anything. This is for all its extensions.</p><div class="cnw">${l.map((c) => html`<label key=${`a-${c.id}`}>${byId(c.id) ? creature(byId(c.id), 36, { awake: true }) : ''}<span class="el">${nameHere(c)}</span><span class="sm">${asking(c) ? 'asks you first' : 'acts alone'}</span><input type="checkbox" aria-label=${`${nameHere(c)} asks me first`} ?checked=${asking(c)} onchange=${(e, el) => set(c, el.checked)}></label>`)}</div></section>`
 }
 const whoList = (cx, x) => whoForm(cx.data.creatures, (c) => has(cx, x, c), (c, on) => give(cx, x, c, on), (c) => word(cx, x, c))
 /** Nobody had a tick when its page was opened, as after connecting it: then this is asked first, and stays there until one leaves. */
@@ -151,12 +150,12 @@ function whichOne(cx, x) {
 }
 function detail(cx) {
   const x = cx.data.connections.find((y) => y.id === cx.sub[0])
-  if (!x) return html`<div class="none"><h1>This connection is gone</h1><p>It may have been removed.</p><a class="btn pri" href=${cx.href('connections')}>See all connections</a></div>`
+  if (!x) return html`<div class="none"><h1>This extension is gone</h1><p>It may have been removed.</p><a class="btn pri" href=${cx.href('connections')}>See all extensions</a></div>`
   const d = cx.state.d ??= fresh(), set = (o) => cx.set({ d: { ...cx.state.d, ...o } }), t = x.test, secret = (f) => f.type === 'secret' || f.type === 'key'
   const may = () => mayForm(d.may ?? x.may, async (may) => { set({ may }); await did(() => patch(`/connections/${x.id}`, { may }), 'Saved.'); await cx.reload(); set({ may: undefined }) }, x.always, x.kind)
   const saveGuide = async () => { if (await did(() => patch(`/connections/${x.id}`, { guide: d.guide }), 'The guide is saved.')) { set({ guide: null, edit: false }); void cx.reload() } }
   const state = !x.usable ? '' : d.busy === 'test' ? html`<span class="mds" role="status">It is being tried</span>` : html`<span class=${`mds ${t ? (t.ok ? 'ok' : 'bad') : ''}`}>${t ? icon(t.ok ? 'check' : 'warn', 18, 2.2) : ''}${t ? `${t.ok ? 'Works' : 'Didn’t work'}, tried ${tried(t.at)}` : 'Not tried yet'}</span>`
-  return html`<div class="cnp" key="one" data-cx="connection" data-id=${x.id}><div class="cnh">${back(cx.href('connections'), 'All connections')}${sign(x.icon, 58)}<div><h1>${x.name}</h1><p class="sm">${x.kindName}</p></div>${state}${x.usable ? html`<button type="button" class="btn" ?disabled=${!!d.busy} onclick=${() => test(cx, x)}>Try it</button>` : ''}<button type="button" class="btn cnb" aria-label=${`More for ${x.name}`} aria-haspopup="menu" onclick=${(e, b) => { const r = b.getBoundingClientRect(); openCx(b, r.left, r.bottom + 6) }}>•••</button></div>
+  return html`<div class="cnp" key="one" data-cx="connection" data-id=${x.id}><div class="cnh">${back(cx.href('connections'), 'All extensions')}${sign(x.icon, 58)}<div><h1>${x.name}</h1><p class="sm">${x.kindName}</p></div>${state}${x.usable ? html`<button type="button" class="btn" ?disabled=${!!d.busy} onclick=${() => test(cx, x)}>Try it</button>` : ''}<button type="button" class="btn cnb" aria-label=${`More for ${x.name}`} aria-haspopup="menu" onclick=${(e, b) => { const r = b.getBoundingClientRect(); openCx(b, r.left, r.bottom + 6) }}>•••</button></div>
 ${x.usable ? (t && !t.ok ? html`<p class="cnn">${icon('warn', 18)}<span>${t.say}</span></p>` : '') : html`<p class="cnn">${icon('warn', 18)}<span>${NOT_YET}</span></p>`}
 ${whoFirst(cx, x)}
 ${whichOne(cx, x)}
@@ -174,11 +173,11 @@ export default {
   async load(cx) {
     menuFor('connection', (el) => { const x = cx.data?.connections?.find((y) => y.id === el.dataset.id); return x ? { title: x.name, items: items(cx, x) } : null })
     const one = cx.sub[0] && !isNew(cx) ? cx.sub[0] : null
-    const [l, k, uses, logins, ext] = await Promise.all([get('/connections', cx.signal), get('/connection-kinds', cx.signal), one ? usesOf(one, cx.signal) : undefined, get('/shared-accounts', cx.signal).catch((err) => { if (err.status === 401) throw err; return null }), cx.sub[0] ? null : get('/extensions', cx.signal).catch((err) => { if (err.status === 401) throw err; return null })])
+    const [l, k, uses, logins] = await Promise.all([get('/connections', cx.signal), get('/connection-kinds', cx.signal), one ? usesOf(one, cx.signal) : undefined, get('/shared-accounts', cx.signal).catch((err) => { if (err.status === 401) throw err; return null })])
     if (one && cx.state.hub?.id !== one && l.connections.find((x) => x.id === one)?.signs === 'github') void loadProjects(cx, one)
     if (one && cx.state.own?.id !== one && l.connections.find((x) => x.id === one)?.adds?.first) void loadFirst(cx, one)
     if (one && cx.state.which?.id !== one && l.connections.find((x) => x.id === one)?.adds?.chooses) void loadChoices(cx, one)
-    return { ...l, kinds: k.kinds, uses, logins, extensions: ext?.extensions ?? cx.data?.extensions ?? [] }
+    return { ...l, kinds: k.kinds, uses, logins }
   },
   view(cx) {
     if (cx.sub[0] === 'new') { const p = pressKind(cx.data.kinds, cx.sub); return isGithub(cx.sub) ? connectGithub(cx, back) : p ? connectPress(cx, p, back) : cx.sub[1] ? newForm(cx) : chooseKind(cx) }

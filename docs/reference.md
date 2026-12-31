@@ -1530,7 +1530,7 @@ You sign in at the service itself, never here: the app keeps no password of thes
 1. Open [Google's page](https://console.cloud.google.com/auth/overview/personal) with the Google account of the channel. Make a project if it asks for one, and choose **Personal**. Such an app works only for your own account, so Google checks nothing and the sign-in does not end after a week.
 2. Make a client of the type **Desktop app**. Copy the Client ID and the Client secret at once: Google shows the secret only then.
 3. Switch on **YouTube Data API v3** and **YouTube Analytics API** for the same project, in the library of APIs.
-4. In Evoflock: Connections, Add a connection, YouTube, "Use your own key". Paste both, then **Sign in with Google**, choose the channel, and tick all three boxes. If your browser is on another computer than Evoflock, it ends on a page that can't be reached: copy its address and paste it.
+4. In Evoflock: Connections, Add an extension, YouTube, "Use your own key". Paste both, then **Sign in with Google**, choose the channel, and tick all three boxes. If your browser is on another computer than Evoflock, it ends on a page that can't be reached: copy its address and paste it.
 
 **Setting up Instagram and TikTok:** make an account at [Buffer](https://publish.buffer.com), which is free for three accounts, and connect Instagram and TikTok there. Instagram must be a business or creator account. Then press "Connect with Buffer" in Evoflock, or make a key at Buffer under Settings, API, that may read and write posts and files, and paste it. Both services let only programs that they have checked post for everyone to see. Buffer is one of them, Evoflock is not.
 
