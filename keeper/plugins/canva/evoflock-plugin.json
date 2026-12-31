@@ -2,7 +2,7 @@
   "plugin": 1,
   "id": "canva",
   "name": "Canva",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "maker": "Evoflock",
   "about": "Make and change designs",
   "connect": {
@@ -24,11 +24,11 @@
         "limit": 8,
         "user_intent": "Show the person their own designs"
       },
-      "items": "items",
+      "items": "items|results",
       "pick": {
         "id": "id",
         "title": "title",
-        "link": "url",
+        "link": "url|urls.view_url|urls.edit_url",
         "picture": "thumbnail.url"
       },
       "every": "30m"
@@ -40,11 +40,11 @@
         "limit": 10,
         "user_intent": "Show the person their own designs"
       },
-      "items": "items",
+      "items": "items|results",
       "pick": {
         "id": "id",
         "title": "title",
-        "link": "url",
+        "link": "url|urls.view_url|urls.edit_url",
         "picture": "thumbnail.url"
       }
     },
@@ -55,9 +55,9 @@
         "user_intent": "Show the person their own designs"
       },
       "pick": {
-        "title": "design.title",
-        "pages": "design.page_count",
-        "picture": "design.thumbnail.url"
+        "title": "design.title|title",
+        "pages": "design.page_count|page_count",
+        "picture": "design.thumbnail.url|thumbnail.url|thumbnails.0.url|design.thumbnails.0.url"
       }
     },
     "kits": {
