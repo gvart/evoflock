@@ -21,7 +21,7 @@ async function team(page: Page): Promise<void> {
 
 test('a team: first what they do together, then who got better and through what, then what needs you', async ({ page }) => {
   await team(page)
-  const wrong = await enter(page, house.base, '#/')
+  const wrong = await enter(page, house.base, '#/c/1')
   await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Give Alba a job' })).toBeVisible()
   await expect(page.getByText('A guide to the birds here')).toBeVisible()
@@ -43,7 +43,7 @@ test('who can’t wake is over everything, once; the rest is answered where it s
   await team(page)
   const sent: unknown[] = []
   await page.route('**/api/needs/p7', (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true, needs: NEEDS() } }) })
-  await enter(page, house.base, '#/')
+  await enter(page, house.base, '#/c/1')
   await expect(page.getByRole('alert').getByText('It is signed out of its model')).toBeVisible()
   await expect(page.getByText('It is signed out of its model')).toHaveCount(1)
   await page.getByRole('button', { name: 'No, Moss' }).click()
@@ -55,7 +55,7 @@ test('a body that changed shows one card; Lovely puts it away for good, and Not 
   const at = Date.now() - 3_600_000, sent: any[] = [], old = { sign: null, shape: null, second: null, glow: null }
   await change(page, '/c/1/evolution', () => ({ evolution: { body: old, last: { at, what: 'glow', to: 'sunrise', why: 'mood', before: old, body: old, taken: true } } }))
   await page.route('**/api/c/1/command', (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }) })
-  await enter(page, house.base, '#/')
+  await enter(page, house.base, '#/c/1')
   const card = page.getByRole('group', { name: 'Its body has changed' })
   await expect(card.getByRole('heading', { name: 'New: a sunrise glow' })).toBeVisible()
   await expect(card.getByRole('link', { name: 'Why' })).toHaveAttribute('href', '#/c/1/body')
@@ -81,7 +81,7 @@ test('what it said in a wake that is not over has its time; what else it did the
 
 test('when its computer doesn’t answer, the page says since when and can ask again', async ({ page }) => {
   await change(page, '/creatures', (b) => ({ hosts: [{ id: 'h1', name: 'The attic', status: 'unreachable', lastSeen: Date.now() - 3_600_000 }], creatures: b.creatures.map((c: any) => (c.id === 1 ? { ...c, host: 'h1' } : c)) }))
-  await enter(page, house.base, '#/')
+  await enter(page, house.base, '#/c/1')
   await expect(page.getByRole('heading', { name: 'Alba can’t be reached' })).toBeVisible()
   await expect(page.getByRole('alert').getByText('The attic hasn’t answered since')).toBeVisible()
   await page.getByRole('button', { name: 'Try again' }).click()
@@ -98,7 +98,7 @@ test('just one, and one of many, keep their own page; with many only its own nee
 
 for (const theme of ['dark', 'light']) test(`home of a team fits every width and can be read, ${theme}`, async ({ page }) => {
   await team(page)
-  await enter(page, house.base, '#/', { theme })
+  await enter(page, house.base, '#/c/1', { theme })
   await expect(page.getByText('A guide to the birds here')).toBeVisible()
   expect(await unreadable(page)).toEqual([])
   await fits(page)
@@ -107,7 +107,7 @@ for (const theme of ['dark', 'light']) test(`home of a team fits every width and
 test('it says where an agent lives and what it may do there, and that a computer is too hot', async ({ page }) => {
   let here: object = { name: 'greenpi', warmth: 61, feels: 'fine' }, manages: boolean | null = true
   await change(page, '/creatures', (b) => ({ ...b, here, creatures: b.creatures.map((c: any) => (c.id === 1 ? { ...c, manages } : c)) }))
-  await enter(page, house.base, '#/')
+  await enter(page, house.base, '#/c/1')
   await expect(page.getByText('It lives on greenpi itself and may manage it.')).toBeVisible()
   await expect(page.getByText('too hot')).toHaveCount(0)
   manages = false; here = { name: null, warmth: 88, feels: 'hot' }
