@@ -28,7 +28,7 @@ async function looks(page: Page, what: string) {
 
 test('a look from a file is tried first, goes back by itself, and stays only when it is kept', async ({ page }) => {
   await enter(page, '#/changes')
-  await expect(page.locator('#page h1')).toHaveText('Extensions for your app')
+  await expect(page.locator('#page h1')).toHaveText('Extensions')
   await expect(page.getByText('None yet.')).toBeVisible()
   await looks(page, 'changes-none')
   await page.clock.install()
@@ -78,7 +78,7 @@ test('the look that is on is there from the first moment, in light too, and not 
   // asked for while the app is open, as the desktop app's menu does: the page stays, the look goes
   await page.evaluate(() => { location.hash = '#/plain' })
   await expect(bar).toContainText('Evoflock is open without extensions')
-  await expect(page.locator('#page h1')).toHaveText('Extensions for your app')
+  await expect(page.locator('#page h1')).toHaveText('Extensions')
   expect(page.url()).toContain('#/changes')
   expect(await bg(page)).toBe('#F7F6F2')
   await page.getByRole('button', { name: 'Switch them on again' }).first().click()
@@ -101,4 +101,26 @@ test('a file that is no look is refused in sentences, and a look can be switched
   await page.locator('.xcc').getByRole('button', { name: 'Remove' }).click()
   await page.getByRole('button', { name: 'Remove it' }).click()
   await expect(page.getByText('None yet.')).toBeVisible()
+})
+
+test('Extensions has three tabs: your app, the services, and where more come from', async ({ page }) => {
+  await enter(page, '#/connections')
+  const tabs = page.getByRole('navigation', { name: 'Extensions' }), settings = page.getByRole('navigation', { name: 'Settings' })
+  await expect(tabs.getByRole('link')).toHaveText(['Your app', 'Services', 'Find more'])
+  await expect(tabs.locator('[aria-current=page]')).toHaveText('Services')
+  await tabs.getByRole('link', { name: 'Your app' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Extensions' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add a look from a file' })).toBeVisible()
+  await expect(tabs.locator('[aria-current=page]')).toHaveText('Your app')
+  // it is one of the settings' Extensions: marked there, and no way back stands over the title
+  await expect(settings.locator('[aria-current]')).toContainText('Extensions')
+  await expect(page.locator('.sth .stb')).toHaveCount(0)
+  await looks(page, 'extensions-your-app')
+  await tabs.getByRole('link', { name: 'Find more' }).click()
+  await expect(page.getByRole('heading', { level: 2, name: 'From a repository' })).toBeVisible()
+  await expect(tabs.locator('[aria-current=page]')).toHaveText('Find more')
+  await expect(settings.locator('[aria-current]')).toContainText('Extensions')
+  await looks(page, 'extensions-find-more')
+  await page.getByRole('link', { name: 'Connect: A service the app knows' }).click()
+  await expect(tabs.locator('[aria-current=page]')).toHaveText('Services')
 })

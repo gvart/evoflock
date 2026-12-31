@@ -1,5 +1,5 @@
 @import "./app-frame.css";
-/* Settings, Extensions for your app: each look is a card */
+/* Settings, Extensions, Your app: each look is a card */
 .xcg { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--sp-5) var(--sp-7); align-items: start }
 .m .xcg { grid-template-columns: minmax(0, 1fr) }
 .xcl { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; padding: 0; list-style: none }
