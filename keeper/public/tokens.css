@@ -163,7 +163,7 @@
   /* depth: the ground is --bg, a card is --surface with a hairline of --line, and what lies over the page is lifted */
   --lift-shadow: 0 24px 60px -12px rgba(0, 0, 0, .7); --lift: var(--lift-shadow), 0 0 0 1px var(--edge);
   /* motion: something arrives, a job is done, something is alive */
-  --t-settle: 160ms; --t-hop: 320ms; --t-breathe: 4s; --ease: cubic-bezier(.2, .8, .2, 1);
+  --t-settle: 160ms; --t-hop: 320ms; --t-breathe: 4s; --t-pulse: 1.6s; --ease: cubic-bezier(.2, .8, .2, 1);
   /* one meaning each: amber is an agent that needs you, green is fine, blue is on */
   --need: var(--warn); --need-bg: rgba(255, 181, 71, .14); --need-t: #FFC670; --ok-bg: rgba(123, 216, 143, .14); --ok-t: #9BE5AB; --on-bg: rgba(127, 216, 255, .14);
 }
