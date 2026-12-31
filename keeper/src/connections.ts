@@ -60,20 +60,24 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-card'; link: string; fresh?: boolean }
   /** what the widgets of connected extensions show on Home */
   | { do: 'connection-tiles' }
+  /** what a person chooses once for a connection (an organization, a team), with what its service offers; and their choice */
+  | { do: 'connection-choices'; id: string } | { do: 'connection-choose'; id: string; name: string; value: string }
   /** the signed-in person pressed a button of a link's card. `seen`: the input as the card they looked at would give it */
   | { do: 'connection-press'; link: string; button: number; seen: unknown }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
 /** How a value is shown: a secret only by its end, and a short one not even by that. */
 export type Shown = Value | { set: true; end: string | null; kind?: string }
-export type ConnectionView = { /** what its extension adds to the app now, so that removing can say what goes: the widget's name, whether links become cards, and where one removes Evoflock at the service */ adds?: { name: string; cards: boolean; tile: string | null; leave: string | null }; id: string; name: string; kind: string; kindName: string; icon: string; fields: Field[]; guide: string; may: May; usable: boolean; signs?: Kind['signs']; always?: true; values: Record<string, Shown>
+export type ConnectionView = { /** what its extension adds to the app now, so that removing can say what goes: the widget's name, whether links become cards, and where one removes Evoflock at the service */ adds?: { name: string; cards: boolean; tile: string | null; leave: string | null; /** something is chosen once for it, such as an organization */ chooses: boolean }; id: string; name: string; kind: string; kindName: string; icon: string; fields: Field[]; guide: string; may: May; usable: boolean; signs?: Kind['signs']; always?: true; values: Record<string, Shown>
   who: number[]; test: { at: number; ok: boolean; say: string } | null; money: Money | null; /** null: the relay does not say */ today: Today | null }
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
 export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May; /** as whom agents work there: as the app Evoflock, or in the person's name */ by: By }
 /** A link as the card of an extension: which extension and which of its cards, what its reads picked, and whether the service was silent so that this is what it said before. */
 /** The widget of an extension for one connection, as Home shows it: what it is, and what its read picked. `old`: the service was silent, so this is what it said before. */
 export type TileView = { extension: string; name: string; connection: { id: string; name: string; icon: string }; widget: { name: string; show: string; by?: string; names?: Record<string, string>; empty?: string }; items: Record<string, unknown>[]; more: boolean; old: boolean; at: number }
+/** One thing to choose for a connection. `chosen`: its value, also when the service offers only one and so nobody was asked. `old`: the service is silent, these are the ones it named before. */
+export type ChoiceView = { key: string; name: string; options: { value: string; show: string }[]; chosen: string | null; old: boolean }
 export type CardView = { extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
-export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; choices?: ChoiceView[]; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -348,6 +352,23 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
     const save = (next: Partial<Store>) => { s = { ...s, ...next }; saveStore(dir, s) }
     const known = (): Connection => { const x = s.connections.find((y) => y.id === c.id); if (!x) throw new Refused(404, 'no such connection'); return x }
     const put = (x: Connection) => save({ connections: s.connections.map((y) => (y.id === x.id ? x : y)) })
+    /** What an extension lets a person choose once for the whole connection, in the order of its file: a later one may want an earlier one. */
+    const choosable = (p: Extension) => Object.entries(p.choose ?? {}).filter(([, ch]) => ch.per !== 'project')
+    const offered = async (x: Connection, p: Extension, ch: NonNullable<Extension['choose']>[string], vars: Record<string, string>) => {
+      const got = await readerOf(dir, relay).get(x.id, p, ch.read, vars)
+      const options = got.items.flatMap((i) => (typeof i[ch.value] === 'string' || typeof i[ch.value] === 'number' ? [{ value: String(i[ch.value]), show: String(i[ch.show] ?? i[ch.value]).slice(0, 80) }] : [])).slice(0, 100)
+      return { options, old: got.old === true }
+    }
+    /** What the reads of an extension get by the names of its `choose`: what the person chose, and where the service offers only one, that one without a question. What is still open stays out, so a read that wants it gives nothing rather than something of the wrong organization. */
+    const chosenFor = async (x: Connection, p: Extension): Promise<Record<string, string>> => {
+      const vars: Record<string, string> = {}
+      for (const [k, ch] of choosable(p)) {
+        const had = x.chosen?.[k]
+        if (had) { vars[k] = had.value; continue }
+        try { const { options, old } = await offered(x, p, ch, vars); if (options.length === 1 && !old) vars[k] = options[0]!.value } catch { /* asked on its page */ }
+      }
+      return vars
+    }
     const kindNow = (id: unknown): Kind => { const k = kindOf(id) ?? s.kinds.find((x) => x.id === id); if (!k) throw new Refused(404, 'no such kind of connection'); return k }
     const ownKind = (): Kind => { const k = s.kinds.find((x) => x.id === c.id); if (!k) throw new Refused(404, kindOf(c.id) ? 'this kind came with the app and stays as it is' : 'no such kind of connection'); return k }
     const itsKind = (x: Connection): Kind => { const k = kindFor(x); if (!k) throw new Refused(409, 'this version does not know what kind of connection this is'); return k }
@@ -373,7 +394,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           connections: s.connections.map((x) => {
             const k = kindFor(x)
             const p = extensionsHere().find((e) => fits(e, x))
-            return { ...about(x), ...(p && (p.cards?.length || p.widget) ? { adds: { name: p.name, cards: !!p.cards?.some((c) => c.link), tile: p.widget?.name ?? null, leave: p.leave?.page ?? null } } : {}), kindName: k?.name ?? x.kind, icon: k?.icon ?? 'spark', fields: k?.fields ?? [], guide: x.guide, may: x.may, usable: !!k?.use, ...(k?.signs ? { signs: k.signs } : {}), ...(k?.always ? { always: true as const } : {}),
+            return { ...about(x), ...(p && (p.cards?.length || p.widget || choosable(p).length) ? { adds: { name: p.name, cards: !!p.cards?.some((c) => c.link), tile: p.widget?.name ?? null, leave: p.leave?.page ?? null, chooses: choosable(p).length > 0 } } : {}), kindName: k?.name ?? x.kind, icon: k?.icon ?? 'spark', fields: k?.fields ?? [], guide: x.guide, may: x.may, usable: !!k?.use, ...(k?.signs ? { signs: k.signs } : {}), ...(k?.always ? { always: true as const } : {}),
               values: Object.fromEntries((k?.fields ?? []).flatMap((f) => (x.values[f.id] === undefined ? [] : [[f.id, shown(f, x.values[f.id]!)]]))), who: [...here.filter((p) => givenTo(x, p)).map((p) => p.id), ...x.given.filter((g) => g.creature >= FAR_BASE).map((g) => g.creature)], test: x.test ?? null, money: x.money ?? null, today: today && (today[x.id] ?? { uses: 0, cost: 0 }) }
           }),
           creatures: here.map((p) => ({ creature: p.id, asks: !s.free?.some((f) => f.creature === p.id && (p.life === null || f.life === p.life)), ...(knows(p) ? {} : { old: true as const }) })),
@@ -465,7 +486,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         for (const x of s.connections) {
           const found = cardOf(extensionsHere().filter((p) => fits(p, x)), c.link)
           if (!found) continue
-          const got = await cardItem(readerOf(dir, relay), x.id, found.extension, found.card, found.vars, { fresh: c.fresh === true })
+          const got = await cardItem(readerOf(dir, relay), x.id, found.extension, found.card, { ...await chosenFor(x, found.extension), ...found.vars }, { fresh: c.fresh === true })
           const drawn = found.extension.cards![found.card]!
           return yes({ card: got && { extension: found.extension.id, name: found.extension.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, item: got.item, old: got.old, at: got.at } })
         }
@@ -476,11 +497,36 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         const all = s.connections.flatMap((x) => extensionsHere().filter((p) => p.widget && fits(p, x)).map((p) => ({ x, p })))
         const tiles = await Promise.all(all.slice(0, 20).map(async ({ x, p }): Promise<TileView | null> => {
           try {
-            const got = await readerOf(dir, relay).get(x.id, p, p.widget!.read)
+            const got = await readerOf(dir, relay).get(x.id, p, p.widget!.read, await chosenFor(x, p))
             return { extension: p.id, name: p.name, connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, widget: { name: p.widget!.name, show: p.widget!.show, ...(p.widget!.by ? { by: p.widget!.by } : {}), ...(p.widget!.names ? { names: p.widget!.names } : {}), ...(p.widget!.empty ? { empty: p.widget!.empty } : {}) }, items: got.items.slice(0, 30), more: got.more || got.items.length > 30, old: got.old === true, at: got.at }
           } catch { return null /* never answered, or it needs something chosen first: no tile, rather than a wrong one */ }
         }))
         return yes({ tiles: tiles.filter((t): t is TileView => t !== null) })
+      }
+      case 'connection-choices': {
+        const x = known(), p = extensionsHere().find((e) => fits(e, x)), vars: Record<string, string> = {}, choices: ChoiceView[] = []
+        for (const [key, ch] of p ? choosable(p) : []) {
+          // one that can't be asked yet (the one before it is open, or the service is silent) is shown without options, not left out
+          const { options, old } = await offered(x, p!, ch, vars).catch(() => ({ options: [], old: true }))
+          const had = x.chosen?.[key], chosen = had ? had.value : options.length === 1 && !old ? options[0]!.value : null
+          if (chosen !== null) vars[key] = chosen
+          choices.push({ key, name: ch.name, options: had && !options.some((o) => o.value === had.value) ? [{ value: had.value, show: had.show }, ...options] : options, chosen, old })
+        }
+        return yes({ about: about(x), choices })
+      }
+      case 'connection-choose': {
+        // only one of those the service itself names for this sign-in can be chosen: the page sends a value, never an address or a field
+        const x = known(), p = extensionsHere().find((e) => fits(e, x)), all = p ? choosable(p) : [], n = all.findIndex(([k]) => k === c.name)
+        if (!p || n < 0 || typeof c.value !== 'string') throw new Refused(400, 'nothing by this name is chosen for it')
+        const vars: Record<string, string> = {}
+        for (const [k] of all.slice(0, n)) { const v = x.chosen?.[k]?.value ?? (await chosenFor(x, p))[k]; if (v === undefined) throw new Refused(409, `choose ${p.choose![k]!.name.toLowerCase()} first`); vars[k] = v }
+        const { options, old } = await offered(x, p, all[n]![1], vars).catch(() => ({ options: [], old: true }))
+        const o = options.find((y) => y.value === c.value)
+        if (!o) throw new Refused(old ? 503 : 400, old ? `${x.name} does not answer right now` : `${x.name} names no such one`)
+        // what depends on it was chosen for the one before, so it is asked again
+        const later = all.slice(n + 1).map(([k]) => k), kept = Object.fromEntries(Object.entries(x.chosen ?? {}).filter(([k]) => !later.includes(k)))
+        put({ ...x, chosen: { ...kept, [c.name as string]: o } })
+        return yes({ about: about(x) })
       }
       case 'connection-press': {
         // only the page of the signed-in person sends this, after they said yes on the card. What is done is what the extension's
@@ -491,7 +537,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           if (!found) continue
           const b = found.extension.cards![found.card]!.buttons?.[c.button as number]
           if (!b || typeof b.tool !== 'string') throw new Refused(400, 'this button does nothing here')
-          const got = await cardItem(readerOf(dir, relay), x.id, found.extension, found.card, found.vars, { fresh: true })
+          const got = await cardItem(readerOf(dir, relay), x.id, found.extension, found.card, { ...await chosenFor(x, found.extension), ...found.vars }, { fresh: true })
           if (!got || got.old) throw new Refused(503, `${x.name} does not answer right now, so nothing was done`)
           const on = b.if === undefined || (got.item[b.if] !== undefined && got.item[b.if] !== null && got.item[b.if] !== '' && got.item[b.if] !== false && got.item[b.if] !== 'false')
           if (!on) throw new Refused(409, 'this can no longer be done. Look at it again')

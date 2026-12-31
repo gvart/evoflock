@@ -422,3 +422,26 @@ test('YouTube: a key of one\u2019s own, the sign-in at Google, and a video that 
     expect(wrong).toEqual([])
   } finally { Object.assign(GOOGLE, was); google.closeAllConnections(); await new Promise((r) => google.close(r)) }
 })
+
+test('a connection whose extension asks for a team: the page asks which one, and says so until it is chosen', async ({ page }) => {
+  const wrong = await enter(page, '#/connections')
+  const made = await add(page)
+  const id = made.about?.id ?? made.id
+  // the house's own list, with what an extension would add for it; what is offered and chosen is stood in
+  let chosen: string | null = null
+  const sent: unknown[] = []
+  await page.route('**/api/connections', async (route) => { if (route.request().method() !== 'GET') return route.fallback(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, connections: j.connections.map((c: { id: string }) => (c.id === id ? { ...c, adds: { name: 'Vercel', cards: true, tile: 'Sites', leave: null, chooses: true } } : c)) } }) })
+  await page.route('**/api/extension-choices**', async (route) => {
+    if (route.request().method() === 'POST') { const b = route.request().postDataJSON(); sent.push(b); chosen = b.value; return route.fulfill({ json: { ok: true } }) }
+    return route.fulfill({ json: { choices: [{ key: 'team', name: 'Team', options: [{ value: 't1', show: 'Tide and Clock' }, { value: 't2', show: 'Robin’s own' }], chosen, old: false }] } })
+  })
+  await page.goto(`${house.base}/#/connections/${id}`)
+  const box = page.locator('section', { has: page.getByRole('heading', { name: 'Which one?' }) })
+  await expect(box).toContainText('Until you choose, Vercel shows nothing on Home.')
+  await box.getByLabel('Team').selectOption('t2')
+  await expect(box).toContainText('What Vercel shows here is of this one.')
+  await expect(box.getByLabel('Team')).toHaveValue('t2')
+  expect(sent).toEqual([{ connection: id, name: 'team', value: 't2' }])
+  await box.screenshot({ path: '/tmp/which-one.png' })
+  expect(wrong).toEqual([])
+})

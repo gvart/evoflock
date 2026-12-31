@@ -8,7 +8,7 @@ import { empty } from '../lib/parts.js'
 import { DAY, date, dayKey } from '../lib/time.js'
 import { ask, dialog, did, icon, isPhone, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { goesToo } from '../lib/extension-tiles.js'
+import { forgetTiles, goesToo } from '../lib/extension-tiles.js'
 import { frame } from './app-frame.js'
 import { field, sentence } from './connections-forms.js'
 import { sign } from './connections-brands.js'
@@ -120,6 +120,20 @@ function pressed(cx, x, may) {
   const trust = async (v) => { if (await did(() => patch(`/connections/${x.id}`, { values: { trust: v } }), v ? 'Tools that only read need no yes any more.' : 'Every tool waits for what you allow here.')) await cx.reload(); else cx.draw() }
   return html`<div class="cnc two" key="pressed"><div class="cnx"><section class="bx cnv"><h2 class="h2">What may they do with it?</h2>${may()}${x.fields.some((f) => f.id === 'trust') ? html`<label class="cny"><input type="checkbox" ?checked=${x.values.trust === true} onchange=${(e, el) => trust(el.checked)}><span>Believe it when it says that a tool only reads</span></label>` : ''}${x.values.owner && x.values.owner !== x.name ? html`<p class="sm">Signed in as ${x.values.owner}.</p>` : ''}${kind ? againPart(cx, x, kind, () => test(cx, x)) : ''}</section>${guideFold(x.guide)}</div><aside class="cna">${whoSide(cx, x)}${asks(cx, x)}${kind ? alwaysSo(kind.press.always) : ''}${moneyPart(cx, x)}${madePart(cx, x)}</aside></div>`
 }
+/** What is chosen once for a connection, such as an organization or a team, asked of its service beside the page. */
+async function loadChoices(cx, id) {
+  try { const r = await get(`/extension-choices?connection=${encodeURIComponent(id)}`); if (cx.sub[0] === id) cx.set({ which: { id, choices: r.choices } }) } catch (err) { if (err.status !== 401 && cx.sub[0] === id) cx.set({ which: { id, choices: [] } }) }
+}
+function whichOne(cx, x) {
+  const w = cx.state.which
+  if (!x.adds?.chooses || w?.id !== x.id || !w.choices.length) return ''
+  const set = async (c, value) => { if (await did(() => post('/extension-choices', { connection: x.id, name: c.key, value }), `${c.name} is chosen.`)) forgetTiles(); await loadChoices(cx, x.id) }
+  const one = (c) => (c.options.length === 1 && c.chosen !== null ? html`<span class="sm">${c.options[0].show}, the only one</span>`
+    : c.options.length ? html`<select id=${`wh-${c.key}`} class="fd" onchange=${(_e, s) => set(c, s.value)}>${c.chosen === null ? html`<option value="" selected disabled>Choose one</option>` : ''}${c.options.map((o) => html`<option value=${o.value} ?selected=${o.value === c.chosen}>${o.show}</option>`)}</select>`
+    : html`<span class="sm">${c.old ? `${x.name} does not answer right now.` : 'Nothing to choose from yet.'}</span>`)
+  const open = w.choices.some((c) => c.chosen === null)
+  return html`<section class="bx cnv" key="which"><h2 class="h2">Which one?</h2><p class="sm">${open ? `Until you choose, ${x.adds.name} shows nothing on Home.` : `What ${x.adds.name} shows here is of this one.`}</p>${w.choices.map((c) => html`<div class="cnwh" key=${c.key}><label class="lab" for=${`wh-${c.key}`}>${c.name}</label>${one(c)}</div>`)}</section>`
+}
 function detail(cx) {
   const x = cx.data.connections.find((y) => y.id === cx.sub[0])
   if (!x) return html`<div class="none"><h1>This connection is gone</h1><p>It may have been removed.</p><a class="btn pri" href=${cx.href('connections')}>See all connections</a></div>`
@@ -130,6 +144,7 @@ function detail(cx) {
   return html`<div class="cnp" key="one" data-cx="connection" data-id=${x.id}><div class="cnh">${back(cx.href('connections'), 'All connections')}${sign(x.icon, 58)}<div><h1>${x.name}</h1><p class="sm">${x.kindName}</p></div>${state}${x.usable ? html`<button type="button" class="btn" ?disabled=${!!d.busy} onclick=${() => test(cx, x)}>Try it</button>` : ''}<button type="button" class="btn cnb" aria-label=${`More for ${x.name}`} aria-haspopup="menu" onclick=${(e, b) => { const r = b.getBoundingClientRect(); openCx(b, r.left, r.bottom + 6) }}>•••</button></div>
 ${x.usable ? (t && !t.ok ? html`<p class="cnn">${icon('warn', 18)}<span>${t.say}</span></p>` : '') : html`<p class="cnn">${icon('warn', 18)}<span>${NOT_YET}</span></p>`}
 ${whoFirst(cx, x)}
+${whichOne(cx, x)}
 ${x.signs === 'github' ? github(cx, x) : x.signs === 'service' ? pressed(cx, x, may) : html`${signPart(cx, x, () => test(cx, x))}
 <div class="cnc"><form class="bx cnv" novalidate onsubmit=${(e) => { e.preventDefault(); void saveValues(cx, x) }}><h2 class="h2">Values</h2>${x.fields.filter((f) => !f.made).map((f) => valueField(f, { value: d.values[f.id] ?? (secret(f) ? '' : x.values[f.id] ?? (f.type === 'yesno' ? false : '')), saved: secret(f) && x.values[f.id] ? x.values[f.id] : null, wrong: d.wrong[f.id] ?? '', set: (v) => set({ values: { ...cx.state.d.values, [f.id]: v }, wrong: { ...d.wrong, [f.id]: '' } }) }))}${d.fail ? html`<p class="aiw" role="alert">${d.fail}</p>` : ''}<button type="submit" class="btn pri" ?disabled=${!Object.keys(d.values).length || !!d.busy}>${Object.keys(d.values).length ? 'Save the changes' : 'Nothing changed'}</button><p class="sm">${LOCKED}</p></form>
 <section class="bx cnu"><div class="tg cngd"><h2 class="h2">Guide</h2><div class="sg" role="group" aria-label="Guide"><button type="button" class="ch" aria-pressed=${String(!d.edit)} onclick=${() => set({ edit: false })}>Read</button><button type="button" class="ch" aria-pressed=${String(d.edit)} onclick=${() => set({ edit: true, guide: d.guide ?? x.guide })}>Edit</button></div></div>
@@ -145,6 +160,7 @@ export default {
     const one = cx.sub[0] && !isNew(cx) ? cx.sub[0] : null
     const [l, k, uses, logins] = await Promise.all([get('/connections', cx.signal), get('/connection-kinds', cx.signal), one ? usesOf(one, cx.signal) : undefined, get('/shared-accounts', cx.signal).catch((err) => { if (err.status === 401) throw err; return null })])
     if (one && cx.state.hub?.id !== one && l.connections.find((x) => x.id === one)?.signs === 'github') void loadProjects(cx, one)
+    if (one && cx.state.which?.id !== one && l.connections.find((x) => x.id === one)?.adds?.chooses) void loadChoices(cx, one)
     return { ...l, kinds: k.kinds, uses, logins }
   },
   view(cx) {
@@ -152,6 +168,6 @@ export default {
     if (cx.sub[0] === 'kind') return kindForm(cx)
     return cx.sub[0] ? detail(cx) : list(cx)
   },
-  turn(cx) { stopSign(); stopPress(); unwatch(); Object.assign(cx.state, { sign: undefined, again: false, hub: undefined, pq: '', first: undefined }); if (cx.sub[0] !== 'new' || !cx.sub[1]) { forget(); forgetTyped() } if (cx.sub[0] !== 'kind') forgetKind(); if (!isNew(cx)) cx.state.d = undefined; cx.el.scrollTop = 0; void cx.reload() },
+  turn(cx) { stopSign(); stopPress(); unwatch(); Object.assign(cx.state, { sign: undefined, again: false, hub: undefined, which: undefined, pq: '', first: undefined }); if (cx.sub[0] !== 'new' || !cx.sub[1]) { forget(); forgetTyped() } if (cx.sub[0] !== 'kind') forgetKind(); if (!isNew(cx)) cx.state.d = undefined; cx.el.scrollTop = 0; void cx.reload() },
   leave() { stopSign(); stopPress(); unwatch(); forget(); forgetTyped(); forgetKind() },
 }
