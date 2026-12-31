@@ -1,4 +1,4 @@
-import { api, byOf, findProject, NOT_CHOSEN, projectsOf, rawOf, settingOf, type Obj, type Project } from './github-app.ts'
+import { api, botOf, byOf, findProject, NOT_CHOSEN, projectsOf, rawOf, settingOf, type Obj, type Project } from './github-app.ts'
 import type { May, Values } from './connection-kinds.ts'
 import { Refused } from './formats.ts'
 import { answerOf, type At, type Line, type Tool } from './tool-kit.ts'
@@ -25,6 +25,10 @@ const said = (c: Obj) => ({ id: c.id, by: c.user?.login, at: c.created_at ?? c.s
 const branchOf = (v: unknown) => String(v).trim().replace(/^refs\/heads\//, '')
 /** As whom something is written there: the project, when it is the app Evoflock and not the person. */
 const asApp = (at: At, p: Project) => (byOf(at.by, p.id) === 'app' ? p : null)
+/** Whose pull request it is, when GitHub shows the app as its author: whoever checks it in a team should know who is behind it. null: it carries the person's own name. */
+const behind = async (at: At, p: Project): Promise<string | null> => (asApp(at, p) && await botOf(at.values, at.signal) !== null ? `For @${at.values.owner}, by an agent of theirs in Evoflock.` : null)
+/** The words of a pull request with that as the last line, once, also when an agent sends back what it read. */
+const withBehind = (text: unknown, line: string | null): string => (line ? `${String(text).split(line).join('').replace(/(\s|---)+$/, '')}\n\n---\n${line}` : String(text))
 const at2 = (p: Project, rest: string) => `/repos/${p.name}${rest}`
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 
@@ -87,12 +91,12 @@ export const GITHUB_TOOLS: Tool[] = [
       owned(p, branch, at)
       const c = await compared(p, into, branch, at), files = (c.files ?? []) as Obj[], sum = (k: string) => files.reduce((n, f) => n + Number(f[k] ?? 0), 0)
       if (!c.ahead_by) throw new Refused(409, `${branch} has nothing that ${into} does not have yet. Push your work first`)
-      return { project: seen(p), branch: null, into: null, draft: a.draft ? 'yes, not finished yet' : null, title: String(a.title), From: `${branch}, into ${into}`, Changes: `${count(c.ahead_by, 'commit')}, ${files.length >= 300 ? '300 files or more' : count(files.length, 'file')}, ${count(sum('additions'), 'line')} added and ${sum('deletions')} removed`, 'See the changes': `${p.link}/compare/${into}...${branch}` }
+      return { project: seen(p), branch: null, into: null, draft: a.draft ? 'yes, not finished yet' : null, title: String(a.title), 'Last line': await behind(at, p), From: `${branch}, into ${into}`, Changes: `${count(c.ahead_by, 'commit')}, ${files.length >= 300 ? '300 files or more' : count(files.length, 'file')}, ${count(sum('additions'), 'line')} added and ${sum('deletions')} removed`, 'See the changes': `${p.link}/compare/${into}...${branch}` }
     },
     async run(a, at) {
       const p = await projectFor(a, at), branch = branchOf(a.branch), into = branchOf(a.into ?? p.main)
       owned(p, branch, at)
-      const x = await api(at.values, at.signal, at2(p, '/pulls'), { title: a.title, body: a.description, head: branch, base: into, draft: a.draft === true }, 'POST', asApp(at, p))
+      const x = await api(at.values, at.signal, at2(p, '/pulls'), { title: a.title, body: withBehind(a.description, await behind(at, p)), head: branch, base: into, draft: a.draft === true }, 'POST', asApp(at, p))
       return { ...answerOf({ number: x.number, link: x.html_url }), say: `Pull request ${x.number}: ${x.html_url}` }
     } },
   { name: 'change_pull_request', about: 'Changes the title or the description of a pull request of yours, or closes it. New commits you push with git are in it by themselves.', looks: false, does: 'changes', wants: 'change a pull request', needs: ['project', 'number'],
@@ -100,7 +104,7 @@ export const GITHUB_TOOLS: Tool[] = [
     may: inProject,
     async shows(a, at) { const { p, x } = await ownPull(a, at); return { project: seen(p), number: [{ name: 'Pull request', value: `${x.number}: ${x.title}` }], close: a.close ? 'yes' : null } },
     async run(a, at) {
-      const { p } = await ownPull(a, at), set = { ...(a.title === undefined ? {} : { title: a.title }), ...(a.description === undefined ? {} : { body: a.description }), ...(a.close === true ? { state: 'closed' } : {}) }
+      const { p } = await ownPull(a, at), set = { ...(a.title === undefined ? {} : { title: a.title }), ...(a.description === undefined ? {} : { body: withBehind(a.description, await behind(at, p)) }), ...(a.close === true ? { state: 'closed' } : {}) }
       if (!Object.keys(set).length) throw new Refused(400, 'give a title, a description or close')
       const x = await api(at.values, at.signal, at2(p, `/pulls/${a.number}`), set, 'PATCH', asApp(at, p))
       return answerOf({ number: x.number, state: x.state, link: x.html_url })
@@ -163,7 +167,7 @@ export const GITHUB_TOOLS: Tool[] = [
       if (!at.delivery?.undoes(p.name, n) && !at.delivery?.passed(p.name, n)) throw new Refused(403, 'only a pull request that went out through a team you are in can be taken back here. For anything else, tell your person')
       const x = await api(at.values, at.signal, at2(p, `/pulls/${n}`))
       if (!x.merged) throw new Refused(409, 'this pull request was not merged, so there is nothing to take back')
-      const g = await api(at.values, at.signal, '/graphql', { query: 'mutation($id: ID!, $title: String) { revertPullRequest(input: { pullRequestId: $id, title: $title }) { revertPullRequest { number url headRefOid } } }', variables: { id: x.node_id, title: `Revert "${String(x.title).slice(0, 200)}"` } }, 'POST', asApp(at, p))
+      const g = await api(at.values, at.signal, '/graphql', { query: 'mutation($id: ID!, $title: String, $body: String) { revertPullRequest(input: { pullRequestId: $id, title: $title, body: $body }) { revertPullRequest { number url headRefOid } } }', variables: { id: x.node_id, title: `Revert "${String(x.title).slice(0, 200)}"`, body: withBehind(`Reverts #${n}`, await behind(at, p)) } }, 'POST', asApp(at, p))
       const made = g?.data?.revertPullRequest?.revertPullRequest
       if (!made?.number) throw new Refused(502, `GitHub could not make the pull request that takes it back${g?.errors?.[0]?.message ? `: ${String(g.errors[0].message).slice(0, 200)}` : ''}. Take it back with git instead: git revert on a branch of your own, and a pull request`)
       // it puts back what was there, and was checked, before: it needs no check of its own
