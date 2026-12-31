@@ -76,7 +76,7 @@ function later(cx) {
   if (!c?.alive || c.onTask || S.asked) return
   S.asked = true
   const take = (key, p) => void quiet(p).then((v) => { if (v) { S[key] = v; cx.draw() } }, () => {})
-  if (!hiddenBy('said')) take('said', of(c.id).get('/saidvsdid', cx.signal).then((r) => r.leads))
+  if (!hiddenBy('said')) take('said', of(c.id).get('/saidvsdid', cx.signal).then((r) => r.leads ?? []))
   if (c.pays === 'money') take('costs', get('/costs/days?days=7', cx.signal).then((r) => r.creatures?.find((x) => String(x.creature) === String(c.id))))
 }
 function forTasks(cx, me, s, rows, isBad) {

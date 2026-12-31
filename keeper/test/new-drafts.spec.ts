@@ -88,7 +88,7 @@ test('what it is for stands under every name, and is changed on the page of a dr
   await page.getByRole('option', { name: 'Home and family' }).click()
   await expect(menu.getByRole('link', { name: /^Moss\W.*Home$/ })).toBeVisible()
   await page.goto(`${house.base}/#/agents`)
-  await expect(here.locator('.agr .ppz', { hasText: 'Home' })).toHaveCount(1)
+  await expect(here.locator('.axg .ppz', { hasText: 'Home' })).toHaveCount(1)
   // on a phone nothing is wider than the window
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

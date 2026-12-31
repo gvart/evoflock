@@ -136,7 +136,7 @@ test('the menu at the side has the same places in every size, with the agents in
   expect(await own.allInnerTexts()).toEqual(['Now', 'Story', 'Mind', 'Versions', 'Settings'])
   await own.filter({ hasText: 'Mind' }).click()
   await expect(page).toHaveURL(/#\/c\/1\/mind$/)
-  await expect(own.filter({ hasText: 'Mind' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('#its').getByRole('link', { name: 'Mind' })).toHaveAttribute('aria-current', 'page')
   // in the menu the one that is open is marked, with how it is; its name stands once at the head of the page
   const main = page.getByRole('navigation', { name: 'Main' })
   await expect(main.getByRole('link', { name: /^Alba\s*, awake\.$/ })).toHaveAttribute('aria-current', 'page')
@@ -232,7 +232,9 @@ test('a page opens under its address, back goes back, and an address of nothing 
   await page.goBack()
   await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
   await page.locator('#menu').getByRole('link', { name: /^Moss/ }).click()
-  await expect(page.getByRole('heading', { name: /^Moss/ })).toBeVisible()
+  // from the menu it opens with its talk, and what is about it is behind a button there
+  await page.getByRole('link', { name: 'About Moss' }).click()
+  await expect(page.getByRole('heading', { name: /^Moss is/ })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Pages of Moss' })).toBeVisible()
   await page.evaluate(() => { location.hash = '#/nowhere' })
   await expect(page.getByRole('heading', { name: 'There is no such page' })).toBeVisible()

@@ -70,7 +70,7 @@ ${hours({ parts, now: m })}<p class="hrw"><span class="nxk">${kindsIn(parts).map
 
 function mind(cx) {
   const t = cx.data?.topics
-  if (!t || hiddenBy('mind')) return ''
+  if (!t?.topics || hiddenBy('mind')) return ''
   const n = (t.believes ?? 0) + (t.remembers ?? 0), l = t.topics.filter((x) => x.used > 0).sort((a, b) => b.used - a.used).slice(0, 4), most = l[0]?.used ?? 1
   return card('mind', { pic: 'smile', name: 'Mind', from: `${many(n, 'memory', 'memories')}${t.topics.length ? `, ${many(t.topics.length, 'topic')}` : ''}` },
     l.length ? html`<h3>What it thinks about most</h3><ul class="nxm">${l.map((x) => html`<li><span class="el">${x.name}</span>${bar(x.used / most)}<span>${many(x.memories, 'memory', 'memories')}</span></li>`)}</ul>` : html`<p class="nxl">${n ? 'It sorts what it knows into topics in its long sleep, then they stand here.' : 'It remembers nothing yet.'}</p>`,
