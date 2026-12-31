@@ -16,7 +16,7 @@ const CARD = { plugin: 'github', name: 'GitHub', card: 0, connection: { id: 'c1'
 
 test('a link of something connected becomes its card under the message; any other link stays a link', async ({ page }) => {
   const asked: string[] = []
-  await page.route('**/api/plugin-card?*', (route) => { const link = new URL(route.request().url()).searchParams.get('link')!; asked.push(link); return route.fulfill({ json: { card: link === PULL ? CARD : null } }) })
+  await page.route('**/api/plugin-card?*', (route) => { const u = new URL(route.request().url()), link = u.searchParams.get('link')!; if (u.pathname !== '/api/plugin-card') return route.fulfill({ status: 404 }); asked.push(link); return route.fulfill({ json: { card: link === PULL ? CARD : null } }) })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`${house.base}/#/talk`)
   await page.getByLabel('Password').fill(DEMO_PASSWORD)

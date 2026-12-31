@@ -46,6 +46,8 @@ export type By = { creature: number | null; name: string | null }
 export type Item = { id: number; kind: ItemKind; x: number; y: number; w: number; h: number; data: Record<string, unknown>; by: By; at: number; changedAt: number; changedBy: By }
 export type Comment = { id: number; by: By; text: string; at: number }
 export type Thread = { id: number; item: number | null; x: number; y: number; /** it waits for the person's answer */ asks: boolean; done: boolean; words: Comment[] }
+/** A thread with a new comment in it. `told`: those on the whiteboard whom it wakes. */
+export type Commented = Thread & { told: number[] }
 export type Change = { n: number; at: number; by: By; what: string; item: number | null; label: string; /** whom it is about, when somebody was brought, taken off or may do something else now */ about?: number; /** what it could do before its level was changed, 0 look to 3 manage */ was?: number }
 export type Here = By & { at: number; x: number | null; y: number | null; doing: string }
 export type BoardView = {
@@ -685,9 +687,9 @@ export class Whiteboards {
 
   // ---- comments, and what is ready
   private name(who: Who): string { return who ? this.people.name(who.creature) ?? 'Another one' : 'Your person' }
-  /** Tells those on it, but for the one who did it. `to`: only these are woken for it; the others read it when they are next awake. */
-  private say(b: Row, from: Who, text: string, wake: (l: Life) => boolean): void {
-    for (const l of this.membersOf(b.id as number)) if (l.creature !== from?.creature) this.tell(l, { board: b.id as number, title: b.title as string, text, wakes: wake(l) })
+  /** Tells those on it, but for the one who did it. `wake`: these are woken for it, and hear `toWoken` too; the others read it when they are next awake. */
+  private say(b: Row, from: Who, text: string, wake: (l: Life) => boolean, toWoken = ''): void {
+    for (const l of this.membersOf(b.id as number)) if (l.creature !== from?.creature) { const wakes = wake(l); this.tell(l, { board: b.id as number, title: b.title as string, text: wakes ? text + toWoken : text, wakes }) }
   }
   /** Those a text names with @, among those on it; with @all or @everyone, all of them. */
   private named(bid: number, text: string): Set<number> {
@@ -697,9 +699,9 @@ export class Whiteboards {
     return out
   }
   /** A comment: on a thing, at a place, or as an answer in a thread. One of the person's wakes whoever it names with @, and in a
-   *  thread whoever wrote there; what a creature writes wakes nobody, or two could keep each other awake for ever.
-   *  `asks`: a creature's question to the person, which waits for them. */
-  comment(id: unknown, who: Who, d: { item?: unknown; x?: unknown; y?: unknown; thread?: unknown; text?: unknown; asks?: unknown }): Thread {
+   *  thread whoever wrote there; where that is nobody, the one it concerns most, so that somebody answers. What a creature writes wakes nobody, or two could keep each other awake for ever.
+   *  `asks`: a creature's question to the person, which waits for them. `mute`: those who may not comment here, so cannot answer. */
+  comment(id: unknown, who: Who, d: { item?: unknown; x?: unknown; y?: unknown; thread?: unknown; text?: unknown; asks?: unknown }, mute: number[] = []): Commented {
     return this.tx(() => {
       const b = this.mine(id, who), bid = b.id as number, text = words(d.text, MAX_COMMENT, 'the comment'), now = this.now(), me = who?.creature ?? YOU
       this.hands(b, who)
@@ -720,12 +722,19 @@ export class Whiteboards {
         root = Number(this.run('INSERT INTO comments (id, board_id, root, item_id, x, y, by, life, text, at, asks) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)', this.next('comments'), bid, on ? on.id as number : null, x, y, me, who?.life ?? 0, text, now, who !== null && d.asks === true ? 1 : 0))
         this.run('UPDATE comments SET root = id WHERE id = ?', root)
       }
+      const members = this.membersOf(bid)
+      if (who === null && !members.some((l) => wake.has(l.creature))) { const one = this.concerned(b, on, members.filter((l) => !mute.includes(l.creature))); if (one !== undefined) wake.add(one) }
       const about = on ? `${NAMES[on.kind as ItemKind]}${this.label(on.kind as ItemKind, JSON.parse(on.data as string) as Record<string, unknown>) ? ` ${JSON.stringify(this.label(on.kind as ItemKind, JSON.parse(on.data as string) as Record<string, unknown>))}` : ''} (number ${on.id})` : 'the whiteboard'
       this.note(bid, who, 'commented', on ? on.id as number : null, first(text))
       this.isHere(bid, who, 'comments')
-      this.say(b, who, `${this.name(who)} commented on ${about} of the whiteboard ${JSON.stringify(b.title)} (thread ${root}): ${text}`, (l) => who === null && wake.has(l.creature))
-      return this.threads(bid).find((t) => t.id === root)!
+      this.say(b, who, `${this.name(who)} commented on ${about} of the whiteboard ${JSON.stringify(b.title)} (thread ${root}): ${text}`, (l) => who === null && wake.has(l.creature),
+        `\nAnswer in that thread: whiteboard with do: comment, board: ${bid}, thread: ${root}. If something on the whiteboard should change, change it and say there what you did.`)
+      return { ...this.threads(bid).find((t) => t.id === root)!, told: who === null ? members.filter((l) => wake.has(l.creature)).map((l) => l.creature) : [] }
     })
+  }
+  /** Whom a comment that names nobody is for: who changed the thing last, who put it, who made the whiteboard, or else the first on it. */
+  private concerned(b: Row, on: Row | undefined, may: Life[]): number | undefined {
+    return [on?.changed_by, on?.by, b.own, b.by].map((c) => may.find((l) => l.creature === c)?.creature).find((c) => c !== undefined) ?? may[0]?.creature
   }
   /** A thread is settled, or open again. */
   settle(id: unknown, who: Who, thread: unknown, done: unknown): void {
@@ -847,8 +856,14 @@ export class Whiteboards {
     if (loose.length) lines.push(sections.length ? 'In no section:' : 'On it:', ...loose.map(one))
     if (!v.items.length) lines.push('Nothing lies on it yet.')
     const open = v.threads.filter((t) => !t.done)
-    if (open.length) lines.push('Comments:', ...open.map((t) => `  thread ${t.id}${t.item === null ? '' : ` on [${t.item}]`}${t.asks ? ' (waits for your person)' : ''}: ${t.words.map((w) => `${w.by.creature === null ? 'your person' : w.by.name ?? 'another one'}: ${w.text}`).join(' / ')}`))
+    if (open.length) lines.push('Comments:', ...open.map((t) => `  thread ${t.id}${t.item === null ? '' : ` on [${t.item}]`}${this.threadTold(t)}`))
     return lines.join('\n')
+  }
+  private threadTold(t: Thread): string { return `${t.asks ? ' (waits for your person)' : ''}: ${t.words.map((w) => `${w.by.creature === null ? 'your person' : w.by.name ?? 'another one'}: ${w.text}`).join(' / ')}` }
+  /** What was said on a thing and is not settled. */
+  private saidOn(bid: number, item: number): string {
+    const l = this.threads(bid).filter((t) => t.item === item && !t.done)
+    return l.length ? `\n\nComments on it (no part of its words):\n${l.map((t) => `  thread ${t.id}${this.threadTold(t)}`).join('\n')}` : ''
   }
   /** One thing whole, as a document's words. */
   thingTold(id: unknown, who: Life, item: unknown): string {
@@ -858,6 +873,6 @@ export class Whiteboards {
       return `App [${i.id}] ${JSON.stringify(i.data.title)}, version ${i.data.version}.${kept === null ? ' Nothing was kept in it yet.' : `\nWhat was made in it and kept (its state, as JSON${kept.length > 30_000 ? `; the first 30000 of ${kept.length} characters` : ''}):\n${kept.slice(0, 30_000)}`}\nIts page:\n${this.appPage(id, who, item)?.html ?? ''}`
     }
     delete i.data.fit
-    return i.kind === 'doc' ? `Document [${i.id}] ${JSON.stringify(i.data.title)}, draft ${i.data.draft}:\n${i.data.text}` : JSON.stringify({ id: i.id, kind: i.kind, x: i.x, y: i.y, w: i.w, h: i.h, ...i.data })
+    return i.kind === 'doc' ? `Document [${i.id}] ${JSON.stringify(i.data.title)}, draft ${i.data.draft}:\n${i.data.text}${this.saidOn(b.id as number, i.id)}` : JSON.stringify({ id: i.id, kind: i.kind, x: i.x, y: i.y, w: i.w, h: i.h, ...i.data })
   }
 }

@@ -60,12 +60,12 @@ export const moreOf = (b, shut, done, gone) => html`<div data-ui class="wbpop wb
 <button type="button" class="wbop del" onclick=${() => { shut(); void drop(b, done, gone) }}>${pic(BIN, 20)}<span><b>Delete</b><small>Gone for good, for everyone</small></span></button></div>`
 export const dots = (b, open, press, cls = 'wbmo') => html`<button type="button" data-ui class=${cls} aria-label=${`More: ${b.title}`} aria-expanded=${String(open)} onclick=${press}>${icon('more', 22, 3)}</button>`
 
-/** A document, to read, with its drafts and what changed since the one before; and to write. */
-export async function openDoc(cx, board, item, done, write = false, still = false) {
+/** A document, to read, with its drafts and what changed since the one before; and to write. `talk`: how much was said on it, and what shows that. */
+export async function openDoc(cx, board, item, done, write = false, still = false, talk = null) {
   let drafts = [], n = item.data.draft, edit = write, title = item.data.title, text = item.data.text, busy = false, diff = false
   try { drafts = (await get(`/whiteboards/${board}/items/${item.id}/drafts`)).drafts } catch { /* shown without them */ }
   const of = (k) => drafts.find((d) => d.n === k)
-  await dialog({ label: item.data.title, wide: true, safe: null, view: (close, draw) => {
+  const to = await dialog({ label: item.data.title, wide: true, safe: null, view: (close, draw) => {
     const d = of(n) ?? { n, title: item.data.title, text: item.data.text, by: item.changedBy, at: item.changedAt }, before = of(n - 1)
     const keep = async (asNew) => {
       busy = true; draw()
@@ -73,10 +73,11 @@ export async function openDoc(cx, board, item, done, write = false, still = fals
     }
     if (edit) return html`<h2 class="dlh">Write the document</h2><label class="lab wbdl" for="wbdt">Its title</label><input id="wbdt" class="fd wbdf" maxlength="80" value=${title} oninput=${(_e, t) => { title = t.value }}><label class="lab wbdl" for="wbdx">Its words</label><textarea id="wbdx" class="fd wbdx" maxlength="60000" value=${text} oninput=${(_e, t) => { text = t.value }}></textarea><p class="sm">A line that begins with # is a heading, one that begins with - is a point of a list, and words between ** and ** are bold.</p>
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => { if (write) close(null); else { edit = false; draw() } }}>Not now</button><button type="button" class="btn" ?disabled=${busy} onclick=${() => keep(true)}>Keep as a new draft</button><button type="button" class="btn pri" ?disabled=${busy} onclick=${() => keep(false)}>Keep</button></div>`
-    return html`<h2 class="dlh">${d.title}</h2><div class="wbdh"><label class="vh" for="wbdn">Which draft</label><select id="wbdn" class="fd" onchange=${(_e, s) => { n = Number(s.value); draw() }}>${(drafts.length ? drafts : [d]).map((x) => html`<option value=${x.n} ?selected=${x.n === n}>Draft ${x.n}${x.n === item.data.draft ? ', the newest' : ''}</option>`)}</select><span class="sm">${who(d.by)}, ${when(d.at)}</span>${before ? html`<label class="wbdc"><input type="checkbox" ?checked=${diff} onchange=${(_e, c) => { diff = c.checked; draw() }}>Mark what is new since draft ${n - 1}</label>` : ''}</div>
+    return html`<h2 class="dlh">${d.title}</h2><div class="wbdh"><label class="vh" for="wbdn">Which draft</label><select id="wbdn" class="fd" onchange=${(_e, s) => { n = Number(s.value); draw() }}>${(drafts.length ? drafts : [d]).map((x) => html`<option value=${x.n} ?selected=${x.n === n}>Draft ${x.n}${x.n === item.data.draft ? ', the newest' : ''}</option>`)}</select><span class="sm">${who(d.by)}, ${when(d.at)}</span>${before ? html`<label class="wbdc"><input type="checkbox" ?checked=${diff} onchange=${(_e, c) => { diff = c.checked; draw() }}>Mark what is new since draft ${n - 1}</label>` : ''}${talk ? html`<button type="button" class="btn" onclick=${() => close('talk')}>${talk.n ? `${talk.n} comment${talk.n === 1 ? '' : 's'}` : 'Comment on it'}</button>` : ''}</div>
 <div class="wbpaper">${d.text.trim() ? words(d.text, diff && before ? before.text : null) : html`<p class="wbnone">Nothing written yet.</p>`}</div>
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Close</button>${still ? '' : n === item.data.draft ? html`<button type="button" class="btn pri" onclick=${() => { edit = true; draw() }}>Write in it</button>` : html`<button type="button" class="btn pri" ?disabled=${busy} onclick=${() => { title = d.title; text = d.text; void keep(true) }}>Make this the newest draft</button>`}</div>`
   } })
+  if (to === 'talk') talk.open()
 }
 
 /** The versions of an app: who made each and when, and back to an earlier one. */
@@ -144,7 +145,7 @@ export async function earlier(cx, S, shown, done) {
   const id = await dialog({ label: 'As it was', view: (close) => html`<h2 class="dlh">As it was</h2><p class="dlt">${states.length ? 'How this whiteboard looked before it changed. Look at one, and put it back if you like it better.' : 'Nothing is kept yet. From the first change on, how it was is kept here, about every ten minutes while somebody works.'}</p>
 <ul class="wbwho">${states.map((s) => html`<li key=${s.id}><button type="button" class="wbrow" onclick=${() => close(s.id)}><span>${when(s.at)}</span><small>${s.things} thing${s.things === 1 ? '' : 's'}</small></button></li>`)}</ul><div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Close</button></div>` })
   if (id === null) return
-  try { const r = await get(`/whiteboards/${S.id}/states/${id}`); S.was = { id, at: r.at, items: r.items }; S.sel = null; S.thread = null; shown() } catch (err) { fail(err); void done() }
+  try { const r = await get(`/whiteboards/${S.id}/states/${id}`); S.was = { id, at: r.at, items: r.items }; S.sel = null; S.talk = null; shown() } catch (err) { fail(err); void done() }
 }
 
 /** Shows a whiteboard, or one thing on it, in a room of Talk. Those in the room who are not on it are put on it. */

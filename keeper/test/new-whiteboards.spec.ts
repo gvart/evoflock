@@ -191,6 +191,43 @@ test('a document shows its bold words, code and links in form; Escape closes a c
   w.drop(id); w.close()
 })
 
+test('comments on a document stay: all in one box inside the window, reached from the open document too, with the answer of the agent', async ({ page }) => {
+  const { w, me } = agents(), id = w.create({ title: 'Remarks', team: [1, 2] }, null).id
+  const doc = w.put(id, me(1), { kind: 'doc', title: 'Scenario', text: 'The lamp turns.', x: 60, y: 60 })
+  const wrong = await enter(house, page, `#/whiteboards/${id}`)
+  const box = page.getByRole('group', { name: 'Comments' })
+  const within = async () => { const b = (await box.boundingBox())!, s = (await page.locator('.wbs').boundingBox())!; expect(b.x).toBeGreaterThanOrEqual(s.x); expect(b.x + b.width).toBeLessThanOrEqual(s.x + s.width); expect(b.y + b.height).toBeLessThanOrEqual(s.y + s.height) }
+  await page.locator('.wbdoc h3').click()
+  await page.getByRole('button', { name: 'Comment on it' }).click()
+  await within()
+  await box.getByLabel('Your comment').fill('Too short.'); await page.keyboard.press('Enter')
+  await expect(page.getByText('Alba wakes for it and can answer here.')).toBeVisible()
+  await expect(box).toContainText('Too short.')
+  await within()
+  // a second thread, as from before, and the answer: nothing covers anything
+  const t = w.comment(id, null, { item: doc.id, text: 'And the storm?' })
+  w.comment(id, me(1), { thread: t.id, text: 'It comes in the second act.' })
+  await expect(box).toContainText('It comes in the second act.', { timeout: 8000 })
+  await expect(box).toContainText('Too short.')
+  await page.mouse.click(300, 700); await expect(box).toHaveCount(0)
+  await expect(page.locator('.wbmk')).toHaveCount(1)
+  await expect(page.locator('.wbmk')).toHaveText('3')
+  // from the open document
+  await page.getByRole('button', { name: 'Open the document' }).click()
+  await page.getByRole('dialog', { name: 'Scenario' }).getByRole('button', { name: '3 comments' }).click()
+  await expect(box).toContainText('Too short.')
+  // settled ones are kept, and come back
+  await box.getByRole('button', { name: 'Settled', exact: true }).first().click()
+  await expect(box).not.toContainText('Too short.')
+  await box.getByRole('button', { name: 'Show 1 settled' }).click()
+  await expect(box).toContainText('Too short.')
+  await box.getByRole('button', { name: 'Open it again' }).click()
+  await expect(page.locator('.wbmk')).toHaveText('3')
+  await sound(page)
+  expect(wrong).toEqual([])
+  w.drop(id); w.close()
+})
+
 // what the browser says of the policy that closes an app in is as it should be; the last is this test's own script, which runs in every frame
 const closedIn = /ERR_NETWORK_ACCESS_REVOKED|Permissions-Policy|directive 'webrtc'|origin-keyed|Content Security Policy|Failed to load resource|read the 'localStorage' property/
 const APP = (name: string) => `<!doctype html><meta charset="utf-8"><title>${name}</title><h1>${name}</h1><button id="b">Count</button><output id="o">0</output><p id="net">asking</p>

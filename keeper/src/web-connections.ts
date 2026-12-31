@@ -90,8 +90,8 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
     if (path === '/api/plugin-card') {
       if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
       const r = await ask({ do: 'connection-card', link: q.get('link') ?? '', ...(q.get('fresh') === '1' ? { fresh: true } : {}) })
-      if (!r.ok || r.connect?.card === undefined) json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
-      else json(res, 200, { card: r.connect.card })
+      // a link whose card can't be had stays a plain link: never an error on a page that only shows a message
+      json(res, 200, { card: r.ok ? r.connect?.card ?? null : null })
       return true
     }
     if (!/^\/api\/connection(s|-kinds)(\/|$)/.test(path)) return false
