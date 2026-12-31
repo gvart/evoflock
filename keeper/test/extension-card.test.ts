@@ -49,7 +49,7 @@ test('a link becomes the card of a signed-in service: asked where its key is, on
   assert.deepEqual(tiles.connect!.tiles!.map((t) => [t.extension, t.connection.id, t.widget.name, t.widget.show, t.old]), [['pages', id, 'Pages', 'list', false]])
   // the list says what the extension adds for this connection, so that removing can say what goes with it
   const listed = (await x.send({ do: 'connection-list' })).connect!.connections!
-  assert.deepEqual(listed.find((c) => c.id === id)!.adds, { name: 'Pages', cards: true, tile: 'Pages', leave: null })
+  assert.deepEqual(listed.find((c) => c.id === id)!.adds, { name: 'Pages', cards: true, tile: 'Pages', leave: null, chooses: false })
   assert.equal(listed.find((c) => c.id === x.id)!.adds, undefined)
   // removed: nothing of it is left, and its links are plain links again
   assert.ok((await x.send({ do: 'connection-remove', id })).ok)
@@ -62,4 +62,47 @@ test('what a person does by pressing is no tool of an agent: asked for as an age
   const call = { method: 'POST', path: '/tools/merge', headers: {}, body: Buffer.from('{}') }
   await assert.rejects(readyTool('githubapp', call as any, {} as any), /there is no tool "merge"/)
   await assert.rejects(readyTool('githubapp', { ...call, path: '/tools/open_pull_request' } as any, {} as any, true), /this button does nothing here/, 'and a press reaches no tool of an agent')
+})
+
+test('an organization or team is chosen once for a connection: only one the service names, and the tile waits for it', async (t) => {
+  const s = await signIns()
+  t.after(() => { useExtensions(null); return s.close() })
+  const x = await world(t, 'mcp', { address: `${s.at}/plain` })
+  const b = await x.send({ do: 'connection-in', origin: HOME, port: null, kind: 'notionapp' }); assert.ok(b.ok, b.error)
+  const made = await x.w.m.s.handle({ do: 'connection-signed', address: await s.walk(b.connect!.url!) }); assert.ok(made.ok, made.error)
+  const id = made.connect!.about!.id
+  const of = (q: string): Extension => ({ extension: 1, id: 'pages', name: 'Pages', version: '1.0.0', maker: 'A test', connect: { sign: 'mcp', at: `${s.at}/mcp` }, reaches: [new URL(s.at).hostname], guide: 'Pages of a stand-in.',
+    reads: { teams: { tool: 'search', input: { q }, items: 'teams', pick: { id: 'id', title: 'name' } }, all: { tool: 'search', input: { q: 'all of {team}' }, pick: { title: 'title' }, every: '5m' } },
+    choose: { team: { name: 'Team', read: 'teams', value: 'id', show: 'title', per: 'connection' } }, widget: { name: 'Pages', read: 'all', show: 'list', empty: 'No pages yet.' } }) as unknown as Extension
+  assert.deepEqual(problems(of('list-teams')).map((p) => p.at).filter((at) => !/^connect|^reaches/.test(at)), [])
+  useExtensions([of('list-teams')])
+  const choices = async () => { const r = await x.send({ do: 'connection-choices', id }); assert.ok(r.ok, r.error); plain(r); return r.connect!.choices! }
+  const tiles = async () => (await x.send({ do: 'connection-tiles' })).connect!.tiles!.length
+  // two teams and none chosen: the page asks, and Home shows no tile of the wrong team
+  assert.deepEqual(await choices(), [{ key: 'team', name: 'Team', options: [{ value: 't1', show: 'Tide' }, { value: 't2', show: 'Clock' }], chosen: null, old: false }])
+  assert.equal(await tiles(), 0)
+  // only what the service names can be chosen, and only by a name the extension has
+  const choose = (name: unknown, value: unknown) => x.send({ do: 'connection-choose', id, name, value } as any)
+  assert.equal((await choose('team', 't9')).status, 400); assert.equal((await choose('site', 't1')).status, 400); assert.equal((await choose('team', 2)).status, 400)
+  assert.equal((await x.send({ do: 'connection-choose', id: 'no-such', name: 'team', value: 't1' })).status, 404)
+  const done = await choose('team', 't2'); assert.ok(done.ok, done.error)
+  assert.equal((await choices())[0]!.chosen, 't2')
+  assert.equal(await tiles(), 1)
+  // the plain tool server beside it has nothing to choose
+  assert.deepEqual((await x.send({ do: 'connection-choices', id: x.id })).connect!.choices, [])
+})
+
+test('where a service names only one team, nobody is asked', async (t) => {
+  const s = await signIns()
+  t.after(() => { useExtensions(null); return s.close() })
+  const x = await world(t, 'mcp', { address: `${s.at}/plain` })
+  const b = await x.send({ do: 'connection-in', origin: HOME, port: null, kind: 'notionapp' }); assert.ok(b.ok, b.error)
+  const made = await x.w.m.s.handle({ do: 'connection-signed', address: await s.walk(b.connect!.url!) }); assert.ok(made.ok, made.error)
+  const id = made.connect!.about!.id
+  useExtensions([{ extension: 1, id: 'pages', name: 'Pages', version: '1.0.0', maker: 'A test', connect: { sign: 'mcp', at: `${s.at}/mcp` }, reaches: [new URL(s.at).hostname], guide: 'Pages of a stand-in.',
+    reads: { teams: { tool: 'search', input: { q: 'list-teams-one' }, items: 'teams', pick: { id: 'id', title: 'name' } }, all: { tool: 'search', input: { q: 'all of {team}' }, pick: { title: 'title' }, every: '5m' } },
+    choose: { team: { name: 'Team', read: 'teams', value: 'id', show: 'title' } }, widget: { name: 'Pages', read: 'all', show: 'list', empty: 'No pages yet.' } } as unknown as Extension])
+  const r = await x.send({ do: 'connection-choices', id }); assert.ok(r.ok, r.error)
+  assert.deepEqual(r.connect!.choices!.map((c) => [c.chosen, c.options.length]), [['t1', 1]])
+  assert.equal((await x.send({ do: 'connection-tiles' })).connect!.tiles!.length, 1)
 })

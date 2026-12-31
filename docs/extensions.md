@@ -205,3 +205,8 @@ As it works now: before a connection is removed, the question says what leaves t
 plain links again, its tile leaves Home) and links to the page of `leave`, where Evoflock is taken off at the service
 itself. With the removal everything the home held of the service's answers is erased at once. Not built yet: the grey
 card that stays where a card stood, and paused starts.
+
+`choose` per connection works: the connection's page asks "Which one?" with what the service itself names (the read of the
+choice), and only one of those can be chosen. Where the service names only one, nobody is asked. Reads of cards and of the
+widget get the choice by its name in braces; while one is open, the widget shows no tile. A later choice may want an
+earlier one, and is asked again when that one changes. Not built yet: `per` `project`.

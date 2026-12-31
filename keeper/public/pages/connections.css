@@ -20,6 +20,7 @@
 .cno { border: 2px dashed var(--edge); background: none }
 .cnc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 290px; gap: var(--sp-5); align-items: start }
 .cnc.two { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) }
+.cnwh { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 26rem }
 .cnv, .cnx { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0 } .cnx { gap: var(--sp-5) } .cnx .lab { margin-bottom: var(--sp-2) } .cnx .aip2 { max-width: none }
 .cnf > div:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--sp-3); margin-bottom: var(--sp-1) } .cnf > div > label { font-size: var(--fs-2); color: var(--t2) } .cnf .fd { width: 100% } .cnf .fd:not(textarea) { height: 50px } .cnf > p { margin-top: var(--sp-1) } .cnf [aria-invalid], .cnr [aria-invalid] { border-color: var(--danger) }
 .cnp textarea { display: block; width: 100%; height: auto; padding: var(--sp-3) var(--sp-3); font: var(--fw-1) var(--fs-1)/1.6 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; resize: vertical }

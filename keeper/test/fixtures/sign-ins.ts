@@ -68,6 +68,8 @@ export async function signIns() {
       const { id, method, params } = JSON.parse(body); s.calls.push(method)
       if (method === 'server/discover') return json({ jsonrpc: '2.0', id, result: { supportedVersions: ['2026-07-28'] } })
       if (method === 'tools/list') return json({ jsonrpc: '2.0', id, result: { tools: [{ name: 'search', description: 'Finds pages.', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }, { name: 'run_model', description: 'Makes a film.', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }] } })
+      // what a person chooses from: a list of teams as a service names them, and one team alone
+      if (method === 'tools/call' && /^list-teams/.test(String(params.arguments.q))) return json({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ teams: params.arguments.q === 'list-teams-one' ? [{ id: 't1', name: 'Tide' }] : [{ id: 't1', name: 'Tide' }, { id: 't2', name: 'Clock' }] }) }] } })
       if (method === 'tools/call') return json({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `found ${params.arguments.q}, with ${key}` }] } })
       return json({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-11-25', capabilities: {} } })
     }
