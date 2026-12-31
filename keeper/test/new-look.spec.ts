@@ -231,7 +231,7 @@ test('a page opens under its address, back goes back, and an address of nothing 
   await expect(page.locator('#page h1')).toBeFocused()
   await page.goBack()
   await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
-  await page.locator('#page').getByRole('link', { name: /^Moss/ }).click()
+  await page.locator('#menu').getByRole('link', { name: /^Moss/ }).click()
   await expect(page.getByRole('heading', { name: /^Moss/ })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Pages of Moss' })).toBeVisible()
   await page.evaluate(() => { location.hash = '#/nowhere' })
@@ -277,7 +277,7 @@ test('pausing works from the page, and can be ended there', async ({ page }) => 
 
 test('a right click and Shift F10 open the same menu, and Escape gives the focus back', async ({ page }) => {
   await enter(page)
-  const moss = page.locator('#page').getByRole('link', { name: /^Moss/ })
+  const moss = page.locator('#menu').getByRole('link', { name: /^Moss/ })
   await moss.click({ button: 'right' })
   await expect(page.getByRole('menuitem', { name: 'Its story' })).toBeVisible()
   await page.keyboard.press('Escape')

@@ -22,6 +22,7 @@ import { draw, html, raw } from './lib/view.js'
 import { allWaiting, entriesIn, fromBefore, stops } from './lib/waiting.js'
 import { initEdge, showEdge, talkTo } from './edge.js'
 import { around } from './pages/app-frame.js'
+import { hasHero, ownTabs } from './pages/home-head.js'
 import { href, moved, read } from './routes.js'
 import { initSearch, searchButton } from './search.js'
 
@@ -39,11 +40,9 @@ const bare = () => !!here && (here.route.bare || unset())
 const newMark = (n, on) => (n && !on ? html`<span class="newn"><span class="vh">, </span>${n} new</span>` : '')
 /** `l`: what waits. Amber says that work stands still. */
 const waitMark = (n, hot = true) => (n ? html`<span class=${`wtn${hot ? '' : ' g'}`}><span class="vh">, </span>${n}<span class="vh"> waiting</span></span>` : '')
-/** The pages of one agent, under its name. */
-const OWN = [['home', 'Now'], ['story', 'Story'], ['mind', 'Mind'], ['versions', 'Versions'], ['own', 'Settings']]
 const upper = (t) => t[0].toUpperCase() + t.slice(1)
 function ownPages(me, at) {
-  const tabs = OWN.filter(([to]) => !hiddenBy(to)), phone = isPhone(), st = stateOf(me), place = me.alive ? viewsOf(roomWith(me.id)?.id)[0] : null
+  const tabs = ownTabs(), phone = isPhone(), st = stateOf(me), place = me.alive ? viewsOf(roomWith(me.id)?.id)[0] : null
   const nav = html`<nav aria-label=${`Pages of ${nameOf(me)}`}>${tabs.map(([to, name]) => html`<a class=${phone ? 'ch' : 'owt'} href=${href(to, { c: me.id })} aria-current=${at === to ? 'page' : null}>${name}</a>`)}</nav>`
   const name = (w) => html`<b class="ownn" data-cx="creature" data-id=${me.id}>${creature(me, w)}<span class="el">${nameOf(me)}</span></b>`
   // these pages are about it; its talk, its work and its whiteboards are its place
@@ -55,6 +54,8 @@ function ownPages(me, at) {
 const placeHere = () => (here?.route && !bare() ? placeAt(here.route.name, here.sub, here.cx?.state.list ? null : here.cx?.state.app ? 'evoflock' : here.cx?.state.room ?? null) : null)
 /** What stands over the open page: the place it belongs to, or the pages about one agent. */
 function headHere() {
+  // its Now has a top of its own, with the same pages under it
+  if (here?.route.name === 'home' && !isPhone() && hasHero(here.cx.creature)) return ''
   if (here?.route.creature && here.cx.creature) return ownPages(here.cx.creature, here.route.menu)
   const room = placeHere()
   return room === null ? '' : placeHead(room, here.route.name === 'projects' ? 'work' : here.route.name, here.asked ? here.mod.tools?.(here.cx) ?? '' : '')

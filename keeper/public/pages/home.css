@@ -1,4 +1,6 @@
 @import "./on-task.css";
+@import "./home-now.css";
+@import "./agent-parts.css";
 /* Home: the night with whoever lives here, and four columns under it. */
 .hw { position: absolute; bottom: 84px; display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); transform: translateX(-50%); color: var(--t1) }
 a.hw:hover { color: var(--t1) } a.hw > .cr { opacity: .7; transition: opacity var(--t-settle) } a.hw:hover > .cr, a.hw:focus-visible > .cr { opacity: 1 }
