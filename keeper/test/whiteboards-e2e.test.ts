@@ -216,6 +216,17 @@ test('comments go both ways; only the person wakes somebody', async () => {
   assert.equal((await w.call('GET', '/whiteboards')).whiteboards[0].waiting, 2)
   assert.equal((await w.call('POST', `/whiteboards/${id}/comments`, { thread: t, text: 'The keeper’s daughter.' })).status, 200)
   assert.match(await alba.minute(), /Your person commented on a shape "Act 2: the stranger" \(number 3\) of the whiteboard "The Lighthouse Keeper" \(thread \d+\): The keeper’s daughter\./)
+  // a comment that names nobody wakes the one whose thing it is, who answers in the same thread
+  const own = await moss.use({ do: 'put', board: id, kind: 'doc', title: 'Opening', text: 'The lamp turns.' }), doc = Number(/number (\d+)/.exec(own.text)![1])
+  await alba.minute(); await moss.minute()
+  const said = await w.call('POST', `/whiteboards/${id}/comments`, { item: doc, text: 'Too short.' })
+  assert.deepEqual([said.status, said.told, 'told' in said.thread], [200, [2], false])
+  const heard = await moss.minute(), at = /board: (\d+), thread: (\d+)\./.exec(heard)!
+  assert.match(heard, /document "Opening"[^]*: Too short\./)
+  assert.match((await moss.use({ do: 'comment', board: Number(at[1]), thread: Number(at[2]), text: 'Longer now.' })).text, /in thread/)
+  assert.deepEqual((await w.call('GET', `/whiteboards/${id}`)).whiteboard.threads.find((x: any) => x.id === said.thread.id).words.map((x: any) => x.text), ['Too short.', 'Longer now.'])
+  assert.equal((await w.call('DELETE', `/whiteboards/${id}/items/${doc}`)).status, 200)
+  await alba.minute(); await moss.minute()
   // the person answers what is ready: the one who said so wakes
   assert.equal((await w.call('POST', `/whiteboards/${id}/items/1/answer`, { ok: false, text: 'Act 2 needs a turn' })).status, 200)
   assert.match(await moss.minute(), /they ask for changes: Act 2 needs a turn/)
