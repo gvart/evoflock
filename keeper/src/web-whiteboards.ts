@@ -177,7 +177,13 @@ export function whiteboardRoutes(c: WhiteboardContext) {
           c.log({ do: 'whiteboard-answer', whiteboard: id, section: n, ok: b.ok === true })
           return done({ item: i })
         }
-        case 'POST comments': return done({ thread: w.comment(id, null, await body()) })
+        case 'POST comments': {
+          // one that may only look could not answer
+          const d = await body(), on = (await withLevels(w.get(id, null)!)).members as { creature: number; level?: number; never?: boolean }[]
+          const { told, ...thread } = w.comment(id, null, d, on.filter((m) => m.never || (m.level ?? 2) < 1).map((m) => m.creature))
+          c.log({ do: 'whiteboard-comment', whiteboard: id, to: told })
+          return done({ thread, told })
+        }
         case 'POST threads/n': w.settle(id, null, n, (await body()).done); return done()
         case 'POST ask': {
           const r = w.ask(id, await body())
