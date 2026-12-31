@@ -380,6 +380,8 @@ function setKey(): void {
 // ---------------------------------------------------------------- the picture in the system's bar
 type State = ReturnType<typeof state>
 /** Only Linux: there the system draws the menu itself. */
+/** The address at which the page shows the app as it is without extensions, in that window (keeper/public/lib/own-look.js). */
+const PLAIN = '#/plain'
 function trayMenu(s: State): Menu {
   const items: MenuItemConstructorOptions[] = [
     { label: s.heading, enabled: false },
@@ -392,6 +394,7 @@ function trayMenu(s: State): Menu {
       { label: 'Write to someone', ...(s.prefs.key && keyWorks ? { accelerator: s.prefs.key, registerAccelerator: false } : {}), click: () => openChat(null) },
     ] : []),
     { label: 'Open Evoflock', click: () => showMain() },
+    { label: 'Open without extensions', click: () => showMain(PLAIN) },
     { label: 'This computer', click: showPrefs },
     { type: 'separator' },
     { label: 'Quit Evoflock', click: () => app.quit() },
@@ -690,6 +693,8 @@ function appMenu(): Menu {
       label: 'View', submenu: [
         { label: 'Back', accelerator: MAC ? 'Command+[' : 'Alt+Left', click: () => { const h = main?.webContents.navigationHistory; if (main?.isFocused() && h?.canGoBack()) h.goBack() } },
         { role: 'reload' }, { type: 'separator' }, { role: 'togglefullscreen' },
+        // the way back from an extension that changed the app badly: handled here, so nothing in the page can stand in its way
+        { type: 'separator' }, { label: 'Open without extensions', accelerator: 'CommandOrControl+Shift+E', click: () => showMain(PLAIN) },
       ],
     },
     { role: 'windowMenu' },
