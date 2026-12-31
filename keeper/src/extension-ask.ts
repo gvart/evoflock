@@ -17,7 +17,11 @@ export async function askFor(c: Connection, a: Asking, ms = 20_000): Promise<unk
 }
 const same = (a: unknown, b: string) => { try { const x = new URL(String(a)), y = new URL(b); return x.origin === y.origin && x.pathname.replace(/\/+$/, '') === y.pathname.replace(/\/+$/, '') } catch { return false } }
 /** Whether a connection is one of this extension's: the app's own kind by its name, a tool server by its address. */
+/** The kind of the stand-in for a connection that an extension with only a program has: there is nothing to sign in to, so nothing is kept for it. */
+export const BOXED = 'extension-box'
+export const boxedId = (extension: string): string => `x-${extension}`
 export function fits(p: Extension, c: Connection): boolean {
+  if (c.kind === BOXED) return p.connect.sign === 'none' && c.id === boxedId(p.id)
   if (p.connect.sign === 'app') return c.kind === p.connect.kind
   if (p.connect.sign === 'mcp') return kindFor(c)?.use?.how === 'tools' && same(c.values.address, p.connect.at)
   return false

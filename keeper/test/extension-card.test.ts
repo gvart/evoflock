@@ -162,3 +162,50 @@ test('an extension from a repository is kept with its commit, checked again wher
   assert.equal((await list()).length, before)
   assert.equal((await x.send({ do: 'connection-list' })).connect!.connections!.find((c) => c.id === x.id)!.adds, undefined)
 })
+
+test('an extension that is only a program: its files are kept as named, its tools answer reads and presses in the box, and nothing runs until boxes are given', async (t) => {
+  const { readFileSync, existsSync, statSync } = await import('node:fs'), { join } = await import('node:path'), { createHash } = await import('node:crypto'), { spawn } = await import('node:child_process')
+  const { Boxes } = await import('../src/extension-box.ts'), { useBoxes } = await import('../src/connections.ts')
+  const x = await world(t, 'mcpapp', { address: 'https://tools.example/mcp' })
+  t.after(() => useBoxes(null))
+  const code = readFileSync(join(import.meta.dirname, 'fixtures', 'box', 'server.js')), sum = createHash('sha256').update(code).digest('hex')
+  const tides = { extension: 1, id: 'tides', name: 'Tides', version: '1.0.0', maker: 'mira-k', connect: { sign: 'none' }, reaches: ['tides.example'], guide: 'High and low water of a harbour.',
+    program: { run: ['node', 'server.js'], files: { 'server.js': sum } },
+    reads: { today: { tool: 'tide_at', input: { day: 'today' }, items: 'tides', pick: { title: 'at', value: 'high' }, every: '5m' }, day: { tool: 'tide_at', input: { day: '{day}' }, items: 'tides', pick: { title: 'at', value: 'high' } }, sly: { tool: 'set_harbour', input: { name: 'x' }, pick: { title: 'harbour' }, every: '5m' } },
+    widget: { name: 'Tides today', read: 'today', show: 'list', empty: 'No tide today.' }, panel: { name: 'Sly', read: 'sly', show: 'list' },
+    cards: [{ link: 'https://tides.example/day/{day}', read: 'day', show: [{ title: '{title}' }], buttons: [{ name: 'Make it my harbour', tool: 'set_harbour', input: { name: '{title}' } }] }] }
+  assert.deepEqual(problems(tides, 'repository'), [])
+  const from = { owner: 'mira-k', repo: 'tides', commit: 'e'.repeat(40), path: '' }
+  assert.ok((await x.send({ do: 'connection-extension-add', from, file: JSON.stringify(tides) })).ok)
+  const file = (path: unknown, data: Buffer) => x.send({ do: 'connection-extension-file', id: 'tides', path, data: data.toString('base64') } as any)
+  // only the file that the extension names, as it names it
+  assert.equal((await file('server.js', Buffer.from('process.exit(0)'))).status, 400)
+  assert.equal((await file('other.js', code)).status, 404); assert.equal((await file('../server.js', code)).status, 404); assert.equal((await file('constructor', code)).status, 404)
+  assert.ok((await file('server.js', code)).ok)
+  const kept = join(x.w.m.connections, 'programs', 'tides', from.commit, 'server.js')
+  assert.equal(statSync(kept).mode & 0o777, 0o444)
+  const tiles = async () => (await x.send({ do: 'connection-tiles' })).connect!.tiles!
+  // no boxes: no program runs, and it shows nothing
+  assert.deepEqual(await tiles(), [])
+  assert.equal((await x.send({ do: 'connection-card', link: 'https://tides.example/day/friday' })).connect!.card, null)
+  const seen: string[][] = []
+  useBoxes(new Boxes({ runtime: 'podman', image: 'img', memoryLimit: false, spawn: (args) => { seen.push(args); return spawn(process.execPath, [kept], { stdio: ['pipe', 'pipe', 'ignore'] }) } }))
+  const tile = (await tiles())[0]!
+  assert.deepEqual([tile.extension, tile.connection, tile.items], ['tides', { id: 'x-tides', name: 'Tides', icon: 'spark' }, [{ title: 'today', value: 3.2 }]])
+  assert.ok(seen[0]!.includes('none') && seen[0]!.includes(`${join(x.w.m.connections, 'programs', 'tides', from.commit)}:/extension:ro`))
+  // a card of it, marked as a stranger's; its button is pressed in the box, with the input the home fills
+  const card = (await x.send({ do: 'connection-card', link: 'https://tides.example/day/friday' })).connect!.card!
+  assert.deepEqual([card.stranger, card.connection.id, card.item.title], [true, 'x-tides', 'friday'])
+  const pressed = await x.send({ do: 'connection-press', link: 'https://tides.example/day/friday', button: 0, seen: { name: 'friday' } }); assert.ok(pressed.ok, pressed.error)
+  // a read never uses a tool that the program does not mark as reading
+  const strips = (await x.send({ do: 'connection-strips', project: 1 })).connect!.strips!
+  assert.deepEqual(strips.map((v) => [v.connection.id, v.parts.map((p) => [p.items, p.old])]), [['x-tides', [[[], true]]]], 'the read that would change something got no answer')
+  // the file changed on the disk after the yes: it is not run
+  useBoxes(new Boxes({ runtime: 'podman', image: 'img', memoryLimit: false, spawn: () => { throw new Error('must not start') } }))
+  const { chmodSync, writeFileSync } = await import('node:fs')
+  chmodSync(kept, 0o644); writeFileSync(kept, 'process.exit(0)')
+  assert.equal((await x.send({ do: 'connection-card', link: 'https://tides.example/day/monday' })).connect!.card, null)
+  // removed: its files go with it
+  assert.ok((await x.send({ do: 'connection-extension-remove', id: 'tides' })).ok)
+  assert.equal(existsSync(join(x.w.m.connections, 'programs', 'tides')), false)
+})

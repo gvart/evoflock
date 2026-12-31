@@ -5,7 +5,7 @@ import { isPicture, readPicture, savePicture } from './kind-pictures.ts'
 import { join } from 'node:path'
 import { pictureAt, type Loose } from './extension-picture.ts'
 import { builtIn } from './extension-reads.ts'
-import { lookAt, type Ask } from './extension-fetch.ts'
+import { filesAt, lookAt, type Ask } from './extension-fetch.ts'
 import { addsOf } from './connections.ts'
 import type { Extension } from './extension.ts'
 
@@ -143,7 +143,11 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
         try {
           const l = await lookAt(String(b?.from ?? ''), { ask: askGitHub, commit: String(b?.commit ?? '') })
           if (!l.extension) { json(res, 400, { ok: false, error: `it can't be taken in: ${l.problems[0]?.says ?? 'something is wrong with its file'}` }); return true }
-          const r = await ask({ do: 'connection-extension-add', from: l.from, file: JSON.stringify(l.extension) })
+          // the files of its program are fetched first, so that nothing half is kept when one is missing or another than named
+          const files = l.extension.program ? await filesAt(l.from, l.extension.program.files, { ask: askGitHub }) : {}
+          let r = await ask({ do: 'connection-extension-add', from: l.from, file: JSON.stringify(l.extension) })
+          for (const [path, data] of Object.entries(files)) if (r.ok) r = await ask({ do: 'connection-extension-file', id: l.extension.id, path, data: data.toString('base64') })
+          if (!r.ok && Object.keys(files).length) await ask({ do: 'connection-extension-remove', id: l.extension.id })
           json(res, r.ok ? 200 : r.status && r.status >= 400 ? r.status : 502, r.ok ? { ok: true, id: l.extension.id } : { ok: false, error: r.error })
         } catch (err) { const status = (err as { status?: number }).status; json(res, status && status >= 400 ? status : 502, { ok: false, error: status ? (err as Error).message : 'it could not be taken in' }) }
         return true

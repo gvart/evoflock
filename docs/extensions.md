@@ -249,10 +249,18 @@ Not built yet: asking again when a newer version reaches further (adding the sam
 sheet), a list of extensions to find, the closed box for programs, and signing in to a service that only the file names.
 To try yours before it is public: there is no way yet but a public repository.
 
-The closed box is written, and not switched on yet: `keeper/src/extension-box.ts` runs a program in a container made for
-it with no network at all, no capability, nobody's account, a root it cannot write, a small `/tmp`, one processor, half a
-GB and 64 processes; only its own files are mounted, to read, and they are compared with their sha256 each time it
-starts. It is spoken to as a tool server, one message a line; what it asks of the home by itself gets no answer; one that
-floods or falls silent is ended. `filesAt` in `extension-fetch.ts` fetches its files at the commit. Still to do before a
-program runs in a home: keeping the files when an extension is added, giving its tools to reads and buttons, the hosts in
-`reaches` (until then a program reaches nothing), packages, and one real run in a container.
+The closed box is built and off unless a home is started with `EXTENSION_PROGRAMS=on`. `keeper/src/extension-box.ts` runs
+a program in a container made for it with no network at all, no capability, nobody's account, a root it cannot write, a
+small `/tmp`, one processor, half a GB and 64 processes. Only its own files are mounted, to read, and they are compared
+with their sha256 each time it starts. It is spoken to as a tool server, one message a line; what it asks of the home by
+itself gets no answer; one that floods or falls silent is ended.
+
+- When an extension with a program is added, its files are fetched at the commit, checked against the sha256 the file
+  names, and kept below the connections (`programs/<id>/<commit>`), written by the helper alone.
+- An extension that is only a program (`connect.sign` `none`) shows its cards, tile and strip like any other. A read uses
+  only a tool that the program itself marks as reading; a button uses a tool after the person's yes.
+- Tried in a real container with docker (`test/extension-box-real.test.ts`, run with `BOX_RUNTIME` and `BOX_IMAGE`): the
+  program was nobody, could write only `/tmp`, found no name and no host, and had no capability.
+
+Not built: the hosts in `reaches` (a program reaches nothing at all for now), packages (a program that names some is not
+run), and a run with podman on a real home.
