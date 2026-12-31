@@ -19,6 +19,7 @@ import { copyText } from '../lib/copy.js'
 import { byId, house, isCard, nameOf, stateOf } from '../lib/house.js'
 import { media, openFile } from '../lib/media.js'
 import { hasPanel, panel } from '../lib/panel.js'
+import { liveView } from '../lib/live-view.js'
 import { bare, rich } from '../lib/rich.js'
 import { menuFor } from '../lib/menu.js'
 import { hereNow } from '../lib/parts.js'
@@ -265,7 +266,7 @@ function composer(cx, S, r) {
   const key = (e) => { if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !d.text) { e.preventDefault(); step(cx, e.key === 'ArrowUp' ? -1 : 1) } else if (e.key === 'Escape' && (d.edit || d.answers || d.about || d.only !== null)) { e.preventDefault(); e.stopPropagation(); if (d.edit) d.text = ''; Object.assign(d, { edit: null, answers: null, about: '', only: null }); cx.draw() } }
   const bring = (pic, text, kind) => html`<button type="button" class="mi" onclick=${() => { S.menu = ''; cx.draw(); pickFiles(r.id, kind) }}>${icon(pic)}${text}</button>`
   const plus = html`<button type="button" class="rnd" key="plus" aria-label="Add something" data-tip="Add something" aria-expanded=${String(S.menu === 'plus')} ?disabled=${!!d.edit} onclick=${() => open(cx, 'plus')}>${icon('plus', 21)}</button>`
-  return html`<div class="tcm" key=${`c${r.id}`}>${r.kind === 'one' ? staysSoon(r.creature, () => cx.draw()) : ''}${chatState(r, { wake: true })}<form class="cmp" onsubmit=${(e) => { e.preventDefault(); void go_() }}>${B.html}${commandList(r.id, again)}
+  return html`<div class="tcm" key=${`c${r.id}`}>${r.kind === 'one' ? staysSoon(r.creature, () => cx.draw()) : ''}${r.kind === 'one' && !phone ? liveView(chat.words.get(r.id) ?? [], { sign: who(r.creature, 22), name: roomName(r), draw: () => cx.draw(), beside: (f, files) => void openFile(f, files) }) : ''}${chatState(r, { wake: true })}<form class="cmp" onsubmit=${(e) => { e.preventDefault(); void go_() }}>${B.html}${commandList(r.id, again)}
 ${S.menu === 'plus' ? html`<div class="flo up tmm" key="plus" role="group" aria-label="Add something">${bring(PIC, 'Pictures', 'picture')}${bring(FILM, 'Videos', 'film')}${bring('play', 'Sounds', 'sound')}${bring('file', 'Any files', '')}<hr>${r.kind === 'room' ? html`<button type="button" class="mi" onclick=${() => { S.menu = ''; S.poll = { q: '', at: ['', ''], busy: false }; cx.draw(); setTimeout(() => cx.el.querySelector('#tq')?.focus(), 0) }}>${icon('ask')}Ask everyone</button>${r.members.length > 1 ? html`<button type="button" class="mi" onclick=${() => { S.menu = ''; open(cx, 'only') }}>${icon('eye')}Say it to only one</button>` : ''}` : ''}<button type="button" class="mi" onclick=${() => { S.menu = ''; d.text = '/'; again() }}>${icon('house')}Ask the house for something</button></div>` : ''}
 ${S.menu === 'only' ? html`<div class="flo up tmm" key="only" role="group" aria-label="Who alone gets it">${r.members.map((m) => html`<button type="button" class="mi" key=${m.creature} ?disabled=${m.takesOnly === false} onclick=${() => { S.menu = ''; d.only = m.creature; again() }}>${who(m.creature, 28)}<span>${m.name}${m.takesOnly === false ? html`<span class="sm">Not until it is updated</span>` : ''}</span></button>`)}</div>` : ''}
 ${d.answers && !B.ours ? answering(re, (id) => void jump(cx, id), () => { d.answers = null; again() }) : ''}

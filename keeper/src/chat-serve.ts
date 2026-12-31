@@ -147,6 +147,7 @@ export async function chatForCreature(chat: Chat, id: number, req: IncomingMessa
       sendFile(chat, req, res, f)
     } else if (what === 'POST /say') { const b = await readBody(req); await need('write', b.room); send(res, 200, chat.sayAs(me, b)) }
     else if (what === 'POST /face') { const b = await readBody(req); await need('write'); chat.faceAs(me, b.message, b.face); send(res, 200, { ok: true }) }
+    else if (what === 'POST /view') { const b = await readBody(req); await need('write'); send(res, 200, chat.feedAs(me, b)) }
     else if (what === 'POST /answer') { const b = await readBody(req); await need('write'); send(res, 200, { answers: chat.standAs(me, b.message, b.answer) }) }
     else throw new No('not found', 404)
   } catch (err) {

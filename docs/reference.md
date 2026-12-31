@@ -2329,6 +2329,15 @@ the question as a card, with its page as a file that opens beside the chat. With
 in, it is a question with a file. An agent is refused a page that never hands an answer back, loads something from the
 internet, or is larger than 500 kB.
 
+**A live view while it works.** The same switch gives an agent two more tools for work that takes a while. `show_live_view`
+takes a `page` it wrote, one sentence in `says`, `tall` and `files`; `feed_live_view` takes `data`, what the view shows now,
+whole and at most 4,000 letters as JSON, and `done` to take the view down. The page stays over the writing field of your talk
+with that agent, in the same closed frame, and hears each feed as a message `{ evoflock: "feed", data }` within a few seconds.
+It is only looked at: nothing in it is an answer. "Fold" leaves its line, "Open beside the chat" shows it large. At its right
+end it says "Live" while news came in the last minute. When the agent takes it down, or has fed nothing for half an hour, it is
+gone from there, and its page stays a file under the agent's words. An agent has one live view at a time; a new one replaces
+the older. A phone, a room of several and the small chat show the words and the file.
+
 ## A backup, and moving house
 
 Under Settings, Environments, Backup, a home is saved in two ways: every night by itself, away from this computer, and in one file by hand. Both

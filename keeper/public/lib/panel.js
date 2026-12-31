@@ -31,7 +31,7 @@ const along = (m) => (m.files ?? []).filter((f) => f.id !== m.asks.panel).map((f
 const tallOf = (m) => Math.min(TALL[1], Math.max(TALL[0], Number(m.asks.tall) || 320))
 
 /** The person's colours for the page, as it can't read the app: ?look=dark&bg=171b23… */
-function colours() {
+export function colours() {
   const el = document.documentElement, at = getComputedStyle(el), c = document.createElement('canvas').getContext('2d'), q = new URLSearchParams({ look: el.dataset.theme === 'light' ? 'light' : 'dark' })
   for (const [name, token] of [['bg', '--raised'], ['text', '--t1'], ['quiet', '--t3'], ['line', '--edge'], ['acc', '--acc']]) {
     c.fillStyle = '#000000'; c.fillStyle = at.getPropertyValue(token).trim()

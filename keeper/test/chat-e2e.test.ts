@@ -332,6 +332,20 @@ test('controls of its own: offered once the person switched them on, and the que
   // answered like any question, in the words the page handed to the app
   await w.call('POST', `/rooms/${one}/messages`, { text: 'Shots 1 and 2', answers: m.id })
   assert.equal((await w.call('GET', `/rooms/${one}/messages`)).messages.find((x: any) => x.text === 'Which shots stay?').asks.open, false)
+  // a live view: words with its page, no question; what it is fed last is what the page is given, until it takes it down
+  writeFileSync(join(pip.home, 'monitor.html'), '<!doctype html><p id=now></p><script>addEventListener("message", (e) => { if (e.data?.evoflock === "feed") now.textContent = e.data.data.shot })</script>')
+  assert.match((await pip.use('show_live_view', { page: 'pick.html', says: 'Cutting now.' })).text, /never listens/)
+  assert.match((await pip.use('show_live_view', { page: 'monitor.html', says: 'Cutting now.', tall: 200 })).text, /stands over the writing field/)
+  const shown = (await w.call('GET', `/rooms/${one}/messages`)).messages.find((x: any) => x.text === 'Cutting now.')
+  assert.deepEqual([shown.shows, shown.asks, shown.files[0].name], [{ view: shown.files[0].id, tall: 200 }, undefined, 'monitor.html'])
+  assert.equal((await w.call('GET', '/views/3')).fed, null)
+  assert.match((await pip.use('feed_live_view', { data: { shot: 3, of: 7 } })).text, /^fed/)
+  assert.match((await pip.use('feed_live_view', { data: { shot: 4, of: 7 } })).text, /^fed/)
+  const fed = (await w.call('GET', '/views/3')).fed
+  assert.deepEqual([fed.data, fed.n, fed.done, fed.at >= shown.at], [{ shot: 4, of: 7 }, 2, false, true])
+  assert.match((await pip.use('feed_live_view', { data: { long: 'x'.repeat(4100) } })).text, /over 4000 letters/)
+  assert.match((await pip.use('feed_live_view', { data: { shot: 7, of: 7 }, done: true })).text, /taken down/)
+  assert.equal((await w.call('GET', '/views/3')).fed.done, true)
   // switched off again: the next call says so, and the tool is gone
   assert.equal(await step([]), 200)
   await pip.minute()

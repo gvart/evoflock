@@ -238,6 +238,8 @@ export function chatRoutes(c: ChatContext) {
       sendFile(ch, req, res, file)
       return undefined
     }
+    const fed = /^\/views\/(\d{1,9})$/.exec(at)
+    if (method === 'GET' && fed) { const v = ch.fed(Number(fed[1])); return { ok: true, fed: v && { data: v.data, n: v.n, at: v.at, done: v.done } } }
     const run = /^\/files\/([a-f0-9]{24})\/live$/.exec(at)
     if (method === 'POST' && run && c.live) {
       const page = pageOf(ch, run[1]!, (await body()).with), url = c.live(req, page.read, page.name)
