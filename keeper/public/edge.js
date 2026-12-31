@@ -2,7 +2,7 @@
 // the tab Talk opens the page. It shows the same rooms as the page Talk (lib/chat.js).
 import { answerTo, bringFiles, chat, draftOf, loadCommands, loadWords, onChat, openRooms, roomName, roomOf, roomWith, sendDraft, startChat, watch, words } from './lib/chat.js'
 import { chatState } from './lib/chat-state.js'
-import { aloud, answering, canWake, choices, commandList, didCard, others, quote, wakeNow, freshFrom, newLine } from './lib/chat-parts.js'
+import { aloud, answering, canWake, choices, commandList, didCard, others, quote, wakeNow, freshFrom, goesOn, newLine } from './lib/chat-parts.js'
 import { field, strands, tools, tray } from './lib/compose.js'
 import { copyText } from './lib/copy.js'
 import { media } from './lib/media.js'
@@ -83,13 +83,14 @@ function list() {
 }
 
 /** One thing that was said, as the small chat shows it. */
-function message(m) {
+function message(m, was) {
   if (m.kind === 'did') return html`<div class="ldm" key=${m.id} style="--k:var(--edge-hi)">${didCard(m)}</div>`
   if (m.kind !== 'said') return html`<div class="ldm" key=${m.id} style="--k:var(--edge-hi)"><small>${m.kind === 'came' ? `${m.name} came in` : m.kind === 'went' ? `${m.name} left` : m.kind === 'named' ? `The room is called ${m.text}` : 'The room was closed'}, ${when(m.at)}</small></div>`
   const me = m.creature === null, c = byId(m.creature), mine = (f) => m.faces.some((x) => x.face === f && x.who.includes(0)), names = (f) => f.who.map((w) => (w === 0 ? 'you' : nameOf(byId(w)) || 'someone')).join(', ')
   const feel = (f) => { S.feel = null; paint(); void did(() => words.face(m.room, m.id, f, !mine(f))) }
+  const many = roomOf(m.room)?.kind === 'room', on = many && goesOn(m, was)
   const extra = `${m.answers ? ` to ${m.answers.name ?? 'you'}` : ''}${m.only ? `, only to ${m.creature === null ? m.only.name ?? 'one' : 'you'}` : ''}${m.aside ? ', aside' : ''}, ${clock(m.at)}${m.about ? `, about “${m.about}”` : ''}${m.passed ? ', passed on' : ''}${m.editedAt ? ', changed' : ''}`
-  return html`<div role="article" class=${`ldm${me ? ' me' : ''}`} key=${m.id} data-cx=${m.gone ? null : 'word'} data-id=${m.id} style=${`--k:${me ? 'var(--acc)' : colourOf(c ?? { id: m.creature })}`}><small>${me ? '' : creature(c ?? { id: m.creature }, 22)}<span>${me ? 'You' : m.name}${extra}</span></small><div class="ldb">${quote(m, seek)}${m.gone ? html`<i>taken back</i>` : html`${aloud(m) ? media(m.files) : ''}${m.text ? rich(m.text) : ''}${choices(m)}${aloud(m) ? '' : media(others(m))}`}${m.ask && !m.gone ? html`<a class="ldk" href=${href('talk', { sub: [m.room, m.id] })} onclick=${() => shut(false)}>Say where you stand</a>` : ''}</div>${m.gone ? '' : html`<span class="ldi">${m.faces.map((f) => html`<button type="button" key=${f.face} aria-pressed=${String(f.who.includes(0))} aria-label=${`${f.face}, ${names(f)}`} data-tip=${names(f)} onclick=${() => feel(f.face)}>${face(f.face, 22)}${f.who.length > 1 ? f.who.length : ''}</button>`)}<button type="button" class="ad" key="+" aria-label="Give it a face" data-tip="Give it a face" aria-expanded=${String(S.feel === m.id)} onclick=${() => { S.feel = S.feel === m.id ? null : m.id; paint() }}>${icon('smile', 18)}</button></span>${S.feel === m.id ? html`<span class="ldi all" key="all" role="group" aria-label="How it feels">${FACES.map((f) => html`<button type="button" aria-label=${`${f}, ${faceSays(f)}`} aria-pressed=${String(mine(f))} data-tip=${f} onclick=${() => feel(f)}>${face(f, 28)}</button>`)}</span>` : ''}`}</div>`
+  return html`<div role="article" class=${`ldm${many ? ` grp${on ? ' gon' : ''}` : ''}${me ? ' me' : ''}`} key=${m.id} data-cx=${m.gone ? null : 'word'} data-id=${m.id} style=${`--k:${me ? 'var(--acc)' : colourOf(c ?? { id: m.creature })}`}>${many ? html`<span class="gav" aria-hidden="true">${on ? '' : me ? html`<span class="tyou" style="width:30px;height:28px"></span>` : creature(c ?? { id: m.creature }, 30)}</span>` : ''}<small class=${on ? 'vh' : null}>${me || many ? '' : creature(c ?? { id: m.creature }, 22)}<span>${many ? html`<b class="gnm">${me ? 'You' : m.name}</b>` : me ? 'You' : m.name}${extra}</span></small><div class="ldb">${quote(m, seek)}${m.gone ? html`<i>taken back</i>` : html`${aloud(m) ? media(m.files) : ''}${m.text ? rich(m.text) : ''}${choices(m)}${aloud(m) ? '' : media(others(m))}`}${m.ask && !m.gone ? html`<a class="ldk" href=${href('talk', { sub: [m.room, m.id] })} onclick=${() => shut(false)}>Say where you stand</a>` : ''}</div>${m.gone ? '' : html`<span class="ldi">${m.faces.map((f) => html`<button type="button" key=${f.face} aria-pressed=${String(f.who.includes(0))} aria-label=${`${f.face}, ${names(f)}`} data-tip=${names(f)} onclick=${() => feel(f.face)}>${face(f.face, 22)}${f.who.length > 1 ? f.who.length : ''}</button>`)}<button type="button" class="ad" key="+" aria-label="Give it a face" data-tip="Give it a face" aria-expanded=${String(S.feel === m.id)} onclick=${() => { S.feel = S.feel === m.id ? null : m.id; paint() }}>${icon('smile', 18)}</button></span>${S.feel === m.id ? html`<span class="ldi all" key="all" role="group" aria-label="How it feels">${FACES.map((f) => html`<button type="button" aria-label=${`${f}, ${faceSays(f)}`} aria-pressed=${String(mine(f))} data-tip=${f} onclick=${() => feel(f)}>${face(f, 28)}</button>`)}</span>` : ''}`}</div>`
 }
 /** The newest thirty, and what was scrolled to before them: a new one doesn't push out the oldest under the eyes. */
 const shownOf = (l) => { let i = l.findIndex((m) => m.id === S.first); if (i < 0 || (stay.end && l.length - i < 30)) { i = Math.max(0, l.length - 30); S.first = l[i].id } return l.slice(i) }
@@ -101,7 +102,8 @@ function withAsks(l, asks) {
   const mark = (id) => { if (!told && id >= S.fresh) { told = true; out.push(newLine('div')) } }
   const put = (it) => { const m = /^k(\d+)$/.exec(idOf(it)); if (m) mark(Number(m[1])); out.push(line_(it)) }
   const rest = asks.toSorted((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)), out = []
-  for (const m of l) { while (rest.length && (rest[0].at ?? Infinity) < m.at) put(rest.shift()); if (m.kind === 'said' && m.creature !== null) mark(m.id); out.push(message(m)) }
+  let last = null, was = null
+  for (const m of l) { while (rest.length && (rest[0].at ?? Infinity) < m.at) put(rest.shift()); if (m.kind === 'said' && m.creature !== null) mark(m.id); out.push(message(m, out.length && out.at(-1) === last ? was : null)); last = out.at(-1); was = m }
   rest.forEach(put)
   return out
 }

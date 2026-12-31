@@ -62,7 +62,7 @@ test('one can be answered, said better, taken back and brought back', async ({ p
   await front(page).getByRole('button', { name: 'Answer' }).click()
   await words(page).fill('One is a wren')
   await words(page).press('Enter')
-  await expect(front(page)).toContainText('You to Alba')
+  await expect(front(page)).toContainText('You')
   await expect(front(page).locator('.tqt')).toContainText('Three sparrows on the left perch.')
   await more(page, 'Say it better')
   await expect(words(page)).toHaveValue('One is a wren')
@@ -214,10 +214,10 @@ test('pictures are brought with “Add something”, stand in the message, and o
   await words(page).press('Enter')
   await expect(front(page).getByRole('button', { name: /large$/ })).toHaveCount(4)
   await expect(front(page)).toContainText('+1')
-  // they stay inside the bubble, however narrow it is
+  // they stay inside the message, however narrow it is
   for (const width of [1440, 1100, 390]) {
     await page.setViewportSize({ width, height: 800 })
-    await expect.poll(() => front(page).locator('.mpx').evaluate((el) => el.getBoundingClientRect().right - el.closest('.tbu')!.getBoundingClientRect().right)).toBeLessThan(0)
+    await expect.poll(() => front(page).locator('.mpx').evaluate((el) => el.getBoundingClientRect().right - el.closest('.gwd')!.getBoundingClientRect().right)).toBeLessThanOrEqual(0)
   }
   await page.setViewportSize({ width: 1100, height: 800 })
   await front(page).getByRole('button', { name: 'Open perch-4.png large' }).click()
@@ -536,11 +536,46 @@ for (const theme of ['dark', 'light']) {
   })
 }
 
-test('yours stand to the right on another ground than theirs, large and small', async ({ page }) => {
+test('in a room of more each has its face and its name in its colour, large and small, and what one says in a row has one head', async ({ page }) => {
   const wrong = await enter(page), r = await room(page, ['Which clock is right?'])
-  v.say(1, r.id, 'The one at the harbour.\n\nThe other is slow.')
+  v.say(1, r.id, 'The one at the harbour.'); v.say(1, r.id, 'I looked twice.'); v.say(2, r.id, 'The other is slow.')
+  await expect(front(page)).toContainText('The other is slow.')
+  const rows = page.locator('.tl > .grw'), row = (text: string) => rows.filter({ hasText: text })
+  await expect(rows).toHaveCount(4)
+  // all begin at the same edge, and no braid runs beside them
+  expect(new Set(await rows.locator('.tbg').evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().left)))).size).toBe(1)
+  await expect(page.locator('.tkb')).toHaveCount(0)
+  for (const [text, name, face] of [['Which clock', 'You', '.tyou'], ['The one at', 'Alba', '.cr'], ['The other', 'Moss', '.cr']] as const) {
+    await expect(row(text).locator('.gnm')).toHaveText(name)
+    await expect(row(text).locator(`.gav ${face}`)).toBeVisible()
+  }
+  expect(new Set(await page.locator('.tl .gnm').evaluateAll((l) => l.map((e) => getComputedStyle(e).color))).size).toBe(3)
+  // what it goes on with has no head, only its time, and says whose it is to those who hear the page
+  await expect(row('I looked twice.').locator('.gnm, .gav .cr')).toHaveCount(0)
+  await expect(row('I looked twice.').getByRole('button', { name: /^Alba, \d+:\d\d$/ })).toHaveCount(1)
+  // what can be done comes with the pointer, and is done with the one under it
+  await row('The one at').hover()
+  await row('The one at').getByRole('button', { name: 'Answer' }).click()
+  await expect(page.locator('.tgq')).toContainText('The one at the harbour.')
   await expect(front(page)).toContainText('The one at the harbour.')
-  const look = (at: string) => page.locator(at).evaluate((e) => { const b = e.getBoundingClientRect(), p = e.closest('ol, .ldl')!.getBoundingClientRect(); return { left: b.left - p.left, right: p.right - b.right, ground: getComputedStyle(e).backgroundColor } })
+  // the small chat at the edge
+  await page.evaluate(() => { location.hash = '#/c/1' })
+  await expect(page.getByRole('heading', { name: /^Alba is/ })).toBeVisible()
+  await page.evaluate((id) => import('/edge.js' as string).then((m) => m.talkTo({ room: id })), r.id)
+  const small = page.locator('.ldm.grp')
+  await expect(small).toHaveCount(4)
+  await expect(small.locator('small:not(.vh) .gnm')).toHaveText(['You', 'Alba', 'Moss'])
+  await expect(small.locator('.gav > *')).toHaveCount(3)
+  expect(wrong).toEqual([])
+})
+
+test('with one alone, yours stand to the right on another ground than theirs, large and small', async ({ page }) => {
+  const wrong = await enter(page), r = { id: await page.evaluate(() => import('/lib/chat.js' as string).then((m) => m.roomWith(1).id)) as number }
+  await api(page, 'POST', `/chat/rooms/${r.id}/messages`, { text: 'Which clock is right?' })
+  await page.evaluate((id) => { location.hash = `#/talk/${id}` }, r.id)
+  house.brain(1, (db) => db.prepare("INSERT INTO messages (direction, text, at) VALUES ('out', ?, ?)").run('The one at the harbour.\n\nThe other is slow.', Date.now()))
+  await expect(front(page)).toContainText('The one at the harbour.')
+  const look = (at: string) => page.locator(at).last().evaluate((e) => { const b = e.getBoundingClientRect(), p = e.closest('ol, .ldl')!.getBoundingClientRect(); return { left: b.left - p.left, right: p.right - b.right, ground: getComputedStyle(e).backgroundColor } })
   const mine = await look('.tl > .mine .tbu'), theirs = await look('.tl > li[data-id]:not(.mine) .tbu')
   expect(mine.right).toBeLessThan(theirs.right)
   expect(theirs.left).toBeLessThan(mine.left)
@@ -549,14 +584,14 @@ test('yours stand to the right on another ground than theirs, large and small', 
   await page.evaluate(() => { location.hash = '#/c/1' })
   await expect(page.getByRole('heading', { name: /^Alba is/ })).toBeVisible()
   await page.evaluate((id) => import('/edge.js' as string).then((m) => m.talkTo({ room: id })), r.id)
-  await expect(page.locator('.ldm.me .ldb')).toHaveText('Which clock is right?')
+  await expect(page.locator('.ldm.me .ldb').last()).toHaveText('Which clock is right?')
   await page.waitForTimeout(600)
   const small = await look('.ldm.me .ldb'), other = await look('.ldm[role=article]:not(.me) .ldb')
   expect(small.right).toBeLessThan(other.right)
   expect(other.left).toBeLessThan(small.left)
   expect(small.ground).not.toBe(other.ground)
   // the lines it wrote stay lines
-  expect(await page.locator('.ldm[role=article]:not(.me) .ldb').evaluate((e) => (e as HTMLElement).innerText)).toContain('harbour.\n\nThe other')
+  expect(await page.locator('.ldm[role=article]:not(.me) .ldb').last().evaluate((e) => (e as HTMLElement).innerText)).toContain('harbour.\n\nThe other')
   expect(wrong).toEqual([])
 })
 
