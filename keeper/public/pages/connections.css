@@ -68,6 +68,8 @@
 .ghl { gap: var(--sp-2) } .ghl > .tg { justify-content: space-between } .ghl > .tg > .fd { width: 220px; height: var(--ctl); min-height: 0 }
 .ghr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, auto); column-gap: var(--sp-4); max-height: 560px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; margin: 0; padding: 0; list-style: none }
 .ghr > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 36px; border-top: 1px solid var(--line) } .ghr > li:first-child { border-top: 0 } .ghr > li:hover { background: var(--tone) } .ghr a { color: var(--t1); font-weight: var(--fw-2) }
+/* whose name GitHub shows, beside what they may do */
+.ghr.by { grid-template-columns: minmax(0, 1fr) 100px minmax(150px, auto); column-gap: var(--sp-2) } .ghh { display: grid; grid-template-columns: minmax(0, 1fr) 100px 150px; column-gap: var(--sp-2); color: var(--t3); font-size: var(--fs-1) } .ghh > span { padding: 0 var(--sp-2) } .ghh > span:first-child { grid-column: 2 }
 /* who can see the project: a filled label with a lock, or an outlined one; a phone has room for the picture alone */
 .ghnm { display: flex; align-items: center; gap: var(--sp-2); min-width: 0 } .ghnm > a { min-width: 0 }
 .ghv { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); height: 22px; padding: 0 var(--sp-2); border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); color: var(--t3); font: var(--fw-2) var(--fs-1)/1 var(--f-text) } .ghv.in { background: var(--tone); box-shadow: none; color: var(--t1) }
@@ -77,3 +79,4 @@
 .ghn { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3) } .ghg { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-5); padding-top: var(--sp-1); border-top: 1px solid var(--line) } .ghg > a.tx { display: inline-flex; align-items: center; gap: var(--sp-1) }
 .ghd > summary { min-height: var(--ctl); display: flex; align-items: center; color: var(--t2); cursor: pointer } .ghd > .cngt { max-width: 70ch }
 .m .ghl > .tg > .fd { width: 100% } .m .ghr { grid-template-columns: minmax(0, 1fr) auto; max-height: none } .m .ghr > li { min-height: 52px } .m .ghr .fd.csb { height: var(--ctl) } .m .ghr a { min-height: var(--ctl); line-height: var(--ctl) }
+.m .ghh { display: none } .m .ghr.by { grid-template-columns: minmax(0, 1fr) 1fr } .m .ghr.by > li > .ghnm { grid-column: 1 / -1 }

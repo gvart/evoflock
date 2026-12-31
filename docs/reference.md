@@ -1605,8 +1605,13 @@ There is no key to copy. Connect a second account the same way: each stands by i
 If an agent may use two accounts that both reach the same organization, git takes the first of them for it.
 
 **What an agent can do.** It uses git as it knows it (`git clone https://github.com/owner/project`, commit, `git push`) and has tools to list its projects, read issues and
-pull requests, see how the checks went, open an issue or a pull request, and comment. Its commits carry your address without your mailbox (`<number>+<name>@users.noreply.github.com`),
-and pull requests and comments appear in your name at GitHub.
+pull requests, see how the checks went, open an issue or a pull request, and comment. What it makes there is Evoflock's.
+
+**Whose name it carries.** Commits, pull requests and comments show `evoflock[bot]` at GitHub, and in the history of the project each commit has the name of the agent that made it.
+So you see at once what came from an agent, you can approve its pull requests yourself, and Evoflock appears among the contributors once its commits are on the main branch.
+Would you rather have it look like your own work in a project, choose "You" under "Shown as" on the page of the connection. Then all of it carries your name and your address without your mailbox
+(`<number>+<name>@users.noreply.github.com`). A change counts for what is made from then on. It starts with the next wake of an agent for commits, and at once for everything else.
+While evoflock.com has no key of the app (`GITHUB_APP_KEY`), or a home speaks to a site from before this, everything is done in your name and the choice isn't shown.
 
 **What it can never do,** whatever is set: push to the main branch, push tags, change or delete a branch that isn't its own, merge its own work, or change files below `.github/workflows`.
 Protect your main branch at GitHub too, as you would against a mistake of your own.
@@ -1630,6 +1635,8 @@ a branch pushed to a public project can be seen by everybody at once, and checks
 **Who holds the key.** Only your house. Git and the tools of an agent speak to a helper there (`keeper/src/github-git.ts`, `keeper/src/github-app.ts`), which reads what a push would change
 before GitHub gets it, and adds the key. evoflock.com finishes the sign-in and has the key made new every eight hours, because GitHub wants a secret for both that would be none in an app
 everybody can download. What it passes on is locked for your house, and it keeps nothing. Your projects never pass through it. If the site is away for longer than a key lasts, work at GitHub waits.
+To work as Evoflock the house gets another key there, for one project and one hour, when an agent changes something: the site first asks GitHub whether you may push to that project yourself.
+These keys are never written down. If the site can't be reached then, the push or the pull request is refused and the agent is told why; nothing goes out in your name instead. Reading still uses your own sign-in.
 A home brought back from a copy asks you to sign in again, because a key is made new only once.
 
 **To take it back,** remove the connection here, and at GitHub under [Applications](https://github.com/settings/installations).
@@ -1641,10 +1648,11 @@ A home brought back from a copy asks you to sign in again, because a key is made
 | `POST /api/connections/github`, `POST /api/connections/<id>/github` | begins a sign-in, new or again: `{url, state, direct}`. `direct`: the browser finds its way back by itself |
 | `GET /api/connections/github/<state>` | how far it is: `{made}`, the id of the connection or null, and `wrong` |
 | `POST /api/connections/signed` `{address}` | ends it with the address the browser came to. `GET /auth/github` does the same for the browser itself |
-| `GET /api/connections/<id>/projects` | its projects: `id`, `name`, `private`, `link`, `write` (your account may change it), `may` |
+| `GET /api/connections/<id>/projects` | its projects: `id`, `name`, `private`, `link`, `write` (your account may change it), `may`, `by` (`app` or `me`), and beside them `bot`, what Evoflock is called at GitHub, or null |
 | `PATCH /api/connections/<id>` `{projects: {"<id>": "alone" or "ask" or "look"}}` | the setting of single projects |
+| `PATCH /api/connections/<id>` `{by: {"<id>": "app" or "me"}}` | whose name GitHub shows in single projects |
 
-Tested with a stand-in for GitHub and real git, not yet with a real account.
+Signing in, clone, push and a pull request were tried with a real account. Working as `evoflock[bot]` was tried with a stand-in for GitHub and real git only.
 
 ## Telegram on your phone
 
