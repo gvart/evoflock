@@ -34,6 +34,8 @@ import { dropVoice, voiceRow } from '../lib/voice.js'
 import { staysSoon } from '../lib/temporary.js'
 import { APP, boxOf, entriesIn, idOf, isOpen, leaveWait, lineOf, linesIn, mark, said as saidThere, stops, wantWait } from '../lib/waiting.js'
 
+import { linkCards } from '../lib/link-cards.js'
+import { sign } from './connections-brands.js'
 const kept = { get: () => { try { return localStorage.getItem('room') } catch { return null } }, set: (id) => { try { localStorage.setItem('room', String(id)) } catch { /* private window */ } } }
 
 /** Goes into the room that the address names, or the one that was open last. */
@@ -159,7 +161,7 @@ const alone = (m) => (m.only ? html` <b class="tol">only to ${m.creature === nul
 const star = () => html`<span role="img" aria-label="Kept" class="tkp">${icon('star', 16, 2)}</span>`
 /** The faces on one that is not in front: small, to look at. */
 const felt = (m) => (m.faces.length ? html` <span class="tft" role="img" aria-label=${`Felt: ${m.faces.map((f) => f.face).join(', ')}`}>${m.faces.slice(0, 4).map((f) => face(f.face, 20))}</span>` : '')
-const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${aloud(m) ? media(m.files) : ''}${m.did?.report ? reportCard(m) : m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>` : ''}${choices(m)}${aloud(m) ? '' : media(others(m))}`}`
+const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${aloud(m) ? media(m.files) : ''}${m.did?.report ? reportCard(m) : m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>${linkCards(m.text, () => cx.draw(), { sign })}` : ''}${choices(m)}${aloud(m) ? '' : media(others(m))}`}`
 /** What can be done with the one in front; `small`: only the signs, in a room on a wide window. */
 function acts(cx, S, m, up, small) {
   const b = (text, pic, go_, o = {}) => html`<button type="button" class=${`acb${o.on ? ' on' : ''}`} aria-label=${text} data-tip=${small ? text : null} aria-pressed=${o.pressed ?? null} aria-expanded=${o.open ?? null} onclick=${go_}>${icon(pic, 18, o.thick)}${small || o.bare ? '' : text}</button>`

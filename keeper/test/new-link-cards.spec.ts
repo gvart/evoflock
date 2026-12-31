@@ -1,0 +1,48 @@
+import { expect, test } from '@playwright/test'
+import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
+import { voices } from './fixtures/voices.ts'
+
+let house: Demo, v: ReturnType<typeof voices>
+test.beforeAll(async () => { house = await demo(); v = voices(house, () => Date.now()) })
+test.afterAll(async () => { await house.close() })
+
+const PULL = 'https://github.com/gvart/tide-clock/pull/48'
+/** What the home answers for a link of a connected GitHub: the plugin's own card, with what its reads picked. */
+const CARD = { plugin: 'github', name: 'GitHub', card: 0, connection: { id: 'c1', name: 'gvart', icon: 'github' }, old: false, at: Date.now(),
+  show: [{ title: '{title}' }, { chip: '{state}' }, { text: '{from} into {into}' }, { person: '{by}' }, { checks: '{checks}' }, { number: '{files}', name: 'Files' }, { number: '{added}', name: 'Lines added' }, { number: '{removed}', name: 'Lines removed' }],
+  buttons: [{ name: 'See the changes', open: `${PULL}/files` }, { name: 'Open at GitHub', open: '{link}' }],
+  item: { link: PULL, title: 'fix: the clock shows <b>summer</b> time', state: 'Open', from: 'fix/summer', into: 'main', by: 'Robin', files: 3, added: 41, removed: 12,
+    checks: [{ name: 'lint', state: 'passed' }, { name: 'types', state: 'passed' }, { name: 'build', state: 'passed' }, { name: 'unit tests', state: 'running' }, { name: 'e2e', state: '' }] } }
+
+test('a link of something connected becomes its card under the message; any other link stays a link', async ({ page }) => {
+  const asked: string[] = []
+  await page.route('**/api/plugin-card?*', (route) => { const link = new URL(route.request().url()).searchParams.get('link')!; asked.push(link); return route.fulfill({ json: { card: link === PULL ? CARD : null } }) })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${house.base}/#/talk`)
+  await page.getByLabel('Password').fill(DEMO_PASSWORD)
+  await page.keyboard.press('Enter')
+  await page.locator('#page h1').waitFor()
+  const id = await page.evaluate(async () => (await (await fetch('/api/chat/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Cards', members: [1, 2] }) })).json()).room.id as number)
+  v.send(1, id, `The fix is up: ${PULL}. The docs are at https://example.com/docs.`, [])
+  await page.evaluate(() => import('/lib/chat.js' as string).then((m) => m.loadChat()))
+  await page.evaluate((n) => { location.hash = `#/talk/${n}` }, id)
+  const card = page.locator('.k-lcs .k-up')
+  await expect(card).toHaveCount(1)
+  await expect(card.locator('h3')).toHaveText('fix: the clock shows <b>summer</b> time')
+  await expect(card.locator('.k-who')).toContainText('GitHub')
+  await expect(card.getByRole('img', { name: '3 of 5 passed, 1 running' })).toBeVisible()
+  await expect(card.getByText('unit tests, running')).toBeVisible()
+  await expect(card.getByRole('link', { name: 'See the changes' })).toHaveAttribute('href', `${PULL}/files`)
+  await expect(card.getByRole('link', { name: 'Open at GitHub' })).toHaveAttribute('href', PULL)
+  // the words keep their links, and the card stays inside the column
+  await expect(page.getByRole('link', { name: 'https://example.com/docs' })).toBeVisible()
+  expect(asked.sort()).toEqual([PULL, 'https://example.com/docs'].sort())
+  const box = (await card.boundingBox())!
+  expect(box.width).toBeLessThanOrEqual(460)
+  await page.locator('.k-lcs').screenshot({ path: '/tmp/link-card.png' })
+  await page.screenshot({ path: '/tmp/link-card-page.png' })
+  // a phone: nothing goes sideways
+  await page.setViewportSize({ width: 360, height: 760 })
+  await expect(card).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+})

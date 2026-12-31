@@ -22,6 +22,7 @@ test('a link becomes the card of a signed-in service: asked where its key is, on
   const card = async (link: string, fresh = false) => { const r = await x.send({ do: 'connection-card', link, ...(fresh ? { fresh } : {}) }); assert.ok(r.ok, r.error); plain(r); return r.connect!.card }
   const got = (await card('https://pages.example/p/tide-clock'))!
   assert.deepEqual([got.plugin, got.name, got.card, got.connection.id, got.connection.name, got.item.id, got.item.link, got.old], ['pages', 'Pages', 0, id, 'Notion', 'tide-clock', 'https://pages.example/p/tide-clock', false])
+  assert.deepEqual([got.show, got.buttons], [[{ title: '{title}' }], []])
   // a link of nothing that is connected, and one that only looks like it
   assert.equal(await card('https://elsewhere.example/p/tide-clock'), null)
   assert.equal(await card('http://pages.example/p/tide-clock'), null)

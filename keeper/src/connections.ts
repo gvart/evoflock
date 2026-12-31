@@ -65,7 +65,7 @@ export type ConnectionView = { id: string; name: string; kind: string; kindName:
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
 export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May; /** as whom agents work there: as the app Evoflock, or in the person's name */ by: By }
 /** A link as the card of a plugin: which plugin and which of its cards, what its reads picked, and whether the service was silent so that this is what it said before. */
-export type CardView = { plugin: string; name: string; card: number; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
+export type CardView = { plugin: string; name: string; card: number; /** what the plugin's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
 export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
@@ -458,7 +458,8 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           const found = cardOf(pluginsHere().filter((p) => fits(p, x)), c.link)
           if (!found) continue
           const got = await cardItem(readerOf(dir, relay), x.id, found.plugin, found.card, found.vars, { fresh: c.fresh === true })
-          return yes({ card: got && { plugin: found.plugin.id, name: found.plugin.name, card: found.card, connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, item: got.item, old: got.old, at: got.at } })
+          const drawn = found.plugin.cards![found.card]!
+          return yes({ card: got && { plugin: found.plugin.id, name: found.plugin.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: itsKind(x).icon }, item: got.item, old: got.old, at: got.at } })
         }
         return yes({ card: null })
       }
