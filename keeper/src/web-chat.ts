@@ -354,6 +354,8 @@ export function chatRoutes(c: ChatContext) {
       chat().putAside(id, message)
       return true
     },
+    /** What is still being tried and switched on: every engine is told with its next call. */
+    tries(l: readonly string[]): void { if (JSON.stringify(chat().tries()) !== JSON.stringify(l)) chat().setTries(l) },
     /** Whether the owner does not want to be written to now. Without a chat nobody said so. */
     quiet: (): boolean => (made || existsSync(c.chatDb) ? isQuiet(chat().aboutMe(), c.now()) : false),
     /** The owner has read all that one on a paired host wrote. */

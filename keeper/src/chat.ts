@@ -64,14 +64,17 @@ export type Kind = keyof typeof KINDS
 export type BrainWord = { id: number; direction: 'in' | 'out'; text: string; at: number; readAt: number | null; n?: number | null; files?: string | null; answers?: number | null; /** a question of the creature: what to choose from, as [{text, file}] */ ask?: string | null; /** what a question is about and what stands still until the answer, as {about, stops}; or {settles}: these words take that question back */ brief?: string | null }
 type Choice = { text: string; file: string | null; /** one of several questions that a creature asks its owner at once: what it would take, what can be pressed, whether the answer is a file, and who needs it */ part?: true; suggest?: string; choices?: string[]; many?: true; wants?: 'file'; by?: string; /** the kind of a connection that the question asks for */ connect?: string }
 /** What a creature says of its question: the subject, and what cannot go on until it is answered. */
-export type Brief = { about?: string; stops?: string; /** two works of a draft that is trained: by this the lab knows whose is which (trainings.ts) */ which?: string; /** the lab made them, never a creature: which pair of how many, and what both had alike */ pair?: { n: number; of: number; minutes: number; programs: string[]; /** where A and B are not in the form that was asked for */ off?: [string | null, string | null] } }
+export type Brief = { about?: string; stops?: string; /** controls of its own for this question: the id of the page among the message's files, and how tall it stands in the chat */ panel?: string; tall?: number; /** two works of a draft that is trained: by this the lab knows whose is which (trainings.ts) */ which?: string; /** the lab made them, never a creature: which pair of how many, and what both had alike */ pair?: { n: number; of: number; minutes: number; programs: string[]; /** where A and B are not in the form that was asked for */ off?: [string | null, string | null] } }
 function briefOf(v: unknown): Brief & { settles?: number } {
   let b: Record<string, unknown> | null
   try { b = typeof v === 'string' ? JSON.parse(v) : null } catch { return {} }
   if (typeof b !== 'object' || b === null) return {}
   const about = line(b.about)?.slice(0, 60), stops = line(b.stops)?.slice(0, 200)
-  return { ...(about ? { about } : {}), ...(stops ? { stops } : {}), ...(typeof b.which === 'string' && /^[0-9a-f]{8}$/.test(b.which) ? { which: b.which } : {}), ...(b.pair ? { pair: b.pair as NonNullable<Brief['pair']> } : {}), ...(Number.isSafeInteger(b.settles) ? { settles: b.settles as number } : {}) }
+  return { ...(about ? { about } : {}), ...(stops ? { stops } : {}), ...(typeof b.which === 'string' && /^[0-9a-f]{8}$/.test(b.which) ? { which: b.which } : {}), ...(b.pair ? { pair: b.pair as NonNullable<Brief['pair']> } : {}), ...(Number.isSafeInteger(b.settles) ? { settles: b.settles as number } : {}),
+    ...(typeof b.panel === 'string' && /^[0-9a-f]{24}$/.test(b.panel) ? { panel: b.panel, tall: Math.min(PANEL_TALL[1], Math.max(PANEL_TALL[0], Number.isFinite(b.tall) ? Math.round(b.tall as number) : 320)) } : {}) }
 }
+/** How tall an agent's own controls may stand in the chat, in px. */
+export const PANEL_TALL = [160, 420] as const
 const MAX_PARTS = 8
 /** What a creature gives to choose from; null when that is no list of answers. */
 function choicesOf(v: unknown): Choice[] | null {
@@ -279,6 +282,12 @@ export class Chat {
     for (let i = 2; taken(free); i++) free = `${base} ${i}`
     return this.openRoom(free, ids)
   }
+  // ---- what is still being tried and switched on (setup.ts): kept here too, as the chat tells every engine
+  tries(): string[] {
+    const v = this.one("SELECT value FROM meta WHERE key = 'tries'")?.value
+    try { const l = typeof v === 'string' ? JSON.parse(v) as unknown : []; return Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string') : [] } catch { return [] }
+  }
+  setTries(l: readonly string[]): void { this.run("INSERT INTO meta VALUES ('tries', ?) ON CONFLICT DO UPDATE SET value = excluded.value", JSON.stringify(l)) }
   // ---- what the owner says of themselves
   aboutMe(): AboutMe {
     const v = this.one("SELECT value FROM meta WHERE key = 'me'")?.value
@@ -961,11 +970,11 @@ export class Chat {
     return !!l && this.one('SELECT 1 AS y FROM heard WHERE creature = ? AND life = ?', id, l.id) !== undefined
   }
   /** What is new for it after `after`, in order. */
-  next(me: Life, after: number, read: number): { events: Row[]; seen: number; more: boolean; rooms: { room: number; name: string; with: string[] }[]; person: AboutMe } {
+  next(me: Life, after: number, read: number): { events: Row[]; seen: number; more: boolean; rooms: { room: number; name: string; with: string[] }[]; person: AboutMe; tries: string[] } {
     this.run('INSERT INTO heard VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET read_n = max(read_n, excluded.read_n), called_at = excluded.called_at', me.creature, me.life, read, this.now())
     const rows = this.all('SELECT * FROM feed WHERE creature = ? AND life = ? AND n > ? ORDER BY n LIMIT ?', me.creature, me.life, after, FEED_PAGE)
     const events = rows.flatMap((f) => { const e = this.event(me, f); return e ? [e] : [] })
-    return { events, seen: (rows.at(-1)?.n as number | undefined) ?? after, more: rows.length === FEED_PAGE, rooms: this.roomsOf(me), person: this.aboutMe() }
+    return { events, seen: (rows.at(-1)?.n as number | undefined) ?? after, more: rows.length === FEED_PAGE, rooms: this.roomsOf(me), person: this.aboutMe(), tries: this.tries() }
   }
   /** The open rooms it is in, by their own numbers: for what goes by a room and not by its place in one's list. */
   roomIdsOf(me: Life): number[] { return this.all('SELECT m.room_id FROM members m JOIN rooms r ON r.id = m.room_id WHERE m.creature = ? AND m.life = ? AND m.left_at IS NULL AND r.closed_at IS NULL', me.creature, me.life).map((r) => r.room_id as number) }

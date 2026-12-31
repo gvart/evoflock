@@ -11,12 +11,12 @@ import { html } from '../lib/view.js'
 
 const PIC = {
   models: 'chip', connections: 'M8 12l4-4M7 9l-2 2a2.800 2.800 0 0 0 4 4l2-2M13 11l2-2a2.800 2.800 0 0 0-4-4L9 7', access: 'M7 9a3 3 0 1 0 .1 0M9.800 10.500L17 10.500M14 10.500v3M16.500 10.500v2',
-  computers: 'M3 4h14v9H3zM7 17h6M10 13v4', safety: 'M10 3l6 2v5c0 4-3 6-6 7c-3-1-6-3-6-7V5z', app: 'M3 6h14M3 14h14M7 4v4M13 12v4',
+  computers: 'M3 4h14v9H3zM7 17h6M10 13v4', safety: 'M10 3l6 2v5c0 4-3 6-6 7c-3-1-6-3-6-7V5z', app: 'M3 6h14M3 14h14M7 4v4M13 12v4', experimental: 'M8 3h4M9 3v5l-4 8h10l-4-8V3',
 }
-/** The six settings: [page, name, what is behind it]. */
+/** The settings (six, and what is still being tried): [page, name, what is behind it]. */
 const SIX = [
   ['models', 'Models', 'What they think with'], ['connections', 'Extensions', 'What they can reach'], ['access', 'Access', 'Who may do what, and helpers'],
-  ['computers', 'Environments', 'Where they run, and backup'], ['safety', 'Costs and safety', 'What it costs, who reads what'], ['app', 'This app', 'Look, phone, account, password'],
+  ['computers', 'Environments', 'Where they run, and backup'], ['safety', 'Costs and safety', 'What it costs, who reads what'], ['app', 'This app', 'Look, phone, account, password'], ['experimental', 'Experimental', 'What is still being tried'],
 ]
 /** The pages behind one of the six. */
 const UNDER = { backup: 'computers', packages: 'computers', costs: 'safety', features: 'app', phone: 'app', account: 'app', temporary: 'app' }
