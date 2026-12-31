@@ -11,7 +11,7 @@ const WORDS = { ok: 'passed', no: 'failed', go: 'running', '': 'waiting' }
 
 /** Whose it is, the first line of a card: the sign of a service or the face of an agent, its name, where it is from, and
  *  at the right what is live. `sign` is drawn by whoever knows it (sign() of a connection, creature() of an agent). */
-export const whose = ({ sign = '', name, from = '', right = '' }) => html`<div class="k-who">${sign}<b>${name}</b><span>${from}</span>${right}</div>`
+export const whose = ({ sign = '', name, from = '', right = '', head = 0 }) => html`<div class="k-who">${sign}${head === 2 ? html`<h2>${name}</h2>` : head === 3 ? html`<h3>${name}</h3>` : html`<b>${name}</b>`}<span>${from}</span>${right}</div>`
 /** Something goes on right now: the one dot that pulses, with a word. */
 export const live = (word) => html`<span class="k-live"><i aria-hidden="true"></i>${word}</span>`
 /** Checks as segments: each 'ok', 'no', 'go' (runs now, pulses) or '' (not yet). `label` says it in words. */
@@ -44,7 +44,7 @@ export function daybar(events, { from = 8, to = 18, now = null } = {}) {
   return html`<div class="k-day"><div>${events.map((e) => html`<i style=${`left:${at(e.start)}%;width:${r1(at(e.end) - at(e.start))}%${e.colour ? `;background:${e.colour}` : ''}`}></i><span style=${to - e.end < (to - from) * 0.2 ? `right:calc(${100 - at(e.start)}% + 7px)` : `left:calc(${at(e.end)}% + 7px)`}>${e.name}</span>`)}${now === null || now < from || now > to ? '' : html`<u aria-hidden="true" style=${`left:${at(now)}%`}></u>`}</div><p aria-hidden="true">${Array.from({ length: Math.max(1, Math.round(to - from)) }, (_, i) => html`<span>${from + i}:00</span>`)}</p></div>`
 }
 /** A number that matters, large, with what it is and how it compares: `tone` 'ok', 'need' or '' for the comparison. */
-export const num = (name, value, than = '', tone = '') => html`<div class="k-num"><span>${name}</span><b>${value}</b>${than ? html`<small class=${tone}>${than}</small>` : ''}</div>`
+export const num = (name, value, than = '', tone = '') => html`<div class="k-fig"><span>${name}</span><b class="k-num">${value}</b>${than ? html`<small class=${tone}>${than}</small>` : ''}</div>`
 /** What an agent says about it, in its own voice: `who` is its face, drawn by the caller. */
 export const says = (who, name, words) => html`<p class="k-says">${who}<span><b>${name}</b> <span class="k-vo">${words}</span></span></p>`
 /** One thing of a list of things to do. */
