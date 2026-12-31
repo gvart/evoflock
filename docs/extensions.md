@@ -216,3 +216,8 @@ under it the parts with their counts and lines. Drawn so far: `list`, `board`, a
 `curve`, `bars`, `timeline`, `gallery`); a part of another kind is left out. A choice `per` `project` is asked on that
 card and kept per project of the home; GitHub's `repo` is the repository the project's own page names, unless another one
 is chosen. When what is chosen for the whole connection changes, the choices per project are asked again.
+
+`first` works: a connection's page shows the person's own things at the service (the read of `first`, as lines or, with
+`show` `gallery`, as up to four pictures) and the sentences of `try`. A press on a sentence puts it into the chat box of an
+agent that may use the connection; nothing is sent by the press. Not built: the switches per added thing that the drawing
+shows.

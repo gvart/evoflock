@@ -119,6 +119,12 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
       else json(res, 200, b ? { ok: true } : { choices: r.connect?.choices ?? [] })
       return true
     }
+    // GET /api/extension-first?connection=<id>: the person's own things at the service, as its page shows them, and sentences to try
+    if (path === '/api/extension-first') {
+      if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
+      const r = await ask({ do: 'connection-first', id: q.get('connection') ?? '' })
+      json(res, 200, { first: r.ok ? r.connect?.first ?? null : null }); return true
+    }
     // GET /api/extension-strips?project=<number>&repo=<owner/name>: what the panels of connected extensions show in one project
     if (path === '/api/extension-strips') {
       if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }

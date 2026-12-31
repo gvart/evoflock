@@ -445,3 +445,20 @@ test('a connection whose extension asks for a team: the page asks which one, and
   await box.screenshot({ path: '/tmp/which-one.png' })
   expect(wrong).toEqual([])
 })
+
+test('a connection’s page shows your own things there, and a sentence to try goes into an agent’s chat box without being sent', async ({ page }) => {
+  const wrong = await enter(page, '#/connections')
+  const made = await add(page)
+  const id = made.about?.id ?? made.id
+  await call(page, 'PUT', `/connections/${id}/creatures/1`, { give: true })
+  await page.route('**/api/connections', async (route) => { if (route.request().method() !== 'GET') return route.fallback(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, connections: j.connections.map((c: { id: string }) => (c.id === id ? { ...c, adds: { name: 'GitHub', cards: true, tile: 'Wait for you', leave: null, chooses: false, first: true } } : c)) } }) })
+  await page.route('**/api/extension-first**', (route) => route.fulfill({ json: { first: { extension: 'github', name: 'GitHub', show: 'list', more: false, old: false, try: ['Which pull requests wait for me, and what does each change?', 'Tell me why the last build failed'],
+    items: [{ id: 1, number: 48, title: 'fix: the clock shows summer time', by: 'robin', at: new Date(Date.now() - 360_000).toISOString(), link: 'https://github.com/gvart/tide-clock/pull/48' }, { id: 2, number: 47, title: 'feat: a tide table for Lisbon', by: 'echo', at: new Date(Date.now() - 7_200_000).toISOString(), link: 'https://github.com/gvart/tide-clock/pull/47' }] } } }))
+  await page.goto(`${house.base}/#/connections/${id}`)
+  const box = page.getByRole('region', { name: 'From GitHub' })
+  await expect(box).toContainText('2 of yours'); await expect(box.getByRole('link', { name: 'fix: the clock shows summer time' })).toBeVisible()
+  await box.screenshot({ path: '/tmp/first-things.png' })
+  await box.getByRole('button', { name: 'Tell me why the last build failed' }).click()
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('textarea')].map((t) => (t as HTMLTextAreaElement).value))).toContain('Tell me why the last build failed')
+  expect(wrong).toEqual([])
+})
