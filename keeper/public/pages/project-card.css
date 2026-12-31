@@ -1,0 +1,11 @@
+/* a project as a card (project-card.js): on the page Work beside others, and wide at the head of its own page */
+.pjc h3 a { color: var(--t1) } .pjc h3 a:hover { text-decoration: underline; text-underline-offset: 3px } .pjc h3, .pjc h1, .pjg { overflow-wrap: anywhere }
+.pjc .k-steps { flex-wrap: wrap; gap: 5px } :is(.pjc:not(.wide), .m .pjc) .k-steps > li { gap: 5px } :is(.pjc:not(.wide), .m .pjc) .k-steps > li + li::before { width: 8px; margin-right: 0 } .pjm { flex: none; display: grid; place-items: center; width: 22px; height: 22px; color: var(--t2) }
+.pjp { height: 150px } .pjp > .k-tag { left: 12px; top: 12px; font-size: var(--fs-1) }
+.pjd { display: grid; gap: 6px; min-width: 0 } .pjd p { margin: 0 } .pjc .k-segs > .nd { background: var(--need) }
+.pjx { display: flex; align-items: center; gap: 14px; min-width: 0; padding: var(--sp-3) 14px; border-radius: var(--r-2); background: var(--raised) } .pjx > div { display: grid; min-width: 0; overflow-wrap: anywhere } .pjx b { font-size: var(--fs-2); font-weight: var(--fw-3) } .pjx .sm { color: var(--t2) }
+.pjt { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-1); color: var(--t2) } .pjt .ss { margin: 0 } .pjw { display: flex; flex: none } .pjw > * + * { margin-left: -7px }
+.pjc .k-says { color: var(--t1) } .pjc .k-says > :first-child { flex: none } .pjc .k-says > span { min-width: 0; overflow-wrap: anywhere }
+.pjc .k-out { display: inline-flex; align-items: center; gap: var(--sp-1) } .m .pjc .k-out { min-height: var(--ctl) } .m .pjc h3 a { display: flex; align-items: center; min-height: var(--ctl) }
+.pjc.wide { flex: none } .pjc.wide h1 { font-size: var(--fs-6); font-weight: var(--fw-4); line-height: 1.15 } .pjg { margin: 0; font: var(--fw-4) var(--fs-6)/1.15 var(--f-title); letter-spacing: -.02em } .m .pjc.wide h1, .m .pjg { font-size: var(--fs-5) }
+.pjs { display: flex; align-items: center; flex-wrap: wrap; gap: 14px var(--sp-5) } .pjs > * { flex: 1 1 280px } .pjs > .pjx { flex: 0 1 360px } .pjs > .pjx:only-child { flex-grow: 1 }

@@ -6,9 +6,9 @@ import { creature } from '../lib/creature.js'
 import { byId, nameOf, stateOf } from '../lib/house.js'
 import { pc, usd } from '../lib/jar.js'
 import { menuFor, openCx } from '../lib/menu.js'
-import { bar, chip } from '../lib/parts.js'
+import { bar, chip, num, whose } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
-import { date, DAY, midnight, weekday, when } from '../lib/time.js'
+import { ago, date, DAY, midnight, weekday, when } from '../lib/time.js'
 import { ask, dialog, icon, pick } from '../lib/ui.js'
 import { isTeam, teamSide, workOf } from './projects-team.js'
 import { html } from '../lib/view.js'
@@ -86,7 +86,7 @@ ${plan && cx.state.no === plan.id ? field(cx, plan, { label: 'What should be dif
 
 // ---- what needs the person, and no other project has
 export function endlessWants(cx, p, w) {
-  const box = (say, more, inside) => html`<section class="askb" key=${w.id}>${who(p.lead, 46)}<div class="jsx"><p class="jas">${say}</p><p class="sm">${more}</p></div>${inside}</section>`
+  const box = (say, more, inside) => html`<section class="askb" key=${w.id}>${whose({ sign: p.lead ? who(p.lead, 24) : '', name: p.lead ? nameIn(p.lead) : 'Nobody', from: ago(w.at), right: chip('Needs you', 'need') })}<div class="jsx"><p class="jas">${say}</p><p class="sm">${more}</p></div>${inside}</section>`
   if (w.id.startsWith('n')) {
     const l = able().filter((c) => !c.onTask), give = (id) => { const x = Number(id); return change(cx, (b) => patch(at(p), b), { body: { team: [...new Set([...p.team.map((t) => t.id), x])], lead: x }, words: `${nameOf(byId(x))} looks after it now.` }) }
     return box('Nobody looks after this now', 'Whoever did is not there any more. All that was tried and learned is kept for the next one.', pick({ value: '', label: 'Who looks after it', options: [{ value: '', label: 'Choose somebody' }, ...l.map((c) => ({ value: c.id, label: nameOf(c) }))], onchange: (v) => v && give(v) }))
@@ -111,26 +111,25 @@ function one(cx, p, s) {
 const FEW = 8
 function tried(cx, p, l) {
   const all = cx.state.all || l.length <= FEW + 2
-  return html`<section><h2 class="neh">What was tried <span>${p.endless.tried}</span></h2>${l.length ? html`<ul class="nel">${(all ? l : l.slice(0, FEW)).map((s) => html`<li key=${s.id}><button type="button" class="net nep" onclick=${() => one(cx, p, s)}><b>${s.title}</b><span class="sm">${s.learned || (s.result ? short(s.result, 160) : s.hope ?? '')}</span></button><span class="sm nea">${shortDay(s.handedAt ?? s.since)}</span>${came(s)}</li>`)}</ul>${all ? '' : html`<button type="button" class="tx" onclick=${() => cx.set({ all: true })}>Show ${l.length - FEW} more</button>`}` : html`<p class="sm nee">Nothing yet. What helped and what didn’t is kept here.</p>`}</section>`
+  return html`<section class="pjk"><h2 class="neh">What was tried <span>${p.endless.tried}</span></h2>${l.length ? html`<ul class="nel">${(all ? l : l.slice(0, FEW)).map((s) => html`<li key=${s.id}><button type="button" class="net nep" onclick=${() => one(cx, p, s)}><b>${s.title}</b><span class="sm">${s.learned || (s.result ? short(s.result, 160) : s.hope ?? '')}</span></button><span class="sm nea">${shortDay(s.handedAt ?? s.since)}</span>${came(s)}</li>`)}</ul>${all ? '' : html`<button type="button" class="tx" onclick=${() => cx.set({ all: true })}>Show ${l.length - FEW} more</button>`}` : html`<p class="sm nee">Nothing yet. What helped and what didn’t is kept here.</p>`}</section>`
 }
 const USED = { money: ['spent', (v) => usd(Math.round(v * 100) / 100 || v), '', ''], plan: ['week', pc, ' of the plan’s week', ''], time: ['hours', (v) => String(Math.round(v * 10) / 10), ' hours awake', ''] }
 function used(p) {
   const l = ['money', 'plan', 'time'].filter((k) => kindsOf(p).has(k)).map((k) => { const [f, say, what] = USED[k], most = p[KINDS_OF[k]]; return { part: most ? p[f] / most : null, says: `${p[f] > 0 ? say(p[f]) : 'Nothing'}${p[f] > 0 ? what : ''} used${most === null ? '' : `, of ${say(most)}`}` } })
   return l.map((x) => html`${x.part === null ? '' : bar(x.part)}<p class="sm">${x.says}</p>`)
 }
-const numbers = (l) => html`<dl class="nes">${l.map(([n, w]) => html`<div><dt>${w}</dt><dd>${n}</dd></div>`)}</dl>`
 function reports(p) {
   const l = p.endless.reports.filter((r) => r.text !== null)
   void dialog({ label: 'All reports', wide: true, view: (close) => html`<div class="jbp nex"><h2 class="dlh">Reports</h2>${l.map((r) => html`<article key=${r.id}><h3>${date(r.from)} to ${date(r.at)}</h3><p class="sm">${r.tried} tried, ${r.helped} helped</p><div>${rich(r.text)}</div>${files(r.files)}${workOf(null, p, r.work)}</article>`)}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button></div></div>` })
 }
-function side(cx, p, open) {
-  const e = p.endless, r = e.reports.find((x) => x.text !== null), over = OVER.includes(p.state)
-  return html`<aside class="nea2"><h2 class="lab">${over ? 'In all' : 'This week'}</h2>${numbers(over ? [[e.tried, 'tried'], [e.helped, 'helped']] : [[e.now.tried, 'tried'], [e.now.helped, 'helped'], [open, 'open']])}${over ? '' : html`<div class="neu">${used(p)}</div><div class="nec">${settings(cx, p)}</div>`}
+function side(cx, p) {
+  const e = p.endless, r = e.reports.find((x) => x.text !== null), over = OVER.includes(p.state), before = e.reports[0]
+  return html`<aside class="nea2"><section class="pjk"><h2 class="lab">${over ? 'In all' : 'This week'}</h2><div class="k-nums">${over ? num('Tried', e.tried, `${e.helped} of them helped`) : [['Tried', 'tried'], ['Helped', 'helped']].map(([name, k]) => num(name, e.now[k], before ? `${before[k]} the week before` : 'its first week', before && e.now[k] > before[k] ? 'ok' : ''))}</div>${over ? '' : html`<div class="neu">${used(p)}</div><div class="nec">${settings(cx, p)}</div>`}</section>
 ${r ? html`<section class="ner"><p class="neq"><span class="lab">Report</span><span class="sm">${when(r.writtenAt)}</span></p><div class="nex1">${rich(r.text)}</div><button type="button" class="tx" onclick=${() => reports(p)}>${e.reports.filter((x) => x.text !== null).length > 1 ? 'Read all reports' : 'Read it'}</button></section>` : over ? '' : html`<p class="sm">The first report comes ${soon(e.reportAt)}.</p>`}${isTeam(p) ? teamSide(cx, p, !over) : ''}</aside>`
 }
 export function endlessGoes(cx, p, w) {
   const l = here(p), open = l.filter((s) => s.state !== 'done'), over = OVER.includes(p.state), next = open.filter((s) => over || !busy(s)), asked = new Set(w.map((x) => x.step?.id))
   return html`${w.map((x) => wants(cx, p, x))}<div class="jrn ne"><div class="jrm">${nowBox(cx, p, open.filter((s) => busy(s) && !asked.has(s.id)))}
-${over && !next.length ? '' : html`<section><h2 class="neh">${over ? 'Not tried any more' : 'To try next'} <span>${next.length}</span></h2>${next.length ? ideas(cx, p, next) : html`<p class="sm nee">The list is empty. ${p.lead ? `${nameIn(p.lead)} adds what is worth trying the next time it wakes.` : ''}</p>`}${over ? '' : adds(cx, p)}</section>`}
-${tried(cx, p, l.filter((s) => s.state === 'done'))}${log(cx, p)}</div>${side(cx, p, next.length)}</div>`
+${over && !next.length ? '' : html`<section class="pjk"><h2 class="neh">${over ? 'Not tried any more' : 'To try next'} <span>${next.length}</span></h2>${next.length ? ideas(cx, p, next) : html`<p class="sm nee">The list is empty. ${p.lead ? `${nameIn(p.lead)} adds what is worth trying the next time it wakes.` : ''}</p>`}${over ? '' : adds(cx, p)}</section>`}
+${tried(cx, p, l.filter((s) => s.state === 'done'))}${log(cx, p)}</div>${side(cx, p)}</div>`
 }

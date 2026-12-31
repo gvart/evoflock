@@ -135,7 +135,7 @@ test('nothing is made up when a job is gone, and the way back leads to all work'
   const { id } = work.jobs.give({ text: 'Count the boats', who: 3 })
   await enter(page, `#/jobs/${id}`, { width: 390, height: 844 })
   await page.locator('#page').getByRole('link', { name: 'Work', exact: true }).click()
-  await expect(page.locator('.wtr').filter({ hasText: /Count the boats/ })).toBeVisible()
+  await expect(page.locator('.wjl').filter({ hasText: /Count the boats/ })).toBeVisible()
   await page.evaluate(() => { location.hash = '#/jobs/99999' })
   await expect(page.getByRole('heading', { name: 'This job is not there any more' })).toBeVisible()
 })
