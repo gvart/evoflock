@@ -147,7 +147,7 @@ test('Jira: a host with any first part, two ways to ask, items left out', () => 
   assert.deepEqual(after((p) => { p.cards[0].link = 'https://*.net/browse/{id}' }), [])
   assert.deepEqual(after((p) => { p.cards[0].link = 'https://a.*.net/browse/{id}' }), ['cards.0.link'])
   assert.deepEqual(after((p) => { p.reads.mine = [p.reads.mine, { ...p.reads.mine, tool: 'ListIssues', input: { filter: { assignee: { isMe: true } } } }] }), [])
-  assert.deepEqual(after((p) => { p.reads.mine = [p.reads.mine, { ...p.reads.mine, not: {}, pick: { id: 'id' } }] }), ['reads.mine.1'])
+  assert.deepEqual(after((p) => { p.reads.mine = [p.reads.mine, { ...p.reads.mine, not: {}, words: {}, pick: { id: 'id' } }] }), ['reads.mine.1'])
   assert.deepEqual(after((p) => { p.reads.mine.not = { state: ['Done', 'Canceled'] } }), [])
   assert.deepEqual(after((p) => { p.reads.mine.not = { colour: ['red'] } }), ['reads.mine.not.colour'])
 })
