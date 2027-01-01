@@ -1086,7 +1086,7 @@ pause took. `/api/now` has `pause.until` and `onCall`. The record is `pause.json
 **One day for many**: in `/api/many`, the step `{"creature":2,"do":"day","schedule":[…],"onCall":null}`. `null` leaves that as it
 is; its limits stay in any case, and `undo` gives each its own day back. `pause` takes `until` there too.
 
-**A chat with several agents** is a list: each has its face and its name in its own colour over what it says, and yours stand on blue. What one says within five minutes stands under one name; the time of each comes when the pointer is on it, with Answer, Feel and More. A chat with one agent has bubbles, yours to the right.
+**Every chat** is a list, with one agent as with several: each has its face and its name in its own colour over what it says, and yours stand on blue. What one says within five minutes stands under one name; the time of each comes when the pointer is on it, with Answer, Feel and More.
 
 **The box you write in** is plain while you type. While you speak, two strands show under it: one in the colour of whom you talk to, and a blue one that swings with your voice. Names of agents and drafts stand out in what you write. Pictures, videos, sounds and files are under the plus sign in Talk, and can be dropped or pasted into the box.
 

@@ -22,7 +22,9 @@ export const open = async (page: Page, hash: string) => { await page.evaluate((h
 export const api = <T = any>(page: Page, path: string, body?: unknown): Promise<T> => page.evaluate(async ([p, b]) => (await fetch(`/api${p}`, b === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).json(), [path, body] as [string, unknown]) as Promise<T>
 
 const weak = (page: Page) => page.evaluate(() => {
-  const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number), lum = (c: number[]) => c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i]!, 0)
+  // a colour made from another (oklch, oklab, color-mix) is not in red, green and blue: a pixel of it says what is seen
+  const dot = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+  const rgb = (c: string) => { if (c.startsWith('rgb')) return (c.match(/[\d.]+/g) ?? []).map(Number); dot.clearRect(0, 0, 1, 1); dot.fillStyle = c; dot.fillRect(0, 0, 1, 1); const [r, g, b, a] = dot.getImageData(0, 0, 1, 1).data; return [r!, g!, b!, a! / 255] }, lum = (c: number[]) => c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i]!, 0)
   const under = (e: Element | null): number[] | null => { for (; e; e = e.parentElement) { const s = getComputedStyle(e); if (s.backgroundImage !== 'none') return null; const c = rgb(s.backgroundColor); if ((c[3] ?? 1) === 1) return c } return [0, 0, 0] }
   return [...document.querySelectorAll('#page *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue!.trim()) && (e as HTMLElement).offsetParent && !e.closest('.vh,:disabled')).flatMap((e) => {
     const s = getComputedStyle(e), b = under(e)

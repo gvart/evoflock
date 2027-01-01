@@ -60,7 +60,10 @@ export async function fits(page: Page, widths = [320, 390, 640, 959, 960, 1100, 
 }
 /** Text that is too pale or too small to read, on a plain ground. */
 export const unreadable = (page: Page, within = '#page'): Promise<string[]> => page.evaluate((sel) => {
-  const rgba = (c: string) => { const n = c.match(/[\d.]+/g)?.map(Number) ?? []; return { c: n.slice(0, 3), a: n[3] ?? 1 } }
+  // a colour made from another (oklch, oklab, color-mix) is not in red, green and blue: a pixel of it says what is seen
+  const dot = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+  const seen = (c: string) => { if (c.startsWith('rgb')) return c; dot.clearRect(0, 0, 1, 1); dot.fillStyle = c; dot.fillRect(0, 0, 1, 1); const [r, g, b, a] = dot.getImageData(0, 0, 1, 1).data; return `rgba(${r}, ${g}, ${b}, ${a! / 255})` }
+  const rgba = (c: string) => { const n = seen(c).match(/[\d.]+/g)?.map(Number) ?? []; return { c: n.slice(0, 3), a: n[3] ?? 1 } }
   const lum = (c: number[]) => { const [r, g, b] = c.map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
   const out: string[] = [], walk = document.createTreeWalker(document.querySelector(sel)!, NodeFilter.SHOW_TEXT)
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
