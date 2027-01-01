@@ -13,7 +13,7 @@ import { date } from '../lib/time.js'
 import { icon, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { answerOf } from './genome-card.js'
-import { bring, colourFor, measure, partsIn, readAll } from './draft-parts.js'
+import { askShared, bring, colourFor, measure, partsIn, readAll } from './draft-parts.js'
 import { creature } from '../lib/creature.js'
 import { brainOf, brains } from './lab-parts.js'
 import { CATEGORIES, CATEGORY_TILES, CHOOSER, CHOSEN, cut, desk, deskState, labelOf, leave, LICENCES, MOST, theYes, there, wasPressed } from './publish-parts.js'
@@ -121,6 +121,7 @@ async function publish(cx) {
       if (lost.length) text = ` ${lost.join(' and ').replace(' and The', ' and the')} of its example ${lost.length > 1 ? 'were' : 'was'} not kept by evoflock.com, so the page shows the example without.`
     } catch (err) { text = ` ${whole ? 'The text of its page' : 'The picture, sound or film of its example'} was not saved (${err.message}); add it under “Manage”.` }
     say(`${r.state === 'waits' ? `${r.name} is there. Somebody at evoflock.com looks at it before others see it.` : `${r.name} is public now.`}${text}`, text ? { bad: true } : undefined)
+    void askShared().catch(() => {})
     cx.go('manage', { sub: r.slug })
   } catch (err) { if (id !== s.up?.id) void desk('drop', { id }).catch(() => {}); if (err.status !== 401 && !(await unkeyed(cx))) cx.set({ busy: false, wrong: err.message }) }
 }

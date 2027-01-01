@@ -15,6 +15,7 @@ import { agentCard, askGrades, FEW, keeperLine } from './agents-cards.js'
 import { foundBy, lookFor, stopLooking } from './agents-find.js'
 import { dayPaint } from './day-paint.js'
 import { draftsView, newestDrafts } from './drafts.js'
+import { askShared } from './draft-parts.js'
 import { heap } from './everyone-heap.js'
 import { bodyOf } from './evolution.js'
 import { groupBox } from './group-box.js'
@@ -172,8 +173,10 @@ export default {
     const [ties, works, roles, jobs, more, family] = await Promise.all([g('/chat/ties'), worksOf(l, cx.signal), g('/roles'), view === 'list' && l.some(comes) ? g('/jobs') : null,
       view === 'bodies' ? get('/society/evolution', cx.signal) : view === 'days' ? Promise.all(l.map(async (c) => [c.id, await quiet(of(c.id).get('/settings', cx.signal))])) : null, view === 'past' ? Promise.all([get('/family', cx.signal), rule(cx.signal)]).then(([f, r]) => ({ ...f, rule: r })) : view === 'list' && was.past === undefined ? g('/family') : null])
     if (view === 'drafts' || (view === 'list' && was.drafts === undefined)) { was.drafts = await get('/drafts', cx.signal).catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null }); takeDrafts(was.drafts) }
+    // which drafts are public already: asked beside the rest, once a minute at most, and drawn when it is known
+    if ((view === 'drafts' || view === 'list') && !(Date.now() - was.shared < 60_000)) { was.shared = Date.now(); void askShared().then(() => cx.draw(), () => {}) }
     if (view === 'published' && (!was.site || was.view !== view)) was.site = await loadPublished(cx)
-    const d = { view, drafts: was.drafts, site: was.site, ties, works, groups: roles?.groups ?? was.groups ?? [], jobs: jobs?.jobs ?? was.jobs, lives: was.lives, past: family ? pastOf(family.people).length : was.past }
+    const d = { view, drafts: was.drafts, site: was.site, shared: view === 'published' ? 0 : was.shared, ties, works, groups: roles?.groups ?? was.groups ?? [], jobs: jobs?.jobs ?? was.jobs, lives: was.lives, past: family ? pastOf(family.people).length : was.past }
     if (view === 'bodies') d.bodies = { rules: more.rules, by: new Map(more.creatures.map((x) => [String(x.creatureId), x.evolution])), locks: new Map([...works].map(([id, x]) => [String(id), x.lock])) }
     if (view === 'days') d.settings = new Map(more)
     if (view === 'past') { d.people = family.people; d.rule = family.rule; cx.data = d; void moreOf(cx, pastOf(d.people)) }

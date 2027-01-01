@@ -8,7 +8,7 @@ import { date } from '../lib/time.js'
 import { purpose } from '../lib/purpose.js'
 import { ask, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { bring, colourFor, drafted, inShort, madeBy } from './draft-parts.js'
+import { bring, colourFor, drafted, inShort, madeBy, sharedAs } from './draft-parts.js'
 import { letIt } from './on-task.js'
 
 const FEW = 6
@@ -27,7 +27,7 @@ function row(cx, d) {
   const s = cx.state, on = s.ticks.has(d.id), line = inShort(d.about, d.name), to = cx.href('draft', { sub: d.id })
   const words = html`<b>${d.name}</b><span class="dr-ab">${purpose(d)}<span class="el">${line || 'It doesn’t say what it does'}</span></span>`
   return html`<li key=${d.id} class="dr-row">${s.several ? html`<button type="button" class="dr-n" role="checkbox" aria-checked=${String(on)} onclick=${() => { if (on) s.ticks.delete(d.id); else s.ticks.add(d.id); cx.draw() }}><span class=${`agk${on ? ' on' : ''}`}>${on ? icon('check', 18) : ''}</span><span class="dr-f">${drafted(d.name, 44)}</span><span class="dr-w">${words}</span></button>`
-    : html`<a class="dr-n" href=${to}><span class="dr-f">${drafted(d.name, 44)}</span><span class="dr-w">${words}</span></a>`}${chipOf(d)}${s.several ? '' : html`<a class="btn" href=${to} aria-label=${`Wake ${d.name}`}>Wake</a>`}</li>`
+    : html`<a class="dr-n" href=${to}><span class="dr-f">${drafted(d.name, 44)}</span><span class="dr-w">${words}</span></a>`}${sharedAs(d.name) ? chip(sharedAs(d.name).state === 'waits' ? 'Sent to evoflock.com' : 'Published', 'ok') : ''}${chipOf(d)}${s.several ? '' : html`<a class="btn" href=${to} aria-label=${`Wake ${d.name}`}>Wake</a>`}</li>`
 }
 /** Wakes all that are ticked, one after the other, each with what its draft asks for. */
 async function wakeAll(cx, l) {
