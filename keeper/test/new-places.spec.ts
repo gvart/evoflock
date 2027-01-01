@@ -24,7 +24,7 @@ test('a project has its talk, its work and its whiteboards, and its head stands 
   const l = views(page, 'Birds on the balcony'), head = page.locator('#its .plc')
   await expect(l).toHaveText(['Talk', 'Work 2', 'Whiteboards'])
   await expect(page).toHaveURL(new RegExp(`#/talk/${room}$`))
-  await expect(page.locator('.body:not([inert]) #tw')).toHaveAttribute('placeholder', 'Write to everyone in Birds on the balcony')
+  await expect(page.locator('.body:not([inert]) #tw')).toHaveAttribute('placeholder', 'Write in Birds on the balcony')
   const box = await head.boundingBox()
   await l.nth(1).click()
   await expect(page).toHaveURL(new RegExp(`#/projects/${project}$`))

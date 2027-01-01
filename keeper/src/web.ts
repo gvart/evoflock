@@ -3077,7 +3077,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
   const chat = o.boardDb && o.keeperData && !o.mtls ? chatRoutes({
     live: (req, read, page) => { const origin = fromHere(req); return origin === null ? null : live.give(origin, '1', read, page) },
     ...((o.globalData ?? o.keeperData) ? { look: (raw: Buffer, x: { file: string; from: string | null; keep: boolean }) => proposed((o.globalData ?? o.keeperData)!, readFileSync(join(o.publicDir ?? fileURLToPath(new URL('../public/', import.meta.url)), 'tokens.css'), 'utf8'), raw, { ...x, now: (o.clock ?? systemNow)() }) } : {}),
-    chatDb: join(dirname(o.boardDb), 'chat.db'), boardDb: o.boardDb, now: o.clock ?? systemNow, json: say, readBody, people: afar ? withAfar(people, afar.people) : people, uses: (room): string | null => work?.uses(room) ?? null,
+    chatDb: join(dirname(o.boardDb), 'chat.db'), boardDb: o.boardDb, now: o.clock ?? systemNow, json: say, readBody, people: afar ? withAfar(people, afar.people) : people, uses: (room): string | null => work?.uses(room) ?? null, leads: (room): number | null => work?.leads(room) ?? null,
     ...(afar ? { afar: { of: afar, here: (host) => fed!.fed.hosts().some((h) => h.id === host && h.status === 'online'), pairedAt: (host) => fed!.hosts.byId(host)?.pairedAt ?? 0,
       talk: async (id, count, before) => { const v = await toHost(id, 'GET', `/messages?count=${count}&before=${before}`, undefined, 10_000); if (v.brain !== 'ok') throw new Error('its brain cannot be read'); return { life: typeof v.life === 'number' ? v.life : null, rows: readTalk(v.messages) } } } } : {}),
     ask: async (c, about) => {

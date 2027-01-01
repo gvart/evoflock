@@ -275,3 +275,22 @@ test("files that the words name are found in its home, and nothing else", () => 
   assert.deepEqual(named("I sent first.mp3", ["new/first.mp3"]), []);
   assert.deepEqual(named("index.js, key.txt, logo.png, gone.mp3, ../../etc/hosts.txt and https://example.com/plan.md"), []);
 });
+
+test("in a room with others only the one who answers is woken: by its person's words, or asked because of them", () => {
+  const { brain } = world();
+  const put = (n: number, x: object) => take(brain, START, next([inRoom(n, "said", x)]), true);
+  const last = () => pending(brain.db).at(-1)!;
+  put(1, { by: "person", text: "why is it red?", calls: "other", to: ["Moss"] });
+  assert.equal(calledInRoom(brain.db), false);
+  assert.deepEqual([last().person, last().line], [false, '(1) In "kitchen", your person, to "Moss" and not to you: why is it red?']);
+  put(2, { by: "creature", who: "Moss", text: "no idea" });
+  assert.equal(calledInRoom(brain.db), false);
+  put(3, { by: "creature", who: "Moss", text: "do you know?", calls: "ask" });
+  assert.equal(calledInRoom(brain.db), true);
+  assert.equal(last().person, true);
+  assert.match(last().line, /"Moss": "do you know\?" \["Moss" asks you this to answer your person: .* answers 3\./);
+  put(4, { by: "person", text: "and?" });
+  assert.equal(last().line, '(4) In "kitchen", your person: and?');
+  brain.setState("rooms", JSON.stringify([{ room: 1, name: "kitchen", with: ["Moss"] }]));
+  assert.match(roomsSection(brain)!, /expects one answer and not one from each of you/);
+});

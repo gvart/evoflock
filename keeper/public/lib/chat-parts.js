@@ -27,7 +27,7 @@ export const newLine = (tag = 'li') => { const in_ = html`${wave()}<span>New</sp
 
 /** Whether this goes on what the same one said just before, so that it needs no head of its own. Whatever
  *  a head has to tell (whom it answers, who alone gets it, that it was changed) gives it one. */
-export const goesOn = (m, was) => was?.kind === 'said' && String(m.creature) === String(was.creature) && m.at - was.at < 5 * MIN && dayKey(m.at) === dayKey(was.at) && !was.only
+export const goesOn = (m, was) => was?.kind === 'said' && String(m.creature) === String(was.creature) && m.at - was.at < 5 * MIN && dayKey(m.at) === dayKey(was.at) && !was.only && String(m.to ?? '') === String(was.to ?? '')
   && !(m.answers || m.only || m.aside || m.about || m.passed || m.editedAt || m.pinned || m.ask || m.asks)
 
 /** Said aloud: the sound comes first, and under it the words that were written down. */

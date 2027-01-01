@@ -216,6 +216,12 @@ export const migrations: string[] = [
   `
   ALTER TABLE messages ADD COLUMN brief TEXT;
   `,
+  // of words in a room with others: 'other', its person's words that another one answers; of another creature's words, that
+  // they wake this one: 'ask', 'hand' or 'back' (see chat.ts). null: as before, its person's words are for it and no others
+  `
+  ALTER TABLE heard ADD COLUMN calls TEXT;
+  ALTER TABLE heard ADD COLUMN for_whom TEXT;
+  `,
 ];
 
 function userVersion(db: DatabaseSync): number {

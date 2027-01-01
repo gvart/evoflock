@@ -4,7 +4,7 @@ import { chat, loadChat, openRooms, roomName, words } from '../lib/chat.js'
 import { creature } from '../lib/creature.js'
 import { byId, living as alive, nameOf } from '../lib/house.js'
 import { when } from '../lib/time.js'
-import { ask, dialog, did, icon, say } from '../lib/ui.js'
+import { ask, dialog, did, icon, pick, say } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
 
 const STARS = raw(Array.from({ length: 110 }, (_, i) => `<circle cx="${(i * 211 + 37) % 1440}" cy="${(i * 107 + ((i * i) % 23) + 10) % 480}" r="${(0.7 + (i % 4) * 0.35).toFixed(2)}" opacity="${(0.25 + (i % 5) * 0.13).toFixed(2)}"/>`).join(''))
@@ -31,10 +31,11 @@ const spoken = () => chat.creatures.filter((c) => !c.alone)
 /** Opens a room, or changes one that is open. Resolves with the id of the room, or null. `board`: a board is made instead,
  *  where nobody learns a name. */
 export function roomDialog(room = null, board = false) {
-  const was = new Set((room?.members ?? []).map((m) => String(m.creature))), S = { name: room?.name ?? '', about: '', in: new Set(was), new: [], busy: false, wrong: '' }
+  const was = new Set((room?.members ?? []).map((m) => String(m.creature))), S = { name: room?.name ?? '', about: '', /** who answers words that name nobody; '': whoever is there the longest */ lead: room?.ledBy === 'person' ? String(room.lead) : '', in: new Set(was), new: [], busy: false, wrong: '' }
   const list = [...(board ? living() : spoken()), ...(room?.members ?? []).filter((m) => !spoken().some((c) => String(c.id) === String(m.creature))).map((m) => ({ id: m.creature, name: m.name }))]
   const names = () => list.filter((c) => S.in.has(String(c.id))).map((c) => c.name)
   const title = room ? 'This room' : board ? 'New board' : 'Open a room'
+  const leads = () => (S.in.has(S.lead) ? S.lead : ''), idOf = (k) => list.find((c) => String(c.id) === k)?.id ?? null
   let n = 0
   return dialog({ label: title, view: (close, draw) => {
     const press = async (c) => {
@@ -51,7 +52,7 @@ export function roomDialog(room = null, board = false) {
       const ids = list.filter((c) => S.in.has(String(c.id))).map((c) => c.id)
       try {
         const add = ids.filter((i) => !was.has(String(i))), remove = [...was].filter((i) => !S.in.has(i)).map((i) => list.find((c) => String(c.id) === i).id)
-        const r = room ? await patch(`/chat/rooms/${room.id}`, { ...(S.name.trim() !== room.name ? { name: S.name.trim() } : {}), ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}) }) : await post(board ? '/boards' : '/chat/rooms', { name: S.name.trim(), members: ids, ...(board && S.about.trim() ? { about: S.about.trim() } : {}) })
+        const r = room ? await patch(`/chat/rooms/${room.id}`, { ...(S.name.trim() !== room.name ? { name: S.name.trim() } : {}), ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}), ...(room.ledBy !== 'project' && leads() !== (room.ledBy === 'person' ? String(room.lead) : '') ? { lead: idOf(leads()) } : {}) }) : await post(board ? '/boards' : '/chat/rooms', { name: S.name.trim(), members: ids, ...(!board && leads() ? { lead: idOf(leads()) } : {}), ...(board && S.about.trim() ? { about: S.about.trim() } : {}) })
         if (board) return close(r.board.id)
         await loadChat(); close(r.room.id)
       } catch (err) { S.busy = false; S.wrong = err.message; draw() }
@@ -66,7 +67,7 @@ export function roomDialog(room = null, board = false) {
 <div class="tkpk" role="group" aria-label="Who may come in">${list.map((c) => html`<button type="button" class="pkb" key=${c.id} aria-pressed=${String(S.in.has(String(c.id)))} onclick=${() => void press(c)}>${creature(byId(c.id) ?? c, 40)}<b class="el">${c.name}</b></button>`)}</div>
 ${S.new.length ? html`<p class="twa">${icon('warn', 19)}<span>${S.new.length === 1 ? `${name(S.new[0][0])} and ${name(S.new[0][1])} have never met here.` : `Some of them have never met here: ${S.new.slice(0, 4).map(([a, b]) => `${name(a)} and ${name(b)}`).join('; ')}${S.new.length > 4 ? ' and more' : ''}.`} In this room they learn each other’s names.</span></p>` : inside.length ? html`<p class="sm">${board ? 'Each gets a mask and a new name there, so nobody knows who is who.' : inside.length > 1 ? 'They know each other already.' : `Only ${inside[0]} will know that this room exists.`}</p>` : ''}
 <label class="vh" for="rnm">${board ? 'Name of the board' : 'Name of the room'}</label><input id="rnm" class="fd" maxlength="60" placeholder="Give it a name" autocomplete="off" value=${S.name} oninput=${(e, i) => { S.name = i.value; S.wrong = ''; draw() }}>${board ? html`<label class="vh" for="rab">What it is about</label><input id="rab" class="fd" style="margin-top:10px" maxlength="500" placeholder="What it is about, if you like" autocomplete="off" value=${S.about} oninput=${(e, i) => { S.about = i.value; S.wrong = ''; draw() }}>` : ''}
-<p class="twr" role="alert">${S.wrong}</p>
+${!board && inside.length > 1 ? html`<div class="twl"><b>Who answers</b>${room?.ledBy === 'project' ? html`<span class="sm">${name(room.lead)}, who leads the project</span>` : pick({ label: 'Who answers', value: leads(), onchange: (v) => { S.lead = String(v); draw() }, options: [{ value: '', label: 'Whoever is here the longest' }, ...list.filter((c) => S.in.has(String(c.id))).map((c) => ({ value: String(c.id), label: c.name }))] })}<p class="sm">One answers you, and asks the others when it has to. Name another one in your message, and that one answers.</p></div>` : ''}<p class="twr" role="alert">${S.wrong}</p>
 <div class="dlb">${room ? html`<button type="button" class="tx tcl" onclick=${shut}>Close this room</button>` : ''}<button type="button" class="btn qt" data-safe onclick=${() => close()}>Cancel</button><button type="submit" class="btn pri" ?disabled=${S.busy || !inside.length || !S.name.trim()}>${room ? 'Keep it so' : board ? 'Make it' : 'Open it'}</button></div></form>`
   } })
 }

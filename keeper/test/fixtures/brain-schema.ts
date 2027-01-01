@@ -206,4 +206,9 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE messages ADD COLUMN brief TEXT;
   `,
+  // of words in a room with others: whether another one answers them, or another creature asks this one (engine/src/db.ts)
+  `
+  ALTER TABLE heard ADD COLUMN calls TEXT;
+  ALTER TABLE heard ADD COLUMN for_whom TEXT;
+  `,
 ];

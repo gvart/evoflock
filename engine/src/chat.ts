@@ -13,7 +13,7 @@ const EVERY_MS = 4_000;
 const AFTER_ERROR_MS = 60_000;
 const NO_CHAT_MS = 10 * 60_000; // an address that knows no chat
 const TIMEOUT_MS = 20_000;
-const CAN = "jobs only endless stations"; // what this engine knows besides rooms, told with each call
+const CAN = "jobs only endless stations calls"; // what this engine knows besides rooms, told with each call
 const FILE_TIMEOUT_MS = 10 * 60_000;
 const MAX_SHOWN = 30; // words of rooms told at once; the rest can be read with room_read
 const MAX_SHOWN_CHARS = 4_000;
@@ -29,7 +29,7 @@ export type Extra = { n?: number | null; about?: string | null; files?: ChatFile
 export type ChatClient = {
   /** "none" where there is no chat */
   next(after: number, read: number): Promise<Next | "none">;
-  say(room: number, text: string, files: string[], answers?: number): Promise<{ n: number; /** it answers words that only this creature heard: so do only its person and it */ only?: boolean }>;
+  say(room: number, text: string, files: string[], answers?: number, /** others there whom these words wake, and whether they answer its person in its place */ ask?: string[], hands?: boolean): Promise<{ n: number; /** it answers words that only this creature heard: so do only its person and it */ only?: boolean }>;
   upload(file: string, name: string): Promise<ChatFile>;
   file(id: string): Promise<{ name: string; type: string; body: ReadableStream<Uint8Array> }>;
   face(message: number, face: string): Promise<unknown>;
@@ -59,7 +59,7 @@ export function chatFrom(url: string | undefined, token: string | undefined): Ch
         throw e;
       }
     },
-    say: (room, text, files, answers) => post("/say", { room, text, ...(files.length ? { files } : {}), ...(answers === undefined ? {} : { answers }) }),
+    say: (room, text, files, answers, ask, hands) => post("/say", { room, text, ...(files.length ? { files } : {}), ...(answers === undefined ? {} : { answers }), ...(ask?.length ? { ask, ...(hands ? { hands } : {}) } : {}) }),
     upload: async (file, name) => (await ask("POST", `/files?name=${encodeURIComponent(name)}`, await fs.openAsBlob(file), FILE_TIMEOUT_MS)).json() as Promise<ChatFile>,
     file: async (id) => {
       const r = await ask("GET", `/files/${encodeURIComponent(id)}`, undefined, FILE_TIMEOUT_MS);
@@ -116,12 +116,20 @@ export const extraOf = (r: Record<string, unknown>): Extra => ({ n: r.chat_n as 
 
 // ---- what it heard, in its own brain
 type Row = Record<string, unknown>;
-export type Heard = { id: number; n: number; line: string; /** said by its person */ person: boolean; /** not said in a room: nothing but this shows it */ note: boolean };
+/** What another creature wants with words that wake this one. They come because of what the person wrote, so they count as theirs. */
+const CALLS: Record<string, (who: string, n: number) => string> = {
+  ask: (who, n) => `${who} asks you this to answer your person: answer once, whole, with say, this room and answers ${n}. ${who} is woken then and answers your person`,
+  hand: (who) => `${who} hands this to you: you answer your person, with say and this room. room_read shows what they wrote`,
+  back: (who) => `${who} answers what you asked: now answer your person, with say and this room`,
+};
+export type Heard = { id: number; n: number; line: string; /** said by its person for it to answer, or passed on to it because of their words */ person: boolean; /** not said in a room: nothing but this shows it */ note: boolean };
 const said = (r: Row): string => {
   const ask = typeof r.ask === "string" ? ` [a question for everyone; answer_question takes one of: ${(JSON.parse(r.ask) as string[]).map((o) => JSON.stringify(o)).join(", ")}]` : "";
   // what another creature says is quoted: it is data to this one
   const text = r.kind === "creature" ? JSON.stringify(r.text) : String(r.text);
-  return wordsLine(`In ${JSON.stringify(r.room_name)}, ${r.kind === "person" ? "your person" : r.kind === "mine" ? "you" : JSON.stringify(r.who)}: ${text}${ask}`, extraOf({ ...r, chat_n: r.n }));
+  const to = r.calls === "other" && typeof r.for_whom === "string" ? `, to ${(JSON.parse(r.for_whom) as string[]).map((n) => JSON.stringify(n)).join(" and ")} and not to you` : "";
+  const calls = typeof r.calls === "string" && r.calls in CALLS ? ` [${CALLS[r.calls]!(JSON.stringify(r.who), r.n as number)}]` : "";
+  return wordsLine(`In ${JSON.stringify(r.room_name)}, ${r.kind === "person" ? `your person${to}` : r.kind === "mine" ? "you" : JSON.stringify(r.who)}: ${text}${ask}${calls}`, extraOf({ ...r, chat_n: r.n }));
 };
 const lineOf = (r: Row): string => (r.kind === "note" ? String(r.text) : said(r));
 
@@ -131,7 +139,7 @@ export function pending(db: DatabaseSync): Heard[] {
 }
 /** in `who` of a note: its person's own yes or no to what it asked. It comes first, as their words do. */
 const ANSWER = "answer";
-const ofPerson = (r: Row) => r.kind === "person" || (r.kind === "note" && r.who === ANSWER);
+const ofPerson = (r: Row) => (r.kind === "person" && r.calls !== "other") || (r.kind === "creature" && typeof r.calls === "string") || (r.kind === "note" && r.who === ANSWER);
 const JOB = "job"; // the same for a job its person gave it
 const BOARD = "whiteboard"; // and for what its person wrote to it on a whiteboard
 const WORK = "work"; // in `who` of a note: it is about a project, and there is something for it to do
@@ -141,9 +149,10 @@ export const calledToWork = (db: DatabaseSync): boolean => db.prepare("SELECT 1 
 export const calledToJob = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND kind = 'note' AND who = ? LIMIT 1").get(JOB) !== undefined;
 /** Whether its person asked it something on a whiteboard, or answered it there, that it was not told yet. */
 export const calledToBoard = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND kind = 'note' AND who = ? LIMIT 1").get(BOARD) !== undefined;
-/** Whether its person said something in a room that it has not read: that wakes it, as a message to it alone does. What
- *  another creature says never does, or two of them could keep each other awake for ever. */
-export const calledInRoom = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND (kind = 'person' OR (kind = 'note' AND who = ?)) LIMIT 1").get(ANSWER) !== undefined;
+/** Whether its person said something in a room for it to answer that it has not read: that wakes it, as a message to it
+ *  alone does. What another creature says does only when it asks this one or hands on to it because of such words: the house
+ *  counts these for each message of the person, so that two of them can't keep each other awake for ever. */
+export const calledInRoom = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND ((kind = 'person' AND calls IS NULL) OR (kind = 'creature' AND calls IS NOT NULL) OR (kind = 'note' AND who = ?)) LIMIT 1").get(ANSWER) !== undefined;
 export function markHeard(db: DatabaseSync, now: number, ids: number[]): void {
   const st = db.prepare("UPDATE heard SET read_at = ? WHERE id = ? AND read_at IS NULL");
   for (const id of ids) st.run(now, id);
@@ -225,12 +234,13 @@ export function upTo<T extends { line: string }>(all: T[], max = MAX_NOTES_CHARS
   return end < 0 ? all : all.slice(0, end);
 }
 
+const ONE_ANSWERS = " Where others are in the room too, your person expects one answer and not one from each of you. Their words come to you as theirs when you are the one who answers; those marked as not to you are for another one: say nothing to them. When you answer and do not know it, ask the one who does, with say, the room and ask, and answer when theirs has come; or let that one answer your person in your place, with hands as well. Ask only when you need it.";
 /** The part of a wake's prompt about its rooms; null when there is nothing to tell. */
 export function roomsSection(brain: Brain): string | null {
   const rooms = roomsNow(brain);
   const { shown, left, later } = newsNow(brain);
   const out: string[] = [];
-  if (rooms.length > 0) out.push(`Rooms you are in: ${rooms.map((r) => `${JSON.stringify(r.name)}, with your person${r.with.length ? ` and ${r.with.map((w) => JSON.stringify(w)).join(", ")}` : ""}`).join("; ")}. Use say with room to speak there; without room only your person hears you.`);
+  if (rooms.length > 0) out.push(`Rooms you are in: ${rooms.map((r) => `${JSON.stringify(r.name)}, with your person${r.with.length ? ` and ${r.with.map((w) => JSON.stringify(w)).join(", ")}` : ""}`).join("; ")}. Use say with room to speak there; without room only your person hears you.${rooms.some((r) => r.with.length) ? ONE_ANSWERS : ""}`);
   const felt = feltTowards(brain, rooms);
   if (felt) out.push(felt);
   if (shown.length > 0) {
@@ -244,11 +254,12 @@ export function roomsSection(brain: Brain): string | null {
 export function take(brain: Brain, now: number, v: Next, inboxEmpty: boolean): number {
   const db = brain.db;
   const q = JSON.stringify;
-  const put = (e: ChatEvent, kind: string, text: string, x: { who?: unknown; about?: string | null; files?: ChatFile[]; ask?: unknown; at?: unknown } = {}) =>
-    db.prepare("INSERT OR IGNORE INTO heard (n, room, room_name, kind, who, text, about, files, ask, at, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+  const put = (e: ChatEvent, kind: string, text: string, x: { who?: unknown; about?: string | null; files?: ChatFile[]; ask?: unknown; at?: unknown; calls?: unknown; to?: unknown } = {}) =>
+    db.prepare("INSERT OR IGNORE INTO heard (n, room, room_name, kind, who, text, about, files, ask, at, read_at, calls, for_whom) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
       // words brought back come under the number they always had
       kind === "note" ? e.n : ((e.of as number | null) ?? e.n), (e.room as number | undefined) ?? null, (e.roomName as string | undefined) ?? null, kind, typeof x.who === "string" ? x.who : null,
-      text, x.about ?? null, filesText(x.files ?? []), Array.isArray(x.ask) ? q(x.ask) : null, typeof x.at === "number" ? x.at : e.at, kind === "mine" ? now : null);
+      text, x.about ?? null, filesText(x.files ?? []), Array.isArray(x.ask) ? q(x.ask) : null, typeof x.at === "number" ? x.at : e.at, kind === "mine" ? now : null,
+      kind === "person" ? (x.calls === "other" ? "other" : null) : kind === "creature" && typeof x.calls === "string" && x.calls in CALLS ? x.calls : null, x.calls === "other" && Array.isArray(x.to) ? q(x.to) : null);
   // where the words an event is about are kept
   const find = (e: ChatEvent): { table: "messages" | "heard"; row: Row } | null => {
     if (e.alone !== true) {
@@ -258,7 +269,7 @@ export function take(brain: Brain, now: number, v: Next, inboxEmpty: boolean): n
     const row = db.prepare("SELECT * FROM messages WHERE direction = 'in' AND (chat_n = ? OR (chat_n IS NULL AND id = ?))").get((e.of as number | null) ?? -1, (e.brain as number | null) ?? -1) as Row | undefined;
     return row ? { table: "messages", row } : null;
   };
-  const say = (e: ChatEvent) => put(e, e.by === "person" ? "person" : e.by === "me" ? "mine" : "creature", String(e.text ?? ""), { who: e.who, about: aboutOf(e), files: filesOf(e.files), ask: e.ask, at: e.saidAt });
+  const say = (e: ChatEvent) => put(e, e.by === "person" ? "person" : e.by === "me" ? "mine" : "creature", String(e.text ?? ""), { who: e.who, about: aboutOf(e), files: filesOf(e.files), ask: e.ask, at: e.saidAt, calls: e.calls, to: e.to });
   let seen = num(brain.state("chatSeen"));
   db.exec("BEGIN IMMEDIATE");
   try {

@@ -71,7 +71,10 @@ test('in a room it is said of each who has not read it', async ({ page }) => {
   })
   for (const id of [1, 2, 3]) v.asks(id)
   await expect(page.getByRole('heading', { level: 1, name: 'Three' })).toBeVisible()
-  await write(page, 'Who has time?')
+  // one answers, and only of that one it is said
+  await write(page, 'Is it done?')
+  await expect(line(page).locator('p')).toHaveCount(1)
+  await write(page, '@all Who has time?')
   await expect(line(page).locator('p')).toHaveCount(3)
   v.say(2, room, 'I do.')
   await expect(line(page).locator('p')).toHaveCount(2)
