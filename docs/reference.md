@@ -1749,6 +1749,10 @@ here (up to 1600 points wide and 700 KB) and a sound may have 2 MB; both lose th
 with what they were made. evoflock.com keeps that one file and shows it under the example. A film is not kept there: put
 it on YouTube or a place like it and paste its address, and the page links to it.
 
+A draft that you published stays in the list of drafts, because it is still an agent you have not woken here. The list
+marks it "Published", and its page says which version is on evoflock.com and leads to "Manage". From there on its button
+reads "Publish a new version".
+
 #### When an agent prepared it
 
 An agent that wrote a draft can also write what its page says: what it is good at, where people find it, the text of the

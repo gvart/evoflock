@@ -14,6 +14,15 @@ export { colourFor, drafted } from '../lib/creature.js'
 export const inShort = (about, name) => { const t = (about ?? '').replace(/\s+/g, ' ').trim(), n = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), s = t.replace(new RegExp(`^(You are|I am|I’m|I'm) ${n}[.,:;]\\s*`, 'i'), ''); return s ? s[0].toUpperCase() + s.slice(1) : t }
 export const nameById = (id, name) => name ?? house.creatures.find((c) => String(c.id) === String(id))?.name ?? null
 export const writerOf = (d) => (d.by ? nameById(d.by.id, d.by.name) ?? `Agent ${d.by.id}` : null)
+let SHARED = []
+/** What this person has on evoflock.com, asked once a page and quietly: a draft that is public there says so, because
+ *  publishing leaves it a draft here. Without an account, or with the site away, nothing is said. */
+export async function askShared(signal) {
+  try { SHARED = (await get('/evoflock', signal)).state === 'in' ? (await get('/evoflock/mine', signal)).agents ?? [] : [] } catch (err) { if (err.status === 401 || err.name === 'AbortError') throw err }
+  return SHARED
+}
+/** The agent of that name there, if others see it or will: not one that was taken off, hidden or closed. */
+export const sharedAs = (name) => SHARED.find((a) => (!a.state || a.state === 'public' || a.state === 'waits') && a.name.trim().toLowerCase() === name.trim().toLowerCase()) ?? null
 export const madeBy = (d) => (d.how === 'grown' ? 'Made in a practice here' : d.how === 'brought' ? 'Brought by you' : `Written by ${writerOf(d)}`)
 
 // ---- all that is in it

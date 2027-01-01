@@ -175,6 +175,32 @@ test('several drafts are woken at once, each with what it asks for', async ({ pa
   } finally { await house.close() }
 })
 
+test('a draft that is public on evoflock.com says so in the list and on its page, and stays a draft', async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  write(house)
+  hub.how.shared.push({ name: 'Torwend', slug: 'torwend', latest: 2, downloads: 0, rating: null })
+  try {
+    await inApp(page, hub.base)
+    const wrong = await enter(page, house.base, '#/agents/drafts', 1440, 'dark')
+    // without an account nothing is said about it
+    await expect(page.getByRole('link', { name: 'Wake Torwend' })).toBeVisible()
+    await expect(page.locator('.dr-row .k-chip', { hasText: 'Published' })).toHaveCount(0)
+    await signIn(page, hub)
+    await page.goto(`${house.base}/#/agents/drafts`); await page.reload()
+    const row = page.locator('.dr-row', { hasText: 'Torwend' })
+    await expect(row.locator('.k-chip', { hasText: 'Published' })).toBeVisible()
+    await expect(page.locator('.dr-row .k-chip', { hasText: 'Published' })).toHaveCount(1)
+    await looks(page, 'drafts-published', 1440)
+    await page.getByRole('link', { name: 'Wake Torwend' }).click()
+    await expect(page.locator('.dr-pub')).toContainText('It is public on evoflock.com, version 2. It stays a draft here until you wake it.')
+    await expect(button(page, 'Publish a new version')).toBeVisible()
+    await looks(page, 'draft-published', 1440)
+    await page.locator('.dr-pub').getByRole('link', { name: 'Manage it there' }).click()
+    await expect(page).toHaveURL(/#\/manage\/torwend$/)
+    expect(wrong).toEqual([])
+  } finally { await house.close(); await hub.close() }
+})
+
 test('when the yes of this computer is gone while the page is open, the page asks for it again and says why', async ({ page }) => {
   const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
   write(house)
