@@ -173,6 +173,31 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
       return text("proposed as a card in your conversation. Your person tries it, keeps it or leaves it; if their home finds it hard to read, the card says why, and you can propose it again with that mended.");
     });
 
+  tool("propose_screen", `Propose a screen for your person’s app, made of the app’s own lists and boards: in the menu, or with every agent, or on every project. It shows only what their home holds itself: the agents, the work, what waits for them, the projects. It stands in your conversation as a card that says what the screen shows; your person tries it for half a minute, keeps it or leaves it, and nothing changes before. Use it when they ask for another view of their home or clearly miss one; not on your own for taste. You write no code for it.`,
+    {
+      name: z.string().min(1).max(30).describe("what the screen is called in the menu, such as Morning round"),
+      text: z.string().min(1).max(600).describe("one or two sentences: what the screen is for"),
+      place: z.enum(["menu", "agent", "project"]).describe("menu: one page for the whole home. agent: a page under every agent, with that agent’s things. project: a part of every project’s page, with its team’s things"),
+      parts: z.array(z.object({
+        name: z.string().min(1).max(30).describe("the heading of this part"),
+        shows: z.enum(["agents", "work", "waits", "projects"]).describe("agents: who lives there and how each is. work: the jobs. waits: what waits for your person. projects: the projects"),
+        as: z.enum(["list", "board"]).describe("list: one line each. board: grouped by state"),
+        empty: z.string().max(140).optional().describe("one sentence for when there is nothing to show"),
+      })).min(1).max(6),
+    },
+    async (a) => {
+      const slug = a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28) || "screen";
+      type P = { name: string; shows: string; as: string; empty?: string };
+      const parts = a.parts as P[], reads = Object.fromEntries([...new Set(parts.map((p) => p.shows))].map((k) => [k, { own: k }]));
+      const screens = [{ id: /^[a-z]/.test(slug) ? slug : `s-${slug}`, name: a.name.trim(), place: a.place, parts: parts.map((p) => ({ name: p.name.trim(), read: p.shows, show: p.as, ...(p.empty?.trim() ? { empty: p.empty.trim() } : {}) })) }];
+      const dir = path.join(home, "drafts"), at = path.join(dir, `${slug}-screen.look`);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(at, `${JSON.stringify({ format: "evoflock-look", v: 1, name: a.name.trim(), reads, screens }, null, 1)}\n`);
+      const files = await sendFiles(chat, config, [at]);
+      brain.say(a.text, wakeId, { files });
+      return text("proposed as a card in your conversation. Your person tries it, keeps it or leaves it; if their home can’t use it, the card says why, and you can propose it again with that mended.");
+    });
+
   tool("ask_person", "Ask your person something you need an answer to. It stands in your conversation as a card of its own and waits until they answer, so ask one thing per call; for several things that you need before a piece of work, use ask_all. choices are answers they can press, where it is a choice; each may have a file of yours, such as two sounds or pictures to pick between. They can always answer in their own words, and the card has a button You decide already, so give neither as a choice. Their answer comes as a message that says what it answers; go on with other things meanwhile. When they answer You decide, take what you would pick yourself and tell them what it was. When they settle it in other words of the conversation, take the question back with take_back_question.",
     { question: z.string().min(1).max(1000).describe("first the question itself, as one short sentence that ends with a question mark: it stands out as the title. What they need to know to decide comes under it after an empty line, in a few short sentences or as a list with one line for each choice, and last what you would take and why. Simple Markdown is shown formatted, as in say"), about, stops, files: z.array(z.string()).max(6).optional().describe("files of yours that the question is about, such as the recording or the picture: they stand beside it. Those of a choice go with the choice"), choices: z.array(z.object({ text: z.string().min(1).max(100), file: z.string().optional() })).min(2).max(6).optional() },
     async (a) => {

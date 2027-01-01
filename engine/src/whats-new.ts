@@ -75,6 +75,8 @@ export const NEWS: readonly New[] = [
     text: "Each step of a project is a ticket on a board that your person sees. Write on one with project_step, do comment, when you found something or answer what stands there. Whoever is in charge can say with project_board how soon a step is wanted, and arrange the project's first page." },
   { id: "one-answers", from: [434], when: (h) => h.person && h.rooms, tools: ["say.ask", "say.hands"],
     text: "In a room with several agents one answers your person, and the others keep still. When you are the one and need another, name it in ask of say; with hands it answers in your place." },
+  { id: "propose-screen", from: [438], when: (h) => h.person, tools: ["propose_screen", "propose_screen.name", "propose_screen.text", "propose_screen.place", "propose_screen.place=menu", "propose_screen.place=agent", "propose_screen.place=project", "propose_screen.parts"],
+    text: "propose_screen proposes a screen for your person's app, made of the app's own lists and boards: their agents, their work, what waits for them, their projects, in the menu, with every agent or on every project. It stands in your conversation as a card; they try it, keep it or leave it. Use it when they ask for another view of their home or clearly miss one." },
 ];
 
 /** state: the ids of what it was told, as a list */
