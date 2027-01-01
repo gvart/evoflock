@@ -23,17 +23,19 @@ import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, quietFro
 import { boundsLine, withBounds } from "./bounds.ts";
 import type { Bounds } from "./bounds.ts";
 import { WHITEBOARD, WHITEBOARD_ALONE, WHITEBOARD_NOW } from "./whiteboards.ts";
-import { CANVAS, buildPrompt, localZone, systemText, timeLine, withWork } from "./context.ts";
+import { CANVAS, SMALL_WINDOW, buildPrompt, localZone, systemText, timeLine, withWork } from "./context.ts";
 import { lockHome, lockLine, mindDue, mindIsBack, withLock } from "./lock.ts";
 import { NATURE, bornWith, readNature } from "./genes.ts";
 import type { LifeFacts } from "./context.ts";
+import { MAX_NEWS, MAX_NEWS_SMALL, NEWS, newsTold, whatsNew, type Has } from "./whats-new.ts";
 import { checkMind, dayEnd, dayLimit, keptMind, mindId, mindLine } from "./mind.ts";
 import type { Mind } from "./mind.ts";
 import { Asking, OFTEN_MS, SELDOM_MS } from "./purse.ts";
 import type { Left, Purse } from "./purse.ts";
 import { accountNames } from "./accounts.ts";
 import { ANSWERS_KEY, briefLine, HOLDS_KEY, retryAfter, STUMBLES_KEY, type Hold } from "./answer.ts";
-import { calledInRoom, calledToBoard, calledToJob, calledToWork, markHeard, newsNow, pending, readParcel, Rooms, upTo } from "./chat.ts";
+import { triesNow } from "./chat-tools.ts";
+import { calledInRoom, calledToBoard, calledToJob, calledToWork, markHeard, newsNow, pending, readParcel, Rooms, roomsNow, upTo } from "./chat.ts";
 import type { ChatClient, Extra } from "./chat.ts";
 import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
 import { OWN_MODEL_KEY, ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
@@ -92,6 +94,7 @@ type Running = {
   given?: number[]; // messages in its prompt: read only once the wake has really happened. Below 0: heard in a room (see read)
   notice?: { file: string; text: string }; // the same for a notice
   canvas?: string; // its prompt told it of its canvas
+  news?: string[]; // what counts as told of what is new, once this wake has really happened
   restedAt?: number; // when its rest was accepted, for one on another model than Claude
   callsAfter?: number; // tool calls that ended since then
   open: { id: string; call: string }[]; // tool calls that run, each with its name and input, of its newest answer: an earlier one whose result never came is over
@@ -212,6 +215,7 @@ export class Life {
   private outMs: number | null = null;
   private boardNews: BoardNews | null | undefined = undefined;
   private connections: string | undefined = undefined;
+  private kinds: string[] = []; // of what it was given to use outside
   private role: string | undefined = undefined;
   private jobs: string | undefined = undefined;
   private projects: string | undefined = undefined;
@@ -464,6 +468,7 @@ export class Life {
     const connections = connectionsFrom(c.dataDir, brain.state("name") ?? "");
     const given = await connections?.list();
     if (given !== null) brain.setState(CONNECTIONS_KEY, given?.length ? "1" : "");
+    this.kinds = (given ?? []).map((g) => g.kind);
     // answers since its last wake that really happened
     const told = brain.lastWakes(20, "wake").find((w) => w.status !== "limit" && w.status !== "error")?.startedAt ?? 0;
     this.connections = given === null && !brain.state(CONNECTIONS_KEY) ? undefined : [connectionLines(given), given?.length ? askedLines(await connections!.asked(), told) : undefined].filter(Boolean).join("\n") || undefined;
@@ -628,8 +633,10 @@ export class Life {
     let prompt: string;
     let unreadIds: number[] = [];
     let given: Running["notice"];
+    let news: string[] | undefined;
     if (!last || brain.state("born") !== "1") {
       // the birth text stays until a wake has really happened
+      news = NEWS.map((n) => n.id); // all of it is there from its first day
       const unread = brain.unread();
       unreadIds = unread.map((m) => m.id);
       const said = unread.map((m) => `\n\nA message from the person who made you: ${m.line}`).join("");
@@ -649,7 +656,10 @@ export class Life {
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       const rooms = this.rooms !== null && !livesAlone(c.dataDir);
       unreadIds = [...brain.unread().map((m) => m.id), ...(rooms ? toldNow(brain) : [])];
-      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, boards: this.boards, rooms, ...(rooms && this.d.projects && !this.place && !brief ? { work: [BIG_WORK, hiddenWork(brain, BIG), WHO_IS_AN_AGENT, hasDrafts(c.homeDir) ? TRAIN_IN_LAB : ""].filter(Boolean).join(" ") } : {}), wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lock, bounds: without, fresh, lifespan: lifeText.trim() || undefined, window: this.mind?.contextWindow, keep: (whole) => this.keepText(c, w.id, whole) });
+      // a mind that is put back would hear the same again after every night, and a short wake is for its person's words
+      const fresher = c.lock === "all" || brief || this.place ? null : whatsNew(brain, this.has(rooms, bounds.commands), this.mind?.contextWindow != null && this.mind.contextWindow < SMALL_WINDOW ? MAX_NEWS_SMALL : MAX_NEWS);
+      news = fresher?.ids;
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, news: fresher?.text, boards: this.boards, rooms, ...(rooms && this.d.projects && !this.place && !brief ? { work: [BIG_WORK, hiddenWork(brain, BIG), WHO_IS_AN_AGENT, hasDrafts(c.homeDir) ? TRAIN_IN_LAB : ""].filter(Boolean).join(" ") } : {}), wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lock, bounds: without, fresh, lifespan: lifeText.trim() || undefined, window: this.mind?.contextWindow, keep: (whole) => this.keepText(c, w.id, whole) });
       this.outMs = null;
     }
     journal.write("prompt", w.id, { system, prompt });
@@ -658,7 +668,7 @@ export class Life {
     this.onWakeHook();
     fs.mkdirSync(c.homeDir, { recursive: true });
     const ctrl = new AbortController();
-    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, open: [], readings: [], ending: endsAt === minutesEnd ? "quota" : null, last: isLast, ...(unreadIds.length > 0 ? { given: unreadIds, offered: new Set(unreadIds) } : {}), ...(given ? { notice: given } : {}), canvas };
+    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, open: [], readings: [], ending: endsAt === minutesEnd ? "quota" : null, last: isLast, ...(unreadIds.length > 0 ? { given: unreadIds, offered: new Set(unreadIds) } : {}), ...(given ? { notice: given } : {}), canvas, ...(news ? { news } : {}) };
     this.running = r;
     // left by an end that nobody saw: what was not marked read is in its prompt
     for (const f of ["", ".given"]) fs.rmSync(path.join(c.dataDir, WAKE_INBOX_FILE + f), { force: true });
@@ -1143,7 +1153,21 @@ export class Life {
     }
     const told = this.mind?.name ?? "";
     if (told !== (brain.state("mindTold") ?? "")) brain.setState("mindTold", told);
+    if (r.news) newsTold(brain, r.news);
     if (r.canvas) { brain.setState("canvasTold", "1"); if (this.d.whiteboards) brain.setState("whiteboardTold", "1"); }
+  }
+
+  /** What it can use, for what it is told is new. `rooms`: it is in the chat, and not on its own. */
+  private has(rooms: boolean, commands: boolean): Has {
+    const { brain } = this.d, person = rooms && brain.state("chat") === "1";
+    return {
+      person, commands, films: this.d.body.ffmpeg === true, connections: this.kinds,
+      projects: person && !!this.d.projects,
+      inProject: !!brain.state(PROJECTS_KEY),
+      rooms: roomsNow(brain).some((r) => r.with.length > 0),
+      role: brain.state(ROLE_KEY) === "1",
+      tries: triesNow(brain),
+    };
   }
 
   // the empty folder of its canvas, and the words that go with it; none where it cannot be made

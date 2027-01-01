@@ -2,6 +2,10 @@
 
 The app's pages are in `keeper/public` and their rules in `keeper/public/README.md`. Read that file before you touch a page. This file holds the look every new or changed screen must have.
 
+## Something new that agents can use
+
+Agents are told once what an update brought them. When you build something they can use (a tool, a way to start work, a service), add a sentence or two to `NEWS` in `engine/src/whats-new.ts`, in the same pull request. `engine/test/whats-new.test.ts` fails on a new tool nobody is told of, and before a release on any new feature; `docs/releasing.md` says more.
+
 ## The look: show the thing itself
 
 Vladlen chose this look on 2026-12-31, from the cards and tiles drawn for connections (GitHub, YouTube, Calendar, fal, Sentry, Notion, Linear), and asked for the whole app to follow it. Where an older rule and this one differ, this one wins.

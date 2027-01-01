@@ -83,7 +83,7 @@ export const CANVAS =
 /** The most a wake is told, in characters, without what its person wrote: that is never shortened. */
 export const MAX_CHARS = 24_000;
 const SMALL_CHARS = 12_000; // for a model that holds little at once
-const SMALL_WINDOW = 64_000; // tokens
+export const SMALL_WINDOW = 64_000; // tokens
 const MAX_MEMORIES = 8;
 
 /** A part of what a wake is told. One without `least` is always told whole. */
@@ -236,6 +236,7 @@ export function buildPrompt(i: {
   notice: string | null;
   mind?: string; // what it thinks with, when that is new to it
   canvas?: string; // its canvas, when that is new to it
+  news?: string; // what an update brought that it can use
   work?: string; // that what is big and asked for by its person is a project, where it can start one
   boards?: string; // the whiteboards it is on
   rooms?: boolean; // it has a chat with rooms: told of them and of what is new there
@@ -276,6 +277,7 @@ export function buildPrompt(i: {
   if (i.work) head.push(i.work);
   if (i.mind) head.push(i.mind);
   if (i.canvas) head.push(i.canvas);
+  if (i.news) head.push(i.news);
   head.push(`Body: ${describeBody(i.body)}`);
   const m = brain.mood();
   head.push(`Mood: ${m.word} (valence ${m.valence.toFixed(2)}, arousal ${m.arousal.toFixed(2)})${m.cause ? `, because ${m.cause}` : ""}.`);

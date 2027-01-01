@@ -1864,6 +1864,18 @@ open projects and whiteboards, and what was said between you and the one before 
 - `handed` in `GET /api/creatures` says who took over from whom (`from`, `to`), and `trouble` what did not come along.
 - A copy, one that comes only for a task, one that lives on its own and one on a paired computer cannot hand over.
 
+## What an agent is told after an update
+
+After an update an agent hears what is new for it: a few short lines in its next wake, each with what the new thing is and when to use it.
+
+- **Once.** What it was told is kept in its mind (`newsTold` in `state`), and counts only when that wake really happened.
+- **From every version it skipped.** The list (`engine/src/whats-new.ts`) begins with 0.24.0. An agent from before this hears all of it. At most 2,500 characters
+  stand in one wake, 1,200 with a model that holds little at once; the rest comes in the next one.
+- **Only what it can use.** Posting numbers need a connection for posts, handing over a project needs one that looks after others, and so on. When it can use
+  something only later, for example after you connect GitHub, it hears of it then.
+- **Who isn't told:** an agent born with this version or a later one, as all of it is there from its first day; one whose whole mind is put back every night, as it
+  would hear the same each morning; and nobody in a short wake that is only for answering you.
+
 ## Without the internet, or without programs
 
 Under **Settings, Costs and safety**, behind the tile with the shield, each creature has two switches: **Internet** and **Programs**. Both are on
