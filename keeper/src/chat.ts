@@ -43,6 +43,7 @@ export type People = {
   ids(): number[]
   name(id: number): string | null
   /** what one without a name goes by: its role (role-names.ts) */ role?(id: number): string | null
+  /** the name in the file it was woken from, which its person may have changed; null for one that came from no file */ bornAs?(id: number): string | null
   life(id: number): { id: number; /** null when that is not known here */ bornAt: number | null; alone: boolean; /** a copy of another one: it hears of no room */ copy?: true } | null | undefined
   /** null for one that lives here all the time; `agents`: others here may call it, too (on-task.ts) */ comes?(id: number): { agents: boolean } | null
   /** what its file said it has to have for its work (wants.ts); null for nothing */ wants?(id: number): Wants | null

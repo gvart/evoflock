@@ -27,14 +27,17 @@ export function membersOf(t: string | null): Member[] | null {
 const and = (l: string[]) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
 const HOW: Record<string, string> = { draft: 'a draft, not awake yet', site: 'on evoflock.com, not brought in yet' }
 
-export function teamNews(chat: Teams, people: Pick<People, 'ids' | 'name' | 'life'>): void {
+export function teamNews(chat: Teams, people: Pick<People, 'ids' | 'name' | 'life' | 'bornAs'>): void {
   const open = chat.teams()
   if (!open.length) return
-  const here = new Set(people.ids().filter((id) => people.life(id)).map((id) => clean(people.name(id) ?? '').toLowerCase()))
+  const low = (s: string | null | undefined) => clean(s ?? '').toLowerCase(), alive = people.ids().filter((id) => people.life(id))
+  const here = new Set(alive.map((id) => low(people.name(id))))
+  // whoever woke a draft may have given it another name: then it is here all the same, and is told of by the name it has now
+  const as = new Map(alive.flatMap((id) => { const was = low(people.bornAs?.(id)), is = clean(people.name(id) ?? ''); return was && is && was !== is.toLowerCase() ? [[was, is] as const] : [] }))
   for (const t of open) {
     const all = membersOf(chat.teamText(t.file))
     if (!all?.length) { chat.teamTold(t.id, true); continue }
-    const there = all.filter((m) => here.has(m.name.toLowerCase())), missing = all.filter((m) => !there.includes(m)), names = (l: Member[]) => and(l.map((m) => m.name))
+    const there = all.filter((m) => here.has(low(m.name)) || as.has(low(m.name))), missing = all.filter((m) => !there.includes(m)), names = (l: Member[]) => and(l.map((m) => (here.has(low(m.name)) || !as.has(low(m.name)) ? m.name : `${m.name} (now called ${as.get(low(m.name))})`)))
     if (!missing.length) {
       if (t.told) chat.tellAnswer(t.creature, `Now everyone of the team that your person said yes to is here: ${names(all)}. What waited for them can begin.`, true)
       chat.teamTold(t.id, true)

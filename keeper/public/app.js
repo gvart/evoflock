@@ -17,6 +17,7 @@ import { initPlaying } from './lib/playing.js'
 import { skeleton } from './lib/skeleton.js'
 import { did, icon, initUi, isPhone, keepFocus, say, still } from './lib/ui.js'
 import { initNative } from './lib/native.js'
+import { askShared, sharedWords } from './lib/published.js'
 import { purpose } from './lib/purpose.js'
 import { farSays, rests, stepNow } from './lib/work-card.js'
 import { draw, html, raw } from './lib/view.js'
@@ -108,7 +109,7 @@ function drafts(tip) {
   // the one that is open is always among the few
   const few = l.length <= DRAFTS ? l : l.filter((d, i) => i < DRAFTS - 1 - (open && l.indexOf(open) >= DRAFTS - 1 ? 1 : 0) || d === open)
   if (!l.length) return ''
-  return html`<div class="sdlb"><a class="tn" href=${href('agents', { sub: 'drafts' })} aria-current=${all ? 'page' : null} data-tip=${tip('All drafts')}>${icon('M5 3h7l3 3v11H5zM12 3v3h3', 20)}<span class="sdtx">Drafts</span><span class="sdtx sdct">${l.length}<span class="vh"> in all</span></span></a></div>${few.map((d) => html`<a class="tn sddr" key=${d.id} href=${href('draft', { sub: d.id })} aria-current=${open === d ? 'page' : null} data-tip=${tip(`${d.name}, a draft`)}>${drafted(d.name, 26)}<span class="sdnn"><span class="el">${d.name}</span><span class="vh">, a draft${atWork(lineOf(d)) ? ', in training' : ''}. </span>${purpose(d)}</span>${atWork(lineOf(d)) ? html`<span class="sddt on" aria-hidden="true"></span>` : ''}</a>`)}${few.length < l.length ? html`<a class="tn sdmo" href=${href('agents', { sub: 'drafts' })} data-tip=${tip(`${l.length - few.length} more drafts`)}>${icon('more', 20)}<span class="sdtx">${l.length - few.length} more<span class="vh"> drafts</span></span></a>` : ''}`
+  return html`<div class="sdlb"><a class="tn" href=${href('agents', { sub: 'drafts' })} aria-current=${all ? 'page' : null} data-tip=${tip('All drafts')}>${icon('M5 3h7l3 3v11H5zM12 3v3h3', 20)}<span class="sdtx">Drafts</span><span class="sdtx sdct">${l.length}<span class="vh"> in all</span></span></a></div>${few.map((d) => html`<a class="tn sddr" key=${d.id} href=${href('draft', { sub: d.id })} aria-current=${open === d ? 'page' : null} data-tip=${tip(`${d.name}, a draft`)}>${drafted(d.name, 26)}<span class="sdnn"><span class="el">${d.name}</span><span class="vh">, a draft${atWork(lineOf(d)) ? ', in training' : ''}${sharedWords(d.name) ? `, ${sharedWords(d.name)}` : ''}. </span>${purpose(d)}</span>${atWork(lineOf(d)) ? html`<span class="sddt on" aria-hidden="true"></span>` : sharedWords(d.name) ? html`<span class="sdpb" aria-hidden="true" data-tip=${sharedWords(d.name)}>${icon('check', 16)}</span>` : ''}</a>`)}${few.length < l.length ? html`<a class="tn sdmo" href=${href('agents', { sub: 'drafts' })} data-tip=${tip(`${l.length - few.length} more drafts`)}>${icon('more', 20)}<span class="sdtx">${l.length - few.length} more<span class="vh"> drafts</span></span></a>` : ''}`
 }
 /** The first line of a Mac's window, which has no title bar: room for its three buttons (in full screen the name stands there), and the way back and forward. */
 const topLine = (name) => { const way = window.navigation, arrow = (says, pic, can, go) => html`<button type="button" class="sdar" aria-label=${says} ?disabled=${!can} onclick=${go}>${icon(pic, 18)}</button>`; return html`<div class="sdtp">${name}<span class="gap"></span>${arrow('Back', 'back', way?.canGoBack ?? true, () => history.back())}${arrow('Forward', 'next', way?.canGoForward ?? true, () => history.forward())}</div>` }
@@ -389,6 +390,8 @@ async function enter() {
   $('pg').hidden = false; $('in').hidden = true
   void startChat()
   void askDrafts(); void askHome(); void askPlaces()
+  // asks the site, so only once at the start; the pages where it changes ask again
+  void askShared().catch(() => {})
   void loadLooks().catch(() => {})
   draftTimer ??= setInterval(() => { if (signedIn && !document.hidden) { void askDrafts(); void askPlaces() } }, 30_000)
   await open(); drawMenu()
