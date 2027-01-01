@@ -142,6 +142,26 @@ test('the Overview: numbers held against something, panels, arranged by hand, an
   expect(wrong).toEqual([])
 })
 
+test('in a conversation a ticket that is named is a card, and "#" offers the tickets to name', async ({ page }) => {
+  const wrong = await enter(house, page, `#/talk/${room}`, { width: 1440, height: 900 })
+  const box = page.locator('.body:not([inert]) #tw'), s = (await get(page)).steps[1]
+  await box.fill('Can we hear #voi')
+  const offered = page.getByRole('group', { name: 'Tickets to name' })
+  await expect(offered.getByRole('button')).toHaveText([/^TIDE-2Record the voiceTide clock film, /])
+  await offered.getByRole('button').click()
+  await expect(box).toHaveValue('Can we hear TIDE-2 ')
+  await expect(offered).toHaveCount(0)
+  await box.pressSequentially('before Friday?')
+  await page.keyboard.press('Enter')
+  const card = page.getByRole('link', { name: /^TIDE-2, Record the voice, / })
+  await expect(card).toContainText('Moss')
+  await expect(card).toContainText('TIDE-2, Tide clock film')
+  await card.click()
+  await expect(page).toHaveURL(new RegExp(`${at(`/board/${s.id}`)}$`))
+  await expect(page.getByRole('heading', { name: 'Record the voice', level: 1 })).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
 for (const theme of ['dark', 'light']) test(`the Overview, the board and a ticket fit a phone and a desk, ${theme}`, async ({ page }) => {
   const wrong = await enter(house, page, at(), { theme, width: 390, height: 844 })
   const s = (await get(page)).steps[0]
