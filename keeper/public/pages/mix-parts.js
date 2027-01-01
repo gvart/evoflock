@@ -82,8 +82,8 @@ export function childColours(kin, people = []) {
 }
 /** Everybody that can give something: who lives here, whose life is over, and the genomes that were brought. */
 export function givers(people = [], genomes = []) {
-  // a mix is made on this computer, so somebody on another one gives nothing
-  const alive = house.creatures.filter((c) => c.alive && !c.host && !c.birth).map((c) => ({ value: String(c.id), label: nameOf(c), alive: true }))
+  // a mix is made on this computer, so somebody on another one gives nothing; nor does one that has not woken yet
+  const alive = house.creatures.filter((c) => c.alive && !c.host && !c.birth && c.state !== 'waking').map((c) => ({ value: String(c.id), label: nameOf(c), alive: true }))
   const over = people.filter((p) => p.died).map((p) => ({ value: `${p.creature}@life-${p.life}`, label: `${p.name ?? 'Unnamed'}, ended` }))
   return [...alive, ...over, ...genomes.map((g) => ({ value: `genome@${g.id}`, label: `${g.name}, from a file` }))]
 }

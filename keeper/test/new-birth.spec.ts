@@ -196,3 +196,25 @@ test('one that has not woken yet has no mind to read: its pages say that, and it
   }
   expect(wrong).toEqual([])
 })
+
+test('a home with eight, one of a very long name: its top stays readable, it can’t be mixed before it woke, and the folded chat shows a face', async ({ page }) => {
+  const long = 'Donaudampfschifffahrtsgesellschaftskapit', wrong = await enter(page, '#/agents', { width: 1280, height: 800 })
+  const made = await page.evaluate(async (long) => {
+    const out: unknown[] = []
+    for (const name of [long, 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus']) out.push((await (await fetch('/api/creatures', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lifespanDays: 30, mode: 'with', runtime: 'container', boards: 'none', name }) })).json()).ok)
+    return out
+  }, long)
+  expect(made).toEqual(Array(7).fill(true))
+  await page.goto(`${house.base}/?again#/c/2`)
+  const h1 = page.locator('#page h1').filter({ hasText: long })
+  await expect(h1).toBeVisible()
+  // not one letter under the other
+  expect((await h1.boundingBox())!.height).toBeLessThan(180)
+  expect(await sideways(page)).toBe(false)
+  await expect(page.getByRole('link', { name: `Give ${long} a job` })).toHaveText('Give it a job')
+  await expect(page.getByRole('button', { name: /^Talk to / }).first()).toBeVisible()
+  await page.goto(`${house.base}/?again#/mix/2`)
+  await expect(page.getByText(`${long} has not been awake yet. It can be mixed`)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Someone new, from Alba' })).toBeVisible()
+  expect(wrong).toEqual([])
+})

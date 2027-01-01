@@ -1,7 +1,7 @@
 /* The window: the menu, the page under it, what lies over it. Below 960 px (or a wide window at 150% zoom) it is the phone's:
    <html class="m">, set in look.js. */
 html, body { height: 100%; overflow: hidden }
-#page { position: relative; flex: 1; min-height: 0; overflow: clip }
+#page { position: relative; flex: 1; min-height: 0; overflow: clip; overflow-wrap: break-word }
 #page > .body { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: auto; background: var(--bg); scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
 #page > .body:focus { outline: none }
 #page h1:focus { outline: none }
