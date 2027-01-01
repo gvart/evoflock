@@ -7,6 +7,7 @@ import { rich } from './rich.js'
 import { byId, house, living, nameOf } from './house.js'
 import { colourOf } from './creature.js'
 import { strand } from './strand.js'
+import { put, suggestAt, suggestKey } from './suggest.js'
 import { icon } from './ui.js'
 import { html } from './view.js'
 import { micButton } from './voice.js'
@@ -27,12 +28,6 @@ const FORMS = [
   { name: 'Bold', key: 'b', mark: '**', show: html`<b>B</b>` }, { name: 'Italic', key: 'i', mark: '*', show: html`<em>I</em>` }, { name: 'Struck out', mark: '~~', show: html`<s>S</s>` }, { name: 'Code', key: 'e', mark: '`', show: html`<code>&lt;/&gt;</code>` },
   { name: 'List', line: '- ', show: icon('M8 5h9M8 10h9M8 15h9M3.500 5h.1M3.500 10h.1M3.500 15h.1', 19) }, { name: 'Numbers', line: '1. ', show: html`<b>1.</b>` }, { name: 'Quote', line: '> ', show: icon('M4 4v12M8 6h9M8 10h9M8 14h6', 19) }, { name: 'Link', key: 'u', link: true, show: icon('M8.500 11.500l3-3M9 6l1.500-1.500a3.200 3.200 0 0 1 4.500 4.500L13.500 10.500M11 14l-1.500 1.500A3.200 3.200 0 0 1 5 11l1.500-1.500', 19) },
 ]
-/** Puts words in place of what is marked, so that the browser's own Undo knows of it. */
-function put(t, text, from, to) {
-  t.focus({ preventScroll: true })
-  if (!document.execCommand('insertText', false, text)) { t.setRangeText(text, t.selectionStart, t.selectionEnd, 'end'); t.dispatchEvent(new Event('input', { bubbles: true })) }
-  t.setSelectionRange(from, to)
-}
 function form(t, f) {
   const a = t.selectionStart, b = t.selectionEnd, v = t.value, marked = v.slice(a, b)
   if (f.link) { const at = /^https?:\/\/\S+$/.test(marked), text = at ? `[](${marked})` : `[${marked}](https://)`; return put(t, text, a + (at ? 1 : marked.length + 3), a + (at ? 1 : text.length - 1)) }
@@ -70,7 +65,8 @@ const along = (t) => { const m = t.previousElementSibling?.firstElementChild; if
 export function field({ S, id, room, label, holds, draw, key, send }) {
   const d = draftOf(room)
   const bar = S.form ? html`<div class="fmb" key="form" role="toolbar" aria-label="How it looks">${FORMS.map((f) => html`<button type="button" aria-label=${f.name} data-tip=${f.key ? `${f.name}, Ctrl ${f.key.toUpperCase()}` : f.name} ?disabled=${!!S.seen} onpointerdown=${(e) => e.preventDefault()} onclick=${(e, b) => { const t = b.closest('form').querySelector('textarea'); if (t) form(t, f) }}>${f.show}</button>`)}<button type="button" class="fms" aria-pressed=${String(!!S.seen)} ?disabled=${!S.seen && !d.text.trim()} onclick=${() => { S.seen = !S.seen; draw() }}>${icon('eye', 18)}${S.seen ? 'Write on' : 'See it'}</button></div>` : ''
-  return html`${bar}${S.form && S.seen ? html`<div class="fmv" key="seen" tabindex="0" aria-label="How it will look">${rich(d.text)}</div>` : html`<label class="vh" for=${id} key="label">${label}</label><div class="cmb" key="box">${marks(d.text)}<textarea id=${id} key="words" rows="1" maxlength="4000" placeholder=${holds} value=${d.text} onscroll=${(_e, t) => along(t)} oninput=${(e, t) => { typed(room, t.value); draw(); along(t) }} onpaste=${(e, t) => pasted(room, e, t)} onkeydown=${(e, t) => {
+  return html`${bar}${S.form && S.seen ? html`<div class="fmv" key="seen" tabindex="0" aria-label="How it will look">${rich(d.text)}</div>` : html`<label class="vh" for=${id} key="label">${label}</label><div class="cmb" key="box">${marks(d.text)}<textarea id=${id} key="words" rows="1" maxlength="4000" placeholder=${holds} value=${d.text} onscroll=${(_e, t) => along(t)} onclick=${(_e, t) => suggestAt(room, t, draw)} onkeyup=${(_e, t) => suggestAt(room, t, draw)} oninput=${(e, t) => { typed(room, t.value); d.pick = null; suggestAt(room, t); draw(); along(t) }} onpaste=${(e, t) => pasted(room, e, t)} onkeydown=${(e, t) => {
+    if (suggestKey(room, e, t, draw)) return
     const f = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && FORMS.find((x) => x.key === e.key.toLowerCase())
     if (f) { e.preventDefault(); return form(t, f) }
     if (e.key === 'Enter' && !e.isComposing) { if (e.shiftKey) return nextLine(e, t); e.preventDefault(); return send() }

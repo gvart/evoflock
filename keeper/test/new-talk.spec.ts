@@ -844,3 +844,33 @@ for (const phone of [false, true]) test(`of more new ones than fit, the first is
   }
   expect(wrong).toEqual([])
 })
+
+test('after “@” stands who is in the room, large and small: arrows choose, Enter takes the name and then sends', async ({ page }) => {
+  const wrong = await enter(page), r = await room(page), list = page.getByRole('group', { name: 'Who is here' })
+  await words(page).fill('')
+  await words(page).pressSequentially('Could you look, @')
+  await expect(list.getByRole('button')).toHaveText([/Alba/, /Moss/, /Pip/, /all/])
+  await words(page).press('ArrowDown'); await words(page).press('Enter')
+  await expect(words(page)).toHaveValue('Could you look, @Moss ')
+  await expect(list).toHaveCount(0)
+  await expect(page.locator('.body:not([inert]) .who1')).toHaveText('Moss answers')
+  // a mail address is no name; Escape closes the list and keeps the words; a whole name is sent at once
+  await words(page).pressSequentially('and me@'); await expect(list).toHaveCount(0)
+  await words(page).fill(''); await words(page).pressSequentially('@p'); await expect(list.getByRole('button')).toHaveText([/Pip/])
+  await words(page).press('Escape'); await expect(list).toHaveCount(0); await expect(words(page)).toHaveValue('@p')
+  await words(page).pressSequentially('ip'); await words(page).press('Enter')
+  await expect(front(page)).toContainText('@pip'); await expect(words(page)).toHaveValue('')
+  // commands by keyboard
+  await words(page).pressSequentially('/ho'); await words(page).press('Tab'); await expect(words(page)).toHaveValue('/how ')
+  await words(page).fill('')
+  // small, by mouse
+  v.say(2, r.id, 'I am here.')
+  await page.evaluate(() => { location.hash = '#/c/2' })
+  await page.evaluate(() => import('/lib/chat.js' as string).then((m) => m.loadChat()))
+  await page.getByRole('button', { name: `Talk to ${r.name}` }).click()
+  const small = page.getByLabel('Your words')
+  await small.pressSequentially('@al'); await list.getByRole('button', { name: 'Alba' }).click()
+  await expect(small).toHaveValue('@Alba ')
+  await expect(small).toBeFocused()
+  expect(wrong).toEqual([])
+})

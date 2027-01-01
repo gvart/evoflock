@@ -1,7 +1,7 @@
 // What the small chat at the edge and the page Talk both draw: words with their links, the commands while you type one, and
 // what came of a command.
 import { of } from './api.js'
-import { chat, commandsLike, draftOf, loadWords, takeBack, undoCommand } from './chat.js'
+import { chat, loadWords, takeBack, undoCommand } from './chat.js'
 import { byId, nameOf, refresh } from './house.js'
 import { media } from './media.js'
 import { bare, flat, inline } from './rich.js'
@@ -68,13 +68,6 @@ export const others = (m) => (m.asks ? m.files.filter((f) => !m.ask.some((o) => 
 /** One that sleeps can be woken from where it is written to. */
 export const canWake = (c) => !!c?.alive && !c.awake && !c.paused && !c.onCall && !c.birth
 export const wakeNow = (c) => did(() => of(c.id).post('/command', { do: 'wake-now' }), `${nameOf(c)} wakes up in a moment.`).then((ok) => ok && refresh())
-
-/** The commands that begin like what is typed, to choose from; '' when none is typed. `again`: draws and gives the focus back. */
-export function commandList(room, again) {
-  const d = draftOf(room), l = d.edit ? [] : commandsLike(d.text)
-  if (!l.length || (l.length === 1 && `/${l[0].word}` === d.text)) return ''
-  return html`<div class="lds" key="lds" role="group" aria-label="What you can ask for">${l.map((c) => html`<button type="button" onclick=${() => { d.text = `/${c.word} `; again() }}><b>/${c.word}</b><span>${c.say}</span></button>`)}</div>`
-}
 
 const DONE = { pause: 'on pause', go: 'goes on', wake: 'wakes up', rest: 'goes to rest', energy: 'has its energy', restart: 'starts again', save: 'saved' }
 const HOW = { paused: 'is on pause', awake: 'is awake', asleep: 'rests', 'long sleep': 'is in its long sleep', stopped: 'doesn’t run', unknown: 'gives no answer' }
