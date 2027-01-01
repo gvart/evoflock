@@ -8,7 +8,7 @@ import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { Barred, type Gate } from './access-gate.ts'
 import { openBrain, type BrainDb } from './brain-read.ts'
-import { Chat, MAX_FILE, No, type BrainWord, type FileRef, type Life, type People } from './chat.ts'
+import { Chat, No, type BrainWord, type FileRef, type Life, type People } from './chat.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { cleanName } from './brain-as.ts'
 import { canvasPath } from './canvas-serve.ts'
@@ -44,16 +44,18 @@ export function talkIn(db: BrainDb, count: number, before: number): BrainWord[] 
   return db.prepare(`SELECT id, direction, text, at, read_at AS readAt${has.has('chat_n') ? ', chat_n AS n, files, answers' : ''}${has.has('ask') ? ', ask' : ''}${has.has('brief') ? ', brief' : ''} FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?`).all(before, count).reverse() as BrainWord[]
 }
 
+/** So much more than it may send is read, and dropped. */
+const READ_ON = 400 * 1024 * 1024
 /** Takes the body of a request as one file. */
 export async function takeFile(chat: Chat, req: IncomingMessage, by: Life | null, name: string | null): Promise<FileRef> {
-  const room = chat.roomFor(by)
-  const tooBig = () => new No(room < MAX_FILE ? 'there is no room for more of your files here' : 'a file may be up to 100 MB', 413)
+  const { most: room, why } = chat.roomFor(by)
+  const tooBig = () => new No(why, 413)
   const id = chat.newFileId(), part = `${chat.fileAt(id)}.part`
   let size = 0
   const count = new Transform({ transform(b: Buffer, _e, done) {
     size += b.length
     // one that is too big is read on and dropped, so whoever sends it hears why; but not for ever
-    if (size > 4 * MAX_FILE) return done(tooBig())
+    if (size > Math.max(0, room) + READ_ON) return done(tooBig())
     done(null, size > room ? undefined : b)
   } })
   try {

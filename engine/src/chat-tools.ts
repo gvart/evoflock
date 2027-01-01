@@ -14,7 +14,7 @@ import type { Config } from "./config.ts";
 import { lookedAt } from "./film-tools.ts";
 
 const MAX_FILES = 20;
-const MAX_FILE = 100 * 1024 * 1024;
+const MAX_FILE = 1024 * 1024 * 1024;
 const MAX_SEEN = 5 * 1024 * 1024; // a picture up to this size is shown as it is brought
 const SEEN = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
@@ -38,7 +38,7 @@ export async function sendFiles(chat: ChatClient, config: Config, files: string[
     if (!st) throw new Error(`there is no file ${f}`);
     if (!st.isFile()) throw new Error(`${f} is not a file`);
     if (st.size === 0) throw new Error(`${f} is empty`);
-    if (st.size > MAX_FILE) throw new Error(`${f} is over 100 MB`);
+    if (st.size > MAX_FILE) throw new Error(`${f} is over 1 GB`);
     if (fs.realpathSync(p) === (fs.existsSync(config.accountsFile) ? fs.realpathSync(config.accountsFile) : null)) throw new Error("your passwords stay with you");
     return p;
   });
@@ -102,7 +102,7 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
   const stops = z.string().trim().min(1).max(200).optional().describe("only when work really stands still until the answer: what cannot go on, in one sentence. Leave it out for a question of taste, or when you can go on with what you would take yourself. Those with it are shown first");
   const briefOf = (a: { about?: string; stops?: string }) => ({ ...(a.about ? { about: a.about } : {}), ...(a.stops ? { stops: a.stops } : {}) });
 
-  tool("say", `Say something to your person, who reads it when they next look in. Or give room to say it in a room you are in: everyone there hears it, but only those you name in ask are woken for it. ${FORM} files are files of yours to send along (paths in your home, up to 100 MB each): whenever you write about a file, attach it to that same message, as a name or a path alone can't be opened there. One message about several files carries all of them. A web page (.html) is shown to your person as it looks, beside the conversation, but it can load nothing from the internet and keep nothing (no localStorage): put its styles, scripts and data into the one file, or attach the files it loads to the same message. answers is the number of the message you answer. If you need something from your person before you can go on, use ask_person instead: a question within a longer message is easily missed.`,
+  tool("say", `Say something to your person, who reads it when they next look in. Or give room to say it in a room you are in: everyone there hears it, but only those you name in ask are woken for it. ${FORM} files are files of yours to send along (paths in your home, up to 1 GB each): whenever you write about a file, attach it to that same message, as a name or a path alone can't be opened there. One message about several files carries all of them. A web page (.html) is shown to your person as it looks, beside the conversation, but it can load nothing from the internet and keep nothing (no localStorage): put its styles, scripts and data into the one file, or attach the files it loads to the same message. answers is the number of the message you answer. If you need something from your person before you can go on, use ask_person instead: a question within a longer message is easily missed.`,
     { text: z.string().min(1).max(4000), room: room.optional(), files: z.array(z.string()).max(MAX_FILES).optional(), answers: z.number().int().optional(),
       ask: z.array(z.string().min(1).max(60)).min(1).max(10).optional().describe("with room, while you answer something your person wrote there: names of others in the room whom you ask with these words. They are woken, answer you there, and you are woken when all of them have; then answer your person yourself"),
       hands: z.boolean().optional().describe("with ask: true when the ones you name answer your person themselves, in your place, and you are done with it") },
@@ -309,7 +309,7 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
       fs.mkdirSync(dir, { recursive: true });
       const { name, ext } = path.parse(path.basename(f.name) || "file");
       let size = 0;
-      const count = new Transform({ transform(b: Buffer, _e, done) { size += b.length; done(size > MAX_FILE ? new Error("the file is over 100 MB") : null, b); } });
+      const count = new Transform({ transform(b: Buffer, _e, done) { size += b.length; done(size > MAX_FILE ? new Error("the file is over 1 GB") : null, b); } });
       const part = path.join(dir, `.${a.id}.part`);
       try {
         await pipeline(Readable.fromWeb(f.body as any), count, fs.createWriteStream(part, { mode: 0o644 }));

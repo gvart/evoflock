@@ -392,3 +392,16 @@ test('talks between agents from before it was kept who opened them are found by 
   assert.deepEqual(again.rooms().map((r) => [r.name, r.among]), [['Alba and Moss, the garden', false], ['Alba and Pip', true]])
   again.close()
 })
+
+test('a file may be as large as a film; what an agent sent in all has a limit, and it hears what is left', () => {
+  const { chat, me } = world(), GB = 1024 ** 3
+  const all = chat.roomFor(null)
+  assert.ok(all.most >= 100 * 1024 ** 2 && all.most <= GB, String(all.most))
+  assert.match(all.why, all.most === GB ? /up to 1 GB/ : /nearly full: a file may be up to \d+ MB now/)
+  assert.deepEqual(chat.roomFor(me(1)), all)
+  for (let i = 0; i < 5; i++) chat.keep(chat.newFileId(), me(1), `cut-${i}.mp4`, i < 4 ? GB : GB - 50 * 1024 ** 2)
+  assert.deepEqual(chat.roomFor(me(1)), { most: 50 * 1024 ** 2, why: 'there is no room for more of your files here: 50 MB is left of 5 GB' })
+  chat.keep(chat.newFileId(), me(1), 'last.mp4', 50 * 1024 ** 2)
+  assert.match(chat.roomFor(me(1)).why, /nothing is left of 5 GB/)
+  assert.deepEqual(chat.roomFor(me(2)), all, 'only its own')
+})

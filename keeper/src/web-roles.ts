@@ -105,7 +105,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
       try { message = chat?.keepCommand(b.room, String(b.text).trim(), v) } catch (err) { console.error('web: keeping a command', err) }
       json(res, 200, { ...v, ...(message === undefined ? {} : { message }) })
     }
-    if (p.tool === 'room' && p.percent === undefined) return done({ ok: true, do: 'room', say: 'Nobody here has a limit for room on the disk: each may use what is free on this machine. Only the files it sends in the chat have one, of 2 GB; /room Alba 20% gives more.', results: [] })
+    if (p.tool === 'room' && p.percent === undefined) return done({ ok: true, do: 'room', say: 'Nobody here has a limit for room on the disk: each may use what is free on this machine. Only the files it sends in the chat have one, of 5 GB; /room Alba 20% gives more.', results: [] })
     if (p.tool === 'how') return done({ ok: true, do: 'how', results: p.who.map((id) => ({ creature: named(id), ok: true, how: house.how(id) })) })
     const results = []
     // one after the other: a save of many at once would keep the disk busy for all

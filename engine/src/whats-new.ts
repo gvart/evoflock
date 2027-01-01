@@ -77,6 +77,8 @@ export const NEWS: readonly New[] = [
     text: "In a room with several agents one answers your person, and the others keep still. When you are the one and need another, name it in ask of say; with hands it answers in your place." },
   { id: "propose-screen", from: [438], when: (h) => h.person, tools: ["propose_screen", "propose_screen.name", "propose_screen.text", "propose_screen.place", "propose_screen.place=menu", "propose_screen.place=agent", "propose_screen.place=project", "propose_screen.parts"],
     text: "propose_screen proposes a screen for your person's app, made of the app's own lists and boards: their agents, their work, what waits for them, their projects, in the menu, with every agent or on every project. It stands in your conversation as a card; they try it, keep it or leave it. Use it when they ask for another view of their home or clearly miss one." },
+  { id: "large-files", from: [444], when: (h) => h.person,
+    text: "A file you send, hand in or give along can have up to 1 GB now, before it was 100 MB. A long film goes whole and in its full quality: no need to cut it in parts or to make it smaller for that." },
 ];
 
 /** state: the ids of what it was told, as a list */
