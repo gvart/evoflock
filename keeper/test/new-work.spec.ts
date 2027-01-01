@@ -226,3 +226,20 @@ for (const theme of ['dark', 'light']) test(`everything fits and can be read at 
     }
   }
 })
+
+test('the box for a team stands at the top with all it asks, and at the foot again for one', async ({ page }) => {
+  const wrong = await enter(page, '#/work')
+  await what(page).fill('A book about the sea')
+  const pickWho = async (name: string) => { await page.getByRole('combobox', { name: 'Who does it' }).click(); await page.getByRole('option', { name }).click() }
+  await pickWho('A team, together')
+  await expect(page.getByRole('button', { name: 'Make the plan' })).toBeInViewport({ ratio: 1 })
+  await expect(what(page)).toBeFocused()
+  await expect(page.locator('.wkf_')).toHaveCount(0)
+  await pickWho('Whoever fits best')
+  await expect(page.locator('.wkf_').getByRole('button', { name: 'Give it' })).toBeInViewport({ ratio: 1 })
+  // what is said about it does not lie over the box
+  await page.getByRole('button', { name: 'Give it' }).click()
+  const said = await page.locator('.cxt').boundingBox(), box = await page.locator('.wkf_ form').boundingBox()
+  expect(said!.y + said!.height).toBeLessThanOrEqual(box!.y)
+  expect(wrong).toEqual([])
+})

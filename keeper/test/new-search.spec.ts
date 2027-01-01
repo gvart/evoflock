@@ -119,6 +119,6 @@ test('what was said stands in the results as words, without signs for its form',
   await page.evaluate(() => fetch('/api/chat'))
   await page.keyboard.press('Control+k')
   await field(page).fill('harbours')
-  await expect(row(page, /harbours/)).toContainText('“I compared three harbours: Place, High, Dover, 06:12”')
+  await expect(row(page, /three harbours/)).toContainText('“I compared three harbours: Place, High, Dover, 06:12”')
   expect(wrong).toEqual([])
 })

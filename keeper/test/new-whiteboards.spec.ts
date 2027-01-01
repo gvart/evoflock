@@ -22,6 +22,8 @@ test('the list: nothing yet, a new whiteboard with agents on it, and each agentâ
   await expect(page.getByRole('heading', { name: 'No whiteboard yet' })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'What you see of everything' }).getByRole('link', { name: 'Whiteboards' })).toHaveAttribute('aria-current', 'page')
   await page.getByRole('button', { name: 'New whiteboard' }).first().click()
+  // the faces beside the names have their own shape
+  expect(await page.locator('.wbwho .cr').evaluateAll((l) => l.every((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.width < 1.5 * r.height }))).toBe(true)
   const box = page.getByRole('dialog', { name: 'A new whiteboard' })
   await expect(box.getByRole('button', { name: 'Make it' })).toBeDisabled()
   await box.getByLabel('What it is called').fill('The Lighthouse Keeper')
