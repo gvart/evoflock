@@ -186,8 +186,9 @@ const firstConfig = (() => { try { const c = JSON.parse(readFileSync(join(dataDi
 const keeperGid = process.getgid!()
 const memoryLimit = (() => { try { return /\bmemory\b/.test(readFileSync('/sys/fs/cgroup/cgroup.controllers', 'utf8')) } catch { return false } })()
 if (!memoryLimit) console.error('the kernel has no memory controller: creatures in containers run without a memory limit')
-// programs of extensions from repositories: only where it is switched on by hand, until one has run in a real container of every kind of home
-if (process.env.EXTENSION_PROGRAMS === 'on') useBoxes(new Boxes({ runtime: RUNTIME, image: IMAGE, memoryLimit, env: runtimeEnv() }))
+// programs of extensions from repositories run in their closed box (extension-box.ts). EXTENSION_PROGRAMS=off in the
+// helper's settings switches that off for a home, and they show nothing there
+if (process.env.EXTENSION_PROGRAMS !== 'off') useBoxes(new Boxes({ runtime: RUNTIME, image: IMAGE, memoryLimit, env: runtimeEnv() }))
 const WALL_FILE = join(roots.envDir, RULES)
 const wall = makeWall({ dir: MODELS_DIR, keeperData, ports: [BOARD_PORT, RELAY_PORT], bareUid: process.env.BARE_HOST === 'off' ? null : owner.uid, raise: (rules) => { mkdirSync(roots.envDir, { recursive: true, mode: 0o700 }); raise(WALL_FILE, rules) } })
 const containers = containerHost({

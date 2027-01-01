@@ -10,7 +10,7 @@ const mono = (l) => l.map((t) => html`<code class="k-mono" key=${t}>${t}</code> 
 const row = (name, value) => html`<div class="cnrr"><dt>${name}</dt><dd>${value}</dd></div>`
 
 /** What a person reads before the yes. Without problems: everything it reaches and adds. With them: only what is wrong. */
-export function sheet(l, close) {
+export function sheet(l, close, programs = false) {
   const r = l.reach, a = l.about, app = r && (r.app.look || r.app.arrange || r.app.screens.length || r.app.frame)
   if (!a) return html`<h2 class="dlh">It can’t be added</h2><p class="dlt">The file at ${short(l.from)} is not as an extension must be.</p><ul class="cnrp">${l.problems.slice(0, 8).map((p) => html`<li key=${`${p.at} ${p.says}`}><code class="k-mono">${p.at || 'the file'}</code> ${p.says}</li>`)}</ul>${l.problems.length > 8 ? html`<p class="sm">and ${l.problems.length - 8} more</p>` : ''}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(false)}>Close</button></div>`
   return html`<h2 class="dlh">Add “${a.name}”?</h2><p class="cnn">${icon('warn', 18)}<span>Not checked by Evoflock. Read this before you say yes.</span></p>
@@ -18,7 +18,7 @@ export function sheet(l, close) {
 ${row('It reaches', r.hosts.length ? html`${mono(r.hosts)}and nothing else` : 'nothing outside what you connected')}${r.at ? row('Works with', html`a tool server you connect at <code class="k-mono">${r.at}</code>`) : ''}
 ${r.alone.length ? row('Reads by itself', mono(r.alone)) : ''}${r.changes.length ? row('Changes, with your yes', html`${mono(r.changes)}<span class="sm">Each time it asks, and names the tool.</span>`) : ''}
 ${row('Adds to the app', l.adds.length ? sentence(l.adds.join(', ')) : 'Nothing you see yet.')}</dl>
-${r.program ? html`<p class="sm">${icon('lock', 16)} It brings a program. Programs from repositories do not run yet, so this part stays off.</p>` : ''}${app ? html`<p class="sm">${icon('lock', 16)} It wants to change the app’s own screens. From a repository that part stays off for now.</p>` : ''}
+${r.program ? html`<p class="sm">${icon('lock', 16)} ${!programs ? 'It brings a program. Programs from repositories are switched off in this home, so this part stays off.' : r.program.packages?.npm?.length || r.program.packages?.python?.length ? 'It brings a program that needs packages. Those are not fetched for programs yet, so this part stays off.' : 'It brings a program. It runs in a closed container of its own: no internet, none of your keys, nothing of this home to read.'}</p>` : ''}${app ? html`<p class="sm">${icon('lock', 16)} It wants to change the app’s own screens. From a repository that part stays off for now.</p>` : ''}
 <p class="sm">It is drawn by the app, with the app’s own parts. Removing it erases what it remembered.</p>
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(false)}>Not now</button><button type="button" class="btn pri" onclick=${() => close(true)}>Add it</button></div>`
 }
@@ -30,7 +30,7 @@ async function look(cx) {
   try {
     const l = await get(`/extension-look?from=${encodeURIComponent(from)}`)
     cx.set({ looking: false })
-    if (!(await dialog({ label: l.about ? `Add ${l.about.name}?` : 'It can’t be added', wide: true, safe: false, view: (close) => sheet(l, close) })) || !l.about) return
+    if (!(await dialog({ label: l.about ? `Add ${l.about.name}?` : 'It can’t be added', wide: true, safe: false, view: (close) => sheet(l, close, cx.data.programs === true) })) || !l.about) return
     // taken in at the commit that was on the sheet, whatever the branch says by now
     if (await did(() => post('/extensions', { from, commit: l.from.commit }), `${l.about.name} is added.`)) { cx.set({ repo: '' }); await cx.reload() }
   } catch (err) { cx.set({ looking: false }); if (err.status !== 401) say(sentence(err.message), { bad: true }) }

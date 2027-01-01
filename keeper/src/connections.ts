@@ -98,7 +98,7 @@ export function wordsOf(e: Extension, card: number): { words?: Record<string, Re
   return Object.keys(words).length ? { words } : {}
 }
 export type CardView = { /** what a value of a field is called on the card, and its colour */ words?: Record<string, Record<string, string | [string, string]>>; /** it is from a repository and not checked by Evoflock: a button's question names the tool it uses */ stranger?: true; extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
-export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; choices?: ChoiceView[]; strips?: StripView[]; extensions?: ExtensionView[]; /** null: its extension shows nothing at first, something is still to choose, or the service is silent */ first?: FirstView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; choices?: ChoiceView[]; strips?: StripView[]; extensions?: ExtensionView[]; /** a program of an extension runs here, in its closed box */ programs?: boolean; /** null: its extension shows nothing at first, something is still to choose, or the service is silent */ first?: FirstView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -366,6 +366,8 @@ const readers = new Map<string, { reads: Reads; relay?: AtRelay }>()
 let boxes: Boxes | null = null
 /** Where the programs of extensions run. null, as it is until this is called: no program runs, and an extension that is only a program shows nothing. */
 export const useBoxes = (b: Boxes | null): void => { boxes?.end(); boxes = b }
+/** Whether a program of an extension runs in this home. */
+export const programsRun = (): boolean => boxes !== null
 /** Where the files of the programs are kept: below the connections, by extension and commit, for nobody to write but the helper. */
 const programDir = (dir: string, i: Installed): string => join(dir, 'programs', i.id, i.from.commit)
 /** One use of a tool of an extension's program, in its box. `look`: only a tool that the program itself marks as reading. */
@@ -598,7 +600,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       }
       case 'connection-extensions': {
         const view = (p: Extension, i: Installed | null): ExtensionView => ({ id: p.id, name: p.name, version: p.version, maker: p.maker, about: p.about ?? null, from: i?.from ?? null, at: i?.at ?? null, reaches: [...(p.reaches ?? [])].sort(), connected: s.connections.filter((x) => fits(p, x)).length, adds: addsOf(p) })
-        return yes({ extensions: extensionsHere().map((p) => view(p, stranger(p) ? s.installed?.find((i) => i.id === p.id) ?? null : null)) })
+        return yes({ extensions: extensionsHere().map((p) => view(p, stranger(p) ? s.installed?.find((i) => i.id === p.id) ?? null : null)), programs: programsRun() })
       }
       case 'connection-extension-add': {
         const f = c.from

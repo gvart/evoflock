@@ -476,7 +476,7 @@ test('an extension from a repository: the sheet says what it reaches before your
     const m = route.request().method()
     if (m === 'POST') { sent.push(route.request().postDataJSON()); listed = true; return route.fulfill({ json: { ok: true, id: 'paperless' } }) }
     if (m === 'DELETE') { gone.push(new URL(route.request().url()).pathname); listed = false; return route.fulfill({ json: { ok: true } }) }
-    return route.fulfill({ json: { extensions: listed ? [{ id: 'paperless', name: 'Paperless', version: '1.2.0', maker: 'mira-k', about: null, from, at: Date.now(), reaches: ['paperless.mira.example'], connected: 0, adds: [] }] : [] } })
+    return route.fulfill({ json: { extensions: listed ? [{ id: 'paperless', name: 'Paperless', version: '1.2.0', maker: 'mira-k', about: null, from, at: Date.now(), reaches: ['paperless.mira.example'], connected: 0, adds: [] }] : [], programs: true } })
   })
   await page.goto(`${house.base}/#/findmore`); await page.locator('#page h1').waitFor()
   const part = page.locator('section', { has: page.getByRole('heading', { name: 'From a repository' }) })
@@ -488,7 +488,7 @@ test('an extension from a repository: the sheet says what it reaches before your
   await part.getByLabel('Repository at GitHub').fill('mira-k/evoflock-paperless'); await part.getByRole('button', { name: 'Look at it' }).click()
   await expect(dlg).toContainText('Not checked by Evoflock'); await expect(dlg).toContainText('mira-k, at github.com/mira-k/evoflock-paperless')
   await expect(dlg).toContainText('fixed to commit c0ffee1'); await expect(dlg).toContainText('paperless.mira.example and nothing else'); await expect(dlg).toContainText('add_tag')
-  await expect(dlg).toContainText('Programs from repositories do not run yet')
+  await expect(dlg).toContainText('It runs in a closed container of its own: no internet, none of your keys, nothing of this home to read.')
   await dlg.screenshot({ path: '/tmp/install-sheet.png' })
   await dlg.getByRole('button', { name: 'Add it' }).click()
   await expect(part).toContainText('github.com/mira-k/evoflock-paperless at c0ffee1, nothing connected for it yet')

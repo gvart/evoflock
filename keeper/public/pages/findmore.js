@@ -8,7 +8,7 @@ import { extensionTabs } from './extensions-tabs.js'
 
 export default {
   css: true,
-  async load(cx) { return { extensions: (await get('/extensions', cx.signal).catch((err) => { if (err.status === 401) throw err; return null }))?.extensions ?? [] } },
+  async load(cx) { const l = await get('/extensions', cx.signal).catch((err) => { if (err.status === 401) throw err; return null }); return { extensions: l?.extensions ?? [], programs: l?.programs === true } },
   view(cx) {
     return frame(cx, { title: 'Extensions', line: 'More of them: made by other people, or a service the app knows already.', tabs: extensionTabs(cx, 'more'), body: html`<div class="xfm">
 ${fromRepository(cx)}
