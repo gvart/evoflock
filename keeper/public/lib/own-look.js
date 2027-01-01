@@ -26,6 +26,13 @@ export const looks = () => known
 export const tried = () => trying?.it ?? null
 /** The look that is seen now: the one that is tried, else the one that is on, and none in a window without extensions. */
 export const seen = () => trying?.it ?? (plain() ? null : known.list.find((x) => x.id === known.on) ?? null)
+/** How the extension that is seen now arranges the app: { menu: { order, hide, names }, home: { order, hide }, first }, or null. */
+export const arranged = () => { const a = seen()?.arrange; return a && (a.menu || a.home || a.first) ? a : null }
+/** The names in the order an arrangement gives them: what it names first, in its order, then the rest as they were; without what it hides. */
+export const inOrder = (all, part) => { const first = (part?.order ?? []).filter((x) => all.includes(x)), hide = new Set(part?.hide ?? []); return [...first, ...all.filter((x) => !first.includes(x))].filter((x) => !hide.has(x)) }
+const FIRST = ['work', 'agents', 'projects', 'talk', 'whiteboards']
+/** The page the app opens on: the one an extension names, as the home said it or as this device remembers it, else Home. */
+export const firstPage = () => { const f = known.loaded || trying ? arranged()?.first : plain() ? null : mem(localStorage, 'own-first'); return FIRST.includes(f) ? f : 'front' }
 export const onOwnLook = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
 const tell = () => { paint(); drawBar(); for (const fn of listeners) fn() }
 
@@ -36,7 +43,7 @@ function paint() {
   for (const n of set) el.style.setProperty(`--${n}`, side[n])
   // the next start begins with it, before anything is drawn (theme.js)
   const on = known.list.find((x) => x.id === known.on)
-  if (known.loaded) mem(localStorage, 'own-look', on ? JSON.stringify(on.look) : null)
+  if (known.loaded) { mem(localStorage, 'own-look', on ? JSON.stringify(on.look) : null); mem(localStorage, 'own-first', FIRST.includes(on?.arrange?.first) ? on.arrange.first : null) }
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(el).getPropertyValue('--bg').trim())
 }
 const took = (r) => { known = { list: r.list, on: r.on, loaded: true }; if (trying && !known.list.some((x) => x.id === trying.it.id)) stopTrying(); tell(); return r }
@@ -59,6 +66,9 @@ export const addLook = async (file) => took(await post('/looks', file))
 export const removeLook = async (id) => took(await del(`/looks/${id}`))
 /** Opens the app without extensions in this window, or with them again. */
 export function setPlain(on) { mem(sessionStorage, 'plain', on ? '1' : null); stopTrying(); tell() }
+
+/** The mark on a screen that an extension arranged: whose doing it is, and the way to the screen as the app has it. */
+export const changedBy = () => { const it = seen(); return it ? html`<p class="chb" key="chb"><span class="el">Changed by <b>${it.name}</b></span><button type="button" class="chbb" onclick=${() => setPlain(true)}>Show the normal one</button></p>` : '' }
 
 const left = () => Math.max(0, Math.ceil((trying.until - Date.now()) / 1000))
 const ring = (n) => { const r = 17, c = 2 * Math.PI * r; return html`<span class="olr" aria-hidden="true"><svg width="40" height="40" viewBox="0 0 40 40"><circle cx="20" cy="20" r=${r} fill="none" stroke="var(--tone-hi)" stroke-width="3"></circle><circle cx="20" cy="20" r=${r} fill="none" stroke="var(--acc)" stroke-width="3" stroke-linecap="round" stroke-dasharray=${`${(c * n * 1000 / TRY_MS).toFixed(1)} ${c.toFixed(1)}`} transform="rotate(-90 20 20)"></circle></svg><b>${n}</b></span>` }

@@ -15,3 +15,4 @@
 .xcx > div { flex: 1; min-width: 0 } .xcx ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4) } .xcx svg { flex: none; margin-top: 2px }
 .xcr { display: flex; flex-direction: column; gap: var(--sp-3); margin: var(--sp-3) 0 var(--sp-4); padding: 0; list-style: none }
 .xcr li { display: flex; align-items: flex-start; gap: var(--sp-2) } .xcr svg { flex: none; margin-top: 3px; color: var(--ok) } .xcr b { font-weight: var(--fw-2) }
+.xcm2 { margin: 0 } .xcm2 .k-lb { margin-right: var(--sp-2) }
