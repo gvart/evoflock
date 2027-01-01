@@ -284,6 +284,8 @@ export class Jobs {
     return l
   }
   private openOf(l: Life): Run[] { return this.all<Run>(`SELECT * FROM runs WHERE who = ? AND life = ? AND state IN (${WITH_IT.map((s) => `'${s}'`).join()}) ORDER BY n`, l.creature, l.life) }
+  /** Whether it can take no further job now. */
+  full(l: Life): boolean { return this.openOf(l).length >= MAX_OPEN_EACH }
   private room(l: Life): void { if (this.openOf(l).length >= MAX_OPEN_EACH) throw new No(`${this.people.name(l.creature) ?? 'it'} has ${MAX_OPEN_EACH} jobs already`, 409) }
   private tell(r: Run, what: string, wakes: boolean, words: string | null = null): void {
     this.run('INSERT INTO owed (creature, life, data) VALUES (?, ?, ?)', r.who, r.life, JSON.stringify({ what, job: r.n, name: short(this.job(r.job).text, 120), ...(words ? { words } : {}), wakes }))

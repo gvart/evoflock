@@ -1,10 +1,12 @@
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Chat, No, type Life } from '../src/chat.ts'
+import { Jobs } from '../src/jobs.ts'
+import { callForSteps } from '../src/project-serve.ts'
 import { Projects, type Cost, type Stretch } from '../src/projects.ts'
 
 const T0 = Date.UTC(2026, 11, 24), MIN = 60_000
@@ -640,6 +642,36 @@ test('a step can be the work of one that comes for a task: it is called when the
   assert.deepEqual([all.toCall(), all.get(p.id).steps[2]!.tries], [[], 0], 'it could not be called: whoever does the step sees to it')
 })
 
+test('one that cannot be called any more: whoever does the step is told, and another one takes its place', () => {
+  const { all, chat, me, news, people, comes } = world()
+  comes.set(4, true)
+  const p = all.create({ name: 'A film', team: [1, 2], lead: 1, steps: [{ title: 'Voice', about: 'x'.repeat(2000), who: 1, calls: 'Fern', after: [] }, { title: 'Music', who: 1, calls: 'Fern', after: [] }] })
+  all.start(p.id)
+  const long = all.stepChange(p.id, p.steps[0]!.id, { words: 'y'.repeat(900) })
+  const [c] = all.toCall()
+  assert.ok(c!.text.length <= 4000 && long)
+  assert.match(c!.text, /under which licence it may be used; if you do not know, say so\.$/, 'what it hands in is always said to the end')
+  const jobs = new Jobs(':memory:', () => Date.now(), people, () => chat), steps = () => (all.seenBy(me(1))!.projects[0] as { steps: { calls: string; notThere?: true }[] }).steps
+  // full for now: nothing is given up
+  jobs.full = () => true
+  callForSteps(all, jobs)
+  assert.deepEqual([all.toCall().length, steps()[0]!.notThere], [2, undefined])
+  jobs.full = () => false
+  // something went wrong here: tried again
+  const errors = mock.method(console, 'error', () => {})
+  const real = jobs.callFor.bind(jobs)
+  jobs.callFor = () => { throw new Error('database is locked') }
+  callForSteps(all, jobs)
+  assert.equal(all.toCall().length, 2)
+  jobs.callFor = (by, who, text, files) => { if (text.includes('Your step: Voice')) comes.delete(4); else comes.set(4, true); return real(by, who, text, files) }
+  callForSteps(all, jobs)
+  errors.mock.restore()
+  assert.deepEqual([all.toCall(), steps().map((s) => s.notThere), all.get(p.id).steps.map((s) => s.tries)], [[], [true, undefined], [0, 1]])
+  assert.deepEqual(news(1).filter((e) => e[0] === 'nobody'), [['nobody', 1, true]])
+  comes.set(3, true)
+  all.calledAgain(me(1), 3, 99)
+  assert.deepEqual([steps()[0]!.calls, steps()[0]!.notThere, all.get(p.id).steps[0]!.tries], [people.name(3), undefined, 1])
+})
 test('whoever was called for a step stops when that is over, passed on or not paid for, and is called anew when it goes on', async () => {
   const { all, me, comes } = world()
   comes.set(4, true)
