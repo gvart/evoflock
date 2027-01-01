@@ -4,11 +4,12 @@
 import { get } from '../lib/api.js'
 import { partOf } from '../lib/extension-strip.js'
 import { byId, house, living, nameOf, stateOf } from '../lib/house.js'
-import { failed, fails, FAILS, mended, onOwnLook, screens, setPlain } from '../lib/own-look.js'
+import { failed, fails, FAILS, mended, onOwnLook, screens, setPlain, showOriginal } from '../lib/own-look.js'
 import { chip, head, whose } from '../lib/parts.js'
 import { shared } from '../lib/places.js'
 import { html } from '../lib/view.js'
 
+const NAMES = { front: 'Home', work: 'Everything', agents: 'Agents', guide: 'How it works' }
 const GROUPS = { needs: 'Asks you', working: 'Runs', done: 'Done', repeating: 'Repeats' }
 const STEPS = { planning: 'Makes the plan', planned: 'The plan waits', paused: 'On pause', done: 'Done', ended: 'Ended' }
 /** What a part reads, as lines the app's blocks draw: { title, by, at, number, state }. */
@@ -59,7 +60,9 @@ export default {
   view(cx) {
     const s = find(cx.sub[0])
     if (!s) return html`${head({ title: 'This screen is not here' })}<div class="mainx xs"><section class="xsn"><p>The extension that added it is switched off, or the app is open without extensions.</p><div class="k-acts"><a class="btn xs" href=${cx.href('changes')}>Look at your extensions</a></div></section></div>`
-    const mark = html`<a class="xsm" href=${cx.href('changes')}>${chip(`Screen by ${s.by}`)}</a>`
+    // in place of one of the app's pages: the original is one press away, in this window
+    const stands = s.replaces && !location.hash.startsWith('#/xs/') ? s.replaces : null
+    const mark = html`${stands ? html`<button type="button" class="btn xs" onclick=${() => showOriginal(stands, true)}>Show the original</button>` : ''}<a class="xsm" href=${cx.href('changes')}>${chip(stands ? `In place of ${NAMES[stands]}, by ${s.by}` : `Screen by ${s.by}`)}</a>`
     const again = () => { mended(s.ext, s.id); cx.state.tried = false; cx.reload() }
     const broken = (why) => html`${head({ title: s.name, right: mark })}<div class="mainx xs"><section class="xsn" role="status">${whose({ name: s.name, from: `by ${s.by}`, right: chip('Switched off', 'need') })}<h2>This screen did not draw ${FAILS === 2 ? 'twice' : `${FAILS} times`}</h2><p>The app took it out of the menu on this device. Nothing else of the extension changed.${why ? ` ${why}` : ''}</p><div class="k-acts"><button type="button" class="btn xs pri" onclick=${again}>Try it again</button><button type="button" class="btn xs" onclick=${() => setPlain(true)}>Open without extensions</button><span></span><a class="k-out" href=${cx.href('changes')}>The extension<span aria-hidden="true"> →</span></a></div></section></div>`
     if (s.off) return broken('')

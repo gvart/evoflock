@@ -7,9 +7,11 @@ export const OWN = ['agents', 'work', 'waits', 'projects'] as const
 export const SHOWS = ['list', 'board'] as const
 /** A part as the home keeps it: what it reads is written out, so that nothing but this is ever looked up. */
 export type Part = { name: string; own: (typeof OWN)[number]; show: (typeof SHOWS)[number]; empty?: string }
+/** The pages a screen may stand in for: the ones one opens from the menu. What agents ask, Access, the settings and the rest of extension.ts KEPT never are. */
+export const STANDS = ['front', 'work', 'agents', 'guide'] as const
 export const PLACES = ['menu', 'agent', 'project'] as const
 /** `place`: in the menu, as a page of each agent, or on the page of each project. Without one (kept by an older app): the menu. */
-export type Screen = { id: string; name: string; place?: (typeof PLACES)[number]; parts: Part[] }
+export type Screen = { id: string; name: string; place?: (typeof PLACES)[number]; /** the page of the app it stands in for; the original stays one press away */ replaces?: (typeof STANDS)[number]; parts: Part[] }
 export const MOST = { screens: 5, parts: 6, name: 30, line: 140 }
 const ID = /^[a-z][a-z0-9-]{0,29}$/
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -18,7 +20,7 @@ const words = (v: unknown, most: number): string | null => (typeof v === 'string
 /** What is wrong with the screens of a file, in sentences. `reads`: the file's reads, which the parts name. An empty list: the home takes them. */
 export function screenProblems(v: unknown, reads: unknown): string[] {
   if (!Array.isArray(v) || !v.length || v.length > MOST.screens) return [`"screens" is a list of one to ${MOST.screens} screens.`]
-  const out: string[] = [], seen = new Set<string>(), r = isObj(reads) ? reads : {}
+  const out: string[] = [], seen = new Set<string>(), stands = new Set<string>(), r = isObj(reads) ? reads : {}
   v.forEach((s, i) => {
     const at = `Screen ${i + 1}`
     if (!isObj(s)) { out.push(`${at} needs an id, a name, a place and parts.`); return }
@@ -26,7 +28,12 @@ export function screenProblems(v: unknown, reads: unknown): string[] {
     if (!words(s.name, MOST.name)) out.push(`${at} needs a "name" of at most ${MOST.name} letters.`)
     if (!(PLACES as readonly unknown[]).includes(s.place)) out.push(`${at} needs a "place": ${PLACES.join(', ')}.`)
     if (s.frame !== undefined) out.push(`${at}: this app does not show pages an extension wrote itself yet. Give it "parts".`)
-    if (s.replaces !== undefined) out.push(`${at}: a screen can't stand in for a page of the app yet. Take "replaces" out.`)
+    if (s.replaces !== undefined) {
+      if (!(STANDS as readonly unknown[]).includes(s.replaces)) out.push(`${at}: a screen can stand in for one of these pages: ${STANDS.join(', ')}.`)
+      else if (s.place !== 'menu') out.push(`${at}: only a screen of the menu stands in for a page.`)
+      else if (stands.has(s.replaces as string)) out.push(`${at}: one screen stands in for a page, and "${s.replaces}" has one.`)
+      else stands.add(s.replaces as string)
+    }
     if (!Array.isArray(s.parts) || !s.parts.length || s.parts.length > MOST.parts) { if (s.frame === undefined) out.push(`${at} needs one to ${MOST.parts} "parts".`); return }
     s.parts.forEach((p, j) => {
       const of = `${at}, part ${j + 1}`
@@ -43,7 +50,7 @@ export function screenProblems(v: unknown, reads: unknown): string[] {
 /** The screens as the home keeps them. Only for what screenProblems took. */
 export function tidyScreens(v: unknown, reads: unknown): Screen[] {
   const r = reads as Record<string, { own: Part['own'] }>
-  return (v as { id: string; name: string; place: Screen['place']; parts: { name: string; read: string; show: Part['show']; empty?: string }[] }[]).map((s) => ({ id: s.id, name: words(s.name, MOST.name)!, place: s.place, parts: s.parts.map((p) => ({ name: words(p.name, MOST.name)!, own: r[p.read]!.own, show: p.show, ...(p.empty ? { empty: words(p.empty, MOST.line)! } : {}) })) }))
+  return (v as { id: string; name: string; place: Screen['place']; replaces?: Screen['replaces']; parts: { name: string; read: string; show: Part['show']; empty?: string }[] }[]).map((s) => ({ id: s.id, name: words(s.name, MOST.name)!, place: s.place, ...(s.replaces ? { replaces: s.replaces } : {}), parts: s.parts.map((p) => ({ name: words(p.name, MOST.name)!, own: r[p.read]!.own, show: p.show, ...(p.empty ? { empty: words(p.empty, MOST.line)! } : {}) })) }))
 }
 /** What the screens of an extension read of the home, for its card: "your agents", "what waits for you". */
 export function readsOf(l: Screen[] | undefined): string[] { const say = { agents: 'your agents', work: 'your work', waits: 'what waits for you', projects: 'your projects' }; return [...new Set((l ?? []).flatMap((s) => s.parts.map((p) => p.own)))].map((o) => say[o]) }

@@ -2316,7 +2316,11 @@ extension's file (`evoflock-extension.json`) that has a `look`:
   and a screen that fails to draw twice is taken out of the menu on that device, with "Try it again" on its address.
   With `"place": "agent"` the screen is one more page under every agent's name, after Settings, and shows only that
   agent's work and what it asks you. With `"place": "project"` it stands at the foot of every project's page and shows
-  only that project's team, their work and what they ask. Not yet: a screen in place of one of the app's, and pages an
+  only that project's team, their work and what they ask. A screen of the menu may also say `"replaces"` with `front`,
+  `work`, `agents` or `guide`: then it stands in place of Home, Everything, Agents or How it works, at that page's own
+  address and menu entry, and has no entry of its own. "Show the original" on it brings the app's own page back in that
+  window, and the foot of the menu then offers the extension's screen again. When such a screen fails to draw twice, the
+  original is back by itself. One screen stands in for a page, and no other page can be stood in for. Not yet: pages an
   extension wrote itself.
 - **An agent can propose one.** Ask an agent for a warmer look, more contrast or your project's colours, and it answers with a
   card in your talk (its tool `propose_look`): its name, six of its colours in dark and in light, and how well its text reads.
