@@ -17,3 +17,11 @@ test('the styles of the chat, which are on every page, take no name that a page 
   // boxes over a page are shared on purpose, and the box to write in is drawn by the page Talk
   assert.deepEqual(both.filter((x) => !x.endsWith(' .dlg') && x !== 'talk.css .cmp'), [])
 })
+
+test('no style takes the name of a kind of button for something else, which would restyle every such button', () => {
+  const base = readFileSync(join(PUBLIC, 'base.css'), 'utf8'), kinds = new Set([...base.matchAll(/\.btn\.([a-z][\w-]*)/g)].map((x) => x[1]!)), both: string[] = []
+  const files = [...readdirSync(PUBLIC).filter((x) => x.endsWith('.css') && x !== 'base.css'), ...readdirSync(join(PUBLIC, 'pages')).filter((x) => x.endsWith('.css')).map((x) => join('pages', x))]
+  for (const f of files) for (const [, rule] of readFileSync(join(PUBLIC, f), 'utf8').replace(/\/\*.*?\*\//gs, '').matchAll(/([^{}]+)\{/g)) for (const one of rule!.split(',')) { const name = /^\s*\.([a-z][\w-]*)\s*$/.exec(one)?.[1]; if (name && kinds.has(name)) both.push(`${f} .${name}`) }
+  assert.ok(kinds.has('xs'))
+  assert.deepEqual(both, [])
+})
