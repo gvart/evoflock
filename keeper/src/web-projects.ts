@@ -78,7 +78,7 @@ export function projectRoutes(c: ProjectContext) {
   async function answer(req: IncomingMessage, at: string, q: URLSearchParams): Promise<unknown> {
     const method = req.method ?? 'GET', all = projects()
     const [, pid, rest = ''] = /^(?:\/(\d{1,12})(\/.*)?)?$/.exec(at) ?? [undefined, undefined, '?']
-    const id = Number(pid), step = /^\/steps\/(\d{1,12})(?:\/(done|answer))?$/.exec(rest)
+    const id = Number(pid), step = /^\/steps\/(\d{1,12})(?:\/(done|answer|comments))?$/.exec(rest)
     if (method === 'GET') {
       if (at === '/costs') { const from = q.get('from') ?? ''; if (!/^\d{1,15}$/.test(from)) throw new No('from must be a time in milliseconds'); return { projects: all.costsSince(Number(from)) } }
       if (at === '') return { projects: timed(all.list()), waiting: all.waiting() }
@@ -96,6 +96,7 @@ export function projectRoutes(c: ProjectContext) {
       if (rest === '' && pid) return method === 'PATCH' ? ['changed', (b) => all.change(id, b)] : null
       if (rest === '/steps') return method === 'POST' ? ['step-add', (b) => all.stepAdd(id, b)] : null
       if (step?.[2] === 'answer') return method === 'POST' ? ['step-answer', (b) => all.stepAnswer(id, Number(step[1]), b)] : null
+      if (step?.[2] === 'comments') return method === 'POST' ? ['step-comment', (b) => all.comment(id, Number(step[1]), b)] : null
       if (step?.[2]) return method === 'POST' ? ['step-done', (b) => all.stepDone(id, Number(step[1]), b)] : null
       if (step) return method === 'PATCH' ? ['step-change', (b) => all.stepChange(id, Number(step[1]), b)] : method === 'DELETE' ? ['step-drop', () => all.stepDrop(id, Number(step[1]))] : null
       const word = method === 'POST' && pid ? rest : ''

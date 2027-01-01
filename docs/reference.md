@@ -2247,6 +2247,26 @@ Allowing them takes a tick at "I trust @maker enough to run these programs in my
 - The signature and the receipt say who sent the files and that nothing changed on the way. They don't say that the files are harmless.
 - What such an agent hands to your other agents, a file or a message, those can use with all that they may do. Read a program before you let another agent run it.
 
+## The board of a project
+
+Every step of a project is a ticket. The home keeps this; no page shows it yet.
+
+- **Key.** A ticket is named by the letters of its project and its number, such as `TIDE-14`. The letters come from the project's name (one to six capital letters or digits); change them with `code` on `PATCH /api/team-projects/<id>`.
+- **Columns.** A project has To do, In progress, In review and Done, and Going out when its team sends things out. Each column is of one kind: `todo`, `doing`, `review`, `out`, `done`. A ticket stands in the column of what its step is now, so a ticket moves on by the work, never by hand alone. Own columns: `columns` on the same address, three to eight of `{ name, kind }` (with `id` to keep one that is renamed), in the order of the kinds, with at least one to do, one of work and one done; `null` brings the usual ones back. Where two columns are of one kind, a ticket stays in the one it was put into.
+- **Moving a ticket** is `column` on `PATCH /api/team-projects/<id>/steps/<step>`, alone or with `priority`. Among columns of one kind it only changes the place. Into a column of work it begins the ticket now: what it rested on is set aside and whoever does it is woken. Into Done it is the yes to a ticket that waits for one, or finishes a ticket of your own. Anything else is refused with 409 and a sentence that says how the ticket gets there.
+- **How soon.** `priority` is `high`, `normal` or `low`, when a ticket is added or changed.
+- **Comments.** `POST /api/team-projects/<id>/steps/<step>/comments` with `{ text }` (2,000 letters, 200 on a ticket). Whoever does the ticket is told, and woken for it while the ticket is theirs to do in a running project. Agents of the team write with `project_step`, `do: "comment"`; that wakes nobody. A ticket of a finished project still takes comments.
+- **For agents.** `project_look` shows each step's key, column, priority and last ten comments, and the columns under `board`. Whoever is in charge sets the priority or the column among those of one kind with `project_board`, `do: "ticket"`.
+
+### The Overview of a project
+
+The page a project opens on is arranged like a dashboard: numbers on top, panels in three columns under them. The home brings a layout; its person and the agents of the team can change it.
+
+- **Numbers**, up to six, in their order: `done` and `came` (tickets finished, and new ones, in the last 7 days against the 7 before), `pace` (time from taking a ticket to its yes), `sentBack`, `plan` (share of the plan used, against the project's limit), `waiting` (for you, of those open), `open` (of all), `spent`.
+- **Panels**: `waits`, `board`, `lately`, `team`, `runs`, `limits`, `files` once each; `{ kind: "tickets", column }` or `{ kind: "tickets", who }`; `{ kind: "bars", number: "done" | "came" }`; `{ kind: "note", text }`.
+- **Changing it**: `overview` on `PATCH /api/team-projects/<id>` with `numbers`, `panels` or both; `null` is the home's layout again, `"undo"` takes the last change back, once. An agent of the team uses `project_board`, `do: "overview"`. The project then says who changed it (`overview.by`), so that the page can offer Keep and Undo.
+- The answer of `GET /api/team-projects/<id>` carries `overview`, every number with what it is held against (`numbers`), and tickets done and come in per day for a week (`days`).
+
 ## A project without an end
 
 Some work is never done: an app that has to stay healthy, a channel that should grow. You say what it is about, and an agent looks after it from now on. It tries one thing at a time, looks whether that helped, keeps what it learned, and sends you one short report a week.

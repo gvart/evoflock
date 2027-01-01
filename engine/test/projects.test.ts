@@ -172,3 +172,14 @@ test("before a project is handed over, it sees which ones are there", async () =
   assert.match(await call("hand_over_project", { name: "Shop", looked: true }), /handed over, as project 8\./);
   assert.deepEqual(sent.map((x) => x.looked), [false, true]);
 });
+
+test("what is written on a ticket reaches whoever does it, and stands in what it reads when it wakes", () => {
+  const e = { name: "G", step: 3, title: "Record", words: "Also the wren." };
+  assert.match(workNews({ ...e, what: "comment", by: "person", wakes: true })!, /In the project "G" your person wrote on step 3.*Also the wren.*Take it into account.*do comment/);
+  const other = workNews({ ...e, what: "comment", by: "Alba", wakes: false })!;
+  assert.match(other, /"Alba" wrote on step 3/);
+  assert.doesNotMatch(other, /Take it into account/);
+  const text = projectLines(mine({ steps: [step(1, { who: "you", state: "working", priority: "high", comments: [{ by: "your person", text: "Also the wren." }, { by: "you", text: "Have it." }] })] }))!;
+  assert.match(text, /You are at: step 1, "s1"\. Your person wants it soon\./);
+  assert.match(text, /wrote on its ticket: "Also the wren\."\n.*You wrote on its ticket: "Have it\."/);
+});

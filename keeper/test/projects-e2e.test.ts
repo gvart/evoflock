@@ -158,7 +158,7 @@ test('the person makes a project and puts one in charge: it wakes, plans, and th
   })
   assert.match(told, /You woke because of: project/)
   assert.match(told, /Project 1, "A bird guide"\. In your person's words: "The birds of our garden, on two pages\." You are in charge of it\. With you: "Moss"\./)
-  assert.deepEqual(await alba.tools(), ['project_look', 'project_step', 'project_page', 'project_check', 'project_plan', 'project_lead'])
+  assert.deepEqual(await alba.tools(), ['project_look', 'project_step', 'project_page', 'project_check', 'project_plan', 'project_lead', 'project_board'])
   assert.equal(await moss.minute(), '', 'nobody else wakes for a plan')
   const { asks } = await w.call('GET', '/asks')
   assert.deepEqual([asks.length, asks[0].creature.name, asks[0].work.kind], [1, 'Alba', 'plan'])
@@ -167,6 +167,7 @@ test('the person makes a project and puts one in charge: it wakes, plans, and th
   const [plan] = needs.creatures.find((c: any) => c.id === 1).reasons.find((r: any) => r.kind === 'asks').waits
   assert.deepEqual([plan.from, plan.what, plan.answer, plan.needsWhy, plan.project.id, plan.see], ['project', 'plan', 'yes', true, id, `/api/team-projects/${id}`])
   const step = (await w.call('GET', `/team-projects/${id}`)).project.steps[0]
+  assert.deepEqual((await w.call('PATCH', `/team-projects/${id}`, { overview: { numbers: ['open', 'done'] } })).project.overview.numbers, ['open', 'done'])
   await w.call('PATCH', `/team-projects/${id}/steps/${step.id}`, { about: 'Seven mornings, early' })
   const old = await w.call('POST', `/needs/${plan.id}`, { yes: true })
   assert.deepEqual([old.status, old.needs.yes], [409, 1], 'that plan was another one')
@@ -251,6 +252,12 @@ test('the last yes ends it; then there is no word of it any more, and the room i
   assert.doesNotMatch(told, /Projects your person gave you/)
   assert.deepEqual(await alba.tools(), [])
   assert.equal((await w.call('DELETE', `/chat/rooms/${v.projects[0].room}`)).ok, true)
+  // a ticket over the address: its key, what is written on it, also when the project is over
+  const step = (await w.call('GET', `/team-projects/${id}`)).project.steps[0]
+  assert.deepEqual([step.key, step.column, step.comments], ['ABG-1', 'done', []])
+  const said = await w.call('POST', `/team-projects/${id}/steps/${step.id}/comments`, { text: 'The robin was the best.' })
+  assert.deepEqual(said.project.steps[0].comments.map((c: any) => [c.who, c.text]), [[null, 'The robin was the best.']])
+  assert.equal((await w.call('POST', `/team-projects/${id}/steps/${step.id}/comments`, { text: '' })).status, 400)
 })
 
 test('a job for a team: the app chooses who, a plan with minutes, changed before it starts, a question answered, a part seen before it is done', async () => {
