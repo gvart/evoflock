@@ -1,0 +1,4 @@
+.xs { display: grid; gap: var(--sp-4); max-width: 860px; align-content: start }
+.xsp { background: var(--surface) } .xsp .k-part { display: grid; gap: var(--sp-3) }
+.xsn { display: grid; gap: var(--sp-3); padding: var(--sp-4) 18px; border: 1.5px dashed var(--edge); border-radius: var(--r-3); color: var(--t2) } .xsn p, .xsn h2 { margin: 0 } .xsn h2 { font-size: var(--fs-4); font-weight: var(--fw-3); color: var(--t1) }
+.xsm { text-decoration: none }

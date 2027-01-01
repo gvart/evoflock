@@ -1,0 +1,57 @@
+// A screen an extension adds to the menu (keeper/src/screen-rules.ts): its parts are the app's own lists and boards, and they
+// read only what the home holds itself: the agents, the work, what waits for the person, the projects. Nothing of the
+// extension runs here. A screen that fails to draw twice is taken out of the menu on this device, and says so here.
+import { get } from '../lib/api.js'
+import { partOf } from '../lib/extension-strip.js'
+import { byId, house, living, nameOf, stateOf } from '../lib/house.js'
+import { failed, fails, FAILS, mended, onOwnLook, screens, setPlain } from '../lib/own-look.js'
+import { chip, head, whose } from '../lib/parts.js'
+import { shared } from '../lib/places.js'
+import { html } from '../lib/view.js'
+
+const GROUPS = { needs: 'Asks you', working: 'Runs', done: 'Done', repeating: 'Repeats' }
+const STEPS = { planning: 'Makes the plan', planned: 'The plan waits', paused: 'On pause', done: 'Done', ended: 'Ended' }
+/** What a part reads, as lines the app's blocks draw: { title, by, at, number, state }. */
+const ITEMS = {
+  agents: () => living().filter((c) => !c.onTask).map((c) => { const w = stateOf(c).word; return { id: `a${c.id}`, title: nameOf(c), by: w, state: w.charAt(0).toUpperCase() + w.slice(1) } }),
+  projects: () => shared().filter((x) => x.project).map((x) => ({ id: `p${x.project.id}`, title: x.project.name, by: (STEPS[x.project.state] ?? 'Under way').toLowerCase(), state: STEPS[x.project.state] ?? 'Under way' })),
+  waits: () => (house.needs?.creatures ?? []).flatMap((r) => r.reasons.map((x, i) => ({ id: `w${r.id}-${i}`, title: x.text, by: nameOf(byId(r.id)) || r.name, at: x.at, state: x.kind === 'asks' ? 'Asks you' : 'Needs a look' }))),
+  work: (d) => (d.jobs ?? []).map((j) => ({ id: `j${j.id}`, number: j.id, title: j.text, by: j.who?.name, at: j.createdAt, state: GROUPS[j.group] ?? 'Other' })),
+}
+const NONE = { agents: 'Nobody lives here yet.', projects: 'No project yet. They stand here once an agent makes a plan of a big request.', waits: 'Nothing waits for you.', work: 'No work yet. A job you give an agent stands here.' }
+const find = (id) => screens().find((x) => x.id === id) ?? null
+
+/** One part as a card: its name, what it reads, and the list or board. Throws when it can't be drawn. */
+function card(s, p, data) {
+  const items = ITEMS[p.own](data), drawn = partOf({ extension: s.ext }, { name: p.name, show: p.show, by: 'state', items, more: false, empty: p.empty ?? NONE[p.own] })
+  if (!drawn) throw new Error(`the part ${p.name} can't be drawn`)
+  return items.length ? html`<section class="k-up xsp" key=${p.name} aria-label=${p.name}><div class="k-in">${drawn}</div></section>`
+    : html`<section class="xsn" key=${p.name} aria-label=${p.name}>${whose({ name: p.name, from: 'a part of this screen' })}<p>${p.empty ?? NONE[p.own]}</p></section>`
+}
+
+export default {
+  css: true,
+  every: 15_000,
+  title: (cx) => find(cx.sub[0])?.name ?? 'A screen of an extension',
+  async load(cx) {
+    cx.state.off ??= onOwnLook(() => cx.draw())
+    const s = find(cx.sub[0])
+    return { jobs: s?.parts.some((p) => p.own === 'work') ? (await get('/jobs', cx.signal)).jobs : null }
+  },
+  leave(cx) { cx.state.off?.(); cx.state.off = null },
+  view(cx) {
+    const s = find(cx.sub[0])
+    if (!s) return html`${head({ title: 'This screen is not here' })}<div class="mainx xs"><section class="xsn"><p>The extension that added it is switched off, or the app is open without extensions.</p><div class="k-acts"><a class="btn xs" href=${cx.href('changes')}>Look at your extensions</a></div></section></div>`
+    const mark = html`<a class="xsm" href=${cx.href('changes')}>${chip(`Screen by ${s.by}`)}</a>`
+    const again = () => { mended(s.ext, s.id); cx.state.tried = false; cx.reload() }
+    const broken = (why) => html`${head({ title: s.name, right: mark })}<div class="mainx xs"><section class="xsn" role="status">${whose({ name: s.name, from: `by ${s.by}`, right: chip('Switched off', 'need') })}<h2>This screen did not draw ${FAILS === 2 ? 'twice' : `${FAILS} times`}</h2><p>The app took it out of the menu on this device. Nothing else of the extension changed.${why ? ` ${why}` : ''}</p><div class="k-acts"><button type="button" class="btn xs pri" onclick=${again}>Try it again</button><button type="button" class="btn xs" onclick=${() => setPlain(true)}>Open without extensions</button><span></span><a class="k-out" href=${cx.href('changes')}>The extension<span aria-hidden="true"> →</span></a></div></section></div>`
+    if (s.off) return broken('')
+    let parts
+    try { parts = s.parts.map((p) => card(s, p, cx.data ?? {})) } catch (err) {
+      // counted once for each time the screen is opened, not for each drawing
+      if (!cx.state.tried) { cx.state.tried = true; failed(s.ext, s.id) }
+      return fails(s.ext, s.id) >= FAILS ? broken(`What went wrong: ${err.message}.`) : html`${head({ title: s.name, right: mark })}<div class="mainx xs"><section class="xsn" role="status"><p>This screen could not be drawn just now: ${err.message}. Open it once more; after a second failure the app takes it out of the menu.</p></section></div>`
+    }
+    return html`${head({ title: s.name, right: mark })}<div class="mainx xs">${parts}</div>`
+  },
+}
