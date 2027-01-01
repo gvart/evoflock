@@ -88,7 +88,7 @@ test('what is for you comes first, then what is on the way, the rest is folded, 
   await fold('Not started').click()
   await expect(fold('By themselves')).toHaveAttribute('aria-expanded', 'false')
   await expect(page.locator('.wkr')).toContainText('Water the plants')
-  await expect(fold('Finished')).toHaveCount(0)
+  await expect(fold('Finished jobs')).toHaveCount(0)
   await project('Checkout rewrite').getByRole('link', { name: 'Checkout rewrite', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`#/projects/${run}$`))
   // a project is a place of its own in the menu
@@ -101,7 +101,7 @@ test('what is for you comes first, then what is on the way, the rest is folded, 
   await page.locator('#page').getByRole('link', { name: 'Work', exact: true }).click()
   // what was done today stays among the jobs of today, older ones are folded
   await expect(line('Compare three hotels')).toContainText('Done, $0.18')
-  await expect(fold('Finished')).toHaveCount(0)
+  await expect(fold('Finished jobs')).toHaveCount(0)
   expect(wrong).toEqual([])
 })
 
@@ -129,13 +129,49 @@ test('a project is a card that shows how it stands, whose words are the newest, 
   expect(wrong.filter((x) => !/Failed to load/.test(x))).toEqual([])
 })
 
+test('finished projects are left out until they are asked for', async ({ page }) => {
+  const make = (name: string) => { const { id } = work.projects.create({ name, about: name, team: [1, 2], lead: 1, most: 10 }); work.step(1, 'plan', { project: id, gives: 'It runs', steps: [{ title: 'Do it', who: 'Alba', after: [] }] }); work.projects.start(id); return id }
+  const old = make('Lisbon film')
+  work.step(1, 'hand_in', { project: old, step: 1, text: 'There it is.' })
+  for (const w of work.projects.waiting().filter((x) => x.project === old)) work.projects.answer(w.id, true, undefined)
+  expect(work.projects.get(old).state).toBe('done')
+  const wrong = await enter(page, '#/work'), part = page.getByRole('region', { name: 'Projects' }), which = part.getByRole('group', { name: 'Which projects' }), card = (name: string) => page.locator('.pjc').filter({ hasText: name })
+  // nothing is active: it says so, and the finished one is a press away
+  await expect(part).toContainText('No project is active just now.')
+  await expect(page.locator('.pjc')).toHaveCount(0)
+  const run = make('Tide film')
+  await expect(card('Tide film')).toBeVisible({ timeout: 12_000 })
+  await expect(card('Lisbon film')).toHaveCount(0)
+  await expect(which.getByRole('button', { pressed: true })).toHaveText('Active 1')
+  await which.getByRole('button', { name: /^Finished 1/ }).press('Enter')
+  await expect(card('Lisbon film')).toContainText('Done')
+  await expect(card('Tide film')).toHaveCount(0)
+  // one that was ended early is over too, and who comes back sees the active ones again
+  work.projects.end(run)
+  await expect(which.getByRole('button', { name: /^Finished 2/ })).toBeVisible({ timeout: 12_000 })
+  await expect(card('Tide film')).toContainText('Ended')
+  await page.evaluate(() => { location.hash = '#/agents' })
+  await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible()
+  await page.evaluate(() => { location.hash = '#/work' })
+  await expect(page.locator('#page > .body')).toHaveCount(1)
+  await expect(which.getByRole('button', { pressed: true })).toHaveText('Active 0')
+  for (const width of [1000, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.waitForTimeout(250)
+    expect(await sideways(page), `at ${width}`).toBe(false)
+    if (width < 960) expect(await small(page), `at ${width}`).toEqual([])
+    expect(await weak(page), `at ${width}`).toEqual([])
+  }
+  expect(wrong).toEqual([])
+})
+
 test('what is done does not stand in the way, and is still found', async ({ page }) => {
   busy()
   await page.route('**/api/jobs', async (r) => { const response = await r.fetch(); if (!response.ok()) return r.fulfill({ response }); const b = await response.json(), old = Date.now() - 3 * 86_400_000; b.jobs.push(...Array.from({ length: 70 }, (_, i) => ({ ...b.jobs.at(-1), id: 900 + i, text: `Old job ${i}`, state: 'good', group: 'done', repeat: null, series: null, run: { ...b.jobs.at(-1).run, since: old - i, endedAt: old - i, fresh: false } }))); await r.fulfill({ response, json: b }) })
   await enter(page, '#/work')
   await expect(page.getByText('Review the data model')).toBeVisible()
   await expect(row(page, 'Old job')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Finished 70' }).click()
+  await page.getByRole('button', { name: 'Finished jobs 70' }).click()
   await expect(row(page, 'Old job')).toHaveCount(60)
   await page.getByRole('button', { name: 'Show all 70' }).click()
   await expect(row(page, 'Old job')).toHaveCount(70)
