@@ -437,7 +437,7 @@ export class Chat {
     if (all.length < 2) return null
     const before = (w: Row | null | undefined) => (w ? { creature: w.creature === PERSON ? null : w.creature as number, to: this.forOf(w), at: w.at as number } : null)
     const last = this.one("SELECT * FROM words WHERE room_id = ? AND kind = 'said' AND gone_at IS NULL AND only_to IS NULL ORDER BY id DESC LIMIT 1", room.id as number)
-    const { ids, why } = whoAnswers({ text, members: all.map((l) => ({ id: l.creature, name: toPerson(this.nameFor(l.creature), l.creature) })), lead: this.leadOf(room).lead, last: before(last), answers: before(answers), poll, now: this.now() })
+    const { ids, why } = whoAnswers({ text, members: all.map((l) => ({ id: l.creature, name: this.toPerson(this.nameFor(l.creature), l.creature, l.life) })), lead: this.leadOf(room).lead, last: before(last), answers: before(answers), poll, now: this.now() })
     return why === 'all' ? null : ids
   }
   /** The owner's words because of which this one may ask others there: the newest that were for it, or that one was asked about. */
