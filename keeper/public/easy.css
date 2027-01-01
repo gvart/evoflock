@@ -22,7 +22,7 @@
 :root:not(.m) .wyc:not(.w) > b { color: var(--acc) }
 :root:not(.m) .wyt { display: block; color: var(--t1); white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: none }
 :root:not(.m) .wyc > .sm { white-space: nowrap }
-:root:not(.m) .wk > section > h2, :root:not(.m) .dr-g h2, :root:not(.m) .agt h2 { font-size: var(--fs-3) }
+:root:not(.m) .wk > section h2, :root:not(.m) .dr-g h2, :root:not(.m) .agt h2 { font-size: var(--fs-3) }
 
 /* ---- Agents and drafts: one line each, the name in full; the hill is a strip, the list is the page */
 :root:not(.m) .agc, :root:not(.m) .agc.few { height: clamp(190px, 25vh, 240px) }
