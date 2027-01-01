@@ -57,12 +57,14 @@ test("the engine starts Claude Code for such a mind, without a search that costs
   assert.deepEqual([d.env.ANTHROPIC_BASE_URL, d.env.ANTHROPIC_AUTH_TOKEN, d.env.CLAUDE_CONFIG_DIR], ["http://127.0.0.1:9", "tok-1", path.join(dir, "claude")]);
   assert.deepEqual(settings.permissions, { deny: ["WebSearch"] });
   assert.equal(settings.hooks.PostToolUse.length, 1);
+  assert.deepEqual(settings.attribution, { commit: "", pr: "" });
   assert.doesNotMatch(JSON.stringify(d), /SENTINEL/);
 });
 
 test("a creature with a login of its own is started as before", async (t) => {
   const { d, settings } = await wake(t, 32_000 + (process.pid % 5000), null, { CLAUDE_CODE_OAUTH_TOKEN: "login", MIND_URL: "http://127.0.0.1:9/v1", MIND_TOKEN: "tok-1" });
-  assert.deepEqual(Object.keys(settings), ["hooks"]);
+  assert.deepEqual(Object.keys(settings), ["hooks", "attribution", "includeCoAuthoredBy"]);
+  assert.deepEqual([settings.attribution, settings.includeCoAuthoredBy], [{ commit: "", pr: "" }, false], "it names itself in no commit");
   assert.equal(d.env.CLAUDE_CODE_OAUTH_TOKEN, "login");
   assert.deepEqual(Object.keys(d.env).filter((k) => /^(ANTHROPIC_|MIND_|CLAUDE_CONFIG|FORCE_)/.test(k)), []);
 });

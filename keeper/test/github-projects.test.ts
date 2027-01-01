@@ -11,6 +11,7 @@ import { gitAddress, readPush, readReport } from '../src/github-git.ts'
 import { GITHUB } from '../src/github-app.ts'
 import { keepKeysIn } from '../src/grants.ts'
 import { keyFor } from '../src/seal.ts'
+import { aiLine, withoutAi } from '../src/github-words.ts'
 import { readStore, saveStore } from '../src/connection-store.ts'
 
 /** An agent with a connection to a stand-in GitHub, and git as its shell has it. */
@@ -34,7 +35,7 @@ test('git works as it always does: clone, a branch of its own, push, push again,
   assert.equal((await x.git(at, 'config', 'remote.origin.url')).out.trim(), 'https://github.com/gvart/tide-clock')
   assert.doesNotMatch(readFileSync(x.file, 'utf8') + readFileSync(join(at, '.git', 'config'), 'utf8'), /SENTINEL|PRIVATE/)
   await x.commit(at, 'fix/clock')
-  assert.equal((await x.git(at, 'log', '-1', '--format=%an <%ae>')).out.trim(), 'Moss "the" first <4242+gvart@users.noreply.github.com>')
+  assert.equal((await x.git(at, 'log', '-1', '--format=%an <%ae>')).out.trim(), 'gvart <4242+gvart@users.noreply.github.com>')
   let r = await x.git(at, 'push', '-u', 'origin', 'fix/clock'); assert.ok(r.ok, r.out)
   await x.commit(at, 'fix/clock')
   r = await x.git(at, 'push'); assert.ok(r.ok, r.out)
@@ -182,13 +183,13 @@ test('agents work as the app Evoflock, and in the name of the person where that 
   const s = readStore(x.dir); s.connections[0]!.values.grant = JSON.stringify({ key: 'SENTINEL-second', next: null, until: null }); x.hub.good.add('SENTINEL-second'); saveStore(x.dir, s)
   assert.ok(await x.its.list())
   const at = await x.clone('gvart/tide-clock'); await x.commit(at, 'fix/clock')
-  assert.equal(await by(at), 'Moss "the" first <99+evoflock[bot]@users.noreply.github.com>')
+  assert.equal(await by(at), 'evoflock[bot] <99+evoflock[bot]@users.noreply.github.com>')
   assert.ok((await x.git(at, 'push', 'origin', 'fix/clock')).ok)
   assert.equal((await x.use('open_pull_request', { project: 'tide-clock', ...pr })).number, 12)
   // who is behind it stands in it, once, and stays when the agent writes it anew
-  const line = 'For @gvart, by an agent of theirs in Evoflock.', words = `It was late.\n\n---\n${line}`
+  const line = 'For @gvart, made with Evoflock.', words = `It was late.\n\n---\n${line}`
   assert.equal(x.hub.sent.at(-1)!.body.body, words)
-  for (const description of ['It was late.', words]) { await x.use('change_pull_request', { project: 'tide-clock', number: 12, description }); assert.equal(x.hub.sent.at(-1)!.body.body, words) }
+  for (const description of ['It was late.', words, words.replace('made with', 'by an agent of theirs in'), 'It was late.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)']) { await x.use('change_pull_request', { project: 'tide-clock', number: 12, description }); assert.equal(x.hub.sent.at(-1)!.body.body, words) }
   await x.use('change_pull_request', { project: 'tide-clock', number: 12, title: 'T' }); assert.deepEqual(x.hub.sent.at(-1)!.body, { title: 'T' })
   x.hub.g.as.splice(2)
   await x.use('comment', { project: 'tide-clock', number: 12, text: 'Hi' })
@@ -203,11 +204,11 @@ test('agents work as the app Evoflock, and in the name of the person where that 
   assert.deepEqual([seen.bot, seen.projects!.map((p) => [p.name, p.by])], ['evoflock[bot]', [['gvart/evoflock', 'app'], ['gvart/tide-clock', 'me']]])
   assert.ok(await x.its.list()); x.hub.g.as.length = 0
   await x.commit(at, 'fix/clock')
-  assert.equal(await by(at), 'Moss "the" first <4242+gvart@users.noreply.github.com>')
+  assert.equal(await by(at), 'gvart <4242+gvart@users.noreply.github.com>')
   assert.ok((await x.git(at, 'push', 'origin', 'fix/clock')).ok); await x.use('change_pull_request', { project: 'tide-clock', number: 12, description: 'Mine' })
   assert.equal(x.hub.sent.at(-1)!.body.body, 'Mine')
   const other = await x.clone('gvart/evoflock'); await x.commit(other, 'mine')
-  assert.equal(await by(other), 'Moss "the" first <99+evoflock[bot]@users.noreply.github.com>')
+  assert.equal(await by(other), 'evoflock[bot] <99+evoflock[bot]@users.noreply.github.com>')
   assert.ok((await x.git(other, 'push', 'origin', 'mine')).ok)
   assert.deepEqual(x.hub.g.as, ['me', 'me', 'app'])
   // where the person is asked first, they read that line before they say yes
@@ -230,10 +231,34 @@ test('no key of the app: without the site nothing is done in another name, and a
   assert.deepEqual([x.hub.g.app.made.length, x.hub.g.as.at(-1)], [2, 'app'])
 })
 
+test('no model is named at GitHub: a commit that does it is not pushed, and texts go without such lines', async (t) => {
+  const x = await agent(t), at = await x.clone('gvart/tide-clock'), say = (m: string) => x.git(at, 'commit', '-q', '--amend', '-m', m)
+  await x.commit(at, 'fix/clock'); await x.commit(at, 'fix/clock')
+  for (const m of ['Say more\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>', 'Say more\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)', 'Say more\n\nCo-authored-by: Codex <codex@openai.com>']) {
+    await say(m)
+    const r = await x.git(at, 'push', 'origin', 'fix/clock')
+    assert.equal(r.ok, false); assert.match(r.out, /commit [0-9a-f]{7} says ".*(Claude|Codex).*take such lines out/)
+    assert.match(r.out, new RegExp((await x.git(at, 'rev-parse', '--short=7', 'HEAD')).out.trim()))
+  }
+  assert.equal(x.hub.git('gvart/tide-clock', 'branch', '--list', 'fix/clock'), '', 'nothing of it went on')
+  await say('Say more\n\nCo-authored-by: Claude Dupont <claude@example.org>'); const r = await x.git(at, 'push', 'origin', 'fix/clock'); assert.ok(r.ok, r.out)
+  // many at once, which git writes as changes of one another, and large files behind them
+  for (let i = 0; i < 40; i++) await x.git(at, 'commit', '-q', '--allow-empty', '-m', `Step ${i}\n\n${'The same long words as before. '.repeat(40)}${i === 7 ? '\n\nCo-Authored-By: Claude <noreply@anthropic.com>' : ''}`)
+  writeFileSync(join(at, 'film'), randomBytes(3 * 1024 * 1024)); await x.git(at, 'add', '.'); await x.git(at, 'commit', '-qm', 'film'); await x.git(at, 'gc', '-q', '--aggressive')
+  assert.match((await x.git(at, 'push', 'origin', 'fix/clock')).out, /take such lines out/)
+  await x.use('comment', { project: 'tide-clock', number: 3, text: 'Done.\n\nGenerated with Claude Code' }); assert.equal(x.hub.sent.at(-1)!.body.body, 'Done.')
+})
+
+test('which lines name a model', () => {
+  for (const l of ['Co-Authored-By: Claude <noreply@anthropic.com>', 'co-authored-by: Claude Sonnet 5 <x@y.z>', 'Co-authored-by: Copilot <1+Copilot@users.noreply.github.com>', 'Assisted-by: Gemini', 'Claude-Session: https://claude.ai/code/x', '_Generated by [Claude Code](https://claude.ai/code)_', 'Made with ChatGPT', 'Written by an AI']) assert.equal(aiLine(`Fix it\n\n${l}`), l)
+  for (const l of ['Co-authored-by: Claude Dupont <claude@example.org>', 'Co-authored-by: Ann <ann@example.org>', 'Add Claude as a model', 'The list is generated by a script', 'Made with care', 'feat: sign in to Gemini']) assert.equal(aiLine(l), null, l)
+  assert.equal(withoutAi('A\n\nB\n\n---\nGenerated with Claude Code\n'), 'A\n\nB'); assert.equal(withoutAi('A \n\n\n\nB'), 'A \n\n\n\nB')
+})
+
 test('what git sends is read as git writes it', () => {
   const o = 'a'.repeat(40), z = '0'.repeat(40), line = (s: string) => (s.length + 4).toString(16).padStart(4, '0') + s
   const b = Buffer.from(`${line(`${z} ${o} refs/heads/x\0 report-status side-band-64k`)}${line(`${o} ${z} refs/heads/y`)}0000PACK`)
-  assert.deepEqual(readPush(b), { all: [{ old: z, new: o, ref: 'refs/heads/x' }, { old: o, new: z, ref: 'refs/heads/y' }], caps: ['report-status', 'side-band-64k'] })
+  assert.deepEqual(readPush(b), { all: [{ old: z, new: o, ref: 'refs/heads/x' }, { old: o, new: z, ref: 'refs/heads/y' }], caps: ['report-status', 'side-band-64k'], end: b.length - 4 })
   assert.equal(readPush(b.subarray(0, 60)), null)
   assert.throws(() => readPush(Buffer.from('zzzz')), /not what git/)
   assert.throws(() => readPush(Buffer.from(line('push-cert\0x'))), /not possible/)
