@@ -187,6 +187,11 @@ test('an extension that is only a program: its files are kept as named, its tool
   const tiles = async () => (await x.send({ do: 'connection-tiles' })).connect!.tiles!
   // no boxes: no program runs, it shows nothing, and the home says that programs are off
   assert.equal((await x.send({ do: 'connection-extensions' })).connect!.programs, false)
+  // and why, where the box was never tried in this kind of home
+  const { programsUntried } = await import('../src/connections.ts')
+  assert.equal((await x.send({ do: 'connection-extensions' })).connect!.untried, undefined)
+  programsUntried(true); t.after(() => programsUntried(false))
+  assert.equal((await x.send({ do: 'connection-extensions' })).connect!.untried, true)
   assert.deepEqual(await tiles(), [])
   assert.equal((await x.send({ do: 'connection-card', link: 'https://tides.example/day/friday' })).connect!.card, null)
   const seen: string[][] = []

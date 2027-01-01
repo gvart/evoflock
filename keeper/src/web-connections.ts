@@ -137,7 +137,7 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
     // GET /api/extensions: all of this home. POST { from, commit }: take in the one that was looked at, at that very commit. DELETE /api/extensions/<id>: one from a repository goes
     if (path === '/api/extensions' || path.startsWith('/api/extensions/')) {
       const id = path.slice('/api/extensions/'.length)
-      if (path === '/api/extensions' && req.method === 'GET') { const r = await ask({ do: 'connection-extensions' }); json(res, r.ok ? 200 : 502, r.ok ? { extensions: r.connect?.extensions ?? [], programs: r.connect?.programs === true } : { ok: false, error: r.error }); return true }
+      if (path === '/api/extensions' && req.method === 'GET') { const r = await ask({ do: 'connection-extensions' }); json(res, r.ok ? 200 : 502, r.ok ? { extensions: r.connect?.extensions ?? [], programs: r.connect?.programs === true, ...(r.connect?.untried ? { untried: true } : {}) } : { ok: false, error: r.error }); return true }
       if (path === '/api/extensions' && req.method === 'POST') {
         const b = await readBody(req).catch(() => null) as Record<string, unknown> | null
         try {

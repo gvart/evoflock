@@ -251,7 +251,8 @@ sheet), a list of extensions to find, and signing in to a service that only the 
 To try yours before it is public: there is no way yet but a public repository.
 
 The closed box is on in every home. `EXTENSION_PROGRAMS=off` in the helper's settings (`/etc/keeper.env`, or the
-environment of the home's container) switches it off; the sheet then says that the program stays off. 
+environment of the home's container) switches it off; the sheet then says that the program stays off. A home that the app starts on Windows has it off, because
+the box was never tried there, and its sheet says so.
 `keeper/src/extension-box.ts` runs a program in a container made for it with no network at all, no capability, nobody's
 account, a root it cannot write, a small `/tmp` as the one place to write, from which nothing runs, one processor, half a GB and 64 processes. Only its own files are mounted, to read, and they are compared
 with their sha256 each time it starts. It is spoken to as a tool server, one message a line; what it asks of the home by

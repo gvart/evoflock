@@ -77,7 +77,7 @@ export function unfit(info: { OSType?: string; MemTotal?: number; SecurityOption
 /** `house`: with a page of its own. `place`: for agents of a house elsewhere. Beside each other, so neither can harm the other. */
 export type As = 'house' | 'place'
 export const containerOf = (as: As) => (as === 'house' ? NAME : `${NAME}-place`)
-export function runArgs(k: Kept, o: { image: string; volume: string; hash: string; timeZone: string; passwordHash: string; keyHash: string }): string[] {
+export function runArgs(k: Kept, o: { image: string; volume: string; hash: string; timeZone: string; passwordHash: string; keyHash: string; /** of the computer the app runs on */ platform?: NodeJS.Platform }): string[] {
   const at = k.shared ? '0.0.0.0' : '127.0.0.1', name = containerOf(k.joined ? 'place' : 'house')
   return [
     'run', '-d', '--name', name, '--privileged', '--restart', 'unless-stopped', '--stop-timeout', '60', '--tmpfs', '/run', '--hostname', name,
@@ -85,6 +85,8 @@ export function runArgs(k: Kept, o: { image: string; volume: string; hash: strin
     '-v', `${o.volume}:/house`, ...(k.joined ? ['-p', `0.0.0.0:${k.port}:${AGENT}`, '-e', 'EVOFLOCK_AS=place']
       : ['-p', `${at}:${k.port}:8080`, ...(k.shared ? ['-p', `0.0.0.0:${k.boardPort}:${k.boardPort}`] : []), '-e', `BOARD_FED_PORT=${k.boardPort}`]),
     '--add-host', 'host.docker.internal:host-gateway', '-e', 'AROUND_HOST=host.docker.internal',
+    // the closed box for programs of extensions was never tried in a home on Windows: off there until it was, and the home says why
+    ...(o.platform === 'win32' ? ['-e', 'EXTENSION_PROGRAMS=untried'] : []),
     '-e', `TZ=${o.timeZone}`, ...(k.joined ? [] : ['-e', `WEB_PASSWORD_HASH=${o.passwordHash}`, '-e', `WEB_APP_KEY_HASH=${o.keyHash}`]), o.image,
   ]
 }
@@ -250,7 +252,7 @@ export class Here {
           if (c.running) await this.docker(['stop', name], { timeout: 2 * MINUTE })
           await this.docker(['rm', '-f', name])
         }
-        const r = await this.docker(runArgs(kept, { image, volume, hash, timeZone: this.o.timeZone, passwordHash: hashKey(newKey()), keyHash: hashKey(kept.key) }), { timeout: 2 * MINUTE })
+        const r = await this.docker(runArgs(kept, { image, volume, hash, timeZone: this.o.timeZone, passwordHash: hashKey(newKey()), keyHash: hashKey(kept.key), platform: this.o.platform }), { timeout: 2 * MINUTE })
         if (r.code !== 0) {
           await this.docker(['rm', '-f', this.name])
           line(r.err)
