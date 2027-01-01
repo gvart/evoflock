@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.30.0](https://github.com/gvart/evoflock/compare/v0.29.0...v0.30.0) (2027-01-01)
+
+
+### New
+
+* an extension arranges the menu, Home and the first page, and a changed screen says so ([#417](https://github.com/gvart/evoflock/issues/417)) ([fc45591](https://github.com/gvart/evoflock/commit/fc455919c494f3da55c8963e22a3706958fdc66f))
+* an extension can add a screen to the menu ([#420](https://github.com/gvart/evoflock/issues/420)) ([c8cac54](https://github.com/gvart/evoflock/commit/c8cac549bae2875fd5a34d4a72cc28b6db18568e))
+* an extension's screen can stand with every agent and on every project ([#421](https://github.com/gvart/evoflock/issues/421)) ([89f2089](https://github.com/gvart/evoflock/commit/89f2089ba8cbadd8802c64daca2bc4aee99d7e14))
+* programs of extensions run in their closed box unless a home switches them off ([#418](https://github.com/gvart/evoflock/issues/418)) ([87e2510](https://github.com/gvart/evoflock/commit/87e25108e50e74a49215620a3abfce615d0341fb))
+
+
+### Fixed
+
+* small buttons keep their words in the middle ([#423](https://github.com/gvart/evoflock/issues/423)) ([92051dd](https://github.com/gvart/evoflock/commit/92051dd00e19b68084ea44c0cbcf307e1b505986))
+
 ## [0.29.0](https://github.com/gvart/evoflock/compare/v0.28.0...v0.29.0) (2027-01-01)
 
 
