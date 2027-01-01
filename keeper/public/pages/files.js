@@ -211,7 +211,7 @@ export default {
   view(cx) {
     if (!cx.data) return ''
     const { project: p } = cx.data, phone = isPhone()
-    if (!p) return html`<div class="none"><h1>${cx.sub[0] ? 'This project isn’t there any more' : 'No files yet'}</h1><p>${cx.sub[0] ? `${nameOf(cx.creature)} may have moved or deleted it.` : `The first thing ${nameOf(cx.creature)} makes shows up here.`}</p><a class="btn" href=${cx.href('story')}>${icon('back', 18)}All projects</a></div>`
+    if (!p) return html`<div class="none"><h1>${cx.sub[0] ? 'This project isn’t there any more' : cx.creature?.alive === false ? 'No files' : 'No files yet'}</h1><p>${cx.sub[0] ? `${nameOf(cx.creature)} may have moved or deleted it.` : cx.creature?.alive === false ? `${nameOf(cx.creature)} left none.` : `The first thing ${nameOf(cx.creature)} makes shows up here.`}</p><a class="btn" href=${cx.href('story')}>${icon('back', 18)}All projects</a></div>`
     const l = files(cx), f = fileOf(cx), full = phone || cx.state.full
     const head = html`<header class="tg fph"><a href=${cx.href('story', { sub: p.id })}>${icon('back', 18)}Story</a><h1>${p.title}</h1><span class="sm">${some(l.length, 'file')}, ${size(l.reduce((a, x) => a + x.size, 0))}. You can look, never change.</span></header>`
     if (!l.length) return html`<div class="fpg">${head}${empty('Nothing in it yet', `${nameOf(cx.creature)} has made the folder, and nothing for it so far.`)}</div>`
