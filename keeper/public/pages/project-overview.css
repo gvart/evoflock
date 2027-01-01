@@ -1,0 +1,20 @@
+/* the Overview of a project (project-overview.js): numbers, panels in three columns, and arranging them */
+.poz { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3) } .poz p { margin: 0 } .poz .btn .ic { margin-right: var(--sp-1) }
+.pon_ { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--sp-4) var(--sp-5); flex-direction: unset } .pon_ .k-fig > small { line-height: 1.35 }
+.poc { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); align-items: start } .m .poc { grid-template-columns: minmax(0, 1fr) } @media (max-width: 1240px) { :root:not(.m) .poc { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+.pod { display: grid; gap: var(--sp-4); min-width: 0; align-content: start } .pow { display: grid; gap: var(--sp-4); min-width: 0 }
+.pov { gap: var(--sp-3) } .pov .k-who > h2 { font-size: var(--fs-2) } .pov p { margin: 0 } .pos { font: var(--fw-3) var(--fs-4)/1.3 var(--f-text) } .pov .k-rows > li > .pbp { align-self: center }
+.pob { display: flex; gap: 3px; height: 10px } .pob > i { min-width: 6px; border-radius: 3px; background: var(--edge) } .pob > .doing, .pol .doing { background: var(--acc) } .pob > .review, .pob > .out, .pol .review, .pol .out { background: var(--need) } .pob > .done, .pol .done { background: var(--ok) }
+.pol { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none } .pol li { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-2) } .pol i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--edge) } .pol span { flex: 1; min-width: 0; color: var(--t2) } .pol b { font-weight: var(--fw-3) }
+.poh, .pot, .por { display: grid; gap: var(--sp-3); margin: 0; padding: 0; list-style: none } .poh li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: var(--sp-2); font-size: var(--fs-2) } .poh small { color: var(--t3); font-size: var(--fs-1) } .poh span { overflow-wrap: anywhere } .pov a:not(.k-out, .btn) { color: var(--t1) }
+.pot li, .por li { display: flex; align-items: center; gap: 10px; min-width: 0 } .pot li > :first-child, .por li > :first-child { flex: none } .pot li > span, .por li > span { display: grid; min-width: 0; font-size: var(--fs-2); overflow-wrap: anywhere } .pot b { font-weight: var(--fw-3) } .pot small { color: var(--t3); font-size: var(--fs-1) } .pot .sm, .por .sm { color: var(--t2) }
+.pon { background: var(--raised); border-color: transparent }
+.poy { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--sp-3) } .poy .k-who { flex: 1 1 260px } .poy .k-acts { flex: none }
+/* arranging */
+.poa { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3) } .poa > div { flex: 1 1 320px; min-width: 0 } .poa p { margin: 0 } .poa b { font-weight: var(--fw-3) }
+.pon_.ed { align-items: stretch } .poe { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border: 1px dashed var(--edge); border-radius: var(--r-2) } .poe.add { align-content: center }
+.pot_ { display: flex; align-items: center; gap: 0; min-width: 0 } .pot_ .rnd { width: 36px; height: 36px } .m .pot_ .rnd { width: 44px; height: 44px } .pot_ b { min-width: 0; font-weight: var(--fw-3); font-size: var(--fs-2) }
+.pox { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--surface) } .pox textarea { margin: 0 var(--sp-2) var(--sp-2) 0 }
+.poc.ed .pod { padding: var(--sp-3); border: 1px dashed var(--edge); border-radius: var(--r-3); gap: var(--sp-2) } .poc.ed .cs, .poc.ed .csb, .poe .cs, .poe .csb { width: 100% }
+.flp { display: grid; transform: scaleX(-1) } .trn { display: grid; transform: rotate(-90deg) } .trd { display: grid; transform: rotate(90deg) }
+.m .pov .k-out, .m .pov .k-rows > li > a, .m .poh a, .m .pot a, .m .por a { display: inline-flex; align-items: center; min-height: var(--ctl) } .m .pov .k-rows > li { align-items: center }

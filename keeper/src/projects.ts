@@ -371,7 +371,7 @@ export class Projects {
       if (s.who === PERSON || p.state !== 'running') return
       if (s.state === 'waits') { this.run('DELETE FROM rests WHERE step = ?', s.id); if (s.lab === null) this.hand(p, this.stepOf(p, s.id), OWNER) }
       else this.tell(p, doer(s), 'changed', { step: s, words: 'Begin with this one now.', by: OWNER, wakes: true })
-      this.note(p, OWNER, 'started', s)
+      this.note(p, OWNER, 'takes up', s)
       return
     }
     if (to.kind === 'done' && s.who === PERSON && s.state === 'ready') { this.run('UPDATE steps SET col = ? WHERE id = ?', to.id, s.id); this.finished(p, s, OWNER); return }

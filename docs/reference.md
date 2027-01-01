@@ -2274,7 +2274,7 @@ Allowing them takes a tick at "I trust @maker enough to run these programs in my
 
 ## The board of a project
 
-Every step of a project is a ticket. The home keeps this; no page shows it yet.
+Every step of a project is a ticket. A project of a team opens on its Overview (`#/projects/<id>`), with the board beside it (`#/projects/<id>/board`, one ticket at `/board/<id of the step>`, a new one at `/board/new`); the plan, the limits and the team's settings are at `#/projects/<id>/plan`. A project that is over opens on what came of it. A project of one agent alone and one without an end keep their page as it was.
 
 - **Key.** A ticket is named by the letters of its project and its number, such as `TIDE-14`. The letters come from the project's name (one to six capital letters or digits); change them with `code` on `PATCH /api/team-projects/<id>`.
 - **Columns.** A project has To do, In progress, In review and Done, and Going out when its team sends things out. Each column is of one kind: `todo`, `doing`, `review`, `out`, `done`. A ticket stands in the column of what its step is now, so a ticket moves on by the work, never by hand alone. Own columns: `columns` on the same address, three to eight of `{ name, kind }` (with `id` to keep one that is renamed), in the order of the kinds, with at least one to do, one of work and one done; `null` brings the usual ones back. Where two columns are of one kind, a ticket stays in the one it was put into.

@@ -75,10 +75,13 @@ const busy = (room) => { const all = { jobs: house.jobs, projects: { projects: h
 export function viewsOf(room) {
   const all = room === 'all', p = all ? null : placeOf(room), boards = (house.boards ?? []), out = []
   if (!all && (!p || p.kind === 'app')) return out
+  // a project of a team opens on its Overview, with its board beside it; one without an end keeps its page of work
+  const pr = !all && p.project && !p.project.alone && !p.project.endless ? p.project : null
+  if (pr) out.push({ id: 'overview', name: !pr.startedAt ? 'Plan' : OVER.includes(pr.state) ? 'Result' : 'Overview', to: href('projects', { sub: pr.id }), n: 0 }, { id: 'board', name: 'Board', to: href('projects', { sub: [pr.id, 'board'] }), n: OVER.includes(pr.state) ? 0 : Math.max(0, pr.of - pr.done) })
   if (!all && has('talk') && roomOf(room)) out.push({ id: 'talk', name: 'Talk', to: href('talk', { sub: room }), n: 0 })
   if (all) out.push({ id: 'work', name: 'Work', to: href('work'), n: busy('all') })
   else if (p.kind === 'agent') out.push({ id: 'work', name: 'Work', to: href('work', { sub: ['in', room] }), n: busy(room) })
-  else if (p.project) out.push({ id: 'work', name: 'Work', to: href('projects', { sub: p.project.id }), n: OVER.includes(p.project.state) ? 0 : Math.max(0, p.project.of - p.project.done) })
+  else if (p.project && !pr) out.push({ id: 'work', name: 'Work', to: href('projects', { sub: p.project.id }), n: OVER.includes(p.project.state) ? 0 : Math.max(0, p.project.of - p.project.done) })
   if (all && isPhone() && has('talk') && living().length > 1) out.push({ id: 'talks', name: 'Talks', to: href('talks'), n: talks().reduce((n, r) => n + (roomOf(r.room)?.unread ?? 0), 0) })
   if (has('white')) out.push({ id: 'whiteboards', name: 'Whiteboards', to: href('whiteboards', all ? {} : { sub: ['in', room] }), n: (all ? boards : boardsIn(boards, room)).length })
   // where the agents write to each other
