@@ -2,7 +2,7 @@
 @import "./project-card.css";
 /* Work: the form for something new in one line, then what is for you, what goes on, and three folds. What the form is made of is in jobs.css, under .jbp. */
 .wk { gap: var(--sp-4) }
-.wk .jbw { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--sp-2); padding: var(--sp-2); border-radius: var(--r-3); background: var(--field) } .wk .jbw textarea { flex: 1 1 300px; width: auto; min-width: 0; height: var(--ctl); min-height: var(--ctl); padding: var(--sp-2) var(--sp-1) var(--sp-2) var(--sp-3); font-size: var(--fs-3); line-height: 1.4 }
+.wk .jbw { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--sp-2); padding: var(--sp-2); border-radius: var(--r-3); background: var(--field) } .wk .jbw textarea { flex: 1 1 300px; width: auto; min-width: 0; height: auto; min-height: var(--ctl); padding: var(--sp-2) var(--sp-1) var(--sp-2) var(--sp-3); font-size: var(--fs-3); line-height: 1.4 }
 .wk .jbb { flex: 0 1 auto; padding: 0 } .wk .jbb .csb { font-weight: var(--fw-2) } .wk .jgv { min-height: var(--ctl) } .wk .jch { flex: 1 0 100%; padding: var(--sp-2) var(--sp-1) 0 }
 .wk .jhn:not(:has(.cs)):has(p:empty) { display: none } .wk .jtb { margin-top: var(--sp-2) }
 .wk { gap: var(--sp-5) } .wk > section { display: grid; gap: var(--sp-3); min-width: 0 } .wk > section h2 { font-size: var(--fs-4); font-weight: var(--fw-3); letter-spacing: -.015em } .wk > section > .tx { justify-self: start } .wks_ { color: var(--t2) } .wks_:hover { color: var(--t1) }
