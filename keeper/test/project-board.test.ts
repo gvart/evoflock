@@ -1,0 +1,214 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Chat, No, type Life } from '../src/chat.ts'
+import { Projects } from '../src/projects.ts'
+import { OVERVIEW, codeOf, columnOf, columnsFrom, kindOf, overviewFrom, PLAIN_COLUMNS, TEAM_COLUMNS } from '../src/project-board.ts'
+
+const T0 = Date.UTC(2026, 11, 24), MIN = 60_000, DAY = 24 * 60 * MIN
+function world() {
+  const dir = mkdtempSync(join(tmpdir(), 'board-')), now = { t: T0 }
+  const who = new Map<number, string>([[1, 'Alba'], [2, 'Moss'], [3, 'Pip']])
+  const people = { ids: () => [...who.keys()], name: (id: number) => who.get(id) ?? null, comes: () => null, wants: () => null, life: (id: number) => (who.has(id) ? { id: 1, bornAt: T0, alone: false } : undefined) }
+  const chat = new Chat(join(dir, 'chat.db'), () => now.t, people)
+  const all = new Projects(join(dir, 'projects.db'), () => now.t, people, () => chat)
+  chat.lent = (id, by) => all.lends(id, by)
+  const me = (id: number): Life => ({ creature: id, life: 1 })
+  const act = (id: number, what: string, x: object = {}) => all.act(me(id), { do: what, ...x }, null)
+  const seen = new Map<number, number>()
+  const news = (id: number) => { const v = chat.next(me(id), seen.get(id) ?? 0, 0); seen.set(id, v.seen); return v.events.filter((e) => e.kind === 'work').map((e) => [e.what, e.step ?? null, e.wakes]) }
+  const at = (id: number) => Object.fromEntries(all.get(id).steps.map((s) => [s.n, s.column]))
+  return { all, now, act, news, at, me }
+}
+const no = (fn: () => unknown, m: RegExp, status?: number) => assert.throws(fn, (e) => e instanceof No && m.test(e.message) && (status === undefined || e.status === status), String(m))
+/** Alba is in charge; Moss records, Alba draws, and writing rests on both. */
+const GUIDE = { name: 'Bird guide for the shop', team: [1, 2], lead: 1, steps: [{ title: 'Record', about: 'Seven birds, a minute each.', who: 2, after: [] }, { title: 'Draw', who: 1, after: [] }, { title: 'Write', who: 1, after: [0, 1] }] }
+
+test('the letters of a ticket come from the name of its project, and a ticket stands where its work is', () => {
+  assert.deepEqual(['Tide clock shop', 'A bird guide', 'Ünïcode, the page', '??', 'Go'].map(codeOf), ['TIDE', 'ABG', 'UNIC', 'T', 'G'])
+  assert.deepEqual([{ state: 'waits', station: null }, { state: 'ready', station: null }, { state: 'working', station: null }, { state: 'asks', station: null }, { state: 'stuck', station: null }, { state: 'shown', station: null }, { state: 'ready', station: 'check' }, { state: 'working', station: 'out' }, { state: 'done', station: null }].map(kindOf), ['todo', 'todo', 'doing', 'doing', 'doing', 'review', 'review', 'out', 'done'])
+  // without a column for what goes out, it stands with what is looked at
+  assert.equal(columnOf(PLAIN_COLUMNS, { state: 'ready', station: 'out' }, null).id, 'review')
+  assert.equal(columnOf(TEAM_COLUMNS, { state: 'ready', station: 'out' }, null).id, 'out')
+  // a column it was put into holds only while it is of that kind, and one of work holds before the work began
+  const film = columnsFrom([{ name: 'Ideas', kind: 'todo' }, { name: 'Script', kind: 'doing' }, { name: 'Voice and cut', kind: 'doing' }, { name: 'Posted', kind: 'done' }], [])
+  assert.deepEqual(film.map((c) => c.id), ['ideas', 'script', 'voice-and-cut', 'posted'])
+  assert.equal(columnOf(film, { state: 'working', station: null }, 'voice-and-cut').name, 'Voice and cut')
+  assert.equal(columnOf(film, { state: 'ready', station: null }, 'voice-and-cut').name, 'Voice and cut')
+  assert.equal(columnOf(film, { state: 'done', station: null }, 'voice-and-cut').name, 'Posted')
+  assert.equal(columnOf(film, { state: 'shown', station: null }, null).name, 'Script', 'no column for what is looked at: with the work')
+})
+
+test('columns of one’s own need something to do, to work on and done, in that order', () => {
+  const bad = (v: unknown, m: RegExp) => no(() => columnsFrom(v, TEAM_COLUMNS), m)
+  bad([{ name: 'A', kind: 'todo' }, { name: 'B', kind: 'doing' }], /3 to 8 columns/)
+  bad([{ name: 'A', kind: 'todo' }, { name: 'B', kind: 'todo' }, { name: 'C', kind: 'done' }], /worked on/)
+  bad([{ name: 'A', kind: 'doing' }, { name: 'B', kind: 'todo' }, { name: 'C', kind: 'done' }], /go from what is to do/)
+  bad([{ name: 'A', kind: 'todo' }, { name: 'a', kind: 'doing' }, { name: 'C', kind: 'done' }], /same name/)
+  bad([{ name: 'A', kind: 'todo' }, { name: 'B', kind: 'later' }, { name: 'C', kind: 'done' }], /kind of a column/)
+  bad([{ name: 'x'.repeat(31), kind: 'todo' }, { name: 'B', kind: 'doing' }, { name: 'C', kind: 'done' }], /30 letters/)
+  // a column that is renamed keeps its id, so that what stands in it stays
+  assert.deepEqual(columnsFrom([{ id: 'todo', name: 'Ideas', kind: 'todo' }, { id: 'doing', name: 'Making', kind: 'doing' }, { name: 'Making it better', kind: 'doing' }, { id: 'done', name: 'Out', kind: 'done' }], TEAM_COLUMNS).map((c) => c.id), ['todo', 'doing', 'making-it-better', 'done'])
+})
+
+test('a project has a board: keys, columns by the work, and how soon', () => {
+  const { all, act, at } = world()
+  let p = all.create(GUIDE)
+  assert.deepEqual([p.code, p.ownColumns, p.columns.map((c) => c.name)], ['BIRD', false, ['To do', 'In progress', 'In review', 'Done']])
+  assert.deepEqual(p.steps.map((s) => [s.key, s.column, s.priority]), [['BIRD-1', 'todo', null], ['BIRD-2', 'todo', null], ['BIRD-3', 'todo', null]])
+  all.start(p.id)
+  act(2, 'take', { step: 1 })
+  assert.equal(at(p.id)[1], 'doing')
+  act(2, 'hand_in', { step: 1, text: 'Seven recordings.' })
+  assert.equal(at(p.id)[1], 'review', 'handed in, it waits for a yes')
+  all.answer(all.waiting()[0]!.id, true, undefined)
+  assert.equal(at(p.id)[1], 'done')
+  p = all.change(p.id, { code: 'GUIDE' })
+  assert.equal(p.steps[1]!.key, 'GUIDE-2')
+  no(() => all.change(p.id, { code: 'guide' }), /capital letters/)
+  p = all.stepChange(p.id, p.steps[1]!.id, { priority: 'high' })
+  assert.equal(p.steps[1]!.priority, 'high')
+  assert.equal(all.stepChange(p.id, p.steps[1]!.id, { priority: 'normal' }).steps[1]!.priority, null)
+  no(() => all.stepChange(p.id, p.steps[1]!.id, { priority: 'now' }), /high, normal or low/)
+  // whoever is in charge can say it too, and the agents read it
+  act(1, 'ticket', { step: 3, priority: 'low' })
+  no(() => act(2, 'ticket', { step: 3, priority: 'low' }), /not in charge/, 403)
+  const seen = all.seenBy({ creature: 2, life: 1 })!.projects[0] as { board: string[]; steps: { key: string; column: string; priority?: string }[] }
+  assert.deepEqual([seen.board, seen.steps.map((s) => [s.key, s.column, s.priority])], [['To do', 'In progress', 'In review', 'Done'], [['GUIDE-1', 'Done', undefined], ['GUIDE-2', 'To do', undefined], ['GUIDE-3', 'To do', 'low']]])
+  // a team that sends things out has a column for that
+  assert.deepEqual(all.change(p.id, { roles: { 2: 'operator' } }).columns.map((c) => c.id), ['todo', 'doing', 'review', 'out', 'done'])
+})
+
+test('moving a ticket into work begins it now; what only the work can do is refused', () => {
+  const { all, act, news, at } = world()
+  const p = all.create(GUIDE)
+  all.start(p.id); news(1); news(2)
+  const [record, draw, write] = all.get(p.id).steps.map((s) => s.id) as [number, number, number]
+  // it rested on two others: its person wants it now
+  assert.equal(all.stepChange(p.id, write, { column: 'doing' }).steps[2]!.state, 'ready')
+  assert.deepEqual([at(p.id)[3], news(1)], ['doing', [['step', 3, true]]], 'it stays in the column while it waits for whoever does it')
+  // one that was ready already: whoever does it is woken for it
+  all.stepChange(p.id, record, { column: 'doing' })
+  assert.deepEqual(news(2), [['changed', 1, true]])
+  act(2, 'take', { step: 1 })
+  no(() => all.stepChange(p.id, record, { column: 'todo' }), /Moss is at it now/, 409)
+  no(() => all.stepChange(p.id, record, { column: 'done' }), /done when Moss hands it in/, 409)
+  no(() => all.stepChange(p.id, record, { column: 'review' }), /gets there when Moss hands it in/, 409)
+  no(() => all.stepChange(p.id, record, { column: 'nowhere' }), /not on the board/, 404)
+  no(() => all.stepChange(p.id, record, { column: 'doing', title: 'Other' }), /nothing else/)
+  // handed in, it waits for a yes: moving it to Done is that yes
+  act(2, 'hand_in', { step: 1, text: 'Seven.' })
+  assert.equal(all.waiting().length, 1)
+  assert.equal(all.stepChange(p.id, record, { column: 'done' }).steps[0]!.state, 'done')
+  assert.equal(all.waiting().length, 0)
+  // back to what is to do, before anybody began
+  assert.equal(all.stepChange(p.id, draw, { column: 'doing' }).steps[1]!.column, 'doing')
+  assert.equal(all.stepChange(p.id, draw, { column: 'todo' }).steps[1]!.column, 'todo')
+  // a ticket of one's own: into work, and done by moving it
+  const mine = all.stepAdd(p.id, { title: 'Choose the cover', who: null, priority: 'high', column: 'doing' }).steps.at(-1)!
+  assert.deepEqual([mine.key, mine.column, mine.priority, mine.who], ['BIRD-4', 'doing', 'high', null])
+  assert.equal(all.stepChange(p.id, mine.id, { column: 'done' }).steps.at(-1)!.state, 'done')
+})
+
+test('own columns: a ticket stands in the one it was put into, while that is what it is', () => {
+  const { all, act, at } = world()
+  let p = all.create(GUIDE)
+  p = all.change(p.id, { columns: [{ name: 'Ideas', kind: 'todo' }, { name: 'Script', kind: 'doing' }, { name: 'Voice and cut', kind: 'doing' }, { name: 'Your look', kind: 'review' }, { name: 'Posted', kind: 'done' }] })
+  assert.deepEqual([p.ownColumns, p.columns.map((c) => c.id)], [true, ['ideas', 'script', 'voice-and-cut', 'your-look', 'posted']])
+  all.start(p.id)
+  act(2, 'take', { step: 1 })
+  assert.equal(at(p.id)[1], 'script', 'the first column of work')
+  // whoever is in charge says which column of the work it is in, by its name; not one of another kind
+  act(1, 'ticket', { step: 1, column: 'voice and cut' })
+  assert.equal(at(p.id)[1], 'voice-and-cut')
+  no(() => act(1, 'ticket', { step: 1, column: 'Posted' }), /moves on by the work/, 409)
+  no(() => act(1, 'ticket', { step: 1, column: 'Nowhere' }), /columns of this board are: Ideas, Script/, 404)
+  act(2, 'hand_in', { step: 1, text: 'x' })
+  assert.equal(at(p.id)[1], 'your-look')
+  // back to the columns every project begins with
+  assert.equal(all.change(p.id, { columns: null }).ownColumns, false)
+  assert.equal(at(p.id)[1], 'review')
+})
+
+test('comments stand on a ticket; whoever does it hears what its person wrote', () => {
+  const { all, act, news, now } = world()
+  const p = all.create(GUIDE)
+  all.start(p.id); news(1); news(2)
+  const record = all.get(p.id).steps[0]!
+  now.t += MIN
+  let v = all.comment(p.id, record.id, { text: 'Please also the wren.' })
+  assert.deepEqual(v.steps[0]!.comments.map((c) => [c.who, c.text, c.at]), [[null, 'Please also the wren.', T0 + MIN]])
+  assert.deepEqual(news(2), [['comment', 1, true]], 'it is theirs to do: they are woken')
+  act(2, 'comment', { step: 1, text: 'I have it from last week.' })
+  act(1, 'comment', { step: 1, text: 'Take the one from the garden.' })
+  v = all.get(p.id)
+  assert.deepEqual(v.steps[0]!.comments.map((c) => c.who?.name ?? 'you'), ['you', 'Moss', 'Alba'])
+  assert.deepEqual(news(2), [['comment', 1, false]], 'what another one of the team wrote does not wake')
+  assert.deepEqual(news(1), [], 'nobody is told what they wrote themselves')
+  no(() => all.comment(p.id, record.id, { text: ' ' }), /what you want to write/)
+  no(() => act(2, 'comment', { step: 9, text: 'x' }), /./)
+  const seen = all.seenBy({ creature: 2, life: 1 })!.projects[0] as { steps: { comments?: { by: string; text: string }[] }[] }
+  assert.deepEqual(seen.steps[0]!.comments, [{ by: 'your person', text: 'Please also the wren.' }, { by: 'you', text: 'I have it from last week.' }, { by: 'Alba', text: 'Take the one from the garden.' }])
+  assert.ok(all.log(p.id).some((l) => l.what === 'comment' && l.step === 1))
+})
+
+test('the Overview: the home’s layout, changed by its person or the team, and taken back', () => {
+  const { all, act } = world()
+  let p = all.create(GUIDE)
+  assert.deepEqual([p.overview.own, p.overview.by, p.overview.undo, p.overview.numbers, p.overview.panels], [false, null, false, OVERVIEW.numbers, OVERVIEW.panels])
+  p = all.change(p.id, { overview: { numbers: ['waiting', 'done'] } })
+  assert.deepEqual([p.overview.own, p.overview.by, p.overview.undo, p.overview.numbers, p.overview.panels], [true, null, true, ['waiting', 'done'], OVERVIEW.panels])
+  all.start(p.id)
+  // one of the team arranges it, with names as it knows them
+  act(2, 'overview', { overview: { panels: [[{ kind: 'note', text: 'Recording week.' }, { kind: 'tickets', who: 'Alba' }], [{ kind: 'board' }, { kind: 'tickets', column: 'in progress' }], [{ kind: 'bars', number: 'done' }]] } })
+  p = all.get(p.id)
+  assert.deepEqual(p.overview.panels, [[{ kind: 'note', text: 'Recording week.' }, { kind: 'tickets', who: 1 }], [{ kind: 'board' }, { kind: 'tickets', column: 'doing' }], [{ kind: 'bars', number: 'done' }]])
+  assert.deepEqual([p.overview.numbers, p.overview.by?.who.name, p.overview.undo], [['waiting', 'done'], 'Moss', true])
+  // its person takes that back, once
+  p = all.change(p.id, { overview: 'undo' })
+  assert.deepEqual([p.overview.panels, p.overview.numbers, p.overview.by, p.overview.undo], [OVERVIEW.panels, ['waiting', 'done'], null, false])
+  no(() => all.change(p.id, { overview: 'undo' }), /nothing to take back/, 409)
+  assert.equal(all.change(p.id, { overview: null }).overview.own, false)
+  const bad = (o: unknown, m: RegExp) => no(() => overviewFrom(o, OVERVIEW, TEAM_COLUMNS, [1, 2]), m)
+  bad({ numbers: ['done', 'done'] }, /different ones/)
+  bad({ numbers: ['money'] }, /numbers are up to 6/)
+  bad({ panels: [[], []] }, /3 columns/)
+  bad({ panels: [[{ kind: 'board' }], [{ kind: 'board' }], []] }, /only once/)
+  bad({ panels: [[{ kind: 'tickets' }], [], []] }, /one column, or those of one of the team/)
+  bad({ panels: [[{ kind: 'tickets', who: 9 }], [], []] }, /somebody in the team/)
+  bad({ panels: [[{ kind: 'tickets', column: 'x' }], [], []] }, /not on the board/)
+  bad({ panels: [[{ kind: 'note', text: '' }], [], []] }, /600 letters/)
+  bad({ panels: [[{ kind: 'bars', number: 'pace' }], [], []] }, /done or came/)
+  bad({ panels: [[{ kind: 'team', text: 'x' }], [], []] }, /takes nothing else/)
+  bad({ panels: [[{ kind: 'chart' }], [], []] }, /kind of a panel/)
+  bad({ layout: 1 }, /unexpected fields/)
+  no(() => act(2, 'overview', { overview: 'undo' }), /numbers, panels or both/)
+})
+
+test('the numbers of a project are held against the week before, or against their whole', () => {
+  const { all, act, now } = world()
+  const p = all.create({ ...GUIDE, mostWeek: 0.25 })
+  all.start(p.id)
+  act(2, 'take', { step: 1 }); now.t += 30 * MIN
+  act(2, 'hand_in', { step: 1, text: 'x' })
+  all.answer(all.waiting()[0]!.id, true, undefined)
+  now.t += 8 * DAY
+  act(1, 'take', { step: 2 }); now.t += 90 * MIN
+  act(1, 'hand_in', { step: 2, text: 'y' })
+  all.answer(all.waiting()[0]!.id, false, 'Bigger.')
+  act(1, 'take', { step: 2 }); now.t += 30 * MIN
+  act(1, 'hand_in', { step: 2, text: 'y' })
+  const v = all.get(p.id), n = Object.fromEntries(v.numbers.map((x) => [x.id, [x.value, x.than, x.against]]))
+  assert.deepEqual(n.done, [0, 1, 'before'])
+  assert.deepEqual(n.sentBack, [1, 0, 'before'])
+  assert.deepEqual(n.waiting, [1, 2, 'of'], 'one waits for a yes, of two that are open')
+  assert.deepEqual(n.open, [2, 3, 'of'])
+  assert.deepEqual([n.plan![1], n.plan![2], n.spent![1]], [0.25, 'limit', null])
+  assert.deepEqual(n.pace, [null, 30 * MIN, 'before'])
+  all.answer(all.waiting()[0]!.id, true, undefined)
+  const w = all.get(p.id)
+  assert.deepEqual(w.numbers.find((x) => x.id === 'pace')!.value, 120 * MIN)
+  assert.deepEqual(w.days.done, [0, 0, 0, 0, 0, 0, 1])
+})
