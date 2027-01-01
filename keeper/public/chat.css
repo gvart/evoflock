@@ -174,3 +174,6 @@ button.spl { width: 100%; border: 0; font: inherit; text-align: left; cursor: po
 @media (prefers-reduced-motion: no-preference) { .fal { animation: fal .5s cubic-bezier(.4, 0, .5, 1.5) } @keyframes fal { 0% { transform: translateY(-40px) scale(.9, 1.15); opacity: 0 } 70% { transform: translateY(3px) scale(1.12, .88); opacity: 1 } } }
 .tps, .tfr ul { padding: 0; list-style: none } .tfq input::-webkit-search-cancel-button { display: none }
 .twl { margin-top: var(--sp-4); text-align: left } .twl > b { display: block; margin-bottom: var(--sp-2) } .twl .cs { display: block } .twl p { margin-top: var(--sp-2) }
+/* a chat that opens at its end, with more that is new than can be seen: the way to where that begins */
+.frf { display: flex; justify-content: center; margin: 0 0 var(--sp-2) } .frf[hidden] { display: none }
+.frf button { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: 0 var(--sp-4) 0 var(--sp-3); border: 0; border-radius: 18px; background: var(--acc-bg); color: var(--acc); font: var(--fw-3) var(--fs-1) var(--f-text); cursor: pointer } .m .frf button { min-height: var(--tap, 44px); border-radius: 22px }

@@ -817,3 +817,30 @@ test('a file that is added while the words are on their way waits for the next o
   await expect(page.locator('.tcm')).toContainText('later.txt')
   expect(wrong).toEqual([])
 })
+
+for (const phone of [false, true]) test(`of more new ones than fit, the first is one press away, ${phone ? 'on a phone' : 'large and small'}`, async ({ page }) => {
+  const wrong = await enter(page, '#/talk', phone ? { width: 390, height: 844 } : {}), other = await room(page, ['Read before'])
+  const many = (r: number, n: number) => { for (let i = 1; i <= n; i++) v.say(1 + (i % 3), r, `Bird number ${i}, and where it sat\n\nOn the left perch, as before.`) }
+  const seen = (sel: string, text: string) => expect(page.locator(sel).filter({ hasText: text }).last()).toBeInViewport()
+  const away = () => page.evaluate(() => { location.hash = '#/work' })
+  await away(); await expect(page.locator('.body:not([inert]) .tcm')).toHaveCount(0)
+  many(other.id, 70) // more than are loaded at first
+  await page.evaluate((id) => import('/lib/chat.js' as string).then((m) => m.loadChat()).then(() => { location.hash = `#/talk/${id}` }), other.id)
+  const first = page.locator('.body:not([inert])').getByRole('button', { name: '70 new, read from the first' })
+  await seen('.body:not([inert]) .tl > li', 'Bird number 70,')
+  await first.click()
+  await seen('.body:not([inert]) .tl > li', 'Bird number 1,')
+  await expect(page.locator('.body:not([inert]) .nwl8')).toBeInViewport()
+  await expect(first).toBeHidden()
+  if (!phone) {
+    await away(); await expect(page.locator('.body:not([inert]) .tcm')).toHaveCount(0)
+    many(other.id, 40)
+    await page.evaluate(() => import('/lib/chat.js' as string).then((m) => m.loadChat()))
+    await page.getByRole('button', { name: new RegExp(`^Talk to ${other.name},`) }).click()
+    await page.locator('.ldc').getByRole('button', { name: '40 new, read from the first' }).click()
+    await expect(page.locator('.ldl .nwl8')).toBeInViewport()
+    expect(await page.locator('.ldl .nwl8').evaluate((e) => e.nextElementSibling?.textContent)).toContain('Bird number 1,')
+    await expect(page.locator('.ldc .frf')).toBeHidden()
+  }
+  expect(wrong).toEqual([])
+})
