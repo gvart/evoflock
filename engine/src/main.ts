@@ -108,6 +108,8 @@ const hooks = {
   SubagentStop: nudgeHook("", "--done", helpersDir),
   PostToolUse: nudgeHook("", path.join(dataDir, WAKE_END_FILE)),
 };
+// Claude Code would name itself in commits and pull requests. The second is what older ones of it know
+const UNNAMED = { attribution: { commit: "", pr: "" }, includeCoAuthoredBy: false };
 const adapter: ModelAdapter =
   process.env.CREATURE_FAKE === "1"
     ? demoAdapter()
@@ -116,7 +118,7 @@ const adapter: ModelAdapter =
         // its shell never holds the board's address or token: only the tool server needs them
         env: { ...modelEnv(process.env), ...gitEnv(dataDir) },
         mcpConfig: (wakeId) => ({ mcpServers: mcpServers(wakeId, true) }),
-        settings: () => ({ hooks }),
+        settings: () => ({ hooks, ...UNNAMED }),
         tools: claudeTools(bounds),
       }), (mind, url, token) => piAdapter({
         bin: process.env.PI_BIN || "pi",
@@ -134,7 +136,7 @@ const adapter: ModelAdapter =
         env: { ...gatewayEnv(process.env, url, token, mind, path.join(dataDir, "claude")), ...gitEnv(dataDir) },
         mcpConfig: (wakeId) => ({ mcpServers: mcpServers(wakeId, true) }),
         // its search is paid for apart from the model, and is not to be had here
-        settings: () => ({ hooks, permissions: { deny: ["WebSearch"] } }),
+        settings: () => ({ hooks, ...UNNAMED, permissions: { deny: ["WebSearch"] } }),
         tools: claudeTools(bounds),
       }), process.env);
 

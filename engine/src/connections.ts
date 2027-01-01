@@ -41,7 +41,7 @@ const isConnection = (v: any): v is Connection => typeof v?.id === "string" && t
 const gitFile = (dataDir: string) => path.join(dataDir, "control", "git.config");
 export const gitEnv = (dataDir: string): NodeJS.ProcessEnv => ({ GIT_CONFIG_SYSTEM: gitFile(dataDir), GIT_TERMINAL_PROMPT: "0" });
 
-/** null when it was never given one. `name`: whose name stands on what it commits */
+/** null when it was never given one. `name`: whose name stands on what it commits where the address says none */
 export function connectionsFrom(dataDir: string, name = ""): Connections | null {
   let at: { url: string; token: string };
   try {
@@ -54,6 +54,8 @@ export function connectionsFrom(dataDir: string, name = ""): Connections | null 
   const tellGit = (list: Connection[]) => {
     const file = gitFile(dataDir), all = list.filter((c) => /^[a-z0-9]{1,40}$/.test(c.id) && Array.isArray(c.git?.names) && typeof c.git.email === "string");
     const word = (s: string) => `"${s.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/["\\]/g, "\\$&")}"`;
+    // the name belongs to the address, such as 99+evoflock[bot]@users.noreply.github.com: at GitHub nobody else is named
+    const user = (email: string) => `[user]\n\tname = ${word(/^\d+\+(.+)@users\.noreply\.github\.com$/.exec(email)?.[1] ?? (name || "An agent"))}\n\temail = ${word(email)}\n`;
     const base = `${at.url}/connections/git/`, taken = new Set<string>(), out: string[] = [];
     for (const c of all) for (const o of c.git!.names) {
       // of two that may work there, the first one is taken
@@ -66,12 +68,12 @@ export function connectionsFrom(dataDir: string, name = ""): Connections | null 
     for (const [i, o] of other.entries()) {
       const its = `${file}.${i}`;
       for (const p of o!.projects) if (typeof p === "string" && /^[\w-]{1,100}\/[\w.-]{1,100}$/.test(p)) for (const s of ["https://github.com/", "git@github.com:", "ssh://git@github.com/"]) for (const end of ["", ".git"]) more.push(`[includeIf ${word(`hasconfig:remote.*.url:${s}${p}${end}`)}]\n\tpath = ${word(its)}`);
-      files.set(its, `[user]\n\temail = ${word(o!.email)}\n`);
+      files.set(its, user(o!.email));
     }
     try {
       if (!out.length) return fs.rmSync(file, { force: true });
       for (const [f, text] of files) if (!fs.existsSync(f) || fs.readFileSync(f, "utf8") !== text) fs.writeFileSync(f, text, { mode: 0o600 });
-      const text = `[include]\n\tpath = /etc/gitconfig\n[user]\n\tname = ${word(name || "An agent")}\n\temail = ${word(all[0]!.git!.email)}\n[http ${word(base)}]\n\textraHeader = ${word(`Authorization: Bearer ${at.token}`)}\n${[...out, ...more].join("\n")}\n`;
+      const text = `[include]\n\tpath = /etc/gitconfig\n${user(all[0]!.git!.email)}[http ${word(base)}]\n\textraHeader = ${word(`Authorization: Bearer ${at.token}`)}\n${[...out, ...more].join("\n")}\n`;
       if (fs.existsSync(file) && fs.readFileSync(file, "utf8") === text) return;
       fs.writeFileSync(`${file}.tmp`, text, { mode: 0o600 });
       fs.renameSync(`${file}.tmp`, file);

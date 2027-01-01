@@ -3,6 +3,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { May, Values } from './connection-kinds.ts'
 import { Refused } from './formats.ts'
+import { aiLine, commitReader } from './github-words.ts'
 import { api, byOf, findProject, GITHUB, projectOf, settingOf, stricter, withKey, type Bys, type Project, type Projects } from './github-app.ts'
 
 /** git over the relay: an agent clones, fetches and pushes with the git it knows, and the key is added here. What it pushes is read before
@@ -12,6 +13,8 @@ export type Branches = { ownerOf(repo: number, branch: string): { creature: numb
 export type GitCall = { values: Values; projects: Projects | undefined; /** as whom it works in single projects */ by?: Bys | undefined; /** by the connection and the policies */ may: May; me: { creature: number; life: number }; branches: Branches | null; /** told before a push goes on; it gives back who hears how that went */ count(what: string): (status: number | null) => void }
 const ADDRESS = /^\/([\w-]{1,100})\/([\w.-]{1,100}?)(?:\.git)?\/(info\/refs|git-upload-pack|git-receive-pack)$/
 const MAX_HEAD = 1024 * 1024, MAX_SAID = 4 * 1024 * 1024
+/** So much of a push is looked through for the words of its commits. */
+const MAX_LOOK = 16 * 1024 * 1024
 const LONG_MS = 60 * 60_000
 const NONE = /^0+$/
 
@@ -28,13 +31,13 @@ function lineAt(b: Buffer, from: number): { line: Buffer | null; next: number } 
 }
 export type Push = { old: string; new: string; ref: string }
 /** What a push wants to change, from its beginning. null: more has to come first. */
-export function readPush(b: Buffer): { all: Push[]; caps: string[] } | null {
+export function readPush(b: Buffer): { all: Push[]; caps: string[]; /** where the commits and files begin */ end: number } | null {
   const all: Push[] = []
   let caps: string[] = []
   for (let at = 0; ;) {
     const l = lineAt(b, at)
     if (!l) return null
-    if (!l.line) return { all, caps }
+    if (!l.line) return { all, caps, end: l.next }
     at = l.next
     const [text, more] = l.line.toString('utf8').replace(/\n$/, '').split('\0')
     if (more !== undefined) caps = more.trim().split(' ')
@@ -134,6 +137,25 @@ export async function gitRoute(req: IncomingMessage, res: ServerResponse, to: { 
     for await (const _ of rest()) { /* thrown away */ }
     sayNo(res, push, (x) => wrong.get(x.ref) ?? 'nothing was pushed, because of the other one')
     return 'git push: refused'
+  }
+  // what its commits say, which git sends first. Nothing has gone on to GitHub yet
+  if (push.all.some((x) => !NONE.test(x.new))) {
+    const look = commitReader(), got = [head.subarray(push.end)]
+    let size = got[0]!.length, next = 0
+    for (;;) {
+      // looked at each time it has grown by half, so that a large one is not read over and over
+      if (size >= next) { const b = Buffer.concat(got.splice(0)); got.push(b); next = size * 1.5; if (look.read(b) || size > MAX_LOOK) break }
+      const n = await all.next()
+      if (n.done) { look.read(Buffer.concat(got)); break }
+      got.push(n.value); size += n.value.length
+    }
+    head = Buffer.concat([head.subarray(0, push.end), ...got])
+    const bad = look.commits.flatMap((c) => { const l = aiLine(c.text); return l ? [{ id: c.id.slice(0, 7), l }] : [] })
+    if (bad.length) {
+      for await (const _ of rest()) { /* thrown away */ }
+      sayNo(res, push, () => `commit ${bad[0]!.id}${bad.length > 1 ? ` and ${bad.length - 1} more` : ''} says "${bad[0]!.l.replace(/[^\x20-\x7e]/g, '').trim().slice(0, 80)}"; take such lines out of the message and push again, nobody is named here but Evoflock or your person`)
+      return 'git push: refused'
+    }
   }
   const ended = push.all.length ? o.count(`/${p!.name}: ${push.all.map((x) => x.ref.slice(11)).join(', ')}`) : () => {}
   const r = await send(rest())

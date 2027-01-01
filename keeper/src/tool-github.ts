@@ -1,4 +1,5 @@
 import { api, botOf, byOf, findProject, NOT_CHOSEN, projectsOf, rawOf, settingOf, type Obj, type Project } from './github-app.ts'
+import { withoutAi } from './github-words.ts'
 import type { May, Values } from './connection-kinds.ts'
 import { Refused } from './formats.ts'
 import { answerOf, type At, type Line, type Tool } from './tool-kit.ts'
@@ -26,9 +27,9 @@ const branchOf = (v: unknown) => String(v).trim().replace(/^refs\/heads\//, '')
 /** As whom something is written there: the project, when it is the app Evoflock and not the person. */
 const asApp = (at: At, p: Project) => (byOf(at.by, p.id) === 'app' ? p : null)
 /** Whose pull request it is, when GitHub shows the app as its author: whoever checks it in a team should know who is behind it. null: it carries the person's own name. */
-const behind = async (at: At, p: Project): Promise<string | null> => (asApp(at, p) && await botOf(at.values, at.signal) !== null ? `For @${at.values.owner}, by an agent of theirs in Evoflock.` : null)
+const behind = async (at: At, p: Project): Promise<string | null> => (asApp(at, p) && await botOf(at.values, at.signal) !== null ? `For @${at.values.owner}, made with Evoflock.` : null)
 /** The words of a pull request with that as the last line, once, also when an agent sends back what it read. */
-const withBehind = (text: unknown, line: string | null): string => (line ? `${String(text).split(line).join('').replace(/(\s|---)+$/, '')}\n\n---\n${line}` : String(text))
+const withBehind = (words: unknown, line: string | null): string => { const text = withoutAi(words); return line ? `${text.replace(/^For @[\w-]+, (?:made with|by an agent of theirs in) Evoflock\.$/gm, '').replace(/(\s|---)+$/, '')}\n\n---\n${line}` : text }
 const at2 = (p: Project, rest: string) => `/repos/${p.name}${rest}`
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 
@@ -113,13 +114,13 @@ export const GITHUB_TOOLS: Tool[] = [
     input: { project: PROJECT, title: { type: 'string', description: 'its title', maxLength: 250 }, text: { type: 'string', description: 'what it says', maxLength: TEXT } },
     may: inProject,
     async shows(a, at) { return { project: seen(await projectFor(a, at)) } },
-    async run(a, at) { const p = await projectFor(a, at), x = await api(at.values, at.signal, at2(p, '/issues'), { title: a.title, body: a.text }, 'POST', asApp(at, p)); return { ...answerOf({ number: x.number, link: x.html_url }), say: `Issue ${x.number}: ${x.html_url}` } } },
+    async run(a, at) { const p = await projectFor(a, at), x = await api(at.values, at.signal, at2(p, '/issues'), { title: a.title, body: withoutAi(a.text) }, 'POST', asApp(at, p)); return { ...answerOf({ number: x.number, link: x.html_url }), say: `Issue ${x.number}: ${x.html_url}` } } },
   { name: 'comment', about: 'Says something below an issue or a pull request, or answers a remark on a line of a pull request.', looks: false, does: 'sends', wants: 'write a comment', needs: ['project', 'number', 'text'],
     input: { project: PROJECT, number: NUMBER, text: { type: 'string', description: 'what you say', maxLength: TEXT }, answers: { type: 'integer', description: 'the id of a remark in on_lines of read_pull_request, to answer right there', minimum: 1 } },
     may: inProject,
     async shows(a, at) { return { project: seen(await projectFor(a, at)), number: await titled(a, at), answers: a.answers ? 'a remark on one of its lines' : null } },
     async run(a, at) {
-      const p = await projectFor(a, at), x = await api(at.values, at.signal, at2(p, a.answers ? `/pulls/${a.number}/comments/${a.answers}/replies` : `/issues/${a.number}/comments`), { body: a.text }, 'POST', asApp(at, p))
+      const p = await projectFor(a, at), x = await api(at.values, at.signal, at2(p, a.answers ? `/pulls/${a.number}/comments/${a.answers}/replies` : `/issues/${a.number}/comments`), { body: withoutAi(a.text) }, 'POST', asApp(at, p))
       return { ...answerOf({ id: x.id, link: x.html_url }), say: `Said: ${x.html_url}` }
     } },
   // ---- what a team sends out: only what somebody else has checked, and only by whoever does that in the team (see projects.ts)
@@ -172,7 +173,7 @@ export const GITHUB_TOOLS: Tool[] = [
       if (!made?.number) throw new Refused(502, `GitHub could not make the pull request that takes it back${g?.errors?.[0]?.message ? `: ${String(g.errors[0].message).slice(0, 200)}` : ''}. Take it back with git instead: git revert on a branch of your own, and a pull request`)
       // it puts back what was there, and was checked, before: it needs no check of its own
       at.delivery!.allow(p.name, Number(made.number), String(made.headRefOid))
-      if (a.why) await api(at.values, at.signal, at2(p, `/issues/${made.number}/comments`), { body: String(a.why) }, 'POST', asApp(at, p)).catch(() => null)
+      if (a.why) await api(at.values, at.signal, at2(p, `/issues/${made.number}/comments`), { body: withoutAi(a.why) }, 'POST', asApp(at, p)).catch(() => null)
       try {
         const r = await api(at.values, at.signal, at2(p, `/pulls/${made.number}/merge`), { sha: made.headRefOid, merge_method: 'squash' }, 'PUT', asApp(at, p))
         return { ...answerOf({ taken_back: n, by: made.number, merged: r.merged !== false, link: made.url }), say: `Took back pull request ${n} of ${p.name}` }
