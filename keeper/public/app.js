@@ -59,7 +59,7 @@ function headHere() {
   if (here?.route.name === 'home' && !isPhone() && hasHero(here.cx.creature)) return ''
   if (here?.route.creature && here.cx.creature) return ownPages(here.cx.creature, here.route.menu)
   const room = placeHere()
-  return room === null ? '' : placeHead(room, here.route.name === 'projects' ? 'work' : here.route.name, here.asked ? here.mod.tools?.(here.cx) ?? '' : '')
+  return room === null ? '' : placeHead(room, here.route.name === 'projects' ? (viewsOf(room).some((v) => v.id === 'board') ? (here.cx?.sub?.[1] === 'board' ? 'board' : 'overview') : 'work') : here.route.name, here.asked ? here.mod.tools?.(here.cx) ?? '' : '')
 }
 /** The agent whose place or whose pages are open. */
 const agentHere = () => (here?.route.creature ? here.id : placeOf(placeHere())?.creature?.id ?? null)

@@ -1,0 +1,149 @@
+// The board of a project, #/projects/3/board: every ticket in the column of what it is now, moved by dragging or from a list;
+// #/projects/3/board/<id of a step>: one ticket with what it is about, what is there of it and what was written on it;
+// #/projects/3/board/new: a new one. A ticket is a step of the project, so what the team does moves it too.
+import { patch, post } from '../lib/api.js'
+import { fileUrl, roomOf, typed } from '../lib/chat.js'
+import { byId } from '../lib/house.js'
+import { has } from '../lib/features.js'
+import { sort } from '../lib/media.js'
+import { chip, live, segs, whose } from '../lib/parts.js'
+import { rich } from '../lib/rich.js'
+import { ago, when } from '../lib/time.js'
+import { icon, isPhone, pick } from '../lib/ui.js'
+import { html } from '../lib/view.js'
+import { change, copy, files, nameIn, short } from './jobs-parts.js'
+import { at, here, idOr, people, something, wants, who } from './projects.js'
+
+const YOU = 'you', OVER = ['done', 'ended']
+export const boardTo = (cx, p, ...more) => cx.href('projects', { sub: [p.id, 'board', ...more] })
+const HOW_SOON = [{ value: 'high', label: 'Soon' }, { value: 'normal', label: 'As it comes' }, { value: 'low', label: 'Later' }]
+/** How soon it is wanted, in a word and a sign: nothing for as it comes. */
+export const soonMark = (s) => (s.priority === 'high' ? html`<span class="pbp hi">${icon('up', 13, 2.2)}Soon</span>` : s.priority === 'low' ? html`<span class="pbp">Later</span>` : '')
+const kindIn = (p, s) => p.columns.find((c) => c.id === s.column)?.kind ?? 'todo'
+const needs = (s) => ['asks', 'shown', 'stuck'].includes(s.state) || (s.state === 'ready' && !s.who && !s.station)
+/** What is true of a ticket now, at the right of its first line. */
+function nowOf(p, s) {
+  if (s.state === 'done') return html`<span class="pbtm">${when(s.handedAt ?? s.since)}</span>`
+  if (needs(s)) return chip(s.state === 'asks' ? 'Asks you' : s.state === 'shown' ? 'Shows you' : s.state === 'stuck' ? 'Is stuck' : 'Your turn', 'need')
+  if (s.state === 'working' && p.state === 'running') return live(s.station === 'check' ? 'Checks it' : s.station === 'out' ? 'Sends it' : 'Works')
+  return ''
+}
+/** How it stands, drawn: its parts when it counts them, else its newest picture. */
+function drawn(s) {
+  const g = s.progress, pic = [...(s.files.length ? s.files : g?.files ?? [])].reverse().find((f) => sort(f) === 'pic')
+  if (s.state === 'working' && g?.of > 1 && g.of <= 24) return html`<div class="pbg">${segs(Array.from({ length: g.of }, (_, i) => (i < g.done ? 'ok' : i === g.done ? 'go' : '')), `${g.done} of ${g.of} done`)}<span class="sm" aria-hidden="true">${g.done} of ${g.of}</span></div>`
+  return pic ? html`<img class="pbi" src=${fileUrl(pic.id)} alt="" loading="lazy">` : ''
+}
+/** One ticket on the board: whose it is, what it is, how it stands, and its key. The whole card opens it. */
+export function ticketCard(cx, p, s, { drag = null } = {}) {
+  const n = s.comments.length
+  return html`<li key=${s.id} class=${`pbc${needs(s) ? ' nd' : ''}`} draggable=${drag ? 'true' : null} ondragstart=${drag ? (e, el) => drag.start(e, s, el) : null} ondragend=${drag ? () => drag.end() : null}>
+<a href=${boardTo(cx, p, s.id)} draggable="false" aria-label=${`${s.key}, ${s.title}, ${s.who ? nameIn(s.who) : 'you'}`}>${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', right: nowOf(p, s) })}<b class="pbn">${s.title}</b>${drawn(s)}
+<span class="pbk"><span class="k-mono">${s.key}</span>${soonMark(s)}<span class="gap"></span>${n ? html`<span class="pbm">${icon('talk', 14)}${n}<span class="vh"> ${n === 1 ? 'comment' : 'comments'}</span></span>` : ''}</span></a></li>`
+}
+
+// ---- moving
+const putStep = (cx, p, s, body, words) => change(cx, (b) => patch(at(p, `/steps/${s.id}`), b), { body, words })
+const move = (cx, p, s, column) => (column === s.column ? null : putStep(cx, p, s, { column }, (v) => saysMoved(v.project, s.id)))
+function saysMoved(p, id) {
+  const s = p.steps.find((x) => x.id === id), c = p.columns.find((x) => x.id === s?.column)
+  return s && c ? (c.kind === 'doing' && s.who && ['ready', 'working'].includes(s.state) ? `${nameIn(s.who)} begins with “${short(s.title, 40)}” now.` : `“${short(s.title, 40)}” is in ${c.name}.`) : ''
+}
+function dragging(cx, p) {
+  const st = cx.state
+  return {
+    start: (e, s, el) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.key); st.drag = s.id; el.classList.add('dr') },
+    end: () => { st.drag = null; cx.el.querySelectorAll('.pbl.ov, .pbc.dr').forEach((x) => x.classList.remove('ov', 'dr')) },
+    over: (e, el) => { if (st.drag == null) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('ov') },
+    out: (e, el) => { if (!el.contains(e.relatedTarget)) el.classList.remove('ov') },
+    drop: (e, el, c) => { e.preventDefault(); el.classList.remove('ov'); const s = p.steps.find((x) => x.id === st.drag); st.drag = null; if (s) void move(cx, p, s, c.id) },
+  }
+}
+
+// ---- the board
+const inOrder = (l) => [...l].sort((a, b) => (a.priority === 'high' ? 0 : a.priority === 'low' ? 2 : 1) - (b.priority === 'high' ? 0 : b.priority === 'low' ? 2 : 1) || a.n - b.n)
+const DONE_SHOWN = 6
+/** Those of one column: what is done the newest first, all else what is wanted soon first. */
+export const inColumn = (p, c) => { const l = here(p).filter((s) => s.column === c.id); return c.kind === 'done' ? l.sort((a, b) => (b.handedAt ?? b.since) - (a.handedAt ?? a.since)) : inOrder(l) }
+function filtered(cx, p, l) {
+  const f = cx.state.of ?? 'all'
+  return f === 'all' ? l : l.filter((s) => (f === YOU ? !s.who : String(s.who?.id) === String(f)))
+}
+function boardView(cx, p) {
+  const open = !OVER.includes(p.state), d = open && !isPhone() ? dragging(cx, p) : null, phone = isPhone(), all = here(p)
+  const shown = phone ? p.columns.filter((c) => c.id === (cx.state.col ?? firstFull(p))) : p.columns, whoOf = [{ value: 'all', label: 'Everybody' }, ...p.team.map((x) => ({ value: x.id, label: nameIn(x) })), { value: YOU, label: 'You' }]
+  const head = html`<div class="pbh"><h1 class="vh">Board of ${p.name}</h1><p class="sm">${all.length ? `${all.filter((s) => s.state === 'done').length} of ${all.length} done${open ? '' : ', the project is over'}` : 'No tickets yet'}</p><span class="gap"></span>${all.length ? html`<label>Of ${pick({ value: cx.state.of ?? 'all', label: 'Whose tickets', options: whoOf, onchange: (v) => cx.set({ of: v }) })}</label>` : ''}${open ? html`<a class="btn pri end" href=${boardTo(cx, p, 'new')}>${icon('plus', 16)}New ticket</a>` : ''}</div>`
+  if (!all.length) return html`${head}<div class="none"><h2>Every piece of work stands here as a ticket</h2><p>Write the first one, give it to one of the team or to yourself, and move it as it goes on.</p>${open ? html`<a class="btn pri" href=${boardTo(cx, p, 'new')}>Write the first ticket</a>` : ''}</div>`
+  return html`${head}${phone ? html`<div class="pbs" role="group" aria-label="Column">${p.columns.map((c) => html`<button type="button" class="ch" aria-pressed=${String(shown[0]?.id === c.id)} onclick=${() => cx.set({ col: c.id })}>${c.name} <span>${inColumn(p, c).length}</span></button>`)}</div>` : ''}
+<div class="pbb" style=${`--n:${shown.length}`}>${shown.map((c) => { const l = filtered(cx, p, inColumn(p, c)), more = c.kind === 'done' && !cx.state.allDone && l.length > DONE_SHOWN, list = more ? l.slice(0, DONE_SHOWN) : l
+    return html`<section key=${c.id} class="pbl" aria-label=${`${c.name}, ${l.length}`} ondragover=${d ? (e, el) => d.over(e, el) : null} ondragleave=${d ? (e, el) => d.out(e, el) : null} ondrop=${d ? (e, el) => d.drop(e, el, c) : null}><h2>${c.name} <span>${l.length}</span></h2>
+${l.length ? html`<ol>${list.map((s) => ticketCard(cx, p, s, { drag: d }))}</ol>` : html`<p class="pbe">${c.kind === 'todo' ? 'Nothing waits' : c.kind === 'done' ? 'Nothing done yet' : 'Nothing here now'}</p>`}${more ? html`<button type="button" class="tx" onclick=${() => cx.set({ allDone: true })}>${l.length - DONE_SHOWN} more</button>` : ''}</section>` })}</div>`
+}
+const firstFull = (p) => (p.columns.find((c) => c.kind !== 'done' && c.kind !== 'todo' && inColumn(p, c).length) ?? p.columns.find((c) => inColumn(p, c).length) ?? p.columns[0]).id
+
+// ---- one ticket
+const STATE = { waits: 'Waits for what comes before it', ready: 'Can begin', working: 'Being worked on', asks: 'Asks you', shown: 'Waits for your yes', stuck: 'Is stuck', done: 'Done', dropped: 'Left out' }
+/** What a ticket says as plain text, to take elsewhere. */
+export const asText = (p, s) => [`${s.key} ${s.title}`, `${p.name}, ${p.columns.find((c) => c.id === s.column)?.name ?? ''}, ${s.who ? nameIn(s.who) : 'you'}`, s.about, s.result ? `Result:\n${s.result}` : '', ...s.comments.map((c) => `${c.who ? nameIn(c.who) : 'You'}: ${c.text}`)].filter(Boolean).join('\n\n')
+const linkOf = (cx, p, s) => `${location.origin}${location.pathname}${boardTo(cx, p, s.id)}`
+function shareBox(cx, p, s) {
+  const room = has('talk') && roomOf(p.room)
+  const inChat = () => { typed(p.room, `${s.key} “${s.title}”`); location.hash = cx.href('talk', { sub: p.room }) }
+  return html`<div class="pbx" role="group" aria-label="Share this ticket">${room ? html`<button type="button" class="btn xs" onclick=${inChat}>${icon('talk', 15)}Into the project’s chat</button>` : ''}<button type="button" class="btn xs" onclick=${() => copy(asText(p, s))}>${icon('copy', 15)}Copy as text</button><button type="button" class="btn xs" onclick=${() => copy(linkOf(cx, p, s))}>Copy its link</button></div>`
+}
+function comments(cx, p, s) {
+  const st = cx.state, text = st.note ?? ''
+  const send = async (e) => {
+    e.preventDefault()
+    const t = text.trim()
+    if (!t) return
+    if (await change(cx, (b) => post(at(p, `/steps/${s.id}/comments`), b), { body: { text: t } })) cx.set({ note: '' })
+  }
+  const doer = s.who && !OVER.includes(p.state) && s.state !== 'done' ? nameIn(s.who) : null
+  return html`<section class="pbq" aria-label="Comments"><h2>Comments${s.comments.length ? html` <span>${s.comments.length}</span>` : ''}</h2>
+${s.comments.length ? html`<ol>${s.comments.map((c) => html`<li key=${c.id}>${who(c.who, 28)}<div><p class="pbw"><b>${c.who ? nameIn(c.who) : 'You'}</b><span>${ago(c.at)}</span></p><div class=${c.who ? 'pbv k-vo' : 'pbv'}>${rich(c.text)}</div></div></li>`)}</ol>` : html`<p class="sm">Nothing is written on it yet. ${doer ? `${doer} reads what you write here, and takes it into the work.` : 'What you and the team write here stays with the ticket.'}</p>`}
+<form class="pbf" onsubmit=${send}><label class="vh" for="pbn">Write on this ticket</label><textarea id="pbn" class="fd" rows="2" maxlength="2000" placeholder=${doer ? `Write to ${doer} about it` : 'Write on this ticket'} value=${text} oninput=${(_e, t) => { st.note = t.value; cx.draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void send(e) }}></textarea><button type="submit" class="btn pri" ?disabled=${!text.trim()}>Write it</button></form></section>`
+}
+function ticketView(cx, p, s, w) {
+  const open = !OVER.includes(p.state) && s.state !== 'done', col = p.columns.find((c) => c.id === s.column), mine = w.filter((x) => x.step?.id === s.id && x.kind !== 'plan')
+  const f = cx.state.edit, put = (body, words) => putStep(cx, p, s, body, words)
+  const save = async (e) => { e.preventDefault(); if (f.title.trim() && await put({ title: f.title.trim(), about: f.about.trim() })) cx.set({ edit: null }) }
+  const can = open && ['waits', 'ready', 'working'].includes(s.state), g = s.progress
+  const what = f ? html`<form class="pbu" onsubmit=${save}><label for="pbti">What is to do</label><input id="pbti" class="fd" maxlength="120" value=${f.title} oninput=${(_e, t) => { f.title = t.value; cx.draw() }}><label for="pbab">What matters in it</label><textarea id="pbab" class="fd" rows="6" maxlength="2000" value=${f.about} oninput=${(_e, t) => { f.about = t.value }}></textarea><div class="tg"><button type="submit" class="btn pri" ?disabled=${!f.title.trim()}>Keep it</button><button type="button" class="btn qt" onclick=${() => cx.set({ edit: null })}>Never mind</button></div></form>`
+    : html`<h1>${s.title}</h1>${s.about ? html`<div class="pbd">${rich(s.about)}</div>` : html`<p class="sm">Nothing is written about it yet.</p>`}${can ? html`<div><button type="button" class="tx" onclick=${() => cx.set({ edit: { title: s.title, about: s.about } })}>${s.about ? 'Change the words' : 'Say what matters in it'}</button></div>` : ''}`
+  const there = something(s) ? html`<section class="pbr"><h2>${s.state === 'done' ? 'What came of it' : 'What is there so far'}</h2>${s.result ? html`<div class="pbd">${rich(s.result)}</div>` : g?.text ? html`<div class="pbd">${rich(g.text)}</div>` : ''}${files(s.files.length ? s.files : g?.files ?? [])}</section>` : ''
+  const fact = (name, value) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`
+  return html`<div class="pbo"><a class="btn bk qt" href=${boardTo(cx, p)}>Board</a>${mine.map((x) => wants(cx, p, x))}
+<div class="pbz"><article class="k-up"><div class="k-in">${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', from: `${s.key}, ${p.name}`, right: nowOf(p, s) })}${what}${g?.of > 1 && s.state === 'working' ? html`<div class="pbg">${segs(Array.from({ length: Math.min(g.of, 40) }, (_, i) => (i < g.done ? 'ok' : i === g.done ? 'go' : '')), `${g.done} of ${g.of} done`)}<span class="sm" aria-hidden="true">${g.done} of ${g.of} done, ${when(g.at)}</span></div>` : ''}${there}${comments(cx, p, s)}</div></article>
+<aside class="k-card" aria-label="About this ticket"><dl class="pba">${fact('Where it stands', open && p.columns.length ? pick({ value: s.column, label: 'Column', options: p.columns.map((c) => ({ value: c.id, label: c.name })), onchange: (v) => move(cx, p, s, v) }) : col?.name ?? '')}
+${fact('Who does it', open && s.state !== 'shown' ? pick({ value: s.who?.id ?? YOU, label: 'Who does it', options: people(p), onchange: (v) => put({ who: idOr(v) }) }) : s.who ? nameIn(s.who) : 'You')}
+${fact('How soon', open ? pick({ value: s.priority ?? 'normal', label: 'How soon', options: HOW_SOON, onchange: (v) => put({ priority: v }) }) : HOW_SOON.find((x) => x.value === (s.priority ?? 'normal')).label)}
+${fact('Now', s.station && ['ready', 'working'].includes(s.state) ? (s.station === 'check' ? 'Is being checked' : 'Is being sent out') : STATE[s.state] ?? '')}${s.after.length ? fact('Comes after', here(p).filter((x) => s.after.includes(x.n)).map((x) => html`<a href=${boardTo(cx, p, x.id)}>${x.key}</a> `)) : ''}${fact(s.state === 'done' ? 'Done' : 'Like this since', when(s.state === 'done' ? s.handedAt ?? s.since : s.since))}</dl>
+${shareBox(cx, p, s)}${byId(s.who?.id)?.alive ? html`<button type="button" class="btn xs" onclick=${() => cx.talkTo({ creature: s.who.id, about: `${s.key} ${s.title}` })}>Talk with ${nameIn(s.who)} about it</button>` : ''}</aside></div></div>`
+}
+
+// ---- a new ticket
+function newView(cx, p) {
+  const f = (cx.state.fresh ??= { title: '', about: '', who: p.lead?.id ?? YOU, priority: 'normal', now: false }), set = (o) => { Object.assign(f, o); cx.draw() }
+  const doing = p.columns.find((c) => c.kind === 'doing'), run = p.state === 'running'
+  const add = async (e) => {
+    e.preventDefault()
+    if (!f.title.trim()) return
+    const r = await change(cx, (b) => post(at(p, '/steps'), b), { body: { title: f.title.trim(), about: f.about.trim(), who: idOr(f.who), after: [], priority: f.priority, ...(f.now && doing ? { column: doing.id } : {}) }, words: (v) => `${v.project.steps.at(-1).key} is on the board.` })
+    if (r) { cx.state.fresh = null; location.hash = boardTo(cx, p) }
+  }
+  return html`<div class="pbo"><a class="btn bk qt" href=${boardTo(cx, p)}>Board</a><form class="k-card pbu new" onsubmit=${add}><h1>New ticket</h1>
+<label for="pbti">What is to do</label><input id="pbti" class="fd" maxlength="120" autocomplete="off" value=${f.title} oninput=${(_e, t) => set({ title: t.value })}>
+<label for="pbab">What matters in it</label><textarea id="pbab" class="fd" rows="5" maxlength="2000" placeholder="What it is for, what must be true when it is done" value=${f.about} oninput=${(_e, t) => { f.about = t.value }}></textarea>
+<div class="pby"><label>Who does it ${pick({ value: f.who, label: 'Who does it', options: people(p), onchange: (v) => set({ who: v === YOU ? v : Number(v) }) })}</label><label>How soon ${pick({ value: f.priority, label: 'How soon', options: HOW_SOON, onchange: (v) => set({ priority: v }) })}</label></div>
+${doing && f.who !== YOU ? html`<label class="jck"><input type="checkbox" ?checked=${f.now} onchange=${(_e, t) => set({ now: t.checked })}>${run ? `Begin now: ${nameIn(p.team.find((x) => x.id === f.who) ?? { id: f.who, name: null })} is woken for it` : `Put it into ${doing.name}, to begin when the project starts`}</label>` : ''}
+<div class="tg"><button type="submit" class="btn pri" ?disabled=${!f.title.trim()}>Add it</button><a class="btn qt" href=${boardTo(cx, p)}>Never mind</a></div></form></div>`
+}
+
+/** What is open of the board, by the address. */
+export function board(cx, p, w) {
+  const x = cx.sub[2], s = /^\d+$/.test(x ?? '') ? here(p).find((t) => t.id === Number(x)) : null
+  if (x === 'new' && !OVER.includes(p.state)) return newView(cx, p)
+  if (x && x !== 'new' && !s) return html`<div class="none"><h1>There is no such ticket</h1><p>It may have been left out of the project.</p><a class="btn pri" href=${boardTo(cx, p)}>See the board</a></div>`
+  return s ? ticketView(cx, p, s, w) : boardView(cx, p)
+}

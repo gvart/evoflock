@@ -91,7 +91,7 @@ test('a job for a team waits for its plan, and the plan for a yes', async ({ pag
 
 test('the plan as you changed it is the one that starts', async ({ page }) => {
   const id = planned('A bird guide')
-  const wrong = await enter(page, `#/projects/${id}`)
+  const wrong = await enter(page, `#/projects/${id}/plan`)
   await expect(page.getByRole('group', { name: 'Alba' }).getByRole('button')).toHaveCount(2)
   await page.getByRole('button', { name: /^Draw each bird/ }).click()
   await choose(page.getByRole('region', { name: 'The step you chose' }), 'Who does it', 'You')
@@ -115,7 +115,7 @@ test('the plan as you changed it is the one that starts', async ({ page }) => {
 test('while it runs: a question, a result sent back, and a step of your own', async ({ page }) => {
   const id = planned('A guide to owls'); work.projects.start(id)
   work.step(2, 'hand_in', { project: id, step: 1, text: 'Twelve birds come by.' })
-  const wrong = await enter(page, `#/projects/${id}`)
+  const wrong = await enter(page, `#/projects/${id}/plan`)
   await expect(page.getByText('Moss shows you “List the birds”')).toBeVisible()
   await page.getByRole('button', { name: 'Change something' }).click()
   await page.getByLabel('What should be different?').fill('Only owls')
@@ -164,7 +164,7 @@ test('a step that somebody comes for says who comes, who checks it, and how ofte
   // nobody comes for a task in this house: as the app would answer if one did
   let gets = ['brief.md']
   await page.route(`**/team-projects/${p.id}`, async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const j = await (await r.fetch()).json(); const s = (j.project ?? j).steps[0]; const q = j.project ?? j; s.calls = { id: 9, name: 'Wren' }; s.tries = 2; q.files = [{ id: 'a', name: 'brief.md', type: 'text/markdown', size: 1 }, { id: 'b', name: 'my-voice.wav', type: 'audio/wav', size: 1 }]; s.takes = gets.map((n) => q.files.find((f: { name: string }) => f.name === n)); await r.fulfill({ json: j }) })
-  const wrong = await enter(page, `#/projects/${p.id}`)
+  const wrong = await enter(page, `#/projects/${p.id}/plan`)
   await page.getByRole('button', { name: /Read the script aloud/ }).first().click()
   await expect(page.getByText('Wren comes for this step')).toBeVisible()
   await expect(page.getByText('Alba checks what it makes, and sent it back once.')).toBeVisible()
@@ -180,7 +180,7 @@ test('a plan says before the start what its agents have to have, and leads to co
   const p = work.projects.create({ name: 'A voice film', about: 'Swifts', team: [1, 2], lead: null, steps: [{ title: 'Read the script aloud', who: 2, after: [] }] })
   // nobody here was woken from a file that names such things: as the app would answer if one was
   await page.route(`**/team-projects/${p.id}`, async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const j = await (await r.fetch()).json(); expect(j.project.needs).toEqual([]); j.project.needs = [{ who: { id: 2, name: 'Moss' }, lack: { connections: [{ kind: 'elevenlabs', name: 'ElevenLabs', has: false }, { kind: 'replicate', name: 'Replicate', has: true }], programs: ['ffmpeg'], references: ['a recording of the voice'] } }]; await r.fulfill({ json: j }) })
-  const wrong = await enter(page, `#/projects/${p.id}`)
+  const wrong = await enter(page, `#/projects/${p.id}/plan`)
   const box = page.locator('.jnd')
   await expect(box.getByRole('listitem')).toHaveText([/Moss needs ElevenLabs, and may not use this extension yet\./, /Moss uses the program ffmpeg on its computer\./, /Moss wants from you: a recording of the voice\./])
   await expect(box.getByRole('link', { name: 'Connect ElevenLabs' })).toHaveAttribute('href', '#/connections/new/elevenlabs')
@@ -194,6 +194,8 @@ test('a result that waits for your yes stands on its card with what was handed i
   work.step(2, 'hand_in', { project: p.id, step: 1, text: 'Ninety seconds, with the music under the voice.', files: [work.file(2, 'cut-notes.md', '# Three cuts\n\n**All** at the tide.')] })
   const wrong = await enter(page, '#/needs')
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^A tide film.*1 waiting/ }).click()
+  // a project opens on its Overview; what waits stands in its talk as before
+  await page.getByRole('navigation', { name: 'What you see of A tide film' }).getByRole('link', { name: 'Talk' }).click()
   await page.locator('#page .tnc').getByRole('button', { name: /Cut the film/ }).click()
   const card = page.getByRole('article').filter({ hasText: 'Cut the film' })
   await expect(card.locator('.ncr')).toContainText('Ninety seconds, with the music under the voice.')
@@ -234,7 +236,7 @@ test('a file of a project opens inside the app, also where the house is older an
   }
   await page.locator('#page').getByRole('link', { name: 'Look at it: A quiet film' }).click()
   await reads('report.md', 'What was cut')
-  await page.goto(page.url().replace(/#.*/, `#/projects/${p.id}`))
+  await page.goto(page.url().replace(/#.*/, `#/projects/${p.id}/plan`))
   await reads('report.md', 'What was cut')
   await reads('wishes.md', 'My wishes')
   // what can't be shown here is saved
@@ -247,10 +249,10 @@ for (const theme of ['dark', 'light']) test(`everything fits and can be read at 
   const wait = work.projects.create({ name: 'It waits for a plan', about: 'Something', team: [1, 2, 3], lead: 2, files: [work.file(null, 'a-rather-long-name-of-a-picture-of-the-balcony.png')] }).id, plan = planned('A rather long name for a book about birds of the balcony'), run = planned('It runs'); work.projects.start(run)
   work.step(2, 'hand_in', { project: run, step: 1, text: 'Twelve birds come by.' }); yes(run)
   work.step(1, 'take', { project: run, step: 3 }); work.step(1, 'ask', { project: run, step: 3, text: 'Pencil or colour?', options: ['Pencil', 'Colour'] })
-  await enter(page, `#/projects/${run}`, { theme })
+  await enter(page, `#/projects/${run}/plan`, { theme })
   for (const [width, height] of [[1440, 900], [1000, 760], [959, 640], [390, 844], [320, 640]] as const) {
     await page.setViewportSize({ width, height })
-    for (const hash of [`#/projects/${wait}`, `#/projects/${plan}`, `#/projects/${run}`]) {
+    for (const hash of [`#/projects/${wait}/plan`, `#/projects/${plan}/plan`, `#/projects/${run}/plan`]) {
       await page.evaluate((h) => { location.hash = h }, hash)
       await expect(page.locator('.jbp')).toBeVisible()
       await page.waitForTimeout(350)
@@ -265,7 +267,7 @@ test('a team on a plan is held by the plan’s week, and one with a model withou
   let pays: (string | null)[] = ['plan', 'plan', 'plan']
   await page.route('**/api/creatures', async (r) => { const got = await r.fetch(), b = await got.json(); await r.fulfill({ response: got, json: { ...b, creatures: b.creatures.map((c: any, i: number) => ({ ...c, pays: pays[i] ?? 'plan' })) } }) })
   const id = planned('Birds on the plan')
-  await enter(page, `#/projects/${id}`)
+  await enter(page, `#/projects/${id}/plan`)
   const use = page.locator('.jgo').getByRole('combobox')
   await expect(use).toHaveCount(1)
   await expect(use).toHaveText(/10% of your plan’s week/)
@@ -287,7 +289,7 @@ test('what an agent does alone is a list of steps, a card in Work, and a card in
   for (const p of work.projects.list()) if (!['done', 'ended'].includes(p.state)) work.projects.end(p.id)
   const { id, room, project } = work.alone(2, GARDEN)
   work.step(2, 'progress', { project, step: 2, done: 3, of: 5, text: 'The pages for photos' })
-  const wrong = await enter(page, `#/projects/${id}`)
+  const wrong = await enter(page, `#/projects/${id}/plan`)
   await expect(page.locator('.pjc .ss')).toContainText('Moss does it. 1 of 3 steps are done.')
   const steps = page.locator('.sls > li')
   await expect(steps).toHaveCount(3)
@@ -330,7 +332,7 @@ test('what an agent does alone is a list of steps, a card in Work, and a card in
 
 test('the steps of one agent fit on a phone', async ({ page }) => {
   const { id } = work.alone(3, { ...GARDEN, name: 'A song for Mia' })
-  await enter(page, `#/projects/${id}`, { width: 390, height: 844 })
+  await enter(page, `#/projects/${id}/plan`, { width: 390, height: 844 })
   await expect(page.locator('.sls > li')).toHaveCount(3)
   // the page is still a little smaller while it comes in
   await expect.poll(() => cramped(page, true)).toEqual([])
@@ -343,7 +345,7 @@ test('a step that waits for the lab says so, in the plan and on its card', async
   const mine = (work.projects.seenBy({ creature: 2, life: 1 })!.projects as any[]).find((x) => x.name === 'Nine drafts').project
   work.step(2, 'take', { project: mine, step: 1 })
   work.step(2, 'wait', { project: mine, step: 1, drafts: ['Assay', 'Manager'] })
-  const wrong = await enter(page, `#/projects/${p.id}`)
+  const wrong = await enter(page, `#/projects/${p.id}/plan`)
   await expect(page.getByText('Waits for the Lab: Assay and Manager').first()).toBeVisible()
   await expect(page.getByText('Moss trains Assay and Manager in the Lab, and goes on by itself when the result is there.')).toBeVisible()
   if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/step-lab.png` })
@@ -389,7 +391,7 @@ test('a step that was put aside says why, and goes on with a press', async ({ pa
   const p = work.projects.create({ name: 'Posters', about: 'For the fair', team: [2], lead: 2, steps: [{ title: 'Print them', who: 2, after: [] }], start: true })
   const mine = numberOf(2, 'Posters'), step = () => work.projects.get(p.id).steps[0]!
   work.step(2, 'leave', { ...mine, step: 1, text: 'You said: not before the fair has a date.' })
-  const wrong = await enter(page, `#/projects/${p.id}`), box = page.locator('.jsp')
+  const wrong = await enter(page, `#/projects/${p.id}/plan`), box = page.locator('.jsp')
   await expect(box).toContainText('Moss put it aside: “You said: not before the fair has a date.”')
   await expect(page.getByText('Put aside for now').first()).toBeVisible()
   await shot(page, 'aside')
@@ -402,7 +404,7 @@ test('a step that was put aside says why, and goes on with a press', async ({ pa
 test('an idea that was put aside says so in the list, and is taken up from its menu', async ({ page }) => {
   const id = goesOn('Quiet channel', 2), mine = numberOf(2, 'Quiet channel')
   work.step(2, 'leave', { ...mine, step: 1, text: 'Not this week.' })
-  const wrong = await enter(page, `#/projects/${id}`), row = page.locator('.nel > li').filter({ hasText: 'Put aside: Not this week.' })
+  const wrong = await enter(page, `#/projects/${id}/plan`), row = page.locator('.nel > li').filter({ hasText: 'Put aside: Not this week.' })
   await expect(row).toHaveCount(1)
   await shot(page, 'aside-idea')
   await row.locator('.nem').click()
@@ -431,7 +433,7 @@ function goesOn(name: string, who = 2): number {
 }
 
 test('a project without an end while it goes on: now, next, what was tried, and the week', async ({ page }) => {
-  const id = goesOn('Keep the clock healthy', 3), wrong = await enter(page, `#/projects/${id}`)
+  const id = goesOn('Keep the clock healthy', 3), wrong = await enter(page, `#/projects/${id}/plan`)
   const now = page.locator('.nnw')
   await expect(now).toContainText('Split the slow map test in two')
   await expect(now).toContainText('14 of 22 done')
@@ -469,7 +471,7 @@ test('a project without an end while it goes on: now, next, what was tried, and 
   expect(wrong).toEqual([])
 })
 for (const theme of ['dark', 'light']) test(`a project without an end on a phone, ${theme}`, async ({ page }) => {
-  const id = goesOn(`Phone ${theme}`, 1), wrong = await enter(page, `#/projects/${id}`, { theme, width: 390, height: 844 })
+  const id = goesOn(`Phone ${theme}`, 1), wrong = await enter(page, `#/projects/${id}/plan`, { theme, width: 390, height: 844 })
   await expect(page.locator('.nnw')).toContainText('Split the slow map test in two')
   // not while the page still comes in
   await expect.poll(async () => [await cramped(page, true), await pale(page)]).toEqual([[], []])
@@ -494,7 +496,7 @@ test('a project that a team runs by itself: tickets by where they are, the team 
   work.step(3, 'send_back', { ...mine(3), step: 3, text: 'No test for a harbour without a table.' })
   work.step(2, 'hand_in', { ...mine(2), step: 3, text: 'With the test.' })
   work.step(2, 'decide', { ...mine(2), step: 3, text: 'The old tide format stays for now' })
-  const wrong = await enter(page, `#/projects/${id}`)
+  const wrong = await enter(page, `#/projects/${id}/plan`)
   const col = (t: string) => page.locator('.tbd > section').filter({ has: page.getByRole('heading', { name: new RegExp(`^${t}`) }) })
   await expect(col('Next')).toContainText('Answer the three oldest issues')
   await expect(col('Being checked')).toContainText('Two harbours at once')
@@ -548,7 +550,7 @@ test('a project shows what its connections say about it: a tab each, parts with 
     parts: joined ? [{ name: 'Issues', show: 'board', by: 'state', more: false, old: false, items: [{ id: 'a', title: 'Clock is one hour late', state: 'In Progress', owner: 'Robin' }, { id: 'b', title: 'Page about low tide', state: 'Todo', owner: 'Echo' }, { id: 'c', title: 'A zone for Lisbon', state: 'Todo' }] }] : [] })
   await page.route('**/api/extension-strips**', (route) => route.fulfill({ json: { strips: [github, linear()] } }))
   await page.route('**/api/extension-choices**', (route) => { if (route.request().method() === 'POST') { sent.push(route.request().postDataJSON()); joined = true; return route.fulfill({ json: { ok: true } }) } return route.fulfill({ json: { choices: [{ key: 'project', name: 'Project in Linear', options: [{ value: 'p1', show: 'Tide clock' }, { value: 'p2', show: 'Harbour page' }], chosen: null, old: false }] } }) })
-  const wrong = await enter(page, `#/projects/${id}`)
+  const wrong = await enter(page, `#/projects/${id}/plan`)
   const strip = page.getByRole('region', { name: 'Extensions of this project' })
   await expect(strip.getByRole('heading', { name: 'Code' })).toBeVisible()
   await expect(strip).toContainText('Wait for you2'); await expect(strip).toContainText('The last builds are fine')
