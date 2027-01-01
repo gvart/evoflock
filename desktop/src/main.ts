@@ -87,7 +87,8 @@ function changed(): void {
   placeEdge()
   // the observatory is back: from the page that said it was gone to the real one
   if (main && isOwn(main) && (s.status === 'ok' || s.status === 'login') && main.webContents.getURL().endsWith('#gone')) openPage()
-  const block = s.here && s.prefs.onNap === 'awake' && s.creatures.some((c) => c.awake)
+  // a computer that falls asleep while it is set up would stop in the middle
+  const block = homes.here.working || homes.place.working || homes.other.working || (s.here && s.prefs.onNap === 'awake' && s.creatures.some((c) => c.awake))
   if (block && awakeBlock === null) awakeBlock = powerSaveBlocker.start('prevent-app-suspension')
   if (!block && awakeBlock !== null) { powerSaveBlocker.stop(awakeBlock); awakeBlock = null }
 }
