@@ -9,6 +9,7 @@ import { chip, whose } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
 import { ask, dialog, did, icon, isPhone, pick } from '../lib/ui.js'
 import { chooseHere, stripCard, stripsNow } from '../lib/extension-strip.js'
+import { inPage, markOf, screensAt, wantsJobs } from './xs.js'
 import { sign } from './connections-brands.js'
 import { html } from '../lib/view.js'
 import { roomOf } from '../lib/chat.js'
@@ -254,6 +255,11 @@ function strip(cx, p) {
   const again = () => cx.draw(), h = stripsNow(p.id, p.page?.repo ?? null, again)
   return stripCard(h.strips, { sign, tab: cx.state.tab, pick: (tab) => cx.set({ tab }), choices: h.choices, choose: (s, name, value) => void did(() => chooseHere(p.id, s, name, value, again), 'Chosen for this project.') })
 }
+/** What extensions add to every project's page: their screens of the app's own lists, filled with this project's team. */
+function added(cx, p) {
+  const of = { agents: [p.lead, ...(p.team ?? [])].filter(Boolean).map((w) => w.id), project: p.id }
+  return screensAt('project').map((s) => html`<div class="xsh" key=${`xs${s.id}`}><h2>${s.name}</h2>${markOf(cx, s)}</div>${inPage(cx, s, { jobs: cx.data.addedJobs }, of)}`)
+}
 function one(cx, p) {
   const w = cx.data.waiting
   // the head of its place says its name and has its talk
@@ -264,7 +270,7 @@ function one(cx, p) {
   const asked = p.about && short(p.about, 60) !== p.name ? html`<p class="jab">You asked: “${p.about}”</p>` : '', given = OVER.includes(p.state) ? files(p.files) : filesOf(p.files, (l) => change(cx, (b) => patch(at(p), b), { body: { files: l.map((f) => f.id) } }))
   const more = asked || given ? html`<div class="pjf_">${asked}${given}</div>` : ''
   return html`<div class="mainx jbp" key=${`p${p.id}`}>${projectTop(cx, p, w, { back, line: sub(p), hidden: placed && !p.alone, acts, more })}
-${p.state === 'planning' ? html`${w.map((x) => wants(cx, p, x))}${p.endless ? endlessPlanning(cx, p) : planning(cx, p)}` : p.endless ? (p.state === 'planned' ? endlessFirst(cx, p, w) : endlessGoes(cx, p, w)) : p.state === 'planned' ? planned(cx, p, w) : running(cx, p, w)}${!p.endless && !p.alone && ['running', 'paused'].includes(p.state) ? askBox(cx, p) : ''}${OVER.includes(p.state) ? '' : strip(cx, p)}</div>`
+${p.state === 'planning' ? html`${w.map((x) => wants(cx, p, x))}${p.endless ? endlessPlanning(cx, p) : planning(cx, p)}` : p.endless ? (p.state === 'planned' ? endlessFirst(cx, p, w) : endlessGoes(cx, p, w)) : p.state === 'planned' ? planned(cx, p, w) : running(cx, p, w)}${!p.endless && !p.alone && ['running', 'paused'].includes(p.state) ? askBox(cx, p) : ''}${OVER.includes(p.state) ? '' : strip(cx, p)}${added(cx, p)}</div>`
 }
 
 const idOf = (cx) => (/^\d+$/.test(cx.sub[0] ?? '') ? Number(cx.sub[0]) : null)
@@ -277,11 +283,11 @@ export default {
     const id = idOf(cx)
     if (id === null) { const r = await get('/team-projects', cx.signal); takeProjects(r); return { id, all: r.projects } }
     try {
-      const [d, l] = await Promise.all([get(`/team-projects/${id}`, cx.signal), cx.state.log ? get(`/team-projects/${id}/log`, cx.signal) : null])
+      const [d, l, j] = await Promise.all([get(`/team-projects/${id}`, cx.signal), cx.state.log ? get(`/team-projects/${id}/log`, cx.signal) : null, wantsJobs(screensAt('project')) ? get('/jobs', cx.signal).catch(() => null) : null])
       // the menu and the head of its place say the same at once
       const p = d.project, was = house.projects?.find((x) => x.id === p?.id), of = (x) => [x?.name, x?.state, x?.done, x?.of].join('|')
       if (p && !p.alone && of(p) !== of(was)) void askPlaces()
-      return { id, ...d, log: l?.log ?? null }
+      return { id, ...d, log: l?.log ?? null, addedJobs: j?.jobs ?? null }
     } catch (err) { if (err.status === 404) return { id, project: null }; throw err }
   },
   enter(cx) { if (cx.sub[1]) cx.set({ sel: Number(cx.sub[1]) }) },

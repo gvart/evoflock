@@ -13,24 +13,41 @@ const GROUPS = { needs: 'Asks you', working: 'Runs', done: 'Done', repeating: 'R
 const STEPS = { planning: 'Makes the plan', planned: 'The plan waits', paused: 'On pause', done: 'Done', ended: 'Ended' }
 /** What a part reads, as lines the app's blocks draw: { title, by, at, number, state }. */
 const ITEMS = {
-  agents: () => living().filter((c) => !c.onTask).map((c) => { const w = stateOf(c).word; return { id: `a${c.id}`, title: nameOf(c), by: w, state: w.charAt(0).toUpperCase() + w.slice(1) } }),
-  projects: () => shared().filter((x) => x.project).map((x) => ({ id: `p${x.project.id}`, title: x.project.name, by: (STEPS[x.project.state] ?? 'Under way').toLowerCase(), state: STEPS[x.project.state] ?? 'Under way' })),
-  waits: () => (house.needs?.creatures ?? []).flatMap((r) => r.reasons.map((x, i) => ({ id: `w${r.id}-${i}`, title: x.text, by: nameOf(byId(r.id)) || r.name, at: x.at, state: x.kind === 'asks' ? 'Asks you' : 'Needs a look' }))),
-  work: (d) => (d.jobs ?? []).map((j) => ({ id: `j${j.id}`, number: j.id, title: j.text, by: j.who?.name, at: j.createdAt, state: GROUPS[j.group] ?? 'Other' })),
+  agents: () => living().filter((c) => !c.onTask).map((c) => { const w = stateOf(c).word; return { id: `a${c.id}`, who: c.id, title: nameOf(c), by: w, state: w.charAt(0).toUpperCase() + w.slice(1) } }),
+  projects: () => shared().filter((x) => x.project).map((x) => ({ id: `p${x.project.id}`, project: x.project.id, team: (x.project.team ?? []).map((w) => w.id), title: x.project.name, by: (STEPS[x.project.state] ?? 'Under way').toLowerCase(), state: STEPS[x.project.state] ?? 'Under way' })),
+  waits: () => (house.needs?.creatures ?? []).flatMap((r) => r.reasons.map((x, i) => ({ id: `w${r.id}-${i}`, who: Number(String(r.id).split(':').pop()), title: x.text, by: nameOf(byId(r.id)) || r.name, at: x.at, state: x.kind === 'asks' ? 'Asks you' : 'Needs a look' }))),
+  work: (d) => (d.jobs ?? []).map((j) => ({ id: `j${j.id}`, who: j.who?.id, number: j.id, title: j.text, by: j.who?.name, at: j.createdAt, state: GROUPS[j.group] ?? 'Other' })),
 }
+/** Whether a screen needs the list of jobs, which the page asks the home for. */
+export const wantsJobs = (l) => l.some((s) => !s.off && s.parts.some((p) => p.own === 'work'))
+/** A screen inside a page of the app: the parts as cards, or what it says when it can't be drawn. `state`: the page's own, where the
+ *  failure of this opening is remembered; `of`: whose things it shows. */
+export function inPage(cx, s, data, of) {
+  const again = () => { mended(s.ext, s.id); cx.state[`xs${s.id}`] = false; cx.reload() }
+  const off = (why) => html`<section class="xsn" role="status">${whose({ name: s.name, from: `by ${s.by}`, right: chip('Switched off', 'need') })}<p>This screen did not draw twice, so the app took it out on this device.${why ? ` What went wrong: ${why}.` : ''}</p><div class="k-acts"><button type="button" class="btn xs pri" onclick=${again}>Try it again</button><span></span><a class="k-out" href=${cx.href('changes')}>The extension<span aria-hidden="true"> →</span></a></div></section>`
+  if (s.off) return off('')
+  try { return s.parts.map((p) => card(s, p, data ?? {}, of)) } catch (err) {
+    if (!cx.state[`xs${s.id}`]) { cx.state[`xs${s.id}`] = true; failed(s.ext, s.id) }
+    return fails(s.ext, s.id) >= FAILS ? off(err.message) : html`<section class="xsn" role="status"><p>${s.name} could not be drawn just now: ${err.message}. After a second failure the app takes it out.</p></section>`
+  }
+}
+export const markOf = (cx, s) => html`<a class="xsm" href=${cx.href('changes')}>${chip(`Screen by ${s.by}`)}</a>`
 const NONE = { agents: 'Nobody lives here yet.', projects: 'No project yet. They stand here once an agent makes a plan of a big request.', waits: 'Nothing waits for you.', work: 'No work yet. A job you give an agent stands here.' }
-const find = (id) => screens().find((x) => x.id === id) ?? null
+const find = (id) => screens().find((x) => x.id === id && (x.place ?? 'menu') === 'menu') ?? null
+/** The screens of the extension that is seen now for one place: 'agent' or 'project'. */
+export const screensAt = (place) => screens().filter((x) => x.place === place)
+/** Only what is of these agents and this project. `of`: { agents: [ids], project: id or undefined }; without it, everything. */
+const within = (own, items, of) => !of ? items : items.filter((x) => (own === 'projects' ? (of.project !== undefined ? x.project === of.project : x.team.some((id) => of.agents.includes(id))) : of.agents.includes(x.who)))
 
 /** One part as a card: its name, what it reads, and the list or board. Throws when it can't be drawn. */
-function card(s, p, data) {
-  const items = ITEMS[p.own](data), drawn = partOf({ extension: s.ext }, { name: p.name, show: p.show, by: 'state', items, more: false, empty: p.empty ?? NONE[p.own] })
+function card(s, p, data, of) {
+  const items = within(p.own, ITEMS[p.own](data), of), drawn = partOf({ extension: s.ext }, { name: p.name, show: p.show, by: 'state', items, more: false, empty: p.empty ?? NONE[p.own] })
   if (!drawn) throw new Error(`the part ${p.name} can't be drawn`)
   return items.length ? html`<section class="k-up xsp" key=${p.name} aria-label=${p.name}><div class="k-in">${drawn}</div></section>`
     : html`<section class="xsn" key=${p.name} aria-label=${p.name}>${whose({ name: p.name, from: 'a part of this screen' })}<p>${p.empty ?? NONE[p.own]}</p></section>`
 }
 
 export default {
-  css: true,
   every: 15_000,
   title: (cx) => find(cx.sub[0])?.name ?? 'A screen of an extension',
   async load(cx) {
