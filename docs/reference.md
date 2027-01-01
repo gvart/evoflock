@@ -1281,6 +1281,7 @@ An endless surface for you and your agents (`#/whiteboards`): notes, text, shape
 | `PATCH /api/whiteboards/<id>` | `{title, about, add, remove, closed}`; `closed: true` archives it, `false` brings it back; with `add`, `level` says what those may do (0 look, 1 comment, 2 edit, 3 manage); `levels: {"<agent>": 0 to 3}` changes it for those on it; `room: <id of a room in Talk>` puts that room on it as one row with `level` (look when left out), `room: null` takes it off with all who came with it; `roomLevel: 0 to 3` changes what all of the room may do |
 | `POST /api/whiteboards/<id>/items` | a thing: `{kind, x, y, w, h, ...}`; `kind` is `note`, `text`, `shape`, `line`, `picture`, `doc`, `section`, `table` or `app` (with `title` and `html`) |
 | `PATCH`, `DELETE /api/whiteboards/<id>/items/<n>` | changes it (`draft: true` begins a new draft of a document; `html` a new version of an app, `version` an earlier one again), takes it away |
+| `POST /api/whiteboards/<id>/items/<n>/back` | puts back what was taken away, with the arrows that went with it |
 | `GET /api/whiteboards/<id>/items/<n>/drafts` | the drafts of a document, or the versions of an app without their pages |
 | `POST /api/whiteboards/<id>/items/<n>/live` | `{url, version}`: an address under `/canvas/` at which the app runs in a frame, for this login and half an hour. `?version=<n>`: an earlier one. Only from the app itself |
 | `GET`, `PUT /api/whiteboards/<id>/items/<n>/state` | what an app keeps: `{state, rev}`; `PUT {state}` keeps it and answers `rev` |

@@ -89,6 +89,50 @@ test('one whiteboard: what agents put there shows by itself; things are moved, w
   w.close()
 })
 
+test('what is typed right after a press lands in the new thing; what was done can be taken back and done again', async ({ page }) => {
+  const { w, me } = agents(), id = w.create({ title: 'Garden', team: [1] }, null).id
+  const theirs = w.put(id, me(1), { kind: 'note', text: 'Dig', x: 0, y: 0 })
+  const wrong = await enter(house, page, `#/whiteboards/${id}`)
+  const surface = page.locator('.wbs'), texts = async () => (await api(page, `/whiteboards/${id}`)).whiteboard.items.filter((i: { kind: string }) => i.kind === 'note').map((i: { data: { text: string } }) => i.data.text)
+  await expect(surface.getByRole('group', { name: 'Note: Dig, by Alba' })).toBeVisible()
+  // a slow home: the words come before its answer, with letters that are keys of tools
+  await page.route('**/items', async (r) => { await new Promise((f) => setTimeout(f, 500)); await r.continue() })
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Note', exact: true }).click()
+  await page.mouse.click(1000, 620)
+  await page.keyboard.type('Buy seeds')
+  const box = page.getByLabel('The words of this note')
+  await expect(box).toHaveValue('Buy seeds')
+  await page.keyboard.type(' and pots')
+  await page.keyboard.press('Escape') // Escape ends the writing and keeps it
+  const mine = surface.getByRole('group', { name: 'Note: Buy seeds and pots, by You' })
+  await expect(mine).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Move and choose' })).toHaveAttribute('aria-pressed', 'true')
+  // taken away, and brought back from the message
+  await mine.focus(); await page.keyboard.press('Delete')
+  await expect(mine).toHaveCount(0)
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click()
+  await expect(mine).toBeVisible()
+  // by keyboard: its words, then itself; and again
+  await surface.focus()
+  await page.keyboard.press('Control+z'); await expect(surface.getByRole('group', { name: 'Note: New note, by You' })).toBeVisible()
+  await page.keyboard.press('Control+z'); await expect(surface.getByRole('group', { name: /by You/ })).toHaveCount(0)
+  await expect.poll(texts).toEqual(['Dig'])
+  await page.keyboard.press('Control+y'); await expect(surface.getByRole('group', { name: 'Note: New note, by You' })).toBeVisible()
+  await page.getByRole('button', { name: 'Do it again' }).click(); await expect(mine).toBeVisible()
+  // what an agent wrote since is not written over
+  const el = surface.getByRole('group', { name: 'Note: Dig, by Alba' })
+  await el.click(); await page.getByRole('toolbar', { name: 'For this note' }).getByRole('button', { name: 'green' }).click()
+  await expect(el).toHaveClass(/c-green/)
+  await expect.poll(async () => w.get(id, null)!.items.find((i) => i.id === theirs.id)!.data.color).toBe('green')
+  w.alter(id, me(1), theirs.id, { color: 'pink' })
+  await page.getByRole('button', { name: 'Undo', exact: true }).first().click()
+  await expect(page.getByText('Somebody changed it since, so it stays as it is.')).toBeVisible()
+  await expect(el).toHaveClass(/c-pink/)
+  await sound(page)
+  expect(wrong).toEqual([])
+  w.close()
+})
+
 test('comments, asking, what is ready, a document with drafts, as it was, and a card in Talk', async ({ page }) => {
   const { w, me } = agents(), id = w.create({ title: 'Film', team: [1, 2] }, null).id
   const sec = w.put(id, me(2), { kind: 'section', title: 'Scenes', x: 0, y: 0, w: 700, h: 700 })

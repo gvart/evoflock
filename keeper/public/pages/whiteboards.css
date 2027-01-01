@@ -47,7 +47,7 @@
 
 .wbbar { position: absolute; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 16px; background: var(--surface); box-shadow: 0 0 0 1px var(--press), 0 10px 30px rgba(0,0,0,.4); max-width: calc(100% - 24px) }
 .wbtool { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--t2); cursor: pointer; font: var(--fw-4) var(--fs-2) var(--f-text) } .wbtool:hover { background: var(--raised); color: var(--t1) }
-.wbtool[aria-pressed=true] { background: var(--acc-bg); color: var(--acc) } .wbtool.go { background: var(--key); color: var(--key-t) }
+.wbtool[aria-pressed=true] { background: var(--acc-bg); color: var(--acc) } .wbtool.go { background: var(--key); color: var(--key-t) } .wbtool:disabled { color: var(--t3); opacity: .5; cursor: default; background: none }
 .wbtb { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none; min-width: 44px; min-height: var(--ctl); padding: 0 12px; border: 0; border-radius: 12px; background: none; color: var(--t1); font: var(--fw-2) var(--fs-2) var(--f-text); white-space: nowrap; cursor: pointer } .wbtb:hover { background: var(--raised) }
 .wbtb.acc { color: var(--acc) } .wbtb.warn { color: var(--warn) } .wbtb[aria-pressed=true] { background: var(--acc-bg); color: var(--acc) }
 .wbsep { flex: none; width: 1px; height: 24px; margin: 0 4px; background: var(--press) }
