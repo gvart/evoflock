@@ -53,7 +53,7 @@ import { MAX_FILES } from './brought.ts'
 import { MAX_GENOME } from './genes.ts'
 import { parseGenesCommand, type GenesCommand } from './genes-read.ts'
 import { bodyHistory, bodyView, readRules } from './evolution.ts'
-import { systemNow, type Now } from './clock.ts'
+import { SEND_MS, systemNow, type Now } from './clock.ts'
 import { checkPatch, effective } from './settings.ts'
 import { checkName } from './accounts.ts'
 import { finePayload, finesIn, forgetPayload, sameAct } from './fine.ts'
@@ -3400,6 +3400,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     })
   }
   const server = mtls ? createHttpsServer({ key: mtls.key, cert: mtls.cert, ca: mtls.ca, requestCert: true, rejectUnauthorized: true }, handler) : createServer(handler)
+  server.requestTimeout = SEND_MS
   // a paired computer behind a router calls the house and keeps the connection open for it (link.ts)
   if (fed?.fed.links && !mtls) server.on('upgrade', (req, socket, head) => fed.fed.links.upgrade(req, socket, head))
 

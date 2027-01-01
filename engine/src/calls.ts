@@ -84,7 +84,7 @@ export function callTool(server: McpServer, calls: CallClient, send: (files: str
       do: z.enum(["call", "look"]),
       who: z.union([z.string().min(1), z.number().int()]).optional().describe("for call: its name or number"),
       text: z.string().min(1).max(4000).optional().describe("for call: what it should do, with everything it needs to know: it knows nothing of your work and cannot ask you"),
-      files: z.array(z.string()).max(20).optional().describe("for call: paths in your home, up to 100 MB each"),
+      files: z.array(z.string()).max(20).optional().describe("for call: paths in your home, up to 1 GB each"),
     },
   }, async (a: any): Promise<CallToolResult> => {
     try {

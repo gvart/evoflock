@@ -3,6 +3,7 @@ import { createServer as createHttpsServer } from 'node:https'
 import type { TLSSocket } from 'node:tls'
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { SEND_MS } from './clock.ts'
 import { type Author, type Board, type BoardInfo, type PostView, type Sort } from './board.ts'
 import type { Hosts } from './pairing.ts'
 import { fingerprint } from './tls.ts'
@@ -195,6 +196,7 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
     })
   }
   const server = o.tls ? createHttpsServer({ ...o.tls, requestCert: true, rejectUnauthorized: true }, handler) : createServer(handler)
+  server.requestTimeout = SEND_MS
   return new Promise((resolve, reject) => {
     server.once('error', reject)
     server.listen(o.port, o.host ?? '0.0.0.0', () => {

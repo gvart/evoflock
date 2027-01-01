@@ -140,7 +140,7 @@ export function jobTools(server: McpServer, brain: Brain, jobs: JobClient, send:
       title: z.string().max(120).optional().describe("for hand_in: what it is, in a few words"),
       about: z.string().max(500).optional().describe("for hand_in: one line on how you went about it"),
       items: z.array(z.object({ title: z.string().min(1).max(200), about: z.string().max(1000).optional(), note: z.string().max(60).optional().describe("very short: a price, a time") })).max(50).optional().describe("for hand_in: things to choose from or to look at one by one"),
-      files: z.array(z.string()).max(20).optional().describe("for hand_in: paths in your home, up to 100 MB each"),
+      files: z.array(z.string()).max(20).optional().describe("for hand_in: paths in your home, up to 1 GB each"),
       how: z.array(z.string().min(1).max(300)).max(12).optional().describe("for hand_in"),
       options: z.array(z.string().min(1).max(100)).max(6).optional().describe("for ask"),
       done: z.number().int().optional(),
