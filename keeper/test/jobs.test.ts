@@ -406,6 +406,36 @@ test('one that comes for tasks is called while a job waits for it, and its time 
   assert.equal(jobs.calls(me(1)).work, false)
 })
 
+test('its time for a task stands still while it waits for a yes, and a day of that is no day without work', () => {
+  const { jobs, act, now, me, comes } = world()
+  comes.set(2, true)
+  jobs.call(me(1), { who: 2, text: 'Read it aloud' })
+  assert.match((jobs.seenBy(me(2))!.jobs[0] as { text: string }).text, /time for this task stands still until they answer/)
+  act(2, 'take')
+  const run = jobs.calls(me(2)).run!, waits = () => jobs.calledBy(me(1))!.tasks[0]!.waitsFor !== undefined
+  now.t += 4 * MIN
+  jobs.hold(run, true)
+  now.t += 26 * HOUR
+  jobs.hold(run, true)
+  jobs.settle()
+  assert.deepEqual([jobs.calls(me(2)), waits()], [{ work: true, run, ms: 4 * MIN }, true])
+  jobs.hold(run, false)
+  now.t += MIN
+  jobs.hold(run, false)
+  jobs.settle()
+  assert.deepEqual([jobs.calls(me(2)), waits()], [{ work: true, run, ms: 5 * MIN }, false])
+  // and a second time
+  jobs.hold(run, true)
+  now.t += HOUR
+  jobs.hold(run, false)
+  assert.equal(jobs.calls(me(2)).ms, 5 * MIN)
+  now.t += 25 * HOUR
+  jobs.settle()
+  assert.equal(jobs.calledBy(me(1))!.tasks[0]!.text, 'Nothing came of it for a day.')
+  jobs.hold(run, true)
+  assert.equal(jobs.calls(me(2)).run, null, 'over is over')
+})
+
 test('an agent calls another one for a task, and gets back what came of it; the owner has nothing to do', () => {
   const { jobs, chat, act, news, me, file, comes, now } = world()
   assert.equal(jobs.calledBy(me(1)), null)
