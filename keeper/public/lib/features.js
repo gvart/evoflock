@@ -29,7 +29,7 @@ export const setOf = (l = features()) => SETS.find((s) => s.has.length === l.len
 
 // the pages of each feature. A project's page is always there: one agent makes projects of big requests too, without a team. Mixing and the family are reached from the Lab's page too, so that page stays while one of the two is on
 const PAGES = {
-  breed: ['mix', 'newborn', 'family', 'breed'], auto: ['starts'], talk: ['talk', 'boards'], white: ['whiteboards'],
+  breed: ['mix', 'newborn', 'family', 'breed'], auto: ['starts'], talk: ['talk', 'talks', 'boards'], white: ['whiteboards'],
   mind: ['story', 'wake', 'said', 'mind', 'beliefs', 'memories'], lab: ['tests', 'benchmarks', 'train', 'experiments', 'village', 'practice'],
 }
 const OF = new Map(Object.entries(PAGES).flatMap(([f, l]) => l.map((p) => [p, f])))
@@ -47,6 +47,15 @@ export async function saveFeatures(l) {
   const show = (v) => { if (house.setup) house.setup.features = v; for (const fn of listeners) fn() }
   show(to)
   try { await post('/setup', { step: 'features', data: { features: to } }) } catch (err) { show(was); throw err }
+}
+
+// ---- talks between agents, in which the person said nothing: among the others only when they want to see them
+export const agentTalks = () => house.setup?.agentTalks === true
+/** Shows this choice at once, and has the house keep it. When that fails it is as it was, and this throws. */
+export async function saveAgentTalks(on) {
+  const was = agentTalks(), show = (v) => { if (house.setup) house.setup.agentTalks = v; for (const fn of listeners) fn() }
+  show(on)
+  try { await post('/setup', { step: 'talks', data: { agentTalks: on } }) } catch (err) { show(was); throw err }
 }
 
 // ---- what is still being tried. Each is off until the person switches it on, for every device; agents are offered only what is on

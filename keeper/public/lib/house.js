@@ -43,7 +43,8 @@ export const askDrafts = () => Promise.all([get('/drafts').then(takeDrafts, () =
 /** Takes what is trained from what the house has just said. */
 export function takeTraining(r) { if (JSON.stringify(r) !== JSON.stringify(house.training)) { house.training = r; tell() } }
 
-export const nameOf = (c) => c?.name ?? (c ? `Agent ${c.id}` : '')
+/** One that chose no name yet goes by its role. */
+export const nameOf = (c) => c?.name ?? c?.role ?? (c ? `Agent ${c.id}` : '')
 export const byId = (id) => [...house.creatures, ...house.copies].find((c) => String(c.id) === String(id)) ?? null
 export const chosen = () => byId(house.chosen) ?? house.creatures.find((c) => c.alive) ?? house.creatures[0] ?? null
 /** Somebody lives here, is being born, or did live here. A place where the birth failed is in the list too. */

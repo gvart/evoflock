@@ -35,7 +35,7 @@ const HAND_WEEK = 0.2
 const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
 
 export function rightsForCreature(o: RightsServe) {
-  const nameOf = (id: number) => o.people.name(id) ?? `number ${id}`
+  const nameOf = (id: number) => o.people.name(id) ?? o.people.role?.(id) ?? `number ${id}`
   const said = (r: Result): Result => { if (!r.ok) throw new No(r.status && r.status < 500 ? r.error ?? 'that was refused' : 'that cannot be done right now', r.status ?? 503); return r }
   const access = async (c: AccessCommand): Promise<AccessAnswer> => said(await o.ask(c)).access!
   const roleOf = async (id: number): Promise<MyRole | null> => said(await o.ask({ do: 'role-mine', by: id })).role?.mine ?? null
@@ -191,6 +191,9 @@ export function rightsForCreature(o: RightsServe) {
         const b = await readSmall(req, 32 * 1024), life = o.people.life(id)
         if (!life || !o.home?.(id)) throw new No('only the agent that looks after the home hands a project over to a team. Propose it to your person with propose_project instead', 403)
         if (Date.now() - o.chat.lastSaidNear({ creature: id, life: life.id }) >= ASKED_MS) throw new No('your person did not just ask you for this. Hand a project over only right after they said so in your talk; otherwise ask them first', 409)
+        // an engine that can show them says whether it has: what exists already is looked at before another one is opened
+        const there = b.looked === false ? o.projects.going() : []
+        if (there.length) return send(res, 200, { state: 'exists', projects: there }), true
         if (!Array.isArray(b.team) || b.team.length < 2 || b.team.length > 20) throw new No('a team that works by itself needs at least two agents: nobody passes their own work')
         // whoever looks after the home knows everybody who lives in it
         const all = o.people.ids().filter((x) => x !== id && o.people.life(x))
@@ -208,7 +211,7 @@ export function rightsForCreature(o: RightsServe) {
         if (!Object.values(roles).includes('builder')) throw new No('the team needs a builder')
         const files = b.files === undefined ? [] : o.chat.filesBy(b.files, { creature: id, life: life.id }).map((f) => f.id)
         const limits = b.most === undefined && b.mostWeek === undefined ? { mostWeek: HAND_WEEK } : { ...(b.most === undefined ? {} : { most: b.most }), ...(b.mostWeek === undefined ? {} : { mostWeek: b.mostWeek }) }
-        const p = o.projects.create({ name: b.name, about: b.about ?? '', team, lead, ...limits, roles, handsOff: true, involve: b.involve ?? [], namesOk: true, ...(b.repo === undefined ? {} : { page: { repo: b.repo } }), ...(b.endless === true ? { endless: true, rhythm: b.rhythm } : {}), ...(files.length ? { files } : {}) })
+        const p = o.projects.create({ name: b.name, about: b.about ?? '', team, lead, ...limits, roles, handsOff: true, involve: b.involve ?? [], namesOk: true, ...(b.repo === undefined ? {} : { page: { repo: b.repo } }), ...(b.endless === true ? { endless: true, rhythm: b.rhythm } : {}), ...(files.length ? { files } : {}) }, { creature: id, life: life.id })
         send(res, 200, { state: 'started', project: p.id, lead: nameOf(lead), limits })
       } else throw new No('not found', 404)
     } catch (err) {

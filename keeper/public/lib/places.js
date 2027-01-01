@@ -5,7 +5,8 @@
 //   placeAt(name, sub, room)    which place an address is of: the id of its room, 'all' for Everything, or null
 //   inPlace(d, room)            of jobs, projects and automatic jobs those that belong there
 //   boardsIn(list, room)        its whiteboards
-//   shared()                    the projects and rooms of several, the newest first
+//   shared()                    the projects that are not over, the newest first
+//   talks()                     the rooms of several that are for no project, the newest first
 //   viewsOf(room)               what there is to see of it: [{id, name, to, n}], the first is what a press in the menu opens
 import { partsOf } from '../pages/work-rows.js'
 import { href } from '../routes.js'
@@ -13,6 +14,7 @@ import { chat, openRooms, roomName, roomOf, roomWith } from './chat.js'
 import { has } from './features.js'
 import { byId, house, living, nameOf, stateOf } from './house.js'
 import { hereNow } from './parts.js'
+import { isPhone } from './ui.js'
 import { APP } from './waiting.js'
 
 export const OVER = ['done', 'ended']
@@ -34,13 +36,14 @@ export function placeOf(room) {
     return { room: r.id, kind: 'agent', project: null, creature: c, name: nameOf(c), says: `${how[0].toUpperCase()}${how.slice(1)}${also.length ? `, also in ${and(also.length > 2 ? [...also.slice(0, 2), `${also.length - 2} more`] : also)}` : ''}`, who: [c.id] }
   }
   const l = r ? r.members.map((m) => ({ id: m.creature, name: m.name })) : p.team
-  return { room: r?.id ?? p.room, kind: p ? 'project' : 'room', project: p, creature: null, name: r ? roomName(r) : p.name, says: l.length > 6 ? `${l.length} of them and you` : and([...l.map((m) => m.name ?? 'Someone'), 'you']), who: l.map((m) => m.id) }
+  return { room: r?.id ?? p.room, kind: p ? 'project' : 'room', project: p, creature: null, name: r ? roomName(r) : p.name, says: r?.among ? 'A talk between agents' : l.length > 6 ? `${l.length} of them and you` : and([...l.map((m) => m.name ?? `Agent ${m.id}`), 'you']), who: l.map((m) => m.id) }
 }
 /** `room`: the room that is open in Talk. One job and one that begins by itself are on their own, and so is a whiteboard in its whole width. */
 export function placeAt(name, sub = [], room = null) {
   if (name === 'talk') return room
   if (name === 'work' || name === 'whiteboards') return sub[0] === 'in' ? sub[1] ?? 'all' : name === 'work' || !sub[0] ? 'all' : null
-  if (name === 'boards') return 'all'
+  // on a phone the list of talks is a view of Everything; else the menu leads to it
+  if (name === 'boards' || (name === 'talks' && isPhone())) return 'all'
   // what one agent does alone is a page further in, with a title of its own
   return name === 'projects' && sub[0] ? (house.projects ?? []).find((p) => same(p.id, sub[0]) && !p.alone)?.room ?? null : null
 }
@@ -58,11 +61,13 @@ export function boardsIn(list, room) {
   return list.filter((b) => b.own === null && (same(b.room, room) || (b.room === null && b.members.length > 1 && b.members.every((m) => who.some((w) => same(w, m.creature))))))
 }
 
-/** The projects that are not over, the newest first, then the rooms of several that are for no project. */
-export function shared() {
-  const l = (house.projects ?? []).filter((p) => !p.alone && !OVER.includes(p.state)), used = new Set((house.projects ?? []).filter((p) => !p.alone).map((p) => String(p.room)))
-  const rooms = has('talk') ? openRooms().filter((r) => r.kind === 'room' && !used.has(String(r.id))) : []
-  return [...l.map((p) => ({ key: `p${p.id}`, room: p.room, project: p })), ...rooms.sort((a, b) => b.id - a.id).map((r) => ({ key: `r${r.id}`, room: r.id, project: null }))]
+/** The projects that are not over, the newest first. */
+export const shared = () => (house.projects ?? []).filter((p) => !p.alone && !OVER.includes(p.state)).map((p) => ({ key: `p${p.id}`, room: p.room, project: p }))
+/** The rooms of several that are for no project: none of them counts as one. */
+export function talks() {
+  if (!has('talk') || !house.projects) return []
+  const used = new Set((house.projects ?? []).filter((p) => !p.alone).map((p) => String(p.room)))
+  return openRooms().filter((r) => r.kind === 'room' && !used.has(String(r.id))).sort((a, b) => b.id - a.id).map((r) => ({ key: `r${r.id}`, room: r.id, project: null }))
 }
 
 /** What goes on and waits, as the page Work counts it. */
@@ -74,6 +79,7 @@ export function viewsOf(room) {
   if (all) out.push({ id: 'work', name: 'Work', to: href('work'), n: busy('all') })
   else if (p.kind === 'agent') out.push({ id: 'work', name: 'Work', to: href('work', { sub: ['in', room] }), n: busy(room) })
   else if (p.project) out.push({ id: 'work', name: 'Work', to: href('projects', { sub: p.project.id }), n: OVER.includes(p.project.state) ? 0 : Math.max(0, p.project.of - p.project.done) })
+  if (all && isPhone() && has('talk') && living().length > 1) out.push({ id: 'talks', name: 'Talks', to: href('talks'), n: talks().reduce((n, r) => n + (roomOf(r.room)?.unread ?? 0), 0) })
   if (has('white')) out.push({ id: 'whiteboards', name: 'Whiteboards', to: href('whiteboards', all ? {} : { sub: ['in', room] }), n: (all ? boards : boardsIn(boards, room)).length })
   // where the agents write to each other
   if (all && has('talk') && living().length > 1) out.push({ id: 'boards', name: 'Without you', to: href('boards'), n: 0 })

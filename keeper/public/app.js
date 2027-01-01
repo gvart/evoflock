@@ -12,7 +12,7 @@ import { initMenu, menuFor } from './lib/menu.js'
 import { arrive, GOO, keepStill, LAYER, liquid, slide, swap } from './lib/motion.js'
 import { pour } from './lib/pour.js'
 import { placeHead, crowd } from './lib/place-head.js'
-import { placeAt, placeOf, shared, toAgent, toShared, viewsOf } from './lib/places.js'
+import { placeAt, placeOf, shared, talks, toAgent, toShared, viewsOf } from './lib/places.js'
 import { initPlaying } from './lib/playing.js'
 import { skeleton } from './lib/skeleton.js'
 import { did, icon, initUi, isPhone, keepFocus, say, still } from './lib/ui.js'
@@ -68,7 +68,7 @@ function entryHere() {
   const route = here?.route, room = placeHere()
   if (!route) return ''
   if (route.creature) return isPhone() ? 'agents' : ''
-  if (room !== null && room !== 'all') { const p = placeOf(room); return !p || p.kind === 'app' ? 'all' : p.kind === 'agent' ? (isPhone() ? 'agents' : '') : isPhone() ? 'projects' : `r${room}` }
+  if (room !== null && room !== 'all') { const p = placeOf(room); return !p || p.kind === 'app' ? 'all' : p.kind === 'agent' ? (isPhone() ? 'agents' : '') : isPhone() ? (p.kind === 'room' ? 'all' : 'projects') : `r${room}` }
   return route.name === 'projects' && !here.sub[0] ? 'projects' : ['jobs', 'talk', 'whiteboards'].includes(route.menu) ? 'all' : route.menu
 }
 function menu() {
@@ -76,13 +76,15 @@ function menu() {
   if (!isPhone()) return side(at, agentHere(), waits, warn, hot)
   const one = size() === 'one' && me, on = (m) => (at === m ? 'page' : null)
   const tab = (to, m, pic, name, n = 0, says = 'new') => html`<a href=${to} aria-current=${on(m)}>${pic}<span class="el">${name}</span>${n ? html`<span class="vh">, ${n} ${says}</span>${says === 'new' ? html`<span class="dt" aria-hidden="true"></span>` : html`<span class=${`wtn${hot ? '' : ' g'}`} aria-hidden="true">${n}</span>`}` : ''}</a>`
-  const more = ['more', 'lab', 'guide', 'settings'].includes(at), l = shared(), wrote = l.reduce((n, x) => n + (roomOf(x.room)?.unread ?? 0), 0), own = chat.rooms.reduce((n, r) => n + (r.kind === 'one' && !r.closed && byId(r.creature)?.alive ? r.unread ?? 0 : 0), 0)
+  const more = ['more', 'lab', 'guide', 'settings'].includes(at), of = (l) => l.reduce((n, x) => n + (roomOf(x.room)?.unread ?? 0), 0), wrote = of(shared()), said = of(talks()), own = chat.rooms.reduce((n, r) => n + (r.kind === 'one' && !r.closed && byId(r.creature)?.alive ? r.unread ?? 0 : 0), 0)
   // what waits stands in the chats; a house without Talk has a page for it
-  return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${tab(href('work'), 'all', icon(ALL, 22), 'Everything', waits || (at === 'all' ? 0 : house.freshJobs), waits ? 'waiting' : 'new')}${talk ? '' : tab(href('needs'), 'needs', icon('inbox', 22), 'Needs you', waitsIn(house.needs), 'waiting')}${sharing() ? tab(href('projects'), 'projects', icon(PROJ, 22), 'Projects', at === 'projects' ? 0 : wrote) : ''}${one ? tab(toAgent(me.id), 'agents', creature(me, 24), nameOf(me), at === 'agents' ? 0 : own) : tab(href('agents'), 'agents', icon('people', 22), 'Agents', at === 'agents' ? 0 : own)}<a href=${href('house')} aria-current=${more ? 'page' : null}>${icon('more', 22)}<span class="el">More</span>${warn ? html`<span class="vh">, something to check</span><span class="dt w" aria-hidden="true"></span>` : ''}</a></nav>${headHere()}`
+  return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${tab(href('work'), 'all', icon(ALL, 22), 'Everything', waits || (at === 'all' ? 0 : house.freshJobs + said), waits ? 'waiting' : 'new')}${talk ? '' : tab(href('needs'), 'needs', icon('inbox', 22), 'Needs you', waitsIn(house.needs), 'waiting')}${sharing() ? tab(href('projects'), 'projects', icon(PROJ, 22), 'Projects', at === 'projects' ? 0 : wrote) : ''}${one ? tab(toAgent(me.id), 'agents', creature(me, 24), nameOf(me), at === 'agents' ? 0 : own) : tab(href('agents'), 'agents', icon('people', 22), 'Agents', at === 'agents' ? 0 : own)}<a href=${href('house')} aria-current=${more ? 'page' : null}>${icon('more', 22)}<span class="el">More</span>${warn ? html`<span class="vh">, something to check</span><span class="dt w" aria-hidden="true"></span>` : ''}</a></nav>${headHere()}`
 }
 const ALL = 'M3.500 4h6v5h-6zM11.500 4h5v9h-5zM3.500 11h6v5h-6zM11.500 15h5v1h-5z', PROJ = 'M3 6.500V15h14V6.500H9.500L8 4.500H3z'
 /** Whether there is something for several here, or could be. */
-const sharing = () => shared().length > 0 || ((has('team') || has('talk')) && living().filter((c) => !c.onTask).length > 1)
+const sharing = () => shared().length > 0 || (has('team') && living().filter((c) => !c.onTask).length > 1)
+/** Whether there is a room of several, or could be. */
+const talking = () => has('talk') && (talks().length > 0 || living().filter((c) => !c.onTask).length > 1)
 // ---- the menu at the side
 const MOST = 8, FEW = 5, DRAFTS = 6, RAIL = matchMedia('(max-width: 1180px)')
 const opened = () => { try { const l = JSON.parse(localStorage.getItem('opened')); return Array.isArray(l) ? l.map(String) : [] } catch { return [] } }
@@ -127,19 +129,21 @@ function side(at, cur, waits, warn, hot) {
   const fresh = (n, at) => (rail && n && !at ? html`<span class="vh">, ${n} new</span><span class="dotw nw" aria-hidden="true"></span>` : newMark(n, at))
   const needy = new Set((house.needs?.creatures ?? []).map((r) => String(r.id))), { list, rest } = inMenu(cur), n = living().filter((c) => !c.onTask && !c.temp).length, stay = [...list].sort((a, b) => Number(!!b.home) - Number(!!a.home) || Number(!!a.temp) - Number(!!b.temp))
   const who = (c) => { const st = stateOf(c), m = marksOf(roomWith(c.id)?.id), asks = needy.has(String(c.id)); return html`<a class="tn" key=${`c${c.id}`} href=${toAgent(c.id)} data-cx="creature" data-id=${c.id} aria-current=${String(cur) === String(c.id) ? 'page' : null} data-tip=${tip(nameOf(c))}>${creature(c, 26)}<span class="sdnn"><span class="el">${nameOf(c)}</span><span class="vh">, ${m.n ? saysOf(m) : asks ? 'needs you' : st.word}. </span>${c.temp ? html`<span class="ppz"><span class="ppt">Here for ${c.temp.work}</span></span>` : c.home ? html`<span class="ppz"><span class="ppt">Looks after your home</span></span>` : purpose(c)}</span>${m.n ? markOf(m) : html`<span class=${`sddt ${asks ? 'w' : st.is}`} aria-hidden="true"></span>`}</a>` }
-  const places = shared(), open = places.findIndex((x) => at === `r${x.room}`), few = places.length <= FEW ? places : places.filter((_x, i) => i < FEW - 1 - (open >= FEW - 1 ? 1 : 0) || i === open)
+  const fewOf = (l) => { const open = l.findIndex((x) => at === `r${x.room}`); return l.length <= FEW ? l : l.filter((_x, i) => i < FEW - 1 - (open >= FEW - 1 ? 1 : 0) || i === open) }
+  const places = shared(), few = fewOf(places), rooms = talks(), fewRooms = fewOf(rooms)
   const place = (x) => { const p = placeOf(x.room), m = marksOf(x.room), name = p?.name ?? x.project?.name ?? 'A room', line = lineAt(x); return html`<a class="tn" key=${x.key} href=${toShared(x)} data-cx=${x.project ? null : 'room'} data-id=${x.room} aria-current=${on(`r${x.room}`)} data-tip=${tip(name)}>${p ? crowd(p, 26) : icon(PROJ, 20)}<span class="sdnn"><span class="el">${name}</span>${m.n ? html`<span class="vh">, ${saysOf(m)}. </span>` : html`<span class="vh">. </span>`}${line ? html`<span class="ppz"><span class="ppt">${line}</span></span>` : ''}</span>${markOf(m)}</a>` }
   // a draft has its own place in the menu, below
   const inDrafts = untried().length > 0 && (DRAFT_OPEN() !== null || (here?.route?.name === 'agents' && here.sub[0] === 'drafts'))
   const name = html`<div class="sdwm"><img src="icon.svg" alt="" width="28" height="28"><span class="sdtx">evoflock</span></div>`
   // an extension may arrange the menu: the order of its entries, which are hidden, and what they are called (lib/own-look.js)
-  const menu = arranged()?.menu, shown = inOrder(['front', 'work', 'projects', 'agents', 'guide'], menu), called = (k, own) => menu?.names?.[k] ?? own
+  const menu = arranged()?.menu, shown = inOrder(['front', 'work', 'projects', 'talks', 'agents', 'guide'], menu), called = (k, own) => menu?.names?.[k] ?? own
   const top = {
     front: () => item(called('front', 'Home'), href('front'), 'front', 'house'),
     work: () => item(called('work', 'Everything'), href('work'), 'all', ALL, waits ? waitMark(waits, hot) : fresh(house.freshJobs, on('all'))),
   }
   const parts = {
     projects: () => html`${sharing() ? html`<div class="sdlb"><a class="tn" href=${href('projects')} aria-current=${on('projects')} data-tip=${tip('All projects')}>${icon(PROJ, 20)}<span class="sdtx">${called('projects', 'Projects')}</span><span class="sdtx sdct">${places.length || ''}${places.length ? html`<span class="vh"> in all</span>` : ''}</span></a>${has('team') ? html`<a class="sdpl" href=${href('work', { sub: ['new', 'team'] })} aria-label="New project" data-tip="New project">${icon('plus', 18)}</a>` : ''}</div>${few.map(place)}${few.length < places.length ? html`<a class="tn sdmo" href=${href('projects')} data-tip=${tip(`${places.length - few.length} more projects`)}>${icon('more', 20)}<span class="sdtx">${places.length - few.length} more<span class="vh"> projects</span></span></a>` : ''}` : ''}`,
+    talks: () => html`${talking() ? html`<div class="sdlb"><a class="tn" href=${href('talks')} aria-current=${on('talks')} data-tip=${tip('All talks')}>${icon('talk', 20)}<span class="sdtx">Talks</span><span class="sdtx sdct">${rooms.length || ''}${rooms.length ? html`<span class="vh"> in all</span>` : ''}</span></a></div>${fewRooms.map(place)}${fewRooms.length < rooms.length ? html`<a class="tn sdmo" href=${href('talks')} data-tip=${tip(`${rooms.length - fewRooms.length} more talks`)}>${icon('more', 20)}<span class="sdtx">${rooms.length - fewRooms.length} more<span class="vh"> talks</span></span></a>` : ''}` : ''}`,
     agents: () => html`<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${inDrafts ? null : on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">${called('agents', 'Agents')}</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('new')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${stay.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${drafts(tip)}`,
   }
   return html`${window.wrenApp?.mac ? topLine(name) : ''}<nav aria-label="Main" class="lqnav side">${LAYER}${window.wrenApp?.mac ? '' : name}${searchButton()}${shown.filter((k) => top[k]).map((k) => top[k]())}${screens().filter((x) => !x.off && !x.replaces && (x.place ?? 'menu') === 'menu').map((x) => html`<a class="tn" key=${`xs${x.id}`} href=${href('xs', { sub: x.id })} aria-current=${here?.route?.name === 'xs' && here.sub[0] === x.id ? 'page' : null} data-tip=${tip(`${x.name}, a screen by ${x.by}`)}>${icon('page', 20)}<span class="sdtx">${x.name}</span><span class="vh">, a screen by ${x.by}</span></a>`)}${talk ? '' : item('Needs you', href('needs'), 'needs', 'inbox', waitMark(waitsIn(house.needs)))}${shown.filter((k) => parts[k]).map((k) => parts[k]())}<span class="gap"></span>${shown.includes('guide') ? item(called('guide', 'How it works'), href('guide'), 'guide', 'ask') : ''}${menu ? changedBy() : ''}${original()}<a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a>

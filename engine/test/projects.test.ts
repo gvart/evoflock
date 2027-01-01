@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { kindLine } from "../src/day.ts";
-import { projectLines, projectsFrom, workNews, type Mine, type TeamProject } from "../src/projects.ts";
+import { rightsTools } from "../src/rights.ts";
+import { projectLines, projectTools, projectsFrom, workNews, type Mine, type TeamProject } from "../src/projects.ts";
 
 const step = (n: number, over: object = {}) => ({ step: n, title: `s${n}`, about: "", who: "Moss", state: "waits", after: [], ...over });
 const mine = (over: Partial<TeamProject> = {}): Mine => ({ working: false, projects: [{ project: 1, name: "Guide", about: "", state: "running", inCharge: "your person", show: "each", team: ["Moss"], steps: [], ...over }] });
@@ -138,4 +139,36 @@ test("what comes from outside, a deploy that broke something and the regular loo
   assert.match(workNews({ ...e, what: "broke", words: '"production" does not answer', wakes: true })!, /you sent out step 3.*"\\"production\\" does not answer" Look yourself, now\. If it is so, take it back first/);
   assert.match(workNews({ ...e, what: "broke", words: "x", wakes: false })!, /seems to have broken something\. "x" Whoever sent it out is woken for it\./);
   assert.match(workNews({ name: "G", what: "watch" })!, /It is time to look at how the project "G" runs/);
+});
+
+/** the tools by name, called as a model calls them */
+const toolsOf = (put: (server: any) => void) => {
+  const all = new Map<string, (a: any) => Promise<any>>();
+  put({ registerTool: (name: string, _d: unknown, fn: any) => all.set(name, fn), tool: (name: string, _d: unknown, _s: unknown, fn: any) => all.set(name, fn) });
+  return async (name: string, a: object) => String((await all.get(name)!(a)).content[0].text);
+};
+
+test("a project it handed over can be read, and only read, also by one that is in no project itself", async () => {
+  let own: number[] = [];
+  const none = Object.assign(new Error("not found"), { status: 404 });
+  const over = mine({ project: 7, name: "The shop", inCharge: "Moss", steps: [step(1, { state: "done", result: "built" })] } as any).projects[0]!;
+  const client: any = { read: async () => { if (!own.length) throw none; return { working: false, projects: own.map((project) => mine({ project } as any).projects[0]!) }; }, handed: async () => [over] };
+  const call = toolsOf((s) => projectTools(s, { state: () => null } as any, client, async () => []));
+  for (const a of [{ project: 7 }, {}]) assert.match(await call("project_look", a), /"handedOver":"its team does this one, and you only read it".*"The shop".*"built"/);
+  assert.match(await call("project_look", { project: 3 }), /say which: 7 "The shop" \(handed over\)/);
+  own = [1, 7];
+  assert.equal((await call("project_look", { project: 7 })).split("\n").length, 2);
+  assert.doesNotMatch(await call("project_look", { project: 1 }), /handedOver/);
+  own = [];
+  client.handed = async () => [];
+  assert.match(await call("project_look", { project: 7 }), /not found/);
+});
+
+test("before a project is handed over, it sees which ones are there", async () => {
+  const sent: any[] = [];
+  const call = toolsOf((s) => rightsTools(s, { handOver: async (v: any) => { sent.push(v); return v.looked ? { project: 8, lead: "Moss" } : { state: "exists", projects: [{ project: 7, name: "The shop", about: "sells", state: "running", lead: "Moss" }] }; } } as any));
+  const shown = await call("hand_over_project", { name: "Shop" });
+  assert.match(shown, /^Nothing was opened yet\.[^]*project 7, "The shop" \(running\), in charge: "Moss"[^]*looked/);
+  assert.match(await call("hand_over_project", { name: "Shop", looked: true }), /handed over, as project 8\./);
+  assert.deepEqual(sent.map((x) => x.looked), [false, true]);
 });

@@ -2,9 +2,9 @@
 import { get, post } from '../lib/api.js'
 import { caretaker } from '../lib/caretaker.js'
 import { house, nameOf } from '../lib/house.js'
-import { features, FEATURES, setOf } from '../lib/features.js'
+import { agentTalks, features, FEATURES, has, saveAgentTalks, setOf } from '../lib/features.js'
 import { setTheme, theme } from '../lib/look.js'
-import { did, isPhone, keys, pick } from '../lib/ui.js'
+import { did, isPhone, keys, pick, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { beginDesktop, desktopFirst, desktopKey, desktopVersions, endDesktop, themeToo } from './app-desktop.js'
 import { frame, leads } from './app-frame.js'
@@ -37,6 +37,6 @@ ${leads(cx, 'features', 'Features', `${n === FEATURES.length ? 'All' : n} of ${F
 <section><h2 class="h2">You</h2>${leads(cx, 'phone', 'Your phone', tg?.person ? 'Connected through Telegram.' : 'Reach them from Telegram.')}${leads(cx, 'account', 'Evoflock account', site?.state === 'in' ? 'Signed in. You can share agents.' : 'For sharing agents with others.')}</section>
 ${password(cx)}
 ${phone && !cx.state.desk ? '' : html`<section class="apk"><h2 class="h2">Keys</h2>${desktopKey(cx)}${phone ? '' : keys.map(([k, what]) => html`<div class="asr"><span>${what}</span><kbd>${k}</kbd></div>`)}</section>`}
-${desktopVersions(cx)}<section><h2 class="h2">Agents</h2>${leads(cx, 'temporary', 'Temporary agents', 'When one that was here for some work is erased.', 'Change')}${house.home ? leads(cx, 'evo', 'Who looks after your home', caretaker() ? `${nameOf(caretaker())} does. You come to it first.` : 'One agent you come to first.', caretaker() ? 'Open' : 'Choose') : ''}</section><section><h2 class="h2">More</h2>${leads(cx, 'guide', 'How it works', 'Try each part, in a minute.')}</section></div>` })
+${desktopVersions(cx)}<section><h2 class="h2">Agents</h2>${leads(cx, 'temporary', 'Temporary agents', 'When one that was here for some work is erased.', 'Change')}${has('talk') ? html`<div class="asr"><span><b>Show talks between agents</b><span class="sm">When one reminds another, they get a talk of their own. Hidden, a link or a search still opens it. Once you write there, it is always shown.</span></span>${toggle({ on: agentTalks(), label: 'Show talks between agents', onchange: (on) => void did(() => saveAgentTalks(on), on ? 'Shown under Talks.' : 'Hidden.') })}</div>` : ''}${house.home ? leads(cx, 'evo', 'Who looks after your home', caretaker() ? `${nameOf(caretaker())} does. You come to it first.` : 'One agent you come to first.', caretaker() ? 'Open' : 'Choose') : ''}</section><section><h2 class="h2">More</h2>${leads(cx, 'guide', 'How it works', 'Try each part, in a minute.')}</section></div>` })
   },
 }

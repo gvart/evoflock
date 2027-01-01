@@ -63,7 +63,7 @@ export function creatureFrom(row: Row, now: Row | null, unread: number): Creatur
   const message = obj(now?.message)
   const wroteAt = num(message.at), wroteText = str(message.text)
   return {
-    id, name: str(row.name) ?? `Agent ${id}`, awake: awake && !paused, paused,
+    id, name: str(row.name) ?? str(row.role) ?? `Agent ${id}`, awake: awake && !paused, paused,
     tint: now ? tintOf(obj(now.mood)) : 'unknown',
     line: !now ? 'Can’t be reached' : paused ? 'Paused' : awake ? goal ?? 'Awake' : next !== null && next > at ? `Sleeps until ${clock(next, zone)}` : 'Asleep',
     body: { lifeId: num(row.lifeId), colours: Array.isArray(row.colours) ? row.colours : null, pattern: row.pattern ?? null, body: row.body ?? null },

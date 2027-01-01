@@ -103,7 +103,7 @@ export async function readSmall(req: IncomingMessage, max = 8 * 1024): Promise<R
 }
 
 export function roleForCreature(o: RoleServe) {
-  const nameOf = (id: number) => o.people.name(id) ?? `number ${id}`
+  const nameOf = (id: number) => o.people.name(id) ?? o.people.role?.(id) ?? `number ${id}`
   const said = (r: Result): Result => { if (!r.ok) throw new No(r.status && r.status < 500 ? r.error ?? 'that was refused' : 'that cannot be done right now', r.status ?? 503); return r }
   const mine = async (id: number): Promise<MyRole> => { const m = said(await o.ask({ do: 'role-mine', by: id })).role?.mine; if (!m) throw new No('not found', 404); return m }
   const told = (a: ActView) => ({ id: a.id, do: a.tool === 'pause' && a.off ? 'go' : a.tool, creature: a.target === null ? null : nameOf(a.target), ...(a.percent ? { percent: a.percent } : {}), ...(a.named ? { what: a.named } : {}), state: a.state, say: a.say, askedAt: iso(a.at), answeredAt: iso(a.answeredAt), answered: a.answeredAt })

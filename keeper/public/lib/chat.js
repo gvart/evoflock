@@ -1,6 +1,7 @@
 // The one chat of the app. The heads at the edge, the page Talk and every "Write to ..." show these same rooms and words.
 import { Failed, get, post, patch, del, put } from './api.js'
 import { nameOf, byId, house, refresh } from './house.js'
+import { agentTalks } from './features.js'
 import { ask, say as tell } from './ui.js'
 
 export const chat = {
@@ -17,8 +18,9 @@ export const roomOf = (id) => chat.rooms.find((r) => String(r.id) === String(id)
 /** The room of you and this creature alone. */
 export const roomWith = (creature) => chat.rooms.find((r) => r.kind === 'one' && !r.closed && String(r.creature) === String(creature)) ?? null
 export const roomName = (r) => (r.kind === 'one' ? nameOf(byId(r.creature)) || chat.creatures.find((c) => String(c.id) === String(r.creature))?.name || 'Someone' : r.name ?? 'A room')
-/** The open rooms. A copy in a test or an experiment is nobody to talk to. */
-export const openRooms = () => chat.rooms.filter((r) => !r.closed && !(r.kind === 'one' && house.copies.some((c) => String(c.id) === String(r.creature))))
+/** The open rooms. A copy in a test or an experiment is nobody to talk to, and a talk between agents is there only when the
+ *  person wants to see those; a link to it opens it all the same. */
+export const openRooms = () => chat.rooms.filter((r) => !r.closed && (!r.among || agentTalks()) && !(r.kind === 'one' && house.copies.some((c) => String(c.id) === String(r.creature))))
 export const unread = () => openRooms().reduce((n, r) => n + (r.unread ?? 0), 0)
 
 let busy = null

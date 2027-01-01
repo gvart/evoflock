@@ -129,7 +129,7 @@ test('in the app on a Mac the page leaves room for the buttons of a window witho
 
 test('the menu at the side has the same places in every size, with the agents in it', async ({ page }) => {
   await enter(page, '#/c/1', { size: 'one' })
-  const places = ['Home', 'Everything', 'Projects', 'Tide clock', 'Agents', 'Alba', 'Moss', 'Pip', 'How it works', 'App settings'], own = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link')
+  const places = ['Home', 'Everything', 'Projects', 'Talks', 'Tide clock', 'Agents', 'Alba', 'Moss', 'Pip', 'How it works', 'App settings'], own = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link')
   expect(await entries(page)).toEqual(places)
   for (const size of ['team', 'lab']) {
     await page.evaluate((s) => import('/lib/look.js' as string).then((m) => m.setSize(s)), size)

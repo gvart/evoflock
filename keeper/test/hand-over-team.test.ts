@@ -8,6 +8,7 @@ import { creatureOfToken, ensureToken } from '../src/board-tokens.ts'
 import { Board } from '../src/board.ts'
 import { peopleHere } from '../src/chat-serve.ts'
 import { Chat } from '../src/chat.ts'
+import { projectForCreature } from '../src/project-serve.ts'
 import { Projects } from '../src/projects.ts'
 import { rightsForCreature } from '../src/rights-serve.ts'
 import { demo } from './fixtures/demo.ts'
@@ -16,8 +17,8 @@ test('the agent that looks after the home hands a project over to a team right a
   const d = await demo({ size: 4 }), dir = join(d.keeperData, 'hand-test')
   mkdirSync(dir)
   const people = peopleHere(d.places.roots, d.places.one.data, true, Date.now), board = new Board(join(dir, 'board.db'), Date.now), chat = new Chat(join(dir, 'chat.db'), Date.now, people), projects = new Projects(join(dir, 'projects.db'), Date.now, people, () => chat)
-  const rights = rightsForCreature({ people, chat, projects, ask: (x) => d.steward().handle(x as never), home: (id) => id === 1 })
-  const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(d.keeperData), nameOf: people.name, also: (id, req, res) => rights(id, req, res) })
+  const rights = rightsForCreature({ people, chat, projects, ask: (x) => d.steward().handle(x as never), home: (id) => id === 1 }), project = projectForCreature({ projects, chat, how: () => ({ state: 'asleep' }) as never, home: (id) => id === 1 })
+  const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(d.keeperData), nameOf: people.name, also: async (id, req, res) => await rights(id, req, res) || await project(id, req, res) })
   t.after(async () => { await s.close(); await d.close() })
   const hand = async (id: number, body: object) => { const r = await fetch(`http://127.0.0.1:${s.port}/rights/hand-over`, { method: 'POST', headers: { authorization: `Bearer ${ensureToken(d.keeperData, id)}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json() as any) } }
   for (const id of [1, 2, 3, 4]) chat.knows({ creature: id, life: people.life(id)!.id }, 'jobs only endless stations')
@@ -50,4 +51,17 @@ test('the agent that looks after the home hands a project over to a team right a
   const blog = await hand(1, { name: 'The blog', about: 'A post each week.', team: [{ who: 2, role: 'lead' }, { who: 3, role: 'builder' }, { who: 4, role: 'checker' }], most: 20, endless: true, rhythm: { days: ['mon'], time: '09:00', zone: 'Europe/Berlin', report: 'fri' } })
   assert.deepEqual([blog.status, blog.limits], [200, { most: 20 }], JSON.stringify(blog))
   assert.deepEqual((projects.get(blog.project) as any).endless.rhythm.days, ['mon'])
+
+  // whoever handed them over is in neither team, and reads both, by the number it was told
+  const read = async (id: number, path: string) => { const r = await fetch(`http://127.0.0.1:${s.port}/project${path}`, { headers: { authorization: `Bearer ${ensureToken(d.keeperData, id)}` } }); return [r.status, await r.json() as any] as const }
+  assert.equal((await read(1, ''))[0], 404)
+  const [status, mine] = await read(1, '/handed')
+  assert.deepEqual([status, mine.projects.map((x: any) => [x.project, x.name])], [200, [[blog.project, 'The blog'], [made.project, 'The shop']]])
+  assert.deepEqual([mine.projects[1].inCharge, mine.projects[1].steps.map((x: any) => [x.title, x.who])], [people.name(2), [['Read the code', people.name(3)]]])
+  // nobody else does, and it can only read
+  assert.deepEqual(await read(3, '/handed'), [200, { projects: [] }])
+  // the next one: what is there is shown first, and nothing is opened
+  const next = { ...shop, name: 'The shop again' }, n = projects.list().length, shown = await hand(1, { ...next, looked: false })
+  assert.deepEqual([shown.status, shown.state, shown.projects.map((x: any) => [x.project, x.name, x.lead]), projects.list().length], [200, 'exists', [[blog.project, 'The blog', people.name(2)], [made.project, 'The shop', people.name(2)]], n])
+  assert.equal((await hand(1, { ...next, looked: true })).state, 'started')
 })

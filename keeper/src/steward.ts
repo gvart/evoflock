@@ -65,6 +65,7 @@ import type { Stretch } from './projects.ts'
 import { makeExperiments, type Experiments } from './experiments.ts'
 import type { Nature } from './genes.ts'
 import { endedSince } from './role-serve.ts'
+import { keepRoleNames } from './role-names.ts'
 import { HOUSEKEEPER, makeRoles, type RoleAnswer, type Roles } from './roles.ts'
 import type { Words } from './words.ts'
 import { makeMoving, samePackages, type MoveOptions } from './moving.ts'
@@ -581,6 +582,7 @@ export function makeSteward(o: StewardOptions) {
   const roles = (): Roles => (kept ??= makeRoles(join(o.roots.keeperData, 'roles.db'), {
     now: o.clock, ids,
     life: lifeAt,
+    named: (l) => keepRoleNames(o.roots.keeperData, l),
     words: (by) => (homeNow()?.creature === by ? HOME_WORDS : null),
     policy: { holds: (by) => access().holds(by), tool: (by, tool, target) => access().tool(by, tool, target), reaches: (by, target) => access().reaches(by, target), madeBy: (by, target) => access().madeBy(by, target), own: (by, model) => access().own(by, model), granted: (by, tool, targets) => access().granted(by, tool, targets) },
     ended: (id, since) => endedSince(join(envFor(id)!.dataDir, 'brain.db'), since),

@@ -9,7 +9,7 @@ export type Feature = (typeof FEATURES)[number]
 /** What is still being tried. Each is off until the person switches it on; an agent is offered only what is on. */
 export const EXPERIMENTS = ['panels'] as const
 export type Experiment = (typeof EXPERIMENTS)[number]
-export type SetupState = { setupDone: boolean; passwordChanged: boolean; /** the experimental features that are switched on */ experimental: Experiment[]; /** null: nobody chose, so all of them are on */ features: Feature[] | null; choices: Record<string, unknown> & { safety?: Safety } }
+export type SetupState = { setupDone: boolean; passwordChanged: boolean; /** the experimental features that are switched on */ experimental: Experiment[]; /** whether the talks between agents are shown among the others */ agentTalks: boolean; /** null: nobody chose, so all of them are on */ features: Feature[] | null; choices: Record<string, unknown> & { safety?: Safety } }
 
 const FILE = 'setup.json'
 
@@ -18,13 +18,13 @@ export function readSetup(keeperData: string): SetupState {
     const v = JSON.parse(readFileSync(join(keeperData, FILE), 'utf8')) as Partial<SetupState>
     return {
       setupDone: v.setupDone === true, passwordChanged: v.passwordChanged === true, features: Array.isArray(v.features) ? FEATURES.filter((x) => (v.features as unknown[]).includes(x)) : null,
-      experimental: Array.isArray(v.experimental) ? EXPERIMENTS.filter((x) => (v.experimental as unknown[]).includes(x)) : [],
+      experimental: Array.isArray(v.experimental) ? EXPERIMENTS.filter((x) => (v.experimental as unknown[]).includes(x)) : [], agentTalks: v.agentTalks === true,
       choices: v.choices && typeof v.choices === 'object' && !Array.isArray(v.choices) ? v.choices : {},
     }
-  } catch { return { setupDone: false, passwordChanged: false, features: null, experimental: [], choices: {} } }
+  } catch { return { setupDone: false, passwordChanged: false, features: null, experimental: [], agentTalks: false, choices: {} } }
 }
 
-export function writeSetup(keeperData: string, s: Omit<SetupState, 'features' | 'experimental'> & Partial<SetupState>): void {
+export function writeSetup(keeperData: string, s: Omit<SetupState, 'features' | 'experimental' | 'agentTalks'> & Partial<SetupState>): void {
   const f = join(keeperData, FILE)
   writeFileSync(`${f}.tmp`, JSON.stringify(s, null, 2) + '\n', { mode: 0o640 })
   renameSync(`${f}.tmp`, f)

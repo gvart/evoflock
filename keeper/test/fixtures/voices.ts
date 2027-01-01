@@ -22,6 +22,10 @@ export function voices(house: Demo, clock: () => number = Date.now) {
   return {
     /** Says something in a room; gives the message's number on the page. */
     say: (id: number, r: number, text: string, answers?: number): number => inChat((c) => { c.sayAs(me(id), { room: room(c, id, r), text, ...(answers === undefined ? {} : { answers: own(c, id, answers) }) }); return (c.db.prepare('SELECT max(id) AS id FROM words').get() as { id: number }).id }),
+    /** Reminds another of something, as team_do does: the two get a talk of their own if they have none. */
+    remind: (id: number, other: number, text: string): void => inChat((c) => c.remindAs(me(id), other, text)),
+    /** The person opens a room. */
+    open: (name: string, ids: number[]): void => { inChat((c) => c.openRoom(name, ids)) },
     /** Asks its person something, with answers to choose from; its brain keeps it as its engine would. */
     question: (id: number, text: string, choices: { text: string; name?: string; data?: Buffer }[] = [], brief: { about?: string; stops?: string; which?: string } | null = null, /** files that go with the question, not with an answer */ also: { name: string; data: Buffer }[] = []): void => {
       const files = inChat((c) => choices.map((x) => { if (!x.data) return null; const f = c.newFileId(); writeFileSync(c.fileAt(f), x.data); return c.keep(f, me(id), x.name!, x.data.length) }))
