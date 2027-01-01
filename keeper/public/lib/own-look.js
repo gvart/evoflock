@@ -80,6 +80,10 @@ export function goBack() { stopTrying(); tell() }
 export async function keepLook(id = trying?.it.id ?? null) { const r = took(await put('/looks/on', { id })); stopTrying(); tell(); return r }
 /** Gives the home the file of an extension. It answers with what is wrong (`err.body.problems`), or keeps its look, switched off. */
 export const addLook = async (file) => took(await post('/looks', file))
+/** What the own page of a kept extension asks to see of the home, and whether the person said yes: { rights: [names], allowed }. Read from what the home keeps, also while it is tried. */
+export const rightsOf = (id) => { const it = known.list.find((x) => x.id === id); return { rights: it?.rights ?? [], allowed: it?.allowed === true } }
+/** The person's yes or no to that. */
+export const allowRights = async (id, allow) => took(await put(`/looks/${id}/rights`, { allow }))
 export const removeLook = async (id) => took(await del(`/looks/${id}`))
 /** Opens the app without extensions in this window, or with them again. */
 export function setPlain(on) { mem(sessionStorage, 'plain', on ? '1' : null); stopTrying(); tell() }
