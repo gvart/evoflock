@@ -6,6 +6,7 @@ import { head, live, num, segs, whose } from '../lib/parts.js'
 import { shared } from '../lib/places.js'
 import { atWork, doing } from '../lib/trainings.js'
 import { has } from '../lib/features.js'
+import { arranged, changedBy, inOrder, onOwnLook } from '../lib/own-look.js'
 import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { farSays, stepNow } from '../lib/work-card.js'
@@ -66,7 +67,8 @@ export default {
   css: true,
   every: 15_000,
   remember: true,
-  async load(cx) { return { team: isTeam() ? await loadTeam(cx) : null } },
+  leave(cx) { cx.state.off?.(); cx.state.off = null },
+  async load(cx) { cx.state.off ??= onOwnLook(() => cx.draw()); return { team: isTeam() ? await loadTeam(cx) : null } },
   view(cx) {
     const all = living().filter((c) => !c.onTask), needy = new Set((house.needs?.creatures ?? []).map((r) => String(r.id)))
     const agents = [...all].sort((a, b) => Number(needy.has(String(b.id))) - Number(needy.has(String(a.id))) || Number(!!b.awake) - Number(!!a.awake))
@@ -75,6 +77,7 @@ export default {
     const line = `${waits ? `${many(waits, 'thing')} wait${waits === 1 ? 's' : ''} for you` : 'Nothing waits for you'}. ${many(all.length, 'agent')}, ${awake ? `${awake} awake` : 'none awake'}.`
     const more = (n, to, word) => (n > SOME ? html`<li key=${`m${word}`}><a class="fr-m" href=${to}>All ${n} ${word}${icon('next', 16)}</a></li>` : '')
     const team = cx.data?.team, few = (list) => (list ?? []).filter((r) => byId(r.creature)?.alive).slice(0, 3)
+    const home = arranged()?.home
     const by = {
       waits: () => waiting(cx),
       agents: () => html`${agents.slice(0, SOME).map((c) => agent(cx, c, needy.has(String(c.id))))}${more(agents.length, cx.href('agents'), 'agents')}`,
@@ -84,6 +87,6 @@ export default {
       planned: () => few(team?.planned).map((r) => planned(cx, r)),
       extensions: () => [...brought, ...tilesNow(() => cx.draw(), { sign })].map((t) => tile(`x${t.key}`, t.to, t.label, t.inner ?? html`${whose(t.whose)}${big(t.answer, t.line)}${t.drawn ?? ''}`)),
     }
-    return html`${head({ title: 'Home', line })}<div class="mainx fr"><ul class="fr-g" aria-label="Your home now">${KINDS.map((k) => by[k]())}</ul></div>`
+    return html`${head({ title: 'Home', line })}<div class="mainx fr"><ul class="fr-g" aria-label="Your home now">${inOrder(KINDS, home).map((k) => by[k]())}</ul>${home ? changedBy() : ''}</div>`
   },
 }

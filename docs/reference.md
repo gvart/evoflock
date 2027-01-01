@@ -2300,6 +2300,13 @@ extension's file (`evoflock-extension.json`) that has a `look`:
 - **Open without extensions.** The button on the same page, the address `#/plain`, and in the desktop app the View menu or
   Shift+Ctrl+E (Shift+Command+E on a Mac) show the app as it is by itself, in that window. Nothing is removed. The desktop app
   handles the key itself, so nothing inside the page can stand in its way.
+- **It can arrange the app too.** The same file may have `arrange`, with or without a look: `menu` with `order`, `hide` and
+  `names` for Home (`front`), Everything (`work`), `projects`, `agents` and How it works (`guide`); `home` with `order` and
+  `hide` for the kinds of tiles (`waits`, `agents`, `projects`, `trainings`, `better`, `planned`, `extensions`); and `first`,
+  the page the app opens on (`work`, `agents`, `projects`, `talk` or `whiteboards`). It is tried and kept like a look. App
+  settings and what waits for you can't be hidden, and the app does not change its words for an extension yet. A screen that
+  is arranged says "Changed by" with the extension's name, and "Show the normal one" opens the app without extensions in
+  that window.
 - **An agent can propose one.** Ask an agent for a warmer look, more contrast or your project's colours, and it answers with a
   card in your talk (its tool `propose_look`): its name, six of its colours in dark and in light, and how well its text reads.
   "Try it for 30 seconds" shows it in that window and goes back by itself, "Keep it" switches it on for every device. The

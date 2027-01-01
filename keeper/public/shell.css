@@ -242,3 +242,6 @@ html, body { height: 100%; overflow: hidden }
 .olb[hidden] { display: none } .olw { flex: 1; min-width: 0 } .olw b, .olw .sm { display: block } .olw b { font-weight: var(--fw-2) } .olb .btn { flex: none }
 .olr { position: relative; display: grid; place-items: center; flex: none; width: 40px; height: 40px } .olr svg { position: absolute; inset: 0 } .olr b { font-family: var(--f-title); font-size: var(--fs-2); font-weight: var(--fw-4); font-variant-numeric: tabular-nums }
 .mac:not(.full) .olb { top: 44px } .m .olb { flex-wrap: wrap; width: auto; left: 12px; right: 12px; transform: none }
+/* the mark on a screen that an extension arranged (lib/own-look.js changedBy) */
+.chb { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-2); margin: var(--sp-3) 0 0; padding: 0 var(--sp-3); font-size: var(--fs-1); color: var(--t3) } .chb b { font-weight: var(--fw-2); color: var(--t2) }
+.chbb { min-height: 28px; padding: 0; border: 0; background: none; font: inherit; color: var(--acc); cursor: pointer; text-decoration: underline; text-underline-offset: 3px } .rail .chb { display: none }

@@ -7,7 +7,7 @@ import { atWork, lineOf } from './lib/trainings.js'
 import { askDrafts, askHome, askPlaces, byId, choose, chosen, house, living, nameOf, onHouse, refresh, start, stateOf, stop, unset, untried, waitsIn } from './lib/house.js'
 import { has, hiddenBy, onFeatures, saveFeatures, features } from './lib/features.js'
 import { initLook, onLook, size } from './lib/look.js'
-import { initOwnLook, loadLooks } from './lib/own-look.js'
+import { arranged, changedBy, firstPage, initOwnLook, inOrder, loadLooks, onOwnLook } from './lib/own-look.js'
 import { initMenu, menuFor } from './lib/menu.js'
 import { arrive, GOO, keepStill, LAYER, liquid, slide, swap } from './lib/motion.js'
 import { pour } from './lib/pour.js'
@@ -132,7 +132,18 @@ function side(at, cur, waits, warn, hot) {
   // a draft has its own place in the menu, below
   const inDrafts = untried().length > 0 && (DRAFT_OPEN() !== null || (here?.route?.name === 'agents' && here.sub[0] === 'drafts'))
   const name = html`<div class="sdwm"><img src="icon.svg" alt="" width="28" height="28"><span class="sdtx">evoflock</span></div>`
-  return html`${window.wrenApp?.mac ? topLine(name) : ''}<nav aria-label="Main" class="lqnav side">${LAYER}${window.wrenApp?.mac ? '' : name}${searchButton()}${item('Home', href('front'), 'front', 'house')}${item('Everything', href('work'), 'all', ALL, waits ? waitMark(waits, hot) : fresh(house.freshJobs, on('all')))}${talk ? '' : item('Needs you', href('needs'), 'needs', 'inbox', waitMark(waitsIn(house.needs)))}${sharing() ? html`<div class="sdlb"><a class="tn" href=${href('projects')} aria-current=${on('projects')} data-tip=${tip('All projects')}>${icon(PROJ, 20)}<span class="sdtx">Projects</span><span class="sdtx sdct">${places.length || ''}${places.length ? html`<span class="vh"> in all</span>` : ''}</span></a>${has('team') ? html`<a class="sdpl" href=${href('work', { sub: ['new', 'team'] })} aria-label="New project" data-tip="New project">${icon('plus', 18)}</a>` : ''}</div>${few.map(place)}${few.length < places.length ? html`<a class="tn sdmo" href=${href('projects')} data-tip=${tip(`${places.length - few.length} more projects`)}>${icon('more', 20)}<span class="sdtx">${places.length - few.length} more<span class="vh"> projects</span></span></a>` : ''}` : ''}<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${inDrafts ? null : on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">Agents</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('new')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${stay.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${drafts(tip)}<span class="gap"></span>${item('How it works', href('guide'), 'guide', 'ask')}<a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>`
+  // an extension may arrange the menu: the order of its entries, which are hidden, and what they are called (lib/own-look.js)
+  const menu = arranged()?.menu, shown = inOrder(['front', 'work', 'projects', 'agents', 'guide'], menu), called = (k, own) => menu?.names?.[k] ?? own
+  const top = {
+    front: () => item(called('front', 'Home'), href('front'), 'front', 'house'),
+    work: () => item(called('work', 'Everything'), href('work'), 'all', ALL, waits ? waitMark(waits, hot) : fresh(house.freshJobs, on('all'))),
+  }
+  const parts = {
+    projects: () => html`${sharing() ? html`<div class="sdlb"><a class="tn" href=${href('projects')} aria-current=${on('projects')} data-tip=${tip('All projects')}>${icon(PROJ, 20)}<span class="sdtx">${called('projects', 'Projects')}</span><span class="sdtx sdct">${places.length || ''}${places.length ? html`<span class="vh"> in all</span>` : ''}</span></a>${has('team') ? html`<a class="sdpl" href=${href('work', { sub: ['new', 'team'] })} aria-label="New project" data-tip="New project">${icon('plus', 18)}</a>` : ''}</div>${few.map(place)}${few.length < places.length ? html`<a class="tn sdmo" href=${href('projects')} data-tip=${tip(`${places.length - few.length} more projects`)}>${icon('more', 20)}<span class="sdtx">${places.length - few.length} more<span class="vh"> projects</span></span></a>` : ''}` : ''}`,
+    agents: () => html`<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${inDrafts ? null : on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">${called('agents', 'Agents')}</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('new')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${stay.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${drafts(tip)}`,
+  }
+  return html`${window.wrenApp?.mac ? topLine(name) : ''}<nav aria-label="Main" class="lqnav side">${LAYER}${window.wrenApp?.mac ? '' : name}${searchButton()}${shown.filter((k) => top[k]).map((k) => top[k]())}${talk ? '' : item('Needs you', href('needs'), 'needs', 'inbox', waitMark(waitsIn(house.needs)))}${shown.filter((k) => parts[k]).map((k) => parts[k]())}<span class="gap"></span>${shown.includes('guide') ? item(called('guide', 'How it works'), href('guide'), 'guide', 'ask') : ''}${menu ? changedBy() : ''}<a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a>
+</nav>`
 }
 // ---- the Lab: a flask at the top right of every page, that bubbles while a draft is trained there. In the Lab a cross stands in
 // its place, and leads back to where one was
@@ -268,7 +279,7 @@ async function open() {
   if (!to.page) {
     const c = chosen()
     // a place where one may live is in the list before anybody does
-    return location.replace(size() === 'lab' ? href('agents') : c && (c.state !== 'empty' || c.birth) ? href('front') : href('birth'))
+    return location.replace(size() === 'lab' ? href('agents') : c && (c.state !== 'empty' || c.birth) ? href(firstPage()) : href('birth'))
   }
   // what waits is on the first page of all, and stands in the chats; a link may be about something that came only now
   if (to.page.name === 'talk' && to.sub[0] === 'waiting') return location.replace(href('work'))
@@ -377,6 +388,7 @@ function begin() {
   const met = new Set()
   onHouse(() => { if (signedIn && chat.loaded && has('talk')) { const l = living().filter((c) => !met.has(c.id) && !roomWith(c.id)); for (const c of l) met.add(c.id); if (l.length) void loadChat() } drawMenu(); if (here) paint(here) })
   onChat(drawMenu)
+  onOwnLook(drawMenu)
   // a page that was hidden opens when its feature is switched on, and one that is open closes when it is switched off
   onFeatures(() => { drawMenu(); if (here ? hiddenBy(here.route.name) : offAt) void open(); else if (here) paint(here) })
   onLook(() => { drawMenu(); showEdge(here?.route.name !== 'talk' && !bare()); if (here) paint(here) })

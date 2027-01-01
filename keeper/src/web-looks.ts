@@ -2,11 +2,12 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
+import { arrangeProblems, says, tidyArrange, type Arrange } from './arrange-rules.ts'
 import { baseOf, factsOf, problems, tidy, type Facts, type Look } from './look-rules.ts'
 
 /** A look that an extension gave the app, as the home keeps it. `by`: where it came from: a file the person added, an agent of
  *  this home, or a repository. The home writes this down itself; a file can't say it of itself. */
-export type Kept = { id: string; name: string; by: { kind: 'file' | 'agent' | 'repository'; name?: string }; look: Look; added: number; /** the extension it came with, so that removing that extension takes it along */ extension?: string }
+export type Kept = { id: string; name: string; by: { kind: 'file' | 'agent' | 'repository'; name?: string }; look: Look; /** how it arranges the menu, Home and the first page (arrange-rules.ts); a file may bring this without a look */ arrange?: Arrange; added: number; /** the extension it came with, so that removing that extension takes it along */ extension?: string }
 type State = { list: Kept[]; /** the one that is on, on every device; none: the app's own look */ on: string | null }
 const FILE = 'app-looks.json', MOST = 30, NAME = 60
 
@@ -50,7 +51,7 @@ export function proposed(dir: string, css: string, raw: Buffer, o: { file: strin
   if (wrong.length) return { name, problems: wrong, kept: null }
   if (o.keep) { const r = putLook(dir, base, v.look, { name, by: 'agent', ...(o.from ? { from: o.from } : {}), extension, now: o.now }); if ('problems' in r) return { name, problems: r.problems, kept: null } }
   const s = readLooks(dir), had = s.list.find((x) => x.extension === extension)
-  return { name, problems: [], facts: factsOf(tidy(v.look as Look), base), kept: had?.id ?? null, on: !!had && s.on === had.id, ...(o.keep ? { looks: { list: s.list.map((x) => ({ ...x, facts: factsOf(x.look, base) })), on: s.on } } : {}) }
+  return { name, problems: [], facts: factsOf(tidy(v.look as Look), base), kept: had?.id ?? null, on: !!had && s.on === had.id, ...(o.keep ? { looks: { list: s.list.map((x) => ({ ...x, facts: factsOf(x.look, base), moves: says(x.arrange) })), on: s.on } } : {}) }
 }
 
 type Needs = {
@@ -71,7 +72,7 @@ const AT = '/api/looks'
 export function lookPages({ dir, tokens, now, json, readBody, log }: Needs) {
   let base: ReturnType<typeof baseOf> | null = null
   const own = () => (base ??= baseOf(tokens()))
-  const shown = (s: State): { list: (Kept & { facts: Facts })[]; on: string | null } => ({ list: s.list.map((x) => ({ ...x, facts: factsOf(x.look, own()) })), on: s.on })
+  const shown = (s: State): { list: (Kept & { facts: Facts; moves: string[] })[]; on: string | null } => ({ list: s.list.map((x) => ({ ...x, facts: factsOf(x.look, own()), moves: says(x.arrange) })), on: s.on })
   const note = (payload: Record<string, unknown>) => { try { log(payload) } catch { /* it is done */ } }
   return async function route(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
     if (path !== AT && !path.startsWith(`${AT}/`)) return false
@@ -81,10 +82,10 @@ export function lookPages({ dir, tokens, now, json, readBody, log }: Needs) {
       let d: Record<string, unknown>
       try { const v = await readBody(req); if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object'); d = v as Record<string, unknown> } catch { json(res, 400, { ok: false, error: 'This is not a file of an extension.' }); return true }
       const name = typeof d.name === 'string' ? d.name.replace(/\s+/g, ' ').trim().slice(0, NAME) : ''
-      const wrong = [...(name ? [] : ['It has no name.']), ...(d.look === undefined ? ['It has no look: nothing in it changes colours or corners.'] : problems(d.look, own()))]
+      const wrong = [...(name ? [] : ['It has no name.']), ...(d.look === undefined && d.arrange === undefined ? ['Nothing in it changes the app: it has no look and arranges nothing.'] : []), ...(d.look === undefined ? [] : problems(d.look, own())), ...(d.arrange === undefined ? [] : arrangeProblems(d.arrange))]
       if (wrong.length) { json(res, 400, { ok: false, error: wrong[0], problems: wrong }); return true }
       if (s.list.length >= MOST) { json(res, 409, { ok: false, error: `A home keeps ${MOST} looks at most. Remove one first.` }); return true }
-      const kept: Kept = { id: randomBytes(8).toString('hex'), name, by: { kind: 'file' }, look: tidy(d.look as Look), added: now() }
+      const kept: Kept = { id: randomBytes(8).toString('hex'), name, by: { kind: 'file' }, look: d.look === undefined ? {} : tidy(d.look as Look), ...(d.arrange === undefined ? {} : { arrange: tidyArrange(d.arrange as Arrange) }), added: now() }
       write(dir, { ...s, list: [...s.list, kept] })
       note({ do: 'look-add', id: kept.id, name })
       json(res, 200, { ...shown(readLooks(dir)), added: kept.id })

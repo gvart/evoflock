@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { arrangeProblems, says, tidyArrange } from '../src/arrange-rules.ts'
 import { baseOf, contrast, factsOf, problems, READABLE, tidy } from '../src/look-rules.ts'
 import { lookPages, putLook, readLooks, removeOf } from '../src/web-looks.ts'
 
@@ -110,4 +111,29 @@ test('an installer keeps the look of an extension, replaces it with a newer one,
   putLook(dir, base, PAPER, { ...who, extension: 'other', name: 'Other' })
   assert.equal(removeOf(dir, 'paper'), 1); assert.equal(removeOf(dir, 'paper'), 0)
   assert.deepEqual(readLooks(dir).list.map((x) => x.extension), ['other'])
+})
+
+test('an arrangement: the menu, Home and the first page, with only names the app knows; what waits is never hidden', async () => {
+  const a = { menu: { order: ['agents', 'projects', 'later-page'], hide: ['guide', 'access'], names: { work: '  All   work ', nope: 'x' } }, home: { order: ['projects', 'waits'], hide: ['trainings'] }, first: 'work' }
+  assert.deepEqual(arrangeProblems(a), [])
+  assert.deepEqual(tidyArrange(a), { menu: { order: ['agents', 'projects'], hide: ['guide'], names: { work: 'All work' } }, home: { order: ['projects', 'waits'], hide: ['trainings'] }, first: 'work' })
+  assert.deepEqual(says(tidyArrange(a)), ['the menu', 'Home', 'the first page'])
+  assert.match(arrangeProblems({ home: { hide: ['waits'] } })[0]!, /always stands on Home/)
+  assert.match(arrangeProblems({ first: 'access' })[0]!, /can open on one of/)
+  assert.match(arrangeProblems({ words: { Agents: 'Robots' } })[0]!, /does not change its words/)
+  assert.match(arrangeProblems({ menu: { names: { work: '<b>x</b>' } } })[0]!, /a name of at most 30 letters/)
+  assert.match(arrangeProblems({ menu: { order: 'agents' } })[0]!, /a list of page names/)
+  assert.match(arrangeProblems({ menu: { order: ['later-page'] } })[0]!, /changes nothing this app knows/)
+  assert.match(arrangeProblems('x')[0]!, /says nothing of that/)
+  // the home keeps it with or without a look, and says on its card what it arranges
+  const h = await home()
+  try {
+    const kept = await h.ask('POST', '', { name: 'Agents first', arrange: a })
+    assert.deepEqual([kept.status, kept.body.list[0].moves, kept.body.list[0].look, kept.body.list[0].arrange.first, kept.body.list[0].facts.changes], [200, ['the menu', 'Home', 'the first page'], {}, 'work', 0])
+    const both = await h.ask('POST', '', { name: 'Paper, agents first', look: PAPER, arrange: { menu: { order: ['agents'] } } })
+    assert.deepEqual([both.status, both.body.list[1].moves], [200, ['the menu']])
+    const bad = await h.ask('POST', '', { name: 'Hides what waits', look: PAPER, arrange: { home: { hide: ['waits'] } } })
+    assert.equal(bad.status, 400); assert.match(bad.body.error, /always stands on Home/)
+    assert.equal((await h.ask('GET')).body.list.length, 2)
+  } finally { await h.close() }
 })
