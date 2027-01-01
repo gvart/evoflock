@@ -87,6 +87,17 @@ test("connection_guide and connection_use: what is sent and what comes back", as
   assert.equal(w.seen.at(-1)!.body.body, SOUND.toString("base64"));
   assert.equal((await call("connection_use", { connection: "c1", method: "PUT", path: "/f", file: "none" })).bad, true);
   assert.equal((await call("connection_use", { connection: "c1", method: "PUT", path: "/f", file: "made/a.mp3", body: "x" })).bad, true);
+  // a form with files, the same bytes each time
+  const form = { connection: "c1", method: "POST", path: "/v1/voices/add", headers: { "Content-Type": "text/plain", accept: "x" }, form: { name: 'Robin "R"' }, form_files: [{ field: "files", file: "made/a.mp3" }] };
+  await call("connection_use", form);
+  const sent = w.seen.at(-1)!.body;
+  const read = await new Response(Buffer.from(sent.body, "base64"), { headers: { "content-type": sent.headers["content-type"] } }).formData(), got = read.get("files") as File;
+  assert.deepEqual([read.get("name"), got.name, got.type, Buffer.from(await got.arrayBuffer())], ['Robin "R"', "a.mp3", "audio/mpeg", SOUND]);
+  assert.deepEqual(Object.keys(sent.headers).sort(), ["accept", "content-type"]);
+  await call("connection_use", form);
+  assert.deepEqual(w.seen.at(-1)!.body, sent);
+  assert.match((await call("connection_use", { ...form, body: "x" })).text, /not both/);
+  assert.match((await call("connection_use", { ...form, form_files: [{ field: "files", file: "none" }] })).text, /no file none/);
 });
 
 test("a wake is told what it was given, names as data; nothing when there is nothing, and it never waits on it", async (t) => {

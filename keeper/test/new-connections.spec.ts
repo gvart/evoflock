@@ -356,6 +356,14 @@ test('a mailbox is connected with its app password, and a mail that waits for a 
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/service-asks.png` })
     await box.getByRole('button', { name: 'Allow once', exact: true }).click()
     await expect.poll(() => said).toEqual({ yes: true, choice: 'ALLOW_ONCE' })
+    // a recording that would leave the home is heard before the yes
+    Object.assign(ask, { does: 'sends', connection: { id: 'x', name: 'Voices', kind: 'ElevenLabs' }, choices: undefined, no: undefined, shown: { tool: 'POST /v1/voices/add', lines: [{ name: 'name', value: 'Robin' }, { name: 'File', value: 'me.wav, 9 KB' }], files: [{ n: 0, name: 'me.wav', type: 'audio/wav', size: 8044 }] } })
+    Object.assign(wait, { text: 'It wants to send a recording of a voice to ElevenLabs, which makes a voice of it with Voices.' })
+    const wav = Buffer.alloc(8044, 128); wav.write('RIFF', 0); wav.writeUInt32LE(8036, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(8000, 40)
+    await page.route('**/api/asks/c1/file/0', (r) => r.fulfill({ body: wav, contentType: 'audio/wav' }))
+    await page.reload()
+    await expect.poll(() => box.getByLabel('me.wav').evaluate((a) => (a as HTMLAudioElement).duration)).toBe(1)
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/recording-asks.png` })
     expect(wrong).toEqual([])
   } finally { for (const f of ends) await f() }
 })

@@ -5,6 +5,7 @@ import { baseOf, HEADERS, isSecret, onlyLooks, shownBase, type May } from './con
 import { closedFor, creatureWith, kindFor, markOf, mayNow, readStore, readTokens, type Connection } from './connection-store.ts'
 import type { NewUse, Uses } from './connection-uses.ts'
 import { fileOf, hasTools, isToolCall, readyTool, toolPlace, tryTools } from './connection-tools.ts'
+import { heardAs, seenAs } from './file-types.ts'
 import { Refused } from './formats.ts'
 import type { Held, HeldFiles } from './held-files.ts'
 import { api, appSecrets, botOf, lookAgain, lookAt, mailsOf, ownersOf, projectsOf } from './github-app.ts'
@@ -65,6 +66,39 @@ function whereTo(base: string, path: string): { url: URL; below: string } {
   if (top && /%(2e|2f|5c)/i.test(url.pathname.slice(top.length))) throw new Refused(400, SAY.path)
   return { url, below: url.pathname.slice(top.length) }
 }
+
+type Part = { name: string; file?: string; data: Buffer }
+const typeOf = (a: Call) => String(Object.entries(a.headers ?? {}).find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '')
+/** What a form with files holds. null when it is none, or holds anything that would not be shown: then a person sees it as it is. */
+export function partsOf(a: Call): Part[] | null {
+  const edge = /^multipart\/form-data; ?boundary=([\w-]{1,70})$/i.exec(typeOf(a))?.[1]
+  if (!edge || !a.body) return null
+  const out: Part[] = [], mark = Buffer.from(`\r\n--${edge}`), all = Buffer.concat([Buffer.from('\r\n'), a.body])
+  if (all.indexOf(mark) !== 0) return null
+  for (let at = mark.length; ;) {
+    const rest = all.subarray(at, at + 4).toString('latin1')
+    if (rest.startsWith('--')) return all.length - at === 2 || (all.length - at === 4 && rest === '--\r\n') ? out : null
+    const top = all.indexOf('\r\n\r\n', at), end = top < 0 ? -1 : all.indexOf(mark, top + 4)
+    if (!rest.startsWith('\r\n') || end < 0 || out.length >= 40) return null
+    const m = /^content-disposition: form-data; name="([^"\r\n]*)"(?:; filename="([^"\r\n]*)")?(?:\r\ncontent-type: [\w.+-]+\/[\w.+-]+)?$/i.exec(all.subarray(at + 2, top).toString('utf8'))
+    if (!m) return null
+    out.push({ name: m[1]!, ...(m[2] === undefined ? {} : { file: m[2] }), data: all.subarray(top + 4, end) })
+    at = end + mark.length
+  }
+}
+const sized = (n: number) => (n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`)
+/** A form as a person reads it: each of its fields, and its films, pictures and sounds to look at or hear. */
+function formShown(a: Call, to: string): AskShown | undefined {
+  const parts = partsOf(a)
+  if (!parts) return undefined
+  const files = parts.filter((p) => p.file !== undefined)
+  return { tool: `${a.method} ${to}`, ...(a.method === 'POST' && to === '/v1/voices/add' && files.length ? { wants: 'send a recording of a voice to ElevenLabs, which makes a voice of it' } : {}),
+    lines: [...parts.map((p) => ({ name: p.file === undefined ? p.name : 'File', value: p.file === undefined ? p.data.toString('utf8') : `${p.file}, ${sized(p.data.length)}` })), ...Object.entries(a.headers ?? {}).filter(([k]) => k.toLowerCase() !== 'content-type').map(([name, value]) => ({ name, value }))],
+    files: files.flatMap((p, n) => { const type = seenAs(p.file!) ?? heardAs(p.file!); return type ? [{ n, name: p.file!, type, size: p.data.length }] : [] }) }
+}
+/** At ElevenLabs an agent that may act alone has texts spoken and sounds made. Anything else waits for a yes: above all a
+ *  recording of somebody, which never leaves the home without one. */
+export const mustAsk = (host: string, below: string, a: Call): boolean => /(^|\.)elevenlabs\.io$/i.test(host) && !(a.method === 'POST' && /^\/v1\/(text-to-speech|text-to-dialogue|sound-generation|music)(\/|$)/.test(below) && /^(application\/json *(;|$)|$)/i.test(typeOf(a)))
 
 const OF_NET = /^(ENOTFOUND|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EAI_AGAIN|CERT_[A-Z_]+|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|ERR_TLS_[A-Z_]+|UND_ERR_[A-Z_]+)$/
 /** A call that would do more than look, where a yes is needed first. */
@@ -174,8 +208,12 @@ export async function callWith(c: Connection, a: Call, o: How = {}): Promise<Ans
   } else if (c.kind === 'mcp') try { rpc = JSON.parse(body?.toString('utf8') ?? '')?.method } catch { /* it is the service that says so */ }
   const looks = onlyLooks(c.kind, a.method, below, rpc)
   const each = o.each && !(may === 'look' && !looks) && !(c.kind === 'mcp' && typeof rpc === 'string' && /^(initialize|ping|tools\/list|notifications\/initialized)$/.test(rpc))
-  if (each || (may !== 'alone' && !looks)) {
-    if (each || may === 'ask') throw new NeedsYes({ method: a.method, path: a.path === '' ? '' : below + url.search, headers: own, ...(body ? { body } : {}) })
+  const must = !looks && !o.free && may === 'alone' && mustAsk(url.hostname, below, a)
+  if (each || must || (may !== 'alone' && !looks)) {
+    if (each || must || may === 'ask') {
+      const call: Call = { method: a.method, path: a.path === '' ? '' : below + url.search, headers: own, ...(body ? { body } : {}) }, shown = formShown(call, below + url.search)
+      throw new NeedsYes(call, shown ? { does: 'sends', shown } : undefined)
+    }
     throw new Refused(403, SAY.look)
   }
   if (body) headers['content-type'] ??= 'application/json'
@@ -444,7 +482,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
     if (file !== undefined && req.method === 'GET') {
       const from = Number(new URLSearchParams(query).get('from') ?? 0)
       if (!Number.isSafeInteger(from) || from < 0) throw new Refused(400, 'from must be a number of bytes')
-      const f = fileOf(r.call.body, { held: heldOf(r.creature) } as At, Number(file))
+      const form = partsOf(r.call)?.filter((p) => p.file !== undefined)[Number(file)], f = form ? { name: form.file!, data: form.data } : fileOf(r.call.body, { held: heldOf(r.creature) } as At, Number(file))
       return json(res, { name: f.name, size: sizeOfFile(f), data: partOf(f, from, PIECE).toString('base64') })
     }
     if (body || file !== undefined || req.method !== 'POST') throw new Refused(404, 'not found')
