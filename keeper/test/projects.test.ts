@@ -587,7 +587,7 @@ test('one that comes only for a task is in no team, and leaves the one it was in
   assert.deepEqual([states(p.id)[0], all.get(p.id).steps[0]!.who], ['ready', null], 'its step waits for somebody else')
 })
 
-test('a step can be the work of one that comes for a task: it is called when the step begins, and again when it is sent back', () => {
+test('a step can be the work of one that comes for a task: it is called when the step begins, and again when it is sent back', async () => {
   const { all, act, me, file, comes } = world()
   no(() => all.create({ name: 'A film', team: [1, 2], lead: 1, steps: [{ title: 'Voice', who: 1, calls: 'Fern', after: [] }] }), /lives here all the time/, 409)
   comes.set(4, false)
@@ -619,9 +619,13 @@ test('a step can be the work of one that comes for a task: it is called when the
   assert.deepEqual([all.toCall(), all.get(p.id).steps[1]!.tries], [[], 1])
   // what the task took counts for the project, and against what it may use
   assert.equal(all.get(p.id).spent, 0)
-  all.callsCost = (jobs) => (assert.deepEqual(jobs, [7]), { usd: 1.25, week: 0.01 })
-  assert.deepEqual([all.get(p.id).spent, all.get(p.id).week], [1.25, 0.01])
-  all.callsCost = null
+  let took: { usd: number; week: number; ms: number; all: boolean } | null = { usd: 1.25, week: 0.01, ms: 90 * 60_000, all: false }
+  all.callCost = (job) => (job === 7 ? took : null)
+  await all.count(async () => [])
+  assert.deepEqual([all.get(p.id).spent, all.get(p.id).week, all.get(p.id).hours], [1.25, 0.01, 1.5])
+  took = null
+  await all.count(async () => [])
+  assert.equal(all.get(p.id).spent, 1.25, 'also once the task is forgotten')
   // the lead calls it once more itself, for the same step
   all.calledAgain(me(1), 4, 8)
   all.calledAgain(me(2), 4, 9)
@@ -634,6 +638,41 @@ test('a step can be the work of one that comes for a task: it is called when the
   assert.equal(all.toCall().length, 1)
   all.calledFor(all.toCall()[0]!.step, 0)
   assert.deepEqual([all.toCall(), all.get(p.id).steps[2]!.tries], [[], 0], 'it could not be called: whoever does the step sees to it')
+})
+
+test('whoever was called for a step stops when that is over, passed on or not paid for, and is called anew when it goes on', async () => {
+  const { all, me, comes } = world()
+  comes.set(4, true)
+  const film = (more: object = {}) => all.start(all.create({ name: 'A film', team: [1, 2], lead: 1, steps: [{ title: 'Voice', who: 1, calls: 'Fern', after: [] }, { title: 'Cut', who: 2, after: [0] }], ...more }).id)
+  let job = 0
+  const call = () => { const [c] = all.toCall(); all.calledFor(c!.step, ++job); return c! }
+  const off = (open: boolean) => { const l = all.toCallOff(); for (const c of l) all.calledOff(c.step, c.job, open); assert.deepEqual(all.toCallOff(), []); return l.map((c) => c.job) }
+  // the limit holds also while nobody of the team is at anything
+  const a = film({ most: 2, mostWeek: null, mostHours: null })
+  call()
+  all.callCost = () => ({ usd: 1.5, week: 0, ms: 0, all: false })
+  assert.deepEqual(await all.count(async () => assert.fail('nobody of the team worked')), [])
+  assert.deepEqual(off(true), [])
+  all.callCost = () => ({ usd: 2.5, week: 0, ms: 0, all: false })
+  await all.count(async () => [])
+  assert.deepEqual([all.get(a.id).state, all.get(a.id).why, off(true)], ['paused', 'money', [1]])
+  all.change(a.id, { most: 20 })
+  if (all.get(a.id).state === 'paused') all.go(a.id)
+  assert.deepEqual(call().by, me(1), 'it is called anew')
+  // a pause of the person lets it finish
+  all.pause(a.id)
+  assert.deepEqual(off(true), [])
+  all.go(a.id)
+  assert.deepEqual(all.toCall(), [])
+  // somebody else sees to the step: what is made goes to that one
+  all.stepChange(a.id, a.steps[0]!.id, { who: 2 })
+  assert.deepEqual(off(true), [1, 2])
+  assert.deepEqual(call().by, me(2))
+  // it had handed it in already: nothing is made twice
+  all.stepChange(a.id, a.steps[0]!.id, { who: 1 })
+  assert.deepEqual([off(false), all.toCall()], [[1, 2, 3], []])
+  all.end(a.id)
+  assert.deepEqual([off(true), all.toCall()], [[1, 2, 3], []], 'all that is not counted to its end')
 })
 
 test('a plan says what its agents have to have, and whoever is in charge is told what is missing before the start', () => {

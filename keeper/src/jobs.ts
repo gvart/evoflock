@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { No, PERSON, type Chat, type FileRef, type Life, type People } from './chat.ts'
 import { DAYS, isZone, nextTime, tonight, type Repeat } from './job-times.ts'
 import type { Pace } from './project-time.ts'
-import { isObj, line, only, SETTLE_MS, text, type Cost, type Stretch as Paid } from './projects.ts'
+import { isObj, line, only, SETTLE_MS, text, type CallCost, type Cost, type Stretch as Paid } from './projects.ts'
 import { changed, readStamp, type PartKey, type Stamp } from './steady.ts'
 import type { Seen } from './temporary.ts'
 
@@ -119,7 +119,7 @@ export class Jobs {
     this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
     this.db.exec(SCHEMA)
     // came later; the other service may do this at the same moment
-    this.tx(() => { for (const [c, type] of [['usd', 'REAL NOT NULL DEFAULT 0'], /* null: nobody was asked yet */ ['counted', 'INTEGER'], ['settled', 'INTEGER NOT NULL DEFAULT 0'], ['week', 'REAL NOT NULL DEFAULT 0'], /* since when its time stands still, and how long it did before */ ['held_at', 'INTEGER'], ['held', 'INTEGER NOT NULL DEFAULT 0']]) if (!this.one("SELECT 1 AS y FROM pragma_table_info('works') WHERE name = ?", c!)) this.db.exec(`ALTER TABLE works ADD COLUMN ${c} ${type}`)
+    this.tx(() => { for (const [c, type] of [['usd', 'REAL NOT NULL DEFAULT 0'], /* null: nobody was asked yet */ ['counted', 'INTEGER'], ['settled', 'INTEGER NOT NULL DEFAULT 0'], ['week', 'REAL NOT NULL DEFAULT 0'], /* since when its time stands still, and how long it did before */ ['held_at', 'INTEGER'], ['held', 'INTEGER NOT NULL DEFAULT 0'], ['awake', 'INTEGER NOT NULL DEFAULT 0']]) if (!this.one("SELECT 1 AS y FROM pragma_table_info('works') WHERE name = ?", c!)) this.db.exec(`ALTER TABLE works ADD COLUMN ${c} ${type}`)
       if (!this.one("SELECT 1 AS y FROM pragma_table_info('jobs') WHERE name = 'came'")) this.db.exec('ALTER TABLE jobs ADD COLUMN came TEXT')
       for (const [c, type] of [['by_who', 'INTEGER'], ['by_life', 'INTEGER'], ['by_name', 'TEXT']]) if (!this.one("SELECT 1 AS y FROM pragma_table_info('jobs') WHERE name = ?", c!)) this.db.exec(`ALTER TABLE jobs ADD COLUMN ${c} ${type}`)
       if (!this.one("SELECT 1 AS y FROM pragma_table_info('works') WHERE name = 'made'")) this.db.exec('ALTER TABLE works ADD COLUMN made TEXT') })
@@ -164,11 +164,12 @@ export class Jobs {
   /** Its time stands still, as the owner has not answered yet what its doer asked for. */
   private holds(r: Run): boolean { return this.one('SELECT 1 AS y FROM works WHERE run = ? AND to_at IS NULL AND held_at IS NOT NULL', r.id) !== undefined }
 
-  /** What these tasks took together, as far as it is counted: for a project whose steps somebody was called for. */
-  usedBy(ids: number[]): { usd: number; week: number } {
-    let usd = 0, week = 0
-    for (const id of ids.slice(0, 500)) { const c = this.costOf('job', id); usd += c?.usd ?? 0; week += c?.week ?? 0 }
-    return { usd, week }
+  /** What a task took, as far as it is counted: for a project that somebody was called for; null for one that is gone. */
+  callCost(id: number): CallCost | null {
+    const j = this.one<Job>('SELECT * FROM jobs WHERE id = ?', id)
+    if (!j) return null
+    const w = this.one<{ usd: number; week: number; ms: number; open: number }>('SELECT coalesce(sum(w.usd), 0) AS usd, coalesce(sum(w.week), 0) AS week, coalesce(sum(w.awake), 0) AS ms, count(CASE WHEN w.settled = 0 THEN 1 END) AS open FROM works w JOIN runs r ON r.id = w.run WHERE r.job = ?', id)!
+    return { usd: w.usd, week: w.week, ms: w.ms, all: w.open === 0 && !OPEN.includes(this.last(j)?.state ?? 'back') }
   }
   private costOf(where: 'run' | 'job', id: number): JobCost | null {
     const c = this.one<{ usd: number; week: number; counted: number | null }>(`SELECT coalesce(sum(w.usd), 0) AS usd, coalesce(sum(w.week), 0) AS week, min(w.counted) AS counted FROM works w JOIN runs r ON r.id = w.run WHERE ${where === 'run' ? 'r.id' : 'r.job'} = ?`, id)!
@@ -291,14 +292,14 @@ export class Jobs {
     this.run('INSERT INTO turns (run, at, by, life, kind, data) VALUES (?, ?, ?, ?, ?, ?)', r.id, this.now(), by?.creature ?? PERSON, by?.life ?? 0, kind, JSON.stringify(data))
   }
   /** `was`: set when it was the owner, who can take it back until the creature goes on. */
-  private set(r: Run, state: RunState, was: RunState | null = null): void {
+  private set(r: Run, state: RunState, was: RunState | null = null, /** whoever called for it hears of it */ told = true): void {
     const job = this.job(r.job), caller = callerOf(job)
     // whoever called for it decides what is next, so its person has nothing to do
     if (caller && (state === 'cannot' || state === 'gone')) state = 'back'
     const over = !OPEN.includes(state)
     this.run('UPDATE runs SET state = ?, since = ?, was = ?, ended_at = ? WHERE id = ?', state, this.now(), was, over ? this.now() : null, r.id)
     if (state !== 'working') this.run('UPDATE works SET to_at = ? WHERE run = ? AND to_at IS NULL', this.now(), r.id)
-    if (caller && OPEN.includes(r.state) && (state === 'ready' || state === 'back')) this.run('INSERT INTO owed (creature, life, data) VALUES (?, ?, ?)', caller.creature, caller.life,
+    if (told && caller && OPEN.includes(r.state) && (state === 'ready' || state === 'back')) this.run('INSERT INTO owed (creature, life, data) VALUES (?, ?, ?)', caller.creature, caller.life,
       JSON.stringify({ what: 'returned', job: job.id, name: short(job.text, 120), who: this.people.name(r.who) ?? r.name, done: state === 'ready', words: short(this.cameOut(r, caller).text, 1500), wakes: true }))
   }
   private fresh(r: Run, yes: boolean): void { if (callerOf(this.job(r.job))) yes = false; this.run('UPDATE runs SET seen = ? WHERE id = ?', yes ? 0 : 1, r.id) }
@@ -628,6 +629,17 @@ export class Jobs {
       return id
     })
   }
+  /** What it was called for is not wanted any more, or not paid for. Whether it was still at it. Whoever called it is not woken for that. */
+  callOff(id: number): boolean {
+    return this.tx(() => {
+      const j = this.one<Job>('SELECT * FROM jobs WHERE id = ?', id), r = j && this.last(j)
+      if (!r || !OPEN.includes(r.state)) return false
+      this.tell(r, 'taken', false)
+      this.turn(r, doer(r), 'cannot', { text: 'The project it was called for does not need it now.' })
+      this.set(r, 'back', null, false)
+      return true
+    })
+  }
   /** `awakeSince`: when the wake began that it does this in. Work it never said it took up is counted from then. */
   act(me: Life, v: Row, awakeSince: number | null): Row {
     return this.tx(() => {
@@ -705,7 +717,7 @@ export class Jobs {
       for (const c of costs) {
         const w = was.get(c.id)
         if (!w || !Number.isFinite(c.usd) || c.usd < 0) continue
-        this.run('UPDATE works SET usd = ?, counted = ?, week = ?, settled = ? WHERE id = ?', c.usd, c.counted ? 1 : 0, c.week ?? 0, w.to_at !== null && at - w.to_at > SETTLE_MS && !c.open ? 1 : 0, c.id)
+        this.run('UPDATE works SET usd = ?, counted = ?, week = ?, awake = ?, settled = ? WHERE id = ?', c.usd, c.counted ? 1 : 0, c.week ?? 0, Math.round(c.ms ?? 0), w.to_at !== null && at - w.to_at > SETTLE_MS && !c.open ? 1 : 0, c.id)
       }
     })
   }
