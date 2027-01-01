@@ -504,3 +504,21 @@ test('the app calls one for a step of a project, in the name of whoever checks i
   assert.deepEqual(news(1), [['returned', 1, true]])
   assert.ok(chat.file(back, me(1)))
 })
+
+test('what an agent was called for can be called off: it is told, and whoever called it is not woken', async () => {
+  const { jobs, act, news, me, comes, now } = world()
+  comes.set(2, true)
+  const id = jobs.callFor(me(1), me(2), 'Read it aloud', [])
+  act(2, 'take')
+  now.t += 10 * MIN
+  await jobs.count(async (l) => l.map((w) => ({ id: w.id, usd: 0.5, counted: true, week: 0.01, ms: 10 * MIN })))
+  assert.deepEqual(jobs.callCost(id), { usd: 0.5, week: 0.01, ms: 10 * MIN, all: false })
+  news(2)
+  assert.equal(jobs.callOff(id), true)
+  assert.deepEqual([news(2), news(1), jobs.calls(me(2)).work], [[['taken', 1, false]], [], false])
+  assert.deepEqual(jobs.calledBy(me(1))!.tasks.map((t) => [t.state, t.text]), [['not done', 'The project it was called for does not need it now.']])
+  assert.deepEqual([jobs.callOff(id), jobs.callOff(99), jobs.callCost(99)], [false, false, null])
+  now.t += DAY
+  await jobs.count(async (l) => l.map((w) => ({ id: w.id, usd: 0.6, counted: true })))
+  assert.deepEqual(jobs.callCost(id), { usd: 0.6, week: 0, ms: 0, all: true })
+})

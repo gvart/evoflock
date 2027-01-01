@@ -1,0 +1,107 @@
+// The Overview of a project, #/projects/3: its numbers, each held against something, and panels in three columns. The home
+// brings a layout; its person arranges it here (Arrange), and an agent of the team can too, which the page says with a way back.
+import { patch } from '../lib/api.js'
+import { byId } from '../lib/house.js'
+import { pc, usd } from '../lib/jar.js'
+import { bars, live, num, whose } from '../lib/parts.js'
+import { rich } from '../lib/rich.js'
+import { ago, long, when } from '../lib/time.js'
+import { icon, pick } from '../lib/ui.js'
+import { html } from '../lib/view.js'
+import { change, face, nameIn, short } from './jobs-parts.js'
+import { pauses, useOf } from './project-card.js'
+import { boardTo, inColumn, soonMark } from './project-board.js'
+import { at, happened, here, look, purse, something, wants, who } from './projects.js'
+
+const OVER = ['done', 'ended'], YOU = 'you', MAX_NUMBERS = 6, MAX_PANELS = 8
+const ROLE = { builder: 'Builder', checker: 'Checker', operator: 'Operator', product: 'Product' }
+
+// ---- the numbers
+const NUMBERS = { done: 'Done in 7 days', pace: 'Time for a ticket', sentBack: 'Sent back in 7 days', plan: 'Of your plan’s week', waiting: 'Wait for you', open: 'Open tickets', came: 'Came in, 7 days', spent: 'Spent' }
+const n_ = (n, one, many) => `${n} ${n === 1 ? one : many}`
+/** A number with what it is held against: [value, comparison, tone]. More done is good, more sent back is not. */
+function against(x) {
+  const v = x.value, t = x.than, than = (good) => (t === null || v === null ? ['', ''] : v === t ? ['as in the 7 days before', ''] : [`${Math.abs(v - t)} ${v > t ? 'more' : 'fewer'} than the 7 days before`, good === null ? '' : (v > t) === good ? 'ok' : 'need'])
+  if (x.id === 'pace') return v === null ? ['None yet', t === null ? 'no ticket was finished in 14 days' : `${long(t)} in the 7 days before`, ''] : [long(v), t === null ? 'none in the 7 days before' : v === t ? 'as in the 7 days before' : `${long(Math.abs(v - t))} ${v < t ? 'faster' : 'slower'} than before`, t === null || v === t ? '' : v < t ? 'ok' : 'need']
+  if (x.id === 'plan') return [pc(v), t === null ? 'no limit is set' : `of ${pc(t)} it may use`, t !== null && v >= t * 0.8 ? 'need' : '']
+  if (x.id === 'spent') return [usd(v), t === null ? 'no limit is set' : `of ${usd(t)} it may use`, t !== null && v >= t * 0.8 ? 'need' : '']
+  if (x.id === 'waiting') return [String(v), `of ${n_(t, 'open ticket', 'open tickets')}`, v ? 'need' : '']
+  if (x.id === 'open') return [String(v), `of ${t} in all`, '']
+  return [String(v), ...than(x.id === 'done' ? true : x.id === 'sentBack' ? false : null)]
+}
+const numberOf = (p, id) => { const x = p.numbers.find((y) => y.id === id); if (!x) return ''; const [v, than, tone] = against(x); return num(NUMBERS[id], v, than, tone) }
+
+// ---- the panels
+const PANELS = { waits: 'Waits for you', board: 'The board', lately: 'What happened', team: 'The team', runs: 'At work now', limits: 'What it may use', files: 'What is there', tickets: 'Tickets', bars: 'Day by day', note: 'A note' }
+const colOf = (p, id) => p.columns.find((c) => c.id === id)
+const memberOf = (p, id) => p.team.find((x) => String(x.id) === String(id))
+/** What a panel is called, with what it is of. */
+export const panelName = (p, x) => (x.kind === 'tickets' ? (x.column ? colOf(p, x.column)?.name ?? 'A column that is gone' : x.who === null ? 'Your tickets' : `Tickets of ${nameIn(memberOf(p, x.who) ?? { id: x.who, name: null })}`) : x.kind === 'bars' ? (x.number === 'came' ? 'Came in, day by day' : 'Done, day by day') : x.kind === 'note' ? 'Note' : PANELS[x.kind])
+const rows = (cx, p, l, none) => (l.length ? html`<ul class="k-rows">${l.map((s) => html`<li key=${s.id}><span class="k-mono">${s.key}</span><a href=${boardTo(cx, p, s.id)}>${s.title}</a>${soonMark(s)}<small>${s.who ? nameIn(s.who) : 'You'}</small></li>`)}</ul>` : html`<p class="sm">${none}</p>`)
+const card = (title, body, { right = '', to = null, says = '' } = {}) => html`<section class="k-card pov" aria-label=${title}><div class="k-who"><h2>${title}</h2><span></span>${right}</div>${body}${to ? html`<div class="k-acts"><span></span><a class="k-out" href=${to.href}>${to.name} ${icon('next', 14)}</a></div>` : ''}</section>`
+const LATELY = 6, ROWS = 6
+function panel(cx, p, x, w) {
+  const open = !OVER.includes(p.state), all = here(p)
+  if (x.kind === 'waits') return w.length ? html`<div class="pow" role="group" aria-label="Waits for you">${w.map((y) => wants(cx, p, y))}</div>` : card(PANELS.waits, html`<p class="pos">Nothing waits for you</p><p class="sm">${open ? 'What the team asks, and every result that needs your yes, stands here.' : 'The project is over.'}</p>`)
+  if (x.kind === 'board') {
+    const l = p.columns.map((c) => [c, inColumn(p, c).length]), n = all.length
+    return card(PANELS.board, n ? html`<div class="pob" role="img" aria-label=${l.map(([c, k]) => `${c.name} ${k}`).join(', ')}>${l.filter(([, k]) => k).map(([c, k]) => html`<i class=${c.kind} style=${`flex:${k}`}></i>`)}</div><ul class="pol">${l.map(([c, k]) => html`<li><i class=${c.kind} aria-hidden="true"></i><span>${c.name}</span><b>${k}</b></li>`)}</ul>` : html`<p class="sm">No tickets yet. Write the first one on the board.</p>`, { to: { href: boardTo(cx, p), name: 'Open the board' } })
+  }
+  if (x.kind === 'lately') { const l = (cx.data.log ?? []).slice(0, LATELY); return card(PANELS.lately, l.length ? html`<ol class="poh">${l.map((e) => { const s = p.steps.find((y) => y.n === e.step); return html`<li><small>${when(e.at)}</small><span>${happened(p, e)}${s ? html`: <a href=${boardTo(cx, p, s.id)}>${short(s.title, 60)}</a>` : ''}</span></li>` })}</ol>` : html`<p class="sm">Nothing happened yet. Every step the team takes is told here.</p>`) }
+  if (x.kind === 'team') return card(PANELS.team, p.team.length ? html`<ul class="pot">${p.team.map((m) => { const s = all.find((y) => y.who?.id === m.id && y.state === 'working') ?? all.find((y) => y.who?.id === m.id && ['asks', 'stuck', 'shown', 'ready'].includes(y.state)), role = p.lead?.id === m.id ? 'In charge' : ROLE[p.roles.find((r) => r.who.id === m.id)?.role] ?? ''
+    return html`<li key=${m.id}>${face(m, 30, { awake: true })}<span><b>${nameIn(m)}</b>${role ? html` <small>${role}</small>` : ''}<span class="sm">${s ? html`${s.state === 'working' ? 'At ' : s.state === 'ready' ? 'Next: ' : s.state === 'asks' ? 'Asks you about ' : s.state === 'shown' ? 'Shows you ' : 'Stuck with '}<a href=${boardTo(cx, p, s.id)}>${short(s.title, 50)}</a>` : 'Has nothing right now'}</span></span></li>` })}</ul>` : html`<p class="sm">Nobody is in the team. You do its tickets yourself.</p>`)
+  if (x.kind === 'runs') { const l = all.filter((s) => s.state === 'working'); return card(PANELS.runs, l.length ? html`<ul class="por">${l.map((s) => html`<li key=${s.id}>${who(s.who, 26)}<span><a href=${boardTo(cx, p, s.id)}>${s.title}</a><span class="sm">${s.progress?.of ? `${s.progress.done} of ${s.progress.of} done, ` : ''}${s.worked > 60_000 ? `${long(s.worked)} of work so far` : `since ${when(s.since)}`}</span></span></li>`)}</ul>` : html`<p class="sm">${p.state === 'paused' ? 'The project is on pause.' : open ? 'Nobody is at a ticket right now.' : 'The project is over.'}</p>`, { right: l.length && p.state === 'running' ? live(n_(l.length, 'ticket', 'tickets')) : '' }) }
+  if (x.kind === 'tickets') { const c = x.column ? colOf(p, x.column) : null, l = c ? inColumn(p, c) : x.column ? [] : all.filter((s) => s.state !== 'done' && (x.who === null ? !s.who : String(s.who?.id) === String(x.who))); return card(panelName(p, x), rows(cx, p, l.slice(0, ROWS), x.column && !c ? 'This column is not on the board any more.' : 'None now.'), { right: l.length > ROWS ? html`<small class="sm">${ROWS} of ${l.length}</small>` : '', to: { href: boardTo(cx, p), name: 'Open the board' } }) }
+  if (x.kind === 'bars') { const l = p.days[x.number] ?? [], sum = l.reduce((a, b) => a + b, 0), y = p.numbers.find((k) => k.id === x.number), was = y?.than; return card(panelName(p, x), sum ? html`${bars(l.map((v) => ({ value: v, state: v ? 'ok' : 'calm' })), { height: 56, label: `${x.number === 'came' ? 'Came in' : 'Done'} on each of the last 7 days: ${l.join(', ')}` })}<p class="sm">${n_(sum, 'ticket', 'tickets')} in 7 days${was === null || was === undefined ? '' : `, ${was} in the 7 days before`}. The last bar is today.</p>` : html`<p class="sm">${x.number === 'came' ? 'Nothing came in from outside in 7 days.' : 'No ticket was finished in 7 days.'} A bar for each day stands here once there is one.</p>`) }
+  if (x.kind === 'note') return html`<section class="k-card pov pon" aria-label="Note"><div class="rch">${rich(x.text)}</div></section>`
+  if (x.kind === 'limits') { const u = useOf(p); return card(open ? PANELS.limits : 'What it used', html`<p class="sm">${u ? u.words : 'Nothing used yet'}</p>${open ? html`<div class="jmp">${purse(cx, p)}</div>` : ''}`) }
+  if (x.kind === 'files') { const l = all.filter(something).slice(-5).reverse(); return card(PANELS.files, l.length ? html`<ul class="k-rows">${l.map((s) => html`<li key=${s.id}><span class="k-mono">${s.key}</span><a href=${boardTo(cx, p, s.id)}>${s.title}</a><small>${s.state === 'done' ? when(s.handedAt ?? s.since) : 'not finished'}</small></li>`)}</ul>` : html`<p class="sm">Nothing is made yet. Results and files of the tickets stand here.</p>`, l.length ? { right: html`<button type="button" class="btn xs" onclick=${() => look(cx, p)}>See all</button>` } : {}) }
+  return ''
+}
+
+// ---- arranging
+const copyOf = (o) => ({ numbers: [...o.numbers], panels: o.panels.map((c) => c.map((x) => ({ ...x }))) })
+const same = (a, b) => JSON.stringify([a.numbers, a.panels]) === JSON.stringify([b.numbers, b.panels])
+const ONCE = ['waits', 'board', 'lately', 'team', 'runs', 'limits', 'files']
+/** What can still be added: every panel once, and those of a column, of one of the team, of a number, and a note. */
+function toAdd(p, a) {
+  const has = a.panels.flat(), k = (x) => JSON.stringify([x.kind, x.column ?? null, x.who ?? null, x.number ?? null])
+  const l = [...ONCE.map((kind) => ({ kind })), ...p.columns.map((c) => ({ kind: 'tickets', column: c.id })), ...p.team.map((m) => ({ kind: 'tickets', who: m.id })), { kind: 'tickets', who: null }, { kind: 'bars', number: 'done' }, { kind: 'bars', number: 'came' }]
+  return [...l.filter((x) => !has.some((y) => k(y) === k(x))), { kind: 'note', text: '' }]
+}
+function arranging(cx, p) {
+  const a = cx.state.arr, draw = () => cx.draw(), free = Object.keys(NUMBERS).filter((id) => !a.numbers.includes(id))
+  const swap = (l, i, j) => { if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; draw() }
+  const to = (c, i, d) => { const t = a.panels[c + d]; if (!t || t.length >= MAX_PANELS) return; t.push(a.panels[c].splice(i, 1)[0]); draw() }
+  const keep = async () => { const body = { overview: { numbers: a.numbers, panels: a.panels.map((c) => c.filter((x) => x.kind !== 'note' || x.text.trim()).map((x) => (x.kind === 'note' ? { ...x, text: x.text.trim() } : x))) } }; if (await change(cx, (b) => patch(at(p), b), { body, words: 'The Overview is arranged.' })) cx.set({ arr: null }) }
+  const back = async () => { if (await change(cx, (b) => patch(at(p), b), { body: { overview: null }, words: 'It is Evoflock’s layout again.' })) cx.set({ arr: null }) }
+  const b = (name, pic, go, off = false) => html`<button type="button" class="rnd" aria-label=${name} data-tip=${name} ?disabled=${off} onclick=${go}>${typeof pic === 'string' ? icon(pic, 16) : pic}</button>`
+  const left = html`<span class="flp">${icon('next', 16)}</span>`, up = html`<span class="trn">${icon('next', 16)}</span>`, down = html`<span class="trd">${icon('next', 16)}</span>`
+  return html`<div class="poa k-card" role="group" aria-label="Arrange the Overview"><div><b>Arrange this page</b><p class="sm">Take numbers and panels away, add others, and put them where you want them. Nothing changes before you keep it.</p></div><span class="gap"></span>${p.overview.own ? html`<button type="button" class="btn" onclick=${back}>Back to Evoflock’s layout</button>` : ''}<button type="button" class="btn qt" onclick=${() => cx.set({ arr: null })}>Never mind</button><button type="button" class="btn pri" ?disabled=${same(a, p.overview)} onclick=${keep}>Keep it</button></div>
+<div class="pon_ ed">${a.numbers.map((id, i) => html`<div key=${id} class="poe">${numberOf(p, id)}<span class="pot_">${b(`${NUMBERS[id]}: to the left`, left, () => swap(a.numbers, i, i - 1), i === 0)}${b(`${NUMBERS[id]}: to the right`, 'next', () => swap(a.numbers, i, i + 1), i === a.numbers.length - 1)}${b(`${NUMBERS[id]}: take away`, 'close', () => { a.numbers.splice(i, 1); draw() })}</span></div>`)}${free.length && a.numbers.length < MAX_NUMBERS ? html`<div class="poe add">${pick({ value: '', label: 'Add a number', options: [{ value: '', label: 'Add a number' }, ...free.map((id) => ({ value: id, label: NUMBERS[id] }))], onchange: (v) => { if (v) { a.numbers.push(v); draw() } } })}</div>` : ''}</div>
+<div class="poc ed">${a.panels.map((col, c) => { const l = toAdd(p, a)
+    return html`<div key=${c} class="pod" role="group" aria-label=${`Column ${c + 1} of 3`}>${col.map((x, i) => html`<div class="pox"><div class="pot_"><b class="el">${panelName(p, x)}</b><span class="gap"></span>${b(`${panelName(p, x)}: one column to the left`, left, () => to(c, i, -1), c === 0)}${b(`${panelName(p, x)}: up`, up, () => swap(col, i, i - 1), i === 0)}${b(`${panelName(p, x)}: down`, down, () => swap(col, i, i + 1), i === col.length - 1)}${b(`${panelName(p, x)}: one column to the right`, 'next', () => to(c, i, 1), c === 2)}${b(`${panelName(p, x)}: take away`, 'close', () => { col.splice(i, 1); draw() })}</div>${x.kind === 'note' ? html`<label class="vh" for=${`pon${c}${i}`}>The words of the note</label><textarea id=${`pon${c}${i}`} class="fd" rows="3" maxlength="600" placeholder="What everybody should see here" value=${x.text} oninput=${(_e, t) => { x.text = t.value }}></textarea>` : ''}</div>`)}
+${col.length < MAX_PANELS ? pick({ value: '', label: `Add a panel to column ${c + 1}`, options: [{ value: '', label: 'Add a panel' }, ...l.map((x, i) => ({ value: String(i), label: panelName(p, x) }))], onchange: (v) => { if (v !== '') { col.push({ ...l[Number(v)] }); draw() } } }) : ''}</div>` })}</div>`
+}
+
+// ---- an agent changed it
+const seenKey = (p) => `overview-seen-${p.id}`
+const seenAt = (p) => { try { return Number(localStorage.getItem(seenKey(p))) || 0 } catch { return 0 } }
+function changedBy(cx, p) {
+  const by = p.overview.by
+  if (!by || by.at <= seenAt(p)) return ''
+  const n = nameIn(by.who), keep = () => { try { localStorage.setItem(seenKey(p), String(by.at)) } catch { /* it stands until the page is left */ } cx.state.kept = by.at; cx.draw() }
+  if (cx.state.kept === by.at) return ''
+  return html`<section class="k-card poy" aria-label=${`${n} arranged this page`}>${whose({ sign: face(by.who, 22, { awake: true }), name: n, from: `arranged this page ${ago(by.at)}`, right: html`<span class="k-chip">New</span>` })}<div class="k-acts"><button type="button" class="btn pri xs" onclick=${keep}>Keep it</button>${p.overview.undo ? html`<button type="button" class="btn xs" onclick=${() => change(cx, (b) => patch(at(p), b), { body: { overview: 'undo' }, words: 'The page is as it was before.' })}>Undo</button>` : ''}${byId(by.who.id)?.alive ? html`<button type="button" class="btn xs" onclick=${() => cx.talkTo({ creature: by.who.id, about: `The Overview of ${short(p.name, 40)}` })}>Ask ${n} why</button>` : ''}</div></section>`
+}
+
+/** The Overview of one project. `w`: what of it waits for its person. */
+export function overview(cx, p, w) {
+  const o = p.overview, open = !OVER.includes(p.state), lead = p.lead ? `${nameIn(p.lead)} is in charge` : 'You are in charge'
+  const line = p.state === 'done' ? `Done since ${when(p.endedAt)}` : p.state === 'ended' ? `You ended it ${when(p.endedAt)}` : p.state === 'paused' ? `On pause, ${lead.replace(/^[A-Z]/, (c) => c.toLowerCase())}` : lead
+  const head = html`<div class="poz"><h1 class="vh">${p.name}</h1><p class="sm">${line}, ${p.done} of ${n_(p.of, 'ticket', 'tickets')} done</p><span class="gap"></span>${cx.state.arr ? '' : html`${open ? pauses(cx, p, 'btn') : ''}<a class="btn" href=${cx.href('projects', { sub: [p.id, 'plan'] })}>Plan and settings</a><button type="button" class="btn" onclick=${() => cx.set({ arr: copyOf(o) })}>${icon('sliders', 16)}Arrange</button>`}</div>`
+  if (cx.state.arr) return html`${head}${arranging(cx, p)}`
+  const none = !o.numbers.length && !o.panels.flat().length
+  return html`${head}${changedBy(cx, p)}${o.numbers.length ? html`<div class="pon_ k-card">${o.numbers.map((id) => numberOf(p, id))}</div>` : ''}
+${none ? html`<div class="none"><h2>Nothing is on this page</h2><p>Put numbers and panels on it, or take the layout Evoflock brings.</p><button type="button" class="btn pri" onclick=${() => cx.set({ arr: copyOf(o) })}>Arrange</button></div>` : html`<div class="poc">${o.panels.map((col, c) => html`<div key=${c} class="pod">${col.map((x) => panel(cx, p, x, w))}</div>`)}</div>`}`
+}

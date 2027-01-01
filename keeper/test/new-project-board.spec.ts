@@ -1,0 +1,160 @@
+// A project's Overview and board: tickets in the column of what they are, moved by hand where that means something, one ticket
+// with its words and comments, and an Overview that its person and the team arrange.
+import { expect, test, type Page } from '@playwright/test'
+import { demo, type Demo } from './fixtures/demo.ts'
+import { api, enter, open, sound } from './fixtures/team-pages.ts'
+import { workIn } from './fixtures/work.ts'
+
+let house: Demo, work: ReturnType<typeof workIn>, id = 0, room = 0
+const at = (more = '') => `#/projects/${id}${more}`
+const get = async (page: Page) => (await api(page, `/team-projects/${id}`)).project
+const column = (page: Page, name: string) => page.getByRole('region', { name: new RegExp(`^${name}, `) })
+const choose = async (page: Page, name: string, option: string) => { await page.getByRole('combobox', { name: new RegExp(`^${name}`) }).click(); await page.getByRole('option', { name: option, exact: true }).click() }
+test.beforeAll(async () => {
+  house = await demo(); work = workIn(house)
+  const P = work.projects
+  id = P.create({ name: 'Tide clock film', about: 'A film about a tide clock', team: [1, 2, 3], lead: 1, most: 10 }).id
+  work.step(1, 'plan', { project: id, gives: 'A film of six minutes', steps: [{ title: 'Write the script', who: 'Alba', after: [] }, { title: 'Record the voice', who: 'Moss', after: [1] }, { title: 'Find the music', who: 'Pip', after: [] }, { title: 'Cut the film', who: 'Alba', after: [2, 3] }] })
+  P.start(id); room = P.get(id).room!
+  const sid = (n: number) => P.get(id).steps.find((s) => s.n === n)!.id
+  work.step(1, 'take', { project: id, step: 1 }); work.step(1, 'progress', { project: id, step: 1, done: 2, of: 5, text: 'scenes' })
+  P.stepChange(id, sid(1), { priority: 'high' }); P.comment(id, sid(1), { text: 'Open on the harbour at low tide.' }); work.step(1, 'comment', { project: id, step: 1, text: 'I have that shot from Tuesday.' })
+})
+test.afterAll(async () => { await house.close() })
+
+test('the board: tickets stand where their work is, dragging one into work begins it, and what only the work can do is said', async ({ page }) => {
+  const wrong = await enter(house, page, at('/board'), { width: 1440, height: 900 })
+  await expect(page.getByRole('region')).toHaveCount(4)
+  const doing = column(page, 'In progress'), todo = column(page, 'To do')
+  const script = doing.getByRole('link', { name: /^TIDE-1, Write the script, Alba/ })
+  await expect(script).toContainText('Soon')
+  await expect(script).toContainText('2 comments')
+  await expect(script.getByRole('img', { name: '2 of 5 done' })).toBeVisible()
+  await expect(todo.getByRole('link')).toHaveCount(3)
+  // the music rests on nothing: into work, and Pip is woken for it
+  await todo.getByRole('listitem').filter({ hasText: 'Find the music' }).dragTo(doing)
+  await expect(page.getByText('Pip begins with “Find the music” now.')).toBeVisible()
+  await expect(doing.getByRole('link', { name: /Find the music/ })).toBeVisible()
+  expect((await get(page)).steps[2]).toMatchObject({ column: 'doing', state: 'ready' })
+  // a ticket somebody is at is not done by moving it
+  await doing.getByRole('listitem').filter({ hasText: 'Write the script' }).dragTo(column(page, 'Done'))
+  await expect(page.getByText(/done when Alba hands it in/)).toBeVisible()
+  await expect(doing.getByRole('link', { name: /Write the script/ })).toBeVisible()
+  // only one's own
+  await choose(page, 'Whose tickets', 'Moss')
+  await expect(page.getByRole('region').getByRole('link')).toHaveText([/Record the voice/])
+  await choose(page, 'Whose tickets', 'Everybody')
+  // a new one, for oneself
+  await page.getByRole('link', { name: 'New ticket' }).click()
+  await expect(page).toHaveURL(new RegExp(`${at('/board/new')}$`))
+  await page.getByLabel('What is to do').fill('Choose the thumbnail')
+  await page.getByLabel('What matters in it').fill('Three tries, I pick one.')
+  await choose(page, 'Who does it', 'You')
+  await choose(page, 'How soon', 'Later')
+  await page.getByRole('button', { name: 'Add it' }).click()
+  await expect(page.getByText('TIDE-5 is on the board.')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`${at('/board')}$`))
+  const mine = column(page, 'To do').getByRole('link', { name: /^TIDE-5, Choose the thumbnail, you/ })
+  await expect(mine).toContainText('Your turn')
+  await expect(mine).toContainText('Later')
+  // the home's no to a move is said in words, and the browser notes it
+  expect(wrong.filter((x) => !/409/.test(x))).toEqual([])
+})
+
+test('one ticket: what it is about, what was written on it, how soon, where it stands, and ways to share it', async ({ page }) => {
+  const wrong = await enter(house, page, at('/board'), { width: 1440, height: 900 })
+  await column(page, 'In progress').getByRole('link', { name: /Write the script/ }).click()
+  const p = await get(page), s = p.steps[0]
+  await expect(page).toHaveURL(new RegExp(`${at(`/board/${s.id}`)}$`))
+  await expect(page.getByRole('heading', { name: 'Write the script', level: 1 })).toBeVisible()
+  await expect(page.getByRole('article')).toContainText('TIDE-1, Tide clock film')
+  const notes = page.getByRole('region', { name: 'Comments' })
+  await expect(notes.getByRole('listitem')).toHaveText([/^You.*Open on the harbour at low tide\.$/, /^Alba.*I have that shot from Tuesday\.$/])
+  // words of one's own
+  await page.getByRole('button', { name: 'Say what matters in it' }).click()
+  await page.getByLabel('What matters in it').fill('Six minutes. It opens on the **moon**.')
+  await page.getByRole('button', { name: 'Keep it' }).click()
+  await expect(page.getByRole('article').locator('strong')).toHaveText('moon')
+  // a comment: whoever does it is told
+  await notes.getByLabel('Write on this ticket').fill('And end on the clock.')
+  await notes.getByRole('button', { name: 'Write it' }).click()
+  await expect(notes.getByRole('listitem')).toHaveCount(3)
+  await expect(notes.getByLabel('Write on this ticket')).toHaveValue('')
+  expect((await get(page)).steps[0].comments.at(-1)).toMatchObject({ who: null, text: 'And end on the clock.' })
+  // how soon, and a move that only the work can make
+  await choose(page, 'How soon', 'As it comes')
+  await expect.poll(async () => (await get(page)).steps[0].priority).toBe(null)
+  await choose(page, 'Column', 'To do')
+  await expect(page.getByText(/Alba is at it now/)).toBeVisible()
+  // into the chat of the project: written into the box, not sent
+  await page.getByRole('button', { name: 'Into the project’s chat' }).click()
+  await expect(page).toHaveURL(new RegExp(`#/talk/${room}$`))
+  await expect(page.locator('.body:not([inert]) #tw')).toHaveValue('TIDE-1 “Write the script”')
+  await open(page, at('/board/99999'))
+  await expect(page.getByRole('heading', { name: 'There is no such ticket' })).toBeVisible()
+  expect(wrong.filter((x) => !/409/.test(x))).toEqual([])
+})
+
+test('the Overview: numbers held against something, panels, arranged by hand, and a change of an agent that can be undone', async ({ page }) => {
+  const wrong = await enter(house, page, at(), { width: 1440, height: 900 })
+  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Sent back in 7 days', 'Of your plan’s week'])
+  await expect(page.locator('.k-fig').first()).toContainText('as in the 7 days before')
+  await expect(page.getByRole('region', { name: 'The board' })).toContainText('In progress')
+  await expect(page.getByRole('region', { name: 'The team' }).getByRole('listitem')).toHaveText([/^Alba In charge/, /^Moss/, /^Pip/])
+  // what waits is answered right here: the ticket of one's own from the test before
+  const waits = page.getByRole('group', { name: 'Waits for you' })
+  await expect(waits).toContainText('Your turn: Choose the thumbnail')
+  await waits.getByRole('button', { name: 'It is done' }).click()
+  await expect(page.getByRole('region', { name: 'Waits for you' })).toContainText('Nothing waits for you')
+  await expect(page.getByRole('region', { name: 'What happened' }).getByRole('listitem').first()).toBeVisible()
+  // arranged by hand: a number less, a panel more, and a note
+  await page.getByRole('button', { name: 'Arrange' }).click()
+  await expect(page.getByRole('button', { name: 'Keep it' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Sent back in 7 days: take away' }).click()
+  await choose(page, 'Add a number', 'Open tickets')
+  await choose(page, 'Add a panel to column 1', 'Tickets of Moss')
+  await choose(page, 'Add a panel to column 3', 'Note')
+  await page.getByLabel('The words of the note').fill('The film goes out on **Friday**.')
+  await page.getByRole('button', { name: 'The team: up' }).isDisabled()
+  await page.getByRole('button', { name: 'At work now: take away' }).click()
+  await page.getByRole('button', { name: 'Keep it' }).click()
+  await expect(page.getByText('The Overview is arranged.')).toBeVisible()
+  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your plan’s week', 'Open tickets'])
+  await expect(page.getByRole('region', { name: 'Tickets of Moss' }).getByRole('link', { name: 'Record the voice' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Note' }).locator('strong')).toHaveText('Friday')
+  await expect(page.getByRole('region', { name: 'At work now' })).toHaveCount(0)
+  expect((await get(page)).overview).toMatchObject({ own: true, by: null, numbers: ['done', 'pace', 'plan', 'open'] })
+  // one of the team arranges it: the page says who, and it can be taken back
+  work.step(2, 'overview', { project: (work.projects.seenBy({ creature: 2, life: 1 })!.projects as { project: number; name: string }[]).find((x) => x.name === 'Tide clock film')!.project, overview: { numbers: ['waiting', 'open'] } })
+  await page.reload()
+  const by = page.getByRole('region', { name: 'Moss arranged this page' })
+  await expect(by).toBeVisible()
+  await expect(page.locator('.k-fig > span')).toHaveText(['Wait for you', 'Open tickets'])
+  await by.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByText('The page is as it was before.')).toBeVisible()
+  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your plan’s week', 'Open tickets'])
+  await expect(by).toHaveCount(0)
+  // and the layout the home brings
+  await page.getByRole('button', { name: 'Arrange' }).click()
+  await page.getByRole('button', { name: 'Back to Evoflock’s layout' }).click()
+  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Sent back in 7 days', 'Of your plan’s week'])
+  expect((await get(page)).overview.own).toBe(false)
+  expect(wrong).toEqual([])
+})
+
+for (const theme of ['dark', 'light']) test(`the Overview, the board and a ticket fit a phone and a desk, ${theme}`, async ({ page }) => {
+  const wrong = await enter(house, page, at(), { theme, width: 390, height: 844 })
+  const s = (await get(page)).steps[0]
+  for (const h of [at(), at('/board'), at(`/board/${s.id}`), at('/board/new')]) { await open(page, h); await page.waitForTimeout(400); await sound(page) }
+  // on a phone one column at a time
+  await open(page, at('/board'))
+  await expect(page.getByRole('region')).toHaveCount(1)
+  await page.getByRole('group', { name: 'Column' }).getByRole('button', { name: /^To do/ }).click()
+  await expect(column(page, 'To do').getByRole('link').first()).toBeVisible()
+  await page.setViewportSize({ width: 1100, height: 800 })
+  for (const h of [at(), at('/board'), at(`/board/${s.id}`)]) { await open(page, h); await page.waitForTimeout(400); await sound(page) }
+  await page.getByRole('link', { name: 'Overview' }).click()
+  await page.getByRole('button', { name: 'Arrange' }).click()
+  await sound(page)
+  expect(wrong).toEqual([])
+})

@@ -17,6 +17,8 @@ import { placeOf } from '../lib/places.js'
 import { listOf } from './projects-list.js'
 import { pauses, projectTop } from './project-card.js'
 import { isTeam, teamBoard, teamSide } from './projects-team.js'
+import { board as ticketBoard } from './project-board.js'
+import { overview } from './project-overview.js'
 import { endlessFirst, endlessGoes, endlessPlanning, endlessSub, endlessWants } from './projects-endless.js'
 import { able, and, change, copy, face, files, filesOf, KINDS_OF, limitPicks, nameIn, paidBy, short, soon } from './jobs-parts.js'
 
@@ -72,8 +74,8 @@ function selected(cx, p) {
 
 // ---- one step
 const stepPut = (cx, p, s, body, words) => change(cx, (b) => patch(at(p, `/steps/${s.id}`), b), { body, words })
-const people = (p) => [...p.team.map((x) => ({ value: x.id, label: nameIn(x) })), { value: YOU, label: 'You' }, ...able().filter((c) => !c.onTask && !p.team.some((x) => x.id === c.id)).map((c) => ({ value: c.id, label: `${nameOf(c)}, new in the team` }))]
-const idOr = (v) => (v === YOU ? null : Number(v))
+export const people = (p) => [...p.team.map((x) => ({ value: x.id, label: nameIn(x) })), { value: YOU, label: 'You' }, ...able().filter((c) => !c.onTask && !p.team.some((x) => x.id === c.id)).map((c) => ({ value: c.id, label: `${nameOf(c)}, new in the team` }))]
+export const idOr = (v) => (v === YOU ? null : Number(v))
 /** The words of a step, and what it rests on. */
 function stepForm(cx, p, s) {
   const f = cx.state.form, set = (o) => cx.set({ form: { ...f, ...o } }), others = here(p).filter((x) => x.id !== s?.id), free = !s || s.state === 'waits' || (s.state === 'ready' && p.state !== 'running')
@@ -214,7 +216,9 @@ function result(p) {
   const l = here(p), end = l.filter((s) => s.state === 'done' && something(s) && !l.some((x) => x.after.includes(s.n)))
   return end.length ? html`<div class="ppr"><span class="pk">${who(end[0].who, 76)}</span><h2>${p.gives ?? p.name}</h2><p class="by">Made by ${and([...new Set(l.map((s) => (s.who ? nameIn(s.who) : 'you')))])}</p>${end.map((s) => html`<div key=${s.id}>${end.length > 1 ? html`<b>${s.title}</b>` : ''}${s.result ? html`<div class="jtx" tabindex="0" role="region" aria-label=${s.title}>${rich(s.result)}</div>` : ''}${files(s.files)}</div>`)}</div>${end.some((s) => s.result) ? html`<div class="tg jun"><button type="button" class="tx" onclick=${() => copy(end.map((s) => s.result).filter(Boolean).join('\n\n'))}>Copy</button></div>` : ''}` : ''
 }
-const WHAT = { 'handed over': 'A new agent took over the work', began: (n) => `${n} made a project of what you asked`, made: 'You made the project', planned: (n) => `${n} made a plan`, 'no plan': 'You asked for another plan', started: 'You started it', paused: 'You paused it', money: 'What it may use was used up', 'goes on': 'It went on', ended: 'You ended it', changed: 'You changed it', added: (n) => `${n} added a step`, dropped: (n) => `${n} left a step out`, gave: (n) => `${n} passed it on`, took: (n) => `${n} took it up`, 'put aside': (n) => `${n} put it aside`, 'takes up': 'You wanted it done now', 'waits for the lab': (n) => `${n} waits for the Lab`, lab: 'The Lab has the result', 'handed in': (n) => `${n} handed it in`, left: (n) => `${n} put it down`, asked: (n) => `${n} asked you`, answered: 'You answered', stuck: (n) => `${n} is stuck`, back: (n) => `${n} sent it back`, did: 'You did your step', yes: 'You said yes', done: 'All is done', 'let go': (n) => `${n} had no step left and is out of the team`, gone: 'Somebody of the team is not there any more', 'looks later': (n) => `${n} looks at it again later`, 'helped yes': 'It helped', 'helped no': 'It didn’t help', 'helped unclear': 'Nobody can say if it helped', reported: (n) => `${n} sent its report`, 'new week': 'A new week began, and it went on', 'to check': 'It went to a check', checked: (n) => `${n} checked it and let it pass`, 'not passed': (n) => `${n} checked it and sent it back`, 'to send out': 'It went on to be sent out', 'sent out': (n) => `${n} sent it out`, 'not sent out': (n) => `${n} could not send it out`, 'taken back': (n) => `${n} took it back`, role: (n) => `${n} said who does what`, decided: (n) => `${n} decided without asking you`, page: (n) => `${n} wrote down how it works`, 'came in': 'Something came in from outside', held: 'It still answers after going out', 'does not answer': 'It stopped answering after going out' }
+const WHAT = { 'handed over': 'A new agent took over the work', began: (n) => `${n} made a project of what you asked`, made: 'You made the project', planned: (n) => `${n} made a plan`, 'no plan': 'You asked for another plan', started: 'You started it', paused: 'You paused it', money: 'What it may use was used up', 'goes on': 'It went on', ended: 'You ended it', changed: 'You changed it', added: (n) => `${n} added a step`, dropped: (n) => `${n} left a step out`, gave: (n) => `${n} passed it on`, took: (n) => `${n} took it up`, 'put aside': (n) => `${n} put it aside`, 'takes up': 'You wanted it done now', 'waits for the lab': (n) => `${n} waits for the Lab`, lab: 'The Lab has the result', 'handed in': (n) => `${n} handed it in`, left: (n) => `${n} put it down`, asked: (n) => `${n} asked you`, answered: 'You answered', stuck: (n) => `${n} is stuck`, back: (n) => `${n} sent it back`, did: 'You did your step', yes: 'You said yes', done: 'All is done', 'let go': (n) => `${n} had no step left and is out of the team`, gone: 'Somebody of the team is not there any more', 'looks later': (n) => `${n} looks at it again later`, 'helped yes': 'It helped', 'helped no': 'It didn’t help', 'helped unclear': 'Nobody can say if it helped', reported: (n) => `${n} sent its report`, 'new week': 'A new week began, and it went on', 'to check': 'It went to a check', checked: (n) => `${n} checked it and let it pass`, 'not passed': (n) => `${n} checked it and sent it back`, 'to send out': 'It went on to be sent out', 'sent out': (n) => `${n} sent it out`, 'not sent out': (n) => `${n} could not send it out`, 'taken back': (n) => `${n} took it back`, role: (n) => `${n} said who does what`, decided: (n) => `${n} decided without asking you`, page: (n) => `${n} wrote down how it works`, 'came in': 'Something came in from outside', comment: (n) => `${n} wrote on it`, overview: (n) => `${n} arranged the Overview`, 'overview back': (n) => `${n} put the Overview back`, held: 'It still answers after going out', 'does not answer': 'It stopped answering after going out' }
+/** One line of what happened, in words. */
+export const happened = (p, x) => { const f = WHAT[x.what] ?? x.what, n = x.by ? nameIn(x.by) : x.app ? 'The app' : 'You'; return typeof f === 'function' ? f(n) : f }
 export function log(cx, p) {
   const l = cx.data.log
   return html`<div class="jlg"><button type="button" class="tx" aria-expanded=${String(!!cx.state.log)} onclick=${() => { cx.set({ log: !cx.state.log }); if (cx.state.log) void cx.reload() }}>What happened</button>${cx.state.log && l ? html`<ol>${l.map((x) => { const f = WHAT[x.what] ?? x.what, s = p.steps.find((y) => y.n === x.step), n = x.by ? nameIn(x.by) : x.app ? 'The app' : 'You'; return html`<li><small>${when(x.at)}</small><span>${typeof f === 'function' ? f(n) : f}${s ? `: ${s.title}` : ''}${x.words && x.words !== s?.title ? html`<i>“${x.words}”</i>` : ''}</span></li>` })}</ol>` : ''}</div>`
@@ -273,6 +277,15 @@ function one(cx, p) {
 ${p.state === 'planning' ? html`${w.map((x) => wants(cx, p, x))}${p.endless ? endlessPlanning(cx, p) : planning(cx, p)}` : p.endless ? (p.state === 'planned' ? endlessFirst(cx, p, w) : endlessGoes(cx, p, w)) : p.state === 'planned' ? planned(cx, p, w) : running(cx, p, w)}${!p.endless && !p.alone && ['running', 'paused'].includes(p.state) ? askBox(cx, p) : ''}${OVER.includes(p.state) ? '' : strip(cx, p)}${added(cx, p)}</div>`
 }
 
+/** What is open of a project: its Overview, its board, or the plan with its settings. A project of one agent alone, one without
+ *  an end, and one that has not begun have only the plan. */
+export const boarded = (p) => !!p && !p.alone && !p.endless
+export function partOf(cx, p) {
+  const x = cx.sub[1]
+  if (!boarded(p) || x === 'plan' || /^\d+$/.test(x ?? '')) return 'plan'
+  // one that is over opens on what came of it
+  return x === 'board' ? 'board' : p.startedAt && !OVER.includes(p.state) ? 'overview' : 'plan'
+}
 const idOf = (cx) => (/^\d+$/.test(cx.sub[0] ?? '') ? Number(cx.sub[0]) : null)
 /** Finished parts are marked as new for as long as the page is open. */
 const seen = (cx) => { const p = cx.data?.project; if (p?.fresh) void post(at(p, '/seen')).catch(() => {}) }
@@ -283,20 +296,26 @@ export default {
     const id = idOf(cx)
     if (id === null) { const r = await get('/team-projects', cx.signal); takeProjects(r); return { id, all: r.projects } }
     try {
-      const [d, l, j] = await Promise.all([get(`/team-projects/${id}`, cx.signal), cx.state.log ? get(`/team-projects/${id}/log`, cx.signal) : null, wantsJobs(screensAt('project')) ? get('/jobs', cx.signal).catch(() => null) : null])
+      const [d, l, j] = await Promise.all([get(`/team-projects/${id}`, cx.signal), cx.state.log || cx.state.lately ? get(`/team-projects/${id}/log`, cx.signal) : null, wantsJobs(screensAt('project')) ? get('/jobs', cx.signal).catch(() => null) : null])
       // the menu and the head of its place say the same at once
       const p = d.project, was = house.projects?.find((x) => x.id === p?.id), of = (x) => [x?.name, x?.state, x?.done, x?.of].join('|')
       if (p && !p.alone && of(p) !== of(was)) void askPlaces()
       return { id, ...d, log: l?.log ?? null, addedJobs: j?.jobs ?? null }
     } catch (err) { if (err.status === 404) return { id, project: null }; throw err }
   },
-  enter(cx) { if (cx.sub[1]) cx.set({ sel: Number(cx.sub[1]) }) },
-  turn(cx) { seen(cx); Object.assign(cx.state, { sel: Number(cx.sub[1]) || null, form: null, words: {}, no: null, log: false }); cx.el.scrollTop = 0; void cx.reload() },
+  enter(cx) { if (Number(cx.sub[1])) cx.set({ sel: Number(cx.sub[1]) }) },
+  turn(cx) { seen(cx); Object.assign(cx.state, { sel: Number(cx.sub[1]) || null, form: null, words: {}, no: null, log: false, arr: null, edit: null, note: '' }); cx.el.scrollTop = 0; void cx.reload() },
   leave: seen,
   view(cx) {
     const d = cx.data, id = idOf(cx)
     if (d.id !== id) return html`<h1 class="vh">Projects</h1><div class="wt"><div class="sk" style="height:34px;width:320px"></div><div class="sk" style="height:220px"></div></div>`
     if (id === null) return listOf(cx, d.all)
-    return d.project ? one(cx, d.project) : html`<div class="none"><h1>There is no such project</h1><p>The address may be from another house.</p><a class="btn pri" href=${cx.href('work')}>See all work</a></div>`
+    const p = d.project, part = p ? partOf(cx, p) : null
+    if (part === 'overview' || part === 'board') {
+      // what happened is asked for once the Overview shows it
+      if (part === 'overview' && !d.log && !cx.state.lately && p.overview.panels.flat().some((x) => x.kind === 'lately')) { cx.state.lately = true; void cx.reload() }
+      return html`<div class=${`mainx jbp ${part === 'board' ? 'pbd_' : 'pov_'}`} key=${`${part}${p.id}`}>${part === 'board' ? ticketBoard(cx, p, d.waiting) : overview(cx, p, d.waiting)}</div>`
+    }
+    return p ? one(cx, p) : html`<div class="none"><h1>There is no such project</h1><p>The address may be from another house.</p><a class="btn pri" href=${cx.href('work')}>See all work</a></div>`
   },
 }
