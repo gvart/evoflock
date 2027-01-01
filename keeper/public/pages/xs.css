@@ -1,0 +1,2 @@
+/* the page of a screen an extension adds; its parts are in shell.css. Not .xs: that is a small button (.btn.xs) */
+.xspg { display: grid; gap: var(--sp-4); max-width: 860px; align-content: start }
