@@ -175,6 +175,43 @@ test('several drafts are woken at once, each with what it asks for', async ({ pa
   } finally { await house.close() }
 })
 
+test('when the yes of this computer is gone while the page is open, the page asks for it again and says why', async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  write(house)
+  try {
+    await inApp(page, hub.base)
+    const wrong = await enter(page, house.base, '#/agents/drafts', 1440, 'dark')
+    await signIn(page, hub)
+    await page.getByRole('link', { name: 'Wake Torwend' }).click()
+    await button(page, 'Publish it').click()
+    const yes = async (how = 'once') => {
+      await expect(page.getByText(`This computer needs your yes ${how}`)).toBeVisible()
+      await button(page, 'Go on').click()
+      const box = page.getByRole('dialog', { name: 'Let this computer publish for you?' })
+      await box.getByRole('button', { name: 'Ask evoflock.com' }).click()
+      hub.answer((await box.locator('.pb-code').textContent())!, 'yes')
+      await expect(page.getByText('Everything in the file')).toBeVisible()
+    }
+    await yes()
+    // taken back on the site, as in its settings: the next step that needs the key leads back to the yes
+    for (const [key, may] of hub.may) if (may === 'publish') hub.keys.delete(key)
+    await page.getByRole('checkbox').check()
+    await button(page, 'Go on to its page').click()
+    await page.getByLabel('What is it good at?').fill('Writes music that leaves room for a voice')
+    await button(page, 'Go on to proof').click()
+    await button(page, 'Publish Torwend').click()
+    await expect(page.locator('.pb-gate').getByRole('alert')).toContainText('its yes was taken back')
+    await looks(page, 'yes-again', 1440)
+    expect(hub.forms).toHaveLength(0)
+    // and what was typed is still there after it
+    await yes('again')
+    await page.getByRole('checkbox').check()
+    await button(page, 'Go on to its page').click()
+    await expect(page.getByLabel('What is it good at?')).toHaveValue('Writes music that leaves room for a voice')
+    expect(wrong).toEqual([])
+  } finally { await house.close(); await hub.close() }
+})
+
 for (const [width, theme] of LOOKS) test(`a draft is published from the app, changed, taken off and put back, ${width} wide, ${theme}`, async ({ page }) => {
   const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
   write(house)

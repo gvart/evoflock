@@ -57,6 +57,16 @@ async function fileOf(cx, licence) {
   if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? 'The file could not be made.')
   return r.json()
 }
+/** The app's key can go while this page is open: the yes was taken back on the site, or the key could not be read after an
+ *  update. Then the page asks for the yes again, in place of a line that names no way on. What was typed stays. */
+async function unkeyed(cx) {
+  if (!cx.data.desk) return false
+  const v = await deskState()
+  if (!v || (v.state === 'in' && v.username === cx.data.account.username)) return false
+  cx.data.desk = v
+  cx.set({ busy: false, up: null, wrong: v.trouble ?? '' })
+  return true
+}
 /** Sends it there, and shows what the site made of it. */
 /** `again`: only the file is new (its grade came in), so the step, the tick and what was typed stay. */
 async function begin(cx, again = false) {
@@ -79,7 +89,7 @@ async function begin(cx, again = false) {
   } catch (err) {
     // a site from before there were files
     if (/does not take files/.test(err.message) && !s.noFiles) { Object.assign(s, { noFiles: true, old: true, busy: false }); return begin(cx) }
-    if (err.status !== 401) cx.set({ busy: false, wrong: err.message })
+    if (err.status !== 401 && !(await unkeyed(cx))) cx.set({ busy: false, wrong: err.message })
   }
 }
 const lacks = (cx, page = false) => { const f = cx.state.form, n = f.tagline.trim().length; return !page && filmWrong(f.film) ? filmWrong(f.film) : n < 10 ? 'Say in ten letters or more what it is good at.' : !CATEGORIES.some((c) => c.value === f.category) ? 'Choose where people find it.' : !page && !f.job.trim() !== !f.answer.trim() ? 'An example needs the job and what it answered.' : '' }
@@ -112,7 +122,7 @@ async function publish(cx) {
     } catch (err) { text = ` ${whole ? 'The text of its page' : 'The picture, sound or film of its example'} was not saved (${err.message}); add it under “Manage”.` }
     say(`${r.state === 'waits' ? `${r.name} is there. Somebody at evoflock.com looks at it before others see it.` : `${r.name} is public now.`}${text}`, text ? { bad: true } : undefined)
     cx.go('manage', { sub: r.slug })
-  } catch (err) { if (id !== s.up?.id) void desk('drop', { id }).catch(() => {}); if (err.status !== 401) cx.set({ busy: false, wrong: err.message }) }
+  } catch (err) { if (id !== s.up?.id) void desk('drop', { id }).catch(() => {}); if (err.status !== 401 && !(await unkeyed(cx))) cx.set({ busy: false, wrong: err.message }) }
 }
 /** The agent that wrote the draft hears what to change, and what it prepared waits no more. */
 async function sendBack(cx) {
@@ -272,7 +282,7 @@ function gate(cx) {
   if (account.state !== 'in') return card('Sign in to evoflock.com first', 'An agent is published under your name there. Signing in takes a minute, and you come back here.', html`<a class="btn pri" href=${cx.href('account', { sub: ['then', location.hash] })}>Sign in</a>`)
   if (!v) return s.review ? card('It lies on evoflock.com now', 'Only you can see it. Read it there once more, then publish it.', html`<a class="btn pri" href=${s.review} target="_blank" rel="noopener">Read and publish it</a>`)
     : card('Here you can only send it', 'Publishing from the app needs the Evoflock app on your computer, because the key for it lies there. From here the file goes to evoflock.com, where only you see it until you read and publish it.', html`<button type="button" class="btn pri" ?disabled=${s.busy} onclick=${() => void begin(cx)}>${s.busy ? 'Sending it…' : 'Send it there'}</button>`)
-  if (v.state !== 'in' || v.username !== account.username) return card('This computer needs your yes once', 'evoflock.com asks you whether the app on this computer may publish for you. Until then it can only leave files there.', html`<button type="button" class="btn pri" onclick=${async () => { if (await theYes(account.username)) { cx.data.desk = await deskState(); void begin(cx) } }}>Go on</button>`)
+  if (v.state !== 'in' || v.username !== account.username) return card(s.wrong ? 'This computer needs your yes again' : 'This computer needs your yes once', 'evoflock.com asks you whether the app on this computer may publish for you. Until then it can only leave files there.', html`<button type="button" class="btn pri" onclick=${async () => { if (await theYes(account.username)) { cx.data.desk = await deskState(); void begin(cx) } }}>Go on</button>`)
   return s.busy ? html`<p class="sm" role="status">evoflock.com looks through it.</p>` : card('evoflock.com looks through it first', `The file of ${who.name} goes there, and what looks private is taken out. Nobody but you sees it, until you read the rest here and publish it.`, html`<button type="button" class="btn pri" onclick=${() => void begin(cx)}>Go on</button>`)
 }
 
