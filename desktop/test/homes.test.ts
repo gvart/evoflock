@@ -8,7 +8,7 @@ test('a program is told what it asks for, when it asks', { skip: process.platfor
   assert.deepEqual([r.code, r.out, made], [0, '== code\ngot abc1\n', 1])
 })
 
-test('a program that ended is over, also when something it started still holds its output, and one that will not end is ended', async () => {
+test('a program that ended is over, also when something it started still holds its output, and one that will not end is ended', { skip: process.platform === 'win32' }, async () => {
   const from = Date.now()
   const r = await run('/bin/sh', ['-c', 'echo done; sleep 30 & exit 3'])
   assert.deepEqual([r.code, r.out], [3, 'done\n'])
