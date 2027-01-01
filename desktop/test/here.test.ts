@@ -211,6 +211,9 @@ test('a free port is found, and the house is run as its start script needs it', 
   const entry = readFileSync(join(import.meta.dirname, '../../deploy/house/house-entry.sh'), 'utf8')
   assert.match(entry, /\/house\/\$d/)
   for (const a of ['--privileged', 'evoflock-house:/house', 'WEB_APP_KEY_HASH=q', 'AROUND_HOST=host.docker.internal']) assert.ok(args.includes(a), a)
+  // programs of extensions: off with its reason only in a home on Windows, where the closed box was never tried
+  const on = (platform: NodeJS.Platform) => runArgs({ key: 'k', port: 8480, shared: false, boardPort: 8443 }, { image: 'i', hash: 'h', timeZone: 'UTC', passwordHash: 'p', keyHash: 'q', volume: VOLUME, platform }).includes('EXTENSION_PROGRAMS=untried')
+  assert.deepEqual([on('win32'), on('darwin'), on('linux'), args.some((a) => a.startsWith('EXTENSION_PROGRAMS'))], [true, false, false, false])
   assert.ok(!args.some((a) => a.includes('docker.sock')), 'the computer’s own Docker is not given to it')
 })
 

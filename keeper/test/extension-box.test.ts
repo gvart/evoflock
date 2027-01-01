@@ -23,7 +23,7 @@ test('the box has no network, no capability, nobody’s account and a root it ca
   const a = boxArgs({ image: 'img', dir: '/etc/creature-connections/programs/tides/abc', run: ['node', 'server.js', '--quiet'], name: 'extension-box-1', memoryLimit: true })
   const has = (...w: string[]) => a.join(' ').includes(w.join(' '))
   assert.ok(has('--network', 'none')); assert.ok(has('--cap-drop=ALL')); assert.ok(has('--security-opt', 'no-new-privileges')); assert.ok(has('--user', '65534:65534'))
-  assert.ok(has('--read-only')); assert.ok(has('--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=64m')); assert.ok(has('--pids-limit', '64')); assert.ok(has('--memory', '512m')); assert.ok(has('--rm'))
+  assert.ok(has('--read-only')); assert.ok(a.includes('--read-only-tmpfs=false'), 'podman adds no writable place of its own'); assert.ok(has('--shm-size', '1m')); assert.ok(!boxArgs({ runtime: 'docker', image: 'img', dir: '/x', run: ['node', 'a.js'], name: 'n', memoryLimit: true }).includes('--read-only-tmpfs=false'), 'docker does not know the word and adds none'); assert.ok(has('--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=64m')); assert.ok(has('--pids-limit', '64')); assert.ok(has('--memory', '512m')); assert.ok(has('--rm'))
   assert.deepEqual(a.filter((x, i) => a[i - 1] === '-v'), ['/etc/creature-connections/programs/tides/abc:/extension:ro'], 'its own files to read, and nothing else of this computer')
   assert.deepEqual(a.filter((x, i) => a[i - 1] === '-e').map((e) => e.split('=')[0]), ['HOME', 'NODE_DISABLE_COMPILE_CACHE', 'PYTHONDONTWRITEBYTECODE'], 'no secret is handed in')
   assert.deepEqual(a.slice(a.indexOf('img')), ['img', 'node', 'server.js', '--quiet'])

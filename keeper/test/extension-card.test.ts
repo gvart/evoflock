@@ -185,11 +185,18 @@ test('an extension that is only a program: its files are kept as named, its tool
   const kept = join(x.w.m.connections, 'programs', 'tides', from.commit, 'server.js')
   assert.equal(statSync(kept).mode & 0o777, 0o444)
   const tiles = async () => (await x.send({ do: 'connection-tiles' })).connect!.tiles!
-  // no boxes: no program runs, and it shows nothing
+  // no boxes: no program runs, it shows nothing, and the home says that programs are off
+  assert.equal((await x.send({ do: 'connection-extensions' })).connect!.programs, false)
+  // and why, where the box was never tried in this kind of home
+  const { programsUntried } = await import('../src/connections.ts')
+  assert.equal((await x.send({ do: 'connection-extensions' })).connect!.untried, undefined)
+  programsUntried(true); t.after(() => programsUntried(false))
+  assert.equal((await x.send({ do: 'connection-extensions' })).connect!.untried, true)
   assert.deepEqual(await tiles(), [])
   assert.equal((await x.send({ do: 'connection-card', link: 'https://tides.example/day/friday' })).connect!.card, null)
   const seen: string[][] = []
   useBoxes(new Boxes({ runtime: 'podman', image: 'img', memoryLimit: false, spawn: (args) => { seen.push(args); return spawn(process.execPath, [kept], { stdio: ['pipe', 'pipe', 'ignore'] }) } }))
+  assert.equal((await x.send({ do: 'connection-extensions' })).connect!.programs, true)
   const tile = (await tiles())[0]!
   assert.deepEqual([tile.extension, tile.connection, tile.items], ['tides', { id: 'x-tides', name: 'Tides', icon: 'spark' }, [{ title: 'today', value: 3.2 }]])
   assert.ok(seen[0]!.includes('none') && seen[0]!.includes(`${join(x.w.m.connections, 'programs', 'tides', from.commit)}:/extension:ro`))

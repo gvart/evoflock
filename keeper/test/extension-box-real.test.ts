@@ -20,6 +20,10 @@ test('in a real container a program is nobody, writes only /tmp, has no network 
   assert.deepEqual(await boxes.tools('probe', dir, program), [{ name: 'probe', reads: true }])
   const got = (await boxes.use('probe', dir, program, 'probe', {}) as { structuredContent: Record<string, unknown> }).structuredContent
   assert.deepEqual([got.uid, got.cwd, got.ifaces, got.own, got.root, got.tmp, got.caps], [65534, '/extension', ['lo'], 'EROFS', 'EROFS', 'wrote', '0000000000000000'])
+  // /tmp is the one place it writes, and no file can be started in any place: podman's own /var/tmp, /run and /dev/shm are not there
+  const places = got.places as Record<string, string>
+  assert.equal(places['/tmp'], 'wrote, not run')
+  assert.deepEqual(Object.entries(places).filter(([d, v]) => v.includes('ran') || (v.startsWith('wrote') && d !== '/tmp' && !(runtime === 'docker' && d === '/dev/shm'))), [])
   assert.ok(got.dns !== 'found' && got.tcp !== 'connected', `it reached out: ${got.dns}, ${got.tcp}`)
   assert.ok((got.env as string[]).every((k) => !/KEY|TOKEN|SECRET|ANTHROPIC|CLAUDE/i.test(k)), 'nothing secret is in its environment')
   boxes.end()

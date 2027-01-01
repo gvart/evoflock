@@ -28,11 +28,13 @@ export function intact(dir: string, files: Program['files']): boolean {
 }
 
 /** How the runtime is told to run the program: the words after "podman" or "docker". No network, no capability, nobody's
- *  account, a root it cannot write, its files to read, one processor, half a GB, few processes. */
-export function boxArgs(o: { image: string; dir: string; run: string[]; name: string; memoryLimit: boolean }): string[] {
+ *  account, a root it cannot write, its files to read, one processor, half a GB, few processes. The one place it may write
+ *  is a small /tmp in which no file can be started (its own node or python3 can still read a script from there): podman would add /var/tmp, /run and a larger /dev/shm of its own to a read-only
+ *  container, and a file in its /var/tmp could be run, so it is told not to. */
+export function boxArgs(o: { runtime?: string; image: string; dir: string; run: string[]; name: string; memoryLimit: boolean }): string[] {
   if (!['node', 'python3'].includes(o.run[0]!)) throw new Error('a program runs with node or python3')
   return ['run', '--rm', '-i', '--init', '--name', o.name, '--hostname', 'box', '--user', '65534:65534', '--cpus', '1', ...(o.memoryLimit ? ['--memory', '512m'] : []),
-    ...BARE.map((a) => (a === '512' ? '64' : a)), '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=64m',
+    ...BARE.map((a) => (a === '512' ? '64' : a)), '--network', 'none', '--read-only', ...(o.runtime === 'docker' ? [] : ['--read-only-tmpfs=false']), '--shm-size', '1m', '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=64m',
     '-v', `${o.dir}:${AT}:ro`, '-w', AT, '-e', 'HOME=/tmp', '-e', 'NODE_DISABLE_COMPILE_CACHE=1', '-e', 'PYTHONDONTWRITEBYTECODE=1', o.image, ...o.run]
 }
 
@@ -114,7 +116,7 @@ export class Boxes {
     if (!intact(dir, program.files)) throw new Error('the program’s files are not the ones that were looked at')
     if (this.running.size >= LIMITS.boxes) { const [oldest] = this.running.values(); oldest?.end('another program needed its place') }
     const name = `extension-box-${randomBytes(6).toString('hex')}`
-    const b = new Box(name, this.runs, boxArgs({ image: this.runs.image, dir, run: program.run, name, memoryLimit: this.runs.memoryLimit }), () => { if (this.running.get(id) === b) this.running.delete(id) })
+    const b = new Box(name, this.runs, boxArgs({ runtime: this.runs.runtime, image: this.runs.image, dir, run: program.run, name, memoryLimit: this.runs.memoryLimit }), () => { if (this.running.get(id) === b) this.running.delete(id) })
     this.running.set(id, b)
     return b
   }
