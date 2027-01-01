@@ -8,7 +8,7 @@ import { No, type Chat, type People } from './chat.ts'
 import type { Board } from './board.ts'
 import type { Result } from './helper.ts'
 import { doYours, type How } from './role-serve.ts'
-import { permitOf } from './permits.ts'
+import { alwaysOf, permitOf } from './permits.ts'
 import { PREPARE, TRAIN } from './access.ts'
 import { startOf } from './lab-own.ts'
 import type { TeamProjects } from './web-projects.ts'
@@ -178,7 +178,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     return true
   }
   /** Whoever asked is told at once, also in the middle of a wake; a yes wakes it, so that it can go on. */
-  function tell(a: Ask, yes: boolean, why: unknown): void {
+  function tell(a: Ask, yes: boolean, why: unknown, scope?: unknown): void {
     const words = typeof why === 'string' && why.trim() ? ` In their words: ${JSON.stringify(why.trim())}` : ''
     const asked = `You asked to ${askText(a, house.people.name).replace(/^It wants to /, '').replace(/ A yes holds for a day\.$/, '')}`
     const right = 'grant' in a ? a.grant.right : undefined
@@ -193,7 +193,8 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
       : a.state === 'failed' || a.state === 'gone' ? ` Your person said yes, but it could not be done${a.say ? `: ${a.say}` : '.'}${words}`
       : a.state === 'running' ? ` Your person said yes, and it is on its way now, which can take some minutes. You are told when it is over; do not send it again.${words}`
       : ` Your person said yes, and it is done${a.say ? `: ${a.say}` : '.'}${words}`
-    try { house.chat()?.tellAnswer(a.creature, asked + then, yes || words !== '') } catch (err) { console.error('web: telling an answer', err) }
+    const from = yes && scope !== undefined && 'act' in a && a.always ? alwaysOf(a.always, house.people.name).find((x) => x.id === scope) : undefined
+    try { house.chat()?.tellAnswer(a.creature, asked + then + (from ? ` From now on you may ${from.say}, without a question each time, until they take it back.` : ''), yes || words !== '') } catch (err) { console.error('web: telling an answer', err) }
   }
   /** Questions that need no answer any more, as the person allowed the same in another way: they close, whoever asked goes on,
    *  and a line in the conversation says so. */
@@ -220,7 +221,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
         return { status: err.status, body: { ok: false, error: err.message, ...err.more } }
       }
     }
-    let r = await ask({ do: 'ask-answer', id, yes: b.yes, ...(b.why === undefined ? {} : { why: b.why }), ...(b.choice === undefined ? {} : { choice: b.choice }), ...(b.part === true ? { part: true } : {}), ...(b.for === undefined ? {} : { for: b.for }) })
+    let r = await ask({ do: 'ask-answer', id, yes: b.yes, ...(b.why === undefined ? {} : { why: b.why }), ...(b.choice === undefined ? {} : { choice: b.choice }), ...(b.part === true ? { part: true } : {}), ...(b.for === undefined ? {} : { for: b.for }), ...(b.scope === undefined ? {} : { scope: b.scope }), ...(b.acts === undefined ? {} : { acts: b.acts }) })
     let one = r.ask?.one
     const project = r.ok && b.yes === true && one && 'grant' in one ? one.grant.right?.project : undefined
     if (project) try {
@@ -249,9 +250,9 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     }
     log({ do: 'ask-answer', ok: r.ok, yes: b.yes === true, ...(one ? { creature: one.creature, ...('call' in one ? { connection: one.call.connection.name } : 'act' in one ? { tool: one.act.tool, target: one.act.target } : {}) } : {}), ...(r.error ? { error: r.error } : {}) })
     // the service asks for one more yes: whoever asked is told after that
-    if (r.ok && one && !r.ask?.next) tell(one, b.yes === true, b.why)
+    if (r.ok && one && !r.ask?.next) tell(one, b.yes === true, b.why, b.for === 'always' ? b.scope ?? 'one' : undefined)
     if (r.ok && one?.state === 'running') void follow(id).catch((err) => console.error('web: a call that goes on', err))
-    if (r.ok && b.yes === true && one && 'grant' in one) await settle()
+    if (r.ok && b.yes === true && one && ('grant' in one || b.for === 'always')) await settle()
     return r.ok && one ? { status: 200, body: { ok: true, ask: asked(one) } } : failure(r)
   }
 

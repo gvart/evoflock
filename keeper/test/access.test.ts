@@ -21,7 +21,7 @@ function world(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'access-')), file = join(dir, 'access.json'), now = { t: 1_800_000_000_000 }
   const lives = new Map<number, { life: number; alone: boolean } | null>([1, 2, 3, 4].map((id) => [id, { life: 1, alone: id === 4 }]))
   let told = 0
-  const host = { now: () => now.t, ids: () => [...lives.keys()], life: (id: number) => lives.get(id) ?? null, groups: () => [{ id: 'g1', name: 'Researchers', members: [2, 3].filter((id) => lives.get(id)) }], changed: () => { told++ } }
+  const host = { now: () => now.t, ids: () => [...lives.keys()], life: (id: number) => lives.get(id) ?? null, groups: () => [{ id: 'g1', name: 'Researchers', members: [2, 3].filter((id) => lives.get(id)) }], changed: () => { told++ }, leads: (id: number): boolean => roles.leads(id) }
   let a = makeAccess(file, host)
   const add = async (set: object) => (await a.handle({ do: 'access-policy-add', set })).id!
   const give = (policy: string, to: object, on = true) => a.handle({ do: 'access-give', policy, to, give: on })
@@ -411,4 +411,57 @@ test('packages: each set is a question of its own, and with programs of somebody
   const strange = (await pack({ npm: ['c'], each: true })).ask!
   assert.throws(() => w.a.answer(strange.id, true, undefined, false, true), no(400, /today only/)); assert.equal(w.a.answer(strange.id, true, undefined).state, 'done')
   await assert.rejects(pack({ npm: ['file:/etc'] }), no(400)); await assert.rejects(w.a.handle({ do: 'access-right-ask', creature: 1, act: 'home:packages', on: ['home:packages'], named: '', why: 'x' }), no(400, /which packages/))
+})
+
+test('two that look after each other ask each time, until the person allows it for that one by name', async (t) => {
+  const w = world(t), wake = () => w.roles.handle({ do: 'role-act', by: 1, act: { tool: 'wake', target: 2, why: 'work is there' } })
+  for (const creature of [1, 2]) await w.a.handle({ do: 'access-grid-set', to: { creature }, col: 'agents', set: 'manage' })
+  assert.equal((await wake()).act!.state, 'waiting')
+  // the rules say yes, and it is asked all the same: so it can ask not to be
+  const r = await w.a.handle({ do: 'access-right-ask', creature: 1, act: 'agent:wake', on: ['agent:2'], named: '', why: 'x' })
+  assert.equal(r.already, undefined)
+  // the other question goes on waiting, and closes with the yes
+  assert.deepEqual([w.a.met().length, w.roles.met().length], [0, 0])
+  w.a.answer(r.ask!.id, true, undefined, false, true)
+  assert.equal(w.roles.met().length, 1)
+  assert.equal((await wake()).act!.state, 'done')
+  assert.equal((await w.a.handle({ do: 'access-right-ask', creature: 1, act: 'agent:wake', on: ['agent:2'], named: '', why: 'x' })).already, true)
+})
+
+test('asked to stop asking: one question for several acts, of which the person leaves some out', async (t) => {
+  const w = world(t), ask = (c: object) => w.a.handle({ do: 'access-right-ask', creature: 1, named: '', why: 'You want to be asked less', on: ['agent:2', 'agent:3'], ...c })
+  await w.a.handle({ do: 'access-grid-set', to: { creature: 1 }, col: 'agents', set: 'manage' })
+  for (const bad of ['agent:end', 'agent:thoughts', 'agent:born', 'self:model']) await assert.rejects(ask({ act: 'agent:wake', also: [bad] }), no(400, /together/))
+  // what it does alone already is not asked for
+  const one = (await ask({ act: 'agent:wake', also: ['agent:connection'] })).ask!
+  assert.deepEqual([one.act, one.right!.also], ['agent:connection', undefined])
+  await w.a.handle({ do: 'access-grid-set', to: { creature: 1 }, col: 'agents', set: 'look' })
+  const q = (await ask({ act: 'agent:wake', also: ['agent:pause', 'agent:connection'] })).ask!
+  assert.throws(() => w.a.answer(q.id, true, undefined, false, true, ['agent:end']), no(400, /at least one/))
+  assert.throws(() => w.a.answer(q.id, true, undefined, false, true, []), no(400, /at least one/))
+  w.a.answer(q.id, true, undefined, false, true, ['agent:wake', 'agent:pause'])
+  assert.deepEqual((['wake', 'pause', 'connection'] as const).map((x) => w.a.tool(1, x, 3)), ['allow', 'allow', null])
+  w.again(); w.now.t += 40 * DAY
+  assert.equal(w.a.tool(1, 'pause', 2), 'allow')
+  const { grants } = (await w.a.handle({ do: 'access-right-mine', creature: 1 })).mine!
+  await w.a.handle({ do: 'access-right-drop', id: grants[0]!.id })
+  assert.equal(w.a.tool(1, 'pause', 2), null)
+})
+
+test('a yes to one act can allow such acts from now on: for this one, for all, or the everyday help', async (t) => {
+  const w = world(t), { makeAsks } = await import('../src/asks.ts'), asks = makeAsks(null, () => w.roles, () => w.a)
+  for (const creature of [1, 2]) await w.a.handle({ do: 'access-grid-set', to: { creature }, col: 'agents', set: 'manage' })
+  const act = async (tool: string, more: object = {}) => (await w.roles.handle({ do: 'role-act', by: 1, act: { tool, target: 2, why: 'x', ...more } })).act!
+  const a = await act('wake'), waits = (await asks.handle({ do: 'ask-list' })).asks!.find((x) => x.id === `r${a.id}`)!
+  assert.deepEqual('always' in waits && waits.always, { tool: 'wake', one: 2, all: [2, 3, 4], daily: ['remind', 'wake', 'pause', 'rest', 'restart', 'save'] })
+  const say = (scope: string, id = a.id) => asks.handle({ do: 'ask-answer', id: `r${id}`, yes: true, for: 'always', scope })
+  await assert.rejects(say('everything'), no(400, /only once/))
+  assert.equal((await say('daily')).one!.state, 'done')
+  assert.deepEqual([(await act('pause')).state, (await act('restart')).state], ['done', 'done'])
+  // what is not in it asks as before, and what opens a mind has no such yes
+  const stop = await act('stop'), mind = await act('thoughts')
+  assert.deepEqual([stop.state, mind.state], ['waiting', 'waiting'])
+  await assert.rejects(say('one', mind.id), no(400, /only once/))
+  await assert.rejects(say('one', a.id), no(409))
+  assert.equal(w.a.tool(1, 'thoughts', 2), 'ask')
 })

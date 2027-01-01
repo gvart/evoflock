@@ -2992,7 +2992,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       const q = o.mtls ? undefined : asking.get(need)
       return (b) => {
         const said = q && saidTo(q.wait, b, q.name ?? undefined)
-        if (said) chat?.keepAnswer(q.who, q.wait.text, { ok: true, say: said, answered: true, ...(q.wait.permit ? { whole: true, ...gaveBy(q.wait, b, (o.clock ?? systemNow)()) } : {}) })
+        if (said) chat?.keepAnswer(q.who, q.wait.text, { ok: true, say: said, answered: true, ...(q.wait.permit || (q.wait.always && b.yes === true && b.for === 'always') ? { whole: true, ...gaveBy(q.wait, b, (o.clock ?? systemNow)()) } : {}) })
       }
     },
     later: (need, until) => {

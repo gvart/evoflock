@@ -1,7 +1,7 @@
 import type { Federation } from './federation.ts'
 import type { Alert } from './web.ts'
 import type { AskView } from './connection-asks.ts'
-import type { Permit } from './permits.ts'
+import type { Always, Permit } from './permits.ts'
 import type { PlanSpent } from './plan-use.ts'
 
 /** What needs the person, over all creatures: one row for each that does, and only those. */
@@ -16,6 +16,7 @@ export type Wait = { id: string; from: 'call' | 'role' | 'project' | 'job' | 'tr
   /** where all of it is */ see: string; /** why it asks, in its words */ why?: string | null; call?: AskView; project?: { id: number; name: string; step: { id: number; n: number; title: string } | null; /** the room of its team in Talk, where it is answered */ room?: number }; job?: { id: number; name: string }
   training?: { id: string; right?: number; before?: number; of?: number; goal?: number }; whiteboard?: { id: number; title: string; /** the thing on it that it is about */ item: number | null }
   /** it asks to bring this one onto this whiteboard: the person can bring it themselves, only to look */ bring?: { who: number; board: number; name: string | null }
+  /** one act that waits for a yes, and what the person can allow from now on with it: the answer says `for`: always and `scope`: the id */ always?: Always[]
   /** it asks for a permission: what that is. The answer can say `for`: day or always */ permit?: Permit
   /** it asks several things at once, in Talk: each with what it would take; answered by one message there that answers `word` in `room` */ all?: { question: string; suggest?: string; choices?: string[]; many?: true; file?: true; by?: string; /** the question asks for a connection of this kind */ connect?: { kind: string; name: string } }[]; room?: number; word?: number
   /** of a question in Talk: what it is about, in its agent's words */ about?: string; /** what cannot go on until it is answered; without it the agent goes on meanwhile */ stops?: string; /** the files it is about, which are no choices */ with?: { id: string; name: string; type: string; size: number }[]

@@ -5,7 +5,7 @@ import { No, type WordView } from './chat.ts'
 import type { Result } from './helper.ts'
 import type { JobWaiting } from './jobs.ts'
 import type { Needs, Wait } from './needs.ts'
-import { permitOf } from './permits.ts'
+import { alwaysOf, permitOf } from './permits.ts'
 import type { Waiting } from './projects.ts'
 import type { TempCommand, TempWait } from './temporary.ts'
 import type { TrialAnswer } from './trials.ts'
@@ -23,7 +23,7 @@ type Row = NonNullable<TrialAnswer['runs']>[number]
 // ---- in one shape. An id also says which question it was: a page left open does not answer the next one
 export const ofAsk = (a: Ask, nameOf: (id: number) => string | null): Wait => ({
   id: a.id, from: 'call' in a ? 'call' : 'role', what: 'call' in a ? a.call.does : 'act' in a ? a.act.tool : 'grant' in a ? a.grant.act : 'ask', creature: a.creature, at: a.at, text: askText(a, nameOf), answer: 'yes', options: [],
-  why: 'call' in a ? a.call.why : 'act' in a ? a.act.why : 'grant' in a ? a.grant.right?.why ?? null : null, ...('grant' in a && a.grant.right ? { permit: permitOf(a.grant, nameOf) } : {}), see: '/api/asks', ...('call' in a ? { call: a.call } : {}), ...('grant' in a && a.grant.bring ? { bring: { ...a.grant.bring, name: nameOf(a.grant.bring.who) } } : {}),
+  why: 'call' in a ? a.call.why : 'act' in a ? a.act.why : 'grant' in a ? a.grant.right?.why ?? null : null, ...('grant' in a && a.grant.right ? { permit: permitOf(a.grant, nameOf) } : {}), ...('act' in a && a.always ? { always: alwaysOf(a.always, nameOf) } : {}), see: '/api/asks', ...('call' in a ? { call: a.call } : {}), ...('grant' in a && a.grant.bring ? { bring: { ...a.grant.bring, name: nameOf(a.grant.bring.who) } } : {}),
 })
 const workId = (w: Waiting) => `${w.id}-${w.plan ?? w.at}`
 const WORK: Record<Waiting['kind'], Wait['answer']> = { plan: 'yes', result: 'yes', question: 'words', stuck: 'words', yours: 'done', money: 'look', still: 'look' }
@@ -68,7 +68,7 @@ export const ofQuestion = (w: WordView & { of: number }): Wait => ({
 })
 
 /** What the person did with it, in a few words, as it stands in their conversation. Null when it was only put off or aside. */
-export function saidTo(w: Pick<Wait, 'from' | 'what' | 'permit'>, b: Record<string, unknown>, name = 'it'): string | null {
+export function saidTo(w: Pick<Wait, 'from' | 'what' | 'permit' | 'always'>, b: Record<string, unknown>, name = 'it'): string | null {
   // the words themselves stand in the conversation
   if (w.from === 'talk') return null
   const why = typeof b.why === 'string' && b.why.trim() && b.part !== true ? `: “${b.why.trim()}”` : ''
@@ -76,7 +76,10 @@ export function saidTo(w: Pick<Wait, 'from' | 'what' | 'permit'>, b: Record<stri
   if (b.done === true) return 'You did it'
   if (typeof b.yes !== 'boolean') return null
   // a permission: said so that it can be read alone, without the question
-  if (w.permit) return `${b.yes ? `You allowed ${name} to ${w.permit.title}${b.for === 'always' ? ', from now on' : w.permit.once ? '' : ', for a day'}` : `You didn’t allow ${name} to ${w.permit.title}`}${why}`
+  const some = b.yes ? w.permit?.parts?.filter((p) => !Array.isArray(b.acts) || b.acts.includes(p.id)).map((p) => p.short) : undefined, title = some?.length ? `${some.length > 1 ? `${some.slice(0, -1).join(', ')} and ` : ''}${some.at(-1)} without asking` : w.permit?.title
+  const from = b.yes && b.for === 'always' ? w.always?.find((x) => x.id === (b.scope ?? 'one')) : undefined
+  if (from) return `You allowed ${name} to ${from.say}, from now on${why}`
+  if (w.permit) return `${b.yes ? `You allowed ${name} to ${title}${b.for === 'always' ? ', from now on' : w.permit.once ? '' : ', for a day'}` : `You didn’t allow ${name} to ${w.permit.title}`}${why}`
   // the other two answers there are to "may I bring somebody"
   if (b.part === true) return 'You brought that one yourself, only to look'
   const [yes, no] = w.from === 'training' ? ['You kept it', 'You threw it away'] : w.from === 'body' ? ['You said yes', 'You said no'] : w.from === 'whiteboard' ? ['You said that it looks good', 'You asked for changes']
@@ -86,8 +89,8 @@ export function saidTo(w: Pick<Wait, 'from' | 'what' | 'permit'>, b: Record<stri
 
 /** The permission that such an answer gave, by its number on the Access page and until when it holds: it can be taken back
  *  from there. */
-export const gaveBy = (w: Pick<Wait, 'id' | 'permit'>, b: Record<string, unknown>, now: number): { grant: string; until: number | null } | null =>
-  (b.yes === true && w.permit && /^g[0-9a-f]{12}$/.test(w.id) && (b.for === 'always' || !w.permit.once) ? { grant: `a${w.id}`, until: b.for === 'always' ? null : now + 86_400_000 } : null)
+export const gaveBy = (w: Pick<Wait, 'id' | 'permit' | 'always'>, b: Record<string, unknown>, now: number): { grant: string; until: number | null } | null =>
+  (b.yes === true && b.for === 'always' && w.always && /^r\d{1,12}$/.test(w.id) ? { grant: `a${w.id}`, until: null } : b.yes === true && w.permit && /^g[0-9a-f]{12}$/.test(w.id) && (b.for === 'always' || !w.permit.once) ? { grant: `a${w.id}`, until: b.for === 'always' ? null : now + 86_400_000 } : null)
 
 // ---- answering
 const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|[cg][0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|k(\d{1,12})|([ne]\d{1,4}-\d{1,9}-\d{1,16})|(u\d{1,4}-[a-z-]{1,12}-\d{1,16})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/
@@ -159,7 +162,7 @@ async function answer(a: Answering, need: string, b: Record<string, unknown>): P
     return said(b.text === TRAIN ? { draft: await a.temp!.draft(w.creature, w.life) } : {})
   }
   if (host) { const r = a.host(host, need.slice(host.length + 1), b); if (!r) throw none(); return r }
-  if (ask && a.asks) { yesOf(b, ['why', 'part', 'for', 'choice']); return a.asks(ask, b) }
+  if (ask && a.asks) { yesOf(b, ['why', 'part', 'for', 'scope', 'acts', 'choice']); return a.asks(ask, b) }
   if (trial && a.training) return a.training(trial, yesOf(b))
   if (creature) {
     const r = a.body(Number(creature), Number(at), yesOf(b))

@@ -15,6 +15,7 @@ import { bringFile, roomWith, send as write } from './chat.js'
 import { askTraining, byId, clock, house, refresh, takeNeeds } from './house.js'
 import { colourOf, creature, GONE } from './creature.js'
 import { media } from './media.js'
+import { menuFor, openCx } from './menu.js'
 import { bare, question, rich } from './rich.js'
 import { fork, pill } from './strands.js'
 import { ago, date, when } from './time.js'
@@ -87,6 +88,10 @@ export const DECIDE = 'You decide.'
 /** Whether plain words are an answer to it, so that the box of a conversation can take them. */
 export const inWords = (it) => (it.wait ? it.wait.answer === 'words' && it.wait.from !== 'temp' && !it.wait.all && !it.wait.which : it.kind === 'wrote')
 
+/** What a yes to one act can allow from now on, each with what it does: the menu of its button, also with a right click on it. */
+const allows = new Map()
+menuFor('always', (el) => { const l = allows.get(el.dataset.key); return l ? { title: 'Don’t ask again, and let it', items: l.map((x, i) => ({ icon: ['check', 'people', 'again'][i] ?? 'check', text: x.text, key: String(i + 1), do: x.press })) } : null })
+
 /** The card. */
 export function needCard(cx, it, { link = false, fold = null, steps = '', boxed = false, done = say, back } = {}) {
   const s = stateOf(it.key), w = it.wait, busy = answering(it), words = s.words, place = placeOf(cx, it), id = w?.id ?? it.reason?.id, own = `nc-${it.key}`, set = (o) => { Object.assign(s, o); cx.draw() }
@@ -102,6 +107,13 @@ export function needCard(cx, it, { link = false, fold = null, steps = '', boxed 
   // a second press of a double click would answer the next one, which comes to stand in the same place
   const b = (text, fn, cls = '', off = false, label = null) => html`<button type="button" class=${`btn${cls}`} aria-label=${label} ?disabled=${busy || off} onclick=${(e) => { if (e.detail < 2) fn() }}>${text}</button>`
   let acts = '', field = null, body = ''
+  // one thing to allow is a press; several are a menu, as they differ in how far they reach
+  const alwaysButton = (l, why) => {
+    const press = (x) => tell({ yes: true, for: 'always', scope: x.id, ...why }, `${it.name} may ${x.say}, from now on.`)
+    if (l.length < 2) return b('Always allow', () => press(l[0]))
+    allows.set(it.key, l.map((x) => ({ text: x.text, press: () => press(x) })))
+    return html`<button type="button" class="btn" data-cx="always" data-key=${it.key} aria-haspopup="menu" ?disabled=${busy} onclick=${(e, t) => { const at = (t ?? e.currentTarget).getBoundingClientRect(); openCx(t ?? e.currentTarget, at.left, at.bottom + 6, at.top - 6) }}>Always allow${icon('M6 8l4 4 4-4', 16)}</button>`
+  }
   if (w?.all) {
     // several questions at once: each begins with what the agent would take, and one press answers all of them
     const a = s.all ??= w.all.map((q) => ({ text: q.choices ? '' : q.suggest ?? '', on: q.choices ? picked(q) : [], file: null, wrong: '', part: null }))
@@ -146,6 +158,12 @@ ${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check
     if (now) body = limitLines(now)
     acts = html`${b('Yes, let it train', () => tell({ yes: true, for: 'always', ...why }, `${it.name} may train its drafts. You see it in the Lab.`), ' pri')}${now ? b('Change the limits', () => void changeLimits().then(() => cx.draw())) : ''}${b('No', () => tell({ yes: false, ...why }, `You said no to ${it.name}.`))}`
     field = { label: 'Add a word' }
+  } else if (w?.permit?.parts) {
+    // several at once, as you want to be asked less: each can be left out
+    const text = words.trim(), why = text ? { why: text } : {}, off = s.off ??= [], on = w.permit.parts.filter((x) => !off.includes(x.id)), acts_ = on.length < w.permit.parts.length ? { acts: on.map((x) => x.id) } : {}
+    body = html`<ul class="ncw" role="group" aria-label="What it may do without asking">${w.permit.parts.map((x) => html`<li key=${x.id}><label><input type="checkbox" ?checked=${!off.includes(x.id)} ?disabled=${busy} onchange=${(_e, t) => set({ off: t.checked ? off.filter((y) => y !== x.id) : [...off, x.id] })}><span>${x.text}</span></label></li>`)}</ul>`
+    acts = html`${b('Always allow', () => tell({ yes: true, for: 'always', ...acts_, ...why }, `${it.name} doesn’t ask for that any more.`), ' pri', !on.length)}${b('Allow for a day', () => tell({ yes: true, for: 'day', ...acts_, ...why }, `${it.name} doesn’t ask for that today.`), '', !on.length)}${b('No', () => tell({ yes: false, ...why }, `You said no to ${it.name}.`))}`
+    field = { label: 'Add a word' }
   } else if (w?.permit) {
     const text = words.trim(), why = text ? { why: text } : {}, may = `${it.name} may ${w.permit.title}`
     acts = html`${b(w.permit.once ? 'Allow' : 'Allow for a day', () => tell({ yes: true, for: 'day', ...why }, `${may}${w.permit.once ? '' : ', for a day'}.`), ' pri')}${w.permit.always ? b('Always allow', () => tell({ yes: true, for: 'always', ...why }, `${may}, from now on.`)) : ''}${b('No', () => tell({ yes: false, ...why }, `You said no to ${it.name}.`))}`
@@ -153,7 +171,7 @@ ${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check
   } else if (w?.answer === 'yes') {
     const plain = w.from === 'training' || w.from === 'body', board = w.from === 'whiteboard', text = words.trim(), why = text && !plain ? { why: text } : {}
     const [yes, no] = board ? ['Looks good', 'Ask for changes'] : w.from === 'training' ? ['Keep it', 'Throw it away'] : w.from === 'body' ? ['Yes, let it', 'Stay as it is'] : w.what === 'plan' ? ['Start', 'Change the plan'] : w.what === 'result' ? ['Take it', 'Change something'] : ['Yes', noOf(w)]
-    acts = html`${w.onlyNo ? '' : yesesOf(w, yes).map(([label, body], i) => b(label, () => tell({ ...body, ...why }, board ? `You told ${it.name} that it looks good.` : `You said yes to ${it.name}.`), i ? '' : ' pri', !seen))}${w.bring ? b('Only to look', () => bringToLook(cx, it, { done: past })) : ''}${b(no, () => (w.needsWhy && !text ? need() : tell({ yes: false, ...why }, w.needsWhy ? `${it.name} was told what should change.` : `You said no to ${it.name}.`)))}${board ? html`<a class="btn" href=${place[1]}>Open the whiteboard</a>` : ''}`
+    acts = html`${w.onlyNo ? '' : yesesOf(w, yes).map(([label, body], i) => b(label, () => tell({ ...body, ...why }, board ? `You told ${it.name} that it looks good.` : `You said yes to ${it.name}.`), i ? '' : ' pri', !seen))}${w.always?.length ? alwaysButton(w.always, why) : ''}${w.bring ? b('Only to look', () => bringToLook(cx, it, { done: past })) : ''}${b(no, () => (w.needsWhy && !text ? need() : tell({ yes: false, ...why }, w.needsWhy ? `${it.name} was told what should change.` : `You said no to ${it.name}.`)))}${board ? html`<a class="btn" href=${place[1]}>Open the whiteboard</a>` : ''}`
     if (!plain) field = { label: w.needsWhy ? 'What should change' : 'Add a word', wrong: 'Say what should change, so that it can do better.' }
     // what was handed in stands on the card: it is looked at and heard here, without a way to the project first
     if (w.result) body = html`<div class="ncr">${w.result.text ? html`<div class="tbg">${rich(w.result.text)}</div>` : ''}${w.result.files.length ? media(w.result.files) : ''}</div>`
@@ -189,9 +207,9 @@ ${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check
   // the words of an agent have their form; those of the app are one sentence
   const agents = w ? w.from === 'talk' || w.answer === 'words' : it.kind === 'wrote', title = (x) => html`<h2 class="nct">${x}</h2>`
   return html`<article class=${`nc ${say_.tone}`} key=${it.key} aria-label=${`${it.name}, ${say_.says}`}>${cardHead({ id: it.id, name: it.name, line: about, word: say_.says, tone: say_.tone, asleep: it.kind === 'failed', fold, steps })}
-${w?.permit || !agents ? title(w?.permit ? `${it.name} wants to ${w.permit.title}` : it.text) : question(it.text, title)}${stopsLine(w?.stops)}${it.why ? html`<p class="sf ncy">${it.why}</p>` : ''}${w?.permit ? html`<ul class="ncp">${w.permit.can.map((x) => html`<li key=${x}>${icon('check', 16)}<span>${x}</span></li>`)}${w.permit.not ? html`<li key="not" class="no">${icon('close', 16)}<span>${w.permit.not}</span></li>` : ''}</ul>` : ''}${w?.with ? media(w.with) : ''}${did_ ? html`<ul class="mn ncx">${did_.map((x) => html`<li key=${`${x.kind} ${x.subject}`}>${x.subject}${x.parts ? html`<span class="sm"> with ${x.parts === 1 ? 'one thing' : `${x.parts} things`} it started or wrote</span>` : ''}</li>`)}${it.reason.acts > did_.length ? html`<li key="more">and ${it.reason.acts - did_.length} more</li>` : ''}</ul>` : ''}${it.seenAt ? html`<p class="sm">As it was at ${when(it.seenAt)}, its computer doesn’t answer now.</p>` : ''}
+${w?.permit || !agents ? title(w?.permit ? `${it.name} wants to ${w.permit.title}` : it.text) : question(it.text, title)}${stopsLine(w?.stops)}${it.why ? html`<p class="sf ncy">${it.why}</p>` : ''}${w?.permit?.parts ? '' : w?.permit ? html`<ul class="ncp">${w.permit.can.map((x) => html`<li key=${x}>${icon('check', 16)}<span>${x}</span></li>`)}${w.permit.not ? html`<li key="not" class="no">${icon('close', 16)}<span>${w.permit.not}</span></li>` : ''}</ul>` : ''}${w?.with ? media(w.with) : ''}${did_ ? html`<ul class="mn ncx">${did_.map((x) => html`<li key=${`${x.kind} ${x.subject}`}>${x.subject}${x.parts ? html`<span class="sm"> with ${x.parts === 1 ? 'one thing' : `${x.parts} things`} it started or wrote</span>` : ''}</li>`)}${it.reason.acts > did_.length ? html`<li key="more">and ${it.reason.acts - did_.length} more</li>` : ''}</ul>` : ''}${it.seenAt ? html`<p class="sm">As it was at ${when(it.seenAt)}, its computer doesn’t answer now.</p>` : ''}
 ${more ? html`<div class="ncv">${whole?.wrong ? html`<p role="alert">${whole.wrong}</p><button type="button" class="tx" onclick=${() => { void fetchWhole(cx, it); cx.draw() }}>Try again</button>` : seen ? whole?.is ?? '' : html`<div class="sk" role="status" style="height:90px"><span class="vh">Loading</span></div>`}</div>` : ''}
-${body}${acts ? html`<div class="tg ncb">${acts}</div>` : ''}${busy ? html`<p class="sm" role="status">Working on it. It stays here until it is done.</p>` : ''}${w?.permit && !w.permit.trains && !busy ? html`<p class="sm">${[w.permit.once ? '“Allow” is for this one.' : '', w.permit.always ? '“Always allow” holds until you take it back.' : ''].filter(Boolean).join(' ')}</p>` : ''}${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
+${body}${w?.permit?.parts ? html`<p class="sm">${w.permit.not}</p>` : ''}${acts ? html`<div class="tg ncb">${acts}</div>` : ''}${busy ? html`<p class="sm" role="status">Working on it. It stays here until it is done.</p>` : ''}${w?.permit && !w.permit.trains && !w.permit.parts && !busy ? html`<p class="sm">${[w.permit.once ? '“Allow” is for this one.' : '', w.permit.always ? '“Always allow” holds until you take it back.' : ''].filter(Boolean).join(' ')}</p>` : ''}${w?.onlyNo ? html`<p class="sm">It is kept as it is, so nothing can be added.</p>` : ''}
 ${wide ? html`<form onsubmit=${(e) => { e.preventDefault(); field.send?.() }}><label class="vh" for=${own}>${field.label}</label><div class="ncf"><textarea id=${own} rows="1" maxlength="1000" placeholder=${field.label} aria-describedby=${`${own}-e`} value=${words} oninput=${(_e, t) => { s.words = t.value; if (s.bare && t.value.trim()) s.bare = false; cx.draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && field.send) { e.preventDefault(); if (!busy && !e.repeat) field.send() } }}></textarea>${field.send ? html`<button type="submit" class="btn pri" ?disabled=${busy}>Send</button>` : ''}</div><p id=${`${own}-e`} class="nwe" role="alert">${s.bare ? field.wrong : ''}</p></form>` : ''}
 ${foot.length ? html`<div class="ncm">${foot}</div>` : ''}</article>`
 }

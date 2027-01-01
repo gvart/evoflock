@@ -97,7 +97,7 @@ export function accessPages({ ask, json, readBody, log, house, settle }: Needs) 
     const agent = /^\/api\/access\/agents\/(\d{1,9})$/.exec(path)?.[1]
     if (method === 'GET' && agent) { await one(res, Number(agent)); return true }
     const id = /^\/api\/access\/policies\/(p[0-9a-f]{8})$/.exec(path)?.[1]
-    const grant = /^\/api\/access\/grants\/(ag[0-9a-f]{12})$/.exec(path)?.[1]
+    const grant = /^\/api\/access\/grants\/(ag[0-9a-f]{12}|ar\d{1,12})$/.exec(path)?.[1]
     const level = /^\/api\/access\/levels\/(l[0-9a-f]{8})$/.exec(path)?.[1]
     const commandOf = (b: Record<string, unknown>): AccessCommand | null =>
       path === '/api/access/levels' ? (method === 'POST' ? { do: 'access-level-set', set: b } : null)
