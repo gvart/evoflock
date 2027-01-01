@@ -542,9 +542,8 @@ test('in a room of more each has its face and its name in its colour, large and 
   await expect(front(page)).toContainText('The other is slow.')
   const rows = page.locator('.tl > .grw'), row = (text: string) => rows.filter({ hasText: text })
   await expect(rows).toHaveCount(4)
-  // all begin at the same edge, and no braid runs beside them
+  // all begin at the same edge
   expect(new Set(await rows.locator('.tbg').evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().left)))).size).toBe(1)
-  await expect(page.locator('.tkb')).toHaveCount(0)
   for (const [text, name, face] of [['Which clock', 'You', '.tyou'], ['The one at', 'Alba', '.cr'], ['The other', 'Moss', '.cr']] as const) {
     await expect(row(text).locator('.gnm')).toHaveText(name)
     await expect(row(text).locator(`.gav ${face}`)).toBeVisible()
@@ -569,17 +568,19 @@ test('in a room of more each has its face and its name in its colour, large and 
   expect(wrong).toEqual([])
 })
 
-test('with one alone, yours stand to the right on another ground than theirs, large and small', async ({ page }) => {
+test('with one alone it reads the same: a face and a name for each, all at one edge, yours on another ground, large and small', async ({ page }) => {
   const wrong = await enter(page), r = { id: await page.evaluate(() => import('/lib/chat.js' as string).then((m) => m.roomWith(1).id)) as number }
   await api(page, 'POST', `/chat/rooms/${r.id}/messages`, { text: 'Which clock is right?' })
   await page.evaluate((id) => { location.hash = `#/talk/${id}` }, r.id)
   house.brain(1, (db) => db.prepare("INSERT INTO messages (direction, text, at) VALUES ('out', ?, ?)").run('The one at the harbour.\n\nThe other is slow.', Date.now()))
   await expect(front(page)).toContainText('The one at the harbour.')
-  const look = (at: string) => page.locator(at).last().evaluate((e) => { const b = e.getBoundingClientRect(), p = e.closest('ol, .ldl')!.getBoundingClientRect(); return { left: b.left - p.left, right: p.right - b.right, ground: getComputedStyle(e).backgroundColor } })
-  const mine = await look('.tl > .mine .tbu'), theirs = await look('.tl > li[data-id]:not(.mine) .tbu')
-  expect(mine.right).toBeLessThan(theirs.right)
-  expect(theirs.left).toBeLessThan(mine.left)
+  const look = (at: string) => page.locator(at).last().evaluate((e) => ({ left: Math.round(e.getBoundingClientRect().left), ground: getComputedStyle(e.closest('.grw, .ldm')!).backgroundColor }))
+  const mine = await look('.tl > .mine .tbg'), theirs = await look('.tl > .grw:not(.mine) .tbg')
+  expect(mine.left).toBe(theirs.left)
   expect(mine.ground).not.toBe(theirs.ground)
+  await expect(page.locator('.tl > .mine').last().locator('.gnm')).toHaveText('You')
+  await expect(page.locator('.tl > .grw:not(.mine)').last().locator('.gnm')).toHaveText('Alba')
+  await expect(page.locator('.tl > .grw:not(.mine)').last().locator('.gav .cr')).toBeVisible()
   // the small chat at the edge
   await page.evaluate(() => { location.hash = '#/c/1' })
   await expect(page.getByRole('heading', { name: /^Alba is/ })).toBeVisible()
@@ -587,8 +588,7 @@ test('with one alone, yours stand to the right on another ground than theirs, la
   await expect(page.locator('.ldm.me .ldb').last()).toHaveText('Which clock is right?')
   await page.waitForTimeout(600)
   const small = await look('.ldm.me .ldb'), other = await look('.ldm[role=article]:not(.me) .ldb')
-  expect(small.right).toBeLessThan(other.right)
-  expect(other.left).toBeLessThan(small.left)
+  expect(small.left).toBe(other.left)
   expect(small.ground).not.toBe(other.ground)
   // the lines it wrote stay lines
   expect(await page.locator('.ldm[role=article]:not(.me) .ldb').last().evaluate((e) => (e as HTMLElement).innerText)).toContain('harbour.\n\nThe other')

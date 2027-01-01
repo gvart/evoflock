@@ -153,10 +153,10 @@ function headOf(f) {
   return html`<pre class="k-cd k-mono" aria-label="How it begins">${t.trimEnd().split(/\r?\n/).slice(0, LINES).map((x, i) => html`<span><i>${i + 1}</i>${x.slice(0, 160)}\n</span>`)}</pre>`
 }
 const agents = (f) => isAgentFile(f) || isTeamFile(f) || isLookFile(f)
-/** Whether what came with a message stands under it as cards. In a room of more it stays in the row of who sent it, and what
+/** Whether what came with a message stands under it as cards. In a room of more it stays as it was sent, and what
  *  belongs to answers or was said aloud stays in the message. */
 export const isWork = (m) => m.creature !== null && !m.gone && !m.asks && m.files.length > 0 && roomOf(m.room)?.kind === 'one' && !m.files.some((f) => /^voice-[\d-]+\.(weba|m4a|ogg)$/.test(f.name))
-/** The cards: one for each film, one for all pictures, and one for the rest. `act`: { keep, change }. */
+/** The cards: one for each film, one for all pictures, and one for the rest. Whose they are stands over them, at the message. `act`: { keep, change }. */
 export function workCards(m, act) {
   const by = (k) => m.files.filter((f) => sort(f) === k && !agents(f)), films = by('film'), pics = by('pic'), snds = by('snd'), docs = by('file'), own = m.files.filter(agents), one = docs.length === 1 && !snds.length ? docs[0] : null
   const c = [
@@ -167,5 +167,5 @@ export function workCards(m, act) {
   ]
   // what can be done is about the message, so it stands once, under the last of them
   const acts = (x) => html`<div class="k-acts">${x.first ?? ''}<button type="button" class="btn xs" aria-pressed=${String(m.pinned)} onclick=${act.keep}>${m.pinned ? html`${icon('check', 14)}Kept` : 'Keep it'}</button><button type="button" class="btn xs" onclick=${act.change}>Say what to change</button></div>`
-  return html`<div class="tws" key="works">${c.map((x, i) => html`<article class="k-up twk" key=${x.key} aria-label=${`${m.name ?? 'Someone'} sent ${x.name}`}>${x.top}<div class="k-in">${whose({ sign: face(m.creature), name: nameOf(byId(m.creature)) || m.name || 'Someone', from: `sent this, ${at(m.at)}${x.size ? `, ${x.size}` : ''}` })}<h3>${x.name}</h3>${x.body}${i === c.length - 1 ? acts(x) : ''}</div></article>`)}${own.length ? media(m.files.filter((f) => agents(f))) : ''}</div>`
+  return html`<div class="tws" key="works">${c.map((x, i) => html`<article class="k-up twk" key=${x.key} aria-label=${`${m.name ?? 'Someone'} sent ${x.name}`}>${x.top}<div class="k-in"><h3>${x.name}${x.size ? html` <small>${x.size}</small>` : ''}</h3>${x.body}${i === c.length - 1 ? acts(x) : ''}</div></article>`)}${own.length ? media(m.files.filter((f) => agents(f))) : ''}</div>`
 }

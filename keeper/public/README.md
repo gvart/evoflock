@@ -71,7 +71,7 @@ export default {
 | `lib/work-card.js` | `workCard(id, name)`: a project in the conversation it began in, as a card; `stepNow` |
 | `pages/talk-cards.js` | cards of Talk: `jobCard` (a job of the one you talk with), `askCard` (a question, answered on the card), `workCards` (films, pictures and files under the words they came with; in a talk with one agent only) |
 | `lib/agent-card.js` | `agentCard(file, plain)`: a .genome file that was sent: it leads to the draft in the app, and only where that is not known can it be woken from there; `media` draws it |
-| `goesOn` in `lib/chat-parts.js` | a room of more is a list like Slack's: a face, the name in the agent's colour (`.gnm`) and the time over what one says in a row, large and small. A talk with one alone keeps its bubbles and the braid |
+| `goesOn` in `lib/chat-parts.js` | every talk is a list like Slack's: a face, the name in the agent's colour (`.gnm`) and the time over what one says in a row, large and small |
 | `lib/chat-state.js` | the line above the message box: what becomes of your last words |
 | `lib/jar.js` | `await spend(button, { about, go })` before anything that costs money. Never a price on a button |
 | `lib/menu.js` | `menuFor('belief', (el) => ({ title, items }))` with `data-cx="belief"`: the right-click menu |

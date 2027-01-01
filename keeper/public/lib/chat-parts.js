@@ -25,7 +25,7 @@ export function freshFrom(l, missed, last, orElse = null) {
 const WAVE = `M0 3${' q3 -4 6 0 t6 0'.repeat(170)}`, wave = () => html`<svg aria-hidden="true"><path d=${WAVE} fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`
 export const newLine = (tag = 'li') => { const in_ = html`${wave()}<span>New</span>${wave()}`; return tag === 'li' ? html`<li class="nwl8" key="new">${in_}</li>` : html`<div class="nwl8" key="new">${in_}</div>` }
 
-/** In a room of more: whether this goes on what the same one said just before, so that it needs no head of its own. Whatever
+/** Whether this goes on what the same one said just before, so that it needs no head of its own. Whatever
  *  a head has to tell (whom it answers, who alone gets it, that it was changed) gives it one. */
 export const goesOn = (m, was) => was?.kind === 'said' && String(m.creature) === String(was.creature) && m.at - was.at < 5 * MIN && dayKey(m.at) === dayKey(was.at) && !was.only
   && !(m.answers || m.only || m.aside || m.about || m.passed || m.editedAt || m.pinned || m.ask || m.asks)

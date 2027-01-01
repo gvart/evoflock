@@ -1,5 +1,5 @@
-// Talk: every room of yours, large. What was said is a list with one thing in front; beside it the braid of voices, what
-// belongs to it, and who is in the room. The rooms and words are those of the small chat (lib/chat.js).
+// Talk: every room of yours, large. What was said is a list with one thing in front; beside it what belongs to that, and who
+// is in the room. The rooms and words are those of the small chat (lib/chat.js).
 //
 // What an agent waits for has one line where it was asked, and is answered in the box where you write (lib/waiting.js).
 //
@@ -27,9 +27,8 @@ import { placeOf } from '../lib/places.js'
 import { stays } from '../lib/stay.js'
 import { clock, date, dayKey, DAY, weekday, when } from '../lib/time.js'
 import { did, icon, isPhone, say } from '../lib/ui.js'
-import { draw, html } from '../lib/view.js'
+import { html } from '../lib/view.js'
 import { href } from '../routes.js'
-import { braid } from './talk-braid.js'
 import { catchUp, holds, lens, missed } from './talk-lens.js'
 import { askCard, isWork, jobCard, jobsIn, loadJobs, workCards } from './talk-cards.js'
 import { all, appMark, closedRoom, faces, findDialog, homeRoom, inOrder, night, openRoom, passOn, roomDialog, rooms, who } from './talk-parts.js'
@@ -161,7 +160,6 @@ const open = (cx, k) => { cx.state.menu = cx.state.menu === k ? '' : k; cx.draw(
 
 // ---- how it is drawn
 const named = (m) => (m.creature === null ? 'You' : nameOf(byId(m.creature)) || m.name || 'Someone')
-const toWhom = (m) => (m.creature === null ? 'you' : named(m))
 const plain = (m) => (m.gone ? 'taken back' : bare(m.text) || m.files.map((f) => f.name).join(', '))
 const event = (m) => (m.kind === 'came' ? `${m.name} came in` : m.kind === 'went' ? `${m.name} left` : m.kind === 'named' ? `The room is called ${m.text} now` : m.kind === 'closed' ? 'The room was closed' : m.text)
 function events(l) {
@@ -173,8 +171,6 @@ function events(l) {
 /** What was between you and one alone, in a room of more. */
 const alone = (m) => (m.only ? html` <b class="tol">only to ${m.creature === null ? m.only.name ?? 'one of them' : 'you'}</b>` : '')
 const star = () => html`<span role="img" aria-label="Kept" class="tkp">${icon('star', 16, 2)}</span>`
-/** The faces on one that is not in front: small, to look at. */
-const felt = (m) => (m.faces.length ? html` <span class="tft" role="img" aria-label=${`Felt: ${m.faces.map((f) => f.face).join(', ')}`}>${m.faces.slice(0, 4).map((f) => face(f.face, 20))}</span>` : '')
 /** A button of a card that gives work: its words go into the box of that chat, for the person to read, change and send. Nothing starts by the press alone. */
 const giveJob = (cx, m, text) => { const d = draftOf(m.room); d.text = d.text?.trim() ? `${d.text.trimEnd()}\n${text}` : text; cx.draw(); box(cx) }
 const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${aloud(m) ? media(m.files) : ''}${m.did?.report ? reportCard(m) : m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>${linkCards(m.text, () => cx.draw(), { sign, job: (words) => giveJob(cx, m, words) })}` : ''}${choices(m)}${aloud(m) || isWork(m) ? '' : media(others(m))}`}`
@@ -186,8 +182,7 @@ const panelOf = (cx, it, m, open_) => panel(m, {
 })
 /** What an agent sent stands under its words as cards; without words the cards are all there is. */
 const worksOf = (cx, m) => (isWork(m) ? workCards(m, { keep: () => keep(m), change: () => answer(cx, m) }) : '')
-const wordless = (m) => isWork(m) && !m.text && !m.answers
-/** What can be done with the one in front; `small`: only the signs, in a room on a wide window. */
+/** What can be done with the one in front; `small`: only the signs, on a wide window. */
 function acts(cx, S, m, up, small) {
   const b = (text, pic, go_, o = {}) => html`<button type="button" class=${`acb${o.on ? ' on' : ''}`} aria-label=${text} data-tip=${small ? text : null} aria-pressed=${o.pressed ?? null} aria-expanded=${o.open ?? null} onclick=${go_}>${icon(pic, 18, o.thick)}${small || o.bare ? '' : text}</button>`
   return html`<div class="tac">${b('Answer', 'undo', () => answer(cx, m))}${b('Feel', 'smile', () => open(cx, 'feel'), { open: String(S.menu === 'feel') })}${b(m.pinned ? 'Kept' : 'Keep', 'star', () => keep(m), { pressed: String(m.pinned), on: m.pinned })}${b('More', 'more', () => open(cx, 'more'), { open: String(S.menu === 'more'), bare: true, thick: 2.4 })}
@@ -195,24 +190,18 @@ ${S.menu === 'feel' ? html`<div class=${`flo tff${up ? ' up' : ''}`} key="feel" 
 ${S.menu === 'more' ? html`<div class=${`flo tmm${up ? ' up' : ''}`} key="more" role="group" aria-label="More">${more(cx, m).map((i) => html`<button type="button" class=${`mi${i.bad ? ' bad' : ''}`} onclick=${i.do}>${icon(i.icon, 18)}${i.text}</button>`)}</div>` : ''}</div>`
 }
 /** What they felt, each with its number, to press. */
-const feltBy = (cx, m, w = 30) => (m.faces.length ? html`<ul class="tfa" aria-label="What they felt">${m.faces.map((f) => { const names = f.who.map((x) => (x === 0 ? 'you' : nameOf(byId(x)) || 'someone')); return html`<li key=${f.face}><button type="button" aria-pressed=${String(f.who.includes(0))} aria-label=${`${f.face}, ${all(names)}`} data-tip=${all(names)} onclick=${() => feel(cx, m, f.face)}>${face(f.face, w)}<span>${f.who.length}</span></button></li>` })}</ul>` : '')
+const feltBy = (cx, m, w) => (m.faces.length ? html`<ul class="tfa" aria-label="What they felt">${m.faces.map((f) => { const names = f.who.map((x) => (x === 0 ? 'you' : nameOf(byId(x)) || 'someone')); return html`<li key=${f.face}><button type="button" aria-pressed=${String(f.who.includes(0))} aria-label=${`${f.face}, ${all(names)}`} data-tip=${all(names)} onclick=${() => feel(cx, m, f.face)}>${face(f.face, w)}<span>${f.who.length}</span></button></li>` })}</ul>` : '')
 const touches = (S, m) => !m.gone && !roomOf(S.room)?.closed
-function inFront(cx, S, M, x, up) {
-  const m = x.m, to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m
-  return html`<div class="fc8" key="front" aria-current="true" tabindex="-1" data-cx="said" data-id=${m.id}><div class=${wordless(m) ? 'vh' : 'tbu'}><p class="sm"><b>${named(m)}</b> ${m.answers ? html`to ${to ? toWhom(to) : m.answers.name ?? 'you'} ` : ''}${when(m.at)}${told(m)}${alone(m)}${m.pinned ? star() : ''}</p>${spoken(cx, m)}</div>${worksOf(cx, m)}
-${feltBy(cx, m)}
-${touches(S, m) ? acts(cx, S, m, up, false) : ''}</div>`
-}
 const told = (m) => `${m.about ? ` about “${m.about}”` : ''}${m.passed ? ', passed on' : ''}${m.editedAt ? ', said better' : ''}${m.aside ? ', aside' : ''}`
-/** A room of more reads like a list: the face and the name of who speaks, in its colour, and under them all it said in a row. */
-function inRoom(cx, S, M, x, on, up, was) {
+/** Every talk reads like a list: the face and the name of who speaks, in its colour, and under them all it said in a row. */
+function said(cx, S, M, x, on, up, was) {
   const m = x.m, phone = isPhone(), asides = (M.asides.get(m.id) ?? []).length, has = m.gone ? '' : holds(m, asides), on_ = !has && goesOn(m, was), at = clock(m.at)
   const go_ = () => go(cx, m.id), first = (f) => () => { go_(); f() }
   const head = html`<b class="gnm">${named(m)}</b> <span class="gat">${at}${told(m)}${has ? `, ${has}` : ''}</span>${alone(m)}${m.pinned ? star() : ''}`
   const top = on ? html`<p class=${`sm gmh${on_ ? ' vh' : ''}`}>${head}</p>` : on_ ? html`<button type="button" class="gti" aria-label=${`${named(m)}, ${at}`} onclick=${go_}>${at}</button>` : html`<button type="button" class="sm gmh frh" onclick=${go_}>${head}</button>`
-  const body = html`${top}${spoken(cx, m)}${feltBy(cx, m, 22)}`
+  const body = html`${top}${spoken(cx, m)}${worksOf(cx, m)}${feltBy(cx, m, 22)}`
   const words_ = on ? html`<div class="fc8 gwd" key="front" aria-current="true" tabindex="-1" data-cx="said" data-id=${m.id}>${body}${touches(S, m) ? acts(cx, S, m, up, !phone) : ''}</div>`
-    : html`<div class="fr8 gwd" key="far" data-cx="said" data-id=${m.id} onclick=${(e) => { if (!e.target.closest('a, button, video, input, pre, .rtb') && getSelection().isCollapsed) go_() }}>${body}${!phone && touches(S, m) ? html`<div class="tac gho">${[['Answer', 'undo', () => answer(cx, m)], ['Feel', 'smile', () => open(cx, 'feel')], ['More', 'more', () => open(cx, 'more')]].map(([text, pic, f]) => html`<button type="button" class="acb" tabindex="-1" aria-label=${text} data-tip=${text} onclick=${first(f)}>${icon(pic, 18, pic === 'more' ? 2.4 : undefined)}</button>`)}</div>` : ''}</div>`
+    : html`<div class="fr8 gwd" key="far" data-cx="said" data-id=${m.id} onclick=${(e) => { if (!e.target.closest('a, button, video, input, pre, .rtb, .tws') && getSelection().isCollapsed) go_() }}>${body}${!phone && touches(S, m) ? html`<div class="tac gho">${[['Answer', 'undo', () => answer(cx, m)], ['Feel', 'smile', () => open(cx, 'feel')], ['More', 'more', () => open(cx, 'more')]].map(([text, pic, f]) => html`<button type="button" class="acb" tabindex="-1" aria-label=${text} data-tip=${text} onclick=${first(f)}>${icon(pic, 18, pic === 'more' ? 2.4 : undefined)}</button>`)}</div>` : ''}</div>`
   return html`<li key=${x.id} data-id=${x.id} class=${`grw ${on ? 'on' : 'far'}${on && S.at !== null ? ' sel' : ''}${on_ ? ' gon' : ''}${m.creature === null ? ' mine' : ''}`} style=${`--k:${m.creature === null ? 'var(--acc)' : colourOf(byId(m.creature) ?? { id: m.creature })}`}><span class="gav" aria-hidden="true">${on_ ? '' : who(m.creature, 38)}</span>${words_}${on && phone && !S.cat ? html`<div class="lin">${lens(S, m, roomOf(S.room), M.asides.get(m.id) ?? [])}</div>` : ''}</li>`
 }
 function moment(cx, S, M, x, on, up, was) {
@@ -228,11 +217,7 @@ function moment(cx, S, M, x, on, up, was) {
   if (x.was) return html`<li class="tev" key=${x.id}>${events(x.was)}</li>`
   // a question that was answered is one line, until it is pressed; which of two works was whose is worth the room
   if (x.m.asks && !x.m.asks.open && !x.m.asks.which && !on && !x.m.gone) return html`<li class="tnc" key=${x.id} data-id=${x.id}><button type="button" class="wsk ok" onclick=${() => go(cx, x.id)}>${icon('check', 16)}<span class="el"><b>${named(x.m)}</b> asked: ${plain(x.m)}</span></button></li>`
-  if (roomOf(S.room)?.kind === 'room') return inRoom(cx, S, M, x, on, up, was)
-  const m = x.m, side = M.asides.get(m.id) ?? [], has = m.gone ? '' : holds(m, side.length), to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m
-  const bead = phone ? html`<span class="bn8" aria-hidden="true">${on ? who(m.creature, 40) : html`<i></i>`}</span>` : ''
-  const words_ = on ? inFront(cx, S, M, x, up) : html`<div class=${wordless(m) ? 'fr8 twn' : 'fr8 tbu'} key="far" data-cx="said" data-id=${m.id} onclick=${(e) => { if (!e.target.closest('a, button, video, input, pre, .rtb') && getSelection().isCollapsed) go(cx, m.id) }}><button type="button" class="sm frh" onclick=${() => go(cx, m.id)}>${named(m)}${to ? ` to ${toWhom(to)}` : ''}, ${when(m.at)}${has ? `, ${has}` : ''}${alone(m)}${m.pinned ? star() : ''}${felt(m)}</button>${spoken(cx, m)}</div>${worksOf(cx, m)}`
-  return html`<li key=${x.id} data-id=${x.id} class=${`${on ? 'on' : 'far'}${m.creature === null ? ' mine' : ''}`} style=${`--k:${m.creature === null ? 'var(--acc)' : colourOf(byId(m.creature) ?? { id: m.creature })}`}>${bead}${words_}${on && phone && !S.cat ? html`<div class="lin">${lens(S, m, roomOf(S.room), side)}</div>` : ''}</li>`
+  return said(cx, S, M, x, on, up, was)
 }
 let me = null // how the person wants to be called
 /** A talk with nothing in it yet. The one that looks after the home begins: it is who a new home is first seen with. */
@@ -319,7 +304,7 @@ function toLine(cx, view, bring) {
   // no longer at the end: a new word doesn't take it away
   if (S.stay.scrolled(view)) cx.draw()
 }
-/** Keeps what is read where it is, brings what was chosen to where it can be read, and draws the braid beside the list. */
+/** Keeps what is read where it is, and brings what was chosen to where it can be read. */
 function place(cx) {
   const S = cx.state, phone = isPhone()
   // the box is as high as what is open in it, and the words end over it
@@ -336,18 +321,10 @@ function place(cx) {
   const x = front(S, M), newest = x === M.said.at(-1), rows = [...cx.el.querySelectorAll('.tl > li[data-id]:not(.tnc)')], cards = [...cx.el.querySelectorAll('.tl > .tnc[data-id]')], go_ = S.go
   S.go = null
   if (go_ !== null) S.stay.end = newest
-  const moved = S.stay.drawn(view, [...rows, ...cards], { room: `${S.room} ${phone}`, last: M.said.at(-1).id, from: head, hold: go_ ?? S.card })
+  S.stay.drawn(view, [...rows, ...cards], { room: `${S.room} ${phone}`, last: M.said.at(-1).id, from: head, hold: go_ ?? S.card })
   // one that was chosen and can be seen whole stays there
   if (go_ !== null && !newest) { const top = bring(li); if (top !== null) S.stay.glide(view, top) }
   toLine(cx, view, bring)
-  // a room of more has faces beside its words, and no braid
-  if (phone || !cx.el.querySelector('.tkb')) return
-  const inner = cx.el.querySelector('.tkn'), layer = cx.el.querySelector('.tkb'), wide = layer.offsetWidth, r = roomOf(S.room), off = inner.getBoundingClientRect().top
-  const spoke = [...new Set([...(r.kind === 'one' ? [r.creature] : r.members.map((m) => m.creature)), ...M.said.map((s) => s.m.creature)].filter((id) => id !== null).map(String))]
-  // the waves of the braid stay beside the words they were beside
-  if (Math.abs(moved) > 40) S.wave = (S.wave ?? 0) - moved
-  const beads = rows.map((e) => { const s = M.said.find((q) => q.id === Number(e.dataset.id)), focus = e.classList.contains('on'); return { id: s.id, voice: String(s.m.creature ?? 0), y: e.getBoundingClientRect().top - off + (focus ? 38 : 27), size: focus ? 20 : 12, to: s.m.answers?.id ?? null, focus } })
-  draw(layer, braid({ rows: beads, wide, height: inner.offsetHeight, shift: S.wave ?? 0, voices: [...spoke.map((id) => ({ id, colour: colourOf(byId(id) ?? { id }) })), { id: '0', colour: 'var(--acc)' }] }))
 }
 /** The list moves under the hand; older words come before its top is reached. */
 function scrolled(cx, view) {
@@ -389,8 +366,8 @@ function tools_(cx) {
 function itself(cx, S, phone) {
   const B = boxOf(cx, S, APP), l = linesIn(APP), title = html`<h1 class="vh">Evoflock</h1>`
   const words_ = html`${l.length ? html`<ol class="tl">${l.map((it) => html`<li class="tnc" key=${it.key} data-id=${idOf(it)}>${lineOf(it, { on: isOpen(S, APP, it), open: () => { wantWait(S, idOf(it)); cx.draw() } })}</li>`)}</ol>` : html`<div class="tno"><p class="tbg">Nothing waits here.</p></div>`}`, foot = html`<div class="tcm" key="app"><div class="cmp bare">${B.html}</div></div>`
-  return phone ? html`<div class="tkph">${title}${words_}${foot}</div>`
-    : html`<div class="tk8">${night()}<div class="tkmn">${title}<section class="tks" aria-label="What waits" tabindex="0"><div class="tkn">${words_}</div></section>${foot}</div></div>`
+  return phone ? html`<div class="tkph grp">${title}${words_}${foot}</div>`
+    : html`<div class="tk8 grp">${night()}<div class="tkmn">${title}<section class="tks" aria-label="What waits" tabindex="0"><div class="tkn">${words_}</div></section>${foot}</div></div>`
 }
 
 export default {
@@ -434,11 +411,11 @@ export default {
     const over = S.drag ? html`<div class="tdr" key="drag"><span class="dpo" aria-hidden="true"><i></i><i></i><i></i>${icon('plus', 54, 1.8)}</span><b>Let go, and ${r.kind === 'one' ? `${roomName(r)} gets them` : 'everyone here gets them'}</b><span>Pictures, videos, sounds or any files</span></div>` : ''
     const news = html`<p class="vh" aria-live="polite">${last && last.creature !== null && isNew(S, last) ? `${named(last)}: ${plain(last)}` : ''}</p><p class="vh" role="status">${lately(S)}</p>`
     const jumpTo = (id) => { if (phone) S.cat = null; void jump(cx, id) }
-    if (phone) return html`<div class=${`tkph${r.kind === 'room' ? ' grp' : ''}`} ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}><h1 class="vh">${roomName(r)}</h1>${news}${S.cat ? html`<div class="tcp">${missed(S, jumpTo)}</div>` : ''}${list(cx, S, M)}${composer(cx, S, r)}${over}</div>`
+    if (phone) return html`<div class="tkph grp" ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}><h1 class="vh">${roomName(r)}</h1>${news}${S.cat ? html`<div class="tcp">${missed(S, jumpTo)}</div>` : ''}${list(cx, S, M)}${composer(cx, S, r)}${over}</div>`
     const long = opened()
-    return html`<div class=${`tk8${long ? ' av' : ''}${r.kind === 'room' ? ' grp' : ''}`} ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}>${night()}${news}
+    return html`<div class=${`tk8 grp${long ? ' av' : ''}`} ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}>${night()}${news}
 <div class="tkmn"><h1 class="vh">${roomName(r)}</h1><div class="tti"><span class="tud">${n && (!S.stay.end || i < n - 1) ? html`<button type="button" class="tx" onclick=${back}>To now</button>` : ''}<button type="button" class="rnd" aria-label="One back" ?disabled=${i <= 0} onclick=${() => step(cx, -1)}>${icon('M5 12l5-5 5 5')}</button><button type="button" class="rnd" aria-label="One on" ?disabled=${i >= n - 1} onclick=${() => step(cx, 1)}>${icon('M5 8l5 5 5-5')}</button></span></div>
-<section class="tks" key=${`l${r.id}`} aria-label="What was said" tabindex="0" onscroll=${(e, el) => scrolled(cx, el)} onkeydown=${(e) => { if (typing(e) || e.target.closest('.flo')) return; const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (d) { e.preventDefault(); step(cx, d) } else if (e.key === 'End' && n) { e.preventDefault(); back() } else if (e.key === 'Home' && n) { e.preventDefault(); go(cx, M.said[0].id) } }}><div class="tkn">${r.kind === 'room' ? '' : html`<div class="tkb" data-own aria-hidden="true"></div>`}${list(cx, S, M)}</div></section>${composer(cx, S, r)}</div>
+<section class="tks" key=${`l${r.id}`} aria-label="What was said" tabindex="0" onscroll=${(e, el) => scrolled(cx, el)} onkeydown=${(e) => { if (typing(e) || e.target.closest('.flo')) return; const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (d) { e.preventDefault(); step(cx, d) } else if (e.key === 'End' && n) { e.preventDefault(); back() } else if (e.key === 'Home' && n) { e.preventDefault(); go(cx, M.said[0].id) } }}><div class="tkn">${list(cx, S, M)}</div></section>${composer(cx, S, r)}</div>
 ${long ? html`<div class="tsa" key="text">${textView(long, shutText)}</div>` : html`<div class="tsd" key="lens"><section class="ln8" aria-label="What belongs to it">${S.cat ? missed(S, jumpTo) : x ? lens(S, x.m, r, M.asides.get(x.id) ?? []) : ''}</section>${here(cx, S, r)}</div>`}${over}</div>`
   },
 }
