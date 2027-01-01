@@ -2,7 +2,7 @@
 @import "./settings-cards.css";
 .cpa { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5); border: 2px dashed var(--edge); border-radius: var(--r-3) } .cpa ol { display: flex; flex-direction: column; gap: var(--sp-4) } .cpa li > b { font-weight: var(--fw-2) }
 .cpk { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-2); background: var(--surface) } .cpk code { flex: 1; min-width: 0; font-size: var(--fs-1); line-height: 1.55; overflow-wrap: anywhere }
-.cpw2 { display: flex; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-3); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--warn); overflow-wrap: anywhere } .cpw2 svg { flex: none; margin-top: 2px; color: var(--warn) }
+.cpw2 { display: flex; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-3); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--warn); overflow-wrap: anywhere } .cpsy { flex: 1; min-width: 0 } .cpsy .cpk { background: var(--raised) } .cpw2 > svg { flex: none; margin-top: 2px; color: var(--warn) }
 .cpf { margin-left: var(--sp-2); padding: 2px var(--sp-2); border-radius: var(--r-pill); background: var(--press); font-size: var(--fs-1); color: var(--warn) }
 .cpq { margin-bottom: var(--sp-3) } .cpq { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) } .cpq .fd { flex: 1 1 260px; height: var(--ctl-l); font-size: var(--fs-b) } .cpx.on { background: var(--raised); border-color: var(--acc) }
 .cpm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) }
