@@ -263,7 +263,7 @@ test('six settings, with what belongs to one of them behind it; one agent has it
   // one agent's own five are on one page, each with how it is now and a way back
   await page.goto(`${house.base}/#/c/1/own`)
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
-  await expect(at.locator('section h2')).toHaveText(['What it is for', 'Model', 'Its day', 'How steady', 'Pause, hand over or end'])
+  await expect(at.locator('section h2')).toHaveText(['What it is for', 'Model', 'Its day', 'How steady', 'Standing rules', 'Pause, hand over or end'])
   await expect(at.getByText('8 h sleep, 6 h rest, 8 h work, 2 h anything')).toBeVisible()
   await expect(list).toHaveCount(0)
   await at.getByRole('link', { name: 'Open: Pause, hand over or end' }).click()
@@ -284,6 +284,19 @@ for (const [width, theme] of [[1440, 'dark'], [1000, 'light'], [390, 'dark'], [3
     // the twelve hours beside each other are as wide as a phone lets them be; they are painted over, and high enough
     if (width < 960) expect((await small(page)).filter((t) => !/^\d+$/.test(String(t).trim())), at).toEqual([])
   }
+  expect(wrong).toEqual([])
+})
+
+test('the standing rules that an agent wrote down are in its settings, and a press begins a word to it about them', async ({ page }) => {
+  house.brain(1, (db) => db.prepare("INSERT OR REPLACE INTO state (key, value) VALUES ('rules', ?)").run(JSON.stringify([{ id: 1, text: 'Answer in short sentences.' }, { id: 4, text: 'Never post anything without a yes.' }])))
+  const wrong = await enter(page, '#/c/1/own'), card = page.getByRole('region', { name: 'Standing rules' })
+  await expect(card.getByRole('listitem')).toHaveText(['Answer in short sentences.', 'Never post anything without a yes.'])
+  await card.scrollIntoViewIfNeeded()
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/rules.png` })
+  await card.getByRole('button', { name: 'Ask for a change' }).click()
+  await expect(page.locator('#edge')).toContainText('About “Standing rules”')
+  await page.goto(`${house.base}/#/c/2/own`)
+  await expect(card.filter({ hasText: 'None yet. Tell Moss what should hold every time' })).toBeVisible()
   expect(wrong).toEqual([])
 })
 

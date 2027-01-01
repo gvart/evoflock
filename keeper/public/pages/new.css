@@ -2,7 +2,7 @@
 .kda > header { margin-bottom: var(--sp-4) } .kda h1 { font-size: var(--fs-6); font-weight: var(--fw-3); letter-spacing: -.03em }
 .kda form { display: grid; gap: var(--sp-4) } .kdk { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-4) }
 .kdc { position: relative; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-5) var(--sp-4); border: 2px solid transparent; border-radius: var(--r-3); background: var(--surface); cursor: pointer }
-.kdc:hover { background: var(--raised) } .kdc:has(:checked) { border-color: var(--acc); box-shadow: 0 0 34px -6px color-mix(in srgb, var(--acc) 55%, transparent) } .kdc:has(:focus-visible) { outline: 2px solid var(--acc); outline-offset: 3px }
+.kdc:hover { background: var(--raised) } .kdc:has(:checked) { border-color: var(--acc); } .kdc:has(:focus-visible) { outline: 2px solid var(--acc); outline-offset: 3px }
 .kdc input[type=radio]:not(.vh) { position: absolute; top: var(--sp-4); right: var(--sp-4) } .kdc b { font-size: var(--fs-4); font-weight: var(--fw-3); letter-spacing: -.02em } .kdl { min-height: 4.2em; line-height: 1.4; color: var(--t2) }
 .kdf { display: grid; place-items: center; width: 84px; height: 84px; border-radius: 50%; background: color-mix(in srgb, var(--k) 16%, var(--surface)) }
 .kdc ul { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-2); color: var(--t2) } .kdc li { display: flex; align-items: center; gap: var(--sp-2) } .kdc li .ic, .kdc li svg { flex: none; color: var(--ok) }

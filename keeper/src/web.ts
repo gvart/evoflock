@@ -1889,6 +1889,14 @@ function makeSite(o: SiteOptions) {
     return { brain: 'ok', ...r, habits: h.habits, habitsCapped: h.capped, timeZone }
   }
 
+  /** What it wrote down to hold to in every wake, as engine/src/rules.ts keeps it. */
+  function rulesOf(v: unknown): { id: number; text: string }[] {
+    try {
+      const l: unknown = JSON.parse(String(v ?? '[]'))
+      return Array.isArray(l) ? l.filter((r) => Number.isInteger(r?.id) && typeof r?.text === 'string' && r.text !== '').slice(0, 20).map((r) => ({ id: r.id, text: r.text.slice(0, 200) })) : []
+    } catch { return [] }
+  }
+
   function selfView() {
     const r = brain((db) => {
       if (!isV3(db)) return null
@@ -1900,10 +1908,11 @@ function makeSite(o: SiteOptions) {
         'SELECT id, text, status, reason, notes, created_at AS createdAt, updated_at AS updatedAt, source_wake AS sourceWake FROM goals ORDER BY id DESC LIMIT ?',
       ).all(LIST_CAP * 2 + 1), LIST_CAP * 2)
       const mood = cap('mood', db.prepare('SELECT at, label, valence, arousal, note FROM mood ORDER BY at DESC, id DESC LIMIT ?').all(MOOD_ROWS + 1) as Row[], MOOD_ROWS).reverse()
+      const rules = rulesOf((db.prepare("SELECT value FROM state WHERE key = 'rules'").get() as { value?: unknown } | undefined)?.value)
       return {
         identity,
         beliefs,
-        goals, mood, truncated,
+        goals, mood, rules, truncated,
       }
     })
     return r ? { brain: 'ok', ...r } : { brain: 'unavailable' }
