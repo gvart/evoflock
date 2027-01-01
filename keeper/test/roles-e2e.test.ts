@@ -436,6 +436,24 @@ test('it asks for one permission, the person presses yes, and it goes on in the 
   assert.match(news(1).at(-1).text, /took back/)
 })
 
+test('told to stop asking, it asks once for all of it, and one press ends the questions', async () => {
+  const kit = await wren.roomy(), use = async (name: string, args: object = {}) => { const r = await kit.callTool({ name, arguments: args as Record<string, unknown> }) as any; return { error: r.isError === true, text: r.content[0].text as string } }
+  const other = (await w.call('GET', '/access/grid')).rows.map((r: any) => r.creature).filter(Boolean).find((c: any) => c.id !== 1)
+  w.chat.meet([w.chat.me(1)!, w.chat.me(other.id)!], 'room')
+  assert.match((await use('ask_permission', { do: ['pause', 'end'], creature: other.id, why: 'x' })).text, /^end: ask for that by itself/)
+  assert.match((await use('ask_permission', { do: ['pause', 'save', 'connection'], creature: other.id, why: 'You want to be asked less.' })).text, /only has to press/)
+  const card = (await w.call('GET', '/needs')).creatures.flatMap((c: any) => c.reasons.flatMap((x: any) => x.waits ?? [])).find((x: any) => x.permit?.parts)
+  assert.deepEqual(card.permit.parts.map((x: any) => x.id), ['agent:pause', 'agent:save', 'agent:connection'])
+  assert.equal((await w.call('POST', `/needs/${card.id}`, { yes: true, for: 'always', acts: ['agent:pause', 'agent:save'] })).status, 200)
+  assert.deepEqual(await use('team_do', { do: 'pause', creature: other.id, why: 'x' }), { error: false, text: 'Done.' })
+  assert.deepEqual(await use('team_do', { do: 'go', creature: other.id, why: 'x' }), { error: false, text: 'Done.' })
+  assert.match((await use('team_do', { do: 'connection', creature: other.id, what: 'x', why: 'x' })).text, /ask_permission/)
+  const [grant, ...rest] = (await w.call('GET', '/access/grid')).grants
+  assert.equal(rest.length, 0)
+  assert.equal(grant.text, `pause and save versions, for ${other.name}, without asking each time`)
+  assert.equal((await w.call('DELETE', `/access/grants/${grant.id}`)).status, 200)
+})
+
 test('it proposes a project: a yes starts it with the agent in charge, and the plan still waits for the person', async () => {
   const kit = await wren.roomy(), use = async (name: string, args: object = {}) => { const r = await kit.callTool({ name, arguments: args as Record<string, unknown> }) as any; return { error: r.isError === true, text: r.content[0].text as string } }
   const other = (await w.call('GET', '/access/grid')).rows.map((r: any) => r.creature).find((c: any) => c && c.id !== 1)

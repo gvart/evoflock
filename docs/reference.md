@@ -1796,7 +1796,11 @@ An agent that lacks a permission asks you for exactly that one, and you press ye
 `my_permissions`, `ask_permission`, `propose_project`, `hand_over_project` (only the one that looks after your home), `take_test`, `train_draft`, `my_training` and `ask_which_is_better`.
 
 - **What it can ask for:** what one agent may do for another (wake, pause, read, make new ones and so on), for the agents it names or for those it makes itself; choosing its own model; packages from npm and PyPI while it has no internet; and starting a team project that it leads. Closing boards and restarting the computer cannot be asked for.
-- **"Allow" holds for a day, "Always allow" until you take it back.** Ending a life, reading thoughts or talks and giving a connection are only ever for a day.
+- **"Allow" holds for a day, "Always allow" until you take it back.** Ending a life and reading thoughts or talks are only ever for a day.
+- **On a yes before an act, too.** When an agent asks before it wakes, pauses or reminds another one, the card has "Yes", "Always allow" and "No". "Always allow" opens a menu that says how far it reaches: this act for this agent, for all it looks after now, or everyday help for all of them (remind, wake, pause, rest, start again, save). Not for making or ending agents, thoughts, talks, or what it posts and pays with a connection.
+- **"Stop asking me."** Say it to the agent in your talk. It sends one card that lists everything it still asks for; leave out what you like, press "Always allow", and it goes ahead. It doesn't send you to the settings.
+- **Two that look after each other** ask each time before they do something to the other, whatever their level says, until you allow it for them with one of these cards.
+- **For those who are there.** "Always allow" is for the agents it looks after at that moment. For one that comes later it asks again.
 - **By number.** For new agents, children and copies it says how many. A yes to five is five, also where only one a day would be allowed, and one that could not be made does not count. With a model that costs money, each may use up to $2 a day.
 - **A project** starts with your yes and at most $5, unless it asked for another amount. The agent makes the plan, and nothing begins before you say yes to that too. With "Always allow" it may start three a day.
 - **Your own word counts more.** What you set to never for this agent, or for its group, cannot be asked for. When you set its square on the Access page, what you allowed before because it asked is gone.
@@ -1810,8 +1814,8 @@ Agents with a model of your own that runs through `pi` still get those tools at 
 
 | | |
 |---|---|
-| `GET /api/needs` | such a question is a wait with `permit`: `{title, can, not, always}` |
-| `POST /api/needs/<id>` `{yes, why, for}` | `for` is `day` (when left out) or `always` |
+| `GET /api/needs` | such a question is a wait with `permit`: `{title, can, not, always}`; several at once have `parts`: `[{id, text, short}]`. An act that can be allowed from now on has `always`: `[{id, text, say}]` |
+| `POST /api/needs/<id>` `{yes, why, for}` | `for` is `day` (when left out) or `always`; with `always` for an act `scope` is `one`, `all` or `daily`; `acts` are the ids of the parts you allow, all when left out |
 | `GET /api/access/grid` | `grants`: what single agents were allowed because they asked |
 | `DELETE /api/access/grants/<id>` | takes one back |
 

@@ -27,7 +27,8 @@ function what(t) {
   return kinds.get('page')?.(t) ?? null
 }
 export function closeCx(back) { if (!open) return; const m = open; open = null; m.box.remove(); m.veil?.remove(); if (back && document.contains(m.from)) m.from.focus?.({ preventScroll: true }) }
-export function openCx(t, x, y) {
+/** `above`: where a menu that belongs to a button ends when there is no room under it, so that it doesn't cover the button. */
+export function openCx(t, x, y, above) {
   closeCx()
   const m = what(t)
   if (!m) return
@@ -40,7 +41,7 @@ export function openCx(t, x, y) {
   if (!veil) {
     const right = x + box.offsetWidth > innerWidth - 10, low = y + box.offsetHeight > innerHeight - 10
     box.style.left = `${Math.max(10, right ? x - box.offsetWidth : x)}px`
-    box.style.top = `${Math.max(10, low ? innerHeight - box.offsetHeight - 10 : y)}px`
+    box.style.top = `${Math.max(10, low ? (above > box.offsetHeight + 10 ? above : innerHeight - 10) - box.offsetHeight : y)}px`
     box.style.setProperty('--o', `${right ? '100%' : '0'} ${low ? '100%' : '0'}`)
   }
   open = { box, veil, from, at: Date.now() }

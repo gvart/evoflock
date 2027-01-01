@@ -119,6 +119,52 @@ test('a permission is allowed with one press, one line says what is allowed now,
   expect(wrong).toEqual([])
 })
 
+test('an act that waits for a yes can be allowed from now on, out of a menu that says how far it reaches', async ({ page }) => {
+  const s = house.steward(), wrong = await enter(page, house.base, '#/agents', { size: 'lab' })
+  const manages = (creature: number, set: string | null) => s.handle({ do: 'access-grid-set', to: { creature }, col: 'agents', set })
+  await manages(1, 'manage'); await manages(2, 'manage')
+  const wake = (why: string) => s.handle({ do: 'role-act', by: 1, act: { tool: 'wake', target: 2, why } })
+  expect((await wake('The film is ready for a check.')).role!.act!.state).toBe('waiting')
+  await page.reload()
+  const here = await talkWith(page, '1'), it = dock(page).getByRole('article').filter({ hasText: 'The film is ready' })
+  await line(page, 'wants to wake').click()
+  const button = it.getByRole('button', { name: 'Always allow' }), menu = page.getByRole('menu', { name: 'Don’t ask again, and let it' })
+  await button.click()
+  await expect(menu.getByRole('menuitem')).toHaveCount(3)
+  for (const width of [1100, 360]) { await page.keyboard.press('Escape'); await page.setViewportSize({ width, height: 800 }); await fits(page); await page.setViewportSize({ width, height: 800 }); await button.click(); await expect(menu).toBeVisible(); expect(await unreadable(page)).toEqual([]); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/menu-${width}.png` }) }
+  await page.keyboard.press('Escape')
+  await expect(button).toBeFocused()
+  await page.setViewportSize({ width: 1100, height: 800 })
+  await button.click()
+  await menu.getByRole('menuitem', { name: /^Everyday help for all/ }).click()
+  const told = here.locator('.ncl', { hasText: 'You allowed Alba to send reminders, wake early' })
+  await expect(told).toContainText('from now on')
+  expect((await wake('Once more.')).role!.act!.state).not.toBe('waiting')
+  await told.getByRole('button', { name: /^Take back/ }).click()
+  await expect(told).toContainText('Taken back')
+  expect((await s.handle({ do: 'access-grid' })).access!.grid!.grants).toEqual([])
+  await manages(1, null); await manages(2, null)
+  expect(wrong).toEqual([])
+})
+
+test('asked to stop asking, an agent has one card for all of it, and what you leave out still asks', async ({ page }) => {
+  const s = house.steward(), wrong = await enter(page, house.base, '#/agents', { size: 'lab' })
+  await s.handle({ do: 'access-right-ask', creature: 1, act: 'agent:remind', also: ['agent:wake', 'agent:restart', 'agent:connection'], on: ['agent:2', 'agent:3'], named: '', why: 'You want me to go ahead without asking.' })
+  await page.reload()
+  const here = await talkWith(page, '1'), it = dock(page).getByRole('article').filter({ hasText: 'go ahead without asking you' })
+  await line(page, 'wants to go ahead').click()
+  await expect(it.getByRole('checkbox')).toHaveCount(4)
+  for (const width of [1100, 360]) { await page.setViewportSize({ width, height: 800 }); await fits(page); await page.setViewportSize({ width, height: 800 }); expect(await unreadable(page)).toEqual([]); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/list-${width}.png` }) }
+  await page.setViewportSize({ width: 1100, height: 800 })
+  await it.getByRole('checkbox', { name: /^Give your connections/ }).uncheck()
+  await it.getByRole('button', { name: 'Always allow' }).click()
+  await expect(here.locator('.ncl', { hasText: 'You allowed Alba to send reminders, wake early and start again without asking, from now on' })).toBeVisible()
+  const { grants } = (await s.handle({ do: 'access-grid' })).access!.grid!
+  expect(grants.map((g) => [g.act, g.also])).toEqual([['agent:remind', ['agent:wake', 'agent:restart']]])
+  await s.handle({ do: 'access-right-drop', id: grants[0]!.id })
+  expect(wrong).toEqual([])
+})
+
 test('what an agent asks in Talk is answered in the box one after the other, by a choice or with the words one writes there', async ({ page }) => {
   const v = voices(house), wav = Buffer.concat([Buffer.from('RIFF$\x1f\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0@\x1f\0\0@\x1f\0\0\x01\0\x08\0data\0\x1f\0\0', 'latin1'), Buffer.alloc(7936, 128)])
   v.question(3, 'Which **sound** for the bell?', [{ text: 'A', name: 'a.wav', data: wav }, { text: 'B', name: 'b.wav', data: wav }], { about: 'Bell' })

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { DRAFTS_OF_ITS_OWN, PACKAGES, PREPARE, TRAIN, type AccessAnswer, type AccessAsk, type AccessCommand } from './access.ts'
+import { standing, DRAFTS_OF_ITS_OWN, PACKAGES, PREPARE, TRAIN, type AccessAnswer, type AccessAsk, type AccessCommand } from './access.ts'
 import { No, type Chat, type People } from './chat.ts'
 import type { Result } from './helper.ts'
 import type { AnyCommand } from './helper-client.ts'
@@ -26,6 +26,8 @@ const HOUSE = ['born']
 /** What its person wrote to it counts as an ask for this long. */
 const ASKED_MS = 30 * 60_000
 const MAX_WHO = 10
+/** And for all it looks after, without naming them. */
+const MAX_ALL = 40
 /** The most a project may cost when it does not say. */
 const MOST = 5
 /** Of the plan's week, for a project that was handed over without a limit being named: a fifth. */
@@ -73,9 +75,18 @@ export function rightsForCreature(o: RightsServe) {
           asked: asks.map(told),
         })
       } else if (what === 'POST /rights/ask') {
-        const b = await readSmall(req), it = String(b.do)
+        const b = await readSmall(req), several = Array.isArray(b.do) ? [...new Set((b.do as unknown[]).map((x) => (x === 'go' ? 'pause' : String(x))))] : null, it = several ? several[0] ?? '' : String(b.do)
         let act: string, on: string[], named = ''
-        if (it === 'own_model') {
+        const everyone = () => { if (!over.length) throw new No('you look after nobody yet: say for whom'); if (over.length > MAX_ALL) throw new No(`those are more than ${MAX_ALL}: say for whom`); return over.map((x) => `agent:${x}`) }
+        if (several && several.length !== 1) {
+          // what its person wants to be asked less about, in one question
+          const each = several.filter((x) => !standing(`agent:${x}`))
+          if (!several.length || each.length) throw new No(each.length ? `${each.join(', ')}: ask for that by itself, when you need it. The others can go together` : 'say what you want to do')
+          act = `agent:${it}`
+          const who = b.creature === undefined || b.creature === null || b.creature === 'all' ? null : Array.isArray(b.creature) ? b.creature : [b.creature]
+          if (who && (!who.length || who.length > MAX_WHO)) throw new No(`say for whom, by name or number, up to ${MAX_WHO}; or leave it out for all you look after`)
+          on = who ? [...new Set(who.map((w) => `agent:${whom(known, w)}`))] : everyone()
+        } else if (it === 'own_model') {
           act = 'self:model'; on = ['model:*']
           if (b.what !== undefined) {
             const m = await modelBy(id, b.what)
@@ -85,6 +96,7 @@ export function rightsForCreature(o: RightsServe) {
           act = `agent:${it === 'go' ? 'pause' : it}`
           const who = b.creature === undefined || b.creature === null ? [] : Array.isArray(b.creature) ? b.creature : [b.creature]
           if (HOUSE.includes(it)) on = ['agent:*']
+          else if (b.creature === 'all' && standing(act)) on = everyone()
           else {
             if (!who.length || who.length > MAX_WHO) throw new No(`say for whom, by name or number, up to ${MAX_WHO}; or "made" for those you make yourself`)
             const ids = who.filter((w) => w !== 'made').map((w) => whom(known, w))
@@ -93,7 +105,7 @@ export function rightsForCreature(o: RightsServe) {
             if (it === 'end' && (ids.length !== 1 || on.length !== 1)) throw new No('ask for one life at a time')
           }
         }
-        send(res, 200, asked(await access({ do: 'access-right-ask', creature: id, act, on, named, why: b.why, ...(b.times === undefined || act === 'self:model' ? {} : { times: b.times }) })))
+        send(res, 200, asked(await access({ do: 'access-right-ask', creature: id, act, on, named, why: b.why, ...(several && several.length > 1 ? { also: several.slice(1).map((x) => `agent:${x}`) } : {}), ...(b.times === undefined || (several && several.length > 1) || act === 'self:model' ? {} : { times: b.times }) })))
       } else if (what === 'POST /rights/packages') {
         const b = await readSmall(req, 8 * 1024), want = { ...(b.npm === undefined ? {} : { npm: b.npm }), ...(b.python === undefined ? {} : { python: b.python }) }
         const tell = (r: Result) => { const p = r.packs!; send(res, 200, p.whole ? { state: 'ready', sets: p.ready!.map((x) => ({ kind: x.kind, path: `${p.root}/${x.kind}/${x.id}`, packages: x.top.map((t) => `${t.name} ${t.version}`), more: x.more, ...(x.scripts.length ? { scripts: x.scripts } : {}) })) } : { state: 'fetching' }) }

@@ -34,6 +34,8 @@ export type Role = {
   most: { percent: number; dollars: number }
 }
 export type Group = { id: string; name: string; members: Living[] }
+/** What a yes to one act can allow from now on: for whom it was asked, all whom the same one looks after now, and the small acts that are allowed together. */
+export type Standing = { tool: RoleTool; one: number; all: number[]; daily: RoleTool[] }
 export type ActState = 'waiting' | 'running' | 'done' | 'failed' | 'no' | 'gone' | 'undone'
 export type ActView = { id: number; at: number; /** null: the person did it */ role: { id: string; name: string } | null; by: number | null; tool: Tool; /** null: not about one creature. Of one that was woken: who it is, once it is there */ target: number | null
   /** the other way round: it goes on after a pause */ off?: true; /** limits: below 0 is less */ percent?: number; /** a reminder, or the first words to someone new */ words?: string
@@ -117,6 +119,12 @@ const OFTEN: Record<Tool, number> = { own: 6, how: Infinity, story: 4, thoughts:
 const MOST_ACTS = 300
 /** The most a day for each one it makes with a permission it asked for, where its model costs money. */
 const NEW_DOLLARS = 2
+/** What can be allowed for good with one yes: not what makes or ends somebody, opens a mind, or reaches the whole house. */
+export const STANDING: readonly RoleTool[] = ['how', 'story', 'remind', 'wake', 'pause', 'rest', 'stop', 'limits', 'room', 'energy', 'restart', 'model', 'join', 'connection', 'save', 'back']
+/** Small help that can be undone or does no harm: allowed in one go. */
+const DAILY: readonly RoleTool[] = ['remind', 'wake', 'pause', 'rest', 'restart', 'save']
+/** Most that one yes for good is for. */
+const MAX_STANDING = 40
 const ASK = 'You can ask for it with ask_permission'
 const NO_REBOOT = 'this computer cannot be restarted from here'
 /** What a command of the person can be. */
@@ -870,6 +878,15 @@ export function makeRoles(file: string, h: RoleHost) {
     /** The groups, with who lives in them now: policies can be given to them. */
     groupsNow: () => groups().map((g) => ({ id: g.id, name: g.name, members: g.members.filter(lives).map((l) => l.creature) })),
     met,
+    /** Whether that one looks after others, by a role or a policy. */
+    leads: (creature: number): boolean => roleOf(creature) !== undefined,
+    /** What a yes to this act can allow from now on; null where each one is asked. */
+    standing(a: ActView): Standing | null {
+      const r = a.state === 'waiting' && a.role ? roleById(a.role.id) : undefined, tool = a.tool
+      if (!r || a.target === null || tool === 'own' || !STANDING.includes(tool as RoleTool)) return null
+      const all = h.ids().filter((id) => covers(r, id) && modeOf(r, tool, id) !== 'no'), many = all.length > 1 && all.length <= MAX_STANDING, over = many ? all : [a.target]
+      return { tool, one: a.target, all: over, daily: DAILY.includes(tool) ? DAILY.filter((t) => over.every((id) => modeOf(r, t, id) !== 'no')) : [] }
+    },
     asks(): ActView[] { sweep(); return all<Row>("SELECT * FROM acts WHERE asked = 1 AND (state = 'waiting' OR answered_at > ?) ORDER BY id DESC LIMIT 300", h.now() - WAITS).map(viewOf) },
     /** The person paused it or let it go on: from now on that is theirs. */
     touched(creature: number): void { run('DELETE FROM pauses WHERE creature = ?', creature) },

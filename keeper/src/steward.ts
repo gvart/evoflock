@@ -574,7 +574,7 @@ export function makeSteward(o: StewardOptions) {
   let kept: Roles | null = null, keptAccess: Access | null = null
   const lifeAt = (id: number) => { const env = envFor(id), l = env && !inExperiment(id) && nowLiving(env); return l && !isOver({ ...env, ...env.life! }) ? { life: l.lifeId, alone: l.mode === 'alone' } : null }
   /** Who may reach what. What it says about connections is written where the relay reads it, at every change. */
-  const access = (): Access => (keptAccess ??= makeAccess(join(o.roots.keeperData, 'access.json'), { now: o.clock, ids, life: lifeAt, groups: () => (anyRoles() ? roles().groupsNow() : []), changed: tellRelay }))
+  const access = (): Access => (keptAccess ??= makeAccess(join(o.roots.keeperData, 'access.json'), { now: o.clock, ids, life: lifeAt, groups: () => (anyRoles() ? roles().groupsNow() : []), leads: (id) => roles().leads(id), changed: tellRelay }))
   const anyAccess = () => keptAccess !== null || existsSync(join(o.roots.keeperData, 'access.json'))
   function tellRelay(): void { if (o.connections) saveStore(o.connections, { ...readStore(o.connections), access: access().forRelay() }) }
   /** Opened when first asked for. */
