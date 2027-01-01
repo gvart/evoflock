@@ -254,7 +254,8 @@ The closed box is on in every home. `EXTENSION_PROGRAMS=off` in the helper's set
 environment of the home's container) switches it off; the sheet then says that the program stays off. A home that the app starts on Windows has it off, because
 the box was never tried there, and its sheet says so.
 `keeper/src/extension-box.ts` runs a program in a container made for it with no network at all, no capability, nobody's
-account, a root it cannot write, a small `/tmp` as the one place to write, from which nothing runs, one processor, half a GB and 64 processes. Only its own files are mounted, to read, and they are compared
+account, a root it cannot write, a small `/tmp` as the one place to write, in which no file can be started (the program's own `node` or `python3` can still
+read a script it wrote there), one processor, half a GB and 64 processes. Only its own files are mounted, to read, and they are compared
 with their sha256 each time it starts. It is spoken to as a tool server, one message a line; what it asks of the home by
 itself gets no answer; one that floods or falls silent is ended.
 
@@ -263,7 +264,7 @@ itself gets no answer; one that floods or falls silent is ended.
 - An extension that is only a program (`connect.sign` `none`) shows its cards, tile and strip like any other. A read uses
   only a tool that the program itself marks as reading; a button uses a tool after the person's yes.
 - Tried with a probing program in real homes: installed on Linux (podman), installed with Docker, and the Mac app's
-  built-in Linux (Apple silicon). Each time the program was nobody, could write only `/tmp` and run nothing from it, found
+  built-in Linux (Apple silicon). Each time the program was nobody, could write only `/tmp` and start no file there, found
   no name and no host, not the home's own ports, none of the home's folders or the runtime's socket, and had no
   capability. `test/extension-box-real.test.ts` repeats it with `BOX_RUNTIME` and `BOX_IMAGE`. Not tried: the Windows
   app, which runs the same home in Docker.

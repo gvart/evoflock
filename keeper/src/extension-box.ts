@@ -29,7 +29,7 @@ export function intact(dir: string, files: Program['files']): boolean {
 
 /** How the runtime is told to run the program: the words after "podman" or "docker". No network, no capability, nobody's
  *  account, a root it cannot write, its files to read, one processor, half a GB, few processes. The one place it may write
- *  is a small /tmp from which nothing runs: podman would add /var/tmp, /run and a larger /dev/shm of its own to a read-only
+ *  is a small /tmp in which no file can be started (its own node or python3 can still read a script from there): podman would add /var/tmp, /run and a larger /dev/shm of its own to a read-only
  *  container, and a file in its /var/tmp could be run, so it is told not to. */
 export function boxArgs(o: { runtime?: string; image: string; dir: string; run: string[]; name: string; memoryLimit: boolean }): string[] {
   if (!['node', 'python3'].includes(o.run[0]!)) throw new Error('a program runs with node or python3')
