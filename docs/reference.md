@@ -1147,7 +1147,7 @@ A feature that is switched off takes its view, or the flask, with it. `public/li
 ## Search
 
 Press Search in the menu, or `Ctrl K` (`Cmd K` on a Mac) on any page; on a phone it is at the top of More. It finds agents, work, whiteboards and files, what was said in Talk and on the boards, what
-they remember, and pages, settings, connections and models. Up and down choose, Enter opens. The last row gives what you typed as a job to whoever fits best.
+they remember, what waits for your answer, and pages, settings, connections and models. Up and down choose, Enter opens. The last row gives what you typed as a job to whoever fits best.
 
 | | |
 |---|---|
