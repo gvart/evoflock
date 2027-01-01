@@ -7,6 +7,8 @@ import { byId, house, living, nameOf, stateOf } from './lib/house.js'
 import { when } from './lib/time.js'
 import { flat } from './lib/rich.js'
 import { dialog, icon, isPhone } from './lib/ui.js'
+import { titleOf } from './lib/need-list.js'
+import { allWaiting, linkTo, nameOfRoom } from './lib/waiting.js'
 import { html } from './lib/view.js'
 import { href, PAGES } from './routes.js'
 
@@ -53,7 +55,12 @@ const ROWS = {
       : { key: `m-${x.id}`, to: href('talk', { sub: [x.room, x.id] }), pic: 'talk', title: `“${flat(x.text)}”`, line: x.in ? `${x.who ? who(x.who) : 'You'}, in the room ${x.in}` : x.who ? `${who(x.who)}, to you` : `You, to ${x.with ?? 'one of them'}`, right: when(x.at) }),
   memories: (x) => ({ key: `n-${x.who.id}-${x.id}`, to: x.kind === 'belief' ? href('beliefs', { c: x.who.id, sub: x.id }) : href('memories', { c: x.who.id, sub: ['one', x.id] }), pic: MIND, title: x.text, line: `${who(x.who)} ${KINDS[x.kind] ?? 'remembers this'}`, right: when(x.at) }),
 }
-const NAMES = { agents: 'Agents', work: 'Work', boards: 'Whiteboards and files', talk: 'Talk', memories: 'What they remember', pages: 'Pages', settings: 'Settings' }
+/** What waits for the person, by its words and by who asks: no message in Talk need say them. */
+const waiting = (words) => allWaiting().filter(({ e }) => has([titleOf(e), ...e.items.flatMap((i) => [i.name, i.text])].filter(Boolean).join(' '), words)).slice(0, 4).map(({ e, room }) => {
+  const i = e.items[0], name = i.name ?? '', at = nameOfRoom(room)
+  return { key: `q-${i.key}`, to: linkTo(e), ...(byId(i.id) ? { face: i.id } : { pic: 'inbox' }), title: flat(titleOf(e)), line: !name || name === at ? at : `${name}, in ${at}`, right: e.part === 'stops' ? 'needs you' : '' }
+})
+const NAMES = { agents: 'Agents', waits: 'Waits for you', work: 'Work', boards: 'Whiteboards and files', talk: 'Talk', memories: 'What they remember', pages: 'Pages', settings: 'Settings' }
 
 let isOpen = null
 /** Opens the panel; pressed again it closes. */
@@ -109,6 +116,7 @@ export function openSearch() {
     const all = [...places(), ...(S.more ?? [])], named = (p) => has(p.title, words), long = words.some((w) => w.length > 2), found = all.filter((p) => has(long ? `${p.title} ${p.more}` : p.title, words)).sort((a, b) => named(b) - named(a))
     const here = [{ id: 'pages', rows: found.filter((p) => !p.setting).slice(0, 4) }, { id: 'settings', rows: found.filter((p) => p.setting).slice(0, 6) }].filter((p) => p.rows.length)
     const there = (S.a?.parts ?? []).map((p) => ({ id: p.part, rows: (S.all[p.part] ?? p.items).map(ROWS[p.part]), found: p.found, more: p.more }))
+    const waits = waiting(words); if (waits.length) there.splice(there[0]?.id === 'agents' ? 1 : 0, 0, { id: 'waits', rows: waits })
     // whoever writes the name of a page wants to go there, unless somebody is called that
     const go = S.a?.parts[0]?.part !== 'agents' && here.some((p) => named(p.rows[0]))
     const l = (go ? [...here.sort((a, b) => named(b.rows[0]) - named(a.rows[0])), ...there] : [...there, ...here]).map((p) => ({ name: NAMES[p.id], ...p, rows: p.found > p.rows.length ? [...p.rows, { key: `all-${p.id}`, all: p.id, pic: 'more', title: p.more ? `Show the first ${p.found}` : `Show all ${p.found}`, line: '', right: '' }] : p.rows }))
