@@ -357,3 +357,34 @@ test('a page an extension wrote itself: added with its files, shown in the close
   expect(await region.locator('iframe').getAttribute('sandbox')).toBe('allow-scripts')
   await looks(page, 'screen-own-page')
 })
+
+test('on a phone: an added screen is reached from More, an agent\'s added page from its pages, and a screen in place of Home leads back to the original and again to itself', async ({ page }) => {
+  await enter(page, '#/changes', 390)
+  const reads = { team: { own: 'agents' }, open: { own: 'waits' } }
+  await page.locator('#page input[type=file]').setInputFiles(file({ extension: 1, name: 'Morning round', reads, screens: [
+    { id: 'morning', name: 'Morning', place: 'menu', parts: [{ name: 'Who is up', read: 'team', show: 'list' }, { name: 'Waits', read: 'open', show: 'board' }] },
+    { id: 'desk', name: 'Desk', place: 'agent', parts: [{ name: 'Waits for you', read: 'open', show: 'list' }] },
+    { id: 'calm', name: 'Calm', place: 'menu', replaces: 'front', parts: [{ name: 'Who is here', read: 'team', show: 'list' }] }] }))
+  await page.locator('#olb').getByRole('button', { name: 'Keep it' }).click()
+  await looks(page, 'phone-card')
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /More/ }).click()
+  const more = page.getByRole('navigation', { name: 'More' })
+  await expect(more.getByRole('link', { name: /Calm/ })).toHaveCount(0)
+  await more.getByRole('link', { name: /Morning/ }).click()
+  await expect(page.getByRole('region', { name: 'Who is up' })).toContainText('Alba')
+  await looks(page, 'phone-screen')
+  await page.evaluate(() => { location.hash = '#/c/3/its/desk' })
+  await expect(page.getByRole('navigation', { name: 'Pages of Pip' }).getByRole('link', { name: /^Desk/ })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('region', { name: 'Waits for you' })).toContainText('May I ask you something later?')
+  await looks(page, 'phone-agent')
+  await page.evaluate(() => { location.hash = '#/front' })
+  await expect(page.locator('#page').getByRole('heading', { name: 'Calm', level: 1 })).toBeVisible()
+  await looks(page, 'phone-in-place')
+  await page.locator('#page').getByRole('button', { name: 'Show the original' }).click()
+  await expect(page.getByRole('list', { name: 'Your home now' })).toBeVisible()
+  await page.evaluate(() => { location.hash = '#/house' })
+  await more.getByRole('button', { name: /Show Calm again/ }).click()
+  await expect(more.getByRole('button', { name: /Show Calm again/ })).toHaveCount(0)
+  await page.evaluate(() => { location.hash = '#/front' })
+  await expect(page.locator('#page').getByRole('heading', { name: 'Calm', level: 1 })).toBeVisible()
+})
