@@ -7,7 +7,7 @@ import { atWork, lineOf } from './lib/trainings.js'
 import { askDrafts, askHome, askPlaces, byId, choose, chosen, house, living, nameOf, onHouse, refresh, start, stateOf, stop, unset, untried, waitsIn } from './lib/house.js'
 import { has, hiddenBy, onFeatures, saveFeatures, features } from './lib/features.js'
 import { initLook, onLook, size } from './lib/look.js'
-import { arranged, changedBy, firstPage, initOwnLook, inOrder, loadLooks, onOwnLook, screens } from './lib/own-look.js'
+import { arranged, changedBy, firstPage, initOwnLook, inOrder, loadLooks, onOwnLook, screens, showOriginal, standIn, standsFor } from './lib/own-look.js'
 import { initMenu, menuFor } from './lib/menu.js'
 import { arrive, GOO, keepStill, LAYER, liquid, slide, swap } from './lib/motion.js'
 import { pour } from './lib/pour.js'
@@ -24,7 +24,7 @@ import { allWaiting, entriesIn, fromBefore, stops } from './lib/waiting.js'
 import { initEdge, showEdge, talkTo } from './edge.js'
 import { around } from './pages/app-frame.js'
 import { addedTabs, hasHero, ownTabs } from './pages/home-head.js'
-import { href, moved, read } from './routes.js'
+import { href, moved, PAGES, read } from './routes.js'
 import { initSearch, searchButton } from './search.js'
 
 const $ = (id) => document.getElementById(id)
@@ -142,7 +142,7 @@ function side(at, cur, waits, warn, hot) {
     projects: () => html`${sharing() ? html`<div class="sdlb"><a class="tn" href=${href('projects')} aria-current=${on('projects')} data-tip=${tip('All projects')}>${icon(PROJ, 20)}<span class="sdtx">${called('projects', 'Projects')}</span><span class="sdtx sdct">${places.length || ''}${places.length ? html`<span class="vh"> in all</span>` : ''}</span></a>${has('team') ? html`<a class="sdpl" href=${href('work', { sub: ['new', 'team'] })} aria-label="New project" data-tip="New project">${icon('plus', 18)}</a>` : ''}</div>${few.map(place)}${few.length < places.length ? html`<a class="tn sdmo" href=${href('projects')} data-tip=${tip(`${places.length - few.length} more projects`)}>${icon('more', 20)}<span class="sdtx">${places.length - few.length} more<span class="vh"> projects</span></span></a>` : ''}` : ''}`,
     agents: () => html`<div class="sdlb"><a class="tn" href=${href('agents')} aria-current=${inDrafts ? null : on('agents')} data-tip=${tip('All agents')}>${icon('people', 20)}<span class="sdtx">${called('agents', 'Agents')}</span><span class="sdtx sdct">${n}<span class="vh"> in all</span></span></a><a class="sdpl" href=${href('new')} aria-label="New agent" data-tip="New agent">${icon('plus', 18)}</a></div>${stay.map(who)}${rest ? html`<a class="tn sdmo" href=${href('agents')} data-tip=${tip(`${rest} more`)}>${icon('more', 20)}<span class="sdtx">${rest} more</span></a>` : ''}${drafts(tip)}`,
   }
-  return html`${window.wrenApp?.mac ? topLine(name) : ''}<nav aria-label="Main" class="lqnav side">${LAYER}${window.wrenApp?.mac ? '' : name}${searchButton()}${shown.filter((k) => top[k]).map((k) => top[k]())}${screens().filter((x) => !x.off && (x.place ?? 'menu') === 'menu').map((x) => html`<a class="tn" key=${`xs${x.id}`} href=${href('xs', { sub: x.id })} aria-current=${here?.route?.name === 'xs' && here.sub[0] === x.id ? 'page' : null} data-tip=${tip(`${x.name}, a screen by ${x.by}`)}>${icon('page', 20)}<span class="sdtx">${x.name}</span><span class="vh">, a screen by ${x.by}</span></a>`)}${talk ? '' : item('Needs you', href('needs'), 'needs', 'inbox', waitMark(waitsIn(house.needs)))}${shown.filter((k) => parts[k]).map((k) => parts[k]())}<span class="gap"></span>${shown.includes('guide') ? item(called('guide', 'How it works'), href('guide'), 'guide', 'ask') : ''}${menu ? changedBy() : ''}<a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a>
+  return html`${window.wrenApp?.mac ? topLine(name) : ''}<nav aria-label="Main" class="lqnav side">${LAYER}${window.wrenApp?.mac ? '' : name}${searchButton()}${shown.filter((k) => top[k]).map((k) => top[k]())}${screens().filter((x) => !x.off && !x.replaces && (x.place ?? 'menu') === 'menu').map((x) => html`<a class="tn" key=${`xs${x.id}`} href=${href('xs', { sub: x.id })} aria-current=${here?.route?.name === 'xs' && here.sub[0] === x.id ? 'page' : null} data-tip=${tip(`${x.name}, a screen by ${x.by}`)}>${icon('page', 20)}<span class="sdtx">${x.name}</span><span class="vh">, a screen by ${x.by}</span></a>`)}${talk ? '' : item('Needs you', href('needs'), 'needs', 'inbox', waitMark(waitsIn(house.needs)))}${shown.filter((k) => parts[k]).map((k) => parts[k]())}<span class="gap"></span>${shown.includes('guide') ? item(called('guide', 'How it works'), href('guide'), 'guide', 'ask') : ''}${menu ? changedBy() : ''}${original()}<a class="tn" href=${href('app')} aria-current=${on('settings')} data-tip=${tip('App settings')}>${icon('gear', 20)}<span class="sdtx">App settings</span>${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a>
 </nav>`
 }
 // ---- the Lab: a flask at the top right of every page, that bubbles while a draft is trained there. In the Lab a cross stands in
@@ -260,8 +260,22 @@ async function fetchFor(p, again = false) {
 function focusOn(el) { const h = el.querySelector('h1') ?? el; h.tabIndex = -1; h.focus({ preventScroll: true }) }
 function close(p) { p.stop.abort(); clearInterval(p.timer); p.mod?.leave?.(p.cx) }
 
+/** A page of the app with an extension's screen in its place: the same address and menu entry, drawn by pages/xs.js. One per page, so that "the same page" stays the same. */
+const stoodIn = new Map()
+/** On the app's own page that an extension has a screen for: one line that says so, and the way to that screen. */
+function original() {
+  const page = here?.route && !here.route.stands && !here.route.creature && !here.sub.length ? here.route.name : null, s = page ? standIn(page) : null
+  return s && !s.off ? html`<p class="chb" key="org"><span>This is the original.</span><button type="button" class="chbb" onclick=${() => showOriginal(page, false)}>Show ${s.name}<span class="vh">, the screen by ${s.by}</span></button></p>` : ''
+}
+function inPlace(to) {
+  const s = to?.page && !to.page.creature && !to.sub.length ? standsFor(to.page.name) : null
+  if (!s) return to
+  const key = `${to.page.name}:${s.ext}:${s.id}`
+  if (!stoodIn.has(key)) stoodIn.set(key, { ...PAGES.get('xs'), menu: to.page.menu, at: to.page.at, stands: to.page.name, screen: s.id })
+  return { ...to, page: stoodIn.get(key), sub: [s.id] }
+}
 async function open() {
-  const to = read(location.hash), n = ++turn, wasOff = offAt
+  const to = inPlace(read(location.hash)), n = ++turn, wasOff = offAt
   offAt = ''
   if (unset() && !BEFORE.includes(to?.page?.name)) {
     // a link from evoflock.com is offered again once somebody lives here
@@ -389,6 +403,8 @@ function begin() {
   onHouse(() => { if (signedIn && chat.loaded && has('talk')) { const l = living().filter((c) => !met.has(c.id) && !roomWith(c.id)); for (const c of l) met.add(c.id); if (l.length) void loadChat() } drawMenu(); if (here) paint(here) })
   onChat(drawMenu)
   onOwnLook(drawMenu)
+  // a stand-in comes or goes: the page that is open is opened again
+  onOwnLook(() => { const to = read(location.hash); if (signedIn && here && to?.page && (here.route.stands ?? null) !== (inPlace(to).page.stands ?? null)) void open() })
   // a page that was hidden opens when its feature is switched on, and one that is open closes when it is switched off
   onFeatures(() => { drawMenu(); if (here ? hiddenBy(here.route.name) : offAt) void open(); else if (here) paint(here) })
   onLook(() => { drawMenu(); showEdge(here?.route.name !== 'talk' && !bare()); if (here) paint(here) })

@@ -43,6 +43,13 @@ export function failed(ext, id) { const n = fails(ext, id) + 1; mem(localStorage
 export function mended(ext, id) { if (fails(ext, id)) { mem(localStorage, failKey(ext, id), null); tell() } }
 /** The screens the extension that is seen now adds to the menu: [{ ext, by, id, name, parts, off }]. `off`: it failed to draw twice. */
 export const screens = () => { const it = seen(); return (it?.screens ?? []).map((x) => ({ ...x, ext: it.id, by: it.name, off: fails(it.id, x.id) >= FAILS })) }
+const origKey = (page) => `xs-orig-${page}`
+/** The screen of the extension seen now that has a stand-in for this page of the app, whether it is shown or not. */
+export const standIn = (page) => screens().find((x) => x.replaces === page) ?? null
+/** The screen that stands in for this page now: not one that failed twice, and not when the person asked for the original in this window. */
+export const standsFor = (page) => { const s = standIn(page); return s && !s.off && mem(sessionStorage, origKey(page)) !== '1' ? s : null }
+/** The original page in this window, or the extension's again. */
+export function showOriginal(page, on) { mem(sessionStorage, origKey(page), on ? '1' : null); tell() }
 export const onOwnLook = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
 const tell = () => { paint(); drawBar(); for (const fn of listeners) fn() }
 
