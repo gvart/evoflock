@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { sideways, small, weak } from './fixtures/look-checks.ts'
 import { voices } from './fixtures/voices.ts'
+import { workIn } from './fixtures/work.ts'
 
 let house: Demo
 test.beforeAll(async () => { house = await demo({ size: 3 }) })
@@ -255,4 +256,40 @@ test('a screen an extension adds: in the menu under the app\'s own pages, drawn 
   await page.locator('#page').getByRole('button', { name: 'Try it again' }).click()
   await expect(page.getByRole('region', { name: 'Who is up' })).toBeVisible()
   await expect(entry).toBeVisible()
+})
+
+test('a screen an extension adds to every agent and every project: a page under the agent\'s name and a part of the project\'s page, with only their own things', async ({ page }) => {
+  await enter(page, '#/changes')
+  const reads = { team: { own: 'agents' }, open: { own: 'waits' }, jobs: { own: 'work' } }
+  await page.locator('#page input[type=file]').setInputFiles(file({ extension: 1, name: 'Close look', reads, screens: [
+    { id: 'desk', name: 'Desk', place: 'agent', parts: [{ name: 'Waits for you', read: 'open', show: 'list', empty: 'It asks you nothing.' }, { name: 'Its work', read: 'jobs', show: 'board' }] },
+    { id: 'crew', name: 'Crew', place: 'project', parts: [{ name: 'Who is on it', read: 'team', show: 'list' }] }] }))
+  await expect(page.locator('#olb')).toContainText('You are trying Close look')
+  await page.locator('#olb').getByRole('button', { name: 'Keep it' }).click()
+  const menu = page.getByRole('navigation', { name: 'Main' })
+  await expect(menu.getByRole('link', { name: /a screen by Close look/ })).toHaveCount(0)
+  // an agent: one more page under its name, with what this one asks
+  const pip = page.getByRole('navigation', { name: 'Pages of Pip' })
+  const id = await page.evaluate(async () => (await (await fetch('/api/creatures')).json()).creatures.find((c: { name: string }) => c.name === 'Pip').id)
+  await page.evaluate((c) => { location.hash = `#/c/${c}` }, id)
+  await expect(pip).toBeVisible()
+  await pip.getByRole('link', { name: /^Desk/ }).click()
+  await expect(page.locator('#page').getByRole('heading', { name: 'Desk', level: 1 })).toBeVisible()
+  await expect(page.locator('#page').getByRole('link', { name: 'Screen by Close look', exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Waits for you' })).toContainText('May I ask you something later?')
+  await looks(page, 'screen-agent')
+  // another agent asks nothing: the part says so in the extension's words
+  const other = await page.evaluate(async () => (await (await fetch('/api/creatures')).json()).creatures.find((c: { name: string }) => c.name === 'Alba').id)
+  await page.evaluate((c) => { location.hash = `#/c/${c}/its/desk` }, other)
+  await expect(page.getByRole('region', { name: 'Waits for you' }).last()).toContainText('It asks you nothing.')
+  // a project: the screen stands on its page with its team only
+  const made = workIn(house).projects.create({ name: 'Bird guide', about: 'Birds, for the balcony', team: [1, 2], lead: 1, most: 10 })
+  const project = { id: made.id, team: [{ name: 'Alba' }, { name: 'Moss' }] }
+  await page.evaluate((p) => { location.hash = `#/projects/${p.id}` }, project)
+  await expect(page.locator('#page').getByRole('heading', { name: 'Crew', level: 2 })).toBeVisible()
+  const crew = page.getByRole('region', { name: 'Who is on it' })
+  await expect(crew).toBeVisible()
+  for (const w of project.team) await expect(crew).toContainText(w.name)
+  await expect(crew).not.toContainText('Pip')
+  await looks(page, 'screen-project')
 })

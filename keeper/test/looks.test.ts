@@ -144,10 +144,11 @@ test('screens an extension adds: in the menu, of lists and boards, reading only 
   const screens = [{ id: 'morning', name: 'Morning  round', place: 'menu', parts: [{ name: 'Who is up', read: 'team', show: 'list' }, { name: 'Waits for you', read: 'open', show: 'board', empty: 'Nothing waits.' }] }]
   assert.deepEqual(screenProblems(screens, reads), [])
   const kept = tidyScreens(screens, reads)
-  assert.deepEqual(kept, [{ id: 'morning', name: 'Morning round', parts: [{ name: 'Who is up', own: 'agents', show: 'list' }, { name: 'Waits for you', own: 'waits', show: 'board', empty: 'Nothing waits.' }] }])
+  assert.deepEqual(kept, [{ id: 'morning', name: 'Morning round', place: 'menu', parts: [{ name: 'Who is up', own: 'agents', show: 'list' }, { name: 'Waits for you', own: 'waits', show: 'board', empty: 'Nothing waits.' }] }])
   assert.deepEqual(readsOf(kept), ['your agents', 'what waits for you'])
   const one = (s: object, r: unknown = reads) => screenProblems([{ ...screens[0], ...s }], r).join(' ')
-  assert.match(one({ place: 'project' }), /only in the menu so far/)
+  assert.match(one({ place: 'footer' }), /needs a "place": menu, agent, project/)
+  assert.deepEqual([one({ place: 'agent' }), tidyScreens([{ ...screens[0], place: 'project' }], reads)[0]!.place], ['', 'project'])
   assert.match(one({ frame: 'page.html' }), /pages an extension wrote itself/)
   assert.match(one({ replaces: 'work' }), /can't stand in for a page/)
   assert.match(one({ id: 'Morning' }), /an "id" of its own/)

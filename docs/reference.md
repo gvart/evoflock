@@ -2308,13 +2308,16 @@ extension's file (`evoflock-extension.json`) that has a `look`:
   is arranged says "Changed by" with the extension's name, and "Show the normal one" opens the app without extensions in
   that window.
 - **It can add a screen of its own.** The same file may have `screens`: up to five pages that stand in the menu under
-  Everything. Each has an `id`, a `name`, `"place": "menu"` and one to six `parts`. A part has a `name`, `show` (`list` or
+  Everything. Each has an `id`, a `name`, a `place` (`menu`, `agent` or `project`) and one to six `parts`. A part has a `name`, `show` (`list` or
   `board`) and `read`, the name of one of the file's `reads` that says only `own`: `agents`, `work`, `waits` or `projects`.
   So a screen is made of the app's own lists and boards and shows only what this home holds; nothing of the extension runs,
   and nothing leaves the home. The card under Your app names the screen and what it reads. The page carries the mark
   "Screen by" with the extension's name, an empty part says in one sentence what will stand there (`empty` sets the words),
-  and a screen that fails to draw twice is taken out of the menu on that device, with "Try it again" on its address. Not
-  yet: a screen as a tab of a project or an agent, a screen in place of one of the app's, and pages an extension wrote itself.
+  and a screen that fails to draw twice is taken out of the menu on that device, with "Try it again" on its address.
+  With `"place": "agent"` the screen is one more page under every agent's name, after Settings, and shows only that
+  agent's work and what it asks you. With `"place": "project"` it stands at the foot of every project's page and shows
+  only that project's team, their work and what they ask. Not yet: a screen in place of one of the app's, and pages an
+  extension wrote itself.
 - **An agent can propose one.** Ask an agent for a warmer look, more contrast or your project's colours, and it answers with a
   card in your talk (its tool `propose_look`): its name, six of its colours in dark and in light, and how well its text reads.
   "Try it for 30 seconds" shows it in that window and goes back by itself, "Keep it" switches it on for every device. The

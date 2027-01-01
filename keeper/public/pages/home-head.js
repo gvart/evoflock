@@ -3,6 +3,7 @@
 import { creature } from '../lib/creature.js'
 import { hiddenBy } from '../lib/features.js'
 import { house, nameOf, stateOf } from '../lib/house.js'
+import { screens } from '../lib/own-look.js'
 import { hereNow, night, utabs } from '../lib/parts.js'
 import { roomWith } from '../lib/chat.js'
 import { viewsOf } from '../lib/places.js'
@@ -13,6 +14,8 @@ import { html } from '../lib/view.js'
 /** The pages of one agent, under its name. */
 export const OWN = [['home', 'Now'], ['story', 'Story'], ['mind', 'Mind'], ['versions', 'Versions'], ['own', 'Settings']]
 export const ownTabs = () => OWN.filter(([to]) => !hiddenBy(to))
+/** The pages extensions add to every agent, after its own: [{ id, name, by }]. */
+export const addedTabs = () => screens().filter((x) => x.place === 'agent' && !x.off)
 /** Whether its Now has its own top. One that comes for a task, and one that is gone, have the page they had. */
 export const hasHero = (me) => !!me && (me.alive || !!me.birth) && !me.onTask
 
@@ -24,5 +27,5 @@ export function hero(cx, me) {
   const what = me.home ? html`<span>looks after your home</span>` : me.temp ? '' : me.category === 'other' ? html`<a href=${cx.href('own')}>Say what it is for</a>` : me.category ? html`<a href=${cx.href('own')} aria-label=${`${name} is for: ${CATEGORIES.find((x) => x.value === me.category)?.label}. Change it`}>${purpose(me)}</a>` : ''
   return html`<header class="nxh nsc" data-cx="creature" data-id=${me.id}>${night}<div class="nxf">${creature(me, phone ? 76 : 104, { awake: s.is === 'awake' })}<div class="nxn"><h1>${name}<span class="vh"> ${IS[s.is] ?? (me.longSleep ? 'is in its long sleep' : 'is resting')}</span></h1><p><span class=${`nxs ${s.is}`}><i class=${s.is === 'awake' ? 'k-run' : ''} aria-hidden="true"></i>${upper(hereNow(me, s))}</span>${n?.mood && me.alive ? `, feels ${n.mood.label}` : ''}${life ? html`, <a href=${cx.href('life')}>${life}</a>` : ''}${what ? html`, ${what}` : ''}</p></div>
 ${me.alive ? html`<div class="nxb">${room && !phone ? html`<a class="btn qt" href=${room.to}>${icon('back', 18)}Back to its ${room.name.toLowerCase()}</a>` : ''}<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: me.id })}>Write to ${name}</button><a class="btn pri" href=${cx.href('jobs', { sub: ['new', me.id] })}>Give ${name} a job</a></div>` : ''}</div></header>
-${phone ? '' : html`<div class="nxt">${utabs(ownTabs().map(([to, t]) => ({ to: cx.href(to), name: t, on: to === 'home' })), `Pages of ${name}`)}</div>`}`
+${phone ? '' : html`<div class="nxt">${utabs([...ownTabs().map(([to, t]) => ({ to: cx.href(to), name: t, on: to === 'home' })), ...addedTabs().map((x) => ({ to: cx.href('its', { sub: x.id }), name: x.name, mark: html`<span class="vh">, a screen by ${x.by}</span>` }))], `Pages of ${name}`)}</div>`}`
 }

@@ -1,4 +1,4 @@
-/** The screens an extension may add to the app: pages in the menu, made of the app's own blocks, that read only the home's own
+/** The screens an extension may add to the app: pages in the menu, of each agent or on each project's page, made of the app's own blocks, that read only the home's own
  *  things: its agents, its work, what waits for the person, its projects. Nothing here is code. This file only checks, in
  *  sentences a person reads; the home keeps such screens beside the looks (web-looks.ts) and the page draws them from what it
  *  holds (public/pages/xs.js). The extension format checks the same form for a whole file (extension.ts); here is what this app
@@ -7,7 +7,9 @@ export const OWN = ['agents', 'work', 'waits', 'projects'] as const
 export const SHOWS = ['list', 'board'] as const
 /** A part as the home keeps it: what it reads is written out, so that nothing but this is ever looked up. */
 export type Part = { name: string; own: (typeof OWN)[number]; show: (typeof SHOWS)[number]; empty?: string }
-export type Screen = { id: string; name: string; parts: Part[] }
+export const PLACES = ['menu', 'agent', 'project'] as const
+/** `place`: in the menu, as a page of each agent, or on the page of each project. Without one (kept by an older app): the menu. */
+export type Screen = { id: string; name: string; place?: (typeof PLACES)[number]; parts: Part[] }
 export const MOST = { screens: 5, parts: 6, name: 30, line: 140 }
 const ID = /^[a-z][a-z0-9-]{0,29}$/
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -22,7 +24,7 @@ export function screenProblems(v: unknown, reads: unknown): string[] {
     if (!isObj(s)) { out.push(`${at} needs an id, a name, a place and parts.`); return }
     if (typeof s.id !== 'string' || !ID.test(s.id) || seen.has(s.id)) out.push(`${at} needs an "id" of its own, in small letters.`); else seen.add(s.id)
     if (!words(s.name, MOST.name)) out.push(`${at} needs a "name" of at most ${MOST.name} letters.`)
-    if (s.place !== 'menu') out.push(`${at}: this app shows an extension's screen only in the menu so far ("place": "menu").`)
+    if (!(PLACES as readonly unknown[]).includes(s.place)) out.push(`${at} needs a "place": ${PLACES.join(', ')}.`)
     if (s.frame !== undefined) out.push(`${at}: this app does not show pages an extension wrote itself yet. Give it "parts".`)
     if (s.replaces !== undefined) out.push(`${at}: a screen can't stand in for a page of the app yet. Take "replaces" out.`)
     if (!Array.isArray(s.parts) || !s.parts.length || s.parts.length > MOST.parts) { if (s.frame === undefined) out.push(`${at} needs one to ${MOST.parts} "parts".`); return }
@@ -41,7 +43,7 @@ export function screenProblems(v: unknown, reads: unknown): string[] {
 /** The screens as the home keeps them. Only for what screenProblems took. */
 export function tidyScreens(v: unknown, reads: unknown): Screen[] {
   const r = reads as Record<string, { own: Part['own'] }>
-  return (v as { id: string; name: string; parts: { name: string; read: string; show: Part['show']; empty?: string }[] }[]).map((s) => ({ id: s.id, name: words(s.name, MOST.name)!, parts: s.parts.map((p) => ({ name: words(p.name, MOST.name)!, own: r[p.read]!.own, show: p.show, ...(p.empty ? { empty: words(p.empty, MOST.line)! } : {}) })) }))
+  return (v as { id: string; name: string; place: Screen['place']; parts: { name: string; read: string; show: Part['show']; empty?: string }[] }[]).map((s) => ({ id: s.id, name: words(s.name, MOST.name)!, place: s.place, parts: s.parts.map((p) => ({ name: words(p.name, MOST.name)!, own: r[p.read]!.own, show: p.show, ...(p.empty ? { empty: words(p.empty, MOST.line)! } : {}) })) }))
 }
 /** What the screens of an extension read of the home, for its card: "your agents", "what waits for you". */
 export function readsOf(l: Screen[] | undefined): string[] { const say = { agents: 'your agents', work: 'your work', waits: 'what waits for you', projects: 'your projects' }; return [...new Set((l ?? []).flatMap((s) => s.parts.map((p) => p.own)))].map((o) => say[o]) }
