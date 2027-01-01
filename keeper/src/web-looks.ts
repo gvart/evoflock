@@ -8,9 +8,11 @@ import { baseOf, factsOf, problems, tidy, type Facts, type Look } from './look-r
 
 /** A look that an extension gave the app, as the home keeps it. `by`: where it came from: a file the person added, an agent of
  *  this home, or a repository. The home writes this down itself; a file can't say it of itself. */
-export type Kept = { id: string; name: string; by: { kind: 'file' | 'agent' | 'repository'; name?: string }; look: Look; /** how it arranges the menu, Home and the first page (arrange-rules.ts); a file may bring this without a look */ arrange?: Arrange; /** pages it adds to the menu, of the app's own blocks (screen-rules.ts) */ screens?: Screen[]; /** the files of its own pages, kept beside this list and shown only in the closed frame */ pages?: string[]; added: number; /** the extension it came with, so that removing that extension takes it along */ extension?: string }
+export type Kept = { id: string; name: string; by: { kind: 'file' | 'agent' | 'repository'; name?: string }; look: Look; /** how it arranges the menu, Home and the first page (arrange-rules.ts); a file may bring this without a look */ arrange?: Arrange; /** pages it adds to the menu, of the app's own blocks (screen-rules.ts) */ screens?: Screen[]; /** the files of its own pages, kept beside this list and shown only in the closed frame */ pages?: string[]; /** what its own page asks to see of the home, and whether the person said yes */ rights?: (typeof RIGHTS)[number][]; allowed?: boolean; added: number; /** the extension it came with, so that removing that extension takes it along */ extension?: string }
 type State = { list: Kept[]; /** the one that is on, on every device; none: the app's own look */ on: string | null }
 const FILE = 'app-looks.json', MOST = 30, NAME = 60
+/** What the page of an extension can ask to see of the home. The app hands it over itself, into the closed frame; the page can't ask the home for anything. */
+export const RIGHTS = ['agents', 'work'] as const
 /** The files of the pages an extension wrote itself, one folder for each kept extension. They are data: only the closed frame ever runs them. */
 const PAGES = 'app-look-pages'
 const pagesOf = (dir: string, id: string) => join(dir, PAGES, id)
@@ -79,12 +81,12 @@ const AT = '/api/looks'
  *  switched off: the page lets the person try it first. PUT /api/looks/on {id}: which is on (null: the app's own).
  *  DELETE /api/looks/<id>. Only values are kept, never code; look-rules.ts says which. */
 /** What is wrong with the files an extension brings for its own pages, and the files themselves when nothing is. `frame`: the
- *  file's part with the sha256 of each; `given`: path to base64, as the page sent them. Its rights are for later: such a page is told nothing of the home. */
+ *  file's part with the sha256 of each; `given`: path to base64, as the page sent them. Its `rights` are only what it asks for: the person says yes on the screen itself (PUT /api/looks/<id>/rights). */
 export function framed(frame: unknown, given: unknown): { problems: string[]; files: Map<string, Buffer> } {
   const files = new Map<string, Buffer>(), bad = (t: string) => ({ problems: [t], files })
   const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
   if (!isObj(frame) || !isObj(frame.files)) return bad('"frame" needs "files": each file of its pages with its sha256.')
-  if (Array.isArray(frame.rights) ? frame.rights.length : frame.rights !== undefined) return bad('A page an extension wrote itself sees nothing of this home yet. Take "rights" out of "frame".')
+  if (frame.rights !== undefined && (!Array.isArray(frame.rights) || frame.rights.length > RIGHTS.length || frame.rights.some((x) => !(RIGHTS as readonly unknown[]).includes(x)) || new Set(frame.rights).size !== frame.rights.length)) return bad(`The page of an extension can ask to see ${RIGHTS.join(' and ')} of this home, and nothing else yet: "rights" is a list of those.`)
   const names = Object.keys(frame.files)
   if (!names.length || names.length > FRAME.files) return bad(`"frame" has one to ${FRAME.files} files.`)
   let all = 0
@@ -124,11 +126,20 @@ export function lookPages({ dir, tokens, now, json, readBody, log }: Needs) {
       const wrong = [...(name ? [] : ['It has no name.']), ...(mine?.problems ?? []), ...(d.look === undefined && d.arrange === undefined && d.screens === undefined && d.frame === undefined ? ['Nothing in it changes the app: it has no look, arranges nothing and adds no screen.'] : []), ...(d.look === undefined ? [] : problems(d.look, own())), ...(d.arrange === undefined ? [] : arrangeProblems(d.arrange)), ...(d.screens === undefined ? [] : screenProblems(d.screens, d.reads, mine ? [...mine.files.keys()] : []))]
       if (wrong.length) { json(res, 400, { ok: false, error: wrong[0], problems: wrong }); return true }
       if (s.list.length >= MOST) { json(res, 409, { ok: false, error: `A home keeps ${MOST} looks at most. Remove one first.` }); return true }
-      const kept: Kept = { id: randomBytes(8).toString('hex'), name, by: { kind: 'file' }, look: d.look === undefined ? {} : tidy(d.look as Look), ...(d.arrange === undefined ? {} : { arrange: tidyArrange(d.arrange as Arrange) }), ...(d.screens === undefined ? {} : { screens: tidyScreens(d.screens, d.reads) }), ...(mine?.files.size ? { pages: [...mine.files.keys()] } : {}), added: now() }
+      const kept: Kept = { id: randomBytes(8).toString('hex'), name, by: { kind: 'file' }, look: d.look === undefined ? {} : tidy(d.look as Look), ...(d.arrange === undefined ? {} : { arrange: tidyArrange(d.arrange as Arrange) }), ...(d.screens === undefined ? {} : { screens: tidyScreens(d.screens, d.reads) }), ...(mine?.files.size ? { pages: [...mine.files.keys()] } : {}), ...(mine?.files.size && Array.isArray((d.frame as { rights?: unknown }).rights) && ((d.frame as { rights: unknown[] }).rights.length) ? { rights: (d.frame as { rights: Kept['rights'] }).rights, allowed: false } : {}), added: now() }
       if (mine) for (const [path, data] of mine.files) { const at = join(pagesOf(dir, kept.id), path); mkdirSync(dirname(at), { recursive: true, mode: 0o700 }); writeFileSync(at, data, { mode: 0o600 }) }
       write(dir, { ...s, list: [...s.list, kept] })
       note({ do: 'look-add', id: kept.id, name })
       json(res, 200, { ...shown(readLooks(dir)), added: kept.id })
+    } else if (req.method === 'PUT' && /^[0-9a-f]{16}\/rights$/.test(id)) {
+      // the person's yes or no to what the extension's own page asks to see; only the app's page, signed in, comes here
+      const it = s.list.find((x) => x.id === id.slice(0, 16))
+      let allow: unknown
+      try { allow = ((await readBody(req)) as { allow?: unknown } | null)?.allow } catch { allow = undefined }
+      if (!it?.rights?.length || typeof allow !== 'boolean') { json(res, 404, { ok: false, error: 'This extension asks for nothing.' }); return true }
+      write(dir, { ...s, list: s.list.map((x) => (x === it ? { ...x, allowed: allow as boolean } : x)) })
+      note({ do: 'look-rights', id: it.id, name: it.name, rights: it.rights, allow })
+      json(res, 200, shown(readLooks(dir)))
     } else if (req.method === 'PUT' && id === 'on') {
       let to: unknown
       try { to = ((await readBody(req)) as { id?: unknown } | null)?.id } catch { to = undefined }

@@ -2385,8 +2385,13 @@ extension's file (`evoflock-extension.json`) that has a `look`:
   file against its sha256 and keeps them as data. Such a page is shown only in a closed frame: it can't reach the
   internet or this home, it is told nothing of your agents and work, and nothing it says is taken as your word. Its
   address carries the app's colours (`look`, `bg`, `text`, `quiet`, `line`, `acc`) so that it can match. It stands in
-  the menu only, and in place of no page of the app. Not yet: `rights`, with which such a page could ask the home for
-  your agents or work.
+  the menu only, and in place of no page of the app. 
+- **Its own page can ask to see your agents or your work.** The file says `"rights": ["agents", "work"]` under `frame`
+  (one or both). Nothing is handed over by that. The screen shows the question under the page: "Let it see them" is your
+  yes, and "Stop that" takes it back. After a yes the app itself hands the page a message
+  `{ evoflock: "home", agents: [{ name, state }], work: [{ text, by, state, at }] }`, when the page has loaded and again
+  when something changes. The page can't ask the home for anything and has no internet, so it can't pass them on. What it
+  was already told stays with it until the page is closed.
 - **An agent can propose one.** Ask an agent for a warmer look, more contrast or your project's colours, and it answers with a
   card in your talk (its tool `propose_look`): its name, six of its colours in dark and in light, and how well its text reads.
   "Try it for 30 seconds" shows it in that window and goes back by itself, "Keep it" switches it on for every device. The

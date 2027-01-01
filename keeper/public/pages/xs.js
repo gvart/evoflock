@@ -5,10 +5,10 @@ import { get, post } from '../lib/api.js'
 import { partOf } from '../lib/extension-strip.js'
 import { colours } from '../lib/panel.js'
 import { byId, house, living, nameOf, stateOf } from '../lib/house.js'
-import { failed, fails, FAILS, mended, onOwnLook, screens, setPlain, showOriginal } from '../lib/own-look.js'
+import { allowRights, failed, fails, FAILS, mended, onOwnLook, rightsOf, screens, setPlain, showOriginal } from '../lib/own-look.js'
 import { chip, head, whose } from '../lib/parts.js'
 import { shared } from '../lib/places.js'
-import { isPhone } from '../lib/ui.js'
+import { did, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { closes, load } from './canvas-live.js'
 
@@ -49,10 +49,22 @@ function ownPage(cx, s) {
       if (cx.state.fr === run) cx.draw()
     })()
   }
-  const run = cx.state.fr
+  const run = cx.state.fr, asks = rightsOf(s.ext), SEES = { agents: 'your agents', work: 'your work' }, what = asks.rights.map((r) => SEES[r]).join(' and ')
   if (run.none) return html`<section class="xsn" role="status">${whose({ name: s.name, from: `by ${s.by}` })}<p>${run.none}</p></section>`
-  if (run.url) queueMicrotask(() => { const box = document.querySelector(`.xsf[data-run="${CSS.escape(key)}"]`); if (box && !box.firstChild) load(box, run.url, `${s.name}, a page by ${s.by}`, () => box.isConnected) })
-  return html`<section class="xsw" aria-label=${s.name}><div class="xsf" data-run=${key}></div><p class="xsl">${s.by} wrote this page itself. It runs closed in: without the internet, and it sees nothing of this home.</p></section>`
+  // what the person allowed goes in from here: the app hands it over, the page asks the home for nothing
+  const told = asks.allowed ? { evoflock: 'home', ...(asks.rights.includes('agents') ? { agents: ITEMS.agents().map(({ title, state }) => ({ name: title, state })) } : {}), ...(asks.rights.includes('work') ? { work: ITEMS.work(cx.data ?? {}).map(({ title, by, state, at }) => ({ text: title, by: by ?? null, state, at })) } : {}) } : null
+  if (run.url) queueMicrotask(() => {
+    const box = document.querySelector(`.xsf[data-run="${CSS.escape(key)}"]`)
+    if (!box) return
+    if (!box.firstChild) load(box, run.url, `${s.name}, a page by ${s.by}`, () => box.isConnected)
+    const f = box.querySelector('iframe'), give = () => { if (box.told) f.contentWindow?.postMessage(box.told, '*') }
+    box.told = told
+    if (f && !f.gives) { f.gives = true; f.addEventListener('load', give) }
+    give()
+  })
+  const ask = !asks.rights.length ? '' : asks.allowed ? html`<p class="xsl">It sees ${what}, which the app hands it. <button type="button" class="chbb" onclick=${() => void did(() => allowRights(s.ext, false), 'It sees nothing of this home any more.')}>Stop that</button></p>`
+    : html`<div class="xsq" role="group" aria-label=${`${s.by} asks`}><p><b>${s.by} asks to see ${what}.</b> The app would hand them to this page, which has no internet and can’t pass them on. It changes nothing in your home.</p><div class="k-acts"><button type="button" class="btn xs pri" onclick=${() => void did(() => allowRights(s.ext, true), `It sees ${what} now.`)}>Let it see them</button><span></span></div></div>`
+  return html`<section class="xsw" aria-label=${s.name}><div class="xsf" data-run=${key}></div>${ask}<p class="xsl">${s.by} wrote this page itself. It runs closed in, without the internet${asks.allowed ? '' : ', and it sees nothing of this home'}.</p></section>`
 }
 const NONE = { agents: 'Nobody lives here yet.', projects: 'No project yet. They stand here once an agent makes a plan of a big request.', waits: 'Nothing waits for you.', work: 'No work yet. A job you give an agent stands here.' }
 const find = (id) => screens().find((x) => x.id === id && (x.place ?? 'menu') === 'menu') ?? null
@@ -76,7 +88,8 @@ export default {
   async load(cx) {
     cx.state.off ??= onOwnLook(() => cx.draw())
     const s = find(cx.sub[0])
-    return { jobs: s?.parts.some((p) => p.own === 'work') ? (await get('/jobs', cx.signal)).jobs : null }
+    const r = s?.frame ? rightsOf(s.ext) : null
+    return { jobs: s?.parts.some((p) => p.own === 'work') || (r?.allowed && r.rights.includes('work')) ? (await get('/jobs', cx.signal)).jobs : null }
   },
   leave(cx) { cx.state.off?.(); cx.state.off = null },
   view(cx) {
