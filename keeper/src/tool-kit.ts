@@ -1,6 +1,7 @@
 import type { Does } from './connection-asks.ts'
 import type { May, Values } from './connection-kinds.ts'
 import { Refused } from './formats.ts'
+import { shownTime, typedTime } from './ical.ts'
 import { pieceOf, type Held } from './held-files.ts'
 
 /** What the tools of a connection are made of. A creature names a tool and gives its inputs; what the service itself speaks
@@ -96,3 +97,14 @@ export function remembered<T>(at: Pick<At, 'key' | 'now'>, what: string, ask: ()
   return value
 }
 export const forgotten = (at: Pick<At, 'key'>, what: string): void => { kept.delete(`${at.key} ${what}`) }
+/** The time from which everyone is to see something, as an agent gives it. null: at once. */
+export function laterTime(v: unknown, at: At): number | null {
+  if (v === undefined) return null
+  const t = typedTime(String(v), at.zone)
+  if (!t || t.day) throw new Refused(400, 'publish_at must be a day and a time, such as 2026-12-24T18:00')
+  // a service would take it as now, which is not what was asked
+  if (t.at <= at.now) throw new Refused(400, `publish_at is over: it is ${shownTime(at.now, at.zone)} now. Ask again with a later time`)
+  return t.at
+}
+/** 2026-12-24, 18:00 */
+export const clockOf = (t: number, at: At): string => shownTime(t, at.zone).slice(0, 16).replace('T', ', ')
