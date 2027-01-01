@@ -44,7 +44,7 @@ export function lastOfYours(room) {
 function lines(room) {
   const m = lastOfYours(room), l = chat.words.get(room.id)
   if (!l) return []
-  const who = (room.kind === 'one' ? [{ creature: room.creature }] : room.members.filter((x) => x.hears !== false && (!m?.only || same(x.creature, m.only.creature)))).map((x) => byId(x.creature)).filter((c) => c?.alive)
+  const who = (room.kind === 'one' ? [{ creature: room.creature }] : room.members.filter((x) => x.hears !== false && (!m?.only || same(x.creature, m.only.creature)) && (!m?.to || m.to.some((id) => same(id, x.creature))))).map((x) => byId(x.creature)).filter((c) => c?.alive)
   // what holds one back is said before you write, too
   const held = (c) => (heldBy(c) ? [{ c, t: heldBy(c) }] : [])
   if (!m) return who.length > 3 ? [] : who.flatMap(held)

@@ -138,6 +138,7 @@ export function projectRoutes(c: ProjectContext) {
         : logged('step-change', w.project, () => { const { text, ...more } = b; return p.stepChange(w.project, step, { ...more, words: text }) })
     },
     /** The project that needs this room, by name. */
+    leads: (room: number): number | null => projects().leads(room),
     uses: (room: number): string | null => projects().uses(room),
     close: () => { made?.close(); made = undefined },
   }

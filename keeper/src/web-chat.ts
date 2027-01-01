@@ -34,6 +34,8 @@ export type ChatContext = {
   /** how long a page waits to hear that words got through; 2 seconds if left out */ patience?: number
   /** the name of a project that needs this room as it is */
   uses?(room: number): string | null
+  /** who leads the project of this room */
+  leads?(room: number): number | null
   /** an address to run a page at, closed in, for the app itself and a short time; null: whoever asks is not the app */
   live?(req: IncomingMessage, read: (rel: string) => Promise<Buffer | null>, page: string): string | null
   /** what a look is like that an agent proposed in a file, and with `keep` the home keeps it (web-looks.ts proposed) */
@@ -67,6 +69,7 @@ export function chatRoutes(c: ChatContext) {
   const chat = (): Chat => {
     if (!made) {
       made = new Chat(c.chatDb, c.now, c.people)
+      made.leads = (room) => c.leads?.(room) ?? null
       made.before(() => { try { return c.boardDb ? metOnBoards(c.boardDb, c.now, c.people) : [] } catch (err) { console.error('chat: whom they met on boards', err); return [] } })
     }
     return made
@@ -128,9 +131,9 @@ export function chatRoutes(c: ChatContext) {
   const id_ = (n: number): number | string => (c.afar ? c.afar.of.global(n) : n)
   const local = (v: unknown): unknown => (c.afar ? c.afar.of.local(v) : v)
   const locals = (v: unknown): unknown => (Array.isArray(v) ? v.map(local) : v)
-  const wordOut = (w: WordView) => ({ ...w, creature: w.creature === null ? null : id_(w.creature), readBy: w.readBy.map(id_), only: w.only && { ...w.only, creature: id_(w.only.creature) }, faces: w.faces.map((f) => ({ ...f, who: f.who.map(id_) })), ask: w.ask && w.ask.map((o) => ({ ...o, who: o.who.map(id_) })) })
+  const wordOut = (w: WordView) => ({ ...w, creature: w.creature === null ? null : id_(w.creature), readBy: w.readBy.map(id_), to: w.to && w.to.map(id_), only: w.only && { ...w.only, creature: id_(w.only.creature) }, faces: w.faces.map((f) => ({ ...f, who: f.who.map(id_) })), ask: w.ask && w.ask.map((o) => ({ ...o, who: o.who.map(id_) })) })
   const unreadIn = (r: RoomView) => (r.kind === 'one' && !r.closed && !isAfar(r.creature!) ? c.talkUnread(r.creature!) : r.unread)
-  const unread = (r: RoomView) => ({ ...r, unread: unreadIn(r), creature: r.creature === null ? null : id_(r.creature), members: r.members.map((m) => ({ ...m, creature: id_(m.creature) })), last: r.last && wordOut(r.last) })
+  const unread = (r: RoomView) => ({ ...r, unread: unreadIn(r), creature: r.creature === null ? null : id_(r.creature), lead: r.lead === null ? null : id_(r.lead), members: r.members.map((m) => ({ ...m, creature: id_(m.creature) })), last: r.last && wordOut(r.last) })
 
   // ---- words for one alone. They are taken at once and kept until its place has them, however busy its computer is
   const waiting = new Map<number, (r: Result) => void>(), going = new Set<number>(), tries = new Map<number, number>(), timers = new Map<number, NodeJS.Timeout>()
@@ -229,7 +232,7 @@ export function chatRoutes(c: ChatContext) {
     if (method === 'POST' && at === '/rooms') {
       const b = await body(), members = locals(b.members)
       // counted before it is open: from then on they know each other
-      const strangers = pairs(ch.strangers(members)), id = ch.openRoom(b.name, members)
+      const strangers = pairs(ch.strangers(members)), id = ch.openRoom(b.name, members, local(b.lead))
       return { ok: true, room: unread(ch.rooms().find((r) => r.id === id)!), strangers }
     }
     if (method === 'POST' && at === '/files') return { ok: true, file: await takeFile(ch, req, null, q.get('name')) }
@@ -262,7 +265,7 @@ export function chatRoutes(c: ChatContext) {
       if (!room) throw new No('no such room', 404)
       const now = () => ({ ok: true, room: unread(ch.rooms().find((x) => x.id === id)!) })
       const project = () => { const p = c.uses?.(id); if (p) throw new No(`the project ${JSON.stringify(p)} needs this room: change its team, or end it first`, 409) }
-      if (!r[2] && method === 'PATCH') { const b = await body(); if (b.remove !== undefined) project(); ch.changeRoom(id, { ...b, ...(b.add === undefined ? {} : { add: locals(b.add) }), ...(b.remove === undefined ? {} : { remove: locals(b.remove) }) }); return now() }
+      if (!r[2] && method === 'PATCH') { const b = await body(); if (b.remove !== undefined) project(); ch.changeRoom(id, { ...b, ...(b.add === undefined ? {} : { add: locals(b.add) }), ...(b.remove === undefined ? {} : { remove: locals(b.remove) }), ...(b.lead === undefined ? {} : { lead: local(b.lead) }) }); return now() }
       if (!r[2] && method === 'DELETE') { project(); ch.closeRoom(id); return now() }
       if (r[2] === '/messages' && method === 'GET') {
         if (room.kind === 'one' && !room.closed) { if (isAfar(room.creature!)) await fresh(ch, room.creature!); else sync(ch, room.creature!) }

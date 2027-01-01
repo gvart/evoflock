@@ -53,6 +53,7 @@ export default {
 | `lib/creature.js` | `creature(c, width)` |
 | `lib/chat.js`, `edge.js` | the one chat; `talkTo` |
 | `lib/compose.js` | the box to write in: the form row, `tools` (what can be added), `tray` (what waits to be sent) |
+| `lib/who-answers.js`, `lib/whom.js` | who answers in a room with several agents: the rule, which the home uses too, and the line over the box that says it beforehand |
 | `lib/strand.js` | the two strands under the words, only while you speak; `twist` draws two wound strands |
 | `lib/strands.js` | the same two strands as pictures of time: `fading` winds down towards an end |
 | `lib/temporary.js` | those that are here only for some work: `isTemp`, `stays` (when one leaves, keep it or let it go), `rule` |

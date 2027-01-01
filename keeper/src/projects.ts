@@ -449,6 +449,8 @@ export class Projects {
       .map((r) => ({ at: r.at as number, by: r.by ? { id: r.by as number, name: r.name as string | null } : null, app: r.by === null, what: r.what as string, step: r.step as number | null, words: r.words as string | null }))
   }
   /** Whether a project that is not over has this room: then it stays as the project needs it. */
+  /** Who leads the open project of this room; null: none is there, or the owner leads it. */
+  leads(room: number): number | null { return this.one("SELECT lead FROM projects WHERE room = ? AND state NOT IN ('done', 'ended') ORDER BY id DESC LIMIT 1", room)?.lead as number | undefined || null }
   uses(room: number): string | null { return this.one("SELECT name FROM projects WHERE room = ? AND state NOT IN ('done', 'ended')", room)?.name as string | undefined ?? null }
 
   /** All that needs the owner now, the oldest first. */

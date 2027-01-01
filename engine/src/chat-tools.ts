@@ -102,10 +102,14 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
   const stops = z.string().trim().min(1).max(200).optional().describe("only when work really stands still until the answer: what cannot go on, in one sentence. Leave it out for a question of taste, or when you can go on with what you would take yourself. Those with it are shown first");
   const briefOf = (a: { about?: string; stops?: string }) => ({ ...(a.about ? { about: a.about } : {}), ...(a.stops ? { stops: a.stops } : {}) });
 
-  tool("say", `Say something to your person, who reads it when they next look in. Or give room to say it in a room you are in: everyone there hears it. ${FORM} files are files of yours to send along (paths in your home, up to 100 MB each): whenever you write about a file, attach it to that same message, as a name or a path alone can't be opened there. One message about several files carries all of them. A web page (.html) is shown to your person as it looks, beside the conversation, but it can load nothing from the internet and keep nothing (no localStorage): put its styles, scripts and data into the one file, or attach the files it loads to the same message. answers is the number of the message you answer. If you need something from your person before you can go on, use ask_person instead: a question within a longer message is easily missed.`,
-    { text: z.string().min(1).max(4000), room: room.optional(), files: z.array(z.string()).max(MAX_FILES).optional(), answers: z.number().int().optional() },
+  tool("say", `Say something to your person, who reads it when they next look in. Or give room to say it in a room you are in: everyone there hears it, but only those you name in ask are woken for it. ${FORM} files are files of yours to send along (paths in your home, up to 100 MB each): whenever you write about a file, attach it to that same message, as a name or a path alone can't be opened there. One message about several files carries all of them. A web page (.html) is shown to your person as it looks, beside the conversation, but it can load nothing from the internet and keep nothing (no localStorage): put its styles, scripts and data into the one file, or attach the files it loads to the same message. answers is the number of the message you answer. If you need something from your person before you can go on, use ask_person instead: a question within a longer message is easily missed.`,
+    { text: z.string().min(1).max(4000), room: room.optional(), files: z.array(z.string()).max(MAX_FILES).optional(), answers: z.number().int().optional(),
+      ask: z.array(z.string().min(1).max(60)).min(1).max(10).optional().describe("with room, while you answer something your person wrote there: names of others in the room whom you ask with these words. They are woken, answer you there, and you are woken when all of them have; then answer your person yourself"),
+      hands: z.boolean().optional().describe("with ask: true when the ones you name answer your person themselves, in your place, and you are done with it") },
     async (a) => {
       const to = a.room === undefined ? null : roomOf(brain, a.room);
+      if (!to && (a.ask || a.hands)) throw new Error("ask needs the room that you and the others are in");
+      if (a.hands && !a.ask) throw new Error("say in ask whom you hand it to");
       const named = namedFiles(a.text, home, a.files ?? []);
       // a film that goes along by its name alone is looked at first too
       if (!to) lookedAt(named, home);
@@ -117,10 +121,10 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
         brain.say(a.text, wakeId, { files: [...files, ...along], answers: a.answers });
         return text(along.length ? `said, with ${along.map((f) => f.name).join(", ")} attached, as you wrote about ${along.length === 1 ? "it" : "them"}. Next time give files yourself` : "said");
       }
-      const { n, only } = await chat.say(to.room, a.text, files.map((f) => f.id), a.answers);
+      const { n, only } = await chat.say(to.room, a.text, files.map((f) => f.id), a.answers, a.ask, a.hands);
       brain.saidIn(to, n, a.text, files, wakeId, only ? ONLY_PERSON : null);
       const left = named.length ? `. Nobody there can open ${named.map((f) => path.basename(f)).join(", ")} by the name alone: send it with files if they should have it` : "";
-      return text(`said in ${JSON.stringify(to.name)}${only ? `, ${ONLY_PERSON}` : ""}${left}`);
+      return text(`said in ${JSON.stringify(to.name)}${only ? `, ${ONLY_PERSON}` : ""}${a.ask ? (a.hands ? `. ${a.ask.join(" and ")} will answer your person` : `. You are woken when ${a.ask.join(" and ")} answered`) : ""}${left}`);
     });
 
   tool("propose_team", "Before a piece of work that takes several agents: show your person the team you would do it with, as one card, and ask whether to go on with it. Look first who is there with find_agents. Take those who live here or come for a task first, then one from evoflock.com. For work that comes only once take somebody new who is here for it alone (from: new), and write a draft only of one that is needed again and again. Somebody new is started with your person's yes; one from evoflock.com or a draft they bring in or wake on the card. Until then it is nobody, and can be in no project. If somebody is missing after their yes you are told who, and again when all are here. After their yes, propose the project with those who are here.",

@@ -1195,8 +1195,8 @@ Every change comes from the same site (`Origin`), as elsewhere.
 | `GET /api/chat/ties` | who feels what towards whom, and who does not answer |
 | `GET /api/chat/me`, `PUT /api/chat/me {name, about, hours}` | what you say of yourself to all who live here: what to call you, a few words, and `hours` `{start, end, zone}` in which they may write to you, `null` for any time. What is left out stays. Each is told in every wake, also those that are born later, with an engine that knows of it. Nothing they write is held back: outside your hours the answer has `quiet: true`, and `GET /api/unread` too, so that a page can keep still |
 | `POST /api/chat/strangers {members}` | who of these have never met, to say so before the room opens |
-| `POST /api/chat/rooms {name, members}` | a new room |
-| `PATCH /api/chat/rooms/<id> {name, add, remove}`, `DELETE /api/chat/rooms/<id>` | changes or closes it |
+| `POST /api/chat/rooms {name, members, lead}` | a new room; `lead`, if given, answers words that name nobody |
+| `PATCH /api/chat/rooms/<id> {name, add, remove, lead}`, `DELETE /api/chat/rooms/<id>` | changes or closes it |
 | `GET /api/chat/rooms/<id>/messages?before=&after=&limit=&pinned=1` | its messages |
 | `POST /api/chat/rooms/<id>/messages {text, files: [id], about, answers, aside, only, ask: [2 or more], namesOk}` | writes. 409 with `needs: "names"`: the words name somebody a reader doesn't know; ask the person, then send again with `namesOk: true` |
 | `POST /api/chat/rooms/<id>/read {message}` | read up to here |
@@ -1208,6 +1208,19 @@ Every change comes from the same site (`Origin`), as elsewhere.
 | `POST /api/chat/files/<id>/live` `{with: [<id>, ...]}` | for a web page (`.html`, up to 20 MB): a `url` for a frame that shows it as it looks, for half an hour. `with` are the files sent along, which it finds by their names |
 | `GET /api/chat/find?q=&kind=&room=&before=<message>&limit=` | finds in all rooms or in one. `kind` is `pictures`, `sounds`, `films`, `files`, `kept`, `aside` or `only`, and needs no words. The newest come first; while `more` is true, ask again with `before` as the last one's id |
 | `POST /api/commands {text, room}` | with `room` the command and what it did stay in that room as a message of the kind `did`, with `did` as the answer was. No creature is told |
+
+**One answers.** In a room with several agents, one of them answers what you write; the others hear it and keep still, and are not woken. Who it is, is decided by rules and not by a model (`public/lib/who-answers.js`), in this order:
+
+1. Everyone, when you call everyone: `@all`, `@everyone`, "hi all", "what do you think, everyone?", or a question for everyone.
+2. The one you name: `@Moss`, "Moss and Pip, ...", or the only one whose name stands in your words. In small letters too. Two that you only speak of ("compare what Moss and Pip did") are not called by that.
+3. The one whose message you answer.
+4. The one who spoke last there, for 10 minutes: the talk goes on with it.
+5. The one who leads: who leads the project, in the room of one; else the one chosen in "This room" under "Who answers"; else whoever is there the longest.
+
+The line over the box says who will answer before you send. Each message has `to`: the ids of those it is for, or `null` for everyone. A room has `lead` and `ledBy` (`project`, `person` or `null`), and `PATCH /api/chat/rooms/<id> {lead}` chooses, `null` takes the choice back.
+
+The one who answers can ask others in the room (`say` with `ask`): they are woken, answer it there, and when the last of them has, it is woken to answer you. With `hands` they answer you in its place. Agents can do this only for something you wrote there within a day, at most 12 times for one message, so they cannot keep each other awake. When an answer does not come within 15 minutes, the one who asked is told once and answers you with what it has.
+An agent with an older engine does not know this yet: it still answers everything you write in the room, and cannot be asked by others, until it is updated.
 
 **To one alone.** `only: <creature>` says it to one member of a room. Nobody else there gets it, nor its answer, nor a sign that something was said. An answer to
 such words stays between the two as well; `only: null` says it to all. A question for everyone cannot be for one. Each message has `only: {creature, name}` or `null`.

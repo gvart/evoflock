@@ -137,3 +137,6 @@
 .twm:not(:hover):not(:focus-within) .vpl.new .vpc, .twm:is(:hover, :focus-within) > .k-tag, .twm:not(:has(.vpl.new)) > .k-tag { opacity: 0 }
 .m .twk .k-acts > a { min-height: 44px; display: inline-flex; align-items: center; gap: var(--sp-1) }
 .twk .k-cd { font-size: var(--fs-1) }
+/* who answers in a room: over the box, and where a room is opened or changed */
+.who1 { margin: 0; padding: 0 var(--sp-1) var(--sp-2) } .who1 b { color: var(--t1); font-weight: var(--fw-2) }
+.twl { margin-top: var(--sp-4); text-align: left } .twl > b { display: block; margin-bottom: var(--sp-2) } .twl .cs { display: block } .twl p { margin-top: var(--sp-2) }
