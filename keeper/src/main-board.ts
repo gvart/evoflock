@@ -3,7 +3,7 @@ import { Evoflock } from './evoflock.ts'
 import { kindsBy } from './wants.ts'
 import { readLives } from './lives.ts'
 import { leavesAt } from './temporary.ts'
-import { readOnTask } from './on-task.ts'
+import { readOnTask, waitsForYou } from './on-task.ts'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { Board } from './board.ts'
@@ -146,13 +146,18 @@ function callForSteps(): void {
 // who comes for tasks is called when a job waits for it, and goes when none does (on-task.ts)
 const OVER_MS = 2 * 60_000, hurried = new Set<number>()
 let calling = false, ticks = 0
+const whoWaits = waitsForYou(async () => (await helper({ do: 'ask-list' })).ask, systemNow)
 async function callForTasks(): Promise<void> {
   const all = ticks++ % 20 === 0
   if (ticks % 5 === 1) lookAtConnections().catch((err) => console.error('connections:', (err as Error).message))
   await Promise.all(people.ids().map(async (id) => {
     const life = people.life(id), t = life && id !== 1 ? readOnTask(pathsOf(roots, id).keeper, life.id) : null
     if (!life || !t || t.held) return
-    const me = { creature: id, life: life.id }, c = jobs.calls(me), longest = t.minutes * 60_000
+    const me = { creature: id, life: life.id }, longest = t.minutes * 60_000
+    // while it rests and waits for a yes, such as for a voice or a film that costs money, its time stands still
+    const at = jobs.calls(me).run
+    if (at !== null) jobs.hold(at, how(id).state === 'asleep' && (await whoWaits()).has(id))
+    const c = jobs.calls(me)
     const cut = c.run !== null && c.ms > longest + OVER_MS
     if (cut) jobs.cut(c.run!, t.minutes)
     const hurry = !cut && c.run !== null && c.ms > longest && !hurried.has(c.run)

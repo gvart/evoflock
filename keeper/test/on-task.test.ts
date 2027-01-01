@@ -7,7 +7,7 @@ import { pathsOf } from '../src/creatures.ts'
 import { lastBirth } from '../src/helper.ts'
 import { readLives } from '../src/lives.ts'
 import { lockOf } from '../src/lock.ts'
-import { readOnTask } from '../src/on-task.ts'
+import { readOnTask, waitsForYou } from '../src/on-task.ts'
 import { readPause } from '../src/pause.ts'
 import { LARGE_FROM_MB, readRoom } from '../src/room.ts'
 import { totalmem } from 'node:os'
@@ -170,4 +170,15 @@ test('its person gives an agent in a container more memory, from its next start'
   } else await w.no({ do: 'room-set', creature: w.id, memory: 4 }, 409, /too little memory/)
   await w.ok({ do: 'room-set', creature: w.id, memory: 2 })
   assert.deepEqual([readRoom(w.p.keeper), existsSync(join(w.p.keeper, 'room.json'))], [2, false])
+})
+
+test('who waits for an answer is asked now and then, and stays as it was while nobody can say', async () => {
+  let t = 0, asked = 0, now: { asks?: { creature: number; state: string }[]; away?: true } | undefined = { asks: [{ creature: 2, state: 'waiting' }, { creature: 3, state: 'done' }, { creature: 4, state: 'running' }] }
+  const who = waitsForYou(async () => { asked++; if (!now) throw new Error('away'); return now }, () => t)
+  assert.deepEqual([...await who()], [2, 4])
+  now = { asks: [] }
+  assert.deepEqual([[...await who()], asked], [[2, 4], 1])
+  for (const x of [undefined, { asks: [], away: true as const }]) { now = x; t += 11_000; assert.deepEqual([...await who()], [2, 4]) }
+  now = { asks: [] }; t += 11_000
+  assert.deepEqual([...await who()], [])
 })

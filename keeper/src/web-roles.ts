@@ -177,7 +177,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     json(res, r.status, r.body)
     return true
   }
-  /** Whoever asked is told at once, also in the middle of a wake; a yes wakes it, so that it can go on. */
+  /** Whoever asked is told at once, also in the middle of a wake; a yes wakes it, so that it can go on, and also a no one that comes for a task: its time for that runs on from here. */
   function tell(a: Ask, yes: boolean, why: unknown, scope?: unknown): void {
     const words = typeof why === 'string' && why.trim() ? ` In their words: ${JSON.stringify(why.trim())}` : ''
     const asked = `You asked to ${askText(a, house.people.name).replace(/^It wants to /, '').replace(/ A yes holds for a day\.$/, '')}`
@@ -194,7 +194,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
       : a.state === 'running' ? ` Your person said yes, and it is on its way now, which can take some minutes. You are told when it is over; do not send it again.${words}`
       : ` Your person said yes, and it is done${a.say ? `: ${a.say}` : '.'}${words}`
     const from = yes && scope !== undefined && 'act' in a && a.always ? alwaysOf(a.always, house.people.name).find((x) => x.id === scope) : undefined
-    try { house.chat()?.tellAnswer(a.creature, asked + then + (from ? ` From now on you may ${from.say}, without a question each time, until they take it back.` : ''), yes || words !== '') } catch (err) { console.error('web: telling an answer', err) }
+    try { house.chat()?.tellAnswer(a.creature, asked + then + (from ? ` From now on you may ${from.say}, without a question each time, until they take it back.` : ''), yes || words !== '' || !!house.people.comes?.(a.creature)) } catch (err) { console.error('web: telling an answer', err) }
   }
   /** Questions that need no answer any more, as the person allowed the same in another way: they close, whoever asked goes on,
    *  and a line in the conversation says so. */
