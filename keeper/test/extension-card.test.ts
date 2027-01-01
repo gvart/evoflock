@@ -209,3 +209,12 @@ test('an extension that is only a program: its files are kept as named, its tool
   assert.ok((await x.send({ do: 'connection-extension-remove', id: 'tides' })).ok)
   assert.equal(existsSync(join(x.w.m.connections, 'programs', 'tides')), false)
 })
+
+test('a card is told what its reads call the values of their fields, and a card without such words is told nothing', async () => {
+  const { wordsOf } = await import('../src/connections.ts'), { builtIn } = await import('../src/extension-reads.ts'), { join } = await import('node:path')
+  const github = builtIn(join(import.meta.dirname, '..', 'extensions')).extensions.find((e) => e.id === 'github')!
+  const at = github.cards!.findIndex((c) => [c.read].flat().some((r) => [github.reads![r]!].flat().some((x) => x.words?.state)))
+  assert.deepEqual(wordsOf(github, at).words!.state!.merged, ['Merged', 'ok'])
+  assert.deepEqual(wordsOf({ ...github, reads: {} }, at), {})
+  assert.deepEqual(wordsOf(github, 99), {})
+})

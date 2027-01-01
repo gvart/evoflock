@@ -67,9 +67,17 @@ test('a button is drawn only where pressing it does something', () => {
 })
 
 test('a description is shown as its words, without what a reader at the service does not see either', () => {
-  const said = (v: string) => /k-tx">([^]*?)<\/p>/.exec(text(card({ show: [{ text: '{text}' }] }, { text: v }, o)))?.[1]
-  assert.equal(said('<!-- made by: {"x":1} -->\n_Asked by **Ann** in [a talk](https://x.example/a?b=c)_\n\n## What\nThe greeting is warmer. some_name_here stays.'), 'Asked by Ann in a talk\n\nWhat\nThe greeting is warmer. some_name_here stays.')
+  const said = (v: string) => /k-tx k-pa">([^]*?)<\/p>/.exec(text(card({ show: [{ text: '{text}' }] }, { text: v }, o)))?.[1]
+  assert.equal(said('<!-- made by: {"x":1} -->\n_Asked by **Ann** in [a talk](https://x.example/a?b=c)_\n\n## What\nThe greeting is warmer. some_name_here stays.'), 'Asked by Ann in a talk\n\nWhat\n\nThe greeting is warmer. some_name_here stays.')
+  // paragraphs stay apart and a list keeps its lines; a line that only wraps in the source is one line here
+  assert.equal(said('One line\nthat wraps.\r\n\r\nSecond:\n- a\n- b\n1. c'), 'One line that wraps.\n\nSecond:\n- a\n- b\n1. c')
   assert.equal(said('<!-- only this -->'), undefined)
+})
+
+test('a chip says a value in the words of its read, in their colour, and any other value as it is', () => {
+  const words = { state: { open: ['Open', 'ok'], failure: ['Failed', 'bad'], draft: 'Draft' } }
+  const chip = (v: string, more: object = {}) => /<span class="k-chip ?([a-z]*)">([^<]*)</.exec(text(card({ show: [{ chip: '{state}' }] }, { state: v }, { ...o, ...more })))!.slice(1)
+  assert.deepEqual([chip('open', { words }), chip('failure', { words }), chip('draft', { words }), chip('merged', { words }), chip('constructor', { words }), chip('open')], [['ok', 'Open'], ['bad', 'Failed'], ['', 'Draft'], ['', 'merged'], ['', 'constructor'], ['', 'open']])
 })
 
 test('bars of times: each as long as it took, the oldest on the left, whatever order the service gave', () => {
