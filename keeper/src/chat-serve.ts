@@ -13,6 +13,7 @@ import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { cleanName } from './brain-as.ts'
 import { canvasPath } from './canvas-serve.ts'
 import { roleNameOf } from './role-names.ts'
+import { draftName } from './genomes.ts'
 import { readLives } from './lives.ts'
 import { readOnTask } from './on-task.ts'
 
@@ -183,6 +184,10 @@ export function peopleOf(o: { ids(): number[]; /** its keeper's folder and its b
     role(id) {
       const l = o.house ? last(id) : undefined
       return l?.diedAt === null ? roleNameOf(o.house!, id, l.lifeId) : null
+    },
+    bornAs(id) {
+      const p = o.place(id), l = last(id)
+      return p && l?.diedAt === null ? draftName(p.keeper, l.lifeId) : null
     },
     life(id) {
       const l = last(id)

@@ -9,8 +9,8 @@ import { membersOf, teamNews, TEAM_ABOUT, TEAM_YES } from '../src/team-news.ts'
 const DAY = 86_400_000
 function world() {
   const dir = mkdtempSync(join(tmpdir(), 'teams-')), now = { t: Date.UTC(2026, 11, 24) }
-  const who = new Map<number, string>([[1, 'Alba'], [2, 'Moss']])
-  const people = { ids: () => [...who.keys()], name: (id: number) => who.get(id) ?? null, life: (id: number) => (who.has(id) ? { id: 1, bornAt: 0, alone: false } : undefined) }
+  const who = new Map<number, string>([[1, 'Alba'], [2, 'Moss']]), born = new Map<number, string>()
+  const people = { ids: () => [...who.keys()], name: (id: number) => who.get(id) ?? null, bornAs: (id: number) => born.get(id) ?? null, life: (id: number) => (who.has(id) ? { id: 1, bornAt: 0, alone: false } : undefined) }
   const chat = new Chat(join(dir, 'chat.db'), () => now.t, people), me: Life = { creature: 1, life: 1 }
   const team = (members: object[]) => {
     const id = chat.newFileId(), data = JSON.stringify({ format: 'evoflock-team', v: 1, members })
@@ -20,7 +20,7 @@ function world() {
   }
   let seen = 0
   const told = () => { const v = chat.next(me, seen, 0); seen = v.seen; return v.events.filter((e) => e.kind === 'answer').map((e) => [e.text, e.wakes]) as [string, boolean][] }
-  return { chat, people, who, now, team, told, look: () => { teamNews(chat, people); return told() } }
+  return { chat, people, who, born, now, team, told, look: () => { teamNews(chat, people); return told() } }
 }
 const TEAM = [{ name: 'Alba', does: 'Leads', from: 'here' }, { name: 'Moss', does: 'Draws', from: 'here' }, { name: 'Builder', does: 'Builds', from: 'draft', file: 'Builder.genome' }, { name: 'Vesper', does: 'Reads', from: 'site' }]
 
@@ -55,4 +55,14 @@ test('nothing is said of a team that is whole, of another answer, or long after 
   w.now.t += 15 * DAY
   assert.deepEqual(w.look(), [])
   assert.deepEqual([membersOf('{'), membersOf('{"format":"x"}'), membersOf(null)], [null, null, null])
+})
+
+test('a draft that got another name when it was woken is not missing, and its agent hears how it is called now', () => {
+  const w = world(), q = w.team(TEAM.slice(0, 3))
+  w.chat.say(q.room, { text: TEAM_YES, answers: q.id })
+  w.told()
+  assert.match(w.look()[0]![0], /Missing: Builder/)
+  w.who.set(3, 'Rex'); w.born.set(3, 'Builder')
+  assert.match(w.look()[0]![0], /everyone .* is here: Alba, Moss and Builder \(now called Rex\)\./)
+  assert.deepEqual(w.chat.teams(), [])
 })

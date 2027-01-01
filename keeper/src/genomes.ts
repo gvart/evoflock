@@ -124,6 +124,11 @@ export function readBorn(keeperData: string): BornWith | null {
   return existsSync(bornFile(keeperData)) ? JSON.parse(readFileSync(bornFile(keeperData), 'utf8')) as BornWith : null
 }
 
+/** The name in the file that this life was woken from; null for one that came from no file, or from several. */
+export function draftName(keeperData: string, life: number): string | null {
+  try { const b = readBorn(keeperData), p = b?.lifeId === life && b.parents.length === 1 ? b.parents[0]! : null; return p?.creature === null ? p.name : null } catch { return null }
+}
+
 /** A memory that was deleted for good, by the marks of its wordings: whose it was, and which creatures were not looked at yet. */
 export type OwedKin = { marks: string[]; /** the same for what was recorded */ words?: Words[]; creature: number; lifeId: number | null; left: number[] }
 const owedFile = (keeperData: string) => join(dirOf(keeperData), 'owed.json')
