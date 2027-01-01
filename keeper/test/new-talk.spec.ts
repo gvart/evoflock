@@ -457,6 +457,8 @@ test('a room is opened, changed and closed; its words can still be found', async
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Talks/ }).click()
   await page.getByRole('button', { name: 'Open a room' }).click()
   const box = page.getByRole('dialog')
+  // it has its looks on a page that is not Talk, too
+  await expect(box.getByRole('group', { name: 'Who may come in' })).toHaveCSS('display', 'flex')
   await box.getByRole('button', { name: 'Alba' }).click()
   await box.getByRole('button', { name: 'Moss' }).click()
   await box.getByLabel('Name of the room').fill('Low water')
