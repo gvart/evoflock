@@ -9,7 +9,7 @@ import { fitsLinux, InLinux, LIMA, limaUrl, limaYaml } from '../src/linux.ts'
 
 const GB = 1024 ** 3
 /** A Mac with a pretended Lima, whose Linux is `is`. */
-function world(o: { kept?: Kept; sha?: string; create?: number; install?: number; as?: 'place'; /** it starts, but does not say so, until what is in it was brought up to date */ mute?: boolean } = {}) {
+function world(o: { kept?: Kept; sha?: string; create?: number; install?: number; as?: 'place'; /** it starts, but does not say so, until what is in it was brought up to date */ mute?: boolean; /** its first start ends without a word, though it runs */ quiet?: boolean } = {}) {
   const source = mkdtempSync(join(tmpdir(), 'linux-')), home = mkdtempSync(join(tmpdir(), 'home-'))
   for (const p of ['deploy', 'engine', 'keeper']) { mkdirSync(join(source, p)); writeFileSync(join(source, p, 'a'), p) }
   const is = { linux: null as string | null, up: false, install: o.install ?? 0, fetched: 0, mended: false }
@@ -28,6 +28,7 @@ function world(o: { kept?: Kept; sha?: string; create?: number; install?: number
     calls.push(a.slice(1))
     if (verb === 'create') { yamls.push(readFileSync(a.at(-1)!, 'utf8')); if (o.create) return no(o.create); is.linux = 'Stopped' }
     if (verb === 'start' && o.mute && kept?.hash && !is.mended) { is.linux = 'Running'; return no() }
+    if (verb === 'start' && o.quiet && !kept?.hash) { is.linux = 'Running'; return no() }
     if (verb === 'start') { is.linux = 'Running'; is.up = kept?.hash !== undefined }
     if (verb === 'stop') { is.linux = 'Stopped'; is.up = false }
     if (a.includes('is-active')) return is.up ? ok('active') : no(3)
@@ -142,4 +143,10 @@ test('a Linux from 0.5.0, which does not come up again after a stop, is mended b
   writeFileSync(join(w.source, 'keeper', 'a'), 'newer')
   assert.equal(await w.l.up(), true)
   assert.deepEqual(w.verbs(), ['start', 'copy', 'shell', 'stop', 'start'])
+})
+
+test('a Mac that slept during the first start goes on where it was: the Linux runs, though its start never said so', async () => {
+  const w = world({ quiet: true })
+  assert.equal(await w.l.up(), true)
+  assert.deepEqual(w.verbs(), ['create', 'start', 'copy', 'shell', 'stop', 'start'])
 })
