@@ -7,7 +7,7 @@ import type { NewUse, Uses } from './connection-uses.ts'
 import { fileOf, hasTools, isToolCall, readyTool, toolPlace, tryTools } from './connection-tools.ts'
 import { Refused } from './formats.ts'
 import type { Held, HeldFiles } from './held-files.ts'
-import { api, appSecrets, botOf, lookAgain, mailsOf, ownersOf, projectsOf } from './github-app.ts'
+import { api, appSecrets, botOf, lookAgain, lookAt, mailsOf, ownersOf, projectsOf } from './github-app.ts'
 import { secretsOfGrant } from './grants.ts'
 import { serviceKey } from './service-keys.ts'
 import { githubNews, newsAsk } from './github-news.ts'
@@ -87,7 +87,7 @@ function deliveryFrom(v: Record<string, unknown>): Delivery {
 }
 type Count = (looks: boolean, path: string, does?: Does) => (status: number | null) => void
 const NEVER_THERE = /^(ENOTFOUND|ECONNREFUSED|EAI_AGAIN)$/
-type How = { /** the signed-in person pressed a button of a card and said yes there: done in their name, whatever agents may do with this connection */ person?: boolean; gone?: AbortSignal; ms?: number; free?: boolean; /** programs of a stranger may make this call: every one needs a yes, also one that only looks, as an address can carry something out */ each?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null; /** whether a branch is one that whoever calls pushed */ mine?: (repo: number, branch: string) => boolean; delivery?: Delivers; /** the person's answer to what the service asked when this call was made before */ back?: { asked: Back; choice: string } }
+type How = { /** an extension reads for the person's own screen, never for an agent: at GitHub it may then get a path, not only use a tool */ reads?: boolean; /** the signed-in person pressed a button of a card and said yes there: done in their name, whatever agents may do with this connection */ person?: boolean; gone?: AbortSignal; ms?: number; free?: boolean; /** programs of a stranger may make this call: every one needs a yes, also one that only looks, as an address can carry something out */ each?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null; /** whether a branch is one that whoever calls pushed */ mine?: (repo: number, branch: string) => boolean; delivery?: Delivers; /** the person's answer to what the service asked when this call was made before */ back?: { asked: Back; choice: string } }
 const inTime = (o: How) => { const late = AbortSignal.timeout(o.ms ?? MAX_MS); return { late, signal: AbortSignal.any([late, ...(o.gone ? [o.gone] : [])]) } }
 const atOf = (c: Connection, o: How, signal: AbortSignal): At => ({ values: c.values, signal, zone: o.zone ?? 'UTC', now: Date.now(), key: createHash('sha256').update(JSON.stringify([c.id, c.kind, c.values, o.who ?? ''])).digest('hex'), ...(o.held ? { held: o.held } : {}), ...(c.projects ? { projects: c.projects } : {}), ...(c.by ? { by: c.by } : {}), ...(o.mine ? { mine: o.mine } : {}), ...(o.delivery ? { delivery: o.delivery } : {}), ...(kindFor(c)?.signs === 'service' ? { fresh: (was?: string) => serviceKey(c.values, serviceOf(c), was) } : {}) })
 /** Whom somebody signed in at, for what is said about it. */
@@ -146,6 +146,10 @@ export async function callWith(c: Connection, a: Call, o: How = {}): Promise<Ans
   const use = kindFor(c)?.use, may = o.free ? 'alone' : o.may ?? c.may
   if (!use) throw new Refused(409, 'this connection cannot be used yet')
   if (!METHODS.includes(a.method)) throw new Refused(400, `method must be one of ${METHODS.join(', ')}`)
+  if (o.reads && a.method === 'GET' && kindFor(c)?.signs === 'github' && !/^\/tools(\/|$)/.test(a.path)) {
+    const { late, signal } = inTime(o)
+    try { const r = await lookAt(c.values, signal, a.path, MAX_ANSWER); return { status: 200, headers: { 'content-type': r.type }, body: hiderOf(c)(r.body) } } catch (err) { throw wrongOf(c, err, late, false) }
+  }
   if (typeof a.path === 'string' && isToolCall(c.kind, a.path)) return useTool(c, a, may, o)
   const { url, below } = whereTo(baseOf(c.kind, use, c.values), a.path)
   const headers: Record<string, string> = { 'user-agent': 'connection', ...HEADERS[c.kind] }

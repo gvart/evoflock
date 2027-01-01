@@ -136,6 +136,19 @@ export async function rawOf(v: Values, signal: AbortSignal, path: string, accept
   if (!r.ok) throw wrong(r.status, await read(r), r, false)
   return { type: r.headers.get('content-type') ?? 'text/plain', body: await sizeOf(r, max) }
 }
+/** What the app's own extension reads there by its path, such as a card for a pull request: a search, or what lies in a project the person chose. */
+export async function lookAt(v: Values, signal: AbortSignal, path: string, max: number): Promise<{ type: string; body: Buffer }> {
+  const u = path.startsWith('/') && !/[\\#]/.test(path) ? URL.parse(`https://x${path}`) : null, parts = u?.pathname.split('/') ?? []
+  // some servers read these as a way up, which is not seen here
+  if (!u || u.host !== 'x' || /(^|\/|%2f)(\.|%2e){1,2}(\/|%2f|$)|%5c/i.test(u.pathname)) throw new Refused(400, 'that is no path of GitHub that can be read here')
+  if (u.pathname !== '/search/issues') {
+    if (parts[1] !== 'repos' || !parts[2] || !parts[3]) throw new Refused(400, 'only what lies in a project, or a search, can be read here')
+    const p = await findProject(v, signal, `${decodeURIComponent(parts[2])}/${decodeURIComponent(parts[3])}`)
+    if (!p) throw new Refused(404, 'this project is not one of those you chose for this connection')
+    u.pathname = ['', 'repos', ...p.name.split('/'), ...parts.slice(4)].join('/')
+  }
+  return rawOf(v, signal, u.pathname + u.search, 'application/vnd.github+json', max)
+}
 export const projectOf = (x: Obj): Project => ({ id: Number(x.id), name: String(x.full_name), private: x.private !== false, main: String(x.default_branch ?? 'main'), link: String(x.html_url), write: x.permissions?.push !== false })
 /** Those the person chose for Evoflock at GitHub, in their own account and in every organization. */
 export const projectsOf = (v: Values, signal: AbortSignal): Promise<Project[]> => remembered(about(v), 'projects', async () => {

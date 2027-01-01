@@ -66,6 +66,12 @@ test('a button is drawn only where pressing it does something', () => {
   assert.deepEqual(names({ press: () => {}, can: (b: { job?: string }) => b.job !== undefined }), ['Explain'])
 })
 
+test('a description is shown as its words, without what a reader at the service does not see either', () => {
+  const said = (v: string) => /k-tx">([^]*?)<\/p>/.exec(text(card({ show: [{ text: '{text}' }] }, { text: v }, o)))?.[1]
+  assert.equal(said('<!-- made by: {"x":1} -->\n_Asked by **Ann** in [a talk](https://x.example/a?b=c)_\n\n## What\nThe greeting is warmer. some_name_here stays.'), 'Asked by Ann in a talk\n\nWhat\nThe greeting is warmer. some_name_here stays.')
+  assert.equal(said('<!-- only this -->'), undefined)
+})
+
 test('bars of times: each as long as it took, the oldest on the left, whatever order the service gave', () => {
   const c = { show: [{ bars: '{last}', end: 'end', name: 'The last builds here' }] }
   const last = [{ value: '2026-12-31T12:00:00Z', end: '2026-12-31T12:01:00Z', state: 'failure' }, { value: '2026-12-31T10:00:00Z', end: '2026-12-31T10:02:00Z', state: 'success' }]

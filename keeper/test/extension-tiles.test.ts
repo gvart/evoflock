@@ -31,6 +31,9 @@ test('a tile says the answer in one sentence, with one line under it, and never 
   const x = tileOf(of('canva', { name: 'Last changed designs', show: 'gallery' }, [{ title: '<b>Poster</b>', picture: 'https://cdn.canva.example/1.png' }, { title: 'No picture', picture: 'javascript:alert(1)' }]), { now: NOW })
   assert.equal(text(html`${x.drawn}`), '<span class="k-shots" aria-hidden="true"><img alt="" src="/api/extension-picture?extension=canva&amp;at=https%3A%2F%2Fcdn.canva.example%2F1.png" loading="lazy"></span>')
   assert.equal(text(html`<b>${x.line}</b>`), '<b>&lt;b&gt;Poster&lt;/b&gt;</b>')
+  // a service that was silent never said that there is nothing
+  const silent = tileOf(of('github', { name: 'Wait for you', show: 'list', empty: 'Nothing waits for your review' }, [], { old: true }), { now: NOW })
+  assert.deepEqual([silent.answer, text(html`${silent.whose.right}`)], ['Github did not answer', ''])
   const old = tileOf(of('github', { name: 'Wait for you', show: 'list' }, [{ title: 'a' }], { old: true }), { now: NOW })
   assert.match(text(html`${old.whose.right}`), /As it was/); assert.equal(old.label, 'Github: 1 wait for you'); assert.equal(old.to, '#/connections')
 })

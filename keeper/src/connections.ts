@@ -383,7 +383,11 @@ function readerOf(dir: string, relay: AtRelay | undefined) {
       const x = readStore(dir).connections.find((y) => y.id === id), signs = x && kindFor(x)?.signs
       if (!x) throw new Refused(404, 'no such connection')
       // one that was signed in to has its newest key at the relay, so it is asked there
-      return signs === 'service' || signs === 'github' ? (await byRelay(mine.relay, `read/${x.id}`, 'it cannot be asked right now', asking)).answer : askFor(x, asking)
+      return await (signs === 'service' || signs === 'github' ? byRelay(mine.relay, `read/${x.id}`, 'it cannot be asked right now', asking).then((r) => r.answer) : askFor(x, asking)).catch((err: Error) => {
+        // the screen only shows that nothing came, so the reason is kept here. A link to what this connection may not see is nothing wrong
+        if (!(err instanceof Refused && err.status === 404)) console.error(`an extension could not read from ${x.kind}:`, err.message)
+        throw err
+      })
     } }) }
     readers.set(dir, r = mine)
   }
