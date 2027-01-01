@@ -91,20 +91,29 @@ export const words = {
 }
 
 // ---- what is being written: one draft for each room, the same in the small chat and on the page Talk
-const drafts = new Map(), nothing = () => ({ text: '', files: [], about: '', /** the message it answers */ answers: null, /** in a room of more: the only one who gets it */ only: null, /** the message of yours it says better */ edit: null, sending: false, /** files on their way */ coming: 0, /** of each: {name, part, stop} */ going: [] })
+/** What one writes, without what is on its way. */
+const writing = () => ({ text: '', files: [], about: '', /** the message it answers */ answers: null, /** in a room of more: the only one who gets it */ only: null, /** the message of yours it says better */ edit: null, /** what was being written before that, and comes back after it */ before: null })
+const drafts = new Map(), nothing = () => ({ ...writing(), sending: false, /** files on their way */ coming: 0, /** of each: {name, part, stop} */ going: [] })
 // the words of a draft outlive a reload; its files don't
 const KEPT = 'drafts', store = () => { try { return JSON.parse(localStorage.getItem(KEPT) ?? '{}') } catch { return {} } }
 export const draftOf = (room) => { let d = drafts.get(String(room)); if (!d) drafts.set(String(room), d = { ...nothing(), text: store()[room] ?? '' }); return d }
 function keepDrafts() {
   const all = store()
-  for (const [room, d] of drafts) if (d.text.trim() && !d.edit) all[room] = d.text; else delete all[room]
+  for (const [room, d] of drafts) { const text = d.edit ? d.before?.text ?? '' : d.text; if (text.trim()) all[room] = text; else delete all[room] }
   try { localStorage.setItem(KEPT, JSON.stringify(all)) } catch { /* private window */ }
 }
 let keeping = 0
 /** Called at every letter. */
 export const typed = (room, text) => { draftOf(room).text = text; clearTimeout(keeping); keeping = setTimeout(keepDrafts, 400) }
+/** A message of yours is said better. What you were writing waits meanwhile. */
+export function editIn(m) {
+  const d = draftOf(m.room), { text, files, about, answers, only } = d
+  Object.assign(d, { ...writing(), before: d.edit ? d.before : { text, files, about, answers, only }, edit: m.id, text: m.text })
+}
+/** No better words after all, or they are said: what was being written is there again. */
+export function endEdit(room) { const d = draftOf(room); if (d.edit) Object.assign(d, writing(), d.before, { files: [...d.before?.files ?? [], ...d.files] }); keepDrafts() }
 /** The next words answer this. What was between you and one alone stays so, until you say otherwise. */
-export function answerTo(m) { const d = draftOf(m.room); Object.assign(d, { answers: m.id, only: m.only?.creature ?? null, ...(d.edit ? { edit: null, text: '' } : {}) }) }
+export function answerTo(m) { endEdit(m.room); Object.assign(draftOf(m.room), { answers: m.id, only: m.only?.creature ?? null }) }
 export const MOST_FILES = 20
 export async function bringFiles(room, list) {
   const d = draftOf(room), all = [...list], free = Math.max(0, MOST_FILES - d.files.length - d.coming), few = all.slice(0, free).map((file) => ({ file, name: file.name, part: 0 }))
@@ -156,7 +165,7 @@ export function pasted(room, e, field) {
 }
 /** Sends the draft of a room, does what it commands, or says a message better. True when it is done and the draft is empty. */
 export async function sendDraft(room) {
-  const d = draftOf(room), text = d.text.trim()
+  const d = draftOf(room), text = d.text.trim(), sent = [...d.files], edit = d.edit
   if (d.sending || d.coming || (!text && !d.files.length)) return false
   d.sending = true; changed()
   let done = null
@@ -164,8 +173,8 @@ export async function sendDraft(room) {
   else if (commandIn(text) && !d.files.length) done = await command(room, text)
   else done = await send(room, { text, ...(d.files.length ? { files: d.files.map((f) => f.id) } : {}), ...(d.about ? { about: d.about } : {}), ...(d.answers ? { answers: d.answers } : {}), ...(roomOf(room)?.kind === 'room' && (d.answers || d.only !== null) ? { only: d.only } : {}) })
   d.sending = false
-  // what was typed while it was on its way stays
-  if (done) Object.assign(d, { ...nothing(), coming: d.coming, going: d.going, text: d.text.trim() === text ? '' : d.text })
+  // what was typed or added while it was on its way stays
+  if (done && edit) { if (d.edit === edit) endEdit(room) } else if (done) { const was = d.edit ? d.before : d; Object.assign(was, { files: was.files.filter((f) => !sent.includes(f)), text: was.text.trim() === text ? '' : was.text, about: '', answers: null, only: null }) }
   keepDrafts()
   changed()
   return !!done

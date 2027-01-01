@@ -783,3 +783,35 @@ test('one line stands over the first that is new, large and small, and goes when
   await expect(page.locator('.ldl .nwl8')).toHaveText('New')
   expect(await page.locator('.ldl .nwl8').evaluate((e) => e.nextElementSibling?.textContent?.includes('A third one.'))).toBe(true)
 })
+
+test('what you were writing is there again after an older message was said better, or was not after all', async ({ page }) => {
+  const wrong = await enter(page), r = await room(page, ['The first wrds'])
+  await words(page).fill('Half a thought')
+  await more(page, 'Say it better')
+  await expect(words(page)).toHaveValue('The first wrds')
+  await words(page).press('Escape')
+  await expect(words(page)).toHaveValue('Half a thought')
+  await more(page, 'Say it better')
+  await words(page).fill('The first words')
+  await words(page).press('Enter')
+  await expect(front(page)).toContainText('The first words')
+  await expect(words(page)).toHaveValue('Half a thought')
+  // the same in the store that outlives a reload
+  await expect.poll(() => page.evaluate((id) => JSON.parse(localStorage.getItem('drafts') ?? '{}')[id], r.id)).toBe('Half a thought')
+  expect(wrong).toEqual([])
+})
+
+test('a file that is added while the words are on their way waits for the next ones', async ({ page }) => {
+  const wrong = await enter(page), r = await room(page)
+  let go = () => {}
+  const held = new Promise<void>((done) => { go = done })
+  await page.route(`**/api/chat/rooms/${r.id}/messages`, async (x) => { if (x.request().method() === 'POST') await held; await x.continue() })
+  await words(page).fill('First this')
+  await words(page).press('Enter')
+  await page.evaluate((id) => import('/lib/chat.js' as string).then((m) => m.bringFiles(id, [new File(['x'], 'later.txt')])), r.id)
+  go()
+  await expect(front(page)).toContainText('First this')
+  await expect(words(page)).toHaveValue('')
+  await expect(page.locator('.tcm')).toContainText('later.txt')
+  expect(wrong).toEqual([])
+})
