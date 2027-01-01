@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { arrangeProblems, says, tidyArrange } from '../src/arrange-rules.ts'
+import { readsOf, screenProblems, tidyScreens } from '../src/screen-rules.ts'
 import { baseOf, contrast, factsOf, problems, READABLE, tidy } from '../src/look-rules.ts'
 import { lookPages, putLook, readLooks, removeOf } from '../src/web-looks.ts'
 
@@ -135,5 +136,36 @@ test('an arrangement: the menu, Home and the first page, with only names the app
     const bad = await h.ask('POST', '', { name: 'Hides what waits', look: PAPER, arrange: { home: { hide: ['waits'] } } })
     assert.equal(bad.status, 400); assert.match(bad.body.error, /always stands on Home/)
     assert.equal((await h.ask('GET')).body.list.length, 2)
+  } finally { await h.close() }
+})
+
+test('screens an extension adds: in the menu, of lists and boards, reading only what the home holds itself', async () => {
+  const reads = { team: { own: 'agents' }, open: { own: 'waits' }, far: { tool: 'list_issues' } }
+  const screens = [{ id: 'morning', name: 'Morning  round', place: 'menu', parts: [{ name: 'Who is up', read: 'team', show: 'list' }, { name: 'Waits for you', read: 'open', show: 'board', empty: 'Nothing waits.' }] }]
+  assert.deepEqual(screenProblems(screens, reads), [])
+  const kept = tidyScreens(screens, reads)
+  assert.deepEqual(kept, [{ id: 'morning', name: 'Morning round', parts: [{ name: 'Who is up', own: 'agents', show: 'list' }, { name: 'Waits for you', own: 'waits', show: 'board', empty: 'Nothing waits.' }] }])
+  assert.deepEqual(readsOf(kept), ['your agents', 'what waits for you'])
+  const one = (s: object, r: unknown = reads) => screenProblems([{ ...screens[0], ...s }], r).join(' ')
+  assert.match(one({ place: 'project' }), /only in the menu so far/)
+  assert.match(one({ frame: 'page.html' }), /pages an extension wrote itself/)
+  assert.match(one({ replaces: 'work' }), /can't stand in for a page/)
+  assert.match(one({ id: 'Morning' }), /an "id" of its own/)
+  assert.match(one({ name: '<b>x</b>' }), /a "name" of at most 30/)
+  assert.match(one({ parts: [] }), /one to 6 "parts"/)
+  assert.match(one({ parts: [{ name: 'Far', read: 'far', show: 'list' }] }), /says only "own"/)
+  assert.match(one({ parts: [{ name: 'Gone', read: 'nothing', show: 'list' }] }), /says only "own"/)
+  assert.match(one({ parts: [{ name: 'Calls', read: 'team', show: 'list' }] }, { team: { own: 'calls' } }), /says only "own"/)
+  assert.match(one({ parts: [{ name: 'Drawn', read: 'team', show: 'curve' }] }), /a "list" or a "board"/)
+  assert.match(screenProblems(new Array(6).fill(screens[0]), reads)[0]!, /one to 5 screens/)
+  assert.match(screenProblems([screens[0], screens[0]], reads).join(' '), /Screen 2 needs an "id" of its own/)
+  const h = await home()
+  try {
+    const put = await h.ask('POST', '', { name: 'Morning', reads, screens })
+    assert.deepEqual([put.status, put.body.list[0].screens[0].parts[1].own, put.body.list[0].reads, put.body.list[0].look], [200, 'waits', ['your agents', 'what waits for you'], {}])
+    const bad = await h.ask('POST', '', { name: 'Own page', reads, screens: [{ ...screens[0], frame: 'page.html' }] })
+    assert.equal(bad.status, 400); assert.match(bad.body.error, /wrote itself/)
+    const none = await h.ask('POST', '', { name: 'Nothing' })
+    assert.equal(none.status, 400); assert.match(none.body.error, /adds no screen/)
   } finally { await h.close() }
 })

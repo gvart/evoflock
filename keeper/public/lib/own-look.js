@@ -33,6 +33,16 @@ export const inOrder = (all, part) => { const first = (part?.order ?? []).filter
 const FIRST = ['work', 'agents', 'projects', 'talk', 'whiteboards']
 /** The page the app opens on: the one an extension names, as the home said it or as this device remembers it, else Home. */
 export const firstPage = () => { const f = known.loaded || trying ? arranged()?.first : plain() ? null : mem(localStorage, 'own-first'); return FIRST.includes(f) ? f : 'front' }
+/** A screen that failed to draw this often is taken out of the menu on this device, until it is tried again. */
+export const FAILS = 2
+const failKey = (ext, id) => `xs-fail-${ext}-${id}`
+export const fails = (ext, id) => Number(mem(localStorage, failKey(ext, id))) || 0
+/** Counts one failure of a screen to draw; true when it is switched off with it. */
+export function failed(ext, id) { const n = fails(ext, id) + 1; mem(localStorage, failKey(ext, id), String(n)); if (n >= FAILS) tell(); return n >= FAILS }
+/** The screen is tried again, or drew: it counts as whole. */
+export function mended(ext, id) { if (fails(ext, id)) { mem(localStorage, failKey(ext, id), null); tell() } }
+/** The screens the extension that is seen now adds to the menu: [{ ext, by, id, name, parts, off }]. `off`: it failed to draw twice. */
+export const screens = () => { const it = seen(); return (it?.screens ?? []).map((x) => ({ ...x, ext: it.id, by: it.name, off: fails(it.id, x.id) >= FAILS })) }
 export const onOwnLook = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
 const tell = () => { paint(); drawBar(); for (const fn of listeners) fn() }
 
