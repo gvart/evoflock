@@ -1,0 +1,2 @@
+/* the page of a screen an extension adds; its parts are styled in shell.css, since an agent's and a project's page show them too */
+.xs { display: grid; gap: var(--sp-4); max-width: 860px; align-content: start }

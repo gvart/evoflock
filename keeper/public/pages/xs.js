@@ -49,6 +49,7 @@ function card(s, p, data, of) {
 }
 
 export default {
+  css: 'xs',
   every: 15_000,
   title: (cx) => find(cx.sub[0])?.name ?? 'A screen of an extension',
   async load(cx) {

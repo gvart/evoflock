@@ -1,0 +1,2 @@
+/* a screen an extension adds under an agent's name; its parts are styled in shell.css */
+.its { display: grid; gap: var(--sp-4); max-width: 860px; align-content: start }
